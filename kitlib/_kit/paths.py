@@ -1,7 +1,7 @@
 """Paths (kitbag.py kit_path): every runtime / durable path by name from kit.example.json _paths.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L26-56 places · L59-85 names · L88-109 files · L112-197 trees"""
+Sections: L26-61 places · L64-90 names · L93-114 files · L117-202 trees"""
 import json, os, re
 import os.path as osp
 
@@ -38,6 +38,11 @@ def runtime_dir(kit=None):
     return p
 
 
+def state_dir(kit=None):
+    """<kit>/<stateDir>: every durable entry stands below it (the tests send the real kit's to a temp folder here)."""
+    return osp.join(kit or KIT_DIR, MAP['stateDir'])
+
+
 def kit_path(name, create=False, kit=None):
     """Return absolute path for a named runtime or durable kit entry (optionally creating parent dirs)."""
     if name == 'runtime':
@@ -47,7 +52,7 @@ def kit_path(name, create=False, kit=None):
         p, is_dir = osp.join(runtime_dir(kit), rel.rstrip('/')), rel.endswith('/')
     elif name in MAP['durable']:
         rel = MAP['durable'][name]
-        p, is_dir = osp.join(kit or KIT_DIR, MAP['stateDir'], rel.rstrip('/')), rel.endswith('/')
+        p, is_dir = osp.join(state_dir(kit), rel.rstrip('/')), rel.endswith('/')
     else:
         raise KeyError(f'kit_path: unknown name {name!r} (see kitlib/crafty/kit.example.json _paths)')
     p = osp.normpath(p)

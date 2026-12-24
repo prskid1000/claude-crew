@@ -61,7 +61,7 @@ def kit_param(kit, key):
     if osp.normcase(osp.normpath(kit)) == osp.normcase(osp.normpath(_paths.KIT_DIR)):
         return _params.param(key)
     p = _paths.MAP
-    sf = osp.join(kit, p.get('stateDir') or '.state', (p.get('durable') or {}).get('param-state') or 'params.json')
+    sf = osp.join(_paths.state_dir(kit), (p.get('durable') or {}).get('param-state') or 'params.json')
     hot = _once(f'hot|{sf}', lambda: param_hot(sf, osp.join(kit, p.get('runtimeDir') or '.runtime', (p.get('runtime') or {}).get('cache') or 'cache/', 'params-hot.json')))
 
     def raw_text():

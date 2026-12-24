@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-31 once · L34-282 io · L285-330 state · L333-419 tracking
+Sections: L10-31 once · L34-284 io · L287-332 state · L335-421 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -73,8 +73,10 @@ def json_default(o):
 
 
 def dumps(data):
-    """The kit's file JSON: indent 2, UTF-8 kept (ConvertTo-Json -Depth 32 layout differs; readers parse, never diff)."""
-    return json.dumps(data, indent=2, ensure_ascii=False, default=json_default)
+    """The kit's file JSON: indent 2, UTF-8 kept (ConvertTo-Json -Depth 32 layout differs; readers parse, never diff); a lone surrogate, which no
+    UTF-8 file holds, stays a \\u escape."""
+    import re
+    return re.sub('[\ud800-\udfff]', lambda m: f'\\u{ord(m[0]):04x}', json.dumps(data, indent=2, ensure_ascii=False, default=json_default))
 
 
 def compact(o):

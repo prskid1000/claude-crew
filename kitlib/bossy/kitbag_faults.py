@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-345 faults · L347-470 popups
+Sections: L16-346 faults · L348-471 popups
 Exit codes: 0 ok (faults next: open items too) · 1 shape: no JSON, a --get path missed or past the output cap · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -187,12 +187,13 @@ def fault_items(days=7):
                 recs.append(json.loads(line))
             except ValueError:
                 continue
-    prev = {c[0]: (c[3], c[4]) for c in FAULT_CLASSES}
+    prev = {c[0]: (c[3], max(x[4] for x in FAULT_CLASSES if x[0] == c[0])) for c in FAULT_CLASSES}   # its rows' newest since: for a record whose line alone matches no row
     for r in sorted(recs, key=lambda x: str(x.get('at', ''))):
-        c2 = fault_class(r.get('cmd', ''), r.get('line', ''), r.get('kit'))[0]   # a class shipped after the scan relabels older records (their first error line)
+        c2, _, row_since = fault_class(r.get('cmd', ''), r.get('line', ''), r.get('kit'))   # a class shipped after the scan relabels older records (their first error line)
         if known.get(c2) and (not known.get(r['cls']) or order.get(c2, 99) < order.get(r['cls'], 99)):   # over no prevention, or a class listed after it
             r.update(cls=c2, sig=f"{c2} {fault_norm(r.get('line', ''))}", prevent=known[c2])
         p, since = prev.get(r['cls'], ('', ''))
+        since = row_since if r['cls'] == c2 else since
         r['late'] = bool(p) and not p.startswith('accepted') and str(r.get('at', ''))[:len(since)] > since
         k = (r.get('agent'), r.get('cmd'), r.get('line'), r['late'], r['late'] and bool(r.get('kit')))   # a kit crash is no retry of a failure outside the kit
         r['dup'] = k in seen

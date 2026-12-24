@@ -393,6 +393,8 @@ def test_a_lone_surrogate_in_the_state_file_does_not_stop_the_read(untracked, ki
     sw.write = True
     supervise.sec_untracked_mrs(sw)
     assert any('a!3' in x['what'] for x in sw.flags)
+    from _kit import jsonio
+    assert jsonio.read_json(supervise.state_file())['known'] == {'x': '\ud800'} and jsonio.read_json(supervise.state_file())['untrackedMrs']
 
 
 def test_a_cut_read_keeps_the_known_mrs(untracked):

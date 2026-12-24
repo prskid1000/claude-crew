@@ -2,7 +2,7 @@
 Layout (lint NAME-TESTPREFIX): kitlib/<pkg>/[lib|adapters|vendors/]<module>.py -> kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py
 (a <pkg> folder would shadow the package under --import-mode=importlib); kitlib/_kit -> core/, kitlib/tests itself -> runner/, skills/<s>/scripts -> <s>_tests/.
 A test is test_<unit>_<behaviour>: a feature case, never one per bug (lint TEST-BUGNAME). A file's folder gives its marker (<pkg>_tests -> <pkg>); its basename its area (test_<name> -> <name>, _ as -).
-State: in-process tests write only under kit_env / kit (never the real .state); shared helpers live here or in helpers.py, never per file.
+State: in-process tests write only under kit_env / kit; without one, the real kit's .state is a temp folder of the test's own (_own_state) and _live_guard refuses the rest; shared helpers live here or in helpers.py, never per file.
 Rule (owner 2026-12-04): logic tests are fake: in-process (kit_env, fake_exe, fake_tracker, fake_host, kit_conf), no child process, kit copy,
 git repo or mysqld; `real` tests (@pytest.mark.real) prove the wiring end to end (run / entry, git_kit, mysqld); a few per folder also carry `smoke`.
 Lint TEST-REAL refuses a test using run / entry / git_kit / mysqld, a kit copy or a child process (directly or one level down) without the mark. Kit copies come from one template
@@ -33,6 +33,9 @@ def pytest_configure(config):
     # flow parses read the source kit's cache, never write one: a git test kit is "live" and wrote 13 MB per run (kitbag_flow page_data)
     os.environ.setdefault('KIT_FLOW_CACHE_RO', paths.kit_path('kit-flow-cache', kit=paths.main_clone(SRC)))
     config._kit_runtime = os.environ['CLAUDE_RUNTIME'] = tempfile.mkdtemp(prefix='kit-tests-rt-')
+    paths.state_dir = functools.partial(_own_state, paths.state_dir)
+    rt, st = paths.MAP['runtimeDir'] + '/', paths.MAP['stateDir'] + '/'
+    _LIVE.update(private=(rt, st), shared=(*(rt + paths.MAP['runtime'][n] for n in ('tmp', 'pyc', 'kit-flow-cache')), st + osp.dirname(paths.MAP['durable']['kit-tests-db']) + '/'))   # shared: the runs' temp and test kits, bytecode, the flow cache (KIT_FLOW_CACHE_RO), the one test mysqld
     GIT_ENV['GIT_TEMPLATE_DIR'] = osp.join(config._kit_runtime, 'git-template')   # a test repo gets an empty hooks/ and info/exclude, not git's hook samples (15% of the files the git-heavy tests made)
     for d in ('hooks', 'info'):
         os.makedirs(osp.join(GIT_ENV['GIT_TEMPLATE_DIR'], d))
@@ -60,25 +63,31 @@ def pytest_unconfigure(config):
     shutil.rmtree(getattr(config, '_kit_runtime', ''), ignore_errors=True)
 
 
-_LIVE = {'roots': (), 'on': False, 'hits': []}
-_GUARDED = {'open': 1, 'os.remove': 1, 'os.truncate': 1, 'os.rename': 2, 'os.link': 2, 'os.symlink': 2, '_winapi.CopyFile2': 2}   # event -> its path args
+_LIVE = {'roots': (), 'on': False, 'hits': [], 'state': '', 'shared': (), 'private': ()}
+_GUARDED = {'open': 1, 'os.listdir': 1, 'os.scandir': 1, 'os.mkdir': 1, 'os.rmdir': 1, 'os.remove': 1, 'os.truncate': 1, 'os.rename': 2, 'os.link': 2, 'os.symlink': 2, '_winapi.CopyFile2': 2}   # event -> its path args
 
 
 def _live_guard(event, args):
-    """Audit hook: while a test runs, writing, replacing, linking or removing a *.local.* file of the real kit (this checkout or its main
-    clone; the test kits in its runtime tmp folder are no real kit), or only reading its logins file, raises: test_secret_store wrote to the real one."""
+    """Audit hook: while a test runs, any write to the real kit (this checkout or its main clone), or only reading its logins file, .state or .runtime,
+    raises: test_secret_store wrote to the real one. A log line opens its file through the Windows API, unseen here: its folder's mkdir is caught."""
     n_paths = _GUARDED.get(event, 0) if _LIVE['on'] else 0
     for i, p in enumerate(args[:n_paths]):
         if not isinstance(p, (str, bytes, os.PathLike)):
             continue
         p = os.fsdecode(p).removeprefix('\\\\?\\')
-        n = osp.basename(p).lower()
-        write = args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC) if event == 'open' else event != '_winapi.CopyFile2' or i == 1
-        if '.local.' in n and (write or n.startswith('targets.')):
-            f = osp.normcase(osp.abspath(p))
-            if any(f.startswith(r) and not f.startswith(r + osp.join('.runtime', 'tmp') + os.sep) for r in _LIVE['roots']):
-                _LIVE['hits'].append(f'{event} {f}')
-                raise AssertionError(f'a test reached the real local file {f}: isolate it (kit_env)')
+        write = (args[2] or 0) & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC) if event == 'open' else \
+            event not in ('os.listdir', 'os.scandir') and (event != '_winapi.CopyFile2' or i == 1) and not (event == 'os.mkdir' and osp.isdir(p))   # makedirs(exist_ok) of a folder there: no write
+        f = osp.normcase(osp.abspath(p))
+        rel = next((f[len(r):].replace(os.sep, '/') + '/' for r in _LIVE['roots'] if f.startswith(r)), '')
+        if rel and not rel.startswith(_LIVE['shared']) and '/__pycache__/' not in rel and (write or rel.startswith(_LIVE['private']) or osp.basename(f).startswith('targets.local.')):
+            _LIVE['hits'].append(f'{event} {f}')
+            raise AssertionError(f'a test reached the real local file {f}: isolate it (kit_env)')
+
+
+def _own_state(real, kit=None):
+    """paths.state_dir in the tests: the real kit's .state -> a folder of the running test's own; a test kit's stays."""
+    p = real(kit)
+    return _LIVE['state'] if osp.normcase(osp.abspath(osp.dirname(p))) + os.sep in _LIVE['roots'] else p
 
 
 sys.addaudithook(_live_guard)
@@ -87,7 +96,8 @@ sys.addaudithook(_live_guard)
 @pytest.hookimpl(tryfirst=True)
 def pytest_runtest_setup(item):
     from _kit import paths   # hooks, no fixture: a module or session fixture is guarded too
-    _LIVE.update(roots=tuple(osp.normcase(osp.abspath(r)) + os.sep for r in {SRC, paths.main_clone(SRC)}), on=True, hits=[])
+    _LIVE.update(roots=tuple(osp.normcase(osp.abspath(r)) + os.sep for r in {SRC, paths.main_clone(SRC)}), on=True, hits=[],
+                 state=osp.join(item.config._kit_runtime, 'state', hashlib.sha1(item.nodeid.encode('utf-8', 'surrogatepass')).hexdigest()[:12]))
 
 
 @pytest.hookimpl(wrapper=True, tryfirst=True)

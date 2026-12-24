@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-604 verb · L607-738 remove
+Sections: L25-81 helpers · L84-127 deps · L130-606 verb · L609-740 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -134,6 +134,8 @@ def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'swe
        allow_empty=False, prose_ok='', mrs='', task='', override='', scope='', scope_ok='', idle_hours: float = None, dry_run=False, json=False, agent='',
        session='', wait_minutes=60, reason='', migrate=False, sync=False, exact_pick='', decision='', conflicts='', takeover=False, next=''):
     """Execute a `crafty wt <action>` worktree or pool management command."""
+    if dry_run and action in ('new', 'sync', 'commit', 'push', 'release', 'remove'):
+        cli.no_preview(f'wt {action}', 'lease, pool, sweep')
     o = SimpleNamespace(repo=repo, branch=branch, target=target, name=name, link_from=link_from, root=root, dir=dir, message=message,
                         message_file=message_file, spec=spec, force=force, no_stage=no_stage, paths=list(paths or []), allow_empty=allow_empty,
                         prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(params.num('cleanup.worktreeIdleHours') if idle_hours is None else idle_hours),

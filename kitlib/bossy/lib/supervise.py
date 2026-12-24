@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-160 context · L163-291 workflows · L294-411 board · L414-525 status · L528-699 tracker ·
-  L702-846 QA · L849-887 decisions · L890-943 retro · L946-987 anomalies · L990-1140 sweep · L1143-1180 server ·
-  L1183-1396 heartbeat
+Sections: L27-30 helpers · L33-160 context · L163-291 workflows · L294-411 board · L414-525 status · L528-690 tracker ·
+  L693-837 QA · L840-878 decisions · L881-934 retro · L937-978 anomalies · L981-1150 sweep · L1153-1190 server ·
+  L1193-1409 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
@@ -661,19 +661,10 @@ def sec_untracked_mrs(sw):
             return
         try:
             with locks.locked(state_file()):
-                t = jsonio.read_text(state_file())
-                if t is None and os.path.exists(state_file()):   # in use just now: its acks are not written over
-                    return
-                s0 = jsonio.loads_or_text(t or '{}')
-                if not isinstance(s0, dict):   # broken: a copy beside it, then a fresh start, else the try is never saved
-                    try:
-                        _keep_broken(state_file())
-                    except OSError as e:
-                        log.write_log('calls', 'state-bad', {'file': state_file(), 'error': f'broken, and no copy of it could be kept: {e}'})
-                        return
-                    s0 = {}
-                jsonio.write_atomic(state_file(), jsonio.dumps({**s0, 'untrackedMrs': um}))
-        except (OSError, ValueError):   # not saved (held, or a lone surrogate in it): the read still runs
+                s0 = state_to_change()
+                if s0 is not None:
+                    jsonio.write_atomic(state_file(), jsonio.dumps({**s0, 'untrackedMrs': um}))
+        except (OSError, ValueError):   # not saved (held): the read still runs
             pass
     for x in (sr.untracked_mr_flag(sw.state, sw.dt, lambda: sw.within('untracked MRs'), save), sr.unread_mrs_flag(sw.state)):   # one flag or None each
         if x:
@@ -992,6 +983,23 @@ def state_file():
     return paths.kit_path('supervise-state', create=True)
 
 
+def state_to_change():
+    """The state for a writer that holds its lock. Broken: a copy beside it, then {}. None: do not write over it (in use just now, or no copy could be kept)."""
+    f = state_file()
+    t = jsonio.read_text(f)
+    if t is None:
+        return None if os.path.exists(f) else {}
+    s = jsonio.loads_or_text(t or '{}')
+    if isinstance(s, dict):
+        return s
+    try:
+        _keep_broken(f)
+        return {}
+    except OSError as e:
+        log.write_log('calls', 'state-bad', {'file': f, 'error': f'broken, and no copy of it could be kept: {e}'})
+        return None
+
+
 def report(sw):
     return {'rows': sw.rows, 'at': stored(sw.now), 'mem': sw.mem, 'keepFree': sw.keep_free, 'resources': sw.res, 'shells': sw.shell_rows, 'flags': sw.flags, 'info': sw.owner_info}
 
@@ -1117,8 +1125,10 @@ def _finish(sw, state, now, write):
         log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5}, 'hooks': {k: v for k, v in sw.hook_secs.items() if v >= 2},
                                          'skipped': [s for s in sw.skipped if s not in sw.ran], 'timedOut': list(sw.timed_out), 'api': list(getattr(pg, 'API_TOP', []))})
         with locks.locked(state_file()):   # the heartbeat's and -Ack's lock: their writes during the sweep stay
-            _keep_others(state, jsonio.read_json(state_file(), {}) or {}, time.time())
-            jsonio.write_atomic(state_file(), jsonio.dumps(state))
+            s1 = state_to_change()
+            if s1 is not None:
+                _keep_others(state, s1, time.time())
+                jsonio.write_atomic(state_file(), jsonio.dumps(state))
         tk.write_wake(sw.wake, [f.get('gate') or {} for f in due])
     return sw
 
@@ -1242,9 +1252,10 @@ def heartbeat(brief=False, json_=False, full=False):
     except Exception:
         pass
     with locks.locked(state_file()):
-        st = jsonio.read_json(state_file(), {}) or {}
-        st['coordAt'] = stored()
-        jsonio.write_atomic(state_file(), jsonio.dumps(st))
+        st = state_to_change()
+        if st is not None:
+            st['coordAt'] = stored()
+            jsonio.write_atomic(state_file(), jsonio.dumps(st))
     srv = ensure_server()
     j = last_report()
     try:
@@ -1256,7 +1267,7 @@ def heartbeat(brief=False, json_=False, full=False):
     at = util.parse_at(j.get('at'))
     age = f"{int((util.now() - at).total_seconds() / 60)} min ago" if at else 'never'
     head = [] if srv.startswith('UP ') else [f'SERVER {srv}: the lines below are the last sweep ({age})']
-    nb = int(st.get('nextBeat') or param('supervise.heartbeatMinutes'))
+    nb = int((st or {}).get('nextBeat') or param('supervise.heartbeatMinutes'))
     if json_:
         print(json.dumps({'at': j.get('at'), 'server': srv, 'flags': j.get('flags') or [], 'nextBeat': nb}, ensure_ascii=False, indent=2, default=str))
         return 0
@@ -1272,13 +1283,15 @@ def heartbeat(brief=False, json_=False, full=False):
         except Exception:   # noqa: BLE001 (a missing store is no flag)
             pass
         with locks.locked(state_file()):   # the last beat's lines: a repeat prints its head only (-Full: whole)
-            st = jsonio.read_json(state_file(), {}) or {}
+            s1 = state_to_change()
+            st = s1 or {}
             sid = os.environ.get('CLAUDE_CODE_SESSION_ID', '')   # another coordinator session never saw these lines: whole
             bs = st.get('briefSeen') if isinstance(st.get('briefSeen'), dict) and st['briefSeen'].get('session') == sid and not full else {}
             ls, seen = brief_repeats(lines, bs.get('lines') or {}, datetime.datetime.now().strftime('%H:%M'))
             pr, ph = _beat_prompt_new(bs.get('prompt'), full)
             lines, st['briefSeen'] = ls, {'session': sid, 'lines': seen, 'prompt': ph}
-            jsonio.write_atomic(state_file(), jsonio.dumps(st))
+            if s1 is not None:
+                jsonio.write_atomic(state_file(), jsonio.dumps(st))
     for x in lines:
         print(x)
     if brief:
@@ -1342,7 +1355,7 @@ def _beat_prompt_new(old, full=False):
 def forget_brief():
     """SessionStart (health): a new or compacted context no longer holds the last beat's lines or the cron prompt: the next -Brief prints whole."""
     with locks.locked(state_file()):
-        st = jsonio.read_json(state_file(), {}) or {}
+        st = state_to_change() or {}
         if st.pop('briefSeen', None) is not None:
             jsonio.write_atomic(state_file(), jsonio.dumps(st))
 

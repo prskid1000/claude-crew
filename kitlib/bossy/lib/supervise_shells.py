@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-443 shells · L446-587 memory"""
+Sections: L20-443 shells · L446-588 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -532,10 +532,15 @@ def _marked(pid):
         return False
 
 
-# a script's name, and what may hold a secret that looks like one: a quoted url, a url, a login (name:word@host), a token (JWT)
-SCRIPT = re.compile(r'(?i)(?<![^\s"\'\\/])[^\s"\'\\/=]+\.(?:py|[cm]?js|ts|sh|ps1)\b')
-HOLDS_SECRET = re.compile(r"""(?is)(\\{0,3}["'])(?![({]*[a-z_]\w*=)(?:(?!::)[^\s"']){0,200}(?<!file)(?<!\b[a-z]):(?:\\{0,3}/){2}.*?(?:(?<!\\)\1|$)(?:[^\s;)]|\)(?=[+/]))*|"""
-                          r"""(?<!file)(?<!\b[a-z]):(?:\\{0,3}/){2}\S*|(?<![^\s"'/\\])[^\s"'/\\:]*:(?!:)[^\s"'/\\]+@\S*|\b(?-i:eyJ)[\w.-]*""")
+RUNS_SCRIPT = re.compile(r'(?i)^(pythonw?[\d.]*|py|node|deno|bun|bash|sh|zsh|pwsh|powershell)(\.exe)?$')   # ref-ok: interpreter names
+FIRST_ARG = re.compile(r"""(?:(?:-[XW]|(?i:-ExecutionPolicy))\s+\S+\s+|-(?:[uIBEOqvb]+|(?i:NoProfile|NoLogo|NonInteractive|File))\s+)*("[^"]*"|'[^']*'|[^\s"']+)(?=\s|$)""")
+
+
+def own_script(p):
+    """The name of the script file a process runs, '' when its first argument is none. No other argument is looked at: a secret may look like a script."""
+    m = FIRST_ARG.match(_args(p)) if RUNS_SCRIPT.match(p['name']) else None
+    m = re.fullmatch(r"""(?i)["']?(?:[a-z]:)?(?:[^:]*[\\/])?([^\\/:\s]+\.(?:py|[cm]?js|ts|sh|ps1))["']?""", m[1]) if m else None
+    return m[1] if m else ''
 
 
 def name_big(big, limit_gb, procs=None, hits=None, send=None):
@@ -567,12 +572,8 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
             who, sure = '', False
         else:
             continue
-        prog = next((p for p in reversed(chain) if not SHELL.match(p['name'])), None)
-        run = _args(prog) if prog else _own_text(chain[0]['cmd'])
-        script = SCRIPT.search(run)
-        if script and any(h.start() < script.end() and script.start() < h.end() for h in HOLDS_SECRET.finditer(run)):
-            script = None
-        what = script[0] if script and log.mask(run[max(0, script.start() - 200):script.end()]).endswith(script[0]) else 'arguments not shown'   # they, and the call, may hold a secret
+        by_prog = sorted(reversed(chain), key=lambda p: bool(SHELL.match(p['name'])))   # the top program first, its shells last
+        what = next(filter(None, map(own_script, by_prog)), 'arguments not shown')   # they, and the call, may hold a secret
         of.setdefault((who, bool(who and sure)), []).append((pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({what})"))
     from bossy.lib import supervise_report
     send, lines = send or supervise_report.send_board_msg, []
