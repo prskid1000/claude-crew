@@ -95,9 +95,9 @@ def test_an_older_coverage_map_adds_areas_and_leaves_out_none(monkeypatch, kitba
     im, f = kitbag.plugin('impact'), 'kitlib/crafty/lib/zed.py'
     monkeypatch.setattr(im, 'pointer_edit', lambda *a: None)
     monkeypatch.setattr(im, 'cover_pick', lambda *a: (['ran'], ['x: coverage']))
-    pick = lambda: im.pick_areas(SRC, {'nodes': [], 'files': [{'id': f}], 'edges': []}, {f: ''}, f, 'HEAD', {'areas': ['graph']}, stable=set())[0]
-    for v, want in ((im.MAP_V, ['ran']), (1, ['graph', 'ran'])):
-        monkeypatch.setattr(im, 'load_map', lambda *a, v=v: {'v': v})
+    pick = lambda: im.pick_areas(SRC, {'nodes': [], 'files': [{'id': f}], 'edges': []}, {f: '', 'kitlib/tests/core/test_other.py': ''}, f, 'HEAD', {'areas': ['graph']}, stable=set())[0]
+    for late, want in ((set(), ['ran']), ({'removed'}, ['ran']), ({'other'}, ['graph', 'ran'])):   # one area not run since is enough
+        monkeypatch.setattr(im, 'load_map', lambda *a, late=late: {'late': late})
         assert pick() == want
 
 
@@ -115,7 +115,7 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     fl, f, cfg = kitbag.plugin('impact'), 'kitlib/crafty/lib/zed.py', 'kitlib/crafty/kit.example.json'
     texts = {**{f'kitlib/tests/core/test_{a}.py': 'import hub\n' for a in ('near', 'r1', 'r2', 'far', 'new')}, f: '', 'kitlib/crafty/hub.py': '', **{f'kitlib/tests/core/test_h{i}.py': 'import hub\n' for i in range(2)}, 'kitlib/_kit/net.py': "P = 'kit.example.json'\n",
              'kitlib/_kit/vendors/v.py': '', cfg: '{}', 'kitlib/crafty/other.json': '{}'}
-    m = {'v': fl.MAP_V, 'by': {f + '#f': {1}, f + '#g': {2}}, 'area': {1: 'r1', 2: 'r2', 3: 'far', 4: 'near'}}
+    m = {'by': {f + '#f': {1}, f + '#g': {2}}, 'area': {1: 'r1', 2: 'r2', 3: 'far', 4: 'near'}}
     monkeypatch.setattr(fl, 'kit_param', lambda k: 4)
     monkeypatch.setattr(fl, 'load_map', lambda *a: m)
     monkeypatch.setattr(fl, 'impact', lambda data, p, depth, texts: {'areas': ['near'] + ['far', 'new'] * (depth > 1)})
@@ -123,9 +123,9 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     for units, want in (({f + '#f': 1}, ['near', 'new', 'r1']), ({f + '#h': 1}, ['near', 'new', 'r1', 'r2'])):   # new: never captured; a part the map lacks: any part
         monkeypatch.setattr(fl, 'changed_units', lambda *a, u=units: u)
         assert reach(f) == want
-    m['v'] = 1   # an older map lost hits: it leaves out no area
+    m['late'] = {'far'}   # its row is from an older map that lost hits: no proof it never ran the file
     assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']
-    m['v'] = fl.MAP_V
+    del m['late']
     assert reach('kitlib/_kit/vendors/v.py') == reach('kitlib/crafty/other.json') == ['far', 'near', 'new']   # the map never saw the file
     texts = {**texts, 'kitlib/tests/core/test_far.py': '@pytest.mark.real\n'}   # it may start a child process, which the map does not trace
     assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']

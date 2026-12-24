@@ -126,8 +126,11 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kit
     m = ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())
     new = ktb.check_id('a-area', 'test_x[p]')
     assert sorted(m['tests']) == sorted([new, 'o2', 'o3']) and sorted(m['units'][u] for u in m['tests'][new]) == ['kitlib/_kit/proc.py#git', 'kitlib/bossy/a.py#f']   # o1: its code is gone
-    mp.write_text(json.dumps({**old, 'v': 1}), encoding='utf-8')   # its runs lost hits: the next map takes no row of it
-    assert sorted(ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())['tests']) == [new]
+    mp.write_text(json.dumps({**old, 'v': 1}), encoding='utf-8')   # its runs lost hits: the areas not run since stay late, also after the next run
+    for _ in range(2):
+        m = ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())
+        assert sorted(m['tests']) == sorted([new, 'o2', 'o3']) and m['late'] == ['b']
+    assert ktb.load_map('kit', str(kit))['late'] == {'b'}
 
 
 def test_pick_over_cap_runs_in_area_chunks(kt, tmp_path, monkeypatch):
