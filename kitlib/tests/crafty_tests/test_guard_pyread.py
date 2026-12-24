@@ -604,7 +604,7 @@ def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env, monkeypatch):
     monkeypatch.delitem(sys.modules, 'kit_config', raising=False)   # FLAKY-2: the counter's param import failed unless an earlier test added it
     got = []
     for i in range(6):
-        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': f'ls d{i} | grep x'}, 'cwd': '.', 'session_id': 's-1', 'agent_id': 'a-1'})
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': f'ls d{i} | grep x'}, 'cwd': '.', 'session_id': 's-1', 'agent_id': 'a-1'}, True)
         g.raw = f'ls d{i} | grep x'
         try:
             g.deny(f'kit guard: ls | grep filters file names: use Glob, e.g. Glob pattern "**/*x*" path "d{i}" (base-tool glob; AGENTS.md)')

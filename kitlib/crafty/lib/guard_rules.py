@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-121 helpers · L124-546 file rules · L549-1090 command rules"""
+Sections: L16-136 helpers · L139-561 file rules · L564-1105 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -111,6 +111,21 @@ def no_for_names(text):
 
 _GIT_AT = [r'(?:^|[;&|(\n])\s*(?:\S*[\\/])?git(?:\.exe)?\s+'], [r'-C\s+"[^"]*"\s+', r'-C\s+\S+\s+']   # git and its -C / -c words; with re.I (-C|-c) would read each in two ways
 _ENV_AT = [a + b for a in ('^', r'(?:[;&|({\n]|\$\()') for b in (r'\s*&\s*', r'\s*')], [r'\w+="[^"]*"\s+', r"\w+='[^']*'\s+", r'\w+=\S*\s+']   # a command's start and its X=... words
+
+
+_WORD = r"""(?:"(?:[^"\\$`]|\\.)*"|'[^']*'|[^\s;&|"'<>$`(){}]+)"""
+_KIT_TEXT = re.compile(rf"""(\b(?:bossy|kitbag|crafty)\.py["']?(?:[ \t]+{_WORD})*?[ \t]+(?:-(?:Text|Why|Reason|Notes|Body|Title)|todo[ \t]+(?:add|done)[ \t]+\S+[ \t]+\S+)[ \t]+)("(?:[^"\\$`]|\\.)*"|'[^']*')""")   # a kit verb's text operand
+
+
+def text_out(text):
+    """For the ! notes only (they refuse once), never for a block. A Bash call without the text it only stores (a kit verb's operand); whole when a command in it might run such text or a quote's place is in doubt."""
+    if re.search(r"""\$\(|`|[<>]\(|<<|#|\$'""", text):
+        return text
+    at = {m.start() for m in re.finditer(r"""(?s)\\.|"(?:[^"\\]|\\.)*"|'[^']*'""", text)}   # where a quoted word starts: never at a closing quote
+    t = _KIT_TEXT.sub(lambda m: m.group(1) + '""' if m.start(2) in at else m.group(0), text)
+    parts = [re.sub(r'^\s*(?:for\s+\w+\s+in\b.*|(?:do|done)\b\s*)', '', p).strip() for p in re.split(r'[;&|\n]+', re.sub(r'\d*>&\d', '', t))]
+    safe = r'(?:cd|echo|printf|cat|head|tail|wc|ls|mkdir)(?:\s|$)|(?:python3?|py)\s+(?:-X\s+utf8\s+)?[^\s-]\S*\.py(?:["\']?\s|["\']?$)'   # never runs a text it is given
+    return t if all(re.match(safe, p) for p in parts if p) else text
 
 
 def _rule_fn(mod, name):
@@ -600,7 +615,7 @@ class _CommandRules:
             vm = em and re.match(r'''(?:"([^"]+)"|'([^']+)'|([^\s;'"]+))''', mr_j[em.end():])
             if vm:
                 no_task = (vm.group(1) or '') + (vm.group(2) or '') + (vm.group(3) or '')
-        if no_task and not self.waived:   # logged once a call: the second reading may spell the reason another way
+        if no_task and not self.waived and not self.in_.get('judge'):   # logged once a call: the second reading may spell the reason another way
             self.waived.add(no_task)
             write_log('guard', 'no-task', {'session': _s(self.in_.get('session_id')), 'reason': no_task, 'cmd': raw[:300]})
         if no_task and not hold_set:   # KIT_NO_TASK: only the merge-hold check runs
@@ -665,7 +680,7 @@ class _CommandRules:
                 continue
             if not host.mr_tracked(_s(repo), n):
                 h = None
-                if repo:
+                if repo and not self.in_.get('judge'):   # judged only: no request, refused as an MR no task tracks
                     try:
                         h = host.invoke('mr.get', {'repo': _s(repo), 'n': n})
                     except Exception:
@@ -727,7 +742,7 @@ class _CommandRules:
         # command position only; ${v}, a=(...), X=path, > path are data
         t = re.sub(r'\$\{[^}\s]*\}', '$v', strip_data(text, tool == 'Bash'))
         t = re.sub(r'(?m)\bcode(-insiders)?(\.exe)?(?=\s+(--version|-v|--list-extensions|--help|-h|--status)([\s;&|)]|$))', 'codeinfo', t)
-        sep = [h + r'\s*' for h in ('^', r'(?:[;|{\r\n]|(?<!=)\(|&&)')], [r'(?:do|then|else|elif|!' + ('|if|while|until' if _THEN.search(t) else '') + r')\s+', r'\w+=(?:\$\([^)]*\)|\([^)]*\)|(?!\$\()[^\s(])*\s+']
+        sep = [h + r'\s*' for h in ('^', r'(?:[;|' + (r'\r\n]|\{(?=\s)' if tool == 'Bash' else r'{\r\n]') + r'|(?<!=)\(|&&)')], [r'(?:do|then|else|elif|!' + ('|if|while|until' if _THEN.search(t) else '') + r')\s+', r'\w+=(?:\$\([^)]*\)|\([^)]*\)|(?!\$\()[^\s(])*\s+']
         fe = r'(\s|;|\||\)|$)'
 
         def has(p):

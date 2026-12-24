@@ -239,7 +239,7 @@ def _state_word(running):
 def guard_check(a):
     """the guard's runtimes check (the section header above)."""
     raw, rts = str(a.get('raw') or ''), runtime_names()
-    if not rts or re.search(r'''crafty\.py["']?\s+runtime\b''', raw, re.I):
+    if not rts or (a.get('hook') or {}).get('judge') or re.search(r'''crafty\.py["']?\s+runtime\b''', raw, re.I):
         return None
     # what runs: the command minus quoted data, plus what a shell -c / -Command or the gate's -Cmd is told to run (minus its quoted data)
     inner = [re.sub(r'''\\"(?:(?!\\").)*\\"|"(?:[^"\\]|\\.)*"|'[^']*\'''', '""', (m.group(1) or '') + (m.group(2) or ''))

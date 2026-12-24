@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1065 guard state · L1068-1087 entry"""
+Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1076 guard state · L1079-1098 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -545,7 +545,7 @@ def _pool_size(repo):
     return int(wt_pool.pool_size(repo) or 0)
 
 
-from crafty.lib.guard_rules import _CommandRules, _FileRules   # noqa: E402  imports this module's helpers above
+from crafty.lib.guard_rules import _CommandRules, _FileRules, text_out   # noqa: E402  imports this module's helpers above
 
 
 def changed_part(old, new):
@@ -559,8 +559,9 @@ def changed_part(old, new):
 
 
 class _Guard(_FileRules, _CommandRules):
-    def __init__(self, hook):
-        self.in_ = hook
+    def __init__(self, hook, hooked=False):
+        # hooked: the real hook's call. Any other (a script judging a command) leaves no trace: no log, count, board text, runtime lease or used decision
+        self.in_ = hook if hooked else {**{k: v for k, v in hook.items() if k != 'session_id'}, 'judge': True}
         ti = hook.get('tool_input')
         self.ti = ti if isinstance(ti, dict) else {}
         self.tool = _s(hook.get('tool_name'))
@@ -891,7 +892,7 @@ class _Guard(_FileRules, _CommandRules):
             from _kit import notes
             who = f"{sid}-{_s(self.in_.get('agent_id')) or 'main'}"
             notes.add_roles(who, self.raw)
-            txt, hard = notes.inject_cue(self.raw, who, _s(self.in_.get('agent_type')), call=_s(self.in_.get('tool_use_id')))
+            txt, hard = notes.inject_cue(self.raw, who, _s(self.in_.get('agent_type')), call=_s(self.in_.get('tool_use_id')), runs=text_out(self.raw) if self.tool == 'Bash' else '')
         except Exception:
             return ''
         if hard:
@@ -1044,7 +1045,7 @@ class _Guard(_FileRules, _CommandRules):
         the first reading's answer stands, so a quote after such a # hides nothing that was refused before."""
         text = hash_letters(self.cmd_in, 'ps' if _ieq(self.tool, 'PowerShell') else 'sh')   # ref-ok: the Claude Code tool name
         if text != self.cmd_in:
-            x = _Guard(dict(self.in_, tool_input=dict(self.ti, command=text)))
+            x = _Guard(dict(self.in_, tool_input=dict(self.ti, command=text)), True)   # in_ says already who calls
             x.typed, x.second, x.judged, x.waived = self.cmd_in, True, [self.cmd_in, *self.judged], self.waived
             x.run()
 
@@ -1065,6 +1066,16 @@ class _Guard(_FileRules, _CommandRules):
             self.deny(str(why))
 
 
+def judge(command, cwd, tool='Bash', agent_type='devy', **tool_input):
+    """What the guard answers an agent's command, for scripts and reviews: (deny / allow / ask or '', the reason, the rewritten command or ''). Nothing runs, no trace is left. A ! note's refusal (once per agent) is not in it."""
+    try:
+        _Guard({'tool_name': tool, 'cwd': str(cwd), 'agent_type': agent_type, 'agent_id': 'a', 'permission_mode': 'by' + 'passPermissions', 'tool_input': {'command': command, **tool_input}}).run()
+    except _Done as d:
+        o = json.loads(d.out)['hookSpecificOutput']
+        return o.get('permissionDecision', ''), o.get('permissionDecisionReason') or o.get('additionalContext') or '', (o.get('updatedInput') or {}).get('command', '')
+    return '', '', ''
+
+
 # ---- entry: crafty.py guard
 @cli.quiet
 def guard(*, json_=''):
@@ -1081,7 +1092,7 @@ def guard(*, json_=''):
                                          'permissionDecisionReason': 'kit guard: hook input not JSON (logged: bossy.py audit); retry'}}))
         return 0
     try:
-        _Guard(hook if isinstance(hook, dict) else {}).run()
+        _Guard(hook if isinstance(hook, dict) else {}, True).run()
     except _Done as d:
         print(d.out)
     return 0

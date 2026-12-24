@@ -26,7 +26,7 @@ gs.bash_parse = gs.ps_parse_error = lambda text: ''   # the shells' own parsers:
 gs.ps_cmd_asts = lambda text: []
 def judge(tool, cmd):
     faulthandler.dump_traceback_later(5, exit=True)   # an endless scan ends here, long before its memory counts
-    x = g._Guard({'tool_name': tool, 'cwd': sys.argv[1], 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}})
+    x = g._Guard({'tool_name': tool, 'cwd': sys.argv[1], 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}})   # no bypass mode: rewrites ask
     try:
         x.run()
     except g._Done as d:
@@ -223,10 +223,35 @@ def test_the_second_reading_uses_a_decision_once(tmp_path, monkeypatch):
     for tool, cmd in (('Bash', f'{change}; echo a\u00a0# b'), ('PowerShell', f"iex '{change}'; echo a\x1c# b")):   # ref-ok: the PowerShell tool's commands
         used.clear()
         try:
-            g._Guard({'tool_name': tool, 'cwd': tmp_path.as_posix(), 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}}).run()
+            g._Guard({'tool_name': tool, 'cwd': tmp_path.as_posix(), 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}}, True).run()
         except g._Done as d:
             assert '"deny"' not in d.out, d.out
         assert len(used) == 1, cmd
+
+
+def test_a_judged_command_leaves_no_trace(kit_env, tmp_path, monkeypatch):   # 2026-12-24: a reviewer's probe sent real STOP messages to the board
+    from crafty import guard_client
+    from crafty.lib import guard as g, guard_localenv as gl, runtimes, supervise_report
+    left = []
+    trace = lambda name, out=None: lambda *a, **k: (left.append(name), out)[1]
+    for mod, name, out, *as_ in ((g, 'write_log', None), (sys.modules['crafty.lib.guard_rules'], 'write_log', None, 'no-task'), (supervise_report, 'send_board_msg', None), (gl.proc, 'kit_cmd', SimpleNamespace(code=0, err='', out='WORD yes')),
+                           (runtimes, 'use_runtime', 'leased'), (g.host, 'mr_tracked', False), (g.host, 'invoke', None), (guard_client, 'repeat_why', ('why', 'alert', 'ref'))):
+        monkeypatch.setattr(mod, name, trace(*as_ or [name], out))
+    monkeypatch.setattr(g.config.conf(), 'tracker_type', 'clickup')   # none: the merge rule ends early
+    monkeypatch.setattr(runtimes, 'runtime_names', lambda: ['box'])
+    monkeypatch.setattr(runtimes, 'setting', lambda k, d=None: 'mybox' if k.endswith('.match') else d)
+    monkeypatch.setattr(g.host, 'host_cli', lambda *a: [{'exe': 'glab', 'noun': 'mr'}])
+    calls = ['git stash', 'KIT_DECISION=dec-x aws elasticbeanstalk update-environment --environment-name env-a', 'mybox run', 'KIT_NO_TASK=x glab mr merge 1 -R g/r', 'glab mr merge 1 -R g/r']
+    hook = lambda c: {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'agent_type': 'devy', 'agent_id': 'a', 'session_id': 's', 'tool_input': {'command': c}}
+    for c in calls:   # a script's own _Guard, session and all
+        try:
+            g._Guard(hook(c)).run()
+        except g._Done:
+            pass
+    assert [g.judge(c, tmp_path.as_posix())[0] for c in calls[:3]] == ['deny', 'deny', ''] and set(left) <= {'mr_tracked'}   # that one reads the local tracking file
+    for c in calls:
+        g.guard(json_=json.dumps(hook(c)))
+    assert {'write_log', 'no-task', 'send_board_msg', 'repeat_why', 'kit_cmd', 'use_runtime', 'invoke'} <= set(left)   # the hook keeps every one
 
 
 def test_a_name_in_a_for_list_opens_no_file(monkeypatch):
@@ -258,3 +283,25 @@ def test_a_name_in_a_for_list_opens_no_file(monkeypatch):
               "bash D:/w/run.sh && git commit -F - <<'E'\nfix: x\n\nif code is 0 it ends\nwhile x.py runs\nE", "bash D:/w/run.sh\npython - <<'E'\nif args.json and files:\n    print(1)\nE", 'if code --version; then :; fi'):   # text, no condition
         assert not opens(c), c
     assert opens(f'x.py; for f in a \\\n b/x.py{do}') == f'python -X utf8 x.py; for f in a \\\n b/x.py{do}'   # the list stays as typed
+
+
+@pytest.mark.real
+def test_text_and_names_a_call_only_holds_refuse_nothing(tmp_path):
+    (tmp_path / 'a.md').write_text('x', encoding='utf-8')
+    (tmp_path / '.env').write_text('A=1', encoding='utf-8')
+    (tmp_path / 'sub/x').mkdir(parents=True)
+    (tmp_path / 'sub/x/.env').write_text('A=1', encoding='utf-8')
+    (tmp_path / 'x').write_text('x', encoding='utf-8')
+    (tmp_path / 'other').mkdir()
+    kit, doc = 'python -X utf8 k/bossy.py learn -Skill revy -Text ', "cat > {} <<'E'\nbash -c 'git stash'\nE\n"
+    free = ['cp D:/x/{a,b}.py .']
+    held = ['{ ./a.md; }', '{a,b}.md', kit + '"$(git stash)"', 'eval ' + kit + "'a; git stash'", 'echo ' + kit + "'a; git stash' | bash", 'git stash'] + [
+        doc.format(f) + run for f, run in (('w/s.sh', 'bash w/s.sh'), ('w/s.txt', 'bash w/s.txt'), ('w/s.md', '. w/s.md'), ('w/s.md', 'chmod +x w/s.md; ./w/s.md'))] + [
+        "printf 'a\\n' > D:/x.txt", "printf '\\n x > D:/x.txt' | bash", 'grep -r A . | head', 'grep -r A.md | head', 'grep -r -f a.md | head', 'grep -r A --exclude-from a.md | head']
+    held += [doc.format('w/c.py') + 'python -X utf8 w/c.py', "printf '\\n echo a > D:/x.txt\\n' > w/s.sh; echo it\\'s; bash w/s.sh; echo it\\'s"]
+    late, shown = "echo {}'next: bossy.py learn -Text '; git stash pop; echo 'ok'", "printf '\\n echo a > D:/x.txt\\n'"   # what the review of 2026-12-24 got past the first try
+    held += [late.format(''), 'cat <<E\nit\'s\nE\n' + late.format(''), 'python -X utf8 w.py -Body "bash -c \'git stash\'"', doc.format('w/c.py').replace('bash -c', 'os.' + 'system("bash -c').replace("stash'", "stash'\")") + 'python -X utf8 w/c.py',
+             f'{{ echo a; {shown}; }} | bash', f'{shown} > >(bash)', f'{shown} > w/s.sh; bash w/s.sh', f'{shown} > w/s.sh; chmod +x w/s.sh; ./w/s.sh', f'{shown} > w/s.sh; . w/s.sh',
+             'cd other; cd ../sub; grep -r A x | sort', 'ls; cd sub; grep -r A x | sort']
+    got = judge(tmp_path, [('Bash', c) for c in free + held])
+    assert [c for c, g in zip(free, got) if g[0] == 'deny'] == [] and [c for c, g in zip(held, got[len(free):]) if g[0] != 'deny'] == []

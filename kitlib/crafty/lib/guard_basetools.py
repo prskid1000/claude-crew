@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-476 base tools · L479-799 small reads · L802-1265 check"""
+Sections: L17-55 edits · L58-476 base tools · L479-799 small reads · L802-1266 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -840,10 +840,11 @@ def check_base_tools(a, verb=None):
             hit['deny'] = msg
 
     def cap_wait():
-        """A foreground wait over the cap runs with the cap as its Bash timeout: past it Claude Code moves the command to the background, it never stops it."""
-        if not bypass or base_mode('monitor').lower() != 'on' or base_mode('timeout').lower() != 'on' or not known or wf:
+        """A foreground wait over the cap runs with the cap as its Bash timeout, whatever the call holds (every other rule still judges it): past it
+        Claude Code moves the command to the background, it never stops it."""
+        if not bypass or base_mode('monitor').lower() != 'on' or base_mode('timeout').lower() != 'on' or wf:
             return False
-        if not new:
+        if not new and not 0 < float(ti.get('timeout') or 0) <= fg_max * 1000:   # never raised
             new['timeout'] = fg_max * 1000
             notes.append(f"kit guard: timeout capped at {new['timeout']} ms; a longer run goes on in the background: end your turn, its exit wakes you (base-tool timeout)")
         return True

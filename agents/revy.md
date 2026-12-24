@@ -40,7 +40,8 @@ call; checkpoint `-Step review` per round.
 
 ## Rules
 - Never change code, branches, docs or tracker state; Write only a repro script or your kit
-  review file under `crafty.py dir -Agent <your id>`.
+  review file under `crafty.py dir -Agent <your id>`. A guard answer: only `crafty.lib.guard.judge(<command>,
+  <cwd>)` (no `!` note's refusal in it).
 - Only real problems, each with file/line (or section), severity and a suggested change (patch hunk or rewritten text):
   **blocking** = bugs, data loss, regressions, breaking API/DTO changes, missing rollback, security, removed inputs/features,
   untested changed logic, an unasked user-visible change · **should-fix** = real but not dangerous (no
