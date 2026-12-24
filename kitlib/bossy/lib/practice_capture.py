@@ -5,7 +5,7 @@ against the ledger and deduped; compact lines, scrubbed (_kit.log.mask). The sto
 (read() is the P3 API). No model, no network call of its own; prints only the block that drops an agent's WAITING notice.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 poll / turn_row. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L19-49 owner turns · L52-136 world (C3) · L139-205 hook"""
+Sections: L19-51 owner turns · L54-138 world (C3) · L141-207 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -25,8 +25,10 @@ TAGS = (('correction', r"^(no|nope|wrong|not (that|this|what)|that'?s (wrong|not
 IDS = r"(?<![\w/.-])(?:[A-Z][A-Z0-9]{1,9}-\d+|[#!]\d+|(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{9,13})(?![\w-])"
 ENV = r"\b(?:[a-z0-9]+-)?(?:local|dev|qa|uat|staging|stage|preprod|prod|production)\b"
 URGENT = r"\b(?:urgent(?:ly)?|asap|immediately|right (?:now|away)|hotfix|critical|blocker|blocking|today|tonight|priority|p[0-2]|customer|client)\b"
-WAITING = (r'\s*<task-notification>(?:(?!<task-notification>).)*<summary>Agent "[^\n]*" is waiting on its own background work</summary>'
-           r'(?:(?!<task-notification>|<result>).)*<result>\s*WAITING: [^\n<]{1,200}\s*</result>(?:(?!<task-notification>|<result>).)*</task-notification>\s*')
+_GAP = r'(?:(?!</?task-notification>|<summary>|</?result>).)*'   # one notice, one result: a quoted notice breaks the match
+WAITING = (r'\s*<task-notification>' + _GAP + r'<summary>Agent "(?:(?!</summary>)[^\n])*" is waiting on its own background work</summary>' + _GAP
+           + r'<result>\s*WAITING: (?![^\n<]*(?i:\b(?:owner|coordinator|you|your|decision|approval|blocked)\b))[^\n<]{1,200}\s*</result>'   # a need passes
+           + _GAP + r'</task-notification>\s*')
 SKIP = r'^\s*<|bossy\.py supervise -Brief'   # injected notices and the heartbeat cron prompt: no owner turn
 PROSE = ((r'(?i)\b(pass(?:code)?|otp|NAMES)\b(\s+(?:is\s+)?|\s*[=:]\s*)(?:"[^"]*"|\'[^\']*\'|\S+)', r'\1\2[redacted]'),   # NAMES: log.NAMES
          (r'\+\d[\d ().-]{7,}\d|\b\d{10,}\b', '[phone]'))   # chat secrets without key=value and phone numbers (log.mask covers the rest)

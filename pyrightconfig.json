@@ -1,7 +1,6 @@
 {
   "extraPaths": ["kitlib", "kitlib/bossy"],
   "typeCheckingMode": "off",
-  "disableTaggedHints": true,
   "reportMissingImports": "none",
   "reportMissingModuleSource": "none",
   "reportUndefinedVariable": "none"
