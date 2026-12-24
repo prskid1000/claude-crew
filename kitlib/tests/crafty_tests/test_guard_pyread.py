@@ -202,7 +202,7 @@ def test_a_log_row_key_not_every_row_has_is_denied(tmp_path):
                "for r in sw:\n  r['a'] = 1\n  print(r['a'])", "for r in sw:\n  r.update(a=1)\n  print(r['a'])", "for r in sw:\n  if {'a', 'b'} <= r.keys(): print(r['a'])",
                "import contextlib\nwith contextlib.suppress(KeyError): [x['a'] for x in sw]"):
         assert gs.py_log_rows(head + ok) == '', ok   # keys every line has, a tested or own key, a store, other data
-    assert gs.py_log_rows("def read_log(p): return [{'a': 1}]\nfor r in read_log('x'): print(r['a'])") == ''   # the code's own read_log
+    assert gs.py_log_rows("def read_log(p): return [{'a': 1}]\nfor r in read_log('x'): print(r['a'])") == ''   # own read_log
 
 
 def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
