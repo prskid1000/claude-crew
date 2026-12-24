@@ -1,4 +1,4 @@
-"""The finish job (bossy.lib.land_jobs): what `land finish` refuses, the review gate, the chain to LANDED, stops, hold and resume, recorded waits, and a
+"""The finish job (bossy.lib.land_jobs): what `land finish` refuses, the review gate, the chain to LANDED, stops, hold and resume, and a
 fault table: the chain is killed before and after every state write and every outside effect and must end as the run nobody touched.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area land-jobs. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, subprocess, sys, threading, time, types
@@ -159,7 +159,7 @@ class World:
     def end(self):
         j = self.lj.job_of(BR) or {}
         return dict(status=j.get('status'), left=j.get('left'), row=self.rows['T1'], folder=osp.isdir(self.wt), branch=bool(self.g('branch', '--list', BR)),
-                    landed=self.g('log', '--format=%s', 'main').splitlines().count('a.txt a'), rings=len(self.rings()), told=len(self.rings('kitty-w')))
+                    landed=self.g('log', '--format=%s', 'main').splitlines().count('a.txt a'), rings=len(self.rings()))
 
 
 @pytest.fixture
@@ -169,11 +169,10 @@ def w(kit_env, origin_clone, monkeypatch):
     return World(monkeypatch, d, land_jobs, land_train, crash_gate, board, supervise_report)
 
 
-DONE = dict(status='done', left=[], row='- [x]', folder=False, branch=False, landed=1, rings=1, told=1)
+DONE = dict(status='done', left=[], row='- [x]', folder=False, branch=False, landed=1, rings=1)
 
 
 def test_the_chain_ends_landed_and_rings_once(w):
-    w.lj.record_wait(BR, 'kitty-w')
     assert w.finish() == 0 and len(w.left) == 1   # its agent left the board: only the job goes on
     assert w.finish() == 0 and w.did.count('tests') == 0   # the same sha again: the same job
     j = w.go()
@@ -205,7 +204,6 @@ def test_a_kill_anywhere_ends_as_no_kill(w, kit_env, origin_clone, monkeypatch, 
             git(base, 'init', '-q', '--bare', str(o)), git(base, 'clone', '-q', str(o), str(d))
             git(d, 'config', 'user.name', 'T'), git(d, 'config', 'user.email', 't@example.com')
             x = World(mp, d, w.lj, w.lt, None, None, w.sr)
-            x.lj.record_wait(BR, 'kitty-w')
             x.finish()
             x.at, x.kill = 0, n
             j = x.go()
@@ -251,14 +249,12 @@ def test_what_a_test_run_does_to_the_job(w, tests, runs, ends):
 
 def test_a_bounce_stops_and_a_new_finish_goes_on(w):
     w.ride = ['area(s) x fail']
-    w.lj.record_wait(BR, 'kitty-w')
     w.finish()
     assert w.go()['status'] == 'stopped' and 'area(s) x fail' in w.rings()[0]['text']
-    assert len(w.rings('kitty-w')) == 1 and w.lj.waits()   # told, and still waiting for main
     w.write(w.wt, 'b.txt', 'b')
     w.sha, w.ride = w.g('rev-parse', 'HEAD', d=w.wt), ['LANDED']
     w.g('push', '-q', 'origin', f'{w.sha}~1:main'), w.g('pull', '-q')
-    assert w.finish() == 0 and w.go()['status'] == 'done' and len(w.rings()) == 2 and not w.lj.waits()
+    assert w.finish() == 0 and w.go()['status'] == 'done' and len(w.rings()) == 2
 
 
 def test_an_older_landing_of_another_sha_is_not_this_job(w):
@@ -278,7 +274,7 @@ def test_a_result_the_train_no_longer_keeps_is_read_from_git(w):
         w.lj.jobstep(w.lj.job_of(BR)['id'])
     w.train()
     w.lt.train_state(lambda s: s.update(trains=[]))
-    assert w.go()['status'] == 'done' and w.end() == {**DONE, 'told': 0}
+    assert w.go()['status'] == 'done' and w.end() == DONE
 
 
 @pytest.mark.parametrize('who', ['stop', 'crash'])
@@ -311,12 +307,11 @@ def test_a_bounce_by_his_stop_boards_again(w):
 
 
 def test_a_clean_up_that_fails_is_named_and_the_rest_runs(w):
-    w.lj.record_wait(BR, 'kitty-w')
     w.finish()
-    w.until('tell')
+    w.until('rows')
     w.write(w.wt, 'late.txt', 'late')
     j = w.go()
-    assert j['status'] == 'done' and osp.isdir(w.wt) and w.rows['T1'] == '- [x]' and len(w.rings('kitty-w')) == 1
+    assert j['status'] == 'done' and osp.isdir(w.wt) and w.rows['T1'] == '- [x]'
     assert 'LEFT: worktree: ' in w.rings()[0]['text'] and len(w.rings()) == 1
 
 
@@ -367,21 +362,60 @@ def test_a_landed_job_that_still_cleans_up_is_not_replaced(w, capsys):
     assert w.finish() == 1 and 'still cleans up' in capsys.readouterr().out
 
 
-def test_a_bounce_is_told_once_and_a_gone_branch_ends_the_wait(w, monkeypatch):
-    got = []
-    monkeypatch.setattr(w.lj.wake, 'post', lambda *a, **k: got.append(a))
-    w.lj.record_wait(BR, 'kitty-w')
-    w.lt.train_record('t', w.lt.util.now(), dict(branch=BR, head=w.sha, agent='kitty-1', session='', dir=w.wt), result='BOUNCED', why='red')
-    for _ in range(3):
-        w.lj.kick()
-    assert len(got) == 1 and len(w.rings('kitty-w')) == 1
-    os.remove(w.sr.inbox_file('kitty-w'))   # what is left of a row read more than a day ago
+def test_a_landing_the_job_has_not_read_yet_is_not_replaced(w, capsys):
+    w.finish()
+    w.until('landing')
+    w.train()
+    w.write(w.wt, 'b.txt', 'b')
+    w.sha = w.g('rev-parse', 'HEAD', d=w.wt)
+    assert w.finish() == 1 and 'still cleans up' in capsys.readouterr().out
+
+
+def test_a_branch_boarded_by_hand_that_lands_before_the_tests_step_is_done(w):
+    w.green = True
+    w.land_board('kitty-1', '', w.wt, BR, [], False, sha=w.sha)
+    w.finish()
+    w.train()
+    assert w.go()['status'] == 'done' and len(w.rings()) == 1
+
+
+def test_what_is_left_rings_after_a_cut_in_the_held_ring(w, monkeypatch):
+    """Killed after the held LANDED went out, before the job wrote that it did."""
+    w.finish()
+    w.until('worktree')
+    w.write(w.wt, 'late.txt', 'late')
+    w.crash, keep = 'the crash ask c1', w.lj._put
+
+    def put(j, **k):
+        if 'rung' in k:
+            raise Kill
+        return keep(j, **k)
+    monkeypatch.setattr(w.lj, '_put', put)
+    with pytest.raises(Kill):
+        w.lj.jobstep(w.lj.job_of(BR)['id'])
+    monkeypatch.setattr(w.lj, '_put', keep)
+    w.crash = ''
+    assert w.go()['left'] and [('LEFT: worktree' in r['text']) for r in w.rings()] == [False, True]
+
+
+def test_a_look_removes_only_locks_no_job_has(w, monkeypatch):
+    monkeypatch.setattr(w.lj, '_spawn', lambda j: None)
+    w.finish()
+    live, gone = (osp.join(w.lj.folder(), f'{n}.lock') for n in (w.lj.job_of(BR)['id'], 'gone'))
+    for f in (live, gone):
+        open(f, 'w', encoding='utf-8').close()
     w.lj.kick()
-    assert not w.rings('kitty-w') and w.lj.waits()
-    w.g('worktree', 'remove', '--force', w.wt), w.g('branch', '-D', BR)
-    w.lj.kick()
-    assert w.rings('kitty-w')[0]['text'].startswith(f'GONE {BR}') and not w.lj.waits()
-    assert w.lj.record_wait('kit/typo', 'kitty-w') == 1 and not w.lj.waits()
+    assert osp.exists(live) and not osp.exists(gone)
+
+
+def test_a_failed_git_call_drops_no_stopped_job(w, monkeypatch):
+    w.finish()
+    w.lj._put(w.lj.job_of(BR), status='stopped', stopped='tests: x')
+    git_, code = w.lt._git, [128]
+    monkeypatch.setattr(w.lt, '_git', lambda *a, **k: (code[0], []) if a[0] == 'rev-parse' else git_(*a, **k))
+    assert [f['kind'] for f in w.lj.supervise_flags_jobs()] == ['JOB STOPPED'] and w.lj.job_of(BR)
+    code[0] = 1   # git's own word: no such branch
+    assert w.lj.supervise_flags_jobs() == [] and not w.lj.job_of(BR)
 
 
 def test_what_is_left_after_a_held_landing_rings_too(w):
@@ -498,24 +532,6 @@ def test_who_hears_and_what_the_sweep_names(w, monkeypatch):
     assert w.lj.drop(BR) == 0 and not w.lj.job_of(BR)
 
 
-def test_a_wait_recorded_after_the_landing_is_answered(w, capsys):
-    w.green = True
-    w.finish()
-    w.go()
-    assert w.lj.record_wait(BR, 'kitty-w') == 0 and 'LANDED' in capsys.readouterr().out and not w.lj.waits()
-
-
-def test_a_branch_landed_without_a_job_answers_its_waits(w):
-    w.lj.record_wait(BR, 'kitty-w')
-    w.green = True
-    w.land_board('kitty-1', '', w.wt, BR, [], False, sha=w.sha)
-    w.lj.answer_waits()
-    assert not w.rings('kitty-w')
-    w.train()
-    w.lj.answer_waits()
-    assert len(w.rings('kitty-w')) == 1 and not w.lj.waits()
-
-
 def test_one_process_has_a_job_and_the_look_starts_only_what_can_move(w, monkeypatch):
     w.finish()
     j, got = w.lj.job_of(BR), []
@@ -625,4 +641,6 @@ def test_the_train_after_a_crash(w, monkeypatch):
     monkeypatch.setattr(w.lj, 'crash_time', lambda once: None)
     assert w.lt.riding(rows) == rows
     monkeypatch.setattr(w.lj, 'crash_time', lambda once: w.lt.util.parse_at('2026-01-01T11:00:00Z'))
+    again = [dict(branch='kit/again', at='2026-01-01T10:00:00Z', boardedAt='2026-01-01T12:00:00Z')]   # boarded again since: it kept its place
+    assert w.lt.riding(again) == again
     assert [e['branch'] for e in w.lt.riding(rows)] == ['kit/new']

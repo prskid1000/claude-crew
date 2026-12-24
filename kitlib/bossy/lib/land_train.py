@@ -1,11 +1,11 @@
 """land-train (moved from lib/kit_admin.py): the kit's landing queue and the land train.
-Usage: bossy.py land board|take -Agent -Session -Dir [-After b,..] [-Alone] | release -Agent [-Session] | status | conduct | unboard [-Agent] | wait -Branch [-MaxMinutes 55 | -Agent -Record] | finish (lib/land_jobs.py).
+Usage: bossy.py land board|take -Agent -Session -Dir [-After b,..] [-Alone] | release -Agent [-Session] | status | conduct | unboard [-Agent] | wait -Branch [-MaxMinutes 55] | finish (lib/land_jobs.py).
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg;
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-177 land · L180-960 land train"""
+Sections: L21-175 land · L178-958 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -120,19 +120,17 @@ def land_wait(branch, max_minutes):
 
 
 def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard', 'wait', 'finish', 'jobstep'], *, agent='', session='', dir_='', after: list = None,
-         alone: bool = False, text='', branch='', max_minutes: float = 55, sha='', review='', rows: list = None, wait: bool = False, drop='', record: bool = False, job=''):
+         alone: bool = False, text='', branch='', max_minutes: float = 55, sha='', review='', rows: list = None, wait: bool = False, drop='', job=''):
     """Coordinate `bossy.py land` lock and train queue actions."""
-    if action in ('finish', 'jobstep') or (action == 'wait' and record):   # the finish job and the recorded waits: lib/land_jobs.py
+    if action in ('finish', 'jobstep'):   # the finish job: lib/land_jobs.py
         from bossy.lib import land_jobs
         if action == 'jobstep':
             return land_jobs.jobstep(job)
-        if action == 'wait' and branch and agent:
-            return land_jobs.record_wait(branch, agent)
         if drop:
             return land_jobs.drop(drop)
-        if action == 'wait' or not (agent and session and dir_ and sha and review):
+        if not (agent and session and dir_ and sha and review):
             cli.stop('usage: bossy.py land finish -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> -Sha <full sha> -Review <file> [-Rows <list>:<code>,..] [-After <branch>] [-Wait]'
-                     ' | land finish -Drop <branch> | land wait -Branch <b> -Agent <RUN-ID> -Record')
+                     ' | land finish -Drop <branch>')
         return land_jobs.finish(agent, session, dir_, sha, review, rows, after, wait)
     if action == 'wait':
         return land_wait(branch, max_minutes) if branch else cli.stop('usage: bossy.py land wait -Branch <kit/branch> [-MaxMinutes 55] [-Agent <RUN-ID>]')
