@@ -219,7 +219,7 @@ def run_pytest(args, out, beat=30, limit=6 * 3600, **kw):
 # ---- slots
 class Slots:
     """The run's test slots (_kit/test_slots.py: kitTests.slots machine-wide, one xdist worker each): the land train (branch kit/train) first,
-    an agent run up to KIT_TESTS_WORKERS (default: all it may take; a fixed count: one at RAM >= supervise.ramCleanupPct), a wide run alone; queued over
+    an agent run up to KIT_TESTS_WORKERS (default: all it may take; a fixed count: max RUN_SLOTS, one at RAM >= supervise.ramCleanupPct), a wide run alone; queued over
     KIT_TESTS_QUEUE_MINUTES (60) -> QUEUED-SKIP exit 3."""
 
     def __init__(self, tree, wide):

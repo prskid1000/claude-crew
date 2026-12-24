@@ -7,18 +7,18 @@ A run's leases also stand in the gate ledger (crafty.py check counts them, SLOT_
 Order (one pool.lock holder decides): 1. the train (kind train; a land conductor's train_hold) is served first, from every free slot;
 2. agent and idle runs wait while a train runs or waits; together they hold at most slots - 1 (one slot stays free for the train, so it
 never waits behind them; a train waits only for its own earlier run). Each free slot goes to the waiting agent holding the fewest, then
-the oldest; one that waits alone takes all it wants. A wide run (idle) also waits for no other agent lease. Queued past wait_minutes -> None (kit_tests.py QUEUED-SKIP).
+the oldest. A set number: a run takes at most RUN_SLOTS; auto: one that waits alone takes all it wants. A wide run (idle) also waits for no other agent lease. Queued past wait_minutes -> None (kit_tests.py QUEUED-SKIP).
 auto (_auto): <root>/auto.json = {n: the count now, grow: open, at: the last new slot or grant, seen, cpu, freeGB}, changed by waiting runs only:
 each averages the CPU over SAMPLE_S s outside pool.lock before it may take a slot. An empty pool offers all that fits the free CPU and
 memory; a pool in use one more slot, then none until that one's load shows (SETTLE_S). Closed at CPU_STOP or near the build gate's
 keep-free memory, open again under CPU_START: while closed no new slot and a freed one stays free; a running test is never stopped.
 Never under 2 nor over maximum(); CPU or memory unreadable: AUTO_N.
 Usage: import from kit_tests.py, bossy supervise / dashboard / cleanup (no CLI). Exit codes: none (library).
-Sections: L35-121 pool · L124-294 lease · L297-372 show and prune"""
+Sections: L36-122 pool · L125-298 lease · L301-376 show and prune"""
 import collections, contextlib, json, os, re, time
 import os.path as osp
 
-from . import leases, paths
+from . import config, leases, paths
 from .jsonio import read_json, write_atomic
 from .locks import locked
 from .proc import pid_alive, pid_start
@@ -26,6 +26,7 @@ from .proc import pid_alive, pid_start
 SLOT_GB = 0.5   # an xdist worker with its kit children, for the build gate's promise
 KINDS = ('train', 'agent', 'wide')
 AUTO_N = 5   # the count when CPU or memory cannot be read
+RUN_SLOTS = 3   # xdist runs by file, the longest one sets the time: 2206 runs of 1-10 areas replayed in xdist's order (2026-12-24): 3 slots take 7 % longer than 11, 4 slots 3 %
 CORES_PER_SLOT = 3   # cores one slot's tests keep busy: a slot's expected load and the machine's maximum
 CPU_START, CPU_STOP = 70, 85   # % used: a closed pool opens under START, an open one closes at STOP
 MEM_START = 1.25   # x the keep-free memory: a closed pool opens
@@ -189,8 +190,8 @@ def _queue(rt):
     return sorted(out, key=lambda o: (str(o.get('at')), int(o.get('pid') or 0)))
 
 
-def _grant(me, live, waiting, n):
-    """The slots `me` may take now under the order (header), [] = wait."""
+def _grant(me, live, waiting, n, cap=False):
+    """The slots `me` may take now under the order (header), [] = wait; cap: n is a set number."""
     keep = 0 if me['kind'] == 'train' else AUTO_N   # an older checkout's train looks at 1..5 only: that number stays free for it
     free = lambda k: [i for i in range(1, n + len(live) + 2) if i not in live and i != keep][:max(0, k)]   # auto: a held slot's number may be over n
     trains = [w for w in waiting if w['kind'] in ('train', 'hold')]
@@ -209,8 +210,9 @@ def _grant(me, live, waiting, n):
     wide = next((i for i, w in enumerate(order) if w['kind'] == 'wide'), len(order))
     if order and wide == 0:   # its turn: it runs alone, nobody passes it
         return free(min(me['want'], n - 1)) if order[0]['pid'] == me['pid'] and not live else []
+    most = RUN_SLOTS if cap else n
     for _ in range(n - 1 - len(live)):
-        left = [w for w in order[:wide] if got[w['pid']] < int(w.get('want') or 1)]
+        left = [w for w in order[:wide] if got[w['pid']] < min(most, int(w.get('want') or 1))]
         if not left:
             break
         w = min(left, key=turn)
@@ -231,11 +233,13 @@ def acquire(kind, want, tree='', kit='', wait_minutes=60.0, say=print, rt=None, 
     qf = osp.join(rt, 'queue', f'{me["pid"]}.json')
     os.makedirs(osp.dirname(qf), exist_ok=True)
     write_atomic(qf, json.dumps(me))
-    since, told, n, most = time.time(), False, fixed(), maximum()
-    auto = not n
+    since, told = time.time(), False
     try:
         while True:   # write-ok: a waiting tick only removes a dead lease or saves a changed auto count; a grant writes once and returns
             held(rt, write=False)   # a dead runner's process scan fills psutil's cache here, not while others wait for the lock
+            config.reload()   # cached per process: a waiting run follows a changed kitTests.slots
+            n, most = fixed(), maximum()
+            auto = not n
             load = sample() if auto else None
             with locked(osp.join(rt, 'pool')):
                 live = held(rt)
@@ -243,7 +247,7 @@ def acquire(kind, want, tree='', kit='', wait_minutes=60.0, say=print, rt=None, 
                     was = auto_state(rt)
                     st = _auto(was, load, live, most)
                     n = st['n']
-                take = _grant(me, live, _queue(rt), n)
+                take = _grant(me, live, _queue(rt), n, cap=not auto)
                 if auto and (take or any(st.get(k) != was.get(k) for k in ('n', 'grow', 'at'))):
                     write_atomic(osp.join(rt, 'auto.json'), json.dumps({**st, 'seen': time.time(), **({'at': time.time()} if take else {})}))
                 if take:
