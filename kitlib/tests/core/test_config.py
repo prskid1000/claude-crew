@@ -255,12 +255,47 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
         assert log.mask(same) == same
 
 
+def test_mask_hides_a_password_after_a_short_name_in_a_sentence_and_in_a_form_record():
+    v = 'Zq7made-up'
+    for form in ('pw: ~', 'DB_PASS=~ x', 'dbPass: ~', 'tool --pass ~ -x', "--pw '~'", 'the password is ~', 'the password is: `~`', 'password ~ works', 'pass = "a\\"~"', 'pw=madeup1,~',
+                 'password => ~', "'password' => '~'", 'pw=>"a ~"', 'token => `~`', '["--password","~"]', "['tool', '--pass', '~']", r'[\"--api-key\", \"~\"]',
+                 'curl -su bob:~ h', 'curl -sSu "bob:a ~" h', "curl 'h?a=1&b=2' -ku 'bob:~'", 'curl -s \\\n -su bob:~ h', 'curl -su bob:$(env set -Value ~) h', 'curl -su bob:"~" h', r'curl -su \"bob:~\" h', r'curl -su "bob:Zq7\"~" h', 'pw: Zq7"~', "--pass Zq7'~", 'pw: up9(~', 'pw: up9(~)', 'password => ~(', '--pass up9(~', 'password is up9(~', r'"echo \u0027pw: ~\u0027"', '\x1b[32mpw: ~', "curl -F 'f=@a.png;type=image/png' -su bob:~ h", 'curl -su :~ h', "'password'            => '~'", '**pw:** ~', '`password` is ~', '{"name":"Password (min 8)","value":"~"}', r'curl -su bob:Pa\&~ h', '["--password",\n  "~"]', r'{"args": "[\"--pass\",\n  \"~\"]"}', "curl -H 'Content-Type: a/b; charset=utf-8' -su bob:~ h", r'curl -su DOM\bob:~ h', 'curl -s `\r\n -su bob:~ h',
+                 json.dumps({'fields': [{'value': '~', 'name': 'password'}]}, indent=2), '{"name":"Password (required)","value":"~"}', '{"name":"password","rules":{"min":8},"value":"~"}',
+                 '{"name":"password","value":"~"}', '{"value": "a\\"~", "type": "text", "label": "New password *"}', r'{\"name\":\"DB_PASSWORD\",\"value\":\"~\"}', "{name: 'password', value: '~'}",
+                 '{"selector":"input[name=\\"password\\"]","value":"~"}', '{"name":"password","value":"a, ~'):
+        for each in (log.mask, log.redact):
+            said = each(form.replace('~', v))
+            assert v not in said and '[redacted]' in said and each(said) == said, (form, said)
+            for text in (json.dumps({'cmd': 'x\n' + form.replace('~', v)}), json.dumps({'cmd': 'x\t' + form.replace('~', v)})):   # a log line in a log line
+                assert v not in each(text), text
+        assert v not in each('{"name":"Password:","value":"~"}'.replace('~', v))
+        for form in ('pw: Welcome.1!', 'pw: abc123!', '--pass John.2024!', 'password is P@ssw0rd.1', 'password => $ecret#12', 'pw: #Winter24!', '{"name":"password","value":"~Winter24!"}'):
+            assert '[redacted]' in each(form.replace('=>', 'is')), form
+    for each in (log.mask, log.redact):
+        for n in ('password', 'Password field', '#password', 'DB_PASSWORD', 'pass'):
+            for x in (v, ';' + v, 'made up', ')&' + v):
+                assert each({'fields': [{'value': x, 'name': n}]}) == {'fields': [{'value': '[redacted]', 'name': n}]}, (n, x)
+        assert v not in str(each({'Key': 'DB_PASSWORD', 'Value': v})) and v not in each('{"name":"password","value":"' + 'x ' * 2100 + v + '"}')
+        for form in ('pass: ~!', 'the password is ~!.', 'password => ~!', 'password ~!', 'password is Up!~', 'password Up#~', 'the password is Ab~', 'password => Ab~'):
+            assert '20931' not in each(form.replace('~', 'Madeup20931')), form
+        for x in (['tool', '--pass', v], ['tool', '--pw', v], {'pw': v}, {'dbPass': v}, {'name': 'DB_PASS', 'value': v}, {'name': 'userPass', 'value': v}):
+            assert v not in str(each(x)), x
+        for same in ({'name': 'pass', 'value': 12}, {'name': 'pass', 'value': '12 of 14'}, {'name': 'input_tokens', 'value': 1200}, {'name': 'email', 'value': 'bob'}, {'label': 'Forgot password', 'value': True}, {'name': 'password', 'value': ''}, {'name': 'SECRET_FILE', 'value': '/run/x'}):
+            assert each(same) == same
+    for same in ('U21 PASS test_x1', 'pass: 12/12', 'pass=3 fail=0', 'pass: T3-login', 'bypass=Zq7made-up', 'compass: Zq7made-up', 'the password is wrong', 'password field #pw1 is empty',
+                 '["--password","--run2"]', 'pw = page.locator("#pw1")', 'the token is 7d3ff5bdd0aa', 'pass --set essential1', 'password $DB_PW1', 'pass=$PASS1', 'curl -s h:80/a1', 'tar -xzu a:b1', 'curl -fsu https://h/x',
+                 '{"name":"email","value":"bob1"},{"name":"password","type":"x"}', '--no-pass Zq7made-up', 'the token `run_x a1 --B c`', 'pwd 2>&1|tail', "pass: 'all 12 of the tests are green!'", 'token Row9table12', 'pass: 3,Alpha,Beta!', 'pass: TC_T3-12-login-works', 'curl h && docker run -itu 1000:1000 img', 'pw: v1.40.0-beta', 'pw: 1280x720', 'pw: D:/a1/b', 'pw: 2026-12-24T10:00', 'pass: repo!123', 'pass: total=Row12', '--pass -Xabc1 y', 'pw: .env.local1', 'pw: ./a1/b', 'pass: Report1.MD', '--- PASS: TestSha256Sum (0.00s)', 'pass: Test1_should_X', 'pass: kit_tests.py::Test1a', 'run pw tests/a1/b', 'pw chromium-1200', 'password step2 of 3'):
+        assert log.mask(same) == same
+    assert log.mask('token => token.id1').endswith(' token.id1') and log.mask("rg 'password => ' a1b2c3!").endswith("' a1b2c3!")
+
+
 def test_mask_time_grows_with_the_length_only():
     import time
-    t = time.perf_counter()
-    for part in ('a', 'tokens=1,,,,,,x', 'tokens:', 'auth_x:', 'token_url=', 'OLDPWD=', 'token', 'a-', 'mysql -px ', '://a:', "--token '", 'env set ', 'env set -k a\n', "fill('#pw", "login('a', "):
+    t = time.process_time()   # not the wall: other runs share the machine
+    for part in ('a', 'tokens=1,,,,,,x', 'tokens:', 'auth_x:', 'token_url=', 'OLDPWD=', 'token', 'a-', 'mysql -px ', '://a:', "--token '", 'env set ', 'env set -k a\n', "fill('#pw", "login('a', ", 'pw: ', 'pass=', "pw: 'a1 ", 'password => ', '"--password","', 'curl -s ', '{"name":"password","value":"', '"value":'):
         log.mask(part * (32000 // len(part)) + '@')
-    assert time.perf_counter() - t < 2   # 'a' alone took over 2 s when a rule tried every start
+    log.mask({'name': 'password' + '()' * 24 + 'x', 'value': 'a'})
+    assert time.process_time() - t < 4   # 'a' alone took over 2 s when a rule tried every start
 
 
 def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):

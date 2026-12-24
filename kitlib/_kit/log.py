@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L28-154 named · L157-178 mask, redact · L181-312 log lines"""
+Sections: L29-248 named · L251-272 mask, redact · L275-406 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -21,6 +21,7 @@ _LATE.append((re.compile(rf"""((?:(?<![\w.])env{_GAP}set\b(?={_GAP}--?[a-z]|(?:[
                           r"""(?>(?:\s+-(?:f(?:i(?:le?)?)?|k(?:ey?)?|from(?:[sf]\w*)?)(?:[ \t]+|:)(?:"(?:[a-z]:)?[^"\\:=]*"|'(?:[a-z]:)?[^':=]*'|(?:[a-z]:)?[\w./@~%<>\\][\w./@~%<>\\-]*)(?=[\s"'\\;|&)]|$))*))"""
                           r"""(?![^\S\n]*(?:$|(?!&[\w./\\])[;|&)](?![;|&)]*\s*-)|\n(?!\s*-))|\\{0,3}["']\s*(?:$|[;|&)}\]\n]|,\s*\\{0,3}["']\w+\\{0,3}["']\s*:))(\s+(?:--?val(?:ue)?[\s:=]+)?)?.+""", re.I | re.S),
                r'\g<1>\g<2>[redacted]', ['env']))   # crafty.py env set: only -File X, -Key X, -From... X stay; from any other word on all is hidden, however it is quoted
+_LATE.append((re.compile(r"""((?:\b|(?<=\\[nrt])|(?<=\\u[0-9a-f]{4})|(?<=\[\dm)|(?<=\[\d\dm))curl\b(?:[^\n|;&]|&(?!&)|[;|](?=\s?(?:charset=|q=|type=|boundary=|filename=|%\{))|(?<=[\\`^])\n|(?<=[\\`^]\r)\n){0,400}?\s-[a-z]{1,6}u[ \t]{0,3}(?!\d{1,5}:\d{1,5}(?!\S))(?:(\\{0,3}["'])[^\s:"']{0,80}|(?:[^\s:"'\\]|\\(?!["'])){0,80}):(?!//))(?(2)[^\n]+?(?=(?<!\\)\2|\n|$)|(?:(\\{0,3}["'])[^\n]+?(?=(?<!\\)\3|\n|$)|(?:[^\s"'|;&<>)\\]|\\[ &|;<>()]|\\(?!["'])|\\?["'](?=\w))+))""", re.I), r'\g<1>[redacted]', ['curl']))   # last: it could hide the env of env set
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
 
@@ -49,6 +50,18 @@ _SHORT = re.compile(r'(?<=\s)(?:-p(?!(?:ort|rotocol|rint|arallel)(?:[^\w-]|$))[ 
 _SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
 _URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
+
+_PLAIN = re.compile(rf"""({NAMES}|pass|pw)(\\{{0,3}}["']?[ \t]{{1,40}}=\[redacted\][ \t]{{1,8}}|(?:\\{{0,3}}["']|`|\*\*)?\]?[ \t]{{0,40}}(?:=>|[:=](?![=:>]))(?:\*\*)?[ \t]{{0,8}}|\\{{0,3}}["'][ \t]{{0,4}},(?:\r?\n|\\{{1,3}}n)?[ \t]{{0,40}}(?=\\{{0,3}}["'])|(?:`|\*\*)?[ \t]{{1,8}}(?:is:?[ \t]{{1,8}})?)(\\{{0,3}}["'`])?(?=[^\s"'`])""", re.I)   # pw: X, --pass X, password => X, password is X, ["--password","X"]; a rule before it hides the > of =>
+_SPOKEN = ('password', 'passwd', 'passphrase', 'pw')   # password X, with no sign between: a token, a key and pwd stand before other words
+_RUN = re.compile(r"""(?:[^\s"'`\\]|\\(?![nrt"'`])|\\?["'`](?=\w))+""")
+_ORDINARY = re.compile(r'^\d+(?:[/.:x-]\d+)+$|^v\d+\.\d|^\d{4}-\d\d-\d\d(?:T|$)|^[0-9a-f]+$|^[^!@#$%^&*()+?=]*\.(?:[a-z]\w{0,4}|[A-Z]{1,5})$|^-[\w=/.:-]*$|^\.(?:[\w.-]*$|\.?[/\\])|^[\w.+-]+@[\w.-]+\.[a-z]{2,6}$')
+_RESULT = re.compile(r'/|^[a-z_]+=|::|_should_|^[(<&|\[]|[,|].*[,|]|^(?:[A-Z]+[\W_]+)?[A-Z]+\d+[\W_]+\d+[\W_]')   # what stands after pass: in a test report
+_REF = re.compile(r'^[a-z]{1,8}[-_!#]?\d+(?:-|$)|^[A-Za-z]{1,8}[-_]?\d+(?:-|$)')   # step2, T3-login, repo!123
+_SIBLINGS = ('name', 'id', 'label', 'key', 'selector', 'field', 'element', 'placeholder')
+_RECORD = re.compile(r"""(?:\bvalue|(?<=[:=])\[redacted\])\\{0,3}["']?\s{0,4}:\s{0,4}(\\{0,3}["'])(.{1,4000}?(?=(?<!\\)\1|\Z)|.{4000}[^"']*)""", re.I | re.S)
+_LABEL = re.compile(rf"""\b(?:{'|'.join(_SIBLINGS)})\\{{0,3}}["']?\s{{0,4}}:\s{{0,4}}\\{{0,3}}["'](.{{1,120}}?)(?:\\{{0,3}}["'](?:\s|\\{{1,3}}[nrt]){{0,60}}(?=,|$)|(?<=[:=])(?=\[redacted\]|$))""", re.I | re.S)
+_FIELD_WORD = re.compile(r'(?>\([^()]{0,40}\)|[\W_]|field|input|text ?box|box)+$', re.I)
+_PASS = re.compile(r'(?:.*[\W_])?(?i:pass|pw)|.*[a-z](?:Pass|Pw)', re.S)
 
 
 def _is_secret(lead, word, tail, sep, val):
@@ -116,6 +129,73 @@ def _short(v):
     return ''.join(out) + v[at:] if out else v
 
 
+def _looks(val, named=True):
+    """True: val can be a password. named: a sure name stands before it, so all but a word, number, id, path, date, size, version, file
+    or variable counts; else (pass: X, password X) it is judged by its shape too."""
+    end = val[len(val.rstrip('.:?!=')):]
+    val = val.rstrip('.:?!=')
+    lower, upper, digit = (bool(re.search(p, val)) for p in ('[a-z]', '[A-Z]', r'\d'))
+    sign = bool(re.search(r'[!@#$%^&*]', val)) or '!' in end and digit
+    bang = '!' in end and digit
+    if len(val) < 6 or val[0] == '/' or val[0] in '$%~#' and not (bang or re.match(r'.[^({]*[!@#^&*]', val)) or len(val.split()) > (4 if named else 1) or _PATH.fullmatch(val) or not bang and _ORDINARY.search(val):
+        return False
+    if named:
+        return (lower or upper) and (digit or sign)
+    return lower + upper + digit + sign > 2 and not _RESULT.search(val) and ('!' in end or not _REF.search(val))
+
+
+_ESCAPE = re.compile(r'\\(?:[nrt]|u[0-9a-fA-F]{4})|\[\d[\d;]{0,12}m')   # JSON's \n and \u0027, a colour code
+
+
+def _opt(v, at):
+    """The name's start before at; in JSON text the n of an escaped line end is not part of it."""
+    return _LEAD.match(_ESCAPE.split(v[max(0, at - 40):at])[-1][::-1]).group()[::-1]
+
+
+def _plain(v):
+    """A password after a short name (pw, pass), an arrow, in a sentence or in a list's text. Runs after all other rules, on their output: it only hides more."""
+    out, at, pos = [], 0, 0
+    while m := _PLAIN.search(v, pos):
+        pos, (word, sep, quote) = m.end(1), m.groups()
+        lead, low, said = _opt(v, m.start()), word.lower(), sep.strip(' \t"\'\\]`*')
+        option = lead[:1] == '-'
+        if lead[-1:].isalnum() and not (lead[-1].islower() and word[0].isupper()) or option and _SWITCH.match(lead):   # bypass
+            continue
+        if said == ',' and not option or said in (':', '=') and low not in ('pass', 'pw') or not said and not option and (lead or low not in _SPOKEN):   # _named has judged it; a case id and PASS X
+            continue
+        if said == ':' and v[max(0, m.start() - 4):m.start()] == '--- ':   # go test: --- PASS: TestX
+            continue
+        rx = re.compile(rf'[^\n]*?(?=(?<!\\){re.escape(quote)}|\n|$)') if quote else _RUN
+        val = rx.match(v, m.end(), m.end() + 256)   # judged by its start
+        if val and _looks(val.group(), option or bool(said) and (bool(quote) or low != 'pass')):
+            out += v[at:val.start()], '[redacted]'
+            at = pos = rx.match(v, m.end()).end()
+    return ''.join(out) + v[at:] if out else v
+
+
+def _of_record(names, x):
+    """True: a form record's name (or its id, label ...) says that its value x is a secret."""
+    if _STATE.fullmatch(x):
+        return False
+    names = [_FIELD_WORD.sub('', n[:200]) for n in names]
+    x = x.lstrip(' \t\r\n<>;&|,"\'\\`~=')[:500] or 'x'   # a value _named reads whatever sign it starts with
+    x = re.sub('[&;|]', 'x', x)
+    return any(_PASS.fullmatch(n) and not re.fullmatch(r'\d{1,4}%?(?:\s?(?:/|of)\s?\d{1,4})?', x) or _named(f'{n}={x}') != f'{n}={_named(x)}' for n in names)
+
+
+def _records(v):
+    """{"name": "password", "value": X} as text, in any order."""
+    out, at = [], 0
+    for m in _RECORD.finditer(v):
+        before, after = v[max(0, m.start() - 400):m.start()], v[m.end():m.end() + 400]
+        before, after = (re.sub(r'\{[^{}]*\}', '', x) for x in (before, after))   # an object inside the record
+        near = before[before.rfind('{') + 1:], after.split('}')[0]
+        if _of_record((n for part in near for n in _LABEL.findall(part)), m.group(2)):
+            out += v[at:m.start(2)], '[redacted]'
+            at = m.end(2)
+    return ''.join(out) + v[at:] if out else v
+
+
 def _rules(rules, v, low, mail):
     for rx, r, need in rules:
         if mail or 'redacted' in r:
@@ -134,7 +214,13 @@ def _text(v, mail=True):
         if n in low:
             v = _named(v)
             break
-    return _rules(_LATE, _short(v) if '-p' in v or '-u' in v else v, low, mail)
+    v = _rules(_LATE, _short(v) if '-p' in v or '-u' in v else v, low, mail)
+    if 'value' in low:
+        v = _records(v)
+    for n in ('pass', 'pw', *_HINTS):
+        if n in low:
+            return _plain(v)
+    return v
 
 
 @functools.lru_cache(4096)
@@ -144,14 +230,22 @@ def _key(k):
 
 def _hidden(k, x):
     secret, hint = _key(k)
-    return secret or hint and isinstance(x, str) and not _STATE.fullmatch(x) and _named(f'{k}={x}') != f'{k}=' + _named(x)
+    return secret or isinstance(x, str) and bool(_PASS.fullmatch(k) and _looks(x) or hint and not _STATE.fullmatch(x) and _named(f'{k}={x}') != f'{k}=' + _named(x))
+
+
+def _record(o):
+    """{'name': 'password', 'value': X}: the value hidden."""
+    at = next((k for k in ('value', 'Value') if isinstance(o.get(k), (str, int))), None)
+    if at is None or not _of_record((x for k, x in o.items() if isinstance(x, str) and str(k).lower() in _SIBLINGS), str(o[at])):
+        return o
+    return {**o, at: '[redacted]'}
 
 
 def _items(v, each):
     """A list through each; the item after a secret option (['--password', X]) is hidden."""
     env, bare = 'env' in v and 'set' in v, lambda x: x.lstrip('<>|&;) \t\r\n')
     return ['[redacted]' if isinstance(o, str) and isinstance(x, str) and x[:1] != '-' and re.fullmatch(r'--?[\w-]+', o)
-            and (env and re.fullmatch(r'(?i)--?v(?:al?|alue?)?', o) or _named(f'{o} {bare(x)}') != f'{o} {_named(bare(x))}') else each(x) for o, x in zip([None, *v], v)]
+            and (env and re.fullmatch(r'(?i)--?v(?:al?|alue?)?', o) or _PASS.fullmatch(o) and not _SWITCH.match(o) and _looks(x) or _named(f'{o} {bare(x)}') != f'{o} {_named(bare(x))}') else each(x) for o, x in zip([None, *v], v)]
 
 
 # ---- mask, redact: the kit's one mask, for log lines and for kept evidence
@@ -162,7 +256,7 @@ def mask(v, d=0):
     if v is None or isinstance(v, (bool, int, float)):
         return v
     if isinstance(v, dict) and d < 5:
-        return {str(k): '[redacted]' if _hidden(str(k), x) else mask(x, d + 1) for k, x in v.items()}
+        return {str(k): '[redacted]' if _hidden(str(k), x) else mask(x, d + 1) for k, x in _record(v).items()}
     if isinstance(v, (list, tuple)) and d < 5:
         return _items(v, lambda x: mask(x, d + 1))
     return mask(str(v))
@@ -172,7 +266,7 @@ def redact(v):
     """Evidence kept readable: values under secret-named keys and secret-shaped text -> [redacted]; emails, empty values and
     numbers stay (mask, for log lines, hides emails and every value of such a key)."""
     if isinstance(v, dict):
-        return {k: '[redacted]' if x not in (None, '') and _hidden(str(k), x) else redact(x) for k, x in v.items()}
+        return {k: '[redacted]' if x not in (None, '') and _hidden(str(k), x) else redact(x) for k, x in _record(v).items()}
     if isinstance(v, list):
         return _items(v, redact)
     return _text(v, mail=False) if isinstance(v, str) else v
