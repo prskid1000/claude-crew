@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1424 private files ·
-  L1427-1462 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1531 private files ·
+  L1534-1569 full-tests"""
 import os
 import re
 import shlex
@@ -594,6 +594,8 @@ def private_read(raw, cwd):
     text = _docs(re.sub(r'\\\r?\n', '', str(raw or '')).replace('\r\n', '\n'), _written)
     text = _py_docs(text)
     stores = {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in secret_paths()}
+    if hit := _py_listed(str(raw or ''), os.path.abspath(cwd), stores):
+        return hit
     quotes = r"""("(?:[^"\\]|\\.)*"|(?<!\$)'[^']*')|(\$')"""
     left, mixed = [_PRIV_NODES], "$'" in text and bool(re.search(r'(?:^|\s)#|<<', text) or any(m.group(2) for m in re.finditer(quotes, text)))
     if not mixed and not re.search(r'\b(?:ssh|scp|sftp|python3?|timeout)\s*\(\s*\)|\b(?:function|alias)\b', text):   # a freed name redefined
@@ -1155,6 +1157,111 @@ def _py_opens(code, path):
             continue   # written, not read
         out += [(n.lineno, x) for x in texts(src)]
     return out
+
+
+_PY_INLINE = re.compile(r'''(?:^|[;&|(\n])[ \t]*(?:\w+=\S*[ \t]+)*["']?(?:[\w./:\\~-]*/)?py(?:thon[\d.]*)?(?:\.exe)?["']?(?:[ \t]+-X[ \t]+\w+|[ \t]+-[uBIsSE]+)*[ \t]+(?:-c[ \t]+("(?:\\.|[^"\\])*"|'[^']*')|(?:-[ \t]*)?<<-?[ \t]*(['"]?)(\w+)\2[^\n]*\n(.*?)\n\3(?=\n|$))''', re.S)
+_PY_PRIVATE = re.compile(r'(?i)^\.env|\.env$|\.local\.\w+(?:\.bak)?$|\.(?:pem|key|pfx|p12|jks|keystore)$|^id_[a-z0-9]+$|^(?:secrets?|credentials?)\.\w+$|^\.(?:npmrc|pypirc|netrc|git-credentials)$')
+
+
+def _py_lists(code):
+    """[(pattern, dot names too)] each literal place (glob, Path(..).glob / rglob / iterdir, listdir, scandir) whose names a loop of this Python text opens.
+    A loop that looks at the names first, a folder no literal gives, a text that does not parse: none."""
+    import ast
+    try:
+        nodes = list(ast.walk(ast.parse(code)))
+    except (SyntaxError, ValueError, RecursionError, MemoryError):
+        return []
+    sets, text = {}, lambda n: n.value if isinstance(n, ast.Constant) and isinstance(n.value, str) else None
+    for n in nodes:
+        if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name):
+            sets[n.targets[0].id] = None if n.targets[0].id in sets else n.value   # set twice: not known
+    leaf = lambda n: getattr(n.func, 'attr', getattr(n.func, 'id', ''))
+    names = lambda n: {x.id for x in ast.walk(n) if isinstance(x, ast.Name)}
+
+    def folder(n):
+        n = sets.get(n.id) if isinstance(n, ast.Name) else n
+        return text(n.args[0]) if isinstance(n, ast.Call) and leaf(n) == 'Path' and len(n.args) == 1 else None
+
+    def places(n, deep=0):
+        """[(folder that must stand in the opening call or '', pattern, dot names too)]"""
+        if deep > 5 or n is None:
+            return []
+        if isinstance(n, ast.Name):
+            return places(sets.get(n.id), deep + 1)
+        if isinstance(n, ast.BinOp):
+            return places(n.left, deep + 1) + places(n.right, deep + 1)
+        if isinstance(n, ast.Subscript):
+            return places(n.value, deep + 1)
+        if not isinstance(n, ast.Call):
+            return []
+        of, first = getattr(n.func, 'value', None), text(n.args[0]) if n.args else None
+        if leaf(n) in ('sorted', 'list', 'set', 'tuple', 'reversed', 'enumerate') and n.args:
+            return places(n.args[0], deep + 1)
+        if leaf(n) in ('glob', 'iglob') and first and (of is None or getattr(of, 'id', '') == 'glob'):
+            keys = {k.arg: getattr(k.value, 'value', None) for k in n.keywords}
+            return [] if 'root_dir' in keys else [('', first if keys.get('recursive') else first.replace('**', '*'), bool(keys.get('include_hidden')))]
+        if leaf(n) in ('listdir', 'scandir') and first:
+            return [(first if leaf(n) == 'listdir' else '', first + '/*', True)]
+        d = folder(of) if leaf(n) in ('glob', 'rglob', 'iterdir') else None
+        return [] if d is None or leaf(n) != 'iterdir' and not first else [('', d + '/' + ('*' if leaf(n) == 'iterdir' else '**/' * (leaf(n) == 'rglob') + first), True)]
+
+    def opened(parts, got):
+        """The calls among the parts that read a file one of these names is in."""
+        for c in (x for p in parts for x in ast.walk(p) if isinstance(x, ast.Call) and leaf(x) in ('open', 'read_text', 'read_bytes') and names(x) & got):
+            mode = next((k.value for k in c.keywords if k.arg == 'mode'), c.args[-1] if leaf(c) == 'open' and c.args else None)
+            if not re.fullmatch(r'[wax]b?\+?t?', text(mode) or ''):
+                yield c
+    out = []
+    for n in nodes:
+        for g in [n] if isinstance(n, ast.For) else getattr(n, 'generators', ()):
+            got, parts = names(g.target), n.body if g is n else [getattr(n, k) for k in ('elt', 'key', 'value') if hasattr(n, k)]
+            tests = [x.test for p in parts for x in ast.walk(p) if isinstance(x, (ast.If, ast.IfExp))] + ([] if g is n else g.ifs)
+            picks = any(names(t) & got and any(text(x) for x in ast.walk(t)) for t in tests)   # it looks at the names before it opens them
+            calls = list(opened(parts, got))
+            out += [(p, dot) for d, p, dot in places(g.iter) if (not picks or re.search(r'\.env|\.local\.', p)) and any(not d or d.strip('./') in (text(x) or '').strip('./') for c in calls for x in [c, *ast.walk(c)])]
+    return out
+
+
+def _sure_folder(before, cwd):
+    """The folder a command runs in after the text before it: cwd, or the last cd's when that is a literal full path (the only cd: also a relative one). Not sure: ''."""
+    cds = list(re.finditer(r'(?i)(?<![\w.-])(?:cd|pushd|popd|chdir|set-location)(?![\w-])', before))
+    if not cds:
+        return cwd
+    at = cds[-1].start()
+    m = re.search(r'(?:^|&&|[;\n(])[ \t]*$', before[:at]) and re.match(r'''cd[ \t]+(?:"([^"$`]+)"|'([^']+)'|([^\s"'$`;&|()*?]+))[ \t]*(?:&&|[;\n])''', before[at:])
+    to = _g('drive_path')(m[1] or m[2] or m[3]) if m else ''
+    if not m or ')' in re.sub(_g('QUOTED_RX'), 'q', before[cds[-1].end():]) or len(cds) > 1 and not re.match(r'[A-Za-z]:[\\/]', to):
+        return ''
+    return to if os.path.isdir(to := os.path.join(cwd, to)) else ''
+
+
+def _py_listed(raw, cwd, stores):
+    """The first file with a clearly private name that inline python lists in a literal place and opens, '' when none. Not judged: a relative place in a
+    folder that is not sure, too many files to look at, another host."""
+    import fnmatch
+    raw = raw.replace('\r\n', '\n')
+    if not re.search(r'glob|iterdir|listdir|scandir', raw) or re.search(r'\b(?:ssh|docker|podman|kubectl|wsl)\b', raw):
+        return ''
+    left = [_PRIV_NODES]
+    for c in _PY_INLINE.finditer(raw):
+        base = '' if 'chdir' in c[0] else _sure_folder(raw[:c.start() + 1], cwd)   # + 1: the ; && or line end that closes a cd
+        code = c[4] if c[1] is None else re.sub(r'\\(["\\$`])', r'\1', c[1][1:-1]) if c[1][0] == '"' else c[1][1:-1]
+        for p, dot in dict.fromkeys(_py_lists(code)):
+            p = p.replace('\\', '/')
+            if not (base or re.match(r'[A-Za-z]:/', p)):
+                continue
+            top, deep, rest = os.path.join(base, p).replace('\\', '/').partition('**')
+            private = lambda f: _PY_PRIVATE.search(private_files.leaf_of(f)) and _holds(f, stores)
+            if deep:
+                name, tail = rest.rpartition('/')[2] if rest else '*', '*' + rest.replace('**/', '*')
+                hit = name and os.path.isdir(top) and _tree_private([top], [name], stores, left, hidden=dot or name[:1] == '.', skip=lambda f: not (fnmatch.fnmatch(f.replace('\\', '/'), tail) and private(f)))
+                if hit and os.path.isfile(hit):   # not: too many files
+                    return hit
+            else:
+                for f in _expand(top, left, dot) or ():
+                    if os.path.isfile(f) and private(f):
+                        return f.replace('\\', '/')
+    return ''
 
 
 def _js_opens(code, path):

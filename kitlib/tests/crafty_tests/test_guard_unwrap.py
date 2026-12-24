@@ -285,6 +285,27 @@ def test_a_name_in_a_for_list_opens_no_file(monkeypatch):
     assert opens(f'x.py; for f in a \\\n b/x.py{do}') == f'python -X utf8 x.py; for f in a \\\n b/x.py{do}'   # the list stays as typed
 
 
+def test_inline_python_that_opens_what_it_lists_opens_no_private_file(tmp_path):   # 2026-12-24: glob('*.json') handed over a settings.local.json
+    from crafty.lib.guard_localenv import _py_listed
+    for f, t in (('app/.env', 'DB_PASSWORD=hunter2value\n'), ('app/in/x.pem', '-----BEGIN PRIVATE KEY-----\nabc\n'), ('ok/a.json', '{}'), ('ok/sub/b.json', '{}')):
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text(t, encoding='utf-8')
+    R = tmp_path.as_posix()
+    ask = lambda c: _py_listed(c, str(tmp_path), set())
+    held = ["[print(open(f).read()) for f in glob.glob('app/.*')]", "for p in sorted(Path('app').iterdir()):\n    t = p.read_text()", "for f in glob.glob('app/**/*.pem', recursive=True):\n    open(f)",
+            "for f in os.listdir('app'):\n    print(open('app/' + f).read())", "d = Path('app')\nfor p in d.rglob('*'):\n    if p.is_file(): print(p.read_bytes())", "for f in glob.glob('app/.env*'):\n    if 'old' in f: continue\n    open(f)",
+            f"for f in glob.glob('{R}/app/.e*'):\n    open(f)"]
+    free = ["for f in glob.glob('app/*'):\n    open(f)", "for f in glob.glob('app/.*'):\n    print(f)\nopen('ok/a.json')", "for p in Path('app').rglob('*'):\n    if p.suffix == '.py': p.read_text()", "for f in os.listdir('app'):\n    open('ok/' + f)",
+            "for f in glob.glob('app/.*'):\n    open(f, 'w')", "for p in Path('app').rglob('*.py'):\n    p.read_text()", "for f in glob.glob(d + '/.*'):\n    open(f)"]
+    run = lambda x: f"python -X utf8 - <<'E'\n{x}\nE"
+    assert [x for x in held if not ask(run(x))] == [] and [x for x in free if ask(run(x))] == []
+    here = "python -c \"[print(p.read_text()) for p in Path('.').rglob('*')]\""
+    into = [f'cd app && {here}', f'cd ok; ls; cd {R}/app; {here}', f'(cd app && {here})', f'cd "{R}/app"\n{here}', here]
+    away = [f'cd ok && {here}', f'python a.py; cd ok && {here}', f'(cd ok && {here})', f'cd {R}/ok && {here}; cd {R}/app && python -V', f'if test -d ok; then cd ok; {here}; fi',   # the folder is another one, or not sure
+            f'K=ok; cd "$K" && {here}', f'cd {R}/app; cd ../ok && {here}', f'(cd {R}/app && ls); cd ok; {here}', f'ssh h "cd app"; {here}']
+    assert [c for c in into if not ask(c)] == [] and [c for c in away if ask(c)] == []
+
+
 @pytest.mark.real
 def test_text_and_names_a_call_only_holds_refuse_nothing(tmp_path):
     (tmp_path / 'a.md').write_text('x', encoding='utf-8')
