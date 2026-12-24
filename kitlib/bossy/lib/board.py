@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-541 helpers · L544-777 check · L780-857 verbs · L860-971 handoffs"""
+Sections: L18-548 helpers · L551-784 check · L787-864 verbs · L867-978 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -142,15 +142,22 @@ def _bind_late(e, tx):
     return tx
 
 
+def _was_running(at):
+    """Did a session that runs now already run at this time (a stamp of time.time); not known: yes."""
+    known = [util.parse_at(s.get('holderStart')) for s in util.read_json_files(paths.kit_path('live-sessions')) if util.holder_alive(s) is not False]
+    return not known or any(t is None or t.timestamp() <= at for t in (*known, util.parse_at(proc.holder().get('holderStart')) or known[0]))
+
+
 def _tx_moved(e, every=None):
     """The row's transcript mtime when written within idle.beatMinutes (its agent lives on, e.g. resumed in a new session process), else 0;
-    0 too when a later row shares the transcript (a re-join: this row is superseded)."""
+    0 too when a later row shares the transcript (a re-join: this row is superseded), or when every session that runs now started after that
+    write: nobody is left who could go on with it, so it was cut, however short ago."""
     t = str(e.get('transcript') or '')
     if not t or any(o.get('transcript') == t and o.get('session') != e.get('session') and str(o.get('joined') or '') > str(e.get('joined') or '')
                     for o in (rows() if every is None else every)):
         return 0.0
     mt = osp.getmtime(t) if osp.isfile(t) else 0.0
-    return mt if time.time() - mt < util.fparam('idle.beatMinutes') * 60 else 0.0
+    return mt if time.time() - mt < util.fparam('idle.beatMinutes') * 60 and _was_running(mt) else 0.0
 
 
 def holder_gone(e, every=None):

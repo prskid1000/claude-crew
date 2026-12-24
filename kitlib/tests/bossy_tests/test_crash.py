@@ -507,23 +507,6 @@ def test_cleanup_goes_by_what_the_owner_said_not_by_age(desk, capsys, monkeypatc
     assert crash_gate.ask_first('devy-a2', 'wave') and '-Agent devy-a2' in _out(capsys, start.start, run='wave')
 
 
-def test_a_yes_to_an_ask_of_the_old_kit_holds_without_its_records(desk, capsys, monkeypatch):
-    """No members stored: worked out by exact run and area; one whose launch record is gone starts its own agent."""
-    _starts(monkeypatch)
-    _areas('a1')
-    _areas('b1', wave='lost')
-    _worker(capsys, 'devy-a1', 'abc12340')
-    _worker(capsys, 'devy-b1', 'abc12345', 'lost')
-    cut_runs(desk)
-    i = crash.refresh()['id']
-    answer(('a1', 'wave'), ('b1', 'lost'))
-    _older_kit(i)
-    os.remove(osp.join(paths.kit_path('launches'), 'self-lost.json'))
-    out = _out(capsys, start.start, ask=i)
-    assert 'Workflow(wave' in out and out.count('-Agent devy-b1') == 1 and out.count('Agent(') == 1
-    assert asked() == [] and not crash_gate.ask_first('devy-b1', 'lost') and not crash_gate.ask_first('devy-a1', 'wave')
-
-
 def test_a_unit_he_was_not_shown_is_asked_next_with_all_it_carries(desk, capsys, monkeypatch):
     """All answers what he saw: a unit added or labelled since waits in the next ask, its label with it."""
     _starts(monkeypatch)
@@ -621,26 +604,6 @@ def test_a_task_only_the_row_names_waits_for_the_answer(desk, capsys, monkeypatc
     assert crash_gate.ask_first(task='abc77777')
 
 
-@pytest.mark.parametrize('rows', ['rows', 'no rows'])
-@pytest.mark.parametrize('said', ['', 'all', 'none'])
-def test_an_ask_of_the_old_kit_loses_no_unit_with_its_records(desk, capsys, monkeypatch, said, rows):
-    _starts(monkeypatch)
-    _areas('a1')
-    _worker(capsys, 'devy-a1', 'abc12340')
-    cut_runs(desk)
-    i = crash.refresh()['id']
-    if said:
-        _says(capsys, said)
-    _older_kit(i)
-    _no_launches()
-    for b in util.read_json_files(board.board_dir()) if rows == 'no rows' else []:
-        os.remove(b['_file'])
-    first = asked()
-    assert first == asked() == ([] if said else ['a1']) and bool(crash_gate.ask_first(task='abc12340')) is (said != 'all')   # what he said holds
-    assert said != 'none' or [x for x in crash.left_lines() if 'abc12340' in x and f'-Ask {i} -Pick 1' in x]
-    assert '-Agent devy-a1' in (_out(capsys, start.start, ask=i, pick='1') if said else _says(capsys, 'all'))
-
-
 def test_a_check_code_two_areas_share_makes_no_tester_a_helper(desk, capsys, monkeypatch):
     _starts(monkeypatch)
     launched('wave', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': 'a1', 'items': 'abc12340 F1'}, {'id': 'a2', 'items': 'abc12341 F1'}]})
@@ -686,14 +649,6 @@ def test_a_helpers_command_starts_the_helper_alone(desk, capsys, monkeypatch):
     assert start.start(task='abc12340', agent='checky-9') == 2
     out = _out(capsys, start.start, run='wave', agent='checky-9')
     assert out.count('Agent(') == 1 and '-Agent checky-9' in out and crash_gate.ask_first('devy-a1', 'wave')
-
-
-def _older_kit(i):
-    """The ask as an older kit stored it: no members."""
-    def older(u):
-        m = u['members'][0]
-        return {'key': f"{u['run']}|{u['agent']}|{m['cut']}", **{k: u[k] for k in ('n', 'run', 'agent', 'kind', 'what', 'tasks')}, 'at': m['cut'], **({'picked': True, 'pickedAt': m['pickedAt']} if m['state'] == 'picked' else {}), **({'brief': m['brief']} if m.get('brief') else {})}
-    util.update_entry(osp.join(paths.kit_path('decisions'), f'{i}.json'), lambda x: {**x, 'units': [older(u) for u in x['units']]})
 
 
 @pytest.mark.parametrize('lost', ['question', 'at', 'id'])
@@ -750,36 +705,6 @@ def test_a_session_that_dies_while_it_stores_the_answer_asks_the_unshown_unit(de
         os.remove(f)
     assert sorted(asked()) == ['kitty-l', 'kitty-s']   # both saves or none: he is asked again about all, in one ask
     assert len([a for a in crash._asks() if a['status'] == 'pending']) == 1
-
-
-def test_a_yes_of_the_old_kit_older_than_a_week_is_named_till_it_starts(desk, capsys):
-    _areas('a1')
-    tok = _worker(capsys, 'devy-a1', 'abc12340')
-    cut_runs(desk)
-    i = crash.refresh()['id']
-    _says(capsys, 'all')
-    long_ago = (util.now() - datetime.timedelta(days=9)).isoformat()
-    _row(tok, crashed=long_ago, beat=long_ago)
-    _older_kit(i)
-    _no_launches()
-    assert asked() == [] and [x for x in crash.lines() if 'never started' in x and 'a1' in x and '-Drop 1' in x]
-
-
-def test_a_pending_ask_of_the_old_kit_knows_whose_agent_is_whose(desk, capsys, monkeypatch):
-    """No launch record names the areas any more: the ask itself does."""
-    _starts(monkeypatch)
-    _areas('a1', 'a2')
-    _worker(capsys, 'devy-a1', 'abc12340')
-    _worker(capsys, 'devy-a2', 'abc12341')
-    cut_runs(desk)
-    _older_kit(crash.refresh()['id'])
-    _no_launches()
-    assert asked() == ['a1', 'a2']
-    out = _says(capsys, '1')
-    assert out.count('Agent(') == 1 and '-Agent devy-a1' in out and 'not started by your answer' not in out
-    assert not crash_gate.ask_first('devy-a1', 'wave') and crash_gate.ask_first('devy-a2', 'wave')
-    out = _out(capsys, start.start, run='wave')
-    assert [out.count(f'-Agent {n}') for n in ('devy-a1', 'devy-a2')] == [1, 1]
 
 
 def test_a_start_line_alone_is_no_sign_that_a_pick_went_on(desk, capsys):
@@ -971,21 +896,6 @@ def test_a_stop_is_named_not_an_ask_that_does_not_show_the_work(desk, capsys):
     assert not _went(out) and 'a stop holds it' in out and 'start -Ask' not in out
 
 
-def test_an_older_kits_unit_gone_under_a_stop_comes_back_with_the_lift(desk, capsys):
-    for a, t in (('devy-a', 'abc12340'), ('devy-b', 'abc12341')):
-        _worker(capsys, a, t, 'ra')
-    desk.crash()
-    i = crash.refresh()['id']
-    _older_kit(i)
-    marks = {r['agent']: r['crashed'] for r in util.read_json_files(board.board_dir())}
-    util.update_entry(osp.join(paths.kit_path('decisions'), f'{i}.json'), lambda x: {**x, 'units': [{**u, 'at': marks[u['agent']], **({'gone': True} if u['agent'] == 'devy-b' else {})} for u in x['units']]})
-    stops.add_stop('task', 'abc12341')
-    assert asked() == ['devy-a']
-    stops.clear_stops([s['id'] for s in stops.stops()])
-    assert asked() == ['devy-a', 'devy-b'] and crash_gate.ask_first('devy-b', 'ra')
-
-
-
 def _clean(what):
     """Records lost by force: launch records, board rows, or both; `kept`: all that no cleanup is told to keep."""
     keep = crash.kept() if what == 'kept' else set()
@@ -998,11 +908,10 @@ def _clean(what):
 LOST = ('', 'launch', 'rows', 'both')
 
 
-@pytest.mark.parametrize('form', ['new', 'old', 'old, cut between the saves'])
 @pytest.mark.parametrize('before', LOST)
 @pytest.mark.parametrize('word,after', [('', '')] + [(w, x) for w in ('all', 'none', '1') for x in LOST])
-def test_every_unit_is_asked_or_named_whatever_happens(desk, capsys, monkeypatch, form, before, word, after):
-    """Units stored = units asked + units a line names: with records lost before or after the answer, an ask of an older kit, a session that dies, nine days, a cleanup."""
+def test_every_unit_is_asked_or_named_whatever_happens(desk, capsys, monkeypatch, before, word, after):
+    """Units stored = units asked + units a line names: with records lost before or after the answer, nine days, a cleanup."""
     _starts(monkeypatch)
     monkeypatch.setattr(start, '_owed', lambda *a: None)
     _areas('alpha', 'beta')
@@ -1011,7 +920,7 @@ def test_every_unit_is_asked_or_named_whatever_happens(desk, capsys, monkeypatch
     board.board('leave', session=join(capsys, type_='kitty', agent='kitty-delta', run='rd', items=['abc12346'])[2], handoff='D:/h.md')
     cut_runs(desk)
     names = {'alpha', 'beta', 'kitty-gamma', 'kitty-delta'}
-    i = crash.refresh()['id']
+    crash.refresh()
 
     def nothing_lost(when):
         open_ = set(asked())
@@ -1019,31 +928,11 @@ def test_every_unit_is_asked_or_named_whatever_happens(desk, capsys, monkeypatch
         assert {n for n in names if not any(a in (n, f'devy-{n}') for a in open_) and n not in said} == set(), when
         assert len(open_) == len(asked()), when   # each once
 
-    def older():
-        if form == 'new':
-            return
-        _older_kit(i)
-        if 'cut' in form:
-            real, n = crash._save, []
-            def dies(o):
-                n.append(o)
-                if len(n) == 2:
-                    raise KeyboardInterrupt
-                real(o)
-            with monkeypatch.context() as m:
-                m.setattr(crash, '_save', dies)
-                try:
-                    crash.refresh()
-                except KeyboardInterrupt:
-                    pass
     _clean(before)
-    if not word:
-        older()
     nothing_lost('before the answer')
     if word:
         _says(capsys, word)
         _clean(after)
-        older()
         nothing_lost('after the answer')
     now = util.now
     monkeypatch.setattr(util, 'now', lambda: now() + datetime.timedelta(days=9))

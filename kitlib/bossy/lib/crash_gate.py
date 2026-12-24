@@ -21,7 +21,7 @@ class _Now:
     def __init__(self, asks=None, recs=None):
         self.recs = recs or crash._Recs()
         self.rows, self.lost = self.recs.rows, []
-        self.asks = crash._asks(recs=self.recs) if asks is None else asks
+        self.asks = crash._asks() if asks is None else asks
         self.units = work.open_units(skip_lost=True, lost=self.lost)
         shown = [u for a in self.asks if a['status'] == 'pending' for u in crash.options(a, self.asks, self.recs)]
         area_ids = {}   # run -> the tasks its areas hold: no helper holds one of them
