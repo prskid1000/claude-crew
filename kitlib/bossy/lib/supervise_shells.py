@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it, ended by it (bossy.py shells -End
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-450 shells · L453-603 memory"""
+Sections: L20-450 shells · L453-613 memory"""
 import contextlib, datetime, glob, json, os, re, time
 import os.path as osp
 
@@ -476,7 +476,14 @@ def _chain(pid, by_id):
 
 def _own_text(cl):
     """shell_command without the guard's own output wrapper (guard_basetools _filed_cut): no transcript holds that."""
-    return re.sub(r'(?s)\{ ([^\n]*(?:\n(?!\} \| tee ).*?)*)\n\} \| tee "[^"]*/inline-.*$', r'\1', shell_command(cl))
+    return re.sub(r'(?s)\{ ((?:(?!\n\} \| tee ).)*)\n\} \| tee "[^"]*/inline-.*$', r'\1', shell_command(cl))
+
+
+def _code_only(cmd):
+    """The call's text without what it only writes: heredoc bodies (one with no end found: all the rest), quoted text that holds a separator, comments."""
+    c = re.sub(r"(?ms)<<-?\s*(['\"]?)([^\s'\"<>;&|()]+)\1([^\n]*)\n.*?(?:^\s*\2[ \t]*$|\Z)", r' _ \3', cmd)
+    c = re.sub(r"""(?s)(?:"(?:\\.|[^"\\])*"|'[^']*')""", lambda m: ' _ ' if re.search(r'[;&|(){}\n]', m[0]) else m[0], c)
+    return re.sub(r'(?m)(^|\s)#.*$', ' ', c)
 
 
 def _ran(hit, top, below):
@@ -484,11 +491,11 @@ def _ran(hit, top, below):
     arguments where a command starts."""
     if not hit or not hit.get('at') or not top.get('created') or top['created'] < _dt(hit['at']) - datetime.timedelta(seconds=2):
         return False
-    run, args = (re.sub(r'\s+', ' ', re.sub(r'["\']', '', _norm_dir(x)).replace('\n', ' ; ')).strip() for x in (hit['cmd'], _own_text(top['cmd'])))
+    run, args = (re.sub(r'\s+', ' ', re.sub(r'["\']', '', _norm_dir(x.replace('PYTHONUNBUFFERED=1 ', ''))).replace('\n', ' ; ')).strip() for x in (hit['cmd'] if below else _code_only(hit['cmd']), _own_text(top['cmd'])))
     if below:
         return bool(run) and run in args
     prog = re.escape(re.sub(r'(?i)\.exe$', '', top['name']).lower())
-    return bool(args and re.search(rf'(?:^|[;&|({{])\s*(?:(?:nohup|time|env|timeout \S+|\w+=\S*) )*(?:\S*/)?{prog}[\d.]*(?:\.exe)? {re.escape(args)}(?=$|[\s;&|)])', run))
+    return bool(args and re.search(rf'(?:^|[;&|({{])\s*(?:(?:nohup|time|env|timeout \S+|\w+=\S*) )*(?:\S*/)?{prog}[\d.]*(?:\.exe)? {re.escape(args)}(?=$|\s*(?:[;&|)}}]|\d*[<>]))', run))
 
 
 def started_by(pids, procs, back=120):
@@ -499,7 +506,7 @@ def started_by(pids, procs, back=120):
         if chain and (SHELL.match(chain[-1]['name']) or not below):   # below the CLI but no shell: its MCP or language server
             cmd = _own_text(chain[-1]['cmd'])
             if len(cmd) >= 12 and chain[-1].get('created'):
-                want[pid] = {'cmd': cmd, 'created': chain[-1]['created'], 'shell': below}
+                want[pid] = {'cmd': cmd.replace('PYTHONUNBUFFERED=1 ', '\n'), 'created': chain[-1]['created'], 'shell': below}
     return find_shell_transcripts(want, back) if want else {}
 
 
@@ -569,11 +576,14 @@ def end_own(pid, procs=None, hits=None, kill=None):
         return f'no process {pid} (a Windows pid, not Git Bash\'s $!)'
     hits = {**started_by([pid], procs, back=3600), **started_by([me], procs)} if hits is None else hits
     mine, its = hits.get(me), hits.get(pid)
-    if not mine or mine.get('shared'):
+    top, under = _chain(me, by_id)
+    if not mine or mine.get('shared') or not top or not _ran(mine, top[-1], under):
         return 'your own call was not found in one transcript; run it as a Bash call of its own'
     chain, below = _chain(pid, by_id)
     if not its or its.get('shared') or _norm_path(its['file']) != _norm_path(mine['file']) or not chain or not _ran(its, chain[-1], below):
         return f'pid {pid} is not proven to be yours; tell the coordinator (bossy.py board msg)'
+    if below and under and chain[-1]['ppid'] != top[-1]['ppid']:
+        return f'pid {pid} runs under another agent CLI'
     tree, todo = [], [by_id[pid]]
     while todo:
         q = todo.pop()
