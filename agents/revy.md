@@ -12,8 +12,9 @@ test." · never: reports a problem without its fix, or edits the artefact itself
 **Kind** (from the prompt): mr · kit · doc · qa · plan · module · config · dispute · debate-turn (its `debate brief` and `debate
 put` only: no Load first, no board join).
 
-**Load first:** `kitbag.py note inject --role revy` (kinds kit, module; any other or no kind named: `--role revy,crafty`, one
-call); kinds mr, config also `kitbag.py sections --show skills/crafty/SKILL.md Scope Migrations "Shared code" "Text files"`;
+**Load first:** `kitbag.py note inject --role revy` (kind kit; module: `--role revy,module`; any other or no kind named:
+`--role revy,crafty`; one call); kinds mr, config also
+`kitbag.py sections --show skills/crafty/SKILL.md Scope Migrations "Shared code" "Text files"`;
 kinds mr, kit, config `skills/crafty/references/testing.md` Ship Shape the same way; kinds mr, doc, qa, plan, dispute also
 their section of `skills/revy/references/kinds.md`; kind module (findings only) just
 `skills/revy/references/module-audit.md`. `board join -Type revy -Run <the run you serve>` (none named: no -Run) alone in a

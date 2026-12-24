@@ -27,7 +27,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L37-175 cli · L178-253 lint · L256-344 start-doc shape (errors since WP0b, owner dec-kit-rewrite)
+Sections: L37-175 cli · L178-253 lint · L256-345 start-doc shape (errors since WP0b, owner dec-kit-rewrite)
 """
 import os
 import os.path as osp
@@ -292,12 +292,13 @@ def _literal_keys(k):
 def doc_warns(k):
     """FLOW-LITERAL: a start doc restates the flow (FLOW_RUN stages chained by `->`) or a key beside its literal value (ROUTER.md:
     outside `when` blocks); AGENT-BLOCK: an agent file's blocks off the stub's order; SKILL-NAME: a SKILL.md front-matter name or
-    `-Skill` that is not its folder / a manifest name; DUP-FACT: a sentence of DUP_WORDS+ words in two start docs (one owner, a pointer)."""
+    `-Skill` that is not its folder / a manifest or linked org skill name; DUP-FACT: a sentence of DUP_WORDS+ words in two start docs (one owner, a pointer)."""
     from _kit import notes
     terms = _flow_terms(k)
     term_rx = re.compile(r'(?i)(?<![\w-])(?:' + '|'.join(re.escape(t) for t in terms) + r')(?![\w])') if terms else None
     keys, man = _literal_keys(k), notes._defaults(k.dir)[1].get('_manifest') or {}
-    names = set(man.get('skills') or []) | set(man.get('agents') or {})
+    linked = {n for n in getattr(k, 'org_skills', []) if f'skills/{n}' in k.local_only}   # org skills setup links into skills/: no manifest row
+    names = set(man.get('skills') or []) | set(man.get('agents') or {}) | linked
     out, seen = [], {}
     for f in _start_files(k):
         text = k.texts.get(f) or ''

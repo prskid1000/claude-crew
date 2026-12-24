@@ -606,6 +606,11 @@ def test_task_cue_reads_the_prompt_then_each_call(kit_env, tmp_path, monkeypatch
         assert '[topic]' in call(f'c{i}', 'Build it', tool_input={'command': cmd}, tool_response='abc-77'), cmd
     notes.reset_seen('s8-a')   # a compaction: the prompt counts again
     assert '[topic]' in call('a', 'Build ABC-77', tool_input={'command': 'ls'})
+    assert '[topic]' in call('e', 'Build it', tool_input={'command': 'ls'}, cwd='D:/r/x-abc-77')   # only the folder names the task
+    _note('review', 'the review topic', level='user', roles=['lead'], load='cue', cues=['task:abc-78'])
+    assert '[review]' not in call('f', 'Build ABC-78', tool_input={'command': 'ls'})
+    notes.add_roles('s8-f', 'kitbag.py note inject --role devy,lead')   # its step 0 came after another call: the prompt is read again
+    assert '[review]' in call('f', 'Build ABC-78', tool_input={'command': 'ls'})
 
 
 def test_cue_shape_short_line_and_retired_id(kit_env, kitbag, capsys):

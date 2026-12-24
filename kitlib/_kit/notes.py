@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-181 model · L184-448 select · L451-710 hook · L713-1040 write · L1043-1174 tidy · L1177-1188 moved"""
+Sections: L16-181 model · L184-448 select · L451-716 hook · L719-1046 write · L1049-1180 tidy · L1183-1194 moved"""
 import hashlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -528,13 +528,19 @@ def _seen_file(who, kit=None, ext='.notes.txt'):
 
 
 def add_roles(who, cmd, kit=None):
-    """The roles an agent's own `note inject --role` named: its later notes follow them too (kept over a compaction)."""
+    """The roles an agent's own `note inject --role` named: its later notes follow them too (kept over a compaction); a new role:
+    its prompt is read again for `task:` cues (task_due)."""
+    f = _seen_file(who, kit, '.notes-roles')
     got = {r for x in re.findall(r'note inject\b[^;&|\r\n]*?--role[ =]+["\']?([\w,.-]+)', cmd) for r in x.split(',') if r}
+    got -= set((jsonio.read_text(f) or '').split()) if got else set()
     if got and who:
-        f = _seen_file(who, kit, '.notes-roles')
         os.makedirs(osp.dirname(f), exist_ok=True)
         with open(f, 'a', encoding='utf-8', newline='\n') as h:
             h.write(''.join(r + '\n' for r in sorted(got)))
+        try:
+            os.remove(_seen_file(who, kit, '.notes-task'))
+        except OSError:
+            pass
 
 
 def _roles(who, agent_type, kit=None):

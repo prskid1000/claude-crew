@@ -334,7 +334,7 @@ def check(j, out):
                 if '"type":"assistant"' in x:
                     break
                 text += x if '"type":"user"' in x and '"isMeta":true' not in x else ''
-        text += '\n'.join(out)   # a pushed board message can name a new task
+        text += '\n'.join([*out, str(j.get('cwd') or '')])   # a pushed board message or the folder can name the task
         out += [x for x in [notes.inject_cue(text, who, str(j.get('agent_type') or ''), KIT, task=True)[0]] if x]
     except Exception:
         pass

@@ -18,14 +18,18 @@ def test_start_doc_errors_flow_blocks_skill_names_and_dup_facts():
              'agents/a.md': f'---\nname: a\n---\n**Kind** x\n**Load first:** y\n## Steps\n**Finish:** z\n{same}\n',
              'agents/b.md': '**Load first:** y\n**Kind** x\n## Rules\n**Finish:** z\n',
              'skills/envy/SKILL.md': '---\nname: local-env\n---\nlearn -Skill local-env\n**Files** read or run each only at its step, never in between.\n',
-             'skills/pokey/SKILL.md': '---\nname: pokey\n---\n**Files** read or run each only at its step, never in between.\n'}
-    k, probs = type('K', (), {'dir': real, 'files': sorted(texts), 'texts': texts, 'repo_files': []})(), []
+             'skills/pokey/SKILL.md': '---\nname: pokey\n---\n**Files** read or run each only at its step, never in between.\n',
+             'skills/db/SKILL.md': '---\nname: db\n---\n', 'skills/sso/SKILL.md': '---\nname: login\n---\n',   # linked org skills: no manifest row, the name still checked
+             'skills/extra/SKILL.md': '---\nname: extra\n---\n', 'skills/twin/SKILL.md': '---\nname: twin\n---\n'}   # kit skills the manifest misses (twin: an org skill has its name)
+    k = type('K', (), {'dir': real, 'files': sorted(texts), 'texts': texts, 'repo_files': [], 'org_skills': ['db', 'sso', 'twin'], 'local_only': ['skills/db', 'skills/sso']})()
+    probs = []
     mod = importlib.import_module('kitbag').plugin('note')
     mod.lint_hook(k, probs, {})   # errors, not warnings
     assert not [w for w in mod.warn_hook(k) if w[0] in ('FLOW-LITERAL', 'AGENT-BLOCK', 'SKILL-NAME', 'DUP-FACT')]   # reported once
     got = sorted((w[0], w[1]) for w in probs)
     assert got == [('AGENT-BLOCK', 'agents/b.md'), ('DUP-FACT', 'AGENTS.md:3'), ('FLOW-LITERAL', 'AGENTS.md:1'), ('FLOW-LITERAL', 'AGENTS.md:2'),
-                   ('SKILL-NAME', 'skills/envy/SKILL.md'), ('SKILL-NAME', 'skills/envy/SKILL.md:4')]   # ROUTER when blocks, the Files block header: exempt
+                   ('SKILL-NAME', 'skills/envy/SKILL.md'), ('SKILL-NAME', 'skills/envy/SKILL.md:4'),
+                   ('SKILL-NAME', 'skills/extra/SKILL.md'), ('SKILL-NAME', 'skills/sso/SKILL.md'), ('SKILL-NAME', 'skills/twin/SKILL.md')]   # ROUTER when blocks, the Files block header: exempt
 
 
 def test_budget_modes_compare_and_exit(kit_conf, tmp_path, capsys, monkeypatch, kitbag):
