@@ -15,9 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-844 policy ·
-  L846-891 lint TEST-REAL (owner 2026-12-04) · L893-911 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L913-1043 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-843 policy ·
+  L845-890 lint TEST-REAL (owner 2026-12-04) · L892-910 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L912-1042 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, bisect, contextlib, datetime, hashlib, itertools, json, os, re, statistics, sys
 import os.path as osp
@@ -725,18 +725,17 @@ def build_map(raw, project='kit', tree='', kit=None, known=None):
 _MAP = {}
 
 def load_map(project='kit', kit=None):
-    """The coverage map + {unit: {test ids}} (None: off, never built or of an older MAP_V)."""
+    """The coverage map + {unit: {test ids}} (None: off or never built); of an older MAP_V only its hits count."""
     kit = kit or KIT_DIR
     key = (osp.normcase(kit), project)
     if key not in _MAP:
         m = load_json(map_path(project, kit))[0] if policy(project, kit)['on'] else None
-        m = m if isinstance(m, dict) and m.get('units') and m.get('v') == MAP_V else None
-        if m:
+        if isinstance(m, dict) and m.get('units'):
             m['by'] = {}
             for i, us in (m.get('tests') or {}).items():
                 for u in us:
                     m['by'].setdefault(m['units'][u], set()).add(i)
-        _MAP[key] = m
+        _MAP[key] = m if isinstance(m, dict) and m.get('units') else None
     return _MAP[key]
 
 def long_green(rows, w, now=None):

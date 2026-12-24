@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-580 receipt · L583-786 coverage
+Sections: L21-140 impact · L142-583 receipt · L586-789 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -15,7 +15,7 @@ from _kit import fmt, proc
 
 _FL, _TS = plugin('flow'), plugin('tests')
 STR, TESTF, page_data, short = _FL.STR, _FL.TESTF, _FL.page_data, _FL.short
-CODE_EXT, keep_reasons, load_map = _TS.CODE_EXT, _TS.keep_reasons, _TS.load_map
+CODE_EXT, MAP_V, keep_reasons, load_map = _TS.CODE_EXT, _TS.MAP_V, _TS.keep_reasons, _TS.load_map
 WHY_ACT = re.compile(r'WARN |NO OWN AREA |GAP |RENAME ')   # a pick reason the author acts on
 
 # ---- impact: the blast radius of one part, from the model (kitty step 0, revy kind kit)
@@ -306,7 +306,7 @@ def reach_areas(kit, data, texts, path, mb):
     cu = changed_units(kit, data, path, mb)
     us = cu if all(u in m['by'] for u in cu) else [u for u in m['by'] if u.startswith(path + '#')]
     ran = {m['area'][i] for u in us for i in m['by'][u]} & set(area_texts(texts))
-    return sorted(near | ran | (far - set(m['area'].values()) if us else far))
+    return sorted(near | ran | (far - set(m['area'].values()) if us and m.get('v') == MAP_V else far))
 
 def merge_base(kit, base='origin/main', fallback=''):
     return proc.merge_base(kit, base, fallback=fallback, timeout=kit_param('flow.gitTimeoutSec'))
@@ -529,8 +529,11 @@ def change_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
             cov = cover_pick(kit, data, texts, path, mb, cap, whole)
         except (OSError, ImportError, AttributeError, KeyError, ValueError, IndexError, TypeError):   # a broken map never narrows a pick
             cov = None
-        if cov:
+        if cov and (load_map('kit', kit) or {}).get('v') == MAP_V:
             return cov
+        if cov:   # an older map lost hits: it adds its areas, it leaves out none
+            got, why = change_areas(kit, data, texts, path, mb, r, stable, cover=False)
+            return sorted({*got, *cov[0]}), why + cov[1]
     if len(whole) <= cap:
         if stable is None:
             try:
