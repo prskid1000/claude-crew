@@ -2,6 +2,7 @@
 the PostToolUse hook (bossy/ctx_hook.py) answers a content Grep grouped.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area board-inbox. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
+from _kit import cli
 
 
 @pytest.mark.smoke
@@ -101,7 +102,17 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     assert board.board('check', worktree='.', session='s1') == 0
     assert board.rows()[0]['worktrees'][-1] == os.getcwd()   # stored whole
     board._set(f'{board.board_dir()}/s1.json', worktrees=[str(own)])
+    capsys.readouterr()
     assert board.board('check', session='s1') == 0   # no -Worktree outside a kit worktree: the folder the row claims
+    assert str(own) in capsys.readouterr().out
+    board._set(f'{board.board_dir()}/s1.json', worktrees=[main])
+    with pytest.raises(cli.Stop):   # a row that claims only the main checkout
+        board.board('check', session='s1')
+    board._set(f'{board.board_dir()}/s1.json', worktrees=[str(own)])
+    linked = {'--show-toplevel': str(tmp_path / 'app-wt'), '--absolute-git-dir': str(tmp_path / 'app.git' / 'wt'), '--git-common-dir': str(tmp_path / 'app.git')}
+    monkeypatch.setattr(board.proc, 'git_out', lambda d, *a: linked.get(a[-1], ''))
+    with pytest.raises(cli.Stop):   # in a linked app worktree: never checked as the folder the row claims
+        board.board('check', session='s1')
 
 
 def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board msg -Kind progress waits for the next ring; another agent's row is relayed after 90 s

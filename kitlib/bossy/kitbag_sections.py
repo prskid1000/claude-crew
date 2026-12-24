@@ -3,7 +3,7 @@
   python -X utf8 kitlib/bossy/kitbag.py sections [--fix] [<file> ...]   # each type's generator (SEC_GEN) draws the map
   python -X utf8 kitlib/bossy/kitbag.py sections --show <doc> ["<part>" ...]   # prints only those parts; none named: the parts and their sizes
 Exit codes: 0 ok · 1 maps off their markers, --show: no such part · 2 --show: no such doc, or several.
-Sections: L9-313 sections
+Sections: L9-316 sections
 """
 
 # ---- sections: the "Sections:" map in a file's first 40 lines vs its markers (`<comment> ---- <name>: <what>`; a doc: its headings)
@@ -131,7 +131,7 @@ def sec_doc(arg):
         return p
     docs = [f for f in counted_files(KIT_DIR) if f.endswith('.md')]
     hits = [f for f in docs if f.endswith('/' + arg)]
-    if not hits and len(named := [f for f in docs if f.endswith('/' + osp.basename(arg))]) == 1:
+    if not hits and not osp.isabs(arg) and len(named := [f for f in docs if f.endswith('/' + osp.basename(arg))]) == 1:
         hits = named   # agents guess the skill folder (227 refusals: bossy/references/templates.md)
     return osp.join(KIT_DIR, hits[0]) if len(hits) == 1 else hits
 
@@ -141,6 +141,9 @@ def sec_show(doc, names):
     if not isinstance(p, str):
         print(f"kitbag sections --show: {doc}: {'several docs: ' + ', '.join(p) if p else 'no such doc'}", file=sys.stderr)
         return 2
+    asked = doc.replace('\\', '/').removeprefix('<kit>/').removeprefix('./')
+    if not osp.normpath(p).replace('\\', '/').endswith('/' + asked) and not osp.isfile(doc):   # the file-name fallback is said, never silent
+        print(f"kitbag sections --show: {doc}: no such doc; showing {osp.relpath(p, KIT_DIR).replace(osp.sep, '/')}", file=sys.stderr)
     lines = read(p).replace('\r', '').split('\n')
     spans = [(n, sec_part(lines, n)) for n in names]
     out = []

@@ -224,6 +224,8 @@ def test_sections_show_prints_only_the_named_parts(mods, tmp_path, capsys):
     sec = kt.plugin('sections')
     with mock.patch.object(sec, 'counted_files', lambda k: ['skills/a/references/t.md']):   # a wrong folder: the one doc of that name
         assert sec.sec_doc('skills/b/references/t.md') == osp.join(sec.KIT_DIR,'skills/a/references/t.md')
+    with mock.patch.object(sec, 'counted_files', lambda k: ['r.md']), mock.patch.object(sec, 'KIT_DIR', str(tmp_path)):
+        assert kt.cmd_sections(['--show', 'skills/b/r.md', 'top']) == 0 and 'skills/b/r.md: no such doc; showing r.md' in capsys.readouterr().err
     ls = ['# Router: all', 'x', '## Router', 'y', '## doc / qa', 'z']
     assert kt.plugin('sections').sec_part(ls, 'Router') == (2, 4) and kt.plugin('sections').sec_part(ls, 'qa') == (4, 6)   # the exact heading before a title that starts with it
 

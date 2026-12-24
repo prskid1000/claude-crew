@@ -583,20 +583,20 @@ def _check(a, d, stale):
         top = proc.git_out('', 'rev-parse', '--show-toplevel')
         gd, cd = (osp.normcase(osp.abspath(proc.git_out('', 'rev-parse', *o) or '')) for o in (('--absolute-git-dir',), ('--path-format=absolute', '--git-common-dir')))
         a['worktree'] = full(top) if top and gd != cd and osp.isfile(osp.join(top, 'kitlib', 'bossy', 'bossy.py')) else ''
-    if not a['worktree'] and a['session']:   # elsewhere: the one folder the session's row claims
+    if not a['worktree'] and a['session'] and not (top and gd != cd):   # outside any linked worktree: the one folder the row claims
         row = jsonio.read_json(osp.join(d, f"{a['session']}.json")) or {}
-        held = [w for w in config.split_list(row.get('worktrees') or []) if osp.isdir(w)]
+        held = [w for w in config.split_list(row.get('worktrees') or []) if osp.isdir(w) and norm(w) != norm(paths.main_clone())]
         a['worktree'] = held[0] if len(held) == 1 else ''
     if not a['worktree']:
         raise cli.Stop('board check: -Worktree missing and the cwd is no linked kit worktree; run from one, or pass -Worktree <wt> -Session <token>; a CONTEXT-CHECK answer: -Decision continue|handoff -Reason <why> -Ctx <key>', usage=True)
     mine = norm(a['worktree'])
     others = [e for e in active(stale) if e.get('session') != a['session'] and mine in _claims(e.get('worktrees'))]
     if others:
-        util.emit([f"OTHER WRITER: {e.get('agent')} (session {e.get('session')}, status {e.get('status')}, beat {_hm(e.get('beat'))})" for e in others])
+        util.emit([f"OTHER WRITER: {a['worktree']}: {e.get('agent')} (session {e.get('session')}, status {e.get('status')}, beat {_hm(e.get('beat'))})" for e in others])
         return 1
     if a['session'] and claim_worktree(a['session'], a['worktree']):   # claimed: cleanup keeps it
         return 1
-    print('ok: no other active agent claims this worktree')
+    print(f"ok: no other active agent claims {a['worktree']}")
     return 0
 
 

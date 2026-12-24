@@ -268,6 +268,23 @@ def test_devtools_loads_under_a_free_name():
     assert mod.auto_merge.__qualname__.startswith('wrap_merge')   # plugins patched the module, not a copy
 
 
+def test_devtools_names_every_crafty_verb(capsys, monkeypatch):
+    import importlib.util, sys
+    import crafty.lib.guard_scripts as gs
+    at = osp.dirname(osp.dirname(gs.__file__))
+    mods = {}
+    monkeypatch.setattr(sys, 'argv', ['x'])
+    for name in ('crafty', 'devtools'):
+        spec = importlib.util.spec_from_file_location(f'{name}_verbs', osp.join(at, f'{name}.py'))
+        mods[name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mods[name])
+    for verb in mods['crafty'].VERBS:
+        sys.argv = ['devtools.py', verb]
+        with pytest.raises(SystemExit) as stop:
+            mods['devtools']._cli()
+        assert stop.value.code == 2 and f'{verb} is a crafty.py verb' in capsys.readouterr().err, verb
+
+
 # ---- wave-brief split check (owner 2026-11-25): shared files or same repo + task in sequence = refused, nothing written; disjoint = rendered
 @pytest.mark.real   # devtools render end to end
 def test_wave_brief_split(module_kit, tmp_path):

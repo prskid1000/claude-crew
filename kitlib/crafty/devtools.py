@@ -1628,7 +1628,7 @@ def _cli():
     bad = [x for x in a[1:] if re.match(r'^--?[A-Za-z][\w-]*$', x)]   # every known flag was consumed above
     if cmd not in ARITY or bad or len(a) - 1 < ARITY[cmd]:
         print((f'devtools.py {cmd}: unknown option {bad[0]}' if bad else f'devtools.py {cmd}: missing arguments') if cmd in ARITY
-              else f'devtools.py: {cmd} is a crafty.py verb: python -X utf8 crafty.py {cmd} ...' if cmd in ('wt', 'checkpoint', 'dir', 'env', 'pipes', 'tracker', 'check')
+              else f'devtools.py: {cmd} is a crafty.py verb: python -X utf8 crafty.py {cmd} ...' if cmd in ('wt', 'scope', 'stack', 'check', 'gate', 'tracker', 'prior', 'pipes', 'host', 'guard', 'dir', 'checkpoint', 'runtime', 'local', 'phase', 'diff', 'env')
               else f"devtools.py: unknown verb {cmd}: python -X utf8 devtools.py <verb> ... (verbs: {', '.join(sorted(ARITY))})\n{__doc__}", file=sys.stderr)
         print('\n'.join(use) if use else '', file=sys.stderr)
         if cmd in USAGE_EXAMPLES:   # retro 2026-11-17: 7x 'evidence: missing arguments'
