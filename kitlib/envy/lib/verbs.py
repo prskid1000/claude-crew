@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-33 base · L36-69 value formatting · L72-87 lane names in shown text · L90-120 process / lease / pool helpers ·
-  L123-409 verb helpers · L412-533 the verb · L536-785 verb bodies · L788-1230 service verb bodies · L1233-1253 entry verbs"""
+  L123-409 verb helpers · L412-535 the verb · L538-787 verb bodies · L790-1233 service verb bodies · L1236-1256 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -418,6 +418,8 @@ def localenv(action, op='', *, from_='', tenant='', as_='', mask='', env_name=''
              minutes: int = 0, wait: float = None, tail: int = 80, grep='', since: float = 0, json_: bool = False, lane: int = 0, until='',
              timeout: int = None, all_services: bool = False):
     """Execute one envy verb (usage errors exit 2, unexpected errors exit 1)."""
+    if dry_run and action in (*_VERB_FNS, 'priority') and action not in DRY_RUN_OK and not (action == 'drop' and stale):
+        cli.no_preview(f'envy {action}', 'restore, lanes, cleanup, drop -Stale, tenant')
     try:
         return _localenv(**{k: v for k, v in locals().items()})
     except (cli.Stop, SystemExit, KeyboardInterrupt):
@@ -1224,6 +1226,7 @@ def _v_exec(p):
     add(f'== {config.now()} exited {pr.returncode}')
 
 
+DRY_RUN_OK = ('restore', 'lanes', 'cleanup', 'envs', 'status', 'doctor', 'wait', 'migrations', 'logs', 'events')   # they preview, or change nothing
 _VERB_FNS = {'envs': _v_envs, 'status': _v_status, 'doctor': _v_doctor, 'mark': _v_mark, 'restore': _v_restore, 'seed': _v_seed, 'lanes': _v_lanes,
              'cleanup': _v_cleanup, 'teardown': _v_teardown, 'deploy': _v_deploy, 'drop': _v_drop, 'refresh': _v_refresh, 'wait': _v_wait, 'use': _v_use,
              'release': _v_release, 'up': _v_up, 'unhold': _v_unhold, 'restart': _v_restart, 'down': _v_down, 'promote': _v_promote, 'task': _v_task,

@@ -1,15 +1,15 @@
 """supervise_report: supervise report helpers (lib/supervise_report.py; crafty/lib/supervise_report.py re-exports it): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L21-47 helpers · L50-118 report · L121-277 flags · L280-381 board messages · L384-393 inbox · L396-470 supervise out ·
-  L473-584 transcripts · L587-629 doing · L632-702 sweep · L705-1013 status rows
+Sections: L21-47 helpers · L50-118 report · L121-279 flags · L282-383 board messages · L386-395 inbox · L398-472 supervise out ·
+  L475-586 transcripts · L589-631 doing · L634-704 sweep · L707-1015 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
 from _kit import config, paths
 from _kit import status as kst
 from _kit.fmt import as_list
-from _kit.jsonio import read_json, read_state, read_tracking, write_atomic, write_state
+from _kit.jsonio import dumps, read_json, read_state, read_tracking, write_atomic, write_state
 from _kit.locks import locked
 from _kit.leases import msg_key
 from _kit.markdown import format_doc, md_cell, s_
@@ -254,8 +254,10 @@ def add_flag_ack(ack, reason=''):
     ack_h, ref_h = (f"{num_text(pnum(k))} h" for k in ('supervise.ackHideHours', 'supervise.ackRefHours'))
     cut90 = lambda f: s_(f.get('what'))[:90]
     with locked(sf0):
-        s0 = read_json(sf0)
-        s0 = s0 if isinstance(s0, dict) else {}
+        from bossy.lib import supervise
+        s0 = supervise.state_to_change()
+        if s0 is None:
+            return f'REFUSED supervise -Ack: nothing saved: {sf0} is in use, or broken and no copy of it could be kept; run it again'
         s0['acks'] = s0.get('acks') or {}
         hit = [f for f in s0.get('lastFlags') or [] if isinstance(f, dict) and acked(f, [k0])]
         refs = [r for f in hit for r in as_list(f.get('refs')) if r]
@@ -269,7 +271,7 @@ def add_flag_ack(ack, reason=''):
                 s0['known'][r] = paths.kit_stamp()
         if not hit or any(not [x for x in as_list(f.get('refs')) if x] for f in hit):
             s0['acks'][k0] = {'at': paths.kit_stamp(), 'reason': reason}
-        write_atomic(sf0, json.dumps(s0, indent=2, ensure_ascii=False))
+        write_atomic(sf0, dumps(s0))
     head = (f"known from now on (they no longer flag; a new one does): {' · '.join(refs[:5])}{f' +{len(refs) - 5}' if len(refs) > 5 else ''}" if refs
             else f"acknowledged for {f'{ref_h} (no fix MR linked)' if need else ack_h}: {k0}") + (f' ({reason})' if reason else '')
     tail = (f"hides {len(hit)} flag(s) of the last round: {' · '.join(cut90(f) for f in hit)}" if hit

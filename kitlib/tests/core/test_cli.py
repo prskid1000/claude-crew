@@ -69,3 +69,25 @@ def test_machine_level_refuses_other_levels():
     with pytest.raises(cli.Stop) as x:
         cli.machine_level('org', 'log')
     assert x.value.code == 2 and 'machine only' in x.value.msg
+
+def test_a_changing_verb_without_a_preview_refuses_dry_run(kit_env, monkeypatch):
+    """Refused before the verb's first step; one with a preview, or that only reads, goes on."""
+    from crafty.lib import wt
+    from envy.lib import verbs
+    from pokey.lib import seat
+    ran = []
+
+    def first_step(*a, **k):
+        ran.append(1)
+        raise cli.Stop('it went on')
+    for mod, name in ((wt, 'SimpleNamespace'), (seat, 'Seats'), (verbs, '_localenv')):
+        monkeypatch.setattr(mod, name, first_step)
+    table = [(wt.wt, 'new sync commit push release remove', 'lease pool sweep', {}), (seat.seat, 'acquire release', 'cleanup status', {}),
+             (verbs.localenv, 'mark seed teardown deploy drop refresh use release up unhold restart down promote task sql dbtemp priority', 'restore lanes cleanup tenant status', {}),
+             (verbs.localenv, '', 'drop', {'stale': True})]
+    for fn, refused, goes_on, more in table:
+        for action in (refused + ' ' + goes_on).split():
+            ran.clear()
+            with pytest.raises(cli.Stop) as e:
+                fn(action, dry_run=True, **more)
+            assert (e.value.code, 'nothing changed' in e.value.msg, bool(ran)) == ((2, True, False) if action in refused.split() else (2, False, True)), (fn.__name__, action)

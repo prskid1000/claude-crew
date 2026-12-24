@@ -490,10 +490,10 @@ def test_a_prevented_fault_class_reopens_on_the_hits_after_it(tmp_path, monkeypa
     monkeypatch.setattr(adm, 'log_file', lambda s, d=None, create=False: str(log) if d == dt.date.today() else str(tmp_path / 'none.jsonl'))
     monkeypatch.setattr(adm, 'kit_param', {'scriptFaults.minHits': 3, 'scriptFaults.minAgents': 2}.get)
     monkeypatch.setattr(adm, 'fault_scan', lambda days=1: 0)
-    monkeypatch.setattr(adm, 'FAULT_CLASSES', [('first', '(?!)', None, '', ''), ('leaky', '^Boom', None, 'guard (x): y', f'{day[1]}T12:00'), ('fine', '^Meh', None, 'accepted: z', day[1]), ('bare', '^Raw', None, '', '')])
+    monkeypatch.setattr(adm, 'FAULT_CLASSES', [('first', '(?!)', None, '', ''), ('leaky', '^Boom', None, 'guard (x): y', f'{day[1]}T12:00'), ('leaky', '^Bang', None, 'guard (x): y', '2000'), ('fine', '^Meh', None, 'accepted: z', day[1]), ('bare', '^Raw', None, '', '')])
 
-    def item(*hits, line='Boom'):
-        log.write_text(''.join(js.dumps({'at': at, 'agent': a, 'cls': 'exit', 'sig': 'x', 'cmd': 'c' if any(h[2] for h in hits) else f'c{i}', 'line': line, 'kit': kit, 'harness': 'claude'}) + '\n' for i, (at, a, kit) in enumerate(hits)), encoding='utf-8')
+    def item(*hits, line='Boom', cls='exit'):
+        log.write_text(''.join(js.dumps({'at': at, 'agent': a, 'cls': cls, 'sig': 'x', 'cmd': 'c' if any(h[2] for h in hits) else f'c{i}', 'line': line, 'kit': kit, 'harness': 'claude'}) + '\n' for i, (at, a, kit) in enumerate(hits)), encoding='utf-8')
         g, = adm.fault_items(3)
         return g['due'], g.get('held', False), g.get('late', 0)
     old = [(f'{day[2]}T0{i}:00', f'o{i}', False) for i in range(4)]
@@ -509,6 +509,7 @@ def test_a_prevented_fault_class_reopens_on_the_hits_after_it(tmp_path, monkeypa
     assert item((f'{day[0]}T00:00', 'a', False), *late('a', kit=True)) == (True, False, 2)   # a kit crash after the same call failed outside the kit
     assert item(*late('a', 'b')) == (False, True, 2)   # the hits before it left the window: a slow leak still shows
     assert item(*old, *late('a', 'b', 'c'), line='Meh') == (False, False, 0)   # accepted
+    assert item(*old, line='Bang') == (True, False, 4) and item(*old, line='x', cls='leaky') == (False, False, 0)   # each row by its own since; a line no row matches by the class's newest
     assert item(*old, line='Raw') == (True, False, 0)   # no prevention: every hit counts
     assert item(*late('a', kit=True), (f'{day[0]}T09:00', 'b', False)) == (True, False, 2)
     assert adm.fault_items(3)[0]['examples'][0].startswith(f'kit crash {day[0]}T00:00 a ')   # the crash that opened it, not the newest hit

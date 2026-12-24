@@ -1,6 +1,6 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again) · 5 STOP (end your turn).
-Sections: L18-83 records · L86-155 logins · L158-336 verb"""
+Sections: L18-83 records · L86-155 logins · L158-338 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
@@ -159,6 +159,8 @@ def format_login(s, target):
 def seat(action: Literal['acquire', 'release', 'status', 'capacity', 'cleanup'], *, agent='', kind='', run_dir='', code='', owner='w1',
          wait_minutes: int = 8, keep_free_gb_: float = 0, target='', role='', run='', dry_run: bool = False):
     """Acquire, release, inspect, check capacity of, or clean up QA seats and item claims."""
+    if dry_run and action in ('acquire', 'release'):
+        cli.no_preview(f'seat {action}', 'cleanup')
     sx = Seats()
     try:
         ln = resolve_qa_lane(kind) if kind else list(qa_lanes().values())[0]

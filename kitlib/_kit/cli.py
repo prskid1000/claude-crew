@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L19-74 verbs · L77-213 parse · L216-327 run · L330-357 dispatch"""
+Sections: L19-79 verbs · L82-218 parse · L221-332 run · L335-362 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -35,6 +35,11 @@ def since(text, at=None):
 def stop(msg, code=2):
     """Raise Stop to refuse/exit cleanly with stderr message, calls log entry, and exit code."""
     raise Stop(msg, code)
+
+
+def no_preview(verb, others):
+    """Refuse -DryRun for a verb without a preview, before it changes anything: taken in silence, `wt remove -DryRun` removed the worktree."""
+    stop(f'{verb} has no -DryRun: nothing changed (a preview: {others}); without -DryRun it runs for real')
 
 
 MACHINE_ONLY = {'artefact': 'a run belongs to a machine; the shared record is the tracker / MR',

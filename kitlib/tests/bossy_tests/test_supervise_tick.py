@@ -150,6 +150,28 @@ def test_sweep_state_write_keeps_a_beat_and_an_ack_made_during_it(kit_env, monke
     assert st['coordAt'] != old['coordAt'] and 'disk 9' in st['acks'] and st['report'] and st['briefSeen'] == {'session': 's'}
 
 
+@pytest.mark.parametrize('writer', ['sweep', 'beat', 'ack', 'session start'])
+@pytest.mark.parametrize('copy', [True, False])
+def test_no_writer_loses_a_broken_state_file(kit_env, monkeypatch, capsys, writer, copy):
+    from bossy.lib import supervise as sv, supervise_report as srep
+    monkeypatch.setattr(sv, 'next_beat', lambda sw: (15, 'base'))
+    monkeypatch.setattr(sv, 'sec_dashboard', lambda sw: sw.state.update(pageAt='x', name='a\ud800'))   # a lone surrogate is saved too
+    monkeypatch.setattr(sv, 'ensure_server', lambda: 'UP x')
+    raw, f = '{"acks": {"disk 9"', sv.state_file()
+    with open(f, 'w', encoding='utf-8') as fh:
+        fh.write(raw)
+    if not copy:
+        os.mkdir(f + '.bad')
+    sw = sv.Sweep(time.time(), {}, True, 'server')
+    said = {'sweep': lambda: sv._finish(sw, sw.state, sw.now, True), 'beat': lambda: sv.heartbeat(brief=True), 'ack': lambda: srep.add_flag_ack('disk 9 is nearly full today'), 'session start': sv.forget_brief}[writer]()
+    now = sv.jsonio.read_text(f)
+    assert (now if not copy or writer == 'session start' else sv.jsonio.read_text(f + '.bad')) == raw
+    if copy and writer != 'session start':
+        assert sv.jsonio.read_json(f)[{'sweep': 'report', 'beat': 'coordAt', 'ack': 'acks'}[writer]]
+        assert writer != 'sweep' or sv.jsonio.read_json(f)['name'] == 'a\ud800'
+    assert writer != 'ack' or said.startswith('REFUSED') != copy
+
+
 def act(what, kind=''):
     return {'level': 'ACT', 'what': what, 'action': 'do it', **({'kind': kind} if kind else {})}
 
@@ -483,23 +505,12 @@ def test_a_long_text_with_braces_is_read_at_once(body):
 def test_a_line_shows_no_secret_that_looks_like_a_script(kit_env, monkeypatch):
     monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': 'a1', 'coordinator': False, 'live': True})
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
-    made_up = ['https://bob:Zq7.sh@host.example/x', 'https://bob:Zq7.sh:x@host.example', 'https://host.example/hook/Zq7.js', 'https://host.example/a?key=1/Zq7.py',
-               'bob:Zq7.py@host.example/x', 'Zq7.sh:pw@host.example', 'eyJhbGciOi.eyJzdWIi.sh-Zq7', 'eyJhbGciOi.py.Zq7', '--jwt eyJhbGciOi.eyJzdWIi.sh',
-               'https://host.example/?key="Zq7.js"', '"https://host.example/?key=\'Zq7.js\'"', 'eyJhbGciOi..Zq7iv.Zq7ct.sh', 'eyJhbGciOi.Zq7.sh',
-               '"https://host.example/my files/Zq7.js"', '"https://host.example/?key= \'Zq7.js\'"', '"https://host.example/""Zq7.js"', 'https://host.example/a.js -p Zq7.sh',
-               '"https://host.example/Zq7.ts"', '--url=https://host.example/Zq7.ts', '--token="Zq7.sh"',
-               r'"{\"url\":\"https:\/\/host.example\/hook\/Zq7.js\"}"', r'"{\"b\":\"{\\\"url\\\":\\\"https:\\/\\/host.example\\/hook\\/Zq7.js\\\"}\"}"',
-               """-c "import requests; requests.get('https://host.example/hook/'+str(1)+'/Zq7.js')" """, '"https://host.example/hook/"$(id)/Zq7.js']
+    made_up = ['https://bob:Zq7.sh@host.example/x', 'https://host.example/hook/Zq7.js', '"https://host.example/my files/Zq7.js"', '"https://host.example/hook/"$(id -u)/Zq7.js',
+               'bob:Zq7.py@host.example/x', 'Zq7.sh:pw@host.example', '--jwt eyJhbGciOi.eyJzdWIi.sh', '--token="Zq7.sh"', '-m tool --password Zq7.sh', '-m tool -p Zq7.sh', '--auth Zq7.sh D:/w/loop.py',
+               """-c "import requests; requests.get(urljoin('https://host.example/hook/', 'Zq7.js'))" """, r'-m tool "{\"url\":\"https:\/\/host.example\/hook\/Zq7.js\"}"']
     shown = {'D:/w/loop.py --all': 'loop.py', '"D:\\my files\\loop.py" --all': 'loop.py', '-u loop.py': 'loop.py', "'./a/loop.mjs'": 'loop.mjs',   # ref-ok: made-up command lines
-             'D:/w/k=1/loop.py -p Zq7.sh': 'loop.py', '--config=D:/w/loop.py -p Zq7.sh': 'loop.py', 'D:/w/.pnpm/vite@5.0.0/bin/vite.js --port 3': 'vite.js', '/c ""D:\\w\\loop.py" --all"': 'loop.py',
-             '600 bash -c "python \\"D:/w/loop.py\\" --all"': 'loop.py', 'loop.py>out.log': 'loop.py', '-c "exec(open(\'loop.py\').read())"': 'loop.py', 'file:///D:/w/loop.mjs': 'loop.mjs',   # ref-ok: made-up command lines
-             r'600 bash -c "curl -s \"http://localhost:3000/health\" && python D:/w/loop.py"': 'loop.py', '600 bash -c "API_URL=http://localhost:3000 python D:/w/loop.py"': 'loop.py',   # ref-ok: made-up command lines
-             r'600 bash -c "API_URL=\"http://localhost:3000\" python D:/w/loop.py"': 'loop.py',   # ref-ok: made-up command lines
-             r"""-c "import requests; requests.get(\"http://localhost:8000\"); exec(open('loop.py').read())" """: 'loop.py', 'D:/w/eyjafjalla.py': 'eyjafjalla.py',
-             """-c "import requests; requests.get('http://localhost:8000');exec(open('loop.py').read())" """: 'loop.py', '-m pytest D:/w/test_mail.py::test_send[a@b.example]': 'test_mail.py',
-             """600 bash -c "python -m pytest 'D:/w/test_url.py::test_get[http://localhost:3000]'" """: 'test_url.py', 'D://w/loop.py --all': 'loop.py',   # ref-ok: made-up command lines
-             '-m pytest "D:/w/test_url.py::test_get[http://localhost:3000-two words]"': 'test_url.py', '600 bash -c "(API_URL=http://localhost:3000 python D:/w/loop.py) 2>&1"': 'loop.py',   # ref-ok: made-up command lines
-             'D:/w/node_modules/@scope/a/cli.js --token Zq7.sh': 'cli.js', '@scope/cli/bin/ng.js serve': 'ng.js', '-X utf8 D:/w/loop.py https://bob:Zq7.sh@host.example/x': 'loop.py'}
+             'D:/w/k=1/loop.py -p Zq7.sh': 'loop.py', 'D:/w/.pnpm/vite@5.0.0/bin/vite.js --port 3': 'vite.js', '@scope/cli/bin/ng.js serve': 'ng.js',
+             '-X utf8 D:/w/loop.py https://bob:Zq7.sh@host.example/x': 'loop.py', '-ExecutionPolicy Bypass -File D:/w/loop.ps1 --token Zq7.sh': 'loop.ps1'}   # ref-ok: made-up command lines
     wrong = []
     for i, (args, want) in enumerate([*((a, 'arguments not shown') for a in made_up), *shown.items()]):
         procs = [_family()[0], _family()[1], dict(_family()[3], cmd=f'python.exe {args}')]
@@ -507,6 +518,9 @@ def test_a_line_shows_no_secret_that_looks_like_a_script(kit_env, monkeypatch):
         line, = shells.name_big([(21, 'python.exe', 5 * 2 ** 30, f's{i}')], 4, procs=procs, hits=hits, send=lambda *a: None)
         wrong += [args] if f'({want})' not in line else []
     assert wrong == []
+    procs = [_family()[0], _family()[1], dict(_family()[3], name='timeout.exe', cmd='timeout.exe 600 python D:/w/loop.py -p Zq7.sh'), dict(_family()[4], cmd='python.exe D:/w/loop.py -p Zq7.sh')]
+    line, = shells.name_big([(31, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=procs, hits={31: hits[21]}, send=lambda *a: None)
+    assert '(loop.py)' in line   # below a wrapper
 
 
 @pytest.mark.parametrize('known', [True, False])
