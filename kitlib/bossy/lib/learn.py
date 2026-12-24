@@ -2,7 +2,7 @@
 -Show; kitty's tools -Stats and -Fixed <text> -Ref <sha>: the one open signal with that exact text (or the only one holding it) is fixed in kit.
 Usage: bossy.py learn -Skill <s> -Kind <k> -Text <t> [-Ref <id>] | -Show [-Last] | -Stats | -Skill <s> -Fixed <text> -Ref <sha> | -Fixed <g-id> -Ref <sha> (a learny ledger group).
 Exit codes: 0 ok · 1 -Fixed matched no open signal or more than one (listed) · 2 usage.
-Sections: L13-32 record · L35-78 admin · L81-112 verb"""
+Sections: L13-32 record · L35-78 admin · L81-110 verb"""
 import json, re
 import os.path as osp
 
@@ -92,17 +92,15 @@ def learn(*, skill='', kind='', text='', ref='', source='agent', show=False, las
         return _stats(f)
     if show:
         return _show(last)
+    kind = KIND_FOR.get(kind.lower(), kind)   # the last line names the kind recorded
     if kind and kind not in KINDS.split(' | '):
-        near = KIND_FOR.get(kind.lower())
-        print(f"learn: -Kind '{kind}' is not a kind{f' (a {kind.lower()}: -Kind {near})' if near else ''}; kinds: {KINDS}")
-        return 2
+        raise cli.Stop(f"learn: -Kind '{kind}' is not a kind; kinds: {KINDS}")   # Stop: the call log keeps the reason
     if not (skill and kind and text):
         print(f'need -Skill -Kind -Text (Kind: {KINDS}; or -Show; kit-admin: -Stats, -Fixed -Ref; lessons: kitbag.py note)')
         print('friction: a surprise or workaround · cost: a time or token sink, with its size · observed: a person\'s habit only you saw · a failure code can prevent: name the kit fix in -Text')
         return 2
     if len(text) > (cap := int(util.fparam('learn.maxTextChars'))):
-        print(f'learn: -Text is {len(text)} chars, the limit is {cap} (cut {len(text) - cap}+): keep what happened + what fixed it in one line; drop ids, paths, examples and a second cause')
-        return 2
+        raise cli.Stop(f'learn: -Text is {len(text)} chars, the limit is {cap} (cut {len(text) - cap}+): keep what happened + what fixed it in one line; drop ids, paths, examples and a second cause')
     if kind == 'observed':   # practice evidence (plan C4), never a retro signal: the practice store, not the signals log
         from bossy.lib import practice_capture
         practice_capture.append('observed', {'at': paths.kit_stamp(), 'skill': skill, 'text': log.mask(text), 'ref': ref})

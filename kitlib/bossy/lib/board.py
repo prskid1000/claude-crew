@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-548 helpers · L551-790 check · L793-870 verbs · L873-984 handoffs"""
+Sections: L18-548 helpers · L551-787 check · L790-867 verbs · L870-981 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -749,20 +749,17 @@ def _msg(a, d, stale):
     if not agent:   # sender: -Session, else env
         agent = (jsonio.read_json(sf) or {}).get('agent', '') if a['session'] and osp.exists(sf) else (os.environ.get('KIT_AGENT') or os.environ.get('CLAUDE_AGENT', ''))
     if not (agent and to and text):
-        print(f"usage: board msg -Agent <me> (or -From) | -Session <token> -To <id> -Text '<message>' [-Kind {'|'.join(MSG_KINDS)}] [-Ref <id>]")
         miss = ', '.join(n for n, v in (('the sender (-From; no -Session, KIT_AGENT or CLAUDE_AGENT)', agent), ('-To', to), ('-Text', text)) if not v)
-        print(f"missing {miss}; e.g. board msg -From coordinator -To {to or 'kitty-1'} -Text '<message>' (the main session sends as coordinator)")
-        return 2
+        raise cli.Stop(f"board msg: missing {miss}; e.g. board msg -From coordinator -To {to or 'kitty-1'} -Text '<message>' (the main session sends as coordinator)\n"
+                       f"usage: board msg -Agent <me> (or -From) | -Session <token> -To <id> -Text '<message>' [-Kind {'|'.join(MSG_KINDS)}] [-Ref <id>]")   # Stop: the call log keeps the reason
     from bossy.lib import supervise_report
     from crafty.lib import task_items
     if not supervise_report.board_agent(to):   # a live id wins over an old alias of the same name
         to = task_items.resolve_agent_alias(to)
     if kind not in MSG_KINDS:
-        print(f"board msg: -Kind '{kind}' unknown ({', '.join(MSG_KINDS)})")
-        return 2
+        raise cli.Stop(f"board msg: -Kind '{kind}' unknown ({', '.join(MSG_KINDS)})")
     if len(text) > 2000:
-        print('board msg: text over 2000 chars: a file, -Ref it')
-        return 2
+        raise cli.Stop('board msg: text over 2000 chars: a file, -Ref it')
     act = active(stale)
     ids = [e.get('agent') for e in act if e.get('type') == to]
     if ids and to not in ids:

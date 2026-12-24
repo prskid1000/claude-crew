@@ -3,8 +3,14 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area learn-signals. Exit codes
 
 
 def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch, capsys):
-    from bossy.lib import learn, outcomes
-    assert learn.learn(skill='watchy', kind='surprise', text='x') == 2 and '-Kind friction' in capsys.readouterr().out   # a guessed kind names the real one
+    from bossy.lib import board, learn, outcomes
+    assert learn.learn(skill='watchy', kind='surprise', text='x') == 0 and '(watchy/friction)' in capsys.readouterr().out   # a guessed kind is recorded as the real one
+    rows, log = [], learn.log.write_log
+    monkeypatch.setattr(learn.log, 'write_log', lambda s, ev, row=None, *a, **k: rows.append((s, ev, row)) if s == 'calls' else log(s, ev, row, *a, **k))
+    for fn, words, why in ((learn.learn, ['-Skill', 'x', '-Kind', 'bogus', '-Text', 'y'], "-Kind 'bogus' is not a kind"),
+                           (board.board, ['msg', '-From', 'a', '-To', 'b', '-Text', 'y', '-Kind', 'bogus'], "-Kind 'bogus' unknown"), (board.board, ['msg', '-From', 'a', '-To', 'b'], 'missing -Text')):
+        assert learn.cli.run_verb('x.py', 'v', fn, words) == 2 and why in capsys.readouterr().err
+        assert [why in r['error'] for s, ev, r in rows[-1:] if ev == 'end'] == [True]   # the call log says why
     tick = iter(range(1, 1000))   # distinct stamps: wall-clock signals can land in one millisecond
     monkeypatch.setattr(learn.log, 'kit_stamp', lambda *a, **k: f'2026-12-05T10:00:00.{next(tick):03d}Z')
     f = learn.paths.kit_path('signals', create=True)
