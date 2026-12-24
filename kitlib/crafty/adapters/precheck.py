@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L39-343 rules · L346-531 diff checks · L534-779 context · L782-854 verb · L857-1057 selftest · L1060-1186 areas"""
+Sections: L39-343 rules · L346-531 diff checks · L534-779 context · L782-854 verb · L857-1057 selftest · L1060-1194 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.private_files import AWS_ID
@@ -1064,13 +1064,19 @@ def area_repos(x):
     return {r.strip().lower() for r in re.split(r'[,;\s]+', ' '.join(map(str, v)) if isinstance(v, list) else str(v or '')) if r.strip()}
 
 
+def brace_alts(g):
+    """A path glob -> one glob per {a,b} name (as guard_context's, which only guard_client may load)."""
+    m = re.search(r'\{([^{}]*)\}', g)
+    return [y for a in m.group(1).split(',') for y in brace_alts(g[:m.start()] + a.strip() + g[m.end():])] if m else [g]
+
+
 def area_gaps(s):
     """A numbered area-<AREA>[-n] id (owner 2026-11-24: ids say what they cover). The split (owner 2026-11-25: each MR costs pipelines
     and builds; split only into disjoint files that run in parallel, else one item and one MR per repo per task): two areas sharing a
     file glob (repos shared or unnamed; a glob named in `overlaps` = a listed one-line hook), or one waiting on another in the same
     repo and task (never parallel)."""
     from fnmatch import fnmatch
-    ags, ov = s.get('agents') or [], set(re.findall(r'[^\s,;`]+', str(s.get('overlaps') or '')))
+    ags, ov = s.get('agents') or [], set(re.findall(r'(?:\{[^{}`]*\}|[^\s,;`])+', str(s.get('overlaps') or '')))
     num = [str(x.get('id')) for x in ags if re.match(r'^area-[A-Za-z]{2,6}(?:-\d+)?$', str(x.get('id') or ''))]
     if num:
         return [f'numbered area ids {", ".join(num)}: name each by what it covers (<feature>-<topic>: ask-prompts, web-orders), or leave the id to the renderer (agents[].area words)']
@@ -1078,8 +1084,9 @@ def area_gaps(s):
     near = lambda x, y: not repos(x) or not repos(y) or bool(repos(x) & repos(y))
     stem = lambda g: re.split(r'[*?\[]', g.replace('\\', '/'), 1)[0]
     lit = lambda g: stem(g) == g   # a file, no wildcard
-    hit = lambda g, h: g == h or (fnmatch(h, g) if lit(h) else fnmatch(g, h) if lit(g) else
+    one = lambda g, h: g == h or (fnmatch(h, g) if lit(h) else fnmatch(g, h) if lit(g) else
                                   bool(stem(g) and stem(h) and (stem(g).startswith(stem(h)) or stem(h).startswith(stem(g)))))
+    hit = lambda g, h: any(one(a, b) for a in brace_alts(g) for b in brace_alts(h))
     out = []
     for i, x in enumerate(ags):
         for y in ags[i + 1:]:
@@ -1102,7 +1109,8 @@ def group_areas(s, mode='area'):
         return s
     repos = area_repos
     stem = lambda g: re.split(r'[*?\[]', g.replace('\\', '/'), 1)[0]
-    hit = lambda g, h: g == h or fnmatch(h, g) or fnmatch(g, h) or bool(stem(g) and stem(h) and (stem(g).startswith(stem(h)) or stem(h).startswith(stem(g))))
+    one = lambda g, h: g == h or fnmatch(h, g) or fnmatch(g, h) or bool(stem(g) and stem(h) and (stem(g).startswith(stem(h)) or stem(h).startswith(stem(g))))
+    hit = lambda g, h: any(one(a, b) for a in brace_alts(g) for b in brace_alts(h))
     task = lambda x: x.get('task') or s.get('task') or ''
     same = lambda x, y: repos(x) == repos(y) and bool(repos(x)) and any(hit(g, h) for g in x.get('paths') or [] for h in y.get('paths') or [])
     into, out = {}, []
