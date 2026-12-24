@@ -137,7 +137,7 @@ builds, context handoffs); change them only in a kit worktree.
 
 Each hook carries a `statusMessage` label (`kit: ...`). A kit crew agent run with `--agent` (local or headless) gets no router,
 status or owner-turn line from SessionStart (a crew agent loads its notes itself); the async cleanup and fetch still run, gated.
-Bytecode (owner dec-turn-one): one folder, runtime path `pyc` (`<kit>/.runtime/cache/pyc`, capped by `cleanup.pycMaxMB`).
+Bytecode (owner dec-turn-one): one folder, runtime path `pyc` (`<kit>/.runtime/cache/pyc`; `cleanup` drops a removed folder's).
 Hooks pass `-X pycache_prefix=`; any kit python sets it on `_kit` import and hands it to its children; the settings env sets
 `PYTHONDONTWRITEBYTECODE` empty. A machine `PYTHONPYCACHEPREFIX` to the same folder is optional. Health warns while writes are
 off or the folder differs.

@@ -60,9 +60,6 @@ def test_gone_removes_read_only_files(tmp_path):
     ctx = cleanup._ctx(False)
     ctx.gone(str(f.parent), 'test')
     assert not f.parent.exists() and ctx.freed == 1
-    (tmp_path / 'pyc' / 'D').mkdir(parents=True)   # the bytecode folder: over its cap only past cleanup.pycMaxMB; 0 = no cap
-    (tmp_path / 'pyc' / 'D' / 'a.pyc').write_bytes(b'x' * (2 ** 20 + 1))
-    assert [cleanup.pyc_over(str(tmp_path / 'pyc'), mb) for mb in (1, 2, 0)] + [cleanup.pyc_over(str(tmp_path / 'none'), 1)] == [True, False, False, False]
 
 
 def test_dead_pyc_names_only_removed_sources(tmp_path):
@@ -87,6 +84,9 @@ def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkey
             fh.write(b'x' * 10)
         for q in (p, os.path.dirname(p), os.path.dirname(os.path.dirname(p))):
             os.utime(q, (old, old))
+    dead = os.path.join(cleanup.paths.kit_path('pyc'), os.path.relpath(tmp_path / 'removed', tmp_path.anchor))   # beside a live source folder
+    os.makedirs(dead)
+    monkeypatch.setattr(cleanup.os_, 'tree_size', lambda p: 2 ** 40)   # live bytecode stays at any size (a 200 MB cap emptied the whole folder)
     sweep = []
     monkeypatch.setattr(cleanup.tempfile, 'gettempdir', lambda: str(tmp_path / 'ostmp'))   # never walk the host's temp
     monkeypatch.setattr(cleanup, '_live_builds', lambda dirs: {'live'})
@@ -99,6 +99,7 @@ def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkey
     monkeypatch.setattr(storage, 'log_caps', lambda actions, dry_run=False, gone=None, size=None: ([], 0))
     assert cleanup.cleanup(dry_run=True, detail=True) == 0
     out = capsys.readouterr().out
+    assert [ln.strip() for ln in out.splitlines() if ln.startswith('  ') and os.sep + 'pyc' in ln and 'MB' not in ln] == [dead]
     for why in ('build cache of a removed checkout > 2 h', 'pytest temp in a build cache > 2 h', 'idle worktree', 'forgotten items past retention'):
         assert why in out
     assert out.startswith('[dry run] would free') and '-DryRun' in sweep[0] and 'kept (1):' in out

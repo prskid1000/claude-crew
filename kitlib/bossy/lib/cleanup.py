@@ -1,7 +1,7 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
 Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L14-296 context"""
+Sections: L14-288 context"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -14,14 +14,9 @@ from bossy.lib import hooks, util
 # ---- context: Size / Gone / Old of the ps1, shared with the cleanup hooks (ctx: now, dry_run, actions, gone, old, freed)
 
 
-def pyc_over(folder, cap_mb):
-    """The shared bytecode folder over cleanup.pycMaxMB (0 = no cap; removed checkouts leave theirs): python rebuilds it on use."""
-    return bool(cap_mb) and osp.isdir(folder) and os_.tree_size(folder) > cap_mb * 2 ** 20
-
-
 def dead_pyc(folder, drives=None):
     """The topmost folders of the bytecode cache whose source folder is on no drive (python mirrors a source path without its drive):
-    removed worktrees, test and scratch trees. A live run's source folders exist, so its bytecode stays."""
+    removed worktrees, test and scratch trees. The rest is live, one file per source: it stays at any size (a size cap emptied it each day)."""
     drives = drives or ([f'{c}:\\' for c in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ' if osp.isdir(f'{c}:\\')] if os.name == 'nt' else ['/'])
     out, todo = [], [folder]
     while todo:
@@ -206,9 +201,6 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
                     gone(m, f'QA run media over cleanup.qaRunsMaxMB ({int(cap / 2 ** 20)} MB)')
         for p in dead_pyc(paths.kit_path('pyc')):
             gone(p, 'bytecode of a removed source folder')
-        pcap = float(params.num('cleanup.pycMaxMB') or 0)
-        if pyc_over(paths.kit_path('pyc'), pcap):
-            gone(paths.kit_path('pyc'), f'bytecode cache over cleanup.pycMaxMB ({int(pcap)} MB)')
         known = set()   # unnamed: root 72 h, work/ 168 h, cache/ logs/ 720 h; durable listed only
         for rel in (pm.get('runtime') or {}).values():
             s = str(rel).rstrip('/').split('/')
