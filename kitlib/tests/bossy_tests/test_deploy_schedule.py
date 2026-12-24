@@ -199,6 +199,10 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert ds.run_split('grp/mc', run, {'job': 'deploy*'})['total'] == 13.0 and ds.run_split('grp/mc', run, {'job': 'nope*'})['total'] == 90.0   # a job not in the run: the whole pipeline
     jobs[2]['status'] = 'failed'   # the deploy job failed while the pipeline still runs: FAILED now
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: None if verb == 'ci.jobs' else [{**run, 'status': 'failed'}])   # its jobs could not be read: still running, not failed
+    ds.watch(['env-s'], [], [], 0)
+    assert jsonio.read_json(f)['items'][0]['status'] == 'running'
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
     capsys.readouterr()
     assert ds.watch(['env-s'], [], [], 0, json_=True) == 0
     assert 'FAILED web' in capsys.readouterr().out

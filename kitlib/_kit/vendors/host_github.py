@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-49 gh · L52-280 tracker · L283-396 git-host · L399-472 ci
+Sections: L16-49 gh · L52-280 tracker · L283-396 git-host · L399-484 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import html, os, re
 
@@ -439,11 +439,23 @@ def _parse_url(a, v):
     return {'url': '', 'job': '', 'run': r.group(1)} if r else {}   # no match: {} as every ci adapter
 
 
+def _all(path, key):
+    """Every row of a commit's list, page by page: green needs them all; a page that failed or is missing: counted as failed."""
+    got, p = [], None
+    for pg in range(1, 11):   # param-ok: page bound (1000 rows, GitHub's own check-run limit)
+        p = gh_api(f"{path}?per_page=100{f'&page={pg}' if pg > 1 else ''}")
+        rows = host.mr_rows(p, key)
+        got += rows
+        if len(rows) < 100 or len(got) >= int(p.get('total_count') or 0):
+            break
+    return [x for x in host.mr_rows({**(p if isinstance(p, dict) else {}), key: got}, key, whole=True) if x]
+
+
 def _status(a, v):
     if not a.get('sha'):
         return None
-    cr = [x for x in host.mr_rows(gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/check-runs?per_page=100"), 'check_runs', whole=True) if x]
-    cs = [x for x in host.mr_rows(gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/status?per_page=100"), 'statuses', whole=True) if x]
+    cr = _all(f"repos/{a.get('repo')}/commits/{a['sha']}/check-runs", 'check_runs')
+    cs = _all(f"repos/{a.get('repo')}/commits/{a['sha']}/status", 'statuses')
     st = host.ci_roll([('running' if x.get('status') != 'completed' else host.ci_word(x.get('conclusion'))) for x in cr] + [host.ci_word(x.get('state')) for x in cs])
     if not st:
         return None

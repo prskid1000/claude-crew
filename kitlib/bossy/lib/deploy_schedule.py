@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L15-101 timing · L104-200 shape · L203-257 migrations · L260-315 pattern · L318-461 schedule · L464-693 watch"""
+Sections: L15-101 timing · L104-200 shape · L203-257 migrations · L260-315 pattern · L318-461 schedule · L464-695 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
 from _kit import cli, clock, config, host, jsonio, locks, log, params, paths, proc
@@ -579,7 +579,9 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                 print(f"watch {i['name']}: pipeline {r.get('id')} {r.get('web_url') or ''}".rstrip(), file=sys.stderr)
             if r and i.get('job'):   # live = the deploy job done: post-deploy test jobs (e2e) never gate DONE, verify or record
                 try:
-                    jobs = host.invoke('ci.jobs', {'repo': p, 'id': r.get('id')}, no_memo=True) or []
+                    jobs = host.invoke('ci.jobs', {'repo': p, 'id': r.get('id')}, no_memo=True)
+                    if jobs is None:   # not read: asked again next poll, never judged by the pipeline alone
+                        continue
                     js, fin = host.deploy_job(jobs, i['job'])
                 except Exception:
                     jobs, js = [], 'none'

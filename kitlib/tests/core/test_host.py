@@ -319,13 +319,36 @@ def test_half_read_ci_is_never_green_nor_none(hst, wire, monkeypatch, bad):
     """One half of a GitHub CI is lost, refused or cut: what the other proves (red, still runs) stays; green or nothing there is unknown."""
     _on(hst, monkeypatch, 'github')
     pr = {'number': 1, 'state': 'open', 'head': {'ref': 'b', 'sha': 's'}, 'base': {'ref': 'main'}}
-    rows = {'success': ({'status': 'completed', 'conclusion': 'success'}, 'success'), 'failure': ({'status': 'completed', 'conclusion': 'failure'}, 'failure'), 'busy': ({'status': 'in_progress'}, 'pending'), 'none': None}
+    rows = {'success': ({'status': 'completed', 'conclusion': 'success'}, 'success'), 'failure': ({'status': 'completed', 'conclusion': 'failure'}, 'failure'), 'busy': ({'status': 'in_progress'}, 'pending'), 'skipped': ({'status': 'completed', 'conclusion': 'skipped'}, 'skipped'), 'none': None}
     wire.say(lambda p: bad if half in p else (0, json.dumps(pr if '/pulls/' in p else {'check_runs': [rows[st][0]] if rows[st] else [], 'statuses': [{'state': rows[st][1]}] if rows[st] else []})))
     for half in ('/check-runs', '/status'):
-        for st, want in (('success', 'unknown'), ('none', 'unknown'), ('failure', 'failed'), ('busy', 'pending' if half == '/check-runs' else 'running')):
+        for st, want in (('success', 'unknown'), ('none', 'unknown'), ('skipped', 'unknown'), ('failure', 'failed'), ('busy', 'pending' if half == '/check-runs' else 'running')):
             v = hst.invoke('ci.status', {'repo': 'o/r', 'sha': 's'})
             assert (v or {'state': 'unknown'})['state'] == want and hst.LAST_FAILED and not hst.MEMO, (half, st)
             assert hst.invoke('mr.get', {'repo': 'o/r', 'n': 1})['head_pipeline']['state'] == want and not hst.MEMO, (half, st)
+
+
+def test_a_ci_of_many_checks_is_read_whole(hst, wire, monkeypatch):
+    import re
+    _on(hst, monkeypatch, 'github')
+    page = lambda p: int((re.search(r'[?&]page=(\d+)', p) or [0, 1])[1])
+    say = lambda red, lost=0: wire.say(lambda p: (502, '') if page(p) == lost else (0, json.dumps({'total_count': 0, 'statuses': []} if '/status?' in p else {'total_count': 250, 'check_runs': [
+        {'status': 'completed', 'conclusion': 'failure' if i == red else 'success'} for i in range(100 * page(p) - 100, min(250, 100 * page(p)))]})))
+    for red, lost, want in ((-1, 0, 'success'), (249, 0, 'failed'), (-1, 3, None), (5, 3, 'failed')):   # none red, the last one red, the last page lost
+        hst.MEMO.clear()
+        say(red, lost)
+        v = hst.invoke('ci.status', {'repo': 'o/r', 'sha': 's'})
+        assert (v or {}).get('state') == want and hst.LAST_FAILED == bool(lost) == (not hst.MEMO), (red, lost)
+
+
+def test_a_lost_read_is_remembered_a_refused_one_is_not(hst, wire, monkeypatch):
+    """Every transport tells the network's failure from a refusal: the first is not asked again for a minute."""
+    import urllib.error
+    for name, ans, down in (('gitlab', (502, ''), True), ('gitlab', (0, '{"message": "502 Bad Gateway"}'), True), ('gitlab', (0, '{"message": "401 Unauthorized"}'), False), ('gitea', (502, ''), True),
+                            ('gitea', (urllib.error.URLError(TimeoutError('timed out')), ''), True), ('gitea', (404, ''), False), ('command', (502, ''), True), ('command', (404, ''), False)):
+        _on(hst, monkeypatch, name)
+        wire.say(*ans)
+        assert hst.invoke('mr.list', {'repo': 'o/r', 'state': 'opened'}) is None and bool(hst.FAILED) == down, (name, ans)
 
 
 def test_a_part_is_no_answer_and_not_kept(hst, wire, monkeypatch):
@@ -340,6 +363,8 @@ def test_a_part_is_no_answer_and_not_kept(hst, wire, monkeypatch):
     for word, want in (('SUCCESSFUL', None), ('FAILED', 'failed')):   # a next page: green so far is not green, red is red
         v, failed, kept = ask('bitbucket', 'ci.status', {'values': [{'state': word}], 'next': 'https://x/2'})
         assert ((v or {}).get('state'), failed, kept) == (want, True, 0)
+    v, failed, kept = ask('github', 'ci.failure', lambda p: (502, '') if '/logs' in p or '/annotations' in p else (0, '{"jobs": [{"id": 3, "name": "unit", "conclusion": "failure"}]}'))
+    assert (v['job'], failed, kept) == ('unit', True, 0)   # the red job is known, its log is not
     for name, cap in (('github', 100), ('gitea', 50)):   # a full page of files: said to be cut
         assert ['overflow' in ask(name, 'mr.changes', [{'filename': f'f{i}'} for i in range(n)])[0] for n in (cap - 1, cap)] == [False, True]
 
@@ -396,9 +421,8 @@ def test_the_memory_of_a_down_host(hst, wire, monkeypatch, tmp_path):
     wire.say(502, '')
     assert asked() == (None, 1) and asked() == (None, 0) and hst.LAST_FAILED
     assert asked(no_memo=True) == (None, 1)
-    hst.FAILED.clear()
-    assert asked(no_memo=True) == (None, 1) and not hst.FAILED   # a caller that wants no memory leaves none
     clock[0] += 61
+    assert asked(no_memo=True) == (None, 1) and all(at < clock[0] for at, _ in hst.FAILED.values())   # a caller that wants no memory leaves none
     wire.say(0, '[{"iid": 7}]')
     assert asked() == ([{'iid': 7}], 1)
     hst.MEMO.clear()   # another process shared the list, this one remembers the failure: the list
