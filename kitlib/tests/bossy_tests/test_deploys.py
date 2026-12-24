@@ -289,6 +289,25 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
     st['J'] = 'in progress'
     tracker.set_status('J', 'promoted')
     assert st['J'] == P   # not past it
+    from _kit import tracker as tk
+    assert task_status.send_queued_status('J', 'inTest').startswith('dropped: J') and st['J'] == P   # a replayed write proves nothing
+    jsonio.update_tracking(lambda t: t['tasks']['J'].update(done=True, doneAt='2020-01-01T00:00:00Z'))
+    for w21, want in ((('NOT-DEPLOYED', ''), 'in progress'), (('DEPLOYED', ''), 'in test')):   # finished, in progress, its subtasks in test: never stuck
+        st['J'], state['w!21'] = 'in progress', w21
+        capsys.readouterr()
+        di.mark_in_test(apply=True, task=['J'])
+        assert st['J'] == want and ('WAIT  J  w!21' if want != 'in test' else 'MARKED  J ') in capsys.readouterr().out
+    st.update(M=P, M1='in test')   # by hand on a parent without MRs: said once, as queued when it was
+    from _kit import log
+    log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': []})
+    real_write = tk.write
+    for q in (False, True):
+        st['M'] = P
+        monkeypatch.setattr(tk, 'write', (lambda *a, **k: 'QUEUED: net') if q else real_write)
+        capsys.readouterr()
+        tk.set_status('M', 'inTest', '', 'stage')
+        assert capsys.readouterr().out.count(f"M no merge request recorded: {'queued' if q else 'moved'} without a deploy proof") == 1, q
+    monkeypatch.setattr(tk, 'write', real_write)
     # the merged MRs tagged with the exact id; a list that was not read is no 'none'. A commit: the oldest merge above it that names an MR
     facts, rows = di._Facts({}, P), [{'iid': 1, 'title': 't-AB: x'}, {'iid': 2, 'source_branch': 'f/T-abc'}, {'iid': 3, 'title': 'xT-ab'}]
     facts.conf = type('C', (), {'tracker_tag': 'T-', 'tracker_repos': ['w']})

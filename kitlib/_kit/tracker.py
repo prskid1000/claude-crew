@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-648 reads · L651-1270 writes · L1273-1383 prior ·
-  L1386-1395 moved
+Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-648 reads · L651-1269 writes · L1272-1382 prior ·
+  L1385-1394 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -757,10 +757,11 @@ def _set_status_raw(i, status, scope=''):
 UNPROVEN = set()   # tasks a hand-run -Deployed sets in test with no recorded MR (in_test_write)
 
 
-def _say_unproven(task_id):
-    if task_id in UNPROVEN:
-        UNPROVEN.discard(task_id)
-        print(f'tracker: {task_id} no merge request recorded: moved without a deploy proof')
+def say_unproven(task_id, r=''):
+    """After its status write (r: what the write returned)."""
+    if task_id in UNPROVEN and not DRY:
+        print(f"tracker: {task_id} no merge request recorded: {'queued' if str(r).startswith('QUEUED') else 'moved'} without a deploy proof")
+    UNPROVEN.discard(task_id)
 
 
 def set_status(task_id, key, back='', deployed=''):
@@ -791,15 +792,13 @@ def set_status(task_id, key, back='', deployed=''):
     skip = hook('status_write')(task_id, st, back, was)
     if skip:
         print(f'tracker: {skip}')
-        if str(skip).startswith('MOVED'):
-            _say_unproven(task_id)
         return skip if str(skip).startswith('SKIPPED') else None
     if st == 'promoted' or status_is(st, 'promoted'):
         pg = hook('process_gate')('promote', {'task': task_id, 'status': st}) or {}
         if not pg.get('ok'):
             raise RuntimeError(f"tracker: {task_id} not set to {st}: {pg.get('why')}")
     r = write('status', task_id, st, lambda: _set_status_raw(task_id, st, sc))
-    _say_unproven(task_id)
+    say_unproven(task_id, r)
     hook('complete_status_write')(task_id, st, r, was, back)
     return r
 

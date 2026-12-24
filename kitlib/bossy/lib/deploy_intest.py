@@ -5,7 +5,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  that brought the commits an 'already fixed by <sha>' comment names. No proof, or a comment that says not done: it stays, one line says why.
 Exit codes: 0 ok · 1 failed.
 
-Sections: L19-677 intest"""
+Sections: L19-682 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -343,7 +343,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             from crafty.lib.task_items import unmapped_status
             unmapped_status(st, sc)
         fix = [m for m in _ls((track.get(id_) or {}).get('routedMrs')) if m] if tracker.status_is(st, 'failedTesting') else []   # failed testing: its fix MRs decide
-        if not fix and not held and not tracker.status_is(st, src_role):
+        subs = [] if fix or held or tracker.status_is(st, [src_role, 'closed', 'inTest', 'failedTesting']) else [
+            s for s in _ls(info.get('subtasks')) if isinstance(s, dict) and not tracker.status_is(str(s.get('status') or ''), 'closed', sc)]
+        ripe = bool(subs and (track.get(id_) or {}).get('done') and facts.rec(id_) and all(tracker.status_is(str(s.get('status') or ''), 'inTest', sc) for s in subs))
+        if not fix and not held and not ripe and not tracker.status_is(st, src_role):   # ripe: a finished parent its subtasks alone never move
             add('already closed' if tracker.status_is(st, 'closed') else 'already in test' if tracker.status_is(st, 'inTest') else f"now '{st}'", id_)
             o = track.get(id_) or {}
             from crafty.lib import task_items as ti
@@ -632,6 +635,8 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                 add('moved to in test', h)
                 out(f'MARKED  {h}  in test (its open subtasks moved it) | {ln.rsplit(" | ", 1)[-1]}')
                 continue
+            if all(str(s.get('id')) in moved or tracker.status_is(str(s.get('status') or ''), ['closed', 'inTest']) for s in _ls(facts.get('view', h).get('subtasks'))):
+                ln = re.sub(r'open subtask\(s\) not in test: .*(?= \| )', 'its open subtasks are in test now, the next run checks its own MRs', ln)
         out(ln)
     sw = None
     if cur_f:
