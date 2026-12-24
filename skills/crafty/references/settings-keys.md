@@ -971,7 +971,7 @@ toolsDir: the reversy engines (Ghidra, JADX, apktool, ilspycmd, WABT, frida, ...
 | Key | Default | Type | Description |
 |---|---|---|---|
 | `scriptFaults.minAgents` | 2 | number agents | Distinct agents command fault must hit (or 2+ days) to recur; lower = more faults sent for fix (agents) |
-| `scriptFaults.minHits` | 3 | number count | Hits command fault needs within 7 days to recur; lower = more faults sent for fix (count) |
+| `scriptFaults.minHits` | 3 | number count | Hits command fault needs within 7 days to recur (prevented: only hits after the prevention count; a kit crash: 1); lower = more faults sent for fix (count) |
 | `scriptFaults.scanMinutes` | 30 | number min | How long supervise reuses open command-fault count before it rescans; higher = less scan work |
 
 ## secrets

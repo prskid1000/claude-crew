@@ -300,7 +300,7 @@
   "scope.probeBudgetSec": "Total time scope check may spend asking git host about MRs per run; higher = more MRs checked",
   "scope.probeCacheMinutes": "An open MR is asked about again only after this long; higher = fewer host calls",
   "scriptFaults.minAgents": "Distinct agents command fault must hit (or 2+ days) to recur; lower = more faults sent for fix (agents)",
-  "scriptFaults.minHits": "Hits command fault needs within 7 days to recur; lower = more faults sent for fix (count)",
+  "scriptFaults.minHits": "Hits command fault needs within 7 days to recur (prevented: only hits after the prevention count; a kit crash: 1); lower = more faults sent for fix (count)",
   "scriptFaults.scanMinutes": "How long supervise reuses open command-fault count before it rescans; higher = less scan work",
   "setup.*": "Extra {entry}: setup check reads it on top of or instead of its built-in value; unset = built-in only (map)",
   "setup.fileSkewSec": "On local restore, kit file newer than its backup by more than this is kept, not overwritten; higher = more replaced",

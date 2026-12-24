@@ -464,6 +464,63 @@ def test_lint_org_terms_absent_local_json_uses_the_prepush_list(mods, tmp_path, 
     assert e.value.code == 2   # no list anywhere: a mistyped path never passes every file
 
 
+def test_a_prevented_fault_class_reopens_on_the_hits_after_it(tmp_path, monkeypatch, capsys):
+    """Hits before a prevention's since never reopen it: minHits from minAgents (or 2+ days) after it do, or one kit crash; held shut: its late hits show."""
+    import datetime as dt, json as js
+    from helpers import kit_import_path
+    kit_import_path('bossy')
+    import kitbag
+    adm = kitbag.plugin('faults')
+    day = [str(dt.date.today() - dt.timedelta(days=i)) for i in range(3)]
+    log = tmp_path / 'faults.jsonl'
+    monkeypatch.setattr(adm, 'log_file', lambda s, d=None, create=False: str(log) if d == dt.date.today() else str(tmp_path / 'none.jsonl'))
+    monkeypatch.setattr(adm, 'kit_param', {'scriptFaults.minHits': 3, 'scriptFaults.minAgents': 2}.get)
+    monkeypatch.setattr(adm, 'fault_scan', lambda days=1: 0)
+    monkeypatch.setattr(adm, 'FAULT_CLASSES', [('first', '(?!)', None, '', ''), ('leaky', '^Boom', None, 'guard (x): y', f'{day[1]}T12:00'), ('fine', '^Meh', None, 'accepted: z', day[1]), ('bare', '^Raw', None, '', '')])
+
+    def item(*hits, line='Boom'):
+        log.write_text(''.join(js.dumps({'at': at, 'agent': a, 'cls': 'exit', 'sig': 'x', 'cmd': 'c' if any(h[2] for h in hits) else f'c{i}', 'line': line, 'kit': kit, 'harness': 'claude'}) + '\n' for i, (at, a, kit) in enumerate(hits)), encoding='utf-8')
+        g, = adm.fault_items(3)
+        return g['due'], g.get('held', False), g.get('late', 0)
+    old = [(f'{day[2]}T0{i}:00', f'o{i}', False) for i in range(4)]
+    late = lambda *agents, kit=False: [(f'{day[0]}T0{i}:00', a, kit) for i, a in enumerate(agents)]
+    assert item(*old) == (False, False, 0)
+    assert item(*old, *late('a', 'b')) == (False, True, 2)
+    assert item(*old, *late('a', 'a', 'a')) == (False, True, 3)   # one agent on one day
+    assert item(*old, *late('a', 'a'), (f'{day[1]}T13:00', 'a', False)) == (True, False, 3)   # on 2 days
+    assert item(*old, *late('a', 'a', 'b')) == (True, False, 3)
+    assert item(*late('a', kit=True)) == (True, False, 1)   # a kit crash: the first hit
+    assert item((f'{day[2]}T01:00', 'a', True), *late('a')) == (False, True, 1)   # a kit crash before the prevention
+    assert item((f'{day[2]}T01:00', 'a', True), *late('a', 'a', kit=True)) == (True, False, 1)   # the same call and crash again after it: one new hit
+    assert item((f'{day[0]}T00:00', 'a', False), *late('a', kit=True)) == (True, False, 2)   # a kit crash after the same call failed outside the kit
+    assert item(*late('a', 'b')) == (False, True, 2)   # the hits before it left the window: a slow leak still shows
+    assert item(*old, *late('a', 'b', 'c'), line='Meh') == (False, False, 0)   # accepted
+    assert item(*old, line='Raw') == (True, False, 0)   # no prevention: every hit counts
+    assert item(*late('a', kit=True), (f'{day[0]}T09:00', 'b', False)) == (True, False, 2)
+    assert adm.fault_items(3)[0]['examples'][0].startswith(f'kit crash {day[0]}T00:00 a ')   # the crash that opened it, not the newest hit
+    item(*old, *late('a'))
+    capsys.readouterr()
+    adm.cmd_faults(['next'])
+    nxt = capsys.readouterr().out.splitlines()
+    adm.cmd_faults([])
+    assert nxt == ['held: leaky Boom · 1 hit(s) since the prevention', 'faults next: 0 open script-fault(s) (0 new failed call(s) captured)']
+    row = capsys.readouterr().out.splitlines()[0]
+    assert row.startswith('held ') and row.endswith(' · 1 hit(s) since the prevention')
+    rows = [('Raw', a) for a in 'abc'] + [(f'Boom {w}', 'a') for w in ('red', 'blue', 'green', 'pink', 'gray', 'teal', 'lime')] + [('Boom lime', 'b')]   # an open row first (supervise reads line 1), 5 held ones, the count of the rest
+    log.write_text(''.join(js.dumps({'at': f'{day[0]}T01:00', 'agent': a, 'cls': 'exit', 'sig': 'x', 'cmd': 'c', 'line': ln, 'kit': False, 'harness': 'claude'}) + '\n' for ln, a in rows), encoding='utf-8')
+    adm.cmd_faults(['next', '--n', '1'])
+    o = capsys.readouterr().out.splitlines()
+    assert o[0].startswith('x · 3 hit(s)') and sum(x.startswith('held: leaky Boom') for x in o) == 5 and o[-2].startswith('held: 2 more') and o[-1].startswith('faults next: 1 open')
+    assert o[2] == 'held: leaky Boom lime · 2 hit(s) since the prevention'   # most late hits first
+    adm.cmd_faults([])
+    o = capsys.readouterr().out.splitlines()
+    assert [x[:4] for x in o[:7]] == ['OPEN'] + ['held'] * 6 and 'Boom lime' in o[1] and o[6].startswith('held: 2 more')
+    word = [chr(97 + i // 26) + chr(97 + i % 26) for i in range(45)]   # --all cuts at 40 rows, never a held one
+    log.write_text(log.read_text(encoding='utf-8') + ''.join(js.dumps({'at': f'{day[2]}T01:00', 'agent': a, 'cls': 'exit', 'sig': 'x', 'cmd': 'c', 'line': f'Boom {w}', 'kit': False, 'harness': 'claude'}) + '\n' for w in word for a in 'abc'), encoding='utf-8')
+    adm.cmd_faults(['--all'])
+    assert sum(x.startswith('held ') for x in capsys.readouterr().out.splitlines()) == 7
+
+
 def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     from helpers import kit_import_path
     kit_import_path('bossy')
@@ -520,7 +577,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     monkeypatch.setattr(adm, 'kit_path', lambda *a: str(tmp_path / 'cursor.json'))
     assert adm.fault_scan(1) == 2 and [(r['cls'], r['kit']) for r in map(js.loads, log.read_text(encoding='utf-8').splitlines())] == [('data-shape', True), ('data-live', False)]
     assert sorted(g['cls'] for g in adm.fault_items(2)) == ['data-live', 'data-shape']
-    row = lambda n, due, rec: {'sig': f'c{n} ' + 'x' * 200, 'cls': 'c', 'hits': 3, 'agents': 2, 'days': 2, 'due': due, 'recurring': rec, 'prevent': 'guard script-faults: x (y)'}
+    row = lambda n, due, rec: {'sig': f'c{n} ' + 'x' * 200, 'cls': 'c', 'hits': 3, 'agents': 2, 'days': 2, 'due': due, 'held': False, 'late': 0, 'recurring': rec, 'prevent': 'guard script-faults: x (y)'}
     monkeypatch.setattr(adm, 'fault_scan', lambda days=1: 0)   # default: the open rows, the prevention's kind, the rest in the named file; --all: every row whole
     monkeypatch.setattr(adm, 'fault_items', lambda days=7: [row(i, i < 2, True) for i in range(14)] + [row(14, False, False)])
     capsys.readouterr()
