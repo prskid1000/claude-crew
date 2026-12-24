@@ -214,11 +214,14 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'mysql -uroot -p/~', 'mysql -e "' + 'x' * 2100 + '" -p~', 'tool --password -~', 'tool --password ./~', 'tool --password            ~', 'x //bob:~@h/x',
                  'https://bob:p@~@h/x', 'crafty.py env set -File .env -Key COLOR -Value ~', 'crafty.py env set -Value "a ~" -Key COLOR', 'crafty.py env set -Key COLOR -v:~', 'env set -Key COLOR "-Value:~"', "env set -Key COLOR '-Value' ~", 'env set -Key COLOR -Value a\\;~',
                  'crafty.py env set -Key COLOR -Value a ~ -File .env', r'{\"command\": \"env set -Key COLOR -Value \\\"a ~\\\"\"}', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"', 'password => ~', "'db_password' => '~'", '["--password","~"]', r'[\"--db-password\", \"~\"]', 'curl -su bob:~ h', 'curl -sSu "bob:~" h',
-                 'mysql -port-~', 'curl -H "Cookie: sid=1; b=~" h', '{"Cookie":"sid=~"}', 'Set-Cookie: a=~; Path=/', 'git push x; curl -u bob:~ h', 'curl https://git.h/sort -u bob:~'):
+                 'mysql -port-~', 'curl -H "Cookie: sid=1; b=~" h', '{"Cookie":"sid=~"}', 'Set-Cookie: a=~; Path=/', 'git push x; curl -u bob:~ h', 'curl https://git.h/sort -u bob:~',
+                 'pw: ~', 'pw=~', 'pass: ~', 'DB_PASS=~', 'dbPass: ~', '{"pass":"~"}', 'tool --pass ~ -x', 'tool -Pass ~', "password '~'", 'the password is ~, then', 'token ~', "login('bob', '~')", "fill('#password', '~')", "type(page, 'password', '~')",
+                 "page.locator('#password').fill('~')", r'fill(\"#pw\", \"~\")', "fill('input[name=\"password\"]', '~')"):
         said = log.mask(form.replace('~', v))
         assert v not in said and '[redacted]' in said, form
     assert log.mask('DB_PASSWORD=x psql -h h') == 'DB_PASSWORD=[redacted] psql -h h' and log.mask({'db_pwd': v, 'auth': v}) == {'db_pwd': '[redacted]', 'auth': '[redacted]'}
     assert log.mask(['tool', '--password', v, '-x', '--no-password', 'a']) == ['tool', '--password', '[redacted]', '-x', '--no-password', 'a']
+    assert log.mask({'pass': v, 'pw': 'ok', 'x': ['--pass', v]}) == {'pass': '[redacted]', 'pw': 'ok', 'x': ['--pass', '[redacted]']}
     assert log.mask({'key': f'tool --password {v} --run'}) == {'key': 'tool --password [redacted] --run'}
     for given in (['-Value', v], ['-Value', 'a', v], ['-v:' + v], ['-Value', '-' + v], ['-Value', '-f=' + v], ['-Value', '--file', v], ['-Value', '-k:a\n' + v], [v], ['-Vlaue=' + v], ['-Value', '-key', v], ['-Value', '-key:' + v], ['-Key', 'COLOR=' + v], ['-Key:COLOR=' + v], ['-Key', 'COLOR:' + v]):   # the calls line of the verb itself
         said = cli.call_args(cli.safe_tokens(private_files.env_, ['set', '-Key', 'COLOR', *given, '-File', '.env']))
@@ -239,14 +242,16 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'auth: ok', 'gh auth status', 'tests/test_secret.py::test_token PASSED', 'test_db_password: PASSED', 'TestSecret::test_x', 'lib/secret_store.py:12: x',
                  'sha 7d3ff5bdd0aa11bb22cc33dd44ee55ff66778899', 'OLDPWD=/d/x', 'SECRET_FILE=/run/x', 'docker run --name mysql -p 3306:3306 -u 10:10 x',
                  'mkdir -p a/b', 'python -u D:/x/y.py', 'git push -u origin:main', 'git -C D:/x push -u origin a:b', 'sort -u a.txt:12', 'tool -u localhost:3000', 'tool -u 10.0.0.1:80/x', 'tool -u mongodb+srv://h/x', 'tool -u git+ssh://h/x',
-                 'tool -u socks5://h:1', 'tool -menu a:b', '["password","email"]', '["--password","--run"]', 'the cookie: see the header', 'mysql -port 3307 x', 'date -u +%H:%M:%S', 'http://localhost:3000/@scope/pkg'):
+                 'tool -u socks5://h:1', 'tool -menu a:b', '["password","email"]', '["--password","--run"]', 'the cookie: see the header', 'mysql -port 3307 x', 'date -u +%H:%M:%S', 'http://localhost:3000/@scope/pkg',
+                 'pass: 12 tests', 'pass=12', 'pass: test_login2', 'first pass=abcdef', 'bypass=Zq7made', 'pass T-1234', 'U21 PASS CheckoutPage.test2', 'unit PASS @7d3ff5bA', 'J6-label-token T5-one-Two', 'PASS kitlib/tests/test_a2.py', 'password reset page', 'the token budget is 1200', 'token 7d3ff5bdd0aa11bb', 'pass=$(cat f)', 'pw: getPass1(x)', 'password Login2.tsx',
+                 "fill('#user', 'bob')", "login('bob', '/home2')", "type(page, 'name', 'bob')", "locator('#password').click()"):
         assert log.mask(same) == same
 
 
 def test_mask_time_grows_with_the_length_only():
     import time
     t = time.perf_counter()
-    for part in ('a', 'tokens=1,,,,,,x', 'tokens:', 'auth_x:', 'token_url=', 'OLDPWD=', 'token', 'a-', 'mysql -px ', '://a:', "--token '", 'env set ', 'env set -k a\n'):
+    for part in ('a', 'tokens=1,,,,,,x', 'tokens:', 'auth_x:', 'token_url=', 'OLDPWD=', 'token', 'a-', 'mysql -px ', '://a:', "--token '", 'env set ', 'env set -k a\n', 'pass=', 'pass ', 'password Zq7!a ', "fill('#pw", "login('a', "):
         log.mask(part * (32000 // len(part)) + '@')
     assert time.perf_counter() - t < 2   # 'a' alone took over 2 s when a rule tried every start
 
@@ -260,6 +265,14 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     for given in (['-Value', '-made-up'], ['-Value=made-up'], ['--Value=made-up'], ['-Value', '-made-up\n'], ['made-up'], ['-Vlaue=made-up']):
         assert cli.run_verb('crafty.py', 'env', private_files.env_, ['set', *given, '-Key', 'COLOR']) == 2
     assert 'made-up' not in json.dumps(list(log.read_log(['calls'])))   # nor in the error of a refused call
+    from crafty import guard_client as gc
+    from crafty.lib import guard
+    guard.deny_hook({'session_id': 's-2'}, 'Bash', 'no', 'x ' * 900 + '-Password "' + 'a ' * 700 + 'made-up" y')   # the log keeps both ends: the cut takes the name away
+    for k, x in {'HOOK': {'session_id': 's-2', 'tool_input': {'command': 'tool --password made-up'}}, '_exit': lambda *a: None, 'KIT': str(kit_env)}.items():
+        monkeypatch.setattr(gc, k, x)
+    gc.deny('no')
+    denied = [r['cmd'] for r in log.read_log(['guard'])]
+    assert len(denied) == 2 and all('[redacted]' in r and 'made-up' not in r for r in denied), denied
     kept = {'password': '', 'n': 7, 'to': 'a@example.com'}   # evidence stays readable
     assert log.redact([{**kept, 'token': 's3cret'}]) == [{**kept, 'token': '[redacted]'}]
     import threading

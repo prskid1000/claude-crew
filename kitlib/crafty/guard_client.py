@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-135 crash · L138-248 plain · L251-318 warm · L321-456 context · L459-608 idle
+Sections: L25-140 crash · L143-253 plain · L256-323 warm · L326-461 context · L464-613 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -87,6 +87,17 @@ def param_obs(key, v, r):
         pass
 
 
+def _hide(text, lost):
+    """text through the kit's one mask; lost: what to show when _kit does not load."""
+    try:
+        kit_proc()
+        from _kit import log
+        from _kit.private_files import SHAPES   # a bare key id or token form
+        return log.mask(SHAPES.sub('[redacted]', text))
+    except Exception:   # noqa: BLE001 - a log line never fails on its mask
+        return lost
+
+
 def crashed(rc, err, event='crash', path='plain'):
     """Log guard timeout/crash audit event and exit fail-closed (2) or bypass (0) when KIT_GUARD_BYPASS=1."""
     global _dying
@@ -108,13 +119,7 @@ def crashed(rc, err, event='crash', path='plain'):
         pass
     h = hashlib.sha1(key.encode('utf-8')).hexdigest()[:12]
     why = re.sub(r'\s+', ' ', re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', str(err or ''))).strip()
-    try:
-        kit_proc()
-        from _kit import log
-        from _kit.private_files import SHAPES   # a bare key id or token form
-        why = log.mask(SHAPES.sub('[redacted]', why))
-    except Exception:   # noqa: BLE001 - the crash line never fails on its mask
-        pass
+    why = _hide(why, why)
     why = re.sub(r'(?i)(bearer|basic|token|passw\w*|secret|api[-_]?key|authoriz\w*|cookie)[^\s=:]*(?:\s*[=:]\s*|\s+)(?:(?:bearer|basic)\s+)?[^\s;]+(?:;\s*[^\s;]+)*;?',
                  r'\1 [redacted]', why)[:160]   # stricter than log.mask (cookies, 'password X'), and all there is when _kit does not load
     bypass = os.environ.get('KIT_GUARD_BYPASS') == '1'
@@ -374,12 +379,12 @@ def deny(why):
     cmd = next((ti[k] for k in ('file_path', 'query', 'sql', 'statement', 'command', 'pattern', 'url') if ti.get(k) is not None), None)
     if cmd is None:
         cmd = f"timeout_ms {ti['timeout_ms']}" if ti.get('timeout_ms') is not None else ''
-    cmd = re.sub(r'[\r\n\t]+', ' // ', str(cmd))[:2000]
+    cmd = re.sub(r'[\r\n\t]+', ' // ', str(cmd))
     if hi.get('session_id'):
-        log_line({'event': 'deny', 'session': str(hi['session_id']), 'agentId': str(hi.get('agent_id') or ''), 'agentType': str(hi.get('agent_type') or ''), 'tool': str(hi.get('tool_name') or ''), 'why': why, 'cmd': cmd})
+        log_line({'event': 'deny', 'session': str(hi['session_id']), 'agentId': str(hi.get('agent_id') or ''), 'agentType': str(hi.get('agent_type') or ''), 'tool': str(hi.get('tool_name') or ''), 'why': _hide(why, ''), 'cmd': _hide(cmd, '')[:2000]})
         try:
             cache = cache_dir()
-            why, alert, ref = repeat_why(why, cmd, str(hi['session_id']), str(hi.get('agent_id') or ''), cache) if cache else (why, '', '')
+            why, alert, ref = repeat_why(why, cmd[:2000], str(hi['session_id']), str(hi.get('agent_id') or ''), cache) if cache else (why, '', '')
             if alert:
                 import subprocess
                 kit_proc().spawn_hidden([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'bossy', 'bossy.py'), 'board', 'msg', '-From', 'guard', '-To', 'coordinator',

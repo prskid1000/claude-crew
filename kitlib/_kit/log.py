@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L25-144 named · L147-169 mask, redact · L172-303 log lines"""
+Sections: L28-175 named · L178-200 mask, redact · L203-334 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -18,13 +18,16 @@ _MASKS.append((re.compile(rf"""((?:(?<![\w.])env{_GAP}set\b|\bcrafty(?:\.py)?{_G
                           r"""(?![^\S\n]*(?:$|(?!&[\w./\\])[;|&)](?![;|&)]*\s*-)|\n(?!\s*-))|\\{0,3}["']\s*(?:$|[;|&)}\]\n]|,\s*\\{0,3}["']\w+\\{0,3}["']\s*:))(\s+(?:--?val(?:ue)?[\s:=]+)?)?.+""", re.I | re.S),
                r'\g<1>\g<2>[redacted]', ['env']))   # crafty.py env set: only -File X, -Key X, -From... X stay; from any other word on all is hidden, however it is quoted
 _MASKS.append((re.compile(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)[^"'\\\r\n]+""", re.I), r'\g<1>[redacted]', ['cookie']))   # a cookie header, to its end
+_FIELD, _TYPE = r'(?:passw(?:or)?d|pwd|(?<![a-z])(?:pass|pw)(?![a-z]))', r'(?:fill|type|press_?sequentially|send_?keys|set_?value|insert_?text)'
+_MASKS.append((re.compile(rf"""(\b{_TYPE}\([^\n()]{{0,120}}?{_FIELD}[^\n(),]{{0,40}},\s{{0,8}}\\{{0,3}}["'`]|{_FIELD}[^\n()]{{0,40}}\)(?:\.(?:first|last)\(\))?\.{_TYPE}\(\s{{0,8}}\\{{0,3}}["'`]|"""
+                    r"""\b(?:log_?in|sign_?in|authenticate)\([^\n()]{0,80}?["'`]\s{0,8},\s{0,8}\\{0,3}["'`](?![/.#])(?=[^"'`\\\n]{0,60}[\d!@#$%^&*]))[^"'`\\\n]+""", re.I), r'\g<1>[redacted]', ['pass', 'pw', 'login', 'log_in', 'signin', 'sign_in', 'authenticate']))   # fill('#password', 'X'), login('bob', 'X')
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
 
 
 # ---- named: a value after a secret name, whatever stands before or after the word in the name
 NAMES = r'passw(?:or)?d?|passphrase|pwd|secret|token|credential|(?:api|access|private)[-_ ]?key'
-_HINTS = ('passw', 'passph', 'pwd', 'secret', 'token', 'credential', 'key', 'auth')   # a text without one has no name
+_HINTS = ('pass', 'pw', 'secret', 'token', 'credential', 'key', 'auth')   # a text without one has no name
 _NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=>?(?![=~>]))[ \t]{{0,8}}|\\{{0,3}}["'][ \t]{{0,4}},[ \t]{{0,4}}(?=\\{{0,3}}["']))|[ \t]{{1,40}})""", re.I)
 _LEAD = re.compile(r'[\w-]*')   # on the text before the name, reversed
 _OPTION = re.compile(r'--?(?:[a-z][a-z-]*|[A-Z][a-z]+)?(?=[\s=]|$)')
@@ -47,6 +50,9 @@ _NO_LOGIN = re.compile(r"""(?:^|[\s"'(])(?:git(?:\s+-C\s+\S+)?\s+push|sort)\s"""
 _SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
 _URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|git\+(?:ssh|https?)|socks[45]h?|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
+
+_PLAIN = re.compile(rf"""({NAMES}|pass|pw)(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?:=>|[:=](?![=:]))[ \t]{{0,8}})|[ \t]{{1,8}}(?:is[ \t]{{1,8}})?)(\\{{0,3}}["'`]?)([^\s"'`\\,;|<>()\[\]{{}}]{{6,128}})""", re.I)   # pw: X, --pass X, password X
+_REST = re.compile(r"""[^\s"'`\\,;|<>()\[\]{}]*""")
 
 
 def _is_secret(lead, word, tail, sep, val):
@@ -96,6 +102,31 @@ def _named(v):
     return ''.join(out) + v[at:] if out else v
 
 
+def _looks(val, strong):
+    """True: val is built like a password (a plain word, a number, an id, a path or a sha is not); strong: its name is also a common word."""
+    val = val.rstrip('.:?!')
+    lower, upper, digit, sign = (bool(re.search(p, val)) for p in ('[a-z]', '[A-Z]', r'\d', r'[!@#$%^&*]'))
+    if len(val) < 6 or val[0] in '$%-/~' or re.search(r'[/=]|\.\w{1,5}$|^[0-9a-f]+$|^[A-Za-z]{1,8}[-_!#]?\d+$', val):
+        return False
+    return lower + upper + digit + sign > 2 if strong else (lower or upper) and (digit or sign)
+
+
+def _plain(v):
+    """A password after a short name (pw, pass) or in a sentence."""
+    out, at, pos = [], 0, 0
+    while m := _PLAIN.search(v, pos):
+        pos, (word, sep, quote, val) = m.end(1), m.groups()
+        lead, end = _LEAD.match(v[max(0, m.start() - 40):m.start()][::-1]).group()[::-1], m.end()
+        if lead[-1:].isalnum() and not (lead[-1].islower() and word[0].isupper()) or (word.lower() not in ('pass', 'pw') if sep else lead[:1] != '-' and (lead or word.lower() == 'pass')):
+            continue   # bypass=; a name _named has judged; U21 PASS X
+        if _looks(val, not (lead.startswith('-') or quote and sep or sep == '=')):
+            end = _REST.match(v, end).end()
+            if v[end:end + 1] not in tuple('([{'):   # a call
+                out += v[at:m.start(4)], '[redacted]'
+                at = pos = end
+    return ''.join(out) + v[at:] if out else v
+
+
 def _short(v):
     """mysql -pX, sshpass -p X, curl -u user:X: -p holds a password only for some programs."""
     out, at, seen, login, spaced = [], 0, 0, False, False
@@ -129,7 +160,7 @@ def _text(v, mail=True):
                     break
     for n in _HINTS:
         if n in low:
-            v = _named(v)
+            v = _plain(_named(v))
             break
     return _short(v) if '-p' in v or '-u' in v or 'curl' in low else v
 
@@ -141,7 +172,7 @@ def _key(k):
 
 def _hidden(k, x):
     secret, hint = _key(k)
-    return secret or hint and isinstance(x, str) and not _STATE.fullmatch(x) and _named(f'{k}={x}') != f'{k}=' + _named(x)
+    return secret or hint and isinstance(x, str) and not _STATE.fullmatch(x) and _plain(_named(f'{k}={x}')) != f'{k}=' + _plain(_named(x))
 
 
 # ---- mask, redact: the kit's one mask, for log lines and for kept evidence
@@ -154,7 +185,7 @@ def mask(v, d=0):
     if isinstance(v, dict) and d < 5:
         return {str(k): '[redacted]' if _hidden(str(k), x) else mask(x, d + 1) for k, x in v.items()}
     if isinstance(v, (list, tuple)) and d < 5:
-        return ['[redacted]' if isinstance(x, str) and x[:1] != '-' and re.fullmatch(r'--?[\w-]+', str(o)) and _named(f'{o} Zq9') != f'{o} Zq9' else mask(x, d + 1)
+        return ['[redacted]' if isinstance(x, str) and x[:1] != '-' and re.fullmatch(r'--?[\w-]+', str(o)) and (_named(f'{o} Zq9') != f'{o} Zq9' or _plain(f'{o} {x}') != f'{o} {_plain(x)}') else mask(x, d + 1)
                 for o, x in zip([None, *v], v)]   # ['--password', X]
     return mask(str(v))
 
