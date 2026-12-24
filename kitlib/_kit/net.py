@@ -1,6 +1,6 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16-48 exe · L51-194 net · L197-297 http
+Sections: L16-48 exe · L51-194 net · L197-299 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -64,7 +64,7 @@ def transient(text, connect=False):
                 return True
             x = getattr(x, 'reason', None) if isinstance(getattr(x, 'reason', None), BaseException) else (x.__cause__ or x.__context__)
         text = str(text)
-    return bool(re.search(NO_CONNECT if connect else TRANSIENT, '' if text is None else str(text)))
+    return bool(re.search(NO_CONNECT if connect else TRANSIENT, re.sub(r'https?://\S+', ' ', '' if text is None else str(text))))   # an MR 502 in a URL is no code
 
 
 def net_timeout(cli=''):
@@ -195,9 +195,9 @@ def retry(call, tries=None, connect=False):
 
 
 # ---- http: HTTP and config commands
-def _fail(msg):
+def _fail(msg, down=False):
     from . import host
-    host._fail(msg)
+    host._fail(msg, down)
 
 
 def http(method, uri, body=None, headers=None):
@@ -216,6 +216,8 @@ def http(method, uri, body=None, headers=None):
         HTTP_CODE = 0
         try:
             with urllib.request.urlopen(urllib.request.Request(uri, data=data, headers=hd, method=method), timeout=timeout) as res:
+                if method.upper() == 'GET' and getattr(res, 'status', 0) == 204:   # nothing there (a build not begun), no blank answer
+                    return None
                 txt, ct = res.read().decode('utf-8', errors='replace'), res.headers.get('Content-Type') or ''
             if 'json' in ct.lower() or txt.lstrip()[:1] in ('{', '['):
                 try:
@@ -238,7 +240,7 @@ def http(method, uri, body=None, headers=None):
                 det = e.read().decode('utf-8', errors='replace')
             except OSError:
                 det = ''
-            HTTP_CODE, msg = e.code, f'{e}'
+            HTTP_CODE, msg, down = e.code, f'{e}', e.code in (408, 429) or e.code >= 500
             err = f'http {method} {short}:{msg} {det}'.strip()
         except (urllib.error.URLError, OSError, ValueError) as e:
             if method.upper() == 'GET' and tries < 2 and not isinstance(e, ValueError):
@@ -246,8 +248,8 @@ def http(method, uri, body=None, headers=None):
                 time.sleep(num('net.getRetrySec') or 3)
                 continue
             msg = f'{getattr(e, "reason", None) or e}'
-            err = f'http {method} {short}:{msg}'.strip()
-        _fail(err)
+            err, down = f'http {method} {short}:{msg}'.strip(), not isinstance(e, ValueError)
+        _fail(err, down)
         logging.warning('http %s %s failed: %s', method, short, msg)
         return None
 
@@ -285,7 +287,7 @@ def run_command(kind, commands, verb, a):
     from .params import param
     r = net_exe(t[0], t[1:], limit=int(param('deploy.sshDeployTimeoutSec'))) if once else retry(lambda: net_exe(t[0], t[1:]), connect=bool(re.search(r'create|merge|comment|attach|publish', verb, re.I)))
     if r.code:
-        _fail(f'{verb} exit {r.code}: {r.err}')
+        _fail(f'{verb} exit {r.code}: {r.err}', r.timed_out or transient(r.err))
         logging.warning('%s (command) %s failed (exit %s): %s', kind, verb, r.code, r.err)
         return None
     o = r.out.strip()

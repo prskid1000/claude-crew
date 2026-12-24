@@ -1,6 +1,6 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12-120 git-host · L123-175 ci
+Sections: L12-122 git-host · L125-177 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
 import re
 
@@ -75,7 +75,9 @@ def _base(a, v):
     mb = _s((c.get('merge_base_commit') or {}).get('sha'))
     if mb:   # a server that names it (GitHub-shaped compare); else the oldest commit's parent (linear history)
         return host.commit_obj(mb)
-    if not c.get('total_commits'):
+    if 'total_commits' not in c:   # no compare
+        return None
+    if not c['total_commits']:
         return host.commit_obj(a.get('a'))
     first = sorted(_list(c.get('commits')), key=lambda x: _s(x.get('created')))[0]
     return host.commit_obj(((first.get('parents') or [{}])[0]).get('sha'))
@@ -115,14 +117,14 @@ adapters.register('git-host', 'gitea', {
     'whoami': lambda a, v: _s((gt('user') or {}).get('login')),
     'repo.base': _base,
     'repo.commit': _commit,
-    'repo.compare': lambda a, v: (lambda c: {'diffs': host.files(c.get('files'))} if c else None)(gt(f"repos/{a.get('repo')}/compare/{enc(a.get('from'))}...{enc(a.get('to'))}")),
+    'repo.compare': lambda a, v: (lambda c: {'diffs': host.files(host.mr_rows(c, 'files'))} if c else None)(gt(f"repos/{a.get('repo')}/compare/{enc(a.get('from'))}...{enc(a.get('to'))}")),
     'branch.protect': _protect,
 })
 
 
 # ---- ci: Gitea Actions tasks + commit statuses (no job log API: the log is the run link)
 def _tasks(repo):
-    return [x for x in _list((gt(f'repos/{repo}/actions/tasks?limit=50') or {}).get('workflow_runs')) if x]
+    return [x for x in host.mr_rows(gt(f'repos/{repo}/actions/tasks?limit=50'), 'workflow_runs') if x]
 
 
 def _failure(a, v):
@@ -152,8 +154,8 @@ def _parse_url(a, v):
 def _status(a, v):
     if not a.get('sha'):
         return None
-    s = gt(f"repos/{a.get('repo')}/commits/{a['sha']}/status") or {}
-    st = host.ci_roll([host.ci_word(x.get('status')) for x in _list(s.get('statuses'))])
+    s = gt(f"repos/{a.get('repo')}/commits/{a['sha']}/status")   # null: no status on it
+    st = host.ci_roll([host.ci_word(x.get('status')) for x in (host.mr_rows(s, 'statuses') if s is not None else [])])
     return host.ci_stat(None, st) if st else None
 
 

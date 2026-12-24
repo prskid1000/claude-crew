@@ -93,7 +93,7 @@ def _compare(a, v):
     if not c:
         return None
     return {'diffs': [host.diff_file(_s(_g(x, 'new', 'path')) + ('' if x.get('new') else _s(_g(x, 'old', 'path'))),
-                                     _s(_g(x, 'old', 'path')) + ('' if x.get('old') else _s(_g(x, 'new', 'path')))) for x in _list(c.get('values'))]}
+                                     _s(_g(x, 'old', 'path')) + ('' if x.get('old') else _s(_g(x, 'new', 'path')))) for x in host.mr_rows(c, 'values')]}
 
 
 def _protect(a, v):
@@ -158,13 +158,13 @@ def _pid(repo, p):
 
 
 def _steps(a):
-    return [x for x in _list((bb(f"repositories/{a.get('repo')}/pipelines/{enc(_pid(a.get('repo'), a.get('id')))}/steps?pagelen=100") or {}).get('values')) if x]
+    return [x for x in host.mr_rows(bb(f"repositories/{a.get('repo')}/pipelines/{enc(_pid(a.get('repo'), a.get('id')))}/steps?pagelen=100"), 'values') if x]
 
 
 def _runs(a, v):
-    p = bb(f"repositories/{a.get('repo')}/pipelines?target.branch={enc(a.get('ref'))}&sort=-created_on&pagelen={a.get('per_page') or 20}") or {}
+    p = bb(f"repositories/{a.get('repo')}/pipelines?target.branch={enc(a.get('ref'))}&sort=-created_on&pagelen={a.get('per_page') or 20}")
     sha = _s(a.get('sha'))
-    return [r for r in (bb_run(x) for x in _list(p.get('values')) if x) if not sha or _s(r.get('sha')).startswith(sha[:12])]
+    return [r for r in (bb_run(x) for x in host.mr_rows(p, 'values') if x) if not sha or _s(r.get('sha')).startswith(sha[:12])]
 
 
 def _log(a, v):
@@ -187,7 +187,7 @@ def _failure(a, v):
 
 def _run_uuid(repo, n):
     """A pipeline build number -> its uuid (jobs and log need it); not found: the number."""
-    pl = next((x for x in _list((bb(f"repositories/{repo}/pipelines?sort=-created_on&pagelen=100") or {}).get('values')) if _s(x.get('build_number')) == _s(n)), None)
+    pl = next((x for x in host.mr_rows(bb(f"repositories/{repo}/pipelines?sort=-created_on&pagelen=100"), 'values') if _s(x.get('build_number')) == _s(n)), None)
     return _s(pl['uuid']) if pl and pl.get('uuid') else _s(n)
 
 
@@ -202,7 +202,7 @@ def _parse_url(a, v):
 def _status(a, v):
     if not a.get('sha'):
         return None
-    vals = [x for x in _list((bb(f"repositories/{a.get('repo')}/commit/{a['sha']}/statuses?pagelen=100") or {}).get('values')) if x]
+    vals = [x for x in host.mr_rows(bb(f"repositories/{a.get('repo')}/commit/{a['sha']}/statuses?pagelen=100"), 'values') if x]
     st = host.ci_roll([host.ci_word(x.get('state')) for x in vals])
     if not st:
         return None

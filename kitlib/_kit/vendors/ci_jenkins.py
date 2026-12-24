@@ -18,7 +18,7 @@ def jk(repo, ref, tail):
     from ..net import http
     from ..os_ import auth
     job = _s(setting('ci.job', 'job/{repo}')).replace('{repo}', _s(repo).split('/')[-1])
-    return http('GET', f"{_s(setting('ci.url', '')).rstrip('/')}/{job}/job/{enc(enc(ref))}/{tail}", None, auth(_s(setting('ci.tokenEnv', 'JENKINS_TOKEN')), 'basic'))
+    return host.checked(http('GET', f"{_s(setting('ci.url', '')).rstrip('/')}/{job}/job/{enc(enc(ref))}/{tail}", None, auth(_s(setting('ci.tokenEnv', 'JENKINS_TOKEN')), 'basic')), tail)
 
 
 def _iso(ms):
@@ -37,8 +37,8 @@ def jk_run(b, ref):
 
 
 def _runs(a, v):
-    p = jk(a.get('repo'), a.get('ref'), f"api/json?tree=builds[number,result,building,timestamp,duration,actions[lastBuiltRevision[SHA1]]]{{0,{a.get('per_page') or 20}}}") or {}
-    rs = [jk_run(b, a.get('ref')) for b in _list(p.get('builds')) if b]
+    p = jk(a.get('repo'), a.get('ref'), f"api/json?tree=builds[number,result,building,timestamp,duration,actions[lastBuiltRevision[SHA1]]]{{0,{a.get('per_page') or 20}}}")
+    rs = [jk_run(b, a.get('ref')) for b in host.mr_rows(p, 'builds') if b]
     return [r for r in rs if not a.get('sha') or r['sha'] == a['sha']]
 
 
@@ -59,7 +59,7 @@ def _jobs(a, v):
     r, n = _split(a)
     return [host.ci_job(f"{a.get('id')}/{s.get('id')}", s.get('name'), host.ci_word(s.get('status')),
                         _iso(int(s.get('startTimeMillis') or 0) and int(s.get('startTimeMillis')) + int(s.get('durationMillis') or 0)), _reason(s))
-            for s in _list((jk(a.get('repo'), r, f'{n}/wfapi/describe') or {}).get('stages')) if s]
+            for s in host.mr_rows(jk(a.get('repo'), r, f'{n}/wfapi/describe'), 'stages') if s]
 
 
 def _failure(a, v):

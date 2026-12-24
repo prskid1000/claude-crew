@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-66 basics · L69-206 kinds · L209-460 helpers · L463-675 verbs · L678-776 refs · L779-1029 repos
+Sections: L32-71 basics · L74-211 kinds · L214-483 helpers · L486-722 verbs · L725-823 refs · L826-1076 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -12,7 +12,7 @@ from . import adapters, paths
 from .config import conf, setting, split_list, value
 from .fmt import as_list
 
-_TL = threading.local()   # .n: this thread's failed calls
+_TL = threading.local()   # .n: this thread's failed calls, .down: those the network lost
 LAST_FAILED = False   # $global:KitHostFailed: the last invoke() failed (crafty host prints null + 'host <verb> failed: <err>')
 LAST_ERROR = ''       # $global:KitHostError
 FAILED = {}           # a read that failed on the network, by verb + args -> (at, error): asked again after 60 s, never an answer
@@ -46,9 +46,14 @@ def _s(v):
 _list = as_list   # an API field that is one item or many (vendors import it)
 
 
-def _fail(msg):
+def _fail(msg, down=False):
+    """One failed call; down: the network or the server lost it (the caller knows: never read from msg, a path holds numbers)."""
     global LAST_FAILED, LAST_ERROR
-    LAST_FAILED, LAST_ERROR, _TL.n = True, msg, fails() + 1
+    LAST_FAILED, LAST_ERROR, _TL.n, _TL.down = True, msg, fails() + 1, _downs() + bool(down)
+
+
+def _downs():
+    return getattr(_TL, 'down', 0)
 
 
 def fails():
@@ -207,6 +212,25 @@ def repo_name(name):
 
 
 # ---- helpers: shared by the vendors (old __Host*, __Ci*, __Mr)
+def refused(o):
+    """An error object sent as the answer (exit 0, status 200): an error word and nothing that names a commit, an MR or a run."""
+    return isinstance(o, dict) and (o.get('type') == 'error' or any(o.get(k) for k in ('message', 'error', 'errors'))
+                                    and not any(o.get(k) for k in ('id', 'iid', 'number', 'sha', 'hash', 'uuid')))
+
+
+def checked(o, path):
+    """A GET's raw answer (text or parsed) on every transport: an error object, or no JSON where it is due (not a log), is a
+    failed read: _fail, None; else the JSON, a log as it came."""
+    from . import net
+    if o is None or o == 'null':
+        return None
+    j, log = host_json(o) if isinstance(o, str) else o, re.search(r'/(trace|consoleText|logs?(/[^/]*)?)$', path.split('?')[0])
+    if refused(j) or j is None and not log:
+        _fail(f'{path}: no answer: {_s(o)[:200].strip() or "blank"}', net.transient(_s(o)[:200]))
+        return None
+    return o if log else j
+
+
 def host_json(out):
     """__HostJson: CLI output -> parsed JSON; None when blank or invalid."""
     t = '\n'.join(_s(x) for x in out) if isinstance(out, (list, tuple)) else _s(out)
@@ -269,18 +293,16 @@ def cli(exe, path, method='GET', fields=None, json_=False, res=False):
             except OSError:
                 pass
     if res:
-        return r
+        return proc.ExeResult(1, r.out, r.err) if not r.code and method == 'GET' and refused(host_json(r.out)) else r
     if r.code:
-        _fail(f'{exe} api {path}: exit {r.code}: {f"{r.err} {r.out}".strip()}')
-        if r.timed_out or net.transient(r.err):
+        down = r.timed_out or net.transient(f'{r.err} {r.out}')
+        _fail(f'{exe} api {path}: exit {r.code}: {f"{r.err} {r.out}".strip()}', down)
+        if down:
             _warn(f'githost: {exe} api {path} failed on the network: {r.err}')
         return None
-    if re.search(r'/(trace|logs)$', path):
-        return r.out
-    o = host_json(r.out)
-    if o is None and method == 'GET' and r.out.strip() != 'null':
-        _fail(f'{exe} api {path}: exit 0 without JSON')
-    return o
+    if method != 'GET':
+        return host_json(r.out)
+    return checked('null' if r.out.strip() == 'null' else r.out, path)
 
 
 def rest(base, env, auth, method, path, body=None, probe=False):
@@ -292,11 +314,12 @@ def rest(base, env, auth, method, path, body=None, probe=False):
     te = str(host_set('tokenEnv', env))
     h = kit_auth(te, ('basic' if ':' in os.environ.get(te, '') else 'bearer') if auth == 'auto' else auth)
     if not probe:
-        return net.http(method, u, body, h)
+        o = net.http(method, u, body, h)
+        return checked(o, path) if method == 'GET' else o
     import urllib.error, urllib.request
     try:
-        with urllib.request.urlopen(urllib.request.Request(u, headers=h, method=method), timeout=net.net_timeout()):
-            return True
+        with urllib.request.urlopen(urllib.request.Request(u, headers=h, method=method), timeout=net.net_timeout()) as r:
+            return None if refused(host_json(r.read().decode('utf-8', errors='replace'))) else True
     except urllib.error.HTTPError as e:
         return False if e.code == 404 else None
     except (urllib.error.URLError, OSError, ValueError):
@@ -316,11 +339,11 @@ def diff_file(new, old=None):
 
 
 def mr_rows(o, key=''):
-    """The rows of an MR list's answer (under key); an answer without that list (a web page, blank, an error object) is a failed read."""
-    v = o.get(key) if key and isinstance(o, dict) else o
-    if isinstance(v, list):
-        return v
-    _fail(LAST_ERROR or f'no list of MRs in the answer: {_s(o)[:200]}')
+    """The rows of a list's answer (under key; there but null: none); an answer without that list is a failed read."""
+    v = o.get(key, o) if key and isinstance(o, dict) else o
+    if isinstance(v, list) or v is None and o is not None:
+        return v or []
+    _fail(LAST_ERROR or f'no list in the answer: {_s(o)[:200]}')
     return []
 
 
@@ -485,12 +508,37 @@ def _crafty(fn):
     return None
 
 
-def invoke(verb, a=None, no_memo=False):
-    """Invoke git-host (`mr.*`) or CI (`ci.*`) adapter verb with 90 s read memoization; resets LAST_FAILED/LAST_ERROR. A list or
-    mr.changes whose read failed is None (no answer), never [] (none there), and never kept as an answer."""
+def _rows(v):
+    return isinstance(v, list) and all(x is None or isinstance(x, dict) for x in v)
+
+
+def _has(*ks):
+    return lambda v: isinstance(v, dict) and (not v or any(v.get(k) for k in ks))   # {}: none there
+
+
+_SHAPE = {   # read verb -> is v an answer to it (a verb without a row: anything but an error object)
+    'mr.get': lambda v: bool(v) and _has('iid', 'state')(v), 'mr.list': _rows, 'ci.runs': _rows, 'ci.jobs': _rows, 'ci.status': _has('status'),
+    'mr.changes': lambda v: isinstance(v, dict) and isinstance(v.get('changes'), list), 'repo.compare': lambda v: isinstance(v, dict) and isinstance(v.get('diffs'), list),
+    'repo.base': _has('id'), 'repo.commit': _has('id'), 'ci.config': lambda v: not isinstance(v, (dict, list)), 'whoami': lambda v: bool(v) and isinstance(v, (str, int)),
+    'ci.failure': _has('job', 'id'), 'ci.parseUrl': _has('url', 'run', 'job'), 'mr.parseRef': _has('n'), 'mr.url': lambda v: isinstance(v, str)}
+
+
+def _answer(verb, v, n):
+    """The one check of every host's and CI's reads: v, or None when it is no answer: an error object, another shape than the
+    verb's, or a call since the count n failed (a part is no answer; what a part does prove stays: a failed job, a red half)."""
     from . import net
+    if v is not None and (refused(v) or verb in _SHAPE and not _SHAPE[verb](v)):
+        _fail(LAST_ERROR if fails() != n and LAST_ERROR else f'{verb}: no answer: {_s(v)[:200]}', net.transient(_s(v)[:200]))
+        return None
+    part = verb in ('ci.failure', 'ci.parseUrl') or verb == 'ci.status' and v and ci_state(_s(v.get('status'))) == 'failed'
+    return v if fails() == n or part else None
+
+
+def invoke(verb, a=None, no_memo=False):
+    """Invoke git-host (`mr.*`) or CI (`ci.*`) adapter verb with 90 s read memoization; resets LAST_FAILED/LAST_ERROR. A read that
+    failed is None (_answer), never [] (none there), and never kept as an answer."""
     global LAST_FAILED, LAST_ERROR
-    LAST_FAILED, LAST_ERROR, n = False, '', fails()
+    LAST_FAILED, LAST_ERROR, n, down = False, '', fails(), _downs()
     a = a if a is not None else {}
     t = _s(a.get('type') or host_type()).lower()
     ci = ci_type(a.get('repo'), t) if t else str(setting('ci.type', '')).lower()
@@ -519,9 +567,6 @@ def invoke(verb, a=None, no_memo=False):
         c = MEMO.get(mk)
         if c and time.time() - c['at'] < 90 and c['v'] is not None:
             return c['v']
-        if (x := FAILED.get(mk)) and time.time() - x[0] < 60:   # param-ok: a host that is down is not asked again by each caller of a sweep
-            _fail(x[1])
-            return None
         try:
             if bf and osp.isfile(bf) and time.time() - osp.getmtime(bf) < 90 and osp.getmtime(bf) > _drop_at():   # the MEMO's 90 s; none from before a write
                 with open(bf, encoding='utf-8') as h:
@@ -530,6 +575,9 @@ def invoke(verb, a=None, no_memo=False):
             pass
         if verb in _FINAL and (o := adapters.ttl_get(_memo_name(mk), _drop_at())) is not None:   # merged: final, kept across beats
             return o
+        if (x := FAILED.get(mk)) and time.time() - x[0] < 60:   # param-ok: a host that is down is not asked again by each caller of a sweep; a kept answer goes first
+            _fail(x[1], True)
+            return None
     ad = vendor(kind, name)
     if verb == 'ci.failure' and ad and 'failure' not in ad:
         v = ci_failure(a)
@@ -537,17 +585,15 @@ def invoke(verb, a=None, no_memo=False):
         v = parse_mr_ref(_s(a.get('ref')))
     else:
         v = adapters.invoke(kind, name, v2, a)
-    if verb == 'mr.get' and v is not None and not (isinstance(v, dict) and (v.get('iid') or v.get('state'))):
-        _fail(f'no MR in the answer: {_s(v)[:200]}')
-        v = None
-    if (isinstance(v, list) or verb == 'mr.changes') and verb not in _WRITES and fails() != n:
-        v = None
-        if not no_memo and net.transient(LAST_ERROR):
+    if v2 in adapters.READS[kind] and verb not in _WRITES:
+        v = _answer(verb, v, n)
+        if v is None and verb in _SWEPT and not no_memo and _downs() != down:
             FAILED[mk] = (time.time(), LAST_ERROR)
     if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'opened' and (t != 'gitlab' or ci != 'gitlab'):
+        k = fails()
         v['head_pipeline'] = invoke('ci.status', {'type': t, 'repo': a.get('repo'), 'sha': v.get('sha'), 'ref': v.get('source_branch'), 'n': a.get('n')}, no_memo)
-        if not net.transient(LAST_ERROR):
-            n = fails()   # a lasting refusal of its CI: kept without a pipeline
+        if _downs() == down:
+            n += fails() - k   # a lasting refusal of its CI: kept without a pipeline
     if verb in ('ci.runs', 'ci.jobs', 'ci.status'):
         _host_state(v)
     elif verb in ('mr.get', 'mr.list'):
@@ -573,6 +619,7 @@ def invoke(verb, a=None, no_memo=False):
     return v
 
 
+_SWEPT = ('mr.list', 'mr.changes', 'ci.runs', 'ci.jobs')   # asked by many callers in a row
 BEAT_SHARED = ('mr.list',)   # one supervise beat lists the same MRs from several sections and children (17 calls a beat, 12-21)
 _FINAL = ('mr.get', 'mr.changes')   # a merged MR's answer never changes: kept across beats (12-22: flags mr.changes 60 a beat)
 

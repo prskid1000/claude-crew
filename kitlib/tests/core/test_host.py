@@ -140,7 +140,7 @@ def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):
     monkeypatch.setitem(adapters.ADAPTERS.setdefault('git-host', {}), 'fake', {'mr.get': lambda a, v: {'iid': 1, 'state': 'opened', 'sha': 's', 'source_branch': 'b'}})
     assert hst.invoke('mr.get', {'repo': 'r', 'n': 2})['head_pipeline'] == {'id': 9, 'status': 'failed', 'state': 'failed'}
     with monkeypatch.context() as mp:   # its pipeline could not be read: read again, not kept without it
-        mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail('HTTP 502')})
+        mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail('HTTP 502', True)})
         assert hst.invoke('mr.get', {'repo': 'r', 'n': 3})['head_pipeline'] is None
         mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail('HTTP 403')})   # no right to read it: kept, not asked three times
         assert hst.invoke('mr.get', {'repo': 'r', 'n': 4})['iid'] == 1
@@ -186,43 +186,159 @@ def test_gitlab_cli_paths_and_failure(hst, exe, monkeypatch):
     exe.answer = proc.ExeResult(0, '{"message": "502"}', '')
     assert hst.invoke('mr.get', {'repo': 'g/r', 'n': 9}) is None and hst.LAST_FAILED   # an error object is no MR
     exe.answer = proc.ExeResult(1, '', '404 Project Not Found')
-    assert hst.invoke('whoami', {}) == ''   # former-shell "$(...)": a failed lookup is ''
+    assert hst.invoke('whoami', {}) is None
+    monkeypatch.setattr(proc, 'which', lambda *n: None)
+    assert hst.invoke('mr.list', {'repo': 'g/r'}) is None and 'not on PATH' in hst.LAST_ERROR
     from _kit.vendors import host_gitlab
     assert [host_gitlab.gl_reason(r) for r in ('', 'script_failure', 'job_execution_timeout', 'runner_system_failure', 'canceled', 'zz')] == \
         ['', 'script', 'timeout', 'infra', 'canceled', 'unknown']
 
 
-BAD_READS = {'no CLI': None, 'exit 1': (1, '', '404 Not Found'), 'a web page': (0, '<html>', ''), 'blank': (0, '', ''), 'an error object': (0, '{"message": "502"}', '')}
+BAD_READS = {   # what a down, refusing or broken host sends: (exit code / HTTP status, text)
+    'lost': (502, 'Bad Gateway'), 'refused': (403, 'Forbidden'), 'a web page': (0, '<html>x</html>'), 'blank': (0, ''), 'an unknown object': (0, '{"ok": false, "reason": "x"}'),
+    'an error object': (0, '{"message": "502 Bad Gateway"}'), 'an oauth error': (0, '{"error": "x", "error_description": "y"}'),
+    'a bitbucket error': (0, '{"type": "error", "error": {"message": "x"}, "id": "7"}')}
+WRITES = {'git-host': {'mr.create', 'mr.update', 'mr.labels', 'mr.note', 'mr.merge', 'branch.protect'}, 'ci': set()}
 
 
-@pytest.mark.parametrize('bad', BAD_READS)
-@pytest.mark.parametrize('kind', ['gitlab', 'github'])
-def test_a_failed_list_is_no_answer_and_is_not_kept(hst, exe, monkeypatch, kind, bad):
-    monkeypatch.setitem(hst._ST, 'ctx', (f'{kind}.com', kind))
-    q, verbs = {'repo': 'g/r', 'state': 'opened'}, ['mr.list'] + ['ci.runs'] * (bad != 'an error object')
-    if BAD_READS[bad]:
-        exe.answer = proc.ExeResult(*BAD_READS[bad])
-    else:
-        monkeypatch.setattr(proc, 'which', lambda *n: None)
-    for verb in verbs * 2:   # the second read: from no memo
-        n = hst.fails()
-        assert hst.invoke(verb, dict(q)) is None and hst.LAST_FAILED and hst.fails() > n, verb
-    monkeypatch.setattr(proc, 'which', lambda *n: n[0])
-    exe.answer = proc.ExeResult(0, '[]', '')
-    hst.FAILED.clear()   # a minute later
-    assert hst.invoke('mr.list', dict(q)) == [] and not hst.LAST_FAILED   # none there
+@pytest.fixture
+def wire(exe, monkeypatch):
+    """One raw answer below every transport (CLI, REST, its probe, Jenkins, a command): .say(code, text) or .say(fn of the path); .calls: the paths."""
+    import io, urllib.error, urllib.request
+
+    class Res(io.BytesIO):
+        headers, status = {}, 200
+    w = type('W', (), {})()
+    w.calls, w.say = [], lambda *a: setattr(w, 'ans', a[0] if callable(a[0]) else lambda p: a)
+
+    def cli(x, args):
+        w.calls.append(args[-1] if args else x)
+        code, text = w.ans(w.calls[-1])
+        return proc.ExeResult(1, '', f'HTTP {code} {text}') if code else proc.ExeResult(0, text, '')
+
+    def opened(req, timeout=None):
+        w.calls.append(req.full_url)
+        code, text = w.ans(req.full_url)
+        if code:
+            raise urllib.error.HTTPError(req.full_url, code, text, {}, io.BytesIO(b''))
+        return Res(text.encode('utf-8'))
+    exe.answer = cli
+    monkeypatch.setattr(urllib.request, 'urlopen', opened)
+    monkeypatch.setattr(net.time, 'sleep', lambda s: None)
+    monkeypatch.setenv('KIT_NET_TRIES', '1')
+    return w
 
 
-@pytest.mark.parametrize('kind,none', [('gitea', []), ('bitbucket', {'values': []}), ('azure', {'value': []})])
-def test_a_rest_answer_without_a_list_is_no_answer(hst, web, monkeypatch, kind, none):
-    monkeypatch.setitem(hst._ST, 'ctx', (f'{kind}.example', kind))
-    q = {'repo': 'o/p/r', 'state': 'opened'}
-    for bad in ('<html>', '', {'message': '502'}):
-        web.answer = bad
-        assert hst.invoke('mr.list', dict(q)) is None and hst.LAST_FAILED, bad
-    web.answer = none
-    hst.FAILED.clear()   # a minute later
-    assert hst.invoke('mr.list', dict(q)) == [] and not hst.LAST_FAILED
+def _on(hst, monkeypatch, name):
+    """Every verb goes to this vendor, git host or CI."""
+    from _kit.vendors import ci_jenkins
+    monkeypatch.setitem(hst._ST, 'ctx', (f'{name}.example', name))
+    monkeypatch.setattr(hst, 'ci_type', lambda repo, t=None: name)
+    monkeypatch.setattr(hst, 'host_set', lambda k, d=None: {v: 'cmd' for v in adapters.READS['git-host']} if k == 'commands' else d)
+    monkeypatch.setattr(hst, 'setting', lambda k, d=None: {v: 'cmd' for v in adapters.READS['ci']} if k == 'ci.commands' else d)
+    monkeypatch.setattr(ci_jenkins, 'setting', lambda k, d=None: 'https://ci.example' if k == 'ci.url' else d)
+    hst.MEMO.clear()
+    hst.FAILED.clear()
+
+
+def _vendor_reads(hst):
+    """Every (vendor, verb) that reads, from the vendor files and what they register: a new file or verb is in it by itself."""
+    from _kit import vendors
+    fs = os.listdir(list(vendors.__path__)[0])
+    for kind, names in (('git-host', [f[5:-3] for f in fs if f.startswith('host_')]), ('ci', [f.split('_', 1)[1][:-3] for f in fs if f.startswith(('host_', 'ci_'))])):
+        for name in sorted(names) + ['command']:
+            ad = hst.vendor(kind, name)
+            assert ad, (kind, name)
+            assert set(ad) <= {'*', *adapters.READS[kind], *WRITES[kind]}, f'{kind} {name}: a new verb: a read (adapters.READS) or a write (WRITES here)?'
+            for v in adapters.READS[kind]:
+                if (v in ad or '*' in ad or v in ('failure', 'mr.parseRef')) and v not in hst._WRITES:
+                    yield name, f'ci.{v}' if kind == 'ci' else v
+
+
+def _read_args(name):
+    return {'repo': 'o/p/r', 'n': 7, 'id': {'azure': '5/6', 'jenkins': 'b#6'}.get(name, '5'), 'sha': 's' * 40, 'ref': 'b', 'a': 'a' * 40, 'b': 'b' * 40, 'from': 'x', 'to': 'y',
+            'text': f"https://h.io/o/r/pipelines/results/5 https://h.io/o/r/actions/runs/5 https://h.io/o/p/_build/results?buildId=5&j={'0' * 8}-{'0' * 4}-{'0' * 4}-{'0' * 4}-{'0' * 12}"}
+
+
+def test_no_host_or_ci_read_takes_a_bad_answer(hst, wire, monkeypatch):
+    kept, faults, local, asked = [], [], set(), set()
+    monkeypatch.setattr(adapters, 'ttl_get', lambda name, after=0.0: {'state': 'merged'} if name in merged else None)   # a merged MR: its changes would be kept for good
+    monkeypatch.setattr(adapters, 'ttl_put', lambda name, v, at=None: kept.append(v))
+    for name, verb in list(_vendor_reads(hst)):
+        for bad, ans in BAD_READS.items():
+            if not ans[0] and '"' not in ans[1] or bad == 'an unknown object':
+                if verb in ('ci.log', 'ci.config') or name == 'command' and verb in ('whoami', 'mr.url'):
+                    continue   # any text is an answer: a log, a file that is there, a command's word
+            _on(hst, monkeypatch, name)
+            wire.say(*ans)
+            wire.calls.clear()
+            a = _read_args(name)
+            merged = {hst._memo_name(f"{name}|mr.get|{'&'.join(f'{k}={a[k]}' for k in sorted(a, key=str.lower))}")} if verb == 'mr.changes' else ()
+            for _ in range(2):   # the second: from no store
+                n = hst.fails()
+                v = hst.invoke(verb, dict(a))
+                if not wire.calls:
+                    local.add(verb)
+                    break
+                asked.add((name, verb))
+                told = hst.LAST_FAILED and hst.fails() > n or verb == 'ci.config' or bad == 'an unknown object'
+                if v is not None and verb != 'ci.parseUrl' or not told or hst.MEMO or kept:   # ci.parseUrl: the URL's own numbers stay
+                    faults.append((name, verb, bad, v, hst.LAST_ERROR, len(hst.MEMO), kept[:]))
+                    kept.clear()
+    assert not faults, '\n'.join(map(str, faults))
+    assert local <= {'mr.url', 'mr.parseRef', 'ci.parseUrl', 'ci.config'} and len(asked) > 60
+
+
+def test_none_there_is_an_answer(hst, wire, monkeypatch):
+    empty = json.dumps({**{k: [] for k in ('value', 'values', 'workflow_runs', 'jobs', 'check_runs', 'records', 'stages', 'builds', 'changeEntries', 'changes')}, 'statuses': None})
+    want = {'mr.list': [], 'mr.changes': {'changes': []}, 'ci.runs': [], 'ci.jobs': [], 'ci.status': None, 'ci.failure': None}
+    for name, verb in list(_vendor_reads(hst)):
+        if verb in want and name != 'command':
+            _on(hst, monkeypatch, name)
+            wire.say(lambda p: (0, '[]' if name == 'gitlab' and '/changes' not in p or '/pulls' in p else empty))
+            v = hst.invoke(verb, _read_args(name))
+            assert (v if verb != 'mr.changes' else {'changes': v['changes']}) == want[verb] and not hst.LAST_FAILED, (name, verb, hst.LAST_ERROR)
+    _on(hst, monkeypatch, 'gitlab')
+    wire.say(0, '{"id": "s", "message": "fix: 502 error"}')
+    assert hst.invoke('repo.commit', {'repo': 'g/r', 'ref': 's'})['id'] == 's'   # a commit's own message
+
+
+@pytest.mark.parametrize('bad', [(502, ''), (403, 'API rate limit exceeded')])
+def test_half_read_ci_is_never_green(hst, wire, monkeypatch, bad):
+    _on(hst, monkeypatch, 'github')
+    st, half = 'success', 'check-runs'
+    wire.say(lambda p: bad if half in p else (0, json.dumps({'check_runs': [{'status': 'completed', 'conclusion': st}], 'statuses': [{'state': st}]})))
+    for half in ('check-runs', '/status'):
+        assert hst.invoke('ci.status', {'repo': 'o/r', 'sha': 's'}) is None and hst.LAST_FAILED and not hst.MEMO
+    st = 'failure'   # the half that was read is red: red whatever the other says
+    assert hst.invoke('ci.status', {'repo': 'o/r', 'sha': 's'})['state'] == 'failed' and not hst.MEMO
+
+
+def test_the_memory_of_a_down_host(hst, wire, monkeypatch, tmp_path):
+    _on(hst, monkeypatch, 'gitlab')
+    monkeypatch.setattr(hst.paths, 'kit_path', lambda n, *a, **k: str(tmp_path / n))
+    monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    clock = [1.8e9]
+    monkeypatch.setattr(hst.time, 'time', lambda: clock[0])
+    q = {'repo': 'g/r', 'state': 'opened'}
+    ask = lambda verb='mr.list', a=q, **k: (len(wire.calls), hst.invoke(verb, dict(a), **k), len(wire.calls))
+    asked = lambda *a, **k: (lambda r: (r[1], r[2] - r[0]))(ask(*a, **k))
+    wire.say(502, '')
+    assert asked() == (None, 1) and asked() == (None, 0) and hst.LAST_FAILED
+    assert asked(no_memo=True) == (None, 1)
+    clock[0] += 61
+    wire.say(0, '[{"iid": 7}]')
+    assert asked() == ([{'iid': 7}], 1)
+    hst.MEMO.clear()   # another process shared the list, this one remembers the failure: the list
+    hst.FAILED.update({k: (clock[0], 'HTTP 502') for k in [f'gitlab|mr.list|repo=g/r&state=opened']})
+    assert asked() == ([{'iid': 7}], 0)
+    hst._beat_drop()
+    assert asked() == (None, 0)
+    wire.say(0, '{"id": 1}')
+    hst.invoke('mr.unauto', {'repo': 'g/r', 'n': 1})   # a write forgets it
+    assert not hst.FAILED
+    wire.say(lambda p: (404, f'GET https://h/api/{p}: Not Found'))   # a number in the path is no HTTP code
+    assert asked('mr.changes', {'repo': 'g/r', 'n': 502}) == (None, 1) == asked('mr.changes', {'repo': 'g/r', 'n': 502}) and not hst.FAILED
 
 
 def test_a_failed_read_reaches_no_store_and_a_down_host_is_asked_once(hst, web, monkeypatch, tmp_path):
@@ -232,7 +348,7 @@ def test_a_failed_read_reaches_no_store_and_a_down_host_is_asked_once(hst, web, 
     q, pr = {'repo': 'o/r', 'state': 'opened', 'search': 'x'}, lambda n: {'number': n, 'state': 'open', 'title': 'x', 'head': {'ref': 'a'}, 'base': {'ref': 'main'}}
     shared = lambda: [f for _, _, fs in os.walk(tmp_path) for f in fs if f.startswith('host-') and f.endswith('.json')]
     monkeypatch.setattr(hst.paths, 'kit_path', lambda n, *a, **k: str(tmp_path / n))
-    down = lambda m, u, b: net._fail('HTTP 502') if 'page=2' in u else [pr(i) for i in range(1, 51)]
+    down = lambda m, u, b: net._fail('HTTP 502', True) if 'page=2' in u else [pr(i) for i in range(1, 51)]
     web.answer = down   # page 1 is there, page 2 is not
     for _ in range(3):
         hst.MEMO.clear()

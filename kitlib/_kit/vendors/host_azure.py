@@ -1,7 +1,7 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
 azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete = merge-when-green.
 Registers git-host/azure, ci/azure at import.
-Sections: L14-175 git-host · L178-257 ci
+Sections: L14-174 git-host · L177-257 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
 import json, re
 
@@ -71,8 +71,7 @@ def _mr_list(a, v):
 
 def _changes(a, v):
     its = host.mr_rows(az(a.get('repo'), _pr(a, '/iterations').replace('pullrequests', 'pullRequests')), 'value')
-    it = its[-1].get('id') if its else None
-    ce = host.mr_rows(az(a.get('repo'), _pr(a, f'/iterations/{it}/changes').replace('pullrequests', 'pullRequests')), 'changeEntries')
+    ce = its and host.mr_rows(az(a.get('repo'), _pr(a, f"/iterations/{its[-1].get('id')}/changes").replace('pullrequests', 'pullRequests')), 'changeEntries')
     return {'changes': [{'new_path': _s(_g(x, 'item', 'path')).lstrip('/'), 'old_path': _s(x.get('originalPath') or _g(x, 'item', 'path')).lstrip('/')} for x in ce]}
 
 
@@ -118,7 +117,7 @@ def _compare(a, v):
     if not c:
         return None
     return {'diffs': [host.diff_file(_s(_g(x, 'item', 'path')).lstrip('/'), _s(x.get('sourceServerItem') or _g(x, 'item', 'path')).lstrip('/'))
-                      for x in _list(c.get('changes')) if _g(x, 'item', 'gitObjectType') != 'tree']}
+                      for x in host.mr_rows(c, 'changes') if _g(x, 'item', 'gitObjectType') != 'tree']}
 
 
 def _protect(a, v):
@@ -182,13 +181,14 @@ def _word(x, done_key, state_key):
 
 def _runs(a, v):
     rid = (az(a.get('repo'), 'git/repositories/{repo}') or {}).get('id')
-    p = az(a.get('repo'), f"build/builds?repositoryId={rid}&repositoryType=TfsGit&branchName=refs/heads/{enc(a.get('ref'))}&$top={a.get('per_page') or 20}") or {}
-    rs = [host.ci_run(x.get('id'), x.get('sourceVersion'), _word(x, 'result', 'status'), x.get('queueTime'), x.get('finishTime') or x.get('queueTime')) for x in _list(p.get('value')) if x]
+    p = az(a.get('repo'), f"build/builds?repositoryId={rid}&repositoryType=TfsGit&branchName=refs/heads/{enc(a.get('ref'))}&$top={a.get('per_page') or 20}")
+    rs = [host.ci_run(x.get('id'), x.get('sourceVersion'), _word(x, 'result', 'status'), x.get('queueTime'), x.get('finishTime') or x.get('queueTime')) for x in host.mr_rows(p, 'value') if x]
     return [r for r in rs if not a.get('sha') or r['sha'] == a['sha']]
 
 
 def _timeline(repo, b):
-    return [x for x in _list((az(repo, f'build/builds/{b}/timeline') or {}).get('records')) if x]
+    t = az(repo, f'build/builds/{b}/timeline')   # None: a build not begun has none (or a failed read, counted)
+    return [x for x in host.mr_rows(t, 'records') if x] if t is not None else []
 
 
 def _why(rc, j):
@@ -231,7 +231,7 @@ def _parse_url(a, v):
 
 
 def _status(a, v):
-    b = (_list((az(a.get('repo'), f"build/builds?branchName=refs/pull/{a['n']}/merge&$top=1") or {}).get('value')) or [{}])[0] if a.get('n') else {}
+    b = (host.mr_rows(az(a.get('repo'), f"build/builds?branchName=refs/pull/{a['n']}/merge&$top=1"), 'value') or [{}])[0] if a.get('n') else {}
     if b and b.get('id'):
         return host.ci_stat(b['id'], _word(b, 'result', 'status'))
     if a.get('sha'):

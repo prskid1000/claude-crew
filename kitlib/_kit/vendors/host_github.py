@@ -372,7 +372,7 @@ def _commit(a, v):
 
 def _compare(a, v):
     c = gh_api(f"repos/{a.get('repo')}/compare/{enc(a.get('from'))}...{enc(a.get('to'))}")
-    return {'diffs': host.files(c.get('files'))} if c else None
+    return {'diffs': host.files(host.mr_rows(c, 'files'))} if c else None
 
 
 adapters.register('git-host', 'github', {
@@ -402,20 +402,20 @@ def _cw(x):
 
 
 def _runs(a, v):
-    p = gh_api(f"repos/{a.get('repo')}/actions/runs?branch={enc(a.get('ref'))}{('&head_sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}") or {}
-    return [host.ci_run(x.get('id'), x.get('head_sha'), _cw(x), x.get('created_at'), x.get('updated_at')) for x in _list(p.get('workflow_runs')) if x]
+    p = gh_api(f"repos/{a.get('repo')}/actions/runs?branch={enc(a.get('ref'))}{('&head_sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")
+    return [host.ci_run(x.get('id'), x.get('head_sha'), _cw(x), x.get('created_at'), x.get('updated_at')) for x in host.mr_rows(p, 'workflow_runs') if x]
 
 
 def _jobs(a, v):
-    p = gh_api(f"repos/{a.get('repo')}/actions/runs/{a.get('id')}/jobs?per_page=100") or {}
+    p = gh_api(f"repos/{a.get('repo')}/actions/runs/{a.get('id')}/jobs?per_page=100")
     return [host.ci_job(x.get('id'), x.get('name'), _cw(x), x.get('completed_at'), {'failure': 'script', 'timed_out': 'timeout', 'cancelled': 'canceled'}.get(_s(x.get('conclusion')), ''))
-            for x in _list(p.get('jobs')) if x]
+            for x in host.mr_rows(p, 'jobs') if x]
 
 
 def _failure(a, v):
     """GitHub's own job conclusion -> reason + its failed step; excerpt = the check-run failure annotations, else the log."""
-    p = gh_api(f"repos/{a.get('repo')}/actions/runs/{a.get('id')}/jobs?filter=latest&per_page=100") or {}
-    j = next((x for x in _list(p.get('jobs')) if x and _s(x.get('conclusion')) in ('failure', 'timed_out')), None)
+    p = gh_api(f"repos/{a.get('repo')}/actions/runs/{a.get('id')}/jobs?filter=latest&per_page=100")
+    j = next((x for x in host.mr_rows(p, 'jobs') if x and _s(x.get('conclusion')) in ('failure', 'timed_out')), None)
     if not j:
         return None
     f = host.ci_failure(a, {'id': j.get('id'), 'name': j.get('name'), 'web_url': j.get('html_url'), 'failure_reason': _s(j.get('conclusion')),
@@ -442,8 +442,8 @@ def _parse_url(a, v):
 def _status(a, v):
     if not a.get('sha'):
         return None
-    cr = [x for x in _list((gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/check-runs?per_page=100") or {}).get('check_runs')) if x]
-    cs = [x for x in _list((gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/status") or {}).get('statuses')) if x]
+    cr = [x for x in host.mr_rows(gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/check-runs?per_page=100"), 'check_runs') if x]
+    cs = [x for x in host.mr_rows(gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/status"), 'statuses') if x]
     st = host.ci_roll([('running' if x.get('status') != 'completed' else host.ci_word(x.get('conclusion'))) for x in cr] + [host.ci_word(x.get('state')) for x in cs])
     if not st:
         return None

@@ -113,7 +113,7 @@ adapters.register('git-host', 'gitlab', {
 # ---- ci: pipelines
 def _jobs(a, v):
     out = []
-    for j in _list(gp(a, f"/pipelines/{a.get('id')}/jobs?per_page=100")):
+    for j in host.mr_rows(gp(a, f"/pipelines/{a.get('id')}/jobs?per_page=100")):
         if j:
             j['reason'] = gl_reason(_s(j.get('failure_reason')))
             out.append(j)
@@ -122,7 +122,7 @@ def _jobs(a, v):
 
 def _failure(a, v):
     """Failed jobs only, server-side (scope[]=failed: no 100-job page miss); allowed failures last."""
-    js = sorted((j for j in _list(gp(a, f"/pipelines/{a.get('id')}/jobs?scope[]=failed&per_page=100")) if j), key=lambda j: bool(j.get('allow_failure')))
+    js = sorted((j for j in host.mr_rows(gp(a, f"/pipelines/{a.get('id')}/jobs?scope[]=failed&per_page=100")) if j), key=lambda j: bool(j.get('allow_failure')))
     if js:
         j = js[0]
         j['reason'] = gl_reason(_s(j.get('failure_reason')))
@@ -149,7 +149,7 @@ def _parse_url(a, v):
 def _status(a, v):
     if not a.get('sha'):
         return None   # no sha: never the project's newest pipeline (as the other hosts)
-    p = (_list(gp(a, f"/pipelines?sha={_s(a.get('sha'))}&per_page=1")) or [None])[0]
+    p = (host.mr_rows(gp(a, f"/pipelines?sha={_s(a.get('sha'))}&per_page=1")) or [None])[0]
     return host.ci_stat(p['id'], p.get('status')) if isinstance(p, dict) and p.get('id') else None
 
 
@@ -169,7 +169,7 @@ def _config(a, v):
 
 
 adapters.register('ci', 'gitlab', {
-    'runs': lambda a, v: _list(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")),
+    'runs': lambda a, v: host.mr_rows(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")),
     'jobs': _jobs,
     'failure': _failure,
     'log': _log,
