@@ -11,8 +11,8 @@ from .private_files import AWS_ID
 LOG = MAP['log']
 _MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r), n) for p, r, *n in LOG['mask']]   # .NET -replace: case-insensitive; n: the words a text needs for it
 _MASKS.append((re.compile(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]', ['akia', 'asia']))   # the key alphabet only: ASIA-PACIFIC is a word
-_MASKS.append((re.compile(r"""(\benv[ \t]+set\b(?:\\\r?\n|[^|;&\n]){0,600}?[ \t]--?v(?:a(?:l(?:ue?)?)?)?(?:[ \t]+|[:=]))"""
-                          r"""(?:(?<=[\s:=])(?:(\\{1,3}["']).{0,4000}?\2|"(?:[^"\\]|\\.){0,4000}"|'[^']{0,4000}')|["'](?![\s,;|&)}\]]|$)|[^\s"'|;&]|[ \t](?!--?[A-Za-z]))+""", re.I | re.S),
+_MASKS.append((re.compile(r"""(\benv[ \t]+set\b(?:\\\r?\n|[^|;&\n]){0,600}?[ \t](?:\\{0,3}["'])?--?v(?:a(?:l(?:ue?)?)?)?(?:\\{0,3}["'])?(?:[ \t]+|[:=]))"""
+                          r"""(?:(?<=[\s:=])(?:(\\{1,3}["']).{0,4000}?\2|"(?:[^"\\]|\\.){0,4000}"|'[^']{0,4000}')|["'](?![\s,;|&)}\]]|$)|\\[;|&]|[^\s"'|;&]|[ \t](?!--?[A-Za-z]))+""", re.I | re.S),
                r'\g<1>[redacted]', ['env']))   # crafty.py env set -Value X, whatever the key
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)

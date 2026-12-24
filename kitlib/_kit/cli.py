@@ -153,7 +153,7 @@ def safe_tokens(fn, tokens):
     for x in map(str, tokens):
         m = re.match(r'(?s)(--?([A-Za-z][\w-]*))(?:[:=](.*))?$', x)
         name = _norm(m.group(2)) if m else ''
-        if name and any(k.startswith(name) for k in known):
+        if name and (not hide or re.match(r'^-[A-Za-z][\w-]*(:.*)?$', x)) and any(k.startswith(name) for k in known):   # inside a value: only what parse ends it at
             hide = any(k.startswith(name) for k in secret)
             out.append(f'{m.group(1)}:[redacted]' if hide and m.group(3) else x)
         else:
@@ -291,7 +291,7 @@ def run_verb(script, verb, fn, tokens, usage=''):
         if use:
             msg += f' Usage: {use.group(0).strip()}'
         msg += getattr(fn, '__kit_stop_note__', lambda t: '')(tokens)   # a verb's own ending (pokey api: nothing saved)
-        if any(str(x).split(':')[0] in msg for x, s in zip(tokens, safe_tokens(fn, tokens)) if s != x and s == '[redacted]'):   # the message quotes a secret value
+        if any((str(x).split(':')[0] if s == '[redacted]' else str(x)) in msg for x, s in zip(tokens, safe_tokens(fn, tokens)) if s != str(x)):   # the message quotes a secret value
             msg = f"{verb}: a value that starts with - is read as an option: give it as -{flag(fn.__kit_secret__[0])}:'<value>'"
         if logon:
             log.CALL['who'] = log.who()
