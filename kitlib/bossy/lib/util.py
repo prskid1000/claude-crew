@@ -1,7 +1,7 @@
 """bossy shared helpers (task normalization, item ID extraction) and thin _kit wrappers
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19-28 time · L31-59 files · L62-90 params · L93-178 tasks"""
+Sections: L19-28 time · L31-59 files · L62-90 params · L93-198 tasks"""
 import datetime, json, os, re, sys
 import os.path as osp
 
@@ -156,6 +156,26 @@ def kit_cmd(script, args, timeout=900):
     r = proc.kit_cmd(script, *args, timeout=timeout)
     r.out = '\n'.join(x for x in (r.out, r.err) if x)
     return r
+
+
+def branch_at(d):
+    """The branch the work in a worktree belongs to: checked out, inside a rebase the one rebased, with changed files on no branch its slot lease's (a dirty slot is never leased on); '' = nothing says."""
+    if b := proc.git_out(d, 'branch', '--show-current'):
+        return b
+    for x in ('rebase-merge', 'rebase-apply'):
+        f = osp.join(d, proc.git_out(d, 'rev-parse', '--git-path', f'{x}/head-name') or '-')
+        if osp.isfile(f):
+            with open(f, encoding='utf-8', errors='replace') as h:
+                b = h.readline().strip()
+            return b.removeprefix('refs/heads/') if b.startswith('refs/heads/') else ''
+    from _kit import leases
+    r = git('status', '--porcelain', cwd=d)
+    return str((jsonio.read_json(leases.slot_file(osp.basename(osp.abspath(d)))) or {}).get('branch') or '') if r.code or r.out.strip() else ''
+
+
+def names_task(branch, tasks):
+    """Whether a branch name holds one of these task ids."""
+    return any(re.search(rf'(?i)(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])', branch) for t in tasks)
 
 
 def item_tasks(text):

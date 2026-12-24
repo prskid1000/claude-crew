@@ -28,6 +28,7 @@ class World:
         self.launch, self.closed, self.n, self.handed, self.covered = '', False, 0, set(), set()
         self.tick(0)
         monkeypatch.setattr(start, '_owed', lambda *a: None)
+        monkeypatch.setattr(start, 'finished', lambda us, seconds: {u['key'] for u in us} if osp.exists(self.seen_done()) else set())
         if self.wf:
             self.record(self.run, {'run': self.run, 'agents': [{'id': a, 'items': f'abc1234{n} x', 'area': f'part {n}'} for n, a in enumerate(self.areas)]} if self.areas else {'runDir': f'D:/qa/{self.run}'})
         for a, _, _ in self.agents:
@@ -47,6 +48,9 @@ class World:
         jsonio.write_state(osp.join(paths.kit_path('launches', create=True), f'self-{run}.json'), {'run': run, 'at': paths.kit_stamp(), **proc.holder(), 'script': f'D:/k/workflows/{self.wf}.js', 'args': args})
         launch._ARGS.clear()
         self.launch = run
+
+    def seen_done(self):
+        return osp.join(paths.KIT_DIR, 'seen-done')
 
     # -- snapshot
     def save(self):
@@ -135,8 +139,10 @@ class World:
         o = crash.refresh(seen)
         if not o:
             return False
-        us = crash.options(o, *seen)
         self.out(start.start, ask=o['id'])
+        if not (o := crash.refresh(seen := [])):   # all of it looks finished now
+            return False
+        us = crash.options(o, *seen)
         pick = pick or str(us[-1]['n'])
         self.out(start.start, ask=o['id'], pick=pick)
         self.may(u for u in us if pick == 'all' or str(u['n']) == pick)
@@ -228,6 +234,13 @@ class World:
                 os.remove(r['_file'])
         launch._ARGS.clear()
         self.launch = ''
+
+    def e_looks(self):
+        """Host and tracker show all of it as finished, or no longer: named, never asked, dropped or started."""
+        if osp.exists(self.seen_done()):
+            os.remove(self.seen_done())
+        else:
+            jsonio.write_atomic(self.seen_done(), 'x')
 
     def e_31h(self):
         if self.live:
@@ -325,7 +338,9 @@ ORDERS = {   # orders a review found, each once wrong
     'back by a beat, cut again': ('one agent', 'cut beat cut'),
     'a handoff nobody took, its session lives on past a cleanup': ('one agent', 'handoff cleanup cut all'),
     'the same of an agent once cut': ('one agent', 'cut beat handoff cleanup cut all'),
-    'a handoff, the session dies, records lost': ('one agent', 'handoff cut lose all')}
+    'a handoff, the session dies, records lost': ('one agent', 'handoff cut lose all'),
+    'looks finished, his word, cut again': ('one agent', 'cut looks later join cut'),
+    'an area looks finished, then no longer': ('areas', 'cut looks 31h cleanup looks all')}
 
 
 @pytest.mark.parametrize('order', ORDERS)

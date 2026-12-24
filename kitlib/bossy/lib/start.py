@@ -2,8 +2,8 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-660 start"""
-import datetime, glob, json, os, re, select, socket, types
+Sections: L17-211 area · L214-271 run · L274-495 finished · L498-510 state · L513-648 resume · L651-765 start"""
+import datetime, glob, json, os, re, select, socket, threading, time, types
 import os.path as osp
 
 from _kit import cli, config, jsonio, log, paths, proc, steps as kit_steps, stops, work
@@ -15,10 +15,21 @@ _ONCE = {}   # per start: one call per task, comment, MR
 
 
 # ---- area: state = least done item; failed call = unknown
+_CHECK = threading.local()   # .once: the memo of a finished() thread, which may outlive its time limit
+
+
 def _once(key, get):
-    if key not in _ONCE:
-        _ONCE[key] = get()
-    return _ONCE[key]
+    memo = getattr(_CHECK, 'once', _ONCE)
+    if key not in memo:
+        memo[key] = get()
+    return memo[key]
+
+
+def _sure(fn):
+    """(result, whether a host call of it failed)."""
+    from _kit import host
+    n = host.fails()
+    return fn(), host.fails() > n
 
 
 def _try(fn):
@@ -60,10 +71,11 @@ def online(host_name=None, ms=5000, port=None):
 
 
 def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
-    """Reconstruct each item's done steps from MRs, tracker status, and testing doc state (excluding MRs created before `since`)."""
+    """Reconstruct each item's done steps from MRs, tracker status, and testing doc state (excluding MRs created before `since`).
+    sure: host, tracker and git answered every question; unmerged: every open MR but a sibling's, also one left out here."""
     from _kit import host, tracker
     txt = f"{ag.get('items') or ''} {ag.get('note') or ''}"
-    tasks, c, fail = util.item_tasks(ag.get('items')), {}, False
+    tasks, c, fail, blind = util.item_tasks(ag.get('items')), {}, False, False
 
     def add(repo, n, by):
         k = f'{repo}!{n}'
@@ -84,15 +96,18 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
         for w in [w for w in wts if w.get('branch')]:
             m = re.match(r'^(?:\w+://)?(?:[^@/]+@)?[^/:]+[:/](?P<p>.+?)(?:\.git)?/?$', util.git('remote', 'get-url', 'origin', cwd=w['dir']).out or '')
             if not m:
+                blind = True
                 continue
             p = m.group('p')
             kb.setdefault(p, []).append(w['branch'])
-            for x in [x for x in (host.invoke('mr.list', {'repo': p, 'source_branch': w['branch'], 'state': 'all'}) or []) if x]:
+            rows, bad = _sure(lambda: host.invoke('mr.list', {'repo': p, 'source_branch': w['branch'], 'state': 'all'}))
+            fail = fail or bad or rows is None
+            for x in [x for x in rows or [] if x]:
                 add(p, x.get('iid'), 'branch')
-            fail = fail or bool(host.LAST_FAILED)
         for t in tasks:
-            for r in _once(f'{t}#mrs', lambda: list(track.find_task_mrs(t) or [])):
-                fail = fail or bool(host.LAST_FAILED)
+            refs, bad = _once(f'{t}#mrs', lambda: _sure(lambda: list(track.find_task_mrs(t) or [])))
+            fail = fail or bad
+            for r in refs:
                 m = re.match(r'^(?P<r>.+)!(?P<n>\d+)$', str(r))
                 if m:
                     add(host.host_project(m.group('r'), raw=True), m.group('n'), 'task')
@@ -114,6 +129,8 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
             m['pin'] = bool(m['branch'] and util.has(m['branch'], b))
             return m['pin'] or bool(m['branch'] and not b and not util.has(m['branch'], others))
         return m['by'] in ('pin', 'branch') or not m['branch'] or util.has(m['branch'], b) or (not b and not util.has(m['branch'], others))
+    open_ = [m['ref'] for m in mrs if m['state'] == 'opened' and not (m['branch'] and util.has(m['branch'], others))]
+    blind = blind or fail or any(m['state'] not in ('opened', 'merged', 'closed') for m in mrs)
     mrs = [m for m in mrs if keep(m)]
     t0 = util.parse_at(since)   # offsets: host UTC, launches local
     mrs = [m for m in mrs if m['state'] != 'closed' and (m['pin'] or not t0 or not m['created'] or util.parse_at(m['created']) >= t0 - datetime.timedelta(minutes=10))]   # param-ok: clock slack, MR opened just before the run
@@ -142,6 +159,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
             mine = loose
         tk = (_once(t, lambda: _try(lambda: tracker.get_task(t))) if t else None) or {}
         ts = str(tk.get('status') or '')
+        blind = blind or not ts
         late = bool(ts) and tracker.status_is(ts, ['promoted', 'inTest', 'closed'])   # dev steps done (failedTesting: back to dev)
         doc = None
         if t and not late:
@@ -171,7 +189,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
     area = (sorted(items, key=lambda i: _STATES.index(i['state']))[0]['state'] if items else '') or 'start'
     allm = {m['ref'].lower(): m for i in items for m in i['mrs']}
     return {'state': area, 'skip': [s for s in _STEPS if items and not [i for i in items if s not in i['done']]], 'items': items,
-            'mrs': [allm[k] for k in sorted(allm)], 'loop': _loop_state(items, wts, reg)}
+            'sure': bool(items) and not blind, 'unmerged': open_, 'mrs': [allm[k] for k in sorted(allm)], 'loop': _loop_state(items, wts, reg)}
 
 
 def _loop_state(items, wts, tracked):
@@ -210,12 +228,112 @@ def _area_dirs(ag, board, ck, ours):
         if osp.isdir(x) and [r for r in roots if n.lower().startswith(r.lower() + '/')]:
             full = osp.abspath(x).rstrip('\\/')
             ds.setdefault(full.lower(), full)
-    out = []
+    out, known = [], (jsonio.read_tracking() or {}).get('tasks') or {}
     for k in sorted(ds):
-        b = proc.git_out(ds[k], 'branch', '--show-current')
-        if b and (not at or [t for t in at if re.search(rf'(?i)(?<![a-z0-9]){re.escape(t)}(?![a-z0-9])', b)]):
+        b = util.branch_at(ds[k])
+        if b and (not at or util.names_task(b, at)):
             out.append({'dir': ds[k], 'branch': b})
+        elif not (b and util.names_task(b, known)) and ((r := util.git('status', '--porcelain', cwd=ds[k])).code or r.out.strip() or any(osp.isdir(osp.join(ds[k], proc.git_out(ds[k], 'rev-parse', '--git-path', x) or '-')) for x in ('rebase-merge', 'rebase-apply'))):
+            out.append({'dir': ds[k], 'branch': ''})   # nothing says whose: it may hold this area's work, so it is asked about and never handed over; a clean idle slot holds none
     return out
+
+
+def _tree(w):
+    d = w['dir']
+    gd = proc.git_out(d, 'rev-parse', '--absolute-git-dir')
+    tf = osp.join(gd, 'claude-target') if gd else ''
+    tg, r = _read1(tf) if tf and osp.exists(tf) else '', util.git('status', '--porcelain', cwd=d)
+    ahead = proc.git_out(d, 'rev-list', '--count', f'origin/{tg}..HEAD') if tg else '?'
+    return {**w, 'target': tg or '?', 'ahead': ahead, 'read': r.code == 0, 'detached': not proc.git_out(d, 'branch', '--show-current'), 'dirty': len([x for x in (r.out or '').splitlines() if x]),
+            'unpushed': proc.git_out(d, 'rev-list', '--count', '@{u}..HEAD') or ahead,   # no upstream: every commit unpushed
+            'last': proc.git_out(d, 'log', '-1', '--format=%h %cr %s'), 'head': proc.git_out(d, 'rev-parse', 'HEAD')}
+
+
+def _mrs_of(ck):
+    return [x.get('evidence') for x in ck.get('steps') or [] if x.get('step') == 'mr' and x.get('evidence')]
+
+
+def _areas(agents, board, lin):
+    """[(area, its checkpoint, whether that is this run's, read() -> (its worktrees, area_state))]."""
+    waves = [(jsonio.read_json(f) or {}).get('agents') for f in (osp.join(paths.kit_path('waves'), f'{i}.json') for i in lin['ids']) if osp.exists(f)]
+    got = []
+    for ag in agents:   # all areas first: an MR on a sibling's branch is the sibling's
+        ck = util.area_checkpoint(ag.get('id'), lin['runs']) or util.checkpoint(ag.get('id')) or {}
+        ours = bool(ck) and (not ck.get('run') or ck.get('run') in lin['runs'])
+        got.append((ag, ck, ours, _area_dirs(ag, board, ck, ours)))
+
+    def read(ix):
+        ag, ck, ours, dirs = got[ix]
+        rep = [u for w in waves for m in ((jsonio.member(w, ag.get('id')) or {}).get('mrs') or []) for u in [m.get('url') if isinstance(m, dict) else None] if u]
+        own, mine = [w['branch'] for w in dirs], [_tree(w) for w in dirs]
+        sib = [w['branch'] for j, g in enumerate(got) if j != ix for w in g[3] if w['branch'] and w['branch'] not in own]
+        return mine, area_state(ag, _mrs_of(ck) if ours else [], mine, lin['since'], sib, rep)
+    return [(*g[:3], lambda ix=ix: read(ix)) for ix, g in enumerate(got)]
+
+
+# ---- finished: what the crash ask names instead of asking
+def is_finished(ag, rows, since, trees, st):
+    """Whether a cut area's work looks over: host and tracker answered, every dev step is done, no MR of it is open, no tree holds work that no MR has,
+    and its tasks were done after the agent cut on it began (before: a fix round was cut). since: the newest launch."""
+    from _kit import clock, tracker
+    if not st['sure'] or st['state'] != 'done' or st['unmerged'] or not all(tracker.status_is(i['tracker'], ['promoted', 'inTest', 'closed']) for i in st['items']):
+        return False
+    if any(not w['read'] or w['dirty'] or w.get('detached') or (str(w['unpushed']), str(w['ahead'])) != ('0', '0') and w['head'] not in [m['sha'] for m in st['mrs']] for w in trees):   # a squash leaves the branch ahead
+        return False
+    row = max((b for b in rows if b.get('agent') in (ag.get('id'), f"devy-{ag.get('id')}")), key=lambda b: str(b.get('joined') or ''), default={})
+    began = max((t for x in (since, row.get('joined'), row.get('resumedAt'), row.get('beat') if row.get('handoffBrief') else None) if x and (t := util.parse_at(x))), default=None)
+    reg = (jsonio.read_tracking() or {}).get('tasks') or {}
+    ends = [util.parse_at(t.get('doneAt')) if (t := reg.get(i['task']) or {}).get('done') and t.get('doneAt') else clock.MIN for i in st['items']]
+    return bool(began) and all(e and e >= began for e in ends)
+
+
+def finished(us, seconds):
+    """The keys of these crash units whose work looks over, in at most `seconds`; what failed or was not reached is not in it."""
+    from bossy.lib import units
+    out, jobs, end = set(), [], time.monotonic() + seconds
+
+    def jobs_of():
+        board = sorted(util.read_json_files(paths.kit_path('board')), key=lambda b: str(b.get('beat') or ''))
+        names = {u['run'] for u in us if u['kind'] == 'run'}
+        runs, wf_dirs = _runs(168, lambda s: s['run'] in names and s['leaf'] == 'buildy.js') if names else ([], [])   # param-ok: start's window; an older one is asked
+        for s in runs:
+            lin, want = lch.lineage(s, wf_dirs), {u['agent']: u['key'] for u in us if u['kind'] == 'run' and u['run'] == s['run']}
+            rows = [b for b in board if b.get('run') in lin['runs']]
+            for ag, _, _, read in _areas(list((lch.run_args(s) or {}).get('agents') or []), rows, lin):
+                if ag.get('id') in want:
+                    yield want[ag['id']], lambda ag=ag, rows=rows, s=s, read=read: is_finished(ag, rows, s['at'], *read())
+        for u in [u for u in us if u['kind'] == 'agent']:
+            b = next((b for b in reversed(board) if (b.get('agent'), b.get('run') or '') == (u['agent'], u['run'])), None)
+            if b and b.get('type') == 'devy':
+                yield u['key'], lambda b=b: solo(b)
+
+    def solo(b):
+        ag, ck = {'id': b['agent'], 'items': b.get('items')}, units.state(b)
+        trees = [_tree(w) for w in _area_dirs(ag, [b], ck, True)]
+        return is_finished(ag, [b], None, trees, area_state(ag, _mrs_of(ck), trees))
+
+    def one_by_one():
+        _CHECK.once = {}
+        while time.monotonic() < end:
+            try:
+                key, over = jobs.pop(0)
+            except IndexError:
+                return
+            if _try(over):   # it raised: not known finished
+                out.add(key)
+
+    def read():
+        if _try(online):
+            jobs.extend(_try(lambda: list(jobs_of())) or [])
+            ths = [threading.Thread(target=one_by_one, daemon=True) for _ in jobs[:8]]   # param-ok: 8 areas side by side
+            for th in ths:
+                th.start()
+            for th in ths:
+                th.join()
+    th = threading.Thread(target=read, daemon=True)   # daemon: a call that hangs keeps neither the ask nor the exit
+    th.start()
+    th.join(seconds)
+    return set(out)
 
 
 def _pending_decisions(run):
@@ -246,7 +364,6 @@ def _run_lines(s, wf_dirs, go, only=()):
     if nl:
         more(f'  board: {nl} entr(ies) left')
     brief, resume = [], {}
-    waves = [(jsonio.read_json(f) or {}).get('agents') for f in (osp.join(paths.kit_path('waves'), f'{i}.json') for i in lin['ids']) if osp.exists(f)]
     if a.get('agents'):
         agents = list(a['agents'])
     else:
@@ -256,30 +373,17 @@ def _run_lines(s, wf_dirs, go, only=()):
                 seen[b.get('agent')] = True
                 agents.append({'id': b.get('agent'), 'items': b.get('items')})
     want = [g.get('id') for g in agents if g.get('id') in (only or s.get('left') or [x.get('id') for x in agents])]
-    cks, ours, own, rep, dirs, sib = {}, {}, {}, {}, {}, {}   # all areas first: an MR on a sibling's branch is the sibling's
-    for ix, ag in enumerate(agents):
-        ck = util.area_checkpoint(ag.get('id'), lin['runs']) or util.checkpoint(ag.get('id')) or {}
-        cks[ix], ours[ix] = ck, bool(ck) and (not ck.get('run') or ck.get('run') in lin['runs'])
-        own[ix] = [x.get('evidence') for x in (ck.get('steps') or []) if x.get('step') == 'mr' and x.get('evidence')] if ours[ix] else []
-        rep[ix] = [u for w in waves for m in ((jsonio.member(w, ag.get('id')) or {}).get('mrs') or []) for u in [m.get('url') if isinstance(m, dict) else None] if u]
-        dirs[ix] = _area_dirs(ag, board, ck, ours[ix])
-        sib[ix] = [w['branch'] for w in dirs[ix]]
-    for ix, ag in enumerate(agents):
-        mine, ck = [], cks[ix]
-        for w in dirs[ix]:
-            d, br = w['dir'], w['branch']
-            gd = proc.git_out(d, 'rev-parse', '--absolute-git-dir')
-            tf = osp.join(gd, 'claude-target') if gd else ''
-            tg = _read1(tf) if tf and osp.exists(tf) else ''
-            dirty = len([x for x in (util.git('status', '--porcelain', cwd=d).out or '').splitlines() if x])
-            ahead = proc.git_out(d, 'rev-list', '--count', f'origin/{tg}..HEAD') if tg else '?'
-            up = proc.git_out(d, 'rev-list', '--count', '@{u}..HEAD') or ahead   # no upstream: every commit unpushed
-            last = proc.git_out(d, 'log', '-1', '--format=%h %cr %s')
-            line = f"{ag.get('id')} {d}: branch {br} (target {tg or '?'}), {ahead} commit(s) not on the target, {dirty} uncommitted file(s); last: {last}"
+    for ag, ck, ours, read in _areas(agents, board, lin):
+        mine, st = read()
+        for w in [w for w in mine if not w['branch']]:
+            line = f"{ag.get('id')} {w['dir']}: on no branch of a known task, {w['dirty']} uncommitted file(s), nothing says whose they are: look before anyone writes there"
+            more(f'  not handed over: {line}')
+            brief.append(f'- NOT yours until you know: {line}')
+        mine = [w for w in mine if w['branch']]
+        for w in mine:
+            line = f"{ag.get('id')} {w['dir']}: branch {w['branch']} (target {w['target']}), {w['ahead']} commit(s) not on the target, {w['dirty']} uncommitted file(s); last: {w['last']}"
             more(f'  worktree: {line}')
             brief.append(f'- {line}')
-            mine.append({'dir': d, 'branch': br, 'dirty': dirty, 'unpushed': up})
-        st = area_state(ag, own[ix], mine, lin['since'], [b for j in sib if j != ix for b in sib[j]], rep[ix])
         sl =f"{ag.get('id')} state: {st['state']}" + (f" (skip: {', '.join(st['skip'])})" if st['skip'] else '')
         if st['loop']:
             sl += f"; local loop {'not proven' if st['loop']['status'] == 'NONE' else st['loop']['status']} ({st['loop']['evidence']})"
@@ -295,7 +399,7 @@ def _run_lines(s, wf_dirs, go, only=()):
         resume[ag.get('id')] = {'state': st['state'], 'skip': st['skip'], 'loop': st['loop'], 'doc': next((i['doc'] for i in st['items'] if i['doc']), ''),
                                 'mrs': [{'url': m['url'], 'repo': m['repo'], 'merged': m['state'] == 'merged'} for m in st['mrs']],
                                 'worktrees': [w['dir'] for w in mine], 'uncommitted': [f"{w['dir']} ({w['dirty']} file(s))" for w in mine if w['dirty']]}
-        if ours[ix] and not ck.get('done'):
+        if ours and not ck.get('done'):
             dn = '; '.join(f"{x.get('step')} {x.get('evidence') or ''}".strip() for x in ck.get('steps') or [])
             ln = f"{ag.get('id')} checkpoint: next {ck.get('next')}; done: {dn}"
             more(f'  {ln}')
@@ -585,9 +689,10 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
     if list_:
         for s in seen:
             print(f'{stops.names(s)}')
+        t0 = time.monotonic()
         start_runs(run, not run, hours=hours, max_seconds=max_seconds, go=False)
         if not run:
-            util.emit(crash.lines() + crash.left_lines())
+            util.emit(crash.lines(max(4, min(60, max_seconds, 100 - (time.monotonic() - t0)))) + crash.left_lines())   # param-ok: a shell call is cut at 120 s, and the ask with it
             _owed(hours)
         return 0
     if ask:

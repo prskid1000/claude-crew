@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L24-99 records · L102-184 found · L187-375 ask · L378-483 derived · L486-603 answer"""
+Sections: L24-99 records · L102-184 found · L187-375 ask · L378-516 derived · L519-662 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -287,8 +287,8 @@ def _again(new, m):
     return m['state'] != 'pending' and _ts(new['noticed'], new['cut']) > _ts(m['at'])
 
 
-def _add(o, us):
-    """The open ask o (None: a new one) with these units added, not saved."""
+def _add(o, us, was=''):
+    """The open ask o (None: a new one) with these units added, not saved. was: the ask they come from; a unit remembers its number there (_moved)."""
     if not o:
         at = paths.kit_stamp()
         n = 'dec-crash-' + re.sub(r'\D', '', at)[2:17]   # to the ms: a second ask in the same second never overwrites an answer
@@ -296,7 +296,7 @@ def _add(o, us):
              'options': [], 'blocking': True, 'status': 'pending', 'at': at, 'task': '', 'mrs': [], 'units': []}
     for u in us:
         at = next((m['noticed'] for m in u['members']), o['at'])
-        o['units'].append({'key': f"{u['run']}|{u['agent']}|{at}", 'at': at, **{k: v for k, v in u.items() if k != 'shown'}, 'n': max([x['n'] for x in o['units']], default=0) + 1})
+        o['units'].append({'key': f"{u['run']}|{u['agent']}|{at}", 'at': at, **{k: v for k, v in u.items() if k != 'shown'}, **({'was': [*(u.get('was') or []), [was, u['n']]]} if was else {}), 'n': max([x['n'] for x in o['units']], default=0) + 1})
     return o
 
 
@@ -307,7 +307,7 @@ def _place(o, u, ms):
         return _add(o, [{**u, 'members': ms}])
     if v.get('built') and not u.get('built'):
         v['members'] = []
-    for k in ('built', 'old'):
+    for k in ('built', 'old', 'looks', 'named'):
         if not u.get(k):
             v.pop(k, None)
     names = {_low(m['name']) for m in ms}
@@ -344,10 +344,10 @@ def refresh(seen=None):
                 _event(u, m, recs)
         o, *twice = [a for a in asks if a['status'] == 'pending'] or [None]
         for a in twice:   # a session died while it stored the answer
-            _add(o, a['units'])
+            _add(o, a['units'], a['id'])
             a.update(units=[], status='withdrawn', withdrawnWhy=f"goes on in {o['id']}")
-        us = found(recs, asks) + [{**u, 'members': [{**m, 'state': 'pending', 'at': paths.kit_stamp(), 'why': 'its new run was cut', 'cut': _cut_at(r), 'noticed': str(r.get('noticed') or _cut_at(r))}]}
-                                  for a in asks for u in a['units'] for m in u['members'] if m['state'] == 'picked' and (r := next((r for r in reversed(recs.of(_runs(u), u['agent'])) if _covers(r, m)), {})).get('crashed')]
+        us = found(recs, asks) + [{**{k: v for k, v in u.items() if k not in ('looks', 'named')}, 'members': [{**{k: v for k, v in m.items() if k != 'by'}, 'state': 'pending', 'at': paths.kit_stamp(), 'why': 'its new run was cut', 'cut': _cut_at(r), 'noticed': str(r.get('noticed') or _cut_at(r))}]}
+                                  for a in asks for u in a['units'] for m in u['members'] if m['state'] == 'picked' and (r := next((r for r in reversed(recs.of(_runs(u), '' if m.get('by') else u['agent'])) if _covers(r, m)), {})).get('crashed')]
         marks = [_ts(m['noticed']) for u in us for m in u['members']]
         old = lambda ms: all((util.now() - (t := _ts(m['noticed']))).total_seconds() > ASK_HOURS * 3600 and (max(marks) - t).total_seconds() > 3600 for m in ms)
         for u in us:
@@ -383,7 +383,7 @@ def _record(u, recs):
 
 def _waits(u, asks, recs):
     """A helper waits for the areas of its run while a launch record is there that brings it back."""
-    return bool(u.get('helper')) and any(not r.get('completed') for r in recs.of(_runs(u))) and any(v['agent'] and v['kind'] == 'run' and not v.get('built') and _runs(v) & _runs(u) and _state(v) in (*OPEN, 'started') for a in asks for v in a['units'])
+    return bool(u.get('helper')) and any(not r.get('completed') for r in recs.of(_runs(u))) and any(v['agent'] and v['kind'] == 'run' and not (v.get('built') or v.get('looks') and _state(v) == 'pending') and _runs(v) & _runs(u) and _state(v) in (*OPEN, 'started') for a in asks for v in a['units'])
 
 
 def _covers(r, m):
@@ -392,7 +392,7 @@ def _covers(r, m):
 
 
 def _covered(u, m, recs):
-    return (u['kind'] == 'run' or bool(u.get('helper'))) and any(_covers(r, m) for r in recs.of(_runs(u), u['agent']))
+    return (u['kind'] == 'run' or bool(u.get('helper'))) and any(_covers(r, m) for r in recs.of(_runs(u), '' if m.get('by') else u['agent']))
 
 
 def _go(u, recs, state='pending'):
@@ -400,9 +400,38 @@ def _go(u, recs, state='pending'):
     return [m for m in u['members'] if m['state'] == state and not recs.stop_of(u, m) and not (state == 'picked' and _covered(u, m, recs))]
 
 
+def _askable(o, asks, recs):
+    return [u for u in o['units'] if not (u.get('old') or u.get('built') or _waits(u, asks, recs)) and _go(u, recs)]
+
+
 def options(o, asks, recs):
     """The units the question shows."""
-    return [u for u in o['units'] if not (u.get('old') or u.get('built') or _waits(u, asks, recs)) and _go(u, recs)]
+    return [u for u in _askable(o, asks, recs) if not u.get('looks')]
+
+
+def _looks(o, asks, recs):
+    """The one line that names what looks finished."""
+    us = [u for u in _askable(o, asks, recs) if u.get('looks')] if o['status'] == 'pending' else []
+    return [f"CRASH: looks finished, not asked: {'; '.join(str(u['n']) + ': ' + _name(u) for u in us)}. On his word they start: {_cmd(o, us)} (no longer wanted: {_cmd(o, us, 'Drop')})"] if us else []
+
+
+def check(asks, recs, seconds):
+    """Which tasks of the open ask host and tracker show as finished now (start.finished): `looks` on the unit, until the next check; it stays pending, and what could not be read is asked -> True when one changed.
+    Only where the ask is made or shown: it asks the network."""
+    from bossy.lib import start
+    us = [u for a in asks if a['status'] == 'pending' for u in _askable(a, asks, recs)]
+    cut = lambda u: (u['key'], [(m['name'], m['cut']) for m in u['members']])
+    over = start.finished(may, seconds) if (may := [u for u in us if all(m['type'] == 'devy' for m in u['members'] if m['state'] == 'pending')]) else set()
+    looks = [cut(u) for u in us if u['key'] in over]
+    if all(bool(u.get('looks')) == (u['key'] in over) for u in us):
+        return False
+    with _lock():
+        for a in (a for a in _asks(recs=recs) if a['status'] == 'pending'):
+            for u in a['units']:
+                u['looks'] = cut(u) in looks   # cut again meanwhile: asked
+                u['named'] = bool(u['looks'] or u.get('named'))   # its number was printed: it stays good when it no longer looks finished
+            _save(a)
+    return True
 
 
 def _name(u):
@@ -434,14 +463,18 @@ def again(runs):
     return ' and '.join(_cmd(a, us) for a in _asks() if (us := [u for u in a['units'] if _state(u) == 'picked' and _runs(u) & low]))
 
 
-def lines():
-    """The session start's and start -List's lines: the open ask, what is older, built, waits as a helper, or was picked and never started."""
+def lines(seconds=4):   # param-ok: the session start hook has 15 s for everything
+    """The session start's and start -List's lines: the open ask, what looks finished, is older, built, waits as a helper, or was picked and never started."""
     seen, out = [], []
     o, (asks, recs) = refresh(seen), seen
+    if check(asks, recs, seconds):
+        seen = []
+        o, (asks, recs) = refresh(seen), seen
     if o:
         us = options(o, asks, recs)
         out.append(f"CRASH: {len(us)} unfinished task(s), start NONE before the owner's answer: bossy.py start -Ask {o['id']} prints the one ask to put to him ({_some(us)})")
     for a in asks:
+        out += _looks(a, asks, recs)
         rest = [u for u in a['units'] if _go(u, recs)]
         if old := [u for u in rest if u.get('old') and not u.get('built')]:
             h = sorted(int((util.now() - _ts(m['cut'])).total_seconds() // 3600) for u in old for m in u['members'])
@@ -512,20 +545,33 @@ def _pick(ms):
     return ms
 
 
+def _moved(ask, ns, asks):
+    """[(ask, units)] that hold these numbers of an ask now, when one of them went on to a newer ask; [] = all are where they were."""
+    out = [(a, us) for a in asks if (us := [u for u in a['units'] if a['id'] == ask and str(u['n']) in ns or any(w[0] == ask and str(w[1]) in ns for w in u.get('was') or [])])]
+    return out if any(a['id'] != ask for a, _ in out) else []
+
+
 def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
-    refresh()
+    refresh(seen := [])
+    if not (pick or drop) and any(a['id'] == ask and a['status'] == 'pending' for a in seen[0]):
+        check(*seen, min(90, max_seconds))   # param-ok: under the 120 s a shell call has
     with _lock():
         recs = _Recs()
         asks = _asks(recs=recs)
         o = next((a for a in asks if a['id'] == ask), None)
+        if to := _moved(ask, re.findall(r'\d+', drop or pick), asks):
+            print(f"asked again under new numbers: {' and '.join(_cmd(a, us, 'Drop' if drop else 'Pick') for a, us in to)}")
+            return 1
         if not o:
             print(f'no open crash ask {ask}: bossy.py start -List')
             return 1
         opts, by_n = options(o, asks, recs) if o['status'] == 'pending' else [], {str(u['n']): u for u in o['units']}
         p, shown = (drop or pick).strip().lower(), [u for u in o['units'] if u.get('shown') and _state(u) == 'pending']
+        if not p:
+            util.emit(_looks(o, asks, recs))
         if opts and not p:
-            for u in opts:
-                u['shown'] = True
+            for u in o['units']:
+                u['shown'] = any(u is x for x in opts)
             _save(o)
             for q in questions(o, opts):
                 print(f'AskUserQuestion({json.dumps(q, ensure_ascii=False)})')
@@ -545,7 +591,7 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
         if p in ('all', 'none') and o['status'] == 'answered':
             print(f"{ask} is answered already ({o.get('answer')}); one he did not pick: bossy.py start -Ask {ask} -Pick <n> on his word. Without -Pick it prints the picked ones again")
             return 1
-        if p and (p in ('all', 'none') and not shown or any(u in opts and not u.get('shown') for u in us)):
+        if p and (p in ('all', 'none') and not shown or any(u in opts and not (u.get('shown') or u.get('named')) for u in us)):
             print(f'the owner has not seen this ask: bossy.py start -Ask {ask} first')
             return 1
         said = shown if p in ('all', 'none') or any(u in shown for u in us) else []   # numbers he was not asked about leave the question open
@@ -555,7 +601,7 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
             _to(m, 'left out', 'his answer')
         if said:
             if later := [u for u in o['units'] if _state(u) == 'pending']:   # not shown to him: the next ask's, as stored; saved first, so a cut in between drops none
-                _save(_add(None, later))
+                _save(_add(None, later, ask))
                 o['units'] = [u for u in o['units'] if not any(u is x for x in later)]
             o.update(status='answered', answer=word or pick, by='owner', source='askuser', answeredAt=paths.kit_stamp())
         if p:
@@ -563,7 +609,10 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
     mine = us if p and not said else o['units']
     rc = start_units([(o, u, ms) for u in mine if (ms := [m for m in u['members'] if m['state'] == 'picked' and not _covered(u, m, recs)])], wait, max_seconds)
     seen = []
-    if n := refresh(seen):
+    n = refresh(seen)
+    if p:
+        util.emit([x for a in seen[0] for x in _looks(a, *seen)])   # what he was not asked about: its number is a new one now
+    if n:
         print(f"{len(options(n, *seen))} {'not answered yet' if n['id'] == ask else 'more found since he was asked'}: bossy.py start -Ask {n['id']}")
     return rc
 
@@ -590,13 +639,23 @@ def start_units(got, wait=0, max_seconds=150, quiet=False):
         if not quiet:
             print('nothing to start; the rest stays listed: bossy.py start -List')
         return 0
-    recs, picks = _Recs(), {}
+    recs, picks, back = _Recs(), {}, []   # back: the runs whose call works on; that of finished areas runs nothing
     asks = _asks(recs=recs)
-    for _, u, ms in got:
+    over = start.finished([u for _, u, _ in got if u['kind'] == 'run' and u['agent']], min(30, max_seconds)) if any(u.get('helper') for _, u, _ in got) else ()   # param-ok: now, not the ask's mark
+    for o, u, ms in sorted(got, key=lambda g: bool(g[1].get('helper'))):   # the areas first
+        if u.get('helper') and (by := next((r for r in back if _low(r) in _runs(u)), '')):
+            print(f"{' '.join(m['name'] for m in ms)}: no line of its own, the call of {by} brings it back")
+            with _lock():   # by: that call is its start (_covered)
+                for a in (a for a in _asks() if a['id'] == o['id']):
+                    for m in (m for v in a['units'] if v['n'] == u['n'] for m in v['members'] if m['state'] == 'picked'):
+                        m['by'] = by
+                    _save(a)
+            continue
         no = any(m['state'] in ('pending', 'left out') for a in asks for v in a['units'] if v['kind'] == 'run' and _low(v['agent']) == _low(u['agent']) and _runs(v) & _runs(u) for m in v['members'])   # the call would start that one too
         run, free = _record(u, recs), [m for m in ms if not recs.stop_of(u, m)]
         if run and len(free) == len(ms) and not no:
             picks.setdefault(run, []).extend([u['agent']] if u['agent'] else [])
+            back += [] if u['key'] in over else [run]
             continue
         for m in [m for m in ms if m['name']] or ms:
             print(_line(u, m, recs))
