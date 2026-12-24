@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-283 helpers · L286-340 deploy · L343-520 run · L523-537 health · L540-642 restart · L645-667 moved"""
+Sections: L20-283 helpers · L286-340 deploy · L343-518 run · L521-535 health · L538-640 restart · L643-665 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -393,7 +393,7 @@ def _claim_run(rf, d, me, decision=''):
             why = NO_FETCH
         why = why or deploy_word(me['target'], decision, me['agent'] if decision else '', repo=me['repo'], started=True)[1] or pin_refusal(word, me['mrs'], envs=[me['target']])[1] or \
             carries_left_out(word, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), fetch=str(d.get('branch') or '')) or \
-            carries_unnamed(decision, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), lambda: _live_or_say(rp, d), d, [str(d.get('branch') or '')])   # -Mrs names what it is for, the code says what ships
+            carries_unnamed(decision, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), lambda: _live_said(rp, d), d, [str(d.get('branch') or '')])   # -Mrs names what it is for, the code says what ships
         if (tip := str(deployed._head(rp, d) or '')) and tip != me['commit'] and not why:   # that check fetched
             why = 'the deploy branch moved after the stop check, and a stop is open: run the same command again' if stops.stops() else ''
             me['commit'] = tip
@@ -428,13 +428,11 @@ def _live(r, d, head):
     return live, last, ran
 
 
-def _live_or_say(r, d):
-    """The commit live now; says so when it is a guess from the last deploy's time."""
+def _live_said(r, d):
+    """The commit the target itself says it runs, '' = it does not say: never the guess from its last deploy's time."""
     from pokey.lib import deployed
-    live, last, ran = _live(r, d, str(deployed._head(r, d) or ''))
-    if live and not ran:
-        print(f"NOT CHECKED {r.get('name')} -> {d.get('target')}: the target does not say which commit it runs; {live[:8]} is taken from its last deploy ({last:%Y-%m-%d %H:%M}): a merge pushed late may be missing in the MR check")
-    return live
+    live, _, ran = _live(r, d, str(deployed._head(r, d) or ''))
+    return live if ran else ''
 
 
 def _stopped_in(r, d):

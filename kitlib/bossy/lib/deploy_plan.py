@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-542 plan"""
+Sections: L18-545 plan"""
 import contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -53,34 +53,41 @@ def deploy_running(to):
     return any(run_alive(jsonio.read_json(f)) for f in run_files(to))
 
 
-def _picked_mr(checkout, text, mains, type_):
-    """The MR number a cherry-pick's source commit landed with ('' = no trailer, or unknown): the source's own message, else the main-line merge that brought it."""
-    src = re.findall(r'\(cherry picked from commit ([0-9a-f]{7,40})\)', text)
-    if len(src) != 1:   # a pick of a pick: the newest source that is known
-        return next((n for s in reversed(src) if (n := _picked_mr(checkout, f'(cherry picked from commit {s})', mains, type_))), '')
-    git = lambda *a: util.git(*a, cwd=checkout, timeout=60).out   # noqa: E731 · param-ok: hang bound
+def _mr_numbers(text, type_):
+    """Every MR number a commit message names in the host's own merge text."""
+    subject, _, body = text.strip().partition('\n')
+    rx = host.MR_MSG_RX.get(type_ or host.host_type())
+    return _uniq([n for n in (host.mr_of_commit(subject, body, type_), *(re.findall(rx, text, re.M) if rx else [])) if n])
 
-    def names(c):
-        subject, _, body = git('log', '-1', '--format=%s%n%b', c).strip().partition('\n')
-        return host.mr_of_commit(subject, body, type_)
-    if n := names(src[0]):
-        return n
-    for b in mains:   # the oldest main-line commit that holds src
-        span = f'{src[0]}..origin/{b}'
+
+def _picked_mr(checkout, text, mains, type_, came):
+    """The MR number a cherry-pick's source commit landed with ('' = unknown, or several sources in one commit): came, the source's own message, else the main-line merge
+    that brought it, else what the source itself was picked from."""
+    trailers = lambda t: re.findall(r'\(cherry picked from commit ([0-9a-f]{7,40})\)', t)   # noqa: E731
+    git = lambda *a: util.git(*a, cwd=checkout, timeout=60).out   # noqa: E731 · param-ok: hang bound
+    if not (src := trailers(text)):
+        return ''
+    said = git('log', '-1', '--format=%s%n%b', src[-1])
+    if set(src[:-1]) - set(trailers(said)):   # not all of it came with the last one
+        return ''
+    if src[-1] in came:
+        return came[src[-1]]
+    if ns := _mr_numbers(said, type_):
+        return ns[0] if len(ns) == 1 else ''
+    for b in mains:   # the oldest main-line commit that holds src; its first parent is src: src is on the line itself, no merge brought it
+        span = f'{src[-1]}..origin/{b}'
         line = set(git('rev-list', '--first-parent', span).split())
         m = next((c for c in git('rev-list', '--ancestry-path', '--topo-order', '--reverse', span).split() if c in line), '')
-        if m and git('rev-parse', f'{m}^1').startswith(src[0]):   # src is on the line itself: no merge brought it
-            return ''
-        if m and (n := names(m)):
-            return n
-    return ''
+        if m and not git('rev-parse', f'{m}^1').startswith(src[-1]) and len(ns := _mr_numbers(git('log', '-1', '--format=%s%n%b', m), type_)) == 1:
+            return ns[0]
+    return _picked_mr(checkout, said, mains, type_, came)
 
 
 def riding_mrs(repo, checkout, branch, pin, tracked, github=False, dep=None, live='', loose=None, came=None):
-    """[{mr, tracked, subject, commit}] of every MR a deploy of <branch> up to <pin> carries (first-parent log from <live>, else origin/<branch>), tracked or not
+    """[{mr, tracked, subject}] of every MR a deploy of <branch> up to <pin> carries (first-parent log from <live>, else origin/<branch>), tracked or not
     (opsy 2026-12-09: untracked MRs riding in a pinned merge were found only by git log); dep with paths: only commits touching them; None: the log failed.
-    A merge that names no MR, or one of a main line or deploy branch, is opened up to the MRs it brings; a cherry-pick is the MR it was picked from. loose: takes the commits that name none;
-    came: {commit: MR number} of the sources a pick was made from."""
+    A merge that names no MR, or one of a main line or deploy branch, is opened up to what it brings; a cherry-pick is the MR it was picked from (came: {source commit: MR number}).
+    loose: takes each commit no MR is known for: {commit, subject, by: the MRs whose merges brought it}."""
     from pokey.lib import deployed
     pf, row = bool(dep and deployed.deploy_paths(dep)), config.repo_row(repo) or {}
     fl = [*(['-m', '--name-only'] if pf else []), '--format=%x1e%s%n%b%x1f%H %P']   # -m --first-parent: a merge's files vs its main line
@@ -88,9 +95,9 @@ def riding_mrs(repo, checkout, branch, pin, tracked, github=False, dep=None, liv
     mains = _uniq([str(b) for b in (*_ls((dep or {}).get('from')), row.get('target')) if b])
     lines = {*mains, *(host.main_lines(repo) or []), *(str(b) for d in _ls(row.get('deploys')) for b in (*_ls(d.get('from')), d.get('branch')) if b)}
     prefix = str((dep or {}).get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
-    out, loose, came = [], [] if loose is None else loose, came or {}
+    out, loose = [], [] if loose is None else loose
 
-    def walk(*span):
+    def walk(*span, by=()):
         r = util.git('log', '--first-parent', *fl, *span, cwd=checkout, timeout=60)   # param-ok: hang bound
         if r.code:
             return False
@@ -100,23 +107,19 @@ def riding_mrs(repo, checkout, branch, pin, tracked, github=False, dep=None, liv
             ids = ids.split()
             if not (c or ids) or pf and not deployed.deploy_touched(dep, [f.strip() for f in files.splitlines() if f.strip()]):
                 continue   # outside the deploy's paths: its job builds none of it
-            subject, _, body = c.partition('\n')
-            n = host.mr_of_commit(subject, body, type_)
+            subject, refs = c.partition('\n')[0][:100], [f'{repo}!{n}' for n in _mr_numbers(c, type_)]
             of = re.match(r"Merge (?:remote-tracking )?branch '(?:origin/)?([^']+)'|Merge pull request #\d+ from [^/\s]+/(\S+)", c)
             of = (of[1] or of[2]) if of else ''
-            if len(ids) > 2 and (not n or of in lines or of.startswith(prefix)):
-                was, into = len(loose), re.search(r"\binto '?([^'\s]+)", subject)
-                if not all(walk(p, f'^{ids[1]}', f'^{base}') for p in ids[2:]):
+            if len(ids) > 2 and (not refs or of in lines or of.startswith(prefix)):
+                was = len(loose)
+                if not all(walk(p, f'^{ids[1]}', f'^{base}', by=(*by, *refs)) for p in ids[2:]):
                     return False
-                if not n or len(loose) == was or of.startswith(prefix) and into and into[1] not in mains:   # the last: a deploy MR
+                if len(loose) == was:   # all it brings is known; else it is listed too
                     continue
-                del loose[was:]   # commits of no known MR came in by this one ('main' of a fork, a branch deploy/fix-x): it is listed itself
-            n = n or next((came[s] for s in re.findall(r'\(cherry picked from commit ([0-9a-f]{40})\)', c)[::-1] if s in came), '') or _picked_mr(checkout, c, mains, type_)
-            ref = f'{repo}!{n}' if n else ''
-            if not ref:
-                loose.append(f"{(ids or [''])[0][:8]} {subject[:60]}")
-            if ref and ref not in [x['mr'] for x in out]:
-                out.append({'mr': ref, 'tracked': ref in tracked, 'subject': subject[:100], 'commit': (ids or [''])[0]})
+            elif not refs:
+                refs = [f'{repo}!{n}'] if (n := _picked_mr(checkout, c, mains, type_, came or {})) else []
+                loose.extend([] if refs else [{'commit': (ids or [''])[0], 'subject': subject, 'by': by}])
+            out.extend({'mr': x, 'tracked': x in tracked, 'subject': subject} for x in refs if x not in [y['mr'] for y in out])
         return True
     return out if walk(f'{base}..{pin}') else None
 

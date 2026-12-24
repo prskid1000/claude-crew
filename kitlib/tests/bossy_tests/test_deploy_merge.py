@@ -355,9 +355,10 @@ def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeyp
     g('cherry-pick', '-x', seven)
     assert 'also carries svc!7 (' in at() and at('svc!5') == ''   # the last: the yes named the pick MR itself
 
-    # live already as a cherry-pick: no news
+    # live already as a cherry-pick: listed all the same, never judged by its content
     g('checkout', '-q', '-b', 'crit', 'origin/prod'), g('cherry-pick', '-x', six), g('cherry-pick', '-x', seven), g('push', '-q', 'origin', 'HEAD:prod')
-    assert merge(one)[:2] == (0, 1)
+    code, n, out = merge(one)
+    assert (code, n) == (1, 0) and 'All that would go out: svc!7, svc!5, svc!6.' in out, out
 
     # tag: from the last pushed tag; run: from the commit the target runs, unknown = no start
     tag = lambda did, push: (dm.deploy_merge(repo=str(co), to='svc-tag', decision=did, push=push), capsys.readouterr().out)   # noqa: E731
@@ -376,7 +377,7 @@ def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeyp
     at_, one_run = '2026-12-24T10:00:00Z', 'Deploy svc-run now: svc!5?'
     for says, q, want, text in ((None, one_run, 1, 'what is live now cannot be read'), ({'at': at_, 'commit': base}, one_run, 1, 'also carries svc!7 ('),
                                 ({'at': at_, 'commit': g('rev-parse', 'origin/main^1^1')}, 'Deploy svc-run now: svc!5, svc!7?', 0, 'DEPLOY svc'), (None, 'Deploy svc-run now?', 0, 'DEPLOY svc'),
-                                ({'at': '2099-01-01T00:00:00Z'}, one_run, 0, 'NOT CHECKED svc -> svc-run')):   # the last: live is a guess from the deploy's time
+                                ({'at': '2099-01-01T00:00:00Z'}, one_run, 1, 'what is live now cannot be read')):   # the last: the target gives a time, no commit
         last['v'] = says
         runs.clear()
         code = deploys.deploy_run('svc-run', 'svc', [], word(q, env='svc-run'), 'opsy-1')
@@ -400,13 +401,14 @@ def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeyp
     hand = commit('by-hand')
     land(9)
     assert picked('Deploy svc-prod now: svc!8?', *eight) == ''
-    assert 'also carries svc!50.' in picked('Deploy svc-prod now: svc!9?', hand)   # no MR brought it: never the next one on the line
+    assert ', no MR found (fix: by-hand)' in picked('Deploy svc-prod now: svc!9?', hand)   # no MR brought it: never the next one on the line
     eleven = dict(decision=word('Deploy svc-prod now: svc!11?'), heads={'50': g('rev-parse', 'HEAD')})   # a line whose commits name no MR: deploy pick knows the source
-    assert 'also carries svc!50.' in dm._late_no({**ctx, **eleven}, eleven['heads']['50']) and not dm._late_no({**ctx, **eleven, 'came': {hand: '11'}}, eleven['heads']['50'])
+    assert 'no MR found' in dm._late_no({**ctx, **eleven}, eleven['heads']['50']) and not dm._late_no({**ctx, **eleven, 'came': {hand: '11'}}, eleven['heads']['50'])
     g('checkout', '-q', '--detach', 'origin/prod'), g('cherry-pick', '-x', eight[0])
     assert picked('Deploy svc-prod now: svc!8?', g('rev-parse', 'HEAD')) == ''   # a pick of a pick
     code, n, out = merge(word('Deploy svc-prod now: svc!5, svc!6, svc!7, svc!8, svc!9?'))
-    assert (code, n) == (0, 1) and '1 commit(s) to svc-prod name no MR' in out and 'by-hand' in out, out
+    assert (code, n) == (1, 0) and f'also carries commit {hand[:8]}, no MR found (fix: by-hand).' in out, out
+    assert merge(word(f'Deploy svc-prod now: svc!5, svc!6, svc!7, svc!8, svc!9, commit {hand[:8]}?'))[:2] == (0, 1)   # the new question names it
     from bossy.lib.deploy_plan import riding_mrs
     refs = lambda *a, **k: sorted(x['mr'] for x in riding_mrs('svc', str(co), *a, set(), **k))   # noqa: E731
     assert refs('', 'origin/main', live=base, dep={'paths': ['f5.txt']}) == ['svc!5']
@@ -425,7 +427,7 @@ def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeyp
     assert 'also carries svc!22.' in ships('Deploy svc-prod now: svc!21?').replace(' (Merge branch \'t22\' into \'main\')', '')   # it takes the named one back: not 'live already'
     onto(23, 'three', 'main'), onto(24, 'four', 'deploy/fix-ci')   # a fork's main, a branch named like a deploy branch
     out = ships('Deploy svc-prod now: svc!21, svc!22?')
-    assert 'All that would go out: svc!24, svc!23, svc!22, svc!21.' in out, out
+    assert 'All that would go out: svc!24, svc!23, svc!22, svc!21, commit ' in out and out.count('no MR found') == 2, out
     g('checkout', '-q', '-b', 'm2', base), g('merge', '-q', '--no-ff', 'origin/main', '-m', "Merge branch 'main' into 'm2'", '-m', 'See merge request g/svc!90')
     g('push', '-q', 'origin', 'm2', f'{base}:refs/heads/two')
     g('fetch', '-q', 'origin')
@@ -433,6 +435,114 @@ def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeyp
     for row in ({**two, 'deploys': [*two['deploys'], {'target': 'svc-prod', 'branch': 'prod', 'from': ['main']}]}, {**two, 'targets': [{'branch': 'main'}]}):   # main is known by another row, or as a main line
         kit_conf({'repos': [row]})
         assert refs('two', 'origin/m2') == ['svc!5', 'svc!6', 'svc!7', 'svc!8', 'svc!9', 'svc!90']   # svc!90 too: it brings the commit by hand
+
+
+@pytest.mark.real   # real git: the shapes that once passed in silence
+def test_what_the_deploy_check_cannot_name_stops_it(kit_env, kit_conf, monkeypatch, capsys, origin_clone):
+    """Each change a yes did not name is listed: an MR by its number, whatever its content does to what is live, and a commit no MR is known for by its sha."""
+    from _kit import config
+    from bossy.lib import deploy_merge as dm
+    from bossy.lib.decide import decide
+    from bossy.lib.deploy_supervise import deploy_word_kind
+    from crafty.lib import process_gates as pg
+    from helpers import git
+    _, co = origin_clone()
+    g = lambda *a: git(co, *a).stdout.strip()   # noqa: E731
+    rows = [{'target': 'svc-prod', 'branch': 'prod'}]
+    kit_conf({'repos': [{'name': 'svc', 'checkout': str(co), 'target': 'main', 'targets': [{'branch': 'develop'}], 'deploys': rows}]})
+    monkeypatch.setattr(dm.khost, 'host_type', lambda *a, **k: 'gitlab')
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD dec-x (deploy)', ''))
+
+    def commit(msg, **files):   # a name with __ for its dot; None: the file goes
+        for f, t in files.items():
+            p = co / f.replace('__', '.')
+            p.unlink() if t is None else p.write_text(t, encoding='utf-8')
+        g('add', '-A'), g('commit', '-q', '-m', msg)
+        return g('rev-parse', 'HEAD')
+
+    def land(n, of='', **files):   # MR n on the line checked out
+        line = g('branch', '--show-current')
+        g('checkout', '-q', '-B', f't{n}')
+        c = commit(f'part {n}', **files)
+        g('checkout', '-q', line), g('merge', '-q', '--no-ff', f't{n}', '-m', f"Merge branch '{of or f't{n}'}' into '{line}'", '-m', f'See merge request g/svc!{n}')
+        return c
+
+    def line(name, at):
+        g('checkout', '-q', '-B', name, at)
+
+    def word(q, **k):
+        assert decide('record', gate='deploy', item='svc-prod', question=q, answer='yes', source='chat', **k) == 0
+        return capsys.readouterr().out.split()[1]
+
+    def stop(names, live, **k):
+        return dm.carries_unnamed(word(f'Deploy svc-prod now: {names}?'), 'svc-prod', config.repo_row('svc'), str(co), g('rev-parse', 'HEAD'), live, rows[0], **k)
+    bad, body = [], 'one\ntwo\nthree\n'
+
+    def want(case, got, *parts):   # every case is judged: the first red one hides none
+        if not all(p in got for p in parts) or not parts and got:
+            bad.append((case, got[:300]))
+    g('checkout', '-q', '-b', 'start')
+    base = commit('base', a__txt=body)
+    g('push', '-q', 'origin', 'HEAD:main', 'HEAD:prod', 'HEAD:develop')
+
+    line('rename', base)
+    land(5, a__txt=None, b__txt=body), land(7, b__txt=None, a__txt=body)
+    want('an unnamed MR renames the named file back', stop('svc!5', base), 'also carries svc!7 (')
+
+    line('rebased', base)   # an MR landed as two commits, the second takes a line of the first back
+    commit('part 1\n\nSee merge request g/svc!6', c__txt='new\n', d__txt='debug\n'), commit('part 2\n\nSee merge request g/svc!6', d__txt=None)
+    land(5, e__txt='e\n')
+    want('a two-commit MR undone in part', stop('svc!5', base), 'also carries svc!6 (')
+
+    line('develop', base)   # a branch named like a deploy branch, into a second main line
+    odd = land(24, 'deploy/fix-ci', f__txt='f\n')
+    line('main', base)
+    land(5, e__txt='e\n'), g('merge', '-q', '--no-ff', 'develop', '-m', "Merge branch 'develop' into 'main'")
+    want('a fix branch deploy/.. into another main line', stop('svc!5', base), 'svc!24', f'commit {odd[:8]}, no MR found (part 24)')
+    want('it is named', stop('svc!5, svc!24', base))
+
+    line('sync', base)   # a sync MR brings the named MR and its revert by hand
+    line('other', base)
+    land(5, a__txt='five\n'), g('branch', '-f', 'five')
+    back = commit('revert by hand', a__txt=body)
+    g('checkout', '-q', 'sync'), g('merge', '-q', '--no-ff', 'other', '-m', "Merge branch 'main' into 'sync'", '-m', 'See merge request g/svc!90')
+    want('a sync MR with a revert by hand', stop('svc!5', base), 'svc!90', f'commit {back[:8]}, no MR found')
+
+    line('src', base)
+    six, five = land(6, h__txt='h\n'), land(5, i__txt='i\n')
+    g('push', '-q', '-f', 'origin', 'HEAD:main')
+    line('squashed', base)   # two picks in one commit
+    both = commit(f'picks\n\n(cherry picked from commit {six})\n(cherry picked from commit {five})', h__txt='h\n', i__txt='i\n')
+    want('one commit of two picks', stop('svc!5', base), f'commit {both[:8]}, no MR found')
+    want('the new question names the commit', stop(f'svc!5, commit {both[:8]}', base))
+    line('two', base)
+    commit('both by hand\n\nSee merge request g/svc!5\nSee merge request g/svc!6', h__txt='h\n')
+    want('one commit that names two MRs', stop('svc!5', base), 'also carries svc!6 (')
+    line('again', base), g('cherry-pick', '-x', five)
+    first = g('rev-parse', 'HEAD')
+    line('again2', base), g('cherry-pick', '-x', first)
+    want('a pick of a pick', stop('svc!5', base))
+
+    # the answer: -Mrs only narrows, a bare ref belongs to the repo named before it, a question with a commit is still a plain yes
+    names = lambda q, **k: str(pg.named_mrs({'answer': 'yes', 'question': q, **k}))   # noqa: E731
+    want('a bare -Mrs', names('Deploy svc-prod: svc!5, svc!6?', mrs=['!5']).replace("['svc!5']", ''))
+    want('a bare ref in the question', names('Deploy svc-prod: svc!5, !6, web!7?').replace("['svc!5', 'svc!6', 'web!7']", ''))
+    want('-Mrs leaves out the commit too', names('Deploy svc-prod: svc!5, svc!6, commit abcdef12?', mrs=['svc!5']).replace("['svc!5']", ''))
+    want('a yes to a question with a commit', deploy_word_kind('yes', 'Deploy svc-prod now: svc!5, commit abcdef12?', item='svc-prod').replace('yes', ''))
+
+    # deploy pick's source map reaches both checks of deploy merge
+    line('byhand', base)
+    hand = commit('by hand', j__txt='j\n')
+    line('pick50', base), g('cherry-pick', '-x', hand)
+    head, seen = g('rev-parse', 'HEAD'), []
+    monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/svc', 'type': 'gitlab'})
+    monkeypatch.setattr(dm, '_direct_mrs', lambda *a: ({'50': {'sha': head, 'source_branch': 'pick50'}}, False))
+    monkeypatch.setattr(dm, '_cherry_src', lambda *a: '')
+    monkeypatch.setattr(dm, '_merge_on_green', lambda c, *a: seen.append(dm._late_no(c, head)) or 0)
+    did = word('Deploy svc-prod now: svc!11?')
+    dm.deploy_merge(repo=str(co), to='svc-prod', from_='main', mr=True, mrs=['svc!50'], decision=did, picks={'svc!50': ['svc!11']}, came={hand: '11'})
+    want('came reaches deploy merge and the late check', str(seen).replace("['']", '') + capsys.readouterr().out.partition('REFUSED')[2])
+    assert not bad, '\n'.join(f'{c}: {o}' for c, o in bad)
 
 
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):

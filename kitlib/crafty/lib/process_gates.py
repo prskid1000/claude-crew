@@ -2,7 +2,7 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-849 deploy words
+Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-860 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -522,17 +522,28 @@ def deploy_word_pin(d):
 
 
 def named_mrs(rec):
-    """The MRs a deploy answer names: its own words, else its item and -Mrs, else its question ('Deploy svc-prod now: svc!5?' - yes); [] = none, or a full deploy: it covers all.
-    Kept on the record as it is given (decide answer / record), so an older record reads as before; read by deploy_merge.carries_unnamed."""
+    """What a deploy answer names: its own MRs, else the question's ('Deploy svc-prod now: svc!5, commit 1a2b3c4d?' - yes), which item and -Mrs only narrow; [] = no MR, or a full
+    deploy: it covers all. Kept on the record as it is given (decide answer / record), so an older record reads as before; read by deploy_merge.carries_unnamed."""
     from bossy.lib.deploy_supervise import rec_answer
+
+    def whole(refs):   # 'svc!5, !6': !6 is svc's too, never any repo's
+        repo, out = '', []
+        for x in refs:
+            repo = str(x).split('!')[0] or repo
+            out.append(f"{repo}!{str(x).split('!')[-1]}")
+        return out
+
+    def within(xs, limit):
+        return [x for x in xs if deploy_pin_covers({'mrs': limit}, x)]
     own = deploy_word_pin({'answer': rec_answer(rec)})
     if own['full'] or own['mrs']:
-        return own['mrs']
-    asked = deploy_word_pin({'answer': re.sub(r'"[^"]*"', ' ', str(rec.get('ask') or rec.get('question') or ''))})
-    names = [*rec_list(rec)['refs'], *(pin_ref(str(m)) for m in rec.get('mrs') or [] if m)] or asked['mrs']
-    if asked['mrs']:   # the item and -Mrs limit the question, never add to what the person was shown
-        names = [x for x in names if deploy_pin_covers({'mrs': asked['mrs']}, x)] or asked['mrs']
-    return list(dict.fromkeys(x for x in names if deploy_pin_covers({'not': own['not']}, x)))
+        return whole(own['mrs'])
+    q = re.sub(r'"[^"]*"', ' ', str(rec.get('ask') or rec.get('question') or ''))
+    asked, given = whole(deploy_word_pin({'answer': q})['mrs']), whole([*rec_list(rec)['refs'], *(pin_ref(str(m)) for m in rec.get('mrs') or [] if m)])
+    names = (within(asked, given) or within(given, asked) or asked) if asked and given else asked or given
+    names = list(dict.fromkeys(x for x in names if deploy_pin_covers({'not': own['not']}, x)))
+    shown = [f'commit {x.lower()}' for x in re.findall(r'(?i)\bcommit ([0-9a-f]{7,40})\b', q)] if names and len(names) >= len(set(asked)) else []   # a narrowed yes takes no commit along
+    return names + shown
 
 
 def watch_decisions(d, max_minutes):

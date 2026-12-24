@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-586 helpers · L589-893 merge · L896-1023 mr · L1026-1127 pick · L1130-1176 resume"""
+Sections: L19-579 helpers · L582-886 merge · L889-1016 mr · L1019-1120 pick · L1123-1169 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -121,14 +121,15 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
 
 
 def _named(decision):
-    """The MRs the person's yes named (process_gates.named_mrs, on its record); [] = it covers all, or its record is older than that rule."""
+    """What the person's yes named (process_gates.named_mrs, on its record): MRs and 'commit <sha>'; [] = it covers all, or its record is older than that rule."""
     d = jsonio.read_json(osp.join(paths.kit_path('decisions'), f'{decision}.json')) if decision else None
     return d.get('named') or [] if isinstance(d, dict) else []
 
 
 def carries_unnamed(decision, env, rc, repo='', src='', live='', dep=None, fetch=(), mr='', picks=(), came=None):
-    """'' when each MR that would ship (from live to src: refs, or calls after the fetch) is one the yes named, else the stop with every MR that would go out
-    (dec-deploy-stop); the auto word (no decision) covers all. mr: the cherry-pick MR src is the head of; picks: the MRs about to be picked, nothing else ships; came: riding_mrs."""
+    """'' when all that would ship (from live to src: refs, or calls after the fetch) is named by the yes, else the stop with every MR, and every commit no MR is known for
+    (dec-deploy-stop); no guess at what is live already in another shape: that let reverts and renames pass. The auto word (no decision) covers all.
+    mr: the cherry-pick MR src is the head of; picks: the MRs about to be picked, nothing else ships; came: riding_mrs."""
     if not (names := _named(decision)):
         return ''
     from bossy.lib.deploy_plan import riding_mrs
@@ -139,7 +140,6 @@ def carries_unnamed(decision, env, rc, repo='', src='', live='', dep=None, fetch
         return ''
     if picks:
         rides = [{'mr': m, 'subject': ''} for m in picks]
-        extra = [x for x in rides if not named(x['mr'])]
     else:
         bad = '' if repo else 'no checkout'
         for b in fetch if repo else ():
@@ -150,21 +150,14 @@ def carries_unnamed(decision, env, rc, repo='', src='', live='', dep=None, fetch
             why = bad or ('the code to deploy' if not head else 'what is live now' if not base else 'git log') + ' cannot be read'
             return f'{says} and which MRs would go out to {env} is unknown ({why}): run it again, or ask the person for a yes to all of {env}'
 
-        def there(c):   # live already in another shape (a pick, a squashed deploy): merging it in changes nothing; one whose lines a later MR changed again still counts as not live
-            t = util.git('merge-tree', '--write-tree', '--no-messages', f'--merge-base={c}^1', base, c, cwd=repo)
-            return _ok(t) and t.out.split()[:1] == [util.git('rev-parse', f'{base}^{{tree}}', cwd=repo).out.strip()]
-        files = lambda c: set(util.git('diff', '--name-only', f'{c}^1', c, cwd=repo).out.splitlines())   # noqa: E731
-        on = [there(x['commit']) for x in rides]   # newest first; over an older MR that is not live yet, 'changes nothing' may be its revert
-        extra = [x for i, x in enumerate(rides) if not named(x['mr']) and not (on[i] and not any(files(x['commit']) & files(y['commit']) for y, live_ in list(zip(rides, on))[i + 1:] if not live_))]
-        rides = [x for x in rides if x in extra or named(x['mr'])]
-        if mr and (loose or not rides):   # a pick MR with a commit of no known MR
-            extra, rides = [*extra, {'mr': mr, 'subject': ''}], [*rides, {'mr': mr, 'subject': ''}]
-        elif loose:
-            print(f"NOT CHECKED against {decision}: {len(loose)} commit(s) to {env} name no MR: {'; '.join(loose[:10])}{' ..' if loose[10:] else ''}")
-    if not extra:
+        if mr and not rides and not loose:
+            rides = [{'mr': mr, 'subject': ''}]
+    odd = [x for x in loose if not any(x['commit'].startswith(n[7:]) for n in names if n.startswith('commit ')) and not any(map(named, x['by']))]
+    also = [x['mr'] + (f" ({x['subject'][:60]})" if x['subject'] else '') for x in rides if not named(x['mr'])] + [f"commit {x['commit'][:8]}, no MR found ({x['subject'][:60]})" for x in odd]
+    if not also:
         return ''
-    also = ', '.join(x['mr'] + (f" ({x['subject'][:60]})" if x['subject'] else '') for x in extra)
-    return f"{says}, and this deploy to {env} also carries {also}. All that would go out: {', '.join(x['mr'] for x in rides)}. Ask the person again with that list (a new word), or ship only the named ones (deploy pick, -Commit)"
+    every = ', '.join([*(x['mr'] for x in rides), *(f"commit {x['commit'][:8]}" for x in loose)])
+    return f"{says}, and this deploy to {env} also carries {', '.join(also)}. All that would go out: {every}. Ask the person again with that list (a new word: 'Deploy {env} now: <the list>?'), or ship only the named ones (deploy pick, -Commit)"
 
 
 MOVED_CAP, MOVED_ASK = 1500, 150   # shared lines of one MR looked up in the older code, and in one git grep (a command line's length): at most 20 calls
