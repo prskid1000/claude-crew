@@ -133,7 +133,7 @@ builds, context handoffs); change them only in a kit worktree.
 | UserPromptSubmit | async `practice_capture.py hook` |
 | PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Glob, Grep, WebFetch, Monitor, Agent, SQL MCP tools); `bossy.py guard-sendmessage` (SendMessage) |
 | PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool) |
-| Stop, SubagentStop | `bossy.py stop-wait` (a wait with no waker: blocks once; crew SKILL "Waits") |
+| Stop, SubagentStop | `bossy.py stop-wait` (a wait with no waker: blocks once; a crew agent's wait under 10 min: held, no notice; crew SKILL "Waits") |
 
 Each hook carries a `statusMessage` label (`kit: ...`). A kit crew agent run with `--agent` (local or headless) gets no router,
 status or owner-turn line from SessionStart (a crew agent loads its notes itself); the async cleanup and fetch still run, gated.
