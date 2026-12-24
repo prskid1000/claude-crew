@@ -472,17 +472,18 @@ def test_who_hears_and_what_the_sweep_names(w, monkeypatch):
     assert [k for k, _ in flags()] == ['JOB HELD'] and any('waits for the crash answer' in x for x in w.lt.train_lines())
     w.crash = ''
     w.lj._put(j, status='stopped', stopped='tests: x')
+    assert w.lj.drop(BR) == 1 and w.lj.job_of(BR)   # boarded: off the train first
+    w.lt.train_state(lambda s: s.update(boarded=[]))
     assert flags() == [('JOB STOPPED', 'ACT')]
-    assert not w.lj.owns(e) and BR in w.lt.land_busy()[1]
+    assert not w.lj.owns(e) and BR in w.lt.land_busy()[1]   # the stopped job alone keeps its branch
+    assert w.lj.drop(BR) == 0 and not w.lj.job_of(BR) and BR not in w.lt.land_busy()[1]
+    assert w.finish() == 0
+    w.lj._put(w.lj.job_of(BR), status='stopped', stopped='tests: x')
     git_, code = w.lt._git, [128]
     monkeypatch.setattr(w.lt, '_git', lambda *a, **k: (code[0], []) if a[0] == 'rev-parse' else git_(*a, **k))
     assert [k for k, _ in flags()] == ['JOB STOPPED'] and w.lj.job_of(BR)   # a failed git call
     code[0] = 1   # git's own word: no such branch
     assert flags() == [] and not w.lj.job_of(BR)
-    monkeypatch.setattr(w.lt, '_git', git_)
-    assert w.finish() == 0 and w.lj.drop(BR) == 1   # boarded: off the train first
-    w.lt.train_state(lambda s: s.update(boarded=[]))
-    assert w.lj.drop(BR) == 0 and not w.lj.job_of(BR)
 
 
 def test_one_process_has_a_job_and_the_look_starts_only_what_can_move(w, monkeypatch):
