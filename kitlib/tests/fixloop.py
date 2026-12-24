@@ -122,7 +122,7 @@ def run(o, out):
     if lost:
         out(f'kit_tests.py: no test {", ".join(lost)} in kitlib/tests' + (' any more: not run, off the red list; check its new place by --test' if o.failed else ''))
     if bad and not o.failed or not ids:
-        out('nothing ran' if bad else 'no red test noted for this worktree: nothing ran')
+        out('nothing ran (--test takes names with a comma between, no "or")' if o.test else 'nothing ran' if bad else 'no red test noted for this worktree: nothing ran')
         return 2
     if msg := kt.refuse_wide(False, '', len({i.split('::')[0] for i in ids}), False):
         out(msg)
