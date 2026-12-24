@@ -164,10 +164,16 @@ def test_a_comment_starts_only_where_the_shell_starts_one(tmp_path):   # each sh
     end = 'taskkill /F /IM a.exe'
     hidden = [('Bash', t.replace('~', b)) for b in '\r\v\f\x1c\x1f\x85\u00a0\u2028\u3000' for t in ('echo a~# ; git stash', f'echo a~# ; {end}', 'for f in a; do echo a~# ; git stash; done', f'bash -c "echo a~# ; {end}"')]
     hidden += [('Bash', t) for t in ('echo a\\ # ; git stash', f'echo a\\\t# ; {end}', 'echo a\\\n# ; git stash', f'cmd /c "echo a # & {end}"', f'pwsh -c "echo a\x1c# ; {end}"', f"pwsh -c 'echo a` # ; {end}'")]   # ref-ok: typed launchers
+    hidden += [('Bash', f'echo a{t}\\\n# ; {end}') for t in ('\\\n', '\\ ', '\u00a0', '\\;', '\\>')]   # joined to a word that ends in an escaped sign or a look-alike
+    (tmp_path / 'work' / 'agents' / 'a').mkdir(parents=True)
+    for k, t in enumerate(('echo a`" # b\n{}\n# "', "echo a;# don't\n{}\n# it's", "if (1) {{# don't\n{}\n}} # it's", "echo a <# it's #>\n{}\n# it's")):   # a quote that opens no string hides nothing after it
+        f = tmp_path / 'work' / 'agents' / 'a' / f's{k}.ps1'   # ref-ok: an agent's own script, read, never run
+        f.write_text(t.format(end), encoding='utf-8')
+        hidden += [(tool, f'pwsh -File {f.as_posix()}') for tool in ('Bash', 'PowerShell')]   # ref-ok: a typed launcher
     hidden += [('PowerShell', t) for t in ('echo a\x1c# ; git stash', f'echo a\x1f# ; {end}', f'echo a` # ; {end}', f'if (1) {{ echo a\x1c# ; {end} }}', f'echo "a # b"; {end}', "bash -c 'echo a\u00a0# ; git stash'")]   # ref-ok: the PowerShell tool's commands
     hidden += [('Monitor', 'echo a\u00a0# ; git stash'), ('Monitor', 'echo a\x1c# ; adb kill-server')]
     free = [(t, f'echo a{b}# ; git stash ; {end}') for t in ('Bash', 'PowerShell', 'Monitor') for b in ' \t\n'] + [('PowerShell', f'echo a{b}# ; git stash ; {end}') for b in '\u00a0\u3000']   # ref-ok: the PowerShell tool's commands
-    free += [('Bash', f'ls && \\\n# git stash ; {end}\nls'), ('Bash', f'ls a \\\n# git stash ; {end}'), ('PowerShell', f"echo 'a' # it's ; {end}")]   # ref-ok: the PowerShell tool's commands
+    free += [('Bash', f'ls && \\\n# git stash ; {end}\nls'), ('Bash', f'ls a \\\n# git stash ; {end}'), ('PowerShell', f"echo 'a' # it's ; {end}"), ('PowerShell', f'echo a;# ; {end}'), ('Bash', f'ls ;\\\n# ; {end}')]   # ref-ok: the PowerShell tool's commands
     assert [c for c, x in zip(hidden, judge(tmp_path, hidden)) if x[0] != 'deny'] == []
     assert [c for c, x in zip(free, judge(tmp_path, free)) if x[0] == 'deny'] == []
     from crafty.lib.guard_kill import kill_why   # Monitor's own way: guard_client asks this one alone

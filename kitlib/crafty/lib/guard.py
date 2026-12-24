@@ -25,7 +25,7 @@ _HS_RX = r'''(?s)@'\r?\n.*?\r?\n'@|@"\r?\n.*?\r?\n"@'''   # ref-ok: matches a ty
 QUOTED_RX = r'''"(?:[^"\\]|\\.)*"|'[^']*\''''   # one quoted shell string
 C_ARG = r'''(?:^|\s)(?:-c|-Command|/c)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')'''   # a -c / -Command / /c payload after its shell word
 # an unquoted # that may start a comment: a letter in the shell when it follows a blank that is none there, an escaped blank or a word a joined line goes on
-HASH_RX = {'Bash': r'(?<![^\S \t\n])(?<!\\[ \t])(?<![^\s;&|()<>]\\\n)#', 'PowerShell': r'(?<![\x1c-\x1f])(?<!`[^\S\r])#'}   # ref-ok: the tool's name; each shell asked 2026-12-24
+HASH_RX = {'Bash': r'(?<![^\S \t\n])(?<!\\[ \t])(?<![^ \t\n;&|()<>]\\\n)(?<!\\[ \t\n;&|()<>]\\\n)#', 'PowerShell': r'(?<![\x1c-\x1f])(?<!`[^\S\r])#'}   # ref-ok: the tool's name; each shell asked 2026-12-24
 CD_WORDS = r'cd|chdir|sl|Set-Location|pushd|Push-Location'   # the commands that change the working folder
 GUI_EXE = r'explorer|xdg-open|open|code|code-insiders|notepad|notepad\+\+|wordpad|mspaint|mmc|control|rundll32|mshta|wscript|Invoke-Item|ii'   # ref-ok: opener commands
 

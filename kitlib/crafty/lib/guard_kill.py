@@ -429,7 +429,7 @@ class _Call:
             return '""'
         text = re.sub(r'`\r?\n\s*', ' ', re.sub(r'(?i)\$(script|global|local|private):', '$', text))   # one line per command
         self.text = text = re.sub(_HS_RX, hs, text) if re.search(r'''\n['"]@''', text) else text   # none closed: nothing to scan for
-        code = re.sub(r'''(?s)"(?:[^"`]|`.)*"|'[^']*'|(?<!\S)''' + HASH_RX['PowerShell'] + r'[^\n]*', lambda m: '' if m[0][0] == '#' else m[0], text)   # ref-ok: this text's shell
+        code = re.sub(r'''(?s)`.|<#.*?#>|"(?:[^"`]|`.)*"|'[^']*'|(?<![^\s;{}()|&,])''' + HASH_RX['PowerShell'] + r'[^\n]*', lambda m: '' if m[0][0] == '#' or m[0][:2] == '<#' else m[0], text)   # ref-ok: this text's shell
         flat = re.sub(QUOTED_RX, '""', code)
         binds = {}
         for m in re.finditer(r'(?i)\$(\w+)\s*\+?=\s*([^;\n]+)|\bforeach\s*\(\s*\$(\w+)\s+in\s+([^\n{]+?)\)\s*\{', flat):
