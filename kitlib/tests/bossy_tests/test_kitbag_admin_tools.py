@@ -484,8 +484,11 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('python -X utf8 -c "import bcrypt;print(bcrypt.__version__)"', "ModuleNotFoundError: No module named 'bcrypt'")[0] == 'py-probe'
     assert [fc(c, "ModuleNotFoundError: No module named 'fitz'")[0] for c in ('python -X utf8 -c "import fitz;print(\'fitz\')" 2>&1 | tail -1', 'python -c "import fitz, a as b; from x import y; print(1)"',
                                                                                'python -c "import fitz;fitz.open(1);print(1)"', 'python -X utf8 -c "import fitz" 2>&1 | tail -1', 'cd D:/k/work/x && python -c "import fitz"', 'python -c "import fitz"; python s1.py')] == ['py-probe', 'py-probe', 'py-import', 'py-probe', 'py-import', 'py-import']   # imports + at most one print, no work/ path or script: a probe
-    assert [fc(f'wsl -- python3 -c "import fitz" 2>&1 | tail -1; python -X utf8 {s}.py', "ModuleNotFoundError: No module named 'fitz'")[0] for s in ('k/crafty/crafty', 'k/bossy/bossy', 'notcrafty')] == ['py-probe', 'py-probe', 'py-import']   # a kit program beside the probe, never another script
+    assert [fc(f'wsl -- python3 -c "import fitz" 2>&1 | tail -1; python -X utf8 {s}.py', "ModuleNotFoundError: No module named 'fitz'")[0] for s in ('k/crafty/crafty', 'D:\\k\\bossy\\bossy', 'crafty', 'notcrafty')] == ['py-probe'] * 3 + ['py-import']   # a kit program beside a wsl probe, never another script
+    assert fc('python k/bossy/bossy.py board; python -c "import fitz"', "ModuleNotFoundError: No module named 'fitz'")[0] == 'py-import'   # no wsl: the kit program itself may lack it
     assert [fc(f'python -c "import glob,json; [json.loads(l)[\'at\'] for f in glob.glob(\'{g}\') for l in open(f)]"', "KeyError: 'at'")[0] for g in ('~/.claude/projects/**/*.jsonl', 'a/*.jsonl')] == ['data-live', 'data-shape']   # session transcripts: rows of many kinds
+    assert [fc(c, "KeyError: 'at'")[0] for c in ('python k/bossy/kitbag.py shape ~/.claude/projects/x/a.jsonl', 'ls ~/.claude/projects; python k/crafty/crafty.py check',
+                                               'python -c "import json;json.load(open(\'~/.claude/projects/s/a.json\'))[\'at\']"')] == ['data-shape'] * 3   # a kit crash or one literal file stays open
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js
     log = tmp_path / 'faults.jsonl'   # records scanned before py-probe widened: relabelled on read
