@@ -251,8 +251,11 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     assert 0 < len(reads) <= 20   # the store's names are read per grep, not per file (3.5 s)
     assert run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', timeout=600000)['set'] == {'timeout': 120000}   # past it the command moves to the background
     assert run(f'python -X utf8 {kit}/kitlib/crafty/crafty.py pipes -Mrs a!1', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
-    for c in ('make x', 'python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', 'npm run deploy', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st'):
-        assert 'base-tool' in run(c, timeout=600000), c   # not a known kit check: never started by a rewrite
+    for c in ('python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st', 'make x; sleep 300', 'cat big.txt; make x'):
+        assert 'base-tool' in run(c, timeout=600000), c   # every other rule judges it as before
+    for c in ('make x', 'python x.py > o.txt'):   # any call's too long wait is lowered (agents sent 26 of them again, 2026-12-24)
+        assert run(c, timeout=600000)['set'] == {'timeout': 120000} and 'base-tool timeout' in run(c, 'default', timeout=600000), c
+    assert run('timeout 500 make x', timeout=600000)['set'] == {'timeout': 120000} and not run('timeout 500 make x', timeout=60000)   # lowered, never raised
     assert 'base-tool timeout' in run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', 'default', timeout=600000)
 
 

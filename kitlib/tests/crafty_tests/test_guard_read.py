@@ -180,7 +180,7 @@ def test_private_files_by_role_and_tool(who, reads, tmp_path, monkeypatch):
                 return json.loads(out)['hookSpecificOutput']['updatedInput'] if out else ti
             if tool == 'Bash':
                 return gl.check_secrets({'raw': ti['command'], 'config': {}, 'hook': j}) or 'runs'
-            g = guard._Guard(j)
+            g = guard._Guard(j, True)
             monkeypatch.setattr(g, 'write_place_why', lambda *a, **k: None)
             monkeypatch.setattr(guard, 'deny_hook', lambda h, tool, why, raw: why)
             return g.check_edits() or 'runs'
@@ -691,7 +691,7 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
     monkeypatch.setattr(importlib.import_module('crafty.lib.guard_rules'), 'write_log', lambda *a, **k: logged.append(a))
 
     def why(cmd):
-        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': ''})
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': ''}, True)
         g.raw, g.cmd, g.here, g.conf = cmd, gd.strip_data(cmd), '', types.SimpleNamespace(tracker_type='none', tracker_tag='')
         g.host_clis, g.hc_exe, g.hc_noun = [{'exe': 'glab', 'noun': 'mr'}], 'glab', 'mr'
         out = ''

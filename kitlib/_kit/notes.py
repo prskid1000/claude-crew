@@ -635,19 +635,19 @@ def inject_path(file, who, agent_type='', kit=None, session_cap=SESSION_CAP):
     return _told(f'for {osp.basename(p)}', got)
 
 
-def inject_cue(text, who, agent_type='', kit=None, task=False, call=''):
+def inject_cue(text, who, agent_type='', kit=None, task=False, call='', runs=''):
     """(the notes whose cue <text> matches, once per agent; True when one of them must be read before the command runs).
-    task: <text> is a prompt or a call's input and output (`task:` cues); else a shell command; call: its tool call id."""
-    raw = text
+    task: <text> is a prompt or a call's input and output (`task:` cues); else a shell command, runs: it without the text it only stores (a ! cue there, or before --help, refuses nothing); call: its tool call id."""
+    raw, runs = text, runs or text
     if not task:   # one spelling: `git -C <dir> <verb>` and a quoted script path match like the plain form
-        text = re.sub(r'\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s+(?:"[^"]*"|\'[^\']*\'|\S+)|--no-pager|--git-dir=\S+|--work-tree=\S+))*(?=\s)', 'git', re.sub(r'\.py["\']', '.py', text))
+        text, runs = (re.sub(r'\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s+(?:"[^"]*"|\'[^\']*\'|\S+)|--no-pager|--git-dir=\S+|--work-tree=\S+))*(?=\s)', 'git', re.sub(r'\.py["\']', '.py', x)) for x in (text, runs))
     hits, hard = [], set()
     for e in index(kit).get('cue') or []:
         for c in e['cues']:
             pre, rx = CUE.match(c).groups()
             if (pre == 'task:') == task and re.search(rx, text, re.I):
                 hits += [e] if e not in hits else []
-                hard |= {e['id']} if pre == '!' else set()
+                hard |= {e['id']} if pre == '!' and any(not re.match(r'\s+(--help|-h)(?=\s*(?:[;&|\r\n]|$))', runs[m.end():]) for m in re.finditer(rx, runs, re.I)) else set()
     if not hits or not who:
         return '', False
     seen, used = _seen(who, kit)

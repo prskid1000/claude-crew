@@ -529,7 +529,7 @@ def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch
 
     def run(cmd, agent, call=''):
         who = {'agent_id': agent, 'agent_type': 'devy'} if agent else {}   # none: the main session
-        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': str(tmp_path), 'session_id': 's6', 'tool_use_id': call or f't{next(n)}', **who})
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': str(tmp_path), 'session_id': 's6', 'tool_use_id': call or f't{next(n)}', **who}, True)
         g.run_adapters = lambda: []
         g.check_push = lambda: None
         try:
@@ -570,6 +570,9 @@ def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch
     for i, cmd in enumerate(('git push mirror origin/main:main && git push origin HEAD', 'git push origin HEAD\ngit push mirror origin/main:main',
                              'git push origin origin/kit/x:main', 'git push mirror origin/main:main HEAD:x', 'git push mirror HEAD:main origin/main:x')):
         assert notes.inject_cue(cmd, f's11{i}-main')[1], cmd   # own commits go too
+    for i, (cmd, refused) in enumerate((("python x/kitbag.py state todo done t.md A 'why mycli env update stays'", False), ('mycli env update --help', False), ('mycli env update -h 127.0.0.1 a', True), ("bash -c 'mycli env update z'", True), ('mycli env update --help; mycli env update c', True),
+                                        ("python x/crafty.py gate -Cmd 'mycli env update z'", True), ("eval python x/kitbag.py state todo done t.md A 'b; mycli env update z'", True))):
+        assert ('"deny"' in run(cmd, f'q{i}')) is refused, cmd   # a cue in stored text or before --help shows its note, no refusal
     early = run('mycli env list', 'b')
     assert '[hard]' in early and '"deny"' not in early, early   # shown by an earlier command: no refusal later
     assert run('mycli env update a', 'b') == ''
