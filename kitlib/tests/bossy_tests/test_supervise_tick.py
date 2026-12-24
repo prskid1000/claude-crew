@@ -398,6 +398,7 @@ def _family():
 def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
     monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': tx, 'coordinator': False, 'live': True})
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
+    monkeypatch.setattr(shells, '_marked', lambda pid: False)
     sent, gb = [], 2 ** 30
     big = [(31, 'python.exe', 49 * gb, 's'), (21, 'python.exe', 5 * gb, 's'), (22, 'python.exe', 6 * gb, 's'), (23, 'python.exe', 9 * gb, 's'), (24, 'java.exe', 9 * gb, 's'), (11, 'node.exe', 9 * gb, 's'), (40, 'python.exe', 9 * gb, 's')]
     hits = {p: {'file': f, 'cmd': c, 'at': _family()[0]['created'].isoformat(), 'shared': f == 'b2'} for p, f, c in (
@@ -423,6 +424,7 @@ CASES = [   # what runs (started 300 s ago, or as given), when A's call came (s 
      (301, 'python -c "x = \\"abc\\"; import loop_module_all"'), None, 'a', True),
     ('its agent left', [(12, 1, 'bash.exe', f"bash -c eval '{GONE}'"), (500, 12, 'python.exe', GONE)], (301, GONE), None, 'a', False),
     ('an orphan with its code from stdin', [(500, 900, 'python.exe', 'python -')], (301, 'python - <<PY'), None, '', False),
+    ('under timeout in a loop, its path in a variable', ORPHAN, (301, 'F=D:/w; for i in 1; do timeout 600 python $F/loop.py --all; done'), None, '', False),
     ('under timeout, long after the call', [(12, 1, 'bash.exe', "bash -c eval 'timeout 600 python \"D:/w/loop.py\" --out \"D:/w/o.txt\"'", 300), (490, 900, 'timeout.exe', 'timeout.exe 600 python D:/w/loop.py --out D:/w/o.txt', 100),
                                             (500, 490, 'python.exe', 'python D:/w/loop.py --out D:/w/o.txt', 100)], (301, 'timeout 600 python "D:/w/loop.py" --out "D:/w/o.txt"'), None, 'a', False),
     ('under a nested shell', [(12, 1, 'bash.exe', "bash -c eval 'bash -c \"python D:/w/loop.py --all\"'"), (490, 900, 'bash.exe', 'bash.exe -c "python D:/w/loop.py --all"'), (500, 490, 'python.exe', 'python D:/w/loop.py --all')],
@@ -452,6 +454,7 @@ def test_a_line_names_the_agent_whose_call_ran_it(kit_env, monkeypatch, tmp_path
     monkeypatch.setattr(shells, '_transcript_root', lambda kind: {'dir': str(tmp_path), 'filter': '*.jsonl'})
     monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': osp.basename(tx)[0], 'coordinator': False, 'live': mine[1] != GONE})
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
+    monkeypatch.setattr(shells, '_marked', lambda pid: '$F' in mine[1] or '<<' in mine[1])
     work = str(sr.paths.kit_path('agents')).replace(os.sep, '/')
     procs = [dict(zip(('pid', 'ppid', 'name', 'cmd', 'created'), (*r[:3], r[3].replace('{work}', work), ago(s)))) for r, s in [((1, 0, 'claude.exe', 'claude'), 9999), *((r, (*r, 300)[4]) for r in rows)]]
     lines = shells.name_big([(500, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=procs, send=lambda *a: None)
@@ -475,6 +478,13 @@ def test_two_open_windows_leave_the_coordinators_process_in_doubt(kit_env, monke
 def test_a_long_text_with_braces_is_read_at_once(body):
     t = time.perf_counter()
     assert shells._own_text(f"bash -c eval '{body}'") == body and time.perf_counter() - t < 1   # was: twice the time per line
+
+
+def test_the_agent_mark_is_read_from_the_process(monkeypatch):
+    import psutil, types
+    envs = {7: {'CLAUDECODE': '1'}, 8: {'PATH': 'x'}}   # 9 has ended
+    monkeypatch.setattr(psutil, 'Process', lambda pid: types.SimpleNamespace(environ=lambda: envs[pid]))
+    assert [shells._marked(pid) for pid in (7, 8, 9)] == [True, False, False]
 
 
 def test_started_by_reads_the_shell_or_the_orphans_own_arguments(kit_env, monkeypatch):

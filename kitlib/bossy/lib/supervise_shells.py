@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-564 memory"""
+Sections: L20-439 shells · L442-573 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -518,6 +518,15 @@ def _cwd(pid):
         return ''
 
 
+def _marked(pid):
+    """True when an agent CLI's shell started it: the CLI's mark stays in the environment where the parent link is cut."""
+    try:
+        import psutil
+        return bool(psutil.Process(pid).environ().get('CLAUDECODE'))
+    except Exception:   # no psutil, ended, or no access
+        return False
+
+
 def name_big(big, limit_gb, procs=None, hits=None, send=None):
     """One line per agent (its proven processes and those in doubt apart) on big [(pid, name, private bytes, start)], to it and the
     coordinator; each process once (cache/mem-named.json). No agent's process: no line. Ends nothing."""
@@ -543,7 +552,7 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
             who, sure = o['name'], below and bool(one if o['coordinator'] else o.get('live'))   # one that left ends nothing
         elif folder:   # its shell ended: the work folder it runs from
             who, sure = folder[1], False
-        elif ran or own or (below and SHELL.match(chain[-1]['name'])) or (not below and re.search(r'(?:^|\s)-$', _args(chain[-1]))):   # code from stdin: nothing to search for
+        elif ran or own or (below and SHELL.match(chain[-1]['name'])) or (not below and _marked(pid)):   # a path in a variable, a loop, code from stdin: no text to search for
             who, sure = '', False
         else:
             continue
