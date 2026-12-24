@@ -594,7 +594,7 @@ class CovPlugin:
 
 def cov_dump(d, seg, area, name, seen):
     """One check's hits: py-w<pid>.tsv "<seg> <path> <function>" and seg-w<pid>.tsv "<seg> <area> <name>" (the junit name: the history's check id)."""
-    name, seen = re.sub(r'[\t\r\n]+', ' ', name), list(seen)   # a copy: the loop's own code still adds hits
+    name, seen = re.sub(r'[\t\r\n]+', ' ', name), [(osp.normpath(f), n) for f, n in list(seen)]   # a copy: the loop's own code still adds hits; kitlib/tests/../_kit is no test code
     with contextlib.suppress(OSError):
         with open(osp.join(d, f'py-w{os.getpid()}.tsv'), 'a', encoding='utf-8') as fh:
             fh.writelines(f'{seg}\t{f}\t{n}\n' for f, n in seen if KIT_CODE.search(f) and 'site-packages' not in f)   # pytest and stdlib: ~1,000 lines per check

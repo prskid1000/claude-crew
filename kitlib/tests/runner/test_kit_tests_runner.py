@@ -112,18 +112,24 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kit
     assert clean_env(str(tmp_path / 'h'))['KIT_COV_SEG'] == cp.seg   # a child kitbag.py's hits count for this check
     cp.seen.update({(str(tmp_path / 'copy' / 'kitlib' / 'bossy' / 'a.py'), 'f'), (str(tmp_path / 'py' / 'json' / 'x.py'), 'g'),
                     (str(tmp_path / 'copy' / 'kitlib' / 'tests' / 'core' / 'test_a_area.py'), 't')})
+    from _kit import proc
+    cp.seen.add((proc.git.__code__.co_filename, 'git'))   # as this test process loaded it: pytest.ini's path goes over kitlib/tests/..
     cp.pytest_runtest_logfinish(nid, None)
-    assert [ln.split('\t')[2] for ln in Path(raw, f'py-w{os.getpid()}.tsv').read_text(encoding='utf-8').splitlines()] == ['f']   # stdlib and test code: not written
+    assert sorted(ln.split('\t')[2] for ln in Path(raw, f'py-w{os.getpid()}.tsv').read_text(encoding='utf-8').splitlines()) == ['f', 'git']   # stdlib and test code: not written
     ktb = kitbag.plugin('tests')
     mp = tmp_path / 'map.json'
-    mp.write_text(json.dumps({'units': ['kitlib/gone.py#F', 'kitlib/bossy/a.py#old'], 'tests': {'o1': [0], 'o2': [1], 'o3': []},
-                              'area': {'o1': 'old', 'o2': 'b', 'o3': 'b'}, 'names': {}}), encoding='utf-8')
+    old = {'v': ktb.MAP_V, 'units': ['kitlib/gone.py#F', 'kitlib/bossy/a.py#old'], 'tests': {'o1': [0], 'o2': [1], 'o3': []}, 'area': {'o1': 'old', 'o2': 'b', 'o3': 'b'}, 'names': {}}
+    mp.write_text(json.dumps(old), encoding='utf-8')
     monkeypatch.setattr(ktb, 'map_path', lambda project='kit', kit=None: str(mp))
     monkeypatch.setattr(ktb, 'policy', lambda project='kit', kit=None: {'on': True, 'coverage': ['python']})
-    monkeypatch.setattr(ktb, 'kit_files', lambda kit: ['kitlib/bossy/a.py'])   # no git: a temp folder inside a repo lists nothing
+    monkeypatch.setattr(ktb, 'kit_files', lambda kit: ['kitlib/bossy/a.py', 'kitlib/_kit/proc.py'])   # no git: a temp folder inside a repo lists nothing
     m = ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())
     new = ktb.check_id('a-area', 'test_x[p]')
-    assert sorted(m['tests']) == sorted([new, 'o2', 'o3']) and [m['units'][u] for u in m['tests'][new]] == ['kitlib/bossy/a.py#f']   # o1: its code is gone
+    assert sorted(m['tests']) == sorted([new, 'o2', 'o3']) and sorted(m['units'][u] for u in m['tests'][new]) == ['kitlib/_kit/proc.py#git', 'kitlib/bossy/a.py#f']   # o1: its code is gone
+    assert ktb.load_map('kit', str(kit))
+    ktb._MAP.clear()
+    mp.write_text(json.dumps({**old, 'v': 1}), encoding='utf-8')   # its runs lost hits: it decides no pick, and the next map takes no row of it
+    assert ktb.load_map('kit', str(kit)) is None and sorted(ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())['tests']) == [new]
 
 
 def test_pick_over_cap_runs_in_area_chunks(kt, tmp_path, monkeypatch):

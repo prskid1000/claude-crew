@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-582 receipt · L585-788 coverage
+Sections: L21-140 impact · L142-580 receipt · L583-786 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -481,8 +481,8 @@ def innermost(nodes, hold):
     return min(hold, key=lambda n: nodes[n][6] - nodes[n][3])
 
 def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
-    """([area], [why line]) to run for one changed file: change_areas plus the file's own areas (own_areas) on every path; more own
-    areas than kitTests.maxAreas (paths.py): change_areas narrows them. A code file only the graph ties to a test: a NO OWN AREA line."""
+    """([area], [why line]) to run for one changed file: change_areas plus the file's own areas (own_areas) on every path, over
+    kitTests.maxAreas too (_kit/proc.py). A code file only the graph ties to a test: a NO OWN AREA line."""
     got, why = change_areas(kit, data, texts, path, mb, r, stable, cover)
     if AREA_RX.match(path) and path in texts and LIST_AREA in area_texts(texts) and LIST_AREA not in got and git(kit, 'cat-file', '-e', f'{mb}:{path}')[0]:
         got, why = sorted({*got, LIST_AREA}), why + [f'{path}: a new test file: {LIST_AREA} checks that a set lists its area']
@@ -491,8 +491,6 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
     own = own_areas(texts, path)
     if not own and got:
         why = why + [f'NO OWN AREA {path}: no test is named after it, loads it or names it; only its callers\' areas run: {fmt.names(got)}']
-    if len(own) > int(kit_param('kitTests.maxAreas')) and not topic_areas(texts, path):
-        return got, why + [f'NO OWN AREA {path}: no test is named after it, {len(own)} load or name it (over kitTests.maxAreas): only those of its changed parts run']
     if not set(own) - set(got):
         return got, why
     return sorted({*got, *own}), why + [f'{path}: own area(s): {",".join(own)}']

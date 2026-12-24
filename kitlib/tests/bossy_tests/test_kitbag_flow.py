@@ -1,6 +1,8 @@
 """kitbag flow (bossy/kitbag_flow.py, kitbag_impact.py): the impact pick (edited lines of a moved file, the shared prelude, hub names),
 pure renames, the linked model's issue codes, impact(), the split plugins' re-exports.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-flow. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os.path as osp
+
 import pytest
 
 from conftest import SRC
@@ -77,6 +79,16 @@ def test_a_changed_file_brings_its_own_areas_on_every_path(monkeypatch, kitbag):
     areas, why = pick('kitlib/_kit/lone.py', ['p'])
     line = next(w for w in why if w.startswith('NO OWN AREA kitlib/_kit/lone.py'))
     assert areas == ['p'] and line.endswith(': p') and fl.WHY_ACT.match(line) and not any('NO OWN AREA' in w for w in pick(own, ['p'])[1])
+
+
+def test_a_shared_file_picks_every_area_that_loads_it(monkeypatch, kitbag):
+    """More areas load it than kitTests.maxAreas: they were left out, and a fault in run_exe or write_log (planted 2026-12-24) kept its pick green."""
+    im, tests = kitbag.plugin('impact'), kitbag.plugin('tests')
+    monkeypatch.setattr(im, 'pointer_edit', lambda *a: None), monkeypatch.setattr(im, 'hunk_lines', lambda *a: [])
+    texts = {f: im.read(osp.join(SRC, f)) for f in tests.kit_files(SRC) if f.startswith(('kitlib/_kit/', 'kitlib/tests/'))}
+    for f, red in (('kitlib/_kit/proc.py', {'tracker', 'clock-fmt-locks', 'host', 'work'}), ('kitlib/_kit/log.py', {'deploys'})):
+        got = im.pick_areas(SRC, {'nodes': [], 'files': [{'id': f}], 'edges': []}, texts, f, 'HEAD', {'areas': []}, stable=set())[0]
+        assert red <= set(got) and len(im.own_areas(texts, f)) > int(im.kit_param('kitTests.maxAreas')), (f, red - set(got))
 
 
 def test_a_new_test_file_picks_the_area_list_check_too(kitbag):
