@@ -315,10 +315,10 @@ class _Lex:
                 self.inner(s[i + 1:j])
                 put('$_')
                 i = j + 1
-            elif ch.isspace() or ch in ';|&<>()':
+            elif ch in ' \t\r\n;|&<>()':
                 break
-            else:
-                put(ch)
+            else:   # an odd blank is a letter to bash, never a blank to the rules
+                put('_' if ch.isspace() else ch, ch)
                 i += 1
         if i == at and i < n and s[i] not in ')\n':   # an operator where a word must stand
             raise _Lost

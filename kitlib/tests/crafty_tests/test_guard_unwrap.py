@@ -64,7 +64,7 @@ def test_every_wrapper_hands_out_its_command(lines):
 
 def test_values_folders_and_writes_reach_the_line(lines):
     for c, want in (('for f in a D:/w/x; do rm "$f"; done', 'rm "D:/w/x"'), ('f() { rm "$1"; }; f D:/w/x', 'rm "D:/w/x"'), ('f() { rm "$@"; }; f a D:/w/x', 'rm a D:/w/x'), ("bash -c 'rm $1' _ x", 'rm x'), ('date ->D:/w/x', 'date - > D:/w/x'), ('date >&x.py', 'date > x.py'),
-                    ('date &>x.py', 'date > x.py'), ('for f in a; do date; done > x.py', ': > x.py'), ('(cd a; ls); rm x', 'cd "D:/w"'), ('ls | xargs -I% cp % %.b', 'ls | cp $_ $_.b'), ('coproc X { rm x; }', 'rm x'), ('env A=1 rm x', 'A=1 ;'), ('for f in a; do cat < x | wc -l; done', 'cat < x | wc -l'), ('for c in "rm x"; do bash -c "$c"; done', 'rm x')):
+                    ('date &>x.py', 'date > x.py'), ('for f in a; do date; done > x.py', ': > x.py'), ('(cd a; ls); rm x', 'cd "D:/w"'), ('ls | xargs -I% cp % %.b', 'ls | cp $_ $_.b'), ('coproc X { rm x; }', 'rm x'), ('if a; then git\u00a0push b; fi', 'git_push b'), ('env A=1 rm x', 'A=1 ;'), ('for f in a; do cat < x | wc -l; done', 'cat < x | wc -l'), ('for c in "rm x"; do bash -c "$c"; done', 'rm x')):
         assert want in lines(c).split('\n'), c
     assert lines('f() { rm x; }; cd b; f').split('\n') == ['cd b', 'f', 'rm x']   # judged where it is called
     assert lines('trap "rm x" EXIT; cd b').split('\n') == ['cd b', 'rm x']   # and a trap where the call ends
@@ -127,6 +127,12 @@ def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
         assert run(cmd), cmd
         for t in ('for f in a; do {}; done', 'if true; then {{ {}; }}; fi', 'f() {{ {}; }}; f', 'f() ( {} ); f', 'C="{}"; eval "$C"', 'bash -c "{}"', 'bash -c \'eval "{}"\''):
             assert run(t.format(cmd)), t.format(cmd)
+        for b in '\u00a0\v\u3000':   # a letter to bash wherever it stands
+            assert run(f'if true; then {cmd}; fi; echo a{b}b') and run(f'X=$(echo {b}# ; {cmd}\n)') and run(f'bash -c "{cmd}"; $(echo {b}# )\n)'), (cmd, ascii(b))   # the last: its first line runs
+    for n, bad in ((20000, True), (90, False)):   # 20,000: 360 s, each rule read the run from each of its lines
+        for b in ('\r', '\n', '\r\n', '\n '):
+            t = time.process_time()
+            assert bool(run('echo a' + b * n + 'b')) is bad and time.process_time() - t < 3, (n, ascii(b))
     for c in ('for f in a b; do cp $f out/; done', 'bash -c "npm run lint > o.txt 2>&1"', 'eval "$(ssh-agent)"', 'if [ -f a ]; then rm a; fi', 'x() { rm -rf build; }; x', 'for f in a; do sleep 9 & P=$!; kill $P; done', 'X=$(case "$(uname -s)" in Linux*) echo a;; esac); rm a.txt', 'X=$(cat <<\\EOF\nit is (\nEOF\n); rm a.txt', 'X=$(echo case a in b); rm a.txt', 'X=$(echo $(( (n<<2) ))); rm a.txt',
               'while read -r l; do echo "$l"; done < a.txt'):
         assert not run(c), c
@@ -218,4 +224,6 @@ def test_a_name_in_a_for_list_opens_no_file(monkeypatch):
         assert opens(c), c
     for c in ('for f in a \\\nb/X.md\ndo-x', 'echo x | pwsh -c -; for f in a \\\nb/X.md\ndo :; done'):   # no plain list: read word by word   ref-ok: guard input
         assert opens(c), c
+    for c in ('while {}; do :; done', 'until {}; do :; done', 'if {}; then :; fi', 'while ! {}; do :; done', 'if a; then :; elif ! {}; then :; fi'):   # a condition runs its file
+        assert opens(c.format('b/X.md')) and opens(c.format('X.md')) and opens(c.format('x.py')) and not opens(c.format('grep a b/X.md')), c
     assert opens(f'x.py; for f in a \\\n b/x.py{do}') == f'python -X utf8 x.py; for f in a \\\n b/x.py{do}'   # the list stays as typed
