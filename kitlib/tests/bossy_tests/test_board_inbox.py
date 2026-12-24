@@ -163,7 +163,7 @@ def test_wake_loop_prints_each_event_and_no_empty_round(kit_env, monkeypatch, ca
 
 def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once
     import json, re
-    from bossy.lib.wake import stop_verdict, H1, H2, H3
+    from bossy.lib.wake import stop_verdict, H1, H2, H3, HELD
     shell = {'type': 'shell', 'status': 'running', 'command': 'python bossy.py wake wait -MaxMinutes 55'}
     live = [{'agent': 'devy-1'}]
     assert stop_verdict({'background_tasks': []}, 'stop', live=live, holder='') == H1
@@ -205,10 +205,10 @@ def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait
     assert stop_verdict({'last_assistant_message': 'waiting for revy', 'background_tasks': []}, 'subagent') == H2
     assert stop_verdict({'last_assistant_message': 'Done: 2 MRs merged; nothing is waiting.', 'background_tasks': []}, 'subagent') == ''
     on = {**mine, 'stop_hook_active': True, 'background_tasks': [me]}   # active after a hold's end: H2 still speaks, once
-    assert stop_verdict(on, 'subagent') == H2
-    with open(tr, 'a', encoding='utf-8') as fh:
-        fh.write(json.dumps({'content': H2}) + '\n')
-    assert stop_verdict(on, 'subagent') == ''
+    for why, then in ((HELD, H2), (H2, '')):
+        with open(tr, 'a', encoding='utf-8') as fh:
+            fh.write(json.dumps({'content': f'Stop hook feedback:\n{why}'}) + '\n' + '{"content":"work"}\n' * 3000)
+        assert stop_verdict(on, 'subagent') == then
     for done in ('Done: 3 files fixed.', '{"verdict": "changes", "summary": "a Monitor finding; the land train is waiting"}',
                  'Reviewed: the Monitor rule and the waiting agents are fine.'):   # final reports: never a wait
         assert stop_verdict({'last_assistant_message': done, 'background_tasks': []}, 'subagent') == ''
@@ -216,9 +216,12 @@ def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait
 
 @pytest.mark.parametrize('late, last, agent, out', [
     ('end', 'The tests run; their exit wakes me.', 'kitty', 'b1'),   # its task ends while it is held: it goes on, no notice
-    ('early', 'The tests run.', 'kitty', 'b1'),                      # ended just before the hook read the file
+    ('early', 'The tests run.', 'kitty', 'b1'),                      # unread: ended while it wrote its last text
+    ('second', 'The tests run.', 'kitty', 'b2'),                     # the same, a task the hook's input no longer lists
+    ('wrote', 'The tests run.', 'kitty', ''),                        # an unread message
     ('other', 'The tests run.', 'kitty', ''),                        # another agent's task and message: held to the end
     ('message', 'The tests run.', 'kitty', ''),                      # a message to it: it stops at once and is resumed with it
+    ('stop', 'The tests run.', 'kitty', ''),
     ('end', '{"verdict": "ok"}', 'kitty', None),                     # a final report, a step runner, a type that is no crew agent: never held
     ('end', 'The tests run.', 'steppy', None),
     ('end', 'The tests run.', 'general-purpose', None)])
@@ -231,19 +234,21 @@ def test_a_crew_agent_is_held_while_its_own_task_runs(tmp_path, monkeypatch, lat
     end = lambda t, s=1: {'type': 'queue-operation', 'operation': 'enqueue', 'timestamp': at(s), 'content': f'<task-notification>\n<task-id>{t}</task-id>'}
     send = lambda a, s=1: {'type': 'assistant', 'timestamp': at(s), 'message': {'content': [{'type': 'tool_use', 'name': 'SendMessage', 'input': {'to': a, 'message': 'x'}}]}}
     add = lambda *rows: main.open('a', encoding='utf-8').write(''.join(json.dumps(r, separators=(',', ':')) + '\n' for r in rows))
-    tr.write_text('{"toolUseResult":{"backgroundTaskId":"b1"}}\n', encoding='utf-8')
-    add(send('a1', -60), end('b1', -60), *([end('b1', -2)] if late == 'early' else []))   # an old message or Monitor event ends no hold
+    tr.write_text(''.join(f'{{"type":"user","toolUseResult":{{"backgroundTaskId":"{b}"}},"timestamp":"{at(-20)}"}}\n' for b in ('b1', 'b2')), encoding='utf-8')
+    unread = {'early': [end('b1', -9)], 'second': [end('b2', -9)], 'wrote': [send('a1', -9)]}.get(late, [])
+    add(send('a1', -60), end('b1', -21), *unread)   # a message or Monitor event it has read ends no hold
 
     def wait_change(ready, dirs, seconds, *a, **k):
         seen.append(ready())
         if not seen[-1]:
-            add(*{'end': [end('b1')], 'other': [end('b9'), send('a9')], 'message': [send('a1')]}[late])
+            add(*{'end': [end('b1')], 'other': [end('b9'), send('a9')], 'message': [send('a1')],
+                  'stop': [{'type': 'assistant', 'timestamp': at(1), 'message': {'content': [{'type': 'tool_use', 'name': 'TaskStop', 'input': {'task_id': 'a1'}}]}}]}[late])
             seen.append(ready())
     monkeypatch.setattr(os_, 'wait_change', wait_change)
     why = wake.hold({'agent_id': 'a1', 'agent_type': agent, 'transcript_path': str(main), 'agent_transcript_path': str(tr), 'last_assistant_message': last,
                      'background_tasks': [{'id': 'b1', 'type': 'shell', 'status': 'running', 'description': 'tests'}, {'id': 'b9', 'type': 'shell', 'status': 'running'}]})
     assert (out in why and why.startswith(wake.HELD)) if out else why == ''
-    assert seen == ([] if out is None else [True] if late == 'early' else [False, late != 'other'])
+    assert seen == ([] if out is None else [True] if unread else [False, late != 'other'])
 
 
 @pytest.mark.smoke

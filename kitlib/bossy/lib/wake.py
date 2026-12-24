@@ -8,11 +8,11 @@ A relay is due -GraceSec after its row, the reader's own row at once. A `progres
 Only the coordinator's wait relays other agents' rows; an agent's wait (-Agent <you>) returns its own.
 stop-wait -Event subagent first holds a crew agent's stop, up to HOLD_SEC, while background work of its own runs: a task's end sends the agent on, a message to it
 or the time lets it stop. So a short wait sends the coordinator no 'waiting' notice. Its final JSON report is never held.
-stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs (shell or Monitor); H2 a
+stop-wait blocks a stop once (stop_hook_active ends it; a subagent's not when the last block was a hold's end): H1 the main session while board agents are live and no `wake wait` runs (shell or Monitor); H2 a
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun; -Loop: 0).
 
-Sections: L24-141 wait · L144-256 stop-wait"""
+Sections: L24-141 wait · L144-257 stop-wait"""
 import contextlib, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -155,6 +155,7 @@ HELD = 'your background task reported or ended:'
 OWN_ID = re.compile(r'(?:"(?:backgroundTaskId|taskId|agentId)"\s*:\s*"|"content"\s*:\s*"Command [^"\\]{0,90}?\bID: )([\w-]+)')
 
 
+LAST_IN = re.compile(r'"type":"(?:user|attachment)".*?"timestamp":"([^"]+)"')   # a row the agent got: its time
 HOLD_SEC = 590   # settings.json gives the SubagentStop hook 620 s
 
 
@@ -180,18 +181,17 @@ def _final(j):
 
 
 def hold(j, seconds=HOLD_SEC):
-    """A crew agent stops while its own work runs: wait here -> the block reason once a task ended, '' for a message to it, the time, or nothing to wait for.
+    """A crew agent stops while its own work runs: wait here -> the block reason once a task ended, '' for a message or a TaskStop to it, the time, or nothing to wait for.
     The session's transcript says both: Claude Code queues each task's end there, a SendMessage names the agent's id."""
     main, me, ag = j.get('transcript_path'), str(j.get('agent_type') or ''), str(j.get('agent_id') or '')
     tr = str(j.get('agent_transcript_path') or '').replace('\\', '/')
     if _final(j) or '/workflows/' in tr or not (main and ag and re.fullmatch(r'[\w-]+', me) and osp.isfile(osp.join(paths.KIT_DIR, 'agents', me + '.md'))):
         return ''
     run, tx = _own_run(j)
-    ids = {str(t.get('id')) for t in run}
-    if tx is None or not ids or not osp.isfile(main):
+    if tx is None or not run or not osp.isfile(main):
         return ''
-    at, got = max(0, osp.getsize(main) - 2 ** 20), {}
-    since = time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 5))   # a task that ended while this hook started; an older event was read
+    at, got, mine = max(0, osp.getsize(main) - 2 ** 20), {}, set(OWN_ID.findall(tx)) - {ag}   # mine: an ended one is not in run, its notice may be unread
+    since = (LAST_IN.findall(tx) or [time.strftime('%Y-%m-%dT%H:%M:%S', time.gmtime(time.time() - 5))])[-1]   # events up to the last row it got are read
 
     def ready():
         nonlocal at
@@ -201,18 +201,18 @@ def hold(j, seconds=HOLD_SEC):
         cut = data.rfind(b'\n') + 1
         at += cut
         for ln in data[:cut].decode('utf-8', 'replace').splitlines():
-            if not (when := re.search(r'"timestamp":"([^"]+)"', ln)) or when[1] < since:
+            if not (when := re.search(r'"timestamp":"([^"]+)"', ln)) or when[1] <= since:
                 continue
-            if '"queue-operation"' in ln and '"enqueue"' in ln and (hit := ids & set(re.findall(r'<task-id>([\w-]+)</task-id>', ln))):
+            if '"queue-operation"' in ln and '"enqueue"' in ln and (hit := mine & set(re.findall(r'<task-id>([\w-]+)</task-id>', ln))):
                 got['end'] = hit.pop()
-            elif '"name":"SendMessage"' in ln and f'"to":"{ag}"' in ln:
+            elif ('"name":"SendMessage"' in ln and f'"to":"{ag}"' in ln) or ('"name":"TaskStop"' in ln and f'"task_id":"{ag}"' in ln):
                 got['msg'] = True
         return bool(got)
     from _kit.os_ import wait_change
     wait_change(ready, [osp.dirname(main)], seconds, 2, backstop=10, names=False, min_gap=1)
     if 'msg' in got or 'end' not in got:
         return ''
-    t = next(t for t in run if str(t.get('id')) == got['end'])
+    t = next((t for t in run if str(t.get('id')) == got['end']), {})
     return f"{HELD} {got['end']} ({str(t.get('description') or t.get('command') or t.get('agent_type') or '')[:80]}): read its result and go on"
 
 
@@ -230,7 +230,8 @@ def stop_verdict(j, event, live=None, holder=None):
             why = H3   # only spawned agents (revy) run: no shell to wake it
         elif not run and not _final(j) and WAIT_SAID.search(m[-300:]):
             why = H2
-        told = j.get('stop_hook_active') and (tx is None or why[:40] in tx[-30000:])   # active after a hold's end too: that said nothing of this
+        at = lambda s: (tx or '').rfind('Stop hook feedback:\\n' + s[:40])
+        told = j.get('stop_hook_active') and at(HELD) <= max(at(H2), at(H3))   # active after a hold's end too: that said nothing of this
         return '' if told else why
     run = _running(j)
     if j.get('agent_type') or os.environ.get('CLAUDE_CODE_ENTRYPOINT', 'cli').startswith('sdk') or any('wake wait' in str(t.get('command') or '') for t in run):
