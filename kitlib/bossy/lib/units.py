@@ -141,7 +141,7 @@ def replaced(session=''):
         r = next(reversed(ctx_hook.GONE), {})
         if r and its and named.get('status') not in (None, 'left'):
             return '', f'the board has no transcript for {session}: run board beat -Session {session} once'
-    if not r and its and named.get('unit') and named.get('takenOverBy'):
+    if not r and its and named.get('unit') and named.get('takenOverBy') and not (tx and ctx_hook._heir(named, tx, paths.kit_path('board'))[1]):   # not by its own later join
         r = named
     if not r:
         return '', '' if tx or named or not os.environ.get('CLAUDE_CODE_SESSION_ID') else f"not known which agent runs this, so not checked that its work was taken over: {f'this board has no session {session}' if session else 'pass -Session <your SESSION>'}"
