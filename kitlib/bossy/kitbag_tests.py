@@ -236,7 +236,7 @@ def kit_files(kit):
     rc, out, _ = git(kit, 'ls-files', timeout=kit_param('flow.gitTimeoutSec'))
     if not rc:
         return [x for x in out.split('\n') if x]
-    return [osp.relpath(osp.join(r, f), kit).replace('\\', '/') for r, ds, fs in os.walk(kit)
+    return [osp.normpath(osp.join(osp.relpath(r, kit), f)).replace('\\', '/') for r, ds, fs in os.walk(kit)
             for f in fs if not re.search(r'(^|[\\/])(\.git|\.runtime|\.state|node_modules)([\\/]|$)', osp.relpath(r, kit))]
 
 def keep_reasons(kit, texts=None):

@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-939 load · L941-1136 lint ·
-  L1138-1617 lint areas · L1619-1647 report · L1649-1942 lint command · L1944-2074 audit · L2076-2110 registry ·
-  L2112-2167 runOn · L2169-2255 tools · L2257-2671 registries · L2673-2974 arch lint · L2976-2981 words · L2985-3066 budget ·
-  L3069-3202 plugins · L3204-3441 state lint · L3443-3519 main"""
+Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-940 load · L942-1137 lint ·
+  L1139-1618 lint areas · L1620-1648 report · L1650-1943 lint command · L1945-2075 audit · L2077-2111 registry ·
+  L2113-2168 runOn · L2170-2256 tools · L2258-2672 registries · L2674-2975 arch lint · L2977-2982 words · L2986-3067 budget ·
+  L3070-3203 plugins · L3205-3442 state lint · L3444-3520 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -704,17 +704,18 @@ def load(kit):
 
     allf, junk, repo_files = [], [], []
     for d, dirs, fs in os.walk(k.dir):
-        top = osp.relpath(d, k.dir) == '.'
+        at = osp.relpath(d, k.dir)
+        top = at == '.'
         skip = (SKIP_DIRS if top else SKIP_DIRS - {'.runtime', '.state', '.claude-runtime', 'worktrees', 'memory'}) | {'org'}   # runtime, harness worktrees, memory: kit root only; org: the org layer, rules/org its link
         dirs[:] = [x for x in dirs if x not in skip]
         for f in fs:
-            rel = osp.relpath(osp.join(d, f), k.dir).replace('\\', '/')
+            rel = osp.normpath(osp.join(at, f)).replace('\\', '/')   # never relpath of the file: Windows makes a full path ending in nul the null device
             if rel.split('/')[0] in REPO_ONLY:
                 repo_files.append(rel)
             elif rel == '.git':   # a worktree's .git file
                 continue
             elif f.lower() in RESERVED:
-                junk.append((rel, 'reserved-name file (delete it)'))
+                junk.append((rel, 'reserved-name file, as Git Bash makes from `> nul` (write > /dev/null); delete it in Git Bash: rm ./<path>'))
             elif f.lower().endswith(JUNK_EXT):
                 junk.append((rel, 'runtime output among the kit files (runtime belongs in <kit>/.runtime: paths.kit_path; delete it once unused)'))
             else:
