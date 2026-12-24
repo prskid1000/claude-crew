@@ -1,8 +1,8 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L18-121 named · L124-145 mask, redact · L148-279 log lines"""
-import datetime, json, os, re, time
+Sections: L18-131 named · L134-155 mask, redact · L158-289 log lines"""
+import functools, datetime, json, os, re, time
 import os.path as osp
 
 from .paths import MAP, kit_path, kit_stamp, main_clone
@@ -18,43 +18,47 @@ ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log s
 # ---- named: a value after a secret name, whatever stands before or after the word in the name
 NAMES = r'passw(?:or)?d?|passphrase|pwd|secret|token|credential|(?:api|access|private)[-_ ]?key'
 _HINTS = ('passw', 'passph', 'pwd', 'secret', 'token', 'credential', 'key', 'auth')   # a text without one has no name
-_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=(?![=~>]))[ \t]{{0,8}})|[ \t]{{1,8}})""", re.I)
-_LEAD = re.compile(r'[\w-]*$')
+_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=(?![=~>]))[ \t]{{0,8}})|[ \t]{{1,40}})""", re.I)
+_LEAD = re.compile(r'[\w-]*')   # on the text before the name, reversed
+_OPTION = re.compile(r'--?(?:[a-z][a-z-]*|[A-Z][a-z]+)?(?=[\s=]|$)')
 _SCHEME = re.compile(r'(?:(?:bearer|basic|digest|token|negotiate|apikey)[ \t]+(?=[^\s-]))?', re.I)
 _VALUE = re.compile(r"""(?:"(?:[^"\\]|\\.){0,4000}"|'[^']{0,4000}')+|(\\{1,3}["']).{0,4000}?\1|"""
                     r"""(?:[^\s"'\\&;,|]|\\(?!["'])|["'](?=\w)|[,|](?![\s,|"']|[\w.-]{1,40}["']?[=:]|$))+""", re.S)
 _ABOUT = set('count usage used limit max min budget cap total size len length type kind mode method name names url uri endpoint host file files path paths '
              'dir folder store field fields param params rx regex pattern policy rule rules check checks status expiry expires at ttl ref stdin env var '
-             'source provider scope scopes user error enabled required cost price rate table mask manager service mismatch'.split())   # such a name tells about a secret
+             'source provider scope scopes user error enabled required cost price rate table mask manager service mismatch sha findings scan'.split())   # such a name tells about a secret
 _COUNTED = re.compile(r'(?:^|[-_])(?:max|min|input|output|in|out|total|cached?|read|write|creation|num|n|prompt|completion|per|avg|used|context)[-_]?$', re.I)
-_NUMBER = re.compile(r'\W*\d[\d.,_]*(?:[kmb%]|tok\w*)?(?:[/+x-]+\d[\d.,_]*[kmb%]?)*\W*', re.I)
+_NUMBER = re.compile(r'\W*\d[\d.,_]*(?:[kmb%]|tok\w*)?(?:[/+x>.-]+\d[\d.,_]*[kmb%]?)*\W*', re.I)
 _NOTHING = re.compile(r'(?:true|false|none|null|nil|undefined)?[.,)\]}]*', re.I)
 _STATE = re.compile(_NOTHING.pattern + r'|(?:ok|pass(?:ed)?|fail(?:ed|s)?|skip(?:ped)?|error|missing|yes|no|on|off|required|optional|done|checked|valid|invalid|'
                     r'expired|absent|present|needed|empty|hidden|masked|string|str|number|int|boolean|bool|include|omit|inherit|same-origin)[.,)\]}]*', re.I)
 _PATH = re.compile(r'(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]).*|/[a-z][a-z0-9_.-]*(?:/[a-z0-9_.-]+)+', re.S)
-_KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|login|plain|ntlm|saml|oidc|sspi', re.I)
+_KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|login|plain|ntlm|saml|oidc|sspi|cli|gh|\d{3}', re.I)
 _SWITCH = re.compile(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
-_SHORT = re.compile(r'(?<=\s)(?:-p[ \t]*|(-u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\][^\s:"\'%+]*):)(?=[^\s<>|&;)-])')
+_SHORT = re.compile(r'(?<=\s)(?:-p(?!ort\b|rotocol\b|rint\b|arallel\b)[ \t]*|(-u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
+_SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
 
 
 def _is_secret(lead, word, tail, sep, val):
     """True: val is a secret by its name (lead + word + tail); sep '' = an option with a space after it."""
     low, bare, colon = word.lower(), val.strip('\\"\''), ':' in sep
-    if (_STATE if colon else _NOTHING).fullmatch(bare) or _PATH.fullmatch(bare) or low == 'pwd' and lead.lower().endswith('old'):
+    if (_STATE if colon or low == 'auth' else _NOTHING).fullmatch(bare) or sep and _PATH.fullmatch(bare) or low == 'pwd' and lead.lower().endswith('old'):
+        return False
+    if colon and re.match(r'(?i)(?:test|should)[-_]', lead):   # a test name and its result
         return False
     many = tail[:1] in ('s', 'S') and not tail[1:2].islower()
     rest = tail[1:] if many else tail
     if rest[:1].isalpha() and rest[:1].isupper() == word[-1].isupper() and not re.match(r'(?i)(?:key|value|hash|text|base)|orization$', rest):
         return False   # the word goes on: author, tokenizer, secretary
     last = (re.findall(r'[A-Z]?[a-z]+|[A-Z]+', rest) or [''])[-1].lower()
-    if last in _ABOUT or (many or low == 'token' and _COUNTED.search(lead)) and len(bare) < 40 and _NUMBER.fullmatch(bare):
+    if last in _ABOUT or (many or low == 'token' and (_COUNTED.search(lead) or last in ('in', 'out', 'left', 'saved', 'cached'))) and len(bare) < 40 and _NUMBER.fullmatch(bare):
         return False
     if low == 'auth':
         if last not in ('', 'orization', 'key', 'pass', 'header', 'data', 'code', 'value', 'string', 'hash') or _KINDS.fullmatch(bare):
             return False
         return not colon or val != bare or len(bare) > 7 and bool(re.search(r'[\d:]', bare))   # auth: see the list
-    if many and colon and val == bare:   # secrets: see the list, tokens: {n}
+    if many and (colon or low == 'token' and not lead and word.islower()) and val == bare:   # secrets: see the list, tokens: {n}
         return len(bare) > 7 and bool(re.search(r'\d', bare) and re.search(r'(?i)[a-z]', bare)) if low == 'token' else not re.fullmatch(r'[A-Za-z-]+[.,)]?', bare)
     return True
 
@@ -65,16 +69,17 @@ def _named(v):
     while m := _NAME.search(v, pos):
         pos, start = m.end(1), m.end()
         word, tail, sep = m.group(1), m.group(2), m.group(3) or ''
-        lead = _LEAD.search(v[max(0, m.start() - 40):m.start()]).group()
-        if not sep and (not lead.startswith('-') or _SWITCH.match(lead) or v[start:start + 1] in tuple('-<>|&;)')):
+        lead = _LEAD.match(v[max(0, m.start() - 120):m.start()][::-1]).group()[::-1]
+        if not sep and (not lead.startswith('-') or _SWITCH.match(lead) or v[start:start + 1] in tuple('<>|&;)') or _OPTION.match(v, start)):
             continue
         if sep and (word.lower() != 'auth' or '=' in sep or tail.lower().startswith('orization')):
             start = _SCHEME.match(v, start).end()
-        val = _VALUE.match(v, start)
+        val = _VALUE.match(v, start, start + 512) or _VALUE.match(v, start)   # judged by its start: a long value is not read for each name in it
         if not val or start == m.end() and not _is_secret(lead, word, tail, sep, val.group()):
             continue
         if not sep and val.group() in ('flag', 'option', 'or', 'and', 'is'):
             continue
+        val = _VALUE.match(v, start)
         out += v[at:start], '[redacted]'
         at = pos = val.end()
     return ''.join(out) + v[at:] if out else v
@@ -82,16 +87,18 @@ def _named(v):
 
 def _short(v):
     """mysql -pX, sshpass -p X, curl -u user:X: -p holds a password only for some programs."""
-    out, at = [], 0
+    out, at, seen, login, spaced = [], 0, 0, False, False
     for m in _SHORT.finditer(v):
-        q = m.group(2)
+        *cut, part = re.split(r'[|;&\n]', v[seen:m.start()])
+        login, spaced, seen = bool(_LOGIN.search(part)) or login and not cut, bool(_SPACED.search(part)) or spaced and not cut, m.start()
+        q, gap = m.group(2) and not m.group(4) and m.group(2), v[m.end() - 1] in ' \t'
         val = q and re.compile(rf'[^{q}\n]+(?={q})').match(v, m.end()) or _VALUE.match(v, m.end())
-        if m.start() < at or not val or re.match(r'\d+:\d+|[\\/]', val.group()):
+        if m.start() < at or not val:
             continue
         if m.group(1):
-            if m.group(3).isdigit() and val.group().isdigit():   # uid:gid
+            if m.group(3).isdigit() and re.fullmatch(r'\d{1,5}', val.group()) or len(m.group(3)) == 1 and val.group()[0] in '/\\' or val.group().startswith('//') or re.search(r'\b(?:docker|podman)\s+(?:run|exec)\b', part):   # uid:gid, D:/x, a url
                 continue
-        elif not _LOGIN.search(re.split(r'[|;&\n]', v[max(0, m.start() - 2000):m.start()])[-1]):
+        elif not (login and (spaced or not gap or v[m.end()] in '"\'')) or gap and v[m.end()] in '-/\\' or re.fullmatch(r'\d+:\d+(?:/\w+)?', val.group()):
             continue
         out += v[at:m.end()], '[redacted]'
         at = val.end()
@@ -114,11 +121,14 @@ def _text(v, mail=True):
     return _short(v) if '-p' in v or '-u' in v else v
 
 
+@functools.lru_cache(4096)
+def _key(k):
+    return bool(re.search(LOG['secretKey'], k)), any(n in k.lower() for n in _HINTS)
+
+
 def _hidden(k, x):
-    """True: the value x under the dict key k is a secret by the key's name."""
-    if re.search(LOG['secretKey'], k):
-        return True
-    return isinstance(x, str) and any(n in k.lower() for n in _HINTS) and not _STATE.fullmatch(x) and _named(f'{k}={x}') != f'{k}={x}'
+    secret, hint = _key(k)
+    return secret or hint and isinstance(x, str) and not _STATE.fullmatch(x) and _named(f'{k}={x}') != f'{k}=' + _named(x)
 
 
 # ---- mask, redact: the kit's one mask, for log lines and for kept evidence

@@ -210,11 +210,16 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
     for form in ('PGPASSWORD=~ psql', 'MYSQL_PWD=~ mysql', 'AWS_SECRET_ACCESS_KEY=~ x', "$env:DB_PASSWORD = '~'", 'DB_PASSWORD=a,~ x', "os.environ['DB_PASSWORD'] = '~'",
                  'tool --password ~ -x', 'tool -Password ~', 'tool --db-password "a ~"', 'tool --api-key ~', 'mysql -uroot -p~ shop', "mysql -u root -p '~' shop",
                  'sshpass -p ~ ssh h', 'tool -u bob:~ x', 'tool --user "bob:a ~" x', 'redis://:~@host/0', 'https://bob:a/~@host/x', 'curl -H "Authorization: Bearer ~"',
-                 'db_password: ~', '{"newPassword":"~"}', r'{\"db_password\": \"~ b\"}', 'clientSecret: ~', 'password=[redacted] DB_PASSWORD=~', 'tool --auth ~', '_auth=~', 'API_TOKENS: ~', 'credentials=~', 'auth_check: PGPASSWORD=~'):
+                 'db_password: ~', '{"newPassword":"~"}', r'{\"db_password\": \"~ b\"}', 'clientSecret: ~', 'password=[redacted] DB_PASSWORD=~', 'tool --auth ~', '_auth=~', 'API_TOKENS: ~', 'credentials=~', 'auth_check: PGPASSWORD=~', 'tool -u bob@x.com:~ x', 'tool -u bob+x:~', 'tool -u "$U":~', 'tool -u bob:/~',
+                 'mysql -uroot -p/~', 'mysql -e "' + 'x' * 2100 + '" -p~', 'tool --password -~', 'tool --password ./~', 'tool --password            ~', 'x //bob:~@h/x',
+                 'https://bob:p@~@h/x', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"'):
         said = log.mask(form.replace('~', v))
         assert v not in said and '[redacted]' in said, form
     assert log.mask('DB_PASSWORD=x psql -h h') == 'DB_PASSWORD=[redacted] psql -h h' and log.mask({'db_pwd': v, 'auth': v}) == {'db_pwd': '[redacted]', 'auth': '[redacted]'}
-    for same in ('tokens: 1200', 'max_tokens=5 token usage', '--max-tokens 1200', 'tokens: 812k/1M', 'tokens: {used}', 'tokenizer=cl100k', 'secrets: see the vault', '--auth basic', '"cache_read_input_tokens": 1200', 'author: Bob', 'auth check',
+    assert log.mask({'key': f'tool --password {v} --run'}) == {'key': 'tool --password [redacted] --run'}
+    for same in ('tokens: 1200', 'max_tokens=5 token usage', '--max-tokens 1200', 'tokens: 812k/1M', 'tokens: {used}', 'test_token: 3 passed', 'should_hide_token: 12ms', 'token_in=1200 token_out=300', 'tokens=812k->900k', 'tokens=high', 'auth=ok',
+                 'docker exec mysql mkdir -p data', 'docker run mysql -p 127.0.0.1:3306:3306', 'pytest tests/mysql -p no:cacheprovider', 'mysql -p shop', 'mysql -port 3307',
+                 'docker run -u node:node x', 'tool -u https://h/x', 'token_sha=7d3ff5b', 'secret_findings: 3', 'tool --token\nnext line', 'tokenizer=cl100k', 'secrets: see the vault', '--auth basic', '"cache_read_input_tokens": 1200', 'author: Bob', 'auth check',
                  'auth: ok', 'gh auth status', 'tests/test_secret.py::test_token PASSED', 'test_db_password: PASSED', 'TestSecret::test_x', 'lib/secret_store.py:12: x',
                  'sha 7d3ff5bdd0aa11bb22cc33dd44ee55ff66778899', 'OLDPWD=/d/x', 'SECRET_FILE=/run/x', 'docker run --name mysql -p 3306:3306 -u 10:10 x',
                  'mkdir -p a/b', 'python -u D:/x/y.py', 'date -u +%H:%M:%S', 'http://localhost:3000/@scope/pkg'):
@@ -224,7 +229,7 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
 def test_mask_time_grows_with_the_length_only():
     import time
     t = time.perf_counter()
-    for part in ('a', 'tokens=1,,,,,,x', 'token', 'a-', 'mysql -px ', '://a:', "--token '"):
+    for part in ('a', 'tokens=1,,,,,,x', 'tokens:', 'auth_x:', 'token_url=', 'OLDPWD=', 'token', 'a-', 'mysql -px ', '://a:', "--token '"):
         log.mask(part * (32000 // len(part)) + '@')
     assert time.perf_counter() - t < 2   # 'a' alone took over 2 s when a rule tried every start
 
