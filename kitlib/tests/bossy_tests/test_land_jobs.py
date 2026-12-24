@@ -557,10 +557,10 @@ def test_one_process_has_a_job_and_the_look_starts_only_what_can_move(w, monkeyp
 def test_a_step_starts_without_its_starters_words(monkeypatch):
     """The server has the environment of whoever started it: an owner's skip or a test setting there is nobody's answer for this job."""
     from bossy.lib import land_jobs
-    for k in ('KIT_IMPACT_OK', 'KIT_DECISION', 'KIT_PARAM_X', 'KIT_TESTS_WIDE', 'KIT_RUN', 'KIT_AGENT', 'CLAUDE_AGENT', 'CLAUDECODE'):
+    for k in ('KIT_IMPACT_OK', 'KIT_DECISION', 'KIT_PARAM_X', 'KIT_TESTS_WIDE', 'KIT_RUN', 'KIT_AGENT', 'KIT_TRANSCRIPT', 'CLAUDE_AGENT', 'CLAUDECODE'):
         monkeypatch.setenv(k, '1')
     e = land_jobs.step_env()
-    assert not [k for k in e if k.startswith(('KIT_PARAM_', 'KIT_IMPACT', 'KIT_DECISION', 'KIT_RUN', 'KIT_AGENT', 'CLAUDE_AGENT', 'CLAUDECODE', 'KIT_TESTS_WIDE'))] and e.get('PATH')
+    assert not [k for k in e if k.startswith(('KIT_PARAM_', 'KIT_IMPACT', 'KIT_DECISION', 'KIT_RUN', 'KIT_AGENT', 'KIT_TRANSCRIPT', 'CLAUDE_AGENT', 'CLAUDECODE', 'KIT_TESTS_WIDE'))] and e.get('PATH')
 
 
 @pytest.mark.real

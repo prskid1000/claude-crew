@@ -260,7 +260,7 @@ def _held(j):
 # ---- steps: each -> ('next', step, fields) | ('wait', why) | ('again', why) | ('stop', why)
 def step_env():
     """The environment of a step: not its starter's run, agent, owner's words or test settings (KIT_TESTS_SNAPSHOT stays: a test's mark that nothing real starts)."""
-    out = {'KIT_IMPACT_OK', 'KIT_DECISION', 'KIT_RUN', 'KIT_AGENT', 'KIT_SESSION', 'CLAUDE_AGENT', 'CLAUDECODE'}
+    out = {'KIT_IMPACT_OK', 'KIT_DECISION', 'KIT_RUN', 'KIT_AGENT', 'KIT_SESSION', 'KIT_TRANSCRIPT', 'CLAUDE_AGENT', 'CLAUDECODE'}
     return {k: v for k, v in os.environ.items() if k.upper() not in out and not k.upper().startswith('KIT_PARAM_') and (not k.upper().startswith('KIT_TESTS_') or k.upper() == 'KIT_TESTS_SNAPSHOT')}
 
 
