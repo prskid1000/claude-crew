@@ -21,7 +21,7 @@ supervise.procMaxGB is named to it and the coordinator). No request log; files i
 port, started, key} (key: stop only), its lock file (once), dash-server.err (a failed start; supervise_resources.py start_dash_server
 reads it), dash-sweep.err (a failed sweep's stderr tail) and dash-mem.err (the memory thread's last fault).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L29-104 core · L107-238 routes · L241-439 events · L442-703 lifecycle
+Sections: L29-104 core · L107-238 routes · L241-453 events · L456-705 lifecycle
 """
 import contextlib, json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -431,6 +431,20 @@ def mem_watch(srv, every=10.0):   # flow: runs for the server's life (owner 2026
         time.sleep(every)
 
 
+def land_watch(srv, every=15.0):   # flow: runs for the server's life; srv.done ends it
+    """The finish jobs' thread: starts the next step's process of each job (lib/land_jobs.py kick); it runs none itself, so a restart cuts nothing."""
+    err = ''
+    while not getattr(srv, 'done', False):   # flow: runs for the server's life; srv.done ends it
+        try:
+            from bossy.lib import land_jobs
+            land_jobs.kick()
+        except Exception as e:   # a failed look never ends the thread; the sweep names a job that stands still
+            if err != (err := f'{type(e).__name__}: {e}'):
+                with contextlib.suppress(OSError), open(osp.join(kit_path('cache', create=True), 'dash-jobs.err'), 'w', encoding='utf-8') as fh:
+                    fh.write(f'{kit_stamp()} {err}\n')
+        time.sleep(every)
+
+
 @route('POST', '/stop')
 def _stop(req, path, body):
     if not secrets.compare_digest(req.headers.get('X-Kit-Key', ''), req.server.key):
@@ -522,21 +536,8 @@ def make_server(port=None):
 def server_lock():
     """The one-per-machine lock (<cache>/dash-server.lock, held while serving; the OS frees it when the process ends): its open file,
     or None when another server holds it."""
-    p = _state_file()[:-len('.json')] + '.lock'
-    os.makedirs(osp.dirname(p), exist_ok=True)
-    fh = open(p, 'a+b')
-    try:
-        if os.name == 'nt':
-            import msvcrt
-            fh.seek(0)
-            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
-        else:
-            import fcntl
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
-        return fh
-    except OSError:
-        fh.close()
-        return None
+    from _kit.locks import os_hold
+    return os_hold(_state_file()[:-len('.json')] + '.lock')
 
 
 def serve(srv, state=True, collect=None, tick=60.0):
@@ -556,6 +557,7 @@ def serve(srv, state=True, collect=None, tick=60.0):
     if state if collect is None else collect:
         threading.Thread(target=collector, args=(srv,), daemon=True).start()
         threading.Thread(target=mem_watch, args=(srv,), daemon=True).start()
+        threading.Thread(target=land_watch, args=(srv,), daemon=True).start()
     try:
         srv.serve_forever(poll_interval=0.5)
     finally:

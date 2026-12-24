@@ -1,0 +1,456 @@
+"""The finish job (bossy.lib.land_jobs): what `land finish` refuses, the review gate, the chain to LANDED, stops, hold and resume, recorded waits, and a
+fault table: the chain is killed before and after every state write and every outside effect and must end as the run nobody touched.
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area land-jobs. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json, os, subprocess, sys, threading
+import os.path as osp
+
+import pytest
+
+import _kit
+from helpers import answer, cut_runs, git, join
+
+BR = 'kit/a'
+
+
+class Kill(BaseException):
+    """The step's process is gone."""
+
+
+class World:
+    """A throwaway kit repo with one ready branch; the tests, the train and the verbs the job calls are stand-ins with the real effect on repo and state."""
+    def __init__(self, mp, main, lj, lt, crash_gate, board, sr):
+        self.mp, self.main, self.lj, self.lt, self.sr = mp, str(main), lj, lt, sr
+        self.at, self.kill, self.green, self.tests, self.ride = 0, 0, False, [(0, '')], ['LANDED']
+        self.crash, self.rows, self.did, self.left = '', {'T1': '- [ ]'}, [], []
+        self.wt = osp.join(osp.dirname(self.main), 'wt-a')
+        g = self.g
+        g('checkout', '-q', '-b', 'main')
+        self.write(self.main, 'f.txt', 'base')
+        g('push', '-q', 'origin', 'main')
+        g('worktree', 'add', '-q', '-b', BR, self.wt, 'main')
+        self.write(self.wt, 'a.txt', 'a')
+        self.sha = git(self.wt, 'rev-parse', 'HEAD').stdout.strip()
+        mp.setattr(lt, 'main_root', lambda: self.main)
+        mp.setattr(lj, 'crash_hold', lambda j: self.crash)
+        mp.setattr(lt, 'lander_red', lambda d, b, a=(): ([] if self.green else ['x'], []))
+        mp.setattr(lt, 'land_board', self.effect('board', self.land_board))
+        mp.setattr(lt, 'ensure_conductor', lambda: '')
+        mp.setattr(lj, 'dir_tests_running', lambda d: False)
+        mp.setattr(lj, '_kit_tests', self.effect('tests', self.kit_tests))
+        mp.setattr(lj, '_kit', self.effect('verb', self.verb))
+        mp.setattr(lj, '_drop_branch', self.effect('branch', self.drop_branch))
+        mp.setattr(lj, '_live_clone', lambda: 'live clone current')
+        mp.setattr(sr, 'send_board_msg', self.effect('msg', sr.send_board_msg))
+        mp.setattr(lj, '_write', self.effect('save', lj._write))
+        mp.setattr(lj, '_leave', lambda *a: self.left.append(a) or 0)
+        mp.setattr(lj, '_server', lambda: 'the server runs it')
+        mp.setattr(lj, 'PAUSE', 0)
+
+    def g(self, *a, d=None):
+        return git(d or self.main, *a).stdout.strip()
+
+    def write(self, d, f, text):
+        with open(osp.join(d, f), 'w', encoding='utf-8') as fh:
+            fh.write(text + '\n')
+        git(d, 'add', '.'), git(d, 'commit', '-qm', f'{f} {text}')
+
+    def effect(self, name, fn):
+        def run(*a, **k):
+            self.tick()
+            self.did.append(name)
+            r = fn(*a, **k)
+            self.tick()
+            return r
+        return run
+
+    def tick(self):
+        self.at += 1
+        if self.at == self.kill:
+            raise Kill
+
+    def kit_tests(self, j):
+        code, out = self.tests.pop(0) if len(self.tests) > 1 else self.tests[0]
+        self.green = self.green or code == 0
+        return code, out
+
+    def land_board(self, agent, session, d, br, after, alone, sha=''):
+        assert sha == self.sha and self.green
+        self.lt.train_state(lambda s: s.update(boarded=[dict(branch=br, head=sha, agent=agent, session=session, dir=d, at=self.lt.paths.kit_stamp())]))
+        return 0
+
+    def train(self):
+        """The conductor's turn: what is boarded lands (its commit is made again on main) or bounces."""
+        for e in self.lt.riding(self.lt.train_state().get('boarded') or []):
+            res = self.ride.pop(0) if len(self.ride) > 1 else self.ride[0]
+            if res == 'LANDED':
+                self.g('commit', '-q', '--allow-empty', '-m', 'main moved')
+                self.g('cherry-pick', e['head'])
+                tip = self.g('rev-parse', 'HEAD')
+                self.g('push', '-q', 'origin', 'main')
+                git(e['dir'], 'reset', '-q', '--keep', tip)
+                self.lt.train_record('t', self.lt.util.now(), e, result='LANDED', sha=tip[:12], tip=tip)
+            else:
+                self.lt.train_record('t', self.lt.util.now(), e, result='BOUNCED', why=res, **({'stop': 'st-1'} if res == 'stop' else {}))
+
+    def verb(self, *a):
+        if 'todo' in a:
+            if a[3] == 'show':
+                return (0, f"{self.rows[a[5]]} {a[5]} · x · y") if a[5] in self.rows else (1, 'no item')
+            self.rows[a[5]] = '- [x]'
+            return 0, 'done'
+        assert a[1:3] == ('wt', 'remove') and '-Force' not in a and '-Takeover' not in a
+        d = a[a.index('-Dir') + 1]
+        r = git(self.main, 'worktree', 'remove', d, check=False)   # killed after it: the branch is still there
+        return r.returncode, r.stderr
+
+    def drop_branch(self, br):
+        self.g('fetch', '-q')
+        ok = git(self.main, 'merge-base', '--is-ancestor', br, 'origin/main', check=False).returncode == 0
+        return '' if ok and git(self.main, 'branch', '-D', br, check=False).returncode == 0 else 'not merged'
+
+    def review(self, sha='', agent='revy-1', ck='', **k):
+        from _kit import paths
+        sha = sha or self.sha
+        d = osp.join(paths.kit_path('agents'), agent)
+        os.makedirs(d, exist_ok=True)
+        f = osp.join(d, f'review-{sha}.json')
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump({'role': 'revy', 'agent': agent, 'run': 'r1', 'kind': 'kit', 'sha': sha, 'verdict': 'pass', 'findings': [], 'at': paths.kit_stamp(), **k}, fh)
+        with open(osp.join(d, 'resume-r1.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'agent': agent, 'run': 'r1', 'steps': [{'step': 'review', 'evidence': ck or sha}]}, fh)
+        return f
+
+    def finish(self, **k):
+        return self.lj.finish(**{**dict(agent='kitty-1', session='', dir_=self.wt, sha=self.sha, review=self.review() if 'review' not in k else '', rows=['l.md:T1'], after=[]), **k})
+
+    def go(self, turns=40):
+        """The server's looks and the train's turns until nothing is open; a killed step is simply gone."""
+        for _ in range(turns):
+            j = self.lj.job_of(BR)
+            if not j or j['status'] != 'open' or j.get('held'):
+                return j
+            try:
+                self.lj.jobstep(j['id'])
+            except Kill:
+                self.kill = 0
+            self.train()
+        return self.lj.job_of(BR)
+
+    def until(self, step):
+        for _ in range(9):
+            j = self.lj.job_of(BR)
+            if j['step'] == step:
+                return
+            self.lj.jobstep(j['id'])
+            if step != 'landing':
+                self.train()
+        raise AssertionError(f'never at {step}: {j}')
+
+    def rings(self, to='coordinator'):
+        return self.lj._inbox(to)
+
+    def end(self):
+        j = self.lj.job_of(BR) or {}
+        return dict(status=j.get('status'), left=j.get('left'), row=self.rows['T1'], folder=osp.isdir(self.wt), branch=bool(self.g('branch', '--list', BR)),
+                    landed=self.g('log', '--format=%s', 'main').splitlines().count('a.txt a'), rings=len(self.rings()), told=len(self.rings('kitty-w')))
+
+
+@pytest.fixture
+def w(kit_env, origin_clone, monkeypatch):
+    from bossy.lib import board, crash_gate, land_jobs, land_train, supervise_report
+    _, d = origin_clone()
+    return World(monkeypatch, d, land_jobs, land_train, crash_gate, board, supervise_report)
+
+
+DONE = dict(status='done', left=[], row='- [x]', folder=False, branch=False, landed=1, rings=1, told=1)
+
+
+def test_the_chain_ends_landed_and_rings_once(w):
+    w.lj.record_wait(BR, 'kitty-w')
+    assert w.finish() == 0 and len(w.left) == 1   # its agent left the board: only the job goes on
+    assert w.finish() == 0 and w.did.count('tests') == 0   # the same sha again: the same job
+    j = w.go()
+    assert w.end() == DONE, j
+    text = w.rings()[0]['text']
+    assert text.startswith(f"LANDED {BR} {j['landed'][:12]}: live clone current, worktree gone, rows T1") and '(kitty-1, job ' in text
+    assert w.did.count('tests') == 1 and w.did.count('board') == 1
+
+
+def test_green_receipts_run_no_tests(w):
+    w.green = True
+    w.finish()
+    assert w.go()['status'] == 'done' and 'tests' not in w.did
+
+
+@pytest.mark.slow
+@pytest.mark.real
+def test_a_kill_anywhere_ends_as_no_kill(w, kit_env, origin_clone, monkeypatch, tmp_path_factory):
+    """Every point: before and after each save and each outside effect. n grows until the chain ends with its kill unused."""
+    import shutil
+    from _kit import paths
+    for n in range(1, 200):
+        base = tmp_path_factory.mktemp('fault')
+        rt = base / '.claude'
+        shutil.copytree(kit_env, rt, ignore=shutil.ignore_patterns('.runtime', '.state'))
+        with monkeypatch.context() as mp:
+            mp.setattr(paths, 'KIT_DIR', str(rt))
+            o, d = base / 'o.git', base / 'main'
+            git(base, 'init', '-q', '--bare', str(o)), git(base, 'clone', '-q', str(o), str(d))
+            git(d, 'config', 'user.name', 'T'), git(d, 'config', 'user.email', 't@example.com')
+            x = World(mp, d, w.lj, w.lt, None, None, w.sr)
+            x.lj.record_wait(BR, 'kitty-w')
+            x.finish()
+            x.at, x.kill = 0, n
+            j = x.go()
+            unused = x.kill
+            assert x.end() == DONE, (n, x.did, j)
+        if unused:
+            break
+    assert n > 30   # the table reached every step
+
+
+@pytest.mark.parametrize('what', ['moved', 'dirty', 'untracked', 'gone', 'review'])
+def test_a_changed_branch_stops_before_it_boards(w, what):
+    f = w.review()
+    w.finish(review=f)
+    if what == 'moved':
+        w.write(w.wt, 'b.txt', 'b')
+    elif what in ('dirty', 'untracked'):
+        with open(osp.join(w.wt, 'a.txt' if what == 'dirty' else 'new.txt'), 'w', encoding='utf-8') as fh:
+            fh.write('x')
+    elif what == 'gone':
+        w.g('worktree', 'remove', '--force', w.wt)
+    else:
+        w.review(verdict='fail')
+    j = w.go()
+    assert (j['status'], 'board' in w.did, len(w.rings()), w.rows['T1']) == ('stopped', False, 1, '- [ ]')
+    assert w.rings()[0]['text'].startswith(f'JOB STOPPED {BR} at tests: ') and 'kitty-1' in w.rings()[0]['text']
+
+
+@pytest.mark.parametrize('tests, runs, ends', [
+    ([(1, 'FAIL one\nFAIL two')], 1, 'stopped'),   # red: at once, with its lines
+    ([(2, 'no pick')], 1, 'stopped'),
+    ([(3, 'QUEUED-SKIP'), (0, '')], 2, 'done'),   # a queue that ran out: once more
+    ([(3, 'QUEUED-SKIP')], 2, 'stopped'),
+    ([(5, 'TREE-MOVED'), (0, '')], 2, 'done')])
+def test_what_a_test_run_does_to_the_job(w, tests, runs, ends):
+    w.tests = tests
+    w.finish()
+    j = w.go()
+    assert (j['status'], w.did.count('tests'), len(w.rings())) == (ends, runs, 1)
+    if ends == 'stopped':
+        assert tests[0][1].splitlines()[0] in w.rings()[0]['text'] and osp.isdir(w.wt) and w.rows['T1'] == '- [ ]'
+
+
+def test_a_bounce_stops_and_a_new_finish_goes_on(w):
+    w.ride = ['area(s) x fail']
+    w.lj.record_wait(BR, 'kitty-w')
+    w.finish()
+    assert w.go()['status'] == 'stopped' and 'area(s) x fail' in w.rings()[0]['text']
+    assert len(w.rings('kitty-w')) == 1 and w.lj.waits()   # told, and still waiting for main
+    w.write(w.wt, 'b.txt', 'b')
+    w.sha, w.ride = w.g('rev-parse', 'HEAD', d=w.wt), ['LANDED']
+    w.g('push', '-q', 'origin', f'{w.sha}~1:main'), w.g('pull', '-q')
+    assert w.finish() == 0 and w.go()['status'] == 'done' and len(w.rings()) == 2 and not w.lj.waits()
+
+
+def test_an_older_landing_of_another_sha_is_not_this_job(w):
+    w.finish()
+    e = dict(branch=BR, head='0' * 40, agent='kitty-1', session='', dir=w.wt)
+    w.lt.train_record('t', w.lt.util.now(), e, result='LANDED', sha='0' * 12, tip='0' * 40)
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    j = w.lj.job_of(BR)
+    assert (j['step'], j['landed'], w.rows['T1']) == ('landing', '', '- [ ]')
+
+
+def test_a_result_the_train_no_longer_keeps_is_read_from_git(w):
+    w.finish()
+    for _ in range(2):
+        w.lj.jobstep(w.lj.job_of(BR)['id'])
+    w.train()
+    w.lt.train_state(lambda s: s.update(trains=[]))
+    assert w.go()['status'] == 'done' and w.end() == {**DONE, 'told': 0}
+
+
+@pytest.mark.parametrize('who', ['stop', 'crash'])
+@pytest.mark.parametrize('step', ['tests', 'landing', 'rows'])
+def test_the_owner_holds_the_job_and_it_goes_on(w, who, step):
+    from _kit import stops
+    w.finish()
+    w.until(step)
+    if who == 'stop':
+        s = stops.add_stop('task', 'T-9', branches=[BR])
+    else:
+        w.crash = 'the crash ask c1 is open'
+    did = list(w.did)
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    j = w.lj.job_of(BR)
+    assert j['held'] and j['step'] == step and w.rows['T1'] == '- [ ]' and osp.isdir(w.wt)
+    assert [x for x in w.did[len(did):] if x not in ('save', 'msg')] == []
+    assert len(w.rings()) == (1 if step == 'rows' else 0)   # landed: he hears it at once, the rest is held
+    if who == 'stop':
+        stops.clear_stops([s['id']])
+    w.crash = ''
+    w.lj.jobstep(j['id'])
+    assert w.go()['status'] == 'done' and len(w.rings()) == 1
+
+
+def test_a_bounce_by_his_stop_boards_again(w):
+    w.ride = ['stop', 'LANDED']
+    w.finish()
+    assert w.go()['status'] == 'done' and w.did.count('board') == 2 and len(w.rings()) == 1
+
+
+def test_a_clean_up_that_fails_is_named_and_the_rest_runs(w):
+    w.lj.record_wait(BR, 'kitty-w')
+    w.finish()
+    w.until('tell')
+    w.write(w.wt, 'late.txt', 'late')
+    j = w.go()
+    assert j['status'] == 'done' and osp.isdir(w.wt) and w.rows['T1'] == '- [x]' and len(w.rings('kitty-w')) == 1
+    assert 'LEFT: worktree: ' in w.rings()[0]['text'] and len(w.rings()) == 1
+
+
+REFUSED = {
+    'sha': dict(sha='1' * 40), 'short sha': dict(sha='abc'), 'row': dict(rows=['l.md:NONE']), 'row shape': dict(rows=['T1']), 'no review': dict(review='')}
+
+
+@pytest.mark.parametrize('case', REFUSED)
+def test_finish_refuses(w, case, capsys):
+    assert w.finish(**REFUSED[case]) == 1 and not w.lj.job_of(BR) and not w.left
+    assert 'LAND FINISH REFUSED' in capsys.readouterr().out
+
+
+@pytest.mark.parametrize('ok, k', [
+    (True, {}), (False, dict(verdict='fail')), (False, dict(kind='plan')), (False, dict(sha='2' * 40)), (False, dict(role='kitty')),
+    (False, dict(findings=[{'severity': 'blocking'}])), (True, dict(findings=[{'severity': 'nit'}])), (False, dict(agent='kitty-1')), (False, dict(ck='3' * 40))])
+def test_the_review_gate(w, ok, k):
+    f = w.review(**{x: v for x, v in k.items() if x != 'sha'})
+    if 'sha' in k:
+        d = json.load(open(f, encoding='utf-8'))
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump({**d, **k}, fh)
+    assert (w.lj.review_problem(f, w.sha, 'kitty-1') == '') is ok
+
+
+def test_a_later_fail_of_another_reviewer_counts(w):
+    f = w.review(at='2026-01-01T10:00:00Z')
+    w.review(agent='revy-2', verdict='fail', at='2026-01-01T11:00:00Z')
+    assert 'revy-2' in w.lj.review_problem(f, w.sha, 'kitty-1')
+    own = osp.join(osp.dirname(w.main), 'copy.json')
+    with open(f, encoding='utf-8') as fh, open(own, 'w', encoding='utf-8') as to:
+        to.write(fh.read())
+    assert 'folder' in w.lj.review_problem(own, w.sha, 'kitty-1')
+
+
+def test_who_hears_and_what_the_sweep_names(w, monkeypatch):
+    """The train is silent only for an open job of this very head; the sweep names a late, a held and a stopped job."""
+    w.finish()
+    e = dict(branch=BR, head=w.sha)
+    assert w.lj.owns(e) and not w.lj.owns({**e, 'head': '0' * 40}) and not w.lj.owns({'agent': 'coordinator'})
+    assert BR in w.lt.land_busy()[1]
+    j = w.lj.job_of(BR)
+    assert w.lj.supervise_flags_jobs() == []
+    w.lj._put(j, since='2026-01-01T10:00:00Z')
+    assert [f['kind'] for f in w.lj.supervise_flags_jobs()] == ['JOB LATE']
+    w.lj._put(j, held='the crash ask c1 is open')
+    assert [(f['kind'], f['level']) for f in w.lj.supervise_flags_jobs()] == [('JOB HELD', 'INFO')]
+    w.lj._put(j, held='', status='stopped')
+    assert [(f['kind'], f['level']) for f in w.lj.supervise_flags_jobs()] == [('JOB STOPPED', 'ACT')]
+    assert not w.lj.owns(e) and BR in w.lt.land_busy()[1]
+    assert w.lj.drop(BR) == 0 and not w.lj.job_of(BR)
+
+
+def test_a_wait_recorded_after_the_landing_is_answered(w, capsys):
+    w.green = True
+    w.finish()
+    w.go()
+    assert w.lj.record_wait(BR, 'kitty-w') == 0 and 'LANDED' in capsys.readouterr().out and not w.lj.waits()
+
+
+def test_a_branch_landed_without_a_job_answers_its_waits(w):
+    w.lj.record_wait(BR, 'kitty-w')
+    w.green = True
+    w.land_board('kitty-1', '', w.wt, BR, [], False, sha=w.sha)
+    w.lj.answer_waits()
+    assert not w.rings('kitty-w')
+    w.train()
+    w.lj.answer_waits()
+    assert len(w.rings('kitty-w')) == 1 and not w.lj.waits()
+
+
+def test_one_process_has_a_job_and_the_look_starts_only_what_can_move(w, monkeypatch):
+    w.finish()
+    j, got = w.lj.job_of(BR), []
+    monkeypatch.setattr(w.lj, '_spawn', lambda j: got.append(j['id']))
+    w.lj.kick()
+    assert got == [j['id']]
+    with w.lj._mine(j['id']) as ok:
+        assert ok
+        w.lj.kick()
+        t = []
+        th = threading.Thread(target=lambda: t.append(w.lj.jobstep(j['id'])))
+        th.start(), th.join()
+        assert t == [3] and got == [j['id']]   # a second server: neither starts nor runs it
+    for _ in range(2):
+        w.lj.jobstep(j['id'])
+    w.lj.kick()
+    assert got == [j['id']]   # on the train: nothing to do until it has a result
+    w.train()
+    w.lj.kick()
+    assert got == [j['id']] * 2
+
+
+def test_a_step_starts_without_its_starters_words(monkeypatch):
+    """The server has the environment of whoever started it: an owner's skip or a test setting there is nobody's answer for this job."""
+    from bossy.lib import land_jobs
+    for k in ('KIT_IMPACT_OK', 'KIT_DECISION', 'KIT_PARAM_X', 'KIT_TESTS_WIDE', 'KIT_RUN', 'KIT_AGENT', 'CLAUDE_AGENT', 'CLAUDECODE'):
+        monkeypatch.setenv(k, '1')
+    e = land_jobs.step_env()
+    assert not [k for k in e if k.startswith(('KIT_PARAM_', 'KIT_IMPACT', 'KIT_DECISION', 'KIT_RUN', 'KIT_AGENT', 'CLAUDE_AGENT', 'CLAUDECODE', 'KIT_TESTS_WIDE'))] and e.get('PATH')
+
+
+@pytest.mark.real
+def test_a_killed_process_frees_the_job(tmp_path):
+    """The OS lock of a process that was killed for real."""
+    from _kit import locks
+    f = str(tmp_path / 'j.lock')
+    code = f"import sys,time; sys.path.insert(0, {osp.dirname(osp.dirname(_kit.__file__))!r}); from _kit import locks; h = locks.os_hold({f!r}); print(bool(h), flush=True); time.sleep(60)"
+    p = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', code], stdout=subprocess.PIPE, text=True)
+    try:
+        assert p.stdout.readline().strip() == 'True' and locks.os_hold(f) is None
+    finally:
+        p.kill(), p.wait()
+    h = locks.os_hold(f)
+    assert h
+    h.close()
+
+
+def test_a_real_crash_ask_holds_jobs_and_what_was_boarded_before_it(desk, capsys, monkeypatch):
+    """Other work is cut: the job of an agent that ended normally waits all the same, and a branch boarded before; one boarded since by a living agent rides."""
+    from bossy.lib import board, land_jobs, land_train
+    old = join(capsys, type_='kitty', agent='kitty-e', run='re', items=['abc12341'])[2]
+    board.board('leave', session=old)
+    cut = join(capsys, type_='kitty', agent='kitty-c', run='rc', items=['abc12342'])[2]
+    j = dict(agent='kitty-e', run='re', dir=desk.wt, branch='kit/e')
+    rows = [dict(branch='kit/e', session=old, at=land_jobs.paths.kit_stamp()), dict(branch='kit/c', session=cut, at=land_jobs.paths.kit_stamp())]
+    assert land_jobs.crash_hold(j) == '' and land_train.riding(rows) == rows
+    cut_runs(desk)
+    new = join(capsys, type_='kitty', agent='kitty-n', run='rn', items=['abc12343'])[2]
+    rows.append(dict(branch='kit/n', session=new, at=land_jobs.paths.kit_stamp()))
+    assert 'is not answered' in land_jobs.crash_hold(j) and [e['branch'] for e in land_train.riding(rows)] == ['kit/n']
+    answer()
+    assert land_jobs.crash_hold(j) == '' and land_train.riding(rows) == rows
+    monkeypatch.setattr('bossy.lib.crash_gate.look', lambda once: 1 / 0)
+    assert 'crash gate failed' in land_jobs.crash_hold(j)
+
+
+def test_the_train_after_a_crash(w, monkeypatch):
+    """An open ask: what was boarded before it waits, with what is built on it; a living agent's branch boarded since rides."""
+    rows = [dict(branch='kit/old', at='2026-01-01T10:00:00Z'), dict(branch='kit/on-old', at='2026-01-01T12:00:00Z', after=['kit/old']), dict(branch='kit/new', at='2026-01-01T12:00:00Z')]
+    monkeypatch.setattr(w.lj, 'crash_time', lambda: None)
+    assert w.lt.riding(rows) == rows
+    monkeypatch.setattr(w.lj, 'crash_time', lambda: w.lt.util.parse_at('2026-01-01T11:00:00Z'))
+    assert [e['branch'] for e in w.lt.riding(rows)] == ['kit/new']

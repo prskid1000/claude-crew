@@ -38,7 +38,7 @@ ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wi
              'config-lanes', 'container-tests', 'contracts', 'crafty', 'crash', 'decide-ask', 'decide-rule-word', 'decide-rules', 'deploy-compare', 'deploy-merge',
              'deploy-schedule', 'deploys', 'envy', 'events', 'fixloop', 'gate-os-leases', 'guard-basetools', 'guard-pyread', 'guard-read', 'guard-server', 'guard-unwrap',
              'helpers-workflow', 'host', 'kit-admin', 'kit-tests-runner', 'kitbag-budget', 'kitbag-flow', 'kitbag-modes', 'kitbag-serve-live',
-             'kitbag-settings-check', 'kitbag-tests', 'launch-done', 'learn-signals', 'learny', 'lint-changed', 'local-model', 'mutants', 'mysqld', 'notes',
+             'kitbag-settings-check', 'kitbag-tests', 'land-jobs', 'launch-done', 'learn-signals', 'learny', 'lint-changed', 'local-model', 'mutants', 'mysqld', 'notes',
              'orphans-pushed', 'outcomes-agent-perf', 'outcomes-step-failures', 'params-core', 'phase-steps', 'phone-ios-engine', 'phone-lease-live', 'private-files',
              'practice', 'practice-capture', 'process-gates', 'report-nt-reasons', 'results-patch', 'reversy', 'session-history',
              'sessions', 'sessions-section', 'setup-plain', 'start', 'status', 'stops', 'supervise-cards', 'supervise-owner-of', 'supervise-stats', 'supervise-tick',

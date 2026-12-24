@@ -582,7 +582,7 @@ def prose_check(kind, text='', path='', warn_skip=False, target='', code_only=Fa
     return found
 
 
-def start_detached(file_path, args=(), cwd=None, log='', stdout=None, breakaway=False):
+def start_detached(file_path, args=(), cwd=None, log='', stdout=None, breakaway=False, env=None):
     """Start a detached background process surviving caller exit -> pid. Output: stdout (an open file or DEVNULL), else log
     (stderr too), else none on Windows and a temp log on POSIX; breakaway: leave the caller's Windows job when it allows."""
     cwd, argv = cwd or os.getcwd(), [file_path, *map(str, args)]
@@ -591,7 +591,7 @@ def start_detached(file_path, args=(), cwd=None, log='', stdout=None, breakaway=
         err = subprocess.STDOUT if log or os.name != 'nt' else subprocess.DEVNULL
 
         def go(extra=0):
-            return spawn_hidden(argv, extra=extra, cwd=cwd, close_fds=True, stdin=subprocess.DEVNULL, stdout=out, stderr=err).pid
+            return spawn_hidden(argv, extra=extra, cwd=cwd, close_fds=True, stdin=subprocess.DEVNULL, stdout=out, stderr=err, env=env).pid
         if breakaway:
             with contextlib.suppress(OSError):
                 return go(0x01000000)   # CREATE_BREAKAWAY_FROM_JOB; a job without breakaway rights refuses it
@@ -599,7 +599,7 @@ def start_detached(file_path, args=(), cwd=None, log='', stdout=None, breakaway=
     if not log:
         log = osp.join(temp_dir(), f'kit-bg-{osp.splitext(osp.basename(file_path))[0]}-{os.getpid()}.log')
     script = 'cd "$1" || exit 1; log=$2; shift 2; s=; command -v setsid >/dev/null 2>&1 && s=setsid; $s nohup "$@" >"$log" 2>&1 </dev/null &'
-    p = subprocess.Popen(['/bin/sh', '-c', script, 'sh', cwd, log, file_path, *map(str, args)])
+    p = subprocess.Popen(['/bin/sh', '-c', script, 'sh', cwd, log, file_path, *map(str, args)], env=env)
     p.wait()
     return p.pid
 

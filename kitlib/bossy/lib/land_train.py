@@ -1,11 +1,11 @@
 """land-train (moved from lib/kit_admin.py): the kit's landing queue and the land train.
-Usage: bossy.py land board|take -Agent -Session -Dir [-After b,..] [-Alone] | release -Agent [-Session] | status | conduct | unboard [-Agent] | wait -Branch [-MaxMinutes 55].
+Usage: bossy.py land board|take -Agent -Session -Dir [-After b,..] [-Alone] | release -Agent [-Session] | status | conduct | unboard [-Agent] | wait -Branch [-MaxMinutes 55 | -Agent -Record] | finish (lib/land_jobs.py).
 Land: `board` puts a ready branch on the train (a detached `land conduct` lands boarded branches together: one build, one test pass, bisect,
 one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, test, push); the next in line gets a 'LAND HELD' board msg;
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-165 land · L168-929 land train"""
+Sections: L21-177 land · L180-956 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -119,9 +119,21 @@ def land_wait(branch, max_minutes):
     return 0 if got['result'] == 'LANDED' else 1
 
 
-def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard', 'wait'], *, agent='', session='', dir_='', after: list = None,
-         alone: bool = False, text='', branch='', max_minutes: float = 55):
+def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboard', 'wait', 'finish', 'jobstep'], *, agent='', session='', dir_='', after: list = None,
+         alone: bool = False, text='', branch='', max_minutes: float = 55, sha='', review='', rows: list = None, wait: bool = False, drop='', record: bool = False, job=''):
     """Coordinate `bossy.py land` lock and train queue actions."""
+    if action in ('finish', 'jobstep') or (action == 'wait' and record):   # the finish job and the recorded waits: lib/land_jobs.py
+        from bossy.lib import land_jobs
+        if action == 'jobstep':
+            return land_jobs.jobstep(job)
+        if action == 'wait' and branch and agent:
+            return land_jobs.record_wait(branch, agent)
+        if drop:
+            return land_jobs.drop(drop)
+        if action == 'wait' or not (agent and session and dir_ and sha and review):
+            cli.stop('usage: bossy.py land finish -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> -Sha <full sha> -Review <file> [-Rows <list>:<code>,..] [-After <branch>] [-Wait]'
+                     ' | land finish -Drop <branch> | land wait -Branch <b> -Agent <RUN-ID> -Record')
+        return land_jobs.finish(agent, session, dir_, sha, review, rows, after, wait)
     if action == 'wait':
         return land_wait(branch, max_minutes) if branch else cli.stop('usage: bossy.py land wait -Branch <kit/branch> [-MaxMinutes 55] [-Agent <RUN-ID>]')
     if action in ('take', 'board') and not (agent and session and dir_):
@@ -200,6 +212,13 @@ def train_order(entries):
     return out
 
 
+def riding(entries):
+    """The boarded entries that may ride now: after a crash some wait for the owner's answer (land_jobs.waiting)."""
+    from bossy.lib import land_jobs
+    held = land_jobs.waiting(entries)
+    return [e for e in entries if e.get('branch') not in held]
+
+
 def next_train(entries):
     """The next train: an -Alone entry rides first and by itself (a split or rename), else every boarded entry in train order."""
     order = train_order(entries)
@@ -247,11 +266,14 @@ def land_waiting(agent='', session=''):
 
 
 def land_busy():
-    """(dirs, branches) the train owns: boarded worktrees and branches, and the train worktree while its conductor lives (orphan sweep skips them)."""
+    """(dirs, branches) the train and the finish jobs own: boarded worktrees and branches, and the train worktree while its conductor lives (orphan sweep skips them)."""
     s = train_state()
     b = list(s.get('boarded') or [])
     dirs = {osp.normcase(osp.abspath(e['dir'])) for e in b if e.get('dir')}
     brs = {e.get('branch') for e in b} | ({TRAIN_BRANCH} if b else set())
+    from bossy.lib import land_jobs
+    jd, jb = land_jobs.busy()
+    dirs, brs = dirs | {osp.normcase(osp.abspath(d)) for d in jd}, brs | jb
     if proc.pid_alive((s.get('run') or {}).get('pid'), (s.get('run') or {}).get('start')):
         dirs.add(osp.normcase(osp.abspath(train_dir())))
         brs.add(TRAIN_BRANCH)
@@ -318,8 +340,8 @@ def land_wait_line(br):
     return f'LAND WAITING {br}: checking impact receipts and green areas; {who}{run}{busy}'
 
 
-def land_board(agent, session, dir_, br, after, alone):
-    """Board a clean, green-tested kit/* branch onto the land train and start conductor if idle."""
+def land_board(agent, session, dir_, br, after, alone, sha=''):
+    """Board a clean, green-tested kit/* branch onto the land train and start conductor if idle. sha: board this commit or nothing."""
     if _git('status', '--porcelain', '-uno', root=dir_)[1]:
         print(f'LAND NOT READY {br}: uncommitted changes: crafty.py wt commit first')
         return 1
@@ -343,6 +365,9 @@ def land_board(agent, session, dir_, br, after, alone):
               f'python -X utf8 {dir_}/kitlib/tests/kit_tests.py (its pick) on the committed HEAD, then land board again')
         return 1
     head = _git1('rev-parse', 'HEAD', root=dir_)
+    if sha and head != sha:
+        print(f'LAND NOT READY {br}: HEAD is {head[:12]}, not {sha[:12]}')
+        return 1
     e = dict(agent=agent, session=session, branch=br, dir=osp.abspath(dir_), head=head, after=[x for x in after if x], alone=bool(alone),
              at=paths.kit_stamp(), run=os.environ.get('KIT_RUN', ''), **({'impactOk': ok} if ok else {}))
 
@@ -440,7 +465,7 @@ def ensure_conductor():
     r, stp = s.get('run') or {}, s.get('stopped') or {}
     t_stop = util.parse_at(stp.get('at'))
     held = stp and not (stp.get('transient') and t_stop and (util.now() - t_stop).total_seconds() > util.fparam('kitTests.trainNetRetryMinutes') * 60)   # a network stop resumes by itself
-    if os.environ.get('KIT_TESTS_SNAPSHOT') or held or not s.get('boarded') or proc.pid_alive(r.get('pid'), r.get('start')):
+    if os.environ.get('KIT_TESTS_SNAPSHOT') or held or not s.get('boarded') or proc.pid_alive(r.get('pid'), r.get('start')) or not riding(s['boarded']):
         return ''
     lf = osp.join(main_path('logs'), 'land-train.log')
     os.makedirs(osp.dirname(lf), exist_ok=True)
@@ -491,7 +516,9 @@ def _phase(p, branches=None):
 
 
 def _notify(e, text):
-    from bossy.lib import supervise_report
+    from bossy.lib import land_jobs, supervise_report
+    if land_jobs.owns(e):   # its job rings once, with everything
+        return
     send = supervise_report.send_board_msg
     for to in dict.fromkeys([e.get('agent'), 'coordinator']):
         try:
@@ -520,7 +547,7 @@ def conduct():
         while True:
             for e in drop_landed():
                 _notify(e, f"UNBOARDED {e['branch']}: its commits are on origin/main already; crafty.py wt remove -Dir {e.get('dir')} -Session {e.get('session') or '<yours>'}")
-            boarded = train_state().get('boarded') or []
+            boarded = riding(train_state().get('boarded') or [])
             if not boarded:
                 return 0
             train = next_train(boarded)
@@ -804,7 +831,7 @@ def train_push(wt, impact_ok='', branches=()):
 
 def train_record(tid, t0, e, **row):
     """The entry leaves the boarded list and joins train tid's record in one write (its wait ends here; land status shows it)."""
-    row = dict(branch=e['branch'], agent=e.get('agent'), session=e.get('session'), at=paths.kit_stamp(), **row)
+    row = dict(branch=e['branch'], head=e.get('head'), agent=e.get('agent'), session=e.get('session'), at=paths.kit_stamp(), **row)
 
     def put(s):
         s['boarded'] = [x for x in s.get('boarded') or [] if not (x.get('branch') == e['branch'] and x.get('head') == e.get('head'))]   # a re-board stays
@@ -832,9 +859,9 @@ def run_train(train):
     def record(e, **row):
         train_record(tid, t0, e, **row)
 
-    def bounce(e, why):
+    def bounce(e, why, **row):
         kept.remove(e)
-        record(e, result='BOUNCED', why=why)
+        record(e, result='BOUNCED', why=why, **row)
         _notify(e, f"BOUNCED {e['branch']}: {why}")
 
     def stop(why, transient=False):
@@ -882,7 +909,7 @@ def run_train(train):
         r = train_push(wt, ok, [e['branch'] for e in kept])
         if halted := [(e, s) for e in kept if (s := stops.stop_for(branch=e['branch']))] if r.code else []:   # they leave, the rest is built again
             for e, s in halted:
-                bounce(e, f'stopped by the owner: {stops.names(s)}; after bossy.py start: land board again')
+                bounce(e, f'stopped by the owner: {stops.names(s)}; after bossy.py start: land board again', stop=s.get('id') or 'stop')
             continue
         if r.code and TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):   # the network stayed down: the train waits, nobody bounced
             return stop(f"push failed on the network after {len(PUSH_BACKOFF_SEC) + 1} tries: {((r.out or '') + (r.err or '')).strip()[-200:]}", transient=True)
@@ -914,7 +941,7 @@ def run_train(train):
         for e in kept:
             if _git1('rev-parse', 'HEAD', root=e['dir']) == e['head'] and not _git('status', '--porcelain', '-uno', root=e['dir'])[1]:
                 _git('reset', '-q', '--keep', e['tip'], root=e['dir'])   # its branch now points at its landed commit: merged for cleanup
-            record(e, result='LANDED', sha=e['tip'][:12], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
+            record(e, result='LANDED', sha=e['tip'][:12], tip=e['tip'], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
             practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
             _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']} -Session {e.get('session') or '<yours>'}; ORDER finished: checkpoint -Step done, report, board leave")
         for x in sync_mirrors(main_root()):   # KA9: every kit remote follows main at once, not at the next server sweep
