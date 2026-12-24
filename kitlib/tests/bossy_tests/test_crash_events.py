@@ -278,8 +278,21 @@ class World:
                 bad.append(f'{a} is cut, he said no yes, and its gate is free by its task {task} or its bare name')
             if open_ and a in self.yes and gate and not held and a not in self.areas:   # one name of an area and of another's agent: both wait
                 bad.append(f'{a} has his yes and waits: {gate}')
-        assert not bad, f'{self.name}: {" > ".join(self.log)}: {bad}\n{text}'
         keep = self.save()
+        for a, typ, task in self.agents:   # the join itself: held as long as he said no yes, but for a helper that a living relaunch brings back
+            if a not in self.lost or a in self.over or held or a in self.areas:
+                continue
+            brought = self.areas and a == self.agents[-1][0] and self.n and not self.closed and any(r['run'] == f'{self.run}-b' and util.holder_alive(r) and not r.get('completed') for r in self.records())
+            got = self.out(board.board, 'join', type_=typ, agent=a, run=self.run, items=[task], resume=typ != 'kitty')
+            if ('HELD' in got) == (a in self.yes or bool(brought)):
+                bad.append(f'{a} joins: his yes {a in self.yes}, brought back {bool(brought)}: {got[:200]}')
+            self.back(keep)
+            if a not in self.yes and not brought:
+                got = self.out(board.board, 'join', type_=typ, agent='other-9', run=self.run, items=[task])
+                if 'HELD' not in got:
+                    bad.append(f'the work of {a} goes on as other-9 without his yes: {got[:200]}')
+                self.back(keep)
+        assert not bad, f'{self.name}: {" > ".join(self.log)}: {bad}\n{text}'
         for line in text.splitlines():
             m = re.match(r'(?:older|not picked after the crash|build ended, not confirmed): .*?\((\S+)(?: (\S+))?\): bossy.py start -Ask (\S+) -Pick (\d+) ', line)
             if m and not held:
@@ -333,6 +346,7 @@ ORDERS = {   # orders a review found, each once wrong
     'a kitty goes on by its start line, then a second cut': ('one kitty', 'cut all join cut'),
     'a relaunch cut before its agents joined': ('qa run', 'cut all relaunch cut'),
     'an area relaunch cut before its agents joined': ('areas', 'cut all relaunch cut'),
+    'an agent with his yes named as another area': ('areas', 'cut none later join'),
     'a stop lifted': ('one kitty', 'cut all stop lift'),
     'a cleanup before the answer, a week later': ('areas', 'cut 31h cleanup 31h cleanup all'),
     'back by a beat, cut again': ('one agent', 'cut beat cut'),

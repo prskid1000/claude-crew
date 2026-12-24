@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-501 helpers · L504-732 check · L735-812 verbs · L815-926 handoffs"""
+Sections: L18-535 helpers · L538-771 check · L774-851 verbs · L854-965 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -203,6 +203,35 @@ def _continue(hos, tok):
         print(f"CONTINUE: the previous {ho.get('agent')} ({ho.get('run')}) handed off at its budget: read its resume brief {ho.get('handoffBrief')} first")
 
 
+def _join_waits(me, hos, every):
+    """Why a join with no reserved key (me: its row to be), or a claim of a worktree (me: only its type), must wait: it would go on with cut work, or with a
+    handoff whose session died, and the owner has not said yes; '' = go on. New work and an agent that lives never wait. A gate that fails holds what was begun,
+    never the coordinator or new work: somebody must join to repair it."""
+    key = lambda e: (e.get('agent'), str(e.get('run') or ''))
+    mine = [e for e in every if me.get('agent') and key(e) == key(me)]
+    live = [e for e in mine if e.get('status') != 'left' and util.holder_alive(e) is not False]
+    who = [*([me] if me.get('agent') and not live else []), *hos]
+    if me.get('type') == 'coordinator' or not who:
+        return ''
+    try:
+        from bossy.lib import crash_gate
+        set_crashed()   # cut a moment ago: asked too
+        return crash_gate.join_waits(who)
+    except Exception as e:   # noqa: BLE001 (a gate that cannot answer never says yes)
+        why = f'crash gate failed ({type(e).__name__}: {e}): start nothing, look at bossy.py start -List'
+    try:
+        begun = mine or hos or any(((r.get('last') or {}).get('name'), str(r.get('run') or '')) == key(me) for r in work.open_units(skip_lost=True))
+    except Exception as e:   # noqa: BLE001 (nobody can say that it is new)
+        return f'{why}; work records not read ({type(e).__name__}: {e})'
+    return why if begun else ''
+
+
+def _heirs(me):
+    """The open handoffs a session with this row goes on with."""
+    same = lambda h: h.get('agent') == me['agent'] and str(h.get('run') or '') == me['run']
+    return [h for h in handoffs(1e6, me['session']) or [] if same(h) or (str(h.get('run') or '') != me['run'] and run_lineage(h, me)) or area_heir(h, me) or worktree_heir(h, me)]
+
+
 def _join(a, d, stale):
     with locks.locked(osp.join(d, 'join')):   # one join at a time picks its id: parallel spawns of one run saw no peer, all took kitty-78 (learny-5)
         return _join_locked(a, d, stale)
@@ -244,9 +273,6 @@ def _join_locked(a, d, stale):
     from bossy.lib import budget as bud
     mn = bud.model_note()
     notes += [mn] if isinstance(mn, str) and mn else list(mn or [])
-    pushed = osp.splitext(supervise_report.inbox_file(agent))[0] + '.pushed'
-    if osp.exists(pushed):
-        os.remove(pushed)
     now = util.now()
     mine = sorted(set(_claims(a['worktrees'])))
     same = [e for e in every if e.get('agent') == agent and str(e.get('run') or '') == run and e.get('status') != 'left']
@@ -293,6 +319,15 @@ def _join_locked(a, d, stale):
         notes.append(f'REJOIN: same agent, run and claims within {util._num(rejoin_m)} min - reusing session {tok}')
     else:
         tok, joined = re.sub(r'[\\/:*?"<>|\s]', '-', agent) + '-' + uuid.uuid4().hex[:8], paths.kit_stamp('stored', now)
+    tobe = dict(agent=agent, type=typ, run=run, area=area, items=','.join(a['items']), worktrees=config.split_list(a['worktrees']), session=tok)
+    early = _heirs(tobe)
+    who, reserved = (str((r0.get('last') or {}).get('name') or ''), work.parse_key(a['unit'])[2]) if a['unit'] else (agent, 0)
+    if not reserved and (why := _join_waits({**tobe, 'agent': who}, early, every)):   # a key with its number: the start asked before it printed it
+        print(f'HELD {agent}: {why}. Stop without writing and tell the coordinator')
+        return 1
+    pushed = osp.splitext(supervise_report.inbox_file(agent))[0] + '.pushed'
+    if osp.exists(pushed):
+        os.remove(pushed)
     ukey, rec = '', {}
     if a['unit'] or typ in work.TYPES:   # before any row is taken over: a unit another agent has changes nothing
         try:
@@ -349,9 +384,8 @@ def _join_locked(a, d, stale):
         jsonio.write_state(mf, me)
     if tx:
         bind(tok, tx)
-    lin, heir = run_lineage, area_heir
-    hos = [h for h in (handoffs(1e6, tok) or [])
-           if (h.get('agent') == agent and str(h.get('run') or '') == run) or (str(h.get('run') or '') != run and lin(h, me)) or heir(h, me) or worktree_heir(h, me)]
+    asked = {h.get('session') for h in early} if not reserved else set()
+    hos = [h for h in (early if me['worktrees'] == tobe['worktrees'] else _heirs(me)) if h.get('session') in asked or not _join_waits({'type': typ}, [h], [])]   # its unit's worktree may name one more
     _continue(hos, tok)
     if hos and not ukey and not a['unit'] and typ in work.TYPES:   # the handed-off unit held this task until now
         try:
@@ -503,19 +537,24 @@ def _beat(a, d, stale):
 
 # ---- check: a worktree's one writer, or a CONTEXT-CHECK answer
 def claim_worktree(session, wt):
-    """The worktree on the session's row and as the place of its unit."""
+    """The worktree on the session's row and as the place of its unit -> 0, or 1: a handoff there waits for the owner, nothing is claimed."""
     def ch(x):
         if norm(wt) not in _claims(x.get('worktrees')):
             x['worktrees'] = config.split_list(x.get('worktrees') or []) + [full(wt)]
         return x
-    util.update_entry(osp.join(board_dir(), f'{session}.json'), ch)
     me = jsonio.read_json(osp.join(board_dir(), f'{session}.json')) or {}
-    _continue([h for h in handoffs(1e6, session) or [] if worktree_heir(h, me)], session)   # claimed after the join
+    hos = [h for h in handoffs(1e6, session) or [] if worktree_heir(h, {**me, 'worktrees': [wt]})]
+    if why := _join_waits({'type': me.get('type')}, hos, []):
+        print(f'HELD {wt}: {why}. Write nothing there and tell the coordinator')
+        return 1
+    util.update_entry(osp.join(board_dir(), f'{session}.json'), ch)
+    _continue(hos, session)   # claimed after the join
     row = work.caller(session=session)
     from bossy.lib import units
     at = (units.unit_of(row).get('place') or {}).get('worktree')
     if osp.isdir(wt) and not (at and osp.isdir(at) and norm(at) != norm(wt)):   # a second tree is a claim, not the place
         util.emit(work.note(row, revive=False, place={'worktree': full(wt), 'branch': proc.git_out(wt, 'branch', '--show-current')}) or None)
+    return 0
 
 
 def _check(a, d, stale):
@@ -538,8 +577,8 @@ def _check(a, d, stale):
     if others:
         util.emit([f"OTHER WRITER: {e.get('agent')} (session {e.get('session')}, status {e.get('status')}, beat {_hm(e.get('beat'))})" for e in others])
         return 1
-    if a['session']:   # claimed: cleanup keeps it
-        claim_worktree(a['session'], a['worktree'])
+    if a['session'] and claim_worktree(a['session'], a['worktree']):   # claimed: cleanup keeps it
+        return 1
     print('ok: no other active agent claims this worktree')
     return 0
 

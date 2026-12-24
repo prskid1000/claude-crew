@@ -2,7 +2,7 @@
 tells someone to start, resume or relaunch work. Reads the asks crash.py keeps, changes none but by its refresh.
 Usage: from bossy.lib import crash_gate: ask_first, gate_flags, gate_line (every start line); held, unanswered, unseen, whose, launched (start.py).
 Exit codes: library.
-Sections: L15-151 whose · L154-167 hold · L170-221 gate"""
+Sections: L15-151 whose · L154-167 hold · L170-268 gate"""
 import json, re, types
 import os.path as osp
 
@@ -191,6 +191,53 @@ def ask_first(agent='', run='', path='', branch='', task='', once=None):
         return f"the owner has not answered the crash ask yet: nothing starts before (bossy.py start -Ask {o['id']})" if o and not found else ''
     except Exception as e:   # noqa: BLE001 (a gate that cannot answer never says yes)
         return f'crash gate failed ({type(e).__name__}: {e}): start nothing, look at bossy.py start -List'
+
+
+def join_waits(who):
+    """Why a board join or claim must wait: one of these rows may go on with cut work that the owner has not said yes to; '' = go on. Free is only what is
+    provably another's. A worktree alone holds nobody: it goes on to others. After board.set_crashed: one still unseen has a transcript that moves, so it runs."""
+    now = look(types.SimpleNamespace())[1]
+    ws = [w for b in who for w in _goes_on(b, now)]
+    return next((_why(w) for w in ws if w['state'] in ('pending', 'left out') and not _brought(w, now)), '')
+
+
+def _tasks(ids):
+    return {t for t in ids if len(t) >= 5}   # param-ok: a check code (F2) is no task, as util.item_tasks has it
+
+
+def _goes_on(b, now):
+    """The cut work the agent of row b may take up: what its own name says, else its area id; else all in its run that is not provably another's: another type's, another area's
+    of the run, or with no area and no task in common where both name one. A reviewer takes up only its own."""
+    low, area, typ, run = crash._low(b.get('agent')), crash._low(b.get('area')), b.get('type'), b.get('run') or ''
+    ws = [w for w in whose(b.get('agent') or '', run or NO_RUN, now=now) if w.get('ask') or w['state'] in ('living', 'unseen')]
+    for k in ('agent', 'area'):   # an agent and another one's area may share an id: the name says it
+        if own := [w for w in ws if low and crash._low(w.get(k)) == low]:
+            return own
+    if not run or typ in crash.NO_ASK_TYPES or b.get('handoffBrief'):   # a handoff is its writer's work only
+        return []
+    names, ids = now.recs.names(run), _tasks(crash._ids(str(b.get('items') or '')))
+    cut = [w for w in now.all if w['runs'] & names]
+    of_run = lambda r: names & {r['name'], crash._low((r.get('args') if isinstance(r.get('args'), dict) else {}).get('run'))}   # a relaunch has another name
+    areas = {crash._low(w['area']) for w in cut} | {crash._low(g['id']) for r in now.recs.launches if of_run(r) for g in r['areas']}
+    mine = next((x for x in (area, low, low.partition('-')[2]) if x and x in areas), '')
+
+    def may(w):
+        if w['kind'] == 'run' and not w['area']:
+            return True
+        if w['type'] and typ and w['type'] != typ:
+            return False
+        if w['area'] and mine:
+            return crash._low(w['area']) == mine
+        at = '' if w['area'] else crash._low(now.recs.row(w['agent'], w['runs']).get('area'))   # a run's area id is no kit area
+        both = [x & y for x, y in ((ids, _tasks(w['ids'])), ({area} - {''}, {at} - {''})) if x and y]
+        return any(both) or not both
+    return [w for w in cut if may(w)]
+
+
+def _brought(w, now):
+    """A helper that a relaunch made after its cut, and still alive, brings back."""
+    runs = w['runs'].union(*(x['runs'] for x in now.all if x['runs'] & w['runs']))
+    return w['helper'] and any(r['name'] in runs and not (r.get('completed') or r.get('crashed')) and util.holder_alive(r) is not False and crash._ts(r.get('at')) > crash._ts(w['at']) for r in now.recs.launches)
 
 
 def _asked(gate, once):

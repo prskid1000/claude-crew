@@ -128,12 +128,24 @@ def test_a_finished_run_nobody_closed_is_not_cut(desk, capsys, monkeypatch):
     assert asked() == []
 
 
-def test_work_cut_long_before_the_first_ask_starts_on_his_word_only(desk, capsys):
+def test_a_join_after_a_long_forgotten_cut_puts_it_in_the_question(desk, capsys):
     old = join(capsys, type_='kitty', agent='kitty-o', run='ro', items=['abc12345'])[2]
     desk.crash()
     long_ago = (util.now() - datetime.timedelta(days=3)).isoformat()
     _row(old, crashed=long_ago, beat=long_ago, joined=long_ago)
-    join(capsys, type_='kitty', agent='kitty-n', run='rn', items=['abc12346'])
+    join(capsys, type_='kitty', agent='kitty-n', run='rn', items=['abc12346'])   # the first look since
+    desk.crash()
+    assert asked() == ['kitty-o', 'kitty-n']
+
+
+def test_work_cut_long_before_the_first_ask_starts_on_his_word_only(desk, capsys, monkeypatch):
+    old = join(capsys, type_='kitty', agent='kitty-o', run='ro', items=['abc12345'])[2]
+    desk.crash()
+    long_ago = (util.now() - datetime.timedelta(days=3)).isoformat()
+    _row(old, crashed=long_ago, beat=long_ago, joined=long_ago)
+    with monkeypatch.context() as m:   # nobody looked at the board since that cut; a join does
+        m.setattr(board, '_join_waits', lambda *a: '')
+        join(capsys, type_='kitty', agent='kitty-n', run='rn', items=['abc12346'])
     desk.crash()
     assert asked() == ['kitty-n'] and [x for x in crash.lines() if '1 older pieces of unfinished work, cut 7' in x]
     answer(('kitty-n', 'rn'))
@@ -794,6 +806,7 @@ def test_a_run_without_areas_is_off_the_ask_once_it_goes_on(desk, capsys, how):
         answer()
         launched('qa-1-b', script='D:/k/workflows/testy.js', args={'runDir': 'D:/qa/qa-1-b', 'brief': 'D:/b/qa-1.resume.md'})
     else:
+        answer(('', 'qa-1'))   # its join needs his yes
         _no_launches()
         _worker(capsys, 'checky-3', 'abc12340', 'qa-1', 'checky')
     assert asked() == [] and crash.lines() == crash.left_lines() == [] and not crash_gate.ask_first(run='qa-1')
@@ -808,8 +821,9 @@ def test_a_handoff_somebody_closed_is_off_the_ask(desk, capsys):
     assert asked() == [] and not crash_gate.ask_first('kitty-h', 'rh')
 
 
-def test_a_lost_row_of_a_later_life_finishes_nothing(desk, capsys):
-    """Resumed, cut again, its new row lost: the work record names the later life and is open, so the old row's word is no finish."""
+def test_a_lost_row_of_a_join_without_his_yes_is_asked_again(desk, capsys, monkeypatch):
+    """A join no gate held, as before the gate or by a resumed window."""
+    monkeypatch.setattr(board, '_join_waits', lambda *a, **k: '')
     _worker(capsys, 'kitty-k', 'abc12345', 'rk', 'kitty')
     desk.crash()
     assert asked() == ['kitty-k']
@@ -817,6 +831,18 @@ def test_a_lost_row_of_a_later_life_finishes_nothing(desk, capsys):
     os.remove(osp.join(board.board_dir(), f'{tok}.json'))
     desk.crash()
     assert asked() == ['kitty-k'] and crash_gate.ask_first('kitty-k', 'rk')
+
+
+def test_a_lost_row_of_a_later_life_finishes_nothing(desk, capsys):
+    """Resumed, cut again, its new row lost: the work record names the later life and is open, so the old row's word is no finish."""
+    _worker(capsys, 'kitty-k', 'abc12345', 'rk', 'kitty')
+    desk.crash()
+    assert asked() == ['kitty-k']
+    answer(('kitty-k', 'rk'))
+    tok = _worker(capsys, 'kitty-k', 'abc12345', 'rk', 'kitty', resume=True)
+    os.remove(osp.join(board.board_dir(), f'{tok}.json'))
+    desk.crash()
+    assert [x for x in crash.lines() if 'never started' in x and 'kitty-k' in x]   # its join needed his yes, and that still holds: named with its start line, not finished
 
 
 def test_a_built_area_is_named_and_an_agent_cut_in_it_is_asked(desk, capsys):

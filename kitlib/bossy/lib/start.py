@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-211 area · L214-271 run · L274-495 finished · L498-510 state · L513-648 resume · L651-765 start"""
+Sections: L17-211 area · L214-273 run · L276-497 finished · L500-512 state · L515-650 resume · L653-767 start"""
 import datetime, glob, json, os, re, select, socket, threading, time, types
 import os.path as osp
 
@@ -228,9 +228,11 @@ def _area_dirs(ag, board, ck, ours):
         if osp.isdir(x) and [r for r in roots if n.lower().startswith(r.lower() + '/')]:
             full = osp.abspath(x).rstrip('\\/')
             ds.setdefault(full.lower(), full)
-    out, known = [], (jsonio.read_tracking() or {}).get('tasks') or {}
+    out, known = [], None
     for k in sorted(ds):
         b = util.branch_at(ds[k])
+        if known is None and b and at:   # read once, and only for a branch; a key with no digit is no id
+            known = [t for t in (jsonio.read_tracking() or {}).get('tasks') or {} if re.search(r'\d', t)]
         if b and (not at or util.names_task(b, at)):
             out.append({'dir': ds[k], 'branch': b})
         elif not (b and util.names_task(b, known)) and ((r := util.git('status', '--porcelain', cwd=ds[k])).code or r.out.strip() or any(osp.isdir(osp.join(ds[k], proc.git_out(ds[k], 'rev-parse', '--git-path', x) or '-')) for x in ('rebase-merge', 'rebase-apply'))):

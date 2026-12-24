@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L24-99 records · L102-184 found · L187-375 ask · L378-516 derived · L519-662 answer"""
+Sections: L24-99 records · L102-184 found · L187-375 ask · L378-517 derived · L520-663 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -453,7 +453,8 @@ def questions(o, us):
     pages = [opts[i:i + 4] for i in range(0, len(opts), 4)]
     if len(pages[-1]) == 1:
         pages[-1].append({'label': 'None of these', 'description': 'This one stays listed'})
-    qs = [{'question': f"{o.get('question') or QUESTION}{f' ({i} of {len(pages)})' if len(pages) > 1 else ''}", 'header': 'Crash', 'multiSelect': True, 'options': p} for i, p in enumerate(pages, 1)]
+    young = f" Work cut in the last {util.fparam('idle.beatMinutes'):g} minutes may go on by itself."   # a young transcript: board.set_crashed has not marked it, no join is held for it
+    qs = [{'question': f"{o.get('question') or QUESTION}{'' if i > 1 else young}{f' ({i} of {len(pages)})' if len(pages) > 1 else ''}", 'header': 'Crash', 'multiSelect': True, 'options': p} for i, p in enumerate(pages, 1)]
     return [{'questions': qs[i:i + 4]} for i in range(0, len(qs), 4)]
 
 

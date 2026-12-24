@@ -10,7 +10,7 @@ from _kit import jsonio, paths, work
 from bossy import ctx_hook
 from bossy.lib import board, crash, land_train, orphans, start, units, util
 from crafty.lib import checkpoint
-from helpers import asked, join, key_of, repo, sweep_after
+from helpers import answer, asked, join, key_of, repo, sweep_after
 
 
 OWN = units.own_transcript   # desk stubs it
@@ -376,6 +376,7 @@ def test_a_step_the_record_missed_and_a_second_tree_lose_nothing(desk, capsys, t
     checkpoint.checkpoint(agent='kitty-m', run='kitty-m', step='review', evidence='bbb', next='land it')   # a step only the checkpoint has
     util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, 'unit': key})
     desk.crash()
+    answer(('kitty-m', 'kitty-m'))
     out = join(capsys, unit='kitty-m.kit')[1]
     assert 'UNIT kitty-m.kit' in out and "CHECKPOINT: start at step 'land it'" in out
 
@@ -393,6 +394,7 @@ def test_two_worktrees_and_a_landed_step_after_a_missed_one(desk, capsys, tmp_pa
     util.update_entry(f, lambda x: {**x, 'unit': key})
     work.note_kit(key, 'LANDED', 'fff', next_='the next item')
     desk.crash()
+    answer(('kitty-t', 'kitty-t'))
     _, out, tok = join(capsys, unit='kitty-t.kit')
     assert f'ALSO yours: {board.full(str(two))}' in out and len(work.row(tok)['worktrees']) == 2 and 'NEXT the next item' in out and 'CHECKPOINT' not in out   # what landed later is newer
     one.rmdir()
@@ -406,11 +408,13 @@ def test_a_kitty_from_before_the_record_brings_its_steps_along(desk, capsys, mon
     for step, sha in (('item1', 'aaa1'), ('item2', 'aaa2')):
         checkpoint.checkpoint(agent='kitty-p', run='kitty-p', step=step, evidence=sha, next='item 3')
     desk.crash()
+    answer(('kitty-p', 'kitty-p'))
     monkeypatch.setattr(work, 'TYPES', ('kitty',))
     _, out, tok = join(capsys, type_='kitty', agent='kitty-p', run='kitty-p', resume=True)
     assert "CHECKPOINT: start at step 'item 3'" in out
     work.note(work.row(tok), 'commit', 'aaa3')   # newer than each checkpoint step
     desk.crash()
+    answer(('kitty-p', 'kitty-p'))
     out = join(capsys, unit='kitty-p.kit')[1]
     assert all(x in out for x in ('item1 aaa1', 'item2 aaa2', 'commit aaa3', 'NEXT item 3'))
 
@@ -441,6 +445,7 @@ def test_a_handoff_with_the_same_task_gets_a_record_and_a_number_its_own_unit(de
     work.note(work.row(second), 'commit', 'b')
     work.end(work.row(first), done=True)
     desk.crash()
+    answer(('kitty-n', 'run-b'))
     _, out, again = join(capsys, type_='kitty', agent='kitty-n', run='run-b')
     assert work.row(again)['unit'].startswith('kitty-n-2.kit#') and 'commit b' in out
 

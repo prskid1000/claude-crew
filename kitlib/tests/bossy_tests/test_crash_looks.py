@@ -1,15 +1,15 @@
 """crash (bossy/lib/crash.py, start.finished): the ask names work that looks finished in one line and never asks about it, drops it or marks it done; every sign of
-open work and every failed read asks. Usage: python -X utf8 kitlib/tests/kit_tests.py --area crash-looks.
+open work and every failed read asks. The join gate (board.py): no join goes on with cut work before his yes. Usage: python -X utf8 kitlib/tests/kit_tests.py --area crash-looks.
 Exit codes: pytest's (0 pass, 1 a test failed)."""
-import os, re, threading, time, types
+import os, re, sys, threading, time, types
 import os.path as osp
 
 import pytest
 
-from _kit import jsonio, leases, paths, proc
-from bossy.lib import crash, crash_gate, launch, start, util
+from _kit import jsonio, leases, paths, proc, work
+from bossy.lib import board, crash, crash_gate, launch, start, units, util
 from crafty.lib import checkpoint
-from helpers import asked, cut_runs, git, join, launched, repo
+from helpers import answer, asked, cut_runs, git, join, key_of, launched, repo
 
 BEFORE, AFTER = '2020-01-01T00:00:00.000Z', '2099-01-01T00:00:00.000Z'
 LINE = 'looks finished, not asked: '
@@ -283,13 +283,13 @@ def test_a_tree_cut_inside_a_rebase_is_seen(kit_env, monkeypatch, tmp_path):
     assert trees() == []   # an idle slot
     (d / 'a.py').write_text('two two\n', encoding='utf-8')   # another size: git sees the change without its clock
     assert [(t['branch'], t['dirty'], t['read']) for t in trees()] == [('', 1, True)]
-    _done_at(bbbb0002=BEFORE)   # a known task
+    _done_at(bbbb0002=BEFORE, CU=BEFORE)   # a known task, and a key that is no id
     lease = leases.slot_file('a1-x')   # a pool slot goes to another agent, its path stays: the lease says whose the files are
     for branch, own in (('f/bbbb0002-y', []), ('f/aaaa0001-y', ['f/aaaa0001-y'])):
         jsonio.write_state(lease, {'agent': 'x', 'branch': branch})
         assert [t['branch'] for t in trees()] == own
     os.remove(lease)
-    for branch, seen in (('spike/no-id', ['']), ('spike/oauth2-login', ['']), ('f/bbbb0002-z', [])):   # changed files on a branch of no task: asked about; of another task: not this area's
+    for branch, seen in (('spike/no-id', ['']), ('spike/oauth2-login', ['']), ('f/CU-zzzz0009-y', ['']), ('f/bbbb0002-z', [])):   # changed files on a branch of no task: asked about; of another task: not this area's
         git(d, 'checkout', '-qb', branch)
         assert [t['branch'] for t in trees()] == seen
         git(d, 'checkout', '-q', '--detach')
@@ -307,3 +307,166 @@ def test_a_tree_cut_inside_a_rebase_is_seen(kit_env, monkeypatch, tmp_path):
         assert not proc.git_out(str(d), 'branch', '--show-current') and [t['branch'] for t in trees()] == own
         assert all(t['detached'] for t in trees())
         git(d, 'rebase', '--abort')
+
+
+# ---- the join gate
+def test_a_join_without_a_key_asks_first_only_for_cut_work(desk, capsys, monkeypatch):
+    """The same id, a bare unit, the heir of a handoff, a claimed worktree: none goes on with work the owner has not answered for; new work does."""
+    wt = desk.wt + '-.claude'
+    os.makedirs(wt)
+    a = join(capsys, type_='kitty', agent='kitty-a', run='kitty-a', items=['abc12345'])[2]
+    join(capsys, type_='devy', agent='devy-d', run='devy-d', items=['abc12346'])
+    checkpoint.checkpoint(agent='devy-d', run='devy-d', step='code', evidence='x', next='push')
+    h = join(capsys, type_='kitty', agent='kitty-h', run='r1', area='kit')[2]
+    board.claim_worktree(h, wt)
+    board.board('leave', session=h, handoff='D:/h.md')
+    h2 = join(capsys, type_='kitty', agent='kitty-i', run='r1', area='kit')[2]   # the session lives: nobody to ask
+    assert work.row(h)['continuedBy'] == h2
+    board.claim_worktree(h2, wt)
+    board.board('leave', session=h2, handoff='D:/i.md')
+    desk.crash()
+    before = sorted(os.listdir(board.board_dir()))
+    ways = {'same id': dict(type_='kitty', agent='kitty-a', run='kitty-a'), 'resume': dict(type_='devy', agent='devy-d', run='devy-d', resume=True), 'bare unit': dict(unit='kitty-a.kit'),
+            'heir': dict(type_='kitty', agent='kitty-j', run='r1', area='kit')}
+    held = lambda: {k for k, kw in ways.items() if (r := join(capsys, **kw))[0] == 1 and 'HELD' in r[1]}
+    assert held() == set(ways) and sorted(os.listdir(board.board_dir())) == before   # nothing written
+    assert not work.row(h2).get('continuedBy') and work.read('kitty-a.kit')['last']['agent'] == a
+    rc, _, new = join(capsys, type_='kitty', agent='kitty-new', run='new', items=['abc12349'])
+    assert rc == 0 and board.board('check', worktree=wt, session=new) == 1 and not work.row(new)['worktrees'] and not work.row(h2).get('continuedBy')
+    assert join(capsys, type_='coordinator', agent='coordinator')[0] == 0
+    with monkeypatch.context() as m:   # a gate that fails holds cut work only
+        m.setattr(crash, 'refresh', lambda *a, **k: 1 / 0)
+        assert 'crash gate failed' in join(capsys, **ways['same id'])[1] and join(capsys, type_='kitty', agent='kitty-new', run='new', session=new)[0] == 0
+    o = crash.refresh()
+    start.start(ask=o['id'])
+    start.start(ask=o['id'], pick=','.join(str(u['n']) for u in o['units'] if u['agent'] != 'devy-d'))
+    assert join(capsys, **ways['resume'])[0] == 1   # left out by the owner
+    start.start(run='devy-d')   # his later word
+    assert join(capsys, **ways['resume'])[0] == 0 and join(capsys, **ways['same id'])[0] == 0
+    assert join(capsys, unit=key_of(units.prompt('kitty-i.kit')), agent='kitty-j')[0] == 0
+
+
+@pytest.mark.parametrize('by', ['run', 'all'])
+def test_a_stop_the_owner_lifts_is_his_word_for_the_join(desk, capsys, by):
+    from _kit import stops
+    join(capsys, type_='kitty', agent='kitty-c', run='kitty-c', items=['abc12345'])
+    join(capsys, type_='devy', agent='devy-s', run='devy-s', items=['abc12346'])
+    checkpoint.checkpoint(agent='devy-s', run='devy-s', step='code', evidence='x', next='push')
+    stops.add_stop(by, 'devy-s' if by == 'run' else '')
+    desk.crash()
+    crash.refresh()
+    assert start.start(**({'run': 'devy-s'} if by == 'run' else {'all_': True})) == 0
+    assert join(capsys, type_='devy', agent='devy-s', run='devy-s', resume=True)[0] == 0
+    assert asked() == (['kitty-c'] if by == 'run' else [])   # the other one still waits for his answer
+    assert join(capsys, type_='kitty', agent='kitty-c', run='kitty-c')[0] == (1 if by == 'run' else 0)
+
+
+@pytest.fixture
+def go(desk, capsys):
+    """go(name, type, run, task, ...) joins and says whether it may; two areas, only the first one's devy and a tester had joined when the session died."""
+    def at(name, typ='devy', run='wave', task='', **k):
+        rc, out, tok = join(capsys, type_=typ, agent=name, run=run, items=[task] if task else [], **k)
+        assert rc == 0 or 'HELD' in out, out
+        at.tok = tok
+        return rc == 0
+    launched('wave', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': f'a{n}', 'items': f'abc1234{n} x', 'area': 'p'} for n in (1, 2)]})
+    for name, typ, task in (('devy-a1', 'devy', 'abc12341'), ('checky-7', 'checky', 'abc12349')):
+        go_ = at(name, typ, task=task)
+        assert go_
+        checkpoint.checkpoint(agent=name, run='wave', step='build', evidence='x', next='ship')
+    cut_runs(desk)
+    return at
+
+
+def test_an_area_is_held_by_whoever_takes_it_up_never_its_run(go):
+    """An area cut before its agent joined, under any name; the reviewer and the tester of another area are held by none of it."""
+    ways = [dict(name='devy-a2'), dict(name='devy-a2', area='a2', task='abc12342'), dict(name='devy-9', area='a2'), dict(name='devy-9', task='abc12342')]
+    assert [w for w in ways if go(**w)] == [] and sorted(asked()) == ['a1', 'a2']   # and the question still has it
+    answer(('a1', 'wave'))
+    for r in (paths.kit_path('launches'),):   # its areas start one by one
+        for f in os.listdir(r):
+            os.remove(osp.join(r, f))
+    assert go('devy-a1', task='abc12341', area='a1', resume=True)
+    for _ in range(2):   # a second round
+        assert go('revy-9', 'revy', task='abc12341') and board.board('leave', session=go.tok) == 0
+        assert go('checky-8', 'checky', task='abc12341') and board.board('leave', session=go.tok) == 0
+    assert [w for w in ways if go(**w)] == []   # left out
+
+
+def test_cut_work_of_one_agent_is_held_under_another_name_in_its_run(desk, go):
+    assert go('kitty-a', 'kitty', 'r1', 'abc12345', area='kit') and go('devy-d', run='rd', task='abc12346') and go('revy-1', 'revy', 'rd', 'abc12346')
+    checkpoint.checkpoint(agent='revy-1', run='rd', step='read', evidence='x', next='report')
+    desk.crash()
+    ways = [dict(name='kitty-b', typ='kitty', run='r1', task='abc12345', area='kit'), dict(name='kitty-b', typ='kitty', run='r1', area='kit'), dict(name='', typ='kitty', run='r1', task='abc12345'),
+            dict(name='', run='rd', task='abc12346')]
+    assert [w for w in ways if go(**w)] == []
+    assert not go('devy-n', run='rd')   # it names no task: it may be this one
+    assert go('checky-n', 'checky', 'rd', 'abc12346') and go('kitty-n', 'kitty', 'r1', area='other')
+    assert go('revy-2', 'revy', 'rd', 'abc12346') and go('devy-e', run='rd', task='abc12347') and go('kitty-c', 'kitty', 'r2', 'abc12349', area='kit')
+
+
+def test_an_area_is_not_held_for_another_with_the_same_task(go):
+    """Two checks of one task are two areas; one that names no area of its own may be either."""
+    asked()
+    launched('wave', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': 'a3', 'items': 'abc12342 F3', 'area': 'p'}]})
+    launched('wave-b', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': 'a4', 'items': 'abc12342 F4', 'area': 'p'}]})   # a relaunch: another name, the same run
+    assert go('devy-a4', task='abc12342 F4', area='a4')
+    assert go('devy-a3', task='abc12342 F3', area='a3') and not go('devy-a2', task='abc12342 F2', area='a2') and not go('devy-9', task='abc12342')
+
+
+def test_what_he_left_out_is_held_with_its_row_gone(go):
+    asked()
+    answer()
+    for f in os.listdir(board.board_dir()):
+        if f.endswith('.json'):
+            os.remove(osp.join(board.board_dir(), f))
+    assert not go('devy-a1', task='abc12341', resume=True)
+
+
+def test_a_helper_the_relaunch_brings_back_joins(desk, go):
+    helper = lambda: go('checky-7', 'checky', task='abc12349', resume=True)
+    assert asked() == ['a1', 'a2'] and not helper()   # it waits for its areas, nobody brings it
+    answer(('a1', 'wave'), ('a2', 'wave'))
+    assert not helper()
+    launched('wave-b', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'brief': 'D:/b/wave.resume.md', 'agents': [{'id': 'a1', 'items': 'abc12341 x', 'area': 'p'}]})
+    crash.refresh()
+    cut_runs(desk)   # before it joined
+    assert not helper()
+    launched('wave-c', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'brief': 'D:/b/wave.resume.md', 'agents': [{'id': 'a1', 'items': 'abc12341 x', 'area': 'p'}]})
+    assert helper()
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('branch', ['main', 'f/abc12345-x', ''])
+def test_a_worktree_holds_nobody_for_who_used_it_before(desk, go, branch):
+    """A shared checkout, a slot and a kit tree go on to others: only the cut agent itself waits."""
+    d, kit = desk.wt, desk.wt + '-.claude'
+    repo(d)
+    git(d, 'checkout', '-q', *(['-b', branch] if branch else ['--detach']))
+    with open(osp.join(d, 'new.html'), 'w', encoding='utf-8') as h:
+        h.write('x')
+    os.makedirs(kit)
+    assert go('opsy-1', 'opsy', 'dep-1', 'abc12345', worktrees=[d, kit])
+    desk.crash()
+    for wt in (d, kit):
+        assert go('opsy-2', 'opsy', 'dep-2') and board.board('check', worktree=wt, session=go.tok) == 0 and board.board('leave', session=go.tok) == 0
+    assert go('opsy-3', 'opsy', 'dep-3', worktrees=[d, kit]) and not go('opsy-1', 'opsy', 'dep-1')
+
+
+@pytest.mark.parametrize('broken', ['refresh', 'set_crashed', 'no module'])
+def test_a_gate_that_fails_holds_only_what_was_begun(desk, go, monkeypatch, broken):
+    """Or nobody could join to repair it, or work in any worktree."""
+    old, new = (desk.wt + f'-{x}-.claude' for x in ('old', 'new'))
+    for d in (old, new):
+        os.makedirs(d)
+    assert go('kitty-a', 'kitty', 'ka', 'abc12345') and board.claim_worktree(go.tok, old) == 0
+    desk.crash()
+    if broken == 'no module':
+        monkeypatch.delattr('bossy.lib.crash_gate')
+        monkeypatch.setitem(sys.modules, 'bossy.lib.crash_gate', None)
+    else:
+        monkeypatch.setattr(*((crash, 'refresh') if broken == 'refresh' else (board, 'set_crashed')), lambda *a, **k: 1 / 0)
+    assert go('coordinator', 'coordinator', '')
+    assert not go('devy-a1', task='abc12341', resume=True) and go('kitty-new', 'kitty', 'new', 'abc12350')
+    assert board.board('check', worktree=old, session=go.tok) == 0 and board.board('check', worktree=new, session=go.tok) == 0
+    assert go('devy-n', run='rn', task='abc12352', worktrees=[old, new]) and not go('kitty-a', 'kitty', 'ka', 'abc12345')

@@ -315,7 +315,6 @@ NO_GATE = {
     'bossy/lib/crash_gate.py:START': 'the pattern itself',
     'bossy/lib/land_train.py:ensure_conductor': 'a process, no agent',
     'phoney/lib/phone.py:_ensure': 'an app, no agent',
-    'bossy/lib/board.py:_join_locked': 'the agent that joins runs already',
     'bossy/lib/budget.py:model_note': 'which model, starts nothing',
     'bossy/lib/crash.py:_line': "prints the owner's picks",
     'bossy/lib/kit_admin.py:health': 'where a step runs, starts nothing',
@@ -347,7 +346,7 @@ def ungated(root):
             tops = ast.parse(h.read()).body
         for d in [x for t in tops for x in (t.body if isinstance(t, ast.ClassDef) else [t])]:
             every = list(ast.walk(d))
-            if {called(n) for n in every} & {'ask_first', 'gate_flags', 'gate_line'}:
+            if {called(n) for n in every} & {'ask_first', 'gate_flags', 'gate_line', '_join_waits'}:
                 continue
             skip = {id(n.value) for n in every if isinstance(n, ast.Expr)}   # docstrings
             for n in every:
