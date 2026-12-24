@@ -618,9 +618,9 @@ def test_a_red_idle_run_is_flagged_until_green_a_moved_one_is_void(kit_env, monk
     monkeypatch.setattr(ka.os, 'setpriority', lambda *a: None, raising=False)
     fs, red = ka.full_tests_state(), '2 failure(s) in 9 area(s), 9 s, tree t1\n'
 
-    def end_run(text, kind='essential'):
+    def end_run(text, kind='essential', ask=''):
         old = ka.jsonio.read_json(fs['file']) if osp.exists(fs['file']) else {}
-        ka.jsonio.write_atomic(fs['file'], json.dumps({**old, 'set': kind, 'read': False, 'pid': 1, 'start': now, 'essAt': now, 'tree': head[0]}))
+        ka.jsonio.write_atomic(fs['file'], json.dumps({**old, 'set': kind, 'read': False, 'pid': 1, 'start': now, 'essAt': now, 'tree': head[0], 'answers': ask}))
         with open(fs['log'], 'w', encoding='utf-8') as fh:
             fh.write(text)
     end_run(red)
@@ -638,7 +638,10 @@ def test_a_red_idle_run_is_flagged_until_green_a_moved_one_is_void(kit_env, monk
     assert len(ka.weekly_tests(False)) == 1
     end_run(end)
     full = ka.weekly_tests(False)
-    assert len(full) == 1 and '(full)' in full[0] and osp.isfile(full[0].split('check(s): ')[1])   # an essential green proves no full one
+    assert len(full) == 1 and '(full)' in full[0] and osp.isfile(full[0].split('check(s): ')[1].split(' (fixed')[0])   # an essential green proves no full one
+    end_run(end + moved, 'full', ask='x')   # an asked void run: told once, the full red untouched
+    told = ka.weekly_tests(False)
+    assert len(told) == 2 and 'ask again' in told[0] and told[1:] == full == ka.weekly_tests(False)
     end_run(end, 'full')
     assert ka.weekly_tests(False) == []
     end_run(red)

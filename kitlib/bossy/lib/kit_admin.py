@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-669 impact gate ·
-  L672-756 prepush · L759-796 land · L799-928 weekly tests · L931-958 state lint · L961-1020 precommit · L1023-1229 health verb ·
-  L1232-1251 moved"""
+  L672-756 prepush · L759-796 land · L799-930 weekly tests · L933-960 state lint · L963-1022 precommit · L1025-1231 health verb ·
+  L1234-1253 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading
 import os.path as osp
 
@@ -859,9 +859,11 @@ def weekly_tests(idle):
             s['cut'] = 'queued' if queued else 'machine restart'
             if queued:
                 out.append(f'kit tests ({kind}): skipped, queued behind another kit-tests run; due again at the next idle beat')
-        elif moved and not s.get('answers'):
-            pass   # a landing updated the clone mid-run: no result, red or green; the new tree is due, the same one after retryHours
-        elif tail.startswith('0 failure') and not moved:
+        elif moved:   # a landing updated the clone mid-run: no result, red or green; the new tree is due, the same one after retryHours
+            if s.get('answers'):
+                _answer_ask(fs, s)
+                out.append(f'kit tests ({kind}): {tail} (TREE-MOVED: not counted); ask again: kit_tests.py --ask-full')
+        elif tail.startswith('0 failure'):
             reds.pop('essential', None)
             if not ess:
                 s['greenAt'], reds = s.get('start'), {}
@@ -872,7 +874,7 @@ def weekly_tests(idle):
             keep = osp.join(osp.dirname(lf), f'kit-tests-{kind}-red.txt')   # the next run starts a new log
             with contextlib.suppress(OSError):
                 shutil.copyfile(lf, keep)
-            reds = {**(reds if ess else {}), kind: f"kit tests ({kind}): {tail or 'no total (crashed)'}{' (TREE-MOVED: not counted)' if moved else ''}, {len([x for x in log if x.startswith('  [')])} failed check(s): {keep}"}
+            reds = {**(reds if ess else {}), kind: f"kit tests ({kind}): {tail or 'no total (crashed)'}, {len([x for x in log if x.startswith('  [')])} failed check(s): {keep}{'' if ess else ' (fixed: kit_tests.py --ask-full clears it)'}"}
         s['reds'] = reds
         jsonio.write_atomic(sf, json.dumps(s, separators=(',', ':')))
     s = s if isinstance(s, dict) else {}
