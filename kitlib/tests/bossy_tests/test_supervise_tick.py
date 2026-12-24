@@ -413,7 +413,7 @@ def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
 OWN = [(12, 1, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'"), (500, 12, 'python.exe', 'python D:/w/loop.py --all')]
 ORPHAN = [(500, 900, 'python.exe', 'python D:/w/loop.py --all')]
 GONE = 'python D:/w/loop.py --all --left'
-CASES = [   # what runs (started 300 s ago), when A's call came (s ago) and what it was, B's call, whose the line says it is ('': not known, None: no line), proven
+CASES = [   # what runs (started 300 s ago, or as given), when A's call came (s ago) and what it was, B's call, whose the line says it is ('': not known, None: no line), proven
     ('own shell', OWN, (301, 'python D:/w/loop.py --all'), None, 'a', True),
     ('own, in the guard wrapper', [(12, 1, 'bash.exe', 'bash -c eval \'{ python D:/w/loop.py --all\n} | tee "D:/k/inline-1.txt" | awk "NR < 200 { print } END { a very long tail of the wrapper }"\''), OWN[1]],
      (301, 'python D:/w/loop.py --all'), None, 'a', True),
@@ -423,6 +423,14 @@ CASES = [   # what runs (started 300 s ago), when A's call came (s ago) and what
      (301, 'python -c "x = \\"abc\\"; import loop_module_all"'), None, 'a', True),
     ('its agent left', [(12, 1, 'bash.exe', f"bash -c eval '{GONE}'"), (500, 12, 'python.exe', GONE)], (301, GONE), None, 'a', False),
     ('an orphan with its code from stdin', [(500, 900, 'python.exe', 'python -')], (301, 'python - <<PY'), None, '', False),
+    ('under timeout, long after the call', [(12, 1, 'bash.exe', "bash -c eval 'timeout 600 python \"D:/w/loop.py\" --out \"D:/w/o.txt\"'", 300), (490, 900, 'timeout.exe', 'timeout.exe 600 python D:/w/loop.py --out D:/w/o.txt', 100),
+                                            (500, 490, 'python.exe', 'python D:/w/loop.py --out D:/w/o.txt', 100)], (301, 'timeout 600 python "D:/w/loop.py" --out "D:/w/o.txt"'), None, 'a', False),
+    ('under a nested shell', [(12, 1, 'bash.exe', "bash -c eval 'bash -c \"python D:/w/loop.py --all\"'"), (490, 900, 'bash.exe', 'bash.exe -c "python D:/w/loop.py --all"'), (500, 490, 'python.exe', 'python D:/w/loop.py --all')],
+     (301, 'bash -c "python D:/w/loop.py --all"'), None, 'a', False),
+    ('under timeout in two live shells', [*((n, 1, 'bash.exe', "bash -c eval 'timeout 600 python D:/w/loop.py --all'", 300) for n in (12, 13)), (490, 900, 'timeout.exe', 'timeout.exe 600 python D:/w/loop.py --all', 100),
+                                          (500, 490, 'python.exe', 'python D:/w/loop.py --all', 100)], (301, 'timeout 600 python D:/w/loop.py --all'), (301, 'timeout 600 python D:/w/loop.py --all'), '', False),
+    ('own orphan, code on the command line', [(500, 900, 'python.exe', 'python -c "import loop_module; loop_module.go()"')], (301, 'python -c "import loop_module; loop_module.go()"'), None, 'a', False),
+    ("the owner's, read by a live shell", [(12, 1, 'bash.exe', "bash -c eval 'wc -l D:/w/loop.py --all; sleep 900'"), *ORPHAN], (301, 'wc -l D:/w/loop.py --all; sleep 900'), None, None, False),
     ('two ran it', OWN, (301, 'python D:/w/loop.py --all'), (302, 'python D:/w/loop.py --all'), '', False),
     ('called after its start', OWN, (290, 'python D:/w/loop.py --all'), None, '', False),
     ('its call in no transcript, a work folder', [(12, 1, 'bash.exe', "bash -c eval 'python {work}/revy-9/loop.py'"), (500, 12, 'python.exe', 'python {work}/revy-9/loop.py')], (301, 'git status'), None, 'revy-9', False),
@@ -445,13 +453,25 @@ def test_a_line_names_the_agent_whose_call_ran_it(kit_env, monkeypatch, tmp_path
     monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': osp.basename(tx)[0], 'coordinator': False, 'live': mine[1] != GONE})
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
     work = str(sr.paths.kit_path('agents')).replace(os.sep, '/')
-    procs = [dict(zip(('pid', 'ppid', 'name', 'cmd', 'created'), (*r[:3], r[3].replace('{work}', work), ago(s)))) for r, s in [((1, 0, 'claude.exe', 'claude'), 9999), *((r, 300) for r in rows)]]
+    procs = [dict(zip(('pid', 'ppid', 'name', 'cmd', 'created'), (*r[:3], r[3].replace('{work}', work), ago(s)))) for r, s in [((1, 0, 'claude.exe', 'claude'), 9999), *((r, (*r, 300)[4]) for r in rows)]]
     lines = shells.name_big([(500, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=procs, send=lambda *a: None)
     assert [x.split(':')[0] for x in lines] == ([] if who is None else [f"MEMORY of {who or 'an agent not known'}"])
     assert not lines or ('Its agent ends it' in lines[0], 'the coordinator checks' in lines[0]) == (sure, not sure)
 
 
-@pytest.mark.parametrize('body', ['python - <<PY\nd = { 1: 2 }\n' + 'x = 1\n' * 24 + 'PY', 'echo ' + '{ a' * 8000], ids=['one brace', 'many'])
+@pytest.mark.parametrize('windows', [1, 2])
+def test_two_open_windows_leave_the_coordinators_process_in_doubt(kit_env, monkeypatch, windows):
+    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': 'coordinator', 'coordinator': True})
+    monkeypatch.setattr(shells, '_cwd', lambda pid: '')
+    for n in range(windows):
+        with open(osp.join(sr.paths.kit_path('live-sessions', create=True), f's{n}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'session': f's{n}'}, fh)
+    hit = {'file': 'c', 'cmd': 'python D:/w/compare.py --all', 'at': _family()[0]['created'].isoformat()}
+    line, = shells.name_big([(21, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=_family(), hits={21: hit}, send=lambda *a: None)
+    assert ('Its agent ends it' in line) == (windows == 1)
+
+
+@pytest.mark.parametrize('body', ['python - <<PY\nd = { 1: 2 }\n' + 'x = 1\n' * 24 + 'PY', 'echo ' + '{ a' * 8000, 'echo ' + '{ a ' * 8000 + '\n} | tee "out.txt"'], ids=['one brace', 'many', 'many and a tee'])
 def test_a_long_text_with_braces_is_read_at_once(body):
     t = time.perf_counter()
     assert shells._own_text(f"bash -c eval '{body}'") == body and time.perf_counter() - t < 1   # was: twice the time per line

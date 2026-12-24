@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-545 memory"""
+Sections: L20-439 shells · L442-564 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -465,9 +465,17 @@ def _chain(pid, by_id):
 def _own_text(cl):
     """shell_command without the guard's own output wrapper (guard_basetools _filed_cut): no transcript holds that."""
     text = shell_command(cl)
-    if '\n} | tee "' not in text:   # the pattern is slow on a long text with many braces
-        return text
-    return re.sub(r'(?s)\{ ((?:(?!\n\} \| tee ).)*)\n\} \| tee "[^"]*/inline-.*$', r'\1', text)
+    a, m = text.find('{ '), re.search(r'\n\} \| tee "[^"]*/inline-', text)
+    return text[:a] + text[a + 2:m.start()] if m and 0 <= a < m.start() else text
+
+
+def _args(p):
+    """A program's arguments as they stand: its own -c or -e is no agent shell's."""
+    return re.sub(r'^\s*("[^"]*"|\S+)\s*', '', p['cmd']).strip()
+
+
+def _plain(x):
+    return re.sub(r'\s+', ' ', _norm_dir(re.sub(r'\\?["\']', '', x.replace('PYTHONUNBUFFERED=1 ', ''))).replace('\n', ' ; ')).strip()
 
 
 def _ran(hit, top, below):
@@ -475,22 +483,30 @@ def _ran(hit, top, below):
     only) has the orphan's program and arguments where a command starts."""
     if not hit or not hit.get('at') or not top.get('created') or top['created'] < _dt(hit['at']) - datetime.timedelta(seconds=2):
         return False
-    run, args = (re.sub(r'\s+', ' ', _norm_dir(re.sub(r'\\?["\']', '', x.replace('PYTHONUNBUFFERED=1 ', ''))).replace('\n', ' ; ')).strip() for x in (hit['cmd'], _own_text(top['cmd'])))
+    run, args = _plain(hit['cmd']), _plain(_own_text(top['cmd']) if below else _args(top))
     if below:
         return bool(run) and run in args
     prog = re.escape(re.sub(r'(?i)\.exe$', '', top['name']).lower())
-    return bool(args and re.search(rf'(?:^|[;&|({{])\s*(?:(?:nohup|time|env|timeout \S+|\w+=\S*) )*(?:\S*/)?{prog}[\d.]*(?:\.exe)? {re.escape(args)}(?=$|\s*(?:[;&|)}}]|\d*[<>]))', run))
+    return bool(args and re.search(rf'(?:^|[;&|({{])\s*(?:(?:nohup|time|env|timeout \S+|\w+=[^\s;&|()]*) )*(?:[^\s;&|()]*/)?{prog}[\d.]*(?:\.exe)? {re.escape(args)}(?=$|\s*(?:[;&|)}}]|\d*[<>]))', run))
+
+
+def _shells_of(top, procs):
+    """The live agent shells whose command runs this orphan: Git Bash's timeout, env, nohup and bash -c cut the parent link."""
+    return [s for s in agent_shells(procs) if s.get('created') and _ran({'cmd': _own_text(s['cmd']), 'at': s['created'].isoformat()}, top, False)]
 
 
 def started_by(pids, procs):
-    """{pid: the tool call that started it (find_shell_transcripts)}: found by the agent's shell above it or, that shell ended, by the top process' own arguments."""
+    """{pid: the tool call that started it (find_shell_transcripts)}: found by its agent's live shell or, that shell ended, by the top process'
+    own arguments."""
     by_id, want = {p['pid']: p for p in procs}, {}
     for pid in pids:
         chain, below = _chain(pid, by_id)
         if chain and (SHELL.match(chain[-1]['name']) or not below):   # below the CLI but no shell: its MCP or language server
-            cmd = _own_text(chain[-1]['cmd'])
-            if len(cmd) >= 12 and chain[-1].get('created'):
-                want[pid] = {'cmd': cmd.replace('PYTHONUNBUFFERED=1 ', '\n'), 'created': chain[-1]['created']}
+            own = [chain[-1]] if below else _shells_of(chain[-1], procs)
+            top = own[0] if len(own) == 1 else chain[-1]
+            cmd = _own_text(top['cmd']) if len(own) == 1 else _args(top)
+            if len(cmd) >= 12 and top.get('created'):
+                want[pid] = {'cmd': cmd.replace('PYTHONUNBUFFERED=1 ', '\n'), 'created': top['created']}
     return find_shell_transcripts(want) if want else {}
 
 
@@ -513,23 +529,26 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
     procs = sweep_procs(fresh=True) if procs is None else procs
     hits = started_by([b[0] for b in big], procs) if hits is None else hits
     by_id, board, of = {p['pid']: p for p in procs}, _json_files(paths.kit_path('board')), {}
+    one = sum(util.holder_alive(r) is not False for r in _json_files(paths.kit_path('live-sessions'))) < 2   # two windows: whose it is is not known
     work = re.compile(re.escape(_norm_dir(paths.kit_path('agents'))) + r'/([\w.-]+)')
     for pid, name, size, _ in big:
         chain, below = _chain(pid, by_id)
         if not chain:
             continue
         hit, folder = hits.get(pid), work.search(_norm_dir(' '.join([*(p['cmd'] for p in chain), _cwd(pid)])))
-        ran = _ran(hit, chain[-1], below)
+        own = [] if below else _shells_of(chain[-1], procs)
+        ran = _ran(hit, own[0] if len(own) == 1 else chain[-1], below or len(own) == 1)
         if ran and not hit.get('shared'):
             o = shell_owner(hit['file'], board)
-            who, sure = o['name'], below and bool(o['coordinator'] or o.get('live'))   # one that left ends nothing
+            who, sure = o['name'], below and bool(one if o['coordinator'] else o.get('live'))   # one that left ends nothing
         elif folder:   # its shell ended: the work folder it runs from
             who, sure = folder[1], False
-        elif ran or (below and SHELL.match(chain[-1]['name'])) or (not below and re.search(r'(?:^|\s)-$', _own_text(chain[-1]['cmd']))):   # code from stdin: nothing to search for
+        elif ran or own or (below and SHELL.match(chain[-1]['name'])) or (not below and re.search(r'(?:^|\s)-$', _args(chain[-1]))):   # code from stdin: nothing to search for
             who, sure = '', False
         else:
             continue
-        run = shell_command(next((p for p in reversed(chain) if not SHELL.match(p['name'])), chain[0])['cmd'])
+        prog = next((p for p in reversed(chain) if not SHELL.match(p['name'])), None)
+        run = _args(prog) if prog else _own_text(chain[0]['cmd'])
         script = re.search(r'(?i)[^\s"\'\\/]+\.(?:py|[cm]?js|ts|sh|ps1)\b', run)
         of.setdefault((who, bool(who and sure)), []).append((pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({script[0] if script else shell_short(run)})"))
     from bossy.lib import supervise_report
