@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-467 intest"""
+Sections: L16-474 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -30,7 +30,7 @@ def track_blocker(task_id, trk=None, status='', opn=()):
     return f' ({why}{route}; bossy.py track show {task_id})'
 
 
-KEPT_SCOPE, KEPT_SUBS, HELD = 'kept (its scope has no inTest status)', 'kept (follows its subtasks)', 'held (onHold)'
+KEPT_SCOPE, KEPT_SUBS, KEPT_HOLD, HELD = 'kept (its scope has no inTest status)', 'kept (follows its subtasks)', 'kept (promotion held)', 'held (onHold)'
 
 
 def keep_why(info):
@@ -39,12 +39,19 @@ def keep_why(info):
     sc = str(info.get('list') or '')
     if sc and not ti.role_names('inTest', sc):
         return f'scope {sc} has no inTest status (step skipped; crafty.py tracker roles {sc})'
+    held = ti.parent_hold(info.get('id'), info)
+    if held:
+        return f'not set to inTest: {held}'
     opn = ti.open_subtasks(info)
     keys = [ti.tracker_status_key(str(s.get('status') or ''), sc) for s in opn]
-    held = ti.record_hold(info.get('id')) if opn else ''
-    if opn and (held or ti.parent_status_target(ti.tracker_status_key(str(info.get('status') or ''), sc), keys) != 'inTest'):
-        return f'not set to inTest: it follows its {len(opn)} open subtask(s){held}'
+    if opn and ti.parent_status_target(ti.tracker_status_key(str(info.get('status') or ''), sc), keys) != 'inTest':
+        return f'not set to inTest: it follows its {len(opn)} open subtask(s)'
     return ''
+
+
+def kept_as(why):
+    """The summary's count for a KEPT line's reason."""
+    return KEPT_SCOPE if 'has no inTest status' in why else KEPT_HOLD if 'inTest: promotion held:' in why else KEPT_SUBS
 
 
 def intest_probe_sec(budget_sec, timeout_sec, start):
@@ -377,7 +384,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         stale = f"STALE {id_}  failed testing, fix MRs deployed ({'; '.join(live)}): " if rd.get('fix') else ''
         kw = '' if apply else keep_why(rd['info'])
         if kw:   # the dry run says what -Apply does (12-21: MARK here, KEPT under -Apply)
-            add(KEPT_SCOPE if 'has no inTest status' in kw else KEPT_SUBS, id_)
+            add(kept_as(kw), id_)
             out(f'KEPT  {id_}  would keep it: {kw} | {short}')
             continue
         if not apply:
@@ -396,7 +403,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             r = str(tracker.set_status(id_, 'inTest', '', 'deploy-intest') or '')
             mm = re.match(r'^SKIPPED: (.*)', r)
             if mm:
-                add(KEPT_SCOPE if 'has no inTest status' in mm.group(1) else KEPT_SUBS, id_)
+                add(kept_as(mm.group(1)), id_)
                 out(f'KEPT  {id_}  {mm.group(1)} | {short}')
                 if stale:
                     out(stale + mm.group(1))
@@ -447,7 +454,7 @@ def intest_summary(total, from_kit, from_lists, days, named, tally, sweep):
     src = 'the tasks named (-Task / -Mrs / -Env)' if named else ', '.join(
         ([f'{from_kit} promoted by the kit in {days} d, subtasks included'] if from_kit else []) + ([f'{from_lists} more promoted in trackerLists'] if from_lists else []))
     order = ['moved to in test', 'would move to in test (no -Apply)', 'already closed', 'already in test'] + [k for k in tally if k.startswith('now ')] + \
-        [KEPT_SCOPE, KEPT_SUBS, HELD, 'not deployed yet', 'no MRs found', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
+        [KEPT_SCOPE, KEPT_SUBS, KEPT_HOLD, HELD, 'not deployed yet', 'no MRs found', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
     parts = []
     for k in [k for k in order if k in tally] + [k for k in tally if k not in order]:   # every outcome counted (12-21: 5 kept tasks went unsaid)
         v = tally[k]

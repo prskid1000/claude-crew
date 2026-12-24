@@ -1037,7 +1037,7 @@ def tracked_scopes():
 # ---- moved: names now in task_status.py and task_files.py, loaded on first use (no import cycle)
 _MOVED = {
     'crafty.lib.task_status': ('STATUS_EDGES', 'STATUS_RANK', 'STATUS_ROLES', 'cached_scope_roles', 'complete_status_write', 'failed_live', 'in_test_write', 'label_live',
-                               'missing_roles', 'open_subtasks', 'parent_status_target', 'promoted_live_check', 'record_hold', 'role_names', 'scope_roles',
+                               'missing_roles', 'open_subtasks', 'parent_hold', 'parent_status_target', 'promoted_live_check', 'role_names', 'scope_roles',
                                'scope_status', 'scope_watch', 'scopes_check', 'send_queued_status',
                                'show_scope_roles', 'status_edge', 'status_word', 'status_write', 'status_writer',
                                'sync_tracker_parent', 'to_scope_roles', 'tracker_key',

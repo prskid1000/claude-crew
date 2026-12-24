@@ -157,6 +157,13 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     deploy_intest.mark_in_test(task=['K1'])
     o = capsys.readouterr().out
     assert 'KEPT  K1  would keep it: not set to inTest: it follows its 1 open subtask(s)' in o and '1 kept (follows its subtasks)' in o and 'MARK  K1' not in o
+    # a hold on the parent's own record: KEPT with the reason, whatever its subtasks say
+    jsonio.update_tracking(lambda t: t['tasks']['K1'].update(holdPromotion='G1'))
+    for k in ('in test', 'closed'):
+        subs['K1'] = [{'id': 'S3', 'status': k}]
+        deploy_intest.mark_in_test(task=['K1'])
+        o = capsys.readouterr().out
+        assert 'KEPT  K1  would keep it: not set to inTest: promotion held: G1' in o and '1 kept (promotion held)' in o and 'MARK  K1' not in o
     # a list with no inTest status: the dry run and -Apply both say KEPT and count it
     from crafty.lib import task_items
     jsonio.update_tracking(lambda t: t['tasks'].update({'K2': {'task': 'K2', 'mrs': ['w!11'], 'done': True}}))
