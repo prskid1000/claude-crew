@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-395 helpers · L398-697 merge · L700-827 mr · L830-930 pick · L933-979 resume"""
+Sections: L19-501 helpers · L504-803 merge · L806-933 mr · L936-1036 pick · L1039-1085 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
@@ -98,6 +98,7 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
         return (on(c, head) and not (rv and not said(f'This reverts commit {rv}', f'{rv}..{head}'))) or bool(said(f'(cherry picked from commit {c})', head))
     new = util.git('rev-list', '--no-merges', f'origin/{tb}..{head}', cwd=repo).out.split() if picks and head else []
     body = '\n'.join(util.git('log', '-1', '--format=%B', c, cwd=repo).out for c in new)
+    memo = {}
     for r, x in left:
         n = str(x).split('!')[-1]
         try:
@@ -110,6 +111,111 @@ def carries_left_out(decision, env, rc, repo, src, tb='', fetch='', picks=False)
         here = [c for c in landed if _rev(repo, c)]   # a commit this clone lacks after the fetch is not in head
         if [c for c in here if inside(c) and not (tb and on(c, f'origin/{tb}'))] or [c for c in here if new and (c in body or _pid0(repo, c) and _pid0(repo, c) in [_pid0(repo, y) for y in new])]:
             return f"{r.get('id')} (\"{str(r.get('answer'))[:60]}\", {r.get('item')}) leaves out {x}, and the code to deploy ({head[:8]}) carries it: {how}"
+        try:
+            why = _moved_in(repo, g, head, f'origin/{tb}' if tb else '', memo)
+        except ValueError as e:
+            why = f'whether the code carries its lines in another shape is unknown ({e})'
+        if why:
+            return f"{r.get('id')} (\"{str(r.get('answer'))[:60]}\", {r.get('item')}) leaves out {x}, and {why}: {how}"
+    return ''
+
+
+MOVED_CAP, MOVED_ASK = 1500, 150   # shared lines of one MR looked up in the older code, and in one git grep (a command line's length): at most 20 calls
+_ANYONES = re.compile(r'^(?:import|from|using|use|package|include|#\s*include)\b.*|\b(?:return|true|false|null|none|nil|undefined|else|then|if|try|catch|finally|begin|end|do|done|fi|pass|break|continue|default|void|this|self|super)\b|[\W\d_]', re.I)
+_LOCK = re.compile(r'[.-]lock(\.\w+)?"?$|\bgo\.sum$|\bnpm-shrinkwrap\.json$', re.I)   # written by a package tool
+
+
+def _side(git, a, b):
+    """What a..b changes: ({file: its hunks, each the lines put in}, {file: line -> how many more go than come}, the files it adds, {(binary file, blob)}); no line that is anybody's."""
+    puts, net, new, blobs, f, body = {}, {}, set(), {}, '', False
+    for x in git('diff', '--raw', '-p', '-U0', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--submodule=short', '--ignore-submodules=none', a, b).split('\n'):
+        if x[:1] == ':' and not body and '\t' in x:
+            (_, _, was, now, how), name = x.split('\t')[0].split(), x.split('\t')[1]
+            if now.strip('0') and now != was and not now.startswith('e69de29bb2d1'):   # not an empty file, a mode
+                blobs[name] = now
+                new |= {name} if how == 'A' else set()
+        elif x.startswith('diff --git '):
+            body = False
+        elif not body and re.match(r'(?:--- "?a|\+\+\+ "?b)/', x):
+            f = re.sub(r'^("?)[ab]/', r'\1', x[4:].rstrip('\t'))
+            blobs.pop(f, None)   # text: its lines tell
+        elif x.startswith('@@'):
+            body = True
+            puts.setdefault(f, []).append([])
+        elif body and x[:1] in ('+', '-') and _ANYONES.sub('', x[1:].strip()):
+            t = x[1:].strip()
+            net.setdefault(f, collections.Counter())[t] += 1 if x[0] == '-' else -1
+            if x[0] == '+':
+                puts[f][-1].append(t)
+    return puts, net, new, set(blobs.items())
+
+
+def _moved_in(repo, g, head, old, memo):
+    """'' or why what ships holds an MR's change without its commits: its lines moved, renamed, folded into another file, put in by hand or half back.
+    old: the code live now ('' = not known: the MR's own start). A line counts when what ships puts it in the same file, or together with the line next to
+    it in any file, and no older code has it anywhere: that one is anybody's (so is a lock file's). A tenth of the MR's lines, or five, are its change;
+    half of them when old is not known (its lines may be live for months). ValueError: git cannot say.
+    Not seen: one line alone in another file; a smaller part than that; lines that were all edited."""
+    def git(*a, ok=(0,)):
+        r = util.git(*a, cwd=repo)
+        if r.code not in ok:
+            raise ValueError(f'git {a[0]} failed: run it again')
+        return r.out
+
+    def have(c):
+        if c and not _rev(repo, c):
+            util.git('fetch', '-q', 'origin', c, cwd=repo)   # an open MR's branch, or one stacked on a branch that is gone
+        if not c or not _rev(repo, c):
+            raise ValueError(f"its commit {c[:8]} is not on the host's git" if c else 'the host does not say where it starts')
+        return c
+    sq, mc = str(g.get('squash_commit_sha') or ''), str(g.get('merge_commit_sha') or '')
+    if g.get('state') == 'merged' and (sq or mc and len(git('rev-list', '--parents', '-n', '1', have(mc)).split()) > 2):
+        c = have(sq or mc)
+        b = f'{c}^1'
+    else:   # still open, or landed as its own commits
+        b, c = str((g.get('diff_refs') or {}).get('base_sha') or ''), str(g.get('sha') or mc)
+        if not b and mc and g.get('commits'):   # a rebase merge: as many commits as the MR had
+            b, c = f"{mc}~{g['commits']}", mc
+        c = have(c)
+        b = have(b or ('' if g.get('state') == 'merged' else git('merge-base', c, head, ok=(0, 1)).strip()))
+    puts, net, new, blobs = _side(git, b, c)
+    ships = ((git('merge-tree', '--write-tree', '--no-messages', old, head, ok=(0, 1)).split() or [head])[0] if old else head) if 'ships' not in memo else memo['ships']
+    memo['ships'] = ships
+    if (old or b) not in memo:
+        memo[old or b] = _side(git, old or b, ships)
+    its, comes, added, came = memo[old or b]
+    flat = lambda hunks: {x for h in hunks for x in h}
+    pairs = lambda side: {p for hunks in side.values() for h in hunks for p in zip(h, h[1:])}
+    puts, new = {f: h for f, h in puts.items() if not _LOCK.search(f)} or puts, {f for f in new if not _LOCK.search(f)}   # two MRs that take one package share its lines
+    mine = {x for hunks in puts.values() for x in flat(hunks)}
+    if hit := sorted(blobs & came):
+        return f'what ships has its file {_unquoted(hit[0][0])}'
+    if (both := sorted(new & added)) and 2 * len(both) >= len(new):
+        return f'what ships adds its file {_unquoted(both[0])}'
+    cut = [(f, x) for f, lines in net.items() for x, n in lines.items() if n > 0]
+    if not mine and cut and all(comes.get(f, {}).get(x, 0) > 0 or f in added and x not in flat(its.get(f, [])) for f, x in cut):   # it only takes lines out
+        return f'what ships takes out its line "{cut[0][1][:60]}" too'
+    same = {x: f for f in puts if f in its for x in flat(puts[f]) & flat(its[f])}
+    beside = pairs(puts) & pairs(its)
+    todo = sorted({*same, *(x for p in beside for x in p)}, key=lambda x: (-len(x), x))
+    known, own = set(), set()
+
+    def enough(n):
+        return n and (2 * n >= len(mine) or old and (n >= 5 or 10 * n >= len(mine)))
+    for i in range(0, min(len(todo), MOVED_CAP), MOVED_ASK):
+        ask = todo[i:min(i + MOVED_ASK, MOVED_CAP)]
+        rx = '|'.join(re.sub(r'([][\\.*+?(){}|^$])', r'\\\1', x[:80]) + ('.*' if len(x) > 80 else '') for x in ask)
+        for t in dict.fromkeys(t for t in (old, b) if t):
+            known |= {x.strip() for x in git('grep', '-h', '-I', '-E', '-e', f'^[[:space:]]*({rx})[[:space:]]*$', t, ok=(0, 1)).split('\n')}
+        fresh = {*todo[:i + len(ask)]} - known
+        own = {x for x in fresh if x in same} | {x for p in beside if fresh.issuperset(p) for x in p}
+        if enough(len(own)):
+            break
+    if enough(len(own)):
+        x = max(own, key=lambda x: (len(x), x))
+        return f'what ships has {len(own)} of its {len(mine)} lines in another shape ("{x[:60]}"' + (f' in {_unquoted(same[x])})' if x in same else ')')
+    if todo[MOVED_CAP:] and enough(len({*own, *todo[MOVED_CAP:], *(x for p in beside if {*p} & {*todo[MOVED_CAP:]} for x in p)})):   # those not looked up could be its change
+        raise ValueError(f'{len(todo)} lines shared, more than the {MOVED_CAP} looked up, and those are older code')
     return ''
 
 

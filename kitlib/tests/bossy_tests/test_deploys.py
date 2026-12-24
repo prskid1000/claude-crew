@@ -3,6 +3,8 @@ the split modules' re-exports. Usage: python -X utf8 kitlib/tests/kit_tests.py -
 import datetime, json, os
 import os.path as osp
 
+import pytest
+
 from _kit.proc import ExeResult
 
 
@@ -397,13 +399,15 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
     assert reqs() == [('r1', ['svc!4', 'web!4']), ('r1', ['svc!5']), ('r2', ['svc!4'])]
 
 
-def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, monkeypatch, capsys):
+@pytest.mark.real   # real git for the last table
+def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, monkeypatch, capsys, tmp_path):
     """deploy run, deploy merge and deploy pick: a no on the env or on one MR given while they wait stops them; so does code that carries an MR a person
     left out, whatever -Mrs and -Commit name; what is on the deploy branch already, or not in the code, does not."""
     from types import SimpleNamespace as NS
-    from helpers import set_json
+    from helpers import git as repo_git, set_json
     from _kit import paths
     from bossy.lib import deploy_merge as dm, deploys
+    run_git = dm.util.git
     from bossy.lib.decide import decide
     from pokey.lib import deployed
     kit_conf({'deploy': {'trigger': 'ask'}, 'repos': [{'name': 'svc', 'checkout': '/r', 'ci': {'mrPipelines': False}, 'deploys': [{'target': 'svc-run', 'command': {'deploy': 'x'}}, {'target': 'svc-prod', 'branch': 'p'}]}]})
@@ -524,6 +528,52 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     code['head'] = False
     monkeypatch.setattr(dm.util, 'git', lambda *a, **k: NS(out='(cherry picked from commit five5)', err='', code=0) if a[0] == 'log' else NS(out='pick1', err='', code=0) if a[0] == 'rev-list' else git(*a, **k))
     assert 'carries it' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'pick1', 'p', picks=True)
+    # real git, svc!5 has no commit in what ships, only its change: (live, svc!5, what ships: what each adds to the base's files; why it waits, '' = it goes)
+    w = str(tmp_path / 'w')
+    repo_git(tmp_path, 'init', '-q', '-b', 'main', 'w')
+    base, code = ''.join(f'item{i}\n' for i in range(20)), 'def total(xs):\n    return sum(xs) * rate_five\n\n\ndef tax(x):\n    return x * vat_five\n'
+    fives, many = 'five_a\nfive_b\n', ''.join(f'row_{x}\n' for x in 'abcdefghijkl')
+
+    def tree(files, parent=()):
+        for f in os.listdir(w):
+            if f != '.git':
+                os.remove(osp.join(w, f))
+        for f, text in {'l': base, **files}.items():
+            with open(osp.join(w, f), 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(text)
+        repo_git(w, 'add', '-A')
+        return repo_git(w, 'commit-tree', repo_git(w, 'write-tree').stdout.strip(), *parent, '-m', 'x').stdout.strip()
+    start = tree({})
+    monkeypatch.setattr(dm.util, 'git', lambda *a, **k: NS(out='', err='', code=0) if a[0] == 'fetch' else run_git(*a, **k))
+    for shape, live, mr, ships, want in (
+            ('renamed and edited', {}, {'five': code}, {'tax': code + 'more = 1\n'}, '4 of its 4 lines'),
+            ('folded into another file', {}, {'five': code}, {'l': base + code}, '4 of its 4 lines'),
+            ('moved in the file', {}, {'l': base + fives}, {'l': fives + base}, '2 of its 2 lines'),
+            ('half of it back', {}, {'l': base + fives}, {'l': base + 'five_b\n'}, '1 of its 2 lines'),
+            ('its file, edited', {}, {'five': fives}, {'five': 'other\n'}, 'adds its file five'),
+            ('one of its files back', {'fa': 'fa\n'}, {'fa': 'fa\n', 'fb': 'fb\n'}, {'fa': 'fa\n', 'fb': 'fb\n'}, 'adds its file fb'),
+            ('it only takes a line out', {}, {'l': base.replace('item5\n', '')}, {'l': base.replace('item5\n', '').replace('item9', 'nine')}, 'takes out its line "item5"'),
+            ('more shared lines than looked up', {'old': many}, {'l': base + many}, {'l': many + base, 'old': many}, '12 lines shared, more than the 3 looked up'),
+            ('live, moved since', {'l': base + fives}, {'l': base + fives}, {'l': fives + base}, ''),
+            ('boilerplate both put in one file', {}, {'l': base + 'import json\nreturn None\nfive\n'}, {'l': 'import json\nreturn None\n' + base}, ''),
+            ('one common line, another file', {}, {'five': 'five\nlog.debug(x)\n'}, {'six': 'six\nlog.debug(x)\n'}, ''),
+            ('one line of many', {}, {'l': base + many}, {'l': 'row_c\n' + base}, ''),
+            ('five lines of a long one, another file', {}, {'five': many + ''.join(f'fn_{a}_{b}\n' for a in 'abcdefghij' for b in 'abcdefghijkl')}, {'six': 'six\n' + many[:30]}, '5 of its 132 lines'),
+            ('one package both took', {}, {'five': code, 'yarn.lock': many}, {'l': base + 'nine\n', 'yarn.lock': many + 'nine\n', 'six': 'six\n'}, ''),
+            ('another edit at its place', {}, {'l': base + fives}, {'l': base + 'nine\n'}, '')):
+        five, head = tree(mr, ('-p', start)), tree(ships, ('-p', start, '-m', 'ships'))   # never svc!5's own sha
+        repo_git(w, 'update-ref', 'refs/remotes/origin/p', tree(live, ('-p', start)))
+        monkeypatch.setattr(dm, 'MOVED_CAP', 3 if 'looked up' in shape else 1500)
+        for says in ({'state': 'merged', 'squash_commit_sha': five}, {'state': 'opened', 'sha': five}, {'state': 'merged', 'merge_commit_sha': five, 'commits': 1})[:3 if shape == 'renamed and edited' else 1]:
+            monkeypatch.setattr(dm.khost, 'invoke', lambda *a, says=says, **k: says)
+            why = dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, w, head, 'p')
+            assert (want in why) if want else not why, (shape, says, why)
+    for ships, want in ((fives, '2 of its 4 lines'), ('five_a\n', '')):   # what is live is not known: half of it, no less
+        monkeypatch.setattr(dm.khost, 'invoke', lambda *a, five=tree({'l': base + fives + 'five_c\nfive_d\n'}, ('-p', start)), **k: {'state': 'opened', 'sha': five})
+        why = dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, w, tree({'l': ships + base}, ('-p', start)))
+        assert (want in why) if want else not why, why
+    monkeypatch.setattr(dm.khost, 'invoke', lambda *a, **k: {'state': 'opened', 'sha': 'f' * 40})
+    assert "is unknown (its commit ffffffff is not on the host's git)" in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, w, head, 'p')
 
 
 def test_restart_failure_is_never_restarted(kit_env, kit_conf, monkeypatch, capsys):   # deploys.deploy_restart, both command routes
