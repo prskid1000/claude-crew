@@ -3,7 +3,7 @@ Usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<words>"]; the rest 
 (supervise_resources _MOVED, bossy.lib.hooks, launch).
 Exit codes: 0 ok · 1 a merge could not be taken back · 2 usage.
 
-Sections: L17-174 launch · L177-248 stop"""
+Sections: L17-174 launch · L177-250 stop"""
 import contextlib, datetime, glob, re, time
 import os.path as osp
 
@@ -186,8 +186,10 @@ def _holds(run, task):
         items += [a.get('items') for r in recs for a in (r.get('args') if isinstance(r.get('args'), dict) else {}).get('agents') or [] if isinstance(a, dict)]
     tasks = {t for i in items for t in util.item_tasks(i)} | ({task} if task else set())
     low = stops.both_ids(tasks)
-    return {'tasks': tasks, 'agents': {r.get('agent') for r in rows}, 'runs': {run} if run else {r.get('run') for r in rows if r.get('run') and r.get('run') == r.get('agent')},
-            'branches': {start.wt_state(w).get('branch') for r in rows for w in r.get('worktrees') or [] if osp.isdir(str(w))},
+    from bossy.lib import land_jobs
+    js = [j for j in land_jobs.jobs('open') if (run and j['run'].lower() == run.lower()) or low & {str(t).lower() for t in j['tasks']}]   # their agents left the board
+    return {'tasks': tasks, 'agents': {r.get('agent') for r in rows} | {j['agent'] for j in js}, 'runs': {run} if run else {r.get('run') for r in rows if r.get('run') and r.get('run') == r.get('agent')},
+            'branches': {start.wt_state(w).get('branch') for r in rows for w in r.get('worktrees') or [] if osp.isdir(str(w))} | {j['branch'] for j in js},
             'mrs': {m for t, x in (jsonio.read_tracking().get('tasks') or {}).items() if str(t).lower() in low for m in (x or {}).get('mrs') or []}}
 
 

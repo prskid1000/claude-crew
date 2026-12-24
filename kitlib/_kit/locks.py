@@ -1,8 +1,8 @@
 """Locks (_kit.locks.locked, lock_held, machine_lock): machine-wide named mutexes and lock files.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L10-18 _lock_byte · L21-27 lock_path · L30-35 locked · L38-80 _locked_file · L83-85 lock_held · L88-103 held_file ·
-  L106-116 try_lock · L119-132 try_hold · L135-161 machine_lock"""
+Sections: L10-18 _lock_byte · L21-27 lock_path · L30-45 os_hold · L48-53 locked · L56-98 _locked_file · L101-103 lock_held ·
+  L106-121 held_file · L124-134 try_lock · L137-150 try_hold · L153-179 machine_lock"""
 import contextlib, os, re, sys, time
 import os.path as osp
 
@@ -25,6 +25,24 @@ def lock_path(path):
     ap = osp.normcase(osp.abspath(path))
     key = hashlib.sha1(ap.encode('utf-8')).hexdigest()[:12]
     return osp.join(kit_path('file-locks', kit=main_clone()), f'{key}-{osp.basename(ap)}.lock')
+
+
+def os_hold(path):
+    """The open file whose OS lock this process now has until it is closed or the process dies, None when another has it (no age rule: for hours-long work)."""
+    os.makedirs(osp.dirname(osp.abspath(path)), exist_ok=True)
+    fh = open(path, 'a+b')
+    try:
+        if os.name == 'nt':
+            import msvcrt
+            fh.seek(0)
+            msvcrt.locking(fh.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return fh
+    except OSError:
+        fh.close()
+        return None
 
 
 @contextlib.contextmanager

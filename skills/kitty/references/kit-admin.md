@@ -70,8 +70,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
    plain `kit_tests.py` once, on the final sha; before it `--failed` / `--test` (testing.md "Test policy"); a full run: idle, or
    the coordinator's `--ask-full`; `kitbag.py cost` before (live clone, never a kit copy) and after; a page generator: "Dashboard".
 2. **Review:** one `revy` (kind kit; its prompt names `<run>`) on the branch and sha.
-3. **Ship:** `$O land board -Agent <id> -Session <yours> -Dir <wt>` (`-After <branch>`: a producer first; `-Alone`: a split); do
-   what it prints. No live-clone pull (the coordinator's); solo `land take` only on the coordinator's word.
+3. **Ship,** your last act: `$O land finish` (bare: its flags; `-After <branch>`: a producer first). A split (`-Alone`) or an owner's skip: `$O land board`.
+   No live-clone pull; solo `land take` only on the coordinator's word.
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
   deliberate); pre-push: org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.

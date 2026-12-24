@@ -34,9 +34,13 @@ call; checkpoint `-Step review` per round.
 4. An unasked change to user-visible behaviour: **blocking** ("needs decision"); identical user-visible behaviour is not.
    A route that drops an output or gate, or a kit fix on one route only: **blocking** (AGENTS.md "Routes").
 5. Kind mr: `kinds.md` "mr".
+6. Kind kit: Write `review-<full sha>.json` in your work folder: `{role: "revy", agent, run, kind: "kit", sha, verdict: "pass" |
+   "fail", findings, at}` (`at`: UTC ISO; `pass`: no blocking finding open at this sha), then `checkpoint -Step review -Evidence
+   <full sha>`; name the file in your report. `land finish` takes no other proof.
 
 ## Rules
-- Never change code, branches, docs or tracker state; Write only a repro script under `crafty.py dir -Agent <your id>`.
+- Never change code, branches, docs or tracker state; Write only a repro script or your kit
+  review file under `crafty.py dir -Agent <your id>`.
 - Only real problems, each with file/line (or section), severity and a suggested change (patch hunk or rewritten text):
   **blocking** = bugs, data loss, regressions, breaking API/DTO changes, missing rollback, security, removed inputs/features,
   untested changed logic, an unasked user-visible change · **should-fix** = real but not dangerous (no
