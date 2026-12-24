@@ -1,8 +1,8 @@
 """start: the owner's start word, and the answer to the one ask after a crash (crash.py). Reads each stopped or cut run's per-area
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
-Usage: bossy.py start -Task <id> | -Run <run or run id> | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
+Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-648 start"""
+Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-652 start"""
 import datetime, glob, json, os, re, select, socket, types
 import os.path as osp
 
@@ -578,7 +578,7 @@ def _agent_lines(rows, mine, goal='', takeover=''):
 
 
 @cli.aliases(all_=['All'], list_=['List'], ask=['Ask'], pick=['Pick'], takeover=['Takeover'])
-def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='', takeover='', wait: float = 0, hours: int = 168, max_seconds: int = 150):
+def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick='', word='', takeover='', wait: float = 0, hours: int = 168, max_seconds: int = 150):
     """Start stopped or crashed work on the owner's word (`bossy.py start`), or list it (-List). It never starts a deploy."""
     from bossy.lib import board, crash, launch, units
     seen = stops.stops()
@@ -592,10 +592,10 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
         return 0
     if ask:
         return crash.answer(ask, pick, word, wait=wait, max_seconds=max_seconds)
-    if bool(run) + bool(task) + bool(all_) != 1:
-        print('usage: bossy.py start -Task <id> | -Run <run> | -All [-Word "<the owner\'s words>"] [-Takeover <agent you ended>] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3]')
+    if bool(run) + bool(task) + bool(all_) != 1 or agent and not run:
+        print('usage: bossy.py start -Task <id> | -Run <run> [-Agent <its one agent>] | -All [-Word "<the owner\'s words>"] [-Takeover <agent you ended>] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3]')
         return 2
-    mine = [s for s in seen if all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower()))]
+    mine = [s for s in seen if not agent and (all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower())))]   # one agent's word lifts no stop of its run
     hours = max(hours, crash.AGE) if run else hours   # a run he names, however old
     board.set_crashed()   # cut a moment ago: asked too
     launch.mark_cut()
@@ -603,7 +603,7 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
     if not mine and (n := crash.unanswered(run, task) or not all_ and crash.unseen(run, task)):   # its question comes first; a stop the owner lifts here is his word already
         print(n)
         return 1
-    unit = {'run': run} if run else {'task': task} if task else {'run': 'kit-start'}
+    unit = {'run': run, 'agent': agent} if agent else {'run': run} if run else {'task': task} if task else {'run': 'kit-start'}
     held = next((s for s in seen if s not in mine and stops.covers(s, stops.unit_of(own=False, **unit))), None)   # a wider stop holds: its own stop stays too, with what it took back
     if not held:
         stops.clear_stops([s['id'] for s in mine])   # only what was read above: a stop written since holds
@@ -617,6 +617,10 @@ def start(*, run='', task='', all_=False, list_=False, ask='', pick='', word='',
     back = [m for s in mine for m in s.get('disarmed') or []]
     if back:
         print(f"  merge when green was taken back, set it again after a look at the head (devtools.py merge): {', '.join(back)}")
+    if agent:
+        rows = [b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if b.get('agent') == agent and str(b.get('run') or '').lower() == run.lower()]
+        util.emit(_agent_lines(rows, mine, takeover=takeover) or f'no open work of {agent} in {run}: bossy.py start -List')
+        return 0
     took = [] if all_ else crash.take(run, task)   # left out of an answered crash ask: this word starts them
     if task and took:
         return crash.start_units(took, wait, max_seconds)
