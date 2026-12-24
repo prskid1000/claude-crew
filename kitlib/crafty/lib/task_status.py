@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-486 status roles"""
+Sections: L16-492 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -464,7 +464,9 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         t = parent_status_target(frm, keys, new_child, reopen)
         if t == 'inTest' and parent_id != proven and (frm == 'promoted' or _own_mrs(parent_id)):
             if frm != 'promoted':   # deploy intest names each promoted one
-                print(f"tracker: parent {parent_id} kept '{p.get('status')}': its open subtasks are in test, its own MRs are not proven live (bossy.py deploy intest -Apply -Task {parent_id})")
+                way = (f'bossy.py deploy intest -Apply -Task {parent_id}' if frm == 'onHold' else f'its fix MR: bossy.py track show -Task {parent_id}' if frm == 'failedTesting'
+                       else f'once finished: crafty.py tracker status {parent_id} promoted')
+                print(f"tracker: parent {parent_id} kept '{p.get('status')}': its open subtasks are in test, its own MRs are not proven live ({way})")
             return None
         if not t or tracker.status_off(t) or (_s(p.get('list')) and not role_names(t, _s(p.get('list')))):
             return None
@@ -475,7 +477,11 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         plan = f"parent {parent_id}: {p.get('status')} -> {tracker.resolve_status(t)} (follows its open subtasks)"
         if dry_run:
             return plan
-        tracker.say_unproven(parent_id, tracker.write('status', parent_id, t, lambda: tracker._set_status_raw(parent_id, t, _s(p.get('list')))))
+        w = tracker.write('status', parent_id, t, lambda: tracker._set_status_raw(parent_id, t, _s(p.get('list'))))
+        if t == 'inTest':
+            tracker.say_unproven(parent_id, w)
+        if _s(w).startswith('QUEUED'):
+            return f'{plan}: {w}'
         write_log('calls', 'parent-status', {'task': parent_id, 'from': _s(p.get('status')), 'to': t})
         print(f'tracker: {plan}')
         if p.get('parent'):

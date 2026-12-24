@@ -268,6 +268,19 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
         assert ln in o, (ln, o)
     di.mark_in_test(task=['OK'])   # a named subtask: its parent is named too, whatever its status
     assert "SKIP  W  status 'in progress'" in capsys.readouterr().out
+    # the record lacks an MR: a merged one that names the task and is not live holds it (12-24: 1 of 8 recorded, 2 not on stage); an open one, one of
+    # another task or a live one does not
+    state.update({'w!43': ('NOT-MERGED', 'opened'), 'w!44': ('NOT-DEPLOYED', '')})
+    st.update(Y1=P, Y2=P)
+    jsonio.update_tracking(lambda t: t['tasks'].update({k: {'task': k, 'mrs': ['w!10']} for k in ('Y1', 'Y2')}))
+    desc.update(Y1='w!10, then w!21', Y2='w!43, w!41, w!20')
+    listed = di._Facts._listed
+    for tagged, want in (([], {'Y2'}), (['w!44', 'w!21'], set())):   # w!44: only its title names the task
+        monkeypatch.setattr(di._Facts, '_listed', lambda self, i, tagged=tagged: tagged if i == 'Y2' else [])
+        di.mark_in_test(task=['Y1', 'Y2'])
+        o = capsys.readouterr().out
+        assert {x.split()[1] for x in o.splitlines() if x.startswith('MARK ')} == want and 'WAIT  Y1  w!21 not live on: any test env' in o and (want or any('WAIT  Y2  w!' in x and 'w!44 not live on: ' in x and 'w!21 not live on: ' in x for x in o.splitlines())), o
+    monkeypatch.setattr(di._Facts, '_listed', listed)
     # the real status write: a moved subtask does not pull up its promoted parent, whose own MR is not live
     parent.update(J1='J', J2='J1', M1='M', M2='M1')   # on three levels too; M1 and M have no MR: they follow, deepest first, brought by the named M2
     desc.update(J1='w!10', J2='w!10', M2='w!10')
@@ -292,11 +305,22 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
     from _kit import tracker as tk
     assert task_status.send_queued_status('J', 'inTest').startswith('dropped: J') and st['J'] == P   # a replayed write proves nothing
     jsonio.update_tracking(lambda t: t['tasks']['J'].update(done=True, doneAt='2020-01-01T00:00:00Z'))
-    for w21, want in ((('NOT-DEPLOYED', ''), 'in progress'), (('DEPLOYED', ''), 'in test')):   # finished, in progress, its subtasks in test: never stuck
-        st['J'], state['w!21'] = 'in progress', w21
-        capsys.readouterr()
+    st['J'], state['w!21'] = 'in progress', ('DEPLOYED', '')
+    di.mark_in_test(apply=True, task=['J'])   # in progress with everything live: maybe reopened by hand, so named with the way out, never moved
+    assert st['J'] == 'in progress' and 'crafty.py tracker status J promoted' in capsys.readouterr().out
+    tracker.set_status('J', 'promoted')
+    di.mark_in_test(apply=True, task=['J'])
+    assert st['J'] == 'in test' and 'MARKED  J ' in capsys.readouterr().out
+    # failed testing, its fix MR live, the write queued: no move, the fix MR stays for the next run
+    st['J'] = tracker.resolve_status('failedTesting')
+    jsonio.update_tracking(lambda t: t['tasks']['J'].update(routedMrs=['w!10']))
+    with monkeypatch.context() as mp:
+        mp.setattr(tk, 'write', lambda *a, **k: 'QUEUED: net')
         di.mark_in_test(apply=True, task=['J'])
-        assert st['J'] == want and ('WAIT  J  w!21' if want != 'in test' else 'MARKED  J ') in capsys.readouterr().out
+    o = capsys.readouterr().out
+    assert 'MARKED  J ' not in o and 'STALE J ' in o and jsonio.read_tracking()['tasks']['J']['routedMrs'] == ['w!10'], o
+    di.mark_in_test(apply=True, task=['J'])
+    assert st['J'] == 'in test' and 'MARKED  J ' in capsys.readouterr().out
     st.update(M=P, M1='in test')   # by hand on a parent without MRs: said once, as queued when it was
     from _kit import log
     log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': []})
