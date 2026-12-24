@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-462 status roles"""
+Sections: L16-474 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -286,6 +286,16 @@ def status_write(id, status, back, was):
     return f"SKIPPED: {id} not set to {status}: it follows its {len(opn)} open subtask(s){f' ({sy})' if sy else ''}"
 
 
+def _closed_mr(ref):
+    """Closed without merging, asked live; False when the host gives no answer."""
+    from _kit import host
+    r, _, n = ref.rpartition('!')
+    try:
+        return _d(host.invoke('mr.get', {'repo': host.host_project(r, raw=True), 'n': n}, no_memo=True)).get('state') == 'closed'
+    except Exception:
+        return False
+
+
 def in_test_write(id, raw, status, proof, scope, say=True):
     """an inTest alias is refused without a deploy proof ('deploy-intest' or a deploy-log record listing its MRs)."""
     import datetime as dt
@@ -308,6 +318,8 @@ def in_test_write(id, raw, status, proof, scope, say=True):
         mine = list(dict.fromkeys(mr_keys(mrs or [])))
         listed = mr_keys([m for r in recs for m in (r.get('mrs') or [])])
         miss = [m for m in mine if m not in listed]
+        shut = [m for m in miss if _closed_mr(m)]
+        miss = miss if len(shut) == len(mine) else [m for m in miss if m not in shut]   # all closed: nothing shipped
         if miss:
             raise RuntimeError(f"tracker: {id} not set: no deploy record of '{p}' lists its MR(s) {', '.join(miss)}: deploy record -Env <target> -Mrs ... first")
     return 'inTest'

@@ -278,7 +278,7 @@ def test_intest_refused_without_deploy(tr):
     assert raw.returncode != 0 and tr.status(it1) == 'promoted' and all(HINT in tr.out(r) for r in outs)
 
 
-def test_set_tracker_status_internal_proof(kit_conf):
+def test_set_tracker_status_internal_proof(kit_conf, monkeypatch):
     kit_conf({**INTEST_CONF, 'tracker': {'type': 'none', **INTEST_CONF['tracker']}})
     new, st = kitfn('_kit.tracker', 'new_task'), kitfn('_kit.tracker', 'set_status')
     n = new(list_id='L1', name='T intest', description='d', new_task='qa-fx-tracker-intest')
@@ -289,6 +289,24 @@ def test_set_tracker_status_internal_proof(kit_conf):
         st(tid, 'inTest')
     st(tid, 'inTest', deployed='deploy-intest')
     assert kitfn('_kit.tracker', 'get_task')(tid, fresh=True)['status'] == 'in test'
+    # -Deployed <target>: a recorded MR closed without merging is not missing, beside at least one a record lists
+    from _kit import host, jsonio, log
+    from crafty.lib import task_status
+    log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': ['webapp!6']})
+    said = {}
+    monkeypatch.setattr(host, 'invoke', lambda verb, a, **k: said.get(str(a['n'])))
+    for mrs, states, miss in ((['web!5', 'web!6'], {'5': 'closed'}, ''), (['web!5', 'web!6'], {'5': 'opened'}, 'webapp!5'),
+                              (['web!5', 'web!6'], {'5': 'merged'}, 'webapp!5'), (['web!5', 'web!6'], {}, 'webapp!5'),   # {}: the host gave no answer
+                              (['web!5', 'web!7'], {'5': 'closed', '7': 'closed'}, 'webapp!5, webapp!7'),
+                              (['web!5', 'web!7'], {'5': 'closed', '7': 'merged'}, 'webapp!7')):
+        jsonio.update_task_index(tid, lambda x: x.update(track={'task': tid, 'mrs': mrs}))
+        said.clear()
+        said.update({n: {'state': s} for n, s in states.items()})
+        if miss:
+            with pytest.raises(RuntimeError, match=rf'lists its MR\(s\) {miss}: '):
+                task_status.in_test_write(tid, 'inTest', 'inTest', 'stage', '')
+        else:
+            assert task_status.in_test_write(tid, 'inTest', 'inTest', 'stage', '') == 'inTest'
 
 
 @pytest.mark.real
