@@ -129,7 +129,15 @@ def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
             assert run(t.format(cmd)), t.format(cmd)
         for b in '\u00a0\v\u3000':   # a letter to bash wherever it stands
             assert run(f'if true; then {cmd}; fi; echo a{b}b') and run(f'X=$(echo {b}# ; {cmd}\n)') and run(f'bash -c "{cmd}"; $(echo {b}# )\n)'), (cmd, ascii(b))   # the last: its first line runs
-    for n, bad in ((20000, True), (90, False)):   # 20,000: 360 s, each rule read the run from each of its lines
+    end = 'eval "git push --force origin main"'
+    for b in '\u00a0\v\f\x1c\x85\u2028\u3000':   # a letter to bash where a $(...) ends too
+        for c in (f'X=$(case a{b}b in *) echo;; esac; {end})', f'X=$(echo a;{b}case x in b); {end}', f'X=$(cat <<E{b}F\n)\nE{b}F\n); {end}', f'X=$(cat <<{b}E\n)\n{b}E\n); {end}', f'X=$(echo {b}# ); {end}'):
+            assert run(c), ascii(c)
+    for c in ('if\n' * 6666, 'if\nthen\n' * 2000, '!\n' * 2000, 'if\n' * 6000 + 'then', '! ' * 9000 + '; do'):   # 70 s: a run of keywords was read from each of them
+        t = time.process_time()
+        run(c)
+        assert time.process_time() - t < 3, c[:9]
+    for n, bad in ((20000, True), (120, True), (90, False)):   # 20,000: 360 s, each rule read the run from each of its lines
         for b in ('\r', '\n', '\r\n', '\n '):
             t = time.process_time()
             assert bool(run('echo a' + b * n + 'b')) is bad and time.process_time() - t < 3, (n, ascii(b))
@@ -226,4 +234,7 @@ def test_a_name_in_a_for_list_opens_no_file(monkeypatch):
         assert opens(c), c
     for c in ('while {}; do :; done', 'until {}; do :; done', 'if {}; then :; fi', 'while ! {}; do :; done', 'if a; then :; elif ! {}; then :; fi'):   # a condition runs its file
         assert opens(c.format('b/X.md')) and opens(c.format('X.md')) and opens(c.format('x.py')) and not opens(c.format('grep a b/X.md')), c
+    for c in ('for f in $(ls test/case/*.py) \\\n  b/x.py; do echo $f; done', 'for f in $(git ls-files | grep -i case) \\\n  README.md; do echo $f; done',   # a name with case in it
+              "bash D:/w/run.sh && git commit -F - <<'E'\nfix: x\n\nif code is 0 it ends\nwhile x.py runs\nE", "bash D:/w/run.sh\npython - <<'E'\nif args.json and files:\n    print(1)\nE", 'if code --version; then :; fi'):   # text, no condition
+        assert not opens(c), c
     assert opens(f'x.py; for f in a \\\n b/x.py{do}') == f'python -X utf8 x.py; for f in a \\\n b/x.py{do}'   # the list stays as typed

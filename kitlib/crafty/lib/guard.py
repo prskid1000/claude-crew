@@ -932,8 +932,8 @@ class _Guard(_FileRules, _CommandRules):
             if ctx:
                 raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': ctx}}))
             return None
-        if re.search(r'(?:[\r\n][^\S\r\n]*){300}', self.cmd):   # param-ok: every rule reads such a run from each of its lines, 20,000 take minutes; logged calls have 80 at most
-            self.deny('kit guard: over 300 empty lines or carriage returns in a row: take them out and send the command again')
+        if re.search(r'(?:(?:\r\n|\r(?!\n)|\n)[^\S\r\n]*){100}', self.cmd):   # param-ok: every rule reads such a run from each of its lines, 20,000 take minutes; logged calls have 80 at most
+            self.deny('kit guard: over 100 empty lines or carriage returns in a row: take them out and send the command again')
         # quoted text and heredocs are data
         self.raw = self.cmd
         self.cmd = strip_data(self.cmd)
