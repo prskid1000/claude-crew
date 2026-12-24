@@ -216,7 +216,7 @@
    "streams": ["calls", "builds", "env", "guard", "disk", "signals", "decisions-log", "deploy-log", "scope-log", "params", "params-changes", "logs-summary", "leases", "outcomes", "faults", "clock", "qa-times"],
    "secretKey": "(?i)token|passw|secret|(?:api|access|private)[-_]?key|authoriz|cookie|credential|(?<!old)pwd$|^pass$",
    "mask": [["\\b(bearer|basic)\\s+(?=[\\w.~+/=-]*\\d)[\\w.~+/=-]{12,}", "$1 [redacted]", "bearer", "basic"], ["(?-i:\\b(glpat-|gh[pousr]_|github_pat_|sk-|xox[abprs]-|AKIA|pk_)[\\w-]{8,})", "[redacted]", "glpat-", "gh", "sk-", "xox", "akia", "pk_"],
-    ["\\beyJ[\\w-]{6,}\\.[\\w-]{6,}\\.[\\w-]+", "[redacted]", "eyj"], ["(?i)\\b((?:access_|api_?|auth_?|id_)?token|passw\\w*|secret|api[-_]?key|pwd)([\"']?\\s*(?:=>|[=:])\\s*)(\"[^\"]*\"|'[^']*'|[^\\s&;,]+)", "$1$2[redacted]", "token", "passw", "secret", "key", "pwd"],
+    ["\\beyJ[\\w-]{6,}\\.[\\w-]{6,}\\.[\\w-]+", "[redacted]", "eyj"], ["(?i)\\b((?:access_|api_?|auth_?|id_)?token|passw\\w*|secret|api[-_]?key|pwd)([\"']?\\s*[=:](?!>)\\s*)(\"[^\"]*\"|'[^']*'|[^\\s&;,]+)", "$1$2[redacted]", "token", "passw", "secret", "key", "pwd"],
     ["//[^/\\s:@]*:(?!\\d+/)[^\\s@\"']{1,500}@(?:[^\\s@\"'/]{1,200}@)*", "//[redacted]@", "@"], ["://[^/\\s:@]+:[^/\\s@]+@", "://[redacted]@", "@"],
     ["(?<![\\w.+-])(?:[\\w.+-]+@[\\w-]+(\\.[\\w-]+)*\\.[A-Za-z]{2,}\\b)+", "[email]", "@"]] },
   "keep": { "_readme": "cleanup: hours an entry of the path stays after its last write ([hours, newest N kept]); unnamed entries: 72 h in the runtime root, 168 h in work/, 720 h in cache/ and logs/ (.state: never).",

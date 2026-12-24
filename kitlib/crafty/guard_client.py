@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-140 crash · L143-253 plain · L256-323 warm · L326-461 context · L464-613 idle
+Sections: L25-141 crash · L144-254 plain · L257-324 warm · L327-462 context · L465-614 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -87,15 +87,16 @@ def param_obs(key, v, r):
         pass
 
 
-def _hide(text, lost):
-    """text through the kit's one mask; lost: what to show when _kit does not load."""
+def _hide(text, lost=None):
+    """text through the kit's one mask; lost: what to show when it does not load (None: the text without its bare tokens)."""
     try:
         kit_proc()
+        from _kit.private_files import SHAPES   # a bare key id or token form; first: it loads without the paths map
+        text = SHAPES.sub('[redacted]', text)
         from _kit import log
-        from _kit.private_files import SHAPES   # a bare key id or token form
-        return log.mask(SHAPES.sub('[redacted]', text))
+        return log.mask(text)
     except Exception:   # noqa: BLE001 - a log line never fails on its mask
-        return lost
+        return text if lost is None else lost
 
 
 def crashed(rc, err, event='crash', path='plain'):
@@ -119,7 +120,7 @@ def crashed(rc, err, event='crash', path='plain'):
         pass
     h = hashlib.sha1(key.encode('utf-8')).hexdigest()[:12]
     why = re.sub(r'\s+', ' ', re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', str(err or ''))).strip()
-    why = _hide(why, why)
+    why = _hide(why)
     why = re.sub(r'(?i)(bearer|basic|token|passw\w*|secret|api[-_]?key|authoriz\w*|cookie)[^\s=:]*(?:\s*[=:]\s*|\s+)(?:(?:bearer|basic)\s+)?[^\s;]+(?:;\s*[^\s;]+)*;?',
                  r'\1 [redacted]', why)[:160]   # stricter than log.mask (cookies, 'password X'), and all there is when _kit does not load
     bypass = os.environ.get('KIT_GUARD_BYPASS') == '1'
