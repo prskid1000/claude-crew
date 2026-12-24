@@ -68,6 +68,11 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
         assert ran[n:] == ([ids] if ids else []), (argv, before, ran[n:])
     assert fixloop.ended([A], 3) == [] and fixloop.slow_tests('pytestmark = pytest.mark.slow\ndef test_x(): pass') == ['test_x']   # 3: pytest itself crashed
     assert fixloop.slow_tests('def (') == []  # a file that does not parse still gets its result noted
+    write_tree(tmp_path, {'x-kit-tests-red.json': json.dumps([C]), 'j.xml': '<testsuite><testcase classname="core.test_c" name="test_q" time="1"/></testsuite>'})
+    for slow, left in (('', [C]), ('1', [])):   # an --area run's call: the slow test it left out is still unknown
+        monkeypatch.setenv('KIT_TESTS_SLOW', slow)
+        fixloop.note(log, str(tmp_path / 'j.xml'), have, done=[C])
+        assert red() == left, slow
     from _kit import jsonio
 
     def refuse(*a, **k):

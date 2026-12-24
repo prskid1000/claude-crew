@@ -49,13 +49,17 @@ def ended(ids, code, done=''):
     return [i for i in ids if not done or kt.file_key(i) in green.splitlines()]
 
 
-def note(log, junit, have, lost=(), done=(), gone=(), left=(), out=print):
+def note(log, junit, have, lost=(), done=(), gone=(), out=print):
     """Updates the red list beside log (kit_tests.last_log) from a run's junit -> results(); lost: the areas it was to run and has no result of; only an id of
     done (ended) clears a red one: it passed, its file loads again, or (gone) no test has its name now. The last two only when all of the file ran: no test
-    of it skipped, and it is not in left (files whose slow tests did not run)."""
+    of it skipped, no slow one left out."""
+    import kit_tests as kt
     from _kit import jsonio, locks
-    res = results(junit, have)
-    ran = {n.split('::')[0] for n in res if '::' in n} - {n.split('::')[0] for n, r in res.items() if r == 'skip'} - set(left)
+    res, left = results(junit, have), set()
+    for f in () if os.environ.get('KIT_TESTS_SLOW') == '1' else [x for x in done if '::' not in x]:
+        with contextlib.suppress(OSError), open(osp.join(kt.KIT, f), encoding='utf-8') as fh:
+            left |= {f} if slow_tests(fh.read()) else set()
+    ran = {n.split('::')[0] for n in res if '::' in n} - {n.split('::')[0] for n, r in res.items() if r == 'skip'} - left
     new = [n for n, r in res.items() if r == 'fail'] + [f for a in lost for f in have.get(a, [])]
 
     def over(n):
@@ -132,7 +136,7 @@ def run(o, out):
         r = kt.run_pytest(kt.pytest_args([], ids, [], o.slow, o.detail, junit, basetemp=osp.join(rt, 'tmp')), out, cwd=kt.KIT, env=kt.pytest_env(rt, slots, tree))
         moved = (kt.work_tree()[0] or None) != tree
         slow = [] if o.slow else [f'{f}::{n}' for f in dict.fromkeys(i.split('::')[0] for i in ids) for n in slow_tests(text(f)) if f in ids or f'{f}::{n}' in ids]
-        res = note(kt.last_log(), junit, have, done=[] if moved else ended(ids, r.returncode), gone=renamed, left=[n.split('::')[0] for n in slow], out=out)
+        res = note(kt.last_log(), junit, have, done=[] if moved else ended(ids, r.returncode), gone=renamed, out=out)
         for a, x in kt.parse_junit(junit).items():
             for line in kt.area_print(x['out'], a, None if o.detail else kt.AREA_PRINT_LINES) if x['fail'] else []:
                 out(line)

@@ -356,7 +356,8 @@ def work_tree(kit=KIT):
     idx = subprocess.run(['git', '-C', kit, 'rev-parse', '--path-format=absolute', '--git-path', 'index'], capture_output=True, text=True).stdout.strip()
     if not idx or not osp.isfile(idx):
         return '', False
-    clean = not subprocess.run(['git', '-C', kit, 'status', '--porcelain'], capture_output=True, text=True).stdout.strip()
+    st = subprocess.run(['git', '-C', kit, 'status', '--porcelain'], capture_output=True, text=True)
+    clean = not st.returncode and not st.stdout.strip()
     tmp = f'{idx}.kit-tests-{os.getpid()}'
     import shutil
     shutil.copyfile(idx, tmp)
@@ -836,7 +837,7 @@ def _run(argv, out):
     started = time.time()
     new = new_files()   # before the tree: a git add meanwhile hides them
     tree, clean = work_tree()
-    clean = clean and not new   # git status failed or hides them
+    clean = clean and not new   # git status can hide them
     if o.tree and tree != o.tree:
         out('TREE-MOVED the working files changed since the pick started: this chunk did not run; rerun once the edits stop')
         return 5
@@ -911,6 +912,8 @@ def _run(argv, out):
     fails, state, log_lines, unfinished = 0, {a: 'pass' for a in saved}, [], []
     wall = time.time() - started
     stopped = kind == 'pick' and proc.returncode in (1, 2) and any(r['fail'] for r in res.values())   # -x (xdist: exit 2 Interrupted): the other areas did not finish
+    if not stopped and proc.returncode not in (0, 1):   # pytest crashed: a part of an area's tests is no pass
+        res = {a: r for a, r in res.items() if r['fail']}
     if stopped:   # the smokes may not have run: the saved areas wait in the save
         state = {}
         saves.sweep()

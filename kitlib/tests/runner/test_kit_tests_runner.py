@@ -290,6 +290,11 @@ def test_a_saved_pass_counts_for_the_same_code_and_settings_only(kt, tmp_path, m
     kit, saved, tree, layers = tmp_path / 'kit', tmp_path / 'x-kit-tests-saved.json', ['t1'], {'pin': 1}
     kit.mkdir()
     git(kit, 'init', '-q')
+    git(kit, 'read-tree', '--empty')   # an index
+    assert kt.work_tree(str(kit))[1]
+    git(kit, 'config', 'status.showUntrackedFiles', 'bogus')   # git status fails: never a clean checkout
+    assert not kt.work_tree(str(kit))[1]
+    git(kit, 'config', '--unset', 'status.showUntrackedFiles')
     monkeypatch.setattr(kt, 'last_log', lambda kit=None: str(tmp_path / 'x-kit-tests-last.txt'))
     monkeypatch.setattr(kt, 'work_tree', lambda kit=None: (tree[0], True))
     monkeypatch.setattr(config, 'layers', lambda kit=None: [('machine', dict(layers))])
@@ -431,6 +436,9 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         m.setitem(have, 'sm', ['kitlib/tests/crafty/test_sm.py'])
         m.setattr(kt, 'run_pytest', lambda args, out, **kw: pytest_run([a for a in args if 'test_sm' not in a], out, **kw))
         assert kt.run([], out=seen.append) == 1 and have['sm'][0] in noted()
+    with monkeypatch.context() as m:   # pytest itself crashed: what ran of an area is no pass
+        m.setattr(kt, 'run_pytest', lambda args, out, **kw: pytest_run(args, out, **kw) and types.SimpleNamespace(returncode=3, stdout='INTERNALERROR', stderr=''))
+        assert kt.run(['--area', 'sa,sb', '--no-reuse'], out=seen.append) == 1 and receipt() == {'sa': 'fail', 'sb': 'fail'}
     red_file.unlink()
     saves().change(drop=have)
     monkeypatch.setattr(kt, 'run_pytest', lambda *a, **kw: Path(tmp_path, 'junit.xml').write_text('<testsuite><testcase classname="" name="envy_tests.test_sb" time="0"><error message="collection failure">ImportError: gone</error></testcase></testsuite>', encoding='utf-8')
