@@ -5,6 +5,7 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-lint. Exit codes: 
 The parity cases read the adapters' source text."""
 import io, json, os, re, subprocess, sys
 import os.path as osp
+from unittest import mock
 
 import pytest
 
@@ -220,6 +221,9 @@ def test_sections_show_prints_only_the_named_parts(mods, tmp_path, capsys):
     rc, out = show('Rules', 'Rule')
     assert rc == 1 and out.startswith('## Rules\n- **Scope') and 'no part Rule; parts: top · Steps ' in out
     assert kt.cmd_sections(['--show', 'no-such-doc.md', 'x']) == 2
+    sec = kt.plugin('sections')
+    with mock.patch.object(sec, 'counted_files', lambda k: ['skills/a/references/t.md']):   # a wrong folder: the one doc of that name
+        assert sec.sec_doc('skills/b/references/t.md') == osp.join(sec.KIT_DIR,'skills/a/references/t.md')
     ls = ['# Router: all', 'x', '## Router', 'y', '## doc / qa', 'z']
     assert kt.plugin('sections').sec_part(ls, 'Router') == (2, 4) and kt.plugin('sections').sec_part(ls, 'qa') == (4, 6)   # the exact heading before a title that starts with it
 

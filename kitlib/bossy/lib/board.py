@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-548 helpers · L551-786 check · L789-866 verbs · L869-980 handoffs"""
+Sections: L18-548 helpers · L551-790 check · L793-870 verbs · L873-984 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -583,6 +583,10 @@ def _check(a, d, stale):
         top = proc.git_out('', 'rev-parse', '--show-toplevel')
         gd, cd = (osp.normcase(osp.abspath(proc.git_out('', 'rev-parse', *o) or '')) for o in (('--absolute-git-dir',), ('--path-format=absolute', '--git-common-dir')))
         a['worktree'] = full(top) if top and gd != cd and osp.isfile(osp.join(top, 'kitlib', 'bossy', 'bossy.py')) else ''
+    if not a['worktree'] and a['session']:   # elsewhere: the one folder the session's row claims
+        row = jsonio.read_json(osp.join(d, f"{a['session']}.json")) or {}
+        held = [w for w in config.split_list(row.get('worktrees') or []) if osp.isdir(w)]
+        a['worktree'] = held[0] if len(held) == 1 else ''
     if not a['worktree']:
         raise cli.Stop('board check: -Worktree missing and the cwd is no linked kit worktree; run from one, or pass -Worktree <wt> -Session <token>; a CONTEXT-CHECK answer: -Decision continue|handoff -Reason <why> -Ctx <key>', usage=True)
     mine = norm(a['worktree'])

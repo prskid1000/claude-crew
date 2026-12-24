@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L52-91 config · L93-178 run · L181-384 tracker · L387-665 process · L668-736 git host · L739-858 scope · L861-1120 MR ·
-  L1123-1224 republish · L1227-1562 artefact verbs · L1565-1580 plugins · L1583-1727 CLI
+  L1123-1224 republish · L1227-1562 artefact verbs · L1565-1580 plugins · L1583-1728 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -1628,6 +1628,7 @@ def _cli():
     bad = [x for x in a[1:] if re.match(r'^--?[A-Za-z][\w-]*$', x)]   # every known flag was consumed above
     if cmd not in ARITY or bad or len(a) - 1 < ARITY[cmd]:
         print((f'devtools.py {cmd}: unknown option {bad[0]}' if bad else f'devtools.py {cmd}: missing arguments') if cmd in ARITY
+              else f'devtools.py: {cmd} is a crafty.py verb: python -X utf8 crafty.py {cmd} ...' if cmd in ('wt', 'checkpoint', 'dir', 'env', 'pipes', 'tracker', 'check')
               else f"devtools.py: unknown verb {cmd}: python -X utf8 devtools.py <verb> ... (verbs: {', '.join(sorted(ARITY))})\n{__doc__}", file=sys.stderr)
         print('\n'.join(use) if use else '', file=sys.stderr)
         if cmd in USAGE_EXAMPLES:   # retro 2026-11-17: 7x 'evidence: missing arguments'

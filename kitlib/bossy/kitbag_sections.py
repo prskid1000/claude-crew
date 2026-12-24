@@ -3,7 +3,7 @@
   python -X utf8 kitlib/bossy/kitbag.py sections [--fix] [<file> ...]   # each type's generator (SEC_GEN) draws the map
   python -X utf8 kitlib/bossy/kitbag.py sections --show <doc> ["<part>" ...]   # prints only those parts; none named: the parts and their sizes
 Exit codes: 0 ok · 1 maps off their markers, --show: no such part · 2 --show: no such doc, or several.
-Sections: L9-309 sections
+Sections: L9-313 sections
 """
 
 # ---- sections: the "Sections:" map in a file's first 40 lines vs its markers (`<comment> ---- <name>: <what>`; a doc: its headings)
@@ -124,11 +124,15 @@ def sec_part(lines, name):
     return None
 
 def sec_doc(arg):
-    """The path of a doc given as a path, from the kit folder, or by its last parts (`kit-admin.md`, `crafty/SKILL.md`); else the list that matches."""
+    """The path of a doc given as a path, from the kit folder, or by its last parts (`kit-admin.md`, `crafty/SKILL.md`); a wrong folder:
+    the one doc with that file name; else the list that matches."""
     arg = arg.replace('\\', '/').removeprefix('<kit>/')
     if p := next((p for p in (osp.join(KIT_DIR, arg), osp.abspath(arg)) if osp.isfile(p)), None):
         return p
-    hits = [f for f in counted_files(KIT_DIR) if f.endswith('.md') and f.endswith('/' + arg)]
+    docs = [f for f in counted_files(KIT_DIR) if f.endswith('.md')]
+    hits = [f for f in docs if f.endswith('/' + arg)]
+    if not hits and len(named := [f for f in docs if f.endswith('/' + osp.basename(arg))]) == 1:
+        hits = named   # agents guess the skill folder (227 refusals: bossy/references/templates.md)
     return osp.join(KIT_DIR, hits[0]) if len(hits) == 1 else hits
 
 def sec_show(doc, names):

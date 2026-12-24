@@ -100,6 +100,8 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
         assert kitbag.kit_who(['lint', str(at)])['agent'] == want, (claims, at)   # kitbag.py and devtools.py call lines: the same owner
     assert board.board('check', worktree='.', session='s1') == 0
     assert board.rows()[0]['worktrees'][-1] == os.getcwd()   # stored whole
+    board._set(f'{board.board_dir()}/s1.json', worktrees=[str(own)])
+    assert board.board('check', session='s1') == 0   # no -Worktree outside a kit worktree: the folder the row claims
 
 
 def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board msg -Kind progress waits for the next ring; another agent's row is relayed after 90 s
