@@ -112,15 +112,16 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     row = lambda name, old='return 1', new='return 3': {'name': name, 'file': 'kitlib/a.py', 'old': old, 'new': new}  # noqa: E731
     go = lambda rows, areas=(): (said.clear(), spec.write_text(json.dumps(rows), encoding='utf-8'), mutants.run(str(spec), said.append, areas=areas))[2]  # noqa: E731
     assert go([row('dead'), row('alive', 'return 2'), row('child')]) == 1
-    assert ran == [('dead', [T + 'test_f', T + 'test_new']), ('alive', ['kitlib/tests/core/test_b.py::test_b']), ('child', [T + 'test_f', T + 'test_new']), (None, [T + 'test_f[x]'])]
+    assert ran == [('dead', [T + 'test_f', T + 'test_new']), ('alive', ['kitlib/tests/core/test_b.py::test_b', T + 'test_new']), ('child', [T + 'test_f', T + 'test_new']), (None, [T + 'test_f[x]'])]   # test_new: newer than the map
     assert [x.split(' (')[0] for x in said] == [f'dead: KILLED by {T}test_f[x]', 'alive: SURVIVED 1 passed in 1s', 'child: NOT LOADED', '1 of 3 killed']
     assert not (tmp_path / 'rt').exists()
     assert go([row('dead')]) == 0
     broken.append(1)
     assert go([row('dead')]) == 1 and 'fails without a mutant too' in said[-1]   # a red test's kill proves nothing
+    assert go([row('alive', 'return 2')], ['a']) == 1 and ran[-1] == ('alive', [T + 'test_new'])   # g's own test is in area b
     n = len(ran)
     assert go([row('x', 'return')]) == 2 and '2 times' in said[0] and 'spec = [' in said[0]
-    assert go([row('dead')], ['none']) == 2 and go([row('alive', 'return 2')], ['a']) == 2   # g's only test is in area b
+    assert go([row('dead')], ['none']) == 2
     monkeypatch.setattr(kit_tests, 'refuse_wide', lambda *a: 'refused')
     assert go([row('dead')]) == 2 and len(ran) == n
 
