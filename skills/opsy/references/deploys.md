@@ -13,8 +13,14 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
   not svc!5` keeps that MR out until a yes that covers it. An unreadable decision record refuses every deploy.
 - Inside `deploy.minIntervalHours`, per repo and env (`minIntervalScope: env` = per env): say when. A `deploy.triggers` auto
   target has no interval: it deploys on every merge.
-- The coordinator records the yes (`bossy.py decide record -Gate deploy -Item <env> -Source chat|askuser`) and spawns `opsy`
-  with its id (router R7), which runs these steps at once, end to end, no question back:
+- **The list first:** a person's `deploy <env>` -> `bossy.py deploy list -Env <env> [-Commit <sha>] [-Mrs <the MRs they named>]`:
+  every commit between what runs and what would run, none left out (`NOT NAMED`: not an MR they named; `GOES AWAY`: a
+  rollback; `list not checked: <why>`: what runs is unknown, say so). Show the person the count, the file and every line;
+  their yes to it: `decide record -Gate deploy -Item <env> -Source chat|askuser -Answer yes -List <id>`. Never `-List` for a list
+  they did not see, nor for a yes that limits it (`-Commit`, or `deploy pick`: its refusal prints the pick's own list).
+  Each start with a `-Decision` compares again: another head, another commit running, or a yes without a list = REFUSED with
+  the new list: show it, ask for a yes to it. The auto word (no `-Decision`) has no list.
+- The coordinator records that yes and spawns `opsy` with its id (router R7), which runs these steps at once, end to end, no question back:
 
 1. `bossy.py deploy plan -Env <env> [-Decision <word>]`: every session's merged-not-deployed MRs for that env; `riding`
    (text: `RIDING` lines): every MR between the deploy branch and the pin (first-parent log), tracked or UNTRACKED: report the untracked.

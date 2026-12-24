@@ -422,7 +422,7 @@ def _cw(x):
 
 def _runs(a, v):
     p = gh_api(f"repos/{a.get('repo')}/actions/runs?branch={enc(a.get('ref'))}{('&head_sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")
-    return [host.ci_run(x.get('id'), x.get('head_sha'), _cw(x), x.get('created_at'), x.get('updated_at')) for x in host.mr_rows(p, 'workflow_runs') if x]
+    return [host.ci_run(x.get('id'), x.get('head_sha'), _cw(x), x.get('created_at'), x.get('updated_at')) for x in host.mr_rows(p, 'workflow_runs', whole=bool(a.get('whole'))) if x]
 
 
 def _jobs(a, v):

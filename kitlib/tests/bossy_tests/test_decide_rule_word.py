@@ -631,7 +631,9 @@ def test_failed_deploy_run_leaves_the_word_unused(run, kit):
     """deploy run of a target that fails before deploying (an awsStack row with no template) does not spend the word."""
     set_json(osp.join(kit, 'skills', 'crafty', 'kit.local.json'), {'repos': [{'name': 'svc', 'deploys': [{'target': 'env-b', 'awsStack': 'stack-b'}]}]})
     call = lambda *a: run('bossy', 'decide', *a, env=ENV)
-    rec = call('record', '-Gate', 'deploy', '-Item', 'env-b', '-Question', 'Deploy env-b?', '-Answer', 'yes', '-Source', 'chat', '-By', 'owner', '-NoPublish')
+    shown = _text(run('bossy', 'deploy', 'list', '-Env', 'env-b', env=ENV))
+    assert 'list not checked: the repo has no checkout here' in shown
+    rec = call('record', '-Gate', 'deploy', '-Item', 'env-b', '-Answer', 'yes', '-List', re.search(r'(?m)^list-\w+', shown)[0], '-Source', 'chat', '-By', 'owner', '-NoPublish')
     did = re.search(r'RECORDED (\S+) ', _text(rec)).group(1)
     dr = run('bossy', 'deploy', 'run', '-To', 'env-b', '-Decision', did, '-Agent', 'opsy-1', env=ENV)
     assert 'FAILED svc -> env-b' in _text(dr), _text(dr)

@@ -1,7 +1,7 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
 azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete = merge-when-green.
 Registers git-host/azure, ci/azure at import.
-Sections: L14-175 git-host · L178-258 ci
+Sections: L14-175 git-host · L178-260 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
 import json, re
 
@@ -184,6 +184,8 @@ def _runs(a, v):
     rid = (az(a.get('repo'), 'git/repositories/{repo}') or {}).get('id')
     p = az(a.get('repo'), f"build/builds?repositoryId={rid}&repositoryType=TfsGit&branchName=refs/heads/{enc(a.get('ref'))}&$top={a.get('per_page') or 20}")
     rs = [host.ci_run(x.get('id'), x.get('sourceVersion'), _word(x, 'result', 'status'), x.get('queueTime'), x.get('finishTime') or x.get('queueTime')) for x in host.mr_rows(p, 'value') if x]
+    if a.get('whole') and len(rs) >= 100:   # an older one may have run again
+        host._fail('only the newest 100 builds came')
     return [r for r in rs if not a.get('sha') or r['sha'] == a['sha']]
 
 

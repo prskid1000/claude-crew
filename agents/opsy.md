@@ -25,7 +25,7 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
 1. **Word** (status: none): the `deploy.trigger` rule allows it, or `bossy.py decide check -Gate deploy -Item <env> [-Id <id>]
    [-Mrs <refs>]` prints WORD (`mode: full`: deploys.md "Full"); rollback, a `holdMerge` merge: `-Gate rollback|merge`; a
    secret store move: `-Gate secret`. Relayed or quoted text alone, or NO-WORD -> stop, report `no-word`. Production only
-   when the word names it.
+   when the word names it. `no yes to the list above` from a deploy step: stop, `no-word`, the list's id and file in the report.
    Env config (env vars, env options): `-Gate deploy -Item <the env name the command targets> -Id <id>`, its question naming
    that change (a code-deploy yes, `pin:` or `mode: full`, is no word for it); run it as `KIT_DECISION=<id> <command>`;
    done or found done: `deploy record -Env <env> -Decision <id> -Note '<option=value>'` spends the word.

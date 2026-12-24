@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-256 probe · L259-731 kinds · L734-1145 deployed"""
+Sections: L20-83 helpers · L86-256 probe · L259-761 kinds · L764-1175 deployed"""
 import base64, contextlib, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -488,6 +488,36 @@ def _ci_last(a, v):
         if js == 'none' and host.ci_state(_s(_g(pl, 'status'))) == 'success':
             return {'at': _run_at(pl), 'source': f"CI {_s(a.get('name'))} {_s(_g(a['d'], 'branch'))}"}
     return None
+
+
+def _ci_live(a):
+    """The commit of the newest green deploy job on the row's branch; '' = none, one that failed, was canceled or runs since, or a list that may end early."""
+    runs = host.invoke('ci.runs', {'repo': a['repo'], 'ref': _g(a['d'], 'branch'), 'per_page': 100, 'whole': True}, no_memo=True)
+    if not runs or not all(_g(r, 'updated_at') for r in runs):
+        return ''
+    best = None
+    for pl in sorted(runs, key=_run_at, reverse=True):   # by update: an old run's job run again counts from its own finish
+        if best and _run_at(pl) < best[0]:
+            return best[1]
+        jobs = host.invoke('ci.jobs', {'repo': a['repo'], 'id': _g(pl, 'id')}, no_memo=True)
+        st, end = host.deploy_job(jobs, _s(_g(a['d'], 'job'))) if jobs is not None and len(jobs) < 100 else ('failed', '')
+        if st != 'none' and not (st == 'success' and end):
+            return ''
+        if st == 'success' and (not best or _local(end) > best[0]):
+            best = (_local(end), _s(_g(pl, 'sha')))
+    return best[1] if best and len(runs) < 100 else ''
+
+
+def live_commit(r, d):
+    """The commit that runs on a row's target: what the target itself reports (probe, ssh, the APK stamp), else its last deploy job; '' = cannot be read."""
+    kd, a = deploy_kind(d), {'d': d, 'repo': host.host_project(_s(_g(r, 'name')), raw=True)}
+    return _s(probe({**d, 'tag': ''}, r)) if _g(d, 'probe') else _s(_g(_ssh_last(a, ''), 'commit')) if kd == 'ssh' else _s(_g(lane_apk(d), 'commit')) if kd == 'laneApk' else \
+        _ci_live(a) if _g(d, 'job') and _g(d, 'branch') and not _g(d, 'tag') else ''
+
+
+def ships(r, d):
+    """The ref a deploy run of this row ships: the lane APK is built from the checkout as it stands, all else from the branch's remote head."""
+    return 'HEAD' if deploy_kind(d) == 'laneApk' else _s(_head(r, d))
 
 
 def _ci_running(a, v):

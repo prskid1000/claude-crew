@@ -279,6 +279,7 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
         return says.get(verb)
     monkeypatch.setattr(deploys.util, 'kit_cmd', lambda s, a, **k: (uses.append(osp.exists(rf)) if '-Use' in a else None) or NS(out=f'WORD {word[0]} (deploy env-x): "yes"', code=0))
     monkeypatch.setattr('bossy.lib.deploy_merge.decision_pin', lambda i: {})
+    monkeypatch.setattr('bossy.lib.deploy_merge.unlisted', lambda *a, **k: '')
     monkeypatch.setattr(deployed, 'run_deploy_kind', kind)
     monkeypatch.setattr(deployed, '_head', lambda r, d: 'c0ffee1234')
     monkeypatch.setattr(deploys.host, 'host_project', lambda r, raw=False: f'g/{r}')
@@ -408,6 +409,7 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     from _kit import paths
     from bossy.lib import deploy_merge as dm, deploys
     run_git = dm.util.git
+    monkeypatch.setattr(dm, 'unlisted', lambda *a, **k: '')   # test_deploy_merge.py has its tests
     from bossy.lib.decide import decide
     from pokey.lib import deployed
     kit_conf({'deploy': {'trigger': 'ask'}, 'repos': [{'name': 'svc', 'checkout': '/r', 'ci': {'mrPipelines': False}, 'deploys': [{'target': 'svc-run', 'command': {'deploy': 'x'}}, {'target': 'svc-prod', 'branch': 'p'}]}]})

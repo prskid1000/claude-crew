@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-283 helpers · L286-340 deploy · L343-501 run · L504-518 health · L521-623 restart · L626-648 moved"""
+Sections: L20-283 helpers · L286-343 deploy · L346-505 run · L508-522 health · L525-627 restart · L630-652 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -291,7 +291,7 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
            strict: list = None, mode='', started: list = None, finished: list = None, apply=False, quiet=False, task: list = None,
            timeout_sec: int = None, since='', until=''):
     """Trigger or poll deployment (`bossy.py deploy`)."""
-    acts = ('plan', 'request', 'record', 'merge', 'pick', 'intest', 'restart', 'run', 'schedule', 'watch', 'compare', 'health')
+    acts = ('plan', 'list', 'request', 'record', 'merge', 'pick', 'intest', 'restart', 'run', 'schedule', 'watch', 'compare', 'health')
     if action not in acts:
         cli.stop(f"deploy: unknown action '{action}' ({' | '.join(acts)})")
     envs = _uniq(config.split_list(env or []))
@@ -314,6 +314,9 @@ def deploy(action: str = 'plan', *, env: list = None, mrs: list = None, run='', 
         if not envs:
             cli.stop('usage: deploy restart -Env <target>[,<target>..] [-Service <a,b>] [-WaitMinutes <deploy.restartWaitMinutes>] [-Ungated] [-Agent <ids>]')
         return deploy_restart(envs, service, wait_minutes, recheck_seconds, ungated, agent)
+    if action == 'list':
+        from bossy.lib.deploy_merge import deploy_list   # -Env <targets> (none: each target) [-Repo <names>] [-Commit <sha>] [-Mrs <the MRs the person named>]
+        return deploy_list(envs or _uniq([t for t, _, _ in deploy_targets()]), config.split_list(repo or []), commit, mrs_l)
     if action == 'merge':
         if not repo_s or not to:
             cli.stop(f"deploy merge: -{'Repo' if not repo_s else 'To'} missing. Usage: bossy.py deploy merge -Repo <checkout> -To <env|deploy branch> [-Branch <its row's branch>] [-From <branch>] [-Commit <sha>] -Mr [-Mrs <refs>] [-Decision <id> -Agent <you>] [-ProseOk '<why>'] (tag deploys: -Push)")
@@ -387,12 +390,13 @@ def _claim_run(rf, d, me, decision=''):
                    f"the target's last deploy: {_hhmm_s(last) if last else 'it cannot say'}. Check it there; it went out: deploy record -Env {me['target']} -Mrs <refs>; "
                    f"it did not: {'a new word from a person' if was.get('word') not in ('', 'config') else f'delete {rf}'}")   # config: an auto target has no other word
     if not why and not by_merge(d):   # a no, a withdraw or another use while the target was asked
-        from bossy.lib.deploy_merge import carries_left_out, deploy_word, pin_refusal
+        from bossy.lib.deploy_merge import carries_left_out, deploy_word, pin_refusal, unlisted
         word, rp = '' if me['word'] == 'config' else me['word'], config.repo_row(me['repo']) or {'name': me['repo']}
         if stops.stops() and rp.get('checkout') and util.git('fetch', '-q', 'origin', cwd=rp['checkout']).code:   # the tip compared below is the remote's, not the last fetched one
             why = NO_FETCH
         why = why or deploy_word(me['target'], decision, me['agent'] if decision else '', repo=me['repo'], started=True)[1] or pin_refusal(word, me['mrs'], envs=[me['target']])[1] or \
-            carries_left_out(word, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), fetch=str(d.get('branch') or ''))   # -Mrs names what it is for, the code says what ships
+            carries_left_out(word, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), fetch=str(d.get('branch') or '')) or \
+            unlisted(decision, me['target'], rp, d, str(rp.get('checkout') or ''), lambda: deployed.ships(rp, d), mrs=me['mrs'])   # -Mrs names what it is for, the code says what ships
         if (tip := str(deployed._head(rp, d) or '')) and tip != me['commit'] and not why:   # that check fetched
             why = 'the deploy branch moved after the stop check, and a stop is open: run the same command again' if stops.stops() else ''
             me['commit'] = tip

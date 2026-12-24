@@ -15,6 +15,13 @@ def _ctx(**kw):
     return c
 
 
+@pytest.fixture(autouse=True)
+def shown(request, monkeypatch):
+    """The person said yes to the list, but in the tests of the list itself."""
+    if 'listed' not in request.fixturenames:
+        monkeypatch.setattr('bossy.lib.deploy_merge.unlisted', lambda *a, **k: '')
+
+
 def test_title_without_template(kit_env):
     from bossy.lib import deploy_merge as dm
     assert dm.mr_title({}, 'main', 'staging', 'staging') == 'chore(deploy): main into staging (staging)'
@@ -293,3 +300,121 @@ def test_merge_commit_prose_passes(kitbag, monkeypatch, capsys):
     rc = kitbag.plugin('docs').cmd_doc(['render', 'merge-commit', '--set', 'from=master', '--set', 'to=falcon-staging-mobile-support-shop-app', '--set', 'conflicts=true'])
     monkeypatch.setattr('sys.stdin', io.StringIO(capsys.readouterr().out))
     assert not rc and kitbag.cmd_prose(['--kind', 'commit', '-']) == 0, capsys.readouterr().out
+
+
+@pytest.fixture
+def listed(kit_env, kit_conf, monkeypatch, capsys, origin_clone):
+    """svc with one deploy branch prod (live: its first commit) in a real repo; .put a commit, .ask the word check, .yes to the list last printed."""
+    import re
+    from types import SimpleNamespace as NS
+    from bossy.lib import deploy_merge as dm
+    from bossy.lib.decide import decide
+    from helpers import git
+    from pokey.lib import deployed
+    _, co = origin_clone()
+    k = NS(co=co, live='', out='', row={'target': 'svc-prod', 'branch': 'prod', 'job': 'ship', 'paths': ['app/**']}, g=lambda *a: git(co, *a).stdout.strip())
+
+    def put(msg, **files):
+        for f, t in files.items():
+            (co / f).write_text(t, encoding='utf-8')
+        k.g('add', '-A'), k.g('commit', '-q', '--allow-empty', '-m', msg)
+        return k.g('rev-parse', 'HEAD')
+
+    def ask(src='HEAD', did='dec-1', **kw):
+        k.g('push', '-q', '-f', 'origin', '--all')
+        why = dm.unlisted(did, 'svc-prod', rc, k.row, str(co), k.g('rev-parse', src), **kw)
+        k.out = capsys.readouterr().out
+        return why
+
+    def yes(answer='yes', **kw):
+        code = decide('record', gate='deploy', item='svc-prod', answer=answer, source='chat', list_=re.findall(r'list-[0-9a-f]{12}', k.out)[-1], **kw)
+        out = capsys.readouterr().out
+        return out.split()[1] if code == 0 else out
+    kit_conf({'repos': [{'name': 'svc', 'checkout': str(co), 'target': 'main', 'deploys': [k.row]}]})
+    from _kit import config
+    rc = config.repo_row('svc')
+    k.put, k.ask, k.yes = put, ask, yes
+    monkeypatch.setattr(deployed, 'live_commit', lambda r, d: k.live)
+    monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/svc', 'type': 'gitlab'})
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **kw: [{'iid': 5, 'merge_commit_sha': k.five}] if verb == 'mr.list' else {'iid': 5, 'merge_commit_sha': k.five})
+    k.live = k.base = put('base', a='1\n')
+    k.g('push', '-q', 'origin', 'HEAD:prod'), k.g('branch', 'prod')
+    k.five, k.six = put('fix: five', a='2\n'), put('by hand', b='1\n')
+    return k
+
+
+@pytest.mark.real   # real git: the range is what is tested
+def test_a_yes_covers_only_the_list_it_was_shown_with(listed):
+    """Every commit is listed, in or out of the row's paths; a yes without the list, one that limits it or one to another list stops; a rollback lists what goes away."""
+    k = listed
+    assert 'given without one' in k.ask(mrs=['svc!5'])
+    assert 'GOES OUT: 2 commits' in k.out and f'{k.five[:8]} fix: five | svc!5 | .\n' in k.out and f'{k.six[:8]} by hand | MR unknown | . | NOT NAMED' in k.out
+    assert all('REFUSED' in k.yes(**a) for a in ({'answer': 'yes, only the login fix'}, {'answer': 'yes, only #5'}, {'mrs': ['svc!5']}, {'question': 'Deploy svc-prod now: only svc!5?'}))
+    did = k.yes('yes, deploy it')
+    assert k.ask(did=did) == k.ask(did=did, early=True) == '' and k.out == ''
+    k.g('checkout', '-q', '-b', 'm', 'prod'), k.g('merge', '-q', '--no-ff', '-m', 'the deploy merge', 'main')   # what the MR ships: the listed two, nothing typed into it
+    assert k.ask(did=did) == ''
+    (k.co / 'c').write_text('typed\n', encoding='utf-8')
+    k.g('add', '-A'), k.g('commit', '-q', '--amend', '--no-edit')
+    assert 'differs' in k.ask(did=did) and 'the deploy merge' in k.out
+    k.g('checkout', '-q', 'main'), k.put('joined later', b='2\n')
+    assert 'differs' in k.ask(did=did) and 'differs' in k.ask(did=did, early=True) and 'GOES OUT: 3 commits' in k.out
+    k.live = k.six   # another deploy went out since the yes
+    assert 'differs' in k.ask('HEAD~1', did=did)
+    k.row.pop('branch')
+    assert k.ask('HEAD~2') and 'GOES OUT: 0 commits\nGOES AWAY (rollback): runs now, would not any more: 1 commits\n' in k.out
+
+
+@pytest.mark.real   # real git: a shallow or stale checkout
+def test_a_list_that_cannot_be_read_says_so_and_stops(listed):
+    k = listed
+    for live, why in (('', 'list not checked: what runs there cannot be read'), ('f' * 40, 'is not in the checkout'), ('prod', 'is not in the checkout')):
+        k.live = live
+        assert k.ask() and why in k.out and 'only what joins the deploy branch\nGOES OUT: 2 commits' in k.out, live
+    did = k.yes()   # a person may still say yes to a list that says so; once it can be read, it is another list
+    assert k.ask(did=did) == ''
+    k.live = k.base
+    assert 'differs' in k.ask(did=did)
+    k.g('remote', 'set-url', 'origin', str(k.co / 'gone'))
+    from bossy.lib import deploy_merge as dm
+    assert dm.unlisted(did, 'svc-prod', {'name': 'svc'}, k.row, str(k.co), 'HEAD')
+
+
+def test_every_route_asks_for_the_list(kit_env, kit_conf, monkeypatch, capsys, tmp_path):
+    """merge (first check and right before the merge), tag, run: each stops on unlisted's answer, before the word is used."""
+    from bossy.lib import deploy_merge as dm, deploys, util
+    rows = [{'target': 'a', 'branch': 'a'}, {'target': 't', 'tag': 'v{n}'}, {'target': 's', 'branch': 's', 'ssh': {'deployCmd': 'x'}}]
+    kit_conf({'repos': [{'name': 'web', 'checkout': str(tmp_path), 'target': 'main', 'deploys': rows}]})
+    used = []
+    monkeypatch.setattr(dm, 'unlisted', lambda *a, **k: 'NOT SHOWN')
+    monkeypatch.setattr(dm, 'decision_pin', lambda i: {})
+    monkeypatch.setattr(dm, 'carries_left_out', lambda *a, **k: '')
+    monkeypatch.setattr(util, 'git', lambda *a, **k: ExeResult(0, '', ''))
+    monkeypatch.setattr(util, 'kit_cmd', lambda s, a, **k: used.append('-Use' in a) or ExeResult(0, 'WORD d', ''))
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: used.append(verb == 'mr.merge') or {'state': 'opened', 'sha': 's', 'detailed_merge_status': 'mergeable'})
+    monkeypatch.setattr('pokey.lib.deployed.run_deploy_kind', lambda d, verb, a=None: used.append(verb == 'deploy'))
+    monkeypatch.setattr('crafty.lib.process_gates.deploy_row', lambda *a, **k: '')
+    for go in (lambda: dm.deploy_merge(repo=str(tmp_path), to='a', from_='main', decision='d'), lambda: dm.deploy_merge(repo=str(tmp_path), to='t', from_='main', decision='d', push=True),
+               lambda: deploys.deploy_run('s', '', [], 'd', ''), lambda: dm._merge_on_green(_ctx(decision='d'), 7, 'u', {}, 0)):
+        assert go() == 1 and 'NOT SHOWN' in capsys.readouterr().out
+    assert used and not any(used)
+
+
+def test_what_runs_is_the_last_green_deploy_job(kit_env, monkeypatch):
+    """By the job's own finish, over runs in update order; a newer deploy that failed or runs, a run list that may end early or an unread one: unknown."""
+    from pokey.lib import deployed
+    at = lambda m: f'2026-12-24T10:{m:02}:00Z'   # noqa: E731
+    runs, jobs = [{'id': 1, 'sha': 'c1', 'updated_at': at(50)}, {'id': 5, 'sha': 'c5', 'updated_at': at(30)}], {}
+    monkeypatch.setattr(deployed.host, 'invoke', lambda verb, a=None, **k: runs if verb == 'ci.runs' else jobs[a['id']])
+    live = lambda: deployed.live_commit({'name': 'svc'}, {'target': 't', 'branch': 'prod', 'job': 'ship'})   # noqa: E731
+    job = lambda st, m: [{'name': 'ship', 'status': st, 'finished_at': at(m)}]   # noqa: E731
+    for st, want in (('success', 'c1'), ('skipped', 'c5'), ('failed', ''), ('canceled', ''), ('running', ''), ('created', '')):   # c1 ran again after c5: a rollback
+        jobs.update({1: job(st, 50), 5: job('success', 29)})
+        assert live() == want, st
+    jobs[1] = None
+    assert live() == ''
+    jobs.update({i: job('skipped', 1) for i in [1, *range(6, 104)]})
+    runs += [{'id': i, 'sha': 'x', 'updated_at': at(40)} for i in range(6, 104)]
+    assert len(runs) == 100 and live() == ''   # c5 is the oldest on a full page: an older run may have run again
+    runs = None
+    assert live() == ''

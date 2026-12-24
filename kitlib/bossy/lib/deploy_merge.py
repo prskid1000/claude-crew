@@ -6,8 +6,8 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-538 helpers · L541-840 merge · L843-970 mr · L973-1073 pick · L1076-1122 resume"""
-import collections, glob, itertools, os.path as osp, re, time
+Sections: L19-539 helpers · L542-643 list · L646-950 merge · L953-1080 mr · L1083-1184 pick · L1187-1233 resume"""
+import collections, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
 from bossy.lib import util
@@ -263,7 +263,8 @@ def _late_no(c, src):
     if why := deploy_word(env, c['decision'], c.get('agent') or '', repo=rn, started=True)[1]:
         return why
     word = pin_word(env, c['decision'], rn)
-    return pin_refusal(word, c.get('mrs') or [], c.get('picks'), [env])[1] or carries_left_out(word, env, c['rc'], c['repo'], src, tb, picks=bool(c.get('heads')))
+    return pin_refusal(word, c.get('mrs') or [], c.get('picks'), [env])[1] or carries_left_out(word, env, c['rc'], c['repo'], src, tb, picks=bool(c.get('heads'))) or \
+        unlisted(c['decision'], env, c['rc'], c.get('dep') or {}, c['repo'], src, mrs=c.get('mrs') or [])
 
 
 def _row(c, names=(), claim=False):
@@ -538,6 +539,110 @@ def _mr_word():
     return (mw.get(khost.host_type()) if isinstance(mw, dict) else mw) or 'MR'
 
 
+# ---- list: every commit a deploy ships, shown before the person's yes to it
+def _commits(repo, take, less):
+    """[[sha, title, folders]] of every commit in take and not in less: rev-list alone says which, git log only describes them."""
+    span = [*take, *(f'^{x}' for x in less), '--']
+    r = util.git('--no-replace-objects', 'rev-list', *span, cwd=repo)
+    if not _ok(r):
+        raise ValueError('git rev-list failed')
+    about, shas = {}, r.out.split()
+    for x in util.git('-c', 'log.showSignature=false', '-c', 'core.quotePath=off', 'log', '--format=%x00%H %s', '--name-only', '--no-renames', '--ignore-submodules=none',
+                      '--diff-merges=first-parent', *span, cwd=repo).out.split('\0')[1:] if shas else []:
+        head, _, files = x.partition('\n')
+        dirs = sorted({'/'.join(f.strip('"').split('/')[:-1][:2]) or '.' for f in files.split('\n') if f.strip()})
+        about[head[:40]] = [''.join(c if c.isprintable() else '?' for c in head[41:])[:100], ', '.join(dirs[:4]) + (f' +{len(dirs) - 4}' if len(dirs) > 4 else '')]
+    return [[c, *about.get(c, ['(title not readable)', '?'])] for c in shas]
+
+
+def _list_row(env, rc, dep, repo, src):
+    """One target's list: from (the commit that runs there), heads (what ships: src, a ref or a call after the fetch, and the deploy branch), new, gone; why = not checked."""
+    from pokey.lib import deployed
+    tb = '' if dep.get('tag') else str(dep.get('branch') or '')
+    row = {'key': f"{rc.get('name') or ''}>{env}>{tb}".lower(), 'from': '', 'heads': [], 'why': '', 'new': [], 'gone': []}
+    if not repo:   # the kit can never list it: a person may say yes to just that
+        return {**row, 'heads': ['?'], 'why': 'the repo has no checkout here'}
+    heads = [_rev(repo, src() if callable(src) else src), *([_rev(repo, f'origin/{tb}')] if tb else [])] if _ok(
+        util.git('fetch', '-q', 'origin', '+refs/heads/*:refs/remotes/origin/*', cwd=repo)) else ['']
+    if not all(heads):
+        return {**row, 'why': 'the commit to deploy cannot be read (git fetch origin failed, or no such commit)'}
+    row['heads'] = heads
+    try:
+        row['from'] = c if (said := str(deployed.live_commit(rc, dep) or '').lower()) and (c := _rev(repo, said)).startswith(said) else ''   # a sha, never a branch or tag of that name
+        row['why'] = 'the checkout has no full history' if util.git('rev-parse', '--is-shallow-repository', cwd=repo).out != 'false' else \
+            'what runs there cannot be read (never said, or the last deploy failed or still runs)' if not said else f'what runs there ({said[:12]}) is not in the checkout' if not row['from'] else \
+            'uncommitted files in the checkout go out too' if deployed.deploy_kind(dep) == 'laneApk' and util.git('status', '--porcelain', cwd=repo).out else ''
+        if base := row['from'] or (heads[1] if tb else ''):
+            row['new'], row['gone'] = _commits(repo, heads, [base]), _commits(repo, [base], heads)
+    except Exception as e:   # noqa: BLE001 (whatever cannot be read is said, never passed over)
+        row['why'] = f'reading failed ({type(e).__name__})'
+    return row
+
+
+def say_list(env, rows, mrs=()):
+    """Print the lists [(repos[] row, checkout, list row)] and keep them in one file; its id goes on the person's yes (decide record -List)."""
+    for rc, repo, row in rows:
+        me, tied, every, ha = str(rc.get('name') or ''), collections.defaultdict(set), row['new'] + row['gone'], _host_ha(repo, rc)
+        mine = {m.split('!')[1] for m in map(util.mr_ref, mrs) if '!' in m and m.split('!')[0] in ('', me)}
+        for g in [*(khost.invoke('mr.list', {**ha, 'state': 'merged', 'per_page': 100}) or []), *(khost.invoke('mr.get', {**ha, 'n': n}) or {} for n in mine)] if every else []:
+            for s in {str(g.get(k) or '') for k in ('merge_commit_sha', 'squash_commit_sha', 'sha')}:   # what the host ties to an exact sha: information, nothing is left out by it
+                for c in [x[0] for x in every if len(s) >= 12 and x[0].startswith(s)]:
+                    tied[c].add(str(g.get('iid')))
+        print(f"LIST {row['key']}: runs now {row['from'][:8] or '?'}, would run {' + '.join(h[:8] for h in row['heads']) or '?'}"
+              + (f"\nlist not checked: {row['why']}" + ('; below: only what joins the deploy branch' if every and not row['from'] else '') if row['why'] else ''))
+        for head, part in (('GOES OUT', row['new']), ('GOES AWAY (rollback): runs now, would not any more', row['gone'])):
+            if part or head == 'GOES OUT' and not row['why']:
+                print(f'{head}: {len(part)} commits')
+            for c, title, dirs in part:
+                print(f"  {c[:8]} {title} | {', '.join(f'{me}!{n}' for n in sorted(tied[c])) or 'MR unknown'} | {dirs}" + (' | NOT NAMED' if mrs and not (tied[c] and tied[c] <= mine) else ''))
+    if not all(row['heads'] for _, _, row in rows):
+        print('no yes can cover this: what would ship is unknown; run it again once that is readable')
+        return
+    d = {'env': env, 'rows': {row['key']: row for _, _, row in rows}}
+    i = f"list-{paths.hash_text(json.dumps(d, sort_keys=True))[:12].lower()}"
+    f = osp.join(paths.kit_path('deploys', create=True), f'{i}.json')
+    jsonio.write_atomic(f, json.dumps({'id': i, **d}, ensure_ascii=False, indent=1))
+    print(f'{i} ({f}): nothing deployed. Show the person every line above; after their yes to it: decide record -Gate deploy -Item {env} -Source chat -Answer yes -List {i}')
+
+
+def unlisted(decision, env, rc, dep, repo, src, early=False, mrs=()):
+    """'' when the person's yes was given to exactly this list (decide record -List), else why not, the list printed. No decision: the standing auto word covers every merge.
+    early: a merge is still to be made or resumed; what it really ships is asked again right before the write."""
+    if not decision:
+        return ''
+    row, word = _list_row(env, rc, dep, repo, src), jsonio.read_json(osp.join(paths.kit_path('decisions'), f'{decision}.json'))
+    seen, heads = (((word or {}).get('list') or {}).get('rows') or {}).get(row['key']) or {}, row['heads']
+    if early and len(heads) == 2 and proc.behind(repo, *heads) == 0:   # on the deploy branch already: this start merges nothing
+        return ''
+    if heads and seen.get('heads') and all(row[k] == seen.get(k) for k in ('from', 'why')) and heads[1:] == seen['heads'][1:]:
+        if all(row[k] == seen.get(k) for k in ('heads', 'new', 'gone')) or early and proc.behind(repo, heads[0], seen['heads'][0]) == 0:
+            return ''
+        up = util.git('rev-parse', f'{heads[0]}^@', f'{heads[0]}^{{tree}}', cwd=repo).out.split()   # the deploy merge itself: its parents were listed, nothing typed into it
+        if up[:-1] == seen['heads'][::-1] and util.git('merge-tree', '--write-tree', '--no-messages', *up[:-1], cwd=repo).out.split() == up[-1:]:
+            return ''
+    say_list(env, [(rc, repo, row)], [*mrs, *(word and decision_pin(decision) or {}).get('mrs', [])])
+    return f"{decision} is no yes to the list above ({'the list it was given to differs' if seen else 'it was given without one'}): show it to the person and ask for a yes to it"
+
+
+def deploy_list(envs, repos=(), commit='', mrs=()):
+    """deploy list: what a deploy of each target would ship now; read-only but for git fetch and the list file."""
+    from bossy.lib.deploys import by_merge
+    from pokey.lib import deployed
+    for env in envs:
+        rows = []
+        for r, d in [(r, d) for r in config.repos() if not repos or r.get('name') in repos for d in r.get('deploys') or [] if d.get('target') == env]:
+            co, src = str(r.get('checkout') or ''), commit or (lambda r=r, d=d: deployed.ships(r, d))
+            if not commit and by_merge(d) and (d.get('branch') or d.get('tag')):
+                if isinstance(t := _target(co, env, str(d.get('branch') or ''), '', 'deploy list'), int):
+                    return t
+                src = f'origin/{t[2]}'
+            rows.append((r, co, _list_row(env, r, d, co, src)))
+        if not rows:
+            cli.stop(f'deploy list: no repos[].deploys[] row with target {env}')
+        say_list(env, rows, mrs)
+    return 0
+
+
 # ---- merge: tag or trunk, the merge in a worktree
 def _target(repo, to, branch, from_, verb='deploy merge'):
     """(repos[] row, its deploys[] row of -To, source branch) or an exit code (the refusal printed); deploy merge and deploy pick share it."""
@@ -647,8 +752,12 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
     if wp.get('pinned') and not wp.get('commit') and not pin:
         print(f"REFUSED deploy merge: word {pinned_by} is pinned to MRs ({', '.join(wp.get('mrs') or [])}); pass -Commit (the newest commit they need); nothing merged")
         return 1
+    if decision and len(direct) > 1:   # each merge moves the branch the next one's list was made on
+        print(f'REFUSED deploy merge: one MR to {tb} per deploy, each on a yes to its own list; nothing merged')
+        return 1
     for s in [str(g.get('sha')) for g in direct.values()] or [src]:
-        if why := carries_left_out(pinned_by, str(dep.get('target') or to), rc, repo, s, '' if dep.get('tag') or tb == from_ else tb, from_, bool(direct)):
+        if why := carries_left_out(pinned_by, str(dep.get('target') or to), rc, repo, s, '' if dep.get('tag') or tb == from_ else tb, from_, bool(direct)) or (
+                unlisted(decision, str(dep.get('target') or to), rc, dep, repo, s, not dep.get('tag'), mrs) if dep.get('tag') or tb != from_ else ''):   # a trunk: nothing to merge
             print(f'REFUSED deploy merge: {why}; nothing merged')
             return 1
     # the word is used here, at the first merge, never at opsy's pre-check; its env's later targets and resumes (any run id) pass until deploy record
@@ -658,14 +767,14 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         return 1
     if direct:
         dmm, dmm_text = _dmm(dep)
-        c = dict(repo=repo, env_name=w_env, decision=decision, agent=agent, rc=rc, ha=direct_ha, to=tb, from_=from_, dmm=dmm, dmm_text=dmm_text,
+        c = dict(repo=repo, env_name=w_env, decision=decision, agent=agent, rc=rc, dep=dep, ha=direct_ha, to=tb, from_=from_, dmm=dmm, dmm_text=dmm_text,
                  wait_minutes=wait_minutes, mrs=mrs, picks=picks, heads={n: str(g.get('sha')) for n, g in direct.items()})
         for n, g in direct.items():   # the first failure stops: no later MR lands on a half-applied branch
             if _merge_on_green(c, n, g.get('web_url') or khost.invoke('mr.url', {**direct_ha, 'n': n}), None, ''):
                 return 1
         return 0
     if dep.get('tag'):
-        return _tag(repo, dep, from_, src, to, push, dict(repo=repo, rc=rc, env_name=w_env, to='', decision=decision, agent=agent, mrs=mrs, picks=picks, ha={}))
+        return _tag(repo, dep, from_, src, to, push, dict(repo=repo, rc=rc, dep=dep, env_name=w_env, to='', decision=decision, agent=agent, mrs=mrs, picks=picks, ha={}))
     env_name = str(dep.get('target') or to)
     if dep.get('branch'):
         to = str(dep['branch'])
@@ -730,8 +839,9 @@ def _tag(repo, dep, from_, src, to, push, c):
         print(f'tag {tag} FAILED')
         return 1
     if not push:
-        print(f'tagged {tag}: git -C {repo} push origin {tag}')
-        return 0
+        why = _late_no(c, f'refs/tags/{tag}')   # the fetch above may have moved src
+        print(f'REFUSED deploy merge: {why}; do not push {tag}' if why else f'tagged {tag}: git -C {repo} push origin {tag}')
+        return 1 if why else 0
     on = {x.split('refs/tags/')[-1].replace('^{}', '') for x in util.git('ls-remote', '--tags', 'origin', cwd=repo).out.splitlines()} if stops.stops() else set()   # a refused run leaves its tag here only: never live
     here = set(util.git('tag', '--list', cwd=repo).out.split())
     new = [f'refs/tags/{t}:refs/tags/{t}' for t in sorted(on - here) if re.fullmatch('.*'.join(map(re.escape, re.split(r'\{(?:n|date)\}', tag_t))), t)]
@@ -1031,7 +1141,8 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
             print(f"REFUSED deploy pick: {c[:8]} does not apply cleanly on origin/{tb} ({', '.join(r.out.split()[1:6]) or r.err.strip()}): an edited pick deploys only through a main-line MR; nothing pushed")
             return 1
         msg = util.git('log', '-1', '--format=%B', c, cwd=repo).out.rstrip() + f'\n\n(cherry picked from commit {c})'
-        head = util.git('commit-tree', tree, '-p', head, '-m', msg, cwd=repo).out.strip()
+        at = util.git('log', '-1', '--format=%cI', c, cwd=repo).out.strip()   # the source's time: the same pick again is the same commit, the one the person's list showed
+        head = proc.run_exe('git', ['-C', repo, 'commit-tree', tree, '-p', head, '-m', msg], env={**os.environ, 'GIT_AUTHOR_DATE': at, 'GIT_COMMITTER_DATE': at}).out.strip()
         if not head:
             print(f'REFUSED deploy pick: commit-tree of {c[:8]} failed; nothing pushed')
             return 1
@@ -1039,7 +1150,7 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     if why:
         print(f'REFUSED deploy pick: the pick {why}; nothing pushed')
         return 1
-    if why := carries_left_out(pin_word(env_name, decision, str(rc.get('name') or '')), env_name, rc, repo, head, tb, from_, True):
+    if why := carries_left_out(pin_word(env_name, decision, str(rc.get('name') or '')), env_name, rc, repo, head, tb, from_, True) or unlisted(decision, env_name, rc, dep, repo, head, mrs=refs):
         print(f'REFUSED deploy pick -To {env_name}: {why}; nothing pushed')
         return 1
     bp = str(dep.get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))

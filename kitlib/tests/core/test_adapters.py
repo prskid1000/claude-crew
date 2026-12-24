@@ -321,7 +321,8 @@ def deploy(kit, run):
         {'target': 't3', 'ssh': {'host': 'h.invalid'}}]}]})
 
     def word(e):
-        r = run('bossy', 'decide', 'record', '-Gate', 'deploy', '-Item', e, '-Question', f'deploy {e}?', '-Answer', f'yes, deploy {e}', '-Source', 'chat')
+        shown = re.search(r'(?m)^list-\w+', run('bossy', 'deploy', 'list', '-Env', e).stdout)[0]
+        r = run('bossy', 'decide', 'record', '-Gate', 'deploy', '-Item', e, '-Answer', 'yes, deploy it', '-List', shown, '-Source', 'chat')
         m = re.search(r'RECORDED (\S+)', r.stdout + r.stderr)
         return m.group(1) if m else ''
 

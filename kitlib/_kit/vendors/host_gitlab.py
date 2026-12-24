@@ -170,7 +170,7 @@ def _config(a, v):
 
 
 adapters.register('ci', 'gitlab', {
-    'runs': lambda a, v: host.mr_rows(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")),
+    'runs': lambda a, v: host.mr_rows(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}{'&order_by=updated_at' if a.get('whole') else ''}")),
     'jobs': _jobs,
     'failure': _failure,
     'log': _log,
