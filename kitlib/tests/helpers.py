@@ -64,6 +64,23 @@ def smoke_areas(ids, areas, have):
     return [p for p in areas if any(f.split('/')[2] in folders for f in have.get(p, []))]
 
 
+def last_on(tree, logs, new=False, key='areas'):
+    """{area: 'pass' | 'fail'} of its newest real run (not a reuse) on exactly this tree; new: a pass beside untracked files counts too; key 'smokes': its smokes."""
+    last = {}
+    if not tree:
+        return last
+    with contextlib.suppress(OSError):
+        with open(osp.join(logs, 'kit-tests-areas.jsonl'), encoding='utf-8') as fh:
+            for line in fh:
+                try:
+                    r = json.loads(line)
+                except ValueError:   # a torn row: skipped, the newer rows still read
+                    continue
+                if isinstance(r, dict) and r.get('tree') == tree and isinstance(r.get(key), dict):
+                    last.update({a: v for a, v in r[key].items() if a not in (r.get('reused') or []) and (new or v != 'pass' or not r.get('untracked'))})
+    return last
+
+
 def running_step(monkeypatch, label):
     """<label> is a running workflow step (live-steps file), so its leases stay live (_kit.leases)."""
     from _kit import leases, paths

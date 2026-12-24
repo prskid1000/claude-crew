@@ -473,7 +473,7 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'same')
     monkeypatch.setattr(ka, 'train_build', build), monkeypatch.setattr(ka, 'main_touched', lambda *a: set())
     monkeypatch.setattr(ka, 'train_areas', lambda wt: (['X', 'Y'], {'x.py': ['X'], 'y.py': ['Y']}))
-    monkeypatch.setattr(ka, 'train_test', lambda wt, areas: {'X'} & set(areas) if 'kit/a' in cur else set())
+    monkeypatch.setattr(ka, 'train_test', lambda wt, areas, smoke=(): {'X'} & set(areas) if 'kit/a' in cur else set())
     monkeypatch.setattr(ka, '_notify', lambda e, t: sent.append(t.split(':')[0]))
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=push['code'], out='', err='rejected'))
     synced = []
@@ -495,14 +495,14 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
         {'kit/b': [ln[2]], 'kit/a': [ln[3]]}   # the tree-wide ORG TERM <path> line blames nobody
     calls = iter([1, 0])   # a's local file refuses the push: a bounces with the gate line, b lands on the rebuilt train
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=next(calls), out=org, err=''))
-    monkeypatch.setattr(ka, 'train_test', lambda wt, areas: set())
+    monkeypatch.setattr(ka, 'train_test', lambda wt, areas, smoke=(): set())
     sent[:] = []
     ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents], stopped=None))
     assert ka.run_train([dict(e) for e in ents]) is True and sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb']
     assert 'LOCAL FILE  x.py' in ka.train_state()['trains'][-1]['branches'][0]['why']
     ran = []   # the author's green run of the boarded head: its area is not run again, the LANDED line says so
     monkeypatch.setattr(ka, 'train_reuse', lambda wt, kept, red, f_area: ([a for a in red if a != 'Y'], {'kit/b': ['Y']}))
-    monkeypatch.setattr(ka, 'train_test', lambda wt, areas: ran.extend(areas) or set())
+    monkeypatch.setattr(ka, 'train_test', lambda wt, areas, smoke=(): ran.extend(areas) or set())
     monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=0, out='', err=''))
     ka.train_state(lambda s: s.update(boarded=[dict(ents[1])], stopped=None))
     assert ka.run_train([dict(ents[1])]) is True and ran == ['X'] and any('LANDED kit/b hbhbhbhbhbhb (author run reused: Y)' in x for x in ka.train_lines())
@@ -515,6 +515,53 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     sent[:] = []
     ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents], stopped=None))
     assert ka.run_train([dict(e) for e in ents]) is True and sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb'] and pushed == [['kit/b']]
+
+
+def test_train_runs_the_smokes_of_its_changed_areas(kit_env, tmp_path, monkeypatch):
+    """Area sa is green by a run without its folder's red smoke: the train runs the smokes of all changed areas once, beside the areas still
+    to run or alone; a red one bounces the branch that changed sa, the other lands."""
+    from types import SimpleNamespace as NS
+    from bossy.lib import land_train as lt
+    areas_file, runs, sent, cur = osp.join(lt.main_path('logs'), 'kit-tests-areas.jsonl'), [], [], []
+    os.makedirs(osp.dirname(areas_file), exist_ok=True)
+    ents = [{'branch': 'kit/a', 'head': 'ha', 'f': ['sa.py'], 'dir': str(tmp_path / 'none')}, {'branch': 'kit/b', 'head': 'hb', 'f': ['sb.py'], 'dir': str(tmp_path / 'none')}]
+
+    def build(wt, es):
+        cur[:] = [e['branch'] for e in es]
+        for e in es:
+            e.update(tip=e['head'] * 6, files=e['f'])
+        return []
+
+    def exe(_exe, args, **k):   # kit_tests.py: the smoke is red while kit/a is in the train
+        if not str(args[2]).endswith('kit_tests.py'):
+            return NS(code=0, out='', err='')
+        opt = dict(zip(args[3::2], args[4::2]))
+        named, smoke = (list(filter(None, opt.get(x, '').split(','))) for x in ('--area', '--smoke'))
+        runs.append((list(cur), named, smoke, opt.get('--smoke-red', '')))
+        red = 'kit/a' in cur and 'sa' in smoke
+        with open(areas_file, 'a', encoding='utf-8') as fh:
+            fh.write(json.dumps({'branch': lt.TRAIN_BRANCH, 'areas': {**dict.fromkeys(named, 'pass'), **({'sa': 'fail'} if red else {})}}) + '\n')
+        return NS(code=int(red), out='', err='', timed_out=False)
+    for name, fake in (('_train_wt', lambda: str(tmp_path)), ('_git', lambda *a, **k: (0, [])), ('_git1', lambda *a, **k: ' '.join(cur)), ('train_build', build),
+                       ('train_areas', lambda wt: (['sa', 'sb'], {'sa.py': ['sa'], 'sb.py': ['sb']})), ('sync_mirrors', lambda kit=None: []), ('_notify', lambda e, t: sent.append(t.split(':')[0]))):
+        monkeypatch.setattr(lt, name, fake)
+    monkeypatch.setattr(lt.proc, 'run_exe', exe)
+    for left in (['sb'], []):   # sb still to run; every area reused
+        monkeypatch.setattr(lt, 'train_reuse', lambda wt, kept, red, f_area, left=left: ([a for a in red if a in left], {}))
+        runs.clear(), sent.clear()
+        lt.train_state(lambda s: s.update(boarded=[dict(e) for e in ents], stopped=None))
+        assert lt.run_train([dict(e) for e in ents]) is True and sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb'], (left, sent, runs)
+        assert runs[0] == (['kit/a', 'kit/b'], left, ['sa', 'sb'], '') and runs[-1] == (['kit/b'], left, ['sa', 'sb'], ''), runs
+    cur[:] = ['kit/a']
+    monkeypatch.setenv('KIT_PARAM_KITTESTS_MAXAREAS', '1')
+    runs.clear()
+    assert lt.train_test(str(tmp_path), ['x', 'y'], ['sa', 'x', 'y']) == {'sa'}   # once per train; the later chunks keep its red
+    assert [r[1:] for r in runs] == [(['x'], ['sa', 'x', 'y'], ''), (['y'], [], 'sa')]
+    monkeypatch.setattr(lt.proc, 'run_exe', lambda *a, **k: NS(code=1, out='', err='', timed_out=False))
+    with open(areas_file, 'a', encoding='utf-8') as fh:
+        fh.write(json.dumps({'branch': lt.TRAIN_BRANCH, 'areas': {}}) + '\n')
+    with pytest.raises(lt.TrainStop):   # red, and no area named: never a pass
+        lt.train_test(str(tmp_path), [], ['sa'])
 
 
 def test_weekly_tests_ask_full_runs_on_a_green_tree(kit_env, monkeypatch):

@@ -420,6 +420,19 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         assert ran[-1] == ['sa', 'sm'] and receipt() == {'sa': want}, (want, seen)
     kt.run(['--area', 'sa'], out=seen.append)
     assert ran[-1] == ['sa']   # green again: no smoke owed
+    with monkeypatch.context() as m:   # the land train: its changed areas' smokes with no area left to run, or beside one reused meanwhile
+        m.setattr(kt, 'reusable', lambda t, a: dict.fromkeys(a, 's'))
+        for argv, green in ((['--smoke', 'sa,sb'], {}), (['--area', 'sa', '--smoke', 'sa'], {'sa': 'pass'})):
+            (tmp_path / 'kit-tests-areas.jsonl').unlink()
+            for bad[:], want in ((['sm'], {'sa': 'fail'}), ([], green)):
+                (tmp_path / 'x-kit-tests-last.txt').write_text('older run', encoding='utf-8')
+                assert kt.run(argv, out=seen.append) == int('fail' in want.values()) and ran[-1] == ['sm'] and receipt() == want, (argv, seen)
+                assert 'older run' not in (tmp_path / 'x-kit-tests-last.txt').read_text(encoding='utf-8')
+            for more, tree, again in (([], 't1', 0), (['--no-reuse'], 't1', 1), ([], 't2', 1)):   # green on exactly this tree (the author's plain run): not run again
+                m.setattr(kt, 'work_tree', lambda kit=None, tree=tree: (tree, True))
+                n = len(ran)
+                assert kt.run([*argv, *more], out=seen.append) == 0 and len(ran) == n + again, (argv, more, tree)
+            m.setattr(kt, 'work_tree', lambda kit=None: ('t1', True))
     with monkeypatch.context() as m:   # the red smoke's own area named too: the red stays on sa
         m.setitem(have, 'sm', ['kitlib/tests/crafty/test_sm.py'])
         m.setattr(kt, 'real_smokes', lambda files, skip=(): smoke if have['sa'][0] in files and have['sm'][0] not in skip else {})
