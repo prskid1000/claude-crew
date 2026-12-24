@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-584 helpers · L587-891 merge · L894-1021 mr · L1024-1124 pick · L1127-1173 resume"""
+Sections: L19-586 helpers · L589-893 merge · L896-1023 mr · L1026-1127 pick · L1130-1176 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -126,9 +126,9 @@ def _named(decision):
     return d.get('named') or [] if isinstance(d, dict) else []
 
 
-def carries_unnamed(decision, env, rc, repo='', src='', live='', dep=None, fetch=(), mr='', picks=()):
+def carries_unnamed(decision, env, rc, repo='', src='', live='', dep=None, fetch=(), mr='', picks=(), came=None):
     """'' when each MR that would ship (from live to src: refs, or calls after the fetch) is one the yes named, else the stop with every MR that would go out
-    (dec-deploy-stop); the auto word (no decision) covers all. mr: the cherry-pick MR src is the head of; picks: the MRs about to be picked, nothing else ships."""
+    (dec-deploy-stop); the auto word (no decision) covers all. mr: the cherry-pick MR src is the head of; picks: the MRs about to be picked, nothing else ships; came: riding_mrs."""
     if not (names := _named(decision)):
         return ''
     from bossy.lib.deploy_plan import riding_mrs
@@ -145,7 +145,7 @@ def carries_unnamed(decision, env, rc, repo='', src='', live='', dep=None, fetch
         for b in fetch if repo else ():
             bad = bad or ('' if _ok(util.git('fetch', '-q', 'origin', *([b] if b else []), cwd=repo)) else f'fetch origin {b} failed')
         head, base = ('', '') if bad else [_rev(repo, x) if (x := f() if callable(f) else f) else '' for f in (src, live)]
-        rides = riding_mrs(me, repo, '', head, set(), khost.host_type() == 'github', dep, live=base, loose=loose) if head and base else None
+        rides = riding_mrs(me, repo, '', head, set(), khost.host_type() == 'github', dep, live=base, loose=loose, came=came) if head and base else None
         if rides is None:
             why = bad or ('the code to deploy' if not head else 'what is live now' if not base else 'git log') + ' cannot be read'
             return f'{says} and which MRs would go out to {env} is unknown ({why}): run it again, or ask the person for a yes to all of {env}'
@@ -153,7 +153,9 @@ def carries_unnamed(decision, env, rc, repo='', src='', live='', dep=None, fetch
         def there(c):   # live already in another shape (a pick, a squashed deploy): merging it in changes nothing; one whose lines a later MR changed again still counts as not live
             t = util.git('merge-tree', '--write-tree', '--no-messages', f'--merge-base={c}^1', base, c, cwd=repo)
             return _ok(t) and t.out.split()[:1] == [util.git('rev-parse', f'{base}^{{tree}}', cwd=repo).out.strip()]
-        extra = [x for x in rides if not named(x['mr']) and not there(x['commit'])]
+        files = lambda c: set(util.git('diff', '--name-only', f'{c}^1', c, cwd=repo).out.splitlines())   # noqa: E731
+        on = [there(x['commit']) for x in rides]   # newest first; over an older MR that is not live yet, 'changes nothing' may be its revert
+        extra = [x for i, x in enumerate(rides) if not named(x['mr']) and not (on[i] and not any(files(x['commit']) & files(y['commit']) for y, live_ in list(zip(rides, on))[i + 1:] if not live_))]
         rides = [x for x in rides if x in extra or named(x['mr'])]
         if mr and (loose or not rides):   # a pick MR with a commit of no known MR
             extra, rides = [*extra, {'mr': mr, 'subject': ''}], [*rides, {'mr': mr, 'subject': ''}]
@@ -309,7 +311,7 @@ def _late_no(c, src):
         return why
     word = pin_word(env, c['decision'], rn)
     return pin_refusal(word, c.get('mrs') or [], c.get('picks'), [env])[1] or carries_left_out(word, env, c['rc'], c['repo'], src, tb, picks=bool(c.get('heads'))) or \
-        carries_unnamed(c['decision'], env, c['rc'], c['repo'], src, c.get('live') or f'origin/{tb}', c.get('dep'), [tb] if tb else [], next((f'{rn}!{n}' for n, h in (c.get('heads') or {}).items() if h == src), ''))
+        carries_unnamed(c['decision'], env, c['rc'], c['repo'], src, c.get('live') or f'origin/{tb}', c.get('dep'), [tb] if tb else [], next((f'{rn}!{n}' for n, h in (c.get('heads') or {}).items() if h == src), ''), came=c.get('came'))
 
 
 def _row(c, names=(), claim=False):
@@ -630,8 +632,8 @@ def _target(repo, to, branch, from_, verb='deploy merge'):
 
 @stops.carries_mrs('deploy merge')
 def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=False, mr=False, mrs: list = None, decision='',
-                 wait_minutes: int = None, history: int = 300, agent='', prose_ok='', picks: dict = None):
-    """Merge feature branch or cherry-pick commit into deploy target branch cleanly (handling MRs and decision pins); picks: {pick MR ref: its source MR refs} (deploy pick)."""
+                 wait_minutes: int = None, history: int = 300, agent='', prose_ok='', picks: dict = None, came: dict = None):
+    """Merge feature branch or cherry-pick commit into deploy target branch cleanly (handling MRs and decision pins); picks: {pick MR ref: its source MR refs}, came: {source commit: its MR number} (deploy pick)."""
     wait_minutes = util.fparam('deploy.mergeWaitMinutes') if wait_minutes is None else wait_minutes
     mrs = config.split_list(mrs or [])
     t = _target(repo, to, branch, from_)
@@ -695,7 +697,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         return 1
     for n, s in [(n, str(g.get('sha'))) for n, g in direct.items()] or [('', src)]:
         if why := carries_left_out(pinned_by, str(dep.get('target') or to), rc, repo, s, '' if dep.get('tag') or tb == from_ else tb, from_, bool(direct)) or (
-                '' if dep.get('tag') or tb == from_ else carries_unnamed(decision, str(dep.get('target') or to), rc, repo, s, f'origin/{tb}', dep, [from_, tb], f"{rc.get('name')}!{n}" if n else '')):   # a tag: in _tag
+                '' if dep.get('tag') or tb == from_ else carries_unnamed(decision, str(dep.get('target') or to), rc, repo, s, f'origin/{tb}', dep, [from_, tb], f"{rc.get('name')}!{n}" if n else '', came=came)):   # a tag: in _tag
             print(f'REFUSED deploy merge: {why}; nothing merged')
             return 1
     # the word is used here, at the first merge, never at opsy's pre-check; its env's later targets and resumes (any run id) pass until deploy record
@@ -706,7 +708,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
     if direct:
         dmm, dmm_text = _dmm(dep)
         c = dict(repo=repo, env_name=w_env, decision=decision, agent=agent, rc=rc, dep=dep, ha=direct_ha, to=tb, from_=from_, dmm=dmm, dmm_text=dmm_text,
-                 wait_minutes=wait_minutes, mrs=mrs, picks=picks, heads={n: str(g.get('sha')) for n, g in direct.items()})
+                 wait_minutes=wait_minutes, mrs=mrs, picks=picks, came=came, heads={n: str(g.get('sha')) for n, g in direct.items()})
         for n, g in direct.items():   # the first failure stops: no later MR lands on a half-applied branch
             if _merge_on_green(c, n, g.get('web_url') or khost.invoke('mr.url', {**direct_ha, 'n': n}), None, ''):
                 return 1
@@ -1055,7 +1057,7 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     if not _ok(util.git('fetch', '-q', 'origin', from_, tb, cwd=repo)):
         print(f'fetch origin {from_} {tb} FAILED (offline or wrong -To): nothing picked')
         return 1
-    ha, picks, iids = _host_ha(repo, rc), [], []
+    ha, picks, iids, came = _host_ha(repo, rc), [], [], {}
     for m in refs:
         n = re.fullmatch(r'(?:[\w.-]+)?!(\d+)', m)
         g = (khost.invoke('mr.get', {**ha, 'n': n.group(1)}, no_memo=True) or {}) if n else {}
@@ -1068,6 +1070,7 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
             print(f'REFUSED deploy pick: {m}: {why}; nothing picked')
             return 1
         picks += [c for c in cs if c not in picks]
+        came.update({c: n.group(1) for c in cs})
         iids.append(n.group(1))
     todo = [c for c in picks if not _ok(util.git('merge-base', '--is-ancestor', c, f'origin/{tb}', cwd=repo))
             and not util.git('cherry', f'origin/{tb}', c, f'{c}^', cwd=repo).out.startswith('-')]   # on it, or an equal patch is
@@ -1121,7 +1124,7 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
             return 1
         print(f"pick MR: {made.get('web_url') or '!' + iid} ({br} -> {tb})")
     ref = f"{rc.get('name') or ''}!{iid}"
-    return deploy_merge(repo=repo, to=to, branch=branch, from_=from_, mr=True, mrs=[ref], decision=decision, wait_minutes=wait_minutes, agent=agent, picks={ref: refs})
+    return deploy_merge(repo=repo, to=to, branch=branch, from_=from_, mr=True, mrs=[ref], decision=decision, wait_minutes=wait_minutes, agent=agent, picks={ref: refs}, came=came)
 
 
 # ---- resume: an UNRESOLVED merge's worktree, resolved and committed by a devy or a person, handed back (2026-12-02)

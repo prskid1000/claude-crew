@@ -265,7 +265,7 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0
     head = g('rev-parse', 'origin/deploy/crit-pick-9')
     assert g('rev-parse', f'{head}^') == g('rev-parse', 'origin/crit') and g('show', f'{head}:a.txt').endswith('l4\nfix') and 'b.txt' not in g('ls-tree', '--name-only', head)
-    assert [(m['source'], m['target']) for m in made] == [('deploy/crit-pick-9', 'crit')] and handed[0]['mrs'] == ['svc!50'] and handed[0]['picks'] == {'svc!50': ['svc!9']}
+    assert [(m['source'], m['target']) for m in made] == [('deploy/crit-pick-9', 'crit')] and handed[0]['mrs'] == ['svc!50'] and handed[0]['picks'] == {'svc!50': ['svc!9']} and handed[0]['came'] == {fix: '9'}
     for ref in (head, fix):   # live already, as a pick or by ancestry: nothing to pick
         g('push', '-q', 'origin', '-f', f'{ref}:crit')
         assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0 and 'nothing to pick' in capsys.readouterr().out
@@ -310,7 +310,7 @@ def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeyp
     named = lambda *a, **k: jsonio.read_json(rec(word(*a, **k))).get('named')   # noqa: E731
     assert named('Deploy svc-prod now: svc!5?') == ['svc!5'] and named('Deploy svc-prod now?', 'yes, svc!5') == ['svc!5'] and named('Deploy svc-prod now?', mrs=['svc!5']) == ['svc!5']
     assert named('Deploy svc-prod: svc!5, svc!6?', 'yes, only svc!5') == ['svc!5'] and named('Deploy svc-prod: svc!5, svc!6?') == ['svc!5', 'svc!6']
-    assert named('Deploy svc-prod: svc!5, svc!6?', mrs=['svc!5']) == ['svc!5']   # -Mrs limits the question
+    assert named('Deploy svc-prod: svc!5, svc!6?', mrs=['svc!5']) == ['svc!5'] == named('Deploy svc-prod: svc!5?', mrs=['svc!5', 'svc!6'])   # -Mrs limits the question, never adds to it
     assert not named('Deploy svc-prod now?') and not named('Deploy svc-prod now: svc!5?', 'yes, full deploy')
     from crafty.lib import process_gates
     assert process_gates.named_mrs({'answer': 'yes but not svc!6', 'question': 'Deploy svc-prod: svc!5, svc!6?'}) == ['svc!5']
@@ -401,16 +401,38 @@ def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeyp
     land(9)
     assert picked('Deploy svc-prod now: svc!8?', *eight) == ''
     assert 'also carries svc!50.' in picked('Deploy svc-prod now: svc!9?', hand)   # no MR brought it: never the next one on the line
+    eleven = dict(decision=word('Deploy svc-prod now: svc!11?'), heads={'50': g('rev-parse', 'HEAD')})   # a line whose commits name no MR: deploy pick knows the source
+    assert 'also carries svc!50.' in dm._late_no({**ctx, **eleven}, eleven['heads']['50']) and not dm._late_no({**ctx, **eleven, 'came': {hand: '11'}}, eleven['heads']['50'])
+    g('checkout', '-q', '--detach', 'origin/prod'), g('cherry-pick', '-x', eight[0])
+    assert picked('Deploy svc-prod now: svc!8?', g('rev-parse', 'HEAD')) == ''   # a pick of a pick
     code, n, out = merge(word('Deploy svc-prod now: svc!5, svc!6, svc!7, svc!8, svc!9?'))
     assert (code, n) == (0, 1) and '1 commit(s) to svc-prod name no MR' in out and 'by-hand' in out, out
     from bossy.lib.deploy_plan import riding_mrs
     refs = lambda *a, **k: sorted(x['mr'] for x in riding_mrs('svc', str(co), *a, set(), **k))   # noqa: E731
     assert refs('', 'origin/main', live=base, dep={'paths': ['f5.txt']}) == ['svc!5']
+
+    def onto(n, text, of):   # MR n sets x.txt on the line checked out
+        at_line = g('branch', '--show-current')
+        g('checkout', '-q', '-b', f't{n}')
+        (co / 'x.txt').write_text(text, encoding='utf-8')
+        g('add', '-A'), g('commit', '-q', '-m', f'x is {text}')
+        g('checkout', '-q', at_line), g('merge', '-q', '--no-ff', f't{n}', '-m', f"Merge branch '{of}' into 'main'", '-m', f'See merge request g/svc!{n}')
+        return g('rev-parse', 'HEAD')
+    g('checkout', '-q', '-b', 'rv', base)
+    live = onto(20, 'one', 't20')
+    ships = lambda q: dm.carries_unnamed(word(q), 'svc-prod', ctx['rc'], str(co), g('rev-parse', 'HEAD'), live, rows[0])   # noqa: E731
+    onto(21, 'two', 't21'), onto(22, 'one', 't22')
+    assert 'also carries svc!22.' in ships('Deploy svc-prod now: svc!21?').replace(' (Merge branch \'t22\' into \'main\')', '')   # it takes the named one back: not 'live already'
+    onto(23, 'three', 'main'), onto(24, 'four', 'deploy/fix-ci')   # a fork's main, a branch named like a deploy branch
+    out = ships('Deploy svc-prod now: svc!21, svc!22?')
+    assert 'All that would go out: svc!24, svc!23, svc!22, svc!21.' in out, out
     g('checkout', '-q', '-b', 'm2', base), g('merge', '-q', '--no-ff', 'origin/main', '-m', "Merge branch 'main' into 'm2'", '-m', 'See merge request g/svc!90')
     g('push', '-q', 'origin', 'm2', f'{base}:refs/heads/two')
     g('fetch', '-q', 'origin')
-    kit_conf({'repos': [{'name': 'svc', 'checkout': str(co), 'target': 'm2', 'deploys': [{'target': 'svc-two', 'branch': 'two'}, {'target': 'svc-prod', 'branch': 'prod', 'from': ['main']}]}]})
-    assert refs('two', 'origin/m2') == ['svc!5', 'svc!6', 'svc!7', 'svc!8', 'svc!9']
+    two = {'name': 'svc', 'checkout': str(co), 'target': 'm2', 'deploys': [{'target': 'svc-two', 'branch': 'two'}]}
+    for row in ({**two, 'deploys': [*two['deploys'], {'target': 'svc-prod', 'branch': 'prod', 'from': ['main']}]}, {**two, 'targets': [{'branch': 'main'}]}):   # main is known by another row, or as a main line
+        kit_conf({'repos': [row]})
+        assert refs('two', 'origin/m2') == ['svc!5', 'svc!6', 'svc!7', 'svc!8', 'svc!9', 'svc!90']   # svc!90 too: it brings the commit by hand
 
 
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):
