@@ -177,3 +177,14 @@ def test_quiet_agent_of_a_running_session_holds_its_worktree(monkeypatch, tmp_pa
     monkeypatch.setattr(P.os_, 'sys_procs', lambda: [])
     held = P.wt_held_test()
     assert [k for k in rows if held(str(tmp_path / k))] == ['crashed', 'old', 'leftBy', 'nopid']
+
+
+def test_work_the_crash_ask_keeps_holds_its_worktree(monkeypatch, tmp_path):
+    """wt_held_test: the row of a cut agent he was asked about holds its tree though its session is gone; another dead row does not."""
+    from bossy.lib import crash
+    rows = [{'status': 'left', 'crashed': 'x', 'holderPid': 1, 'holderStart': '2026-01-01T00:00:00.0000000Z', 'file': str(tmp_path / f'{k}.json'), 'worktrees': [str(tmp_path / k)]} for k in ('asked', 'other')]
+    monkeypatch.setattr(P.status, 'read_json_files', lambda d: rows)
+    monkeypatch.setattr(crash, 'kept', lambda: {osp.normcase(rows[0]['file'])})
+    monkeypatch.setattr(P.os_, 'sys_procs', lambda: [])
+    held = P.wt_held_test()
+    assert (held(str(tmp_path / 'asked')), held(str(tmp_path / 'other'))) == ('work the crash ask keeps', '')
