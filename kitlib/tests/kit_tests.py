@@ -781,7 +781,7 @@ def _run(argv, out):
         return 0
     if o.mutants:
         import mutants
-        return mutants.run(o.mutants, out, o.agent, [a for x in o.area for a in x.split(',') if a])
+        return mutants.run(o.mutants, out, o.agent, [a for x in o.area for a in x.split(',') if a], o.slow)
     kept = []   # lines only the last_log file holds (--detail: printed too)
 
     def keep(line):

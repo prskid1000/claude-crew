@@ -85,6 +85,7 @@ def test_wide_runs_refused_without_kit_tests_wide(kt, monkeypatch):
 def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_path, monkeypatch, kitbag):
     import types
     import kit_tests, mutants
+    from _kit import proc
     write_tree(tmp_path, {'kitlib/a.py': 'def f():\n    return 1\n\n\ndef g():\n    return 2\n',
                           'kitlib/tests/core/test_a.py': 'def test_f(): pass\n\n\ndef test_new(): pass\n', 'kitlib/tests/core/test_b.py': 'def test_b(): pass\n'})
     T = 'kitlib/tests/core/test_a.py::'
@@ -97,32 +98,40 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     monkeypatch.setattr(kitbag, 'plugin', lambda n: types.SimpleNamespace(load_map=lambda *a: cov))
     monkeypatch.setitem(sys.modules, 'kitbag', kitbag)
     monkeypatch.setenv('KIT_TESTS_WORKERS', '2')
+    changed = []
+    monkeypatch.setattr(proc, 'git_lines', lambda *a: changed)
     ran, broken = [], []
 
     def pytest_run(args, out, env, **kw):
-        m = json.loads(env[mutants.ENV])
-        ran.append((m.get('name'), [a.replace('\\', '/').split(tmp_path.name + '/')[-1] for a in args if '::' in a]))
+        m = json.loads(env.get(mutants.ENV, '{}'))
+        name = m.get('name', '')
+        ran.append((name, [a.replace('\\', '/').split(tmp_path.name + '/')[-1] for a in args if '::' in a]))
         os.makedirs(tmp_path / 'rt', exist_ok=True)
-        if m.get('name') not in (None, 'child'):
-            Path(m['mark']).touch()
-        if m.get('name') == 'loops':
+        if name not in ('', 'child'):
+            Path(m['mark']).write_text('core/test_a.py::test_new (call)\n', encoding='utf-8')
+        if name == 'loops' or (not name and 'slow' in broken):
             raise TimeoutError
-        dead = m.get('name') == 'dead' or (not m.get('name') and broken)
-        return types.SimpleNamespace(returncode=int(bool(dead)), stdout=f'FAILED {T}test_f[x] - assert\n1 failed' if dead else '1 passed in 1s', stderr='')
+        said = {'dead': (1, f'FAILED {T.replace("/", os.sep)}test_f[a\\b - c] - assert\n1 failed'), 'none': (5, '1 deselected in 0.1s')}.get(name)
+        rc, text = said or ((1, f'FAILED {T}test_f - assert') if not name and 'red' in broken else (0, '1 passed in 1s'))
+        return types.SimpleNamespace(returncode=rc, stdout=text, stderr='')
     monkeypatch.setattr(kit_tests, 'run_pytest', pytest_run)
     spec, said = tmp_path / 's.json', []
     row = lambda name, old='return 1', new='return 3': {'name': name, 'file': 'kitlib/a.py', 'old': old, 'new': new}  # noqa: E731
     go = lambda rows, areas=(): (said.clear(), spec.write_text(json.dumps(rows), encoding='utf-8'), mutants.run(str(spec), said.append, areas=areas))[2]  # noqa: E731
-    assert go([row('dead'), row('alive', 'return 2'), row('child')]) == 1
-    assert ran == [('dead', [T + 'test_f', T + 'test_new']), ('alive', ['kitlib/tests/core/test_b.py::test_b', T + 'test_new']), ('child', [T + 'test_f', T + 'test_new']), (None, [T + 'test_f[x]'])]   # test_new: newer than the map
-    assert [x.split(' (')[0] for x in said] == [f'dead: KILLED by {T}test_f[x]', 'alive: SURVIVED 1 passed in 1s', 'child: NOT LOADED', '1 of 3 killed']
+    A, B = [T + 'test_f', T + 'test_new'], ['kitlib/tests/core/test_b.py::test_b', T + 'test_new']   # test_new: newer than the map
+    assert go([row('dead'), row('alive', 'return 2'), row('child'), row('none')]) == 1
+    assert ran == [('dead', A), ('alive', B), ('child', A), ('none', A), ('', [T + 'test_f'])]   # the check without a mutant: all cases of the killer
+    assert [x.split(' (no')[0] for x in said] == [f'dead: KILLED by {T}test_f[a\\b', f'alive: SURVIVED 1 passed in 1s; 1 covering test(s) did not run it here (in a child, slow or skipped): {B[0]}',
+                                                  'child: NOT REACHED', 'none: pytest exit 5: 1 deselected in 0.1s', '1 of 4 killed']
     assert not (tmp_path / 'rt').exists()
     assert go([row('dead')]) == 0
-    assert go([row('loops')]) == 0 and 's limit' in said[0] and ran[-1] == (None, [T + 'test_f', T + 'test_new'])   # no test named: all must pass without it
-    broken.append(1)
-    assert go([row('loops')]) == 1
-    assert go([row('dead')]) == 1 and 'fails without a mutant too' in said[-1]   # a red test's kill proves nothing
-    assert go([row('alive', 'return 2')], ['a']) == 1 and ran[-1] == ('alive', [T + 'test_new'])   # g's own test is in area b
+    assert go([row('loops')]) == 0 and 's limit' in said[0] and ran[-1] == ('', A)   # no test named: all must pass without it
+    broken.append('red')
+    assert go([row('dead')]) == go([row('loops')]) == 1 and 'fails without a mutant too' in said[-1]   # a red test's kill proves nothing
+    broken.append('slow')
+    assert go([row('dead')]) == 1 and 'not confirmed' in said[-1]
+    changed.append('kitlib/tests/core/test_b.py')   # changed by the branch, not in area a
+    assert go([row('alive', 'return 2')], ['a']) == 1 and ran[-1] == ('alive', [T + 'test_new']) and said[0].endswith('; 1 test(s) or file(s) outside --area not run: b')
     n = len(ran)
     assert go([row('x', 'return')]) == 2 and '2 times' in said[0] and 'spec = [' in said[0]
     assert go([row('dead')], ['none']) == 2
@@ -130,16 +139,29 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     assert go([row('dead')]) == 2 and len(ran) == n
 
 
-def test_a_mutant_changes_the_module_in_memory_only(tmp_path, monkeypatch):
+def test_a_mutant_changes_the_module_in_memory_and_notes_who_ran_it(tmp_path, monkeypatch):
+    import importlib
     from importlib.machinery import SourceFileLoader
     import mutants
     monkeypatch.setattr(SourceFileLoader, 'get_code', SourceFileLoader.get_code)
-    f = tmp_path / 'mutant_probe_mod.py'
-    f.write_text('X = 1\n', encoding='utf-8')
+    monkeypatch.setenv('PYTEST_CURRENT_TEST', 'core/test_x.py::test_x (call)')
     monkeypatch.syspath_prepend(str(tmp_path))
-    mutants.Plugin({'first': [], 'file': 'mutant_probe_mod.py', 'path': str(f), 'old': 'X = 1', 'new': 'X = 2', 'mark': str(tmp_path / 'loaded')})
-    import mutant_probe_mod
-    assert mutant_probe_mod.X == 2 and f.read_text(encoding='utf-8') == 'X = 1\n' and (tmp_path / 'loaded').exists()
+    text = 'X = 1\n\n\ndef f():\n    """doc"""\n    return 1\n'
+    f = tmp_path / 'mutant_probe_mod.py'
+    f.write_text(text, encoding='utf-8')
+
+    def load(old, new, around, line):
+        sys.modules.pop('mutant_probe_mod', None)
+        mark = tmp_path / f'hits-{line}'
+        mutants.mutate({'path': str(f), 'old': old, 'new': new, 'around': [around], 'line': line, 'mark': str(mark)})
+        return importlib.import_module('mutant_probe_mod'), mark
+    whole = SourceFileLoader.get_code
+    mod, mark = load('return 1', 'return 2', 'f', 4)
+    assert not mark.exists()   # imported only: a child may be the one that runs f
+    assert (mod.f(), mod.f(), mod.f.__doc__) == (2, 2, 'doc') and mark.read_text(encoding='utf-8') == 'core/test_x.py::test_x (call)\n'
+    monkeypatch.setattr(SourceFileLoader, 'get_code', whole)
+    mod, mark = load('X = 1', 'X = 2', '(main)', 0)
+    assert mod.X == 2 and mark.exists() and f.read_text(encoding='utf-8') == text
     sys.modules.pop('mutant_probe_mod')
 
 
@@ -481,6 +503,11 @@ def test_a_run_ends_what_it_started_before_its_slots_are_freed(kt, monkeypatch):
     with pytest.raises(KeyboardInterrupt):
         kt.run_pytest([sys.executable, '-c', left + '; import time; time.sleep(60)'], stop, beat=2, env=env)
     assert len(seen) >= 2 and not [p for p in seen if proc.pid_alive(p)]
+    seen.clear()
+    with pytest.raises(TimeoutError):
+        kt.run_pytest([sys.executable, '-c', left + '; import time; time.sleep(60)'],
+                      lambda s: seen.extend(test_slots.runner_children({'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid())})), beat=1, limit=4, env=env)
+    assert seen and not [p for p in seen if proc.pid_alive(p)]
 
 
 @pytest.mark.real
