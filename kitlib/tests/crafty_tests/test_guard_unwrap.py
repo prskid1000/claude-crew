@@ -195,6 +195,72 @@ def test_an_odd_blank_ends_a_word_like_a_space(tmp_path):   # it was never stepp
 
 
 @pytest.mark.real
+def test_a_link_an_ignored_folder_or_an_empty_word_hides_no_private_file(tmp_path):   # 2026-12-24: each printed a made-up private file
+    from crafty.lib import guard_localenv as gl
+    root = tmp_path / 'r'   # no private file at its top: a missed folder shows
+    for d in ('far/in', 'c/two/z', 'c/plain', 'r/my src', 'odd one'):
+        (tmp_path / d).mkdir(parents=True)
+    for f in ('r/a.py', 'r/d/x.py', 'r/e/.env', 'c/.aws/config', 'c/two/a/kube/config', 'c/plain/a.txt', 'c/repo/conf/x.local.json', 'c/repo/a.local.yml', 'r/my dir/.env', 'c/git/cfg/.env', 'odd one/.env'):
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text('{"password": "made_up"}\n', encoding='utf-8')
+    (tmp_path / 'c/repo/.gitignore').write_text('conf/\n*.local.yml\n', encoding='utf-8')   # rg skips an ignored file, not an ignored folder it is given
+    subprocess.run(['git', 'init', '-q', str(tmp_path / 'c/repo')], check=True)
+    subprocess.run(['git', 'init', '-q', str(tmp_path / 'c/git')], check=True)
+    subprocess.run(['git', '-C', str(tmp_path / 'c/git'), 'add', '-f', '.'], check=True)
+    (tmp_path / 'c/git/cfg/.env').write_text('PASSWORD=made_up_2', encoding='utf-8')
+    for link, to in (('c/two/z/.kube', 'c/two/a/kube'), ('c/two/a/.kube', 'c/two/a/kube'), ('c/plain/venv', 'c/.aws'), ('r/lnk', 'c/.aws'), ('r/clnk', 'c/repo/conf'), ('far/in/lnk', 'c/.aws'), ('far/in/up', 'far')):
+        if os.name == 'nt':
+            __import__('_winapi').CreateJunction(str(tmp_path / to), str(tmp_path / link))
+        else:
+            (tmp_path / link).symlink_to(tmp_path / to, target_is_directory=True)
+    run = lambda c, tool='Bash': gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': tool, 'cwd': root.as_posix()}})
+    t = time.process_time()
+    ps = ('Get-ChildItem e -Force | ForEach-Object { Get-Content $_.FullName }', 'gci -r -fo e | sls KEY', 'gci e | % { gc $_ }', 'foreach ($f in gci e -Force) { gc $f.FullName }', '$l = gci e -Force; $l | gc', 'gc (gci e -Force)', 'Select-String KEY lnk\\*',
+          'Select-String KEY e\\*', 'Get-Content e\\*', 'cd e; gci | gc', 'cd lnk; gc *', '$d = "e"; gci $d | gc', 'gci $d | gc', 'gci | gc; cd d', 'gci -Recurse | sls KEY', '[IO.Directory]::GetFiles("e") | % { [IO.File]::ReadAllText($_) }', 'cp e\\* d', 'dir ..\\r\\e | gc',
+          '"e" | % { gci $_ -Force } | gc', '$p = "e\\*"; gc $p', 'gci -Path:e | gc', '$d = "d"; $d = "e"; gci $d | gc', 'cd d; cd ..; ' * 13 + 'gci e | gc')
+    assert not [c for c in ps if not run(c, 'PowerShell')]   # ref-ok: the PowerShell tool
+    assert not [c for c in ('-NoProfile -Command "gci e -Force | % { gc $_.FullName }"', '"gci e | gc"', '-c gci e \\| gc', "-nop -c 'gci e | gc'") if not run('powershell ' + c)]   # ref-ok: typed launchers
+    assert not [c for c in ('powershell -c "gci d | gc"', 'powershell -File a.ps1 "gci e | gc"', "cat > d/a.ps1 <<'E'\ngci e | gc\nE") if run(c)]   # ref-ok: typed launchers
+    assert not [c for c in ('gci d -r | sls KEY', 'gci d | % { gc $_.FullName }', 'gci -r | select Name', 'gc a.py', 'gc d\\*.py', '$k = "HKLM:\\Software"; gci $k | select Name; gc a.py', 'Get-Process | sort CPU', 'gci d -r -Filter *.py | gc', 'ls; tasklist | findstr java', 'cd d; cd ..; ' * 13 + 'gc a.py', 'cd e; ls; Copy-Item ../a.py ../d') if run(c, 'PowerShell')]   # ref-ok: the PowerShell tool  # arch-ok: a typed text, nothing runs
+    assert not run('git commit -m "guard: powershell can\'t open ' + ' '.join(f'D:\\a{i}' for i in range(40)) + '"')   # 24 backslashes took over 15 s   ref-ok: a message, nothing runs
+    assert time.process_time() - t < 9
+    (tmp_path / 'c/git/src').mkdir()
+    held = ['grep -rn KEY lnk | sort', 'cd lnk; grep -rn KEY . | sort', 'rg KEY lnk', 'find lnk -type f | xargs sort', 'cp -r lnk/. d/new', 'grep -Rn KEY ../far | sort',
+            'cd ../c/two/a; grep -r token kube .kube | sort', 'cd ../c/two/a; cp -r kube .kube ../out', 'cd ../c/two; tar chf - .', 'cd ../c/two; cp -rL . ../out', 'cd ../c/two; find . -type f | xargs cat', 'grep -Rn KEY ../c/plain', 'rg -L KEY ../c/plain',
+            'rg KEY ../c/repo/conf', 'rg KEY clnk', 'cd ../c/repo/conf; rg KEY .', 'cd clnk; rg KEY', 'rg -L KEY clnk', 'rg -uu KEY clnk', 'rg --no-ignore KEY clnk', 'rg -uu KEY ../c/repo', 'rg --no-ignore KEY ../c/repo', 'rg -uu KEY lnk', 'rg --no-ignore KEY lnk',
+            'for t in "a" " "; do grep -r $t d; done | sort', "for t in ''; do grep -r $t d; done | sort",
+            'X=$(true); grep -rn $X d | sort', 'find $nope -maxdepth 1 -type f | xargs cat', 'git ls-files $nope | xargs cat', 'cat $(git ls-files $nope)', 'grep.exe -r $(true) d | sort', 'rg -uu -M 200 $(true) d', 'rg -uu -j 4 $(true) d',
+            'grep -r -D skip $(true) d | sort', 'grep -r $(echo $(echo $(true))) d | sort',
+            'for t in a b; do :; done; unset t; grep -r $t d | sort', 'for t in a b; do read t; grep -r $t d; done | sort', 'echo for t in a b; grep -r $t d | sort', 'grep -r $t d | sort; for t in a b; do :; done',
+            'X=a; unset X; grep -r $X d | sort', 'X=a true; grep -r $X d | sort', '(X=a); grep -r $X d | sort',
+            'D=d; cat "$D"/../e/.en*', 'cat "$PWD"/e/.e*', 'for f in "e"/.*; do cat "$f"; done', 'R=$(realpath e); cat $R/.env', 'R=`realpath e`; cat "$R"/.e*', 'D=$(dirname e/x); cat $D/.e*', 'D=${X:-e}; cat $D/.e*', 'grep -n KEY $(grep -rl KEY $nope)',   # an open part after a quote; a value from $(..)
+            'for s in d e; do cat $s/.e*; done', 'for s in */; do head -3 "$s".e*; done', 'D=$(realpath e); grep -rn KEY $D d', 'cat "my dir"/.e*', 'grep -rn KEY "my dir" d', 'find d "my dir" -type f | xargs cat',
+            *('cd ../c/git; ' + c for c in ('cat $(git diff --name-only | grep env)', 'git diff --name-only | grep -v py | xargs cat', "git status | grep modified | awk '{print $2}' | xargs cat", 'git diff --name-status | grep M | cut -f2 | xargs cat', 'git -c diff.renames=false diff --name-only | grep src | xargs cat', "git diff --name-only | grep src | sed s/src/cfg/ | xargs cat", 'cat $(git diff --name-only)', 'for f in $(git diff --name-only); do cat $f; done', 'git diff --name-only | while read f; do cat $f; done', 'git diff --cached --name-status | cut -f2 | xargs cat', 'git status --porcelain | cut -c4- | xargs cat')),
+            *('cd ../c/git; ' + c for c in ('git diff --name-only -z | xargs -0 cat', 'git --no-pager diff --name-only | xargs cat', 'git diff --name-only 2>/dev/null | xargs cat', 'git -C . ls-files | xargs cat', '{ git diff --name-only; } | xargs cat', 'git diff --name-only |\n xargs cat', 'cat $(cd . && git diff --name-only)', 'while read f; do cat $f; done < <(git ls-files)', 'echo "$(sort $(git diff --name-only))"', 'git diff --name-only nope..HEAD | xargs cat')),
+            'git -C ../c/git diff --name-only | xargs cat', 'cd ../c/git/src && sort "$(git rev-parse --show-toplevel)/cfg/.env"',
+            'D=$(realpath .)/e; cat $D/.e*', 'cd ../c/git/src; cat "$(git rev-parse --show-toplevel || pwd)"/cfg/.e*', "ssh box 'cd $(git rev-parse --show-toplevel) && cat .env'",
+            *(f'for d in api web; do {c}; done' for c in ('ssh box "cat srv/$d/.env"', 'docker exec box cat $d/.env', 'ln -s e $d; sort $d/.env')), 'for d in ' + ' '.join(f'z{i}' for i in range(17)) + ' e; do sort $d/.env; done',
+            'cd ../c/"git" && sort "$(git rev-parse --show-toplevel)/cfg/.env"', 'cd e && sort "$(git rev-parse --show-toplevel 2>/dev/null || pwd)/.env"', "env -C ../c/git sh -c 'sort $(git rev-parse --show-toplevel)/cfg/.env'",
+            "oc exec pod -- sh -c 'cat $(git rev-parse --show-toplevel)/.env'", 'D=d; D=e; A=1; B=1; C=1; F=1; unset A B C F; cat $D/.e*; echo $A$B$C$F', "find e -type f -exec sh -c 'sort \"$@\" >&2' _ {} + | wc -l",
+            'cat "$(realpath e)"/.e*', 'D="$(cd e && pwd)"; cat "$D"/.e*', 'D=$(realpath .); grep -rn made $D d', 'grep -rn made "$(realpath .)" d',
+            'N=`find d -name "*.py" | wc -l`; echo $N; tar cf - $(git rev-parse --show-toplevel)/e | tar xOf -', *(f'N=$({c}); tar cf - $(git rev-parse --show-toplevel)/e | tar xOf -' for c in ('find "my src" -type f | wc -l', 'find d ${x%|*} . -type f | wc -l', 'find "my src" -type f')), 'N=$(find . -type f | wc -l); tar cf - $(git rev-parse --show-toplevel)/e | tar xOf -', 'grep -r $(true) a.py | sort', 'grep -r $(true) d | sort', 'grep -r `true` d | sort', 'grep -r KEY $(true) | sort', 'grep -rn $nope d | sort', 'grep -r -A 3 $(true) d']
+    assert not [c for c in held if not run(c)]
+    for d in ('clean', 'my repo'):
+        (tmp_path / d).mkdir()
+        subprocess.run(['git', 'init', '-q', str(tmp_path / d)], check=True)
+    (tmp_path / 'my repo/.env').write_text('PASSWORD=made_up', encoding='utf-8')
+    top = '"$(git rev-parse --show-toplevel)"'   # the repo of the folder the call goes to, not the one it starts in
+    tops = (f'grep -rn KEY {top} | sort', f'find {top} -type f -print0 | xargs -0 awk 1', f'find {top} -type f | while read -r f; do sort "$f"; done')
+    assert not [(go, c) for go, cs in (('../c/"git"', (*tops, f'sort {top}/cfg/.env')), ('../my\\ repo', tops)) for c in cs
+                if not gl.check_secrets({'raw': f'cd {go} && {c}', 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': (tmp_path / 'clean').as_posix()}})]
+    free = ['find e -type f | wc -l', 'cd ../c/git; cat $(git diff --name-only | grep py)', 'cd ../c/git; git diff --name-only | grep "src/" | while read f; do cat $f; done', 'D=../c/git; cd $D; diff -r "$(git rev-parse --show-toplevel)" src', 'N=$(git ls-files "../odd one" | wc -l); echo $N', 'N=$(find d "../odd one" -type f | wc -l); echo $N', 'N=$(git ls-files $nope | wc -l); echo $N', 'cd ../c/git; [ -z "$(git status --porcelain)" ] && echo clean', 'cd ../c/git; git status --porcelain | wc -l', 'cd ../c/git; if ! [ -z "$(git status -s)" ]; then echo x; fi', 'cd ../c/git; comm -12 <(git diff --name-only | sort) <(git ls-files | sort)', 'cd ../c/git; echo $(git diff --stat); git diff --name-only | sort', 'cd ../c/repo; cat $(git diff --name-only)', 'grep -n KEY -A2 $(grep -rl KEY d)', 'echo "$(git ls-files $nope | wc -l)"', 'for x in a b; do [ -z "$(git ls-files $x)" ] && echo $x; done', 'cat "d"/*.py', 'D=$(realpath d); cat $D/*.py', 'grep -rn KEY $(true) d', 'grep -rn "$nope" d', 'for t in a b; do grep -rn $t d; done', 'for t in "a" "b"; do grep -rn $t d; done', 'grep -rn KEY ../c/plain', 'rg KEY ../c/plain', 'rg KEY ../c/repo', 'cd ../c/repo; rg KEY', 'X=a; grep -rn $X d']
+    assert not [c for c in free if run(c)]
+    t = time.process_time()
+    run('for k in ' + ' '.join(f'"some words {i} here\\|and more"' for i in range(30)) + '; do grep -n -i "$k" a.py; done; grep -rn $k d')   # 13 quoted words took over 35 s
+    assert time.process_time() - t < 3
+
+
+@pytest.mark.real
 def test_a_hash_after_a_blank_the_shell_does_not_know_hides_nothing(tmp_path):   # each shell asked with a harmless echo, 2026-12-24
     end = 'taskkill /F /IM a.exe'
     hidden = [('Bash', t.replace('~', b)) for b in '\r\v\f\x1c\x1f\x85\u00a0\u2028\u3000' for t in ('echo a~# ; git stash', f'echo a~# ; {end}', 'for f in a; do echo a~# ; git stash; done', f'bash -c "echo a~# ; {end}"')]

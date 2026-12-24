@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1424 private files ·
-  L1427-1462 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1614 private files ·
+  L1617-1652 full-tests"""
 import os
 import re
 import shlex
@@ -275,6 +275,11 @@ _PRIV_TREE = re.compile(r'''(?<![\w.-])(?:rgrep\b|[ef]?grep\b(?=[^;&|\n]{0,4000}
 _PRIV_WORDS = re.compile(r'''("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|(?<=\s)(?:-(?:Text|Body|Notes|Title|Why|Reason)\s+(?:"[^"$`]*"|'[^']*')|--org-terms\s+[\w./:~-]+)(?=\s|$)'''
                          r'''|((?:^|[;&|(\n]|\bdo\b)\s*(?:ssh|scp|sftp)\s(?:-[A-Za-z]+(?:\s+[^\s'"-][^\s'";&|]*)?\s+)*?)-i\s+(?:"[^"\s]+"|'[^'\s]+'|[^\s'";&|<>()$`]+)(?=\s)''')
 _PRIV_FLOW = re.compile(r'''\bxargs\b(?:\s+-\S+(?:\s+\d+)?)*\s+(\S+)|-(?:exec|ok)(?:dir)?\s+(\S+)|(?:\$\(|`)\s*(?:find|fd|ls|git\s+ls-files)\b|\bsort\b[^;&|\n]*--fi\S*=-|\b(?:read|mapfile|readarray)\b[^\x00]{0,2000}<\s*<\(\s*(?:find|fd|ls|git\s+ls-files)\b|\|\s*(?:while\b[^;\n]*\bread|parallel)\b|\b(?:gci|get-childitem)\b[^;\n]*\|\s*(?:get-content|gc|cat|type|select-string|sls)\b''', re.I)
+_GIT_NAMES = re.compile(r'\bgit\b[^;&|\n)`]*')
+_GIT_OWN = r'(?:\s+(?:-[cC]\s+\S+|--no-pager|-P|--no-optional-locks))*'
+_GIT_LISTS = re.compile(r'''git(?:\.exe)?''' + _GIT_OWN + r'''\s+(?:status\b|ls-files\b|(?:diff|show|log|whatchanged|diff-\w+)\b.*\s--name-(?:only|status)\b)''')   # its output is a list of changed files
+_UNKNOWN_DIR = re.compile(r'''\$\((?:[^()]|\([^()]*\))*\)(?=["']?/)|`[^`]*`(?=["']?/)''')
+_HERE = re.compile(r'''\b(?:realpath|readlink|cd|pwd)\b[^;&|)]*?(?:\s\.(?=[\s)/;&|]|$)|\s-P|\bdirname)''')
 _PRIV_NODES = 20000   # names one check looks at
 _PRIV_SHELL = re.compile(r'''(?i)(?:^|[\s;&|(/\\'"])(?:(?:ba|z|da|k)?sh|eval|cmd|powershell|pwsh|wsl|busybox)(?:\.exe)?(?=\s|$)''')   # ref-ok: shells expand a pattern quoted for them
 _PRIV_CD = r'(?<![\w.-])(?:cd|pushd|chdir|sl|set-location|push-location)(?:(?![\w.-])|(?=\.\.))'   # with re.I; cd.. is one word there; ref-ok: typed commands
@@ -304,14 +309,14 @@ def _glob_form(w):
     return out
 
 
-def _pieces(text, shell_globs):
+def _pieces(text, shell_globs, wide=False):
     """[(path-like piece, is a pattern)] of a text: each word as bash reads it and as typed, split where a program may split it (-f<file>, if=<file>, @<file>)."""
     from crafty.lib.guard_shell import bash_words
     seen, out = set(), []
 
     def put(w, live):
         for v in _glob_form(w) if live and re.search(r'[*?\[{]', w) else [w]:
-            whole = set(re.split(r'[\s`;&|()<>{}]+|:[-=+]', v))   # the shell expands whole words: --include=*.json, if=* stay as typed
+            whole = ({v} if wide else set()) | set(re.split(r'[\s`;&|()<>{}]+|:[-=+]', v))   # the shell expands whole words: --include=*.json, if=* stay as typed
             for x in {v, v.replace('\\', '/'), re.sub(r'\\(.)', r'\1', v), re.sub(r'\\[nrt0]', ' ', v)}:
                 for p in {x, *_PRIV_SPLIT.split(x)}:
                     for q in {p, p.lstrip('-'), re.sub(r'^--?[A-Za-z]', '', p), re.sub(r'^-[A-Za-z]{2,3}', '', p)} if p[:1] == '-' else {p}:
@@ -326,7 +331,7 @@ def _pieces(text, shell_globs):
         for src in bash_words(t, source=True):
             w = (bash_words(src) or [src])[0]
             quoted, runs = re.match(r'''['"]''', src), re.match(r'"[^"]*(\$\(|`)', src)
-            put(w, live and (not quoted or bool(runs)))
+            put(w, live and (not quoted or bool(runs) or wide and bool(re.search(r'[*?\[{]', re.sub(_g('QUOTED_RX'), '', src)))))   # "$d"/*: its open part is a pattern
             if re.search(r'\s', w) and deep < 3 and w != t:
                 todo.append((w, deep + 1, live and (not quoted or bool(runs or shell_globs and (deep == 0 or _PRIV_SHELL.search(t))))))
     for w in re.split(r'''[\s'"]+''', text):   # as typed: quotes no shell pairs (code, a heredoc)
@@ -334,21 +339,35 @@ def _pieces(text, shell_globs):
     return out
 
 
-def _with_vars(text):
+def _cleared(text):
+    """The names a text unsets or reads anew: any of them may be empty."""
+    return {n for w in re.findall(r'\b(?:unset|read|mapfile|readarray|printf\s+-v)\b([^;&|\n]*)', text) for n in re.findall(r'\w+', w)}
+
+
+def _with_vars(text, wide=False):
     """The text with the values its own assignments and this environment give its $NAMEs: one text per combination (16 at most)."""
     vals = {}
     for m in re.finditer(r'''(?<![\w$.-])\$?(\w+)(\+?)=("[^"\n]*"|'[^'\n]*'|[^\s;&|()]*)''', text):
         v, had = m.group(3).strip('\'"'), vals.setdefault(m.group(1), [])
+        if wide and (v[-1:] == '$' and text[m.end():m.end() + 1] == '(' or '`' in v):
+            rest = re.match(r'\((?:[^()]|\([^()]*\))*\)([^\s;&|()"\']*)', text[m.end():])
+            v = '$_x' + (rest.group(1) if rest else '')   # x=$(..): a value no one knows here
         had += [x + v for x in had[:16]] if m.group(2) else [v]
     for m in re.finditer(r'''(?m)(?:^|[;{(])[ \t]*\$(?:env:)?(\w+)(?:[ \t]+=[ \t]*|=[ \t]+)("[^"\n]*"|'[^'\n]*'|[^\s;&|()]+)''', text):   # ref-ok: a typed `$x = "v"`
         vals.setdefault(m.group(1), []).append(m.group(2).strip('\'"'))
+    once = re.findall(r'''(?:^|[;&|\n])[ \t]*(\w+)=[^\s;&|()"'$`]*[ \t]+(?!\w+=)[^\s;&|#]''', text) + re.findall(r'\([ \t]*(\w+)=[^()]*\)', text)   # set for one command, or in a subshell
+    empty = (_cleared(text) | set(once)) & set(vals) if wide else ()
+    return list(dict.fromkeys(t for gone in ([(), empty] if empty else [()]) for t in _combined(text, {n: v + [''] * (n in gone) for n, v in vals.items()})))
+
+
+def _combined(text, vals):
     texts = [text]
     for _ in range(2):   # a value naming another variable
         for n in dict.fromkeys(re.findall(r'\$\{?(?:env:)?(\w+)', texts[0])):
             vs = vals.get(n) or [x.replace('\\', '/') for x in [os.environ.get(n) or ''] if n not in ('_', 'PWD', 'OLDPWD') and x and len(x) < 260 and os.pathsep not in x]
             if vs:
                 texts = [re.sub(r'\$(?:env:)?' + n + r'(?!\w)|\$\{(?:env:)?' + n + r'\}', lambda m, v=v: m.group(0) if _assigned(m) else v, t) for t in texts for v in dict.fromkeys(vs)][:16]
-    return list(dict.fromkeys(texts))
+    return texts
 
 
 def _loops(text):
@@ -488,12 +507,22 @@ def _ignored(f):
     return git('-C', os.path.dirname(f), 'check-ignore', '-q', '--', os.path.basename(f)).code == 0
 
 
-def _tree_private(roots, names, stores, left, deep=True, hidden=True, out=(), skip=None):
-    """The first private file under the roots whose name fits one of the patterns ('' none; a tree over the node cap: its folder)."""
+def _tree_private(roots, names, stores, left, deep=True, hidden=True, out=(), skip=None, wide=False, follow=True):
+    """The first private file under the roots whose name fits one of the patterns ('' none; a tree over the node cap: its folder).
+    wide: links are followed (follow False: only the folder it is given), their targets' names count, an ignored folder given to rg is read."""
     import fnmatch
-    code = names and all(_PRIV_CODE_GLOB.search(n) and not n.startswith('.') for n in names)
+    rooted_out = {}
+    code, seen = names and all(_PRIV_CODE_GLOB.search(n) and not n.startswith('.') for n in names), set()
     for r in roots:
-        for d, subs, files in os.walk(r):
+        for d, subs, files in os.walk(r, followlinks=wide):
+            real = os.path.realpath(d) if wide else d   # a link to ~/.kube: its target's name counts too
+            key = (real, wide and bool(private_files.by_name(os.path.join(d, 'x'))))   # .kube -> kube: seen as kube is not seen as .kube
+            if wide and key in seen:   # a link back up, or a folder named twice
+                subs[:] = []
+                continue
+            seen.add(key)
+            if wide and not follow:
+                subs[:] = [s for s in subs if not (os.path.islink(os.path.join(d, s)) or getattr(os.path, 'isjunction', lambda p: False)(os.path.join(d, s)))]
             subs[:] = [s for s in subs if deep and s not in ('.git', 'node_modules') and (hidden or s[0] != '.')]
             left[0] -= len(files) + len(subs)
             if left[0] < 0 and code:   # only an x.local.md could hide here
@@ -502,9 +531,36 @@ def _tree_private(roots, names, stores, left, deep=True, hidden=True, out=(), sk
             if left[0] < 0:
                 return f'a private file under {r} (too many files to check: name a smaller folder)'
             for n in files:
-                if (hidden or n[0] != '.') and (not names or any(fnmatch.fnmatch(n.lower(), g.lower()) for g in names)) and not any(fnmatch.fnmatch(n, g) for g in out) and _private_leaf(os.path.join(d, n), stores) and _holds(os.path.join(d, n), stores) and not (skip and skip(os.path.join(d, n))):
-                    return os.path.join(d, n).replace('\\', '/')
+                if (hidden or n[0] != '.') and (not names or any(fnmatch.fnmatch(n.lower(), g.lower()) for g in names)) and not any(fnmatch.fnmatch(n, g) for g in out):
+                    f = os.path.join(d, n)
+                    if any(_private_leaf(x, stores) and _holds(x, stores) for x in ({f, os.path.join(real, n), os.path.realpath(f) if os.path.islink(f) else f} if wide else [f])) and not (skip and (not wide or os.path.normcase(real) == os.path.normcase(os.path.normpath(os.path.join(os.path.realpath(r), os.path.relpath(d, r)))) and not (rooted_out[r] if r in rooted_out else rooted_out.setdefault(r, skip(os.path.join(os.path.realpath(r), '.'))))) and skip(f)):   # its target's repo ignores nothing here; rg reads an ignored folder it is given
+                        return f.replace('\\', '/')
     return ''
+
+
+_MAY_VANISH = re.compile(r'''("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|\$\((?:[^()]|\([^()]*\))*(?:\)|$)|`[^`]*(?:`|$)|\$\(.*|\$\{[^{}]*\}|\$(?:\w+|[@*!]|(?=\s|$))''')
+
+
+def _no_folder(part, text):
+    """True when a search's unquoted $(..), `..` or $x may be empty and leave it no folder: it then reads the one it runs in."""
+    item = r'''"[^"$`\n]*"|'[^'\n]*'|[^\s;"'$`]+'''
+    loops = {m.group(1) for m in re.finditer(r'(?:^|[;&|(\n]|\bdo\b|\bthen\b)\s*for\s+(\w+)\s+in((?:[ \t]+(?:' + item + r'))+)[ \t]*[;\n]', text)
+             if all(w.strip('"\' \t') for w in re.findall(item, m.group(2))) and not re.search(r'\$\{?' + m.group(1) + r'\b', text[:m.start()])}
+    loops -= set(re.findall(r'\b(\w+)\+?=', text)) | _cleared(text)   # never empty
+    marked = _MAY_VANISH.sub(lambda m: m.group(1) or ('x' if m.group(0).strip('${}') in loops else '\x01'), part)
+    if '\x01' not in marked:
+        return False
+    W, n = [w for w in _words(re.sub(r'\d*[<>]+&?\s*\S*', ' ', marked)) if w.strip('\x01')], 0
+    W[0] = re.sub(r'(?i)\.exe$', '', W[0])
+    if W[0].lower() == 'git' and 'ls-files' in W:
+        W = W[W.index('ls-files'):]
+    if W[0].lower() == 'find':   # its folders end at the first test
+        W = W[:next((k for k, w in enumerate(W) if k and w[:1] == '-' and w not in ('-H', '-L', '-P')), len(W))]
+    valued = r'-\w*[ABCMmdtTgefjE]|--[\w-]+' if W[0].lower() == 'rg' else r'-\w*[ABCDmdtTgef]|--[\w-]+'
+    for k, w in enumerate(W[1:]):
+        n += w[:1] != '-' and bool(w.strip('\x01')) and not (k and re.fullmatch(valued, W[k]))   # an option's value is no folder
+    pattern = re.match(r'(?i)(?:[ref]?grep|rg|ag|ack|fd)$', W[0]) and not any(re.match(r'-(?!-)\w*[ef]|--(?:reg|fil)', w) for w in W[1:])
+    return n < (2 if pattern else 1)
 
 
 def _docs(text, fn):
@@ -589,8 +645,9 @@ def _py_docs(text):
     return _docs(text, body)
 
 
-def private_read(raw, cwd):
-    """The private file a command could print (its path), '' when none: every word of every stage, redirect and quoted script."""
+def private_read(raw, cwd, wide=False):
+    """The private file a command could print (its path), '' when none: every word of every stage, redirect and quoted script.
+    wide: the stricter look (links, words that may be empty or unknown, git's own lists); it only adds to the plain one (private_command)."""
     text = _docs(re.sub(r'\\\r?\n', '', str(raw or '')).replace('\r\n', '\n'), _written)
     text = _py_docs(text)
     stores = {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in secret_paths()}
@@ -602,14 +659,14 @@ def private_read(raw, cwd):
     text = re.sub(r'\$PWD\b|\$\{PWD\}|\$\(pwd\)|`pwd`', '.', re.sub(r'(?<![\w./])~[-+](?=/)', '$OLDPWD', text))
     ansi = r"\$'((?:[^'\\]|\\.)*)'"
     both = dict.fromkeys((re.sub(ansi, _ansi, text) if mixed else text, re.sub(r'''("(?:[^"\\]|\\.)*"|(?<!\$)'[^']*')|''' + ansi.replace('((', '(?P<a>(', 1), lambda m: m.group(1) or _ansi(m), text)))
-    texts = list(dict.fromkeys(re.sub(r'\$\{\w+(?:%|#|/)[^{}\n]*\}', '$_x', t) for x in both for t in _with_vars(x.replace('$"', '"'))))   # ${x%%:*}: a value no one knows here
+    texts = list(dict.fromkeys(re.sub(r'\$\{\w+(?:%|#|/)[^{}\n]*\}', '$_x', t) for x in both for t in _with_vars(x.replace('$"', '"'), wide)))   # ${x%%:*}: a value no one knows here
     for t in texts:
-        if hit := _private_in(t, os.path.abspath(cwd), stores, left, mixed, 5000 // len(texts)):
+        if hit := _private_in(t, os.path.abspath(cwd), stores, left, mixed, 5000 // len(texts), wide):
             return hit
     return ''
 
 
-def _private_in(text, cwd, stores, left, mixed, most):
+def _private_in(text, cwd, stores, left, mixed, most, wide):
     drive, rooted = _g('drive_path'), _g('is_rooted')
     docs = []
 
@@ -623,9 +680,12 @@ def _private_in(text, cwd, stores, left, mixed, most):
         return m.group(1)
     shell, whole = bool(_PRIV_SHELL.search(text)), '\n'.join([text, *docs])   # a regex's \.env is no /.env
     body = [(p, False) for p, _ in _pieces('\n'.join(docs), False)] if docs else []
-    every = _pieces(text, shell) + body
+    every = _pieces(text, shell, wide) + body
     opened = _open_text(text, mixed)
-    words = every if opened == text else _pieces(opened, shell) + body
+    words = every if opened == text else _pieces(opened, shell, wide) + body
+    under = _UNKNOWN_DIR.sub('$_x', opened) if wide else opened
+    if under != opened:
+        words = words + [x for x in _pieces(under, shell, wide) if x[1]]
     if _PRIV_GITSHOW.search(text):   # a tracked file written here shows in the diff
         words = words + [(p, False) for t in re.findall(_PRIV_REDIRECT, text) for p, _ in _pieces(t, False)]
     if len(every) > most:
@@ -640,7 +700,8 @@ def _private_in(text, cwd, stores, left, mixed, most):
         p = drive(os.path.expanduser(p) if p[:1] == '~' else p)
         return p if rooted(p) else os.path.join(base, p)
     bases = [cwd or os.getcwd()] + ([os.path.expanduser('~')] if re.search(r'''(?m)\bcd\s*($|[;&|])''', text) else [])
-    for p, pat in every if cwd else ():
+    parents = [(os.path.dirname(p), False) for p, pat in every if '/' in p and not pat and '$' not in p] if wide and (re.search(r'\bdirname\b|\$_x', text) or under != opened) else []
+    for p, pat in every + parents if cwd else ():
         p = p.split('$')[0].rpartition('/')[0] if '$' in p else p
         if len(bases) < 16 and p not in ('', '.', '/', '\\', './') and not host(p):   # a lone \\ is no drive root
             for b in bases[:]:
@@ -665,7 +726,10 @@ def _private_in(text, cwd, stores, left, mixed, most):
                 import fnmatch
                 if leaf[:1] == '.' and any(fnmatch.fnmatch(x, leaf) for x in ('.env', '.netrc', '.npmrc')):
                     return p
-            if '$' in p or host(p):
+            if wide and '$' in p:   # an unknown folder: any the text names, in a loop over a pattern any one level down (for d in */; do cat $d*)
+                tail, each = re.sub(r'^\$(?:\{[^{}/]*\}|\w*)', '', p[p.rindex('$'):]), re.search(r'\bfor\s+\w+\s+in\b[^;\n]*[*?]|\bread\b', text)
+                p = f'*/{tail.lstrip("/")}' if each and tail else tail[1:] if tail[:1] == '/' else p
+            if not p or '$' in p or host(p):
                 continue
             if '**' in p and 'globstar' in text:
                 return f'a private file {p} may match (a ** pattern is not checked: name the folder)'
@@ -689,12 +753,15 @@ def _private_in(text, cwd, stores, left, mixed, most):
                 src.remove(w)
         if re.match(r'(?i)(?:cp|scp|rsync|robocopy|copy-item)$', _first(part)) and len(src) > 2:
             src = [w for w in src if w[:1] != '-'][:-1]   # its last word is written
-        part = ' '.join(src)
+        own = wide and (not re.match(r'(?i)[ef]?grep\b', part) or any(re.match(r'-(?!-)\w*[rRd]|--(?:rec|deref|di)', w) for w in _words(_MAY_VANISH.sub(lambda m: m.group(1) or 'x', part))[1:]))   # not the -r of its $(grep -r ..): with no file it reads stdin
+        gone, odd, part = own and _no_folder(part, text), own and any('$' in w or '`' in w for w in src[1:]), ' '.join(src)
         ps = [x for x in _pieces(part, True) if '$' not in x[0] and not host(x[0]) and (x[0].strip('/\\') or x[0] == '/' and '/' in _words(part))]
         dirs = [os.path.abspath(d) for p, pat in ps for b in bases for d in ((_expand(full(p, b), left, False) or []) if pat else [full(p, b)]) if os.path.isdir(d)]
-        return list(dict.fromkeys(dirs or ([] if len([w for w in _words(part)[1:] if w[:1] != '-']) > 1 else bases)))   # a folder that is not here (a remote host's)
-    scripts = [text] + ([m.group(0)[1:-1] for m in re.finditer(_g('QUOTED_RX'), text)] if shell else [])
-    for part in (re.sub(_g('QUOTED_RX'), lambda q: 'x' if re.search(r'[\s;&|]', q.group(0)) else q.group(0), s) for s in scripts):
+        return list(dict.fromkeys(dirs + bases if gone else dirs + (bases if _HERE.search(text) else bases[1:]) if odd and dirs else dirs or ([] if len([w for w in _words(part)[1:] if w[:1] != '-']) > 1 else bases)))   # a folder that is not here (a remote host's)
+    scripts = [text] + ([m.group(0)[1:-1] for m in re.finditer(_g('QUOTED_RX'), text)] if shell else []) + [x for x in re.findall(r'\$\(([^()]*)\)', text) if wide and re.search(r'^\s*(?:[ef]?grep|rg)\b.*[$`]', x)]
+    plainly = lambda q: 'x' if re.search(r'[\s;&|]', q.group(0)) else q.group(0)
+    openly = lambda q: '"$_x"' if re.match(r'"[^"]*(?:\$\(|`)', q.group(0)) and 'show-toplevel' not in q.group(0) and not re.search(r'[;&|\n]', q.group(0)) else 'x' if re.search(r'[;&|\n]', q.group(0)) or re.search(r'\s', q.group(0)) and not any(os.path.isdir(full(q.group(0)[1:-1], b)) for b in bases) else q.group(0)   # an open word stays one, a folder with a blank counts
+    for part in (re.sub(_g('QUOTED_RX'), openly if wide else plainly, s) for s in scripts):
         for m in _PRIV_TREE.finditer(part):
             names = [x for w in re.findall(r'''--include[= ]["']?([^\s"']+)|\s(?:-g|--i?glob)[= ]*["']?([^\s"'!]+)''', m.group(0)) for x in _glob_form((w[0] or w[1]).replace('\\', ''))]
             pattern = r'''\s(?:-(?!-)\w*[ef]\s*|--(?:regexp|file)[= ]\s*)(?:"[^"]*"|'[^']*'|\S+)'''
@@ -702,7 +769,8 @@ def _private_in(text, cwd, stores, left, mixed, most):
                     and len([w for w in _words(re.sub(pattern, ' ', m.group(0)))[1:] if w[:1] != '-']) < (1 if re.search(pattern, m.group(0)) else 2):
                 continue   # a pattern alone: it reads the pipe
             searched = re.match(r'(?i)(?:rg|ag|ack)\b', m.group(0)) and not re.search(r'\s(?:-(?!-)\w*[u.]|--hidden|--no-ignore|--unrestricted|(?:-g|--i?glob)[= ]*["\']?[^\s"\'!])', m.group(0))   # a -g that names files, hidden and ignored files stay out
-            if hit := _tree_private(folders(m.group(0)), names, stores, left, hidden=not searched, out=re.findall(r'''--exclude[= ]["']?([^\s"']+)''', m.group(0)), skip=_ignored if searched else None):
+            if hit := _tree_private(folders(m.group(0)), names, stores, left, hidden=not searched, out=re.findall(r'''--exclude[= ]["']?([^\s"']+)''', m.group(0)), skip=_ignored if searched else None, wide=wide,
+                                      follow=not re.match(r'(?i)(?:rg|[ef]?grep)\b', m.group(0)) or bool(re.search(r'\s(?:-(?!-)\w*' + ('L' if m.group(0)[:2].lower() == 'rg' else 'R') + r'|--follow|--deref)', m.group(0)))):
                 return hit
         lists = list(re.finditer(r'(?<![\w./-])(?:find|fd|ls|gci|get-childitem|git\s+ls-files)\b[^;|\n)]*', part, re.I))
         ends = [m.end() for m in _PRIV_FLOW.finditer(part) if (m.group(1) or m.group(2) or '?').lower() not in _PRIV_FREE]
@@ -710,10 +778,14 @@ def _private_in(text, cwd, stores, left, mixed, most):
             names = [x for w in re.findall(r'''(?<!-not )(?<!! )-i?name\s+["']?([^\s"']+)''', m.group(0)) for x in _glob_form(w.replace('\\', ''))]
             if re.search(r'\s-o\s', m.group(0)) and len(names) < 2:
                 names = []   # find x -name a -o -type f
+            if wide and not re.search(r'\s-(?:exec|ok|fprint|fls)|(?<!2)>(?!\s*/dev/null|&)', m.group(0)) and (re.match(r'\|\s*wc\b', part[m.end():]) or part[m.end():m.end() + 1] == ')' and re.search(r'\[\s+-[nz]\s+"?\$\($', part[:m.start()])):
+                continue   # only counted, or tested for any: the plain look has judged it
             ls = m.group(0).lower().startswith(('ls', 'g')) and not m.group(0).startswith('git')
-            if hit := _tree_private(folders(re.split(r'\s-(?:exec|ok|i?name|type)', m.group(0))[0]), names, stores, left, not ls or bool(re.search(r'\s-(\w*R|r)', m.group(0))), not ls or bool(re.search(r'(?i)\s-(\w*a|force)', m.group(0)))):
+            if hit := _tree_private(folders(re.split(r'\s-(?:exec|ok|i?name|type)', m.group(0))[0]), names, stores, left, not ls or bool(re.search(r'\s-(\w*R|r)', m.group(0))), not ls or bool(re.search(r'(?i)\s-(\w*a|force)', m.group(0))), wide=wide):
                 return hit
     at, odd = _cd_folders(text, cwd or os.getcwd(), bases[0], full, left)
+    if wide and (hit := _git_names(text, at, full, stores)):
+        return hit
     plain = lambda s: re.sub(r'\\(["\\$])', r'\1', s)
     nested = [plain(s) for s in scripts[1:]]
     for _ in range(3):   # bash -c in bash -c
@@ -755,6 +827,42 @@ def _cd_folders(text, cwd, first, full, left):
                     out.append(d)
         lost = lost or not there and bool(re.search(r'(?i)\b(?:clone|worktree|wt|mv|cp|ln|tar|unzip|move-item|copy-item)\b', text[:m.start()]))   # this call fills it
     return out, lost
+
+
+def _git_names(text, bases, full, stores):
+    """The private file a list of git's changed files hands to a reader (cat $(git diff --name-only)): git gives the list; one with a word no one knows here: every tracked file."""
+    git = _g('_git')
+    text = re.sub(r'\|\s*\n\s*', '| ', re.sub(r'\s*\d?>(?:&\d|\s*/dev/null)', '', text))
+    for m in _GIT_NAMES.finditer(text) if re.search(r'\bstatus\b|--name-|\bls-files\b', text) else ():
+        to = re.search(r'\|\s*(?:while\b.*\bread|parallel|xargs(?:\s+-\S+(?:\s+\d+)?)*\s+(\S+))', re.match(r'(?:[\s;]*[)}])?[^;&\n]*', text[m.end():]).group(0))
+        before = text[:m.start()]
+        if not to and re.search(r'(?:^|[;&|\n!]|\b(?:if|then|elif|do|else|while|until)\b)\s*(?:echo|printf|test|\[\[?)\s[^;&|\n(`]*\$\($', before) or re.match(r'\s*\|\s*wc\b', text[m.end():]):
+            continue   # its names are printed, tested or counted
+        if not _GIT_LISTS.match(m.group(0)) or not to and not re.search(r'(?:\$\(|<\s*<\(|\s-a\s*<\(|`)[^()`]*$', before[-200:]) or to and (to.group(1) or '?').lower() in _PRIV_FREE:
+            continue
+        W = _words(m.group(0))[1:]
+        at = bases
+        while W and W[0] in ('-C', '-c', '-P', '--no-pager', '--no-optional-locks'):
+            at = [full(W[1], b) for b in at] if W[0] == '-C' and len(W) > 1 else at
+            W = W[2 if W[0] in ('-C', '-c') else 1:]
+        known = W and re.match(r'(?:status|diff|show|log|whatchanged|diff-\w+|ls-files)$', W[0]) and not any(re.search(r'[$`<>]|^-(?:-out|-ext|O)', w) for w in W)
+        left = re.match(r'''\s*\|\s*grep(\s+-i)?\s+(["']?)([\w./-]*\w[\w./-]*)\2\s*(?=[)`]|$|\|\s*(?:while|xargs)\b)''', text[m.end():]) if known and ('--name-only' in W or W[0] == 'ls-files') and not re.search(r'\s-[cz]\s', m.group(0) + ' ') else None   # | grep py: only those names go on; another list may read otherwise than the caller's
+        left = left and left.group(3)[:1] != '-' and re.compile(left.group(3), re.I if left.group(1) else 0)
+        W = ['ls-files'] if not known else ['status', '--porcelain', '-uall'] if W[0] == 'status' else W
+        for b in [b for b in dict.fromkeys(at) if os.path.isdir(b)][:4]:
+            top = git('-C', b, 'rev-parse', '--show-toplevel').out.strip()
+            r = git('--no-optional-locks', '-c', 'core.quotepath=off', '-C', b, *W, timeout=3) if top else None
+            if r and r.timed_out:
+                return _PRIV_SLOW
+            if r and r.code:   # git refused these words: every tracked file
+                r, left = git('-c', 'core.quotepath=off', '-C', b, 'ls-files'), None
+            for x in (r.out.replace('\0', '\n').splitlines() if r else [])[:_PRIV_NODES]:
+                if left and not left.search(x):
+                    continue
+                x = re.sub(r'^(?:[ MADRCUT?!]{2} (?:.* -> )?|[A-Z]\d*\t(?:.*\t)?)', '', x).strip('"')
+                if _private_leaf(x, stores) and any(os.path.isfile(f) and _holds(f, stores) for f in (os.path.join(top, x), os.path.join(b, x))):
+                    return x
+    return ''
 
 
 def _git_grep(text, bases, full, stores, lost=False):
@@ -1372,6 +1480,78 @@ def _claude_start(text):
     return ''
 
 
+_PS_LIST = re.compile(r'(?i)(?<![\w./$-])(?:get-childitem|gci|dir|ls|get-item|gi|resolve-path|rvpa|convert-path)(?![\w-])|enumeratefiles|getfiles')   # ref-ok: words of a typed command
+_PS_READ = re.compile(r'(?i)(?<![\w./$-])(?:get-content|gc|cat|type|select-string|sls|findstr|format-hex|fhx|copy-item|cpi|cp|copy|robocopy|xcopy|compress-archive)(?![\w-])|\bRead(?:All\w*|Lines|ToEnd)\b|StreamReader|OpenRead|OpenText')   # ref-ok: words of a typed command
+_PS_CD = re.compile(r'(?i)(?<![\w./$-])(?:cd|chdir|sl|set-location|pushd|push-location)\s+')
+
+
+def _ps_shown(text, m):
+    """True for a listing that is a whole statement and hands its names to nothing."""
+    before = text[:m.start()]
+    if re.split(r'[;\n]', before)[-1].strip() or len(re.findall(r'[({]', before)) != len(re.findall(r'[)}]', before)):
+        return False
+    deep, k = 0, m.end()
+    while k < len(text) and (deep or text[k] not in ';\n'):
+        deep, k = deep + (text[k] in '({') - (text[k] in ')}'), k + 1
+    rest = text[m.end():k]
+    return not (_PS_READ.search(rest) or re.search(r'(?i)[$>]|\s-(?:ov|outv|pv|pipelinev)|\b(?:tee|tee-object|out-file|set-content|sc|set-variable|sv)\b', rest))
+
+
+def _ps_private(raw, cwd):
+    """The private file a text of the other shell could print when it lists files, or names them by a pattern, and reads them: each folder a listing or
+    a reader's pattern names is looked through; one it takes from a value no one knows here counts as private."""
+    text = re.sub(r'(?i)\$\{?env:(\w+)\}?', lambda m: os.environ.get(m.group(1)) or m.group(0), str(raw or '')).replace('\\', '/').replace('`', '')
+    text = re.sub(r'''(?i)((?:^|[;\n{(])\s*([\w./-]+)[^|;\n$(){}"']*)\|\s*(?:findstr|select-string|sls)\b(?!\s+-(?:lit|pa))(?:\s+[-/]\w+)*\s+(?:"[^"\n]*"|'[^'\n]*'|[^\s|;"']+)[ \t]*(?=$|[;\n|)}])''',
+                  lambda m: m.group(0) if _PS_LIST.search(m.group(1)) or _PS_READ.search(m.group(1)) else m.group(1), text)   # tasklist | findstr java: it reads another program's words
+    if not _PS_READ.search(text):
+        return ''
+    drive, rooted = _g('drive_path'), _g('is_rooted')
+    vals = {m.group(1).lower(): m.group(3) for m in re.finditer(r"""\$(\w+)\s*=\s*(['"])([^'"\n$]*)\2""", text)}
+    once = {k: v for k, v in vals.items() if len(re.findall(rf'(?i)\${k}\s*[-+*/]?=|\${k}\s+in\b', text)) == 1}
+    text = re.sub(r'\$\{?(\w+)\}?(?!\w|\s*[-+*/]?=)', lambda m: once.get(m.group(1).lower(), m.group(0)), text)
+    word = re.compile(r"""(['"])([^'"\n]*)\1|([^\s,'"=@]+)""")
+
+    def given(m):
+        """The words after a command word, up to the end of its stage."""
+        return [re.sub(r'^-\w+:(?=.)', '', w.group(2) if w.group(1) else w.group(3)) for w in word.finditer(re.split(r'[|;\n)}]', re.sub(r'(?i)-(?:filter|include|exclude)[ :]+\S+', ' ', text[m.end():].lstrip('( ')))[0])]
+
+    def folder(w, bases):
+        """The folders a word names: itself, or what a pattern stands in; None: no one knows."""
+        if re.search(r'\$(?!_\b|PSItem\b)', w, re.I):
+            return None
+        w = os.path.expanduser(drive(w))
+        cut = re.split(r'[*?\[]', w)[0]
+        w = w if cut == w else cut.rpartition('/')[0] + '/' if '/' in cut else '.'
+        return [p for b in bases for p in [w if rooted(w) else os.path.join(b, w)] if w and os.path.isdir(p)]
+    bases, roots = [cwd], []
+    for m in _PS_CD.finditer(text):
+        to = folder((given(m) or ['.'])[0], bases)
+        if to is None:
+            return 'a private file in a folder no one knows here'
+        bases = list(dict.fromkeys(os.path.normcase(os.path.normpath(p)) for p in bases + to))[:64]
+    for m in _PS_LIST.finditer(text):
+        if _ps_shown(text, m):
+            continue
+        words = given(m)
+        found = [folder(w, bases) for w in words if w[:1] != '-']
+        if None in found:
+            return 'a private file in a folder no one knows here'
+        if any(re.match(r'(?i)\$_|\$PSItem', w) for w in words):   # handed on: any folder the text names
+            found += [folder(w.group(2) or w.group(3) or '', bases) or [] for w in word.finditer(text)]
+        roots += [p for x in found for p in x] or ([] if any(re.search(r'[/.]', w) for w in words) else bases)
+    for m in _PS_READ.finditer(text):
+        words = [w for w in given(m) if w[:1] != '-']
+        if re.match(r'(?i)sel|sls|find', m.group(0)) and not re.search(r'(?i)-pattern', text[m.end():]):
+            words = words[1:]   # its pattern
+        for w in words:
+            if re.search(r'[*?]', w):
+                found = folder(w, bases)
+                if found is None:
+                    return 'a private file in a folder no one knows here'
+                roots += found
+    return _tree_private(list(dict.fromkeys(map(os.path.normpath, roots))), [], {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in secret_paths()}, [_PRIV_NODES], wide=True)
+
+
 def check_secrets(a, verb=None):
     """Guard rule secrets: no SQL client with a password or a remote host; an agent other than kitty prints no file with secrets."""
     from crafty import guard_client
@@ -1379,7 +1559,15 @@ def check_secrets(a, verb=None):
         return why
     if guard_client.private_reader(a.get('hook')):
         return None
-    return private_command(str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or ''))
+    raw, cwd = str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or '')
+    if why := private_command(raw, cwd):
+        return why
+    scripts = [raw] if (a.get('hook') or {}).get('tool_name') == 'PowerShell' else [   # ref-ok: the other shell's tool
+        re.sub(r'\\(["$`|])', r'\1', m.group(2) or m.group(3)) for m in re.finditer(
+            r"""(?is)(?<![\w-])(?:powershell|pwsh)(?:\.exe)?["']?\s(?:(?!(?<=\s)-f(?:ile)?\s)[^\n;|&"'])*?(?:(["'])((?:\\.|(?!\1)[^\\])*)\1|\s?-c(?:ommand)?\s+((?:\\.|[^\n;|&"'\\])+))""", raw)]   # ref-ok: a typed launcher
+    if hit := next((h for x in scripts if (h := _ps_private(x, cwd or os.getcwd()))), ''):
+        return guard_client.private_why(hit)
+    return None
 
 
 def private_command(raw, cwd=''):
@@ -1408,8 +1596,9 @@ def private_command(raw, cwd=''):
         rest = re.sub(r' kit-env [^;&|\n]*', ' ', sec_cmd)
         if _PRIV_TREE.search(rest) or _PRIV_GITSHOW.search(rest) or any(pat and not (_PRIV_CODE_GLOB.search(p) and not private_files.leaf_of(p).startswith('.')) or private_files.by_name(p) for t in _with_vars(rest) for p, pat in _pieces(_open_text(t, False), True)):
             return private_why('the file env set writes in this call')
+    why = lambda hit: private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values')
     if hit := private_read(sec_cmd, cwd or os.getcwd()):
-        return private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values')
+        return why(hit)
     if hit := _script_read(sec_cmd, cwd or os.getcwd()):
         script, line, f = hit
         if private_files.leaf_of(f).lower() in {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in sp}:
@@ -1418,7 +1607,8 @@ def private_command(raw, cwd=''):
         return (f'kit guard: {script}:{line} opens {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its settings with <masked> secrets '
                 f"(JSON stays JSON): python -X utf8 {KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env show -File {f} > <your work folder>/masked.json, then open that one in the script. "
                 'A value you need: ask the coordinator to use it, never for the value')
-    return None
+    hit = private_read(sec_cmd, cwd or os.getcwd(), wide=True)   # last: it may add a refusal, never take one away
+    return why(hit) if hit else None
 
 
 adapters.register('guard', 'secrets', {'check': check_secrets})

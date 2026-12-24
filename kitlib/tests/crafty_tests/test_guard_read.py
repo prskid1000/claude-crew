@@ -210,6 +210,14 @@ def test_private_files_by_role_and_tool(who, reads, tmp_path, monkeypatch):
     assert (left_out == []) if reads else sorted(left_out) == sorted(['!**/.env', '!**/application-local.yml', '!**/a.local.json', '!**/skills/pokey/targets.local.json'])
     one = call('Grep', path=str(root), pattern='x', glob='*-local.yml', output_mode='content')
     assert ('glob' in one) if reads else ('glob' not in one and 'masked-view' in one['path'])
+    (tmp_path / '.aws').mkdir()
+    __import__('_winapi').CreateJunction(str(tmp_path / '.aws'), str(root / 'lnk')) if os.name == 'nt' else (root / 'lnk').symlink_to(tmp_path / '.aws')
+    linked = call('Grep', path=str(root / 'lnk'), pattern='x')   # a link to a private folder is one
+    assert (linked['path'] == str(root / 'lnk')) if reads else 'rule private-file' in linked
+    (tmp_path / 'conf').mkdir()
+    (tmp_path / 'conf/x.local.json').write_text(text['json'], encoding='utf-8')
+    __import__('_winapi').CreateJunction(str(tmp_path / 'conf'), str(root / 'clnk')) if os.name == 'nt' else (root / 'clnk').symlink_to(tmp_path / 'conf')
+    assert reads or call('Grep', path=str(root / 'clnk'), pattern='x')['glob'] == '!**/x.local.json'
     monkeypatch.setitem(guard_client.context().__dict__, 'GREP_NODES', 1)
     monkeypatch.setitem(guard_client.context().__dict__, '_git_files', lambda p: None)
     assert reads or '!.[eE][nN][vV]*' in call('Grep', path=str(root), pattern='x')['glob'].split()
