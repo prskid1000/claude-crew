@@ -124,7 +124,7 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kit
     monkeypatch.setattr(ktb, 'policy', lambda project='kit', kit=None: {'on': True, 'coverage': ['python']})
     monkeypatch.setattr(ktb, 'kit_files', lambda kit: ['kitlib/bossy/a.py', 'kitlib/_kit/proc.py'])   # no git: a temp folder inside a repo lists nothing
     m = ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())
-    assert m['tree'] == 't0'   # b's rows are that old
+    assert (m['trees']['a-area'], m['trees']['b']) == ('abc', 't0')   # b's rows are that old
     new = ktb.check_id('a-area', 'test_x[p]')
     assert sorted(m['tests']) == sorted([new, 'o2', 'o3']) and sorted(m['units'][u] for u in m['tests'][new]) == ['kitlib/_kit/proc.py#git', 'kitlib/bossy/a.py#f']   # o1: its code is gone
     mp.write_text(json.dumps({**old, 'v': 1}), encoding='utf-8')   # its runs lost hits: the areas not run since stay late, also after the next run
@@ -132,8 +132,6 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kit
         m = ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())
         assert sorted(m['tests']) == sorted([new, 'o2', 'o3']) and m['late'] == ['b']
     assert ktb.load_map('kit', str(kit))['late'] == {'b'}
-    mp.unlink()
-    assert ktb.build_map(str(raw), 'x', 'abc', str(kit), known=set())['tree'] == 'abc'   # no row kept: this run's
 
 
 def test_pick_over_cap_runs_in_area_chunks(kt, tmp_path, monkeypatch):

@@ -130,6 +130,11 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     del m['late']
     for since[:] in ([0, 'kitlib/tests/core/test_far.py\n'], [128, '']):   # its test file is not the one the map saw; the map's tree is gone
         assert reach(f) == ['far', 'near', 'new', 'r1', 'r2'], since
+    since[:] = [0, '']
+    for t, more in (('M', []), ('M0', ['far'])):   # its rows' own tree counts, not the map's
+        m['trees'] = {'far': t}
+        assert reach(f) == [*more, 'near', 'new', 'r1', 'r2'], t
+    del m['trees']
     assert reach('kitlib/_kit/vendors/v.py') == reach('kitlib/crafty/other.json') == ['far', 'near', 'new']   # the map never saw the file
     texts = {**texts, 'kitlib/tests/core/test_far.py': '@pytest.mark.real\n'}   # it may start a child process, which the map does not trace
     assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']

@@ -974,7 +974,7 @@ def backup_files(full=False):
              + [f'rules/{f}' for f in (os.listdir(rd) if osp.isdir(rd) else []) if '.local.' in f and osp.isfile(osp.join(rd, f))] if x]
     clean = [n.replace('\\', '/').strip('/') for n in names]
     files = []
-    r = proc.git(kit, 'ls-files', '--others', '--ignored', '--exclude-standard', timeout=60)
+    r = proc.git(kit, '-c', 'core.quotepath=off', 'ls-files', '--others', '--ignored', '--exclude-standard', timeout=60)   # else a non-ASCII name comes quoted: no file
     for f in (r.out.splitlines() if r.code == 0 else []):
         f = f.replace('\\', '/')
         if not osp.isfile(osp.join(kit, f)) or re.search(r'^(\.runtime|\.state|node_modules)/|/node_modules/|__pycache__|\.lock$|\.bak', f, re.I):

@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-586 receipt · L589-792 coverage
+Sections: L21-140 impact · L142-590 receipt · L593-796 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -307,8 +307,12 @@ def reach_areas(kit, data, texts, path, mb):
     us = cu if all(u in m['by'] for u in cu) else [u for u in m['by'] if u.startswith(path + '#')]
     ran = {m['area'][i] for u in us for i in m['by'][u]} & set(area_texts(texts))
     if us and far - near - ran:   # an area whose test file changed since the map was built: its row is another test's
-        rc, out, _ = git(kit, 'diff', '--name-only', m['tree'], '--', 'kitlib/tests') if m.get('tree') else (1, '', '')
-        far -= set() if rc else set(m['area'].values()) - set(m.get('late') or ()) - {area_of(f) for f in out.split('\n') if AREA_RX.match(f)}
+        held = {}   # the tree their rows ran on -> areas
+        for a in (far - near - ran) & set(m['area'].values()) - set(m.get('late') or ()):
+            held.setdefault((m.get('trees') or {}).get(a, m.get('tree')), set()).add(a)
+        for t, them in held.items():
+            rc, out, _ = git(kit, 'diff', '--name-only', t, '--', 'kitlib/tests') if t else (1, '', '')
+            far -= set() if rc else them - {area_of(f) for f in out.split('\n') if AREA_RX.match(f)}
     return sorted(near | ran | far)
 
 def merge_base(kit, base='origin/main', fallback=''):
