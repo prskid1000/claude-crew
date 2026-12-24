@@ -107,6 +107,12 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     assert [reach(x) for x in ('kitlib/_kit/net.py', 'kitlib/_kit/gone.py', cfg, 'kitlib/crafty/hub.py')] == [None] * 4 and reach('README.md') == []
 
 
+def test_a_brace_in_a_js_regex_ends_no_function_later(kitbag):
+    """spans_of: a change below such a function is not counted as its own (learny.js argsOf reached to the end of the file)."""
+    src = ['const a = (s) => { if (!/^[{[]/.test(s)) return {}; return 1 }', 'const b = 2 / 1', 'function c() {', ' return { x: 4 / 2 }', '}', 'd()']
+    assert kitbag.plugin('flow').spans_of(src, 'js') == [(0, 0, 'a'), (2, 4, 'c')]
+
+
 def test_parse_cache_appends_the_changed_files_and_heals(tmp_path, kitbag):
     fl, f = kitbag.plugin('flow'), str(tmp_path / 'm.json')
     big = {f'f{i}': {'h': str(i), 'p': {'parts': ['x' * 50], 'refs': []}} for i in range(40)}

@@ -160,7 +160,11 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     fj.write_text(json.dumps({'sha': sha[:9], 'findings': [{'file': 'f', 'severity': 'nit', 'problem': 'p', 'fix': 'x'}]}), encoding='utf-8')
     assert go('part', part='review', file=str(fj))[0] == 0 and learny.jsonio.read_json(learny.state_file('learny-5'))['findings'][0]['sha'] == sha
     commit('two')
-    assert 'not the recorded commit' in go('ship')[1] and go('part', **kw)[0] == 0   # a fix after the review: a new commit part, the review its ancestor
+    assert 'not the recorded commit' in go('ship')[1] and go('part', **kw)[0] == 0
+    assert f'the last one read {sha[:9]}' in go('ship')[1]   # a fix after the review: it needs a review of its own
+    for sev, says in (('blocking', 'holds a blocking finding'), ('nit', '')):
+        fj.write_text(json.dumps({'sha': git('rev-parse', 'HEAD'), 'findings': [{'file': 'f', 'severity': sev, 'problem': 'p', 'fix': 'x'}]}), encoding='utf-8')
+        assert go('part', part='review', file=str(fj))[0] == 0 and (not says or says in go('ship')[1])
     real, code = learny.proc.run_exe, [1]
     head = ['']   # the branch in the main clone: the test kit may sit inside a real one
     fake = lambda exe, a=(), **k: types.SimpleNamespace(code=0, out=head[0], err='') if '--verify' in a else (types.SimpleNamespace(code=code[0], out='FAILED test_x' if code[0] else '', err='') if 'kit_tests.py' in ' '.join(a) or 'board' in a else real(exe, a, **k))

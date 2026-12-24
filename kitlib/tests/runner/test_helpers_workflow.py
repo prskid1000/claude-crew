@@ -373,6 +373,15 @@ def test_learny_one_judge_one_review_one_landing(wf):
     assert "kitty/:2,revy/:1'" in p['prep'] and '-Branch kit/learny-3 ' in p['judge'] and 'learny done -At' in p['judge'] and 'no land board here' in p['judge']
     assert out['calls'][2]['agentType'] == 'revy' and 'kit/learny-3 at abc1234' in p['review'] and '-Part review' in p['review'] and '"problem":"p"' in p['ship'] and 'learny ship -Run learny-3' in p['ship']
     assert out['result']['applied'] == ['g-00000001: x (abc1234)'] and out['result']['rejected'] == ['no [g-00000002]'] and 'sha' not in out['result']
+    # a fix commit is reviewed before it ships, only its change; one after the last review never lands
+    fixed = lambda s: dict(ship, state='fixed', line='', sha=s, shipped=[], rejected=[f'no {s}'])
+    rv = {'findings': [{'file': 'f', 'severity': 'blocking', 'problem': 'p', 'fix': 'x'}]}
+    out = go({'prep': learny_prep(), 'judge': j, 'review': rv, 'ship': fixed('def5678'), 'review@2': {'findings': []}, 'ship@2': ship})
+    p = {c['label']: c['prompt'] for c in out['calls']}
+    assert labels(out)[2:] == ['review', 'ship', 'review@2', 'ship@2'] and '-Base abc1234 -Head def5678' in p['review@2'] and '"problem":"p"' in p['review@2'] and 'no def5678' in p['review@2'], out
+    assert out['result']['applied'] == ['g-00000001: x (abc1234)'] and 'no def5678' in out['result']['rejected']
+    out = go({'prep': learny_prep(), 'judge': j, **{k + t: v for t, s in (('', 'a1'), ('@2', 'a2'), ('@3', 'a3')) for k, v in (('review', rv), ('ship', fixed(s)))}})
+    assert len(out['calls']) == 8 and out['result']['applied'] == [] and 'a3: fixed again after 3 reviews' in out['result']['rejected'][-1], out
     # no fix worth a commit: it ends after the judge; nothing to judge: after prep
     assert labels(go({'prep': learny_prep(), 'judge': verdicts(rejected=['no'])})) == ['prep', 'judge']
     out = go({'prep': learny_prep(lines=0, queue='', stamped=True, pending=2)})

@@ -5,12 +5,12 @@ export const meta = {
  phases: [
   { title: 'Ingest', detail: 'one STEP: launch record + bossy.py learny prep: digest, script-closed groups, the judge queue, the owner ask (no LLM work)' },
   { title: 'Judge', detail: 'one kitty: a verdict per queue line, then the fixes that fit one review, on one branch; the rest are kit to-do items' },
-  { title: 'Review', detail: 'one revy on that branch; none without a commit' },
-  { title: 'Ship', detail: 'one kitty: the findings fixed, then bossy.py learny ship: picked tests, land board, marks' },
+  { title: 'Review', detail: 'one revy on that branch, then on each fix commit only its change; none without a commit' },
+  { title: 'Ship', detail: 'one kitty: the findings fixed (a fix commit goes back to Review), then bossy.py learny ship: picked tests, land board, marks' },
  ],
 }
 
-// Sections: L14-131 shared · L132-142 args · L143-173 ingest · L175-221 judge · L223-232 review · L234-249 ship
+// Sections: L14-131 shared · L132-142 args · L143-173 ingest · L175-221 judge · L223-231 review · L233-261 ship
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -221,29 +221,41 @@ delete out.sha
 if (!res.sha) { log(`no commit: ${(res.rejected || []).length} rejected, ${(res.applied || []).length} noted`); return out }
 
 // ---- review: a workflow agent cannot start agents (learny-5: a land kitty boarded 0980fe32 unreviewed), so revy runs as its own step
-phase('Review')
 const BR = AD ? AD.branch : `kit/${RUN}`
 const REVIEW = { type: 'object', properties: { findings: { type: 'array', items: { type: 'object', properties: { file: { type: 'string' }, line: { type: 'number' }, severity: { type: 'string', enum: ['blocking', 'should-fix', 'nit'] }, problem: { type: 'string' }, fix: { type: 'string' } }, required: ['file', 'severity', 'problem', 'fix'] } } }, required: ['findings'] }
 const FJ = `${rp('retros')}/${RUN}-findings.json`
-const rv = await agent(`Kind kit (run ${RUN}, learny): review ${BR} at ${res.sha} (its worktree: place.worktree of ${ST}) against origin/main, in parts (crafty.py diff -Repo <its worktree> -Base origin/main -Head ${res.sha}, then every -Part <n>), as your agent definition says; findings only. The kit tests run after you, on the final commit: run only a probe of your own.${PATHS}
-Before you return: Write { "sha": "${res.sha}", "findings": [...] }, the list you return, to ${FJ}, then run ${KS}${C}/kitlib/bossy/bossy.py learny part -Run ${RUN} -Part review -File ${FJ}.`, { label: 'review', phase: 'Review', schema: REVIEW, agentType: 'revy', ...(A.model ? { model: A.model } : {}) }).catch((e) => (log(`review: ${String(e.message || e).slice(0, 160)}`), null))
-log(`review: ${rv ? `${(rv.findings || []).length} finding(s)` : 'none came back: not boarded'}`)
-const held = (why) => { out.rejected = (out.rejected || []).concat(`${BR} ${res.sha}: ${why}; the next /learny goes on with it`); return out }
-if (!rv) return held('not reviewed, not landed')
+const ROUNDS = 3   // reviews in all: the branch, then each fix commit
+let sha = res.sha, last = '', rv = null, sh = null, said = []
+const review = (n) => agent(`Kind kit (run ${RUN}, learny): review ${BR} at ${sha} (its worktree: place.worktree of ${ST}) against ${last ? `${last}, its last reviewed commit: only that change, and whether it fixes these findings: ${JSON.stringify(rv.findings || [])}; the fixer rejected: ${JSON.stringify(said)}. List again each blocking one still open` : 'origin/main'}, in parts (crafty.py diff -Repo <its worktree> -Base ${last || 'origin/main'} -Head ${sha}, then every -Part <n>), as your agent definition says; findings only. The kit tests run after you, on the final commit: run only a probe of your own.${PATHS}
+Before you return: Write { "sha": "${sha}", "findings": [...] }, the list you return, to ${FJ}, then run ${KS}${C}/kitlib/bossy/bossy.py learny part -Run ${RUN} -Part review -File ${FJ}.`, { label: n > 1 ? `review@${n}` : 'review', phase: 'Review', schema: REVIEW, agentType: 'revy', ...(A.model ? { model: A.model } : {}) }).catch((e) => (log(`review: ${String(e.message || e).slice(0, 160)}`), null))
+const held = (why) => { out.rejected = (out.rejected || []).concat(`${BR} ${sha}: ${why}; the next /learny goes on with it`); return out }
 
 // ---- ship: findings fixed, then one script job tests the final HEAD, boards it and marks the shipped groups; it outlives this step
-phase('Ship')
-const SHIP = { type: 'object', properties: { state: { type: 'string', enum: ['boarded', 'waiting', 'red'] }, line: { type: 'string', description: 'the last line learny ship printed, verbatim' }, shipped: { type: 'array', items: { type: 'string' } }, rejected: { type: 'array', items: { type: 'string' } } }, required: ['state', 'line', 'shipped', 'rejected'] }
-const sh = await agentOn(`Kind fix (learny ${RUN}, ship step): ${BR} at ${res.sha} is reviewed; W = place.worktree of ${ST}; its items: owed there.${PATHS}${KSL}
+const SHIP = { type: 'object', properties: { state: { type: 'string', enum: ['boarded', 'waiting', 'red', 'fixed'] }, line: { type: 'string', description: 'the last line learny ship printed, verbatim; fixed: ""' }, sha: { type: 'string', description: 'fixed: the commit learny part printed' }, shipped: { type: 'array', items: { type: 'string' } }, rejected: { type: 'array', items: { type: 'string' } } }, required: ['state', 'line', 'shipped', 'rejected'] }
+const ship = (n) => agentOn(`Kind fix (learny ${RUN}, ship step): ${BR} at ${sha} is reviewed; W = place.worktree of ${ST}; its items: owed there.${PATHS}${KSL}
 0. ${KS}bossy.py board join -Type kitty -Run ${RUN} -Subject ship -Area kit (S = its SESSION, ID = its RUN-ID), then ${KS}bossy.py board check -Worktree W -Session S.
 1. Findings: ${JSON.stringify(rv.findings || [])}
- Fix each blocking and should-fix in W (a test case only for code-level logic; one you reject: the reason in "rejected"). After any fix: ${COMMIT} "" (a new commit, never an amend: the review stays its ancestor). No fix: the same learny part line, so the record names you.
-2. ${KS}bossy.py learny ship -Run ${RUN}: the picked tests, land board and the marks in one background job. It returns within 90 s: WAIT -> run it again, up to 5 times in all; RED or NOT READY -> fix what it names, commit as in 1, run it again (at most 2 repairs); LAND BOARDED -> never touch W again; REFUSED: not the recorded commit -> the learny part commit line, again; REFUSED: went on in <run> -> state red with that line, never touch W; REFUSED: no review -> state red with that line, never a review part of your own. Never kit_tests.py or land board by hand.
+ Fix each blocking${n > 1 ? ' one in W; the rest only beside a blocking one' : ' and should-fix in W'} (a test case only for code-level logic; one you reject: the reason in "rejected"). After any fix: ${COMMIT} "" (a new commit, never an amend: its review reads only what is new), then go to 3 with state fixed and its sha: a reviewer reads it before it ships. No fix: the same learny part line, so the record names you.
+2. ${KS}bossy.py learny ship -Run ${RUN}: the picked tests, land board and the marks in one background job. It returns within 90 s: WAIT -> run it again, up to 5 times in all; RED or NOT READY -> fix what it names, commit as in 1, state fixed (nothing to change: run it again once); LAND BOARDED -> never touch W again; REFUSED: not the recorded commit -> the learny part commit line, again; REFUSED: went on in <run> -> state red with that line, never touch W; REFUSED: no review, or a blocking finding -> state red with that line, never a review part of your own. Never kit_tests.py or land board by hand.
 3. Still WAIT: the job boards alone when green and tells the coordinator when red. ${KS}bossy.py board leave -Session S (not boarded: add -Status open).
-Return state (boarded; waiting; red), line, shipped ("<g-ids>: <change> (<sha>)" per item), rejected.`, { label: 'ship', phase: 'Ship', schema: SHIP, agentType: 'kitty', model: MODELS.judge }).catch((e) => (log(`ship: ${String(e.message || e).slice(0, 160)}`), null))
-if (!sh) return held('its ship step returned nothing')
-log(`ship: ${sh.state}: ${sh.line}`)
-if (sh.state === 'red') return held(sh.line)
+Return state (boarded; waiting; red; fixed), line, sha, shipped ("<g-ids>: <change> (<sha>)" per item), rejected.`, { label: n > 1 ? `ship@${n}` : 'ship', phase: 'Ship', schema: SHIP, agentType: 'kitty', model: MODELS.judge }).catch((e) => (log(`ship: ${String(e.message || e).slice(0, 160)}`), null))
+for (let n = 1; ; n++) {
+ phase('Review')
+ rv = await review(n)
+ log(`review ${n}: ${rv ? `${(rv.findings || []).length} finding(s)` : 'none came back: not boarded'}`)
+ if (!rv) return held('not reviewed, not landed')
+ phase('Ship')
+ sh = await ship(n)
+ if (!sh) return held('its ship step returned nothing')
+ log(`ship ${n}: ${sh.state}: ${sh.line || sh.sha}`)
+ said = sh.rejected || []
+ if (sh.state === 'red') return held(sh.line)
+ if (sh.state !== 'fixed') break
+ out.rejected = (out.rejected || []).concat(said)
+ if (!sh.sha || sh.sha === sha) return held('its ship step named no fix commit')
+ last = sha; sha = sh.sha
+ if (n === ROUNDS) return held(`fixed again after ${ROUNDS} reviews: this commit is not reviewed, not landed`)
+}
 out.applied = (out.applied || []).concat([].concat(sh.shipped || []).map((x) => (sh.state === 'boarded' ? x : `${x} (tests still queued: it boards alone when green)`)))
 out.rejected = (out.rejected || []).concat(sh.rejected || [])
 return out

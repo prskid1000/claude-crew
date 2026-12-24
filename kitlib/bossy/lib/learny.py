@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-552 learny · L555-733 the issue ledger · L736-1015 the run record
+Sections: L21-552 learny · L555-733 the issue ledger · L736-1016 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -925,7 +925,7 @@ def _todo_rows(run, proposed):
 
 def learny_ship(run, worker=False):
     """`learny ship -Run <run>`: the reviewed branch's picked tests, then land board, in one background job that outlives the caller; prints its
-    end (BOARDED: exit 0; RED or NOT READY: 1, fix, commit, `learny part -Part commit`, again) or WAIT (3: run it again; the job boards alone)."""
+    end (BOARDED: exit 0; RED or NOT READY: 1, fix, commit, `learny part -Part commit`, its review, again) or WAIT (3: run it again; the job boards alone)."""
     s = jsonio.read_json(state_file(run)) if run else None
     c, r = part_of(s or {}, 'commit'), part_of(s or {}, 'review')
     if not c:
@@ -946,12 +946,13 @@ def learny_ship(run, worker=False):
         print(f"REFUSED learny ship: {_s(s['now'].get('why'))}: nothing left to ship here")
         return 1
     wt, head = s['place']['worktree'], _head(s['place']['worktree'])
-    anc = r and not proc.run_exe('git', ['-C', wt, 'merge-base', '--is-ancestor', r['proof']['key'], 'HEAD'], timeout=60).code   # param-ok: hang bound
     if not worker and c['proof']['key'] != head and ship_job(s):
         print('WAIT learny ship: HEAD moved under the running job, which ends NOT READY: run it again, then learny part -Part commit')
         return 3
-    if not anc or c['proof']['key'] != head:
-        print(f"REFUSED learny ship: {'HEAD has no review (learny part -Part review)' if not anc else 'HEAD is not the recorded commit: learny part -Part commit'}")
+    seen = r and r['proof']['key']   # as land finish: a review of the very sha that lands, nothing blocking open in it
+    if why := 'HEAD is not the recorded commit: learny part -Part commit' if c['proof']['key'] != head else f"no review of {head[:9]} ({f'the last one read {seen[:9]}' if seen else 'none yet'}): learny part -Part review" if seen != head \
+            else 'its review holds a blocking finding: fix it, learny part -Part commit, then a review of the fix' if any(x.get('severity') == 'blocking' and x.get('sha') == head for x in s['findings']) else '':
+        print(f'REFUSED learny ship: {why}')
         return 1
     if worker:
         try:

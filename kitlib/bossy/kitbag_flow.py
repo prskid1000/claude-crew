@@ -10,8 +10,8 @@
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path). --impact / --impact-diff run in kitbag_impact.py
 (re-exported here); the page template: kitbag_flow.html (PAGE_FILE).
-Sections: L24-94 rules · L96-180 parts · L182-354 control · L356-671 parse · L673-931 link · L933-1011 cycles · L1013-1150 pack ·
-  L1152-1173 page · L1174-1309 command
+Sections: L24-95 rules · L97-181 parts · L183-355 control · L357-672 parse · L674-932 link · L934-1012 cycles · L1014-1151 pack ·
+  L1153-1174 page · L1175-1310 command
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -32,6 +32,7 @@ except (OSError, NameError):
     PARSER_KEY = str(VER)
 CODE = ('.py', '.js', '.sh')
 STR = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"")
+JS_RX = re.compile(r"(?<=[(=!,:&|?])\s*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|[^/\\\[\n])+/")   # a regex literal: its { is no block
 PS_STR = re.compile(r"'(?:[^'\n]|'')*'|\"(?:[^\"`\n]|`.)*\"")   # the old shell's strings ('' escapes a quote, ` in "..."); lang 'ps1' is no longer mapped
 FN = {'ps1': re.compile(r'^\s*function\s+([\w-]+)'),
  'js': re.compile(r'^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>)')}
@@ -341,7 +342,7 @@ def spans_of(lines, lg):
         depth, seen, j = 0, False, i
         while j < len(lines):
             s = (PS_STR if lg == 'ps1' else STR).sub('', lines[j])
-            s = s.split('#')[0] if lg == 'ps1' else s
+            s = s.split('#')[0] if lg == 'ps1' else JS_RX.sub('', s)
             for ch in s:
                 if ch == '{':
                     depth, seen = depth + 1, True
