@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-403 selftest · L406-1039 selftest helpers
+# Sections: L6-403 selftest · L406-1045 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -500,6 +500,12 @@ def _precheck_selftest(expect):
         expect('precheck --spec: a BOM file and inline JSON both load (as mr --spec)', rows == [('spec mr.json', 'fix: x'), ('spec inline', 'fix: x')])
         ag = {'agents': [{'id': 'web-a', 'repos': ['web'], 'paths': ['src/a/*']}, {'id': 'web-b', 'repos': ['web', 'api'], 'paths': ['src/a/x.ts']}]}
         expect('area split: list repos sharing one repo and a path glob are one area', any('share src/a/*' in x for x in area_gaps(ag)))
+        br = lambda *ps, **k: {'agents': [{'id': i, 'repos': ['web'], 'paths': [p], 'task': t} for i, t, p in zip('xy', ('T1', 'T2'), ps)], **k}
+        grp = area_gaps.__globals__['group_areas']
+        expect('area split: {a,b} in a path stands for each name in it; overlaps can name such a glob',
+               [bool(area_gaps(br(*c))) for c in (('src/{a,b}/**', 'src/b/x.ts'), ('src/{a,b}/m.ts', 'src/b/*'), ('src/{a,b}/**', 'src/c/**'))] == [True, True, False]
+               and area_gaps(br('src/{a,b}/**', 'src/b/x.ts', overlaps='src/{a,b}/**, one line')) == []
+               and [len(grp(br('src/{a,b}/**', p))['agents']) for p in ('src/b/x.ts', 'src/c/**')] == [1, 2])
     finally:
         g.update(keep); shutil.rmtree(td, ignore_errors=True)
 
