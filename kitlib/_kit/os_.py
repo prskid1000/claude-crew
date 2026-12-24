@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-90 files · L93-174 watch · L177-320 processes · L323-388 spend · L391-538 links · L541-602 tools · L605-645 env ·
-  L648-713 flagged
+Sections: L20-90 files · L93-174 watch · L177-321 processes · L324-389 spend · L392-539 links · L542-603 tools · L606-646 env ·
+  L649-714 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -249,9 +249,10 @@ def sys_procs(name='', no_command_line=False):
 
 
 def private_rows():
-    """Every process as [(pid, name, private bytes, start)]. Windows: one system call (9 ms for 390 processes, where sys_procs takes 2.4 s)."""
+    """Every process as [(pid, name, private bytes, start)]. Windows: one system call (9 ms for 390 processes, where sys_procs takes 2.4 s);
+    elsewhere resident memory where the OS names no private one."""
     if not IS_WINDOWS or sys.maxsize < 2 ** 32:
-        return [(p['Id'], p['Name'], p['Private'], str(p['Created'] or '')) for p in sys_procs(no_command_line=True)]
+        return [(p['Id'], p['Name'], p['Private'] or p['WorkingSet'], str(p['Created'] or '')) for p in sys_procs(no_command_line=True)]
     import ctypes, struct
     nt = ctypes.WinDLL('ntdll') if os.name == 'nt' else None  # the other OSes returned above
     size, need, ask = 1 << 20, ctypes.c_ulong(), nt.NtQuerySystemInformation

@@ -417,7 +417,7 @@ def test_an_agent_ends_only_its_own_process(kit_env, monkeypatch):
     procs = [dict(p, pid=me) if p['pid'] == 22 else p for p in _family()]
     procs.append(dict(procs[0], pid=60, ppid=31, name='mysqld.exe', created=procs[0]['created'] - sr.datetime.timedelta(hours=1)))   # its parent's pid was reused
     killed = []
-    go = lambda pid, **hits: shells.end_own(pid, procs=procs, hits={me: a1, pid: a1} | {(me if k == 'mine' else pid): v for k, v in hits.items()}, kill=lambda p, t: killed.append((p, [q['pid'] for q in t])))  # noqa: E731
+    go = lambda pid, **hits: shells.end_own(pid, procs=procs, hits={me: dict(a1, cmd='python D:/w/other.py --all'), pid: a1} | {(me if k == 'mine' else pid): v for k, v in hits.items()}, kill=lambda p, t: killed.append((p, [q['pid'] for q in t])))  # noqa: E731
     assert go(21) == ''
     assert killed == [(21, [21, 31])]
     for pid, hits in ((21, {'its': b2}), (21, {'its': dict(a1, shared=True)}), (21, {'its': None}), (21, {'mine': None}), (21, {'mine': dict(a1, shared=True)}),
@@ -435,6 +435,18 @@ CASES = [   # what runs, when A's call came (s before now) and what it was, B's 
                                    (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'python D:/w/loop.py --all'), None, True),
     ('only read the file', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'wc -l /d/owner/train_model.py'), None, False),
     ('only wrote the command', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'echo "python D:/owner/train_model.py"'), None, False),
+    ('written in a heredoc', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'cat > run.sh <<EOF\npython D:/owner/train_model.py\nEOF'), None, False),
+    ('written in a heredoc with no end', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'cat > run.sh <<\\E-F\npython D:/owner/train_model.py\nE-F'), None, False),
+    ('written after a separator', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'echo "it\'s next; python D:/owner/train_model.py"'), None, False),
+    ('written in a comment', [(500, 900, 'python.exe', 'python D:/owner/train_model.py', 300)], (301, 'ls # then; python D:/owner/train_model.py'), None, False),
+    ('ran it with more arguments', [(500, 900, 'python.exe', 'python D:/w/loop.py', 300)], (301, 'python D:/w/loop.py --all'), None, False),
+    ('own orphan, its output in a file', [(500, 900, 'python.exe', 'python D:/w/loop.py --all', 300)], (301, 'python D:/w/loop.py --all > x.log 2>&1 &'), None, True),
+    ('own shell, unbuffered by the guard', [(12, 1, 'bash.exe', "bash -c eval 'cd D:/w && PYTHONUNBUFFERED=1 timeout 600 python loop_all.py --all'", 300), (500, 12, 'python.exe', 'python loop_all.py --all', 300)],
+     (301, 'cd D:/w && timeout 600 python loop_all.py --all'), None, True),
+    ("another CLI's shell, its call in no transcript", [(12, 2, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'", 300), (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300)],
+     (301, 'python D:/w/loop.py --all'), None, False),
+    ("another's call, this agent only wrote it", [(12, 1, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'", 300), (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300), (0, 901, 'python.exe', 'python D:/k/bossy.py shells -End 500', 0)],
+     (301, 'python D:/w/loop.py --all'), None, False),   # pid 0: the caller, its shell gone and its own call not seen
     ('called after its start', [(500, 900, 'python.exe', 'python D:/w/loop.py --all', 300)], (290, 'python D:/w/loop.py --all'), None, False),
     ("another's shell, its call long before", [(12, 1, 'bash.exe', "bash -c eval 'python D:/w/loop.py --all'", 300), (500, 12, 'python.exe', 'python D:/w/loop.py --all', 300)],
      (290, 'python D:/w/loop.py --all'), (480, 'python D:/w/loop.py --all'), False),
@@ -456,7 +468,8 @@ def test_a_call_that_only_names_a_process_proves_nothing(kit_env, monkeypatch, t
     now, me = datetime.datetime.now(datetime.timezone.utc), os.getpid()
     ago = lambda s: now - datetime.timedelta(seconds=s)  # noqa: E731
     end = 'python D:/k/bossy.py shells -End 500'
-    for name, calls in (('a.jsonl', [mine, (1, end)]), ('b.jsonl', [other] if other else [])):
+    lone = rows[-1][0] == 0
+    for name, calls in (('a.jsonl', [mine, (1, f'python D:/k/bossy.py board msg -Text "run: {end}"' if lone else end)]), ('b.jsonl', [other] if other else [])):
         items = [(s, {'type': 'tool_use', 'id': f't{s}', 'name': 'Bash', 'input': {'command': c}}) for s, c, *_ in calls] + [
             (r[0], {'type': 'tool_result', 'tool_use_id': f't{s}'}) for s, _, *r in calls if r]
         (tmp_path / name).write_text(''.join(json.dumps({'timestamp': ago(s).isoformat().replace('+00:00', 'Z'), 'message': {'content': [x]}}, separators=(',', ':')) + '\n'
@@ -466,10 +479,17 @@ def test_a_call_that_only_names_a_process_proves_nothing(kit_env, monkeypatch, t
     monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
     monkeypatch.setattr(shells, 'land_line', lambda: [{'pid': 600}])
     procs = [dict(zip(('pid', 'ppid', 'name', 'cmd', 'created'), (*r[:4], ago(r[4])))) for r in [
-        (1, 0, 'claude.exe', 'claude', 9999), (11, 1, 'bash.exe', f"bash -c eval '{end}'", 0), (me, 11, 'python.exe', end, 0), *rows]]
+        (1, 0, 'claude.exe', 'claude', 9999), (2, 0, 'claude.exe', 'claude', 9999), (11, 1, 'bash.exe', f"bash -c eval '{end}'", 0), *([] if lone else [(me, 11, 'python.exe', end, 0)]),
+        *((r[0] or me, *r[1:]) for r in rows)]]
     killed = []
     why = shells.end_own(500, procs=procs, kill=lambda p, t: killed.append(p))
     assert (killed, not why) == (([500], True) if ends else ([], False)), why
+
+
+def test_a_long_heredoc_with_a_brace_is_read_at_once():
+    body = 'python - <<PY\nd = { 1: 2 }\n' + 'x = 1\n' * 24 + 'PY'
+    t = time.perf_counter()
+    assert shells._own_text(f"bash -c eval '{body}'") == body and time.perf_counter() - t < 1   # was: twice the time per line
 
 
 def test_a_reused_pid_is_not_ended(monkeypatch):
