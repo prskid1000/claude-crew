@@ -64,7 +64,7 @@ def transient(text, connect=False):
                 return True
             x = getattr(x, 'reason', None) if isinstance(getattr(x, 'reason', None), BaseException) else (x.__cause__ or x.__context__)
         text = str(text)
-    return bool(re.search(NO_CONNECT if connect else TRANSIENT, re.sub(r'https?://\S+', ' ', '' if text is None else str(text))))   # an MR 502 in a URL is no code
+    return bool(re.search(NO_CONNECT if connect else TRANSIENT, re.sub(r'https?://(?:\S*/[^\s:]*|[^\s:]*(?::\d+)?)', ' ', '' if text is None else str(text))))   # an MR 502 in a URL is no code; '<url>:timed out' keeps its words
 
 
 def net_timeout(cli=''):

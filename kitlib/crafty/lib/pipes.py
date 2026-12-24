@@ -56,10 +56,10 @@ def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
     if mr.get('state') == 'merged' or (until_merged and mr.get('state') == 'closed'):
         return {'mr': url, 'status': mr['state']}
     p = mr.get('head_pipeline')
-    if not p:
+    if not p or p.get('status') == 'unknown':
         no_ci = any(f"/{u['repo']}".lower().endswith(f'/{x}') for x in no_mr_ci) or \
-            host.invoke('ci.config', {'repo': u['repo'], 'ref': mr.get('target_branch'), 'type': u['type']}) is False
-        return {'mr': url, 'status': 'no-ci' if no_ci else 'no-pipeline'}
+            not p and host.invoke('ci.config', {'repo': u['repo'], 'ref': mr.get('target_branch'), 'type': u['type']}) is False
+        return {'mr': url, 'status': 'no-ci' if no_ci else 'unknown' if p else 'no-pipeline'}
     return pipe_failure({'mr': url, 'status': p.get('status')}, {'repo': u['repo'], 'type': u['type']}, p.get('id'))
 
 

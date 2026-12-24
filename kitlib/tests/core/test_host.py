@@ -139,13 +139,14 @@ def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):
     assert hst.invoke('ci.status', {'repo': 'r', 'sha': 's'}) == {'id': 9, 'status': 'failed', 'state': 'failed'}
     monkeypatch.setitem(adapters.ADAPTERS.setdefault('git-host', {}), 'fake', {'mr.get': lambda a, v: {'iid': 1, 'state': 'opened', 'sha': 's', 'source_branch': 'b'}})
     assert hst.invoke('mr.get', {'repo': 'r', 'n': 2})['head_pipeline'] == {'id': 9, 'status': 'failed', 'state': 'failed'}
-    with monkeypatch.context() as mp:   # its pipeline could not be read: read again, not kept without it
-        mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail('HTTP 502', True)})
-        assert hst.invoke('mr.get', {'repo': 'r', 'n': 3})['head_pipeline'] is None
-        mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail('HTTP 403')})   # no right to read it: kept, not asked three times
-        assert hst.invoke('mr.get', {'repo': 'r', 'n': 4})['iid'] == 1
-    assert hst.invoke('mr.get', {'repo': 'r', 'n': 4})['head_pipeline'] is None
-    assert hst.invoke('mr.get', {'repo': 'r', 'n': 3})['head_pipeline']['id'] == 9
+    for why, down in (('HTTP 502', True), ('HTTP 403', False)):   # its pipeline could not be read: unknown, not none; read again, not kept
+        with monkeypatch.context() as mp:
+            mp.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: hst._fail(why, down)})
+            assert hst.invoke('mr.get', {'repo': 'r', 'n': 3})['head_pipeline'] == {'id': None, 'status': 'unknown', 'state': 'unknown', 'why': why}
+        assert hst.invoke('mr.get', {'repo': 'r', 'n': 3})['head_pipeline']['id'] == 9
+        hst.MEMO.clear()
+    monkeypatch.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: None})
+    assert hst.invoke('mr.get', {'repo': 'r', 'n': 5})['head_pipeline'] is None and len(hst.MEMO) == 1   # none there: an answer
     assert hst.invoke('mr.parseRef', {'ref': 'https://github.com/a/b/pull/7'}) == {'repo': 'a/b', 'n': '7', 'type': 'github'}
 
 
@@ -203,7 +204,8 @@ WRITES = {'git-host': {'mr.create', 'mr.update', 'mr.labels', 'mr.note', 'mr.mer
 
 @pytest.fixture
 def wire(exe, monkeypatch):
-    """One raw answer below every transport (CLI, REST, its probe, Jenkins, a command): .say(code, text) or .say(fn of the path); .calls: the paths."""
+    """One raw answer below every transport (CLI, REST, its probe, Jenkins, a command): .say(code, text) or .say(fn of the path);
+    code 204: an empty answer of that status, an exception: raised; .calls: the paths."""
     import io, urllib.error, urllib.request
 
     class Res(io.BytesIO):
@@ -219,6 +221,12 @@ def wire(exe, monkeypatch):
     def opened(req, timeout=None):
         w.calls.append(req.full_url)
         code, text = w.ans(req.full_url)
+        if isinstance(code, Exception):
+            raise code
+        if code == 204:
+            r = Res(b'')
+            r.status = 204
+            return r
         if code:
             raise urllib.error.HTTPError(req.full_url, code, text, {}, io.BytesIO(b''))
         return Res(text.encode('utf-8'))
@@ -276,7 +284,10 @@ def test_no_host_or_ci_read_takes_a_bad_answer(hst, wire, monkeypatch):
             merged = {hst._memo_name(f"{name}|mr.get|{'&'.join(f'{k}={a[k]}' for k in sorted(a, key=str.lower))}")} if verb == 'mr.changes' else ()
             for _ in range(2):   # the second: from no store
                 n = hst.fails()
-                v = hst.invoke(verb, dict(a))
+                try:
+                    v = hst.invoke(verb, dict(a))
+                except Exception as e:   # noqa: BLE001 (a crash is a fault of its pair; the pairs after it are still asked)
+                    v = f'RAISED {e!r}'
                 if not wire.calls:
                     local.add(verb)
                     break
@@ -295,7 +306,7 @@ def test_none_there_is_an_answer(hst, wire, monkeypatch):
     for name, verb in list(_vendor_reads(hst)):
         if verb in want and name != 'command':
             _on(hst, monkeypatch, name)
-            wire.say(lambda p: (0, '[]' if name == 'gitlab' and '/changes' not in p or '/pulls' in p else empty))
+            wire.say(lambda p: (0, '{"value": [{"id": 1}]}' if '/iterations?' in p else '[]' if name == 'gitlab' and '/changes' not in p or '/pulls' in p else empty))
             v = hst.invoke(verb, _read_args(name))
             assert (v if verb != 'mr.changes' else {'changes': v['changes']}) == want[verb] and not hst.LAST_FAILED, (name, verb, hst.LAST_ERROR)
     _on(hst, monkeypatch, 'gitlab')
@@ -303,15 +314,74 @@ def test_none_there_is_an_answer(hst, wire, monkeypatch):
     assert hst.invoke('repo.commit', {'repo': 'g/r', 'ref': 's'})['id'] == 's'   # a commit's own message
 
 
-@pytest.mark.parametrize('bad', [(502, ''), (403, 'API rate limit exceeded')])
-def test_half_read_ci_is_never_green(hst, wire, monkeypatch, bad):
+@pytest.mark.parametrize('bad', [(502, ''), (403, 'API rate limit exceeded'), (0, '{"total_count": 101, "check_runs": [{"status": "completed", "conclusion": "success"}], "statuses": [{"state": "success"}]}')])
+def test_half_read_ci_is_never_green_nor_none(hst, wire, monkeypatch, bad):
+    """One half of a GitHub CI is lost, refused or cut: what the other proves (red, still runs) stays; green or nothing there is unknown."""
     _on(hst, monkeypatch, 'github')
-    st, half = 'success', 'check-runs'
-    wire.say(lambda p: bad if half in p else (0, json.dumps({'check_runs': [{'status': 'completed', 'conclusion': st}], 'statuses': [{'state': st}]})))
-    for half in ('check-runs', '/status'):
-        assert hst.invoke('ci.status', {'repo': 'o/r', 'sha': 's'}) is None and hst.LAST_FAILED and not hst.MEMO
-    st = 'failure'   # the half that was read is red: red whatever the other says
-    assert hst.invoke('ci.status', {'repo': 'o/r', 'sha': 's'})['state'] == 'failed' and not hst.MEMO
+    pr = {'number': 1, 'state': 'open', 'head': {'ref': 'b', 'sha': 's'}, 'base': {'ref': 'main'}}
+    rows = {'success': ({'status': 'completed', 'conclusion': 'success'}, 'success'), 'failure': ({'status': 'completed', 'conclusion': 'failure'}, 'failure'), 'busy': ({'status': 'in_progress'}, 'pending'), 'none': None}
+    wire.say(lambda p: bad if half in p else (0, json.dumps(pr if '/pulls/' in p else {'check_runs': [rows[st][0]] if rows[st] else [], 'statuses': [{'state': rows[st][1]}] if rows[st] else []})))
+    for half in ('/check-runs', '/status'):
+        for st, want in (('success', 'unknown'), ('none', 'unknown'), ('failure', 'failed'), ('busy', 'pending' if half == '/check-runs' else 'running')):
+            v = hst.invoke('ci.status', {'repo': 'o/r', 'sha': 's'})
+            assert (v or {'state': 'unknown'})['state'] == want and hst.LAST_FAILED and not hst.MEMO, (half, st)
+            assert hst.invoke('mr.get', {'repo': 'o/r', 'n': 1})['head_pipeline']['state'] == want and not hst.MEMO, (half, st)
+
+
+def test_a_part_is_no_answer_and_not_kept(hst, wire, monkeypatch):
+    ask = lambda name, verb, body, **a: _on(hst, monkeypatch, name) or wire.say(body if callable(body) else lambda p: (0, json.dumps(body))) or (hst.invoke(verb, {**_read_args(name), **a}), hst.LAST_FAILED, len(hst.MEMO))
+    pr = {'number': 1, 'title': 'x', 'state': 'open', 'head': {'ref': 'b'}, 'base': {'ref': 'main'}}
+    find = lambda part: lambda p: (0, json.dumps({'incomplete_results': part, 'items': [pr]} if 'search/' in p else pr))
+    assert ask('github', 'mr.list', find(True), search='x') == (None, True, 0)   # the search ran out of time
+    assert ask('github', 'mr.list', find(False), search='x')[1:] == (False, 1)
+    for its in ([], None):
+        assert ask('azure', 'mr.changes', {'value': its}) == (None, True, 0)   # every pull request has an iteration
+    assert ask('azure', 'mr.changes', lambda p: (0, json.dumps({'changeEntries': []} if '/changes' in p else {'value': [{'id': 1}]}))) == ({'changes': []}, False, 1)   # no file changed
+    for word, want in (('SUCCESSFUL', None), ('FAILED', 'failed')):   # a next page: green so far is not green, red is red
+        v, failed, kept = ask('bitbucket', 'ci.status', {'values': [{'state': word}], 'next': 'https://x/2'})
+        assert ((v or {}).get('state'), failed, kept) == (want, True, 0)
+    for name, cap in (('github', 100), ('gitea', 50)):   # a full page of files: said to be cut
+        assert ['overflow' in ask(name, 'mr.changes', [{'filename': f'f{i}'} for i in range(n)])[0] for n in (cap - 1, cap)] == [False, True]
+
+
+def test_a_healthy_answer_is_never_refused(hst, wire, monkeypatch):
+    """Not by a name (a repo or a branch called as a log's URL ends), a message beside a CI state, a 204 or another thread's failure."""
+    ask = lambda name, verb, body, **a: _on(hst, monkeypatch, name) or wire.say(*(body if isinstance(body, tuple) else (0, json.dumps(body)))) or (hst.invoke(verb, {**_read_args(name), **a}), hst.LAST_FAILED)
+    pr = {'number': 1, 'state': 'open', 'head': {'ref': 'b'}, 'base': {'ref': 'main'}}
+    commit = {'gitlab': {'id': 'c1', 'message': 'fix: 502 error'}, 'github': {'sha': 'c1', 'commit': {'message': 'm'}}, 'gitea': [{'sha': 'c1'}], 'bitbucket': {'hash': 'c1', 'message': 'm'}}
+    for word in ('log', 'logs', 'trace', 'consoleText'):
+        for name, body in commit.items():
+            assert ask(name, 'repo.commit', body, repo=f'{word}/{word}', ref=word)[0]['id'] == 'c1', (name, word)
+        for name in ('github', 'gitea'):
+            assert len(ask(name, 'mr.list', [pr], repo=f'{word}/{word}')[0]) == 1, (name, word)
+    for name in ('gitlab', 'github', 'azure', 'bitbucket', 'jenkins'):   # a log is any text
+        assert ask(name, 'ci.log', (0, 'Running\nHTTP 502'), **({'id': 'p/s'} if name == 'bitbucket' else {})) == ('Running\nHTTP 502', False), name
+    for word, state in (('failed', 'failed'), ('success', 'success'), ('running', 'running')):
+        assert ask('command', 'ci.status', {'status': word, 'message': '2 tests'})[0]['state'] == state
+    for st in ('404', 'error', 404):
+        assert ask('command', 'ci.status', {'status': st, 'message': 'Not Found'}) == (None, True)
+    assert ask('azure', 'ci.jobs', (204, '')) == ([], False)   # a build not begun
+    _on(hst, monkeypatch, 'gitea')
+
+    def merged(p):   # another thread's call fails while the merge is on its way
+        hst.LAST_FAILED = True
+        return 0, json.dumps({**pr, 'merged_at': 'd'} if not p.endswith('/merge') else {})
+    wire.say(merged)
+    assert hst.vendor('git-host', 'gitea')['mr.merge']({'repo': 'o/r', 'n': 1}, 'mr.merge')['state'] == 'merged'
+    wire.say(409, 'head moved')
+    assert hst.vendor('git-host', 'gitea')['mr.merge']({'repo': 'o/r', 'n': 1}, 'mr.merge') is None
+
+
+def test_transient_reads_the_words_not_the_url(hst, wire):
+    import urllib.error
+    for e in (urllib.error.URLError(TimeoutError('timed out')), TimeoutError('timed out'), urllib.error.URLError(ConnectionResetError(104, 'Connection reset by peer'))):
+        wire.say(lambda p: (e, ''))
+        for u in ('https://api.example/v2/task/abc/comment', 'https://h:8443/a:b/comment', 'https://h:8443', 'https://h'):   # a tracker comment that is lost waits in the outbox
+            net.http('POST', u, {'a': 1})
+            assert net.transient(f'tracker (x) comment: {hst.LAST_ERROR}'), hst.LAST_ERROR
+    for t, want in (('GET https://h/api/v4/mr/502: 404 not found', False), ('http GET https://h:8443/pulls/502:HTTP Error 404: Not Found', False), ('http GET https://h/a:b/503:HTTP Error 404: x', False),
+                    ('http GET https://h/a/7:HTTP Error 502: Bad Gateway', True), ('Get "https://h/x/502": EOF', True)):
+        assert net.transient(t) == want, t
 
 
 def test_the_memory_of_a_down_host(hst, wire, monkeypatch, tmp_path):
@@ -326,6 +396,8 @@ def test_the_memory_of_a_down_host(hst, wire, monkeypatch, tmp_path):
     wire.say(502, '')
     assert asked() == (None, 1) and asked() == (None, 0) and hst.LAST_FAILED
     assert asked(no_memo=True) == (None, 1)
+    hst.FAILED.clear()
+    assert asked(no_memo=True) == (None, 1) and not hst.FAILED   # a caller that wants no memory leaves none
     clock[0] += 61
     wire.say(0, '[{"iid": 7}]')
     assert asked() == ([{'iid': 7}], 1)

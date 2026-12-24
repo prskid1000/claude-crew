@@ -1,6 +1,6 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12-122 git-host · L125-177 ci
+Sections: L12-123 git-host · L126-178 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
 import re
 
@@ -43,10 +43,11 @@ def _mr_list(a, v):
 
 
 def _merge(a, v):
+    n = host.fails()
     gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/merge", 'POST', {'Do': a['method'] if a.get('method') in ('merge', 'rebase') else 'squash',
                                                                   'delete_branch_after_merge': host.delete_branch(a), 'head_commit_id': _s(a.get('sha')),
                                                                   'merge_when_checks_succeed': bool(a.get('auto'))})
-    if host.LAST_FAILED:   # a refused merge: None (net.http set LAST_FAILED / LAST_ERROR), never the open PR
+    if host.fails() != n:   # a refused merge: None (net.http set LAST_FAILED / LAST_ERROR), never the open PR
         return None
     m = host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}"))
     if m and a.get('auto') and m['state'] == 'opened':
@@ -105,7 +106,7 @@ adapters.register('git-host', 'gitea', {
     'mr.get': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}")),
     'mr.list': _mr_list,
     'mr.update': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}", 'PATCH', {'title': a.get('title'), 'body': a.get('body')})),
-    'mr.changes': lambda a, v: {'changes': host.files(host.mr_rows(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?limit=100")))},
+    'mr.changes': lambda a, v: host.changed(host.files(host.mr_rows(gt(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?limit=100"))), 50),   # MAX_RESPONSE_ITEMS
     'mr.create': lambda a, v: host.gh_mr(gt(f"repos/{a.get('repo')}/pulls", 'POST', {'head': a.get('source'), 'base': a.get('target'), 'title': a.get('title'), 'body': a.get('body')})),
     'mr.note': lambda a, v: {'note': (gt(f"repos/{a.get('repo')}/issues/{a.get('n')}/comments", 'POST', {'body': a.get('body')}) or {}).get('id')},   # a PR is an issue
     'mr.merge': _merge,

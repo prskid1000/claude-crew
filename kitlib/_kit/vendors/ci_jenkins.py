@@ -13,12 +13,12 @@ from ..config import setting
 from ..host import _list, _s, enc
 
 
-def jk(repo, ref, tail):
+def jk(repo, ref, tail, log=False):
     """__Jk: GET <ci.url>/<ci.job>/job/<ref encoded twice>/<tail> with basic auth."""
     from ..net import http
     from ..os_ import auth
     job = _s(setting('ci.job', 'job/{repo}')).replace('{repo}', _s(repo).split('/')[-1])
-    return host.checked(http('GET', f"{_s(setting('ci.url', '')).rstrip('/')}/{job}/job/{enc(enc(ref))}/{tail}", None, auth(_s(setting('ci.tokenEnv', 'JENKINS_TOKEN')), 'basic')), tail)
+    return host.checked(http('GET', f"{_s(setting('ci.url', '')).rstrip('/')}/{job}/job/{enc(enc(ref))}/{tail}", None, auth(_s(setting('ci.tokenEnv', 'JENKINS_TOKEN')), 'basic')), tail, log)
 
 
 def _iso(ms):
@@ -99,7 +99,7 @@ def _status(a, v):
 adapters.register('ci', 'jenkins', {
     'runs': _runs,
     'jobs': _jobs,
-    'log': lambda a, v: (lambda r, n: jk(a.get('repo'), r, f"{n.split('/')[0]}/consoleText"))(*_split(a)),   # a stage id (<run>/<stage>): the build's log
+    'log': lambda a, v: (lambda r, n: jk(a.get('repo'), r, f"{n.split('/')[0]}/consoleText", log=True))(*_split(a)),   # a stage id (<run>/<stage>): the build's log
     'failure': _failure,
     'parseUrl': _parse_url,
     'status': _status,

@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-359 merge
+# Sections: L6-361 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -80,7 +80,7 @@ def _final(H, iid, put, st, proj, sha, target):
         return f'conflict on !{iid}: {RESOLVE}\nCONFLICT'
     if hp in ('failed', 'canceled'):
         return _failed(H, m.get('head_pipeline'), iid)
-    if hp in ('running', 'pending') or (not hp and st in ('running', 'pending')):   # the host merges only with required checks
+    if hp in ('running', 'pending', 'unknown') or (not hp and st in ('running', 'pending')):   # the host merges only with required checks
         return f'!{iid}: checks still running, no merge scheduled (no required checks?): run merge again in a few minutes\nWAIT'
     return f'not merged: !{iid} is {m.get("state")} ({m.get("detailed_merge_status")}); merge reply: {str(put)[:300]}\nNOT_MERGED'
 
@@ -317,10 +317,12 @@ def _auto_merge(worktree, iid, max_wait, head=''):
         return _failed(H, m.get('head_pipeline'), iid)
     # no CI config: merge now; no pipeline 5 min after an update: NOT_MERGED
     no_ci = False
-    if st is None:
+    if st in (None, 'unknown'):
         if no_mr_pipelines(proj):
             no_ci = True
             _progress(f'repos[].ci.mrPipelines is false for {proj} (CI runs on other branches only): merging !{iid} on review + local checks')
+        elif st:   # not read is no proof of anything: neither green nor 'no CI'
+            return f'the CI state of !{iid} could not be read ({str(m["head_pipeline"].get("why") or "")[:200]}): not merged; run merge again, or fix the token when the host refuses it\nWAIT'
         elif H('ci.config', ref=m.get('target_branch') or '') is False:
             no_ci = True
             _progress(f'repo has no CI (no CI config on {m.get("target_branch")}): merging !{iid} now')

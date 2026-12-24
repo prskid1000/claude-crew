@@ -32,10 +32,10 @@ def gh_cli(args):
     return tracker.tr_cli('gh', args)
 
 
-def gh_api(path, method='GET', fields=None, json_=False):
+def gh_api(path, method='GET', fields=None, json_=False, log=False):
     """__GhApi: gh api <path> -> parsed JSON."""
     gh_env()
-    return host.cli('gh', path, method, fields, json_)
+    return host.cli('gh', path, method, fields, json_, log=log)
 
 
 def gh(args):
@@ -378,7 +378,7 @@ def _compare(a, v):
 adapters.register('git-host', 'github', {
     'mr.get': lambda a, v: gh_pr(a),
     'mr.list': _mr_list,
-    'mr.changes': lambda a, v: {'changes': host.files(host.mr_rows(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?per_page=100")))},
+    'mr.changes': lambda a, v: host.changed(host.files(host.mr_rows(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}/files?per_page=100")))),
     'mr.create': lambda a, v: host.gh_mr(gh_api(f"repos/{a.get('repo')}/pulls", 'POST', {'head': a.get('source'), 'base': a.get('target'), 'title': a.get('title'), 'body': a.get('body')}, json_=True)),
     'mr.update': lambda a, v: host.gh_mr(gh_api(f"repos/{a.get('repo')}/pulls/{a.get('n')}", 'PATCH', {'title': a.get('title'), 'body': a.get('body')}, json_=True)),
     'mr.labels': lambda a, v: (gh_api(f"repos/{a.get('repo')}/issues/{a.get('n')}/labels", 'POST', {'labels': _list(a.get('labels'))}, json_=True), {'labels': _list(a.get('labels'))})[1],
@@ -442,8 +442,8 @@ def _parse_url(a, v):
 def _status(a, v):
     if not a.get('sha'):
         return None
-    cr = [x for x in host.mr_rows(gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/check-runs?per_page=100"), 'check_runs') if x]
-    cs = [x for x in host.mr_rows(gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/status"), 'statuses') if x]
+    cr = [x for x in host.mr_rows(gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/check-runs?per_page=100"), 'check_runs', whole=True) if x]
+    cs = [x for x in host.mr_rows(gh_api(f"repos/{a.get('repo')}/commits/{a['sha']}/status?per_page=100"), 'statuses', whole=True) if x]
     st = host.ci_roll([('running' if x.get('status') != 'completed' else host.ci_word(x.get('conclusion'))) for x in cr] + [host.ci_word(x.get('state')) for x in cs])
     if not st:
         return None
@@ -464,7 +464,7 @@ def _config(a, v):
 adapters.register('ci', 'github', {
     'runs': _runs,
     'jobs': _jobs,
-    'log': lambda a, v: gh_api(f"repos/{a.get('repo')}/actions/jobs/{a.get('id')}/logs"),
+    'log': lambda a, v: gh_api(f"repos/{a.get('repo')}/actions/jobs/{a.get('id')}/logs", log=True),
     'failure': _failure,
     'parseUrl': _parse_url,
     'status': _status,

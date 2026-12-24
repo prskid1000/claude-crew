@@ -190,6 +190,11 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert 'FAILED web -> env-s' in (o := capsys.readouterr().out) and 'NO JOB' not in o
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
     assert ds.run_split('grp/mc', run, {})['total'] == 90.0   # no deploy job named: the whole pipeline, as before
+    done = {**run, 'status': 'success'}
+    assert ds.run_split('grp/mc', done, {'job': 'deploy*'}).get('v') == 2
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: None)   # its jobs could not be read: never cached as final
+    assert 'v' not in ds.run_split('grp/mc', done, {'job': 'deploy*'})
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
     jobs[1:1] = [{'name': 'deploy-rollback', 'status': 'manual'}]   # a never-started manual job is no live step
     assert ds.run_split('grp/mc', run, {'job': 'deploy*'})['total'] == 13.0 and ds.run_split('grp/mc', run, {'job': 'nope*'})['total'] == 90.0   # a job not in the run: the whole pipeline
     jobs[2]['status'] = 'failed'   # the deploy job failed while the pipeline still runs: FAILED now

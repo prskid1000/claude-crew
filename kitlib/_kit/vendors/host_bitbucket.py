@@ -13,9 +13,9 @@ from ..host import _list, _s, enc
 
 # ---- git-host: pull requests, repos, branch restrictions
 
-def bb(path, method='GET', body=None, probe=False):
+def bb(path, method='GET', body=None, probe=False, log=False):
     """__Bb: a Bitbucket REST call."""
-    return host.rest('https://api.bitbucket.org/2.0', 'BITBUCKET_TOKEN', 'auto', method, path, body, probe)
+    return host.rest('https://api.bitbucket.org/2.0', 'BITBUCKET_TOKEN', 'auto', method, path, body, probe, log)
 
 
 def kit_auto(repo, n, drop=False, sha=''):
@@ -84,8 +84,8 @@ def _merge(a, v):
 
 def _changes(a, v):
     vals = host.mr_rows(bb(_pr(a, '/diffstat?pagelen=100')), 'values')
-    return {'changes': [{'new_path': _g(x, 'new', 'path') if x.get('new') else _g(x, 'old', 'path'),
-                         'old_path': _g(x, 'old', 'path') if x.get('old') else _g(x, 'new', 'path')} for x in vals]}
+    return host.changed([{'new_path': _g(x, 'new', 'path') if x.get('new') else _g(x, 'old', 'path'),
+                         'old_path': _g(x, 'old', 'path') if x.get('old') else _g(x, 'new', 'path')} for x in vals])
 
 
 def _compare(a, v):
@@ -169,7 +169,7 @@ def _runs(a, v):
 
 def _log(a, v):
     p, _, s = _s(a.get('id')).partition('/')
-    return bb(f"repositories/{a.get('repo')}/pipelines/{enc(_pid(a.get('repo'), p))}/steps/{enc(s)}/log")
+    return bb(f"repositories/{a.get('repo')}/pipelines/{enc(_pid(a.get('repo'), p))}/steps/{enc(s)}/log", log=True)
 
 
 def _failure(a, v):
@@ -202,7 +202,7 @@ def _parse_url(a, v):
 def _status(a, v):
     if not a.get('sha'):
         return None
-    vals = [x for x in host.mr_rows(bb(f"repositories/{a.get('repo')}/commit/{a['sha']}/statuses?pagelen=100"), 'values') if x]
+    vals = [x for x in host.mr_rows(bb(f"repositories/{a.get('repo')}/commit/{a['sha']}/statuses?pagelen=100"), 'values', whole=True) if x]
     st = host.ci_roll([host.ci_word(x.get('state')) for x in vals])
     if not st:
         return None

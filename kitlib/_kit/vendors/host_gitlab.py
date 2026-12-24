@@ -18,10 +18,10 @@ def gl_env():
         os.environ['GITLAB_HOST'] = gh
 
 
-def gp(a, rest, method='GET', fields=None, json_=False, res=False):
+def gp(a, rest, method='GET', fields=None, json_=False, res=False, log=False):
     """__Gp: glab api projects/<repo><rest>."""
     gl_env()
-    return host.cli('glab', f"projects/{enc(a.get('repo'))}{rest}", method, fields, json_, res)
+    return host.cli('glab', f"projects/{enc(a.get('repo'))}{rest}", method, fields, json_, res, log)
 
 
 def gl_reason(r):
@@ -131,7 +131,7 @@ def _failure(a, v):
 
 
 def _log(a, v):
-    l = gp(a, f"/jobs/{a.get('id')}/trace")
+    l = gp(a, f"/jobs/{a.get('id')}/trace", log=True)
     if l is None:
         return None
     return '\n'.join(re.sub(r'^\S+Z \d+O ', '', x) for x in ('\n'.join(_s(y) for y in _list(l))).split('\n'))   # runner timestamp prefix off

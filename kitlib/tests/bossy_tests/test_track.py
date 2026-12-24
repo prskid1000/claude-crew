@@ -192,6 +192,15 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         flags = []
         supervise.track_flag(types.SimpleNamespace(flag=lambda *a: flags.append(a[0])), said[-1])
         assert armed or flags == ['ACT']
+    calls, t = [], object.__new__(track._Track)   # its CI could not be read: no re-arm on it, asked again next sweep
+    t.out, t.o = [], {}
+    monkeypatch.setattr(track.jsonio, 'read_tracking', lambda: {'automerge': {'g/web!7': was}})
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False: calls.append(v) or {'state': 'opened', 'sha': 'old', 'target_branch': 'main', 'head_pipeline': {'id': None, 'status': 'unknown'}})
+    for n in ('producer_open', 'in_flight', 'pending_ask'):
+        monkeypatch.setattr(t, n, lambda *a: '', raising=False)
+    monkeypatch.setattr(t, 'say', lambda x: None, raising=False)
+    t.rearm()
+    assert calls == ['mr.get']
     from _kit import stops   # a stop refuses one re-arm: said, and the next armed MR and the tasks still get their turn
     said, asked, t = [], [], object.__new__(track._Track)
     t.out, t.o = [], {}

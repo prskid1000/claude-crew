@@ -19,7 +19,7 @@ GITLAB_CI_WORDS = {'created': 'pending', 'waiting_for_resource': 'pending', 'pre
                    'scheduled': 'scheduled'}
 MR = {'!iid': (int,), 'title': S, '!state': ('opened', 'merged', 'closed', 'locked'), '!source_branch': S, '!target_branch': S, 'sha': OS,
       'merge_commit_sha': OS, 'merged_at': OS, 'created_at': OS, 'updated_at': OS, 'draft': (bool,), 'has_conflicts': (bool,),
-      'detailed_merge_status': S, 'merge_when_pipeline_succeeds': (bool,), '!web_url': S, 'head_pipeline': ({'!status': tuple(GITLAB_CI_WORDS)}, None)}
+      'detailed_merge_status': S, 'merge_when_pipeline_succeeds': (bool,), '!web_url': S, 'head_pipeline': ({'!status': (*GITLAB_CI_WORDS, 'unknown')}, None)}   # unknown: the kit's own, the CI could not be read whole
 FILE = {'!new_path': S, 'old_path': S}
 COMMIT = {'!id': S, 'committed_date': S}
 TASK = {'!id': (str, int), '!name': S, '!status': S, 'url': OS, 'parent': (str, int, None), 'assignees': (list,), 'list': (str, dict, None),

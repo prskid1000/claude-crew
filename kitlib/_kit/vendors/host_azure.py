@@ -17,11 +17,11 @@ def _parts(repo):
     return (_s(repo).split('/', 2) + ['', ''])[:3]
 
 
-def az(repo, path, method='GET', body=None):
+def az(repo, path, method='GET', body=None, log=False):
     """__Az: <org>/<project>/_apis/<path> ({repo} = the encoded repo; a path starting / = org level) + api-version=7.1."""
     o, p, r = _parts(repo)
     u = f"{o}/{'' if path.startswith('/') else p + '/'}_apis/{path.lstrip('/').replace('{repo}', enc(r))}"
-    return host.rest('https://dev.azure.com', 'AZURE_DEVOPS_EXT_PAT', 'basic', method, f"{u}{'&' if '?' in u else '?'}api-version=7.1", body)
+    return host.rest('https://dev.azure.com', 'AZURE_DEVOPS_EXT_PAT', 'basic', method, f"{u}{'&' if '?' in u else '?'}api-version=7.1", body, log=log)
 
 
 def az_sha(repo, ref):
@@ -70,9 +70,9 @@ def _mr_list(a, v):
 
 
 def _changes(a, v):
-    its = host.mr_rows(az(a.get('repo'), _pr(a, '/iterations').replace('pullrequests', 'pullRequests')), 'value')
+    its = host.mr_rows(az(a.get('repo'), _pr(a, '/iterations').replace('pullrequests', 'pullRequests')), 'value', some=True)   # every pull request has one
     ce = its and host.mr_rows(az(a.get('repo'), _pr(a, f"/iterations/{its[-1].get('id')}/changes").replace('pullrequests', 'pullRequests')), 'changeEntries')
-    return {'changes': [{'new_path': _s(_g(x, 'item', 'path')).lstrip('/'), 'old_path': _s(x.get('originalPath') or _g(x, 'item', 'path')).lstrip('/')} for x in ce]}
+    return host.changed([{'new_path': _s(_g(x, 'item', 'path')).lstrip('/'), 'old_path': _s(x.get('originalPath') or _g(x, 'item', 'path')).lstrip('/')} for x in ce])
 
 
 def _merge(a, v):
@@ -249,7 +249,7 @@ def _config(a, v):
 adapters.register('ci', 'azure', {
     'runs': _runs,
     'jobs': _jobs,
-    'log': lambda a, v: (lambda b, l: az(a.get('repo'), f'build/builds/{b}/logs/{l}'))(*(_s(a.get('id')).split('/', 1) + [''])[:2]),
+    'log': lambda a, v: (lambda b, l: az(a.get('repo'), f'build/builds/{b}/logs/{l}', log=True))(*(_s(a.get('id')).split('/', 1) + [''])[:2]),
     'failure': _failure,
     'parseUrl': _parse_url,
     'status': _status,

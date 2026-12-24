@@ -736,7 +736,7 @@ class _Track:
                 continue
             hp = host.ci_state(str((h.get('head_pipeline') or {}).get('status') or '')) if h.get('head_pipeline') else ''
             if h.get('merge_when_pipeline_succeeds') or h.get('draft') or h.get('has_conflicts') or h.get('detailed_merge_status') == 'conflict' \
-                    or hp in ('failed', 'canceled') or not h.get('head_pipeline'):
+                    or hp in ('failed', 'canceled', 'unknown') or not h.get('head_pipeline'):
                 continue
             if self.producer_open(m['proj'], m['iid']) or self.in_flight(f"{m['proj'].split('/')[-1]}!{m['iid']}"):
                 continue

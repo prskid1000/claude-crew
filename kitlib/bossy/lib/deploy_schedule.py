@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L15-100 timing · L103-199 shape · L202-256 migrations · L259-314 pattern · L317-460 schedule · L463-692 watch"""
+Sections: L15-101 timing · L104-200 shape · L203-257 migrations · L260-315 pattern · L318-461 schedule · L464-693 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
 from _kit import cli, clock, config, host, jsonio, locks, log, params, paths, proc
@@ -31,7 +31,8 @@ def run_split(project, run, row):
     pipe = minutes(run.get('created_at'), run.get('updated_at'))
     rx = str(config.setting('deploy.schedule.deployJobRx', '(?i)deploy|release|rollout'))
     try:
-        jobs, ok = [j for j in (host.invoke('ci.jobs', {'repo': project, 'id': run.get('id')}) or []) if j], True
+        got = host.invoke('ci.jobs', {'repo': project, 'id': run.get('id')})
+        jobs, ok = [j for j in got or [] if j], got is not None   # None: not read, never cached as final
     except Exception:
         jobs, ok = [], False
     st, end = host.deploy_job(jobs, row.get('job'))

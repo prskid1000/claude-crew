@@ -34,5 +34,9 @@ def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, run)
     pipes(repo='shop', branch='staging', sha='bbb', max_minutes=1, findings=True)
     assert 'INFRA ci_quota_exceeded: no code fault. The MR pipeline failed in job unit:\\nfailure_reason ci_quota_exceeded' in capsys.readouterr().out
     import importlib
+    state = importlib.import_module('crafty.lib.pipes').pipe_state
+    for hp, want in ((None, 'no-ci'), ({'id': None, 'status': 'unknown'}, 'unknown')):   # a CI that could not be read is not "no CI"
+        _patch_all(monkeypatch, khost, 'invoke', lambda verb, a=None, no_memo=False: {'state': 'opened', 'head_pipeline': hp} if verb == 'mr.get' else False)
+        assert state('https://github.com/o/r/pull/7')['status'] == want and state('https://github.com/o/r/pull/7', '', False, ['r'])['status'] == 'no-ci'
     monkeypatch.setattr(importlib.import_module('crafty.lib.pipes'), 'pipe_state', lambda u, *a: {'mr': u, 'status': 'failed' if u == 'u1' else 'running'})
     assert pipes(mrs=['u1', 'u2'], until_merged=True, max_minutes=1) == 1   # red beats one still running: no "run it again"

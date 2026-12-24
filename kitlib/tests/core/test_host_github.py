@@ -26,8 +26,8 @@ HOST_ANSWERS = [   # (regex on gh's 2nd arg, stdout); the old script's switch -R
     (r'pulls\?state', '[{"number":7,"title":"T7","state":"open","head":{"ref":"f/x","sha":"abc"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/7"},'
                       '{"number":9,"title":"T9","state":"open","head":{"ref":"f/z","sha":"z9"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/9"}]'),
     (r'abc/check-runs', '{"check_runs":[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"failure","details_url":"https://github.com/o/r/actions/runs/11/job/3"}]}'),
-    (r'zzz/status$', '{"statuses":[{"state":"pending","context":"jenkins"}]}'),
-    (r'/check-runs', '{"total_count":0,"check_runs":[]}'), (r'/status$', '{"total_count":0,"statuses":[]}'),
+    (r'zzz/status\?', '{"statuses":[{"state":"pending","context":"jenkins"}]}'),
+    (r'/check-runs', '{"total_count":0,"check_runs":[]}'), (r'/status\?', '{"total_count":0,"statuses":[]}'),
     (r'branches/main/protection', '{"allow_force_pushes":{"enabled":false},"allow_deletions":{"enabled":false}}'),
     (r'branches/release/protection', '{"allow_force_pushes":{"enabled":true},"allow_deletions":{"enabled":false}}'),
     (r'compare/', '{"merge_base_commit":{"sha":"base1"},"files":[{"filename":"a.txt"}]}'),

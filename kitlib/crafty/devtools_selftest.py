@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-385 selftest · L388-1014 selftest helpers
+# Sections: L6-388 selftest · L391-1017 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -241,6 +241,9 @@ def selftest():
         expect('CI, no head pipeline after 5 min: NOT_MERGED, no merge', merge_word(auto_merge('.', '7', max_wait=0)) == 'NOT_MERGED' and not merged())
         calls.clear(); g['_host'] = fake(runs={'raw': 'error: 500'})
         expect('a failed pipeline query is WAIT, no merge call', merge_word(auto_merge('.', '7', max_wait=0)) == 'WAIT' and not merged())
+        calls.clear(); g['_host'] = fake(cfg=False, hp={'id': None, 'status': 'unknown', 'why': 'HTTP 502'})
+        res = auto_merge('.', '7', max_wait=0)
+        expect('a CI that could not be read is WAIT with its reason, never "no CI": no merge call', merge_word(res) == 'WAIT' and 'HTTP 502' in res and not merged())
         calls.clear(); g['_host'] = lambda verb, **a: calls.append((verb, a)) or {'raw': 'null'}
         res = auto_merge('.', '7', max_wait=0)
         expect('no MR state: mr.get retried once, WAIT names the project and the reply', merge_word(res) == 'WAIT' and 'g/r' in res

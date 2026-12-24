@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-483 helpers · L486-722 verbs · L725-823 refs · L826-1076 repos
+Sections: L32-71 basics · L74-211 kinds · L214-495 helpers · L498-741 verbs · L744-842 refs · L845-1095 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -218,13 +218,13 @@ def refused(o):
                                     and not any(o.get(k) for k in ('id', 'iid', 'number', 'sha', 'hash', 'uuid')))
 
 
-def checked(o, path):
-    """A GET's raw answer (text or parsed) on every transport: an error object, or no JSON where it is due (not a log), is a
+def checked(o, path, log=False):
+    """A GET's raw answer (text or parsed) on every transport: an error object, or no JSON where it is due (log: any text), is a
     failed read: _fail, None; else the JSON, a log as it came."""
     from . import net
     if o is None or o == 'null':
         return None
-    j, log = host_json(o) if isinstance(o, str) else o, re.search(r'/(trace|consoleText|logs?(/[^/]*)?)$', path.split('?')[0])
+    j = host_json(o) if isinstance(o, str) else o
     if refused(j) or j is None and not log:
         _fail(f'{path}: no answer: {_s(o)[:200].strip() or "blank"}', net.transient(_s(o)[:200]))
         return None
@@ -266,9 +266,9 @@ def host_set(key, default=None):
     return setting(f'gitHostApi.{key}', default)
 
 
-def cli(exe, path, method='GET', fields=None, json_=False, res=False):
+def cli(exe, path, method='GET', fields=None, json_=False, res=False, log=False):
     """__Cli: '<exe> api <path>' (gh / glab) through net.retry + net.net_exe; res: the ExeResult; a failure (exe missing,
-    a GET without JSON too): LAST_FAILED / LAST_ERROR, None; .../trace and .../logs: raw text, else parsed JSON."""
+    a GET without JSON too): LAST_FAILED / LAST_ERROR, None; log: raw text, else parsed JSON."""
     from . import net, proc
     from .os_ import new_temp_file
     if not proc.which(exe):
@@ -302,10 +302,10 @@ def cli(exe, path, method='GET', fields=None, json_=False, res=False):
         return None
     if method != 'GET':
         return host_json(r.out)
-    return checked('null' if r.out.strip() == 'null' else r.out, path)
+    return checked('null' if r.out.strip() == 'null' else r.out, path, log)
 
 
-def rest(base, env, auth, method, path, body=None, probe=False):
+def rest(base, env, auth, method, path, body=None, probe=False, log=False):
     """__Rest (gitea, bitbucket, azure): gitHostApi.url (default base) + path with the token of env gitHostApi.tokenEnv (default
     env); auth auto = basic for 'user:secret', else bearer; probe: True (2xx) | False (404) | None."""
     from . import net
@@ -315,7 +315,7 @@ def rest(base, env, auth, method, path, body=None, probe=False):
     h = kit_auth(te, ('basic' if ':' in os.environ.get(te, '') else 'bearer') if auth == 'auto' else auth)
     if not probe:
         o = net.http(method, u, body, h)
-        return checked(o, path) if method == 'GET' else o
+        return checked(o, path, log) if method == 'GET' else o
     import urllib.error, urllib.request
     try:
         with urllib.request.urlopen(urllib.request.Request(u, headers=h, method=method), timeout=net.net_timeout()) as r:
@@ -338,13 +338,23 @@ def diff_file(new, old=None):
     return {'new_path': _s(new), 'old_path': _s(old if old else new)}
 
 
-def mr_rows(o, key=''):
-    """The rows of a list's answer (under key; there but null: none); an answer without that list is a failed read."""
-    v = o.get(key, o) if key and isinstance(o, dict) else o
-    if isinstance(v, list) or v is None and o is not None:
-        return v or []
-    _fail(LAST_ERROR or f'no list in the answer: {_s(o)[:200]}')
-    return []
+def mr_rows(o, key='', whole=False, some=False):
+    """The rows of a list's answer (under key; there but null: none). Counted as a failed read, so the verb has no answer: no such
+    list, one the host itself calls incomplete, one cut where every row counts (whole), an empty one that cannot be (some)."""
+    d = o if isinstance(o, dict) else {}
+    v = d.get(key, o) if key else o
+    if not isinstance(v, list) and (v is not None or o is None):
+        _fail(LAST_ERROR or f'no list in the answer: {_s(o)[:200]}')
+        return []
+    v = v or []
+    if d.get('incomplete_results') or whole and (d.get('next') or int(d.get('total_count') or 0) > len(v)) or some and not v:
+        _fail(f'only a part of the {key or "list"} came: {len(v)} of {d.get("total_count") or "more"}')
+    return v
+
+
+def changed(rows, cap=100):
+    """An mr.changes answer; overflow: as many files as one page holds, the rest is not read."""
+    return {'changes': rows, **({'overflow': True} if len(rows) >= cap else {})}
 
 
 def files(fs):
@@ -449,9 +459,11 @@ def gh_mr(p):
 
 
 def ci_state(word):
-    """a CI word -> running | success | failed | canceled | pending | none."""
+    """a CI word -> running | success | failed | canceled | pending | none | unknown (mr.get: the CI could not be read whole)."""
     if not _s(word).strip():
         return 'none'
+    if word == 'unknown':
+        return word
     w = ci_word(word)
     return w if w in ('success', 'failed', 'canceled', 'running') else ('none' if w == 'skipped' else 'pending')
 
@@ -513,24 +525,31 @@ def _rows(v):
 
 
 def _has(*ks):
-    return lambda v: isinstance(v, dict) and (not v or any(v.get(k) for k in ks))   # {}: none there
+    return lambda v: isinstance(v, dict) and not refused(v) and (not v or any(v.get(k) for k in ks))   # {}: none there
 
 
-_SHAPE = {   # read verb -> is v an answer to it (a verb without a row: anything but an error object)
-    'mr.get': lambda v: bool(v) and _has('iid', 'state')(v), 'mr.list': _rows, 'ci.runs': _rows, 'ci.jobs': _rows, 'ci.status': _has('status'),
+def _ci_said(v):
+    """A CI state, with a message or not; {status: 404 | error, message} is an error object."""
+    w = _s(v.get('status')).lower() if isinstance(v, dict) else ''
+    return _has('status')(v) or w != 'error' and (ci_word(w) != 'running' or w in ('running', 'in_progress'))
+
+
+_SHAPE = {   # read verb -> is v an answer to it, no error object is (a verb without a row: anything else)
+    'mr.get': lambda v: bool(v) and _has('iid', 'state')(v), 'mr.list': _rows, 'ci.runs': _rows, 'ci.jobs': _rows, 'ci.status': _ci_said,
     'mr.changes': lambda v: isinstance(v, dict) and isinstance(v.get('changes'), list), 'repo.compare': lambda v: isinstance(v, dict) and isinstance(v.get('diffs'), list),
     'repo.base': _has('id'), 'repo.commit': _has('id'), 'ci.config': lambda v: not isinstance(v, (dict, list)), 'whoami': lambda v: bool(v) and isinstance(v, (str, int)),
-    'ci.failure': _has('job', 'id'), 'ci.parseUrl': _has('url', 'run', 'job'), 'mr.parseRef': _has('n'), 'mr.url': lambda v: isinstance(v, str)}
+    'ci.failure': lambda v: isinstance(v, dict) and (not v or 'job' in v), 'ci.parseUrl': _has('url', 'run', 'job'), 'mr.parseRef': _has('n'), 'mr.url': lambda v: isinstance(v, str)}
 
 
 def _answer(verb, v, n):
     """The one check of every host's and CI's reads: v, or None when it is no answer: an error object, another shape than the
-    verb's, or a call since the count n failed (a part is no answer; what a part does prove stays: a failed job, a red half)."""
+    verb's, or a call since the count n failed or brought a part (a part is no answer; what it does prove stays: a failed job, a
+    CI that is red or still runs. Green or nothing in one part says nothing of the other)."""
     from . import net
-    if v is not None and (refused(v) or verb in _SHAPE and not _SHAPE[verb](v)):
+    if v is not None and not (_SHAPE[verb](v) if verb in _SHAPE else not refused(v)):
         _fail(LAST_ERROR if fails() != n and LAST_ERROR else f'{verb}: no answer: {_s(v)[:200]}', net.transient(_s(v)[:200]))
         return None
-    part = verb in ('ci.failure', 'ci.parseUrl') or verb == 'ci.status' and v and ci_state(_s(v.get('status'))) == 'failed'
+    part = verb in ('ci.failure', 'ci.parseUrl') or verb == 'ci.status' and v and ci_state(_s(v.get('status'))) not in ('success', 'none')
     return v if fails() == n or part else None
 
 
@@ -592,8 +611,8 @@ def invoke(verb, a=None, no_memo=False):
     if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'opened' and (t != 'gitlab' or ci != 'gitlab'):
         k = fails()
         v['head_pipeline'] = invoke('ci.status', {'type': t, 'repo': a.get('repo'), 'sha': v.get('sha'), 'ref': v.get('source_branch'), 'n': a.get('n')}, no_memo)
-        if _downs() == down:
-            n += fails() - k   # a lasting refusal of its CI: kept without a pipeline
+        if not v['head_pipeline'] and fails() != k:   # not read is not none: no merge on it, no "no CI"
+            v['head_pipeline'] = {'id': None, 'status': 'unknown', 'why': LAST_ERROR}
     if verb in ('ci.runs', 'ci.jobs', 'ci.status'):
         _host_state(v)
     elif verb in ('mr.get', 'mr.list'):
