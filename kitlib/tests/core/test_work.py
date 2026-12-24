@@ -14,10 +14,11 @@ from _kit import jsonio
 stop, real, seen = int(sys.argv[3]), {n: getattr(os, n) for n in ('replace', 'fsync', 'close')}, [0]
 def cut(name):
     def f(*a):
-        seen[0] += 1
-        if seen[0] == stop:
+        if seen[0] + 1 == stop:
             os._exit(9)
-        return real[name](*a)
+        r = real[name](*a)
+        seen[0] += 1   # a refused rename is tried again: no cut point of its own
+        return r
     return f
 for n in real:
     setattr(os, n, cut(n))
