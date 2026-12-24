@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-283 helpers · L286-343 deploy · L346-502 run · L505-519 health · L522-624 restart · L627-649 moved"""
+Sections: L20-283 helpers · L286-343 deploy · L346-503 run · L506-520 health · L523-625 restart · L628-650 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -432,7 +432,8 @@ def _stopped_in(r, d):
         ld = None
     ran = str(ld.get('commit') or '') if isinstance(ld, dict) else ''   # what the target says it runs; '' or a commit this checkout lacks: nothing is known to be live (dates prove nothing)
     head = str(deployed._head(r, d) or '')
-    return stopped_inside(r.get('checkout') or '.', str(r.get('name')), head, ran if head else '')
+    why = stopped_inside(r.get('checkout') or '.', str(r.get('name')), head, ran if head else '')
+    return why if ran or not why else f"{why}; {d.get('target') or 'the target'} does not say which commit it runs, so nothing counts as live"
 
 
 def deploy_run(to, repo, mrs, decision, agent):

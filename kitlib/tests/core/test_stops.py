@@ -296,11 +296,14 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     assert 'web!7' in dm.stopped_inside(w, 'web', 'p3')   # a pick with other context lines, nothing known to be live
     mr['merged_at'] = '2026-01-01T00:00:00Z'   # into main long before the last deploy
     monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z'})
-    assert deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})   # a target that does not say what it runs: dates prove nothing (a rebuilt branch, a merge pushed late)
+    assert 'does not say which commit' in deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})   # a target that does not say what it runs: dates prove nothing (a rebuilt branch, a merge pushed late)
     assert not deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'stg'})   # that head changes none of its files
     for ran, held in ((c7, False), (git(w, 'rev-parse', 'main~2').stdout.strip(), True), ('f' * 40, True)):   # the target says what it runs: that counts, whatever the dates say
         monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z', 'commit': ran})
         assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, ran
+    with monkeypatch.context() as mp:   # a head git cannot read waits, even when the target runs the stopped commit
+        mp.setattr(deployed, '_head', lambda *a: ''), mp.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z', 'commit': c7})
+        assert 'unknown' in deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})
     ff = dict(state='merged', sha=c7, diff_refs={'base_sha': git(w, 'rev-parse', 'main~2').stdout.strip()})
     mr.clear(), mr.update(ff)   # a fast-forward merge names no merge commit
     assert not dm.stopped_inside(w, 'web', 'origin/main', c7) and dm.stopped_inside(w, 'web', 'origin/main', 'main~3')
