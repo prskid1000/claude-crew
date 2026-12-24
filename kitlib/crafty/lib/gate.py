@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite, a quoted part cmd.exe would run) · 3 no start in time or a STOP.
-Sections: L20-83 kinds · L86-220 helpers · L223-508 run
+Sections: L20-83 kinds · L86-221 helpers · L224-509 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -150,7 +150,8 @@ def top_users(snap):
 
 # text bash and cmd.exe read alike, an allow list (reviews walked nine quoting forms past a list of what to refuse); _WORDS: shell words and || .. && cmd.exe reads its own way
 _ALIKE = re.compile(r"""(?:[^'"`\\#$^;\n]|;(?=\s|$)|"(?:[^"`\\$\n]|\\(?!["`$])|\$(?![\w@*#!$({\[-]))*"|'[^'";&|<>^\n]*'|\\\\|\\(?![\\'"`;&|<>#$\n])|\$(?!['"\w@*#!$({\[-])|(?<=[^\s;&|()<>])#)*""")
-_WORDS = re.compile(r"""(?:^|[;&|(])\s*(?::|(?:!|coproc|time(?!\s+/)|\{|\[\[|do|then|else|case|while|until|function|export|unset|exec|eval|source|\.|trap|command|builtin|set(?=\s+[-+])|mkdir(?=\s+-))(?=\s)|[A-Za-z_]\w*\+?=|cd\s*(?=[;&|)]|$)|(?:cd|pushd)\s+(?:'|"?(?:/(?!d\s)|~|-))|\(\(|[^\s;&|()<>]+\s*\(\s*\))|\|\|[^;]*&&|[<>]\(|[<>]\s*(?:'|"?[/~])""")
+_WORDS = re.compile(r"""(?:^|[;&|(])\s*(?::|(?:!|coproc|time(?!\s+/)|\{|\[\[|do|then|else|case|while|until|function|export|unset|exec|eval|source|\.|trap|command|builtin|set(?=\s+[-+])|mkdir(?=\s+-))(?=\s)|[A-Za-z_]\w*\+?=|cd\s*(?=[;&|)]|$)|(?:cd|pushd)\s+(?:'|"?(?:/(?![dD]\s)|~|-)|[^;&|]*(?<![<>])&(?!&)\s*\S)|\(\(|[^\s;&|()<>]+\s*\(\s*\))|\|\|[^;]*&&|[<>]\(|[<>]&?\s*(?:'|"?[/~])"""
+                    r"""|\((?:.*?[\s;&|(])?(?:cd|pushd)\s.*\)[^;&|]*(?:(?:;|(?<![<>])&)\s*\S|\|\|)""")   # the last: cmd.exe keeps a cd made inside ( )
 
 
 def cmd_escapes(c):
@@ -245,7 +246,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
         cmd = cmd.strip()
         if inner := cmd_escapes(cmd):
             _say(f'[gate] refused: cmd.exe may run or drop part of this, read otherwise than your shell does: {cut_line(inner)}: '
-                 'Write the quoted part to a .sh file and run it (docker run ... sh /<mount>/x.sh), or -Cmd "bash <file>" -NeedGB <n>')
+                 'Write the quoted part to a .sh file and run it (docker run ... sh /<mount>/x.sh), a python -c text to a .py file, or -Cmd "bash <file>" -NeedGB <n>')
             if log:   # an older run's log is no result of this one
                 with contextlib.suppress(OSError):
                     os.remove(log)

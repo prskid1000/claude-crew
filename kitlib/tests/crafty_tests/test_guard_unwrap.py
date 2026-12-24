@@ -215,6 +215,19 @@ def test_a_hash_after_a_blank_the_shell_does_not_know_hides_nothing(tmp_path):  
     assert not kill_why('echo kill' + '\u00a0' * 40000 + 'b') and time.process_time() - t < 3   # 11 s: each blank of the run was a start
 
 
+def test_a_quote_that_opens_nothing_and_a_gate_text_hide_no_command(tmp_path):   # 2026-12-24: a git stash after an apostrophe in a comment ran
+    from crafty.lib.guard import judge as ask
+    gate = 'python -X utf8 k/crafty.py gate -Dir . -Log o.txt'
+    asked = lambda c: ask(c, tmp_path.as_posix())[0] == 'deny'
+    for end in ('git stash', 'git stash pop', 'git push --force origin main', 'git worktree remove ../x'):
+        for c in (f"# it's\necho 'a '; {end}; echo 'ok'", f"echo it\\'s; {end}; echo it\\'s", f"echo $'it\\'s'; {end}; echo 'x'", f'echo "a" \\" b; {end}; echo \\"', f"ls # don't\n{end}\necho 'x'",
+                  f"{gate} -Cmd 'a; {end}'", f'{gate} -NeedGB 2 -Cmd "a && {end}"', f"python k/crafty.py gate '{end}' -Dir .", f"{gate} -cmd='{end}'", f"cd x && {gate} -Cmd 'bash -c \"{end}\"'"):
+            assert asked(c), c
+    for c in ("# don't git stash\nls", "ls # it's; git stash", 'echo "a \\"b\\"; git stash"', "echo \"it\\'s; git stash\"", "cat <<'E' > o.txt\nit's; git stash\nE", f"{gate} -Cmd 'npm test; ls'", f"{gate} -Cmd 'echo \"a; git stash\"'",
+              "python k/x.py gate -Cmd 'git stash list'"):
+        assert not asked(c), c
+
+
 def test_the_second_reading_uses_a_decision_once(tmp_path, monkeypatch):
     from crafty.lib import guard as g, guard_localenv as gl
     used = []

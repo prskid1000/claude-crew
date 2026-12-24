@@ -1,7 +1,7 @@
 """guard_unwrap.py: the commands inside loops, blocks, functions and one-line shell strings as plain lines, for the guard's rules (guard.check_inner).
 What cannot be read for certain, or is past the work bounds, is left out: the rules' answer to the typed command stands. No disk access.
 Usage: from crafty.lib.guard_unwrap import unwrap. Exit codes: none (library).
-Sections: L29-128 words · L131-329 lexer · L332-855 reader"""
+Sections: L30-129 words · L132-330 lexer · L333-872 reader"""
 import base64, re
 
 from crafty.lib.guard import CD_WORDS, _HS_RX, _ps_parse, drive_path, is_rooted
@@ -14,8 +14,9 @@ _LAUNCH = {'env': '-[uCS]', 'command': '', 'exec': '-a', 'builtin': '', 'nohup':
 # a call with none of these is plain: the rules read it as it is
 WRAP = re.compile(r'''(?i)\b(?=[bcdefiknpstuwxz])(?:for|while|until|if|case|select|function|eval|trap|iex|invoke-expression|foreach(?:-object)?|cmd|''' + '|'.join([_SH, _PS, *_LAUNCH]) + r''')(?:\.exe)?\b(?=["'\s({;|&)<]|$)'''
                   r'''|`|[$<>]\(|\$\{[ \n|]|\w\s*\(\s*\)|(?:^|[;&|\n(){}])[ \t\r]*(?:[!({]|\w+=\S*[ \t]+\w)|(?:[-\d&=*}]>{1,2}|>&|>\||<>)(?!\s*(?:&?\d|&-|/dev/null))''')
-# a # the lexer knows as a letter to bash: after an escaped, joined or odd blank, in ${x:- # } or $'..'
-_GLUED = re.compile(r"""\\[ \t\n]\#|[^\S \t\n]\#|\$\{[^}\n]{0,200}[ \t]\#|\$'[^\n]{0,200}[ \t]\#""")
+# a # the lexer knows as a letter to bash: after an escaped, joined or odd blank, in ${x:- # } or $'..'; a quote that opens nothing: escaped or in a comment (the rules pair it with a later one)
+_GLUED = re.compile(r"""\\[ \t\n]\#|\\["']|[^\S \t\n]\#|\$\{[^}\n]{0,200}[ \t]\#|\$'[^\n]{0,200}[ \t]\#|(?<![^\s;&|()])\#[^\n"']*["']""")
+_GATE = re.compile(r'''(?i)crafty\.py["']?\s+gate\b''')   # its command text runs on this machine
 _KEY = {'then', 'do', 'else', 'elif', 'if', 'while', 'until', '!', '{'}
 _END = {'fi', 'done', 'esac', '}'}
 _OP = re.compile(r';;&|;;|;&|&&|\|\||\|&|[;|&()\n]')
@@ -687,6 +688,22 @@ class _Reader:
             self.cwd = None if not to or re.search(r'[$~*?]', to) else to if is_rooted(to) else f'{self.cwd.rstrip("/")}/{to}' if self.cwd else None
             return [line(words)]
         out = [line(words)]
+        k = next((k for k, w in enumerate(av[:-1]) if re.search(r'(?:^|[\\/])crafty\.py$', w.val) and av[k + 1].val.lower() == 'gate'), None)
+        if k is not None:   # the gate runs its -Cmd (or a bare word) in -Dir; what cmd.exe would split otherwise it refuses itself
+            opts = [(re.match(r'(?i)--?([a-z]+)(?:[:=](.*))?$', w.val, re.S), w) for w in av[k + 2:]]
+            texts, to, was = [], None, self.cwd
+            for (before, _), (m, w) in zip([(None, None), *opts], opts):
+                name, val = (m[1], m[2]) if m else (before[1] if before and before[2] is None else 'cmd', w.val)
+                if val is not None and 'cmd'.startswith(name.lower()):
+                    texts.append(_Word(val, val))
+                elif val is not None and 'dir'.startswith(name.lower()):
+                    to = _Word(f'"{val}"', val)
+            out += self.launch([_Word('cd', 'cd'), to], line, None) if to else []
+            for t in texts:
+                out += self.nest(t)
+            if to:
+                self.cwd = was
+                out.append(self.back(was))
         if lf == 'find':
             k = 0
             while k < len(av):
@@ -833,7 +850,7 @@ def unwrap(text, ps=False, cwd='', more=False):
     no wrapper or cannot be read. more: a second reading that knows coproc NAME while, empty when none stands here; it has its own work bound,
     so what the first reading gives is never lost to it."""
     text = text or ''
-    wrapped, glued = WRAP.search(text), not ps and _GLUED.search(text)
+    wrapped, glued = WRAP.search(text) or _GATE.search(text), not ps and _GLUED.search(text)
     if not ('coproc' in text if more else wrapped or glued):
         return ''
     _left[0] = WORK

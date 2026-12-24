@@ -225,7 +225,7 @@ def test_gate_refuses_a_quoted_part_cmd_would_run(module_kit, tmp_path):   # 202
     esc = kitfn('crafty.lib.gate', 'cmd_escapes')
     alike = ('a && b; c', r'"D:\x y\mvnw.cmd" -k "p; q" > "D:\l.txt" 2>&1', "jest -t 'a b' | more", 'exit 0 #qa-seat', 'mvn t -Dtest=A#b && b', 'go test -run "^(A|B)$" ./... > "l"',
              """sh -c 'a "b"'""", 'a || b', 'a && b || c', 'jest "src/[[...slug]]/a.ts" 2>&1 && b', 'jest src/[[...slug]]/a.ts && b', '(a && b) > "l" 2>&1', 'a;', 'x -k "p; do y" && b')
-    alike += ('cd /d D:\\x && a', 'cd ui && a', 'cd D:/x && a', 'sh -c "cd /a; b" > l', 'a; exit $?', 'time /t & a', './x.sh; a')
+    alike += ('cd /d D:\\x && a', 'cd ui && a', 'cd D:/x && a', 'sh -c "cd /a; b" > l', 'a; exit $?', 'time /t & a', './x.sh; a', 'cd /D D:/x && a', '(cd ui && a) > "l" 2>&1', '(cd ui && a) | more', 'a 2>&1; b')
     assert not [c for c in alike if esc(c)]
     other = ('# build & echo H', '#x; echo H', 'echo $[ 5 & 3 ]', 'echo "$["2 & echo H "]"', '[[ b > a ]] && echo Y', '((5 > 3)) && echo Y', 'echo a ^& echo H', 'echo a ^> f',
              'git diff HEAD^ && b', 'echo a || echo b && echo c', 'echo a;echo b', ': a & echo H', ':; echo H', 'false && { echo a; echo H; }', 'while false; do a; b; done',
@@ -233,7 +233,8 @@ def test_gate_refuses_a_quoted_part_cmd_would_run(module_kit, tmp_path):   # 202
              "sh -c 'a; b'", r'sh -c "a \"b; c\" d"', r'find . -exec a {} \; -o b', """grep -E '^"(a|b)"' f""", r"a $'it\'s; b '", r"""a \$'b\' c '; d '""", 'a # b & c',
              'sh -c "$(a "b && c")"', '"`a "b & c "`"', '"${X:-"b; c"}"', 'a\nb', """a 'say "' && b""")
     other += ('function f { a; b; }', 'f ( ) { a; b; }', 'a.b() { a; b; }', '! [[ b > a ]] && c', '! ((5 > 3)) || c', 'time [[ b > a ]]', 'set -e; a; b', 'set -o pipefail; a | b', 'cd /c/x; a', 'cd "$T"; a')
-    other += ('a 2>/dev/null; b', 'a > "/tmp/l" 2>&1 && b', "a > 'my l' && b", "cd 'ui'; a", 'cd; a', 'CI=1 a | b', 'export CI=1; a', 'time a; b', '! a || b', 'exec a; b', '. ./e; a', 'mkdir -p x; a', 'git show HEAD^', "jest -t '^a'", 'a "$X" && b')
+    other += ('a 2>/dev/null; b', 'a > "/tmp/l" 2>&1 && b', "a > 'my l' && b", "cd 'ui'; a", 'cd; a', 'CI=1 a | b', 'export CI=1; a', 'time a; b', '! a || b', 'exec a; b', '. ./e; a', 'mkdir -p x; a', 'git show HEAD^', "jest -t '^a'", 'a "$X" && b',
+              '(cd D:/x && a); b', '(a; cd ui) && b', '((cd ui && a) || b) 2>&1; c', '(cd ui; a) || b', 'cd ui & a', 'echo a >& /dev/null; b')
     assert not [c for c in other if not esc(c)]
     assert kitfn('crafty.lib.gate', 'cmd_separators')('cd D:/x; echo "; cd E:/y"') == 'cd /d D:/x & echo "; cd E:/y"'
 
