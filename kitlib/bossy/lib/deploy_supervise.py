@@ -577,12 +577,12 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                      f"Deploy {h['target']} now with that decision (opsy, bossy E5){f', deploy merge -Commit ' + pn['commit'] if pn.get('commit') else ''}{', only the MRs it covers' if pn.get('pinned') else ''}; no ask.")
                 continue
             flag('ACT', f"DEPLOY ASK {a} merged, not deployed, window open{f' (new since hold ' + h['sid'] + ': ' + ', '.join(h['new']) + ')' if stt == 'ask' else ''}{ask_stale}",
-                 'python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE for this env; their yes: decide record -Gate deploy -Item <env> -Source askuser, its id to opsy; after the deploy: deploy record -Env <target> -Mrs <refs>, then deploy intest -Apply.')
+                 'python -X utf8 bossy.py deploy list -Env <env>: show it, ask the owner ONCE for this env; their yes to it: decide record -Gate deploy -Item <env> -Source askuser -Answer yes -List <id>, its id to opsy; after the deploy: deploy record -Env <target> -Mrs <refs>, then deploy intest -Apply.')
         for h in [h for h in holds.values() if h.get('state') == 'unclear']:
-            flag('ACT', f"DEPLOY CONFIRM {h['text']}", f"Neither a clear yes nor a no: ask the person ONCE 'Deploy {h['target']} now?', quoting it in \"..\" ('yes, deploy' always counts); record their words: decide record -Gate deploy -Item {h['target']}.")
+            flag('ACT', f"DEPLOY CONFIRM {h['text']}", f"Neither a clear yes nor a no: show deploy list -Env {h['target']}, ask the person ONCE 'Deploy {h['target']} now?', quoting it in \"..\" ('yes, deploy' always counts); record their words: decide record -Gate deploy -Item {h['target']}, a yes with -List <id>.")
         for h in [h for h in holds.values() if h.get('state') == 'met']:
             flag('ACT', f"DEPLOY ASK {h['target']}: {h['why']} (wait {h['sid']}), merged, not deployed",
-                 'python -X utf8 bossy.py deploy plan: show the batch, ask the owner ONCE for this env; their yes: decide record -Gate deploy -Item <env> -Source askuser, its id to opsy.')
+                 'python -X utf8 bossy.py deploy list -Env <env>: show it, ask the owner ONCE for this env; their yes to it: decide record -Gate deploy -Item <env> -Source askuser -Answer yes -List <id>, its id to opsy.')
         for d in [x for x in _ls((cache or {}).get('autoDue')) if isinstance(x, dict)]:
             lag = util.minutes_since(d.get('since'), now)
             if lag is None or lag < util.fparam('deploy.autoDueMinutes') or (holds.get(d.get('target')) or {}).get('state') not in (None, 'go', 'due'):
