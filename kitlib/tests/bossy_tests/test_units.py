@@ -551,6 +551,17 @@ def test_a_replaced_agent_is_refused_and_one_that_joined_again_is_not(desk, caps
     on('a')
     board.board('beat', session=tok6)
     assert work.row(tok6)['transcript'] == a and jsonio.read_json(f)['session'] == tok6
+    m = on('m')   # two rows in one transcript: the one it never left stays its own when the other goes to another agent
+    boss = join(capsys, type_='coordinator', agent='coordinator')[2]
+    tok7 = join(capsys, type_='kitty', agent='kitty-m', run='kitty-m')[2]
+    on('m', line(boss) + line(tok7))
+    util.update_entry(osp.join(d, f'{tok7}.json'), lambda x: {**x, 'status': 'left', 'takenOverBy': tok5})
+    assert me(m) == boss and not ctx_hook.replaced_line() and units.replaced() == ('', '')
+    util.update_entry(osp.join(d, f'{boss}.json'), lambda x: {**x, 'status': 'left'})
+    assert me(m) is None and tok5 in ctx_hook.replaced_line() and 'kitty-m.kit' in units.replaced()[0]
+    util.update_entry(osp.join(d, f'{tok5}.json'), lambda x: {**x, 'transcript': m, 'status': 'left'})   # its own later join took the row over: the old -Session is no proof
+    os.remove(ctx_hook.pointer(m, d))
+    assert units.replaced(tok7) == ('', '')
 
 
 def test_other_types_and_rows_without_a_unit_work_as_before(desk, capsys, monkeypatch):
