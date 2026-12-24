@@ -62,7 +62,7 @@ def test_write_safe_cut_at_every_point(tmp_path):
         assert jsonio.read_safe(f) == ({'v': 4}, 'ok')
         if rc == 0:
             break
-    assert rc == 0 and stop > 5 and seen == sorted(seen) and set(seen) == {2, 3}
+    assert rc == 0 and stop == 9 and seen == sorted(seen) and set(seen) == {2, 3}   # 4 flushes, 2 renames, 2 closes: a skipped flush is seen here
     env = {k: v for k, v in os.environ.items() if not k.startswith('GIT_CONFIG_')}   # the test runner turns git's flush off for its own repos
     ask = "import subprocess, sys; sys.path[:0] = [sys.argv[1]]; from _kit import paths; subprocess.run(['git', 'config', 'core.fsync'])"
     r = subprocess.run([sys.executable, '-c', ask, osp.join(KIT_DIR, 'kitlib')], capture_output=True, text=True, timeout=60, env=env, cwd=tmp_path)

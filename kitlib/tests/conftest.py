@@ -38,6 +38,7 @@ def pytest_configure(config):
         os.makedirs(osp.join(GIT_ENV['GIT_TEMPLATE_DIR'], d))
     open(osp.join(GIT_ENV['GIT_TEMPLATE_DIR'], 'info', 'exclude'), 'w').close()
     os.environ.update(GIT_ENV)
+    os.fsync = lambda fd: None   # as git's above: a test's files need no power-cut safety, each flush wrote 14 KB of NTFS log; a child flushes, a test of the flush counts the calls
     os.environ['GIT_CEILING_DIRECTORIES'] = os.pathsep.join(filter(None, [osp.abspath(config.getoption('basetemp', None) or tempfile.gettempdir()), config._kit_runtime,   # plain pytest too: a test's tmp dir never resolves to the kit's repo
                                                                           os.environ.get('GIT_CEILING_DIRECTORIES')]))
     if hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0):   # a test's children: a kit copy's path is new each run, its bytecode was never read again (4.8 GB of links and files a day in the shared folder); xdist's workers keep theirs
