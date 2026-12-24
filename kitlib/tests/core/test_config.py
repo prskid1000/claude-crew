@@ -223,7 +223,8 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
     assert log.mask('DB_PASSWORD=x psql -h h') == 'DB_PASSWORD=[redacted] psql -h h' and log.mask({'db_pwd': v, 'auth': v}) == {'db_pwd': '[redacted]', 'auth': '[redacted]'}
     assert log.mask(['tool', '--password', v, '-x', '--no-password', 'a']) == ['tool', '--password', '[redacted]', '-x', '--no-password', 'a']
     assert log.mask({'pass': v, 'pw': 'ok', 'x': ['--pass', v]}) == {'pass': '[redacted]', 'pw': 'ok', 'x': ['--pass', '[redacted]']}
-    assert not [x for x in ('password=>madeup', "'token'=>madeup", 'password' + ' ' * 9 + '=>madeup', 'password\n=>madeup', 'password=>=madeup', 'password=>~madeup', 'Cookie: a="madeup", b="madeup"') if 'madeup' in log.mask(x)]   # a plain word too
+    assert not [x for x in ('password=>madeup', "'token'=>madeup", 'password' + ' ' * 9 + '=>madeup', 'password\n=>madeup', 'password=>=madeup', 'password=>~madeup', 'password\n=>"a"madeup', "token \n=>'a'madeup", 'auth=>--password madeup', 'client_secret=>--password madeup',
+                         "curl -H Cookie:a=1 -u 'bob:madeup' h", "Cookie: a=1; client_secret='madeup'", "Cookie: a=1 mysql -p'madeup'", 'Cookie: a=1; passphrase="madeup"}', "login('bob', 'b1 client_secret=\"madeup\"')", 'Cookie: a="madeup", b="madeup"') if 'madeup' in log.mask(x)]   # a plain word too
     assert log.mask('{"Cookie":"sid=abc==","Host":"h1"}') == '{"Cookie":"[redacted]","Host":"h1"}'
     for each in (log.mask, log.redact):   # log lines, kept evidence
         assert [each(['--password', x + v])[1] for x in (';', '<', '\n')] == ['[redacted]'] * 3

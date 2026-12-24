@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L28-183 named · L186-207 mask, redact · L210-341 log lines"""
+Sections: L28-188 named · L191-212 mask, redact · L215-346 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -17,9 +17,9 @@ _MASKS.append((re.compile(rf"""((?:(?<![\w.])env{_GAP}set\b(?={_GAP}--?[a-z]|(?:
                           r"""(?>(?:\s+-(?:f(?:i(?:le?)?)?|k(?:ey?)?|from(?:[sf]\w*)?)(?:[ \t]+|:)(?:"(?:[a-z]:)?[^"\\:=]*"|'(?:[a-z]:)?[^':=]*'|(?:[a-z]:)?[\w./@~%<>\\][\w./@~%<>\\-]*)(?=[\s"'\\;|&)]|$))*))"""
                           r"""(?![^\S\n]*(?:$|(?!&[\w./\\])[;|&)](?![;|&)]*\s*-)|\n(?!\s*-))|\\{0,3}["']\s*(?:$|[;|&)}\]\n]|,\s*\\{0,3}["']\w+\\{0,3}["']\s*:))(\s+(?:--?val(?:ue)?[\s:=]+)?)?.+""", re.I | re.S),
                r'\g<1>\g<2>[redacted]', ['env']))   # crafty.py env set: only -File X, -Key X, -From... X stay; from any other word on all is hidden, however it is quoted
-_MASKS.append((re.compile(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)(?:[^"'\\\r\n]|(?<==)"[^"\\\r\n]{0,4000}"(?=[;,\s'\\)&]|$))+""", re.I), r'\g<1>[redacted]', ['cookie']))   # a cookie header, to its end
+_LATE = [(re.compile(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)(?:[^"'\\\r\n]|(?<==)"[^"\\\r\n]{0,4000}"(?=[;,\s'\\)&]|$))+""", re.I), r'\g<1>[redacted]', ['cookie'])]   # a cookie header, to its end; _LATE: after the names, whose words these rules hide
 _FIELD, _TYPE = r'(?:passw(?:or)?d|pwd|(?<![a-z])(?:pass|pw)(?![a-z]))', r'(?:fill|type|press_?sequentially|send_?keys|set_?value|insert_?text)'
-_MASKS.append((re.compile(rf"""(\b{_TYPE}\([^\n()]{{0,120}}?{_FIELD}[^\n(),]{{0,40}},\s{{0,8}}\\{{0,3}}["'`]|{_FIELD}[^\n()]{{0,40}}\){{1,2}}(?:\.(?:first|last|nth)\(\d{{0,3}}\))?\.{_TYPE}\(\s{{0,8}}\\{{0,3}}["'`]|"""
+_LATE.append((re.compile(rf"""(\b{_TYPE}\([^\n()]{{0,120}}?{_FIELD}[^\n(),]{{0,40}},\s{{0,8}}\\{{0,3}}["'`]|{_FIELD}[^\n()]{{0,40}}\){{1,2}}(?:\.(?:first|last|nth)\(\d{{0,3}}\))?\.{_TYPE}\(\s{{0,8}}\\{{0,3}}["'`]|"""
                     r"""\b(?:log_?in|sign_?in|authenticate)\([^\n()]{0,80}?["'`]\s{0,8},\s{0,8}\\{0,3}["'`](?![/.#])(?=[^"'`\\\s]{0,60}[\d!@#$%^&*]))[^"'`\\\n]+""", re.I), r'\g<1>[redacted]', ['pass', 'pw', 'login', 'log_in', 'signin', 'sign_in', 'authenticate']))   # fill('#password', 'X'), login('bob', 'X')
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
@@ -88,7 +88,7 @@ def _named(v):
             continue
         if ',' in sep and (not lead.startswith('-') or _SWITCH.match(lead) or re.match(r"""\\{0,3}["']-""", v[start:start + 6])):   # ["--password","X"]
             continue
-        if '=>' in sep and sep[-1:] in ' \t' and v[start:start + 1] not in tuple('"\'\\') and not _looks(v[start:start + 128].split(' ')[0], True):   # token => token.id
+        if '=>' in sep and v[start:start + 1] not in tuple('"\'\\') and not _looks(v[start:start + 128].split(' ')[0], sep[-1:] in ' \t'):   # token => token.id; auth=>--password X: the option is judged itself
             continue
         if sep and (word.lower() != 'auth' or '=' in sep or tail.lower().startswith('orization')):
             start = _SCHEME.match(v, start).end()
@@ -150,20 +150,25 @@ def _short(v):
     return ''.join(out) + v[at:] if out else v
 
 
-def _text(v, mail=True):
-    """A string through every rule; a rule runs only on a text with a word it needs (most lines have none: a fast search)."""
-    low = v.lower()
-    for rx, r, need in _MASKS:
+def _rules(rules, v, low, mail):
+    for rx, r, need in rules:
         if mail or 'redacted' in r:
-            for n in need:
+            for n in need:   # no any(): most lines have no word, a generator each doubled the time
                 if n in low:
                     v = rx.sub(r, v)
                     break
+    return v
+
+
+def _text(v, mail=True):
+    """A string through every rule; a rule runs only on a text with a word it needs (most lines have none: a fast search)."""
+    low = v.lower()
+    v = _rules(_MASKS, v, low, mail)
     for n in _HINTS:
         if n in low:
             v = _plain(_named(v))
             break
-    return _short(v) if '-p' in v or '-u' in v or 'curl' in low else v
+    return _rules(_LATE, _short(v) if '-p' in v or '-u' in v or 'curl' in low else v, low, mail)
 
 
 @functools.lru_cache(4096)
