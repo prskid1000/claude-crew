@@ -17,7 +17,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
   with its id (router R7), which runs these steps at once, end to end, no question back:
 
 1. `bossy.py deploy plan -Env <env> [-Decision <word>]`: every session's merged-not-deployed MRs for that env; `riding`
-   (text: `RIDING` lines): every MR between the deploy branch and the pin (first-parent log), tracked or UNTRACKED: report the untracked.
+   (text: `RIDING` lines): every MR between the deploy branch and the pin, tracked or UNTRACKED. A yes that named MRs covers only those:
+   a deploy that carries another is REFUSED with the full list; `board msg` it to the coordinator, who asks the person again.
 2. Deploy per the org's deploy rules. A deploy branch changes only through a deploy MR:
    - `deploy merge -Repo <checkout> -To <env> -Mr -Mrs <refs> -Decision <id>` pushes `<deploy.branchPrefix, deploy/><env>`
      (one per env, reused; a repo with two rows in one env, e.g. two UIs: `-To <row branch>`, pushes

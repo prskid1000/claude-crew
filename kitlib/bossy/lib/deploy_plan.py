@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-497 plan"""
+Sections: L18-526 plan"""
 import contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -53,27 +53,56 @@ def deploy_running(to):
     return any(run_alive(jsonio.read_json(f)) for f in run_files(to))
 
 
-def riding_mrs(repo, checkout, branch, pin, tracked, github=False, dep=None):
-    """[{mr, tracked, subject}] of every MR a deploy of <branch> up to <pin> carries (first-parent log origin/<branch>..<pin>), tracked or not
-    (opsy 2026-12-09: untracked MRs riding in a pinned merge were found only by git log); dep with paths: only commits touching them; None: the log failed."""
+def _picked_mr(checkout, text, mains, type_):
+    """The MR number a cherry-pick's source commit landed with ('' = no trailer, or unknown): the source's own message, else the main-line merge that brought it."""
+    src = re.findall(r'\(cherry picked from commit ([0-9a-f]{7,40})\)', text)[-1:]
+    for a in [('-1', src[0]), *(('--first-parent', '--ancestry-path', '--reverse', f'{src[0]}..origin/{b}') for b in mains)] if src else []:
+        first = util.git('log', '--format=%x1e%s%n%b', *a, cwd=checkout, timeout=60).out.split('\x1e')[1:2]   # param-ok: hang bound
+        subject, _, body = first[0].strip().partition('\n') if first else ('', '', '')
+        if n := host.mr_of_commit(subject, body, type_):
+            return n
+    return ''
+
+
+def riding_mrs(repo, checkout, branch, pin, tracked, github=False, dep=None, live='', loose=None):
+    """[{mr, tracked, subject, commit}] of every MR a deploy of <branch> up to <pin> carries (first-parent log from <live>, else origin/<branch>), tracked or not
+    (opsy 2026-12-09: untracked MRs riding in a pinned merge were found only by git log); dep with paths: only commits touching them; None: the log failed.
+    A merge that names no MR, or one of a main line or deploy branch, is opened up to the MRs it brings; a cherry-pick is the MR it was picked from. loose: takes the commits that name none."""
     from pokey.lib import deployed
-    pf = bool(dep and deployed.deploy_paths(dep))
-    fl = ['-m', '--name-only', '--format=%x1e%s%n%b%x1f'] if pf else ['--format=%x1e%s%n%b']   # -m --first-parent: a merge's files vs its main line
-    r = util.git('log', '--first-parent', *fl, f'origin/{branch}..{pin}', cwd=checkout, timeout=60)   # param-ok: hang bound
-    if r.code:
-        return None
+    pf, row = bool(dep and deployed.deploy_paths(dep)), config.repo_row(repo) or {}
+    fl = [*(['-m', '--name-only'] if pf else []), '--format=%x1e%s%n%b%x1f%H %P']   # -m --first-parent: a merge's files vs its main line
+    type_, base = 'github' if github else None, live or f'origin/{branch}'   # the host's own merge text (KA8-53d G1-06)
+    mains = _uniq([str(b) for b in (*_ls((dep or {}).get('from')), row.get('target')) if b])
+    lines = {*mains, *(str(d.get('branch')) for d in _ls(row.get('deploys')) if d.get('branch'))}
+    prefix = str((dep or {}).get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
     out = []
-    for c in (r.out or '').split('\x1e'):
-        c, _, files = c.partition('\x1f')
-        c = c.strip()
-        if pf and not deployed.deploy_touched(dep, [f.strip() for f in files.splitlines() if f.strip()]):
-            continue   # outside the deploy's paths: its job builds none of it
-        subject, _, body = c.partition('\n')
-        n = host.mr_of_commit(subject, body, 'github' if github else None)   # the host's own merge text (KA8-53d G1-06)
-        ref = f'{repo}!{n}' if n else ''
-        if ref and ref not in [x['mr'] for x in out]:
-            out.append({'mr': ref, 'tracked': ref in tracked, 'subject': c.split('\n')[0][:100]})
-    return out
+
+    def walk(*span):
+        r = util.git('log', '--first-parent', *fl, *span, cwd=checkout, timeout=60)   # param-ok: hang bound
+        if r.code:
+            return False
+        for c in (r.out or '').split('\x1e'):
+            c, _, rest = c.partition('\x1f')
+            c, (ids, _, files) = c.strip(), rest.partition('\n')
+            ids = ids.split()
+            if not (c or ids) or pf and not deployed.deploy_touched(dep, [f.strip() for f in files.splitlines() if f.strip()]):
+                continue   # outside the deploy's paths: its job builds none of it
+            subject, _, body = c.partition('\n')
+            n = host.mr_of_commit(subject, body, type_)
+            of = re.match(r"Merge (?:remote-tracking )?branch '(?:origin/)?([^']+)'|Merge pull request #\d+ from [^/\s]+/(\S+)", c)
+            of = (of[1] or of[2]) if of else ''
+            if len(ids) > 2 and (not n or of in lines or of.startswith(prefix)):
+                if not all(walk(p, f'^{ids[1]}', f'^{base}') for p in ids[2:]):
+                    return False
+                continue
+            n = n or _picked_mr(checkout, c, mains, type_)
+            ref = f'{repo}!{n}' if n else ''
+            if not ref and loose is not None:
+                loose.append(f"{(ids or [''])[0][:8]} {subject[:60]}")
+            if ref and ref not in [x['mr'] for x in out]:
+                out.append({'mr': ref, 'tracked': ref in tracked, 'subject': subject[:100], 'commit': (ids or [''])[0]})
+        return True
+    return out if walk(f'{base}..{pin}') else None
 
 
 def plan_riding(out_plan, repos, decision=''):

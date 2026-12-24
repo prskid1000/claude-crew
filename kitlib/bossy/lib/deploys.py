@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-283 helpers · L286-340 deploy · L343-501 run · L504-518 health · L521-623 restart · L626-648 moved"""
+Sections: L20-283 helpers · L286-340 deploy · L343-520 run · L523-537 health · L540-642 restart · L645-667 moved"""
 import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -387,12 +387,13 @@ def _claim_run(rf, d, me, decision=''):
                    f"the target's last deploy: {_hhmm_s(last) if last else 'it cannot say'}. Check it there; it went out: deploy record -Env {me['target']} -Mrs <refs>; "
                    f"it did not: {'a new word from a person' if was.get('word') not in ('', 'config') else f'delete {rf}'}")   # config: an auto target has no other word
     if not why and not by_merge(d):   # a no, a withdraw or another use while the target was asked
-        from bossy.lib.deploy_merge import carries_left_out, deploy_word, pin_refusal
+        from bossy.lib.deploy_merge import carries_left_out, carries_unnamed, deploy_word, pin_refusal
         word, rp = '' if me['word'] == 'config' else me['word'], config.repo_row(me['repo']) or {'name': me['repo']}
         if stops.stops() and rp.get('checkout') and util.git('fetch', '-q', 'origin', cwd=rp['checkout']).code:   # the tip compared below is the remote's, not the last fetched one
             why = NO_FETCH
         why = why or deploy_word(me['target'], decision, me['agent'] if decision else '', repo=me['repo'], started=True)[1] or pin_refusal(word, me['mrs'], envs=[me['target']])[1] or \
-            carries_left_out(word, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), fetch=str(d.get('branch') or ''))   # -Mrs names what it is for, the code says what ships
+            carries_left_out(word, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), fetch=str(d.get('branch') or '')) or \
+            carries_unnamed(decision, me['target'], rp, str(rp.get('checkout') or ''), lambda: str(deployed._head(rp, d) or ''), lambda: _live_or_say(rp, d), d, [str(d.get('branch') or '')])   # -Mrs names what it is for, the code says what ships
         if (tip := str(deployed._head(rp, d) or '')) and tip != me['commit'] and not why:   # that check fetched
             why = 'the deploy branch moved after the stop check, and a stop is open: run the same command again' if stops.stops() else ''
             me['commit'] = tip
@@ -413,22 +414,40 @@ def _claim_run(rf, d, me, decision=''):
 NO_FETCH = 'a stop is open and git fetch origin failed: what would ship is unknown; run it again'
 
 
-def _stopped_in(r, d):
-    """'' or why this row waits: its head holds a merged MR of stopped work that the target's last deploy did not."""
-    if not stops.stops():
-        return ''
-    from bossy.lib.deploy_merge import _rev, stopped_inside
+def _live(r, d, head):
+    """(the commit live on the target now ('' = unknown), its last deploy's time, the commit the target itself says it runs)."""
+    from bossy.lib.deploy_merge import _rev
     from pokey.lib import deployed
-    if r.get('checkout'):   # a deploy ships the remote's head, not the last fetched one
-        if util.git('fetch', '-q', 'origin', cwd=r['checkout']).code:
-            return NO_FETCH
     try:
         ld = deployed.run_deploy_kind(d, 'lastDeploy', {'repo': host.host_project(str(r.get('name')), raw=True), 'name': str(r.get('name'))})
     except Exception:
         ld = None
-    head, last = str(deployed._head(r, d) or ''), util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
-    ran = str(ld.get('commit') or '') if isinstance(ld, dict) else ''   # the commit the target says it runs; one this checkout lacks: nothing is known to be live
+    last = util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
+    ran = str(ld.get('commit') or '') if isinstance(ld, dict) else ''   # one this checkout lacks: nothing is known to be live
     live = _rev(r['checkout'], ran) if ran and head else util.git('rev-list', '-1', '--first-parent', f'--before={last.isoformat()}', head, cwd=r['checkout']).out.strip() if last and head else ''   # else a guess: what this branch held at the last deploy
+    return live, last, ran
+
+
+def _live_or_say(r, d):
+    """The commit live now; says so when it is a guess from the last deploy's time."""
+    from pokey.lib import deployed
+    live, last, ran = _live(r, d, str(deployed._head(r, d) or ''))
+    if live and not ran:
+        print(f"NOT CHECKED {r.get('name')} -> {d.get('target')}: the target does not say which commit it runs; {live[:8]} is taken from its last deploy ({last:%Y-%m-%d %H:%M}): a merge pushed late may be missing in the MR check")
+    return live
+
+
+def _stopped_in(r, d):
+    """'' or why this row waits: its head holds a merged MR of stopped work that the target's last deploy did not."""
+    if not stops.stops():
+        return ''
+    from bossy.lib.deploy_merge import stopped_inside
+    from pokey.lib import deployed
+    if r.get('checkout'):   # a deploy ships the remote's head, not the last fetched one
+        if util.git('fetch', '-q', 'origin', cwd=r['checkout']).code:
+            return NO_FETCH
+    head = str(deployed._head(r, d) or '')
+    live, last, ran = _live(r, d, head)
     why = stopped_inside(r.get('checkout') or '.', str(r.get('name')), head, live, since=last)
     if last and not ran and not why and stopped_inside(r.get('checkout') or '.', str(r.get('name')), head):   # passed by dates only: the target does not say which commit it runs
         print(f"NOT CHECKED {r.get('name')} -> {d.get('target')}: a stop is open; if the deploy branch was rebuilt, or a merge pushed late, since the last deploy ({last:%Y-%m-%d %H:%M}), stopped work may be in this deploy: compare by hand")

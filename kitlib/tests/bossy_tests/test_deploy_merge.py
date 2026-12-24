@@ -1,6 +1,8 @@
 """deploy merge (bossy/lib/deploy_merge.py): the MR title on every path; a resumed, resolved worktree opens its deploy MR. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-merge. Exit codes: pytest's (0 pass, 1 a test failed).
 Folder bossy_tests: a kitlib/tests/bossy folder shadows the skills/bossy package under --import-mode=importlib."""
 
+import os.path as osp
+
 import pytest
 
 from _kit.proc import ExeResult
@@ -271,6 +273,112 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0 and len(made) == 2   # a diverged context line: a clean pick still passes
     put('a.txt', 'l1\nl2\ncrit\nl4\nown\n', 'crit own'), g('push', '-q', 'origin', '-f', 'HEAD:crit')
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'does not apply cleanly' in capsys.readouterr().out and len(made) == 2
+
+
+@pytest.mark.real   # real git: what ships is read from the merge graph
+def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeypatch, capsys, origin_clone):
+    """A yes that named MRs (in the question, the answer or -Mrs) ships only those: merge, pick, tag and run stop and list every MR that would go out. A yes that names
+    none, a full deploy, the auto word and a record from before the rule cover all; a merge of a main line is opened up, a cherry-pick is the MR it came from."""
+    from types import SimpleNamespace as NS
+    from _kit import jsonio, paths
+    from bossy.lib import deploy_merge as dm, deploys
+    from bossy.lib.decide import decide
+    from helpers import git
+    from pokey.lib import deployed
+    _, co = origin_clone()
+    g = lambda *a: git(co, *a).stdout.strip()   # noqa: E731
+
+    def land(n):   # an MR as the host lands it: its squash commit, then a merge commit that names it
+        g('checkout', '-q', '-b', f'b{n}')
+        (co / f'f{n}.txt').write_text(f'{n}\n', encoding='utf-8')
+        g('add', '-A'), g('commit', '-q', '-m', f'fix: part {n}')
+        sq = g('rev-parse', 'HEAD')
+        g('checkout', '-q', 'work'), g('merge', '-q', '--no-ff', f'b{n}', '-m', f"Merge branch 'b{n}' into 'main'", '-m', f'fix: part {n}', '-m', f'See merge request g/svc!{n}')
+        g('push', '-q', 'origin', 'HEAD:main')
+        return sq
+    g('checkout', '-q', '-b', 'work')
+    (co / 'a.txt').write_text('a\n', encoding='utf-8')
+    g('add', '-A'), g('commit', '-q', '-m', 'base'), g('tag', 'v-base'), g('push', '-q', 'origin', 'HEAD:main', 'HEAD:prod', 'v-base')
+    base, six, five = g('rev-parse', 'HEAD'), land(6), land(5)
+    rows = [{'target': 'svc-prod', 'branch': 'prod'}, {'target': 'svc-tag', 'tag': 'v-{n}'}, {'target': 'svc-run', 'command': {'deploy': 'x'}}]
+    kit_conf({'repos': [{'name': 'svc', 'checkout': str(co), 'target': 'main', 'deploys': rows}]})
+
+    def word(q, ans='yes', env='svc-prod', **k):
+        assert decide('record', gate='deploy', item=env, question=q, answer=ans, source='chat', **k) == 0
+        return capsys.readouterr().out.split()[1]
+    rec = lambda i: osp.join(paths.kit_path('decisions', create=True), f'{i}.json')   # noqa: E731
+    named = lambda *a, **k: jsonio.read_json(rec(word(*a, **k))).get('named')   # noqa: E731
+    assert named('Deploy svc-prod now: svc!5?') == ['svc!5'] and named('Deploy svc-prod now?', 'yes, svc!5') == ['svc!5'] and named('Deploy svc-prod now?', mrs=['svc!5']) == ['svc!5']
+    assert named('Deploy svc-prod: svc!5, svc!6?', 'yes, only svc!5') == ['svc!5'] and named('Deploy svc-prod: svc!5, svc!6?') == ['svc!5', 'svc!6']
+    assert not named('Deploy svc-prod now?') and not named('Deploy svc-prod now: svc!5?', 'yes, full deploy')
+    from crafty.lib import process_gates
+    assert process_gates.named_mrs({'answer': 'yes but not svc!6', 'question': 'Deploy svc-prod: svc!5, svc!6?'}) == ['svc!5']
+    asked = dict(id='dec-ask', kind='decision', status='pending', gate='deploy', item='svc-prod', question='Today: svc!7 waits. Deploy svc-prod now: svc!5?', ask='Deploy svc-prod now: svc!5?')
+    jsonio.write_state(rec('dec-ask'), asked, 2)
+    assert decide('answer', id_='dec-ask', answer='yes') == 0 and jsonio.read_json(rec('dec-ask'))['named'] == ['svc!5']
+
+    monkeypatch.setattr(dm, '_host_ha', lambda repo, rc: {'repo': 'g/svc', 'type': 'gitlab'})
+    monkeypatch.setattr(dm.khost, 'host_type', lambda *a, **k: 'gitlab')
+    monkeypatch.setattr(deploys.host, 'host_project', lambda r, raw=False: f'g/{r}')
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config (deploy)', ''))
+    reached = []
+    monkeypatch.setattr(dm, '_branch', lambda c: reached.append(c) or 0)
+
+    def merge(did, **k):
+        reached.clear(), capsys.readouterr()
+        return dm.deploy_merge(repo=str(co), to='svc-prod', decision=did, **k), len(reached), capsys.readouterr().out
+    one = word('Deploy svc-prod now: svc!5?')
+    code, n, out = merge(one, mrs=['svc!5'])
+    assert (code, n) == (1, 0) and 'also carries svc!6 (' in out and 'All that would go out: svc!5, svc!6.' in out, out
+    old = word('Deploy svc-prod now: svc!5?')   # recorded before the rule: no names kept, read as it was
+    jsonio.write_state(rec(old), {k: v for k, v in jsonio.read_json(rec(old)).items() if k != 'named'}, 2)
+    for did in (word('Deploy svc-prod now?'), word('Deploy svc-prod now: svc!5, svc!6?'), old, ''):
+        got = merge(did)
+        assert got[:2] == (0, 1), (did, got)
+    assert merge(word('Deploy svc-prod now: svc!6?'), commit=g('rev-parse', 'origin/main^1'))[:2] == (0, 1)   # a commit without the unnamed one
+
+    # right before the merge: the deploy MR's head (main merged into the deploy branch, no MR named) is opened up; svc!7 joined since
+    seven = land(7)
+    g('checkout', '-q', '-b', 'dep', 'origin/prod'), g('merge', '-q', '--no-ff', 'origin/main', '-m', 'chore(deploy): merge main into prod')
+    both = word('Deploy svc-prod now: svc!5, svc!6?')
+    ctx = _ctx(repo=str(co), rc=deploys.config.repo_row('svc'), dep=rows[0], to='prod', env_name='svc-prod', decision=both)
+    assert 'also carries svc!7 (' in dm._late_no(ctx, g('rev-parse', 'HEAD'))
+    assert not dm._late_no({**ctx, 'decision': word('Deploy svc-prod now: svc!5, svc!6, svc!7?')}, g('rev-parse', 'HEAD'))
+
+    # pick: only the named MR; a pick MR that also holds another MR's commit stops too
+    assert dm.deploy_pick(repo=str(co), to='svc-prod', mrs=['svc!5', 'svc!7'], decision=one) == 1 and 'also carries svc!7.' in capsys.readouterr().out
+    g('checkout', '-q', '-b', 'pick', 'origin/prod'), g('cherry-pick', '-x', five)
+    at = lambda mr='svc!50': dm.carries_unnamed(one, 'svc-prod', ctx['rc'], str(co), g('rev-parse', 'HEAD'), 'origin/prod', rows[0], (), mr)   # noqa: E731
+    assert at() == ''
+    g('cherry-pick', '-x', seven)
+    assert 'also carries svc!7 (' in at() and at('svc!5') == ''   # the last: the yes named the pick MR itself
+
+    # live already as a cherry-pick: no news
+    g('checkout', '-q', '-b', 'crit', 'origin/prod'), g('cherry-pick', '-x', six), g('cherry-pick', '-x', seven), g('push', '-q', 'origin', 'HEAD:prod')
+    assert merge(one)[:2] == (0, 1)
+
+    # tag: from the last pushed tag; run: from the commit the target runs, unknown = no start
+    tag = lambda did, push: (dm.deploy_merge(repo=str(co), to='svc-tag', decision=did, push=push), capsys.readouterr().out)   # noqa: E731
+    for push in (False, True):
+        code, out = tag(word('Deploy svc-tag now: svc!5?', env='svc-tag'), push)
+        assert code == 1 and 'All that would go out: svc!7, svc!5, svc!6.' in out, out
+    code, out = tag(word('Deploy svc-tag now?', env='svc-tag'), True)
+    assert code == 0 and 'pushed v-' in out, out
+    runs, last = [], {}
+    monkeypatch.setattr(deployed, 'run_deploy_kind', lambda d, verb, a=None: last.get('v') if verb == 'lastDeploy' else None)
+    monkeypatch.setattr(deployed, 'cmd_deploy', lambda a: runs.append(1) or {'id': 'r1'})
+    monkeypatch.setattr(deploys.adapters, 'has_cap', lambda *a: False)
+    monkeypatch.setattr(deployed, 'deploy_kind', lambda d: 'probe')
+    monkeypatch.setattr(deployed, '_head', lambda r, d: g('rev-parse', 'origin/main'))
+    monkeypatch.setattr(deploys.util, 'kit_cmd', lambda *a, **k: NS(out='WORD dec-x (deploy svc-run): "yes"', code=0))
+    at_, one_run = '2026-12-24T10:00:00Z', 'Deploy svc-run now: svc!5?'
+    for says, q, want, text in ((None, one_run, 1, 'what is live now cannot be read'), ({'at': at_, 'commit': base}, one_run, 1, 'also carries svc!7 ('),
+                                ({'at': at_, 'commit': g('rev-parse', 'origin/main^1^1')}, 'Deploy svc-run now: svc!5, svc!7?', 0, 'DEPLOY svc'), (None, 'Deploy svc-run now?', 0, 'DEPLOY svc')):
+        last['v'] = says
+        runs.clear()
+        code = deploys.deploy_run('svc-run', 'svc', [], word(q, env='svc-run'), 'opsy-1')
+        out = capsys.readouterr().out
+        assert (code, len(runs)) == (want, 1 - want) and text in out, (q, says, out)
 
 
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):

@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-382 answer · L385-408 wait · L411-604 record · L607-768 check ·
-  L771-826 verb"""
+Sections: L22-140 helpers · L143-231 ask · L234-312 list · L315-391 answer · L394-417 wait · L420-614 record · L617-778 check ·
+  L781-836 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -86,6 +86,14 @@ def _pub(t, named, no_publish, link):
 
 LIST_MAX = 20   # decide list: answered decisions shown (newest); the rest is one count line
 ROW_MAX = 240   # decide list: chars of a row's question / answer / rationale; decide show <id> prints it whole (2.5k-char rows: 6k-token lists, usage -Context 12-21)
+
+
+def _name_mrs(o):
+    """The MRs a deploy answer names, kept on its record: a deploy that carries another one stops (deploy_merge.carries_unnamed)."""
+    from crafty.lib import process_gates
+    o.pop('named', None)
+    if (o.get('gate') or 'deploy') == 'deploy' and o.get('kind') != 'envfix' and (names := process_gates.named_mrs(o)):   # an ask stored with no gate may serve as a deploy word
+        o['named'] = names
 
 
 def _text(x):
@@ -326,6 +334,7 @@ def _answer(d, a, crew):
         o['rationale'] = a['rationale']
     if a['sup_ids']:
         o['supersedes'] = a['sup_ids']
+    _name_mrs(o)
     _save(d, o)
     rn = a['rationale']
     _note(o.get('contracts'), f"DECISION {i} ANSWERED by {by}: {ans}{f' (Rationale: {rn})' if rn else ''}")
@@ -561,6 +570,7 @@ def _record(d, a, crew):
          'question': q, 'options': [], 'blocking': False, 'contracts': a['contracts'], 'status': 'answered', 'at': now, 'task': task,
          'mrs': [util.mr_ref(m) for m in config.split_list(a['mrs'])], 'answer': ans, 'by': by, 'source': src, 'answeredAt': now,
          'supersedes': a['sup_ids'], 'commit': a['commit']}
+    _name_mrs(o)
     _save(d, o)
     if task:
         _track_decision(task, o['id'])
