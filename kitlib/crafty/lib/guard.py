@@ -9,7 +9,7 @@ import os.path as osp
 from _kit import cli, config, host, paths, proc
 from _kit.config import uniq as _uniq
 from _kit.fmt import text_of as _s
-from _kit.log import write_log
+from _kit.log import mask, write_log
 
 K = osp.dirname(osp.dirname(osp.abspath(__file__)))   # skills/crafty ($PSScriptRoot)
 _KIT_CMD = {'dev': 'kitlib/crafty/crafty.py', 'devtools': 'kitlib/crafty/devtools.py', 'orch': 'kitlib/bossy/bossy.py',
@@ -518,7 +518,7 @@ def deny_hook(h, tool, why, raw):
     """A deny of any kit guard rule (this guard, bossy guard-sendmessage): logged, counted (guard_client.repeat_why), the hook JSON."""
     from crafty import guard_client as gc
     if h.get('session_id'):   # test runs must not raise a guard WATCH
-        one = re.sub(r'[\r\n\t]+', ' // ', raw)
+        one = re.sub(r'[\r\n\t]+', ' // ', mask(raw))   # masked before the cut: it may take a value's name away
         if len(one) > 2000:
             one = one[:1000] + ' /*...*/ ' + one[-1000:]
         write_log('guard', 'deny', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'agentType': _s(h.get('agent_type')), 'tool': tool, 'why': why, 'cmd': one})

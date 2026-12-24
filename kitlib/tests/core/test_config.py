@@ -213,10 +213,23 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'db_password: ~', '{"newPassword":"~"}', r'{\"db_password\": \"~ b\"}', 'clientSecret: ~', 'password=[redacted] DB_PASSWORD=~', 'tool --auth ~', '_auth=~', 'API_TOKENS: ~', 'credentials=~', 'auth_check: PGPASSWORD=~', 'tool -u bob@x.com:~ x', 'tool -u bob+x:~', 'tool -u "$U":~', 'tool -u bob:/~', 'docker exec app tool -u bob:~ h', 'docker compose exec -T tool -u bob:~ h', 'tool -u bob://~ h',
                  'mysql -uroot -p/~', 'mysql -e "' + 'x' * 2100 + '" -p~', 'tool --password -~', 'tool --password ./~', 'tool --password            ~', 'x //bob:~@h/x',
                  'https://bob:p@~@h/x', 'crafty.py env set -File .env -Key COLOR -Value ~', 'crafty.py env set -Value "a ~" -Key COLOR', 'crafty.py env set -Key COLOR -v:~', 'env set -Key COLOR "-Value:~"', "env set -Key COLOR '-Value' ~", 'env set -Key COLOR -Value a\\;~',
-                 'crafty.py env set -Key COLOR -Value a ~ -File .env', r'{\"command\": \"env set -Key COLOR -Value \\\"a ~\\\"\"}', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"'):
+                 'crafty.py env set -Key COLOR -Value a ~ -File .env', r'{\"command\": \"env set -Key COLOR -Value \\\"a ~\\\"\"}', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"', 'tool -uubuntu:~ h',
+                 'mysql -port-~', 'curl -H "Cookie: sid=1; b=~" h', '{"Cookie":"sid=~"}', 'Set-Cookie: a=~; Path=/', 'git push x; curl -u bob:~ h', 'curl https://git.h/sort -u bob:~',
+                 "login('bob', '~')", "fill('#password', '~')", "type(page, 'password', '~')",
+                 "page.locator('#password').fill('~')", r'fill(\"#pw\", \"~\")', "fill('input[name=\"password\"]', '~')", 'By.id("password")).sendKeys("~")', "locator('#password').nth(0).fill('~')", 'Cookie: a=1; b="~"',
+                 "curl -G -d 'sort asc' -u bob:~ h", 'git push -u bob:~', 'sort <(curl -u bob:~ h)', "curl -H 'X: git push now' -u bob:~ h", 'env set COLOR -Val ~', 'env set A \\\n -Value ~', 'env set A \\\r\n -Value ~'):
         said = log.mask(form.replace('~', v))
         assert v not in said and '[redacted]' in said, form
     assert log.mask('DB_PASSWORD=x psql -h h') == 'DB_PASSWORD=[redacted] psql -h h' and log.mask({'db_pwd': v, 'auth': v}) == {'db_pwd': '[redacted]', 'auth': '[redacted]'}
+    assert log.mask(['tool', '--password', v, '-x', '--no-password', 'a']) == ['tool', '--password', '[redacted]', '-x', '--no-password', 'a']
+    assert not [x for x in ('password=>madeup', "'token'=>madeup", 'password' + ' ' * 9 + '=>madeup', 'password\n=>madeup', 'password=>=madeup', 'password=>~madeup', 'password\n=>"a"madeup', "token \n=>'a'madeup", 'auth=>--password madeup', 'client_secret=>--password madeup', '{"client_secret":"use madeup then crafty.py env set -Key A -Value x"}', "DB_PASSWORD='use madeup then env set -Key A -Value x'", 'curl -u "bob:use madeup then env set -Key A -Value x" h',
+                         'tool --token "use madeup then env set -Key A -Value x"', "PRIVATE_KEY='a\nmadeup\nenv set -Key A -Value x'", 'set PASS=root&&mysql -uroot -pmadeup db', '["--password","mysql"] -pmadeup', 'curl -u localhost:71935madeup h', 'curl -ubud:/madeup h', "rg 'password => ' a; DB_PASSWORD='madeup' x", "curl -u 'bob:madeup' h | rg 'auth=>' a",
+                         "curl -H Cookie:a=1 -u 'bob:madeup' h", "Cookie: a=1; client_secret='madeup'", "Cookie: a=1 mysql -p'madeup'", 'Cookie: a=1; passphrase="madeup"}', "login('bob', 'b1 client_secret=\"madeup\"')", 'Cookie: a="madeup", b="madeup"') if 'madeup' in log.mask(x)]   # a plain word too
+    assert log.mask('{"Cookie":"sid=abc==","Host":"h1"}') == '{"Cookie":"[redacted]","Host":"h1"}'
+    for each in (log.mask, log.redact):   # log lines, kept evidence
+        assert [each(['--password', x + v])[1] for x in (';', '<', '\n')] == ['[redacted]'] * 3
+        assert each(['--password', v, '--auth', 'basic', '-token', 'true']) == ['--password', '[redacted]', '--auth', 'basic', '-token', 'true']
+        assert each(['crafty.py', 'env', 'set', '-Key', 'C', '-Value', v])[-1] == '[redacted]'
     assert log.mask({'key': f'tool --password {v} --run'}) == {'key': 'tool --password [redacted] --run'}
     for given in (['-Value', v], ['-Value', 'a', v], ['-v:' + v], ['-Value', '-' + v], ['-Value', '-f=' + v], ['-Value', '--file', v], ['-Value', '-k:a\n' + v], [v], ['-Vlaue=' + v], ['-Value', '-key', v], ['-Value', '-key:' + v], ['-Key', 'COLOR=' + v], ['-Key:COLOR=' + v], ['-Key', 'COLOR:' + v]):   # the calls line of the verb itself
         said = cli.call_args(cli.safe_tokens(private_files.env_, ['set', '-Key', 'COLOR', *given, '-File', '.env']))
@@ -236,14 +249,16 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'tool -u redis://localhost:6379/0', 'tool -u https://h/x', 'token_sha=7d3ff5b', 'secret_findings: 3', 'tool --token\nnext line', 'tokenizer=cl100k', 'secrets: see the vault', '--auth basic', '"cache_read_input_tokens": 1200', 'author: Bob', 'auth check',
                  'auth: ok', 'gh auth status', 'tests/test_secret.py::test_token PASSED', 'test_db_password: PASSED', 'TestSecret::test_x', 'lib/secret_store.py:12: x',
                  'sha 7d3ff5bdd0aa11bb22cc33dd44ee55ff66778899', 'OLDPWD=/d/x', 'SECRET_FILE=/run/x', 'docker run --name mysql -p 3306:3306 -u 10:10 x',
-                 'mkdir -p a/b', 'python -u D:/x/y.py', 'date -u +%H:%M:%S', 'http://localhost:3000/@scope/pkg'):
+                 'mkdir -p a/b', 'python -u D:/x/y.py', 'git -C D:/x push -u origin a:b', 'tool -menu a:b', '["password","email"]', '["--password","--run"]', 'the cookie: see the header', 'mysql -port 3307 x', 'date -u +%H:%M:%S', 'http://localhost:3000/@scope/pkg',
+                 "fill('#user', 'bob')", "login('bob', '/home2')", "login('bob', 'step 2')","type(page, 'name', 'bob')", "locator('#password').click()",
+                 'With the env set, run docker compose -f x.yml up and check the page', 'env set in .env, then pytest -k smoke passes', 'crafty env files: use cp -f a b, then the rest'):
         assert log.mask(same) == same
 
 
 def test_mask_time_grows_with_the_length_only():
     import time
     t = time.perf_counter()
-    for part in ('a', 'tokens=1,,,,,,x', 'tokens:', 'auth_x:', 'token_url=', 'OLDPWD=', 'token', 'a-', 'mysql -px ', '://a:', "--token '", 'env set ', 'env set -k a\n'):
+    for part in ('a', 'tokens=1,,,,,,x', 'tokens:', 'auth_x:', 'token_url=', 'OLDPWD=', 'token', 'a-', 'mysql -px ', '://a:', "--token '", 'env set ', 'env set -k a\n', "fill('#pw", "login('a', "):
         log.mask(part * (32000 // len(part)) + '@')
     assert time.perf_counter() - t < 2   # 'a' alone took over 2 s when a rule tried every start
 
@@ -257,6 +272,14 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     for given in (['-Value', '-made-up'], ['-Value=made-up'], ['--Value=made-up'], ['-Value', '-made-up\n'], ['made-up'], ['-Vlaue=made-up']):
         assert cli.run_verb('crafty.py', 'env', private_files.env_, ['set', *given, '-Key', 'COLOR']) == 2
     assert 'made-up' not in json.dumps(list(log.read_log(['calls'])))   # nor in the error of a refused call
+    from crafty import guard_client as gc
+    from crafty.lib import guard
+    guard.deny_hook({'session_id': 's-2'}, 'Bash', 'no', 'x ' * 900 + '-Password "' + 'a ' * 700 + 'made-up" y')   # the log keeps both ends: the cut takes the name away
+    for k, x in {'HOOK': {'session_id': 's-2', 'tool_input': {'command': 'tool --password made-up'}}, '_exit': lambda *a: None, 'KIT': str(kit_env)}.items():
+        monkeypatch.setattr(gc, k, x)
+    gc.deny('no')
+    denied = [r['cmd'] for r in log.read_log(['guard'])]
+    assert len(denied) == 2 and all('[redacted]' in r and 'made-up' not in r for r in denied), denied
     kept = {'password': '', 'n': 7, 'to': 'a@example.com'}   # evidence stays readable
     assert log.redact([{**kept, 'token': 's3cret'}]) == [{**kept, 'token': '[redacted]'}]
     import threading

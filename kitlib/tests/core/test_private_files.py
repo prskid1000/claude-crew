@@ -3,6 +3,7 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area private-files. Exit codes
 import io
 import json
 import os
+import sys
 
 import pytest
 
@@ -167,8 +168,17 @@ def test_a_guard_crash_line_masks_a_bare_token(monkeypatch):
     monkeypatch.setattr(guard_client, '_dying', False)
     monkeypatch.setattr(guard_client, 'log_line', lambda rec: said.append(str(rec)))
     monkeypatch.setattr(guard_client, '_exit', lambda code, out='', err='': said.append(err))
+    for text in (f'boom {token}', 'MYSQL_PWD=made-up7 mysql', 'mysql -uroot -pmade-up7 x', 'https://bob:made-up7@h/x', 'password made-up7', 'Cookie: a=1; b=made-up7'):
+        said.clear()
+        monkeypatch.setattr(guard_client, '_dying', False)
+        guard_client.crashed(1, text)
+        assert len(said) >= 2 and all('[redacted]' in x and token not in x and 'made-up7' not in x for x in said[:2]), text
+    monkeypatch.setitem(sys.modules, '_kit.log', None)   # the mask does not load (a broken paths map): the bare token is hidden still
+    monkeypatch.delattr('_kit.log', raising=False)
+    said.clear()
+    monkeypatch.setattr(guard_client, '_dying', False)
     guard_client.crashed(1, f'boom {token}')
-    assert len(said) >= 2 and all('[redacted]' in x and token not in x for x in said[:2])
+    assert len(said) >= 2 and all(token not in x for x in said[:2])
 
 
 def test_no_other_agent_starts_a_reader(monkeypatch, tmp_path):
