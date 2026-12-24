@@ -622,6 +622,14 @@ def _git_src(tmp_path):
     return src, g, g(src, 'write-tree')
 
 
+@pytest.mark.real   # real git
+def test_a_test_repo_holds_no_hook_samples(tmp_path):   # the test process's own git and a child's (clean_env)
+    git(tmp_path, 'init', '-q', 'own')
+    subprocess.run(['git', 'init', '-q', str(tmp_path / 'child')], env=clean_env(str(tmp_path / 'home')), check=True)
+    for d in ('own', 'child'):
+        assert not os.listdir(tmp_path / d / '.git' / 'hooks') and (tmp_path / d / '.git' / 'info' / 'exclude').is_file()
+
+
 @pytest.mark.smoke
 @pytest.mark.real   # real git
 def test_slot_git_resets_a_dirty_checkout_to_the_next_tree(tmp_path):   # a 12 MB git kit copy per test, 10.7 MB per worktree add

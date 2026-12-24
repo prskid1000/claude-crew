@@ -33,6 +33,10 @@ def pytest_configure(config):
     # flow parses read the source kit's cache, never write one: a git test kit is "live" and wrote 13 MB per run (kitbag_flow page_data)
     os.environ.setdefault('KIT_FLOW_CACHE_RO', paths.kit_path('kit-flow-cache', kit=paths.main_clone(SRC)))
     config._kit_runtime = os.environ['CLAUDE_RUNTIME'] = tempfile.mkdtemp(prefix='kit-tests-rt-')
+    GIT_ENV['GIT_TEMPLATE_DIR'] = osp.join(config._kit_runtime, 'git-template')   # a test repo gets an empty hooks/ and info/exclude, not git's hook samples (15% of the files the git-heavy tests made)
+    for d in ('hooks', 'info'):
+        os.makedirs(osp.join(GIT_ENV['GIT_TEMPLATE_DIR'], d))
+    open(osp.join(GIT_ENV['GIT_TEMPLATE_DIR'], 'info', 'exclude'), 'w').close()
     os.environ.update(GIT_ENV)
     if hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0):   # a test's children: a kit copy's path is new each run, its bytecode was never read again (4.8 GB of links and files a day in the shared folder); xdist's workers keep theirs
         os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
