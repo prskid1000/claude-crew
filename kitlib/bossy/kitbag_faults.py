@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-314 faults · L316-439 popups
+Sections: L16-322 faults · L324-447 popups
 Exit codes: 0 ok · 1 faults next: an open item · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -21,7 +21,7 @@ FAULT_DATA = r"^(KeyError: |json\.decoder\.JSONDecodeError: Expecting value|Inde
 PY_CALL = r'(?<!\.)\bpy(thon[\d.]*)?(\.exe)?'   # a python call; a .py path before it runs nothing
 FAULT_OWN_PY = PY_CALL + r'\s+(?:-X\s+\S+\s+|-I\s+)*(?!-)(?!\S*\b(crafty|bossy|pokey|envy|phoney|reversy|devtools|kitbag\w*|browser|video|kit_tests)\.py)\S+\.py\b'   # the caller's own script file
 FAULT_OWN_PY += r'|\b(?P<pyv>\w+)=(?!\S*\b(crafty|bossy|pokey|envy|phoney|reversy|devtools|kitbag\w*|browser|video|kit_tests)\.py)\S+\.py\b[\s\S]*' + PY_CALL + r'\s+(-X\s+\S+\s+)?"?\$\{?(?P=pyv)\b'   # S=<own>.py; python $S (faults 2026-12-10)
-FAULT_LIVE = r'sys\.stdin|\bfrom\s+(?!(' + '|'.join(sorted(sys.stdlib_module_names)) + r'|kitbag\w*)\s)\w+\s+import\s+\*|(?:^|[;\n"]\s*)import\s+(?:\w+\s*,\s*)*(?P<hm>(?!(?:' + '|'.join(sorted(sys.stdlib_module_names)) + r'|kitbag\w*|crafty|bossy|pokey|envy|phoney|reversy|devtools|_kit|yaml|toml|numpy|pandas|openpyxl)\b)\w+)\b[\s\S]*\b(?P=hm)\.\w+\(|\|\s*py(thon[\d.]*)?(\.exe)?\s|\bpokey\.py\s+api\b[^\n]*\s-Save\s+(?P<sv>[\w.-]+)[^\n]*?[;&|]\s*[^\n]*\s-c\s[^\n]*\b(?P=sv)\.json\b|\burlopen\(|^(?![\s\S]*(?:\bkitlib\b|' + FAULT_KIT + r'))[\s\S]*?' + PY_CALL + r'\s+(?:-X\s+\S+\s+|-I\s+)*(?:-c\s+(?P<tq>["\'])(?:(?!(?P=tq))[\s\S])*?|-\s+<<-?\s*["\']?(?P<hd>\w+)["\']?\s(?:(?!\s(?P=hd)\b)[\s\S])*?)\.claude[\\/]+projects\b[^\'"\s]*\.jsonl\b|' + FAULT_OWN_PY   # piped JSON, inline python (-c, a heredoc) reading session transcripts with no kit code in the call, an own helper's call (import h; h.call; requests too), a -Save file the same call writes, a stdlib HTTP read (faults 2026-12-21: json.load(urlopen(u))), or the caller's own script file
+FAULT_LIVE = r'sys\.stdin|\bfrom\s+(?!(' + '|'.join(sorted(sys.stdlib_module_names)) + r'|kitbag\w*)\s)\w+\s+import\s+\*|(?:^|[;\n"]\s*)import\s+(?:\w+\s*,\s*)*(?P<hm>(?!(?:' + '|'.join(sorted(sys.stdlib_module_names)) + r'|kitbag\w*|crafty|bossy|pokey|envy|phoney|reversy|devtools|_kit|yaml|toml|numpy|pandas|openpyxl)\b)\w+)\b[\s\S]*\b(?P=hm)\.\w+\(|\|\s*py(thon[\d.]*)?(\.exe)?\s|\bpokey\.py\s+api\b[^\n]*\s-Save\s+(?P<sv>[\w.-]+)[^\n]*?[;&|]\s*[^\n]*\s-c\s[^\n]*\b(?P=sv)\.json\b|\burlopen\(|^(?![\s\S]*(?:\bkitlib\b|\bkit_tests\.py\b|\s-m\s+(?:_kit|bossy|crafty|pokey|envy|phoney|reversy|pytest)\b|\b(?:import|from)\s+(?:[\w.]+\s*,\s*)*(?:_kit|crafty|bossy|pokey|envy|phoney|reversy|devtools|kitbag\w*)\b|' + FAULT_KIT + r'))[\s\S]*?' + PY_CALL + r'\s+(?:-X\s+\S+\s+|-I\s+)*(?:-c\s+(?P<tq>["\'])(?:(?!(?P=tq))[\s\S])*?|-\s+<<-?\s*["\']?(?P<hd>\w+)["\']?\s(?:(?!\s(?P=hd)\b)[\s\S])*?)\.claude[\\/]+projects\b[^\'"\s]*\.jsonl\b|' + FAULT_OWN_PY   # piped JSON, inline python (-c, a heredoc) reading session transcripts with no kit code in the call, an own helper's call (import h; h.call; requests too), a -Save file the same call writes, a stdlib HTTP read (faults 2026-12-21: json.load(urlopen(u))), or the caller's own script file
 FAULT_SHAPE = FAULT_GUARD + ('python -c json.load(open(<one literal file, sys.argv[n] naming one or a $X the call sets, the one file a literal glob finds, or sorted(glob)[-1]>)): its reads run on the real file first ([k], [n], .get, .items, for loops, comprehensions, next(<generator>), any() / all(), the if tests '
                              'the data decides); the first one Python would refuse (a key one item lacks, .get on a string, a loop over null) is denied with the line and '
                              'the value\'s shape; files up to 4 MB are walked; a key the file lacks at any depth or a second document: noted; '
@@ -82,15 +82,23 @@ def fault_line(text):
         return next((x for x in reversed(ls) if re.match(r'[\w.]+(Error|Exception|Exit)\b', x)), ls[-1])
     return next((x for x in ls if FAULT_ERR.search(x) and not re.match(r'(File "|at |\+ |\||- )', x)), '')   # '- ' / '|': lesson and table lines a kit verb prints
 
-def fault_class(cmd, text):
-    """(class, prevention, since) of one failed command."""
+FAULT_FRAME = re.compile(r'^\s*File "([^"\n]+)", line \d+', re.M)
+def fault_kit(text):
+    """True when the last traceback's deepest frame outside python's own library is kit code: a kit crash, whatever the call ran beside it."""
+    kit = re.compile(r'(?:^|[\\/])kitlib[\\/]')
+    fs = [f for f in FAULT_FRAME.findall(str(text).rpartition('Traceback (most recent call last)')[2]) if kit.search(f) or not re.search(r'(?i)^<frozen|[\\/]lib[\\/]', f)]
+    return bool(fs) and bool(kit.search(fs[-1]))
+
+def fault_class(cmd, text, kit=False):
+    """(class, prevention, since) of one failed command; a kit crash (kit, or its traceback says so) never gets an accepted class."""
     for m in re.finditer(r'[^\s\'";|&]+\.ps1\b', cmd or ''):   # ref-ok: an agent's own old script in a past command
         p = re.sub(r'^/([A-Za-z])/', r'\1:/', m.group(0).replace('\\', '/'))
         if '/work/agents/' in p and osp.isfile(p) and ps_case(read(p)):
             return FAULT_CLASSES[0][0], FAULT_CLASSES[0][3], FAULT_CLASSES[0][4]
     text = ANSI.sub('', text)
+    kit = kit or fault_kit(text)
     for cls, orx, crx, prev, since in FAULT_CLASSES[1:]:
-        if re.search(orx, text, re.M) and (not crx or re.search(crx, cmd or '')):
+        if re.search(orx, text, re.M) and (not crx or re.search(crx, cmd or '')) and not (kit and prev.startswith('accepted')):
             return cls, prev, since
     return 'exit', '', ''
 
@@ -152,7 +160,7 @@ def fault_scan(days=1):
                         continue
                     cls, prev, _ = fault_class(cmd, text)
                     rec = {'at': at or kit_stamp(), 'harness': h, 'agent': agent, 'tool': tool, 'rc': rc, 'cls': cls, 'sig': f'{cls} {fault_norm(first)}',
-                           'line': fault_mask(first), 'cmd': fault_mask(re.sub(r'\s+', ' ', cmd), 200, 300), 'prevent': prev}   # the tail: a class shipped later relabels on it
+                           'line': fault_mask(first), 'cmd': fault_mask(re.sub(r'\s+', ' ', cmd), 200, 300), 'prevent': prev, 'kit': fault_kit(ANSI.sub('', text))}   # the tail: a class shipped later relabels on it
                     day = datetime.date.fromisoformat(rec['at'][:10]) if re.match(r'\d{4}-\d\d-\d\d', rec['at']) else None
                     with open(log_file('faults', day, create=True), 'a', encoding='utf-8') as out_f:
                         out_f.write(json.dumps(rec, ensure_ascii=False) + '\n')
@@ -181,7 +189,7 @@ def fault_items(days=7):
             r['dup'] = True
         seen.add((r.get('agent'), r.get('cmd'), r.get('line')))
     for r in sorted((x for x in recs if not x.get('dup')), key=lambda x: str(x.get('at', '')), reverse=True):
-            c2 = fault_class(r.get('cmd', ''), r.get('line', ''))[0]   # a class shipped after the scan relabels older records (their first error line)
+            c2 = fault_class(r.get('cmd', ''), r.get('line', ''), r.get('kit'))[0]   # a class shipped after the scan relabels older records (their first error line)
             if known.get(c2) and (not known.get(r['cls']) or order.get(c2, 99) < order.get(r['cls'], 99)):   # over no prevention, or a class listed after it
                 r.update(cls=c2, sig=f"{c2} {fault_norm(r.get('line', ''))}", prevent=known[c2])
             g = groups.setdefault(r['sig'], {'sig': r['sig'], 'cls': r['cls'], 'hits': 0, 'agents': set(), 'days': set(), 'harness': set(), 'last': '', 'examples': []})
