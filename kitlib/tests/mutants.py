@@ -6,8 +6,8 @@ Inputs: spec = [{"name", "file": "kitlib/...py", "old": <text found once>, "new"
 Outputs: a line per mutant: KILLED by <test, or the time limit> | SURVIVED <n> passed | NOT REACHED (only a child process runs that code, unchanged);
   a survivor's line also counts the covering tests that did not run the change and those outside --area.
 Exit codes: 0 all killed · 1 one survived, not reached, or a killing test fails without a mutant too · 2 a bad spec, too many areas.
-Sections: L15-50 plugin · L52-175 run"""
-import json, os, re, sys
+Sections: L15-73 plugin · L76-210 run"""
+import contextlib, json, os, re, sys
 import os.path as osp
 
 LIMIT = 600   # s per mutant: one may loop for ever
@@ -45,8 +45,32 @@ def mutate(m):
     L.get_code = get_code
 
 
+def guard(roots, free):
+    """This process writes, renames and removes nothing below roots, except below free: a mutant can break a test's isolation."""
+    paths = {'open': 1, 'os.remove': 1, 'os.truncate': 1, 'os.mkdir': 1, 'os.rmdir': 1, 'os.rename': 2, 'os.link': 2}
+    low = lambda p: osp.normcase(osp.abspath(os.fsdecode(p).removeprefix('\\\\?\\'))) + os.sep  # noqa: E731
+    roots, free = tuple(map(low, roots)), tuple(map(low, free))
+
+    def hook(event, args):
+        if event not in paths or event == 'open' and not (args[2] or 0) & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC):
+            return
+        for p in args[:paths[event]]:
+            if isinstance(p, (str, bytes, os.PathLike)) and (f := low(p)).startswith(roots) and not f.startswith(free) and '__pycache__' not in f:
+                raise PermissionError(f'a --mutants run may not write {f}')
+    sys.addaudithook(hook)
+
+
 if os.environ.get(ENV):   # before any kit import; no test's child inherits it
-    mutate(json.loads(os.environ.pop(ENV)))
+    import pytest
+    ME = json.loads(os.environ.pop(ENV))
+    guard(ME['roots'], ME['free'])
+    if 'file' in ME:
+        mutate(ME)
+
+    @pytest.hookimpl(trylast=True)
+    def pytest_configure(config):   # after conftest's: a killed pytest leaves this folder, run() removes it
+        with OPEN(ME['mark'] + '-runtime', 'w', encoding='utf-8') as fh:
+            fh.write(getattr(config, '_kit_runtime', ''))
 
 
 # ---- run: spec -> tests per mutant -> kit_tests.run_pytest
@@ -78,6 +102,9 @@ def read_spec(path, kit):
         with open(path, encoding='utf-8') as fh:
             spec = json.load(fh)
         for m in spec:
+            m['name'], base = m['name'], osp.basename(m['file'])   # no name: a KeyError here, before any test runs
+            if base in ('conftest.py', 'mutants.py') or base.startswith('test_'):
+                return [], f"{m['name']}: pytest loads {m['file']} itself, a mutant of it never runs"
             m['path'] = osp.join(kit, m['file'])
             with open(m['path'], encoding='utf-8') as fh:
                 text = fh.read()
@@ -93,7 +120,7 @@ def read_spec(path, kit):
 
 def run(path, out, agent='', areas=(), slow=False):
     import kit_tests as kt
-    from _kit import proc
+    from _kit import paths, proc
     spec, why = read_spec(path, kt.KIT)
     if not spec:
         out(f'mutants: {why}\n{__doc__.split("Outputs:")[0].strip()}')
@@ -129,6 +156,7 @@ def run(path, out, agent='', areas=(), slow=False):
     slots.take(out, lambda s: None, agent)
     rt = kt.run_temp()
     mark = osp.join(rt, 'hits')
+    keep = {'mark': mark, 'roots': [kt.KIT, paths.main_clone(kt.KIT)], 'free': [osp.dirname(osp.dirname(rt)), *slots.dirs, *filter(None, [sys.pycache_prefix])]}
 
     def one(m, tests, limit=LIMIT):
         """(exit code, its FAILED / ERROR lines and total, the tests that ran the change; None: it never ran); exit code None: stopped at the limit."""
@@ -140,34 +168,41 @@ def run(path, out, agent='', areas=(), slow=False):
         if osp.exists(mark):
             os.remove(mark)
         args = kt.pytest_args([], tests, [], slow, False, osp.join(rt, 'junit.xml'), first_fail=True, basetemp=osp.join(rt, 'tmp'))
-        env = {**kt.pytest_env(rt, slots, tree), **({ENV: json.dumps({**m, 'mark': mark})} if m else {})}
+        env = {**kt.pytest_env(rt, slots, tree), ENV: json.dumps({**m, **keep})}
         try:
             r = kt.run_pytest([*args, '-p', 'mutants'], lambda s: None, beat=5, limit=limit, cwd=kt.KIT, env=env)
         except TimeoutError:
+            with contextlib.suppress(OSError), open(mark + '-runtime', encoding='utf-8') as fh:
+                if osp.basename(left := fh.read()).startswith('kit-tests-rt-'):
+                    kt.rm_tree(left)
             return None, [f'the {limit} s limit'], hits()
         lines = (r.stdout + r.stderr).splitlines()
         told = [x[:400] for x in lines if re.match(r'(FAILED|ERROR) ', x) or re.search(r'\d+ (passed|failed|error)', x)]
         return r.returncode, told or lines[-6:] or ['no output'], hits()
-    killers = set()
+    killers, timed = set(), []
     try:
         for m in spec:
             rc, told, hits = one(m, m['run'])
             hit = re.match(r'(?:FAILED|ERROR) (.+?)(?: - |$)', told[0])
             file, sep, name = hit[1].partition('::') if hit else ('', '', '')
             test, dead = file.replace('\\', '/') + sep + name, hits is not None and rc not in (0, 5)   # 5: no test ran
-            killers |= ({test.split('[')[0]} if test else set(m['run'])) if dead else set()   # no test named (time limit, a crash at import): all must pass without it
+            if dead and rc is None:
+                timed.append(m['run'])   # must end within the same limit without the mutant
+            elif dead:
+                killers |= {test.split('[')[0]} if test else set(m['run'])   # no test named (a crash at import): all must pass without it
             bad += not dead
             away = [t for t in m['ran'] if t.removeprefix('kitlib/tests/') not in hits] if hits and m['line'] else []   # line 0: top-level code
             missed = f"; {len(away)} covering test(s) did not run it here (in a child, slow or skipped): {', '.join(away[:5])}" if away else ''
             out(f"{m['name']}: " + ('NOT REACHED (no test ran the change in its own process; a child runs the code unchanged)' + m['left'] if rc == 0 and hits is None else f'KILLED by {test or told[-1]}' if dead
                                     else f'SURVIVED {told[-1]}{missed}{m["left"]}' if rc == 0 else f'pytest exit {rc}: {" | ".join(told)}'))
-        rc, told, _ = one({}, sorted(killers), LIMIT * len(spec)) if killers else (0, [], False)
-        if rc is None:
-            out(f'mutants: the check without a mutant hit {told[0]}: the kills are not confirmed')
-            return 1
-        if rc != 0:
-            out('\n'.join(['mutants: a test that killed one fails without a mutant too, its kills prove nothing:', *told]))
-            return 1
+        for tests, limit in [*([(sorted(killers), LIMIT * len(spec))] if killers else []), *((t, LIMIT) for t in timed)]:
+            rc, told, _ = one({}, tests, limit)
+            if rc is None:
+                out(f'mutants: the check without a mutant hit {told[0]}: the kills are not confirmed')
+                return 1
+            if rc != 0:
+                out('\n'.join(['mutants: a test that killed one fails without a mutant too, its kills prove nothing:', *told]))
+                return 1
     finally:
         slots.release()
         kt.rm_tree(rt)

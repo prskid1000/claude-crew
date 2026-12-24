@@ -100,16 +100,20 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     monkeypatch.setenv('KIT_TESTS_WORKERS', '2')
     changed = []
     monkeypatch.setattr(proc, 'git_lines', lambda *a: changed)
-    ran, broken = [], []
+    ran, broken, limits = [], [], []
+    left = tmp_path / 'kit-tests-rt-x'   # conftest's folder of a pytest killed at the limit
 
     def pytest_run(args, out, env, **kw):
         m = json.loads(env.get(mutants.ENV, '{}'))
         name = m.get('name', '')
+        limits.append((name, kw['limit']))
         ran.append((name, [a.replace('\\', '/').split(tmp_path.name + '/')[-1] for a in args if '::' in a]))
         os.makedirs(tmp_path / 'rt', exist_ok=True)
         if name not in ('', 'child'):
             Path(m['mark']).write_text('core/test_a.py::test_new (call)\n', encoding='utf-8')
         if name == 'loops' or (not name and 'slow' in broken):
+            left.mkdir(exist_ok=True)
+            Path(m['mark'] + '-runtime').write_text(str(left), encoding='utf-8')
             raise TimeoutError
         said = {'dead': (1, f'FAILED {T.replace("/", os.sep)}test_f[a\\b - c] - assert\n1 failed'), 'none': (5, '1 deselected in 0.1s')}.get(name)
         rc, text = said or ((1, f'FAILED {T}test_f - assert') if not name and 'red' in broken else (0, '1 passed in 1s'))
@@ -126,6 +130,8 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     assert not (tmp_path / 'rt').exists()
     assert go([row('dead')]) == 0
     assert go([row('loops')]) == 0 and 's limit' in said[0] and ran[-1] == ('', A)   # no test named: all must pass without it
+    assert go([row('loops'), row('dead')]) == 0 and limits[-2:] == [('', 2 * mutants.LIMIT), ('', mutants.LIMIT)]   # a time limit's own check: no longer than the mutant had
+    assert not left.exists()
     broken.append('red')
     assert go([row('dead')]) == go([row('loops')]) == 1 and 'fails without a mutant too' in said[-1]   # a red test's kill proves nothing
     broken.append('slow')
@@ -135,6 +141,8 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     n = len(ran)
     assert go([row('x', 'return')]) == 2 and '2 times' in said[0] and 'spec = [' in said[0]
     assert go([row('dead')], ['none']) == 2
+    assert go([{k: v for k, v in row('x').items() if k != 'name'}]) == 2 and "KeyError: 'name'" in said[0]
+    assert go([{**row('x'), 'file': 'kitlib/tests/core/test_a.py'}]) == 2 and 'never runs' in said[0]
     monkeypatch.setattr(kit_tests, 'refuse_wide', lambda *a: 'refused')
     assert go([row('dead')]) == 2 and len(ran) == n
 
@@ -163,6 +171,19 @@ def test_a_mutant_changes_the_module_in_memory_and_notes_who_ran_it(tmp_path, mo
     mod, mark = load('X = 1', 'X = 2', '(main)', 0)
     assert mod.X == 2 and mark.exists() and f.read_text(encoding='utf-8') == text
     sys.modules.pop('mutant_probe_mod')
+
+
+def test_a_mutants_run_writes_nothing_in_the_kit(tmp_path, monkeypatch):
+    import mutants
+    hooks, kit = [], str(tmp_path / 'kit')
+    monkeypatch.setattr(sys, 'addaudithook', hooks.append)   # a real one stays for the whole process
+    mutants.guard([kit], [kit + '/tmp'])
+    r, w = os.O_RDONLY, os.O_WRONLY | os.O_CREAT
+    for event, *args in (('open', kit + '/a', 'r', r), ('open', kit + '/tmp/a', 'w', w), ('open', kit + '-other', 'w', w), ('open', 3, 'w', w), ('os.remove', kit + '/tmp/a', -1)):
+        hooks[0](event, args)
+    for event, *args in (('open', kit + '/a', 'w', w), ('open', kit + '/tmp/../a', None, w), ('os.remove', kit + '/a', -1), ('os.rename', kit + '/tmp/a', kit + '/a', -1, -1), ('os.mkdir', kit + '/d', 511, -1)):
+        with pytest.raises(PermissionError, match='may not write'):
+            hooks[0](event, args)
 
 
 def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kitbag):
