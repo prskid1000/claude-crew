@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-361 merge
+# Sections: L6-362 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -75,7 +75,8 @@ def _final(H, iid, put, st, proj, sha, target):
             H('mr.unauto')
             jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
             return f'{stops.refusal(s, "merge when green")}: taken back, check !{iid}\nNOT_MERGED'
-        return f'scheduled: !{iid} merges automatically when the pipeline ({st}) succeeds\nSCHEDULED'
+        by = f' (the kit merges it: bossy.py track run{"; " + put["auto_why"] if put.get("auto_why") else ""})' if put.get('auto_merge') == 'kit' else ''
+        return f'scheduled: !{iid} merges automatically when the pipeline ({st}) succeeds{by}\nSCHEDULED'
     if m.get('has_conflicts') or m.get('detailed_merge_status') == 'conflict':
         return f'conflict on !{iid}: {RESOLVE}\nCONFLICT'
     if hp in ('failed', 'canceled'):

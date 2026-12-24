@@ -257,7 +257,7 @@ def test_check_lane_port_files_glob(module_kit, tmp_path):
 
 
 @pytest.mark.real
-def test_check_exclusive_tests(module_kit, tmp_path):
+def test_check_exclusive_tests(module_kit, kit_env, tmp_path):
     """Two ADb runs share lock db (serial: 'sese'), C runs free, a 0.03 min wait cap = exit 3 naming the holder, a dead holder dropped."""
     lock_state = kitfn('_kit.gate', 'lock_state')
     lr = tmp_path / 'lock-repo'

@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found · 2 usage (bad -Since).
-Sections: L13-181 report · L184-297 audit"""
+Sections: L13-185 report · L188-301 audit"""
 import re
 import os.path as osp
 
@@ -85,6 +85,10 @@ def wave_report(run, session='', stopped=False):
     fixed = lambda f: (agents.get(f['agent']) or {}).get('fixedRound')
     addressed = [f for f in findings if f.get('severity') != 'nit' and fixed(f)]
     open_ = [f for f in findings if f.get('severity') != 'nit' and not fixed(f)]
+    try:
+        armed = jsonio.read_tracking().get('automerge') or {}   # the kit's own merge-when-green list
+    except Exception:   # an unreadable tracking file never costs the report
+        armed = {}
     for a in agents.values():   # host state wins
         for m in a['mrs']:
             u = host.mr_url_parts(m.get('url'))
@@ -96,7 +100,7 @@ def wave_report(run, session='', stopped=False):
                 h = {}
             if isinstance(h, dict) and h.get('state') in ('merged', 'opened', 'closed'):
                 m['merged'] = h['state'] == 'merged'
-                m['mergeState'] = 'MERGED' if m['merged'] else 'NOT_MERGED' if h['state'] == 'closed' else 'SCHEDULED' if h.get('merge_when_pipeline_succeeds') else 'OPEN'
+                m['mergeState'] = 'MERGED' if m['merged'] else 'NOT_MERGED' if h['state'] == 'closed' else 'SCHEDULED' if h.get('merge_when_pipeline_succeeds') or f"{u.get('repo')}!{u.get('n')}" in armed else 'OPEN'
     out = {'run': run, 'at': paths.kit_stamp(), 'running': running, 'stopped': cut0, 'agents': agents, 'openFindings': open_, 'qa': qa, 'learn': learn,
            '_addressed': addressed}
     wf = osp.join(paths.kit_path('waves', create=True), f'{run}.json')
