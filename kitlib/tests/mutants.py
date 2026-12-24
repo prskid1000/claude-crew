@@ -1,14 +1,16 @@
 """mutants.py: kit_tests.py --mutants <spec.json>: does a test notice each small change (mutant) of the kit's code? Per mutant only the tests that ran
 its function (the coverage map, kitbag.py tests coverage), then the test files the branch changed, up to the first failure, in one test slot
 and one temp folder removed at the end. The change is in memory only; pytest itself cannot write to a kit checkout,
-a child's write to this one is reported (TREE-MOVED); no receipt.
+a child's write to this one is reported (TREE-MOVED). A file git shows changed in another kit checkout since the start: a notice, the exit code
+stays (other sessions work there). Not seen: a child's write to a git-ignored file, one undone or committed before the end,
+one in a worktree added during the run, one outside the kit's checkouts. No receipt.
 Usage: python -X utf8 <worktree>/kitlib/tests/kit_tests.py --mutants <spec.json> [--area a[,b]] (only tests of these areas; needed when the mutants reach over kitTests.maxAreas)
 Inputs: spec = [{"name", "file": "kitlib/...py", "old": <text found once>, "new"}]; more tests for one: "tests": ["kitlib/tests/...py::test_x"].
 Outputs: a line per mutant: KILLED by <test, or the time limit> | SURVIVED <n> passed | NOT REACHED (only a child process runs that code, unchanged) |
-  NOT PROVEN (the write guard stopped a write to a kit checkout in the killing test: the mutant's, or the test is not isolated);
+  NOT PROVEN (the write guard stopped a write to a kit checkout in the killing test or any test's setup: the mutant's, or a test is not isolated);
   a survivor's line also counts the covering tests that did not run the change and those outside --area.
 Exit codes: 0 all killed · 1 one survived, not reached, not proven, TREE-MOVED, or a killing test fails without a mutant too · 2 a bad spec, too many areas.
-Sections: L17-77 plugin · L80-226 run"""
+Sections: L19-79 plugin · L82-258 run"""
 import contextlib, json, os, re, sys
 import os.path as osp
 
@@ -122,6 +124,26 @@ def read_spec(path, kit):
     return spec, '' if spec else 'the spec holds no mutant'
 
 
+def dirty(kits):
+    """{kit checkout: {file git shows as changed or new: (state, mtime, size)}, None when git cannot say}; takes no git lock."""
+    from concurrent.futures import ThreadPoolExecutor
+    from _kit import proc
+
+    def one(kit):
+        r = proc.git(kit, '--no-optional-locks', 'status', '--porcelain', '-z', '-uall', '--no-renames')
+        if r.code != 0:
+            return None
+        seen = {}
+        for x in filter(None, r.out.split('\0')):
+            seen[x[3:]] = (x[:2],)
+            with contextlib.suppress(OSError):   # a deleted file
+                st = os.stat(osp.join(kit, x[3:]))
+                seen[x[3:]] += (st.st_mtime_ns, st.st_size)
+        return seen
+    with ThreadPoolExecutor(8) as pool:
+        return dict(zip(kits, pool.map(one, kits)))
+
+
 def run(path, out, agent='', areas=(), slow=False):
     import kit_tests as kt
     from _kit import paths, proc
@@ -164,11 +186,12 @@ def run(path, out, agent='', areas=(), slow=False):
     keep = {'mark': mark, 'roots': [kt.KIT, paths.main_clone(kt.KIT), *trees], 'free': [osp.dirname(osp.dirname(rt)), *slots.dirs, *filter(None, [sys.pycache_prefix])]}
 
     def notes(file):
-        """{(test, what)} as hit wrote them; None: no file."""
+        """{(test, what)} as hit wrote them; None: no file. A guarded write in a setup names no test: a shared fixture may fail a later one."""
         if not osp.exists(file):
             return None
+        shared = lambda t: file.endswith('-wrote') and t.endswith(' (setup)')  # noqa: E731
         with open(file, encoding='utf-8') as fh:
-            return {(t.split('[')[0].rsplit(' (', 1)[0], what) for t, _, what in (x.rpartition('\t') for x in fh.read().splitlines())}
+            return {('' if shared(t) else t.split('[')[0].rsplit(' (', 1)[0], what) for t, _, what in (x.rpartition('\t') for x in fh.read().splitlines())}
 
     def one(m, tests, limit=LIMIT):
         """(exit code, its FAILED / ERROR lines and total, the tests that ran the change; None: it never ran); exit code None: stopped at the limit."""
@@ -189,8 +212,11 @@ def run(path, out, agent='', areas=(), slow=False):
         at = max((i for i, x in enumerate(lines) if re.match(r'=+ short test summary info', x)), default=0)   # a test prints such lines too
         told = [x[:400] for x in lines[at:] if at and re.match(r'(FAILED|ERROR) ', x) or re.search(r'\d+ (passed|failed|error)', x)]
         return r.returncode, told or lines[-6:] or ['no output'], notes(mark)
-    killers, timed = set(), []
+    same = lambda p: osp.normcase(osp.abspath(p))  # noqa: E731
+    others = {same(d): d for d in keep['roots'] if osp.isdir(d) and same(d) != same(kt.KIT)}
+    killers, timed, before = set(), [], {}
     try:
+        before = dirty([*others.values()])
         for m in spec:
             rc, told, hits = one(m, m['run'])
             hit = re.match(r'(?:FAILED|ERROR) (.+?)(?: - |$)', told[0])
@@ -222,5 +248,11 @@ def run(path, out, agent='', areas=(), slow=False):
         kt.rm_tree(rt)
         if moved := (kt.work_tree()[0] or None) != tree:
             out("mutants: TREE-MOVED the kit files changed during the run (a mutant's child, or an edit): check git status; the results prove nothing")
+        for kit, now in dirty([*before]).items():
+            if now is None or before[kit] is None:
+                out(f'mutants: note: {kit}: git status failed, not compared')
+            elif files := sorted(f for f in {*now, *before[kit]} if now.get(f) != before[kit].get(f)):
+                out(f'mutants: note: {len(files)} file(s) changed or were committed in {kit} during the run: another session\'s work or a write by a test\'s child process, '
+                    f'this run cannot tell which: {", ".join(files[:5])}')
     out(f'{len(spec) - bad} of {len(spec)} killed')
     return int(bool(bad or moved))
