@@ -27,7 +27,7 @@ ENV = r"\b(?:[a-z0-9]+-)?(?:local|dev|qa|uat|staging|stage|preprod|prod|producti
 URGENT = r"\b(?:urgent(?:ly)?|asap|immediately|right (?:now|away)|hotfix|critical|blocker|blocking|today|tonight|priority|p[0-2]|customer|client)\b"
 _GAP = r'(?:(?!</?task-notification>|<summary>|</?result>).)*'   # one notice, one result: a quoted notice breaks the match
 WAITING = (r'\s*<task-notification>' + _GAP + r'<summary>Agent "(?:(?!</summary>)[^\n])*" is waiting on its own background work</summary>' + _GAP
-           + r'<result>\s*WAITING: (?![^\n<]*(?i:\b(?:owner|coordinator|you|your|decision|approval|blocked)\b))[^\n<]{1,200}\s*</result>'   # a need passes
+           + r'<result>\s*WAITING: (?![^\n<]*(?i:\b(?:owner|coordinator|you|your|decision|approval|blocked|needs?)\b))[^\n<]{1,200}\s*</result>'   # a need passes
            + _GAP + r'</task-notification>\s*')
 SKIP = r'^\s*<|bossy\.py supervise -Brief'   # injected notices and the heartbeat cron prompt: no owner turn
 PROSE = ((r'(?i)\b(pass(?:code)?|otp|NAMES)\b(\s+(?:is\s+)?|\s*[=:]\s*)(?:"[^"]*"|\'[^\']*\'|\S+)', r'\1\2[redacted]'),   # NAMES: log.NAMES

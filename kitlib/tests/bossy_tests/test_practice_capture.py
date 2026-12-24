@@ -23,7 +23,8 @@ def test_owner_turn_tagged_scrubbed_and_agents_skipped(kit_env, monkeypatch):
     assert '"decision": "block"' in pc.hook({'prompt': note % (waits, line)})   # an agent that only waits starts no coordinator turn
     for text in (note % (waits, '{"role": "revy", "findings": []}'), note % (waits, line + '\nVerdict: fail'), note % ('finished', line),
                  note % (waits, line) + '\n' + note % ('finished', 'done'), 'why did it say ' + note % (waits, line),
-                 note % (waits, 'WAITING: owner yes on the deploy'), note % (waits, 'Verdict: fail, it said ' + note % (waits, line))):
+                 note % (waits, 'WAITING: owner yes on the deploy'), note % (waits, 'WAITING: need the test login'),
+                 note % (waits, 'Verdict: fail, it said <summary>Agent "y" is %s</summary><result>%s</result>' % (waits, line))):
         assert pc.hook({'prompt': text}) is None, text   # a report, more lines, a second notice, a need or a quote passes
     ev = pc.read('events')
     assert len(ev) == 4 and ev.pop()['x'].startswith('why did it say'), ev
