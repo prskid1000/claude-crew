@@ -785,7 +785,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 return check(dir=dir, step=step, tests=tests, files=files, all_tests=all_tests, since=since, show=show, touched=touched,
                              real_angular=real_angular, force=True, lane=lane)
             if rc:   # a code failure (not gate / unrun / kill) is kept
-                if slot and run_log and rc > 0 and rc not in FREE_RC:
+                if slot and run_log and osp.exists(run_log) and rc > 0 and rc not in FREE_RC:   # no log: the gate refused it, nothing ran
                     cs.save_stamp(d, slot, rc, run_log, cs.run_failures((read_text(run_log) or '').splitlines()), ck)
                 print(f"[check] {s} FAILED (exit {rc}){f'; log {run_log} (read a range, never rerun to see more)' if run_log else ''}")
                 return rc

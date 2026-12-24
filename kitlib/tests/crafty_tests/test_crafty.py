@@ -215,9 +215,11 @@ def test_gate_refuses_a_quoted_part_cmd_would_run(module_kit, tmp_path):   # 202
     inner = crafty(module_kit, 'gate', '-Dir', tmp_path, '-Cmd', """echo docker run img sh -c 'cd /a; echo x > host.txt; find . -name "*.py" -exec sed -i s/a/b/ {} +'""", env={'CLAUDE_GATE_KEEP_FREE_GB': '0'}).out
     assert not (tmp_path / 'host.txt').exists() and ('refused' in inner) == (os.name == 'nt'), inner
     esc = kitfn('crafty.lib.gate', 'cmd_escapes')
-    assert not [c for c in ('a && b; c', r'"D:\x y\mvnw.cmd" -k "p; q" > "D:\l.txt" 2>&1', "jest -t 'a b' | more") if esc(c)]
-    assert [esc(c) for c in (r'sh -c "a \"b\"; c"', r'sh -c "a \"b; c\" d"', r'find . -exec a {} \; -o b')] == ['', r'; c\" d"', '; -o b']
-    assert all(esc(c) for c in ('''grep -E '^"(a|b)"' f''', r"a $'it\'s; b '", 'a # b & c')) and not esc('exit 0 #qa-seat')
+    alike = ('a && b; c', r'"D:\x y\mvnw.cmd" -k "p; q" > "D:\l.txt" 2>&1', "jest -t 'a b' | more", 'exit 0 #qa-seat', 'mvn t -Dtest=A#b && b', 'go test -run "^(A|B)$" ./... > "l"', """sh -c 'a "b"'""")
+    assert not [c for c in alike if esc(c)]
+    other = ("sh -c 'a; b'", r'sh -c "a \"b; c\" d"', r'find . -exec a {} \; -o b', """grep -E '^"(a|b)"' f""", r"a $'it\'s; b '", r"""a \$'b\' c '; d '""", 'a # b & c',
+             'sh -c "$(a "b && c")"', '"`a "b & c "`"', '"${X:-"b; c"}"', 'a\nb', """a 'say "' && b""")
+    assert not [c for c in other if not esc(c)]
 
 
 @pytest.mark.real
