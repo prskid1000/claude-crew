@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-526 plan"""
+Sections: L18-538 plan"""
 import contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -56,10 +56,22 @@ def deploy_running(to):
 def _picked_mr(checkout, text, mains, type_):
     """The MR number a cherry-pick's source commit landed with ('' = no trailer, or unknown): the source's own message, else the main-line merge that brought it."""
     src = re.findall(r'\(cherry picked from commit ([0-9a-f]{7,40})\)', text)[-1:]
-    for a in [('-1', src[0]), *(('--first-parent', '--ancestry-path', '--reverse', f'{src[0]}..origin/{b}') for b in mains)] if src else []:
-        first = util.git('log', '--format=%x1e%s%n%b', *a, cwd=checkout, timeout=60).out.split('\x1e')[1:2]   # param-ok: hang bound
-        subject, _, body = first[0].strip().partition('\n') if first else ('', '', '')
-        if n := host.mr_of_commit(subject, body, type_):
+    if not src:
+        return ''
+    git = lambda *a: util.git(*a, cwd=checkout, timeout=60).out   # noqa: E731 · param-ok: hang bound
+
+    def names(c):
+        subject, _, body = git('log', '-1', '--format=%s%n%b', c).strip().partition('\n')
+        return host.mr_of_commit(subject, body, type_)
+    if n := names(src[0]):
+        return n
+    for b in mains:   # the oldest main-line commit that holds src
+        span = f'{src[0]}..origin/{b}'
+        line = set(git('rev-list', '--first-parent', span).split())
+        m = next((c for c in git('rev-list', '--ancestry-path', '--topo-order', '--reverse', span).split() if c in line), '')
+        if m and git('rev-parse', f'{m}^1').startswith(src[0]):   # src is on the line itself: no merge brought it
+            return ''
+        if m and (n := names(m)):
             return n
     return ''
 
@@ -73,7 +85,7 @@ def riding_mrs(repo, checkout, branch, pin, tracked, github=False, dep=None, liv
     fl = [*(['-m', '--name-only'] if pf else []), '--format=%x1e%s%n%b%x1f%H %P']   # -m --first-parent: a merge's files vs its main line
     type_, base = 'github' if github else None, live or f'origin/{branch}'   # the host's own merge text (KA8-53d G1-06)
     mains = _uniq([str(b) for b in (*_ls((dep or {}).get('from')), row.get('target')) if b])
-    lines = {*mains, *(str(d.get('branch')) for d in _ls(row.get('deploys')) if d.get('branch'))}
+    lines = {*mains, *(host.main_lines(repo) or []), *(str(b) for d in _ls(row.get('deploys')) for b in (*_ls(d.get('from')), d.get('branch')) if b)}
     prefix = str((dep or {}).get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
     out = []
 

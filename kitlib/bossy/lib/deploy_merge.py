@@ -150,7 +150,7 @@ def carries_unnamed(decision, env, rc, repo='', src='', live='', dep=None, fetch
             why = bad or ('the code to deploy' if not head else 'what is live now' if not base else 'git log') + ' cannot be read'
             return f'{says} and which MRs would go out to {env} is unknown ({why}): run it again, or ask the person for a yes to all of {env}'
 
-        def there(c):   # live already in another shape (a pick, a squashed deploy): merging it in changes nothing
+        def there(c):   # live already in another shape (a pick, a squashed deploy): merging it in changes nothing; one whose lines a later MR changed again still counts as not live
             t = util.git('merge-tree', '--write-tree', '--no-messages', f'--merge-base={c}^1', base, c, cwd=repo)
             return _ok(t) and t.out.split()[:1] == [util.git('rev-parse', f'{base}^{{tree}}', cwd=repo).out.strip()]
         extra = [x for x in rides if not named(x['mr']) and not there(x['commit'])]
@@ -158,7 +158,7 @@ def carries_unnamed(decision, env, rc, repo='', src='', live='', dep=None, fetch
         if mr and (loose or not rides):   # a pick MR with a commit of no known MR
             extra, rides = [*extra, {'mr': mr, 'subject': ''}], [*rides, {'mr': mr, 'subject': ''}]
         elif loose:
-            print(f"NOT CHECKED against {decision}: {len(loose)} commit(s) to {env} name no MR: {'; '.join(loose[:3])}{' ..' if loose[3:] else ''}")
+            print(f"NOT CHECKED against {decision}: {len(loose)} commit(s) to {env} name no MR: {'; '.join(loose[:10])}{' ..' if loose[10:] else ''}")
     if not extra:
         return ''
     also = ', '.join(x['mr'] + (f" ({x['subject'][:60]})" if x['subject'] else '') for x in extra)

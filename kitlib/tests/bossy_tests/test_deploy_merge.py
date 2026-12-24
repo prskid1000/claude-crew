@@ -310,9 +310,11 @@ def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeyp
     named = lambda *a, **k: jsonio.read_json(rec(word(*a, **k))).get('named')   # noqa: E731
     assert named('Deploy svc-prod now: svc!5?') == ['svc!5'] and named('Deploy svc-prod now?', 'yes, svc!5') == ['svc!5'] and named('Deploy svc-prod now?', mrs=['svc!5']) == ['svc!5']
     assert named('Deploy svc-prod: svc!5, svc!6?', 'yes, only svc!5') == ['svc!5'] and named('Deploy svc-prod: svc!5, svc!6?') == ['svc!5', 'svc!6']
+    assert named('Deploy svc-prod: svc!5, svc!6?', mrs=['svc!5']) == ['svc!5']   # -Mrs limits the question
     assert not named('Deploy svc-prod now?') and not named('Deploy svc-prod now: svc!5?', 'yes, full deploy')
     from crafty.lib import process_gates
     assert process_gates.named_mrs({'answer': 'yes but not svc!6', 'question': 'Deploy svc-prod: svc!5, svc!6?'}) == ['svc!5']
+    assert process_gates.named_mrs({'answer': 'yes but not !6', 'question': 'Deploy svc-prod: svc!5, svc!6?'}) == ['svc!5']
     asked = dict(id='dec-ask', kind='decision', status='pending', gate='deploy', item='svc-prod', question='Today: svc!7 waits. Deploy svc-prod now: svc!5?', ask='Deploy svc-prod now: svc!5?')
     jsonio.write_state(rec('dec-ask'), asked, 2)
     assert decide('answer', id_='dec-ask', answer='yes') == 0 and jsonio.read_json(rec('dec-ask'))['named'] == ['svc!5']
@@ -373,12 +375,42 @@ def test_a_deploy_stops_on_an_mr_the_yes_did_not_name(kit_env, kit_conf, monkeyp
     monkeypatch.setattr(deploys.util, 'kit_cmd', lambda *a, **k: NS(out='WORD dec-x (deploy svc-run): "yes"', code=0))
     at_, one_run = '2026-12-24T10:00:00Z', 'Deploy svc-run now: svc!5?'
     for says, q, want, text in ((None, one_run, 1, 'what is live now cannot be read'), ({'at': at_, 'commit': base}, one_run, 1, 'also carries svc!7 ('),
-                                ({'at': at_, 'commit': g('rev-parse', 'origin/main^1^1')}, 'Deploy svc-run now: svc!5, svc!7?', 0, 'DEPLOY svc'), (None, 'Deploy svc-run now?', 0, 'DEPLOY svc')):
+                                ({'at': at_, 'commit': g('rev-parse', 'origin/main^1^1')}, 'Deploy svc-run now: svc!5, svc!7?', 0, 'DEPLOY svc'), (None, 'Deploy svc-run now?', 0, 'DEPLOY svc'),
+                                ({'at': '2099-01-01T00:00:00Z'}, one_run, 0, 'NOT CHECKED svc -> svc-run')):   # the last: live is a guess from the deploy's time
         last['v'] = says
         runs.clear()
         code = deploys.deploy_run('svc-run', 'svc', [], word(q, env='svc-run'), 'opsy-1')
         out = capsys.readouterr().out
         assert (code, len(runs)) == (want, 1 - want) and text in out, (q, says, out)
+
+    # other shapes of a main line: an MR landed with its own commits, a commit by hand, a sync from another main line, a row with paths
+    def commit(name):
+        (co / name).write_text(name, encoding='utf-8')
+        g('add', '-A'), g('commit', '-q', '-m', f'fix: {name}')
+        return g('rev-parse', 'HEAD')
+
+    def picked(q, *shas):
+        g('checkout', '-q', '--detach', 'origin/prod')
+        for s in shas:
+            g('cherry-pick', '-x', s)
+        return dm.carries_unnamed(word(q), 'svc-prod', ctx['rc'], str(co), g('rev-parse', 'HEAD'), 'origin/prod', rows[0], (), 'svc!50')
+    g('checkout', '-q', '-b', 'b8', 'work')
+    eight = commit('8a'), commit('8b')
+    g('checkout', '-q', 'work'), g('merge', '-q', '--no-ff', 'b8', '-m', "Merge branch 'b8' into 'main'", '-m', 'See merge request g/svc!8')
+    hand = commit('by-hand')
+    land(9)
+    assert picked('Deploy svc-prod now: svc!8?', *eight) == ''
+    assert 'also carries svc!50.' in picked('Deploy svc-prod now: svc!9?', hand)   # no MR brought it: never the next one on the line
+    code, n, out = merge(word('Deploy svc-prod now: svc!5, svc!6, svc!7, svc!8, svc!9?'))
+    assert (code, n) == (0, 1) and '1 commit(s) to svc-prod name no MR' in out and 'by-hand' in out, out
+    from bossy.lib.deploy_plan import riding_mrs
+    refs = lambda *a, **k: sorted(x['mr'] for x in riding_mrs('svc', str(co), *a, set(), **k))   # noqa: E731
+    assert refs('', 'origin/main', live=base, dep={'paths': ['f5.txt']}) == ['svc!5']
+    g('checkout', '-q', '-b', 'm2', base), g('merge', '-q', '--no-ff', 'origin/main', '-m', "Merge branch 'main' into 'm2'", '-m', 'See merge request g/svc!90')
+    g('push', '-q', 'origin', 'm2', f'{base}:refs/heads/two')
+    g('fetch', '-q', 'origin')
+    kit_conf({'repos': [{'name': 'svc', 'checkout': str(co), 'target': 'm2', 'deploys': [{'target': 'svc-two', 'branch': 'two'}, {'target': 'svc-prod', 'branch': 'prod', 'from': ['main']}]}]})
+    assert refs('two', 'origin/m2') == ['svc!5', 'svc!6', 'svc!7', 'svc!8', 'svc!9']
 
 
 def test_manual_pipeline_stops_without_a_mergeability_wait(kit_env, monkeypatch, capsys):
