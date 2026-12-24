@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-175 land · L178-967 land train"""
+Sections: L21-175 land · L178-968 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -62,7 +62,7 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
     if r['back'] and not mine(r['back']):
         try:
             supervise_report.send_board_msg(agent or 'supervise', r['back'].get('holder'),
-                                                                    f"LAND REQUEUED ({r['back'].get('branch')}): held over kitTests.landHoldMinutes with others waiting; you are last in line: no push, wait for LAND HELD", 'note', 'kit-land')
+                                                                    f"LAND REQUEUED ({r['back'].get('branch')}): held over kitTests.landHoldMinutes with others waiting; you are last in line: no push, wait for LAND HELD", 'hold', 'kit-land')
         except Exception as e:
             print(f"land: {r['back'].get('holder')} not messaged ({e})", file=sys.stderr)
     for o in r['out'] + r['gone']:
@@ -74,7 +74,7 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
         if not mine(n) and n.get('holder') != TRAIN_AGENT:   # wake the next in line: it waits for this message (the conductor polls)
             try:
                 supervise_report.send_board_msg(agent or 'supervise', n.get('holder'),
-                                                                        f"LAND HELD: your turn ({n.get('branch')}): rebase on origin/main, kit-tests once, push, then bossy.py land release -Agent {n.get('holder')}", 'note', 'kit-land')
+                                                                        f"LAND HELD: your turn ({n.get('branch')}): rebase on origin/main, kit-tests once, push, then bossy.py land release -Agent {n.get('holder')}", 'hold', 'kit-land')
             except Exception as e:
                 print(f"land: {n.get('holder')} not messaged ({e}): it sees HELD on its next land take", file=sys.stderr)
     return r['line']
@@ -450,7 +450,7 @@ def land_unboard(agent='', why=''):
         for e in took:   # never silent: land status and the owner see who dropped it and why
             msg = f"unboarded by land unboard -Agent {agent} ({why or 'no -Text given'}): fix, rebase on origin/main, land board again"
             train_record(tid, util.now(), e, result='BOUNCED', why=msg)
-            _notify(e, f"BOUNCED {e.get('branch')}: {msg}")
+            _notify(e, f"BOUNCED {e.get('branch')}: {msg}", 'red')
         gone += took
         for x in [x for x in train_state().get('boarded') or [] if x.get('agent') == agent]:
             print(f"LAND BUSY {x.get('branch')}: in the running train ({r.get('phase')}); unboard after it ends")
@@ -517,14 +517,15 @@ def _phase(p, branches=None):
     _say('phase', p)
 
 
-def _notify(e, text):
+def _notify(e, text, kind='note'):
+    """To the branch's agent and the coordinator; kind: the coordinator's (a note does not ring there)."""
     from bossy.lib import land_jobs, supervise_report
     if land_jobs.owns(e):   # its job rings once, with everything
         return
     send = supervise_report.send_board_msg
     for to in dict.fromkeys([e.get('agent'), 'coordinator']):
         try:
-            send(TRAIN_AGENT, to, text, 'note', 'kit-land')
+            send(TRAIN_AGENT, to, text, kind if to == 'coordinator' else 'note', 'kit-land')
         except Exception as x:
             _say(f'not messaged {to}: {x}')
 
@@ -872,12 +873,12 @@ def run_train(train):
     def bounce(e, why, **row):
         kept.remove(e)
         record(e, result='BOUNCED', why=why, **row)
-        _notify(e, f"BOUNCED {e['branch']}: {why}")
+        _notify(e, f"BOUNCED {e['branch']}: {why}", 'red')
 
     def stop(why, transient=False):
         train_state(lambda s: s.update(stopped=dict(at=paths.kit_stamp(), why=why, **({'transient': True} if transient else {}))))
         _notify({'agent': 'coordinator'}, f"TRAIN STOPPED: {why}; boarded branches stay; "
-                + (f"it resumes by itself in {util._num(util.fparam('kitTests.trainNetRetryMinutes'))} min (supervise)" if transient else 'fix, then bossy.py land conduct'))
+                + (f"it resumes by itself in {util._num(util.fparam('kitTests.trainNetRetryMinutes'))} min (supervise)" if transient else 'fix, then bossy.py land conduct'), 'blocked')
         return False
 
     def retest(entries, areas):
@@ -954,7 +955,7 @@ def run_train(train):
                 _git('reset', '-q', '--keep', e['tip'], root=e['dir'])   # its branch now points at its landed commit: merged for cleanup
             record(e, result='LANDED', sha=e['tip'][:12], tip=e['tip'], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
             practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
-            _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']} -Session {e.get('session') or '<yours>'}; ORDER finished: checkpoint -Step done, report, board leave")
+            _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']} -Session {e.get('session') or '<yours>'}; ORDER finished: checkpoint -Step done, report, board leave", 'landed')
         for x in sync_mirrors(main_root()):   # KA9: every kit remote follows main at once, not at the next server sweep
             _say('mirror', x)
         try:   # the live clone follows main at once; held by a live run, supervise retries (upkeep.json 'not pulled')

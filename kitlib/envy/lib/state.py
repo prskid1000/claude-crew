@@ -383,7 +383,7 @@ def send_lease_notice(e, keys, text):
             set_notice(x, a, text)
     update_state(e, ch)
     for a in who:
-        proc.kit_cmd('bossy', 'board', 'msg', '-Agent', f'localenv-{e}', '-To', a, '-Text', f'[{e}] {text}', timeout=30)   # param-ok: hang bound
+        proc.kit_cmd('bossy', 'board', 'msg', '-Agent', f'localenv-{e}', '-To', a, '-Kind', 'hold', '-Text', f'[{e}] {text}', timeout=30)   # param-ok: hang bound
     config.event(e, 'lease-notice', {'agents': list(who), 'text': text})
 
 

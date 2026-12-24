@@ -1393,7 +1393,7 @@ def private_command(raw, cwd=''):
             sec_cmd = rx.sub(rep, sec_cmd)
     if start := _claude_start(sec_cmd):
         return (f'kit guard: `{start}` starts a new Claude Code session, which would read every private file: only the coordinator and kitty start one (rule '
-                'private-file). Need an agent or a kitty: bossy.py board msg -To coordinator. Free: claude --version, --help, mcp list')
+                'private-file). Need an agent or a kitty: bossy.py board msg -To coordinator -Kind question. Free: claude --version, --help, mcp list')
     sp = secret_paths()
     leaves = '|'.join(re.escape(re.split(r'[\\/]', p.rstrip('\\/'))[-1]) for p in sp)
     if not leaves:

@@ -3,7 +3,7 @@ Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 90] [
        bossy.py stop-wait [-Event stop|subagent]   (hook JSON on stdin)
 wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
 rc=<n> <text>: <relay>'; a board msg to the reader carries its text and is marked seen (board inbox skips it). Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
-A relay is due -GraceSec after its row, the reader's own row at once. A `progress` message ends no wait: it prints with the next one's end.
+A relay is due -GraceSec after its row, the reader's own row at once. A `progress` message, or a `note` or `report` to the coordinator, ends no wait: it prints with the next one's end.
 -Loop (the coordinator's Monitor, timeout_ms 1800000): goes on after each event, prints nothing without one and ends itself before the Monitor would.
 Only the coordinator's wait relays other agents' rows; an agent's wait (-Agent <you>) returns its own.
 stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs (shell or Monitor); H2 a
@@ -143,7 +143,7 @@ def _round(max_minutes, agent, grace_sec, quiet=False):
 H1 = ('agents are live and no `bossy.py wake wait` runs: start `bossy.py wake wait -Loop` as one Monitor (timeout_ms 1800000), '
       'then end your turn (skills/bossy/SKILL.md E1)')
 H2 = ('your wait has no waker: none of your background commands runs. Run the kit wait verb, or another command in the background (its exit wakes you), '
-      'or board msg what you need, then end your turn (skills/crew/SKILL.md "Waits")')
+      'or board msg -Kind question what you need, then end your turn (skills/crew/SKILL.md "Waits")')
 H3 = ('your spawned agent still runs and its end notice reaches only a turn a background command keeps live: start '
       '`bossy.py wake wait -Agent <you> -MaxMinutes 55` (run_in_background), end your turn, stop it (TaskStop) on the notice; '
       'your report needs nothing from the agent: TaskStop it by the id your Agent call returned, never another task (skills/crew/SKILL.md "Waits")')

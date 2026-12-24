@@ -304,7 +304,7 @@ def msg_target(to):
 
 def send_board_msg(frm, to, text, kind='note', ref=''):
     """Send-BoardMsg: append one message row to the target's inbox -> the resolved target (a left agent's successor)."""
-    asked, to = to, msg_target(to)
+    asked, to = to, 'coordinator' if s_(to).lower() == 'coordinator' else msg_target(to)
     f = inbox_file(to)
     os.makedirs(osp.dirname(f), exist_ok=True)
     row = {'at': paths.kit_stamp(), 'from': frm, 'to': to, 'kind': kind, 'text': text, 'ref': ref, 'read': False}
@@ -314,7 +314,7 @@ def send_board_msg(frm, to, text, kind='note', ref=''):
         fh.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n')
     from _kit import wake
     wake.post(to, 'board-msg', None, f"from {frm}{f' [{kind}]' if kind != 'note' else ''}: {' '.join(str(text).split())}{f' (ref {ref})' if ref else ''}",
-              key=msg_key(row), quiet=kind == 'progress')   # the text on one line: no inbox read after the wake
+              key=msg_key(row), quiet=kind == 'progress' or (to == 'coordinator' and kind in ('note', 'report')))   # the text on one line: no inbox read after the wake; each ring costs the coordinator a turn
     return to
 
 

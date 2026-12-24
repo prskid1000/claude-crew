@@ -373,7 +373,11 @@ def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
                  'deploy_records': lambda: [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]}.items():
         monkeypatch.setattr(prepare, k, v)
     monkeypatch.setattr(prepare, 'deployed_rows', lambda mrs, t: [{'mr': 'a!1', 'state': 'DEPLOYED'}])
+    msgs = []
+    monkeypatch.setattr(prepare, 'left_out_fix', lambda *a: 'deploy it')
+    monkeypatch.setattr(common, 'kit_cmd', lambda *a, **k: msgs.append(a))
     lines = list(prepare._prepare(json.dumps({'runFolder': str(tmp_path / 'testy-x'), 'target': 'hm-st', 'tasks': ['t1'], 'all': True}), False, ''))
+    assert [m[m.index('-Kind') + 1] for m in msgs if 'msg' in m] == ['blocked']   # LEFT-OUT with a fix rings the coordinator
     left = json.loads((tmp_path / 'testy-x' / 'run.json').read_text(encoding='utf-8'))['left']
     assert ' 0 item(s), 1 left out' in lines[0] and left[0]['reason'].startswith('tested on this deploy: r1 T1, pass'), (lines, left)
     from pokey.lib.finalize import with_seats   # the run's seat logins join data_created unless a row names that login whole

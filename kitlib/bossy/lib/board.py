@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-548 helpers · L551-784 check · L787-864 verbs · L867-978 handoffs"""
+Sections: L18-548 helpers · L551-786 check · L789-866 verbs · L869-980 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -768,6 +768,8 @@ def _msg(a, d, stale):
     to = r if isinstance(r, str) and r else to   # $script:KitMsgTo: the resolved target
     held = any(e.get('agent') == to for e in act)
     print(f"sent to {to}{'' if held else ' (not on the board now: it reads it when it joins)'}")
+    if to == 'coordinator' and kind in ('note', 'report'):
+        print('  no ring: it shows with the next one. You need it now: send it again with -Kind question|blocked|red|landed|handoff|dispute|rollback')
     return 0
 
 

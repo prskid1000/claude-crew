@@ -66,7 +66,7 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     os.utime(idle, (time.time() - 600,) * 2)
     os.utime(busy, (time.time() + 600,) * 2)   # its transcript moved after the row: the native notice woke it
     assert wake.wake(max_minutes=0) == wake.wake(max_minutes=0, agent='devy-3') == 4   # the first wait: earlier rows are not replayed
-    srp.send_board_msg('devy-1', 'coordinator', 'merged\n?', ref='r1')
+    srp.send_board_msg('devy-1', 'coordinator', 'merged\n?', 'question', ref='r1')
     monkeypatch.setenv('KIT_AGENT', 'devy-1')
     wk.post_verb('crafty.py', 'pipes', 1)   # cli.run_verb's end: a wait verb's row for its caller
     wk.post_verb('bossy.py', 'board show', 0)   # not a wait verb: no row
@@ -75,7 +75,7 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     capsys.readouterr()
     assert wake.wake(max_minutes=0, grace_sec=0) == 0
     assert capsys.readouterr().out.splitlines() == [
-        'WAKE coordinator board-msg from devy-1: merged ? (ref r1)',   # the text on one line with its ref: no inbox read, and board inbox skips it
+        'WAKE coordinator board-msg from devy-1 [question]: merged ? (ref r1)',   # the text on one line with its ref: no inbox read, and board inbox skips it
         'WAKE devy-1 crafty.py pipes rc=1: SendMessage a0123456789abc (devy-1) "WAKE: crafty.py pipes rc=1; read its output, then go on"']
     assert srp.read_inbox_new('coordinator') == []
     assert wake.wake(max_minutes=0, grace_sec=0, agent='devy-3') == 4   # an agent's wait: another agent's row never wakes it, its own does
@@ -113,7 +113,12 @@ def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board 
     def say(*kinds, to='coordinator'):
         assert all(board.board('msg', to=to, text=f'{k}!', agent='devy-1', kind=k) == 0 for k in kinds) and capsys.readouterr()
     ring()
-    for kind in ('note', 'question', 'blocked', 'red', 'landed', 'handoff'):   # no kind = note
+    for to, kind in (('coordinator', 'note'), ('coordinator', 'report'), ('Coordinator', 'note')):   # no kind = note: delivered with the next ring, and the sender is told
+        assert board.board('msg', to=to, text=f'{kind}!', agent='devy-1', kind=kind) == 0 and 'no ring' in capsys.readouterr().out
+        assert ring() == (4, said(kind)), (to, kind)
+    say('question', to='Coordinator')
+    assert ring() == (0, said('question'))
+    for kind in ('question', 'blocked', 'red', 'landed', 'handoff'):
         say('progress', kind)
         assert ring() == (0, said(kind, 'progress')), kind
     say('progress')

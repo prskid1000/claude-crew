@@ -583,7 +583,7 @@ def main():
         _exit(0, context().grep_rule(j))
     if tn in ('Agent', 'Task'):   # a kitty reads every private file: no other agent starts one
         if str((j.get('tool_input') or {}).get('subagent_type') or '').strip().lower() == 'kitty' and not context().private_reader(j):
-            deny('kit guard: only the coordinator and a kitty start a kitty (rule private-file). Kit work or a value you need: bossy.py board msg -To coordinator -Text "<what and why>", then go on')
+            deny('kit guard: only the coordinator and a kitty start a kitty (rule private-file). Kit work or a value you need: bossy.py board msg -To coordinator -Kind question -Text "<what and why>", then go on')
         _exit(0)
     if tn == 'WebFetch':
         context().fetch_rule(j)

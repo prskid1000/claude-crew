@@ -580,7 +580,7 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
     for (who, sure), rows in of.items():
         more = f"; also over it: pid {', '.join(str(r[0]) for r in rows[1:])}" if rows[1:] else ''
         lines.append(f"MEMORY of {who or 'an agent not known'}: {rows[0][1]}, limit {limit_gb:g} GB (supervise.procMaxGB){more}. "
-                     + ('Its agent ends it now: TaskStop its shell, or kill the pid it started ($!); refused: board msg to the coordinator' if sure else 'Owner not proven or gone: the coordinator checks whose it is, nobody ends it before'))
+                     + ('Its agent ends it now: TaskStop its shell, or kill the pid it started ($!); refused: board msg -To coordinator -Kind blocked' if sure else 'Owner not proven or gone: the coordinator checks whose it is, nobody ends it before'))
         for to in dict.fromkeys([who or 'coordinator', 'coordinator']):
             send('supervise', to, lines[-1], 'rule', 'supervise.procMaxGB')
     keep = {k: v for k, v in was.items() if int(k.split('@')[0]) in by_id}

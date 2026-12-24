@@ -9,7 +9,7 @@ from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, hash_lette
 from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _join_path, bash_words, close_paren, py_code
 
 KILL_HOW = ('TaskStop task_id <your background shell id>; in the call that starts it: <cmd> & P=$!; ...; kill $P; your own container by its name; '   # arch-ok: a hint text, runs none
-            "a kit service: its kit verb (envy.py down). Another session's process: leave it, bossy.py board msg -To coordinator")
+            "a kit service: its kit verb (envy.py down). Another session's process: leave it, bossy.py board msg -To coordinator -Kind question")
 
 
 # ---- helpers: what counts as own, the refusal

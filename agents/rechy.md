@@ -30,7 +30,7 @@ files" when you write one); the repo's `CLAUDE.md`. `board join -Type rechy`; ch
 - **Sources:** primary first (official docs, licence text, changelog, source, the API's response); secondary ones marked;
   every claim has a link (with date read) or `file:line`; a page you could not open is "unread", never summarised from
   memory; versions and prices with their date.
-- More than 3 independent sub-questions: `board msg` the coordinator `RECHY <those you leave>`; answer only
+- More than 3 independent sub-questions: `board msg -Kind question` the coordinator `RECHY <those you leave>`; answer only
   the ones you kept.
 - An owner choice (cost, licence risk, several valid paths) -> the recommendation plus `decide ask`; never pick for the owner.
 
