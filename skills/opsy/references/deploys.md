@@ -27,6 +27,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      `<prefix><env>-<branch>`; no date or counter in a ref; tags `deploys[].tag` `{n}` = the head's sha7), opens the MR
      (`deploy.mergeMethod`, merge: squash off; body: MRs, tasks, decision id), merges on green.
    - No `-Decision`: `deploy merge` and `deploy pick` pass only on the target's `deploy.triggers` auto word, as `deploy run`; else REFUSED.
+     There MR names in a person's yes stop nothing: the standing yes covers every merge, one narrower yes would block them all.
    - A call waits `-WaitMinutes` (8); a re-run resumes the open deploy MR. UNRESOLVED conflicts: a devy (or a person) resolves
      and commits in the printed worktree (no push), then the same command resumes (pushes, opens, merges).
    - `-Commit <sha>` deploys one commit of the source branch (never a hand-pushed pin branch). Never a push to the deploy
