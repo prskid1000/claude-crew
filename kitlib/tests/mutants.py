@@ -6,7 +6,7 @@ Inputs: spec = [{"name", "file": "kitlib/...py", "old": <text found once>, "new"
 Outputs: a line per mutant: KILLED by <test, or the time limit> | SURVIVED <n> passed | NOT REACHED (only a child process runs that code, unchanged);
   a survivor's line also counts the covering tests that did not run the change and those outside --area.
 Exit codes: 0 all killed · 1 one survived, not reached, or a killing test fails without a mutant too · 2 a bad spec, too many areas.
-Sections: L14-41 plugin · L44-135 run"""
+Sections: L15-50 plugin · L52-175 run"""
 import json, os, re, sys
 import os.path as osp
 
