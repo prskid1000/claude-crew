@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-575 memory"""
+Sections: L20-439 shells · L442-579 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -528,6 +528,10 @@ def _marked(pid):
         return False
 
 
+# a script's name, the whole word a path: no part of a url, a login or a token
+SCRIPT = re.compile(r'(?i)(?<![^\s"\'])(?:[a-z]:)?(?:[^\s"\'\\/=:@?]*[\\/])*([^\s"\'\\/=:@?]+\.(?:py|[cm]?js|ts|sh|ps1))(?=[\s"\':;)]|$)(?![^\s"\']*@)')
+
+
 def name_big(big, limit_gb, procs=None, hits=None, send=None):
     """One line per agent (its proven processes and those in doubt apart) on big [(pid, name, private bytes, start)], to it and the
     coordinator; each process once (cache/mem-named.json). No agent's process: no line. Ends nothing."""
@@ -559,8 +563,8 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
             continue
         prog = next((p for p in reversed(chain) if not SHELL.match(p['name'])), None)
         run = _args(prog) if prog else _own_text(chain[0]['cmd'])
-        script = re.search(r'(?i)(?<![^\s"\'\\/])[^\s"\'\\/=]+\.(?:py|[cm]?js|ts|sh|ps1)\b', run)
-        what = script[0] if script else 'arguments not shown'   # they, and the call, may hold a secret
+        script = SCRIPT.search(run)
+        what = script[1] if script and log.mask(run[max(0, script.start() - 200):script.end()]).endswith(script[1]) else 'arguments not shown'   # they, and the call, may hold a secret
         of.setdefault((who, bool(who and sure)), []).append((pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({what})"))
     from bossy.lib import supervise_report
     send, lines = send or supervise_report.send_board_msg, []

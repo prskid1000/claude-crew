@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-810 supervise"""
+Sections: L22-816 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -797,14 +797,20 @@ def untracked_mr_flag(state, now, within=lambda: True, save=lambda um: None):
 
 
 def unread_mrs_flag(state):
-    """Return ONE WATCH for the repos whose merged MRs could not be read, or not to the end, at their last try: not checked, never 'no MRs'."""
+    """Return ONE WATCH for the repos whose merged MRs are not checked, never 'no MRs': not read (to the end) at their last try, or not reached yet."""
+    from _kit import host
     um = state.get('untrackedMrs') if isinstance(state.get('untrackedMrs'), dict) else {}
+    if not host.host_type():   # no git host in the config (any more): nothing to check
+        return None
     repos = um.get('repos') or {}
     names = list(getattr(config.conf(), 'tracker_repos', None) or []) or [r.get('name') for r in config.value('repos', []) or [] if isinstance(r, dict)]
     known = state.get('known') or {}   # acked: hidden repo by repo, a new one still shows
-    bad = [rp for rp in sorted(filter(None, names)) if (um.get('noUser') or um.get('user') and rp not in repos or (repos.get(rp) or {}).get('miss')) and f'mrs-unread:{rp}' not in known]
+    names = [rp for rp in sorted(filter(None, names)) if f'mrs-unread:{rp}' not in known]
+    bad = [rp for rp in names if um.get('noUser') or (repos.get(rp) or {}).get('miss')]
+    wait = [rp for rp in names if rp not in bad and um.get('user') and rp not in repos]
     un = [f"{rp} (last read {_hm((repos.get(rp) or {}).get('at'), '%m-%d %H:%M') or 'never'})" for rp in bad]
-    if not un:
+    if not bad and not wait:
         return None
-    return flag('WATCH', f"untracked-MR watch: not checked, could not be read: {', '.join(un)}", 'Tried again by itself; it stays: check the git host login and the repo name.',
-                kind='MRS NOT CHECKED', who='git host', problem=', '.join(un), next='check the host login', refs=[f'mrs-unread:{rp}' for rp in bad])
+    says = '; '.join([*([f"could not be read: {', '.join(un)}"] if bad else []), *([f"not reached yet: {', '.join(wait)}"] if wait else [])])
+    return flag('WATCH', f'untracked-MR watch: not checked, {says}', 'Tried again by itself; it stays: check the git host login and the repo name.' if bad else 'Nothing to do: each is read in one of the next beats.',
+                kind='MRS NOT CHECKED', who='git host', problem=says, next='check the host login' if bad else 'nothing, their turn comes', refs=[f'mrs-unread:{rp}' for rp in bad + wait])

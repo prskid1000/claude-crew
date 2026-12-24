@@ -29,6 +29,7 @@ def untracked(kit_conf, monkeypatch):
             return {'changes': [{'new_path': '.gitlab-ci.yml' if str(p.get('n')) == '2' else 'src/a.ts'}]}
     _patch_all(monkeypatch, khost, 'invoke', invoke)
     monkeypatch.setattr(khost, 'host_project', lambda r, raw=False: r, raising=False)
+    monkeypatch.setattr(khost, 'host_type', lambda: 'gitlab')
     st['flag'] = kitfn('bossy.lib.supervise_flags', 'untracked_mr_flag')
     st['now'] = dt.datetime.now().astimezone()
     st['s'] = lambda: {'hostUser': {'at': str(st['now']), 'v': 'u'}}
@@ -337,8 +338,61 @@ def test_a_repo_not_reached_yet_is_named_not_checked(untracked, kit_conf):
     kit_conf({'trackerRepos': ['a', 'b', 'c']})
     s = untracked['s']()
     untracked['flag'](s, untracked['now'])
-    w = _what(sf.unread_mrs_flag(s))
-    assert 'c (last read never)' in w and 'a (' not in w
+    f = sf.unread_mrs_flag(s)
+    assert 'not reached yet: c' in _what(f) and 'a (' not in _what(f) and 'could not be read' not in _what(f) and 'login' not in str(f)
+    s['untrackedMrs']['repos']['a']['miss'] = True   # one refused, one waiting: each says its own
+    f = sf.unread_mrs_flag(s)
+    assert 'could not be read: a (last read ' in _what(f) and 'not reached yet: c' in _what(f) and 'login' in str(f)
+
+
+def test_no_git_host_in_the_config_names_no_repo(untracked, kit_conf, monkeypatch):
+    from _kit import host as khost
+    from bossy.lib import supervise_flags as sf
+    s = untracked['s']()
+    untracked['flag'](s, untracked['now'])
+    monkeypatch.setattr(khost, 'host_type', lambda: '')
+    monkeypatch.setattr(khost, 'host_user', lambda: '')
+    kit_conf({'trackerRepos': ['a', 'new']})
+    s.pop('hostUser')   # its cache time is over
+    untracked['flag'](s, untracked['now'] + dt.timedelta(minutes=40))
+    assert sf.unread_mrs_flag(s) is None
+
+
+@pytest.mark.parametrize('older', [None, 'file', 'folder'])
+def test_a_broken_state_file_is_kept_byte_for_byte(untracked, kit_conf, older):
+    """An older copy stays; no copy possible (a folder has its name): logged, and save leaves the broken file as it is."""
+    from pathlib import Path
+    from _kit import log
+    from bossy.lib import supervise
+    kit_conf({'trackerRepos': ['a'], 'tracker': {'type': 'clickup'}})
+    f, raw = Path(supervise.state_file()), b'\xef\xbb\xbf{"known":\r\n {"x\xff'
+    bad = Path(f'{f}.bad')
+    f.write_bytes(raw)
+    if older == 'file':
+        bad.write_bytes(b'older')
+    elif older:
+        bad.mkdir()
+    sw = supervise.Sweep(untracked['now'].timestamp(), untracked['s'](), budget=60)
+    sw.write = True
+    supervise.sec_untracked_mrs(sw)
+    assert any('a!3' in x['what'] for x in sw.flags)
+    logged = [r for r in log.read_log(['calls'], untracked['now'].astimezone(dt.timezone.utc) - dt.timedelta(minutes=1)) if r.get('event') == 'state-bad']
+    if older == 'folder':
+        assert f.read_bytes() == raw and len(logged) == 1
+    else:
+        assert Path(f'{f}.bad2' if older else bad).read_bytes() == raw and f.read_bytes() != raw and not logged
+        assert not older or bad.read_bytes() == b'older'
+
+
+def test_a_lone_surrogate_in_the_state_file_does_not_stop_the_read(untracked, kit_conf):
+    from bossy.lib import supervise
+    kit_conf({'trackerRepos': ['a'], 'tracker': {'type': 'clickup'}})
+    with open(supervise.state_file(), 'w', encoding='utf-8') as h:
+        h.write('{"known": {"x": "\\ud800"}}')
+    sw = supervise.Sweep(untracked['now'].timestamp(), untracked['s'](), budget=60)
+    sw.write = True
+    supervise.sec_untracked_mrs(sw)
+    assert any('a!3' in x['what'] for x in sw.flags)
 
 
 def test_a_cut_read_keeps_the_known_mrs(untracked):

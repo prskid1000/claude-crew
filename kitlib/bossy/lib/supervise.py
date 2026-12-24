@@ -8,11 +8,11 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-160 context · L163-291 workflows · L294-411 board · L414-525 status · L528-673 tracker ·
-  L676-820 QA · L823-861 decisions · L864-917 retro · L920-961 anomalies · L964-1114 sweep · L1117-1154 server ·
-  L1157-1370 heartbeat
+Sections: L27-30 helpers · L33-160 context · L163-291 workflows · L294-411 board · L414-525 status · L528-699 tracker ·
+  L702-846 QA · L849-887 decisions · L890-943 retro · L946-987 anomalies · L990-1140 sweep · L1143-1180 server ·
+  L1183-1396 heartbeat
 """
-import contextlib, datetime, hashlib, importlib, json, os, re, sys, time, traceback
+import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
 
 from _kit import config, gate, jsonio, locks, log, paths, proc
@@ -628,6 +628,29 @@ def sec_tracker_checks(sw):
             sw.flag('ACT', l, 'Spawn kitty (kind fix) on the failed checks the log lists.')
 
 
+def _keep_broken(f):
+    """Copy f's bytes to the first free <f>.bad, .bad2, ...: an older copy stays, the same bytes are kept once. OSError: no copy."""
+    with open(f, 'rb') as h:
+        raw = h.read()
+    for n in itertools.count(1):
+        to = f"{f}.bad{n if n > 1 else ''}"
+        try:
+            h = open(to, 'xb')  # noqa: SIM115
+        except FileExistsError:
+            with open(to, 'rb') as old:
+                if old.read() == raw:
+                    return
+            continue
+        try:
+            with h:
+                h.write(raw)
+        except OSError:   # a half copy is none
+            with contextlib.suppress(OSError):
+                os.remove(to)
+            raise
+        return
+
+
 def sec_untracked_mrs(sw):
     """Flag merged owner MRs in configured repos not yet associated with any tracked task."""
     if str(config.conf().tracker_type or '') == 'none':   # was a TrackerType attr no conf has
@@ -643,11 +666,14 @@ def sec_untracked_mrs(sw):
                     return
                 s0 = jsonio.loads_or_text(t or '{}')
                 if not isinstance(s0, dict):   # broken: a copy beside it, then a fresh start, else the try is never saved
-                    with contextlib.suppress(OSError):
-                        jsonio.write_atomic(state_file() + '.bad', t)
+                    try:
+                        _keep_broken(state_file())
+                    except OSError as e:
+                        log.write_log('calls', 'state-bad', {'file': state_file(), 'error': f'broken, and no copy of it could be kept: {e}'})
+                        return
                     s0 = {}
                 jsonio.write_atomic(state_file(), jsonio.dumps({**s0, 'untrackedMrs': um}))
-        except OSError:   # not saved: the read still runs, _finish saves the try
+        except (OSError, ValueError):   # not saved (held, or a lone surrogate in it): the read still runs
             pass
     for x in (sr.untracked_mr_flag(sw.state, sw.dt, lambda: sw.within('untracked MRs'), save), sr.unread_mrs_flag(sw.state)):   # one flag or None each
         if x:

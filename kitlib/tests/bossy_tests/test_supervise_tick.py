@@ -480,6 +480,22 @@ def test_a_long_text_with_braces_is_read_at_once(body):
     assert shells._own_text(f"bash -c eval '{body}'") == body and time.perf_counter() - t < 1   # was: twice the time per line
 
 
+def test_a_line_shows_no_secret_that_looks_like_a_script(kit_env, monkeypatch):
+    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': 'a1', 'coordinator': False, 'live': True})
+    monkeypatch.setattr(shells, '_cwd', lambda pid: '')
+    made_up = ['https://bob:Zq7.sh@host.example/x', 'https://bob:Zq7.sh:x@host.example', 'https://host.example/hook/Zq7.js', 'https://host.example/a?key=1/Zq7.py',
+               'bob:Zq7.py@host.example/x', 'Zq7.sh:pw@host.example', 'eyJhbGciOi.eyJzdWIi.sh-Zq7', 'eyJhbGciOi.py.Zq7', '--jwt eyJhbGciOi.eyJzdWIi.sh','"https://host.example/Zq7.ts"', '--url=https://host.example/Zq7.ts']
+    shown = {'D:/w/loop.py --all': 'loop.py', '"D:\\my files\\loop.py" --all': 'loop.py', '-u loop.py': 'loop.py', "'./a/loop.mjs'": 'loop.mjs',   # ref-ok: made-up command lines
+             '-X utf8 D:/w/loop.py https://bob:Zq7.sh@host.example/x': 'loop.py'}
+    wrong = []
+    for i, (args, want) in enumerate([*((a, 'arguments not shown') for a in made_up), *shown.items()]):
+        procs = [_family()[0], _family()[1], dict(_family()[3], cmd=f'python.exe {args}')]
+        hits = {21: {'file': 'a1', 'cmd': 'python D:/w/compare.py --all', 'at': _family()[0]['created'].isoformat()}}
+        line, = shells.name_big([(21, 'python.exe', 5 * 2 ** 30, f's{i}')], 4, procs=procs, hits=hits, send=lambda *a: None)
+        wrong += [args] if f'({want})' not in line else []
+    assert wrong == []
+
+
 @pytest.mark.parametrize('known', [True, False])
 def test_a_line_shows_no_arguments(kit_env, monkeypatch, known):
     monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': 'a1', 'coordinator': False, 'live': True})
