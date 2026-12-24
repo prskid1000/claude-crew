@@ -1,6 +1,6 @@
 """kit_tests.py: the kit's offline tests on pytest (the port of kitlib/tests/kit_tests.py): the areas `kitbag.py flow --impact-diff` picks for the
 change since origin/main (the pre-push gate requires the same pick), or named areas / markers; pytest -n auto --dist loadfile in one process.
-Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] [--no-reuse] [--agent <you>] | --ask-full
+Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] [--no-reuse] [--agent <you>] | --mutants <spec.json> (mutants.py: does a test notice each change) | --ask-full
  (none): the picked areas with their why and WARN lines, plus the `smoke` tests (@pytest.mark.smoke) of each picked file's marker folder ("real smoke").
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner or <pkg>_tests; area name: _ as -).
  rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with
@@ -164,6 +164,17 @@ def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, ba
     return args
 
 
+def pytest_env(rt, slots, tree, cov=''):
+    """The environment of a run's pytest: its own temp, store and test slots."""
+    from _kit.proc import pid_start
+    from _kit.test_slots import RUN_ENV, run_mark
+    return {**{k: v for k, v in os.environ.items() if k not in COV_ENV}, **({'KIT_COV_DIR': cov} if cov else {}),
+            'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])),
+            'KIT_TESTS_RUNNER': str(os.getpid()), RUN_ENV: run_mark(os.getpid(), pid_start(os.getpid())), 'KIT_TESTS_DONE': osp.join(rt, 'done.txt'),
+            'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '',
+            'GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
+
+
 def end_children():
     """Ends all this run started and left (a child of a test whose parent is gone too); the shared test mysqld (no mark) stays for the other runs."""
     import psutil
@@ -178,7 +189,7 @@ def end_children():
     psutil.wait_procs(ended, timeout=10)   # a killed process lives on for a moment (up to 70 ms seen): its slot is freed next
 
 
-def run_pytest(args, out, beat=30, **kw):
+def run_pytest(args, out, beat=30, limit=6 * 3600, **kw):
     """pytest with a progress line every `beat` s (lesson 2026-12-05: a 45 min run printed nothing); its stdout / stderr kept whole."""
     import threading, types
     from _kit import proc
@@ -190,7 +201,7 @@ def run_pytest(args, out, beat=30, **kw):
         t.start()
     t0, told = time.time(), 0
     try:
-        for _ in range(int(6 * 3600 / beat)):   # a run past 6 h is hung: killed below
+        for _ in range(int(limit / beat)):   # a run past 6 h is hung: killed below
             try:
                 p.wait(timeout=beat)
                 break
@@ -201,7 +212,7 @@ def run_pytest(args, out, beat=30, **kw):
                 pct = re.findall(r'\[\s*(\d+)%\]', ''.join(bufs['out'][-20:]))
                 out(f'  kit-tests: running {int(told)} s' + (f', {pct[-1]} % done' if pct else ''))
         else:
-            raise TimeoutError('pytest ran past 6 h: killed (hung)')
+            raise TimeoutError(f'pytest ran past {limit} s: killed (hung)')
     except BaseException:   # Ctrl-C, a hung run: pytest never outlives its slots
         p.kill()
         end_children()
@@ -757,6 +768,7 @@ def _run(argv, out):
     ap.add_argument('--ask-full', action='store_true')
     ap.add_argument('--agent', default='')   # whose wake row the run's end writes (__main__)
     ap.add_argument('--no-reuse', action='store_true')   # a flake proof: every area runs, no green receipt reused (the gate's rule unchanged)
+    ap.add_argument('--mutants', default='')   # a spec file: mutants.py
     ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # run_chunks: an --area chunk of a pick; the areas whose real smokes it runs ('': none)
     ap.add_argument('--tree', default='', help=argparse.SUPPRESS)   # run_chunks: the tree the pick started on (its real smokes ran there only)
     ap.add_argument('--smoke-red', default='', help=argparse.SUPPRESS)   # run_chunks: the areas an earlier chunk's red smoke fails
@@ -767,6 +779,9 @@ def _run(argv, out):
     if o.ask_full:
         out(ask_full())
         return 0
+    if o.mutants:
+        import mutants
+        return mutants.run(o.mutants, out, o.agent, [a for x in o.area for a in x.split(',') if a])
     kept = []   # lines only the last_log file holds (--detail: printed too)
 
     def keep(line):
@@ -888,13 +903,11 @@ def _run(argv, out):
     if not os.environ.get('KIT_TESTS_RUNNER_OUTER'):
         slots = Slots(tree, wide=wide_ok())
         slots.take(out, keep, o.agent)
-    from _kit.proc import pid_start
-    from _kit.test_slots import RUN_ENV, run_mark
     roots0, ram0 = drive_roots(), ram_used_pct()
     rt = run_temp(keep=[osp.basename(osp.dirname(d)) for d in covs])
     junit = osp.join(rt, 'junit.xml')
     cov = cov_start(kind, rt, out)
-    env = {**{k: v for k, v in os.environ.items() if k not in COV_ENV}, **({'KIT_COV_DIR': cov} if cov else {}),'PYTHONPATH': os.pathsep.join(filter(None, [osp.join(KIT, 'kitlib'), PYTESTS, os.environ.get('PYTHONPATH')])), 'KIT_TESTS_RUNNER': str(os.getpid()), RUN_ENV: run_mark(os.getpid(), pid_start(os.getpid())), 'KIT_TESTS_DONE': osp.join(rt, 'done.txt'), 'KIT_TESTS_STORE': osp.join(osp.dirname(osp.dirname(rt)), 'kit-test-files'), 'KIT_TESTS_TREE': tree or '', 'KIT_TESTS_SLOTS': os.pathsep.join(slots.dirs) if slots else '','GIT_CEILING_DIRECTORIES': os.pathsep.join(filter(None, [rt, os.environ.get('GIT_CEILING_DIRECTORIES')]))}   # a test's tmp dir never resolves to the kit's repo
+    env = pytest_env(rt, slots, tree, cov)
     saves.change(drop=areas)   # a pass never stands while its area runs again
     saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, [*smoke_areas([i for ids in smokes.values() for i in ids], areas, have), *o.smoke_red.split(',')], cov if wide_cov else None)
     try:

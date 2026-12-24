@@ -82,6 +82,62 @@ def test_wide_runs_refused_without_kit_tests_wide(kt, monkeypatch):
     assert kt.refuse_wide(True, '', 0, False, env={'KIT_TESTS_WIDE': 'idle', 'CLAUDECODE': '1'}) == ''   # the idle run's
 
 
+def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_path, monkeypatch, kitbag):
+    import types
+    import kit_tests, mutants
+    write_tree(tmp_path, {'kitlib/a.py': 'def f():\n    return 1\n\n\ndef g():\n    return 2\n',
+                          'kitlib/tests/core/test_a.py': 'def test_f(): pass\n\n\ndef test_new(): pass\n', 'kitlib/tests/core/test_b.py': 'def test_b(): pass\n'})
+    T = 'kitlib/tests/core/test_a.py::'
+    cov = {'names': {'0': 'test_f[x]', '1': 'test_b'}, 'area': {'0': 'a', '1': 'b'}, 'by': {'kitlib/a.py#f': ['0'], 'kitlib/a.py#g': ['1']}}
+    monkeypatch.setattr(kit_tests, 'KIT', str(tmp_path))
+    monkeypatch.setattr(kit_tests, 'area_files', lambda: {'a': ['kitlib/tests/core/test_a.py'], 'b': ['kitlib/tests/core/test_b.py']})
+    monkeypatch.setattr(kit_tests, 'work_tree', lambda: ('t', True))
+    monkeypatch.setattr(kit_tests, 'run_temp', lambda: str(tmp_path / 'rt'))
+    monkeypatch.setattr(kit_tests, 'Slots', lambda *a, **k: types.SimpleNamespace(take=lambda *a: None, release=lambda: None, dirs=['s']))
+    monkeypatch.setattr(kitbag, 'plugin', lambda n: types.SimpleNamespace(load_map=lambda *a: cov))
+    monkeypatch.setitem(sys.modules, 'kitbag', kitbag)
+    monkeypatch.setenv('KIT_TESTS_WORKERS', '2')
+    ran, broken = [], []
+
+    def pytest_run(args, out, env, **kw):
+        m = json.loads(env[mutants.ENV])
+        ran.append((m.get('name'), [a.replace('\\', '/').split(tmp_path.name + '/')[-1] for a in args if '::' in a]))
+        os.makedirs(tmp_path / 'rt', exist_ok=True)
+        if m.get('name') not in (None, 'child'):
+            Path(m['mark']).touch()
+        dead = m.get('name') == 'dead' or (not m.get('name') and broken)
+        return types.SimpleNamespace(returncode=int(bool(dead)), stdout=f'FAILED {T}test_f[x] - assert\n1 failed' if dead else '1 passed in 1s', stderr='')
+    monkeypatch.setattr(kit_tests, 'run_pytest', pytest_run)
+    spec, said = tmp_path / 's.json', []
+    row = lambda name, old='return 1', new='return 3': {'name': name, 'file': 'kitlib/a.py', 'old': old, 'new': new}  # noqa: E731
+    go = lambda rows, areas=(): (said.clear(), spec.write_text(json.dumps(rows), encoding='utf-8'), mutants.run(str(spec), said.append, areas=areas))[2]  # noqa: E731
+    assert go([row('dead'), row('alive', 'return 2'), row('child')]) == 1
+    assert ran == [('dead', [T + 'test_f', T + 'test_new']), ('alive', ['kitlib/tests/core/test_b.py::test_b']), ('child', [T + 'test_f', T + 'test_new']), (None, [T + 'test_f[x]'])]
+    assert [x.split(' (')[0] for x in said] == [f'dead: KILLED by {T}test_f[x]', 'alive: SURVIVED 1 passed in 1s', 'child: NOT LOADED', '1 of 3 killed']
+    assert not (tmp_path / 'rt').exists()
+    assert go([row('dead')]) == 0
+    broken.append(1)
+    assert go([row('dead')]) == 1 and 'fails without a mutant too' in said[-1]   # a red test's kill proves nothing
+    n = len(ran)
+    assert go([row('x', 'return')]) == 2 and '2 times' in said[0] and 'spec = [' in said[0]
+    assert go([row('dead')], ['none']) == 2 and go([row('alive', 'return 2')], ['a']) == 2   # g's only test is in area b
+    monkeypatch.setattr(kit_tests, 'refuse_wide', lambda *a: 'refused')
+    assert go([row('dead')]) == 2 and len(ran) == n
+
+
+def test_a_mutant_changes_the_module_in_memory_only(tmp_path, monkeypatch):
+    from importlib.machinery import SourceFileLoader
+    import mutants
+    monkeypatch.setattr(SourceFileLoader, 'get_code', SourceFileLoader.get_code)
+    f = tmp_path / 'mutant_probe_mod.py'
+    f.write_text('X = 1\n', encoding='utf-8')
+    monkeypatch.syspath_prepend(str(tmp_path))
+    mutants.Plugin({'first': [], 'file': 'mutant_probe_mod.py', 'path': str(f), 'old': 'X = 1', 'new': 'X = 2', 'mark': str(tmp_path / 'loaded')})
+    import mutant_probe_mod
+    assert mutant_probe_mod.X == 2 and f.read_text(encoding='utf-8') == 'X = 1\n' and (tmp_path / 'loaded').exists()
+    sys.modules.pop('mutant_probe_mod')
+
+
 def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kitbag):
     """tests.policy.kit: a wide run (or KIT_TESTS_COVERAGE=1) captures each check's kit functions; the map replaces the areas run and drops checks whose code is gone."""
     assert [kt.cov_wanted(k, e) for k, e in (('full', {}), ('set', {}), ('pick', {}), ('pick', {'KIT_TESTS_COVERAGE': '1'}), ('full', {'KIT_TESTS_COVERAGE': '0'}),

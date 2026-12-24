@@ -28,7 +28,7 @@ call; checkpoint `-Step review` per round.
 3. Check against the items asked and crafty Rules (kit, instead of them: `kit-admin.md` "Parts", "Hard rules" and the
    changed files' "Shapes" rows, a dashboard or page generator: "Dashboard"; lint;
    `kitbag.py flow --impact <changed file>`: a missed caller or test area is a finding). Tests: testing.md
-   "Ship" and "Shape" (kit: lint TEST-BUGNAME); every goal names its test or local check; local-env proof
+   "Ship" and "Shape" (kit: mutants only by `kit_tests.py --mutants`); every goal names its test or local check; local-env proof
    present (or "local env: none"). A weakened, skipped or deleted test or assert, or code special-casing a
    test input: **blocking** unless the brief allows it.
 4. An unasked change to user-visible behaviour: **blocking** ("needs decision"); identical user-visible behaviour is not.
