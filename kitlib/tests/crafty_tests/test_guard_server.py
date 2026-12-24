@@ -84,11 +84,8 @@ def judge(text):
     if 'loop' in cmd:
         re.fullmatch('(a+)+b', 'a' * 30)   # holds the GIL; longer than any wait here, not for ever
     if 'fill' in cmd:
-        kept = []
-        while len(kept) < 3000:   # 600 MB at most, whatever the server does
-            kept.append('y' * 200000)
-            time.sleep(0.001)
-        time.sleep(60)
+        kept = 'y' * 300_000_000   # past the limit at once: 200 MB in 1 ms steps took 15-25 s at 100 % CPU
+        time.sleep(600)
     return json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': f'{role} {os.getpid()}'}})
 if role == 'plain':
     print(judge(sys.stdin.read()))
@@ -108,13 +105,13 @@ else:
 
 
 @pytest.mark.real
-@pytest.mark.parametrize('kind, limit_s', [('loop', 1), ('fill', 60)])
+@pytest.mark.parametrize('kind, limit_s', [('loop', 1), ('fill', 600)])   # fill: only the memory limit can end it in time
 def test_an_endless_call_ends_the_server_and_every_caller_is_answered(kit_env, tmp_path, kind, limit_s):
     import subprocess
     import psutil
     fake, name = tmp_path / 'fake.py', f'kit-test-end-{kind}-{os.getpid()}'
     fake.write_text(FAKE, encoding='utf-8')
-    env = {**os.environ, 'KIT_GUARD_TIMEOUT_MS': '14000', 'PYTHONPATH': os.pathsep.join([osp.dirname(guard_server.__file__), guard_server.SKILLS])}
+    env = {**os.environ, 'KIT_GUARD_TIMEOUT_MS': '14000' if kind == 'loop' else '40000', 'PYTHONPATH': os.pathsep.join([osp.dirname(guard_server.__file__), guard_server.SKILLS])}
     env.pop('KIT_GUARD_WARM', None)
 
     def call(cmd):
@@ -129,7 +126,7 @@ def test_an_endless_call_ends_the_server_and_every_caller_is_answered(kit_env, t
         return json.loads(out)['hookSpecificOutput']['permissionDecisionReason'].split()
 
     def warm():
-        end = time.monotonic() + 20
+        end = time.monotonic() + 40
         while time.monotonic() < end:
             by, pid = said(call('echo a'))
             if by == 'server':
