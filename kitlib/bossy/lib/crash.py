@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L24-99 records · L102-184 found · L187-375 ask · L378-517 derived · L520-670 answer"""
+Sections: L25-100 records · L103-185 found · L188-378 ask · L381-526 derived · L529-682 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -15,6 +15,7 @@ AGE = 24 * 400   # hours: neither the question nor his no ends with start's wind
 ASK_HOURS = 30   # param-ok: the owner's rule: older work is listed, not asked; the newest crash is asked however late he looks
 NO_ASK_TYPES = ('revy', 'steppy')   # a helper's step: its parent starts it again; one with an open checkpoint counts
 OPEN = ('pending', 'picked')
+WAITING = ('pending', 'listed')   # of an ask: pending = a question for him; listed = its open work is only in start -List, there is nothing to choose
 QUESTION = 'After the crash: which unfinished tasks go on?'
 
 _low = lambda x: str(x or '').lower()
@@ -191,7 +192,7 @@ def _runs(u):
 
 def _asks(recs=None, changed=None):
     """The asks, oldest first, each unit with members; one member lives in one ask: the newest. changed: gets those an older kit wrote. What cannot be read is set aside, never dropped."""
-    out = sorted((o for o in decisions.records() if isinstance(o.get('units'), list) and o.get('id') and o.get('status') in ('pending', 'answered')), key=lambda o: str(o.get('at') or ''))
+    out = sorted((o for o in decisions.records() if isinstance(o.get('units'), list) and o.get('id') and o.get('status') in (*WAITING, 'answered')), key=lambda o: str(o.get('at') or ''))
     for o in out:
         good = [u for u in o['units'] if isinstance(u, dict) and isinstance(u.get('n'), int) and all(isinstance(u.get(k), str) for k in ('run', 'agent', 'kind', 'what'))
                 and (u.get('at') if not isinstance(u.get('members'), list) else isinstance(u.get('runs'), list) and all(isinstance(m, dict) and {'name', 'type', 'run', 'state', 'at', 'cut', 'noticed', 'tasks', 'what'} <= set(m) for m in u['members']))]
@@ -342,7 +343,7 @@ def refresh(seen=None):
                 u['runs'] = sorted({*u['runs'], *(x for r in near for x in r['ids']), *(r['name'] for r in recs.launches if r['parent'] in keys and r in recs.of({r['name']}, u['agent']))})
             for m in u['members']:
                 _event(u, m, recs)
-        o, *twice = [a for a in asks if a['status'] == 'pending'] or [None]
+        o, *twice = [a for a in asks if a['status'] in WAITING] or [None]
         for a in twice:   # a session died while it stored the answer
             _add(o, a['units'], a['id'])
             a.update(units=[], status='withdrawn', withdrawnWhy=f"goes on in {o['id']}")
@@ -366,6 +367,8 @@ def refresh(seen=None):
         if o and all(_state(u) in ('ended', '') for u in o['units']) and not o.get('unread'):
             o.update(**({'status': 'answered', 'answer': 'dropped', 'by': 'owner', 'source': 'askuser', 'answeredAt': paths.kit_stamp()} if any(_dropped(m) for u in o['units'] for m in u['members'])
                         else {'status': 'withdrawn', 'withdrawnWhy': 'nothing of it is left to start'}))
+        elif o:
+            _rank(o, asks, recs)
         for a in sorted(asks, key=lambda a: a is not o):   # the open ask first: a session that dies in between leaves a member twice, never nowhere
             if any(a is c for c in changed) or json.dumps(a, sort_keys=True, default=str) != was.get(a['id']):
                 _save(a)
@@ -402,6 +405,12 @@ def _go(u, recs, state='pending'):
 
 def _askable(o, asks, recs):
     return [u for u in o['units'] if not (u.get('old') or u.get('built') or _waits(u, asks, recs)) and _go(u, recs)]
+
+
+def _rank(o, asks, recs):
+    """A question only while it has something to choose (or to repair), else listed work."""
+    o['status'] = 'pending' if o.get('unread') or _askable(o, asks, recs) else 'listed'
+    return o
 
 
 def options(o, asks, recs):
@@ -594,6 +603,9 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
             _save(o)
             print(f"dropped, never offered again: {'; '.join(map(_name, us))}")
             return 0
+        if p in ('all', 'none') and o['status'] == 'listed' and not shown:
+            print(f'{ask} asks nothing: its work is only listed, no answer is needed; one of it on his word: bossy.py start -Ask {ask} -Pick <n>')
+            return int(p == 'all')
         if p in ('all', 'none') and o['status'] == 'answered':
             print(f"{ask} is answered already ({o.get('answer')}); one he did not pick: bossy.py start -Ask {ask} -Pick <n> on his word. Without -Pick it prints the picked ones again")
             return 1
@@ -609,7 +621,7 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
             _to(m, 'left out', 'his answer')
         if said:
             if later := [u for u in o['units'] if _state(u) == 'pending']:   # not shown to him: the next ask's, as stored; saved first, so a cut in between drops none
-                _save(_add(None, later, ask))
+                _save(_rank(new := _add(None, later, ask), [*asks, new], recs))
                 o['units'] = [u for u in o['units'] if not any(u is x for x in later)]
             o.update(status='answered', answer=word or pick, by='owner', source='askuser', answeredAt=paths.kit_stamp())
         if p:

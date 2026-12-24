@@ -41,7 +41,7 @@ ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wi
              'kitbag-settings-check', 'kitbag-tests', 'land-jobs', 'launch-done', 'learn-signals', 'learny', 'lint-changed', 'local-model', 'mutants', 'mysqld', 'notes',
              'orphans-pushed', 'outcomes-agent-perf', 'outcomes-step-failures', 'params-core', 'phase-steps', 'phone-ios-engine', 'phone-lease-live', 'private-files',
              'practice', 'practice-capture', 'process-gates', 'report-nt-reasons', 'results-patch', 'reversy', 'session-history',
-             'sessions', 'sessions-section', 'setup-plain', 'start', 'status', 'stops', 'supervise-cards', 'supervise-owner-of', 'supervise-stats', 'supervise-tick',
+             'sessions', 'sessions-section', 'setup-plain', 'start', 'start-facts', 'status', 'stops', 'supervise-cards', 'supervise-owner-of', 'supervise-stats', 'supervise-tick',
              'supervise-verbs', 'task-rollup', 'track', 'tracker', 'ui-matrix', 'units', 'util', 'video-doc', 'waits', 'work', 'wt', 'wt-lease', 'wt-pool', 'wt-sync')   # --set essential
 FAIL_TEMP_HOURS = 24   # a failed run's pytest temp (0.2-0.6 GB) is kept this long for debugging
 

@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-535 helpers · L538-771 check · L774-851 verbs · L854-965 handoffs"""
+Sections: L18-541 helpers · L544-777 check · L780-857 verbs · L860-971 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -193,14 +193,19 @@ def area_overlap(typ, run, area, live):
 
 
 def _continue(hos, tok):
-    """Name the newest handoff's resume brief to the session that takes it over, and mark it taken."""
+    """Name the newest handoff's resume brief to the session that takes it over, and mark it taken -> its row, {} for none."""
+    ho = {}
     if hos:
         ho = max(hos, key=lambda h: util.parse_at(h.get('beat')) or util.now())
+        from bossy.lib import units
+        got = units.adopt(ho, tok)   # first: a cut here leaves the handoff open
         _set(ho['_file'], continuedBy=tok)
         me = work.row(tok)
         own = (ho.get('agent'), str(ho.get('run') or '')) == (me.get('agent'), str(me.get('run') or ''))   # its own unit, even when the take failed
         work.end(ho, done=not own and str(ho.get('unit') or '').split('#')[0] != str(me.get('unit') or '').split('#')[0])   # its work goes on in this agent's unit: the old one holds no worktree
         print(f"CONTINUE: the previous {ho.get('agent')} ({ho.get('run')}) handed off at its budget: read its resume brief {ho.get('handoffBrief')} first")
+        util.emit(got)
+    return ho
 
 
 def _join_waits(me, hos, every):
@@ -386,11 +391,12 @@ def _join_locked(a, d, stale):
         bind(tok, tx)
     asked = {h.get('session') for h in early} if not reserved else set()
     hos = [h for h in (early if me['worktrees'] == tobe['worktrees'] else _heirs(me)) if h.get('session') in asked or not _join_waits({'type': typ}, [h], [])]   # its unit's worktree may name one more
-    _continue(hos, tok)
+    ho = _continue(hos, tok)
     if hos and not ukey and not a['unit'] and typ in work.TYPES:   # the handed-off unit held this task until now
         try:
             rec, ukey = units.take('', agent, tok, a)
             _set(mf, unit=ukey)
+            units.adopt(ho, tok)   # told already
             notes = [x for x in notes if not x.startswith('no work record: ')]
         except (work.Held, work.Lost, KeyError, OSError, ValueError, RuntimeError):
             pass   # the note already says it
@@ -548,9 +554,9 @@ def claim_worktree(session, wt):
         print(f'HELD {wt}: {why}. Write nothing there and tell the coordinator')
         return 1
     util.update_entry(osp.join(board_dir(), f'{session}.json'), ch)
+    from bossy.lib import units
     _continue(hos, session)   # claimed after the join
     row = work.caller(session=session)
-    from bossy.lib import units
     at = (units.unit_of(row).get('place') or {}).get('worktree')
     if osp.isdir(wt) and not (at and osp.isdir(at) and norm(at) != norm(wt)):   # a second tree is a claim, not the place
         util.emit(work.note(row, revive=False, place={'worktree': full(wt), 'branch': proc.git_out(wt, 'branch', '--show-current')}) or None)
