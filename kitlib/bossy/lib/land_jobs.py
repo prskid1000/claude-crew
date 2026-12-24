@@ -4,7 +4,7 @@ Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <f
 Steps: tests, board, landing (the train), tell, rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L16-92 record · L95-195 finish · L198-234 holds · L237-442 steps · L445-506 waits · L509-576 server"""
+Sections: L16-92 record · L95-195 finish · L198-239 holds · L242-447 steps · L450-511 waits · L514-581 server"""
 import contextlib, glob, json, os, re, secrets, subprocess, sys, time, types
 import os.path as osp
 
@@ -196,34 +196,39 @@ def drop(branch):
 
 
 # ---- holds: the owner's stop word and the crash ask; steps and server ask only these
-def crash_hold(j):
-    """Why this job waits after a crash, '' = it may go on. Any open ask holds every job (owner: nothing starts before the answer), also one whose own agent had ended."""
+def crash_hold(j, once=None):
+    """Why this job waits after a crash, '' = it may go on: handed over before the open ask's last cut (also when its own agent ended well), or itself cut
+    work. One handed over since is new work: an ask nobody answers does not stop it."""
     from bossy.lib import crash_gate
+    once = once or types.SimpleNamespace()
     try:
-        once = types.SimpleNamespace()
-        o = crash_gate.look(once)[0]
-        return f"the crash ask {o['id']} is not answered" if o else crash_gate.ask_first(j['agent'], j['run'] or crash_gate.NO_RUN, path=j['dir'], branch=j['branch'], once=once)
+        if (t := crash_time(once)) and (util.parse_at(j['at']) or t) <= t:
+            return f"the crash ask {once.crash_now[0]['id']} is not answered; handed over before that crash"
+        known = types.SimpleNamespace(crash_now=(None, once.crash_now[1]))   # no ask: an agent no record names any more was not cut
+        return crash_gate.ask_first(j['agent'], j['run'] or crash_gate.NO_RUN, path=j['dir'], branch=j['branch'], once=known)
     except Exception as e:   # noqa: BLE001 (a gate that cannot answer never says yes)
         return f'crash gate failed ({type(e).__name__}: {e})'
 
 
-def crash_time():
-    """When the crash of the open ask was seen, None when no ask is open; a gate that cannot answer: now."""
+def crash_time(once):
+    """When the last cut that still waits in the open crash ask was seen, None when no ask is open."""
     from bossy.lib import crash_gate
-    try:
-        o = crash_gate.look(types.SimpleNamespace())[0]
-        return max([t for u in o['units'] for m in u['members'] if (t := util.parse_at(m.get('noticed')))], default=util.now()) if o else None
-    except Exception as e:   # noqa: BLE001
-        print(f'crash gate failed, the boarded branches wait ({type(e).__name__}: {e})', file=sys.stderr)
-        return util.now()
+    o = crash_gate.look(once)[0]
+    return max([t for u in o['units'] for m in u['members'] if m['state'] == 'pending' and (t := util.parse_at(m['noticed']))], default=util.now()) if o else None
 
 
 def waiting(entries):
-    """The boarded branches that wait for the crash answer: a job's, one boarded before the crash by a session that is gone, and what is built on them."""
-    if not entries or not (t := crash_time()):
+    """The boarded branches that wait for the crash answer: a held job's, one boarded before the crash by a session that is gone, and what is built on them."""
+    if not entries:
         return set()
-    gone = lambda e: util.holder_alive(work.row(e.get('session'))) is not True
-    out = {e['branch'] for e in entries if owns(e) or (util.parse_at(e.get('at')) or t) <= t and gone(e)}
+    once = types.SimpleNamespace()
+    try:
+        t = crash_time(once)
+    except Exception as e:   # noqa: BLE001
+        print(f'crash gate failed, the boarded branches wait ({type(e).__name__}: {e})', file=sys.stderr)
+        t = util.now()
+    early = lambda e: bool(t) and (util.parse_at(e.get('at')) or t) <= t and util.holder_alive(work.row(e.get('session'))) is not True
+    out = {e['branch'] for e in entries if (crash_hold(job_of(e['branch']), once) if owns(e) else early(e))}
     while more := {e['branch'] for e in entries if set(e.get('after') or []) & out} - out:
         out |= more
     return out
