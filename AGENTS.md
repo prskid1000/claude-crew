@@ -23,5 +23,5 @@ Main session: ROUTER.md. Crew agents: the preloaded `crew` skill.
   bulk data, scratch schemas, full dumps or copied trees; added data under `data.maxRows` / `data.maxMB`, then dropped.
 - Python `-X utf8`; Windows paths `D:/...`.
 - **Secrets:** none in kit files; test logins only in `skills/pokey/targets.local.json`. Secret values (.env, keys,
-  logins): seen by the coordinator and kitty only; others: `crafty.py env show | set`, logins by script. Never echo, copy or
+  logins): seen by the coordinator and kitty only; others: `crafty.py env show | set | drop`, logins by script. Never echo, copy or
   guess one: an ASK line.
