@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-652 start"""
+Sections: L17-193 area · L196-391 run · L394-406 state · L409-544 resume · L547-655 start"""
 import datetime, glob, json, os, re, select, socket, types
 import os.path as osp
 
@@ -603,7 +603,8 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
     if not mine and (n := crash.unanswered(run, task) or not all_ and crash.unseen(run, task)):   # its question comes first; a stop the owner lifts here is his word already
         print(n)
         return 1
-    unit = {'run': run, 'agent': agent} if agent else {'run': run} if run else {'task': task} if task else {'run': 'kit-start'}
+    rows = [b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if agent and b.get('agent') == agent and str(b.get('run') or '').lower() == run.lower()]
+    unit = {'run': run, 'agent': agent, 'tasks': [t for b in rows for t in util.item_tasks(b.get('items'))]} if agent else {'run': run} if run else {'task': task} if task else {'run': 'kit-start'}
     held = next((s for s in seen if s not in mine and stops.covers(s, stops.unit_of(own=False, **unit))), None)   # a wider stop holds: its own stop stays too, with what it took back
     if not held:
         stops.clear_stops([s['id'] for s in mine])   # only what was read above: a stop written since holds
@@ -618,7 +619,9 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
     if back:
         print(f"  merge when green was taken back, set it again after a look at the head (devtools.py merge): {', '.join(back)}")
     if agent:
-        rows = [b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if b.get('agent') == agent and str(b.get('run') or '').lower() == run.lower()]
+        if u := next((w for w in crash.whose(agent, run) if w.get('kind') == 'run' and crash.launched(w)), None):
+            print(f"NOT STARTED: {agent}'s run starts it: bossy.py start -Run {u['run']}")
+            return 1
         util.emit(_agent_lines(rows, mine, takeover=takeover) or f'no open work of {agent} in {run}: bossy.py start -List')
         return 0
     took = [] if all_ else crash.take(run, task)   # left out of an answered crash ask: this word starts them

@@ -109,13 +109,16 @@ def path_key(p, cmd=False):
 
 
 def wt_held_test():
-    """Classify open test worktree path owner: 'a board agent', 'a running process', or ''."""
+    """Classify open test worktree path owner: 'a board agent', 'work the crash ask keeps', 'a running process', or ''."""
+    from bossy.lib import crash
+    kept = crash.kept()
+    asked = {path_key(c) for c, _ in live_claims([r for r in status.read_json_files(paths.kit_path('board')) if r.get('file') and osp.normcase(osp.abspath(r['file'])) in kept])} if kept else set()
     claimed = {path_key(c) for c, _ in live_claims() + live_claims(quiet_rows())}
     cmds = [path_key(p['CommandLine'], cmd=True) for p in os_.sys_procs() if p.get('Id') != os.getpid() and p.get('CommandLine')]
 
     def held(p):
         lp = path_key(p)
-        return 'a board agent' if lp in claimed else 'a running process' if any(lp in c for c in cmds) else ''
+        return 'a board agent' if lp in claimed else 'work the crash ask keeps' if lp in asked else 'a running process' if any(lp in c for c in cmds) else ''
     return held
 
 
