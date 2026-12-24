@@ -1112,7 +1112,7 @@ the dashboard server's sweep: ramActPct, ramCleanupPct (85: RAM % to clean), min
 | `supervise.osTimerTickMinutes` | 5 | number min | Gap between OS-task runs of tick.py (idle: stop dashboard server; live: start it if down or late); higher = fewer wake-ups |
 | `supervise.output` |  | any | Supervise -Brief result target: html link, chat tables, or both |
 | `supervise.ownerRecheckHours` | 4 | number h | Gap before unanswered owner ACT (decision, deploy ask) wakes coordinator again; higher = fewer repeats |
-| `supervise.procMaxGB` | 4 | number GB | An agent's process with more private memory is named to it and the coordinator within about 10 s (never node, java, a database, WSL; lint's biggest process: 0.6 GB); higher = later line; 0 = off |
+| `supervise.procMaxGB` | 4 | number GB | An agent's process with more private memory is named to it and the coordinator in 10 s (never node, java, a database, WSL, a phone lane; lint's own peak: 0.6 GB); higher = later line; 0 = off |
 | `supervise.ramActPct` | 90 | number | RAM use at or above which supervise raises ACT to hold new launches and clean up; higher = later alarm |
 | `supervise.ramCleanupPct` | 85 | number % | RAM use at or above which auto-fix sweep runs kit cleanup; higher = cleans later |
 | `supervise.shellStuckMinutes` | 30 | number min | Background shell with no CPU, IO or output this long is flagged stalled; higher = fewer flags |

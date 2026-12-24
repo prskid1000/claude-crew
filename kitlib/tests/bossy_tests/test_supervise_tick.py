@@ -392,7 +392,7 @@ def _family():
     row = lambda pid, ppid, name, cmd: {'pid': pid, 'ppid': ppid, 'name': name, 'cmd': cmd, 'created': now}  # noqa: E731
     return [row(1, 0, 'claude.exe', 'claude'), row(11, 1, 'bash.exe', "bash -c eval 'python D:/w/compare.py --all'"), row(12, 1, 'bash.exe', "bash -c eval 'python D:/w/other.py --all'"),
             row(21, 11, 'python.exe', 'python D:/w/compare.py --all'), row(31, 21, 'python.exe', 'python --multiprocessing-fork x'), row(22, 12, 'python.exe', 'python D:/w/other.py --all'),
-            row(23, 999, 'python.exe', f"python {sr.paths.kit_path('agents')}/revy-9/loop.py"), row(24, 11, 'java.exe', 'java -jar build.jar'), row(40, 998, 'python.exe', 'python D:/owner/model.py')]
+            row(23, 999, 'python.exe', f"python {sr.paths.kit_path('agents')}/revy-9/loop.py"), row(24, 11, 'java.exe', 'java -jar build.jar'), row(25, 11, 'qemu-system-x86_64.exe', 'qemu-system-x86_64.exe -port 5554'), row(40, 998, 'python.exe', 'python D:/owner/model.py')]
 
 
 def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
@@ -400,14 +400,14 @@ def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
     monkeypatch.setattr(shells, '_marked', lambda pid: False)
     sent, gb = [], 2 ** 30
-    big = [(31, 'python.exe', 49 * gb, 's'), (21, 'python.exe', 5 * gb, 's'), (22, 'python.exe', 6 * gb, 's'), (23, 'python.exe', 9 * gb, 's'), (24, 'java.exe', 9 * gb, 's'), (11, 'node.exe', 9 * gb, 's'), (40, 'python.exe', 9 * gb, 's')]
+    big = [(31, 'python.exe', 49 * gb, 's'), (21, 'python.exe', 5 * gb, 's'), (22, 'python.exe', 6 * gb, 's'), (23, 'python.exe', 9 * gb, 's'), (24, 'java.exe', 9 * gb, 's'), (11, 'node.exe', 9 * gb, 's'), (25, 'qemu-system-x86_64.exe', 9 * gb, 's'), (40, 'python.exe', 9 * gb, 's')]
     hits = {p: {'file': f, 'cmd': c, 'at': _family()[0]['created'].isoformat(), 'shared': f == 'b2'} for p, f, c in (
         (31, 'a1', 'python D:/w/compare.py --all'), (21, 'a1', 'python D:/w/compare.py --all'), (22, 'b2', 'python D:/w/other.py --all'), (40, 'a1', 'wc -l D:/owner/model.py'))}
     go = lambda: shells.name_big(big, 4, procs=_family(), hits=hits, send=lambda *a: sent.append((a[1], a[2])))  # noqa: E731
     lines = go()
     assert [to for to, _ in sent] == ['a1', 'coordinator', 'revy-9', 'coordinator', 'coordinator']   # an owner in doubt: the coordinator alone
     assert 'python.exe pid 31 holds 49.0 GB (compare.py)' in lines[0] and 'also over it: pid 21' in lines[0] and 'Its agent ends it' in lines[0]
-    assert '(loop.py)' in lines[1] and all('the coordinator checks' in x and 'agent ends' not in x for x in lines[1:]) and not re.search(r'pid (11|24|40)', ' '.join(lines))   # node, a build's java, the owner's program
+    assert '(loop.py)' in lines[1] and all('the coordinator checks' in x and 'agent ends' not in x for x in lines[1:]) and not re.search(r'pid (11|24|25|40)', ' '.join(lines))   # node, a build's java, a phone lane, the owner's program
     assert go() == [] and len(sent) == 5
 
 
@@ -480,11 +480,23 @@ def test_a_long_text_with_braces_is_read_at_once(body):
     assert shells._own_text(f"bash -c eval '{body}'") == body and time.perf_counter() - t < 1   # was: twice the time per line
 
 
+@pytest.mark.parametrize('known', [True, False])
+def test_a_line_holds_no_expanded_value(kit_env, monkeypatch, known):
+    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': 'a1', 'coordinator': False, 'live': True})
+    monkeypatch.setattr(shells, '_cwd', lambda pid: '')
+    monkeypatch.setattr(shells, '_marked', lambda pid: True)
+    base, call = _family(), 'tool --word $W --all-of-it'
+    procs = [base[0], dict(base[1], cmd=f"bash -c eval '{call}'"), dict(base[3], ppid=11 if known else 999, name='tool.exe', cmd='tool.exe --word expanded --all-of-it')]
+    hits = {21: {'file': 'a1', 'cmd': call, 'at': base[0]['created'].isoformat()}} if known else {}
+    line, = shells.name_big([(21, 'tool.exe', 5 * 2 ** 30, 's')], 4, procs=procs, hits=hits, send=lambda *a: None)
+    assert 'expanded' not in line and ('$W' in line) == known
+
+
 def test_the_agent_mark_is_read_from_the_process(monkeypatch):
     import psutil, types
-    envs = {7: {'CLAUDECODE': '1'}, 8: {'PATH': 'x'}}   # 9 has ended
+    envs = {7: {'CLAUDECODE': '1'}, 8: {'PATH': 'x'}, 10: {'MSYSTEM': 'MINGW64', 'PATH': 'x'}, 11: {'MSYSTEM': 'MINGW64', 'HOME': 'x'}}   # 9 has ended; 10: Git Bash's own sort
     monkeypatch.setattr(psutil, 'Process', lambda pid: types.SimpleNamespace(environ=lambda: envs[pid]))
-    assert [shells._marked(pid) for pid in (7, 8, 9)] == [True, False, False]
+    assert [shells._marked(pid) for pid in (7, 8, 9, 10, 11)] == [True, False, False, True, False]
 
 
 def test_started_by_reads_the_shell_or_the_orphans_own_arguments(kit_env, monkeypatch):

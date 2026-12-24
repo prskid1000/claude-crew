@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-573 memory"""
+Sections: L20-439 shells · L442-575 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -440,7 +440,7 @@ def supervise_guard_shells(auto_fix=False, sw=None):
 
 
 # ---- memory: whose process is it; one over supervise.procMaxGB named to its agent
-SERVICE = re.compile(r'(?i)^(javaw?|mysqld|mariadbd|postgres|mongod|redis-server|sqlservr|vmmem\w*)(\.exe)?$')   # builds, databases, WSL: their own caps and stop verbs
+SERVICE = re.compile(r'(?i)^(javaw?|mysqld|mariadbd|postgres|mongod|redis-server|sqlservr|vmmem\w*|emulator|qemu-system[\w-]*)(\.exe)?$')   # builds, databases, WSL, phone lanes: their own caps and stop verbs
 CAPPED = re.compile(r'(?i)^(node|claude)(\.exe)?$')   # V8 caps its own heap (a web build's: 6-8 GB)
 SHELL = re.compile(r'(?i)^(bash|sh|zsh|pwsh|powershell)(\.exe)?$')   # ref-ok: shell process names
 
@@ -522,7 +522,8 @@ def _marked(pid):
     """True when an agent CLI's shell started it: the CLI's mark stays in the environment where the parent link is cut."""
     try:
         import psutil
-        return bool(psutil.Process(pid).environ().get('CLAUDECODE'))
+        env = psutil.Process(pid).environ()
+        return bool(env.get('CLAUDECODE')) or ('MSYSTEM' in env and 'HOME' not in env)   # Git Bash hands its own programs a cut environment: in doubt
     except Exception:   # no psutil, ended, or no access
         return False
 
@@ -559,7 +560,8 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
         prog = next((p for p in reversed(chain) if not SHELL.match(p['name'])), None)
         run = _args(prog) if prog else _own_text(chain[0]['cmd'])
         script = re.search(r'(?i)[^\s"\'\\/]+\.(?:py|[cm]?js|ts|sh|ps1)\b', run)
-        of.setdefault((who, bool(who and sure)), []).append((pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({script[0] if script else shell_short(run)})"))
+        what = script[0] if script else shell_short(hit['cmd']) if ran else 'arguments not shown'   # the call as written: the process' own arguments hold expanded values
+        of.setdefault((who, bool(who and sure)), []).append((pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({what})"))
     from bossy.lib import supervise_report
     send, lines = send or supervise_report.send_board_msg, []
     for (who, sure), rows in of.items():
