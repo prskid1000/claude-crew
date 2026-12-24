@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-160 context · L163-290 workflows · L293-406 board · L409-520 status · L523-667 tracker ·
-  L670-805 QA · L808-846 decisions · L849-902 retro · L905-946 anomalies · L949-1097 sweep · L1100-1137 server ·
-  L1140-1351 heartbeat
+Sections: L27-30 helpers · L33-160 context · L163-291 workflows · L294-411 board · L414-525 status · L528-673 tracker ·
+  L676-820 QA · L823-861 decisions · L864-917 retro · L920-961 anomalies · L964-1114 sweep · L1117-1154 server ·
+  L1157-1370 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, json, os, re, sys, time, traceback
 import os.path as osp

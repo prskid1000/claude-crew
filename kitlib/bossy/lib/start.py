@@ -626,7 +626,7 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
             return crash.start_units(took, wait, max_seconds)
         util.emit(_agent_lines(rows, mine, takeover=takeover) or f'no open work of {agent} in {run}: bossy.py start -List')
         return 0
-    took = [] if all_ else crash.take(run, task)   # left out of an answered crash ask: this word starts them
+    took = crash.take(lifted=mine) if all_ else crash.take(run, task)   # left out of an answered crash ask: this word starts them
     if task and took:
         return crash.start_units(took, wait, max_seconds)
     if task and not mine and (why := crash_gate.held(task=task)):   # a helper whose areas are not answered or still go on

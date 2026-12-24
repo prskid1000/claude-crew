@@ -882,6 +882,84 @@ def test_one_launch_record_that_cannot_be_written_leaves_no_other_unmarked(desk,
     assert {r['run']: bool(r.get('crashed')) for r in util.read_json_files(paths.kit_path('launches'))} == {'wave': False, 'other': True}
 
 
+@pytest.mark.parametrize('how', ['at once', 'after a no', 'a handoff', 'its row cleaned'])
+def test_what_he_dropped_is_never_asked_nor_started_again(desk, capsys, how):
+    tok = _worker(capsys, 'kitty-a', 'abc12340', 'ra', 'kitty')
+    if how == 'a handoff':
+        board.board('leave', session=tok, handoff='D:/h.md')
+    desk.crash()
+    i = crash.refresh()['id']
+    if how != 'at once':
+        answer()
+    _out(capsys, start.start, ask=i, drop='1')
+    if how == 'its row cleaned':
+        os.remove(osp.join(board.board_dir(), f'{tok}.json'))
+    assert asked() == asked() == [] and crash.lines() == [] and osp.normcase(osp.join(paths.kit_path('decisions'), f'{i}.json')) in crash.kept()
+    assert crash_gate.ask_first('kitty-a', 'ra') and not _went(_out(capsys, start.start, all_=True))
+    assert _went(_out(capsys, start.start, ask=i, pick='1'))   # only his later word
+
+
+def test_an_agent_cut_after_its_unit_was_closed_is_asked(desk, capsys):
+    """Its relaunch is closed while it still works: its last beat is older than that look, the cut is not."""
+    _areas('a1')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    cut_runs(desk)
+    crash.refresh()
+    answer(('a1', 'wave'))
+    launched('wave-2', script='D:/k/workflows/buildy.js', args={'run': 'wave-2', 'brief': 'D:/l/wave.resume.md', 'agents': [{'id': 'a1', 'items': 'abc12340 x', 'area': 'a1'}]})
+    _worker(capsys, 'devy-a1', 'abc12340', 'wave-2')
+    util.update_entry(osp.join(paths.kit_path('launches'), 'self-wave-2.json'), lambda x: {**x, 'completed': paths.kit_stamp()})
+    time.sleep(0.01)
+    assert asked() == [] and [m['state'] for a in crash._asks() for u in a['units'] for m in u['members']] == ['ended']
+    time.sleep(1.1)
+    desk.crash()
+    assert asked() and crash_gate.ask_first(task='abc12340')
+
+
+@pytest.mark.parametrize('ended', [{'run': 'ra', 'agent': 'kitty-a', 'status': 'stopped', 'force': True}, {'status': 'open'}])
+@pytest.mark.parametrize('dies', [False, True])
+def test_a_unit_its_agent_left_open_or_was_stopped_in_starts_on_his_word(desk, capsys, ended, dies):
+    tok = _worker(capsys, 'kitty-a', 'abc12340', 'ra', 'kitty')
+    board.claim_worktree(tok, desk.wt)
+    board.board('leave', **{**ended, **({} if 'run' in ended else {'session': tok})})
+    if dies:
+        desk.crash()
+    assert not crash_gate.ask_first('kitty-a', 'ra') and not crash_gate.ask_first(path=desk.wt)
+    assert _went(_out(capsys, start.start, task='abc12340')) and _went(_out(capsys, start.start, run='ra'))
+
+
+@pytest.mark.parametrize('scope', [('all', ''), ('run', 'ra')])
+def test_start_all_starts_what_its_stop_held_through_a_cut(desk, capsys, scope):
+    _worker(capsys, 'devy-a', 'abc12340', 'ra')
+    stops.add_stop(*scope)
+    desk.crash()
+    assert asked() == [] and '-Agent devy-a' in _out(capsys, start.start, all_=True) and asked() == []
+
+
+def test_a_stop_is_named_not_an_ask_that_does_not_show_the_work(desk, capsys):
+    _worker(capsys, 'devy-a', 'abc12340', 'ra')
+    desk.crash()
+    crash.refresh()
+    stops.add_stop('task', 'abc12340')
+    out = _out(capsys, start.start, run='ra')
+    assert not _went(out) and 'a stop holds it' in out and 'start -Ask' not in out
+
+
+def test_an_older_kits_unit_gone_under_a_stop_comes_back_with_the_lift(desk, capsys):
+    for a, t in (('devy-a', 'abc12340'), ('devy-b', 'abc12341')):
+        _worker(capsys, a, t, 'ra')
+    desk.crash()
+    i = crash.refresh()['id']
+    _older_kit(i)
+    marks = {r['agent']: r['crashed'] for r in util.read_json_files(board.board_dir())}
+    util.update_entry(osp.join(paths.kit_path('decisions'), f'{i}.json'), lambda x: {**x, 'units': [{**u, 'at': marks[u['agent']], **({'gone': True} if u['agent'] == 'devy-b' else {})} for u in x['units']]})
+    stops.add_stop('task', 'abc12341')
+    assert asked() == ['devy-a']
+    stops.clear_stops([s['id'] for s in stops.stops()])
+    assert asked() == ['devy-a', 'devy-b'] and crash_gate.ask_first('devy-b', 'ra')
+
+
+
 def _clean(what):
     """Records lost by force: launch records, board rows, or both; `kept`: all that no cleanup is told to keep."""
     keep = crash.kept() if what == 'kept' else set()
