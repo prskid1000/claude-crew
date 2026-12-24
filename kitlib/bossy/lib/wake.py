@@ -131,7 +131,7 @@ H2 = ('your wait has no waker: none of your background commands runs. Run the ki
 H3 = ('your spawned agent still runs and its end notice reaches only a turn a background command keeps live: start '
       '`bossy.py wake wait -Agent <you> -MaxMinutes 55` (run_in_background), end your turn, stop it (TaskStop) on the notice; '
       'your report needs nothing from the agent: TaskStop it by the id your Agent call returned, never another task (skills/crew/SKILL.md "Waits")')
-OWN_ID = re.compile(r'(?:in background with ID|agentId)[\\":\s]+([\w-]+)')   # a background Bash or Agent result: the task id background_tasks shows
+OWN_ID = re.compile(r'(?:in background with ID|the background \(ID|agentId)[\\":\s]+([\w-]+)')   # a background Bash or Agent result: the task id background_tasks shows
 
 
 def _own_ids(path):
