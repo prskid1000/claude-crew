@@ -1,11 +1,11 @@
 """Supervise shells: agents' background shells: the Shells table, ORPHAN / STALLED flags, -AutoFix kills (never a shell whose
 agent holds or waits in the land queue), shell owners from transcripts, the shells a leaving agent left behind, and an agent's
-process over supervise.procMaxGB: named to it.
+process over supervise.procMaxGB: named to it; bossy.py shells -End <pid>: an agent ends a process it started.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-443 shells · L446-579 memory"""
-import datetime, glob, json, os, re
+Sections: L20-443 shells · L446-638 memory"""
+import contextlib, datetime, glob, json, os, re
 import os.path as osp
 
 from _kit import clock, jsonio, log, params, paths, proc
@@ -444,7 +444,7 @@ def supervise_guard_shells(auto_fix=False, sw=None):
 
 
 # ---- memory: whose process is it; one over supervise.procMaxGB named to its agent
-SERVICE = re.compile(r'(?i)^(javaw?|mysqld|mariadbd|postgres|mongod|redis-server|sqlservr|vmmem\w*|emulator|qemu-system[\w-]*)(\.exe)?$')   # builds, databases, WSL, phone lanes: their own caps and stop verbs
+SERVICE = re.compile(r'(?i)^(javaw?|mysqld|mariadbd|postgres|mongod|redis-server|sqlservr|vmmem\w*|adb|emulator|qemu-system[\w-]*)(\.exe)?$')   # builds, databases, WSL, phone lanes: their own caps and stop verbs
 CAPPED = re.compile(r'(?i)^(node|claude)(\.exe)?$')   # V8 caps its own heap (a web build's: 6-8 GB)
 SHELL = re.compile(r'(?i)^(bash|sh|zsh|pwsh|powershell)(\.exe)?$')   # ref-ok: shell process names
 
@@ -571,9 +571,68 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
     for (who, sure), rows in of.items():
         more = f"; also over it: pid {', '.join(str(r[0]) for r in rows[1:])}" if rows[1:] else ''
         lines.append(f"MEMORY of {who or 'an agent not known'}: {rows[0][1]}, limit {limit_gb:g} GB (supervise.procMaxGB){more}. "
-                     + ('Its agent ends it now: TaskStop its shell, or kill the pid it started ($!); refused: board msg to the coordinator' if sure else 'Owner not proven or gone: the coordinator checks whose it is, nobody ends it before'))
+                     + (f'Its agent ends it now: TaskStop its shell, or bossy.py shells -End {rows[0][0]}; refused: board msg to the coordinator' if sure else 'Owner not proven or gone: the coordinator checks whose it is, nobody ends it before'))
         for to in dict.fromkeys([who or 'coordinator', 'coordinator']):
             send('supervise', to, lines[-1], 'rule', 'supervise.procMaxGB')
     keep = {k: v for k, v in was.items() if int(k.split('@')[0]) in by_id}
     jsonio.write_atomic(f, json.dumps({**keep, **{f'{b[0]}@{b[3]}': 1 for b in big}}))
     return lines
+
+
+def _started_in(env):
+    """(the transcript of the call, the session of the window) a process was started in: the guard and the CLI put both into its environment."""
+    tx = env.get('KIT_TRANSCRIPT')
+    return _norm_path(tx) if tx else '', env.get('CLAUDE_CODE_SESSION_ID') or ''
+
+
+def _window(p):
+    """The pid of the agent CLI above a process; 0: none."""
+    return next((q.pid for q in p.parents() if agent_cli({'name': q.name(), 'cmd': ' '.join(q.cmdline())})), 0)
+
+
+def _not_mine(q, mine):
+    """Why this process below one of the agent's own may not end with it, or ''."""
+    import psutil
+    try:
+        cmd = ' '.join(q.cmdline())
+        its = _started_in(q.environ())
+    except psutil.NoSuchProcess:
+        return ''
+    except psutil.Error:
+        return 'a process nobody can read'
+    if q.pid == os.getpid():
+        return 'this command itself'
+    if agent_cli({'name': q.name(), 'cmd': cmd}):
+        return 'an agent CLI'
+    if SERVICE.match(q.name()):
+        return 'a service (it has its own stop verb)'
+    return '' if its in (mine, ('', '')) else "another call's process or a kit service"   # none: Git Bash hands its own programs a cut environment
+
+
+def end_own(pid):
+    """End a process the calling agent started, and its children -> '' or why not. Proof: its own environment names the caller's transcript and
+    session, never its name or command line; under another window's CLI, or with anything in its tree that is not the agent's: refused whole."""
+    import psutil
+    mine, ask = _started_in(os.environ), "if it is yours, ask the coordinator to end it (bossy.py board msg)"
+    if not all(mine):
+        return f'your own call does not name its agent; {ask}'
+    try:
+        p = psutil.Process(pid)
+        tree = [p, *p.children(recursive=True)]
+        if _started_in(p.environ()) != mine or _window(p) not in (0, _window(psutil.Process())):
+            return f'pid {pid} is not proven to be yours; a background shell: TaskStop it; {ask}'
+        for q in tree:
+            if why := _not_mine(q, mine):
+                return f'pid {pid} holds {why}: {q.pid}'
+        what = p.name()   # its arguments may hold a secret
+    except psutil.NoSuchProcess:
+        return f"no process {pid} (a Windows pid, not Git Bash's $!)"
+    except psutil.Error:
+        return f'pid {pid} cannot be read, so it is not proven to be yours'
+    for q in tree:   # parent first: it starts no new child; psutil refuses a pid that is another process by now
+        with contextlib.suppress(psutil.Error):
+            q.kill()
+    if left := psutil.wait_procs(tree, timeout=5)[1]:
+        return f"pid {', '.join(str(q.pid) for q in left)} still runs after the kill; tell the coordinator (bossy.py board msg)"
+    log.write_log('calls', 'shell-kill', {'pid': pid, 'owner': osp.basename(mine[0]), 'why': 'ended by its own agent (shells -End)', 'what': what})
+    return ''

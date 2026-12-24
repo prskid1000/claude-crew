@@ -598,7 +598,7 @@ def start_detached(file_path, args=(), cwd=None, log='', stdout=None, breakaway=
         return go()
     if not log:
         log = osp.join(temp_dir(), f'kit-bg-{osp.splitext(osp.basename(file_path))[0]}-{os.getpid()}.log')
-    script = 'cd "$1" || exit 1; log=$2; shift 2; s=; command -v setsid >/dev/null 2>&1 && s=setsid; $s nohup "$@" >"$log" 2>&1 </dev/null &'
+    script = 'unset KIT_TRANSCRIPT; cd "$1" || exit 1; log=$2; shift 2; s=; command -v setsid >/dev/null 2>&1 && s=setsid; $s nohup "$@" >"$log" 2>&1 </dev/null &'
     p = subprocess.Popen(['/bin/sh', '-c', script, 'sh', cwd, log, file_path, *map(str, args)])
     p.wait()
     return p.pid

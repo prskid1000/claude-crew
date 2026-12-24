@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-34 tools · L37-80 windows · L83-175 run · L178-285 pids"""
+Sections: L11-34 tools · L37-84 windows · L87-179 run · L182-289 pids"""
 import datetime, os, re, shutil, subprocess, sys
 
 from . import clock
@@ -54,7 +54,11 @@ def hidden_flags(group=True, extra=0):
 
 def spawn_hidden(argv, group=True, extra=0, **kw):
     """Start a background child with no window -> Popen (Windows: hidden_flags; POSIX: own session when group); the one helper
-    for every kit background start (lint HIDDEN-WINDOW: no per-call creationflags / start_new_session elsewhere)."""
+    for every kit background start (lint HIDDEN-WINDOW: no per-call creationflags / start_new_session elsewhere). One that outlives its
+    caller (group or extra) serves all: it does not carry the caller's transcript, the proof supervise_shells.end_own ends a process on."""
+    if group or extra:
+        env = kw.get('env')
+        kw['env'] = {k: v for k, v in (os.environ if env is None else env).items() if k != 'KIT_TRANSCRIPT'}
     if os.name == 'nt':
         kw['creationflags'] = hidden_flags(group, extra)
     else:

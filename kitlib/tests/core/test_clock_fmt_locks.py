@@ -95,8 +95,10 @@ def test_clock_epoch_fmt_num_text():
 def test_proc_hidden_flags(monkeypatch):
     assert proc.hidden_flags() == (proc.NO_WINDOW | getattr(__import__('subprocess'), 'CREATE_NEW_PROCESS_GROUP', 0) if os.name == 'nt' else 0)
     assert proc.hidden_flags(group=False, extra=8) == (proc.NO_WINDOW | 8 if os.name == 'nt' else 0)
-    p = proc.spawn_hidden([proc.python_exe(), '-c', 'pass'], stdout=-3)
-    assert p.wait(30) == 0
+    monkeypatch.setenv('KIT_TRANSCRIPT', 'a.jsonl')
+    code = 'import os; raise SystemExit(7 if os.environ.get("KIT_TRANSCRIPT") else 0)'
+    assert proc.spawn_hidden([proc.python_exe(), '-c', code], stdout=-3).wait(30) == 0   # it outlives its caller: nobody's own process
+    assert proc.spawn_hidden([proc.python_exe(), '-c', code], group=False, stdout=-3).wait(30) == 7
 
 
 def test_proc_hide_console_children(monkeypatch):

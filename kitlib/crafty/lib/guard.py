@@ -668,9 +668,9 @@ class _Guard(_FileRules, _CommandRules):
         return kit > 0
 
     def caller_export(self, cmd, free):
-        """cmd with the caller's transcript in front when it runs a kit entry script, else cmd; an inherited one is overwritten. Not free (a person may be asked): as typed,
-        since only an 'allow' can carry the change and it would skip the prompt."""
-        if not free or 'transcript_path' not in self.in_ or not re.search(r'\b(bossy|crafty|kitbag)\.py\b', cmd):
+        """cmd with the caller's transcript in front: a kit script reads who calls it, a process it starts keeps whose it is (supervise_shells.end_own); an inherited one is
+        overwritten. Not free (a person may be asked): as typed, since only an 'allow' can carry the change and it would skip the prompt."""
+        if not free or not cmd or 'transcript_path' not in self.in_:
             return cmd
         from bossy.ctx_hook import transcript_of
         tx, sh = transcript_of(self.in_), self.tn == 'Bash' or _ieq(self.tool, 'Monitor')   # Monitor runs bash
@@ -685,7 +685,7 @@ class _Guard(_FileRules, _CommandRules):
         bypass = _ieq(h.get('permission_mode'), 'by' + 'passPermissions')
         if same and not self.rw_set:   # a rewrite that changes nothing is not one
             if (to := self.caller_export(self.cmd_in, bypass)) != self.cmd_in:
-                raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': 'kit guard: the call names its agent to the kit script',
+                raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': 'kit guard: the call names its agent',
                                                        'updatedInput': dict(self.ti, command=to), **({'additionalContext': '\n'.join(notes)} if notes else {})}}))
             return
         said = '; '.join(x for x in _uniq(self.rw_why) if x)

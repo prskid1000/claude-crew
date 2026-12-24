@@ -603,6 +603,7 @@ def test_task_cue_reads_the_prompt_then_each_call(kit_env, tmp_path, monkeypatch
     assert '[topic]' in call('b', 'Build it', tool_input={'file_path': 'D:/k/.state/brief.md'}, tool_response='the tenant onboarding work')
     for i, cmd in enumerate(('python "D:/k/crafty.py" tracker view x', 'sed -n 1,80p D:/k/.state/wave-brief.md')):
         assert '[topic]' in call(f'c{i}', 'Build it', tool_input={'command': cmd}, tool_response='abc-77'), cmd
+    assert '[topic]' not in call('d', 'Build it', tool_input={'command': "export KIT_TRANSCRIPT='D:/abc-77/s8.jsonl'; ls"})   # the guard's words, not the agent's
     notes.reset_seen('s8-a')   # a compaction: the prompt counts again
     assert '[topic]' in call('a', 'Build ABC-77', tool_input={'command': 'ls'})
 

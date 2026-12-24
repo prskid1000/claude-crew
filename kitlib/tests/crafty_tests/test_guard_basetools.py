@@ -410,7 +410,7 @@ def test_the_sql_rule_answers_when_its_module_loads_first():   # guard_rules can
     assert 'host db' in r.stdout, r.stderr[-400:]
 
 
-def test_a_kit_call_carries_its_callers_transcript(tmp_path):
+def test_a_call_carries_its_callers_transcript(tmp_path):
     from _kit import paths
     from bossy.lib import supervise_shells
     from crafty.lib import guard as gd
@@ -428,7 +428,7 @@ def test_a_kit_call_carries_its_callers_transcript(tmp_path):
             o = json.loads(e.out)['hookSpecificOutput']
             assert o['permissionDecision'] == 'allow' and o['updatedInput']['timeout'] == 9
             return o['updatedInput']['command']
-    for c in (f'{boss} board join -Type kitty', f"cd d && {dev} wt commit -Message 'a b'", f"O='{boss}'; $O board beat"):
+    for c in (f'{boss} board join -Type kitty', f"cd d && {dev} wt commit -Message 'a b'", f"O='{boss}'; $O board beat", 'python loop.py --all &'):
         assert ran(c) == f"export KIT_TRANSCRIPT='{own}'; {c}" and supervise_shells.shell_command(f'bash -c "{ran(c)}"') == c   # the shell table reads the command as its transcript has it
     c = f'{boss} wake wait'
     for q in ("'\"'\"'", "'\\''"):   # a Claude Code shell's own form
@@ -437,8 +437,8 @@ def test_a_kit_call_carries_its_callers_transcript(tmp_path):
     assert ran(c, agent='') == f"export KIT_TRANSCRIPT='{main}'; {c}" and ran(c, agent='x9') == f"export KIT_TRANSCRIPT=''; {c}"   # its own not found: never its parent's
     assert ran(c, tool='Monitor').startswith('export ') and ran(f'# why\n{c}', tool='PowerShell') and ran(f'#requires -Version 7\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(f'# why\nusing namespace System.IO\n{c}', tool='PowerShell') is ran(f'<# a\nb #>\nparam($a)\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
-    assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'param($a)\n{c}', tool='PowerShell') is None and ran('git status') is None   # ref-ok: the tool's name
-    for x in (c, f'{dev} wt commit -Message x', f'{c}; rm x', f'{boss} deploy merge'):   # a person is asked as before: no answer from the guard
+    assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'param($a)\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
+    for x in (c, 'git status', f'{dev} wt commit -Message x', f'{c}; rm x', f'{boss} deploy merge'):   # a person is asked as before: no answer from the guard
         assert ran(x, 'default') is ran(x, 'plan') is None, x
 
 

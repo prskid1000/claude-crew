@@ -492,6 +492,51 @@ def test_a_line_shows_no_arguments(kit_env, monkeypatch, known):
     assert 'expanded' not in line and 'typed' not in line and '(arguments not shown)' in line and ('Its agent ends it' in line) == known
 
 
+TREE = [   # what runs: (its own marks, its child's); a word of the mark for the caller's own call; ends
+    ('own', ('a', 's'), ('a', 's'), True),
+    ("own, Git Bash's cut environment below it", ('a', 's'), ('', ''), True),
+    ("another agent's", ('b', 's'), ('b', 's'), False),
+    ("another window's", ('a', 't'), ('a', 't'), False),
+    ('nobody named', ('', 's'), ('', 's'), False),
+    ('a kit service below it', ('a', 's'), ('', 's'), False),
+    ("another agent's below it", ('a', 's'), ('b', 's'), False),
+    ('an agent CLI below it', ('a', 's'), ('a', 's', 'as-cli'), False),
+    ('below an agent CLI', ('a', 's', 'as-cli'), ('a', 's'), False)]
+
+
+@pytest.mark.real   # real processes, all started here
+@pytest.mark.parametrize('top, child, ends', [c[1:] for c in TREE], ids=[c[0] for c in TREE])
+def test_an_agent_ends_only_a_process_it_started(kit_env, monkeypatch, top, child, ends):
+    import psutil
+    marks = lambda m: {**{k: v for k, v in os.environ.items() if k not in ('KIT_TRANSCRIPT', 'CLAUDE_CODE_SESSION_ID')}, **{k: v for k, v in zip(('KIT_TRANSCRIPT', 'CLAUDE_CODE_SESSION_ID'), m) if v}}  # noqa: E731
+    code = 'import json, subprocess, sys, time; p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *sys.argv[2:]], env=json.loads(sys.argv[1])); print(p.pid, flush=True); time.sleep(60)'
+    p = subprocess.Popen([sys.executable, '-c', code, json.dumps(marks(child)), *child[2:], *(['top-cli'] if top[2:] else [])], env=marks(top), stdout=subprocess.PIPE, text=True)
+    kid = psutil.Process(int(p.stdout.readline()))
+    try:
+        monkeypatch.setenv('KIT_TRANSCRIPT', 'a')
+        monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 's')
+        monkeypatch.setattr(shells, 'agent_cli', lambda q: q['cmd'].endswith('as-cli') and 'json.loads' not in q['cmd'] or 'top-cli' in q['cmd'] and 'json.loads' in q['cmd'])
+        why = shells.end_own(kid.pid if top[2:] else p.pid)
+        assert (not why, p.poll() is not None, not kid.is_running()) == (ends, ends, ends), why
+    finally:
+        for q in (kid, p):
+            q.kill() if (q.is_running() if q is kid else q.poll() is None) else None
+        p.wait(10)
+
+
+def test_a_caller_nobody_knows_ends_nothing_and_none_ends_itself(monkeypatch, capsys):
+    from bossy.lib import supervise_stats
+    monkeypatch.setattr(sr, 'shell_sweep', lambda *a, **k: pytest.fail('swept'))
+    monkeypatch.delenv('KIT_TRANSCRIPT', raising=False)
+    monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 's')
+    assert supervise_stats.shells(end=os.getpid()) == 1 and 'does not name its agent' in capsys.readouterr().out
+    me = shells._started_in(os.environ | {'KIT_TRANSCRIPT': 'a'})
+    monkeypatch.setenv('KIT_TRANSCRIPT', 'a')
+    monkeypatch.setattr(shells, '_started_in', lambda env: me)
+    assert supervise_stats.shells(end=os.getpid()) == 1 and 'this command itself' in capsys.readouterr().out
+    assert supervise_stats.shells(end=2 ** 31 - 1) == 1 and 'no process' in capsys.readouterr().out
+
+
 def test_the_agent_mark_is_read_from_the_process(monkeypatch):
     import psutil, types
     envs = {7: {'CLAUDECODE': '1'}, 8: {'PATH': 'x'}, 10: {'MSYSTEM': 'MINGW64', 'PATH': 'x'}, 11: {'MSYSTEM': 'MINGW64', 'HOME': 'x'}}   # 9 has ended; 10: Git Bash's own sort

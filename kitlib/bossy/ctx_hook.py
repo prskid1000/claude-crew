@@ -325,7 +325,7 @@ def check(j, out):
     try:   # notes a task word calls for (_kit.notes.inject_cue): this agent's prompt once, then each call's input and a brief's or the tracker's text
         from _kit import notes
         who = f"{j['session_id']}-{j.get('agent_id') or 'main'}"
-        text = json.dumps(j.get('tool_input'), ensure_ascii=False)
+        text = re.sub(r"(?:export |\$env:)KIT_TRANSCRIPT='[^']*'; ", '', json.dumps(j.get('tool_input'), ensure_ascii=False), count=1)   # the guard's, not the agent's words
         if TASK_TEXT.search(text):   # code and logs name every task word: only a brief or the tracker says what the task is
             text += json.dumps(j.get('tool_response'), ensure_ascii=False)
         text = text[:CUE_CHARS]
