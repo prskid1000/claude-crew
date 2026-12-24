@@ -523,7 +523,7 @@ def kit_env(tmp_path, monkeypatch):
         monkeypatch.setattr(tr, '_MEMO', {})
         monkeypatch.setattr(tr, '_URLS', {})
     monkeypatch.setenv('KIT_ORG_DIR', str(tmp_path / 'org'))
-    for v in ('CLAUDE_RUNTIME', 'KIT_AGENT', 'KIT_RUN', 'KIT_SESSION', 'KIT_TRACKER_TYPE', 'KIT_REPORT_TYPE'):
+    for v in ('CLAUDE_RUNTIME', 'KIT_AGENT', 'KIT_RUN', 'KIT_SESSION', 'KIT_TRACKER_TYPE', 'KIT_REPORT_TYPE', 'KIT_TRANSCRIPT'):
         monkeypatch.delenv(v, raising=False)
     _kit.config.reload()
     yield str(k)

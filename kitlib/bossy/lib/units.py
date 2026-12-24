@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L19-131 transcript · L134-199 take · L202-268 place · L271-322 go on"""
+Sections: L19-161 transcript · L164-229 take · L232-298 place · L301-352 go on"""
 import json, os, re
 import os.path as osp
 
@@ -123,6 +123,36 @@ def own_transcript(*need):
     return hit[0] if len(hit) == 1 else ''
 
 
+def caller_tx():
+    """The transcript of the agent whose tool call runs this: the guard puts it into the call (guard.caller_export); '' when it is not known."""
+    tx = os.environ.get('KIT_TRANSCRIPT', '')
+    return osp.normpath(tx) if tx and osp.isfile(tx) else ''
+
+
+def replaced(session=''):
+    """(who goes on with the calling agent's work unit or '', a notice when nobody can say who calls). Only a stored fact says replaced: the row
+    of the caller's transcript, else the row of the board session it names."""
+    from bossy import ctx_hook
+    tx, named, r = caller_tx(), work.row(session), {}
+    its = not named.get('transcript') or not tx or ctx_hook.stem(named['transcript']) == ctx_hook.stem(tx)   # the named row may be the caller's
+    if tx:
+        if ctx_hook.row_of(tx, paths.kit_path('board')):
+            return '', ''
+        r = next(reversed(ctx_hook.GONE), {})
+        if r and its and named.get('status') not in (None, 'left'):
+            return '', f'the board has no transcript for {session}: run board beat -Session {session} once'
+    if not r and its and named.get('unit') and named.get('takenOverBy'):
+        r = named
+    if not r:
+        return '', '' if tx or named or not os.environ.get('CLAUDE_CODE_SESSION_ID') else f"not known which agent runs this, so not checked that its work was taken over: {f'this board has no session {session}' if session else 'pass -Session <your SESSION>'}"
+    unit = work.parse_key(r['unit'])[0]
+    try:
+        c = ((work.read(unit) or {}).get('claims') or {}).get('work') or {}
+    except (work.Lost, ValueError, OSError):
+        c = {}
+    return f"{c.get('name') or work.row(r['takenOverBy']).get('agent') or 'another agent'} (session {c.get('agent') or r['takenOverBy']}) goes on with your work unit {unit}", ''
+
+
 def _tx_of(last):
     """The transcript of a claim's agent: noted at its join, on its board row, or found by its SESSION line."""
     if last.get('transcript') and osp.isfile(last['transcript']):
@@ -170,8 +200,8 @@ def take(key, agent, tok, a):
     before = was.get('last') or {}
     if before.get('agent') == tok:   # a second join of the same agent (its context was cut)
         return rec, key
-    dig, tx = digest(_tx_of(before)) if before else {}, own_transcript(*([a['unit']] if a['unit'] else ['-Type ' + a['type'], a['run']]))
-    mine = digest(tx).get('order', '').replace(START, '') if tx and own else ''
+    dig, tx = digest(_tx_of(before)) if before else {}, caller_tx() or own_transcript(*([a['unit']] if a['unit'] else ['-Type ' + a['type'], a['run']]))
+    mine = digest(tx).get('order', '').replace(START, '') if own and osp.basename(tx).startswith('agent-') else ''   # a main session's first message is no order
     with work.change(key) as rec:
         msgs, rec['heard'] = _messages({x for x in [*(rec.get('names') or []), before.get('name') or agent] if x}, agent, rec.get('heard') or {})
         if before:

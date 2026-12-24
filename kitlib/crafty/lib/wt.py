@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-598 verb · L601-732 remove
+Sections: L25-81 helpers · L84-127 deps · L130-604 verb · L607-738 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -418,6 +418,12 @@ def _commit(o):
     from crafty.lib.scope import scope_outside
     from crafty.lib.stack_presets import test_runners
     d = resolve_wt(o.dir)
+    from bossy.lib import units
+    by, unknown = units.replaced(o.session)
+    if by:   # first: the other agent works in this tree
+        _err(f'commit refused: {by}: stop, nothing was staged')
+    if unknown:
+        print(f'NOTE {unknown}', file=sys.stderr)
     P.assert_slot_own(d, o.agent, 'commit')
     if wt_rebasing(d):
         _err(f'commit refused: a rebase is in progress (detached HEAD): git add the files, then wt sync -Dir {d}')
