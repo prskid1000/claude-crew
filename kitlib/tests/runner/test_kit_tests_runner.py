@@ -111,7 +111,9 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
         ran.append((name, [a.replace('\\', '/').split(tmp_path.name + '/')[-1] for a in args if '::' in a]))
         os.makedirs(tmp_path / 'rt', exist_ok=True)
         if name not in ('', 'child'):
-            Path(m['mark']).write_text('core/test_a.py::test_new (call)\n', encoding='utf-8')
+            Path(m['mark']).write_text('core/test_a.py::test_new (call)\t\n', encoding='utf-8')
+        if (name and 'guard' in broken) or 'both' in broken:
+            Path(m['mark'] + '-wrote').write_text('core/test_a.py::test_f[x] (call)\t/kit/a\n', encoding='utf-8')
         if name in ('loops', 'exits') or (not name and 'slow' in broken):
             left.mkdir(exist_ok=True)
             Path(m['mark'] + '-runtime').write_text(str(left), encoding='utf-8')
@@ -137,7 +139,11 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     assert go([row('exits')]) == 0 and 'exit 3' in said[0] and not left.exists() and ran[-1] == ('', A)
     trees[:] = ['moved', 't']
     assert go([row('dead')]) == 1 and any('TREE-MOVED' in x for x in said)
-    broken.append('red')
+    broken.append('guard')   # the write guard failed the killer, no test noticed
+    assert go([row('dead')]) == 1 and 'NOT PROVEN' in said[0]
+    broken.append('both')   # the test writes there without the mutant too
+    assert go([row('dead')]) == 0 and 'KILLED' in said[0]
+    broken[:] = ['red']
     assert go([row('dead')]) == go([row('loops')]) == 1 and 'fails without a mutant too' in said[-1]   # a red test's kill proves nothing
     broken.append('slow')
     assert go([row('dead')]) == 1 and 'not confirmed' in said[-1]
@@ -171,7 +177,7 @@ def test_a_mutant_changes_the_module_in_memory_and_notes_who_ran_it(tmp_path, mo
     whole = SourceFileLoader.get_code
     mod, mark = load('return 1', 'return 2', 'f', 4)
     assert not mark.exists()   # imported only: a child may be the one that runs f
-    assert (mod.f(), mod.f(), mod.f.__doc__) == (2, 2, 'doc') and mark.read_text(encoding='utf-8') == 'core/test_x.py::test_x (call)\n'
+    assert (mod.f(), mod.f(), mod.f.__doc__) == (2, 2, 'doc') and mark.read_text(encoding='utf-8') == 'core/test_x.py::test_x (call)\t\n'
     monkeypatch.setattr(SourceFileLoader, 'get_code', whole)
     mod, mark = load('X = 1', 'X = 2', '(main)', 0)
     assert mod.X == 2 and mark.exists() and f.read_text(encoding='utf-8') == text
@@ -182,7 +188,7 @@ def test_a_mutants_run_writes_nothing_in_the_kit(tmp_path, monkeypatch):
     import mutants
     hooks, kit = [], str(tmp_path / 'kit')
     monkeypatch.setattr(sys, 'addaudithook', hooks.append)   # a real one stays for the whole process
-    mutants.guard([kit], [kit + '/tmp'])
+    mutants.guard([kit], [kit + '/tmp'], str(tmp_path / 'hits'))
     r, w = os.O_RDONLY, os.O_WRONLY | os.O_CREAT
     for event, *args in (('open', kit + '/a', 'r', r), ('open', kit + '/tmp/a', 'w', w), ('open', kit + '-other', 'w', w), ('open', 3, 'w', w), ('os.remove', kit + '/tmp/a', -1),
                          ('_winapi.CopyFile2', kit + '/a', kit + '/tmp/a', 0)):
@@ -191,6 +197,7 @@ def test_a_mutants_run_writes_nothing_in_the_kit(tmp_path, monkeypatch):
                          ('_winapi.CopyFile2', kit + '/tmp/a', kit + '/a', 0)):
         with pytest.raises(PermissionError, match='may not write'):
             hooks[0](event, args)
+    assert (tmp_path / 'hits-wrote').exists()   # run() then says NOT PROVEN, never KILLED
 
 
 def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kitbag):
