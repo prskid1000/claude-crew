@@ -608,7 +608,7 @@ adapters.register('guard', 'script-faults', {'check': check_script_faults})
 
 # ---- agent id: a crew agent never acts as another board agent (2026-12-08: a finishing devy wrote a stopped agent's check rows as it)
 _AGENT_SET = re.compile(r'(?:^|[\s;&|(])(?:export\s+)?(?:CLAUDE_AGENT|KIT_AGENT)=([\'"]?)([^\s\'";&|)]+)\1')
-_AGENT_ARG = re.compile(r'\bdevtools\.py\s+cases\b[^;&|\n]*?\s(?:-Agent|--agent)\s+([\'"]?)([^\s\'";&|)]+)\1')   # cases -Agent <id>: the same id
+_AGENT_ARG = re.compile(r'\b(?:devtools\.py\s+cases|crafty\.py["\']?\s+env\s+drop)\b[^;&|\n]*?\s(?:-Agent|--agent)\s+([\'"]?)([^\s\'";&|)]+)\1')   # cases, env drop -Agent <id>: the same id
 
 def check_agent_id(a):
     """CLAUDE_AGENT / KIT_AGENT set by a subagent that used its own id before to another id the board knows, or to any other id on a

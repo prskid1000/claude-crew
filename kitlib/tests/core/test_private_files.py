@@ -119,6 +119,69 @@ def test_env_set_shows_no_value(tmp_path, monkeypatch, capsys):
     assert [p.name for p in tmp_path.glob('*.env.*')] == []
 
 
+def test_env_drop_deletes_only_seen_comment_lines_of_an_own_worktree(tmp_path, monkeypatch, capsys):
+    from _kit import paths
+    monkeypatch.setattr(pf, '_stores', lambda: [])
+    for k in ('KIT_AGENT', 'CLAUDE_AGENT'):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setattr(paths, 'kit_path', lambda name, *a, **k: str(tmp_path / name))
+    mine, slots = tmp_path / 'mine', tmp_path / 'wt-slots'
+    for d in (mine, tmp_path / 'other', tmp_path / 'board', slots):
+        d.mkdir()
+    (tmp_path / 'board/a.json').write_text(json.dumps({'agent': 'devy-a', 'status': 'working', 'worktrees': [str(mine)]}))
+    e, body = mine / '.env', b'A=1\r\n# old hunter2\r\n# DB_PASSWORD=hunter3\r\nB="x\r\n# in hunter4\r\n"\r\nC=y \\\r\n# on hunter5\r\n#last'
+    e.write_bytes(body)
+    run = lambda lines, f=e, agent='devy-a', **k: (pf.env_('drop', file=str(f), lines=lines, agent=agent, **k), capsys.readouterr().out)
+    for lines in ('1-2', '2-4', '5', '8', '0-1', '9-10', '3-2', 'x', '1,2'):   # a setting, a line inside a value, no such line
+        rc, out = run(lines)
+        assert rc == 1 and 'REFUSED' in out and 'hunter' not in out, lines
+    rc, out = run('2-3')
+    assert rc == 0 and 'hunter' not in out and '3: # DB_PASSWORD=<masked>' in out and e.read_bytes() == body
+    stamp = out.split('-Seen ')[1].strip()
+    (tmp_path / 'other/.env').write_text('# x\n')
+    (mine / 'n.yml').write_text('# x\n')
+    assert [run('1', f=tmp_path / 'other/.env')[0], run('1', f=mine / 'n.yml')[0], run('2-3', agent='devy-b')[0], run('2-3', agent='')[0]] == [1] * 4
+    (slots / 'mine.json').write_text(json.dumps({'agent': 'devy-b'}))   # the slot went to another agent
+    assert run('2-3', seen=stamp)[0] == 1
+    (slots / 'mine.json').write_text(json.dumps({'agent': 'devy-a'}))
+    at = int(stamp.split('.')[-1])
+    assert run('2', seen=stamp)[0] == 1 and run('9', seen=stamp)[0] == 1   # the stamp is for the lines it showed
+    for k in ('KIT_AGENT', 'CLAUDE_AGENT'):   # the caller's own id
+        monkeypatch.setenv(k, 'devy-b')
+        assert run('2-3', seen=stamp)[0] == 1
+        monkeypatch.delenv(k)
+    os.utime(e, ns=(1, at + 1000))
+    assert run('2-3', seen=stamp)[0] == 1 and e.read_bytes() == body   # it changed since
+    os.utime(e, ns=(1, at))
+    assert run('2-3', seen=stamp)[0] == 0 and e.read_bytes() == body.replace(b'# old hunter2\r\n# DB_PASSWORD=hunter3\r\n', b'')
+    assert pf.env_('drop', file=str(e)) == 2
+    for leaf, body in (('.env.yaml', 'a: |\n  b\n# x\n'), ('.envrc', '# x\n')):
+        (mine / leaf).write_text(body)
+        assert run('1', f=mine / leaf)[0] == 1
+
+
+@pytest.mark.parametrize('text, line', [('PW=abc\x0c#zebra\nB=1\n', 2), ('PW=abc\x85#zebra\n', 2), ('PW=abc\r#zebra\n', 2), ('DIR=C:\\x\\\nPW="abc\n# zebra\n"\n', 3), ('A="x\n y\\\\"\n# note\nPW="abc\n# zebra\n"\n', 5),
+    ('MY KEY="abc\n# zebra\n"\n', 2), ('pw: !!str |\n# zebra\n', 2), ('pw: &a >-\n# zebra\n', 2), ('PW="abc"#"d\n# zebra\n"\n', 2), ('PW="abc\nx"#"d\n# zebra\n"\n', 3), ('[ "abc ]\n# zebra\n"\n', 2), ('[ $(cat <<E ]\n# zebra\nE\n)\n', 2), ('A[0]="abc\n# zebra\n"\n', 2), ('PW=`abc\n# zebra\n`\n', 2), ('PW=abc"def\n# zebra\n"\n', 2), ('PW="a \\" b\n# zebra\n"\n', 2), ('PW=$(cat <<E\n# zebra\nE\n)\n', 2), ('PW=${X:-abc\n# zebra\n}\n', 2), ('pw: |\n  # zebra\n  abc\n', 2), ('[ 1 ] ; cat <<E\n# zebra\nE\n', 2), ("PW='a\\'b\nzebra=ok\n'\n", 2)])
+def test_a_hash_line_that_may_be_part_of_a_value_is_no_comment(text, line):
+    assert line not in pf._reading(text, False)[0] and 'zebra' not in pf.view(text, '.env')
+
+
+def test_plain_comments_are_found_and_shown():
+    ok = 'A=1  # it\'s\nexport B="x # y" # n\n# one\nC=\'z\'\nK="p\n# in\nq"\n# two\nU=http://h/x#f\n\n# three\n'
+    assert pf._reading(ok, False) == ({3, 8, 11}, 0, {6, 7}) and pf._reading('a=b\\\n# in\n# c\nd=it\'s\n# e\n', True) == ({3, 5}, 0, {2})
+    seen = pf.view(ok, '.env')
+    assert all(x in seen for x in ('# one', '# two', '# three')) and '# in' not in seen
+    for t in ('pw abc\\\nzebra=ok\n', 'pw=abc #1\\\n# zebra\n', 'my/pw=abc\\\n# zebra\n'):
+        assert 'zebra' not in pf.view(t, 'a.properties'), t
+    for v in ('K="a\\nb"', 'P="-----BEGIN X-----\\nabc\\n-----END X-----"', 'CFG={"a":1}', 'D="C:\\a\\b"', "R='^\\d+$'", 'N="${APP}"', 'set -a', 'quick', 'index-servers =', 'export FOO', '//r.example/:_authToken=abc', '@s:registry=https://r.example/', "DSN= # don't set"):
+        assert pf._reading(v + '\n# note\n', False)[:2] == ({2}, 0), v   # one line each: what follows is still read
+    for leaf, t in (('.my.cnf', '[client]\n!includedir /etc/x\n[mysqld]\nport=3306\n'), ('a.toml', 'l = [\n  "a",\n]\n[b]\nport=3306\n')):
+        assert 'port=3306' in pf.view(t, leaf), leaf   # an ini kind: a line no rule knows is masked alone
+    odd = pf.view('A=1\n# one\nM=it\'s\nPORT=80\nEMPTY=\n# two\n', '.env')
+    assert 'EMPTY=\n' in odd
+    assert '# one' in odd and 'PORT=<masked>' in odd and 'two' not in odd   # after a value that may go on: names alone
+
+
 @pytest.mark.parametrize('leaf, text, key, value, want', [
     ('x.yml', 'a:\n# n\n\n    b: 1\n', 'a.c', 'z', 'a:\n    c: z\n# n\n\n    b: 1\n'), ('x.yml', 'a:  # n\n  b: 1\n', 'a.c', 'y', 'a:  # n\n  c: "y"\n  b: 1\n'), ('x.yml', 'a: 1.5\n', 'a', '2.5', 'a: 2.5\n'),
     ('x.json', '{\n  "rate": 1.2\n}', 'rate', '1.5', '{\n  "rate": 1.5\n}'),
@@ -435,3 +498,16 @@ def test_a_diff_shows_which_private_keys_changed():
     nested = d.format('a.local.yml').replace('PORT=80', 'passwords:\n+  db: hunter')
     assert 'hunter' not in pf.mask_diff(moved) + pf.mask_diff(nested) and 'hunter' in pf.mask_diff(nested, lambda names: False)
     assert 'hunter' not in got.split('a.py')[0] and '+DB_PASSWORD=<masked>' in got and ' PORT=80' in got and got.endswith(d.format('a.py'))
+
+
+def test_env_drop_under_another_agents_id_is_denied(tmp_path, monkeypatch):   # guard rule agent-id; a call that only names the command passes
+    from crafty.lib import guard_scripts as gs
+    (tmp_path / 's' / 'subagents').mkdir(parents=True)
+    (tmp_path / 's' / 'subagents' / 'agent-x.jsonl').write_text('RUN-ID: you are devy-a\n', encoding='utf-8')
+    (tmp_path / 'devy-b.json').write_text('{"agent": "devy-b"}', encoding='utf-8')
+    monkeypatch.setattr(gs.paths, 'kit_path', lambda *a, **k: str(tmp_path))
+    run = lambda c: gs.check_agent_id({'raw': c, 'hook': {'agent_id': 'x', 'transcript_path': str(tmp_path / 's.jsonl')}})
+    d = 'python -X utf8 crafty.py env drop -File .env -Lines 1 -Agent '
+    assert 'rule agent-id' in run(d + 'devy-b') and run(d + 'devy-a; git add -A') is None
+    for c in ('git add -A && git commit -m "x: crafty.py env drop -Agent <id>"', 'grep -rn -A 3 "crafty.py env drop" kitlib', 'bossy.py board msg -To devy-b -Agent devy-a -Text "crafty.py env drop"'):
+        assert run(c) is None, c
