@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-324 faults · L326-449 popups
+Sections: L16-334 faults · L336-459 popups
 Exit codes: 0 ok · 1 faults next: an open item · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -174,9 +174,11 @@ def fault_scan(days=1):
 
 def fault_items(days=7):
     """Signatures of the last `days` days: [{sig, cls, hits, agents, days, open, prevent, examples}], most hits first. Recurring =
-    scriptFaults.minHits hits from scriptFaults.minAgents agents or on 2+ days; open = recurring with no prevention, or a hit after it.
+    scriptFaults.minHits hits from scriptFaults.minAgents agents or on 2+ days; open = recurring with no prevention, or recurring on the
+    hits after its since alone (late), or one of those a kit crash (its kit flag); held = recurring, with late hits, not open.
     One agent's same command and error counts once, at its first time (a replayed transcript line or a retry is no new hit)."""
     groups, mh, ma = {}, kit_param('scriptFaults.minHits'), kit_param('scriptFaults.minAgents')
+    recur = lambda rs: len(rs) >= mh and (len({r.get('agent') for r in rs}) >= ma or len({r['at'][:10] for r in rs}) >= 2)
     known, recs, seen = {c[0]: c[3] for c in FAULT_CLASSES}, [], set()
     order = {c[0]: i for i, c in reversed(list(enumerate(FAULT_CLASSES)))}   # a class's first row
     for i in range(days):
@@ -194,20 +196,26 @@ def fault_items(days=7):
             c2 = fault_class(r.get('cmd', ''), r.get('line', ''), r.get('kit'))[0]   # a class shipped after the scan relabels older records (their first error line)
             if known.get(c2) and (not known.get(r['cls']) or order.get(c2, 99) < order.get(r['cls'], 99)):   # over no prevention, or a class listed after it
                 r.update(cls=c2, sig=f"{c2} {fault_norm(r.get('line', ''))}", prevent=known[c2])
-            g = groups.setdefault(r['sig'], {'sig': r['sig'], 'cls': r['cls'], 'hits': 0, 'agents': set(), 'days': set(), 'harness': set(), 'last': '', 'examples': []})
-            g['hits'] += 1; g['agents'].add(r.get('agent')); g['days'].add(r['at'][:10]); g['harness'].add(r.get('harness'))
+            g = groups.setdefault(r['sig'], {'sig': r['sig'], 'cls': r['cls'], 'hits': 0, 'agents': set(), 'days': set(), 'harness': set(), 'recs': [], 'guarded': [], 'examples': []})
+            g['recs'].append(r); g['hits'] += 1; g['agents'].add(r.get('agent')); g['days'].add(r['at'][:10]); g['harness'].add(r.get('harness'))
             if r.get('harness', 'claude') == 'claude' or not str(r.get('prevent') or '').startswith(FAULT_GUARD):   # Bash-only guard checks skip the others
-                g['last'] = max(g['last'], r['at'])
+                g['guarded'].append(r)
             if len(g['examples']) < 3:
                 g['examples'].append(f"{r['at'][:16]} {r.get('agent', '')[:10]} {r['cmd'][:110]} -> {r['line'][:110]}")
     prev = {c[0]: (c[3], c[4]) for c in FAULT_CLASSES}
     out_l = []
     for g in groups.values():
         p, since = prev.get(g['cls'], ('', ''))
-        rec = g['hits'] >= mh and (len(g['agents']) >= ma or len(g['days']) >= 2)
-        g.update(prevent=p, due=rec and not p.startswith('accepted') and (not p or g['last'][:len(since)] > since), recurring=rec, agents=len(g['agents']), days=len(g['days']), harness=sorted(x for x in g['harness'] if x))
+        rec, seen_by = recur(g.pop('recs')), g.pop('guarded')
+        late = [r for r in seen_by if r['at'][:len(since)] > since] if p and not p.startswith('accepted') else []
+        due = recur(late) or any(r.get('kit') for r in late) if p else rec
+        g.update(prevent=p, due=due, late=len(late), held=rec and bool(late) and not due, last=max((r['at'] for r in seen_by), default=''), recurring=rec, agents=len(g['agents']), days=len(g['days']), harness=sorted(x for x in g['harness'] if x))
         out_l.append(g)
     return sorted(out_l, key=lambda g: (not g['due'], not g['recurring'], -g['hits']))
+
+def fault_late(g):
+    """' · <n> hit(s) since the prevention' ('' for none): a slow leak of a class held shut stays visible."""
+    return f" · {g['late']} hit(s) since the prevention" if g['late'] else ''
 
 def cmd_faults(a):
     """faults [scan] [--days 7] [--all] [--json] | faults next [--n 3]: capture new failed commands, then the open and recurring script-fault items."""
@@ -221,14 +229,16 @@ def cmd_faults(a):
     if 'next' in rest:
         op = [g for g in items if g['due']]
         for g in op[:int(flags.get('--n') or 3)]:
-            print(f"{g['sig']} · {g['hits']} hit(s), {g['agents']} agent(s), {g['days']} day(s) · {'leak: ' + g['prevent'] if g['prevent'] else 'no prevention'}\n  e.g. {g['examples'][0]}")
+            print(f"{g['sig']} · {g['hits']} hit(s), {g['agents']} agent(s), {g['days']} day(s){fault_late(g)} · {'leak: ' + g['prevent'] if g['prevent'] else 'no prevention'}\n  e.g. {g['examples'][0]}")
+        for g in (x for x in items if x['held']):
+            print(f"held: {g['sig'][:120]}{fault_late(g)}")
         print(f'faults next: {len(op)} open script-fault(s) ({new} new failed call(s) captured)')
         return 0
-    full = '--all' in flags   # default: the open rows; a recurring one with its prevention goes to the file (an 18k-char list per call, ctx round 7)
+    full = '--all' in flags   # default: the open and held rows; another recurring one with its prevention goes to the file (an 18k-char list per call, ctx round 7)
     rep = Report('faults', every=full)
-    for g in items[:40] if full else sorted(items, key=lambda g: not g['due']):
+    for g in items[:40] if full else sorted(items, key=lambda g: (not g['due'], not g['held'])):
         p = g['prevent'] if full else g['prevent'].split(':')[0].split(' (')[0]
-        (rep.say if g['due'] else rep.keep)(f"{'OPEN' if g['due'] else 'rec ' if g['recurring'] else '    '} {g['hits']:>4} {g['agents']:>3}a {g['days']}d  {g['sig'] if full else g['sig'][:120]}{'  [' + p + ']' if p else ''}")
+        (rep.say if g['due'] or g['held'] else rep.keep)(f"{'OPEN' if g['due'] else 'held' if g['held'] else 'rec ' if g['recurring'] else '    '} {g['hits']:>4} {g['agents']:>3}a {g['days']}d  {g['sig'] if full else g['sig'][:120]}{'  [' + p + ']' if p else ''}{fault_late(g)}")
     rep.say(f"faults: {len(items)} signature(s), {sum(g['recurring'] for g in items)} recurring, {sum(g['due'] for g in items)} open, {new} new call(s)" + ('' if full else ' (every row, whole prevention: --all)'))
     rep.end()
     return 0
