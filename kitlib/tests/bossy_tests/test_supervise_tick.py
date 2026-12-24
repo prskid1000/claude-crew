@@ -521,6 +521,7 @@ def test_a_line_shows_no_secret_that_looks_like_a_script(kit_env, monkeypatch):
     procs = [_family()[0], _family()[1], dict(_family()[3], name='timeout.exe', cmd='timeout.exe 600 python D:/w/loop.py -p Zq7.sh'), dict(_family()[4], cmd='python.exe D:/w/loop.py -p Zq7.sh')]
     line, = shells.name_big([(31, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=procs, hits={31: hits[21]}, send=lambda *a: None)
     assert '(loop.py)' in line   # below a wrapper
+    assert shells.own_script({'name': 'powershell.exe', 'cmd': 'powershell.exe "Connect-It -Password Zq7 -File run.ps1"'}) == ''   # ref-ok: a command as its first argument
 
 
 @pytest.mark.parametrize('known', [True, False])

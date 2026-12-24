@@ -539,7 +539,7 @@ FIRST_ARG = re.compile(r"""(?:(?:-[XW]|(?i:-ExecutionPolicy))\s+\S+\s+|-(?:[uIBE
 def own_script(p):
     """The name of the script file a process runs, '' when its first argument is none. No other argument is looked at: a secret may look like a script."""
     m = FIRST_ARG.match(_args(p)) if RUNS_SCRIPT.match(p['name']) else None
-    m = re.fullmatch(r"""(?i)["']?(?:[a-z]:)?(?:[^:]*[\\/])?([^\\/:]+\.(?:py|[cm]?js|ts|sh|ps1))["']?""", m[1]) if m else None
+    m = re.fullmatch(r"""(?i)["']?(?:[a-z]:)?(?:[^:]*[\\/])?([^\\/:\s]+\.(?:py|[cm]?js|ts|sh|ps1))["']?""", m[1]) if m else None
     return m[1] if m else ''
 
 

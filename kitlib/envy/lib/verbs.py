@@ -418,8 +418,8 @@ def localenv(action, op='', *, from_='', tenant='', as_='', mask='', env_name=''
              minutes: int = 0, wait: float = None, tail: int = 80, grep='', since: float = 0, json_: bool = False, lane: int = 0, until='',
              timeout: int = None, all_services: bool = False):
     """Execute one envy verb (usage errors exit 2, unexpected errors exit 1)."""
-    if dry_run and action in (*_VERB_FNS, 'priority') and action not in DRY_RUN_OK and not (action == 'drop' and stale):
-        cli.no_preview(f'envy {action}', 'restore, lanes, cleanup, drop -Stale, tenant')
+    if dry_run and action in (*_VERB_FNS, 'priority') and (action not in DRY_RUN_OK or action == 'doctor' and fix) and not (action == 'drop' and stale):
+        cli.no_preview(f'envy {action}', 'restore, lanes, cleanup, drop -Stale, tenant, doctor without -Fix')
     try:
         return _localenv(**{k: v for k, v in locals().items()})
     except (cli.Stop, SystemExit, KeyboardInterrupt):

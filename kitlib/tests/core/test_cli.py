@@ -84,7 +84,7 @@ def test_a_changing_verb_without_a_preview_refuses_dry_run(kit_env, monkeypatch)
         monkeypatch.setattr(mod, name, first_step)
     table = [(wt.wt, 'new sync commit push release remove', 'lease pool sweep', {}), (seat.seat, 'acquire release', 'cleanup status', {}),
              (verbs.localenv, 'mark seed teardown deploy drop refresh use release up unhold restart down promote task sql dbtemp priority', 'restore lanes cleanup tenant status', {}),
-             (verbs.localenv, '', 'drop', {'stale': True})]
+             (verbs.localenv, '', 'drop', {'stale': True}), (verbs.localenv, 'doctor', '', {'fix': True}), (verbs.localenv, '', 'doctor', {})]
     for fn, refused, goes_on, more in table:
         for action in (refused + ' ' + goes_on).split():
             ran.clear()
