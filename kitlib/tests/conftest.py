@@ -38,6 +38,8 @@ def pytest_configure(config):
         os.makedirs(osp.join(GIT_ENV['GIT_TEMPLATE_DIR'], d))
     open(osp.join(GIT_ENV['GIT_TEMPLATE_DIR'], 'info', 'exclude'), 'w').close()
     os.environ.update(GIT_ENV)
+    os.environ['GIT_CEILING_DIRECTORIES'] = os.pathsep.join(filter(None, [osp.abspath(config.getoption('basetemp', None) or tempfile.gettempdir()), config._kit_runtime,   # plain pytest too: a test's tmp dir never resolves to the kit's repo
+                                                                          os.environ.get('GIT_CEILING_DIRECTORIES')]))
     if hasattr(config, 'workerinput') or not getattr(config.option, 'numprocesses', 0):   # a test's children: a kit copy's path is new each run, its bytecode was never read again (4.8 GB of links and files a day in the shared folder); xdist's workers keep theirs
         os.environ['PYTHONDONTWRITEBYTECODE'] = '1'
     from _kit import stops
@@ -58,12 +60,13 @@ def pytest_unconfigure(config):
 
 
 _LIVE = {'roots': (), 'on': False, 'hits': []}
-_GUARDED = {'open': 1, 'os.remove': 1, 'os.truncate': 1, 'os.rename': 2, 'os.link': 2, 'os.symlink': 2, '_winapi.CopyFile2': 2}   # event -> its path args
+_GUARDED = {'open': 1, 'os.mkdir': 1, 'os.remove': 1, 'os.truncate': 1, 'os.rename': 2, 'os.link': 2, 'os.symlink': 2, '_winapi.CopyFile2': 2}   # event -> its path args
 
 
 def _live_guard(event, args):
     """Audit hook: while a test runs, writing, replacing, linking or removing a *.local.* file of the real kit (this checkout or its main
-    clone; the test kits in its runtime tmp folder are no real kit), or only reading its logins file, raises: test_secret_store wrote to the real one."""
+    clone; the test kits in its runtime tmp folder are no real kit), or only reading its logins file, raises: test_secret_store wrote to the real one.
+    So does any write below its .state (logs, params, tracking); a log line opens its file through the Windows API, unseen here: its folder's mkdir is caught."""
     n_paths = _GUARDED.get(event, 0) if _LIVE['on'] else 0
     for i, p in enumerate(args[:n_paths]):
         if not isinstance(p, (str, bytes, os.PathLike)):
@@ -71,9 +74,9 @@ def _live_guard(event, args):
         p = os.fsdecode(p).removeprefix('\\\\?\\')
         n = osp.basename(p).lower()
         write = args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC) if event == 'open' else event != '_winapi.CopyFile2' or i == 1
-        if '.local.' in n and (write or n.startswith('targets.')):
+        if write or '.local.' in n and n.startswith('targets.'):
             f = osp.normcase(osp.abspath(p))
-            if any(f.startswith(r) and not f.startswith(r + osp.join('.runtime', 'tmp') + os.sep) for r in _LIVE['roots']):
+            if any((f + os.sep).startswith(r + '.state' + os.sep) or '.local.' in n and f.startswith(r) and not f.startswith(r + osp.join('.runtime', 'tmp') + os.sep) for r in _LIVE['roots']):
                 _LIVE['hits'].append(f'{event} {f}')
                 raise AssertionError(f'a test reached the real local file {f}: isolate it (kit_env)')
 

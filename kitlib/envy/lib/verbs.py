@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-33 base · L36-69 value formatting · L72-87 lane names in shown text · L90-120 process / lease / pool helpers ·
-  L123-409 verb helpers · L412-533 the verb · L536-785 verb bodies · L788-1226 service verb bodies · L1229-1249 entry verbs"""
+  L123-409 verb helpers · L412-533 the verb · L536-785 verb bodies · L788-1230 service verb bodies · L1233-1253 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -473,7 +473,7 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
     if env_name:
         env_name = config.resolve_env_alias(env_name)
         lanes = config.lane_names(env_name) if lane else []
-        if lane and typed != config.get_env_cfg(env_name).get('group') and env_name != (lanes[lane - 1:lane] or [env_name])[0]:   # a group name: -Lane picks
+        if lane and _s(typed).lower() != _s(config.get_env_cfg(env_name).get('group')).lower() and env_name != (lanes[lane - 1:lane] or [env_name])[0]:   # a group name: -Lane picks
             raise RuntimeError(f'-Env {env_name} and -Lane {lane} ({lanes[lane - 1]}) name different envs: pass only one of them')
     if not env_name and action == 'release':   # release without -Env: the env (lane) the agent leases (retro 2026-11-23)
         held = [n for n in names_all if agent in state.read_state(n)['leases']]
@@ -1083,6 +1083,7 @@ def _v_migrations(p):   # live migration layers, or the tables -Branch's migrati
             raise RuntimeError(f'[{e}] {dirs[0]} is not a git worktree: run it inside one, or pass -Dir <your worktree>')
         if br == 'HEAD' and len(dirs) > 1:
             raise RuntimeError(f'[{e}] detached worktrees: pass one -Dir per call')
+    held = not br
     if not br:
         for rn in st['release']['repos']:
             for l in [l for l in state.layers(st, rn) if l.get('migrations')]:
@@ -1091,6 +1092,7 @@ def _v_migrations(p):   # live migration layers, or the tables -Branch's migrati
     for r in env_repos.values():
         d = r['cfg'].get('checkout')
         sha = _git(d, 'rev-parse', '-q', '--verify', f'{head}^{{commit}}').out.strip() if br == 'HEAD' else code.resolve_ref(d, br)
+        held = held or bool(sha)
         if not sha or not code.has_migrations(r['cfg'].get('checkout'), r['target'], sha):
             continue
         tm = code.get_mig_touched(e, r['name'], f"origin/{r['target']}", sha) or {}
@@ -1099,6 +1101,8 @@ def _v_migrations(p):   # live migration layers, or the tables -Branch's migrati
         for i in items:
             cols = list(i.get('columns') or [])
             _say(f"   {_s(i.get('kind')):<7} {_s(i.get('table'))}{' (' + ', '.join(map(_s, cols)) + ')' if cols else ''}")
+    if not held:   # silence reads as: no migrations
+        raise RuntimeError(f"[{e}] {f'commit {head[:9]}' if br == 'HEAD' else f'branch {br}'} not found in any repo of this env ({', '.join(env_repos)})")
 
 
 def _v_sql(p):   # read-only via db.query (engine preset or env hook); -Query schemaSizes: the engine's query; -Fix: one guarded write (ENV-FIX)

@@ -198,9 +198,17 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
     monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False: calls.append(v) or {'state': 'opened', 'sha': 'old', 'target_branch': 'main', 'head_pipeline': {'id': None, 'status': 'unknown'}})
     for n in ('producer_open', 'in_flight', 'pending_ask'):
         monkeypatch.setattr(t, n, lambda *a: '', raising=False)
-    monkeypatch.setattr(t, 'say', lambda x: None, raising=False)
+    said = []
+    monkeypatch.setattr(t, 'say', said.append, raising=False)
     t.rearm()
-    assert calls == ['mr.get']
+    assert calls == ['mr.get'] and said[0].startswith('HOLD g/web!7: its checks could not be read')
+    for why in ('', 'no check result'):   # the kit itself waits for green: nothing was re-armed or failed; only a wait it cannot judge is said
+        said = []
+        monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False, why=why: {'state': 'opened', 'sha': 'old', 'target_branch': 'main', 'head_pipeline': {'status': 'running'},
+                                                                                       **({'auto_merge': 'kit', 'auto_why': why} if v == 'mr.merge' else {})})
+        monkeypatch.setattr(t, 'say', said.append, raising=False)
+        t.rearm()
+        assert [x.split(':')[0] for x in said] == (['HOLD g/web!7'] if why else [])
     from _kit import stops   # a stop refuses one re-arm: said, and the next armed MR and the tasks still get their turn
     said, asked, t = [], [], object.__new__(track._Track)
     t.out, t.o = [], {}
@@ -231,6 +239,24 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         monkeypatch.setattr(t, 'say', said.append, raising=False)
         t.rearm()
         assert ('mr.unauto' in calls) == bool(back) and 'mr.merge' not in calls and (not back or back in said[-1]), (entry, head, said)
+
+
+@pytest.mark.parametrize('read, want', [({'automerge': {'o/r!7': {}}}, 'SCHEDULED'), ({}, 'OPEN'), (None, 'OPEN')])
+def test_wave_report_shows_a_merge_the_kit_waits_for(kit_env, monkeypatch, read, want):
+    """wave_report: an open MR on the kit's own merge-when-green list is SCHEDULED; a tracking file that cannot be read never costs the report."""
+    from bossy.lib import report, supervise
+    monkeypatch.setattr(report.status, 'workflow_dirs', lambda s: ['wf-1'])
+    monkeypatch.setattr(report, '_journal', lambda d: [{'type': 'started', 'agentId': 'a', 'label': 'build:web'},
+                                                       {'type': 'result', 'agentId': 'a', 'result': {'mrs': [{'url': 'https://github.com/o/r/pull/7'}]}}])
+    monkeypatch.setattr(supervise, 'finished_runs', lambda: ['wf-1'])
+    monkeypatch.setattr(report.host, 'invoke', lambda v, a: {'state': 'opened'})
+
+    def tracking():
+        if read is None:
+            raise ValueError('bad json')
+        return read
+    monkeypatch.setattr(report.jsonio, 'read_tracking', tracking)
+    assert report.wave_report('wf-1')['agents']['web']['mrs'][0]['mergeState'] == want
 
 
 def test_pending_ask_finds_an_open_ask_by_task_or_mr():

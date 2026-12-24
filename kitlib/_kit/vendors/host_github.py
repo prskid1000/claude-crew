@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-49 gh · L52-280 tracker · L283-396 git-host · L399-485 ci
+Sections: L16-49 gh · L52-280 tracker · L283-417 git-host · L420-506 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import html, os, re
 
@@ -321,13 +321,34 @@ def _mr_merge(a, v):
         x.append('--delete-branch')
     if a.get('sha'):
         x += ['--match-head-commit', a['sha']]
-    r = gh(x + (['--auto'] if a.get('auto') else []))
-    if a.get('auto') and re.search('clean status', _s(r.err), re.I):   # already mergeable: no auto-merge to queue; merge now when green
-        sha = a.get('sha') or (gh_pr(a) or {}).get('sha')
-        r = gh(x) if (host.invoke('ci.status', {'repo': a.get('repo'), 'sha': sha}, no_memo=True) or {}).get('status') == 'success' else None
-    if r is not None and r.code:   # a refused merge: None + LAST_FAILED, as the other git hosts
+    if a.get('auto'):   # never gh's --auto: it merges at once unless GitHub blocks the PR (merge state UNSTABLE: checks run or failed, none required)
+        m = gh_pr(a)
+        if not m:
+            return None
+        if a.get('sha') and m['sha'] != a['sha']:
+            host._fail(f"gh pr merge {a.get('n')}: its head is {m['sha'] or 'unknown'}, not {a['sha']}")
+            return None
+        st = host.invoke('ci.status', {'repo': a.get('repo'), 'sha': m['sha']}, no_memo=True)
+        if (st or {}).get('status') != 'success':   # the kit's own list (bossy.py track run) merges it once green
+            why = '' if st else f'its checks could not be read ({host.LAST_ERROR[:200]})' if host.LAST_FAILED else 'no check result on its head yet'
+            return {**m, 'auto_merge': 'kit', 'auto_why': why}
+        if not a.get('sha'):
+            x += ['--match-head-commit', m['sha']]
+    r = gh(x)
+    if r.code:   # a refused merge: None + LAST_FAILED, as the other git hosts
         host._fail(f"gh pr merge {a.get('n')}: {_s(r.err).strip()}")
         return None
+    return gh_pr(a)
+
+
+def _unauto(a, v):
+    """GitHub's own auto-merge off (a person may have set it); the kit's waits are not on GitHub."""
+    m = gh_pr(a)
+    if not (m or {}).get('merge_when_pipeline_succeeds'):
+        return m
+    r = gh(['pr', 'merge', _s(a.get('n')), '-R', a.get('repo'), '--disable-auto'])
+    if r.code:
+        host._fail(f"gh pr merge {a.get('n')} --disable-auto: {_s(r.err).strip()}")
     return gh_pr(a)
 
 
@@ -384,7 +405,7 @@ adapters.register('git-host', 'github', {
     'mr.labels': lambda a, v: (gh_api(f"repos/{a.get('repo')}/issues/{a.get('n')}/labels", 'POST', {'labels': _list(a.get('labels'))}, json_=True), {'labels': _list(a.get('labels'))})[1],
     'mr.note': lambda a, v: {'note': (gh_api(f"repos/{a.get('repo')}/issues/{a.get('n')}/comments", 'POST', {'body': a.get('body')}, json_=True) or {}).get('id')},
     'mr.merge': _mr_merge,
-    'mr.unauto': lambda a, v: (gh(['pr', 'merge', _s(a.get('n')), '-R', a.get('repo'), '--disable-auto']), gh_pr(a))[1],
+    'mr.unauto': _unauto,
     'mr.url': lambda a, v: f"https://{gh_host()}/{a.get('repo')}/pull/{a.get('n')}",
     # autolinked references: #7, GH-7 in a['repo']; URLs, owner/repo#7: core
     'mr.parseRef': lambda a, v: host.short_ref(a, r'^(?:#|GH-)(?P<n>\d+)$', 'github'),

@@ -63,7 +63,6 @@ def _host_checks(calls):
     b = api('projects/o%2Fr/repository/merge_base?refs[]=abc&refs[]=staging')
     p = list(api('projects/o%2Fr/pipelines?ref=staging&per_page=10'))
     j = list(api(f'projects/o%2Fr/pipelines/{p[0]["id"]}/jobs?per_page=100')) if p else []   # no run: only gh-runs fails, never every case
-    api('projects/o%2Fr/merge_requests/7/merge', method='PUT', fields={'merge_when_pipeline_succeeds': 'true'})
     lst = list(verb('mr.list', {'repo': 'o/r', 'state': 'opened', 'source_branch': 'f/z'}) or [])
     s = verb('ci.status', {'repo': 'o/r', 'sha': 'zzz'}, no_memo=True)
     pr = {br: verb('branch.protect', {'repo': 'o/r', 'branch': br}, no_memo=True) for br in ('main', 'release', 'new', 'locked')}
@@ -78,7 +77,6 @@ def _host_checks(calls):
         'gh-changes': len(c['changes']) == 2 and c['changes'][1]['old_path'] == 'old.txt',
         'gh-base': b['id'] == 'base1',
         'gh-runs': bool(p and j) and p[0]['sha'] == 'm8' and j[0]['name'] == 'deploy-staging' and j[0]['status'] == 'success',
-        'gh-auto': calls.count('gh pr merge 7 -R o/r --squash --delete-branch --auto') == 1,
         'gh-list-head': len(lst) == 1 and lst[0]['iid'] == 9 and any('pulls?state=open' in x and '&head=o%3Af%2Fz' in x for x in calls),   # the server filters: no page-1 miss
         'gh-status-external': s['status'] == 'pending',
         'gh-protect': pr['main'] == 'ok' and str(pr['release']).startswith('failed: protected but force push') and pr['new'] == 'set'
@@ -87,10 +85,41 @@ def _host_checks(calls):
     }
 
 
-@pytest.mark.parametrize('check', ['gh-mr', 'gh-merged', 'gh-changes', 'gh-base', 'gh-runs', 'gh-auto', 'gh-list-head', 'gh-status-external',
+@pytest.mark.parametrize('check', ['gh-mr', 'gh-merged', 'gh-changes', 'gh-base', 'gh-runs', 'gh-list-head', 'gh-status-external',
                                    'gh-protect', 'gh-deploy-merge', 'gh-merge-refused'])
 def test_github_host(gh_host, check):
     assert _host_checks(gh_host)[check]
+
+
+@pytest.mark.parametrize('checks, why', [
+    ('{"total_count":1,"check_runs":[{"id":1,"status":"in_progress"}]}', ''), ('{"total_count":1,"check_runs":[{"id":1,"status":"completed","conclusion":"failure"}]}', ''),
+    ('{"total_count":0,"check_runs":[]}', 'no check result'), ((1, '', 'gh: Server Error (HTTP 500)'), 'could not be read'),
+    ('{"total_count":1,"check_runs":[{"id":1,"status":"completed","conclusion":"success"}]}', None)])
+def test_auto_merge_waits_for_green_in_the_kit(kit_conf, fake_exe, checks, why):
+    """gh pr merge --auto merges at once where no check is required: never used; only green checks bring a merge call, pinned to the head (_mr_merge)."""
+    kit_conf({'gitHostType': 'github'})
+    pr = '{"number":7,"title":"T","state":"open","head":{"ref":"f/x","sha":"abc"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/7"}'
+    calls = fake_exe('gh', lambda args, stdin: checks if 'check-runs' in args[1] else '{"total_count":0,"statuses":[]}' if '/status' in args[1] else pr)
+    invoke = kitfn('_kit.host', 'invoke')
+    merges = lambda: [c for c in calls if c.startswith('gh pr merge')]
+    r = invoke('mr.merge', {'repo': 'o/r', 'n': 7, 'sha': 'abc', 'auto': True})
+    if why is None:
+        assert merges() == ['gh pr merge 7 -R o/r --squash --delete-branch --match-head-commit abc']
+        return
+    assert not merges() and r['auto_merge'] == 'kit' and why in r['auto_why'] and bool(r['auto_why']) == bool(why)
+    assert invoke('mr.merge', {'repo': 'o/r', 'n': 7, 'sha': 'old', 'auto': True}) is None   # another head than the reviewed one
+    assert invoke('mr.unauto', {'repo': 'o/r', 'n': 7})['iid'] == 7 and not merges()   # not armed on GitHub: nothing to cancel there
+
+
+@pytest.mark.parametrize('code', [0, 1])
+def test_unauto_cancels_only_githubs_own_auto_merge(kit_conf, fake_exe, code):
+    """An auto-merge armed on GitHub is cancelled there; a refused cancel is a failure the caller sees (_unauto)."""
+    from _kit import host
+    kit_conf({'gitHostType': 'github'})
+    pr = '{"number":7,"title":"T","state":"open","auto_merge":{"merge_method":"squash"},"head":{"ref":"f/x","sha":"abc"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/7"}'
+    calls = fake_exe('gh', lambda args, stdin: (code, '', 'GraphQL: refused' if code else '') if args[:2] == ['pr', 'merge'] else pr)
+    host.invoke('mr.unauto', {'repo': 'o/r', 'n': 7})
+    assert [c for c in calls if c.startswith('gh pr merge')] == ['gh pr merge 7 -R o/r --disable-auto'] and bool(host.LAST_FAILED) == bool(code)
 
 
 # github tracker on recorded answers (the old script's Expect-Each on an expression: no map name); an unknown call fails

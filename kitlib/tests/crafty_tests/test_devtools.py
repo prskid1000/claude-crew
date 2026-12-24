@@ -10,7 +10,7 @@ from helpers import _py, set_json
 
 
 @pytest.mark.real
-def test_devtools_selftest_passes(kit, tmp_path):   # devtools.py's own offline selftest: a change to it picks this area
+def test_devtools_selftest_passes(kit, tmp_path):   # devtools.py's own offline selftest (merge states and _final's lines too): a change to it picks this area
     r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'crafty', 'devtools.py'), 'selftest'], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), timeout=300)
     assert r.returncode == 0 and '0 failure(s)' in r.stdout, r.stdout[-600:] + r.stderr[-300:]
 

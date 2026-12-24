@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-388 selftest · L391-1017 selftest helpers
+# Sections: L6-389 selftest · L392-1018 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -339,8 +339,9 @@ def selftest():
         calls.clear(); g['_host'] = lambda v, **a: [{'status': 'failed', 'failure_reason': 'stuck_or_timeout_failure'}] if v == 'ci.jobs' else fake(hp={'status': 'failed', 'id': 9})(v, **a)
         r = auto_merge('.', '7')
         expect('a timeout: fix it, not INFRA', 'INFRA' not in r and 'fix it' in r)
-        calls.clear(); g['_host'] = fake(hp={'status': 'running'}, put={'auto_merge': 'kit'})
-        expect('kit-emulated merge-when-green: SCHEDULED', merge_word(auto_merge('.', '7')) == 'SCHEDULED')
+        calls.clear(); g['_host'] = fake(hp={'status': 'running'}, put={'auto_merge': 'kit', 'auto_why': 'no check result'})
+        r = auto_merge('.', '7')
+        expect('kit-emulated merge-when-green: SCHEDULED, by whom and what it could not tell', merge_word(r) == 'SCHEDULED' and 'track run; no check result' in r)
         seen, rem0, f = [], g['_remember_automerge'], g['_host']; g['_remember_automerge'] = lambda *a: seen.append(a)
         g['_host'] = lambda v, **a: {'sha': 'abc', 'changes': [{'old_path': 'a', 'new_path': 'a', 'diff': '@@ -1 +1 @@\n-x\n+y\n'}]} if v == 'mr.changes' else f(v, **a)
         auto_merge('.', '7'); g['_remember_automerge'] = rem0
