@@ -112,7 +112,7 @@ grouping area (default) / task (templates.md "Wave brief"); minItems (3): coding
 | `check.importProbeSec` | 90 | number s | Limit for import probe that finds stale modules after failed Python test; higher = slow imports finish |
 | `check.lintSec` | 900 | number s | Limit for precheck's changed-line lint of MR worktree; higher = slow linters finish |
 | `check.lintToolSec` | 300 | number s | Limit for each linter in worktree changed-line lint (edit hook keeps its own deadline); higher = slow linters finish |
-| `check.printLines` | 60 | number lines | Most log lines gated build or test digest prints (failing tests, first error + context, last 10); higher = more output |
+| `check.printLines` | 60 | number lines | Most log lines gated build or test digest prints (failing tests, first error + 8 lines; none: last 10); higher = more output |
 | `check.typecheckSec` | 3600 | number s | Limit for precheck's typecheck of each changed TypeScript package; higher = slow typechecks finish |
 | `check.typecheckUnrunAbove` | 200 | number errors | Baseline tsc errors over which typecheck reports UNRUN (mismatched node_modules); higher = fewer UNRUN (errors) |
 | `check.wholeLines` | 20 | number lines | Gated build or test log up to this many lines prints whole, longer ones digest and log path; higher = more output |

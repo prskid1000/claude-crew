@@ -55,7 +55,7 @@
   "commit.precommitStrict.*": "Part {entry}: on (true/false), env (variable name) or needs ([{tool, args, install}])",
   "buildy.grouping": "How build tasks map to agents and MRs: area = tasks on same repo and paths share agent and MR per repo; task = one each (mode)",
   "check.importProbeSec": "Limit for import probe that finds stale modules after failed Python test; higher = slow imports finish",
-  "check.printLines": "Most log lines gated build or test digest prints (failing tests, first error + context, last 10); higher = more output",
+  "check.printLines": "Most log lines gated build or test digest prints (failing tests, first error + 8 lines; none: last 10); higher = more output",
   "check.wholeLines": "Gated build or test log up to this many lines prints whole, longer ones digest and log path; higher = more output",
   "check.typecheckUnrunAbove": "Baseline tsc errors over which typecheck reports UNRUN (mismatched node_modules); higher = fewer UNRUN (errors)",
   "check.lintSec": "Limit for precheck's changed-line lint of MR worktree; higher = slow linters finish",

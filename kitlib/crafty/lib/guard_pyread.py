@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1280 json walk"""
+Sections: L12-1287 json walk"""
 import fnmatch, glob, json, os, re, time
 
 from _kit import paths
@@ -1126,8 +1126,13 @@ def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
         return im
     at0, src = raw.find(code.strip()[:40]) if raw else 0, code.strip()
     code, save_doc, save_f = py_save_open(py_glob_one(py_argv(py_const_open(py_shell_expand(code, raw)), args), dir_, raw, at0), raw, at0, dir_)
-    if re.search(r'\b(exists|isfile|is_file|glob)\(|\bexcept\b|\bwalk\(|listdir\(', _PY_PRINT_GLOB.sub('', code), re.I):
+    if re.search(r'\b(exists|isfile|is_file|glob)\(|\bwalk\(|listdir\(', _PY_PRINT_GLOB.sub('', code), re.I):
         return None   # the code checks or lists itself
+    caught = re.search(r'\bexcept\b', code)
+    if caught:   # only an open before the first try is sure to raise (faults 2026-12-24: for l in open(<guess>): try: json.loads(l))
+        code = code[:re.search(r'\btry\s*:|\bexcept\b', code).start()]
+        if re.search(r'\bdef\b|\blambda\b', code):
+            return None   # its call may be in the try
     src_n = _PY_PRINT_GLOB.sub('', src)   # a printed glob guards no open and names no file twice (faults 2026-12-22)
     raw_n = raw.replace(src, src_n) if src in raw else raw
     opens = [m.group('f') for m in _PY_OPEN.finditer(code)
@@ -1190,6 +1195,8 @@ def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
             while have and _split_path(have) and not os.path.isdir(have):
                 have = _split_path(have)
             return {'deny': f'kit guard: the python code writes {m.group("f")}, but the folder {up} does not exist (nearest existing: {have}): os.makedirs({up!r}, exist_ok=True) first (script-fault path-missing).'}
+    if caught:
+        return None
     each = py_loop_files(code) if depth < 2 else []   # 6 files a loop: two loops deep at most; for f in ['a.json', 'b.json']: json.load(open(f)): each file's walk, one at a time (faults 2026-12-16: .get on a str in the 2nd file)
     if each:
         work = work or loop_work()

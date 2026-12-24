@@ -313,7 +313,7 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     for k, x in {'HOOK': {'session_id': 's-2', 'tool_input': {'command': 'tool --password made-up'}}, '_exit': lambda *a: None, 'KIT': str(kit_env)}.items():
         monkeypatch.setattr(gc, k, x)
     gc.deny('no')
-    denied = [r['cmd'] for r in log.read_log(['guard'])]
+    denied = [r['cmd'] for r in log.read_log(['guard'], 6)]   # a number: the last n hours
     assert len(denied) == 2 and all('[redacted]' in r and 'made-up' not in r for r in denied), denied
     kept = {'password': '', 'n': 7, 'to': 'a@example.com'}   # evidence stays readable
     assert log.redact([{**kept, 'token': 's3cret'}]) == [{**kept, 'token': '[redacted]'}]

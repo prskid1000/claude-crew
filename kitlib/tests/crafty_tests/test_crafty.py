@@ -256,10 +256,10 @@ def test_gate_runs(module_kit, tmp_path, monkeypatch):
     assert max(map(len, long_out.splitlines())) < 400 and 'spec ' * 399 in (tmp_path / 'long.log').read_text(), long_out   # the echo is cut, the log is whole
     fail_log = tmp_path / 'fail.log'   # a failed run prints the failing test and the log path, not the log
     fail_log.write_text('\n'.join([f'[INFO] build {i}' for i in range(100)] + ['[ERROR] testFoo(com.x.FooTest)  <<< FAILURE!', 'java.lang.AssertionError: expected 1 but was 2']
-                                  + [f'[ERROR] at frame {i} error' for i in range(200)] + [f'[INFO] end {i}' for i in range(10)]))
+                                  + [f'[ERROR] at frame {i} error' for i in range(200)] + [f'[INFO] end {i}' for i in range(10)] + ['Tests: 2 failed, 9 passed']))
     digest = kitfn('crafty.lib.check_stamps', 'run_digest')(str(fail_log), 1)
     assert len(digest) <= 35 and sum('at frame' in x for x in digest) <= 10 and str(fail_log) in digest[-1], digest
-    assert any('<<< FAILURE' in x for x in digest[:3]) and '[gate] first error:' in digest and 'line 101' in digest[-1], digest
+    assert any('<<< FAILURE' in x for x in digest[:3]) and '[gate] first error:' in digest and 'line 101' in digest[-1] and not any('[INFO]' in x for x in digest) and digest[-2] == 'Tests: 2 failed, 9 passed', digest   # failure lines, the runner's count and the path, no other log line
     noisy = tmp_path / 'noisy.log'   # no compiler or test line: the tool's failure, never an early WARN
     noisy.write_text('\n'.join(['npm WARN deprecated error-ex@1'] + [f'> Task :t{i}' for i in range(60)] + ['e: Foo.kt: (12, 5): Unresolved reference: bar', 'FAILURE: Build failed'] + [f'* Try {i}' for i in range(30)]))
     assert any('Unresolved reference' in x for x in kitfn('crafty.lib.check_stamps', 'run_digest')(str(noisy), 1))
