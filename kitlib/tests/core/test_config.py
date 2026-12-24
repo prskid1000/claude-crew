@@ -212,13 +212,13 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'sshpass -p ~ ssh h', 'tool -u bob:~ x', 'tool --user "bob:a ~" x', 'redis://:~@host/0', 'https://bob:a/~@host/x', 'curl -H "Authorization: Bearer ~"',
                  'db_password: ~', '{"newPassword":"~"}', r'{\"db_password\": \"~ b\"}', 'clientSecret: ~', 'password=[redacted] DB_PASSWORD=~', 'tool --auth ~', '_auth=~', 'API_TOKENS: ~', 'credentials=~', 'auth_check: PGPASSWORD=~', 'tool -u bob@x.com:~ x', 'tool -u bob+x:~', 'tool -u "$U":~', 'tool -u bob:/~', 'docker exec app tool -u bob:~ h', 'docker compose exec -T tool -u bob:~ h', 'tool -u bob://~ h',
                  'mysql -uroot -p/~', 'mysql -e "' + 'x' * 2100 + '" -p~', 'tool --password -~', 'tool --password ./~', 'tool --password            ~', 'x //bob:~@h/x',
-                 'https://bob:p@~@h/x', 'crafty.py env set -File .env -Key COLOR -Value ~', 'crafty.py env set -Value "a ~" -Key COLOR', 'crafty.py env set -Key COLOR -v:~',
+                 'https://bob:p@~@h/x', 'crafty.py env set -File .env -Key COLOR -Value ~', 'crafty.py env set -Value "a ~" -Key COLOR', 'crafty.py env set -Key COLOR -v:~', 'env set -Key COLOR "-Value:~"', "env set -Key COLOR '-Value' ~", 'env set -Key COLOR -Value a\\;~',
                  'crafty.py env set -Key COLOR -Value a ~ -File .env', r'{\"command\": \"env set -Key COLOR -Value \\\"a ~\\\"\"}', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"'):
         said = log.mask(form.replace('~', v))
         assert v not in said and '[redacted]' in said, form
     assert log.mask('DB_PASSWORD=x psql -h h') == 'DB_PASSWORD=[redacted] psql -h h' and log.mask({'db_pwd': v, 'auth': v}) == {'db_pwd': '[redacted]', 'auth': '[redacted]'}
     assert log.mask({'key': f'tool --password {v} --run'}) == {'key': 'tool --password [redacted] --run'}
-    for given in (['-Value', v], ['-Value', 'a', v], ['-v:' + v], ['-Value', '-' + v]):   # the calls line of the verb itself
+    for given in (['-Value', v], ['-Value', 'a', v], ['-v:' + v], ['-Value', '-' + v], ['-Value', '-f=' + v], ['-Value', '--file', v], ['-Value', '-k:a\n' + v]):   # the calls line of the verb itself
         said = cli.call_args(cli.safe_tokens(private_files.env_, ['set', '-Key', 'COLOR', *given, '-File', '.env']))
         assert v not in said and said.startswith('set -Key COLOR -') and said.endswith('-File .env'), said
     assert log.mask('env set -Key COLOR -Value x -File .env') == 'env set -Key COLOR -Value [redacted] -File .env'
@@ -245,7 +245,8 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     log.write_log('calls', 'start', {'token': 's3cret', 'args': 'x'}, {'agent': 'a1', 'run': '', 'task': ''})
     rows = list(log.read_log(['calls']))
     assert rows and rows[-1]['agent'] == 'a1' and rows[-1]['verb'] == 'dir' and rows[-1]['token'] == '[redacted]'
-    assert cli.run_verb('crafty.py', 'env', private_files.env_, ['set', '-Key', 'COLOR', '-Value', '-made-up']) == 2
+    for given in (['-Value', '-made-up'], ['-Value=made-up'], ['--Value=made-up']):
+        assert cli.run_verb('crafty.py', 'env', private_files.env_, ['set', *given, '-Key', 'COLOR']) == 2
     assert 'made-up' not in json.dumps(list(log.read_log(['calls'])))   # nor in the error of a refused call
     kept = {'password': '', 'n': 7, 'to': 'a@example.com'}   # evidence stays readable
     assert log.redact([{**kept, 'token': 's3cret'}]) == [{**kept, 'token': '[redacted]'}]
