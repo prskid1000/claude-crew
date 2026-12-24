@@ -6,7 +6,7 @@ from typing import Literal
 
 import pytest
 
-from _kit import cli, config, jsonio, locks, log, paths
+from _kit import cli, config, jsonio, locks, log, paths, private_files
 
 
 def test_merge_named_lists_and_locks(kit_env, tmp_path):
@@ -212,12 +212,17 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'sshpass -p ~ ssh h', 'tool -u bob:~ x', 'tool --user "bob:a ~" x', 'redis://:~@host/0', 'https://bob:a/~@host/x', 'curl -H "Authorization: Bearer ~"',
                  'db_password: ~', '{"newPassword":"~"}', r'{\"db_password\": \"~ b\"}', 'clientSecret: ~', 'password=[redacted] DB_PASSWORD=~', 'tool --auth ~', '_auth=~', 'API_TOKENS: ~', 'credentials=~', 'auth_check: PGPASSWORD=~', 'tool -u bob@x.com:~ x', 'tool -u bob+x:~', 'tool -u "$U":~', 'tool -u bob:/~', 'docker exec app tool -u bob:~ h', 'docker compose exec -T tool -u bob:~ h', 'tool -u bob://~ h',
                  'mysql -uroot -p/~', 'mysql -e "' + 'x' * 2100 + '" -p~', 'tool --password -~', 'tool --password ./~', 'tool --password            ~', 'x //bob:~@h/x',
-                 'https://bob:p@~@h/x', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"'):
+                 'https://bob:p@~@h/x', 'crafty.py env set -File .env -Key COLOR -Value ~', 'crafty.py env set -Value "a ~" -Key COLOR', 'crafty.py env set -Key COLOR -v:~',
+                 'crafty.py env set -Key COLOR -Value a ~ -File .env', r'{\"command\": \"env set -Key COLOR -Value \\\"a ~\\\"\"}', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"'):
         said = log.mask(form.replace('~', v))
         assert v not in said and '[redacted]' in said, form
     assert log.mask('DB_PASSWORD=x psql -h h') == 'DB_PASSWORD=[redacted] psql -h h' and log.mask({'db_pwd': v, 'auth': v}) == {'db_pwd': '[redacted]', 'auth': '[redacted]'}
     assert log.mask({'key': f'tool --password {v} --run'}) == {'key': 'tool --password [redacted] --run'}
-    for same in ('tokens: 1200', 'max_tokens=5 token usage', '--max-tokens 1200', 'tokens: 812k/1M', 'tokens: {used}', 'test_token: 3 passed', 'should_hide_token: 12ms', 'token_in=1200 token_out=300', 'tokens=812k->900k', 'tokens=high', 'auth=ok',
+    for given in (['-Value', v], ['-Value', 'a', v], ['-v:' + v], ['-Value', '-' + v]):   # the calls line of the verb itself
+        said = cli.call_args(cli.safe_tokens(private_files.env_, ['set', '-Key', 'COLOR', *given, '-File', '.env']))
+        assert v not in said and said.startswith('set -Key COLOR -') and said.endswith('-File .env'), said
+    assert log.mask('env set -Key COLOR -Value x -File .env') == 'env set -Key COLOR -Value [redacted] -File .env'
+    for same in ('env show -File .env -Key COLOR', 'tokens: 1200', 'max_tokens=5 token usage', '--max-tokens 1200', 'tokens: 812k/1M', 'tokens: {used}', 'test_token: 3 passed', 'should_hide_token: 12ms', 'token_in=1200 token_out=300', 'tokens=812k->900k', 'tokens=high', 'auth=ok',
                  'docker exec mysql mkdir -p data', 'docker run mysql -p 127.0.0.1:3306:3306', 'pytest tests/mysql -p no:cacheprovider', 'mysql -p shop', 'mysql -port 3307',
                  'tool -u redis://localhost:6379/0', 'tool -u https://h/x', 'token_sha=7d3ff5b', 'secret_findings: 3', 'tool --token\nnext line', 'tokenizer=cl100k', 'secrets: see the vault', '--auth basic', '"cache_read_input_tokens": 1200', 'author: Bob', 'auth check',
                  'auth: ok', 'gh auth status', 'tests/test_secret.py::test_token PASSED', 'test_db_password: PASSED', 'TestSecret::test_x', 'lib/secret_store.py:12: x',
@@ -240,6 +245,8 @@ def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
     log.write_log('calls', 'start', {'token': 's3cret', 'args': 'x'}, {'agent': 'a1', 'run': '', 'task': ''})
     rows = list(log.read_log(['calls']))
     assert rows and rows[-1]['agent'] == 'a1' and rows[-1]['verb'] == 'dir' and rows[-1]['token'] == '[redacted]'
+    assert cli.run_verb('crafty.py', 'env', private_files.env_, ['set', '-Key', 'COLOR', '-Value', '-made-up']) == 2
+    assert 'made-up' not in json.dumps(list(log.read_log(['calls'])))   # nor in the error of a refused call
     kept = {'password': '', 'n': 7, 'to': 'a@example.com'}   # evidence stays readable
     assert log.redact([{**kept, 'token': 's3cret'}]) == [{**kept, 'token': '[redacted]'}]
     import threading

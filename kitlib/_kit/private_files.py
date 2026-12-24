@@ -5,7 +5,7 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env set -File <f> -Key <k> -Value <v> | -FromStore <secret name> | -FromFile <f2>: sets or adds one key, prints no value
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L13-61 names · L64-163 values · L166-363 view · L366-529 verbs"""
+Sections: L13-61 names · L64-163 values · L166-363 view · L366-532 verbs"""
 import json
 import os
 import re
@@ -513,6 +513,9 @@ def env_(do='', *, file='', key='', value=None, from_store='', from_file=''):
         return refused(f'{file}: {e if isinstance(e, ValueError) and not isinstance(e, (json.JSONDecodeError, UnicodeError)) else type(e).__name__}')
     print(f'{how} {key} in {file} (value not shown)' + ('; its .env.example gets the same key, empty' if how == 'added' and leaf.startswith('.env') else ''))
     return 0
+
+
+env_.__kit_secret__ = ('value',)   # never in a log (cli.safe_tokens)
 
 
 def _show_key(text, leaf, key):
