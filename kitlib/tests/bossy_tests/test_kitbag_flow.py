@@ -54,6 +54,28 @@ def test_hub_pick_skips_nested_helpers_and_short_names_unless_alone(monkeypatch,
     assert pick(t('walk(x)\n', 'run(y)\n', "[py, 'js_tdz.py', 'selftest']\n")) == ['beta', 'gamma']   # the file's own selftest rides any change
 
 
+def test_a_changed_file_brings_its_own_areas_on_every_path(monkeypatch, kitbag):
+    """The area named after a code file, else those loading it, join the pick, a hub's and a coverage pick too; a file only its
+    callers' areas reach is named (NO OWN AREA)."""
+    fl, own = kitbag.plugin('impact'), 'kitlib/_kit/vendors/host_zed.py'
+    monkeypatch.setattr(fl, 'kit_param', lambda k: 2)
+    monkeypatch.setattr(fl, 'pointer_edit', lambda *a: None)
+    monkeypatch.setattr(fl, 'hunk_lines', lambda *a: [])
+    tests = {'core/test_host_zed.py': "kit_conf({'gitHostType': 'zed'})\n", 'core/test_dot.py': "kitfn('_kit.net', 'get')\n", 'bossy_tests/test_many.py': 'from _kit import (fmt,\n    net)\n',
+             'crafty_tests/test_net.py': "x = 'net'\n", 'core/test_p.py': "im = kitbag.plugin('zed')\n"}
+    texts = {**{f: '' for f in (own, 'kitlib/_kit/net.py', 'kitlib/_kit/lone.py', 'kitlib/bossy/kitbag_zed.py')}, **{f'kitlib/tests/{f}': t for f, t in tests.items()}}
+
+    def pick(f, graph):
+        return fl.pick_areas(SRC, {'nodes': [], 'files': [{'id': f}], 'edges': []}, texts, f, 'HEAD', {'areas': graph}, stable=set())
+    assert pick(own, ['p'])[0] == ['host-zed', 'p'] and pick(own, ['p', 'dot', 'many'])[0] == ['host-zed']   # few areas; a hub whose diff names none
+    assert pick('kitlib/_kit/net.py', [])[0] == ['dot', 'many'] and pick('kitlib/bossy/kitbag_zed.py', [])[0] == ['p']   # crafty's test_net is another package's
+    monkeypatch.setattr(fl, 'cover_pick', lambda *a: (['p'], ['x: coverage']))
+    assert pick(own, ['p'])[0] == ['host-zed', 'p']
+    areas, why = pick('kitlib/_kit/lone.py', ['p'])
+    line = next(w for w in why if w.startswith('NO OWN AREA kitlib/_kit/lone.py'))
+    assert areas == ['p'] and line.endswith(': p') and fl.WHY_ACT.match(line) and not any('NO OWN AREA' in w for w in pick(own, ['p'])[1])
+
+
 def test_parse_cache_appends_the_changed_files_and_heals(tmp_path, kitbag):
     fl, f = kitbag.plugin('flow'), str(tmp_path / 'm.json')
     big = {f'f{i}': {'h': str(i), 'p': {'parts': ['x' * 50], 'refs': []}} for i in range(40)}

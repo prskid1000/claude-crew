@@ -7,12 +7,12 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE) or with KIT_DECISION=<the owner's full-suite yes>; else exit 2. --ask-full (the coordinator, on the owner's
  full-run ask): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
  green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas), a --set run one whose newest run on this exact
- tree passed ("cached PASS <tree>"); --no-reuse (a flake proof, opt-in) reuses none; a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1, and goes on past a red chunk (all failures listed at its end).
+ tree passed, each printed as "<n> areas reused as green from <sha>: <names>"; --no-reuse (a flake proof, opt-in) reuses none; a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1, and goes on past a red chunk (all failures listed at its end).
  A cut run goes on: each area is saved as it passes (class Saves: the same tree, settings and tools only); the next run prints "from the save", runs the rest and the
  smokes of the saved areas' folders, then writes one receipt for all; a failed area always runs again; --no-reuse takes no saved pass.
  A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses a clean run's sha: owner 2026-12-11).
  Test slots (_kit/test_slots.py, kitTests.slots machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
-Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, GAP, RENAME), per failed area "== <area> (<s> s): N passed, M failed[, K pending]" (green rows, plain reasons, reused areas and slots: only in the log its `full:` line names, all printed with --detail; a failed area: its first 40 failure lines, all with --detail; the rest in that log), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total with the tree it ran.
+Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, NO OWN AREA, GAP, RENAME), the reused areas, per failed area "== <area> (<s> s): N passed, M failed[, K pending]" (green rows, plain reasons and slots: only in the log its `full:` line names, all printed with --detail; a failed area: its first 40 failure lines, all with --detail; the rest in that log), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total with the tree it ran.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
  their .py from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link); each worker's
  kit copies and git kit live in its test slot (KIT_TESTS_SLOTS; git_kit: a checkout reset to KIT_TESTS_TREE, conftest.py slot_git).
@@ -402,12 +402,23 @@ def work_tree(kit=KIT):
 
 
 def reusable(tree, areas, kit=KIT):
-    """The areas green on this tree or a tree no change of theirs touches (bossy kit_admin.reusable_areas, the push gate's rule); [] when unknown."""
+    """{area: the sha (a dirty checkout: tree <id>) it ran green on}: green on this tree or a tree no change of theirs touches (bossy
+    kit_admin.reusable_areas, the push gate's rule); {} when unknown."""
     try:
         from bossy.lib import kit_admin
-        return kit_admin.reusable_areas(kit, areas, tree, head_line(kit)[0]) if tree else []
+        src = {}
+        ok = kit_admin.reusable_areas(kit, areas, tree, head_line(kit)[0], src) if tree else []
+        return {a: str(src[a].get('sha') or '')[:9] or f'tree {str(src[a].get("tree"))[:9]}' for a in ok}
     except Exception:   # no receipts or no bossy lib: every area runs
-        return []
+        return {}
+
+
+def reused_lines(reused):
+    """One line per commit (or tree) the reused areas ran green on: '<n> areas reused as green from <sha>: <names>'."""
+    by = {}
+    for a, at in reused.items():
+        by.setdefault(at, []).append(a)
+    return [f'{len(xs)} area{"s" * (len(xs) != 1)} reused as green from {at}: {", ".join(sorted(xs))}' for at, xs in by.items()]
 
 
 def same_tree_passes(tree, areas, logs=None):
@@ -827,7 +838,7 @@ def _run(argv, out):
             out(str(e))
             return 2
         for w in why:
-            (out if re.match(r'WARN |GAP |RENAME ', w) else keep)(f'  {w}')
+            (out if re.match(r'WARN |NO OWN AREA |GAP |RENAME ', w) else keep)(f'  {w}')
         out(f'areas: kitbag.py flow --impact-diff picked {len(areas)} for {changed} changed file(s) since {base}' + (f': {fmt.names(areas)}' if areas else ''))
         if len(areas) > 6:
             keep(f'  {",".join(areas)}')
@@ -854,11 +865,10 @@ def _run(argv, out):
     if hint:
         out(hint)
     narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end; its essential set skips exact repeats only
-    reused = [] if o.no_reuse or param_overrides() else reusable(tree, areas) if narrow else same_tree_passes(tree, areas) if kind == 'set' else []
-    if reused and narrow:
-        keep(f'reused: {len(reused)} area(s) green on a tree whose differences none of them touch (the push gate\'s rule): {",".join(reused)}')
-    elif reused:
-        keep(f'reused: {len(reused)} area(s): cached PASS {tree[:8]} (their newest run on this exact tree passed): {",".join(reused)}')
+    reused = {} if o.no_reuse or param_overrides() else reusable(tree, areas) if narrow else {a: f'tree {tree[:9]}' for a in same_tree_passes(tree, areas)} if kind == 'set' else {}
+    for x in reused_lines(reused):
+        kept.append(x)
+        out(x)
     picked = areas = [a for a in areas if a not in reused]
     saves = Saves(tree, o.slow)
     wide_cov = cov_wanted(kind)
