@@ -164,6 +164,28 @@ def test_workflows_skip_torn_lines_and_closed_runs(kit_env, monkeypatch, tmp_pat
     assert [s['agentId'] for s in running_now(st, ['s0'])] == ['s2'] == [s['agentId'] for s in kst.journal_running(st, ['s0'])]   # a live run's newest redo stays running
 
 
+def test_a_workflow_flag_names_the_run_it_was_launched_as(kit_env, monkeypatch, tmp_path):
+    """The crash gate knows runs by their launched name, not by the workflow folder: each flag that would redo or resume a step carries that name."""
+    from _kit import status as kstatus
+    from bossy.lib import outcomes, supervise as sv, supervise_stats
+    start = lambda i, label: {'type': 'started', 'agentId': i, 'label': label}
+    journals = {'wf_1': [start('a1', 'build:p1'), start('a2', 'build:p2'), start('a3', 'build:p3'), {'type': 'failed', 'agentId': 'a1'},
+                         {'type': 'result', 'agentId': 'a2', 'result': {'summary': 'halted: another agent is editing the same files'}}],
+                'wf_2': [start('b1', 'build:q1'), {'type': 'result', 'agentId': 'b1', 'result': {'mrs': [], 'summary': 'not done'}}, {'type': 'completed'}]}
+    for name, ev in journals.items():
+        (tmp_path / name).mkdir()
+        (tmp_path / name / 'journal.jsonl').write_text('\n'.join(json.dumps(e) for e in ev) + '\n', encoding='utf-8')
+    _launch('one', runId='wf_1', run='wave')
+    _launch('second', runId='wf_2')
+    monkeypatch.setattr(kstatus, 'recent_workflow_dirs', lambda scope='': [str(tmp_path / n) for n in journals])
+    monkeypatch.setattr(outcomes, 'decision_loops', lambda ev, w: [{'label': 'build:p9', 'created': None, 'what': f'DECISION LOOP {osp.basename(w)}', 'action': 'x'}])
+    monkeypatch.setattr(supervise_stats, 'silent_run', lambda name, *a: {'flag': {'level': 'ACT', 'what': f'silent {name}', 'action': 'x'}})
+    sw = sv.Sweep(datetime.datetime.now().timestamp(), {})
+    sv.sec_workflows(sw)
+    got = {f['what'].split()[0] + '/' + f['gate']['run'] for f in sw.flags if f.get('gate')}
+    assert got == {'silent/wave', 'step/wave', 'build:p2/wave', 'DECISION/wave', 'DECISION/second', 'build:q1/second'}
+
+
 def test_retro_counts_finished_runs_in_spaced_journals(kit_env, monkeypatch, tmp_path):
     """A journal json.dumps wrote ('"label": "build:') counts as a finished dev run; no model override adds no args text."""
     from bossy.lib import budget, outcomes, supervise as sv
