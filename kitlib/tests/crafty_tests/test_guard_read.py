@@ -14,6 +14,8 @@ from helpers import kit_import_path
 kit_import_path('crafty')
 import guard_client  # noqa: E402
 
+pytestmark = pytest.mark.usefixtures('kit_env')   # a denial is logged, by whichever test meets it first
+
 
 class Denied(Exception):
     pass
