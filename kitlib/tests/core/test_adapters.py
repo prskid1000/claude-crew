@@ -542,9 +542,11 @@ def test_web_login(kit_conf, monkeypatch):
 @pytest.mark.real
 def test_local_env_caps_off(run):
     rx = re.compile(r'(?i)lane|mark|tenant|partition|phone|device|local env|envy')
-    j = json.loads(run('bossy', 'supervise', '-Collect', '-Json', env={'KIT_TRACKER_TYPE': 'none'}, timeout=300).stdout)   # over supervise.sweepBudgetSec (240) + the dashboard
-    cut = ' '.join(str(f.get('what')) for f in j.get('flags') or [] if 'budget: skipped' in str(f.get('what')))
-    assert not re.search(r'\b(guards|flags)\b', cut), cut   # the sections that print them ran
+    r = run('bossy', 'supervise', '-Collect', '-Json', env={'KIT_TRACKER_TYPE': 'none'}, timeout=300)   # over supervise.sweepBudgetSec (240) + the dashboard
+    j = json.loads(r.stdout)
+    whats = '\n'.join(str(f.get('what')) for f in j.get('flags') or [])   # the sections and hooks that print them: none skipped, none crashed
+    bad = re.findall(r'budget: skipped .*?\b(?:guards|flags)\b.*; slowest:|(?m:^)(?:guards|flags) section failed.*', whats)
+    assert not bad + re.findall(r'(?m)^hook \S+:supervise_(?:guard|flags)_\S+ .*', r.stderr)
     fl = [f"{f.get('level')} {f.get('kind')} {f.get('what')}" for f in j.get('flags') or [] if f.get('level') in ('WATCH', 'ACT')]
     h = run('bossy', 'health', env={'KIT_TRACKER_TYPE': 'none'})
     hl = [x for x in (h.stdout + h.stderr).splitlines() if re.search(r'\b(WATCH|ACT)\b', x) and rx.search(x) and '"hookSpecificOutput"' not in x]   # the injected router text is no flag
