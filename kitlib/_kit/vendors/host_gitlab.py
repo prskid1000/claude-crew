@@ -1,7 +1,7 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L13-37 glab · L40-110 git-host · L113-180 ci · L183-425 tracker
+Sections: L13-37 glab · L40-111 git-host · L114-181 ci · L184-426 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
 import json, os, re
 import urllib.parse
@@ -43,8 +43,9 @@ def _mr_list(a, v):
     if q.get('searchIn'):
         q['in'] = q['searchIn']   # searchIn: title | title,source_branch (GitLab in=)
     q.pop('searchIn', None)
-    ks = sorted((k for k in q if k not in ('repo', 'type')), key=str.lower)
-    return host.mr_rows(gp(a, '/merge_requests?' + '&'.join(f'{k}={enc(q[k])}' for k in ks)))
+    ks = sorted((k for k in q if k not in ('repo', 'type', 'whole')), key=str.lower)
+    path = '/merge_requests?' + '&'.join(f'{k}={enc(q[k])}' for k in ks)
+    return host.every(lambda pg: gp(a, f'{path}&per_page=100&page={pg}')) if a.get('whole') else host.mr_rows(gp(a, path))
 
 
 def _mr_merge(a, v):
@@ -170,7 +171,7 @@ def _config(a, v):
 
 
 adapters.register('ci', 'gitlab', {
-    'runs': lambda a, v: host.mr_rows(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")),
+    'runs': lambda a, v: host.mr_rows(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}{'&order_by=updated_at' if a.get('whole') else ''}")),
     'jobs': _jobs,
     'failure': _failure,
     'log': _log,

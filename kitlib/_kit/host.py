@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-512 helpers · L515-758 verbs · L761-859 refs · L862-1112 repos
+Sections: L32-71 basics · L74-211 kinds · L214-529 helpers · L532-775 verbs · L778-876 refs · L879-1129 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -350,6 +350,23 @@ def mr_rows(o, key='', whole=False, some=False):
     if d.get('incomplete_results') or whole and (d.get('next') or int(d.get('total_count') or 0) > len(v)) or some and not v:
         _fail(f'only a part of the {key or "list"} came: {len(v)} of {d.get("total_count") or "more"}')
     return v
+
+
+def every(page, key='', done=None):
+    """Every row of a paged list, for a read asked whole: page(n) = that page's answer; ends only on an empty page or once done(its last row). A page that failed, or 30 without an
+    end: a failed read, so the verb has no answer, never a part of the list."""
+    got, n = [], fails()
+    for pg in range(1, 31):   # param-ok: page bound (3000 rows)
+        rows = [x for x in mr_rows(page(pg), key) if x]
+        if fails() != n:
+            return []
+        seen = {(x.get('id'), x.get('number')) for x in got}   # a row that moved while it paged counts once
+        got += [x for x in rows if (x.get('id'), x.get('number')) not in seen]
+        if not rows or done and done(rows[-1]):   # by update time: a row touched meanwhile moved to page 1
+            first = [x for x in mr_rows(page(1), key) if x and (x.get('id'), x.get('number')) not in {(y.get('id'), y.get('number')) for y in got}] if done and pg > 1 else []
+            return [*got, *first]
+    _fail(f'the list has no end in 30 pages ({len(got)} rows)')
+    return []
 
 
 def changed(rows, cap=100):

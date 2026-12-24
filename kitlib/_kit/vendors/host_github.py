@@ -1,9 +1,9 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-49 gh · L52-280 tracker · L283-415 git-host · L418-506 ci
+Sections: L16-49 gh · L52-280 tracker · L283-417 git-host · L420-510 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
-import html, os, re
+import datetime, html, os, re
 
 from .. import adapters, host, tracker
 from ..clock import MIN, parse
@@ -300,7 +300,9 @@ def _mr_list(a, v):
         sb = _s(a.get('source_branch'))
         base = f"repos/{a.get('repo')}/pulls?state={stt}&per_page={a.get('per_page') or 100}{('&base=' + enc(a['target_branch'])) if a.get('target_branch') else ''}"
         own = f"{_s(a.get('repo')).split('/')[0]}:{sb}" if sb and ':' not in sb else sb   # head=<owner>:<branch>: the server filters past page 1
-        prs = host.mr_rows(gh_api(base + (f'&head={enc(own)}' if own else '')))
+        ua = parse(a.get('updated_after'))
+        prs = host.every(lambda pg: gh_api(f'{base}&sort=updated&direction=desc&page={pg}'), done=lambda p: bool(ua and (parse(p.get('updated_at')) or ua) < ua)) if a.get('whole') else \
+            host.mr_rows(gh_api(base + (f'&head={enc(own)}' if own else '')))
         if not prs and own != sb:   # a fork's PR (head owner = the fork): the unfiltered page, filtered below
             prs = host.mr_rows(gh_api(base))
     out, ua = [], parse(a.get('updated_after'))
@@ -421,8 +423,10 @@ def _cw(x):
 
 
 def _runs(a, v):
-    p = gh_api(f"repos/{a.get('repo')}/actions/runs?branch={enc(a.get('ref'))}{('&head_sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")
-    return [host.ci_run(x.get('id'), x.get('head_sha'), _cw(x), x.get('created_at'), x.get('updated_at')) for x in host.mr_rows(p, 'workflow_runs') if x]
+    path = f"repos/{a.get('repo')}/actions/runs?branch={enc(a.get('ref'))}{('&head_sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}"
+    old = datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(days=31)   # param-ok: GitHub runs no job again after 30 days
+    rows = host.every(lambda pg: gh_api(f'{path}&page={pg}'), 'workflow_runs', lambda x: (parse(x.get('created_at')) or MIN) < old) if a.get('whole') else host.mr_rows(gh_api(path), 'workflow_runs')
+    return [host.ci_run(x.get('id'), x.get('head_sha'), _cw(x), x.get('created_at'), x.get('updated_at')) for x in rows if x]
 
 
 def _jobs(a, v):

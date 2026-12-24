@@ -2,7 +2,7 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-835 deploy words
+Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-884 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -519,6 +519,55 @@ def deploy_word_pin(d):
     full = (not pd and bool(re.search(r'(?i)^\W*(yes\W+)?(deploy\s+\S+\s+)?full\W*$|\bfull\s+deploy', ans))
             and not re.search(r"(?i)\b(not|no|never|don'?t|without|skip|except)\b(\W+\w+){0,3}?\W+full\b", ans))
     return {'commit': sha, 'mrs': list(dict.fromkeys(inn)), 'not': list(dict.fromkeys(out)), 'pinned': pd, 'full': full}
+
+
+_ITEM = r'(?:[\w./-]*!\d+|\bcommit [0-9a-f]{7,40})\b'
+_NOT_NAMED = re.compile(r"(?i)\b(?:not?|non|never|none|without|except\w*|exclu\w*|skip\w*|leav\w*|left|stays?|keep|hold\w*|wait\w*|minus|instead|after|before|until|unless|other|already|later)\b|n't\b")
+
+
+def _items(text):
+    """(the MRs and commits a text lists as what goes out, whether it mentions any): read left to right up to the first words that are no plain list."""
+    t = re.sub(rf'https?://\S+?/{host.MR_SEG_RX}/\d+', lambda m: pin_ref(m[0]), re.sub(r'"[^"]*"', ' ', text))
+    out, seen, repo = [], bool(re.search(f'(?i){_ITEM}', t)), ''
+    for p in re.split(r'(?i)[,;:?()\r\n&+]|\.(?=\s|$)|\b(?:and|but|plus)\b', t):
+        m = re.fullmatch(rf'(?i)(?:(?:yes|ok|go|only|just|also|with|now|please|then|for|at|of|the|mrs?|prs?|(?:deploy|ship|release)(?: [\w-]+)?)\s+)*({_ITEM}(?:\s+{_ITEM})*)'
+                         r'(?:\s+(?:to|on|into)\s+[\w-]+)?(?:\s+(?:now|please|only))*(?:\s+[-\u2013\u2014]\s.*)?', p.strip())
+        if _NOT_NAMED.search(p) or not m and re.search(f'(?i){_ITEM}', p):
+            break
+        for x in re.findall(f'(?i){_ITEM}', m[1]) if m else []:
+            repo = pin_ref(x).split('!')[0] or repo if '!' in x else repo   # 'svc!5, !6': !6 is svc's too, never any repo's
+            out.append(f"{repo}!{x.split('!')[-1]}" if '!' in x else x.lower())
+    return out, seen
+
+
+def named_mrs(rec):
+    """What a deploy yes names ('svc!5', 'commit 1a2b3c4d'): the answer's own list, else its question's, which the item and -Mrs only narrow. [] = it names nothing, or a full
+    deploy: covers all; ['unclear'] = it speaks of MRs or commits and lists none plainly: covers none. Kept on the record, read by deploy_merge.carries_unnamed."""
+    from bossy.lib.deploy_supervise import rec_answer
+    ans, q = rec_answer(rec), str(rec.get('ask') or rec.get('question') or '')
+    q = (re.findall(r'(?:[^?.]|\.(?!\s))*\?', q) or [q])[-1]   # the ask itself, not what is told around it
+    own, (mine, said), (asked, seen) = deploy_word_pin({'answer': ans}), _items(ans), _items(q)
+    if own['full']:
+        return []
+
+    def within(xs, limit):
+        return [x for x in xs if '!' in x and deploy_pin_covers({'mrs': limit}, x)]
+    mrs, given = [x for x in asked if '!' in x], [*rec_list(rec)['refs'], *(pin_ref(str(m)) for m in rec.get('mrs') or [] if m)]
+    unread = bool(own['mrs'] or said and not own['not'] and not own['commit'])   # the answer speaks of one in words that are no list
+    names = asked
+    if mine or unread:
+        names = [y for x in mine for y in ('!' in x and within(asked, [x]) or [x])]
+    elif given and mrs:
+        kept = within(mrs, given) or within(given, mrs) or mrs
+        names = kept if len(kept) < len(mrs) else asked   # a narrowed yes takes no commit along
+    elif given and not seen:
+        names = given
+    pin = str(rec.get('commit') or own['commit'] or '').lower()
+    no = _NOT_NAMED.search(ans)
+    names = [x for x in names if ('!' not in x or deploy_pin_covers({'not': [*own['not'], *deploy_word_pin({'answer': q})['not']]}, x)) and not (no and pin and x == f'commit {pin}')]
+    if pin and not (no and not rec.get('commit')):
+        names = [*names, f'commit {pin}']
+    return list(dict.fromkeys(names)) or (['unclear'] if unread or seen or given or pin else [])
 
 
 def watch_decisions(d, max_minutes):

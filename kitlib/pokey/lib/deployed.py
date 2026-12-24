@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-256 probe · L259-731 kinds · L734-1145 deployed"""
+Sections: L20-83 helpers · L86-256 probe · L259-771 kinds · L774-1185 deployed"""
 import base64, contextlib, datetime, fnmatch, json, os, re, subprocess, time
 import os.path as osp
 
@@ -488,6 +488,46 @@ def _ci_last(a, v):
         if js == 'none' and host.ci_state(_s(_g(pl, 'status'))) == 'success':
             return {'at': _run_at(pl), 'source': f"CI {_s(a.get('name'))} {_s(_g(a['d'], 'branch'))}"}
     return None
+
+
+def _ci_live(a, refs):
+    """The commit of the newest finished green deploy job over the CI runs of refs; '' = none, or one could not be read. A re-run job of an old run counts from its own finish."""
+    runs, best, cut = [], (None, ''), False
+    for ref in refs:
+        got = host.invoke('ci.runs', {'repo': a['repo'], 'ref': ref, 'per_page': 100, 'whole': True}, no_memo=True)
+        if got is None:
+            return ''
+        runs, cut = [*runs, *(r for r in _list(got) if r)], cut or len(got) == 100
+    for pl in sorted(runs, key=lambda r: _s(_g(r, 'updated_at') or _g(r, 'created_at')), reverse=True):
+        if best[0] and _g(pl, 'updated_at') and _local(pl['updated_at']) < best[0]:
+            cut = cut and len(refs) > 1   # neither it nor an older one, on this page or the next, finished later
+            break
+        jobs = host.invoke('ci.jobs', {'repo': a['repo'], 'id': _g(pl, 'id')}, no_memo=True)
+        if jobs is None or len(jobs) == 100:   # a full page: the deploy job may be on the next
+            return ''
+        st, end = host.deploy_job(_list(jobs), _s(_g(a['d'], 'job')))
+        if st == 'success' and end and (not best[0] or _local(end) > best[0]):
+            best = (_local(end), _s(_g(pl, 'sha')))
+    return '' if cut else best[1]
+
+
+def live_commit(r, d, head=''):
+    """The commit that runs on a row's target: what the target itself reports (probe, ssh, the APK stamp, command.isDeployed asked for head), else its last green deploy job
+    on the host; '' = cannot be read. Never a branch or tag tip."""
+    kd, a = deploy_kind(d), {'d': d, 'name': _s(_g(r, 'name')), 'repo': host.host_project(_s(_g(r, 'name')), raw=True)}
+    says = _s(probe({**d, 'tag': ''}, r)) if _g(d, 'probe') else _s(_g(_ssh_last(a, ''), 'commit')) if kd == 'ssh' else _s(_g(lane_apk(d), 'commit')) if kd == 'laneApk' else ''
+    if kd == 'command' and not re.match(r'^(DEPLOYED|yes|true|NOT-DEPLOYED|no|false)\b', o := _cmd(d, 'isDeployed', {'sha': head, 'repo': a['name'], 'mr': ''}), re.I):   # as _cmd_is_deployed
+        says = (re.findall(r'\b[0-9a-f]{7,40}\b', o, re.I) or [''])[0]
+    if says or not _g(d, 'job'):
+        return says
+    refs = [_s(_g(d, 'branch'))] if _g(d, 'branch') else []
+    if _g(d, 'tag'):
+        rx = '.*'.join(map(re.escape, re.split(r'\{(?:n|date)\}', _s(d['tag']))))
+        _git(_s(_g(r, 'checkout')), 'fetch', '-q', '--tags')
+        refs = [t for t in _git(_s(_g(r, 'checkout')), 'tag', '--sort=-creatordate').out.splitlines() if re.fullmatch(rx, t)]
+        if len(refs) > 20:   # param-ok: one call each; an older one may have run again
+            return ''
+    return _ci_live(a, refs)
 
 
 def _ci_running(a, v):

@@ -18,6 +18,11 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 
 1. `bossy.py deploy plan -Env <env> [-Decision <word>]`: every session's merged-not-deployed MRs for that env; `riding`
    (text: `RIDING` lines): every MR between the deploy branch and the pin (first-parent log), tracked or UNTRACKED: report the untracked.
+   With `-Decision` each start lists every commit between what runs (the target's own answer, else its last green deploy job) and
+   what ships. A yes that names MRs or commits covers only those; a commit of several MRs needs all of them named, a pick its
+   source MRs. Anything else: REFUSED with the full list: `board msg` it to the coordinator, who asks the person again with that
+   list. `cannot check`: same, or ask for all of the env. A yes that names nothing covers all (list printed, kept on its
+   record). What goes away needs a `-Gate rollback` record too. The auto word covers every merge: no list.
 2. Deploy per the org's deploy rules. A deploy branch changes only through a deploy MR:
    - `deploy merge -Repo <checkout> -To <env> -Mr -Mrs <refs> -Decision <id>` pushes `<deploy.branchPrefix, deploy/><env>`
      (one per env, reused; a repo with two rows in one env, e.g. two UIs: `-To <row branch>`, pushes
