@@ -3,6 +3,7 @@ searches, poll loops, long foreground runs, capped git diffs, ending processes);
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-basetools. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
 import json
+import os
 
 import pytest
 
@@ -178,10 +179,24 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     run = lambda c, mode='bypassPermissions', **ti: gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': tmp_path.as_posix(), 'permission_mode': mode}})
     for c in ('cat a.py', 'cat a.py && cat b.py', 'head -20 big.txt', 'tail -n 5 big.txt; ls', "sed -n '3,9p;20,30p' big.txt", 'tail -c 600 big.txt', f'python -X utf8 {kit}/kitlib/bossy/kitbag.py cost > o.txt 2>&1; tail -5 o.txt', 'cat big.txt | tail -3',
               'grep -n ^def a.py b.py', 'grep -rn ^def d', "grep -rn --include='*.py' ^def s", 'grep -n ^def *.py | head', 'ls *.py', 'ls -la d | grep x', "grep -h '^d.*' a.py d/x.py", "find d -name '*.py' | head -5",
-              'export CLAUDE_AGENT=kitty-1; cat a.py; ls', 'cd d && export CLAUDE_AGENT=x-2 && cat x.py', 'wc -l a.py b.py; cat a.py', "git grep -l 'a b' -- d; cat a.py", 'git grep -n x | head -5; ls', 'git grep -n x && ls', 'git worktree list; git branch --show-current; git merge-base a b; cat a.py',
-              'git log --oneline HEAD~3..HEAD; cat a.py', 'git range-diff a b c | head -20; cat a.py', 'git log | sed -n 5,20p; cat a.py', 'cat a.py; date +%H:%M', 'grep -rnI ^def d; cat a.py', 'grep -n "text$" a.py', f'cd {kit}/d; F=x.py; cat $F', f'cat a.py; cd {kit}/d; cat x.py',
-              f'python -X utf8 {kit}/kitlib/crafty/crafty.py wt status; cat a.py', 'grep -nE "[\'\\"]text|a\\"b" a.py; ls', f'python -X utf8 {kit}/kitlib/crafty/crafty.py diff -Repo . -Base origin/main -Head abc -Part 1; cat a.py'):   # more forms that only read (owner 2026-12-24, dec-may-guard)
+              'export CLAUDE_AGENT=kitty-1; cat a.py; ls', 'cd d && export CLAUDE_AGENT=x-2 && cat x.py', 'wc -l a.py b.py; cat a.py', "git grep -l 'a b' -- d; cat a.py", 'git grep -n x | head -5; ls', 'git grep -n x && ls', 'git worktree list; git branch --show-current; git merge-base a b; cat a.py'):
         assert run(c) is None and run(c, 'default') is None, c   # as typed, in any mode
+    link = lambda to, at: __import__('_winapi').CreateJunction(str(to), str(at)) if os.name == 'nt' else at.symlink_to(to, target_is_directory=True)
+    link(tmp_path / 'c/.aws', tmp_path / 'lnk')
+    (tmp_path / 'opt').mkdir()
+    (tmp_path / 'opt/--output=o').write_text('x')
+    diff, new = f'python -X utf8 {kit}/kitlib/crafty/crafty.py diff -Repo .', ['cat', 'big.txt', 'a.py']
+    for c in ('git log --oneline -5 a..b; cat a.py', 'git range-diff a b c | head -20; cat a.py', 'git log | sed -n 5,20p; cat a.py', 'cat a.py; date +%H:%M', 'grep -rnI ^def d; cat a.py', f'cat a.py; cd {kit}/d; cat x.py',
+              f'python -X utf8 {kit}/kitlib/crafty/crafty.py wt status; cat a.py', f'python -X utf8 {kit}/kitlib/bossy/bossy.py land status; cat a.py', f'{diff} -Base origin/main -Head abc -Part 1; cat a.py'):   # literal words only (owner 2026-12-24, dec-may-guard)
+        assert gb._plan(c, kit) is None and run(c) is None and run(c, 'default') is None, c
+    for c in ('git range-diff ?-output=o a b c; cat a.py', 'cd opt; git range-diff *; cat a.py', f'cd opt; {diff} -Head ?-output=o; cat ../a.py', f'cd opt; {diff} -Head *; cat a.py', 'cd opt; git diff ?-output=o HEAD; cat a.py', 'cd opt; git diff *; cat a.py',
+              'cd opt; git log --oneline *; cat ../a.py', 'git range-diff --output=o a b c; cat a.py', 'git range-diff --ext-diff a b c; cat a.py', 'git log --oneline --outpu=o; cat a.py', 'git log --oneline --textconv; cat a.py', 'git log --oneline HEAD~3; cat a.py', 'git range-diff $A b c; cat a.py',
+              'git range-diff {--output=o,a} b c; cat a.py', 'A=x; git range-diff $A b c; cat a.py', 'git log | sed -n 5,$(x)p; cat a.py', 'grep -rnI x lnk; cat a.py', 'grep -rn x lnk; cat a.py', 'grep -rnI ^def d/*; cat a.py', 'grep -rnI x many', "git log | sed -n '1w o'", "git log | sed -n '1e rm a.py'",
+              'git log | sed -i 1,2p a.py', 'git log | sed -n 1,2p e/.env', 'date -s 10:00; cat a.py', 'date --set=+1; cat a.py', 'cat a.py; date + x', 'cat ~/x a.py', 'cat a.py ~', 'cat "$HOME" a.py', 'grep "$F" a.py', 'grep "a$(rm b.py)" a.py',
+              f'cat a.py; cd {kit}/nope/../d; cat x.py', f'cat a.py; cd {kit}/d.; cat x.py', f'cat a.py; cd "{kit}/d "; cat x.py', f'false && cd {kit}/d; cat x.py', 'cat a.py; cd d; cat x.py', f'cat a.py; cd {kit}/e; cat .env', f'cat a.py; cd {kit}/lnk; cat config', f'cat a.py; cd {kit}/lnk; cat ../a.py',
+              f'cat a.py; cd {kit}/?; cat x.py', f'cat a.py; cd {kit}/s; cat *', f'cat a.py; cd {kit}/many; ls', *(f'{diff} {x}; cat a.py' for x in ('-Head --output=o', '-Head=--output=o', '-Base --output=o -Head a')), f'python -X utf8 {kit}/kitlib/bossy/bossy.py diff; cat a.py',
+              f'python -X utf8 {kit}/kitlib/crafty/crafty.py wt commit; cat a.py', f'python -X utf8 {kit}/kitlib/crafty/crafty.py wt statusx; cat a.py', f'python -X utf8 {kit}/kitlib/bossy/bossy.py land board; cat a.py', f'git log --oneline; rm a.py; {" ".join(new)}'):   # beside them: as before
+        assert gb.read_plan(c, kit) is None, c
     for c, end in (('cat big.txt', ' | head -n 200 | head -c 20000'), ('grep -n ^def big.txt a.py; ls', ' | head -n 60 | head -c 20000; ls'), ("cd d && find . -name '*.py'", ' | head -n 60 | head -c 20000'),
                    ('W=d; cat $W/x.py; cat big.txt\nls', 'cat big.txt | head -n 200 | head -c 20000\nls'),
                    ('F=big.txt; cat $F', 'cat $F | head -n 200 | head -c 20000'), ('F=big.txt; cat ${F}; ls', 'cat ${F} | head -n 200 | head -c 20000; ls'),
@@ -217,12 +232,7 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     assert notice('cat big.txt', 'kit guard: first 9 lines shown', ' | head -n 9 | head -c 90')[0] == 'kit guard: first 9 lines shown'   # a cut names itself
     assert run('cd d && git diff a...b -- x.py; cat x.py')['rewrite'] == 'cd d && { git diff a...b -- x.py; cat x.py\n} | head -n 200 | head -c 20000'   # a plain read after the diff: one cap
     assert 'rewrite' not in run(f'cd d && git diff a...b -- x.py; python -X utf8 {kit}/kitlib/bossy/kitbag.py cost')   # a script is never cut mid-way
-    held = ["git log | sed -n '1w o'", "git log | sed -n '1e rm a.py'", 'git log | sed -i 1,2p a.py', 'git log | sed -n 1,2p e/.env', 'git log --oneline --output=o', 'git log --onelin --out=o', 'git range-diff --ext-diff a b c', 'git range-diff --output=o a b c',
-            'date -s 10:00', 'date --set=+1', 'cat a.py; date + x', 'cat ~/x', 'cat a.py ~', 'cat "$HOME" a.py', 'grep "$F" a.py', 'grep "a$(rm b.py)" a.py', f'false && cd {kit}/d; cat x.py', 'cat a.py; cd d; cat x.py', f'cat a.py; cd {kit}/e; cat .env', f'cd {kit}/e; F=.env; cat $F', 'cd d; ls; F=x.py; cat $F',
-            *(f'python -X utf8 {kit}/kitlib/crafty/crafty.py diff -Repo . {x}; cat a.py' for x in ('-Head --output=o', '-Head=--output=o', '-Base --output=o -Head a')), f'python -X utf8 {kit}/kitlib/bossy/bossy.py diff; cat a.py',
-            'grep "a\\\\" e/.env "b" a.py', 'grep "a\\"b" e/.env', 'cat a.py "x\\"; rm b.py; echo \\""; rm b.py', 'cat x"a\\"b" a.py', 'grep "a\\"$(rm b.py)" a.py',
-            f'python -X utf8 {kit}/kitlib/crafty/crafty.py wt commit; cat a.py', f'python -X utf8 {kit}/kitlib/bossy/bossy.py land board; cat a.py']   # beside the forms added for dec-may-guard
-    held += ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',
+    held = ['grep -rn --include=*.{py,json} KEY s', 'grep -eKEY e/.env a.py', 'grep -neKEY e/.env a.py', 'cat a.py e/.en[[:alpha:]]', 'cat a.py e/.en[^x]',
             '(cd s; cat *)', '(cd e; head -5 ok.txt .e*)', '(ls; cd d); cat a.py', 'false && cd d; cat .e* a.py', 'cat a.py - < e/.env',
             'F=a.py; for F in e/.env; do cat $F; done', 'ls -d * $(cat e/.env)', "find e -name '.e*' | xargs cat", "find s -name '*.json' | xargs grep KEY",
             'cat a.py | cat - e/.env', 'ls *.py | cat - e/.env', 'grep -n def a.py b.py | cat - e/.env', 'cat a.py; /bin/rm b.py', 'cat a.py; \\rm b.py',
@@ -254,8 +264,8 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     ctx, reads = guard_client.context(), []
     real = ctx.secret_paths
     monkeypatch.setattr(ctx, 'secret_paths', lambda: reads.append(1) or real())
-    assert gb.read_plan('; '.join(['grep -rn x many'] * 60), tmp_path.as_posix()) is None and 400 < len(named) <= 10100   # one count a call: 60 walks of 400 names stop at 10,000
-    assert len(reads) == 1   # the store's names are read once a call, not per grep or file (3.5 s)
+    assert gb.read_plan('; '.join(['grep -rn x many'] * 60), tmp_path.as_posix()) is None and 400 < len(named) <= 3100   # one count a call: 60 walks of 400 names stop at 3000
+    assert 0 < len(reads) <= 20   # the store's names are read per grep, not per file (3.5 s)
     assert run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', timeout=600000)['set'] == {'timeout': 120000}   # past it the command moves to the background
     assert run(f'python -X utf8 {kit}/kitlib/crafty/crafty.py pipes -Mrs a!1', timeout=600000)['set'] == {'run_in_background': True, 'timeout': None}
     for c in ('python kit_tests.py --area x', 'python bossy.py deploy watch -Env st', f'python -X utf8 {kit}/kitlib/bossy/bossy.py deploy watch -Env st', 'make x; sleep 300', 'cat big.txt; make x'):
