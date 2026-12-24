@@ -101,7 +101,7 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     changed, trees = [], []
     live, status = str(tmp_path / 'live'), [0, ' M x.py\0']   # another checkout of the kit, its git status
     write_tree(tmp_path, {'live/x.py': 'changed before the run'})
-    monkeypatch.setattr(proc, 'git', lambda kit, *a: types.SimpleNamespace(code=status[0], out=status[1]))
+    monkeypatch.setattr(proc, 'git', lambda kit, *a: types.SimpleNamespace(code=status[0], out=status[1] if {'-z', '-uall'} <= {*a} else ''))
     monkeypatch.setattr(proc, 'git_lines', lambda kit, *a: changed if a[0] == 'diff' else ['worktree /other/tree', 'HEAD 1', f'worktree {live}'])
     ran, broken, limits = [], [], []
     left = tmp_path / 'kit-tests-rt-x'   # conftest's folder of a pytest killed at the limit
@@ -117,6 +117,10 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
             Path(m['mark']).write_text('core/test_a.py::test_new (call)\t\n', encoding='utf-8')
         if 'live' in broken:   # a child process or another session, nobody knows
             Path(live, 'x.py').write_text(name or 'check', encoding='utf-8')
+        if 'new' in broken:   # clean before the run
+            status[1] = '?? y.py\0'
+        for phase in {'(setup)', '(call)'} & {*broken}:   # of a test before the killer
+            Path(m['mark'] + '-wrote').write_text(f'core/test_b.py::test_b {phase}\t/kit/a\n', encoding='utf-8')
         if 'guard' in broken:   # without a mutant too: that excuses no kill
             Path(m['mark'] + '-wrote').write_text('core/test_a.py::test_f[x] (call)\t/kit/a\n', encoding='utf-8')
         if name in ('loops', 'exits') or (not name and 'slow' in broken):
@@ -150,6 +154,12 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     assert go([row('dead')]) == 0 and not any('note:' in x for x in said)   # dirty before, untouched during the run
     broken[:] = ['live']
     assert go([row('dead')]) == 0 and any(x.startswith('mutants: note: 1 file(s) changed') and 'another session' in x and x.endswith(': x.py') for x in said)
+    status[1], broken[:] = '', ['new']
+    assert go([row('dead')]) == 0 and any(x.startswith('mutants: note: 1 file(s) changed') and x.endswith(': y.py') for x in said)
+    broken[:] = ['(setup)']   # maybe a shared fixture's: it can fail the killer
+    assert go([row('dead')]) == 1 and 'NOT PROVEN' in said[0]
+    broken[:] = ['(call)']
+    assert go([row('dead')]) == 0 and 'KILLED' in said[0]
     status[:] = [128, '']
     assert go([row('dead')]) == 0 and any('not compared' in x for x in said)
     status[:] = [0, '']
