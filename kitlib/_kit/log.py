@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L28-188 named · L191-212 mask, redact · L215-346 log lines"""
+Sections: L28-186 named · L189-210 mask, redact · L213-344 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -28,7 +28,7 @@ ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log s
 # ---- named: a value after a secret name, whatever stands before or after the word in the name
 NAMES = r'passw(?:or)?d?|passphrase|pwd|secret|token|credential|(?:api|access|private)[-_ ]?key'
 _HINTS = ('pass', 'pw', 'secret', 'token', 'credential', 'key', 'auth')   # a text without one has no name
-_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=>?(?![=~>]))[ \t]{{0,8}}|\\{{0,3}}["'][ \t]{{0,4}},[ \t]{{0,4}}(?=\\{{0,3}}["']))|[ \t]{{1,40}})""", re.I)
+_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=(?![=~>]))[ \t]{{0,8}}|\\{{0,3}}["'][ \t]{{0,4}},[ \t]{{0,4}}(?=\\{{0,3}}["']))|[ \t]{{1,40}})""", re.I)
 _LEAD = re.compile(r'[\w-]*')   # on the text before the name, reversed
 _OPTION = re.compile(r'--?(?:[a-z][a-z-]*|[A-Z][a-z]+)?(?=[\s=]|$)')
 _SCHEME = re.compile(r'(?:(?:bearer|basic|digest|token|negotiate|apikey)[ \t]+(?=[^\s-]))?', re.I)
@@ -50,7 +50,7 @@ _SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   #
 _URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|git\+(?:ssh|https?)|socks[45]h?|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
 
-_PLAIN = re.compile(rf"""({NAMES}|pass|pw)(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?:=>|[:=](?![=:]))[ \t]{{0,8}})|[ \t]{{1,8}}(?:is[ \t]{{1,8}})?)(\\{{0,3}}["'`]?)([^\s"'`\\,;|<>()\[\]{{}}]{{6,128}})""", re.I)   # pw: X, --pass X, password X
+_PLAIN = re.compile(rf"""({NAMES}|pass|pw)(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}[:=](?![=:>])[ \t]{{0,8}})|[ \t]{{1,8}}(?:is[ \t]{{1,8}})?)(\\{{0,3}}["'`]?)([^\s"'`\\,;|<>()\[\]{{}}]{{6,128}})""", re.I)   # pw: X, --pass X, password X
 _REST = re.compile(r"""[^\s"'`\\,;|<>()\[\]{}]*""")
 
 
@@ -87,8 +87,6 @@ def _named(v):
         if not sep and (not lead.startswith('-') or _SWITCH.match(lead) or v[start:start + 1] in tuple('<>|&;)') or _OPTION.match(v, start)):
             continue
         if ',' in sep and (not lead.startswith('-') or _SWITCH.match(lead) or re.match(r"""\\{0,3}["']-""", v[start:start + 6])):   # ["--password","X"]
-            continue
-        if '=>' in sep and v[start:start + 1] not in tuple('"\'\\') and not _looks(v[start:start + 128].split(' ')[0], sep[-1:] in ' \t'):   # token => token.id; auth=>--password X: the option is judged itself
             continue
         if sep and (word.lower() != 'auth' or '=' in sep or tail.lower().startswith('orization')):
             start = _SCHEME.match(v, start).end()

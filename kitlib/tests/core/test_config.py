@@ -213,7 +213,7 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'db_password: ~', '{"newPassword":"~"}', r'{\"db_password\": \"~ b\"}', 'clientSecret: ~', 'password=[redacted] DB_PASSWORD=~', 'tool --auth ~', '_auth=~', 'API_TOKENS: ~', 'credentials=~', 'auth_check: PGPASSWORD=~', 'tool -u bob@x.com:~ x', 'tool -u bob+x:~', 'tool -u "$U":~', 'tool -u bob:/~', 'docker exec app tool -u bob:~ h', 'docker compose exec -T tool -u bob:~ h', 'tool -u bob://~ h',
                  'mysql -uroot -p/~', 'mysql -e "' + 'x' * 2100 + '" -p~', 'tool --password -~', 'tool --password ./~', 'tool --password            ~', 'x //bob:~@h/x',
                  'https://bob:p@~@h/x', 'crafty.py env set -File .env -Key COLOR -Value ~', 'crafty.py env set -Value "a ~" -Key COLOR', 'crafty.py env set -Key COLOR -v:~', 'env set -Key COLOR "-Value:~"', "env set -Key COLOR '-Value' ~", 'env set -Key COLOR -Value a\\;~',
-                 'crafty.py env set -Key COLOR -Value a ~ -File .env', r'{\"command\": \"env set -Key COLOR -Value \\\"a ~\\\"\"}', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"', 'password => ~', "'db_password' => '~'", '["--password","~"]', r'[\"--db-password\", \"~\"]', 'curl -su bob:~ h', 'curl -sSu "bob:~" h',
+                 'crafty.py env set -Key COLOR -Value a ~ -File .env', r'{\"command\": \"env set -Key COLOR -Value \\\"a ~\\\"\"}', 'PRIVATE_KEY=" ' + 'x' * 600 + ' ~"', '["--password","~"]', r'[\"--db-password\", \"~\"]', 'curl -su bob:~ h', 'curl -sSu "bob:~" h',
                  'mysql -port-~', 'curl -H "Cookie: sid=1; b=~" h', '{"Cookie":"sid=~"}', 'Set-Cookie: a=~; Path=/', 'git push x; curl -u bob:~ h', 'curl https://git.h/sort -u bob:~',
                  'pw: ~', 'pw=~', 'pass: ~', 'DB_PASS=~', 'dbPass: ~', '{"pass":"~"}', 'tool --pass ~ -x', 'tool -Pass ~', "password '~'", 'the password is ~, then', 'token ~', "login('bob', '~')", "fill('#password', '~')", "type(page, 'password', '~')",
                  "page.locator('#password').fill('~')", r'fill(\"#pw\", \"~\")', "fill('input[name=\"password\"]', '~')", 'By.id("password")).sendKeys("~")', "locator('#password').nth(0).fill('~')", 'SMTP_PASS=~==', 'Cookie: a=1; b="~"',
@@ -223,7 +223,7 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
     assert log.mask('DB_PASSWORD=x psql -h h') == 'DB_PASSWORD=[redacted] psql -h h' and log.mask({'db_pwd': v, 'auth': v}) == {'db_pwd': '[redacted]', 'auth': '[redacted]'}
     assert log.mask(['tool', '--password', v, '-x', '--no-password', 'a']) == ['tool', '--password', '[redacted]', '-x', '--no-password', 'a']
     assert log.mask({'pass': v, 'pw': 'ok', 'x': ['--pass', v]}) == {'pass': '[redacted]', 'pw': 'ok', 'x': ['--pass', '[redacted]']}
-    assert not [x for x in ('password=>madeup', "'token'=>madeup", 'password' + ' ' * 9 + '=>madeup', 'password\n=>madeup', 'password=>=madeup', 'password=>~madeup', 'password\n=>"a"madeup', "token \n=>'a'madeup", 'auth=>--password madeup', 'client_secret=>--password madeup',
+    assert not [x for x in ('password=>madeup', "'token'=>madeup", 'password' + ' ' * 9 + '=>madeup', 'password\n=>madeup', 'password=>=madeup', 'password=>~madeup', 'password\n=>"a"madeup', "token \n=>'a'madeup", 'auth=>--password madeup', 'client_secret=>--password madeup', "rg 'password => ' a; DB_PASSWORD='madeup' x", "curl -u 'bob:madeup' h | rg 'auth=>' a",
                          "curl -H Cookie:a=1 -u 'bob:madeup' h", "Cookie: a=1; client_secret='madeup'", "Cookie: a=1 mysql -p'madeup'", 'Cookie: a=1; passphrase="madeup"}', "login('bob', 'b1 client_secret=\"madeup\"')", 'Cookie: a="madeup", b="madeup"') if 'madeup' in log.mask(x)]   # a plain word too
     assert log.mask('{"Cookie":"sid=abc==","Host":"h1"}') == '{"Cookie":"[redacted]","Host":"h1"}'
     for each in (log.mask, log.redact):   # log lines, kept evidence
@@ -254,7 +254,7 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'pass: 12 tests', 'pass=12', 'pass: test_login2', 'first pass=abcdef', 'bypass=Zq7made', 'pass T-1234', 'U21 PASS CheckoutPage.test2', 'unit PASS @7d3ff5bA', 'J6-label-token T5-one-Two', 'PASS kitlib/tests/test_a2.py', 'password reset page', 'the token budget is 1200', 'token 7d3ff5bdd0aa11bb', 'pass=$(cat f)', 'pw: getPass1(x)', 'password Login2.tsx',
                  "fill('#user', 'bob')", "login('bob', '/home2')", "login('bob', 'step 2')","type(page, 'name', 'bob')", "locator('#password').click()",
                  'With the env set, run docker compose -f x.yml up and check the page', 'env set in .env, then pytest -k smoke passes', 'crafty env files: use cp -f a b, then the rest',
-                 'tokens.filter(token => token.length > 3).join()', 'const f = token => fetch(url)', 'apiKey => apiKey.trim()', 'tool --show-token build-12ab', 'tool --skip-pass run-2b', 'pass=2026-12-24T10:00', 'pass=10:22pm', 'pass=1.2.3-beta'):
+                 'tool --show-token build-12ab', 'tool --skip-pass run-2b', 'pass=2026-12-24T10:00', 'pass=10:22pm', 'pass=1.2.3-beta'):
         assert log.mask(same) == same
 
 
