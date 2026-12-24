@@ -84,7 +84,7 @@ def test_sweep_asks_side_by_side_and_looks_again(tmp_path, monkeypatch):
 @pytest.mark.real
 @pytest.mark.parametrize('change, want', [('held', 'held by a board agent'), ('dirty', 'uncommitted files'), ('sized', 'uncommitted files'), ('moved', 'on no remote branch'),
                                           ('unfetched', 'git fetch failed')])
-def test_sweep_keeps_a_worktree_that_changed_since_its_first_look(tmp_path, monkeypatch, change, want):
+def test_sweep_keeps_a_worktree_that_changed_since_its_first_look(kit_env, tmp_path, monkeypatch, change, want):
     """kit_sweep, real run: an agent claims, writes in or commits to a worktree after its first look, or the host no longer answers: it stays."""
     from crafty.lib import wt as W
     host, repo, wt, snaps, removed, fetches = tmp_path / 'host.git', tmp_path / 'a', tmp_path / 'wt' / 'w-a', [], [], []

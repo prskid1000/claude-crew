@@ -112,7 +112,7 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
         os.makedirs(tmp_path / 'rt', exist_ok=True)
         if name not in ('', 'child'):
             Path(m['mark']).write_text('core/test_a.py::test_new (call)\t\n', encoding='utf-8')
-        if (name and 'guard' in broken) or 'both' in broken:
+        if name and 'guard' in broken:
             Path(m['mark'] + '-wrote').write_text('core/test_a.py::test_f[x] (call)\t/kit/a\n', encoding='utf-8')
         if name in ('loops', 'exits') or (not name and 'slow' in broken):
             left.mkdir(exist_ok=True)
@@ -140,9 +140,7 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(kt, tmp_p
     trees[:] = ['moved', 't']
     assert go([row('dead')]) == 1 and any('TREE-MOVED' in x for x in said)
     broken.append('guard')   # the write guard failed the killer, no test noticed
-    assert go([row('dead')]) == 1 and 'NOT PROVEN' in said[0]
-    broken.append('both')   # the test writes there without the mutant too
-    assert go([row('dead')]) == 0 and 'KILLED' in said[0]
+    assert go([row('dead')]) == 1 and 'NOT PROVEN' in said[0] and '/kit/a' in said[0]
     broken[:] = ['red']
     assert go([row('dead')]) == go([row('loops')]) == 1 and 'fails without a mutant too' in said[-1]   # a red test's kill proves nothing
     broken.append('slow')
