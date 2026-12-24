@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-462 status roles"""
+Sections: L16-469 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -308,8 +308,15 @@ def in_test_write(id, raw, status, proof, scope, say=True):
         mine = list(dict.fromkeys(mr_keys(mrs or [])))
         listed = mr_keys([m for r in recs for m in (r.get('mrs') or [])])
         miss = [m for m in mine if m not in listed]
+        if miss:   # not in a record: the live probe decides; a closed, never merged MR ships nothing
+            from pokey.lib.deployed import deployed_rows
+            st = {}
+            for r in deployed_rows(miss, _s(recs[-1].get('target'))):
+                st.setdefault(_s(r.get('mr')).lower(), []).append('CLOSED' if r.get('state') == 'NOT-MERGED' and r.get('detail') == 'closed' else r.get('state'))
+            if len(miss) < len(mine) or any('DEPLOYED' in v for v in st.values()):   # one merged MR is live
+                miss = [m for m in miss if not st.get(m) or not set(st[m]) <= {'DEPLOYED', 'CLOSED'}]
         if miss:
-            raise RuntimeError(f"tracker: {id} not set: no deploy record of '{p}' lists its MR(s) {', '.join(miss)}: deploy record -Env <target> -Mrs ... first")
+            raise RuntimeError(f"tracker: {id} not set: no deploy record of '{p}' lists its MR(s) {', '.join(miss)} and no probe finds them live there: deploy record -Env <target> -Mrs ... first")
     return 'inTest'
 
 

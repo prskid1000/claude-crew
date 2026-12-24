@@ -187,6 +187,78 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     assert [b['mr'] for b in p['mrs']] == ['w!5'] and o.err.count('deploy plan: w!13 merged into f/x, not on main: no deploy ask') == 1
 
 
+def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys):
+    """deploy intest, no kit record: links, the parent's merged MRs or a named commit prove a task live; each one that stays says why."""
+    from _kit import config, jsonio, tracker
+    from bossy.lib import deploy_intest as di
+    P, L = 'promoted', 'see https://git.example.com/grp/w/-/merge_requests/'
+    desc = {'A': L + '10 replaces w!11', 'A1': 'w!11', 'A3': L + '10', 'B': 'w!20 and w!21', 'C': 'w!30', 'D': 'w!10', 'E': 'w!10', 'F': 'w!41', 'G': 'w!10', 'H': 'w!11', 'R': 'w!10'}
+    parent = {'A1': 'A', 'A2': 'A', 'A3': 'A', 'A4': 'A', 'B1': 'B', 'N1': 'N', 'E1': 'E', 'R1': 'R', 'G1': 'G'}
+    st = {**dict.fromkeys(['A', 'B', 'C', 'D', 'F', 'G', 'H', 'E', 'N', 'K', 'K2', 'T', 'R', *parent], P), 'R1': 'in review', 'G1': 'blocked', 'E': 'closed', 'B': 'in progress', 'N': 'closed'}
+    notes = {'A': [('2026-12-20T09:00:00', 'Not built: part 2.'), ('2026-12-23T09:00:00', 'Docs done. A4 cases still open, so wait.')],   # the first is older than the merge
+             'E1': [('2026-12-01T09:00:00', 'Investigation: not fixed yet, no cause')], 'D': [('2026-12-24T09:00:00', 'w!10 is not done')],
+             'K': [('2026-12-24T09:00:00', 'No new code: already fixed on main by abcdef1234 (T9): x')], 'K2': [('2026-12-24T09:00:00', 'already fixed on main by abcdef9999.')]}
+    subs = lambda i: [{'id': k, 'status': st[k]} for k, p in parent.items() if p == i]
+    state = {'w!11': ('NOT-MERGED', 'closed'), 'w!20': ('DEPLOYED', ''), 'w!21': ('NOT-DEPLOYED', 'not on stage yet'), 'w!30': ('NOT-MERGED', 'opened'), 'w!41': ('DEPLOYED', '')}
+    asked, sets = [], []
+
+    class _Child:
+        def __init__(self, skill, args):
+            asked.append(args[2])
+            self.err, self.out = [], [json.dumps({'mr': m, 'state': s, 'detail': d, 'target': 'stage', **({} if s == 'NOT-MERGED' else {'mergedAt': '2026-12-22T10:00:00+00:00', 'source': 'f/T-ZZ-x' if m == 'w!41' else 'f/x'})})
+                                      for m in args[2].split(',') for s, d in [state.get(m, ('DEPLOYED', ''))]]
+
+        def wait(self, cap):
+            return True
+    monkeypatch.setattr(di, 'Child', _Child)
+    monkeypatch.setattr(config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage', 'branch': 'stage'}]}])
+    monkeypatch.setattr(di.host, 'invoke', lambda *a, **k: {})
+    monkeypatch.setattr(di.util, 'task_tag_rx', lambda: r'T-(?P<id>\w+?)-')
+    mr_of_sha = di._mr_of_sha
+    monkeypatch.setattr(di, '_mr_of_sha', lambda s: 'w!10' if s == 'abcdef1234' else '')
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st[i], 'parent': parent.get(i), 'description': desc.get(i, ''), 'subtasks': subs(i)})
+    monkeypatch.setattr(tracker, 'get_comments', lambda i: 1 / 0 if i == 'T' else [{'date': d, 'text': t} for d, t in notes.get(i, [])])
+    monkeypatch.setattr(tracker, 'get_tasks', lambda l='', s='', mine=None, everywhere=False: [{'id': k, 'name': 'x'} for k in st if st[k] == P] if everywhere else [])
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append(i) or st.__setitem__(i, 'in test') or 'ok')
+    di.mark_in_test()   # the sweep: the whole tracker's promoted tasks, subtasks too
+    o = capsys.readouterr().out
+    assert {x.split()[1] for x in o.splitlines() if x.startswith('MARK ')} == {'A1', 'A2', 'A3', 'K'} and len(asked) == 1, o   # one probe: the parents' MRs are in it
+    for ln in ('MARK  A1  would set in test (by its parent A: w!10 on stage)', 'MARK  K  would set in test (already fixed by abcdef1234: w!10 on stage)',
+               'KEPT  A4  live (by its parent A: w!10 on stage) but a comment on its parent A of 2026-12-23 says: "A4 cases still open',
+               'KEPT  A  live (w!10 on stage) but a comment of 2026-12-23' , 'KEPT  D  live (w!10 on stage) but a comment of 2026-12-24 says: "w!10 is not done"',
+               'KEPT  E1  live (by its parent E: w!10 on stage) but a comment of 2026-12-01 says: "Investigation: not fixed yet', 'WAIT  B1  by its parent B: w!21 not live on: any test env',
+               'WAIT  C  w!30 not live on', 'WAIT  F  no proof: w!41 on stage, MR(s) of another task', 'WAIT  H  no merged MR: w!11 closed', 'SKIP  N1  no MRs found: none tagged',
+               'none on its parent N', 'SKIP  K2  no MRs found: no checkout or MR holds commit abcdef9999', 'SKIP  T  not checked: ',
+               "KEPT  R  would keep it: not set to inTest: it follows its 1 open subtask(s); live: w!10 on stage; not in test: R1 'in review': a person decides",
+               "KEPT  G  it follows its open subtask(s); live: w!10 on stage; not in test: G1 'blocked'"):
+        assert ln in o, (ln, o)
+    jsonio.update_tracking(lambda t: t['tasks'].update({'Z': {'task': 'Z', 'mrs': ['w!10'], 'done': True, 'doneAt': '2099-01-01T00:00:00Z'}}))
+    st['Z'] = 'closed'
+    di.mark_in_test()   # the next run: the promoted ones again and before the kit's own done task, whatever the last page did
+    o = capsys.readouterr().out
+    assert 'MARK  A1' in o and o.index('SKIP  K2') < o.index('SKIP  Z')
+    # a tracked task: a closed duplicate beside a live MR never holds it, a hold on its record does; the parent follows subtasks moved in this run
+    jsonio.update_tracking(lambda t: t['tasks'].update({'C': {'task': 'C', 'mrs': ['w!11', 'w!10']}, 'D': {'task': 'D', 'mrs': ['w!10'], 'holdPromotion': 'part 2'}}))
+    notes.update(A=[], D=[])
+    di.mark_in_test(apply=True, task=['A', 'C', 'D'])
+    o = capsys.readouterr().out
+    assert sets == ['A1', 'A2', 'A3', 'A4', 'A', 'C'], o
+    assert 'KEPT  D  promotion held: part 2' in o
+    # the merged MRs tagged with the exact id; a list that was not read is no 'none'. A commit: the oldest merge above it that names an MR
+    facts, rows = di._Facts({}, P), [{'iid': 1, 'title': 'T-ab: x'}, {'iid': 2, 'source_branch': 'f/T-abc'}]
+    facts.conf = type('C', (), {'tracker_tag': 'T-', 'tracker_repos': ['w']})
+    monkeypatch.setattr(di.host, 'invoke', lambda *a, **k: rows)
+    assert facts._listed('ab') == ['w!1']
+    rows = None
+    with pytest.raises(RuntimeError, match='the merged MRs of ab in w were not read'):
+        facts._listed('ab')
+    monkeypatch.setattr(config, 'repos', lambda kit=None: [{'name': 'gone', 'checkout': '/no/dir'}, {'name': 'w', 'checkout': str(kit_env)}])
+    log = {'-1': 'fix: x\x1f\x1e', '--merges': 'Merge main\x1f\x1eMerge f\x1fSee merge request grp/w!9\x1e'}
+    monkeypatch.setattr(di.util, 'git', lambda *a, cwd=None: ExeResult(0 if a[0] == 'log' or a[2].startswith('abc') else 1, log.get(a[2], ''), ''))
+    monkeypatch.setattr('_kit.host.host_type', lambda *a, **k: 'gitlab')
+    assert (mr_of_sha('abcdef1234'), mr_of_sha('fffffff')) == ('w!9', '')
+
+
 def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):
     """READY auto-word targets lagging past deploy.autoDueMinutes: ACT; an ask target never; production only under its own key; a hold or a person-deployed row: none."""
     import json

@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-635 reads · L638-1244 writes · L1247-1357 prior ·
-  L1360-1369 moved
+Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-638 reads · L641-1247 writes · L1250-1360 prior ·
+  L1363-1372 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -516,13 +516,16 @@ def _plain_markers(v):
         v['description'], v['descriptionRaw'] = pl, raw
 
 
-def get_tasks(list_id='', status='', mine=None):
+def get_tasks(list_id='', status='', mine=None, everywhere=False):
     """Get-TrackerTasks: rows of a list in a status (every name of the role in the scope); no list: every trackerLists container.
-    mine: kept for callers; the mine-only selection is select_mine()."""
+    mine: kept for callers; the mine-only selection is select_mine(). everywhere: the whole tracker, subtasks included ([] where a list is a
+    repo or a command: the lists name them)."""
     _ensure()
-    if not list_id:
+    if everywhere and TYPE in ('github', 'gitlab', 'command'):
+        return []
+    if not list_id and not everywhere:
         list_id = tracker_repo() if TYPE in ('github', 'gitlab') else str(setting('tracker.list', ''))
-    if not list_id:
+    if not list_id and not everywhere:
         tl_all = list(dict.fromkeys(x for x in (value('trackerLists', []) or []) if x))
         if tl_all:
             seen, err, ok, out = set(), None, 0, []
@@ -545,7 +548,7 @@ def get_tasks(list_id='', status='', mine=None):
     seen, err, ok, out = set(), None, 0, []
     for n in names:
         try:
-            for t in tr_a('list', {'list': list_id, 'status': n, 'logical': status}) or []:
+            for t in tr_a('list', {'list': list_id, 'status': n, 'logical': status, **({'everywhere': True} if everywhere else {})}) or []:
                 tk = str(t.get('id')) if t and t.get('id') else uuid.uuid4().hex
                 if t and tk not in seen:
                     seen.add(tk)

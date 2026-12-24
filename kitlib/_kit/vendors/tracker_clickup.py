@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-151 helpers · L154-471 tracker
+Sections: L18-151 helpers · L154-479 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -363,7 +363,15 @@ def image(a, v=''):
 
 
 def list_(a, v=''):
-    """List ClickUp tasks in list a['list'] matching target status."""
+    """List ClickUp tasks in list a['list'] matching target status; everywhere: of the whole workspace, subtasks too."""
+    if a.get('everywhere'):
+        out, pg, ws = [], 0, workspace('list')
+        while True:
+            arr = (rest('GET', f"{API}/team/{ws}/task?subtasks=true&statuses%5B%5D={quote(str(a.get('status')))}&page={pg}", None, 'list') or {}).get('tasks') or []
+            out += [T.tr_row(str(t['id']), str(t.get('name') or ''), a.get('status'), [T.tr_who(u.get('id'), u.get('username')) for u in t.get('assignees') or []]) for t in arr if t.get('id')]
+            if len(arr) < 100:
+                return out
+            pg += 1
     if not a.get('list'):
         raise RuntimeError('tracker list needs -List <id> (or tracker.list / trackerLists in kit.local.json)')
     out = []

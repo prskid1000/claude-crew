@@ -1,11 +1,14 @@
 """deploy_intest: bossy.py deploy intest (lib/deploy_intest.py): promoted tasks whose MRs are live on a test env -> inTest.
 Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14] (-Env: + MRs that reached the env branches, deploy_compare.py;
- the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
+ the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names). Proof: the MRs of the kit record, else those tagged
+ with the task's id or linked in its description and comments; a subtask without a merged one: every merged MR of its parent; else the MRs
+ that brought the commits an 'already fixed by <sha>' comment names. No proof, or a comment that says not done: it stays, one line says why.
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-460 intest"""
+Sections: L19-633 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
+from concurrent.futures import ThreadPoolExecutor
 
 from _kit import clock, config, host, jsonio, log, params, paths, tracker
 from _kit.config import uniq as _uniq
@@ -31,6 +34,106 @@ def track_blocker(task_id, trk=None, status='', opn=()):
 
 
 KEPT_SCOPE, KEPT_SUBS, HELD = 'kept (its scope has no inTest status)', 'kept (follows its subtasks)', 'held (onHold)'
+KEPT_WORD = 'kept (a record or comment says it is not done)'
+LINK_RX = r'(?!\d+/merge_requests/)(?P<r>[\w.-]+)(?:!|/(?:-/)?merge_requests/|/pulls?/)(?P<n>\d+)'
+HOLD_RX = r'(?i)\bnot (?:yet )?(?:fixed|done|built|implemented|finished|complete|completed|promoted)\b|\bstill open\b|\bon hold\b|\bdo not (?:move|promote)\b'
+FIXED_RX = r'(?i)\balready fixed\b[^\n]*?\bby (?:commits? )?(?P<s>[0-9a-f]{7,40}\b(?:(?:, and |, | and )[0-9a-f]{7,40}\b)*)'
+
+
+class _Facts:
+    """What the tracker and the host say about tasks, read 6 at a time and once per run; a failed read stays as its exception."""
+    def __init__(self, track, role):
+        self.track, self.role, self.got, self.conf = track, role, {}, config.conf()
+
+    def rec(self, i):
+        return [m for m in _ls((self.track.get(i) or {}).get('mrs')) if m]
+
+    def read(self, kind, ids):
+        ids = [i for i in _uniq(ids) if i and (kind, i) not in self.got]
+
+        def one(i):
+            try:
+                return {'view': tracker.get_task, 'notes': tracker.get_comments, 'listed': self._listed}[kind](i)
+            except Exception as e:
+                return e
+        with ThreadPoolExecutor(max_workers=6) as pool:
+            self.got.update(zip([(kind, i) for i in ids], pool.map(one, ids)))
+
+    def get(self, kind, i):
+        self.read(kind, [i])
+        v = self.got[(kind, i)]
+        if isinstance(v, Exception):
+            raise v
+        return v
+
+    def load(self, ids):
+        """The views of ids; for the promoted ones also what proves or holds them, their parents' too."""
+        self.read('view', ids)
+        up = [(i, str(v.get('parent') or '')) for i in ids for v in [self.got[('view', i)]]
+              if isinstance(v, dict) and tracker.status_is(str(v.get('status') or ''), self.role, str(v.get('list') or ''))]
+        self.read('view', [p for _, p in up])
+        self.read('notes', [x for ip in up for x in ip])
+        self.read('listed', [x for ip in up if not self.rec(ip[0]) for x in ip])
+
+    def _listed(self, i):
+        """The merged MRs tagged with the task's id in title or branch."""
+        out, tag = [], f'{self.conf.tracker_tag}{i}'
+        for r in _ls(self.conf.tracker_repos):
+            rows = host.invoke('mr.list', {'repo': host.host_project(r, raw=True), 'search': tag, 'state': 'merged', 'per_page': 100})
+            if rows is None or len(_ls(rows)) >= 100:
+                raise RuntimeError(f'the merged MRs of {i} in {r} were not read' if rows is None else f'{r} has 100 or more merged MRs of {i}: the list is cut')
+            out += [f"{r}!{m['iid']}" for m in _ls(rows) if m.get('iid') and re.search(re.escape(tag) + r'(?![0-9a-z])', f"{m.get('title')} {m.get('source_branch')}", re.I)]
+        return _uniq(out)
+
+    def linked(self, i):
+        """The MRs of known repos its description and comments name."""
+        txt = '\n'.join([str((self.get('view', i) or {}).get('description') or '')] + [str(c.get('text') or '') for c in self.get('notes', i) or []])
+        return _uniq([_c(f"{m['r']}!{m['n']}") for m in re.finditer(LINK_RX, txt) if config.repo_row(m['r'])])
+
+    def parent_mrs(self, p):
+        return _uniq([_c(m) for m in self.rec(p) + self.get('listed', p) + self.linked(p)])
+
+    def family(self, info):
+        """The task, its parent, its subtasks and the parent's: an MR tagged for another task proves nothing here."""
+        p = str(info.get('parent') or '')
+        rows = _ls(info.get('subtasks')) + (_ls((self.get('view', p) or {}).get('subtasks')) if p else [])
+        return {str(info.get('id') or ''), p} | {str(s.get('id') or '') for s in rows if isinstance(s, dict)}
+
+    def fixed_by(self, i):
+        """'already fixed by <sha>' in the newest comment that says so -> (shas, the MRs that brought them, the shas no MR is found for)."""
+        said = [m['s'] for c in reversed(self.get('notes', i) or []) for m in [re.search(FIXED_RX, str(c.get('text') or ''))] if m]
+        got = {s: _mr_of_sha(s) for s in (re.findall(r'[0-9a-f]{7,40}', said[0]) if said else [])}
+        return list(got), _uniq([m for m in got.values() if m]), [s for s in got if not got[s]]
+
+    def hold(self, info, since, via):
+        """The comment that says it is not done; '' when none does. A comment older than `since` (the last merge of the MRs that
+        prove it) is outdated, except its own one when only the parent's MRs prove it (via)."""
+        i, p = str(info.get('id') or ''), str(info.get('parent') or '')
+        for t in [i] + ([p] if p else []):
+            for c in reversed(self.get('notes', t) or []):
+                d = str(c.get('date') or '')
+                at = util.parse_at(d + 'Z' if re.fullmatch(r'[\d-]+T[\d:]+', d) else d)   # tracker.tr_date: UTC without a zone
+                if at and since and at < since and not (via and t == i):
+                    continue
+                for s in re.split(r'(?<=[.;!?])\s+|\n+', str(c.get('text') or '')):
+                    if re.search(HOLD_RX, s) and (t == i or i in s):
+                        return f"""a comment{'' if t == i else ' on its parent ' + p} of {d[:10]} says: "{s.strip()[:120]}\""""
+        return ''
+
+
+def _mr_of_sha(sha):
+    """The first MR whose merge brought commit sha, from the local checkouts ('' = none): that MR live = the commit live."""
+    from bossy.lib.deploy_compare import _msg_mr
+    for r in config.repos():
+        co = str(r.get('checkout') or '')
+        if not co or not osp.isdir(co) or util.git('cat-file', '-e', sha + '^{commit}', cwd=co).code:
+            continue
+        for a in (['-1', sha], ['--merges', '--ancestry-path', '--reverse', '--remotes=origin', '^' + sha]):
+            for x in util.git('log', '--format=%s%x1f%b%x1e', *a, cwd=co).out.split('\x1e'):
+                s, _, b = x.strip().partition('\x1f')
+                if n := _msg_mr({'subject': s, 'body': b}):
+                    return f"{r['name']}!{n}"
+    return ''
 
 
 def keep_why(info):
@@ -127,13 +230,15 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     n_kit, n_list = len(cand), 0
     src_role = next((r for r in ('promoted', 'review', 'inProgress') if not tracker.status_off(r)), 'promoted')
     lists = [] if (scoped or task) else _uniq([x for x in _ls(config.value('trackerLists', []))])
-    for l in lists:
+    named = set()   # the promoted tasks the tracker names now
+    for l in ([] if scoped or task else ['']) + lists:   # '': the whole tracker with its subtasks (a list query leaves them out)
         try:
-            arr = tracker.get_tasks(l, src_role) or []
+            arr = (tracker.get_tasks(l, src_role) if l else tracker.get_tasks('', src_role, everywhere=True)) or []
         except Exception as e:
-            print(f'WARNING: mark-in-test: list {l} lookup failed: {e}', file=sys.stderr)
+            print(f"WARNING: mark-in-test: {f'list {l}' if l else 'whole tracker'} lookup failed: {e}", file=sys.stderr)
             arr = []
         for t in arr:
+            named.add(t.get('id'))
             if t.get('id') not in cand:
                 cand[t['id']] = {'mrs': [], 'name': t.get('name') or ''}
                 n_list += 1
@@ -159,7 +264,8 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         cur = {'scope': scope, 'startedAt': paths.kit_stamp(), 'page': 0, 'done': [], 'left': first + rest}
     cur['page'] = int(cur.get('page') or 0) + 1
     cur_done = set(x for x in _ls(cur.get('done')))
-    order = _uniq([k for k in first + _ls(cur.get('left')) + list(cand) if k in cand and k not in cur_done])
+    now_up = sorted([k for k in cand if k in named], key=lambda k: k in cur_done)   # promoted now: first in every run, a page of the sweep never hides one
+    order = _uniq([k for k in first if k not in cur_done] + now_up + [k for k in _ls(cur.get('left')) + list(cand) if k in cand and k not in cur_done])
     first = [k for k in first if k not in cur_done]
     cand = {k: cand[k] for k in order}
     product_targets, repos = _ls(config.value('productTargets', [])), config.repos()
@@ -179,7 +285,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     def add(outcome, detail):
         tally.setdefault(outcome, []).append(detail)
 
-    n_it, chk, unpr, queue = 0, [], [], list(cand)
+    n_it, chk, unpr, queue, facts = 0, [], [], list(cand), _Facts(track, src_role)
     for id_ in queue:
         n_it += 1
         if budget_sec and id_ not in first and n_it > len(first) + 1 and time.time() - t0 > 0.6 * budget_sec:
@@ -188,8 +294,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             continue
         prog(f'task {n_it}/{len(cand)} {id_}')
         chk.append(id_)
+        if ('view', id_) not in facts.got:
+            facts.load(queue[n_it - 1:n_it + 17])
         try:
-            info = tracker.get_task(id_)
+            info = facts.get('view', id_)
         except Exception as e:
             if jsonio.remove_gone_task(id_, e):
                 gone.append(id_)
@@ -204,7 +312,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             out(f'SKIP  {id_}  the tracker returned nothing')
             continue
         st = str(info.get('status') or '')
-        for s in (_ls(info.get('subtasks')) if id_ in task else []):   # a named parent: its subtasks move it, in this same probe
+        for s in (_ls(info.get('subtasks')) if id_ in task or id_ in mapped else []):   # a named parent: its subtasks move it, in this same probe
             sid = str(s.get('id') or '') if isinstance(s, dict) else ''
             if sid and sid not in cand and tracker.status_is(str(s.get('status') or ''), [src_role, 'failedTesting']):
                 cand[sid] = {'mrs': _ls((track.get(sid) or {}).get('mrs')), 'name': str(s.get('name') or '')}
@@ -235,80 +343,110 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         name = info.get('name') or cand[id_]['name'] or ''
         short = name[:70]
         mrs = fix or [m for m in cand[id_]['mrs'] if m]
-        conf = config.conf()
-        if not mrs and conf.tracker_repos:
-            tag = f'{conf.tracker_tag}{id_}'
-            for r in _ls(conf.tracker_repos):
-                for m in _ls(host.invoke('mr.list', {'repo': host.host_project(r, raw=True), 'search': tag, 'state': 'merged', 'per_page': 20})):
-                    if m.get('iid') and re.search(re.escape(tag), f"{m.get('title')} {m.get('source_branch')}", re.I):
-                        mrs.append(f"{r}!{m['iid']}")
-            mrs = _uniq(mrs)
+        if not fix and not held and (track.get(id_) or {}).get('holdPromotion'):
+            add(KEPT_WORD, id_)
+            out(f"KEPT  {id_}  promotion held: {track[id_]['holdPromotion']} (bossy.py track show {id_}) | {short}")
+            continue
+        kept, via, shas, lost = bool(mrs), '', [], []   # kept: the kit record names its MRs
+        par = str(info.get('parent') or '') if not fix and not held else ''
+        try:
+            if not mrs:
+                mrs = _uniq([_c(m) for m in facts.get('listed', id_) + ([] if held else facts.linked(id_))])
+            if not kept and not held:
+                shas, by, lost = facts.fixed_by(id_) if not facts.get('listed', id_) else ([], [], [])
+                if shas:
+                    mrs = [] if lost else by
+            if not mrs and par and not shas and (mrs := facts.parent_mrs(par)):
+                via = par
+        except Exception as e:
+            add('unreadable', f'{id_}: {e}')
+            out(f'SKIP  {id_}  not checked: {e} | {short}')
+            continue
         if not mrs and not opn and held:
             add(HELD, id_)
             out(f"HELD  {id_}  status '{st}': no MRs and no open subtask to prove it live | {short}")
             continue
         if not mrs and not opn:
             add('no MRs found', id_)
-            out(f'SKIP  {id_}  no MRs found | {short}')
+            why = f"no checkout or MR holds commit {', '.join(lost)} of its comment" if lost else f"none tagged with its id or linked in its description or comments{f', none on its parent {par}' if par else ''}"
+            out(f'SKIP  {id_}  no MRs found: {why} | {short}')
             continue
-        ready.append({'id': id_, 'short': short, 'mrs': mrs, 'fix': bool(fix), 'subs': len(opn), 'info': info})
+        ready.append({'id': id_, 'short': short, 'mrs': mrs, 'fix': bool(fix), 'subs': len(opn), 'info': info, 'par': par, 'via': via, 'shas': shas, 'kept': kept, 'held': held})
     # ONE deployed probe for every task's MRs; rounds re-probe what its -TimeoutSec left
     rows_of, why_of, rnd = {}, {}, 0
     probe_end = time.time() + intest_probe_sec(budget_sec, timeout_sec, t0)
-    todo = _uniq([_c(m) for rd in ready for m in rd['mrs']])
-    while todo:
-        prog(f'probe round {rnd + 1}: {len(todo)} MR(s)')
-        rnd += 1
-        cap = int(max(5.0, min(timeout_sec * 1.5 + 5.0, probe_end - time.time())))
-        ch = Child('pokey', ['deployed', '-Mrs', ','.join(todo), '-Lines', '-Exclude', no_test_rx(intest=True), '-TimeoutSec', timeout_sec])
-        t1 = time.time()
-        fin = ch.wait(cap)
-        params.add_elapsed('deploy.deployedTimeoutSec', time.time() - t1, failed=not fin)
-        got, skip, last_mr = {}, {}, None
-        for x in _rows(ch.out):
-            if not x.get('mr'):
+
+    def probe(todo):
+        nonlocal rnd
+        while todo:
+            prog(f'probe round {rnd + 1}: {len(todo)} MR(s)')
+            rnd += 1
+            cap = int(max(5.0, min(timeout_sec * 1.5 + 5.0, probe_end - time.time())))
+            ch = Child('pokey', ['deployed', '-Mrs', ','.join(todo), '-Lines', '-Exclude', no_test_rx(intest=True), '-TimeoutSec', timeout_sec])
+            t1 = time.time()
+            fin = ch.wait(cap)
+            params.add_elapsed('deploy.deployedTimeoutSec', time.time() - t1, failed=not fin)
+            got, skip, last_mr = {}, {}, None
+            for x in _rows(ch.out):
+                if not x.get('mr'):
+                    continue
+                k = _c(x['mr'])
+                if x.get('state') == 'UNKNOWN' and str(x.get('detail') or '').startswith('not checked:'):
+                    skip[k] = 1
+                    continue
+                got.setdefault(k, []).append(x)
+                last_mr = k
+            if not fin and last_mr:
+                got.pop(last_mr, None)
+            rows_of.update(got)
+            if fin:
+                for k in todo:
+                    if k not in got and k not in skip:
+                        rows_of[k] = []
+            done = len([k for k in todo if k in rows_of])
+            todo = [k for k in todo if k not in rows_of]
+            if todo and not done:
+                err = next((l for l in ''.join(ch.err).splitlines() if l.strip()), '')
+                for k in todo:
+                    why_of[k] = (f'{k} deployed check timed out after {cap} s (deploy.deployedTimeoutSec, round {rnd})' if not fin
+                                 else f"{k} not checked: round {rnd} checked none of {len(todo)} MR(s){f' ({err})' if err else ''}")
+                break
+            if todo and time.time() > probe_end:
+                for k in todo:
+                    why_of[k] = f'{k} not checked: the probe used its {int(probe_end - t0)} s budget in {rnd} round(s); run deploy intest again'
+                break
+
+    def closed(m):   # closed, never merged: no part of what ships
+        return any(r.get('state') == 'NOT-MERGED' and str(r.get('detail')) == 'closed' for r in rows_of.get(_c(m)) or [])
+
+    probe(_uniq([_c(m) for rd in ready for m in rd['mrs']]))
+    for rd in ready:   # a subtask whose own MRs were all closed: a combined MR of its parent replaced them
+        if rd['par'] and not rd['via'] and rd['mrs'] and all(closed(m) for m in rd['mrs']):
+            try:
+                up = [m for m in facts.parent_mrs(rd['par']) if m not in [_c(x) for x in rd['mrs']]]
+            except Exception as e:
+                rd['fail'] = f"the MRs of its parent {rd['par']} were not read: {e}"
                 continue
-            k = _c(x['mr'])
-            if x.get('state') == 'UNKNOWN' and str(x.get('detail') or '').startswith('not checked:'):
-                skip[k] = 1
-                continue
-            got.setdefault(k, []).append(x)
-            last_mr = k
-        if not fin and last_mr:
-            got.pop(last_mr, None)
-        rows_of.update(got)
-        if fin:
-            for k in todo:
-                if k not in got and k not in skip:
-                    rows_of[k] = []
-        done = len([k for k in todo if k in rows_of])
-        todo = [k for k in todo if k not in rows_of]
-        if todo and not done:
-            err = next((l for l in ''.join(ch.err).splitlines() if l.strip()), '')
-            for k in todo:
-                why_of[k] = (f'{k} deployed check timed out after {cap} s (deploy.deployedTimeoutSec, round {rnd})' if not fin
-                             else f"{k} not checked: round {rnd} checked none of {len(todo)} MR(s){f' ({err})' if err else ''}")
-            break
-        if todo and time.time() > probe_end:
-            for k in todo:
-                why_of[k] = f'{k} not checked: the probe used its {int(probe_end - t0)} s budget in {rnd} round(s); run deploy intest again'
-            break
+            if up:
+                rd['mrs'], rd['via'] = up, rd['par']
+    probe(_uniq([_c(m) for rd in ready for m in rd['mrs'] if _c(m) not in rows_of and _c(m) not in why_of]))
     if rnd > 1:
         out(f"PROBE {len(rows_of)} MR(s) checked in {rnd} round(s){f', {len(why_of)} left: ' + ', '.join(why_of) if why_of else ''}")
     ig_mr = [_c(k) for k in ((jsonio.read_state(paths.kit_path('mr-ignore')) or {}).get('mrs') or {})]
     lanes_rx, hot_t = no_test_rx(True), intest_targets()
     from pokey.lib import deployed
-    for rd in ready:
+    moved, tag_rx = set(), util.task_tag_rx()
+    for rd in sorted(ready, key=lambda x: not x['par']):   # subtasks first: a parent follows them
         id_, short, mrs = rd['id'], rd['short'], rd['mrs']
-        live, why, unprobed = [], None, False
-        for mr in mrs:
+        live, why, unprobed = [], rd.get('fail'), False
+        for mr in ([] if why else mrs):
             mk = _c(mr)
             if mk not in rows_of:
                 why = why_of.get(mk) or f'{mr} not checked'
                 unprobed = 'budget' in why
                 break
             rows = rows_of[mk]
-            if mk in ig_mr and any(r.get('state') == 'NOT-MERGED' and str(r.get('detail')) == 'closed' for r in rows):
+            if closed(mr) or (rd['via'] and any(r.get('state') == 'NOT-MERGED' for r in rows)):   # of a parent only the merged ones count
                 continue
             ok = [r for r in rows if r.get('state') == 'DEPLOYED' and not re.search(lanes_rx, str(r.get('target') or ''), re.I)]
             hot = _uniq([str(r.get('target')) for r in rows if r.get('state') == 'DEPLOYED' and r.get('target') in hot_t])
@@ -352,11 +490,35 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                 continue
             r0 = next((r for r in rows if r.get('state') not in ('DEPLOYED', 'N/A') and (not need or any(re.search(n, str(r.get('target') or '')) for n in need))), None)
             why = f"{mr} not live on: {', '.join(missing) if missing else 'a test env'}" + (f" ({r0.get('state')}: {r0.get('detail')})" if r0 else '')
+            if '!' not in mk:
+                why = f'{mr} names no repo (bossy.py track remove -Task {id_} -Mrs {mr}, then track add -Mrs <repo>!{mr})'
             break
         if not why and not live and rd['subs']:   # a held parent with no MRs: its open subtasks, all in test, prove it
             live = [f"{rd['subs']} open subtask(s) in test"]
         if not why and not live:
-            why = f'its only MRs are closed and ignored (bossy.py track remove -Task {id_} -Mrs <ref>)'
+            why = (f'its only MRs are closed and ignored (bossy.py track remove -Task {id_} -Mrs <ref>)' if all(_c(m) in ig_mr for m in mrs)
+                   else f"no merged MR: {', '.join(mrs)} {'not merged' if rd['via'] else 'closed'}")
+        if not why and not rd['fix'] and not rd['held']:
+            try:
+                ref = lambda x: _c(x.split()[0])
+                fam = set() if rd['kept'] or rd['shas'] else facts.family(rd['info'])
+                src = {m: next((str(r['source']) for r in rows_of.get(m) or [] if r.get('source')), '') for m in map(ref, live)}
+                tags = {m: {x.group('id') for x in re.finditer(tag_rx, b)} if tag_rx and fam else set() for m, b in src.items()}
+                proof = [x for x in live if (' n/a on ' not in x if rd['shas'] else not tags[ref(x)] or tags[ref(x)] & fam)]
+                since = max((t for x in proof for r in rows_of.get(ref(x)) or [] for t in [util.parse_at(r.get('mergedAt'))] if t), default=None)
+                hold = facts.hold(rd['info'], since, bool(rd['via']))
+                if not proof or (rd['shas'] and len(proof) < len(live)):
+                    why = f"no proof: {'; '.join(live)}, {'its commit is on no test env' if rd['shas'] else 'MR(s) of another task'}"
+                elif hold:
+                    add(KEPT_WORD, id_)
+                    out(f"KEPT  {id_}  live ({f'by its parent {via}: ' if (via := rd['via']) else ''}{'; '.join(live)}) but {hold} | {short}")
+                    continue
+            except Exception as e:
+                why = f'not proven: {e}'
+        if rd['via']:
+            why, live = why and f"by its parent {rd['via']}: {why}", [f"by its parent {rd['via']}: {'; '.join(live)}"]
+        elif rd['shas'] and not why:
+            live = [f"already fixed by {', '.join(rd['shas'])}: {'; '.join(live)}"]
         if unprobed:
             add('not checked (time budget)', id_)
             unpr.append(id_)
@@ -374,13 +536,23 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             out(f"WAIT  {id_}  {', '.join(late)} tracked since this check began: the next run probes it | {short}")
             continue
         stale = f"STALE {id_}  failed testing, fix MRs deployed ({'; '.join(live)}): " if rd.get('fix') else ''
-        kw = '' if apply else keep_why(rd['info'])
+        from crafty.lib import task_items
+        info, isc = rd['info'], str(rd['info'].get('list') or '')
+        info = {**info, 'subtasks': [{**x, 'status': tracker.resolve_status('inTest', isc)} if x.get('id') in moved else x for x in _ls(info.get('subtasks')) if isinstance(x, dict)]}
+        lag = [f"{x.get('id')} '{x.get('status')}'" for x in info['subtasks'] if not tracker.status_is(str(x.get('status') or ''), ['closed', 'inTest'], isc)]
+        left = f"; live: {'; '.join(live)}; not in test: {', '.join(lag)}: a person decides" if lag else ''
+        if lag and not task_items.open_subtasks(info):   # a held or unknown subtask: the tracker rule would let the parent go
+            add(KEPT_SUBS, id_)
+            out(f'KEPT  {id_}  it follows its open subtask(s){left} | {short}')
+            continue
+        kw = '' if apply else keep_why(info)
         if kw:   # the dry run says what -Apply does (12-21: MARK here, KEPT under -Apply)
             add(KEPT_SCOPE if 'has no inTest status' in kw else KEPT_SUBS, id_)
-            out(f'KEPT  {id_}  would keep it: {kw} | {short}')
+            out(f"KEPT  {id_}  would keep it: {kw}{left if 'open subtask' in kw else ''} | {short}")
             continue
         if not apply:
             add('would move to in test (no -Apply)', id_)
+            moved.add(id_)
             out(f"MARK  {id_}  would set in test ({'; '.join(live)}) | {short}")
             if stale:
                 out(stale + 'not moved (no -Apply)')
@@ -390,11 +562,12 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             mm = re.match(r'^SKIPPED: (.*)', r)
             if mm:
                 add(KEPT_SCOPE if 'has no inTest status' in mm.group(1) else KEPT_SUBS, id_)
-                out(f'KEPT  {id_}  {mm.group(1)} | {short}')
+                out(f"KEPT  {id_}  {mm.group(1)}{left if 'open subtask' in mm.group(1) else ''} | {short}")
                 if stale:
                     out(stale + mm.group(1))
                 continue
             add('moved to in test', id_)
+            moved.add(id_)
             out(f"MARKED  {id_}  in test ({'; '.join(live)}) | {short}")
             if stale:
                 from bossy.lib import track as trk
@@ -440,7 +613,7 @@ def intest_summary(total, from_kit, from_lists, days, named, tally, sweep):
     src = 'the tasks named (-Task / -Mrs / -Env)' if named else ', '.join(
         ([f'{from_kit} promoted by the kit in {days} d, subtasks included'] if from_kit else []) + ([f'{from_lists} more promoted in trackerLists'] if from_lists else []))
     order = ['moved to in test', 'would move to in test (no -Apply)', 'already closed', 'already in test'] + [k for k in tally if k.startswith('now ')] + \
-        [KEPT_SCOPE, KEPT_SUBS, HELD, 'not deployed yet', 'no MRs found', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
+        [KEPT_SCOPE, KEPT_SUBS, KEPT_WORD, HELD, 'not deployed yet', 'no MRs found', 'not checked (time budget)', 'blocked', 'unreadable', 'deleted in the tracker']
     parts = []
     for k in [k for k in order if k in tally] + [k for k in tally if k not in order]:   # every outcome counted (12-21: 5 kept tasks went unsaid)
         v = tally[k]

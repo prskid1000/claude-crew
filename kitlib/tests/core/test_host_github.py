@@ -278,7 +278,7 @@ def test_intest_refused_without_deploy(tr):
     assert raw.returncode != 0 and tr.status(it1) == 'promoted' and all(HINT in tr.out(r) for r in outs)
 
 
-def test_set_tracker_status_internal_proof(kit_conf):
+def test_set_tracker_status_internal_proof(kit_conf, monkeypatch):
     kit_conf({**INTEST_CONF, 'tracker': {'type': 'none', **INTEST_CONF['tracker']}})
     new, st = kitfn('_kit.tracker', 'new_task'), kitfn('_kit.tracker', 'set_status')
     n = new(list_id='L1', name='T intest', description='d', new_task='qa-fx-tracker-intest')
@@ -289,6 +289,22 @@ def test_set_tracker_status_internal_proof(kit_conf):
         st(tid, 'inTest')
     st(tid, 'inTest', deployed='deploy-intest')
     assert kitfn('_kit.tracker', 'get_task')(tid, fresh=True)['status'] == 'in test'
+    # -Deployed <target>, MRs in no record: the live probe decides; a closed, never merged MR is not missing beside a live one
+    from _kit import jsonio, log
+    from crafty.lib import task_status
+    from pokey.lib import deployed
+    log.write_log('deploy-log', 'record', {'target': 'stage', 'mrs': []})
+    jsonio.update_task_index(tid, lambda x: x.update(track={'task': tid, 'mrs': ['web!5', 'web!6']}))
+    at = {}
+    monkeypatch.setattr(deployed, 'deployed_rows', lambda mrs, target='': [{'mr': m, 'target': target, 'state': at[m][0], 'detail': at[m][1]} for m in mrs])
+    live, shut, wait = ('DEPLOYED', ''), ('NOT-MERGED', 'closed'), ('NOT-DEPLOYED', '')
+    for a, b, miss in ((live, shut, ''), (live, live, ''), (live, wait, 'webapp!6'), (shut, shut, 'webapp!5, webapp!6')):
+        at.update({'webapp!5': a, 'webapp!6': b})
+        if miss:
+            with pytest.raises(RuntimeError, match=rf'lists its MR\(s\) {miss} and'):
+                task_status.in_test_write(tid, 'inTest', 'inTest', 'stage', '')
+        else:
+            assert task_status.in_test_write(tid, 'inTest', 'inTest', 'stage', '') == 'inTest'
 
 
 @pytest.mark.real

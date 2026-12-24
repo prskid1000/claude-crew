@@ -464,6 +464,12 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     parts = [{'text': 'see'}, {'type': 'attachment', 'attachment': {'title': 'v.mp4', 'url': 'https://a.clickup-attachments.com/v.mp4'}}, {'type': 'image', 'image': {'name': 'i.png', 'url': 'https://a/i.png'}}, 'x']
     monkeypatch.setattr(CU, 'rest', lambda m, u, b, w: {'comments': [{'id': 9, 'comment': parts}, None]})
     assert adapters.invoke('tracker', 'clickup', 'files', {'id': 'abc'}) == [{'name': 'v.mp4', 'url': 'https://a.clickup-attachments.com/v.mp4', 'comment': '9'}, {'name': 'i.png', 'url': 'https://a/i.png', 'comment': '9'}]   # comment files the CLI drops
+    urls = []   # the whole tracker (deploy intest): the workspace with its subtasks, page by page, never the trackerLists
+    with monkeypatch.context() as mp:
+        mp.setattr(T, 'value', lambda k, d=None, *a: ['L1'] if k == 'trackerLists' else d)
+        mp.setattr(CU, 'workspace', lambda v: '7')
+        mp.setattr(CU, 'rest', lambda m, u, b, w: urls.append(u) or {'tasks': [{'id': f'{len(urls)}-{n}', 'name': 'x'} for n in range(100 if len(urls) == 1 else 1)]})
+        assert len(T.get_tasks('', 'promoted', everywhere=True)) == 101 and len(urls) == 2 and urls[1].endswith('/team/7/task?subtasks=true&statuses%5B%5D=promoted&page=1')
     long = 'W1 · fix it · ' + ' '.join(f'https://g/r/-/merge_requests/{n}' for n in range(30))
     assert CU.item_cap(long, 120) == 'W1 · fix it · https://g/r/-/merge_requests/0 https://g/r/-/merge_requests/1 https://g/r/-/merge_requests/2 +27 MRs'
     assert CU.item_cap('W1 · ' + 'w' * 50, 20) == 'W1 · ' + 'w' * 14 + '…' and CU.item_cap('W1 · ok') == 'W1 · ok'   # checklist names within ClickUp's cap
