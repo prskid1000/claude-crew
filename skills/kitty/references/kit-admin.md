@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7-20 Parts · L22-42 Hard rules · L44-66 Shapes · L68-78 Before every push · L80-86 Dashboard · L88-93 kitty steps 1-3 ·
-  L95-97 Kind env · L99-104 kitty step 4 · L106-110 kitty step 7 · L112-117 kitty steps 5-6 · L119-131 Audit report
+Sections: L7-20 Parts · L22-42 Hard rules · L44-66 Shapes · L68-77 Before every push · L79-85 Dashboard · L87-92 kitty steps 1-3 ·
+  L94-96 Kind env · L98-103 kitty step 4 · L105-109 kitty step 7 · L111-116 kitty steps 5-6 · L118-130 Audit report
 
 `[CODE]` = lint code.
 
@@ -67,9 +67,8 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
 
 ## Before every push
 1. **Check in `<wt>`:** lint 0 (0 counted flow issues), `crafty.py wt commit` (Conventional Commits, the org's author rules),
-   `kit_tests.py` once on the committed HEAD, no `--area`, `--full`, `--set` (wide runs: idle sweeps, `kitTests.fullEveryDays`;
-   owner ask: coordinator `kit_tests.py --ask-full`); `kitbag.py cost` before (live clone, never a kit copy) and after; a page
-   generator: "Dashboard".
+   plain `kit_tests.py` once, on the final sha; before it `--failed` / `--test` (testing.md "Test policy"); a full run: idle, or
+   the coordinator's `--ask-full`; `kitbag.py cost` before (live clone, never a kit copy) and after; a page generator: "Dashboard".
 2. **Review:** one `revy` (kind kit; its prompt names `<run>`) on the branch and sha.
 3. **Ship:** `$O land board -Agent <id> -Session <yours> -Dir <wt>` (`-After <branch>`: a producer first; `-Alone`: a split); do
    what it prints. No live-clone pull (the coordinator's); solo `land take` only on the coordinator's word.

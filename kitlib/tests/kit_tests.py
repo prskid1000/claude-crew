@@ -1,6 +1,6 @@
 """kit_tests.py: the kit's offline tests on pytest: the areas `kitbag.py flow --impact-diff` picks for the
 change since origin/main (the pre-push gate requires the same pick), or named areas / markers.
-Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] [--no-reuse] [--agent <you>] | --mutants <spec.json> (mutants.py: does a test notice each change) | --ask-full
+Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] [--no-reuse] [--agent <you>] | --test <name>[,<name>] | --failed (fixloop.py: only these / only my red tests, no area counts as green) | --mutants <spec.json> (mutants.py) | --ask-full
  (none): the picked areas plus the `smoke` tests (@pytest.mark.smoke) of each picked file's marker folder ("real smoke").
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner or <pkg>_tests; area name: _ as -).
  rule-full-near: --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with KIT_TESTS_WIDE=idle (the idle run),
@@ -11,7 +11,7 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  A cut run goes on: each area is saved as it passes (class Saves); the next run prints "from the save", runs the rest and the open smokes, then writes one receipt; a failed area runs again.
  A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses that run).
  Test slots (_kit/test_slots.py, machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
-Outputs: root: <the kit under test> (WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, NO OWN AREA, GAP, RENAME), the reused areas, per failed area "== <area> (<s> s): N passed, M failed[, K pending]" and its first 40 failure lines (the rest, green rows, plain reasons, slots: --detail or the log its `full:` line names), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (mysqld started twice), a recap of failed checks, "<n> pending: <area>::<test> (<reason>), ..." (tests that did not run; the receipt keeps them), then a total with the tree it ran.
+Outputs: root: <the kit under test> (WARN: your folder is another checkout), the picked areas and what the author must act on (WARN, NO OWN AREA, GAP, RENAME), the reused areas, per failed area "== <area> (<s> s): N passed, M failed[, K pending]" and its first 40 failure lines (all else: --detail or the log its `full:` line names), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (mysqld started twice), the failed checks, "<n> pending: <area>::<test> (<reason>), ..." (did not run), a total with the tree it ran.
  pytest's temp is <runtime>/tmp/kit-tests/<run> (removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link their .py from
  <runtime>/tmp/kit-test-files (conftest.py store_link) and live in each worker's test slot (conftest.py slot_git).
  Every run writes <check-logs>/<kit folder>-kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it; none after TREE-MOVED) and the
@@ -29,14 +29,14 @@ KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
 from _kit import fmt  # noqa: E402
-from helpers import rm_tree  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
+from helpers import rm_tree, write_fail_log  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
 # Every area sits in exactly one set, a new one by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale name in either.
 EXTENDED = ('crash-events', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
             'task-items', 'usage')   # --set extended
 ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wip', 'cleanup-builds', 'cli', 'clock-fmt-locks', 'config',
              'config-lanes', 'container-tests', 'contracts', 'crafty', 'crash', 'decide-ask', 'decide-rule-word', 'decide-rules', 'deploy-compare', 'deploy-merge',
-             'deploy-schedule', 'deploys', 'envy', 'events', 'gate-os-leases', 'guard-basetools', 'guard-pyread', 'guard-read', 'guard-server', 'guard-unwrap',
+             'deploy-schedule', 'deploys', 'envy', 'events', 'fixloop', 'gate-os-leases', 'guard-basetools', 'guard-pyread', 'guard-read', 'guard-server', 'guard-unwrap',
              'helpers-workflow', 'host', 'kit-admin', 'kit-tests-runner', 'kitbag-budget', 'kitbag-flow', 'kitbag-modes', 'kitbag-serve-live',
              'kitbag-settings-check', 'kitbag-tests', 'launch-done', 'learn-signals', 'learny', 'lint-changed', 'local-model', 'mysqld', 'notes',
              'orphans-pushed', 'outcomes-agent-perf', 'outcomes-step-failures', 'params-core', 'phase-steps', 'phone-ios-engine', 'phone-lease-live', 'private-files',
@@ -358,33 +358,6 @@ def run_alive(pid, stamp):
         return False
 
 
-def prune_fail_logs(directory, keep=20):
-    files = sorted((osp.join(directory, f) for f in os.listdir(directory) if osp.isfile(osp.join(directory, f))), key=osp.getmtime, reverse=True)
-    for old in files[keep:]:
-        with contextlib.suppress(OSError):
-            os.remove(old)
-
-
-def write_fail_log(directory, area, info, run_info):
-    """A failed area's log (carry-in kit-testplan-flaky-2): <area>-<yyyyMMdd-HHmmss>-<pid>.txt; the header, slot holders, per-check rows, the output.
-    Returns the path; an error returns 'failed area log not written: <msg>' and never fails the run."""
-    try:
-        os.makedirs(directory, exist_ok=True)
-        ram = lambda v: 'not measured' if v is None else f'{int(v)}%'
-        head = (f'area {area}: exit {1 if info["fail"] else 0}, {int(info["s"])} s of a {int(run_info["seconds"])} s run, tree {run_info.get("tree") or "unknown"}, '
-                f'{"slot %s of %s" % (run_info["slot"], run_info["par"]) if run_info.get("slot") else "no slot"}, RAM {ram(run_info.get("ram_start"))} at start / '
-                f'{ram(run_info.get("ram_end"))} at end, KIT_TESTS_SLACK {os.environ.get("KIT_TESTS_SLACK", "")}')
-        rows = [f'{s:.1f}\t{r}\t{n}' for s, r, n in info['checks']]
-        text = '\n'.join([head, 'slot holders:', *run_info.get('holders', []), 'seconds, result, check:', *rows, 'output:', '\n'.join(info['out'])]) + '\n'
-        path = osp.join(directory, f'{area}-{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}.txt')
-        with open(path, 'w', encoding='utf-8') as fh:
-            fh.write(text)
-        prune_fail_logs(directory)
-        return path
-    except OSError as e:
-        return f'failed area log not written: {e}'
-
-
 def work_tree(kit=KIT):
     """The tree id of the working files (a temp index: the impact gate's receipt key) and whether the tree is clean."""
     idx = subprocess.run(['git', '-C', kit, 'rev-parse', '--path-format=absolute', '--git-path', 'index'], capture_output=True, text=True).stdout.strip()
@@ -436,7 +409,7 @@ def same_tree_passes(tree, areas, logs=None):
                     r = json.loads(line)
                 except ValueError:   # a torn row: skipped, the newer rows still read
                     continue
-                if isinstance(r, dict) and r.get('tree') == tree and isinstance(r.get('areas'), dict):
+                if isinstance(r, dict) and r.get('tree') == tree and not r.get('untracked') and isinstance(r.get('areas'), dict):
                     last.update({a: v for a, v in r['areas'].items() if a not in (r.get('reused') or [])})
     return [a for a in areas if last.get(a) == 'pass']
 
@@ -465,15 +438,21 @@ def param_overrides():
     return sorted(k for k in os.environ if k.upper().startswith('KIT_PARAM_'))
 
 
+def new_files(kit=KIT):
+    """The files git does not track yet (not the ignored ones): in the tree id, but not in the kit copies the tests ran on (conftest.py copy_kit)."""
+    r = subprocess.run(['git', '-C', kit, 'ls-files', '-o', '-z', '--exclude-standard'], capture_output=True, text=True, encoding='utf-8')
+    return sorted(filter(None, r.stdout.split('\0')))
+
+
 def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha='', wait=None, pending=()):
-    """One row {at, tree, clean, branch, areas, reused, sha, pending, waitMin}: pending = not_run, waitMin the queue for test slots; reused areas are copied passes, no
-    run for the push gate; sha (a clean checkout's HEAD) lets the land train reuse the author's run. Appended; cut to the newest keep rows once over keep + 10 %.
-    Under KIT_PARAM_* overrides: no row (gate-os-leases passed with a set slot count and landed red on the default, 2026-12-23)."""
+    """One row {at, tree, clean, untracked, branch, areas, reused, sha, pending, waitMin}: untracked = new_files (kit_admin._red_areas counts them as changed), pending = not_run,
+    waitMin the queue for test slots; reused areas are copied passes, no run for the push gate; sha (a clean checkout's HEAD) lets the land train reuse the author's run.
+    Appended; cut to the newest keep rows once over keep + 10 %. Under KIT_PARAM_* overrides: no row (a pass under a set slot count landed red on the default)."""
     if param_overrides():
         return
-    f = osp.join(logs, 'kit-tests-areas.jsonl')
+    f, new = osp.join(logs, 'kit-tests-areas.jsonl'), [] if clean else new_files()
     rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state,
-                      **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {}), **({'pending': list(pending)} if pending else {}), **({} if wait is None else {'waitMin': wait})}, separators=(',', ':'))
+                      **({'untracked': new} if new else {}), **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {}), **({'pending': list(pending)} if pending else {}), **({} if wait is None else {'waitMin': wait})}, separators=(',', ':'))
     text = ''
     with contextlib.suppress(OSError):
         with open(f, encoding='utf-8') as fh:
@@ -501,8 +480,7 @@ def drive_roots():
 
 
 def root_line(kit=KIT, top=None):
-    """The kit root under test (its kitlib leads PYTHONPATH); a WARN when the caller's folder (top: its git top level) is another kit checkout
-    (a worktree running the live clone's kit_tests.py tests the live clone: its new tests never ran)."""
+    """The kit root under test; a WARN when the caller's folder (top: its git top level) is another kit checkout: its new tests never ran."""
     if top is None:
         top = subprocess.run(['git', '-C', os.getcwd(), 'rev-parse', '--show-toplevel'], capture_output=True, text=True, encoding='utf-8').stdout.strip()
     other = top and osp.normcase(osp.abspath(top)) != osp.normcase(osp.abspath(kit)) and osp.isfile(osp.join(top, 'kitlib', 'tests', 'kit_tests.py'))
@@ -783,6 +761,8 @@ def _run(argv, out):
     ap.add_argument('--agent', default='')   # whose wake row the run's end writes (__main__)
     ap.add_argument('--no-reuse', action='store_true')   # a flake proof: every area runs, no green receipt reused (the gate's rule unchanged)
     ap.add_argument('--mutants', default='')   # a spec file: mutants.py
+    ap.add_argument('--test', action='append', default=[])   # fixloop.py, --failed too
+    ap.add_argument('--failed', action='store_true')
     ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # run_chunks: an --area chunk of a pick; the areas whose real smokes it runs ('': none)
     ap.add_argument('--tree', default='', help=argparse.SUPPRESS)   # run_chunks: the tree the pick started on (its real smokes ran there only)
     ap.add_argument('--smoke-red', default='', help=argparse.SUPPRESS)   # run_chunks: the areas an earlier chunk's red smoke fails
@@ -804,6 +784,12 @@ def _run(argv, out):
             out(line)
     if o.slow:
         os.environ['KIT_TESTS_SLOW'] = '1'
+    if o.test or o.failed:
+        if o.area or o.marker or o.set_ or o.full:
+            out('kit_tests.py: --test and --failed go alone')
+            return 2
+        import fixloop
+        return fixloop.run(o, out)
     if o.smoke is None:   # a chunk of a pick: printed once by the pick
         root = root_line()
         (out if 'WARN' in root else keep)(root)
@@ -973,13 +959,19 @@ def _run(argv, out):
                 state[p] = 'fail'
     state.update({a: 'fail' for a in o.smoke_red.split(',') if a in state})
     unfinished = [a for a in unfinished if a not in state]   # a red smoke failed it: recorded
-    held = [a for a in unfinished if a in saves.read()] if stopped else []
-    if held:
+    held = {a: r for a, r in saves.read().items() if a in saved or a in unfinished} if stopped else {}
+    if whole := [a for a, r in held.items() if r.get('smoke') is False]:   # no smoke open: a run of its own, so a fix elsewhere does not lose it (a save holds for one tree)
+        state.update(dict.fromkeys(whole, 'pass'))
+        out(f'green before the stop, recorded: {",".join(whole)}')
+    if held := [a for a in held if a not in state]:
         out(f'saved (passed before the stop; the next run on this same code takes them): {",".join(held)}')
-    if unfinished := [a for a in unfinished if a not in held]:
+    if unfinished := [a for a in unfinished if a not in held and a not in state]:
         out(f'stopped (-x: a check failed first; not recorded, run next time): {",".join(unfinished)}')
     if saves.err:
         out(f'kit-tests: areas not saved ({saves.err}): a cut run would run them again')
+    with contextlib.suppress(ImportError):   # a bare copy (a test's mini kit)
+        import fixloop
+        fixloop.note(last_log(), junit, have, [] if stopped else [a for a in areas if a not in res])
     if not stopped and (proc.returncode not in (0, 1) or (not res and proc.returncode)):   # a collection error / usage error of pytest itself
         out((proc.stdout + proc.stderr).strip()[-1500:])
         if proc.returncode not in (0, 1):

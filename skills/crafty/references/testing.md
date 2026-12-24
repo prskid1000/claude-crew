@@ -23,8 +23,8 @@ Readers: devy steps 2, 4-5; revy kinds mr, kit, config.
   e2e` (the diff's specs with reasons, for the goals doc; none = NOT_TESTED).
 
 ## Test policy (`tests.policy.<project>`; `kitbag.py tests policy|audit`)
-- On for the kit; a product repo off until the owner says yes (CI time). The coverage map is built in
-  wide runs only; without it, tests are picked by name / graph.
+- On for the kit; a product repo: the owner's yes. Coverage map: from wide runs; without it, picks go by name / graph.
+- Kit fix loop: `kit_tests.py --failed` or `--test <names>`, only what the fix touches; the plain run once, on the final sha.
 - Push gate COVER-GAP: changed code lines no test runs or names, under `gapTargetPct`; new code needs a covering test.
 - A check green over `kitTests.stableRuns` runs and `stableDays` leaves per-change runs for the weekly full run; one failure
   ends that. Removals (redundant, dead, long-stable) are an owner proposal list, never automatic; guards and checks citing

@@ -476,7 +476,7 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         rows, red = '', False
         for n in names:
             red = n in bad
-            rows += f'<testcase classname="crafty.test_{n}" name="t" time="1">' + ('<failure>x</failure>' if red else '') + '</testcase>'
+            rows += f'<testcase classname="{"envy_tests" if n == "sb" else "crafty"}.test_{n}" name="t" time="1">' + ('<failure>x</failure>' if red else '') + '</testcase>'
             if red and '-x' in args:
                 break
         Path(tmp_path, 'junit.xml').write_text(f'<testsuite>{rows}</testsuite>', encoding='utf-8')
@@ -501,6 +501,11 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         kt.run(['--area', 'sa', '--smoke', '', '--smoke-red', 'sa'], out=seen.append)
         assert receipt() == {'sa': 'fail'} and saves().read() == {} and len(ran) == n + (not add), (add, seen)
     assert 'sa' in owed[-1]   # cut here, the saved area still owes the red smoke
+    bad.append('sb')
+    saves().change(add={'sa': {**row, 'smoke': False}})   # no smoke of its folder is open: its green outlives the stop and the fix of sb
+    assert kt.run([], out=seen.append) == 1 and receipt() == {'sa': 'pass', 'sb': 'fail'} and saves().read() == {}
+    assert json.loads((tmp_path / 'x-kit-tests-red.json').read_text(encoding='utf-8')) == ['kitlib/tests/envy_tests/test_sb.py::t']   # what --failed runs
+    bad.clear()
     for cov, names, build in ((None, ['sa', 'sb'], []), (str(tmp_path / 'gone'), ['sa', 'sb'], []), ('', ['sb'], []), (str(tmp_path), ['sb'], [str(tmp_path)])):
         saves().change(add={'sa': {**row, 'smoke': False, 'cov': cov}})
         built.clear()
