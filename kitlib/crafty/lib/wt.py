@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-598 verb · L601-730 remove
+Sections: L25-81 helpers · L84-127 deps · L130-598 verb · L601-732 remove
 """
 import json as _json, os, re, sys
 import os.path as osp

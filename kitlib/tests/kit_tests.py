@@ -31,9 +31,9 @@ sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mys
 from _kit import fmt  # noqa: E402
 from helpers import rm_tree  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
 # Every area sits in exactly one set, a new one by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale name in either.
-EXTENDED = ('devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
+EXTENDED = ('crash-events', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
-            'task-items', 'usage')   # areas not on each change
+            'task-items', 'usage')   # --set extended
 ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wip', 'cleanup-builds', 'cli', 'clock-fmt-locks', 'config',
              'config-lanes', 'container-tests', 'contracts', 'crafty', 'crash', 'decide-ask', 'decide-rule-word', 'decide-rules', 'deploy-compare', 'deploy-merge',
              'deploy-schedule', 'deploys', 'envy', 'events', 'gate-os-leases', 'guard-basetools', 'guard-pyread', 'guard-read', 'guard-server', 'guard-unwrap',

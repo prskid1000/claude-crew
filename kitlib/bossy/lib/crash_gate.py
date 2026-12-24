@@ -2,7 +2,7 @@
 tells someone to start, resume or relaunch work. Reads the asks crash.py keeps, changes none but by its refresh.
 Usage: from bossy.lib import crash_gate: ask_first, gate_flags, gate_line (every start line); held, unanswered, unseen, whose, launched (start.py).
 Exit codes: library.
-Sections: L15-152 whose · L155-168 hold · L171-222 gate"""
+Sections: L15-151 whose · L154-167 hold · L170-221 gate"""
 import json, re, types
 import os.path as osp
 
@@ -23,12 +23,13 @@ class _Now:
         self.rows, self.lost = self.recs.rows, []
         self.asks = crash._asks(recs=self.recs) if asks is None else asks
         self.units = work.open_units(skip_lost=True, lost=self.lost)
+        shown = [u for a in self.asks if a['status'] == 'pending' for u in crash.options(a, self.asks, self.recs)]
         area_ids = {}   # run -> the tasks its areas hold: no helper holds one of them
         for u in (u for a in self.asks for u in a['units'] if u['kind'] == 'run' and u['agent']):
             for r in u['runs']:
                 area_ids.setdefault(r, set()).update(u['tasks'], *(m['tasks'] for m in u['members']))
-        self.all = [{'agent': m['name'], 'area': u['agent'] if u['kind'] == 'run' else '', 'run': m['run'], 'runs': crash._runs(u), 'state': m['state'], 'ask': a['id'], 'n': u['n'], 'kind': u['kind'], 'at': m['cut'], 'type': m['type'],
-                     'option': not (u.get('old') or u.get('built') or crash._waits(u, self.asks, self.recs)) and a['status'] == 'pending', 'helper': bool(u.get('helper')), 'waits': crash._waits(u, self.asks, self.recs), 'since': m['at'],
+        self.all = [{'agent': m['name'], 'area': u['agent'] if u['kind'] == 'run' else '', 'run': m['run'], 'runs': crash._runs(u), 'state': 'left out' if crash._dropped(m) else m['state'], 'ask': a['id'], 'n': u['n'], 'kind': u['kind'], 'at': m['cut'], 'type': m['type'],
+                     'option': any(u is x for x in shown), 'helper': bool(u.get('helper')), 'waits': crash._waits(u, self.asks, self.recs), 'since': m['at'],
                      'ids': (set(m['tasks']) | set(u['tasks'])) - (set().union(*(area_ids.get(r, set()) for r in u['runs'])) if u.get('helper') else set())} for a in reversed(self.asks) for u in a['units'] for m in u['members']]
 
     def run_state(self, names):
@@ -57,9 +58,7 @@ class _Now:
         if not hit and (hit := [w for w in self.of_run(names) if w['kind'] == 'run']):   # nobody the ask knows: the whole run
             return hit
         rec = next((r for r in self.units if (r.get('last') or {}).get('name') == agent and crash._low(r.get('run')) in names), None)
-        if rec:
-            row = next((b for b in self.rows if b.get('session') == rec['last'].get('agent')), {})
-        if gone or row.get('status') != 'left' and self.recs.dead(row) or rec and row.get('status') == 'left' and not (row.get('crashed') or row.get('handoffBrief')):
+        if gone:
             return [{**me, 'state': 'unseen', 'unit': (rec or {}).get('unit')}]
         st = 'ended' if row or rec else self.run_state(names)
         return [{**me, 'state': st}] if st else []
@@ -76,7 +75,7 @@ class _Now:
             run = crash._low(row.get('run') or rec.get('run'))
             if hit := [w for w in self.all if run in w['runs'] and crash._low(w['agent']) == crash._low(last.get('name'))]:
                 return hit
-            seen = row.get('crashed') or row.get('handoffBrief')   # else its agent may still be at it, or was cut a moment ago
+            seen = any(row.get(k) for k in ('crashed', 'handoffBrief', 'paused', 'stopped'))   # else its agent may still be at it, or was cut a moment ago
             return [{'agent': last.get('name') or '', 'run': run, 'state': 'ended' if seen else 'unseen', 'unit': rec['unit']}]
         b = next((b for b in reversed(self.rows) if path and b.get('type') not in ('coordinator', *crash.NO_ASK_TYPES) and any(log.claim_holds(w, path) for w in b.get('worktrees') or [])), None)
         return self.of_agent(b.get('agent'), {crash._low(b.get('run'))}) if b else None

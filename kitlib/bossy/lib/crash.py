@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L24-99 records · L102-184 found · L187-369 ask · L372-477 derived · L480-595 answer"""
+Sections: L24-99 records · L102-184 found · L187-375 ask · L378-483 derived · L486-603 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -217,14 +217,14 @@ def _asks(recs=None, changed=None):
 
 def _convert(o, u, now):
     """The one reader of an older kit's unit: its members from today's records, else its own agent; what he said carries over."""
-    state = 'ended' if u.get('gone') or u.get('done') else 'pending' if o['status'] == 'pending' else 'picked' if u.get('picked') else 'left out'
+    state = 'ended' if (u.get('gone') or u.get('done')) and not any((v['runs'], _low(v['agent'])) == ([_low(u['run'])], _low(u['agent'])) for v in now) else 'pending' if o['status'] == 'pending' else 'picked' if u.get('picked') else 'left out'
     at = str(u.get('pickedAt') or o.get('answeredAt') or u['at']) if state in ('picked', 'left out') else u['at']
     kind = 'agent' if u['kind'] == 'handoff' else u['kind']
     v = next((v for v in now if (v['runs'], _low(v['agent']), v['kind']) == ([_low(u['run'])], _low(u['agent']), kind)), None)
     ms = v['members'] if v else [_member({'agent': f"devy-{u['agent']}" if kind == 'run' and u['agent'] else u['agent'], 'type': '' if kind == 'agent' or not u['agent'] else 'devy', 'run': u['run'], 'items': ' '.join(u.get('tasks') or [])},
                                                  None, what=u['what'], **({'brief': u['brief']} if u.get('brief') else {}))]
     ms = [{**m, 'state': state, 'at': at, 'why': 'asked by an older kit', 'cut': str(u.get('life') or u['at']) if state != 'pending' or not v else m['cut'], 'noticed': u['at'], **({'pickedAt': at} if state == 'picked' else {})} for m in ms]
-    return {**_unit(u['run'], u['agent'], kind, u['what'], [*(u.get('tasks') or []), *_ids(u['what'])], ms), 'n': u['n'], **({'shown': True} if u.get('shown') else {})}
+    return {**_unit(u['run'], u['agent'], kind, u['what'], [*(u.get('tasks') or []), *_ids(u['what'])], ms), 'n': u['n'], **{k: u[k] for k in ('key', 'at', 'shown') if u.get(k)}}
 
 
 def _lock():
@@ -282,7 +282,7 @@ def _went_on(st, m, b):
 
 def _again(new, m):
     """Is this cut newer than the member's last event: a mark that only came late, of the life he answered about, is not."""
-    if m['state'] in ('picked', 'left out'):
+    if m['state'] in ('picked', 'left out') or _dropped(m):
         return _ts(new['cut']) > _ts(m['at'])
     return m['state'] != 'pending' and _ts(new['noticed'], new['cut']) > _ts(m['at'])
 
@@ -295,7 +295,8 @@ def _add(o, us):
         o = {'id': n, 'kind': 'decision', 'run': '', 'agent': 'coordinator', 'item': 'crash', 'gate': 'other', 'question': QUESTION,
              'options': [], 'blocking': True, 'status': 'pending', 'at': at, 'task': '', 'mrs': [], 'units': []}
     for u in us:
-        o['units'].append({**{k: v for k, v in u.items() if k != 'shown'}, 'n': max([x['n'] for x in o['units']], default=0) + 1})
+        at = next((m['noticed'] for m in u['members']), o['at'])
+        o['units'].append({'key': f"{u['run']}|{u['agent']}|{at}", 'at': at, **{k: v for k, v in u.items() if k != 'shown'}, 'n': max([x['n'] for x in o['units']], default=0) + 1})
     return o
 
 
@@ -312,6 +313,10 @@ def _place(o, u, ms):
     names = {_low(m['name']) for m in ms}
     v.update(members=[m for m in v['members'] if _low(m['name']) not in names] + ms, runs=sorted(_runs(v) | _runs(u)))
     return o
+
+
+def _dropped(m):
+    return m['state'] == 'ended' and m['why'].startswith('dropped by the owner')
 
 
 def _state(u):
@@ -359,7 +364,8 @@ def refresh(seen=None):
                 o = _place(o, {**u, **({'old': True} if old(ms) else {})}, ms)
                 asks += [] if any(a is o for a in asks) else [o]
         if o and all(_state(u) in ('ended', '') for u in o['units']) and not o.get('unread'):
-            o.update(status='withdrawn', withdrawnWhy='nothing of it is left to start')
+            o.update(**({'status': 'answered', 'answer': 'dropped', 'by': 'owner', 'source': 'askuser', 'answeredAt': paths.kit_stamp()} if any(_dropped(m) for u in o['units'] for m in u['members'])
+                        else {'status': 'withdrawn', 'withdrawnWhy': 'nothing of it is left to start'}))
         for a in sorted(asks, key=lambda a: a is not o):   # the open ask first: a session that dies in between leaves a member twice, never nowhere
             if any(a is c for c in changed) or json.dumps(a, sort_keys=True, default=str) != was.get(a['id']):
                 _save(a)
@@ -466,7 +472,7 @@ def kept():
     """The files no cleanup removes by age: launch records and board rows of what is pending or picked, checkpoints of that and of what he left out, untaken handoffs, each ask with a member still open."""
     recs, out = _Recs(), set()
     for a in _asks(recs=recs):
-        if a.get('unread') or any(m['state'] != 'ended' for u in a['units'] for m in u['members']):
+        if a.get('unread') or any(m['state'] != 'ended' or _dropped(m) for u in a['units'] for m in u['members']):
             out.add(osp.join(paths.kit_path('decisions'), f"{a['id']}.json"))
         for u, m in [(u, m) for u in a['units'] for m in u['members'] if m['state'] in (*OPEN, 'left out')]:
             out |= {osp.dirname(paths.checkpoint_file(m['name'], m['run']))} if m['name'] else set()
@@ -478,17 +484,19 @@ def kept():
 
 
 # ---- answer: the owner's pick or later word, then the start lines of what he picked
-def take(run='', task='', agent=''):
+def take(run='', task='', agent='', lifted=()):
     """The owner's later word for a run, one agent of it, or a task -> [(ask, unit, members)] it starts: what he had left out, was never asked, or picked and never started."""
     out, ids = [], stops.both_ids([task]) if task else set()
+    if not (run or task or lifted):
+        return out
     with _lock():
         recs = _Recs()
         asks = _asks(recs=recs)
-        names = recs.names(run) if run else set()
+        names, recs.held = recs.names(run) if run else set(), lifted or recs.held
         for a in asks:
             got = []
             for u in (u for u in a['units'] if not run or _runs(u) & names):
-                ms = [m for m in u['members'] if m['state'] in (*OPEN, 'left out') and not (m['state'] == 'picked' and _covered(u, m, recs)) and (not agent or _low(m['name']) == _low(agent)) and (not ids or ids & {*m['tasks'], *(u['tasks'] if u['agent'] else ())})]
+                ms = [m for m in u['members'] if (m['state'] in (*OPEN, 'left out') or _dropped(m)) and not (m['state'] == 'picked' and _covered(u, m, recs)) and (not lifted or m['state'] in OPEN and recs.stop_of(u, m)) and (not agent or _low(m['name']) == _low(agent)) and (not ids or ids & {*m['tasks'], *(u['tasks'] if u['agent'] else ())})]
                 if ms and not _waits(u, asks, recs):   # its run's relaunch brings a helper back
                     got.append((a, u, _pick(ms)))
             if got:
@@ -529,7 +537,7 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
             print(f"-{'Drop' if drop else 'Pick all | none |'} numbers of the ask ({', '.join(by_n)})")
             return 2
         if drop:
-            for m in (m for u in us for m in u['members']):
+            for m in (m for u in us for m in u['members'] if m['state'] in (*OPEN, 'left out')):
                 _to(m, 'ended', f'dropped by the owner{": " + word if word else ""}')
             _save(o)
             print(f"dropped, never offered again: {'; '.join(map(_name, us))}")
@@ -542,7 +550,7 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
             return 1
         said = shown if p in ('all', 'none') or any(u in shown for u in us) else []   # numbers he was not asked about leave the question open
         for u in shown if p == 'all' else us:
-            _pick([m for m in u['members'] if m['state'] in ('pending', 'left out')])
+            _pick([m for m in u['members'] if m['state'] in ('pending', 'left out') or _dropped(m)])
         for m in (m for u in said for m in u['members'] if m['state'] == 'pending'):
             _to(m, 'left out', 'his answer')
         if said:
