@@ -145,7 +145,7 @@ def row_of(tf, board):
                      and (x.get('transcript') or str(x.get('joined') or '') > str(r.get('joined') or ''))]
             if not later:
                 GONE.append(r)
-            return later[-1] if later else None
+            return next((x for x in reversed(later) if x.get('transcript')), later[-1]) if later else None   # a stored one before one only quoted
         r = heir
     return r if _live(r) else next((x for x in reversed(rows) if _live(x)), None)
 
