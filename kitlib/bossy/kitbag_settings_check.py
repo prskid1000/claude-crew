@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # the verb and lint_hook live in kitbag_settings.py; this part finds the problems
 Exit codes: none of its own (kitbag_settings.py cmd_settings).
-Sections: L9-14 names · L17-137 audit · L140-264 features · L267-337 naming · L340-495 noread
+Sections: L9-14 names · L17-143 audit · L146-270 features · L273-343 naming · L346-501 noread
 """
 from fnmatch import fnmatchcase
 
@@ -45,6 +45,12 @@ def reader_code(kit):
     fs = [(kit, f) for f in tracked(kit) if f.endswith(('.py', '.js')) and not f.startswith('kitlib/tests/')]
     fs += [(od, f) for f in (tracked(od) if osp.isdir(osp.join(od, '.git')) else []) if f.endswith(('.py', '.js'))]
     return '\n'.join(src_of(d, f) for d, f in fs)
+
+
+def landed_since(kit, key):
+    """Main gained a code line naming the key's last word after this branch began: the shared org layer is ahead of an older branch."""
+    rc, o, _ = git(kit, 'diff', 'HEAD...origin/main', '--', '*.py', '*.js', ':!kitlib/tests')
+    return rc == 0 and bool(re.search(r'''^\+.*['".]''' + re.escape(key.rsplit('.', 1)[-1]) + r'\b', o, re.M))
 
 
 def unknown_key(key, kit=None, names=None, code=None):
@@ -117,7 +123,7 @@ def settings_check(kit=None, files=None):
             elif p in ren and layer != 'org' and p not in step_alias:   # the org layer keeps an old name while teammates' kits read it; a step leaf reads its old name (alias): migrate moves it, no lint stop
                 out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}: kitbag.py migrate moves a machine / user value (org: edit org/kit.org.json)'))
             near = None if '._' in p or p in ren else unknown_key(p, kit, names, code)
-            if near or (near == '' and ('.' not in p or is_known(p.rsplit('.', 1)[0], names))):   # '': nothing names or reads it (under an undocumented map read whole: an entry)
+            if (near or (near == '' and ('.' not in p or is_known(p.rsplit('.', 1)[0], names)))) and not (layer == 'org' and landed_since(kit, p)):   # '': nothing names or reads it (under an undocumented map read whole: an entry)
                 out.append(('SET-MISSPELT', f'{layer} layer {p}', f'not a setting, nearest: {near} -> rename it (kitbag.py settings explain {near})' if near else
                             f'not a setting and no kit or org code reads it -> kitbag.py settings unset {p} --level {layer}, or document its reader'))
     user = lambda k: any(k == m or k.startswith(m + '.') for m in USER_MAPS)   # strict: a catalog key, its section, a map entry
