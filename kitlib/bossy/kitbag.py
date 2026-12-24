@@ -231,10 +231,10 @@ def audited(script, argv, cli, task_of=None):
 # ---- load: kit files, the reach graph
 SKIP_DIRS = {'node_modules', '__pycache__', '.git', '.runtime', '.state', '.claude-runtime', 'worktrees', 'memory'}
 # outside the graph: git / legal files, assets (README images, never loaded by agents)
-REPO_ONLY = ('LICENSE', '.gitignore', '.gitattributes', '.github', 'assets', 'notes')
+REPO_ONLY = ('LICENSE', '.gitignore', '.gitattributes', '.github', 'assets', 'notes', 'pyrightconfig.json')
 ASSETS = ('assets/', 'notes/')   # outside the per-file token budget and the file caps (a note: one fact, capped where it loads: START-BUDGET, NOTE-CAP)
 # caps: content = read by agents / people; plumbing = read only by git, CI, harness
-PLUMBING = ('LICENSE', '.gitignore', '.gitattributes', '.githooks/', '.github/', 'settings.json')
+PLUMBING = ('LICENSE', '.gitignore', '.gitattributes', '.githooks/', '.github/', 'settings.json', 'pyrightconfig.json')
 
 CONF_DOC = 'skills/crafty/references/configuration.md'   # every config key's row (lint CONFIG-UNDOC, scaffold, audit scan)
 DOCS = ('README.md', 'FEATURES.md', 'SETUP.md', 'docs/')   # people's docs: README, FEATURES, SETUP ('docs/' reserved) (budget 'doc', no Files-index pointer)

@@ -2,10 +2,10 @@
 kit's outward actions (adapters.invoke writes, wt push, the land train, pokey api writes, envy restart) -> kit-actions.jsonl; the world
 (P2 C3: the supervise beat's own host / ci / tracker answers, tapped in adapters.invoke) -> person events in world.jsonl, attributed
 against the ledger and deduped; compact lines, scrubbed (_kit.log.mask). The store, the action ledger and the tap: _kit/practice_ledger.py
-(read() is the P3 API). No model, no network call of its own, prints nothing.
+(read() is the P3 API). No model, no network call of its own; prints only the block that drops an agent's WAITING notice.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 poll / turn_row. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L19-47 owner turns · L50-134 world (C3) · L137-199 hook"""
+Sections: L19-49 owner turns · L52-136 world (C3) · L139-205 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -25,6 +25,8 @@ TAGS = (('correction', r"^(no|nope|wrong|not (that|this|what)|that'?s (wrong|not
 IDS = r"(?<![\w/.-])(?:[A-Z][A-Z0-9]{1,9}-\d+|[#!]\d+|(?=[a-z0-9]*\d)(?=[a-z0-9]*[a-z])[a-z0-9]{9,13})(?![\w-])"
 ENV = r"\b(?:[a-z0-9]+-)?(?:local|dev|qa|uat|staging|stage|preprod|prod|production)\b"
 URGENT = r"\b(?:urgent(?:ly)?|asap|immediately|right (?:now|away)|hotfix|critical|blocker|blocking|today|tonight|priority|p[0-2]|customer|client)\b"
+WAITING = (r'\s*<task-notification>(?:(?!<task-notification>).)*<summary>Agent "[^\n]*" is waiting on its own background work</summary>'
+           r'(?:(?!<task-notification>|<result>).)*<result>\s*WAITING: [^\n<]{1,200}\s*</result>(?:(?!<task-notification>|<result>).)*</task-notification>\s*')
 SKIP = r'^\s*<|bossy\.py supervise -Brief'   # injected notices and the heartbeat cron prompt: no owner turn
 PROSE = ((r'(?i)\b(pass(?:code)?|otp|NAMES)\b(\s+(?:is\s+)?|\s*[=:]\s*)(?:"[^"]*"|\'[^\']*\'|\S+)', r'\1\2[redacted]'),   # NAMES: log.NAMES
          (r'\+\d[\d ().-]{7,}\d|\b\d{10,}\b', '[phone]'))   # chat secrets without key=value and phone numbers (log.mask covers the rest)
@@ -142,7 +144,11 @@ def crew_run(j):
 
 
 def hook(j):
+    """One owner turn -> its event. An agent's notice that says only `WAITING: <what>` (skills/crew/SKILL.md "Waits") -> the block JSON: no
+    coordinator turn (5% of all tokens, 2026-12-24); any other result passes: a last report can come under the same summary."""
     text = str(j.get('prompt') or '')
+    if not j.get('agent_id') and re.fullmatch(WAITING, text, re.S):
+        return json.dumps({'decision': 'block', 'reason': 'an agent only waits: its next notice comes'})
     if not text.strip() or j.get('agent_id') or crew_run(j) or agent() or os.environ.get('KIT_RUN') or re.search(SKIP, text):
         return
     f, prior = _file('events'), []
@@ -193,7 +199,7 @@ if __name__ == '__main__' and sys.argv[1:] == ['notice']:   # SessionStart hook 
     sys.exit(0)
 if __name__ == '__main__' and sys.argv[1:] == ['hook']:
     try:
-        hook(json.loads(sys.stdin.buffer.read().decode('utf-8', 'replace') or '{}'))
+        print(hook(json.loads(sys.stdin.buffer.read().decode('utf-8', 'replace') or '{}')) or '', end='')
     except Exception as err:   # noqa: BLE001 (fails open: logged)
         fault(err)
     sys.exit(0)

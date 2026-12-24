@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
 Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-124 Layers ·
-  L126-147 Wiring · L149-168 Presets · L170-184 Services inventory · L186-201 Org layer · L203-207 Backup and restore of layer 0
+  L126-148 Wiring · L150-169 Presets · L171-185 Services inventory · L187-202 Org layer · L204-208 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
@@ -130,7 +130,7 @@ builds, context handoffs); change them only in a kit worktree.
 | Event | Hooks |
 |---|---|
 | SessionStart | `bossy.py health`, `practice_capture.py notice`; async: `bossy.py cleanup -IfDue -Quiet`, `bossy.py health -Fetch` |
-| UserPromptSubmit | async `practice_capture.py hook` |
+| UserPromptSubmit | `practice_capture.py hook` (drops an agent's `WAITING:` notice) |
 | PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Glob, Grep, WebFetch, Monitor, Agent, SQL MCP tools); `bossy.py guard-sendmessage` (SendMessage) |
 | PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool) |
 | Stop, SubagentStop | `bossy.py stop-wait` (a wait with no waker: blocks once; crew SKILL "Waits") |
@@ -144,7 +144,8 @@ off or the folder differs.
 
 The guard hook has `onFailure: block`: a guard that cannot start blocks the call (owner dec-make-guard). The guard client
 hands each call to a warm `guard_server.py`; env flags `KIT_GUARD_BYPASS`, `KIT_GUARD_WARM`: FEATURES.md "Switches outside
-the settings catalog". Plugin jdtls-lsp stays off (~11 GB/week).
+the settings catalog". Plugin jdtls-lsp stays off (~11 GB/week). `pyrightconfig.json` keeps
+Pyright's diagnostics to syntax errors (the rest was 2 M tokens a day of false findings on the kit's imports).
 
 ## Presets
 `setup -Size` (`lib/setup_check.py` PRESETS; overrides: `setup.presets`) reads RAM, cores, GPU and free disk, picks the

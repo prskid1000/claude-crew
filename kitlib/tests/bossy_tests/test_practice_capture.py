@@ -17,8 +17,15 @@ def test_owner_turn_tagged_scrubbed_and_agents_skipped(kit_env, monkeypatch):
     pc.hook({'prompt': 'STEP: a local --agent job', 'agent_type': 'steppy'})   # a kit crew --agent run (local or headless)
     monkeypatch.setenv('KIT_AGENT', 'devy-1')
     pc.hook({'prompt': 'launched agent prompt'})
+    monkeypatch.delenv('KIT_AGENT')
+    note = '<task-notification>\n<task-id>a1</task-id>\n<summary>Agent "x" is %s</summary>\n<result>%s</result>\n<usage>1</usage>\n</task-notification>'
+    waits, line = 'waiting on its own background work', 'WAITING: kit tests'
+    assert '"decision": "block"' in pc.hook({'prompt': note % (waits, line)})   # an agent that only waits starts no coordinator turn
+    for text in (note % (waits, '{"role": "revy", "findings": []}'), note % (waits, line + '\nVerdict: fail'), note % ('finished', line),
+                 note % (waits, line) + '\n' + note % ('finished', 'done'), 'why did it say ' + note % (waits, line)):
+        assert pc.hook({'prompt': text}) is None, text   # a report, more lines, a second notice or an owner's quote passes
     ev = pc.read('events')
-    assert len(ev) == 3, ev
+    assert len(ev) == 4 and ev.pop()['x'].startswith('why did it say'), ev
     e = ev[0]
     assert e['t'][0] == 'correction' and e['ids'] == ['14abc9def0x'] and e['env'] == ['eu-staging'] and e['u'] == ['urgent'] and e['s'] == 'sess1234'
     assert 'letmein99' not in e['x'] and 'a.b@x.io' not in e['x'] and len(e['x']) <= 300

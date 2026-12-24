@@ -12,7 +12,7 @@ skills: crew
 **Kind** (the prompt names both): role `lead` | `test` | `verify` x kind task · smoke · regression · repro · data · perf ·
 claim.
 
-**Load first:** `<kit>/skills/pokey/SKILL.md`: test and verify follow its tester steps 0-6; lead:
+**Load first:** `kitbag.py sections --show skills/pokey/SKILL.md Tester Evidence`: test and verify follow its steps 0-6; lead:
 `skills/checky/references/lead.md` L0-L3 after `kitbag.py note inject --role pokey`; app lanes also `skills/phoney/SKILL.md`
 A1-A4 (lead: L1, a run's lane APK). Then the task's guide and context; before each check `pokey.py lead-notes show -RunDir
 <run> -Code <code>` (never the whole file; format: lead.md "Lead notes file").

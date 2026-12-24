@@ -202,7 +202,7 @@ def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait
         assert stop_verdict({**mine, 'background_tasks': [task, me, revy]}, 'subagent') == ('' if own else H3), line
     assert stop_verdict({'last_assistant_message': '{"verdict": "ok"}', 'background_tasks': [revy]}, 'subagent') == H3
     assert stop_verdict({'last_assistant_message': 'Waiting for revy.', 'background_tasks': [revy, shell]}, 'subagent') == ''   # an armed wait
-    assert stop_verdict({'last_assistant_message': 'waiting for revy', 'background_tasks': []}, 'subagent') == H2
+    assert all(stop_verdict({'last_assistant_message': m, 'background_tasks': []}, 'subagent') == H2 for m in ('waiting for revy', 'WAITING: kit tests'))
     assert stop_verdict({'last_assistant_message': 'Done: 2 MRs merged; nothing is waiting.', 'background_tasks': []}, 'subagent') == ''
     for done in ('Done: 3 files fixed.', '{"verdict": "changes", "summary": "a Monitor finding; the land train is waiting"}',
                  'Reviewed: the Monitor rule and the waiting agents are fine.'):   # final reports: never a wait

@@ -161,7 +161,7 @@ def _own_ids(path):
         return None
 
 
-WAIT_SAID = re.compile(r"(?i)\b(i.ll wait|i am waiting|waiting (for|on) \w+|until it (finishes|exits|lands)|(exit|notice) wakes? me|wakes? me)\b")
+WAIT_SAID = re.compile(r"(?im)^WAITING: |\b(i.ll wait|i am waiting|waiting (for|on) \w+|until it (finishes|exits|lands)|(exit|notice) wakes? me|wakes? me)\b")
 
 
 def stop_verdict(j, event, live=None, holder=None):
