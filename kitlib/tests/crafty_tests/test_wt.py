@@ -274,6 +274,11 @@ def test_wt_remove_name(module_kit, worktrees, monkeypatch):
     set_json(osp.join(bd, 'k9-s.json'), dict(hp, agent='k9', session='k9-s', status='working', beat=beat, joined=beat, worktrees=[]))
     shared, take = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'h2', *a, cwd=r / 'outer') for a in ([], ['-Takeover']))
     assert (solo.returncode == 0) == bool(hp['holderPid']) and shared.returncode and 'agent k8' in ' '.join(shared.out.split()) and take.returncode == 0, (solo.out, shared.out, take.out)
+    if hp['holderPid']:   # a row guessed crashed holds while its session's process runs
+        git(r / 'outer', 'worktree', 'add', '-q', '-b', 'h3', str(r / 'wt' / 'h3'), check=False)
+        set_json(osp.join(bd, 'k7-s.json'), dict(hp, agent='k7', session='k7-s', status='left', crashed=beat, beat=beat, joined=beat, worktrees=[str(r / 'wt' / 'h3')]))
+        quiet, mine = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'h3', *a, cwd=r / 'outer') for a in ([], ['-Session', 'k7-s']))
+        assert quiet.returncode and 'agent k7' in ' '.join(quiet.out.split()) and mine.returncode == 0, (quiet.out, mine.out)
 
 
 @pytest.mark.real

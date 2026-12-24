@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-598 verb · L601-722 remove
+Sections: L25-81 helpers · L84-127 deps · L130-598 verb · L601-723 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -660,7 +660,8 @@ def _remove(o):
         solo = lambda r: sum(str(x.get('holderPid')) == str(r.get('holderPid')) for x in rows) == 1
         mine = lambda r: bool(me.get('holderPid')) and str(r.get('holderPid')) == str(me['holderPid']) and solo(r) \
             and str(r.get('holderStart') or me['holderStart']) == str(me['holderStart'])
-        by = [r for c, r in lc if c == lp and not (o.session and r.get('session') == o.session) and not mine(r)]
+        own = lambda r: bool(o.session) and r.get('session') == o.session
+        by = [r for c, r in lc if c == lp and not own(r) and not mine(r)] + [r for c, r in P.live_claims(P.quiet_rows()) if c == lp and not own(r)]
         if by:
             r = by[0]
             raise WtError(f"wt remove refused: {d} is claimed by live board agent {r.get('agent')} (run {r.get('run') or '-'}, beat {r.get('beat')}): "

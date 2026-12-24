@@ -57,9 +57,10 @@ def test_sweep_asks_side_by_side_and_looks_again(tmp_path, monkeypatch):
         if branch != 'f/x':
             return {'branch': branch, 'delete': False, 'why': 'protected (main)'}
         looked.append(repo)
+        stale, ctx['refs'] = ctx.get('refs') is not None, {}
         if looked.count(repo) == 1:
             meet.wait()   # one repo after the other breaks the barrier
-        moved = looked.count(repo) > 1 and repo == repos[1]
+        moved = looked.count(repo) > 1 and repo == repos[1] and not stale   # cached refs never show the move
         return {'branch': branch, 'delete': not moved, 'why': 'moved 0 min ago' if moved else 'merged into origin/main'}
     monkeypatch.setattr(S, 'branch_verdict', verdict)
     monkeypatch.setattr('_kit.host.git_fetch', lambda d, **kw: True)
@@ -81,7 +82,7 @@ def test_sweep_asks_side_by_side_and_looks_again(tmp_path, monkeypatch):
 
 
 @pytest.mark.real
-@pytest.mark.parametrize('change, want', [('held', 'held by a board agent'), ('dirty', 'uncommitted files'), ('moved', 'on no remote branch'),
+@pytest.mark.parametrize('change, want', [('held', 'held by a board agent'), ('dirty', 'uncommitted files'), ('sized', 'uncommitted files'), ('moved', 'on no remote branch'),
                                           ('unfetched', 'git fetch failed')])
 def test_sweep_keeps_a_worktree_that_changed_since_its_first_look(tmp_path, monkeypatch, change, want):
     """kit_sweep, real run: an agent claims, writes in or commits to a worktree after its first look, or the host no longer answers: it stays."""
@@ -94,7 +95,20 @@ def test_sweep_keeps_a_worktree_that_changed_since_its_first_look(tmp_path, monk
     git(repo, 'push', '-q', 'origin', 'main')
     git(repo, 'remote', 'set-head', 'origin', 'main')
     git(repo, 'worktree', 'add', '-q', '-b', 'g/1', str(wt), 'main')
-    real = P.branch_verdict
+    real, real_fetch, real_bytes = P.branch_verdict, S.host.git_fetch, S._tree_bytes
+    monkeypatch.setattr(S.host, 'FETCHED', {})   # the real 10 min memo, empty
+
+    def fetch(d, **kw):
+        fetches.append(d)
+        if change == 'unfetched' and len(fetches) == 2:
+            host.rename(tmp_path / 'gone.git')
+        return real_fetch(d, **kw)
+
+    def tree_bytes(p):
+        if change == 'sized':   # written while a big tree is measured
+            (wt / 'new.txt').write_text('x')
+        return real_bytes(p)
+    monkeypatch.setattr(S, '_tree_bytes', tree_bytes)
 
     def held_test():
         snaps.append(1)
@@ -115,12 +129,11 @@ def test_sweep_keeps_a_worktree_that_changed_since_its_first_look(tmp_path, monk
     for m in (S, P):
         monkeypatch.setattr(m, 'keep_branch_rx', lambda rp: '^main$')
     monkeypatch.setattr('_kit.host.merged_mrs', lambda *a, **k: [])
-    monkeypatch.setattr('_kit.host.git_fetch', lambda d, **kw: fetches.append(d) or not (change == 'unfetched' and len(fetches) > 1))
+    monkeypatch.setattr('_kit.host.git_fetch', fetch)
     monkeypatch.setattr(W, 'wt', lambda verb, dir='': removed.append(dir))   # a wrong verdict shows here, nothing is deleted
     r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
     assert len(r['actions']) == 1 and not removed, r   # the first look says it can go
-    if change == 'dirty':
-        (wt / 'new.txt').unlink()
+    (wt / 'new.txt').unlink(missing_ok=True)
     snaps.clear(), fetches.clear()
     r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0)
     assert not removed and not r['actions'] and any(want in k for k in r['kept']), r
@@ -146,3 +159,52 @@ def test_once_runs_its_maker_once_for_many_threads():
         return {'whole': True}
     got = S._side_by_side(lambda _: P.once(ctx, 'refs', make), range(8))
     assert made == [1] and got == [{'whole': True}] * 8
+
+
+@pytest.mark.real
+def test_sweep_takes_a_holder_snapshot_per_removal(tmp_path, monkeypatch):
+    """kit_sweep, real run: a worktree claimed while an earlier one is removed stays."""
+    from crafty.lib import wt as W
+    repo, claimed, removed = tmp_path / 'a', set(), []
+    git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
+    for n in ('w1', 'w2'):
+        git(repo, 'worktree', 'add', '-q', '-b', f'g/{n}', str(tmp_path / 'wt' / n), 'main')
+
+    def held_test():
+        now = set(claimed)
+        return lambda d: 'a running process' if S.osp.basename(d) in now else ''
+    monkeypatch.setattr(S, 'repo_dirs', lambda: [str(repo)])
+    monkeypatch.setattr(S, 'wt_held_test', held_test)
+    monkeypatch.setattr(S, 'keep_branch_rx', lambda rp: '^main$')
+    monkeypatch.setattr(S, 'branch_verdict', lambda rp, b, ctx, idle_hours=None, ignore_checkout=False: {'branch': b, 'delete': ignore_checkout, 'why': 'merged into origin/main'})
+    monkeypatch.setattr(S, 'write_atomic', lambda *a, **k: None)
+    monkeypatch.setattr('_kit.host.git_fetch', lambda d, **kw: True)
+    monkeypatch.setattr(W, 'wt', lambda verb, dir='': (removed.append(S.osp.basename(dir)), claimed.add('w2')))
+    r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0)
+    assert removed == ['w1'] and any('w2: held by a running process' in k for k in r['kept']), (removed, r)
+
+
+@pytest.mark.real
+def test_sweep_deletes_a_branch_only_at_the_tip_it_judged(tmp_path, monkeypatch):
+    """kit_sweep, real run: a commit put on the branch right after its second verdict stays, and the line says so."""
+    repo, looked = tmp_path / 'a', []
+    git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
+    for b in ('f/moves', 'f/stays'):
+        git(repo, 'branch', b)
+
+    def verdict(rp, b, ctx, idle_hours=None, ignore_checkout=False):
+        looked.append(b)
+        if looked.count('f/moves') == 2 and b == 'f/moves':
+            new = git(repo, 'commit-tree', '-p', 'main', '-m', 'late work', 'main^{tree}').stdout.strip()
+            git(repo, 'update-ref', 'refs/heads/f/moves', new)
+        return {'branch': b, 'delete': b != 'main', 'why': 'merged into origin/main' if b != 'main' else 'protected'}
+    monkeypatch.setattr(S, 'repo_dirs', lambda: [str(repo)])
+    monkeypatch.setattr(S, 'wt_held_test', lambda: lambda d: '')
+    monkeypatch.setattr(S, 'branch_verdict', verdict)
+    monkeypatch.setattr(S, 'write_atomic', lambda *a, **k: None)
+    monkeypatch.setattr('_kit.host.git_fetch', lambda d, **kw: True)
+    r = P.kit_sweep([], idle_hours=1)
+    left = git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').stdout.split()
+    assert left == ['f/moves', 'main'] and r['kept'] == ['f/moves in a: moved since its verdict'] and len(r['actions']) == 1, (left, r)

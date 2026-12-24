@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-261 sync · L264-377 pool verb · L380-646 sweep verb"""
+Sections: L21-261 sync · L264-377 pool verb · L380-650 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -575,14 +575,15 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
 
     fresh = lambda rp: ctx[rp].update(out=None, refs=None, merged=None)
     looks = _side_by_side(look, dirs, workers)
-    if not dry_run and any(r.get('go') for r in looks):
-        now, holder_of = clock.now(naive=True), wt_held_test()
     for d, r in zip(dirs, looks):
         rp = reg.get(reg_key(d))
+        size = _tree_bytes(d) if r.get('go') else 0   # before the second look: a big tree takes seconds
         if r.get('go') and not dry_run:   # what changed while the others were looked at stays
             if rp:
+                host.FETCHED.clear()   # else git_fetch answers from its 10 min memo
                 fetched[rp] = git_fetch(rp)
                 fresh(rp)
+            now, holder_of = clock.now(naive=True), wt_held_test()
             r = look(d)
         kept += [r['keep']] if r.get('keep') else []
         notes += [r['note']] if r.get('note') else []
@@ -590,14 +591,14 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
             continue
         why, br = r['go'], r.get('br')
         if r.get('leftover'):
-            act(_tree_bytes(d), 'leftover folder no repo lists (links unlinked, never followed)', f'{d} ({why})')
+            act(size, 'leftover folder no repo lists (links unlinked, never followed)', f'{d} ({why})')
             if not dry_run:
                 try:
                     remove_leftover(d)
                 except Exception as e:
                     act(0, 'FAILED leftover folder', f'{d}: {e}')
             continue
-        act(_tree_bytes(d), f'worktree: {cat(why)} (clean, idle, no holder)', d + (f' ({br})' if br else '') + f': {why}')
+        act(size, f'worktree: {cat(why)} (clean, idle, no holder)', d + (f' ({br})' if br else '') + f': {why}')
         if not dry_run and osp.exists(d):
             with contextlib.suppress(Exception):
                 from crafty.lib import wt as W
@@ -629,13 +630,16 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
         for b in brs[rp]:
             bv = verdicts[rp, b]
             if bv['delete'] and not dry_run:
+                tip = git(rp, 'rev-parse', '-q', '--verify', f'refs/heads/{b}').out.strip()
                 fresh(rp)
                 bv = judge((rp, b))
+                if bv['delete'] and (not tip or git(rp, 'update-ref', '-d', f'refs/heads/{b}', tip).code):   # goes only at the tip judged
+                    bv = {'delete': False, 'why': 'moved since its verdict'}
             if bv['delete']:
                 dels += 1
                 act(0, f"local branch: {cat(bv['why'])}", f"{b} in {leaf}: {bv['why']}")
                 if not dry_run:
-                    git(rp, 'branch', '-D', b)
+                    git(rp, 'config', '--local', '--remove-section', f'branch.{b}')
             elif not re.match(r'^(protected|checked out)', bv['why'], re.I):
                 kept_n += 1
                 kept.append(f"{b} in {leaf}: {bv['why']}")

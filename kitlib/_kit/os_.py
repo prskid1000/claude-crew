@@ -81,7 +81,7 @@ def tree_size(p):
                     try:
                         if not e.is_dir():
                             n += e.stat().st_size
-                        elif not e.is_symlink() and not e.is_junction():
+                        elif not _is_link(e.path):
                             todo.append(e.path)
                     except OSError:
                         pass
