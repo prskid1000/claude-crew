@@ -7,7 +7,7 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L23-70 context · L73-183 events · L186-240 search · L243-366 main
+Sections: L23-70 context · L73-235 events · L238-292 search · L295-418 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -83,18 +83,70 @@ def _ms(at):
     return (d - datetime.datetime(1970, 1, 1, tzinfo=datetime.timezone.utc)) // datetime.timedelta(milliseconds=1)
 
 
+def stem(tf):
+    """A transcript's name (its agent id or session id): the same however its folder is written."""
+    return re.sub(r'\.jsonl$', '', osp.basename(str(tf or '').replace('\\', '/')).lower())
+
+
+def pointer(tf, board):
+    """The file that names the board session of a transcript's last join (written by board.bind)."""
+    return osp.join(board, 'by-transcript', f'{stem(tf)}.json')
+
+
+def _live(r):
+    return isinstance(r, dict) and bool(r.get('agent')) and r.get('status') != 'left'
+
+
+def _printed(text, tf, board):
+    """The rows whose SESSION line is in the text, in its order; one bound to another transcript is a quoted line."""
+    rows = [_json(osp.join(board, f'{s}.json')) for s in re.findall(r'SESSION ([\w.-]+) {3}\(pass -Session \1 to beat', text)]
+    return [r for r in rows if isinstance(r, dict) and (not r.get('transcript') or stem(r['transcript']) == stem(tf))]
+
+
+def _whole(tf):
+    try:
+        with open(tf, encoding='utf-8', errors='replace') as h:
+            return h.read()
+    except OSError:
+        return ''
+
+
+def _heir(r, tf, board):
+    """(the row that took r over, True when that is a later join of this same transcript)."""
+    h = _json(osp.join(board, f"{r['takenOverBy']}.json")) or {}
+    tx = h.get('transcript')
+    if not tx:   # that join did not know its transcript: the unit's claim may
+        try:
+            from _kit import work
+            c = ((work.read(work.parse_key(r['unit'])[0]) or {}).get('claims') or {}).get('work') or {}
+            tx = c.get('transcript') if c.get('agent') == r['takenOverBy'] else ''
+        except Exception:
+            tx = ''
+    return h, stem(tx) == stem(tf) if tx else f"SESSION {r['takenOverBy']}   (pass" in _whole(tf)
+
+
 def row_of(tf, board):
-    """The live board row of the SESSION line board join printed into the transcript's first 512 KB."""
-    row = None
+    """The live board row of a transcript: the one its last join is stored for. Another transcript took that over: None, and the row is in GONE.
+    No join stored (it joined outside the guard, or before joins were stored): the SESSION lines of its first 512 KB; only a row bound to it is GONE."""
     GONE.clear()
-    for m in re.finditer(r'SESSION ([\w.-]+) {3}\(pass -Session \1 to beat', _chunk(tf, False)):
-        r = _json(osp.join(board, f'{m.group(1)}.json'))
-        if isinstance(r, dict) and r.get('unit') and r.get('takenOverBy') and (not r.get('transcript') or osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower()):
-            GONE.append(r)
-        if isinstance(r, dict) and r.get('agent') and r.get('status') != 'left' and (
-                not r.get('transcript') or osp.abspath(r['transcript']).lower() == osp.abspath(tf).lower()):
-            row = r   # a row bound to another transcript: a quoted line
-    return row
+    ptr = _json(pointer(tf, board))
+    r = _json(osp.join(board, f"{ptr.get('session')}.json")) if isinstance(ptr, dict) else None
+    if isinstance(r, dict) and r.get('transcript') and stem(r['transcript']) != stem(tf):
+        r = None   # its id was given to another agent
+    rows = [] if _live(r) else _printed(_chunk(tf, False), tf, board)
+    if r is None and not ptr and not any(map(_live, rows)):
+        r = next((x for x in reversed(rows) if x.get('unit') and x.get('takenOverBy') and x.get('transcript')), None)
+    for _ in range(9):   # its own later joins, one after the other
+        if not (isinstance(r, dict) and r.get('unit') and r.get('takenOverBy')):
+            break
+        heir, own = _heir(r, tf, board)
+        if not own:   # a join after it that nobody stored: not replaced
+            later = [x for x in _printed(_whole(tf), tf, board) if _live(x) and x.get('session') != r['takenOverBy'] and str(x.get('joined') or '') > str(r.get('joined') or '')]
+            if not later:
+                GONE.append(r)
+            return later[-1] if later else None
+        r = heir
+    return r if _live(r) else next((x for x in reversed(rows) if _live(x)), None)
 
 
 def replaced_line():

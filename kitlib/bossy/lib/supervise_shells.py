@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-575 memory"""
+Sections: L20-443 shells · L446-579 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -19,7 +19,11 @@ from bossy.lib.supervise_resources import (
 
 # ---- shells: agents' background shells (Shells table, ORPHAN / STALLED, -AutoFix kills)
 def shell_command(cl):
-    """Extract the inner command body from an eval or -Command / -c shell invocation."""
+    """Extract the inner command body from an eval or -Command / -c shell invocation, without the guard's caller export: no transcript holds that."""
+    return re.sub(r"""^(?:export |\$env:)KIT_TRANSCRIPT='[^']*'; """, '', _shell_body(cl))
+
+
+def _shell_body(cl):
     c = str(cl or '')
     m = re.search(r"(?s)\beval '(.*)'\s*(<\s*/dev/null\s*)?&&\s*pwd -P", c) or re.search(r"(?s)\beval '(.*)'", c)
     if m:
