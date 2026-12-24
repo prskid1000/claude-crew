@@ -530,8 +530,8 @@ def _marked(pid):
 
 # a script's name, and what may hold a secret that looks like one: a quoted url, a url, a login (name:word@host), a token (JWT)
 SCRIPT = re.compile(r'(?i)(?<![^\s"\'\\/])[^\s"\'\\/=]+\.(?:py|[cm]?js|ts|sh|ps1)\b')
-HOLDS_SECRET = re.compile(r"""(?is)(\\{0,3}["'])(?![a-z_]\w*=)[^\s"']{0,200}(?<!file):(?:\\?/){2}.*?(?:(?<!\\)\1|$)[^\s;)]*|(?<!file):(?:\\?/){2}\S*|"""
-                          r"""(?<![^\s"'/\\])[^\s"'/\\:]*:(?!:)[^\s"'/\\]+@\S*|\b(?-i:eyJ)[\w.-]*""")
+HOLDS_SECRET = re.compile(r"""(?is)(\\{0,3}["'])(?![({]*[a-z_]\w*=)(?:(?!::)[^\s"']){0,200}(?<!file)(?<!\b[a-z]):(?:\\{0,3}/){2}.*?(?:(?<!\\)\1|$)(?:[^\s;)]|\)(?=[+/]))*|"""
+                          r"""(?<!file)(?<!\b[a-z]):(?:\\{0,3}/){2}\S*|(?<![^\s"'/\\])[^\s"'/\\:]*:(?!:)[^\s"'/\\]+@\S*|\b(?-i:eyJ)[\w.-]*""")
 
 
 def name_big(big, limit_gb, procs=None, hits=None, send=None):

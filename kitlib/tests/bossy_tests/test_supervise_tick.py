@@ -488,7 +488,8 @@ def test_a_line_shows_no_secret_that_looks_like_a_script(kit_env, monkeypatch):
                'https://host.example/?key="Zq7.js"', '"https://host.example/?key=\'Zq7.js\'"', 'eyJhbGciOi..Zq7iv.Zq7ct.sh', 'eyJhbGciOi.Zq7.sh',
                '"https://host.example/my files/Zq7.js"', '"https://host.example/?key= \'Zq7.js\'"', '"https://host.example/""Zq7.js"', 'https://host.example/a.js -p Zq7.sh',
                '"https://host.example/Zq7.ts"', '--url=https://host.example/Zq7.ts', '--token="Zq7.sh"',
-               r'"{\"url\":\"https:\/\/host.example\/hook\/Zq7.js\"}"']
+               r'"{\"url\":\"https:\/\/host.example\/hook\/Zq7.js\"}"', r'"{\"b\":\"{\\\"url\\\":\\\"https:\\/\\/host.example\\/hook\\/Zq7.js\\\"}\"}"',
+               """-c "import requests; requests.get('https://host.example/hook/'+str(1)+'/Zq7.js')" """, '"https://host.example/hook/"$(id)/Zq7.js']
     shown = {'D:/w/loop.py --all': 'loop.py', '"D:\\my files\\loop.py" --all': 'loop.py', '-u loop.py': 'loop.py', "'./a/loop.mjs'": 'loop.mjs',   # ref-ok: made-up command lines
              'D:/w/k=1/loop.py -p Zq7.sh': 'loop.py', '--config=D:/w/loop.py -p Zq7.sh': 'loop.py', 'D:/w/.pnpm/vite@5.0.0/bin/vite.js --port 3': 'vite.js', '/c ""D:\\w\\loop.py" --all"': 'loop.py',
              '600 bash -c "python \\"D:/w/loop.py\\" --all"': 'loop.py', 'loop.py>out.log': 'loop.py', '-c "exec(open(\'loop.py\').read())"': 'loop.py', 'file:///D:/w/loop.mjs': 'loop.mjs',   # ref-ok: made-up command lines
@@ -496,6 +497,8 @@ def test_a_line_shows_no_secret_that_looks_like_a_script(kit_env, monkeypatch):
              r'600 bash -c "API_URL=\"http://localhost:3000\" python D:/w/loop.py"': 'loop.py',   # ref-ok: made-up command lines
              r"""-c "import requests; requests.get(\"http://localhost:8000\"); exec(open('loop.py').read())" """: 'loop.py', 'D:/w/eyjafjalla.py': 'eyjafjalla.py',
              """-c "import requests; requests.get('http://localhost:8000');exec(open('loop.py').read())" """: 'loop.py', '-m pytest D:/w/test_mail.py::test_send[a@b.example]': 'test_mail.py',
+             """600 bash -c "python -m pytest 'D:/w/test_url.py::test_get[http://localhost:3000]'" """: 'test_url.py', 'D://w/loop.py --all': 'loop.py',   # ref-ok: made-up command lines
+             '-m pytest "D:/w/test_url.py::test_get[http://localhost:3000-two words]"': 'test_url.py', '600 bash -c "(API_URL=http://localhost:3000 python D:/w/loop.py) 2>&1"': 'loop.py',   # ref-ok: made-up command lines
              'D:/w/node_modules/@scope/a/cli.js --token Zq7.sh': 'cli.js', '@scope/cli/bin/ng.js serve': 'ng.js', '-X utf8 D:/w/loop.py https://bob:Zq7.sh@host.example/x': 'loop.py'}
     wrong = []
     for i, (args, want) in enumerate([*((a, 'arguments not shown') for a in made_up), *shown.items()]):
