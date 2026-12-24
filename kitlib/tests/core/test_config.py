@@ -217,13 +217,16 @@ def test_mask_hides_a_value_by_its_name_and_keeps_the_rest():
                  'mysql -port-~', 'curl -H "Cookie: sid=1; b=~" h', '{"Cookie":"sid=~"}', 'Set-Cookie: a=~; Path=/', 'git push x; curl -u bob:~ h', 'curl https://git.h/sort -u bob:~',
                  'pw: ~', 'pw=~', 'pass: ~', 'DB_PASS=~', 'dbPass: ~', '{"pass":"~"}', 'tool --pass ~ -x', 'tool -Pass ~', "password '~'", 'the password is ~, then', 'token ~', "login('bob', '~')", "fill('#password', '~')", "type(page, 'password', '~')",
                  "page.locator('#password').fill('~')", r'fill(\"#pw\", \"~\")', "fill('input[name=\"password\"]', '~')", 'By.id("password")).sendKeys("~")', "locator('#password').nth(0).fill('~')", 'SMTP_PASS=~==', 'Cookie: a=1; b="~"',
-                 "curl -G -d 'sort asc' -u bob:~ h", "curl -H 'X: git push now' -u bob:~ h", 'curl "https://h?a=1&b=2" -sSu bob:~', 'curl -p -su bob:~ h', 'CURL -su bob:~ h'):
+                 "curl -G -d 'sort asc' -u bob:~ h", "curl -H 'X: git push now' -u bob:~ h", 'curl "https://h?a=1&b=2" -sSu bob:~', 'curl -p -su bob:~ h', 'CURL -su bob:~ h', 'İ' * 16 + ' curl -su bob:~', 'env set COLOR -Val ~', 'env set A \\\n -Value ~'):
         said = log.mask(form.replace('~', v))
         assert v not in said and '[redacted]' in said, form
     assert log.mask('DB_PASSWORD=x psql -h h') == 'DB_PASSWORD=[redacted] psql -h h' and log.mask({'db_pwd': v, 'auth': v}) == {'db_pwd': '[redacted]', 'auth': '[redacted]'}
     assert log.mask(['tool', '--password', v, '-x', '--no-password', 'a']) == ['tool', '--password', '[redacted]', '-x', '--no-password', 'a']
     assert log.mask({'pass': v, 'pw': 'ok', 'x': ['--pass', v]}) == {'pass': '[redacted]', 'pw': 'ok', 'x': ['--pass', '[redacted]']}
+    assert [log.mask(x) for x in ('password=>madeup', "'token'=>madeup")] == ['password=>[redacted]', "'token'=>[redacted]"]   # a plain word too
+    assert log.mask('{"Cookie":"sid=abc==","Host":"h1"}') == '{"Cookie":"[redacted]","Host":"h1"}'
     for each in (log.mask, log.redact):   # log lines, kept evidence
+        assert [each(['--password', x + v])[1] for x in (';', '<', '\n')] == ['[redacted]'] * 3
         assert each(['--password', v, '--auth', 'basic', '-token', 'true']) == ['--password', '[redacted]', '--auth', 'basic', '-token', 'true']
         assert each(['crafty.py', 'env', 'set', '-Key', 'C', '-Value', v])[-1] == '[redacted]'
     assert log.mask({'key': f'tool --password {v} --run'}) == {'key': 'tool --password [redacted] --run'}
