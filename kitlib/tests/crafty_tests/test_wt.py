@@ -279,6 +279,13 @@ def test_wt_remove_name(module_kit, worktrees, monkeypatch):
         set_json(osp.join(bd, 'k7-s.json'), dict(hp, agent='k7', session='k7-s', status='left', crashed=beat, beat=beat, joined=beat, worktrees=[str(r / 'wt' / 'h3')]))
         quiet, mine = (wt(module_kit, r, 'remove', '-Dir', r / 'wt' / 'h3', *a, cwd=r / 'outer') for a in ([], ['-Session', 'k7-s']))
         assert quiet.returncode and 'agent k7' in ' '.join(quiet.out.split()) and mine.returncode == 0, (quiet.out, mine.out)
+    left = r / 'wt' / 'half'   # a folder no repo lists: its claim holds it too
+    left.mkdir()
+    set_json(osp.join(bd, 'k6-s.json'), {'agent': 'k6', 'session': 'k6-s', 'status': 'working', 'beat': beat, 'joined': beat, 'worktrees': [str(left)]})
+    other = wt(module_kit, r, 'remove', '-Dir', left, cwd=r / 'outer')
+    assert other.returncode and 'agent k6' in ' '.join(other.out.split()) and left.exists(), other.out
+    own = wt(module_kit, r, 'remove', '-Dir', left, '-Session', 'k6-s', cwd=r / 'outer')
+    assert own.returncode == 0 and not left.exists(), own.out
 
 
 @pytest.mark.real

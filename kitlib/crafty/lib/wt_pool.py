@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-136 worktrees · L139-457 lanes · L460-668 names · L671-764 helpers ·
-  L767-1233 branches · L1236-1266 sweep · L1269-1352 pool · L1355-1408 progress · L1411-1426 moved
+Sections: L18-25 git · L28-72 slots · L75-149 worktrees · L152-471 lanes · L474-682 names · L685-778 helpers ·
+  L781-1249 branches · L1252-1282 sweep · L1285-1368 pool · L1371-1424 progress · L1427-1442 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -134,6 +134,19 @@ def save_branch_backup(repo, branch, dry_run=False):
         if o.code:
             err = f'tag {tag} failed: {_last(o)}'
     return {'n': n, 'tag': tag, 'err': err}
+
+
+def delete_branch(repo, branch, tip):
+    """Delete a local branch only while it is still at tip, the sha its verdict was made on (check and delete are one git step) -> '' | why it stays."""
+    ref = f'refs/heads/{branch}'
+    if not tip:   # update-ref reads an empty old sha as "any"
+        return 'its tip is unknown'
+    use = git(repo, 'fetch', '-q', '--dry-run', '--no-tags', '--no-auto-maintenance', '--no-recurse-submodules', '.', f'{ref}:{ref}')   # writes nothing; git refuses a branch checked out, in a paused rebase or bisect: update-ref does not
+    r = use if use.code else git(repo, 'update-ref', '--no-deref', '-d', ref, tip)   # no-deref: an alias goes, never the branch it names
+    if r.code:
+        return f'not deleted: {_last(r)}'
+    git(repo, 'config', '--remove-section', f'branch.{branch}')   # as git branch -D does
+    return ''
 
 
 # ---- lanes: envy.py lanes -Migrate / -Sync (run inside envy: envy.lib config, state, code)
@@ -275,17 +288,18 @@ def lane_migrate(lanes_only=False, dry_run=False):
                 if o.code:
                     out.append(f'kept {rl} {b}: {_last(o)}')
                     continue
+            tip = git(co, 'rev-parse', '-q', '--verify', f'refs/heads/{b}').out.strip()
             bk = save_branch_backup(co, b)
             if bk['err']:
                 out.append(f"kept {rl} {b}: {bk['err']}")
                 continue
-            o = git(co, 'branch', '-D', b)
-            out.append(f'kept {rl} {b}: {_last(o)}' if o.code else f'deleted {rl} {b}' + (f' (worktree {wd} removed)' if wd else '')
+            why = delete_branch(co, b, tip)
+            out.append(f'kept {rl} {b}: {why}' if why else f'deleted {rl} {b}' + (f' (worktree {wd} removed)' if wd else '')
                        + (f" ({bk['n']} commit(s) kept as tag {bk['tag']})" if bk['n'] else ''))
         if lanes_only:
             continue
-        for ln in _lines(git(co, 'for-each-ref', '--format=%(refname:short)|%(upstream:track)', 'refs/heads')):
-            b, _, tr = ln.partition('|')
+        for ln in _lines(git(co, 'for-each-ref', '--format=%(refname:short)|%(objectname)|%(upstream:track)', 'refs/heads')):
+            b, tip, tr = ln.split('|', 2)
             if wts.get(b) or b.startswith('localenv/') or b.startswith('lane/'):
                 continue
             kind = 'upstream gone' if tr == '[gone]' else 'backup' if re.search(r'(^|[/_-])backup([/_-]|$)', b) else None
@@ -298,8 +312,8 @@ def lane_migrate(lanes_only=False, dry_run=False):
             if dry_run:
                 out.append(f'plan {rl} {b}: delete ({kind}, every commit on origin)')
                 continue
-            o = git(co, 'branch', '-D', b)
-            out.append(f'kept {rl} {b}: {_last(o)}' if o.code else f'deleted {rl} {b} ({kind}, every commit on origin)')
+            why = delete_branch(co, b, tip)
+            out.append(f'kept {rl} {b}: {why}' if why else f'deleted {rl} {b} ({kind}, every commit on origin)')
     return out
 
 
@@ -859,13 +873,15 @@ def once(ctx, key, f):
 
 
 def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
-    """Decide whether a local branch can be pruned -> {branch, delete, why} using cached repo refs and MR state; idle_hours default: cleanup.worktreeIdleHours."""
+    """Decide whether a local branch can be pruned -> {branch, tip (the sha judged), delete, why} using cached repo refs and MR state; idle_hours default: cleanup.worktreeIdleHours."""
     import time
     from _kit.host import merged_mrs
     idle_hours = float(params.num('cleanup.worktreeIdleHours') or 2) if idle_hours is None else idle_hours   # a bad pin (0) never drops the age guard
 
+    tip = ''
+
     def v(go, why):
-        return {'branch': branch, 'delete': bool(go), 'why': why}
+        return {'branch': branch, 'tip': tip, 'delete': bool(go), 'why': why}
 
     def bases():
         tg = host.repo_conf(_origin_name(repo), 'target', '')

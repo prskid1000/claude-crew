@@ -272,6 +272,27 @@ def test_crash_mark_spares_a_moving_transcript(kit_env, tmp_path, monkeypatch): 
     assert board.set_crashed() == [] and {r['session']: r for r in board.rows()}['s1']['status'] == 'left'
 
 
+@pytest.mark.parametrize('how', ['beat', 'leave', 'leave by name', 'forced by name', 'two of the name'])
+def test_the_agents_own_beat_or_leave_ends_the_recover_mark(kit_env, how):
+    """audit recover's leftBy holds a quiet agent's worktree: its own beat or leave ends that; a forced leave, or a name two rows share, does not."""
+    import os
+    from _kit import jsonio, proc
+    from bossy.lib import board, outcomes
+    from crafty.lib import wt_pool
+    for s in ('k5-s', 'k5-t')[:2 if how == 'two of the name' else 1]:
+        jsonio.write_state(f'{board.board_dir()}/{s}.json', {
+            'agent': 'k5', 'session': s, 'run': 'r', 'type': 'revy', 'status': 'left', 'leftBy': 'kitbag audit recover', 'beat': '2026-01-01T00:00:00Z',
+            'joined': '2026-01-01T00:00:00Z', 'worktrees': [board.board_dir()], 'holderPid': os.getpid(), 'holderStart': proc.pid_start(os.getpid())})
+    held = lambda: 'k5-s' in [r['session'] for r in wt_pool.quiet_rows()]
+    assert held()
+    if how in ('beat', 'leave'):
+        board.board(how, session='k5-s')
+    else:
+        outcomes.leave_miss('', 'k5', '', how == 'forced by name', board.rows(), 30)
+    row = next(r for r in board.rows() if r['session'] == 'k5-s')
+    assert held() == (how in ('forced by name', 'two of the name')) and row['status'] == ('working' if how == 'beat' else 'left') and (how != 'beat' or 'leftBy' not in row), row
+
+
 def test_join_area_overlap_watch(kit_env):
     from bossy.lib import board
     live = [{'agent': 'kitty-a', 'type': 'kitty', 'run': 'r1', 'area': 'kitlib/bossy/lib ROUTER.md'},

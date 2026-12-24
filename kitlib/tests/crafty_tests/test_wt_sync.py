@@ -1,7 +1,7 @@
 """wt_sync: the pool's warm size and the sweep (kitlib/crafty/lib/wt_sync.py): pool_usage learns from held slots, kit_sweep keeps the deploy-merge worktree, the leftover cap.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area wt-sync. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
-from crafty.lib import wt_pool as P, wt_sync as S
+from crafty.lib import wt_lease as L, wt_pool as P, wt_sync as S
 from helpers import git
 
 
@@ -61,7 +61,7 @@ def test_sweep_asks_side_by_side_and_looks_again(tmp_path, monkeypatch):
         if looked.count(repo) == 1:
             meet.wait()   # one repo after the other breaks the barrier
         moved = looked.count(repo) > 1 and repo == repos[1] and not stale   # cached refs never show the move
-        return {'branch': branch, 'delete': not moved, 'why': 'moved 0 min ago' if moved else 'merged into origin/main'}
+        return {'branch': branch, 'tip': git(repo, 'rev-parse', branch).stdout.strip(), 'delete': not moved, 'why': 'moved 0 min ago' if moved else 'merged into origin/main'}
     monkeypatch.setattr(S, 'branch_verdict', verdict)
     monkeypatch.setattr('_kit.host.git_fetch', lambda d, **kw: True)
     r = P.kit_sweep([], idle_hours=1, dry_run=True)
@@ -217,3 +217,60 @@ def test_sweep_keeps_a_branch_git_itself_would_not_delete(tmp_path, monkeypatch,
     left = git(repo, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').stdout.split()
     assert left == (['main'] if how == 'alias' else ['f/x', 'main']), r
     assert 'branch.f/x' not in git(repo, 'config', '--local', '--list').stdout
+    assert bool(r['actions']) == (how == 'alias') and bool(r['kept']) == (how != 'alias'), r   # a refused delete is never listed as removed
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('path', ['sweep', 'remove', 'sync'])
+def test_a_commit_after_the_verdict_keeps_its_branch(tmp_path, monkeypatch, path):
+    """kit_sweep, delete_branch_if_safe (wt remove, wt release) and sync_repo: a commit made between the verdict and the delete keeps the branch, listed as kept."""
+    host, repo = tmp_path / 'host.git', tmp_path / 'a'
+    git(tmp_path, 'init', '-q', '--bare', '-b', 'main', str(host))
+    git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
+    git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
+    git(repo, 'remote', 'add', 'origin', str(host))
+    git(repo, 'push', '-q', 'origin', 'main', 'main:f/x')
+    git(repo, 'remote', 'set-head', 'origin', 'main')
+    git(repo, 'branch', '-q', '--track', 'f/x', 'origin/f/x')
+    git(host, 'update-ref', '-d', 'refs/heads/f/x')   # upstream gone, its work in main
+    made, looks, real, real_git = [], [], P.branch_verdict, S.git
+
+    def commit():
+        made.append(git(repo, 'commit-tree', '-p', 'f/x', '-m', 'unpushed', 'f/x^{tree}').stdout.strip())
+        git(repo, 'update-ref', 'refs/heads/f/x', made[0])
+
+    def verdict(rp, b, ctx, **kw):
+        v = real(rp, b, ctx, **{**kw, 'idle_hours': 0})
+        looks.append(b)
+        if v['delete'] and not made and looks.count(b) == (2 if path == 'sweep' else 1):   # the sweep looks twice
+            commit()
+        return v
+
+    def sync_git(d, *a, **kw):
+        r = real_git(d, *a, **kw)
+        if a[0] == 'merge-base' and not made:
+            commit()
+        return r
+    for m in (S, P):
+        monkeypatch.setattr(m, 'keep_branch_rx', lambda rp: '^main$')
+    monkeypatch.setattr(S, 'repo_dirs', lambda: [str(repo)])
+    monkeypatch.setattr(S, 'wt_held_test', lambda: lambda d: '')
+    monkeypatch.setattr(S, 'write_atomic', lambda *a, **k: None)
+    if path == 'sweep':
+        monkeypatch.setattr(S, 'branch_verdict', verdict)
+        r = P.kit_sweep([], idle_hours=1)
+        said, gone = r['kept'], [a for a in r['actions'] if 'f/x' in a['path']]
+    elif path == 'remove':
+        monkeypatch.setattr(L, 'branch_verdict', verdict)
+        gone, why, _ = P.delete_branch_if_safe(str(repo), 'f/x')
+        said = [f'f/x {why}']
+    else:
+        monkeypatch.setattr(S, 'git', sync_git)
+        monkeypatch.setattr(S, 'slots', lambda rp: [])
+        monkeypatch.setattr(S, 'pool_size', lambda rp: 0)
+        monkeypatch.setattr(S.host, 'repo_conf', lambda n, k, d=None: 'main' if k == 'target' else d)
+        monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path))
+        r = P.sync_repo(str(repo))
+        said, gone = r['diverged'], r['pruned']
+    left = git(repo, 'for-each-ref', '--format=%(objectname)', 'refs/heads/f/x').stdout.split()
+    assert made and left == made and not gone and any('f/x' in x for x in said), (left, said, gone)

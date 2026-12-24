@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-261 sync · L264-377 pool verb · L380-647 sweep verb"""
+Sections: L21-262 sync · L265-378 pool verb · L381-649 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -10,7 +10,7 @@ from _kit.leases import slot_file
 from _kit.locks import locked
 from _kit.proc import git, kit_cmd, run_exe
 from crafty.lib.wt_pool import (
-    _conf, _full, _last, _lines, _mtime, add_wt_root, branch_verdict, checkout_name,
+    _conf, _full, _last, _lines, _mtime, add_wt_root, branch_verdict, checkout_name, delete_branch,
     dep_link_defaults, dep_stores, format_dep_store, keep_branch_rx, once, path_key, pool_size, read_slot_lease, repo_dirs,
     resolve_wt_repo, save_branch_backup, set_meta, slot_leaf, slot_name, slots, test_slot_dir, use_pool_total,
     worktrees, wt_dirty, wt_held_test,
@@ -107,8 +107,8 @@ def sync_repo(repo, dry_run=False):
             at[wb] = w['path']
             if w['path'].replace('\\', '/').lower() in leased:
                 busy[wb] = 'leased slot'
-    for ln in _lines(git(repo, 'for-each-ref', '--format=%(refname:short)|%(upstream:short)|%(upstream:track)', 'refs/heads')):
-        b, u, tr = (ln.split('|', 2) + ['', ''])[:3]
+    for ln in _lines(git(repo, 'for-each-ref', '--format=%(refname:short)|%(objectname)|%(upstream:short)|%(upstream:track)', 'refs/heads')):
+        b, tip, u, tr = ln.split('|', 3)
         wd = at.get(b)
         if b.startswith(('lane/', 'localenv/')):   # a lane's branch = target + test merges, rebuilt at its next build
             if not wd:
@@ -116,17 +116,18 @@ def sync_repo(repo, dry_run=False):
                 if bk['err']:
                     r['diverged'].append(f"{b} kept: {bk['err']}")
                     continue
-                if not dry_run:
-                    git(repo, 'branch', '-D', b)
+                why = '' if dry_run else delete_branch(repo, b, tip)
+                if why:
+                    r['diverged'].append(f'{b} kept: {why}')
+                    continue
                 r['pruned'].append(f"{b} (lane branch, no worktree" + (f"; {bk['n']} commit(s) on no remote kept as tag {bk['tag']}" if bk['n'] else '') + ')')
             continue
         if not u:
             continue
         if tr == '[gone]':
-            if not wd and not re.search(keep_rx, b, re.I) and tgt and not git(repo, 'merge-base', '--is-ancestor', f'refs/heads/{b}', f'origin/{tgt}').code:
-                if not dry_run:
-                    git(repo, 'branch', '-D', b)
-                r['pruned'].append(f'{b} (upstream gone, merged into {tgt})')
+            if not wd and not re.search(keep_rx, b, re.I) and tgt and not git(repo, 'merge-base', '--is-ancestor', tip, f'origin/{tgt}').code:
+                why = '' if dry_run else delete_branch(repo, b, tip)
+                r['diverged' if why else 'pruned'].append(f'{b} kept: {why}' if why else f'{b} (upstream gone, merged into {tgt})')
             continue
         m = re.search(r'behind (\d+)', tr)
         bh = int(m.group(1)) if m else 0
@@ -632,11 +633,12 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
             if bv['delete'] and not dry_run:
                 fresh(rp)
                 bv = judge((rp, b))
+                why = bv['delete'] and delete_branch(rp, b, bv['tip'])
+                if why:
+                    bv = {**bv, 'delete': False, 'why': why}
             if bv['delete']:
                 dels += 1
                 act(0, f"local branch: {cat(bv['why'])}", f"{b} in {leaf}: {bv['why']}")
-                if not dry_run:
-                    git(rp, 'branch', '-D', b)   # never update-ref -d: git itself refuses a branch in a paused rebase or bisect
             elif not re.match(r'^(protected|checked out)', bv['why'], re.I):
                 kept_n += 1
                 kept.append(f"{b} in {leaf}: {bv['why']}")

@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-438 outcomes · L441-751 summary · L754-789 retro due · L792-822 collisions · L825-917 decisions ·
-  L920-1091 run end · L1094-1618 decision loops · L1621-1726 params · L1729-1819 ci tasks · L1822-1886 planned · L1889-1934 qa ·
-  L1937-2037 step results · L2040-2066 moved
+  L920-1092 run end · L1095-1619 decision loops · L1622-1727 params · L1730-1820 ci tasks · L1823-1887 planned · L1890-1935 qa ·
+  L1938-2038 step results · L2041-2067 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1006,7 +1006,8 @@ def leave_miss(session, agent, run, force, rows, stale_min):
         why_tx = ', ' + re.sub('At$', '', why) if why else ''
         by_tx = f" by {r['closedBy']}" if r.get('closedBy') else ''
         from bossy.lib import units
-        if r.get('crashed') and r.get('_file') and not (force and units.is_open(r)):   # a resumed agent leaving its crash-marked row: board.set_crashed never revives it
+        marked = r.get('leftBy') and not force and len(own) == 1   # audit recover's mark ends by the agent's own leave: a forced one, or a name two rows share, is not surely its own
+        if (r.get('crashed') or marked) and r.get('_file') and not (force and units.is_open(r)):   # a resumed agent leaving its crash-marked row: board.set_crashed never revives it
             util.update_entry(r['_file'], lambda x: {**x, 'finished': paths.kit_stamp()})
             from _kit import work
             work.end(r, done=True)

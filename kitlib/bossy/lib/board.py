@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-471 helpers · L474-701 check · L704-781 verbs · L784-895 handoffs"""
+Sections: L18-472 helpers · L475-703 check · L706-783 verbs · L786-897 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -401,6 +401,7 @@ def _beat(a, d, stale):
             got['taken'] = x
             return None
         x['beat'] = paths.kit_stamp()
+        x.pop('leftBy', None)   # audit recover's mark: it holds the worktree of a quiet agent only (wt_pool.quiet_rows)
         h = proc.holder()
         if h.get('holderPid') and h['holderPid'] != x.get('holderPid') and util.holder_alive(x) is not True and (_tx_moved(x) or not x.get('transcript')):
             x.update(h)   # resumed in a new session process: the row follows it (a dead holder had each health mark it crashed again)
@@ -610,6 +611,7 @@ def _leave(a, d, stale):
 
     def ch(x):
         x['status'], x['beat'], x['crashed'] = 'left', paths.kit_stamp(), paths.kit_stamp() if cut else None   # a leave ends a crash mark: never revived
+        x.pop('leftBy', None)
         if handoff:
             x['handoffBrief'] = handoff
         if paused:
