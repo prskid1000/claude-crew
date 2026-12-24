@@ -583,26 +583,6 @@ def test_markdown_webfetch_file_route_once(tmp_path, monkeypatch):   # usage -Co
     assert f(f'{d}/en/other.md') is None   # no read log: never a deny that cannot turn into a pass
 
 
-def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 kit pytest runs got the product gate hint
-    gd = importlib.import_module('crafty.lib.guard')
-    monkeypatch.setattr(gd, 'write_log', lambda *a, **k: None)
-
-    def deny(cmd, cwd='D:/r/app'):
-        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd})
-        g.raw = g.cmd = cmd   # run() sets them
-        try:
-            g.check_heavy()
-        except gd._Done as e:
-            return str(e.out)
-        return ''
-    assert '--area guard-pyread' in deny('python -m pytest kitlib/tests/crafty_tests/test_guard_pyread.py -k pkg')
-    assert '--area guard-read' in deny('python -m pytest crafty_tests/test_guard_read.py', 'D:/w/.kit-worktrees/k-.claude/kitlib/tests')   # the kit cwd
-    assert 'memory gate' in deny('python -m pytest app/tests/test_render.py', 'D:/w/.kit-worktrees/k-app')   # a product worktree (g-0ce7df37)
-    assert 'memory gate' in deny('cd D:/w/.kit-worktrees/k-app && python -m pytest tests/test_render.py', 'D:/w/.claude')   # an agent's reset cwd
-    assert 'memory gate' in deny('python -m pytest D:/w/.kit-worktrees/k-app/tests/test_render.py', 'D:/w/.claude')
-    assert 'memory gate' in deny('python -m pytest tests/test_orders.py')   # a product run keeps the gate hint
-
-
 def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl -o an HTML page, then json.load
     from crafty.lib import guard_scripts as gs
     run = lambda cmd: gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
@@ -656,22 +636,6 @@ def test_installed_package_version_read(tmp_path, monkeypatch):   # faults 12-04
     (tmp_path / 'vnd' / 'vno_x3' / '__init__.py').write_text('__version__ = "2"\n')
     assert ver(f"import sys; sys.path.insert(0, {str(tmp_path / 'vnd')!r}); import vno_x3; vno_x3.__version__") == ''
     assert ver('import vno_x3\ntry:\n    vno_x3.__version__\nexcept AttributeError:\n    pass') == ver('import vno_x3; vno_x3.__version__', 'PYTHONPATH=src python -c') == ''
-
-
-def test_gws_download_without_output_denied():
-    """gws files export / delete / alt=media without -o writes download.<ext> into the cwd: denied; -o, --help, --dry-run and quoted text pass."""
-    from crafty.lib import guard as gd
-
-    def denied(cmd):
-        try:
-            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': 'D:/w'}).run()
-        except gd._Done as e:
-            return 'gws: add' in str(e.out)
-        return False
-    deny = ['gws drive files export --params x', 'gws drive files get --params \'{"fileId":"1","alt":"media"}\'', 'gws.cmd drive files export --params x']
-    allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
-             'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
-    assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
 
 
 def test_open_file_skips_quoted_data_in_a_python_call():

@@ -43,6 +43,44 @@ def test_poll_loops_and_long_commands_name_the_background_one_shot(monkeypatch, 
     assert not bt("timeout 90 bash -c 'until grep -q EXIT= o.txt; do sleep 2; done'") and not bt('python kit_tests.py --area x')
 
 
+@pytest.mark.usefixtures('kit_env')
+def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 kit pytest runs got the product gate hint
+    gd = importlib.import_module('crafty.lib.guard')
+    monkeypatch.setattr(gd, 'write_log', lambda *a, **k: None)
+
+    def deny(cmd, cwd='D:/r/app'):
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd})
+        g.raw = g.cmd = cmd   # run() sets them
+        try:
+            g.check_heavy()
+        except gd._Done as e:
+            return str(e.out)
+        return ''
+    assert '--area guard-pyread' in deny('python -m pytest kitlib/tests/crafty_tests/test_guard_pyread.py -k pkg')
+    assert '--area guard-read' in deny('python -m pytest crafty_tests/test_guard_read.py', 'D:/w/.kit-worktrees/k-.claude/kitlib/tests')   # the kit cwd
+    assert 'memory gate' in deny('python -m pytest app/tests/test_render.py', 'D:/w/.kit-worktrees/k-app')   # a product worktree (g-0ce7df37)
+    assert 'memory gate' in deny('cd D:/w/.kit-worktrees/k-app && python -m pytest tests/test_render.py', 'D:/w/.claude')   # an agent's reset cwd
+    assert 'memory gate' in deny('python -m pytest D:/w/.kit-worktrees/k-app/tests/test_render.py', 'D:/w/.claude')
+    assert 'memory gate' in deny('python -m pytest tests/test_orders.py')   # a product run keeps the gate hint
+
+
+@pytest.mark.usefixtures('kit_env')
+def test_gws_download_without_output_denied():
+    """gws files export / delete / alt=media without -o writes download.<ext> into the cwd: denied; -o, --help, --dry-run and quoted text pass."""
+    from crafty.lib import guard as gd
+
+    def denied(cmd):
+        try:
+            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': 'D:/w'}).run()
+        except gd._Done as e:
+            return 'gws: add' in str(e.out)
+        return False
+    deny = ['gws drive files export --params x', 'gws drive files get --params \'{"fileId":"1","alt":"media"}\'', 'gws.cmd drive files export --params x']
+    allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
+             'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
+    assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
+
+
 def test_bash_hints_name_the_exact_call(tmp_path):
     gs = importlib.import_module('crafty.lib.guard_scripts')
     ls_cmd = 'ls -dR q q/*Codebase* 2>&1'
