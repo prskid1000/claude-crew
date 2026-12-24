@@ -262,11 +262,11 @@ _PRIV_CODE_GLOB = re.compile(rf'(?i)\.({private_files.CODE}|md)$')
 # a git verb that prints text: a private file written, staged or deleted in the same call would show in it
 _PRIV_GITSHOW = re.compile(r'\bgit\b[^;&|\n]*\s(?:diff\b(?![^;&|\n]*\s--(?:stat|shortstat|numstat|name-only|name-status)\b)|show|stash|format-patch|whatchanged|cat-file|archive|log\b[^;&|\n]*\s(?:-\w*[pu]|--(?:patch|unified|word-diff|color-words))|commit\b[^;&|\n]*\s-\w*v)\b')
 _PRIV_REDIRECT = r"""(?<![<=\->])(?:\d|&)?>>?\|?[ \t]*(?![&(])((?:"[^"\n]*"|'[^'\n]*'|[^\s;&|<>"'])+)"""
-# kit calls: text arguments of the verbs that only store or send them; env show / set, whose output is masked
+# kit calls: text arguments of the verbs that only store or send them; env show / set / drop, whose output is masked
 _KIT_PY = r"""(?:\w+=[^\s;&|<>()'"$`]*\s+)*(?:timeout\s+\d+\s+)?python3?(?:\.exe)?\s+(?:-X\s+utf8\s+)?["']?[\w./:~-]*kitlib/"""
 _KIT_ARGS = r"""(?:[ \t]+(?:"[^"$`\\]*"|'[^']*'|[^\s"'`$;&|<>()\\#]+))*"""
 _KIT_SAYS = re.compile(rf"""(?:(?<=^)|(?<=[;&|\n]))[ \t]*{_KIT_PY}bossy/(?:kitbag\.py["']?\s+(?:state\s+todo|note\s+(?:save|find))|bossy\.py["']?\s+(?:learn|board\s+msg|decide\s+(?:ask|record)))\b({_KIT_ARGS})""")
-_KIT_ENV = re.compile(rf"""(?:(?<=^)|(?<=[;&|\n]))[ \t]*(?:git(?:\s+-C\s+[\w./:~-]+)?\s+show\s+[\w./~^-]+:[\w./-]+\s*\|\s*)?{_KIT_PY}crafty/crafty\.py["']?\s+env\s+(?:show|set)\b({_KIT_ARGS})(?=[ \t]*(?:$|[;&|\n)]|\d?>))""", re.M)
+_KIT_ENV = re.compile(rf"""(?:(?<=^)|(?<=[;&|\n]))[ \t]*(?:git(?:\s+-C\s+[\w./:~-]+)?\s+show\s+[\w./~^-]+:[\w./-]+\s*\|\s*)?{_KIT_PY}crafty/crafty\.py["']?\s+env\s+(?:show|set|drop)\b({_KIT_ARGS})(?=[ \t]*(?:$|[;&|\n)]|\d?>))""", re.M)
 _PRIV_SPLIT = re.compile(r'''[\s'"`=@<>;,()|&{}!+]+|(?<![A-Za-z]):|(?<=[A-Za-z]{2}):|:(?![\\/])''')
 _PRIV_URL = re.compile(r'''(?i)\b(?!file:)[a-z][a-z0-9+.-]+://[^\s'"]*''')
 _PRIV_TREE = re.compile(r'''(?<![\w.-])(?:rgrep\b|[ef]?grep\b(?=[^;&|\n]{0,4000}\s["']?(?:-[a-zA-Z0-9]*[rR]|-[a-zA-Z0-9]*d\s*["']?rec|--rec|--deref|--di))|git\b[^;&|\n]{0,4000}(?:--no-index|\sarchive\b)|(?<!mr )(?<!\.py )diff\b(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*r)|--rec))'''
@@ -562,7 +562,7 @@ def _dropped(m):
 
 def _kit_text(raw):
     """The command without what kit calls only name: the quoted texts of a todo, note, learn or message (naming is not reading), the files of
-    crafty.py env show / set (masked output). Only in a call that starts a statement, outside quotes and heredocs, with nothing renamed."""
+    crafty.py env show / set / drop (masked output). Only in a call that starts a statement, outside quotes and heredocs, with nothing renamed."""
     raw = str(raw or '')
     if 'kitlib' not in raw or re.search(r'\b(?:python3?|timeout|git)\s*\(\s*\)|\b(?:function|alias)\b|\$\{?_(?!\w)', raw):   # $_: the last argument
         return raw

@@ -47,7 +47,7 @@ Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed
   credentials; a `*.local.*` or secret-named file whose text holds one, unsure counts) is refused to Edit, Write and
   shell commands, and Read or Grep runs on its masked view; a `*.local.*` without secrets is open. A folder Grep leaves such
   files out. Only those two start a kitty or a Claude Code session; a session started from an agent's shell has no such right. Free: ls, test, stat, rm, wc, git status / add / rm, a write with `>`, `ssh -i`, a name in a todo, note or
-  message. `crafty.py env show | set` (`-FromStore`, `-FromFile`), `crafty.py diff`: masked. A `git diff`, `show`, `log -p` or
+  message. `crafty.py env show | set` (`-FromStore`, `-FromFile`), `env drop -Lines <a-b>` (comment lines of an env file in the caller's own worktree), `crafty.py diff`: masked. A `git diff`, `show`, `log -p` or
   `stash show -p` whose patch holds such a file is refused. Not covered: a file name or commit computed at run time. A
   Python or Node script git does not track that opens one by a literal path is refused
   (not: through a module it imports, a shell script, `uv run`, `python -m <own module>`).

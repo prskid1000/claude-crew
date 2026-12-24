@@ -3,9 +3,10 @@ Tiers (tier()): 'store' the login store (names only: pokey.py user list) · 'val
 *.local.* / secret-named file whose text holds a secret (unsure counts as one) · '' open to every agent.
 CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <masked> for the rest (-: stdin, a CLI's JSON or KEY=value)
      crafty.py env set -File <f> -Key <k> -Value <v> | -FromStore <secret name> | -FromFile <f2>: sets or adds one key, prints no value
+     crafty.py env drop -File <f> -Lines <a-b> -Agent <id> [-Seen <stamp>]: comment lines of an env file in your own worktree: shown masked, then deleted
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L13-61 names · L64-163 values · L166-363 view · L366-532 verbs"""
+Sections: L14-62 names · L65-164 values · L167-364 view · L367-606 verbs"""
 import json
 import os
 import re
@@ -363,7 +364,7 @@ def mask_diff(text, secret=lambda names: True):
     return ''.join(out)
 
 
-# ---- verbs: crafty.py env show | set
+# ---- verbs: crafty.py env show | set | drop
 def _line_value(leaf, v, old=''):
     """A value as its format writes it; old: what stood there (a quoted YAML text stays one)."""
     if _format(leaf) == 'yaml':
@@ -452,12 +453,91 @@ def _from_file(f, key):
     return re.sub(r'\\(["\\$`])', r'\1', val) if got[-1][:1] == '"' else val
 
 
-def env_(do='', *, file='', key='', value=None, from_store='', from_file=''):
-    """crafty.py env: the masked view of a file with secrets, or one key set without showing the others."""
+def _bom(file):
+    with open(file, 'rb') as h:
+        return h.read(3) == b'\xef\xbb\xbf'
+
+
+def _put(file, text, bom):
+    """Write a private file in one step, its half-written copy as private."""
+    tmp = f'{file}.{os.getpid()}.env'   # a holder's name
+    try:
+        with open(tmp, 'w', encoding='utf-8-sig' if bom else 'utf-8', newline='') as h:
+            h.write(text)
+        os.replace(tmp, file)
+    finally:
+        if os.path.exists(tmp):
+            os.unlink(tmp)
+
+
+def _own(file, agent):
+    """'' when the file stands in a worktree the agent holds (its live board row; a pool slot: its lease too), else why not."""
+    import glob
+    from .jsonio import read_json
+    from .log import claim_holds
+    from .paths import kit_path
+    if not agent or agent != os.environ.get('KIT_AGENT', agent):
+        return 'name yourself: -Agent <id>'
+    rows = [read_json(f) or {} for f in glob.glob(os.path.join(glob.escape(kit_path('board')), '*.json'))]
+    tops = [w for r in rows if r.get('agent') == agent and r.get('status') != 'left' for w in r.get('worktrees') or [] if claim_holds(w, file)]
+    leased = [read_json(os.path.join(kit_path('wt-slots'), os.path.basename(os.path.normpath(w)) + '.json')) or {} for w in tops]
+    if not tops or any(x.get('agent') and (x['agent'] != agent or x.get('parked')) for x in leased):
+        return f'{file} is in no worktree that {agent} holds: comment lines go only from your own one'
+    return ''
+
+
+def _comments(text, leaf):
+    """The line numbers (from 1) of an env text's comments: no line inside a quoted or continued value."""
+    out, quote, more = set(), '', False
+    for i, ln in enumerate(text.splitlines(), 1):
+        if quote:
+            quote = '' if quote in ln.replace('\\' + quote, '') else quote
+        elif more:
+            more = ln.rstrip().endswith('\\')
+        elif ln.lstrip()[:1] == '#':
+            out.add(i)
+        else:
+            m = re.match(r'^\s*(?:export\s+)?[\w.$/-]+\s*[:=](.*)$', ln)
+            quote = '' if not m or leaf.lower().endswith('.properties') else _split_value(m.group(1))[2]
+            more = ln.rstrip().endswith('\\')
+    return out
+
+
+def _drop(file, lines, seen, agent):
+    """env drop: '' done, else why it is refused. The first call shows the lines masked with the file's stamp, the second one with that stamp deletes them."""
+    from .locks import locked
+    leaf, m = leaf_of(file), re.fullmatch(r'(\d+)(?:-(\d+))?', lines)
+    if not m:
+        return '-Lines is <a-b>, the first and the last line'
+    if not re.search(r'(?i)^\.env|\.env$|\.env\.|\.properties$', leaf):
+        return f'{leaf} is no env or properties file'
+    if why := _own(file, agent):
+        return why
+    with locked(file):
+        text, stamp = _text(file), str(os.stat(file).st_mtime_ns)
+        rows, a, b = text.splitlines(keepends=True), int(m[1]), int(m[2] or m[1])
+        if not 1 <= a <= b <= len(rows):
+            return f'lines {lines}: the file has {len(rows)}'
+        if other := sorted(set(range(a, b + 1)) - _comments(text, leaf)):
+            return f'line {other[0]} is no comment: only whole comment lines go'
+        if seen and seen != stamp:
+            return 'the file changed since you saw the lines: run it again without -Seen'
+        if seen:
+            _put(file, ''.join(rows[:a - 1] + rows[b:]), _bom(file))
+            print(f'dropped line {a}-{b} of {file}')
+            return ''
+    for i in range(a, b + 1):
+        print(f'{i}: {_comment(rows[i - 1].rstrip())}')
+    print(f'nothing deleted yet. To delete these lines: the same call with -Seen {stamp}')
+    return ''
+
+
+def env_(do='', *, file='', key='', value=None, from_store='', from_file='', lines='', seen='', agent=''):
+    """crafty.py env: the masked view of a file with secrets, one key set without showing the others, or comment lines deleted."""
     import sys
     given = [x for x in (value, from_store or None, from_file or None) if x is not None]
-    if do not in ('show', 'set') or not file or do == 'set' and (not key or len(given) != 1):
-        print('usage: crafty.py env show -File <f | -> [-Key <k>] | env set -File <f> -Key <k> -Value <v> | -FromStore <secret name> | -FromFile <f2>')
+    if do not in ('show', 'set', 'drop') or not file or do == 'set' and (not key or len(given) != 1) or do == 'drop' and (not lines or key or given):
+        print('usage: crafty.py env show -File <f | -> [-Key <k>] | env set -File <f> -Key <k> -Value <v> | -FromStore <secret name> | -FromFile <f2> | env drop -File <f> -Lines <a-b> -Agent <id> [-Seen <stamp>]')
         return 2
 
     def refused(why):
@@ -468,6 +548,9 @@ def env_(do='', *, file='', key='', value=None, from_store='', from_file=''):
         return refused('the login store is never shown or edited here; names: pokey.py user list -Target <t>; use a login: pokey.py api -As <login>, b.session(as_=...), pokey.py ui login; '
                        'a value into an env file: env set -FromStore <name>')
     try:
+        if do == 'drop':
+            why = _drop(os.path.realpath(file), lines, seen, agent)
+            return refused(why) if why else 0
         text = sys.stdin.read() if file == '-' else _text(file) if do == 'show' or os.path.exists(file) else ''
         if do == 'show':
             if not key:
@@ -491,22 +574,13 @@ def env_(do='', *, file='', key='', value=None, from_store='', from_file=''):
         from .locks import locked
         file = os.path.realpath(file)   # a link stays one
         with locked(file):
-            text, bom = _text(file) if os.path.exists(file) else '', False
-            if text:
-                with open(file, 'rb') as h:
-                    bom = h.read(3) == b'\xef\xbb\xbf'
+            text = _text(file) if os.path.exists(file) else ''
+            bom = bool(text) and _bom(file)
             new, how = with_key(text, leaf, key, str(value), copied)
             shown = view(new, leaf)
             if copied and not (KEY.search(key.rsplit('.', 1)[-1]) and by_name(file) and (by_name(file) == 'holder' or text_secret(new, leaf)) and view(with_key(text, leaf, key, 'Zq9' + os.urandom(12).hex(), True)[0], leaf) == shown):
                 return refused('a copied secret goes only into a private file (.env, *.local.*) under a key that says so (..._PASSWORD, ..._TOKEN, ..._KEY): else the next reader sees it')
-            tmp = f'{file}.{os.getpid()}.env'   # a holder's name: the half-written copy is as private
-            try:
-                with open(tmp, 'w', encoding='utf-8-sig' if bom else 'utf-8', newline='') as h:
-                    h.write(new)
-                os.replace(tmp, file)
-            finally:
-                if os.path.exists(tmp):
-                    os.unlink(tmp)
+            _put(file, new, bom)
     except LookupError as e:
         return refused(str(e).strip('\'"'))
     except (OSError, ValueError, AttributeError, TypeError) as e:   # AttributeError, TypeError: a dotted key through a JSON value that is no map

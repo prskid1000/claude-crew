@@ -119,6 +119,37 @@ def test_env_set_shows_no_value(tmp_path, monkeypatch, capsys):
     assert [p.name for p in tmp_path.glob('*.env.*')] == []
 
 
+def test_env_drop_deletes_only_seen_comment_lines_of_an_own_worktree(tmp_path, monkeypatch, capsys):
+    from _kit import paths
+    monkeypatch.setattr(pf, '_stores', lambda: [])
+    monkeypatch.delenv('KIT_AGENT', raising=False)
+    monkeypatch.setattr(paths, 'kit_path', lambda name, *a, **k: str(tmp_path / name))
+    mine, slots = tmp_path / 'mine', tmp_path / 'wt-slots'
+    for d in (mine, tmp_path / 'other', tmp_path / 'board', slots):
+        d.mkdir()
+    (tmp_path / 'board/a.json').write_text(json.dumps({'agent': 'devy-a', 'status': 'working', 'worktrees': [str(mine)]}))
+    e, body = mine / '.env', b'A=1\r\n# old hunter2\r\n# DB_PASSWORD=hunter3\r\nB="x\r\n# in hunter4\r\n"\r\nC=y \\\r\n# on hunter5\r\n#last'
+    e.write_bytes(body)
+    run = lambda lines, f=e, agent='devy-a', **k: (pf.env_('drop', file=str(f), lines=lines, agent=agent, **k), capsys.readouterr().out)
+    for lines in ('1-2', '2-4', '5', '8', '0-1', '9-10', '3-2', 'x', '1,2'):   # a setting, a line inside a value, no such line
+        rc, out = run(lines)
+        assert rc == 1 and 'REFUSED' in out and 'hunter' not in out, lines
+    rc, out = run('2-3')
+    assert rc == 0 and 'hunter' not in out and '3: # DB_PASSWORD=<masked>' in out and e.read_bytes() == body
+    stamp = out.split('-Seen ')[1].strip()
+    (tmp_path / 'other/.env').write_text('# x\n')
+    (mine / 'n.yml').write_text('# x\n')
+    assert [run('1', f=tmp_path / 'other/.env')[0], run('1', f=mine / 'n.yml')[0], run('2-3', agent='devy-b')[0], run('2-3', agent='')[0]] == [1] * 4
+    (slots / 'mine.json').write_text(json.dumps({'agent': 'devy-b'}))   # the slot went to another agent
+    assert run('2-3', seen=stamp)[0] == 1
+    (slots / 'mine.json').write_text(json.dumps({'agent': 'devy-a'}))
+    os.utime(e, ns=(1, int(stamp) + 1000))
+    assert run('2-3', seen=stamp)[0] == 1 and e.read_bytes() == body   # it changed since
+    os.utime(e, ns=(1, int(stamp)))
+    assert run('2-3', seen=stamp)[0] == 0 and e.read_bytes() == body.replace(b'# old hunter2\r\n# DB_PASSWORD=hunter3\r\n', b'')
+    assert pf.env_('drop', file=str(e)) == 2
+
+
 @pytest.mark.parametrize('leaf, text, key, value, want', [
     ('x.yml', 'a:\n# n\n\n    b: 1\n', 'a.c', 'z', 'a:\n    c: z\n# n\n\n    b: 1\n'), ('x.yml', 'a:  # n\n  b: 1\n', 'a.c', 'y', 'a:  # n\n  c: "y"\n  b: 1\n'), ('x.yml', 'a: 1.5\n', 'a', '2.5', 'a: 2.5\n'),
     ('x.json', '{\n  "rate": 1.2\n}', 'rate', '1.5', '{\n  "rate": 1.5\n}'),

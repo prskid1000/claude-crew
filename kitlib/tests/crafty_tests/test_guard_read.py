@@ -300,6 +300,7 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
               'git worktree list | rg -c app', 'tar cf - d', 'tar -xzf x.tgz -C e', 'cp -r d e', 'rg KEY e', 'echo A=2 >> e/.env; git diff --stat', 'echo A=2 > d/new.env; git diff',
               "python - <<'E'\nimport re\nprint(re.findall(r'\\.env$', 'x'), 'a')\nE"):
         assert not run(c), c
+    assert not run('python kitlib/crafty/crafty.py env drop -File e/.env -Lines 1-2 -Agent a') and run('python kitlib/x/y.py env drop -File e/.env; sort e/.env')
     root = tmp_path / 'r'   # no private file at its top: a missed folder shows
     for f in ('a.py', 'd/x.py', 's/app.py', 's/kit.local.json', 'e/.env', 'e/ok.txt', 'src/db/1_app_secret.xml', 'src/db/SecretPatterns.class', 'app/.env', 'conf/x.local.json', 'd/app.json'):
         (root / f).parent.mkdir(parents=True, exist_ok=True)
