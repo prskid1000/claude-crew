@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-552 receipt · L555-758 coverage
+Sections: L21-140 impact · L142-577 receipt · L580-783 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -232,7 +232,7 @@ def area_texts(texts):
     if _AREA_TEXTS.get('of') is not texts:   # one cache per texts dict (held, so its id is never reused)
         _AREA_TEXTS.update({'of': texts, 'code': {area_of(f): re.sub(r'\A\s*("""|\'\'\').*?\1', '', t, count=1, flags=re.S)
                                                   for f, t in texts.items() if AREA_RX.match(f)},
-                            'path': {area_of(f): f for f in texts if AREA_RX.match(f)}})
+                            'path': {area_of(f): f for f in texts if AREA_RX.match(f)}, 'mods': _TS.pkg_modules(texts)})
     return _AREA_TEXTS['code']
 
 def area_of(path):
@@ -267,20 +267,43 @@ def named_areas(texts, path):
     rx = file_rx(path, list(texts))
     return sorted({area_of(path)} if AREA_RX.match(path) and path in texts else set()) + sorted({a for a, t in area_texts(texts).items() if area_path(texts, a) != path and rx.search(t)})
 
-def own_areas(texts, path):
-    """The areas that test code file path itself: the one named after it, else those whose test loads it or names the file ([]: none)."""
-    from bossy.lib.kit_admin import owns
-    how = {a: owns(path, area_path(texts, a), t) for a, t in area_texts(texts).items()}
-    return sorted(a for a, h in how.items() if h == 'named') or sorted({a for a, h in how.items() if h} | set(named_areas(texts, path)))
+def is_code(path):
+    """A code file outside kitlib/tests, as the push gate counts them (kit_admin.impact_gate)."""
+    return (path.endswith((*CODE_EXT, '.mjs', '.cjs')) or path.startswith('.githooks/')) and not path.startswith('kitlib/tests/')   # ref-ok: file endings, no script path
 
-def ran_areas(kit, data, texts, path, mb):
-    """The areas the coverage map saw run a part of code file path changed since mb; a changed part the map lacks: any part of the file."""
-    m = load_map('kit', kit) if path.endswith(CODE_EXT) and not path.startswith('kitlib/tests/') else None
-    if not m:
+def topic_areas(texts, path):
+    """The areas named after code file path: test_<module>[_<topic>].py of its package (lint NAME-TESTPREFIX's rule)."""
+    at = area_texts(texts)
+    mods, p = _AREA_TEXTS['mods'], path.split('/')
+    mine = (p[1], p[-1][:-3].strip('_')) if path in texts and path.endswith('.py') and len(p) > 2 else None
+    return sorted(a for a in at if mine and mine[1] in mods.get(mine[0], ()) and _TS.tested_module(area_path(texts, a), mods) == mine)
+
+def own_areas(texts, path):
+    """The areas that test code file path itself: those named after it, else those whose test loads it or names the file ([]: none)."""
+    from bossy.lib.kit_admin import loads_module
+    return topic_areas(texts, path) or sorted({a for a, t in area_texts(texts).items() if loads_module(path, t)} | set(named_areas(texts, path)))
+
+def reach_areas(kit, data, texts, path, mb):
+    """Every area a change of path since mb can reach, never cut to kitTests.maxAreas (the reuse key: kit_admin._change_pick); None: any area.
+    Shared by all: kitlib/_kit but its vendors, a .json _kit loads (config defaults, registries), a code file over the cap's own areas. Else who names,
+    loads or calls it, who the coverage map saw run a changed part (a part it lacks: any part of the file) and, for an area or a file the
+    map never captured, who reaches it over two calls."""
+    lib = [f for f in texts if f.startswith('kitlib/_kit/') and '/vendors/' not in f]
+    if path in lib or path.startswith('kitlib/_kit/') and path not in texts or path.endswith('.json') and any(osp.basename(path) in texts[f] for f in lib):
+        return None
+    if path.endswith('.md') or path.startswith('kitlib/tests/'):
         return []
+    own = {*own_areas(texts, path), *named_areas(texts, path)} if is_code(path) else set(named_areas(texts, path))
+    if is_code(path) and len(own) > int(kit_param('kitTests.maxAreas')):
+        return None
+    far, m = set(impact(data, path, 2, texts)['areas']), load_map('kit', kit)
+    near = own | set(impact(data, path, 1, texts)['areas'])
+    if not m or not is_code(path):
+        return sorted(near | far)
     cu = changed_units(kit, data, path, mb)
     us = cu if all(u in m['by'] for u in cu) else [u for u in m['by'] if u.startswith(path + '#')]
-    return sorted({m['area'][i] for u in us for i in m['by'][u]} & set(area_texts(texts)))
+    ran = {m['area'][i] for u in us for i in m['by'][u]} & set(area_texts(texts))
+    return sorted(near | ran | (far - set(m['area'].values()) if us else far))
 
 def merge_base(kit, base='origin/main', fallback=''):
     return proc.merge_base(kit, base, fallback=fallback, timeout=kit_param('flow.gitTimeoutSec'))
@@ -458,12 +481,14 @@ def pick_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
     """([area], [why line]) to run for one changed file: change_areas plus the file's own areas (own_areas) on every path; more own
     areas than kitTests.maxAreas (paths.py): change_areas narrows them. A code file only the graph ties to a test: a NO OWN AREA line."""
     got, why = change_areas(kit, data, texts, path, mb, r, stable, cover)
-    if not path.endswith(CODE_EXT) or path.startswith('kitlib/tests/') or path not in texts or BUNDLE_SRC.match(path) or path == plugin('scaffold').SHARED:
+    if not is_code(path) or path not in texts or BUNDLE_SRC.match(path) or path == plugin('scaffold').SHARED:
         return got, why
     own = own_areas(texts, path)
     if not own and got:
         why = why + [f'NO OWN AREA {path}: no test is named after it, loads it or names it; only its callers\' areas run: {fmt.names(got)}']
-    if len(own) > int(kit_param('kitTests.maxAreas')) or not set(own) - set(got):
+    if len(own) > int(kit_param('kitTests.maxAreas')) and not topic_areas(texts, path):
+        return got, why + [f'NO OWN AREA {path}: no test is named after it, {len(own)} load or name it (over kitTests.maxAreas): only those of its changed parts run']
+    if not set(own) - set(got):
         return got, why
     return sorted({*got, *own}), why + [f'{path}: own area(s): {",".join(own)}']
 

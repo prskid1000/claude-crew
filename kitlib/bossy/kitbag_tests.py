@@ -17,7 +17,7 @@ picks it (a file it names still picks it); the weekly full run runs it; one fail
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
 Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-841 policy ·
   L843-888 lint TEST-REAL (owner 2026-12-04) · L890-908 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L910-1032 lint NAME-TESTPREFIX (owner 2026-12-04)
+  L910-1040 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, bisect, contextlib, datetime, hashlib, itertools, json, os, re, statistics, sys
 import os.path as osp
@@ -910,18 +910,27 @@ def extended_areas(runner_text, name='EXTENDED'):
 # ---- lint NAME-TESTPREFIX (owner 2026-12-04): kitlib/tests mirrors kitlib, tests are test_<unit>_<behaviour> (conftest.py header)
 TEST_FOLDERS = {'core': '_kit', 'runner': 'tests'}   # else <pkg>_tests -> kitlib/<pkg>
 
+def pkg_modules(files):
+    """{package: its module names}: kitlib/<pkg>/../<module>.py, skills/<s>/scripts/<module>.py (<s>_tests: conftest.py AREAS)."""
+    mods = {}
+    for f in files:
+        p = f.split('/')
+        if f.endswith('.py') and p[-1] != '__init__.py' and (p[0] == 'kitlib' and len(p) >= 3 and (p[1] != 'tests' or len(p) == 3)
+                                                             or p[0] == 'skills' and len(p) == 4 and p[2] == 'scripts'):
+            mods.setdefault(p[1], set()).add(p[-1][:-3].strip('_'))
+    return mods
+
+def tested_module(test, mods):
+    """(package, module) of kitlib/tests/<folder>/test_<module>[_<topic>].py, the longest module name that fits; None: outside the mirror."""
+    d, name = test.split('/')[2], osp.basename(test)[5:-3]
+    pkg = TEST_FOLDERS.get(d) or (d[:-6] if d.endswith('_tests') else '')
+    return max(((pkg, m) for m in mods.get(pkg, ()) if name == m or name.startswith(m + '_')), key=lambda x: len(x[1]), default=None)
+
 def prefix_problems(files, texts, runner_text=''):
     """NAME-TESTPREFIX: a test file outside the mirror (folder not core / runner / <pkg>_tests, or a name not
     test_<module>[_<topic>] of that package); a test named with one word (test_<unit>_<behaviour>); a test_* function outside a
     test file (pytest collects a fixture or helper so named); an EXTENDED or ESSENTIAL area with no test file."""
-    mods = {}
-    for f in files:
-        p = f.split('/')
-        if len(p) >= 3 and p[0] == 'kitlib' and f.endswith('.py') and (p[1] != 'tests' or len(p) == 3):
-            mods.setdefault(p[1], set()).add(p[-1][:-3])
-        elif len(p) == 4 and p[0] == 'skills' and p[2] == 'scripts' and f.endswith('.py'):   # skills/<s>/scripts -> <s>_tests (conftest.py AREAS)
-            mods.setdefault(p[1], set()).add(p[-1][:-3])
-    out, areas = [], set()
+    mods, out, areas = pkg_modules(files), [], set()
     for f in sorted(x for x in files if x.startswith('kitlib/tests/') and x.endswith('.py')):
         p, name = f.split('/'), osp.basename(f)
         is_test = name.startswith('test_')
@@ -929,8 +938,7 @@ def prefix_problems(files, texts, runner_text=''):
             out.append(('NAME-TESTPREFIX', f, f'{name}: tests sit one folder deep: kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py (conftest.py header)'))
         elif is_test:
             areas.add(name[5:-3].replace('_', '-'))
-            pkg = TEST_FOLDERS.get(p[2]) or (p[2][:-6] if p[2].endswith('_tests') else '')
-            if not any(name[5:-3] == m.strip('_') or name[5:-3].startswith(m.strip('_') + '_') for m in mods.get(pkg, ()) if m != '__init__'):
+            if not tested_module(f, mods):
                 out.append(('NAME-TESTPREFIX', f, f'{name}: tests mirror kitlib: kitlib/tests/<pkg>_tests/test_<module>[_<topic>].py for kitlib/<pkg>/../<module>.py '
                                                   f'or skills/<pkg>/scripts/<module>.py (core: kitlib/_kit, runner: kitlib/tests; conftest.py header)'))
         try:

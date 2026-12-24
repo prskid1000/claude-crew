@@ -300,6 +300,7 @@ def test_junit_tables_and_pending(kt, tmp_path):
                  '<testcase classname="tests.py.refs.test_tools" name="test_c" time="0"><skipped type="pytest.xfail" message="awaiting core porter"/></testcase>'
                  '</testsuite></testsuites>', encoding='utf-8')
     a = kt.parse_junit(str(x))['tools']
+    assert kt.not_run({'tools': a, 'x': {'waits': [('test_e', '')]}}) == ['tools::test_c (awaiting core porter)', 'x::test_e (no reason given)']
     assert (a['pass'], a['fail'], a['pending'], round(a['s'], 1)) == (1, 1, 1, 2.0) and a['out'][0].startswith('FAIL test_b') and a['checks'][1] == (0.5, 'F', 'test_b')
 
 
@@ -348,7 +349,8 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path, monkeypatch): 
     assert kt.same_tree_passes('t2', ['a', 'b', 'c'], str(tmp_path)) == ['a'] and kt.same_tree_passes('t0', ['a'], str(tmp_path)) == []   # a reuse is no run
     kt.write_receipt(str(tmp_path), 't11', True, 'main', {'a': 'pass'}, keep=10, sha='s1')
     assert rows() == [f't{i}' for i in range(2, 12)]
-    kt.write_receipt(str(tmp_path), 't12', False, 'main', {'a': 'pass'}, keep=10, sha='s2')   # a dirty checkout: no sha, never reused by the train
+    kt.write_receipt(str(tmp_path), 't12', False, 'main', {'a': 'pass'}, keep=10, sha='s2', pending=['a::test_x (no gh)'])   # a dirty checkout: no sha, never reused by the train
+    assert json.loads((tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-1])['pending'] == ['a::test_x (no gh)']
     with open(tmp_path / 'kit-tests-areas.jsonl', 'a', encoding='utf-8') as fh:   # a train reuse row is no run
         fh.write(json.dumps({'tree': 't13', 'areas': {}, 'fromAreas': {'a': 'pass'}, 'from': {'kit/x': 's1'}}) + '\n')
     shas = [json.loads(x).get('sha') for x in (tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-3:]]

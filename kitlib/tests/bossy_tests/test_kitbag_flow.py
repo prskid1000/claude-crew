@@ -63,17 +63,37 @@ def test_a_changed_file_brings_its_own_areas_on_every_path(monkeypatch, kitbag):
     monkeypatch.setattr(fl, 'hunk_lines', lambda *a: [])
     tests = {'core/test_host_zed.py': "kit_conf({'gitHostType': 'zed'})\n", 'core/test_dot.py': "kitfn('_kit.net', 'get')\n", 'bossy_tests/test_many.py': 'from _kit import (fmt,\n    net)\n',
              'crafty_tests/test_net.py': "x = 'net'\n", 'core/test_p.py': "im = kitbag.plugin('zed')\n"}
-    texts = {**{f: '' for f in (own, 'kitlib/_kit/net.py', 'kitlib/_kit/lone.py', 'kitlib/bossy/kitbag_zed.py')}, **{f'kitlib/tests/{f}': t for f, t in tests.items()}}
+    tests.update({'core/test_host_zed_topic.py': '', 'demo_tests/test_tool_run.py': ''})   # test_<module>_<topic>.py; a skill's script
+    texts = {**{f: '' for f in (own, 'kitlib/_kit/host.py', 'skills/demo/scripts/tool.py', 'kitlib/_kit/net.py', 'kitlib/_kit/lone.py', 'kitlib/bossy/kitbag_zed.py')}, **{f'kitlib/tests/{f}': t for f, t in tests.items()}}
 
     def pick(f, graph):
         return fl.pick_areas(SRC, {'nodes': [], 'files': [{'id': f}], 'edges': []}, texts, f, 'HEAD', {'areas': graph}, stable=set())
-    assert pick(own, ['p'])[0] == ['host-zed', 'p'] and pick(own, ['p', 'dot', 'many'])[0] == ['host-zed']   # few areas; a hub whose diff names none
+    zed = ['host-zed', 'host-zed-topic']
+    assert pick(own, ['p'])[0] == [*zed, 'p'] and pick(own, ['p', 'dot', 'many'])[0] == zed   # few areas; a hub whose diff names none
+    assert pick('skills/demo/scripts/tool.py', [])[0] == ['tool-run'] and fl.topic_areas(texts, 'kitlib/_kit/host.py') == []   # host_zed is the longer module name
     assert pick('kitlib/_kit/net.py', [])[0] == ['dot', 'many'] and pick('kitlib/bossy/kitbag_zed.py', [])[0] == ['p']   # crafty's test_net is another package's
     monkeypatch.setattr(fl, 'cover_pick', lambda *a: (['p'], ['x: coverage']))
-    assert pick(own, ['p'])[0] == ['host-zed', 'p']
+    assert pick(own, ['p'])[0] == [*zed, 'p']
     areas, why = pick('kitlib/_kit/lone.py', ['p'])
     line = next(w for w in why if w.startswith('NO OWN AREA kitlib/_kit/lone.py'))
     assert areas == ['p'] and line.endswith(': p') and fl.WHY_ACT.match(line) and not any('NO OWN AREA' in w for w in pick(own, ['p'])[1])
+
+
+def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
+    """reach_areas (the reuse key): shared code and config touch every area; else callers, who ran the part and, uncaptured, who is two calls away."""
+    fl, f, cfg = kitbag.plugin('impact'), 'kitlib/crafty/lib/zed.py', 'kitlib/crafty/kit.example.json'
+    texts = {**{f'kitlib/tests/core/test_{a}.py': 'import hub\n' for a in ('near', 'r1', 'r2', 'far', 'new')}, f: '', 'kitlib/crafty/hub.py': '', 'kitlib/_kit/net.py': "P = 'kit.example.json'\n",
+             'kitlib/_kit/vendors/v.py': '', cfg: '{}', 'kitlib/crafty/other.json': '{}'}
+    m = {'by': {f + '#f': {1}, f + '#g': {2}}, 'area': {1: 'r1', 2: 'r2', 3: 'far', 4: 'near'}}
+    monkeypatch.setattr(fl, 'kit_param', lambda k: 4)
+    monkeypatch.setattr(fl, 'load_map', lambda *a: m)
+    monkeypatch.setattr(fl, 'impact', lambda data, p, depth, texts: {'areas': ['near'] + ['far', 'new'] * (depth > 1)})
+    reach = lambda p: fl.reach_areas(SRC, {}, texts, p, 'T')
+    for units, want in (({f + '#f': 1}, ['near', 'new', 'r1']), ({f + '#h': 1}, ['near', 'new', 'r1', 'r2'])):   # new: never captured; a part the map lacks: any part
+        monkeypatch.setattr(fl, 'changed_units', lambda *a, u=units: u)
+        assert reach(f) == want
+    assert reach('kitlib/_kit/vendors/v.py') == reach('kitlib/crafty/other.json') == ['far', 'near', 'new']   # the map never saw the file
+    assert [reach(x) for x in ('kitlib/_kit/net.py', 'kitlib/_kit/gone.py', cfg, 'kitlib/crafty/hub.py')] == [None] * 4 and reach('README.md') == []
 
 
 def test_parse_cache_appends_the_changed_files_and_heals(tmp_path, kitbag):
