@@ -4,7 +4,7 @@ Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <f
 Steps: tests, board, landing (the train), tell, rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L16-92 record · L95-195 finish · L198-239 holds · L242-447 steps · L450-511 waits · L514-581 server"""
+Sections: L16-92 record · L95-195 finish · L198-239 holds · L242-448 steps · L451-512 waits · L515-582 server"""
 import contextlib, glob, json, os, re, secrets, subprocess, sys, time, types
 import os.path as osp
 
@@ -362,9 +362,10 @@ def _worktree(j):
         c, out = _kit('kitlib/crafty/crafty.py', 'wt', 'remove', '-Dir', d, *(['-Session', j['session']] if j['session'] else []))
         if c or osp.isdir(d):
             return 'again', _lines(out)
-    if lt._git('rev-parse', '--verify', '-q', f'refs/heads/{br}', root=lt.main_root())[1]:
+    there = lambda: lt._git('rev-parse', '--verify', '-q', f'refs/heads/{br}', root=lt.main_root())[1]
+    if there():
         kept = _drop_branch(br)
-    return 'next', 'ring', {'kept': kept}
+    return 'next', 'ring', {'kept': kept if kept and there() else ''}   # gone after all: the wt remove of a killed step was still at it
 
 
 def _live_clone():

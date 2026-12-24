@@ -313,6 +313,19 @@ def test_a_clean_up_that_fails_is_named_and_the_rest_runs(w):
     assert 'LEFT: worktree: ' in w.rings()[0]['text'] and len(w.rings()) == 1
 
 
+@pytest.mark.parametrize('gone', [True, False])
+def test_the_ring_names_a_kept_branch_only_when_it_is_there(w, monkeypatch, gone):
+    """The wt remove of a killed step still runs and deletes the branch between this step's look and its own try."""
+    def drop(br):
+        if gone:
+            w.g('branch', '-D', br)
+        return 'no such branch' if gone else 'not merged'
+    monkeypatch.setattr(w.lj, '_drop_branch', drop)
+    w.finish()
+    w.go()
+    assert ('branch kept' in w.rings()[0]['text']) is not gone
+
+
 REFUSED = {
     'sha': dict(sha='1' * 40), 'short sha': dict(sha='abc'), 'row': dict(rows=['l.md:NONE']), 'row shape': dict(rows=['T1']), 'no review': dict(review='')}
 
