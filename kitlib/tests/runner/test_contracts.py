@@ -116,20 +116,22 @@ def test_fake_tracker_fixture(fake_tracker):
 
 
 def test_real_local_files_refused(kit_env, tmp_path, monkeypatch):
-    """The logins file resolves inside the test kit; every route to a real one is refused (dummy files, the guard's root pointed at them)."""
+    """The logins file and the state resolve outside the real kit; every route into a real one is refused (dummy files, the guard's root pointed at them)."""
     import conftest
     from _kit import paths
     from _kit.vendors import secret_store
     assert paths.same(secret_store.secret_file(), f'{kit_env}/skills/pokey/targets.local.json')
+    assert not paths.kit_path('tasks', kit=conftest.SRC).startswith(conftest.SRC) and paths.kit_path('tasks').startswith(kit_env)
     logins, conf, src = (str(tmp_path / 'real' / n) for n in ('targets.local.json', 'kit.local.json', 'plain.json'))
-    os.mkdir(tmp_path / 'real')
+    os.makedirs(tmp_path / 'real' / '.state')
     for p in (logins, conf, src):
         with open(p, 'w', encoding='utf-8') as fh:
             fh.write('{}')
     monkeypatch.setitem(conftest._LIVE, 'roots', (os.path.normcase(str(tmp_path / 'real')) + os.sep,))
     routes = [lambda: open(logins, encoding='utf-8'), lambda: open(conf, 'a', encoding='utf-8'), lambda: open(os.fsencode(conf), 'ab'),
               lambda: shutil.copy2(src, conf), lambda: shutil.copy2(logins, src), lambda: os.replace(src, conf), lambda: os.link(src, conf + '.local.x'),
-              lambda: os.truncate(conf, 0), lambda: os.remove(conf)]
+              lambda: os.truncate(conf, 0), lambda: os.remove(conf), lambda: open(tmp_path / 'real' / 'stray', 'w'), lambda: os.mkdir(tmp_path / 'real' / 't'),
+              lambda: os.listdir(tmp_path / 'real' / '.state')]
     for i, route in enumerate(routes):
         with pytest.raises(AssertionError, match='reached the real local file'):
             route()

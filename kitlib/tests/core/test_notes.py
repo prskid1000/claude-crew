@@ -558,6 +558,7 @@ def test_cue_rule_is_read_before_its_command_runs(kit_env, tmp_path, monkeypatch
             m.setattr(guard_client, 'INPUT', json.dumps(lost))
             m.setattr(guard_client, '_dying', False)
             m.setattr(guard_client, 'log_line', lambda *a, **k: None)
+            m.setattr(guard_client, 'guard_log', lambda stream='guard': str(tmp_path / 'guard.jsonl'))
             m.setattr(guard_client, '_exit', lambda code, out='', err='': (_ for _ in ()).throw(SystemExit(code)))
             with pytest.raises(SystemExit) as e:
                 guard_client.crashed(event, 'slow', event)
