@@ -9,7 +9,7 @@ Outputs: a line per mutant: KILLED by <test, or the time limit> | SURVIVED <n> p
   NOT PROVEN (the write guard stopped a write to a kit checkout in the killing test: the mutant's, or the test is not isolated);
   a survivor's line also counts the covering tests that did not run the change and those outside --area.
 Exit codes: 0 all killed · 1 one survived, not reached, not proven, TREE-MOVED, or a killing test fails without a mutant too · 2 a bad spec, too many areas.
-Sections: L17-77 plugin · L80-226 run"""
+Sections: L18-78 plugin · L81-256 run"""
 import contextlib, json, os, re, sys
 import os.path as osp
 
