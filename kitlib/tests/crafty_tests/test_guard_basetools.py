@@ -445,12 +445,15 @@ def test_a_kit_call_carries_its_callers_transcript(tmp_path):
             return o['updatedInput']['command']
     for c in (f'{boss} board join -Type kitty', f"cd d && {dev} wt commit -Message 'a b'", f"O='{boss}'; $O board beat"):
         assert ran(c) == f"export KIT_TRANSCRIPT='{own}'; {c}" and supervise_shells.shell_command(f'bash -c "{ran(c)}"') == c   # the shell table reads the command as its transcript has it
+    c = f'{boss} wake wait'
+    for q in ("'\"'\"'", "'\\''"):   # a Claude Code shell's own form
+        assert supervise_shells.shell_command('bash -c "shopt -u extglob || true && eval \'' + ran(c).replace("'", q) + '\' < /dev/null && pwd -P >| x"') == c, q
     c = f'{boss} board join -Type kitty'
     assert ran(c, agent='') == f"export KIT_TRANSCRIPT='{main}'; {c}" and ran(c, agent='x9') == f"export KIT_TRANSCRIPT=''; {c}"   # its own not found: never its parent's
+    assert ran(c, tool='Monitor').startswith('export ') and ran(f'# why\n{c}', tool='PowerShell') and ran(f'#requires -Version 7\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'param($a)\n{c}', tool='PowerShell') is None and ran('git status') is None   # ref-ok: the tool's name
-    assert ran(c, 'default').endswith(c) and ran(f'{dev} wt commit -Message x', 'default').endswith(' x')
-    for x in (f'{c}; rm x', f'{c} && {boss} deploy merge', f'{boss} deploy merge', f'{c} > o.txt'):   # a person is asked about these as before
-        assert ran(x, 'default') is None, x
+    for x in (c, f'{dev} wt commit -Message x', f'{c}; rm x', f'{boss} deploy merge'):   # a person is asked as before: no answer from the guard
+        assert ran(x, 'default') is ran(x, 'plan') is None, x
 
 
 def test_a_read_hint_names_a_usable_path_and_the_rest_of_the_call(tmp_path):

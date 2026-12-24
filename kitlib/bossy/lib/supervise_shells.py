@@ -20,7 +20,7 @@ from bossy.lib.supervise_resources import (
 # ---- shells: agents' background shells (Shells table, ORPHAN / STALLED, -AutoFix kills)
 def shell_command(cl):
     """Extract the inner command body from an eval or -Command / -c shell invocation, without the guard's caller export: no transcript holds that."""
-    return re.sub(r"""^(?:export |\$env:)KIT_TRANSCRIPT='[^']*'; """, '', _shell_body(cl))
+    return re.sub(r"""^(?:export |\$env:)KIT_TRANSCRIPT=('"'"'|')[^'"]*\1; """, '', _shell_body(cl))
 
 
 def _shell_body(cl):

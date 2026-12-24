@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1061 guard state · L1064-1083 entry"""
+Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1059 guard state · L1062-1081 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -668,17 +668,15 @@ class _Guard(_FileRules, _CommandRules):
         return kit > 0
 
     def caller_export(self, cmd, free):
-        """cmd with the caller's transcript in front when it runs a kit entry script, else cmd; an inherited one is overwritten. free: this call asks nobody;
-        else only a line of nothing but board and wt commit verbs, so a person's prompt is neither added nor skipped for another verb."""
-        if 'transcript_path' not in self.in_ or not re.search(r'\b(bossy|crafty|kitbag)\.py\b', cmd):
-            return cmd
-        if not free and (len(re.findall(r'\.py\b', cmd)) != len(re.findall(r'\.py["\']?\s+(?:board\s+(?:join|beat|leave)|wt\s+commit)\b', cmd)) or not self.kit_command(cmd)):
+        """cmd with the caller's transcript in front when it runs a kit entry script, else cmd; an inherited one is overwritten. Not free (a person may be asked): as typed,
+        since only an 'allow' can carry the change and it would skip the prompt."""
+        if not free or 'transcript_path' not in self.in_ or not re.search(r'\b(bossy|crafty|kitbag)\.py\b', cmd):
             return cmd
         from bossy.ctx_hook import transcript_of
-        tx = transcript_of(self.in_)
-        if re.search(r"['\r\n]", tx) or (self.tn != 'Bash' and re.match(r'(?i)\s*(param\b|using\b|#|\[)', cmd)):   # ref-ok: PowerShell takes these only as the first line
+        tx, sh = transcript_of(self.in_), self.tn == 'Bash' or _ieq(self.tool, 'Monitor')   # Monitor runs bash
+        if re.search(r"['\r\n]", tx) or (not sh and re.match(r'(?i)\s*(param\b|using\b|#requires|\[)', cmd)):   # ref-ok: PowerShell takes these only as the first line
             return cmd
-        return f"{'export ' if self.tn == 'Bash' else '$env:'}KIT_TRANSCRIPT='{tx}'; {cmd}"
+        return f"{'export ' if sh else '$env:'}KIT_TRANSCRIPT='{tx}'; {cmd}"
 
     def send_rewrite(self, notes):
         """Emit Hook rewritten-command response if rewrite changed command text."""
