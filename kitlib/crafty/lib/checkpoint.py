@@ -132,7 +132,7 @@ def checkpoint(*, agent='', run='', step='', evidence='', item='', next='', dir=
     c['decisions'] = [d.get('id') for d in status.read_json_files(kit_path('decisions')) if d.get('agent') == agent and d.get('status') == 'pending']
     write_state(jf, c)
     on = str(git(dir, 'branch', '--show-current').out or '').strip() if dir else ''   # none in a rebase: the recorded one stays
-    if w := work.note(work.caller(agent=agent, run=run), step, evidence or s.get('head', ''), item, {'worktree': dir, **({'branch': on} if on else {})} if dir else None, c['next'] if next or step in STEPS else '', **({'half': notes} if notes else {})):
+    if w := work.note(work.caller(agent=agent, run=run, dir=dir), step, evidence or s.get('head', ''), item, {'worktree': dir, **({'branch': on} if on else {})} if dir else None, c['next'] if next or step in STEPS else '', **({'half': notes} if notes else {})):
         print(w)
     if gap is not None:   # a handoff at the cap: censored
         cap = float(params.param('budget.stepHours') or 0)

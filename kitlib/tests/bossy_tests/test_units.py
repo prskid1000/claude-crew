@@ -286,6 +286,47 @@ def test_a_commit_of_the_ended_agent_leaves_the_next_key_good(desk, capsys, monk
     assert rc == 0 and ('DONE (never again) commit' in out) is ok, out
 
 
+@pytest.mark.real
+def test_a_verb_finds_its_unit_by_session_then_name_then_worktree(desk, capsys, monkeypatch, tmp_path):
+    """A successor under another id uses the name of its order: its commit and its checkpoint reach the record."""
+    from crafty.lib import wt
+    repo(desk.wt)
+    old = join(capsys, type_='kitty', agent='kitty-p', run='kitty-p', items=['abc12345'])[2]
+    board.claim_worktree(old, desk.wt)
+    two = join(capsys, unit=key_of(units.prompt('kitty-p.kit')), agent='kitty-n')[2]
+    other = join(capsys, type_='kitty', agent='kitty-z', run='run-z')[2]
+    who = lambda **k: work.caller(**k).get('session', '')
+    assert who(session=two) == who(agent='kitty-p', run='kitty-p') == who(agent='kitty-order', dir=desk.wt) == two
+    for kw in ({'session': old}, {'agent': 'kitty-z', 'run': 'other', 'dir': desk.wt}, {'agent': 'steppy-1', 'dir': desk.wt}):   # replaced, with its own row, another type
+        assert who(**kw) == '', kw
+    checkpoint.checkpoint(agent='kitty-p', run='kitty-p', step='4c', evidence='abc')
+    checkpoint.checkpoint(agent='kitty-order', step='4d', evidence='abc', dir=desk.wt)
+    with open(osp.join(desk.wt, 'a.py'), 'a', encoding='utf-8') as h:
+        h.write('three\n')
+    assert wt.wt('commit', dir=desk.wt, message='fix: the third line', agent='kitty-p') == 0
+    assert [x['part'] for x in work.read('kitty-p.kit')['parts']] == ['4c', '4d', 'commit']
+    put = lambda tok, **kw: util.update_entry(osp.join(board.board_dir(), f'{tok}.json'), lambda x: {**x, **kw})
+    both = lambda: (who(agent='kitty-p'), who(agent='kitty-order', dir=desk.wt))
+    for old_tx, new_tx, calls, want in (('', '', 'n', two), ('p', '', 'n', two), ('p', '', 'p', ''), ('p', 'n', 'n', two), ('p', 'n', 'p', ''), ('', 'n', 'P', ''), ('p', 'n', 'N', two)):
+        put(old, transcript=old_tx and f'/t/agent-{old_tx}.jsonl')   # the guard says who calls: the replaced agent itself writes nothing
+        put(two, transcript=new_tx and f'/t/agent-{new_tx}.jsonl')
+        monkeypatch.setenv('KIT_TRANSCRIPT', f'/T/agent-{calls}.jsonl')
+        assert both() == (want, want), (old_tx, new_tx, calls)
+    monkeypatch.setenv('KIT_TRANSCRIPT', '')
+    put(two, status='left', crashed='x')
+    assert both() == (two, '')   # cut: by its name only
+    put(two, status='working', crashed='')
+    board.board('leave', session=other)
+    assert who(agent='kitty-z', dir=desk.wt) == two   # its own row has ended
+    three = join(capsys, unit=key_of(units.prompt('kitty-p.kit')), agent='kitty-m')[2]
+    assert who(agent='kitty-p') == three
+    again = join(capsys, type_='kitty', agent='kitty-p', run='run-2', items=['abc12346'])[2]   # the name comes back in another run and is taken over there too
+    elsewhere = join(capsys, unit=key_of(units.prompt(work.row(again)['unit'].split('#')[0])), agent='kitty-q')[2]
+    put(elsewhere, worktrees=[str(tmp_path / 'two')])
+    assert who(agent='kitty-p') == '' and who(agent='kitty-p', dir=desk.wt) == three and who(agent='kitty-p', run='run-2') == elsewhere
+    assert who(agent='kitty-p', dir=str(tmp_path / 'two')) == elsewhere and who(agent='kitty-p', dir=str(tmp_path / 'three')) == ''
+
+
 def test_a_land_board_of_the_ended_agent_leaves_the_next_key_good(desk, capsys, monkeypatch):
     tok = join(capsys, type_='kitty', agent='kitty-e', run='kitty-e', items=['abc12345'])[2]
     for k, v in {'_git': lambda *a, **k: ('', []), '_git1': lambda *a, **k: 'abc1234', 'lander_red': lambda *a: ([], []), 'land_wait_line': lambda b: '',

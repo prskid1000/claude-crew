@@ -1,7 +1,7 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L20-96 record · L99-218 claims · L221-323 verbs · L326-344 place"""
+Sections: L20-96 record · L99-218 claims · L221-335 verbs · L338-356 place"""
 import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
@@ -225,14 +225,26 @@ def row(session):
 
 
 def caller(session='', agent='', run='', dir=''):
-    """The caller's live board row with a unit: by board session, else agent (and run), else the worktree it claims; {} = it works without a record."""
+    """The caller's live board row with a unit: by board session, else agent (and run) or who took its work over, else the worktree an agent of its
+    type claims; {} = it works without a record. A name with a live row of its own never gets another agent's."""
     from .log import claim_holds
+    mine = lambda r: r.get('unit') and not r.get('takenOverBy') and (r.get('status') != 'left' or ((agent or session) and r.get('crashed')))
     if session:
-        rows = [row(session)]
-    else:
-        rows = [read_state(f) or {} for f in glob.glob(osp.join(glob.escape(kit_path('board')), '*.json'))]
-    hit = [r for r in rows if r.get('unit') and not r.get('takenOverBy') and (r.get('status') != 'left' or ((agent or session) and r.get('crashed'))) and (session or (agent and r.get('agent') == agent and (not run or r.get('run') == run))
-           or (not agent and dir and any(claim_holds(w, dir) for w in r.get('worktrees') or [])))]
+        return r if mine(r := row(session)) else {}
+    rows = [read_state(f) or {} for f in glob.glob(osp.join(glob.escape(kit_path('board')), '*.json'))]
+    here = lambda r: dir and any(claim_holds(w, dir) for w in r.get('worktrees') or [])
+    own = [r for r in rows if agent and r.get('agent') == agent and (not run or r.get('run') == run)]
+    hit = [r for r in (own if agent else rows) if mine(r) and (agent or here(r))]
+    if agent and not hit and not any(r.get('agent') == agent and r.get('status') != 'left' for r in rows):   # an order may call its agent by the name before it
+        name = lambda f: osp.basename(str(f or '').replace('\\', '/')).lower()
+        tx = name(os.environ.get('KIT_TRANSCRIPT'))   # who calls: the replaced agent gets nothing; not known: it cannot be told from its heir and is let through
+        gone = tx and any(r.get('takenOverBy') and name(r.get('transcript')) == tx for r in rows)
+        its = lambda r: mine(r) and (not tx or name(r.get('transcript')) == tx or not (r.get('transcript') or gone))
+        heirs = []
+        while own := [r for r in rows if r.get('session') in {o.get('takenOverBy') for o in own} - {None, ''} and r not in heirs]:
+            heirs += own
+        hit = [r for r in heirs if its(r) and (here(r) or not (dir and r.get('worktrees')))] or [r for r in rows if its(r) and r.get('status') != 'left' and here(r) and r.get('type') == agent.split('-')[0]]
+        hit = hit if len(hit) == 1 else []   # a name used in two runs: no guess
     return max(hit, key=lambda r: str(r.get('beat') or ''), default={})
 
 
