@@ -1,12 +1,11 @@
 """bitbucket: Bitbucket Cloud git host + Bitbucket Pipelines CI (port of kitlib/_kit/vendors/host_bitbucket.py): REST 2.0, env
 BITBUCKET_TOKEN ('user:app-password' = basic, else bearer); no native merge-when-green (the kit's automerge list).
 Registers git-host/bitbucket, ci/bitbucket at import.
-Sections: L14-140 git-host · L143-222 ci
+Sections: L13-133 git-host · L136-215 ci
 Usage: import _kit.vendors.host_bitbucket (no CLI). Exit codes: none (library)."""
 import re
 
 from .. import adapters, host
-from ..clock import now
 from ..config import dig as _g
 from ..host import _list, _s, enc
 
@@ -18,16 +17,11 @@ def bb(path, method='GET', body=None, probe=False, log=False):
     return host.rest('https://api.bitbucket.org/2.0', 'BITBUCKET_TOKEN', 'auto', method, path, body, probe, log)
 
 
-def kit_auto(repo, n, drop=False, sha=''):
-    """__KitAuto: the kit's own merge-when-green list (tracking automerge), with the head it was set for."""
+def _unauto(a, v):
+    """Off the kit's own merge-when-green list (tracking automerge; devtools merge puts it there)."""
     from ..jsonio import update_tracking
-
-    def ch(t):
-        if drop:
-            t['automerge'].pop(f'{repo}!{n}', None)
-        else:
-            t['automerge'][f'{repo}!{n}'] = {**(o if isinstance(o := t['automerge'].get(f'{repo}!{n}'), dict) else {}), 'at': now(naive=True).strftime('%Y-%m-%dT%H:%M:%S'), 'sha': sha}
-    update_tracking(ch)
+    update_tracking(lambda t: t['automerge'].pop(f"{a.get('repo')}!{a.get('n')}", None))
+    return bb_mr(bb(_pr(a)))
 
 
 def bb_mr(p):
@@ -67,17 +61,16 @@ def _mr_list(a, v):
 
 
 def _merge(a, v):
-    sha = (bb_mr(bb(_pr(a))) or {}).get('sha')
+    m = bb_mr(bb(_pr(a)))
+    sha = (m or {}).get('sha')
     if a.get('sha') and sha != a['sha']:   # the merge call takes no commit
         host._fail(f"bitbucket merge {a.get('n')}: its head is {sha or 'unknown'}, not {a['sha']}")
         return None
     if a.get('auto'):
-        if (host.invoke('ci.status', {'repo': a.get('repo'), 'sha': sha}, no_memo=True) or {}).get('status') != 'success':
-            kit_auto(a.get('repo'), a.get('n'), sha=sha)
-            m = bb_mr(bb(_pr(a)))
-            if m:
-                m['auto_merge'] = 'kit'
-            return m
+        if not m:
+            return None
+        if w := host.wait_green(a, m):
+            return w
     strat = {'merge': 'merge_commit', 'rebase': 'fast_forward'}.get(_s(a.get('method')), 'squash')
     return bb_mr(bb(_pr(a, '/merge'), 'POST', {'merge_strategy': strat, 'close_source_branch': host.delete_branch(a)}))
 
@@ -128,7 +121,7 @@ adapters.register('git-host', 'bitbucket', {
                                                                                              'close_source_branch': host.delete_branch(a)})),
     'mr.note': lambda a, v: {'note': (bb(_pr(a, '/comments'), 'POST', {'content': {'raw': a.get('body')}}) or {}).get('id')},
     'mr.merge': _merge,
-    'mr.unauto': lambda a, v: (kit_auto(a.get('repo'), a.get('n'), drop=True), bb_mr(bb(_pr(a))))[1],
+    'mr.unauto': _unauto,
     'mr.url': lambda a, v: f"https://bitbucket.org/{a.get('repo')}/pull-requests/{a.get('n')}",
     # markup references: "pull request #7" in a['repo'] (#7 alone = an issue); URLs, ws/repo#7: core
     'mr.parseRef': lambda a, v: host.short_ref(a, r'^pull request #(?P<n>\d+)$', 'bitbucket'),

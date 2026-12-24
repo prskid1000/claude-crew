@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-389 selftest · L392-1018 selftest helpers
+# Sections: L6-398 selftest · L401-1027 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -327,6 +327,8 @@ def selftest():
             calls.clear(); g['_host'] = fake()
             expect('repos[].ci.mrPipelines false: no pipeline wait, merged at once', merge_word(auto_merge('.', '7', max_wait=0)) == 'MERGED'
                    and merged() and not merged()[0]['auto'] and not [v for v, _ in calls if v.startswith('ci.')])
+            CFG['repos'] = [{'name': 'r', 'ci': {'mrPipelines': True}}]; calls.clear(); g['_host'] = fake(cfg=False)
+            expect('repos[].ci.mrPipelines true (an external CI): no result yet is never "no CI": no merge call', merge_word(auto_merge('.', '7', max_wait=0)) != 'MERGED' and not merged())
         finally:
             CFG.pop('repos') if repos0 is None else CFG.update(repos=repos0)
         calls.clear(); g['_host'] = fake(hp={'status': 'running'}, put={'state': 'opened'})
@@ -342,7 +344,14 @@ def selftest():
         calls.clear(); g['_host'] = fake(hp={'status': 'running'}, put={'auto_merge': 'kit', 'auto_why': 'no check result'})
         r = auto_merge('.', '7')
         expect('kit-emulated merge-when-green: SCHEDULED, by whom and what it could not tell', merge_word(r) == 'SCHEDULED' and 'track run; no check result' in r)
-        seen, rem0, f = [], g['_remember_automerge'], g['_host']; g['_remember_automerge'] = lambda *a: seen.append(a)
+        naps, nap0 = [], time.sleep; time.sleep = naps.append; auto_merge('.', '7'); time.sleep = nap0
+        rem1, g['_remember_automerge'] = g['_remember_automerge'], lambda *a: False; r = auto_merge('.', '7'); g['_remember_automerge'] = rem1
+        expect('kit-emulated: no re-read waits; a merge list that could not be written is NOT_MERGED', not naps and merge_word(r) == 'NOT_MERGED')
+        late = fake(put={'auto_merge': 'kit'}); calls.clear()
+        g['_host'] = lambda v, **a: dict(late(v, **a), head_pipeline={'status': 'failed' if merged() else 'running'}) if v == 'mr.get' else late(v, **a)
+        expect('kit-emulated: checks that turn red during the call are PIPELINE_FAILED', merge_word(auto_merge('.', '7')) == 'PIPELINE_FAILED' and bool(merged()))
+        g['_host'] = fake(hp={'status': 'running'}, put={'auto_merge': 'kit', 'auto_why': 'no check result'})
+        seen, rem0, f = [], g['_remember_automerge'], g['_host']; g['_remember_automerge'] = lambda *a: seen.append(a) or True
         g['_host'] = lambda v, **a: {'sha': 'abc', 'changes': [{'old_path': 'a', 'new_path': 'a', 'diff': '@@ -1 +1 @@\n-x\n+y\n'}]} if v == 'mr.changes' else f(v, **a)
         auto_merge('.', '7'); g['_remember_automerge'] = rem0
         expect('SCHEDULED records the head, its diff key and the target', len(seen) == 1 and seen[0][:2] == ('g/r!7', 'abc') and bool(seen[0][2]) and seen[0][3] == 'main')

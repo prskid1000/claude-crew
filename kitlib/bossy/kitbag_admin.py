@@ -459,8 +459,8 @@ def content_landed(kit, tip):
 def drop_landed(kit, br, on_origin, fix, path=''):
     """A kit branch whose work is on origin/main: --fix drops its worktree, local and origin branch (and wip/ copy) and its
     .state/orphans record; else one ACT line with the commands."""
-    cmds = ([f'python -X utf8 {osp.join(kit, "kitlib", "crafty", "crafty.py")} wt remove -Dir {path}'] if path else []) + [f'git -C {kit} branch -D {br}']
-    cmds += [f'git -C {kit} push origin --delete {" ".join(on_origin)}'] if on_origin else []
+    push = [f'git -C {kit} push origin --delete {" ".join(on_origin)}'] if on_origin else []
+    cmds = ([f'python -X utf8 {osp.join(kit, "kitlib", "crafty", "crafty.py")} wt remove -Dir {path}'] if path else []) + push + [f'git -C {kit} branch -D {br}']   # last: wt remove may have deleted it
     tip_of = lambda: git(kit, 'rev-parse', '-q', '--verify', f'refs/heads/{br}')[1].strip()
     tip = tip_of()   # judged again at this sha, deleted only while still at it
     if tip and not content_landed(kit, tip):
@@ -468,12 +468,12 @@ def drop_landed(kit, br, on_origin, fix, path=''):
         return
     fix = fix and (f'wip/{br}' not in on_origin or content_landed(kit, f'origin/wip/{br}'))   # a rescue copy holds its own work: landed too, or listed only
     if not fix:
-        out('ACT', 'RECOVER-LANDED', path or br, f'kit branch {br}: its work is on origin/main under other commits (cherry-picked or squashed)', '; '.join(cmds))
+        out('ACT', 'RECOVER-LANDED', path or br, f'kit branch {br}: its work is on origin/main under other commits (cherry-picked or squashed)', ' && '.join(cmds))   # a refused step (a live claim) ends the line
         return
     if path:
         rc, _, e = kit_run(osp.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'wt', 'remove', '-Dir', path)
         if rc:
-            out('ACT', 'RECOVER-LANDED', path, f'kit branch {br} landed, worktree remove failed: {e[:120]}', '; '.join(cmds))
+            out('ACT', 'RECOVER-LANDED', path, f'kit branch {br} landed, worktree remove failed: {e[:120]}', 'clear that reason, then run audit recover again')
             return
     from crafty.lib.wt_pool import delete_branch
     why = tip_of() and delete_branch(kit, br, tip)   # gone already: wt remove deleted it
@@ -486,7 +486,7 @@ def drop_landed(kit, br, on_origin, fix, path=''):
     for f in [osp.join(od, x) for x in (os.listdir(od) if osp.isdir(od) else []) if x.endswith('.json')]:
         if (load_json(f)[0] or {}).get('branch') == br:
             os.remove(f)
-    out('FIX' if not rc else 'ACT', 'RECOVER-LANDED', path or br, f'kit branch {br} dropped: its work is on origin/main' + ('' if not rc else f'; origin delete refused: {cmds[-1]}'))
+    out('FIX' if not rc else 'ACT', 'RECOVER-LANDED', path or br, f'kit branch {br} dropped: its work is on origin/main' + ('' if not rc else f'; origin delete refused: {push[0]}'))
 
 
 def cmd_recover(kit, fix):

@@ -1,5 +1,7 @@
 """wt_sync: the pool's warm size and the sweep (kitlib/crafty/lib/wt_sync.py): pool_usage learns from held slots, kit_sweep keeps the deploy-merge worktree, the leftover cap.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area wt-sync. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import types
+
 import pytest
 from crafty.lib import wt_lease as L, wt_pool as P, wt_sync as S
 from helpers import git
@@ -186,9 +188,9 @@ def test_sweep_takes_a_holder_snapshot_per_removal(tmp_path, monkeypatch):
 
 
 @pytest.mark.real
-@pytest.mark.parametrize('how', ['rebase', 'bisect', 'alias'])
+@pytest.mark.parametrize('how', ['rebase', 'bisect', 'alias', 'late'])
 def test_sweep_keeps_a_branch_git_itself_would_not_delete(tmp_path, monkeypatch, how):
-    """kit_sweep, real run: the branch of a paused rebase or bisect stays; a symbolic branch goes without the branch it names."""
+    """kit_sweep, real run: the branch of a paused rebase or bisect, or checked out while it is deleted, stays; a symbolic branch goes without the branch it names."""
     repo, wt = tmp_path / 'a', tmp_path / 'side'
     git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
     git(repo, 'commit', '-q', '--allow-empty', '-m', 'one')
@@ -198,6 +200,15 @@ def test_sweep_keeps_a_branch_git_itself_would_not_delete(tmp_path, monkeypatch,
     if how == 'alias':
         git(repo, 'symbolic-ref', 'refs/heads/f/x', 'refs/heads/main')
         git(repo, 'config', 'branch.f/x.remote', 'origin')
+    elif how == 'late':
+        git(repo, 'branch', '-q', 'f/x', 'main')
+        real_git = P.git
+
+        def late(d, *a, **kw):
+            if a[:3] == ('update-ref', '--no-deref', '-d'):
+                git(repo, 'worktree', 'add', '-q', str(wt), 'f/x')
+            return real_git(d, *a, **kw)
+        monkeypatch.setattr(P, 'git', late)
     else:
         git(repo, 'worktree', 'add', '-q', '-b', 'f/x', str(wt), 'main')
         if how == 'bisect':
@@ -218,12 +229,13 @@ def test_sweep_keeps_a_branch_git_itself_would_not_delete(tmp_path, monkeypatch,
     assert left == (['main'] if how == 'alias' else ['f/x', 'main']), r
     assert 'branch.f/x' not in git(repo, 'config', '--local', '--list').stdout
     assert bool(r['actions']) == (how == 'alias') and bool(r['kept']) == (how != 'alias'), r   # a refused delete is never listed as removed
+    assert how != 'late' or git(wt, 'rev-parse', 'HEAD').stdout == git(repo, 'rev-parse', 'main').stdout
 
 
 @pytest.mark.real
-@pytest.mark.parametrize('path', ['sweep', 'remove', 'sync'])
+@pytest.mark.parametrize('path', ['sweep', 'remove', 'sync', 'lanes'])
 def test_a_commit_after_the_verdict_keeps_its_branch(kit_env, tmp_path, monkeypatch, path):
-    """kit_sweep, delete_branch_if_safe (wt remove, wt release) and sync_repo: a commit made between the verdict and the delete keeps the branch, listed as kept."""
+    """kit_sweep, delete_branch_if_safe (wt remove, wt release), sync_repo and lane_migrate: a commit made between the verdict and the delete keeps the branch, listed as kept."""
     host, repo = tmp_path / 'host.git', tmp_path / 'a'
     git(tmp_path, 'init', '-q', '--bare', '-b', 'main', str(host))
     git(tmp_path, 'init', '-q', '-b', 'main', str(repo))
@@ -264,6 +276,14 @@ def test_a_commit_after_the_verdict_keeps_its_branch(kit_env, tmp_path, monkeypa
         monkeypatch.setattr(L, 'branch_verdict', verdict)
         gone, why, _ = P.delete_branch_if_safe(str(repo), 'f/x')
         said = [f'f/x {why}']
+    elif path == 'lanes':
+        env = types.SimpleNamespace(env_names=lambda: ['e'], env_repos=lambda e: {'a': {'cfg': {'checkout': str(repo)}, 'target': 'main'}}, state_file=lambda e: str(tmp_path / 'e.json'), read_state=lambda e: {})
+        monkeypatch.setattr(P, '_envy', lambda: (env, env, None, None))
+        monkeypatch.setattr(P, 'move_lane_worktree', lambda *a: None)
+        monkeypatch.setattr(P, 'wt_held_test', lambda: lambda d: '')
+        monkeypatch.setattr(P, 'git', sync_git)
+        r = P.lane_migrate()
+        said, gone = [x for x in r if x.startswith('kept')], [x for x in r if x.startswith('deleted')]
     else:
         monkeypatch.setattr(S, 'git', sync_git)
         monkeypatch.setattr(S, 'slots', lambda rp: [])

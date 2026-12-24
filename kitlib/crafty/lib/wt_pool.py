@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-152 worktrees · L155-474 lanes · L477-685 names · L688-781 helpers ·
-  L784-1252 branches · L1255-1285 sweep · L1288-1371 pool · L1374-1427 progress · L1430-1445 moved
+Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-479 lanes · L482-690 names · L693-786 helpers ·
+  L789-1257 branches · L1260-1290 sweep · L1293-1376 pool · L1379-1432 progress · L1435-1450 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -148,6 +148,11 @@ def delete_branch(repo, branch, tip):
     r = use if use.code else git(repo, 'update-ref', '--no-deref', '-d', ref, tip)   # no-deref: an alias goes, never the branch it names
     if r.code:
         return f'not deleted: {_last(r)}'
+    if f'branch {ref}' in _lines(git(repo, 'worktree', 'list', '--porcelain')):   # checked out between the two steps: put back, unless it has a new commit by now
+        b = git(repo, 'update-ref', ref, tip, '0' * len(tip))
+        if b.code and git(repo, 'rev-parse', '-q', '--verify', ref).code:
+            return f'checked out meanwhile, its name could not be put back: git update-ref {ref} {tip}'
+        return 'not deleted: checked out meanwhile'
     git(repo, 'config', '--remove-section', f'branch.{branch}')   # as git branch -D does
     return ''
 

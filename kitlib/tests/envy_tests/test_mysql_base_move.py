@@ -436,6 +436,7 @@ def test_named_lane_is_a_lane_id_not_the_group(monkeypatch):
     names = list(groups)
     assert verbs._named_lane('shop-falcon', names) and verbs._named_lane('shop-kestrel', names)
     assert not verbs._named_lane('shop', names) and not verbs._named_lane('docs', names) and not verbs._named_lane('', names)
+    assert verbs._named_lane('shop-falcon', names, 'shop\u00b7Falcon') and not verbs._named_lane('shop-falcon', names, 'Shop')   # the label lookup gave lane 1's id for both
 
 
 def test_use_named_lane_wins_over_pick(monkeypatch):

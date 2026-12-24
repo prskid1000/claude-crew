@@ -37,7 +37,12 @@ def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, run)
     state = importlib.import_module('crafty.lib.pipes').pipe_state
     for hp, want in ((None, 'no-ci'), ({'id': None, 'status': 'unknown'}, 'unknown')):   # a CI that could not be read is not "no CI"
         _patch_all(monkeypatch, khost, 'invoke', lambda verb, a=None, no_memo=False: {'state': 'opened', 'head_pipeline': hp} if verb == 'mr.get' else False)
+        assert state('https://github.com/o/r/pull/7', mr_ci=['r'])['status'] == ('unknown' if hp else 'no-pipeline')   # ci.mrPipelines true: an external CI that has not reported
         assert state('https://github.com/o/r/pull/7')['status'] == want and state('https://github.com/o/r/pull/7', '', False, ['r'])['status'] == 'no-ci'
+    _patch_all(monkeypatch, khost, 'invoke', lambda verb, a=None, no_memo=False: {'state': 'opened'} if verb == 'mr.get' else False)
+    for on, code in ((True, 4), (False, 0)):   # the config's word reaches the verb's exit code
+        monkeypatch.setattr(importlib.import_module('crafty.lib.pipes').config, 'value', lambda k, d=None, *a: [{'name': 'r', 'ci': {'mrPipelines': on}}] if k == 'repos' else d)
+        assert pipes(mrs=['https://github.com/o/r/pull/7'], max_minutes=-1) == code
     run_ = {'id': 7, 'sha': 'bbb222', 'state': 'failed'}
     monkeypatch.setattr(importlib.import_module('crafty.lib.pipes').config, 'value', lambda k, d=None, *a: [{'name': 'shop', 'deploys': [{'branch': 'staging', 'job': 'deploy*'}]}] if k == 'repos' else d)
     for runs, down, want in ((None, False, 'unknown'), ([], False, 'no-pipeline'), ([run_], True, 'unknown'), ([run_], False, 'failed')):   # a lost list is not "none"; a CI without a job list: its pipeline

@@ -718,6 +718,13 @@ def test_env_and_lane_naming_different_envs_are_refused(monkeypatch, env, lane, 
     with pytest.raises(cli.Stop, match='picked shop-b' if ok else 'shop-a.*shop-b|shop-b.*shop-a'):
         verbs.localenv('use', env_name=env, lane=lane, agent='ag')
 
+    def unpinned(*a, named=False, **kw):
+        raise RuntimeError(f'named {named}')
+    monkeypatch.setattr(shared_builds, 'select_lane', unpinned)
+    if env.lower() in ('shop', 'shop-a'):   # without -Lane: the group picks a lane, lane 1's id stays on it
+        with pytest.raises(cli.Stop, match=f"named {env == 'shop-a'}"):
+            verbs.localenv('use', env_name=env, agent='ag')
+
 
 def test_structure_compare_skips_the_system_tablespace():
     """A restored table compares equal when only the system tablespace clause or the counter differs; another tablespace or a column does not."""

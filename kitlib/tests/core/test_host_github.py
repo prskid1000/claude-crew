@@ -100,11 +100,18 @@ def test_auto_merge_waits_for_green_in_the_kit(kit_conf, fake_exe, checks, why):
     """gh pr merge --auto merges at once where no check is required: never used; only green checks bring a merge call, pinned to the head (_mr_merge)."""
     kit_conf({'gitHostType': 'github'})
     pr = '{"number":7,"title":"T","state":"open","head":{"ref":"f/x","sha":"abc"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/7"}'
-    calls = fake_exe('gh', lambda args, stdin: checks if 'check-runs' in args[1] else '{"total_count":0,"statuses":[]}' if '/status' in args[1] else pr)
+    late = ['queued' if why is None else 'completed']
+    calls = fake_exe('gh', lambda args, stdin: checks if 'check-runs' in args[1] else '{"workflow_runs":[{"id":5,"head_sha":"abc","status":"%s"}]}' % late[0] if 'actions/runs?head_sha=abc' in args[1] else '{"total_count":0,"statuses":[]}' if '/status' in args[1] else pr)
     invoke = kitfn('_kit.host', 'invoke')
     merges = lambda: [c for c in calls if c.startswith('gh pr merge')]
     r = invoke('mr.merge', {'repo': 'o/r', 'n': 7, 'sha': 'abc', 'auto': True})
     if why is None:
+        checks = checks.replace('success', 'skipped')   # the first job was skipped, later ones are to come
+        assert invoke('ci.status', {'repo': 'o/r', 'sha': 'abc'}, no_memo=True)['status'] == 'running'
+        checks = checks.replace('skipped', 'success')
+        assert not merges() and r['auto_merge'] == 'kit'   # every registered check is green, a run's later jobs have none yet
+        late[0] = 'completed'
+        invoke('mr.merge', {'repo': 'o/r', 'n': 7, 'sha': 'abc', 'auto': True})
         assert merges() == ['gh pr merge 7 -R o/r --squash --delete-branch --match-head-commit abc']
         return
     assert not merges() and r['auto_merge'] == 'kit' and why in r['auto_why'] and bool(r['auto_why']) == bool(why)

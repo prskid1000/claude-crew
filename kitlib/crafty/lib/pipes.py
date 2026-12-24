@@ -26,7 +26,7 @@ def pipe_failure(o, rq, pid):
     return o
 
 
-def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
+def pipe_state(url, sha='', until_merged=False, no_mr_ci=(), mr_ci=()):
     """State: the host's word normalised (a deploy branch: its deploy job's word, `post` = the pipeline's own); no head pipeline -> no-ci (no CI config) or no-pipeline (may start)."""
     m = re.match(r'^branch:(.+)@([^@]+)$', str(url))
     if m:
@@ -63,8 +63,8 @@ def pipe_state(url, sha='', until_merged=False, no_mr_ci=()):
         return {'mr': url, 'status': mr['state']}
     p = mr.get('head_pipeline')
     if not p or p.get('status') == 'unknown':
-        no_ci = any(f"/{u['repo']}".lower().endswith(f'/{x}') for x in no_mr_ci) or \
-            not p and host.invoke('ci.config', {'repo': u['repo'], 'ref': mr.get('target_branch'), 'type': u['type']}) is False
+        named = lambda ns: any(f"/{u['repo']}".lower().endswith(f'/{x}') for x in ns)
+        no_ci = named(no_mr_ci) or not p and not named(mr_ci) and host.invoke('ci.config', {'repo': u['repo'], 'ref': mr.get('target_branch'), 'type': u['type']}) is False
         return {'mr': url, 'status': 'no-ci' if no_ci else 'unknown' if p else 'no-pipeline'}
     return pipe_failure({'mr': url, 'status': p.get('status')}, {'repo': u['repo'], 'type': u['type']}, p.get('id'))
 
@@ -116,11 +116,11 @@ def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = Fal
     for x in [y for m in mrs for y in re.split(r'\s*,\s*', str(m)) if y]:   # repo!iid -> its url (retro 2026-11-20)
         m = re.match(r'^([\w./-]+)!(\d+)$', x)
         lst.append((host.invoke('mr.url', {'repo': host.host_project(m[1], raw=True), 'n': m[2]}) or x) if m else x)
-    no_mr_ci = [str(n).lower() for r in (config.value('repos', []) or []) if isinstance(r, dict) and (r.get('ci') or {}).get('mrPipelines') is False
-                for n in [r.get('name')] + list(r.get('aliases') or []) if n]
+    no_mr_ci, mr_ci = ([str(n).lower() for r in (config.value('repos', []) or []) if isinstance(r, dict) and (r.get('ci') or {}).get('mrPipelines') is on
+                        for n in [r.get('name')] + list(r.get('aliases') or []) if n] for on in (False, True))
     end = time.time() + max_minutes * 60
     bk, pz = {}, ''
-    states = [pipe_state(u, sha, until_merged, no_mr_ci) for u in lst]
+    states = [pipe_state(u, sha, until_merged, no_mr_ci, mr_ci) for u in lst]
     while True:
         busy = [s for s in states if s['status'] in BUSY or (until_merged and s['status'] not in ('merged', 'failed', 'canceled', 'closed', 'bad-url'))]
         pq = ' '.join(f"{re.sub('^branch:', '', s['mr'])} {s['status']}" for s in states)
@@ -130,7 +130,7 @@ def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = Fal
         if not busy or time.time() > end or (until_merged and any(s['status'] in ('failed', 'canceled', 'closed', 'bad-url') for s in states)):
             break   # one will never merge: stop now
         wait_backoff(bk, ' '.join(str(s['status']) for s in states), 30, end)
-        states = [pipe_state(s['mr'], sha, until_merged, no_mr_ci) if s['status'] not in ('merged', 'closed', 'bad-url') else s for s in states]
+        states = [pipe_state(s['mr'], sha, until_merged, no_mr_ci, mr_ci) if s['status'] not in ('merged', 'closed', 'bad-url') else s for s in states]
     if busy and not any(s['status'] in ('failed', 'canceled', 'closed', 'bad-url') for s in states):
         print(f"pipes: still {' '.join(str(s['status']) for s in busy)} after {max_minutes} min: run it again", file=sys.stderr)
     if findings:   # the workflow's fix round reads these as they are
