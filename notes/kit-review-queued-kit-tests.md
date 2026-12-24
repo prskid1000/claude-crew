@@ -9,5 +9,5 @@ created: 2026-12-23
 updated: 2026-12-23
 hits: 1
 ---
-kit review with a queued kit-tests area -> start the area run first, read the diff while it queues
-**Why:** area queued 695 s behind one branch holding 4 of 5 slots (2x)
+kit review that needs a test -> start `kit_tests.py --test <names>` first, read the diff while it queues
+**Why:** a run queued 695 s (2x)

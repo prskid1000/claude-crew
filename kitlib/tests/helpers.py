@@ -2,7 +2,7 @@
 helpers, file trees (write_tree, rm_tree), the node harnesses (run_workflow, node_js), the GitLab-path host shim, _patch_all (a name patched in every module that imported it). A helper two test files need lives here, never as a per-file copy.
 Usage: `from helpers import kitfn, set_json, save_git_repo` in a kitlib/tests/<folder>/test_*.py (pytest.ini puts kitlib/tests on the path).
 Exit codes: none (functions only)."""
-import json, os, subprocess, sys, time
+import contextlib, datetime, json, os, subprocess, sys, time
 import os.path as osp
 import urllib.parse
 
@@ -128,6 +128,32 @@ fn(args, agent, parallel, pipeline, phase, log).then((result) => out({ result })
   out(/^NO-REPLY /.test(m) ? {} : { error: m })
 })
 '''
+
+
+def prune_fail_logs(directory, keep=20):
+    files = sorted((osp.join(directory, f) for f in os.listdir(directory) if osp.isfile(osp.join(directory, f))), key=osp.getmtime, reverse=True)
+    for old in files[keep:]:
+        with contextlib.suppress(OSError):
+            os.remove(old)
+
+
+def write_fail_log(directory, area, info, run_info):
+    """A failed area's log <area>-<yyyyMMdd-HHmmss>-<pid>.txt -> its path, or 'failed area log not written: <msg>'."""
+    try:
+        os.makedirs(directory, exist_ok=True)
+        ram = lambda v: 'not measured' if v is None else f'{int(v)}%'
+        head = (f'area {area}: exit {1 if info["fail"] else 0}, {int(info["s"])} s of a {int(run_info["seconds"])} s run, tree {run_info.get("tree") or "unknown"}, '
+                f'{"slot %s of %s" % (run_info["slot"], run_info["par"]) if run_info.get("slot") else "no slot"}, RAM {ram(run_info.get("ram_start"))} at start / '
+                f'{ram(run_info.get("ram_end"))} at end, KIT_TESTS_SLACK {os.environ.get("KIT_TESTS_SLACK", "")}')
+        rows = [f'{s:.1f}\t{r}\t{n}' for s, r, n in info['checks']]
+        text = '\n'.join([head, 'slot holders:', *run_info.get('holders', []), 'seconds, result, check:', *rows, 'output:', '\n'.join(info['out'])]) + '\n'
+        path = osp.join(directory, f'{area}-{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}.txt')
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+        prune_fail_logs(directory)
+        return path
+    except OSError as e:
+        return f'failed area log not written: {e}'
 
 
 def run_workflow(script, args, replies, timeout=60):

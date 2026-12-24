@@ -3,9 +3,9 @@ the land line's pre-push gate, health and setup lines (weekly audit, mirrors, or
 state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
-Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-667 impact gate ·
-  L670-754 prepush · L757-794 land · L797-915 weekly tests · L918-945 state lint · L948-1006 precommit · L1009-1221 health verb ·
-  L1224-1243 moved"""
+Sections: L18-51 helpers · L54-70 health · L73-141 mirrors · L144-310 org layer · L313-402 browser policy · L405-668 impact gate ·
+  L671-755 prepush · L758-795 land · L798-916 weekly tests · L919-946 state lint · L949-1007 precommit · L1010-1222 health verb ·
+  L1225-1244 moved"""
 import ast, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading
 import os.path as osp
 
@@ -645,17 +645,18 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
         return code_seen[t, f]
 
     def on_tree(r, a):
-        t = str(r.get('tree') or '')
-        if t == tree:
+        t, new = str(r.get('tree') or ''), tuple(r.get('untracked') or ())   # new: in the tree, but not in the kit copies its tests ran on
+        if t == tree and not new:
             return True
-        if (t, a) not in tree_seen:
+        if (t, a, new) not in tree_seen:
             if t not in diffs:
-                c, o = diff(t, tree)
+                c, o = diff(t, tree) if t != tree else (0, [])
                 diffs[t] = ['?'] if c else o
             near = lambda f: re.fullmatch(rf"kitlib/tests/([^/]+|[^/]+/test_{a.replace('-', '_')}\.py)", f) or a in f_area.get(f, []) or named(a, f)
-            tree_seen[t, a] = not (any(f == '?' or near(f) and code_changed(t, f) for f in diffs[t])   # every cheap look first: a pick loads the whole model
-                                   or any(brought_hit(t, a, f) and code_changed(t, f) for f in diffs[t]))
-        return tree_seen[t, a]
+            changed, files = (lambda f: f in new or code_changed(t, f)), dict.fromkeys([*diffs[t], *new])
+            tree_seen[t, a, new] = not (any(f == '?' or near(f) and changed(f) for f in files)   # every cheap look first: a pick loads the whole model
+                                        or any(brought_hit(t, a, f) and changed(f) for f in files))
+        return tree_seen[t, a, new]
     red = []
     for a in need:   # the newest real run on a matching tree decides (newest first: 500 records x every diff file hung land board)
         last = next((r for r in reversed(recs) if isinstance(r.get('areas'), dict) and a not in (r.get('reused') or []) and (a in r['areas'] and on_tree(r, a)

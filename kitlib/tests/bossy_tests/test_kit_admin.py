@@ -65,6 +65,9 @@ def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     hit = lambda f, t: ['a', 'x']   # the blast-radius pick of the unmapped file: only the areas it hits re-run, the rest are reused
     assert ka._red_areas(str(tmp_path), ['a', 'b'], {}, 'T1', recs=[{'tree': 'T0', 'areas': {'a': 'pass', 'b': 'pass'}}], diff=unmapped, strict=True, pick=hit) == ['a']
     assert ka._red_areas(str(tmp_path), ['b'], {}, 'T1', recs=[{'tree': 'T0', 'areas': {'b': 'pass'}}], diff=unmapped, strict=True, pick=lambda f, t: None) == ['b']   # a failed pick blocks
+    for new, red in (([], []), (['skills/x.py'], ['b']), (['kitlib/tests/core/test_a.py'], ['a']), (['kitlib/tests/helpers.py'], ['a', 'b'])):   # run before the commit, same files after it: only a file git
+        rec = {'tree': 'T1', 'clean': False, 'untracked': new, 'areas': {'a': 'pass', 'b': 'pass'}}                                                   # did not track yet was missing in the tests' kit copies
+        assert ka._red_areas(str(tmp_path), ['a', 'b'], {'skills/x.py': ['b']}, 'T1', recs=[rec], diff=diff) == red, new
     d = _repo(tmp_path, 'kit/c')[0]
     trees = [git(d, 'rev-parse', f'{_commit(d, "x", **{"x.py": t})}^{{tree}}').stdout.strip() for t in
              ('"""m\nSections: L3 f"""\ndef f():\n    """doc"""\n    return 1\n', '"""m\nSections: L4 f"""\n# why\ndef f():\n    """doc"""\n    return 1  # one\n',
