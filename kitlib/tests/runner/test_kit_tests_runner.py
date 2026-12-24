@@ -43,6 +43,8 @@ def test_real_smokes_of_the_picked_marker_folders_only(kt, tmp_path, monkeypatch
     assert kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path)) == {'b': ['kitlib/tests/core/test_b.py::test_w'], 'c': ['kitlib/tests/core/test_c.py']}
     assert kt.real_smokes(['kitlib/tests/core/test_b.py'], str(tmp_path)) == {'c': ['kitlib/tests/core/test_c.py']}
     assert kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path), skip={'kitlib/tests/core/test_c.py'}) == {'b': ['kitlib/tests/core/test_b.py::test_w']}   # a reused area's
+    assert kt.real_smokes(['kitlib/tests/core/test_a.py', 'kitlib/tests/core/test_b.py'], str(tmp_path), own={'kitlib/tests/core/test_a.py'}) == \
+        {'b': ['kitlib/tests/core/test_b.py::test_w'], 'c': ['kitlib/tests/core/test_c.py']}   # b changed but reused: its smoke runs
     (tmp_path / 'core' / 'test_s.py').write_text('import pytest\n@pytest.mark.slow\n@pytest.mark.smoke\ndef test_z():\n    pass\n')
     assert 's' not in kt.real_smokes(['kitlib/tests/core/test_a.py'], str(tmp_path))   # deselected without --slow: no result read as red
     have = {'a': ['kitlib/tests/core/test_a.py'], 'd': ['kitlib/tests/refs/test_d.py']}
