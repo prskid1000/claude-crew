@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-646 reads · L649-1255 writes · L1258-1368 prior ·
-  L1371-1380 moved
+Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-648 reads · L651-1270 writes · L1273-1383 prior ·
+  L1386-1395 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -41,8 +41,8 @@ HOOK_DEFAULTS: dict = {   # bare dict: each hook returns what its crafty functio
     'role_names': lambda role, scope='': [n for n in statuses().get(role, []) if n],
     'tracker_status_key': lambda name, scope='': next((k for k, v in statuses().items() if any(_word(x) == _word(name) for x in v)), '') if str(name or '').strip() else '',
     'resolve_tracker_id': lambda i, soft=False: i, 'save_tracker_key': lambda t: None, 'scope_status': lambda scope, status: '',
-    'status_write': lambda i, status, back, was, proof='': '', 'in_test_write': lambda i, raw, status, proof, scope, say=True: status,
-    'complete_status_write': lambda i, status, r, was, back, proof='': None, 'send_queued_status': lambda i, status: _set_status_raw(i, status),
+    'status_write': lambda i, status, back, was: '', 'in_test_write': lambda i, raw, status, proof, scope, say=True: status,
+    'complete_status_write': lambda i, status, r, was, back: None, 'send_queued_status': lambda i, status: _set_status_raw(i, status),
     'process_gate': lambda gate, payload=None: {'ok': True, 'why': ''}, 'assert_code': lambda kind, text, ref='': None,
     'get_step': lambda key: setting(key), 'task_text_gaps': lambda name, desc, subtask=False: [],
     'resolve_task_name': lambda name, parent='', area='', no_allocate=False: name, 'name_meta': lambda: None,
@@ -516,7 +516,7 @@ def _plain_markers(v):
         v['description'], v['descriptionRaw'] = pl, raw
 
 
-LIST_CUT = []   # status names whose whole-tracker list came cut (deploy intest says so)
+LIST_CUT = []   # status names whose whole-tracker list came cut or failed (deploy intest says so)
 
 
 def get_tasks(list_id='', status='', mine=None, everywhere=False):
@@ -564,6 +564,8 @@ def get_tasks(list_id='', status='', mine=None, everywhere=False):
             ok += 1
         except Exception as e:
             err = err or e
+            if everywhere:
+                LIST_CUT.append(n)
             _warn(f"tracker list {list_id} '{n}' failed: {e}")
     if not ok and err:
         raise err
@@ -752,6 +754,15 @@ def _set_status_raw(i, status, scope=''):
     return tr_a('status', {'id': i, 'status': nm[0] if nm else status, 'logical': status, 'names': nm})
 
 
+UNPROVEN = set()   # tasks a hand-run -Deployed sets in test with no recorded MR (in_test_write)
+
+
+def _say_unproven(task_id):
+    if task_id in UNPROVEN:
+        UNPROVEN.discard(task_id)
+        print(f'tracker: {task_id} no merge request recorded: moved without a deploy proof')
+
+
 def set_status(task_id, key, back='', deployed=''):
     """Set-TrackerStatus: a role or name; off roles, scope-less roles and repeat writes skipped ('SKIPPED: ...'); promoted
     passes steps.policy.gates.promote; inTest needs a deploy record (task-items in_test_write)."""
@@ -768,6 +779,7 @@ def set_status(task_id, key, back='', deployed=''):
     except Exception:
         was = None
     sc = str((was or {}).get('list') or '')
+    UNPROVEN.discard(task_id)
     st = hook('in_test_write')(task_id, raw, st, deployed, sc, True)
     if sc and st in statuses() and not list(hook('role_names')(st, sc)):
         skip = f"SKIPPED: {task_id} kept '{(was or {}).get('status')}': scope {sc} has no {st} status (step skipped; crafty.py tracker roles {sc})"
@@ -776,16 +788,19 @@ def set_status(task_id, key, back='', deployed=''):
     bad = hook('scope_status')(sc, st)
     if bad:
         raise RuntimeError(f'tracker: {task_id} not set: {bad}')
-    skip = hook('status_write')(task_id, st, back, was, deployed)
+    skip = hook('status_write')(task_id, st, back, was)
     if skip:
         print(f'tracker: {skip}')
+        if str(skip).startswith('MOVED'):
+            _say_unproven(task_id)
         return skip if str(skip).startswith('SKIPPED') else None
     if st == 'promoted' or status_is(st, 'promoted'):
         pg = hook('process_gate')('promote', {'task': task_id, 'status': st}) or {}
         if not pg.get('ok'):
             raise RuntimeError(f"tracker: {task_id} not set to {st}: {pg.get('why')}")
     r = write('status', task_id, st, lambda: _set_status_raw(task_id, st, sc))
-    hook('complete_status_write')(task_id, st, r, was, back, deployed)
+    _say_unproven(task_id)
+    hook('complete_status_write')(task_id, st, r, was, back)
     return r
 
 

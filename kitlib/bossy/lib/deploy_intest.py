@@ -5,7 +5,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  that brought the commits an 'already fixed by <sha>' comment names. No proof, or a comment that says not done: it stays, one line says why.
 Exit codes: 0 ok · 1 failed.
 
-Sections: L19-682 intest"""
+Sections: L19-677 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -38,7 +38,6 @@ KEPT_WORD = 'kept (a record or comment says it is not done)'
 LINK_RX = r'(?!\d+/merge_requests/)(?P<r>[\w.-]+)(?:!|/(?:-/)?merge_requests/|/pulls?/)(?P<n>\d+)'
 HOLD_RX = (r"(?i)(?:\bnot|\b(?:is|are|was)n['\u2019]t)(?: (?:yet|all|fully))* (?:fixed|done|built|implemented|finished|complete|completed|promoted)\b|\bstill open\b"
            r"|\bon[- ]hold\b|\bheld\b|\bdo not (?:move|promote)\b")
-STAGE_RX = r"(?i)\bheld for (?:[\w']+ ){0,3}(?:approval|review|merge)"   # an MR's stage: outdated once merged
 FIXED_RX = r'(?i)\balready fixed\b[^\n]*?\bby (?:commits? )?(?P<s>[0-9a-f]{7,40}\b(?:(?:, and |, | and )[0-9a-f]{7,40}\b)*)'
 
 
@@ -115,11 +114,10 @@ class _Facts:
             for c in reversed(self.get('notes', t) or []):
                 d = str(c.get('date') or '')
                 at = util.parse_at(d + 'Z' if re.fullmatch(r'[\d-]+T[\d:]+', d) else d)   # tracker.tr_date: UTC without a zone
-                old = bool(at and since and at < since)
-                if old and not (via and t == i):
+                if at and since and at < since and not (via and t == i):
                     continue
                 for s in re.split(r'(?<=[.;!?])\s+|\n+', str(c.get('text') or '')):
-                    if re.search(HOLD_RX, s) and (t == i or i in s) and not (old and re.search(STAGE_RX, s)):
+                    if re.search(HOLD_RX, s) and (t == i or i in s):
                         return f"""a comment{'' if t == i else ' on its parent ' + p} of {d[:10]} says: "{s.strip()[:120]}\""""
         return ''
 
@@ -244,7 +242,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             print(f"WATCH mark-in-test: {f'list {l}' if l else 'whole tracker'} lookup failed: {e}")
             arr = []
         if not l and tracker.LIST_CUT:
-            print(f"WATCH mark-in-test: the whole-tracker list of '{', '.join(_uniq(tracker.LIST_CUT))}' came cut: tasks past it are not checked")
+            print(f"WATCH mark-in-test: the whole-tracker list of '{', '.join(_uniq(tracker.LIST_CUT))}' came cut or failed: some tasks are not checked")
             tracker.LIST_CUT.clear()
         for t in arr:
             named.add(t.get('id'))
@@ -328,13 +326,10 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                 queue.append(sid)
                 first.append(sid)
         up = str(info.get('parent') or '')
-        if id_ in first and up and up not in cand and tracker.status_is(st, [src_role, 'failedTesting']):   # this run moves it: its promoted parent is judged too
-            facts.read('view', [up])
-            pv = facts.got[('view', up)]
-            if isinstance(pv, dict) and tracker.status_is(str(pv.get('status') or ''), src_role, str(pv.get('list') or '')):
-                cand[up] = {'mrs': _ls((track.get(up) or {}).get('mrs')), 'name': ''}
-                queue.append(up)
-                first.append(up)
+        if id_ in first and up and up not in cand and not tracker.status_is(st, 'closed'):   # its parent never moves by rollup alone: judged or named here
+            cand[up] = {'mrs': _ls((track.get(up) or {}).get('mrs')), 'name': ''}
+            queue.append(up)
+            first.append(up)
         sc, opn = str(info.get('list') or ''), []
         held = tracker.status_is(st, 'onHold', sc)
         if held:   # never moved on its own; to inTest once every MR and open subtask is live (owner 2026-12-21)

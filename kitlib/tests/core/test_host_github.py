@@ -278,7 +278,7 @@ def test_intest_refused_without_deploy(tr):
     assert raw.returncode != 0 and tr.status(it1) == 'promoted' and all(HINT in tr.out(r) for r in outs)
 
 
-def test_set_tracker_status_internal_proof(kit_conf, monkeypatch):
+def test_set_tracker_status_internal_proof(kit_conf, monkeypatch, capsys):
     kit_conf({**INTEST_CONF, 'tracker': {'type': 'none', **INTEST_CONF['tracker']}})
     new, st = kitfn('_kit.tracker', 'new_task'), kitfn('_kit.tracker', 'set_status')
     n = new(list_id='L1', name='T intest', description='d', new_task='qa-fx-tracker-intest')
@@ -305,6 +305,19 @@ def test_set_tracker_status_internal_proof(kit_conf, monkeypatch):
                 task_status.in_test_write(tid, 'inTest', 'inTest', 'stage', '')
         else:
             assert task_status.in_test_write(tid, 'inTest', 'inTest', 'stage', '') == 'inTest'
+    # by hand with no recorded MR: it moves and says so; with one, refused or unchanged: no such line
+    from _kit import tracker
+    line = f'tracker: {tid} no merge request recorded: moved without a deploy proof'
+    at.update({'webapp!5': live, 'webapp!6': live})
+    for mrs, dep, said in (([], 'stage', 1), (['web!5', 'web!6'], 'stage', 0), ([], 'deploy-intest', 0)):
+        jsonio.update_task_index(tid, lambda x: x.update(track={'task': tid, 'mrs': mrs}))
+        tracker._set_status_raw(tid, 'promoted', '')
+        capsys.readouterr()
+        st(tid, 'inTest', deployed=dep)
+        assert capsys.readouterr().out.count(line) == said and tracker.get_task(tid, fresh=True)['status'] == 'in test', (mrs, dep)
+    jsonio.update_task_index(tid, lambda x: x.update(track={'task': tid, 'mrs': []}))
+    st(tid, 'inTest', deployed='stage')
+    assert line not in capsys.readouterr().out
 
 
 @pytest.mark.real

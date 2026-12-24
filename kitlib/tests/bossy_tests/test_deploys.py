@@ -251,33 +251,44 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
     monkeypatch.setattr(config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage', 'branch': 'stage'}]}, {'name': 'docs'}])
     state['docs!5'], state['w!42'] = ('N/A', ''), ('DEPLOYED', '')
     desc.update({'U': 'w!10', 'V': 'w!41', 'W': 'w!10', 'W1': 'w!21', 'X': 'w!10', 'Y': 'docs!5', 'OK2': 'w!10', **dict.fromkeys(held, 'w!10')})
-    parent.update(V1='V', W1='W', Q1='Q', OK='W')
-    st.update({**dict.fromkeys(['U', 'V1', 'W1', 'X', 'Y', 'Q', 'OK', 'OK2', *held], P), 'V': 'in progress', 'W': 'in progress', 'Q1': 'in test'})
+    parent.update(V1='V', W1='W', Q1='Q', OK='W', OK3='W')
+    st.update({**dict.fromkeys(['U', 'V1', 'W1', 'X', 'Y', 'Q', 'OK', 'OK2', 'OK3', *held], P), 'V': 'in progress', 'W': 'in progress', 'Q1': 'in test'})
     notes.update({k: [('2026-12-24T09:00:00', t)] for k, t in {**held, 'OK2': 'Part 2 is held for owner approval'}.items()})
-    notes['OK'] = [('2026-12-20T09:00:00', 'CI green, held for owner approval.')]   # older than its parent's merge
+    notes['OK3'] = [('2026-12-20T09:00:00', 'Held for approval, part 2 is not done')]   # its own word holds it, older than its parent's merge too
     notes['X'] = [('2026-12-23T09:00:00', 'already fixed by abcdef1234'), ('2026-12-24T09:00:00', 'Reopened: the real fix is w!21')]
     jsonio.update_tracking(lambda t: t['tasks'].update({'U': {'task': 'U', 'mrs': ['w!21'], 'done': True, 'doneAt': '2020-01-01T00:00:00Z'},
                                                         'V1': {'task': 'V1', 'mrs': ['w!11']}, 'W1': {'task': 'W1', 'mrs': ['w!11']}}))
     di.mark_in_test()
     o = capsys.readouterr().out
-    ids = {'U', 'V1', 'W1', 'X', 'Y', 'Q', 'OK', 'OK2', *held}
-    assert 'KEPT  OK2  live (w!10 on stage) but a comment' in o
+    ids = {'U', 'V1', 'W1', 'X', 'Y', 'Q', 'OK', 'OK2', 'OK3', *held}
+    assert 'KEPT  OK2  live (w!10 on stage) but a comment' in o and 'KEPT  OK3  live (by its parent W: w!10 on stage) but a comment' in o, o
     assert {x.split()[1] for x in o.splitlines() if x.startswith('MARK ')} & ids == {'Q', 'OK'}, o
     for ln in ('WAIT  U  w!21 not live on', 'WAIT  V1  by its parent V: no proof: w!41', 'WAIT  W1  w!21 not live on', 'WAIT  X  w!21 not live on', 'WAIT  Y  no proof: docs!5 n/a',
                *(f'KEPT  {k}  live (w!10 on stage) but a comment of 2026-12-24 says: "{t}' for k, t in held.items())):
         assert ln in o, (ln, o)
+    di.mark_in_test(task=['OK'])   # a named subtask: its parent is named too, whatever its status
+    assert "SKIP  W  status 'in progress'" in capsys.readouterr().out
     # the real status write: a moved subtask does not pull up its promoted parent, whose own MR is not live
     parent.update(J1='J', J2='J1', M1='M', M2='M1')   # on three levels too; M1 and M have no MR: they follow, deepest first, brought by the named M2
     desc.update(J1='w!10', J2='w!10', M2='w!10')
     st.update(J=P, J1=P, J2=P, M=P, M1=P, M2=P)
     jsonio.update_tracking(lambda t: t['tasks'].update({'J': {'task': 'J', 'mrs': ['w!21']}}))
     monkeypatch.setattr(tracker, 'set_status', real_set)
-    monkeypatch.setattr(tracker, '_set_status_raw', lambda i, s, scope='': st.__setitem__(i, 'in test') or 'ok')
+    monkeypatch.setattr(tracker, '_set_status_raw', lambda i, s, scope='': st.__setitem__(i, tracker.resolve_status(s)) or 'ok')
     di.mark_in_test(apply=True, task=['J2', 'M2'])
     o = capsys.readouterr().out
     assert [st[k] for k in ('J2', 'J1', 'J', 'M2', 'M1', 'M')] == ['in test', 'in test', P, *['in test'] * 3] and 'WAIT  J  w!21 not live on' in o and 'MARKED  M ' in o, o
     from crafty.lib import task_status
-    assert task_status.sync_tracker_parent(parent_id='J') is None and st['J'] == P   # track run's rollup
+    roll = lambda i, s: st.__setitem__(i, s) or task_status.sync_tracker_parent(parent_id=i) and st[i]
+    assert roll('J', P) is None and roll('M', P) is None   # track run's rollup: a promoted parent, with a record or none
+    capsys.readouterr()
+    hold = tracker.resolve_status('onHold')
+    for s in ('in progress', hold):   # its own recorded MR is not live
+        assert roll('J', s) is None and "parent J kept '" in capsys.readouterr().out, s
+    assert roll('M', hold) == 'in test'   # no MR of its own: it follows its subtasks (owner 2026-12-21)
+    st['J'] = 'in progress'
+    tracker.set_status('J', 'promoted')
+    assert st['J'] == P   # not past it
     # the merged MRs tagged with the exact id; a list that was not read is no 'none'. A commit: the oldest merge above it that names an MR
     facts, rows = di._Facts({}, P), [{'iid': 1, 'title': 't-AB: x'}, {'iid': 2, 'source_branch': 'f/T-abc'}, {'iid': 3, 'title': 'xT-ab'}]
     facts.conf = type('C', (), {'tracker_tag': 'T-', 'tracker_repos': ['w']})

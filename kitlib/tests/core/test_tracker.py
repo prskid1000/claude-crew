@@ -483,6 +483,9 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
         mp.setattr(T, 'tr_a', lambda v, a=None: [{'id': str(n)} for n in range(200)])
         T.get_tasks('', 's2', everywhere=True)
         assert T.LIST_CUT == ['s1', 's2']   # a cut list is told, never taken as all
+        T.LIST_CUT.clear()
+        mp.setattr(T, 'tr_a', lambda v, a=None: 1 / 0 if a['status'] == 'ready for qa' else [{'id': '1'}])
+        assert len(T.get_tasks('', 'promoted', everywhere=True)) == 1 and T.LIST_CUT == ['ready for qa']   # one of two names failed
     long = 'W1 · fix it · ' + ' '.join(f'https://g/r/-/merge_requests/{n}' for n in range(30))
     assert CU.item_cap(long, 120) == 'W1 · fix it · https://g/r/-/merge_requests/0 https://g/r/-/merge_requests/1 https://g/r/-/merge_requests/2 +27 MRs'
     assert CU.item_cap('W1 · ' + 'w' * 50, 20) == 'W1 · ' + 'w' * 14 + '…' and CU.item_cap('W1 · ok') == 'W1 · ok'   # checklist names within ClickUp's cap

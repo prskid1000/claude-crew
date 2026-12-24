@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-474 status roles"""
+Sections: L16-484 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -263,7 +263,13 @@ def back_reopen(status, cur, back):
     return bool(back) and STATUS_RANK.get(status, 9) <= STATUS_RANK['inProgress'] < STATUS_RANK.get(cur, -1)
 
 
-def status_write(id, status, back, was, proof=''):
+def _own_mrs(id):
+    """The MRs the kit record names for a task."""
+    from _kit.jsonio import read_tracking
+    return _d(_d(_d(read_tracking()).get('tasks')).get(id)).get('mrs')
+
+
+def status_write(id, status, back, was):
     """Check if status update should be skipped (returning UNCHANGED / SKIPPED reason, or '' to proceed)."""
     from _kit.leases import live
     was = _d(was)
@@ -280,7 +286,9 @@ def status_write(id, status, back, was, proof=''):
     opn = open_subtasks(was)
     if status == 'failedTesting' or back_reopen(status, cur, back) or not opn:   # a QA reopen of a parent: its open subtasks never block it
         return ''
-    sy = sync_tracker_parent(parent_id=id, own_proof=proof == 'deploy-intest', proven=id if status == 'inTest' else '')   # in_test_write asked for its proof
+    if status == 'promoted' and STATUS_RANK.get(cur, 99) < STATUS_RANK['promoted'] and _own_mrs(id) and all(tracker.status_is(_s(s.get('status')), 'inTest', sc) for s in opn):
+        return ''   # its subtasks are ahead of its own MRs: promoted now, deploy intest proves the rest
+    sy = sync_tracker_parent(parent_id=id, proven=id if status == 'inTest' else '')   # in_test_write asked for its proof
     if _s(sy).endswith(f'-> {tracker.resolve_status(status)} (follows its open subtasks)'):
         return f'MOVED: {id} set to {status} by its open subtasks ({sy})'   # not SKIPPED: the caller sees it moved
     return f"SKIPPED: {id} not set to {status}: it follows its {len(opn)} open subtask(s){f' ({sy})' if sy else ''}"
@@ -306,6 +314,8 @@ def in_test_write(id, raw, status, proof, scope, say=True):
         tf = _d(read_state(task_file(id)))
         mrs = tf['track'].get('mrs') if isinstance(tf.get('track'), dict) else _d(_d(_d(read_tracking()).get('tasks')).get(id)).get('mrs')
         mine = list(dict.fromkeys(mr_keys(mrs or [])))
+        if not mine:   # a person's deliberate act: allowed, and said once it moved (coordinator 2026-12-24)
+            tracker.UNPROVEN.add(id)
         listed = mr_keys([m for r in recs for m in (r.get('mrs') or [])])
         miss = [m for m in mine if m not in listed]
         if miss:   # not in a record: the live probe decides; a closed, never merged MR ships nothing
@@ -333,7 +343,7 @@ def send_queued_status(id, status):
     return tracker._set_status_raw(id, status, _s(_d(w).get('list')))
 
 
-def complete_status_write(id, status, r, was, back, proof=''):
+def complete_status_write(id, status, r, was, back):
     """this process's memo, the round's owner, inTestAt, then the parent follows its children."""
     from _kit.paths import kit_stamp
     if re.match(r'^QUEUED', _s(r)) or tracker.DRY:
@@ -369,7 +379,7 @@ def complete_status_write(id, status, r, was, back, proof=''):
     if status == 'promoted':
         promoted_live_check(id)
     if was.get('parent'):
-        sync_tracker_parent(id, tracker.resolve_status(status), _s(was['parent']), reopen=tracker.status_is(_s(was.get('status')), 'closed'), own_proof=proof == 'deploy-intest')
+        sync_tracker_parent(id, tracker.resolve_status(status), _s(was['parent']), reopen=tracker.status_is(_s(was.get('status')), 'closed'))
 
 
 def promoted_live_check(id):
@@ -419,11 +429,9 @@ def tracker_key(id):
     return re.sub('^' + re.escape(tag), '', v, flags=re.I) if tag else v
 
 
-def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=False, reopen=False, dry_run=False, depth=0, own_proof=False, proven=''):
-    """Sync-TrackerParent: the parent follows its open subtasks; dry_run returns the plan; never raises. A promoted
-    parent with recorded MRs is not moved to inTest here: deploy intest proves them (proven: this one is; own_proof: that run asks for
-    every parent)."""
-    from _kit.jsonio import read_tracking
+def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=False, reopen=False, dry_run=False, depth=0, proven=''):
+    """Sync-TrackerParent: the parent follows its open subtasks; dry_run returns the plan; never raises. A parent
+    that is promoted or has recorded MRs never goes to inTest by its subtasks alone: deploy intest proves it (proven: this one is)."""
     from _kit.log import write_log
     if tracker.DRY or depth > 3:
         return None
@@ -452,7 +460,9 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
             return None   # a subtask status the kit does not know: guess nothing, say it
         frm = tracker_status_key(_s(p.get('status')), _s(p.get('list')))
         t = parent_status_target(frm, keys, new_child, reopen)
-        if frm == 'promoted' and t == 'inTest' and parent_id != proven and (own_proof or _d(_d(_d(read_tracking()).get('tasks')).get(parent_id)).get('mrs')):
+        if t == 'inTest' and parent_id != proven and (frm == 'promoted' or _own_mrs(parent_id)):
+            if frm != 'promoted':   # deploy intest names each promoted one
+                print(f"tracker: parent {parent_id} kept '{p.get('status')}': its open subtasks are in test, its own MRs are not proven live (bossy.py track show {parent_id})")
             return None
         if not t or tracker.status_off(t) or (_s(p.get('list')) and not role_names(t, _s(p.get('list')))):
             return None
@@ -467,7 +477,7 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         write_log('calls', 'parent-status', {'task': parent_id, 'from': _s(p.get('status')), 'to': t})
         print(f'tracker: {plan}')
         if p.get('parent'):
-            sync_tracker_parent(parent_id, tracker.resolve_status(t), _s(p['parent']), depth=depth + 1, own_proof=own_proof)
+            sync_tracker_parent(parent_id, tracker.resolve_status(t), _s(p['parent']), depth=depth + 1)
         return plan
     except Exception as e:
         _warn(f"tracker: parent status of {parent_id} not synced: {_s(e).split(chr(10))[0]}")
