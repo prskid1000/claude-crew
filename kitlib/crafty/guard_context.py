@@ -306,11 +306,11 @@ def read_rule(ti, who=''):
             byp = len(seen_lines(who, '.whole.txt', key, key)) + 1 < again
         if fit and byp and whole and (o := outline(f)) and o[0] < fit:
             gc.REWRITE['limit'] = o[0]
-            return (f'kit guard: lines 1-{o[0]} shown of {f} (whole: ~{tok} tokens, cap {gc._js(max_t)}). The rest, name first..last line: {o[1]}. '
+            return (f'kit guard: lines 1-{o[0]} shown of {osp.basename(f)} (whole: ~{tok} tokens). The rest, name first..last line: {o[1]}. '
                     'Read the ranges you need (offset / limit), several in one message')
         if fit and byp:   # a deny cost a turn and the same Read again (24 h: 97 of them)
             gc.REWRITE['limit'] = fit
-            return (f'kit guard: lines {frm}-{frm + fit - 1} shown (cap {gc._js(max_l)} lines / {gc._js(max_kb)} KB / {gc._js(max_t)} tokens; you asked for ~{tok} tokens): '
+            return (f'kit guard: lines {frm}-{frm + fit - 1} shown (the cap; you asked for ~{tok} tokens): '
                     f'go on with Read offset {frm + fit} limit {fit}, only if you need it')
         rng = f' lines {frm}-{frm + lines - 1}' if ranged else ''
         long_line = f'line {big} alone is over the cap (Read returns it whole): Grep -o a pattern on it, or kitbag.py shape for a JSON'
@@ -324,7 +324,7 @@ def read_rule(ti, who=''):
         except OSError:
             pass
     if re.search(rb'(?m)^(?:#|//)?\s*Sections: L\d+(?:-\d+)? ', top):
-        hint = f'kit guard: {f} has a Sections: map in its top lines: next time Read only the section you need (offset / limit)'
+        hint = f'kit guard: {osp.basename(f)} has a Sections: map in its top lines: next time Read only the section you need'
     # whole re-reads: a note one read before usage.context.rereadWatch, a deny from it (notes alone left 4 agents at 3+ re-reads, supervise 2026-12-06);
     # an open-ended Read (no limit) counts per offset: offset 1 is whole (checky polled task .output files with offset 1, supervise 2026-12-09)
     rr_w = gc.param('usage.context.rereadWatch')
@@ -340,8 +340,8 @@ def read_rule(ti, who=''):
              'any other file: use the facts you noted (crafty.py checkpoint -Notes) or Read the range you need (offset / limit)')
     seen_lines(who, '.whole.txt', key, f'{key}\t{lines}')
     if n > 1 and n >= rr_w - 1:
-        return (f'kit guard: {what} {n} of {f} by you ({lines} lines now; whole Read {gc._js(rr_w)} is denied): a growing log: next time Read offset {frm + lines} '
-                'or Monitor; another file: note its facts once (crafty.py checkpoint -Notes), then ranges')
+        return (f'kit guard: {what} {n} of {osp.basename(f)} ({lines} lines now; number {gc._js(rr_w)} is denied): a growing log: next time Read offset {frm + lines} '
+                'or Monitor; else note its facts (crafty.py checkpoint -Notes), then ranges')
     return hint
 
 

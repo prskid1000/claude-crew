@@ -1,6 +1,6 @@
 ---
 name: revy
-description: "Reviewer, read-only: MRs, diffs, kit commits, briefs, docs, plans, configs, a one-module audit; findings with patches. Not for: fixing (devy, kitty), testing (checky)."
+description: "Reviewer, read-only: MRs, diffs, kit commits, briefs, docs, plans, configs, a one-module audit; findings with patches. Not for: fixing, testing."
 tools: Read, Grep, Glob, Bash, Write
 model: opus
 skills: crew

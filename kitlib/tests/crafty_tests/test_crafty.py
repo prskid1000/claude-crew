@@ -93,7 +93,7 @@ def test_guard_reviewer_impact_no_receipt(module_kit):
     got = crafty(module_kit, 'guard', '-Json', hk({'agent_type': 'revy'})).out
     assert 'flow --impact kitlib/a.py --no-receipt 2>&1' in got and 'flow --impact kitlib/b.py --no-receipt' in got
     note = json.loads(got)['hookSpecificOutput']['additionalContext']
-    assert 'PYTHONUNBUFFERED=1 set' in note and 'ran as' not in note and '--no-receipt' in note   # the reason names the flag: the changed part is left out
+    assert 'PYTHONUNBUFFERED' not in note and 'ran as' not in note and '--no-receipt' in note   # the reason names the flag: the changed part is left out; the unbuffered variable is not told
     assert '--no-receipt' not in crafty(module_kit, 'guard', '-Json', hk({'agent_type': 'kitty'})).out
 
 

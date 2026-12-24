@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7-20 Parts · L22-42 Hard rules · L44-66 Shapes · L68-78 Before every push · L80-86 Dashboard · L88-93 kitty steps 1-3 ·
-  L95-97 Kind env · L99-104 kitty step 4 · L106-110 kitty step 7 · L112-117 kitty steps 5-6 · L119-131 Audit report
+Sections: L7-20 Parts · L22-38 Hard rules · L40-62 Shapes · L64-74 Before every push · L76-82 Dashboard · L84-89 kitty steps 1-3 ·
+  L91-93 Kind env · L95-100 kitty step 4 · L102-106 kitty step 7 · L108-113 kitty steps 5-6 · L115-127 Audit report
 
 `[CODE]` = lint code.
 
@@ -20,19 +20,15 @@ vendor adapter sits in `kitlib/<skill>/adapters/`, runs only when config selects
   workflow `agent()` names a crew agentType.
 
 ## Hard rules
-- **Doc and plumbing file caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: docs = tracked `.md` files; plumbing =
-  LICENSE, .gitignore, .gitattributes, .githooks/*, .github/*, settings.json. Templates fold into a SKILL.md, an agent or
-  crafty `templates.md`; tests mirror `kitlib` (conftest.py header) [NAME-TESTPREFIX].
-- **Token budgets** (bytes / 4): a role's start (always-loaded, agent file, skill or the parts Load first names + top 40
-  lines, real `note inject`; `budget [--modes]`) [START-BUDGET, 12000; main: 9000 chars]; per file [BUDGET]; notes [NOTE-SCHEMA, NOTE-CAP,
-  NOTE-CONFLICT]; mode text: `--when` notes, ROUTER `when` blocks [MODE-UNTAGGED, MODE-TAG].
-  Over: `kitbag.py forget` first (least valuable items anywhere; never hard rules, owner decisions, guards; features only
-  on the owner's yes), then trim (dense prose, dedupe, no golf) or move detail behind a pointer.
-- **Progressive loading** [ORPHAN-DOC, SCRIPT-READ, SECTION-MAP, HEADER-TYPE]: a doc outside the start set is named in the
-  Files index of the skill whose step reads it; scripts are run, never named to read. 80+ lines: a
-  generated `Sections: L<start>-<end>` map up top (`SEC_GEN`, else a `SEC_SKIP` reason; `sec_files`).
-- **Reached from the root** [REACH-NONE, REACH-MENTION]: CLAUDE.md -> ROUTER.md -> skill / workflow / agent -> its Files
-  row; mentions do not count; every edge has its reason.
+Lint names the fix of each `[CODE]`.
+- **File caps** (`_manifest.caps`) [FILE-CAP, PLUMBING-CAP]: no new doc or template file: fold it into a SKILL.md, an agent or
+  crafty `templates.md`. Tests mirror `kitlib` [NAME-TESTPREFIX].
+- **Token budgets** (`kitbag.py budget [--modes]`) [START-BUDGET, BUDGET, NOTE-*]; mode text: `--when` notes, ROUTER `when`
+  blocks [MODE-*]. Over: `kitbag.py forget` first (never hard rules, owner decisions, guards; features only on the owner's
+  yes), then trim (dedupe, no golf) or move detail behind a pointer.
+- **Loading** [ORPHAN-DOC, REACH-*, SCRIPT-READ, SECTION-MAP]: a doc is named, with its reason, in the Files index of the
+  skill whose step reads it (a mention does not count); scripts are run, never named to read. 80+ lines: a generated
+  `Sections:` map (`sections --fix`).
 - **Generic** [ORG-TERM, RETIRED-WORD]: no org, product, tenant, host, id, person, local path or assumed stack; org values,
   rules, roles, org and project notes -> the org layer (SETUP.md "Org layer") [NOTE-ORG]; a person's -> `*.local.*`, user notes.
 - **Neutral** [ARCH-*, `lint-vocab.json`]: defaults off / none; vendor calls in `adapters/`; Windows calls checked. A changed

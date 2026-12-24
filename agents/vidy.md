@@ -1,6 +1,6 @@
 ---
 name: vidy
-description: "Video reader: a recording or screenshot into exact screen text, steps and the failure point. Not for: testing (checky), fixing (devy), error triage (watchy)."
+description: "Video reader: a recording or screenshot into exact screen text, steps and the failure point. Not for: testing, fixing, error triage."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch
 model: sonnet
 skills: crew

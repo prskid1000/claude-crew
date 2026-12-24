@@ -1,6 +1,6 @@
 ---
 name: steppy
-description: "Runs one mechanical workflow `STEP:` prompt verbatim. Not for: judgement, code, a review or the kit (devy, revy, kitty)."
+description: "Runs one mechanical workflow `STEP:` prompt verbatim. Not for: judgement, code, reviews, the kit."
 tools: Read, Write, Bash, ToolSearch
 model: haiku
 omitClaudeMd: true

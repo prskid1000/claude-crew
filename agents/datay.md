@@ -1,6 +1,6 @@
 ---
 name: datay
-description: "Data guardian: test-data cleanup, data-caused failures, migration reviews, local DB mark / restore / seed, backfills. Not for: code (devy), behaviour tests (checky), the kit (kitty)."
+description: "Data guardian: test-data cleanup, data-caused failures, migration reviews, local DB mark / restore / seed, backfills. Not for: code, behaviour tests, the kit."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit
 model: sonnet
 skills: crew

@@ -1,6 +1,6 @@
 ---
 name: devy
-description: "Builder: changes product repos through the dev flow to the MR. Not for: one small main-session change, deployed-work tests (checky), reviews (revy), the kit (kitty), deploys (opsy)."
+description: "Builder: changes product repos through the dev flow to the MR. Not for: one small main-session change, deployed-work tests, reviews, the kit, deploys."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent, WebFetch, WebSearch
 model: sonnet
 skills: crew

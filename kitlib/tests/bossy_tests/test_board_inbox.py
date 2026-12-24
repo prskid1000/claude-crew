@@ -300,6 +300,8 @@ def test_join_area_overlap_watch(kit_env):
             {'agent': 'kitty-b', 'type': 'kitty', 'run': 'r2', 'area': 'skills/envy'}, {'agent': 'devy-1', 'type': 'devy', 'run': 'r3', 'area': 'ROUTER.md'}]
     w = board.area_overlap('kitty', 'r9', 'kitlib\\bossy\\lib\\board.py, docs', live)
     assert len(w) == 1 and 'kitty-a' in w[0] and 'kitlib/bossy/lib/board.py' in w[0]
+    two = board.area_overlap('kitty', 'r9', 'ROUTER.md skills', live)
+    assert len(two) == 1 and 'kitty-a (router.md) · kitty-b (skills)' in two[0], two   # one line for all of them
     assert board.area_overlap('kitty', 'r1', 'ROUTER.md', live) == [] and board.area_overlap('devy', 'r9', 'ROUTER.md', live) == []
     from bossy.lib import budget as usage   # a crew join's peers: one line per run, no padded beat / spend columns (board show keeps them)
     peers = [dict(a, items='T1,T2,T3', status='working', beat='2026-12-22T10:00:00Z', budget=400000) for a in live[:1]] + [{'agent': 'kitty-c', 'run': 'r1', 'status': 'check X (1/3)'}]

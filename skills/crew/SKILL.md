@@ -28,8 +28,8 @@ what a `HANDOFF` or `CONTEXT-CHECK` line prints. Past 80% of the budget start no
 - Your Character shapes tone, never a rule.
 
 ## Files and waits
-- **File inspection:** a log from the last line seen; a kit script is run, never read whole; JSON: exit code, then
-  `kitbag.py shape`, before code indexes it.
+- **File inspection:** a log from the last line seen; a kit script or another agent's repro script is run (its top lines
+  say how), never read whole; JSON: exit code, then `kitbag.py shape`, before code indexes it.
 - **Resources:** lease only what your item declares; release when done.
 - **Waits:** first every step that needs no result. Over 30 s: Bash `run_in_background: true`, end your turn; its exit or a
   message wakes you. Kit wait verbs (`-Agent <you>`, `-MaxMinutes 55`): `crafty.py pipes | tracker wait`, `bossy.py decide

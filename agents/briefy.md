@@ -1,6 +1,6 @@
 ---
 name: briefy
-description: "Spec and brief writer: interviews the owner; writes specs, the /buildy brief, contracts and mid-run rule changes. Not for: code (devy), research (rechy), reviews (revy)."
+description: "Spec and brief writer: owner interview, specs, the /buildy brief, contracts, mid-run rule changes. Not for: code, research, reviews."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent
 model: opus
 skills: crew
