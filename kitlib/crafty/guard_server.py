@@ -1,18 +1,23 @@
 """guard_server.py: the warm PreToolUse guard (K48): one long-lived Python keeps crafty's guard imported
 and answers guard_client.py over a local pipe (Windows named pipe, else a Unix socket under the runtime cache), so a
 tool call costs no interpreter start + kit import. The client starts it when absent and runs the plain guard for that call;
-any kit code change, guard.serverIdleMinutes (default 30) idle or a failed request ends it (the next call restarts it).
+any kit code change, guard.serverIdleMinutes (default 30) idle, a failed request, a call past LIMIT_S or memory past LIMIT_MB ends it
+(the next call restarts it; a caller still waiting gets the plain guard's answer).
   python -X utf8 <kit>/kitlib/crafty/guard_server.py -Pipe <name>   (the client starts it: never by hand)
 Wire: multiprocessing.connection (send_bytes / recv_bytes), one UTF-8 JSON message each way:
   {"env":{...},"input":"<hook stdin>"} -> {"code":0,"out":"..."} | {"reload":true}; {"stop":true} -> {"reload":true}, ends.
 address(name): the client's address for a pipe name (import this module, or the same rule).
-Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs) or the guard did not load.
+Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs), the guard did not load, or a
+limit was passed.
 
-Sections: L20-25 address · L28-40 _changed · L43-50 _guard · L53-55 noload_ms · L58-63 _noload_mark · L66-88 _call · L91-155 main"""
-import contextlib, io, json, os, sys, threading, time
+Sections: L25-30 address · L33-45 _changed · L48-55 _guard · L58-60 noload_ms · L63-68 _noload_mark · L71-93 _call ·
+  L96-103 _used_mb · L106-177 main"""
+import contextlib, faulthandler, io, json, os, sys, threading, time
 import os.path as osp
 
 SKILLS = osp.dirname(osp.dirname(osp.abspath(__file__)))
+LIMIT_S = 30   # one call: settings.json's hook timeout, no caller waits longer
+LIMIT_MB = 500   # the process: about 40 in use
 if __name__ == '__main__':   # an importer's sys.path stays whole (a test's kitlib/crafty entry)
     sys.path[0] = SKILLS   # replace the script dir: skills/crafty first would load crafty.py as package `crafty`
 
@@ -88,6 +93,16 @@ def _call(cli, fn, req):
         os.environ.update(env0)
 
 
+def _used_mb():
+    """This process's own memory; 0: not known (no psutil)."""
+    try:
+        import psutil
+        m = psutil.Process().memory_info()
+        return getattr(m, 'private', m.rss) >> 20
+    except Exception:
+        return 0
+
+
 def main(argv):
     from multiprocessing.connection import Listener
     name = argv[argv.index('-Pipe') + 1] if '-Pipe' in argv and argv.index('-Pipe') + 1 < len(argv) else ''
@@ -125,9 +140,12 @@ def main(argv):
 
     def watchdog():
         while time.monotonic() - last[0] < idle * 60:
-            time.sleep(5)   # param-ok: local poll step
+            time.sleep(1)   # param-ok: local poll step
+            if _used_mb() > LIMIT_MB:
+                os._exit(1)
         os._exit(0)
     threading.Thread(target=watchdog, daemon=True).start()
+    quiet = open(os.devnull, 'w')   # noqa: SIM115 - as long as the process
     while True:
         try:
             conn = srv.accept()
@@ -142,7 +160,11 @@ def main(argv):
                 if stale:
                     return 0
                 continue
-            code, out = _call(cli, fn, json.loads(raw))
+            faulthandler.dump_traceback_later(LIMIT_S, exit=True, file=quiet)   # a C thread: one endless regex holds the GIL, no Python thread runs
+            try:
+                code, out = _call(cli, fn, json.loads(raw))
+            finally:
+                faulthandler.cancel_dump_traceback_later()
             conn.send_bytes(b'{"reload":true}' if code < 0 else json.dumps({'code': code, 'out': out}, separators=(',', ':'), ensure_ascii=False).encode('utf-8'))
             if code < 0 or _changed(seen):   # seeds the modules this call loaded; an edit since ends the server
                 return 0

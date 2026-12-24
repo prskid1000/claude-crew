@@ -1,8 +1,10 @@
 """kitlib/crafty/guard_server.py: one request answered in the caller's env, stop ends it, any loaded kit module's edit ends it, an
-unloadable guard exits 1 + marks.
+unloadable guard exits 1 + marks; an endless or memory-eating call ends it and no caller is let through.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-server. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, sys, threading, time
+import contextlib, json, os, sys, threading, time
 import os.path as osp
+
+import pytest
 
 from helpers import kit_import_path
 
@@ -72,3 +74,77 @@ def test_guard_server_unloadable_marks(kit_env, monkeypatch):
     assert guard_server.main(['-Pipe', 'kit-test-noload']) == 1
     from _kit.paths import kit_path
     assert osp.isfile(osp.join(kit_path('cache'), 'kit-test-noload.noload'))
+
+
+FAKE = r"""
+import json, os, re, sys, time
+role, name, limit_s = sys.argv[1:4]
+def judge(text):
+    cmd = json.loads(text)['tool_input']['command']
+    if 'loop' in cmd:
+        re.fullmatch('(a+)+b', 'a' * 30)   # holds the GIL; minutes, not for ever
+    if 'fill' in cmd:
+        kept = []
+        while len(kept) < 3000:   # 600 MB at most, whatever the server does
+            kept.append('y' * 200000)
+            time.sleep(0.001)
+        time.sleep(60)
+    return json.dumps({'hookSpecificOutput': {'permissionDecision': 'deny', 'permissionDecisionReason': f'{role} {os.getpid()}'}})
+if role == 'plain':
+    print(judge(sys.stdin.read()))
+elif role == 'server':
+    import guard_server as s
+    from _kit import cli
+    s._guard = lambda: (cli, cli.aliases(json_=['json'])(lambda *, json_='': judge(json_)))
+    s.LIMIT_S, s.LIMIT_MB = float(limit_s), 200
+    sys.exit(s.main(['-Pipe', name]))
+else:
+    import guard_client as c
+    c.NAME, c._guard_cmd = name, lambda server: [sys.executable, '-X', 'utf8', __file__, 'server' if server else 'plain', name, limit_s]
+    c.guard_log = lambda stream='guard': __file__ + f'.{stream}.jsonl'   # a third timeout of one input in the kit's log reads as a crash
+    c.main()
+"""
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('kind, limit_s', [('loop', 1), ('fill', 60)])
+def test_an_endless_call_ends_the_server_and_every_caller_is_answered(kit_env, tmp_path, kind, limit_s):
+    import subprocess
+    import psutil
+    fake, name = tmp_path / 'fake.py', f'kit-test-end-{kind}-{os.getpid()}'
+    fake.write_text(FAKE, encoding='utf-8')
+    env = {**os.environ, 'KIT_GUARD_TIMEOUT_MS': '14000', 'PYTHONPATH': os.pathsep.join([osp.dirname(guard_server.__file__), guard_server.SKILLS])}
+    env.pop('KIT_GUARD_WARM', None)
+
+    def call(cmd):
+        p = subprocess.Popen([sys.executable, '-X', 'utf8', str(fake), 'client', name, str(limit_s)], stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding='utf-8', env=env)
+        p.stdin.write(json.dumps({'tool_name': 'Bash', 'tool_input': {'command': cmd}}))
+        p.stdin.close()
+        return p
+
+    def said(p):
+        out, err = p.stdout.read(), p.stderr.read()
+        assert p.wait() == 0, err   # 0 with no JSON would let the call through
+        return json.loads(out)['hookSpecificOutput']['permissionDecisionReason'].split()
+
+    def warm():
+        end = time.monotonic() + 20
+        while time.monotonic() < end:
+            by, pid = said(call('echo a'))
+            if by == 'server':
+                return pid
+            time.sleep(0.2)
+        raise AssertionError('no warm server')
+    first = warm()
+    try:
+        bad = call(f'echo {kind}')
+        time.sleep(0.3)
+        waiting = [call('echo b') for _ in range(4)]
+        assert all(said(p)[0] in ('server', 'plain') for p in waiting)
+        assert bad.wait() == 2 and 'timed out' in bad.stderr.read()   # still refused
+        assert warm() != first
+    finally:   # the server is detached: one that outlives its limit ends here, by pid
+        for p in psutil.process_iter(['cmdline']):
+            if name in (p.info['cmdline'] or []):
+                with contextlib.suppress(psutil.Error):
+                    p.kill()
