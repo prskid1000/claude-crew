@@ -27,6 +27,15 @@ def test_poll_loops_and_long_commands_name_the_background_one_shot(monkeypatch, 
     assert not bt('git commit -m "run kit_tests.py once"') and not bt('python kit_tests.py --help') and not bt('python kitbag.py flow --impact kitlib/tests/kit_tests.py')
     assert not bt('git diff -- a.py kitlib/tests/kit_tests.py') and not bt('python -m py_compile a.py kitlib/tests/kit_tests.py')   # a path after another .py runs nothing
     assert not bt('python kit_tests.py --ask-full') and not bt('python crafty.py check -h') and bt("bash -c 'python kit_tests.py --area x'") and not bt('python kit_tests.py --area x', timeout=20000)
+    def sub(c, mode='bypassPermissions', **ti):   # a subagent's call -> the changed input, None: denied
+        got = gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': str(tmp_path), 'agent_id': 'a1', 'permission_mode': mode}})
+        return None if isinstance(got, str) else (got or {}).get('set') or {}
+    for c in ('python kit_tests.py --area x', 'python kit_tests.py --area x > o.txt 2>&1; echo $?', 'python crafty.py pipes -Mrs a!1 -MaxMinutes 55', 'python bossy.py land wait -Branch b', 'python envy.py wait -Id r'):
+        assert sub(c) == sub(c, timeout=120000) == {'timeout': 600000} and sub(c, timeout=600000) in ({}, {'timeout': 600000}), c   # its turn stays open; past it the command goes on in the background
+        assert sub(c, run_in_background=True) == {} and sub(c, timeout=20000) == {}, c   # its own choice stays
+        assert sub(c, 'default') is None and sub(c, 'default', timeout=600000) == {}, c   # no rewrite there: the deny names the call
+    for c in ('./gradlew build', 'make x', 'sleep 300', 'timeout 300 make x', "bash -c 'until test -f x; do sleep 5; done'", 'python kit_tests.py --area x; sleep 300'):
+        assert sub(c, 'default', timeout=600000) is None, c   # every other wait keeps its cap
     monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step: foreground slices of the verb
     assert not bt("timeout 90 bash -c 'until grep -q EXIT= o.txt; do sleep 2; done'") and not bt('python kit_tests.py --area x')
 

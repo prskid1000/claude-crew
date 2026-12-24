@@ -102,6 +102,38 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     assert board.rows()[0]['worktrees'][-1] == os.getcwd()   # stored whole
 
 
+def test_what_rings_and_when(kit_env, tmp_path, capsys):   # board msg -Kind progress waits for the next ring; another agent's row is relayed after 90 s
+    import json, os, time
+    from _kit import wake as wk
+    from bossy.lib import board, wake
+    from bossy.lib import supervise_report as srp
+    ring = lambda: (wake.wake(max_minutes=0), [ln for ln in capsys.readouterr().out.splitlines() if not ln.startswith('WAKE none')])
+    said = lambda *kinds: [f"WAKE coordinator board-msg from devy-1{'' if k == 'note' else f' [{k}]'}: {k}!" for k in kinds]
+
+    def say(*kinds, to='coordinator'):
+        assert all(board.board('msg', to=to, text=f'{k}!', agent='devy-1', kind=k) == 0 for k in kinds) and capsys.readouterr()
+    ring()
+    for kind in ('note', 'question', 'blocked', 'red', 'landed', 'handoff'):   # no kind = note
+        say('progress', kind)
+        assert ring() == (0, said(kind, 'progress')), kind
+    say('progress')
+    assert ring() == (4, said('progress')) and ring() == (4, [])   # alone it ends no wait; one that ends with no event shows it, once
+    say('progress')
+    assert len(srp.read_inbox_new('coordinator')) == 1 and ring() == (4, [])   # read in the inbox: not shown again
+    idle = tmp_path / 'agent-a0123456789abc.jsonl'
+    idle.write_text('')
+    os.utime(idle, (time.time() - 600,) * 2)
+    with open(f'{board.board_dir()}/s1.json', 'w', encoding='utf-8') as fh:
+        json.dump({'agent': 'devy-2', 'session': 's1', 'status': 'working', 'transcript': str(idle)}, fh)
+    for age, rc in ((60, 4), (100, 0)):
+        with open(f'{wk.wake_dir()}/devy-2.{age}.jsonl', 'w', encoding='utf-8') as fh:
+            fh.write(json.dumps({'ts': time.time() - age, 'agent': 'devy-2', 'source': 'x', 'rc': 0}) + '\n')
+        assert ring()[0] == rc, age
+    say('progress', to='devy-2')   # to an idle agent: it reads it at its next call
+    seen = json.load(open(f'{wk.wake_dir()}/.seen-coordinator.json', encoding='utf-8'))
+    assert ring() == (4, []) and len(seen['pending']) == 1   # the 60 s row still waits for its time
+
+
 def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once
     from bossy.lib.wake import stop_verdict, H1, H2, H3
     shell = {'type': 'shell', 'status': 'running', 'command': 'python bossy.py wake wait -MaxMinutes 55'}

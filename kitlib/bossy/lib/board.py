@@ -12,7 +12,7 @@ from _kit import cli, clock, config, jsonio, leases, locks, paths, proc, status,
 from bossy.lib import hooks, sessions, util
 from bossy.lib.util import fparam, parse_at, read_json_files
 
-MSG_KINDS = ('note', 'hold', 'dispute', 'rule', 'rollback', 'report', 'pause')   # $script:KitMsgKinds (lib/supervise_resources.py)
+MSG_KINDS = ('note', 'question', 'blocked', 'red', 'landed', 'handoff', 'progress', 'hold', 'dispute', 'rule', 'rollback', 'report', 'pause')   # $script:KitMsgKinds (lib/supervise_resources.py)
 
 
 # ---- helpers: rows, claims, warnings

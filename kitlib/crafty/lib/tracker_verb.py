@@ -284,7 +284,7 @@ VALUED = ('Type', 'List', 'Name', 'Description', 'Parent', 'Assignee', 'Priority
           'Related', 'Task', 'Tasks', 'Add', 'Signature', 'Spec', 'Back', 'Deployed', 'Area', 'Product', 'Shape', 'Apply', 'MaxMinutes', 'Agent')
 USAGE = ('usage: crafty.py tracker view|statuses|status|comment|comments|uncomment|create|update|render|bug|scope|owner|url|describe|rename|move|'
          'group|order|tags|retag|attach|images|files|roles|list|wait <id> ... [-Type <backend>] [-DryRun]\n'
-         '  wait <id> <status|role>[,...] [-MaxMinutes 55] [-Agent <you>]: exits at one (0), at the cap (4), on 3 failed reads (1); run it in the background\n'
+         '  wait <id> <status|role>[,...] [-MaxMinutes 55] [-Agent <you>]: exits at one (0), at the cap (4), on 3 failed reads (1)\n'
          '  list [<list>] [-All] [-Assignee <person>]: prints a bare JSON array of task rows [{id, name, status, url, ...}], no tasks / items wrapper\n'
          '  view <id> / comments <id>: a summary by default (keys, counts, description head; view: text lines, -Json: as JSON); -Full prints the whole payload')
 
