@@ -557,6 +557,11 @@ def test_a_replaced_agent_is_refused_and_one_that_joined_again_is_not(desk, caps
     on('m', 'x' * 600_000 + line(boss) + line(tok7))
     util.update_entry(osp.join(d, f'{tok7}.json'), lambda x: {**x, 'status': 'left', 'takenOverBy': tok5})
     assert me(m) == boss and not ctx_hook.replaced_line() and units.replaced() == ('', '')
+    on('')
+    tok8 = join(capsys, type_='kitty', agent='kitty-o', run='kitty-o')[2]   # another agent's row, stored without a transcript
+    on('m', line(tok8))
+    assert me(m) == boss   # only quoted: its own stored row stays its own
+    util.update_entry(osp.join(d, f'{tok8}.json'), lambda x: {**x, 'status': 'left'})
     util.update_entry(osp.join(d, f'{boss}.json'), lambda x: {**x, 'status': 'left'})
     assert me(m) is None and tok5 in ctx_hook.replaced_line() and 'kitty-m.kit' in units.replaced()[0]
     util.update_entry(osp.join(d, f'{tok5}.json'), lambda x: {**x, 'transcript': m, 'status': 'left'})   # its own later join took the row over: the old -Session is no proof
