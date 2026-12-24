@@ -470,6 +470,10 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
         mp.setattr(CU, 'workspace', lambda v: '7')
         mp.setattr(CU, 'rest', lambda m, u, b, w: urls.append(u) or {'tasks': [{'id': f'{len(urls)}-{n}', 'name': 'x'} for n in range(100 if len(urls) == 1 else 1)]})
         assert len(T.get_tasks('', 'promoted', everywhere=True)) == 101 and len(urls) == 2 and urls[1].endswith('/team/7/task?subtasks=true&statuses%5B%5D=promoted&page=1')
+        names = T.hook('role_names')
+        mp.setattr(T, 'hook', lambda n, h=T.hook: (lambda r, s='': ['ready for qa'] if s == 'L1' else names(r, s)) if n == 'role_names' else h(n))
+        T.get_tasks('', 'promoted', everywhere=True)   # a list with its own name for the role
+        assert 'statuses%5B%5D=ready%20for%20qa' in urls[-1]
     long = 'W1 · fix it · ' + ' '.join(f'https://g/r/-/merge_requests/{n}' for n in range(30))
     assert CU.item_cap(long, 120) == 'W1 · fix it · https://g/r/-/merge_requests/0 https://g/r/-/merge_requests/1 https://g/r/-/merge_requests/2 +27 MRs'
     assert CU.item_cap('W1 · ' + 'w' * 50, 20) == 'W1 · ' + 'w' * 14 + '…' and CU.item_cap('W1 · ok') == 'W1 · ok'   # checklist names within ClickUp's cap

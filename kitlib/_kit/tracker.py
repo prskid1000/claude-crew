@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-638 reads · L641-1247 writes · L1250-1360 prior ·
-  L1363-1372 moved
+Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-643 reads · L646-1252 writes · L1255-1365 prior ·
+  L1368-1377 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -42,7 +42,7 @@ HOOK_DEFAULTS: dict = {   # bare dict: each hook returns what its crafty functio
     'tracker_status_key': lambda name, scope='': next((k for k, v in statuses().items() if any(_word(x) == _word(name) for x in v)), '') if str(name or '').strip() else '',
     'resolve_tracker_id': lambda i, soft=False: i, 'save_tracker_key': lambda t: None, 'scope_status': lambda scope, status: '',
     'status_write': lambda i, status, back, was: '', 'in_test_write': lambda i, raw, status, proof, scope, say=True: status,
-    'complete_status_write': lambda i, status, r, was, back: None, 'send_queued_status': lambda i, status: _set_status_raw(i, status),
+    'complete_status_write': lambda i, status, r, was, back, proof='': None, 'send_queued_status': lambda i, status: _set_status_raw(i, status),
     'process_gate': lambda gate, payload=None: {'ok': True, 'why': ''}, 'assert_code': lambda kind, text, ref='': None,
     'get_step': lambda key: setting(key), 'task_text_gaps': lambda name, desc, subtask=False: [],
     'resolve_task_name': lambda name, parent='', area='', no_allocate=False: name, 'name_meta': lambda: None,
@@ -545,10 +545,15 @@ def get_tasks(list_id='', status='', mine=None, everywhere=False):
             return out
     rk = status_key(status)
     names = list(hook('role_names')(rk, list_id)) if rk in statuses() else [status]
+    if everywhere and rk in statuses():   # a list's own name of the role too
+        names = list(dict.fromkeys(names + [n for l in value('trackerLists', []) or [] if l for n in hook('role_names')(rk, str(l))]))
     seen, err, ok, out = set(), None, 0, []
     for n in names:
         try:
-            for t in tr_a('list', {'list': list_id, 'status': n, 'logical': status, **({'everywhere': True} if everywhere else {})}) or []:
+            rows = tr_a('list', {'list': list_id, 'status': n, 'logical': status, **({'everywhere': True} if everywhere else {})}) or []
+            if everywhere and TYPE not in ('clickup', 'none') and len(rows) >= 200:   # the adapters' page size
+                _warn(f"tracker: the whole-tracker list of '{n}' is cut at {len(rows)}: the rest is not checked")
+            for t in rows:
                 tk = str(t.get('id')) if t and t.get('id') else uuid.uuid4().hex
                 if t and tk not in seen:
                     seen.add(tk)
@@ -777,7 +782,7 @@ def set_status(task_id, key, back='', deployed=''):
         if not pg.get('ok'):
             raise RuntimeError(f"tracker: {task_id} not set to {st}: {pg.get('why')}")
     r = write('status', task_id, st, lambda: _set_status_raw(task_id, st, sc))
-    hook('complete_status_write')(task_id, st, r, was, back)
+    hook('complete_status_write')(task_id, st, r, was, back, deployed)
     return r
 
 

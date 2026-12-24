@@ -219,6 +219,7 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': st[i], 'parent': parent.get(i), 'description': desc.get(i, ''), 'subtasks': subs(i)})
     monkeypatch.setattr(tracker, 'get_comments', lambda i: 1 / 0 if i == 'T' else [{'date': d, 'text': t} for d, t in notes.get(i, [])])
     monkeypatch.setattr(tracker, 'get_tasks', lambda l='', s='', mine=None, everywhere=False: [{'id': k, 'name': 'x'} for k in st if st[k] == P] if everywhere else [])
+    real_set = tracker.set_status
     monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='', dep='': sets.append(i) or st.__setitem__(i, 'in test') or 'ok')
     di.mark_in_test()   # the sweep: the whole tracker's promoted tasks, subtasks too
     o = capsys.readouterr().out
@@ -227,7 +228,7 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
                'KEPT  A4  live (by its parent A: w!10 on stage) but a comment on its parent A of 2026-12-23 says: "A4 cases still open',
                'KEPT  A  live (w!10 on stage) but a comment of 2026-12-23' , 'KEPT  D  live (w!10 on stage) but a comment of 2026-12-24 says: "w!10 is not done"',
                'KEPT  E1  live (by its parent E: w!10 on stage) but a comment of 2026-12-01 says: "Investigation: not fixed yet', 'WAIT  B1  by its parent B: w!21 not live on: any test env',
-               'WAIT  C  w!30 not live on', 'WAIT  F  no proof: w!41 on stage, MR(s) of another task', 'WAIT  H  no merged MR: w!11 closed', 'SKIP  N1  no MRs found: none tagged',
+               'WAIT  C  w!30 not live on', 'WAIT  F  no proof: w!41 on stage: MR(s) of another task', 'WAIT  H  no merged MR: w!11 closed', 'SKIP  N1  no MRs found: none tagged',
                'none on its parent N', 'SKIP  K2  no MRs found: no checkout or MR holds commit abcdef9999', 'SKIP  T  not checked: ',
                "KEPT  R  would keep it: not set to inTest: it follows its 1 open subtask(s); live: w!10 on stage; not in test: R1 'in review': a person decides",
                "KEPT  G  it follows its open subtask(s); live: w!10 on stage; not in test: G1 'blocked'"):
@@ -244,8 +245,36 @@ def test_intest_proves_untracked_tasks_and_subtasks(kit_env, monkeypatch, capsys
     o = capsys.readouterr().out
     assert sets == ['A1', 'A2', 'A3', 'A4', 'A', 'C'], o
     assert 'KEPT  D  promotion held: part 2' in o
+    # what looks proven and is not: an old record's own MR, a parent's link to another task's MR, an own MR beside a closed recorded one, a newer
+    # linked fix beside 'already fixed by', a link to a repo nothing deploys, each way to say held; a parent with no MR follows its subtasks
+    held = {'h1': 'Held: part 2 waits for the owner', 'h2': "Part 2 isn't done", 'h3': 'Not all done: part 2 left', 'h4': 'on-hold for now'}
+    monkeypatch.setattr(config, 'repos', lambda kit=None: [{'name': 'w', 'deploys': [{'target': 'stage', 'branch': 'stage'}]}, {'name': 'docs'}])
+    state['docs!5'], state['w!42'] = ('N/A', ''), ('DEPLOYED', '')
+    desc.update({'U': 'w!10', 'V': 'w!41', 'W': 'w!10', 'W1': 'w!21', 'X': 'w!10', 'Y': 'docs!5', 'OK': 'w!10', **dict.fromkeys(held, 'w!10')})
+    parent.update(V1='V', W1='W', Q1='Q')
+    st.update({**dict.fromkeys(['U', 'V1', 'W1', 'X', 'Y', 'Q', 'OK', *held], P), 'V': 'in progress', 'W': 'in progress', 'Q1': 'in test'})
+    notes.update({k: [('2026-12-24T09:00:00', t)] for k, t in {**held, 'OK': 'CI green, held for owner approval.'}.items()})
+    notes['X'] = [('2026-12-23T09:00:00', 'already fixed by abcdef1234'), ('2026-12-24T09:00:00', 'Reopened: the real fix is w!21')]
+    jsonio.update_tracking(lambda t: t['tasks'].update({'U': {'task': 'U', 'mrs': ['w!21'], 'done': True, 'doneAt': '2020-01-01T00:00:00Z'},
+                                                        'V1': {'task': 'V1', 'mrs': ['w!11']}, 'W1': {'task': 'W1', 'mrs': ['w!11']}}))
+    di.mark_in_test()
+    o = capsys.readouterr().out
+    ids = {'U', 'V1', 'W1', 'X', 'Y', 'Q', 'OK', *held}
+    assert {x.split()[1] for x in o.splitlines() if x.startswith('MARK ')} & ids == {'Q', 'OK'}, o
+    for ln in ('WAIT  U  w!21 not live on', 'WAIT  V1  by its parent V: no proof: w!41', 'WAIT  W1  w!21 not live on', 'WAIT  X  w!21 not live on', 'WAIT  Y  no proof: docs!5 n/a',
+               *(f'KEPT  {k}  live (w!10 on stage) but a comment of 2026-12-24 says: "{t}' for k, t in held.items())):
+        assert ln in o, (ln, o)
+    # the real status write: a moved subtask does not pull up its promoted parent, whose own MR is not live
+    parent['J1'], desc['J1'] = 'J', 'w!10'
+    st.update(J=P, J1=P)
+    jsonio.update_tracking(lambda t: t['tasks'].update({'J': {'task': 'J', 'mrs': ['w!21']}}))
+    monkeypatch.setattr(tracker, 'set_status', real_set)
+    monkeypatch.setattr(tracker, '_set_status_raw', lambda i, s, scope='': st.__setitem__(i, 'in test') or 'ok')
+    di.mark_in_test(apply=True, task=['J'])
+    o = capsys.readouterr().out
+    assert (st['J1'], st['J']) == ('in test', P) and 'MARKED  J1' in o and 'WAIT  J  w!21 not live on' in o, o
     # the merged MRs tagged with the exact id; a list that was not read is no 'none'. A commit: the oldest merge above it that names an MR
-    facts, rows = di._Facts({}, P), [{'iid': 1, 'title': 'T-ab: x'}, {'iid': 2, 'source_branch': 'f/T-abc'}]
+    facts, rows = di._Facts({}, P), [{'iid': 1, 'title': 't-AB: x'}, {'iid': 2, 'source_branch': 'f/T-abc'}, {'iid': 3, 'title': 'xT-ab'}]
     facts.conf = type('C', (), {'tracker_tag': 'T-', 'tracker_repos': ['w']})
     monkeypatch.setattr(di.host, 'invoke', lambda *a, **k: rows)
     assert facts._listed('ab') == ['w!1']

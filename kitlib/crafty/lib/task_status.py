@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-469 status roles"""
+Sections: L16-472 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -333,7 +333,7 @@ def send_queued_status(id, status):
     return tracker._set_status_raw(id, status, _s(_d(w).get('list')))
 
 
-def complete_status_write(id, status, r, was, back):
+def complete_status_write(id, status, r, was, back, proof=''):
     """this process's memo, the round's owner, inTestAt, then the parent follows its children."""
     from _kit.paths import kit_stamp
     if re.match(r'^QUEUED', _s(r)) or tracker.DRY:
@@ -369,7 +369,7 @@ def complete_status_write(id, status, r, was, back):
     if status == 'promoted':
         promoted_live_check(id)
     if was.get('parent'):
-        sync_tracker_parent(id, tracker.resolve_status(status), _s(was['parent']), reopen=tracker.status_is(_s(was.get('status')), 'closed'))
+        sync_tracker_parent(id, tracker.resolve_status(status), _s(was['parent']), reopen=tracker.status_is(_s(was.get('status')), 'closed'), own_proof=proof == 'deploy-intest')
 
 
 def promoted_live_check(id):
@@ -419,8 +419,9 @@ def tracker_key(id):
     return re.sub('^' + re.escape(tag), '', v, flags=re.I) if tag else v
 
 
-def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=False, reopen=False, dry_run=False, depth=0):
-    """Sync-TrackerParent: the parent follows its open subtasks; dry_run returns the plan; never raises."""
+def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=False, reopen=False, dry_run=False, depth=0, own_proof=False):
+    """Sync-TrackerParent: the parent follows its open subtasks; dry_run returns the plan; never raises. own_proof (deploy intest): a promoted
+    parent is not moved to inTest here, that run proves its own MRs."""
     from _kit.log import write_log
     if tracker.DRY or depth > 3:
         return None
@@ -449,6 +450,8 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
             return None   # a subtask status the kit does not know: guess nothing, say it
         frm = tracker_status_key(_s(p.get('status')), _s(p.get('list')))
         t = parent_status_target(frm, keys, new_child, reopen)
+        if own_proof and frm == 'promoted' and t == 'inTest':
+            return None
         if not t or tracker.status_off(t) or (_s(p.get('list')) and not role_names(t, _s(p.get('list')))):
             return None
         if _d(read_state(task_file(parent_id))).get('backAt'):   # a QA reopen (-Back): held until one of its subtasks moves
@@ -462,7 +465,7 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         write_log('calls', 'parent-status', {'task': parent_id, 'from': _s(p.get('status')), 'to': t})
         print(f'tracker: {plan}')
         if p.get('parent'):
-            sync_tracker_parent(parent_id, tracker.resolve_status(t), _s(p['parent']), depth=depth + 1)
+            sync_tracker_parent(parent_id, tracker.resolve_status(t), _s(p['parent']), depth=depth + 1, own_proof=own_proof)
         return plan
     except Exception as e:
         _warn(f"tracker: parent status of {parent_id} not synced: {_s(e).split(chr(10))[0]}")
