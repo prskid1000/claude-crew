@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-108 files · L111-192 watch · L195-349 processes · L352-417 spend · L420-567 links · L570-631 tools · L634-674 env ·
-  L677-742 flagged
+Sections: L20-112 files · L115-196 watch · L199-353 processes · L356-421 spend · L424-571 links · L574-635 tools · L638-678 env ·
+  L681-746 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
@@ -98,7 +98,11 @@ def walk(top):
         try:
             with os.scandir(d) as es:
                 for e in es:
-                    if not e.is_dir():
+                    try:
+                        sub = e.is_dir()
+                    except OSError:   # a link to itself: no folder, as os.walk
+                        sub = False
+                    if not sub:
                         files.append(e.name)
                     elif not _is_link(e.path):
                         dirs.append(e.name)

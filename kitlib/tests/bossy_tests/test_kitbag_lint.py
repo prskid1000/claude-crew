@@ -301,7 +301,12 @@ def test_root_stray_warns_outside_the_layers(tmp_path, mods):
     for p in ('.state/x.json', 'org/a.md', 'settings.local.json', 'LESSONS.md.lock', 'shots/a.png', 'skills/s/new.md'):
         (tmp_path / p).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / p).write_text('x', encoding='utf-8')
-    assert sorted(w for _, w, _ in kt.root_stray_warns(str(tmp_path))) == ['.gitignore', 'LESSONS.md.lock', 'shots/', 'skills/']
+    from _kit import os_
+    (tmp_path / 'nest' / 'in').mkdir(parents=True)   # no file in it: no row
+    (tmp_path / 'gone').mkdir()
+    os_.dir_link(str(tmp_path / 'dangling'), str(tmp_path / 'gone'))
+    (tmp_path / 'gone').rmdir()
+    assert sorted(w for _, w, _ in kt.root_stray_warns(str(tmp_path))) == ['.gitignore', 'LESSONS.md.lock', 'dangling', 'shots/', 'skills/']
 
 
 def test_org_repo_names_are_org_terms(mods):

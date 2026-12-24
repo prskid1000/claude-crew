@@ -8,7 +8,7 @@ import datetime, glob, json, os, re
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, jsonio, log, params, paths
+from _kit import cli, config, jsonio, log, os_, params, paths
 from bossy.lib import util
 
 KINDS = ('api', 'ui', 'app')
@@ -363,7 +363,7 @@ def plan_overrun(now):
             anyd = [osp.getctime(e.path) for e in os.scandir(d) if e.is_dir()]
             if not anyd or osp.exists(osp.join(d, 'results.json')):   # not started, or its result is written
                 continue
-            files = [osp.join(r, f) for r, _, fs in os.walk(d) for f in fs]
+            files = [osp.join(r, f) for r, _, fs in os_.walk(d) for f in fs]
             if not files:
                 continue
             m, quiet = int(round((nt - min(anyd)) / 60)), int(round((nt - max(osp.getmtime(f) for f in files)) / 60))

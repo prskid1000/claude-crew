@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 Sections: L16-488 publish"""
 import contextlib, datetime as dt, getpass, json, os, os.path as osp, re, sys
 
-from _kit import paths
+from _kit import os_, paths
 from _kit.clock import parse as when   # an ISO stamp (naive = local) -> aware datetime | None
 from _kit.steps import step_on
 from _kit.jsonio import dumps, read_json, write_atomic
@@ -234,7 +234,7 @@ class _Publish:
         m = re.match(r'^(\d{4}-\d{2}-\d{2}-\d{6})', self.leaf)
         t0 = dt.datetime.strptime(m.group(1), '%Y-%m-%d-%H%M%S').astimezone() if m else when((read_json(f'{self.run_dir}/run.json') or {}).get('started'))
         i0 = when(self.item.get('added')) if self.item.get('added') else min((dt.datetime.fromtimestamp(osp.getmtime(osp.join(r, f))).astimezone()
-                                                                            for r, _, fs in os.walk(f'{self.d}/evidence') for f in fs), default=None)
+                                                                            for r, _, fs in os_.walk(f'{self.d}/evidence') for f in fs), default=None)
         if i0 and (not t0 or i0 > t0):
             t0 = i0
         if not t0:

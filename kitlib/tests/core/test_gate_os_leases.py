@@ -1,5 +1,6 @@
 """_kit.gate, _kit.os_, _kit.leases (_kit OS, gate, GPU, locks, leases); _kit.test_slots (the train first, grant order, a dead runner freed, prune).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area gate-os-leases. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import contextlib
 import datetime as dt
 import itertools
 import json
@@ -7,6 +8,7 @@ import os
 import os.path as osp
 import sys
 import time
+import types
 
 import pytest
 
@@ -114,7 +116,7 @@ def test_use_lock_waiter_keeps_its_queue_slot(kit_env, monkeypatch):
     assert seen[0] == ['w'] and len(seen) > 3 and all(s == ['w', 'y'] for s in seen[1:-1]) and seen[-1] == ['y']   # last: remove_lock at the cap
 
 
-def test_os_files_links_memo_procs(kit_env, tmp_path):
+def test_os_files_links_memo_procs(kit_env, tmp_path, monkeypatch):
     assert os_.exe_name('git') == ('git.exe' if os.name == 'nt' else 'git')
     t = os_.new_temp_file('.md')
     assert osp.isfile(t) and t.startswith(os_.temp_dir()) and t.endswith('.md')
@@ -137,6 +139,12 @@ def test_os_files_links_memo_procs(kit_env, tmp_path):
     assert os_.tree_size(str(tmp_path / 'tree')) == 7   # a linked folder's files are not its own
     assert list(itertools.islice(os_.walk(str(tmp_path / 'tree')), 9)) == [(str(tmp_path / 'tree'), ['sub'], []), (str(tmp_path / 'tree' / 'sub'), [], ['g'])]
     os_.remove_dir_link(up)
+
+    def broken():
+        raise OSError('loop')
+    with monkeypatch.context() as m:
+        m.setattr(os_.os, 'scandir', lambda d: contextlib.nullcontext([types.SimpleNamespace(name='me', path='x/me', is_dir=broken)]))
+        assert list(os_.walk('x')) == [('x', [], ['me'])]   # a link to itself never hides the folder's other files
     os_.remove_dir_link(ln)
     assert not osp.lexists(ln) and (tmp_path / 'tgt' / 'f').exists()   # the target's content stays
     cache, calls = {}, []

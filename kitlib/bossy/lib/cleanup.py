@@ -105,7 +105,7 @@ def qa_run_parts(r, skip=()):
     """One walk of a QA run: (bytes, media folders not in skip, their bytes, published: a report.md anywhere)."""
     total, media, mb, pub = 0, [], 0, False
     under = lambda root, ds: any(osp.join(root, '').startswith(osp.join(m, '')) for m in ds)
-    for root, dirs, files in os.walk(r):
+    for root, dirs, files in os_.walk(r):
         pub, in_media = pub or 'report.md' in files, under(root, media)
         for n in files if not under(root, skip) else []:   # already going: counted nowhere
             with contextlib.suppress(OSError):
@@ -192,7 +192,7 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
                 gone(p, 'pytest temp in a build cache > 2 h')
         for r in (p for p in _ls(paths.kit_path('qa-runs')) if osp.isdir(p) and old(p, 168)):   # QA run media: 7 d after report, 30 d without
             all_ = old(r, 720)
-            for root, dirs, _ in os.walk(r):
+            for root, dirs, _ in os_.walk(r):
                 for sd in [d for d in dirs if d in MEDIA]:
                     if all_ or osp.exists(osp.join(root, 'report.md')):
                         gone(osp.join(root, sd), 'QA run media (7 d published / 30 d)')

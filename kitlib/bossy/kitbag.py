@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-940 load · L942-1137 lint ·
-  L1139-1618 lint areas · L1620-1648 report · L1650-1945 lint command · L1947-2077 audit · L2079-2113 registry ·
-  L2115-2170 runOn · L2172-2258 tools · L2260-2674 registries · L2676-2977 arch lint · L2979-2984 words · L2988-3069 budget ·
-  L3072-3205 plugins · L3207-3445 state lint · L3447-3523 main"""
+  L1139-1618 lint areas · L1620-1648 report · L1650-1947 lint command · L1949-2079 audit · L2081-2115 registry ·
+  L2117-2172 runOn · L2174-2260 tools · L2262-2676 registries · L2678-2979 arch lint · L2981-2986 words · L2990-3071 budget ·
+  L3074-3207 plugins · L3209-3447 state lint · L3449-3525 main"""
 import ast, base64, contextlib, datetime, difflib, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1836,9 +1836,11 @@ def root_stray_warns(kit):
     top = main_clone(kit)
     code, out, _ = git(top, '-c', 'core.quotepath=off', 'ls-files')   # never git status --ignored: it reads all of .runtime and follows folder links there
     own = {'.git'} | {x.strip('"').split('/')[0] for x in out.splitlines()}
-    rows = [] if code else [e.name + '/' * e.is_dir() for e in os.scandir(top) if e.name not in own and not (e.is_dir() and not os.listdir(e.path))]
+    from _kit.os_ import walk
+    rows = [] if code else [n + '/' * osp.isdir(osp.join(top, n)) for n in os.listdir(top) if n not in own and not ROOT_OK.match(n)
+                            and (not osp.isdir(osp.join(top, n)) or any(fs for _, _, fs in walk(osp.join(top, n))))]   # a folder without any file: no row
     return [('ROOT-STRAY', p, 'not a kit layer file: generated output goes under .runtime/ (crafty.py dir); a layer file: add it to kitbag.py ROOT_OK')
-            for p in sorted(rows) if not ROOT_OK.match(p)]
+            for p in sorted(rows)]
 
 
 def desc_near_warns(kit):

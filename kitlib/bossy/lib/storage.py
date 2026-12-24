@@ -1027,7 +1027,7 @@ def _files(d, exts, recurse):
     out = []
     if not osp.isdir(d):
         return out
-    for root, ds, fs in os.walk(d):
+    for root, ds, fs in os_.walk(d):
         out += [osp.join(root, f) for f in fs if exts is None or osp.splitext(f)[1].lower() in exts]
         if not recurse:
             break

@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop;
 Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-723 check · L726-833 entry · L836-845 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
-from _kit import cli, paths
+from _kit import cli, os_, paths
 from _kit.cli import aliases
 from _kit.clock import parse as when   # an ISO stamp (naive = local) -> aware datetime | None
 from _kit.docs import PRE_EXISTING
@@ -290,7 +290,7 @@ def _gather(d, run_dir, code, res, check, results):
                 remap[leaf], leaf = nw, nw
             if not have(leaf):
                 src = e if osp.isabs(e) and osp.exists(e) else osp.join(d, e) if osp.exists(osp.join(d, e)) else next(
-                    (osp.join(r, f) for r, _, fs in os.walk(run_dir) for f in fs if f.lower() == leaf.lower()), None)
+                    (osp.join(r, f) for r, _, fs in os_.walk(run_dir) for f in fs if f.lower() == leaf.lower()), None)
                 if not src:
                     lost.append((c, leaf))
                 elif not check:

@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-264 machine+presets · L267-504 check · L507-767 services · L770-963 template · L966-1075 backup"""
+Sections: L17-264 machine+presets · L267-504 check · L507-767 services · L770-963 template · L966-1078 backup"""
 import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -976,7 +976,10 @@ def backup_files(full=False):
     files = []
     found = []   # walked here: git's own --ignored listing reads all of .runtime and follows folder links there
     for dp, ds, fs in os_.walk(kit):
-        ds[:] = [] if dp != kit and '.git' in ds + fs else [x for x in ds if x not in ('.git', '.runtime', '.state', 'node_modules', '__pycache__')]
+        if dp != kit and '.git' in ds + fs:   # another repo (org layer, worktree): only localOnly names it
+            ds[:] = []
+            continue
+        ds[:] = [x for x in ds if x.lower() not in ('.git', 'node_modules', '__pycache__') and '.bak' not in x.lower() and (dp != kit or x.lower() not in ('.runtime', '.state'))]
         for f in (osp.relpath(osp.join(dp, n), kit).replace('\\', '/') for n in fs if osp.isfile(osp.join(dp, n)) and not re.search(r'\.lock$|\.bak', n, re.I)):
             if re.search(r'\.local\.|^settings\.local|swarm(\.config)?\.json$', f, re.I) or any(f == n or f.startswith(n + '/') for n in clean):
                 found.append(f)

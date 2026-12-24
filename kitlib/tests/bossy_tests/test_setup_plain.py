@@ -147,10 +147,14 @@ def test_backup_files_leave_out_a_file_named_nul(tmp_path, monkeypatch):
     (tmp_path / 'cfg.json').write_text(json.dumps({'localOnly': ['skills/own']}), encoding='utf-8')
     monkeypatch.setattr(setup_check, '_root', lambda: str(tmp_path))
     monkeypatch.setattr(config.conf(), 'config_file', str(tmp_path / 'cfg.json'))
-    monkeypatch.setattr(setup_check.proc, 'git', lambda *a, **k: types.SimpleNamespace(code=0, out='skills/own/nul\nskills/own/a.json\n'))   # ls-files lists it too
-    walk = os.walk   # as os.walk lists such a file; a real one would outlive pytest's cleanup
-    monkeypatch.setattr(setup_check.os, 'walk', lambda d: ((p, ds, [*fs, 'nul']) for p, ds, fs in walk(d)))
-    assert setup_check.backup_files() == ['skills/own/a.json', '.state/b.json']
+    for f in ('org/.git/HEAD', 'org/x.local.json', 'old.bak/x.local.json', 'sub/.state/y.local.json'):   # another repo, a backup folder: left out
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(setup_check.proc, 'git', lambda *a, input='', **k: types.SimpleNamespace(code=0, out=input))   # check-ignore: every name is ignored
+    nul = lambda walk: lambda d: ((p, ds, [*fs, 'nul']) for p, ds, fs in walk(d))   # as a walk lists such a file; a real one would outlive pytest's cleanup
+    monkeypatch.setattr(setup_check.os, 'walk', nul(os.walk))
+    monkeypatch.setattr(setup_check.os_, 'walk', nul(setup_check.os_.walk))
+    assert setup_check.backup_files() == ['skills/own/a.json', 'sub/.state/y.local.json', '.state/b.json']
 
 
 def test_restore_keeps_newer_files_and_refuses_paths_outside_the_kit(tmp_path, monkeypatch):
