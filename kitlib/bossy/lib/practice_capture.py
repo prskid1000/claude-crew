@@ -26,7 +26,7 @@ IDS = r"(?<![\w/.-])(?:[A-Z][A-Z0-9]{1,9}-\d+|[#!]\d+|(?=[a-z0-9]*\d)(?=[a-z0-9]
 ENV = r"\b(?:[a-z0-9]+-)?(?:local|dev|qa|uat|staging|stage|preprod|prod|production)\b"
 URGENT = r"\b(?:urgent(?:ly)?|asap|immediately|right (?:now|away)|hotfix|critical|blocker|blocking|today|tonight|priority|p[0-2]|customer|client)\b"
 SKIP = r'^\s*<|bossy\.py supervise -Brief'   # injected notices and the heartbeat cron prompt: no owner turn
-PROSE = ((r'(?i)\b(pass(?:word|wd|code)?|pwd|token|secret|api[ -]?key|otp)\b(\s+(?:is\s+)?|\s*[=:]\s*)\S+', r'\1\2[redacted]'),
+PROSE = ((r'(?i)\b(pass(?:code)?|otp|NAMES)\b(\s+(?:is\s+)?|\s*[=:]\s*)\S+', r'\1\2[redacted]'),   # NAMES: log.NAMES
          (r'\+\d[\d ().-]{7,}\d|\b\d{10,}\b', '[phone]'))   # chat secrets without key=value and phone numbers (log.mask covers the rest)
 
 
@@ -35,7 +35,7 @@ def turn_row(text, prior=()):
     from _kit import log, paths
     text = re.sub(r'\s+', ' ', text).strip()
     for rx, to in PROSE:
-        text = re.sub(rx, to, text)
+        text = re.sub(rx.replace('NAMES', log.NAMES), to, text)
     text = log.mask(text)   # ids and words come from the scrubbed text only
     low = text.lower()
     h = paths.fnv(re.sub(r'[^\w ]', '', low))

@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-346 faults · L348-471 popups
+Sections: L16-345 faults · L347-470 popups
 Exit codes: 0 ok (faults next: open items too) · 1 shape: no JSON, a --get path missed or past the output cap · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -51,7 +51,6 @@ FAULT_CLASSES = _fault_rows()
 FAULT_KNOWN = re.compile('|'.join(c[1] for c in FAULT_CLASSES if c[0] in ('py-shim-quote', 'msys-path', 'java-escape', 'wrapper-path')))   # error text that marks a fault even under exit 0 (a pipe hides it)
 FAULT_PYMOD = re.compile(r'(?m)^ModuleNotFoundError: ')   # python x.py | tail: exit 0, counted for a python run with no || fallback
 FAULT_READ = re.compile(r'^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|grep|rg|sed|awk|head|tail|less|git\s+(-C\s+\S+\s+)?(show|diff|log|grep)|Get-Content|Select-String)\b|.*\blearn\b[^|;&\n]*\s-(Show|Stats)\b(?!.*(;|&&))|.*\bnote\s+(inject|find|list|show|why)\b(?!.*(;|&&))')   # signals and notes quote fault text
-FAULT_SECRET = re.compile(r'(?i)(-{1,2}(?:passw\w*|token|secret|api-?key|pwd)[\s=]+|\bmysql\w*\b[^|;&\n]*?\s-p(?=\S)|\s-u\s+[^\s:]+:|//[^/\s:@]+:)[^\s\'"]+')
 
 def fault_known(cmd, text):
     """Known fault text under exit 0: near the top of the output, never a read of a file that quotes it (a lesson, this code)."""
@@ -61,8 +60,8 @@ def fault_known(cmd, text):
     return bool(FAULT_KNOWN.search(t) or (FAULT_PYMOD.search(t) and re.search(PY_CALL + r'\s', c) and '||' not in c))
 
 def fault_mask(t, n=200, tail=0):
-    """mask() plus the spaced and short secret forms (-Password x, -u user:pw, mysql -px), then cut to n (+ its last `tail` chars)."""
-    s = FAULT_SECRET.sub(lambda m: m.group(1) + '[redacted]', mask(str(t)))
+    """mask(), then cut to n (+ its last `tail` chars)."""
+    s = mask(str(t))
     return s if len(s) <= n + tail else s[:n] + (' ;...; ' + s[-tail:] if tail else '')   # ';': no class regex spans the cut
 FAULT_SKIP = re.compile(r'(?i)kit guard|PreToolUse|hook (error|denied)|\[(Request|Tool call) interrupted|doesn.t want to proceed|Permission (to use|for this command)|<tool_use_error>(?!Error: No such tool)|user (rejected|denied)')
 FAULT_ERR = re.compile(r"(?i)error|exception|not found|not recognized|denied|cannot|can't|failed|fatal|unexpected|invalid|illegal|no such|missing|refused|timed? ?out|^usage:")

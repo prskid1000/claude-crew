@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-51 context · L54-288 rows · L291-577 record · L580-681 ledger · L684-902 summaries · L905-1144 context flags ·
-  L1147-1287 waste
+Sections: L24-51 context · L54-288 rows · L291-576 record · L579-680 ledger · L683-901 summaries · L904-1143 context flags ·
+  L1146-1286 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -407,8 +407,7 @@ def add_context_result(cx, pend, tok, sig='', err=False):
     if len(cx['top']) > 2 and tok <= _f(str(cx['top'][-1]).split('|')[0]):
         return
     cm = re.sub(r'^((\w+=\S*)\s+)+', '', re.sub(r'\s+', ' ', key).strip())
-    cm = re.sub(r'(?i)(\s-{1,2}(?:p|pw|pwd|passw\w*|password|u|user|token|secret|api-?key|auth)\s+)\S+', r'\1[redacted]', cm)
-    cm = re.sub(r'(?i)(\s-u\s*[^\s:]+:)\S+', r'\1[redacted]', cm)
+    cm = re.sub(r'(?i)(\s-{1,2}(?:pw?|u|user)\s+)\S+', r'\1[redacted]', cm)   # a label: hides a login of any program; the rest: log.mask
     lb = f"{tool} {_mask(cm) if re.match(r'^(Bash|PowerShell|run_command|shell\w*|exec_command)$', tool) else osp.basename(key.replace(chr(92), '/').rstrip('/'))}"
     if len(lb) > 160:
         sp = lb.rfind(' ', 0, 160)

@@ -1090,7 +1090,7 @@ _MOVED = {   # moved to kitbag_cost.py and kitbag_faults.py
     ),
     'faults': (
         'ANSI', 'FAULT_CLASSES', 'FAULT_DATA', 'FAULT_ERR', 'FAULT_GUARD', 'FAULT_HEAD', 'FAULT_KIT', 'FAULT_KNOWN',
-        'FAULT_LIVE', 'FAULT_OWN_PY', 'FAULT_PATH', 'FAULT_PYMOD', 'FAULT_READ', 'FAULT_SECRET', 'FAULT_SHAPE', 'FAULT_SKIP',
+        'FAULT_LIVE', 'FAULT_OWN_PY', 'FAULT_PATH', 'FAULT_PYMOD', 'FAULT_READ', 'FAULT_SHAPE', 'FAULT_SKIP',
         'FAULT_TOOLS', 'FAULT_WANT', 'POPUPS_LOG_MB', 'PY_CALL', '_console_app', '_exe_path', '_fault_calls', '_k32',
         '_kit_mods', '_procs', '_visible_console', 'cmd_faults', 'cmd_popups', 'cmd_shape', 'fault_class', 'fault_items',
         'fault_kit', 'fault_known', 'fault_line', 'fault_mask', 'fault_norm', 'fault_roots', 'fault_scan', 'json_get', 'json_shape',

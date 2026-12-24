@@ -1,8 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L19-31 mask · L34-43 redact · L46-55 log_file · L58-64 claim_holds · L67-97 who · L100-115 write_log ·
-  L121-141 _append_nt · L144-157 append_line · L160-176 read_log"""
+Sections: L18-121 named · L124-145 mask, redact · L148-279 log lines"""
 import datetime, json, os, re, time
 import os.path as osp
 
@@ -10,22 +9,127 @@ from .paths import MAP, kit_path, kit_stamp, main_clone
 from .private_files import AWS_ID
 
 LOG = MAP['log']
-_MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r)) for p, r in LOG['mask']]   # .NET -replace: case-insensitive
-_MASKS.append((re.compile(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]'))   # the key alphabet only: ASIA-PACIFIC is a word
+_MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r), n) for p, r, *n in LOG['mask']]   # .NET -replace: case-insensitive; n: the words a text needs for it
+_MASKS.append((re.compile(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]', ['akia', 'asia']))   # the key alphabet only: ASIA-PACIFIC is a word
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
 
 
+# ---- named: a value after a secret name, whatever stands before or after the word in the name
+NAMES = r'passw(?:or)?d?|passphrase|pwd|secret|token|credential|(?:api|access|private)[-_ ]?key'
+_HINTS = ('passw', 'passph', 'pwd', 'secret', 'token', 'credential', 'key', 'auth')   # a text without one has no name
+_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=(?![=~>]))[ \t]{{0,8}})|[ \t]{{1,8}})""", re.I)
+_LEAD = re.compile(r'[\w-]*$')
+_SCHEME = re.compile(r'(?:(?:bearer|basic|digest|token|negotiate|apikey)[ \t]+(?=[^\s-]))?', re.I)
+_VALUE = re.compile(r"""(?:"(?:[^"\\]|\\.){0,4000}"|'[^']{0,4000}')+|(\\{1,3}["']).{0,4000}?\1|"""
+                    r"""(?:[^\s"'\\&;,|]|\\(?!["'])|["'](?=\w)|[,|](?![\s,|"']|[\w.-]{1,40}["']?[=:]|$))+""", re.S)
+_ABOUT = set('count usage used limit max min budget cap total size len length type kind mode method name names url uri endpoint host file files path paths '
+             'dir folder store field fields param params rx regex pattern policy rule rules check checks status expiry expires at ttl ref stdin env var '
+             'source provider scope scopes user error enabled required cost price rate table mask manager service mismatch'.split())   # such a name tells about a secret
+_COUNTED = re.compile(r'(?:^|[-_])(?:max|min|input|output|in|out|total|cached?|read|write|creation|num|n|prompt|completion|per|avg|used|context)[-_]?$', re.I)
+_NUMBER = re.compile(r'\W*\d[\d.,_]*(?:[kmb%]|tok\w*)?(?:[/+x-]+\d[\d.,_]*[kmb%]?)*\W*', re.I)
+_NOTHING = re.compile(r'(?:true|false|none|null|nil|undefined)?[.,)\]}]*', re.I)
+_STATE = re.compile(_NOTHING.pattern + r'|(?:ok|pass(?:ed)?|fail(?:ed|s)?|skip(?:ped)?|error|missing|yes|no|on|off|required|optional|done|checked|valid|invalid|'
+                    r'expired|absent|present|needed|empty|hidden|masked|string|str|number|int|boolean|bool|include|omit|inherit|same-origin)[.,)\]}]*', re.I)
+_PATH = re.compile(r'(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]).*|/[a-z][a-z0-9_.-]*(?:/[a-z0-9_.-]+)+', re.S)
+_KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|login|plain|ntlm|saml|oidc|sspi', re.I)
+_SWITCH = re.compile(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
+_SHORT = re.compile(r'(?<=\s)(?:-p[ \t]*|(-u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\][^\s:"\'%+]*):)(?=[^\s<>|&;)-])')
+_LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
+
+
+def _is_secret(lead, word, tail, sep, val):
+    """True: val is a secret by its name (lead + word + tail); sep '' = an option with a space after it."""
+    low, bare, colon = word.lower(), val.strip('\\"\''), ':' in sep
+    if (_STATE if colon else _NOTHING).fullmatch(bare) or _PATH.fullmatch(bare) or low == 'pwd' and lead.lower().endswith('old'):
+        return False
+    many = tail[:1] in ('s', 'S') and not tail[1:2].islower()
+    rest = tail[1:] if many else tail
+    if rest[:1].isalpha() and rest[:1].isupper() == word[-1].isupper() and not re.match(r'(?i)(?:key|value|hash|text|base)|orization$', rest):
+        return False   # the word goes on: author, tokenizer, secretary
+    last = (re.findall(r'[A-Z]?[a-z]+|[A-Z]+', rest) or [''])[-1].lower()
+    if last in _ABOUT or (many or low == 'token' and _COUNTED.search(lead)) and len(bare) < 40 and _NUMBER.fullmatch(bare):
+        return False
+    if low == 'auth':
+        if last not in ('', 'orization', 'key', 'pass', 'header', 'data', 'code', 'value', 'string', 'hash') or _KINDS.fullmatch(bare):
+            return False
+        return not colon or val != bare or len(bare) > 7 and bool(re.search(r'[\d:]', bare))   # auth: see the list
+    if many and colon and val == bare:   # secrets: see the list, tokens: {n}
+        return len(bare) > 7 and bool(re.search(r'\d', bare) and re.search(r'(?i)[a-z]', bare)) if low == 'token' else not re.fullmatch(r'[A-Za-z-]+[.,)]?', bare)
+    return True
+
+
+def _named(v):
+    """The values after secret names -> [redacted], the names kept. Each name is looked at once, in a bounded window."""
+    out, at, pos = [], 0, 0
+    while m := _NAME.search(v, pos):
+        pos, start = m.end(1), m.end()
+        word, tail, sep = m.group(1), m.group(2), m.group(3) or ''
+        lead = _LEAD.search(v[max(0, m.start() - 40):m.start()]).group()
+        if not sep and (not lead.startswith('-') or _SWITCH.match(lead) or v[start:start + 1] in tuple('-<>|&;)')):
+            continue
+        if sep and (word.lower() != 'auth' or '=' in sep or tail.lower().startswith('orization')):
+            start = _SCHEME.match(v, start).end()
+        val = _VALUE.match(v, start)
+        if not val or start == m.end() and not _is_secret(lead, word, tail, sep, val.group()):
+            continue
+        if not sep and val.group() in ('flag', 'option', 'or', 'and', 'is'):
+            continue
+        out += v[at:start], '[redacted]'
+        at = pos = val.end()
+    return ''.join(out) + v[at:] if out else v
+
+
+def _short(v):
+    """mysql -pX, sshpass -p X, curl -u user:X: -p holds a password only for some programs."""
+    out, at = [], 0
+    for m in _SHORT.finditer(v):
+        q = m.group(2)
+        val = q and re.compile(rf'[^{q}\n]+(?={q})').match(v, m.end()) or _VALUE.match(v, m.end())
+        if m.start() < at or not val or re.match(r'\d+:\d+|[\\/]', val.group()):
+            continue
+        if m.group(1):
+            if m.group(3).isdigit() and val.group().isdigit():   # uid:gid
+                continue
+        elif not _LOGIN.search(re.split(r'[|;&\n]', v[max(0, m.start() - 2000):m.start()])[-1]):
+            continue
+        out += v[at:m.end()], '[redacted]'
+        at = val.end()
+    return ''.join(out) + v[at:] if out else v
+
+
+def _text(v, mail=True):
+    """A string through every rule; a rule runs only on a text with a word it needs (most lines have none: a fast search)."""
+    low = v.lower()
+    for rx, r, need in _MASKS:
+        if mail or 'redacted' in r:
+            for n in need:
+                if n in low:
+                    v = rx.sub(r, v)
+                    break
+    for n in _HINTS:
+        if n in low:
+            v = _named(v)
+            break
+    return _short(v) if '-p' in v or '-u' in v else v
+
+
+def _hidden(k, x):
+    """True: the value x under the dict key k is a secret by the key's name."""
+    if re.search(LOG['secretKey'], k):
+        return True
+    return isinstance(x, str) and any(n in k.lower() for n in _HINTS) and not _STATE.fullmatch(x) and _named(f'{k}={x}') != f'{k}={x}'
+
+
+# ---- mask, redact: the kit's one mask, for log lines and for kept evidence
 def mask(v, d=0):
     """Recursively redact secret-named dict keys and apply mask regexes to strings up to depth 5."""
     if isinstance(v, str):
-        for rx, r in _MASKS:
-            v = rx.sub(r, v)
-        return v
+        return _text(v)
     if v is None or isinstance(v, (bool, int, float)):
         return v
     if isinstance(v, dict) and d < 5:
-        return {str(k): '[redacted]' if re.search(LOG['secretKey'], str(k)) else mask(x, d + 1) for k, x in v.items()}
+        return {str(k): '[redacted]' if _hidden(str(k), x) else mask(x, d + 1) for k, x in v.items()}
     if isinstance(v, (list, tuple)) and d < 5:
         return [mask(x, d + 1) for x in v]
     return mask(str(v))
@@ -35,14 +139,13 @@ def redact(v):
     """Evidence kept readable: values under secret-named keys and secret-shaped text -> [redacted]; emails, empty values and
     numbers stay (mask, for log lines, hides emails and every value of such a key)."""
     if isinstance(v, dict):
-        return {k: '[redacted]' if re.search(LOG['secretKey'], str(k)) and x not in (None, '') else redact(x) for k, x in v.items()}
+        return {k: '[redacted]' if x not in (None, '') and _hidden(str(k), x) else redact(x) for k, x in v.items()}
     if isinstance(v, list):
         return [redact(x) for x in v]
-    for rx, r in _MASKS if isinstance(v, str) else ():
-        v = rx.sub(r, v) if 'redacted' in r else v
-    return v
+    return _text(v, mail=False) if isinstance(v, str) else v
 
 
+# ---- log lines: the file of a stream, who wrote, append, read
 def log_file(stream, day=None, create=False):
     """Return path to durable log stream file or `<audit>/<yyyy-MM-dd>/<stream>.jsonl`."""
     if stream not in LOG['streams']:
