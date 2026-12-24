@@ -1,26 +1,23 @@
-"""kit_tests.py: the kit's offline tests on pytest (the port of kitlib/tests/kit_tests.py): the areas `kitbag.py flow --impact-diff` picks for the
-change since origin/main (the pre-push gate requires the same pick), or named areas / markers; pytest -n auto --dist loadfile in one process.
+"""kit_tests.py: the kit's offline tests on pytest: the areas `kitbag.py flow --impact-diff` picks for the
+change since origin/main (the pre-push gate requires the same pick), or named areas / markers.
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker core[,crafty]] [--set essential|extended|all] [--full] [--slow] [--detail] [--detached] [--no-reuse] [--agent <you>] | --mutants <spec.json> (mutants.py: does a test notice each change) | --ask-full
- (none): the picked areas with their why and WARN lines, plus the `smoke` tests (@pytest.mark.smoke) of each picked file's marker folder ("real smoke").
+ (none): the picked areas plus the `smoke` tests (@pytest.mark.smoke) of each picked file's marker folder ("real smoke").
  An area = one kitlib/tests/<folder>/test_<name>.py (folder core, runner or <pkg>_tests; area name: _ as -).
- rule-full-near (owner 2026-12-01, 2026-12-04): --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with
- KIT_TESTS_WIDE=idle (the idle run) or KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE) or with KIT_DECISION=<the owner's full-suite yes>; else exit 2. --ask-full (the coordinator, on the owner's
- full-run ask): the idle run runs the full suite at its next beat. A pick or --area run reuses an area
- green on a tree whose differences it does not touch (the push gate's rule: kit_admin.reusable_areas), a --set run one whose newest run on this exact
- tree passed, each printed as "<n> areas reused as green from <sha>: <names>"; --no-reuse (a flake proof, opt-in) reuses none; a pick stops at the first failure (-x); a chunked pick runs its real smokes once, in chunk 1, and goes on past a red chunk (all failures listed at its end).
- A cut run goes on: each area is saved as it passes (class Saves: the same tree, settings and tools only); the next run prints "from the save", runs the rest and the
- smokes of the saved areas' folders, then writes one receipt for all; a failed area always runs again; --no-reuse takes no saved pass.
- A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses a clean run's sha: owner 2026-12-11).
- Test slots (_kit/test_slots.py, kitTests.slots machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
-Outputs: root: <the kit under test> (its kitlib leads the pytest PYTHONPATH; WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, NO OWN AREA, GAP, RENAME), the reused areas, per failed area "== <area> (<s> s): N passed, M failed[, K pending]" (green rows, plain reasons and slots: only in the log its `full:` line names, all printed with --detail; a failed area: its first 40 failure lines, all with --detail; the rest in that log), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (the one test mysqld started twice), a recap of failed checks, then a total with the tree it ran.
- pytest's temp is <runtime>/tmp/kit-tests/<run> (--basetemp; removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link
- their .py from <runtime>/tmp/kit-test-files (KIT_TESTS_STORE, one file per content, conftest.py store_link); each worker's
- kit copies and git kit live in its test slot (KIT_TESTS_SLOTS; git_kit: a checkout reset to KIT_TESTS_TREE, conftest.py slot_git).
- Every run writes <check-logs>/<kit folder>-kit-tests-last.txt (a pick's chunks add to one), the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it; none when the files changed during the run: TREE-MOVED) and the
- history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20): header, slot
- holders, per-check seconds / result / name, output. Not ported from kit_tests.py: TEST-WRITE (kit copies hard-link read-only .py / git objects; KitTemplate.check guards writes).
+ rule-full-near: --full, --set, --marker and over kitTests.maxAreas areas left to run (a pick: --area chunks of that many, in turn) run only with KIT_TESTS_WIDE=idle (the idle run),
+ KIT_TESTS_WIDE=1 outside an agent session (no CLAUDECODE) or KIT_DECISION=<the owner's full-suite yes>; else exit 2. --ask-full (the coordinator, on the owner's ask): the idle run
+ runs the full suite at its next beat. A pick or --area run reuses an area green on a tree whose differences it does not touch (kit_admin.reusable_areas, the push gate's rule), a --set
+ run one whose newest run on this exact tree passed: "<n> areas reused as green from <sha>: <names>"; --no-reuse (a flake proof) reuses and takes no saved pass. A pick stops at the
+ first failure (-x); a chunked one runs its real smokes once, in chunk 1, and goes on past a red chunk (all failures listed at its end).
+ A cut run goes on: each area is saved as it passes (class Saves); the next run prints "from the save", runs the rest and the open smokes, then writes one receipt; a failed area runs again.
+ A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses that run).
+ Test slots (_kit/test_slots.py, machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
+Outputs: root: <the kit under test> (WARN when your folder is another kit checkout), the picked areas and what the author must act on (WARN, NO OWN AREA, GAP, RENAME), the reused areas, per failed area "== <area> (<s> s): N passed, M failed[, K pending]" and its first 40 failure lines (the rest, green rows, plain reasons, slots: --detail or the log its `full:` line names), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (mysqld started twice), a recap of failed checks, "<n> pending: <area>::<test> (<reason>), ..." (tests that did not run; the receipt keeps them), then a total with the tree it ran.
+ pytest's temp is <runtime>/tmp/kit-tests/<run> (removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link their .py from
+ <runtime>/tmp/kit-test-files (conftest.py store_link) and live in each worker's test slot (conftest.py slot_git).
+ Every run writes <check-logs>/<kit folder>-kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it; none after TREE-MOVED) and the
+ history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20).
  Coverage (tests.policy.kit, crafty testing.md Test policy): a --full / --set run (KIT_TESTS_COVERAGE=1: any run, 0: none) captures each check's functions
- (KIT_COV_DIR: conftest.py registers CovPlugin) and updates the map (kitbag.py tests coverage --build: the areas run, the rest kept).
+ (KIT_COV_DIR, conftest.py CovPlugin) and updates the map (kitbag.py tests coverage --build).
 Exit codes: 0 pass · 1 a check failed · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP) · 5 green but not recorded: files changed mid-run (TREE-MOVED), rerun.
 Sections: L47 areas and pick · L183 slots · L231 run and junit · L260 logs and receipts · L447 coverage · L522 main
 """
@@ -277,7 +274,7 @@ def ram_used_pct():
 
 # ---- run and junit
 def parse_junit(xml_path):
-    """junit xml -> {area: {'s': seconds, 'pass': n, 'fail': n, 'pending': n, 'checks': [(seconds, 'P'|'F'|'S', name)], 'out': failure text}}.
+    """junit xml -> {area: {'s': seconds, 'pass': n, 'fail': n, 'pending': n, 'checks': [(seconds, 'P'|'F'|'S', name)], 'out': failure text, 'waits': [(name, why it did not run)]}}.
     The check name is the test name; pending = an xfail or skip."""
     areas = {}
     try:
@@ -285,7 +282,7 @@ def parse_junit(xml_path):
     except (OSError, ET.ParseError):
         return areas
     for tc in root.iter('testcase'):
-        a = areas.setdefault(area_of(tc.get('classname', '')), {'s': 0.0, 'pass': 0, 'fail': 0, 'pending': 0, 'checks': [], 'out': []})
+        a = areas.setdefault(area_of(tc.get('classname', '')), {'s': 0.0, 'pass': 0, 'fail': 0, 'pending': 0, 'checks': [], 'out': [], 'waits': []})
         secs = float(tc.get('time') or 0)
         a['s'] += secs
         name = tc.get('name', '')
@@ -298,10 +295,16 @@ def parse_junit(xml_path):
         elif skipped is not None:
             a['pending'] += 1
             a['checks'].append((secs, 'S', name))
+            a['waits'].append((name, ' '.join((skipped.get('message') or '').split())))
         else:
             a['pass'] += 1
             a['checks'].append((secs, 'P', name))
     return areas
+
+
+def not_run(res):
+    """['<area>::<test> (<reason>)'] of the pending tests (skip, xfail)."""
+    return [f'{a}::{n} ({why or "no reason given"})' for a, r in res.items() for n, why in r.get('waits') or []]
 
 
 # ---- logs and receipts
@@ -462,15 +465,15 @@ def param_overrides():
     return sorted(k for k in os.environ if k.upper().startswith('KIT_PARAM_'))
 
 
-def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha='', wait=None):
-    """One row {at, tree, clean, branch, areas, reused, sha, waitMin}: waitMin the run's queue for test slots; reused areas are copied passes the push gate never counts as a run; sha (a clean
-    checkout's HEAD) lets the land train reuse the author's run of the boarded head. Appended; cut to the newest keep rows once over keep + 10 %.
+def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha='', wait=None, pending=()):
+    """One row {at, tree, clean, branch, areas, reused, sha, pending, waitMin}: pending = not_run, waitMin the queue for test slots; reused areas are copied passes, no
+    run for the push gate; sha (a clean checkout's HEAD) lets the land train reuse the author's run. Appended; cut to the newest keep rows once over keep + 10 %.
     Under KIT_PARAM_* overrides: no row (gate-os-leases passed with a set slot count and landed red on the default, 2026-12-23)."""
     if param_overrides():
         return
     f = osp.join(logs, 'kit-tests-areas.jsonl')
     rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state,
-                      **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {}), **({} if wait is None else {'waitMin': wait})}, separators=(',', ':'))
+                      **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {}), **({'pending': list(pending)} if pending else {}), **({} if wait is None else {'waitMin': wait})}, separators=(',', ':'))
     text = ''
     with contextlib.suppress(OSError):
         with open(f, encoding='utf-8') as fh:
@@ -1004,6 +1007,10 @@ def _run(argv, out):
         out('Failed checks:')
         for a, n in failed:
             out(f'  [{a}] {n}')
+    pending = not_run(res)
+    if pending:
+        kept.append(f'{len(pending)} pending: {", ".join(pending)}')
+        out(kept[-1])
     n_pass, n_wait = (sum(r[key] for r in res.values()) for key in ('pass', 'pending'))
     out(f'{fails} failure(s) in {len(areas)} area(s), {n_pass} passed' + (f', {n_wait} pending' if n_wait else '') + (f', {len(reused)} area(s) reused' if reused else '') + (f', {len(saved)} area(s) from the save' if saved else '')
         + f', {int(wall)} s' + (f' (slot wait {slots.wait:g} min)' if slots else '') + f', tree {tree[:9]}')
@@ -1017,7 +1024,7 @@ def _run(argv, out):
             fh.write('\n'.join([*kept, *log_lines]) + '\n')
         out(f'full: {last_log()}')
         if tree and not moved:
-            write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha, wait=slots.wait if slots else None)
+            write_receipt(logs, tree, clean, branch, {**state, **{a: 'pass' for a in reused}}, reused=reused, sha=sha, wait=slots.wait if slots else None, pending=pending)
             saves.change(drop=state)   # the receipt holds them now
         rows = []
         for a in state:
