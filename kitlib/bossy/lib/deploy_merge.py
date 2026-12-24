@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-538 helpers · L541-840 merge · L843-970 mr · L973-1073 pick · L1076-1122 resume"""
+Sections: L19-534 helpers · L537-836 merge · L839-966 mr · L969-1069 pick · L1072-1118 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -283,10 +283,9 @@ def _unquoted(n):
     return n if n[:1] != '"' else n[1:-1].encode('latin-1', 'backslashreplace').decode('unicode_escape').encode('latin-1', 'replace').decode('utf-8', 'replace')
 
 
-def stopped_inside(repo, name, head, live='', since=None):
-    """'' or why this deploy waits: its head holds a merged MR of stopped work that is not live yet, or changes one of that MR's files (live: the commit there now; since: the last deploy's time).
+def stopped_inside(repo, name, head, live=''):
+    """'' or why this deploy waits: its head holds a merged MR of stopped work that is not live yet, or changes one of that MR's files (live: the commit there now).
     Files, never patches or messages: a pick, a squash or a revert hides a commit, but work that ships changes its files. What git or the host cannot show waits too."""
-    from _kit.clock import parse
     if not (open_ := stops.stops()):
         return ''
     out = lambda *a: r.out.strip() if _ok(r := util.git(*a, cwd=repo)) else None
@@ -394,20 +393,17 @@ def stopped_inside(repo, name, head, live='', since=None):
                 g = {}
             if g.get('state') in ('opened', 'closed'):
                 continue
-            mc, sq, at = str(g.get('merge_commit_sha') or ''), str(g.get('squash_commit_sha') or ''), parse(g.get('merged_at')) if g.get('merged_at') else None
+            mc, sq = str(g.get('merge_commit_sha') or ''), str(g.get('squash_commit_sha') or '')
             sha = mc or sq or str(g.get('sha') or '')   # neither: a fast-forward, the MR's head is what landed
-            was = '' if since and at and at >= since else live   # merged after the last deploy: not live, whatever its commits' dates say
-            if not head and since and at and at < since:
-                continue
             one = sha == sq or mc and mc != str(g.get('sha') or '') and len((out('rev-list', '--parents', '-n', '1', mc) or '').split()) > 2   # a squash or a merge commit: its first parent is the line it landed on
             base = f'{sha}^1' if sha and one else str((g.get('diff_refs') or {}).get('base_sha') or '') or (f"{mc}~{g['commits']}" if mc and g.get('commits') else '')   # a rebase merge: as many commits as the MR had
             blind.clear()
-            if (was and base and there(base, sha, was) or sha and was and has(sha, was) and not (head and base and (there(base, sha, head) and undone(base, sha, was) & (files(was, head) or set()) or again(base, sha, was)))) and not blind:
+            if (live and base and there(base, sha, live) or sha and live and has(sha, live) and not (head and base and (there(base, sha, head) and undone(base, sha, live) & (files(live, head) or set()) or again(base, sha, live)))) and not blind:
                 continue   # live; in its history but undone in its files: reverted there, so a head that changes them back brings it back
             blind.clear()
             hit, inside = None, bool(sha and head and has(sha, head))   # None: unknown
             if head and base:
-                low = was or out('merge-base', head, base)   # nothing known to be live: all since the head left the MR's line
+                low = live or out('merge-base', head, base)   # nothing known to be live: all since the head left the MR's line
                 own, ships = files(base, sha), files(low, head) if low else None
                 if own and ships:   # its files under any name: those its own line gave them later (a squash of it and a rename), and those from before (this branch still has the old one)
                     line = f"refs/remotes/origin/{g.get('target_branch') or '-'}"   # not here: that only finds fewer names

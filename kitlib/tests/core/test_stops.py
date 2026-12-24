@@ -299,19 +299,13 @@ def test_stopped_work_inside_a_deploy_head(crew, monkeypatch, tmp_path, capsys):
     assert not inside('p1')   # another MR's pick onto that branch: the reverted one is only in its past
     git(w, 'checkout', '-q', '-b', 'p3', 'main~3'), (tmp_path / 'web' / 'seven').write_text('seven, resolved', encoding='utf-8'), commit('ctx')
     assert 'web!7' in dm.stopped_inside(w, 'web', 'p3')   # a pick with other context lines, nothing known to be live
-    mr['merged_at'] = '2026-01-01T00:00:00Z'   # into main long ago; what counts is what the deploy branch held at its last deploy
-    for at, held in (('2026-02-01T00:00:00Z', True), ('2099-01-01T00:00:00Z', False)):
-        monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': at})
-        assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, at
-        assert ('NOT CHECKED web' in capsys.readouterr().out) is not held   # it went by dates: it says so
-    assert not deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'stg'}) and 'NOT CHECKED' not in capsys.readouterr().out   # that head changes none of its files
-    for ran, held in ((c7, False), (git(w, 'rev-parse', 'main~2').stdout.strip(), True), ('f' * 40, True)):   # the target says what it runs: that counts, whatever the dates say (a rebuilt branch, a merge pushed late)
+    mr['merged_at'] = '2026-01-01T00:00:00Z'   # into main long before the last deploy
+    monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z'})
+    assert deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})   # a target that does not say what it runs: dates prove nothing (a rebuilt branch, a merge pushed late)
+    assert not deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'stg'})   # that head changes none of its files
+    for ran, held in ((c7, False), (git(w, 'rev-parse', 'main~2').stdout.strip(), True), ('f' * 40, True)):   # the target says what it runs: that counts, whatever the dates say
         monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z', 'commit': ran})
         assert bool(deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})) is held, ran
-        assert 'NOT CHECKED' not in capsys.readouterr().out
-    monkeypatch.setattr(deployed, 'run_deploy_kind', lambda *a, **k: {'at': '2099-01-01T00:00:00Z'})
-    mr['merged_at'] = '2099-02-01T00:00:00Z'   # merged after that deploy, its commit dated before it
-    assert deploys._stopped_in({'name': 'web', 'checkout': w}, {'branch': 'main'})
     ff = dict(state='merged', sha=c7, diff_refs={'base_sha': git(w, 'rev-parse', 'main~2').stdout.strip()})
     mr.clear(), mr.update(ff)   # a fast-forward merge names no merge commit
     assert not dm.stopped_inside(w, 'web', 'origin/main', c7) and dm.stopped_inside(w, 'web', 'origin/main', 'main~3')
