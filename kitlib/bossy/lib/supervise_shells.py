@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it; bossy.py shells -End <pid>: an ag
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-443 shells · L446-640 memory"""
+Sections: L20-443 shells · L446-653 memory"""
 import contextlib, datetime, glob, json, os, re
 import os.path as osp
 
@@ -446,7 +446,7 @@ def supervise_guard_shells(auto_fix=False, sw=None):
 # ---- memory: whose process is it; one over supervise.procMaxGB named to its agent
 SERVICE = re.compile(r'(?i)^(javaw?|mysqld|mariadbd|postgres|mongod|redis-server|sqlservr|vmmem\w*|adb|emulator|qemu-system[\w-]*)(\.exe)?$')   # builds, databases, WSL, phone lanes: their own caps and stop verbs
 CAPPED = re.compile(r'(?i)^(node|claude)(\.exe)?$')   # V8 caps its own heap (a web build's: 6-8 GB)
-SHARED = re.compile(r'(?i)^(docker desktop|com\.docker[\w.-]*|dockerd|wsl\w*|watchman|VBCSCompiler)(\.exe)?\n|[\\/]daemon[\\/][^\s"\']*\.[cm]?js\b|VBCSCompiler\.dll|\s/nodemode:')   # name, line end, command line of one per machine or checkout (Nx, MSBuild ...): others use it, whoever came first started it
+SHARED = re.compile(r'(?i)^(docker desktop|com\.docker[\w.-]*|dockerd|wsl\w+|watchman|VBCSCompiler)(\.exe)?\n|[\\/]nx[\\/](?:dist[\\/])?src[\\/]daemon[\\/]server[\\/]start\.js\b|VBCSCompiler\.dll|\s/nodemode:(?!.*/nodeReuse:false)|\s-d docker-desktop\b')   # name, line end, command line of one per machine or checkout (Nx, MSBuild ...): others use it, whoever came first started it
 SHELL = re.compile(r'(?i)^(bash|sh|zsh|pwsh|powershell)(\.exe)?$')   # ref-ok: shell process names
 
 
@@ -592,12 +592,23 @@ def _window(p):
     return next((q.pid for q in p.parents() if agent_cli({'name': q.name(), 'cmd': ' '.join(q.cmdline())})), 0)
 
 
+def _shared_above(p):
+    """True when a process above p, up to its agent CLI, is a shared daemon: p is its worker."""
+    for q in p.parents():
+        name, cmd = q.name(), ' '.join(q.cmdline())
+        if agent_cli({'name': name, 'cmd': cmd}):
+            return False
+        if SHARED.search(f'{name}\n{cmd}'):
+            return True
+    return False
+
+
 def _not_mine(q, mine):
     """Why this process below one of the agent's own may not end with it, or ''."""
     import psutil
     try:
         cmd = ' '.join(q.cmdline())
-        its = _started_in(q.environ())
+        env = q.environ()
     except psutil.NoSuchProcess:
         return ''
     except psutil.Error:
@@ -608,7 +619,7 @@ def _not_mine(q, mine):
         return 'an agent CLI'
     if SERVICE.match(q.name()) or SHARED.search(f'{q.name()}\n{cmd}'):
         return 'a service (it has its own stop verb)'
-    return '' if its in (mine, ('', '')) else "another call's process or a kit service"   # none: Git Bash hands its own programs a cut environment
+    return '' if _started_in(env) == mine or not (env.get('KIT_TRANSCRIPT') or env.get('CLAUDE_CODE_SESSION_ID')) else "another call's process or a kit service"   # none: Git Bash hands its own programs a cut environment
 
 
 def end_own(pid):
@@ -623,6 +634,8 @@ def end_own(pid):
         tree = [p, *p.children(recursive=True)]
         if _started_in(p.environ()) != mine or _window(p) not in (0, _window(psutil.Process())):
             return f'pid {pid} is not proven to be yours; a background shell: TaskStop it; {ask}'
+        if _shared_above(p):
+            return f'pid {pid} runs below a shared service; {ask}'
         for q in tree:
             if why := _not_mine(q, mine):
                 return f'pid {pid} holds {why}: {q.pid}'

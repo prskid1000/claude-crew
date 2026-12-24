@@ -497,14 +497,17 @@ TREE = [   # what runs: (its transcript, its session, a word on its command line
     ('own', ('a', 's'), ('a', 's'), True),
     ("own, Git Bash's cut environment below it", ('a', 's'), ('', ''), True),
     ('own, a word of a service in its arguments', ('a', 's'), ('a', 's', 'D:/w/docker_wsl_daemon.py'), True),
+    ('own, in a folder named daemon', ('a', 's'), ('a', 's', 'src/daemon/queue.test.js'), True),
     ("another agent's", ('b', 's'), ('b', 's'), False),
     ("another window's", ('t', 't'), ('t', 't'), False),
-    ('a shared daemon below it', ('a', 's'), ('a', 's', 'nx/src/daemon/server/start.js'), False),
+    ('a shared daemon below it', ('a', 's'), ('a', 's', 'D:/w/nx/src/daemon/server/start.js'), False),
+    ('below a shared daemon', ('a', 's', 'top:/nx/src/daemon/server/start.js'), ('a', 's'), False),
     ('nobody named', ('', 's'), ('', 's'), False),
     ('a kit service below it', ('a', 's'), ('', 's'), False),
     ("another agent's below it", ('a', 's'), ('b', 's'), False),
+    ("another's below it, no session named", ('a', 's'), ('b', ''), False),
     ('an agent CLI below it', ('a', 's'), ('a', 's', 'as-cli'), False),
-    ('below an agent CLI', ('a', 's', 'as-cli'), ('a', 's'), False)]
+    ('below an agent CLI', ('a', 's', 'top:cli'), ('a', 's'), False)]
 
 
 @pytest.mark.real   # real processes, all started here
@@ -512,13 +515,13 @@ TREE = [   # what runs: (its transcript, its session, a word on its command line
 def test_an_agent_ends_only_a_process_it_started(kit_env, monkeypatch, top, child, ends):
     import psutil
     marks = lambda m: {'KIT_TRANSCRIPT': TX[m[0]], 'CLAUDE_CODE_SESSION_ID': m[1]}  # noqa: E731
-    code = 'import json, os, subprocess, sys, time; p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *sys.argv[2:]], env=os.environ | json.loads(sys.argv[1])); print(p.pid, flush=True); time.sleep(60)'
-    p = subprocess.Popen([sys.executable, '-c', code, json.dumps(marks(child)), *child[2:], *(['top-cli'] if top[2:] else [])], env=os.environ | marks(top), stdout=subprocess.PIPE, text=True)
+    code = 'import json, os, subprocess, sys, time; p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *[x for x in sys.argv[2:] if x[:4] != "top:"]], env=os.environ | json.loads(sys.argv[1])); print(p.pid, flush=True); time.sleep(60)'
+    p = subprocess.Popen([sys.executable, '-c', code, json.dumps(marks(child)), *child[2:], *top[2:]], env=os.environ | marks(top), stdout=subprocess.PIPE, text=True)
     kid = psutil.Process(int(p.stdout.readline()))
     try:
         monkeypatch.setenv('KIT_TRANSCRIPT', TX['a'])
         monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 's')
-        monkeypatch.setattr(shells, 'agent_cli', lambda q: q['cmd'].endswith('as-cli') and 'json.loads' not in q['cmd'] or 'top-cli' in q['cmd'] and 'json.loads' in q['cmd'])
+        monkeypatch.setattr(shells, 'agent_cli', lambda q: q['cmd'].endswith('as-cli') and 'json.loads' not in q['cmd'] or 'top:cli' in q['cmd'] and 'json.loads' in q['cmd'])
         why = shells.end_own(kid.pid if top[2:] else p.pid)
         assert (not why, p.poll() is not None, not kid.is_running()) == (ends, ends, ends), why
     finally:

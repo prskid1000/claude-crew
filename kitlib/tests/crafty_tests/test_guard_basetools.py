@@ -272,7 +272,9 @@ def test_inline_cap_names_a_tool_the_role_has(monkeypatch):
 
 
 KILLS = {   # every form both ways: refused, then allowed (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: none of these runs
-    'Bash': (("KIT_TRANSCRIPT='b' python bossy.py shells -End 4", 'export CLAUDE_CODE_SESSION_ID=t; python bossy.py shells -End 4', 'pkill -f r.sh', 'killall node', 'sudo pkill node', 'kill 4242', 'kill -9 -4242', 'kill -s TERM 4242', 'kill $(pgrep -f r.sh)', 'kill `pidof node`', "ps aux | grep r.sh | awk '{print $2}' | xargs kill -9",
+    'Bash': (("KIT_TRANSCRIPT='b' python bossy.py shells -End 4", 'export CLAUDE_CODE_SESSION_ID=t; python bossy.py shells \\\n -End 4',
+              "python -c \"import os, subprocess; subprocess.run(['python', 'bossy.py', 'shells', '-End', '4'], env={**os.environ, 'KIT_TRANSCRIPT': 'b'})\"",   # hidden-ok: guard input
+              'pkill -f r.sh', 'killall node', 'sudo pkill node', 'kill 4242', 'kill -9 -4242', 'kill -s TERM 4242', 'kill $(pgrep -f r.sh)', 'kill `pidof node`', "ps aux | grep r.sh | awk '{print $2}' | xargs kill -9",
               'pgrep node | xargs -r kill', 'for p in $(pgrep node); do kill $p; done', 'pgrep node | while read p; do kill "$p"; done', 'P=$!; P=$(pgrep x); kill $P', 'kill $P', 'x & kill $! 77',
               'trap "pkill node" EXIT', "bash -c 'pkill -f r.sh'", 'echo "$(pkill node)"', 'wsl -d Ubuntu-24.04 -- pkill -f fuzz.py', 'ssh h pkill node', 'cd a && (kill 12)', 'bash <<E\npkill x\nE',
               "cat > s.sh <<'E'\npkill x\nE\nbash s.sh", 'taskkill //F //IM node.exe', 'taskkill /PID 12', 'x & taskkill //PID $!', 'cmd //c "taskkill /IM node.exe"', "wmic process where \"commandline like '%r.sh%'\" delete",   # arch-ok: guard input; ref-ok: same
@@ -291,7 +293,7 @@ KILLS = {   # every form both ways: refused, then allowed (12-23: a clean-up by 
               "ssh h <<'E'\npkill x\nE", "tee s.sh <<'E'\npkill x\nE\nbash s.sh", 'pgrep x | parallel kill', 'start taskkill /IM x', "python -c \"import subprocess; subprocess.run(args=['pkill', 'node'])\"",   # arch-ok: guard input; ref-ok: same
               "node -e \"const pid = 4242; require('child_process').execSync('kill ' + pid)\"",   # hidden-ok: guard input
               'docker ps -q 2>&1 | head -3 | xargs docker rm', 'python -c "from os import kill; kill(4242, 9)"', 'python -c "import psutil, os\nfor c in psutil.net_connections(): os.kill(c.pid, 9)"'),   # hidden-ok, arch-ok: guard input; ref-ok: same
-             ('python bossy.py shells -End 4', 'KIT_TRANSCRIPT=b python x.py', 'x & kill $!', 'x & P=$!; sleep 2; kill $P 2>/dev/null',
+             ('echo "CLAUDE_CODE_SESSION_ID: $CLAUDE_CODE_SESSION_ID"; python bossy.py shells -End 4', 'grep -n "KIT_TRANSCRIPT=" x.log; python bossy.py shells -End 4', 'KIT_TRANSCRIPT=b python x.py', 'x & kill $!', 'x & P=$!; sleep 2; kill $P 2>/dev/null',
               'docker ps | grep my-box && docker rm -f my-box', 'docker ps --filter name=my-box -q | grep -q . && docker stop my-box', 'docker ps | while read l; do echo $l; done; docker stop my-box',   # a list, then one named box
               'case "$1" in\n  "")\n    echo none;;\n  pkill|killall) echo k;;\nesac', 'A=(pkill killall); echo "${A[@]}"', 'echo \x015\x01; docker rm -f my-box',
               "ssh h mysql <<'E'\nKILL 5;\nE", "ssh h 'cat > /tmp/notes' <<'E'\npkill x\nE", "x & P=$!; kill $(ps -p $P -o pid=)", 'stop() { kill "$1"; }; x & P=$!; if stop $P; then :; fi', 'jobs -p | xargs -I{} kill {} 2>/dev/null',
@@ -311,7 +313,7 @@ KILLS = {   # every form both ways: refused, then allowed (12-23: a clean-up by 
               'python kitlib/bossy/bossy.py learn -Text "never pkill node; taskkill /IM"', "cat > notes.md <<'E'\npkill x\nE", "cat > s.sh <<'E'\npkill x\nE", 'powershell -Command "Get-Process node"',   # arch-ok: guard input; ref-ok: same
               'powershell -c "$p = Start-Process x -PassThru; Stop-Process -Id $p.Id"', 'python -c "import subprocess as s\np = s.Popen([\'x\'])\np.kill()"',   # arch-ok: guard input; ref-ok: same
               'python -c "import psutil\nprint([p.name() for p in psutil.process_iter()])"', 'echo kill 5', 'npm run kill-port-docs')),
-    'PowerShell': (('Stop-Process -Name node', 'Get-Process node | Stop-Process -Force', 'Get-Process | Where-Object { $_.Path -like "*x*" } | Stop-Process', 'Stop-Process -Id 5', 'kill 5', 'spps -n node',   # arch-ok: guard input; ref-ok: same
+    'PowerShell': (("Set-Item env:KIT_TRANSCRIPT 'b'; python bossy.py shells -End 4", 'Stop-Process -Name node', 'Get-Process node | Stop-Process -Force', 'Get-Process | Where-Object { $_.Path -like "*x*" } | Stop-Process', 'Stop-Process -Id 5', 'kill 5', 'spps -n node',   # arch-ok: guard input; ref-ok: same
                     '(Get-Process node).Kill()', 'Get-Process node | % { $_.Kill() }', 'Stop-Process -Id (Get-Process node).Id', '$h = Get-CimInstance Win32_Process; $h | % { Stop-Process -Id $_.ProcessId }',   # arch-ok: guard input; ref-ok: same
                     'Get-CimInstance Win32_Process -Filter "name=\'x\'" | Invoke-CimMethod -MethodName Terminate', 'Get-WmiObject Win32_Process | Remove-WmiObject', 'taskkill /IM node.exe /F',   # arch-ok: guard input; ref-ok: same
                     'C:\\Windows\\System32\\taskkill.exe /IM node.exe', "powershell -Command @'\nStop-Process -Name node\n'@", 'Invoke-Expression "Stop-Process -Name x"', '"Stop-Process -Name x" | iex', 'Start-Process taskkill -ArgumentList "/F /IM x"', 'Get-Process node | % Kill', 'Get-Process node | ForEach-Object -MemberName Kill', 'wsl pkill node', 'Get-Process node | `\n  Stop-Process',   # arch-ok: guard input; ref-ok: same
@@ -437,7 +439,7 @@ def test_a_call_carries_its_callers_transcript(tmp_path):
     assert ran(c, agent='') == f"export KIT_TRANSCRIPT='{main}'; {c}" and ran(c, agent='x9') == f"export KIT_TRANSCRIPT=''; {c}"   # its own not found: never its parent's
     assert ran(c, tool='Monitor').startswith('export ') and ran(f'# why\n{c}', tool='PowerShell') and ran(f'#requires -Version 7\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(f'# why\nusing namespace System.IO\n{c}', tool='PowerShell') is ran(f'<# a\nb #>\nparam($a)\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
-    assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'# why\rparam($a)\n{c}', tool='PowerShell') is ran('begin { 1 } process { 2 }', tool='PowerShell') is None  # ref-ok: the tool's name
+    assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'# why\rparam($a)\n{c}', tool='PowerShell') is ran('begin # why\n{ 1 } process { 2 }', tool='PowerShell') is None  # ref-ok: the tool's name
     for x in (c, 'git status', f'{dev} wt commit -Message x', f'{c}; rm x', f'{boss} deploy merge'):   # a person is asked as before: no answer from the guard
         assert ran(x, 'default') is ran(x, 'plan') is None, x
 

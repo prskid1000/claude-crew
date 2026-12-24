@@ -1,7 +1,7 @@
 """Guard rule base-tools, class kill: a command, its inline code or the agent's own script it runs may end only a process it started itself
 (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: nothing here lists or ends a process.
 Usage: from crafty.lib.guard_kill import kill_why, KILL_HOW. Exit codes: none (library).
-Sections: L15-75 helpers · L78-691 shell"""
+Sections: L15-73 helpers · L76-691 shell"""
 import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
@@ -31,14 +31,12 @@ class _Foreign(Exception):
     """The command ends a process it did not start: what it does."""
 
 
-_MARK = re.compile(r"""(?i)\b(?:KIT_TRANSCRIPT|CLAUDE_CODE_SESSION_ID)['"]?\s*[\]=:,]""")   # who calls: the guard and the CLI say it, never the command
+_MARK = re.compile(r"""(?i)\b(?:KIT_TRANSCRIPT|CLAUDE_CODE_SESSION_ID)(?:['"]?\s*\]?\s*=(?!=)\s*['"]?[^\s'"]|['"]\s*[:,]|\s*:\s*['"])|\b(?:Set-Item|si|New-Item|ni|Set-Content|sc)\b[^;|\n]{0,80}\benv:[\\/]?(?:KIT_TRANSCRIPT|CLAUDE_CODE_SESSION_ID)\b""")   # set by the command; ref-ok: PowerShell's own words. Who calls: the guard and the CLI say it, never the command
 _END_OWN = re.compile(r'(?i)\bshells\b[^;|&\n]{0,200}-End\b')
 
 
 def kill_why(text, ps=False, cwd=''):
     """What in this command (inline code and own scripts included) ends a process it did not start; '' when nothing does."""
-    if (m := _MARK.search(text or '')) and _END_OWN.search(text, m.end()):
-        return 'this shells -End call says itself who calls'
     if not _HINT.search(text or ''):
         return ''
     try:
@@ -90,6 +88,8 @@ class _Call:
 
     def run(self, lang, text):
         """Check a text in its language (sh, cmd, ps, py, js)."""
+        if _MARK.search(text) and _END_OWN.search(re.sub(r'[`\\]\r?\n\s*', ' ', text)):
+            raise _Foreign('this shells -End call says itself who calls')
         if self.depth <= 8:
             if lang in ('sh', 'cmd', 'ps') and (as_letters := hash_letters(text, lang)) != text:
                 self.top.hashes = True
