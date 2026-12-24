@@ -1,15 +1,16 @@
 """wake: the coordinator's one event wait and the Stop / SubagentStop hooks that check a wait has a waker (skills/crew/SKILL.md "Waits").
-Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 10]   (run in the background; rerun after each return)
+Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 90]   (run in the background; rerun after each return)
        bossy.py stop-wait [-Event stop|subagent]   (hook JSON on stdin)
 wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
 rc=<n> <text>: <relay>'; a board msg to the reader carries its text and is marked seen (board inbox skips it). Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
+A relay is due -GraceSec after its row, the reader's own row at once. A `progress` message ends no wait: it prints with the next one's end.
 Only the coordinator's wait relays other agents' rows; an agent's wait (-Agent <you>) returns its own.
 stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs; H2 a
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L20-97 wait · L100-156 stop-wait"""
-import glob, json, os, re, sys, time
+Sections: L21-123 wait · L126-182 stop-wait"""
+import contextlib, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
@@ -37,16 +38,36 @@ def _read(f, off):
     return rows, off + cut
 
 
+def _unread(me):
+    """Keys of me's board messages neither read in the inbox nor shown yet."""
+    from _kit.leases import msg_key
+    from bossy.lib.supervise_report import inbox_file
+    f, shown = inbox_file(me), set()
+    with contextlib.suppress(OSError), open(osp.splitext(f)[0] + '.pushed', encoding='utf-8') as fh:   # board inbox or join may drop it any time
+        shown = set(fh.read().splitlines())
+    return {msg_key(m) for m in jsonio.read_jsonl(f) if not m.get('read')} - shown
+
+
+def _whole(r):
+    """True: r's line carries the whole board message, so board inbox skips it once shown."""
+    return r.get('source') == 'board-msg' and r.get('key') and len(r.get('text') or '') < 300
+
+
+def _show(lines, rows, me):
+    """Print, then mark the rows shown (ctx_hook's .pushed keys): a cut between the two repeats a line, never loses one."""
+    print('\n'.join(lines), flush=True)
+    if keys := [r['key'] for r in rows if r.get('agent') == me and _whole(r)]:
+        from bossy.lib.supervise_report import inbox_file
+        with open(osp.splitext(inbox_file(me))[0] + '.pushed', 'a', encoding='utf-8', newline='\n') as fh:
+            fh.write(''.join(f'{k}\n' for k in keys))
+
+
 def _line(r, me, live):
     """A row -> its WAKE line, '' when no relay is due."""
     ag, src, rc, text = str(r.get('agent') or ''), r.get('source') or '?', r.get('rc'), r.get('text') or ''
     what = f"{src}{'' if rc is None else f' rc={rc}'}{f' {text}' if text else ''}"
     if ag == me:
-        whole = src == 'board-msg' and r.get('key') and len(text) < 300   # the line carries the whole message: board inbox skips it (ctx_hook's .pushed keys)
-        if whole:
-            from bossy.lib.supervise_report import inbox_file
-            with open(osp.splitext(inbox_file(me))[0] + '.pushed', 'a', encoding='utf-8', newline='\n') as fh:
-                fh.write(f"{r['key']}\n")
+        whole = _whole(r)
         return f"WAKE {me} {what}: bossy.py board inbox -Agent {me}" if src == 'board-msg' and not whole else f'WAKE {me} {what}'
     what = what.split(': ', 1)[0] if src == 'board-msg' else what   # a relay names the sender only: the agent's hook shows the message
     mine = sorted((e for e in live if e.get('agent') == ag and e.get('status') != 'left'), key=lambda e: str(e.get('joined') or ''))   # as send_to
@@ -62,7 +83,7 @@ def _line(r, me, live):
     return '' if relay.startswith(('bossy.py board msg', 'NOT NOW')) else f'WAKE {ag} {what}: {relay} "WAKE: {what}; read its output, then go on"'
 
 
-def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='coordinator', grace_sec: float = 10):
+def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='coordinator', grace_sec: float = 90):
     """bossy.py wake wait: the first new wake rows, one WAKE line each."""
     from _kit.os_ import wait_change
     d, me = wk.wake_dir(), agent or 'coordinator'
@@ -72,7 +93,7 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
     if not isinstance(seen, dict):   # the first wait: history is not replayed
         seen = {'offsets': {osp.basename(f): osp.getsize(f) for f in files()}, 'pending': []}
         jsonio.write_atomic(cf, jsonio.compact(seen))   # kept even when this wait is killed: later rows are not skipped
-    offs, pending, out = seen.get('offsets') or {}, list(seen.get('pending') or []), []
+    offs, pending, out, rung = seen.get('offsets') or {}, list(seen.get('pending') or []), [], []
 
     def ready():
         fs = files()
@@ -82,26 +103,31 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
             rows, offs[osp.basename(f)] = _read(f, int(offs.get(osp.basename(f)) or 0))
             pending.extend(r for r in rows if me == 'coordinator' or r.get('agent') == me)
         now, live = time.time(), None
-        for r in [r for r in pending if r.get('agent') == me or now - float(r.get('ts') or 0) >= grace_sec]:
+        for r in [r for r in pending if (not r.get('quiet') if r.get('agent') == me else r.get('quiet') or now - float(r.get('ts') or 0) >= grace_sec)]:
             pending.remove(r)
+            if r.get('quiet'):   # progress for an idle agent: it reads it at its next call
+                continue
             live = board.rows() if live is None else live
             if ln := _line(r, me, live):
                 out.append(ln)
+                rung.append(r)
         return out
     wait_change(ready, [d], max_minutes * 60, min(grace_sec, 10), backstop=min(grace_sec, 10), names=False)
-    jsonio.write_atomic(cf, jsonio.compact({'offsets': offs, 'pending': pending}))
-    if not out:
-        print(f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait')
-        return 4
-    print('\n'.join(out))
-    return 0
+    _show(out or [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait'], rung, me)   # before the state drops them
+    held = [r for r in pending if r.get('quiet')]
+    new = _unread(me) if held else ()
+    for r in held:
+        if r.get('key') in new:
+            _show([_line(r, me, [])], [r], me)
+    jsonio.write_atomic(cf, jsonio.compact({'offsets': offs, 'pending': [r for r in pending if r not in held]}))
+    return 0 if out else 4
 
 
 # ---- stop-wait: Stop (H1) and SubagentStop (H2) hooks
 H1 = ('agents are live and no `bossy.py wake wait` runs: start it as one background command (run_in_background, -MaxMinutes 55), '
       'then end your turn (skills/crew/SKILL.md "Waits", Coordinator)')
-H2 = ('your wait has no waker: none of your background commands runs. Start the wait as one background command whose exit wakes you '
-      '(a kit wait verb or the command itself), or board msg what you need, then end your turn (skills/crew/SKILL.md "Waits")')
+H2 = ('your wait has no waker: none of your background commands runs. Run the kit wait verb, or another command in the background (its exit wakes you), '
+      'or board msg what you need, then end your turn (skills/crew/SKILL.md "Waits")')
 H3 = ('your spawned agent still runs and its end notice reaches only a turn a background command keeps live: start '
       '`bossy.py wake wait -Agent <you> -MaxMinutes 55` (run_in_background), end your turn, stop it (TaskStop) on the notice; '
       'your report needs nothing from the agent: TaskStop it by the id your Agent call returned, never another task (skills/crew/SKILL.md "Waits")')

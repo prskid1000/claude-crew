@@ -2,7 +2,7 @@
 No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings] [-Agent <you>]
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled or a bad url (-UntilMerged: closed too), even with others running ·
-2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). Run it in the background: its end wakes you (crew SKILL "Waits").
+2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
 Sections: L17-69 state · L72-149 pipes
 """
 import json, os, os.path as osp, re, sys, time

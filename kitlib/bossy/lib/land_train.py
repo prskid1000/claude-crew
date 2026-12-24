@@ -366,7 +366,7 @@ def land_board(agent, session, dir_, br, after, alone):
         return 3
     print(f'LAND BOARDED #{pos} {br} {head[:8]}{started}: the train lands it; leave this worktree as is. End your turn or keep working elsewhere:'
           ' a board msg brings LANDED <sha> (then crafty.py wt remove -Session <yours>) or BOUNCED <why> (fix, test, land board again); land status shows the train')
-    print(f'  wait: bossy.py land wait -Branch {br} -Agent {agent} with run_in_background, then end your turn: its exit wakes you (0 LANDED,'
+    print(f'  wait: bossy.py land wait -Branch {br} -Agent {agent} (0 LANDED,'
           ' 1 BOUNCED, 4 cap); no Monitor or poll')
     return 0
 

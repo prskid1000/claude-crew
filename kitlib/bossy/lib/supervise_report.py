@@ -312,7 +312,7 @@ def send_board_msg(frm, to, text, kind='note', ref=''):
         fh.write(json.dumps(row, ensure_ascii=False, separators=(',', ':')) + '\n')
     from _kit import wake
     wake.post(to, 'board-msg', None, f"from {frm}{f' [{kind}]' if kind != 'note' else ''}: {' '.join(str(text).split())}{f' (ref {ref})' if ref else ''}",
-              key=msg_key(row))   # the text on one line: no inbox read after the wake
+              key=msg_key(row), quiet=kind == 'progress')   # the text on one line: no inbox read after the wake
     return to
 
 

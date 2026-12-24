@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-468 base tools · L471-791 small reads · L794-1244 check"""
+Sections: L17-55 edits · L58-472 base tools · L475-795 small reads · L798-1261 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -108,10 +108,14 @@ _WAIT_VERBS = ((r'land\s+status', 'bossy.py land wait -Branch <kit/branch> -Agen
                (r'\bglab\s+(?:ci|mr)\b|\bgh\s+(?:run|pr\s+checks)\b|/pipelines\b|crafty\.py\S*\s+(?:pipes|mr)\b', 'crafty.py pipes -Mrs <repo!iid> -MaxMinutes 55'),
                (r'tracker\s+(?:show|get|status)', 'crafty.py tracker wait <id> <status> -MaxMinutes 55'), (r'envy\.py\S*\s+(?:status|list)', 'envy.py wait -Id <request> -Wait 55'),
                (r'deploy\s+(?:status|show)', 'bossy.py deploy watch -Env <env>'), (r'board\s+(?:show|inbox)', 'bossy.py board msg -To <agent> (the reply wakes you)'))
-_LONG_RX = (r'(?i)(?<!\.)\bpy(?:thon[\d.]*)?(?:\.exe)?["\']?(?:\s+-X\s+\S+)?\s+["\']?\S*kit_tests\.py(?![^;&|\n]*\s(?:-h|--help|--ask-full)\b)'
-            r'|(?:crafty\.py\S*\s+(?:check|gate|pipes|tracker\s+wait)|bossy\.py\S*\s+(?:deploy\s+watch|land\s+wait|decide\s+wait|wake\s+wait))\b(?![^;&|\n]*\s(?:-h|--help)\b)'
-            r'|envy\.py\S*\s+wait\b|phoney\.py\S*\s+acquire\b|\bgradlew?(?:\.bat)?\s+(?!help\b)(?:[^;&|\n]*\s)?(?:build|test|assemble|check)\b'
+_KIT_LONG = (r'(?<!\.)\bpy(?:thon[\d.]*)?(?:\.exe)?["\']?(?:\s+-X\s+\S+)?\s+["\']?\S*kit_tests\.py(?![^;&|\n]*\s(?:-h|--help|--ask-full)\b)'
+             r'|(?:crafty\.py\S*\s+(?:check|gate|pipes|tracker\s+wait)|bossy\.py\S*\s+(?:deploy\s+watch|land\s+wait|decide\s+wait|wake\s+wait))\b(?![^;&|\n]*\s(?:-h|--help)\b)'
+             r'|envy\.py\S*\s+wait\b|phoney\.py\S*\s+acquire\b')
+_LONG_RX = (rf'(?i)(?P<kit>{_KIT_LONG})|\bgradlew?(?:\.bat)?\s+(?!help\b)(?:[^;&|\n]*\s)?(?:build|test|assemble|check)\b'
             r'|\bmvnw?(?:\.cmd)?\s+(?:[^;&|\n]*\s)?(?:package|install|verify|test)\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?build\b|\bng\s+build\b')
+
+
+FG_WAIT_SEC = 600   # Claude Code's longest foreground Bash call; past it the command goes on in the background
 
 
 def _wait_verb(cmd):
@@ -803,7 +807,7 @@ def check_base_tools(a, verb=None):
     ti = hook.get('tool_input') or {}
     bg = ti.get('run_in_background') is True or str(ti.get('run_in_background')).lower() == 'true'
     bash = tool == 'Bash'
-    notes, hit = [], {'deny': None}
+    notes, hit, fg_max = [], {'deny': None}, _int('guard.fgTimeoutMaxSec')
     bypass = bash and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions'   # a rewrite prompts in any other mode: the deny there
     plan = read_plan(raw, str(hook.get('cwd') or '') or os.getcwd()) if bash else None   # [] runs as typed, cuts need bypass mode, None: every deny stays
     known, new = plan is not None, {}   # new: changed input fields
@@ -836,7 +840,7 @@ def check_base_tools(a, verb=None):
         if not bypass or base_mode('monitor').lower() != 'on' or base_mode('timeout').lower() != 'on' or not known or wf:
             return False
         if not new:
-            new['timeout'] = _int('guard.fgTimeoutMaxSec') * 1000
+            new['timeout'] = fg_max * 1000
             notes.append(f"kit guard: timeout capped at {new['timeout']} ms; a longer run goes on in the background: end your turn, its exit wakes you (base-tool timeout)")
         return True
     if base_mode('kill').lower() != 'off' and (killed := kill_why(raw, not bash, str(hook.get('cwd') or ''))):
@@ -874,8 +878,9 @@ def check_base_tools(a, verb=None):
     loop_src = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', loop_src))
     lp = re.search(loop_rx, loop_src)
     if not wf and lp and (not bg and not _short_call(loop_src, ti, lp.start()) or _wait_verb(loop_src)):   # G1: a poll loop
-        say('monitor', 'a poll loop (while / until + sleep)' + ('' if bg else ' in the foreground'), 'one background wait',
-            f"{_wait_verb(loop_src) or 'timeout 3300 bash -c ' + chr(39) + 'until <check>; do sleep 20; done' + chr(39)} with run_in_background true, then end your turn")
+        fg = hook.get('agent_id') and re.search(_KIT_LONG, _wait_verb(loop_src), re.I)
+        say('monitor', 'a poll loop (while / until + sleep)' + ('' if bg else ' in the foreground'), *('the kit wait', f'{_wait_verb(loop_src)} in the foreground, timeout {FG_WAIT_SEC * 1000}') if fg else ('one background wait',
+            f"{_wait_verb(loop_src) or 'timeout 3300 bash -c ' + chr(39) + 'until <check>; do sleep 20; done' + chr(39)} with run_in_background true, then end your turn"))
     elif wf and not bg and re.search(loop_rx, loop_txt):   # a workflow step: bare loops only (its bounded slice is a quoted bash -c)
         say('monitor', 'a poll loop (while / until + sleep) in the foreground', 'a bounded foreground slice',
             f"Bash timeout {_wf_wait()} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat")
@@ -883,7 +888,18 @@ def check_base_tools(a, verb=None):
     no_text = re.sub(r'"[^"]*"|\'[^\']*\'', lambda q: q.group(0) if not re.search(r'\s', q.group(0)) or (q.group(0)[0] == '"' and re.search(r'\$\(|`', q.group(0))) or re.search(
         r'(?i)(?:(?:^|[;&|(\n])\s*|(?:[-/]\w*c|-command|\beval)\s+)$', no_text[:q.start()]) else '""', no_text)   # quoted prose (a todo text) names no command; a command word, a -c / -Command / eval script or a "$(...)" substitution runs (12-23)
     if not bg and not wf and (long_ := re.search(_LONG_RX, no_text)) and not _short_call(no_text, ti, long_.start()):   # G2: a known long command
-        if bypass and base_mode('monitor').lower() == 'on' and known:
+        if long_.group('kit'):   # a build in the same call keeps its own rule
+            long_ = next((m for m in re.finditer(_LONG_RX, no_text) if not m.group('kit') and not _short_call(no_text, ti, m.start())), long_)
+        if long_.group('kit') and hook.get('agent_id'):   # a subagent's turn stays open: its end with work open costs the coordinator a call (45% of its tokens, 2026-12-24)
+            fg_max = FG_WAIT_SEC
+            if ti.get('timeout') == fg_max * 1000:
+                pass
+            elif bypass and base_mode('monitor').lower() == 'on':
+                new['timeout'] = fg_max * 1000
+                notes.append(f'kit guard: waits here up to {fg_max // 60} min; still running then: end your turn, its exit wakes you (base-tool monitor)')
+            else:
+                say('monitor', f'{long_.group(0).strip()} runs for minutes', 'a longer timeout', f'the same call with timeout {fg_max * 1000} (ms)')
+        elif bypass and base_mode('monitor').lower() == 'on' and known:
             new.update(run_in_background=True, timeout=None)
             notes.append(f'kit guard: {long_.group(0).strip()} runs for minutes: started in the background; end your turn, its exit wakes you (base-tool monitor)')
         else:
@@ -980,8 +996,9 @@ def check_base_tools(a, verb=None):
                 slept += sec or 0   # the call's total: one bounded wait
                 if sec is not None and sec > _int('guard.sleepMaxSec') and not (slept <= _wf_wait() and in_workflow(hook)):   # a step's own wait hint: 19 denied 12-21
                     say('monitor', f"a {_num(sec)} s sleep in the foreground (cap {_num(param('guard.sleepMaxSec'))} s: guard.sleepMaxSec)", 'a background wait',
-                        'the kit wait verb or the command itself with run_in_background true, then end your turn')
-                if p['timeout'] > _int('guard.fgTimeoutMaxSec') and not cap_wait():
+                        (f'the kit wait verb in the foreground, timeout {FG_WAIT_SEC * 1000}, or the command itself' if hook.get('agent_id') else 'the kit wait verb or the command itself')
+                        + ' with run_in_background true, then end your turn')
+                if p['timeout'] > (fg_max if re.search(_KIT_LONG, p['text'], re.I) else _int('guard.fgTimeoutMaxSec')) and not cap_wait():
                     say('monitor', f"timeout {_num(p['timeout'])} s in the foreground (cap {_num(param('guard.fgTimeoutMaxSec'))} s: guard.fgTimeoutMaxSec)",
                         'a background wait', f"timeout {_int('guard.fgTimeoutMaxSec')}, or the same call with run_in_background true and no shell timeout, then end your turn")
                 if ((lf == 'tail' and [x for x in av if re.match(r'^-[a-zA-Z]*[fF]|^--follow', x)])
@@ -1121,7 +1138,7 @@ def check_base_tools(a, verb=None):
                     elif bash and len(pipe) > 1 and not big_git and not to_file:   # a prompting mode: the note alone
                         say('bigdiff', f'the pipe keeps more than {git_cap()} lines (usage.context.bigResultTokens)', 'a smaller range', f'| sed -n 1,{git_cap()}p')
     # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
-    t_max = _int('guard.fgTimeoutMaxSec')
+    t_max = fg_max
     tv = ti.get('timeout')
     if not bg and tv is not None and float(tv) > t_max * 1000 and not any_kit and not cap_wait():
         say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', 'run_in_background',
