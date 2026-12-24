@@ -492,11 +492,14 @@ def test_a_line_shows_no_arguments(kit_env, monkeypatch, known):
     assert 'expanded' not in line and 'typed' not in line and '(arguments not shown)' in line and ('Its agent ends it' in line) == known
 
 
-TREE = [   # what runs: (its own marks, its child's); a word of the mark for the caller's own call; ends
+TX = {'a': '/p/s/subagents/agent-a.jsonl', 'b': '/p/s/subagents/agent-b.jsonl', 't': '/p/t.jsonl', 'outer': '/p/outer.jsonl', '': ''}
+TREE = [   # what runs: (its transcript, its session, a word on its command line), the same of its child; does a's call end it
     ('own', ('a', 's'), ('a', 's'), True),
     ("own, Git Bash's cut environment below it", ('a', 's'), ('', ''), True),
+    ('own, a word of a service in its arguments', ('a', 's'), ('a', 's', 'D:/w/docker_wsl_daemon.py'), True),
     ("another agent's", ('b', 's'), ('b', 's'), False),
-    ("another window's", ('a', 't'), ('a', 't'), False),
+    ("another window's", ('t', 't'), ('t', 't'), False),
+    ('a shared daemon below it', ('a', 's'), ('a', 's', 'nx/src/daemon/server/start.js'), False),
     ('nobody named', ('', 's'), ('', 's'), False),
     ('a kit service below it', ('a', 's'), ('', 's'), False),
     ("another agent's below it", ('a', 's'), ('b', 's'), False),
@@ -508,12 +511,12 @@ TREE = [   # what runs: (its own marks, its child's); a word of the mark for the
 @pytest.mark.parametrize('top, child, ends', [c[1:] for c in TREE], ids=[c[0] for c in TREE])
 def test_an_agent_ends_only_a_process_it_started(kit_env, monkeypatch, top, child, ends):
     import psutil
-    marks = lambda m: {**{k: v for k, v in os.environ.items() if k not in ('KIT_TRANSCRIPT', 'CLAUDE_CODE_SESSION_ID')}, **{k: v for k, v in zip(('KIT_TRANSCRIPT', 'CLAUDE_CODE_SESSION_ID'), m) if v}}  # noqa: E731
-    code = 'import json, subprocess, sys, time; p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *sys.argv[2:]], env=json.loads(sys.argv[1])); print(p.pid, flush=True); time.sleep(60)'
-    p = subprocess.Popen([sys.executable, '-c', code, json.dumps(marks(child)), *child[2:], *(['top-cli'] if top[2:] else [])], env=marks(top), stdout=subprocess.PIPE, text=True)
+    marks = lambda m: {'KIT_TRANSCRIPT': TX[m[0]], 'CLAUDE_CODE_SESSION_ID': m[1]}  # noqa: E731
+    code = 'import json, os, subprocess, sys, time; p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)", *sys.argv[2:]], env=os.environ | json.loads(sys.argv[1])); print(p.pid, flush=True); time.sleep(60)'
+    p = subprocess.Popen([sys.executable, '-c', code, json.dumps(marks(child)), *child[2:], *(['top-cli'] if top[2:] else [])], env=os.environ | marks(top), stdout=subprocess.PIPE, text=True)
     kid = psutil.Process(int(p.stdout.readline()))
     try:
-        monkeypatch.setenv('KIT_TRANSCRIPT', 'a')
+        monkeypatch.setenv('KIT_TRANSCRIPT', TX['a'])
         monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 's')
         monkeypatch.setattr(shells, 'agent_cli', lambda q: q['cmd'].endswith('as-cli') and 'json.loads' not in q['cmd'] or 'top-cli' in q['cmd'] and 'json.loads' in q['cmd'])
         why = shells.end_own(kid.pid if top[2:] else p.pid)
@@ -527,11 +530,13 @@ def test_an_agent_ends_only_a_process_it_started(kit_env, monkeypatch, top, chil
 def test_a_caller_nobody_knows_ends_nothing_and_none_ends_itself(monkeypatch, capsys):
     from bossy.lib import supervise_stats
     monkeypatch.setattr(sr, 'shell_sweep', lambda *a, **k: pytest.fail('swept'))
-    monkeypatch.delenv('KIT_TRANSCRIPT', raising=False)
     monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 's')
-    assert supervise_stats.shells(end=os.getpid()) == 1 and 'does not name its agent' in capsys.readouterr().out
-    me = shells._started_in(os.environ | {'KIT_TRANSCRIPT': 'a'})
-    monkeypatch.setenv('KIT_TRANSCRIPT', 'a')
+    for tx in ('', TX['outer']):   # a nested window that asks a person has its starter's transcript: no agent there is known by it
+        monkeypatch.setenv('KIT_TRANSCRIPT', tx)
+        assert supervise_stats.shells(end=os.getpid()) == 1 and 'does not name its agent' in capsys.readouterr().out, tx
+    monkeypatch.setenv('KIT_TRANSCRIPT', TX['a'])
+    me = shells._started_in(os.environ)
+    assert all(me) and all(shells._started_in({'KIT_TRANSCRIPT': 'D:\\p\\s.jsonl', 'CLAUDE_CODE_SESSION_ID': 's'}))   # a main session's own
     monkeypatch.setattr(shells, '_started_in', lambda env: me)
     assert supervise_stats.shells(end=os.getpid()) == 1 and 'this command itself' in capsys.readouterr().out
     assert supervise_stats.shells(end=2 ** 31 - 1) == 1 and 'no process' in capsys.readouterr().out
