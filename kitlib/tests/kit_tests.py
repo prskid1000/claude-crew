@@ -8,18 +8,15 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  runs the full suite at its next beat. A pick or --area run reuses an area green on a tree whose differences it does not touch (kit_admin.reusable_areas, the push gate's rule), a --set
  run one whose newest run on this exact tree passed: "<n> areas reused as green from <sha>: <names>"; --no-reuse (a flake proof) reuses and takes no saved pass. A pick stops at the
  first failure (-x); a chunked one runs its real smokes once, in chunk 1, and goes on past a red chunk (all failures listed at its end).
- A cut run goes on: each area is saved as it passes (class Saves); the next run prints "from the save", runs the rest and the open smokes, then writes one receipt; a failed area runs again.
- A clean HEAD whose areas already ran green prints "hint: HEAD <sha> already ran ..." (the land train reuses that run).
+ A cut run goes on (class Saves): the next run prints "from the save" and runs the rest, the failed areas and the open smokes.
  Test slots (_kit/test_slots.py, machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
-Outputs: root: <the kit under test> (WARN: your folder is another checkout), the picked areas and what the author must act on (WARN, NO OWN AREA, GAP, RENAME), the reused areas, per failed area "== <area> (<s> s): N passed, M failed[, K pending]" and its first 40 failure lines (all else: --detail or the log its `full:` line names), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (mysqld started twice), the failed checks, "<n> pending: <area>::<test> (<reason>), ..." (a skip whose reason holds "never here: "; any other is a failure), a total with the tree it ran.
- pytest's temp is <runtime>/tmp/kit-tests/<run> (removed on a pass, a failed run's kept FAIL_TEMP_HOURS); its kit copies link their .py from
- <runtime>/tmp/kit-test-files (conftest.py store_link) and live in each worker's test slot (conftest.py slot_git).
+Outputs: root: <the kit under test> (WARN: your folder is another checkout), the picked areas and what the author must act on (WARN, NO OWN AREA, GAP, RENAME), the reused areas, per failed area "== <area> (<s> s): N passed, M failed[, K pending]" and its first 40 failure lines (all else: --detail or the log of the `full:` line), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (mysqld started twice), the failed checks, "<n> pending: ..." (a skip whose reason holds "never here: "; any other is a failure), a total with the tree it ran.
+ pytest's temp: <runtime>/tmp/kit-tests/<run> (removed on a pass, a failed run's kept FAIL_TEMP_HOURS).
  Every run writes <check-logs>/<kit folder>-kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it; none after TREE-MOVED) and the
  history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20).
- Coverage (tests.policy.kit, crafty testing.md Test policy): a --full / --set run (KIT_TESTS_COVERAGE=1: any run, 0: none) captures each check's functions
- (KIT_COV_DIR, conftest.py CovPlugin) and updates the map (kitbag.py tests coverage --build).
-Exit codes: 0 pass · 1 a check failed · 2 usage error, a wide run refused, no pick · 3 queued 60 min behind another run (QUEUED-SKIP) · 5 green but not recorded: files changed mid-run (TREE-MOVED), rerun.
-Sections: L47 areas and pick · L183 slots · L231 run and junit · L260 logs and receipts · L447 coverage · L522 main
+ Coverage: a --full / --set run (KIT_TESTS_COVERAGE=1: any run, 0: none) captures each check's functions and updates the map (kitbag.py tests coverage --build).
+Exit codes: 0 pass · 1 a check failed · 2 usage error, a wide run refused, no pick, no test selected (0: a pick of a change no area tests, or every area reused) · 3 queued 60 min behind another run (QUEUED-SKIP) · 5 green but not recorded: files changed mid-run (TREE-MOVED), rerun.
+Sections ("# ---- <name>"): areas and pick · slots · run and junit · logs and receipts · saves · coverage · main
 """
 import contextlib, datetime, json, os, re, subprocess, sys, tempfile, time
 import os.path as osp
@@ -35,7 +32,7 @@ EXTENDED = ('crash-events', 'crash-looks', 'devtools', 'host-generic', 'host-git
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
             'task-items', 'usage')   # --set extended
 ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wip', 'cleanup-builds', 'cli', 'clock-fmt-locks', 'config',
-             'config-lanes', 'container-tests', 'contracts', 'crafty', 'crash', 'decide-ask', 'decide-rule-word', 'decide-rules', 'deploy-compare', 'deploy-merge',
+             'config-lanes', 'conftest', 'container-tests', 'contracts', 'crafty', 'crash', 'decide-ask', 'decide-rule-word', 'decide-rules', 'deploy-compare', 'deploy-merge',
              'deploy-schedule', 'deploys', 'envy', 'events', 'fixloop', 'gate-os-leases', 'guard-basetools', 'guard-pyread', 'guard-read', 'guard-server', 'guard-unwrap',
              'helpers-workflow', 'host', 'kit-admin', 'kit-tests-runner', 'kitbag-budget', 'kitbag-flow', 'kitbag-modes', 'kitbag-serve-live',
              'kitbag-settings-check', 'kitbag-tests', 'land-jobs', 'launch-done', 'learn-signals', 'learny', 'lint-changed', 'local-model', 'mutants', 'mysqld', 'notes',
@@ -762,6 +759,9 @@ def _run(argv, out):
     if unknown_marker:
         out(f'kit_tests.py: unknown marker(s) {", ".join(unknown_marker)}; known: {", ".join(AREAS)}')
         return 2
+    if (o.area or o.marker) and not (named or markers):   # an empty shell variable: never the plain pick instead
+        out('kit_tests.py: --area / --marker names nothing: nothing ran')
+        return 2
     if o.set_ and named:
         out('kit_tests.py: --set and --area are exclusive')
         return 2
@@ -800,8 +800,8 @@ def _run(argv, out):
         out(f'== {a}: no kitlib/tests file')
     areas = [a for a in areas if a in have]
     if not areas and not o.smoke:
-        out('no area file to run')
-        return 0
+        out('no area file to run: nothing ran')
+        return 2
     mode = 'a' if o.tree or o.smoke == '' else 'w'   # a chunk adds to the pick's log
     started = time.time()
     new = new_files()   # before the tree: a git add meanwhile hides them

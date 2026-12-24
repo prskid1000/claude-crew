@@ -14,7 +14,7 @@ import os.path as osp
 
 import pytest
 
-from helpers import AUTHOR, borrow_objects, git, rm_tree
+from helpers import AUTHOR, borrow_objects, git, rm_tree, runs_again
 
 SRC = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # the kit under test
 AREAS = {'core': 'kitlib/_kit (folder core)', 'bossy': 'kitlib/bossy: bossy.py, kitbag*.py, lib (folder bossy_tests)',
@@ -116,9 +116,9 @@ _RED = pytest.StashKey()
 @pytest.hookimpl(wrapper=True)
 def pytest_runtest_makereport(item):
     """A passed test's tmp_path goes at once, its read-only files (git objects) at the run's end: kept, every file took a new NTFS record.
-    One that failed in setup, body or teardown keeps it (pytest's own tmp_path_retention_policy drops the first and the last)."""
+    One that failed in setup, body or teardown (pytest's own tmp_path_retention_policy drops the first and the last) or whose skip counts as a failure keeps it."""
     rep = yield
-    if rep.failed:
+    if rep.failed or rep.skipped and runs_again(f"{getattr(rep, 'wasxfail', '')} {rep.longrepr}"):
         item.stash[_RED] = True
     if rep.when == 'teardown' and not item.stash.get(_RED, False) and (d := (getattr(item, 'funcargs', None) or {}).get('tmp_path')):
         shutil.rmtree(d, ignore_errors=True)   # never rm_tree: its chmod reaches the kit template through a hard link
