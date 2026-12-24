@@ -554,7 +554,7 @@ def test_a_replaced_agent_is_refused_and_one_that_joined_again_is_not(desk, caps
     m = on('m')   # two rows in one transcript: the one it never left stays its own when the other goes to another agent
     boss = join(capsys, type_='coordinator', agent='coordinator')[2]
     tok7 = join(capsys, type_='kitty', agent='kitty-m', run='kitty-m')[2]
-    on('m', line(boss) + line(tok7))
+    on('m', 'x' * 600_000 + line(boss) + line(tok7))
     util.update_entry(osp.join(d, f'{tok7}.json'), lambda x: {**x, 'status': 'left', 'takenOverBy': tok5})
     assert me(m) == boss and not ctx_hook.replaced_line() and units.replaced() == ('', '')
     util.update_entry(osp.join(d, f'{boss}.json'), lambda x: {**x, 'status': 'left'})
