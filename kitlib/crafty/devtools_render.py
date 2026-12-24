@@ -646,8 +646,8 @@ SPEC_LABELS = {'howMany': 'How many', 'costOfNothing': 'Cost of doing nothing', 
 SPEC_DIAGRAMS = ('design', 'dataModel')   # feature / subject: at least one diagram here unless n/a with a reason
 MMDC_PIN = '12.2.0'   # mermaid-cli, installed by spec setup into <runtime>/tools/mmdc
 SPEC_FIELDS = """spec JSON (devtools.py spec write; merged into the stored spec: lists by key, objects by part, a list part whole): kind feature|bug|subject · title
- · change (what changed and why: every version after v1) · the kind's sections (spec template <kind> prints them with purpose and
- questions): a value, an object of its parts, or {"na": "<why>"}; a missing one is open (rendered as its question; the spec stays draft).
+ · change (what changed and why: every version after v1) · the kind's sections (spec template <kind> prints each key, purpose and
+ question): a value, an object of its parts, or {"na": "<why>"}; a missing one is open (rendered as its question; the spec stays draft).
  Shapes: rules [{id: S1, text, acceptance (Given / When / Then), status: removed}] (an id is never reused) · edges [{text, rule: S1}]
  (rendered under its rule) · decisions [{id, question, drivers, options: [{id: A, text, pros, cons}], chosen, why, confirm, by}] ·
  users [{who, flow}] · metrics [{metric, target, by}] · glossary [{term, meaning}] · risks [{text, mitigation}] · tests [{rule, layer,
@@ -906,7 +906,7 @@ def spec_template(kinds=SPEC_KINDS):
         out.append(f'## Kind: {k}')
         for f, _, head, purpose, q in spec_sections(k):
             parts = ', '.join(SPEC_PARTS.get(f, ()))
-            out.append(f'{"#" * (head.count("#") + 1) if head.startswith("#") else "###"} {head.lstrip("# ")}\n\n*{purpose}*' + (f' · parts: {parts}' if parts else '')
+            out.append(f'{"#" * (head.count("#") + 1) if head.startswith("#") else "###"} {head.lstrip("# ")}\n\n*{purpose}* · key: {f}' + (f' · parts: {parts}' if parts else '')
                        + (f'\n\nAsk: {q}' if q else ''))
         out.append('### Change log\n\n*version, date, by, what changed and why, S-ids touched*')
     return '\n\n'.join(out) + '\n'
