@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L24-99 records · L102-184 found · L187-375 ask · L378-517 derived · L520-663 answer"""
+Sections: L24-99 records · L102-184 found · L187-375 ask · L378-517 derived · L520-670 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -296,7 +296,7 @@ def _add(o, us, was=''):
              'options': [], 'blocking': True, 'status': 'pending', 'at': at, 'task': '', 'mrs': [], 'units': []}
     for u in us:
         at = next((m['noticed'] for m in u['members']), o['at'])
-        o['units'].append({'key': f"{u['run']}|{u['agent']}|{at}", 'at': at, **{k: v for k, v in u.items() if k != 'shown'}, **({'was': [*(u.get('was') or []), [was, u['n']]]} if was else {}), 'n': max([x['n'] for x in o['units']], default=0) + 1})
+        o['units'].append({'key': f"{u['run']}|{u['agent']}|{at}", 'at': at, **{k: v for k, v in u.items() if k not in ('shown', 'told')}, **({'was': [*(u.get('was') or []), [was, u['n']]]} if was else {}), 'n': max([x['n'] for x in o['units']], default=0) + 1})
     return o
 
 
@@ -307,7 +307,7 @@ def _place(o, u, ms):
         return _add(o, [{**u, 'members': ms}])
     if v.get('built') and not u.get('built'):
         v['members'] = []
-    for k in ('built', 'old', 'looks', 'named'):
+    for k in ('built', 'old', 'looks', 'named', 'told'):
         if not u.get(k):
             v.pop(k, None)
     names = {_low(m['name']) for m in ms}
@@ -346,7 +346,7 @@ def refresh(seen=None):
         for a in twice:   # a session died while it stored the answer
             _add(o, a['units'], a['id'])
             a.update(units=[], status='withdrawn', withdrawnWhy=f"goes on in {o['id']}")
-        us = found(recs, asks) + [{**{k: v for k, v in u.items() if k not in ('looks', 'named')}, 'members': [{**{k: v for k, v in m.items() if k != 'by'}, 'state': 'pending', 'at': paths.kit_stamp(), 'why': 'its new run was cut', 'cut': _cut_at(r), 'noticed': str(r.get('noticed') or _cut_at(r))}]}
+        us = found(recs, asks) + [{**{k: v for k, v in u.items() if k not in ('looks', 'named', 'told')}, 'members': [{**{k: v for k, v in m.items() if k != 'by'}, 'state': 'pending', 'at': paths.kit_stamp(), 'why': 'its new run was cut', 'cut': _cut_at(r), 'noticed': str(r.get('noticed') or _cut_at(r))}]}
                                   for a in asks for u in a['units'] for m in u['members'] if m['state'] == 'picked' and (r := next((r for r in reversed(recs.of(_runs(u), '' if m.get('by') else u['agent'])) if _covers(r, m)), {})).get('crashed')]
         marks = [_ts(m['noticed']) for u in us for m in u['members']]
         old = lambda ms: all((util.now() - (t := _ts(m['noticed']))).total_seconds() > ASK_HOURS * 3600 and (max(marks) - t).total_seconds() > 3600 for m in ms)
@@ -570,6 +570,11 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
         p, shown = (drop or pick).strip().lower(), [u for u in o['units'] if u.get('shown') and _state(u) == 'pending']
         if not p:
             util.emit(_looks(o, asks, recs))
+            if o['status'] == 'pending':   # told: named beside this question, as shown is asked in it
+                may = _askable(o, asks, recs)
+                for u in o['units']:
+                    u['told'] = bool(u.get('looks')) and any(u is x for x in may)
+                _save(o)
         if opts and not p:
             for u in o['units']:
                 u['shown'] = any(u is x for x in opts)
@@ -592,6 +597,8 @@ def answer(ask, pick='', word='', drop='', wait=0, max_seconds=150):
         if p in ('all', 'none') and o['status'] == 'answered':
             print(f"{ask} is answered already ({o.get('answer')}); one he did not pick: bossy.py start -Ask {ask} -Pick <n> on his word. Without -Pick it prints the picked ones again")
             return 1
+        if p == 'none':   # his none is about what the question's line named too: no new ask for it
+            shown += [u for u in o['units'] if u.get('told') and _state(u) == 'pending' and not any(u is x for x in shown)]
         if p and (p in ('all', 'none') and not shown or any(u in opts and not (u.get('shown') or u.get('named')) for u in us)):
             print(f'the owner has not seen this ask: bossy.py start -Ask {ask} first')
             return 1

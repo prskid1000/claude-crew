@@ -90,7 +90,7 @@ def _words(line, verb='Pick'):
     return dict(zip(('ask', 'pick'), re.search(rf'-Ask (\S+) -{verb} ([\d,]+)', line).groups()))
 
 
-@pytest.mark.parametrize('then', ['all', 'none', 'another check', 'both numbers'])
+@pytest.mark.parametrize('then', ['all', 'another check', 'both numbers'])
 def test_the_words_it_printed_start_the_work_later_too(world, capsys, monkeypatch, then):
     """His answer moves what he was not asked about to a new ask; another session finds that it no longer looks finished."""
     world.status['abc12342'] = 'in progress'
@@ -113,6 +113,39 @@ def test_the_words_it_printed_start_the_work_later_too(world, capsys, monkeypatc
         words = _words(both.split(' and ')[-1])
     assert start.start(**words) == 0 and '-Agent devy-s' in capsys.readouterr().out
     assert not crash_gate.ask_first('devy-s', 'solo') and not crash_gate.ask_first('devy-a1', 'wave')
+
+
+@pytest.mark.parametrize('open_too', [True, False])
+def test_one_none_settles_all_the_question_and_its_line_named(world, capsys, monkeypatch, open_too):
+    """No new ask for them, also when they no longer look finished; each stays listed with its command."""
+    if open_too:
+        world.status['abc12342'] = 'in progress'
+    o = crash.refresh()['id']
+    start.start(ask=o)
+    assert start.start(ask=o, pick='none') == 0
+    monkeypatch.setattr(start, 'finished', lambda us, seconds: set())
+    assert asked() == [] and crash.lines() == [] and not [a for a in crash._asks() if a['status'] == 'pending']
+    assert all(crash_gate.ask_first(a, r) for a, r in (('devy-a1', 'wave'), ('devy-a2', 'wave'), ('devy-s', 'solo')))   # none is no yes
+    left = [x for x in crash.left_lines() if '(solo devy-s)' in x]
+    capsys.readouterr()
+    assert len(left) == 1 and start.start(**_words(left[0])) == 0 and '-Agent devy-s' in capsys.readouterr().out
+
+
+def test_none_is_about_the_question_put_to_him_only(world, capsys):
+    """Not what another session's lines named since, and nothing before the question was printed."""
+    state = lambda: {u['agent']: crash._state(u) for a in crash._asks() for u in a['units']}
+    world.status['abc12342'] = 'in progress'
+    o = crash.refresh()['id']
+    crash.lines()
+    assert start.start(ask=o, pick='none') == 1 and set(state().values()) == {'pending'}
+    start.start(ask=o)
+    assert join(capsys, type_='devy', agent='devy-n', run='late', items=['abc12344'])[0] == 0
+    checkpoint.checkpoint(agent='devy-n', run='late', step='build', evidence='x', next='ship')
+    _done_at(abc12341=AFTER, abc12342=AFTER, abc12343=AFTER, abc12344=AFTER)
+    world.crash()
+    assert [x for x in crash.lines() if LINE in x and 'devy-n' in x]
+    assert start.start(ask=o, pick='none') == 0
+    assert state() == {'a1': 'left out', 'a2': 'left out', 'devy-s': 'left out', 'devy-n': 'pending'}
 
 
 @pytest.mark.parametrize('reopened', [False, True])
