@@ -485,8 +485,12 @@ def test_a_line_shows_no_secret_that_looks_like_a_script(kit_env, monkeypatch):
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
     made_up = ['https://bob:Zq7.sh@host.example/x', 'https://bob:Zq7.sh:x@host.example', 'https://host.example/hook/Zq7.js', 'https://host.example/a?key=1/Zq7.py',
                'bob:Zq7.py@host.example/x', 'Zq7.sh:pw@host.example', 'eyJhbGciOi.eyJzdWIi.sh-Zq7', 'eyJhbGciOi.py.Zq7', '--jwt eyJhbGciOi.eyJzdWIi.sh',
-               'https://host.example/?key="Zq7.js"', '"https://host.example/?key=\'Zq7.js\'"', 'D:/w/k=1/loop.py -p Zq7.sh', '--config=D:/w/loop.py -p Zq7.sh','"https://host.example/Zq7.ts"', '--url=https://host.example/Zq7.ts']
+               'https://host.example/?key="Zq7.js"', '"https://host.example/?key=\'Zq7.js\'"', 'eyJhbGciOi..Zq7iv.Zq7ct.sh', 'eyJhbGciOi.Zq7.sh',
+               '"https://host.example/my files/Zq7.js"', '"https://host.example/?key= \'Zq7.js\'"', '"https://host.example/""Zq7.js"', 'https://host.example/a.js -p Zq7.sh',
+               '"https://host.example/Zq7.ts"', '--url=https://host.example/Zq7.ts', '--token="Zq7.sh"']
     shown = {'D:/w/loop.py --all': 'loop.py', '"D:\\my files\\loop.py" --all': 'loop.py', '-u loop.py': 'loop.py', "'./a/loop.mjs'": 'loop.mjs',   # ref-ok: made-up command lines
+             'D:/w/k=1/loop.py -p Zq7.sh': 'loop.py', '--config=D:/w/loop.py -p Zq7.sh': 'loop.py', 'D:/w/.pnpm/vite@5.0.0/bin/vite.js --port 3': 'vite.js', '/c ""D:\\w\\loop.py" --all"': 'loop.py',
+             '600 bash -c "python \\"D:/w/loop.py\\" --all"': 'loop.py', 'loop.py>out.log': 'loop.py', '-c "exec(open(\'loop.py\').read())"': 'loop.py', 'file:///D:/w/loop.mjs': 'loop.mjs',   # ref-ok: made-up command lines
              'D:/w/node_modules/@scope/a/cli.js --token Zq7.sh': 'cli.js', '@scope/cli/bin/ng.js serve': 'ng.js', '-X utf8 D:/w/loop.py https://bob:Zq7.sh@host.example/x': 'loop.py'}
     wrong = []
     for i, (args, want) in enumerate([*((a, 'arguments not shown') for a in made_up), *shown.items()]):

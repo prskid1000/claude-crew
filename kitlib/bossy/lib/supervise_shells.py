@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-439 shells · L442-580 memory"""
+Sections: L20-439 shells · L442-582 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -528,9 +528,9 @@ def _marked(pid):
         return False
 
 
-# a script's name, the whole word a path: no part of a url, a login or a token; LOOSE: what only looks like one (before it: no name is shown)
-LOOSE = re.compile(r'(?i)(?<![^\s"\'\\/])[^\s"\'\\/=]+\.(?:py|[cm]?js|ts|sh|ps1)\b')
-SCRIPT = re.compile(r'(?i)(?:(?<!\S)|(?<=\s["\'])|(?<=^["\']))(?:[a-z]:)?(?:@?[^\s"\'\\/=:@?]*[\\/])*([^\s"\'\\/=:@?]+\.(?:py|[cm]?js|ts|sh|ps1))(?=[\s"\':;)]|$)(?![^\s"\']*@)')
+# a script's name, and what may hold a secret that looks like one: a quoted url, a url, a login (name:word@host), a token (JWT)
+SCRIPT = re.compile(r'(?i)(?<![^\s"\'\\/])[^\s"\'\\/=]+\.(?:py|[cm]?js|ts|sh|ps1)\b')
+HOLDS_SECRET = re.compile(r"""(?is)(["'])[^\s"']{0,200}(?<!file)://.*?(?:(?<!\\)\1|$)\S*|(?<!file)://\S*|(?<![^\s"'/\\])[^\s"'/\\:]*:[^\s"'/\\]+@\S*|\beyJ[\w.-]*""")
 
 
 def name_big(big, limit_gb, procs=None, hits=None, send=None):
@@ -564,8 +564,10 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
             continue
         prog = next((p for p in reversed(chain) if not SHELL.match(p['name'])), None)
         run = _args(prog) if prog else _own_text(chain[0]['cmd'])
-        script, first = SCRIPT.search(run), LOOSE.search(run)
-        what = script[1] if script and first and first.start() >= script.start() and log.mask(run[max(0, script.start() - 200):script.end()]).endswith(script[1]) else 'arguments not shown'   # they, and the call, may hold a secret
+        script = SCRIPT.search(run)
+        if script and any(h.start() < script.end() and script.start() < h.end() for h in HOLDS_SECRET.finditer(run)):
+            script = None
+        what = script[0] if script and log.mask(run[max(0, script.start() - 200):script.end()]).endswith(script[0]) else 'arguments not shown'   # they, and the call, may hold a secret
         of.setdefault((who, bool(who and sure)), []).append((pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({what})"))
     from bossy.lib import supervise_report
     send, lines = send or supervise_report.send_board_msg, []
