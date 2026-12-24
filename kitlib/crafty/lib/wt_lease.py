@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-394 lease · L397-528 release"""
+Sections: L19-394 lease · L397-529 release"""
 import contextlib, importlib, json, os, re
 import os.path as osp
 
@@ -10,7 +10,7 @@ from _kit.leases import live_lease_row, slot_file
 from _kit.locks import locked
 from _kit.proc import git
 from crafty.lib.wt_pool import (
-    WtError, _conf, _full, _is_task_id, _lines, _mtime, _same, _st_path, add_wt_root, branch_line, branch_verdict,
+    WtError, _conf, _full, _is_task_id, _lines, _mtime, _same, _st_path, add_wt_root, branch_line, branch_verdict, delete_branch,
     checkout_name, g, git_dir, lease_session, meta, pool_size, pool_waiter_gone, read_slot_lease, resolve_wt_repo,
     set_index_format, set_meta, slot_leaf, slot_name, slots, use_pool_total, wt_dirty,
 )
@@ -431,9 +431,10 @@ def delete_branch_if_safe(rp, br):
     bv = branch_verdict(rp, br, {}, idle_hours=0)
     if not bv['delete']:
         return False, bv['why'], ''
-    tip = git(rp, 'rev-parse', '-q', '--verify', f'refs/heads/{br}').out.strip()
-    git(rp, 'branch', '-D', br)
-    return True, bv['why'], remove_wip_snapshot(rp, br, 'merged', tip) or ''
+    why = delete_branch(rp, br, bv['tip'])
+    if why:
+        return False, why, ''
+    return True, bv['why'], remove_wip_snapshot(rp, br, 'merged', bv['tip']) or ''
 
 
 def wt_release(o):

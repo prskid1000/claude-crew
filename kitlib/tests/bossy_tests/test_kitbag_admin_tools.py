@@ -209,11 +209,13 @@ def test_recover_worktree_push_state_and_slow_status(tmp_path, mods, monkeypatch
     from bossy.lib import land_train
     monkeypatch.setattr(land_train, 'land_busy', lambda: (set(), set()))
     answers['ls-remote'] = '1\trefs/heads/kit/a\n1\trefs/heads/wip/kit/a'
+    from crafty.lib import wt_pool
+    monkeypatch.setattr(wt_pool, 'delete_branch', lambda repo, br, tip: calls.append(tip) or '')
     for wip_landed, want in ((False, 'ACT'), (True, 'FIX')):   # --fix: its rescue copy's own work must be on main too
-        monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip == 'kit/a' or (wip_landed and tip == 'origin/wip/kit/a'))
+        monkeypatch.setattr(pt, 'content_landed', lambda k, tip: tip in ('kit/a', 'main') or (wip_landed and tip == 'origin/wip/kit/a'))   # main: the sha the fake rev-parse gives
         rows[:], calls[:] = [], []
         pt.cmd_recover(kit, True)
-        assert [r[0] for r in rows if r[1] == 'RECOVER-LANDED'] == [want] and ('push' in calls) == wip_landed
+        assert [r[0] for r in rows if r[1] == 'RECOVER-LANDED'] == [want] and ('push' in calls) == ('main' in calls) == wip_landed
     # --fix: an untracked root file identical to its kitty work-dir copy is removed; a different one stays and is reported
     wd = tmp_path / 'kit' / '.runtime' / 'work' / 'agents' / 'kitty'
     wd.mkdir(parents=True)

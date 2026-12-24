@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-598 verb · L601-723 remove
+Sections: L25-81 helpers · L84-127 deps · L130-598 verb · L601-730 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -613,6 +613,24 @@ def _finish(rp, br):
         return [f'kept branch {br}: verdict failed ({e})']
 
 
+def _refuse_claimed(o, d):
+    """A live agent's claimed tree goes only by its -Session, or its Claude process when no other live row shares it (another session removed two live kitties' trees)."""
+    if o.takeover:
+        return
+    from _kit.proc import holder
+    me, lp, lc = holder(), osp.abspath(d).rstrip('\\/').lower(), P.live_claims()
+    rows = P.live_rows()
+    solo = lambda r: sum(str(x.get('holderPid')) == str(r.get('holderPid')) for x in rows) == 1
+    mine = lambda r: bool(me.get('holderPid')) and str(r.get('holderPid')) == str(me['holderPid']) and solo(r) \
+        and str(r.get('holderStart') or me['holderStart']) == str(me['holderStart'])
+    own = lambda r: bool(o.session) and r.get('session') == o.session
+    by = [r for c, r in lc if c == lp and not own(r) and not mine(r)] + [r for c, r in P.live_claims(P.quiet_rows()) if c == lp and not own(r)]
+    if by:
+        r = by[0]
+        raise WtError(f"wt remove refused: {d} is claimed by live board agent {r.get('agent')} (run {r.get('run') or '-'}, beat {r.get('beat')}): "
+                      f"it removes its own tree after LANDED (-Session <its session>); gone or stuck (board show): -Takeover")
+
+
 def _remove(o):
     from _kit.os_ import _is_link, _link_target, dir_link, dir_links, remove_dir_link, remove_node_modules, set_node_modules
     d, roots = o.dir, [o.root] if o.root else list(P._conf().worktree_roots)
@@ -644,6 +662,7 @@ def _remove(o):
             return 0
         raise WtError(f'no such folder: {d} (and no repo lists it as a worktree)')
     if not reg and in_root and _out(git(full, 'rev-parse', '--path-format=absolute', '--show-toplevel')) != want:   # a half-done remove
+        _refuse_claimed(o, full)
         lv = P.leftover_verdict(full, repo_dirs)
         if not lv['delete']:
             raise WtError(f"wt remove: {d} is no worktree (no repo lists it) and holds {lv['why']}: keep what you need, then delete it by hand")
@@ -653,19 +672,7 @@ def _remove(o):
     d = resolve_wt(d)
     if P.test_slot_dir(d):
         raise WtError(f'{d} is a pool slot: never deleted (its build caches stay warm); free it with wt release -Dir {d}')
-    if not o.takeover:   # a live agent's claimed tree goes only by its -Session, or its Claude process when no other live row shares it (another session removed two live kitties' trees)
-        from _kit.proc import holder
-        me, lp, lc = holder(), osp.abspath(d).rstrip('\\/').lower(), P.live_claims()
-        rows = P.live_rows()
-        solo = lambda r: sum(str(x.get('holderPid')) == str(r.get('holderPid')) for x in rows) == 1
-        mine = lambda r: bool(me.get('holderPid')) and str(r.get('holderPid')) == str(me['holderPid']) and solo(r) \
-            and str(r.get('holderStart') or me['holderStart']) == str(me['holderStart'])
-        own = lambda r: bool(o.session) and r.get('session') == o.session
-        by = [r for c, r in lc if c == lp and not own(r) and not mine(r)] + [r for c, r in P.live_claims(P.quiet_rows()) if c == lp and not own(r)]
-        if by:
-            r = by[0]
-            raise WtError(f"wt remove refused: {d} is claimed by live board agent {r.get('agent')} (run {r.get('run') or '-'}, beat {r.get('beat')}): "
-                          f"it removes its own tree after LANDED (-Session <its session>); gone or stuck (board show): -Takeover")
+    _refuse_claimed(o, d)
     br = _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
     br = '' if br == 'HEAD' else br
     gd = _out(git(d, 'rev-parse', '--path-format=absolute', '--git-dir'))
