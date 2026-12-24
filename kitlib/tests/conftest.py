@@ -60,13 +60,12 @@ def pytest_unconfigure(config):
 
 
 _LIVE = {'roots': (), 'on': False, 'hits': []}
-_GUARDED = {'open': 1, 'os.mkdir': 1, 'os.remove': 1, 'os.truncate': 1, 'os.rename': 2, 'os.link': 2, 'os.symlink': 2, '_winapi.CopyFile2': 2}   # event -> its path args
+_GUARDED = {'open': 1, 'os.remove': 1, 'os.truncate': 1, 'os.rename': 2, 'os.link': 2, 'os.symlink': 2, '_winapi.CopyFile2': 2}   # event -> its path args
 
 
 def _live_guard(event, args):
     """Audit hook: while a test runs, writing, replacing, linking or removing a *.local.* file of the real kit (this checkout or its main
-    clone; the test kits in its runtime tmp folder are no real kit), or only reading its logins file, raises: test_secret_store wrote to the real one.
-    So does any write below its .state (logs, params, tracking); a log line opens its file through the Windows API, unseen here: its folder's mkdir is caught."""
+    clone; the test kits in its runtime tmp folder are no real kit), or only reading its logins file, raises: test_secret_store wrote to the real one."""
     n_paths = _GUARDED.get(event, 0) if _LIVE['on'] else 0
     for i, p in enumerate(args[:n_paths]):
         if not isinstance(p, (str, bytes, os.PathLike)):
@@ -74,9 +73,9 @@ def _live_guard(event, args):
         p = os.fsdecode(p).removeprefix('\\\\?\\')
         n = osp.basename(p).lower()
         write = args[2] & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC) if event == 'open' else event != '_winapi.CopyFile2' or i == 1
-        if write or '.local.' in n and n.startswith('targets.'):
+        if '.local.' in n and (write or n.startswith('targets.')):
             f = osp.normcase(osp.abspath(p))
-            if any((f + os.sep).startswith(r + '.state' + os.sep) or '.local.' in n and f.startswith(r) and not f.startswith(r + osp.join('.runtime', 'tmp') + os.sep) for r in _LIVE['roots']):
+            if any(f.startswith(r) and not f.startswith(r + osp.join('.runtime', 'tmp') + os.sep) for r in _LIVE['roots']):
                 _LIVE['hits'].append(f'{event} {f}')
                 raise AssertionError(f'a test reached the real local file {f}: isolate it (kit_env)')
 

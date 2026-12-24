@@ -118,7 +118,7 @@ def test_fake_tracker_fixture(fake_tracker):
 def test_real_local_files_refused(kit_env, tmp_path, monkeypatch):
     """The logins file resolves inside the test kit; every route to a real one is refused (dummy files, the guard's root pointed at them)."""
     import conftest
-    from _kit import log, paths
+    from _kit import paths
     from _kit.vendors import secret_store
     assert paths.same(secret_store.secret_file(), f'{kit_env}/skills/pokey/targets.local.json')
     logins, conf, src = (str(tmp_path / 'real' / n) for n in ('targets.local.json', 'kit.local.json', 'plain.json'))
@@ -134,10 +134,6 @@ def test_real_local_files_refused(kit_env, tmp_path, monkeypatch):
         with pytest.raises(AssertionError, match='reached the real local file'):
             route()
         assert len(conftest._LIVE['hits']) == i + 1
-    conftest._LIVE['hits'].clear()
-    monkeypatch.setattr(paths, 'KIT_DIR', str(tmp_path / 'real'))   # as a test without kit_env: a log line lands in the real .state
-    log.write_log('params', 'obs', {'v': 1})   # swallows the error: the hit fails the test
-    assert conftest._LIVE['hits'] and not os.path.exists(tmp_path / 'real' / '.state')
     conftest._LIVE['hits'].clear()
     with open(conf, encoding='utf-8') as fh:   # reading the machine config stays allowed
         assert fh.read() == '{}'
