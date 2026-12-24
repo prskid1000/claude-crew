@@ -7,7 +7,7 @@ import os.path as osp
 import pytest
 
 from conftest import SRC, clean_env
-from helpers import entry, save_git_repo, set_json, write_tree
+from helpers import entry, git, save_git_repo, set_json, write_tree
 
 
 def layer(k, name):
@@ -80,6 +80,27 @@ def test_set_misspelt(lint):
     ms = {p['where']: p['problem'] for p in lint[1]['problems'] if p['code'] == 'SET-MISSPELT'}
     assert re.search(r'nearest: pool\.size', ms.pop('machine layer pool.sise'))
     assert 'settings unset pool.qqzzxw --level machine' in ms.pop('machine layer pool.qqzzxw') and not ms, ms   # nothing names or reads it
+
+
+@pytest.mark.real
+def test_set_misspelt_org_key_read_on_main(tmp_path, monkeypatch, kitbag):
+    """An org key whose reader landed on main after this branch began is a setting; one no code reads, or whose reader this branch drops, stays flagged."""
+    sc = kitbag.plugin('settings_check')
+    write_tree(tmp_path, {'a.py': "x = cfg.get('droppedKey')\n"})
+    save_git_repo(tmp_path, 'base')
+    git(tmp_path, 'checkout', '-q', '-b', 'land')
+    write_tree(tmp_path, {'b.py': "y = cfg.get('landedKey')\n"})
+    git(tmp_path, 'add', '-A')
+    git(tmp_path, 'commit', '-q', '-m', 'land')
+    git(tmp_path, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
+    git(tmp_path, 'checkout', '-q', '-b', 'mine', 'HEAD~1')
+    write_tree(tmp_path, {'a.py': 'x = 1\n'})
+    vals = {'pool': {'landedKey': 1, 'droppedKey': 1, 'nowhereKey': 1}}
+    monkeypatch.setattr(sc, 'config_layers', lambda _: [('org', vals), ('machine', {})])
+    monkeypatch.setattr(sc, 'known_keys', lambda kit=None: ({}, {'pool.size'}))
+    monkeypatch.setattr(sc, 'org_dir', lambda kit=None: str(tmp_path / 'none'))
+    got = [p[1] for p in sc.settings_check(str(tmp_path), files=[])[0] if p[0] == 'SET-MISSPELT']
+    assert got == ['org layer pool.droppedKey', 'org layer pool.nowhereKey']
 
 
 @pytest.mark.real
