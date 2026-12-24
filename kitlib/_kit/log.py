@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L28-186 named · L189-210 mask, redact · L213-344 log lines"""
+Sections: L28-156 named · L159-180 mask, redact · L183-314 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -27,8 +27,8 @@ ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log s
 
 # ---- named: a value after a secret name, whatever stands before or after the word in the name
 NAMES = r'passw(?:or)?d?|passphrase|pwd|secret|token|credential|(?:api|access|private)[-_ ]?key'
-_HINTS = ('pass', 'pw', 'secret', 'token', 'credential', 'key', 'auth')   # a text without one has no name
-_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=(?![=~>]))[ \t]{{0,8}}|\\{{0,3}}["'][ \t]{{0,4}},[ \t]{{0,4}}(?=\\{{0,3}}["']))|[ \t]{{1,40}})""", re.I)
+_HINTS = ('passw', 'passph', 'pwd', 'secret', 'token', 'credential', 'key', 'auth')   # a text without one has no name
+_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=(?![=~>]))[ \t]{{0,8}})|[ \t]{{1,40}})""", re.I)
 _LEAD = re.compile(r'[\w-]*')   # on the text before the name, reversed
 _OPTION = re.compile(r'--?(?:[a-z][a-z-]*|[A-Z][a-z]+)?(?=[\s=]|$)')
 _SCHEME = re.compile(r'(?:(?:bearer|basic|digest|token|negotiate|apikey)[ \t]+(?=[^\s-]))?', re.I)
@@ -47,11 +47,8 @@ _KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|l
 _SWITCH = re.compile(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
 _SHORT = re.compile(r'(?<=\s)(?:-p(?!(?:ort|rotocol|rint|arallel)(?:[^\w-]|$))[ \t]*|(-[A-Za-z]{0,5}u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
 _SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
-_URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|git\+(?:ssh|https?)|socks[45]h?|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
+_URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
-
-_PLAIN = re.compile(rf"""({NAMES}|pass|pw)(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}[:=](?![=:>])[ \t]{{0,8}})|[ \t]{{1,8}}(?:is[ \t]{{1,8}})?)(\\{{0,3}}["'`]?)([^\s"'`\\,;|<>()\[\]{{}}]{{6,128}})""", re.I)   # pw: X, --pass X, password X
-_REST = re.compile(r"""[^\s"'`\\,;|<>()\[\]{}]*""")
 
 
 def _is_secret(lead, word, tail, sep, val):
@@ -86,8 +83,6 @@ def _named(v):
         lead = _LEAD.match(v[max(0, m.start() - 120):m.start()][::-1]).group()[::-1]
         if not sep and (not lead.startswith('-') or _SWITCH.match(lead) or v[start:start + 1] in tuple('<>|&;)') or _OPTION.match(v, start)):
             continue
-        if ',' in sep and (not lead.startswith('-') or _SWITCH.match(lead) or re.match(r"""\\{0,3}["']-""", v[start:start + 6])):   # ["--password","X"]
-            continue
         if sep and (word.lower() != 'auth' or '=' in sep or tail.lower().startswith('orization')):
             start = _SCHEME.match(v, start).end()
         val = _VALUE.match(v, start, start + 512) or _VALUE.match(v, start)   # judged by its start: a long value is not read for each name in it
@@ -98,31 +93,6 @@ def _named(v):
         val = _VALUE.match(v, start)
         out += v[at:start], '[redacted]'
         at = pos = val.end()
-    return ''.join(out) + v[at:] if out else v
-
-
-def _looks(val, strong):
-    """True: val is built like a password (a plain word, a number, an id, a path or a sha is not); strong: its name is also a common word."""
-    val = val.rstrip('.:?!=')
-    lower, upper, digit, sign = (bool(re.search(p, val)) for p in ('[a-z]', '[A-Z]', r'\d', r'[!@#$%^&*]'))
-    if len(val) < 6 or val[0] in '$%-/~' or re.search(r'[/=]|^\d{1,4}(?:[.:-]\d+)+[\w.+:-]*$|\.\w{1,5}$|^[0-9a-f]+$|^[A-Za-z]{1,8}[-_!#]?\d+$', val):
-        return False
-    return lower + upper + digit + sign > 2 if strong else (lower or upper) and (digit or sign)
-
-
-def _plain(v):
-    """A password after a short name (pw, pass) or in a sentence."""
-    out, at, pos = [], 0, 0
-    while m := _PLAIN.search(v, pos):
-        pos, (word, sep, quote, val) = m.end(1), m.groups()
-        lead, end = _LEAD.match(v[max(0, m.start() - 40):m.start()][::-1]).group()[::-1], m.end()
-        if not sep and _SWITCH.match(lead) or lead[-1:].isalnum() and not (lead[-1].islower() and word[0].isupper()) or (word.lower() not in ('pass', 'pw') if sep else lead[:1] != '-' and (lead or word.lower() == 'pass')):
-            continue   # bypass=; a name _named has judged; U21 PASS X
-        if _looks(val, not (lead.startswith('-') or quote and sep or sep == '=')):
-            pos = end = _REST.match(v, end).end()   # a run is read once, a call's too
-            if v[end:end + 1] not in tuple('([{'):   # a call
-                out += v[at:m.start(4)], '[redacted]'
-                at = end
     return ''.join(out) + v[at:] if out else v
 
 
@@ -137,7 +107,7 @@ def _short(v):
         if m.start() < at or not val:
             continue
         if m.group(1):
-            if re.match(r'-[A-Za-z]+u', m.group(1)) and not 0 <= curl < m.start() or re.fullmatch(r'localhost|\d+(?:\.\d+){3}', m.group(3)) and re.fullmatch(r'\d{1,5}(?:/\S*)?', val.group()):   # -su: curl only; host:port
+            if re.match(r'-[A-Za-z]+u', m.group(1)) and not 0 <= curl < m.start():   # -su: curl only
                 continue
             if m.group(3).isdigit() and re.fullmatch(r'\d{1,5}', val.group()) or len(m.group(3)) == 1 and val.group()[0] in '/\\' or val.group().startswith('//') and _URL.fullmatch(m.group(3)):   # uid:gid, D:/x, a url
                 continue
@@ -164,7 +134,7 @@ def _text(v, mail=True):
     v = _rules(_MASKS, v, low, mail)
     for n in _HINTS:
         if n in low:
-            v = _plain(_named(v))
+            v = _named(v)
             break
     return _rules(_LATE, _short(v) if '-p' in v or '-u' in v or 'curl' in low else v, low, mail)
 
@@ -176,14 +146,14 @@ def _key(k):
 
 def _hidden(k, x):
     secret, hint = _key(k)
-    return secret or hint and isinstance(x, str) and not _STATE.fullmatch(x) and _plain(_named(f'{k}={x}')) != f'{k}=' + _plain(_named(x))
+    return secret or hint and isinstance(x, str) and not _STATE.fullmatch(x) and _named(f'{k}={x}') != f'{k}=' + _named(x)
 
 
 def _items(v, each):
     """A list through each; the item after a secret option (['--password', X]) is hidden."""
     env, bare = 'env' in v and 'set' in v, lambda x: x.lstrip('<>|&;) \t\r\n')
     return ['[redacted]' if isinstance(o, str) and isinstance(x, str) and x[:1] != '-' and re.fullmatch(r'--?[\w-]+', o)
-            and (env and re.fullmatch(r'(?i)--?v(?:al?|alue?)?', o) or _plain(_named(f'{o} {bare(x)}')) != f'{o} {_plain(_named(bare(x)))}') else each(x) for o, x in zip([None, *v], v)]
+            and (env and re.fullmatch(r'(?i)--?v(?:al?|alue?)?', o) or _named(f'{o} {bare(x)}') != f'{o} {_named(bare(x))}') else each(x) for o, x in zip([None, *v], v)]
 
 
 # ---- mask, redact: the kit's one mask, for log lines and for kept evidence
