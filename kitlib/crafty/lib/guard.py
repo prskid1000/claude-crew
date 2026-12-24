@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1059 guard state · L1062-1081 entry"""
+Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1071 guard state · L1074-1093 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -668,9 +668,21 @@ class _Guard(_FileRules, _CommandRules):
         return kit > 0
 
     def caller_export(self, cmd, free):
-        """cmd with the caller's transcript in front when it runs a kit entry script, else cmd; an inherited one is overwritten. Not free (a person may be asked): as typed,
-        since only an 'allow' can carry the change and it would skip the prompt."""
-        if not free or 'transcript_path' not in self.in_ or not re.search(r'\b(bossy|crafty|kitbag)\.py\b', cmd):
+        """cmd with the caller's transcript in front when it runs a kit entry script (an inherited one is overwritten), and in Bash with the call's id before all: its shell shows
+        which call a process belongs to (supervise_shells.end_own). Not free (a person may be asked): as typed, since only an 'allow' can carry the change and it would skip the prompt."""
+        cid = _s(self.in_.get('tool_use_id'))
+        if free and cmd and self.tn == 'Bash' and re.fullmatch(r'\w+', cid):
+            out = f': kit-call {cid}; {self.named(cmd)}'
+            if re.search(r'(?i)\bshells\b[^;|&\n]{0,200}-End\b', cmd):   # who asks: the harness says it here, the call itself never
+                from _kit import jsonio, paths
+                from bossy.ctx_hook import transcript_of
+                jsonio.write_atomic(os.path.join(paths.kit_path('cache', create=True), 'end-own', f'{cid}.json'), json.dumps({'transcript': transcript_of(self.in_), 'cmd': out}))
+            return out
+        return self.named(cmd) if free else cmd
+
+    def named(self, cmd):
+        """cmd with the caller's transcript in front when it runs a kit entry script, else cmd."""
+        if 'transcript_path' not in self.in_ or not re.search(r'\b(bossy|crafty|kitbag)\.py\b', cmd):
             return cmd
         from bossy.ctx_hook import transcript_of
         tx, sh = transcript_of(self.in_), self.tn == 'Bash' or _ieq(self.tool, 'Monitor')   # Monitor runs bash
@@ -685,7 +697,7 @@ class _Guard(_FileRules, _CommandRules):
         bypass = _ieq(h.get('permission_mode'), 'by' + 'passPermissions')
         if same and not self.rw_set:   # a rewrite that changes nothing is not one
             if (to := self.caller_export(self.cmd_in, bypass)) != self.cmd_in:
-                raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': 'kit guard: the call names its agent to the kit script',
+                raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': 'kit guard: the call carries its own name',
                                                        'updatedInput': dict(self.ti, command=to), **({'additionalContext': '\n'.join(notes)} if notes else {})}}))
             return
         said = '; '.join(x for x in _uniq(self.rw_why) if x)

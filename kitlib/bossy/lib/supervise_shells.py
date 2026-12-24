@@ -1,11 +1,11 @@
 """Supervise shells: agents' background shells: the Shells table, ORPHAN / STALLED flags, -AutoFix kills (never a shell whose
 agent holds or waits in the land queue), shell owners from transcripts, the shells a leaving agent left behind, and an agent's
-process over supervise.procMaxGB: named to it.
+process over supervise.procMaxGB: named to it; bossy.py shells -End <pid>: an agent ends a script it runs.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-443 shells · L446-579 memory"""
-import datetime, glob, json, os, re
+Sections: L20-443 shells · L446-579 memory · L582-665 end"""
+import contextlib, datetime, glob, json, os, re
 import os.path as osp
 
 from _kit import clock, jsonio, log, params, paths, proc
@@ -20,7 +20,7 @@ from bossy.lib.supervise_resources import (
 # ---- shells: agents' background shells (Shells table, ORPHAN / STALLED, -AutoFix kills)
 def shell_command(cl):
     """Extract the inner command body from an eval or -Command / -c shell invocation, without the guard's caller export: no transcript holds that."""
-    return re.sub(r"""^(?:export |\$env:)KIT_TRANSCRIPT=('"'"'|')[^'"]*\1; """, '', _shell_body(cl))
+    return re.sub(r"""^(?:: kit-call \w+; )?(?:(?:export |\$env:)KIT_TRANSCRIPT=('"'"'|')[^'"]*\1; )?""", '', _shell_body(cl))
 
 
 def _shell_body(cl):
@@ -571,9 +571,95 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
     for (who, sure), rows in of.items():
         more = f"; also over it: pid {', '.join(str(r[0]) for r in rows[1:])}" if rows[1:] else ''
         lines.append(f"MEMORY of {who or 'an agent not known'}: {rows[0][1]}, limit {limit_gb:g} GB (supervise.procMaxGB){more}. "
-                     + ('Its agent ends it now: TaskStop its shell, or kill the pid it started ($!); refused: board msg to the coordinator' if sure else 'Owner not proven or gone: the coordinator checks whose it is, nobody ends it before'))
+                     + (f'Its agent ends it now: TaskStop its shell, or bossy.py shells -End {rows[0][0]}; refused: board msg to the coordinator' if sure else 'Owner not proven or gone: the coordinator checks whose it is, nobody ends it before'))
         for to in dict.fromkeys([who or 'coordinator', 'coordinator']):
             send('supervise', to, lines[-1], 'rule', 'supervise.procMaxGB')
     keep = {k: v for k, v in was.items() if int(k.split('@')[0]) in by_id}
     jsonio.write_atomic(f, json.dumps({**keep, **{f'{b[0]}@{b[3]}': 1 for b in big}}))
     return lines
+
+
+# ---- end: an agent ends a test, build or script of its own; whatever is not certain is refused, no list of forbidden names
+RUNNER = re.compile(r'(?i)^(python[\d.]*|node|bash)(\.exe)?$')
+
+
+def _call_of(p):
+    """(the id of the tool call p runs in, the pid of its agent CLI, that shell's text), read from the live parents: the CLI's own shell shows the id the guard put first; else ('', 0, '')."""
+    row = lambda q: {'name': q.name(), 'cmd': ' '.join(q.cmdline())}  # noqa: E731
+    while up := p.parent():   # psutil: None when the pid is another process by now
+        if agent_cli(row(up)):
+            text = _shell_body(row(p)['cmd'])
+            m = SHELL.match(p.name()) and re.match(r': kit-call (\w+); ', text)
+            return (m[1], up.pid, text) if m else ('', 0, '')
+        p = up
+    return '', 0, ''
+
+
+def _has_call(tx, cid):
+    """True when this transcript records that Bash call: the harness writes it before the call runs."""
+    with contextlib.suppress(OSError), open(tx, 'rb') as fh:
+        for line in fh:
+            if cid.encode() in line and b'"tool_use"' in line:
+                with contextlib.suppress(ValueError, AttributeError, TypeError):
+                    if any(u.get('type') == 'tool_use' and u.get('id') == cid and u.get('name') == 'Bash' for u in json.loads(line)['message']['content']):
+                        return True
+    return False
+
+
+def _own_dirs(tx):
+    """The worktrees and the work folder of the agent whose live board rows are bound to this transcript."""
+    rows = [r for r in _json_files(paths.kit_path('board')) if r.get('status') != 'left' and r.get('agent') and r.get('transcript') and _norm_path(r['transcript']) == _norm_path(tx)]
+    return [_norm_path(d) for r in rows for d in [*(r.get('worktrees') or []), osp.join(paths.kit_path('agents'), r['agent'])]]
+
+
+def _not_own_script(q, dirs, child):
+    """Why this process is no python, node or bash running a file of the agent's own folders, or ''."""
+    if not RUNNER.match(q.name()):
+        return f'{q.name()} is no python, node or bash'
+    if any(c.status == 'LISTEN' for c in q.net_connections('inet')):
+        return 'it is a server'
+    args, cwd = q.cmdline()[1:], q.cwd()
+    if child and '--multiprocessing-fork' in args:   # a worker python itself started for its parent
+        return ''
+    while args and re.match(r'-(X|W|u|B|I|s|E|O+)', args[0]):
+        args = args[2 if args[0] in ('-X', '-W') else 1:]
+    test = args[:1] == ['-m'] and args[1:2] in (['pytest'], ['unittest'])
+    f = _norm_path(cwd if test else osp.join(cwd, args[0])) if args and (test or args[0][:1] != '-') else ''
+    if not f or not (test or osp.isfile(f)) or '/node_modules/' in f or not any(f == d or f.startswith(d + '/') for d in dirs):
+        return 'it runs no test, build or script of your own worktree or work folder'
+    return ''
+
+
+def end_own(pid):
+    """End a test, build or script the calling agent runs, with its children -> '' or why not. All must be certain: who asks (the guard's record of this very call, and the harness has
+    the call in that transcript), whose it is (it runs below the shell of a call in the same transcript), what it is (_not_own_script, its whole tree)."""
+    import psutil
+    ask = 'if it is yours, ask the coordinator to end it (bossy.py board msg)'
+    try:
+        cid, cli, text = _call_of(psutil.Process())
+        f = osp.join(paths.kit_path('cache'), 'end-own', f'{cid}.json')
+        rec = (jsonio.read_json(f, {}) or {}) if cid else {}
+        tx = rec.get('transcript') or ''
+        if not tx or _plain(rec.get('cmd') or '') != _plain(text) or not _has_call(tx, cid):
+            return f'who asks is not certain: send it as a plain Bash call of its own (bossy.py shells -End {pid}), no script or timeout around it; {ask}'
+        os.remove(f)
+        p = psutil.Process(pid)
+        its, its_cli, _ = _call_of(p)
+        if not its or its_cli != cli or not _has_call(tx, its):
+            return f'pid {pid} runs below no call of yours (a background shell: TaskStop it; under timeout the link is cut); {ask}'
+        tree, dirs = [q for q in [p, *p.children(recursive=True)] if q.pid == pid or not re.match(r'(?i)conhost', q.name())], _own_dirs(tx)   # Windows' own console window ends with them
+        for q in tree:
+            if why := 'it is this command itself' if q.pid == os.getpid() else _not_own_script(q, dirs, q.pid != pid):
+                return f'pid {q.pid}: {why}; {ask}'
+        what = p.name()   # its arguments may hold a secret
+    except psutil.NoSuchProcess:
+        return f"no process {pid}, or its tree changed just now (a Windows pid, not Git Bash's $!)"
+    except (psutil.Error, OSError):
+        return f'pid {pid} or its tree cannot be read; {ask}'
+    for q in tree:   # parent first: it starts no new child; psutil refuses a pid that is another process by now
+        with contextlib.suppress(psutil.Error):
+            q.kill()
+    if left := psutil.wait_procs(tree, timeout=5)[1]:
+        return f"pid {', '.join(str(q.pid) for q in left)} still runs after the kill; tell the coordinator (bossy.py board msg)"
+    log.write_log('calls', 'shell-kill', {'pid': pid, 'owner': osp.basename(tx), 'why': 'ended by its own agent (shells -End)', 'what': what})
+    return ''

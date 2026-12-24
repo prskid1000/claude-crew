@@ -492,6 +492,74 @@ def test_a_line_shows_no_arguments(kit_env, monkeypatch, known):
     assert 'expanded' not in line and 'typed' not in line and '(arguments not shown)' in line and ('Its agent ends it' in line) == known
 
 
+class Proc:
+    """A process as psutil shows it; none of these runs."""
+    def __init__(self, pid, up, *cmd, cwd='', status=''):
+        self.pid, self.up, self.kids, self.cmd, self.dir, self.status, self.dead = pid, up, [], list(cmd), cwd, status, False
+        if up:
+            up.kids.append(self)
+    name, cmdline, cwd, parent = lambda s: osp.basename(s.cmd[0]), lambda s: s.cmd, lambda s: s.dir, lambda s: s.up
+    children = lambda s, recursive: [x for k in s.kids for x in (k, *k.children(True))]  # noqa: E731
+    net_connections = lambda s, kind: [__import__('types').SimpleNamespace(status=s.status)]  # noqa: E731
+
+    def kill(self):
+        self.dead = True
+
+
+OWN_FILE, FOREIGN = '{wt}/run.py', '{tmp}/other.py'
+ENDS = [   # what pid 500 is: (its call, its command line, more), its child's; does it end
+    ('own script', ('t2', 'python.exe', '-X', 'utf8', OWN_FILE), None, True),
+    ('own test run with workers', ('t2', 'python.exe', '-u', '-m', 'pytest', '-q'), ('python.exe', '-c', 'spawn_main()', '--multiprocessing-fork'), True),
+    ('own node script and its bash', ('t2', 'node.exe', 'run.py'), ('bash.exe', OWN_FILE), True),
+    ("another agent's call", ('t9', 'python.exe', OWN_FILE), None, False),
+    ('a call the guard did not name', ('', 'python.exe', OWN_FILE), None, False),
+    ("another window's", ('t2@other', 'python.exe', OWN_FILE), None, False),
+    ('its parent link is cut', (None, 'python.exe', OWN_FILE), None, False),
+    ("a file that is not the agent's", ('t2', 'python.exe', FOREIGN), None, False),
+    ('inline code', ('t2', 'python.exe', '-c', 'x'), None, False),
+    ('a loaded module', ('t2', 'node.exe', '--require', 'x', OWN_FILE), None, False),
+    ('a package tool', ('t2', 'node.exe', '{wt}/node_modules/nx/src/daemon/server/start.js'), None, False),
+    ('a server', ('t2', 'python.exe', OWN_FILE, 'LISTEN'), None, False),
+    ('a service below it', ('t2', 'python.exe', OWN_FILE), ('java.exe', '-jar', 'x.jar'), False),
+    ("a file of another's below it", ('t2', 'python.exe', OWN_FILE), ('python.exe', FOREIGN), False),
+    ('an agent CLI below it', ('t2', 'python.exe', OWN_FILE), ('claude.exe', '-p', 'x'), False)]
+
+
+@pytest.mark.parametrize('asks', [True, 'no record', 'not in the transcript', 'another text', 'no name'])
+@pytest.mark.parametrize('it, child, ends', [c[1:] for c in ENDS], ids=[c[0] for c in ENDS])
+def test_an_agent_ends_only_a_script_of_its_own(kit_env, monkeypatch, tmp_path, it, child, ends, asks):
+    import psutil
+    if asks is not True and not ends:
+        pytest.skip('refused already')
+    tx, wt = tmp_path / 'agent-a.jsonl', tmp_path / 'wt'
+    (wt / 'node_modules/nx/src/daemon/server').mkdir(parents=True)
+    for f in (wt / 'run.py', wt / 'node_modules/nx/src/daemon/server/start.js', tmp_path / 'other.py'):
+        f.write_text('', encoding='utf-8')
+    use = lambda i: json.dumps({'message': {'content': [{'type': 'tool_use', 'id': i, 'name': 'Bash', 'input': {}}]}}, separators=(',', ':'))  # noqa: E731
+    tx.write_text('\n'.join([*([] if asks == 'not in the transcript' else [use('t1')]), use('t2'), json.dumps({'message': {'content': 'a "tool_use" of t9'}})]), encoding='utf-8')   # t9 is only named here
+    for d, name, rec in (('board', 'a', {'agent': 'a', 'status': 'working', 'transcript': str(tx), 'worktrees': [str(wt)]}), ('cache', 'end-own/t1', {'transcript': str(tx), 'cmd': ': kit-call t1; bossy.py shells -End 500'})):
+        f = osp.join(sr.paths.kit_path(d, create=True), f'{name}.json')
+        os.makedirs(osp.dirname(f), exist_ok=True)
+        if d == 'board' or asks != 'no record':
+            with open(f, 'w', encoding='utf-8') as fh:
+                json.dump(rec, fh)
+    fill = lambda cmd: [x.format(wt=wt, tmp=tmp_path) for x in cmd]  # noqa: E731
+    shell = lambda pid, cli, cid, cmd: Proc(pid, cli, 'bash.exe', '-c', f"eval '{f': kit-call {cid}; ' if cid else ''}{cmd}' < /dev/null && pwd -P")  # noqa: E731
+    cli, other = Proc(1, None, 'claude.exe'), Proc(2, None, 'claude.exe')
+    me = Proc(os.getpid(), shell(11, cli, '' if asks == 'no name' else 't1', 'bossy.py shells -End 5' if asks == 'another text' else 'bossy.py shells -End 500'), 'python.exe', 'bossy.py')
+    cid, *cmd = it
+    listen = cmd[-1:] == ['LISTEN']
+    p = Proc(500, None if cid is None else shell(12, other if '@' in cid else cli, cid.split('@')[0], 'x'), *fill(cmd[:-1] if listen else cmd), cwd=str(wt), status='LISTEN' if listen else '')
+    kid = [Proc(501, p, *fill(child), cwd=str(wt))] if child else []
+    window = Proc(502, p, 'conhost.exe', '0x4')
+    monkeypatch.setattr(psutil, 'Process', lambda pid=None: me if pid is None else p)
+    monkeypatch.setattr(psutil, 'wait_procs', lambda t, timeout: (t, []))
+    why = shells.end_own(500)
+    done = ends and asks is True
+    assert (not why, [q.dead for q in (p, *kid)], window.dead) == (done, [done] * (1 + len(kid)), False), why
+    assert not done or 'who asks' in shells.end_own(500)   # one record, one end
+
+
 def test_the_agent_mark_is_read_from_the_process(monkeypatch):
     import psutil, types
     envs = {7: {'CLAUDECODE': '1'}, 8: {'PATH': 'x'}, 10: {'MSYSTEM': 'MINGW64', 'PATH': 'x'}, 11: {'MSYSTEM': 'MINGW64', 'HOME': 'x'}}   # 9 has ended; 10: Git Bash's own sort

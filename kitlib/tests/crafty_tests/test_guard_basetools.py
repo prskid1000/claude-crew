@@ -420,8 +420,8 @@ def test_a_kit_call_carries_its_callers_transcript(tmp_path):
     main, own = str(tmp_path / 's1.jsonl'), str(sub / 'agent-x1.jsonl')
     boss, dev = (f'python -X utf8 {paths.KIT_DIR}/kitlib/{x}.py'.replace('\\', '/') for x in ('bossy/bossy', 'crafty/crafty'))
 
-    def ran(cmd, mode='bypassPermissions', tool='Bash', agent='x1'):   # the command that runs; None: as typed
-        g = gd._Guard({'tool_name': tool, 'tool_input': {'command': cmd, 'timeout': 9}, 'cwd': str(tmp_path), 'permission_mode': mode, 'transcript_path': main, 'agent_id': agent})
+    def ran(cmd, mode='bypassPermissions', tool='Bash', agent='x1', **more):   # the command that runs; None: as typed
+        g = gd._Guard({**more, 'tool_name': tool, 'tool_input': {'command': cmd, 'timeout': 9}, 'cwd': str(tmp_path), 'permission_mode': mode, 'transcript_path': main, 'agent_id': agent})
         try:
             g.send_rewrite([])
         except gd._Done as e:
@@ -438,6 +438,14 @@ def test_a_kit_call_carries_its_callers_transcript(tmp_path):
     assert ran(c, tool='Monitor').startswith('export ') and ran(f'# why\n{c}', tool='PowerShell') and ran(f'#requires -Version 7\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(f'# why\nusing namespace System.IO\n{c}', tool='PowerShell') is ran(f'<# a\nb #>\nparam($a)\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'param($a)\n{c}', tool='PowerShell') is None and ran('git status') is None   # ref-ok: the tool's name
+    call = lambda c, **k: ran(c, tool_use_id='toolu_1', **k)  # noqa: E731
+    assert call(c) == f": kit-call toolu_1; {ran(c)}" and call('git status') == ': kit-call toolu_1; git status' and call('git status', tool='PowerShell') is call('git status', mode='default') is None   # ref-ok: the tool's name
+    assert supervise_shells.shell_command(f'bash -c "{call(c)}"') == c and supervise_shells.shell_command('bash -c "' + call('git status') + '"') == 'git status'
+    rec = os.path.join(paths.kit_path('cache'), 'end-own', 'toolu_1.json')
+    assert not os.path.exists(rec)
+    end = call(f'{boss} shells -End 4')
+    with open(rec, encoding='utf-8') as fh:
+        assert json.load(fh) == {'transcript': own, 'cmd': end}   # who asks to end a process
     for x in (c, f'{dev} wt commit -Message x', f'{c}; rm x', f'{boss} deploy merge'):   # a person is asked as before: no answer from the guard
         assert ran(x, 'default') is ran(x, 'plan') is None, x
 
