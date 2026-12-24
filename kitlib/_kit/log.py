@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L28-185 named · L188-209 mask, redact · L212-343 log lines"""
+Sections: L28-184 named · L187-208 mask, redact · L211-342 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -46,8 +46,7 @@ _PATH = re.compile(r'(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]).*|/[a-z][a-z0-9_.-]*
 _KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|login|plain|ntlm|saml|oidc|sspi|cli|gh|\d{3}', re.I)
 _SWITCH = re.compile(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
 _SHORT = re.compile(r'(?<=\s)(?:-p(?!(?:ort|rotocol|rint|arallel)(?:[^\w-]|$))[ \t]*|(-[A-Za-z]{0,5}u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
-_NO_LOGIN = re.compile(r"""(?:^|[\s"'(])(?:git(?:\s+-C\s+\S+)?\s+push|sort)\s""")   # here -u takes no user
-_QUOTED = re.compile(r'"[^"]*"|\'[^\']*\'')
+_NO_LOGIN = re.compile(r"""\s*(?:git(?:\s+-C\s+(?:"[^"]*"|[^\s"']+))?\s+push|sort)(?:\s+(?:"[^"]*"|'[^']*'|[^\s"']+))*\s+""")   # the command itself, no open quote: here -u takes no user
 _SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
 _URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb(?:\+srv)?|git\+(?:ssh|https?)|socks[45]h?|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
@@ -141,7 +140,7 @@ def _short(v):
         if m.start() < at or not val:
             continue
         if m.group(1):
-            if _NO_LOGIN.search(_QUOTED.sub('""', part)) or re.match(r'-[A-Za-z]+u', m.group(1)) and not 0 <= curl < m.start() or re.fullmatch(r'localhost|\d+(?:\.\d+){3}', m.group(3)) and re.fullmatch(r'\d{1,5}(?:/\S*)?', val.group()):   # -su: curl only; host:port
+            if _NO_LOGIN.fullmatch(part) or re.match(r'-[A-Za-z]+u', m.group(1)) and not 0 <= curl < m.start() or re.fullmatch(r'localhost|\d+(?:\.\d+){3}', m.group(3)) and re.fullmatch(r'\d{1,5}(?:/\S*)?', val.group()):   # -su: curl only; host:port
                 continue
             if m.group(3).isdigit() and re.fullmatch(r'\d{1,5}', val.group()) or len(m.group(3)) == 1 and val.group()[0] in '/\\' or val.group().startswith('//') and _URL.fullmatch(m.group(3)):   # uid:gid, D:/x, a url
                 continue
