@@ -116,6 +116,15 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert [r['what'] for r in idle if r['kind'] == 'DEPLOY IDLE'] == ['DEPLOY IDLE: mc -> env-s finished 30 min ago, no deploy record (agent: no live opsy)']
     assert not [r for r in waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-12T10:35:00+05:30')) if r['kind'] == 'DEPLOY IDLE']   # a finish over a day old is an earlier batch's: no nag
     assert [deployed.commit_live('mc', t, 'abc123')[0] for t in ('env-c', 'env-m', 'env-x')] == ['DEPLOYED', 'CANNOT', 'UNKNOWN']   # ci-job: a green deploy job holds it
+    row = {'repo': 'grp/mc', 'd': {'branch': 'main-c'}}
+    with monkeypatch.context() as mp:   # a lost list is not "none"; a refused one or a CI without a job list says as before
+        for verb, down, word in (('ci.jobs', True, 'UNKNOWN'), ('ci.jobs', False, 'NOT-DEPLOYED'), ('ci.runs', True, 'UNKNOWN'), ('ci.runs', False, 'NOT-DEPLOYED')):
+            real = ds.host.invoke
+            mp.setattr(ds.host, 'invoke', lambda v, a, real=real, **k: ds.host._fail('x', down) if v == verb else real(v, a))
+            assert deployed.commit_live('mc', 'env-c', 'abc123')[0] == word, (verb, down)
+            mp.setattr(ds.host, 'invoke', real)
+        mp.setattr(ds.host, 'invoke', lambda v, a, **k: None)
+        assert [deployed.run_deploy_kind({'kind': k, **row['d']}, 'isRunning', row) for k in ('ci-job', 'branch-mr')] == [None, None]
     ds.watch(['env-s'], ['env-s=abc123'], [], 0)   # the same sha again: its finished run kept, no second sample
     assert (kept := jsonio.read_json(f))['items'][0]['status'] == 'success'
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'mc', 'repo': 'mc', 'status': 'success'}]}))   # an old plan's success, no sha

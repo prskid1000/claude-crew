@@ -44,7 +44,7 @@ os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # probes never rewrite the index
 sys.path.insert(0, os.path.join(KIT_DIR, 'kitlib', 'bossy'))
 from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 from _kit.steps import off_under, step_on   # noqa: E402  (kitbag put kitlib on the path)
-from _kit import config as kconfig, docs as kdocs, host as khost, log as klog   # noqa: E402
+from _kit import config as kconfig, docs as kdocs, host as khost, log as klog, net as knet   # noqa: E402
 from _kit import stops   # noqa: E402
 from _kit.paths import glob_rx as _glob_rx   # noqa: E402
 
@@ -92,7 +92,7 @@ def no_report_adapter():
 
 # ---- run: CLI calls and their arguments
 # reads retry transient errors (2 s, 6 s) in one deadline; writes never (a lost reply would duplicate)
-TRANSIENT = re.compile(r'(?i)timed? ?out|connection (reset|refused|closed|aborted)|could not resolve|no such host|unreachable|dial tcp|\bEOF\b|TLS handshake|temporar|\b(429|500|502|503|504)\b|bad gateway|service unavailable|too many requests')
+TRANSIENT = re.compile(knet.TRANSIENT)
 STOP_AT = [0.0]   # auto_merge's deadline
 
 

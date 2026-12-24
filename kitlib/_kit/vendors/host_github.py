@@ -1,7 +1,7 @@
 """github: GitHub / GitHub Enterprise (port of kitlib/_kit/vendors/host_github.py) as git host (gh), CI (Actions, check runs,
 commit statuses) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label, closed = a closed issue).
 Registers git-host/github, ci/github, tracker/github at import (host.vendor, tracker.init load it).
-Sections: L16-49 gh · L52-280 tracker · L283-396 git-host · L399-486 ci
+Sections: L16-49 gh · L52-280 tracker · L283-396 git-host · L399-485 ci
 Usage: import _kit.vendors.host_github (no CLI). Exit codes: none (library)."""
 import html, os, re
 
@@ -372,7 +372,7 @@ def _commit(a, v):
 
 def _compare(a, v):
     c = gh_api(f"repos/{a.get('repo')}/compare/{enc(a.get('from'))}...{enc(a.get('to'))}")
-    return {'diffs': host.files(host.mr_rows(c, 'files'))} if c else None
+    return host.compared(host.files(host.mr_rows(c, 'files')), 300) if c else None   # param-ok: GitHub's own cap
 
 
 adapters.register('git-host', 'github', {
@@ -407,15 +407,13 @@ def _runs(a, v):
 
 
 def _jobs(a, v):
-    p = gh_api(f"repos/{a.get('repo')}/actions/runs/{a.get('id')}/jobs?per_page=100")
     return [host.ci_job(x.get('id'), x.get('name'), _cw(x), x.get('completed_at'), {'failure': 'script', 'timed_out': 'timeout', 'cancelled': 'canceled'}.get(_s(x.get('conclusion')), ''))
-            for x in host.mr_rows(p, 'jobs') if x]
+            for x in _all(f"repos/{a.get('repo')}/actions/runs/{a.get('id')}/jobs", 'jobs')]
 
 
 def _failure(a, v):
     """GitHub's own job conclusion -> reason + its failed step; excerpt = the check-run failure annotations, else the log."""
-    p = gh_api(f"repos/{a.get('repo')}/actions/runs/{a.get('id')}/jobs?filter=latest&per_page=100")
-    j = next((x for x in host.mr_rows(p, 'jobs') if x and _s(x.get('conclusion')) in ('failure', 'timed_out')), None)
+    j = next((x for x in _all(f"repos/{a.get('repo')}/actions/runs/{a.get('id')}/jobs", 'jobs') if _s(x.get('conclusion')) in ('failure', 'timed_out')), None)
     if not j:
         return None
     f = host.ci_failure(a, {'id': j.get('id'), 'name': j.get('name'), 'web_url': j.get('html_url'), 'failure_reason': _s(j.get('conclusion')),
@@ -440,7 +438,7 @@ def _parse_url(a, v):
 
 
 def _all(path, key):
-    """Every row of a commit's list, page by page: green needs them all; a page that failed or is missing: counted as failed."""
+    """Every row of a commit's or a run's list, page by page: green needs them all; a page that failed or is missing: counted as failed."""
     got, p, top, seen = [], None, 0, set()   # top: the most any page announced; seen: a repeated or shifted row counts once
     for pg in range(1, 11):   # param-ok: page bound (1000 rows, GitHub's own check-run limit)
         p = gh_api(f"{path}?per_page=100{f'&page={pg}' if pg > 1 else ''}")
@@ -466,13 +464,14 @@ def _status(a, v):
 
 
 def _config(a, v):
+    from .. import net
     gh_env()
     r = host.cli('gh', f"repos/{a.get('repo')}/contents/.github/workflows?ref={enc(a.get('ref'))}", res=True)
     if r is None:
         return None
     if not r.code:
         return True
-    return False if re.search(r'\b404\b|Not Found', f'{r.out}{r.err}') else None
+    return False if re.search(r'\b404\b|Not Found', net.no_urls(f'{r.out} {r.err}')) else None
 
 
 adapters.register('ci', 'github', {

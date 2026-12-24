@@ -230,6 +230,9 @@ def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, 
     monkeypatch.setattr(dm, 'decision_pin', lambda i: {})
     monkeypatch.setattr(dm, '_branch', lambda c: 7 if (c['src'], c['pin']) == ('origin/main', '') else 1)
     assert dm.deploy_merge(repo='/repo', to='prod', from_='main', decision='d') == 7
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, no_memo=False: None)   # the open deploy MRs not read: never a second branch
+    capsys.readouterr()
+    assert dm.deploy_merge(repo='/repo', to='prod', from_='main', mr=True, decision='d') == 1 and 'open deploy MRs unreadable' in capsys.readouterr().out
 
 
 @pytest.mark.real   # real git: the pick applies or refuses a patch on the deploy tip

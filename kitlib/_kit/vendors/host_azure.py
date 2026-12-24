@@ -1,7 +1,7 @@
 """azure: Azure DevOps Repos git host + Azure Pipelines CI (port of kitlib/_kit/vendors/host_azure.py; gitHostType / ci
 azure): REST 7.1, repo = org/project/repo, env AZURE_DEVOPS_EXT_PAT (basic); auto-complete = merge-when-green.
 Registers git-host/azure, ci/azure at import.
-Sections: L14-174 git-host · L177-257 ci
+Sections: L14-175 git-host · L178-258 ci
 Usage: import _kit.vendors.host_azure (no CLI). Exit codes: none (library)."""
 import json, re
 
@@ -116,8 +116,9 @@ def _compare(a, v):
                           f"&targetVersion={enc(a.get('to'))}&targetVersionType={t(a.get('to'))}")
     if not c:
         return None
-    return {'diffs': [host.diff_file(_s(_g(x, 'item', 'path')).lstrip('/'), _s(x.get('sourceServerItem') or _g(x, 'item', 'path')).lstrip('/'))
-                      for x in host.mr_rows(c, 'changes') if _g(x, 'item', 'gitObjectType') != 'tree']}
+    rows = host.mr_rows(c, 'changes')   # folders count in the page of 100
+    return host.compared([host.diff_file(_s(_g(x, 'item', 'path')).lstrip('/'), _s(x.get('sourceServerItem') or _g(x, 'item', 'path')).lstrip('/'))
+                          for x in rows if _g(x, 'item', 'gitObjectType') != 'tree'], more=len(rows) >= 100)   # param-ok: Azure's default page
 
 
 def _protect(a, v):
@@ -235,7 +236,7 @@ def _status(a, v):
     if b and b.get('id'):
         return host.ci_stat(b['id'], _word(b, 'result', 'status'))
     if a.get('sha'):
-        st = host.ci_roll([host.ci_word(x.get('state')) for x in _list((az(a.get('repo'), f"git/repositories/{{repo}}/commits/{a['sha']}/statuses") or {}).get('value')) if x])
+        st = host.ci_roll([host.ci_word(x.get('state')) for x in host.mr_rows(az(a.get('repo'), f"git/repositories/{{repo}}/commits/{a['sha']}/statuses"), 'value') if x])
         if st:
             return host.ci_stat(None, st)
     return None
@@ -243,7 +244,7 @@ def _status(a, v):
 
 def _config(a, v):
     d = az(a.get('repo'), f"build/definitions?repositoryId={(az(a.get('repo'), 'git/repositories/{repo}') or {}).get('id')}&repositoryType=TfsGit")
-    return None if d is None else bool(d.get('count'))
+    return None if d is None else bool(host.mr_rows(d, 'value'))
 
 
 adapters.register('ci', 'azure', {
