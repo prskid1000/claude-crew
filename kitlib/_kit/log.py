@@ -1,7 +1,7 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L18-134 named · L137-158 mask, redact · L161-292 log lines"""
+Sections: L18-132 named · L135-156 mask, redact · L159-290 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
@@ -37,8 +37,7 @@ _KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|l
 _SWITCH = re.compile(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
 _SHORT = re.compile(r'(?<=\s)(?:-p(?!ort\b|rotocol\b|rint\b|arallel\b)[ \t]*|(-u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
 _SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
-_GROUP = re.compile(r'\b(?:docker|podman)(?:[ -]compose)?\s+(?:run|exec)(?:\s+(?:-[itdP]+(?=\s)|--(?:rm|init|tty|interactive|detach|privileged|read-only)(?=\s)|'
-                    r'(?!-[itdP]+\s|--(?:rm|init|tty|interactive|detach|privileged|read-only)\s)-[\w-]+(?:=\S+|\s+[^\s-]\S*)))*\s+$')   # docker's own -u user:group: only options before it
+_URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
 _LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
 
 
@@ -89,17 +88,16 @@ def _named(v):
 
 def _short(v):
     """mysql -pX, sshpass -p X, curl -u user:X: -p holds a password only for some programs."""
-    out, at, seen, begin, login, spaced = [], 0, 0, 0, False, False
+    out, at, seen, login, spaced = [], 0, 0, False, False
     for m in _SHORT.finditer(v):
         *cut, part = re.split(r'[|;&\n]', v[seen:m.start()])
-        begin = m.start() - len(part) if cut else begin
         login, spaced, seen = bool(_LOGIN.search(part)) or login and not cut, bool(_SPACED.search(part)) or spaced and not cut, m.start()
         q, gap = m.group(2) and not m.group(4) and m.group(2), v[m.end() - 1] in ' \t'
         val = q and re.compile(rf'[^{q}\n]+(?={q})').match(v, m.end()) or _VALUE.match(v, m.end())
         if m.start() < at or not val:
             continue
         if m.group(1):
-            if m.group(3).isdigit() and re.fullmatch(r'\d{1,5}', val.group()) or len(m.group(3)) == 1 and val.group()[0] in '/\\' or val.group().startswith('//') and m.group(3).lower() in ('http', 'https', 'ws', 'wss', 'ftp') or _GROUP.search(v[max(begin, m.start() - 400):m.start()]):   # uid:gid, D:/x, a url
+            if m.group(3).isdigit() and re.fullmatch(r'\d{1,5}', val.group()) or len(m.group(3)) == 1 and val.group()[0] in '/\\' or val.group().startswith('//') and _URL.fullmatch(m.group(3)):   # uid:gid, D:/x, a url
                 continue
         elif not (login and (spaced or not gap or v[m.end()] in '"\'')) or gap and v[m.end()] in '-/\\' or re.fullmatch(r'\d+:\d+(?:/\w+)?', val.group()):
             continue
