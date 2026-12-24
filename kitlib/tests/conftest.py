@@ -76,7 +76,7 @@ def _live_guard(event, args):
             continue
         p = os.fsdecode(p).removeprefix('\\\\?\\')
         write = (args[2] or 0) & (os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_TRUNC) if event == 'open' else \
-            event not in ('os.listdir', 'os.scandir') and (event != '_winapi.CopyFile2' or i == 1)
+            event not in ('os.listdir', 'os.scandir') and (event != '_winapi.CopyFile2' or i == 1) and not (event == 'os.mkdir' and osp.isdir(p))   # makedirs(exist_ok) of a folder there: no write
         f = osp.normcase(osp.abspath(p))
         rel = next((f[len(r):].replace(os.sep, '/') + '/' for r in _LIVE['roots'] if f.startswith(r)), '')
         if rel and not rel.startswith(_LIVE['shared']) and '/__pycache__/' not in rel and (write or rel.startswith(_LIVE['private']) or osp.basename(f).startswith('targets.local.')):

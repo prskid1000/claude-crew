@@ -124,6 +124,7 @@ def test_real_local_files_refused(kit_env, tmp_path, monkeypatch):
     assert not paths.kit_path('tasks', kit=conftest.SRC).startswith(conftest.SRC) and paths.kit_path('tasks').startswith(kit_env)
     logins, conf, src = (str(tmp_path / 'real' / n) for n in ('targets.local.json', 'kit.local.json', 'plain.json'))
     os.makedirs(tmp_path / 'real' / '.state')
+    os.mkdir(tmp_path / 'real' / 'lib')
     for p in (logins, conf, src):
         with open(p, 'w', encoding='utf-8') as fh:
             fh.write('{}')
@@ -131,12 +132,13 @@ def test_real_local_files_refused(kit_env, tmp_path, monkeypatch):
     routes = [lambda: open(logins, encoding='utf-8'), lambda: open(conf, 'a', encoding='utf-8'), lambda: open(os.fsencode(conf), 'ab'),
               lambda: shutil.copy2(src, conf), lambda: shutil.copy2(logins, src), lambda: os.replace(src, conf), lambda: os.link(src, conf + '.local.x'),
               lambda: os.truncate(conf, 0), lambda: os.remove(conf), lambda: open(tmp_path / 'real' / 'stray', 'w'), lambda: os.mkdir(tmp_path / 'real' / 't'),
-              lambda: os.listdir(tmp_path / 'real' / '.state')]
+              lambda: os.listdir(tmp_path / 'real' / '.state'), lambda: os.makedirs(tmp_path / 'real' / '.state', exist_ok=True)]
     for i, route in enumerate(routes):
         with pytest.raises(AssertionError, match='reached the real local file'):
             route()
         assert len(conftest._LIVE['hits']) == i + 1
     conftest._LIVE['hits'].clear()
+    os.makedirs(tmp_path / 'real' / 'lib', exist_ok=True)   # a folder that is there: nothing is written
     with open(conf, encoding='utf-8') as fh:   # reading the machine config stays allowed
         assert fh.read() == '{}'
 
