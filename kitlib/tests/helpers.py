@@ -35,16 +35,17 @@ def runs_again(why):
     return NEVER not in why
 
 
-def real_smokes(files, py_root=osp.dirname(osp.abspath(__file__)), skip=()):
+def real_smokes(files, py_root=osp.dirname(osp.abspath(__file__)), skip=(), own=None):
     """The `smoke` tests (@pytest.mark.smoke, a module pytestmark) of each marker folder a picked file sits in, outside the picked files and skip
-    (a reused area's: green on this tree): a change to an area's code runs its wiring smoke too (owner 2026-12-04) -> {area: [node id]}."""
+    (a reused area's: green on this tree): a change to an area's code runs its wiring smoke too (owner 2026-12-04) -> {area: [node id]}.
+    own: the picked files that run as areas (default: all)."""
     import ast
     out, slow = {}, bool(os.environ.get('KIT_TESTS_SLOW'))
     for m in sorted({f.split('/')[2] for f in files if f.count('/') >= 3}):
         d = osp.join(py_root, m)
         for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
             rel = f'kitlib/tests/{m}/{f}'
-            if not (f.startswith('test_') and f.endswith('.py')) or rel in files or rel in skip:
+            if not (f.startswith('test_') and f.endswith('.py')) or rel in (files if own is None else own) or rel in skip:
                 continue
             with open(osp.join(d, f), encoding='utf-8') as fh:
                 tree = ast.parse(fh.read())
