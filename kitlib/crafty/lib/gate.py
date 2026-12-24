@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite, a quoted part cmd.exe would run) · 3 no start in time or a STOP.
-Sections: L20-83 kinds · L86-219 helpers · L222-507 run
+Sections: L20-83 kinds · L86-220 helpers · L223-508 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -149,13 +149,13 @@ def top_users(snap):
 
 
 # text bash and cmd.exe read alike, an allow list (reviews walked nine quoting forms past a list of what to refuse); _WORDS: shell words and || .. && cmd.exe reads its own way
-_ALIKE = re.compile(r"""(?:[^'"`\\#$^;\n]|;(?=\s|$)|"(?:[^"`\\$\n]|\\(?!["`$])|\$(?![({\[]))*"|'[^'";&|<>^\n]*'|\\\\|\\(?![\\'"`;&|<>#$\n])|\$(?!['"({\[])|(?<=[^\s;&|()<>])#)*""")
-_WORDS = re.compile(r"""(?:^|[;&|(])\s*(?:(?:!|time|coproc)\s+(?:-p\s+)?)*(?::|(?:\{|\[\[|do|then|else|case|while|until|function|set(?=\s+[-+]))(?=\s)|cd\s+["']?(?:/(?!d\s)|~|-|\$)|\(\(|[^\s;&|()<>]+\s*\(\s*\))|\|\|[^;]*&&|[<>]\(""")
+_ALIKE = re.compile(r"""(?:[^'"`\\#$^;\n]|;(?=\s|$)|"(?:[^"`\\$\n]|\\(?!["`$])|\$(?![\w@*#!$({\[-]))*"|'[^'";&|<>^\n]*'|\\\\|\\(?![\\'"`;&|<>#$\n])|\$(?!['"\w@*#!$({\[-])|(?<=[^\s;&|()<>])#)*""")
+_WORDS = re.compile(r"""(?:^|[;&|(])\s*(?::|(?:!|coproc|time(?!\s+/)|\{|\[\[|do|then|else|case|while|until|function|export|unset|exec|eval|source|\.|trap|command|builtin|set(?=\s+[-+])|mkdir(?=\s+-))(?=\s)|[A-Za-z_]\w*\+?=|cd\s*(?=[;&|)]|$)|(?:cd|pushd)\s+(?:'|"?(?:/(?!d\s)|~|-))|\(\(|[^\s;&|()<>]+\s*\(\s*\))|\|\|[^;]*&&|[<>]\(|[<>]\s*(?:'|"?[/~])""")
 
 
 def cmd_escapes(c):
     """The rest of a command from where cmd.exe may read it other than the caller's shell, so quoted text could run on this machine; '' = alike, or nothing there to split it."""
-    if not ('\n' in c or c.count('"') % 2 or re.search('[;&|<>]', c)):
+    if not ('\n' in c or c.count('"') % 2 or re.search('[;&|<>^]', c)):
         return ''
     if rest := c[_ALIKE.match(c).end():]:
         return rest
@@ -164,7 +164,8 @@ def cmd_escapes(c):
 
 
 def cmd_separators(c):
-    """ConvertTo-CmdSeparators: cmd.exe has no ';' -> ' & ' outside quotes."""
+    """ConvertTo-CmdSeparators: cmd.exe has no ';' -> ' & ' outside quotes; its cd changes the drive only with /d."""
+    c = re.sub(r"""\"[^"]*"|'[^']*'|((?:^|[;&|(])\s*cd\s+)(?="?[A-Za-z]:)""", lambda m: m[1] + '/d ' if m[1] else m[0], c)
     out, in_q, i = [], False, 0
     while i < len(c):
         ch = c[i]
@@ -251,7 +252,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
             return 2
         semi = cmd_separators(cmd)
         if semi != cmd:
-            _say(f"[gate] cmd.exe has no ';': running {cut_line(semi)}")
+            _say(f"[gate] for cmd.exe: running {cut_line(semi)}")
             cmd = semi
     cmd = rewrite_cmd(cmd)
 
