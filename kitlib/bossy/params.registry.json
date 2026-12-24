@@ -152,6 +152,7 @@
   "supervise.hostUserHours": "config tier=behaviour fixed=onesided default=24 unit=h",
   "supervise.finishedMinutes": "config tier=behaviour fixed=onesided default=30 unit=min",
   "supervise.historySweeps": "config tier=behaviour fixed=target default=12 unit=sweeps",
+  "supervise.procMaxGB": "config tier=behaviour fixed=target default=4 unit=GB",
   "supervise.topProcPct": "config tier=behaviour fixed=target default=10 unit=%",
   "supervise.hotCpuPct": "config tier=behaviour fixed=target default=80 unit=%",
   "supervise.hotCpuSec": "config tier=behaviour fixed=target default=300 unit=s",

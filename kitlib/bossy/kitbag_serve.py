@@ -16,13 +16,14 @@ page), the token check (a POST body is the page's signed edits doc: kitbag_setti
 (@route; kit-admin.md "Dashboard"; /api/live and the /events stream: each section file's version, no section
 value computed here), a watcher thread (folder change events: section files -> /events, code -> restart, Runs sources ->
 collector), the collector (a thread, one run at a time: the kit's sweep, bossy.py supervise -Collect, every dashboard.collectSec,
-page open or not; the Runs section while a page is open). No request log; files in <runtime>/cache: its state dash-server.json {pid,
+page open or not; the Runs section while a page is open), a memory thread (every 10 s: an agent's process over
+supervise.procMaxGB is named to it and the coordinator). No request log; files in <runtime>/cache: its state dash-server.json {pid,
 port, started, key} (key: stop only), its lock file (once), dash-server.err (a failed start; supervise_resources.py start_dash_server
-reads it) and dash-sweep.err (a failed sweep's stderr tail).
+reads it), dash-sweep.err (a failed sweep's stderr tail) and dash-mem.err (the memory thread's last fault).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L28-103 core · L106-237 routes · L240-417 events · L420-680 lifecycle
+Sections: L29-104 core · L107-238 routes · L241-439 events · L442-703 lifecycle
 """
-import json, os, secrets, subprocess, sys, threading, time
+import contextlib, json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
 
 # ---- core: the access check, the request handler, the route table
@@ -409,6 +410,27 @@ def watcher(srv, cap=60.0):   # flow: runs for the server's life (owner 2026-12-
         dw.close()
 
 
+def mem_watch(srv, every=10.0):   # flow: runs for the server's life (owner 2026-12-03: always up); srv.done ends it
+    """The memory thread: a process over supervise.procMaxGB (0 = off) goes to supervise_shells.name_big, up to three tries. The sweep is
+    too slow for it: a script took 43 GB at 123 MB/s (2026-12-24). A pass with none over it costs one system call."""
+    from _kit.os_ import private_rows
+    tries, err = {}, ''
+    while not getattr(srv, 'done', False):   # flow: runs for the server's life; srv.done ends it
+        try:
+            limit = float(kit_param('supervise.procMaxGB') or 0)
+            big = [r for r in private_rows() if limit and r[2] > limit * 2 ** 30 and tries.get((r[0], r[3]), 0) < 3]
+            if big:
+                tries.update({(r[0], r[3]): tries.get((r[0], r[3]), 0) + 1 for r in big})
+                from bossy.lib.supervise_shells import name_big
+                name_big(big, limit)
+                tries.update({(r[0], r[3]): 3 for r in big})
+        except Exception as e:   # a failed pass never ends the thread
+            if err != (err := f'{type(e).__name__}: {e}'):   # a fault that stays is written once
+                with contextlib.suppress(OSError), open(osp.join(kit_path('cache', create=True), 'dash-mem.err'), 'w', encoding='utf-8') as fh:
+                    fh.write(f'{kit_stamp()} {err}\n')
+        time.sleep(every)
+
+
 @route('POST', '/stop')
 def _stop(req, path, body):
     if not secrets.compare_digest(req.headers.get('X-Kit-Key', ''), req.server.key):
@@ -533,6 +555,7 @@ def serve(srv, state=True, collect=None, tick=60.0):
     threading.Thread(target=watcher, args=(srv, tick), daemon=True).start()
     if state if collect is None else collect:
         threading.Thread(target=collector, args=(srv,), daemon=True).start()
+        threading.Thread(target=mem_watch, args=(srv,), daemon=True).start()
     try:
         srv.serve_forever(poll_interval=0.5)
     finally:

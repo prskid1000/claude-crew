@@ -425,6 +425,7 @@
   "supervise.ownerRecheckHours": "Gap before unanswered owner ACT (decision, deploy ask) wakes coordinator again; higher = fewer repeats",
   "supervise.osTimerTickMinutes": "Gap between OS-task runs of tick.py (idle: stop dashboard server; live: start it if down or late); higher = fewer wake-ups",
   "supervise.ramCleanupPct": "RAM use at or above which auto-fix sweep runs kit cleanup; higher = cleans later",
+  "supervise.procMaxGB": "An agent's process with more private memory is named to it and the coordinator within about 10 s (never node, java, a database, WSL; lint's biggest process: 0.6 GB); higher = later line; 0 = off",
   "supervise.shellStuckMinutes": "Background shell with no CPU, IO or output this long is flagged stalled; higher = fewer flags",
   "supervise.statsDays": "Days of history in dashboard stats, charts and recent settings changes; higher = longer view",
   "supervise.stuckMinutes": "Agent or workflow with no progress this long is STUCK (also lock-wait cap); higher = fewer flags",
