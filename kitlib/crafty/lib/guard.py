@@ -675,10 +675,10 @@ class _Guard(_FileRules, _CommandRules):
         h = self.in_
         said = '; '.join(x for x in _uniq(self.rw_why) if x)
         why = said if same else f"kit guard rewrote your command{f' ({said})' if said else ''}; it ran as: {self.rw_cmd}"   # whole in the log and a person's prompt
-        note = said   # none: the cut reports itself
-        if said and not same:   # a cut and the unbuffered variable are named in the reason
+        note = re.sub(r'(?:; )?PYTHONUNBUFFERED=1 set: [^()]*\(script-fault timeout-silent\)', '', said).removeprefix('; ')   # the unbuffered variable asks nothing of the agent; none: the cut reports itself
+        if note and not same:   # a cut is named in the reason
             part = changed_part(self.cmd_in, self.rw_cmd)
-            note = 'kit guard: ' + said.replace('kit guard: ', '') + ('' if re.search(r'\| head -c |PYTHONUNBUFFERED=1 ', part) else f'; ran as: {part}')
+            note = 'kit guard: ' + note.replace('kit guard: ', '') + ('' if re.search(r'\| head -c |PYTHONUNBUFFERED=1 ', part) else f'; ran as: {part}')
         if h.get('session_id'):
             write_log('guard', 'rewrite', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'tool': self.tool, 'why': why,
                                            'cmd': re.sub(r'[\r\n\t]+', ' // ', self.cmd_in)})

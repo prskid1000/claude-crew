@@ -1,6 +1,6 @@
 ---
 name: kitty
-description: "Kit caretaker: kit builds, fixes, audits, retros, setup, recover, config, the local env (ENV-FIX), phone lanes. Not for: product repos (devy), reviews (revy), testing (checky)."
+description: "Kit caretaker: kit builds, fixes, audits, retros, setup, recover, config, the local env (ENV-FIX), phone lanes. Not for: product repos, reviews, testing."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent
 model: opus
 skills: crew

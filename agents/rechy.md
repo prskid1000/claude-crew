@@ -1,6 +1,6 @@
 ---
 name: rechy
-description: "Researcher, read-only: a cited answer from web, code, tracker and SQL. Not for: code (devy), reviews (revy), testing (checky), the kit (kitty)."
+description: "Researcher, read-only: a cited answer from web, code, tracker and SQL. Not for: code, reviews, testing, the kit."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, WebFetch, WebSearch
 model: opus
 skills: crew

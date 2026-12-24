@@ -157,7 +157,7 @@ def _live(row):
 
 # ---- join
 def area_overlap(typ, run, area, live):
-    """Kitties run in parallel on disjoint kit areas (-Area: files / folders): a WATCH per live kitty of another run naming the same path or a parent."""
+    """Kitties run in parallel on disjoint kit areas (-Area: files / folders): a WATCH on the live kitties of another run naming the same path or a parent, in one line."""
     def parts(s):
         return {p.strip('/').removesuffix('/**').removesuffix('/*').lower() for p in re.split(r'[\s,]+', str(s or '').replace('\\', '/')) if p.strip('/')}
     mine = parts(area)
@@ -166,8 +166,8 @@ def area_overlap(typ, run, area, live):
         hit = sorted(m for m in mine for o in parts(e.get('area')) if e.get('type') == 'kitty' and str(e.get('run') or '') != run
                      and (m == o or m.startswith(o + '/') or o.startswith(m + '/')))
         if hit:
-            out.append(f"WATCH area overlap with {e.get('agent')} ({', '.join(hit)}): bossy.py board msg -To {e.get('agent')} -Text '<files>' to split the files before editing")
-    return out
+            out.append(f"{e.get('agent')} ({', '.join(hit)})")
+    return [f"WATCH area overlap with {' · '.join(out)}: bossy.py board msg -To <agent> -Text '<files>' to split the files before editing"] if out else []
 
 
 def _continue(hos, tok):

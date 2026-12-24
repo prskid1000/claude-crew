@@ -262,8 +262,8 @@ def check_script_faults(a, verb=None):
                                                                          if q[0] == '"' and re.search(r'\\\\\\\\', q)]:
                     halved.append(sw)
         if [h for h in halved if '\\\\' in h]:
-            return (r"""kit guard: the Bash tool turns \\ into \ before bash runs (in heredoc bodies, '...', outside quotes, \\\\ in "..."; a written '\\n' """
-                    r"""arrives as '\n': SyntaxError: unterminated string literal). Write the program or file with the Write tool (""" + fix +
+            return (r"""kit guard: the Bash tool turns \\ into \ before bash runs (heredoc bodies, '...', outside quotes, \\\\ in "..."). """
+                    r"""Write the program or file with the Write tool (""" + fix +
                     ' x.py) and run it (script-fault py-shell-source).')
         if ansi_cr(body):
             return (r"""kit guard: a $'\r' inside $(...) loses its CR in Git Bash, two in one "..." fail (eval: unexpected EOF while looking for a """

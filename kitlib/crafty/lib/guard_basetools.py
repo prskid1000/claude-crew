@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-468 base tools · L471-791 small reads · L794-1235 check"""
+Sections: L17-55 edits · L58-468 base tools · L471-791 small reads · L794-1244 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -407,7 +407,7 @@ def big_git_hint(pre, gv):
         return why, (f"{_dir_call().split(' dir ')[0]} diff -Repo {shlex.quote(c[1] or '.')}{f' -Base {m[1]}' if m[1] else ''} -Head {m[2]}"
                      f"{f' -Path {shlex.quote(paths[0])}' if paths else ''} (lists its parts), then the same with -Part <n>")
     return (why,
-            f'{pre} {sub} --stat{r}, then {pre} {sub}{"".join(f" {x}" for x in revs)} -- <one file>')
+            f'{pre} {sub} --stat{r}, then without --stat for one file of it')
 
 
 _KIT_RX = re.compile(r'(^|[\\/])(skills|kitlib|workflows|tests)[\\/]([\w.-]+[\\/])*[\w.-]+\.(ps1|py|mjs)$', re.I)
@@ -1043,7 +1043,7 @@ def check_base_tools(a, verb=None):
                             or [x for x in files if _CODE_EXT.search(x)])
                        and re.match(r'^(\\b)?((class|interface|enum|def|function|func|fun|struct)\s+)?[A-Za-z_]\w{2,}(\\b|\\?\()?$', first_arg, re.I) and first_arg)
             lsp_use = f"{base_tool('LSP')} goToDefinition / findReferences"
-            lsp_eg = 'LSP operation goToDefinition filePath <file> line <n> character <n>'
+            lsp_eg = 'filePath <file> line <n> character <n>'
             if re.match(r'^(find|get-childitem|gci|dir|ls)$', lf) and re.search(
                     r'-exec(dir)?\s+(e|f)?grep\b|\|\s*(xargs\s+(-\S+\s+)*)?(e|f)?grep\b|\|\s*(Select-String|sls)\b', st_data, re.I):
                 # the exact call, its own pattern and folder (tidy-19: 122 repeats of a <regex> <dir> example); a bare | grep filters names
@@ -1145,12 +1145,12 @@ def check_base_tools(a, verb=None):
         hit['cap'], hit['more'], hit['grp'] = *(hit.get('last') or (None, '')), False   # the plan's own cuts still apply
         say('bigdiff', 'a git diff / show before another statement prints in full', 'one diff per call', f'<the diff> | sed -n 1,{git_cap()}p')
     if hit.get('cap'):
-        shown = f'first {hit["n"]} lines (up to {git_cap_chars()} chars) shown'
+        shown = f'first {hit["n"]} lines / {git_cap_chars()} chars shown'
         if hit['more']:
             notes.append(f'kit guard: {shown}; {hit["more"]}')
-        else:   # one line: the reason, the cut, the narrower call
-            at, (what, eg) = hit['wide']
-            notes[at] = f'kit guard: {what}: {shown}; the rest: {eg} (base-tool bigdiff)'
+        else:   # one line: the cut, the narrower call
+            at, (_, eg) = hit['wide']
+            notes[at] = f'kit guard: {shown}; the rest: {eg} (base-tool bigdiff)'
     if plan and not hit.get('grp'):   # grp: the whole call is capped already
         base_ = out = re.sub(r'[\s;]+$', '', raw)
         for at, n, told in reversed(plan):
@@ -1163,10 +1163,19 @@ def check_base_tools(a, verb=None):
     if bypass and not bg and not hit.get('cap'):
         hit['cap'] = _filed_cut(raw, hook)
     if hit.get('cap') or new:
-        return {'rewrite': hit.get('cap'), 'set': new, 'why': '\n'.join(notes)}
+        return {'rewrite': hit.get('cap'), 'set': new, 'why': _told_once(notes)}
     if notes:
-        return {'note': '\n'.join(notes)}
+        return {'note': _told_once(notes)}
     return None
+
+
+def _told_once(notes):
+    """The notes of one call: each line once, one narrower-diff hint; a note that says what was cut always stays."""
+    out, hint = [], 'use the narrower call first'
+    for n in notes:
+        if n not in out and not (hint in n and any(hint in o for o in out)):
+            out.append(n)
+    return '\n'.join(out)
 
 
 def _told_cut(n):

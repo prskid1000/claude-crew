@@ -1282,7 +1282,7 @@ def reach_lint(k, bad, g):
         if (n['kind'] in ('history', 'other', 'config') and n['local']) or (osp.basename(f).startswith('.') and not f.startswith('.githooks/')):
             continue   # git / harness dotfiles: not via the router
         if n['reach'] == 'none' and n['kind'] != 'history':
-            bad('REACH-NONE', f, 'unreached: nothing in the kit leads here')
+            bad('REACH-NONE', f, 'unreached: nothing in the kit leads here: name it on the route CLAUDE.md -> ROUTER.md -> skill / workflow / agent -> its Files index, or delete it')
         elif n['reach'] == 'mention-only' and n['kind'] != 'history':
             bad('REACH-MENTION', f, 'reached only through a mention: list it in a Files index or the router')
 
@@ -1327,7 +1327,7 @@ def caps_lint(k, bad, counted):
          '(kit-admin.md "Hard rules")')
     if len(plumbing) > cap_p:
         bad('PLUMBING-CAP', 'kit', f'{len(plumbing)} plumbing files (cap {cap_p}: LICENSE, .gitignore, .gitattributes, .githooks/*, '
-         f'.github/*, settings.json): {", ".join(plumbing)}')
+         f'.github/*, settings.json): {", ".join(plumbing)}: merge or drop one')
 
 
 def budget_lint(k, bad, counted):

@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-181 model · L184-448 select · L451-706 hook · L709-1036 write · L1039-1170 tidy · L1173-1184 moved"""
+Sections: L16-181 model · L184-448 select · L451-710 hook · L713-1040 write · L1043-1174 tidy · L1177-1188 moved"""
 import hashlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -459,7 +459,11 @@ def hook_line(n):
     return f"- [{n['id']}] " + ('[new] ' if n['status'] == 'new' else '') + one + (' +' if one != bd else '')
 
 
-HEAD = '(binding; + = more: kitbag.py note show <id>):\n'
+def _told(title, got):
+    """The hook text of the picked notes; how to open a shortened one only when there is one."""
+    lines = [e['line'] for e in got]
+    more = '; + = more: kitbag.py note show <id>' if any(x.endswith('+') for x in lines) else ''
+    return f'NOTES {title} (binding{more}):\n' + '\n'.join(lines)
 
 
 def globs(n):
@@ -622,7 +626,7 @@ def inject_path(file, who, agent_type='', kit=None, session_cap=SESSION_CAP):
     if not got:
         return ''
     _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit)
-    return f'NOTES for {osp.basename(p)} {HEAD}' + '\n'.join(e['line'] for e in got)
+    return _told(f'for {osp.basename(p)}', got)
 
 
 def inject_cue(text, who, agent_type='', kit=None, task=False, call=''):
@@ -647,7 +651,7 @@ def inject_cue(text, who, agent_type='', kit=None, task=False, call=''):
     if not got:
         return '', False
     _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit, call, raw)
-    return f"NOTES for this {'task' if task else 'command'} {HEAD}" + '\n'.join(e['line'] for e in got), any(e['id'] in hard for e in got)
+    return _told(f"for this {'task' if task else 'command'}", got), any(e['id'] in hard for e in got)
 
 
 def task_due(who, kit=None):
@@ -676,7 +680,7 @@ def inject_live(who, agent_type='', kit=None):
     if not got:
         return ''
     _show(who, [(e['id'], 'live') for e in got], kit)
-    return f'NOTES saved since you started {HEAD}' + '\n'.join(e['line'] for e in got)
+    return _told('saved since you started', got)
 
 
 def reset_seen(who, kit=None):

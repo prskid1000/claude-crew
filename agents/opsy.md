@@ -1,6 +1,6 @@
 ---
 name: opsy
-description: "Deploy pilot: one deploy end to end on a person's word or a rule; rollbacks, secret moves. Not for: starting a deploy on its own, code (devy), testing (checky), watching production (watchy)."
+description: "Deploy pilot: one deploy end to end on a person's word or a rule; rollbacks, secret moves. Not for: starting a deploy on its own, code, testing, watching production."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch
 model: sonnet
 skills: crew

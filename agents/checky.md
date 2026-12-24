@@ -1,6 +1,6 @@
 ---
 name: checky
-description: "Tester with evidence: tasks, screens, endpoints, regressions, smokes, repros, data checks, local load, claims. Not for: fixing (devy), code review (revy), production."
+description: "Tester with evidence: tasks, screens, endpoints, regressions, smokes, repros, data checks, local load, claims. Not for: fixing, code review, production."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit
 model: sonnet
 skills: crew

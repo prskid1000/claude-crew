@@ -1,6 +1,6 @@
 ---
 name: watchy
-description: "On-call watcher of deployed envs: errors and logs grouped into signatures, one [Bug] per new issue. Not for: fixing (devy), deploys (opsy), testing (checky)."
+description: "On-call watcher of deployed envs: errors and logs grouped into signatures, one [Bug] per new issue. Not for: fixing, deploys, testing."
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch
 model: sonnet
 skills: crew
