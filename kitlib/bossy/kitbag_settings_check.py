@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # the verb and lint_hook live in kitbag_settings.py; this part finds the problems
 Exit codes: none of its own (kitbag_settings.py cmd_settings).
-Sections: L9-14 names · L17-143 audit · L146-270 features · L273-343 naming · L346-501 noread
+Sections: L9-14 names · L17-144 audit · L147-271 features · L274-344 naming · L347-502 noread
 """
 from fnmatch import fnmatchcase
 
@@ -50,7 +50,8 @@ def reader_code(kit):
 def landed_since(kit, key):
     """Main gained a code line naming the key's last word after this branch began: the shared org layer is ahead of an older branch."""
     rc, o, _ = git(kit, 'diff', 'HEAD...origin/main', '--', '*.py', '*.js', ':!kitlib/tests')
-    return rc == 0 and bool(re.search(r'''^\+.*['".]''' + re.escape(key.rsplit('.', 1)[-1]) + r'\b', o, re.M))
+    n = lambda sign: len(re.findall(rf'''^{sign}.*['".]{re.escape(key.rsplit('.', 1)[-1])}\b''', o, re.M))
+    return rc == 0 and n(r'\+') > n('-')   # an edited line is no gain
 
 
 def unknown_key(key, kit=None, names=None, code=None):

@@ -162,7 +162,7 @@ def selftest():
     expect('spec setup --help: that verb\'s usage and exit 0, no install', hrc2 == 0 and 'spec setup' in hp2.getvalue() and 'spec write' not in hp2.getvalue())
     expect('spec template bug: every section names the JSON key spec write takes', all(f'key: {f}' in spec_template(['bug']) for f, *_ in spec_sections('bug')))
     sg, sv = globals(), {}
-    for n_, f_ in (('spec_rec',lambda k: {'data': {'rules': [{'id': 'S1', 'text': 'one'}, {'id': 'S2', 'text': 'two'}, {'id': 'S3', 'status': 'removed'}]}}),
+    for n_, f_ in (('spec_rec', lambda k: {'data': {'rules': [{'id': 'S1', 'text': 'one'}, {'id': 'S2', 'text': 'two'}, {'id': 'S3', 'status': 'removed'}]}}),
                    ('spec_wanted', lambda k: (['S1'] if k == 'T1' else ['S1', 'S2'] if k == 'T3' else ['S2'], {})), ('spec_decision_gaps', lambda k: []), ('state_read', lambda f: {}), ('task_file', lambda k: k)):
         sv[n_], sg[n_] = sg.get(n_), f_
     try:

@@ -89,7 +89,7 @@ def test_set_misspelt_org_key_read_on_main(tmp_path, monkeypatch, kitbag):
     write_tree(tmp_path, {'a.py': "x = cfg.get('droppedKey')\n"})
     save_git_repo(tmp_path, 'base')
     git(tmp_path, 'checkout', '-q', '-b', 'land')
-    write_tree(tmp_path, {'b.py': "y = cfg.get('landedKey')\n"})
+    write_tree(tmp_path, {'a.py': "x = cfg.get('droppedKey', 0)\n", 'b.py': "y = cfg.get('landedKey')\n"})   # main edits the dropped key's line too
     git(tmp_path, 'add', '-A')
     git(tmp_path, 'commit', '-q', '-m', 'land')
     git(tmp_path, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
