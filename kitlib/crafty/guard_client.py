@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-134 crash · L137-220 plain · L223-290 warm · L293-428 context · L431-580 idle
+Sections: L25-134 crash · L137-244 plain · L247-314 warm · L317-452 context · L455-604 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -184,6 +184,30 @@ def start_server():
         proc.spawn_hidden(_guard_cmd(True), **kw)
 
 
+def _run_capped(cmd, data, timeout):
+    """subprocess.run for the cold guard; past the server's memory limit it is ended too (an exit code that blocks the call)."""
+    import subprocess
+    import threading
+    p, over = subprocess.Popen(cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE), []
+
+    def cap():
+        import guard_server as gs
+        end = time.time() + timeout
+        while p.poll() is None and time.time() < end:
+            if gs.used_mb(p.pid) > gs.LIMIT_MB:
+                over.append(f'ended past {gs.LIMIT_MB} MB')
+                p.kill()
+            time.sleep(0.2)
+    threading.Thread(target=cap, daemon=True).start()
+    try:
+        out, err = p.communicate(data, timeout=timeout)
+    except subprocess.TimeoutExpired:
+        p.kill()
+        p.communicate()
+        raise
+    return subprocess.CompletedProcess(cmd, 1 if over else p.returncode, out, over[0].encode() if over else err)
+
+
 def plain(start):
     """Execute the cold-start `crafty.py guard` fallback path (optionally starting the warm server first)."""
     import subprocess
@@ -201,7 +225,7 @@ def plain(start):
     p0 = time.time()
     slow, r, err = False, None, None
     try:
-        r = subprocess.run(_guard_cmd(False), input=INPUT.encode('utf-8'), capture_output=True, timeout=ms / 1000)
+        r = _run_capped(_guard_cmd(False), INPUT.encode('utf-8'), ms / 1000)
     except subprocess.TimeoutExpired:
         slow = True
     except OSError as e:

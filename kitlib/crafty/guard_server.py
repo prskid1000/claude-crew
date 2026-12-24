@@ -11,13 +11,13 @@ Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is t
 limit was passed.
 
 Sections: L25-30 address · L33-45 _changed · L48-55 _guard · L58-60 noload_ms · L63-68 _noload_mark · L71-93 _call ·
-  L96-103 _used_mb · L106-177 main"""
+  L96-103 used_mb · L106-181 main"""
 import contextlib, faulthandler, io, json, os, sys, threading, time
 import os.path as osp
 
 SKILLS = osp.dirname(osp.dirname(osp.abspath(__file__)))
 LIMIT_S = 30   # one call: settings.json's hook timeout, no caller waits longer
-LIMIT_MB = 500   # the process: about 40 in use
+LIMIT_MB = 500   # a guard process, warm or cold: about 40 in use; a poll (a burst can pass it; a call that holds the GIL here: LIMIT_S; no psutil: no limit)
 if __name__ == '__main__':   # an importer's sys.path stays whole (a test's kitlib/crafty entry)
     sys.path[0] = SKILLS   # replace the script dir: skills/crafty first would load crafty.py as package `crafty`
 
@@ -93,11 +93,11 @@ def _call(cli, fn, req):
         os.environ.update(env0)
 
 
-def _used_mb():
-    """This process's own memory; 0: not known (no psutil)."""
+def used_mb(pid=None):
+    """The process's (none: this one's) own memory; 0: not known (gone, no psutil)."""
     try:
         import psutil
-        m = psutil.Process().memory_info()
+        m = psutil.Process(pid).memory_info()
         return getattr(m, 'private', m.rss) >> 20
     except Exception:
         return 0
@@ -138,10 +138,14 @@ def main(argv):
         return 1
     last = [time.monotonic()]
 
+    me = threading.current_thread()
+
     def watchdog():
         while time.monotonic() - last[0] < idle * 60:
             time.sleep(1)   # param-ok: local poll step
-            if _used_mb() > LIMIT_MB:
+            if not me.is_alive():   # main() returned in a process that lives on (a test)
+                return
+            if used_mb() > LIMIT_MB:
                 os._exit(1)
         os._exit(0)
     threading.Thread(target=watchdog, daemon=True).start()

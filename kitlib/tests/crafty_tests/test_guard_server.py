@@ -82,7 +82,7 @@ role, name, limit_s = sys.argv[1:4]
 def judge(text):
     cmd = json.loads(text)['tool_input']['command']
     if 'loop' in cmd:
-        re.fullmatch('(a+)+b', 'a' * 30)   # holds the GIL; minutes, not for ever
+        re.fullmatch('(a+)+b', 'a' * 30)   # holds the GIL; longer than any wait here, not for ever
     if 'fill' in cmd:
         kept = []
         while len(kept) < 3000:   # 600 MB at most, whatever the server does
@@ -99,7 +99,8 @@ elif role == 'server':
     s.LIMIT_S, s.LIMIT_MB = float(limit_s), 200
     sys.exit(s.main(['-Pipe', name]))
 else:
-    import guard_client as c
+    import guard_client as c, guard_server as s
+    s.LIMIT_MB = 200   # the cold guard's
     c.NAME, c._guard_cmd = name, lambda server: [sys.executable, '-X', 'utf8', __file__, 'server' if server else 'plain', name, limit_s]
     c.guard_log = lambda stream='guard': __file__ + f'.{stream}.jsonl'   # a third timeout of one input in the kit's log reads as a crash
     c.main()
@@ -135,13 +136,16 @@ def test_an_endless_call_ends_the_server_and_every_caller_is_answered(kit_env, t
                 return pid
             time.sleep(0.2)
         raise AssertionError('no warm server')
-    first = warm()
     try:
+        first = warm()
+        if kind == 'loop':   # a finished call leaves no timer armed
+            time.sleep(limit_s + 0.5)
+            assert said(call('echo a')) == ['server', first]
         bad = call(f'echo {kind}')
         time.sleep(0.3)
         waiting = [call('echo b') for _ in range(4)]
         assert all(said(p)[0] in ('server', 'plain') for p in waiting)
-        assert bad.wait() == 2 and 'timed out' in bad.stderr.read()   # still refused
+        assert bad.wait() == 2 and ('timed out' if kind == 'loop' else 'ended past 200 MB') in bad.stderr.read()   # still refused, by the cold guard
         assert warm() != first
     finally:   # the server is detached: one that outlives its limit ends here, by pid
         for p in psutil.process_iter(['cmdline']):
