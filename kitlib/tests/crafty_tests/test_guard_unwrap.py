@@ -213,6 +213,9 @@ def test_a_name_in_a_for_list_opens_no_file(monkeypatch):
         assert opens(f'for f in {c}; do b/X.md; done') and opens(f'for f in {c}{do}; b/X.md'), c
     for c in (f'for f in a $(b/X.md){do}', '# ; for f in a \\\nb/X.md\ndo', 'for f in a \\\\\nb/X.md\ndo',   # each runs b/X.md
               "while cat <<'E\\'\nfor f in a \\\nE\\\nb/X.md\ndo break; done", "while cat <<'E'\nfor f in a \\\nE\ndo b/X.md; break; done\ncat <<'E'\nx\nE",
-              'for f in $(while : #) a \\\nb/X.md\ndo break; done); do echo $f; done', 'for f in $(case x in x) b/X.md\ndo-x;; esac); do echo $f; done'):
+              'for f in $(while : #) a \\\nb/X.md\ndo break; done); do echo $f; done', 'for f in $(case x in x) b/X.md\ndo-x;; esac); do echo $f; done',
+              'for f in $(case x in x) while $(:) b/X.md\ndo break; done;; esac); do echo $f; done', "while cat <\\\n<'E\\'\nfor f in a \\\nE\\\nb/X.md\ndo break; done"):
+        assert opens(c), c
+    for c in ('for f in a \\\nb/X.md\ndo-x', 'echo x | pwsh -c -; for f in a \\\nb/X.md\ndo :; done'):   # no plain list: read word by word   ref-ok: guard input
         assert opens(c), c
     assert opens(f'x.py; for f in a \\\n b/x.py{do}') == f'python -X utf8 x.py; for f in a \\\n b/x.py{do}'   # the list stays as typed
