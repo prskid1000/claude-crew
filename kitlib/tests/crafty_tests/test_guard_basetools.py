@@ -34,8 +34,11 @@ def test_poll_loops_and_long_commands_name_the_background_one_shot(monkeypatch, 
         assert sub(c) == sub(c, timeout=120000) == {'timeout': 600000} and sub(c, timeout=600000) in ({}, {'timeout': 600000}), c   # its turn stays open; past it the command goes on in the background
         assert sub(c, run_in_background=True) == {} and sub(c, timeout=20000) == {}, c   # its own choice stays
         assert sub(c, 'default') is None and sub(c, 'default', timeout=600000) == {}, c   # no rewrite there: the deny names the call
-    for c in ('./gradlew build', 'make x', 'sleep 300', 'timeout 300 make x', "bash -c 'until test -f x; do sleep 5; done'", 'python kit_tests.py --area x; sleep 300'):
+    for c in ('./gradlew build', 'python kit_tests.py --area x; ./gradlew build', 'python kit_tests.py --area x; timeout 500 make x', 'make x', 'sleep 300', 'timeout 300 make x', "bash -c 'until test -f x; do sleep 5; done'", 'python kit_tests.py --area x; sleep 300'):
         assert sub(c, 'default', timeout=600000) is None, c   # every other wait keeps its cap
+    deny = lambda c: gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': {}, 'cwd': str(tmp_path), 'agent_id': 'a1'}})
+    for c in ('until bossy.py land status | grep -q x; do sleep 20; done', 'sleep 300'):
+        assert 'in the foreground, timeout 600000' in deny(c), c   # the hint names the wait this rule allows
     monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)   # a workflow step: foreground slices of the verb
     assert not bt("timeout 90 bash -c 'until grep -q EXIT= o.txt; do sleep 2; done'") and not bt('python kit_tests.py --area x')
 

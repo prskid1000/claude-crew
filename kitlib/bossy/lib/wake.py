@@ -9,8 +9,8 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun).
 
-Sections: L21-110 wait · L113-169 stop-wait"""
-import glob, json, os, re, sys, time
+Sections: L21-112 wait · L115-171 stop-wait"""
+import contextlib, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
@@ -43,9 +43,8 @@ def _unread(me):
     from _kit.leases import msg_key
     from bossy.lib.supervise_report import inbox_file
     f, shown = inbox_file(me), set()
-    if osp.exists(pf := osp.splitext(f)[0] + '.pushed'):
-        with open(pf, encoding='utf-8') as fh:
-            shown = set(fh.read().splitlines())
+    with contextlib.suppress(OSError), open(osp.splitext(f)[0] + '.pushed', encoding='utf-8') as fh:   # board inbox or join may drop it any time
+        shown = set(fh.read().splitlines())
     return {msg_key(m) for m in jsonio.read_jsonl(f) if not m.get('read')} - shown
 
 
@@ -103,10 +102,13 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
                 out.append(ln)
         return out
     wait_change(ready, [d], max_minutes * 60, min(grace_sec, 10), backstop=min(grace_sec, 10), names=False)
+    print('\n'.join(out or [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait']), flush=True)   # shown before the state drops it: a kill repeats a line, never loses one
     held = [r for r in pending if r.get('quiet')]
+    new = _unread(me) if held else ()
+    for r in held:
+        if r.get('key') in new:
+            print(_line(r, me, []), flush=True)
     jsonio.write_atomic(cf, jsonio.compact({'offsets': offs, 'pending': [r for r in pending if r not in held]}))
-    late = [_line(r, me, []) for r in held if r.get('key') in _unread(me)]
-    print('\n'.join((out or [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait']) + late))
     return 0 if out else 4
 
 

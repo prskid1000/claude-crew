@@ -102,7 +102,7 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
     assert board.rows()[0]['worktrees'][-1] == os.getcwd()   # stored whole
 
 
-def test_what_rings_and_when(kit_env, tmp_path, capsys):   # board msg -Kind progress waits for the next ring; another agent's row is relayed after 90 s
+def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board msg -Kind progress waits for the next ring; another agent's row is relayed after 90 s
     import json, os, time
     from _kit import wake as wk
     from bossy.lib import board, wake
@@ -120,6 +120,11 @@ def test_what_rings_and_when(kit_env, tmp_path, capsys):   # board msg -Kind pro
     assert ring() == (4, said('progress')) and ring() == (4, [])   # alone it ends no wait; one that ends with no event shows it, once
     say('progress')
     assert len(srp.read_inbox_new('coordinator')) == 1 and ring() == (4, [])   # read in the inbox: not shown again
+    say('progress', 'red')   # killed while it looks up the progress: the ring is out already, and the next wait shows both
+    with monkeypatch.context() as mp, pytest.raises(KeyboardInterrupt):
+        mp.setattr(wake, '_unread', lambda me: (_ for _ in ()).throw(KeyboardInterrupt()))
+        wake.wake(max_minutes=0)
+    assert capsys.readouterr().out.splitlines() == said('red') and ring() == (0, said('red', 'progress'))
     idle = tmp_path / 'agent-a0123456789abc.jsonl'
     idle.write_text('')
     os.utime(idle, (time.time() - 600,) * 2)
