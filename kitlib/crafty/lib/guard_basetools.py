@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-476 base tools · L479-799 small reads · L802-1266 check"""
+Sections: L17-55 edits · L58-476 base tools · L479-804 small reads · L807-1271 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -478,14 +478,14 @@ def agent_writes(agent_type):
 
 # ---- small reads: a call made only of the forms below runs, its long reads cut; anything else keeps every deny (owner 2026-12-23: 1,768 denied calls in 24 h)
 # an allow list, never a deny list: two reviews (revy-2383, revy-2387) walked 20 inputs past a list of what to refuse
-_TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|;|\||\n)|(?P<red>2>&1|2> ?/dev/null|> ?)|(?P<w>(?:[\w./:@%+=,*?!^-]|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^"\\$`\n])*")+))''')
+_TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|;|\||\n)|(?P<red>2>&1|2> ?/dev/null|> ?)|(?P<w>(?:[\w./:@%+=,*?!^-]|(?<=[\w^])~|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^"\\$`\n]|\$(?="))*")+))''')
 _COUNT = re.compile(r'-(?:n ?)?(\d+)|--lines=(\d+)')
 _VAR = re.compile(r'''(?:^|(?<=[;\n]))[ \t]*([A-Z][A-Z0-9]?|WT|DIR|OUT|LOG|KIT|ROOT|REPO)=(["']?)([\w./:-]+)\2[ \t]*(?=;|\n|&&)''')
 _KIT_VERBS = {'kitbag.py': 'note|cost|lint|budget|flow|paths|prose|shape|sections|naming|parity|state', 'bossy.py': 'board|audit|usage|decide|learn',
               'crafty.py': 'dir|checkpoint|config|prior|pipes|check|tracker', 'devtools.py': 'spec|brief'}
 
 # read-only git verbs: what each of their arguments may be
-_GIT_READS = {**dict.fromkeys(('log', 'status', 'show', 'diff', 'rev-parse', 'ls-files', 'merge-base', 'ls-tree', 'rev-list', 'show-ref'), r'(?s:.*)'),
+_GIT_READS = {**dict.fromkeys(('log', 'status', 'show', 'diff', 'rev-parse', 'ls-files', 'merge-base', 'ls-tree', 'rev-list', 'show-ref', 'range-diff'), r'(?s:.*)'),
               'grep': r'-[nioEFPwcHhlLsv]+|-[ABC]\d+|--cached|--|(?!-)(?s:.*)', 'blame': r'-[wsl]+|-L[\d,+]*|--|(?!-).*', 'check-ignore': r'-[vqn]+|--|(?!-).*',
               'branch': r'--show-current|-[arv]+|--list', 'worktree': r'list|--porcelain', 'tag': r'-l|--list'}
 
@@ -503,7 +503,7 @@ def _tokens(raw):
     """[[stage, ...], start, end, next operator] per statement; a stage: [(value, quoted, redirect)]."""
     names = {}
     for m in _VAR.finditer(raw):   # NAME=<literal>, once each; its uses are read as the value
-        _need(m.group(1) not in names and not re.search(r'\w', _VAR.sub('', raw[:m.start()])))   # before any command: nothing can skip it
+        _need(m.group(1) not in names and not re.search(r'\w', _VAR.sub('', re.sub(r'^\s*cd [\w./:-]+ *[;\n]', '', raw[:m.start()]))))   # before any command (a first cd is none): nothing can skip it
         names[m.group(1)] = m.group(3)
     text, back, i = [], [], 0   # text: raw with the variables' values; back: each char's offset in raw
     for m in re.finditer(r'\$(\w+)|\$\{(\w+)\}', raw):
@@ -560,7 +560,7 @@ def _opts(words, flags, valued=''):
     return opts, rest
 
 
-_GREP = r'-[nioEFwcHhlsv]+|-[ABCm]\d+|--color=never'
+_GREP = r'-[nioEFwcHhlsvI]+|-[ABCm]\d+|--color=never'
 _HEAD = r'-\d+|-n\d+|-c\d+|-q|--lines=\d+|--bytes=\d+'
 
 
@@ -587,6 +587,9 @@ def _filter(words):
         return c <= git_cap_chars() if c is not None else (_count(opts) or 10) <= git_cap()
     if leaf in ('grep', 'egrep', 'fgrep'):
         _need(len(_opts(args, _GREP, 'ABCm')[1]) == 1)
+    elif leaf == 'sed':   # line numbers only: a sed script can write files and run programs
+        _need(len(args) == 2 and args[0][0] == '-n' and (m := re.fullmatch(r'(\d+)(?:,(\d+))?p', args[1][0])))
+        return int(m.group(2) or m.group(1)) - int(m.group(1)) < git_cap()
     elif leaf == 'wc':
         _need(not _opts(args, r'-[lcw]+')[1])
         return True
@@ -670,7 +673,7 @@ def _grep_size(args, cwd, made, seen):
     import fnmatch
     inc = [x[10:] for x, _, _ in args if x.startswith('--include=')]
     _need(all(re.fullmatch(r'[\w.*?-]+', g) for g in inc))
-    opts, rest = _opts([a for a in args if not a[0].startswith('--include=')], _GREP + r'|-[nioEFwcHhlsv]*r[nioEFwcHhlsv]*', 'ABCm')
+    opts, rest = _opts([a for a in args if not a[0].startswith('--include=')], _GREP + r'|-[nioEFwcHhlsvI]*r[nioEFwcHhlsvI]*', 'ABCm')
     deep = any(re.fullmatch(r'-[a-zA-Z]*r[a-zA-Z]*', x) for x in opts)
     _need(rest and not _globs(rest[0]) and (len(rest) > 1 or deep))   # an expanded pattern names files
     files, stores = [], secret_paths()
@@ -727,7 +730,7 @@ def _kit_call(words, cwd, made):
     f = drive_path(vals[i])
     f = os.path.abspath(f if is_rooted(f) else os.path.join(cwd, f)).replace('\\', '/')
     verbs = _KIT_VERBS.get(f.rsplit('/', 1)[-1])
-    _need(verbs and re.search(r'/kitlib/(bossy|crafty)/\w+\.py$', f) and os.path.isfile(f) and re.fullmatch(verbs, vals[i + 1]))
+    _need(verbs and re.search(r'/kitlib/(bossy|crafty)/\w+\.py$', f) and os.path.isfile(f) and (re.fullmatch(verbs, vals[i + 1]) or vals[i + 1:i + 3] in (['wt', 'status'], ['land', 'status'])))
     _need(not re.search(r'(?i)kit_tests|deploy|--fix|--write|-Cmd\b|--delete|\bprune\b', ' '.join(vals[i + 2:])))
     for k, (x, _, red) in enumerate(words):
         if red == '>':
@@ -740,9 +743,10 @@ def _kit_call(words, cwd, made):
 def read_plan(raw, cwd):
     """[(offset, lines, tail)]: where the call's long reads are cut (tail: a cut that tells itself what it hid), [] when it runs as typed; None: not made of the known forms only, so every deny stays."""
     try:
-        cuts, made, shown, moved, seen = [], set(), 0, False, [0]
+        cuts, made, shown, moved, seen, prev = [], set(), 0, False, [0], ''
         _need(len(raw) <= 4000)
         for stages, _, end, nxt in _tokens(raw):
+            ran, prev = prev, nxt
             head, args = stages[0][0][0], stages[0][1:]
             for st in stages[1:]:
                 _need(not any(red == '>' for _, _, red in st))
@@ -751,8 +755,9 @@ def read_plan(raw, cwd):
             bound = any([_filter(st) for st in stages[1:]])
             plain = [w for w in args if not w[2]]
             if head == 'cd':
-                _need(len(stages) == 1 and len(args) == 1 and not moved and not re.search(r'[*?]|^-', args[0][0]))
+                _need(len(stages) == 1 and len(args) == 1 and not re.search(r'[*?]|^-', args[0][0]))
                 to = drive_path(args[0][0])
+                _need(not moved or ran != '&&' and is_rooted(to))   # no command before it can skip it
                 cwd = os.path.abspath(to if is_rooted(to) else os.path.join(cwd, to))
                 _need(os.path.isdir(cwd))
                 continue
@@ -767,11 +772,11 @@ def read_plan(raw, cwd):
                 continue
             _need(not any(red == '>' for _, _, red in args) and not stages[0][0][1])
             if head in ('echo', 'pwd', 'date'):
-                _need(head == 'echo' or not args)
+                _need(head == 'echo' or not args or head == 'date' and len(args) == 1 and args[0][0][0] == '+')
                 continue
             if head == 'git':
                 i = 2 if plain[:1] and plain[0][0] == '-C' else 0
-                _need(len(plain) > i and plain[i][0] in _GIT_READS and all(re.fullmatch(_GIT_READS[plain[i][0]], x) for x, _, _ in plain[i + 1:]) and not any(re.match(r'--(o|e|t)|-O', x) for x, _, _ in plain))
+                _need(len(plain) > i and plain[i][0] in _GIT_READS and all(re.fullmatch(_GIT_READS[plain[i][0]], x) for x, _, _ in plain[i + 1:]) and not any(re.match(r'--(o(?!neline$)|e|t)|-O', x) for x, _, _ in plain))
                 if plain[i][0] == 'grep' and not bound and nxt != '&&' and not any(re.fullmatch(r'-[a-zA-Z]*[clL][a-zA-Z]*', x) for x, q, _ in plain[i + 1:] if not q):
                     cuts.append((end, _int('guard.grepMaxLines') or 60, True))
                 continue
