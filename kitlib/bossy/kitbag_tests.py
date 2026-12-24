@@ -15,9 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-841 policy ·
-  L843-888 lint TEST-REAL (owner 2026-12-04) · L890-908 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L910-1040 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-848 policy ·
+  L850-895 lint TEST-REAL (owner 2026-12-04) · L897-915 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L917-1047 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, bisect, contextlib, datetime, hashlib, itertools, json, os, re, statistics, sys
 import os.path as osp
@@ -673,6 +673,8 @@ def policy(project='kit', kit=None):
     return {'on': p.get('on') in (True, 'on', 'true'), 'coverage': [x for x in (p.get('coverage') or []) if x in ADAPTERS['test-coverage']],
             'results': str(p.get('results') or ''), 'gapTargetPct': float(p.get('gapTargetPct') or 0)}
 
+MAP_V = 2   # 1: a wide run lost every hit of kitlib code loaded over kitlib/tests/.. (pytest.ini)
+
 def map_path(project='kit', kit=None):
     return osp.join(osp.dirname(store_path(kit)), f'coverage-{re.sub(r"[^\w.-]", "-", project)}.json')
 
@@ -712,7 +714,8 @@ def build_map(raw, project='kit', tree='', kit=None, known=None):
                 tests[i] = {units.setdefault(x, len(units)) for x in kept}
                 names[i], area[i] = (old.get('names') or {}).get(i, ''), (old.get('area') or {}).get(i, '')
     known = known if known is not None else known_units(kit)
-    out = {'v': 1, 'at': kit_stamp(), 'tree': tree[:12], 'project': project, 'units': sorted(units, key=units.get),
+    late = _late(old) - ran if isinstance(old, dict) else set()
+    out = {'v': MAP_V, 'late': sorted(late & set(area.values())), 'at': kit_stamp(), 'tree': tree[:12], 'project': project, 'units': sorted(units, key=units.get),
            'known': len(known | set(units)), 'tests': {i: sorted(v) for i, v in tests.items()}, 'names': names, 'area': area}
     if project == 'kit':   # the counts the dashboard shows (proposals need the flow graph: once here, not per sweep)
         pr = proposals(kit, out, known=known)
@@ -722,14 +725,18 @@ def build_map(raw, project='kit', tree='', kit=None, known=None):
 
 _MAP = {}
 
+def _late(m):
+    """The areas a map holds from before MAP_V, not run since: their hits count, their misses prove nothing."""
+    return set(m.get('late') or ()) if m.get('v') == MAP_V else set((m.get('area') or {}).values())
+
 def load_map(project='kit', kit=None):
-    """The coverage map + {unit: {test ids}} (None: off or never built)."""
+    """The coverage map + {unit: {test ids}} (None: off or never built); late: _late."""
     kit = kit or KIT_DIR
     key = (osp.normcase(kit), project)
     if key not in _MAP:
         m = load_json(map_path(project, kit))[0] if policy(project, kit)['on'] else None
         if isinstance(m, dict) and m.get('units'):
-            m['by'] = {}
+            m['by'], m['late'] = {}, _late(m)
             for i, us in (m.get('tests') or {}).items():
                 for u in us:
                     m['by'].setdefault(m['units'][u], set()).add(i)

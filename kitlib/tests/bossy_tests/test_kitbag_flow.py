@@ -1,6 +1,8 @@
 """kitbag flow (bossy/kitbag_flow.py, kitbag_impact.py): the impact pick (edited lines of a moved file, the shared prelude, hub names),
 pure renames, the linked model's issue codes, impact(), the split plugins' re-exports.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-flow. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os.path as osp
+
 import pytest
 
 from conftest import SRC
@@ -79,6 +81,26 @@ def test_a_changed_file_brings_its_own_areas_on_every_path(monkeypatch, kitbag):
     assert areas == ['p'] and line.endswith(': p') and fl.WHY_ACT.match(line) and not any('NO OWN AREA' in w for w in pick(own, ['p'])[1])
 
 
+def test_a_shared_file_picks_every_area_that_loads_it(monkeypatch, kitbag):
+    """More areas load it than kitTests.maxAreas: they were left out, and a fault in run_exe or write_log (planted 2026-12-24) kept its pick green."""
+    im, tests = kitbag.plugin('impact'), kitbag.plugin('tests')
+    monkeypatch.setattr(im, 'pointer_edit', lambda *a: None), monkeypatch.setattr(im, 'hunk_lines', lambda *a: [])
+    texts = {f: im.read(osp.join(SRC, f)) for f in tests.kit_files(SRC) if f.startswith(('kitlib/_kit/', 'kitlib/tests/'))}
+    for f, red in (('kitlib/_kit/proc.py', {'tracker', 'clock-fmt-locks', 'host', 'work'}), ('kitlib/_kit/log.py', {'deploys'})):
+        got = im.pick_areas(SRC, {'nodes': [], 'files': [{'id': f}], 'edges': []}, texts, f, 'HEAD', {'areas': []}, stable=set())[0]
+        assert red <= set(got) and len(im.own_areas(texts, f)) > int(im.kit_param('kitTests.maxAreas')), (f, red - set(got))
+
+
+def test_an_older_coverage_map_adds_areas_and_leaves_out_none(monkeypatch, kitbag):
+    im, f = kitbag.plugin('impact'), 'kitlib/crafty/lib/zed.py'
+    monkeypatch.setattr(im, 'pointer_edit', lambda *a: None)
+    monkeypatch.setattr(im, 'cover_pick', lambda *a: (['ran'], ['x: coverage']))
+    pick = lambda: im.pick_areas(SRC, {'nodes': [], 'files': [{'id': f}], 'edges': []}, {f: '', 'kitlib/tests/core/test_other.py': ''}, f, 'HEAD', {'areas': ['graph']}, stable=set())[0]
+    for late, want in ((set(), ['ran']), ({'removed'}, ['ran']), ({'other'}, ['graph', 'ran'])):   # one area not run since is enough
+        monkeypatch.setattr(im, 'load_map', lambda *a, late=late: {'late': late})
+        assert pick() == want
+
+
 def test_a_new_test_file_picks_the_area_list_check_too(kitbag):
     """Only kit-tests-runner sees an area no set lists: a new one landed green and turned main red (2026-12-24)."""
     fl, runner = kitbag.plugin('impact'), 'kitlib/tests/runner/test_kit_tests_runner.py'
@@ -101,6 +123,9 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     for units, want in (({f + '#f': 1}, ['near', 'new', 'r1']), ({f + '#h': 1}, ['near', 'new', 'r1', 'r2'])):   # new: never captured; a part the map lacks: any part
         monkeypatch.setattr(fl, 'changed_units', lambda *a, u=units: u)
         assert reach(f) == want
+    m['late'] = {'far'}   # its row is from an older map that lost hits: no proof it never ran the file
+    assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']
+    del m['late']
     assert reach('kitlib/_kit/vendors/v.py') == reach('kitlib/crafty/other.json') == ['far', 'near', 'new']   # the map never saw the file
     texts = {**texts, 'kitlib/tests/core/test_far.py': '@pytest.mark.real\n'}   # it may start a child process, which the map does not trace
     assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']
