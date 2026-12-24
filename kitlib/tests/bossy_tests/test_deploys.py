@@ -528,10 +528,12 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     code['head'] = False
     monkeypatch.setattr(dm.util, 'git', lambda *a, **k: NS(out='(cherry picked from commit five5)', err='', code=0) if a[0] == 'log' else NS(out='pick1', err='', code=0) if a[0] == 'rev-list' else git(*a, **k))
     assert 'carries it' in dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, '/r', 'pick1', 'p', picks=True)
-    # real git, svc!5 has no commit in what ships, only its change: (live, svc!5, what ships: what each adds to the base's files; why it waits, '' = it goes)
+    # real git (_moved_in, _side, _shape_in): svc!5 has no commit in what ships, only its change: (live, svc!5, what ships: what each adds to the base's files; why it waits, '' = it goes)
     w = str(tmp_path / 'w')
     repo_git(tmp_path, 'init', '-q', '-b', 'main', 'w')
-    base, code = ''.join(f'item{i}\n' for i in range(20)), 'def total(xs):\n    return sum(xs) * rate_five\n\n\ndef tax(x):\n    return x * vat_five\n'
+    for k in ('grep.lineNumber', 'diff.noprefix'):   # a person's own git config changes no verdict
+        repo_git(w, 'config', k, 'true')
+    base, code = ''.join(f'item{i}\n' for i in range(20)) + 'item5\n', 'def total(xs):\n    return sum(xs) * rate_five\n\n\ndef tax(x):\n    return x * vat_five\n'
     fives, many = 'five_a\nfive_b\n', ''.join(f'row_{x}\n' for x in 'abcdefghijkl')
 
     def tree(files, parent=()):
@@ -539,8 +541,9 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
             if f != '.git':
                 os.remove(osp.join(w, f))
         for f, text in {'l': base, **files}.items():
-            with open(osp.join(w, f), 'w', encoding='utf-8', newline='\n') as fh:
-                fh.write(text)
+            if text:
+                with open(osp.join(w, f), 'w', encoding='utf-8', newline='\n') as fh:
+                    fh.write(text)
         repo_git(w, 'add', '-A')
         return repo_git(w, 'commit-tree', repo_git(w, 'write-tree').stdout.strip(), *parent, '-m', 'x').stdout.strip()
     start = tree({})
@@ -550,10 +553,13 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
             ('folded into another file', {}, {'five': code}, {'l': base + code}, '4 of its 4 lines'),
             ('moved in the file', {}, {'l': base + fives}, {'l': fives + base}, '2 of its 2 lines'),
             ('half of it back', {}, {'l': base + fives}, {'l': base + 'five_b\n'}, '1 of its 2 lines'),
+            ('its binary file', {}, {'pic': 'a\0b'}, {'pic': 'a\0b', 'six': 'six\n'}, 'has its file pic'),
             ('its file, edited', {}, {'five': fives}, {'five': 'other\n'}, 'adds its file five'),
             ('one of its files back', {'fa': 'fa\n'}, {'fa': 'fa\n', 'fb': 'fb\n'}, {'fa': 'fa\n', 'fb': 'fb\n'}, 'adds its file fb'),
             ('it only takes a line out', {}, {'l': base.replace('item5\n', '')}, {'l': base.replace('item5\n', '').replace('item9', 'nine')}, 'takes out its line "item5"'),
+            ('it takes a line out of a file not live yet', {'l': ''}, {'l': base.replace('item5\n', '')}, {'l': base.replace('item5\n', '').replace('item9', 'nine')}, 'takes out its line "item5"'),
             ('more shared lines than looked up', {'old': many}, {'l': base + many}, {'l': many + base, 'old': many}, '12 lines shared, more than the 3 looked up'),
+            ('live, the other copy goes too', {'l': base.replace('item5\n', '', 1)}, {'l': base.replace('item5\n', '', 1)}, {'l': base.replace('item5\n', '')}, ''),
             ('live, moved since', {'l': base + fives}, {'l': base + fives}, {'l': fives + base}, ''),
             ('boilerplate both put in one file', {}, {'l': base + 'import json\nreturn None\nfive\n'}, {'l': 'import json\nreturn None\n' + base}, ''),
             ('one common line, another file', {}, {'five': 'five\nlog.debug(x)\n'}, {'six': 'six\nlog.debug(x)\n'}, ''),
@@ -568,6 +574,15 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
             monkeypatch.setattr(dm.khost, 'invoke', lambda *a, says=says, **k: says)
             why = dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, w, head, 'p')
             assert (want in why) if want else not why, (shape, says, why)
+    four = tree({'four': many}, ('-p', start))   # svc!5 on top of svc!4: what ships has svc!4 alone (squashed), or both
+    five = tree({'four': many, 'five': code}, ('-p', four))
+    landed = tree({'four': many}, ('-p', start, '-m', 'svc!4 squashed'))
+    repo_git(w, 'update-ref', 'refs/remotes/origin/p', start)
+    for says in ({'state': 'opened', 'sha': five, 'diff_refs': {'base_sha': start}}, {'state': 'merged', 'sha': five, 'merge_commit_sha': five, 'commits': 3}, {'state': 'merged', 'merge_commit_sha': five}):   # the last two: a squash whose start the host does not say
+        monkeypatch.setattr(dm.khost, 'invoke', lambda *a, says=says, **k: says)
+        for head, want in ((landed, ''), (tree({'four': many, 'tax': code}, ('-p', landed)), '4 of its 4 lines')):
+            why = dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, w, head, 'p')
+            assert (want in why) if want else not why, (says, head, why)
     for ships, want in ((fives, '2 of its 4 lines'), ('five_a\n', '')):   # what is live is not known: half of it, no less
         monkeypatch.setattr(dm.khost, 'invoke', lambda *a, five=tree({'l': base + fives + 'five_c\nfive_d\n'}, ('-p', start)), **k: {'state': 'opened', 'sha': five})
         why = dm.carries_left_out(did, 'svc-prod', {'name': 'svc'}, w, tree({'l': ships + base}, ('-p', start)))

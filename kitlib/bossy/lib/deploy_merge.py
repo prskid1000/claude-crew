@@ -6,10 +6,10 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-501 helpers · L504-803 merge · L806-933 mr · L936-1036 pick · L1039-1085 resume"""
+Sections: L19-538 helpers · L541-840 merge · L843-970 mr · L973-1073 pick · L1076-1122 resume"""
 import collections, glob, itertools, os.path as osp, re, time
 
-from _kit import cli, config, host as khost, jsonio, log, markdown, paths, stops
+from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
 from bossy.lib import util
 
 # detailed_merge_status while the host still computes mergeability (GitLab, GitHub 'unknown', Azure 'queued' / 'notSet')
@@ -125,10 +125,11 @@ _ANYONES = re.compile(r'^(?:import|from|using|use|package|include|#\s*include)\b
 _LOCK = re.compile(r'[.-]lock(\.\w+)?"?$|\bgo\.sum$|\bnpm-shrinkwrap\.json$', re.I)   # written by a package tool
 
 
-def _side(git, a, b):
-    """What a..b changes: ({file: its hunks, each the lines put in}, {file: line -> how many more go than come}, the files it adds, {(binary file, blob)}); no line that is anybody's."""
+def _side(diff, only=None):
+    """What a diff changes: ({file: its hunks, each the lines put in}, {file: line -> how many more go than come}, the files it adds, {(binary file, blob)}); no line that is
+    anybody's. only: the lines asked for, any other is a None between them."""
     puts, net, new, blobs, f, body = {}, {}, set(), {}, '', False
-    for x in git('diff', '--raw', '-p', '-U0', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color', '--submodule=short', '--ignore-submodules=none', a, b).split('\n'):
+    for x in diff.split('\n'):
         if x[:1] == ':' and not body and '\t' in x:
             (_, _, was, now, how), name = x.split('\t')[0].split(), x.split('\t')[1]
             if now.strip('0') and now != was and not now.startswith('e69de29bb2d1'):   # not an empty file, a mode
@@ -142,8 +143,14 @@ def _side(git, a, b):
         elif x.startswith('@@'):
             body = True
             puts.setdefault(f, []).append([])
-        elif body and x[:1] in ('+', '-') and _ANYONES.sub('', x[1:].strip()):
+        elif body and x[:1] in ('+', '-'):
             t = x[1:].strip()
+            if only is not None and t not in only:
+                if x[0] == '+' and puts[f][-1] and puts[f][-1][-1] is not None and _ANYONES.sub('', t):
+                    puts[f][-1].append(None)
+                continue
+            if only is None and not _ANYONES.sub('', t):
+                continue
             net.setdefault(f, collections.Counter())[t] += 1 if x[0] == '-' else -1
             if x[0] == '+':
                 puts[f][-1].append(t)
@@ -155,7 +162,8 @@ def _moved_in(repo, g, head, old, memo):
     old: the code live now ('' = not known: the MR's own start). A line counts when what ships puts it in the same file, or together with the line next to
     it in any file, and no older code has it anywhere: that one is anybody's (so is a lock file's). A tenth of the MR's lines, or five, are its change;
     half of them when old is not known (its lines may be live for months). ValueError: git cannot say.
-    Not seen: one line alone in another file; a smaller part than that; lines that were all edited."""
+    Not seen: one line alone in another file; a smaller part than that; lines that were all edited; the first commits of an open MR put in as they are (they look
+    like the MR it is stacked on)."""
     def git(*a, ok=(0,)):
         r = util.git(*a, cwd=repo)
         if r.code not in ok:
@@ -174,16 +182,45 @@ def _moved_in(repo, g, head, old, memo):
         b = f'{c}^1'
     else:   # still open, or landed as its own commits
         b, c = str((g.get('diff_refs') or {}).get('base_sha') or ''), str(g.get('sha') or mc)
-        if not b and mc and g.get('commits'):   # a rebase merge: as many commits as the MR had
-            b, c = f"{mc}~{g['commits']}", mc
+        if not b and mc and g.get('state') == 'merged':   # one parent: a squash (that commit), or a rebase (its commits keep their author times)
+            if c and not _rev(repo, c):
+                util.git('fetch', '-q', 'origin', c, cwd=repo)
+            own = git('log', '--no-merges', '--format=%at', f'{have(mc)}..{c}').split() if _rev(repo, c) else []
+            n = len(list(itertools.takewhile(own.__contains__, git('log', '--first-parent', '-n', str(len(own)), '--format=%at', mc).split()))) if own else 0
+            b, c = f'{mc}~{n or 1}', mc
         c = have(c)
         b = have(b or ('' if g.get('state') == 'merged' else git('merge-base', c, head, ok=(0, 1)).strip()))
-    puts, net, new, blobs = _side(git, b, c)
-    ships = ((git('merge-tree', '--write-tree', '--no-messages', old, head, ok=(0, 1)).split() or [head])[0] if old else head) if 'ships' not in memo else memo['ships']
-    memo['ships'] = ships
-    if (old or b) not in memo:
-        memo[old or b] = _side(git, old or b, ships)
-    its, comes, added, came = memo[old or b]
+    if 'ships' not in memo:   # 129: a git before 2.38 cannot merge here, the head itself then
+        memo['ships'] = (git('merge-tree', '--write-tree', '--no-messages', old, head, ok=(0, 1, 129)).split() or [head])[0] if old else head
+    no = None
+    try:
+        why = _shape_in(git, b, c, head, old, memo)
+    except ValueError as e:
+        why, no = str(e), e
+    if why and g.get('state') != 'merged':   # stacked on work that landed by squash: that part is not its own (never the whole branch)
+        pid = lambda *a: {x.split()[0] for x in proc.git(repo, 'patch-id', '--stable', input=git(a[0], '--src-prefix=a/', '--dst-prefix=b/', *a[1:]) + '\n').out.splitlines()}
+        firsts = git('rev-list', '--first-parent', '-n', '60', f'{b}..{c}').split()[1:]
+        there = pid('log', '--no-merges', '-p', '-n', '300', '--format=commit %H', f'{b}..{head}') if firsts else set()
+        if on := next((k for k in firsts if there and there & pid('diff', b, k)), ''):
+            return _shape_in(git, on, c, head, old, memo)
+    if no:
+        raise no
+    return why
+
+
+def _shape_in(git, b, c, head, old, memo):
+    """_moved_in for the MR's own span b..c: '' or what of it ships (memo['ships'])."""
+    def diff(a, z):   # the same text whatever the person's git config says
+        return git('diff', '--raw', '-p', '-U0', '--inter-hunk-context=0', '--src-prefix=a/', '--dst-prefix=b/', '--no-abbrev', '--no-renames', '--no-ext-diff', '--no-textconv', '--no-color',
+                   '--submodule=short', '--ignore-submodules=none', a, z)
+
+    def had(t, f):
+        return collections.Counter(x.strip() for x in git('show', f'{t}:{_unquoted(f)}', ok=(0, 128)).split('\n') if x.strip())   # none: the file is not there
+    puts, net, new, blobs = _side(diff(b, c))
+    was = old or git('merge-base', b, head, ok=(0, 1)).strip() or b   # what is live is not known: since the head left the MR's line, never backwards
+    if was not in memo:
+        memo[was] = diff(was, memo['ships'])
+    its, comes, added, came = _side(memo[was], {x for lines in net.values() for x in lines})
     flat = lambda hunks: {x for h in hunks for x in h}
     pairs = lambda side: {p for hunks in side.values() for h in hunks for p in zip(h, h[1:])}
     puts, new = {f: h for f, h in puts.items() if not _LOCK.search(f)} or puts, {f for f in new if not _LOCK.search(f)}   # two MRs that take one package share its lines
@@ -193,7 +230,8 @@ def _moved_in(repo, g, head, old, memo):
     if (both := sorted(new & added)) and 2 * len(both) >= len(new):
         return f'what ships adds its file {_unquoted(both[0])}'
     cut = [(f, x) for f, lines in net.items() for x, n in lines.items() if n > 0]
-    if not mine and cut and all(comes.get(f, {}).get(x, 0) > 0 or f in added and x not in flat(its.get(f, [])) for f, x in cut):   # it only takes lines out
+    if not mine and cut and all(comes.get(f, {}).get(x, 0) > 0 or f in added and x not in flat(its.get(f, [])) for f, x in cut) and (
+            not old or any(not (live := had(old, f)).total() or live[x] > had(c, f)[x] for f, x in cut)):   # it only takes lines out, and that is not live yet
         return f'what ships takes out its line "{cut[0][1][:60]}" too'
     same = {x: f for f in puts if f in its for x in flat(puts[f]) & flat(its[f])}
     beside = pairs(puts) & pairs(its)
@@ -206,7 +244,7 @@ def _moved_in(repo, g, head, old, memo):
         ask = todo[i:min(i + MOVED_ASK, MOVED_CAP)]
         rx = '|'.join(re.sub(r'([][\\.*+?(){}|^$])', r'\\\1', x[:80]) + ('.*' if len(x) > 80 else '') for x in ask)
         for t in dict.fromkeys(t for t in (old, b) if t):
-            known |= {x.strip() for x in git('grep', '-h', '-I', '-E', '-e', f'^[[:space:]]*({rx})[[:space:]]*$', t, ok=(0, 1)).split('\n')}
+            known |= {x.strip() for x in git('grep', '--no-line-number', '--no-column', '--no-color', '-h', '-I', '-E', '-e', f'^[[:space:]]*({rx})[[:space:]]*$', t, ok=(0, 1)).split('\n')}
         fresh = {*todo[:i + len(ask)]} - known
         own = {x for x in fresh if x in same} | {x for p in beside if fresh.issuperset(p) for x in p}
         if enough(len(own)):
@@ -463,7 +501,6 @@ def _cherry_src(repo, head, upstream, tb):
 
 def _pid0(repo, c):
     """A commit's patch-id with zero context lines ('' unreadable): equal for a clean pick onto a diverged branch."""
-    from _kit import proc
     d = util.git('show', '-U0', '--format=', c, cwd=repo).out
     return (proc.git(repo, 'patch-id', '--stable', input=d + '\n').out.split() or [''])[0] if d else ''
 
