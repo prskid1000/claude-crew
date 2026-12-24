@@ -392,12 +392,15 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
            {'sha': 'h1', 'clean': True, 'branch': 'kit/a', 'areas': {'b': 'fail'}}, {'sha': 'h1', 'clean': False, 'branch': 'kit/a', 'areas': {'d': 'pass'}}]
     assert ka.head_passes('h1', 'kit/a', own) == {'a': 't1', 'c': 't1'} and ka.head_passes('h2', 'kit/a', own) == {}   # newest clean run; a new sha: none
     kept = [{'branch': 'kit/a', 'head': 'h1', 'files': ['x.py']}, {'branch': 'kit/b', 'head': 'h9', 'files': ['y.py']}]
-    both('_git1', lambda *a, **k: 'T5')
+    both('_git1', lambda *a, **k: 'M0' if a[-1] == 'origin/main' else 'T5')
+    both('_change_pick', lambda root, tree: lambda f, t: None if f == 'kitlib/_kit/proc.py' else [])
     assert ka.train_reuse(wt, kept, ['a', 'c', 'e'], {'x.py': ['a', 'c', 'e'], 'y.py': ['c']}, own) == (['c', 'e'], {'kit/a': ['a']})   # c: two branches, e: never run
     row = ka.area_recs()[-1]
     assert row['tree'] == 'T5' and row['from'] == {'kit/a': 'h1'} and row['fromAreas'] == {'a': 'pass'} and row['areas'] == {}   # old readers see no run
     assert ka._red_areas(wt, ['a'], {}, 'T5', recs=[row]) == [] and ka._red_areas(wt, ['a'], {}, 'T6', recs=[row], diff=lambda t1, t2: (0, [])) == ['a']   # exact tree only
     assert ka._red_areas(wt, ['a'], {}, 'T5', recs=[row], strict=True) == ['a']   # kit_tests reuse never copies it
+    kept[1]['files'] = ['kitlib/_kit/proc.py']   # shared code no receipt maps to a: the other branch reaches every area
+    assert ka.train_reuse(wt, kept, ['a'], {'x.py': ['a']}, own) == (['a'], {})
     kept[1]['files'] = ['kitlib/tests/conftest.py']   # shared test code touches every area: two branches, it runs
     assert ka.train_reuse(wt, kept, ['a'], {'x.py': ['a']}, own) == (['a'], {})
     monkeypatch.setattr(ka.proc, 'run_exe', real_run)   # the train tree's own gate code decides (a real child), not the live clone's

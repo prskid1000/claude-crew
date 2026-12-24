@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-165 land · L168-921 land train"""
+Sections: L21-165 land · L168-927 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -13,7 +13,7 @@ from typing import Literal
 from _kit import cli, fmt, jsonio, locks, notes, paths, proc, stops, work
 from _kit.gate import dir_tests_running
 from bossy.lib import practice_capture, util
-from bossy.lib.kit_admin import (LAND, _blobs, _git, _git1, _map_blind, _red_areas, _with_main, area_recs, branch_receipts, head_passes,
+from bossy.lib.kit_admin import (LAND, _blobs, _change_pick, _git, _git1, _map_blind, _red_areas, _with_main, area_recs, branch_receipts, head_passes,
                                  impact_ok_answered, land_line, main_path, main_root, main_touched, push_blobs, receipt_cover, reusable_areas,
                                  sync_mirrors)
 
@@ -763,8 +763,14 @@ def train_reuse(wt, kept, red, f_area, recs=None):
     recs = area_recs() if recs is None and red else recs or []
     left, used = [], {}
     moved = {}   # {branch: areas main changed under its head}, asked only when an author's pass could count
+    reach = {}   # {branch: red areas its files can reach (the reuse key, not the cut pick)}, for a train of several
+    if red and len(kept) > 1:
+        main, tree = (_git1('rev-parse', x, root=wt) for x in ('origin/main', 'HEAD^{tree}'))
+        for e in kept:
+            reach[e['branch']] = _red_areas(wt, red, {}, tree, recs=[{'tree': main, 'areas': dict.fromkeys(red, 'pass')}],
+                                            diff=lambda *_, fs=list(e.get('files') or []): (0, fs), pick=_change_pick(wt, tree))
     for a in red:
-        by = [e for e in kept if touches(wt, a, e.get('files') or [], f_area)]
+        by = [e for e in kept if touches(wt, a, e.get('files') or [], f_area) or a in reach.get(e['branch'], ())]
         own = len(by) == 1 and a in head_passes(by[0].get('head'), by[0]['branch'], recs)
         if own and by[0]['branch'] not in moved:
             moved[by[0]['branch']] = main_touched(wt, by[0].get('head'), red)

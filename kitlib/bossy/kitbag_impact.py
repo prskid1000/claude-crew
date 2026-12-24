@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-577 receipt · L580-783 coverage
+Sections: L21-140 impact · L142-579 receipt · L582-785 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -286,7 +286,7 @@ def own_areas(texts, path):
 def reach_areas(kit, data, texts, path, mb):
     """Every area a change of path since mb can reach, never cut to kitTests.maxAreas (the reuse key: kit_admin._change_pick); None: any area.
     Shared by all: kitlib/_kit but its vendors, a .json _kit loads (config defaults, registries), a code file over the cap's own areas. Else who names,
-    loads or calls it, who the coverage map saw run a changed part (a part it lacks: any part of the file) and, for an area or a file the
+    loads or calls it, every area with real tests, who the coverage map saw run a changed part (a part it lacks: any part of the file) and, for an area or a file the
     map never captured, who reaches it over two calls."""
     lib = [f for f in texts if f.startswith('kitlib/_kit/') and '/vendors/' not in f]
     if path in lib or path.startswith('kitlib/_kit/') and path not in texts or path.endswith('.json') and any(osp.basename(path) in texts[f] for f in lib):
@@ -298,6 +298,8 @@ def reach_areas(kit, data, texts, path, mb):
         return None
     far, m = set(impact(data, path, 2, texts)['areas']), load_map('kit', kit)
     near = own | set(impact(data, path, 1, texts)['areas'])
+    if is_code(path):   # a real test may start a child process, which the coverage map does not trace
+        near |= {a for a, t in area_texts(texts).items() if 'mark.real' in t}
     if not m or not is_code(path):
         return sorted(near | far)
     cu = changed_units(kit, data, path, mb)

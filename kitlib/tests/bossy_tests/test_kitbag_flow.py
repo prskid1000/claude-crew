@@ -82,7 +82,7 @@ def test_a_changed_file_brings_its_own_areas_on_every_path(monkeypatch, kitbag):
 def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
     """reach_areas (the reuse key): shared code and config touch every area; else callers, who ran the part and, uncaptured, who is two calls away."""
     fl, f, cfg = kitbag.plugin('impact'), 'kitlib/crafty/lib/zed.py', 'kitlib/crafty/kit.example.json'
-    texts = {**{f'kitlib/tests/core/test_{a}.py': 'import hub\n' for a in ('near', 'r1', 'r2', 'far', 'new')}, f: '', 'kitlib/crafty/hub.py': '', 'kitlib/_kit/net.py': "P = 'kit.example.json'\n",
+    texts = {**{f'kitlib/tests/core/test_{a}.py': 'import hub\n' for a in ('near', 'r1', 'r2', 'far', 'new')}, f: '', 'kitlib/crafty/hub.py': '', **{f'kitlib/tests/core/test_h{i}.py': 'import hub\n' for i in range(2)}, 'kitlib/_kit/net.py': "P = 'kit.example.json'\n",
              'kitlib/_kit/vendors/v.py': '', cfg: '{}', 'kitlib/crafty/other.json': '{}'}
     m = {'by': {f + '#f': {1}, f + '#g': {2}}, 'area': {1: 'r1', 2: 'r2', 3: 'far', 4: 'near'}}
     monkeypatch.setattr(fl, 'kit_param', lambda k: 4)
@@ -93,6 +93,8 @@ def test_a_reuse_counts_every_area_a_change_can_reach(monkeypatch, kitbag):
         monkeypatch.setattr(fl, 'changed_units', lambda *a, u=units: u)
         assert reach(f) == want
     assert reach('kitlib/_kit/vendors/v.py') == reach('kitlib/crafty/other.json') == ['far', 'near', 'new']   # the map never saw the file
+    texts = {**texts, 'kitlib/tests/core/test_far.py': '@pytest.mark.real\n'}   # it may start a child process, which the map does not trace
+    assert reach(f) == ['far', 'near', 'new', 'r1', 'r2']
     assert [reach(x) for x in ('kitlib/_kit/net.py', 'kitlib/_kit/gone.py', cfg, 'kitlib/crafty/hub.py')] == [None] * 4 and reach('README.md') == []
 
 
