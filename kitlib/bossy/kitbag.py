@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L46-62 coverage · L64-79 paths · L81-152 state · L154-229 kitlog · L231-940 load · L942-1137 lint ·
   L1139-1618 lint areas · L1620-1648 report · L1650-1947 lint command · L1949-2079 audit · L2081-2115 registry ·
   L2117-2172 runOn · L2174-2260 tools · L2262-2676 registries · L2678-2979 arch lint · L2981-2986 words · L2990-3071 budget ·
-  L3074-3198 plugins · L3200-3438 state lint · L3440-3516 main"""
+  L3074-3198 plugins · L3200-3438 state lint · L3440-3518 main"""
 import ast, contextlib, datetime, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -3512,5 +3512,7 @@ if __name__ == '__main__':
     getattr(sys.stdout, 'reconfigure', lambda **_: None)(encoding='utf-8')
     cmd, rest = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ('', [])
     load_plugins(cmd)
+    if cmd not in ARGS:   # a typo that is a dict key of some plugin (status, list): the answer names every command
+        load_plugins()
     rc = check_args(cmd, rest)
     sys.exit(rc if rc is not None else audited('kitbag.py', sys.argv[1:], lambda: (PLUGINS.get(cmd) or COMMANDS[cmd])(rest)))

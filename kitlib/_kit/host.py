@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1121 repos
+Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1122 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -977,7 +977,8 @@ def wip_tree(d, files=None):
         shutil.copyfile(idx, ti)
         env = dict(os.environ, GIT_INDEX_FILE=ti)
         if files is None:
-            _git_timed('flow.gitTreeSec', ['-C', d, 'add', '-A'], env=env)
+            if _git_timed('flow.gitTreeSec', ['-C', d, 'add', '-A'], env=env).code:   # one file git cannot read stops the add: never the old tree as this one
+                return ''
         else:
             g('read-tree', 'HEAD', env=env)
             if run_exe('git', ['-C', d, '--literal-pathspecs', 'add', '-A', '-f', '--pathspec-from-file=-', '--pathspec-file-nul'], timeout=int(params.param('flow.gitTreeSec')),

@@ -112,6 +112,8 @@ def test_a_hub_more_areas_ran_than_the_cap_fills_its_pick_from_them(monkeypatch,
     data = {'nodes': [['go()', 'fn', 0, 1, 0, '', 10]], 'files': [{'id': f}], 'edges': [], 'issues': [], 'cycles': []}
     got, why = im.cover_pick(SRC, data, texts, f, 'HEAD', 3, ['names', 'guard'])
     assert len(got) == 3 and 'names' in got and 'big' not in got and any('5 areas ran its changed parts' in w for w in why), got
+    for tier in (set(), {'graphy'}):   # the caller's graph and tier, never the live ones
+        assert ('graphy' in im.cover_pick(SRC, data, texts, f, 'HEAD', 3, ['names'], {'areas': ['graphy']}, tier)[0]) == (not tier)
 
 
 def test_a_new_test_file_picks_the_area_list_check_too(kitbag):
