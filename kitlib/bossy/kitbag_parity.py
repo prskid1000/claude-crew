@@ -17,7 +17,7 @@ AD_STUB = re.compile(r"""lambda[^:\n]*:\s*(?:sys\.exit|raise\s+\w+)\(\s*\(?\s*f?
 # a dispatch call with a literal verb or cap -> (family or '' = its first group, regex); host.invoke('ci.<verb>') is the ci family's
 _LIT = r"""\(\s*['"]([A-Za-z][\w.-]*)['"]"""
 AD_CALLS = (('', re.compile(r"""\b(?:invoke|has_cap)\(\s*['"]([\w-]+)['"],[^,\n]*,\s*['"]([A-Za-z][\w.-]*)['"]""")),
-            ('tracker', re.compile(r'\btr_(?:a|can)' + _LIT)), ('git-host', re.compile(r'\bhost\.invoke' + _LIT)))
+            ('tracker', re.compile(r'\btr_(?:a|can)' + _LIT)), ('git-host', re.compile(r'\bk?host\.invoke' + _LIT)))
 
 def adapter_calls(k):
     """{family: {verb: 'file:line'}} of every literal verb or cap the kit's code dispatches (owner 2026-11-24: cells from code, not

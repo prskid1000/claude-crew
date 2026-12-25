@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-595 receipt · L598-808 coverage
+Sections: L21-140 impact · L142-580 receipt · L583-793 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -381,24 +381,9 @@ def diff_renames(kit, mb, paths):
             out[o] = n
     return out
 
-LOOKUP = re.compile(r"""\b\w+\(f?(['"])[\w.{}]*:([A-Za-z]+-[A-Za-z]+)\1\)""")   # fn('pkg.mod:Verb-KitName'): a by-name resolver call
-
-def ps_snake(ps):
-    """Verb-KitName -> verb_name (the shell-port resolver's rule)."""
-    return re.sub(r'(?<!^)(?=[A-Z])', '_', ps.replace('-Kit', '-').replace('-', '')).lower()
-
-def lookup_twin(a, b):
-    """b calls directly (<alias>.<name>) what a reached through by-name lookups (LOOKUP: name = verb_name or name); the rest equal."""
-    parts, pos = [], 0
-    for m in LOOKUP.finditer(a):
-        s = ps_snake(m.group(2))
-        parts += [re.escape(a[pos:m.start()]), r'(?:\w+\.)?(?:' + '|'.join(map(re.escape, {s, s.split('_', 1)[-1]})) + ')']
-        pos = m.end()
-    return bool(parts) and re.fullmatch(''.join(parts) + re.escape(a[pos:]), b) is not None
-
 def rename_lines(diff, renames):
     """New-side line numbers of a -U0 diff whose change only renames what it calls: an added line equal to a removed line of its
-    hunk once every old name ({old: new}, word-bounded) is swapped, or once its by-name lookups are direct calls (lookup_twin)."""
+    hunk once every old name ({old: new}, word-bounded) is swapped."""
     rx = re.compile(r'(?<![\w-])(' + '|'.join(map(re.escape, sorted(renames, key=len, reverse=True))) + r')(?!\w)') if renames else None
     out = set()
     for h in re.split(r'(?m)^(?=@@ )', diff):
@@ -408,7 +393,7 @@ def rename_lines(diff, renames):
         old = [rx.sub(lambda x: renames[x.group(1)], x[1:]) if rx else x[1:] for x in body if x.startswith('-')]
         raw = [x[1:] for x in body if x.startswith('-')]
         for j, b in enumerate(x[1:] for x in body if x.startswith('+')):
-            i = next((i for i, a in enumerate(old) if a is not None and raw[i] != b and (a == b or lookup_twin(a, b))), None)
+            i = next((i for i, a in enumerate(old) if a is not None and raw[i] != b and a == b), None)
             if i is not None:   # each removed line twins one added line
                 old[i] = None
                 out.add(int(m.group(1)) + j)

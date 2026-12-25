@@ -152,7 +152,7 @@ def test_parity_from_code(mods):
     tl = 'kitlib/_kit/vendors/tracker_local.py'   # an undeclared adapter, a stub verb, a new called verb
     kc.texts[tl] += ("\nadapters.register('tracker', 'fakey', {'view': lambda a, v: 'x', 'url': lambda a, v: sys.exit('UNSUPPORTED tracker/fakey/url')})\n"
                      "def get_frob():\n    t = ADAPTERS['tracker']['local']\n    return t['frobnicate']({}, 'frobnicate')\n"
-                     "def called():\n    tr_a('view', {})\n    host.invoke('ci.frob')\n    return adapters.invoke('secret-store', store(), 'peek', {})\n")
+                     "def called():\n    tr_a('view', {})\n    host.invoke('ci.frob')\n    khost.invoke('mr.frob')\n    return adapters.invoke('secret-store', store(), 'peek', {})\n")
     pc = _par(kc, man, mods)
     fb2 = json.loads(json.dumps(man))
     fb2['adapters']['report']['fallback'] = {'publish': 'a kept file'}
@@ -162,7 +162,7 @@ def test_parity_from_code(mods):
     assert any('tracker/fakey/status: a required verb' in x for x in pc)
     assert any('tracker: verb frobnicate is called (kitlib/_kit/vendors/tracker_local.py:' in x for x in pc)
     assert sum('/frobnicate: an optional verb' in x for x in pc) >= 8
-    assert any('ci: verb frob is called' in x for x in pc) and any('secret-store: verb peek is called' in x for x in pc)
+    assert any('ci: verb frob is called' in x for x in pc) and any('git-host: verb mr.frob is called' in x for x in pc) and any('secret-store: verb peek is called' in x for x in pc)
     assert any('fallback "publish" is used by no adapter' in x for x in pf)
 
 

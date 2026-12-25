@@ -2381,7 +2381,7 @@ PARAM_FIXED = {'safety': 'an owner safety limit: no measurement may loosen it',
                'external': 'matches an outside limit (a tool or cache timeout), not a kit measurement',
                'target': 'an owner target: measured values would only mirror today\'s pace (a self-paced poll, a flag level, unfinished work)',
                'onesided': 'its only signal sees one side of the value (an idle limit ends the gap it measures; a window, cache or retry hides what lies past it)'}
-PARAM_SITE = re.compile(r"(Get-KitParam|&\s*\$gp|kitParam\(|kit_param\(|param_obs\(|Add-KitParamObs|Add-KitParamElapsed|(?<!\w)(?:param|fparam|_p|num|pnum)\()\s*'([\w.]+)'(?:,?\s+(-?\d+(?:\.\d+)?)\b(?![.\w]))?")
+PARAM_SITE = re.compile(r"(kitParam\(|kit_param\(|param_obs\(|(?<!\w)(?:param|fparam|_p|num|pnum)\()\s*'([\w.]+)'(?:,?\s+(-?\d+(?:\.\d+)?)\b(?![.\w]))?")
 
 def param_spec(s):
     """A registry entry as a dict: the shorthand '<how> k=v ...' or an object (kind config / learn)."""
@@ -2426,7 +2426,7 @@ def step(key, conf=None, kind=None, repos=(), run=None):
     return step_resolve(key, steps_registry(), conf, {'kind': kind, 'repos': list(repos or []), 'run': run, 'org': ly['org'], 'user': ly['user']})['value']
 
 
-STEP_SITE = re.compile(r"(?:Get-KitStep|\bstep|\bstepOf)\(?\s*'((?:steps|ask|policy|tracker|tags|flags|formats|docs|testing|tasks)\.[\w.-]+)'")
+STEP_SITE = re.compile(r"(?:\bstep|\bstepOf)\(?\s*'((?:steps|ask|policy|tracker|tags|flags|formats|docs|testing|tasks)\.[\w.-]+)'")
 
 
 def steps_lint(k, bad):
@@ -2547,7 +2547,7 @@ def params_lint(k, bad):
                 bad('PARAM-UNREG', where, f'{key} was merged into {reg["_renamed"][key]}: read that')
             elif key not in params:
                 bad('PARAM-UNREG', where, f'{key} is read here but not in {PARAMS_JSON}: register it (how, default, unit)')
-            elif lit is not None and not m.group(1).startswith(('Add-KitParam', 'param_obs')) and (d := param_spec(params[key]).get('default')) is not None:
+            elif lit is not None and not m.group(1).startswith('param_obs') and (d := param_spec(params[key]).get('default')) is not None:
                 if d == 'auto' or float(lit) != float(d):
                     bad('PARAM-DEFAULT', where, f'{key}: {lit} here, default={d} in the registry: drop the literal')
                 else:
@@ -2583,7 +2583,7 @@ def literal_sites(k):
         hits[f] -= ok
     return {f: sorted(v) for f, v in hits.items() if v}
 
-OBS_SITE = re.compile(r'''(?:Add-KitParam(?:Obs|Elapsed)\s+|param_obs\(f?|\bparamObs\(|\bparam=|(?:\b|_)add_(?:obs|elapsed)\(f?|\b_obs\(f?|['"]-NeedKey['"],\s*)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py); add_obs / add_elapsed: _kit.params; -NeedKey: the gate observes it
+OBS_SITE = re.compile(r'''(?:param_obs\(f?|\bparamObs\(|\bparam=|(?:\b|_)add_(?:obs|elapsed)\(f?|\b_obs\(f?|['"]-NeedKey['"],\s*)["']([\w.]+?)(\$|\{|["'])''')   # paramObs: a node hook's (guard_client.py); add_obs / add_elapsed: _kit.params; -NeedKey: the gate observes it
 
 
 def obs_var_sites(texts):
