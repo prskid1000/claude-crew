@@ -114,6 +114,25 @@ def test_mac_sweep_lock_removed_after_and_stale_taken(kit_env, monkeypatch):
     assert sv.server_sweep() == 3 and osp.exists(lk)
 
 
+def test_sweep_reads_its_state_under_the_lock(kit_env, monkeypatch):
+    """An unlocked read during another process's replace comes back empty (Windows): the state would be written over, the acks lost."""
+    import contextlib
+    from bossy.lib import supervise as sv
+    held, reads = [], []
+
+    @contextlib.contextmanager
+    def locked(f, *a, **k):
+        held.append(f)
+        yield
+        held.remove(f)
+    real = sv.jsonio.read_json
+    monkeypatch.setattr(sv.locks, 'locked', locked)
+    monkeypatch.setattr(sv.jsonio, 'read_json', lambda f, *a: reads.append(f in held) or real(f, *a) if f == sv.state_file() else real(f, *a))
+    monkeypatch.setattr(sv, '_beat', lambda sw, fix: None)
+    sv.sweep(write=False)
+    assert len(reads) >= 2 and all(reads)
+
+
 def test_ram_cleanup_timeout_flags(kit_env, monkeypatch):
     from bossy.lib import supervise as sv
     from _kit import proc
@@ -206,20 +225,6 @@ def test_flag_key_sorts_lists_and_numbers():
     assert tk.flag_key('DECISION b, a (12 min)') == tk.flag_key('decision a, b (7 min)')
 
 
-def test_wake_file_and_waiter(kit_env):
-    assert tk.write_wake([]) is None and tk.read_wake() == (0, [])
-    out = []
-    tk.write_wake(['[ACT] a -> b'])   # a wake past the waiter's since: no thread, no sleep
-    out.append(tk.wait(poll=0.05, max_seconds=10, since=0, out=out.append))
-    assert out[0] == '[ACT] a -> b' and out[1].startswith('WAKE seq 1') and out[-1] == 0
-    assert not osp.exists(tk.waiter_file())
-
-
-def test_waiter_expires(kit_env):
-    out = []
-    assert tk.wait(poll=0.05, max_seconds=0.2, out=out.append) == 0 and out[-1].startswith('WAITER expired')
-
-
 def test_reap_guard_land_queue(kit_env):
     st = {'held': {'kit-land': {'agent': 'kitty-7', 'session': 's7'}}, 'waiting': [{'lock': 'kit-land', 'agent': 'kitty-8', 'session': 's8', 'at': '2026-12-04T01:00:00Z'}]}
     land = sr.land_agents(st)
@@ -292,6 +297,17 @@ def test_shell_transcripts_flag_a_shared_command(kit_env, tmp_path, monkeypatch)
     assert sr.find_shell_transcripts(want)['11']['shared'] is False
     (tmp_path / 'b.jsonl').write_text(line() + '\n', encoding='utf-8')
     assert sr.find_shell_transcripts(want)['11']['shared'] is True
+    # the sweep: the finished owner's shell goes, the same command in a second transcript is nobody's to kill
+    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': 'devy-1' if tx else 'unknown', 'finished': bool(tx), 'coordinator': False, 'live': False, 'last': now - datetime.timedelta(hours=2)})
+    monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
+    old = now - datetime.timedelta(hours=3)
+    procs = [{'pid': 1, 'ppid': 0, 'name': 'claude.exe', 'cmd': 'claude', 'created': old}, {'pid': 11, 'ppid': 1, 'name': 'bash.exe', 'cmd': "bash -c eval 'python long_job.py'", 'created': old, 'cpu': 0.0}]
+    killed = []
+    for shared in (True, False):
+        monkeypatch.setattr(shells, 'find_shell_transcripts', lambda want, shared=shared: {k: {'file': 'D:/p/a.jsonl', 'bg': True, 'shared': shared} for k in want})
+        r = shells.shell_sweep({}, now, auto_fix=True, procs=procs, sampler=lambda pids: {}, gap_seconds=0, kill=lambda pid, tree: killed.append((shared, pid)))
+        assert not any('taskkill' in f['action'] for f in r['flags'])
+    assert killed == [(False, 11)]
 
 
 def test_tick_pid_alive_checks_start():

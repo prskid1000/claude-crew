@@ -73,7 +73,7 @@
  "gate": { "labels": {}, "keepFreeGB": null, "cacheFlush": null },
  "localEnv": { "keepFreeGB": null },
  "supervise": { "output": null, "osTimer": null, "ramActPct": 90, "minDiskFreeGB": 30 },
- "storage": { "toolCaches": null, "_readme": "free GB/drive per sampleSec (keepDays). ACT+rescue: 10 min fill, full in actHours or factor x normal (>= minRateGBh) below watchFreeGB; kit-drive floors. Rescue: kill db temp holder, hold builds holdMinutes. Scans: drop >= scanDropGB (scanCooldownMinutes), scanHours; toolCaches (~, {localAppData}), watch[], learned (drillGB, flatDays). db.use: <id> <GB> <s> <query>; db.kill {id}; db.maxGB.",
+ "storage": { "toolCaches": null, "_readme": "free GB/drive per sampleSec (keepDays). ACT+rescue: 10 min fill, full in actHours or factor x normal (>= minRateGBh) below watchFreeGB; kit-drive floors. Rescue: kill db temp holder, hold builds holdMinutes. Scans: drop >= scanDropGB (scanCooldownMinutes; a roomy drive, bigFreeGB and 25% free: 10% of its free space), scanHours; toolCaches (~, {localAppData}), watch[], learned (drillGB, flatDays). db.use: <id> <GB> <s> <query>; db.kill {id}; db.maxGB.",
   "watch": [], "sampleSec": 60, "keepDays": 30, "watchFreeGB": 50, "actHours": 1, "factor": 10, "minRateGBh": 5, "scanDropGB": 1, "scanCooldownMinutes": 30, "scanHours": 24, "drillGB": 1, "flatDays": 7, "holdMinutes": 60, "trendScans": 4, "bigFreeGB": 100,
   "db": { "use": "", "kill": "", "maxGB": null } },
  "setup": {},

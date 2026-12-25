@@ -1077,7 +1077,7 @@ free GB/drive per sampleSec (keepDays). ACT+rescue: 10 min fill, full in actHour
 | `storage.rescueEveryMinutes` | 10 | number min | Least gap between two disk rescues of same drive; higher = fewer kills and holds |
 | `storage.sampleSec` | 60 | number | Least gap between two free-space samples per drive; higher = fewer samples, slower fill detection |
 | `storage.scanCooldownMinutes` | 30 | number | Least gap between folder scans started by free-space drop (rising fill skips it); higher = fewer scans |
-| `storage.scanDropGB` | 1 | number | Free-space drop within one heartbeat that starts folder scan; higher = fewer scans |
+| `storage.scanDropGB` | 1 | number | Free-space drop within one heartbeat that starts folder scan (a drive with `storage.bigFreeGB` and 25% free: 10% of its free space); higher = fewer scans |
 | `storage.scanHours` | 24 | number | Longest time between two folder scans of drive; higher = fewer routine scans |
 | `storage.toolCaches` |  | any | Tool cache folders sized by storage scan when disk runs low |
 | `storage.topCacheMinutes` | 5 | number min | How long measured top disk-writer list is reused; higher = fewer 2 s measurements |

@@ -202,7 +202,7 @@ def disk_verdict(xs, c, normal=0.1, kit=True, beat_sec=840):
     anom = sust and rate >= c['factor'] * max(0.1, normal)
     rescue = sust and (ttf < c['actHours'] or (anom and cur['free'] < c['watchFreeGB']))
     lvl = 'ACT' if rescue or (kit and cur['free'] < c['actFreeGB']) else 'WATCH' if anom or (kit and cur['free'] < c['watchFreeGB']) else 'OK'
-    return {'free': cur['free'], 'rate': rate, 'drop': drop, 'ttf': ttf, 'normal': normal, 'anomaly': anom, 'rescue': rescue, 'level': lvl, 'scan': drop >= c['scanDropGB']}
+    return {'free': cur['free'], 'rate': rate, 'drop': drop, 'ttf': ttf, 'normal': normal, 'anomaly': anom, 'rescue': rescue, 'level': lvl, 'scan': drop >= max(c['scanDropGB'], cur['free'] * 0.1 if big else 0)}   # roomy: 1 GB drops walked both drives 40 times in 3 days (7.3 h)
 
 
 def top_writers(count=3):

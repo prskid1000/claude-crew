@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found · 2 usage (bad -Since).
-Sections: L13-187 report · L190-303 audit"""
+Sections: L13-187 report · L190-312 audit"""
 import re
 import os.path as osp
 
@@ -188,6 +188,9 @@ def report(*, run, session='', json_=False, detail=False, stopped=False):
 
 
 # ---- audit: one timeline (kitlog, journal, board) of a run, agent or task
+SHOWN = 200   # text rows of a call with no filter, -Last or -All: 7 days printed 376,803 (2026-12-25)
+
+
 def _ws(s):
     return re.sub(r'\s+', ' ', str(s or '')).strip()
 
@@ -255,7 +258,8 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
             if t0:
                 add(t0, who, f"step {s.get('label')} ({s.get('phase')})", res, int((t1 - t0).total_seconds() * 1000) if t1 and sid in done else None)
     opened = {}
-    for lg in sorted(log.read_log([stream] if stream else None, since=frm) or [], key=lambda x: util.parse_at(x.get('at')) or now):
+    streams = [stream] if stream else [s for s in log.LOG['streams'] if all_ or s != 'params']   # params: one value a row, no event
+    for lg in sorted(log.read_log(streams, since=frm) or [], key=lambda x: util.parse_at(x.get('at')) or now):
         if names and not (lg.get('run') in names or (lg.get('agent') and lg.get('agent') in agents)):
             continue
         if agent and lg.get('agent') != agent:
@@ -291,13 +295,18 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
         if all_ or not re.match(r'board (beat|check)', str(s.get('verb') or '')):
             add(s.get('at'), s.get('agent') or '-', f"{s.get('script')} {s.get('verb')} {_c(s.get('args'), 70)}", 'no end (running or killed)')
     out = sorted(ev, key=lambda e: e['at'])
+    n = len(out)
     if last:
         out = out[-last:]
     if json_:
         print(jsonio.dumps([{**e, 'at': paths.kit_stamp('stored', e['at'])} for e in out]))
         return 0
-    print(f"audit{' run ' + ' = '.join(names) if run else ''}{' agent ' + agent if agent else ''}{' task ' + task if task else ''}: {len(out)} events since "
-          f"{frm.astimezone().strftime('%Y-%m-%d %H:%M')}{'' if all_ else ' (board beats hidden: -All)'}")
+    print(f"audit{' run ' + ' = '.join(names) if run else ''}{' agent ' + agent if agent else ''}{' task ' + task if task else ''}: {n} events since "
+          f"{frm.astimezone().strftime('%Y-%m-%d %H:%M')}{'' if all_ else ' (board beats and learned params hidden: -All)'}")
+    if not (last or all_ or run or agent or task or stream) and n > SHOWN:
+        out = out[-SHOWN:]
+    if len(out) < n:
+        print(f'the last {len(out)} of them (more: -Last <n>, -All, a shorter -Since, -Stream, -Agent, -Json)')
     for e in out:
         print(f"{e['at'].astimezone().strftime('%m-%d %H:%M:%S')} {e['agent']:<10} {e['what']} -> {e['result']}{' ' + _ms(e['ms']) if e['ms'] is not None else ''}")
     return 0

@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L20-59 helpers · L62-138 logs · L141-194 rows · L197-262 spike · L265-577 status · L580-599 waits · L602-615 cpu
+Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-266 spike · L269-581 status · L584-603 waits · L606-619 cpu
 """
 import datetime, json, os, re, socket, subprocess, time
 import os.path as osp
@@ -36,7 +36,11 @@ def _within(sw, name):
 
 
 def _local():
-    return proc.kit_entry('envy')
+    return proc.kit_entry('envy').replace('\\', '/')   # printed for Bash: backslashes vanish there
+
+
+def _bossy():
+    return proc.kit_entry('bossy').replace('\\', '/')
 
 
 def _has_local():
@@ -459,14 +463,14 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
     cf = osp.join(paths.kit_path('cache', create=True), 'localenv-supervise.json')
     last = jsonio.read_json(cf)
     last = last if isinstance(last, dict) else {}
-    seen = {}
+    seen = dict(last) if se else {}   # status unread: what was flagged stays flagged
     wait_min, stuck_min = fparam('localEnv.trainWaitFlagMinutes'), fparam('supervise.stuckMinutes')
     for ev in envs:   # all from status -Json: never the env's state files
         e = ev.get('env')
         for s in (s for s in ev.get('services') or [] if s.get('waitMin') is not None and int(s['waitMin']) >= stuck_min):
             ls = ', '.join(x for x in (l.get('agent') for l in ev.get('leases') or []) if x)
             out.append(_watch(f"START WAITS: {e} {s['service']} {s.get('state')} for {s['waitMin']} min; leases: {ls}",
-                              f"free RAM: python -X utf8 {proc.kit_entry('bossy')} cleanup (idle services, browsers), stop idle lanes; python -X utf8 {_local()} status -Env {e}"))
+                              f"free RAM: python -X utf8 {_bossy()} cleanup (idle services, browsers), stop idle lanes; python -X utf8 {_local()} status -Env {e}"))
         for s in (s for s in ev.get('services') or [] if int(s.get('restarts30') or 0) > fparam('localEnv.restartLoopCount')):
             out.append(_watch(f"RESTART LOOP: {e} {s['service']} restarted {s['restarts30']} times in 30 min", f"evidence envy.py logs -Env {e} -Service {s['service']}"))
         tr = ev.get('train')
@@ -515,7 +519,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
                       and b.get('beat') and _at(b['beat']) and _at(b['beat']) > now - datetime.timedelta(minutes=bm))
         if mp_n >= mp_max:
             out.append(_watch(f'MEMORY PRESSURE: {mp_n} lane service stop(s) under memory pressure in 60 min (localEnv.pressureStopsPerHour {mp_max}), {mp_live} devy / checky agent(s) live',
-                              f"Start no new run, agent or lane until it clears (agent cap now: {max(1, mp_live - 1)}); free RAM: python -X utf8 {proc.kit_entry('bossy')} cleanup"))
+                              f"Start no new run, agent or lane until it clears (agent cap now: {max(1, mp_live - 1)}); free RAM: python -X utf8 {_bossy()} cleanup"))
     # no large writes (owner 2026-11-18): a schema grown past data.maxRows / data.maxMB since its baseline -> WATCH (sizes: a background
     # envy sql -Query schemaSizes; rows may be estimates, so a row flag also needs 1 MB more)
     dc_rows, dc_mb, dc_base_h, dc_at = fparam('data.maxRows', 10000), fparam('data.maxMB'), fparam('localEnv.dataBaselineHours', 24), stamp(now)

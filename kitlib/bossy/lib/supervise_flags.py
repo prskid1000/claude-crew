@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-816 supervise"""
+Sections: L22-824 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -79,7 +79,7 @@ def qa_question_flags(now=None, held=None):
                 age += 1440   # a line from before midnight
             if age < after:
                 continue
-            d = osp.dirname(nf)
+            d = osp.dirname(nf).replace('\\', '/')
             run = osp.basename(d)
             if run not in seen:
                 seen[run] = bool(held(run))
@@ -98,14 +98,19 @@ def left_out_link(tid):
     now = time.time()
     if now - float(seen.get(tid) or 0) < 86400:
         return []
-    seen = {k: v for k, v in seen.items() if now - float(v or 0) < 86400} | {tid: now}
-    jsonio.write_atomic(f, json.dumps(seen))
+    seen = {k: v for k, v in seen.items() if now - float(v or 0) < 86400}
+    mark = lambda at: jsonio.write_atomic(f, json.dumps(seen | {tid: at}))
+    mark(now - 82800)   # no answer yet (a host error raises): asked again in an hour
     from bossy.lib import track
     mrs = list(track.find_task_mrs(tid) or [])
     if not mrs:
+        mark(now)
         return []
     r = run_cmd('orch', ['track', 'add', '-Task', tid, '-Mrs', ','.join(mrs)], timeout=120)   # param-ok: hang bound
-    return [] if r.code else mrs
+    if r.code:
+        return []
+    mark(now)
+    return mrs
 
 
 def still_in_test(tid, now, every_h, room, views=None):
@@ -423,6 +428,9 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             continue
         if auto_fix and kit_cmd('swarm'):
             r = run_cmd('swarm', ['release', '-Agent', str(ls.get('agent'))])
+            if r.code:
+                out.append(flag('WATCH', f"phone {ls.get('lane')} of {ls.get('agent')} (no live holder): release failed: {(r.out + ' ' + r.err).strip()[:200]}", f"phoney.py release -Agent {ls.get('agent')}"))
+                continue
             out.append(flag('INFO', f"auto-fixed: reclaimed phone {ls.get('lane')} of {ls.get('agent')} (no live holder): {(r.out + ' ' + r.err).strip()}", 'Nothing to do.'))
         else:
             out.append(flag('ACT', f"phone lease {ls.get('lane')} held by {ls.get('agent')}: no live holder", f"phoney.py release -Agent {ls.get('agent')}"))
