@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-728 check · L731-848 entry · L851-860 moved"""
+Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-726 check · L729-851 entry · L854-863 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -687,11 +687,9 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     if dups:
         fail = True
         say(f"{code} evidence check: duplicate check id(s) in results.json (merge or renumber them): {', '.join(dups)}")
-    names = [f['name'].lower() for f in files]
-    twice = sorted({n for n in names if names.count(n) > 1})
-    if twice:
+    if x['twice']:
         fail = True
-        say(f"{code} evidence check: in both shots/ and evidence/, a publish holds one file per name (rename one, and its row in {results}): {', '.join(twice)}")
+        say(f"{code} evidence check: {x['twice']}")
     t_fail, t_fix = _text_checks(x, checks)
     fail = fail or t_fail
     shot_bad = _no_shot(x)
@@ -796,8 +794,11 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     if bad_types and not check:
         warn(f"evidence listed but of an unsupported type (not published): {'; '.join(bad_types)}")
     lost_list = [f"{s(c.get('id'))}: {n}" for c, n in lost]
+    names = [f['name'].lower() for f in files]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    twice = twice and f"in both shots/ and evidence/, links go by file name (rename one, and its row in {results}): {', '.join(twice)}"
     st_ids = [s(st.get('id')) for st in subs]
-    x = {'d': d, 'code': code, 'item': item, 'res': res, 'run': run, 'run_dir': run_dir, 'results': results, 'date': date, 'rtype': rtype,
+    x = {'twice': twice, 'd': d, 'code': code, 'item': item, 'res': res, 'run': run, 'run_dir': run_dir, 'results': results, 'date': date, 'rtype': rtype,
          'title': s(run.get('title')) or leaf, 'h_doc': human_doc_on(h_doc_file), 'h_doc_file': h_doc_file, 'pub_key': pub_key, 'run_key': f'{leaf}-{code}',
          'pr_why': f'{code} prose check: shorten the named field (file, path) (crafty/templates.md "Writing standards")',
          'doc_sib': any(s(i.get('code')) != code and [t for t in L(i.get('subtasks')) if s(t.get('id')) in st_ids] for i in L(run.get('items')) if isinstance(i, dict))}
@@ -806,6 +807,8 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
         return _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     if lost_list:
         raise RuntimeError(f"{code}: {len(lost_list)} evidence file(s) listed in results.json are missing - nothing was published: {'; '.join(lost_list)}. Save them or fix results.json, then re-run.")
+    if twice:
+        raise RuntimeError(f'{code}: nothing was published: {twice}')
     pr = _prose(x, files, v_text)
     if pr:
         raise RuntimeError(f"{x['pr_why']}, then re-run - nothing was published: {'; '.join(pr)}")

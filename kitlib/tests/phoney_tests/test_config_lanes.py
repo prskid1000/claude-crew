@@ -100,21 +100,30 @@ def test_a_release_that_died_while_stopping_frees_its_lane(cfg, kit_env, monkeyp
         assert phone._take(cfg, d, w, wf, [lane], 'a', '', phone.now_s(), {'agent': 'a'}, {}) == want
 
 
-def test_a_failed_package_install_stops_the_build(monkeypatch, tmp_path):
+def test_a_failed_package_install_stops_the_build(monkeypatch, tmp_path, capsys):
+    from _kit import cli
     from phoney.lib import build
     (tmp_path / 'package.json').write_text('{}')
     (tmp_path / 'pnpm-lock.yaml').write_text('')
-    code, n, c = [1], [], {'out': str(tmp_path / 'out'), 'app': {'kind': 'react-native'}}
+    code, n, c, seen = [1], [], {'out': str(tmp_path / 'out'), 'app': {'kind': 'react-native', 'buildCmd': 'make', 'artifact': '*.apk'}, 'kind': 'android'}, []
     os.makedirs(c['out'])
     monkeypatch.setattr(build, 'exe_all', lambda *a, **k: n.append(1) or (['ERR_PNPM_OUTDATED_LOCKFILE'], code[0]))
-    monkeypatch.setattr(build, '_fetch', lambda *a: None)
+    monkeypatch.setattr(build, 'swarm_config', lambda: c)
+    monkeypatch.setattr(build, '_gate_run', lambda *a: 1)   # the build itself is not under test
+    monkeypatch.setattr(build, '_fetch', lambda *a: seen.append('fetch'))
     monkeypatch.setattr(build, 'git_out', lambda *a: 'abc')
     monkeypatch.setattr(build, 'behind', lambda *a: 0 if n else 1)   # the first build moves the checkout
-    monkeypatch.setattr(build, 'git', lambda *a, **k: type('R', (), {'code': 0, 'out': 'pnpm-lock.yaml'})())
-    for _ in 'ab':   # the second build sees no change and still installs
-        with pytest.raises(build.Throw, match='pnpm install --frozen-lockfile failed .exit 1.*OUTDATED'):
-            build._update(c, str(tmp_path), 'main', 0)
+    monkeypatch.setattr(build, 'git', lambda *a, **k: type('R', (), {'code': 0, 'out': '' if 'status' in a else 'pnpm-lock.yaml'})())
+
+    def run(**k):
+        with pytest.raises(cli.Stop) as e:
+            build.build(app_dir=str(tmp_path), **k)
+        return f'{capsys.readouterr()} {e.value}'
+    for k in ({}, {}, {'no_update': True}):   # the later builds see no change and still install, after the fetch
+        got = run(**k)
+        assert 'OUTDATED_LOCKFILE' in got, got
     code[0] = 0
     for _ in 'ab':
-        build._update(c, str(tmp_path), 'main', 0)
-    assert len(n) == 3 and os.listdir(c['out']) == []
+        got = run()
+        assert 'build failed (exit 1)' in got, got
+    assert (len(n), len(seen), os.listdir(c['out'])) == (4, 4, [])

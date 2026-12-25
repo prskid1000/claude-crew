@@ -423,8 +423,8 @@ def index_functions(a, subj, out):
             mem = '6G' if subj['size'] > 16 << 20 else '4G' if subj['size'] > 4 << 20 else '2G'
             code, txt, _ = lib.run(_ghidra_cmd(subj, 'index', [], a.timeout), timeout=a.timeout + 600, env={'GHIDRA_HEADLESS_MAXMEM': mem},
                                    log=osp.join(cache, 'ghidra-index.out'))
-            lib.CUT += [fj] if code == 124 else []
-            if code == 124 or not osp.exists(fj):
+            if code or not osp.exists(fj):   # a run that failed may have written half of it
+                lib.CUT.append(fj)
                 why = f'Ghidra exit {code}: ' + ' | '.join(l for l in txt.splitlines() if re.search(r'ERROR|Exception|timeout', l))[:400]
         except lib.ToolMissing as e:
             why = str(e)

@@ -1,7 +1,7 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L30-276 base"""
+Sections: L30-279 base"""
 import datetime, glob, hashlib, os, re, shutil, time
 import os.path as osp
 
@@ -75,19 +75,23 @@ def _java_home(c, java_home):
     return java_home
 
 
-def _frozen_install(app_dir, changed, todo):
-    """A react-native dependency change: frozen install (pnpm, yarn 1 / 2+, bun, npm) in the package.json folder."""
+def _todo(c, app_dir):
+    """The file that says this checkout's packages are not installed yet: _update moved it, or the last install failed."""
+    return osp.join(c['out'], f"deps-todo-{hashlib.sha256(osp.abspath(app_dir).lower().encode()).hexdigest()[:8]}.txt")
+
+
+def _frozen_install(app_dir, todo):
+    """A react-native dependency change (named in todo): frozen install (pnpm, yarn 1 / 2+, bun, npm) in the package.json folder."""
     d = osp.abspath(app_dir)
     while d and not osp.isfile(osp.join(d, 'package.json')):
         up = osp.dirname(d)
         d = '' if up == d else up
-    say(f"dependencies changed ({', '.join(changed)}): installing in {d}")
+    say(f"dependencies changed ({read_text(todo)}): installing in {d}")
     has = lambda n: osp.exists(osp.join(d, n))
     ic = ('pnpm install --frozen-lockfile' if has('pnpm-lock.yaml') else
           ('yarn install --immutable' if has('.yarnrc.yml') else 'yarn install --frozen-lockfile') if has('yarn.lock') else
           'bun install --frozen-lockfile' if has('bun.lockb') or has('bun.lock') else 'npm ci')
     argv = split_command(ic, {})   # argv: a config string is never evaluated
-    write_atomic(todo, app_dir)   # until it passes: the checkout has moved, the next build sees no change
     lines, code = exe_all(argv[0], argv[1:], timeout=3600, cwd=d or None)   # param-ok: hang bound
     say(*lines[-2:])
     if code:   # a build on the old packages would pass and crash on the phone
@@ -104,9 +108,6 @@ def _fetch(app_dir, branch):
 
 def _update(c, app_dir, branch, dirty):
     """Test the branch as merged: fast-forward to origin/<branch> (a dirty checkout builds as it is)."""
-    todo = osp.join(c['out'], f"deps-todo-{hashlib.sha256(osp.abspath(app_dir).lower().encode()).hexdigest()[:8]}.txt")
-    if osp.exists(todo):
-        _frozen_install(app_dir, ['the last install failed'], todo)
     before = git_out(app_dir, 'rev-parse', 'HEAD')
     _fetch(app_dir, branch)
     if dirty:
@@ -124,7 +125,7 @@ def _update(c, app_dir, branch, dirty):
     diff = git(app_dir, 'diff', '--name-only', before, 'HEAD').out.splitlines()
     changed = [x for x in diff if re.search(r'(^|/)(yarn\.lock|package-lock\.json|package\.json|pnpm-lock\.yaml|bun\.lockb?)$', x)]
     if changed and c['app'].get('kind') == 'react-native':
-        _frozen_install(app_dir, changed, todo)
+        write_atomic(_todo(c, app_dir), ', '.join(changed))
 
 
 def _gradle(c, app_dir, android, gw, task, build_args, java_home, local, log, t0):
@@ -196,6 +197,8 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
             raise Throw(f"{app_dir} is on '{branch}', gone from origin (merged): the lane app would miss newer merges. Switch it, or build a worktree with -AppDir <wt> -Shared (-AnyBranch overrides)")
     if not no_update and branch != 'HEAD':
         _update(c, app_dir, branch, dirty)
+    if osp.exists(_todo(c, app_dir)):   # -NoUpdate too; after the update: it may bring the repaired lockfile
+        _frozen_install(app_dir, _todo(c, app_dir))
     if publishes and not any_branch and app.get('branch'):
         _fetch(app_dir, str(app['branch']))
         if git(app_dir, 'merge-base', '--is-ancestor', f"origin/{app['branch']}", 'HEAD').code:

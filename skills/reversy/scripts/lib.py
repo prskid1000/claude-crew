@@ -3,7 +3,7 @@ records, the UNTRUSTED fence, capped output, safe unzip, a PE parser.
 Usage: imported by reversy.py and its verb modules (python -X utf8 <kit>/skills/reversy/scripts/reversy.py <verb> ...).
 Inputs: REVERSY_TOOLS (tools folder, else kit.local.json reverse.toolsDir, else <runtime>/tools), REVERSY_OFFLINE=1 (never download), GHIDRA_INSTALL_DIR, JAVA_HOME.
 Exit codes: none here (reversy.py exits 0 ok · 1 problem · 2 usage).
-Sections: L9-24 imports · L26-96 output · L98-204 cache · L206-225 evidence · L227-252 runs · L254-431 tools · L433-490 unzip ·
+Sections: L9-24 imports · L26-96 output · L98-203 cache · L205-224 evidence · L226-252 runs · L254-431 tools · L433-490 unzip ·
   L492-528 pe
 """
 # ---- imports: kit paths through kitbag (tempfile lands in <runtime>/tmp)
@@ -104,6 +104,7 @@ def sha256_file(path):
     return h.hexdigest()
 
 _SUBJECTS = {}
+CUT = []   # what stopped before its end in this call: such an answer is no memo
 
 def subject(path):
     """{path, name, size, sha256, dir}, hashed once per process (main's same-call key and the verb share it)."""
@@ -161,8 +162,6 @@ def set_last(subj, verb):
 def get_last():
     p = osp.join(agent_dir(AGENT[0]), 'last.json')
     return json.load(open(p, encoding='utf-8')) if osp.exists(p) else None
-
-CUT = []   # what stopped before its end in this call: such an answer is no memo
 
 def made(dest, make):
     """(folder, make's result; None = cached). make(folder) -> (whole, result) fills this process's <dest>.<pid>.part, renamed to
@@ -248,6 +247,7 @@ def run(cmd, timeout=RUN_TIMEOUT, cap=RUN_CAP, cwd=None, env=None, log=None):
         fh.close()
     text = data[:cap].decode('utf-8', 'replace').replace('\r\n', '\n')
     if code == 124:
+        CUT.append(cmd[0])
         text += f'\n[timeout after {timeout} s]'
     return code, text, len(data) > cap
 
