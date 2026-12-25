@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-128 deps · L131-616 verb · L619-750 remove
+Sections: L25-82 helpers · L85-128 deps · L131-618 verb · L621-752 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -314,15 +314,12 @@ def _push(o):
     if n:
         _err(f'BEHIND {n}: origin/{t} has {n} commit(s) the branch lacks: crafty.py wt sync -Dir {d}, re-run the checks, then wt push again')
     up = _out(git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}')) if git(d, 'fetch', '-q', 'origin', br).code == 0 else ''   # no remote branch (new or deleted): a plain push
-    lease = []
-    if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code:   # rebased by wt sync, or each remote commit is here as the same patch; git refuses when another's push was never in this branch
-        same = _out(git(d, 'rev-list', '--count', '--cherry-pick', '--right-only', f'HEAD...{up}')) == '0'
-        lease = [f'--force-with-lease={br}:{up}'] if same else [f'--force-with-lease={br}', '--force-if-includes']
+    lease = [f'--force-with-lease={br}', '--force-if-includes'] if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync; git refuses when another's push was never in this branch
     from _kit import stops
     r = stops.push(d, '-u', *lease, 'origin', br, branch=br)
     _echo(r)
     if r.code and 'remote ref updated since checkout' in (r.err or ''):
-        _err(f'wt push refused: origin/{br} has commits this branch never held: git -C {d} log HEAD..origin/{br}, cherry-pick what is missing, then wt push again')
+        _err(f'wt push refused: origin/{br} has commits this branch never held: git -C {d} log HEAD..origin/{br}, cherry-pick what is missing; with nothing missing: git -C {d} reset --keep origin/{br}, then git -C {d} reset --keep {_out(git(d, 'rev-parse', 'HEAD'))[:12]}; then wt push again')
     if not r.code:
         from bossy.lib.practice_capture import record_action
         repo = re.sub(r'\.git$', '', re.split(r'[/:]', _out(git(d, 'remote', 'get-url', 'origin')))[-1])
@@ -419,6 +416,11 @@ def _again(o, stage, msg):
     return flags if o.message else f'{flags} ({msg.strip().splitlines()[0][:100]})'
 
 
+def _all_staged(d, skip):
+    """git add exits 1 with everything staged when an exclude names a git-ignored folder: nothing unstaged, nothing new left outside skip."""
+    return not git(d, 'diff', '--quiet', '--ignore-submodules=dirty', '--', '.', *skip).code and not P._lines(git(d, 'ls-files', '--others', '--exclude-standard', '--', '.', *skip))
+
+
 def _commit(o):
     from _kit.config import setting, split_list
     from _kit.os_ import prose_check
@@ -488,7 +490,7 @@ def _commit(o):
             print(f"WARNING: commit -Paths: {len(left)} new file(s) left unstaged: {', '.join(left[:8])}; name them in -Paths if this commit needs them", file=sys.stderr)
     elif not o.no_stage:
         ad = git(d, 'add', '-A', '--', '.', *skip)
-        if ad.code and (git(d, 'diff', '--quiet', '--ignore-submodules=dirty', '--', '.', *skip).code or P._lines(git(d, 'ls-files', '--others', '--exclude-standard', '--', '.', *skip))):   # not all staged (exit 1 with all staged: an exclude names an ignored folder)
+        if ad.code and not _all_staged(d, skip):
             raise WtError(f"commit: git add failed, nothing committed: {' '.join((ad.err or ad.out or '').split())[:300]}")
     is_merge = bool(_out(git(d, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')))   # merge subjects name branches
     wip = re.match(r'^(wip|chore\(wip\))[:(]', msg)

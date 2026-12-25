@@ -1,7 +1,7 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-397 lease · L400-537 release"""
-import contextlib, importlib, json, os, re
+Sections: L19-397 lease · L400-539 release"""
+import contextlib, importlib, json, os, re, time
 import os.path as osp
 
 from _kit import clock, config, host, leases, params, paths
@@ -507,8 +507,10 @@ def wt_release(o):
                     r = ad if ad and ad.code else git(p, 'commit', '-q', '-m', f'wip: {slot} released with uncommitted work ({why})')
                 finally:
                     restore_commit_env(cev)
-                if r.code and not (ad and ad.code):   # a hook that reformats, then refuses: its edits go in the patch
-                    git(p, 'add', '-u')
+                if r.code and not (ad and ad.code) and git(p, 'diff', '--quiet', '--ignore-submodules=dirty').code:   # the hook changed files, then refused: its edits in a patch of their own, the staged work back on disk
+                    hk = osp.join(paths.kit_path('wip-patches', create=True), f"{re.sub(r'[^\w.-]', '_', br)}~hook-{time.time_ns()}.patch")
+                    if not git(p, 'diff', '--binary', '--ignore-submodules=dirty', f'--output={hk}').code and osp.exists(hk) and not git(p, 'checkout', '-q', '--', '.').code:
+                        print(f'{slot}: what the commit hook changed is in {hk}')
                 said, wpf = (f'git add failed: {(ad.err or "").strip()[:200]}', '') if ad and ad.code else save_wip_patch(p, br, f"WIP commit refused (exit {r.code}) {' '.join(((r.out or '') + chr(10) + (r.err or '')).split(chr(10)))}".strip()) if r.code else ('', '')
             if said:
                 pw = f'uncommitted files: {said}'

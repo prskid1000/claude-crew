@@ -128,6 +128,17 @@ def test_wt_commit_paths(module_kit, outer):
     bad = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: half')
     assert bad.returncode and 'git add failed, nothing committed' in bad.out + bad.stderr and git(o, 'log', '-1', '--format=%s').stdout.strip() == 'chore: one out'
     (o / 'g3').rename(o.parent / 'g3')
+    with open(o / '.git' / 'info' / 'exclude', 'a') as fh:   # an exclude that names a git-ignored folder: git add stages all and still exits 1
+        fh.write('\nign/\n')
+    (o / 'ign').mkdir()
+    (o / 'ign' / 'x.txt').write_text('x\n')
+    (o / 'g2.txt').write_text('beside it\n')
+    from crafty.lib import wt as W
+    skip = [':(exclude,glob)ign/**']
+    assert W.git(str(o), 'add', '-A', '--', '.', *skip).code == 1 and W._all_staged(str(o), skip)
+    git(o, 'reset', '-q')
+    assert not W._all_staged(str(o), skip)
+    git(o, 'checkout', '-q', '--', 'g2.txt')
 
 
 def test_a_cut_commit_is_repeated_with_its_flags():
@@ -425,9 +436,13 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
     (g / 'f.txt').write_text('f2\n')
     save_git_repo(g, 'mine 2')
     assert crafty(module_kit, 'wt', 'push', '-Dir', g).returncode and git(bare, 'log', '-1', '--format=%s', 'f').stdout.strip() == 'theirs on f'
-    git(g, 'fetch', '-q')   # the branch cut anew with the same patches: nothing of theirs is lost, it pushes
+    git(g, 'fetch', '-q')   # the branch cut anew: refused until its owner has looked (the two resets), then it pushes
     git(g, 'checkout', '-q', '-B', 'f', 'origin/main')
     git(g, 'cherry-pick', '-x', 'origin/main..origin/f')
+    no, mine = crafty(module_kit, 'wt', 'push', '-Dir', g), git(g, 'rev-parse', 'HEAD').stdout.strip()
+    assert no.returncode and f'reset --keep {mine[:12]}' in no.out + no.stderr, no.out + no.stderr
+    git(g, 'reset', '-q', '--keep', 'origin/f')
+    git(g, 'reset', '-q', '--keep', mine)
     assert crafty(module_kit, 'wt', 'push', '-Dir', g).returncode == 0 and git(bare, 'rev-parse', 'f').stdout == git(g, 'rev-parse', 'f').stdout
     git(g, 'reset', '-q', '--hard', 'HEAD~1')
     with pytest.MonkeyPatch.context() as mp:   # git cannot count: refused, never pushed as up to date

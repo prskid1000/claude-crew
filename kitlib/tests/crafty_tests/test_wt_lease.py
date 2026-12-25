@@ -116,7 +116,7 @@ def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_pa
 
 
 @pytest.mark.real
-@pytest.mark.parametrize('hook', ['', '#!/bin/sh\nexit 1\n', '#!/bin/sh\necho x >> b.txt\nexit 1\n'])
+@pytest.mark.parametrize('hook', ['', '#!/bin/sh\nexit 1\n', '#!/bin/sh\necho clobber > b.txt\nexit 1\n'])
 def test_release_keeps_an_edit_beside_a_removed_file(monkeypatch, tmp_path, hook):
     """A git rm'd file and a non-ASCII name beside an edit: all saved (WIP commit, or a patch when the hook refuses), the slot clean."""
     import json
