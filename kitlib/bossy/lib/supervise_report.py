@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L21-47 helpers · L50-118 report · L121-279 flags · L282-383 board messages · L386-395 inbox · L398-472 supervise out ·
-  L475-586 transcripts · L589-631 doing · L634-704 sweep · L707-1015 status rows
+  L475-586 transcripts · L589-631 doing · L634-704 sweep · L707-1016 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -851,9 +851,10 @@ def status_rows(now=None, session=''):
         if live and ph_now:
             np = next_phase(s_(_first(x['script'] for x in rs_now)), ph_now[-1])
             nx = f'next: {np}' if np else None
+        n_st = len({s_(x.get('agentId')) for x in started})   # a resumed agent starts twice: one step
         rows.append(kst.set_status_state({
-            'name': f'{run} (workflow)', 'run': run, 'left': len(running) if live else 0, 'task': f'{leaf} {wn} · steps {len(res)}/{len(started)}{tk}',
-            'stopped': gone, 'done': f"{len(res)}/{len(started)} steps{f', {errs} error(s)' if errs else ''}" if fin else None,
+            'name': f'{run} (workflow)', 'run': run, 'left': len(running) if live else 0, 'task': f'{leaf} {wn} · steps {len(res)}/{n_st}{tk}',
+            'stopped': gone, 'done': f"{len(res)}/{n_st} steps{f', {errs} error(s)' if errs else ''}" if fin else None,
             'wait': wp.get('why'), 'waitAt': wp.get('at'), 'waitNext': wp.get('next'), 'last': latest(seen), 'started': _ctime(w), 'ended': jt,
             'doing': ' · '.join(x for x in (', '.join(ph_now), ', '.join(x['label'] for x in rs_now)) if x) if live and rs_now else None, 'next': nx}, now, stuck))
     # a running step of the same name is that agent now

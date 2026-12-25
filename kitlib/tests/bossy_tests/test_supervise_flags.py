@@ -164,6 +164,30 @@ def test_workflows_skip_torn_lines_and_closed_runs(kit_env, monkeypatch, tmp_pat
     assert [s['agentId'] for s in running_now(st, ['s0'])] == ['s2'] == [s['agentId'] for s in kst.journal_running(st, ['s0'])]   # a live run's newest redo stays running
 
 
+def test_a_resumed_agent_counts_as_one_step(kit_env, monkeypatch, tmp_path, capsys):
+    """Its journal holds two start lines: the status row, the sweep's line and the audit show one step."""
+    from _kit import status as kstatus
+    from bossy.lib import report, supervise as sv, supervise_report
+    d = tmp_path / 'wf_twice'
+    d.mkdir()
+    ev = [{'type': 'started', 'agentId': a, 'label': f'dev:{a}'} for a in ('p1', 'p2')] * 2 + [{'type': 'result', 'agentId': a, 'result': {'status': 'pass'}} for a in ('p1', 'p2')]
+    (d / 'journal.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in ev), encoding='utf-8')
+    now = datetime.datetime.now().astimezone().isoformat()
+    for a in ('p1', 'p2'):
+        (d / f'agent-{a}.jsonl').write_text(json.dumps({'timestamp': now}, separators=(',', ':')) + '\n', encoding='utf-8')
+    monkeypatch.setattr(kstatus, 'recent_workflow_dirs', lambda *a, **k: [str(d)])
+    monkeypatch.setattr(kstatus, 'workflow_dirs', lambda *a, **k: [str(d)])
+    row = next(x for x in supervise_report.status_rows() if 'wf_twice' in str(x.get('name')))
+    assert 'steps 2/2' in row['task'], row
+    sw = sv.Sweep(datetime.datetime.now().timestamp(), {})
+    sv.sec_workflows(sw)
+    assert any(x.startswith('workflow wf_twice: 2 agents, 2 finished') for x in sw.lines), sw.lines
+    capsys.readouterr()
+    report.audit(run='wf_twice')
+    out = capsys.readouterr().out
+    assert out.count('step dev:p1') == 1 and out.count('step dev:p2') == 1, out
+
+
 def test_a_workflow_flag_names_the_run_it_was_launched_as(kit_env, monkeypatch, tmp_path):
     """The crash gate knows runs by their launched name, not by the workflow folder: each flag that would redo or resume a step carries that name."""
     from _kit import status as kstatus

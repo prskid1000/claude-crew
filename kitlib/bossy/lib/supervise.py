@@ -247,7 +247,7 @@ def sec_workflows(sw):
         sw.tool_err += errs
         if errs:
             sw.err_run = name
-        sw.line(f"workflow {name}: {len(started)} agents, {len(res)} finished, {len(running)} running{' (complete)' if done else ''}")
+        sw.line(f"workflow {name}: {len(label_of)} agents, {len(res)} finished, {len(running)} running{' (complete)' if done else ''}")
         if sw.auto_fix and running and any(re.match(r'^(build|review|fix):', str(s.get('label') or '')) for s in started) and sw.within('wave reports'):
             sw.bounded('bossy', ['report', '-Run', name])
         for a in running:

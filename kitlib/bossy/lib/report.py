@@ -238,7 +238,7 @@ def audit(*, run='', agent='', task='', since='', last: int = 0, all_=False, jso
     if wf and j and osp.exists(j) and not stream:   # times: transcript first/last line
         jl = _journal(wf)
         done = {r.get('agentId'): r.get('result') for r in jl if r.get('type') == 'result'}
-        for s in (s for s in jl if s.get('type') == 'started'):
+        for s in {s.get('agentId'): s for s in jl if s.get('type') == 'started'}.values():   # a resumed agent starts twice: one step
             tf = osp.join(wf, f"agent-{s.get('agentId')}.jsonl")
             if not osp.exists(tf):
                 continue
