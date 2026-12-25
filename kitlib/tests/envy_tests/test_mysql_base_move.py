@@ -1,6 +1,6 @@
 """mysql-base-move: envy/lib/mysql_base_move.py (lane ini, the kit.local.json edit, dry run and refusals, -Rename / -Rollback, -Ids nn),
 envy lane ids (laneIds bird / nn), the lane pick, the lane standard rows and lane resync, db_flashback offline parsing (touched slices, CREATE text, inverse ALTER). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import glob, json, os, re, socket, types
+import glob, json, os, re, shutil, socket, types
 import os.path as osp
 
 import pytest
