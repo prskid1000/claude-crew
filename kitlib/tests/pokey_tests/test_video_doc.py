@@ -193,10 +193,16 @@ v.FETCHERS['http'] = held; v.fetch(link, True); o['held'] = v.fetch(link)['kind'
 hs[0].close(); o['back'] = v.fetch(link).get('cached') and os.path.getsize(first['file']); o['nothing'] = v.bench(only='nope')['fails'][0][:15]
 v.FETCHERS['http'] = good
 with open(first['file']): o['read'] = v.fetch(link, True)['kind']   # another run has the file open
+def cut(link, d):
+    open(os.path.join(d, 'a.mp4'), 'w').write('part'); return v.unreadable('cut')
+v.FETCHERS['http'] = cut
+with open(first['file']): v.fetch(link, True)
+o['whole'] = v.fetch(link).get('cached') and os.path.getsize(first['file'])   # a cut refresh wrote into the good copy another run had open
+v.save_json(v.corpus_file(), {'e': {'media': 'evicted', 'link': 'l'}, 'n': {}}); o['skips'] = [v.bench(only=k)['fails'][0][:34] for k in 'en']
 v.tool = lambda n: n
 v.run = lambda *a, **k: types.SimpleNamespace(stdout=json.dumps({'streams': [{'codec_type': 'video', 'width': 1920, 'height': 1080, 'side_data_list': [{'rotation': -90}]}], 'format': {'duration': '3'}}), returncode=0)
 i = v.probe('x'); o['size'] = [i['width'], i['height']]
 p = os.path.join(TMP, 'b\u00e9.png'); cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p); o['img'] = list(v.imread(p).shape); o['none'] = v.imread('nope') is None
 v.keyframes = lambda *a: None; o['again'] = v.detect('x', i, TMP).get('degraded')
 print(json.dumps(o))"""
-    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True}
+    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True}

@@ -261,7 +261,7 @@ def get_mig_touched(e, rn, base, head):
             except ValueError:
                 continue
             if not rel.startswith('../'):
-                set_dirs[x['name']] = rel
+                set_dirs[id(x)] = rel   # a name is optional
         dr = _git(r['wt'], 'diff', '--name-only', f'{base}...{head}')
         for f0 in _lines(dr.out):
             if re.search(config.MIG_PATTERN, f0, re.I) or re.search(_MIG_FILE_RE, f0, re.I) or any(f0.startswith(x) for x in set_dirs.values()):
@@ -276,7 +276,7 @@ def get_mig_touched(e, rn, base, head):
     items = _arr((j or {}).get('items'))
 
     def lost(ms):   # a failed set whose own changed files name no table: its tables are unknown whatever the other sets say
-        mine = [p for p, x in own.items() if len(sets) == 1 or x and x == set_dirs.get(ms['name'])]
+        mine = [p for p, x in own.items() if len(sets) == 1 or x and x == set_dirs.get(id(ms))]
         return not (mine and _arr((db_presets.db_fb(e, 'touched', ['--files', ','.join(mine)]) or {}).get('items')))
     return {'items': items, 'unknown': not items or any(lost(x) for x, _ in failed), 'via': ', '.join(via)}
 

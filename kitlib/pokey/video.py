@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-123 config · L125-414 fetchers · L416-437 probe · L439-445 parts · L447-571 transcribe · L573-685 vision ·
-  L687-813 index · L815-893 read · L895-1027 verbs · L1029-1178 cli
+Sections: L42-123 config · L125-417 fetchers · L419-440 probe · L442-448 parts · L450-574 transcribe · L576-688 vision ·
+  L690-816 index · L818-896 read · L898-1030 verbs · L1032-1181 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -378,7 +378,7 @@ def fetch(link, refresh=False):
         try:
             os.replace(was, src)
         except OSError:   # Windows: a run still has the partial file open
-            return dict(unreadable('another run reads the partial copy of a failed refresh: run this again when it ends'), key=key, link=link, fetcher=name, sidecars={}, meta={})
+            return dict(unreadable('another run still reads a file of a failed refresh: run this again when it ends'), key=key, link=link, fetcher=name, sidecars={}, meta={})
     if old and not refresh and old.get('kind') in ('video', 'image') and osp.isfile(old.get('file', '')) and (name != 'file' or old.get('srcSha') == sha_file(link)):
         old['cached'] = True
         return old
@@ -386,7 +386,10 @@ def fetch(link, refresh=False):
     if osp.isdir(src):   # kept until the new copy is here: a refresh of a dead link leaves the old one usable
         try:
             os.replace(src, was)
-        except OSError:   # Windows: another run reads a file in it: replaced in place
+        except OSError:   # Windows: another run reads a file in it: replaced in place, a copy kept (whole or absent)
+            shutil.rmtree(was + '.tmp', ignore_errors=True)
+            shutil.copytree(src, was + '.tmp')
+            os.replace(was + '.tmp', was)
             shutil.rmtree(src, ignore_errors=True)
     os.makedirs(src, exist_ok=True)
     t0 = time.time()
