@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L24-55 config · L58-231 login · L234-304 browsers · L307-494 tabs · L497-628 session · L631-761 actions ·
-  L764-778 ui checks · L781-896 evidence · L899-916 cli"""
+Sections: L24-59 config · L62-235 login · L238-308 browsers · L311-498 tabs · L501-632 session · L635-765 actions ·
+  L768-782 ui checks · L785-902 evidence · L905-922 cli"""
 import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -50,7 +50,11 @@ DEFAULTS = _read_json(osp.join(SKILLS, 'crafty', 'kit.example.json'), {})['local
 def browser_opts(t, c=None):
     """The browser block: defaults (size; lang from the OS locale), then the config's (c, else cfg()), then target t's."""
     import locale
-    lang = (locale.getlocale()[0] or 'en-US').replace('_', '-')
+    lang = locale.getlocale()[0]
+    if os.name == 'nt':   # getlocale says 'English_United States' there
+        import ctypes
+        lang = locale.windows_locale.get(ctypes.windll.kernel32.GetUserDefaultLCID())
+    lang = (lang or 'en-US').replace('_', '-')
     return {'engine': 'chrome', 'lang': lang, 'width': DEFAULTS['width'], 'height': DEFAULTS['height'], **((cfg() if c is None else c).get('browser') or {}),
             **((t or {}).get('browser') or {})}
 
@@ -868,21 +872,23 @@ def record(s, file):
     cdp.send('Page.startScreencast', {'format': 'jpeg', 'quality': 80})
 
     def stop():
+        end = time.time()   # the screencast sends a frame per change: the last one stood until now
         _quiet_call(cdp.send, 'Page.stopScreencast')
         _quiet_call(cdp.detach)
-        try:
-            if frames:
-                lst = osp.join(d, 'frames.txt')
-                with open(lst, 'w', encoding='utf-8') as h:
-                    for i, (f, ts) in enumerate(frames):
-                        nxt = frames[i + 1][1] if i + 1 < len(frames) else ts + 0.04
-                        h.write(f"file '{f.replace(chr(92), '/')}'\nduration {max(0.01, nxt - ts):.3f}\n")
-                    h.write(f"file '{frames[-1][0].replace(chr(92), '/')}'\n")
-                codec = ['-c:v', 'libvpx-vp9'] if file.lower().endswith('.webm') else ['-c:v', 'libx264', '-pix_fmt', 'yuv420p']
+        if frames:
+            lst = osp.join(d, 'frames.txt')
+            with open(lst, 'w', encoding='utf-8') as h:
+                for i, (f, ts) in enumerate(frames):
+                    nxt = frames[i + 1][1] if i + 1 < len(frames) else max(end, ts + 0.04)
+                    h.write(f"file '{f.replace(chr(92), '/')}'\nduration {max(0.01, nxt - ts):.3f}\n")
+                h.write(f"file '{frames[-1][0].replace(chr(92), '/')}'\n")
+            codec = ['-c:v', 'libvpx-vp9'] if file.lower().endswith('.webm') else ['-c:v', 'libx264', '-pix_fmt', 'yuv420p']
+            try:
                 subprocess.run([ff, '-y', '-loglevel', 'error', '-f', 'concat', '-safe', '0', '-i', lst, '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', *codec, file],
                                check=True, capture_output=True, timeout=600)
-        finally:
-            shutil.rmtree(d, ignore_errors=True)
+            except (subprocess.SubprocessError, OSError) as e:
+                raise RuntimeError(f"record: ffmpeg made no {file} ({(getattr(e, 'stderr', None) or b'').decode('utf-8', 'replace').strip()[-200:] or e}); its frames: {lst}") from e
+        shutil.rmtree(d, ignore_errors=True)
         v = s.page.viewport_size or {}
         with open(file + '.events.json', 'w', encoding='utf-8') as h:
             json.dump({'source': 'pokey', 'start': start, **({'size': [v['width'], v['height']]} if v.get('width') else {}), 'events': acts[frm:]}, h, indent=1)

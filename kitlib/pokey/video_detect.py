@@ -1113,7 +1113,7 @@ def detect(path, info, out_dir, fj=None):
     side, src = load_sidecar(fj or {}, dur)
     r = keyframes(path, W, H, dur, [e['t'] for e in side])
     if r is None:
-        return {'fps': float(CFG['detect']['fps']), 'duration': dur, 'events': [], 'keyframes': [], 'counts': {}, 'reason': 'no frames decoded'}
+        return {'fps': float(CFG['detect']['fps']), 'duration': dur, 'events': [], 'keyframes': [], 'counts': {}, 'degraded': True, 'reason': 'no frames decoded'}   # degraded: the next index tries again
     dur = dur or r['frames_analysed'] / r['fps']
     kept, cands = r['kept'], r['cands']
     kref = lambda n: f'k{n:03d}' if n is not None else None

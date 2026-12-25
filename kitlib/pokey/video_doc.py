@@ -39,7 +39,7 @@ def mark_frame(path, box, out):
     if not box or len(box) != 4:
         return path, None
     import cv2
-    img = cv2.imread(path)
+    img = imread(path)
     if img is None:
         return path, None
     h, w = img.shape[:2]

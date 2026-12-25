@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-123 config · L125-394 fetchers · L396-414 probe · L416-422 parts · L424-548 transcribe · L550-653 vision ·
-  L655-781 index · L783-862 read · L864-996 verbs · L998-1147 cli
+Sections: L42-123 config · L125-403 fetchers · L405-426 probe · L428-434 parts · L436-560 transcribe · L562-674 vision ·
+  L676-802 index · L804-882 read · L884-1016 verbs · L1018-1167 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -188,6 +188,9 @@ def http_get(url, dest=None, headers=None, timeout=60):
         if dest:
             with open(dest, 'wb') as f:
                 shutil.copyfileobj(r, f)
+                got, want = f.tell(), r.headers.get('Content-Length')
+            if want and not r.headers.get('Content-Encoding') and got != int(want):   # a dropped connection reads as the end of the file
+                raise OSError(f'{got} of {want} bytes came')
             return ctype, None
         return ctype, r.read()
 
@@ -358,7 +361,7 @@ def seekable(path, src):
     if re.fullmatch(r'\s*\d+(\.\d+)?\s*', r.stdout or ''):
         return path
     out = osp.join(src, 'video-seekable.mp4')
-    r = run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-i', path, '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', out], timeout=3600)   # param-ok: hang bound
+    r = run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-i', path, '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', out], timeout=3600)   # param-ok: hang bound
     return out if not r.returncode and osp.isfile(out) else path
 
 def fetch(link, refresh=False):
@@ -372,8 +375,10 @@ def fetch(link, refresh=False):
         old['cached'] = True
         return old
     src = osp.join(d, 'src')
-    if osp.isdir(src):
-        shutil.rmtree(src, ignore_errors=True)
+    was = src + '.was'
+    shutil.rmtree(was if osp.isdir(src) else src, ignore_errors=True)
+    if osp.isdir(src):   # kept until the new copy is here: a refresh of a dead link leaves the old one usable
+        os.replace(src, was)
     os.makedirs(src, exist_ok=True)
     t0 = time.time()
     try:
@@ -383,6 +388,10 @@ def fetch(link, refresh=False):
     res.update({'key': key, 'link': link, 'fetcher': name, 'fetchSec': round(time.time() - t0, 1), 'pipeline': PIPE})
     res.setdefault('sidecars', {})
     res.setdefault('meta', {})
+    if res['kind'] == 'unreadable' and osp.isdir(was):
+        shutil.rmtree(src, ignore_errors=True)
+        os.replace(was, src)
+    shutil.rmtree(was, ignore_errors=True)
     if res['kind'] == 'video' and tool('ffprobe'):
         res['srcSha'] = sha_file(res['file'])
         res['file'] = seekable(res['file'], src)
@@ -399,11 +408,14 @@ def probe(path):
     exe = tool('ffprobe')
     if not exe:
         raise RuntimeError('ffprobe is not on PATH')
-    r = run([exe, '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate', '-of', 'json', path], timeout=60)   # param-ok: hang bound
+    r = run([exe, '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate:stream_tags=rotate:stream_side_data=rotation', '-of', 'json', path], timeout=60)   # param-ok: hang bound
     j = json.loads(r.stdout or '{}')
     v = next((s for s in j.get('streams', []) if s.get('codec_type') == 'video'), {})
     info = {'duration': float(j.get('format', {}).get('duration') or 0), 'width': int(v.get('width') or 0), 'height': int(v.get('height') or 0),
             'audio': any(s.get('codec_type') == 'audio' for s in j.get('streams', []))}
+    turn = next((x['rotation'] for x in v.get('side_data_list') or [] if x.get('rotation')), (v.get('tags') or {}).get('rotate') or 0)
+    if int(float(turn)) % 180:   # a phone held upright: every decoder turns the frames, the header keeps the sensor's size
+        info['width'], info['height'] = info['height'], info['width']
     if info['audio']:   # a recorder without a mic writes a silent track: no STT call for it
         r = run([tool('ffmpeg') or 'ffmpeg', '-hide_banner', '-i', path, '-vn', '-af', 'volumedetect', '-f', 'null', '-'], timeout=600)   # param-ok: hang bound
         m = re.search(r'max_volume: (-?[\d.]+) dB', r.stderr or '')
@@ -576,10 +588,18 @@ def vision(det, fj, out_dir):
     return {'items': [], 'pending': tg, 'segments': len(segments_of(float(det.get('duration') or 0))), 'maxFrames': len(tg), 'budget': det.get('budget'),
             'reason': f'{len(tg)} keyframes unread: run vidy' if tg else 'no keyframes'}
 
+def imread(p):
+    """cv2.imread for any file name (OpenCV on Windows opens no non-ASCII path) -> the image, None when unreadable."""
+    import cv2
+    import numpy as np
+    try:
+        return cv2.imdecode(np.fromfile(p, np.uint8), cv2.IMREAD_COLOR)
+    except (OSError, cv2.error):
+        return None
+
 def image_tokens(p):
     """Claude's image input cost of one file (claude_tokens)."""
-    import cv2
-    img = cv2.imread(p)
+    img = imread(p)
     return claude_tokens(img.shape[1], img.shape[0]) if img is not None else 0
 
 def frames(key, segment=None):
@@ -641,10 +661,11 @@ def write_vision(key, items_file, model=None, tokens=None):
         seen = {same(p) for x in old.get('items') or [] for p in x.get('frames') or []}
         new = [p for p in read if same(p) not in seen]   # a frame read again is counted once
         done = seen | {same(p) for p in read}
-        res = dict(old, by='vidy', model=model or CFG['vidy']['model'], items=sorted(keep + items, key=lambda x: x['t']),
+        left = [x for x in old.get('pending') or [] if same(x['file']) not in done]
+        res = dict(old, by='vidy', reason=f'{len(left)} keyframes unread: run vidy' if left else '', model=model or CFG['vidy']['model'], items=sorted(keep + items, key=lambda x: x['t']),
                    framesRead=len(done), imageTokens=int(old.get('imageTokens') or 0) + sum(image_tokens(p) for p in new),
                    tokens=(int(old.get('tokens') or 0) + int(tokens)) if tokens else old.get('tokens'),
-                   pending=[x for x in old.get('pending') or [] if same(x['file']) not in done])
+                   pending=left)
         save_json(osp.join(ix, 'vision.json'), res)
     finally:
         lk.close()
@@ -824,8 +845,7 @@ def read(key, start=None, end=None, at=None, win=None, around_error=False, frame
     out = out or osp.join(kd, 'reads')
     os.makedirs(out, exist_ok=True)
     if fj['kind'] == 'image':
-        import cv2
-        p = save_jpeg(cv2.imread(fj['file']), osp.join(out, f'{key}-image.jpg'), size)
+        p = save_jpeg(imread(fj['file']), osp.join(out, f'{key}-image.jpg'), size)
         return [f'image {key}: {p}'] + [f"screen: {x['text']}" for x in vi.get('items', [])] + [f"unread image: {x['file']} (run vidy)" for x in vi.get('pending') or []]
     wins = error_windows(ixj, det, win) if around_error else [window(start, end, at, win, dur)]
     if around_error and not wins:

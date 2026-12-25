@@ -1,7 +1,7 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L17-76 steps · L79-353 user · L356-402 ui login"""
+Sections: L17-76 steps · L79-356 user · L359-405 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
@@ -100,6 +100,7 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
             t = tg[target]
     if not t:
         raise RuntimeError(f"Unknown target '{target}'. Known: {', '.join(tg)} (a lane/env name: use its target; envy.py envs lists lanes)")
+    target = next((k for k in tg if tg[k] is t), target)   # its stored spelling: a write under another one makes a second target
     made = t.get('created') if isinstance(t.get('created'), dict) else {}
     if action == 'list':
         for n in (t.get('users') or {}):
@@ -222,7 +223,8 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     def put(tt):
         tt['users'][name] = [name, pw_ref]
         tt['created'][name] = rec
-    save(put)   # the password is stored before the create call
+    if not found or mk:   # an account that was there and stored as shared stays shared: no created row, deactivate refuses it
+        save(put)   # the password is stored before the create call
     if not found:
         try:
             for st in _list(steps['create']):
@@ -234,8 +236,9 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
                 there = None
             if not there:
                 def drop(tt):
-                    if not keep:   # a kept ref was stored before this create: it stays
-                        tt['users'].pop(name, None)
+                    tt['users'].pop(name, None)
+                    if local:   # stored before this create: it stays
+                        tt['users'][name] = local
                     tt['created'].pop(name, None)
                 save(drop)
                 if pw_ref.startswith('secret:') and not keep:   # only the secret this create wrote

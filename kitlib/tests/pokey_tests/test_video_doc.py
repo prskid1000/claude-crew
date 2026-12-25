@@ -161,3 +161,33 @@ def test_devtools_note_comment_or_body_line(kit, tmp_path, answer, want):
                        env=clean_env(str(tmp_path / 'home')), timeout=60)
     o = json.loads([x for x in r.stdout.splitlines() if x.startswith('{')][-1]) if '{' in r.stdout else pytest.fail(r.stderr[-1500:])
     assert o['calls'] == want and ('comment 11' in o['out'] if 'note' in answer else 'body line' in o['out'])
+
+
+@pytest.mark.real
+def test_video_input_faults_keep_what_is_there(kit, tmp_path):
+    """A refresh of a dead link keeps the old copy, a cut download is an error, an upright phone's size is turned, a non-ASCII image is read,
+    a video with no decoded frame is tried again."""
+    body = """
+import http.server, threading
+class H(http.server.BaseHTTPRequestHandler):
+    def do_GET(self):
+        self.send_response(200); self.send_header('Content-Length', '1000'); self.end_headers(); self.wfile.write(b'x' * 10)
+    def log_message(self, *a): pass
+srv = http.server.HTTPServer(('127.0.0.1', 0), H); threading.Thread(target=srv.serve_forever, daemon=True).start()
+o = {}
+try:
+    v.http_get(f'http://127.0.0.1:{srv.server_port}/a', os.path.join(TMP, 'a.bin')); o['cut'] = 'passed'
+except OSError as e:
+    o['cut'] = str(e)
+v.sha_file = lambda p: 's'; v.tool = lambda n: ''; link = 'https://media.example/x.mp4'
+def good(link, d):
+    p = os.path.join(d, 'a.mp4'); open(p, 'w').close(); return {'kind': 'video', 'file': p}
+v.select = lambda l: 'http'; v.FETCHERS['http'] = good; first = v.fetch(link)
+v.FETCHERS['http'] = lambda l, d: v.unreadable('404'); o['refresh'] = v.fetch(link, True)['kind']; o['kept'] = v.fetch(link).get('cached') and os.path.isfile(first['file'])
+v.tool = lambda n: n
+v.run = lambda *a, **k: types.SimpleNamespace(stdout=json.dumps({'streams': [{'codec_type': 'video', 'width': 1920, 'height': 1080, 'side_data_list': [{'rotation': -90}]}], 'format': {'duration': '3'}}), returncode=0)
+i = v.probe('x'); o['size'] = [i['width'], i['height']]
+p = os.path.join(TMP, 'b\u00e9.png'); cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p); o['img'] = list(v.imread(p).shape); o['none'] = v.imread('nope') is None
+v.keyframes = lambda *a: None; o['again'] = v.detect('x', i, TMP).get('degraded')
+print(json.dumps(o))"""
+    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True}

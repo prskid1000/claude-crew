@@ -1,4 +1,5 @@
-"""pokey ui matrix: a variant's throw is its FAIL row and the rest still run; tester_screen raises fn's own throw; a variant's context gets only set options. Usage: python -X utf8 kitlib/tests/kit_tests.py --area ui-matrix. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""pokey ui matrix: a variant's throw is its FAIL row and the rest still run; tester_screen raises fn's own throw; a variant's context gets only set options;
+contrast, hit test, page check and recording on a real page; a failed phone action raises. Usage: python -X utf8 kitlib/tests/kit_tests.py --area ui-matrix. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
 from pokey.lib import ui_checks as uc
@@ -53,3 +54,59 @@ def test_tester_screen_raises_the_original_throw(monkeypatch):
     with pytest.raises(AssertionError):
         uc.tester_screen(_S(), _bare_assert)
     assert uc.tester_screen(_S(), lambda v: {'error': 'data, not a throw'})[0]['result'] == {'error': 'data, not a throw'}
+
+
+def test_matrix_names_a_failed_connect():
+    s = _S()
+    s.connect = lambda: (_ for _ in ()).throw(RuntimeError('CDP refused'))
+    rows = uc.matrix(s, lambda v: {'result': 'PASS'}, {'viewports': ['1366x768', '390x844']}, parallel=2)
+    assert [r['result']['error'] for r in rows] == ['no browser connection: CDP refused'] * 2
+
+
+@pytest.mark.real
+def test_checks_and_recording_on_a_real_page(tmp_path):
+    """contrast reads any CSS colour, hit_test takes the shown one of two same texts, page_check starts each state with empty storage in
+    one load, a recording lasts as long as its last screen stood."""
+    import shutil
+    import subprocess
+    from pokey.lib import browser as b, engine_playwright as ep
+    if not b.CHROME or not shutil.which('ffmpeg'):
+        pytest.skip('never here: no Chrome or no ffmpeg')
+    html = tmp_path / 'p.html'
+    html.write_text("""<p id=a style="color:oklch(0.55 0 0);background:oklch(0.5 0 0)">text</p><p id=b style="color:rgb(0,0,0)">text</p>
+<b style="display:none">Save</b><button>Save</button>
+<script>document.title = String(localStorage.length); localStorage.setItem('x', '1')</script>""", encoding='utf-8')
+    br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)
+    try:
+        page = br.new_page()
+        page.goto(html.as_uri())
+        bad, good = uc.contrast(page, '#a'), uc.contrast(page, '#b')
+        assert not bad['pass'] and bad['ratio'] < 1.5 and good['pass'], (bad, good)
+        assert uc.hit_test(page, [{'text': 'Save'}])['pass']
+        s = type('S', (), {'page': page, 'engine': 'chrome'})()
+        stop = b.record(s, str(tmp_path / 'r.mp4'))
+        page.wait_for_timeout(1500)
+        d = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', stop()], capture_output=True, text=True)
+        assert float(d.stdout) > 1, d
+    finally:
+        br.close()
+    fns = "window.__uic = { settle: () => '', openAll: () => 0, scan: () => [{ el: document.title }], fit: () => [] };" \
+          "for (const k of ['layout', 'rows', 'svgs', 'cols', 'stray', 'links']) window.__uic[k] = () => []"
+    res = uc.page_check(fns, html.as_uri(), [800], [[]], str(tmp_path), 's')
+    assert [r['clipped'] for r in res] == [[{'el': '0'}]] * 2, res
+
+
+def test_phone_actions_quote_text_and_raise_on_failure(monkeypatch):
+    import types
+    from pokey.lib import ui_android as ua
+    sent, ans = [], {'code': 0, 'out': '', 'err': ''}
+    monkeypatch.setattr(ua, 'adb', lambda *a, **k: sent.append(a) or types.SimpleNamespace(**ans))
+    monkeypatch.setenv('ANDROID_SERIAL', '192.168.1.3:40001')
+    assert ua.tag() == '192.168.1.3_40001'
+    say = []
+    assert ua.run('type', ["it's *", '', '', ''], say.append) == 0 == ua.run('openurl', ['http://h/a?b=1&c=2', '', '', ''], say.append)
+    assert sent[0][-1] == """'it'"'"'s%s*'""" and sent[1][-1] == "'http://h/a?b=1&c=2'"
+    for bad in ({'code': 1, 'out': '', 'err': 'error: device offline'}, {'code': 0, 'out': 'Starting: Intent\nError: Activity not started, unable to resolve Intent', 'err': ''}):
+        ans.update(bad)
+        with pytest.raises(RuntimeError, match='device offline|unable to resolve'):
+            ua.run('openurl', ['x', '', '', ''], say.append)

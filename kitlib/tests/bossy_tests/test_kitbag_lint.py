@@ -521,7 +521,7 @@ def test_ui_check_open_before_clicks(mods, monkeypatch, tmp_path):
     out = io.StringIO()
     monkeypatch.setattr(sys, 'stdout', out)
     assert kt.cmd_ui_check([str(tmp_path / 'p.html'), '--widths', '900', '--open', 'runs,nosuch', '--click', '#b']) == 1
-    assert calls[:9] == ['goto', 'goto', 'open runs', 'open nosuch'] + ['goto', 'goto', 'open runs', 'open nosuch', 'click #b'] and calls.count('open runs') == 4
+    assert calls[:7] == ['goto', 'open runs', 'open nosuch'] + ['goto', 'open runs', 'open nosuch', 'click #b'] and calls.count('open runs') == 4
     assert 'CLIP #nosuch: open failed: no section sec-nosuch' in out.getvalue() and 'CLIP #runs' not in out.getvalue()
     assert inits and inits[0] == kt.read(kt.PAGE_JS) and 'const openAll' in inits[0]   # the in-page checks: ui-checks.js, read by path
 

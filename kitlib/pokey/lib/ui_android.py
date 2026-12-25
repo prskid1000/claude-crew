@@ -1,7 +1,7 @@
 """pokey ui on a leased Android phone (uiautomator + adb; ANDROID_SERIAL) (lib/ui_android.py; the laneApk deploy kind: lib/deployed.py).
 Usage: pokey.lib.ui calls run(action, [arg, arg2, arg3, arg4], emit). Exit codes: run's return (0 ok · 1 NOT FOUND / TIMEOUT / failed · 2 usage).
-Sections: L15-162 device · L165-245 mic"""
-import glob, os, re, sys, tempfile, time
+Sections: L15-170 device · L173-253 mic"""
+import glob, os, re, shlex, sys, tempfile, time
 import os.path as osp
 import xml.etree.ElementTree as ET
 
@@ -25,8 +25,16 @@ def adb(*args, timeout=120):
     return run_exe(adb_path(), [str(x) for x in args], timeout=timeout)
 
 
+def act(*args):
+    """One phone action: adb shell <args>, raising when adb or the phone's command fails (am start: exit 0 with an Error line)."""
+    r = adb('shell', *args)
+    bad = re.search(r'(?m)^(Error|Exception|java\.\S+Exception)\b.*', f'{r.out}\n{r.err}')
+    if r.code or bad:
+        raise RuntimeError(f"phone {tag()}: {args[0]} {args[1]} failed: {bad.group(0) if bad else (r.err or r.out).strip()[-200:] or f'exit {r.code}'}")
+
+
 def tag():
-    return os.environ.get('ANDROID_SERIAL') or 'default'
+    return re.sub(r'[^\w.-]', '_', os.environ.get('ANDROID_SERIAL') or 'default')   # a file name: 192.168.1.3:40001 has a colon
 
 
 def nodes():
@@ -78,7 +86,7 @@ def run(action, a, emit):
         if not n:
             failed = True
             return emit(f'NOT FOUND: {w}')
-        adb('shell', 'input', 'tap', n['x'], n['y'])
+        act('input', 'tap', n['x'], n['y'])
         emit(tapped(n, w))
     if action == 'dump':
         for n in nodes():
@@ -90,23 +98,23 @@ def run(action, a, emit):
     elif action == 'tapid':
         tap(find(nodes(), f'#{arg}'), f'#{arg}')
     elif action == 'tapxy':
-        adb('shell', 'input', 'tap', arg, arg2)
+        act('input', 'tap', arg, arg2)
         emit(f'tapped {arg},{arg2}')
     elif action == 'type':
-        adb('shell', 'input', 'text', re.sub(r'([#&;()<>|$\'"])', r'\\\1', arg.replace(' ', '%s')))
+        act('input', 'text', shlex.quote(arg.replace(' ', '%s')))
         emit('typed')
     elif action == 'clear':   # the focused field; arg = deletes
-        adb('shell', 'input', 'keyevent', 'KEYCODE_MOVE_END')
-        adb('shell', 'input', 'keyevent', *['KEYCODE_DEL'] * (int(arg) if arg else 50))
+        act('input', 'keyevent', 'KEYCODE_MOVE_END')
+        act('input', 'keyevent', *['KEYCODE_DEL'] * (int(arg) if arg else 50))
         emit('cleared')
     elif action == 'key':
-        adb('shell', 'input', 'keyevent', arg)
+        act('input', 'keyevent', arg)
         emit(f'key {arg}')
     elif action == 'swipe':
-        adb('shell', 'input', 'swipe', arg, arg2, arg3, arg4, 400)
+        act('input', 'swipe', arg, arg2, arg3, arg4, 400)
         emit('swiped')
     elif action == 'openurl':
-        adb('shell', 'am', 'start', '-a', 'android.intent.action.VIEW', '-d', arg)
+        act('am', 'start', '-a', 'android.intent.action.VIEW', '-d', shlex.quote(arg))   # the & of a query ends a command there
         emit(f'opened {arg}')
     elif action == 'shot':
         emit(f'saved {shot(arg, arg2)}')
@@ -141,12 +149,12 @@ def run(action, a, emit):
         if not hits:
             emit('NOT FOUND: no shutter (pass its resource-id: pokey.py ui photo <id>; pokey.py ui dump shows ids)')
             return 1
-        adb('shell', 'input', 'tap', hits[0]['x'], hits[0]['y'])
+        act('input', 'tap', hits[0]['x'], hits[0]['y'])
         time.sleep(4)   # param-ok: settle pause
         rx = f'^{re.escape(arg2)}$' if arg2 else setting('qa.confirmText', '^(OK|Done|Use photo|Save|Confirm|✓|Use)$')
         ok = next((x for x in nodes() if re.search(rx, x['text'], re.I)), None)
         if ok:
-            adb('shell', 'input', 'tap', ok['x'], ok['y'])
+            act('input', 'tap', ok['x'], ok['y'])
             time.sleep(2)   # param-ok: settle pause
             emit(f"photo taken and accepted ('{ok['text']}')")
         else:

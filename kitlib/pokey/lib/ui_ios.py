@@ -1,7 +1,7 @@
 """pokey ui on iOS Simulators (devices.type ios; KIT_DEVICE = udid, else the booted one) (lib/ui_ios.py): shot, openurl, log through
 xcrun simctl; dump, tap, tapid, tapxy, type, clear, key, swipe, shotmark, wait through idb (fb-idb + idb_companion). photo / mic refuse.
 Usage: pokey.lib.ui calls run(action, [arg, arg2, arg3, arg4], emit). Exit codes: run's return (0 ok · 1 NOT FOUND / TIMEOUT · 2 usage); a failed idb raises.
-Sections: L16-156 device"""
+Sections: L16-158 device"""
 import json, os, re, time
 import os.path as osp
 
@@ -121,7 +121,9 @@ def run(action, a, emit):
         idb('ui', 'swipe', *udid(), arg, arg2, arg3, arg4, '--duration', '0.4')
         emit('swiped')
     elif action == 'openurl':
-        run_exe('xcrun', ['simctl', 'openurl', tag(), arg], timeout=60)   # param-ok: hang bound
+        r = run_exe('xcrun', ['simctl', 'openurl', tag(), arg], timeout=60)   # param-ok: hang bound
+        if r.code:
+            raise RuntimeError(f'simctl openurl failed (exit {r.code}): {(r.err or r.out).strip()[-200:]}')
         emit(f'opened {arg}')
     elif action == 'shot':
         emit(f'saved {shot(arg, arg2)}')

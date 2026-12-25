@@ -2,7 +2,7 @@
 lib/ui_checks.py); browser.py re-exports them. Usage: from pokey.lib import browser as b; b.layout_issues(s.page);
 b.contrast(s.page, '.icon'); a case at every variant: python -X utf8 <kit>/kitlib/pokey/lib/matrix.py; kitbag.py ui-check's render: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks
 page-check < <json>. Exit codes: none (a module) · page-check: 0 one JSON line · 1 the render failed · 2 usage.
-Sections: L11-89 checks · L92-260 matrix · L263-351 waits · L354-431 page check"""
+Sections: L11-92 checks · L95-267 matrix · L270-358 waits · L361-438 page check"""
 import base64, hashlib, html, os, os.path as osp, re, threading, time
 
 from pokey.lib import engine_playwright as ep
@@ -49,7 +49,10 @@ def layout_issues(page, scope='body', ignore=()):
 
 
 CONTRAST_JS = r"""(e) => {
-  const rgba = (s) => { const n = (String(s).match(/[\d.]+/g) || []).map(Number); return /^rgba?\(/.test(s) && n.length >= 3 ? [n[0], n[1], n[2], n[3] ?? 1] : null }
+  const px = document.createElement('canvas').getContext('2d', { willReadFrequently: true })
+  const rgba = (s) => { const n = (String(s).match(/[\d.]+/g) || []).map(Number); if (/^rgba?\(/.test(s) && n.length >= 3) return [n[0], n[1], n[2], n[3] ?? 1]
+    if (!CSS.supports('color', s)) return null   // none, url(#gradient)
+    px.clearRect(0, 0, 1, 1); px.fillStyle = s; px.fillRect(0, 0, 1, 1); const d = px.getImageData(0, 0, 1, 1).data; return [d[0], d[1], d[2], d[3] / 255] }
   const over = (f, b) => f.slice(0, 3).map((x, i) => x * f[3] + b[i] * (1 - f[3]))
   const text = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())
   const g = text ? e : [e, ...e.querySelectorAll('path,circle,rect,polygon,ellipse,line,use')].find((x) => x instanceof SVGElement) || e, gc = getComputedStyle(g)
@@ -75,7 +78,7 @@ def contrast(page, selector, min=None):
 
 HIT_JS = r"""(ts) => ts.map((t) => {
   const own = (x) => [...x.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim() === t.text)
-  const e = typeof t === 'string' ? document.querySelector(t) : [...document.querySelectorAll('body *')].find(own)
+  const all = typeof t === 'string' ? [] : [...document.querySelectorAll('body *')].filter(own), e = typeof t === 'string' ? document.querySelector(t) : all.find((x) => x.getClientRects().length) || all[0]
   if (!e) return { target: t, ok: false, by: 'not found' }
   e.scrollIntoView({ block: 'center', inline: 'center' }); const r = e.getBoundingClientRect(), h = r.width > 0 && r.height > 0 ? document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) : null
   const ok = !!h && (h === e || e.contains(h) || h.contains(e))
@@ -183,7 +186,11 @@ def matrix(s, fn, m, parallel=1, variant_sec=300):
         out[i]['ms'] = int((time.time() - t0) * 1000)
 
     def work(main):
-        browser = s.browser if main else s.connect()
+        try:
+            browser = s.browser if main else s.connect()
+        except Exception as e:
+            lost.append(str(e)[:300])
+            return
         while True:
             with lock:
                 i = nxt[0]
@@ -191,7 +198,7 @@ def matrix(s, fn, m, parallel=1, variant_sec=300):
             if i >= len(vs):
                 return
             run_one(browser, i)
-    n = max(1, min(parallel, len(vs)))
+    n, lost = max(1, min(parallel, len(vs))), []
     if n == 1:
         work(True)
         return out
@@ -203,7 +210,7 @@ def matrix(s, fn, m, parallel=1, variant_sec=300):
         t.join(max(0, end - time.time()))
     for i, v in enumerate(vs):
         if out[i] is None:
-            out[i] = {'variant': v['tag'], 'result': {'result': 'FAIL', 'error': f'variant timed out after {variant_sec} s (qa.matrixRun.variantSec)'}, 'ms': variant_sec * 1000}
+            out[i] = {'variant': v['tag'], 'result': {'result': 'FAIL', 'error': f'no browser connection: {lost[0]}' if len(lost) == n else f'variant timed out after {variant_sec} s (qa.matrixRun.variantSec)'}, 'ms': variant_sec * 1000}
     return out
 
 
@@ -377,14 +384,14 @@ def page_check(fns, href, widths, states, out, stem, opens=()):
                 ctx = ep.playwright().chromium.launch_persistent_context(ud, executable_path=b.CHROME, headless=True, has_touch=touch,
                                                                          args=[*b.QUIET_ARGS, '--disk-cache-size=1'])
                 ctx.add_init_script(fns)
+                ctx.add_init_script("if (top === window && window.name !== 'uic') { try { localStorage.clear(); sessionStorage.clear() } catch (e) { } window.name = 'uic' }")
                 page, touch_on = (ctx.pages[0] if ctx.pages else ctx.new_page()), touch
             for theme in ('light', 'dark'):
                 for si, clicks in enumerate(states):
                     clipped = []
                     page.set_viewport_size({'width': width, 'height': 844 if touch else 900})
                     page.emulate_media(color_scheme=theme)
-                    page.goto(href, wait_until='load')
-                    page.evaluate('() => { try { localStorage.clear(); sessionStorage.clear() } catch (e) { } }')   # fresh storage: a first visit
+                    page.evaluate("() => { window.name = '' }")   # fresh storage: a first visit (the init script above)
                     page.goto(href, wait_until='load')
                     for oid in opens:
                         try:
