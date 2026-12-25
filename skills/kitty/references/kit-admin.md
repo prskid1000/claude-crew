@@ -101,7 +101,7 @@ add candidates. Only proven findings (`file:line`, the breaking input, the effec
 
 ## kitty step 7 (audit)
 `$O learn -Stats`, `-Show -Last 300`, `kitbag.py note list --retired`, the newest `<runtime>/logs/retros/*.md`,
-`bossy.py audit -Since 7d`, `kitbag.py faults --all`; a retired note seen again = a regression finding. Each pattern -> a kit fix
+`bossy.py audit -Since 7d -Json` (count it by script), `kitbag.py faults --all`; a retired note seen again = a regression finding. Each pattern -> a kit fix
 when a script, guard, check or default can prevent it (`learn -Skill <s> -Fixed '<signal>' -Ref <sha>`, `note retire <id>
 --why "fixed in kit <sha>"`), else `note save` with the reason.
 

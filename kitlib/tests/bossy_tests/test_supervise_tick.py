@@ -303,11 +303,15 @@ def test_shell_transcripts_flag_a_shared_command(kit_env, tmp_path, monkeypatch)
     old = now - datetime.timedelta(hours=3)
     procs = [{'pid': 1, 'ppid': 0, 'name': 'claude.exe', 'cmd': 'claude', 'created': old}, {'pid': 11, 'ppid': 1, 'name': 'bash.exe', 'cmd': "bash -c eval 'python long_job.py'", 'created': old, 'cpu': 0.0}]
     killed = []
-    for shared in (True, False):
+    key = f'11@{shells._iso(old)}'
+    for shared, st in ((True, {}), (False, {}), (True, {'tx': 'D:/p/a.jsonl', 'bg': True}), (False, {'tx': 'D:/p/a.jsonl', 'bg': True})):   # st: stored before the mark was kept
         monkeypatch.setattr(shells, 'find_shell_transcripts', lambda want, shared=shared: {k: {'file': 'D:/p/a.jsonl', 'bg': True, 'shared': shared} for k in want})
-        r = shells.shell_sweep({}, now, auto_fix=True, procs=procs, sampler=lambda pids: {}, gap_seconds=0, kill=lambda pid, tree: killed.append((shared, pid)))
+        r = shells.shell_sweep({'shells': {key: st}} if st else {}, now, auto_fix=True, procs=procs, sampler=lambda pids: {}, gap_seconds=0, kill=lambda pid, tree: killed.append((shared, bool(st), pid)))
         assert not any('taskkill' in f['action'] for f in r['flags'])
-    assert killed == [(False, 11)]
+    assert killed == [(False, False, 11), (False, True, 11)]
+    monkeypatch.setattr(shells, 'reap_ok', lambda *a: False)   # it works in a held worktree: no kill, and the line says so
+    r = shells.shell_sweep({}, now, auto_fix=True, procs=procs, sampler=lambda pids: {}, gap_seconds=0, kill=lambda *a: killed.append(a))
+    assert len(killed) == 2 and [f['action'] for f in r['flags']] == ['no kill: it works in a worktree a live agent or a landing holds']
 
 
 def test_tick_pid_alive_checks_start():

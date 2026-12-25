@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-442 shells · L445-587 memory"""
+Sections: L20-447 shells · L450-592 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -255,7 +255,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
     want = {}
     for p in shells:
         k0 = f"{p['pid']}@{_iso(made0(p))}"
-        if not (isinstance(old.get(k0), dict) and 'tx' in old[k0]):
+        if not (isinstance(old.get(k0), dict) and 'shared' in old[k0]):
             want[k0] = {'cmd': shell_command(p['cmd']), 'created': made0(p)}
     found = find_shell_transcripts(want) if want else {}   # once per shell: the tool_use line is written before the shell starts
     tail, out_path, out_of = supervise_stats.read_file_tail, supervise_stats.find_shell_output_path, supervise_stats.shell_output
@@ -269,8 +269,10 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         if s.get('killed'):
             continue
         cmd = shell_command(p['cmd'])
-        if 'tx' not in s:
-            f = found.get(key) or {}
+        f = found.get(key) or {}
+        if 'tx' in s:   # stored before the mark was kept: unproven until its command is found again
+            s.setdefault('shared', bool(f.get('shared', True)))
+        else:
             s.update(tx=str(f.get('file') or ''), shared=bool(f.get('shared')), bg=bool(f.get('bg')), mon=bool(f.get('mon')), tuid=str(f.get('tuid') or ''), out=str(f.get('out') or ''))
         if s.get('bg') and not s.get('out') and s.get('tuid') and int(s.get('outTries') or 0) < 5:   # its tool_result is written after the shell starts
             s['outTries'] = int(s.get('outTries') or 0) + 1
@@ -333,7 +335,8 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         short = f"{'monitor: ' if s.get('mon') else ''}{shell_short(cmd)}"
         one = re.sub(r'\s+', ' ', cmd).strip()
         s['owner'], s['short'] = o['name'], short
-        if owner_gone and (s['gone'] >= 2 or (not poll and idle >= 20)) and auto_fix and not read_only and reap_ok(o, land, p['pid'], made.isoformat(), cmd, keep):
+        may = owner_gone and reap_ok(o, land, p['pid'], made.isoformat(), cmd, keep)
+        if may and (s['gone'] >= 2 or (not poll and idle >= 20)) and auto_fix and not read_only:
             kill(p['pid'], list(tree))
             s['killed'] = True
             log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': o['name'], 'why': why, 'dir': d, 'what': f"killed shell {p['pid']} ({why}): {one[:300]}"})
@@ -348,11 +351,13 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         elif owner_gone and in_land:
             nxt = f"{o['name']} holds or waits in the land queue: no kill (its land step may run here)"
         elif owner_gone:
-            nxt = "nothing to do: the server's next sweep kills it"
+            nxt = "nothing to do: the server's next sweep kills it" if may else 'no kill: it works in a worktree a live agent or a landing holds'
+        elif o['name'] == 'unknown':
+            nxt = 'its owner is not proven: leave it'
         elif o.get('live') or busy:
             nxt = f"board msg -To {o['name']} -Text '<message>' to end it (live agent or busy tree: no kill)"
         else:
-            nxt = 'its owner is not proven: leave it' if o['name'] == 'unknown' else f"{o['name']} ends it (TaskStop)"
+            nxt = f"{o['name']} ends it (TaskStop)"
         rows.append({'pid': p['pid'], 'host': p['ppid'], 'short': short, 'cmd': cmd, 'owner': o['name'], 'age': round(age), 'state': sstate, 'next': nxt, 'dir': d,
                      'cpu': round(r['cpu'], 1), 'cpuNow': dl.get('pct') if dl else None, 'ioMB': round(dl['ioTotal'] / 2 ** 20, 1) if dl and dl.get('ioTotal') is not None else None,
                      'kids': len(tree) - 1, 'quiet': round(quiet), 'outKB': round(ot['bytes'] / 1024) if ot else None,

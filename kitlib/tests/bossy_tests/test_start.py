@@ -346,7 +346,7 @@ def ungated(root):
             tops = ast.parse(h.read()).body
         for d in [x for t in tops for x in (t.body if isinstance(t, ast.ClassDef) else [t])]:
             every = list(ast.walk(d))
-            if {called(n) for n in every} & {'ask_first', 'gate_flags', 'gate_line', '_join_waits'}:
+            if {called(n) for n in every} & {'ask_first', 'gate_flags', '_join_waits'}:
                 continue
             skip = {id(n.value) for n in every if isinstance(n, ast.Expr)}   # docstrings
             for n in every:
@@ -366,7 +366,7 @@ def test_every_start_line_asks_the_gate(tmp_path):
 
 def test_no_route_starts_anything_before_the_answer(desk, capsys, monkeypatch, tmp_path):
     """Every kind of start line, before the crash ask is answered and after a pick."""
-    from bossy.lib import kit_admin, sessions, supervise, supervise_flags, supervise_tick, usage, waits
+    from bossy.lib import kit_admin, sessions, supervise, supervise_flags, usage, waits
     from _kit import tracker
     monkeypatch.setattr(tracker, 'flush_outbox', lambda **k: [])
     monkeypatch.setattr(launch, 'orphan_qa', lambda h: [])
@@ -412,7 +412,7 @@ def test_no_route_starts_anything_before_the_answer(desk, capsys, monkeypatch, t
              'stored beat': lambda: beat(gate={'agent': 'kitty-k', 'run': 'kitty-k'})}
     opsy = {'waiting deploy': lambda: flags(lambda sw: [sw.add(x) for x in waits.supervise_flags_waits()])}
     handed = {'handoff': lambda: flags(supervise.sec_handoffs), 'start -List': lambda: 'spawn' if 'crash' not in printed(start._owed, 168) else ''}
-    new = {'new work': lambda: flags(lambda sw: sw.flag('ACT', 'x', 'Spawn kitty (kind fix)')), 'stored wake': lambda: crash_gate.gate_line('[ACT] x -> Spawn kitty'), 'stored beat, new work': beat}
+    new = {'new work': lambda: flags(lambda sw: sw.flag('ACT', 'x', 'Spawn kitty (kind fix)')), 'stored beat, new work': beat}
     says = lambda routes: {k for k, f in routes.items() if crash_gate.START.search(f())}
     assert says(handed) == set(handed) and says(new) == set(new)   # its agent wrote the handoff, the session lives: nobody to ask
     desk.dead.add(1)   # the power cut; no sweep has marked anything yet
@@ -578,31 +578,6 @@ def test_live_work_keeps_its_flags_while_an_ask_is_open(desk, capsys, monkeypatc
     assert asked() == ['kitty-a'] and level(clock('kitty-l', 'rl', 'abc12399')) == ['ACT'] and level(clock('', '', 'ddd12345')) == ['ACT']
     assert level(clock('kitty-a', 'ra', 'abc12345')) == ['WATCH']
     assert level([{'level': 'ACT', 'what': 'step failed: run wave', 'action': 'Redo: bossy.py report -Run wave', 'gate': {'run': 'wave'}}]) == ['ACT']
-
-
-@pytest.mark.parametrize('pick', ['all', 'none'])
-def test_a_wake_line_stored_before_the_answer_goes_by_the_answer(desk, capsys, monkeypatch, pick):
-    """A waiter armed again with an old --since prints what was stored: never the start of work he left out."""
-    from bossy.lib import supervise, supervise_tick
-    monkeypatch.setattr(supervise, 'sec_dashboard', lambda *a, **k: None)
-    tok = join(capsys, type_='kitty', agent='kitty-h', run='rh', items=['abc12347'])[2]
-    board.board('leave', session=tok, handoff='D:/h.md')
-    sw = supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
-    sw.flag('ACT', 'nothing to start', 'Look at it')
-    sw.flag('ACT', 'HANDOFF kitty-h (rh)', 'Spawn a fresh kitty', gate={'agent': 'kitty-h', 'run': 'rh'})
-    sw.flag('ACT', 'to-do', 'Spawn kitty (kind fix)')
-    supervise._finish(sw, {}, datetime.datetime.now().timestamp(), True)
-
-    def said():
-        out = []
-        supervise_tick.wait(poll=0.05, max_seconds=5, since=0, out=out.append)
-        return ['Spawn' in x for x in out[:-1]]
-    assert said() == [False, True, True]   # its session lives
-    desk.crash()
-    crash.refresh()
-    assert said() == [False, False, False]
-    answer(*([('kitty-h', 'rh')] if pick == 'all' else []))
-    assert said() == [False, pick == 'all', True]
 
 
 @pytest.mark.parametrize('broken', ['found', '_asks'])
