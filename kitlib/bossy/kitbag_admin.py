@@ -657,7 +657,7 @@ def cmd_recover(kit, fix):
     elif o and not fix:
         out('INFO', 'RECOVER-CLEANUP', 'bossy.py cleanup -DryRun', f'{len(o.splitlines())} line(s) of clutter it would remove (--fix runs it; safe: it skips anything in use)')
     elif fix:
-        out('FIX', 'RECOVER-CLEANUP', 'bossy.py cleanup', 'ran (bossy.py audit -Since 1h shows what it freed)')
+        out('FIX', 'RECOVER-CLEANUP', 'bossy.py cleanup', 'ran (bossy.py audit -Since 1h -Last 5000 shows what it freed)')
     rt = kit_path('runtime', kit=kit)
     size = tree_size(rt)
     if size > kit_param('audit.runtimeMaxGB') * 1024 ** 3:

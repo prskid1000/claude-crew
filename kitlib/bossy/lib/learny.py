@@ -217,7 +217,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
         if lh or (lr and lr != prep_run):   # another run's prep ended: the next call starts this one
             print(f"WAIT learny prep {lh.get('run') if lh else prep_run} running: run the same command again")
             return 0
-        cli.stop(f'learny prep {prep_run} ended without a result: run bossy.py learny prep by hand (its error: bossy.py audit -Since 1h)', 1)
+        cli.stop(f'learny prep {prep_run} ended without a result: run bossy.py learny prep by hand (its error: bossy.py audit -Since 1h -Last 5000)', 1)
     t0 = util.now()
     since = retro_since()
     win_days = util.fparam('learny.windowDays')

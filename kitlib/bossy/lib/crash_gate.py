@@ -1,8 +1,8 @@
 """crash_gate: may this work start: whose it is (agent, run, place or task -> the members of the crash asks) and the one yes or "ask first" of every line that
 tells someone to start, resume or relaunch work. Reads the asks crash.py keeps, changes none but by its refresh.
-Usage: from bossy.lib import crash_gate: ask_first, gate_flags, gate_line (every start line); held, unanswered, unseen, whose, launched (start.py).
+Usage: from bossy.lib import crash_gate: ask_first, gate_flags (every start line); held, unanswered, unseen, whose, launched (start.py).
 Exit codes: library.
-Sections: L15-151 whose · L154-167 hold · L170-268 gate"""
+Sections: L15-151 whose · L154-167 hold · L170-263 gate"""
 import json, re, types
 import os.path as osp
 
@@ -261,8 +261,3 @@ def gate_flags(flags, once=None):
                 f.update(level='WATCH', action=said[k])
                 f.pop('next', None)   # flag_cells shows it before the action
     return flags
-
-
-def gate_line(x, gate=None, once=None):
-    """A stored flag line as it may be printed now; gate: its flag's; once: ask_first's."""
-    return f"{x.split(' -> ')[0]} -> {why}" if START.search(x) and (why := _asked(gate, types.SimpleNamespace() if once is None else once)) else x
