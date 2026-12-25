@@ -174,7 +174,7 @@
    "localenv.ps1": "envy.py", "swarm.ps1": "phoney.py" }
  },
  "_paths": {
-  "_readme": "State map (STATE.md schemas); names via Get-KitPath / kit_path / kitPath / rp() (lint RUNTIME-*); $CLAUDE_RUNTIME overrides runtimeDir. Folders end in /.",
+  "_readme": "State map (STATE.md schemas); names via kit_path / kitPath / rp() (lint RUNTIME-*); $CLAUDE_RUNTIME overrides runtimeDir. Folders end in /.",
   "runtimeDir": ".runtime",
   "stateDir": ".state",
   "legacy": {
