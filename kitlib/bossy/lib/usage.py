@@ -614,7 +614,7 @@ def step_cut(x, keep):
     if not x.get('hrs') or not (hv or tm):
         return None
     t = [sum(_f(v[i]) if i < len(v) else 0.0 for v in hv.values()) for i in range(9)]
-    whole, cs = len(hv) == len(x['hrs']), t[4:8] if t[8] < sum(t[:4]) else None
+    whole, cs = len(hv) == len(x['hrs']), t[4:8] if t[8] < sum(t[:4]) or not hv else None   # tool time only: no tokens, no cost
     return dict(x, **{'hrs': hv, 'in': int(t[0]), 'out': int(t[1]), 'cr': int(t[2]), 'cw': int(t[3]), 'tok': int(sum(t[:4])), 'cs': cs, 'cost': sum(cs) if cs else None,
                       'unp': int(t[8]), 'unpM': x.get('unpM') if t[8] else '', 'tm': [round(sum(v[i] for v in tm), 1) for i in range(6)] if x.get('tmh') is not None else None,
                       'cx': x.get('cx') if whole else context_cut(x['cx'], {k: v for k, v in x['cxh'].items() if keep(k)}) if x.get('cxh') and x.get('cx') else None})
