@@ -1181,7 +1181,7 @@ def health(*, flow=False, fetch=False, checks=False):
         except Exception as e:
             print(f'health: background checks: {e}', file=sys.stderr)
     from bossy.lib import sessions
-    od = list(sessions.beat_overdue() or [])
+    od = [x for x in [sessions.beat_overdue()] if x]
     msgs += od   # after a compaction too
     if not od and (stopped or [r for r in util.read_json_files(paths.kit_path('board')) if r.get('status') not in ('left', 'crashed')]):
         al = sessions.beat_arm_line()

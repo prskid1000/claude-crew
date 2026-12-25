@@ -100,6 +100,25 @@ def test_health_hook_stdin(kit_env, monkeypatch):
     assert run_health(Pipe('{"session_id":"s1"}')) == [{'session_id': 's1'}]
 
 
+def test_health_overdue_beat_is_one_line(kit_env, monkeypatch):
+    import io
+    import sys
+    from _kit import host, jsonio, paths
+    from bossy.lib import hooks, kit_admin, outcomes, sessions, supervise_report, util
+    old = (util.now() - datetime.timedelta(hours=5)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    jsonio.write_atomic(paths.kit_path('supervise-state'), json.dumps({'coordAt': old, 'report': {'at': old}}))
+    d = paths.kit_path('board', create=True)
+    jsonio.write_atomic(os.path.join(d, 'devy-x.json'), json.dumps({'agent': 'devy-x', 'status': 'active', 'beat': paths.kit_stamp()}))
+    for mod, name, val in ((sessions, 'sessions', []), (hooks, 'run', []), (kit_admin, '_health_kit_lines', []), (kit_admin, 'pyc_line', ''),
+                           (supervise_report, 'background_call', []), (host, 'repo_sweep', None), (outcomes, 'retro_due', None)):
+        monkeypatch.setattr(mod, name, lambda *a, _v=val, **k: list(_v) if isinstance(_v, list) else _v)
+    msgs = []
+    monkeypatch.setattr(kit_admin, 'fit_status', lambda m, room: msgs.extend(m) or '')
+    monkeypatch.setattr(sys, 'stdin', io.StringIO('{"source":"compact","session_id":"s1"}'))
+    assert kit_admin.health() == 0
+    assert len(msgs) == 1 and msgs[0].startswith('heartbeat OVERDUE') and '1 agent(s) live' in msgs[0], msgs
+
+
 def test_kit_of(kit_env, tmp_path):
     from bossy.lib import sessions
     assert sessions.kit_of(str(tmp_path)) == 'this' and sessions.kit_of(kit_env) == 'this'
