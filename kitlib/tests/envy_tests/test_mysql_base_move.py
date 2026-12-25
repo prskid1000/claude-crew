@@ -533,6 +533,9 @@ def test_a_failed_migration_set_is_named_and_its_files_name_the_tables(monkeypat
         mp.setattr(code, 'mig_verb', lambda tool, v, a: 'no connection' if tool == 'lbbad' else verb(tool, v, a))   # sets without a name
         got.append(code.get_mig_touched('shop', 'r', 'a', 'b'))
         mp.setattr(code, 'mig_verb', verb)
+        mp.setattr(code, 'resolve_mig_sets', lambda e: [{'name': '', 'tool': 'lb', 'schemas': ['s'], 'dir': str(mig.parent)}] * 2)
+        code.get_mig_touched('shop', 'r', 'a', 'b')
+        assert len(set(asked[-1].split(','))) == 2, asked[-1]   # one pending file each
         (mig.parent / 'bad').mkdir()
         (mig.parent / 'bad' / 'c.sql').write_text('ALTER TABLE t ADD d int')
         mp.setattr(code, '_git', lambda *a: types.SimpleNamespace(out='migrations/bad/c.sql\n'))

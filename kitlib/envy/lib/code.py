@@ -241,8 +241,8 @@ def get_mig_touched(e, rn, base, head):
         if not c and osp.exists(f):
             files, via = [f], ['db.migrateSql']
     else:
-        for ms in [x for x in sets if _arr(x.get('schemas')) and test_mig_verb(x['tool'], 'pendingSql')]:   # the set's first scope (the others run the same changelog)
-            f = osp.join(mig_root(e), f"pending-{rn}-{paths.slug(ms['name'])}.sql")
+        for n, ms in enumerate(x for x in sets if _arr(x.get('schemas')) and test_mig_verb(x['tool'], 'pendingSql')):   # the set's first scope (the others run the same changelog)
+            f = osp.join(mig_root(e), f"pending-{rn}-{paths.slug(ms['name'])}{f'-{n}' if n else ''}.sql")
             os.makedirs(osp.dirname(f), exist_ok=True)
             try:
                 err = mig_verb(ms['tool'], 'pendingSql', {'e': e, 'set': ms, 'out': f})

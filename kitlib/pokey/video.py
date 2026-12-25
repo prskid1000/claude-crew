@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-123 config · L125-417 fetchers · L419-440 probe · L442-448 parts · L450-574 transcribe · L576-688 vision ·
-  L690-816 index · L818-896 read · L898-1030 verbs · L1032-1181 cli
+Sections: L42-123 config · L125-421 fetchers · L423-444 probe · L446-452 parts · L454-578 transcribe · L580-692 vision ·
+  L694-820 index · L822-900 read · L902-1034 verbs · L1036-1185 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -388,8 +388,12 @@ def fetch(link, refresh=False):
             os.replace(src, was)
         except OSError:   # Windows: another run reads a file in it: replaced in place, a copy kept (whole or absent)
             shutil.rmtree(was + '.tmp', ignore_errors=True)
-            shutil.copytree(src, was + '.tmp')
-            os.replace(was + '.tmp', was)
+            try:
+                shutil.copytree(src, was + '.tmp')
+                os.replace(was + '.tmp', was)
+            except OSError as e:   # disk full, a locked file: the old copy stays as it is
+                shutil.rmtree(was + '.tmp', ignore_errors=True)
+                return dict(unreadable(f'the refresh could not keep a copy of the old file: {e}'), key=key, link=link, fetcher=name, sidecars={}, meta={})
             shutil.rmtree(src, ignore_errors=True)
     os.makedirs(src, exist_ok=True)
     t0 = time.time()
@@ -404,11 +408,11 @@ def fetch(link, refresh=False):
         shutil.rmtree(src, ignore_errors=True)
         with contextlib.suppress(OSError):   # the partial file is held open: the next fetch puts the kept copy back
             os.replace(was, src)
-    else:
-        shutil.rmtree(was, ignore_errors=True)
     if res['kind'] == 'video' and tool('ffprobe'):
         res['srcSha'] = sha_file(res['file'])
         res['file'] = seekable(res['file'], src)
+    if res['kind'] != 'unreadable':   # only now: a kill during the conversion leaves the kept copy
+        shutil.rmtree(was, ignore_errors=True)
     if res['kind'] in ('video', 'image'):
         res['sha'] = sha_file(res['file'])
         res.setdefault('srcSha', res['sha'])
