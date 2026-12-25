@@ -270,7 +270,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
             continue
         cmd = shell_command(p['cmd'])
         f = found.get(key) or {}
-        if 'tx' in s:   # stored before the mark was kept: unproven until its command is found again
+        if 'tx' in s:   # stored before the mark was kept: looked up once more; not found = unproven, never killed
             s.setdefault('shared', bool(f.get('shared', True)))
         else:
             s.update(tx=str(f.get('file') or ''), shared=bool(f.get('shared')), bg=bool(f.get('bg')), mon=bool(f.get('mon')), tuid=str(f.get('tuid') or ''), out=str(f.get('out') or ''))

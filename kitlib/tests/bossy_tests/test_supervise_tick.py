@@ -312,6 +312,11 @@ def test_shell_transcripts_flag_a_shared_command(kit_env, tmp_path, monkeypatch)
     monkeypatch.setattr(shells, 'reap_ok', lambda *a: False)   # it works in a held worktree: no kill, and the line says so
     r = shells.shell_sweep({}, now, auto_fix=True, procs=procs, sampler=lambda pids: {}, gap_seconds=0, kill=lambda *a: killed.append(a))
     assert len(killed) == 2 and [f['action'] for f in r['flags']] == ['no kill: it works in a worktree a live agent or a landing holds']
+    monkeypatch.setattr(shells, 'find_shell_transcripts', lambda want: {k: {'file': 'D:/p/a.jsonl', 'bg': True, 'shared': True} for k in want})
+    busy = [procs[0], {**procs[1], 'cmd': f"bash -c eval 'cd {(tmp_path / 'gone').as_posix()} && python long_job.py'"},   # busy, its folder gone, no proven owner: nobody to message
+            {'pid': 12, 'ppid': 11, 'name': 'python.exe', 'cmd': 'python long_job.py', 'created': old, 'cpu': 5.0}]
+    r = shells.shell_sweep({}, now, auto_fix=True, procs=busy, sampler=lambda pids: {}, gap_seconds=0, kill=lambda *a: killed.append(a))
+    assert len(killed) == 2 and [f['action'] for f in r['flags']] == ['its owner is not proven: leave it']
 
 
 def test_tick_pid_alive_checks_start():
