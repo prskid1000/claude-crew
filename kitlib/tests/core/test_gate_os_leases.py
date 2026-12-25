@@ -605,7 +605,7 @@ def test_a_process_below_the_runners_old_pid_is_not_its_child_and_a_runner_is_lo
     """pid 1000 went to another program that started 9002 and ended; a runner that ends between two looks still has its child looked for."""
     import psutil
     from types import SimpleNamespace
-    from _kit import os_, test_slots
+    from _kit import os_, status, test_slots
     o = {'slot': 1, 'kind': 'agent', 'pid': 1000, 'pidStart': '2026-01-01T00:00:00.0000000Z', 'at': '2026-01-01T00:00:00Z'}
     mark = test_slots.run_mark(o['pid'], o['pidStart'])
 
@@ -617,6 +617,8 @@ def test_a_process_below_the_runners_old_pid_is_not_its_child_and_a_runner_is_lo
     assert test_slots.runner_children(o) == [9001, 9003]
     monkeypatch.undo()
     assert abs(os_.proc_starts()[os.getpid()][0] - psutil.Process().create_time()) < 1   # the real list
+    monkeypatch.setattr(os_, 'proc_starts', lambda: {1: (5e8, 'Claude.exe'), 2: (0, 'claude'), 3: (5e8, 'node.exe')})
+    assert [t.timestamp() for t in status.claude_starts()] == [5e8]
     monkeypatch.setattr(test_slots, 'runner_children', lambda o: [9001, 9003])
     looks = iter([True, False])
     monkeypatch.setattr(test_slots, 'pid_alive', lambda pid, start=None: next(looks))

@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-590 receipt · L593-801 coverage
+Sections: L21-140 impact · L142-595 receipt · L598-808 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -60,10 +60,10 @@ def impact(data, q, depth=2, texts=None):
     tfiles = sorted({files[nodes[n][2]] for n in touched if TESTF.search(files[nodes[n][2]])})
     sfiles = sorted({files[nodes[n][2]] for n in seeds if not files[nodes[n][2]].startswith('(')})
     # an area that names the file (a file query) or the part (a name query) tests it; a part's file named everywhere is no evidence
-    code = area_texts(texts or {})
+    code, rxs = area_texts(texts or {}), [(s, file_rx(s, files)) for s in sfiles] if how == 'file' else []
     for f, t in (texts or {}).items():
         t = code.get(area_of(f), t) if AREA_RX.match(f) else t
-        if TESTF.search(f) and (any(file_rx(s, files).search(t) for s in sfiles if s != f) if how == 'file' else any(part_hit(nodes[n], t) for n in seeds)):
+        if TESTF.search(f) and (any(rx.search(t) for s, rx in rxs if s != f) if how == 'file' else any(part_hit(nodes[n], t) for n in seeds)):
             tfiles = sorted(set(tfiles) | {f})
     areas = sorted({area_of(f) for f in tfiles if AREA_RX.match(f)})
     broken = [it for it in data['issues'] + data.get('deliberate', []) if it.get('node') in touched or q.lower() in str(it.get('text', '')).lower()]
@@ -252,9 +252,14 @@ def file_rx(path, files):
     tail = '/'.join(path.split('/')[-2:]) if sum(1 for f in files if osp.basename(f) == b) > 1 else b
     return re.compile(r'(?<![\w.-])' + re.escape(tail) + r'(?![\w-])')
 
+_low = functools.lru_cache(512)(str.lower)
+
 def part_hit(nd, text):
-    """A test names a part: a verb as `<script> <verb>` / `$Script <verb>` with the script named, a python function as name(, else its label."""
+    """A test names a part: a verb as `<script> <verb>` / `$Script <verb>` with the script named, a python function as name(, else its label.
+    A plain `in` first: a pick asks this some 100,000 times, and most answers are no."""
     lab = str(nd[0])
+    if lab[:-1] not in text if lab.endswith('()') else any(w not in _low(text) for w in lab.lower().split(' ', 1)):
+        return False
     if nd[1] == 'cmd' and ' ' in lab:
         s, v = lab.split(' ', 1)
         return bool(re.search(r'(?<![\w.-])' + re.escape(s) + r'(?![\w-])', text, re.I) and
@@ -266,7 +271,7 @@ def part_hit(nd, text):
 def named_areas(texts, path):
     """The test areas whose file names path (file_rx) or is it (a removed or renamed test file: none, its area is gone)."""
     rx = file_rx(path, list(texts))
-    return sorted({area_of(path)} if AREA_RX.match(path) and path in texts else set()) + sorted({a for a, t in area_texts(texts).items() if area_path(texts, a) != path and rx.search(t)})
+    return sorted({area_of(path)} if AREA_RX.match(path) and path in texts else set()) + sorted({a for a, t in area_texts(texts).items() if osp.basename(path) in t and area_path(texts, a) != path and rx.search(t)})
 
 def is_code(path):
     """A code file outside kitlib/tests, as the push gate counts them (kit_admin.impact_gate)."""
@@ -677,17 +682,19 @@ def cover_pick(kit, data, texts, path, mb, cap, whole=(), r=None, stable=None):
     return sorted(set(hit) | named | set(un) | set(g)), [f"{path}: coverage: {len(cu)} changed part(s) run by {len(hit)} area(s)"
                                                  + (f'; guards {",".join(g)}' if g else '') + (f'; not in the map {",".join(un)}' if un else '')]
 
+_tree = functools.lru_cache(32)(ast.parse)   # a diff's units ask the same few files again and again
+
 def def_source(src, fn):
     """The dedented source of the first def / class named fn (its last dotted part) in a Python text; '' = none or no parse."""
     norm = (src or '').replace('\r\n', '\n')
     try:
-        tree = ast.parse(norm)
+        tree = _tree(norm)
     except SyntaxError:
         return ''
     kinds, n = (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef), tree
     for part in fn.split('.'):   # K.f: f in K's body, never a module-level f
         n = next((x for x in getattr(n, 'body', []) if isinstance(x, kinds) and x.name == part), None) if n else None
-    n = n or next((x for x in ast.walk(tree) if isinstance(x, kinds) and x.name == fn.split('.')[-1]), None) if '.' not in fn else n
+    n = n or next((x for x in py_nodes(tree) if isinstance(x, kinds) and x.name == fn.split('.')[-1]), None) if '.' not in fn else n
     lines = norm.split('\n')
     return '\n'.join(ln[n.col_offset:] for ln in lines[n.lineno - 1:n.end_lineno]) if n else ''
 
