@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-160 context · L163-291 workflows · L294-411 board · L414-525 status · L528-690 tracker ·
-  L693-837 QA · L840-878 decisions · L881-934 retro · L937-978 anomalies · L981-1150 sweep · L1153-1190 server ·
-  L1193-1409 heartbeat
+  L693-837 QA · L840-878 decisions · L881-934 retro · L937-978 anomalies · L981-1152 sweep · L1155-1192 server ·
+  L1195-1411 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
@@ -561,7 +561,7 @@ def _owner_of(sw, repo, iid):
 
 def track_flag(sw, l):
     """Translate a track run output line into a supervise ACT/WATCH/INFO flag."""
-    dev = proc.kit_entry('crafty')
+    dev = sr.kit_cmd_text('crafty')
     whose = {'gate': {'task': t[1]}} if (t := re.match(r'(?:ATTENTION|HOLD) ([^\s:]+)', l)) else {}
     for rx, lvl, pre, act in TRACK_RULES:
         if re.match(rx, l):
@@ -728,7 +728,7 @@ def sec_qa_bugs(sw):
             open_runs[par] = f'{osp.basename(rd)} ({left} item(s) left)'
     from _kit import tracker
     subs_of, is_bug = gates.qa_bug_subtasks, task_items.bug_task
-    orch = proc.kit_entry('bossy')
+    orch = sr.kit_cmd_text('bossy')
     for tid, f in qa_findings().items():   # QA findings are Items on the tested task (owner 2026-12-18): no subtask to watch
         note = f' (run {open_runs[tid]} is still testing)' if open_runs.get(tid) else ''
         sw.flag('ACT', f"QA findings on {tid} not being fixed{note}: {', '.join(f)}",
@@ -799,7 +799,7 @@ def sec_failed_testing(sw):
         if mt > sw.now - 86400:
             uw += [f"{run}/{item} {w.get('id')} ({w.get('task')}, {w.get('screen')}) on {w.get('env')}" for w in fo.get('watch') or [] if w]
     if uw:
-        sw.flag('WATCH', f"{len(uw)} unproven QA finding(s), verify inconclusive, no request named: {'; '.join(uw)}", "One watchy kind triage per env for the finding's window (its results.json observed); a confirmed defect -> its [Bug]; then supervise -Ack '{len(uw)} unproven QA finding(s), verify inconclusive' -Reason '<triage result>'.")
+        sw.flag('WATCH', f"{len(uw)} unproven QA finding(s), verify inconclusive, no request named: {'; '.join(uw)}", f"One watchy kind triage per env for the finding's window (its results.json observed); a confirmed defect -> its [Bug]; then supervise -Ack '{len(uw)} unproven QA finding(s), verify inconclusive' -Reason '<triage result>'.")
     trk = tracking().get('tasks') or {}
     fs = sw.state['ftStatus'] = sw.state.get('ftStatus') if isinstance(sw.state.get('ftStatus'), dict) else {}
     for k in [k for k in fs if k not in ft]:
@@ -829,7 +829,7 @@ def sec_failed_testing(sw):
         sw.flag('WATCH', f"{len(waits)} task(s) failed testing, their cut work waits: {', '.join(waits)}", next(iter(waits.values())), kind='FAILED TESTING', who=', '.join(waits))
     back = [f'{i} ({ft[i]})' for i in live_ids if i not in routed and i not in waits]
     if back:
-        orch = proc.kit_entry('bossy')
+        orch = sr.kit_cmd_text('bossy')
         sw.flag('ACT', f"{len(back)} task(s) failed testing, back to the dev flow, no fix MR linked: {'; '.join(back)}",
                 f"Fixed in another task's or run's wave: python -X utf8 {orch} track route -From <id> -To <task | run> [-Items <check ids>] [-Mrs <its fix MRs>], or python -X utf8 {orch} track add -Task <id> -Mrs <fix MRs>; not fixed yet: ONE /buildy mode 'bugfix' for all: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' per task (reproduce locally first), then launch.",
                 kind='FAILED TESTING', who=', '.join(b.split(' ')[0] for b in back), problem=f"no fix MR linked: {'; '.join(back)}", ackNeeds='ref', gate={'task': ','.join(b.split(' ')[0] for b in back)})
@@ -846,7 +846,7 @@ def pending_decisions():
 def sec_decisions(sw):
     """Surface pending ENV-FIX and coordinator decisions as ACT or INFO flags."""
     pd = sorted(pending_decisions(), key=lambda d: epoch(d.get('at')))
-    orch = proc.kit_entry('bossy')
+    orch = sr.kit_cmd_text('bossy')
     for d in (d for d in pd if d.get('kind') == 'envfix'):
         mins = f"{int((sw.now - epoch(d.get('at'))) / 60)} min"
         sw.flag('ACT', f"ENV-FIX {d.get('id')} waiting {mins} ({d.get('run')}/{d.get('agent')}, item {d.get('item')}): {d.get('question')}",
@@ -1035,7 +1035,9 @@ def _acks(sw):
     """Re-read the state (an -Ack during the sweep), age and filter the flags."""
     from bossy.lib import supervise_report as srep
     st = sw.state
-    _keep_others(st, jsonio.read_json(state_file(), {}) or {}, sw.now)
+    with locks.locked(state_file()):   # as in sweep(): an empty read showed every acked flag again
+        s1 = jsonio.read_json(state_file(), {}) or {}
+    _keep_others(st, s1, sw.now)
     sr.set_flag_age(sw.flags, st, sw.dt)
     st['lastFlags'] = [{k: f.get(k) for k in ('level', 'what', 'action', 'kind', 'who', 'problem', 'red', 'ackNeeds', 'group')} | {'refs': [r for r in f.get('refs') or [] if r]} for f in sw.flags if f['level'] != 'INFO']
     sw.flags = list(srep.select_flags(sw.flags, st['acks'], sw.dt) or [])
@@ -1045,7 +1047,8 @@ def sweep(auto_fix=False, write=True, budget=None):
     """One process, each section once. Returns the Sweep (flags, lines, wake lines in .wake)."""
     from _kit import status as kstatus
     now = time.time()
-    state = jsonio.read_json(state_file(), {}) or {}
+    with locks.locked(state_file()):   # a read during a beat's or an ack's replace gave {}: the sweep then wrote the state over with its few keys
+        state = jsonio.read_json(state_file(), {}) or {}
     sw = Sweep(now, state, auto_fix, budget=budget)
     sw.write = write
     sr._PROCS.clear()
@@ -1129,7 +1132,6 @@ def _finish(sw, state, now, write):
             if s1 is not None:
                 _keep_others(state, s1, time.time())
                 jsonio.write_atomic(state_file(), jsonio.dumps(state))
-        tk.write_wake(sw.wake, [f.get('gate') or {} for f in due])
     return sw
 
 

@@ -18,6 +18,7 @@ def test_disk_verdict_trend():
     assert run([60, 50, 40], 300, 200)['rate'] == 0                                     # 400 s span but under trendScans samples
     assert run([60.0 - 8 * i for i in range(5)], 300, 231)['rescue']                    # steady fill at the real 231 s beat gap
     assert run([400.0 - 2 * i for i in range(36)], 950)['anomaly']                      # roomy drive, 35 min sustained fill
+    assert [run([f] * 20 + [f - d], 950)['scan'] for f, d in ((400.0, 3), (400.0, 150), (90.0, 3))] == [False, True, True]   # a build's 3 GB walks no roomy drive, a big loss does
 
 
 def test_unheld_test_mysqld_stops_after_the_grace(kit_env, monkeypatch):

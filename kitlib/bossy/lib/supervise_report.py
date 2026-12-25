@@ -1,8 +1,8 @@
 """supervise_report: supervise report helpers (lib/supervise_report.py; crafty/lib/supervise_report.py re-exports it): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L21-47 helpers · L50-118 report · L121-279 flags · L282-383 board messages · L386-395 inbox · L398-472 supervise out ·
-  L475-586 transcripts · L589-631 doing · L634-704 sweep · L707-1016 status rows
+Sections: L21-47 helpers · L50-118 report · L121-279 flags · L282-383 board messages · L386-395 inbox · L398-473 supervise out ·
+  L476-587 transcripts · L590-632 doing · L635-705 sweep · L708-1017 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -439,7 +439,8 @@ def format_supervise_out(d, shown, path=''):
     def ln(g):
         f, c = g[0], flag_cells(g[0])
         act = f' -> {one(c["action"])}' if s_(c['action']).strip() else ''
-        who = ', '.join(dict.fromkeys(s_(flag_cells(x)['who']) for x in g if s_(flag_cells(x)['who']).strip())) if len(g) > 1 else c['who']
+        ids = list(dict.fromkeys(w for x in g if (w := s_(flag_cells(x)['who'])).strip()))
+        who = c['who'] if len(g) == 1 else ', '.join(ids[:5]) + (f' +{len(ids) - 5} more: the report' if len(ids) > 5 else '')
         cols = (c['kind'], group_problem(g, c), who) if s_(f.get('group')).strip() and len(g) > 1 else (c['kind'], who, c['problem'])
         return f"{s_(f.get('level'))} · {' · '.join(brief_paths(one(x)) for x in cols if s_(x).strip())}{act}"   # the action stays whole: it is run as written
     fx = [re.sub(r'^auto-fixed:\s*', '', s_(f.get('what')), flags=re.I) for f in flags if f.get('level') == 'INFO' and s_(f.get('what')).lower().startswith('auto-fixed:')]

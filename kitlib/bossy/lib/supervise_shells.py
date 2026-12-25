@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-443 shells · L446-588 memory"""
+Sections: L20-442 shells · L445-587 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -271,7 +271,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         cmd = shell_command(p['cmd'])
         if 'tx' not in s:
             f = found.get(key) or {}
-            s.update(tx=str(f.get('file') or ''), bg=bool(f.get('bg')), mon=bool(f.get('mon')), tuid=str(f.get('tuid') or ''), out=str(f.get('out') or ''))
+            s.update(tx=str(f.get('file') or ''), shared=bool(f.get('shared')), bg=bool(f.get('bg')), mon=bool(f.get('mon')), tuid=str(f.get('tuid') or ''), out=str(f.get('out') or ''))
         if s.get('bg') and not s.get('out') and s.get('tuid') and int(s.get('outTries') or 0) < 5:   # its tool_result is written after the shell starts
             s['outTries'] = int(s.get('outTries') or 0) + 1
             s['out'] = out_path(tail(s['tx'], 16 * 2 ** 20), s['tuid'])
@@ -306,7 +306,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
     for r in seen:
         p, s, made, age, cmd, tree, busy, ot = r['p'], r['s'], r['made'], r['age'], r['cmd'], r['tree'], r['busy'], r['ot']
         s['listed'] = True
-        o = shell_owner(s.get('tx'), board)
+        o = shell_owner('' if s.get('shared') else s.get('tx'), board)   # two transcripts ran this command: whose it is is not proven, no kill
         d = shell_dir(cmd)
         gone = bool(d) and not osp.exists(d)
         dl = delta.get(r['key'])
@@ -340,20 +340,19 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
             flags.append(flag('INFO', f"auto-fixed: killed shell {p['pid']} of {o['name']} ({why}): {short}", 'Nothing to do.'))
             continue
         sstate = ', '.join(x for x in ('ORPHAN' if owner_gone or gone else '', 'STALLED' if stuck else '') if x) or 'running'
-        tk = f"taskkill /PID {p['pid']} /T /F" if os.name == 'nt' else f"kill -TERM {p['pid']}"
         in_land = str(o.get('name')) in land or (o.get('session') and str(o['session']) in land)
         if sstate == 'running':
             nxt = ''
         elif o.get('coordinator'):
-            nxt = f'yours: stop it (KillShell) or {tk}'
+            nxt = 'yours: TaskStop it'
         elif owner_gone and in_land:
             nxt = f"{o['name']} holds or waits in the land queue: no kill (its land step may run here)"
         elif owner_gone:
-            nxt = f"the server's next sweep kills it; now: {tk}"
+            nxt = "nothing to do: the server's next sweep kills it"
         elif o.get('live') or busy:
             nxt = f"board msg -To {o['name']} -Text '<message>' to end it (live agent or busy tree: no kill)"
         else:
-            nxt = f"{o['name']} ends it, else {tk}"
+            nxt = 'its owner is not proven: leave it' if o['name'] == 'unknown' else f"{o['name']} ends it (TaskStop)"
         rows.append({'pid': p['pid'], 'host': p['ppid'], 'short': short, 'cmd': cmd, 'owner': o['name'], 'age': round(age), 'state': sstate, 'next': nxt, 'dir': d,
                      'cpu': round(r['cpu'], 1), 'cpuNow': dl.get('pct') if dl else None, 'ioMB': round(dl['ioTotal'] / 2 ** 20, 1) if dl and dl.get('ioTotal') is not None else None,
                      'kids': len(tree) - 1, 'quiet': round(quiet), 'outKB': round(ot['bytes'] / 1024) if ot else None,
@@ -440,7 +439,7 @@ def supervise_guard_shells(auto_fix=False, sw=None):
             sw.shell_rows = r['rows']
         return r['flags']
     except Exception as e:
-        return [flag('WATCH', f'shell sweep failed: {e}', 'Fix kitlib/bossy/lib/supervise_resources.py shell_sweep.')]
+        return [flag('WATCH', f'shell sweep failed: {e}', 'Fix kitlib/bossy/lib/supervise_shells.py shell_sweep.')]
 
 
 # ---- memory: whose process is it; one over supervise.procMaxGB named to its agent

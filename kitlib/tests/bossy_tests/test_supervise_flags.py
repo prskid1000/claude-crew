@@ -55,6 +55,14 @@ def test_audit_stream_guard_lists_blocks_alone(kit_env, capsys):
     assert report.audit(since='1h', stream='guard') == 0
     out = capsys.readouterr().out
     assert '[base-tool grep] -> grep -r foo .' in out and 'noise' not in out and '1 events' in out
+    for i in range(250):
+        log.write_log('params', 'obs', {'key': 'k', 'value': i})
+        log.write_log('calls', 'error', {'error': f'fault {i}'})
+    report.audit(since='1h')   # the text is bounded and says so; a learned value is no event
+    ls = capsys.readouterr().out.splitlines()
+    report.audit(since='1h', stream='calls')   # a filtered call: every row
+    assert len(capsys.readouterr().out.splitlines()) == 252
+    assert ': 252 events' in ls[0] and ls[1].startswith('the last 200 of them') and len(ls) == 202 and 'fault 249' in ls[-1] and not any('params' in x for x in ls[2:])
     with pytest.raises(cli.Stop) as e:   # a -Since it cannot read: usage, never a silent last day
         report.audit(since='2w')
     assert e.value.code == 2
@@ -513,6 +521,7 @@ def _launch(run_id, **kw):
 
 def test_af_leftout_links_found_mrs_once_a_day(kit_env, monkeypatch):
     import json
+    import pytest
     from _kit import paths, proc
     from bossy.lib import track
     d = osp.join(paths.kit_path('qa-runs'), 'testy-lo-2')
@@ -521,7 +530,15 @@ def test_af_leftout_links_found_mrs_once_a_day(kit_env, monkeypatch):
         json.dump({'started': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'items': [],
                    'left': [{'id': 'B2', 'reason': 'no MRs (tracking or task links)', 'fix': 'devy'}, {'id': 'A1', 'reason': 'no "Doc" link', 'fix': 'devy'}]}, f)
     monkeypatch.setattr(sfl, '_p', lambda k, d=0.0: {'qa.untestedHours': 9999}.get(k, d))
+    def host_down(t):
+        raise OSError('host')
+    monkeypatch.setattr(track, 'find_task_mrs', host_down)
+    with pytest.raises(OSError):
+        sr.left_out_link('B2')
     monkeypatch.setattr(track, 'find_task_mrs', lambda t: ['repo-a!9'])
+    assert sr.left_out_link('B2') == []   # asked an hour later, not a day
+    real = sfl.time.time
+    monkeypatch.setattr(sfl.time, 'time', lambda: real() + 3700)
     calls = []
     monkeypatch.setattr(proc, 'run_exe', lambda exe, a, timeout=None: calls.append(a[a.index('track'):]) or proc.ExeResult(0, 'ok', ''))
     fl = list(sr.qa_left_out_flags(cleared=lambda i, r: False, room=lambda: 5, link=sr.left_out_link))
@@ -596,6 +613,21 @@ def test_local_env_queued_agent_waits_and_idle_log_spikes(kit_env):
     with open(lg, 'a', encoding='utf-8') as fh:
         fh.write('ERROR boom\n')
     assert [f['what'] for f in le.log_spikes([])] == [f'ERROR SPIKE: 1 new error line(s) in {osp.abspath(lg)}']
+
+
+def test_local_env_flag_once_past_an_unread_status(kit_env, monkeypatch):
+    """A dead train and expired marks flag once: a status that could not be read between two sweeps does not bring them back."""
+    from _kit import jsonio, paths, proc
+    from bossy.lib import localenv_supervise as le
+    jsonio.write_atomic(osp.join(paths.kit_path('localenv', create=True), 'rm.json'), '{}')
+    for n, v in (('_has_local', lambda: True), ('_background', lambda *a: []), ('log_spikes', lambda *a: []), ('dep_source_flags', lambda: [])):
+        monkeypatch.setattr(le, n, v)
+    good = json.dumps([{'env': 'rm', 'services': [], 'trainDead': {'id': 't1', 'phase': 'build', 'why': 'x'}, 'marks': {'expired': ['m1'], 'baseline': 'b', 'binlogDays': 30}}])
+    seen = []
+    for out, code in ((good, 0), ('', -1), (good, 0)):
+        monkeypatch.setattr(le, 'read_env_status', lambda sw, out=out, code=code: proc.ExeResult(code, out, '', code < 0))
+        seen.append([f['what'].split(':')[0] for f in le.supervise_flags_local_env() if 'what' in f])
+    assert seen == [['TRAIN STALLED', 'MARKS EXPIRED'], ['LOCAL ENV STATUS unread this sweep'], []]
 
 
 def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
