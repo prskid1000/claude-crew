@@ -105,7 +105,7 @@ let VERIFY = true, LEARN = true, AUDIT = true, STRONG = true, RETEST = true, CLE
 const LOCALENV = (it) => (it && it.localEnv) || R.localEnv || ''
 let ENV_FIX_CYCLES = 2   // ask.envFixCycles (takeSteps); args.envFixCycles pins it
 let HANDOFFS = 3, RETEST_SHARE = 0.25, BROKEN_SHARE = 0.5, FLAKY_RUNS = 5   // takeConfig: qa.maxHandoffs, qa.retestShare, qa.brokenShare, qa.intermittentAttempts
-let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300)))   // 1 min slices: one decide wait -MaxMinutes 1 per step
+let ENV_FIX_TRIES = Math.max(1, Math.ceil((Number.isFinite(R.envFixWaitMinutes) ? R.envFixWaitMinutes : 300)))   // minutes (waitAnswer)
 const RUNNAME = String(R.runDir).split(/[\\/]/).filter(Boolean).pop() || 'qa-run'
 // ---- prompts: seats, models, schemas
 // a run tag on every QA id (seat, lease, board): two runs on T1 never share one
@@ -454,7 +454,7 @@ async function runItem(it, idx, L) {
   adoptRetry(res, r3, `after ENV-FIX ${id}`)
   retried = true
  }
- if (await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
+ if ((!V2 || res.checks.some(retryable)) && await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
  const broken = ntShare(res) > BROKEN_SHARE && !LOCALENV(it) ? `${Math.round(ntShare(res) * 100)}% NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict - results held, the coordinator decides (retest or close)` : ''
  if (broken) say(it, broken)   // held below
  const envFixOpen = !!LOCALENV(it) && res.checks.some(retryable)
@@ -569,7 +569,7 @@ const CAPMIN = +R.maxMinutes || (PLANJ && +PLANJ.budgetMin) || +BUD.runMinutes |
 let FREE = 0
 async function late(ph) {
  if (!CAPMIN || BUD.late) return !!BUD.late
- BUD.m = BUD.m || measure(ph).then(() => { BUD.m = null }); await BUD.m
+ await measured(ph)
  if (BUD.min >= CAPMIN && !BUD.late) { BUD.late = true; log(`TIME CAP ${BUD.min}/${CAPMIN} min: no new step; unstarted items -> next`) }
  return !!BUD.late
 }

@@ -224,6 +224,17 @@ def test_plan_past_p90_keeps_testing():   # dec-kit-ask-3: an item past its p90 
 
 
 @pytest.mark.real
+def test_flow_2_measures_the_run_only_after_an_agent_that_works():
+    bud, one = '{"cap": 100, "estimate": 10, "stopAt": 0.8, "runMinutes": 60}', {'ok': True, 'output': '{"spent": 1, "minutes": 1}'}
+    n = []
+    for cfg in ({}, {'flow': 2}):
+        out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **RUNS[0][0]}, {**RUNS[0][1], 'record-args': recorded(cfg, bud), 'budget': [one] * 9})
+        assert RUNS[0][3] in out['logs'], out
+        n.append(sum(c['label'] == 'budget' for c in out['calls']))
+    assert n == [5, 4], n   # the start, before the stronger retry, before the verify, the end
+
+
+@pytest.mark.real
 def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps / runOf: envFixWaitMinutes N = N one-minute decide wait steps
     args, replies = RUNS[1][0], dict(RUNS[1][1])
     replies['envfix-wait:L1'] = [{'ok': False, 'output': 'PENDING envfix-abc'}] * 3
@@ -445,8 +456,6 @@ const d = { item: 'I-1', question: 'q?', options: ['A: x', 'B: y'], trigger: 'lo
 
 @pytest.mark.real
 def test_buildy_runs_each_debate_turn_itself():
-    import os.path as osp
-    import re
     wf = osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows')
     r = node_js(DEBATE_JS, 'buildy.js')
     assert r['id'] == 'dec-9' and [c[1] for c in r['calls']] == ['debate-start:a', *[f'debate:a~{t}' for t in ['A0', 'B0', 'A1', 'B1', 'revy1', 'revy2']], 'debate-ask:a']
@@ -459,15 +468,16 @@ def test_buildy_runs_each_debate_turn_itself():
 
 
 # buildy.js waitAnswer: one foreground 1-min slice per call, PENDING returned at once; a failed step is tried twice more, PENDING again; no decision / 3 failures / the slices used up stop it;
-# takeConfig: one slice per ask.waitMinutes minute
+# flow 2: one step reruns the slice, its T<epoch> lines tell the minutes gone; takeConfig: ask.waitMinutes minutes
 WAIT_JS = r'''
 const fs = require('fs'), src = fs.readFileSync(process.argv[2], 'utf8'), seg = (a, b, s = src) => s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a)))
 const cfg = fs.readFileSync(process.argv[3] || process.argv[2], 'utf8'), slices = new Function('stepOf', `let ASK_SLICES; ${seg('ASK_SLICES = Math.ceil', ';', cfg)}; return ASK_SLICES`)(() => 3)
-const run = (script) => { const calls = [], q = [...script], runStep = async (c, l, p, o) => { calls.push([c, o]); return q.shift() }
-  return new Function('runStep', 'KITP', `${seg('const WAIT_STOP', '\n}\n')}\n}\nreturn [waitAnswer, WAIT_STOP]`)(runStep, { orch: 'python -X utf8 b.py' }).concat([calls]) }
-const P = { ok: false, output: 'PENDING d (no answer within 1 min; wait again)' }, F = { ok: false, output: 'No output yet' }, A = { ok: true, output: 'ANSWERED d: B' }
+const run = (script, V2 = false) => { const calls = [], q = [...script], runStep = async (c, l, p, o) => { calls.push([c, o]); return q.shift() }
+  return new Function('runStep', 'KITP', 'V2', 'unwrap', `${seg('const WAIT_STOP', '\n}\n')}\n}\nreturn [waitAnswer, WAIT_STOP]`)(runStep, { orch: 'python -X utf8 b.py' }, V2, (s) => String(s || '')).concat([calls]) }
+const P = { ok: false, output: 'PENDING d' }, F = { ok: false, output: 'No output yet' }, A = { ok: true, output: 'ANSWERED d: B' }, T = (m, s, ok = false) => ({ ok, output: `T${1700000000 + 60 * m}\n${s}\nEXIT=1` })
 ;(async () => { const o = []
   for (const [s, n] of [[[F, F, A], 5], [[F, F, F, A], 5], [[F, P, F, F, A], 5], [[P, P], 2], [[{ ok: false, output: 'no decision d' }], 5]]) { const [w, stop, calls] = run(s); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
+  for (const [s, n] of [[[T(0, 'PENDING d'), T(21, 'PENDING d'), T(42, 'PENDING d'), A], 40], [[T(0, 'PENDING d', true), T(20, 'PENDING e\nANSWERED d: B\nline 2', true)], 40]]) { const [w, stop, calls] = run(s, true); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
   console.log(JSON.stringify([o, slices])) })()
 '''
 
@@ -476,14 +486,40 @@ const P = { ok: false, output: 'PENDING d (no answer within 1 min; wait again)' 
 @pytest.mark.real
 def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step(files):
     got, slices = node_js(WAIT_JS, *files)
-    assert [(g[0], g[1], g[2]) for g in got] == [('ANSWERED d: B', '', 3), (None, 'wait failed: No output yet', 3), ('ANSWERED d: B', '', 5), (None, 'no answer within the wait', 2), (None, 'no decision record', 1)]
+    assert [(g[0], g[1], g[2]) for g in got] == [('ANSWERED d: B', '', 3), (None, 'wait failed: No output yet', 3), ('ANSWERED d: B', '', 5), (None, 'no answer within the wait', 2), (None, 'no decision record', 1),
+                                                (None, 'no answer within the wait', 3), ('ANSWERED d: B\nline 2', '', 2)]   # flow 2: 42 minutes gone; an ok on PENDING is no answer
     assert got[0][3] == 'python -X utf8 b.py decide wait -Id d -MaxMinutes 1' and not got[0][4].get('slow') and 'at once' in got[0][4]['again'] and slices == 3
+    assert got[5][3] == 'date +T%s; python -X utf8 b.py decide wait -Id d -MaxMinutes 1.7' and '12 runs at most' in got[5][4]['again']
+
+
+def decs(*ids):
+    return [{'item': f'I-{i}', 'decisionId': i, 'question': 'q'} for i in ids]
+
+
+@pytest.mark.real
+def test_buildy_flow_2_one_wait_and_one_devy_for_the_answers_there_are():
+    soft = {'mr': RED['mr'], 'file': 'a.js', 'severity': 'should-fix', 'problem': 'p', 'fix': 'f'}
+    ans = lambda *i: {'ok': True, 'output': '\n'.join(['T1700000000', *[f'ANSWERED {x}: A' for x in i], 'PENDING dec-9 (no answer)'])}   # noqa: E731
+    rep = {'build:a': built(1, needsDecision=decs('dec-1', 'dec-2', 'dec-3')), 'decide:a': [ans('dec-1', 'dec-3'), ans('dec-2')], 'resume:a': [built(1)] * 2,
+           'review:a': [{'findings': [RED, soft]}, {'findings': []}], 'fix:a': built(1), 'ci:a': [ci(), ci('followups')]}
+    out, labels = buildy(rep, config={'flow': 2})
+    assert labels.count('resume:a') == 2 and 'missing' not in out and 'ship:a' in labels, (labels, out.get('error'))
+    one, two = [c['prompt'] for c in out['calls'] if c['label'] == 'resume:a']
+    assert 'decision dec-1, item I-dec-1: ANSWERED dec-1: A\n- decision dec-3' in one and 'leave them: I-dec-2 (dec-2)' in one and 'decision dec-2' in two and 'dec-9' not in one + two, one
+    assert '-Id dec-1,dec-2,dec-3 ' in step(out, 'decide:a')['prompt'] and '-Id dec-2 ' in step(out, 'decide:a', 1)['prompt']
+    assert labels.count('release:a') == 1 and labels.index('release:a') < labels.index('decide:a'), labels   # freed before the owner wait
+    p = step(out, 'ci:a', 1)['prompt']
+    assert p.index("release -Agent 'devy-a'") < p.index('devtools.py followups') < p.index('PART followups exit') and [f.get('written') for f in out['result']['followUps']] == [None], p
+    none = {'ok': False, 'output': 'no decision dec-1'}
+    out, labels = buildy({'build:a': built(1, needsDecision=decs('dec-1')), 'decide:a': none, 'pickup:dec-1': none, 'review:a': {'findings': [soft]}, 'followups:a': STEP}, config={'flow': 2})
+    assert out['result']['deferred'][0]['reason'] == 'needs decision dec-1 (no decision record)' and step(out, 'followups:a')['agentType'] == 'steppy', out['result']
 
 
 # buildy.js pickup: a parked wait answered meanwhile -> its area continues in outcome.next with the answer, done items and merged MRs
 PICKUP_JS = r'''
 const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
 const ls = (x) => [].concat(x || []), cnt = (x) => ls(x).length, uniq = (x) => [...new Set(x)]
+globalThis.V2 = false
 const run = async (answers, boom) => { const outcome = {}, A0 = { agents: [{ id: 'a' }, { id: 'b' }] }
   const out = [{ id: 'a', report: { mrs: [{ url: 'm1', merged: true }, { url: 'm2' }], done: ['I1', 'I2'], worktrees: ['w'] } }, { id: 'b', budgetStopped: true, report: { mrs: [] } }]
   const PARKED = [{ agent: 'a', kind: 'decision', item: 'I2', id: 'd1' }, { agent: 'b', kind: 'ENV-FIX', item: 'I3', id: 'e1' }]
@@ -564,7 +600,7 @@ def test_buildy_none_ids_in_turn():
 FIX_HARNESS = HARNESS.replace("return mergeHeld(LT, AG, { mrs: [] })`",
                               "${/^const keepLocal = .*$/m.exec(src)[0]}\\n${/^const fixLoop = .*$/m.exec(src)[0]}\\n"
                               "return [(await fixLoop(AG, { mrs: [], localTest: LT }, WORDS.fix, 'Fix round')).held, R.length]`").replace(
-    "fallbackOk = () => false", "fallbackOk = () => false, ltOf = (r) => r.localTest || {}, releasing = (a, p, fn) => fn(), mergeReports = (x, r2) => ({ ...x, ...r2 }), R = []\n"
+    "fallbackOk = () => false", "fallbackOk = () => false, V2 = false, ltOf = (r) => r.localTest || {}, releasing = (a, p, fn) => fn(), mergeReports = (x, r2) => ({ ...x, ...r2 }), R = []\n"
     "const localLoop = async (a, r, n) => (n && ltOf(r).status === 'NONE' && await mergeHeld(ltOf(r), a, r) ? (R.push(1), { ...r, localTest: WORDS.round }) : r)")
 
 

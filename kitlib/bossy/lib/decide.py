@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-402 answer · L405-428 wait · L431-633 record · L636-797 check ·
-  L800-855 verb"""
+Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-402 answer · L405-432 wait · L435-637 record · L640-801 check ·
+  L804-859 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -402,30 +402,34 @@ def _answer(d, a, crew):
     return 0
 
 
-# ---- wait: the record's folder changes (an answer is a write there) up to -MaxMinutes
+# ---- wait: the record's folder changes (an answer is a write there) up to -MaxMinutes; -Id a,b,c: back at the first answer, a line per id
 def _wait(d, a):
     from _kit.os_ import wait_change
 
     import time
-    f = osp.join(d, f"{a['id']}.json")
+    ids = a.get('ids') or [a['id']]
+    file = lambda i: osp.join(d, f'{i}.json')
 
-    def done():   # ('gone' | 'unreadable' | 'answered', record) ends the wait
-        x = _get(d, a['id'])   # read at the write's moment: a file mid-replace reads as None, gone only when it is not there
+    def look(i):   # ('gone' | 'unreadable' | 'answered', record), None: open
+        x = _get(d, i)   # read at the write's moment: a file mid-replace reads as None, gone only when it is not there
         if not x:   # unreadable over 5 s: corrupt, not mid-replace
             try:
-                return ('unreadable', x) if time.time() - osp.getmtime(f) > 5 else None
+                return ('unreadable', x) if time.time() - osp.getmtime(file(i)) > 5 else None
             except OSError:
                 return ('gone', x)
         return ('answered', x) if x.get('status') == 'answered' else None
-    got = wait_change(done, [d], a['max_minutes'] * 60, 3)
-    if not got or got[0] != 'answered':
-        print({'gone': f"no decision {a['id']}", 'unreadable': f"no decision {a['id']}: {f} does not parse"}.get(got[0]) if got
-              else f"PENDING {a['id']} (no answer within {a['max_minutes']} min; wait again)")
-        return 1
-    o = got[1]
-    rn, sid = o.get('rationale'), o.get('scopeId')
-    print(f"ANSWERED {a['id']}: {o.get('answer')}{f' [Rationale: {rn}]' if rn else ''}{f' [scope word: wt commit -ScopeOk {sid}]' if sid else ''}")
-    return 0
+
+    def done():   # one answer, or none left to wait for
+        got = {i: look(i) for i in ids}
+        return got if all(got.values()) or any(g and g[0] == 'answered' for g in got.values()) else None
+    got = wait_change(done, [d], a['max_minutes'] * 60, 3) or {i: look(i) for i in ids}
+    for i, g in got.items():
+        if not g or g[0] != 'answered':
+            print(f"PENDING {i} (no answer within {a['max_minutes']:g} min; wait again)" if not g else f'no decision {i}' + (f': {file(i)} does not parse' if g[0] == 'unreadable' else ''))
+            continue
+        rn, sid = g[1].get('rationale'), g[1].get('scopeId')
+        print(f"ANSWERED {i}: {g[1].get('answer')}{f' [Rationale: {rn}]' if rn else ''}{f' [scope word: wt commit -ScopeOk {sid}]' if sid else ''}")
+    return 0 if any(g and g[0] == 'answered' for g in got.values()) else 1
 
 
 # ---- record: the coordinator records a person's word (gate, item, verbatim answer, source)
@@ -801,7 +805,7 @@ def _check(d, a, crew):
 @cli.aliases(mrs=['mr'])
 @cli.whole('options')
 def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', 'check', 'publish', 'rules', 'withdraw', 'show', 'nospec'] = 'list', *ids, run='', agent='', item='',
-           question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: int = 4, pending=False,
+           question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: float = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat', 'coordinator'] = '', max_hours: int = 12, use=False, supersedes: list = None,
            link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level='', repo='', list_=''):
@@ -840,7 +844,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
         util.emit(pr)
         return 1 if re.match(r'^(SKIP|NONE) ', _text(pr)) else 0
     if action == 'wait':
-        return _wait(d, a)
+        return _wait(d, {**a, 'ids': [alias(i, d) for i in config.split_list([id_])]})
     from crafty.lib import process_gates
     if action == 'watch':
         new = process_gates.watch_decisions(d, max_minutes)

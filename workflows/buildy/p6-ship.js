@@ -2,7 +2,7 @@
 // part (ciPrompt's pre): an owed release, else the caller's; ok() on its PART line with exit 0, anything else: named, then solo() runs it as its own step
 async function ciGate(a, r, part) {
  if (!r.mrs.some((m) => !m.merged) || !ciOn(a)) return []   // steps.dev.ci off: no pipeline wait here
- const pre = OWED.delete(a.id) ? { name: 'release', cmd: releaseCmd(a.id), ok: () => {}, solo: () => releaseAll(a.id, 'Review') } : part
+ const owed = OWED.delete(a.id), pre = owed && part ? { ...part, cmd: `${releaseCmd(a.id)}; ${part.cmd}` } : owed ? { name: 'release', cmd: releaseCmd(a.id), ok: () => {}, solo: () => releaseAll(a.id, 'Review') } : part
  let ci = null
  try { ci = await agent(ciPrompt(r, a, pre), { label: `ci:${a.id}`, phase: 'Review', schema: pre ? CI_PRE : CI_SCHEMA, agentType: 'steppy', model: MODELS.ci || MODELS.step, effort: 'low' }) } finally {
   if (ci && !Array.isArray(ci.findings)) ci = null   // refused before it ran: no CI answer
@@ -26,7 +26,7 @@ JSON>>>`,
   solo: async () => { const st = await agent(`STEP: put review follow-ups into the MR descriptions. Do exactly this, nothing else:${PATHS}
 1. ${p.lead}
 2. Run in Bash: ${p.cmd}
-Return ok=true when it exits 0, output = its full output.`, { ...SO(`followups:${a.id}`, 'Fix'), agentType: 'devy' })
+Return ok=true when it exits 0, output = its full output.`, { ...SO(`followups:${a.id}`, 'Fix'), agentType: V2 ? 'steppy' : 'devy' })
    if (st && st.ok) p.ok(); else say(a, `WARNING Follow-ups not written (${st ? st.output : 'the step returned nothing'}): add them by hand`) } }
  return p
 }
@@ -196,7 +196,7 @@ const orig = (id) => A0.agents.find((g) => g.id === id)
 // parked waits (no answer within the wait, or a step that failed): one look each before the run returns; answered meanwhile -> the area continues in outcome.next
 const BACK = []
 await Promise.all(PARKED.map(async (p) => {
- const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${p.id} -MaxMinutes 1`, `pickup:${p.id}`, 'Fix', { ok: 'when it prints ANSWERED' }).catch(() => null)
+ const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${p.id} -MaxMinutes ${V2 ? 0 : 1}`, `pickup:${p.id}`, 'Fix', { ok: 'when it prints ANSWERED' }).catch(() => null)
  if (w && w.ok && !(p.kind === 'ENV-FIX' && /:\s*cannot\b/i.test(w.output))) BACK.push({ ...p, ans: String(w.output).trim() })
 }))
 const ansOf = (id) => BACK.filter((p) => p.agent === id).map((p) => `${p.kind} ${p.id} (item ${p.item}): ${p.ans}`)

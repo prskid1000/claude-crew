@@ -50,7 +50,8 @@ const settleOnThrow = async (a, fn) => { try { return await fn() } catch (e) { S
 const releaseCmd = (ids) => `python -X utf8 ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`
 const releaseAll = (ids, phaseName) => runStep(releaseCmd(ids), `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0 ("no lease held" is ok: nothing to free)' })
  .then((r) => { if (!r || (!r.ok && (/\bFAILED\b/.test(r.output || '') || !/no lease held/.test(r.output || '')))) log(`WARNING release of ${ids} failed (${r ? r.output : 'no answer'}): the server's sweep reclaims after the grace`) }).catch(() => null)
-// OWED: a clean build goes straight to review + CI, so its release runs first in the CI step (revy reads by sha, needs no lease); no wait on a person or fix between
+// OWED: a clean build (flow 2: a fix and a decision round too) goes straight to review + CI, so its release runs first in the CI step (revy reads by sha,
+// needs no lease); no wait on a person between
 const OWED = new Set(), ciOn = (a) => stepOn('steps.dev.ci', a, 'with-review')
 const ridesCi = (a, o) => { const lt = (o && o.localTest) || { status: 'NONE' }
  return !!o && !o.error && !o.budgetStopped && ls(o.mrs).some((m) => !m.merged) && ciOn(a) && !stepOn('steps.dev.localPerson', a) && ![o.needsDecision, o.needsEnvFix, o.debate].some(cnt) && !holdsMerge(lt) && !noneGated(lt, a, o) }
@@ -113,7 +114,7 @@ async function waivedBlock(a, r) {
 // a fix round's local loop; held: why the merge waits
 // a fix round with no loop keeps the NONE waiver it merged on; after a PASS one local round proves the new head (its NONE held 3 runs' MRs open)
 const keepLocal = (b, r5) => (r5 && ltOf(b || {}).status === 'NONE' && ['NONE', undefined].includes(ltOf(r5).status) ? { ...r5, localTest: { ...ltOf(r5), ...ltOf(b) } } : r5)
-const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, keepLocal(b, r5), n), 1, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
+const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, keepLocal(b, r5), n), 1, 'Fix'), V2 && !stepOn('steps.dev.reviewPerson', a)), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
 const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: python -X utf8 ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
 const LOOPED = new Set(), loopFirst = (a, x) => (LOOP_OFF(a) || NO_LOOP_KINDS.includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
 const spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
