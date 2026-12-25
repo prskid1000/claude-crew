@@ -502,12 +502,12 @@ def wt_release(o):
             if br:
                 todo = [_st_target(d) for d in dirty if d[1] != ' ']   # the rest is staged: a git rm'd name fails the whole add
                 ad = git(p, 'add', '-A', '--', *todo) if todo else None
-                tree, cev = git(p, 'write-tree').out.strip(), set_commit_env()
+                tree, idx, cev = git(p, 'write-tree').out.strip(), git(p, 'ls-files', '-s', '-v').out, set_commit_env()
                 try:
                     r = ad if ad and ad.code else git(p, 'commit', '-q', '-m', f'wip: {slot} released with uncommitted work ({why})')
                 finally:
                     restore_commit_env(cev)
-                if r.code and tree and not (ad and ad.code) and (git(p, 'write-tree').out.strip() == tree or not git(p, 'read-tree', tree).code) and git(p, 'diff', '--quiet', '--ignore-submodules=dirty').code:   # the hook changed files or the index, then refused: the staged work comes back, the hook's edits go in a file of their own (no .patch: wt lease lists those to apply)
+                if r.code and tree and not (ad and ad.code) and (git(p, 'ls-files', '-s', '-v').out == idx or not git(p, 'read-tree', tree).code) and git(p, 'diff', '--quiet', '--ignore-submodules=dirty').code:   # the hook changed files or the index, then refused: the staged work comes back, the hook's edits go in a file of their own (no .patch: wt lease lists those to apply)
                     hk = osp.join(paths.kit_path('wip-patches', create=True), f"{re.sub(r'[^\w.-]', '_', br)}~{time.time_ns()}.hook-diff")
                     if not git(p, 'diff', '--binary', '--ignore-submodules=dirty', f'--output={hk}').code and osp.exists(hk) and not git(p, 'checkout', '-q', '--', '.').code:
                         print(f'{slot}: what the commit hook changed is in {hk}')

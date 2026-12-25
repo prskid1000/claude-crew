@@ -116,16 +116,20 @@ def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_pa
 
 
 @pytest.mark.real
-@pytest.mark.parametrize('hook', ['', '#!/bin/sh\nexit 1\n', *(f'#!/bin/sh\n{x}\nexit 1\n' for x in ('echo clobber > b.txt', 'echo clobber > b.txt; git add b.txt', 'git reset -q'))])
+@pytest.mark.parametrize('hook', ['', '#!/bin/sh\nexit 1\n', *(f'#!/bin/sh\n{x}\nexit 1\n' for x in ('echo clobber > b.txt', 'echo clobber > b.txt; git add b.txt', 'git reset -q', 'git add -N .',
+                                                                                  'git update-index --assume-unchanged b.txt; echo clobber > b.txt'))])
 def test_release_keeps_an_edit_beside_a_removed_file(monkeypatch, tmp_path, hook):
-    """A git rm'd file and a non-ASCII name beside an edit: all saved (WIP commit, or a patch when the hook refuses), the slot clean."""
+    """A git rm'd file and a non-ASCII name beside an edit: all saved (WIP commit, or a patch when the hook refuses), the slot clean, the secret-named file untouched."""
     import json
+    import os
     from types import SimpleNamespace
     r, s, kit = tmp_path / 'repo', tmp_path / 'slot', tmp_path / 'kit'
     r.mkdir()
     git(r, 'init', '-q', '-b', 'main')
+    git(r, 'config', 'core.autocrlf', 'false')
     for n in 'ab':
         (r / f'{n}.txt').write_text(n)
+    (r / 'c.cs').write_bytes(b'c\r\n')
     git(r, 'add', '.')
     git(r, 'commit', '-qm', 'i')
     git(r, 'worktree', 'add', '-q', '-b', 'f/x', str(s))
@@ -135,10 +139,18 @@ def test_release_keeps_an_edit_beside_a_removed_file(monkeypatch, tmp_path, hook
     git(s, 'rm', '-q', 'a.txt')
     (s / 'b.txt').write_text('my work')
     (s / 'caf\u00e9.txt').write_text('new')
+    (s / 'credentials.json').write_text('mine')
+    if hook == '#!/bin/sh\nexit 1\n':   # clean by its stat data only (a CRLF blob under `text`): not taken for a hook's edit
+        os.utime(s / 'c.cs', (1e9, 1e9))
+        git(s, 'add', 'c.cs')
+        (r / '.git' / 'info').mkdir(exist_ok=True)
+        (r / '.git' / 'info' / 'attributes').write_text('*.cs text\n')
     monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: (kit / name).mkdir(parents=True, exist_ok=True) or str(kit / name))
     monkeypatch.setattr(L, 'lease_session', lambda *a: '')
     P.paths.kit_path('wt-slots')
     (kit / 'wt-slots' / 's.json').write_text(json.dumps({'slot': 'S', 'n': 1, 'repo': str(r), 'path': str(s), 'branch': 'f/x', 'agent': 'me'}), encoding='utf-8')
     P.wt_release(SimpleNamespace(agent='', dir=str(s), repo='', session='', force=False, reason=''))
     kept = ''.join(p.read_text(encoding='utf-8') for p in (kit / 'wip-patches').glob('*.patch')) if hook else git(r, 'show', 'f/x').stdout
-    assert 'my work' in kept and 'deleted file' in kept and '+new' in kept and not git(s, 'status', '--porcelain').stdout.strip()
+    assert 'my work' in kept and 'deleted file' in kept and '+new' in kept and git(s, 'status', '--porcelain').stdout.strip() == '?? credentials.json'
+    assert (s / 'credentials.json').read_text() == 'mine' and 'credentials' not in kept and not list((kit / 'wt-slots').glob('*.json'))
+    assert bool(list(kit.glob('wip-patches/*.hook-diff'))) == ('clobber' in hook)
