@@ -30,7 +30,8 @@ args); `<kit>/skills/crafty/references/templates.md` "Writing standards" (your k
    -Mandate '<words>'`). Reuse a task first (`crafty.py prior -Task <id> -Query '<words>'`): extend it (`tracker scope`); new
    only via `tracker create -NewTask '<why it cannot be folded in>'`.
 2. **Impact check** per item (read-only): callers of each changed API, method, table; settings and switches on the path;
-   live data shapes; open MRs on the same files; bugs: a repro plan. Each finding -> the item's row or Overlaps.
+   live data shapes; open MRs on the same files; bugs: a repro plan; each old test whose expectation an S-id changes: named in
+   the item's row, in `paths`. Each finding -> the item's row or Overlaps.
 3. **Areas, Debate, Tasks, Data `task`:** templates.md "Wave brief"; disjoint files, `paths` from the impact check.
 4. **Contracts** per crossing field or endpoint: name, type, producer, consumers, merge and deploy order,
    backward-compatible; a rule keeps its spec wording, checked by one `revy` kind plan.
@@ -38,7 +39,8 @@ args); `<kit>/skills/crafty/references/templates.md` "Writing standards" (your k
 6. Fill `wave-brief` (`today` read by you), render it to `<brief>` = `crafty.py dir -Agent briefy -Item <run> -Name
    wave-brief.md`, never by hand; `kitbag.py prose --kind wave-brief <brief>`; return the args path.
 7. **Plan ask** (ROUTER "Plan first"): `bossy.py launch -Check -ArgsFile <args>` prints the OWNER SUMMARY block and opens the
-   owner's Start / Change ask (`PLAN pending: <id>`); /buildy is refused until the owner answers A. Never answer it.
+   owner's Start / Change ask (`PLAN pending: <id>`); /buildy is refused until the owner answers A. Never answer it. Its
+   `OLD TESTS` lines: put each test a rule outdates in `paths`, render again.
 
 **rule-change:** the owner's words (verbatim, timestamp) appended under the brief's "Rule changes during the wave" and to the
 contracts file; a spec it changes: `spec write` + `change` line (prints `RETEST <task>: <S-ids>`); `board msg -Kind

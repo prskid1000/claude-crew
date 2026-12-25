@@ -524,7 +524,7 @@ def deny_hook(h, tool, why, raw):
         write_log('guard', 'deny', {'session': _s(h.get('session_id')), 'agentId': _s(h.get('agent_id')), 'agentType': _s(h.get('agent_type')), 'tool': tool, 'why': why, 'cmd': one})
         try:
             why, alert, ref = gc.repeat_why(why, raw, _s(h.get('session_id')), _s(h.get('agent_id')), paths.kit_path('cache', create=True))
-            if alert:
+            if alert and osp.isfile(_s(h.get('transcript_path'))):   # as guard_client.deny: a probe's made-up session rings nobody
                 from crafty.lib import supervise_report
                 supervise_report.send_board_msg('guard', 'coordinator', alert, 'rule', ref)
         except Exception as e:   # the counter never blocks a deny

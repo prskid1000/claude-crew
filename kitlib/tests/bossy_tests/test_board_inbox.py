@@ -138,13 +138,17 @@ def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board 
     assert ring() == (4, said('progress')) and ring() == (4, [])   # alone it ends no wait; one that ends with no event shows it, once
     say('progress')
     assert len(srp.read_inbox_new('coordinator')) == 1 and ring() == (4, [])   # read in the inbox: not shown again
-    for lines in (0, 1):   # cut before its first or second line: the next wait shows whatever nobody saw
+    for shown in (False, True):   # cut before its one print, or before the rows are marked shown: the next wait shows them all
         say('progress', 'red')
-        left = iter([print] * lines)
+
+        def cut(*a, **k):
+            if shown:
+                print(*a, **k)
+            raise StopIteration
         with monkeypatch.context() as mp, pytest.raises(StopIteration):
-            mp.setattr(wake, 'print', lambda *a, **k: next(left)(*a, **k), raising=False)
+            mp.setattr(wake, 'print', cut, raising=False)
             wake.wake(max_minutes=0)
-        assert capsys.readouterr().out.splitlines() == said('red')[:lines] and ring() == (0, said('red', 'progress')), lines
+        assert capsys.readouterr().out.splitlines() == said('red', 'progress') * shown and ring() == (0, said('red', 'progress')), shown
     idle = tmp_path / 'agent-a0123456789abc.jsonl'
     idle.write_text('')
     os.utime(idle, (time.time() - 600,) * 2)
@@ -177,6 +181,86 @@ def test_wake_loop_prints_each_event_and_no_empty_round(kit_env, monkeypatch, ca
     assert wake.wake(max_minutes=55, loop=True) == 0
     assert capsys.readouterr().out.splitlines() == ['WAKE coordinator decide-answer one', 'WAKE coordinator decide-answer two']
     assert asked == [29 * 60, 19 * 60, 9 * 60]   # it ends itself before the Monitor's 30 min
+
+
+def test_what_was_seen_or_said_elsewhere_rings_no_more(kit_env, monkeypatch, capsys):   # each fact rings once, also after a re-arm (a wait that starts later)
+    import json
+    from _kit import jsonio, paths
+    from bossy import ctx_hook
+    from bossy.lib import board, wake
+    from bossy.lib import supervise_report as srp
+    ring = lambda **k: (wake.wake(max_minutes=0, **k), [ln[17:] for ln in capsys.readouterr().out.splitlines() if not ln.startswith('WAKE none')])
+    msg = lambda frm, kind, text: srp.send_board_msg(frm, 'coordinator', text, kind)
+    monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'S1')
+
+    def dec(i, agent='devy-1', status='pending', row=True):
+        jsonio.write_state(f"{paths.kit_path('decisions', create=True)}/{i}.json", {'id': i, 'agent': agent, 'status': status}, 2)
+        if row:
+            wake.wk.post('coordinator', 'decide-ask', None, f'{i} ({agent}): May I?')
+    ring()
+    msg('devy-1', 'question', 'read while no wait ran')
+    assert len(srp.read_inbox_new('coordinator')) == 1
+    msg('devy-1', 'question', 'new')
+    assert ring() == (0, ['board-msg from devy-1 [question]: new']) and ring() == (4, [])
+    msg('devy-1', 'question', 'inbox locked')
+    with monkeypatch.context() as mp:
+        mp.setattr(wake.jsonio, 'read_jsonl', lambda f: [])   # its rewrite blocks the read for a moment: never taken as read
+        assert ring() == (0, ['board-msg from devy-1 [question]: inbox locked'])
+    dec('dec-a'), dec('dec-b'), dec('dec-c'), dec('dec-d')
+    dec('dec-a', status='answered', row=False)
+    show = lambda i, **k: ctx_hook.decide_seen({'session_id': 'S1', 'tool_input': {'command': f'$B decide show {i}'}, 'tool_response': {'stdout': f'{i} pending'}, **k})
+    show('dec-b'), show('dec-c', agent_id='a1'), show('dec-d', session_id='S2')   # read by this session, by an agent, by another session
+    assert ring() == (0, ['decide-ask dec-c (devy-1): May I?', 'decide-ask dec-d (devy-1): May I?'])
+    msg('devy-1', 'question', 'dec-c is open, I wait')   # its own open ask rang: with the next ring
+    msg('devy-2', 'question', 'dec-c blocks me too')   # another agent's need
+    assert ring() == (0, ['board-msg from devy-2 [question]: dec-c blocks me too', 'board-msg from devy-1 [question]: dec-c is open, I wait'])
+    dec('dec-c', status='answered', row=False)
+    msg('devy-1', 'blocked', 'dec-c is answered but refused')
+    msg('devy-1', 'red', 'dec-d or not, main is red')
+    assert ring()[1] == ['board-msg from devy-1 [blocked]: dec-c is answered but refused', 'board-msg from devy-1 [red]: dec-d or not, main is red']
+    row = {'agent': 'devy-1', 'session': 's1', 'status': 'working', 'callerSession': 'S1', 'joined': '2026-01-01T00:00:00Z'}
+    put = lambda **k: jsonio.write_atomic(f'{board.board_dir()}/s1.json', json.dumps({**row, **k}))
+    put()
+    msg('devy-1', 'landed', 'one')
+    msg('land-jobs', 'landed', 'two')   # no agent: at once
+    assert ring() == (0, ['board-msg from land-jobs [landed]: two'])   # held: does devy-1 end now?
+    assert ring(grace_sec=0) == (0, ['board-msg from devy-1 [landed]: one'])   # it goes on, or crashed: rings once
+    msg('devy-1', 'landed', 'three')
+    put(status='left')   # its final report rings
+    assert ring() == (4, ['board-msg from devy-1 [landed]: three']) and ring() == (4, [])
+    msg('devy-1', 'landed', 'four')
+    put(status='left', callerSession='S9')   # another session gets that report
+    assert ring() == (0, ['board-msg from devy-1 [landed]: four'])
+
+
+def test_wake_loop_rings_a_burst_once_and_red_at_once(kit_env, monkeypatch, capsys):   # supervise.wakeQuietSec 45, supervise.wakeMaxSec 120
+    from _kit import os_
+    from bossy.lib import supervise_report as srp, wake
+    wake.wake(max_minutes=0)
+    capsys.readouterr()
+    clock, rings, todo = [1000.0], [], {}
+    monkeypatch.setattr(wake.time, 'time', lambda: clock[0])
+    monkeypatch.setattr(wake.time, 'monotonic', lambda: clock[0])
+    real = print
+    monkeypatch.setattr(wake, 'print', lambda s, **k: (rings.append((round(clock[0] - 1000), [ln.split(': ')[1] for ln in s.splitlines()])), real(s)), raising=False)
+
+    def wait_change(ready, dirs, seconds, *a, **k):   # a look every 5 s
+        end = clock[0] + seconds
+        while True:
+            for kind, text in todo.pop(round(clock[0] - 1000), ()):
+                srp.send_board_msg('devy-1', 'coordinator', text, kind)
+            if (got := ready()) or clock[0] >= end:
+                return got
+            clock[0] += 5
+    monkeypatch.setattr(os_, 'wait_change', wait_change)
+    q = lambda t: [('question', t)]
+    todo.update({0: q('a'), 5: q('b'), 10: q('c'), 20: q('d'), 30: q('e'),   # five in a burst
+                 200: q('f'), 210: [('red', 'g')], 215: q('h'),   # an urgent one in the middle
+                 **{400 + 30 * i: q(f'm{i}') for i in range(6)}})   # never quiet: the limit
+    assert wake.wake(max_minutes=12, loop=True) == 0
+    assert rings == [(75, list('abcde')), (210, ['f', 'g']), (260, ['h']), (520, ['m0', 'm1', 'm2', 'm3', 'm4']), (595, ['m5'])]
+    todo[round(clock[0] - 1000)] = q('late')   # the loop ends in a burst: printed, not lost
+    assert wake.wake(max_minutes=0.1, loop=True) == 0 and rings[-1][1] == ['late'] and wake.wake(max_minutes=0) == 4
 
 
 def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once

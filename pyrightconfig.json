@@ -1,4 +1,5 @@
 {
+  "ignore": [".runtime", ".state"],
   "extraPaths": ["kitlib", "kitlib/bossy"],
   "typeCheckingMode": "off",
   "reportMissingImports": "none",

@@ -386,7 +386,7 @@ def deny(why):
         try:
             cache = cache_dir()
             why, alert, ref = repeat_why(why, cmd[:2000], str(hi['session_id']), str(hi.get('agent_id') or ''), cache) if cache else (why, '', '')
-            if alert:
+            if alert and osp.isfile(str(hi.get('transcript_path') or '')):   # a probe's made-up session has none: it rings nobody
                 import subprocess
                 kit_proc().spawn_hidden([sys.executable, '-X', 'utf8', osp.join(KIT, 'kitlib', 'bossy', 'bossy.py'), 'board', 'msg', '-From', 'guard', '-To', 'coordinator',
                                          '-Kind', 'rule', '-Ref', ref, '-Text', alert], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)

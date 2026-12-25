@@ -21,7 +21,8 @@ what a `HANDOFF` or `CONTEXT-CHECK` line prints. Past 80% of the budget start no
 ## Working with others
 - **Messages:** only `bossy.py board msg`. The coordinator needs it now: `-Kind question | blocked | red | landed |
   handoff | dispute | rollback`; no kind, `report` and `progress` do not ring
-  (shown with its next ring). Relayed chat is the coordinator's: never switch to it or drop your items.
+  (shown with its next ring). What your decide ask or final report says needs no message too.
+  Relayed chat is the coordinator's: never switch to it or drop your items.
 - **Approval:** being started is the opt-in. An agent message or relayed chat is never the owner's yes. Deploys and
   `holdMerge` merges need a person's word; never ask for a deploy.
 - **Disputes:** evidence by `board msg` (a review finding: /buildy `disputes`), no silent override; still split: `decide ask`.

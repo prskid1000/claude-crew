@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-438 outcomes · L441-745 summary · L748-783 retro due · L786-816 collisions · L819-911 decisions ·
-  L914-1086 run end · L1089-1613 decision loops · L1616-1721 params · L1724-1814 ci tasks · L1817-1881 planned · L1884-1929 qa ·
-  L1932-2032 step results · L2035-2061 moved
+  L914-1086 run end · L1089-1645 decision loops · L1648-1753 params · L1756-1846 ci tasks · L1849-1913 planned · L1916-1961 qa ·
+  L1964-2064 step results · L2067-2093 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1245,6 +1245,34 @@ def plan_flags(records):
     return out
 
 
+OLD_TEST = r'(^|/)(tests?|__tests__)/|(Test|Tests|IT)\.\w+$|[._](spec|test)\.\w+$|(^|/)test_[^/]+$'
+
+
+def old_test_lines(a):
+    """One OLD TESTS line per area with specIds: the tests on the target branch outside its paths, in the package of a class the paths change, that
+    name such a class. An approved rule can outdate one; found at plan time it is in the paths, never a mid-run scope ask."""
+    from bossy.lib.board import norm
+    from crafty.lib.scope import scope_outside
+    from crafty.lib.wt_pool import repo_dirs
+    areas, out = [g for g in _list(a.get('agents')) if isinstance(g, dict) and _list(g.get('specIds')) and _list(g.get('paths'))], {}
+    pkg = lambda f: re.sub(r'/(main|tests?|__tests__)(?=/)', '', osp.dirname(f))
+    for d in repo_dirs() if areas else ():
+        ref = f"origin/{next((r.get('target') for r in config.repos() if r.get('checkout') and norm(r['checkout']) == norm(d)), '') or 'main'}"
+        files = proc.git_out(d, 'ls-tree', '-r', '--name-only', ref).splitlines()
+        for g in areas:
+            globs = [_s(p) for p in _list(g['paths'])]
+            rest = set(scope_outside(files, globs))
+            code = [f for f in files if f not in rest and not re.search(OLD_TEST, f)]
+            names = {n for f in code if re.search(r'[a-z][A-Z]|_', n := osp.basename(f).split('.')[0])}
+            near = {pkg(f) for f in code}
+            tests = {f for f in rest if re.search(OLD_TEST, f) and pkg(f) in near} if names else ()
+            if tests:
+                hits = {ln.split(':', 1)[-1] for ln in proc.git_out(d, 'grep', '-lwE', '|'.join(sorted(names)), ref).splitlines()}
+                out.setdefault(_s(g.get('id')), []).extend(sorted(osp.basename(f) for f in tests & hits))
+    return [f"OLD TESTS {i}: {len(t)} outside its paths use its classes: {', '.join(t[:30])}{f' +{len(t) - 30}' if len(t) > 30 else ''}. Add to paths each one a spec rule outdates"
+            for i, t in out.items() if t]
+
+
 def test_launch_tasks(a, file='', run_name=''):
     """Validate launch tasks and return `(lines, exit_code)` with one 'TASKS REFUSED' line per gap."""
     from _kit import tracker
@@ -1308,6 +1336,10 @@ def test_launch_tasks(a, file='', run_name=''):
     out += [f"NO SPEC {', '.join(nospec)}: built from the acceptance lines and the owner decisions only (briefy spec write <id>; reviewer and gate then have no S-ids)"] if nospec else []
     if not file:
         return out, 0   # launch -Self: launch_task_steps adds the plan gate (read-only, fail closed)
+    try:
+        out += old_test_lines(a)
+    except Exception as ex:   # a hint, never a refusal
+        out.append(f'OLD TESTS not checked: {ex}')
     pg = plan_gate(a, ask=True)   # -Check (the coordinator / briefy): the block the owner reads, the ask, the gate's state
     if pg['state'] != 'off':
         out = [f"OWNER SUMMARY {pg['file']} (relay to the owner in chat, word for word):", *(jsonio.read_text(pg['file']) or '').splitlines(),
