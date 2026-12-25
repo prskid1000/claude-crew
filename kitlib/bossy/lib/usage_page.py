@@ -2,7 +2,7 @@
 stacked form) (moved from usage.py; usage re-exports the names). Dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`,
 `task_a`, `mr_a`, `row_c`) are supplied in `h`.
 Usage: from bossy.lib import usage_page; usage_page.format_usage_html(u, h) · legend(keys, info). Exit codes: none (library).
-Sections: L18-303 page · L306-462 split
+Sections: L18-306 page · L309-467 split
 """
 import datetime, html, re
 
@@ -11,7 +11,7 @@ from bossy.lib import util
 from bossy.lib.util import parse_at, read_json_files
 from bossy.lib.usage import _add, _day, _f, _i, _l, _num, board_runs, compact_num
 from bossy.lib.usage_context import (
-    CTX_CATS, NC, context_gradient, context_legend, context_role_cells, context_steps, context_tip, waste_items, waste_legend, waste_role_cells,
+    CTX_CATS, NC, context_gradient, context_legend, context_role_cells, context_steps, context_tip, priced, waste_items, waste_legend, waste_role_cells,
 )
 
 
@@ -50,7 +50,7 @@ def format_usage_html(u, h, runs_only=False):
                       ['stuck', rt.get('stuck'), 'plum', 'stuck'], ['waited', rt.get('wait'), 'mt', 'wait']) if _f(x[1]) > 0]
     share_p = pc(loop, wf_tok) if wf_tok else None
     share_w = bool(wf_tok) and loop / wf_tok > 0.5
-    tiles = (f"<div class='tl{' watch' if share_w else ''}' data-mk=review-share title='review + fix share: the review and fix steps' share of the workflow tokens (warn over 50%)'>"
+    tiles = (f"<div class='tl{' watch' if share_w else ''}' data-mk=review-share title='review + fix share: what review and fix steps take of the workflow tokens (warn over 50%)'>"
              f"<b>{f'{n1(share_p)}<small>%</small>' if share_p is not None else '—'}</b><span>review + fix share</span></div>")
     for o in oc:
         tin = f"<b>{int(_f(o[1]))}</b><span><i style='background:var(--{o[2]})'></i>{o[0]} steps</span>"
@@ -61,14 +61,14 @@ def format_usage_html(u, h, runs_only=False):
         if not n:
             return None
         return {'tok': _f(base['tok']) / n, 'in': _f(base['in']) / n, 'out': _f(base['out']) / n, 'cr': _f(base['cr']) / n, 'cw': _f(base['cw']) / n,
-                'cs': [_f(x) / n for x in base['cs']] if base.get('cs') is not None else None}
+                'cs': [_f(x) / n for x in base['cs']] if base.get('cs') is not None else None, 'unp': _f(base.get('unp')) / n, 'unpM': base.get('unpM')}
 
     def s7(xs):
         c = None
         for x in xs:
             if x.get('cs') is not None:
                 c = _add(c, x['cs'], 4)
-        return {k: sum(_f(x.get(k)) for x in xs) for k in ('tok', 'in', 'out', 'cr', 'cw')} | {'cs': c}
+        return {k: sum(_f(x.get(k)) for x in xs) for k in ('tok', 'in', 'out', 'cr', 'cw', 'unp')} | {'cs': c, 'unpM': ', '.join(x['model'] for x in unp)}
 
     def tpm_t(lbl, o, tip):
         t = f'{lbl}: {tip}' + (f"\n{split_tip(o, 'per MR:')}" if o else '')
@@ -76,9 +76,9 @@ def format_usage_html(u, h, runs_only=False):
 
     if on_host:
         hn = _i(hm.get('n'))
-        tpm = tpm_t('tokens per merged MR', per_mr(s7(dy), hn), f"{hn} MR(s) merged on the git host by {hm.get('user')} · {merged} by workflows · {items} item(s), 7 days")
+        tpm = tpm_t('tokens per merged MR', per_mr(s7(dy), hn), f"over {hn} MR(s) merged on the git host in 7 days ({merged} by workflows, {items} item(s)), all work included")
     else:
-        tpm = tpm_t('tokens per workflow MR', per_mr(s7(runs), merged), f'{merged} MR(s) merged by workflows (no git-host login) · {items} item(s), 7 days')
+        tpm = tpm_t('tokens per workflow MR', per_mr(s7(runs), merged), f'over {merged} MR(s) merged by workflows in 7 days ({items} item(s), no git-host login)')
     roles = sorted((r for r in u.get('byRole') or [] if r), key=lambda r: -_f(r.get('sum')))
     r_all = sum(_f(r.get('sum')) for r in roles)
     top = roles[0] if roles else None
@@ -86,13 +86,13 @@ def format_usage_html(u, h, runs_only=False):
     from bossy.lib import supervise_stats
     if not runs_only:
         heat = supervise_stats.format_metric_heat
-        mdl = sorted((m for m in u.get('byModel') or [] if m), key=lambda m: -_f(m.get('sum')))[:3]
+        mdl = sorted((m for m in u.get('byModel') or [] if m), key=lambda m: -_f(m.get('sum')))[:5]   # two generations of two models beside a third are in use at once
         w_by = waste_role_cells(waste_items(context_steps(u)))
         sp_rows = []
         for r0 in roles:
             mt = sum(_f(m.get('sum')) for m in r0.get('models') or [] if m)
             msh = [round(100 * sum(_f(m.get('sum')) for m in r0.get('models') or [] if str(m.get('k')) == str(md['k'])) / mt) if mt else 0 for md in mdl]
-            tok0 = {k: r0.get(k) for k in ('cost', 'in', 'out', 'cr', 'cw', 'cs')} | {'tok': r0.get('sum')}
+            tok0 = {k: r0.get(k) for k in ('cost', 'in', 'out', 'cr', 'cw', 'cs', 'unp', 'unpM')} | {'tok': r0.get('sum')}
             tim0 = {'min': None if _i(r0.get('tmN')) else r0.get('avgMin'), 'tm': [_f(x) / _i(r0['tmN']) for x in r0.get('tm') or []] if _i(r0.get('tmN')) else None, 'tmN': 1}
             cxc = context_role_cells(r0, tk)
             wsc = w_by.get(str(r0['k'])) or {'v': [0, 0, 0], 'tx': ['', '', ''], 'tips': ['none', 'none', 'none'], 'ignored': ''}
@@ -109,11 +109,11 @@ def format_usage_html(u, h, runs_only=False):
                             'tx': [str(r0['n']), tk(r0['sum']), f"{_num(pc(r0['sum'], r_all))}%", mn(r0.get('avgMin')), mn(r0.get('p90Min'))] + [f'{x}%' if x else '' for x in msh] + cxc['tx'] + wsc['tx']})
         cols = ['steps', 'tokens · est. cost', 'share', 'avg time', 'P90 time'] + [re.sub('^claude-', '', str(m['k'])) for m in mdl] + ['avg start', 'avg peak', 'start / peak'] + [c[1] for c in CTX_CATS] + ['fixable', 'open', 'fixed']
         groups = [g for g in (['Spend', 5], ['Model mix', len(mdl)], ['Context', 3 + NC], ['Waste', 3]) if g[1]]
-        np_ = f" · not priced: {', '.join(f'{x['model']} {tk(x['tok'])}' for x in unp)}" if unp else ''
+        np_ = f" · no price: {', '.join(f'{x['model']} {tk(x['tok'])}' for x in unp)}" if unp else ''
         info = ('a column shaded by its peak (a split cell: each tile by its type\'s peak, named in the column head) · Spend: time = active (model + tools + waiting), wall clock where no split is recorded · '
-                'Model mix: each model\'s share of the role\'s tokens · Context: start = the first model call\'s context (the instruction load), peak = the largest call, the source columns: each source\'s share of the tokens re-sent with every call '
+                'Model mix: the five most used models, each one\'s share of the role\'s tokens · Context: start = the first model call\'s context (the instruction load), peak = the largest call, the source columns: each source\'s share of the tokens re-sent with every call '
                 f'(bossy.py usage -Context -Type <role>) · Waste: {waste_legend()} · hover a role for its step types and context{np_}')
-        inner = heat(sp_rows, cols, 'role · metric', 'spend-role', groups) + legend(f"shade = column peak · amber fixable · red open · {context_legend()}{' · some not priced' if unp else ''}", info)
+        inner = heat(sp_rows, cols, 'role · metric', 'spend-role', groups) + legend(f"shade = column peak · amber fixable · red open · {context_legend()}{' · some models have no price: ≥ = the priced part' if unp else ''}", info)
         extra = f"<span class=fsm>top: {e(top['k'])}, {_num(pc(top['sum'], r_all))}% of the tokens</span>" if top else ''
         spend = fold('u-spend', 'Per role', len(roles), tag='h4', cls='sub st uc ur', extra=extra, inner=inner)
 
@@ -218,7 +218,7 @@ def format_usage_html(u, h, runs_only=False):
         lk = links_of(r)
         pages[str(r['id'])] = (f"<div class='ru'><div class=rh>{head(r)}{res_of(r) if r.get('status') != 'running' else ''}</div></div>"
                                + (f'<p class=rpl>Tasks and MRs: {lk}</p>' if lk else '') + f"<div class='sy rst'>{step_tbl(r)}</div>"
-                               + legend(split_legend(), 'tokens · cost: a tile per type (its cost below) and the total · time: model, tools, waiting (active) and the total = elapsed (wall clock) · hover a cell for every type'))
+                               + legend(split_legend(), 'tokens · cost: a tile per type (its cost below) and the total · time: model, tools, waiting and their total (active time; the clock time: hover) · hover a cell for every type'))
     oc_why = {'wait': 'waits on', 'stopped': 'stopped at', 'stuck': 'stuck at', 'fail': 'failed at', 'empty': 'empty answer from', 'running': 'running'}
     oc_list = None
     if not runs_only and when:
@@ -253,11 +253,14 @@ def format_usage_html(u, h, runs_only=False):
         if dk:
             by_day.setdefault(dk, []).append(r)
     c_avg, t_avg, ud = avg('cost'), avg('tok'), [str(d['day']) for d in dy]
-    np2 = f" + {', '.join(f'{tk(x['tok'])} not priced ({x['model']})' for x in unp)}" if unp else ''
+    np2 = f" · no price for {', '.join(f'{tk(x['tok'])} tokens of {x['model']}' for x in unp)}: a cost with ≥ leaves them out" if unp else ''
+    usd0 = lambda v: '<$1' if 0 < _f(v) < 0.5 else f'${round(_f(v)):,}'
+    day_cost = lambda d: priced(_f(d.get('cost')), _f(d.get('unp')), _f(d.get('tok')), usd0(d.get('cost'))) if d.get('tok') else ''
+    c_tx, c_7 = [day_cost(d) for d in dy], priced(_f(ssum('cost')), sum(_f(d.get('unp')) for d in dy), _f(ssum('tok')), usd0(ssum('cost')))
     u_rows = [{'n': 'Est. cost', 'mk': 'cost-day', 'title': f"est. cost per day (budget.prices); 7 d: sum{f' · avg of the 6 days before today {usd(c_avg)}' if c_avg is not None else ''}{np2}",
-               'v': [None if d.get('cost') is None else _f(d['cost']) for d in dy], 'fmt': lambda v: '$' + _num(round(_f(v))), 't': usd(ssum('cost')), 'cls': 'ws', 'keep': True, 'sk': 'cost', 'so': dy,
+               'v': [None if d.get('cost') is None and not d.get('unp') else _f(d['cost']) for d in dy], 'fmt': usd0, 'tx': c_tx, 't': c_7, 'cls': 'ws', 'keep': True, 'sk': 'cost', 'so': dy,
                'tips': [f'\n{split_tip(d)}' for d in dy]},
-              {'n': 'tokens', 'mk': 'tokens-day', 'title': f"tokens per day, all agents; 7 d: sum{f' · avg of the 6 days before today {tk(t_avg)}' if t_avg is not None else ''}",
+              {'n': 'tokens, all kinds', 'mk': 'tokens-day', 'title': f"tokens per day, all agents: output + fresh in + cache write + cache read (most are cache reads); 7 d: sum{f' · avg of the 6 days before today {tk(t_avg)}' if t_avg is not None else ''}",
                'v': [None if d.get('tok') is None else _f(d['tok']) for d in dy], 'fmt': tk, 't': tk(ssum('tok')), 'keep': True, 'sk': 'tokens', 'so': dy, 'tips': [f'\n{split_tip(d)}' for d in dy]}]
 
     def cx_t(d):
@@ -286,9 +289,9 @@ def format_usage_html(u, h, runs_only=False):
         sp = split_parts(d, 'tokens')
         if sp['ok']:
             u_out += sum(_f(p['v']) for p in sp['p4'] if p['k'] == 'out')
-    u_ex = ' · '.join(x for x in (f'output tokens {tk(u_out)} in 7 d' if u_out else '', f"top: {top['k']} {_num(pc(top['sum'], r_all))}%" if top and r_all else '') if x)
+    u_ex = ' · '.join(x for x in (f'output tokens {tk(u_out)} in 7 d, all kinds {tk(ssum('tok'))}' if u_out else '', f"top: {top['k']} {_num(pc(top['sum'], r_all))}%" if top and r_all else '') if x)
     u_rows = [{'hd': 'Usage', 'g': 'usage', 'ex': e(u_ex), 'pick': [{'l': 'output tokens', 'mk': ['tokens-day'], 'part': 'out', 'fmt': tk},
-                                                                    {'l': 'cost', 'mk': ['cost-day'], 'fmt': lambda v: '$' + _num(round(_f(v)))}]}] + u_rows
+                                                                    {'l': 'cost of all tokens', 'd': ud, 'v': u_rows[0]['v'], 'fmt': usd0, 'tx': c_tx, 't': c_7}]}] + u_rows
     n_running = len([r for r in runs if r.get('status') == 'running']) + len([r for r in b_runs if r.get('live')])
     n_ended = len(runs) + len(b_runs) - n_running
     return {'runsN': f'{n_ended} ended in 7 days' if n_ended else 0, 'nRunning': n_running, 'tpm': tpm, 'boardRuns': b_all, 'dayRuns': by_day, 'days': dy,
@@ -348,11 +351,16 @@ def split_num(v, kind):
     return '0' if d <= 0 else compact_num(d)
 
 
+def cost_text(v, o):
+    """A cost of the record o: 'no price' or a lower bound when a model of it has none in budget.prices."""
+    return priced(_f(v), _f((o or {}).get('unp')), _f((o or {}).get('tok')) or sum(_f((o or {}).get(k)) for k in ('in', 'out', 'cr', 'cw')), split_num(_f(v), 'cost'))
+
+
 def split_tip(o, head=''):
     """Format a tooltip showing tokens, cost per type/totals, and time splits."""
     o = o or {}
     tk, cs = split_parts(o, 'tokens'), split_parts(o, 'cost')
-    cn = lambda i: f" · {split_num(cs['p4'][i]['v'], 'cost')}" if cs['ok'] else ''
+    cn = lambda i: f" · {cost_text(cs['p4'][i]['v'], o)}" if cs['ok'] else ''
     ls = [head] if head else []
     if o.get('tok') is not None or o.get('out') is not None:
         if tk['ok']:
@@ -361,17 +369,17 @@ def split_tip(o, head=''):
         else:
             ls.append('token split not recorded')
         tot = sum(_f(x['v']) for x in tk['p4']) if tk['ok'] else o.get('tok')
-        tail = f" · {split_num(sum(_f(x['v']) for x in cs['p4']), 'cost')}" if cs['ok'] else f" · {split_num(o['cost'], 'cost')}" if o.get('cost') is not None else ' · not priced'
+        tail = f" · {cost_text(sum(_f(x['v']) for x in cs['p4']), o)}" if cs['ok'] else f" · {cost_text(o['cost'], o)}" if o.get('cost') is not None else ' · no price'
         ls.append(f"total {split_num(tot, 'tokens')} tokens{tail}")
-    if _f(o.get('unp')) > 0 and (cs['ok'] or o.get('cost') is not None):
-        ls.append(f"+ {split_num(o['unp'], 'tokens')} tokens not priced ({o.get('unpM')})")
+    if _f(o.get('unp')) > 0:
+        ls.append(f"no price for {split_num(o['unp'], 'tokens')} of the tokens ({o.get('unpM') or 'model not recorded'}: add it to budget.prices)")
     tm, t = split_parts(o, 'time'), _l(o.get('tm'))
     el = o['wall'] if o.get('wall') is not None else o.get('min')
     if tm['ok']:
         ls.append(f"model {split_num(t[0], 'time')} · tools {split_num(tm['p4'][1]['v'], 'time')} (builds + tests {split_num(t[1], 'time')}, CI {split_num(t[2], 'time')}, browser / QA {split_num(t[3], 'time')}, "
                   f"other {split_num(t[4], 'time')}) · waiting {split_num(t[5], 'time')} (gate queue, leases, questions, monitors)")
-        if el is not None:
-            ls.append(f"elapsed {split_num(el, 'time')}" + (f"; the split adds up the agent minutes of {o['tmN']} steps (parallel)" if _i(o.get('tmN')) > 1 else '; the rest: idle between turns'))
+        ls.append(f"total {split_num(sum(_f(x) for x in t[:6]), 'time')} active" + (f", added over {o['tmN']} agents or steps (parallel ones count each)" if _i(o.get('tmN')) > 1 else '')
+                  + (f" · first to last line {split_num(el, 'time')}, idle between turns included" if el is not None else ''))
     elif el is not None:
         part = f": {_i(o.get('tmN'))} of {o.get('tmAll')} steps have one (a transcript read before the split was recorded stays without; new steps get it)" if _i(o.get('tmAll')) > 0 and _i(o.get('tmN')) < _i(o.get('tmAll')) else ''
         ls.append(f"elapsed {split_num(el, 'time')} · time split not recorded{part}")
@@ -379,12 +387,9 @@ def split_tip(o, head=''):
 
 
 def split_total(o, kind, sp):
-    """Aggregate split parts, total cost, and elapsed minutes across a collection."""
+    """The total tile: always the sum of its parts (elapsed clock time: the tooltip)."""
     s = sum(_f(x['v']) for x in sp['p4'])
-    el = o['wall'] if o.get('wall') is not None else o.get('min')
     cs = [x['c'] for x in sp['p4'] if x.get('c') is not None]
-    if kind == 'time' and el is not None:
-        return {'k': 'tot', 'l': 'elapsed', 'v': _f(el), 'c': None}
     return {'k': 'tot', 'l': 'total', 'v': s, 'c': sum(_f(x) for x in cs) if cs else None}
 
 
@@ -401,7 +406,7 @@ def split_cell(o, kind, tip, peaks=None, heat=False, now=False):
     nk = 'tokens' if kind == 'tc' else kind
     if not sp['ok']:
         tot = o.get('cost') if kind == 'cost' else (o['wall'] if o.get('wall') is not None else o.get('min')) if kind == 'time' else o.get('tok')
-        tx = '—' if tot is None else f"{split_num(tot, nk)}{f' {split_num(o['cost'], 'cost')}' if kind == 'tc' and o.get('cost') is not None else ''}"
+        tx = '—' if tot is None else f"{cost_text(tot, o) if kind == 'cost' else split_num(tot, nk)}{f' {cost_text(o['cost'], o)}' if kind == 'tc' and o.get('cost') is not None else ''}"
         if tot is not None:
             why = ('not split' if kind == 'cost' else f"split: {_i(o.get('tmN'))} of {o.get('tmAll')} steps" if kind == 'time' and 0 < _i(o.get('tmN')) < _i(o.get('tmAll')) else
                    'wall clock' if kind == 'time' else 'split not recorded')
@@ -419,7 +424,7 @@ def split_cell(o, kind, tip, peaks=None, heat=False, now=False):
             v = _heat_shade(_f(pt['v']) / _f(peaks[pt['k']])) if peaks and _f(peaks.get(pt['k'])) > 0 and _f(pt['v']) > 0 else 0
             sh = f" style='--a:{_num(v)}%'"
         vx = '—' if pt['v'] is None else '0' if _f(pt['v']) <= 0 else split_num(pt['v'], nk)   # never recorded: a dash, never 0
-        cost = '<small>' + enc(split_num(pt['c'], 'cost')) + '</small>' if pt.get('c') is not None else ''
+        cost = f"<small>{enc(cost_text(pt['c'], o))}</small>" if pt.get('c') is not None else '<small>no price</small>' if kind == 'tc' and _f(o.get('unp')) and _f(pt['v']) > 0 else ''
         return f"<b class='kq k-{pt['k']} {cl}'{sh}>{enc(vx)}{cost}</b>"
 
     vs = sum(_f(x['v']) for x in sp['p4'])

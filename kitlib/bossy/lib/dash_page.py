@@ -377,7 +377,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         a7 = lambda vs: ss.compact_num(avg_of(vs)) if avg_of(vs) is not None else '—'
         p7 = lambda vs: ss.compact_num(max(nn(vs))) if nn(vs) else '—'
         h_rows = [{'n': 'Sweep time (s)', 'mk': 'sweep-day', 'sub': f"now {fmt(nw.get('secs'))} s" if nw.get('secs') else None,
-                   'title': "seconds per sweep, the day's average; 7 d: average" + (f" · slowest step now: {ps(nw.get('slow'))}" if nw.get('slow') else ''), 'v': sw, 't': a7(sw), 'keep': True},
+                   'title': "seconds per sweep, the day's average; 7 d: over all its sweeps" + (f" · slowest step now: {ps(nw.get('slow'))}" if nw.get('slow') else ''), 'v': sw, 't': a7([num(x['secs']) for x in lv if x.get('secs') is not None and d_of(x.get('at')) in d7]), 'keep': True},
                   {'n': 'agents failed', 'mk': 'agents-failed-day', 'title': 'agents that left the board failed, blocked or in error; 7 d: sum', 'v': fd, 't': s7(fd), 'cls': 'fh l-act'},
                   {'n': 'agents finished', 'mk': 'agents-left-day', 'title': 'agents that left the board (any status); 7 d: sum', 'v': lf, 't': s7(lf)}]
         kt = st.get('tests') or {}
@@ -493,7 +493,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
             pages[str(pk)] = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>Run {e(pk)}</title><style>{css}</style>"
                               f"<script>try{{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}}catch(e){{}}</script></head><body><main class='wrap rpg'>{ss.label_case(pv)}</main>"
                               f"<script>{pop_js}</script></body></html>")
-    as_of = "<span class=asof title='when this section''s data was gathered: it refreshes in place'></span>".replace("''", "'")
+    as_of = '<span class=asof title="when this section\'s data was gathered: it refreshes in place"></span>'
     secs = {}
     if want('head'):
         secs['head'] = head_sec
@@ -1111,7 +1111,7 @@ PAGE_CSS = (
     'grid-template-columns:repeat(24,minmax(0,1fr));gap:2px;height:16px}.hm i{border-radius:2px;font-style:normal;font-weight:600;font-size:10px;line-height:16px;text-align:center;'
     'font-variant-numeric:tabular-nums;letter-spacing:-.03em;color:var(--fg);overflow:hidden;white-space:nowrap;background:color-mix(in srgb,var(--slate) var(--a),var(--sf2));cursor:default}'
     '.hm i.nw{box-shadow:inset 0 0 0 1.5px var(--sage2)}.hm i:hover{box-shadow:inset 0 0 0 1.5px var(--fg)}.hrs{display:grid;grid-template-columns:repeat(24,minmax(0,1fr));gap:2px}.hrs b{font-weight:500;'
-    'white-space:nowrap}.hrs:not(.dy) b{min-width:max-content}.hrs b.nw{text-align:right;color:var(--sage2)}.hk{font-size:10.5px;color:var(--mt);margin-top:4px}@media(max-width:699px){.gks{grid-template-columns:minmax(0,1fr)}.gk{display:grid;'
+    'white-space:nowrap}.hrs:not(.dy) b{min-width:max-content}.hrs b.nw{justify-self:end;color:var(--sage2)}.hk{font-size:10.5px;color:var(--mt);margin-top:4px}@media(max-width:699px){.gks{grid-template-columns:minmax(0,1fr)}.gk{display:grid;'
     'grid-template-columns:repeat(6,minmax(0,1fr));gap:2px 6px}.gk>.gn,.gk>.gs,.gk>.gs0{grid-column:1/-1}.gh>.gn,.gh>.gc{display:none}.gk:not(.gh)>.gc .ic{display:inline-block;margin-right:2px}}'
     '.uc .sy{max-height:clamp(200px,36dvh,360px)}.uc .tw>table:not(.ag){min-width:0}.uc :is(th,td){padding:3px 4px}.uc td{overflow-wrap:normal}.us td:first-child{overflow-wrap:anywhere}'
     ':is(.uc,.us) .sy td,.us td{white-space:normal}.sty td:first-child{overflow-wrap:anywhere}'

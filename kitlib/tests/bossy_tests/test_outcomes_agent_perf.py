@@ -56,3 +56,7 @@ def test_perf_day_rows_merged_into_per_day(monkeypatch, tmp_path):
     assert [r['n'] for r in grp['mr']] == ['start to promoted p50']
     assert [r['n'] for r in grp['usage']] == ['tokens per finished task']
     assert grp['kit'] == []
+    # the 7 d column: over all tasks of the days, never the average of daily values (1 of 1 and 1 of 9: 20%, not 56%)
+    two = [dict(tasks[0], at='2026-12-04T06:00:00Z')] + [dict(tasks[0], firstPass=not i, spend=100, hStart=1.0) for i in range(9)]
+    rows = {r['n']: r['t'] for g in outcomes.perf_day_rows(two, dk, now=now).values() for r in g}
+    assert (rows['first-pass rate'], rows['start to promoted p50'], rows['tokens per finished task']) == ('20%', '1 h', '180')

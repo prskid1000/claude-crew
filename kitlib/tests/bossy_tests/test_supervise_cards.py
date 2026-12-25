@@ -10,12 +10,12 @@ def test_map_rollup():
     from bossy.lib.supervise_stats import map_rollup
     from bossy.lib.usage_context import NC
     cx = lambda pk: {'n': 1, 's0': 10, 'pk': pk, 'sum': pk, 'car': [0] * NC}
-    rows = [{'m': [10] + [0] * 23, 'sp': {'tok': 100, 'cost': 1.0, 'min': 10, 'tm': [1, 0, 0, 0, 0, 9], 'cx': cx(500), 'hrs': {'h': [1, 2, 3, 4, 0, 0, 0, 0]}}, 'wall': 12},
+    rows = [{'m': [10] + [0] * 23, 'sp': {'tok': 100, 'cost': 1.0, 'min': 10, 'tm': [1, 0, 0, 0, 0, 9], 'cx': cx(500), 'hrs': {'h': [1, 2, 3, 4, 0, 0, 0, 0, 9]}}, 'wall': 12},
             {'m': [55, 5] + [0] * 22, 'sp': {'tok': 50, 'cost': 0.5, 'min': 60, 'tm': [2, 0, 0, 0, 0, 58], 'cx': cx(900), 'hrs': {'h': [1, 1, 1, 1, 0, 0, 0, 0]}}, 'wall': 60},
             {'m': [0] * 24, 'sp': None, 'wall': 5}]
     r = map_rollup(rows)
     assert r['m'][:3] == [65, 5, 0] and r['wall'] == 77   # "N more": each hour's minutes and the time added
-    assert r['sp']['tok'] == 150 and r['sp']['cost'] == 1.5 and r['sp']['tm'] == [3, 0, 0, 0, 0, 67] and r['sp']['hrs'] == {'h': [2, 3, 4, 5, 0, 0, 0, 0]}
+    assert r['sp']['tok'] == 150 and r['sp']['cost'] == 1.5 and r['sp']['tm'] == [3, 0, 0, 0, 0, 67] and r['sp']['hrs'] == {'h': [2, 3, 4, 5, 0, 0, 0, 0, 9]}   # the 9th: tokens without a price
     assert r['sp']['cx']['pk'] == 900 and map_rollup([{'m': [], 'sp': None}])['sp'] is None   # the highest context peak; nothing recorded: None
     assert r['c'][:3] == [2, 1, 0] and map_rollup([r, rows[0]])['c'][:2] == [3, 1]  # rows active per hour: a summing row brings its own count
 

@@ -464,7 +464,7 @@
   "usage.context.actRuns": "Runs waste pattern must show up in before it is raised as fix item and retro signal; higher = fewer raised (count)",
   "usage.context.added.bt": "Role's usual build and test output per session (flag past sliceFactor x); higher = fewer flags (tokens)",
   "usage.context.added.cd": "Role's usual code reads per session (flag past sliceFactor x); higher = fewer flags (tokens)",
-  "usage.context.added.ko": "Role's usual kit script output per session (flag past sliceFactor x); higher = fewer flags (tokens)",
+  "usage.context.added.ko": "Role's usual kit script output + work files read per session (flag past sliceFactor x); higher = fewer flags (tokens)",
   "usage.context.added.mo": "Role's usual visible output per session (flag past sliceFactor x); higher = fewer flags (tokens)",
   "usage.context.added.ot": "Role's usual other tool and web output per session (flag past sliceFactor x); higher = fewer flags (tokens)",
   "usage.context.added.ti": "Role's usual task input per session (flag past sliceFactor x); higher = fewer flags (tokens)",
