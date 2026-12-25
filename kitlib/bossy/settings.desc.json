@@ -284,7 +284,6 @@
   "qa.untestedHours": "Time task may sit in test with no QA run before supervise flags IN TEST UNTESTED; higher = fewer flags",
   "repoAliases.*": "Name {entry} reads as repo its value names when MRs, tasks and merge holds match (text)",
   "reports.commandTimeoutSec": "Limit for org command that publishes report; higher = slow hosts finish",
-  "reports.docTimeoutSec": "Limit for one kitbag.py doc batch render (tracker, MR and report texts), learned; higher = big batches finish",
   "reports.evidenceTimeoutSec": "Limit for org command that uploads report evidence; higher = big uploads finish",
   "reports.pdfTimeoutSec": "Limit for turning report into PDF; higher = big reports finish",
   "learny.dueSignals": "Learn signals since last retro that make it due with no finished run (after one, any does); higher = fewer retros (count)",

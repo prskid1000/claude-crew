@@ -27,15 +27,14 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L47-63 coverage · L65-80 paths · L82-153 state · L155-229 kitlog · L231-940 load · L942-1137 lint ·
+Sections: L46-62 coverage · L64-79 paths · L81-152 state · L154-229 kitlog · L231-940 load · L942-1137 lint ·
   L1139-1618 lint areas · L1620-1648 report · L1650-1947 lint command · L1949-2079 audit · L2081-2115 registry ·
   L2117-2172 runOn · L2174-2260 tools · L2262-2676 registries · L2678-2979 arch lint · L2981-2986 words · L2990-3071 budget ·
-  L3074-3207 plugins · L3209-3447 state lint · L3449-3525 main"""
-import ast, base64, contextlib, datetime, difflib, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time, traceback
+  L3074-3198 plugins · L3200-3438 state lint · L3440-3516 main"""
+import ast, contextlib, datetime, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 from collections import Counter, defaultdict, deque
 from pathlib import Path
-from typing import Dict, List, Optional, Set, Tuple
 
 KIT_DIR = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))   # 3 levels up: <kit>
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # git probes (status, diff) never rewrite a repo's index (_kit sets it too)
@@ -215,6 +214,7 @@ def audited(script, argv, cli, task_of=None):
             err = str(e.code)
             print(err, file=sys.stderr)
     except Exception as e:   # uncaught error: one readable line (where + why) in output and call log
+        import traceback   # here: 28 ms of every start
         at = traceback.extract_tb(e.__traceback__)[-1]
         err = f'{script} {_CALL.get("verb") or ""}: {type(e).__name__}: {e} (at {os.path.basename(at.filename)}:{at.lineno})'
         print(err, file=sys.stderr)
@@ -598,21 +598,21 @@ def table_rows(text):
 class Kit:
     """Everything load() reads (annotated for editors and type checkers)."""
     dir: str
-    repo_files: List[str]
-    all: List[str]
-    junk: List[Tuple[str, str]]
-    local_rules: List[str]
-    files: List[str]
-    fileset: Set[str]
-    local_only: List[str]
-    org_skills: List[str]
-    skills: List[str]
-    agents: Dict[str, str]
-    workflows: Dict[str, str]
-    texts: Dict[str, str]
-    router: Optional[str]
+    repo_files: list[str]
+    all: list[str]
+    junk: list[tuple[str, str]]
+    local_rules: list[str]
+    files: list[str]
+    fileset: set[str]
+    local_only: list[str]
+    org_skills: list[str]
+    skills: list[str]
+    agents: dict[str, str]
+    workflows: dict[str, str]
+    texts: dict[str, str]
+    router: str | None
     org_rows: str
-    index: Dict[str, list]
+    index: dict[str, list]
 
 _MAIN_CLONE = {}
 
@@ -3076,19 +3076,6 @@ PLUGINS = {}      # command -> handler, from the plugins (kitlib/bossy/kitbag_<n
 LINT_HOOKS = []   # (kit, problems, flags) -> None: adds problems
 WARN_HOOKS = []   # (kit) -> [(code, where, msg)]: lint warnings, not counted
 
-def config_values(cfg, dotted):
-    """Every value at a dotted path; `*` walks every key or list item."""
-    cur = [cfg]
-    for part in dotted.split('.'):
-        nxt = []
-        for x in cur:
-            if part == '*':
-                nxt += list(x.values()) if isinstance(x, dict) else x if isinstance(x, list) else []
-            elif isinstance(x, dict) and part in x:
-                nxt.append(x[part])
-        cur = nxt
-    return cur
-
 def local_config_path(kit, fname):
     """A local config file (kit.local.json, targets.local.json, swarm.config.json) in skills/*/: this kit's, else the main
     clone's (a worktree has no git-ignored files); None when there is none."""
@@ -3183,12 +3170,16 @@ def __getattr__(name):
     raise AttributeError(f'module {__name__!r} has no attribute {name!r}')
 
 
-def load_plugins():
-    """Load the plugins (kitbag_<name>.py) through plugin(): each sees this module's names, adds COMMANDS, AUDIT_VERBS, ARGS and a lint_hook."""
+NEEDS_ALL = {'lint', 'audit', 'new', 'rename', 'remove'}   # they use every plugin's hooks, verbs or commands
+
+def load_plugins(cmd=None):
+    """Load the plugins (kitbag_<name>.py) through plugin(): each sees this module's names, adds COMMANDS, AUDIT_VERBS, ARGS and a lint_hook.
+    cmd: only those with a '<cmd>': entry (all 20 take 0.15 s); none has one (a typo, --help): all."""
     here = osp.dirname(osp.abspath(__file__))
-    for fname in sorted(os.listdir(here)):
-        if not re.match(r'kitbag_[\w-]+\.py$', fname):
-            continue
+    names = [n for n in sorted(os.listdir(here)) if re.match(r'kitbag_[\w-]+\.py$', n)]
+    if cmd and cmd not in NEEDS_ALL:
+        names = [n for n in names if f"'{cmd}':" in read(osp.join(here, n))] or names
+    for fname in names:
         shared = {n: v for n, v in globals().items() if not n.startswith('__')}
         try:
             mod = plugin(fname[7:-3])
@@ -3519,7 +3510,7 @@ def check_args(cmd, rest):
 
 if __name__ == '__main__':
     getattr(sys.stdout, 'reconfigure', lambda **_: None)(encoding='utf-8')
-    load_plugins()
     cmd, rest = (sys.argv[1], sys.argv[2:]) if len(sys.argv) > 1 else ('', [])
+    load_plugins(cmd)
     rc = check_args(cmd, rest)
     sys.exit(rc if rc is not None else audited('kitbag.py', sys.argv[1:], lambda: (PLUGINS.get(cmd) or COMMANDS[cmd])(rest)))

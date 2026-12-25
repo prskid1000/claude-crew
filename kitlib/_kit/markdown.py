@@ -4,7 +4,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Sections: L13-19 s_ · L22-24 md_link · L27-30 md_to_plain · L33-54 from_markdown · L57-75 md_inline · L78-83 md_table ·
   L86-88 md_cell · L91-109 parse_tables · L112-114 letters · L117-119 head_text · L122-124 word_set · L127-132 overlap ·
-  L135-155 format_doc"""
+  L135-145 format_doc"""
 import re
 
 TIDY_COMMON = set('that this with from then when what they have were been into only also than after which there does fixed'.split(' '))   # $KitTidyCommon
@@ -133,23 +133,13 @@ def overlap(a, b):
 
 
 def format_doc(kind=None, data=None, many=None):
-    """Render documents via `kitbag.py doc batch` using assets/formats.json templates."""
-    import contextlib, json, os
-    import time
-    from . import os_, params, proc
-    jobs = many if many else [{'kind': kind, 'data': data}]
-    tmp = os_.new_temp_file('.json')
-    with open(tmp, 'w', encoding='utf-8') as f:
-        json.dump(jobs, f, separators=(',', ':'))
+    """The text of one kind (formats.json, _kit/docs.py render); many: [{kind, data, as, detail, level}] -> its list of texts. In this process:
+    a kitbag.py start took 0.4 s for a render of 3 ms, 3,000 times a day (2026-12-25)."""
+    import json
+    from .docs import render
+    jobs = json.loads(json.dumps(many or [{'kind': kind, 'data': data}]))   # JSON data as every definition expects it: no tuple, text keys
     try:
-        t0 = time.monotonic()
-        r = proc.kit_script('bossy/kitbag.py', 'doc', 'batch', '--data', tmp, timeout=params.num('reports.docTimeoutSec') or 120)
-        params.add_obs('reports.docTimeoutSec', time.monotonic() - t0, '', 'timeout' if r.timed_out else 'ok')
-    finally:
-        with contextlib.suppress(OSError):
-            os.remove(tmp)
-    if r.code or not r.out:
-        raise RuntimeError(f"doc {','.join(j['kind'] for j in jobs)}: kitbag.py doc batch exit {r.code}: {(r.err or '').strip().splitlines()[-1:] or ''}")
-    txt = json.loads(r.out)
-    txt = txt if isinstance(txt, list) else [txt]
-    return [str(t) for t in txt] if many else str(txt[0])
+        txt = [render(j['kind'], j.get('data') or {}, j.get('as') or 'markdown', j.get('detail'), j.get('level')) for j in jobs]
+    except (SystemExit, ValueError, LookupError, TypeError, AttributeError) as e:   # callers catch one kind of failure
+        raise RuntimeError(f"doc {','.join(str(j.get('kind')) for j in jobs)}: {type(e).__name__}: {e}") from e
+    return txt if many else txt[0]

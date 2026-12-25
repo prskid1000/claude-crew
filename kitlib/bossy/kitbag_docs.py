@@ -8,7 +8,6 @@ the engine renders it (owner 2026-12-01: generic formats, continuous detail, ski
   python -X utf8 kitlib/bossy/kitbag.py doc diagram <src.mmd | src.dot> [--out <png>]   # docs.diagram image: the source rendered (docs.diagramCommands), then attach + link
   python -X utf8 kitlib/bossy/kitbag.py doc read <kind> <file> [--fields a,b]   # the data a rendered doc carries (its kit:data marker) as JSON
   python -X utf8 kitlib/bossy/kitbag.py doc check [--update]   # every definition valid; every fixture renders to its goldens (skills/bossy/tests/formats.json)
-  python -X utf8 kitlib/bossy/kitbag.py doc batch --data <json [{kind, data, detail}]>   # code callers (_kit.decisions._doc): a JSON list of texts
   python -X utf8 kitlib/bossy/kitbag.py doc testplan --data <json> [--strategy regression|scenario|full|smoke] [--detail n]   # the checks to run + coverage
       data: kind, items [{id, area, flow, target, risks, edge}], repro {target}, impact [{target, direct}], prior [{target, failures}], risks, smoke
 
@@ -24,7 +23,7 @@ a data shape (docs.shapes: small compact, medium detailed, large full), plus the
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L37-69 existing · L72-139 tests · L142-436 commands
+Sections: L36-68 existing · L71-138 tests · L141-431 commands
 """
 import json, os, re, shutil, subprocess, sys
 import os.path as osp
@@ -351,10 +350,6 @@ def cmd_doc(argv):
         return 0
     if verb == 'diagram':
         return diagram(rest[0], _opt(rest, '--out')) if rest else 2
-    if verb == 'batch':   # code callers: [{kind, data, detail}] -> JSON texts, one process; data computed by code, not validated
-        jobs = json.loads(_text(_opt(rest, '--data'), 'utf-8-sig'))
-        print(json.dumps([render(j['kind'], j.get('data') or {}, j.get('as') or 'markdown', j.get('detail'), j.get('level')) for j in (jobs if isinstance(jobs, list) else [jobs])]))
-        return 0
     if verb not in ('schema', 'fill', 'render', 'read') or not rest:
         print(__doc__.split('\n\n')[1], file=sys.stderr)
         return 2

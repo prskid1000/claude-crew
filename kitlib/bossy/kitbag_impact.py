@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-590 receipt · L593-796 coverage
+Sections: L21-140 impact · L142-590 receipt · L593-801 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -666,9 +666,14 @@ def cover_pick(kit, data, texts, path, mb, cap, whole=()):
     hit = sorted({m['area'][i] for u in cu for i in m['by'][u]} & {a for f in texts if (a := area_of(f))})
     named = set(named_areas(texts, path))   # coverage drops only graph-only areas (a child process run is not traced)
     un = sorted(set(whole) - set(m['area'].values()))
-    if not hit or len(hit) > cap or len(un) > cap:   # nothing ran it / a hub / most areas never captured: the name / graph pick
+    if not hit or len(un) > cap:   # nothing ran it / most areas never captured: the name / graph pick
         return None
     g = sorted((named | set(whole)) & guard_areas(kit))   # guards never drop out: a guard the graph reaches stays (child process runs are not traced)
+    if len(hit) > cap:   # a hub: the name / graph pick, filled up to the cap with areas that ran it: those naming the file, guards, then the smallest
+        got, why = change_areas(kit, data, texts, path, mb, cover=False)
+        at = area_texts(texts)
+        add = sorted(set(hit) - set(got), key=lambda a: (a not in named, a not in g, len(at.get(a, '')), a))[:max(0, cap - len(got))]
+        return sorted({*got, *add}), why + ([f"{path}: coverage: {len(hit)} areas ran its changed parts, added {','.join(sorted(add))}"] if add else [])
     return sorted(set(hit) | named | set(un) | set(g)), [f"{path}: coverage: {len(cu)} changed part(s) run by {len(hit)} area(s)"
                                                  + (f'; guards {",".join(g)}' if g else '') + (f'; not in the map {",".join(un)}' if un else '')]
 

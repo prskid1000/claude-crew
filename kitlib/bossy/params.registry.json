@@ -165,7 +165,6 @@
   "reports.pdfTimeoutSec": "quantile tier=timing src=elapsed default=180 unit=s",
   "reports.commandTimeoutSec": "quantile tier=timing src=elapsed default=300 unit=s",
   "reports.evidenceTimeoutSec": "quantile tier=timing src=elapsed default=600 unit=s",
-  "reports.docTimeoutSec": "quantile tier=timing src=elapsed default=120 unit=s",
   "merge.rereadSec": "quantile tier=timing src=elapsed default=3 unit=s",
   "merge.ciPollSec": "config tier=behaviour fixed=target default=15 unit=s",
   "merge.noCiAfterSec": "config tier=behaviour default=300 unit=s",

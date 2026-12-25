@@ -10,7 +10,7 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
 Sections: L21-57 helpers · L59-166 setup · L168-448 config · L450-664 recover · L667-721 release · L723-815 scan ·
-  L817-850 characters · L852-983 tools · L985-1102 org layer
+  L817-850 characters · L852-984 tools · L986-1103 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -901,7 +901,8 @@ def tools_deploy():
     py, gt = Path(sys.executable).as_posix(), kit_param('flow.gitTimeoutSec')
     for verb in ('clean', 'smudge'):
         want = (f'k=kitlib/bossy/kitbag.py; [ -f "$k" ] || k="{Path(__file__).resolve().parent.as_posix()}/kitbag.py"; '   # the checkout's own code (the live clone's lags a train tree's manifest); none: the absolute one
-                f'"{py}" -X utf8 "$k" tools --filter {verb} --file %f')
+                f'"{py}" -X utf8 -c "import os, sys; sys.path[0] = os.path.dirname(os.path.abspath(sys.argv[1])); import kitbag; kitbag.plugin(\'admin\').tools_filter(*sys.argv[2:])" '
+                f'"$k" {verb} %f')   # imported, not run: python compiles a script again at each start, and git starts one per agent file
         if git(KIT_DIR, 'config', '--local', f'filter.{FILTER}.{verb}', timeout=gt)[1] != want:
             git(KIT_DIR, 'config', '--local', f'filter.{FILTER}.{verb}', want, timeout=gt)
     for p in write_tools(KIT_DIR):   # a re-add refreshes the stat cache (update-index --refresh keeps the file M); same blob only

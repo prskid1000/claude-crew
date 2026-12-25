@@ -182,8 +182,16 @@ def test_plugin_state_shared(monkeypatch, kitbag):
     for n in ('LINT_HOOKS', 'WARN_HOOKS'):
         monkeypatch.setattr(kitbag, n, [])
     monkeypatch.setattr(kitbag, '_PLUGIN_MODS', {})   # modules built here hold the patched dicts: dropped after the test
+    kitbag.ARGS.clear()   # what the plugins add alone
     kitbag.load_plugins()
     assert kitbag.PLUGINS['settings'].__globals__ is vars(kitbag.plugin('settings'))
+    handlers, args = dict(kitbag.PLUGINS), dict(kitbag.ARGS)
+    for cmd in sorted({*handlers, *args} - kitbag.NEEDS_ALL):   # one command loads its own plugins only, and gets the same handler and flags
+        for n in ('PLUGINS', 'ARGS', '_PLUGIN_MODS'):
+            getattr(kitbag, n).clear()
+        kitbag.load_plugins(cmd)
+        assert getattr(kitbag.PLUGINS.get(cmd), '__qualname__', '') == getattr(handlers.get(cmd), '__qualname__', ''), cmd
+        assert kitbag.ARGS.get(cmd) == args.get(cmd) and len(kitbag._PLUGIN_MODS) < 9, cmd
 
 
 def test_set_feature_rows(tmp_path, kitbag):

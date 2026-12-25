@@ -220,6 +220,18 @@ def test_kill_tree_child_first():
     assert root.poll() is not None and not alive
 
 
+def test_read_json_files_raises_on_an_unreadable_folder(monkeypatch, tmp_path):
+    """No folder is no rows; one it may not read is never an empty board."""
+    from _kit import status
+
+    def refuse(d):
+        raise PermissionError(13, 'denied', str(d))
+    assert status.read_json_files(tmp_path / 'none') == []
+    monkeypatch.setattr(status.os, 'scandir', refuse)
+    with pytest.raises(PermissionError):
+        status.read_json_files(tmp_path)
+
+
 def test_read_json_files_max_age(tmp_path):
     import time
     from _kit.status import read_json_files as rd
@@ -593,15 +605,19 @@ def test_a_process_below_the_runners_old_pid_is_not_its_child_and_a_runner_is_lo
     """pid 1000 went to another program that started 9002 and ended; a runner that ends between two looks still has its child looked for."""
     import psutil
     from types import SimpleNamespace
-    from _kit import test_slots
+    from _kit import os_, test_slots
     o = {'slot': 1, 'kind': 'agent', 'pid': 1000, 'pidStart': '2026-01-01T00:00:00.0000000Z', 'at': '2026-01-01T00:00:00Z'}
     mark = test_slots.run_mark(o['pid'], o['pidStart'])
 
-    def fake(pid, env, kids=()):
-        return SimpleNamespace(pid=pid, info={'create_time': 4e9 + pid, 'ppid': 1000}, environ=lambda: env, children=lambda recursive: [SimpleNamespace(pid=k) for k in kids])
-    procs = [fake(9001, {test_slots.RUN_ENV: mark}, [9003]), fake(9002, {}), fake(9003, {})]
-    monkeypatch.setattr(psutil, 'process_iter', lambda attrs=None: iter(procs))
+    def fake(env, kids=()):
+        return SimpleNamespace(environ=lambda: env, children=lambda recursive: [SimpleNamespace(pid=k) for k in kids])
+    procs = {9001: fake({test_slots.RUN_ENV: mark}, [9003]), 9002: fake({}), 9003: fake({})}
+    monkeypatch.setattr(os_, 'proc_starts', lambda: {**{pid: (4e9 + pid, 'x') for pid in procs}, 1000: (1.0, 'x')})   # 1000 started before the run: never opened
+    monkeypatch.setattr(psutil, 'Process', procs.__getitem__)
     assert test_slots.runner_children(o) == [9001, 9003]
+    monkeypatch.undo()
+    assert abs(os_.proc_starts()[os.getpid()][0] - psutil.Process().create_time()) < 1   # the real list
+    monkeypatch.setattr(test_slots, 'runner_children', lambda o: [9001, 9003])
     looks = iter([True, False])
     monkeypatch.setattr(test_slots, 'pid_alive', lambda pid, start=None: next(looks))
     (tmp_path / '1.json').write_text(json.dumps(o), encoding='utf-8')
