@@ -625,13 +625,13 @@ def check_agent_id(a):
     if not os.path.isfile(own_f):   # workflow agents live one folder deeper
         own_f = next(iter(glob.glob(os.path.join(tdir, 'subagents', 'workflows', '*', f'agent-{sub}.jsonl'))), own_f)
     joined, named, taken = set(), set(), set()
-    try:   # the first id this subagent set in its own transcript; the ids its board join gave it (RUN-ID, PARALLEL: a relaunch's devy-a-2)
+    try:   # the first id this subagent set in its own transcript; the ids its board join gave it (a line that starts with RUN-ID or PARALLEL: a relaunch's devy-a-2; a quoted one names nobody)
         with open(own_f, encoding='utf-8', errors='replace') as fh:
             for line in fh:
                 if 'you are ' in line:
-                    joined.update(re.findall(r'(?:RUN-ID|PARALLEL)[^"\\]*?you are ([\w@:.-]+)', line))
+                    joined.update(re.findall(r'(?:"|\\n)(?:RUN-ID|PARALLEL)[^"\\]*?you are ([\w@:.-]+)', line))
                 if 'PARALLEL: ' in line:   # the id a relaunch's board join took over from: not the prompt's name any more
-                    taken.update(re.findall(r'PARALLEL: ([\w@:.-]+) runs in', line))
+                    taken.update(re.findall(r'(?:"|\\n)PARALLEL: ([\w@:.-]+) runs in', line))
                 if not named and 'AGENT NAME: start every' in line and '"tool_result"' not in line and '"tool_use"' not in line:   # the prompt's own line (buildy.js AGENT_ENV, e.g. review-<id>), never quoted tool output
                     named.update(re.findall(r"AGENT NAME: start every shell command with\s+export CLAUDE_AGENT='([\w@:.-]+)'", line))
                 if not own and '"tool_use"' in line and ('CLAUDE_AGENT=' in line or 'KIT_AGENT=' in line):

@@ -454,6 +454,9 @@ def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
     assert 'rule agent-id' in run('for ag in devy-b; do CLAUDE_AGENT=$ag python -X utf8 devtools.py cases render T1 human; done')   # a computed id
     assert run('ME=devy-a; export CLAUDE_AGENT=$ME; python -X utf8 devtools.py cases add T1 c.json') is None   # its own id through a variable
     told = {'type': 'tool_result', 'content': 'PARALLEL: devy-a runs in session s: you are devy-a-2'}
+    with open(tmp_path / 's1' / 'subagents' / 'agent-x1.jsonl', 'a', encoding='utf-8') as fh:   # the same line quoted in a diff names nobody
+        fh.write(json.dumps({'message': {'content': [told | {'content': '+    x = \'' + told['content'].replace('-2', '-9')}]}}) + '\n')
+    assert 'you are devy-a;' in run('export CLAUDE_AGENT=devy-b; ls')
     with open(tmp_path / 's1' / 'subagents' / 'agent-x1.jsonl', 'a', encoding='utf-8') as fh:
         fh.write(json.dumps({'message': {'content': [told]}}) + '\n')
     assert run('export CLAUDE_AGENT=devy-a-2; python -X utf8 devtools.py cases add T1 c.json') is None   # the id its board join gave it

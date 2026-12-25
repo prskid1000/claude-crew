@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1632 private files ·
-  L1635-1670 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1621 private files ·
+  L1624-1659 full-tests"""
 import os
 import re
 import shlex
@@ -283,6 +283,7 @@ _HERE = re.compile(r'''\b(?:realpath|readlink|cd|pwd)\b[^;&|)]*?(?:\s\.(?=[\s)/;
 _PRIV_NODES = 20000   # names one check looks at
 _PRIV_SHELL = re.compile(r'''(?i)(?:^|[\s;&|(/\\'"])(?:(?:ba|z|da|k)?sh|eval|cmd|powershell|pwsh|wsl|busybox)(?:\.exe)?(?=\s|$)''')   # ref-ok: shells expand a pattern quoted for them
 _PRIV_CD = r'(?<![\w.-])(?:cd|pushd|chdir|sl|set-location|push-location)(?:(?![\w.-])|(?=\.\.))'   # with re.I; cd.. is one word there; ref-ok: typed commands
+_GREP_PLAIN = re.compile(r'-[rRnHhiIlLowcsaxvEFGPT]+|--(?:include|exclude|exclude-dir|colou?r)=.*|--(?:recursive|line-number|ignore-case|no-messages|colou?r)')   # options that take no word of their own
 _PRIV_DOC = re.compile(r'''(?<!<)<<-?\s*(['"]?)(\w+)\1''')
 
 
@@ -385,7 +386,7 @@ def _free_words(st, i, W, text):
     leaf = W[0].lower() if W else ''
     if leaf in ('grep', 'egrep', 'fgrep', 'rg', 'ag', 'ack', 'select-string', 'sls'):
         return _grep_pattern(W)
-    left_out = [x for x in W if re.match(r':(?:[!^]|\(exclude\))', x)] if leaf == 'git' else []   # git never reads them, whatever program its output goes to
+    left_out = [x for x in W if re.match(r':(?:[!^]|\(exclude\))', x)] if leaf == 'git' and not re.search(r'(?i)literal[-_]pathspecs', text) else []   # git never reads them, whatever program its output goes to
     if not re.fullmatch(r'[\w\[.-]+', leaf) or any(_first(x) not in _PRIV_FILTER for x in st[i + 1:]):
         return left_out or None
     if re.search(r'(?<![<=\->])>(?![&(]|\s*/dev/null)', re.sub(_g('QUOTED_RX'), '', st[i])) and _runs(text) and any(re.search(r'[*?]', q) or _private_leaf(q, ()) for x in _words(_no_targets(st[i]))[1:] for q in re.split(r'''[\s'"()|;&<>]+|\\n''', x)):
@@ -701,9 +702,6 @@ def _private_in(text, cwd, stores, left, mixed, most, wide):
         p = drive(os.path.expanduser(p) if p[:1] == '~' else p)
         return p if rooted(p) else os.path.join(base, p)
     bases = [cwd or os.getcwd()] + ([os.path.expanduser('~')] if re.search(r'''(?m)\bcd\s*($|[;&|])''', text) else [])
-    lead = re.match(r'''\s*(?:(?:export\s+)?(?!CDPATH|HOME)\w+=(?:"[^"$`]*"|'[^']*'|[^\s;&|"'$`()]*)\s*(?:&&|;|\n)\s*)*cd\s+("[^"$`]+"|[^\s;&|"'$`]+)\s*(?:&&|;|\n)''', text)
-    if lead and 'OLDPWD' not in text and len(re.findall(_PRIV_CD + r'|\bpopd\b|\bpop-location\b', text, re.I)) == 1 and os.path.isdir(d := full(lead.group(1).strip('"'), cwd)):
-        bases = list(dict.fromkeys([os.path.abspath(d), os.path.realpath(d)]))   # a leading cd to a folder that is here: every later word starts there, never in the session's own folder
     parents = [(os.path.dirname(p), False) for p, pat in every if '/' in p and not pat and '$' not in p] if wide and (re.search(r'\bdirname\b|\$_x', text) or under != opened) else []
     for p, pat in every + parents if cwd else ():
         p = p.split('$')[0].rpartition('/')[0] if '$' in p else p
@@ -712,6 +710,8 @@ def _private_in(text, cwd, stores, left, mixed, most, wide):
                 for d in ((_expand(full(p, b), left, False) or [])[:16] if pat and re.search(_PRIV_CD, text, re.I) else [full(p, b)]):
                     if os.path.isdir(d) and (d := os.path.abspath(d)) not in bases:
                         bases.append(d)
+    if (m := re.match(r'''\s*cd\s+("[^"$`]+"|[^\s;&|"'$`]+)\s*(?:&&|;|\n)''', text)) and len(re.findall(_PRIV_CD + r'|\bpopd\b|\bpop-location\b', text, re.I)) == 1 and '..' not in text[m.end():] and os.path.isdir(d := full(m.group(1).strip('"'), cwd)):
+        bases = [os.path.abspath(d)] + [b for b in bases if b not in (cwd, os.path.abspath(d))]   # a leading cd to a folder that is here: the session's own folder is left
     lost = re.search(r'''(?:\b(?:cd|pushd|chdir|sl|set-location|push-location)|\s-C|--directory|--chdir)[\s=]+["']?(?:[^\s;&|"']*[$`%]|-(?=[\s;&|]|$))''', text, re.I) or not cwd or len(bases) >= 16   # the folder is not known: a private name is enough
 
     def real(f):
@@ -749,7 +749,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide):
             return hit.replace('\\', '/')
     def folders(part):
         src, free = _words(part, True), _grep_pattern(_words(part)) if re.match(r'(?i)[ef]?grep$|rg$|ag$|ack$', _first(part)) else []
-        before = len(src)
+        before, typed = len(src), part
         for w in src[1:]:
             if (v := (_words(w) or [''])[0]) in free and len(src) > 2:
                 free.remove(v)
@@ -761,8 +761,8 @@ def _private_in(text, cwd, stores, left, mixed, most, wide):
         gone, odd, part = own and _no_folder(part, text), own and any('$' in w or '`' in w for w in src[1:]), ' '.join(src)
         ps = [x for x in _pieces(part, True) if '$' not in x[0] and not host(x[0]) and (x[0].strip('/\\') or x[0] == '/' and '/' in _words(part))]
         dirs = [os.path.abspath(d) for p, pat in ps for b in bases for d in ((_expand(full(p, b), left, False) or []) if pat else [full(p, b)]) if os.path.isdir(d)]
-        named = [w for w in _words(part)[1:] if w[:1] != '-']
-        if cut and not gone and not lost and len(named) == 1 and len(at := {full(named[0], b) for b in bases}) == 1 and os.path.isfile(*at):
+        named = [w for w in _words(part)[1:] if not _GREP_PLAIN.fullmatch(w)]
+        if cut and '<' not in typed and not re.search(r'\b(?:xargs|parallel)\b', text) and not gone and not lost and len(named) == 1 and len(at := {full(named[0], b) for b in bases}) == 1 and os.path.isfile(*at):
             return []   # grep -rn <pattern> <file>: it walks no folder; after a cd the name may be a folder there
         return list(dict.fromkeys(dirs + bases if gone else dirs + (bases if _HERE.search(text) else bases[1:]) if odd and dirs else dirs or ([] if len([w for w in _words(part)[1:] if w[:1] != '-']) > 1 else bases)))   # a folder that is not here (a remote host's)
     scripts = [text] + ([m.group(0)[1:-1] for m in re.finditer(_g('QUOTED_RX'), text)] if shell else []) + [x for x in re.findall(r'\$\(([^()]*)\)', text) if wide and re.search(r'^\s*(?:[ef]?grep|rg)\b.*[$`]', x)]
@@ -872,22 +872,11 @@ def _git_names(text, bases, full, stores):
     return ''
 
 
-def _looped(text):
-    """The text once per value of its for loops; the text alone when a value is not plain or there are over 16."""
-    lists = [m.group(1).split() for m in re.finditer(r'\bfor\s+\w+\s+in\s+([^;\n]*)', text)]
-    n = 1
-    for vs in lists:
-        n *= len(vs)
-    if not lists or n > 16 or not all(re.fullmatch(r'[\w./:-]+', v) for vs in lists for v in vs):
-        return [text]
-    return _with_vars(f'{_loops(text)}\n{text}')
-
-
 def _git_grep(text, bases, full, stores, lost=False):
     """The tracked private file a git grep of the text would print a line of: git itself is asked; an option or commit it does not know counts as a match."""
     from crafty.lib.guard_basetools import split_shell_statements
     git = _g('_git')
-    for st in dict.fromkeys(x for t in (_looped(text) if 'grep' in text else [text]) for s in split_shell_statements(t, 'Bash') for x in s if re.search(r'\bgit\b', x)):
+    for st in (x for s in split_shell_statements(text, 'Bash') for x in s if re.search(r'\bgit\b', x)):
         W = _words(_no_targets(st))
         if any(re.match(r'(?is)(?:alias\.[^=]*|GIT_CONFIG_VALUE_\d+)=(?:.*[^\w-])?(?:grep|(?:diff|show)\b(?!.*\s(?:--(?:\w*stat|name-only|name-status|quiet|no-patch)|-s)\b)|log\b.*\s-p)\b', x) for x in W) or any(re.match(r'(?i)alias\.', a) and re.search(r'(?<![\w-])(?:grep|(?:diff|show)\b(?!.*\s(?:--(?:\w*stat|name-only|name-status|quiet|no-patch)|-s)\b)|log\b.*\s-p)\b', b) for a, b in zip(W, W[1:])):
             return 'a private file a git alias may print (use the git command itself)'
@@ -915,7 +904,7 @@ def _git_grep(text, bases, full, stores, lost=False):
         if not pats:
             pats, ops = ops[:1], ops[1:]
         odd = odd or not pats or any(re.search(r'\$[\w{(]|`', p) for p in pats)
-        if 'xargs' in W[:k] or any(re.search(r'[$`]', x) for x in ops) and not (spec and all(_PRIV_CODE_GLOB.search(x) for x in spec)):
+        if 'xargs' in W[:k] or any(re.search(r'[$`]', x) for x in ops):
             return 'a private file an old commit may hold (name the commits)'
         given, at = spec, [W[i + 1] for i, x in enumerate(W[:k]) if x == '-C']
         if (lost or any(re.search(r'[$`]', c) for c in at)) and not (given and all(_PRIV_CODE_GLOB.search(x) for x in given)):
