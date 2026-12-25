@@ -430,7 +430,7 @@ def _tracker(argv):
     g = opt.get
     if v == 'view':
         t = tracker.get_task(tid)
-        if not _d(t).get('name'):
+        if not (_d(t).get('id') or _d(t).get('name')):
             cli.stop(f'tracker view: {tid} not found or unreadable (UNKNOWN)', 1)
         _out(t) if opt.get('Full') else _out(_brief_task(t)) if opt.get('Json') or '--json' in pos else print(_brief_text(t))   # --json: agents' spelling
     elif v == 'statuses':   # supervise: <id> <at> <status>

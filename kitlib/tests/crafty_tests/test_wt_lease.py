@@ -116,7 +116,7 @@ def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_pa
 
 
 @pytest.mark.real
-@pytest.mark.parametrize('hook', ['', '#!/bin/sh\nexit 1\n', '#!/bin/sh\necho clobber > b.txt\nexit 1\n'])
+@pytest.mark.parametrize('hook', ['', '#!/bin/sh\nexit 1\n', *(f'#!/bin/sh\n{x}\nexit 1\n' for x in ('echo clobber > b.txt', 'echo clobber > b.txt; git add b.txt', 'git reset -q'))])
 def test_release_keeps_an_edit_beside_a_removed_file(monkeypatch, tmp_path, hook):
     """A git rm'd file and a non-ASCII name beside an edit: all saved (WIP commit, or a patch when the hook refuses), the slot clean."""
     import json
@@ -140,5 +140,5 @@ def test_release_keeps_an_edit_beside_a_removed_file(monkeypatch, tmp_path, hook
     P.paths.kit_path('wt-slots')
     (kit / 'wt-slots' / 's.json').write_text(json.dumps({'slot': 'S', 'n': 1, 'repo': str(r), 'path': str(s), 'branch': 'f/x', 'agent': 'me'}), encoding='utf-8')
     P.wt_release(SimpleNamespace(agent='', dir=str(s), repo='', session='', force=False, reason=''))
-    kept = ''.join(p.read_text(encoding='utf-8') for p in (kit / 'wip-patches').glob('*')) if hook else git(r, 'show', 'f/x').stdout
+    kept = ''.join(p.read_text(encoding='utf-8') for p in (kit / 'wip-patches').glob('*.patch')) if hook else git(r, 'show', 'f/x').stdout
     assert 'my work' in kept and 'deleted file' in kept and '+new' in kept and not git(s, 'status', '--porcelain').stdout.strip()

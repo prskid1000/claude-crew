@@ -319,7 +319,7 @@ def _push(o):
     r = stops.push(d, '-u', *lease, 'origin', br, branch=br)
     _echo(r)
     if r.code and 'remote ref updated since checkout' in (r.err or ''):
-        _err(f'wt push refused: origin/{br} has commits this branch never held: git -C {d} log HEAD..origin/{br}, cherry-pick what is missing; with nothing missing: git -C {d} reset --keep origin/{br}, then git -C {d} reset --keep {_out(git(d, 'rev-parse', 'HEAD'))[:12]}; then wt push again')
+        _err(f'wt push refused: origin/{br} has commits this branch never held: git -C {d} log HEAD..{up[:12]}, cherry-pick what is missing; with nothing missing: git -C {d} reset --keep {up[:12]}, then git -C {d} reset --keep {_out(git(d, 'rev-parse', 'HEAD'))[:12]}; then wt push again')
     if not r.code:
         from bossy.lib.practice_capture import record_action
         repo = re.sub(r'\.git$', '', re.split(r'[/:]', _out(git(d, 'remote', 'get-url', 'origin')))[-1])
