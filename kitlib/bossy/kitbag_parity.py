@@ -2,88 +2,58 @@
 
   python -X utf8 kitlib/bossy/kitbag.py parity [--all: the whole matrix] [--json] | parity next [--n 3; 0 = all]   # next: cells to close first
 Exit codes: 0 ok · 1 parity problems.
-Sections: L8-347 parity
+Sections: L8-299 parity
 """
 
 # ---- parity: every adapter x its family's verbs (kit-admin.md "Parity", kitlib/crafty/parity.json)
-# a registration: Register-KitAdapter <kind> <name> <@{...} | $var[.Clone()]> (ps1) or ADAPTERS['<kind>']['<name>'] = {...} (py)
+# a registration: register('<kind>', '<name>', {...} | VAR) or ADAPTERS['<kind>']['<name>'] = {...}
 AD_REG = re.compile(r"""\bregister\(\s*['"]([\w-]+)['"],\s*['"]([\w-]+)['"],\s*|ADAPTERS(?:\[['"]([\w-]+)['"]\]|\.setdefault\(['"]([\w-]+)['"],\s*\{\}\))\[['"]([\w-]+)['"]\]\s*=""")
-AD_KEY = re.compile(r"""(['"]?)([\w.*-]+)\1\s*(=(?!=)|:)""")   # a key of an adapter's hashtable / dict
-AD_DELEGATE = re.compile(r"""\$KitAdapters(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])(?:\.([\w-]+)|\[['"]([\w-]+)['"]\])""")   # '*' = another adapter's verbs
+AD_KEY = re.compile(r"""(['"])([\w.*-]+)\1\s*:""")   # a key of an adapter's dict
 ktext = lambda k, rel: k.texts.get(rel) or read(osp.join(k.dir, rel))   # settings.json: not in every k.texts
 AD_EXT, AD_COMMENT = ('.py',), r'(?m)^[ \t]*(#|//).*$'   # adapters.register(kind, name, {...}) or ADAPTERS['<kind>']['<name>'] = {...} (lib/browser.py)
 kebab = lambda v: re.sub('([A-Z])', r'-\1', v).lower()   # cap commentEdit = verb comment-edit
-# a verb whose whole body only refuses: { [param(..)] throw 'UNSUPPORTED ..' | '..not supported' } (ps1), lambda ..: sys.exit / raise (py)
-AD_STUB = re.compile(r"""(?:\{\s*(?:param\([^)]*\)\s*;?\s*)?throw|lambda[^:\n]*:\s*(?:sys\.exit|raise\s+\w+)\()\s*\(?\s*[f$]?['"][^'"\n]*(?:UNSUPPORTED|not supported)[^\n]*""", re.I)
-AD_ROUTERS = {'Invoke-HostVerb': ('git-host', {'ci.': 'ci'})}   # a dispatcher whose family is computed, not literal: (family, {verb prefix: family})
+# a verb whose whole body only refuses: lambda ..: sys.exit / raise
+AD_STUB = re.compile(r"""lambda[^:\n]*:\s*(?:sys\.exit|raise\s+\w+)\(\s*\(?\s*f?['"][^'"\n]*(?:UNSUPPORTED|not supported)""", re.I)
+# a dispatch call with a literal verb or cap -> (family or '' = its first group, regex); host.invoke('ci.<verb>') is the ci family's
+_LIT = r"""\(\s*['"]([A-Za-z][\w.-]*)['"]"""
+AD_CALLS = (('', re.compile(r"""\b(?:invoke|has_cap)\(\s*['"]([\w-]+)['"],[^,\n]*,\s*['"]([A-Za-z][\w.-]*)['"]""")),
+            ('tracker', re.compile(r'\btr_(?:a|can)' + _LIT)), ('git-host', re.compile(r'\bhost\.invoke' + _LIT)))
 
 def adapter_calls(k):
     """{family: {verb: 'file:line'}} of every literal verb or cap the kit's code dispatches (owner 2026-11-24: cells from code, not
-    only parity.json): Invoke-KitAdapter <fam> <name> <verb>, Test-KitCap <fam> <name> <cap>, any function that forwards $Verb /
-    $Cap to them (found, never listed: __TrA, __TrCan), AD_ROUTERS, and Python `<var> = ADAPTERS['<fam>']...` then <var>['<verb>']
-    / .get('<verb>') within 15 lines."""
+    only parity.json): AD_CALLS, and `<var> = ADAPTERS['<fam>']...` then <var>['<verb>'] / .get('<verb>') within 15 lines."""
     out, texts = {}, {f: re.sub(AD_COMMENT, '', t) for f, t in k.texts.items() if re.match(r'(skills|kitlib(?!/tests/)|workflows)/', f) and f.endswith(AD_EXT)
                       and '.local.' not in f and '/kitbag' not in f}
     def add(fam, v, f, t, i):
         if fam and re.match(r'^[A-Za-z][\w.-]*$', v or ''):
             out.setdefault(fam, {}).setdefault(v, f'{f}:{t.count(chr(10), 0, i) + 1}')
-    fwd = {}   # forwarding function -> its family (a literal family, the verb or cap passed through)
     for f, t in texts.items():
-        for m in re.finditer(r"""(?:Invoke-KitAdapter|Test-KitCap)\s+'?([\w-]+)'?\s+\S+\s+\$(?:Verb|Cap)\b""", t):
-            fn = list(re.finditer(r'(?m)^\s*function\s+([\w-]+)', t[:m.start()]))
-            if fn:
-                fwd[fn[-1].group(1)] = (m.group(1), {})
-    for f, t in texts.items():
-        for m in re.finditer(r"""(?:Invoke-KitAdapter|Test-KitCap)\s+'([\w-]+)'\s+\S+\s+'?([A-Za-z][\w.-]*)'?|(?:Invoke-KitAdapter|Test-KitCap)\s+([a-z][\w-]*)\s+\S+\s+'?([A-Za-z][\w.-]*)'?""", t):
-            add(m.group(1) or m.group(3), m.group(2) or m.group(4), f, t, m.start())
-        for fn, (fam, pre) in {**fwd, **AD_ROUTERS}.items():
-            for m in re.finditer(r"""(?<![\w$-])%s\s+'?([A-Za-z][\w.-]*)'?""" % re.escape(fn), t):
-                p = next((x for x in pre if m.group(1).startswith(x)), None)
-                add(pre[p] if p else fam, m.group(1)[len(p):] if p else m.group(1), f, t, m.start())
-        if f.endswith('.py'):
-            for m in re.finditer(r"""(?:(\w+)\s*=|for\s+\w+\s*,\s*(\w+)\s+in)\s*(?:\w+\.)?ADAPTERS\[['"]([\w-]+)['"]\]""", t):
-                var, win = m.group(1) or m.group(2), t[m.end():m.end() + 15 * 120]
-                for c in re.finditer(r"""(?<![\w.])\(?%s(?:\s+or\s+\{\}\))?(?:\[['"]([\w-]+)['"]\]|\.get\(['"]([\w-]+)['"]\))""" % re.escape(var), win):
-                    add(m.group(3), c.group(1) or c.group(2), f, t, m.end() + c.start())
+        for fam, rx in AD_CALLS:
+            for m in rx.finditer(t):
+                v = m.group(m.lastindex)
+                ci = fam == 'git-host' and v.startswith('ci.')
+                add('ci' if ci else fam or m.group(1), v[3:] if ci else v, f, t, m.start())
+        for m in re.finditer(r"""(?:(\w+)\s*=|for\s+\w+\s*,\s*(\w+)\s+in)\s*(?:\w+\.)?ADAPTERS\[['"]([\w-]+)['"]\]""", t):
+            var, win = m.group(1) or m.group(2), t[m.end():m.end() + 15 * 120]
+            for c in re.finditer(r"""(?<![\w.])\(?%s(?:\s+or\s+\{\}\))?(?:\[['"]([\w-]+)['"]\]|\.get\(['"]([\w-]+)['"]\))""" % re.escape(var), win):
+                add(m.group(3), c.group(1) or c.group(2), f, t, m.end() + c.start())
     return out
 
-def _str_end(t, x, py):
-    """Index of the closing quote of the string opening at t[x]: py / js backslash escapes; ps1 '..' literal, "..." with ` and ""
-    escapes and $( ) code inside (nested strings), @' / @" here-strings to their '@ / "@ line."""
-    q = t[x]
-    if not py and t[x - 1:x] == '@' and t[x + 1:x + 2] in '\r\n':
-        e = t.find('\n' + q + '@', x)
-        return e + 1 if e >= 0 else len(t)
-    x += 1
-    while x < len(t):
-        c = t[x]
-        if (py and c == '\\') or (not py and q == '"' and c == '`'):
-            x += 1
-        elif c == q and not py and t[x + 1:x + 2] == q:
-            x += 1
-        elif c == q:
-            return x
-        elif not py and q == '"' and t[x:x + 2] == '$(':
-            x, d = x + 2, 1
-            while x < len(t) and d:
-                d += {'(': 1, ')': -1}.get(t[x], 0)
-                x = (_str_end(t, x, py) if t[x] in '\'"' else x) + 1
-            x -= 1
-        x += 1
-    return x
+def _str_end(t, x):
+    """Index of the closing quote of the string opening at t[x] (backslash escapes)."""
+    m = re.compile(r'(?:\\.|[^\\' + t[x] + '])*', re.S).match(t, x + 1)
+    return m.end()
 
-def _braced(t, i, py=False):
+def _braced(t, i):
     """t from its first { at or after i to the matching }; braces in strings and trailing comments skipped (a regex '@\\{' in a
     string broke the match, retro tidy-6)."""
-    j, d, x = t.find('{', i), 0, t.find('{', i)
+    j = x = t.find('{', i)
+    d = 0
     while 0 <= x < len(t):
         c = t[x]
         if c in '\'"':
-            x = _str_end(t, x, py)
-        elif not py and t[x:x + 2] == '<#':   # a ps1 block comment
-            e = t.find('#>', x + 2)
-            x = e + 1 if e >= 0 else len(t)
-        elif (c == '#' or (py and t[x:x + 2] == '//')) and t[x - 1:x] in ' \t\n':
+            x = _str_end(t, x)
+        elif c == '#' and t[x - 1:x] in ' \t\n':
             x = (t.find('\n', x) + 1 or len(t)) - 1
         else:
             d += {'{': 1, '}': -1}.get(c, 0)
@@ -102,36 +72,26 @@ def _py_var_code(t, name, before, depth=0):
         return ''
     d = defs[-1]
     c = None if t[d.end():d.end() + 1] == '{' else re.match(PY_VAR, t[d.end():])
-    base = _py_var_code(t, c.group(1), d.start(), depth + 1) if c else _braced(t, d.end(), True)
+    base = _py_var_code(t, c.group(1), d.start(), depth + 1) if c else _braced(t, d.end())
     sets = re.findall(r"""\b%s\[['"]([\w.-]+)['"]\]""" % re.escape(name), t[d.end():before])
     return base[:-1] + ''.join(f", '{x}': None" for x in sets) + '}' if sets and base.endswith('}') else base
 
-def _top_keys(b, py=False):
-    """{key: its value is code} at brace depth 1 of an adapter's hashtable / dict (scriptblock bodies, nested tables, strings and
-    comments skipped); `$var.<key> = ...` lines after it count too."""
+def _top_keys(b):
+    """{key: its value is code} at brace depth 1 of an adapter's dict (nested dicts, strings and comments skipped)."""
     out, d, i, last = {}, 0, 0, ''
     while i < len(b):
         c = b[i]
-        if d == 1 and last in ('{', ';', ',', '\n') and (m := AD_KEY.match(b, i)) and (not py or (m.group(1) and m.group(3) == ':')):   # py: 'key': only (lambda a, v: is no key)
-            nx = b[m.end():m.end() + 40].lstrip()
-            out[m.group(2)] = nx[:1] == '{' if m.group(3) == '=' else bool(re.match(r'lambda|[A-Za-z_]', nx))
-            i, last = m.end(), '='
-            continue
-        if not py and b[i:i + 2] == '<#':   # a ps1 block comment
-            e = b.find('#>', i + 2)
-            i = e + 2 if e >= 0 else len(b)
-            continue
-        if c == '#' and (d == 1 or b[i - 1:i] in ' \t\n'):   # a trailing comment (an apostrophe in it is no string)
+        if d == 1 and last in ('{', ',') and (m := AD_KEY.match(b, i)):
+            out[m.group(2)] = bool(re.match(r'\s*(?:lambda|[A-Za-z_])', b[m.end():m.end() + 40]))
+            i, last = m.end(), ':'
+        elif c == '#' and (d == 1 or b[i - 1:i] in ' \t\n'):   # a trailing comment (an apostrophe in it is no string)
             i = b.find('\n', i) if '\n' in b[i:] else len(b)
-            continue
-        if c in '\'"':   # a string at any depth: a brace in it is no code (retro tidy-6: '@\{')
-            i, last = _str_end(b, i, py) + 1, c
-            continue
-        d += (c == '{') - (c == '}')
-        if c not in ' \t\r':
-            last = c
-        i += 1
-    out.update({x: False for x in re.findall(r'\$\w+\.(\w+)\s*=', b)})
+        elif c in '\'"':   # a string at any depth: a brace in it is no code (retro tidy-6: '@\{')
+            i, last = _str_end(b, i) + 1, c
+        else:
+            d += (c == '{') - (c == '}')
+            last = last if c in ' \t\r\n' else c
+            i += 1
     return out
 
 def _ad_regs(k):
@@ -149,7 +109,7 @@ def adapter_code(k, kind):
             if kn != kind:
                 continue
             v = re.match(PY_VAR, t[m.end():])
-            b = _py_var_code(t, v.group(1), m.start()) if v else _braced(t, m.end(), True)
+            b = _py_var_code(t, v.group(1), m.start()) if v else _braced(t, m.end())
             dc = re.match(r"""\{\s*\w+\s*:\s*(\w+)\s+for\s+\w+\s+in\s+(\w+)(?:\s+if\s+\w+\s+not\s+in\s+\(([^)]*)\))?\s*\}$""", b)
             if dc:   # {v: FN for v in NAMES [if v not in (...)]}: the keys of the NAMES literal
                 lst = re.search(r'(?m)^%s\s*=\s*[(\[]([^)\]]*)' % dc.group(2), t)
@@ -174,12 +134,12 @@ def _gap_keys(gaps):
 def adapter_matrix(k, fam, a, bad=None):
     """{name: {verb: native | config | fallback | gap | MISSING}} of one family ({} when its `parity` says why it is not walked);
     bad() gets each PARITY problem. Each verb, cap and fallback key of every adapter: native, else the family's fallback (same
-    outcome), else a declared gap; capKeys: a cap read from its own keys (supportsMarks = $true, a sizes block)."""
+    outcome), else a declared gap; capKeys: a cap read from its own keys ('supportsMarks': True, a sizes block)."""
     bad = bad or (lambda *x: None)
     if a.get('parity'):
         return {}
     verbs, caps, fb, ck = a.get('verbs', '').split(), a.get('caps', '').split(), a.get('fallback') or {}, a.get('capKeys') or {}
-    gaps, used, code, out, delegates = _gap_keys(a.get('gaps')), set(), adapter_code(k, fam), {}, {}
+    gaps, used, code, out = _gap_keys(a.get('gaps')), set(), adapter_code(k, fam), {}
     allv = list(dict.fromkeys(verbs + caps + [x for x in fb if not x.startswith('_')] + [v for _, v in gaps]))
     if not hasattr(k, 'ad_calls'):
         k.ad_calls = adapter_calls(k)
@@ -194,28 +154,25 @@ def adapter_matrix(k, fam, a, bad=None):
         names.append(n)
     for n in names:
         if n not in code:
-            bad('PARITY', PARITY_JSON, f'{fam}/{n}: registered, but no Register-KitAdapter / ADAPTERS entry registers it')
+            bad('PARITY', PARITY_JSON, f'{fam}/{n}: listed, but no register() / ADAPTERS entry registers it')
             continue
         b, f = code[n]
         cm = re.search(r"""['"]caps['"]\s*:\s*""", b)
         lit = bool(cm) and b[cm.end():cm.end() + 1] == '{'   # 'caps': {...} literal; else a function (what the org's commands configure)
-        ct = _braced(b, cm.end(), True) if lit else (re.match(r'[\w.]*', b[cm.end():]).group(0) or 'fn' if cm else '')
+        ct = _braced(b, cm.end()) if lit else (re.match(r'[\w.]*', b[cm.end():]).group(0) or 'fn' if cm else '')
         cs = dict((x, y == 'True') for x, y in re.findall(r"""['"](\w+)['"]\s*:\s*(True|False)""", ct)) if lit else None
         body = b.replace(ct, '') if lit else b
-        tops = _top_keys(body, True)
+        tops = _top_keys(body)
         star = '*' in tops
-        dl = AD_DELEGATE.search(body) if star else None
-        if dl and (dl.group(1) or dl.group(2)) == fam:
-            delegates[n] = dl.group(3) or dl.group(4)
         has = lambda v: v in tops
         def state(v):
-            if v in ck:   # bool keys: the last assignment wins (a Clone's override); others: present
+            if v in ck:   # bool keys: the last one wins; others: present
                 vals = [re.findall(rf"""['"]{re.escape(x)}['"]\s*:\s*(True|False)\b""", b) or ([None] if has(x) else []) for x in ck[v].split()]
                 return 'native' if any(x and (x[-1] in (None, 'True')) for x in vals) else None
             if cs is not None and v in cs:
                 return 'native' if cs[v] else None
             if ct and cs is None and v in caps:
-                return 'config'   # a caps scriptblock: what the org's commands configure
+                return 'config'   # a caps function: what the org's commands configure
             if has(v) or has(kebab(v)):
                 return None if any(AD_STUB.match(body, m.end()) for x in (v, kebab(v))
                                    for m in re.finditer(r"""(['"]?)%s\1\s*[=:]\s*""" % re.escape(x), body)) else 'native'   # throws UNSUPPORTED only: no verb
@@ -223,9 +180,7 @@ def adapter_matrix(k, fam, a, bad=None):
         row = {}
         for v in allv:
             s = state(v)
-            if s and (n, v) in gaps and n in delegates:   # a delegate's row is its target's: its own gap entry says why for it
-                used.add(gaps[(n, v)][0])
-            elif s and (n, v) in gaps:
+            if s and (n, v) in gaps:
                 bad('PARITY', PARITY_JSON, f'{fam}/{n}/{v}: declared gap "{gaps[(n, v)][0]}", but the adapter has it now: drop it')
             if not s and (n, v) in gaps:
                 s = 'gap'; used.add(gaps[(n, v)][0])
@@ -239,9 +194,6 @@ def adapter_matrix(k, fam, a, bad=None):
         for x in sorted({x for x, code in tops.items() if code} - known):
             bad('PARITY', f, f'{fam}/{n}: verb {x} is in no family list: add it to adapters.{fam} verbs (every adapter) or fallback (optional) in {PARITY_JSON}, then check every sibling')
         out[n] = row
-    for n, to in delegates.items():   # '*' -> another adapter: its row (jira-server = jira)
-        if to in out:
-            out[n] = dict(out[to])
     for v in [x for x in fb if not x.startswith('_')]:   # a declaration the code no longer needs is stale
         if out and not any(r.get(v) in ('fallback', 'gap') for r in out.values()):   # a gap's adapter runs the fallback too
             bad('PARITY', PARITY_JSON, f'{fam}: fallback "{v}" is used by no adapter (each is native or config now): drop it')
@@ -303,10 +255,10 @@ def parity_next(k, man, cfg):
                     continue
                 if '.' in v:   # a dotted git-host verb is its own name: 'mr.parseRef'
                     uses = sum(len(re.findall(r"""['"]%s['"]""" % re.escape(v), t)) for t in code.values())
-                else:   # a quoted verb or -Cap / -Verb argument in code that names the family; a compared value ($d.kind -eq 'create') is no call
+                else:   # a quoted verb in code that names the family; a compared value (kind == 'create') is no call
                     forms = '|'.join(map(re.escape, {v, kebab(v)}))
-                    uses = sum(len(re.findall(r"""['"](?:%s)['"]|-(?:Cap|Verb)\s+(?:%s)\b""" % (forms, forms), t))
-                               - len(re.findall(r"""(?:-c?(?:eq|ne|in|notin)|[=!]=)\s*['"](?:%s)['"]""" % forms, t)) for t in near)
+                    uses = sum(len(re.findall(r"""['"](?:%s)['"]""" % forms, t))
+                               - len(re.findall(r"""[=!]=\s*['"](?:%s)['"]""" % forms, t)) for t in near)
                 sib = sorted(x for x, r in rows.items() if r.get(v) == 'native' and x != 'none')
                 mine = n in org.get(fam, ())
                 out.append(((not uses, not mine, -uses, -len(sib), fam, n, v), fam, n, v, s,   # a verb no code calls: last
