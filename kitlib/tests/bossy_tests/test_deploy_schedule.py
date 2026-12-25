@@ -89,7 +89,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert ds.watch(['env-s'], ['env-s=abc'], [], 0) == 2   # a target with two items: refused, its item names listed
     ds.mark_run('env-s', 'py', '2026-12-02T18:00:00+05:30', True)
     got = []
-    monkeypatch.setattr(log, 'write_log', lambda n, e, o: got.append(o))
+    monkeypatch.setattr(log, 'write_log', lambda n, e, o: got.append(o) if n != 'params' else None)   # a slow git adds a params row
     assert ds.watch(['env-s'], [], ['mc=success'], 0) == 0   # all finished: 0; still open: 1
     assert [(o['repo'], o['measured']) for o in got] == [('py', True), ('mc', False)]
     assert [i['status'] for i in jsonio.read_json(f)['items']] == ['success', 'success']

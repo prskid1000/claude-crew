@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-175 land · L178-973 land train"""
+Sections: L21-176 land · L179-974 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -129,8 +129,9 @@ def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboa
         if drop:
             return land_jobs.drop(drop)
         if not (agent and session and dir_ and sha and review):
-            cli.stop('usage: bossy.py land finish -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> -Sha <full sha> -Review <file> [-Rows <list>:<code>,..] [-After <branch>] [-Wait]'
-                     ' | land finish -Drop <branch>')
+            use = ('usage: bossy.py land finish -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> -Sha <full sha> -Review <file> [-Rows <list>:<code>,..] [-After <branch>] [-Wait]'
+                   ' | land finish -Drop <branch>')
+            return cli.stop(use) if agent or session or dir_ or sha or review or rows or after or wait else print(use)   # bare: its flags, as kit-admin "Before every push" asks
         return land_jobs.finish(agent, session, dir_, sha, review, rows, after, wait)
     if action == 'wait':
         return land_wait(branch, max_minutes) if branch else cli.stop('usage: bossy.py land wait -Branch <kit/branch> [-MaxMinutes 55] [-Agent <RUN-ID>]')

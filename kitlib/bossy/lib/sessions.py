@@ -1,11 +1,11 @@
 """Multi-session coordination registry: heartbeat ownership, run locks, task claims, and handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L12-83 heartbeat · L86-256 sessions · L259-438 claude processes · L441-482 handoffs"""
-import os, re, sys
+Sections: L12-83 heartbeat · L86-242 sessions · L245-424 claude processes · L427-468 handoffs"""
+import os, re
 import os.path as osp
 
-from _kit import clock, config, jsonio, locks, log, paths, proc
+from _kit import clock, jsonio, locks, log, paths, proc
 from bossy.lib import util
 
 
@@ -121,20 +121,6 @@ def session_label(o):
     if n:
         return f"live session {n} (process {o.get('holderPid')})"
     return f"the live session process {o.get('holderPid')}" + (f" ({o['tool']})" if o.get('tool') else '')
-
-
-def foreign_runs(items):
-    """Map foreign live run IDs to their owning session labels from launch records or board rows."""
-    f, groups = {}, {}
-    for x in items or []:
-        if x and x.get('run'):
-            groups.setdefault(str(x['run']), []).append(x)
-    for run, g in groups.items():
-        use = [x for x in g if x.get('leaf')] or g
-        ow = [run_owner(x) for x in use]
-        if ow and all(ow):
-            f[run] = ow[0]
-    return f
 
 
 _TOOK_OVER = set()

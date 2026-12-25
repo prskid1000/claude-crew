@@ -57,6 +57,7 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     assert 'no fix MR marked' in t.out[-1] and not sets
     out = track.run_track('add', task='F1', mrs=['w!2'])
     assert jsonio.read_tracking()['tasks']['F1']['routedMrs'] == ['w!2'] and any('fix MRs: w!2' in x for x in out)
+    assert t.route_refs({'kind': 'task', 'to': 'F1'}) == ['w!1', 'w!2'] and t.route_refs({'kind': 'task', 'to': 'gone'}) == []
     track.run_track('run', task='F1', detail=True)   # its fix MR open: review
     assert sets[-1][:2] == ('F1', 'review') and 'fix MR open' in sets[-1][2]
     assert jsonio.read_tracking()['tasks']['F1']['mergedMrs'] == ['w!1']   # a merged MR is kept on the record
