@@ -2,9 +2,10 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L20-83 helpers · L86-256 probe · L259-738 kinds · L741-1152 deployed"""
-import base64, contextlib, datetime, fnmatch, json, os, re, subprocess, time
+Sections: L21-84 helpers · L87-251 probe · L254-733 kinds · L736-1169 deployed"""
+import base64, contextlib, copy, datetime, fnmatch, json, os, queue, re, subprocess, threading, time
 import os.path as osp
+from concurrent.futures import ThreadPoolExecutor
 
 from _kit import adapters, clock, host, log, stops
 from _kit.config import setting, split_list, value
@@ -222,20 +223,14 @@ def local_ancestor(d, sha, commit):
     """LocalAncestor: True / False from the checkout; None if the checkout or either commit is missing."""
     if not d or not osp.exists(d):
         return None
-    for c in (commit, sha):
-        if _git(d, 'cat-file', '-e', f'{_s(c)}^{{commit}}').code:
-            return None
-    return _git(d, 'merge-base', '--is-ancestor', _s(sha), _s(commit)).code == 0
+    return {0: True, 1: False}.get(_git(d, 'merge-base', '--is-ancestor', _s(sha), _s(commit)).code)   # 128: a commit it lacks
 
 
 def local_same(d, a, b, files):
     """LocalSame: files equal in commits a and b; None if the checkout or either commit is missing."""
     if not d or not osp.exists(d):
         return None
-    for c in (a, b):
-        if _git(d, 'cat-file', '-e', f'{c}^{{commit}}').code:
-            return None
-    r = _git(d, '-c', 'core.quotePath=off', 'diff', '--no-renames', '--name-only', a, b)   # no pathspecs: no command-line limit
+    r = _git(d, '-c', 'core.quotePath=off', 'diff', '--no-renames', '--name-only', a, b, '--')   # no pathspecs: no command-line limit
     if r.code != 0:
         return None
     fl = {f.lower() for f in files}
@@ -748,7 +743,7 @@ class Probe:
     """Stateful probe cache holding memoized host/SSH checks, cross-beat rcache (KIT_API_BEAT), and current MR context."""
 
     def __init__(self):
-        self.memo, self.new, self.lost, self.beat = {}, {}, set(), bool(os.environ.get('KIT_API_BEAT'))
+        self.memo, self.new, self.lost, self.locks, self.beat = {}, {}, set(), {}, bool(os.environ.get('KIT_API_BEAT'))
         self.rcf = osp.join(kit_path('cache', create=True), 'deployed-rows.json')
         self.rcache = cached_rows(self.rcf) if self.beat else {}
         self.r = self.mr = None
@@ -770,17 +765,18 @@ class Probe:
         """One host verb on this MR's repo, memoised by verb + args (a beat shares branch-level answers); lost: the keys the network lost (None else: refused, or no such list)."""
         k = self.hv_key(verb, a)
         a = {'repo': self.p, **(a or {})}
-        if k not in self.memo:
-            def call():
-                n = host._downs()
-                v = host.invoke(verb, dict(a))
-                return {'_lost': True} if v is None and host._downs() != n else v   # shared as such
-            shared = self.beat and verb in ('ci.runs', 'ci.jobs', 'repo.commit', 'repo.compare', 'repo.base', 'mr.list')
-            v = beat_shared(k, call) if shared else call()
-            gone = isinstance(v, dict) and v.get('_lost') is True
-            (self.lost.add if gone else self.lost.discard)(k)
-            self.memo[k] = None if gone else v
-        return self.memo[k]
+        with self.locks.setdefault(k, threading.Lock()):   # MRs side by side: one asks, the others take its answer
+            if k not in self.memo:
+                def call():
+                    n = host._downs()
+                    v = host.invoke(verb, dict(a))
+                    return {'_lost': True} if v is None and host._downs() != n else v   # shared as such
+                shared = self.beat and verb in ('ci.runs', 'ci.jobs', 'repo.commit', 'repo.compare', 'repo.base', 'mr.list')
+                v = beat_shared(k, call) if shared else call()
+                gone = isinstance(v, dict) and v.get('_lost') is True
+                (self.lost.add if gone else self.lost.discard)(k)
+                self.memo[k] = None if gone else v
+            return self.memo[k]
 
     def ref_sha(self, ref):
         return ref if re.fullmatch(r'[0-9a-f]{40}', _s(ref), re.I) else _g(self.hv('repo.commit', {'ref': ref}), 'id')
@@ -907,7 +903,8 @@ class Probe:
         sha, s8, r = self.sha, self.s8, self.r
         if _g(d, 'ssh'):   # host HEAD holds the merge AND files match
             s = d['ssh']
-            st = self.ssh_state(s, sha)
+            with self.locks.setdefault(f"ssh|{_s(_g(s, 'host'))}", threading.Lock()):   # one call a host, the later MRs read its answer
+                st = self.ssh_state(s, sha)
             if not st:
                 return self.row(d, 'UNKNOWN', f"no answer from {_s(_g(s, 'host'))} over ssh within {_s(param('deploy.sshTimeoutSec'))} s "
                                               f'(key {ssh_key(s)}; the host needs bash, git, base64)')
@@ -938,7 +935,8 @@ class Probe:
                                                    f"installed app: {'; '.join(st['diff'][:3])}")
             return self.row(d, 'DEPLOYED', f"in the host checkout and installed ({st['files']} tracked files match, {where})")
         if _g(d, 'probe') or _g(d, 'tag'):   # live commit: probe (URL / command) or newest matching tag
-            c = probe(d, r)
+            with self.locks.setdefault(f"probe|{_s(_g(r, 'checkout')) if _g(d, 'tag') else _s(d['probe'])}", threading.Lock()):   # one tag fetch at a time in a checkout
+                c = probe(d, r)
             w = f'tag {_s(c)}' if _g(d, 'tag') else f'probe commit {_s(c)}'
             if not c:
                 return self.row(d, 'UNKNOWN', f"no commit from {'tags matching ' + _s(d['tag']) if _g(d, 'tag') else 'probe ' + _s(d['probe'])}")
@@ -949,7 +947,9 @@ class Probe:
         if _g(d, 'manual'):
             return self.row(d, 'MANUAL', 'deployed by hand: confirm with the owner or an ssh check')
         if _g(d, 'awsStack'):   # no CI job: stack updated after the merge
-            sk = _stack(d)
+            k = f"stack|{_s(_g(d, 'region'))}|{_s(d['awsStack'])}"
+            with self.locks.setdefault(k, threading.Lock()):
+                sk = self.memo[k] = self.memo[k] if k in self.memo else _stack(d)
             if not sk:
                 return self.row(d, 'UNKNOWN', f"cannot read stack {d['awsStack']} (aws sts get-caller-identity?)")
             at, st = sk['at'], sk['status']
@@ -999,7 +999,7 @@ def _mr_ref(m):
 def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, probe=None):
     """Collect deployment status rows ({mr, target, state, detail[, branch, mrState, mergedAt, source]}) per MR x target.
     probe: a caller's Probe kept across calls (prepare: one per run shares deploy-branch heads and CI runs over every task)."""
-    c, out = probe or Probe(), []
+    top, out = probe or Probe(), []
     repos = _list(value('repos', []))
     tg = split_list([target]) if target else []
     tg_l = [x.lower() for x in tg]
@@ -1007,27 +1007,24 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
     ts = int(param('deploy.deployedTimeoutSec') if timeout_sec is None else timeout_sec)
     until = time.time() + ts
 
-    def emit(rw):
-        out.append(rw)
-        if on_row:
-            on_row(rw)
-    for nth, m in enumerate(split_list(_list(mrs))):
+    def rows_of(nth, m, emit):
         if nth and time.time() > until:
             emit({'mr': m, 'target': target, 'state': 'UNKNOWN', 'detail': f'not checked: -TimeoutSec {ts} reached (check it again)'})
-            continue
+            return
         m = _mr_ref(m)
         mm = re.match(r'^(?P<repo>[\w.-]+)!(?P<iid>\d+)$', m)
         if not mm:
             emit({'mr': m, 'target': '', 'state': 'BAD-REF', 'detail': 'expected <repo>!<iid>, <group>/<repo>!<iid> or an MR URL'})
-            continue
+            return
         iid = mm['iid']
         r = next((x for x in repos if _g(x, 'name') == mm['repo'] or mm['repo'] in _list(_g(x, 'aliases'))), None)
         if not r:   # K106: a repo nothing deploys is n/a, never BAD-REF
             emit({'mr': m, 'target': target, 'state': 'N/A', 'detail': 'n/a: repo not in kit.local.json repos (no deploy config)'})
-            continue
+            return
         if not _list(_g(r, 'deploys')):
             emit({'mr': f"{r['name']}!{iid}", 'target': target, 'state': 'N/A', 'detail': 'n/a: no deploys configured for this repo'})
-            continue
+            return
+        c = copy.copy(top)   # its own MR, the shared memo and caches
         c.r, c.p, c.ref = r, host.host_project(r['name'], raw=True), f"{r['name']}!{iid}"
         ref = c.ref
         cm = c.rcache.get(f'mr|{ref}')
@@ -1037,14 +1034,14 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
                                                                    'squash_commit_sha', 'merge_commit_sha', 'sha')}})
         if not _g(mr, 'iid'):   # a failed call is not 'not merged'
             emit({'mr': ref, 'target': '', 'state': 'UNKNOWN', 'detail': 'git host did not answer (glab/gh auth status?)'})
-            continue
+            return
         if mr.get('state') != 'merged':
             emit({'mr': ref, 'target': '', 'state': 'NOT-MERGED', 'detail': _s(mr.get('state'))})
-            continue
+            return
         c.sha = sha = _s(mr.get('squash_commit_sha') or mr.get('merge_commit_sha') or mr.get('sha'))   # fast-forward: the MR head landed
         if not sha:
             emit({'mr': ref, 'target': target, 'state': 'UNKNOWN', 'detail': 'merged MR has no commit sha (glab auth status?)'})   # arch-ok: message text
-            continue
+            return
         c.s8 = sha[:8]
         deps = [d for d in _list(r['deploys']) if (not tg or _s(_g(d, 'target')).lower() in tg_l or any(_s(x).lower() in tg_l for x in _list(_g(d, 'serves'))))
                 and (not exclude or not re.search(exclude, _s(_g(d, 'target')), re.I))]   # deploys[].serves: the app envs a service host backs
@@ -1052,7 +1049,7 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
             emit({'mr': ref, 'target': target, 'state': 'NO-TARGET', 'detail': (
                 f"no deploys[] entry of {r['name']} has target or serves {target} (map an app env to this repo's hosts: deploys[].serves)" if target
                 else f"every deploys[] entry of {r['name']} matches -Exclude {exclude}")})
-            continue
+            return
         for d in deps:
             tb, fr = _s(mr.get('target_branch')), [_s(x) for x in _list(_g(d, 'from'))]
             if fr and tb and tb.lower() not in [x.lower() for x in fr] and tb.lower() != _s(_g(d, 'branch')).lower():   # before any probe
@@ -1091,7 +1088,27 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
             if k_row['state'] == 'DEPLOYED' or (k_row['state'] == 'NOT-DEPLOYED' and fnmatch.fnmatch(_s(k_row['detail']).lower(), 'not on * yet')):
                 c.remember(ck, {'head': hd, 'row': k_row})
             emit(k_row)
-    c.save()
+    todo = split_list(_list(mrs))
+    qs = [queue.SimpleQueue() for _ in todo]
+
+    def one(nth):
+        try:
+            rows_of(nth, todo[nth], qs[nth].put)
+        finally:
+            qs[nth].put(None)   # its end, a crash too
+    with ThreadPoolExecutor(4) as ex:   # param-ok: an MR waits on the git host, not on this machine; rows come in the MRs' order, each as soon as known
+        fs = [ex.submit(one, n) for n in range(len(todo))]
+        try:
+            for q, f in zip(qs, fs):
+                for rw in iter(q.get, None):
+                    out.append(rw)
+                    if on_row:
+                        on_row(rw)
+                f.result()
+        except BaseException:
+            ex.shutdown(wait=False, cancel_futures=True)
+            raise
+    top.save()
     return out
 
 

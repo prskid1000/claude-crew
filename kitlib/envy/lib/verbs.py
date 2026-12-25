@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-25 base · L28-61 value formatting · L64-80 lane names in shown text · L83-97 process / lease / pool helpers ·
-  L100-386 verb helpers · L389-505 the verb · L508-755 verb bodies · L758-1201 service verb bodies · L1204-1224 entry verbs"""
+  L100-386 verb helpers · L389-505 the verb · L508-756 verb bodies · L759-1202 service verb bodies · L1205-1225 entry verbs"""
 import datetime, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -226,18 +226,18 @@ def wait_up(e, names, wait=None):
     return got == 'up'
 
 
-def show_status(env1, json_=None):
-    """Show-Status: the env's state (prune persisted); -Json: the object, else the text lines."""
+def show_status(env1, json_=None, up=None):
+    """Show-Status: the env's state (prune persisted); -Json: the object, else the text lines; up: procs.healths of several envs."""
     json_ = JSON if json_ is None else json_
     if osp.exists(state.state_file(env1)):
         state.update_state(env1, lambda x: state.prune(x, env1))
     st = state.read_state(env1)
     state.prune(st, env1)
-    snap = STATUS_SNAP or os_.proc_snap()
+    snap, up = STATUS_SNAP or os_.proc_snap(), up or procs.healths([env1])
     svcs = []
     for s in config.env_services(env1):
         x = st['services'].get(s['name']) or {}
-        h = procs.healthy(env1, s)
+        h = up[env1, s['name']]
         ids = procs.svc_pids(env1, s, st, snap) if h else []
         listens = None
         if h and ids and os.name == 'nt':
@@ -537,7 +537,8 @@ def _v_status(p):
         for n in names:
             state.touch_lease(n, state.AGENT)
     STATUS_SNAP = os_.proc_snap()
-    out = [show_status(n) for n in names]
+    up = procs.healths(names)
+    out = [show_status(n, up=up) for n in names]
     if p['json_']:
         _json_out(out)
     else:

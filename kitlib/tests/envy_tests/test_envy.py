@@ -875,3 +875,14 @@ def test_status_and_envs_name_only_what_differs(monkeypatch, capsys):
     verbs._v_envs({'json_': False})
     out = capsys.readouterr().out
     assert 'as shop, ports: api :8543' in out and out.count('java/api') == 2 and '8643  hot' in out   # a lane that differs is printed whole
+
+
+def test_healths_asks_every_service_side_by_side(monkeypatch):
+    """The services of several envs are asked together, each answer under its own (env, service)."""
+    import threading
+    from envy.lib import config, procs
+    both = threading.Barrier(4, timeout=20)   # all four must be under way together
+    monkeypatch.setattr(config, 'env_services', lambda e: [{'name': 'api'}, {'name': 'db'}])
+    monkeypatch.setattr(procs, 'get_port_pids', lambda p: [])
+    monkeypatch.setattr(procs, 'healthy', lambda e, s: both.wait() >= 0 and (e, s['name']) != ('b', 'db'))
+    assert procs.healths(['a', 'b']) == {('a', 'api'): True, ('a', 'db'): True, ('b', 'api'): True, ('b', 'db'): False}

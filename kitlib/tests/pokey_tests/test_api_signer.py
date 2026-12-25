@@ -168,6 +168,60 @@ def test_deployed_rows_cache_adds_lines_and_survives_a_cut_one(tmp_path, monkeyp
     assert lines() == 1 and len(dp.cached_rows(f)) == 84
 
 
+def test_deployed_rows_side_by_side_keep_the_order_and_ask_once(tmp_path, monkeypatch):
+    """MRs are checked side by side: rows in the MRs' order, each with its own merge, a shared question, ssh host and stack
+    asked once, a row out before the MR's next target answers; an unread commit is no 'no'."""
+    import threading
+    from pokey.lib import deployed as dp
+    monkeypatch.delenv('KIT_API_BEAT', raising=False)
+    monkeypatch.setattr(dp, 'kit_path', lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(dp, 'value', lambda k, d=None: [{'name': 'a', 'deploys': [{'target': 'st', 'branch': 'rel', 'kind': 'branch-mr'}]}] if k == 'repos' else d)
+    monkeypatch.setattr(dp.host, 'host_project', lambda r, raw=False: f'g/{r}')
+    asked, both, again = [], threading.Barrier(2, timeout=20), threading.Event()   # MR 1 and 2 must be under way together
+
+    def invoke(verb, a):
+        asked.append((verb, a.get('ref')))
+        if verb == 'repo.commit':   # slow: without the lock a second MR asks it meanwhile
+            again.set() if asked.count((verb, a.get('ref'))) > 1 else again.wait(0.5)
+        if verb == 'mr.get':
+            if a['n'] in '12':
+                both.wait()
+            return {'iid': a['n'], 'state': 'merged', 'merge_commit_sha': f"{a['n']}" * 40, 'target_branch': 'main'}
+        return {'id': 'f' * 40} if verb == 'repo.commit' else {'id': a['a']} if verb == 'repo.base' and a['a'][0] != '2' else None
+    monkeypatch.setattr(dp.host, 'invoke', invoke)
+    seen = []
+    rows = dp.deployed_rows(['a!1', 'a!2', 'nope', 'a!3'], on_row=lambda r: seen.append(r['mr']))
+    assert seen == [r['mr'] for r in rows]
+    assert [(r['mr'], r['state']) for r in rows] == [('a!1', 'DEPLOYED'), ('a!2', 'NOT-DEPLOYED'), ('nope', 'BAD-REF'), ('a!3', 'DEPLOYED')]
+    assert asked.count(('repo.commit', 'rel')) == 1
+    deploys = [{'target': 'h', 'ssh': {'host': 'h1', 'repoDir': '/r', 'appDir': '/a'}}, {'target': 's', 'awsStack': 'st'}]
+    first, calls, ancestor = threading.Event(), [], dp.local_ancestor
+    monkeypatch.setattr(dp, 'value', lambda k, d=None: [{'name': 'a', 'deploys': deploys}] if k == 'repos' else d)
+    monkeypatch.setattr(dp, 'add_elapsed', lambda *a, **k: None)
+    monkeypatch.setattr(dp, 'local_ancestor', lambda *a: True)
+    monkeypatch.setattr(dp.host, 'invoke', lambda verb, a: {'iid': a['n'], 'state': 'merged', 'merge_commit_sha': 'c' * 40, 'merged_at': '2026-12-01T00:00:00Z'} if verb == 'mr.get' else None)
+    monkeypatch.setattr(dp, 'bounded_ssh', lambda a, s: calls.append('ssh') or ['HEAD=abc1234 x', 'ANC=yes', 'FILES=1', 'RC=0'])
+    monkeypatch.setattr(dp, 'run_exe', lambda *a, **k: calls.append(('aws', first.wait(20))) or type('R', (), {'out': '2026-12-02T00:00:00Z UPDATE_COMPLETE x', 'code': 0, 'err': ''})())
+    dp.deployed_rows(['a!4', 'a!5', 'a!6', 'a!7'], on_row=lambda r: first.set())
+    assert sorted(calls, key=str) == [('aws', True), 'ssh'], calls
+    deploys[:] = [{'target': 't', 'tag': 'v1'}]
+    fetching, twice = [], threading.Event()
+
+    def git(co, *a, **k):
+        if a[0] == 'fetch':   # slow: without the lock a second MR fetches the tags meanwhile
+            fetching.append(1)
+            twice.set() if len(fetching) > 1 else twice.wait(0.5)
+            fetching.pop()
+        return type('R', (), {'code': 0, 'out': 'v1'})()
+    monkeypatch.setattr(dp, '_git', git)
+    assert [r['state'] for r in dp.deployed_rows(['a!8', 'a!9'])] == ['DEPLOYED'] * 2 and not twice.is_set()
+    monkeypatch.setattr(dp, '_git', lambda *a, **k: type('R', (), {'code': codes.pop(0), 'out': ''})())
+    codes = [0, 1, 128, -1]   # yes, no, a commit the checkout lacks, a hung git
+    assert [ancestor(str(tmp_path), 'x', 'y') for _ in range(4)] == [True, False, None, None]
+    codes = [0, 128]
+    assert [dp.local_same(str(tmp_path), 'x', 'y', ['f']) for _ in range(2)] == [True, None]
+
+
 def test_send_http_gives_code_0_when_nothing_answers():
     import urllib.request
     from pokey.lib import api

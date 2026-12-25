@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-104 base · L107-320 processes · L323-451 history and RAM · L454-802 starts"""
+Sections: L21-103 base · L106-328 processes · L331-459 history and RAM · L462-810 starts"""
 import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -15,7 +15,6 @@ IS_WIN = os.name == 'nt'
 GB = 1024 ** 3
 MB = 1024 ** 2
 LISTEN_SNAP = None   # one listen-table snapshot per 2 s; stop_svc drops it
-STATUS_SNAP = None   # $script:StatusSnap: a status pass's process snapshot (verbs set it: listen snapshot kept 60 s)
 KEEP_FREE = None
 
 
@@ -117,11 +116,11 @@ def test_listen_row(c):
 
 
 def get_port_pids(port):
-    """Return PIDs listening on TCP port (using short 2 s or 60 s status-pass snapshot cache)."""
+    """PIDs listening on a TCP port (one listen snapshot per 2 s)."""
     global LISTEN_SNAP
     port = int(port)
     try:
-        if not LISTEN_SNAP or time.time() - LISTEN_SNAP['at'] > (60 if STATUS_SNAP else 2):
+        if not LISTEN_SNAP or time.time() - LISTEN_SNAP['at'] > 2:
             m = {}
             for c in [c for c in _tcp_rows() if test_listen_row(c)]:
                 l = m.setdefault(str(c['LocalPort']), [])
@@ -280,6 +279,15 @@ def healthy(e, s):
     if s.get('port'):
         return True
     return state.owned(state.read_state(e)['services'].get(s['name']))
+
+
+def healths(names):
+    """{(env, service): healthy} of the envs' services, asked side by side: a busy service answers after seconds."""
+    from concurrent.futures import ThreadPoolExecutor
+    ps = [(n, s) for n in names for s in config.env_services(n)]
+    get_port_pids(0)   # one listen snapshot for all of them
+    with ThreadPoolExecutor(8) as ex:   # param-ok: local HTTP waits
+        return dict(zip([(n, s['name']) for n, s in ps], ex.map(lambda x: healthy(*x), ps)))
 
 
 def stop_svc(e, s, why='stopped'):
