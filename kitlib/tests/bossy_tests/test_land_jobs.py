@@ -419,6 +419,15 @@ def test_finish_refuses(w, case, capsys):
     assert 'LAND FINISH REFUSED' in capsys.readouterr().out
 
 
+def test_bare_finish_prints_its_flags(capsys):
+    from _kit import cli
+    from bossy.lib import land_train
+    assert not land_train.land('finish') and '-Review <file>' in capsys.readouterr().out   # kit-admin asks for it: no fault
+    for some in (dict(agent='kitty-1'), dict(wait=True)):
+        with pytest.raises(cli.Stop):
+            land_train.land('finish', **some)
+
+
 @pytest.mark.parametrize('ok, k', [
     (True, {}), (False, dict(verdict='fail')), (False, dict(kind='plan')), (False, dict(sha='2' * 40)), (False, dict(role='kitty')),
     (False, dict(findings=[{'severity': 'blocking'}])), (True, dict(findings=[{'severity': 'nit'}])), (False, dict(agent='kitty-1')), (False, dict(ck='3' * 40))])

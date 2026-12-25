@@ -5,6 +5,7 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area learn-signals. Exit codes
 def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch, capsys):
     from bossy.lib import board, learn, outcomes
     assert learn.learn(skill='watchy', kind='surprise', text='x') == 0 and '(watchy/friction)' in capsys.readouterr().out   # a guessed kind is recorded as the real one
+    assert learn.learn(skill='watchy', kind='sink', text='x') == 0 and '(watchy/cost)' in capsys.readouterr().out
     rows, log = [], learn.log.write_log
     monkeypatch.setattr(learn.log, 'write_log', lambda s, ev, row=None, *a, **k: rows.append((s, ev, row)) if s == 'calls' else log(s, ev, row, *a, **k))
     for fn, words, why in ((learn.learn, ['-Skill', 'x', '-Kind', 'bogus', '-Text', 'y'], "-Kind 'bogus' is not a kind"),

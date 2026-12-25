@@ -147,7 +147,8 @@ def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, mo
     assert launch._launch_self('buildy.js', 'r2', str(f), '', canon, '', '', False, True) == 1 and f'({nb.as_posix()} is: rename it' in capsys.readouterr().out
     nb.rename(tmp_path / 'b.md')
     assert launch._launch_self('buildy.js', 'r2', str(f), '', canon, '', '', False, True) == 0
-    assert outcomes.launch_tasks_verb('r2', str(f)) == 0 and 'MISSING' not in capsys.readouterr().out
+    assert launch.launch(tasks=True, run='r2', args_file=str(f)) == 0 and 'MISSING' not in capsys.readouterr().out
+    assert launch.launch(tasks=True, run='r9', args_file=str(f)) == 1 and 'MISSING: no record' in capsys.readouterr().out   # the verb's own exit code
     assert launch.launch_args_json({'argsFile': str(f)}) == launch.read_args(str(f))
     # a run's first record checks the live clone: a lag it cannot pull, or a pull that changed workflows/, stops the launch
     import types

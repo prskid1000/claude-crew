@@ -4,8 +4,8 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-369 stopped · L372-412 run id · L415-658 launch ·
-  L661-788 workflow config"""
+Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-369 stopped · L372-412 run id · L415-657 launch ·
+  L660-787 workflow config"""
 import datetime, glob, json, re, struct
 import os.path as osp
 
@@ -430,8 +430,7 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
         return _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_tasks)
     from bossy.lib import outcomes, supervise_resources
     if tasks:
-        outcomes.launch_tasks_verb(run, args_file, d)
-        return 0
+        return outcomes.launch_tasks_verb(run, args_file)
     if check:   # the coordinator, before a /buildy launch
         if not args_file:
             print('usage: launch -Check -ArgsFile <args .json> [-Script testy.js]')

@@ -365,7 +365,7 @@ class _Track:
             w = self.wave(rt.get('to')) or {}
             rr = [x.get('url') if isinstance(x, dict) and x.get('url') else str(x) for ag in (w.get('agents') or {}).values() for x in (ag or {}).get('mrs') or []]
         else:
-            rr = (jsonio.read_tracking()['tasks'].get(str(rt.get('to'))) or {}).get('mrs') or []
+            rr = (self.load(str(rt.get('to'))) or {}).get('mrs') or []
         return _uniq(norm_ref(x) for x in rr)
 
     # holds
