@@ -4,8 +4,8 @@ The page and split cells live in usage_page.py, context and waste in usage_conte
 workflow config in launch.py, step results in outcomes.py (all re-exported here). Cross-area calls are direct imports.
 Usage: from bossy.lib import usage; usage.get_usage() (usage.passSec budget) · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: stats: 0.
-Sections: L20-120 helpers · L123-431 usage · L434-569 runs · L573-1000 pass · L1003-1046 limits · L1049-1059 dead runs ·
-  L1062-1179 reset · L1182-1221 moved
+Sections: L20-120 helpers · L123-440 usage · L443-578 runs · L582-1028 pass · L1031-1074 limits · L1077-1087 dead runs ·
+  L1090-1207 reset · L1210-1249 moved
 """
 import collections, contextlib, datetime, glob, importlib, math, os, re, time
 import os.path as osp
@@ -139,7 +139,7 @@ def update_usage_file(path, rec, left, cache=None):
     """Incrementally advance `rec` over newly written whole lines in a transcript within the shared byte budget."""
     if not osp.isfile(path):
         return rec
-    size = osp.getsize(path)
+    size, was = osp.getsize(path), rec
     if not rec or rec.get('days') is None or _i(rec.get('v')) < 4 or _i(rec.get('off')) > size:
         rec = {'v': 4, 'off': 0, 'in': 0, 'out': 0, 'cr': 0, 'cw': 0, 'cw1': 0, 'n': 0, 'tools': 0, 'model': '', 't0': '', 't1': '', 'lastId': '', 'lastU': [0] * 5, 'days': {}}
     if _i(rec.get('off')) == 0 and rec.get('skip') is None:
@@ -158,6 +158,9 @@ def update_usage_file(path, rec, left, cache=None):
         return rec
     b = _read_chunk(path, _i(rec['off']), n)
     end = b.rfind(b'\n')
+    if end < 0 and n < size - _i(rec['off']):   # the budget ends inside a line: the pass is over, an old version's record stays until it is read again
+        left[0] = 0
+        return was
     if not b or end < 0:
         return rec
     left[0] -= end + 1
@@ -408,11 +411,17 @@ def usage_host_mrs(since, now, prev):
     mrs, err = [], False
     for rp in repos:
         try:
-            got = host.invoke('mr.list', {'repo': host.host_project(rp, raw=True), 'state': 'merged', 'author_username': hu, 'updated_after': _stamp(cut), 'per_page': 100}) or []
+            got = {}   # every page of 100: a busy week has more (218 of 231 shown, 2026-12-25)
+            for pg in range(1, 21):
+                page = [m for m in _l(host.invoke('mr.list', {'repo': host.host_project(rp, raw=True), 'state': 'merged', 'author_username': hu, 'updated_after': _stamp(cut), 'per_page': 100, 'page': pg})) if isinstance(m, dict)]
+                new = {str(m.get('iid')): m for m in page if str(m.get('iid')) not in got}
+                got.update(new)
+                if len(page) < 100 or not new:
+                    break
         except Exception:
-            err, got = True, []
-        for m in _l(got):
-            if not isinstance(m, dict) or not m.get('iid') or not m.get('merged_at'):
+            err, got = True, {}
+        for m in got.values():
+            if not m.get('iid') or not m.get('merged_at'):
                 continue
             au = (m.get('author') or {}).get('username') if isinstance(m.get('author'), dict) else str(m.get('author') or '')
             ma = parse_at(m['merged_at'])
@@ -628,6 +637,24 @@ def _roles_line(ss):
     return ' · '.join(f"{k or 'step'} {n}" for k, n in sorted(g.items(), key=lambda kv: -kv[1]))
 
 
+def add_unread(f, rec, behind):
+    """Add f's read and whole bytes to behind; over 64 KB unread (tokens or context): the clock hours its unread part can touch."""
+    from bossy.lib.usage_context import CTX_V
+    st, cx = os.stat(f), rec.get('cx') or {}
+    off, c_off = _i(rec.get('off')) if _i(rec.get('v')) >= 4 else 0, _i(cx.get('off')) if _i(cx.get('v')) == CTX_V else 0
+    behind['size'] += st.st_size
+    behind['read'] += min(off, c_off)
+    if st.st_size <= min(off, c_off) + 65536:
+        return
+    end = datetime.datetime.fromtimestamp(st.st_mtime).astimezone()
+    born = datetime.datetime.fromtimestamp(getattr(st, 'st_birthtime', None) or st.st_ctime).astimezone()
+    t = min(end, parse_at(rec.get('t1') if c_off >= off > 0 else rec.get('t0')) or born).astimezone()
+    t = max(t, end - datetime.timedelta(days=fparam('usage.keepDays'))).replace(minute=0, second=0, microsecond=0)
+    while t <= end:
+        behind['hours'].add(t.strftime('%Y-%m-%d %H'))
+        t += datetime.timedelta(hours=1)
+
+
 def get_usage(now=None, days=7, seconds=None):
     """Parse recent transcripts within a time budget (seconds, default usage.passSec; cached offsets) and update usage cache and result."""
     from bossy.lib.outcomes import failed_end, launch_keys, merge_folders, retried_ok, run_launches, step_outcome
@@ -643,7 +670,7 @@ def get_usage(now=None, days=7, seconds=None):
     root = transcript_root()
     since = (now.replace(hour=0, minute=0, second=0, microsecond=0) - datetime.timedelta(days=days - 1))
     stop = time.time() + (fparam('usage.passSec') if seconds is None else seconds)
-    left, seen = [2 * 2 ** 30], {}
+    left, seen, behind = [2 * 2 ** 30], {}, {'read': 0, 'size': 0, 'hours': set()}
     day_keys = [(now - datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(days - 1, -1, -1)]
     unp, mcost, ctx_day = {}, {}, {}
     ax0, ax3 = ((now - datetime.timedelta(hours=h)).astimezone().strftime('%Y-%m-%d %H') for h in (23, 20))   # the 24 h map's first hour, now and for a page drawn up to 3 h later
@@ -653,10 +680,10 @@ def get_usage(now=None, days=7, seconds=None):
         try:
             if time.time() < stop and left[0] > 0:
                 cache[f] = update_context_file(f, update_usage_file(f, cache.get(f), left, cache), left)
-            if osp.getsize(f) > _i((cache.get(f) or {}).get('off')) + 65536:
-                _PARTIAL[0] = True
         except Exception:
             pass
+        with contextlib.suppress(OSError):
+            add_unread(f, cache.get(f) or {}, behind)
         return cache.get(f)
 
     _PARTIAL[0] = False
@@ -881,6 +908,7 @@ def get_usage(now=None, days=7, seconds=None):
                                       'min': st['min'], 'at': st['at'], **{k: st.get(k) for k in ('hrs', 'tmh', 'cxh')}}, [st]))
         for k in [k for k in cache if k not in seen]:
             del cache[k]   # older than `days`: dropped
+        _PARTIAL[0] = bool(behind['hours'])
         # label rows -> shown names (one normaliser call); topic: the Runs list's one name
         _register_shown([r['label'] for r in runs])
         for r in runs:
@@ -938,7 +966,7 @@ def get_usage(now=None, days=7, seconds=None):
                              'cs': [round(x, 4) for x in t8[4:8]] if dc else None, 'runs': len({s['run'] for s in ds if s.get('wid')}), 'merged': merged})
         mr_list = host_mrs['mrs'] if host_mrs else [{'ref': str(mr), 'day': _day(sx.get('at')), 'lead': None} for sx in wf for mr in sx.get('mrs') or [] if mr]
         mr_list = list({str(x['ref']): x for x in sorted(mr_list, key=lambda x: str(x['ref']))}.values())
-        usage_out = {'at': _stamp(now), 'since': _stamp(since), 'partial': _PARTIAL[0], 'runs': sorted(runs, key=lambda r: str(r['at']), reverse=True),
+        usage_out = {'at': _stamp(now), 'since': _stamp(since), 'partial': _PARTIAL[0], 'unread': dict(behind, hours=sorted(h for h in behind['hours'] if h[:10] in day_keys)), 'runs': sorted(runs, key=lambda r: str(r['at']), reverse=True),
                      'bg': sorted((_with_split({'session': g['session'], 'n': g['n'], 'tok': g['tok'], 'cost': round(g['cost'], 2) if g['cost'] is not None else None,
                                                 'roles': ' · '.join(f'{k} {v}' for k, v in sorted(g['roles'].items(), key=lambda kv: -kv[1]))}, g['ss']) for g in bg.values()), key=lambda o: -o['tok']),
                      'coord': sorted(coord, key=lambda o: -o['tok']), 'modelCost': [{'k': k, 'v': round(v, 2)} for k, v in mcost.items()],
@@ -1207,7 +1235,7 @@ _MOVED = {
         'usage', 'waste_fixes', 'waste_items', 'waste_legend', 'waste_role_cells'
     ),
     'bossy.lib.usage_page': (
-        'STEP_TABLE_VERSION', '_heat_shade', 'format_usage_html', 'legend', 'split_cell', 'split_head', 'split_legend', 'split_num',
+        'STEP_TABLE_VERSION', '_heat_shade', 'format_usage_html', 'legend', 'reading_note', 'split_cell', 'split_head', 'split_legend', 'split_num',
         'split_parts', 'split_peaks', 'split_tip', 'split_total', 'urllib_quote'
     ),
 }

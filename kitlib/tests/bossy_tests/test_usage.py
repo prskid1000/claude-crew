@@ -193,8 +193,8 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     monkeypatch.setattr(usage, 'split_cell', lambda o, kind, tip, *a, **k: ((got.setdefault(day(tip), o), rows.append((day(tip), o))) if kind == 'tc' else walls.append((o or {}).get('wall')), cell(o, kind, tip, *a, **k))[1])
     hist = lambda: session_history.history(now, dirs=[str(tmp_path / 'tx')], cache_file=str(tmp_path / 'hist.json'))
     shells = []
-    draw = lambda hx=None: sr.format_supervise_html({'at': now.isoformat(), 'next': '', 'flags': [], 'agents': board, 'sessions': [], 'shells': shells, 'boardLive': [], 'stats': {'usage': u},
-                                     'sessionHistory': hx or hist()}, parts=True, only=('runs',))['secs']['runs']   # noqa: E731
+    draw = lambda hx=None, sec='runs': sr.format_supervise_html({'at': now.isoformat(), 'next': '', 'flags': [], 'agents': board, 'sessions': [], 'shells': shells, 'boardLive': [], 'stats': {'usage': u},
+                                     'sessionHistory': hx or hist()}, parts=True, only=(sec,))['secs'][sec]   # noqa: E731
     row_of = lambda t: '24 h' if t >= h0 - datetime.timedelta(hours=23) else t.strftime('%a %d %b')   # the recount: the last 24 clock hours are one row, an older hour belongs to its calendar day
     days = {}
     for c in calls:
@@ -245,9 +245,40 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     hid = hist()
     hid['sessions'] = [{**s, 'hidden': True} for s in hid['sessions']]
     assert 'devy-9 (devy): ACTIVE' in draw(hid)   # its session is not on the page: its row stays in the run
+    chips = lambda page: [n for n, x in re.findall(r'<span class=gn0>([^<]*)</span>(.*?)</button>', page) if 'still reading' in x.lower()]
+    assert u['unread']['hours'] == [] and not chips(draw()) and 'Still reading' not in draw() + draw(sec='trends')
+    late = s1 / 'subagents' / 'agent-c1.jsonl'   # 70 KB more, not read when the pass ran out of time: its day is a lower bound on every panel
+    with open(late, 'a', encoding='utf-8') as fh:
+        fh.write(json.dumps({'type': 'user', 'pad': 'x' * 70000}) + '\n')
+    os.utime(late, (at(49).timestamp() + 900,) * 2)
+    old, left = {'v': 3, 'off': 9, 'days': {'2026-12-19|m': [1, 2, 3, 4, 0]}, 't0': at(50).isoformat(), 'cx': {'v': 1, 'off': 9}}, [40]   # an older version's record, 40 bytes of budget left: kept, and named unread
+    assert usage.update_usage_file(str(late), old, left) is old and left == [0]
+    behind = {'read': 0, 'size': 0, 'hours': set()}
+    usage.add_unread(str(late), old, behind)
+    assert behind['read'] == 0 and behind['hours'] == {at(50).strftime('%Y-%m-%d %H'), at(49).strftime('%Y-%m-%d %H')}
+    whole, u = u, usage.get_usage(now=now, seconds=0)
+    assert u['partial'] and u['unread']['hours'] == [at(49).strftime('%Y-%m-%d %H')] and chips(draw()) == [row_of(at(49))]
+    assert all('GB of transcripts read' in p and at(49).strftime('%a %d %b') in p for p in (draw(), draw(sec='trends'))) and '≥$' in draw(sec='trends')
+    u = whole
     for x in u['agentSteps']:   # a record without its hours (read before they were kept): whole, on the day it ended
         x['hrs'] = None
     assert 'Runs view failed' not in draw()
+
+
+def test_merged_mrs_count_past_the_first_page(kit_env, monkeypatch):
+    """130 MRs merged in the week: the host lists 100 a page; a host that repeats its page ends the list."""
+    from _kit import host
+    from bossy.lib import usage
+    now = datetime.datetime.now().astimezone()
+    mr = lambda i: {'iid': i, 'merged_at': now.isoformat(), 'created_at': now.isoformat(), 'author': {'username': 'me'}, 'source_branch': f'f/{i}', 'target_branch': 'main'}
+    every = [mr(i) for i in range(1, 131)]
+    monkeypatch.setattr(usage, 'config', type('C', (), {'conf': staticmethod(lambda: type('K', (), {'tracker_repos': ['web']})())}))
+    monkeypatch.setattr(host, 'host_user', lambda: 'me')
+    monkeypatch.setattr(host, 'host_project', lambda r, raw=False: r)
+    monkeypatch.setattr(host, 'deploy_mr', lambda *a: False)
+    for answer, n in ((lambda pg: every[100 * (pg - 1):100 * pg], 130), (lambda pg: every[:100], 100)):
+        monkeypatch.setattr(host, 'invoke', lambda verb, a, answer=answer: answer(a['page']))
+        assert len(usage.usage_host_mrs(now - datetime.timedelta(days=6), now, None)['mrs']) == n
 
 
 def test_a_model_without_a_price_is_never_zero_dollars(kit_env):
