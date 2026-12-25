@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-51 context · L54-288 rows · L291-576 record · L579-680 ledger · L683-901 summaries · L904-1143 context flags ·
-  L1146-1286 waste
+Sections: L24-53 context · L56-290 rows · L293-583 record · L586-697 ledger · L700-920 summaries · L923-1168 context flags ·
+  L1171-1311 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -16,17 +16,18 @@ from bossy.lib import util
 from bossy.lib.util import fparam, param, parse_at, read_json_files
 from bossy.lib.budget import budget, instr_cap
 from bossy.lib.usage import (
-    _day, _f, _fz, _git, _i, _keep_cut, _l, _live_since, _mtime, _num, _read_chunk, compact_num, get_usage, read_usage_result,
+    _f, _fz, _git, _hour, _i, _keep_cut, _l, _live_since, _mtime, _num, _read_chunk, compact_num, get_usage, read_usage_result,
     transcript_root, usage_cost_split,
 )
 
 
 # ---- context: each call's size is exact, its items are sized (UTF-8 bytes / 4 x the text type's rate), the rest is 'unexplained'
-CTX_CATS = [('ki', 'kit instructions'), ('ko', 'kit script output'), ('cc', 'Claude Code'), ('po', 'project + owner text'), ('ti', 'task input'), ('cd', 'code reads'),
+CTX_CATS = [('ki', 'kit instructions'), ('ko', 'kit script output'), ('wf', 'kit work files'), ('cc', 'Claude Code'), ('po', 'project + owner text'), ('ti', 'task input'), ('cd', 'code reads'),
             ('bt', 'build + test output'), ('ot', 'other output + web'), ('mo', 'visible output'), ('th', 'thinking'), ('ux', 'unexplained')]
 NC = len(CTX_CATS)
-KI, KO, CC, PO, TI, CD, BT, OT, MO, TH, UX = range(NC)
-CTX_V = 5   # the record's version: an older one is read again from its start
+KI, KO, WF, CC, PO, TI, CD, BT, OT, MO, TH, UX = range(NC)
+KIT = (KI, KO, WF)   # the Kit %
+CTX_V = 6   # the record's version: an older one is read again from its start
 CTX_RATE = {'schema': 1.12, 'text': 1.67, 'result': 1.81, 'diag': 0.71, 'queued': 1.95, 'out': 1.0}   # tokens per bytes / 4, fitted on the exact growth of 29,940 calls (2026-12-23, error 6%)
 _CTX_P = {}
 _CTX_DEF = {'imageTokens': 1600, 'compactMinTokens': 50000, 'compactDrop': 0.5, 'bigResultTokens': 8000, 'logTokens': 4000}
@@ -41,9 +42,10 @@ def context_param(key):
 
 def new_context_rec(role=''):
     """live = tokens in context now, fix = its part that outlives a compaction (tool schemas, system prompt), kl = kit instructions added after
-    the start in bytes / 4 (the unit of budget.instructions); days[day] = add x NC, car x NC, peak, calls."""
+    the start in bytes / 4 (the unit of budget.instructions); hours[clock hour] = [[add x NC, car x NC, w x 6, compactions, peak, calls],
+    its 3 largest results, its most re-read file]: a row of the page counts only its own hours."""
     return {'v': CTX_V, 'role': role, 'off': 0, 'n': 0, 's0': 0, 'pk': 0, 'sum': 0, 'last': 0, 'cmp': 0, 'ho': 0, 'cut': 0, 'kl': 0, 'snap': 0, 'lastId': '', 'lastOut': 0, 'lastTh': 0,
-            'add': [0] * NC, 'car': [0] * NC, 'live': [0.0] * NC, 'fix': [0.0] * NC, 'pend': {}, 'rd': {}, 'rmax': [0, ''], 'w': [0] * 6, 'top': [], 'days': {}}
+            'add': [0] * NC, 'car': [0] * NC, 'live': [0.0] * NC, 'fix': [0.0] * NC, 'pend': {}, 'rd': {}, 'rmax': [0, ''], 'w': [0] * 6, 'top': [], 'hours': {}}
 
 
 def recorded(cx):
@@ -71,7 +73,7 @@ def _kit_names(kind):
 
 
 def context_path_cat(p, tool='Read'):
-    """(category, item) of a file's text: a kit worktree's file is code under work, the live kit's .md an instruction, its run files kit output."""
+    """(category, item) of a file's text: a kit worktree's file is code under work, the live kit's .md an instruction, its run and state files kit work files."""
     q = str(p or '').replace('\\', '/')
     b = osp.basename(q.rstrip('/'))
     if re.search(r'(?i)/rules/(notes|org)/(project|org)-', q):
@@ -85,7 +87,7 @@ def context_path_cat(p, tool='Read'):
     if _KIT_PATH.search(q):
         if re.search(r'(?i)/\.(runtime|state)/|\.(jsonl?|log)$', q):
             m = re.search(r'\.(runtime|state)(/.*)?$', q)
-            return KO, f"{tool} {re.sub(r'[0-9]+', '#', '/'.join((m.group(0) if m else b).split('/')[:4]))[:80]} {osp.splitext(q)[1] or 'dir'}"
+            return WF, f"{tool} {re.sub(r'[0-9]+', '#', '/'.join((m.group(0) if m else b).split('/')[:4]))[:80]} {osp.splitext(q)[1] or 'dir'}"
         return (KI, f'{tool} {b}') if q.lower().endswith('.md') else (CD, f'{tool} kit source')
     return (PO, b) if re.search(r'(?i)(^|/)(CLAUDE|AGENTS)\.md$', q) else (CD, f'{tool} product')
 
@@ -123,7 +125,7 @@ def context_cmd_cat(c):
     if re.search(r'\b(SKILL|kit-admin|templates|AGENTS|CLAUDE)\.md', c) and not re.search(r'\.kit-worktrees|\bgit\b', c):
         return KI, 'shell reads of kit docs'
     if re.search(r'(?i)[\\/]\.(state|runtime)[\\/]', c) and re.search(r'(?i)\b(cat|head|tail|grep|sed|ls|wc|awk)\b', c):
-        return KO, 'shell reads of .runtime/.state'
+        return WF, 'shell reads of ' + ('agents\' work folders' if re.search(r'(?i)[\\/]work[\\/]agents[\\/]', c) else '.runtime/.state')
     if read or re.search(r'(?i)^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|head|tail|sed\s+-n|grep|rg|Get-Content|Select-String|git\s+(-C\s+\S+\s+)?(grep|show|diff|blame))\b', c):
         return CD, 'shell reads'
     return OT, 'shell'
@@ -289,41 +291,40 @@ def context_tok(c):
 
 
 # ---- record: one transcript's context, line by line (led: a ContextLedger that keeps every item of the same walk)
-def _cx_day(cx, day):
-    if day and cx['days'].get(day) is None:
-        cx['days'][day] = [0] * (2 * NC + 2)
-    return cx['days'].get(day) if day else None
+def _cx_hour(cx, hr):
+    """The hour's [vector, largest results, most re-read file], None without an hour."""
+    return cx['hours'].setdefault(hr, [[0] * (2 * NC + 9), [], [0, '']]) if hr else None
 
 
-def _put(cx, cat, tok, day):
-    """tok (either sign) into the live, added and day vectors."""
+def _put(cx, cat, tok, hr):
+    """tok (either sign) into the live, added and hour vectors."""
     cx['live'][cat] += tok
     cx['add'][cat] += round(tok)
-    if (dv := _cx_day(cx, day)) is not None:
-        dv[cat] += round(tok)
+    if (h := _cx_hour(cx, hr)) is not None:
+        h[0][cat] += round(tok)
 
 
-def add_context_tok(cx, cat, raw, day, kind='text', item='', led=None):
+def add_context_tok(cx, cat, raw, hr, kind='text', item='', led=None):
     """Add a text of raw = bytes / 4 to a category."""
     if raw <= 0:
         return
     if cat == KI and _i(cx['s0']):
         cx['kl'] += round(raw)
-    _put(cx, cat, raw * CTX_RATE[kind], day)
+    _put(cx, cat, raw * CTX_RATE[kind], hr)
     if led:
         led.add(cat, item, raw * CTX_RATE[kind])
 
 
-def add_context_call(cx, ctx, day, led=None, count=True):
+def add_context_call(cx, ctx, hr, led=None, count=True):
     """One model call of exactly ctx tokens: what its items do not explain is 'unexplained', either sign (count: False for a call another transcript holds)."""
     if ctx <= 0:
         return
     if not _i(cx['s0']):
         cx['s0'] = int(ctx)
     elif not _i(cx['cut']) and _f(cx['last']) > context_param('compactMinTokens') and ctx < context_param('compactDrop') * _f(cx['last']):
-        reset_context_live(cx, led)
+        reset_context_live(cx, led, hr)
     gap = ctx - sum(cx['live'])
-    _put(cx, UX, gap, day)
+    _put(cx, UX, gap, hr)
     if led:
         led.add(UX, 'unexplained after a compaction' if cx['cut'] else 'unexplained growth', gap)
     cx['last'], cx['cut'] = int(ctx), 0
@@ -331,7 +332,7 @@ def add_context_call(cx, ctx, day, led=None, count=True):
         return
     iv = [int(x) for x in cx['live'][:UX]]
     iv.append(int(ctx) - sum(iv))
-    dv = _cx_day(cx, day)
+    dv = (_cx_hour(cx, hr) or [None])[0]
     for i, x in enumerate(iv):
         cx['car'][i] += x
         if dv is not None:
@@ -341,16 +342,18 @@ def add_context_call(cx, ctx, day, led=None, count=True):
     cx['n'], cx['sum'], cx['pk'] = cx['n'] + 1, cx['sum'] + int(ctx), max(cx['pk'], int(ctx))
 
 
-def reset_context_live(cx, led=None):
+def reset_context_live(cx, led=None, hr=''):
     """A compaction: only the tool schemas and the system prompt stay."""
     if not _i(cx['s0']) or _i(cx['cut']):
         return
     cx['cmp'], cx['cut'], cx['kl'], cx['live'] = cx['cmp'] + 1, 1, 0, list(cx['fix'])
+    if h := _cx_hour(cx, hr):
+        h[0][-3] += 1
     if led:
         led.reset()
 
 
-def add_context_snapshot(cx, a, day, led=None):
+def add_context_snapshot(cx, a, hr, led=None):
     """The first system prompt and the first tool schemas; those that arrive after the first call were in its unexplained part."""
     its = []
     sp = [str(x) for x in _l(a.get('systemPrompt'))]
@@ -364,9 +367,9 @@ def add_context_snapshot(cx, a, day, led=None):
     for cat, item, tx, kind in its:
         tok = context_tok(tx) * CTX_RATE[kind]
         cx['fix'][cat] += tok
-        _put(cx, cat, tok, day)
+        _put(cx, cat, tok, hr)
         if _i(cx['s0']):
-            _put(cx, UX, -tok, day)
+            _put(cx, UX, -tok, hr)
         if led:
             led.add(cat, item, tok, fixed=True)
             if _i(cx['s0']):
@@ -381,30 +384,34 @@ def _mask(s):
         return s
 
 
-def add_context_result(cx, pend, tok, sig='', err=False):
+def add_context_result(cx, pend, tok, sig='', err=False, hr=''):
     """The waste signals of a tool result of tok = bytes / 4 (`w`, `rmax`, `top`); a re-read = the same range with the same result (sig),
     as guard_client counts it: a re-shot screen or a grown file is new content, a failed Read (err) no read (supervise 2026-12-09)."""
     cat, _, is_log, tool, rk = pend[:5]
     is_read = bool(re.match(r'^(Read|NotebookRead)$', tool))
     key = re.sub(r'#L[^#]*$', '', rk) if is_read else rk
-    w = cx['w']
+    h = _cx_hour(cx, hr)
+
+    def waste(k):   # w[k] results, w[k + 1] their tokens: the transcript's and its hour's
+        for w, o in [(cx['w'], 0)] + ([(h[0], 2 * NC)] if h else []):
+            w[o + k], w[o + k + 1] = _i(w[o + k]) + 1, _i(w[o + k + 1]) + int(tok)
     if key and is_read and not err:
         k = rk.lower().replace('\\', '/') + (f'|{sig}' if sig else '')
         if k in cx['rd'] or len(cx['rd']) < 1000:
             c = 1 + _i(cx['rd'].get(k))
             cx['rd'][k] = c
             if c >= 2:
-                w[0] = _i(w[0]) + 1
-                w[1] = _i(w[1]) + int(tok)
+                waste(0)
+                if h and c > h[2][0]:
+                    h[2] = [c, key.replace('\\', '/')]
             if c > _i(_l(cx['rmax'])[0]):
                 cx['rmax'] = [c, key.replace('\\', '/')]
     if tok > context_param('bigResultTokens'):
-        w[2] = _i(w[2]) + 1
-        w[3] = _i(w[3]) + int(tok)
+        waste(2)
     if is_log and tok > context_param('logTokens'):
-        w[4] = _i(w[4]) + 1
-        w[5] = _i(w[5]) + int(tok)
-    if len(cx['top']) > 2 and tok <= _f(str(cx['top'][-1]).split('|')[0]):
+        waste(4)
+    tops = [x for x in [cx['top']] + ([h[1]] if h else []) if len(x) < 3 or tok > _f(str(x[-1]).split('|')[0])]
+    if not tops:
         return
     cm = re.sub(r'^((\w+=\S*)\s+)+', '', re.sub(r'\s+', ' ', key).strip())
     cm = re.sub(r'(?i)(\s-{1,2}(?:pw?|u|user)\s+)\S+', r'\1[redacted]', cm)   # a label: hides a login of any program; the rest: log.mask
@@ -412,7 +419,8 @@ def add_context_result(cx, pend, tok, sig='', err=False):
     if len(lb) > 160:
         sp = lb.rfind(' ', 0, 160)
         lb = lb[:sp if sp > 100 else 159] + ' …'
-    cx['top'] = sorted([*cx['top'], f'{int(tok)}|{cat}|{_mask(lb.strip())}'], key=lambda s: -_f(str(s).split('|')[0]))[:3]
+    for x in tops:
+        x[:] = sorted([*x, f'{int(tok)}|{cat}|{_mask(lb.strip())}'], key=lambda s: -_f(str(s).split('|')[0]))[:3]
 
 
 def context_pend(name, inp):
@@ -431,7 +439,7 @@ def context_pend(name, inp):
     return [cat, item, int(bool(re.match(r'(?i)^(Bash|PowerShell)$', name)) and pastes_log(key)), name, re.sub(r'[\r\n|]+', ' ', key) + (f'#L{rg}' if re.search(r'[^,]', rg) else ''), _chain_reads(key) if cat == KO else '']
 
 
-def _step_reply(cx, o, day, led, skip):
+def _step_reply(cx, o, hr, led, skip):
     """An assistant line: a new message id is a call; its output joins the context as thinking and visible text."""
     m = o.get('message') or {}
     u, mid = m.get('usage'), str(m.get('id') or '')
@@ -444,14 +452,14 @@ def _step_reply(cx, o, day, led, skip):
             if led:
                 led.flush()
                 count = led.counts(mid, o.get('timestamp'))
-            add_context_call(cx, ctx, day, led, count)
+            add_context_call(cx, ctx, hr, led, count)
             if led and count and ctx > 0:
                 led.call(u, ctx, str(m.get('model') or ''))
             cx['lastId'], cx['lastOut'], cx['lastTh'] = mid, 0, 0
         out, th = max(cx['lastOut'], _i(u.get('output_tokens'))), max(cx['lastTh'], _i((u.get('output_tokens_details') or {}).get('thinking_tokens')))
         for cat, item, d in ((TH, 'thinking', th - cx['lastTh']), (MO, '', out - cx['lastOut'] - th + cx['lastTh'])):
             if d:
-                _put(cx, cat, d, day)
+                _put(cx, cat, d, hr)
                 if led:
                     led.add(cat, item, d)
         cx['lastOut'], cx['lastTh'] = out, th
@@ -462,20 +470,20 @@ def _step_reply(cx, o, day, led, skip):
             led.part('visible text' if b['type'] == 'text' else f"tool input {b.get('name')}", context_tok(b['text'] if b['type'] == 'text' else json.dumps(b.get('input'), ensure_ascii=False)))
 
 
-def _step_result(cx, b, day, led):
+def _step_result(cx, b, hr, led):
     """A tool result block: its waste signals in bytes / 4, its tokens by category."""
     pd, s = cx['pend'].pop(str(b.get('tool_use_id')), None) or [OT, 'result without its call', 0, '', ''], b.get('content')
     tx = s if isinstance(s, str) else ' '.join(str(x.get('text') or '') for x in _l(s) if isinstance(x, dict))
     img = sum(1 for x in _l(s) if isinstance(x, dict) and x.get('type') == 'image') * context_param('imageTokens')
     sig = hashlib.sha1(json.dumps(s, sort_keys=True).encode('utf-8', 'replace')).hexdigest()[:12] if re.match(r'^(Read|NotebookRead)$', pd[3]) else ''   # same body = same content, whatever its neighbours
-    add_context_result(cx, pd, context_tok(tx) + img, sig, b.get('is_error') is True)
+    add_context_result(cx, pd, context_tok(tx) + img, sig, b.get('is_error') is True, hr)
     cat, item = (KO, 'guard denial') if 'hook error' in tx[:200] and 'kit guard' in tx[:400] else pd[:2]
     if cat == CD and re.search(r'(?i)[/-]\.claude/.*\.md(#L|$)', pd[4].replace('\\', '/')):   # a kit doc read in a worktree: code in the ledger, still instructions for the cap
         cx['kl'] += round(context_tok(tx))
     if img:
-        add_context_tok(cx, cat, img / CTX_RATE['result'], day, 'result', f'{item} (image)', led)
+        add_context_tok(cx, cat, img / CTX_RATE['result'], hr, 'result', f'{item} (image)', led)
     for i, (c, it, p) in enumerate(context_note_items(tx, item[-1] == '+') if item.startswith('note inject') else context_chain_items(cat, item, ''.join(pd[5:]), tx) if tx else []):
-        add_context_tok(cx, c, context_tok(p) + (0 if i else 8), day, 'result', it, led)   # 8: one result's frame
+        add_context_tok(cx, c, context_tok(p) + (0 if i else 8), hr, 'result', it, led)   # 8: one result's frame
 
 
 def step_context_line(cx, ln, led=None, skip=()):
@@ -486,35 +494,35 @@ def step_context_line(cx, ln, led=None, skip=()):
         o = json.loads(ln)
     except ValueError:
         return
-    t, day = o.get('type'), _day(o.get('timestamp'))
+    t, hr = o.get('type'), _hour(o.get('timestamp'))
     if t == 'system' and o.get('subtype') == 'compact_boundary':
-        reset_context_live(cx, led)
+        reset_context_live(cx, led, hr)
     elif t == 'assistant':
-        _step_reply(cx, o, day, led, skip)
+        _step_reply(cx, o, hr, led, skip)
     elif t == 'user':
         c = (o.get('message') or {}).get('content')
         if o.get('isCompactSummary'):
-            reset_context_live(cx, led)
-            add_context_tok(cx, MO, context_tok(c), day, 'text', 'compaction summary', led)
+            reset_context_live(cx, led, hr)
+            add_context_tok(cx, MO, context_tok(c), hr, 'text', 'compaction summary', led)
             return
         for b in c if isinstance(c, list) else [{'type': 'text', 'text': c}]:
             if isinstance(b, dict) and b.get('type') == 'tool_result':
-                _step_result(cx, b, day, led)
+                _step_result(cx, b, hr, led)
             elif isinstance(b, dict):
                 tx = str(b.get('text') or '')
                 cat, item = context_text_cat(tx, o.get('isMeta'), cx['role'], _i(cx['s0']))
                 if item == 'task prompt' and re.search(r'resume-[\w.-]+\.md', tx):
                     cx['ho'] = 1
                 for it, p in context_sections(tx, item) if cat == KI else [(item, b)]:
-                    add_context_tok(cx, cat, context_tok(p) / (CTX_RATE['text'] if b.get('type') == 'image' else 1), day, 'text', it, led)   # an image is sized in tokens
+                    add_context_tok(cx, cat, context_tok(p) / (CTX_RATE['text'] if b.get('type') == 'image' else 1), hr, 'text', it, led)   # an image is sized in tokens
     elif t == 'attachment' and isinstance(a := o.get('attachment'), dict):
         if a.get('type') == 'prompt_snapshot':
-            add_context_snapshot(cx, a, day, led)
+            add_context_snapshot(cx, a, hr, led)
         else:
             for cat, item, raw, kind in context_attach_items(a, cx['role']):
                 if item.startswith('nested rules ') and _i(cx['s0']):   # a project note: project text in the ledger, still instructions for the cap
                     cx['kl'] += round(raw)
-                add_context_tok(cx, cat, raw, day, kind, item, led)
+                add_context_tok(cx, cat, raw, hr, kind, item, led)
 
 
 def step_context_lines(cx, lines, led=None, skip=()):
@@ -553,10 +561,9 @@ def update_context_file(path, rec, left):
     cx['off'] = _i(cx['off']) + end + 1
     step_context_lines(cx, b[:end].decode('utf-8', 'replace').split('\n'), skip=set(rec.get('skip') or []))
     cx['live'], cx['fix'] = [round(x, 1) for x in cx['live']], [round(x, 1) for x in cx['fix']]
-    if cx['days']:
-        cut = _keep_cut()
-        for dk in [k for k in cx['days'] if str(k) < cut]:
-            del cx['days'][dk]
+    cut = _keep_cut()
+    for k in [k for k in cx['hours'] if str(k) < cut]:
+        del cx['hours'][k]
     return rec
 
 
@@ -581,7 +588,7 @@ class ContextLedger:
     """items {(role, category, item): [tokens loaded, loads, calls that re-sent it, carried, input cost]}; a call's items sum to its exact size."""
 
     def __init__(self, beg, end):
-        self.beg, self.end, self.items, self.exact, self.seen, self._pr = beg, end, {}, {}, {}, {}
+        self.beg, self.end, self.items, self.exact, self.seen, self._pr, self.unp = beg, end, {}, {}, {}, {}, {}   # unp: {model without a price: its tokens}
 
     def begin(self, path, role):
         self.path, self.role, self.segs, self.parts, self.vis, self.n, self.rd = path, role, [], [], 0.0, 0, 0.0
@@ -609,8 +616,10 @@ class ContextLedger:
     def call(self, u, ctx, model):
         if model not in self._pr:
             a, b = usage_cost_split([1, 0, 1, 1, 0], model), usage_cost_split([0, 0, 0, 1, 1], model)
-            self._pr[model] = (a[0], a[2], a[3], b[3]) if a else (0.0,) * 4
-        pi, pr, p5, p1 = self._pr[model]
+            self._pr[model] = (a[0], a[2], a[3], b[3]) if a else None
+        if not self._pr[model]:
+            self.unp[model] = self.unp.get(model, 0) + int(ctx)
+        pi, pr, p5, p1 = self._pr[model] or (0.0,) * 4
         i, r, w, w1 = _f(u.get('input_tokens')), _f(u.get('cache_read_input_tokens')), _f(u.get('cache_creation_input_tokens')), _f((u.get('cache_creation') or {}).get('ephemeral_1h_input_tokens'))
         pw = ((w - w1) * p5 + w1 * p1) / w if w else 0.0
         over = lambda x: max(0.0, min(x, r + w) - r) * (pw - pr) + max(0.0, x - r - w) * (pi - pr)   # what the first x tokens cost above the read price
@@ -648,6 +657,11 @@ def context_ledger(beg, end, role=''):
     return led
 
 
+def priced(v, unp, tok, tx):
+    """A cost's text: 'no price' when none of its tok tokens has one, a lower bound when unp of them have none (never $0 for unknown)."""
+    return tx if not unp else 'no price' if unp >= tok or not v else f'≥{tx}'
+
+
 def show_ledger(beg, end, role='', json_=False):
     """Print the ledger's rows and largest items; every item goes to a JSON file."""
     led = context_ledger(beg, end, role)
@@ -659,10 +673,12 @@ def show_ledger(beg, end, role='', json_=False):
     for (_, cat, item), v in led.items.items():
         by[cat] = [by[cat][0] + v[3], by[cat][1] + v[4]]
         its[cat, item] = [a + b for a, b in zip(its.get((cat, item), [0] * 5), v)]
-    kit = [by[KI][i] + by[KO][i] for i in (0, 1)]
-    row = lambda n, v: {'row': n, 'share': round(100 * v[0] / ctx, 1), 'perCall': round(v[0] / calls), 'carried': round(v[0]), 'costUsd': round(v[1], 2)}
-    rows = [row(CTX_CATS[i][1], v) for i, v in sorted(enumerate(by), key=lambda x: -x[1][0])] + [row('kit total', kit)]
-    head = {'from': _stamp(beg), 'to': _stamp(end), 'calls': calls, 'carried': ctx, 'costUsd': round(cost, 2), 'itemsSum': round(sum(v[0] for v in by)), 'rows': rows}
+    kit = [sum(by[c][i] for c in KIT) for i in (0, 1)]
+    unp = sum(led.unp.values())
+    usd = lambda v: priced(v, unp, ctx, f'${v:,.0f}')
+    row = lambda n, v: {'row': n, 'share': round(100 * v[0] / ctx, 1), 'perCall': round(v[0] / calls), 'carried': round(v[0]), 'costUsd': round(v[1], 2) if unp < ctx else None}
+    rows = [row(CTX_CATS[i][1], v) for i, v in sorted(enumerate(by), key=lambda x: -x[1][0])] + [row('kit total (first 3 kinds)', kit)]
+    head = {'from': _stamp(beg), 'to': _stamp(end), 'calls': calls, 'carried': ctx, 'costUsd': round(cost, 2) if unp < ctx else None, 'unpriced': led.unp, 'itemsSum': round(sum(v[0] for v in by)), 'rows': rows}
     f = osp.join(paths.kit_path('cache', create=True), 'token-ledger.json')
     jsonio.write_atomic(f, jsonio.compact({**head, 'byRole': {r: {'calls': e[0], 'carried': e[1], 'costUsd': round(e[2], 2)} for r, e in led.exact.items()},
                                   'items': [{'role': r, 'row': CTX_CATS[c][1], 'item': it, 'avgSize': round(v[0] / v[1]), 'loads': v[1], 'resentCalls': v[2], 'carried': round(v[3]), 'costUsd': round(v[4], 4)}
@@ -670,12 +686,13 @@ def show_ledger(beg, end, role='', json_=False):
     if json_:
         print(jsonio.compact({**head, 'file': f}))
         return 0
-    print(f"ledger {beg.astimezone():%m-%d %H:%M} to {end.astimezone():%m-%d %H:%M}{f' · {role}' if role else ''}: {calls:,} calls · carried {ctx:,} (exact), its items {head['itemsSum']:,} · input ${cost:,.0f}")
+    print(f"ledger {beg.astimezone():%m-%d %H:%M} to {end.astimezone():%m-%d %H:%M}{f' · {role}' if role else ''}: {calls:,} calls · carried {ctx:,} (exact), its items {head['itemsSum']:,} · input {usd(cost)}"
+          + (f" · no price for {', '.join(f'{m} ({_fz(v)} tokens)' for m, v in led.unp.items())}" if unp else ''))
     for r in rows:
-        print(f"  {r['row']:<22}{r['share']:>6.1f}% {r['perCall']:>8,} a call  ${r['costUsd']:,.0f}")
-    print('largest items (tokens each, loads, share, cost):')
+        print(f"  {r['row']:<29}{r['share']:>6.1f}% {r['perCall']:>8,} a call  {usd(_f(r['costUsd']))}")
+    print('largest items (average size, times loaded, share, cost):')
     for (c, it), v in sorted(its.items(), key=lambda x: -x[1][3])[:15]:
-        print(f'  {CTX_CATS[c][1]} · {it}: {v[0] / v[1]:,.0f} x {v[1]:,} · {100 * v[3] / ctx:.1f}% · ${v[4]:,.0f}')
+        print(f'  {CTX_CATS[c][1]} · {it}: {v[0] / v[1]:,.0f} tokens x {v[1]:,} loads · {100 * v[3] / ctx:.1f}% · {usd(v[4])}')
     print(f'every item: {f}')
     return 0
 
@@ -726,21 +743,23 @@ def context_whole(cx):
             'rr': [_i(_l(cx.get('rmax'))[0] if cx.get('rmax') else 0), str(_l(cx.get('rmax'))[1] if len(_l(cx.get('rmax'))) > 1 else '')], 'top': list(cx.get('top') or [])}
 
 
+def context_cut(o, hours):
+    """The summary o over some of its clock hours ({hour: its record}); None: no model call in them. Start, last size and handoff stay the transcript's."""
+    vs = [h[0] for h in hours.values()]
+    if not sum(_i(v[-1]) for v in vs):
+        return None
+    s, pk = [sum(_i(v[i]) for v in vs) for i in range(2 * NC + 7)], max(_i(v[-2]) for v in vs)
+    return dict(o, n=sum(_i(v[-1]) for v in vs), add=s[:NC], car=s[NC:2 * NC], w=s[2 * NC:2 * NC + 6], cmp=s[-1], sum=sum(s[NC:2 * NC]), pk=pk, pks=pk,
+                rr=max((h[2] for h in hours.values()), key=lambda x: _i(x[0])), top=sorted((x for h in hours.values() for x in h[1]), key=lambda x: -_f(str(x).split('|')[0]))[:3])
+
+
 def context_summary(cx, day_keys=()):
     """Return context metrics for a step, scoped to `day_keys` when specified for multi-day sessions."""
     if not cx or _i(cx.get('v')) != CTX_V or not _i(cx.get('n')):
         return None
-    o = context_whole(cx)
-    dd = cx.get('days')
-    if not day_keys or not isinstance(dd, dict):
-        return o
-    in_ = [k for k in dd if k in day_keys]
-    if not in_ or len(in_) == len(dd):
-        return o
-    dv = [dd[k] for k in in_]
-    v, pk = [sum(_i(d[i]) for d in dv) for i in range(2 * NC)], max(_i(d[-2]) for d in dv)
-    o.update({'add': v[:NC], 'car': v[NC:], 'sum': sum(v[NC:]), 'pk': pk, 'pks': pk, 'n': sum(_i(d[-1]) for d in dv)})
-    return o
+    o, hs = context_whole(cx), cx.get('hours') or {}
+    in_ = {k: v for k, v in hs.items() if k[:10] in day_keys}
+    return o if not in_ or len(in_) == len(hs) else context_cut(o, in_)
 
 
 def join_context(lst):
@@ -763,9 +782,9 @@ def context_waste(cx):
     w, rr = _l(cx.get('w')) + [0] * 6, _l(cx.get('rr')) + [0, '']
     o = []
     if _i(rr[0]) >= 2:
-        o.append((_f(w[1]), f'read {osp.basename(str(rr[1]))} {rr[0]}x ({_fz(w[1])} tokens re-read)'))
+        o.append((_f(w[1]), f'files read again unchanged ({_fz(w[1])} est. tokens), most: {osp.basename(str(rr[1]))} {rr[0]}x'))
     if _i(w[2]):
-        o.append((_f(w[3]), f"{w[2]} result(s) over {_fz(context_param('bigResultTokens'))} tokens ({_fz(w[3])})"))
+        o.append((_f(w[3]), f"{w[2]} result(s) over {_fz(context_param('bigResultTokens'))} each ({_fz(w[3])} est. tokens together)"))
     if _i(w[4]):
         o.append((_f(w[5]), f'{w[4]} full build / test log(s) pasted ({_fz(w[5])})'))
     sh = _f(cx.get('s0')) * _f(cx.get('agents')) / _f(cx['pks']) if _f(cx.get('pks')) else 0
@@ -782,7 +801,7 @@ def context_tip(cx, head=''):
     ct = max(1.0, sum(_f(x) for x in car))
     ls = [head] if head else []
     ag = _i(cx.get('agents'))
-    ls.append(f"context peak {_fz(cx.get('pk'))} · start {_fz(cx.get('s0'))}{' (avg)' if ag > 1 else ''} · kit {round(100 * (_f(car[KI]) + _f(car[KO])) / ct)}% · {cx.get('n')} call(s)"
+    ls.append(f"context peak {_fz(cx.get('pk'))} · start {_fz(cx.get('s0'))}{' (avg)' if ag > 1 else ''} · kit {round(100 * sum(_f(car[i]) for i in KIT) / ct)}% (instructions + scripts + work files) · {cx.get('n')} call(s)"
               + (f' · {ag} agents' if ag > 1 else '') + (f" · {cx['cmp']} compaction(s)" if _i(cx.get('cmp')) else '') + (f" · {cx['ho']} resumed from a handoff" if _i(cx.get('ho')) else ''))
     ls.append('carried (re-sent each call) · added:')
     for i in range(NC):
@@ -793,7 +812,7 @@ def context_tip(cx, head=''):
         ls.append(f"waste: {' · '.join(ws)}")
     tp = [f'{p[2]} {_fz(p[0])}' for p in ((str(t).split('|', 2) + ['', ''])[:3] for t in _l(cx.get('top')) if t)]
     if tp:
-        ls.append('largest results:')
+        ls.append('largest results, est. tokens (bytes / 4):')
         ls += tp
     return '\n'.join(ls)
 
@@ -926,7 +945,7 @@ _PLAN = {TI: 'link the brief, never paste it; a resume brief holds done steps, t
          KO: 'ask kit verbs for the summary, details from their file', BT: 'failures only, one rebuild per batch', OT: 'narrow the call (a filter, LIMIT, the lines or section you need)',
          MO: 'result first, no recaps; hand off at the phase end'}   # the sources an agent's own calls add
 _FIX = {BT: 'trim build / test output to the failure lines at the source (crafty.py check prints the full log path)', CD: 'read big code files in ranges, keep their facts in notes',
-        KO: 'kit commands and data files print a summary, not the whole file', KI: 'move detail behind a pointer', TI: 'shorter briefs and prompts'}
+        KO: 'kit commands and data files print a summary, not the whole file', WF: 'read a work file in ranges, its summary first', KI: 'move detail behind a pointer', TI: 'shorter briefs and prompts'}
 _FIX_ANY = 'make that command print only what the agent asks (a field filter, a line cap)'
 
 
@@ -994,7 +1013,7 @@ def context_flags(steps, now, observe=False):
         sl_w = []
         for si in _PLAN:
             sn = _resolve_learned(f'usage.context.added.{CTX_CATS[si][0]}', str(s.get('role') or ''))
-            sa = _f(_l(c.get('add'))[si])
+            sa = _added(c, si)
             if sn and sa > sfac * sn and sa - sn > sl_min:
                 sl_w.append((sa / sn, si, sa, sn))
         sl_w.sort(key=lambda x: -x[0])
@@ -1071,6 +1090,12 @@ def context_flags(steps, now, observe=False):
     return fl
 
 
+def _added(cx, si):
+    """Tokens a source added; kit script output and work files share one plan (usage.context.added.ko)."""
+    a = _l(cx.get('add'))
+    return _f(a[si]) + (_f(a[WF]) if si == KO else 0.0)
+
+
 def _obs(key, v, ctx=''):
     with contextlib.suppress(Exception):
         params.add_obs(key, v, ctx)
@@ -1094,7 +1119,7 @@ def add_context_norm_obs(ended):
         _obs('usage.context.startNorm', _f(s['cx']['s0']), str(s['role']))
         if _i(s['cx'].get('n')) >= 3:
             for si in _PLAN:
-                _obs(f'usage.context.added.{CTX_CATS[si][0]}', _f(_l(s['cx'].get('add'))[si]), str(s['role']))
+                _obs(f'usage.context.added.{CTX_CATS[si][0]}', _added(s['cx'], si), str(s['role']))
             with contextlib.suppress(Exception):
                 add_context_flag_obs(s)
     if new:
@@ -1118,7 +1143,7 @@ def add_context_flag_obs(s):
     nr = _resolve_learned('usage.context.startNorm', r)
     if nr:
         _obs('usage.context.startFactor', _f(c.get('s0')) / nr)
-    sl = [_f(_l(c.get('add'))[si]) / sn for si in _PLAN if (sn := _resolve_learned(f'usage.context.added.{CTX_CATS[si][0]}', r))]
+    sl = [_added(c, si) / sn for si in _PLAN if (sn := _resolve_learned(f'usage.context.added.{CTX_CATS[si][0]}', r))]
     if sl:
         _obs('usage.context.sliceFactor', max(sl))
 
@@ -1135,8 +1160,8 @@ def context_role_cells(role, tk):
     sh = 100 * _f(c.get('s0')) / pa if pa else 0
     pc = [max(0.0, 100 * _f(car[i]) / ct) for i in range(NC)]
     return {'ag': ag, 'v': [_f(c.get('s0')), pa, sh] + pc, 'tx': [tk(c.get('s0')), tk(pa), f'{round(sh)}%'] + [f'{round(x)}%' if x >= 0.5 else '' for x in pc],
-            'tips': [f"avg start {tk(c.get('s0'))}: the first call's context (system prompt, tools, instructions, prompt)", f"avg peak {tk(pa)} (highest {tk(c.get('pk'))})",
-                     f'the start load is {round(sh)}% of the avg peak'] + [f'{CTX_CATS[i][1]}: {tk(car[i])} re-sent, {round(pc[i])}%' for i in range(NC)]}
+            'tips': [f"{tk(c.get('s0'))}: the first call's context (system prompt, tools, instructions, prompt)", f"{tk(pa)} (highest {tk(c.get('pk'))})",
+                     f'the start load is {round(sh)}% of the avg peak'] + [f'{tk(car[i])} re-sent, {round(pc[i])}%' for i in range(NC)]}
 
 
 def context_legend():

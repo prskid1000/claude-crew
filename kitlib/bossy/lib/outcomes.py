@@ -7,9 +7,9 @@ Usage: library of bossy.py verbs: param (param_verb), launch -Done / -Self / -Ta
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L24-153 helpers · L156-438 outcomes · L441-751 summary · L754-789 retro due · L792-822 collisions · L825-917 decisions ·
-  L920-1092 run end · L1095-1619 decision loops · L1622-1727 params · L1730-1820 ci tasks · L1823-1887 planned · L1890-1935 qa ·
-  L1938-2038 step results · L2041-2067 moved
+Sections: L24-153 helpers · L156-438 outcomes · L441-745 summary · L748-783 retro due · L786-816 collisions · L819-911 decisions ·
+  L914-1086 run end · L1089-1613 decision loops · L1616-1721 params · L1724-1814 ci tasks · L1817-1881 planned · L1884-1929 qa ·
+  L1932-2032 step results · L2035-2061 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -588,24 +588,18 @@ def perf_day_rows(tasks, dk, now=None):
         vals = [by_d[d]['v'] if d in by_d else None for d in dk]
         if not any(v is not None for v in vals):
             return None
-        num_v = [float(v) for v in vals if v is not None]
-        if kind == 'pct':
-            tot = f"{round(sum(num_v) / len(num_v))}%"
-        elif kind == 'count':
-            tot = fv(sum(num_v), unit)
-        else:
-            tot = fv(round(sum(num_v) / len(num_v), 1), unit)
+        tot = fv(sum(float(v) for v in vals if v is not None) if kind == 'count' else x['now'] and round(x['now'], 1 if kind != 'pct' else None), unit)   # now: over all samples of the 7 days, no average of daily values
         tips = [f"{fv(by_d[d]['v'], unit)} · n {by_d[d]['n']}" if d in by_d and by_d[d]['v'] is not None else 'no sample' for d in dk]
         return {'grp': grp, 'n': name, 'mk': f'perf-{met}-{role.replace(" ", "-")}', 'cls': cls, 'd': list(dk),
                 'v': [float(v) if v is not None else None for v in vals], 'tx': [fv(v, unit) if v is not None else '' for v in vals],
-                't': tot, 'title': title or f'{name} ({role}); right column: {"sum" if kind == "count" else "period avg"}', 'tips': tips}
+                't': tot, 'title': title or f'{name} ({role}); right column: {"sum" if kind == "count" else "over all 7 days' tasks"}', 'tips': tips}
 
     by_grp = {'out': [], 'mr': [], 'usage': [], 'kit': []}
     for spec in (
-        ('out', 'first-pass rate', 'first', 'all agents', 'pct', '%', 'ws', 'QA first pass rate % per day; right column: average'),
-        ('out', 'fix rounds (median)', 'rounds', 'all agents', 'median', '', 'fh l-watch', 'Median fix rounds per task per day'),
-        ('mr', 'start to promoted p50', 'promo', 'all agents', 'median', ' h', '', 'Median hours from start to promoted per day'),
-        ('usage', 'tokens per finished task', 'cost', 'all agents', 'mean', '', '', 'Mean tokens per finished task per day'),
+        ('out', 'first-pass rate', 'first', 'all agents', 'pct', '%', 'ws', 'QA first pass rate % per day; 7 d: of all tasks whose last change fell in the 7 days (the tile: all since the stats reset)'),
+        ('out', 'fix rounds (median)', 'rounds', 'all agents', 'median', '', 'fh l-watch', 'Median fix rounds per task per day; 7 d: the median of all its tasks'),
+        ('mr', 'start to promoted p50', 'promo', 'all agents', 'median', ' h', '', 'Median hours from start to promoted per day; 7 d: the median of all its tasks (the tile: all since the stats reset)'),
+        ('usage', 'tokens per finished task', 'cost', 'all agents', 'mean', '', '', 'Mean tokens per finished task per day; 7 d: the mean of all its tasks'),
         ('kit', 'failed / stopped steps', 'failed', 'all agents', 'pct', '%', 'fh l-act', 'Failed / stopped step rate % per day'),
         ('kit', 'guard blocks / h', 'guard', 'all agents', 'ratio', '', 'fh l-act', 'Guard blocks per agent-hour per day'),
     ):

@@ -5,7 +5,7 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15-354 parse · L357-478 rows"""
+Sections: L15-349 parse · L352-473 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
@@ -172,13 +172,8 @@ def _line(rec, ln, gap):
     if not at:
         return
     t, dk = at.timestamp(), _day(at.timestamp())
-    tm0 = list(rec.get('tm') or [0.0] * 6)
-    rec.setdefault('tmd', {})
-    _usage().step_usage_time(rec, ln, m.group(1))   # tm (tmd per day): seconds [model, builds, CI, browser, other tool, waiting] (the Runs rule)
-    if rec.get('tm') and rec['tm'] != tm0:   # per clock hour too: a 24 h row shows only its window
-        hk0 = datetime.datetime.fromtimestamp(t).strftime('%Y-%m-%d %H')
-        th = rec.setdefault('tmh', {})
-        th[hk0] = [round(a + b - c, 1) for a, b, c in zip(th.get(hk0) or [0.0] * 6, rec['tm'], tm0)]
+    rec.setdefault('tmd', {}), rec.setdefault('tmh', {})
+    _usage().step_usage_time(rec, ln, m.group(1))   # tm (tmd per day, tmh per clock hour): seconds [model, builds, CI, browser, other tool, waiting] (the Runs rule)
     if cm := _CWD.search(ln):   # the latest cwd: a main session's cd persists across calls
         rec['cwd'] = cm.group(1).replace('\\\\', '/')
     if not rec['ep'] and (em := _EP.search(ln)):

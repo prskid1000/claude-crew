@@ -81,7 +81,7 @@ Budget = an agent tool's compaction point: handoff at handoffAt x it or a step &
 | `budget.mergeGraceMinutes` | 10 | number min | Time in the merge phase before the task clock flags; higher = later flag |
 | `budget.models` | [{"match": "\\[1m\\]\|fable\|^(opus\|sonnet\|haiku\|inherit\|defa… | list | Rules matching model id to budget row (Claude: 1M or 200k; local: local-<x> row, its served context); first match wins (list) |
 | `budget.openPhaseMinutes` | 120 | number min | Open task-clock phase older than this is dropped; higher = long phases count |
-| `budget.prices` | {"fable-5-2": [8, 40, 0.2, 10], "opus-5-5": [4, 20, 0.2, 5]… | map | USD per million tokens per model, for dashboard's estimated cost (map) |
+| `budget.prices` | {"fable-5-2": [8, 40, 0.2, 10], "opus-5-6": [4, 20, 0.2, 5]… | map | USD per million tokens per model, for dashboard's estimated cost (map) |
 | `budget.quietHours` | 3 | number h | Quiet time before a task clock with an open phase stops; higher = later stop |
 | `budget.reviewAt` | 0.9 | number ratio | Design window share at an agent's first context self-check; higher = later; 0 = off (ratio 0-1) |
 | `budget.reviewEvery` | 200000 | number tokens | Context growth between later context self-checks; higher = fewer checks; 0 = off (tokens) |
@@ -1279,7 +1279,7 @@ repos searched for a task's MRs; lists for deploy intest and tracker list withou
 | `usage.context.actRuns` | 2 | number count | Runs waste pattern must show up in before it is raised as fix item and retro signal; higher = fewer raised (count) |
 | `usage.context.added.bt` | 15000 | number tokens | Role's usual build and test output per session (flag past sliceFactor x); higher = fewer flags (tokens) |
 | `usage.context.added.cd` | 140000 | number tokens | Role's usual code reads per session (flag past sliceFactor x); higher = fewer flags (tokens) |
-| `usage.context.added.ko` | 100000 | number tokens | Role's usual kit script output per session (flag past sliceFactor x); higher = fewer flags (tokens) |
+| `usage.context.added.ko` | 100000 | number tokens | Role's usual kit script output + work files read per session (flag past sliceFactor x); higher = fewer flags (tokens) |
 | `usage.context.added.mo` | 150000 | number tokens | Role's usual visible output per session (flag past sliceFactor x); higher = fewer flags (tokens) |
 | `usage.context.added.ot` | 80000 | number tokens | Role's usual other tool and web output per session (flag past sliceFactor x); higher = fewer flags (tokens) |
 | `usage.context.added.ti` | 20000 | number tokens | Role's usual task input per session (flag past sliceFactor x); higher = fewer flags (tokens) |

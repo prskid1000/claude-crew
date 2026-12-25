@@ -57,7 +57,7 @@ def test_reread_meter_counts_unchanged_results_only(kit_env):
 
 def test_context_categories_of_commands_and_paths(kit_env):
     """A pasted log: kit_tests.py only when python runs it; a build whose output is cut, filed or silent pastes none. Categories: a kit script's
-    output is no instruction; an item's guide is task input, other run files kit output; a kit worktree's file is code."""
+    output is no instruction; an item's guide is task input, other run files kit work files; a kit worktree's file is code."""
     from bossy.lib import usage_context as uc
     assert [uc.pastes_log(c) for c in ('cd /d/wt && python -X utf8 kitlib/tests/kit_tests.py', '"C:/Py/python.exe" "D:/k t/kit_tests.py" --area x', 'py -3.13 kitlib/tests/kit_tests.py',
                                        'python -X utf8 kitlib/bossy/kitbag.py flow --impact kitlib/tests/kit_tests.py')] == [True, True, True, False]
@@ -86,7 +86,7 @@ def test_context_categories_of_commands_and_paths(kit_env):
     for c in ('python kitbag.py lint', 'python kitbag.py lint | grep py', 'git diff --stat; python kitbag.py lint'):
         assert ci(c, 'a.py:12: bad\n') == [(uc.KO, 'kitbag lint', 'a.py:12: bad\n')], c   # a script's own finding stays its output
     assert [uc.context_path_cat(p)[0] for p in ('D:/w/.claude/.state/qa-runs/r/guides/T1.md', 'D:/w/.claude/.state/qa-runs/r/run.json', 'D:/w/.claude/skills/x/SKILL.md', 'D:/w/.kit-worktrees/a-.claude/skills/x/SKILL.md',
-                                                'D:/w/app/AGENTS.md', 'D:/w/app/a.java')] == [uc.TI, uc.KO, uc.KI, uc.CD, uc.PO, uc.CD]
+                                                'D:/w/app/AGENTS.md', 'D:/w/app/a.java')] == [uc.TI, uc.WF, uc.KI, uc.CD, uc.PO, uc.CD]
 
 
 def test_ledger_items_sum_to_each_calls_exact_size(kit_env, tmp_path, monkeypatch):
@@ -129,12 +129,122 @@ def test_context_tip_rows_parse_on_the_page(kit_env):
     cx = usage.new_context_rec()
     js = ss.POPOVER_JS_BODY
     row = re.compile(js[js.index('var ROW=/') + 9:js.index('$/,', js.index('var ROW=/')) + 1])
-    tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 3.6e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8, 4e8, 1e8, -2e7], 'add': [3.2e7] * 3 + [0] + [3.2e7] * 7}).split('\n')
+    tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 2.6e8, 1e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8, 4e8, 1e8, -2e7], 'add': [3.2e7] * 4 + [0] + [3.2e7] * 7}).split('\n')
     lines = tip[tip.index('carried (re-sent each call) · added:') + 1:]
-    assert lines[0].startswith('kit instructions 1.3B (') and lines[-1].startswith('unexplained 0 (0%)') and len(lines) == 10 and all(row.match(x) for x in lines), lines
-    assert ' · kit 46% · ' in tip[0]
+    assert lines[0].startswith('kit instructions 1.3B (') and lines[-1].startswith('unexplained 0 (0%)') and len(lines) == 11 and all(row.match(x) for x in lines), lines
+    assert ' · kit 46% (instructions + scripts + work files) · ' in tip[0]
     tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
     assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '')
+
+
+def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, monkeypatch):
+    """Small fixed transcripts -> usage pass -> session history -> the Runs map: each day row's tokens, cost, calls, carried, context peak, time and
+    hour cells equal a recount of the calls themselves, each call once and in the row its hour belongs to; the parts add up to the total."""
+    from bossy.lib import session_history, supervise_resources as sr, usage
+    monkeypatch.setenv('KIT_TRANSCRIPTS', str(tmp_path / 'tx'))
+    now = datetime.datetime.now().astimezone().replace(microsecond=0)
+    h0 = now.replace(minute=0, second=0)
+    at = lambda h: h0 - datetime.timedelta(hours=h) + datetime.timedelta(minutes=5)
+    price = {'claude-opus-5-6': (4, 20, 0.2), 'claude-sonnet-5-6': (2, 10, 0.1)}   # the official list, USD a million: input, output, cache read
+    calls = []   # [hour, model, input, output, cache read, minutes]
+
+    def transcript(path, model, hours, tool=None, copy=''):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with open(path, 'w', encoding='utf-8') as fh:
+            fh.write(copy)
+            put = lambda t, **o: fh.write(json.dumps({'type': o.pop('type'), 'timestamp': t.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%S.000Z'), **o}, separators=(',', ':')) + '\n')
+            for n, h in enumerate(hours):
+                k = len(calls) + 1
+                use = {'type': 'tool_use', 'id': f't{k}', 'name': 'Read', 'input': {'file_path': tool}}
+                put(at(h), type='user', uuid=f'u{k}', message={'role': 'user', 'content': f'part {k}'})
+                put(at(h) + datetime.timedelta(minutes=2), type='assistant', message={'role': 'assistant', 'id': f'msg_{k}', 'model': model, 'content': [use if tool else {'type': 'text', 'text': 'ok'}],
+                    'usage': {'input_tokens': 100 * k, 'output_tokens': 1000 + k, 'cache_read_input_tokens': 20000 * k, 'cache_creation_input_tokens': 0}})
+                if tool:
+                    put(at(h) + datetime.timedelta(minutes=3), type='user', message={'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': f't{k}', 'content': 'x' * 4000}]})
+                calls.append([at(h), model, 100 * k, 1000 + k, 20000 * k, 3 if tool else 2])
+        if 'agent-' in path.name:
+            path.with_suffix('.meta.json').write_text(json.dumps({'agentType': 'devy', 'description': 'x', 'finished': True, 'spawnDepth': 2 if copy else 1}), encoding='utf-8')
+    s1 = tmp_path / 'tx' / 's1'
+    transcript(s1.with_suffix('.jsonl'), 'claude-opus-5-6', (74, 30, 26, 3, 1))   # the main session, over several days
+    transcript(s1 / 'subagents' / 'agent-a1.jsonl', 'claude-sonnet-5-6', (28, 27, 5, 4), 'D:/w/.claude/.state/qa-runs/r/log.txt')   # on three board rows
+    transcript(s1 / 'subagents' / 'agent-b1.jsonl', 'claude-new-9', (2,))   # a model without a price, on no board row
+    transcript(s1 / 'subagents' / 'agent-c1.jsonl', 'claude-opus-5-6', (50, 49))   # an older day, on no board row
+    transcript(s1 / 'subagents' / 'agent-0f.jsonl', 'claude-opus-5-6', (48,), copy=(s1 / 'subagents' / 'agent-c1.jsonl').read_text(encoding='utf-8'))   # its fork: opens with a copy of its messages
+    for off in (0, 10 ** 9):   # read once, then all again with every file known (a new record version): a copied message counts once, with the agent that sent it
+        cf = usage.paths.kit_path('usage-cache', create=True)
+        usage.jsonio.write_atomic(cf, json.dumps({'files': {f: {**r, 'off': off} for f, r in ((usage.jsonio.read_json(cf) or {}).get('files') or {}).items()}}))
+        usage.jsonio.write_atomic(cf.replace('.json', '.cold.json'), json.dumps({'files': {f: {**r, 'off': off} for f, r in ((usage.jsonio.read_json(cf.replace('.json', '.cold.json')) or {}).get('files') or {}).items()}}))
+        u = usage.get_usage(now=now, seconds=60)
+    row = lambda run, a, b: {'agent': 'devy-1', 'type': 'devy', 'run': run, 'transcript': str(s1 / 'subagents' / 'agent-a1.jsonl'), 'session': f'devy-1-{run}', 'joined': at(a).isoformat(), 'beat': at(b).isoformat()}
+    u['boardRuns'] = [{'run': r['run'], 'live': False, 'rows': [r]} for r in (row('r1', 28, 27), row('r2', 5, 5), row('r3', 4, 4))]
+    got, cell = {}, usage.split_cell
+    day = lambda tip: tip.split('\n')[0]
+    monkeypatch.setattr(usage, 'split_cell', lambda o, kind, tip, *a, **k: (got.setdefault(day(tip), o) if kind == 'tc' else None, cell(o, kind, tip, *a, **k))[1])
+    draw = lambda: sr.format_supervise_html({'at': now.isoformat(), 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'boardLive': [], 'stats': {'usage': u},
+                                     'sessionHistory': session_history.history(now, dirs=[str(tmp_path / 'tx')], cache_file=str(tmp_path / 'hist.json'))}, parts=True, only=('runs',))['secs']['runs']   # noqa: E731
+    page = draw()
+    days = {}
+    for c in calls:   # the recount: the last 24 clock hours are one row, an older hour belongs to its calendar day
+        days.setdefault('24 h' if c[0] >= h0 - datetime.timedelta(hours=23) else c[0].strftime('%a %d %b'), []).append(c)
+    assert len(days) >= 3
+    faults = []
+    for name, cs in days.items():
+        o = got.get(name) or got.get('Last 24 h' if name == '24 h' else name) or got.get('Today' if name == '24 h' else name) or {}
+        cx = o.get('cx') or {}
+        usd = lambda i: sum(c[2 + i] * price[c[1]][i] for c in cs if c[1] in price) / 1e6
+        hours = {}
+        for c in cs:
+            hours[c[0].strftime('%Y-%m-%d %H')] = hours.get(c[0].strftime('%Y-%m-%d %H'), 0) + c[3]
+        for what, shown, true in (
+                ('tokens', o.get('tok'), sum(sum(c[2:5]) for c in cs)), ('tokens by type', [o.get(k) for k in ('in', 'out', 'cr')], [sum(c[i] for c in cs) for i in (2, 3, 4)]),
+                ('cost', round(o.get('cost') or 0, 6), round(sum(usd(i) for i in range(3)), 6)), ('cost by type', [round(x, 6) for x in (o.get('cs') or [])[:3]], [round(usd(i), 6) for i in range(3)]),
+                ('tokens without a price', o.get('unp'), sum(sum(c[2:5]) for c in cs if c[1] not in price)), ('time', round(sum(o.get('tm') or []), 1), float(sum(c[5] for c in cs))),
+                ('calls', cx.get('n'), len(cs)), ('carried', round(sum(cx.get('car') or [])), sum(c[2] + c[4] for c in cs)), ('context peak', cx.get('pk'), max(c[2] + c[4] for c in cs)),
+                ('output per hour', {k: v[1] for k, v in (o.get('hrs') or {}).items() if v[1]}, hours)):
+            if shown != true:
+                faults.append(f'{name} {what}: shown {shown}, true {true}')
+        if o:
+            tile = re.findall(r"<b class='kq [^']*kt'>([^<]*)<", cell(o, 'time', ''))
+            if tile != [usage.split_num(sum(o.get('tm') or []), 'time')]:
+                faults.append(f"{name} time total: {tile} beside parts {o.get('tm')}")
+    assert not faults, '\n'.join(faults)
+    assert 'kit work files' in page
+    for x in u['agentSteps']:   # a record without its hours (read before they were kept): whole, on the day it ended
+        x['hrs'] = None
+    assert 'Runs view failed' not in draw()
+
+
+def test_a_model_without_a_price_is_never_zero_dollars(kit_env):
+    """Unknown cost: 'no price', a lower bound beside priced tokens; the ledger's rows too. Both models in use have the official price."""
+    from bossy.lib import usage, usage_context as uc
+    assert usage.usage_cost_split([10 ** 6, 10 ** 6, 10 ** 6, 10 ** 6, 0], 'claude-opus-5-6') == [4, 20, 0.2, 5] and usage.usage_cost_split([10 ** 6, 10 ** 6, 10 ** 6, 10 ** 6, 0], 'claude-sonnet-5-6') == [2, 10, 0.1, 2.5]
+    o = {'tok': 400, 'in': 100, 'out': 100, 'cr': 100, 'cw': 100, 'cost': None, 'cs': None, 'unp': 400, 'unpM': 'claude-new-9'}
+    for x in (o, {**o, 'cost': 0.0, 'cs': [0.0] * 4}):
+        assert '$0' not in usage.split_cell(x, 'tc', usage.split_tip(x)) and 'no price' in usage.split_tip(x)
+    assert '≥$1.00' in usage.split_tip({**o, 'cost': 1.0, 'cs': [0.25] * 4, 'unp': 100})
+    assert [uc.priced(v, unp, 10, f'${v}') for v, unp in ((0, 10), (3, 4), (3, 0))] == ['no price', '≥$3', '$3']
+
+
+def test_context_waste_and_ledger_say_what_they_count(kit_env, tmp_path, monkeypatch, capsys):
+    """'273 x 18,097' is 273 tokens an item, loaded 18,097 times; waste sizes are bytes / 4; kit work files are their own row in the Kit total."""
+    from bossy.lib import usage_context as uc
+    tx = tmp_path / 's' / 'subagents'
+    tx.mkdir(parents=True)
+    now = datetime.datetime.now(datetime.timezone.utc)
+    ts = now.strftime('%Y-%m-%dT%H:%M:%S.000Z')
+    rows = [{'type': 'assistant', 'message': {'id': 'm1', 'model': 'claude-new-9', 'content': [{'type': 'tool_use', 'id': 't1', 'name': 'Read', 'input': {'file_path': 'D:/w/.claude/.state/x.json'}}], 'usage': {'input_tokens': 900, 'output_tokens': 9}}},
+            {'type': 'user', 'message': {'content': [{'type': 'tool_result', 'tool_use_id': 't1', 'content': 'y' * 8000}]}},
+            {'type': 'assistant', 'message': {'id': 'm2', 'model': 'claude-new-9', 'content': [], 'usage': {'input_tokens': 4000, 'output_tokens': 9}}}]
+    (tx / 'agent-l1.jsonl').write_text(''.join(json.dumps({'timestamp': ts, **r}, separators=(',', ':')) + '\n' for r in rows), encoding='utf-8')
+    monkeypatch.setenv('KIT_TRANSCRIPTS', str(tmp_path))
+    uc.show_ledger(now - datetime.timedelta(hours=1), now + datetime.timedelta(hours=1))
+    out = capsys.readouterr().out
+    assert 'no price for claude-new-9' in out and '$0' not in out and 'kit work files' in out and re.search(r'[\d,]+ tokens x 1 loads', out), out
+    ko, wf, tot = (float(re.search(rf'{n} +([\d.]+)%', out).group(1)) for n in ('kit script output', 'kit work files', r'kit total \(first 3 kinds\)'))
+    assert ko == 0 and wf > 30 and tot >= wf
+    cx = {**uc.new_context_rec(), 'n': 9, 's0': 10, 'pk': 10, 'pks': 10, 'sum': 90, 'agents': 1, 'w': [0, 17000, 10, 90000, 0, 0], 'rr': [7, 'needed.txt'], 'top': ['9000|1|x']}
+    tip = uc.context_tip(cx)
+    assert 'most: needed.txt 7x' in tip and '(90k est. tokens together)' in tip and '\nwaste: ' in tip and 'est. tokens (bytes / 4):' in tip, tip
 
 
 def test_wait_meter_counts_wait_turns_with_their_cache(kit_env):

@@ -4,10 +4,10 @@ The page and split cells live in usage_page.py, context and waste in usage_conte
 workflow config in launch.py, step results in outcomes.py (all re-exported here). Cross-area calls are direct imports.
 Usage: from bossy.lib import usage; usage.get_usage() (usage.passSec budget) · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: stats: 0.
-Sections: L20-114 helpers · L117-420 usage · L423-558 runs · L562-975 pass · L978-1021 limits · L1024-1034 dead runs ·
-  L1037-1154 reset · L1157-1196 moved
+Sections: L20-120 helpers · L123-431 usage · L434-569 runs · L573-1000 pass · L1003-1046 limits · L1049-1059 dead runs ·
+  L1062-1179 reset · L1182-1221 moved
 """
-import contextlib, datetime, glob, importlib, math, os, re, time
+import collections, contextlib, datetime, glob, importlib, math, os, re, time
 import os.path as osp
 from typing import Literal
 
@@ -22,6 +22,12 @@ def _day(t):
     """A time's local day yyyy-MM-dd ('' when unparsable)."""
     d = parse_at(t)
     return d.astimezone().strftime('%Y-%m-%d') if d else ''
+
+
+def _hour(t):
+    """A time's local clock hour yyyy-MM-dd HH ('' when unparsable)."""
+    d = parse_at(t)
+    return d.astimezone().strftime('%Y-%m-%d %H') if d else ''
 
 
 def _mtime(f):
@@ -134,16 +140,16 @@ def update_usage_file(path, rec, left, cache=None):
     if not osp.isfile(path):
         return rec
     size = osp.getsize(path)
-    if not rec or rec.get('days') is None or _i(rec.get('v')) < 3 or _i(rec.get('off')) > size:
-        rec = {'v': 3, 'off': 0, 'in': 0, 'out': 0, 'cr': 0, 'cw': 0, 'cw1': 0, 'n': 0, 'tools': 0, 'model': '', 't0': '', 't1': '', 'lastId': '', 'lastU': [0] * 5, 'days': {}}
+    if not rec or rec.get('days') is None or _i(rec.get('v')) < 4 or _i(rec.get('off')) > size:
+        rec = {'v': 4, 'off': 0, 'in': 0, 'out': 0, 'cr': 0, 'cw': 0, 'cw1': 0, 'n': 0, 'tools': 0, 'model': '', 't0': '', 't1': '', 'lastId': '', 'lastU': [0] * 5, 'days': {}}
     if _i(rec.get('off')) == 0 and rec.get('skip') is None:
         cp = usage_copy_ids(path, cache)
         if cp:
             rec['skip'] = cp
     if rec.get('tm') is None:
         rec.update({'tm': [0.0] * 6, 'tOk': _i(rec['off']) == 0, 'tL': '', 'tK': '', 'tC': 4, 'hrs': {}, 'tOff': _i(rec['off'])})
-    if rec.get('tmd') is None and _i(rec['off']) == 0:
-        rec['tmd'] = {}
+    if rec.get('tmh') is None and _i(rec['off']) == 0:
+        rec['tmh'] = {}
     if rec.get('tOk') and _i(rec.get('tOff')) != _i(rec['off']):
         rec['tOk'] = False
     rec['tOff'] = _i(rec['off'])
@@ -170,7 +176,10 @@ def update_usage_file(path, rec, left, cache=None):
             continue
         mid = re.search(r'"id":"(msg_[^"]+)"', ln)
         mid = mid.group(1) if mid else ''
-        if mid and mid in skip:
+        if mid and mid in skip:   # the copied start of a fork: its time counts with the original too
+            rec.update(t0=rec['t1'], tm=[0.0] * 6)
+            if rec.get('tmh') is not None:
+                rec['tmh'] = {}
             continue
         rec['tools'] += len(re.findall(r'"type":"tool_use"', ln))
         md = re.search(r'"model":"([^"]+)"', ln)
@@ -201,7 +210,7 @@ def update_usage_file(path, rec, left, cache=None):
                         hv = rec['hrs'].get(hk) or [0] * 5
                         rec['hrs'][hk] = [_i(hv[i]) + now5[i] - was[i] for i in range(5)]
     cut = _keep_cut()
-    for key in ('hrs', 'tmd', 'wd'):
+    for key in ('hrs', 'tmh', 'wd'):
         if rec.get(key):
             for k in [k for k in rec[key] if str(k) < cut]:
                 del rec[key][k]
@@ -231,15 +240,16 @@ def _first_uuid(f):
 
 
 def usage_copy_ids(path, cache):
-    """Return sibling message ids duplicated inside a resumed subagent transcript so they are not double-counted."""
-    if not cache or not re.search(r'[\\/]subagents[\\/]', path):
+    """The message ids a forked or resumed subagent transcript copied from the older one (they count there), whatever order the files are read in."""
+    if cache is None or not re.search(r'[\\/]subagents[\\/]', path):
         return []
     root = _first_uuid(path)
     if not root:
         return []
+    age = lambda f: (_i((jsonio.read_json(re.sub(r'\.jsonl$', '.meta.json', f)) or {}).get('spawnDepth')), osp.getctime(f), f)   # a fork is spawned one level below its source
     out = []
     for sib in sorted(glob.glob(osp.join(glob.escape(osp.dirname(path)), '*.jsonl'))):
-        if sib == path or sib not in cache or _first_uuid(sib) != root:
+        if sib == path or _first_uuid(sib) != root or age(sib) > age(path):
             continue
         try:
             with open(sib, encoding='utf-8', errors='replace') as fh:
@@ -253,7 +263,7 @@ def usage_copy_ids(path, cache):
 
 
 def step_usage_time(rec, ln, ts):
-    """tm = seconds [model, build, ci, browser, other tool, waiting]; tmd the same per day."""
+    """tm = seconds [model, build, ci, browser, other tool, waiting]; tmd the same per day, tmh per clock hour (each where rec keeps it)."""
     if '"type":"api-request' in ln:
         return
     is_a, is_r = '"role":"assistant"' in ln, '"tool_result"' in ln
@@ -281,11 +291,12 @@ def step_usage_time(rec, ln, ts):
         rec['tK'] = 'r'
     else:
         rec['tK'] = 'u'
-    if rec.get('tmd') is not None:
-        dk = t.astimezone().strftime('%Y-%m-%d')
-        d6 = rec['tmd'].get(dk) or [0] * 6
-        was6 = rec.get('tm') or [0] * 6
-        rec['tmd'][dk] = [_f(d6[i]) + tm[i] - _f(was6[i]) for i in range(6)]
+    was6 = rec.get('tm') or [0] * 6
+    for key, n in (('tmd', 10), ('tmh', 13)):
+        if rec.get(key) is not None and tm != was6:
+            k = t.astimezone().strftime('%Y-%m-%d %H')[:n]
+            d6 = rec[key].get(k) or [0] * 6
+            rec[key][k] = [round(_f(d6[i]) + tm[i] - _f(was6[i]), 3) for i in range(6)]
     rec['tm'], rec['tL'] = tm, ts
 
 
@@ -595,6 +606,20 @@ def _with_split(o, ss):
     return o
 
 
+def step_cut(x, keep):
+    """A step's record over the clock hours keep(hour) takes, so a row counts only its own window; None: no hour of it there."""
+    from bossy.lib.usage_context import context_cut
+    hv = {k: v for k, v in (x.get('hrs') or {}).items() if keep(k)}
+    if not hv:
+        return None
+    t = [sum(_f(v[i]) if i < len(v) else 0.0 for v in hv.values()) for i in range(9)]
+    tm = [v for k, v in (x.get('tmh') or {}).items() if keep(k)]
+    whole, cs = len(hv) == len(x['hrs']), t[4:8] if t[8] < sum(t[:4]) else None
+    return dict(x, **{'hrs': hv, 'in': int(t[0]), 'out': int(t[1]), 'cr': int(t[2]), 'cw': int(t[3]), 'tok': int(sum(t[:4])), 'cs': cs, 'cost': sum(cs) if cs else None,
+                      'unp': int(t[8]), 'unpM': x.get('unpM') if t[8] else '', 'tm': [round(sum(v[i] for v in tm), 1) for i in range(6)] if x.get('tmh') is not None else None,
+                      'cx': x.get('cx') if whole else context_cut(x['cx'], {k: v for k, v in x['cxh'].items() if keep(k)}) if x.get('cxh') and x.get('cx') else None})
+
+
 def _roles_line(ss):
     g = {}
     for s in ss:
@@ -621,6 +646,7 @@ def get_usage(now=None, days=7, seconds=None):
     left, seen = [2 * 2 ** 30], {}
     day_keys = [(now - datetime.timedelta(days=i)).strftime('%Y-%m-%d') for i in range(days - 1, -1, -1)]
     unp, mcost, ctx_day = {}, {}, {}
+    ax0, ax3 = ((now - datetime.timedelta(hours=h)).astimezone().strftime('%Y-%m-%d %H') for h in (23, 20))   # the 24 h map's first hour, now and for a page drawn up to 3 h later
 
     def read(f):
         seen[f] = 1
@@ -693,24 +719,22 @@ def get_usage(now=None, days=7, seconds=None):
                         continue
                     hv = [_i(x) for x in hv]
                     hc = usage_cost_split(hv, hm or model)
-                    hr[hd] = _add(hr.get(hd), hv[:4] + (hc if hc else [0, 0, 0, 0]), 8)
-            tm_s = None
-            if u.get('tmd'):
-                tm_s = [0.0] * 6
-                for k, dv in u['tmd'].items():
-                    if str(k) in day_keys:
-                        for i in range(6):
-                            tm_s[i] += _f(_l(dv)[i])
+                    hr[hd] = _add(hr.get(hd), hv[:4] + (hc or [0, 0, 0, 0]) + [0 if hc else _tok4(hv)], 9)   # the 9th: tokens without a price
+            tm_s, tmh = None, {k: dv for k, dv in (u.get('tmh') or {}).items() if k[:10] in day_keys}
+            if tmh:
+                tm_s = [sum(_f(dv[i]) for dv in tmh.values()) for i in range(6)]
             elif u.get('t0') and parse_at(u['t0']) and parse_at(u['t0']) >= since:
                 tm_s = u.get('tm')
             tmv = [round(_f(x) / 60, 1) for x in tm_s] if u.get('tOk') and tm_s is not None else None
             o = {'run': '', 'wid': '', 'label': '', 'type': '', 'role': '', 'model': model, 'in': v[0], 'out': v[1], 'cr': v[2], 'cw': v[3], 'cw1': v[4], 'tok': tk, 'cost': cs, 'cs': c4,
                  'unp': ut, 'unpM': ', '.join(um), 'tm': tmv, 'act': round(sum(tmv), 1) if tmv else None, 'hrs': hr, 'min': mins(u), 'tools': _i(u.get('tools')), 'result': 'pass',
-                 'round': 1, 'retry': 0, 'dayc': dc, 'bm': bm, 'at': '', 't0': str(u.get('t0') or ''), 'mrs': [], 'cx': context_summary(u.get('cx'), day_keys)}
+                 'round': 1, 'retry': 0, 'dayc': dc, 'bm': bm, 'at': '', 't0': str(u.get('t0') or ''), 'mrs': [], 'cx': context_summary(u.get('cx'), day_keys),
+                 'tmh': {k: [round(_f(x) / 60, 2) for x in dv] for k, dv in tmh.items()} if u.get('tOk') and u.get('tmh') is not None else None}
+            hs = {k: h for k, h in ((u.get('cx') or {}).get('hours') or {}).items() if k[:10] in day_keys} if _i((u.get('cx') or {}).get('v')) == CTX_V else {}
+            if hs and (n_board[osp.basename(str(x.get('tf') or ''))] > 1 or min(hs) < ax3 and (max(hs) >= ax0 or min(hs)[:10] < max(hs)[:10])):   # a day row, the 24 h map or its board rows cut it: its context per hour goes along
+                o['cxh'] = hs
             o.update(x)
-            for dk, dv in ((u['cx'].get('days') or {}) if _i((u.get('cx') or {}).get('v')) == CTX_V else {}).items():
-                if dk not in day_keys:
-                    continue
+            for dk, dv in ((k[:10], h[0]) for k, h in hs.items()):
                 cd = ctx_day.setdefault(dk, {'v': [0] * (2 * NC), 'pk': 0, 'role': {}})
                 cd['v'] = [a + _i(b) for a, b in zip(cd['v'], dv)]
                 pk = _i(dv[-2])
@@ -725,6 +749,7 @@ def get_usage(now=None, days=7, seconds=None):
             return _stamp(t or _mtime(f))
 
         launch = read_json_files(paths.kit_path('launches'))
+        n_board = collections.Counter(re.split(r'[\\/]', str(b['transcript']))[-1] for b in read_json_files(paths.kit_path('board')) if b.get('transcript'))   # board rows per transcript
         stuck = fparam('supervise.stuckMinutes')
         runs, steps, bg, coord = [], [], {}, []
 
@@ -853,7 +878,7 @@ def get_usage(now=None, days=7, seconds=None):
                 continue
             steps.append(st)
             coord.append(_with_split({'session': osp.splitext(osp.basename(f))[0], 'model': st['model'], 'tok': st['tok'], 'cost': round(st['cost'], 2) if st.get('cost') is not None else None,
-                                      'min': st['min'], 'at': st['at']}, [st]))
+                                      'min': st['min'], 'at': st['at'], **{k: st.get(k) for k in ('hrs', 'tmh', 'cxh')}}, [st]))
         for k in [k for k in cache if k not in seen]:
             del cache[k]   # older than `days`: dropped
         # label rows -> shown names (one normaliser call); topic: the Runs list's one name
@@ -923,7 +948,7 @@ def get_usage(now=None, days=7, seconds=None):
                      'byRole': [dict(r, models=by_mod([s for s in steps if s.get('role') == r['k']]), types=grp('type', [s for s in steps if s.get('role') == r['k']])) for r in grp('role')],
                      'rates': step_rates(ended, wf),
                      'days': day_rows,
-                     'agentSteps': [{k: s.get(k) for k in ('tf', 'label', 'role', 'model', 'tool', 'tok', 'cost', 'in', 'out', 'cr', 'cw', 'cs', 'tm', 'act', 'min', 'hrs', 'at', 'cx')} for s in steps if s.get('type') == 'agent' and s.get('tf')]}
+                     'agentSteps': [{k: s.get(k) for k in ('tf', 'label', 'role', 'model', 'tool', 'tok', 'cost', 'in', 'out', 'cr', 'cw', 'cs', 'unp', 'unpM', 'tm', 'act', 'min', 'hrs', 'tmh', 'cxh', 'at', 'cx')} for s in steps if s.get('type') == 'agent' and s.get('tf')]}
         # transcripts last written before today -> usage.cold.json (rewritten about once a day)
         today0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
         hot, cold = {}, {}
@@ -1173,7 +1198,7 @@ _MOVED = {
     ),
     'bossy.lib.usage_context': (
         'CTX_CATS', 'CTX_FIX_GREP', 'WASTE_DAYS', 'WASTE_FIX', '_BOUNDED', '_CTX_DEF', '_CTX_P', '_FILED', '_FIX', '_PLAN', '_SHA_AT',
-        '_TOOL_RX', '_cx_day', '_mask', '_mix', '_obs', '_resolve_learned', '_waste_signals', 'add_context_call', 'add_context_flag_obs',
+        '_TOOL_RX', '_cx_hour', '_mask', '_mix', '_obs', '_resolve_learned', '_waste_signals', 'add_context_call', 'add_context_flag_obs',
         'add_context_norm_obs', 'add_context_result', 'add_context_tok', 'add_waste_signals', 'context_cell',
         'context_cmd_cat', 'context_flags', 'context_gradient', 'context_legend', 'context_param', 'context_path_cat', 'context_pend',
         'context_role_cells', 'context_steps', 'context_summary', 'context_tip', 'context_tok', 'context_waste',
