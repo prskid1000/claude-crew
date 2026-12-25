@@ -9,7 +9,7 @@ Lint TEST-REAL refuses a test using run / entry / git_kit / mysqld, a kit copy o
 (kit_template; every file hard-linked into each copy, its .py read-only: never write a kit file in place), never from git per test; kit_tests.py leases each xdist worker a test slot (_kit/test_slots.py): its template, kit copies and git_kit checkout live there across runs (sync_template, slot_git). Every fake answer keeps its contract (kitlib/tests/contracts.py: the same check runs on the real
 adapter in runner/test_contracts.py).
 Usage: python -X utf8 -m pytest (pytest.ini). Exit codes: pytest's (0 pass, 1 a test failed)."""
-import functools, hashlib, json, os, re, shutil, subprocess, sys
+import functools, hashlib, json, os, re, shutil, subprocess, sys, tempfile
 import os.path as osp
 
 import pytest
@@ -552,6 +552,7 @@ def kit_env(tmp_path, monkeypatch):
         monkeypatch.setattr(tr, '_ST', {'owner': None, 'me': None, 'statuses': None, 'init': False})
         monkeypatch.setattr(tr, '_MEMO', {})
         monkeypatch.setattr(tr, '_URLS', {})
+    monkeypatch.setattr(tempfile, 'tempdir', tempfile.tempdir)   # kitbag, first imported here, points it into this tmp_path: gone for the next test
     monkeypatch.setenv('KIT_ORG_DIR', str(tmp_path / 'org'))
     for v in ('CLAUDE_RUNTIME', 'KIT_AGENT', 'KIT_RUN', 'KIT_SESSION', 'KIT_TRACKER_TYPE', 'KIT_REPORT_TYPE', 'KIT_TRANSCRIPT'):
         monkeypatch.delenv(v, raising=False)
