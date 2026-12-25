@@ -10,8 +10,8 @@
 
 kitbag.py loads it and shares its own names (read, load, graph, lint, kit_path). --impact / --impact-diff run in kitbag_impact.py
 (re-exported here); the page template: kitbag_flow.html (PAGE_FILE).
-Sections: L24-95 rules · L97-181 parts · L183-355 control · L357-672 parse · L674-932 link · L934-1012 cycles · L1014-1151 pack ·
-  L1153-1174 page · L1175-1310 command
+Sections: L24-91 rules · L93-168 parts · L170-338 control · L340-598 parse · L600-856 link · L858-935 cycles · L937-1074 pack ·
+  L1076-1097 page · L1098-1233 command
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import hashlib, json, os, re, subprocess, sys, time
@@ -33,9 +33,7 @@ except (OSError, NameError):
 CODE = ('.py', '.js', '.sh')
 STR = re.compile(r"'(?:[^'\\\n]|\\.)*'|\"(?:[^\"\\\n]|\\.)*\"")
 JS_RX = re.compile(r"(?<=[(=!,:&|?])\s*/(?![/*])(?:\\.|\[(?:\\.|[^\]\\\n])*\]|(?!\$\{)[^/\\\[\n])+/")   # a regex literal: its { is no block
-PS_STR = re.compile(r"'(?:[^'\n]|'')*'|\"(?:[^\"`\n]|`.)*\"")   # the old shell's strings ('' escapes a quote, ` in "..."); lang 'ps1' is no longer mapped
-FN = {'ps1': re.compile(r'^\s*function\s+([\w-]+)'),
- 'js': re.compile(r'^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>)')}
+JS_FN = re.compile(r'^\s*(?:export\s+)?(?:async\s+)?(?:function\s+(\w+)|const\s+(\w+)\s*=\s*(?:async\s*)?(?:\([^)]*\)|\w+)\s*=>)')
 GIT_VERBS = set('add am apply bisect branch checkout cherry-pick clean clone commit config diff fetch for-each-ref init log ls-files '
     'ls-remote merge merge-base mv pull push rebase remote reset restore rev-list rev-parse revert rm show stash status '
     'switch tag update-index worktree'.split())
@@ -54,8 +52,8 @@ def tools_rx():
 TOOLS = tools_rx()
 PARSER_KEY += ':' + hashlib.sha1(TOOLS.pattern.encode()).hexdigest()[:8]   # a vocab edit re-parses too
 CMD = re.compile(r'\b([\w-]+\.(?:ps1|py|mjs))[\'"`]?[ \t]+([a-z_][\w-]*)(?:[ \t]+([a-z][\w-]*))?')
-ALIAS_CALL = re.compile(r'(?:\$KitCmd\.(\w+)|\$\{(\w+)\}|(?:&|python3? -X utf8)\s*\$(\w+))[\'"`]?[ \t]+([a-z_][\w-]*)(?:[ \t]+([a-z][\w-]*))?')
-STATE = re.compile(r"(?:Get-KitPath\s+['\"]?|kit_path\(\s*['\"]|\brp\(\s*['\"]|kitPath\(\s*['\"])([\w-]+)")
+ALIAS_CALL = re.compile(r'(?:\$\{(\w+)\}|(?:&|python3? -X utf8)\s*\$(\w+))[\'"`]?[ \t]+([a-z_][\w-]*)(?:[ \t]+([a-z][\w-]*))?')
+STATE = re.compile(r"(?:kit_path\(\s*['\"]|\brp\(\s*['\"]|kitPath\(\s*['\"])([\w-]+)")
 JSONF = re.compile(r'(?<![\w/.-])((?:[\w-]+\.)?(?:run|results|launch|contracts|report|tracking|board|seed|decisions?|leases?|state|'
     r'checks|verdicts?|plan|history|outbox|deploys?|signals|learning)\.jsonl?)\b')
 WRITE = re.compile(r'Set-Content|Out-File|Add-Content|WriteAll|AppendAll|Export-|New-Item|Move-Item|Copy-Item|Remove-Item|-Create\b|'
@@ -73,8 +71,7 @@ DOC_CF = [('parallel', r'\bin parallel\b|\bparallel\(|\bpools?\b|\blanes?\b'),
   ('human', r"(?:person|owner|tester|human|lead)\s+(?:says|answers|approves|tests|asks|decides)|\bby hand\b|a person's (?:word|yes)")]
 CODE_CF = [(k, re.compile(x)) for k, x in CODE_CF]
 DOC_CF = [(k, re.compile(x, re.I)) for k, x in DOC_CF]
-LOOP_HEAD = {'ps1': re.compile(r'\b(foreach|for|while|until)\s*\(|\bdo\s*\{|\bForEach-Object\b|(?<![\w-])%\s*\{'),
-   'js': re.compile(r'\b(for|while)\s*\(|\bdo\s*\{|\.forEach\('),
+LOOP_HEAD = {'js': re.compile(r'\b(for|while)\s*\(|\bdo\s*\{|\.forEach\('),
    'py': re.compile(r'^\s*(for|while)\b(.*):\s*(?:#.*)?$', re.M), 'sh': re.compile(r'\b(for|while|until)\b\s')}
 LIMIT = r'(?:max|Max|MAX|cap\b|len\(|limit|Limit|round|Round|tries|Tries|TRIES|attempt|Attempt|timeout|Timeout|deadline|Deadline|budget|Budget|' \
   r'end|End|until|Until|Get-Date|Date\.now|time\.time|monotonic|elapsed|Elapsed|count|Count|length|Length|\$i\b|\bi\b|\bn\b|\d)'
@@ -91,7 +88,6 @@ TERMINAL = {'PASS', 'closed', 'merged', 'MERGED', 'promoted', 'in test', 'LIVE',
 OUT_RX = re.compile(r'(?<![\w-])(' + '|'.join(re.escape(o) for o in sorted(OUTCOMES, key=len, reverse=True)) + r')(?![\w-])')
 DSUBJ = {'mode', 'trigger', 'status', 'verdict', 'class', 'mclass', 'result', 'outcome', 'kind', 'state', 'level', 'severity', 'defect',
   'cause', 'trtype', '__trtype', 'reports', 'rtype', 'flag', 'decision', 'answer', 'review', 'learn'}
-SUBVAR = ('Action', 'Sub', '__v', 'Verb', 'Op')
 FLOW = {'calls', 'runs', 'impl', 'next', 'spawns', 'loads', 'routes', 'branch', 'loop', 'writes', 'reads', 'triggers', 'has'}
 
 # ---- parts: the part model, text helpers
@@ -135,20 +131,14 @@ def strip_code(text, lg, keep_tpl=False, keep_str=False):
             if out[j] != '\n':
                 out[j] = ' '
 
-    def close(q, a, esc):
+    def close(q, a):
         j = a
         while j < n and text[j] != q and not (text[j] == '\n' and lg in ('js', 'py')):
-            j += 2 if text[j] == esc else 1
+            j += 2 if text[j] == '\\' else 1
         return j + 1
     while i < n:
         c, two = text[i], text[i:i + 2]
-        if lg == 'ps1' and two == '<#':
-            j = text.find('#>', i)
-            j = n if j < 0 else j + 2
-        elif lg == 'ps1' and two in ("@'", '@"') and text[i + 2:i + 3] in ('\n', '\r'):
-            j = text.find('\n' + two[1] + '@', i)
-            j = n if j < 0 else j + 3
-        elif (lg in ('ps1', 'py', 'sh') and c == '#') or (lg == 'js' and two == '//'):
+        if (lg in ('py', 'sh') and c == '#') or (lg == 'js' and two == '//'):
             j = text.find('\n', i)
             j = n if j < 0 else j
         elif lg == 'js' and two == '/*':
@@ -168,14 +158,11 @@ def strip_code(text, lg, keep_tpl=False, keep_str=False):
                 i = j
                 continue
         elif c in ('"', "'"):
-            j = close(c, i + 1, '`' if lg == 'ps1' else '\\')
-            if lg == 'ps1' and c == "'":
-                while j < n and text[j] == "'":   # '' is an escaped quote
-                    j = close("'", j + 1, '\0')
+            j = close(c, i + 1)
         else:
             i += 1
             continue
-        if not (keep_str and (text[i] in '"\'`' or text[i:i + 2] in ('@"', "@'"))):
+        if not (keep_str and text[i] in '"\'`'):
             blank(i, j)
         i = max(j, i + 1)
     return ''.join(out)
@@ -227,7 +214,7 @@ def code_control(p, src, raw, live, ln, lg, fname='', lns=None):
         if not bound and re.search(r'\.pop\(|\.shift\(|Dequeue|\+\+|\+=\s*1\b', raw[m.end():m.end() + 600]):
             bound = 'drain / counter'
         loops.append((kw, bound, at(m.start()), raw[m.start():m.start() + 160]))
-    if fname and lg in ('ps1', 'py', 'js') and re.search(r'(?<![\w-])' + re.escape(fname) + r'\s*[\s(]', live.split('\n', 1)[-1]):
+    if fname and re.search(r'(?<![\w-])' + re.escape(fname) + r'\s*[\s(]', live.split('\n', 1)[-1]):
         loops.append(('recursion', 'structural', ln, fname))
     for m in CRON.finditer(raw):
         mm = re.match(r'\*/(\d+)', m.group(1))
@@ -288,10 +275,9 @@ def scan(p, src, text, ln, code, aliases, mask=None):
         for m in CMD.finditer(t):
             p.ref('cmd', src, m.group(1), m.group(2), m.group(3) or '', *at(m))
         for m in ALIAS_CALL.finditer(t):
-            key = m.group(1) or m.group(2) or m.group(3)
-            b = aliases.get(key) or ('kc:' + key if m.group(1) else None)
+            b = aliases.get(m.group(1) or m.group(2))
             if b:
-                p.ref('cmd', src, b, m.group(4), m.group(5) or '', *at(m))
+                p.ref('cmd', src, b, m.group(3), m.group(4) or '', *at(m))
         for rx in EXT:
             for m in rx.finditer(t):
                 if m.group(1) in GIT_VERBS and not at(m)[1]:
@@ -302,8 +288,8 @@ def scan(p, src, text, ln, code, aliases, mask=None):
             tool = m.group(1) or m.group(3) or m.group(5) or m.group(7)
             verb = m.group(2) or (m.group(4) if code else '') or m.group(6) or ''
             p.ref('edge', src, '@ext/' + (tool + ' ' + verb).strip(), 'calls', f'{base}:{at(m)[0]}', '')
-        for m in re.finditer(r'[\'"`]([a-zA-Z]\w*(?:\.[\w<>-]+)+)[\'"`]|Get-KitSetting\s+[\'"]?([\w.]+)', t if code else '`' + t + '`'):
-            p.ref('cfg', src, m.group(1) or m.group(2), at(m)[0])
+        for m in re.finditer(r'[\'"`]([a-zA-Z]\w*(?:\.[\w<>-]+)+)[\'"`]', t if code else '`' + t + '`'):
+            p.ref('cfg', src, m.group(1), at(m)[0])
     for m in STATE.finditer(text):
         p.ref('state', src, m.group(1), 'w' if WRITE.search(text[m.start():m.start() + 240]) else 'r', ln + text.count('\n', 0, m.start()))
     for m in JSONF.finditer(text):
@@ -334,16 +320,13 @@ def spans_of(lines, lg):
                     j += 1
                 out.append((i, j - 1, m.group(2)))
         return out
-    rx = FN.get(lg)
-    for i, l in enumerate(lines if rx else []):
-        m = rx.match(l)
+    for i, l in enumerate(lines if lg == 'js' else []):
+        m = JS_FN.match(l)
         if not m:
             continue
         depth, seen, j = 0, False, i
         while j < len(lines):
-            s = (PS_STR if lg == 'ps1' else STR).sub('""', lines[j])
-            s = s.split('#')[0] if lg == 'ps1' else JS_RX.sub('', s)
-            for ch in s:
+            for ch in JS_RX.sub('', STR.sub('""', lines[j])):
                 if ch == '{':
                     depth, seen = depth + 1, True
                 elif ch == '}':
@@ -368,7 +351,7 @@ def parse_code(p, f, text):
     sp = spans_of(lines, lg)
     own = [None] * len(lines)
     for a, b, name in sorted(sp, key=lambda x: x[1] - x[0], reverse=True):
-        pid = p.part(f'{f}#{name}', name + ('()' if lg != 'ps1' else ''), 'fn', a + 1, lines[a].strip(), b + 1)
+        pid = p.part(f'{f}#{name}', name + '()', 'fn', a + 1, lines[a].strip(), b + 1)
         for i in range(a, b + 1):
             own[i] = pid
     aliases = {}
@@ -378,27 +361,19 @@ def parse_code(p, f, text):
     # commands: dispatch lines (verb -> function) + its sub-verbs
     impl = {}
     for i, l in enumerate(lines):
-        m = re.search(r"^\s*'([\w-]+)'\s*\{\s*(?:try\s*\{\s*)?Invoke-KitVerb\s+([\w-]+)|__verb -eq '([\w-]+)'\)\s*\{\s*Invoke-KitVerb\s+([\w-]+)|"
-           r"\bcmd\s*==\s*'([\w-]+)'\s*:|'([\w-]+)':\s*lambda[^:]*:\s*(\w+)\(", l)
+        m = re.search(r"\bcmd\s*==\s*'([\w-]+)'\s*:|'([\w-]+)':\s*lambda[^:]*:\s*(\w+)\(", l)
         if m:
-            verb = m.group(1) or m.group(3) or m.group(5) or m.group(6)
-            fn = m.group(2) or m.group(4) or m.group(7)
+            verb, fn = m.group(1) or m.group(2), m.group(3)
             if not fn and i + 1 < len(lines):
                 fn = next((x for x in re.findall(r'(\w+)\(', lines[i + 1]) if x not in ('exit', 'print', 'len', 'str', 'int')), None)
-            pre = (own[i].split('#')[-1].replace('_main', '').replace('cmd_', '') + ' ') if m.group(6) and own[i] else ''
+            pre = (own[i].split('#')[-1].replace('_main', '').replace('cmd_', '') + ' ') if m.group(2) and own[i] else ''
             cid = p.part(f'{f}#>{pre}{verb}', f'{base} {pre}{verb}', 'cmd', i + 1, l.strip())
             if fn:
                 p.ref('impl', cid, fn, i + 1)
                 impl[fn] = (cid, f'{base} {pre}{verb}')
-        m = re.search(r"\$_\s+-in\s+((?:'[\w-]+'\s*,?\s*)+)\}\s*\{\s*Invoke-KitVerb\s+([\w-]+)|choices=\[([^\]]+)\]", l)
-        for v in re.findall(r"'([\w-]+)'", (m.group(1) or m.group(3)) if m else ''):
-            cid = p.part(f'{f}#>{v}', f'{base} {v}', 'cmd', i + 1, l.strip())
-            if m.group(2):
-                p.ref('impl', cid, m.group(2), i + 1)
-                impl.setdefault(m.group(2), (f, base))
-        m = re.search(r'Invoke-KitVerb\s+([\w-]+)\s+@\(\$\w*[aA]rgs\)', l)   # args passed on (envy: $__envyArgs): the function's verbs are the script's
-        if m:
-            impl[m.group(1)] = (f, base)
+        m = re.search(r"choices=\[([^\]]+)\]", l)
+        for v in re.findall(r"'([\w-]+)'", m.group(1) if m else ''):
+            p.part(f'{f}#>{v}', f'{base} {v}', 'cmd', i + 1, l.strip())
         m = re.search(r"\bVERBS\['([\w-]+)'\]\s*=\s*([a-z_]\w*)", l) if lg == 'py' else None   # a plugin's register(): dt.VERBS['v'] = fn
         if m:
             cid = p.part(f'{f}#>{m.group(1)}', f'{base} {m.group(1)}', 'cmd', i + 1, l.strip())
@@ -426,45 +401,6 @@ def parse_code(p, f, text):
             tup = '\n'.join(lines[i:i + 6])
             for v in re.findall(r"'([\w-]+)'", tup[tup.index('in', tup.index('for')):tup.index(')')]):
                 p.part(f'{f}#>{v}', f'{base} {v}', 'cmd', i + 1, l.strip())
-    # parse switch dispatch cases in shell/script dispatchers (for legacy graph extraction)
-    for i, l in enumerate(lines):
-        if lg != 'ps1' or not re.match(r'\s*switch\s*\(\s*\$__verb\s*\)\s*\{', l):
-            continue
-        cases = []
-        for j in range(i + 1, len(lines)):
-            mm = re.match(r"^(\s*)(?:'([\w-]+)'|\{\s*\$_\s+-in\s+((?:'[\w-]+'\s*,?\s*)+)\})\s*\{", lines[j])
-            if mm and (not cases or len(mm.group(1)) == cases[0][1]):
-                cases.append((j, len(mm.group(1)), [mm.group(2)] if mm.group(2) else re.findall(r"'([\w-]+)'", mm.group(3))))
-            elif re.match(r'\s*default\s*\{', lines[j]) and (not cases or len(lines[j]) - len(lines[j].lstrip()) == cases[0][1]) or len(lines[j]) - len(lines[j].lstrip()) <= len(l) - len(l.lstrip()) and lines[j].strip() == '}':
-                cases.append((j, -1, []))
-                break
-        for (j, _, vs), (nxt, _, _) in zip(cases, cases[1:]):
-            fn = re.search(r'Invoke-KitVerb\s+(Invoke-[\w-]+)', '\n'.join(live[j:nxt]))
-            for v in vs:
-                if v.startswith('-') or v == 'help':
-                    continue
-                cid = p.part(f'{f}#>{v}', f'{base} {v}', 'cmd', j + 1, lines[j].strip())
-                if fn:
-                    p.ref('impl', cid, fn.group(1), j + 1)
-                    impl.setdefault(fn.group(1), (cid, f'{base} {v}'))
-    for a, b, name in sp:
-        if name not in impl:
-            continue
-        cid, label = impl[name]
-        vs = re.search(r"ValidateSet\(([^)]*)\)\]\s*\[string\]\s*\$(?:%s)\b" % '|'.join(SUBVAR), '\n'.join(lines[a:a + 6]))
-        for sv in re.findall(r"'([\w-]+)'", vs.group(1) if vs else ''):
-            sid = p.part(f'{f}#>{label.split(" ", 1)[-1] if label != base else ""} {sv}'.replace('> ', '>'), f'{label} {sv}', 'cmd', a + 1, lines[a].strip()[:200])
-            p.ref('edge', sid, f'{f}#{name}', 'impl', f'{base}:{a + 1}', '')
-            if cid != f:
-                p.ref('edge', cid, sid, 'next', 'sub-verb', '')
-        for i in range(a, b + 1):
-            m = re.search(r"\$(?:%s)\s+-(?:c?eq|in)\s+'([\w-]+)'(?:\s*,\s*'([\w-]+)')*|^\s*'([\w-]+)'\s*(?:,\s*'[\w-]+'\s*)*\{" % '|'.join(SUBVAR), lines[i])
-            if m and (m.group(1) or (m.group(3) and any(re.search(r'switch\s*\(\s*\$(?:%s)\s*\)' % '|'.join(SUBVAR), lines[j]) for j in range(max(a, i - 400), i)))):
-                sv = m.group(1) or m.group(3)
-                sid = p.part(f'{f}#>{label.split(" ", 1)[-1] if label != base else ""} {sv}'.replace('> ', '>'), f'{label} {sv}', 'cmd', i + 1, lines[i].strip())
-                p.ref('edge', sid, f'{f}#{name}', 'impl', f'{base}:{i + 1}', '')
-                if cid != f:
-                    p.ref('edge', cid, sid, 'next', 'sub-verb', '')
     # decisions: comparisons, switches (outcome per case), enums
     ekeys = set(re.findall(r"(\w+):\s*\{\s*type:\s*'string',\s*enum:", text))
     for i, l in enumerate(lines):
@@ -473,20 +409,10 @@ def parse_code(p, f, text):
             if live[i][m.start():m.start() + 1] in (' ', ''):
                 continue   # inside a comment or a string
             subj, val = m.group(1).lstrip('$').split('.')[-1].strip('[]'), m.group(2)
-            if subj in SUBVAR + ('__verb', 'cmd') or not re.match(r'^[\w \[\]-]{1,24}$', val) or not (
+            if subj in ('Action', 'Sub', '__v', 'Verb', 'Op', '__verb', 'cmd') or not re.match(r'^[\w \[\]-]{1,24}$', val) or not (
               subj in ekeys or re.match(r'^[A-Z][A-Z_ ]+$', val) or subj.lower() in DSUBJ):
                 continue
             decision(p, f, src, subj, val, lines, i, base)
-        m = re.match(r'\s*switch\s*(?:-\w+\s*)*\(\s*\$([\w.]+)\s*\)', live[i])
-        if m and m.group(1).split('.')[-1] not in SUBVAR + ('__verb',):
-            ind = None
-            for j in range(i + 1, min(len(lines), i + 200)):
-                mm = re.match(r"^(\s*)'([^']+)'\s*\{", lines[j])
-                if mm and (ind is None or len(mm.group(1)) == ind) and re.match(r'^[\w -]{1,24}$', mm.group(2)):
-                    ind = len(mm.group(1))
-                    decision(p, f, own[i] or f, m.group(1).split('.')[-1], mm.group(2), lines, j, base)
-                elif ind is not None and lines[j].strip() == '}' and len(lines[j]) - len(lines[j].lstrip()) < ind:
-                    break
     for m in re.finditer(r"(\w+):\s*\{\s*type:\s*'string',\s*enum:\s*\[([^\]]+)\]", text):
         did = f'{f}#?{m.group(1)}'
         p.part(did, m.group(1) + ' ?', 'decision', text.count('\n', 0, m.start()) + 1, m.group(0))
@@ -543,7 +469,7 @@ def parse_code(p, f, text):
     for src, bl in blocks.items():
         t = '\n'.join(l for _, l in bl)
         scan(p, src, t, bl[0][0], True, aliases, '\n'.join(tlive[n - 1] for n, _ in bl))
-        p.ref('fn', src, sorted(set(re.findall(r'([A-Za-z_][\w-]*)\s*\(' if lg != 'ps1' else r'(?<![\w$.-])([A-Za-z_][\w-]*)', t))), bl[0][0])
+        p.ref('fn', src, sorted(set(re.findall(r'([A-Za-z_][\w-]*)\s*\(', t))), bl[0][0])
         if src != f:
             code_control(p, src, t, '\n'.join(live[n - 1] for n, _ in bl), bl[0][0], lg, src.split('#')[-1] if '#' in src else '', [n for n, _ in bl])
 
@@ -663,7 +589,7 @@ def parse(f, text):
         ev = {'pre-commit': 'git commit', 'pre-push': 'git push', 'post-merge': 'git pull / merge'}.get(osp.basename(f), 'git hook')
         eid = p.part(f'{f}#{ev}', ev, 'event', 1, f'git runs {f} (core.hooksPath)')
         scan(p, eid, text, 1, True, {})
-    elif lg in ('ps1', 'py', 'js', 'sh'):
+    elif lg in ('py', 'js', 'sh'):
         parse_code(p, f, text)
     elif lg == 'md':
         parse_md(p, f, text)
@@ -772,7 +698,6 @@ def link(k, parsed, problems):
             cmds[parts[0]][parts[1] if len(parts) > 1 else ''] = i
         elif n[2] in ('step', 'row'):
             steps[n[3]].setdefault(i.split('#', 1)[1].split('/')[-1], i)
-    kc = {}   # $KitConf script-path variables: none since the Python port (branch_target keeps its kc: lookups)
     skills = {s: f'skills/{s}/SKILL.md' for s in k.skills}
     agents = dict(k.agents)
     wfs = {'/' + w: f'{p}#/{w}' for w, p in k.workflows.items()}
@@ -791,7 +716,6 @@ def link(k, parsed, problems):
         return (same or (c if len(c) == 1 else []) or [None])[0]
 
     def resolve_cmd(base, verb, sub):
-        base = kc.get(base[3:], base) if base.startswith('kc:') else base
         if base not in cmds:
             return None, None
         if verb in ('-File', 'File'):
@@ -860,10 +784,10 @@ def link(k, parsed, problems):
                 elif sk in skills:
                     unres[f'{sk} step {sid}'].add(f'{f}:{r[4]}')
             elif kind == 'branch':
-                tgt = branch_target(r[3], f, cmds, kc, N)
+                tgt = branch_target(r[3], f, cmds, N)
                 edge(src, tgt or '@outcome/' + r[2], 'branch', f'= {r[2]}')
             elif kind == 'arrow':
-                tgt = branch_target(r[3], f, cmds, kc, N, steps.get(f, {}), skills, wfs)
+                tgt = branch_target(r[3], f, cmds, N, steps.get(f, {}), skills, wfs)
                 if tgt:
                     s2 = src
                     if r[5] >= 2:
@@ -877,7 +801,7 @@ def link(k, parsed, problems):
                 if len(hit) == 1 and hit[0] != f:
                     edge(src, hit[0], 'reads', f'{osp.basename(f)}:{r[3]} names {r[2]}')
     # handled = any branch, case, map key or row in the kit names it (code: outside comments)
-    alltext = '\n'.join(strip_code(k.texts.get(f, ''), lang(f), keep_str=True) if lang(f) in ('ps1', 'py', 'js') else k.texts.get(f, '')
+    alltext = '\n'.join(strip_code(k.texts.get(f, ''), lang(f), keep_str=True) if lang(f) in ('py', 'js') else k.texts.get(f, '')
          for f in k.files)
 
     def handled(v):
@@ -982,7 +906,7 @@ def hop(out, A, B, depth=8):
         fr = nx
     return None
 
-def branch_target(text, f, cmds, kc, N, steps=None, skills=None, wfs=None):
+def branch_target(text, f, cmds, N, steps=None, skills=None, wfs=None):
     """Resolve branch edge target nodes from workflow/doc step label references."""
     for m in re.finditer(r"label:\s*[`']([\w-]+)", text):
         t = f'{f}#call:{m.group(1).rstrip("-:")}'
@@ -994,9 +918,8 @@ def branch_target(text, f, cmds, kc, N, steps=None, skills=None, wfs=None):
         if t:
             return t
     for m in ALIAS_CALL.finditer(text):
-        base = kc.get(m.group(1) or '', '') or {'ORCH': 'bossy.py', 'DEV': 'crafty.py', 'DT': 'devtools.py'}.get(m.group(2) or m.group(3) or '', '')
-        c = cmds.get(base, {})
-        t = c.get(f'{m.group(4)} {m.group(5) or ""}'.strip()) or c.get(m.group(4))
+        c = cmds.get({'ORCH': 'bossy.py', 'DEV': 'crafty.py', 'DT': 'devtools.py'}.get(m.group(1) or m.group(2), ''), {})
+        t = c.get(f'{m.group(3)} {m.group(4) or ""}'.strip()) or c.get(m.group(3))
         if t:
             return t
     for m in re.finditer(r'(?<![\w#-])([A-Z]{1,3}\d{1,2}[a-z]?)(?![\w-])', text):
@@ -1293,11 +1216,11 @@ COMMANDS = {'flow': cmd_flow}
 
 _MOVED = {   # moved to kitbag_impact.py
     'impact': (
-        'AREA_RX', 'DEF_LINE', 'DOC_NAME', 'LOOKUP', 'NO_RECEIPT', 'PATH_LIT', 'POINTER', '_AREA_TEXTS', '_RENAMES', 'area_of',
+        'AREA_RX', 'DEF_LINE', 'DOC_NAME', 'NO_RECEIPT', 'PATH_LIT', 'POINTER', '_AREA_TEXTS', '_RENAMES', 'area_of',
         'area_path', 'area_texts', 'blobs', 'cmd_impact', 'cmd_impact_diff', 'def_dumps', 'diff_renames', 'diff_u0', 'file_rx',
         'fns_at', 'fns_of', 'hunk_lines', 'hunks', 'impact', 'impact_seeds', 'inbound', 'innermost', 'is_doc', 'json_keys',
-        'key_areas', 'lookup_twin', 'merge_base', 'named_areas', 'part_hit', 'pick_areas', 'pointer_bare', 'pointer_edit',
-        'pointer_lines', 'print_impact', 'ps_snake', 'receipt_file', 'rename_lines', 'renamed_from', 'write_receipt'
+        'key_areas', 'merge_base', 'named_areas', 'part_hit', 'pick_areas', 'pointer_bare', 'pointer_edit',
+        'pointer_lines', 'print_impact', 'receipt_file', 'rename_lines', 'renamed_from', 'write_receipt'
     ),
 }
 
