@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1126 track · L1129-1173 rebuild · L1176-1190 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1127 track · L1130-1174 rebuild · L1177-1191 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -422,10 +422,10 @@ class _Track:
     def tracked_lower():
         return {str(k).lower(): v for k, v in jsonio.read_tracking()['tasks'].items()}
 
-    def clear_stale_hold(self, o):
-        """Drop a deferred-items hold once each item is done: its task tracked done, or a wave not in holdSkip lists it done."""
+    def clear_stale_hold(self, o, al=None):
+        """Drop a deferred-items hold once each item is done: its task tracked done, or a wave not in holdSkip lists it done. al: tracked_lower() of a caller with many holds."""
         hp = str(o.get('holdPromotion') or '')
-        al = self.tracked_lower()
+        al = self.tracked_lower() if al is None else al
         keys = self.hold_keys(o, al)
         if not keys:
             return ''
@@ -675,8 +675,9 @@ class _Track:
             sl = self.share_area_mrs()
             if not quiet:
                 self.say(*sl)
-            for sh in [t for t in jsonio.read_tracking()['tasks'].values() if t.get('done') and t.get('holdPromotion')]:
-                rl = self.clear_stale_hold(sh)
+            al = self.tracked_lower()   # read once: one read per held task was 21 s of each run
+            for sh in [t for t in al.values() if t.get('done') and t.get('holdPromotion')]:
+                rl = self.clear_stale_hold(sh, al)
                 if rl and not quiet:
                     self.say(rl)
         ft = util.norm_task(f['task']) if f['task'] else ''

@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L25-100 records · L103-185 found · L188-358 ask · L361-506 derived · L509-662 answer"""
+Sections: L25-100 records · L103-187 found · L190-360 ask · L363-508 derived · L511-664 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -107,8 +107,10 @@ def _cut(b, recs):
         return False
     if b.get('handoffBrief'):
         return b.get('session') in recs.handed and util.holder_alive(b) is False
+    if not b.get('crashed') or b.get('status') != 'left' or b.get('paused') or b.get('stopped'):   # before its checkpoint is read: each join asks this of every row
+        return False
     ck = wu.state(b)
-    return bool(b.get('crashed')) and b.get('status') == 'left' and not (b.get('paused') or b.get('stopped')) and not _over(ck, b.get('joined')) and bool(ck or b.get('type') not in NO_ASK_TYPES)
+    return not _over(ck, b.get('joined')) and bool(ck or b.get('type') not in NO_ASK_TYPES)
 
 
 def _cut_at(r):

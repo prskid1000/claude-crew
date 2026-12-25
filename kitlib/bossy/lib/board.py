@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-548 helpers · L551-787 check · L790-867 verbs · L870-981 handoffs"""
+Sections: L18-552 helpers · L555-791 check · L794-871 verbs · L874-986 handoffs"""
 import datetime, glob, json, os, re, sys, time, uuid
 import os.path as osp
 from typing import Literal
@@ -35,7 +35,7 @@ def rows():
 
 def active(stale=None):
     stale = util.fparam('idle.beatMinutes') if stale is None else stale
-    return [e for e in rows() if e.get('status') != 'left' and _age(e) < stale]
+    return [e for e in util.read_json_files(board_dir(), '*.json', (stale + 1) / 60) if e.get('status') != 'left' and _age(e) < stale]   # a beat writes its file: an older file is not opened
 
 
 def send_to(agent, transcript='', rows_=None):
@@ -246,7 +246,11 @@ def _heirs(me):
 
 def _join(a, d, stale):
     with locks.locked(osp.join(d, 'join')):   # one join at a time picks its id: parallel spawns of one run saw no peer, all took kitty-78 (learny-5)
-        return _join_locked(a, d, stale)
+        status.sweep_memo()   # its checks read the whole board about nine times: a file is parsed again only when it changed
+        try:
+            return _join_locked(a, d, stale)
+        finally:
+            status.end_sweep_memo()
 
 
 def _join_locked(a, d, stale):
@@ -895,16 +899,17 @@ def worktree_heir(ho, row):
 def handoffs(hours=48, except_='', close=False):
     """Collect open handoffs and close completed ones (`continuedBy: 'closed: <why>'`)."""
     rows, tr = read_json_files(paths.kit_path('board')), None
-    n = util.now()
+    n, joined = util.now(), None
     out = []
     for ho in rows:
         bt = parse_at(ho.get('beat'))
         if not ho.get('handoffBrief') or ho.get('continuedBy') or not bt or (n - bt).total_seconds() / 3600 >= hours:
             continue
-        succ = [r for r in rows if (((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or not ho.get('run') or ho.get('agent') == ho.get('type')))   # no run: its id rejoining under a run continues it
-                                     or (r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r) or worktree_heir(ho, r))
-                                    and r.get('session') != except_ and r.get('session') != ho.get('session') and r.get('joined') and parse_at(r['joined']) and parse_at(r['joined']) > bt)]
-        if succ:
+        if joined is None:
+            joined = [(t, r) for r in rows if (t := parse_at(r.get('joined')))]
+        if any(t > bt and r.get('session') not in (except_, ho.get('session'))
+               and ((r.get('agent') == ho.get('agent') and (str(r.get('run')) == str(ho.get('run')) or not ho.get('run') or ho.get('agent') == ho.get('type')))   # no run: its id rejoining under a run continues it
+                    or (r.get('agent') != ho.get('agent') and run_lineage(ho, r) and str(r.get('run')) != str(ho.get('run'))) or area_heir(ho, r) or worktree_heir(ho, r)) for t, r in joined):
             continue
         if tr is None:
             tr = jsonio.read_tracking() or {}

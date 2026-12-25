@@ -4,7 +4,7 @@ the modules of its own hook point. Append-only table: each porter adds its own t
 A broken hook never takes the verb down: its error goes to stderr as 'hook <target>: <error>' (as a broken adapter did).
 Usage: from bossy.lib import hooks; for x in hooks.run('supervise_flags', auto_fix=True, pending=pd): ...
 Exit codes: none (library).
-Sections: L10-94 table · L97-137 run"""
+Sections: L10-94 table · L97-139 run"""
 import contextlib, importlib, sys
 
 # ---- table: point (ps1 prefix) -> targets in call order (ps1: Get-Command order = function name order)
@@ -95,17 +95,20 @@ HOOKS = {
 
 
 # ---- run: call each target; flatten what it returns (None = nothing, a list / generator = its items)
+def _broken(t, e):
+    with contextlib.suppress(OSError, ValueError):   # the server's sweep child: its stderr pipe dies with a restarted server (Errno 22)
+        print(f'hook {t}: {type(e).__name__}: {e}', file=sys.stderr)
+
+
 def targets(point):
-    """The callables of a point that import today (a module not ported yet is skipped silently)."""
+    """The callables of a point; one that does not load is named on stderr, the others still run."""
     out = []
     for t in HOOKS.get(point, []):
         mod, _, name = t.partition(':')
         try:
-            fn = getattr(importlib.import_module(mod), name, None)
-        except ImportError:
-            fn = None
-        if fn:
-            out.append((t, fn))
+            out.append((t, getattr(importlib.import_module(mod), name)))
+        except Exception as e:   # noqa: BLE001 (a syntax error in one module too)
+            _broken(t, e)
     return out
 
 
@@ -122,8 +125,7 @@ def run(point, sweep=None, **kw):
             a = kw if any(p.kind == p.VAR_KEYWORD for p in ps.values()) else {k: v for k, v in kw.items() if k in ps}
             r = fn(**a)
         except Exception as e:   # a broken hook must not take every verb down
-            with contextlib.suppress(OSError, ValueError):   # the server's sweep child: its stderr pipe dies with a restarted server (Errno 22)
-                print(f'hook {t}: {type(e).__name__}: {e}', file=sys.stderr)
+            _broken(t, e)
             continue
         if r is None:
             continue
