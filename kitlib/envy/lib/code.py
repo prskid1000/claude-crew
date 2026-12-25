@@ -1,12 +1,12 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-19 base · L22-65 helpers · L68-111 code · L114-116 migrations · L119-447 migration tool · L450-718 shared builds"""
+Sections: L14-19 base · L22-44 helpers · L47-90 code · L93-95 migrations · L98-428 migration tool · L431-699 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
 from _kit import adapters, config as kc, host, params, paths, proc
 from _kit.config import to_list as _arr
-from crafty.lib import process_gates
+from crafty.lib import process_gates, wt_pool
 from crafty.lib.container_tests import add_tool_flags
 from envy.lib import config, kitlib, state
 
@@ -28,16 +28,6 @@ def _lines(t):
     return [x for x in re.split(r'\r?\n', t or '') if x != '']
 
 
-def _sb(name):
-    """Return (creating if unset) a shared module dict attribute on envy.lib.shared_builds."""
-    m = importlib.import_module('envy.lib.shared_builds')
-    d = getattr(m, name, None)
-    if d is None:
-        d = {}
-        setattr(m, name, d)
-    return d
-
-
 def _shell_tail(n):
     return ' | '.join(_arr(getattr(db, 'SHELL_OUT', None))[-n:])
 
@@ -52,17 +42,6 @@ def _gate(d, cmd, on_line=None):
         if on_line:
             on_line(ln.rstrip('\r\n'))
     return p.wait()
-
-
-def _rebased_copy(d, sha, mr_sha):
-    """Return True if every non-merge commit unique to sha has a matching subject commit on mr_sha."""
-    norm = lambda s: re.sub(r'(\s+[^\w\s(\[][^\s]*)+$', '', s).strip()
-    r = _git(d, 'log', '--no-merges', '--format=%s', f'{mr_sha}..{sha}', timeout=60)   # param-ok: hang bound
-    mine = [norm(x) for x in _lines(r.out)]
-    if r.code or not mine:
-        return False
-    theirs = [norm(x) for x in _lines(_git(d, 'log', '--no-merges', '--format=%s', f'{sha}..{mr_sha}', timeout=60).out)]   # param-ok: hang bound
-    return not [x for x in mine if x not in theirs]
 
 
 # ---- code: worktrees, layers, builds
@@ -247,7 +226,7 @@ def get_mig_touched(e, rn, base, head):
     every table the changed migration files name."""
     r = config.env_repos(e)[rn]
     dbc = config.get_env_cfg(e).get('db') or {}
-    files, via = [], []
+    files, via, failed = [], [], []
     s = next((x for x in config.env_services(e) if x.get('repo') and config.repo_of(e, x) == rn), None)
     d = config.svc_dir(e, s) if s else r['wt']
     sets = [x for x in resolve_mig_sets(e) if not x.get('repo') or x['repo'] == rn] if not dbc.get('migrateSql') and get_mig_tool(e) != 'none' else []
@@ -269,11 +248,13 @@ def get_mig_touched(e, rn, base, head):
                 err = mig_verb(ms['tool'], 'pendingSql', {'e': e, 'set': ms, 'out': f})
             except Exception as ex:
                 err = str(ex)
-            if not err and osp.exists(f) and osp.getsize(f):
+            if err:
+                failed.append(f"{ms['name']}: {str(err).splitlines()[0]}")
+            elif osp.exists(f) and osp.getsize(f):
                 files.append(f)
                 via.append(f"{ms['tool']} update-sql{' (' + ms['name'] + ')' if ms['name'] != 'default' else ''}")
-    if not files:
-        set_dirs = []
+    if not files or failed:   # a set that could not say: its changed files name the tables
+        set_dirs, n0 = [], len(files)
         for x in [x for x in sets if x.get('dir') and r['wt']]:
             try:
                 rel = osp.relpath(x['dir'], r['wt']).replace('\\', '/').rstrip('/') + '/'
@@ -287,7 +268,7 @@ def get_mig_touched(e, rn, base, head):
                 p = osp.join(r['wt'], f0)
                 if osp.exists(p):
                     files.append(p)
-        via = [f'{len(files)} migration file(s)']
+        via += [f'{len(files) - n0} migration file(s)'] + [f'failed set {x}' for x in failed]
     if not files:
         return {'items': [], 'unknown': True, 'via': 'nothing found'}
     j = db_presets.db_fb(e, 'touched', ['--files', ','.join(files)])
@@ -371,7 +352,7 @@ def get_merged_why(d, branch, sha, target, tref, no_host=False):
             return True
         if _git(d, 'cat-file', '-e', f'{ms}^{{commit}}', timeout=60).code:   # param-ok: hang bound
             _git(d, 'fetch', '-q', 'origin', ms)
-        return _git(d, 'merge-base', '--is-ancestor', sha, ms).code == 0 or _rebased_copy(d, sha, ms)
+        return _git(d, 'merge-base', '--is-ancestor', sha, ms).code == 0 or wt_pool.test_kit_rebased_copy(d, sha, ms)
     try:
         mr = next((m for m in host.merged_mrs(d, branch, target) if hit(m)), None)
     except Exception:
@@ -452,7 +433,7 @@ def build_repo(e, rn):
     """Build-Repo: every built service of repo rn -> None, or the failure text ('killed: ...' when the kit stopped it)."""
     global KILLED
     KILLED = ''
-    bkeys, sstage, cbuild = _sb('BUILD_KEYS'), _sb('SHARED_STAGE'), _sb('CHECK_BUILD')
+    bkeys, sstage, cbuild = shared_builds.BUILD_KEYS, shared_builds.SHARED_STAGE, shared_builds.CHECK_BUILD
     for s in [s for s in config.env_services(e) if s.get('build') and config.repo_of(e, s) == rn]:
         n = s['name']
         sstage.pop(n, None)
@@ -533,7 +514,7 @@ def build_repo(e, rn):
 def stage_artifacts(e, rn, tag):
     """A release = a runnable copy per service (the worktree builds on while it serves) -> {service: artifact path}."""
     out, cp_used = {}, []
-    bkeys, sstage, cbuild = _sb('BUILD_KEYS'), _sb('SHARED_STAGE'), _sb('CHECK_BUILD')
+    bkeys, sstage, cbuild = shared_builds.BUILD_KEYS, shared_builds.SHARED_STAGE, shared_builds.CHECK_BUILD
     for s in [s for s in config.env_services(e) if (s.get('artifact') or s.get('static')) and config.repo_of(e, s) == rn]:
         n = s['name']
         d = config.svc_dir(e, s)
@@ -616,7 +597,7 @@ def stage_artifacts(e, rn, tag):
                 x['builds'][n] = ([b for b in _arr(x['builds'].get(n)) if b and b.get('key') != bk] + [{'key': bk, 'dir': to, 'path': bo, 'at': config.now()}])[-3:]
             state.update_state(e, ch)
         config.event(e, 'stage', {'service': n, 'tag': tag, 'sec': round(time.monotonic() - t0, 1), 'unpacked': bool(s.get('unpack')), 'shared': sh_lane})
-        shared_builds.remove_old_releases(e, s, osp.dirname(to))
+        shared_builds.remove_old_releases(e, osp.dirname(to))
     for f in dict.fromkeys(cp_used):   # after every service sharing it staged
         try:
             os.remove(f)

@@ -501,7 +501,7 @@ def _train_restore_mark(c, rsvcs):
     except Exception:
         sch = list(db.get_data_scopes(e))
     try:
-        rp = shared_builds.get_restore_plan(e, rm, sch, f'rb-{c.tag}')
+        rp = shared_builds.get_restore_plan(e, rm, sch)
         if rp.get('refused'):
             err = f"the restore plan refuses it: {'; '.join(list(rp['refused'])[:3])}"
         else:
@@ -715,7 +715,7 @@ def run_restore(st, req, reqs=None):
         refuse(f'the db service did not start: {first_line(ex)}')
         return
     try:
-        plan = shared_builds.get_restore_plan(e, m, schemas, tag)
+        plan = shared_builds.get_restore_plan(e, m, schemas)
     except Exception as ex:
         refuse(f'plan failed: {first_line(ex)}')
         return
@@ -752,7 +752,7 @@ def run_restore(st, req, reqs=None):
           all_, list(env_repos))
     try:
         procs.ensure_db_up(e, int(_rel(st).get('n') or 0))   # it may have gone down during the build
-        p2 = shared_builds.get_restore_plan(e, m, schemas, tag)   # writers stopped: the end position is final
+        p2 = shared_builds.get_restore_plan(e, m, schemas)   # writers stopped: the end position is final
     except Exception as ex:
         p2 = {'refused': [first_line(ex)]}
     if p2.get('refused'):

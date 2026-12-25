@@ -1,9 +1,8 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L27-83 small helpers · L86 private _kit stand-ins · L87-370 shared builds · L373-507 java incremental ·
-  L510-602 lane pick · L605-752 start room · L755-858 thin artifacts · L861-983 lane priority · L986-1023 static server ·
-  L1026-1121 restore plan"""
-import datetime, glob, hashlib, importlib, os, re, shutil, sys, time
+Sections: L27-74 small helpers · L77-360 shared builds · L363-497 java incremental · L500-592 lane pick · L595-742 start room ·
+  L745-848 thin artifacts · L851-973 lane priority · L976-1013 static server · L1016-1111 restore plan"""
+import datetime, glob, hashlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
 
@@ -16,6 +15,7 @@ from _kit.fmt import text_of as _s
 from _kit.params import _n as _num
 from _kit import config as kc
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, db_engines, db_presets, lane_standard, tenant_models, tenant_schema  # noqa: F401
+from crafty.lib import container_tests as ct
 from envy.lib import kitlib
 
 GB = 1 << 30
@@ -74,16 +74,6 @@ def _builds_of(st, name):
     return [x for x in _list(b.get(name) if isinstance(b, dict) else None) if x]
 
 
-def _ct(fn):
-    """crafty/lib/container_tests.py functions (area crafty: crafty.lib.container_tests)."""
-    try:
-        m = importlib.import_module('crafty.lib.container_tests')
-    except ModuleNotFoundError as ex:
-        raise RuntimeError(f'crafty.lib.container_tests.{fn} is not ported yet (crafty/lib/container_tests.py)') from ex
-    return getattr(m, fn)
-
-
-# ---- private _kit stand-ins: area core
 # ---- shared builds: shared builds
 BUILD_KEYS, SHARED_STAGE, CHECK_BUILD = {}, {}, {}
 
@@ -119,7 +109,7 @@ def find_check_build(e, s):
     f = max(fs, key=osp.getmtime)
     t, st, at = _mtime(f), _dt(rec.get('start')), _dt(rec.get('at'))
     if st and at and st <= t <= at + datetime.timedelta(seconds=5):   # rebuilt since: not that build; param-ok: clock slack
-        return {'path': osp.abspath(f), 't': t}
+        return {'path': osp.abspath(f), 't': osp.getmtime(f)}   # stage_artifacts compares it with getmtime
     return None
 
 
@@ -153,11 +143,11 @@ def get_svc_inputs(e, s):
         return [(_s(x).replace('\\', '/').strip('/') or '.') for x in _list(s['inputs'])]
     rel, d = _s(s.get('dir')).replace('\\', '/').strip('/'), config.svc_dir(e, s)
     pom = osp.join(d, 'pom.xml')
-    me = _ct('pom_info')(pom) if rel and rel != '.' and osp.exists(pom) else None
+    me = ct.pom_info(pom) if rel and rel != '.' and osp.exists(pom) else None
     if not me:
         return ['.']
     wt = _wt_of(e, s)
-    deps = [_rel(wt, x['dir']) for x in _ct('reactor_needs')(me, _ct('reactor_poms')(d)['all']).values()]
+    deps = [_rel(wt, x['dir']) for x in ct.reactor_needs(me, ct.reactor_poms(d)['all']).values()]
     return _uniq([rel.split('/')[0]] + [x for x in deps if not x.startswith('..')])
 
 
@@ -336,25 +326,25 @@ def get_layer_reactor_flags(e, s, cmd):
     changed = [osp.normpath(osp.dirname(osp.join(wt, l))) for l in _git(wt, '-c', 'core.quotepath=off', 'diff', '--name-only', f'HEAD~{n}', 'HEAD') if l] if n else []
     svc = osp.normpath(str(config.svc_dir(e, s)).rstrip('\\/'))
     if _MVN.search(cmd) and osp.exists(osp.join(svc, 'pom.xml')):
-        pom_info = _ct('pom_info')
+        pom_info = ct.pom_info
         mods = {}
         for d in _uniq(changed):
             md = find_marker_dir(wt, d, ['pom.xml'])
             p = pom_info(osp.join(md, 'pom.xml')) if md and not paths.same(md, svc) else None
             if p:
                 mods[p['key']] = p
-        al = _ct('reactor_poms')(svc)['all']
+        al = ct.reactor_poms(svc)['all']
         for k in mods:   # a module no aggregator lists
             if not al.get(k):
                 al[k] = mods[k]
-        need = _ct('reactor_needs')(pom_info(osp.join(svc, 'pom.xml')), al)
-        stale = _ct('reactor_stale')(need, wt)
+        need = ct.reactor_needs(pom_info(osp.join(svc, 'pom.xml')), al)
+        stale = ct.reactor_stale(need, wt)
         for k in stale:
             if not mods.get(k):
                 mods[k] = stale[k]
         if not mods:
             return ''
-        use = sorted([_rel(wt, need[k]['dir']) for k in _ct('reactor_between')(need, mods)], key=str.lower)
+        use = sorted([_rel(wt, need[k]['dir']) for k in ct.reactor_between(need, mods)], key=str.lower)
         if not use:
             return ''
         me = _rel(wt, svc)
@@ -409,7 +399,7 @@ def get_java_inc_plan(e, s, d, cmd):
         ji = state.read_state(e).get('javaInc')
         rec = ji.get(s['name']) if isinstance(ji, dict) else None
     deps = get_java_deps_print(e, s, wt) if isinstance(rec, dict) and rec.get('deps') else ''
-    return _ct('java_inc_plan')(wt, d, cmd, _ct('java_inc_opts')({'javaIncremental': jc}), rec, deps)
+    return ct.java_inc_plan(wt, d, cmd, ct.java_inc_opts({'javaIncremental': jc}), rec, deps)
 
 
 def get_java_deps_print(e, s, wt, save=False):
@@ -443,12 +433,12 @@ def get_java_deps_print(e, s, wt, save=False):
 def step_java_inc(e, s, p, bc, logf):
     """Step-JavaInc: after a run of plan p, the next command (failed incremental -> full; verify -> full + compare); None when done."""
     if p.get('phase') == 1 and p.get('mode') != 'full' and not bc:
-        _ct('merge_java_index')(p)
+        ct.merge_java_index(p)
     if p.get('phase') == 1 and p.get('mode') != 'full' and (bc or p.get('mode') == 'verify'):
         p['phase'] = 2
         if not bc:   # before the clean
-            p['sums'] = _ct('java_inc_sums')(p['dir'])
-        _ct('reset_java_inc_status')(p['dir'])
+            p['sums'] = ct.java_inc_sums(p['dir'])
+        ct.reset_java_inc_status(p['dir'])
         if bc:
             err = []
             try:
@@ -462,7 +452,7 @@ def step_java_inc(e, s, p, bc, logf):
             print(f"[{e}] {s['name']}: verify: a full build to compare")
         return p.get('base')
     if p.get('mode') == 'verify' and not bc:
-        now, was = _ct('java_inc_sums')(p['dir']), p.get('sums') or {}
+        now, was = ct.java_inc_sums(p['dir']), p.get('sums') or {}
         diff = [k for k in _uniq(list(was) + list(now)) if was.get(k) != now.get(k)]
         p['diff'] = len(diff)
         if diff:
@@ -477,7 +467,7 @@ def step_java_inc(e, s, p, bc, logf):
         dirty = _uniq([x for x in _git(p['wt'], '-c', 'core.quotepath=off', 'diff', '--name-only', 'HEAD', '--', *src)
                        + _git(p['wt'], '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard', '--', *src) if re.search(r'\.java$', x, re.I)])   # untracked too: deleted later, its class must go
         rec = {'sha': p.get('head'), 'n': (int(p.get('n') or 0) + 1) if p.get('mode') == 'incremental' else 0, 'at': config.now(), 'dirty': dirty,
-               'sums': _ct('java_inc_record_sums')(p['wt'], dirty), 'deps': get_java_deps_print(e, s, p['wt'], save=True)}
+               'sums': ct.java_inc_record_sums(p['wt'], dirty), 'deps': get_java_deps_print(e, s, p['wt'], save=True)}
         name = s['name']
 
         def ch(x):
@@ -815,7 +805,7 @@ def release_dir_of(root, art):
     return osp.join(root, re.split(r'[\\/]', rel)[0])
 
 
-def remove_old_releases(e, s, root, dry_run=False):
+def remove_old_releases(e, root, dry_run=False):
     """List or prune release directories beyond keepReleases not currently used by any running service."""
     in_use = [osp.normcase(x) for x in (release_dir_of(root, _s((v or {}).get('artifact'))) for v in state.read_state(e)['services'].values()) if x]
     dirs = sorted([osp.join(root, n) for n in os.listdir(root) if osp.isdir(osp.join(root, n)) and not n.startswith('_')], key=osp.getmtime, reverse=True)
@@ -1032,7 +1022,7 @@ def _pos_key(p):
     return tuple(db_presets.db_pos_key(p))
 
 
-def get_restore_plan(e, m, schemas, tag=''):
+def get_restore_plan(e, m, schemas):
     """Build dry-run database restore plan (row flashback + slice structure/object steps + drops/renames + seed fallbacks)."""
     if db.snap_on(e):
         return db_presets.get_snap_restore_plan(e, m, schemas)

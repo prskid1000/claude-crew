@@ -192,10 +192,15 @@ def test_loop_chores_and_cleanup_roots(kit_env, monkeypatch, tmp_path):
     root = tmp_path / 'x-wt'
     for n in ('lane-falcon-r', 'lane-kestrel-r'):
         (root / n).mkdir(parents=True)
-    ec = types.SimpleNamespace(env_names=lambda: ['shop'], env_repos=lambda n: {'r': {'wt': str(root / 'lane-falcon-r')}}, env_services=lambda n: [], le=lambda: {})
+    (tmp_path / 'data' / 'shop').mkdir(parents=True)   # named by a service's env value through {env}
+    (tmp_path / 'data' / 'old').mkdir()
+    ec = types.SimpleNamespace(env_names=lambda: ['shop'], env_repos=lambda n: {'r': {'wt': str(root / 'lane-falcon-r')}},
+                               env_services=lambda n: [{'name': 'api', 'env': {'DATA': f'{tmp_path.as_posix()}/data/{{env}}'}}],
+                               expand_placeholders=lambda t, n, *a: t.replace('{env}', n), le=lambda: {'cleanup': {'dataRoots': [f'{tmp_path.as_posix()}/data']}})
     monkeypatch.setattr(cleanup, 'config', ec)
     monkeypatch.setattr(cleanup, 'kc', types.SimpleNamespace(conf=lambda: types.SimpleNamespace(worktree_roots=[f'{tmp_path.as_posix()}//x-wt/'], workspace=str(tmp_path))))
     assert [osp.basename(o['path']) for o in cleanup.get_env_orphans() if o['kind'] == 'worktree'] == ['lane-kestrel-r']
+    assert [osp.basename(o['path']) for o in cleanup.get_env_orphans() if o['kind'] == 'data'] == ['old']
 
 
 def test_add_tool_flags():
@@ -364,7 +369,7 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
              'state': ns(read_state=lambda e: st, update_state=lambda e, f: f(st), layers=lambda x, rn: [{'branch': 'b0', 'sha': 's0', 'request': 'q0'}] if rn == 'api' else [],
                          wait_leases=lambda *a: None),
              'shared_builds': ns(JAVA_INC_FULL=False, join_late_requests=lambda e, t: False, get_train_pin_base=lambda *a: None, test_release_artifact=lambda s, a: True,
-                                 get_same_inputs=lambda e, rn, x: ['api'] if case == 'inputs' else [], get_restore_plan=lambda e, m, sch, tag: {'steps': []},
+                                 get_same_inputs=lambda e, rn, x: ['api'] if case == 'inputs' else [], get_restore_plan=lambda e, m, sch: {'steps': []},
                                  set_killed_build=lambda err, kept, is_new, reqs, cur, rn, res: log.append(f"killed {rn} {','.join(l['branch'] for l in kept)}")),
              'procs': ns(stop_svc=lambda e, s, why: log.append(f"stop {s['name']}"), start_svc=start, ensure_db_up=lambda e, n: log.append('db up')),
              'lane_standard': ns(restart_tree_stopped=lambda e, keep=None: None, TREE_STOPPED=set()),
@@ -694,6 +699,11 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
     monkeypatch.setattr(config, 'event', lambda *a, **k: None)
     with pytest.raises(RuntimeError, match='nope : no such tenant.*kept : kept'):
         list(ts.tenant_drop('shop', ['ACME', 'nope', 'kept']))
+    with monkeypatch.context() as mp:   # no mark: nothing is deleted
+        mp.setattr(db, 'new_mark', lambda *a: (_ for _ in ()).throw(RuntimeError('binlog off')))
+        with pytest.raises(RuntimeError, match='nothing deleted: no mark to go back to .binlog off'):
+            list(ts.tenant_drop('shop', ['ACME']))
+        assert not gone and not [q for q in ran if 'DELETE FROM' in q]
     out = list(ts.tenant_drop('shop', ['ACME']))
     assert gone == ['DROP DATABASE IF EXISTS `Acme`'] and out[-1].startswith('[shop] tenant Acme dropped'), out
     from envy.lib import tenant_models as tm   # the column model's live tenants skip NULL (NOT IN with a NULL matches nothing)
@@ -701,6 +711,17 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
     monkeypatch.setattr(tm, 'get_tenant_column_tables', lambda e: ['orders'])
     monkeypatch.setattr(tm, 'clear_tenant_key_orphans', lambda e, steps, live, dry_run=False: live)
     assert tm._col_orphans({'e': 'shop'}).endswith('WHERE tenant IS NOT NULL')
+    cfg['users'] = {'table': 'user'}   # a tenant whose schema is gone has no users of its own
+    for no, ok in (('1049', True), ('1146', True), ('1045', False)):
+        def gone_schema(e, q, *a):
+            if q.startswith('SELECT DISTINCT `login`'):
+                raise RuntimeError(f'ERROR {no} (42000) at line 1')
+            return sql(e, q, *a)
+        monkeypatch.setattr(ts, '_sql', gone_schema)
+        with contextlib.nullcontext() if ok else pytest.raises(RuntimeError, match='a kept user could go'):
+            assert 'user' not in [s['table'] for s in ts.get_tenant_plan('shop', 'Acme', ['Kept'])['steps']]
+    del cfg['users']
+    monkeypatch.setattr(ts, '_sql', sql)
     fks[:] = [[f't{i + 1}', 'pid', f't{i}', 'id', f'fk{i}'] for i in range(600)]
     cfg['table'] = 't0'
     with pytest.raises(RuntimeError, match='FK walk passed 500 steps'):
@@ -735,7 +756,7 @@ def test_deploy_head_is_the_commit_of_the_callers_worktree(kit_env, monkeypatch,
     monkeypatch.setattr(lane_standard, 'get_doctor', lambda e: [])
     monkeypatch.setattr(state, 'touch_lease', lambda e, a: None)
     monkeypatch.setattr(state, 'AGENT', 'ag')
-    monkeypatch.setattr(verbs, '_slot_foreign', lambda dd, a: None)
+    monkeypatch.setattr(verbs.wt_pool, 'slot_foreign', lambda dd, a: None)
     monkeypatch.setattr(verbs, 'new_request', lambda e, q: sent.append(q) or 'q1')
     monkeypatch.setattr(verbs, 'wait_request', lambda e, i: None)
     monkeypatch.setattr(verbs, 'exit_request', lambda r: None)

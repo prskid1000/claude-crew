@@ -1,7 +1,7 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-52 value helpers · L55-85 presets · L88-168 engine dispatch · L171-278 marks · L281-369 snapshot marks ·
-  L372-472 temp · L475-596 pool"""
+Sections: L20-51 value helpers · L54-84 presets · L87-167 engine dispatch · L170-277 marks · L280-368 snapshot marks ·
+  L371-471 temp · L474-595 pool"""
 import datetime, json, math, os, re, time, uuid
 import os.path as osp
 
@@ -10,7 +10,6 @@ from _kit.fmt import exact_text, first_line
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, lane_standard, \
     tenant_models, tenant_schema, kitlib
 
-DB_PRESETS = True   # envy.py checks this module is loaded (db.engine presets)
 _PRESETS = {}       # engine -> { port, query, exec, jdbc, passwordEnv, marks }
 DB_FLASHBACK_PY = osp.join(osp.dirname(osp.dirname(osp.abspath(__file__))), 'adapters', 'db_flashback.py')
 DB_TEMP_OFF = {}    # env -> why: the server lacks the engine's temp columns (mariadb < 11.5): no watchdog, said once

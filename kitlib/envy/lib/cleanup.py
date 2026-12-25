@@ -74,7 +74,7 @@ def get_env_orphans():
             for k in ('start', 'build', 'dataDir'):
                 if s.get(k):
                     parts.append(config.expand_placeholders(str(s[k]), n, s, cf.workspace, ''))
-            parts += [str(v) for v in (s.get('env') or {}).values()]
+            parts += [config.expand_placeholders(str(v), n, s, cf.workspace, '') for v in (s.get('env') or {}).values()]
     parts.append(json.dumps(config.le(), indent=2, ensure_ascii=False, default=str).replace('\\\\', '\\'))   # + every config value (db, stop, ...)
     text = '\n'.join(parts).replace('\\', '/').lower()
     for root in [x for x in (((config.le() or {}).get('cleanup') or {}).get('dataRoots') or []) if x]:   # a folder, or { dir, match }
@@ -142,10 +142,10 @@ def env_cleanup(quick=False, dry_run=False):
                 root = osp.join(paths.kit_path('localenv', create=True), f"run/{n}/{s['name']}")
                 if not osp.exists(root):
                     continue
-                for p in list(shared_builds.remove_old_releases(n, s, root, dry_run=True) or []):
+                for p in list(shared_builds.remove_old_releases(n, root, dry_run=True) or []):
                     gone(p, f'old release (keepReleases {config.KEEP_RELEASES})')
                 if not dry_run:
-                    shared_builds.remove_old_releases(n, s, root)   # the second call prunes the library store
+                    shared_builds.remove_old_releases(n, root)   # the second call prunes the library store
         # never what a service runs from or writes: its release, folder and dataDir while up or starting
         in_use = []
         for n in config.env_names():

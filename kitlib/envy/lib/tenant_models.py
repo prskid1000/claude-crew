@@ -1,7 +1,7 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-16 base · L19-68 models · L71-200 column · L203-218 instance · L221-321 envy.py tenant"""
+Sections: L14-16 base · L19-68 models · L71-203 column · L206-221 instance · L224-324 envy.py tenant"""
 import os.path as osp
 import re
 
@@ -116,6 +116,9 @@ def _col_drop(a, verb=None):
             parts = ', '.join('%s row(s) from %s' % (s['rows'], s['table']) for s in todo)
             yield f'[{e}] tenant {n}: would delete {parts}'
             continue
+        mk = db.new_mark(e, f'before-tenant-drop-{n}', 'owner', None) if todo else None
+        if mk:
+            yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings the rows back'
         p = 0
         while todo and p < 5:
             left = []

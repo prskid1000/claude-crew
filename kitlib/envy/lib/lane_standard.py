@@ -1,20 +1,20 @@
 """envy lane standard: lane standard checks, port clashes, lane worktrees, dep links, sparse shared files, doctor, baseline.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-340 small helpers · L343-419 lane standard · L422-778 lane worktrees · L781-919 doctor · L922-1056 baseline"""
+Sections: L17-63 small helpers · L66-142 lane standard · L145-504 lane worktrees · L507-645 doctor · L648-782 baseline"""
 import contextlib, datetime, fnmatch, glob, io, json, os, re, shutil, stat, subprocess
 import os.path as osp
 
-from _kit import config as kc, log, paths, proc, jsonio
+from _kit import config as kc, host, log, os_, paths, proc, jsonio
 from _kit.config import to_list as _as_list
 from _kit.fmt import first_line
+from crafty.lib import process_gates, wt_pool
 from envy.lib import config, state, code, db, procs, shared_builds, db_presets, kitlib
 
-IS_WIN = os.name == 'nt'
 TREE_STOPPED = set()   # services a train's sync stopped (they hold the env worktree's files open)
 resolve_env_alias = config.resolve_env_alias
 
 
-# ---- small helpers: git, path normalization, links, and naming helpers
+# ---- small helpers: git, path normalization and naming helpers
 def _git(d, *args, timeout=300):
     return proc.git(d, *args, timeout=timeout)
 
@@ -55,289 +55,12 @@ def new_kit_name(kind, topic='', cap=12):
     return nid
 
 
-def _new_kit_id(kind, number=False):
-    """Allocate a new sequential id via `kitbag.py naming next id <kind>` (or numeric suffix if number=True)."""
+def _new_kit_id(kind):
+    """Allocate a new sequential id via `kitbag.py naming next id <kind>`."""
     nid = _kitbag_naming(['next', 'id', kind])
     if not re.match(f'^{re.escape(kind)}-[1-9]\\d*$', nid, re.I):
         raise RuntimeError(f"kitbag.py naming next id {kind} gave '{nid}'")
-    return nid[len(kind) + 1:] if number else nid
-
-
-def _repo_conf(repo, key, default):
-    """Look up config field key on repo entry in kit.local.json repos[] (falling back to default)."""
-    n = str(repo).split('/')[-1]
-    for r in kc.value('repos', []) or []:
-        v = r.get(key)
-        if (r.get('name') in (n, repo) or n in (r.get('aliases') or [])) and v not in (None, '', []):
-            return v
-    return default
-
-
-def _commit_env():
-    """Return commit.env overrides + precommitStrict env var without modifying os.environ."""
-    vars_ = {str(k): str(v) for k, v in (kc.setting('commit.env', None) or {}).items()}
-    cfg = kc.setting('commit.precommitStrict', None) or {}
-    want = not (cfg and cfg.get('on') is False)
-    var = str(cfg.get('env') or 'PRECOMMIT_STRICT')
-    miss = []
-    for n in [x for x in _as_list(cfg.get('needs')) if x]:
-        t = str(n.get('tool') or '')
-        if not t:
-            continue
-        na = [str(a).replace('{kit}', kc.conf().kit) for a in _as_list(n.get('args')) if a is not None] or ['--version']
-        if proc.run_exe(t, na, 60).code:
-            miss.append(t)
-    if want and not miss:
-        vars_[var] = '1'
-    return vars_
-
-
-def _get_lane_busy(e, st):
-    """Return comma-separated reason string if lane e is busy (services up, leases, holds, train, queued), else ''."""
-    sv = st.get('services') or {}
-    up = [n for n, v in sv.items() if (v or {}).get('status') in ('up', 'starting', 'waiting') and (not v.get('pid') or proc.pid_alive(v['pid'], v.get('pstart')))]
-    out = []
-    if up:
-        out.append(f"up: {', '.join(up)}")
-    if st.get('leases'):
-        out.append(f"{len(st['leases'])} lease(s)")
-    if st.get('holds'):
-        out.append(f"{len(st['holds'])} hold(s)")
-    if st.get('train'):
-        out.append('a train')
-    if [q for q in st.get('requests') or [] if q and q.get('status') in ('queued', 'in-train')]:
-        out.append('queued requests')
-    return ', '.join(out)
-
-
-def _move_lane_worktree(e, co, busy=''):
-    """Migrate a lane's legacy worktree path and branch name to the current pool naming scheme."""
-    ow, nw = kitlib.lane_worktree(e, co, old=True), kitlib.lane_worktree(e, co, new=True)
-    rl = osp.basename(str(co).rstrip('\\/'))
-    lr = kitlib.lane_row(e)
-    ob = f"lane/{lr['bird']}" if lr else f'localenv/{e}'
-    nb = kitlib.lane_branch(e)
-    on_old = lambda d: _git(d, 'branch', '--show-current').out.strip() == ob
-    if osp.exists(osp.join(ow, '.git')):
-        if osp.exists(nw):
-            return f'kept [{e}] {rl}: {ow} and {nw} both exist'
-        if busy:
-            return f'kept [{e}] {rl}: in use ({busy}), retried next sweep'
-        mv = _git(co, 'worktree', 'move', ow, nw)
-        if mv.code:
-            return f"kept [{e}] {rl}: {((mv.out + chr(10) + mv.err).strip().splitlines() or [''])[-1]}"
-        if not on_old(nw):
-            return f'moved [{e}] {rl}: {nw}'
-        bm = _git(nw, 'branch', '-M', ob, nb)
-        return f"moved [{e}] {rl}: {nw}" + (f"; branch kept: {((bm.out + chr(10) + bm.err).strip().splitlines() or [''])[-1]}" if bm.code else f' on {nb}')
-    if osp.exists(osp.join(nw, '.git')) and on_old(nw):
-        if busy:
-            return f'kept [{e}] {rl}: in use ({busy}), retried next sweep'
-        bm = _git(nw, 'branch', '-M', ob, nb)
-        return f"kept [{e}] {rl}: {((bm.out + chr(10) + bm.err).strip().splitlines() or [''])[-1]}" if bm.code else f'renamed [{e}] {rl}: {ob} -> {nb}'
-    return None
-
-
-def _is_link(p):
-    try:
-        return osp.islink(p) or bool(getattr(os.lstat(p), 'st_file_attributes', 0) & getattr(stat, 'FILE_ATTRIBUTE_REPARSE_POINT', 0))
-    except OSError:
-        return False
-
-
-def _link_target(p):
-    try:
-        x = os.readlink(p)
-    except OSError:
-        return ''
-    x = re.sub(r'^(\\\\\?\\|\\\?\?\\)', '', x)
-    if not _rooted(x):
-        x = osp.abspath(osp.join(osp.dirname(p), x))
-    return x.rstrip('\\/')
-
-
-def _new_dir_link(path, target):
-    """Create a directory junction (Windows) or symlink (POSIX) from path -> target."""
-    if os.name == 'nt':
-        r = proc.run_exe('cmd', ['/c', 'mklink', '/J', path, target], 60)
-        if r.code:
-            raise RuntimeError(f'New-DirLink: mklink /J {path} -> {target} failed ({r.code})')
-    else:
-        os.symlink(target, path, target_is_directory=True)
-
-
-def _remove_dir_link(path):
-    """Remove directory junction (Windows rmdir) or symlink without deleting target contents."""
-    if IS_WIN:
-        proc.run_exe('cmd', ['/c', 'rmdir', path], 60)
-    else:
-        try:
-            os.remove(str(path).rstrip('/'))
-        except OSError:
-            pass
-
-
-def _get_dir_links(d, depth=4):
-    """Walk directory d up to depth levels (not following links) and return paths of directory links."""
-    out = []
-    def walk(p, lvl):
-        try:
-            items = list(os.scandir(p))
-        except OSError:
-            return
-        for i in items:
-            if _is_link(i.path):
-                if osp.isdir(i.path):
-                    out.append(i.path)
-            elif i.is_dir(follow_symlinks=False) and lvl < depth:
-                walk(i.path, lvl + 1)
-    walk(d, 0)
-    return out
-
-
-def _remove_node_modules(path):
-    """Remove a node_modules directory link or symlink/junction farm safely (refuses real directories)."""
-    if not osp.lexists(path):
-        return
-    if _is_link(path):
-        _remove_dir_link(path)
-        return
-    unlink = (lambda x: os.rmdir(x)) if IS_WIN else _remove_dir_link
-    kids = [osp.join(path, n) for n in os.listdir(path)]
-    for c in kids:
-        if osp.isdir(c) and not _is_link(c):
-            if not osp.basename(c).startswith('@'):
-                raise RuntimeError(f'Remove-NodeModules: {c} is a real folder - {path} is not a link farm, nothing deleted')
-            real = next((osp.join(c, g) for g in os.listdir(c) if not _is_link(osp.join(c, g))), None)
-            if real:
-                raise RuntimeError(f'Remove-NodeModules: {real} is not a link - {path} is not a link farm, nothing deleted')
-    for c in kids:
-        if _is_link(c):
-            unlink(c)
-        elif osp.isdir(c):
-            for g in [osp.join(c, x) for x in os.listdir(c)]:
-                if not _is_link(g):
-                    raise RuntimeError(f'Remove-NodeModules: {g} is not a link, not deleted')
-                unlink(g)
-            os.rmdir(c)
-        else:
-            os.remove(c)
-    os.rmdir(path)
-
-
-def _set_node_modules(to, frm, src_root, wt_root):
-    """Link node_modules whole or mirror a workspace link farm; return True if updated."""
-    to, frm, src_root, wt_root = (osp.abspath(x).rstrip('\\/') for x in (to, frm, src_root, wt_root))
-    in_src = lambda x: x.lower().startswith(src_root.lower() + os.sep) or x.lower().startswith(src_root.lower() + '/')
-    ls = lambda d: [osp.join(d, n) for n in os.listdir(d)] if osp.isdir(d) else []
-    entries = ls(frm)
-    ws = []
-    for en in entries:
-        if _is_link(en) and in_src(_link_target(en)):
-            ws.append(en)
-        elif osp.basename(en).startswith('@') and not _is_link(en) and osp.isdir(en):
-            ws += [x for x in ls(en) if _is_link(x) and in_src(_link_target(x))]
-    exists = osp.lexists(to)
-    if not ws:
-        if exists and _is_link(to) and _link_target(to) == frm:
-            return False
-        if exists:
-            _remove_node_modules(to)
-        _new_dir_link(to, frm)
-        return True
-    marker, want = osp.join(to, '.kit-farm.json'), f'{frm}|{wt_root}'
-    if exists and not _is_link(to) and osp.exists(marker) and open(marker, encoding='utf-8').read().strip() == want:
-        return False
-    if exists:
-        _remove_node_modules(to)
-    os.makedirs(to, exist_ok=True)
-    def add(en, dest):
-        if _is_link(en):
-            x = _link_target(en)
-            if in_src(x):
-                m = wt_root + x[len(src_root):]
-                if osp.exists(m):
-                    x = m
-            _new_dir_link(dest, x)
-        elif osp.isdir(en):
-            _new_dir_link(dest, en)
-        else:
-            shutil.copy2(en, dest)
-    for en in entries:
-        dest = osp.join(to, osp.basename(en))
-        if osp.basename(en).startswith('@') and not _is_link(en) and osp.isdir(en):
-            os.makedirs(dest, exist_ok=True)
-            for c in ls(en):
-                add(c, osp.join(dest, osp.basename(c)))
-        else:
-            add(en, dest)
-    with open(marker, 'w', encoding='utf-8') as fh:
-        fh.write(want + '\n')
-    return True
-
-
-def _dep_stores(links=False):
-    """Enumerate dependency stores (configured paths and _deps-* directories), optionally scanning active worktree links."""
-    st = {}
-    key = lambda p: str(p).replace('\\', '/').rstrip('/').lower()
-    repos = kc.value('repos', []) or []
-    def add(p, ref):
-        k = key(p)
-        if k not in st:
-            st[k] = {'path': str(p).replace('\\', '/').rstrip('/'), 'exists': osp.isdir(p), 'refs': [], 'links': []}
-        if ref:
-            st[k]['refs'].append(ref)
-    for rc in repos:
-        if rc.get('linkFrom'):
-            add(rc['linkFrom'], f"repos[{rc.get('name')}].linkFrom")
-        for t, v in (rc.get('linkFromByTarget') or {}).items():
-            for p in [x for x in _as_list(v) if x]:
-                add(p, f"repos[{rc.get('name')}].linkFromByTarget.{t}")
-    roots = sorted({key(r) for r in [osp.dirname(s['path']) for s in st.values()] + list(kc.conf().worktree_roots) if r and osp.isdir(r)})
-    for par in roots:
-        for d in sorted(glob.glob(osp.join(par, '_deps-*'))):
-            if osp.isdir(d):
-                add(d, '')
-    if links:
-        def hit(tgt, l):
-            tk, n = key(tgt), 0
-            if tk:
-                for s in list(st):
-                    if tk == s or tk.startswith(s + '/'):
-                        st[s]['links'].append(str(l).replace('\\', '/'))
-                        n += 1
-            return n
-        for g in [paths.common_dir(str(r.get('checkout'))) for r in repos if r.get('checkout') and osp.exists(osp.join(str(r['checkout']), '.git'))]:
-            if not g:
-                continue
-            lfs = [osp.join(g, 'worktrees', w, 'claude-links') for w in (os.listdir(osp.join(g, 'worktrees')) if osp.isdir(osp.join(g, 'worktrees')) else [])] + [osp.join(g, 'claude-links')]
-            for lf in [x for x in lfs if osp.exists(x)]:
-                for l in [x.strip() for x in open(lf, encoding='utf-8', errors='replace') if x.strip()]:
-                    if not osp.lexists(l):
-                        continue
-                    if _is_link(l):
-                        hit(_link_target(l), l)
-                    elif osp.isdir(l):
-                        for c in [osp.join(l, n) for n in os.listdir(l)]:
-                            if _is_link(c) and hit(_link_target(c), l):
-                                break
-    return list(st.values())
-
-
-def _dep_stores_unnamed():
-    """Return existing dependency stores not referenced by any configured linkFrom/linkFromByTarget."""
-    un = lambda x: [s for s in x if s['exists'] and not s['refs']]
-    return un(_dep_stores(links=True)) if un(_dep_stores()) else []
-
-
-def _format_dep_store(s):
-    """Format human-readable diagnostic summary of dependency store s."""
-    t = f"{s['path']}: " + ('' if s['exists'] else 'MISSING on disk; ')
-    t += f"named by {', '.join(s['refs'])}" if s['refs'] else 'no repos[].linkFrom / linkFromByTarget names it'
-    t += f"; {len(s['links'])} worktree link(s) into it"
-    if s['links']:
-        t += f" ({', '.join(s['links'][:2])}{', ...' if len(s['links']) > 2 else ''})"
-    return t + (': in use' if s['refs'] or s['links'] else ': a true orphan')
+    return nid
 
 
 # ---- lane standard: doctor rows, port clashes, env aliases
@@ -459,7 +182,7 @@ def ensure_worktree(e, r):
         r['wt'] = kitlib.lane_worktree(e, co, new=True)
     if osp.exists(osp.join(r['wt'], '.git')) and paths.same(r['wt'], old):   # old names: moved once the lane is idle (a service may run from it)
         up = len([v for v in state.read_state(e)['services'].values() if (v or {}).get('status') in ('up', 'starting')])
-        mv = _move_lane_worktree(e, co, f'{up} service(s) up' if up else '')
+        mv = wt_pool.move_lane_worktree(e, co, f'{up} service(s) up' if up else '')
         if str(mv or '').startswith('moved'):
             r['wt'] = kitlib.lane_worktree(e, co, new=True)
         if mv:
@@ -471,7 +194,7 @@ def ensure_worktree(e, r):
         if not test_dead_lane_dir(r['wt']):
             top = _git(r['wt'], 'rev-parse', '--show-toplevel')
             raise RuntimeError(f"[{e}] {r['wt']} has a live .git but is not its own git worktree (toplevel: {(top.out + top.err).strip()}): check it by hand (never moved)")
-        aside = f"{r['wt']}.stale-{_new_kit_id('stale', number=True)}"
+        aside = f"{r['wt']}.{_new_kit_id('stale')}"
         shutil.move(r['wt'], aside)
         _git(co, 'worktree', 'prune')
         kitlib.warn(f"[{e}] {r['wt']} was not its own git worktree: moved to {aside}")
@@ -503,7 +226,7 @@ def resolve_lane_keep_both(e, r, d, files, hooks_dir):
     files = [str(f) for f in (files or [])]
     if not files:
         return False
-    globs = [str(g) for g in _as_list(_repo_conf(r['name'], 'appendOnly', [])) if g]
+    globs = [str(g) for g in _as_list(host.repo_conf(r['name'], 'appendOnly', [])) if g]
     tool = code.get_mig_tool(e)
     for f in files:
         rel = f.replace('\\', '/')
@@ -525,8 +248,11 @@ def resolve_lane_keep_both(e, r, d, files, hooks_dir):
         if re.search(r'(?m)^(<<<<<<<|>>>>>>>) ', open(osp.join(d, f), encoding='utf-8', errors='replace').read()):
             return False
     _git(d, 'add', '--', *files)
-    env = dict(os.environ, **_commit_env())
-    c = proc.run_exe('git', ['-C', d, '-c', f'core.hooksPath={hooks_dir}', '-c', 'user.name=localenv', '-c', 'user.email=localenv@localhost', 'commit', '-q', '--no-edit'], 300, env=env)
+    cev = process_gates.set_commit_env()
+    try:
+        c = proc.run_exe('git', ['-C', d, '-c', f'core.hooksPath={hooks_dir}', '-c', 'user.name=localenv', '-c', 'user.email=localenv@localhost', 'commit', '-q', '--no-edit'], 300)
+    finally:
+        process_gates.restore_commit_env(cev)
     return not c.code
 
 
@@ -577,7 +303,7 @@ def get_lane_worktree_rows(e, fix=False, repos=None):
         if not test_dead_lane_dir(r['wt']):
             out.append({'level': 'FAIL', 'what': f'{what}, its .git is live: check it by hand'})
             continue
-        busy = _get_lane_busy(e, state.read_state(e)) if fix else ''
+        busy = wt_pool.lane_busy(e, state.read_state(e)) if fix else ''
         if fix and not miss and not busy:
             try:
                 with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
@@ -608,15 +334,15 @@ def sync_dep_links(e, r):
         rel = osp.dirname(pj) or '.'
         src = next((s for s in srcs if osp.exists(osp.join(s, rel, 'node_modules'))), srcs[0])
         frm, to = osp.join(src, rel, 'node_modules'), osp.join(r['wt'], rel, 'node_modules')
-        if osp.exists(frm) and _set_node_modules(to, frm, src, r['wt']):
+        if osp.exists(frm) and os_.set_node_modules(to, frm, src, r['wt']):
             print(f"[{e}] {r['name']}: {osp.join(rel, 'node_modules')} linked from {src}")
-    for l in [l for l in _get_dir_links(r['wt'], 4) if osp.basename(l) == '.venv']:
+    for l in [l for l in os_.dir_links(r['wt'], 4) if osp.basename(l) == '.venv']:
         rel = osp.relpath(l, r['wt'])
         want = osp.join(srcs[0], rel)
-        if not osp.exists(want) or _link_target(l).rstrip('\\/') == want.rstrip('\\/'):
+        if not osp.exists(want) or os_._link_target(l).rstrip('\\/') == want.rstrip('\\/'):
             continue
-        _remove_dir_link(l)
-        _new_dir_link(l, want)
+        os_.remove_dir_link(l)
+        os_.dir_link(l, want)
         print(f"[{e}] {r['name']}: {rel} now links {want}")
 
 
@@ -792,8 +518,8 @@ def get_doctor(e, fix=False):
         add('FAIL', x)
     for x in get_lane_standard_rows(e) + get_lane_worktree_rows(e, fix=fix):
         add(x['level'], x['what'])
-    for ds in _dep_stores_unnamed():
-        add('WARN', f"dependency store {_format_dep_store(ds)} (crafty configuration.md 'Dependency stores')")
+    for ds in wt_pool.dep_stores_unnamed():
+        add('WARN', f"dependency store {wt_pool.format_dep_store(ds)} (crafty configuration.md 'Dependency stores')")
     if c.get('sandbox'):
         add('WARN', f'envs.{e}.sandbox: migration sandboxes are retired: remove the key')
     cdb = c.get('db') if isinstance(c.get('db'), dict) else {}
@@ -928,7 +654,7 @@ def add_seed_baseline(e, by):
         f = db.seed_file(e)
         if not osp.exists(f):
             return None
-        with open(f, encoding='utf-8') as fh:
+        with open(f, encoding='utf-8-sig') as fh:
             sd = json.load(fh)
         if [i for i in sd.get('items') or [] if i and not (i.get('check') or {}).get('sql')]:
             return f'[{e}] no baseline mark: its seed has non-SQL checks (envy.py seed -Env {e} once the env is up)'
@@ -973,7 +699,7 @@ def get_baseline_block(e, donor=False):
     f = db.seed_file(e)
     if not osp.exists(f):
         return f'no seed file {f}'
-    with open(f, encoding='utf-8') as fh:
+    with open(f, encoding='utf-8-sig') as fh:
         sd = json.load(fh)
     cl = [x for x in _as_list(sd.get('clean')) if x and x.get('sql')]
     if not cl:

@@ -17,7 +17,7 @@ Never stops, starts or reconfigures the service: the last steps print for the co
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
 Sections: L34-170 small helpers standing in for former-shell built-ins · L173-175 names · L178-287 ini and config edit ·
-  L290-512 rename helpers · L515-838 sql"""
+  L290-512 rename helpers · L515-839 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
@@ -592,9 +592,8 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
                     dp.stdout.close()
                     lp.wait()
                     dp.wait()
-                # the load side's exit code; a dump that died mid-way shows in its stderr
-                if lp.returncode or os.path.getsize(dump_err):
-                    _fail(f"{p['env']}: copy of {s} failed (load exit {lp.returncode}; dump: {_get_raw(dump_err)})")
+                if lp.returncode or dp.returncode or os.path.getsize(dump_err):
+                    _fail(f"{p['env']}: copy of {s} failed (load exit {lp.returncode}; dump exit {dp.returncode}: {_get_raw(dump_err)})")
                 print(f"{p['env']}: copied {s}")
             got = _sql(mysql, verify_port, COUNT_SQL)
             exp = [w for w in want if w.split('\t')[0].lower() in [s.lower() for s in p['keep']]]
@@ -648,7 +647,9 @@ def _move_search(*, plan, config_file, lanes, birds):
             if k == '' and sp and _test_listen(int(sp)):
                 print(f"search {p['env']} is up: stop it, then re-run for its data")
                 continue
-            proc.run_exe('robocopy', [src, to, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP'], timeout=None)
+            rc = proc.run_exe('robocopy', [src, to, '/E', '/NFL', '/NDL', '/NJH', '/NJS', '/NP'], timeout=None)
+            if not 0 <= rc.code < 8:   # 8 and up: files not copied
+                _fail(f'search data {src} -> {to}: robocopy exit {rc.code} {rc.out[-300:].strip()}; delete {to}, then run again')
             print(f'search data {src} -> {to}')
 
 

@@ -5,6 +5,7 @@ import os.path as osp
 
 import pytest
 
+from _kit import cli
 from conftest import SRC
 from helpers import entry, get_json, set_json
 
@@ -236,7 +237,7 @@ def test_lane_ids_bird(envy_conf, capsys):
     assert len([l for l in capsys.readouterr().err.splitlines() if 'old lane id' in l]) == 1
     assert ec.resolve_env_alias('shop') == 'shop-falcon'
     assert kitlib.pool_label('env', 'shop-kestrel') == 'shop·Kestrel' and kitlib.lane_slug('shop-osprey') == 'shop-osprey'
-    assert verbs._lane_names() == ['shop-falcon', 'shop-kestrel', 'shop-osprey']
+    assert verbs.wt_pool.lane_names() == ['shop-falcon', 'shop-kestrel', 'shop-osprey']
     assert rows('shop-falcon')[0].startswith('lane standard: old lane id envs.shop2')
 
 
@@ -381,7 +382,7 @@ def test_rename_ids_nn(mk, ren, nn, kit_conf):
     cfg = get_json(nn)
     assert cfg['localEnv']['laneIds'] == 'nn' and cfg['localEnv']['envs']['lane-02']['env']['K'] == 'v'
     kit_conf(cfg)
-    assert verbs._lane_names() == ['lane-01', 'lane-02', 'lane-11']
+    assert verbs.wt_pool.lane_names() == ['lane-01', 'lane-02', 'lane-11']
     mbm(mk, '-Rename', '-Rollback', *R['a'], '-ConfigFile', nn)
     assert osp.exists(f'{wl}/shop-kestrel.json') and osp.exists(f'{wl}/desk-falcon.json') and not osp.exists(f'{wl}/lane-02.json')
     assert get_json(nn)['localEnv']['laneIds'] == 'bird'
@@ -495,3 +496,77 @@ def test_lane_resync_keeps_the_built_target(monkeypatch, tmp_path):
     assert sb.get_train_pin_base(st, 'java', [], [], ['deploy']) == ''
     st['release']['repos']['java']['syncKept'] = 'conflict'
     assert sb.get_train_pin_base(st, 'java', [], [], ['deploy']) == 'built'
+
+
+def test_failed_steps_are_said_and_covered(monkeypatch, tmp_path):
+    """A migration set that cannot list its SQL is named and its changed files name the tables; a killed shell whose child keeps the pipes
+    returns; a check build carries the file time stage_artifacts compares; the tenant list asks only envs on its own DB port; the column
+    model's drop marks first; a robocopy that left files out fails the base move."""
+    import datetime
+    import subprocess
+    from envy.lib import code, config, db, db_presets, mysql_base_move as mb, shared_builds as sb, tenant_models as tm, tenant_schema as ts
+    mig = tmp_path / 'migrations' / 'b.sql'
+    mig.parent.mkdir()
+    mig.write_text('ALTER TABLE t ADD c int')
+
+    def verb(tool, v, a):
+        if a['set']['name'] == 'bad':
+            return 'liquibase: no connection'
+        with open(a['out'], 'w') as fh:
+            fh.write('ALTER TABLE a ADD c int')
+    asked = []
+    with monkeypatch.context() as mp:
+        for o, n, v in ((config, 'env_repos', lambda e: {'r': {'wt': str(tmp_path)}}), (config, 'get_env_cfg', lambda e: {}), (config, 'env_services', lambda e: []),
+                        (code, 'resolve_mig_sets', lambda e: [{'name': x, 'tool': 'lb', 'schemas': ['s'], 'dir': str(mig.parent)} for x in ('good', 'bad')]),
+                        (code, 'get_mig_tool', lambda e: 'lb'), (code, 'test_mig_verb', lambda *a: True), (code, 'mig_verb', verb), (code, 'mig_root', lambda e: str(tmp_path / 'm')),
+                        (code, '_git', lambda *a: types.SimpleNamespace(out='migrations/b.sql\n')), (db_presets, 'db_fb', lambda e, v, a: asked.append(a[1]) or {'items': [{'table': 't'}]})):
+            mp.setattr(o, n, v)
+        via = code.get_mig_touched('shop', 'r', 'a', 'b')['via']
+    assert asked[0].endswith('migrations/b.sql') and 'pending-r-good.sql' in asked[0], asked
+    assert via == 'lb update-sql (good), 1 migration file(s), failed set bad: liquibase: no connection'
+
+    class Stuck:
+        pid, returncode = 1, None
+
+        def communicate(self, timeout=None):
+            assert timeout, 'an unbounded wait'
+            raise subprocess.TimeoutExpired('x', timeout)
+    with monkeypatch.context() as mp:
+        mp.setattr(db.subprocess, 'Popen', lambda *a, **k: Stuck())
+        mp.setattr(db.proc, 'kill_tree', lambda pid: None)
+        r = db._shell_exe('x', 1)
+        assert (r.code, r.out) == (-1, '')
+
+    jar = tmp_path / 'app.jar'
+    jar.write_text('x')
+    now = datetime.datetime.now().astimezone()
+    rec = {'rel': 'api', 'cmd': 'mvn package', 'dir': str(tmp_path), 'start': (now - datetime.timedelta(minutes=1)).isoformat(), 'at': now.isoformat()}
+    with monkeypatch.context() as mp:
+        for n, v in (('_wt_of', lambda e, s: str(tmp_path)), ('_is_git', lambda w: True), ('_git1', lambda *a: 'tree1')):
+            mp.setattr(sb, n, v)
+        mp.setattr(sb.config, 'svc_dir', lambda e, s: str(tmp_path / 'api'))
+        mp.setattr(sb.jsonio, 'read_json', lambda *a: rec)
+        assert sb.find_check_build('shop', {'build': 'mvn package', 'artifact': '*.jar'})['t'] == osp.getmtime(jar)
+
+    port, rows = {'shop': 3306, 'same': 3306, 'far': 3406}, []
+    with monkeypatch.context() as mp:
+        for o, n, v in ((config, 'env_names', lambda: list(port)), (config, 'get_env_cfg', lambda e: {'db': {'port': port[e]}, 'tenants': {'schema': 'adm'}}),
+                        (ts, 'tenant_cfg', lambda e: {}), (ts, 'get_tenant_rows', lambda e: rows.append(e) or [{'name': f't-{e}'}]), (ts, 'get_tenant_keep', lambda e, n: {}),
+                        (ts, '_sql', lambda e, q, *a: [['t-same'], ['lost']] if 'SCHEMATA' in q else [])):
+            mp.setattr(o, n, v)
+        assert [t['name'] for t in ts.get_tenant_list('shop')] == ['t-shop', 'lost'] and rows == ['shop', 'same']
+
+    did = []
+    with monkeypatch.context() as mp:
+        for o, n, v in ((config, 'get_env_cfg', lambda e: {'tenants': {'column': {'table': 'tenant', 'column': 'tenant'}}}), (db, 'new_mark', lambda *a: did.append('mark') or 'm1'),
+                        (tm, 'tenant_model', lambda *a: {'steps': [{'table': 'orders', 'where': 'x', 'rows': 2}]}), (db_presets, 'db_sql', lambda e, q, *a: did.append('delete'))):
+            mp.setattr(o, n, v)
+        assert 'mark m1' in list(tm._col_drop({'e': 'shop', 'names': ['t1']}))[0] and did == ['mark', 'delete']
+
+    cfg = tmp_path / 'kit.json'
+    monkeypatch.setattr(mb, 'SYS_DRIVE', re.escape(tmp_path.as_posix()))
+    monkeypatch.setattr(mb, '_lanes_max', lambda *a, **k: 1)
+    monkeypatch.setattr(mb.proc, 'run_exe', lambda *a, **k: types.SimpleNamespace(code=9, out='ERROR 112 disk full'))
+    cfg.write_text(json.dumps({'localEnv': {'envs': {'shop': {'services': [{'name': 'search', 'start': f'os -Epath.data={mig.parent.as_posix()}'}]}}}}))
+    with pytest.raises(cli.Stop, match='robocopy exit 9'):
+        mb._move_search(plan=[{'env': 'shop'}], config_file=str(cfg), lanes=str(tmp_path), birds=['falcon'])

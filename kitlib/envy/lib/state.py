@@ -2,7 +2,7 @@
 Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L22-24 base · L27-135 state · L138-283 layer drops · L286-508 leases"""
-import datetime, json, os, re, subprocess, time, uuid
+import datetime, json, os, re, time, uuid
 import os.path as osp
 
 from _kit import clock, jsonio, leases, locks, log, params, paths, proc, status

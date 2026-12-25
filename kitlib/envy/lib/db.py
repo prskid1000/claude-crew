@@ -4,7 +4,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
 Sections: L26-91 base · L94-215 hooks · L218-474 marks · L477-612 seed"""
-import copy, json, os, re, subprocess, time
+import json, os, re, subprocess, time
 import os.path as osp
 
 from _kit import adapters, clock, params, paths, proc
@@ -33,9 +33,6 @@ def __getattr__(name):
 
 
 # ---- private stand-ins for _kit
-def _has(mod, name):
-    """Return True if sibling module mod defines callable name."""
-    return callable(getattr(mod, name, None))
 
 
 def _ws():
@@ -68,7 +65,10 @@ def _shell_exe(cmd, timeout):
         return proc.ExeResult(p.returncode, (out or '').rstrip('\r\n'), (err or '').rstrip('\r\n'))
     except subprocess.TimeoutExpired:
         proc.kill_tree(p.pid)
-        out, err = p.communicate()
+        try:
+            out, err = p.communicate(timeout=5)   # param-ok: a detached child can hold the pipes open for good
+        except subprocess.TimeoutExpired:
+            out = err = ''
         return proc.ExeResult(-1, (out or '').rstrip('\r\n'), (err or '').rstrip('\r\n'), True)
 
 
@@ -143,7 +143,7 @@ def run_hook(e, name, vars_=None):
     global HOOK_OUT
     vars_ = vars_ or {}
     cmd = get_hook_cmd(e, name, vars_)
-    if not cmd and name == 'query' and _has(db_presets, 'db_query_verb') and callable((db_presets.get_db_engine(e) or {}).get('sql')):
+    if not cmd and name == 'query' and callable((db_presets.get_db_engine(e) or {}).get('sql')):
         return db_presets.db_query_verb(e, str(vars_.get('sql') or ''))
     if not cmd:
         return f'no db.{name} hook configured'
@@ -218,11 +218,11 @@ def test_smoke(e):
 # ---- marks: a named binlog position + the code live then (zero bytes); restore = the row changes after it flashed back, the
 # migrations recorded after it rolled back, its code started (binlog or snapshot engines: lib/db_presets.py)
 def marks_on(e):
-    return _has(db_presets, 'test_db_marks') and bool(db_presets.test_db_marks(e) or snap_on(e))
+    return bool(db_presets.test_db_marks(e) or snap_on(e))
 
 
 def snap_on(e):
-    return _has(db_presets, 'test_db_snap') and bool(db_presets.test_db_snap(e))
+    return bool(db_presets.test_db_snap(e))
 
 
 def get_data_scopes(e):
@@ -311,7 +311,7 @@ def new_mark(e, name, kind, repos=None, release=-1):
         sch = list(get_data_scopes(e))
     except Exception:
         sch = []
-    if _has(db_presets, 'test_cascade_guard') and db_presets.test_cascade_guard(e):   # a scope no earlier mark had: its triggers before the position
+    if db_presets.test_cascade_guard(e):   # a scope no earlier mark had: its triggers before the position
         last = next(iter(_last([m for m in _x(state.read_state(e).get('marks')) if _x(m.get('schemas'))], 1)), None)
         if last and [x for x in sch if x not in _x(last.get('schemas'))]:
             try:

@@ -1,8 +1,8 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-48 small helpers · L51-350 tenants · L353-789 tenant import"""
-import collections, copy, datetime, hashlib, json, os, re, subprocess, time
+Sections: L18-48 small helpers · L51-354 tenants · L357-794 tenant import"""
+import collections, copy, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
 from _kit import config as kc, log, params, paths, proc, jsonio
@@ -167,7 +167,7 @@ def get_tenant_plan(e, name, others, no_users=False):
             try:
                 return [r[0] for r in q(f'SELECT DISTINCT {_id(tk)} FROM {_id(sc)}.{_id(tt)}')]
             except Exception as ex:
-                if re.search(r'\b1146\b', str(ex)):   # 1146: no such table
+                if re.search(r'\b(1146|1049)\b', str(ex)):   # no such table / no such schema
                     return []
                 raise RuntimeError(f'[{e}] tenant: the users of {sc} are unreadable ({first_line(ex)}): refused, a kept user could go')
         mine = has(name)
@@ -232,7 +232,7 @@ def get_tenant_list(e):
             c = c['registry']
         if c.get('schema'):
             taken.append(str(c['schema']))
-            if n != e:
+            if n != e and db_engines.db_conn(n)['port'] == db_engines.db_conn(e)['port']:   # another server holds none of these schemas
                 try:
                     taken += [r['name'] for r in get_tenant_rows(n)]
                 except Exception:
@@ -274,9 +274,12 @@ def tenant_drop(e, names, dry_run=False):
     if bad:
         raise RuntimeError(f"[{e}] tenant drop refused: {'; '.join(bad)}")
     names = list(dict.fromkeys(canon))   # the listed name: a case-sensitive server drops only that spelling
-    st = state.read_state(e)
-    if not dry_run and (st.get('train') or st['leases'] or st['holds']):
-        raise RuntimeError(f'[{e}] tenant drop refused: the env is in use ({_busy_why(st)}): run it with no lease, hold or train')
+
+    def busy():
+        st = state.read_state(e)
+        if not dry_run and (st.get('train') or st['leases'] or st['holds']):
+            raise RuntimeError(f'[{e}] tenant drop refused: the env is in use ({_busy_why(st)}): run it with no lease, hold or train')
+    busy()
     stay = [r['name'] for r in lst if not kitlib.ci_in(r['name'], names)]
     plans = {n: get_tenant_plan(e, n, stay) for n in names}   # every plan before any delete: one blocked tenant stops them all
     all_ = [s for n in names for s in plans[n]['steps']]
@@ -296,12 +299,13 @@ def tenant_drop(e, names, dry_run=False):
                            '(a tenants.idColumns column holding another table\'s ids?): fix tenants.tables / idColumns or drop by hand')
     if dry_run:
         return
+    busy()   # the plans can take minutes: a lease may have started since
     try:
         mk = db.new_mark(e, f"before-tenant-drop-{'-'.join(names)}", 'owner', None)
-    except Exception:
-        mk = None
+    except Exception as ex:
+        raise RuntimeError(f'[{e}] tenant drop refused, nothing deleted: no mark to go back to ({first_line(ex)})') from ex
     if mk:
-        yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings the dropped tenant(s) back'
+        yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings the admin rows back, not a dropped schema (tenant -From imports it again)'
     for n in names:
         p = plans[n]
         dl = [s for s in p['steps'] if not s.get('missing')]
@@ -702,7 +706,8 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
     busy()   # the dump can take minutes: a lease may have started since
     try:
         mk = db.new_mark(e, f'before-tenant-import-{as_}', 'owner', None)
-    except Exception:
+    except Exception as ex:   # an import only adds: tenant -Drop takes it back too
+        yield f'[{e}] no mark before the import: {first_line(ex)}'
         mk = None
     if mk:
         yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} takes the import back'

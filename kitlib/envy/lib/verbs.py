@@ -2,9 +2,9 @@
 migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, refresh, teardown, restore, lanes, _exec)
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-33 base · L36-69 value formatting · L72-87 lane names in shown text · L90-120 process / lease / pool helpers ·
-  L123-409 verb helpers · L412-535 the verb · L538-787 verb bodies · L790-1233 service verb bodies · L1236-1256 entry verbs"""
-import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
+Sections: L15-25 base · L28-61 value formatting · L64-80 lane names in shown text · L83-97 process / lease / pool helpers ·
+  L100-386 verb helpers · L389-505 the verb · L508-755 verb bodies · L758-1201 service verb bodies · L1204-1224 entry verbs"""
+import datetime, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
 from _kit import adapters, cli, config as kc, log, paths, proc, clock, leases, os_, params
@@ -23,14 +23,6 @@ WAIT = 4.5          # $Wait of the running verb (minutes); localenv sets it (def
 JSON = False        # $Json of the running verb
 LANE_OUT = True     # shown lane names in text output
 STATUS_SNAP = None  # $script:StatusSnap
-
-
-def _has(m):
-    try:
-        importlib.import_module('envy.lib.' + m)
-        return True
-    except ImportError:
-        return False
 
 
 # ---- value formatting: scalar rendering and JSON output helpers
@@ -70,7 +62,8 @@ def _one(xs):
 
 
 # ---- lane names in shown text: pool label rewriting for user-facing output
-from crafty.lib.wt_pool import from_lane_label as _from_lane_label, lane_names as _lane_names, lane_text as _lane_text  # noqa: E402  (one copy)
+from crafty.lib import wt_pool  # noqa: E402
+from crafty.lib.wt_pool import from_lane_label as _from_lane_label, lane_text as _lane_text  # noqa: E402  (one copy)
 
 
 def _say(x):
@@ -88,22 +81,6 @@ def _say(x):
 
 
 # ---- process / lease / pool helpers: psutil snapshots, lease history, and pool dispatch
-def _slot_foreign(d, agent):
-    """Return pool slot owner mismatch reason from crafty.lib.wt_pool.slot_foreign, else ''."""
-    try:
-        return importlib.import_module('crafty.lib.wt_pool').slot_foreign(d, agent) or ''
-    except (ImportError, AttributeError):
-        return ''
-
-
-def _lane_pool(fn, *a, **k):
-    """Dispatch lane_resync / lane_migrate via crafty.lib.wt_pool, falling back to `envy.py lanes` subprocess."""
-    try:
-        f = getattr(importlib.import_module('crafty.lib.wt_pool'), fn)
-    except (ImportError, AttributeError):
-        args = ['lanes'] + (['-Sync'] if fn == 'lane_resync' else ['-Migrate'] + (['-LanesOnly'] if k.get('lanes_only') else [])) + (['-DryRun'] if k.get('dry_run') else [])
-        return subprocess.run([proc.python_exe(), '-X', 'utf8', osp.join(paths.KITLIB, 'envy', 'envy.py'), *args]).returncode
-    return f(*a, **k)
 
 
 def _poll(sec):
@@ -320,7 +297,7 @@ def show_status(env1, json_=None):
                   'baselineAgeDays': round((clock.minutes_since(b.get('at')) or 0) / 1440, 1) if b else None,
                   'expired': [m for m in (st.get('expiredMarks') or []) if m], 'binlogDays': (st.get('binlog') or {}).get('days'),
                   'dbDown': db.db_svc_down(env1)} if ms or st.get('binlog') else None,
-        'schemaSizes': bool((lambda g: g.get('schemaSizes') or g.get('sizes'))(db_presets.get_db_engine(env1) or {})) if _has('db_presets') else False,
+        'schemaSizes': bool((lambda g: g.get('schemaSizes') or g.get('sizes'))(db_presets.get_db_engine(env1) or {})),
         'seed': {'at': seed.get('at'), 'ok': bool(seed.get('ok')), 'missing': [m for m in (seed.get('missing') or []) if m],
                  'drift': [m for m in (seed.get('drift') or []) if m]} if seed else None,
         'loop': f"running (pid {_s(st['loop'].get('pid'))})" if state.owned(st.get('loop'), f'_daemon -Env {env1}') else 'stopped (starts on the next request)',
@@ -433,9 +410,6 @@ def localenv(action, op='', *, from_='', tenant='', as_='', mask='', env_name=''
         raise
 
 
-invoke_local_env = localenv
-
-
 def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, repo, dir_, services, service, task, note, id_, session, artifact, query, kill,
               owner, name, mark, release, schemas, dry_run, refresh, stale, migrate, lanes_only, sync, quick, check, use_tool_rollback, fix, minutes, wait,
               tail, grep, since, json_, lane, until, timeout, all_services):
@@ -501,10 +475,6 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
     elif env_name and agent != 'main' and (action == 'deploy' or (action == 'wait' and id_)) and config._int(config.get_env_cfg(env_name).get('lane')) > 1:
         env_name = shared_builds.select_lane(env_name, agent, 0, action, id_, env_name)   # a named lane another agent leases: a free one
     e = env_name
-    if e and ((((config.le() or {}).get('envs') or {}).get(e) or {}).get('db') or {}).get('engine') and not _has('db_presets'):   # stop before anything changes
-        if action in ('deploy', 'drop', 'refresh', 'promote', 'mark', 'restore', 'seed', 'teardown', 'tenant'):
-            print(f'envy.py: env {e} (db.engine): db.engine presets missing: restore lib/db_presets.py', file=sys.stderr)
-            raise SystemExit(1)
     p = dict(e=e, op=op, from_=from_, tenant=tenant, as_=as_, mask=mask, env_name=env_name, agent=agent, agent_given=agent_given, branch=branch, repo=repo,
              dir_=dir_, services=services, task=task, note=note, id_=id_, session=session, artifact=artifact, query=query, kill=kill, owner=owner, name=name,
              mark=mark, release=release, schemas=schemas, dry_run=dry_run, refresh=refresh, stale=stale, migrate=migrate, lanes_only=lanes_only, sync=sync,
@@ -617,7 +587,7 @@ def _v_restore(p):   # owner / coordinator: DB (flashback + rollbacks) and code 
     m = db.find_mark(st, p['mark'], p['release'])
     sch = db.test_restore_scopes(e, p['schemas']) if p['schemas'] else list(db.get_mark_scopes(e, m) or [])
     if p['dry_run']:
-        pl = shared_builds.get_restore_plan(e, m, sch, f"dryrun-{m.get('name')}")
+        pl = shared_builds.get_restore_plan(e, m, sch)
         _say(f"[{e}] restore to {m.get('name')} ({m.get('kind')}, {_hm(m.get('at'), '%Y-%m-%d %H:%M')}, release {_s(m.get('release'))}) - dry run, nothing changes:")
         for w in list(getattr(db, 'SCOPE_WARN', None) or []):
             _say(f'  WARN {w}')
@@ -649,13 +619,11 @@ def _v_seed(p):
 
 def _v_lanes(p):   # owner / supervise / wt pool -Sync
     if p['sync']:
-        r = _lane_pool('lane_resync', dry_run=p['dry_run'])
+        r = wt_pool.lane_resync(dry_run=p['dry_run'])
     elif p['migrate']:
-        r = _lane_pool('lane_migrate', lanes_only=p['lanes_only'], dry_run=p['dry_run'])
+        r = wt_pool.lane_migrate(lanes_only=p['lanes_only'], dry_run=p['dry_run'])
     else:
         raise RuntimeError('usage: envy.py lanes -Migrate [-LanesOnly] [-DryRun] | -Sync [-DryRun]')
-    if isinstance(r, int) and not isinstance(r, bool):
-        return r
     _say(r)
 
 
@@ -713,7 +681,7 @@ def _v_deploy(p):
                 raise RuntimeError(f"[{e}] -Dir names two commits of {hit['name']}: pass one worktree per repo")
             repo.append(hit['name'])
             heads[hit['name']] = (sha, dd)
-            why = _slot_foreign(dd, state.AGENT)
+            why = wt_pool.slot_foreign(dd, state.AGENT)
             if why:
                 print(f'envy.py: [{e}] deploy refused: {why}', file=sys.stderr)
                 raise SystemExit(1)
@@ -1116,7 +1084,7 @@ def _v_sql(p):   # read-only via db.query (engine preset or env hook); -Query sc
     if p['fix']:
         _say(db_presets.db_sql_fix(e, q, state.AGENT))
         return
-    eng = (db_presets.get_db_engine(e) or {}) if _has('db_presets') else {}
+    eng = db_presets.get_db_engine(e) or {}
     if q == 'schemaSizes' and callable(eng.get('sizes')):
         _say(eng['sizes']({'e': e}))
         return
@@ -1134,7 +1102,7 @@ def _v_sql(p):   # read-only via db.query (engine preset or env hook); -Query sc
 
 def _v_dbtemp(p):   # '<id> <temp GB> <seconds> <query>' a connection (storage.db.use); -Kill <id> ends one (storage.db.kill)
     e = p['e']
-    if not _has('db_presets') or not hasattr(db_presets, 'get_db_temp_use') or not db_presets.test_db_temp_use(e):
+    if not db_presets.test_db_temp_use(e):
         raise RuntimeError(f'[{e}] dbtemp needs an engine with tempSql (lib/db_engines.py)')
     if db.db_svc_down(e):   # a resting lane DB: no connections, no temp
         _say(f"[{e}] dbtemp: {_s((db.db_svc(e) or {}).get('name'))} rests (starts with a lease): no temp")
