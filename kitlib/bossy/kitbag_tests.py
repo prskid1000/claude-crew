@@ -15,9 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-850 policy ·
-  L852-897 lint TEST-REAL (owner 2026-12-04) · L899-922 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L924-1054 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25-127 store · L129-346 stability · L348-438 record · L440-603 audit · L605-851 policy ·
+  L853-898 lint TEST-REAL (owner 2026-12-04) · L900-923 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L925-1055 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, bisect, contextlib, datetime, hashlib, itertools, json, os, re, statistics, sys
 import os.path as osp
@@ -254,8 +254,8 @@ def keep_reasons(kit, texts=None):
             out[a] = 'names no code file'
     return out
 
-def stats(kit=None, rows=None, now=None):
-    """Aggregate pass/fail/runtime test stats per area over the configured history window."""
+def stats(kit=None, rows=None, now=None, days=True):
+    """Aggregate pass/fail/runtime test stats per area over the configured history window; days: the week's table too (half the time)."""
     kit, now = kit or KIT_DIR, now or datetime.datetime.now(datetime.timezone.utc)
     w, path = window(), store_path(kit)
     rows = read_rows(path) if rows is None else rows
@@ -325,7 +325,8 @@ def stats(kit=None, rows=None, now=None):
                                units=len(m['units']), known=m.get('known', 0), tests=len(m.get('tests') or {}), gap=g)
     out['tier'].sort()
     out['flaky7'] = {k: sorted(v) for k, v in out['flaky7'].items()}
-    out['byDay'], out['week'] = by_day(by_a, by_c, w, now, ca)
+    if days:
+        out['byDay'], out['week'] = by_day(by_a, by_c, w, now, ca)
     out['tierSeconds'] = round(sum(statistics.fmean([x[3] for x in by_a[a] if x[3] is not None] or [0]) for a in out['tier']), 1)
     out['fix'].sort(key=lambda f: (f['kind'] != 'flaky', f['area'], f['check']))
     return out
@@ -337,7 +338,7 @@ def stable_tier(kit=None):
     key = osp.normcase(kit or KIT_DIR)
     if key not in _TIER:   # once per process: pick_areas asks per changed file
         try:
-            _TIER[key] = set(stats(kit)['tier'])
+            _TIER[key] = set(stats(kit, days=False)['tier'])
         except Exception:   # a broken history never narrows a pick
             _TIER[key] = set()
     return _TIER[key]

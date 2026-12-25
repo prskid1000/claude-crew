@@ -56,6 +56,8 @@ def test_history_stats_tiers_stable_areas_only(tmp_path, monkeypatch):
     rows = [{'at': ago(span * (n - i) / n).isoformat(), 'tr': f't{i}', 'a': a, 's': 1} for i in range(n) for a in ('foo', 'bar', 'baz')]
     rows += [{'at': ago(0.1).isoformat(), 'tr': f't{n - 1}', 'a': 'baz', 'x': 1}]
     s = tp.stats(str(tmp_path), rows, NOW)
+    few = tp.stats(str(tmp_path), rows, NOW, days=False)
+    assert few == {k: v for k, v in s.items() if k not in ('byDay', 'week')} and 'byDay' in s   # the pick's tier needs no day table
     assert s['tier'] == ['foo'] and s['kept'] == {'bar': 'holds a guard test'} and [f['area'] for f in s['fix']] == ['baz']
     nm = {'i1': 'Check (1 of 2)', 'i2': 'Check (2 of 2)'}   # two recorded ids, one check per area
     rows = [{'at': ago(span * (n - i) / n).isoformat(), 'tr': f't{max(i, 1)}', 'a': a, 'c': f'i{i % 2 + 1}:' + ('10' if i else '9000!'), 'n': nm}
