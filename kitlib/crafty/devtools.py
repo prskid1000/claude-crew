@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L52-91 config · L93-177 run · L180-383 tracker · L386-664 process · L667-732 git host · L735-860 scope · L863-1122 MR ·
-  L1125-1226 republish · L1229-1564 artefact verbs · L1567-1582 plugins · L1585-1730 CLI
+Sections: L52-91 config · L93-177 run · L180-383 tracker · L386-664 process · L667-732 git host · L735-860 scope · L863-1129 MR ·
+  L1132-1233 republish · L1236-1571 artefact verbs · L1574-1589 plugins · L1592-1737 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -884,7 +884,11 @@ def _ui_line_missing(worktree, tgt, body_md):
     """Changed UI files vs origin/<target> when the body has no 'UI:' line, else []."""
     if re.search(r'(?im)^\s*[-*|]?\s*(\*\*)?UI(\*\*)?\s*[:|]', body_md) or not tgt:
         return []
-    return [f for f in changed_files(worktree, tgt) if UI_FILES.search(f.strip())]
+    try:
+        return [f for f in changed_files(worktree, tgt) if UI_FILES.search(f.strip())]
+    except SystemExit as e:   # a warning's check never stops the MR
+        print(f'[mr] UI line not checked: {e}', file=sys.stderr)
+        return []
 
 
 def task_link():
@@ -1058,17 +1062,20 @@ def of_mr(items, url, urls):
     return [f for f in items if hit(f, url) or not any(hit(f, u) for u in urls)]
 
 
+CUT = ' [cut: the rest is in the review]'
+
+
 def followups(findings, url):
     """Non-blocking review findings -> a bullet each under the MR body's "## Follow-ups" (above the footer), a repeat once -> the
     bullets added"""
     host, proj, iid, mr = _mr_read(url, 'followups')
-    body, key = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n'), lambda s: re.sub(r'\W+', ' ', s.split(': ', 1)[-1]).strip().lower()
+    body, key = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n'), lambda s: re.sub(r'\W+', ' ', s.split(': ', 1)[-1].replace(CUT, '')).strip().lower()
     sec = re.search(r'(?ms)^## Follow-ups[ \t]*\n(.*?)(?=^## |' + (f'^{re.escape(FOOTER)}|' if FOOTER else '') + r'\Z)', body)
     seen, new = {key(b) for b in re.findall(r'(?m)^- (.+)$', sec.group(1) if sec else '')}, []
     for f in findings:   # revy keys too (retro tidy-14)
         loc = f"{f['file']}{':' + str(f['line']) if f.get('line') else ''}" if f.get('file') else str(f.get('where') or '-')
         txt = ' -> '.join(x for x in (' '.join(str(f.get('problem') or f.get('evidence') or '').split()), ' '.join(str(f.get('change') or '').split())) if x)
-        b = f"{f.get('severity') or 'should-fix'}: `{loc}`: {txt if len(txt) <= 300 else txt[:300] + ' [cut: the rest is in the review]'}"
+        b = f"{f.get('severity') or 'should-fix'}: `{loc}`: {txt if len(txt) <= 300 else txt[:300] + CUT}"
         if txt and key(b) not in seen:
             seen.add(key(b)); new.append(b)
     if not new:

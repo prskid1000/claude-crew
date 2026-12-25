@@ -442,6 +442,27 @@ def test_video_stt_flags(kit_env, monkeypatch):
     assert video.evidence('stt', '') == 2
 
 
+def test_a_check_that_checked_nothing_is_no_pass(kit_env, tmp_path, monkeypatch):
+    """A Maven -Tests name no class has ends 5; a broken .claude-stack.json is named; a killed tsc keeps its code; an edit during a run drops its source key."""
+    from crafty.lib import check as C, check_stamps as cs, stack, ts_typecheck as ts
+    d, conf = str(tmp_path), tmp_path / '.claude-stack.json'
+    (tmp_path / 'pom.xml').write_text('<project/>')
+    conf.write_text('{"stack": "custom", "commands": {"test": "mvn -q test -Dtest={tests}"}}')
+    monkeypatch.setattr(C, 'check_repo', lambda d: {'top': str(tmp_path), 'conf': {'name': 'm'}})
+    monkeypatch.setattr('crafty.lib.gate.gate', lambda **k: 0)
+    assert C.check(dir=d, step='test', tests='NopeTest', force=True) == 5
+    conf.write_text('{torn')
+    with pytest.raises(LookupError, match='is no JSON object'):
+        stack.get_stack(d)
+    monkeypatch.setattr(C, 'changed_files', lambda d: [])
+    assert ts.split_errors(['a.ts(1,1): error TS2322: x'], 137, '', None, {'dir': d}, 'log') == 137
+    keys, ck = iter(['k1', 'k2']), {'state': {}}
+    monkeypatch.setattr(cs, 'source_key', lambda *a: next(keys))
+    monkeypatch.setattr(cs, 'save_main_key', lambda *a: None)
+    cs.save_stamp(d, 'test|x', ck=ck)
+    assert ck['state']['src_key'] is None
+
+
 def test_java_inc_conf_reads_the_repo_entry_not_the_slot_folder(tmp_path):
     """A pool slot's folder (falcon-app) is no repos[] name: javaIncremental comes from check_repo's entry, else the folder lookup."""
     from crafty.lib import check_stamps as cs
@@ -585,14 +606,19 @@ def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypat
 
 
 @pytest.mark.real
-def test_spec_shim_self_check():
-    """spec.mjs --self-check: the jasmine / jest shim's matcher cases (toThrowError(Type, msg) holds both) pass under node."""   # ref-ok: spec.mjs stays JS (owner 2026-12-04)
+def test_spec_shim_self_check(tmp_path):
+    """spec.mjs --self-check: the jasmine / jest shim's matcher cases (toThrowError(Type, msg) holds both) pass under node; a named spec that is not there fails the run."""   # ref-ok: spec.mjs stays JS (owner 2026-12-04)
     import shutil
     if not shutil.which('node'):
         pytest.skip('never here: node is not on PATH')
     mjs = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'crafty', 'spec.mjs')   # ref-ok: node runs the .mjs
-    r =subprocess.run([shutil.which('node'), mjs, '--self-check'], capture_output=True, text=True, encoding='utf-8', timeout=60)   # param-ok: hang bound
+    r = subprocess.run([shutil.which('node'), mjs, '--self-check'], capture_output=True, text=True, encoding='utf-8', timeout=60)   # param-ok: hang bound
     assert r.returncode == 0 and 'self-check: 4 passed, 0 failed' in r.stdout, r.stdout + r.stderr
+    (tmp_path / 'node_modules' / 'esbuild').mkdir(parents=True)   # a bundler that hands the source back
+    (tmp_path / 'node_modules' / 'esbuild' / 'index.js').write_text("exports.build = async (o) => ({ outputFiles: [{ text: require('fs').readFileSync(o.entryPoints[0], 'utf8') }] })")
+    (tmp_path / 'a.spec.js').write_text("describe('a', () => it('b', () => expect(1).toBe(1)))")
+    runs = [subprocess.run([shutil.which('node'), mjs, '--dir', str(tmp_path), *w], capture_output=True, text=True, encoding='utf-8', timeout=60) for w in (['a.spec.js'], ['a.spec.js', 'gone'])]   # param-ok: hang bound
+    assert [x.returncode for x in runs] == [0, 1] and "NOT RUN: no spec matches 'gone'" in runs[1].stdout, [x.stdout + x.stderr for x in runs]
 
 
 def test_area_globs_one_matcher():

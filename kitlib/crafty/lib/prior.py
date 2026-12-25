@@ -2,9 +2,9 @@
 Similar tasks, MRs, branches and commits tagged with the task, code hits of -Symbol, own docs and QA runs; the result is kept on the task.
 Usage: crafty.py prior [-Task] <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]
 Exit codes: 0 nothing that stops · 1 FOUND prior work · 2 usage.
-Sections: L14-118 prior
+Sections: L14-123 prior
 """
-import datetime as dt, json, os.path as osp, re
+import datetime as dt, json, os.path as osp, re, sys
 from concurrent.futures import ThreadPoolExecutor
 
 from _kit import cli, config, host, jsonio, paths, proc, tracker
@@ -15,6 +15,9 @@ from _kit import params
 def _git(d, *a):
     r = proc.git(d, *a, timeout=60)   # param-ok: hang bound
     return r.code, [x for x in (r.out or '').splitlines() if x]
+
+
+NO_MRS = re.compile(r'(?i)(HTTP 404\b|\b404 [\w ]*not found|resources do not exist)|unknown git host|^no mr\.list$')   # group 1: the host has no such repo; else no host that lists MRs
 
 
 @cli.aliases(task=['Item'])
@@ -41,14 +44,16 @@ def prior(task='', *, repo='', query='', symbol='', json_: bool = False):
     repos = [repo] if repo else (list(kc.tracker_repos or []) or [x.get('name') for x in (config.value('repos', []) or []) if isinstance(x, dict)])
     qs = [tag] + ([query] if query else [])
 
-    def ask(rq):
-        return host.invoke('mr.list', {'repo': host.host_project(re.split(r'[\\/]', rq[0])[-1], raw=True), 'state': 'all', 'search': rq[1], 'updated_after': paths.kit_stamp('stored', since)})
+    def ask(rq, **k):
+        return host.invoke('mr.list', {'repo': host.host_project(re.split(r'[\\/]', rq[0])[-1], raw=True), 'state': 'all', 'search': rq[1], 'updated_after': paths.kit_stamp('stored', since)}, **k)
     asks = [(r, q) for r in repos if r for q in qs]
     with ThreadPoolExecutor(8) as ex:   # one repo after another: 6 s for 4
         got = dict(zip(asks, ex.map(ask, asks)))
     for rq in [k for k, v in got.items() if v is None]:   # not read is not none: asked once more, alone (LAST_ERROR is its own); a repo the host does not have holds no MR
-        if (v := ask(rq)) is None and not re.search(r'\b404\b', host.LAST_ERROR):
-            cli.fail('Prior', f'the MRs of {rq[0]} were not read ({host.LAST_ERROR[:160]}): nothing stored; run it again')
+        if (v := ask(rq, no_memo=True)) is None and not (none := NO_MRS.search(host.LAST_ERROR or 'no mr.list')):
+            cli.fail('Prior', f'the MRs of {rq[0]} were not read ({host.LAST_ERROR[:160]}): nothing stored; fix that or run it again')
+        if v is None and not none[1]:
+            print(f'prior: no MRs read for {rq[0]}: {host.LAST_ERROR or "the host has no mr.list command"}', file=sys.stderr)
         got[rq] = v or []
     for r in [x for x in repos if x]:
         n = re.split(r'[\\/]', r)[-1]

@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-479 lanes · L482-690 names · L693-786 helpers ·
-  L789-1257 branches · L1260-1290 sweep · L1293-1376 pool · L1379-1432 progress · L1435-1450 moved
+  L789-1257 branches · L1260-1290 sweep · L1293-1376 pool · L1379-1432 progress · L1435-1448 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -1434,11 +1434,9 @@ def agent_progress_at(entry, step, now=None):
 
 # ---- moved: verbs now in wt_lease.py and wt_sync.py, loaded on first use (no import cycle)
 _MOVED = {
-    'crafty.lib.wt_lease': ('_dump', '_prior_gate', '_task_items', 'branch_refs', 'delete_branch_if_safe', 'new_branch_clash',
-                            'prior_named_override', 'ref_name_clash', 'ref_name_prefix', 'save_wip_patch', 'wt_lease',
-                            'wt_release'),
-    'crafty.lib.wt_sync': ('_capture', '_new_name', '_walk_files', 'held_by', 'kit_sweep', 'leftover_verdict', 'pool_usage',
-                           'remove_leftover', 'repo_sync_state', 'sync_repo', 'wt_pool'),
+    'crafty.lib.wt_lease': ('_prior_gate', '_task_items', 'delete_branch_if_safe', 'new_branch_clash', 'ref_name_clash', 'ref_name_prefix',
+        'save_wip_patch', 'wt_lease', 'wt_release'),
+    'crafty.lib.wt_sync': ('_walk_files', 'kit_sweep', 'leftover_verdict', 'pool_usage', 'remove_leftover', 'repo_sync_state', 'sync_repo', 'wt_pool'),
 }
 
 

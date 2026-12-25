@@ -92,7 +92,7 @@ ai = '| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n
 print('ROW', 'A1' in ends(d._check_doc, 'testing-ai', 'T1', 'a.md', ai) and 'cells' not in ends(d._check_doc, 'testing-ai', 'T1', 'a.md', ai, prior=[ai]))
 os.makedirs('v1'); os.makedirs('v2'); open('v1/1.png', 'w'); open('v2/1.png', 'w')
 d.ADAPTERS['report']['t'] = {'evidence': lambda a: {'files': a['files']}}; d.REPORT_TYPE = 't'
-print('DUP', 'more than one folder' in ends(d.make_evidence, 'e', ['v1/1.png', 'v2/1.png']) and ends(d.make_evidence, 'e', ['v1/1.png', os.path.abspath('v1/1.png')]) == '')
+print('DUP', all('more than one folder' in ends(d.make_evidence, 'e', ['v1/1.png', 'v2/1.png'], dry=y) for y in (False, True)) and ends(d.make_evidence, 'e', ['v1/1.png', os.path.abspath('v1/1.png')]) == '')
 g = d.ADAPTERS['report'].get('gdocs')
 if g:
     gm, calls = sys.modules[g['publish'].__module__] if g['publish'].__module__ in sys.modules else None, []
@@ -104,20 +104,30 @@ print('GDOC', bool(g) and 'Nothing was published' in no and 'create' not in call
 t0 = time.time()
 out = d._run([sys.executable, '-c', "import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(20)'])"], write=True, sec=1)
 print('TREE', 'timed out' in out and time.time() - t0 < 12)
+import subprocess; subprocess.run(['git', 'init', '-q', 'g'])
+unread = 'not read' in ends(d.changed_files, 'g', 'main') and d._ui_line_missing('g', 'main', '') == []
+d.remote, d.changed_files = (lambda w: ('gitlab', 'g/r')), lambda w, b: ['a'] if b == 'main' else sys.exit('not fetched')
+d.CFG['repos'] = [{'name': 'r', 'target': 'main', 'targets': [{'branch': 'rel', 'paths': ['x/**']}]}]
+print('BASE', unread and d.target_of('g') == 'main')
+d._run = lambda *a, **k: '{"iid": 1}\nwarning: a new version'
+one = d._host('mr.get')
+long = {'where': 'a.py:1', 'change': 'x ' * 400}
+d._mr_read, d.FOOTER = (lambda u, v: ('gitlab', 'g/r', 1, {'title': 't', 'description': '## Follow-ups\n- should-fix: `a.py:1`: ' + ('x ' * 400)[:300] + '\n'})), ''
+print('HOST', one == {'iid': 1} and d.followups([long], 'u') == [])
 '''
 
 
 @pytest.mark.real
 def test_devtools_stores_keep_secrets_out_and_history_in(kit, tmp_path):
     """Evidence in any code page is redacted; an unreadable record or a failed update of a doc stops the publish; a row with another cell count and
-    two files of one name are refused; a CLI that hangs ends with its children."""
+    two files of one name are refused; a CLI that hangs ends with its children; an unfetched base is no empty change, and stops no MR."""
     code = f'KIT = {str(kit)!r}\n' + STORES
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), env=clean_env(str(tmp_path / 'home')), timeout=60)
-    assert [x for x in r.stdout.splitlines() if x[:3] in ('RED', 'PUB', 'ROW', 'DUP', 'GDO', 'TRE')] == ['RED True', 'PUB True', 'ROW True', 'DUP True', 'GDOC True', 'TREE True'], r.stdout[-600:] + r.stderr[-900:]
+    assert [x for x in r.stdout.splitlines() if x[:3] in ('RED', 'PUB', 'ROW', 'DUP', 'GDO', 'TRE', 'BAS', 'HOS')] == ['RED True', 'PUB True', 'ROW True', 'DUP True', 'GDOC True', 'TREE True', 'BASE True', 'HOST True'], r.stdout[-600:] + r.stderr[-900:]
 
 
 def test_prior_is_unknown_when_the_host_does_not_answer(kit_env, monkeypatch):
-    """crafty prior: a failed MR read stores no pass; a repo the host does not have holds no MR."""
+    """crafty prior: a failed MR read stores no pass; a repo the host does not have, or no host that lists MRs, holds none."""
     from crafty.lib import prior as P
     kept = []
     monkeypatch.setattr(P.jsonio, 'update_task_index', lambda t, fn: kept.append(t))
@@ -125,11 +135,14 @@ def test_prior_is_unknown_when_the_host_does_not_answer(kit_env, monkeypatch):
     monkeypatch.setattr(P.tracker, 'similar_tasks', lambda *a: [])
     monkeypatch.setattr(P.host, 'invoke', lambda *a, **k: None)
     monkeypatch.setattr(P.host, 'LAST_ERROR', 'HTTP 502')
-    with pytest.raises((SystemExit, Exception)):
-        P.prior('T1', repo='web')
+    for err in ('HTTP 502', 'glab exit 1: GET merge_requests?search=T1-404: 502 Bad Gateway'):
+        monkeypatch.setattr(P.host, 'LAST_ERROR', err)
+        with pytest.raises(P.cli.Stop, match='were not read'):
+            P.prior('T1', repo='web')
     assert not kept
-    monkeypatch.setattr(P.host, 'LAST_ERROR', 'HTTP 404')
-    assert P.prior('T1', repo='web') == 0 and kept == ['T1']
+    for err in ('HTTP 404', 'HTTP 422: The listed users and repositories cannot be searched either because the resources do not exist', 'unknown git host', ''):   # no rerun helps
+        monkeypatch.setattr(P.host, 'LAST_ERROR', err)
+        assert P.prior('T1', repo='web') == 0 and kept.pop() == 'T1', err
 
 
 DEVTOOLS_GATES = r'''

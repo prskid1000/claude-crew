@@ -227,15 +227,15 @@ def make_evidence(name, files, folder=None, parent=None, key=None, dry=False):
     fn = {'local': None, 'command': _evidence_command}.get(st, (ad or {}).get('evidence'))
     if not fn:
         return {}
+    nm = [os.path.basename(f).lower() for f in {os.path.normcase(os.path.abspath(f)) for f in files}]
+    if dup := sorted({x for x in nm if nm.count(x) > 1}):
+        raise SystemExit(f'evidence: {", ".join(dup)} given from more than one folder: links go by file name, rename them. Nothing was uploaded.')
     if dry:
         miss = [f for f in files if not os.path.isfile(f)]
         if miss:
             raise SystemExit(f'devtools.py evidence --dry-run: no such file {miss[0]}')
         return {'dryRun': True, 'store': st, 'type': REPORT_TYPE, 'label': name, 'folderId': folder or (_pub_read(key) if key else {}).get('folderId'),
                 'files': {os.path.basename(f): {'link': f'dry-run:{f}'} for f in files}}
-    nm = [os.path.basename(f).lower() for f in {os.path.normcase(os.path.abspath(f)) for f in files}]
-    if dup := sorted({x for x in nm if nm.count(x) > 1}):
-        raise SystemExit(f'evidence: {", ".join(dup)} given from more than one folder: links go by file name, rename them. Nothing was uploaded.')
     redact_files(files)
     rec = _pub_read(key) if key else {}
     with _going(f'evidence {name}', (key or '').rpartition(':')[0]):

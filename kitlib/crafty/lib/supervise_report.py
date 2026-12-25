@@ -3,17 +3,8 @@ reach its names here on first use. Usage: from crafty.lib import supervise_repor
 import importlib
 
 _MOVED = {
-    'bossy.lib.supervise_report': (
-        'RETRY_RX', '_ALIKE', '_ISet', '_JOIN_RX', '_PATH', '_PHASES', '_board_rows', '_ctime', '_dt', '_entry_argv', '_first', '_meta_type', '_mins',
-        '_mtime', '_n1', '_now', '_opt', '_tail_lines', '_text', '_tok', 'ack_ref', 'ack_text', 'ack_whole', 'ack_wholes', 'acked', 'add_flag_ack',
-        'alike_member', 'anomalies', 'as_list', 'background_call', 'board_agent', 'brief_alike', 'brief_paths', 'cell', 'checkpoint_now', 'config',
-        'find_caller_session', 'find_transcript', 'flag_cells', 'flag_groups', 'flag_key', 'format_doc', 'format_doing', 'format_report',
-        'format_supervise_out', 'group_problem', 'inbox_file', 'kst', 'lane_text', 'limit_cell', 'locked', 'md_cell', 'merged_at', 'msg_key',
-        'msg_target', 'next_phase', 'num_text', 'param_obs', 'paths', 'pnum', 'read_inbox_new', 'read_json', 'read_state', 'read_tracking',
-        'report_data', 'running_now', 's_', 'select_flags', 'send_board_msg', 'shell_cells', 'show_gate_inbox', 'show_verb_inbox', 'sorted_lists',
-        'status_rows', 'sweep_call', 'sweep_mode', 'transcript_marker', 'transcript_sessions', 'write_atomic', 'write_state',
-        'write_supervise_report'
-    ),
+    'bossy.lib.supervise_report': ('acked', 'find_transcript', 'flag_groups', 'flag_key', 'format_supervise_out', 'inbox_file', 'report_data',
+        'send_board_msg', 'show_gate_inbox', 'show_verb_inbox', 'status_rows'),
 }
 
 
