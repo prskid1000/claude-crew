@@ -282,6 +282,8 @@ def test_a_stopped_engine_run_is_never_the_cached_answer(rv, tmp_path, monkeypat
     monkeypatch.setattr(rv.binary, '_ghidra_cmd', lambda *a: ['g'])
     monkeypatch.setattr(rv.binary, 'rizin_index', lambda subj, out, why: (0, 'rizin', why))
     rv.lib.CUT.clear()
+    assert rv.lib.run([sys.executable, '-c', 'import time; time.sleep(30)'], timeout=1)[0] == 124 and rv.lib.CUT == [sys.executable]
+    rv.lib.CUT.clear()
     for code, want in ((124, 'rizin'), (1, 'rizin'), (0, 'ghidra')):
         monkeypatch.setattr(rv.lib, 'run', ghidra(code))
         assert rv.binary.index_functions(types.SimpleNamespace(timeout=1), subj, out)[1] == want
