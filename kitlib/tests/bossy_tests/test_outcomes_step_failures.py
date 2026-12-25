@@ -78,6 +78,9 @@ def test_a_runs_spend_goes_to_the_tasks_it_names_by_their_whole_id(kit_env, monk
     monkeypatch.setattr(outcomes, '_args_raw', lambda l: l['args'])
     c = outcomes.outcome_context()
     assert c['spend'] == {'T-1': 100, 'T-12': 40} and set(c['startAt']) == {'T-1', 'T-12'}
+    for text in ('b/T-1-2fa-login', r'{"brief": "fix\nT-1: login"}'):   # a slug that starts with a digit; a line start in JSON args
+        rows['launches'][0]['args'] = text
+        assert outcomes.outcome_context()['spend'].get('T-1') == 100, text
 
 
 def test_outcome_rows_stage_came_back_and_monotonic_sweep(kit_env, monkeypatch):

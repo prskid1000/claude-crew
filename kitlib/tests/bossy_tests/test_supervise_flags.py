@@ -12,7 +12,7 @@ from bossy.lib import release_cleanup, stop, supervise_flags as sfl, supervise_r
 from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
 
 
-def test_supervise_days_and_cpu_stats_with_no_stats_reset(kit_env):
+def test_supervise_days_and_cpu_stats_with_no_stats_reset(kit_env, monkeypatch):
     """With no stats reset, the day list starts today with no failures and the CPU stats still update."""
     # no stats reset = datetime.min (astimezone: Errno 22 on Windows); the sweep's aware time vs naive stamps
     at = datetime.datetime.now().astimezone()
@@ -20,6 +20,12 @@ def test_supervise_days_and_cpu_stats_with_no_stats_reset(kit_env):
     assert [d['day'] for d in days][0] == at.strftime('%Y-%m-%d') and all(d['failed'] is None for d in days)
     prior = {'at': ss.dt(at - datetime.timedelta(minutes=5)).isoformat(), 'samples': [{'at': ss.dt(at).isoformat()}]}
     assert isinstance(ss.update_cpu_stats(prior, at, dirs=[]), dict)
+    cores = ss.os.cpu_count() or 1
+    monkeypatch.setattr(ss, 'cpu_groups', lambda: [])
+    monkeypatch.setattr(ss, 'sweep_procs', lambda: [{'Id': 0, 'Name': 'Idle', 'ParentId': 0, 'Cpu': 90.0 * cores}, {'Id': 7, 'Name': 'java', 'ParentId': 1, 'Cpu': 100 + 40.0 * cores}])
+    now = datetime.datetime(2026, 12, 25, 12)
+    prior = {'at': (now - datetime.timedelta(seconds=100)).isoformat(), 'acc': {'7|': 100.0, 'idle': 0.0}}
+    assert ss.update_cpu_stats(prior, now, dirs=[])['samples'][-1]['all'] == 40.0   # the idle counter says 10 %, its processes used 40 %
 
 
 def test_builds_over_rate_skips_finished_agents(kit_env, monkeypatch):

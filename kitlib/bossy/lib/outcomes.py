@@ -249,7 +249,7 @@ def outcome_context():
         if d.get('task'):
             c['decisions'][str(d['task'])] = c['decisions'].get(str(d['task']), 0) + 1
     ids = list(c['ix'])
-    rx = {t: re.compile(rf'(?<!\w){re.escape(t)}(?!\w|-\d)') for t in ids}   # the whole id: not inside a longer id, a commit or a line range
+    rx = {t: re.compile(rf'(?:(?<!\w)|(?<=\\[nrt])){re.escape(t)}(?!\w|-\d+(?![\w-]))') for t in ids}   # the whole id (JSON's \n may stand before it): not inside a longer id, a commit or as the start of a line range
     named = lambda s: [t for t in ids if t in s and rx[t].search(s)]
     selfs = _json_files('launches', 'self-*.json')
     for l in (l for l in selfs if l.get('at') and re.search('buildy', _s(l.get('script')))):   # agent start: the first build run naming the task

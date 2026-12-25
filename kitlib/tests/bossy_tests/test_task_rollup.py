@@ -48,6 +48,8 @@ def test_the_hook_reads_the_tracked_tasks_once_per_loop(kit_env, monkeypatch):
     late = {'task': 'T0', 'track': {'task': 'T', 'mrs': []}}   # its MR taken off after the shared read
     monkeypatch.setattr(tr.jsonio, 'read_state', lambda f: late)
     assert tr.update_task_items('T0', trk={'T0': {'mrs': ['web!1']}}) is None
+    late, _ = {'task': 'T0'}, seen.clear()   # untracked meanwhile
+    assert tr.update_task_items('T0', trk={'T0': {'mrs': ['web!1']}}) is None and seen == []
 
 
 def test_rollup_triage_table_agents_and_status_sweep(kit_env, monkeypatch, tmp_path):

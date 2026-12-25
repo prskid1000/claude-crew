@@ -553,7 +553,7 @@ def update_task_items(task, t=None, force=False, trk=None):
     dsc = {e['id']: e['text'] for e in desc_items(t.get('description'))} if t else dict(x['itemDesc']) if isinstance(x.get('itemDesc'), dict) else {}
     dropped = x.get('itemsDropped') or []
     ids = [i for i in (desc_item_ids(t.get('description')) if t else x.get('itemIds') or []) if i and i not in dropped]
-    trk = jsonio.read_tracking()['tasks'] if trk is None else dict(trk, **({task: x['track']} if isinstance(x.get('track'), dict) else {}))
+    trk = jsonio.read_tracking()['tasks'] if trk is None else dict(trk, **{task: x['track'] if isinstance(x.get('track'), dict) else {}})
     tr = trk.get(task) or {}
     if not ids and [d for d in dropped if d]:
         return None   # every item forgotten: no MRs line either
