@@ -258,7 +258,7 @@ def part_hit(nd, text):
     """A test names a part: a verb as `<script> <verb>` / `$Script <verb>` with the script named, a python function as name(, else its label.
     A plain `in` first: a pick asks this some 100,000 times, and most answers are no."""
     lab = str(nd[0])
-    if lab[:-1] not in text if lab.endswith('()') else any(w not in _low(text) for w in lab.lower().split(' ', 1)):
+    if lab[:-1] not in text if lab.endswith('()') and ' ' not in lab else any(w not in _low(text) for w in lab.lower().split(' ', 1)):
         return False
     if nd[1] == 'cmd' and ' ' in lab:
         s, v = lab.split(' ', 1)

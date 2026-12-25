@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L46-62 coverage · L64-79 paths · L81-152 state · L154-229 kitlog · L231-940 load · L942-1137 lint ·
-  L1139-1618 lint areas · L1620-1648 report · L1650-1949 lint command · L1951-2081 audit · L2083-2117 registry ·
-  L2119-2174 runOn · L2176-2262 tools · L2264-2678 registries · L2680-2981 arch lint · L2983-2988 words · L2992-3073 budget ·
-  L3076-3200 plugins · L3202-3440 state lint · L3442-3520 main"""
+  L1139-1617 lint areas · L1619-1647 report · L1649-1948 lint command · L1950-2080 audit · L2082-2116 registry ·
+  L2118-2173 runOn · L2175-2261 tools · L2263-2677 registries · L2679-2980 arch lint · L2982-2987 words · L2991-3072 budget ·
+  L3075-3199 plugins · L3201-3439 state lint · L3441-3519 main"""
 import ast, contextlib, datetime, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1491,7 +1491,6 @@ def paths_lint(k, bad):
         bad('RUNTIME-MAP', PATHS_JSON, 'invalid JSON')
     raw = [(re.compile(r'\.(?:claude-)?runtime[\\/]+[\w<$]'), 'a hard-coded .runtime/<sub> path'),
      (re.compile(r"""(\$env:|environ(\.get)?\(?['"\[]|process\.env\.)CLAUDE_RUNTIME"""), 'reads $CLAUDE_RUNTIME itself'),
-     (re.compile(r'\$KitConf\.Runtime\b'), 'joins onto $KitConf.Runtime'),
      (re.compile(r'\$\{RT\}/'), 'builds ${RT}/<sub> by hand')]
     for f in k.files:
         if f in PATH_HELPERS or not f.endswith(('.py', '.js')):

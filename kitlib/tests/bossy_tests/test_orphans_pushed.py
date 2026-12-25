@@ -136,6 +136,17 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, monkeypatch,
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # a newer rescue reopens it
 
 
+@pytest.mark.parametrize('said, whole', [('wip: pushed origin/wip/f/x', True), ('wip: pushed origin/wip/f/x; NOT the uncommitted work (git add failed)', False),
+                                         ('wip: push refused: x', False)])
+def test_a_slot_rescue_says_what_only_this_disk_holds(kit_env, tmp_path, monkeypatch, said, whole):
+    recs = []
+    monkeypatch.setattr(orphans.host, 'wip_snapshot', lambda *a: said)
+    monkeypatch.setattr(orphans, 'save', recs.append)
+    monkeypatch.setattr(orphans.util, 'kit_cmd', lambda *a: type('R', (), {'out': 'released'}))
+    orphans.orphan_slot({'path': str(tmp_path), 'branch': 'f/x', 'repo': str(tmp_path), 'agent': 'devy-1', 'slot': 's1'})
+    assert recs[0]['rescued'] is whole and ('holds the same work' in recs[0]['relaunch']) is whole
+
+
 def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch):
     """A pool slot record whose task is in test retires with an INFO; one with local-only work stays ACT."""
     from _kit import tracker

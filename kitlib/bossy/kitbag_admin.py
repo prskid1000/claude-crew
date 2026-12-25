@@ -9,8 +9,8 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L21-57 helpers · L59-166 setup · L168-448 config · L450-664 recover · L667-721 release · L723-815 scan ·
-  L817-850 characters · L852-984 tools · L986-1103 org layer
+Sections: L21-57 helpers · L59-166 setup · L168-448 config · L450-663 recover · L666-720 release · L722-814 scan ·
+  L816-849 characters · L851-983 tools · L985-1102 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -633,8 +633,7 @@ def cmd_recover(kit, fix):
                 if e.get('unit'):   # its work is cut, not done: the crash ask offers it
                     e['crashed'] = datetime.datetime.now(datetime.timezone.utc).isoformat()
                 e['leftBy'] = f'kitbag audit recover (no heartbeat > {stale_h:g} h)'
-                with open(p, 'w', encoding='utf-8') as fh:
-                    json.dump(e, fh, indent=2)
+                jsonio.write_atomic(p, json.dumps(e, indent=2))
                 out('FIX', 'RECOVER-BOARD', f, f'stale board entry {e.get("agent")} ({e.get("run")}) marked left ({age_h:.0f} h without a heartbeat)')
             else:
                 out('WARN', 'RECOVER-BOARD', f, f'board entry {e.get("agent")} ({e.get("run")}) has no heartbeat for {age_h:.1f} h',

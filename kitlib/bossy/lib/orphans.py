@@ -288,10 +288,10 @@ def orphan_slot(ls):
         m, rn = re.match(r'^([a-z]+)-', agent), osp.basename(repo.rstrip('\\/'))
         save({'name': re.sub(r'\W+', '-', f"{ls.get('slot')}-{br}"), 'kind': 'pool slot', 'agent': agent, 'path': '', 'slot': path, 'repo': repo, 'branch': br, 'target': tgt,
               'files': [x[3:] for x in _g(path, 'status', '--porcelain')[1]], 'idleMin': int(float(ls.get('graceMin') or 0)), 'done': wip,
-              'rescued': 'refused' not in wip, 'patch': '',
+              'rescued': not re.search('refused|NOT the', wip), 'patch': '',
               'relaunch': format_agent(m.group(1) if m else 'devy', f'resume {agent}',
                                        f'Resume {agent} from its checkpoint (python -X utf8 {_dev()} checkpoint -Agent {agent} -Read): crafty.py wt lease -Branch {br} '
-                                       f'-Repo {rn} -Agent <new id> gets the slot back with its WIP commit; origin/wip/{br} holds the same work.')})
+                                       f'-Repo {rn} -Agent <new id> gets the slot back with its work; ' + ('what was not pushed is only on this disk.' if re.search('refused|NOT the', wip) else f'origin/wip/{br} holds the same work.'))})
     with leases.lease_reason(f"reclaim: no live holder for {ls.get('graceMin')} min"):
         out = util.kit_cmd('dev', ['wt', 'release', '-Dir', path]).out.splitlines()
     r = out[-1] if out else ''
