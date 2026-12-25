@@ -101,6 +101,19 @@ def test_an_older_coverage_map_adds_areas_and_leaves_out_none(monkeypatch, kitba
         assert pick() == want
 
 
+def test_a_hub_more_areas_ran_than_the_cap_fills_its_pick_from_them(monkeypatch, kitbag):
+    """27 areas ran adapters.py's changed function and the pick was the 2 whose text names it (2026-12-25)."""
+    im, f = kitbag.plugin('impact'), 'kitlib/_kit/zed.py'
+    for n, v in (('pointer_edit', lambda *a: None), ('hunk_lines', lambda *a: [3]), ('kit_param', lambda k: 3), ('guard_areas', lambda k: {'guard'}),
+                 ('load_map', lambda *a: {'by': {f + '#go': range(5)}, 'area': dict(enumerate(('big', 'guard', 'names', 'small', 'uses')))})):
+        monkeypatch.setattr(im, n, v)
+    text = {'big': 'x' * 90, 'guard': 'y' * 50, 'names': f, 'small': '', 'uses': 'go(1)'}
+    texts = {f: '', **{f'kitlib/tests/core/test_{a}.py': t for a, t in text.items()}}
+    data = {'nodes': [['go()', 'fn', 0, 1, 0, '', 10]], 'files': [{'id': f}], 'edges': [], 'issues': [], 'cycles': []}
+    got, why = im.cover_pick(SRC, data, texts, f, 'HEAD', 3, ['names', 'guard'])
+    assert len(got) == 3 and 'names' in got and 'big' not in got and any('5 areas ran its changed parts' in w for w in why), got
+
+
 def test_a_new_test_file_picks_the_area_list_check_too(kitbag):
     """Only kit-tests-runner sees an area no set lists: a new one landed green and turned main red (2026-12-24)."""
     fl, runner = kitbag.plugin('impact'), 'kitlib/tests/runner/test_kit_tests_runner.py'

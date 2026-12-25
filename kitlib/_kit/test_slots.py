@@ -18,7 +18,7 @@ Sections: L36-122 pool · L125-298 lease · L301-376 show and prune"""
 import collections, contextlib, json, os, re, time
 import os.path as osp
 
-from . import config, leases, paths
+from . import config, leases, os_, paths
 from .jsonio import read_json, write_atomic
 from .locks import locked
 from .proc import pid_alive, pid_start
@@ -132,18 +132,18 @@ def run_mark(pid, start):
 
 def runner_children(o):
     """The pids of the living processes a runner (a lease's pid, pidStart) started: those carrying its RUN_ENV mark and all below them. Never by
-    the runner's pid alone: the OS gives it to others. The shared test mysqld has no mark. No ppid in the scan: it takes most of the time."""
+    the runner's pid alone: the OS gives it to others. The shared test mysqld has no mark."""
     import psutil
     from . import clock
     t0 = clock.parse(o.get('pidStart') or '')
     t0, mark, out = t0.timestamp() - 2 if t0 else 0, run_mark(o.get('pid'), o.get('pidStart')), []
-    procs = [p for p in psutil.process_iter(['create_time']) if p.pid and (p.info['create_time'] or 0) >= t0]
-    for p in sorted(procs, key=lambda p: (p.info['create_time'], p.pid)):
-        if p.pid in out:
+    for _, pid in sorted((t, pid) for pid, (t, _) in os_.proc_starts().items() if pid and t >= t0):
+        if pid in out:
             continue
         with contextlib.suppress(psutil.Error, OSError):   # gone meanwhile, or another user's: none of a run's
+            p = psutil.Process(pid)
             if p.environ().get(RUN_ENV) == mark:
-                out.append(p.pid)
+                out.append(pid)
                 out += [c.pid for c in p.children(recursive=True) if c.pid not in out]   # psutil compares the start times
     return out
 

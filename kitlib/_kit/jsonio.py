@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-31 once · L34-284 io · L287-332 state · L335-444 tracking
+Sections: L10-31 once · L34-288 io · L291-336 state · L339-448 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -72,16 +72,20 @@ def json_default(o):
     return str(o)
 
 
-def dumps(data):
-    """The kit's file JSON: indent 2, UTF-8 kept (ConvertTo-Json -Depth 32 layout differs; readers parse, never diff); a lone surrogate, which no
-    UTF-8 file holds, stays a \\u escape."""
+def _utf8(text):
+    """JSON text with each lone surrogate, which no UTF-8 file holds, as its \\u escape."""
     import re
-    return re.sub('[\ud800-\udfff]', lambda m: f'\\u{ord(m[0]):04x}', json.dumps(data, indent=2, ensure_ascii=False, default=json_default))
+    return re.sub('[\ud800-\udfff]', lambda m: f'\\u{ord(m[0]):04x}', text)
+
+
+def dumps(data):
+    """The kit's file JSON: indent 2, UTF-8 kept (ConvertTo-Json -Depth 32 layout differs; readers parse, never diff)."""
+    return _utf8(json.dumps(data, indent=2, ensure_ascii=False, default=json_default))
 
 
 def compact(o):
     """One-line JSON (log lines, JSONL rows, page data): no spaces, UTF-8 kept, dates as ISO text."""
-    return json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=json_default)
+    return _utf8(json.dumps(o, ensure_ascii=False, separators=(',', ':'), default=json_default))
 
 
 def member(d, k, default=None):

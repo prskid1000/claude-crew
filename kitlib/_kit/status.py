@@ -2,7 +2,7 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L19-51 times · L54-170 workflows · L173-275 files · L278-416 transcripts · L419-521 cells
+Sections: L19-51 times · L54-168 workflows · L171-273 files · L276-414 transcripts · L417-519 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
@@ -101,8 +101,10 @@ def workflow_stop(d, records=None):
     h = [r for r in records if r.get('holderPid')]
     if h:
         return None if any(holder_alive(r) is not False for r in h) else 'session gone'
+    if records:
+        return None
     cs, c = claude_starts(), _ctime(d)
-    if not records and cs and c and not any(x <= c for x in cs):
+    if cs and c and not any(x <= c for x in cs):
         return 'session gone'   # no Claude process found: unknown
     return None
 
@@ -162,12 +164,8 @@ def run_closeable(d, records=None, events=None, now=None):
 
 def claude_starts():
     """Collect start timestamps of running `claude*` processes."""
-    import psutil
-    out = []
-    for p in psutil.process_iter(['name', 'create_time']):
-        if re.match(r'^claude', re.sub(r'\.exe$', '', p.info.get('name') or '', flags=re.I), re.I) and p.info.get('create_time'):
-            out.append(datetime.datetime.fromtimestamp(p.info['create_time']))
-    return out
+    from .os_ import proc_starts
+    return [datetime.datetime.fromtimestamp(t) for t, name in proc_starts().values() if name.lower().startswith('claude') and t > 0]
 
 
 # ---- files: JSON folders, sweep memo, journals
