@@ -2,7 +2,7 @@
 .claude-stack.json overrides (stack, commands, deps). Presets: crafty.lib.stack_presets (core first, then stack.presets).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0 ok, a FAILED stop = 1.
 
-Sections: L20-53 get_stack · L56-70 find_stack · L73-93 stack"""
+Sections: L20-54 get_stack · L57-71 find_stack · L74-94 stack"""
 import json, os
 import os.path as osp
 
@@ -37,7 +37,8 @@ def get_stack(d):
                 det['deps'] = []
     deps = list(det['deps'])
     ovr = read_json(osp.join(d, '.claude-stack.json'))
-    ovr = ovr if isinstance(ovr, dict) else None
+    if not isinstance(ovr, dict) and osp.exists(osp.join(d, '.claude-stack.json')):
+        raise LookupError(f"stack: {osp.join(d, '.claude-stack.json')} is no JSON object: fix it (its commands are not used)")
     if not s and not (ovr or {}).get('stack') and (has(d, 'build.gradle', 'build.gradle.kts', 'settings.gradle*')
                                                    or has(d, '*.sln', '*.csproj', '*.fsproj', 'go.mod', 'Cargo.toml', 'CMakeLists.txt', 'Makefile')):
         raise LookupError(f'stack: no preset detects {d} (a .claude-stack.json sets one; skills/crafty/references/configuration.md)')

@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L22-70 lock · L73-164 repo · L167-224 python env · L227-325 e2e lanes · L328-517 e2e · L520-548 migrations ·
-  L551-804 steps
+  L551-807 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -100,7 +100,7 @@ def changed_files(d):
         if rc == 0 and o.strip():
             base = o.strip()
             break
-    ls = _lines(d, 'diff', '--name-only', '--diff-filter=ACMR', base or 'HEAD', '--', '.') + _lines(d, 'ls-files', '--others', '--exclude-standard', '--full-name', '--', '.')
+    ls = _lines(d, '-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=ACMR', base or 'HEAD', '--', '.') + _lines(d, '-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '--full-name', '--', '.')
     return list(dict.fromkeys(p for p in (osp.abspath(osp.join(top, x)) for x in ls) if osp.exists(p)))
 
 
@@ -790,6 +790,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                     cs.save_stamp(d, slot, rc, run_log, cs.run_failures((read_text(run_log) or '').splitlines()), ck)
                 print(f"[check] {s} FAILED (exit {rc}){f'; log {run_log} (read a range, never rerun to see more)' if run_log else ''}")
                 return rc
+            if s == 'test' and tl and re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) and not ct.tests_ran(d, bt0.timestamp()):   # its flags let a name that matches nothing pass
+                print(f'[check] exit 5: no test ran for -Tests {tests}: no such test class (not a pass)')
+                return 5
             if s == 'build' and not unrun:
                 cs.save_check_build(d, cmd, bt0, ck)
             if slot and not unrun:

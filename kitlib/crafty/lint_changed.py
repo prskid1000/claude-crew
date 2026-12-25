@@ -7,7 +7,7 @@ hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo pat
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L21-116 context · L119-143 changed · L146-274 tools · L277-345 main
+Sections: L21-116 context · L119-143 changed · L146-274 tools · L277-348 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -123,7 +123,7 @@ def changed_lines(root, base, rels):
     diff = ''.join(git(root, ['diff', '-U0', '--no-color', '--no-ext-diff', '--src-prefix=a/', '--dst-prefix=b/', base, '--', *c]) for c in chunks(rels))
     for ln in diff.split('\n'):
         if ln.startswith('+++ '):
-            cur = key(ln[6:]) if ln.startswith('+++ b/') else None
+            cur = key(ln[6:].rstrip('\t')) if ln.startswith('+++ b/') else None
             if cur:
                 out[cur] = set()
             continue
@@ -289,6 +289,9 @@ def main(argv):
         if not top or not opt('--base'):
             print('usage: lint_changed.py --dir <worktree> --base <ref> [file ...]', file=sys.stderr)
             return 2
+        if not git(top['root'], ['rev-parse', '-q', '--verify', opt('--base') + '^{commit}']).strip():   # every finding would be off its changed lines
+            print(f"LINT not run: --base {opt('--base')} is no commit here (git fetch)")
+            return 3
         i = 0
         while not roomy():
             if i >= 12:
@@ -319,9 +322,9 @@ def main(argv):
         return 0
     file = osp.normpath(osp.join(j.get('cwd') or os.getcwd(), fp))
     top = top_of(osp.dirname(file)) if osp.exists(file) else None
-    if not top or not top['linked'] or is_kit_tree(top['root']) or not roomy():
+    if not top or not top['linked'] or is_kit_tree(top['root']):
         return 0
-    if not JS.search(file) and not PRETTY.search(file) and not any(isinstance(r, dict) and r.get('lint') for r in CFG.get('repos') or []):
+    if not JS.search(file) and not PRETTY.search(file) and not any(isinstance(r, dict) and r.get('lint') for r in CFG.get('repos') or []) or not roomy():   # the RAM check last: 80 ms
         return 0
     found_all = lint(top['root'], [osp.relpath(file, top['root']).replace('\\', '/')], 'HEAD', True)
     found = [f for f in found_all if not f.get('crash')]

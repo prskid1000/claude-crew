@@ -2,8 +2,8 @@
 Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['state'] = {src_key, main_skip, java_inc}, ck['cmd'] =
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
-Sections: L15-45 check builds · L48-130 check stamps · L133-216 main skip · L219-301 java incremental · L304-319 ci runs ·
-  L322-370 run digest
+Sections: L15-45 check builds · L48-131 check stamps · L134-217 main skip · L220-302 java incremental · L305-320 ci runs ·
+  L323-371 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -122,6 +122,7 @@ def save_stamp(d, slot, rc=0, log='', sums=(), ck=None):
     if not key:
         return
     if str(source_key(d) or '') != key:
+        ck['state']['src_key'] = None   # the next step reads the new sources' key, never this one's old pass
         print('[check] sources changed during the run: result not kept; rerun when your edits are done')
         return
     h = read_stamps(d)

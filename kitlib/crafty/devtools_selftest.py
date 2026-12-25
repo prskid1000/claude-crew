@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-404 selftest · L407-1046 selftest helpers
+# Sections: L6-404 selftest · L407-1047 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -917,7 +917,8 @@ def _publish_selftest(expect, refused):
         expect('finish lists each MR with its tester guide state; refused before the status move',
                'MR web!5 (opened): tester guide MISSING' in fe.getvalue() and 'MR web!6 (merged): tester guide linked' in fe.getvalue() and not [a for a in calls if a[0] == 'status'])
         hc = []
-        g.update(remote=lambda w: ('gitlab', 'g/r'), _run=lambda *a, **k: 'f/x', _host=lambda v, **a: hc.append(v) or (
+        cf0 = g['changed_files']
+        g.update(remote=lambda w: ('gitlab', 'g/r'), changed_files=lambda w, b: [], _run=lambda *a, **k: 'f/x', _host=lambda v, **a: hc.append(v) or (
             [{'iid': 5, 'web_url': 'https://h/g/r/5'}] if v == 'mr.list' else {'web_url': 'https://h/g/r/5'}))
         u = mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main')
         expect('mr: an open MR from the branch is edited (mr.update), never a second one', u == 'https://h/g/r/5' and hc == ['mr.list', 'mr.update'])
@@ -938,7 +939,7 @@ def _publish_selftest(expect, refused):
         expect('followups: "## Follow-ups" above the footer, a bullet per finding, a repeat (file + problem) once, CRLF too',
                len(n1) == 2 and len(n2) == 1 and n3 == ['nit: `a.ts:3`: z'] and mb['b'].count('## Follow-ups') == 1 and mb['b'].count('- ') == 4 and mb['b'].index('trim y') < mb['b'].index(FOOTER))
         expect('followups: revy keys where / evidence / change; no text, no bullet', followups([{'where': 'b:9', 'evidence': 'e  f', 'change': 'c'}, {'where': 'c:1'}], u5) == ['should-fix: `b:9`: e f -> c'])
-        g.update(remote=saved['remote'], _run=saved['_run'], _host=saved['_host'])
+        g.update(remote=saved['remote'], changed_files=cf0, _run=saved['_run'], _host=saved['_host'])
         seen = []
         ADAPTERS['report']['markdown']['evidence'] = lambda a: seen.append(a['folder']) or {'folderId': a['folder'] or 'F1', 'folderLink': 'https://f/F1', 'files': {}}
         make_evidence('e', [], key='T9:evidence'); ev = make_evidence('e', [], key='T9:evidence')

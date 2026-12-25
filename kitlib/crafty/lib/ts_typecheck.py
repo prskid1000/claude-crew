@@ -126,7 +126,7 @@ def split_errors(out2, rc, gate_cmd, since, ck, log):
     if mine_n:
         print(f'[check] typecheck: {mine_n} errors in your changed files (or config)')
         return 1
-    if rc and not blocks:
+    if rc and (not blocks or rc not in (1, 2)):   # tsc ends 1 or 2 on errors: another code = killed
         for l in out2[-30:]:
             print(l)
         return rc

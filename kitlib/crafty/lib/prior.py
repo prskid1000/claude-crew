@@ -2,9 +2,10 @@
 Similar tasks, MRs, branches and commits tagged with the task, code hits of -Symbol, own docs and QA runs; the result is kept on the task.
 Usage: crafty.py prior [-Task] <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]
 Exit codes: 0 nothing that stops · 1 FOUND prior work · 2 usage.
-Sections: L13-107 prior
+Sections: L14-118 prior
 """
 import datetime as dt, json, os.path as osp, re
+from concurrent.futures import ThreadPoolExecutor
 
 from _kit import cli, config, host, jsonio, paths, proc, tracker
 from _kit import params
@@ -38,13 +39,23 @@ def prior(task='', *, repo='', query='', symbol='', json_: bool = False):
         wk = tracker.prior_weight(d, tt.get('assignees'))
         add('task', '', d.get('id'), f"{d.get('name')} (score {d.get('score')}{f'; {wk}' if wk else ''})", weak=wk)
     repos = [repo] if repo else (list(kc.tracker_repos or []) or [x.get('name') for x in (config.value('repos', []) or []) if isinstance(x, dict)])
+    qs = [tag] + ([query] if query else [])
+
+    def ask(rq):
+        return host.invoke('mr.list', {'repo': host.host_project(re.split(r'[\\/]', rq[0])[-1], raw=True), 'state': 'all', 'search': rq[1], 'updated_after': paths.kit_stamp('stored', since)})
+    asks = [(r, q) for r in repos if r for q in qs]
+    with ThreadPoolExecutor(8) as ex:   # one repo after another: 6 s for 4
+        got = dict(zip(asks, ex.map(ask, asks)))
+    for rq in [k for k, v in got.items() if v is None]:   # not read is not none: asked once more, alone (LAST_ERROR is its own); a repo the host does not have holds no MR
+        if (v := ask(rq)) is None and not re.search(r'\b404\b', host.LAST_ERROR):
+            cli.fail('Prior', f'the MRs of {rq[0]} were not read ({host.LAST_ERROR[:160]}): nothing stored; run it again')
+        got[rq] = v or []
     for r in [x for x in repos if x]:
         n = re.split(r'[\\/]', r)[-1]
         tgt = host.repo_conf(n, 'target', 'main')
         merged_src = []   # merged into the target: a fix round, not a duplicate
-        for q in [tag] + ([query] if query else []):
-            for m in host.invoke('mr.list', {'repo': host.host_project(n, raw=True), 'state': 'all', 'search': q,
-                                             'updated_after': paths.kit_stamp('stored', since)}) or []:
+        for q in qs:
+            for m in got[(r, q)]:
                 if m.get('state') == 'merged' and str(m.get('target_branch') or '') == tgt:
                     merged_src.append(str(m.get('source_branch') or ''))
                     continue

@@ -12,7 +12,7 @@ from helpers import _py, set_json
 @pytest.mark.real
 def test_devtools_selftest_passes(kit, tmp_path):   # devtools.py's own offline selftest (merge states and _final's lines too): a change to it picks this area
     r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'crafty', 'devtools.py'), 'selftest'], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), timeout=300)
-    assert r.returncode == 0 and '0 failure(s)' in r.stdout, r.stdout[-600:] + r.stderr[-300:]
+    assert r.returncode == 0 and '0 failure(s)' in r.stdout, [x[:300] for x in r.stdout.splitlines() if 'FAIL' in x] or r.stdout[-600:] + r.stderr[-300:]
 
 
 def _snippet(tmp_path, code):
@@ -67,6 +67,69 @@ def test_devtools_spec_merge_and_decision_clash(kit, tmp_path):
             " and d.merge_spec({'i': {'c': 1, 'p': 1}}, {'i': {'l': 1, 'p': None}}) == {'i': {'c': 1, 'l': 1}} and d.merge_spec({'r': {'n': 1}}, {'r': {'t': 1}}, d.SPEC_LISTS) == {'r': {'t': 1}}"
             " and p[0] == 'S1 t | a' and len(p) == 41 and p[-1].startswith('+4 more: --all') and len(pa) == 44)")
     assert _snippet(tmp_path, code) == 'True'
+
+
+STORES = r'''
+import contextlib, io, json, os, sys, time
+sys.path[:0] = [KIT + '/kitlib', KIT + '/kitlib/crafty']
+import devtools as d
+def ends(fn, *a, **k):
+    try:
+        fn(*a, **k); return ''
+    except SystemExit as e:
+        return str(e)
+text = '{"password": "made up", "n": "caf\u00e9"}'
+for enc in ('utf-8', 'utf-16', 'cp1252'):   # each code page a shell writes: masked, the rest kept
+    open(enc + '.json', 'w', encoding=enc).write(text)
+with contextlib.redirect_stderr(io.StringIO()):
+    d.redact_files(['utf-8.json', 'utf-16.json', 'cp1252.json'])
+got = [open(e + '.json', encoding=e).read() for e in ('utf-8', 'utf-16', 'cp1252')]
+print('RED', all('made up' not in t and json.loads(t)['n'] == 'caf\u00e9' for t in got))
+os.makedirs('pub'); d.kit_path = lambda n, create=False: os.path.abspath('pub'); d.time.sleep = lambda s: None
+open('pub/T1_spec.json', 'w').write('{torn')
+print('PUB', 'not readable' in ends(d._pub_read, 'T1:spec') and d._pub_read('T2:spec') == {})
+ai = '| # | Type | Steps / API call + payload | Expected | Result | Evidence |\n|---|---|---|---|---|---|\n| A1 | negative | a || b | 400 | PASS |  |\n'
+print('ROW', 'A1' in ends(d._check_doc, 'testing-ai', 'T1', 'a.md', ai) and 'cells' not in ends(d._check_doc, 'testing-ai', 'T1', 'a.md', ai, prior=[ai]))
+os.makedirs('v1'); os.makedirs('v2'); open('v1/1.png', 'w'); open('v2/1.png', 'w')
+d.ADAPTERS['report']['t'] = {'evidence': lambda a: {'files': a['files']}}; d.REPORT_TYPE = 't'
+print('DUP', 'more than one folder' in ends(d.make_evidence, 'e', ['v1/1.png', 'v2/1.png']) and ends(d.make_evidence, 'e', ['v1/1.png', os.path.abspath('v1/1.png')]) == '')
+g = d.ADAPTERS['report'].get('gdocs')
+if g:
+    gm, calls = sys.modules[g['publish'].__module__] if g['publish'].__module__ in sys.modules else None, []
+    ns = g['publish'].__globals__
+    ns['gws'] = lambda *a, **k: calls.append(a[2]) or {'raw': '503 backendError'}
+    open('r.html', 'w').write('x')
+    no = ends(g['publish'], {'title': 't', 'path': 'r.html', 'url': 'https://docs.google.com/document/d/OLD/edit'})
+print('GDOC', bool(g) and 'Nothing was published' in no and 'create' not in calls)
+t0 = time.time()
+out = d._run([sys.executable, '-c', "import subprocess, sys; subprocess.run([sys.executable, '-c', 'import time; time.sleep(20)'])"], write=True, sec=1)
+print('TREE', 'timed out' in out and time.time() - t0 < 12)
+'''
+
+
+@pytest.mark.real
+def test_devtools_stores_keep_secrets_out_and_history_in(kit, tmp_path):
+    """Evidence in any code page is redacted; an unreadable record or a failed update of a doc stops the publish; a row with another cell count and
+    two files of one name are refused; a CLI that hangs ends with its children."""
+    code = f'KIT = {str(kit)!r}\n' + STORES
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), env=clean_env(str(tmp_path / 'home')), timeout=60)
+    assert [x for x in r.stdout.splitlines() if x[:3] in ('RED', 'PUB', 'ROW', 'DUP', 'GDO', 'TRE')] == ['RED True', 'PUB True', 'ROW True', 'DUP True', 'GDOC True', 'TREE True'], r.stdout[-600:] + r.stderr[-900:]
+
+
+def test_prior_is_unknown_when_the_host_does_not_answer(kit_env, monkeypatch):
+    """crafty prior: a failed MR read stores no pass; a repo the host does not have holds no MR."""
+    from crafty.lib import prior as P
+    kept = []
+    monkeypatch.setattr(P.jsonio, 'update_task_index', lambda t, fn: kept.append(t))
+    monkeypatch.setattr(P.tracker, 'get_task', lambda t: {})
+    monkeypatch.setattr(P.tracker, 'similar_tasks', lambda *a: [])
+    monkeypatch.setattr(P.host, 'invoke', lambda *a, **k: None)
+    monkeypatch.setattr(P.host, 'LAST_ERROR', 'HTTP 502')
+    with pytest.raises((SystemExit, Exception)):
+        P.prior('T1', repo='web')
+    assert not kept
+    monkeypatch.setattr(P.host, 'LAST_ERROR', 'HTTP 404')
+    assert P.prior('T1', repo='web') == 0 and kept == ['T1']
 
 
 DEVTOOLS_GATES = r'''

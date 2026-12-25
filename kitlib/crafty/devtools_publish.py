@@ -1,7 +1,7 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L6-238 docs · L241-575 publish · L578-912 testing-doc quality (owner 2026-12-10)
+# Sections: L6-246 docs · L249-590 publish · L593-938 testing-doc quality (owner 2026-12-10)
 
 # ---- docs: make_doc / make_evidence -> ADAPTERS['report'][reports.type]
 _q = lambda s: subprocess.list2cmdline([str(s)]) if os.name == 'nt' else __import__('shlex').quote(str(s))
@@ -197,17 +197,22 @@ def with_tags(text, ext, tags):
 def redact_files(files):
     """Text evidence masked in place before upload (retro: a saved request body with a test password reached Drive)."""
     for f in [f for f in files if re.search(r'\.(json|har|txt|log)$', str(f), re.I) and os.path.isfile(f)]:
+        with open(f, 'rb') as fh:
+            b = fh.read()
+        enc = 'utf-16' if b[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig'   # a Windows shell's > writes UTF-16
         try:
-            t = open(f, encoding='utf-8-sig', newline='').read()
-        except UnicodeDecodeError:   # not UTF-8 text: never rewritten
-            continue
+            t = b.decode(enc)
+        except UnicodeDecodeError:   # another code page: latin-1 keeps every byte
+            enc, t = 'latin-1', b.decode('latin-1')
         try:
             j = json.loads(t)
-            n = t if (m := klog.redact(j)) == j else json.dumps(m, indent=2, ensure_ascii=False)
+            n = t if (m := klog.redact(j)) == j else json.dumps(m, indent=2, ensure_ascii=enc == 'latin-1')
         except ValueError:
             n = klog.redact(t)
         if n != t:
-            open(f, 'w', encoding='utf-8', newline='').write(n)
+            new = n.encode('utf-8' if enc == 'utf-8-sig' else enc)
+            with open(f, 'wb') as fh:
+                fh.write(new)
             print(f'[evidence] {os.path.basename(f)}: secrets redacted before upload', file=sys.stderr)
 
 
@@ -228,6 +233,9 @@ def make_evidence(name, files, folder=None, parent=None, key=None, dry=False):
             raise SystemExit(f'devtools.py evidence --dry-run: no such file {miss[0]}')
         return {'dryRun': True, 'store': st, 'type': REPORT_TYPE, 'label': name, 'folderId': folder or (_pub_read(key) if key else {}).get('folderId'),
                 'files': {os.path.basename(f): {'link': f'dry-run:{f}'} for f in files}}
+    nm = [os.path.basename(f).lower() for f in {os.path.normcase(os.path.abspath(f)) for f in files}]
+    if dup := sorted({x for x in nm if nm.count(x) > 1}):
+        raise SystemExit(f'evidence: {", ".join(dup)} given from more than one folder: links go by file name, rename them. Nothing was uploaded.')
     redact_files(files)
     rec = _pub_read(key) if key else {}
     with _going(f'evidence {name}', (key or '').rpartition(':')[0]):
@@ -257,11 +265,16 @@ def _pub_file(key):
 
 
 def _pub_read(key):
-    try:
-        with open(_pub_file(key), encoding='utf-8') as fh:
-            return json.load(fh)
-    except (OSError, ValueError):
-        return {}
+    for n in range(20):   # a scanner can hold the file for a moment; {} for one that exists would drop its rounds at the next write
+        try:
+            with open(_pub_file(key), encoding='utf-8') as fh:
+                return json.load(fh)
+        except FileNotFoundError:
+            return {}
+        except (OSError, ValueError) as e:
+            if n == 19:
+                raise SystemExit(f'{_pub_file(key)} is not readable ({e}): nothing was written')
+            time.sleep(0.1)
 
 
 def _pub_write(key, rec):
@@ -317,9 +330,9 @@ def _body_of(h):
     return m.group(1) if m else h
 
 
-def _table_rows(md, cells=None, full=False):
+def _table_rows(md, cells=None, full=False, bad=None):
     """Rows of each table with '#', 'Result', 'Evidence' (or 'Screenshot' + 'Extra evidence'): [(id, result, evidence)] (full: + other
-    cells); cells {id: {result, evidence}} -> the Markdown filled (images -> Screenshot, rest -> Extra evidence). -> (rows, md)"""
+    cells); cells {id: {result, evidence}} -> the Markdown filled (images -> Screenshot, rest -> Extra evidence); bad: gets the rows with another cell count. -> (rows, md)"""
     out, rows, cols = [], [], None
     one = lambda v: re.sub(r'\s*\n\s*', ' ', str(v or '')).replace('|', '\\|')   # a newline would end the row
     for line in md.split('\n'):
@@ -343,6 +356,8 @@ def _table_rows(md, cells=None, full=False):
                 line = '| ' + ' | '.join(c) + ' |'
         elif not c:
             cols = None
+        elif cols and bad is not None and not re.fullmatch(r'[\s|:-]+', line):
+            bad.append(line.strip())
         out.append(line)
     return rows, '\n'.join(out)
 
@@ -629,7 +644,7 @@ def ui_facts(tid):
     text readable: unchecked)}."""
     if tid in _UIF:
         return _UIF[tid]
-    git = lambda g, *a: subprocess.run(['git', '-C', g, *a], capture_output=True, text=True, encoding='utf-8', errors='replace')
+    git = lambda g, *a: subprocess.run(['git', '-C', g, '-c', 'core.quotepath=false', *a], capture_output=True, text=True, encoding='utf-8', errors='replace')
     srcs, ui, text, partial = [], [], [], False
     local_pass(tid)
     last = getattr(local_pass, 'last', None) or {}
@@ -668,11 +683,19 @@ def ui_facts(tid):
     ere = lambda s: '[[:space:]]+'.join(''.join('\\' + ch if ch in '.[]()*+?{}|^$\\' else ch for ch in w) for w in s.split())
     memo = {}
 
+    def seen_in(label, t):
+        return not git(t[0], 'grep', '-q', '-i', '-E', '-e', '[\'"`>][[:space:]]*' + ere(label) + '[[:space:]]*[\'"`<]', t[1], '--', *t[2]).returncode
+
+    def in_trees(label):   # the change's own tree first, the others at once
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as ex:
+            return bool(trees) and (seen_in(label, trees[0]) or any(ex.map(lambda t: seen_in(label, t), trees[1:])))
+
     def has(label):   # the label as a whole string or element text: 'Label', "Label", >Label<
         if label in memo:
             return memo[label]
         if any(re.search(r'[\'"`>]\s*' + r'\s+'.join(map(re.escape, label.split())) + r'\s*[\'"`<]', t, re.I) for t in text) or \
-                any(not git(g, 'grep', '-q', '-i', '-E', '-e', '[\'"`>][[:space:]]*' + ere(label) + '[[:space:]]*[\'"`<]', h, '--', *pg).returncode for g, h, pg in trees):
+                in_trees(label):
             memo[label] = True
         else:
             memo[label] = False if trees and not partial else None
@@ -779,6 +802,9 @@ def _check_doc(kind, scope, path, body, prior=(), quiet=False):
     neg = re.search(r'(?im)^\|[^\n]*\|\s*negative\s*\|', body)
     if kind == 'testing-doc' and neg:
         raise SystemExit(f'{path} has a negative row: the human doc holds positive cases only; negative ones go in the AI doc. Nothing was published.')
+    _table_rows(body, bad=(bad := []))
+    if bad := [r for r in bad if not any(r in p for p in prior)]:   # every later check would miss such a row
+        raise SystemExit(f'{path}: row(s) {", ".join(_cells(r)[0] for r in bad)} have more or fewer cells than the header: write a | inside a cell as \\|. Nothing was published.')
     if kind == 'testing-doc' and (re.search(r'!\[', body) or any(r or e for _, r, e in _table_rows(body)[0])):
         raise SystemExit(f'{path} has evidence or results: the human doc ships with Result / Evidence empty; a deployed-env run fills them'
                          ' (local evidence lives in the AI doc). Nothing was published.')

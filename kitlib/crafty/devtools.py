@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L52-91 config · L93-178 run · L181-384 tracker · L387-665 process · L668-736 git host · L739-858 scope · L861-1120 MR ·
-  L1123-1224 republish · L1227-1562 artefact verbs · L1565-1580 plugins · L1583-1728 CLI
+Sections: L52-91 config · L93-177 run · L180-383 tracker · L386-664 process · L667-732 git host · L735-860 scope · L863-1122 MR ·
+  L1125-1226 republish · L1229-1564 artefact verbs · L1567-1582 plugins · L1585-1730 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -42,9 +42,9 @@ KIT = os.path.dirname(os.path.abspath(__file__))
 KIT_DIR = os.path.dirname(os.path.dirname(KIT))   # the kit (.claude)
 os.environ['GIT_OPTIONAL_LOCKS'] = '0'   # probes never rewrite the index
 sys.path.insert(0, os.path.join(KIT_DIR, 'kitlib', 'bossy'))
-from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, board_live, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
+from kitbag import kit_path, kit_param, kit_stamp, locked, audited, state_read, state_write, task_index, task_file, read_tracking, kitlog, owner_active, step, plugin, resolve_config, config_layers, run as kit_run, param_obs   # shared
 from _kit.steps import off_under, step_on   # noqa: E402  (kitbag put kitlib on the path)
-from _kit import config as kconfig, docs as kdocs, host as khost, log as klog, net as knet   # noqa: E402
+from _kit import config as kconfig, docs as kdocs, host as khost, log as klog, net as knet, proc as kproc   # noqa: E402
 from _kit import stops   # noqa: E402
 from _kit.paths import glob_rx as _glob_rx   # noqa: E402
 
@@ -140,11 +140,10 @@ def _run(cmd, cwd=None, check=False, write=None, sec=None):
     end = min(time.time() + sec, STOP_AT[0] or float('inf'))
     for i in range(1, tries + 1):
         left = max(10 if STOP_AT[0] else 1, int((end - time.time()) / (2 if i == 1 and tries > 1 else 1)))   # half kept for the retry
-        try:
-            p = subprocess.run(cmd, cwd=cwd, capture_output=True, text=True, encoding='utf-8', timeout=left)
-            out, rc, hung = ((p.stdout or '') + (p.stderr or '')).strip(), p.returncode, False
-        except subprocess.TimeoutExpired:
-            out, rc, hung, hangs = f'error: timed out after {left} s', -1, True, hangs + 1
+        p = kproc.run_exe(str(cmd[0]), cmd[1:], timeout=left, cwd=cwd)   # a timeout ends the whole tree: a grandchild held the pipe (3 s took 25 s)
+        out, rc, hung = '\n'.join(x for x in (p.out, p.err) if x).strip(), p.code, p.timed_out
+        if hung:
+            out, hangs = f'error: timed out after {left} s', hangs + 1
         if not rc or i >= tries or hangs > 1 or not (hung or TRANSIENT.search(out)) or end - time.time() < delay + 5:
             break
         time.sleep(delay)
@@ -715,10 +714,7 @@ def _host(verb, **a):
         os.remove(p)
     if verb == 'ci.log':
         return out
-    try:
-        v = json.loads((out.strip().splitlines() or ['null'])[-1])
-    except ValueError:
-        v = None
+    v = next((x for ln in reversed(out.splitlines()) if (x := _json_or_none(ln)) is not None), None)   # a warning may follow the answer
     return {'raw': out} if v is None else v
 
 
@@ -816,7 +812,10 @@ def mr_scope_ok(worktree):
 
 def changed_files(worktree, base):
     """The branch's changed paths since it left origin/<base> (unquoted: a non-ASCII name stays as written)."""
-    return _run(['git', '-C', worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{base}...HEAD']).splitlines()
+    r = kproc.git(worktree, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{base}...HEAD')
+    if r.code:   # git's messages are no file names
+        raise SystemExit(f'changed files against origin/{base} not read: {(r.err or r.out)[:200]}: git fetch origin {base}, then again')
+    return r.out.splitlines()
 
 
 def resolve_target(r, paths):
@@ -847,8 +846,11 @@ def target_of(worktree):
         same = bool(co and main and os.path.normcase(os.path.abspath(co)) == main)
         names = [str(n).lower() for n in [r.get('name') or ''] + list(r.get('aliases') or []) if n]
         if same or (name and name in names):
-            fs = [changed_files(worktree, b) for b in [r['target']] + [t['branch'] for t in r.get('targets') or []]]
-            tg = resolve_target(r, min(fs, key=len))   # the line the branch was cut from has the fewest changed files
+            fs = []
+            for b in [r['target']] + [t['branch'] for t in r.get('targets') or []]:
+                with contextlib.suppress(SystemExit):   # a line not fetched here is no candidate
+                    fs.append(changed_files(worktree, b))
+            tg = resolve_target(r, min(fs, key=len, default=[]))   # the line the branch was cut from has the fewest changed files
             print(f"[mr] target {tg} (no wt record; repos[].target(s) of {r.get('name') or co})", file=sys.stderr)
             return tg
     head = _run(['git', '-C', worktree, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD'])
@@ -1066,7 +1068,7 @@ def followups(findings, url):
     for f in findings:   # revy keys too (retro tidy-14)
         loc = f"{f['file']}{':' + str(f['line']) if f.get('line') else ''}" if f.get('file') else str(f.get('where') or '-')
         txt = ' -> '.join(x for x in (' '.join(str(f.get('problem') or f.get('evidence') or '').split()), ' '.join(str(f.get('change') or '').split())) if x)
-        b = f"{f.get('severity') or 'should-fix'}: `{loc}`: {txt[:300]}"
+        b = f"{f.get('severity') or 'should-fix'}: `{loc}`: {txt if len(txt) <= 300 else txt[:300] + ' [cut: the rest is in the review]'}"
         if txt and key(b) not in seen:
             seen.add(key(b)); new.append(b)
     if not new:

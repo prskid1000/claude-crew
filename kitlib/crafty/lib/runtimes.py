@@ -216,7 +216,7 @@ def runtime(action: Literal['use', 'release', 'status'], *, name='', agent='', s
             print(f'runtime: no lease of {agent}')
         for x in out:
             print(x)
-        return 1 if any('down failed' in x for x in out) else 0
+        return 0
     rows = []
     for n in [name] if name else names:
         st = runtime_state(n)

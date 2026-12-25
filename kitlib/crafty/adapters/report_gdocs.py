@@ -3,7 +3,7 @@
 reports.share (anyone (default) | domain:<domain> | none); evidence = a Drive folder (reports.driveParent / driveParent), one
 image src per file. Loaded by devtools.py from kitlib/crafty/adapters/."""
 import json, os, re, sys, time
-# Sections: L11-58 drive · L61-95 publish · L98-161 selftest
+# Sections: L11-58 drive · L61-97 publish · L100-163 selftest
 
 dt = None   # devtools.py, set by register
 
@@ -71,6 +71,8 @@ def publish(a):
         if isinstance(r, dict) and r.get('id') == m.group(1):
             _tag_props(m.group(1), a)
             return f'https://docs.google.com/document/d/{m.group(1)}/edit'
+        if not re.search(r'(?i)\b404\b|notFound|insufficientFilePermissions|appNotAuthorizedToFile', str(r)):   # a 503 or 429 passes; a new doc would break every link to this one
+            raise SystemExit(f'gws could not update {a["url"]} ({str(r)[:200]}): run the same command again. Nothing was published.')
         print(f'warning: gws could not update {a["url"]} ({str(r)[:200]}): publishing a new doc', file=sys.stderr)
     r = _create(a['title'], 'application/vnd.google-apps.document', a.get('parent') or dt.CFG.get('driveParent'), dt._html_of(a))
     if 'id' not in r:

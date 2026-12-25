@@ -59,6 +59,14 @@ def test_custom_chunks_and_unlinted_names_code_without_a_linter(tmp_path, monkey
     assert L.run(['node', 'x'], str(tmp_path), 1000)[0] is None and L.git(str(tmp_path), ['status']) == ''
 
 
+def test_a_base_that_is_no_commit_is_no_pass_and_a_spaced_name_is_seen(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(L, 'top_of', lambda d: {'root': str(tmp_path), 'linked': True})
+    monkeypatch.setattr(L, 'git', lambda root, a: '')
+    assert L.main(['--dir', str(tmp_path), '--base', 'origin/nosuch']) == 3 and 'is no commit here' in capsys.readouterr().out
+    monkeypatch.setattr(L, 'git', lambda root, a: '+++ b/my file.py\t\n@@ -1 +1,2 @@\n' if a[0] == 'diff' else 'my file.py\n')
+    assert L.on_changed(L.changed_lines(str(tmp_path), 'HEAD', ['my file.py']), 'my file.py', 2)
+
+
 def test_hook_warn_mode_sends_context_not_a_block(tmp_path, monkeypatch, capsys):
     import io, json, sys
     from _kit import steps

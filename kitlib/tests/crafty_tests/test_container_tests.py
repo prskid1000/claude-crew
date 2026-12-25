@@ -110,6 +110,17 @@ def test_java_inc_plan_an_input_the_last_build_used_is_no_change(tmp_path):
     assert plan({'src/main/proto/x.proto': pb, 'src/main/java/B.java': '-'})['why'] == 'build input changed: src/main/proto/x.proto'
 
 
+def test_tests_ran_needs_a_fresh_report_of_the_module_or_one_below(tmp_path):
+    """-Dtest=<no such class> passes in Maven with no report written: no test ran."""
+    rep = tmp_path / 'core' / 'target' / 'surefire-reports'
+    rep.mkdir(parents=True)
+    (tmp_path / 'pom.xml').write_text('<project><modules><module>core</module></modules></project>', encoding='utf-8')
+    assert not ct.tests_ran(str(tmp_path), 0)
+    (rep / 'TEST-a.xml').write_text('x', encoding='utf-8')
+    os.utime(rep / 'TEST-a.xml', (1000, 1000))
+    assert ct.tests_ran(str(tmp_path), 999) and not ct.tests_ran(str(tmp_path), 1001)
+
+
 def test_reactor_between_keeps_a_changed_module_whatever_its_slashes():
     """A module named by a layer's changed files (backslash dir) still joins the reactor beside the walk's mixed-slash dir."""
     need = {'core': {'dir': osp.join('wt', 'common/core'), 'deps': []}, 'api': {'dir': osp.join('wt', 'api'), 'deps': ['g|core']}}

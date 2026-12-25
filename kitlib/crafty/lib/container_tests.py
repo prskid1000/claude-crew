@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L17-160 poms · L163-220 reactor · L223-317 engine · L320-623 java incremental
+Sections: L17-172 poms · L175-232 reactor · L235-329 engine · L332-635 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp
@@ -48,6 +48,18 @@ def pom_info(pom):
     mods = [(m.text or '').strip() for m in _kids(x, 'modules', 'module') if (m.text or '').strip()]
     return {'dir': osp.dirname(pom), 'key': _txt(x, 'artifactId'), 'g': _txt(x, 'groupId') or _txt(par, 'groupId'),
             'a': _txt(x, 'artifactId'), 'v': _txt(x, 'version') or _txt(par, 'version'), 'pk': _txt(x, 'packaging'), 'deps': deps, 'mods': mods}
+
+
+def tests_ran(d, since):
+    """A surefire / failsafe report of d or a module below it, written since (a time.time())."""
+    todo = [d]
+    while todo:   # flow: a reactor's module tree
+        x = todo.pop()
+        for p in (osp.join(x, 'target', r) for r in ('surefire-reports', 'failsafe-reports')):
+            if osp.isdir(p) and any(e.name.startswith('TEST-') and e.stat().st_mtime >= since for e in os.scandir(p)):
+                return True
+        todo += [osp.join(x, m) for m in (pom_info(osp.join(x, 'pom.xml')) or {}).get('mods', [])]
+    return False
 
 
 def _read(f):

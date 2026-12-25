@@ -10,8 +10,8 @@
 // project's jsdom (no layout: sizes 0); no jsdom -> NOT RUN.
 // <spec>: paths (relative to --dir, default cwd; space/comma-separated) or a path part ("price-calc"); none = all (slow).
 // Exit codes: 0 all passed · 1 a failure / bundle error / NOT RUN spec · 2 no esbuild, no spec found or usage error.
-// Sections: L22-26 kit paths · L28-167 spec shim · L169-229 registry · L231-295 runner · L296-359 angular · L360-401 jsdom ·
-//   L402-459 main
+// Sections: L22-26 kit paths · L28-167 spec shim · L169-230 registry · L232-296 runner · L297-360 angular · L361-402 jsdom ·
+//   L403-460 main
 import Module, { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, relative } from 'node:path'
@@ -202,11 +202,12 @@ export async function run({ log = console.log } = {}) {
  const r = { passed: 0, failed: 0, skipped: 0, failures: [] }
  const chain = (s) => { const a = []; for (let x = s; x; x = x.parent) a.unshift(x); return a }
  const title = (s, n) => [...chain(s).map((x) => x.name).filter(Boolean), n].join(' > ')
+ const why = (e) => String(e instanceof Fail ? e.message : e?.stack ?? e).split('\n').slice(0, 6).join('\n       ')
  const inOnly = (s) => chain(s).some((x) => x.mode === 'only')
  const skipped = (s) => chain(s).some((x) => x.mode === 'skip')
  async function walk(s) {
   const tests = s.children
-  try { for (const f of s.beforeAll) await call(f) } catch (e) { r.failed++; r.failures.push({ name: title(s, '(beforeAll)'), error: e }); log(`  FAIL ${title(s, '(beforeAll)')}`); return }
+  try { for (const f of s.beforeAll) await call(f) } catch (e) { r.failed++; r.failures.push({ name: title(s, '(beforeAll)'), error: e }); log(`  FAIL ${title(s, '(beforeAll)')}\n       ${why(e)}`); return }
   for (const t of tests) {
    if (!t.test) { await walk(t); continue }
    const name = title(s, t.name)
@@ -218,10 +219,10 @@ export async function run({ log = console.log } = {}) {
    } catch (e) { err = e }
    for (const x of chain(s).reverse()) for (const f of x.after) { try { await call(f) } catch (e) { err ??= e } }
    while (restorers.length) restorers.pop()()
-   if (err) { r.failed++; r.failures.push({ name, error: err }); log(`  FAIL ${name}\n       ${String(err instanceof Fail ? err.message : err?.stack ?? err).split('\n').slice(0, 6).join('\n       ')}`) }
+   if (err) { r.failed++; r.failures.push({ name, error: err }); log(`  FAIL ${name}\n       ${why(err)}`) }
    else { r.passed++; log(`  ok   ${name}`) }
   }
-  for (const f of s.afterAll) { try { await call(f) } catch (e) { r.failed++; r.failures.push({ name: title(s, '(afterAll)'), error: e }) } }
+  for (const f of s.afterAll) { try { await call(f) } catch (e) { r.failed++; r.failures.push({ name: title(s, '(afterAll)'), error: e }); log(`  FAIL ${title(s, '(afterAll)')}\n       ${why(e)}`) } }
  }
  await walk(root)
  root = mkSuite('', null, 'run'); cur = root; focused = false
@@ -278,7 +279,7 @@ function walk(d, out = []) {
  }
  return out
 }
-let all = null
+let all = null, missed = 0
 const specs = []
 for (const w of wanted) {
  const p = resolve(dir, w)
@@ -287,7 +288,7 @@ for (const w of wanted) {
  all ??= walk(dir)
  const needle = w.replace(/\\/g, '/').toLowerCase()
  const hits = all.filter((f) => relative(dir, f).replace(/\\/g, '/').toLowerCase().includes(needle))
- if (!hits.length) say(`no spec matches '${w}'`)
+ if (!hits.length) { missed++; say(`NOT RUN: no spec matches '${w}'`) }
  specs.push(...hits)
 }
 if (!wanted.length) specs.push(...walk(dir))
@@ -400,7 +401,7 @@ function domOn({ JSDOM }) {
  }
 }
 // ---- main: bundle and run each spec
-const total = { passed: 0, failed: 0, skipped: 0, notRun: 0, errors: 0 }
+const total = { passed: 0, failed: 0, skipped: 0, notRun: missed, errors: 0 }
 for (const spec of uniq) {
  const rel = relative(dir, spec).replace(/\\/g, '/')
  const src = readFileSync(spec, 'utf8')
