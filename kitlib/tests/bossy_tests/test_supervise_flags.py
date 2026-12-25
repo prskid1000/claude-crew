@@ -28,6 +28,53 @@ def test_supervise_days_and_cpu_stats_with_no_stats_reset(kit_env, monkeypatch):
     assert ss.update_cpu_stats(prior, now, dirs=[])['samples'][-1]['all'] == 40.0   # the idle counter says 10 %, its processes used 40 %
 
 
+def test_a_failed_phone_release_is_told(kit_env, monkeypatch):
+    """A finished agent's phone the sweep could not free is a WATCH with the command, never 'reclaimed'."""
+    from types import SimpleNamespace as NS
+    from _kit import jsonio
+    jsonio.write_atomic(osp.join(paths.kit_path('phones', create=True), 'p1.json'), json.dumps({'lane': 'pixel', 'agent': 'checky-7', 'since': '2026-12-25T00:00:00Z'}))
+    monkeypatch.setattr(sfl, '_update_lease', lambda ls: False)
+    monkeypatch.setattr(sfl, 'kit_cmd', lambda n: True)
+    got = []
+    for code in (1, 0):
+        monkeypatch.setattr(sfl, 'run_cmd', lambda *a, code=code, **k: NS(code=code, out='adb gone', err=''))
+        got += [(f['level'], f['action']) for f in sfl.supervise_guard_resources(auto_fix=True) if isinstance(f, dict) and 'phone pixel' in f['what']]
+    assert got == [('WATCH', 'phoney.py release -Agent checky-7'), ('INFO', 'Nothing to do.')]
+
+
+def test_an_unread_source_is_named_and_the_ack_command_holds_its_count(kit_env, monkeypatch, tmp_path):
+    """A page source that fails is in the sweep's WATCH; a timed-out env status waits no longer for a held pipe; the QA ack line can be run as printed."""
+    import subprocess
+    from types import SimpleNamespace as NS
+    from bossy.lib import localenv_supervise as le, outcomes, supervise, testplan
+    from crafty.lib import process_gates
+    def held(timeout):
+        raise subprocess.TimeoutExpired('envy', timeout)
+    monkeypatch.setattr(le, '_RUN', {'key': 'k', 'h': NS(pid=0, communicate=held)})
+    monkeypatch.setattr(le.proc, 'kill_tree', lambda pid: None)
+    assert le.read_env_status().timed_out
+    f = tmp_path / 'r1' / 'i1' / 'finalize.json'
+    f.parent.mkdir(parents=True)
+    f.write_text(json.dumps({'watch': [{'id': 'C1'}, {'id': 'C2'}]}), encoding='utf-8')
+    monkeypatch.setattr(process_gates, 'qa_run_files', lambda *a: [str(f)])
+    sw = supervise.Sweep(time.time(), {}, False, 'server')
+    supervise.sec_failed_testing(sw)
+    assert "-Ack '2 unproven QA finding(s)" in next(x['action'] for x in sw.flags if 'unproven QA' in x['what'])
+    fail = lambda *a, **k: 1 / 0   # noqa: E731
+    monkeypatch.setattr(ss, 'lease_waits', fail)
+    monkeypatch.setattr(ss, 'write_view', fail)
+    monkeypatch.setattr(outcomes, 'qa_days', fail)
+    monkeypatch.setattr(testplan, 'plan_days', fail)
+    monkeypatch.setattr(sr.proc, 'kit_script', lambda *a, **k: NS(code=0, out='{}', err=''))
+    os.makedirs(paths.kit_path('cache'), exist_ok=True)
+    with open(osp.join(paths.kit_path('cache'), 'supervise-writes.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'at': '2026-12-25T00:00:00Z'}, fh)
+    d = {'at': datetime.datetime.now().astimezone(), 'flags': [], 'info': [], 'rows': [], 'resources': [], 'shells': []}
+    sr.write_supervise_html(d, [], '')
+    said = next((x['what'] for x in d['flags'] if 'not updated this sweep' in x['what']), str(d['flags']))
+    assert all(f'{n}: ' in said or f'{n} ' in said for n in ('waits', 'qa', 'plan', 'writes')), said
+
+
 def test_builds_over_rate_skips_finished_agents(kit_env, monkeypatch):
     """BUILDS over gate.buildsPerHour: a live builder over the cap is named; a finished board agent or one under it is not; a run-named owner (no board row) is."""
     monkeypatch.setattr(sr, '_live', lambda o: o['agent'] not in ('done-1', 'run-1'))
