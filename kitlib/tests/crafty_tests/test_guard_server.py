@@ -149,3 +149,32 @@ def test_an_endless_call_ends_the_server_and_every_caller_is_answered(kit_env, t
             if name in (p.info['cmdline'] or []):
                 with contextlib.suppress(psutil.Error):
                     p.kill()
+
+
+def test_client_denies_count_repeats(tmp_path, monkeypatch):
+    """guard_client.repeat_why (both guards): the 3rd same call leads with STOP; the 5th of one rule in a row alerts the coordinator once, a probe's or one
+    sent together with the last never (2026-12-25: 5 calls of one message, then the agent followed the rewrite)."""
+    import types
+    import guard_client
+    clock = [1000.0]
+    monkeypatch.setattr(guard_client.time, 'time', lambda: clock[0])
+
+    def sends(agent, *gaps):
+        out = []
+        for gap in gaps:
+            clock[0] += gap
+            out.append(guard_client.repeat_why('kit guard: x (rule r1)', 'cmd', 's1', agent, str(tmp_path)))
+        return out
+    outs = sends('a1', 0, 4, 4, 4, 4, 4)
+    assert not outs[1][0].startswith('kit guard STOP') and outs[2][0].startswith('kit guard STOP')
+    assert ['rule r1' in x[1] for x in outs] == [False] * 4 + [True, False]
+    assert [bool(x[1]) for x in sends('a2', 0, .1, .1, .3, .7)] == [False] * 5 and [bool(x[1]) for x in sends('a2', 2.3, .1)] == [True, False]
+    sent = []
+    for k, v in {'log_line': lambda *a: None, 'cache_dir': lambda: str(tmp_path), '_exit': lambda *a: None,
+                 'kit_proc': lambda: types.SimpleNamespace(spawn_hidden=lambda cmd, **kw: sent.append(cmd))}.items():
+        monkeypatch.setattr(guard_client, k, v)
+    for i in range(12):   # 6-11: a probe, its transcript is no file
+        clock[0] += 4
+        monkeypatch.setattr(guard_client, 'HOOK', {'session_id': f's-{i // 6}', 'agent_id': 'a-1', 'transcript_path': [__file__, 'none'][i // 6], 'tool_input': {'command': f'x{i}'}})
+        guard_client.deny('kit guard: x (rule r1)')
+    assert [c[c.index('-Kind') + 1] for c in sent] == ['rule'] and 'session s-0' in sent[0][-1]

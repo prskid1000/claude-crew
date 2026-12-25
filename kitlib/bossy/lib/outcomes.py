@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-438 outcomes · L441-745 summary · L748-783 retro due · L786-816 collisions · L819-911 decisions ·
-  L914-1086 run end · L1089-1645 decision loops · L1648-1753 params · L1756-1846 ci tasks · L1849-1913 planned · L1916-1961 qa ·
-  L1964-2075 step results · L2078-2104 moved
+  L914-1086 run end · L1089-1652 decision loops · L1655-1760 params · L1763-1853 ci tasks · L1856-1920 planned · L1923-1968 qa ·
+  L1971-2082 step results · L2085-2111 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1419,7 +1419,8 @@ def _link_area_spec(parent, gid, sid, g):
 
 
 def new_area_tasks(a, run_name, rec_file):
-    """Create one subtask per area once when 2+ areas share a task, printing 'AREA TASK <area> <id>' and updating area-tasks.json."""
+    """Create one subtask per area once when 2+ areas share a task, printing 'AREA TASK <area> <id>' and updating area-tasks.json. An area
+    whose one item is itself a subtask of that task uses it (6 duplicates, 2026-12-25)."""
     from _kit import tracker
     by = {}
     for g in [g for g in _list(a.get('agents')) if isinstance(g, dict) and g.get('id')]:
@@ -1473,6 +1474,12 @@ def new_area_tasks(a, run_name, rec_file):
             if len(area) > 60:
                 area = area[:60].strip()
             its = [x for x in re.split(r'[,\s]+', _s(g.get('items'))) if x]
+            own = util.norm_task(its[0]) if len(its) == 1 else ''
+            if own and own in {_s(s.get('id')) for s in _list(pt.get('subtasks'))}:
+                mp[gid] = own
+                out.append(f'AREA TASK {gid} {own} (its item)')
+                _set_area_task(t, {gid: own})
+                continue
             rp = rc.get(gid, '')
             ttl = f"{prod} — {gid} {area}{f' ({rp})' if rp else ''}"
             fnd = find_area_task(pt, gid, ttl)   # the index lost it: reuse, never a second subtask
@@ -1511,7 +1518,7 @@ def new_area_tasks(a, run_name, rec_file):
             out.append(f"AREA TASK {gid} {j['id']} {_s(j.get('url'))}")
             _set_area_task(t, {gid: _s(j['id'])})   # kept at once: a killed run's rerun reuses it
         _set_area_task(t, dict(mp))
-        out += [x for g in gs if mp.get(_s(g.get('id'))) for x in [_link_area_spec(t, _s(g.get('id')), mp[_s(g.get('id'))], g)] if x]
+        out += [x for g in gs if mp.get(_s(g.get('id'))) and mp[_s(g['id'])] != util.norm_task(_s(g.get('items'))) for x in [_link_area_spec(t, _s(g.get('id')), mp[_s(g.get('id'))], g)] if x]
     if not mp:
         return out
     if bd and osp.isdir(bd):

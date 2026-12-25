@@ -5,7 +5,7 @@ against the ledger and deduped; compact lines, scrubbed (_kit.log.mask). The sto
 (read() is the P3 API). No model, no network call of its own; prints only the block that drops an agent's WAITING notice.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 poll / turn_row. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L19-51 owner turns · L54-138 world (C3) · L141-207 hook"""
+Sections: L19-52 owner turns · L55-139 world (C3) · L142-221 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -27,8 +27,9 @@ ENV = r"\b(?:[a-z0-9]+-)?(?:local|dev|qa|uat|staging|stage|preprod|prod|producti
 URGENT = r"\b(?:urgent(?:ly)?|asap|immediately|right (?:now|away)|hotfix|critical|blocker|blocking|today|tonight|priority|p[0-2]|customer|client)\b"
 _GAP = r'(?:(?!</?task-notification>|<summary>|</?result>).)*'   # one notice, one result: a quoted notice breaks the match
 WAITING = (r'\s*<task-notification>' + _GAP + r'<summary>Agent "(?:(?!</summary>)[^\n])*" is waiting on its own background work</summary>' + _GAP
-           + r'<result>\s*WAITING: (?![^\n<]*(?i:\b(?:owner|coordinator|you|your|decision|approval|blocked|needs?)\b))[^\n<]{1,200}\s*</result>'   # a need passes
-           + _GAP + r'</task-notification>\s*')
+           + r'<result>(?P<said>' + _GAP + r')</result>' + _GAP + r'</task-notification>\s*')
+WAIT_LINE = r'(?m)^\W{0,3}WAITING: *(\S.*)'   # a last report under the same summary has no such line
+ASKS_WHO = r"(?i)^(?:needs?|blocked)\b|\b(?:owner|coordinator|your?)(?:'s)?\b[^.;\n]{0,40}\b(?:yes|answer|decision|word|approval|ok|go)\b"
 SKIP = r'^\s*<|bossy\.py supervise -Brief'   # injected notices and the heartbeat cron prompt: no owner turn
 PROSE = ((r'(?i)\b(pass(?:code)?|otp|NAMES)\b(\s+(?:is\s+)?|\s*[=:]\s*)(?:"[^"]*"|\'[^\']*\'|\S+)', r'\1\2[redacted]'),   # NAMES: log.NAMES
          (r'\+\d[\d ().-]{7,}\d|\b\d{10,}\b', '[phone]'))   # chat secrets without key=value and phone numbers (log.mask covers the rest)
@@ -145,11 +146,24 @@ def crew_run(j):
     return bool(at) and osp.isfile(osp.join(osp.dirname(KITLIB), 'agents', f'{at}.md'))
 
 
+def only_waits(text):
+    """True: one agent's interim notice with a `WAITING: <what>` line (skills/crew/SKILL.md "Waits"), whatever else it tells: its last report
+    repeats it. False when it waits for a person's word nobody was asked for: a decision it names has no record, or it names none."""
+    m = re.fullmatch(WAITING, text, re.S)
+    line = m and re.search(WAIT_LINE, m['said'])
+    if not line:
+        return False
+    from _kit import paths
+    from bossy.lib.wake import DEC
+    if named := DEC.findall(m['said']):   # an open ask rings itself (wake wait), an answered one wakes its agent
+        return all(osp.isfile(osp.join(paths.kit_path('decisions'), f'{i}.json')) for i in named)
+    return not re.search(ASKS_WHO, line[1])
+
+
 def hook(j):
-    """One owner turn -> its event. An agent's notice that says only `WAITING: <what>` (skills/crew/SKILL.md "Waits") -> the block JSON: no
-    coordinator turn (5% of all tokens, 2026-12-24); any other result passes: a last report can come under the same summary."""
+    """One owner turn -> its event. An agent's notice that it only waits -> the block JSON: no coordinator turn (5% of all tokens, 2026-12-24)."""
     text = str(j.get('prompt') or '')
-    if not j.get('agent_id') and re.fullmatch(WAITING, text, re.S):
+    if not j.get('agent_id') and only_waits(text):
         return json.dumps({'decision': 'block', 'reason': 'an agent only waits: its next notice comes'})
     if not text.strip() or j.get('agent_id') or crew_run(j) or agent() or os.environ.get('KIT_RUN') or re.search(SKIP, text):
         return

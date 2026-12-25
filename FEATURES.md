@@ -116,7 +116,7 @@ Sorted by area; in Values the default comes first.
 | `steps.dev.precheck.TRACKER` | build | block / warn / off | org | the body links the tracker task | dev, lead | `tracker.type!=none` | |
 | `steps.dev.precheck.COMMITS` | build | block | kit | WIP commits, message rules, commit marker (class c, fixed) | dev, lead | | |
 | `steps.dev.local` | build | block / warn / off | org | a passing local loop on the current code (class b) | dev, lead | | |
-| `steps.dev.precheck.BEHIND` | build | off / warn / block | org | branch behind or conflicting with its target | dev, lead | | |
+| `steps.dev.precheck.BEHIND` | build | off / warn / block | org | branch conflicting with its target | dev, lead | | |
 | `steps.dev.proof` | build | block / warn / off | org | passing proof per testing goal (class b) | dev, lead | | |
 | `steps.dev.learn` `steps.dev.cleanup` `steps.dev.impactMap` | build | on (learn: auto) / off | org | run-end lesson signals, cleanup; impact map before a commit | dev, lead | | |
 | `steps.deploy.intestSweep` | build | on / off | org | supervise moves deployed tasks to inTest | ops, lead | | |

@@ -806,7 +806,7 @@ Tunables (param show; keys: params.registry.json) learn both ways per machine (.
 | Key | Default | Type | Description |
 |---|---|---|---|
 | `steps.dev.local` | "block" | block/warn/off | MR check: passing local test loop was recorded on MR's current code: block fails it; warn prints; off skips (mode) |
-| `steps.dev.precheck.BEHIND` | "off" | block/warn/off | Precheck: branch behind or conflicting with target: block = finding; warn = PRECHECK-WARN only; off = unchecked (mode) |
+| `steps.dev.precheck.BEHIND` | "off" | block/warn/off | Precheck: branch conflicting with target (behind with a clean merge: the merge syncs it): block = finding; warn = PRECHECK-WARN only; off = unchecked (mode) |
 | `steps.dev.precheck.BODY-LINES` | "block" | block/warn/off | Precheck: MR body line for each required-line regex: block fails it; warn prints; off skips (mode) |
 | `steps.dev.precheck.COMMITS` | "block" | block | Precheck: WIP commits, commit message rules and commit marker CI needs; fixed at block, every miss is finding (mode) |
 | `steps.dev.precheck.DEFAULTS` | "block" | block/warn/off | Precheck: diff that changes or drops existing default: block fails it; warn prints; off skips (mode) |

@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-382 answer · L385-408 wait · L411-613 record · L616-777 check ·
-  L780-835 verb"""
+Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-400 answer · L403-426 wait · L429-631 record · L634-795 check ·
+  L798-853 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -304,7 +304,23 @@ def _list(d, a):
     return 0
 
 
-# ---- answer: a person's (or a fixer's) answer; a scope pick records the scope word
+# ---- answer: a person's (or a fixer's) answer; a scope pick records the scope word; a held MR's hand fix as a ready Agent call
+def _hand_fix(o, said):
+    """buildy's `Still blocking after` ask answered hold: the Agent call that fixes its MRs by hand, '' for any other (two held MRs waited hours, 2026-12-25)."""
+    if not re.match(r'Still blocking after\b', str(o.get('ask') or '')) or not re.match(r'(?i)\W*(?:B\s*[:.)]\s*)?hold\b', said):
+        return ''
+    from bossy.lib import orphans
+    run, area = str(o.get('run') or ''), str(o.get('agent') or '')
+    recs = [r for r in util.read_json_files(paths.kit_path('launches')) if isinstance(r.get('args'), dict) and r['args'].get('run') == run]
+    brief = str(max(recs, key=lambda r: str(r.get('at') or ''))['args'].get('brief') or '') if recs else ''
+    read = f'`python -X utf8 {paths.KITLIB}/bossy/bossy.py decide show {o["id"]}`, the review text on the MRs' + (f', and area {area} of {brief} with its contracts' if brief else '')
+    return orphans.format_agent('devy', f'Fix {area} MRs by hand', '\n'.join((
+        f'You are devy-{area}-hand (register with that id). Finish the held MRs of area {area} (run {run}): {o.get("item")}. Decision {o["id"]}: hold, fix it by hand.',
+        f'Read first: {read}.', f'Open: {o["ask"]}', f'The reviewer: {said}',
+        'Work on the existing branches (crafty.py wt lease). A failing test first, the smallest fix, the related tests, push, one fresh review (revy), CI green, '
+        'merge into the target through the kit (devtools.py merge); no deploy.')))
+
+
 def _answer(d, a, crew):
     i = a['id']
     o = _get(d, i)
@@ -345,6 +361,8 @@ def _answer(d, a, crew):
         sc_item = sc_br[0]
     pick = next((x for x in opts if isinstance(x, dict) and re.match(rf"^\s*{re.escape(str(x.get('key') or ''))}(\s*[:.)(—-]|\s*$)", ans, re.I)), None)
     said = str(pick.get('label') or '') if pick else ans
+    if call := _hand_fix(o, said):
+        print(f'HELD, no agent works on it: start this now\n{call}')
     from crafty.lib import task_items
     if sc_item and not re.search(crew, by):
         deny = r"(?i)\b(split|hold|revert|separate|no|not|don'?t|deny|reject|refuse|never|keep|drop|skip|remove|exclude|decline|undo|without|narrow)\b"

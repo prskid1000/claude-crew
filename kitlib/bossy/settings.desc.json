@@ -360,7 +360,7 @@
   "steps.dev.gate.finish": "Gate on proof gaps at finish: block = gap stops finish; warn = WARN; off = unchecked (mode)",
   "steps.dev.gate.merge": "Gate on testing docs and local loop head before merge: block = miss stops it; warn = WARN; off = unchecked (mode)",
   "steps.dev.gate.mrBody": "Gate on MR body's required sections: block = miss stops it; warn = WARN; off = unchecked (mode)",
-  "steps.dev.precheck.BEHIND": "Precheck: branch behind or conflicting with target: block = finding; warn = PRECHECK-WARN only; off = unchecked (mode)",
+  "steps.dev.precheck.BEHIND": "Precheck: branch conflicting with target (behind with a clean merge: the merge syncs it): block = finding; warn = PRECHECK-WARN only; off = unchecked (mode)",
   "steps.dev.precheck.BODY-LINES": "Precheck: MR body line for each required-line regex: block fails it; warn prints; off skips (mode)",
   "steps.dev.precheck.COMMITS": "Precheck: WIP commits, commit message rules and commit marker CI needs; fixed at block, every miss is finding (mode)",
   "steps.dev.precheck.DEFAULTS": "Precheck: diff that changes or drops existing default: block fails it; warn prints; off skips (mode)",
