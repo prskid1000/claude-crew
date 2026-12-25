@@ -4,8 +4,8 @@ The page and split cells live in usage_page.py, context and waste in usage_conte
 workflow config in launch.py, step results in outcomes.py (all re-exported here). Cross-area calls are direct imports.
 Usage: from bossy.lib import usage; usage.get_usage() (usage.passSec budget) · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: stats: 0.
-Sections: L20-120 helpers · L123-440 usage · L443-578 runs · L582-1028 pass · L1031-1074 limits · L1077-1087 dead runs ·
-  L1090-1207 reset · L1210-1249 moved
+Sections: L20-120 helpers · L123-443 usage · L446-581 runs · L585-1042 pass · L1045-1088 limits · L1091-1101 dead runs ·
+  L1104-1223 reset · L1226-1265 moved
 """
 import collections, contextlib, datetime, glob, importlib, math, os, re, time
 import os.path as osp
@@ -413,7 +413,10 @@ def usage_host_mrs(since, now, prev):
         try:
             got = {}   # every page of 100: a busy week has more (218 of 231 shown, 2026-12-25)
             for pg in range(1, 21):
-                page = [m for m in _l(host.invoke('mr.list', {'repo': host.host_project(rp, raw=True), 'state': 'merged', 'author_username': hu, 'updated_after': _stamp(cut), 'per_page': 100, 'page': pg})) if isinstance(m, dict)]
+                ans = host.invoke('mr.list', {'repo': host.host_project(rp, raw=True), 'state': 'merged', 'author_username': hu, 'updated_after': _stamp(cut), 'per_page': 100, 'page': pg})
+                if ans is None:   # a failed read, not an empty page
+                    raise OSError('mr.list: page not read')
+                page = [m for m in _l(ans) if isinstance(m, dict)]
                 new = {str(m.get('iid')): m for m in page if str(m.get('iid')) not in got}
                 got.update(new)
                 if len(page) < 100 or not new:
@@ -637,18 +640,28 @@ def _roles_line(ss):
     return ' · '.join(f"{k or 'step'} {n}" for k, n in sorted(g.items(), key=lambda kv: -kv[1]))
 
 
-def add_unread(f, rec, behind):
-    """Add f's read and whole bytes to behind; over 64 KB unread (tokens or context): the clock hours its unread part can touch."""
+def add_unread(f, rec, behind, fresh=False):
+    """Add f's read and whole bytes to behind, with whole lines unread (tokens or context) the clock hours they can touch; fresh: this pass read f
+    to its end, up to 64 KB are what it grew by since."""
     from bossy.lib.usage_context import CTX_V
     st, cx = os.stat(f), rec.get('cx') or {}
     off, c_off = _i(rec.get('off')) if _i(rec.get('v')) >= 4 else 0, _i(cx.get('off')) if _i(cx.get('v')) == CTX_V else 0
     behind['size'] += st.st_size
-    behind['read'] += min(off, c_off)
-    if st.st_size <= min(off, c_off) + 65536:
+    done = min(off, c_off)
+    rest = st.st_size - done
+    behind['read'] += done
+    if rest <= (65536 if fresh else 0) or done and rest <= 2 ** 20 and b'\n' not in _read_chunk(f, done, rest):   # an unfinished last line: nothing to count yet
         return
     end = datetime.datetime.fromtimestamp(st.st_mtime).astimezone()
     born = datetime.datetime.fromtimestamp(getattr(st, 'st_birthtime', None) or st.st_ctime).astimezone()
-    t = min(end, parse_at(rec.get('t1') if c_off >= off > 0 else rec.get('t0')) or born).astimezone()
+    if c_off >= off > 0:
+        t = parse_at(rec.get('t1'))
+    elif c_off and cx.get('hours'):   # only the context is behind: from the last hour it holds
+        t = datetime.datetime.strptime(max(cx['hours']), '%Y-%m-%d %H').astimezone()
+    else:   # never read: its first line's time (a fork opens with older lines)
+        head = None if rec.get('t0') else re.search(rb'"timestamp":"([^"]+)"', _read_chunk(f, 0, 65536))
+        t = parse_at(head.group(1).decode() if head else rec.get('t0'))
+    t = min(end, t or born).astimezone()
     t = max(t, end - datetime.timedelta(days=fparam('usage.keepDays'))).replace(minute=0, second=0, microsecond=0)
     while t <= end:
         behind['hours'].add(t.strftime('%Y-%m-%d %H'))
@@ -676,14 +689,15 @@ def get_usage(now=None, days=7, seconds=None):
     ax0, ax3 = ((now - datetime.timedelta(hours=h)).astimezone().strftime('%Y-%m-%d %H') for h in (23, 20))   # the 24 h map's first hour, now and for a page drawn up to 3 h later
 
     def read(f):
-        seen[f] = 1
+        seen[f], fresh = 1, False
         try:
             if time.time() < stop and left[0] > 0:
                 cache[f] = update_context_file(f, update_usage_file(f, cache.get(f), left, cache), left)
+                fresh = left[0] > 0
         except Exception:
             pass
         with contextlib.suppress(OSError):
-            add_unread(f, cache.get(f) or {}, behind)
+            add_unread(f, cache.get(f) or {}, behind, fresh)
         return cache.get(f)
 
     _PARTIAL[0] = False
@@ -1196,6 +1210,8 @@ def usage_since(u, stats_from):
 
     uo['runs'] = [r for r in u.get('runs') or [] if r and kept(r)]
     uo['days'] = [d if str(d.get('day')) >= cut_day else {'day': str(d.get('day')), 'tok': None, 'cost': None, 'runs': None, 'merged': None} for d in u.get('days') or [] if d]
+    if u.get('unread'):
+        uo['unread'] = dict(u['unread'], hours=[h for h in u['unread'].get('hours') or [] if str(h)[:10] >= cut_day])
     if u.get('mrList') is not None:
         uo['mrList'] = [m for m in u['mrList'] if m and str(m.get('day')) >= cut_day]
     if str((u.get('merged') or {}).get('source')) == 'host':

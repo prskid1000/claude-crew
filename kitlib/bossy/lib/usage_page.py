@@ -2,7 +2,7 @@
 stacked form) (moved from usage.py; usage re-exports the names). Dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`,
 `task_a`, `mr_a`, `row_c`) are supplied in `h`.
 Usage: from bossy.lib import usage_page; usage_page.format_usage_html(u, h) · legend(keys, info). Exit codes: none (library).
-Sections: L18-320 page · L323-481 split
+Sections: L18-317 page · L320-478 split
 """
 import datetime, html, re
 
@@ -298,13 +298,10 @@ def format_usage_html(u, h, runs_only=False):
                 'fmt': tk, 't': tk(max([_f(d['cx']['pk']) for d in cx_days] + [0.0])), 'tips': [f"{tk(d['cx']['pk'])}{cx_r(d)}" if d.get('cx') else 'no context record' for d in dy]}]
     for dr in u_rows:
         dr['d'] = ud
-    u_out = 0.0
-    for d in dy:
-        sp = split_parts(d, 'tokens')
-        if sp['ok']:
-            u_out += sum(_f(p['v']) for p in sp['p4'] if p['k'] == 'out')
+    outs = [sum(_f(p['v']) for p in sp['p4'] if p['k'] == 'out') if sp['ok'] else None for sp in (split_parts(d, 'tokens') for d in dy)]
+    u_out = sum(_f(v) for v in outs)
     u_ex = ' · '.join(x for x in (f'output tokens {tk(u_out)} in 7 d, all kinds {tk(ssum('tok'))}' if u_out else '', f"top: {top['k']} {_num(pc(top['sum'], r_all))}%" if top and r_all else '') if x)
-    u_rows = [{'hd': 'Usage', 'g': 'usage', 'ex': e(u_ex), 'pick': [{'l': 'output tokens', 'mk': ['tokens-day'], 'part': 'out', 'fmt': tk},
+    u_rows = [{'hd': 'Usage', 'g': 'usage', 'ex': e(u_ex), 'pick': [{'l': 'output tokens', 'd': ud, 'v': outs, 'fmt': tk, 'tx': [least(tk(v), d['day'] in low) if v else '' for v, d in zip(outs, dy)], 't': least(tk(u_out), low)},
                                                                     {'l': 'cost of all tokens', 'd': ud, 'v': u_rows[0]['v'], 'fmt': usd0, 'tx': c_tx, 't': c_7}]}] + u_rows
     n_running = len([r for r in runs if r.get('status') == 'running']) + len([r for r in b_runs if r.get('live')])
     n_ended = len(runs) + len(b_runs) - n_running
