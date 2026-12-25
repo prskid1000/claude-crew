@@ -2,16 +2,15 @@
 observe, learn. State: param-state (one JSON, the learn pass is its one writer), <cache>/params-hot.json (effective values;
 kitbag.py, kit_config.py, lib/browser.py read it too), log streams params (obs, trig) and params-changes.
 Each def names its old function.
-Sections: L25-100 values · L103-210 read · L213-299 observe · L302-438 math · L441-732 learn
+Sections: L24-102 values · L105-212 read · L215-307 observe · L310-446 math · L449-742 learn
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import datetime as dt, json, math, os, re, socket
+import datetime as dt, json, math, os, re
 import os.path as osp
 
 from . import clock, paths
 from .config import setting
 from .jsonio import read_json, read_text, write_atomic
 from .locks import locked
-from .log import read_log, write_log
 
 _REG_ALL = read_json(osp.join(paths.KITLIB, 'bossy', 'params.registry.json'), {}) or {}
 _REG = _REG_ALL.get('params') or {}
@@ -53,7 +52,10 @@ def _days(a, b):
 
 
 def _host():
-    return os.environ.get('COMPUTERNAME') or socket.gethostname()
+    if n := os.environ.get('COMPUTERNAME'):
+        return n
+    import socket
+    return socket.gethostname()
 
 
 def spec(key):
@@ -211,6 +213,12 @@ def load_tags():
 
 
 # ---- observe: obs, elapsed, triggers, wake
+def write_log(stream, event, fields):
+    """log.write_log, loaded on the first line: a hook that only reads a param never pays for the mask's rules."""
+    from .log import write_log as w
+    w(stream, event, fields)
+
+
 def add_obs(key, value, context='', result='ok', default=0):
     """Append parameter observation log entry (ok | fail | timeout | oom | short) without raising."""
     try:
@@ -449,6 +457,7 @@ def write_change(key, ctx, from_, to, why, data=None, who='learner'):
 
 def changes(since):
     """Read parameter change 'SETTINGS:' entries from supervise heartbeat logs since timestamp."""
+    from .log import read_log
     return [f"SETTINGS: {o.get('key')} [{o.get('ctx') or ''}] {_n(o['from']) if o.get('from') is not None else 'default'} -> "
             f"{_n(o['to']) if o.get('to') is not None else 'default'} ({o.get('why') or ''})" for o in read_log(['params-changes'], since)]
 
@@ -657,6 +666,7 @@ def learn(due=False, deadline=None, max_rows=1500):
         since = _dt(st['cursor']) if st.get('cursor') else now_ - dt.timedelta(days=num('params.firstPassDays'))
         if st.get('cursor'):   # a pass: max_rows rows, none over params.passMaxAgeHours old; the first 150 count
             since = max(since, now_ - dt.timedelta(hours=num('params.passMaxAgeHours')))
+        from .log import read_log
         rows = [o for o in read_log(['params'], since) if o.get('event') in ('obs', 'trig') and (_dt(o.get('at')) or since) > since]
         rows = sorted(rows[:max_rows], key=lambda o: _dt(o['at']))
         for n_row, o in enumerate(rows):

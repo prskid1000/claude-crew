@@ -1,10 +1,10 @@
 """Stops (.state/stops.json): the owner's stop words, and the one answer to "may this unit act?" before every write outside the machine.
 acting() leaves its mark, then reads the stops; a stop is written, then the marks are read: one of the two always sees the other.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Stopped = a stop covers the unit: do nothing.
-Sections: L18-109 stops · L112-188 units · L191-266 act"""
+Sections: L18-109 stops · L112-189 units · L192-267 act"""
 import contextlib, functools, glob, itertools, json, os, os.path as osp, re, time
 
-from . import log, proc
+from . import proc
 from .jsonio import read_json, read_safe, read_state, read_tracking, write_atomic, write_safe
 from .locks import locked
 from .paths import kit_path, kit_stamp, main_clone, same
@@ -143,6 +143,7 @@ def unit_of(own=True, **who):
     """{runs, agents, tasks, branches, mrs} of a call, lower case. Known from the caller: run, agent, task, branch, mr; the rest is looked up:
     the verb's own run and agent (own=False: somebody else's work, never the caller's), the agent's live board row, the task ids in a branch
     name, the task an MR is tracked under."""
+    from . import log
     call = (log.CALL.get('who') or {}) if own else {}
     env = lambda *ks: next((os.environ[k] for k in ks if own and os.environ.get(k)), '')
     given = lambda *k: _low(x for n in k for x in (who.get(n) if isinstance(who.get(n), (list, tuple, set)) else [who.get(n)]))

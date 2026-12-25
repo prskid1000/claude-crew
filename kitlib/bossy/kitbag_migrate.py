@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py migrate   # retired install records out, renamed keys, configVersion
 Exit codes: 0 ok · 1 a step failed.
-Sections: L8-280 migrate
+Sections: L8-291 migrate
 """
 
 # ---- migrate: one-time cleanup of the retired local-install path (2026-11-14); .githooks/post-merge runs it after a pull
@@ -62,6 +62,16 @@ def stamp_standing_rules(kit):
     state_write(p, {'rules': rules})
     return [f'standing rules: {len(todo)} keyed to this kit\'s person']
 
+def shelve_pauses(kit):
+    """Resumed pauses (stops took their place, 2026-12-23) into <state>/pauses/resumed: each tool call's stop check read them all. An open one stays."""
+    d, n = kit_path('pauses'), 0
+    for f in sorted(os.listdir(d)) if osp.isdir(d) else []:
+        if f.endswith('.json') and (load_json(osp.join(d, f))[0] or {}).get('state') == 'resumed':
+            os.makedirs(osp.join(d, 'resumed'), exist_ok=True)
+            os.replace(osp.join(d, f), osp.join(d, 'resumed', f))
+            n += 1
+    return [f'pauses: {n} resumed one(s) moved to pauses/resumed'] if n else []
+
 SPLIT_INSTALLS = (('skills/pokey/node_modules', 'kitlib/pokey/node_modules'), ('skills/pokey/package-lock.json', 'kitlib/pokey/package-lock.json'))
 
 def move_split_installs(kit):
@@ -87,6 +97,7 @@ def cmd_migrate(a):
     done += retire_ports(kit)
     done += stamp_standing_rules(kit)
     done += unload_standing_rules(kit)
+    done += shelve_pauses(kit)
     rc, ex, _ = git(kit, 'rev-parse', '--path-format=absolute', '--git-path', 'info/exclude', timeout=20)   # param-ok: hang bound
     lines = read(ex).split('\n') if rc == 0 and ex and osp.isfile(ex) else []
     keep, listed, markers, inside = [], [], set(), False

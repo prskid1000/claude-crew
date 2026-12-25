@@ -2,10 +2,12 @@
 Floats as text, two flavours: show_text '.15g' for display (0.1+0.2 -> 0.3), exact_text repr for values read back (0.30000000000000004).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L11-66 small values · L69-119 value text · L122-194 dates and JSON"""
+Sections: L13-68 small values · L71-121 value text · L124-196 dates and JSON"""
 import datetime, re
 
 from . import clock
+
+AWS_ID = r'(?:AKIA|ASIA)'   # how an AWS key id starts (lasting, temporary): the log mask, notes, private_files and precheck
 
 
 # ---- small values: numbers, first lines, dicts, lists

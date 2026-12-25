@@ -27,7 +27,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
 Sections: L39-343 rules · L346-536 diff checks · L539-798 context · L801-875 verb · L878-1078 selftest · L1081-1215 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
-from _kit.private_files import AWS_ID
+from _kit.fmt import AWS_ID
 
 DT = None
 PHASES = {}   # phase -> seconds this run: the timing line + calls log precheck-timing (tidy-17: 4-8 min runs named no phase)

@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-31 once · L34-284 io · L287-332 state · L335-421 tracking
+Sections: L10-31 once · L34-284 io · L287-332 state · L335-440 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -340,10 +340,30 @@ def bak_name(file):
     return file + '.bak'
 
 
+_TRACKS = {}   # task file -> ((its time, size), its task id, its track as JSON): a save reads 1,000 files, all but one unchanged
+
+
+def _track_of(e, strict):
+    """(task id, track) of one task file of the listing; ('', None) without one. An unreadable file is asked again each time."""
+    st = e.stat()
+    hit, sig = _TRACKS.get(e.path), (st.st_mtime_ns, st.st_size)
+    if not hit or hit[0] != sig:
+        x = read_state(e.path)
+        if not x:
+            if strict and not osp.exists(e.path + '.bak'):
+                import logging, shutil
+                shutil.copyfile(e.path, bak_name(e.path))
+                logging.warning('tracking: %s unreadable (copy kept)', e.path)
+            return '', None
+        ok = isinstance(x.get('track'), dict) and x.get('task')
+        hit = _TRACKS[e.path] = (sig, x['task'], json.dumps(x['track'])) if ok else (sig, '', 'null')
+    return hit[1], json.loads(hit[2])
+
+
 def read_tracking(strict=False):
     """{tasks: {id: track}, automerge: {ref: ...}} from .state/tasks/*.json + automerge.json; a legacy
     tracking.json is read until the first write migrates it. strict: an unreadable file is copied aside (tracking.json: raises)."""
-    import glob, logging, shutil
+    import logging, shutil
     from .paths import kit_path
     t, f = {'tasks': {}, 'automerge': {}}, kit_path('tracking')
     if osp.isfile(f):
@@ -358,13 +378,12 @@ def read_tracking(strict=False):
                 shutil.copyfile(f, bak_name(f))
                 raise ValueError(f'{m} - fix or remove it; not writing') from None
             logging.warning(m)
-    for g in glob.glob(osp.join(kit_path('tasks'), '*.json')):
-        x = read_state(g)
-        if x and isinstance(x.get('track'), dict) and x.get('task'):
-            t['tasks'][x['task']] = x['track']
-        elif not x and strict and not osp.exists(g + '.bak'):
-            shutil.copyfile(g, bak_name(g))
-            logging.warning('tracking: %s unreadable (copy kept)', g)
+    with contextlib.suppress(FileNotFoundError), os.scandir(kit_path('tasks')) as es:
+        for e in es:
+            if e.name.endswith('.json') and not e.name.startswith('.'):
+                task, tr = _track_of(e, strict)
+                if task:
+                    t['tasks'][task] = tr
     am = (read_state(kit_path('automerge')) or {}).get('refs')
     if isinstance(am, dict):
         t['automerge'].update(am)
