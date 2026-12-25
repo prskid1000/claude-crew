@@ -478,10 +478,11 @@ def test_a_read_that_reaches_no_private_file_passes(tmp_path):   # false denies 
     git('commit', '-qam', 'two')
     r, s = R.as_posix(), S.as_posix()
     for free, held in (
-            ((f'grep -rn "x\\|y" {r}/src/a.py', f'grep -n x -r {r}/src/a.py | head -5'),   # grep -r of one file
-             ('grep -rn x', 'grep -rn x .', 'grep -rn x $D', 'grep -rn -e x', 'grep -rn x .env', f'grep -rn x {r}/src/a.py .', f'grep -rn x {r}', f'grep -rn x {r}/src/a.py; grep -rn x .', f'ls; cd {r}; grep -r PIN both', f'cd {r}/$X; grep -r PIN both',
+            ((f'grep -rn "x\\|y" {r}/src/a.py', f'grep -rn x {r}/src 2>/dev/null', f'grep -rn "x # y" {r}/src # z', f'grep -n x -r {r}/src/a.py | head -5'),   # grep -r of one file
+             ('grep -rn x', 'grep -rn x 2>/dev/null', 'grep -rn x 2> both | head', 'grep -rn x # both', 'grep -rn x .', 'grep -rn x $D', 'grep -rn -e x', 'grep -rn x .env', f'grep -rn x {r}/src/a.py .', f'grep -rn x {r}', f'grep -rn x {r}/src/a.py; grep -rn x .', f'ls; cd {r}; grep -r PIN both', f'cd {r}/$X; grep -r PIN both',
               *(f'grep -rn {x}' for x in ('x --exclude both', 'x --exclude-from both', '--exclude-dir=n -e both', '--exclude-dir=n -f both', 'x < both', 'x -A 3')), 'ls -d . | xargs grep -rn x both', 'f() { grep -rn "$@" both; }; f PIN .')),   # both: a file in the session's folder, a folder in the repo
-            ((f'git -C {r} diff-tree --no-commit-id --name-only -r HEAD',), (f'diff -r {r}/conf {r}/src', f'git -C {r} diff-tree -r -p HEAD', f'cd {r} && diff -ru conf src', f'cd {r} && git diff-tree -r --check HEAD', f'cd {r} && git diff-tree --name-only -r HEAD | sed s/^/HEAD:/ | git cat-file --batch')),
+            ((f'git -C {r} diff-tree --no-commit-id --name-only -r HEAD',), (f'diff -r {r}/conf {r}/src', f'git -C {r} diff-tree -r -p HEAD', f'cd {r} && diff -ru conf src', f'cd {r} && git diff-tree -r --check HEAD', f'cd {r} && git diff-tree --name-only -r HEAD | sed s/^/HEAD:/ | git cat-file --batch',
+             f'cd {r} && {{ git diff-tree --name-only -r HEAD; }} | sed s/^/HEAD:/ | git cat-file --batch')),
             ((f"cd {r} && git diff HEAD~1 -- . ':!conf/.env' | sed 's/a/b/'",),   # the file is left out
              (f"cd {r} && git diff HEAD~1 -- . | sed 's/a/b/'", f"cd {r} && git show HEAD:conf/.env ':!conf/.env' | sed p", f"cd {r} && cat ':!conf/.env' conf/.env | sed p", f"cd {r} && git diff HEAD~1 -- . ':!conf/.env' | sed p conf/.env", f"cd {r} && git --literal-pathspecs diff HEAD~1 -- . ':!conf/.env' | sed p", f"cd {r} && git log -p -- conf ':!src' | sed p"))):
         assert not [c for c in free if gl.private_command(c, s)]

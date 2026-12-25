@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1621 private files ·
-  L1624-1659 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1622 private files ·
+  L1625-1660 full-tests"""
 import os
 import re
 import shlex
@@ -269,7 +269,7 @@ _KIT_SAYS = re.compile(rf"""(?:(?<=^)|(?<=[;&|\n]))[ \t]*{_KIT_PY}bossy/(?:kitba
 _KIT_ENV = re.compile(rf"""(?:(?<=^)|(?<=[;&|\n]))[ \t]*(?:git(?:\s+-C\s+[\w./:~-]+)?\s+show\s+[\w./~^-]+:[\w./-]+\s*\|\s*)?{_KIT_PY}crafty/crafty\.py["']?\s+env\s+(?:show|set|drop)\b({_KIT_ARGS})(?=[ \t]*(?:$|[;&|\n)]|\d?>))""", re.M)
 _PRIV_SPLIT = re.compile(r'''[\s'"`=@<>;,()|&{}!+]+|(?<![A-Za-z]):|(?<=[A-Za-z]{2}):|:(?![\\/])''')
 _PRIV_URL = re.compile(r'''(?i)\b(?!file:)[a-z][a-z0-9+.-]+://[^\s'"]*''')
-_PRIV_TREE = re.compile(r'''(?<![\w.-])(?:rgrep\b|[ef]?grep\b(?=[^;&|\n]{0,4000}\s["']?(?:-[a-zA-Z0-9]*[rR]|-[a-zA-Z0-9]*d\s*["']?rec|--rec|--deref|--di))|git\b[^;&|\n]{0,4000}(?:--no-index|\sarchive\b)|(?<!mr )(?<!\.py )diff\b(?!-tree\s[^;&|<>()`$\n]*--name-only[^;&|<>()`$\n]*(?:[;&\n]|\Z))(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*r)|--rec))'''
+_PRIV_TREE = re.compile(r'''(?<![\w.-])(?:rgrep\b|[ef]?grep\b(?=[^;&|\n]{0,4000}\s["']?(?:-[a-zA-Z0-9]*[rR]|-[a-zA-Z0-9]*d\s*["']?rec|--rec|--deref|--di))|git\b[^;&|\n]{0,4000}(?:--no-index|\sarchive\b)|(?<!mr )(?<!\.py )diff\b(?!-tree\s[^;&|<>()`$\n]*--name-only[^;&|<>()`$\n]*(?:[;&\n](?![^\x00]*(?:[})]|\b(?:done|fi|esac))\s*(?:\||\d?>))|\Z))(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*r)|--rec))'''
                         r'''|(?:rg|ag|ack)\b(?=[^;&|\n]{0,4000}\s\S)|tar\b(?=\s+(?-i:(?:-(?!-))?\w*[cru])|[^;&|\n]{0,4000}\s(?:(?-i:-(?!-)\w*[cru]\w*)|--create|--append|--update)\b)|(?:zip|7z|scp)\b(?=[^;&|\n]{0,4000}\s(?:-\w*r|a\s))|rsync\b|(?:cp|copy-item)\b(?=[^;&|\n]{0,4000}\s(?:(?-i:-[a-zA-Z]*[rRa])|--rec|--arch))|robocopy\b|compress-archive\b|findstr\b(?=[^;&|\n]{0,4000}\s/s))[^;&|\n]*''', re.I)
 # quoted text first, then what is dropped: a kit call's message and its lint --org-terms file, the key ssh logs in with (used, never printed)
 _PRIV_WORDS = re.compile(r'''("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|(?<=\s)(?:-(?:Text|Body|Notes|Title|Why|Reason)\s+(?:"[^"$`]*"|'[^']*')|--org-terms\s+[\w./:~-]+)(?=\s|$)'''
@@ -748,6 +748,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide):
         if (cwd or named) and (hit := next((f for b in bases if real(f := full(p, b))), '')):
             return hit.replace('\\', '/')
     def folders(part):
+        part = re.sub(r'\s#.*', '', _no_targets(part))   # the file of 2>/dev/null and a comment's word are no folder it names
         src, free = _words(part, True), _grep_pattern(_words(part)) if re.match(r'(?i)[ef]?grep$|rg$|ag$|ack$', _first(part)) else []
         before, typed = len(src), part
         for w in src[1:]:
