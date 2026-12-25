@@ -2,8 +2,8 @@
 Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['state'] = {src_key, main_skip, java_inc}, ck['cmd'] =
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
-Sections: L15-45 check builds · L48-130 check stamps · L133-210 main skip · L213-295 java incremental · L298-313 ci runs ·
-  L316-364 run digest
+Sections: L15-45 check builds · L48-130 check stamps · L133-216 main skip · L219-301 java incremental · L304-319 ci runs ·
+  L322-370 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -178,6 +178,11 @@ def _has_tests_run(log):
     return bool(log) and bool(re.search(r'Tests run: \d', read_text(log) or ''))
 
 
+def _own_tests_failed(log, artifact):
+    """True when Maven stopped in this module's test goal: its classes were compiled (a red test in a reactor made every next run a clean full compile)."""
+    return bool(log) and bool(re.search(rf'Failed to execute goal \S*maven-(?:surefire|failsafe)-plugin:\S+ [^\n]*?on project {re.escape(artifact)}:', read_text(log) or ''))
+
+
 def save_main_key(ck=None, rc=0, log=''):
     """a run that compiled main records key + mark; edits during a skipped step drop it."""
     st = (ck or {}).setdefault('state', {}) if ck is not None else {}
@@ -188,7 +193,8 @@ def save_main_key(ck=None, rc=0, log=''):
     compiled = not rc or _has_tests_run(log)
     now = str(source_key((m or ji)['dir'], MAIN_TEST_RX) or '')
     if ji:   # a reactor's 'Tests run' may be a dependency's suite
-        save_java_inc(ji, rc, log, bool((not rc if ji.get('reactor') else compiled) and now and now == ji.get('srcKey')))
+        built = not rc or _own_tests_failed(log, ji['reactor']) if ji.get('reactor') else compiled
+        save_java_inc(ji, rc, log, bool(built and now and now == ji.get('srcKey')))
     if not m:
         return
     same = bool(now) and m['key'].startswith(now)

@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-358 read · L361-416 sql · L419-574 search · L577-745 index
+Sections: L13-358 read · L361-422 sql · L425-580 search · L583-751 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -404,10 +404,16 @@ def sql_rule(ti):
     if lim:
         if mx and int(lim.group(1)) > mx:
             gc.deny(f'kit guard: LIMIT {lim.group(1)} is over {gc._js(mx)} rows (guard.sqlMaxRows): aggregate (COUNT, GROUP BY) or page with a smaller LIMIT')
-        cap = int(gc.param('usage.context.bigResultTokens') or 0) // 8   # ~8 tokens a cell: rows x columns past it is a result over the big-result line
-        if cap and int(lim.group(1)) * max(1, len(items)) > cap:
-            return f'kit guard: LIMIT {lim.group(1)} x {len(items)} columns is ~{int(lim.group(1)) * len(items) * 8} tokens (usage.context.bigResultTokens): fewer columns or a smaller LIMIT, or aggregate'
-        return None
+        cap, rows = int(gc.param('usage.context.bigResultTokens') or 0), int(lim.group(1))
+        width = 8 * max(1, len(items)) + sum(int(n) // 4 for x in items for n in re.findall(r'(?i)\b(?:left\s*\(|substr(?:ing)?\s*\([\s\S]*,)[\s\S]*,\s*(\d+)\s*\)', x))   # ~8 tokens a cell, a cut text its length
+        if not cap or rows * width <= cap:
+            return None
+        why = f'LIMIT {rows} x {len(items)} columns is ~{rows * width} tokens (usage.context.bigResultTokens)'
+        fit, end = max(1, cap // width), re.search(r'(?i)\blimit\s+(?:(\d+)\s*,\s*)?(\d+)(?:\s+offset\s+(\d+))?\s*;?\s*$', q0)
+        if not end or not gc.bypass():
+            return f'kit guard: {why}: fewer columns or a smaller LIMIT, or aggregate'
+        gc.REWRITE[next(k for k in ('query', 'sql', 'statement') if ti.get(k))] = q0[:end.start(2)] + str(fit) + q0[end.end(2):]
+        return f'kit guard: {why}: ran with LIMIT {fit}. {fit} rows back = CUT, more may exist: go on with OFFSET {int(end[1] or end[3] or 0) + fit}, or fewer columns; fewer rows back = all of them'
     if not sels or not mx:
         return None   # no FROM: one row; guard.sqlMaxRows 0: no row cap
     agg = r'(?i)\b(count|sum|min|max|avg|group_concat|bit_and|bit_or|std|stddev\w*|variance|var_(pop|samp))\s*\('

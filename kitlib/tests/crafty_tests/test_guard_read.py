@@ -479,7 +479,13 @@ def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):
     monkeypatch.setattr(guard_client, 'param', lambda k: {'usage.context.bigResultTokens': 8000, 'guard.sqlMaxRows': 200}.get(k, 0))
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     assert 'fewer columns' in guard_client.sql_rule({'query': 'SELECT a, b, c, d, e, f, g FROM t LIMIT 200'})   # 1400 cells x 8 tokens
-    assert guard_client.sql_rule({'query': 'SELECT a, b FROM t LIMIT 200'}) is None
+    assert guard_client.sql_rule({'query': 'SELECT a, b FROM t LIMIT 200'}) is None and not guard_client.REWRITE
+    monkeypatch.setattr(guard_client, 'HOOK', {'permission_mode': 'bypassPermissions'})   # bypass mode: the rows that fit run, the note says when rows were cut
+    for q, out, frm in (("SELECT a, LEFT(CONCAT(b, 'x'), 300) b FROM t WHERE c = 'limit 9' ORDER BY a LIMIT 120", 'LIMIT 87', 87), ('SELECT a, LEFT(b, 300) FROM t LIMIT 40, 120;', 'LIMIT 40, 87;', 127),
+                        ('SELECT a, LEFT(b, 300) FROM t LIMIT 120 OFFSET 10', 'LIMIT 87 OFFSET 10', 97)):
+        note = guard_client.sql_rule({'sql': q})
+        assert guard_client.REWRITE.pop('sql') == q[:q.rindex('LIMIT')] + out and '87 rows back = CUT' in note and f'OFFSET {frm},' in note, note
+    assert 'smaller LIMIT' in guard_client.sql_rule({'sql': 'SELECT a, LEFT(b, 300) FROM t LIMIT 120 -- all'}) and not guard_client.REWRITE   # an end it cannot read: the hint
     with pytest.raises(Denied, match='without LIMIT'):
         guard_client.sql_rule({'query': 'SELECT a, b FROM t'})
     assert guard_client.sql_rule({'query': 'SELECT count(*) n, sum(EXISTS(SELECT 1 FROM d WHERE d.p = p.id)) k FROM p'}) is None   # aggregates only: one row

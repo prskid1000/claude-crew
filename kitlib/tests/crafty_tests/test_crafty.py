@@ -449,6 +449,21 @@ def test_java_inc_conf_reads_the_repo_entry_not_the_slot_folder(tmp_path):
     assert cs.java_inc_conf(str(tmp_path), {'repo': lambda: {'conf': None}}) is None   # not a git folder: no fallback hit
 
 
+@pytest.mark.parametrize('text, good', [
+    ('Failed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.3:test (default-test) on project api: There are test failures.', True),
+    ('Tests run: 9, Failures: 1\nFailed to execute goal org.apache.maven.plugins:maven-surefire-plugin:3.5.3:test (default-test) on project api-core: There are test failures.', False),
+    ('Tests run: 9\nFailed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project api: Compilation failure', False)])
+def test_a_red_test_in_a_reactor_keeps_its_modules_compile(tmp_path, monkeypatch, text, good):
+    """Only this module's own test goal proves its compile: a dependency's red suite or a compile error does not."""
+    from crafty.lib import check_stamps as cs
+    log, kept = tmp_path / 'run.log', []
+    log.write_text(f'[ERROR] {text}\n', encoding='utf-8')
+    monkeypatch.setattr(cs, 'source_key', lambda *a: 'k')
+    monkeypatch.setattr(cs, 'save_java_inc', lambda p, rc, lg, ok: kept.append(ok))
+    cs.save_main_key({'state': {'java_inc': {'dir': str(tmp_path), 'srcKey': 'k', 'reactor': 'api'}}}, 1, str(log))
+    assert kept == [good]
+
+
 def test_local_bench_run_skips_done_ids_and_keeps_other_rows(tmp_path, monkeypatch):
     """local bench run: an id done by this shard, a sibling shard or the merged model is skipped; a row another writer saved meanwhile stays;
     a task's schema.json rides the request (-SchemaFile, row schemaSent) and the StructuredOutput reply is read."""

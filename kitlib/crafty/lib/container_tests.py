@@ -216,7 +216,7 @@ def add_reactor_test_flags(cmd, ck):
     print(f'[check] reactor module(s) newer than their local-repo artefact: {stale_rel}: built in one reactor with the tests, never installed{nf}')
     ic = inc()
     if stt.get('java_inc'):
-        stt['java_inc']['reactor'] = True   # its exit code alone says this module compiled
+        stt['java_inc']['reactor'] = mine['a']   # another module's exit code or tests say nothing of this one's compile
     return add_tool_flags(ic, f'-f "{f}" -pl :{mine["a"]} -am -Dsurefire.failIfNoSpecifiedTests=false -Dit.failIfNoSpecifiedTests=false')
 
 

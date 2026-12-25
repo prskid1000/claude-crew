@@ -12,13 +12,13 @@ only on disk is rescued by the script, no model needed.
 - A record stays ACT until its work is on origin: its local branch on an origin ref not its own or its rescue's, its remote copy
   (a rescue) on the kit branch or another origin branch, or both gone (a remote-only record asks origin: ls-remote), or retired:
   `bossy.py orphan done -Name <record|branch> -Why <reason>` (work checked and kept out of main, e.g. pre-rewrite history) hides it
-  until its branch tip moves or its worktree gets dirty.
+  until its branch tip moves or its worktree gets dirty. Its patch file stays; a newer patch reopens it.
 - A pool slot record whose task is in test, promoted or closed, with no work only on disk, is stale: removed, an INFO flag says so.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-134 helpers · L137-267 work · L270-289 slot · L292-365 records · L368-438 flags · L441-473 status agents ·
-  L476-511 verb"""
+Sections: L30-143 helpers · L146-276 work · L279-298 slot · L301-374 records · L377-447 flags · L450-482 status agents ·
+  L485-520 verb"""
 import datetime, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
@@ -55,6 +55,15 @@ def content_landed(repo, tip, base='origin/main'):
     mb = _g1(repo, 'merge-base', base, tip)
     c, fl = _g(repo, 'diff', '--no-renames', '--name-only', mb, tip) if mb else (1, [])   # a rename's deleted path is compared too
     return not c and bool(fl) and _g(repo, 'diff', '--quiet', base, tip, '--', *fl)[0] == 0
+
+
+def _patch_key(o):
+    """The content hash of a record's patch file, '' without one."""
+    p = str(o.get('patch') or '')
+    if not p or not osp.exists(p):
+        return ''
+    with open(p, encoding='utf-8', errors='replace') as fh:
+        return paths.hash_text(fh.read())
 
 
 def _full(x):
@@ -336,7 +345,7 @@ def orphan_records(kit=None, dropped=None):
             continue
         heads = [x for x in (f'refs/heads/{b}',) if _g1(repo, 'rev-parse', '-q', '--verify', x)]
         remotes = [x for x in (f'refs/remotes/origin/{b}', f'refs/remotes/origin/wip/{b}') if _g1(repo, 'rev-parse', '-q', '--verify', x)]
-        left = (o.get('path') and osp.exists(str(o['path'])) and bool(_g(str(o['path']), 'status', '--porcelain')[1])) or (o.get('patch') and osp.exists(str(o['patch'])))
+        left = (o.get('path') and osp.exists(str(o['path'])) and bool(_g(str(o['path']), 'status', '--porcelain')[1])) or _patch_key(o) not in ('', (o.get('retired') or {}).get('patch'))
         if dropped is not None and o.get('kind') == 'pool slot' and (td := task_done(b)):
             if not left and not any(_count(repo, x, '--not', '--remotes=origin') for x in heads):   # nothing only on disk: safe to drop
                 os.remove(f)
@@ -501,11 +510,11 @@ def orphan(action: Literal['list', 'rescue', 'done'] = 'list', *, name='', why='
         print(f"orphan done: no open record {name} (open: {', '.join(str(o.get('name')) for o in recs) or 'none'})")
         return 1
     for o in hit:
-        if (o.get('path') and osp.exists(str(o['path'])) and _g(str(o['path']), 'status', '--porcelain')[1]) or (o.get('patch') and osp.exists(str(o['patch']))):
-            print(f"orphan done: {o.get('name')} still has work on disk (dirty worktree or patch {o.get('patch') or ''}): commit, apply or delete it first")
+        if o.get('path') and osp.exists(str(o['path'])) and _g(str(o['path']), 'status', '--porcelain')[1]:
+            print(f"orphan done: {o.get('name')} still has work on disk (dirty worktree): commit it, or wt remove it once it is saved")
             return 1
         f, b = o.pop('file'), str(o.get('branch') or '')
-        o['retired'] = {'at': paths.kit_stamp(), 'why': why.strip(), 'head': _tip(str(o.get('repo') or '') or kit or paths.KIT_DIR, b)}
+        o['retired'] = {'at': paths.kit_stamp(), 'why': why.strip(), 'head': _tip(str(o.get('repo') or '') or kit or paths.KIT_DIR, b), 'patch': _patch_key(o)}
         jsonio.write_atomic(f, json.dumps(o, ensure_ascii=False, indent=2))
         print(f"retired: {o.get('name')} ({b} at {o['retired']['head'][:8] or 'no tip'}): {o['retired']['why']}; a new commit or dirty file reopens it")
     return 0

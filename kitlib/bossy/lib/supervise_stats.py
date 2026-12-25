@@ -4,10 +4,10 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards and page assets live in supervise_cards (re-exported here); the page in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1377 writes (owner 2026-11-18 ·
-  L1380-1433 flags · L1436-1579 shells · L1582-1664 parity + faults · L1667-1686 moved
+Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1391 writes (owner 2026-11-18 ·
+  L1394-1447 flags · L1450-1593 shells · L1596-1678 parity + faults · L1681-1700 moved
 """
-import datetime, importlib, itertools, json, os, re, time
+import datetime, functools, importlib, itertools, json, os, re, time
 import os.path as osp
 
 from _kit import clock, config, fmt, jsonio, log, markdown, paths, proc
@@ -611,6 +611,20 @@ def product_tests(f):
     return '' if release_cleanup.scratch_trees(osp.join(top, *ps[:2]), 1) else f'product tests in {ps[0]}/{ps[1]}'
 
 
+@functools.lru_cache(maxsize=4096)
+def product_builds(f):
+    """The label 'product builds in <worktree>' of a write to a git-ignored folder (build output) of a product worktree, else ''. The kit's stay: the sources
+    it checks out, dependency copies (node_modules), a kit worktree, a folder already gone."""
+    for top in config.conf().worktree_roots or []:
+        root = osp.normpath(top).replace('/', '\\') + '\\'
+        ps = [p for p in f[len(root):].split('\\') if p] if f.lower().startswith(root.lower()) else []
+        wt = osp.join(top, *ps[:1])
+        if len(ps) > 1 and 'node_modules' not in ps and osp.isdir(wt) and not osp.isdir(osp.join(wt, 'kitlib', '_kit')):
+            return f'product builds in {ps[0]}' if proc.git(wt, 'check-ignore', '-q', '--', '/'.join(ps[1:]) + '/', timeout=20).code == 0 else ''   # param-ok: hang bound
+    return ''
+
+
+PRODUCT = ('product tests', 'product builds')   # rows outside the kit's day budget, never outside the hour's flag
 _META_RX = r'^[A-Za-z]:\\\$(Mft|MftMirr|LogFile|BitMap|Secure|Extend|UsnJrnl)'   # NTFS metadata files
 
 
@@ -653,7 +667,7 @@ def tracer_share(tracer, s1, e1, rows, dirs=()):
         gb = num(w['mb']) / 1024
         f = str(w.get('f') or '')
         if f not in tests:
-            tests[f] = product_tests(f)
+            tests[f] = product_tests(f) or product_builds(f)
         if tests[f]:   # one row per folder whoever wrote it, not the kit's
             out[tests[f]] = out.get(tests[f], 0.0) + gb
             out['@new'][tests[f]] = 0
@@ -903,7 +917,7 @@ def update_write_stats(prior, now, procs, owners=(), disk=None, tracer=None, dir
     cur = [r['n'] for s in samples[-2:] for r in write_rows(s)]
     flags = []
     for h in hour:
-        pt = h['label'].startswith('product tests in ')   # outside the day's budget, never outside this hour's flag
+        pt = h['label'].startswith(tuple(f'{x} in ' for x in PRODUCT))
         if not (he and h['gb'] >= soft and (not now_s or h['label'] in cur) and (h['k'] or not h['est']) and (pt or h['tag'] != 'tracer')):
             continue
         lv = 'ACT' if (h['k'] or pt) and h['gb'] >= hard else 'WATCH'
@@ -999,8 +1013,8 @@ def write_budget_flag(view):
     top = sorted((r for r in list(view.get('rows') or []) + list(view.get('more') or []) if r and r.get('k') and r['n'] not in ('whole machine', 'kit-owned', 'others') and num(r.get('day')) > 0),
                  key=lambda r: -num(r['day']))[:3]
     tops = ', '.join(f"{r['n']}{f' ({r['a']})' if r.get('a') else ''} {_g(r['day'])} GB" for r in top)
-    pt = sum(num(r.get('day')) for r in list(view.get('rows') or []) + list(view.get('more') or []) if r and str(r.get('n')).startswith('product tests in '))
-    tops += f'; not counted: product tests {_g(round(pt, 1))} GB' if pt >= 0.1 else ''
+    out = {x: sum(num(r.get('day')) for r in list(view.get('rows') or []) + list(view.get('more') or []) if r and str(r.get('n')).startswith(f'{x} in ')) for x in PRODUCT}
+    tops += '; not counted: ' + ', '.join(f'{x} {_g(round(v, 1))} GB' for x, v in out.items() if v >= 0.1) if max(out.values()) >= 0.1 else ''
     return {'level': 'ACT', 'kind': 'WRITES', 'who': 'kit today',
             'what': f"WRITE BUDGET: the kit wrote {_g(round(num(td['k']), 1))} GB today (budget writes.kitBudgetGBPerDay {_g(bud)} GB; all writers {_g(round(num(td.get('m')), 1))} GB); top: {tops}",
             'action': 'Find the writer (Disk rows, Writes metric): a full rebuild, clean, reinstall, tree copy or restore loop; stop or fix it (pool slots, incremental builds, linked deps), then tell its owner.'}

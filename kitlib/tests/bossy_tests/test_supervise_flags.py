@@ -450,8 +450,29 @@ def test_product_tests_in_an_agent_folder_are_their_own_row(kit_env, monkeypatch
     smp = {'at': ss.stamp(t), 's': 60, 'm': 50.0, 'e': 1, 't': 2, 'w': [{'n': n, 'a': 'tracer', 'g': 20.0, 'c': '', 'k': k} for n, k in (('product tests in bossy/app-tests', 0), ('kit files · a', 1))]}
     fl = ss.update_write_stats({'at': ss.stamp(t), 'acc': {}, 'samples': [smp]}, t + datetime.timedelta(minutes=5), [])['flags']
     assert [(f['level'], f['who']) for f in fl] == [('ACT', 'product tests in bossy/app-tests (tracer)')]   # the hour's flag stays
-    fl = ss.write_budget_flag({'days': [{'k': 14.0, 'm': 70.0}], 'rows': [{'n': 'kit files · a', 'k': 1, 'day': 14.0}], 'more': [{'n': 'product tests in bossy/app-tests', 'k': 0, 'day': 50.0}]})
-    assert fl['what'].endswith('top: kit files · a 14 GB; not counted: product tests 50 GB')
+    fl = ss.write_budget_flag({'days': [{'k': 14.0, 'm': 70.0}], 'rows': [{'n': 'kit files · a', 'k': 1, 'day': 14.0}], 'more': [{'n': 'product tests in bossy/app-tests', 'k': 0, 'day': 50.0}, {'n': 'product builds in x-api', 'k': 0, 'day': 9.0}]})
+    assert fl['what'].endswith('top: kit files · a 14 GB; not counted: product tests 50 GB, product builds 9 GB')
+
+
+@pytest.mark.real
+def test_build_output_in_a_product_worktree_is_not_the_kits(tmp_path, monkeypatch):
+    from helpers import git
+    wts = tmp_path / 'wts'
+    for d in ('x-api/app/target/classes', 'x-api/app/src', 'x-api/node_modules/a', 'k-.claude/kitlib/_kit', 'k-.claude/target'):
+        (wts / d).mkdir(parents=True)
+    for d in ('x-api', 'k-.claude'):
+        git(wts / d, 'init', '-q')
+        (wts / d / '.gitignore').write_text('target/\nnode_modules/\n', encoding='utf-8')
+    monkeypatch.setattr(ss.config, 'conf', lambda *a: type('C', (), {'worktree_roots': [wts.as_posix()]})())
+    monkeypatch.setattr(ss, 'product_tests', lambda f: '')
+    ss.product_builds.cache_clear()
+    win = lambda p: str(wts / p).replace('/', '\\')  # noqa: E731
+    fs = ['x-api/app/target', 'x-api/app/src', 'x-api/node_modules/a', 'x-api', 'k-.claude/target', 'gone-api/target']
+    assert [ss.product_builds(win(f)) for f in fs] == ['product builds in x-api', *[''] * 5]
+    t = datetime.datetime(2026, 12, 25, 16)
+    out = ss.tracer_share({'rows': [{'t': t, 'p': 'System', 'f': win(f), 'x': 'a', 'mb': 1024.0} for f in fs[:2]]}, t - datetime.timedelta(hours=1), t, [], [str(wts)])
+    kit = next(k for k in out if k.startswith('kit files'))
+    assert out == {'@new': {'product builds in x-api': 0, kit: 1}, 'product builds in x-api': 1.0, kit: 1.0}   # a checkout stays the kit's
 
 
 def test_whole_machine_writes_are_the_drives_own_in_every_column(tmp_path, monkeypatch):
