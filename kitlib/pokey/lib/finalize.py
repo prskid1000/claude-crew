@@ -760,7 +760,7 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
         raise RuntimeError(f'{code}: {results} is missing or not JSON in {d}')
     from pokey.lib.targets import seat_data   # the run's seat logins are test data the tester need not list
     res['data_created'] = with_seats(L(res.get('data_created')), seat_data(leaf))
-    if expect_checks >= 0 and len(L(res.get('checks'))) != expect_checks:
+    if expect_checks >= 0 and len(L(res.get('checks'))) < expect_checks:   # more: the tester saved rows its answer left out, the file is complete
         m = (f"{code}: {results} has {len(L(res.get('checks')))} check(s), the workflow sent {expect_checks} - a truncated copy; nothing published. "
              'Write the JSON again, complete.')
         if check:

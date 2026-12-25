@@ -9,7 +9,7 @@ planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcom
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-438 outcomes · L441-745 summary · L748-783 retro due · L786-816 collisions · L819-911 decisions ·
   L914-1086 run end · L1089-1645 decision loops · L1648-1753 params · L1756-1846 ci tasks · L1849-1913 planned · L1916-1961 qa ·
-  L1964-2064 step results · L2067-2093 moved
+  L1964-2073 step results · L2076-2102 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1981,9 +1981,18 @@ STEP_NOT_FAILED = (('wait', None, r'(?m)^\s*(PENDING \S+|DECISION \S+ pending\b|
                    ('pass', ('record-args', 'rule-waiver'), r'(?m)^\s*RECORDED \S+'))
 
 
+# refusals and owner waits that carry their own words: no failed step (owner 2026-12-25), whatever STEP_FAIL_LINE says
+STEP_EXPECTED = (('pass', 'debate-start', r'\A\s*REFUSED debate start: run \S+ had its debate'),   # one debate per run: the workflow asks A/B
+                 ('wait', 'spike', r'(?im)\bOPEN\b[^\n]*\b(owner|dec-[\w-]+)|\bowner\b[^\n]*\bdec-[\w-]+[^\n]{0,20}\bpending\b'))
+
+
 def step_outcome(r, typ=''):
     """Return a workflow step's result from its structured output: wait | pass | fail | empty. typ: the step type (label head)."""
     out, typ = str(r.get('output') or ''), re.sub(r'-(retry|verify)$', '', str(typ))
+    if r.get('ok') is False and not r.get('error'):
+        hit = next((k for k, t, rx in STEP_EXPECTED if typ == t and re.search(rx, out)), '')
+        if hit:
+            return hit
     if r.get('ok') is False and not r.get('error') and not re.search(STEP_FAIL_LINE, out):
         hit = next((k for k, types, rx in STEP_NOT_FAILED if (not types or typ in types) and re.search(rx, out)), '')
         if hit:

@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-554 learny · L557-735 the issue ledger · L738-1018 the run record
+Sections: L21-579 learny · L582-760 the issue ledger · L763-1043 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -80,6 +80,25 @@ def rank_weight(n, agents=1, runs=1):
     return max(1, int(n or 0)) * max(1, int(agents or 0)) * max(1, int(runs or 0))
 
 
+# failure causes fixed in the kit (owner 2026-12-25): (step type, the step's error, fixed at (UTC), by). A fix of a failed step adds its row.
+STEP_FIXES = ((r'close', r'patch|truncated copy|finalize', '2026-12-25T14:00', 'kitty-failsteps 25 Dec'),
+              (r'track', r'needs a real -Task|did not finish|No result yet|in the background', '2026-12-25T14:00', 'kitty-failsteps 25 Dec'),
+              (r'', r"can't open file .*kitlib", '2026-12-25T14:00', 'kitty-failsteps 25 Dec'),
+              (r'record-args', r'^(MISMATCH|MISSING)', '2026-12-21T06:00', 'cb5879eb7 21 Dec'),
+              (r'followups|track', r'is no MR', '2026-12-21T06:00', 'ca0640036 21 Dec'),
+              (r'release|order', r'(?s)^Not run.*relayed', '2026-12-22T09:45', '2db33c22f 22 Dec'))
+
+
+def _fix_mark(hits):
+    """hits [(step type, error, at)] of one failure type -> '' (no known fix), 'fixed <by>' or '<n> since the fix <by>'."""
+    rows = [next((f for f in STEP_FIXES if re.match(f'(?:{f[0]})' if f[0] else '', typ) and re.search(f[1], err)), None) for typ, err, _ in hits]
+    if not all(rows):
+        return ''
+    since = sum(1 for (_, _, at), f in zip(hits, rows) if at[:16] >= f[2])
+    by = ', '.join(dict.fromkeys(f[3] for f in rows))
+    return f'{since} since the fix ({by})' if since else f'fixed ({by})'
+
+
 def step_failure_groups(runs, since=MIN, admin=None, denies=()):
     """Failed, stopped, waited and retried workflow steps (usage runs) grouped by failure type (owner 2026-12-05): [{result, sig, n, kinds,
     roles, repos, example, action, owner}], most first. sig: the error line folded as kitbag faults does; a failed step whose agent hit
@@ -106,7 +125,8 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
             agent = res in ('fail', 'retried') and role != 'steppy' and bool(err) and not dn   # an agent's own summary: no shared wording, so its role and step kind
             sig = (f"guard deny: {max(set(dn), key=dn.count)[:90]}" if dn else
                    f"{role} {re.sub(r'-retry$', '', _s(s.get('type')))}: the agent's summary" if agent else _step_sig(admin, err, res))
-            g = gs.setdefault((res, sig), {'result': res, 'sig': sig, 'n': 0, 'kinds': {}, 'roles': {}, 'repos': {}, 'ex': None, 'err': err, 'agent': agent, 'deny': bool(dn), 'refs': [], 'aids': set(), 'runs': set()})
+            g = gs.setdefault((res, sig), {'result': res, 'sig': sig, 'n': 0, 'kinds': {}, 'roles': {}, 'repos': {}, 'ex': None, 'err': err, 'agent': agent, 'deny': bool(dn), 'refs': [], 'aids': set(), 'runs': set(), 'hits': []})
+            g['hits'].append((_s(s.get('type')), err, _s(s.get('at'))))
             g['aids'].add(_s(s.get('aid')) or role)
             g['runs'].add(_s(r.get('run')))
             rp = ','.join(sorted({x for x in map(_mr_repo, _list(s.get('mrAll'))) if x} or rr)) or '-'
@@ -120,6 +140,7 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
     for g in sorted(gs.values(), key=lambda g: -rank_weight(g['n'], len(g['aids']), len(g['runs']))):   # the heaviest first: a section cap keeps them
         r, s = g.pop('ex')
         err, agent, deny, refs = g.pop('err'), g.pop('agent'), g.pop('deny'), g.pop('refs')
+        fixed = _fix_mark(g.pop('hits'))
         g['w'] = rank_weight(g['n'], len(g.pop('aids')), len(g.pop('runs')))
         cls, prev, gsince = ('', '', '') if agent or deny else admin.fault_class('', err)[:3]   # a raw tool error, not an agent's summary of one
         role = max(g['roles'], key=g['roles'].get)
@@ -141,6 +162,10 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
             act = f'kit fix item: the resume / handoff path in {wf}'
         else:
             act = f'lesson: bossy.py learn -Skill {role} (the agent judged it; a script can check it -> kit fix item)'
+        if fixed:
+            g['fixed'] = fixed
+            if fixed.startswith('fixed'):
+                g['owner'], act = '', f'none: {fixed}'
         top = lambda d: ' '.join(f'{k} {v}' for k, v in sorted(d.items(), key=lambda kv: -kv[1])[:4])
         more = [x for x in refs if x != f"{_s(r.get('run'))} {_s(s.get('label'))}"]
         out.append(dict(g, kinds=top(g['kinds']), roles=top(g['roles']), repos=top(g['repos']), action=act, at=_s(s.get('at')),

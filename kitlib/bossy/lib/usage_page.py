@@ -242,7 +242,7 @@ def format_usage_html(u, h, runs_only=False):
             fgs = None
         for o in (o for o in oc if o[3] != 'pass'):
             ok = o[3]
-            ft = [[g['sig'], str(g['n']), g['kinds'], g['roles'], g['repos'], g['example']] for g in fgs or [] if g['result'] == ok]
+            ft = [[g['sig'] + (f" · {g['fixed']}" if g.get('fixed') else ''), str(g['n']), g['kinds'], g['roles'], g['repos'], g['example']] for g in fgs or [] if g['result'] == ok]
             by_type = (table(['Failure type', 'Steps', 'Step kinds', 'Agents', 'Repos', 'Latest'], ft) if ft else
                        '<p class=m>By failure type: unknown (the grouping failed)</p>' if fgs is None and ok in ('fail', 'stopped', 'wait') else '')
             ss = [(r, s) for r in runs for s in r.get('steps') or [] if s and str(s.get('result')) == ok]

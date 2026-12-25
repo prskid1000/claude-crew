@@ -97,6 +97,8 @@ def test_bash_hints_name_the_exact_call(tmp_path):
     real = tmp_path / '.claude' / '.claude'
     real.mkdir(parents=True)   # a doubled folder that exists is no typo
     assert 'doubles .claude' not in (gs.check_base_tools({'raw': f'python -X utf8 {real.as_posix()}/x.py', 'rw': '', 'hook': hook}) or '')
+    wrong = gs.check_base_tools({'raw': f'python -X utf8 "{tmp_path.as_posix()}/product/.claude/kitlib/bossy/bossy.py" decide wait -Id d-1', 'rw': '', 'hook': hook})
+    assert 'the kit is not under that folder' in wrong and 'kitlib/bossy/bossy.py' in wrong   # a relative kit path made absolute under a repo
     lg = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in ('git log', 'git log -n 5 --oneline', 'git log --oneline | head -20', 'git log -3', 'git -C r log --oneline a..b')]   # a count or a cap passes
     assert 'base-tool bigout' in (lg[0] or '') and not any(lg[1:])
     gd = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': hook}) for c in (

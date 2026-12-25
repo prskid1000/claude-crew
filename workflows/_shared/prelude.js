@@ -14,7 +14,7 @@ const DEVIATIONS = { type: 'array', items: { type: 'string' }, description: 'eac
 // assumptions: one definition for every role's report (templates.md "Final reports")
 const ASSUMPTIONS = { type: 'array', items: { type: 'string' }, description: 'each thing the spec, brief or task does not say that you chose or took as given: "<gap> -> <what you chose> -> <who notices>"; none: []' }
 const OK_SCHEMA ={ type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
-const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with foreground Bash calls `timeout 90 bash -c "until grep -q EXIT= <output file>; do sleep 2; done"` (the guard denies a bare loop, a sleep over 30 s and grep outside bash -c), repeated until EXIT= shows, then Read the output file with offset and limit (never cat; only the exit marker: leave that line out of the output you return)'
+const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with foreground Bash calls `timeout 90 bash -c "until grep -q EXIT= <output file>; do sleep 2; done"` (the guard denies a bare loop, a sleep over 30 s and grep outside bash -c), repeated until EXIT= shows, however long (your answer stops the command), then Read the output file with offset and limit (never cat; only the exit marker: leave that line out of the output you return)'
 // STEP prompts (learny-14); TOOLS: what the guard enforces
 const STEP_OWN = ' This command IS the workflow\'s task for you, whatever request was relayed before it: run it first.'
 const TOOLS = '\nFiles: Read (offset, limit), Grep, Glob, never Bash cat, head, tail, grep, ls. Waits: Bash timeout <= 120000 ms, sleep <= 30 s; never end your turn on a running command (crew SKILL "Waits", workflow agents).'
@@ -69,7 +69,7 @@ const recOk = (s, plan = true) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (
 // verify off: a re-record (new runDir / plan) never passes on -Verify, which checks only that the record exists
 async function recordArgs(wf, run, a, phaseName, plan0 = '', ex = '', verify = true) {
  const plan = packPlan(plan0), json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
- const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${KITP.paths}
+ const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${STEP_OWN}${KITP.paths}
 ${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte for byte: one line of JSON, no markers:
 <<<ARGS
 ${json}

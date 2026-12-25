@@ -190,6 +190,15 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
 
 
 @pytest.mark.real
+def test_rerun_row_that_passes_drops_its_old_mark():   # the retest's row carries no notAsWritten: results.json kept it and refused the patch
+    args, replies = RUNS[4][0], dict(RUNS[4][1])
+    out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
+    close = next(c['prompt'] for c in out['calls'] if c['label'] == 'close:F1')
+    patch = json.loads(close.split('<<<PATCH\n')[1].split('\nPATCH>>>')[0])
+    assert patch['set']['C4']['result'] == 'PASS' and patch['set']['C4']['notAsWritten'] == '', patch
+
+
+@pytest.mark.real
 def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy runs the commands; its failure: a checky lead with the FIX rule
     args, replies = RUNS[0][0], {**RUNS[0][1], 'close:F1': {'ok': False, 'output': 'EXIT=1 FAILED C9 no row'}, 'close-retry:F1': STEP}
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
@@ -197,6 +206,8 @@ def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy ru
     assert by['close:F1']['agentType'] == 'steppy' and 'FIX:' not in by['close:F1']['prompt'] and 'finalize -RunDir' in by['close:F1']['prompt'], out
     assert 'Read (offset, limit)' in by['close:F1']['prompt']   # TOOLS from the prelude (learny-14)
     assert by['close-retry:F1']['agentType'] == 'checky' and 'FIX:' in by['close-retry:F1']['prompt'] and 'C9 no row' in by['close-retry:F1']['prompt']
+    assert 'what the refusal names' in by['close-retry:F1']['prompt'] and 'however long' in by['close:F1']['prompt']   # a refused patch is fixed; a step never gives up its command
+    assert 'whatever request was relayed' in by['record-args']['prompt']
     bare = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, {**replies, 'record-args': recorded({'results': None}, '{}')})
     assert 'CONFIG has no results' in bare.get('error', '') and not any(c['label'].startswith('test:') for c in bare['calls']), bare   # no enum, no testers
 

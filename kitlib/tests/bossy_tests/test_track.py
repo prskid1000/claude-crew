@@ -35,6 +35,13 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
     assert track.find_task_mrs('T7', ['w'], recent=True) == ['w!4', 'w!5'] and calls == ['']   # a rediscovery: the shared newest list, no per-task search
     assert track.find_task_mrs('T7', ['w']) == ['w!4', 'w!5'] and calls[1:] == ['#T7', '']
 
+    titles = {'4': 'chore: no tag'}
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a: {'title': titles[a['n']]} if a['n'] in titles else None)
+    assert track.run_track('add', mrs=['w!4'], discover=True)[0].startswith('NO-TASK w!4:')   # an item with no tracker task: nothing to track, no failure
+    for kw in ({'mrs': ['w!4']}, {'mrs': ['w!5'], 'discover': True}):   # typed by hand, or an MR that was not read: still refused
+        with pytest.raises(Exception, match='needs a real -Task'):
+            track.run_track('add', **kw)
+
 
 def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     """A failed-testing task follows its fix MRs: none marked: stays; one open: review; all merged: promoted (due for its in-test check);
