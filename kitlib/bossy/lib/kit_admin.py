@@ -897,7 +897,7 @@ def weekly_tests(idle):
         kind = 'essential'   # owner 2026-12-01: once per kit change, never by each agent
     else:
         return out
-    cmd = [proc.python_exe(), '-X', 'utf8', kt, *(['--full'] if kind == 'full' else ['--set', 'essential']), '--detached']
+    cmd = [proc.python_exe(), '-X', 'utf8', kt, *(['--full', '--slow'] if kind == 'full' else ['--set', 'essential'])]
     env = dict(os.environ, KIT_PRIORITY='background', KIT_TESTS_WIDE='idle')   # 'idle': wide even when the heartbeat runs in an agent session
     st = dict(at=paths.kit_stamp() if kind == 'full' else str(s.get('at') or ''), read=False, greenAt=str(s.get('greenAt') or ''), set=kind, tree=tree,
               essTree=str(s.get('essTree') or ''), essAt=paths.kit_stamp(), answers=asked, reds=s.get('reds') or {})   # a full run's try counts for essential too; a cut asked run runs again

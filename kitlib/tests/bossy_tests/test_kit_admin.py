@@ -587,7 +587,7 @@ def test_weekly_tests_ask_full_runs_on_a_green_tree(kit_env, monkeypatch):
     with open(fs['log'], 'w', encoding='utf-8') as fh:
         fh.write('0 failure(s) in 5 areas\n')
     ka.weekly_tests(True)   # the essential run's end keeps the ask; the same beat starts the full run
-    assert cmds and '--full' in cmds[-1] and osp.exists(fs['ask']) and ka.jsonio.read_json(fs['file'])['answers'] == 'x'
+    assert cmds and cmds[-1][-2:] == ['--full', '--slow'] and osp.exists(fs['ask']) and ka.jsonio.read_json(fs['file'])['answers'] == 'x'
     with open(fs['log'], 'w', encoding='utf-8') as fh:
         fh.write('0 failure(s) in 56 areas\n')
     ka.weekly_tests(True)

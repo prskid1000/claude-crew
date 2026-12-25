@@ -6,8 +6,8 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-283 helpers · L286-343 deploy · L346-503 run · L506-520 health · L523-625 restart · L628-650 moved"""
-import base64, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
+Sections: L20-284 helpers · L287-344 deploy · L347-504 run · L507-521 health · L524-626 restart · L629-651 moved"""
+import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
 from _kit import adapters, cli, config, host, jsonio, locks, log, paths, proc, stops
@@ -160,12 +160,13 @@ def mr_deploy_targets(mr, repos, fx=None, until=None, no_paths=False):
 def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
     """Get-DeployedByAncestry: MRs in a CI deploy's last green job (mr|target -> detail); past until the rest is probed."""
     until = until or util.now() + datetime.timedelta(seconds=util.fparam('deploy.planTimeoutSec') / 3)
-    hit = {}
     os.environ['GIT_TERMINAL_PROMPT'] = '0'
     from pokey.lib import deployed
-    for rp in repos:
+
+    def one(rp):   # a repo's own hits
+        hit = {}
         if util.now() > until:
-            break
+            return hit
         d_ = str(rp.get('checkout') or '')
         deps = [d for d in _ls(rp.get('deploys')) if d.get('target') in targets and d.get('branch') and d.get('job') and deployed.deploy_kind(d) == 'ci-job']
         want = {}
@@ -174,9 +175,9 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
             if mm:
                 want[mm.group(1)] = m
         if not want or not deps or not d_ or not osp.exists(d_):
-            continue
+            return hit
         p = host.host_project(rp['name'], raw=True)
-        sha_of, tbs, got, det = {}, {}, {}, {}
+        sha_of, got, det = {}, {}, {}
         after = (util.now() - datetime.timedelta(days=days + 1)).strftime('%Y-%m-%dT%H:%M:%SZ')
         land = lambda x: next((v for v in (x.get('squash_commit_sha'), x.get('merge_commit_sha'), x.get('sha')) if v), None)
         merged = {} if util.now() >= until else host.merged_since(p, after, time.time() + (until - util.now()).total_seconds(),
@@ -185,15 +186,13 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
             s = land(x)
             if s and str(x.get('iid')) in want:
                 sha_of[str(x['iid'])] = s
-                if x.get('target_branch'):
-                    tbs[x['target_branch']] = 1
         if not sha_of:
-            continue
-        host.git_fetch(d_, max(10, int((until - util.now()).total_seconds())), _uniq([d['branch'] for d in deps] + list(tbs)))
+            return hit
+        host.git_fetch(d_, max(10, int((until - util.now()).total_seconds())), _uniq([d['branch'] for d in deps]))   # never the MRs' targets: one deleted branch in the list and git fetches none of them
         r = proc.git(d_, 'cat-file', '--batch-check', timeout=60, input='\n'.join(_uniq(sha_of.values())) + '\n')
         known = [ln.split(' ')[0] for ln in r.out.splitlines() if re.match(r'^\S+ commit ', ln)]
         if not known:
-            continue
+            return hit
         for d in deps:
             if util.now() > until:
                 break
@@ -225,7 +224,9 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
             tgt = key.split('|', 1)[1]
             if n == len([d for d in _ls(rp.get('deploys')) if d.get('target') == tgt]):
                 hit[key] = det[key]
-    return hit
+        return hit
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:   # param-ok: the repos side by side, each waits on the host
+        return {k: v for h in pool.map(one, repos) for k, v in h.items()}
 
 
 class Child:
