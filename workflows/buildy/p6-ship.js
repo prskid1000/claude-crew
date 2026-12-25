@@ -2,7 +2,7 @@
 // part (ciPrompt's pre): an owed release, else the caller's; ok() on its PART line with exit 0, anything else: named, then solo() runs it as its own step
 async function ciGate(a, r, part) {
  if (!r.mrs.some((m) => !m.merged) || !ciOn(a)) return []   // steps.dev.ci off: no pipeline wait here
- const owed = OWED.delete(a.id), pre = owed && part ? { ...part, cmd: `${releaseCmd(a.id)}; ${part.cmd}` } : owed ? { name: 'release', cmd: releaseCmd(a.id), ok: () => {}, solo: () => releaseAll(a.id, 'Review') } : part
+ const pre = OWED.delete(a.id) ? { name: 'release', cmd: releaseCmd(a.id), ok: () => {}, solo: () => releaseAll(a.id, 'Review') } : part
  let ci = null
  try { ci = await agent(ciPrompt(r, a, pre), { label: `ci:${a.id}`, phase: 'Review', schema: pre ? CI_PRE : CI_SCHEMA, agentType: 'steppy', model: MODELS.ci || MODELS.step, effort: 'low' }) } finally {
   if (ci && !Array.isArray(ci.findings)) ci = null   // refused before it ran: no CI answer

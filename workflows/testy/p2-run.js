@@ -26,6 +26,7 @@ let QL = { web: { kind: 'web' } }   // parallel unset: the plan, else free RAM, 
 function takeConfig(out) {
  const c = jl('CONFIG', out); takeCommon(c, ARGS0.config || {})
  if (c.qaLanes && typeof c.qaLanes === 'object' && Object.keys(c.qaLanes).length) QL = c.qaLanes
+ if (V2) CHECKS_SCHEMA.properties.checks.items.properties.attempts.description = 'runs of this check (LLM-driven: ONE, pokey step 5; timing: 5+)'
  if (Array.isArray(c.results) && c.results.length) CHECKS_SCHEMA.properties.checks.items.properties.result = { type: 'string', enum: c.results }
  else throw new Error('testy.js: launch CONFIG has no results (pokey results.py RESULTS): not started')
  if (typeof c.intermittentRx === 'string' && c.intermittentRx) { try { INTERMITTENT = new RegExp(c.intermittentRx, 'i') } catch (e) { log(`WARNING: qa.intermittentRx is no regex (${e.message}): the default stays`) } }

@@ -34,13 +34,15 @@ const results = await pipeline(
  (r, a) => settleOnThrow(a, async () => {
   if (!r || r.error || r.budgetStopped || !(cnt(r.needsDecision) || cnt(r.needsEnvFix) || cnt(r.debate))) return r
   return releasing(a, 'Decide', async () => {
-  let cur = r, envCycles = 0, waiting = []   // waiting: asked, no answer yet (flow 2)
+  let cur = r, envCycles = 0, waiting = [], ran = false   // flow 2: waiting = asked, no answer yet; ran = a devy ran since the last release
+  const free = async () => { if (V2 && ran) { ran = false; await releaseAll(a.id, 'Decide') } }   // no lease held in an owner wait
+  const park = (ds, why) => { for (const d of ds) PARKED.push({ agent: a.id, kind: 'decision', item: d.item, id: d.decisionId }); cur = defer(cur, ds.map((d) => ({ id: d.item, reason: `needs decision ${d.decisionId} (${why})` }))) }
   // local PASS: MRs no item waits on
   const wt = [...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item), fr = r.mrs.filter((m) => m.head && cnt(m.items) && !m.items.some((i) => wt.includes(i)))
   if (fr.length && !a.migrations && ltOf(r).status === 'PASS') EARLY[a.id] = { h: fr.map((m) => nu(m.url) + m.head), p: reviews(a, { ...r, mrs: fr }).then(([v]) => v, () => null) }
-  const goOn = async (c, why, l, note) => localLoop(a, mergeReports(c, await agent(continuePrompt(a, c, why), dvo(a, l, 'Decide')), note), stepOf('steps.dev.localRounds', a, 1), 'Decide')
+  const goOn = async (c, why, l, note) => (ran = true, localLoop(a, mergeReports(c, await agent(continuePrompt(a, c, why), dvo(a, l, 'Decide')), note), stepOf('steps.dev.localRounds', a, 1), 'Decide'))
   const asked = new Set()
-  for (let round = 0; round < 8 || waiting.length; round++) {
+  for (let round = 0; round < 8 || waiting.length; round += waiting.length ? 0 : 1) {   // a round per wait for one more answer is no new round
    for (const q of cur.debate || []) {
     cur = debated(cur, q.item, await debateOrAsk(a, { ...q, trigger: 'low confidence' }, 'Decide'), q.question)
    }
@@ -55,6 +57,7 @@ const results = await pipeline(
      continue
     }
     const done = []
+    await free()
     for (const f of fixes) {
      envFixes.push({ agent: a.id, ...f })
      say(a, `item ${f.item} waits for ENV-FIX ${f.envFixId} (coordinator: bossy.py decide answer)`)
@@ -73,17 +76,18 @@ const results = await pipeline(
    if (V2) {   // one wait for all open answers; every answer there is goes to one devy
     for (const d of decs) { asked.add(d.decisionId); decisions.push({ agent: a.id, ...d }); say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.py decide answer)`) }
     waiting.push(...decs)
+    await free()
     const ids = waiting.map((d) => d.decisionId).join(','), said = (await waitAnswer(ids, `decide:${a.id}`, ASK_SLICES)) || ''
     const got = waiting.map((d) => ({ ...d, ans: said.split(/^(?=ANSWERED \S+:)/m).find((x) => x.startsWith(`ANSWERED ${d.decisionId}:`)) })).filter((d) => d.ans)
     if (!got.length) {
-     for (const d of waiting) PARKED.push({ agent: a.id, kind: 'decision', item: d.item, id: d.decisionId })
-     cur = defer(cur, waiting.map((d) => ({ id: d.item, reason: `needs decision ${d.decisionId} (${WAIT_STOP.get(ids) || 'no answer within the wait'})` })))
+     park(waiting, WAIT_STOP.get(ids) || 'no answer within the wait')
      waiting = []
      continue
     }
-    waiting = waiting.filter((d) => !got.some((g) => g.decisionId === d.decisionId))
     if (!(await gate('Decide'))) { cur = halt(cur); break }
+    waiting = waiting.filter((d) => !got.some((g) => g.decisionId === d.decisionId))
     cur = await goOn(cur, `The owner answered:\n${got.map((d) => `- decision ${d.decisionId}, item ${d.item}: ${d.ans.trim()}`).join('\n')}\nFinish these items accordingly (testing goals, local test loop, MR, testing doc).${waiting.length ? ` Still without an answer, leave them: ${waiting.map((d) => `${d.item} (${d.decisionId})`).join(', ')}.` : ''}`, 'resume', `Decision ${got.map((d) => d.decisionId).join(', ')}`)
+    if (cur.budgetStopped) break
     continue
    }
    for (const d of decs) {
@@ -96,6 +100,13 @@ const results = await pipeline(
     cur = await goOn(cur, `The owner answered decision ${d.decisionId} for item ${d.item}: ${ans}\nFinish item ${d.item} accordingly (testing goals, local test loop, MR, testing doc).`, 'resume', `Decision ${d.decisionId}`)
    }
    if (cur.budgetStopped) break
+  }
+  if (V2) {   // the loop ended with open items: none is dropped
+   const news = ls(cur.needsDecision).filter((d) => !asked.has(d.decisionId)), envs = ls(cur.needsEnvFix)
+   for (const d of news) decisions.push({ agent: a.id, ...d })
+   for (const f of envs) { envFixes.push({ agent: a.id, ...f }); PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId }) }
+   park([...waiting, ...news], 'the Decide stage ended first')
+   cur = defer(cur, envs.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: the Decide stage ended first (the coordinator decides)` })))
   }
   return { ...cur, needsDecision: [], needsEnvFix: [] }
   }, V2)

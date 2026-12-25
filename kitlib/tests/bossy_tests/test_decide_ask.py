@@ -321,8 +321,9 @@ def test_ask_list_leaves_out_merge_asks_of_done_mrs(kit_env, capsys, monkeypatch
 def test_wait_on_several_ids_returns_at_the_first_answer(tmp_path, capsys):
     for i, st in (('dec-a', 'pending'), ('dec-b', 'answered')):
         (tmp_path / f'{i}.json').write_text(json.dumps({'id': i, 'status': st, 'answer': 'B'}), encoding='utf-8')
-    wait = lambda *i: (decide._wait(str(tmp_path), {'id': '', 'ids': list(i), 'max_minutes': 0}), capsys.readouterr().out.splitlines())   # noqa: E731
+    wait = lambda *i: (decide._wait(str(tmp_path), {'id': '', 'ids': {x: {'b': 'dec-b'}.get(x, x) for x in i}, 'max_minutes': 0}), capsys.readouterr().out.splitlines())   # noqa: E731
     assert wait('dec-a', 'dec-b', 'dec-x') == (0, ['PENDING dec-a (no answer within 0 min; wait again)', 'ANSWERED dec-b: B', 'no decision dec-x'])
+    assert wait('b') == (0, ['ANSWERED b: B'])   # printed as asked, not as the record names it
     assert wait('dec-a', 'dec-x')[0] == 1 and wait('dec-x') == (1, ['no decision dec-x'])
 
 

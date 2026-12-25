@@ -1,6 +1,6 @@
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
-// Sections: L1-127 shared
+// Sections: L1-130 shared
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
 // launch record: bossy.py launch -Self checks the args file by FNV-1a (-Fnv) or by value (-Canon: same values, other bytes)
 const fnv = (s) => { let h = 0x811c9dc5; for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 } return h.toString(16).padStart(8, '0') }
@@ -40,8 +40,8 @@ const onLocal = async (p, o) => { const u = `${o.agentType}:${String(o.label).sp
  const m = /^REPLY (\w{8}) (\{.*\})\s*$/m.exec(String(r && r.output)); try { if (r.ok && fnv(m[2]) === m[1]) return JSON.parse(m[2]) } catch { }
  log(`LOCAL-FALLBACK ${o.label}: ${u} on the cloud (local: ${String((r && r.output) || 'no answer').slice(0, 160)})`); return !/^FALLBACK cloud: /.test(r && r.output) && RUNON.redo }
 // usage limit: next tier once (<label>@up); an unknown steppy: kitty once
-const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, agentUp = async (p, o) => { const lr = await onLocal(p, o); if (lr && typeof lr === 'object') return lr; if (lr) p = p.replace(/^(STEP: )?/, `$1${lr}\n`); const t = [TIERS.fast, TIERS.balanced, TIERS.strong], up = t.slice(t.indexOf(o.model) + 1 || 3).find((m) => m && m !== o.model)
- try { return await agent1(p, o).finally(() => { if (o.agentType !== 'steppy') BUD.tick++ }) } catch (e) { const em = String(e.message || e); if (o.agentType === 'steppy' && /steppy/.test(em)) return agent1(p, { ...o, agentType: 'kitty' }); if (!up || !LIMIT.test(em)) throw e; log(`${o.label}: ${o.model} usage limit: once on ${up}`); return agent1(p, { ...o, model: up, label: `${o.label}@up` }) } }
+const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, agentUp = async (p, o) => { try { const lr = await onLocal(p, o); if (lr && typeof lr === 'object') return lr; if (lr) p = p.replace(/^(STEP: )?/, `$1${lr}\n`); const t = [TIERS.fast, TIERS.balanced, TIERS.strong], up = t.slice(t.indexOf(o.model) + 1 || 3).find((m) => m && m !== o.model)
+ try { return await agent1(p, o) } catch (e) { const em = String(e.message || e); if (o.agentType === 'steppy' && /steppy/.test(em)) return agent1(p, { ...o, agentType: 'kitty' }); if (!up || !LIMIT.test(em)) throw e; log(`${o.label}: ${o.model} usage limit: once on ${up}`); return await agent1(p, { ...o, model: up, label: `${o.label}@up` }) } } finally { if (o.agentType !== 'steppy') BUD.tick++ } }
 // dead = no result, a throw or a hollow report (pending words; owner 2026-12-03): relaunched up to RELAUNCH times
 // (CONFIG relaunchTries, learned at launch -Done), each checking what is done first
 let RELAUNCH = 2
@@ -95,10 +95,10 @@ const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false,
 async function measure(phaseName, pre = []) {
  const r = await runStep([...pre, `${KITP.orch} budget -Run '${RUN}' -Json`].join('; '), 'budget', phaseName, { whole: pre.length > 0 }).catch(() => null)
  const out = unwrap(r && r.output).split('\n'), j = out.filter((l) => l.startsWith('{')).pop()
- try { const b = JSON.parse(j); BUD.spent = b.spent; BUD.min = b.minutes; BUD.guess = 0 } catch {}
+ try { const b = JSON.parse(j); BUD.spent = b.spent; BUD.min = b.minutes; BUD.guess = 0 } catch { BUD.seen = -1 }
  return r ? out.filter((l) => l.trim() && l !== j) : null
 }
-// flow 2: measured again only after an agent that works (no steppy) ended: nothing else spends or takes long
+// flow 2: measured again only after an agent that works (no steppy) or a decide wait ended: nothing else spends or takes long
 const measured = async (ph) => { if (!BUD.m) { if (V2 && BUD.seen === BUD.tick) return; BUD.seen = BUD.tick; BUD.m = measure(ph).then(() => { BUD.m = null }) } await BUD.m }
 // before new work, measured only near the stop line; rest: what stops
 async function spendGate(ph, rest) {
@@ -110,17 +110,20 @@ async function spendGate(ph, rest) {
  return !BUD.stop
 }
 // decide wait in foreground slices (the guard blocks a background poll loop), rerun on PENDING; a failed step: twice more. tries: minutes;
-// flow 2: one step reruns the slice WAIT_RUNS times, T<epoch> tells the minutes gone; id: one or a,b,c (back at the first answer)
+// flow 2: one step reruns the slice (WAIT_RUNS at most, never past tries), its first and last T<epoch> tell the minutes gone (none: all its runs count); id: one or a,b,c (back at the first answer)
 const WAIT_STOP = new Map(), WAIT_RUNS = 12
 async function waitAnswer(id, label, tries, ph = 'Decide') {
  for (let t = 0, bad = 0, t0 = 0; t < tries; t++) {
-  const w = await (V2 ? runStep(`date +T%s; ${KITP.orch} decide wait -Id ${id} -MaxMinutes 1.7`, label, ph, { ok: 'when it prints ANSWERED', whole: true, again: ` While it prints only PENDING, run the same command again, ${WAIT_RUNS} runs at most in this step; output = the last run's lines.` })
+  const n = Math.min(WAIT_RUNS, Math.ceil((tries - t) / 1.7))
+  const w = await (V2 ? runStep(`date +T%s; ${KITP.orch} decide wait -Id ${id} -MaxMinutes 1.7`, label, ph, { ok: 'when it prints ANSWERED', whole: true, again: ` While it prints only PENDING, run the same command again, ${n} run(s) at most in this step; output = the first run's T line, then all lines of the last run.` })
    : runStep(`${KITP.orch} decide wait -Id ${id} -MaxMinutes 1`, label, ph, { ok: 'when it prints ANSWERED', again: ' On PENDING, return that line at once: never rerun the command (the workflow loop reruns it).' }))
+  if (V2) BUD.tick++
   const o = V2 ? unwrap(w && w.output).trim() : String((w && w.output) || '').trim(), nd = /(^|\n)no decision \S+/.test(o)
   if (V2 && /^ANSWERED \S+/m.test(o)) return o.replace(/^(T\d+|EXIT=\d+|(PENDING|no decision) .*)$\n?/gm, '').trim()
   if (!V2 && w && w.ok) return w.output
-  const at = +(/^T(\d{9,})$/m.exec(o) || [])[1]; if (at) { t0 = t0 || at; t = Math.max(t, Math.floor((at - t0) / 60)) }
-  if (/(^|\n)PENDING \S+/.test(o)) { bad = 0; continue }
+  const ts = [...o.matchAll(/^T(\d{9,})$/gm)].map((m) => +m[1]), open = /(^|\n)PENDING \S+/.test(o)
+  if (ts.length) { t0 = t0 || ts[0]; t = Math.max(t, Math.floor((ts.pop() - t0) / 60)) } else if (V2 && open) t += Math.round(n * 1.7) - 1
+  if (open) { bad = 0; continue }
   if (nd || ++bad > 2) return WAIT_STOP.set(id, nd ? 'no decision record' : `wait failed: ${o.split('\n').pop().slice(0, 120) || 'no output'}`), null
  }
  return WAIT_STOP.set(id, 'no answer within the wait'), null

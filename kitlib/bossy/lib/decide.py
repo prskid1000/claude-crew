@@ -407,11 +407,11 @@ def _wait(d, a):
     from _kit.os_ import wait_change
 
     import time
-    ids = a.get('ids') or [a['id']]
-    file = lambda i: osp.join(d, f'{i}.json')
+    ids = a.get('ids') or {a['id']: a['id']}   # {the id as asked (printed): the record's}
+    file = lambda i: osp.join(d, f'{ids[i]}.json')
 
     def look(i):   # ('gone' | 'unreadable' | 'answered', record), None: open
-        x = _get(d, i)   # read at the write's moment: a file mid-replace reads as None, gone only when it is not there
+        x = _get(d, ids[i])   # read at the write's moment: a file mid-replace reads as None, gone only when it is not there
         if not x:   # unreadable over 5 s: corrupt, not mid-replace
             try:
                 return ('unreadable', x) if time.time() - osp.getmtime(file(i)) > 5 else None
@@ -844,7 +844,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
         util.emit(pr)
         return 1 if re.match(r'^(SKIP|NONE) ', _text(pr)) else 0
     if action == 'wait':
-        return _wait(d, {**a, 'ids': [alias(i, d) for i in config.split_list([id_])]})
+        return _wait(d, {**a, 'ids': {i: alias(i, d) for i in config.split_list([id_])}})
     from crafty.lib import process_gates
     if action == 'watch':
         new = process_gates.watch_decisions(d, max_minutes)

@@ -32,24 +32,35 @@ def run_line(items, left=(), indent=None):
     return 'RUN ' + json.dumps({'runDir': RUN_DIR, 'items': items, 'left': list(left)}, indent=indent)
 
 
+def labels_of(out):
+    return [c['label'] for c in out['calls']]
+
+
+def prep(replies):
+    return run_workflow('testy.js', ARGS, {'record-args': [recorded()], **replies})
+
+
+LIVE = {'ok': True, 'output': run_line([ITEM])}
+
+
 @pytest.mark.real
 def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json's text: indented, many lines
-    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM], indent=2)}})
-    assert [c['label'] for c in out['calls']] == ['record-args', 'prepare', 'record-args'], out
+    out = prep({'prepare': {'ok': True, 'output': run_line([ITEM], indent=2)}})
+    assert labels_of(out) == ['record-args', 'prepare', 'record-args'], out
     assert out['stopped'] == 'record-args' and f"-RunDir '{RUN_DIR}'" in out['calls'][2]['prompt']
     assert 'the text of <runDir>/run.json whole' in out['calls'][1]['prompt']   # the file, never the echoed RUN line
     assert f'prepared {RUN_DIR}: 1 item(s), 0 left out' in out['logs'] and out['phases'] == ['Prepare']
     job = lambda o: json.loads(re.search(r'<<<JOB\n(.*)\nJOB>>>', o['calls'][1]['prompt']).group(1))
     assert job(out)['statuses'] == ['inTest'] and 'tasks' not in job(out)   # an object select passes as is
     for sel in ('T-1, T-2', ['T-1', 'T-2']):   # task ids name the tasks, never char keys
-        ids = run_workflow('testy.js', {**ARGS, 'select': sel}, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
+        ids = run_workflow('testy.js', {**ARGS, 'select': sel}, {'record-args': [recorded()], 'prepare': LIVE})
         assert job(ids)['tasks'] == ['T-1', 'T-2'] and '0' not in job(ids)
-    rel = run_workflow('testy.js', {**ARGS, 'kitDir': '.claude'}, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
+    rel = run_workflow('testy.js', {**ARGS, 'kitDir': '.claude'}, {'record-args': [recorded()], 'prepare': LIVE})
     assert 'error' not in rel and ' .claude/kitlib/pokey/pokey.py prepare' in rel['calls'][1]['prompt'], rel   # a relative kitDir runs, as buildy and learny
     assert all('relative to the workspace root' in c['prompt'] for c in rel['calls'][:2]) and 'relative to' not in out['calls'][0]['prompt'], rel
     worded = {'ok': True, 'output': 'RECORDED testy-env-a'}   # no CONFIG / SUM: retried once; testy records twice, so no -Verify pass (it checks only that a record exists)
-    ver = run_workflow('testy.js', ARGS, {'record-args': worded, 'record-args-retry': [worded, recorded()], 'record-args-verify': [recorded()], 'prepare': {'ok': True, 'output': run_line([ITEM])}})
-    assert [c['label'] for c in ver['calls']][:2] == ['record-args', 'record-args-retry'] and 'record-args-verify' not in [c['label'] for c in ver['calls']], ver
+    ver = run_workflow('testy.js', ARGS, {'record-args': worded, 'record-args-retry': [worded, recorded()], 'record-args-verify': [recorded()], 'prepare': LIVE})
+    assert labels_of(ver)[:2] == ['record-args', 'record-args-retry'] and 'record-args-verify' not in labels_of(ver), ver
     assert 'not started' in ver.get('error', '') and not any(' -Verify ' in c['prompt'] for c in ver['calls']), ver
 
 
@@ -59,9 +70,9 @@ def test_prepstep_cut_run_line_reloads_run_json():
     cut = full[:full.index('"items"') + 12]   # the echo lost the line's end: runDir survives, items do not
     echoed = 'RUN ' + json.dumps({'runDir': RUN_DIR, 'file': f'{RUN_DIR}/run.json', 'itemCount': 1, 'leftOut': 0})   # prepare's summary copied, run.json unread
     for first in (cut, echoed):
-        out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': first},
-                                              'load-run': {'ok': True, 'output': run_line([ITEM])}})
-        assert [c['label'] for c in out['calls']] == ['record-args', 'prepare', 'load-run', 'record-args'], out
+        out = prep({'prepare': {'ok': True, 'output': first},
+                                              'load-run': LIVE})
+        assert labels_of(out) == ['record-args', 'prepare', 'load-run', 'record-args'], out
         assert f"pokey.py prepare -RunDir '{RUN_DIR}'" in out['calls'][2]['prompt']
         assert f'prepared {RUN_DIR}: 1 item(s), 0 left out' in out['logs']
 
@@ -69,7 +80,7 @@ def test_prepstep_cut_run_line_reloads_run_json():
 @pytest.mark.real
 def test_prepare_nothing_live_returns_left():
     left = [{'id': 'T-9', 'reason': 'not deployed'}]
-    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': run_line([], left)}})
+    out = prep({'prepare': {'ok': True, 'output': run_line([], left)}})
     assert out['result'] == {'prepared': RUN_DIR, 'left': left, 'results': [], 'next': 'nothing live to test (see left)'}, out
     assert 'left out T-9: not deployed' in out['logs']
 
@@ -87,23 +98,23 @@ def test_args_not_json_named_error():
 @pytest.mark.real
 def test_prepstep_waiting_reruns_in_one_agent():   # slow is no break: WAITING reruns inside an agent on the step model, never the retry model
     wait = {'ok': False, 'output': 'WAITING prepare still running (pid 1, log x.log): run the same command again'}   # -Wait WAITING exits 4
-    out = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': wait, 'prepare~wait1': {'ok': True, 'output': run_line([ITEM])}})
-    labels = [c['label'] for c in out['calls']]
+    out = prep({'prepare': wait, 'prepare~wait1': LIVE})
+    labels = labels_of(out)
     assert labels == ['record-args', 'prepare', 'prepare~wait1', 'record-args'], out
     assert 'at most 10 runs' in out['calls'][1]['prompt'] and '-Wait 600' in out['calls'][1]['prompt'] and out['calls'][2]['model'] == out['calls'][1]['model']
-    tuned = run_workflow('testy.js', ARGS, {'record-args': [recorded({'prepareWaitSec': 45, 'prepareRuns': 3})], 'prepare': wait, 'prepare~wait1': {'ok': True, 'output': run_line([ITEM])}})
+    tuned = run_workflow('testy.js', ARGS, {'record-args': [recorded({'prepareWaitSec': 45, 'prepareRuns': 3})], 'prepare': wait, 'prepare~wait1': LIVE})
     assert '-Wait 45' in tuned['calls'][1]['prompt'] and 'at most 3 runs' in tuned['calls'][1]['prompt'], tuned   # qa.prepareWaitSec, qa.prepareRuns
-    slow = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': wait, 'prepare~wait1': wait, 'prepare~wait2': wait})
-    cut = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': f'RUN {{"runDir":"{RUN_DIR}","title":"WAITING fix"'},
-                                          'load-run': {'ok': True, 'output': run_line([ITEM])}})   # WAITING inside a cut RUN line is no wait
-    assert [c['label'] for c in cut['calls']][2] == 'load-run', cut
-    empty = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': True, 'output': ''}, 'prepare~wait1': {'ok': True, 'output': run_line([ITEM])}})
-    assert [c['label'] for c in empty['calls']][:3] == ['record-args', 'prepare', 'prepare~wait1'], empty   # empty output of an ok step reruns
-    failed = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': False, 'output': ''}, 'prepare-retry': {'ok': True, 'output': run_line([ITEM])}})
-    assert [c['label'] for c in failed['calls']][:3] == ['record-args', 'prepare', 'prepare-retry'], failed   # a failed empty step goes to the retry, no wait
-    assert 'pokey.py prepare gave no run' in slow['error'] and 'prepare-retry' not in [c['label'] for c in slow['calls']], slow
-    broke = run_workflow('testy.js', ARGS, {'record-args': [recorded()], 'prepare': {'ok': False, 'output': 'Exit code 4'}, 'prepare-retry': wait,
-                                            'prepare-retry~wait1': {'ok': True, 'output': run_line([ITEM])}})
+    slow = prep({'prepare': wait, 'prepare~wait1': wait, 'prepare~wait2': wait})
+    cut = prep({'prepare': {'ok': True, 'output': f'RUN {{"runDir":"{RUN_DIR}","title":"WAITING fix"'},
+                                          'load-run': LIVE})   # WAITING inside a cut RUN line is no wait
+    assert labels_of(cut)[2] == 'load-run', cut
+    empty = prep({'prepare': {'ok': True, 'output': ''}, 'prepare~wait1': LIVE})
+    assert labels_of(empty)[:3] == ['record-args', 'prepare', 'prepare~wait1'], empty   # empty output of an ok step reruns
+    failed = prep({'prepare': {'ok': False, 'output': ''}, 'prepare-retry': LIVE})
+    assert labels_of(failed)[:3] == ['record-args', 'prepare', 'prepare-retry'], failed   # a failed empty step goes to the retry, no wait
+    assert 'pokey.py prepare gave no run' in slow['error'] and 'prepare-retry' not in labels_of(slow), slow
+    broke = prep({'prepare': {'ok': False, 'output': 'Exit code 4'}, 'prepare-retry': wait,
+                                            'prepare-retry~wait1': LIVE})
     by = {c['label']: c for c in broke['calls']}
     assert 'at most' not in by['prepare-retry']['prompt'] and by['prepare-retry']['model'] != by['prepare']['model'], broke
     assert by['prepare-retry~wait1']['model'] == by['prepare']['model'] and f'prepared {RUN_DIR}: 1 item(s)' in ' '.join(broke['logs'])
@@ -169,7 +180,7 @@ RUNS.append((RUNS[0][0], {**RUNS[0][1], 'record-args': recorded({'retestShare': 
 @pytest.mark.real
 def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
-    assert [c['label'] for c in out['calls']] == labels and done in out['logs'] and 'missing' not in out, out
+    assert labels_of(out) == labels and done in out['logs'] and 'missing' not in out, out
     assert out['result']['retroDue'] is True and out['result']['unpublished'] == (['F3'] if 'partial' in done else []), out   # a cut publish: finalize, no retest
     prompts = {c['label']: c['prompt'] for c in out['calls']}
     enum = next(c['schema']['properties']['checks']['items']['properties']['result'].get('enum') for c in out['calls'] if c['label'].startswith('test:'))
@@ -254,7 +265,7 @@ def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt go
     out = run_workflow(str(tmp_path / 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}]},
                        {'record-args': rec, 'build:a': {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'NONE'}}, 'budget@redo': {'ok': True, 'output': '{"spent": 1}'}})
     redo = next((c for c in out['calls'] if c['label'] == 'budget@redo'), {})
-    assert redo.get('agentType') == 'steppy' and redo['prompt'].startswith('STEP: RELAUNCH 1 of 2: no report came back; rerun the same command.'), ([c['label'] for c in out['calls']], out.get('error'), out['logs'])
+    assert redo.get('agentType') == 'steppy' and redo['prompt'].startswith('STEP: RELAUNCH 1 of 2: no report came back; rerun the same command.'), (labels_of(out), out.get('error'), out['logs'])
     assert '<' not in redo['prompt'].split('\n')[0] and 'budget -Run' in redo['prompt']
     done = {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'PASS', 'env': 'e', 'rounds': 1, 'failing': [], 'goalsDoc': 'g'}, 'testerGuide': 'n/a: x', 'summary': 's',
             **{k: [] for k in ('deferred', 'needsDecision', 'needsLiveCheck', 'seed', 'foreignHooks', 'specRules', 'assumptions')}}
@@ -289,7 +300,7 @@ def buildy(replies, areas='a', config=None, tmp=None, **args):
         n = 'ab'.index(x) + 1
         base.update({f'build:{x}': built(n), f'review:{x}': {'findings': []}, f'ci:{x}': ci(out=f'devy-{x}: no lease held'), f'ship:{x}': merged(n), f'track:{x}': STEP, f'release:{x}': [STEP] * 3})
     out = run_workflow(str(tmp or 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'phases': False, 'agents': [{'id': x, 'items': 'T-1'} for x in areas], **args}, {**base, **replies})
-    return out, [c['label'] for c in out['calls']]
+    return out, labels_of(out)
 
 
 def step(out, label, n=0):
@@ -388,7 +399,7 @@ def verdicts(applied=(), proposed=(), rejected=(), report='/r/x.md', sha=''):
 @pytest.mark.parametrize('wf', ['learny.js', 'tidy.js'])   # tidy.js: the old name's bundle copy runs the same phases
 def test_learny_one_judge_one_review_one_landing(wf):
     go = lambda steps, f=wf: run_workflow(f, {'kitDir': '/ws/.claude'}, steps)
-    labels = lambda o: [c['label'] for c in o['calls']]
+    labels = lambda o: labels_of(o)
     j = verdicts(rejected=['no [g-00000002]'], sha='abc1234')
     ship = {'state': 'boarded', 'line': 'LAND BOARDED #1', 'shipped': ['g-00000001: x (abc1234)'], 'rejected': []}
     out = go({'prep': learny_prep(), 'judge': j, 'review': {'findings': [{'file': 'f', 'severity': 'nit', 'problem': 'p', 'fix': 'x'}]}, 'ship': ship})
@@ -473,11 +484,11 @@ WAIT_JS = r'''
 const fs = require('fs'), src = fs.readFileSync(process.argv[2], 'utf8'), seg = (a, b, s = src) => s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a)))
 const cfg = fs.readFileSync(process.argv[3] || process.argv[2], 'utf8'), slices = new Function('stepOf', `let ASK_SLICES; ${seg('ASK_SLICES = Math.ceil', ';', cfg)}; return ASK_SLICES`)(() => 3)
 const run = (script, V2 = false) => { const calls = [], q = [...script], runStep = async (c, l, p, o) => { calls.push([c, o]); return q.shift() }
-  return new Function('runStep', 'KITP', 'V2', 'unwrap', `${seg('const WAIT_STOP', '\n}\n')}\n}\nreturn [waitAnswer, WAIT_STOP]`)(runStep, { orch: 'python -X utf8 b.py' }, V2, (s) => String(s || '')).concat([calls]) }
+  return new Function('runStep', 'KITP', 'V2', 'unwrap', 'BUD', `${seg('const WAIT_STOP', '\n}\n')}\n}\nreturn [waitAnswer, WAIT_STOP]`)(runStep, { orch: 'python -X utf8 b.py' }, V2, (s) => String(s || ''), {}).concat([calls]) }
 const P = { ok: false, output: 'PENDING d' }, F = { ok: false, output: 'No output yet' }, A = { ok: true, output: 'ANSWERED d: B' }, T = (m, s, ok = false) => ({ ok, output: `T${1700000000 + 60 * m}\n${s}\nEXIT=1` })
 ;(async () => { const o = []
   for (const [s, n] of [[[F, F, A], 5], [[F, F, F, A], 5], [[F, P, F, F, A], 5], [[P, P], 2], [[{ ok: false, output: 'no decision d' }], 5]]) { const [w, stop, calls] = run(s); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
-  for (const [s, n] of [[[T(0, 'PENDING d'), T(21, 'PENDING d'), T(42, 'PENDING d'), A], 40], [[T(0, 'PENDING d', true), T(20, 'PENDING e\nANSWERED d: B\nline 2', true)], 40]]) { const [w, stop, calls] = run(s, true); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
+  for (const [s, n] of [[[T(0, 'T1700001200\nPENDING d'), T(41, 'PENDING d'), A], 40], [[P, P, A], 30], [[T(0, 'PENDING d', true), T(20, 'PENDING e\nANSWERED d: B\nline 2', true)], 40]]) { const [w, stop, calls] = run(s, true); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
   console.log(JSON.stringify([o, slices])) })()
 '''
 
@@ -487,32 +498,40 @@ const P = { ok: false, output: 'PENDING d' }, F = { ok: false, output: 'No outpu
 def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step(files):
     got, slices = node_js(WAIT_JS, *files)
     assert [(g[0], g[1], g[2]) for g in got] == [('ANSWERED d: B', '', 3), (None, 'wait failed: No output yet', 3), ('ANSWERED d: B', '', 5), (None, 'no answer within the wait', 2), (None, 'no decision record', 1),
-                                                (None, 'no answer within the wait', 3), ('ANSWERED d: B\nline 2', '', 2)]   # flow 2: 42 minutes gone; an ok on PENDING is no answer
+                                                (None, 'no answer within the wait', 2), (None, 'no answer within the wait', 2), ('ANSWERED d: B\nline 2', '', 2)]   # flow 2: 41 minutes gone; no T line: 20 + 10; an ok on PENDING is no answer
     assert got[0][3] == 'python -X utf8 b.py decide wait -Id d -MaxMinutes 1' and not got[0][4].get('slow') and 'at once' in got[0][4]['again'] and slices == 3
-    assert got[5][3] == 'date +T%s; python -X utf8 b.py decide wait -Id d -MaxMinutes 1.7' and '12 runs at most' in got[5][4]['again']
+    assert got[5][3] == 'date +T%s; python -X utf8 b.py decide wait -Id d -MaxMinutes 1.7' and ['12 run(s)' in g[4]['again'] for g in got[5:7]] == [True, True]
 
 
-def decs(*ids):
-    return [{'item': f'I-{i}', 'decisionId': i, 'question': 'q'} for i in ids]
+def need(*ids, **k):
+    return built(1, needsDecision=[{'item': f'I-{i}', 'decisionId': i, 'question': 'q'} for i in ids], **k)
+
+
+def flow2(replies, **c):
+    return buildy(replies, config={'flow': 2, **c})
 
 
 @pytest.mark.real
 def test_buildy_flow_2_one_wait_and_one_devy_for_the_answers_there_are():
     soft = {'mr': RED['mr'], 'file': 'a.js', 'severity': 'should-fix', 'problem': 'p', 'fix': 'f'}
-    ans = lambda *i: {'ok': True, 'output': '\n'.join(['T1700000000', *[f'ANSWERED {x}: A' for x in i], 'PENDING dec-9 (no answer)'])}   # noqa: E731
-    rep = {'build:a': built(1, needsDecision=decs('dec-1', 'dec-2', 'dec-3')), 'decide:a': [ans('dec-1', 'dec-3'), ans('dec-2')], 'resume:a': [built(1)] * 2,
+    ans = lambda *i: {'ok': True, 'output': '\n'.join(['T1700000000', *[f'ANSWERED {x}: A' for x in i], 'PENDING dec-9 (no answer)'])}
+    rep = {'build:a': need('dec-1', 'dec-2', 'dec-3'), 'decide:a': [ans('dec-1', 'dec-3'), ans('dec-2')], 'resume:a': [built(1)] * 2,
            'review:a': [{'findings': [RED, soft]}, {'findings': []}], 'fix:a': built(1), 'ci:a': [ci(), ci('followups')]}
-    out, labels = buildy(rep, config={'flow': 2})
+    out, labels = flow2(rep)
     assert labels.count('resume:a') == 2 and 'missing' not in out and 'ship:a' in labels, (labels, out.get('error'))
     one, two = [c['prompt'] for c in out['calls'] if c['label'] == 'resume:a']
     assert 'decision dec-1, item I-dec-1: ANSWERED dec-1: A\n- decision dec-3' in one and 'leave them: I-dec-2 (dec-2)' in one and 'decision dec-2' in two and 'dec-9' not in one + two, one
     assert '-Id dec-1,dec-2,dec-3 ' in step(out, 'decide:a')['prompt'] and '-Id dec-2 ' in step(out, 'decide:a', 1)['prompt']
-    assert labels.count('release:a') == 1 and labels.index('release:a') < labels.index('decide:a'), labels   # freed before the owner wait
-    p = step(out, 'ci:a', 1)['prompt']
-    assert p.index("release -Agent 'devy-a'") < p.index('devtools.py followups') < p.index('PART followups exit') and [f.get('written') for f in out['result']['followUps']] == [None], p
+    assert [x for x in labels if x.split(':')[0] in ('release', 'decide', 'resume', 'ci', 'fix')] == [f'{x}:a' for x in 'release decide resume release decide resume ci fix release ci'.split()], labels   # freed before each owner wait
+    assert "release -Agent 'devy-a'" in step(out, 'ci:a')['prompt']
     none = {'ok': False, 'output': 'no decision dec-1'}
-    out, labels = buildy({'build:a': built(1, needsDecision=decs('dec-1')), 'decide:a': none, 'pickup:dec-1': none, 'review:a': {'findings': [soft]}, 'followups:a': STEP}, config={'flow': 2})
+    out, labels = flow2({'build:a': need('dec-1'), 'decide:a': none, 'pickup:dec-1': none, 'review:a': {'findings': [soft]}, 'followups:a': STEP})
     assert out['result']['deferred'][0]['reason'] == 'needs decision dec-1 (no decision record)' and step(out, 'followups:a')['agentType'] == 'steppy', out['result']
+    ids = [f'dec-{i}' for i in range(1, 9)]   # 8 answers one by one, then a new decision; a devy out of handoffs: no open item is dropped, no devy after the stop
+    out, labels = flow2({'build:a': need(*ids), 'decide:a': [ans(i) for i in [*ids, 'dec-9']], 'resume:a': [*[built(1)] * 7, need('dec-9'), built(1)]})
+    assert labels.count('resume:a') == 9 and not out['result']['deferred'], labels
+    out, labels = flow2({'build:a': need('dec-1'), 'decide:a': ans('dec-1'), 'resume:a': need('dec-2', handoff='h.md'), 'pickup:dec-2': none}, maxHandoffs={'buildy': 0})
+    assert labels.count('decide:a') == labels.count('resume:a') == labels.count('pickup:dec-2') == 1 and out['result']['deferred'][0]['id'] == 'I-dec-2', (labels, out['result'])
 
 
 # buildy.js pickup: a parked wait answered meanwhile -> its area continues in outcome.next with the answer, done items and merged MRs
@@ -686,7 +705,7 @@ def test_buildy_reads_its_args_from_an_args_file():
     from helpers import run_workflow
     body = {'brief': 'b.md', 'mandate': ['m'], 'agents': [{'id': 'a', 'items': 'T-1', 'localWaiver': 'nope'}]}
     out = run_workflow('buildy.js', {'argsFile': 'w/a.json'}, {'read-args': {'ok': True, 'output': '```json\n' + json.dumps(body, indent=1) + '\n```'}})
-    assert 'agents.a.localWaiver (a decide id' in out.get('error', '') and [c['label'] for c in out['calls']] == ['read-args'], out
+    assert 'agents.a.localWaiver (a decide id' in out.get('error', '') and labels_of(out) == ['read-args'], out
     assert 'w/a.json' in out['calls'][0]['prompt']
     out = run_workflow('buildy.js', {'argsFile': 'w/a.json'}, {'read-args': {'ok': False, 'output': 'no such file'}})
     assert 'args.argsFile w/a.json: not read (no such file)' in out.get('error', ''), out
