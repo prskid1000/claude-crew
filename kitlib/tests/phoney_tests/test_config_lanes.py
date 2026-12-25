@@ -1,5 +1,5 @@
 """phoney config: lane lookups (lane-<nn> and bird names, adopted AVDs, caps, waiters, limits), the snapshot flag and emulators
-running a lane's AVD on another port. Usage: python -X utf8 kitlib/tests/kit_tests.py --area config-lanes. Exit codes: pytest's (0 pass, 1 a test failed)."""
+running a lane's AVD on another port; a side app's stamp, a launch or package install that failed, a hung emulator, a dead release. Usage: python -X utf8 kitlib/tests/kit_tests.py --area config-lanes. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os
 
 import pytest
@@ -47,3 +47,54 @@ def test_avd_elsewhere_finds_the_lanes_avd_on_other_ports(cfg, monkeypatch):
     monkeypatch.setattr(config, 'sys_procs', lambda name='', no_command_line=False: procs)
     assert [p['CommandLine'] for p in config.avd_elsewhere(cfg['lanes'][1])] == ['emulator -avd Pixel_Own -port 5560', 'emulator @Pixel_Own']
     assert config.emu_procs(5556) == [procs[1]]
+
+
+def test_side_app_loses_the_shared_stamp_and_a_failed_launch_fails(cfg, monkeypatch, tmp_path):
+    from _kit import cli
+    from phoney.lib import install, phone
+    side = tmp_path / 'side.apk'
+    side.write_text('x')
+    cfg.update(adb='adb', app={'package': 'p.app'}, appFile=str(tmp_path / 'app.apk'), apkDir=str(tmp_path))
+    ran, said = [], (['Success'], 0)
+    for m in (install, phone):
+        monkeypatch.setattr(m, 'exe', lambda p, a, **k: ran.append(a) or [])
+    monkeypatch.setattr(install, 'exe_all', lambda p, a, **k: said)
+    install.install(apk=str(side), serials=['emulator-5554'])
+    assert ['-s', 'emulator-5554', 'shell', 'rm', '-f', phone._STAMP_FILE] in ran
+    install.launch(serial='emulator-5554')
+    for said in ((['** No activities found to run, monkey aborted.'], 0), (['error: device offline'], 1)):
+        with pytest.raises(cli.Stop):
+            install.launch(serial='emulator-5554')
+
+
+def test_down_stops_a_hung_emulator(cfg, kit_env, monkeypatch, capsys):
+    from phoney.lib import down
+    cfg['adb'] = 'adb'
+    gone, up = [], [{'Id': 7}]
+    monkeypatch.setattr(down, 'exe', lambda p, a, **k: [] if gone else ['emulator-5554\toffline'])
+    monkeypatch.setattr(down, 'emu_procs', lambda port: up if port == 5554 and not gone else [])
+    monkeypatch.setattr(down, 'stop_process', gone.append)
+    monkeypatch.setattr(down, 'wait_poll', lambda s: None)
+    down.down(keep_browsers=True)
+    assert gone == [7] and 'L1 (emulator-5554) did not stop on request: process killed' in capsys.readouterr().out
+
+
+def test_a_release_that_died_while_stopping_frees_its_lane(cfg, kit_env, monkeypatch):
+    import datetime
+    from phoney.lib import phone
+    d, w = phone._dirs()
+    monkeypatch.setattr(phone, 'lane_up', lambda l: True)
+    lane, wf = cfg['lanes'][0], os.path.join(w, 'a.json')
+    for age, want in ((5, None), (11, lane)):
+        since = (datetime.datetime.now() - datetime.timedelta(minutes=age)).isoformat(timespec='seconds')
+        phone._save({'agent': '__stopping__', 'lane': 'L1', 'since': since}, phone._lf(d, 'L1'))
+        assert phone._take(cfg, d, w, wf, [lane], 'a', '', phone.now_s(), {'agent': 'a'}, {}) == want
+
+
+def test_a_failed_package_install_stops_the_build(monkeypatch, tmp_path):
+    from phoney.lib import build
+    (tmp_path / 'package.json').write_text('{}')
+    (tmp_path / 'pnpm-lock.yaml').write_text('')
+    monkeypatch.setattr(build, 'exe_all', lambda *a, **k: (['ERR_PNPM_OUTDATED_LOCKFILE'], 1))
+    with pytest.raises(build.Throw, match='pnpm install --frozen-lockfile failed .exit 1.*OUTDATED'):
+        build._frozen_install(str(tmp_path), ['pnpm-lock.yaml'])

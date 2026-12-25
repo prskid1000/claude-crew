@@ -1,4 +1,5 @@
 """pokey results patch: a patch that cuts a text field, brings in a prose finding, a PASS whose text says NOT_TESTED or an untagged FAIL on a kit-caused console error is refused and one that drops evidence items keeps them, unless it says force; finalize's [Bug] naming area and QA findings Items. Usage: python -X utf8 kitlib/tests/kit_tests.py --area results-patch. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import contextlib
 import json
 import os
 import time
@@ -180,6 +181,12 @@ def test_finalize_refuses_only_a_shorter_results_file(tmp_path, capsys):
         except BaseException as e:   # later checks of this bare run are not under test
             said = str(e)
         assert want in said + capsys.readouterr().out, (sent, opened, said[-300:])
+    for sub in ('shots', 'evidence'):   # one name in both folders: the publish would take either
+        (tmp_path / 'T1' / sub).mkdir(exist_ok=True)
+        (tmp_path / 'T1' / sub / 'T1-B1_09-same.json').write_text(sub)
+    with contextlib.suppress(BaseException):
+        finalize(run_dir=rd, code='T1', check=True)
+    assert 'in both shots/ and evidence/' in capsys.readouterr().out
 
 
 def test_finalize_findings_join_the_task_items(monkeypatch):

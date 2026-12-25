@@ -1,7 +1,7 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L30-262 base"""
+Sections: L30-271 base"""
 import datetime, glob, os, re, shutil, time
 import os.path as osp
 
@@ -87,14 +87,23 @@ def _frozen_install(app_dir, changed):
           ('yarn install --immutable' if has('.yarnrc.yml') else 'yarn install --frozen-lockfile') if has('yarn.lock') else
           'bun install --frozen-lockfile' if has('bun.lockb') or has('bun.lock') else 'npm ci')
     argv = split_command(ic, {})   # argv: a config string is never evaluated
-    lines, _ = exe_all(argv[0], argv[1:], timeout=3600, cwd=d or None)   # param-ok: hang bound
+    lines, code = exe_all(argv[0], argv[1:], timeout=3600, cwd=d or None)   # param-ok: hang bound
     say(*lines[-2:])
+    if code:   # a build on the old packages would pass and crash on the phone
+        raise Throw(f"{ic} failed (exit {code}) in {d}: {' | '.join(lines[-5:])}")
+
+
+def _fetch(app_dir, branch):
+    """git fetch origin <branch>; a failed one is said: what follows compares with an old origin/<branch>."""
+    r = git(app_dir, 'fetch', '-q', 'origin', branch, timeout=300)   # param-ok: hang bound
+    if r.code:
+        warn(f'cannot fetch origin/{branch} ({(r.err or "").strip()[-200:]}): the last fetched one is used')
 
 
 def _update(c, app_dir, branch, dirty):
     """Test the branch as merged: fast-forward to origin/<branch> (a dirty checkout builds as it is)."""
     before = git_out(app_dir, 'rev-parse', 'HEAD')
-    git(app_dir, 'fetch', '-q', 'origin', branch, timeout=300)   # param-ok: hang bound
+    _fetch(app_dir, branch)
     if dirty:
         warn(f'checkout has uncommitted changes: not updating; building {branch} as it is')
         return
@@ -108,7 +117,7 @@ def _update(c, app_dir, branch, dirty):
         return
     say(f"updated {branch} {before[:9]} -> {git_out(app_dir, 'rev-parse', '--short', 'HEAD')}")
     diff = git(app_dir, 'diff', '--name-only', before, 'HEAD').out.splitlines()
-    changed = [x for x in diff if re.search(r'(^|/)(yarn\.lock|package-lock\.json|package\.json)$', x)]
+    changed = [x for x in diff if re.search(r'(^|/)(yarn\.lock|package-lock\.json|package\.json|pnpm-lock\.yaml|bun\.lockb?)$', x)]
     if changed and c['app'].get('kind') == 'react-native':
         _frozen_install(app_dir, changed)
 
@@ -183,7 +192,7 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
     if not no_update and branch != 'HEAD':
         _update(c, app_dir, branch, dirty)
     if publishes and not any_branch and app.get('branch'):
-        git(app_dir, 'fetch', '-q', 'origin', str(app['branch']), timeout=300)   # param-ok: hang bound
+        _fetch(app_dir, str(app['branch']))
         if git(app_dir, 'merge-base', '--is-ancestor', f"origin/{app['branch']}", 'HEAD').code:
             raise Throw(f"{app_dir} ('{branch}') lacks origin/{app['branch']} (app.branch): the lane app would miss merged fixes. Switch it, or build a worktree with -AppDir <wt> -Shared (-AnyBranch overrides)")
     commit = git_out(app_dir, 'rev-parse', '--short', 'HEAD')
@@ -236,7 +245,7 @@ def _publish(c, apk, app_dir, task, branch, commit, dirty, local, shared, t0d):
             why = f'{dirty} uncommitted change(s)'
         elif not branch.startswith('localenv/') and not branch.startswith('lane/') and c['app'].get('branch'):
             ab = str(c['app']['branch'])
-            git(app_dir, 'fetch', '-q', 'origin', ab, timeout=300)   # param-ok: hang bound
+            _fetch(app_dir, ab)
             if git_out(app_dir, 'rev-parse', 'HEAD') != git_out(app_dir, 'rev-parse', f'origin/{ab}'):
                 why = f'{branch} is not origin/{ab} HEAD'
         if why:

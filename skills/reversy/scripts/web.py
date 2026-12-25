@@ -3,8 +3,8 @@ Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py web <file|folder> 
 Engines: @babel/parser with error recovery (node, installed into the tools folder on first need; regex fallback), our asar
   reader, our wasm name reader (show: wasm2wat). --source: score local source files against the source map (digest 100 · path 70 ·
   exact name 60 · suffix 40 · basename 20; under 20 dropped). Exit codes: as reversy.py.
-Sections: L20-25 args · L27-112 ast · L114-174 collect · L176-247 sourcemaps · L249-273 electron · L275-350 wasm-har ·
-  L352-415 run · L417-442 show
+Sections: L20-25 args · L27-112 ast · L114-171 collect · L173-245 sourcemaps · L247-271 electron · L273-348 wasm-har ·
+  L350-416 run · L418-443 show
 """
 import base64
 import hashlib
@@ -145,12 +145,14 @@ def asar_extract(path, dest):
 def collect(path, cache, out):
     files, exes, others = [], [], []
     roots = [path]
+
+    def unpack(p, name):
+        d, got = lib.made(osp.join(cache, name), lambda d: (True, asar_extract(p, d)))
+        if got:
+            out.add(f'asar {osp.basename(p)}: {got[0]} files extracted to {d}' + (f' · refused {got[1][:5]}' if got[1] else ''))
+        return d
     if osp.isfile(path) and path.endswith('.asar'):
-        dest = osp.join(cache, 'asar')
-        if not osp.isdir(dest):
-            n, bad = asar_extract(path, dest)
-            out.add(f'asar: {n} files extracted to {dest}' + (f' · refused {bad[:5]}' if bad else ''))
-        roots = [dest]
+        roots = [unpack(path, 'asar')]
     for r in roots:
         if osp.isfile(r):
             (files if r.endswith(JS_EXT) else exes if r.endswith('.exe') else others).append(r)
@@ -160,17 +162,12 @@ def collect(path, cache, out):
             for f in fs:
                 p = osp.join(d, f)
                 if f.endswith('.asar'):
-                    dest = osp.join(cache, 'asar-' + hashlib.sha256(p.encode()).hexdigest()[:8])
-                    if not osp.isdir(dest):
-                        n, bad = asar_extract(p, dest)
-                        out.add(f'asar {osp.relpath(p, r)}: {n} files')
-                    sub, _, _ = collect(dest, cache, out)
-                    files += sub
+                    for have, more in zip((files, exes, others), collect(unpack(p, 'asar-' + hashlib.sha256(p.encode()).hexdigest()[:8]), cache, out)):
+                        have += more
                 elif f.endswith(JS_EXT):
                     files.append(p)
                 elif f.endswith(('.exe', '.map', '.wasm', '.har', '.saz')) or f in ('electron', 'electron.exe'):
                     (exes if f.endswith('.exe') else others).append(p)
-    files = [f for f in files if os.path.getsize(f) <= 32 << 20][:3000]
     return files, exes, others
 
 # ---- sourcemaps: map files and inline maps; recover sourcesContent; score local sources
@@ -178,9 +175,8 @@ def maps_of(files, others):
     maps = [osp.normpath(m) for m in others if m.endswith('.map')]
     for f in files:
         with open(f, 'rb') as fh:
-            fh.seek(max(0, os.path.getsize(f) - 4096))
-            tail = fh.read().decode('utf-8', 'replace')
-        m = re.search(r'[#@] sourceMappingURL=(\S+)\s*$', tail)
+            b = fh.read()   # whole: an inline map is one line of any length
+        m = re.match(r'sourceMappingURL=(\S+)\s*$', b[max(0, b.rfind(b'sourceMappingURL=')):].decode('utf-8', 'replace'))
         if not m:
             continue
         u = m.group(1)
@@ -212,10 +208,12 @@ def recover(maps, cache):
             rel = lib.safe_name('/'.join(p for p in re.sub(r'^[a-z-]+://', '', s or '').split('/') if p not in ('..', '.')))
             got = None
             if rel and i < len(content) and content[i] is not None:
+                data = content[i].encode('utf-8')
                 p = osp.join(dest, *rel.split('/'))
-                if not osp.exists(p) and lib.safe_write(dest, rel, content[i].encode('utf-8'), seen):
-                    got = p
-                elif osp.exists(p):
+                if osp.exists(p) and lib.sha256_file(p) != hashlib.sha256(data).hexdigest():   # another map's file of the same name
+                    rel = f'{hashlib.sha256(data).hexdigest()[:8]}/{rel}'
+                    p = osp.join(dest, *rel.split('/'))
+                if osp.exists(p) or lib.safe_write(dest, rel, data, seen):
                     got = p
             rows.append((where, s, got))
     return rows
@@ -355,8 +353,11 @@ def run(a, out):
     lib.set_last(subj, 'web')
     cache = lib.cache_dir(subj['sha256'])
     out.add(f'reversy web: {subj["name"]} · {"folder" if subj["dir"] else lib.fmt_size(subj["size"])} · sha256 {subj["sha256"][:16]}')
-    files, exes, others = collect(a.path, cache, out)
+    found, exes, others = collect(a.path, cache, out)
+    files = [f for f in found if os.path.getsize(f) <= 32 << 20][:3000]
     lims, recs = [], []
+    if len(files) < len(found):
+        lims.append(f'{len(found) - len(files)} of {len(found)} JS files not read (over 32 MiB, or past the first 3000)')
     rows = ast_pass(files, cache, lims)
     bund, nmod, calls, vite = {}, 0, [], []
     for r in rows:

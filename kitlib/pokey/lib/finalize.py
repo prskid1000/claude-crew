@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-723 check · L726-843 entry · L846-855 moved"""
+Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-728 check · L731-848 entry · L851-860 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -687,6 +687,11 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     if dups:
         fail = True
         say(f"{code} evidence check: duplicate check id(s) in results.json (merge or renumber them): {', '.join(dups)}")
+    names = [f['name'].lower() for f in files]
+    twice = sorted({n for n in names if names.count(n) > 1})
+    if twice:
+        fail = True
+        say(f"{code} evidence check: in both shots/ and evidence/, a publish refuses it (rename one, and its row in {results}): {', '.join(twice)}")
     t_fail, t_fix = _text_checks(x, checks)
     fail = fail or t_fail
     shot_bad = _no_shot(x)

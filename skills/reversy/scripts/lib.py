@@ -3,8 +3,8 @@ records, the UNTRUSTED fence, capped output, safe unzip, a PE parser.
 Usage: imported by reversy.py and its verb modules (python -X utf8 <kit>/skills/reversy/scripts/reversy.py <verb> ...).
 Inputs: REVERSY_TOOLS (tools folder, else kit.local.json reverse.toolsDir, else <runtime>/tools), REVERSY_OFFLINE=1 (never download), GHIDRA_INSTALL_DIR, JAVA_HOME.
 Exit codes: none here (reversy.py exits 0 ok · 1 problem · 2 usage).
-Sections: L9-24 imports · L26-96 output · L98-179 cache · L181-200 evidence · L202-227 runs · L229-406 tools · L408-465 unzip ·
-  L467-503 pe
+Sections: L9-24 imports · L26-96 output · L98-192 cache · L194-213 evidence · L215-240 runs · L242-419 tools · L421-478 unzip ·
+  L480-516 pe
 """
 # ---- imports: kit paths through kitbag (tempfile lands in <runtime>/tmp)
 import hashlib
@@ -86,8 +86,8 @@ def entropy(b):
     if not b:
         return 0.0
     import math
-    counts = [b.count(x) for x in range(256)]   # C-speed per value: a 128 MiB image in seconds
-    return -sum(c / len(b) * math.log2(c / len(b)) for c in counts if c)
+    from collections import Counter
+    return -sum(c / len(b) * math.log2(c / len(b)) for c in Counter(b).values())
 
 def printable_runs(b, min_len=6, limit=5000):
     """ASCII and UTF-16LE runs: [(offset, text)]."""
@@ -152,15 +152,28 @@ def agent_dir(agent, *sub):
 def out_dir(agent, sha):
     return agent_dir(agent, sha[:16])
 
+AGENT = ['reversy']   # main sets it: each agent has its own last target (find / show of one never read another's)
+
 def set_last(subj, verb):
-    p = osp.join(kit_path('cache'), 'reversy', 'last.json')
-    os.makedirs(osp.dirname(p), exist_ok=True)
-    with open(p, 'w', encoding='utf-8') as fh:
+    with open(osp.join(agent_dir(AGENT[0]), 'last.json'), 'w', encoding='utf-8') as fh:
         json.dump({**subj, 'verb': verb}, fh)
 
 def get_last():
-    p = osp.join(kit_path('cache'), 'reversy', 'last.json')
+    p = osp.join(agent_dir(AGENT[0]), 'last.json')
     return json.load(open(p, encoding='utf-8')) if osp.exists(p) else None
+
+def made(dest, make):
+    """(folder, make's result; None = cached). make(folder) -> (whole, result) fills <dest>.part, renamed to dest only when
+    whole: what a cut run left is read once and made again, never cached as complete."""
+    if osp.isdir(dest):
+        return dest, None
+    part = dest + '.part'
+    shutil.rmtree(part, ignore_errors=True)
+    whole, res = make(part)
+    if whole and osp.isdir(part):
+        os.replace(part, dest)
+        return dest, res
+    return part, res
 
 def write_index(sha, name, records):
     """index-<name>.jsonl in the target's cache (one per engine: quick, ghidra, jadx ...)."""

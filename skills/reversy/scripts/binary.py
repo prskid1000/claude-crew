@@ -2,7 +2,7 @@
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py binary <file> [--quick] [--timeout s] (then find / show).
 Engines: Ghidra analyzeHeadless + the ReversyExport post-script below (one pass: functions.jsonl, strings.jsonl; show
   decompiles one function on the kept project); fallback rizin (aflj) with lib caps. Exit codes: as reversy.py.
-Sections: L16-22 args · L24-72 elf · L74-125 build-facts · L127-220 pe-tables · L222-288 run · L290-469 ghidra · L471-509 show
+Sections: L16-22 args · L24-72 elf · L74-125 build-facts · L127-220 pe-tables · L222-288 run · L290-474 ghidra · L476-514 show
 """
 import json
 import os
@@ -413,26 +413,31 @@ def index_functions(a, subj, out):
     """(functions, engine, limitation or ''): cached Ghidra index, else a Ghidra pass, else rizin."""
     cache = lib.cache_dir(subj['sha256'])
     fj, sj = osp.join(cache, 'functions.jsonl'), osp.join(cache, 'strings.jsonl')
-    if not osp.exists(osp.join(cache, 'index-ghidra.jsonl')):
+    ix = osp.join(cache, 'index-ghidra.jsonl')
+    if not osp.exists(ix):
         why = ''
+        for p in (fj, sj):   # what a stopped run left
+            if osp.exists(p):
+                os.remove(p)
         try:
             mem = '6G' if subj['size'] > 16 << 20 else '4G' if subj['size'] > 4 << 20 else '2G'
             code, txt, _ = lib.run(_ghidra_cmd(subj, 'index', [], a.timeout), timeout=a.timeout + 600, env={'GHIDRA_HEADLESS_MAXMEM': mem},
                                    log=osp.join(cache, 'ghidra-index.out'))
-            if not osp.exists(fj):
+            if code == 124 or not osp.exists(fj):
                 why = f'Ghidra exit {code}: ' + ' | '.join(l for l in txt.splitlines() if re.search(r'ERROR|Exception|timeout', l))[:400]
         except lib.ToolMissing as e:
             why = str(e)
-        if osp.exists(fj):
-            with open(osp.join(cache, 'index-ghidra.jsonl'), 'w', encoding='utf-8', newline='\n') as dst:
+        if not why:
+            with open(ix + '.part', 'w', encoding='utf-8', newline='\n') as dst:
                 for p in (fj, sj):
                     if osp.exists(p):
                         with open(p, encoding='utf-8', errors='replace') as src:
                             for l in src:
                                 dst.write(l)
+            os.replace(ix + '.part', ix)
         else:
             return rizin_index(subj, out, why)
-    recs = [json.loads(l) for l in open(osp.join(cache, 'index-ghidra.jsonl'), encoding='utf-8')]
+    recs = [json.loads(l) for l in open(ix, encoding='utf-8')]
     fns = [r for r in recs if r['kind'] == 'function']
     nstr = len(recs) - len(fns)
     named = [r for r in fns if not re.match(r'^(FUN|thunk_FUN|LAB)_', r['name'])]

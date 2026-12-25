@@ -13,7 +13,7 @@ import zipfile
 import pytest
 
 SCRIPTS = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))), 'skills', 'reversy', 'scripts')
-MODULES = ('lib', 'binary', 'managed', 'web', 'runtime')   # skills/reversy/scripts/lib.py, binary.py, managed.py, web.py, runtime.py
+MODULES = ('lib', 'binary', 'managed', 'web', 'runtime', 'android', 'firmware', 'reversy')   # skills/reversy/scripts/lib.py, binary.py, managed.py, web.py, runtime.py, android.py, reversy.py
 
 
 @pytest.fixture(scope='module')
@@ -232,3 +232,109 @@ def test_same_call_memo_hits_until_an_index_changes(rv, tmp_path, monkeypatch):
     rv.lib.write_index(sha, 'quick', [{'kind': 'function', 'name': 'main'}])   # an engine finished: a new call
     assert rv.lib.same_call(['binary', 'x.exe'], sha)[0] != p
     assert rv.lib.read_index(sha) == [{'kind': 'function', 'name': 'main', 'ix': 'quick'}]
+
+
+def test_last_target_is_per_agent_and_follows_a_memo_hit(rv, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rv.lib, 'kit_path', lambda key: str(tmp_path / key))
+    a, b = tmp_path / 'a.dll', tmp_path / 'b.dll'
+    a.write_bytes(pe64())
+    b.write_bytes(pe64() + b'x')
+    run = lambda agent, p: rv.reversy.main(['--agent', agent, 'binary', str(p), '--quick'])
+    assert [run('one', a), run('two', b), run('one', b), run('one', a)] == [0] * 4   # the last call is answered from the memo
+    assert 'SAME CALL' in capsys.readouterr().out
+    assert [(rv.lib.AGENT.__setitem__(0, n), rv.lib.get_last()['name'])[1] for n in ('one', 'two')] == ['a.dll', 'b.dll']
+
+
+def test_a_stopped_engine_run_is_never_the_cached_answer(rv, tmp_path, monkeypatch):
+    dest = str(tmp_path / 'jadx')
+
+    def make(whole):
+        def fill(d):
+            os.makedirs(d)
+            open(osp.join(d, str(whole)), 'w').close()
+            return whole, 'said'
+        return fill
+    assert rv.lib.made(dest, make(False)) == (dest + '.part', 'said') and not osp.exists(dest)
+    assert rv.lib.made(dest, make(True)) == (dest, 'said') and os.listdir(dest) == ['True'] and not osp.exists(dest + '.part')
+    assert rv.lib.made(dest, make(False)) == (dest, None)
+    monkeypatch.setattr(rv.lib, 'kit_path', lambda key: str(tmp_path / key))   # Ghidra stopped while it wrote its functions
+    subj, out = {'sha256': 'cd' * 32, 'size': 9, 'path': 'x', 'name': 'x'}, rv.lib.Out(cap=900)
+    cache = rv.lib.cache_dir(subj['sha256'])
+
+    def ghidra(code):
+        def run(*a, **k):
+            with open(osp.join(cache, 'functions.jsonl'), 'w') as fh:
+                fh.write('{"kind": "function", "name": "main", "addr": "0x1", "ncallers": 0}\n')
+            return code, '', False
+        return run
+    monkeypatch.setattr(rv.binary, '_ghidra_cmd', lambda *a: ['g'])
+    monkeypatch.setattr(rv.binary, 'rizin_index', lambda subj, out, why: (0, 'rizin', why))
+    for code, want in ((124, 'rizin'), (0, 'ghidra')):
+        monkeypatch.setattr(rv.lib, 'run', ghidra(code))
+        assert rv.binary.index_functions(types.SimpleNamespace(timeout=1), subj, out)[1] == want
+        assert osp.exists(osp.join(cache, 'index-ghidra.jsonl')) == (want == 'ghidra')
+
+
+def test_split_bundle_reads_libs_of_every_split(rv, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rv.lib, 'kit_path', lambda key: str(tmp_path / key))
+    monkeypatch.setitem(sys.modules, 'binary', rv.binary)   # android.py loads it when it needs it
+    for n, names in (('base.apk', ['classes.dex']), ('split_config.arm64_v8a.apk', ['lib/arm64-v8a/libflutter.so', 'lib/arm64-v8a/libapp.so'])):
+        with zipfile.ZipFile(tmp_path / n, 'w') as z:
+            for x in names:
+                z.writestr(x, b'package:shop/main.dart')
+    with zipfile.ZipFile(tmp_path / 'app.apks', 'w') as z:
+        for n in ('base.apk', 'split_config.arm64_v8a.apk'):
+            z.write(tmp_path / n, n)
+    assert rv.reversy.main(['android', str(tmp_path / 'app.apks'), '--quick']) == 0
+    said = capsys.readouterr().out
+    assert '1 dex · ABIs arm64-v8a · 2 native libs' in said and 'Flutter' in said, said
+
+
+def test_a_failed_adb_call_is_said(rv, tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(rv.lib, 'kit_path', lambda key: str(tmp_path / key))
+    monkeypatch.setattr(rv.lib, 'tool', lambda n, **k: 'adb')
+    monkeypatch.setenv('ANDROID_SERIAL', 'emulator-5554')
+    monkeypatch.setattr(rv.lib, 'run', lambda *a, **k: (1, 'error: device offline', False))
+    assert rv.reversy.main(['android', 'device', 'packages']) == 1 and 'device offline' in capsys.readouterr().out
+    monkeypatch.setattr(rv.lib, 'run', lambda *a, **k: (0, '[ro.product.model]: [Pixel 7]\n[ro.secure]: [1]\n', False))
+    assert rv.reversy.main(['android', 'device', 'props']) == 0 and 'ro.product.model=Pixel 7\n' in capsys.readouterr().out
+
+
+def test_web_reads_nested_asar_long_inline_maps_and_same_named_sources(rv, tmp_path):
+    import base64
+    import json
+    js = tmp_path / 'app.js'
+    big = base64.b64encode(json.dumps({'sources': ['src/a.ts'], 'sourcesContent': ['x' * 9000]}).encode()).decode()
+    js.write_text(f'var a;\n//# sourceMappingURL=data:application/json;base64,{big}\n')
+    other = tmp_path / 'b.map'
+    other.write_text(json.dumps({'sources': ['src/a.ts'], 'sourcesContent': ['other']}))
+    maps = rv.web.maps_of([str(js)], [str(other)])
+    got = [open(p).read() for _, _, p in rv.web.recover(maps, str(tmp_path / 'c'))]
+    assert sorted(got) == ['other', 'x' * 9000]
+    head = json.dumps({'files': {'m.map': {'offset': '0', 'size': 2}}}).encode()
+    pad = head + b'\0' * (-len(head) % 4)
+    asar = struct.pack('<IIII', 4, len(pad) + 8, len(pad) + 4, len(head)) + pad + b'{}'
+    (tmp_path / 'app').mkdir()
+    (tmp_path / 'app' / 'x.asar').write_bytes(asar)
+    assert [osp.basename(p) for p in rv.web.collect(str(tmp_path / 'app'), str(tmp_path / 'c'), rv.lib.Out(cap=99))[2]] == ['m.map']
+
+
+def test_sqlite_snapshot_holds_the_wal_rows(rv, tmp_path):
+    import contextlib
+    import sqlite3
+    db = str(tmp_path / 'a#b.db')
+    (tmp_path / 'w').mkdir()
+    with contextlib.closing(sqlite3.connect(db)) as con:
+        con.execute('PRAGMA journal_mode = WAL')
+        con.execute('CREATE TABLE t (id int)')
+        con.execute('INSERT INTO t VALUES (7)')
+        con.commit()
+        out = rv.lib.Out(cap=900)
+        assert rv.runtime.sqlite_summary(db, 't', str(tmp_path / 'w'), out) == 0 and 't: 1 rows' in out.text() and '(7,)' in out.text()
+
+
+def test_loopback_capture_is_read(rv, tmp_path):
+    p = tmp_path / 'lo.pcap'
+    f = b'\2\0\0\0' + ipv4(17, struct.pack('>HHHH', 5353, 9999, 0, 0))
+    p.write_bytes(struct.pack('<IHHiIII', 0xa1b2c3d4, 2, 4, 0, 0, 65535, 0) + struct.pack('<IIII', 0, 0, len(f), len(f)) + f)
+    assert rv.runtime.pcap_summary(str(p))[1] == {'UDP': 1}

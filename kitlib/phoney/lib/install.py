@@ -1,6 +1,6 @@
 """phoney install + launch: APK installation, ABI fallback rebuilds, permission grants, and app launching.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-73 install · L76-93 launch"""
+Sections: L18-78 install · L81-100 launch"""
 import os.path as osp
 import re
 
@@ -9,6 +9,7 @@ from _kit.jsonio import read_json
 
 from .common import Throw, as_list, exe, exe_all, say, show_output as _show, swarm, throws, warn
 from .config import swarm_config
+from .phone import unstamp
 
 _CLASH = r'INSTALL_FAILED_(UPDATE_INCOMPATIBLE|VERSION_DOWNGRADE)|SIGNATURES_DO_NOT_MATCH|INCONSISTENT_CERTIFICATES'
 _ALL_ABIS = []   # $script:AllAbis: the all-ABI rebuild runs once per call
@@ -36,6 +37,8 @@ def install(*, apk='', serials: list = None, launch: bool = False):
         raise Throw(f'{apk} missing - run phoney.py build')
     failed = []
     for s in serials:
+        if apk != c['appFile']:
+            unstamp(c, s)
         r = _last(adb, ['-s', s, 'install', '-r', '-g', apk])
         # an uninstall wipes the app's data and login: only for a signature or version clash
         if re.search(_CLASH, r):
@@ -68,9 +71,11 @@ def install(*, apk='', serials: list = None, launch: bool = False):
             say(*exe(adb, ['-s', s, 'shell', 'pm', 'grant', pkg, f'android.permission.{p}']))
         say(f'{s} : app installed ({r})')
         if launch:
-            _show(swarm('launch', '-Serial', s))
+            br = swarm('launch', '-Serial', s)
+            _show(br)
+            failed += [s] if br.code else []
     if failed:
-        raise Throw(f"app install failed on {', '.join(failed)}")
+        raise Throw(f"app install or launch failed on {', '.join(failed)}")
 
 
 # ---- launch: (re)start or clear the app on one phone
@@ -89,5 +94,7 @@ def launch(*, serial, no_force_stop: bool = False, clear: bool = False, stop: bo
             say(*exe(adb, ['-s', serial, 'shell', 'pm', 'grant', pkg, f'android.permission.{p}']))
     if not no_force_stop:
         say(*exe(adb, ['-s', serial, 'shell', 'am', 'force-stop', pkg]))
-    exe(adb, ['-s', serial, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'])
+    out, code = exe_all(adb, ['-s', serial, 'shell', 'monkey', '-p', pkg, '-c', 'android.intent.category.LAUNCHER', '1'])
+    if code or any('monkey aborted' in x.lower() for x in out):   # not installed, crashed on start, or no such phone
+        raise Throw(f"{serial} : {pkg} did not start: {' | '.join(out[-3:]) or f'adb exit {code}'}")
     say(f'{serial} : app launched')

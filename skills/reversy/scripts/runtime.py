@@ -3,8 +3,9 @@ Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py runtime pcap <file
   frida <pid|name> --script <hook.js> [--seconds n]   (browsers: CDP through <kit>/kitlib/pokey/lib/browser.py, not here)
 pcap: our reader (pcap + pcapng: endpoints, DNS names, TLS SNI); tshark adds its protocol table when installed.
 Exit codes: as reversy.py.
-Sections: L15-21 args · L23-110 pcap · L112-132 sqlite · L134-151 frida · L153-186 run
+Sections: L16-22 args · L24-111 pcap · L113-137 sqlite · L139-156 frida · L158-191 run
 """
+import os
 import os.path as osp
 import shutil
 import sqlite3
@@ -81,7 +82,7 @@ def pcap_summary(path):
     link, fr = frames(b)
     conv, dns, snis, protos = {}, set(), set(), {}
     for f in fr:
-        ip = f[14:] if link == 1 else f[16:] if link == 113 else f
+        ip = f[{1: 14, 113: 16, 0: 4, 108: 4, 276: 20}.get(link, 0):]   # Ethernet, Linux cooked, BSD loopback, cooked v2; else raw IP
         if link == 1 and f[12:14] == b'\x81\x00':
             ip = f[18:]
         if not ip:
@@ -112,8 +113,12 @@ def pcap_summary(path):
 # ---- sqlite: a copied snapshot, read-only, query_only, trusted_schema off, 20 sample rows
 def sqlite_summary(path, table, work, out):
     snap = osp.join(work, 'snapshot-' + osp.basename(path))
-    shutil.copyfile(path, snap)
-    con = sqlite3.connect(f'file:{snap}?mode=ro', uri=True)
+    for x in ('', '-wal', '-shm'):   # -wal: the rows not yet in the file itself; -shm is rebuilt
+        if osp.exists(snap + x):
+            os.remove(snap + x)
+        if x != '-shm' and osp.exists(path + x):
+            shutil.copyfile(path + x, snap + x)
+    con = sqlite3.connect(snap)
     con.execute('PRAGMA query_only = ON')
     con.execute('PRAGMA trusted_schema = OFF')
     tabs = [r[0] for r in con.execute("SELECT name FROM sqlite_master WHERE type='table' ORDER BY name")]

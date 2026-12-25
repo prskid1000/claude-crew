@@ -1,7 +1,7 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L23-164 helpers · L167-193 status · L196-382 acquire · L385-462 ensure / release · L465-479 verbs"""
+Sections: L23-172 helpers · L175-201 status · L204-392 acquire · L395-472 ensure / release · L475-489 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
@@ -15,7 +15,7 @@ from _kit.paths import kit_path, slug
 from _kit.proc import git, holder as kit_holder
 
 from .common import Throw, as_list, exe, now_s, num, phone_mutex, say, swarm, swarm_lines, throws, to_dt, wait_poll, warn
-from .config import PHONE_GB, lane_cap, lane_limits, lane_serial, lane_up, lane_waiter, resolve_lane, simctl, swarm_config
+from .config import PHONE_GB, emu_procs, lane_cap, lane_limits, lane_serial, lane_up, lane_waiter, resolve_lane, simctl, swarm_config
 
 _STAMP_FILE = '/sdcard/.qa-apk-stamp'
 
@@ -98,6 +98,14 @@ def _stamp(c, d, s, val=None):
         exe(c['adb'], ['-s', s, 'shell', f'echo {val} > {_STAMP_FILE}'])
         return None
     return ''.join(exe(c['adb'], ['-s', s, 'shell', f'cat {_STAMP_FILE} 2>/dev/null'])).strip()
+
+
+def unstamp(c, s):
+    """A side app goes onto phone s: without a stamp the next plain acquire restores the shared app."""
+    if c['kind'] == 'ios':
+        _rm(osp.join(_dirs()[0], f'{s}.stamp'))
+    else:
+        exe(c['adb'], ['-s', s, 'shell', 'rm', '-f', _STAMP_FILE])
 
 
 def _apk_stamp(c):
@@ -212,10 +220,16 @@ def _take(c, d, wait_dir, wf, lanes, agent, holder, since, wait_rec, state):
                 _save(o, f)
         return mine
     # fair: oldest waiter a free lane satisfies first
+    now = datetime.datetime.now()
     for ln in lanes:
         n = str(ln.get('name'))
         o, f = ls.get(n), _lf(d, n)
-        if not o or o.get('agent') in ('__stopping__', 'manual'):
+        if not o or o.get('agent') == 'manual':
+            continue
+        if o.get('agent') == '__stopping__':
+            if now - (to_dt(o.get('since')) or now) > datetime.timedelta(minutes=10):   # its release died half way
+                _rm(f)
+                ls[n] = None
             continue
         s0 = str(o.get('seen') or '')
         if update_lease(o):
@@ -350,15 +364,11 @@ def _bring_up(d, got, lanes, wf, deadline, had, agent, holder):
 def _ready(c, d, got, apk, no_install, reverse):
     """Side APK or the shared app (by stamp), adb reverses, then the lane JSON line."""
     serial, installed, ios = lane_serial(got), 'kept', c['kind'] == 'ios'   # Simulators share the host network: no reverses
-    if apk:   # side APK: stamp removed
+    if apk:   # side APK: install removes the stamp
         ap = osp.join(c['apkDir'], 'app-local' + osp.splitext(c['appFile'])[1]) if apk == 'local' else apk
         if not osp.exists(ap):
             raise Throw(f'no app at {ap} (local-env build: phoney.py build -Local)')
         _install('-Apk', ap, '-Serials', serial)
-        if ios:
-            _rm(osp.join(d, f'{serial}.stamp'))
-        else:
-            exe(c['adb'], ['-s', serial, 'shell', 'rm', '-f', _STAMP_FILE])
         installed = f'side APK {ap} (log in again; the next acquire without -Apk restores app.apk)'
     rev = [] if ios else list(reverse) if reverse is not None else (as_list(c['app'].get('localReverse')) if apk == 'local' else [])
     _reverse(c, serial, rev)
@@ -422,7 +432,7 @@ def _release(c, d, wait_dir, agent, keep):
         lf = _lf(d, name)
         with phone_mutex():
             n = len([w for w in _waiters(wait_dir) if lane_waiter(w, [name])])
-            if keep or n or not lane_up(l):
+            if keep or n or not (lane_up(l) or emu_procs(l.get('port'))):   # a hung emulator holds its memory: stopped too
                 _rm(lf)
             else:
                 _save({'agent': '__stopping__', 'lane': name, 'serial': serial, 'since': now_s(), **kit_holder()}, lf)

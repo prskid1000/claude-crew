@@ -1,6 +1,6 @@
 """phoney down: stop running lanes, remove adb port reverses, and kill headless test browsers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-57 down"""
+Sections: L18-59 down"""
 import re
 
 from _kit import cli
@@ -25,16 +25,18 @@ def down(*, lanes: list = None, keep_browsers: bool = False):
     adb = c['adb']
     for l in [x for x in c['lanes'] if not lanes or x.get('name') in lanes]:
         serial, name = lane_serial(l), l.get('name')
-        if any(re.match(rf'^{serial}\s+device', x) for x in exe(adb, ['devices'])):
-            say(*exe(adb, ['-s', serial, 'reverse', '--remove-all']))
-            exe(adb, ['-s', serial, 'emu', 'kill'])
+        online = any(re.match(rf'^{serial}\s+device', x) for x in exe(adb, ['devices']))
+        if online or emu_procs(l.get('port')):   # hung (offline or not listed): it still holds its memory
             # `emu kill` may be ignored: verify, then force-stop
             listed = lambda: any(re.match(rf'^{serial}\s', x) for x in exe(adb, ['devices']))
-            i = 0
-            while i < 45 and listed():
-                wait_poll(2)
-                i += 1
-            if listed():
+            if online:
+                say(*exe(adb, ['-s', serial, 'reverse', '--remove-all']))
+                exe(adb, ['-s', serial, 'emu', 'kill'])
+                i = 0
+                while i < 45 and listed():
+                    wait_poll(2)
+                    i += 1
+            if not online or listed():
                 for p in emu_procs(l.get('port')):
                     stop_process(p['Id'])
                 wait_poll(3)

@@ -1,7 +1,7 @@
 """phoney iOS Simulator verbs: install, launch, up, down through xcrun simctl when devices.type is ios (macOS hosts).
 phoney.py routes these four here; build and the lease verbs are shared, avd / slim / events / arrange are Android only.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-57 install / launch · L60-87 up · L90-106 down"""
+Sections: L22-64 install / launch · L67-94 up · L97-113 down"""
 from typing import Literal
 import os.path as osp
 
@@ -15,6 +15,7 @@ from _kit.params import num as pnum
 from .common import Throw, as_list, num, say, show_output, swarm, swarm_lines, throws, warn
 from .config import lane_serial, lane_up, resolve_lane, simctl, swarm_config
 from .down import kill_test_browsers
+from .phone import unstamp
 from .up import save_state, turn
 
 
@@ -31,6 +32,8 @@ def install(*, apk='', serials: list = None, launch: bool = False):
         raise Throw(f'{app} missing - run phoney.py build')
     failed = []
     for s in serials:
+        if app != c['appFile']:
+            unstamp(c, s)
         r = simctl('install', s, app)
         if r.code:
             warn(f"{s} : install failed ({' '.join(swarm_lines(r))})")
@@ -38,9 +41,11 @@ def install(*, apk='', serials: list = None, launch: bool = False):
             continue
         say(f'{s} : app installed')
         if launch:
-            show_output(swarm('launch', '-Serial', s))
+            br = swarm('launch', '-Serial', s)
+            show_output(br)
+            failed += [s] if br.code else []
     if failed:
-        raise Throw(f"app install failed on {', '.join(failed)}")
+        raise Throw(f"app install or launch failed on {', '.join(failed)}")
 
 
 @throws('Launch')
@@ -53,7 +58,9 @@ def launch(*, serial, no_force_stop: bool = False, clear: bool = False, stop: bo
         return
     if clear:
         say(*simctl('uninstall', serial, pkg).out.splitlines(), *simctl('install', serial, c['appFile']).out.splitlines())
-    simctl('launch', *([] if no_force_stop else ['--terminate-running-process']), serial, pkg)
+    r = simctl('launch', *([] if no_force_stop else ['--terminate-running-process']), serial, pkg)
+    if r.code:
+        raise Throw(f"{serial} : {pkg} did not start: {' '.join(swarm_lines(r))}")
     say(f'{serial} : app launched')
 
 
