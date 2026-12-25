@@ -107,8 +107,10 @@ def _cut(b, recs):
         return False
     if b.get('handoffBrief'):
         return b.get('session') in recs.handed and util.holder_alive(b) is False
+    if not b.get('crashed') or b.get('status') != 'left' or b.get('paused') or b.get('stopped'):   # before its checkpoint is read: each join asks this of every row
+        return False
     ck = wu.state(b)
-    return bool(b.get('crashed')) and b.get('status') == 'left' and not (b.get('paused') or b.get('stopped')) and not _over(ck, b.get('joined')) and bool(ck or b.get('type') not in NO_ASK_TYPES)
+    return not _over(ck, b.get('joined')) and bool(ck or b.get('type') not in NO_ASK_TYPES)
 
 
 def _cut_at(r):

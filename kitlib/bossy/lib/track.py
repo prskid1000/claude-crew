@@ -422,10 +422,10 @@ class _Track:
     def tracked_lower():
         return {str(k).lower(): v for k, v in jsonio.read_tracking()['tasks'].items()}
 
-    def clear_stale_hold(self, o):
-        """Drop a deferred-items hold once each item is done: its task tracked done, or a wave not in holdSkip lists it done."""
+    def clear_stale_hold(self, o, al=None):
+        """Drop a deferred-items hold once each item is done: its task tracked done, or a wave not in holdSkip lists it done. al: tracked_lower() of a caller with many holds."""
         hp = str(o.get('holdPromotion') or '')
-        al = self.tracked_lower()
+        al = self.tracked_lower() if al is None else al
         keys = self.hold_keys(o, al)
         if not keys:
             return ''
@@ -675,8 +675,9 @@ class _Track:
             sl = self.share_area_mrs()
             if not quiet:
                 self.say(*sl)
-            for sh in [t for t in jsonio.read_tracking()['tasks'].values() if t.get('done') and t.get('holdPromotion')]:
-                rl = self.clear_stale_hold(sh)
+            al = self.tracked_lower()   # read once: one read per held task was 21 s of each run
+            for sh in [t for t in al.values() if t.get('done') and t.get('holdPromotion')]:
+                rl = self.clear_stale_hold(sh, al)
                 if rl and not quiet:
                     self.say(rl)
         ft = util.norm_task(f['task']) if f['task'] else ''
