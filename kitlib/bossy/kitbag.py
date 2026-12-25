@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L46-62 coverage · L64-79 paths · L81-152 state · L154-229 kitlog · L231-940 load · L942-1137 lint ·
-  L1139-1618 lint areas · L1620-1648 report · L1650-1947 lint command · L1949-2079 audit · L2081-2115 registry ·
-  L2117-2172 runOn · L2174-2260 tools · L2262-2676 registries · L2678-2979 arch lint · L2981-2986 words · L2990-3071 budget ·
-  L3074-3198 plugins · L3200-3438 state lint · L3440-3518 main"""
+  L1139-1618 lint areas · L1620-1648 report · L1650-1948 lint command · L1950-2080 audit · L2082-2116 registry ·
+  L2118-2173 runOn · L2175-2261 tools · L2263-2677 registries · L2679-2980 arch lint · L2982-2987 words · L2991-3072 budget ·
+  L3075-3199 plugins · L3201-3439 state lint · L3441-3519 main"""
 import ast, contextlib, datetime, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1757,6 +1757,7 @@ def cmd_lint(a):
             return _lint_run(a)
     finally:
         if was:
+            gc.freeze()   # else the first new object, and the exit, walk every tree once more
             gc.enable()
 
 def _lint_run(a):
@@ -2593,7 +2594,7 @@ def obs_var_sites(texts):
     def tree(f):
         if f not in trees:
             try:
-                trees[f] = ast.parse(texts[f])
+                trees[f] = py_tree(texts[f])
             except (SyntaxError, ValueError):
                 trees[f] = ast.Module(body=[], type_ignores=[])
         return trees[f]
@@ -2605,7 +2606,7 @@ def obs_var_sites(texts):
             fams.add(str(a.values[0].value))
 
     def bound(fn, v):   # values a name gets: v = x, (.., v, ..) = (.., x, ..), for v in (x, y)
-        for n in ast.walk(fn):
+        for n in py_nodes(fn):
             pairs = [(t, n.value) for t in n.targets] if isinstance(n, ast.Assign) else [(n.target, n.iter)] if isinstance(n, ast.For) else []
             for t, val in pairs:
                 if isinstance(t, ast.Name) and t.id == v:
@@ -2613,20 +2614,20 @@ def obs_var_sites(texts):
                 elif isinstance(t, ast.Tuple) and isinstance(val, ast.Tuple) and len(t.elts) == len(val.elts):
                     yield from (x for y, x in zip(t.elts, val.elts) if isinstance(y, ast.Name) and y.id == v)
     for f in [f for f, t in texts.items() if re.search(r'(obs|elapsed)\(\w+\s*,', t)]:   # only a variable key needs this
-        for fn in (n for n in ast.walk(tree(f)) if isinstance(n, ast.FunctionDef)):
+        for fn in (n for n in py_nodes(tree(f)) if isinstance(n, ast.FunctionDef)):
             args = [a.arg for a in fn.args.args if a.arg not in ('self', 'cls')]
-            for c in (n for n in ast.walk(fn) if isinstance(n, ast.Call) and name(n) in ('add_obs', '_add_obs', 'add_elapsed', 'param_obs', '_obs', 'obs')):
+            for c in (n for n in py_nodes(fn) if isinstance(n, ast.Call) and name(n) in ('add_obs', '_add_obs', 'add_elapsed', 'param_obs', '_obs', 'obs')):
                 if c.args and isinstance(c.args[0], ast.Name):
                     if c.args[0].id in args:
                         wrap[fn.name] = args.index(c.args[0].id)
                     for val in bound(fn, c.args[0].id):
                         lit(val)
-    defs = Counter(n.name for f in texts if re.search(r'\bdef (' + '|'.join(map(re.escape, wrap)) + r')\(', texts[f]) for n in ast.walk(tree(f))
+    defs = Counter(n.name for f in texts if re.search(r'\bdef (' + '|'.join(map(re.escape, wrap)) + r')\(', texts[f]) for n in py_nodes(tree(f))
                                if isinstance(n, ast.FunctionDef)) if wrap else {}
     wrap = {w: i for w, i in wrap.items() if defs.get(w) == 1}   # a name defined twice credits no caller
     used = re.compile(r'\b(' + '|'.join(map(re.escape, wrap)) + r')\(') if wrap else None
     for f in [f for f, t in texts.items() if used and used.search(t)]:
-        for c in (n for n in ast.walk(tree(f)) if isinstance(n, ast.Call) and name(n) in wrap and len(n.args) > wrap[name(n)]):
+        for c in (n for n in py_nodes(tree(f)) if isinstance(n, ast.Call) and name(n) in wrap and len(n.args) > wrap[name(n)]):
             lit(c.args[wrap[name(c)]])
     return keys, fams
 
