@@ -439,10 +439,10 @@ def lint_facts(gdir, base, head, own=None):
                 res = errs[:5] if r.returncode and 'has no \'typecheck\' step' not in r.stdout else []
                 if not res:   # only a clean run is kept: a failure re-runs, so a deps fix (relinked node_modules) shows (agents dumped and hand-edited this file, 12-18)
                     memo[k] = res
+                    os.makedirs(os.path.dirname(cf), exist_ok=True)
+                    with open(cf, 'w', encoding='utf-8') as fh:   # after each: a later package's timeout loses none
+                        json.dump(dict(list(memo.items())[-200:]), fh)
             out += [f'typecheck {os.path.relpath(d, gdir)}: {e}' for e in res]
-        os.makedirs(os.path.dirname(cf), exist_ok=True)
-        with open(cf, 'w', encoding='utf-8') as fh:
-            json.dump(dict(list(memo.items())[-200:]), fh)
     except (OSError, subprocess.SubprocessError) as e:
         why.append(f'{e}')
     return out, '; '.join(why)
@@ -790,7 +790,7 @@ def mr_targets(tid, refs, wt, spec):
         if tracked and (own := DT.task_of_branch(m.get('source_branch') or '')) and own.lower() != str(tid).lower():   # a task-wide run flagged other tasks' MRs
             print(f'precheck {tid}: {ref} skipped: its branch is task {own}\'s (precheck {own}, or --mr {ref})', file=sys.stderr)
             continue
-        co = wt or DT.checkout_of(r[0])
+        co = wt if wt and str(DT.remote(wt)[1]).split('/')[-1].lower() == r[0].split('/')[-1].lower() else DT.checkout_of(r[0])   # --dir is one repo's worktree
         gdir = co if co and os.path.isdir(co) else ''
         if gdir:
             DT._run(['git', '-C', gdir, 'fetch', '-q', 'origin', m.get('target_branch') or 'main', *([] if m.get('state') == 'merged' else [m.get('source_branch') or ''])])   # merged: its branch is gone

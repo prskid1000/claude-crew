@@ -425,6 +425,10 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
     (g / 'f.txt').write_text('f2\n')
     save_git_repo(g, 'mine 2')
     assert crafty(module_kit, 'wt', 'push', '-Dir', g).returncode and git(bare, 'log', '-1', '--format=%s', 'f').stdout.strip() == 'theirs on f'
+    git(g, 'fetch', '-q')   # the branch cut anew with the same patches: nothing of theirs is lost, it pushes
+    git(g, 'checkout', '-q', '-B', 'f', 'origin/main')
+    git(g, 'cherry-pick', '-x', 'origin/main..origin/f')
+    assert crafty(module_kit, 'wt', 'push', '-Dir', g).returncode == 0 and git(bare, 'rev-parse', 'f').stdout == git(g, 'rev-parse', 'f').stdout
     git(g, 'reset', '-q', '--hard', 'HEAD~1')
     with pytest.MonkeyPatch.context() as mp:   # git cannot count: refused, never pushed as up to date
         mp.setattr(W, 'behind', lambda *a: None)

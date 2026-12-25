@@ -69,6 +69,10 @@ def test_a_clean_rebase_keeps_the_loop_pass(kit, tmp_path):   # the merge syncs 
     assert pc.since_loop(str(tmp_path), 'gone', loop, head) == ['a.py', 'b.py']   # no base to compare with: every changed file
     from types import SimpleNamespace as NS
     pc.DT = NS(cfg=lambda k, d=None: d, step=lambda *a: 'off', CFG={})   # a diff that cannot be read, or a head that is not here, is no pass
+    pc.DT.__dict__.update(GITLAB_HOST='', host_kind=lambda h: 'gitlab', remote=lambda d: ('gitlab', 'g/web'), checkout_of=lambda r: str(tmp_path / 'a'), _run=lambda *a: 'feat', _norm_ref=lambda r: r.split('!'), _ref_path=lambda h, r: r,
+                          read_tracking=lambda: {'tasks': {'T1': {'mrs': ['g/api!1', 'g/web!2']}}}, task_of_branch=lambda b: 'T1', _host=lambda v, **k: [] if v == 'mr.list' else {'title': 't'})
+    (tmp_path / 'a').mkdir()
+    assert [x[3] for x in pc.mr_targets('T1', [], str(tmp_path), '')] == [str(tmp_path / 'a'), str(tmp_path)]   # --dir is web's worktree: the api MR is read in api
     pc.own_checks, pc.loop_facts = (lambda *a: {}), (lambda t: (True, 'ok', loop))
     unread = [pc.diff_facts(str(tmp_path), b, h).get('secretErr') or '' for b, h in (('main', head), ('gone', head), ('main', 'f' * 40))]
     assert not unread[0] and all('not readable' in x for x in unread[1:]), unread

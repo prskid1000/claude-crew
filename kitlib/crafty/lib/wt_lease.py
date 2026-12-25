@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-397 lease · L400-535 release"""
+Sections: L19-397 lease · L400-537 release"""
 import contextlib, importlib, json, os, re
 import os.path as osp
 
@@ -402,7 +402,7 @@ def save_wip_patch(path, branch, refused):
     """Save-WtWipPatch: the staged work -> <wip-patches>/<branch>~<head>[-n].patch, tree back to HEAD -> (reason the slot stays parked | '', patch)."""
     hd = git(path, 'rev-parse', '--short=12', 'HEAD').out.strip()
     base = osp.join(paths.kit_path('wip-patches', create=True), f"{re.sub(r'[^\w.-]', '_', branch)}~{hd}")
-    if git(path, 'diff', '--quiet').code:   # an edit git add did not take: reset --hard would erase it
+    if git(path, 'diff', '--quiet', '--ignore-submodules=dirty').code:   # an edit git add did not take: reset --hard would erase it
         return f'{refused}; unstaged edits: files kept', ''
     pf = f'{base}.patch'
     for tie in range(2, 10000):
@@ -507,6 +507,8 @@ def wt_release(o):
                     r = ad if ad and ad.code else git(p, 'commit', '-q', '-m', f'wip: {slot} released with uncommitted work ({why})')
                 finally:
                     restore_commit_env(cev)
+                if r.code and not (ad and ad.code):   # a hook that reformats, then refuses: its edits go in the patch
+                    git(p, 'add', '-u')
                 said, wpf = (f'git add failed: {(ad.err or "").strip()[:200]}', '') if ad and ad.code else save_wip_patch(p, br, f"WIP commit refused (exit {r.code}) {' '.join(((r.out or '') + chr(10) + (r.err or '')).split(chr(10)))}".strip()) if r.code else ('', '')
             if said:
                 pw = f'uncommitted files: {said}'
