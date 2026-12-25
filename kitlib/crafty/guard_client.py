@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-142 crash · L145-255 plain · L258-339 warm · L342-481 context · L484-638 idle
+Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-485 context · L488-642 idle
 """
 import json, os, re, sys, time, zlib
 import os.path as osp
@@ -281,7 +281,11 @@ def _exchange(msg):
         except OSError as e:
             if e.winerror != w.ERROR_PIPE_BUSY or n == 29:
                 raise
-            w.WaitNamedPipe(address(), 1000)   # every instance taken: raises when none is free in 1 s
+            try:
+                w.WaitNamedPipe(address(), 1000)   # every instance taken: queue on, the caller's join() bounds the time
+            except OSError as e2:
+                if e2.winerror != w.ERROR_SEM_TIMEOUT:
+                    raise
     try:
         w.SetNamedPipeHandleState(h, w.PIPE_READMODE_MESSAGE, None, None)
         w.WriteFile(h, msg)

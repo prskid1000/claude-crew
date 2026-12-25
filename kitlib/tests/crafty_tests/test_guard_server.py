@@ -57,6 +57,26 @@ def test_guard_client_wire_errors(monkeypatch):   # each connect failure maps to
     assert guard_client._guard_cmd(False)[1:] == ['-X', 'utf8', osp.join(guard_client.HERE, 'crafty.py'), 'guard']
 
 
+def test_git_answers_last_one_hook_call(monkeypatch):
+    """guard._git keeps an answer for one hook call: the warm server never judges on the last call's git state; a timed-out one is asked again."""
+    from types import SimpleNamespace as NS
+    from crafty.lib import guard as g
+    asked, seen = [], []
+    monkeypatch.setattr(g, 'proc', NS(which=lambda n: 'git', run_exe=lambda exe, args, timeout: asked.append(args) or NS(code=0, out=str(len(asked)), err='', timed_out=args[0] == 'slow')))
+
+    class Two:
+        def __init__(self, *a):
+            pass
+
+        def run(self):
+            seen.append([g._git(x).out for x in ('head', 'head', 'slow', 'slow')])
+            raise g._Done('')
+    monkeypatch.setattr(g, '_Guard', Two)
+    for _ in range(2):
+        g.guard(json_='{"a":1}')
+    assert seen == [['1', '1', '2', '3'], ['4', '4', '5', '6']] and [g._git('head').out for _ in range(2)] == ['7', '8']
+
+
 def test_guard_server_stamps_loaded_kit_modules(tmp_path, monkeypatch):
     import types
     monkeypatch.setattr(guard_server, 'SKILLS', str(tmp_path))
