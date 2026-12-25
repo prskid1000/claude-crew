@@ -290,7 +290,7 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path, monkeypatch): 
     def busy(*a, **k):
         raise TimeoutError
     monkeypatch.setattr(locks, 'locked', busy)
-    kt.write_receipt(str(tmp_path), 'late', True, 'main', {'a': 'fail'}, keep=3)
+    kt.write_receipt(str(tmp_path), 'late', True, 'main', {'a': 'fail'}, keep=2)
     assert rows()[-2:] == ['cut', 'late'] and seen == ['in', 'cut', 'out']   # no lock: the row is added, nothing is cut
     monkeypatch.undo()
     assert kt.new_files(str(tmp_path / 'no-such-repo')) == ['?']   # git failed: unknown, never none
