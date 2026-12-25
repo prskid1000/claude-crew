@@ -439,9 +439,10 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
     git(g, 'fetch', '-q')   # the branch cut anew: refused until its owner has looked (the two resets), then it pushes
     git(g, 'checkout', '-q', '-B', 'f', 'origin/main')
     git(g, 'cherry-pick', '-x', 'origin/main..origin/f')
-    no, mine = crafty(module_kit, 'wt', 'push', '-Dir', g), git(g, 'rev-parse', 'HEAD').stdout.strip()
-    assert no.returncode and f'reset --keep {mine[:12]}' in no.out + no.stderr, no.out + no.stderr
-    git(g, 'reset', '-q', '--keep', 'origin/f')
+    seen, mine = (git(g, 'rev-parse', r).stdout.strip() for r in ('origin/f', 'HEAD'))
+    no = crafty(module_kit, 'wt', 'push', '-Dir', g)
+    assert no.returncode and all(w in no.out + no.stderr for w in (f'HEAD..{seen[:12]}', f'reset --keep {seen[:12]}', f'reset --keep {mine[:12]}')), no.out + no.stderr
+    git(g, 'reset', '-q', '--keep', seen)
     git(g, 'reset', '-q', '--keep', mine)
     assert crafty(module_kit, 'wt', 'push', '-Dir', g).returncode == 0 and git(bare, 'rev-parse', 'f').stdout == git(g, 'rev-parse', 'f').stdout
     git(g, 'reset', '-q', '--hard', 'HEAD~1')
