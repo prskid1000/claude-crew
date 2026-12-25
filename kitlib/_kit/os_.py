@@ -2,10 +2,10 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-112 files · L115-196 watch · L199-353 processes · L356-421 spend · L424-571 links · L574-635 tools · L638-678 env ·
-  L681-746 flagged
+Sections: L20-115 files · L118-199 watch · L202-356 processes · L359-424 spend · L427-580 links · L583-645 tools · L648-689 env ·
+  L692-759 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import base64, contextlib, datetime, hashlib, json, logging, os, re, shutil, subprocess, sys, time, uuid
+import contextlib, datetime, json, os, re, subprocess, sys, time   # base64, hashlib, shutil, uuid: where used, the hooks load this file
 import os.path as osp
 
 from . import paths
@@ -25,12 +25,14 @@ def temp_dir():
 
 def new_temp_file(extension='.tmp'):
     """Create empty temporary file `kit-<pid>-<8 hex><ext>` in temp_dir() and return its path."""
+    import uuid
     f = osp.join(temp_dir(), f'kit-{os.getpid()}-{uuid.uuid4().hex[:8]}{extension}')
     open(f, 'w', encoding='utf-8').close()
     return f
 
 
 def _sha1(f):
+    import hashlib
     h = hashlib.sha1()
     with open(f, 'rb') as fh:
         for b in iter(lambda: fh.read(1 << 20), b''):
@@ -41,6 +43,7 @@ def _sha1(f):
 def copy_file(src, dst, peers=()):
     """Copy-KitFile: dst already equal (size + SHA1) -> 'same'; an equal file among peers -> hard link 'linked'; else 'copied'.
     dst is removed first, never written through a link."""
+    import shutil
     n, memo = osp.getsize(src), {}
 
     def eq(f):
@@ -461,7 +464,8 @@ def _link_target(p):
 
 def set_node_modules(to, from_, src_root='', wt_root=''):
     """Set-NodeModules: to = a link to from_; when from_ holds links into src_root (workspace packages), a link farm instead whose
-    such links point at the worktree's copy (wt_root) -> True when changed. Marker .kit-farm.json = '<from>|<wtRoot>'."""
+    such links point at the worktree's copy (wt_root) -> True when changed (a farm of the same two gets the packages it lacks). Marker .kit-farm.json = '<from>|<wtRoot>'."""
+    import shutil
     norm = lambda x: osp.abspath(x).rstrip('\\/')
     to, from_, src_root, wt_root = norm(to), norm(from_), norm(src_root), norm(wt_root)
     in_src = lambda x: x.lower().startswith((src_root + os.sep).lower()) or x.lower().startswith((src_root + '/').lower())
@@ -483,15 +487,19 @@ def set_node_modules(to, from_, src_root='', wt_root=''):
         dir_link(to, from_)
         return True
     marker, want = osp.join(to, '.kit-farm.json'), f'{from_}|{wt_root}'
+    ours = False
     if exists and not _is_link(to) and osp.isfile(marker):
         with open(marker, encoding='utf-8-sig') as fh:
-            if fh.read().strip() == want:
-                return False
-    if exists:
+            ours = fh.read().strip() == want
+    if exists and not ours:
         remove_node_modules(to)
     os.makedirs(to, exist_ok=True)
+    new = []
 
     def add(e, dest):
+        if osp.lexists(dest):
+            return
+        new.append(dest)
         if _is_link(e):
             x = _link_target(e)
             if in_src(x):
@@ -511,9 +519,10 @@ def set_node_modules(to, from_, src_root='', wt_root=''):
                 add(c, osp.join(dest, osp.basename(c)))
         else:
             add(e, dest)
-    with open(marker, 'w', encoding='utf-8') as fh:
-        fh.write(want + '\n')
-    return True
+    if not ours:
+        with open(marker, 'w', encoding='utf-8') as fh:
+            fh.write(want + '\n')
+    return not ours or bool(new)
 
 
 def remove_node_modules(path):
@@ -588,6 +597,7 @@ def prose_check(kind, text='', path='', warn_skip=False, target='', code_only=Fa
         return skip(f'kitbag.py not found ({kt})')
     tmp = None
     if not path:
+        import uuid
         tmp = osp.join(temp_dir(), f'kit-prose-{os.getpid()}-{uuid.uuid4().hex[:6]}.md')
         with open(tmp, 'w', encoding='utf-8', newline='') as fh:
             fh.write(text or '')
@@ -659,6 +669,7 @@ def auth(env, kind='bearer'):
     if not t:
         return {}
     if kind == 'basic':
+        import base64
         return {'Authorization': 'Basic ' + base64.b64encode((t if ':' in t else f':{t}').encode('utf-8')).decode('ascii')}
     return {'Authorization': f'token {t}' if kind == 'token' else f'Bearer {t}'}
 
@@ -682,6 +693,7 @@ def wt_root_for(repo):
 def link_files(src, to, release=False, move=False):
     """_kit/os_.py linkfiles: src's files into to as hard links (copies where links fail). release: links to src's own files (no
     app.aot); else to one copy per SHA1 in <to>/../_lib (move: taken from src), listed in <to>/.libs.json."""
+    import shutil
     store, mp = osp.join(osp.dirname(osp.abspath(to)), '_lib'), {}
     for root, _, names in os.walk(src):
         for n in names:
@@ -708,6 +720,7 @@ def link_files(src, to, release=False, move=False):
 
 
 def _seal_key(salt):
+    import hashlib
     pw = os.environ.get('KIT_BACKUP_PASSPHRASE', '')
     if not pw:
         raise ValueError('no passphrase (env KIT_BACKUP_PASSPHRASE)')

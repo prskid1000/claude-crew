@@ -2,9 +2,9 @@
 A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at import; load() imports the ones config selects.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L52-54 is_read · L57-61 _unit · L64-91 invoke ·
-  L94-100 add_api_call · L103-111 ttl_get · L114-134 ttl_put · L140-143 _ttl_file · L146-148 _ttl_min · L151-161 has_cap"""
-import contextlib, importlib, json, logging, os, re, time
+Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L52-54 is_read · L57-61 _unit · L64-92 invoke ·
+  L95-101 add_api_call · L104-112 ttl_get · L115-135 ttl_put · L141-144 _ttl_file · L147-149 _ttl_min · L152-162 has_cap"""
+import contextlib, importlib, json, os, re, time
 
 from .config import setting
 
@@ -71,6 +71,7 @@ def invoke(kind, name, verb, a=None):
     if not f and ad and ad.get('caps'):
         raise Unsupported(f'UNSUPPORTED {kind}/{name}/{verb} (check has_cap first, kitlib/crafty/parity.json)')
     if not f:
+        import logging
         logging.warning('%s (%s): no adapter or verb %s (kitlib/crafty/parity.json)', kind, name, verb)
         return None
     add_api_call(kind, verb)

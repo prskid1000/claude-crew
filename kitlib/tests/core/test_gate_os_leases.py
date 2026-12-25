@@ -228,11 +228,24 @@ def test_read_json_files_max_age(tmp_path):
     t = time.time() - 9 * 3600
     os.utime(tmp_path / 'old.json', (t, t))
     assert [x['id'] for x in rd(str(tmp_path), '*.json', 6)] == ['new'] and sorted(x['id'] for x in rd(str(tmp_path))) == ['new', 'old']
-    real = os.stat   # a file removed between the listing and its stat is skipped
+    real = open   # a file removed between the listing and its read is skipped
     gone = lambda p, *a, **k: (_ for _ in ()).throw(FileNotFoundError(p)) if str(p).endswith('old.json') else real(p, *a, **k)
     with pytest.MonkeyPatch.context() as mp:
-        mp.setattr(os, 'stat', gone)
+        mp.setattr('builtins.open', gone)
         assert [x['id'] for x in rd(str(tmp_path))] == ['new']
+
+
+def test_a_link_farm_gets_a_package_installed_later(tmp_path):
+    src, store, wt = tmp_path / 'src', tmp_path / 'store', tmp_path / 'wt'
+    for d in (src / 'pkgs' / 'own', store / 'lib', wt / 'pkgs' / 'own'):
+        d.mkdir(parents=True)
+    os_.dir_link(str(store / 'own'), str(src / 'pkgs' / 'own'))
+    farm = lambda: os_.set_node_modules(str(wt / 'node_modules'), str(store), str(src), str(wt))
+    assert farm() and not farm()
+    (store / 'late').mkdir()
+    assert farm() and (wt / 'node_modules' / 'late').is_dir() and not farm()
+    os_.remove_node_modules(str(wt / 'node_modules'))
+    assert not (wt / 'node_modules').exists() and (store / 'late').is_dir()
 
 
 def test_os_spend_prose_auth_mark(kit_env, tmp_path, monkeypatch, capsys):

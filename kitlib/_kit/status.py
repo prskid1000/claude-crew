@@ -2,7 +2,7 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L19-51 times · L54-170 workflows · L173-270 files · L273-411 transcripts · L414-516 cells
+Sections: L19-51 times · L54-170 workflows · L173-275 files · L278-416 transcripts · L419-521 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
@@ -181,12 +181,17 @@ def read_json_files(d, filter_='*.json', max_age_hours=0):
     now = {} if _JSON_MEMO is not None else None
     old = time.time() - max_age_hours * 3600 if max_age_hours else None
     out = []
-    for n in sorted(os.listdir(d), key=str.lower):
-        f = osp.join(d, n)
-        if not fnmatch.fnmatch(n.lower(), filter_.lower()) or not osp.isfile(f):
-            continue
+    try:
+        with os.scandir(d) as es:   # the listing holds each time and size on Windows: no call per file (the board: 2,500 rows)
+            names = sorted(es, key=lambda e: e.name.lower())
+    except OSError:   # removed since the check
+        return []
+    for e in names:
+        f = osp.join(d, e.name)
         try:
-            st = os.stat(f)
+            if not fnmatch.fnmatch(e.name.lower(), filter_.lower()) or not e.is_file():
+                continue
+            st = e.stat()
         except OSError:   # removed since the listing (a gate ticket, a board row)
             continue
         if old is not None and st.st_mtime <= old:

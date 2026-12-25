@@ -6,10 +6,12 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env drop -File <f> -Lines <a-b> -Agent <id> [-Seen <stamp>]: comment lines of an env file in your own worktree: shown masked, then deleted
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L14-62 names · L65-164 values · L167-372 view · L375-635 verbs"""
+Sections: L16-64 names · L67-165 values · L168-373 view · L376-636 verbs"""
 import json
 import os
 import re
+
+from .fmt import AWS_ID
 
 # ---- names: the holders by name, the names whose text decides, the forms anyone reads
 MASK = '<masked>'
@@ -73,7 +75,6 @@ REFERENCE = re.compile(r'^[$%<{(\[]|^(?:secret|env):')   # what follows an inlin
 NAMES = re.compile(r'^(?=[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|PWD))[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$')   # the name of a variable, not its value
 INLINE = re.compile(r'''(?i)(?:pass(?:word|wd)?|pwd|token|secret|api[-_]?key)["']?\s*[=:]\s*["']?([^\s"',;&)]{4,})|authorization["']?\s*[:=]\s*["']?(?:basic|bearer)\s+([^\s"']{6,})|\s-p(?=\S*\d)(?=\S*[A-Za-z])([^\s"'-]\S{5,})|<(?:\w*(?:password|secret|token|apikey))>([^<\s]{3,})</''')
 USERINFO = re.compile(r'://[^/\s:@"\']*:([^@\s/"\']+)@')
-AWS_ID = r'(?:AKIA|ASIA)'   # how an AWS key id starts (lasting, temporary); the log mask and precheck SECRET use it too
 SHAPES = re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|sk-|sk_live_|rk_live_|pk_|' + AWS_ID + r'|AIza|NRAK-|ya29\.|eyJ[\w-]{8})[\w.-]{8,}')
 _WORDY = re.compile(r'[a-z]{0,20}|[A-Z]{0,20}|[A-Z]?[a-z]{2,20}(?:[A-Z][a-z]{2,20}){0,5}|\d{1,5}|v\d{1,3}')
 _PIECE = re.compile(rf'{_WORDY.pattern}|[A-Za-z][a-z]{{0,12}}\d{{1,2}}')

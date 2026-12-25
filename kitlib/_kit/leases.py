@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L23-26 time · L29-76 holders · L79-406 leases
+Sections: L22-25 time · L28-75 holders · L78-408 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -10,7 +10,6 @@ from . import paths
 from .clock import now as _now, parse as _dt
 from .jsonio import read_json, write_atomic
 from .locks import locked
-from .log import CALL, log_file, write_log
 from .os_ import memo
 from .proc import holder, pid_alive, pid_start
 from .status import read_json_files
@@ -81,6 +80,7 @@ def new_lease(agent, session='', owner_minutes=0, pid=0):
     """Construct standard lease payload {agent, session, at, holderPid, holderStart, ...}."""
     l = {'agent': agent, 'session': session, 'at': paths.kit_stamp(), **holder()}
     lease_back(agent)
+    from .log import CALL   # here: the hooks load this file, the log's mask rules cost them 15 ms
     rn = ((CALL.get('who') or {}).get('run')) or os.environ.get('KIT_RUN', '')
     if rn:
         l['run'] = rn
@@ -337,6 +337,7 @@ def lease_back(agent):
 def write_lease_log(event, kind, name, lease=None, reason=''):
     """one leases-stream line {kind, name, branch, agent, session, holder, run, since, seen, reason, by} (empty
     fields dropped); a 'reclaim*' release logs as reclaim; the file is halved past 1 MB."""
+    from .log import CALL, log_file, write_log
     lease = lease or {}
     reason = reason or os.environ.get('KIT_LEASE_REASON', '')
     if event == 'release' and reason.startswith('reclaim'):
@@ -374,6 +375,7 @@ def lease_reason(reason):
 
 def lease_last():
     """Look up newest release/reclaim log summary for '<kind>|<name>' (re-parsed only on log change)."""
+    from .log import log_file
     lf = log_file('leases')
     try:
         st = os.stat(lf)
