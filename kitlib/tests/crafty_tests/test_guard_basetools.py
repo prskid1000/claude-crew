@@ -260,14 +260,14 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     assert 'base-tool timeout' in run(f'python -X utf8 {kit}/kitlib/bossy/kitbag.py lint', 'default', timeout=600000)
 
 
-def test_a_workflow_step_gets_a_too_long_timeout_lowered(tmp_path, monkeypatch):   # 121 of 692 logged refusals were still refused, all in steps (2026-12-25)
+def test_a_workflow_step_gets_a_too_long_timeout_lowered(tmp_path, monkeypatch):   # 116 of 692 logged refusals were still refused, all in steps (2026-12-25)
     from crafty.lib import guard_basetools as gb
     monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)
     run = lambda c, mode='bypassPermissions', **ti: gb.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'tool_input': ti, 'cwd': tmp_path.as_posix(), 'permission_mode': mode}})
     for c in ('make x', 'timeout 580 make x', "git commit -m 'x y'; python x.py"):   # only the Bash timeout: a lowered shell timeout would stop the command
         got = run(c, timeout=600000)
         assert got['set'] == {'timeout': 120000} and 'run_in_background' in got['why'] and 'Read its output file' in got['why'], c
-    assert 'timeout 580 make x' in (run('timeout 580 make x', timeout=600000)['rewrite'] or 'timeout 580 make x')
+    assert run('timeout 580 make x', timeout=600000)['rewrite'] is None   # the shell timeout stays as typed
     assert not run('timeout 500 make x', timeout=60000)   # never raised
 
 
@@ -275,7 +275,8 @@ def test_a_step_that_cannot_resume_keeps_the_timeout_refusal(tmp_path, monkeypat
     from crafty.lib import guard_basetools as gb
     hook = {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'permission_mode': 'bypassPermissions', 'tool_input': {'timeout': 600000}}
     run = lambda c: gb.check_base_tools({'raw': c, 'rw': '', 'hook': hook})
-    held = ('npm run deploy:st', 'bash -c "make deploy"', 'python $K/bossy.py land finish', 'alembic upgrade head', 'python manage.py migrate', 'pg_restore -d x a.dump', 'helm upgrade a b', 'mysql x < a.sql')
+    held = ('npm run deploy:st', 'bash -c "make deploy"', 'python $K/bossy.py land finish', 'alembic upgrade head', 'python manage.py migrate', 'pg_restore -d x a.dump', 'helm upgrade a b', 'mysql x < a.sql',
+            'python land_finish.py', 'bash kit_landing.sh', 'mvn release:perform', 'npx prisma db push', 'dotnet ef database update', 'rake db:schema:load', 'pulumi up')
     monkeypatch.setattr(gb, 'in_workflow', lambda hook: True)
     for c in held:   # its background run ends with the step
         assert 'run_in_background' in run(c) and '(base-tool timeout)' in run(c), c

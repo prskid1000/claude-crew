@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-477 base tools · L480-800 small reads · L803-1267 check"""
+Sections: L17-55 edits · L58-478 base tools · L481-801 small reads · L804-1268 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -115,7 +115,8 @@ _LONG_RX = (rf'(?i)(?P<kit>{_KIT_LONG})|\bgradlew?(?:\.bat)?\s+(?!help\b)(?:[^;&
             r'|\bmvnw?(?:\.cmd)?\s+(?:[^;&|\n]*\s)?(?:package|install|verify|test)\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?build\b|\bng\s+build\b')
 
 
-_NO_RESUME = r'(?i)deploy|\bland\b|migrat|restore|rollback|rollout|backfill|publish|liquibase|flyway|alembic|terraform|\bhelm\b|kubectl|\b(?:mysql|mariadb|psql)\b'   # cut off half done: a workflow step's background run ends with the step
+_NO_RESUME = (r'(?i)deploy|(?<![a-z])land(?:ing)?(?![a-z])|migrat|restore|rollback|rollout|backfill|publish|release|liquibase|flyway|alembic|terraform|pulumi|ansible|(?<![a-z])helm(?![a-z])|kubectl'
+              r'|\bprisma\s+db\b|\bef\s+database\b|\bdb:|\b(?:mysql|mariadb|psql|sqlcmd|mongosh)\b')   # cut off half done: a workflow step's background run ends with the step
 FG_WAIT_SEC = 600   # the timeout a kit wait asks for; Claude Code (seen from 2.1.352) moves a subagent's command to the background after 180 s at the latest
 
 
