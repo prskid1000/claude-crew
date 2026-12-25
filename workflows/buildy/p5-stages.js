@@ -71,6 +71,7 @@ const results = await pipeline(
     if (!answered.length) continue
     if (!(await gate('Decide'))) { cur = halt(cur); break }
     cur = await goOn(cur, `The coordinator fixed the local env:\n${answered.map((f) => `- item ${f.item} (${f.envFixId}): ${f.ans}`).join('\n')}\nContinue those items (local test loop, MR, testing doc).`, 'envfix-resume', 'After ENV-FIX')
+    if (V2 && cur.budgetStopped) break
     continue
    }
    if (V2) {   // one wait for all open answers; every answer there is goes to one devy
@@ -106,7 +107,8 @@ const results = await pipeline(
    for (const d of news) decisions.push({ agent: a.id, ...d })
    for (const f of envs) { envFixes.push({ agent: a.id, ...f }); PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId }) }
    park([...waiting, ...news], 'the Decide stage ended first')
-   cur = defer(cur, envs.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: the Decide stage ended first (the coordinator decides)` })))
+   cur = { ...defer(cur, [...envs.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: the Decide stage ended first (the coordinator decides)` })),
+    ...ls(cur.debate).map((q) => ({ id: q.item, reason: `open question, the Decide stage ended first: ${q.question}` }))]), debate: [] }
   }
   return { ...cur, needsDecision: [], needsEnvFix: [] }
   }, V2)
