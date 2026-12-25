@@ -443,6 +443,7 @@ def test_sweep_calls_process_scanner_once(kit_env, monkeypatch):
 
 
 def test_a_hook_that_does_not_load_is_named_and_the_others_run(tmp_path, monkeypatch, capsys):   # hooks.run: a sweep check never vanishes silently
+    import types
     from bossy.lib import hooks
     (tmp_path / 'half_written.py').write_text('def f(:\n', encoding='utf-8')
     monkeypatch.syspath_prepend(str(tmp_path))
@@ -450,6 +451,10 @@ def test_a_hook_that_does_not_load_is_named_and_the_others_run(tmp_path, monkeyp
     assert hooks.run('x') == [os.getcwd()]
     err = capsys.readouterr().err
     assert all(f'hook {t}: ' in err for t in ('no_such_module:f', 'half_written:f', 'json:no_such_name'))
+    got = []
+    monkeypatch.setitem(hooks.HOOKS, 'x', ['no_such_module:f', 'builtins:divmod', 'os:getcwd'])   # not loaded, raises, runs
+    assert hooks.run('x', sweep=types.SimpleNamespace(phase=lambda t: None, flag=lambda *a: got.append(a))) == [os.getcwd()]
+    assert [(a[0], a[1].split()[2]) for a in got] == [('WATCH', 'no_such_module:f'), ('WATCH', 'builtins:divmod')]
 
 
 def _family():

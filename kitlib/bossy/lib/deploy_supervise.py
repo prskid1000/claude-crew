@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-610 supervise"""
+Sections: L16-622 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -354,7 +354,8 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
             cov = [canon_mr(str(m)) for m in _ls(d.get('mrs')) + (_ls(snap.get('mrs')) if mine else (mrs if not _ls(d.get('mrs')) else []))]
             new = [m for m in mrs if canon_mr(str(m)) not in cov]
             if known and ((not mine and not _ls(d.get('mrs'))) or (fold and new)):
-                cache.setdefault('held', {})[t] = {'id': str(d.get('id')), 'mrs': _uniq(cov + [canon_mr(str(m)) for m in new])}
+                cache['held'] = cache.get('held') or {}   # a plan that found no hold stores None
+                cache['held'][t] = {'id': str(d.get('id')), 'mrs': _uniq(cov + [canon_mr(str(m)) for m in new])}
                 dirty = True
             hold[t] = {'target': t, 'state': 'ask' if new else 'held', 'sid': sid, 'new': new, 'text': f'{t} held by {by}: {sid}'}
     if dirty and cache_file:
@@ -400,7 +401,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
     within = sw.within if sw else (lambda n: True)
     bounded = sw.bounded if sw else (lambda skill, a: util.kit_cmd(skill, a).out.splitlines())
     stamp = lambda: paths.kit_stamp('stored', now)
-    res, holds, qa_by_task = [], None, None
+    res, holds, qa_by_task, ask = [], None, None, []
 
     def flag(level, what, action):
         res.append({'level': level, 'what': what, 'action': action})
@@ -436,29 +437,40 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             if covered:
                 jsonio.set_task_fields(o['task'], {'qaCovered': covered})
                 continue
-            rns = sorted(set(_c(str(m)).split('!', 1)[0] for m in _ls(o.get('mrs')) if m))
-            hs = deploy_heads(rns)
+            ask.append(o)
+        repos_of = lambda o: sorted(set(_c(str(m)).split('!', 1)[0] for m in _ls(o.get('mrs')) if m))
+        hs, wait = deploy_heads([r for o in ask for r in repos_of(o)]), []   # every repo side by side
+        for o in ask:
+            rns = repos_of(o)
             hk = f"{','.join(sorted(_ls(o.get('mrs'))))}|{'|'.join(f'{r}={hs[r]}' for r in rns)}" if rns and all(hs.get(r) for r in rns) else None
             if hk and o.get('liveSettled') and o.get('liveHeads') == hk:
                 jsonio.set_task_fields(o['task'], {'liveCheckedAt': stamp()})
-                continue
+            elif _ls(o.get('mrs')):
+                wait.append((o, hk))
+        got = []
+        if wait:   # one job a round: it starts for the task asked longest ago; its answer comes next round, for the tasks whose MRs it names
+            o, hk = min(wait, key=lambda x: str(x[0].get('liveAskedAt') or ''))
             raw = bounded('pokey', ['deployed', '-Mrs', ','.join(_ls(o.get('mrs'))), '-Json'])
-            txt = '\n'.join(raw).strip()
-            if not re.match(r'^[\[{]', txt):
-                for w in [l for l in raw if l.startswith('WATCH ')]:
-                    flag('WATCH', f"deployed check {o.get('task')}: {w[6:]}", 'Supervise checks it again next round.')
-                continue
+            for w in [l for l in raw if l.startswith('WATCH ')]:
+                flag('WATCH', f'deployed check: {w[6:]}', 'Supervise checks it again next round.')
             try:
-                rows = json.loads(txt)
+                got = json.loads('\n'.join(raw))
             except ValueError:
+                pass
+            got = [r for r in (got if isinstance(got, list) else [got]) if r.get('mr')]
+            if raw or not any((x or {}).get('liveAskedAt') for x in jsonio.read_tracking()['tasks'].values()):   # no line: the last job still runs, nothing started for this task (the very first job: started, no line yet)
+                jsonio.set_task_fields(o['task'], {'liveAskedAt': stamp(), 'livePending': hk if raw else None})   # no line: maybe an older job's answer comes, it settles nothing
+        for o, _ in wait:
+            mine = {_c(str(m)) for m in _ls(o.get('mrs'))}
+            rows = [r for r in got if _c(str(r['mr'])) in mine]
+            if {_c(str(r['mr'])) for r in rows} != mine:
                 continue
-            rows = rows if isinstance(rows, list) else [rows]
             lca = stamp()
             live = [t for t in _uniq([r.get('target') for r in rows if r.get('target')])
                     if not [r for r in rows if r.get('target') == t and r.get('state') not in ('DEPLOYED', 'N/A')]
                     and [r for r in rows if r.get('target') == t and r.get('state') == 'DEPLOYED'] and len(_ls(o.get('mrs'))) == len([r for r in rows if r.get('target') == t])]
             new = [t for t in live if t not in _ls(o.get('liveOn'))]
-            fields = {'liveCheckedAt': lca, 'liveHeads': o.get('livePending'), 'liveSettled': bool(o.get('livePending') and deploy_rows_settled(rows)), 'livePending': hk}
+            fields = {'liveCheckedAt': lca, 'liveHeads': o.get('livePending'), 'liveSettled': bool(o.get('livePending') and deploy_rows_settled(rows))}
             if new:
                 fields['liveOn'] = _uniq(_ls(o.get('liveOn')) + new)
             jsonio.set_task_fields(o['task'], fields)

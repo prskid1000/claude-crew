@@ -361,7 +361,7 @@ def test_a_newer_no_beats_the_standing_auto_word(words, capsys, monkeypatch):
         code = w.check(a[a.index('-Id') + 1] if '-Id' in a else '', item=a[a.index('-Item') + 1])
         return NS(out=capsys.readouterr().out, code=code)
     monkeypatch.setattr(dm.util, 'kit_cmd', child)
-    held = lambda: (deploy_holds({'ready': ['svc-test (1 MR(s))'], 'mrsOf': {'svc-test': ['svc!1']}}).get('svc-test') or {}).get('state')   # noqa: E731
+    held = lambda: (deploy_holds({'ready': ['svc-test (1 MR(s))'], 'mrsOf': {'svc-test': ['svc!1']}, 'held': None}).get('svc-test') or {}).get('state')   # noqa: E731
     auto = lambda word='': [w.check(word, item='svc-test'), bool(dm.deploy_word('svc-test', word)[1]), held()]   # noqa: E731
     say = lambda q, a: w.decide('record', gate='deploy', item='svc-test', question=q, answer=a, source='chat', by='owner', no_publish=True)   # noqa: E731
     assert auto() == [0, False, None]   # the rule alone deploys

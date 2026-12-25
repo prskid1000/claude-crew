@@ -1,11 +1,11 @@
 """Hook points: a verb calls run(point, **kw); each target 'module:function' adds its lines or flags.
 The targets are listed here (no discovery by name), so a verb imports only
 the modules of its own hook point. Append-only table: each porter adds its own targets to a point (never reorders others').
-A broken hook never takes the verb down: its error goes to stderr as 'hook <target>: <error>' (as a broken adapter did).
+A broken hook never takes the verb down: its error goes to stderr as 'hook <target>: <error>', in a sweep to a WATCH too.
 Usage: from bossy.lib import hooks; for x in hooks.run('supervise_flags', auto_fix=True, pending=pd): ...
 Exit codes: none (library).
-Sections: L10-94 table · L97-139 run"""
-import contextlib, importlib, sys
+Sections: L10-94 table · L97-145 run"""
+import contextlib, functools, importlib, sys
 
 # ---- table: point (ps1 prefix) -> targets in call order (ps1: Get-Command order = function name order)
 HOOKS = {
@@ -100,15 +100,19 @@ def _broken(t, e):
         print(f'hook {t}: {type(e).__name__}: {e}', file=sys.stderr)
 
 
+def _raise(e):
+    raise e
+
+
 def targets(point):
-    """The callables of a point; one that does not load is named on stderr, the others still run."""
+    """The callables of a point; one that does not load raises its error when run calls it, the others still run."""
     out = []
     for t in HOOKS.get(point, []):
         mod, _, name = t.partition(':')
         try:
             out.append((t, getattr(importlib.import_module(mod), name)))
         except Exception as e:   # noqa: BLE001 (a syntax error in one module too)
-            _broken(t, e)
+            out.append((t, functools.partial(_raise, e)))
     return out
 
 
@@ -126,6 +130,8 @@ def run(point, sweep=None, **kw):
             r = fn(**a)
         except Exception as e:   # a broken hook must not take every verb down
             _broken(t, e)
+            if sweep is not None:   # 12-26: the deploy check died every sweep, its flags just stayed away
+                sweep.flag('WATCH', f'sweep check {t} failed, its flags are missing: {type(e).__name__}: {e}', 'kitty kind fix.')
             continue
         if r is None:
             continue

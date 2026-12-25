@@ -328,6 +328,40 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     assert [b['mr'] for b in p['mrs']] == ['w!5'] and o.err.count('deploy plan: w!13 merged into f/x, not on main: no deploy ask') == 1
 
 
+def test_a_deployed_answer_counts_for_the_task_it_names(kit_env, monkeypatch):
+    """12-26: the job of one round was read as the next round's first task's answer: a task was live on what another one had shipped."""
+    from types import SimpleNamespace
+    from _kit import clock, jsonio
+    from bossy.lib import deploy_supervise as ds
+    jsonio.update_tracking(lambda t: t['tasks'].update({i: {'task': i, 'mrs': [m], 'done': True, 'doneAt': clock.stamp()} for i, m in (('T1', 'w!1'), ('T2', 'w!2'), ('T3', 'v!3'))}))
+    asked, last, heads = [], [''], []
+    monkeypatch.setattr(ds, 'deploy_heads', lambda names: heads.append(sorted(set(names))) or {'w': 'h1', 'v': 'h2'})
+    monkeypatch.setattr(ds.tracker, 'get_task', lambda i, fresh=False: {'status': 'promoted'})
+
+    def bounded(skill, a):   # detached: the last round's answer comes back, this round's job starts
+        if skill != 'pokey':
+            return []
+        was, last[0] = last[0], json.dumps([{'mr': a[2], 'target': 'stage', 'state': 'DEPLOYED' if a[2] == 'w!1' else 'NOT-DEPLOYED', 'detail': 'lacks it'}])
+        asked.append(a[2])
+        return was.splitlines()
+    sw = SimpleNamespace(within=lambda n: n == 'deploy checks', bounded=bounded)
+    for n in (0, 1, 2, 3, 86400, 86401):   # a day later every task is due again
+        if n == 86400:   # the first ask had no line: an older job may have given its answer
+            assert jsonio.read_tracking()['tasks']['T1']['liveOn'] == ['stage'] and not jsonio.read_tracking()['tasks']['T1']['liveSettled']
+        monkeypatch.setenv('KIT_NOW', (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(seconds=n)).isoformat())
+        ds.supervise_flags_deploys(auto_fix=True, sw=sw)
+    t = jsonio.read_tracking()['tasks']
+    assert asked[:3] == ['w!1', 'w!2', 'v!3'] and heads[0] == ['v', 'w']
+    assert t['T1']['liveOn'] == ['stage'] and t['T1']['liveSettled'] and t['T1']['liveHeads'] == 'w!1|w=h1'
+    assert all(t[i].get('liveCheckedAt') and not t[i].get('liveOn') and not t[i]['liveSettled'] for i in ('T2', 'T3'))
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T4': {'task': 'T4', 'mrs': ['w!1'], 'done': True, 'doneAt': clock.stamp()}}))   # never asked, shares T1's MR
+    was = {i: (x.get('liveAskedAt'), x.get('livePending')) for i, x in jsonio.read_tracking()['tasks'].items()}
+    monkeypatch.setattr(ds, 'deploy_heads', lambda names: {'w': 'h8', 'v': 'h9'})
+    monkeypatch.setenv('KIT_NOW', (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=2)).isoformat())
+    ds.supervise_flags_deploys(auto_fix=True, sw=SimpleNamespace(within=sw.within, bounded=lambda skill, a: []))   # the job still runs: nothing was asked
+    assert {i: (x.get('liveAskedAt'), x.get('livePending')) for i, x in jsonio.read_tracking()['tasks'].items()} == was
+
+
 def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, monkeypatch):
     """READY auto-word targets lagging past deploy.autoDueMinutes: ACT; an ask target never; production only under its own key; a hold or a person-deployed row: none."""
     import json

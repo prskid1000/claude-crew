@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-160 context · L163-291 workflows · L294-411 board · L414-525 status · L528-690 tracker ·
-  L693-837 QA · L840-878 decisions · L881-934 retro · L937-978 anomalies · L981-1152 sweep · L1155-1192 server ·
-  L1195-1411 heartbeat
+  L693-837 QA · L840-878 decisions · L881-934 retro · L937-978 anomalies · L981-1153 sweep · L1156-1193 server ·
+  L1196-1412 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
@@ -1080,7 +1080,8 @@ def sweep(auto_fix=False, write=True, budget=None):
 def _beat(sw, auto_fix):
     """The beat's prefetch and due sections."""
     os.environ['KIT_API_WHO'] = 'prefetch'
-    hooks.run('supervise_prefetch', sw=sw)   # slow children start now, their sections read them
+    hooks.run('supervise_prefetch', sweep=sw, sw=sw)   # slow children start now, their sections read them
+    sw.phase('')
     if sw.within('budget usage'):
         _run(sw, 'budget usage', lambda s: s.bounded('bossy', ['budget', '-Usage']))
     if auto_fix and sw.within('param learn'):

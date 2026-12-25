@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-141 helpers · L144-274 work · L277-296 slot · L299-373 records · L376-446 flags · L449-481 status agents ·
-  L484-519 verb"""
+Sections: L30-141 helpers · L144-274 work · L277-296 slot · L299-380 records · L383-453 flags · L456-488 status agents ·
+  L491-526 verb"""
 import datetime, hashlib, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
@@ -329,7 +329,7 @@ def orphan_records(kit=None, dropped=None):
     kit = kit or paths.KIT_DIR
     base, out, recs = orphan_base(kit), [], list(util.read_json_files(paths.kit_path('orphans')))
     retired = {str(o.get('branch') or ''): str(o['retired'].get('head') or '') for o in recs if isinstance(o.get('retired'), dict)}
-    on_origin = {}   # repo -> _remote_heads of all its remote-only records
+    on_origin, refs = {}, {}   # repo -> _remote_heads of all its remote-only records; its local refs in one listing (12-26: 260 rev-parse calls a sweep)
 
     def gone(repo, b):
         if repo not in on_origin:
@@ -341,8 +341,15 @@ def orphan_records(kit=None, dropped=None):
         if b == _train():   # the land train's own branch is never orphan work
             os.remove(f)
             continue
-        heads = [x for x in (f'refs/heads/{b}',) if _g1(repo, 'rev-parse', '-q', '--verify', x)]
-        remotes = [x for x in (f'refs/remotes/origin/{b}', f'refs/remotes/origin/wip/{b}') if _g1(repo, 'rev-parse', '-q', '--verify', x)]
+        if repo not in refs:
+            c, rows = _g(repo, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/remotes/origin')
+            refs[repo] = None if c and osp.isdir(repo) else dict(x.split(' ') for x in rows)
+        have = refs[repo]
+        if have is None:   # not listed now: no proof that a branch is gone
+            out.append({**o, 'file': f})
+            continue
+        heads = [x for x in (f'refs/heads/{b}',) if x in have]
+        remotes = [x for x in (f'refs/remotes/origin/{b}', f'refs/remotes/origin/wip/{b}') if x in have]
         left = (o.get('path') and osp.exists(str(o['path'])) and bool(_g(str(o['path']), 'status', '--porcelain')[1])) or _patch_key(o) not in ('', (o.get('retired') or {}).get('patch'))
         if dropped is not None and o.get('kind') == 'pool slot' and (td := task_done(b)):
             if not left and not any(_count(repo, x, '--not', '--remotes=origin') for x in heads):   # nothing only on disk: safe to drop
@@ -359,14 +366,14 @@ def orphan_records(kit=None, dropped=None):
         # a remote branch is open while it holds commits on neither the target nor another origin branch (a rescue copy of
         # work pushed elsewhere closes; its own rescue and checkpoint copy are one work, not elsewhere: stays open); a local
         # branch while its commits are on no origin branch (git --exclude under --remotes matches without the refs/remotes/ prefix)
-        on = [f'origin/{tgt}'] if _g1(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{tgt}') else []   # a deleted target fails the count for ever
+        on = [f'origin/{tgt}'] if f'refs/remotes/origin/{tgt}' in have else []   # a deleted target fails the count for ever
         open_ = (any(_count(repo, x, '--not', *on, f'--exclude=origin/{b}', f'--exclude=origin/wip/{b}', '--remotes=origin') for x in remotes)
                  or any(_count(repo, x, '--not', '--remotes=origin') for x in heads))
         if not left and not open_:
             if jsonio.read_json(f) == was:   # a rescue running now may have saved a newer one
                 os.remove(f)
             continue
-        if not left and b in retired and retired[b] == _tip(repo, b):   # '' = retired with the branch gone (only its wip copy left): stays retired
+        if not left and b in retired and retired[b] == (have.get(f'refs/heads/{b}') or have.get(f'refs/remotes/origin/{b}') or ''):   # '' = retired with the branch gone (only its wip copy left): stays retired
             continue
         o['file'] = f
         out.append(o)

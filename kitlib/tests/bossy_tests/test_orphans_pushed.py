@@ -1,7 +1,7 @@
 """orphans (bossy/lib/orphans.py): a clean worktree pushed under another name is no orphan and its old record closes; work only in
 its checkpoint copy origin/wip/<branch> is rescued to origin/<branch>, its record open (main 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area orphans-pushed. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, os, re
+import datetime, os
 import os.path as osp
 
 import pytest
@@ -112,6 +112,10 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, monkeypatch,
     assert orphans.orphan('done', name='kit/old', why='again', kit=str(kc)) == 1   # work on disk: refused, never hidden
     (ow / 'wip.txt').unlink()
     git(ow, 'commit', '-q', '--allow-empty', '-m', 'new work')
+    with monkeypatch.context() as mp:
+        g, asked = orphans._g, []
+        mp.setattr(orphans, '_g', lambda d, *a, **k: asked.append(a[0]) or ((128, []) if a[0] == 'for-each-ref' else g(d, *a, **k)))
+        assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude'] and 'rev-parse' not in asked   # refs not listed: kept
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # the tip moved: open again
     git(kc, 'commit', '-q', '--allow-empty', '-m', 'gone work')
     git(kc, 'push', '-q', 'origin', 'HEAD:refs/heads/wip/kit/gone')   # a branch deleted after its rescue: only origin/wip/<branch> is left
@@ -161,7 +165,8 @@ def test_a_slot_record_of_a_task_in_test_retires(kit_env, tmp_path, monkeypatch)
     for t in ('t1', 't2', 't3'):
         orphans.save({'name': f'slot-{t}', 'kind': 'pool slot', 'path': '', 'repo': str(tmp_path), 'branch': f'f/CU-{t}-x', 'files': [], 'idleMin': 40,
                       'done': 'wip: pushed', 'rescued': True, 'patch': '', 'relaunch': 'r'})
-    monkeypatch.setattr(orphans, '_g1', lambda d, *a: 'sha' if re.search(r'heads/f/CU-t[23]|origin/wip/f/CU-t1', a[-1]) else '')   # t2, t3: local branches
+    refs = ['refs/heads/f/CU-t2-x sha', 'refs/heads/f/CU-t3-x sha', 'refs/remotes/origin/wip/f/CU-t1-x sha']   # t2, t3: local branches
+    monkeypatch.setattr(orphans, '_g', lambda d, *a, **k: (0, refs) if a[0] == 'for-each-ref' else (1, []))
     monkeypatch.setattr(orphans, '_count', lambda d, *a: 1)   # their commits are on no origin ref
     assert len(orphans.orphan_records(str(tmp_path))) == 3   # health (no dropped list): reads only, no tracker call
     flags = orphans.supervise_flags_orphans(kit=str(tmp_path), board=[])
