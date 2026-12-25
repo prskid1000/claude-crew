@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-115 files · L118-199 watch · L202-356 processes · L359-424 spend · L427-580 links · L583-645 tools · L648-689 env ·
-  L692-759 flagged
+Sections: L20-115 files · L118-199 watch · L202-364 processes · L367-432 spend · L435-588 links · L591-653 tools · L656-697 env ·
+  L700-767 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, subprocess, sys, time   # base64, hashlib, shutil, uuid: where used, the hooks load this file
 import os.path as osp
@@ -276,6 +276,14 @@ def sys_procs(name='', no_command_line=False):
     if pm is not None:
         pm['all'] = rows
     return flt(rows)
+
+
+def proc_starts():
+    """{pid: (start (epoch s), name)} of every process; Windows by one system call (psutil opens each process: 3-4 s for 400)."""
+    if IS_WINDOWS and sys.maxsize > 2 ** 32:
+        return {pid: (r['start'] / 1e7 - 11644473600, r['name']) for pid, r in _nt_procs().items()}
+    import psutil
+    return {p.pid: (p.info['create_time'] or 0, p.info['name'] or '') for p in psutil.process_iter(['create_time', 'name'])}
 
 
 def private_rows():

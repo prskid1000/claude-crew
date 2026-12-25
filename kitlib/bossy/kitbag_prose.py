@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds
 Exit codes: 0 ok · 1 findings · 2 usage error.
-Sections: L8-131 prose · L133-330 code
+Sections: L8-131 prose · L133-331 code
 """
 
 # ---- prose: check a text against templates.md "Writing standards"
@@ -309,6 +309,7 @@ def cmd_prose(a):
         return 1 if found else 0
     if kind not in kinds or not files:
         miss = ('--kind missing' if not kind else f'--kind {kind!r} unknown') if kind not in kinds else 'file missing'
+        import difflib
         near = difflib.get_close_matches(kind, list(kinds), 1, 0.5) if kind and kind not in kinds else []
         print(f'kitbag prose: {miss}{f" (nearest: {near[0]})" if near else ""}; use --kind <{"|".join(kinds)}> <file | -> [--json]', file=sys.stderr)
         return 2

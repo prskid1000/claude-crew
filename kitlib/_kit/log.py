@@ -1,27 +1,39 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L29-248 named · L251-272 mask, redact · L275-407 log lines"""
+Sections: L12-38 patterns · L41-260 named · L263-284 mask, redact · L287-419 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
 from .paths import MAP, kit_path, kit_stamp, main_clone
 from .fmt import AWS_ID
 
+
+# ---- patterns: the mask rules, each compiled at its first use
+class _Rx:
+    """re.compile(*a) at its first use: the 35 patterns took 15 ms of every kit command, most of whose lines need none."""
+    def __init__(self, *a):
+        self.a = a
+
+    def __getattr__(self, n):   # kept on the object: the next call is direct
+        v = self.__dict__[n] = getattr(re.compile(*self.a), n)
+        return v
+
+
 LOG = MAP['log']
-_MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r), n) for p, r, *n in LOG['mask']]   # .NET -replace: case-insensitive; n: the words a text needs for it
-_MASKS.append((re.compile(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]', ['akia', 'asia']))   # the key alphabet only: ASIA-PACIFIC is a word
-_LATE = [(re.compile(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)(?:[^"'\\\r\n]|(?<==)"[^"\\\r\n]{0,4000}"(?=[;,\s'\\)&]|$))+""", re.I), r'\g<1>[redacted]', ['cookie'])]   # a cookie header, to its end; _LATE: after the names, whose words these rules hide
+_MASKS = [(_Rx(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r), n) for p, r, *n in LOG['mask']]   # .NET -replace: case-insensitive; n: the words a text needs for it
+_MASKS.append((_Rx(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]', ['akia', 'asia']))   # the key alphabet only: ASIA-PACIFIC is a word
+_LATE = [(_Rx(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)(?:[^"'\\\r\n]|(?<==)"[^"\\\r\n]{0,4000}"(?=[;,\s'\\)&]|$))+""", re.I), r'\g<1>[redacted]', ['cookie'])]   # a cookie header, to its end; _LATE: after the names, whose words these rules hide
 _FIELD, _TYPE = r'(?:passw(?:or)?d|pwd|(?<![a-z])(?:pass|pw)(?![a-z]))', r'(?:fill|type|press_?sequentially|send_?keys|set_?value|insert_?text)'
-_LATE.append((re.compile(rf"""(\b{_TYPE}\([^\n()]{{0,120}}?{_FIELD}[^\n(),]{{0,40}},\s{{0,8}}\\{{0,3}}["'`]|{_FIELD}[^\n()]{{0,40}}\){{1,2}}(?:\.(?:first|last|nth)\(\d{{0,3}}\))?\.{_TYPE}\(\s{{0,8}}\\{{0,3}}["'`]|"""
+_LATE.append((_Rx(rf"""(\b{_TYPE}\([^\n()]{{0,120}}?{_FIELD}[^\n(),]{{0,40}},\s{{0,8}}\\{{0,3}}["'`]|{_FIELD}[^\n()]{{0,40}}\){{1,2}}(?:\.(?:first|last|nth)\(\d{{0,3}}\))?\.{_TYPE}\(\s{{0,8}}\\{{0,3}}["'`]|"""
                     r"""\b(?:log_?in|sign_?in|authenticate)\([^\n()]{0,80}?["'`]\s{0,8},\s{0,8}\\{0,3}["'`](?![/.#])(?=[^"'`\\\s]{0,60}[\d!@#$%^&*]))[^"'`\\\n]+""", re.I), r'\g<1>[redacted]', ['pass', 'pw', 'login', 'log_in', 'signin', 'sign_in', 'authenticate']))   # fill('#password', 'X'), login('bob', 'X')
 _GAP = r"""(?>(?:\\{1,4}n|["',\\`]|//|(?>[ \t]+)|(?<=[,\\`])\r?\n){1,12})"""   # between two words of a call: blanks, quotes, a list's comma, a continued line
-_LATE.append((re.compile(rf"""((?:(?<![\w.])env{_GAP}set\b(?={_GAP}--?[a-z]|(?:[^;|&\n]|(?<=[,\\`])\n|(?<=[,\\`]\r)\n){{0,600}}?\s[\\"']{{0,4}}--?(?:file|key|val?(?:ue?)?|from(?:store|file))\b)|\bcrafty(?:\.py)?{_GAP}env\b(?={_GAP}(?:-|set\b))(?!{_GAP}(?:show|set)\b))"""
+_LATE.append((_Rx(rf"""((?:(?<![\w.])env{_GAP}set\b(?={_GAP}--?[a-z]|(?:[^;|&\n]|(?<=[,\\`])\n|(?<=[,\\`]\r)\n){{0,600}}?\s[\\"']{{0,4}}--?(?:file|key|val?(?:ue?)?|from(?:store|file))\b)|\bcrafty(?:\.py)?{_GAP}env\b(?={_GAP}(?:-|set\b))(?!{_GAP}(?:show|set)\b))"""
                           r"""(?=(?:[^;|&\n]|\n(?=\s*-)|(?<=[,\\`])\n|(?<=[,\\`]\r)\n){0,600}?(?<![\w-])--?(?:do|f(?:i(?:le?)?)?|from\w*|k(?:ey?)?|v(?:a\w*|l\w*)?)(?![\w-]))"""
                           r"""(?>(?:\s+-(?:f(?:i(?:le?)?)?|k(?:ey?)?|from(?:[sf]\w*)?)(?:[ \t]+|:)(?:"(?:[a-z]:)?[^"\\:=]*"|'(?:[a-z]:)?[^':=]*'|(?:[a-z]:)?[\w./@~%<>\\][\w./@~%<>\\-]*)(?=[\s"'\\;|&)]|$))*))"""
                           r"""(?![^\S\n]*(?:$|(?!&[\w./\\])[;|&)](?![;|&)]*\s*-)|\n(?!\s*-))|\\{0,3}["']\s*(?:$|[;|&)}\]\n]|,\s*\\{0,3}["']\w+\\{0,3}["']\s*:))(\s+(?:--?val(?:ue)?[\s:=]+)?)?.+""", re.I | re.S),
                r'\g<1>\g<2>[redacted]', ['env']))   # crafty.py env set: only -File X, -Key X, -From... X stay; from any other word on all is hidden, however it is quoted
-_LATE.append((re.compile(r"""((?:\b|(?<=\\[nrt])|(?<=\\u[0-9a-f]{4})|(?<=\[\dm)|(?<=\[\d\dm))curl\b(?:[^\n|;&]|&(?!&)|[;|](?=\s?(?:charset=|q=|type=|boundary=|filename=|%\{))|(?<=[\\`^])\n|(?<=[\\`^]\r)\n){0,400}?\s-[a-z]{1,6}u[ \t]{0,3}(?!\d{1,5}:\d{1,5}(?!\S))(?:(\\{0,3}["'])[^\s:"']{0,80}|(?:[^\s:"'\\]|\\(?!["'])){0,80}):(?!//))(?(2)[^\n]+?(?=(?<!\\)\2|\n|$)|(?:(\\{0,3}["'])[^\n]+?(?=(?<!\\)\3|\n|$)|(?:[^\s"'|;&<>)\\]|\\[ &|;<>()]|\\(?!["'])|\\?["'](?=\w))+))""", re.I), r'\g<1>[redacted]', ['curl']))   # last: it could hide the env of env set
+_LATE.append((_Rx(r"""((?:\b|(?<=\\[nrt])|(?<=\\u[0-9a-f]{4})|(?<=\[\dm)|(?<=\[\d\dm))curl\b(?:[^\n|;&]|&(?!&)|[;|](?=\s?(?:charset=|q=|type=|boundary=|filename=|%\{))|(?<=[\\`^])\n|(?<=[\\`^]\r)\n){0,400}?\s-[a-z]{1,6}u[ \t]{0,3}(?!\d{1,5}:\d{1,5}(?!\S))(?:(\\{0,3}["'])[^\s:"']{0,80}|(?:[^\s:"'\\]|\\(?!["'])){0,80}):(?!//))(?(2)[^\n]+?(?=(?<!\\)\2|\n|$)|(?:(\\{0,3}["'])[^\n]+?(?=(?<!\\)\3|\n|$)|(?:[^\s"'|;&<>)\\]|\\[ &|;<>()]|\\(?!["'])|\\?["'](?=\w))+))""", re.I), r'\g<1>[redacted]', ['curl']))   # last: it could hide the env of env set
 CALL = {'script': '', 'verb': '', 'who': None}   # the running verb (cli.run_verb sets it): every line carries script + verb
 ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log since: every row (datetime.min overflows west of UTC)
 
@@ -29,39 +41,39 @@ ALL = datetime.datetime(2000, 1, 1, tzinfo=datetime.timezone.utc)   # read_log s
 # ---- named: a value after a secret name, whatever stands before or after the word in the name
 NAMES = r'passw(?:or)?d?|passphrase|pwd|secret|token|credential|(?:api|access|private)[-_ ]?key'
 _HINTS = ('passw', 'passph', 'pwd', 'secret', 'token', 'credential', 'key', 'auth')   # a text without one has no name
-_NAME = re.compile(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=(?![=~>]))[ \t]{{0,8}})|[ \t]{{1,40}})""", re.I)
-_LEAD = re.compile(r'[\w-]*')   # on the text before the name, reversed
-_OPTION = re.compile(r'--?(?:[a-z][a-z-]*|[A-Z][a-z]+)?(?=[\s=]|$)')
-_SCHEME = re.compile(r'(?:(?:bearer|basic|digest|token|negotiate|apikey)[ \t]+(?=[^\s-]))?', re.I)
-_VALUE = re.compile(r"""(?:"(?:[^"\\]|\\.){0,4000}"|'[^']{0,4000}')+|(\\{1,3}["']).{0,4000}?\1|"""
+_NAME = _Rx(rf"""({NAMES}|auth)([\w-]{{0,40}})(?:(\\{{0,3}}["']?\]?[ \t]{{0,8}}(?::(?!:)|=(?![=~>]))[ \t]{{0,8}})|[ \t]{{1,40}})""", re.I)
+_LEAD = _Rx(r'[\w-]*')   # on the text before the name, reversed
+_OPTION = _Rx(r'--?(?:[a-z][a-z-]*|[A-Z][a-z]+)?(?=[\s=]|$)')
+_SCHEME = _Rx(r'(?:(?:bearer|basic|digest|token|negotiate|apikey)[ \t]+(?=[^\s-]))?', re.I)
+_VALUE = _Rx(r"""(?:"(?:[^"\\]|\\.){0,4000}"|'[^']{0,4000}')+|(\\{1,3}["']).{0,4000}?\1|"""
                     r"""(?:[^\s"'\\&;,|]|\\(?!["'])|["'](?=\w)|[,|](?![\s,|"']|[\w.-]{1,40}["']?[=:]|$))+""", re.S)
 _ABOUT = set('count usage used limit max min budget cap total size len length type kind mode method name names url uri endpoint host file files path paths '
              'dir folder store field fields param params rx regex pattern policy rule rules check checks status expiry expires at ttl ref stdin env var '
              'source provider scope scopes user error enabled required cost price rate table mask manager service mismatch sha findings scan'.split())   # such a name tells about a secret
-_COUNTED = re.compile(r'(?:^|[-_])(?:max|min|input|output|in|out|total|cached?|read|write|creation|num|n|prompt|completion|per|avg|used|context)[-_]?$', re.I)
-_NUMBER = re.compile(r'\W*\d[\d.,_]*(?:[kmb%]|tok\w*)?(?:[/+x>.-]+\d[\d.,_]*[kmb%]?)*\W*', re.I)
-_NOTHING = re.compile(r'(?:true|false|none|null|nil|undefined)?[.,)\]}]*', re.I)
-_STATE = re.compile(_NOTHING.pattern + r'|(?:ok|pass(?:ed)?|fail(?:ed|s)?|skip(?:ped)?|error|missing|yes|no|on|off|required|optional|done|checked|valid|invalid|'
+_COUNTED = _Rx(r'(?:^|[-_])(?:max|min|input|output|in|out|total|cached?|read|write|creation|num|n|prompt|completion|per|avg|used|context)[-_]?$', re.I)
+_NUMBER = _Rx(r'\W*\d[\d.,_]*(?:[kmb%]|tok\w*)?(?:[/+x>.-]+\d[\d.,_]*[kmb%]?)*\W*', re.I)
+_NOTHING = _Rx(r'(?:true|false|none|null|nil|undefined)?[.,)\]}]*', re.I)
+_STATE = _Rx(_NOTHING.pattern + r'|(?:ok|pass(?:ed)?|fail(?:ed|s)?|skip(?:ped)?|error|missing|yes|no|on|off|required|optional|done|checked|valid|invalid|'
                     r'expired|absent|present|needed|empty|hidden|masked|string|str|number|int|boolean|bool|include|omit|inherit|same-origin)[.,)\]}]*', re.I)
-_PATH = re.compile(r'(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]).*|/[a-z][a-z0-9_.-]*(?:/[a-z0-9_.-]+)+', re.S)
-_KINDS = re.compile(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|login|plain|ntlm|saml|oidc|sspi|cli|gh|\d{3}', re.I)
-_SWITCH = re.compile(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
-_SHORT = re.compile(r'(?<=\s)(?:-p(?!(?:ort|rotocol|rint|arallel)(?:[^\w-]|$))[ \t]*|(-u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
-_SPACED = re.compile(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
-_URL = re.compile(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
-_LOGIN = re.compile(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
+_PATH = _Rx(r'(?:[A-Za-z]:[\\/]|\.{1,2}[\\/]|~[\\/]).*|/[a-z][a-z0-9_.-]*(?:/[a-z0-9_.-]+)+', re.S)
+_KINDS = _Rx(r'basic|bearer|digest|oauth\d?|jwt|ldap|key|password|token|login|plain|ntlm|saml|oidc|sspi|cli|gh|\d{3}', re.I)
+_SWITCH = _Rx(r'--?(?:no|with|without|show|use|skip|has|is|need|check|reset|test|list|get|print|require)-', re.I)
+_SHORT = _Rx(r'(?<=\s)(?:-p(?!(?:ort|rotocol|rint|arallel)(?:[^\w-]|$))[ \t]*|(-u[ \t]*|--?user[ \t=]+)(["\']?)([\w.@$\\\[][^\s:"\']*)(["\']?):)(?=[^\s<>|&;)])')
+_SPACED = _Rx(r'\b(?:mongo|sshpass|(?:docker|podman)\s+login)', re.I)   # -p X with a space is a password
+_URL = _Rx(r'(?:https?|wss?|s?ftps?|rediss?|postgres(?:ql)?|mysql|mariadb|mongodb|amqps?|mqtts?|nats|ldaps?|ssh|git|file|tcp|unix|s3)', re.I)
+_LOGIN = _Rx(r'\b(?:mysql|mariadb|mongo|sshpass|(?:docker|podman)\s+login)', re.I)
 
-_PLAIN = re.compile(rf"""({NAMES}|pass|pw)(\\{{0,3}}["']?[ \t]{{1,40}}=\[redacted\][ \t]{{1,8}}|(?:\\{{0,3}}["']|`|\*\*)?\]?[ \t]{{0,40}}(?:=>|[:=](?![=:>]))(?:\*\*)?[ \t]{{0,8}}|\\{{0,3}}["'][ \t]{{0,4}},(?:\r?\n|\\{{1,3}}n)?[ \t]{{0,40}}(?=\\{{0,3}}["'])|(?:`|\*\*)?[ \t]{{1,8}}(?:is:?[ \t]{{1,8}})?)(\\{{0,3}}["'`])?(?=[^\s"'`])""", re.I)   # pw: X, --pass X, password => X, password is X, ["--password","X"]; a rule before it hides the > of =>
+_PLAIN = _Rx(rf"""({NAMES}|pass|pw)(\\{{0,3}}["']?[ \t]{{1,40}}=\[redacted\][ \t]{{1,8}}|(?:\\{{0,3}}["']|`|\*\*)?\]?[ \t]{{0,40}}(?:=>|[:=](?![=:>]))(?:\*\*)?[ \t]{{0,8}}|\\{{0,3}}["'][ \t]{{0,4}},(?:\r?\n|\\{{1,3}}n)?[ \t]{{0,40}}(?=\\{{0,3}}["'])|(?:`|\*\*)?[ \t]{{1,8}}(?:is:?[ \t]{{1,8}})?)(\\{{0,3}}["'`])?(?=[^\s"'`])""", re.I)   # pw: X, --pass X, password => X, password is X, ["--password","X"]; a rule before it hides the > of =>
 _SPOKEN = ('password', 'passwd', 'passphrase', 'pw')   # password X, with no sign between: a token, a key and pwd stand before other words
-_RUN = re.compile(r"""(?:[^\s"'`\\]|\\(?![nrt"'`])|\\?["'`](?=\w))+""")
-_ORDINARY = re.compile(r'^\d+(?:[/.:x-]\d+)+$|^v\d+\.\d|^\d{4}-\d\d-\d\d(?:T|$)|^[0-9a-f]+$|^[^!@#$%^&*()+?=]*\.(?:[a-z]\w{0,4}|[A-Z]{1,5})$|^-[\w=/.:-]*$|^\.(?:[\w.-]*$|\.?[/\\])|^[\w.+-]+@[\w.-]+\.[a-z]{2,6}$')
-_RESULT = re.compile(r'/|^[a-z_]+=|::|_should_|^[(<&|\[]|[,|].*[,|]|^(?:[A-Z]+[\W_]+)?[A-Z]+\d+[\W_]+\d+[\W_]')   # what stands after pass: in a test report
-_REF = re.compile(r'^[a-z]{1,8}[-_!#]?\d+(?:-|$)|^[A-Za-z]{1,8}[-_]?\d+(?:-|$)')   # step2, T3-login, repo!123
+_RUN = _Rx(r"""(?:[^\s"'`\\]|\\(?![nrt"'`])|\\?["'`](?=\w))+""")
+_ORDINARY = _Rx(r'^\d+(?:[/.:x-]\d+)+$|^v\d+\.\d|^\d{4}-\d\d-\d\d(?:T|$)|^[0-9a-f]+$|^[^!@#$%^&*()+?=]*\.(?:[a-z]\w{0,4}|[A-Z]{1,5})$|^-[\w=/.:-]*$|^\.(?:[\w.-]*$|\.?[/\\])|^[\w.+-]+@[\w.-]+\.[a-z]{2,6}$')
+_RESULT = _Rx(r'/|^[a-z_]+=|::|_should_|^[(<&|\[]|[,|].*[,|]|^(?:[A-Z]+[\W_]+)?[A-Z]+\d+[\W_]+\d+[\W_]')   # what stands after pass: in a test report
+_REF = _Rx(r'^[a-z]{1,8}[-_!#]?\d+(?:-|$)|^[A-Za-z]{1,8}[-_]?\d+(?:-|$)')   # step2, T3-login, repo!123
 _SIBLINGS = ('name', 'id', 'label', 'key', 'selector', 'field', 'element', 'placeholder')
-_RECORD = re.compile(r"""(?:\bvalue|(?<=[:=])\[redacted\])\\{0,3}["']?\s{0,4}:\s{0,4}(\\{0,3}["'])(.{1,4000}?(?=(?<!\\)\1|\Z)|.{4000}[^"']*)""", re.I | re.S)
-_LABEL = re.compile(rf"""\b(?:{'|'.join(_SIBLINGS)})\\{{0,3}}["']?\s{{0,4}}:\s{{0,4}}\\{{0,3}}["'](.{{1,120}}?)(?:\\{{0,3}}["'](?:\s|\\{{1,3}}[nrt]){{0,60}}(?=,|$)|(?<=[:=])(?=\[redacted\]|$))""", re.I | re.S)
+_RECORD = _Rx(r"""(?:\bvalue|(?<=[:=])\[redacted\])\\{0,3}["']?\s{0,4}:\s{0,4}(\\{0,3}["'])(.{1,4000}?(?=(?<!\\)\1|\Z)|.{4000}[^"']*)""", re.I | re.S)
+_LABEL = _Rx(rf"""\b(?:{'|'.join(_SIBLINGS)})\\{{0,3}}["']?\s{{0,4}}:\s{{0,4}}\\{{0,3}}["'](.{{1,120}}?)(?:\\{{0,3}}["'](?:\s|\\{{1,3}}[nrt]){{0,60}}(?=,|$)|(?<=[:=])(?=\[redacted\]|$))""", re.I | re.S)
 _FIELD_WORD = re.compile(r'(?>\([^()]{0,40}\)|[\W_]|field|input|text ?box|box)+$', re.I)
-_PASS = re.compile(r'(?:.*[\W_])?(?i:pass|pw)|.*[a-z](?:Pass|Pw)', re.S)
+_PASS = _Rx(r'(?:.*[\W_])?(?i:pass|pw)|.*[a-z](?:Pass|Pw)', re.S)
 
 
 def _is_secret(lead, word, tail, sep, val):
@@ -144,7 +156,7 @@ def _looks(val, named=True):
     return lower + upper + digit + sign > 2 and not _RESULT.search(val) and ('!' in end or not _REF.search(val))
 
 
-_ESCAPE = re.compile(r'\\(?:[nrt]|u[0-9a-fA-F]{4})|\[\d[\d;]{0,12}m')   # JSON's \n and \u0027, a colour code
+_ESCAPE = _Rx(r'\\(?:[nrt]|u[0-9a-fA-F]{4})|\[\d[\d;]{0,12}m')   # JSON's \n and \u0027, a colour code
 
 
 def _opt(v, at):

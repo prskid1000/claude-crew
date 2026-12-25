@@ -1,6 +1,6 @@
 """kitlib/_kit shared core: config layers, paths, state io, kitlog, the CLI flag parser.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area config. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os
+import json, os, time
 import os.path as osp
 from typing import Literal
 
@@ -289,6 +289,13 @@ def test_mask_hides_a_password_after_a_short_name_in_a_sentence_and_in_a_form_re
     assert log.mask('token => token.id1').endswith(' token.id1') and log.mask("rg 'password => ' a1b2c3!").endswith("' a1b2c3!")
 
 
+def test_every_mask_pattern_compiles():
+    """They compile at their first use, and write_log hides a failure: a broken one shows here."""
+    from _kit import log
+    rx = [x for x in vars(log).values() if isinstance(x, log._Rx)] + [r[0] for r in log._MASKS + log._LATE]
+    assert len(rx) > 30 and all(x.pattern for x in rx)
+
+
 def test_mask_time_grows_with_the_length_only():
     import time
     t = time.process_time()   # not the wall: other runs share the machine
@@ -338,6 +345,7 @@ def test_read_jsonl_member_compact(kit_env):
         list(jsonio.read_jsonl(f, since='soon'))
     assert jsonio.member({'Name': 1}, 'name') == 1 and jsonio.member({'a': 1, 'A': 2}, 'A') == 2 and jsonio.member(None, 'x', 0) == 0
     assert jsonio.compact({'a': [1, 'é'], 't': datetime.date(2026, 1, 2)}) == '{"a":[1,"é"],"t":"2026-01-02"}'
+    assert jsonio.compact({'a': 'x\ud83d'}).encode('utf-8') == b'{"a":"x\\ud83d"}'   # half an emoji, cut at a length: the write must not fail
 
 
 def _verb(sub: Literal['join', 'show'] = 'show', *, agent='', run='', claims: bool = False, mrs: list = None, n: int = 1, run_dir=''):
@@ -376,7 +384,7 @@ def test_entry_runs_ported_and_pending(run, kit, capsys):
     assert rc == 2 and 'porter area bossy' in capsys.readouterr().err
 
 
-def test_skeleton_config_jsonio_paths(kit_env):
+def test_skeleton_config_jsonio_paths(kit_env, kitbag):
     assert paths.fnv('abc é') == 'e7f29488' and paths.hash_text('x') == '2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881'
     assert paths.task_id_ok('CU-1') and not paths.task_id_ok('--help') and not paths.task_id_ok(' x')
     o = {}
@@ -404,15 +412,13 @@ def test_skeleton_config_jsonio_paths(kit_env):
     assert t['tasks']['T1'] == {'mrs': ['r!1'], 'state': 'done'} and 'T2' in t['tasks']
     assert not jsonio.remove_gone_task('T2', 'timeout') and jsonio.remove_gone_task('T2', 'HTTP 404: task not found')
     assert 'T2' not in jsonio.read_tracking()['tasks'] and jsonio.read_state(paths.task_file('T2'))['task'] == 'T2'   # docs stay
-    import kitbag
     assert kitbag.read_tracking()['tasks'] == jsonio.read_tracking()['tasks']
-    f1, real = paths.task_file('T1'), jsonio.read_state
+    f1, real, soon = paths.task_file('T1'), jsonio.read_state, time.time_ns() + 60_000_000_000
     for state, want in (('done', 'done'), ('open', 'open')):   # rewritten at the same size in the same clock tick
         text = open(f1, encoding='utf-8').read().replace('"done"', f'"{state}"')
         with open(f1, 'w', encoding='utf-8') as fh:
             fh.write(text)
-        now = os.stat(f1).st_mtime_ns if state == 'done' else now
-        os.utime(f1, ns=(now, now))
+        os.utime(f1, ns=(soon, soon))
         assert jsonio.read_tracking()['tasks']['T1']['state'] == want
     jsonio.update_tracking(lambda t: t['tasks'].update({'T0': {'n': 0}, 'T3': {'n': 3}}))
 
