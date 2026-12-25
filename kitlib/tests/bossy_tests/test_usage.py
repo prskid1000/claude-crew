@@ -238,9 +238,10 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
         assert mins['devy-1 · r2'] <= 60 and mins['devy-1 · r3'] <= 120, mins   # each board row: its own hours, not the transcript's
         assert sorted(o['wall'] for n, o in rows if o and n == 'wf_1' and o.get('wall') is not None)[:1] == [2], rows   # the run's older day: its 2 min there
         assert max(o['wall'] for n, o in rows if o and n == 'Workflows') <= 24 * 60
-        assert not [n for n, o in rows if o and n.startswith('devy-7') and not o['tok'] and 'no price' in usage.split_tip(o)]   # tool time only: no tokens, no cost
+        assert not [n for n, o in rows if o and n != 'output 0' and not o['tok'] and 'no price' in usage.split_tip(o)]   # tool time only: no tokens, no cost ('output 0': a command's row, never priced)
         assert not re.search(r"aria-label='Own turns,(?:(?!aria-label=).)*>No usage record<", page, re.S)   # a day of agents only draws no own turns
     assert re.findall(r'transcript [^\']*agent-(\w+)\.jsonl', page[:page.index('PID 4242')])[-1] == 'e1' and 'devy-9 (devy): ACTIVE' in page   # its live shell and board state: on its own row
+    assert re.search(r"devy-9 \(devy\): ACTIVE'><button[^>]*>x</button>.{0,80}>ACTIVE</span>", page) and re.search(r'Agent-tool agents this session started.{0,300}· 1 running', page)
     hid = hist()
     hid['sessions'] = [{**s, 'hidden': True} for s in hid['sessions']]
     assert 'devy-9 (devy): ACTIVE' in draw(hid)   # its session is not on the page: its row stays in the run
