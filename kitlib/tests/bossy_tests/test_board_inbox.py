@@ -193,8 +193,8 @@ def test_what_was_seen_or_said_elsewhere_rings_no_more(kit_env, monkeypatch, cap
     msg = lambda frm, kind, text: srp.send_board_msg(frm, 'coordinator', text, kind)
     monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'S1')
 
-    def dec(i, agent='devy-1', status='pending', row=True):
-        jsonio.write_state(f"{paths.kit_path('decisions', create=True)}/{i}.json", {'id': i, 'agent': agent, 'status': status}, 2)
+    def dec(i, agent='devy-1', status='pending', row=True, at=None):
+        jsonio.write_state(f"{paths.kit_path('decisions', create=True)}/{i}.json", {'id': i, 'agent': agent, 'status': status, 'at': at or paths.kit_stamp()}, 2)
         if row:
             wake.wk.post('coordinator', 'decide-ask', None, f'{i} ({agent}): May I?')
     ring()
@@ -214,6 +214,14 @@ def test_what_was_seen_or_said_elsewhere_rings_no_more(kit_env, monkeypatch, cap
     msg('devy-1', 'question', 'dec-c is open, I wait')   # its own open ask rang: with the next ring
     msg('devy-2', 'question', 'dec-c blocks me too')   # another agent's need
     assert ring() == (0, ['board-msg from devy-2 [question]: dec-c blocks me too', 'board-msg from devy-1 [question]: dec-c is open, I wait'])
+    dec('dec-c', row=False, at='2026-01-01T00:00:00Z')
+    msg('devy-1', 'blocked', 'the env is down, dec-c is open too')   # its ask rang long ago: new news
+    assert ring() == (0, ['board-msg from devy-1 [blocked]: the env is down, dec-c is open too'])
+    dec('dec-e')
+    kept = open(f'{wake.wk.wake_dir()}/.seen-coordinator.json', encoding='utf-8').read()
+    assert ring() == (0, ['decide-ask dec-e (devy-1): May I?'])
+    jsonio.write_atomic(f'{wake.wk.wake_dir()}/.seen-coordinator.json', kept)   # cut before the state write, or a second wait
+    assert ring() == (4, [])
     dec('dec-c', status='answered', row=False)
     msg('devy-1', 'blocked', 'dec-c is answered but refused')
     msg('devy-1', 'red', 'dec-d or not, main is red')
@@ -228,9 +236,10 @@ def test_what_was_seen_or_said_elsewhere_rings_no_more(kit_env, monkeypatch, cap
     msg('devy-1', 'landed', 'three')
     put(status='left')   # its final report rings
     assert ring() == (4, ['board-msg from devy-1 [landed]: three']) and ring() == (4, [])
-    msg('devy-1', 'landed', 'four')
-    put(status='left', callerSession='S9')   # another session gets that report
-    assert ring() == (0, ['board-msg from devy-1 [landed]: four'])
+    for no_report in ({'callerSession': 'S9'}, {'transcript': 'C:/p/S1/subagents/workflows/wf_1/agent-a1.jsonl'}, {'crashed': 'x'}, {'closedBy': 'orphan'}):   # none reaches this session
+        msg('devy-1', 'landed', 'four')
+        put(status='left', **no_report)
+        assert ring() == (0, ['board-msg from devy-1 [landed]: four']), no_report
 
 
 def test_wake_loop_rings_a_burst_once_and_red_at_once(kit_env, monkeypatch, capsys):   # supervise.wakeQuietSec 45, supervise.wakeMaxSec 120

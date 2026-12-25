@@ -4,7 +4,7 @@ Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 90] [
 wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
 rc=<n> <text>: <relay>'; a board msg to the reader carries its text and is marked seen (board inbox skips it). Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
 A relay is due -GraceSec after its row, the reader's own row at once. A `progress` message, or a `note` or `report` to the coordinator, ends no wait: it prints with the next one's end;
-so does an agent's message about its own open decision (the decide-ask rings) and a `landed` of an agent that leaves within -GraceSec (its final report rings).
+so does an agent's message within -GraceSec of its own open decision it names (the decide-ask rings) and a `landed` of an agent that leaves within -GraceSec (its final report rings).
 Never rings: a message read in the inbox, a decision answered or read by this session's `decide show`, also after a re-arm.
 -Loop (the coordinator's Monitor, timeout_ms 1800000): goes on after each event, prints nothing without one and ends itself before the Monitor would. A burst is one
 print: supervise.wakeQuietSec after its last event, supervise.wakeMaxSec after its first at most; a red or rollback message prints it at once.
@@ -13,7 +13,7 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun; -Loop: 0).
 
-Sections: L25-213 wait · L216-274 stop-wait"""
+Sections: L25-218 wait · L221-279 stop-wait"""
 import contextlib, functools, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -64,6 +64,9 @@ def _show(lines, rows, me):
         from bossy.lib.supervise_report import inbox_file
         with open(osp.splitext(inbox_file(me))[0] + '.pushed', 'a', encoding='utf-8', newline='\n') as fh:
             fh.write(''.join(f'{k}\n' for k in keys))
+    for r in rows:   # a second wait, or one after a cut here, does not ring the ask again
+        if r.get('source') == 'decide-ask' and r.get('agent') == me:
+            wk.post(me, 'decide-seen', None, f"{str(r.get('text')).split(' ', 1)[0]} {os.environ.get('CLAUDE_CODE_SESSION_ID', '')}", quiet=True)
 
 
 def _line(r, me, live):
@@ -124,14 +127,16 @@ class _Look:
         if self.me != 'coordinator' or not m:
             return 'ring'
         frm, kind = m.groups()
-        if kind == 'landed':   # an agent of this session that ends now: its final report's notice says it
+        age = time.time() - float(r.get('ts') or 0)
+        if kind == 'landed':   # an agent of this session that ends now itself: its final report's notice says it (a workflow agent reports to its workflow)
             sid = os.environ.get('CLAUDE_CODE_SESSION_ID')
-            mine = [e for e in self.live if sid and e.get('agent') == frm and e.get('callerSession') == sid]
-            if mine and max(mine, key=lambda e: str(e.get('joined') or '')).get('status') == 'left':
-                return 'quiet'
-            return 'hold' if mine and time.time() - float(r.get('ts') or 0) < grace_sec else 'ring'
-        if kind in ('question', 'blocked', 'handoff'):   # about its own open ask: the decision rings
-            asked = [str(o.get('agent') or '') for o in map(self.dec, DEC.findall(text)) if o.get('status') == 'pending']
+            last = max((e for e in self.live if sid and e.get('agent') == frm and e.get('callerSession') == sid), key=lambda e: str(e.get('joined') or ''), default=None)
+            if not last or re.search(r'[\\/]workflows[\\/]', str(last.get('transcript') or '')) or any(last.get(k) for k in ('closedBy', 'crashed', 'takenOverBy', 'stopped', 'paused')):
+                return 'ring'
+            return 'quiet' if last.get('status') == 'left' else 'hold' if age < grace_sec else 'ring'
+        if kind in ('question', 'blocked', 'handoff'):   # sent with its own open ask: the decision rings; later it is new news
+            asked = [str(o.get('agent') or '') for o in map(self.dec, DEC.findall(text)) if o.get('status') == 'pending'
+                     and (at := util.parse_at(o.get('at'))) and float(r.get('ts') or 0) - at.timestamp() < grace_sec]
             if any(a and (a == frm or a.startswith(f'{frm}-') or frm.startswith(f'{a}-')) for a in asked):
                 return 'quiet'
         return 'ring'

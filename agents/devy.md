@@ -27,8 +27,9 @@ wins). Task images and evidence links: testing.md "Impact map".
   release each lease the step its use ends (env, phone, tab `s.done()`); code done -> the step-5 local loop before any handoff.
 - The owner corrects one output: fix every sibling the same way and list them.
 - Every testing goal passes on the local env before the MR (crafty step 5). Never weaken, skip or delete an existing test or
-  assertion, or special-case a test input; a test that looks wrong -> `decide ask`, unless the brief names it or
-  it is in your paths and expects what an approved S-id of yours replaces: update that assertion, name the S-id in the commit.
+  assertion, or special-case a test input; a test that looks wrong -> `decide ask`, unless the brief allows it by
+  name, or it is in your paths and expects what an approved S-id of yours replaces: then update only that assertion to the
+  S-id's rule and name the S-id in the commit.
 - The local env is ours: never stop for an env reason (envy "Unblock yourself"); ENV-FIX and decision pauses: crafty D2 / D1
   (limits: testing.md "Local loop"); in a /buildy wave, low confidence between 2 paths no test settles -> report `debate`.
 - **Spec** (`devtools.py spec show <task> [--rules [--all] | --ids S1 | --part design]`, never its JSON): build to its S-ids; each

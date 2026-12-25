@@ -1267,7 +1267,7 @@ def old_test_lines(a):
             near = {pkg(f) for f in code}
             tests = {f for f in rest if re.search(OLD_TEST, f) and pkg(f) in near} if names else ()
             if tests:
-                hits = {ln.split(':', 1)[-1] for ln in proc.git_out(d, 'grep', '-lwE', '|'.join(sorted(names)), ref).splitlines()}
+                hits = {ln.split(':', 1)[-1] for ln in proc.git_out(d, 'grep', '-lwE', '|'.join(re.escape(n) for n in sorted(names)), ref).splitlines()}
                 out.setdefault(_s(g.get('id')), []).extend(sorted(osp.basename(f) for f in tests & hits))
     return [f"OLD TESTS {i}: {len(t)} outside its paths use its classes: {', '.join(t[:30])}{f' +{len(t) - 30}' if len(t) > 30 else ''}. Add to paths each one a spec rule outdates"
             for i, t in out.items() if t]

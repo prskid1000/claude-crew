@@ -31,7 +31,8 @@ call; checkpoint `-Step review` per round.
    `kitbag.py flow --impact <changed file>`: a missed caller or test area is a finding). Tests: testing.md
    "Ship" and "Shape" (kit: only `kit_tests.py --test`, `--mutants`); every goal names its test or local check; local-env proof
    present (or "local env: none"). A weakened, skipped or deleted test or assert, or code special-casing a
-   test input: **blocking** unless the brief allows it.
+   test input: **blocking** unless the brief allows it, or the assertion expected what an approved S-id replaces, now checks
+   that S-id's rule, and the commit names it.
 4. An unasked change to user-visible behaviour: **blocking** ("needs decision"); identical user-visible behaviour is not.
    A route that drops an output or gate, or a kit fix on one route only: **blocking** (AGENTS.md "Routes").
 5. Kind mr: `kinds.md` "mr".
