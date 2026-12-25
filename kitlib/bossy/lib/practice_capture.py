@@ -29,7 +29,7 @@ _GAP = r'(?:(?!</?task-notification>|<summary>|</?result>).)*'   # one notice, o
 WAITING = (r'\s*<task-notification>' + _GAP + r'<summary>Agent "(?:(?!</summary>)[^\n])*" is waiting on its own background work</summary>' + _GAP
            + r'<result>(?P<said>' + _GAP + r')</result>' + _GAP + r'</task-notification>\s*')
 WAIT_LINE = r'(?m)^\W{0,3}WAITING: *(\S.*)'   # a last report under the same summary has no such line
-ASKS_WHO = r"(?i)^(?:needs?|blocked)\b|\b(?:owner|coordinator|your?)(?:'s)?\b[^.;\n]{0,40}\b(?:yes|answer|decision|word|approval|ok|go)\b"
+ASKS_WHO = r'(?i)\b(?:owner|coordinator|your?)\b(?!-)|^(?:needs?|blocked)\b|\bI (?:also )?need\b|\b(?:am|is|are) blocked\b'
 SKIP = r'^\s*<|bossy\.py supervise -Brief'   # injected notices and the heartbeat cron prompt: no owner turn
 PROSE = ((r'(?i)\b(pass(?:code)?|otp|NAMES)\b(\s+(?:is\s+)?|\s*[=:]\s*)(?:"[^"]*"|\'[^\']*\'|\S+)', r'\1\2[redacted]'),   # NAMES: log.NAMES
          (r'\+\d[\d ().-]{7,}\d|\b\d{10,}\b', '[phone]'))   # chat secrets without key=value and phone numbers (log.mask covers the rest)
@@ -155,9 +155,9 @@ def only_waits(text):
         return False
     from _kit import paths
     from bossy.lib.wake import DEC
-    if named := DEC.findall(m['said']):   # an open ask rings itself (wake wait), an answered one wakes its agent
-        return all(osp.isfile(osp.join(paths.kit_path('decisions'), f'{i}.json')) for i in named)
-    return not re.search(ASKS_WHO, line[1])
+    if not all(osp.isfile(osp.join(paths.kit_path('decisions'), f'{i}.json')) for i in DEC.findall(m['said'])):
+        return False
+    return bool(DEC.search(line[1])) or not re.search(ASKS_WHO, line[1])   # an open ask rings itself (wake wait), an answered one wakes its agent
 
 
 def hook(j):

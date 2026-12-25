@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-438 outcomes · L441-745 summary · L748-783 retro due · L786-816 collisions · L819-911 decisions ·
-  L914-1086 run end · L1089-1652 decision loops · L1655-1760 params · L1763-1853 ci tasks · L1856-1920 planned · L1923-1968 qa ·
-  L1971-2082 step results · L2085-2111 moved
+  L914-1086 run end · L1089-1655 decision loops · L1658-1763 params · L1766-1856 ci tasks · L1859-1923 planned · L1926-1971 qa ·
+  L1974-2085 step results · L2088-2114 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1408,6 +1408,8 @@ def _link_area_spec(parent, gid, sid, g):
     ids = [x for x in (re.split(r'[,\s]+', raw) if isinstance(raw, str) else [_s(v) for v in _list(raw)]) if x]
     if not sk:
         return ''
+    if sid == util.norm_task(_s(g.get('items'))) and (jsonio.read_state(paths.task_file(sid)) or {}).get('specKey') not in (None, '', sk):
+        return ''   # the area's one item with a spec of its own
     if not ids:   # linking all rules would make this area answer for the other areas' S-ids
         return f'AREA SPEC {gid} {sid} NOT LINKED: no specIds in the brief (agents[].specIds)'
     cur = jsonio.read_state(paths.task_file(sid)) or {}
@@ -1458,6 +1460,7 @@ def new_area_tasks(a, run_name, rec_file):
             h1 = re.sub(r',?\s*\d{4}-\d{2}-\d{2}\s*$', '', re.sub(re.escape(t), '', re.sub(r'^#\s*(?:[\w -]*brief:\s*)?', '', head), flags=re.I))
         prod = re.split(r' [—-] ', nm, 1)[0].strip() if re.search(r' [—-] ', nm) else (h1.strip() if h1.strip() else re.sub(r'\s*\([^)]*\)\s*$', '', nm).strip())
         url = _s(pt.get('url')) or tracker.url(t)
+        held = [util.norm_task(i) for g in gs for i in {x for x in re.split(r'[,\s]+', _s(g.get('items'))) if x}]
         for g in gs:
             gid = _s(g.get('id'))
             sid = _s(known.get(gid)) if isinstance(known, dict) else ''
@@ -1475,7 +1478,7 @@ def new_area_tasks(a, run_name, rec_file):
                 area = area[:60].strip()
             its = [x for x in re.split(r'[,\s]+', _s(g.get('items'))) if x]
             own = util.norm_task(its[0]) if len(its) == 1 else ''
-            if own and own in {_s(s.get('id')) for s in _list(pt.get('subtasks'))}:
+            if own and held.count(own) == 1 and own in {_s(s.get('id')) for s in _list(pt.get('subtasks'))}:
                 mp[gid] = own
                 out.append(f'AREA TASK {gid} {own} (its item)')
                 _set_area_task(t, {gid: own})
@@ -1518,7 +1521,7 @@ def new_area_tasks(a, run_name, rec_file):
             out.append(f"AREA TASK {gid} {j['id']} {_s(j.get('url'))}")
             _set_area_task(t, {gid: _s(j['id'])})   # kept at once: a killed run's rerun reuses it
         _set_area_task(t, dict(mp))
-        out += [x for g in gs if mp.get(_s(g.get('id'))) and mp[_s(g['id'])] != util.norm_task(_s(g.get('items'))) for x in [_link_area_spec(t, _s(g.get('id')), mp[_s(g.get('id'))], g)] if x]
+        out += [x for g in gs if mp.get(_s(g.get('id'))) for x in [_link_area_spec(t, _s(g.get('id')), mp[_s(g.get('id'))], g)] if x]
     if not mp:
         return out
     if bd and osp.isdir(bd):
