@@ -653,6 +653,8 @@ def test_installed_package_version_read(tmp_path, monkeypatch):   # faults 12-04
     (tmp_path / 'vnd' / 'vno_x3' / '__init__.py').write_text('__version__ = "2"\n')
     assert ver(f"import sys; sys.path.insert(0, {str(tmp_path / 'vnd')!r}); import vno_x3; vno_x3.__version__") == ''
     assert ver('import vno_x3\ntry:\n    vno_x3.__version__\nexcept AttributeError:\n    pass') == ver('import vno_x3; vno_x3.__version__', 'PYTHONPATH=src python -c') == ''
+    ask = 'import vno_x3\nvno_x3.nope(1)'   # an edit step first may write the name; hasattr asks for it
+    assert ver(ask, f'python w/ed.py && python -c "{ask}"') == ver("import vno_x3\nprint(vno_x3.nope(1) if hasattr(vno_x3, 'nope') else 0)") == '' != ver(ask, f'python kitlib/x.py; python -c "{ask}"')
 
 
 def test_open_file_skips_quoted_data_in_a_python_call():
@@ -683,6 +685,8 @@ def test_guard_paths_and_row_counts(tmp_path, monkeypatch):
     monkeypatch.setenv('KIT_GUARD_OS', 'windows')
     assert gd.drive_path('/d/x') == 'd:/x' and gd.drive_path('/d') == 'd:/'
     assert 'data.maxRows' in gl.check_large_writes({'raw': 'python -c "c.executemany(q, [(i,) for i in range(int(5e4))])"'})
+    assert not gl.check_large_writes({'raw': 'python -c "sys.path.insert(0, p); print(len(f(1e6)), range(9))"'})   # reads only
+    assert not gl.check_large_writes({'raw': 'board msg -Body "start / 1e7 = epoch; range; <file>, all"'})
     sq = lambda c: gl.check_secrets({'raw': c, 'config': {'localEnv': {'envs': {'e': {'db': {'host': 'lane'}}}}}}) or ''
     for c in ("mysql -uro -p'pw' -e 'SELECT 1'", 'MYSQL_PWD=x mysql -h 127.0.0.1', 'cd x && "C:/My SQL/mysql.exe" -h db.prod.example.com',
               'psql postgresql://u:pw@db/app', 'sqlcmd -S stage,1433 -U sa', 'timeout 30 mysqldump --host=10.1.2.3 app',

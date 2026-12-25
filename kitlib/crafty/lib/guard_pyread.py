@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1291 json walk"""
+Sections: L12-1293 json walk"""
 import fnmatch, glob, json, os, re, time
 
 from _kit import paths
@@ -448,11 +448,12 @@ def _py_defs(f):
 
 
 def _py_uses(code, al):
-    """(names read as al.x, names set as al.x = ...: the caller makes those) in code."""
+    """(names read as al.x, names set as al.x = ... or asked for by hasattr) in code."""
     import io
     import tokenize
     if not al:
         return [], set()
+    asked = set(re.findall(rf'''\bhasattr\(\s*{re.escape(al)}\s*,\s*['"](\w+)''', code))   # the code tests for it itself
     try:   # strings and comments blanked: 'write dirs.yaml' reads no attribute
         ls = code.splitlines(True)
         at = [0]
@@ -464,7 +465,7 @@ def _py_uses(code, al):
             code = code[:a] + ' ' * (b - a) + code[b:]
     except (tokenize.TokenError, SyntaxError, IndexError):
         pass
-    return re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\b', code), set(re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\s*=(?!=)', code))
+    return re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\b', code), asked | set(re.findall(rf'(?<![\w.]){re.escape(al)}\.(\w+)\s*=(?!=)', code))
 
 
 def _py_no_name(n, where, w, have, home=''):
@@ -789,7 +790,8 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
                 up = os.path.dirname(os.path.dirname(org))
                 return {'deny': f'kit guard: {n}: {org} is a module, not the package {top}/ (its folder is on sys.path before {up}): put only '
                                 f'{up} on sys.path, or with {os.path.dirname(org)} on it import the part straight (script-fault py-import).'}
-            if (miss := py_attr_miss(code, n, spec)):
+            own = re.search(r'(?<![\w./:-])(?![^\s;&|]*kitlib/)[\w./:-]+\.py\b', raw.partition(code.strip()[:20])[0])   # a script of the caller runs first: it may write the name
+            if not own and (miss := py_attr_miss(code, n, spec)):
                 return {'deny': miss}
             found.append((n, spec))
             continue

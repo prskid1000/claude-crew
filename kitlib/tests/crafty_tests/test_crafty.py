@@ -139,7 +139,7 @@ def test_observations_step_hours(module_kit, tmp_path):
             set_json(b8, {'agent': 'c8', 'joined': (s8 - datetime.timedelta(hours=3)).isoformat(), 'status': 'left'})
         crafty(module_kit, 'checkpoint', '-Agent', 'c8', '-Run', 'r8', '-Step', step, *(['-Brief', brief] if brief else []),
                env={'KIT_NOW': (s8 + datetime.timedelta(hours=h)).isoformat(), 'KIT_PARAM_BUDGET_STEPHOURS': '2'})
-    import importlib, types
+    import importlib, time, types
     import _kit.config, _kit.log, _kit.paths
     with pytest.MonkeyPatch.context() as mp:
         mp.setenv('KIT_PARAM_GUARD_BASHPARSEMS', '1')
@@ -148,7 +148,7 @@ def test_observations_step_hours(module_kit, tmp_path):
         try:
             _kit.config.reload()
             gsh, ran = importlib.import_module('crafty.lib.guard_shell'), []
-            mp.setattr(gsh, 'run_exe', lambda *a, **k: ran.append(1) or types.SimpleNamespace(timed_out=True, code=-1, out='', err=''))
+            mp.setattr(gsh, 'run_exe', lambda *a, **k: ran.append(1) or time.sleep(0.01) or types.SimpleNamespace(timed_out=True, code=-1, out='', err=''))
             gsh.bash_parse_ahead('echo "x')
             p8 = bash_parse('echo "x')   # the started parse's answer: one run
             rows = list(_kit.log.read_log(['params'], s8 - datetime.timedelta(days=1)))
