@@ -45,7 +45,7 @@ Readers: kitty, the coordinator (`localEnv`, owner verbs), any agent puzzled by 
 ## Names
 - `localEnv.laneIds`: unset gives `<env>`, `<env>2` ..; `bird` gives `<product>-<bird>`, `nn` gives `lane-<10 x env index +
   k>`; used in `-Env`, state and logs.
-- Layer branch `lane/<product>-<bird>[-<target>]`, never pushed.
+- Layer branch `lane/<product>-<bird>[-<target>]` (`nn`: `lane/<nn>[-<target>]`), never pushed.
 
 ## Config
 - Envs inherit `localEnv.defaults`, then `envs.<env>.extends`; named lists (`services`, `smoke`) merge by `name`.

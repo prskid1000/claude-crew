@@ -59,7 +59,7 @@ def test_params_resolve_order_and_learn(kit_env, monkeypatch):
     e = s['byKey'][k]['_']
     assert isinstance(flags, list) and s['lastPass'] and e['rec'] >= float(d) and e['hold'] and e['spec'] == params.spec(k)['spec']
     assert params.learn(due=True) == []   # a pass under 15 min old: skipped
-    assert osp.isfile(osp.join(kit_env, '.runtime', 'cache', 'params-hot.json')) or params.hot()['byKey'] is not None
+    assert params.hot()['src'] and osp.isfile(osp.join(kit_env, '.runtime', 'cache', 'params-hot.json'))
     cfg = {k.split('.')[0]: {k.split('.', 1)[1]: 1}} if k.count('.') == 1 else {}
     params.remove_learned_keys(cfg)
     assert json.dumps(cfg).count(k.rsplit('.', 1)[-1]) == 0

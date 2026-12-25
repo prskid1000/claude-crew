@@ -11,7 +11,7 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py [--area a[,b]] [--marker c
  A cut run goes on (class Saves): the next run prints "from the save" and runs the rest, the failed areas and the open smokes.
  Test slots (_kit/test_slots.py, machine-wide): one per xdist worker, the land train first; queued 60 min -> exit 3.
 Outputs: root: <the kit under test> (WARN: your folder is another checkout), the picked areas and what the author must act on (WARN, NO OWN AREA, GAP, RENAME), the reused areas, per failed area "== <area> (<s> s): N passed, M failed[, K pending]" and its first 40 failure lines (all else: --detail or the log of the `full:` line), TEST-ROOT (a new entry at a drive root), TEST-MYSQLD (mysqld started twice), the failed checks, "<n> pending: ..." (a skip whose reason holds "never here: "; any other is a failure), a total with the tree it ran.
- pytest's temp: <runtime>/tmp/kit-tests/<run> (removed on a pass, a failed run's kept FAIL_TEMP_HOURS).
+ pytest's temp: <runtime>/tmp/kit-tests/<run> (removed on a pass, a failed run's kept FAIL_TEMP_HOURS, the newest 2 at most).
  Every run writes <check-logs>/<kit folder>-kit-tests-last.txt, the area receipt <runtime>/logs/kit-tests-areas.jsonl (the pre-push gate reads it; none after TREE-MOVED) and the
  history (kitbag.py tests record); a failed area keeps <runtime>/logs/kit-tests-fail/<area>-<yyyyMMdd-HHmmss>-<pid>.txt (newest 20).
  Coverage: a --full / --set run (KIT_TESTS_COVERAGE=1: any run, 0: none) captures each check's functions and updates the map (kitbag.py tests coverage --build).
@@ -106,7 +106,7 @@ def pick(kit=KIT):
     return list(data.get('areas') or []), list(data.get('why') or []), data.get('changed'), data.get('base')
 
 
-def pytest_args(areas, files, markers, slow, detail, junit, first_fail=False, basetemp='', workers=0):
+def pytest_args(files, markers, slow, junit, first_fail=False, basetemp='', workers=0):
     """The pytest command line: the area files (or -m markers), xdist by file, junit xml for the result tables; first_fail: -x;
     basetemp: the run's own temp folder (run_temp), never the OS temp's pytest-of-<user>; workers: one per test slot held."""
     args = [sys.executable, '-X', 'utf8', '-m', 'pytest', '-q', '-rfE', '-p', 'no:randomly', f'--junitxml={junit}', '--tb=short', '--dist', 'loadfile',
@@ -308,7 +308,12 @@ def run_temp(kit=KIT, keep=()):
         with contextlib.suppress(OSError):
             if now - osp.getmtime(osp.join(root, d)) > FAIL_TEMP_HOURS * 3600:
                 rm_tree(osp.join(root, d))
-    kept = sorted((osp.join(root, x) for x in os.listdir(root)), key=osp.getmtime, reverse=True)
+
+    def at(p):   # a parallel run may remove its own meanwhile
+        with contextlib.suppress(OSError):
+            return osp.getmtime(p)
+        return 0.0
+    kept = sorted((osp.join(root, x) for x in os.listdir(root)), key=at, reverse=True)
     for old in kept[2:]:   # with the new run at most 3, as pytest's own retention; a parallel run's live temp stays
         m = re.match(r'^(\d{8}-\d{6})-(\d+)-', osp.basename(old))
         if osp.basename(old) not in keep and not (m and run_alive(int(m.group(2)), m.group(1))):
@@ -402,17 +407,18 @@ def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha='',
     f, new = osp.join(logs, 'kit-tests-areas.jsonl'), [] if clean else sorted({*new, *new_files()})
     rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state, **({'smokes': smokes} if smokes else {}),
                       **({'untracked': new} if new else {}), **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {}), **({'pending': list(pending)} if pending else {}), **({} if wait is None else {'waitMin': wait})}, separators=(',', ':'))
-    text = ''
-    with contextlib.suppress(OSError):
-        with open(f, encoding='utf-8') as fh:
-            text = fh.read()
-    old = text.splitlines()
-    if len(old) < keep + max(1, keep // 10):
-        with open(f, 'a', encoding='utf-8', newline='\n') as fh:
-            fh.write(('\n' if text and not text.endswith('\n') else '') + rec + '\n')   # a torn last line stays its own line
-        return
-    with open(f, 'w', encoding='utf-8', newline='\n') as fh:
-        fh.write('\n'.join((old + [rec])[-keep:]) + '\n')
+    from _kit import jsonio, locks
+    with locks.locked(f, stale=10):   # two runs that end together: neither rewrite drops the other's row
+        text = ''
+        with contextlib.suppress(OSError):
+            with open(f, encoding='utf-8') as fh:
+                text = fh.read()
+        old = text.splitlines()
+        if len(old) < keep + max(1, keep // 10):
+            with open(f, 'a', encoding='utf-8', newline='\n') as fh:
+                fh.write(('\n' if text and not text.endswith('\n') else '') + rec + '\n')   # a torn last line stays its own line
+            return
+        jsonio.write_atomic(f, '\n'.join((old + [rec])[-keep:]) + '\n')
 
 
 def record_history(kit, tree, kind, rows):
@@ -711,7 +717,7 @@ def _run(argv, out):
         if param_overrides():
             out(f'NO-RECEIPT this run has {", ".join(param_overrides())}: it proves nothing for the defaults (push gate, reuse, land train); unset, then run again')
     have = area_files()
-    full = o.full or 'all' in o.area or o.set_ == 'all' or (bool(os.environ.get('KIT_TESTS_FULL')) and not o.area and not o.set_ and not o.marker)
+    full = o.full or 'all' in o.area or o.set_ == 'all'
     named = [a for x in o.area for a in x.split(',') if a]
     markers = [m for x in o.marker for m in x.split(',') if m]
     from conftest import AREAS   # the folder markers
@@ -839,7 +845,7 @@ def _run(argv, out):
     saves.change(drop=areas)   # a pass never stands while its area runs again
     saves.start(osp.join(rt, 'done.txt'), {a: have[a] for a in areas}, [*smoke_areas([i for ids in smokes.values() for i in ids], areas, have), *o.smoke_red.split(',')], cov if wide_cov else None)
     try:
-        proc = run_pytest(pytest_args(areas, files + [i for ids in smokes.values() for i in ids], markers, o.slow, o.detail, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0), out, cwd=KIT, env=env)
+        proc = run_pytest(pytest_args(files + [i for ids in smokes.values() for i in ids], markers, o.slow, junit, first_fail=kind == 'pick', basetemp=osp.join(rt, 'tmp'), workers=len(slots.dirs) if slots and os.environ.get('KIT_TESTS_WORKERS') != '0' else 0), out, cwd=KIT, env=env)
     finally:
         saves.end()
         if slots:
@@ -926,8 +932,7 @@ def _run(argv, out):
                 out(f'TEST-MYSQLD a second kit-test mysqld ran during this run (one at a time machine-wide): {sy.split(" ", 1)[-1]}')
                 fails += 1
     except Exception as e:   # no mysql in a run: nothing to stop
-        if os.environ.get('KIT_TESTS_DEBUG'):
-            out(f'TEST-MYSQLD: {e}')
+        kept.append(f'mysqld not checked: {type(e).__name__}: {e}')
     failed = [(a, n) for a in areas for (s, r_, n) in (res.get(a) or {'checks': []})['checks'] if r_ == 'F']
     if failed:
         out('Failed checks:')
@@ -943,6 +948,8 @@ def _run(argv, out):
     moved = bool(tree) and work_tree()[0] != tree
     with contextlib.suppress(ImportError):   # a bare copy (a test's mini kit)
         import fixloop
+        if idle := [] if o.slow else fixloop.slow_in(files):   # two were red for a day, unseen
+            out(f'{len(idle)} slow test(s) not run (--slow): {", ".join(map(osp.basename, idle))}')
         ids = [] if moved or not tree else files + [i for ids in smokes.values() for i in ids]
         fixloop.note(last_log(), junit, have, [] if stopped else [a for a in [*areas, *smokes] if a not in res], fixloop.ended(ids, proc.returncode, osp.join(rt, 'done.txt') if stopped else ''), slow=o.slow, out=out)
     if moved:   # the receipt keys results by tree: files edited during the queue or run make them another tree's
@@ -978,7 +985,7 @@ def _run(argv, out):
         for d in filter(None, [*covs, cov]):   # the cut run's hits first: this run's areas replace its half ones
             cov_build(d, tree, out)
     if fails:
-        out(f'pytest temp kept {FAIL_TEMP_HOURS} h: {rt}')
+        out(f'pytest temp kept (the newest 2, {FAIL_TEMP_HOURS} h at most): {rt}')
     else:
         rm_tree(rt)
     return 1 if fails else 5 if moved else 0

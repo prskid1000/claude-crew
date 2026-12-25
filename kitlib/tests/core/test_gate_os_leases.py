@@ -543,7 +543,7 @@ def test_test_slot_is_freed_when_its_runner_and_all_it_started_are_gone(tmp_path
     os.makedirs(rt)
     dead = {'slot': 1, 'kind': 'agent', 'pid': 2 ** 22 + 7, 'pidStart': proc.pid_start(os.getpid()), 'at': '2020-01-01T00:00:00Z'}
     f.write_text(json.dumps(dead), encoding='utf-8')
-    assert 1 in test_slots.held(rt, write=False) or f.exists()   # a reader removes nothing
+    assert test_slots.held(rt, write=False) == {} and f.exists()   # a reader removes nothing
     assert test_slots.held(rt) == {} and not f.exists()
     p, lease, child, grand = _runner('plain')
     try:

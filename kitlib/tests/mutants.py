@@ -198,7 +198,7 @@ def run(path, out, agent='', areas=(), slow=False):
         for f in (mark, mark + '-wrote'):
             if osp.exists(f):
                 os.remove(f)
-        args = kt.pytest_args([], tests, [], slow, False, osp.join(rt, 'junit.xml'), first_fail=True, basetemp=osp.join(rt, 'tmp'))
+        args = kt.pytest_args(tests, [], slow, osp.join(rt, 'junit.xml'), first_fail=True, basetemp=osp.join(rt, 'tmp'))
         env = {**kt.pytest_env(rt, slots, tree), ENV: json.dumps({**m, **keep})}
         try:
             r = kt.run_pytest([*args, '-p', 'mutants'], lambda s: None, beat=5, limit=limit, cwd=kt.KIT, env=env)

@@ -239,7 +239,7 @@ def write_fail_log(directory, area, info, run_info):
         ram = lambda v: 'not measured' if v is None else f'{int(v)}%'
         head = (f'area {area}: exit {1 if info["fail"] else 0}, {int(info["s"])} s of a {int(run_info["seconds"])} s run, tree {run_info.get("tree") or "unknown"}, '
                 f'{"slot %s of %s" % (run_info["slot"], run_info["par"]) if run_info.get("slot") else "no slot"}, RAM {ram(run_info.get("ram_start"))} at start / '
-                f'{ram(run_info.get("ram_end"))} at end, KIT_TESTS_SLACK {os.environ.get("KIT_TESTS_SLACK", "")}')
+                f'{ram(run_info.get("ram_end"))} at end')
         rows = [f'{s:.1f}\t{r}\t{n}' for s, r, n in info['checks']]
         text = '\n'.join([head, 'slot holders:', *run_info.get('holders', []), 'seconds, result, check:', *rows, 'output:', '\n'.join(info['out'])]) + '\n'
         path = osp.join(directory, f'{area}-{datetime.datetime.now():%Y%m%d-%H%M%S}-{os.getpid()}.txt')

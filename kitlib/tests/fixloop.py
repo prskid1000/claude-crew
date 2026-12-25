@@ -56,10 +56,7 @@ def note(log, junit, have, lost=(), done=(), gone=(), slow=False, out=print):
     of it skipped, no slow one left out."""
     import kit_tests as kt
     from _kit import jsonio, locks
-    res, left = results(junit, have), set()
-    for f in () if slow else [x for x in done if '::' not in x]:
-        with contextlib.suppress(OSError), open(osp.join(kt.KIT, f), encoding='utf-8') as fh:
-            left |= {f} if slow_tests(fh.read()) else set()
+    res, left = results(junit, have), {i.split('::')[0] for i in slow_in([] if slow else [x for x in done if '::' not in x])}
     ran = {n.split('::')[0] for n in res if '::' in n} - {n.split('::')[0] for n, r in res.items() if r == 'skip'} - left
     new = [n for n, r in res.items() if r in ('fail', 'skip')] + [f for a in lost for f in have.get(a, [])]
 
@@ -86,6 +83,16 @@ def slow_tests(text):
     marked = lambda xs: any('mark.slow' in ast.unparse(x) for x in xs)  # noqa: E731
     whole = marked(n.value for n in tree.body if isinstance(n, ast.Assign) and any(getattr(t, 'id', '') == 'pytestmark' for t in n.targets))
     return [n.name for n in tree.body if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and n.name.startswith('test_') and (whole or marked(n.decorator_list))]
+
+
+def slow_in(files):
+    """['<file>::<test>'] of the test files' slow tests; a file that is gone has none."""
+    import kit_tests as kt
+    out = []
+    for f in files:
+        with contextlib.suppress(OSError), open(osp.join(kt.KIT, f), encoding='utf-8') as fh:
+            out += [f'{f}::{n}' for n in slow_tests(fh.read())]
+    return out
 
 
 def resolve(names, have, text):
@@ -134,9 +141,9 @@ def run(o, out):
         slots.take(out, lambda s: None, o.agent)
         rt = kt.run_temp()
         junit = osp.join(rt, 'junit.xml')
-        r = kt.run_pytest(kt.pytest_args([], ids, [], o.slow, o.detail, junit, basetemp=osp.join(rt, 'tmp')), out, cwd=kt.KIT, env=kt.pytest_env(rt, slots, tree))
+        r = kt.run_pytest(kt.pytest_args(ids, [], o.slow, junit, basetemp=osp.join(rt, 'tmp')), out, cwd=kt.KIT, env=kt.pytest_env(rt, slots, tree))
         moved = (kt.work_tree()[0] or None) != tree
-        slow = [] if o.slow else [f'{f}::{n}' for f in dict.fromkeys(i.split('::')[0] for i in ids) for n in slow_tests(text(f)) if f in ids or f'{f}::{n}' in ids]
+        slow = [] if o.slow else [i for i in slow_in(dict.fromkeys(i.split('::')[0] for i in ids)) if i in ids or i.split('::')[0] in ids]
         res = note(kt.last_log(), junit, have, done=[] if moved else ended(ids, r.returncode), gone=renamed, slow=o.slow, out=out)
         for a, x in kt.parse_junit(junit).items():
             for line in kt.area_print(x['out'], a, None if o.detail else kt.AREA_PRINT_LINES) if x['fail'] else []:

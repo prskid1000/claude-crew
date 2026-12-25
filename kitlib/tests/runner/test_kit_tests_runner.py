@@ -1,7 +1,7 @@
 """runner: kitlib/tests/kit_tests.py (the port of kitlib/tests/kit_tests.py): area names, rule-full-near refusal, junit tables, the failed-area log
 (<runtime>/logs/kit-tests-fail, newest 20), receipts, and one end-to-end run on a throw-away kit.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-tests-runner. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import importlib.util, json, os, re, shutil, subprocess, sys, time
+import importlib.util, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 from pathlib import Path
 
@@ -274,6 +274,12 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path, monkeypatch): 
     for tree, state, new, passed in (('t14', 'pass', (), []), ('t14', 'pass', ['skills/x.py'], []), ('t15', 'pass', None, ['a']), ('t15', 'fail', (), []), ('t15', 'pass', (), [])):   # a file git did not track voids a pass, never a fail
         kt.write_receipt(str(tmp_path), tree, new is None, 'main', {'a': state}, new=new or ())
         assert last().get('untracked') == (None if new is None else sorted({*new, 'skills/y.py'})) and kt.same_tree_passes(tree, ['a'], str(tmp_path)) == passed, (tree, state, new)
+    from _kit import jsonio
+    write, two = jsonio.write_atomic, threading.Thread(target=lambda: kt.write_receipt(str(tmp_path), 'late', True, 'main', {'a': 'pass'}))
+    monkeypatch.setattr(jsonio, 'write_atomic', lambda f, text: (two.start(), time.sleep(0.3), write(f, text)))   # another run ends while this one cuts the file
+    kt.write_receipt(str(tmp_path), 'cut', True, 'main', {'a': 'pass'}, keep=3)
+    two.join(20)
+    assert rows()[-2:] == ['cut', 'late']
     monkeypatch.undo()
     assert kt.new_files(str(tmp_path / 'no-such-repo')) == ['?']   # git failed: unknown, never none
 
@@ -596,7 +602,7 @@ def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path, monkeypatc
     monkeypatch.setattr(paths, 'kit_path', lambda name, create=False, kit=None: str(tmp_path / '.runtime' / name))   # never the caller's runtime
     d1 = kt.run_temp(str(tmp_path))
     assert osp.isdir(d1) and osp.basename(osp.dirname(d1)) == 'kit-tests' and str(tmp_path) in d1
-    assert '--basetemp=' + osp.join(d1, 'tmp') in kt.pytest_args(['a'], ['f.py'], [], False, False, 'j.xml', basetemp=osp.join(d1, 'tmp'))
+    assert '--basetemp=' + osp.join(d1, 'tmp') in kt.pytest_args(['f.py'], [], False, 'j.xml', basetemp=osp.join(d1, 'tmp'))
     os.utime(d1, (0, 0))   # a failed run's folder past FAIL_TEMP_HOURS
     d2 = kt.run_temp(str(tmp_path))
     assert not osp.exists(d1) and osp.isdir(d2)
@@ -613,6 +619,13 @@ def test_run_temp_is_kit_owned_and_old_kept_ones_pruned(kt, tmp_path, monkeypatc
     kt.run_temp(str(tmp_path))
     assert [n for n in names if (root / n).exists()] == [names[0], names[2], names[3]]   # 111 live, 222 removed read-only and all
 
+    def mtime(p, real=osp.getmtime):
+        if p.endswith(names[3]):
+            raise FileNotFoundError(p)   # a run that ends removes its folder between the listing and here
+        return real(p)
+    monkeypatch.setattr(osp, 'getmtime', mtime)
+    assert osp.isdir(kt.run_temp(str(tmp_path)))
+
 
 @pytest.fixture(scope='module')
 def mini_kit(tmp_path_factory):
@@ -625,7 +638,7 @@ def mini_kit(tmp_path_factory):
     (base / 'kitlib' / 'tests' / 'crafty').mkdir()
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_g.py').write_text('import os\n\n\ndef test_ok():\n    assert os.environ["KIT_TESTS_RUN"].startswith(os.environ["KIT_TESTS_RUNNER"] + "|")\n', encoding='utf-8')
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_c.py').write_text('def test_boom():\n    assert False, "boom"\n', encoding='utf-8')
-    (base / 'kitlib' / 'tests' / 'crafty' / 'test_m.py').write_text('import pathlib\n\n\ndef test_edits():\n    pathlib.Path(__file__).with_name("m.txt").write_text("x")\n', encoding='utf-8')   # an edit mid-run
+    (base / 'kitlib' / 'tests' / 'crafty' / 'test_m.py').write_text('import pathlib, subprocess, sys\n\n\ndef test_edits():\n    subprocess.run([sys.executable, "-c", "import sys; open(sys.argv[1], \'w\').close()", pathlib.Path(__file__).with_name("m.txt")], check=True)\n', encoding='utf-8')   # an edit mid-run by another process (the guard refuses the test's own)
     (base / 'kitlib' / 'tests' / 'crafty' / 'test_k.py').write_text(ENDS, encoding='utf-8')
     for a in (['init', '-q', '-b', 'main'], ['add', '-A'], ['commit', '-q', '-m', 'base']):
         git(base, *a)
@@ -706,7 +719,7 @@ def test_only_a_failed_test_keeps_its_temp_folder(mini_kit, tmp_path, workers):
 def test_end_to_end_a_cut_run_goes_on_with_the_rest(mini_kit, tmp_path):
     """Killed after area sa: the next run runs only sb and the smoke of sa's folder, a red smoke fails the saved sa; changed code runs sa again."""
     import psutil
-    tests, flags, logs = Path(mini_kit, 'kitlib', 'tests'), Path(mini_kit, '.runtime', 'flags'), Path(mini_kit, '.runtime', 'logs')
+    tests, flags, logs = Path(mini_kit, 'kitlib', 'tests'), tmp_path / 'flags', Path(mini_kit, '.runtime', 'logs')
     flags.mkdir(parents=True)
     save = logs / 'check-logs' / '.claude-kit-tests-saved.json'
 

@@ -2,7 +2,7 @@
 once and never deleted, shared by every area, run and worktree; takers go in turn (a machine-wide lock), a take drops the last holder's schemas
 and resets binlogs and globals. It outlives its runs (a start writes 12+ MB of temp space): the next run takes it; unheld past
 idle.graceMinutes the server's sweep or bossy.py cleanup stops it, data kept (storage.stop_test_mysql_unheld).
-server.json: server, port, key, data, holders, lock, starts, strays, baseline.
+server.json: server, port, key, data, holders, lock, starts, strays.
 Usage: `with kit_mysql() as srv:` (srv.port, srv.data, srv.home); the `mysqld` fixture in conftest.py does it per test module.
 Exit codes: none (functions only; a failure raises RuntimeError)."""
 import contextlib, hashlib, json, os, shutil, socket, subprocess, sys, time
@@ -15,7 +15,6 @@ SRC = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 OPTS = ['--innodb-redo-log-capacity=8M', '--innodb-doublewrite=OFF', '--innodb-flush-log-at-trx-commit=0', '--performance-schema=OFF',
         '--innodb-max-dirty-pages-pct=90', '--innodb-io-capacity=100']   # writes per start: small redo, lazy flush, no performance schema
 LOG = ['--log-bin=binlog', '--server-id=1', '--binlog-row-metadata=FULL', '--sync-binlog=0']   # binlog ROW / FULL (the flashback areas read it)
-BASELINE = {'schemas': [], 'sql': ''}   # kept across takes + the SQL that seeds them: none (each area creates and owns its schemas)
 SYS_DBS = "'mysql','information_schema','performance_schema','sys'"
 
 
@@ -273,7 +272,7 @@ def start_kit_mysql():
             st['strays'] = (list(st.get('strays') or []) + [f'{holder} {x}' for x in stray])[-50:]
         save_state(home, st)
         srv = Server(port=st['port'], data=data, home=home, holder=holder, _lock=lock)
-        _reset_baseline(srv, st)
+        _reset_baseline(srv)
         return srv
     except BaseException:
         if srv and not others:   # a server that fails its reset would fail every later run too
@@ -282,15 +281,13 @@ def start_kit_mysql():
         raise
 
 
-def _reset_baseline(srv, st):
-    """Back to the baseline for this area: the last holder's sessions, its schemas, binlogs from 000001, globals; consistency checked."""
+def _reset_baseline(srv):
+    """Back to the baseline (no schema: each area creates its own) for this area: the last holder's sessions, its schemas, binlogs from 000001, globals; consistency checked."""
     kills = [r for r in srv.sql("SELECT CONCAT('KILL ', id, ';') FROM information_schema.processlist WHERE id <> CONNECTION_ID() AND user <> 'event_scheduler'") if r.startswith('KILL ')]
     for k in kills:   # a session gone meanwhile (1094): fine
         with contextlib.suppress(RuntimeError):
             srv.sql(k)
-    base = hashlib.sha1(json.dumps(BASELINE, separators=(',', ':')).encode()).hexdigest()[:12]
-    reseed = st.get('baseline') != base
-    dbs = [d for d in srv.sql(f'SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ({SYS_DBS})') if d and (reseed or d not in BASELINE['schemas'])]
+    dbs = [d for d in srv.sql(f'SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ({SYS_DBS})') if d]
     known = set(srv.sql('SELECT schema_name FROM information_schema.schemata'))
     for d in os.listdir(srv.data):   # an empty schema folder no schema owns (a killed CREATE DATABASE): ERROR 3678 on its next create
         p = osp.join(srv.data, d)
@@ -298,16 +295,11 @@ def _reset_baseline(srv, st):
             os.rmdir(p)
     for d in dbs:
         srv.sql(f'DROP DATABASE `{d}`')
-    if reseed and BASELINE['sql']:
-        srv.sql(BASELINE['sql'])
     srv.sql('RESET MASTER')
     srv.sql('SET GLOBAL max_execution_time = DEFAULT, slow_query_log = DEFAULT')
-    if reseed:
-        st['baseline'] = base
-        save_state(srv.home, st)
     now = ','.join(srv.sql(f'SELECT schema_name FROM information_schema.schemata WHERE schema_name NOT IN ({SYS_DBS}) ORDER BY 1'))
     logs = len(srv.sql('SHOW BINARY LOGS'))
-    if now != ','.join(sorted(BASELINE['schemas'])) or logs != 1:
+    if now or logs != 1:
         raise RuntimeError(f"Start-TestMySql: not at the baseline after the reset (schemas '{now}', {logs} binlog(s))")
 
 

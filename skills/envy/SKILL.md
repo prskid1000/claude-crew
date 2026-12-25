@@ -43,7 +43,7 @@ python -X utf8 $L logs -Env <env> -Service <svc> [-Grep <re>] [-Since <min>]; py
 python -X utf8 $L promote -Env <env> -Agent <id> -Branch <branch> -Note "<goals passed>"   # 5. every goal passed
 python -X utf8 $L release -Env <env> -Agent <id>   # 6. always, also on early stop
 ```
-- Step 2: "[<env>-<bird>] lane k": test there. REFUSED: `crafty.py wt sync`, resolve, deploy again. REJECTED / ROLLED
+- Step 2: "[<lane id>] lane k": test there. REFUSED: `crafty.py wt sync`, resolve, deploy again. REJECTED / ROLLED
   BACK: read the message and `logs`, fix, deploy again.
 - Step 3: lease only the services you test (dependencies come along; whole env only with `-All`), right before the
   checks; exit 3 = no lease yet, call again. On "deploy of <svc> starting, pause": stop checks on it until "deploy done"
