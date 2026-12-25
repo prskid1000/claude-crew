@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-123 config · L125-421 fetchers · L423-444 probe · L446-452 parts · L454-578 transcribe · L580-692 vision ·
-  L694-820 index · L822-900 read · L902-1034 verbs · L1036-1185 cli
+Sections: L42-123 config · L125-422 fetchers · L424-445 probe · L447-453 parts · L455-579 transcribe · L581-693 vision ·
+  L695-821 index · L823-901 read · L903-1035 verbs · L1037-1186 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -411,13 +411,14 @@ def fetch(link, refresh=False):
     if res['kind'] == 'video' and tool('ffprobe'):
         res['srcSha'] = sha_file(res['file'])
         res['file'] = seekable(res['file'], src)
-    if res['kind'] != 'unreadable':   # only now: a kill during the conversion leaves the kept copy
-        shutil.rmtree(was, ignore_errors=True)
     if res['kind'] in ('video', 'image'):
         res['sha'] = sha_file(res['file'])
         res.setdefault('srcSha', res['sha'])
         res['bytes'] = osp.getsize(res['file'])
+        shutil.rmtree(was, ignore_errors=True)   # only now: a kill in the conversion or the hash leaves the kept copy
         save_json(fj, res)
+    elif res['kind'] != 'unreadable':
+        shutil.rmtree(was, ignore_errors=True)
     return res
 
 # ---- probe: ffprobe facts
