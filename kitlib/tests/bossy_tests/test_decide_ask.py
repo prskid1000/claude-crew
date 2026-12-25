@@ -62,7 +62,7 @@ def test_ask_and_answer_write_wake_rows(kit_env, capsys):   # the coordinator's 
     assert [(r['agent'], r['source']) for r in rows] == [('coordinator', 'decide-ask'), ('devy-1', 'decide-answer')]
 
 
-def test_a_hold_answer_prints_the_agent_that_fixes_the_mrs(kit_env, capsys):   # dec-still, dec-still-2: held for hours with no agent on them
+def test_a_hold_answer_prints_the_agent_that_fixes_the_mrs(kit_env, capsys, monkeypatch):   # dec-still, dec-still-2: held for hours with no agent on them
     from _kit import jsonio, paths
     jsonio.write_atomic(f"{paths.kit_path('launches', create=True)}/wf_1.json", json.dumps({'at': '2026-12-25T07:00:00Z', 'args': {'run': 'wave-x', 'brief': 'D:/w/wave.md'}}))
     d = paths.kit_path('decisions', create=True)
@@ -76,6 +76,11 @@ def test_a_hold_answer_prints_the_agent_that_fixes_the_mrs(kit_env, capsys):   #
         if i == 'dec-1':
             call = json.loads(calls[0][6:-1])
             assert call['subagent_type'] == 'devy' and all(x in call['prompt'] for x in ('devy-rm-edit-hand', 'merge_requests/7', 'decide show dec-1', 'D:/w/wave.md', 'A.java:5', '"raw" value', 'keep the old field'))
+    from bossy.lib import crash_gate
+    monkeypatch.setattr(crash_gate, 'ask_first', lambda agent, run: f'{agent} of {run} waits')   # a crash ask is open: no start line
+    assert decide.decide('answer', id_='dec-1', answer='B', by='owner') == 0
+    out = capsys.readouterr().out
+    assert 'HELD: rm-edit of wave-x waits' in out and 'Agent(' not in out
 
 
 def test_ask_usage_gap_and_standing_rule_then_publish_and_watch(kit_env, monkeypatch, capsys):

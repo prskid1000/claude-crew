@@ -598,15 +598,17 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
 
 
 def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env, monkeypatch):
-    """A repeat leads with the exact rewrite, a third denial in a row by one rule says STOP, a fifth messages the coordinator."""
+    """A repeat leads with the rewrite, the third says STOP, the fifth rings."""
     gd = importlib.import_module('crafty.lib.guard')
     from crafty.lib import supervise_report
     sent = []
     monkeypatch.setattr(supervise_report, 'send_board_msg', lambda *a: sent.append(a))
     monkeypatch.setattr(sys, 'path', [p for p in sys.path if not p.replace('\\', '/').rstrip('/').endswith('kitlib/crafty')])
     monkeypatch.delitem(sys.modules, 'kit_config', raising=False)
+    import time
     got = []
-    for i in range(12):   # 6-11: a probe, its transcript is no file
+    for i in range(12):   # 6-11: a probe
+        monkeypatch.setattr(time, 'time', lambda: 4 * i)
         g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': f'ls d{i} | grep x'}, 'cwd': '.', 'session_id': f's-{i // 6}', 'agent_id': 'a-1', 'transcript_path': [__file__, 'none'][i // 6]}, True)
         g.raw = f'ls d{i} | grep x'
         try:
