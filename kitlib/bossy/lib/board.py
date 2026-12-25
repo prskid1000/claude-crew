@@ -3,8 +3,8 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-552 helpers · L555-791 check · L794-871 verbs · L874-986 handoffs"""
-import datetime, glob, json, os, re, sys, time, uuid
+Sections: L18-553 helpers · L556-795 check · L798-875 verbs · L878-990 handoffs"""
+import datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
 
@@ -150,10 +150,11 @@ def _was_running(at):
 
 def _tx_moved(e, every=None):
     """The row's transcript mtime when written within idle.beatMinutes (its agent lives on, e.g. resumed in a new session process), else 0;
-    0 too when a later row shares the transcript (a re-join: this row is superseded), or when every session that runs now started after that
+    0 too when a later row shares the transcript (a re-join: this row is superseded; one that left hides no row still open), or when every session that runs now started after that
     write: nobody is left who could go on with it, so it was cut, however short ago."""
     t = str(e.get('transcript') or '')
-    if not t or any(o.get('transcript') == t and o.get('session') != e.get('session') and str(o.get('joined') or '') > str(e.get('joined') or '')
+    if not t or any(o.get('transcript') == t and o.get('session') != e.get('session') and (o.get('status') != 'left' or e.get('status') == 'left')
+                    and str(o.get('joined') or '') > str(e.get('joined') or '')
                     for o in (rows() if every is None else every)):
         return 0.0
     mt = osp.getmtime(t) if osp.isfile(t) else 0.0
@@ -480,7 +481,7 @@ def _beat(a, d, stale):
             return None
         x['beat'] = paths.kit_stamp()
         h = proc.holder()
-        if h.get('holderPid') and h['holderPid'] != x.get('holderPid') and util.holder_alive(x) is not True and (_tx_moved(x) or not x.get('transcript')):
+        if h.get('holderPid') and h['holderPid'] != x.get('holderPid') and util.holder_alive(x) is not True and (_tx_moved({**x, 'status': ''}) or not x.get('transcript')):
             x.update(h)   # resumed in a new session process: the row follows it (a dead holder had each health mark it crashed again)
         if a['status']:
             x['status'] = a['status']
@@ -743,6 +744,9 @@ def _leave(a, d, stale):
         print(f"left ({s}) {'under a stop' if halted else 'with open work'}: your checkpoint and leases are kept{'; end your turn, status stopped' if halted else ''}")
         return 0
     print(f"left ({s}){f': handoff brief {handoff} (a fresh agent continues: board join prints CONTINUE)' if handoff else ''}")
+    more = [e for e in every if left.get('transcript') and e.get('transcript') == left['transcript'] and e.get('session') != s and e.get('status') != 'left']
+    if more:
+        print('still on the board from this transcript, its shells stay: ' + ', '.join(f"{e.get('agent')} ({e.get('session')})" for e in more) + '; finished there too: board leave -Session <it>')
     return 0
 
 

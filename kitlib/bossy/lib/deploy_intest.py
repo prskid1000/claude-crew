@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-507 intest"""
+Sections: L16-513 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -188,7 +188,13 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
     def add(outcome, detail):
         tally.setdefault(outcome, []).append(detail)
 
-    n_it, chk, unpr, queue = 0, [], [], list(cand)
+    n_it, chk, unpr, queue, seen = 0, [], [], list(cand), {}
+    if lists and len(queue) > 20 and tracker.tr_can('updated'):   # 12-25: a sweep viewed 300 closed or in-test tasks one by one, 10 min
+        try:
+            seen = {t['id']: t for t in tracker.tr_a('updated', {'lists': lists, 'since': t0 - 86400 * (days + 1)})
+                    if tracker.status_is(t['status'], ['closed', 'inTest'], t['list'])}
+        except Exception as e:
+            print(f'WARNING: mark-in-test: {e}: each task is viewed', file=sys.stderr)
     for id_ in queue:
         n_it += 1
         if budget_sec and id_ not in first and n_it > len(first) + 1 and time.time() - t0 > 0.6 * budget_sec:
@@ -198,7 +204,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         prog(f'task {n_it}/{len(cand)} {id_}')
         chk.append(id_)
         try:
-            info = tracker.get_task(id_)
+            info = seen.get(id_) or tracker.get_task(id_)
         except Exception as e:
             if jsonio.remove_gone_task(id_, e):
                 gone.append(id_)

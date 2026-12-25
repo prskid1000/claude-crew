@@ -7,7 +7,7 @@ Each commit -> its MR (the message's ref, else mr.list merge / squash / head sha
 else tracker.branchRx on MR title, source branch or commit subject) + tracker status. deploy_intest.mark_in_test imports reached_mrs (intest -Env).
 Outputs: counts + a people table; sidecar <runtime>/deploys/compare-<slug>.json (-Json: that JSON on stdout). Read-only on repos, host and tracker.
 Exit codes: 0 ok · 1 a checkout, ref or git call failed · 2 usage.
-Sections: L20-86 dates and git · L89-167 links · L170-269 compare and env · L272-383 report and verb"""
+Sections: L20-91 dates and git · L94-172 links · L175-274 compare and env · L277-388 report and verb"""
 import datetime, json, os.path as osp, re, time
 from concurrent.futures import ThreadPoolExecutor
 
@@ -74,6 +74,11 @@ def ref(repo, name):
         if c and not util.git('rev-parse', '--verify', '-q', f'{c}^{{commit}}', cwd=repo).code:
             return c
     return ''
+
+
+def fetch(repo, *names):
+    """Fetch these origin branches; everything when one is a sha, a tag or gone: one such name fails a fetch by name whole."""
+    return all(ref(repo, x) == f'origin/{x}' for x in names if x) and host.git_fetch(repo, refs=list(names)) or host.git_fetch(repo)
 
 
 def _anc(repo, a, b):
@@ -197,7 +202,7 @@ def _finish(rep, repo, rn, cs, deadline, walked, statuses=True):
 def compare_repo(rp, a, b, since, until, deadline):
     """-From a -To b: each side's own commits (cherry-picks present), first-parent history in range, merges, MRs, tasks."""
     d, rn = str(rp.get('checkout') or ''), str(rp.get('name') or '')
-    host.git_fetch(d, refs=[a, b])
+    fetch(d, a, b)
     ra, rb = ref(d, a), ref(d, b)
     if not ra or not rb:
         raise RuntimeError(f"{rn}: ref {a if not ra else b} not found in {d} (fetched origin)")
@@ -229,7 +234,7 @@ def env_repo(rp, dep, since, until, deadline, statuses=True):
     """A deploy row's branch: pushes in range from its CI runs (else git dates), the commits they brought, their MRs and tasks."""
     d, rn, br = str(rp.get('checkout') or ''), str(rp.get('name') or ''), str(dep.get('branch'))
     src = next(iter(config.split_list(dep.get('from') or [])), '') or str(rp.get('target') or 'main')
-    host.git_fetch(d, refs=[br, src])
+    fetch(d, br, src)
     rbr, rsrc = ref(d, br), ref(d, src)
     if not rbr:
         raise RuntimeError(f'{rn}: deploy branch {br} not found in {d}')

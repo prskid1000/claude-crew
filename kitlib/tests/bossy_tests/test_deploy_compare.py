@@ -109,6 +109,17 @@ def test_env_reach_and_intest(repo, monkeypatch, capsys):
     assert 'SKIP  abc  no MRs found' in capsys.readouterr().out   # past the assignee check, at the MR probe
 
 
+def test_fetch_by_name_only_for_origin_branches(repo, monkeypatch):
+    """A sha, a tag or a deleted branch in the list failed the whole fetch: the other branch was compared as last fetched."""
+    dc, d, got = repo['dc'], repo['d'], []
+    monkeypatch.setattr(dc.host, 'git_fetch', lambda r, refs=(): got.append(list(refs)) or refs != ['main', 'staging'])
+    for b in ('main', 'staging'):
+        _git(d, 'update-ref', f'refs/remotes/origin/{b}', b)
+    for names in (('main', ''), ('main', repo['hot'][:9]), ('main', 'staging')):   # the last: gone on origin, its old copy here
+        dc.fetch(str(d), *names)
+    assert got == [['main', ''], [], ['main', 'staging'], []]
+
+
 def test_intest_skip_names_the_track_blocker():
     from bossy.lib.deploy_intest import track_blocker
     trk = {'tasks': {'A': {'mrs': ['w!1'], 'holdPromotion': 'deferred G1'}, 'B': {'mrs': []}, 'C': {'mrs': ['w!2', 'j!3']},

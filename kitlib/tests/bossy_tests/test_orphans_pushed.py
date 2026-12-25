@@ -61,6 +61,10 @@ def test_the_land_train_branch_is_no_orphan(kit_env, origin_clone):
     git(kc, 'fetch', '-q', 'origin')
     orphans.orphan_work(kit=str(kc), board=[], grace_min=10)
     assert not osp.exists(osp.join(orphans.paths.kit_path('orphans'), 'kit-train.json'))
+    assert (orphans._count(str(kc), 'origin/main..main'), orphans._count(str(kc), 'origin/gone..main')) == (0, 1)   # a failed count is no proof
+    git(kc, 'push', '-q', 'origin', 'HEAD:refs/heads/wip/f/s')   # a slot's rescue, its work on main, its target deleted: closed
+    orphans.save({'name': 's-f-s', 'kind': 'pool slot', 'path': '', 'repo': str(kc), 'branch': 'f/s', 'target': 'gone', 'files': [], 'idleMin': 200, 'done': 'x', 'rescued': True, 'patch': '', 'relaunch': ''})
+    assert not [r for r in orphans.orphan_records(str(kc)) if r['name'] == 's-f-s']
     orphans.save({'name': 'kit-train', 'kind': 'kit branch', 'path': '', 'branch': 'kit/train', 'files': [], 'idleMin': 200, 'done': 'x', 'rescued': False, 'relaunch': ''})
     assert [r for r in orphans.orphan_records(str(kc)) if r['branch'] == 'kit/train'] == []
     git(kc, 'checkout', '-q', '-b', 'kit/picked', 'origin/main')   # its work cherry-picked onto main: a script drops it, no agent

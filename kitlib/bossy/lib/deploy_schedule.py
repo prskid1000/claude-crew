@@ -5,7 +5,7 @@ Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / wa
 Sections: L15-101 timing · L104-200 shape · L203-257 migrations · L260-315 pattern · L318-461 schedule · L464-699 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
-from _kit import cli, clock, config, host, jsonio, locks, log, params, paths, proc
+from _kit import cli, clock, config, host, jsonio, locks, log, params, paths
 from bossy.lib import util
 from bossy.lib.deploys import canon_mr
 
@@ -55,7 +55,7 @@ def history(repo, row, runs=None):
         cf = osp.join(paths.kit_path('cache', create=True), 'deploy-timings.json')
         cache = jsonio.read_json(cf) if osp.exists(cf) else None
         cache = cache if isinstance(cache, dict) else {}
-        p, n0 = host.host_project(repo, raw=True), len(cache)
+        p, was = host.host_project(repo, raw=True), dict(cache)
         try:
             want = ('success', 'failed', 'running') if row.get('job') else ('success',)   # a deploy job set: live never waits for e2e
             rs = [r for r in (host.invoke('ci.runs', {'repo': p, 'ref': row['branch'], 'per_page': 2 * runs}) or []) if r and host.ci_state(str(r.get('status'))) in want][:runs]
@@ -69,7 +69,7 @@ def history(repo, row, runs=None):
             if x.get('total') is not None and (not row.get('job') or x.get('live') == 'success'):
                 out.append({**x, 'at': _iso(x.get('at')), 'src': 'host'})
                 seen.add(str(x.get('sha')))
-        if len(cache) != n0:
+        if cache != was:
             keep = dict(sorted(cache.items(), key=lambda kv: offset(kv[1].get('at')) or clock.MIN, reverse=True)[:500])
             try:
                 jsonio.write_atomic(cf, json.dumps(keep, separators=(',', ':')))

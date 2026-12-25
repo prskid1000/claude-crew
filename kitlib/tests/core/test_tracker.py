@@ -511,6 +511,14 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     parts = [{'text': 'see'}, {'type': 'attachment', 'attachment': {'title': 'v.mp4', 'url': 'https://a.clickup-attachments.com/v.mp4'}}, {'type': 'image', 'image': {'name': 'i.png', 'url': 'https://a/i.png'}}, 'x']
     monkeypatch.setattr(CU, 'rest', lambda m, u, b, w: {'comments': [{'id': 9, 'comment': parts}, None]})
     assert adapters.invoke('tracker', 'clickup', 'files', {'id': 'abc'}) == [{'name': 'v.mp4', 'url': 'https://a.clickup-attachments.com/v.mp4', 'comment': '9'}, {'name': 'i.png', 'url': 'https://a/i.png', 'comment': '9'}]   # comment files the CLI drops
+    row = {'name': 'n', 'status': {'status': 'done'}, 'list': {'id': 'L'}}
+    monkeypatch.setattr(CU, 'workspace', lambda v: 'w')
+    monkeypatch.setattr(CU, 'rest', lambda m, u, b, w: seen.append(u) or {'tasks': [{'id': len(seen), **row}] * (100 if len(seen) == 1 else 1)} if len(seen) < 3 else {})
+    seen = []
+    got = adapters.invoke('tracker', 'clickup', 'updated', {'lists': ['L', 'M'], 'since': 5})
+    assert len(got) == 101 and got[-1] == {'id': '2', 'name': 'n', 'status': 'done', 'list': 'L'} and 'subtasks=true&include_closed=true' in seen[1] and seen[1].endswith('date_updated_gt=5000&list_ids%5B%5D=L&list_ids%5B%5D=M&page=1')
+    with pytest.raises(RuntimeError, match='cut after 0'):   # seen: 2, then no answer
+        seen.append('') or adapters.invoke('tracker', 'clickup', 'updated', {'lists': ['L'], 'since': 5})
     long = 'W1 · fix it · ' + ' '.join(f'https://g/r/-/merge_requests/{n}' for n in range(30))
     assert CU.item_cap(long, 120) == 'W1 · fix it · https://g/r/-/merge_requests/0 https://g/r/-/merge_requests/1 https://g/r/-/merge_requests/2 +27 MRs'
     assert CU.item_cap('W1 · ' + 'w' * 50, 20) == 'W1 · ' + 'w' * 14 + '…' and CU.item_cap('W1 · ok') == 'W1 · ok'   # checklist names within ClickUp's cap
