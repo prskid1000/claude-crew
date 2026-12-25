@@ -1059,7 +1059,7 @@ def add_relaunch_obs(run_id):
     ev = list(jsonio.read_jsonl(j))
     got = [e.get('agentId') for e in ev if e.get('type') == 'result']
     by = {}
-    for s in [e for e in ev if e.get('type') == 'started']:
+    for s in {e.get('agentId'): e for e in ev if e.get('type') == 'started'}.values():   # a resumed agent starts twice
         by.setdefault(re.sub(r'~retry\d+$|@redo\d*$', '', _s(s.get('label'))), []).append(s)
     n, cut = 0, False
     for b, ss in by.items():

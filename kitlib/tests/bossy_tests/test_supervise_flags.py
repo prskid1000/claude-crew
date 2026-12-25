@@ -186,6 +186,10 @@ def test_a_resumed_agent_counts_as_one_step(kit_env, monkeypatch, tmp_path, caps
     report.audit(run='wf_twice')
     out = capsys.readouterr().out
     assert out.count('step dev:p1') == 1 and out.count('step dev:p2') == 1, out
+    with open(d / 'journal.jsonl', 'a', encoding='utf-8') as fh:
+        fh.write('{"type": "finished"}\n')
+    row = next(x for x in supervise_report.status_rows() if 'wf_twice' in str(x.get('name')))
+    assert row['done'] == '2/2 steps', row
 
 
 def test_a_workflow_flag_names_the_run_it_was_launched_as(kit_env, monkeypatch, tmp_path):

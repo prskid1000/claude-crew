@@ -24,6 +24,20 @@ def test_relaunch_obs_once_per_run(kit_env, tmp_path, monkeypatch):
     assert all(json.loads(open(f, encoding='utf-8').read()).get('completed') for f in files)
 
 
+def test_relaunch_obs_counts_a_resumed_retry_once(kit_env, tmp_path, monkeypatch):
+    """A retry agent with two start lines in the journal is one relaunch."""
+    from _kit import status
+    d = tmp_path / 'wf_a'
+    d.mkdir()
+    ev = [{'type': 'started', 'agentId': 'a1', 'label': 'build:p1'}] + [{'type': 'started', 'agentId': 'a2', 'label': 'build:p1~retry1'}] * 2 + [{'type': 'result', 'agentId': 'a2'}]
+    (d / 'journal.jsonl').write_text(''.join(json.dumps(e) + '\n' for e in ev), encoding='utf-8')
+    monkeypatch.setattr(status, 'workflow_dirs', lambda: [str(d)])
+    seen = []
+    monkeypatch.setattr(outcomes, '_add_obs', lambda *a: seen.append(a))
+    outcomes.add_relaunch_obs('wf_a')
+    assert seen == [('workflows.relaunchTries', 1, '', 'ok')]
+
+
 def test_launch_done_resolves_a_run_name_to_its_record(kit_env, tmp_path, monkeypatch, capsys):
     """launch -Done given a run name finds that run's launch record."""
     from bossy.lib import launch
