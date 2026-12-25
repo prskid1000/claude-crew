@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-53 context · L56-290 rows · L293-586 record · L589-701 ledger · L704-926 summaries · L929-1174 context flags ·
-  L1177-1317 waste
+Sections: L24-55 context · L58-350 rows · L353-651 record · L654-766 ledger · L769-993 summaries · L996-1241 context flags ·
+  L1244-1384 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -25,9 +25,11 @@ from bossy.lib.usage import (
 CTX_CATS = [('ki', 'kit instructions'), ('ko', 'kit script output'), ('wf', 'kit work files'), ('cc', 'Claude Code'), ('po', 'project + owner text'), ('ti', 'task input'), ('cd', 'code reads'),
             ('bt', 'build + test output'), ('ot', 'other output + web'), ('mo', 'visible output'), ('th', 'thinking'), ('ux', 'unexplained')]
 NC = len(CTX_CATS)
+OT_KINDS = ('own script', 'inline python', 'git', 'glab / gh', 'sql', 'web', 'other shell', 'tools and texts')   # what is inside 'other output + web'
+NK = len(OT_KINDS)
 KI, KO, WF, CC, PO, TI, CD, BT, OT, MO, TH, UX = range(NC)
 KIT = (KI, KO, WF)   # the Kit %
-CTX_V = 6   # the record's version: an older one is read again from its start
+CTX_V = 7   # the record's version: an older one is read again from its start
 CTX_RATE = {'schema': 1.12, 'text': 1.67, 'result': 1.81, 'diag': 0.71, 'queued': 1.95, 'out': 1.0}   # tokens per bytes / 4, fitted on the exact growth of 29,940 calls (2026-12-23, error 6%)
 _CTX_P = {}
 _CTX_DEF = {'imageTokens': 1600, 'compactMinTokens': 50000, 'compactDrop': 0.5, 'bigResultTokens': 8000, 'logTokens': 4000}
@@ -45,7 +47,7 @@ def new_context_rec(role=''):
     the start in bytes / 4 (the unit of budget.instructions); hours[clock hour] = [[add x NC, car x NC, w x 6, compactions, peak, calls],
     its 3 largest results, its most re-read file]: a row of the page counts only its own hours."""
     return {'v': CTX_V, 'role': role, 'off': 0, 'n': 0, 's0': 0, 'pk': 0, 'sum': 0, 'last': 0, 'cmp': 0, 'ho': 0, 'cut': 0, 'kl': 0, 'snap': 0, 'lastId': '', 'lastOut': 0, 'lastTh': 0,
-            'add': [0] * NC, 'car': [0] * NC, 'live': [0.0] * NC, 'fix': [0.0] * NC, 'pend': {}, 'rd': {}, 'rmax': [0, ''], 'w': [0] * 6, 'top': [], 'hours': {}}
+            'add': [0] * NC, 'car': [0] * NC, 'ok': [0] * NK, 'live': [0.0] * NC, 'fix': [0.0] * NC, 'pend': {}, 'rd': {}, 'rmax': [0, ''], 'w': [0] * 6, 'top': [], 'hours': {}}
 
 
 def recorded(cx):
@@ -101,8 +103,54 @@ def _kit_runs(c):
     return [m for m in _KIT_CMD.finditer(c) if _KIT_RUN.search(c[max(0, m.start() - 300):m.start()])]
 
 
+_QUOTED = re.compile(r'''"(?:\\.|[^"\\])*"|'[^']*\'''')
+_LEAD = re.compile(r'^(?:[({!]\s*|(?:do|then|else|if|while|until|time)\s+|timeout\s+\S+\s+|function\s+\w+\s*\{?\s*|\w+\(\)\s*\{\s*|\w+=(?:Q|\$\([^)]*\)|[^\s;|&]*)(?:\s+|$))+')
+_SOURCE_READ = re.compile(r'(?:cat|head|tail|nl|awk|grep|rg|sed\s+(?:-\w+\s+)*-n|Get-Content|Select-String|git(?:\s+(?:-C\s+\S+|-c\s+\S+|--no-\S+))*\s+(?:grep|show|diff|blame))(?![\w-])')
+_NO_SOURCE = re.compile(r'\s--(?:stat|shortstat|numstat|name-only|name-status)\b|(?<![\d&>])>{1,2}(?!&)|<<')   # a summary, or the text went to a file
+_LOG_FILE = re.compile(r'(?i)\.(?:log|out)\b|surefire|(?:build|test)[\w-]*\.txt\b')
+
+
+def shell_statements(c):
+    """[(statement's first pipeline part without cd / export / VAR= leads, quoted text shown as Q; its raw text)]; heredoc bodies left out."""
+    c = re.sub(r'(?ms)(<<-?[ \t]*([\'"]?)(\w+)\2[^\n]*)\n.*?^[ \t]*\3[ \t]*$', r'\1', str(c or ''))
+    kept = []
+    masked = _QUOTED.sub(lambda m: kept.append(m.group(0)) or 'Q', c.replace('\\\n', ' '))
+    q, out = iter(kept), []
+    for s in re.split(r'&&|\|\||;|\r?\n', masked):
+        raw = re.sub(r'\bQ\b', lambda m: next(q, 'Q'), s)
+        s = _LEAD.sub('', s.strip()).split('|')[0].strip()
+        if s and not re.match(r'(?:cd|export|set|source|echo|printf)\b', s):
+            out.append((s, raw))
+    return out
+
+
+def _source_read(c):
+    """(category, item) when a statement anywhere in the chain prints a file's or a commit's text: a build log, else code; None."""
+    hits = [raw for s, raw in shell_statements(c) if _SOURCE_READ.match(s) and not _NO_SOURCE.search(s)]
+    if not hits:
+        return None
+    return (BT, 'build log read') if all(_LOG_FILE.search(x) for x in hits) else (CD, 'shell reads')
+
+
+def _shell_kind(c):
+    """The kind of a shell output that is no read and no kit script (a chain: the first of OT_KINDS it runs)."""
+    ss = [s for s, _ in shell_statements(c)]
+    py = r'(?:\S*[\\/])?(?:py|python[\d.]*|\$\{?PY\w*\}?)(?:\.exe)?(?:\s+-[XW]\s+\S+|\s+-[uBEIs])*\s+'
+    for kind, rx in (('own script', py + r'(?!-c\b|-m\b|-\s|-$|<<)(?:Q|\S+\.py)|node\s+[^-\s]'), ('inline python', py + r'(?:-c\b|-\s|-$|<<)|node\s+-e\b'),
+                     ('glab / gh', r'(?:glab|gh)\b'), ('sql', r'(?:mysql|psql|sqlcmd|sqlite3)\b'), ('web', r'(?:curl|wget|Invoke-WebRequest|Invoke-RestMethod)\b'), ('git', r'git\b')):
+        if any(re.match(rx, s) for s in ss):
+            return kind
+    return 'other shell'
+
+
+def ot_kind(item):
+    """The OT_KINDS index of an 'other output + web' item."""
+    k = item[7:] if item.startswith('shell: ') else 'web' if item.startswith(('WebFetch', 'WebSearch')) else 'sql' if item == 'mcp sql' else 'tools and texts'
+    return OT_KINDS.index(k.replace(' (image)', '')) if k.replace(' (image)', '') in OT_KINDS else NK - 1
+
+
 def context_cmd_cat(c):
-    """(category, item) of a shell command's output: the kit scripts it runs, a product build, a read, else other."""
+    """(category, item) of a shell command's output: the kit scripts it runs, a product build, a read anywhere in the chain, else other by its kind."""
     c = str(c or '')
     read = _READ.search(c)
     if not read and re.search(r'note\s+inject', c):
@@ -128,7 +176,7 @@ def context_cmd_cat(c):
         return WF, 'shell reads of ' + ('agents\' work folders' if re.search(r'(?i)[\\/]work[\\/]agents[\\/]', c) else '.runtime/.state')
     if read or re.search(r'(?i)^\s*(cd\s+\S+\s*(&&|;)\s*)?(cat|head|tail|sed\s+-n|grep|rg|Get-Content|Select-String|git\s+(-C\s+\S+\s+)?(grep|show|diff|blame))\b', c):
         return CD, 'shell reads'
-    return OT, 'shell'
+    return _source_read(c) or (OT, f'shell: {_shell_kind(c)}')
 
 
 _TOOL_RX = (r'^(?:(?:pwsh|powershell)\S*(?:\s+-\w+)*\s+-c\w*\s+["\']?(?:&\s+)?|timeout\s+\S+\s+|cmd(?:\.exe)?\s+//?c\s+["\']?|(?:ba|z)?sh\s+-l?c\s+["\']?|env\s+(?:\w+=\S*\s+)*|sudo\s+|xvfb-run\s+(?:-\S+\s+)*|time\s+)*'   # ref-ok: product build wrappers in any shell
@@ -161,7 +209,7 @@ def context_tool_cat(name, key):
         return context_cmd_cat(key)
     if re.match(r'^(Read|Grep|Glob|LSP|NotebookRead)$', name):
         return context_path_cat(key, name)
-    return (CC, 'ToolSearch schemas') if name == 'ToolSearch' else (OT, 'mcp' if name.startswith('mcp__') else name or 'result without its call')
+    return (CC, 'ToolSearch schemas') if name == 'ToolSearch' else (OT, 'mcp sql' if name.startswith('mcp__') and name.endswith('run_sql') else 'mcp' if name.startswith('mcp__') else name or 'result without its call')
 
 
 def context_sections(txt, name):
@@ -181,9 +229,21 @@ def _chain_reads(c):
     return ('d' if ws & {'show', 'diff'} else '') + ('g' if ws & {'grep', 'rg'} else '')
 
 
+_SOURCE_LINE = re.compile(r'\s{0,8}\d{1,5}(?:\t|\| |: |:(?=\s))')   # a numbered source line: '12\t', '12: ', '12| ' (a clock time is none)
+_SCRIPT_ITEMS = ('shell: own script', 'shell: inline python', 'shell: other shell')
+
+
+def _prints_source(txt):
+    """Half or more of a script's 20+ lines are numbered source lines or <file>:<line>: hits: it read code."""
+    ls = [x for x in txt.splitlines() if x.strip()]
+    return len(ls) >= 20 and 2 * sum(1 for x in ls if _SOURCE_LINE.match(x) or _CODE_LINE.match(x)) >= len(ls)
+
+
 def context_chain_items(cat, item, reads, txt):
     """[(category, item, text)] of a shell result: the diff and the numbered grep hits of a chain (reads: _chain_reads) are code reads, the
     rest stays the script's output; plain text a chain printed is not told apart."""
+    if cat == OT and item in _SCRIPT_ITEMS and _prints_source(txt):
+        return [(CD, 'shell reads', txt)]
     if cat != KO or not reads:
         return [(cat, item, txt)]
     out, seen, head, a, b = ([], []), False, False, 0, 0   # a, b: old and new lines the hunk still owes
@@ -293,7 +353,7 @@ def context_tok(c):
 # ---- record: one transcript's context, line by line (led: a ContextLedger that keeps every item of the same walk)
 def _cx_hour(cx, hr):
     """The hour's [vector, largest results, most re-read file], None without an hour."""
-    return cx['hours'].setdefault(hr, [[0] * (2 * NC + 9), [], [0, '']]) if hr else None
+    return cx['hours'].setdefault(hr, [[0] * (2 * NC + 9 + NK), [], [0, '']]) if hr else None   # add, car, w 6, ok NK, compactions, peak, calls
 
 
 def _put(cx, cat, tok, hr):
@@ -311,6 +371,11 @@ def add_context_tok(cx, cat, raw, hr, kind='text', item='', led=None):
     if cat == KI and _i(cx['s0']):
         cx['kl'] += round(raw)
     _put(cx, cat, raw * CTX_RATE[kind], hr)
+    if cat == OT:
+        k = ot_kind(item)
+        cx['ok'][k] += round(raw * CTX_RATE[kind])
+        if (h := _cx_hour(cx, hr)) is not None:
+            h[0][2 * NC + 6 + k] += round(raw * CTX_RATE[kind])
     if led:
         led.add(cat, item, raw * CTX_RATE[kind])
 
@@ -743,7 +808,7 @@ def context_whole(cx):
     """Build a summary dict of overall totals, peaks, carried/added vectors, and top waste results for a context record."""
     return {'n': _i(cx['n']), 's0': _i(cx['s0']), 'pk': _i(cx['pk']), 'sum': _i(cx['sum']), 'last': _i(cx['last']), 'cmp': _i(cx['cmp']), 'ho': _i(cx['ho']), 'agents': 1, 'pks': _i(cx['pk']),
             'kl': _i(cx.get('kl')),
-            'add': [_i(x) for x in cx['add']], 'car': [_i(x) for x in cx['car']], 'w': [_i(x) for x in cx['w']],
+            'add': [_i(x) for x in cx['add']], 'car': [_i(x) for x in cx['car']], 'ok': [_i(x) for x in cx['ok']], 'w': [_i(x) for x in cx['w']],
             'rr': [_i(_l(cx.get('rmax'))[0] if cx.get('rmax') else 0), str(_l(cx.get('rmax'))[1] if len(_l(cx.get('rmax'))) > 1 else '')], 'top': list(cx.get('top') or [])}
 
 
@@ -752,8 +817,8 @@ def context_cut(o, hours):
     vs = [h[0] for h in hours.values()]
     if not sum(_i(v[-1]) for v in vs):
         return None
-    s, pk = [sum(_i(v[i]) for v in vs) for i in range(2 * NC + 7)], max(_i(v[-2]) for v in vs)
-    return dict(o, n=sum(_i(v[-1]) for v in vs), add=s[:NC], car=s[NC:2 * NC], w=s[2 * NC:2 * NC + 6], cmp=s[-1], sum=sum(s[NC:2 * NC]), pk=pk, pks=pk,
+    s, pk = [sum(_i(v[i]) for v in vs) for i in range(2 * NC + 7 + NK)], max(_i(v[-2]) for v in vs)
+    return dict(o, n=sum(_i(v[-1]) for v in vs), add=s[:NC], car=s[NC:2 * NC], w=s[2 * NC:2 * NC + 6], ok=s[2 * NC + 6:-1], cmp=s[-1], sum=sum(s[NC:2 * NC]), pk=pk, pks=pk,
                 rr=max((h[2] for h in hours.values()), key=lambda x: _i(x[0])), top=sorted((x for h in hours.values() for x in h[1]), key=lambda x: -_f(str(x).split('|')[0]))[:3])
 
 
@@ -775,7 +840,7 @@ def join_context(lst):
     vec = lambda k, n: [int(sum(_f(_l(x.get(k))[i] if i < len(_l(x.get(k))) else 0) for x in ls)) for i in range(n)]
     rr = sorted(ls, key=lambda x: -_i(_l(x.get('rr'))[0] if x.get('rr') else 0))[0].get('rr')
     return {'n': s('n'), 's0': int(s('s0') * 1.0 / max(1, len(ls))), 'pk': int(max(_f(x.get('pk')) for x in ls)), 'sum': s('sum'), 'last': _i(ls[-1].get('last')),
-            'cmp': s('cmp'), 'ho': s('ho'), 'agents': s('agents'), 'pks': s('pks'), 'add': vec('add', NC), 'car': vec('car', NC), 'w': vec('w', 6), 'rr': list(_l(rr)),
+            'cmp': s('cmp'), 'ho': s('ho'), 'agents': s('agents'), 'pks': s('pks'), 'add': vec('add', NC), 'car': vec('car', NC), 'ok': vec('ok', NK), 'w': vec('w', 6), 'rr': list(_l(rr)),
             'top': sorted((t for x in ls for t in _l(x.get('top')) if t), key=lambda t: -_f(str(t).split('|')[0]))[:3]}
 
 
@@ -811,6 +876,8 @@ def context_tip(cx, head=''):
     for i in range(NC):
         if _f(car[i]) > 0 or _f(add[i]) > 0 or i == UX:   # 'unexplained' always shows, 0 when the estimates came out over the exact size
             ls.append(f'{CTX_CATS[i][1]} {_fz(car[i])} ({max(0, round(100 * _f(car[i]) / ct))}%) · {_fz(add[i])}')
+        if i == OT and (ok := [(_f(v), OT_KINDS[k]) for k, v in enumerate(_l(cx.get('ok'))) if _f(v) > 0]):
+            ls.append('  of it, by new text: ' + ' · '.join(f'{n} {round(100 * v / sum(x for x, _ in ok))}%' for v, n in sorted(ok, reverse=True) if round(100 * v / sum(x for x, _ in ok))))
     if _f(car[UX]) < -0.05 * ct:
         ls.append(f"note: the sizes are estimates; here they add up to {round(100 * (1 - _f(car[UX]) / ct))}% of the exact total")
     ws = context_waste(cx)

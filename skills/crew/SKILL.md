@@ -33,6 +33,7 @@ what a `HANDOFF` or `CONTEXT-CHECK` line prints. Past 80% of the budget start no
 ## Files and waits
 - **File inspection:** a log from the last line seen; a kit script or another agent's repro script is run (its top lines
   say how), never read whole; JSON: exit code, then `kitbag.py shape`, before code indexes it.
+  One call prints under 15k characters, your helper scripts too: split it.
 - **Resources:** lease only what your item declares; release when done.
 - **Waits:** first all that needs no result. Foreground: `kit_tests.py`, `crafty.py check`; with `-Agent <you>`: `crafty.py
   pipes | tracker wait`, `bossy.py decide wait | land wait` (`-MaxMinutes 55`), `envy.py wait -Id <id> -Wait 55`. Others over

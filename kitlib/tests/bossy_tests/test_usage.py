@@ -89,6 +89,32 @@ def test_context_categories_of_commands_and_paths(kit_env):
                                                 'D:/w/app/AGENTS.md', 'D:/w/app/a.java')] == [uc.TI, uc.WF, uc.KI, uc.CD, uc.PO, uc.CD]
 
 
+def test_shell_output_is_classed_by_its_reader_and_split_by_kind(kit_env):
+    """A read behind cd / export / VAR= in a chain is a code read, a filed log read a build log, the rest of 'other output' is named by kind, in the
+    ledger item and the hover."""
+    from bossy.lib import usage_context as uc
+    cat = uc.context_cmd_cat
+    for c in ('cd w; S=1a2b3c; git grep -n "total" $S -- web/src', 'export CLAUDE_AGENT=devy-1; cd ..; cat src/a.ts; sed -n 1,40p src/b.ts',
+              'cd w && f() { grep -n x "$1"; }; f a.java', 'git -C a status; git -C a show HEAD:src/a.ts', 'for f in a b; do head -50 $f; done'):
+        assert cat(c) == (uc.CD, 'shell reads'), c
+    assert cat('cd w; make > m.log 2>&1; echo $?; tail -40 m.log') == (uc.BT, 'build log read')
+    kinds = {'git -C a log --oneline -5; git -C b ls-files': 'git', 'cd w; python -X utf8 ranges.py src/a.ts | head -40': 'own script', "cd w; python - <<'E'\nprint(open('a').read())\nE": 'inline python',
+             'export G=1; glab api projects/1/merge_requests': 'glab / gh', 'curl -s http://localhost:8080/health': 'web', 'mkdir -p out': 'other shell', 'git commit -m "fix; cat a.py"': 'git'}
+    for c, k in kinds.items():
+        assert cat(c) == (uc.OT, f'shell: {k}'), c
+    src, log = ''.join(f'{i}\t    return total\n' for i in range(185, 215)), ''.join(f'12:00:{i:02d} started\n' for i in range(30))
+    ranges = 'cd w; python -X utf8 src.py java service/A.java:185-215'   # a helper that prints source is a code read, another output stays
+    assert [uc.context_chain_items(*uc.context_cmd_cat(ranges), '', t)[0][:2] for t in (src, log)] == [(uc.CD, 'shell reads'), (uc.OT, 'shell: own script')]
+    cx = uc.new_context_rec('devy')
+    for name, key, n in (('Bash', 'git -C a status', 300), ('WebFetch', 'http://x', 100)):
+        c, item = uc.context_tool_cat(name, key)
+        uc.add_context_tok(cx, c, n, '2026-12-05T10', 'result', item)
+    uc.add_context_call(cx, 5000, '2026-12-05T10')
+    whole = uc.context_whole(cx)
+    tip = uc.context_tip(uc.context_cut(whole, cx['hours']))
+    assert 'of it, by new text: git 75% · web 25%' in tip and 'of it, by new text: git 75%' in uc.context_tip(uc.join_context([whole])), tip
+
+
 def test_ledger_items_sum_to_each_calls_exact_size(kit_env, tmp_path, monkeypatch):
     """Two calls, late tool schemas, a chained note inject, a compaction: every call's categories sum to its size, kit instructions added after
     the start count in bytes / 4 until the compaction, and the ledger verb's items sum to the same total."""
