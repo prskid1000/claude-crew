@@ -142,7 +142,7 @@ def test_day_parts_split(kit_env):
     j = {'at': '2026-12-06T12:30:00', 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'stats': {'usage': {'runs': [run]}}}
     s = sr.format_supervise_html(j, parts=True, only=('runs',))['secs']['runs']
     d4, d5 = s.split("data-g='rd-2026-12-04'")[1].split("data-g='rd-")[0], s.split("data-g='rd-2026-12-05'")[1].split("data-g='rd-")[0]
-    assert '>60 min<' in d4 and '>4 h<' in d5 and '>5 h<' not in d5 and 'Build · 1 runs' in s   # time 300 = 60 + 240; one run in the kind chip
+    assert '>60 min<' in d4 and '>60 min<' in d5 and '>4 h<' not in d5 and '>5 h<' not in d5 and 'Build · 1 runs' in s   # each day its own steps' time (5 Dec holds 2 h of the run, never 4); one run in the kind chip
 
 
 def test_session_rollup(kit_env):

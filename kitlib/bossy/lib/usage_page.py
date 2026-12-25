@@ -360,7 +360,7 @@ def split_tip(o, head=''):
     """Format a tooltip showing tokens, cost per type/totals, and time splits."""
     o = o or {}
     tk, cs = split_parts(o, 'tokens'), split_parts(o, 'cost')
-    cn = lambda i: f" · {cost_text(cs['p4'][i]['v'], o)}" if cs['ok'] else ''
+    cn = lambda i: f" · {cost_text(cs['p4'][i]['v'], o) if _f(tk['p4'][i]['v']) else split_num(0, 'cost')}" if cs['ok'] else ''
     ls = [head] if head else []
     if o.get('tok') is not None or o.get('out') is not None:
         if tk['ok']:
@@ -424,7 +424,7 @@ def split_cell(o, kind, tip, peaks=None, heat=False, now=False):
             v = _heat_shade(_f(pt['v']) / _f(peaks[pt['k']])) if peaks and _f(peaks.get(pt['k'])) > 0 and _f(pt['v']) > 0 else 0
             sh = f" style='--a:{_num(v)}%'"
         vx = '—' if pt['v'] is None else '0' if _f(pt['v']) <= 0 else split_num(pt['v'], nk)   # never recorded: a dash, never 0
-        cost = f"<small>{enc(cost_text(pt['c'], o))}</small>" if pt.get('c') is not None else '<small>no price</small>' if kind == 'tc' and _f(o.get('unp')) and _f(pt['v']) > 0 else ''
+        cost = f"<small>{enc(cost_text(pt['c'], o) if _f(pt['v']) else split_num(0, 'cost'))}</small>" if pt.get('c') is not None else '<small>no price</small>' if kind == 'tc' and _f(o.get('unp')) and _f(pt['v']) > 0 else ''
         return f"<b class='kq k-{pt['k']} {cl}'{sh}>{enc(vx)}{cost}</b>"
 
     vs = sum(_f(x['v']) for x in sp['p4'])

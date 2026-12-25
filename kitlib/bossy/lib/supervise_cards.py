@@ -1,7 +1,7 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
 (moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
-Sections: L18-1930 cards · L1933-2194 page assets
+Sections: L18-1939 cards · L1942-2203 page assets
 """
 import html, json, os, re, sys
 import os.path as osp
@@ -1410,10 +1410,13 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             return {win(t1.strftime('%Y-%m-%d %H')): dict(x, spans=[[t1 - _TD(minutes=num(x.get('min'))), t1]])} if keys is None else {}
         t1, out = t_of(x.get('at')) or at, {}
         t0 = t1 - _TD(minutes=num(x.get('min')))
-        for w in sorted({win(k) for k in x['hrs'] if keys is None or k in keys}):
-            p = us.step_cut(x, lambda k: win(k) == w and (keys is None or k in keys))
+        for w, ks in _group(sorted(k for k in {*x['hrs'], *(x.get('tmh') or {})} if keys is None or k in keys), win):
+            p = us.step_cut(x, lambda k: k in ks)
             a0, a1 = max(t0, h_ax if w == '~' else _D.strptime(w, '%Y-%m-%d').replace(tzinfo=at.tzinfo)), min(t1, win_end(w))
-            out[w] = dict(p, at=a1, min=round(max(0.0, (a1 - a0).total_seconds() / 60), 1), spans=hour_spans({k: v for k, v in active(x).items() if k in p['hrs']}, keys=sorted(p['hrs'])) or [[a0, a1]])
+            if keys is not None:   # one of several board rows: from its first to its last hour, not the transcript's
+                h1 = [_D.strptime(k, '%Y-%m-%d %H').replace(tzinfo=at.tzinfo) for k in (ks[0], ks[-1])]
+                a0, a1 = max(a0, h1[0]), min(a1, h1[1] + _TD(hours=1))
+            out[w] = dict(p, at=a1, min=round(max(0.0, (a1 - a0).total_seconds() / 60), 1), spans=hour_spans(active(x), keys=ks) or [[a0, a1]])
         return out
 
     def day_parts(it, steps, first=True):   # a run over several days: a row per day with that day's part of its steps
@@ -1422,7 +1425,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             sb = step_subs(ss)
             act = merge_sp([p for x in sb for p in x['spans']])
             sp = sp_of(ss)
-            sp['wall'] = it['wall'] if len(ss) == len(steps) else rnd(sum((p[1] - p[0]).total_seconds() for p in act) / 60)
+            sp['wall'] = it['wall'] if first and len(ss) == len(steps) else rnd(sum((p[1] - p[0]).total_seconds() for p in act) / 60)
             out.append(dict(it, id=it['id'] if first and not i else f"{it['id']}@{w}", live=False, s=act[0][0] if act else it['s'], e=min(act[-1][1], win_end(w)) if act else it['e'], subs=sb,
                             act=act, sp=sp, tok=sp.get('tok'), cost=sp.get('cost'), wall=sp['wall'], oc=' '.join(_uniq([ps(s.get('result')) for s in ss if ps(s.get('result'))]))))
         return out or [it]   # the run's own id first: its agents' transcripts and shells join it
@@ -1461,6 +1464,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                       'oc': ' '.join(_uniq([ps(s.get('result')) for s in r.get('steps') or [] if s and ps(s.get('result'))])), 'subs': subs,
                       'wfs': [ps(i) for i in lst(r.get('ids')) + [r.get('id')] if i], 'tfs': [ps(a.get('tx')) for a in r_ag if a.get('tx')], 'names': [code(a.get('name')) for a in r_ag]})
         if old:
+            items[-1]['wall'] = rnd(sum((p[1] - p[0]).total_seconds() for p in items[-1]['act']) / 60)   # its own day's hours: the older rows hold the rest
             items += day_parts(items[-1], old, False)
         elif not live and steps:
             items[-1:] = day_parts(items[-1], steps)
@@ -1493,7 +1497,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             sbs[-1]['parts'] = {'~': dict(ar, spans=hour_spans(am))}
         for i, sb in enumerate(sbs if x else []):
             j = [s['spans'][0][0].strftime('%Y-%m-%d %H') for s in sbs]
-            sb['parts'] = cut_parts(x, {k for k in x['hrs'] if (not i or k >= j[i]) and (sb is sbs[-1] or k < j[i + 1])}) if x.get('hrs') else cut_parts(x) if sb is sbs[-1] else {}
+            sb['parts'] = cut_parts(x, {k for k in {*x['hrs'], *(x.get('tmh') or {})} if (not i or k >= j[i]) and (sb is sbs[-1] or k < j[i + 1])}) if x.get('hrs') else cut_parts(x) if sb is sbs[-1] else {}
             if not sb['parts']:
                 sb['why'] = f"its tokens are counted once, on {sbs[-1]['n'] if sb is not sbs[-1] else sbs[0]['n']} (the same transcript)"
     for rn, al in al_of.items():
@@ -1502,7 +1506,10 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         wins = {}   # day row -> its agents' parts
         for sb in al:
             w_end = '~' if sb['live'] else win(sb['spans'][-1][1].strftime('%Y-%m-%d %H'))
-            for w, p in (sb.get('parts') or {w_end: None}).items():
+            parts = sb.get('parts') or {w_end: None}
+            if sb['live'] and '~' not in parts:   # running, no call read in the last 24 h: its row stays
+                parts, sb['why'] = {**parts, '~': None}, f"no model call of {sb['n']} read in the last 24 h: its earlier hours are on their days"
+            for w, p in parts.items():
                 sp0 = [[max(a, h_ax) if w == '~' else a, min(b, win_end(w))] for a, b in sb['spans']]
                 wins.setdefault(w, []).append(dict(sb, sp=sp_of([p]) if p else None, tok=num(p.get('tok')) if p else None, live=sb['live'] and w == '~', st=sb['st'] if w == w_end else '',
                                                    spans=(p or {}).get('spans') or [x for x in sp0 if x[1] >= x[0]] or [[win_end(w), win_end(w)]], wall=(p or {}).get('min'), why='' if p else sb.get('why') or no_record(sb, usage_at)))
@@ -1551,6 +1558,8 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     for a in hx_ag:   # an agent's shell calls on its own row: a workflow step group (by its step label), a board agent (by transcript)
         k = tx_key(a.get('tf'))
         it = wf_item.get(ps(a.get('wf'))) or tx_item.get(k) or tx_item.get(k.rsplit('/', 1)[-1])
+        if it is not None and it['wf'] and not a.get('wf'):   # an Agent-tool agent on the board under a workflow run's name: the run's steps do not hold its tokens
+            it = next((y for y in items if not y['wf'] and any(tx_key(s.get('tf')).rsplit('/', 1)[-1] == k.rsplit('/', 1)[-1] for s in y['subs'])), None)
         if it is None:
             loose.setdefault(ps(a.get('parent')), []).append(a)
             continue
@@ -1840,7 +1849,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
               for x in its if x.get('grp') == 'sessions' or (not x['wf'] and sid) for i, sb in enumerate(y for y in x['subs'] if y)]
         own_n = [{'gid': f"rr-{x['id']}-own", 'lb': x.get('olb') or 'Own turns', 'txt': x.get('olb') or 'Own turns', 'tip': f"{sm['name']}: its own turns (main model)\n{x['mandate']}", 'live': x['live'],
                   'm': mins_of([p for p in x.get('act') or [] if p], h0), 'sp': x.get('sp'), 'wall': x.get('wall'), 'shells': x if full and (x.get('sh') or x.get('chips')) else None}
-                 for x in own]
+                 for x in own if x.get('sp') or x.get('act') or x['live'] or x.get('sh') or x.get('chips')]   # agents only that day: no own turns
         kids = list(own_n)
         if wf:
             kids.append(grp_node(f'rs-{d_id}-{sid[:8]}-wf' if sid else f'rs-{d_id}-none-wf', 'Workflows', 'runs', wf, 'workflow runs started from this session', oc_join(wf)))
@@ -2118,7 +2127,7 @@ def popover_js():
 POPOVER_JS_BODY = (
     "(function(){var d=document,SW=window.KC_SW||{};if(d.getElementById('tip'))return;\r\nvar tp=d.createElement('div');tp.id='tip';tp.setAttribute('role','tooltip');tp.hidden=true;d.body.appendChild(tp);"
     "\r\nvar cur=null,kf=null,pin=false,pt='mouse',PAL=['var(--sage)','var(--slate)','var(--plum)','var(--watch)','var(--k2)','var(--k3)','var(--k4)'];"
-    '\r\nvar ROW=/^([^·:]*[A-Za-z][^·:]*?) ([<>~]?[$£€]?-?\\d[\\d.,]*(?:[kMGT]B?|B|%)?)(?: (min|h|s|ms|GB|MB|KB|tokens|x))?(?: \\((\\d+(?:\\.\\d+)?%)\\))?(?: · ([^·]+))?$/,\r\nTILE=/^((?:.*?\\s)?)([<>~]?[$£€]?-?\\d[\\d.,]*(?:[kMGT]B?|B|%)?)(?:\\s?(min|h|s|ms|GB|MB|KB|tokens|x)\\b)?(.*)$/,\r\nTOOL=/^(Bash|PowerShell|Read|Write|Edit|MultiEdit|Grep|Glob|WebFetch|WebSearch|Task|Agent|NotebookRead|StructuredOutput|run_command|view_file|read_file|exec_command)\\b\\s*(.*)$/,\r\nSIZE=/^(.*\\S)\\s+([\\d.]+[kM]?)$/,CMD=/(^|\\s)(--?[A-Za-z]|[A-Za-z]:[\\\\\\/]|\\$\\(|&&|\\|\\s|;'
+    '\r\nvar ROW=/^([^·:]*[A-Za-z][^·:]*?) ([<>~≥]?[$£€]?-?\\d[\\d.,]*(?:[kMGT]B?|B|%)?|no price)(?: (min|h|s|ms|GB|MB|KB|tokens|x))?(?: \\((\\d+(?:\\.\\d+)?%)\\))?(?: · ([^·]+))?$/,\r\nTILE=/^((?:.*?\\s)?)([<>~≥]?[$£€]?-?\\d[\\d.,]*(?:[kMGT]B?|B|%)?)(?:\\s?(min|h|s|ms|GB|MB|KB|tokens|x)\\b)?(.*)$/,\r\nTOOL=/^(Bash|PowerShell|Read|Write|Edit|MultiEdit|Grep|Glob|WebFetch|WebSearch|Task|Agent|NotebookRead|StructuredOutput|run_command|view_file|read_file|exec_command)\\b\\s*(.*)$/,\r\nSIZE=/^(.*\\S)\\s+([\\d.]+[kM]?)$/,CMD=/(^|\\s)(--?[A-Za-z]|[A-Za-z]:[\\\\\\/]|\\$\\(|&&|\\|\\s|;'
     '\\s)|\\.(ps1|py|mjs|js|exe|jsonl?|md|txt|java|ts|sh)\\b|\\/[\\w.-]+\\//,\r\nNOTE=/^(waste|warnings?|notes?|why|risks?|problems?|cause|errors?): (.+)$/i,HINT=/^(click|tap|press|enter|keys?)\\b/i,KV=/^([a-z][\\w .\\/+-]{0,26}'
     '): (.+)$/i,\r\nCL=/^(.{1,48}?): (.+)$/;\r\nfunction E(t,c,x){var e=d.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}\r\nfunction cap(s){s=String(s);return/^[a-z]{3,}'
     "( |$)/.test(s)?s.charAt(0).toUpperCase()+s.slice(1):s}\r\nfunction sw(n){return SW[String(n).toLowerCase()]}\r\nfunction item(s,mono){var li=E('li'),m=TOOL.exec(s),z;if(m){z=SIZE.exec(m[2]);"

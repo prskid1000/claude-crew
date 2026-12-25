@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-53 context · L56-290 rows · L293-583 record · L586-697 ledger · L700-920 summaries · L923-1168 context flags ·
-  L1171-1311 waste
+Sections: L24-53 context · L56-290 rows · L293-583 record · L586-698 ledger · L701-921 summaries · L924-1169 context flags ·
+  L1172-1312 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -676,12 +676,13 @@ def show_ledger(beg, end, role='', json_=False):
     kit = [sum(by[c][i] for c in KIT) for i in (0, 1)]
     unp = sum(led.unp.values())
     usd = lambda v: priced(v, unp, ctx, f'${v:,.0f}')
+    usd4 = lambda v, n: round(v, n) if v or not unp else None   # tokens without a price: null, never 0
     row = lambda n, v: {'row': n, 'share': round(100 * v[0] / ctx, 1), 'perCall': round(v[0] / calls), 'carried': round(v[0]), 'costUsd': round(v[1], 2) if unp < ctx else None}
     rows = [row(CTX_CATS[i][1], v) for i, v in sorted(enumerate(by), key=lambda x: -x[1][0])] + [row('kit total (first 3 kinds)', kit)]
     head = {'from': _stamp(beg), 'to': _stamp(end), 'calls': calls, 'carried': ctx, 'costUsd': round(cost, 2) if unp < ctx else None, 'unpriced': led.unp, 'itemsSum': round(sum(v[0] for v in by)), 'rows': rows}
     f = osp.join(paths.kit_path('cache', create=True), 'token-ledger.json')
-    jsonio.write_atomic(f, jsonio.compact({**head, 'byRole': {r: {'calls': e[0], 'carried': e[1], 'costUsd': round(e[2], 2)} for r, e in led.exact.items()},
-                                  'items': [{'role': r, 'row': CTX_CATS[c][1], 'item': it, 'avgSize': round(v[0] / v[1]), 'loads': v[1], 'resentCalls': v[2], 'carried': round(v[3]), 'costUsd': round(v[4], 4)}
+    jsonio.write_atomic(f, jsonio.compact({**head, 'byRole': {r: {'calls': e[0], 'carried': e[1], 'costUsd': usd4(e[2], 2)} for r, e in led.exact.items()},
+                                  'items': [{'role': r, 'row': CTX_CATS[c][1], 'item': it, 'avgSize': round(v[0] / v[1]), 'loads': v[1], 'resentCalls': v[2], 'carried': round(v[3]), 'costUsd': usd4(v[4], 4)}
                                             for (r, c, it), v in sorted(led.items.items(), key=lambda x: -x[1][3])]}))
     if json_:
         print(jsonio.compact({**head, 'file': f}))

@@ -246,7 +246,7 @@ def usage_copy_ids(path, cache):
     root = _first_uuid(path)
     if not root:
         return []
-    age = lambda f: (_i((jsonio.read_json(re.sub(r'\.jsonl$', '.meta.json', f)) or {}).get('spawnDepth')), osp.getctime(f), f)   # a fork is spawned one level below its source
+    age = lambda f: (_i((jsonio.read_json(re.sub(r'\.jsonl$', '.meta.json', f)) or {}).get('spawnDepth')), getattr(os.stat(f), 'st_birthtime', None) or osp.getctime(f), f)   # a fork is spawned one level below its source
     out = []
     for sib in sorted(glob.glob(osp.join(glob.escape(osp.dirname(path)), '*.jsonl'))):
         if sib == path or _first_uuid(sib) != root or age(sib) > age(path):
@@ -610,10 +610,10 @@ def step_cut(x, keep):
     """A step's record over the clock hours keep(hour) takes, so a row counts only its own window; None: no hour of it there."""
     from bossy.lib.usage_context import context_cut
     hv = {k: v for k, v in (x.get('hrs') or {}).items() if keep(k)}
-    if not hv:
+    tm = [v for k, v in (x.get('tmh') or {}).items() if keep(k)]
+    if not x.get('hrs') or not (hv or tm):
         return None
     t = [sum(_f(v[i]) if i < len(v) else 0.0 for v in hv.values()) for i in range(9)]
-    tm = [v for k, v in (x.get('tmh') or {}).items() if keep(k)]
     whole, cs = len(hv) == len(x['hrs']), t[4:8] if t[8] < sum(t[:4]) else None
     return dict(x, **{'hrs': hv, 'in': int(t[0]), 'out': int(t[1]), 'cr': int(t[2]), 'cw': int(t[3]), 'tok': int(sum(t[:4])), 'cs': cs, 'cost': sum(cs) if cs else None,
                       'unp': int(t[8]), 'unpM': x.get('unpM') if t[8] else '', 'tm': [round(sum(v[i] for v in tm), 1) for i in range(6)] if x.get('tmh') is not None else None,
