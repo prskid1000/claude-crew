@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1122 repos
+Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1124 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -1012,12 +1012,14 @@ def wip_snapshot(d, why='checkpoint'):
         return 'wip: not a work branch'
     tree = wip_tree(d)
     head = g('rev-parse', '-q', '--verify', 'HEAD')
-    if not tree or not head:
+    at = g('rev-parse', '-q', '--verify', f'refs/remotes/origin/wip/{br}')
+    if not head or not tree and (g('rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}') == head or at and head in (at, g('rev-parse', f'{at}^'))):
         return 'wip: no snapshot (git failed)'
+    lost = '' if tree else '; NOT the uncommitted work (git add failed)'   # its commits still go
+    tree = tree or g('rev-parse', f'{head}^{{tree}}')
     same = tree == g('rev-parse', f'{head}^{{tree}}')
     if same and g('rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}') == head:
         return f'wip: nothing beyond origin/{br}'
-    at = g('rev-parse', '-q', '--verify', f'refs/remotes/origin/wip/{br}')
     if at and tree == g('rev-parse', f'{at}^{{tree}}') and head in (at, g('rev-parse', f'{at}^')):
         return f'wip: origin/wip/{br} already at {at[:8]}'
     sha = head if same else g('commit-tree', tree, '-p', head, '-m', f'wip({why}): {br}')
@@ -1036,7 +1038,7 @@ def wip_snapshot(d, why='checkpoint'):
         po = [x for x in f'{r.out}\n{r.err}'.splitlines() if x.strip()]
         first = next((x for x in po if re.match(r'^(fatal|error|remote: error|! \[)', x)), po[-1] if po else '')
         return f'wip: push refused: {first.strip()}'
-    return f'wip: pushed origin/wip/{br} {sha[:8]}'
+    return f'wip: pushed origin/wip/{br} {sha[:8]}{lost}'
 
 
 def wip_refusal(d, sha, br, main, head):
