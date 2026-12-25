@@ -25,6 +25,9 @@ def test_history_judge_and_stem_classify_runs():
     assert t.judge([(ago(1), 'a', True), (ago(0.5), 'b', True), (ago(0), 'c', True)], w, NOW)[0] == 'young'   # under stableDays of history
     state, win = t.judge([(ago(9), 'a', False), (ago(3), 'b', True), (ago(2), 'c', True), (ago(0), 'd', True)], w, NOW)
     assert state == 'stable' and len(win) == 3   # the old failure left the window
+    for n in (1, 2, 3, 4):   # red False (the key never failed) only saves the search
+        clean = [(ago(n - i), 'a', True) for i in range(n)]
+        assert t.judge(clean, w, NOW, False)[0] == t.judge(clean, w, NOW)[0]
     assert t.stem('Expect x (3 of 4)') == 'Expect x' and t.stem('Expect x (cut at 200') == 'Expect x' and t.stem('(only)') == '(only)'
     assert t.check_id('a', 'Expect X (1)') == t.check_id('a', 'expect  x (2)')
 

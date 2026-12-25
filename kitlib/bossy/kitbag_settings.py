@@ -33,9 +33,9 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L53-563 catalog · L566-572 live · L575-632 drift · L635-789 rows · L792-860 check · L863-1209 write · L1212-1231 moved
+Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-868 check · L871-1217 write · L1220-1239 moved
 """
-import datetime, json, os, re, sys, time
+import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
 from fnmatch import fnmatchcase
 from typing import TYPE_CHECKING
@@ -43,6 +43,7 @@ from typing import TYPE_CHECKING
 from _kit import clock, steps as kit_steps
 from _kit.jsonio import loads_or_text, read_text, write_atomic
 from _kit.params import clamp as param_range
+from _kit.paths import hash_text
 from _kit.proc import run_exe
 if TYPE_CHECKING:   # kitbag.py injects these at load (load_plugins); named here for pyright only
     from kitbag import (CONF_DOC, KIT_DIR, ORG_PERSONAL, PARAMS_JSON, PARAM_FIXED, PARAM_WINDOWS, PERSONAL_JSON, STEPS_JSON, bak_name, cfg_at,
@@ -541,10 +542,17 @@ def candidates(kit=None):
     ex = load_json(osp.join(kit, EXAMPLE_JSON))[0] or {}
     texts = {f: src_of(kit, f) for f in tracked(kit) if f.endswith(('.py', '.js')) and (not f.startswith('kitlib/tests/') or f == 'kitlib/tests/kit_tests.py')}   # the runner reads kitTests.* (audit P7)
     code = '\n'.join(texts.values())
-    _CAND[kit + '|nosrc'] = set(param_unmeasured(texts=texts)) if texts else set()   # no file list (not a git clone): no "not learning" claim
-    _CAND[kit + '|fams'] = {m.group(1) for f, t in texts.items() if f.endswith('.py') and not f.startswith('kitlib/tests/')
-                            for m in OBS_SITE.finditer(t or '') if m.group(2) in '${'}   # one site feeds many keys: gate.kindGB.<kind>
-    dead = {key for key in params if key not in code and not re.search(re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:[{$]|['"]\s*\+)''', code)}
+    was = kit_path('cache', kit=kit) + '/settings-scan.json'   # the dashboard asks every sweep, the code changes once a landing
+    key = hash_text('\n'.join([code, *texts, json.dumps(params)]), 'SHA1')
+    got = load_json(was)[0] or {}
+    if got.get('key') != key:
+        got = {'key': key, 'nosrc': sorted(param_unmeasured(texts=texts)) if texts else [],   # no file list (not a git clone): no "not learning" claim
+               'fams': sorted({m.group(1) for f, t in texts.items() if f.endswith('.py') and not f.startswith('kitlib/tests/')
+                               for m in OBS_SITE.finditer(t or '') if m.group(2) in '${'}),   # one site feeds many keys: gate.kindGB.<kind>
+               'dead': [key for key in params if key not in code and not re.search(re.escape(key.rsplit('.', 1)[0]) + r'''\.(?:[{$]|['"]\s*\+)''', code)]}
+        with contextlib.suppress(OSError):
+            write_atomic(was, json.dumps(got))
+    dead, _CAND[kit + '|nosrc'], _CAND[kit + '|fams'] = (set(got[x]) for x in ('dead', 'nosrc', 'fams'))
     dup = {}
     for key in set(params) | set(steps):
         srcs = [(n, d) for n, d in (('params', _num(param_spec(params[key]).get('default')) if key in params else None),

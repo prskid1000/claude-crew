@@ -6,7 +6,7 @@ import os.path as osp
 
 import pytest
 
-from helpers import set_json
+from helpers import set_json, write_tree
 
 
 @pytest.fixture
@@ -403,6 +403,21 @@ def test_router_routes_a_persons_own_setup_change(setup_md):
     assert 'switch me to semi-auto' in r21 and 'SETUP.md "Interview"' in r21
     assert 'R21' in next(x for x in text.splitlines() if x.startswith('| R2 |'))   # kit config changes skip a person's own switch
     assert 'R9-R21' in text and 'Interview' in open(osp.join(setup_md.st.KIT_DIR, 'SETUP.md'), encoding='utf-8').read()
+
+
+def test_settings_code_scan_repeats_only_after_a_code_change(tmp_path, monkeypatch, kitbag):
+    st, scans, text = kitbag.plugin('settings'), [], {'a.py': 'pool.size'}
+    write_tree(tmp_path, {'params.json': json.dumps({'params': {'pool.size': {}, 'gone.key': {}}})})
+    for name, v in {'PARAMS_JSON': 'params.json', '_CAND': {}, 'tracked': lambda kit: list(text), 'src_of': lambda kit, f: text[f],
+                    'kit_path': lambda *a, **k: str(tmp_path), 'param_unmeasured': lambda texts: scans.append(1) or []}.items():
+        monkeypatch.setattr(st, name, v)
+
+    def dead():
+        st._CAND.clear()   # as a new process
+        return st.candidates(str(tmp_path))[0]
+    assert dead() == dead() == {'gone.key'} and len(scans) == 1
+    text['a.py'] = 'gone.key'
+    assert dead() == {'pool.size'} and len(scans) == 2
 
 
 def test_write_keys_missing_parent_removal_writes_nothing(modes, kitbag):

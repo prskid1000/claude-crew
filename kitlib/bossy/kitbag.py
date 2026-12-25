@@ -30,7 +30,7 @@ a non-kit dir).
 Sections: L46-62 coverage · L64-79 paths · L81-152 state · L154-229 kitlog · L231-940 load · L942-1137 lint ·
   L1139-1617 lint areas · L1619-1647 report · L1649-1948 lint command · L1950-2080 audit · L2082-2116 registry ·
   L2118-2173 runOn · L2175-2261 tools · L2263-2677 registries · L2679-2980 arch lint · L2982-2987 words · L2991-3072 budget ·
-  L3075-3199 plugins · L3201-3439 state lint · L3441-3519 main"""
+  L3075-3199 plugins · L3201-3441 state lint · L3443-3521 main"""
 import ast, contextlib, datetime, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -3361,9 +3361,11 @@ def artefact_files(since_min=0):
             # work/docs: kept copies (publish gates them) -> WARN
             out.append(('WARN' if pat in ('work/agents/*/*', 'work/docs/*') else 'BAD', 'artefacts', rel,
                         'unlisted shape: no STATE.md "Artefacts" row names its writer (render it from a spec, or add the row with its renderer)'))
-    for f in Path(rt).glob('work/agents/**/notes.md'):   # a retired kind, at any depth
-        if not since_min or now - f.stat().st_mtime <= since_min * 60:
-            out.append(('WARN', 'artefacts', f.relative_to(rt).as_posix(), 'notes.md is retired: a durable fact -> kitbag.py note save; scratch -> crafty.py checkpoint -Notes'))
+    from _kit.os_ import walk
+    for d, ds, fs in walk(osp.join(rt, 'work', 'agents')):   # a retired kind, at any depth an agent writes: git's own folders and packages were 97 of 98 thousand
+        ds[:] = [x for x in ds if x not in SKIP_DIRS and not ('objects' in ds and 'HEAD' in fs)]
+        if 'notes.md' in fs and (not since_min or now - osp.getmtime(osp.join(d, 'notes.md')) <= since_min * 60):
+            out.append(('WARN', 'artefacts', osp.relpath(osp.join(d, 'notes.md'), rt).replace(os.sep, '/'), 'notes.md is retired: a durable fact -> kitbag.py note save; scratch -> crafty.py checkpoint -Notes'))
     return out
 
 def state_lint(since_min=0):
