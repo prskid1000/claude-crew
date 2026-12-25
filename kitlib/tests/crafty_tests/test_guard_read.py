@@ -600,23 +600,6 @@ def test_markdown_webfetch_file_route_once(tmp_path, monkeypatch):   # usage -Co
     assert f(f'{d}/en/other.md') is None   # no read log: never a deny that cannot turn into a pass
 
 
-def test_fetch_json_read_in_the_same_call(tmp_path):   # faults 2026-12-19: curl -o an HTML page, then json.load
-    from crafty.lib import guard_scripts as gs
-    run = lambda cmd: gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
-    get = 'curl -o j.json u; wc j.json; python -c "import json;json.load(open(\'j.json\'))"'
-    assert [bool(run(get.replace(a, b))) for a, b in (('', ''), ('-o', '>'), ('curl', 'pokey.py api'), ('wc', 'kitbag.py shape'), ('-o j.json u', '-o /dev/null u; cp x j.json'),
-                                                       ('curl -o', 'wget -o'))] == [True] * 3 + [False] * 3
-    kit = 'crafty.py tracker view 1 --json > j.json; python -c "import json;print(json.load(open(\'j.json\')).get(\'a\'))"'   # faults 2026-12-21: assignees are names
-    assert [bool(run(kit.replace(a, b))) for a, b in (('', ''), ('--json', '-Json'), (".get('a')", '[0]'), ('--json ', ''), ('j.json;', 'j.json; kitbag.py shape j.json;'),
-                                                       (".get('a'))\"", ")\"; for x in a; do echo $x; done"))] == [True] * 3 + [False] * 3   # only the code reading j.json counts
-    other = get.replace('-o j', '-o aj')   # it fetches aj.json: j.json is missing, no fetched page; once there it is read
-    assert 'opens j.json, which does not exist' in run(other)
-    (tmp_path / 'aj.json').write_text('{}', encoding='utf-8')
-    assert run(get.replace('wc j', 'wc aj').replace("open('j", "open('aj")) is None   # the reverse: it fetches j.json and reads aj.json
-    (tmp_path / 'j.json').write_text('{}', encoding='utf-8')
-    assert run(other) is None
-
-
 def test_truncating_write_one_liner_denied(tmp_path):
     """py-truncate: open(p,'wb').write(x) in -c / heredoc; py-anchor: s.index('<absent>'); a parse cut at t.find('<absent>')."""
     from crafty.lib import guard_scripts as gs

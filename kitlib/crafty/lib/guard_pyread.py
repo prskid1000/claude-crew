@@ -344,7 +344,7 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
 
 
 # python -c code that opens a literal file (faults 2026-12-03, path-missing / data-shape: agents guess file names and keys)
-_PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?!\s*\+)(?P<rest>[^)]*)\)')
+_PY_OPEN = re.compile(r'\bopen\(\s*r?([\'"])(?P<f>[^\'"\r\n{}$*?%]+)\1(?=\s*[,)])(?P<rest>[^)]*)\)')   # , or ) after the name: 'open(' in l or 'x(' in l is no call
 _PY_WOPEN = re.compile(r'''\bopen\((?:[^()]|\([^()]*\))*?,\s*(?:mode\s*=\s*)?['"][^'"]*[wax][^'"]*['"]''')   # open(p, 'w' / 'a' / 'x'): a file the code writes
 _RO_SEG = re.compile(r'(?m)(?:^|(?<=[;&|]))\s*(?:grep|egrep|rg|ls|cat|head|tail|wc|stat|git\s+(?:-C\s+\S+\s+)?(?:ls-files|log|show|diff|grep|status))\b(?![^;&|\n>]*--output\b)[^;&|\n>]*(?=[;&\n]|\|(?!\s*(?:xargs|while)\b)|$)')   # a shell step that only reads (no > / --output write, no | xargs / while after it)
 
@@ -931,7 +931,7 @@ def py_shell_expand(code, raw):
 def py_argv(code, args):
     """python -c "<code>" <path> ...: sys.argv[N] (+ '<literal>') -> that literal path word (faults 2026-12-10: KeyError 'next' from
     open(sys.argv[1]); 2026-12-11: sys.path[:0] = [sys.argv[1] + '/..'] lacked kitlib for _kit)."""
-    lit = [a if re.search(r'[\\/.]', a) and not re.search(r'[$`*?\'"]', a) else None for a in args]
+    lit = [a if re.search(r'[\\/.]', a) and not re.search(r'^~|[$`*?\'"{]', a) else None for a in args]   # ~ and {a,b}: the shell's to expand
 
     def sub(m):
         n, more = int(m.group(1)), re.match(r'\s*[-+*/%.\[(]', m.string[m.end():])   # more built on it: no guess
@@ -1150,7 +1150,7 @@ def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
                 loops += [m.group('f') for m in re.finditer(r'([\'"])(?P<f>[^\'"{}$*?%]+\.\w{2,5})\1', lm.group('l'))]
         for lm in re.finditer(r'\bfor\s+(?P<v>\w+)\s+in\s+sys\.argv\[\s*1\s*:\s*\]', code):   # for f in sys.argv[1:]: open(f) (faults 2026-12-14)
             if re.search(rf'\bopen\(\s*{lm.group("v")}\s*[,)]', code) and not re.search(r'\bif\b', code):   # a bare open(f) over every word
-                loops += [a for a in args if a[:1] != '-' and re.search(r'[\\/.]', a) and not re.search(r'[$`*?\'"]', a)]
+                loops += [a for a in args if a[:1] not in ('-', '~') and re.search(r'[\\/.]', a) and not re.search(r'[$`*?\'"{]', a)]
 
     def resolve(f):
         f = drive_path(f.replace('\\\\', '\\'))

@@ -462,6 +462,40 @@ def test_a_git_patch_of_a_private_file_is_refused(tmp_path, monkeypatch):
 
 
 @pytest.mark.real
+def test_a_read_that_reaches_no_private_file_passes(tmp_path):   # 77 false denies in three days (2026-12-26)
+    import subprocess
+    from crafty.lib import guard_localenv as gl
+    S, R = tmp_path / 'session', tmp_path / 'R'
+    for f, x in {S / '.env': 'PIN=made_up\n', S / 'both': 'x', R / 'both/.env': 'PIN=made_up\n', R / 'conf/.env': 'PIN=made_up\n', R / 'src/a.py': 'x = 1\n'}.items():
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(x, encoding='utf-8')
+    git = lambda *a: subprocess.run(['git', '-C', str(R), '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', *a], check=True, capture_output=True)
+    git('init', '-q', '-b', 'main')
+    git('add', '-A', '-f')
+    git('commit', '-qm', 'one')
+    (R / 'src/a.py').write_text('x = 2\n', encoding='utf-8')
+    (R / 'conf/.env').write_text('PIN=made_up2\n', encoding='utf-8')
+    git('commit', '-qam', 'two')
+    git('branch', 'b1')
+    r, s = R.as_posix(), S.as_posix()
+    for free, held in (
+            ((f'grep -rn "x\\|y" {r}/src/a.py', f'grep -n x -r {r}/src/a.py | head -5'),   # grep -r of one file
+             ('grep -rn x', 'grep -rn x .', 'grep -rn x $D', 'grep -rn -e x', 'grep -rn x .env', f'grep -rn x {r}/src/a.py .', f'grep -rn x {r}', f'grep -rn x {r}/src/a.py; grep -rn x .', f'ls; cd {r}; grep -r PIN both', f'cd {r}/$X; grep -r PIN both')),   # both: a file in the session's folder, a folder in the repo
+            ((f'cd {r}/src && git log --oneline main..b1; grep -rn "x = " .', f"export CLAUDE_AGENT='a'; cd {r}/src; grep -rn 'x = ' ."),   # the leading cd leaves the session's folder
+             (f'cd {r}/src && cat ../conf/.env', f'cd {r}/src && grep -rn x ..', f'cd {r}/src; cd {s}; grep -rn x .', f'cd {r}/none; grep -rn x .', f'cd {r}/src; grep -rn x $OLDPWD', f'cd {r}/src; cat ~-/.env', f'(cd {r}/src); grep -rn x .', f'A=..; cd {r}/src; cat $A/conf/.env', f'cd {r}/src; cd -; grep -rn x .',
+              f'cd {r}/src; (cd ..; grep -rn x .)', f'cd {r}/src || true; grep -rn x .', f'cd {r}/src; cat ../../session/.env')),
+            ((f'git -C {r} diff-tree --no-commit-id --name-only -r HEAD',), (f'diff -r {r}/conf {r}/src', f'git -C {r} diff-tree -r -p HEAD', f'cd {r} && diff -ru conf src')),
+            ((f'cd {r} && for b in main b1; do git grep -n "x = " $b -- src; done', f'for d in {r}; do git -C $d grep -n "x = " -- src; done'),   # a loop's own values
+             (f'cd {r} && for b in main $X; do git grep PIN $b -- src conf; done', f'for d in {r}; do git -C $d grep PIN; done', f'cd {r} && for b in main b1; do git grep PIN $b; done', f'cd {r} && for b in $(git branch); do git grep PIN $b; done', f'cd {r} && for b in {"a " * 16}main; do git grep PIN $b; done',
+              f'cd {r} && for b in main; do read b; git grep PIN $b; done', f'cd {r} && for p in conf; do git grep PIN main -- $p; done')),
+            ((f'cd {r} && git grep -n "x = " $B -- src/a.py',), (f'cd {r} && git grep PIN $B -- conf', f'cd {r} && git grep PIN $B', f"cd {r} && git rev-list --all | xargs git grep PIN -- '*.py'", f"cd {r} && git grep PIN $B -- '*.py' conf")),
+            ((f"cd {r} && git diff HEAD~1 -- . ':!conf/.env' | sed 's/a/b/'",),   # the file is left out
+             (f"cd {r} && git diff HEAD~1 -- . | sed 's/a/b/'", f"cd {r} && git show HEAD:conf/.env ':!conf/.env' | sed p", f"cd {r} && cat ':!conf/.env' conf/.env | sed p", f"cd {r} && git diff HEAD~1 -- . ':!conf/.env' | sed p conf/.env", f"cd {r} && git log -p -- conf ':!src' | sed p"))):
+        assert not [c for c in free if gl.private_command(c, s)]
+        assert not [c for c in held if not gl.private_command(c, s)]
+
+
+@pytest.mark.real
 def test_a_diff_masks_a_secret_only_the_merge_base_holds(tmp_path, capsys):
     import subprocess
     from crafty.lib import diff_parts

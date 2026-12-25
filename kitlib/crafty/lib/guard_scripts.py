@@ -7,7 +7,7 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-607 commands · L609-666 agent id · L668-718 reads · L721-733 moved"""
+Sections: L30-607 commands · L609-667 agent id · L669-719 reads · L722-734 moved"""
 import glob
 import importlib
 import json
@@ -619,18 +619,6 @@ def check_agent_id(a):
     want = {(shell_var(v, raw) or v) if v.startswith('$') else v for v in (m.group(2) for rx in (_AGENT_SET, _AGENT_ARG) for m in rx.finditer(raw))}   # ME=x; CLAUDE_AGENT=$ME: x
     if not (sub and tp and want):
         return None   # the main session or no id set: nothing to compare
-    board = set()
-    for n in _ls(paths.kit_path('board'), False):
-        try:
-            with open(os.path.join(paths.kit_path('board'), n), encoding='utf-8-sig') as fh:
-                r = json.load(fh)
-        except (OSError, ValueError):
-            continue
-        if isinstance(r, dict) and r.get('agent'):
-            board.add(str(r['agent']))
-    made = want if re.search(r'\bdevtools\.py\b', raw) else set()   # a case-store call: any other id, a left agent's (board file pruned) or a computed $x
-    if not want & board and not made:
-        return None
     own = ''
     tdir = re.sub(r'(?i)\.jsonl$', '', tp)
     own_f = os.path.join(tdir, 'subagents', f'agent-{sub}.jsonl')
@@ -656,7 +644,20 @@ def check_agent_id(a):
     except (OSError, ValueError):
         return None
     own = sorted(joined)[0] if len(joined) == 1 else own   # the board's id wins over a first set one (12-11: a devy that once wrote as another was held to it)
-    bad = sorted(x for x in (want & board) | made if own and not own.startswith('$') and x != own and x not in joined and x not in named - taken)
+    want = {x for x in want if own and not own.startswith('$') and x != own and x not in joined and x not in named - taken}
+    if not want:
+        return None   # its own id: the board (3,000+ files, 220 ms) is not read
+    board = set()
+    for n in _ls(paths.kit_path('board'), False):
+        try:
+            with open(os.path.join(paths.kit_path('board'), n), encoding='utf-8-sig') as fh:
+                r = json.load(fh)
+        except (OSError, ValueError):
+            continue
+        if isinstance(r, dict) and r.get('agent'):
+            board.add(str(r['agent']))
+    made = want if re.search(r'\bdevtools\.py\b', raw) else set()   # a case-store call: any other id, a left agent's (board file pruned) or a computed $x
+    bad = sorted((want & board) | made)
     if bad:
         return (f'kit guard: you are {own}; {bad[0]} would act as another agent. Its rows stay its own: devtools.py cases add <task> <spec> --replace -Agent {own} '
                 f'takes over a stopped agent\'s rows (left, or no beat for idle.beatMinutes; logged), else board msg it (rule agent-id).')
