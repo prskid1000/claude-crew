@@ -210,7 +210,7 @@ def recover(maps, cache):
             if rel and i < len(content) and content[i] is not None:
                 data = content[i].encode('utf-8')
                 p = osp.join(dest, *rel.split('/'))
-                if osp.exists(p) and lib.sha256_file(p) != hashlib.sha256(data).hexdigest():   # another map's file of the same name
+                if osp.isdir(p) or osp.exists(p) and lib.sha256_file(p) != hashlib.sha256(data).hexdigest():   # another map's file of the same name
                     rel = f'{hashlib.sha256(data).hexdigest()[:8]}/{rel}'
                     p = osp.join(dest, *rel.split('/'))
                 if osp.exists(p) or lib.safe_write(dest, rel, data, seen):

@@ -75,6 +75,15 @@ def test_down_stops_a_hung_emulator(cfg, kit_env, monkeypatch, capsys):
     monkeypatch.setattr(down, 'emu_procs', lambda port: up if port == 5554 and not gone else [])
     monkeypatch.setattr(down, 'stop_process', gone.append)
     monkeypatch.setattr(down, 'wait_poll', lambda s: None)
+    from phoney.lib import phone   # its release stops it too, not only a down
+    d, _ = phone._dirs()
+    phone._save({'agent': 'a', 'lane': 'L1'}, phone._lf(d, 'L1'))
+    kids = []
+    monkeypatch.setattr(phone, 'lane_up', lambda l: False)
+    monkeypatch.setattr(phone, 'emu_procs', lambda port: up)
+    monkeypatch.setattr(phone, 'swarm', lambda *a, **k: kids.append(a))
+    cfg['app'] = {}
+    assert phone.release(agent='a') == 0 and kids == [('down', '-Lanes', 'L1', '-KeepBrowsers')] and not os.path.exists(phone._lf(d, 'L1'))
     down.down(keep_browsers=True)
     assert gone == [7] and 'L1 (emulator-5554) did not stop on request: process killed' in capsys.readouterr().out
 
@@ -95,6 +104,17 @@ def test_a_failed_package_install_stops_the_build(monkeypatch, tmp_path):
     from phoney.lib import build
     (tmp_path / 'package.json').write_text('{}')
     (tmp_path / 'pnpm-lock.yaml').write_text('')
-    monkeypatch.setattr(build, 'exe_all', lambda *a, **k: (['ERR_PNPM_OUTDATED_LOCKFILE'], 1))
-    with pytest.raises(build.Throw, match='pnpm install --frozen-lockfile failed .exit 1.*OUTDATED'):
-        build._frozen_install(str(tmp_path), ['pnpm-lock.yaml'])
+    code, n, c = [1], [], {'out': str(tmp_path / 'out'), 'app': {'kind': 'react-native'}}
+    os.makedirs(c['out'])
+    monkeypatch.setattr(build, 'exe_all', lambda *a, **k: n.append(1) or (['ERR_PNPM_OUTDATED_LOCKFILE'], code[0]))
+    monkeypatch.setattr(build, '_fetch', lambda *a: None)
+    monkeypatch.setattr(build, 'git_out', lambda *a: 'abc')
+    monkeypatch.setattr(build, 'behind', lambda *a: 0 if n else 1)   # the first build moves the checkout
+    monkeypatch.setattr(build, 'git', lambda *a, **k: type('R', (), {'code': 0, 'out': 'pnpm-lock.yaml'})())
+    for _ in 'ab':   # the second build sees no change and still installs
+        with pytest.raises(build.Throw, match='pnpm install --frozen-lockfile failed .exit 1.*OUTDATED'):
+            build._update(c, str(tmp_path), 'main', 0)
+    code[0] = 0
+    for _ in 'ab':
+        build._update(c, str(tmp_path), 'main', 0)
+    assert len(n) == 3 and os.listdir(c['out']) == []

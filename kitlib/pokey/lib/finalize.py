@@ -691,7 +691,7 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     twice = sorted({n for n in names if names.count(n) > 1})
     if twice:
         fail = True
-        say(f"{code} evidence check: in both shots/ and evidence/, a publish refuses it (rename one, and its row in {results}): {', '.join(twice)}")
+        say(f"{code} evidence check: in both shots/ and evidence/, a publish holds one file per name (rename one, and its row in {results}): {', '.join(twice)}")
     t_fail, t_fix = _text_checks(x, checks)
     fail = fail or t_fail
     shot_bad = _no_shot(x)

@@ -87,6 +87,9 @@ def test_ios_install_fails_loud_and_launch_terminates(kit_env, monkeypatch, tmp_
             ios.install(serials=serials)
     ios.launch(serial='U-1')
     assert calls[-1] == ('launch', '--terminate-running-process', 'U-1', 'p.app')
+    ios, _, _ = _sim(monkeypatch, tmp_path, fail='launch')
+    with pytest.raises(cli.Stop):
+        ios.launch(serial='U-1')
 
 
 def test_ios_dispatch_routes_and_refuses(kit_env, monkeypatch, tmp_path, capsys):

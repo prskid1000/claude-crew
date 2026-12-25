@@ -13,7 +13,7 @@ Verbs: binary <exe|dll|so|elf|raw> [--quick] [--timeout s]   PE/ELF facts, Go / 
 Inputs: lib.py header (REVERSY_TOOLS, REVERSY_OFFLINE). Outputs: a summary <= 2k tokens; full text + evidence.jsonl in
   <runtime>/work/agents/<agent>/reversy/<sha16>/; the index and engine caches in <runtime>/cache/reversy/<sha16>/.
 Exit codes: 0 ok · 1 problem (target unreadable, engine failed) · 2 usage error.
-Sections: L18-31 imports · L33-77 find · L79-120 show · L122-135 tools · L137-204 main
+Sections: L18-31 imports · L33-77 find · L79-120 show · L122-135 tools · L137-205 main
 """
 # ---- imports: one module per verb
 import argparse
@@ -158,6 +158,7 @@ def main(argv):
         p.add_argument('--again', action='store_true', default=argparse.SUPPRESS)
     a = ap.parse_args(argv)
     lib.AGENT[0] = a.agent
+    lib.CUT.clear()
     out = lib.Out(lib.SHOW_TOKENS if a.verb == 'show' else lib.SUMMARY_TOKENS)
     tgt = getattr(a, 'target', None) or (getattr(a, 'path', None) if a.verb not in ('runtime',) else None)
     sha = lib.subject(tgt)['sha256'] if tgt and osp.exists(tgt) else (lib.get_last() or {}).get('sha256', '')
@@ -193,7 +194,7 @@ def main(argv):
     tag = hashlib.sha256(' '.join(argv).encode('utf-8')).hexdigest()[:8]   # one full-text file per distinct call
     full = osp.join(lib.agent_dir(a.agent, a.verb) if own else lib.out_dir(a.agent, last['sha256']), f'{a.verb}-{a.page}-{tag}.txt') if own or last else None
     text = out.emit(full)
-    if code == 0 and not live:
+    if code == 0 and not live and not lib.CUT:
         memo, _ = lib.same_call([x for x in argv if x != '--again'], sha)   # keyed on the index as this run left it
         os.makedirs(osp.dirname(memo), exist_ok=True)
         with open(memo, 'w', encoding='utf-8') as fh:

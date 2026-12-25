@@ -254,8 +254,20 @@ def test_a_stopped_engine_run_is_never_the_cached_answer(rv, tmp_path, monkeypat
             open(osp.join(d, str(whole)), 'w').close()
             return whole, 'said'
         return fill
-    assert rv.lib.made(dest, make(False)) == (dest + '.part', 'said') and not osp.exists(dest)
-    assert rv.lib.made(dest, make(True)) == (dest, 'said') and os.listdir(dest) == ['True'] and not osp.exists(dest + '.part')
+    part = f'{dest}.{os.getpid()}.part'
+    os.makedirs(f'{dest}.{os.getppid()}.part')   # another agent makes it too: its files stay
+    os.makedirs(f'{dest}.999999999.part')
+    assert rv.lib.made(dest, make(False)) == (part, 'said') and not osp.exists(dest) and rv.lib.CUT == [part]
+    assert sorted(os.listdir(tmp_path)) == sorted(osp.basename(x) for x in (part, f'{dest}.{os.getppid()}.part'))
+
+    def second(d):   # the other one ends first
+        make(True)(d)
+        os.makedirs(osp.join(dest, 'first'))
+        return True, 'said'
+    assert rv.lib.made(dest, second) == (dest, 'said') and os.listdir(dest) == ['first'] and not osp.exists(part)
+    os.rmdir(osp.join(dest, 'first'))
+    os.rmdir(dest)
+    assert rv.lib.made(dest, make(True)) == (dest, 'said') and os.listdir(dest) == ['True']
     assert rv.lib.made(dest, make(False)) == (dest, None)
     monkeypatch.setattr(rv.lib, 'kit_path', lambda key: str(tmp_path / key))   # Ghidra stopped while it wrote its functions
     subj, out = {'sha256': 'cd' * 32, 'size': 9, 'path': 'x', 'name': 'x'}, rv.lib.Out(cap=900)
@@ -269,10 +281,16 @@ def test_a_stopped_engine_run_is_never_the_cached_answer(rv, tmp_path, monkeypat
         return run
     monkeypatch.setattr(rv.binary, '_ghidra_cmd', lambda *a: ['g'])
     monkeypatch.setattr(rv.binary, 'rizin_index', lambda subj, out, why: (0, 'rizin', why))
+    rv.lib.CUT.clear()
     for code, want in ((124, 'rizin'), (0, 'ghidra')):
         monkeypatch.setattr(rv.lib, 'run', ghidra(code))
         assert rv.binary.index_functions(types.SimpleNamespace(timeout=1), subj, out)[1] == want
-        assert osp.exists(osp.join(cache, 'index-ghidra.jsonl')) == (want == 'ghidra')
+        assert osp.exists(osp.join(cache, 'index-ghidra.jsonl')) == (want == 'ghidra') and len(rv.lib.CUT) == 1
+    f = tmp_path / 'a.dll'
+    f.write_bytes(pe64())
+    calls = []
+    monkeypatch.setattr(rv.binary, 'run', lambda a, out: rv.lib.set_last(rv.lib.subject(a.path), 'binary') or calls.append(1) or rv.lib.CUT.append('x') or 0)
+    assert [rv.reversy.main(['binary', str(f)]) for _ in 'ab'] == [0, 0] and len(calls) == 2   # a cut answer is no memo
 
 
 def test_split_bundle_reads_libs_of_every_split(rv, tmp_path, monkeypatch, capsys):
@@ -307,10 +325,10 @@ def test_web_reads_nested_asar_long_inline_maps_and_same_named_sources(rv, tmp_p
     big = base64.b64encode(json.dumps({'sources': ['src/a.ts'], 'sourcesContent': ['x' * 9000]}).encode()).decode()
     js.write_text(f'var a;\n//# sourceMappingURL=data:application/json;base64,{big}\n')
     other = tmp_path / 'b.map'
-    other.write_text(json.dumps({'sources': ['src/a.ts'], 'sourcesContent': ['other']}))
+    other.write_text(json.dumps({'sources': ['src/a.ts', 'src'], 'sourcesContent': ['other', 'file']}))
     maps = rv.web.maps_of([str(js)], [str(other)])
     got = [open(p).read() for _, _, p in rv.web.recover(maps, str(tmp_path / 'c'))]
-    assert sorted(got) == ['other', 'x' * 9000]
+    assert sorted(got) == ['file', 'other', 'x' * 9000]   # src: a file here, a folder there
     head = json.dumps({'files': {'m.map': {'offset': '0', 'size': 2}}}).encode()
     pad = head + b'\0' * (-len(head) % 4)
     asar = struct.pack('<IIII', 4, len(pad) + 8, len(pad) + 4, len(head)) + pad + b'{}'

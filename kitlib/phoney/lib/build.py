@@ -1,8 +1,8 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L30-271 base"""
-import datetime, glob, os, re, shutil, time
+Sections: L30-276 base"""
+import datetime, glob, hashlib, os, re, shutil, time
 import os.path as osp
 
 from _kit import cli
@@ -75,7 +75,7 @@ def _java_home(c, java_home):
     return java_home
 
 
-def _frozen_install(app_dir, changed):
+def _frozen_install(app_dir, changed, todo):
     """A react-native dependency change: frozen install (pnpm, yarn 1 / 2+, bun, npm) in the package.json folder."""
     d = osp.abspath(app_dir)
     while d and not osp.isfile(osp.join(d, 'package.json')):
@@ -87,10 +87,12 @@ def _frozen_install(app_dir, changed):
           ('yarn install --immutable' if has('.yarnrc.yml') else 'yarn install --frozen-lockfile') if has('yarn.lock') else
           'bun install --frozen-lockfile' if has('bun.lockb') or has('bun.lock') else 'npm ci')
     argv = split_command(ic, {})   # argv: a config string is never evaluated
+    write_atomic(todo, app_dir)   # until it passes: the checkout has moved, the next build sees no change
     lines, code = exe_all(argv[0], argv[1:], timeout=3600, cwd=d or None)   # param-ok: hang bound
     say(*lines[-2:])
     if code:   # a build on the old packages would pass and crash on the phone
         raise Throw(f"{ic} failed (exit {code}) in {d}: {' | '.join(lines[-5:])}")
+    os.remove(todo)
 
 
 def _fetch(app_dir, branch):
@@ -102,6 +104,9 @@ def _fetch(app_dir, branch):
 
 def _update(c, app_dir, branch, dirty):
     """Test the branch as merged: fast-forward to origin/<branch> (a dirty checkout builds as it is)."""
+    todo = osp.join(c['out'], f"deps-todo-{hashlib.sha256(osp.abspath(app_dir).lower().encode()).hexdigest()[:8]}.txt")
+    if osp.exists(todo):
+        _frozen_install(app_dir, ['the last install failed'], todo)
     before = git_out(app_dir, 'rev-parse', 'HEAD')
     _fetch(app_dir, branch)
     if dirty:
@@ -119,7 +124,7 @@ def _update(c, app_dir, branch, dirty):
     diff = git(app_dir, 'diff', '--name-only', before, 'HEAD').out.splitlines()
     changed = [x for x in diff if re.search(r'(^|/)(yarn\.lock|package-lock\.json|package\.json|pnpm-lock\.yaml|bun\.lockb?)$', x)]
     if changed and c['app'].get('kind') == 'react-native':
-        _frozen_install(app_dir, changed)
+        _frozen_install(app_dir, changed, todo)
 
 
 def _gradle(c, app_dir, android, gw, task, build_args, java_home, local, log, t0):

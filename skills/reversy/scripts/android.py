@@ -224,7 +224,7 @@ def device(a, out):
         out.untrusted(f'logcat last {n} lines (full {p})', txt[-5000:], 5000)
     elif op == 'screencap':
         p = osp.join(work, 'screen.png')
-        sh('exec-out', 'screencap', '-p', log=p, cap=1)
+        sh('exec-out', 'screencap', '-p', log=p, cap=400)
         out.add(f'screen: {p} ({lib.fmt_size(osp.getsize(p))}); read it with the Read tool')
     elif op == 'props':
         got = dict(re.findall(r'^\[(.+?)\]: \[(.*)\]\s*$', sh('shell', 'getprop'), re.M))   # one call for all
