@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-478 base tools · L481-801 small reads · L804-1268 check"""
+Sections: L17-55 edits · L58-478 base tools · L481-801 small reads · L804-1273 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -859,6 +859,11 @@ def check_base_tools(a, verb=None):
         fixed = re.sub(r'\.claude[\\/]\.claude', '.claude', dbl.group(0)).replace('\\', '/')
         fixed = re.sub(r'^/([A-Za-z])/', lambda m: m.group(1).upper() + ':/', fixed)
         say('kit-path', f'{dbl.group(0)} doubles .claude (the kit folder is <kit>, never <kit>/.claude)', 'the kit path itself', fixed)
+    for wk in re.finditer(r'(?:[A-Za-z]:|/[A-Za-z])[\\/][^\s\'"]*?[\\/]\.claude(?=[\\/]kitlib[\\/][\w\\/.-]+\.py)([\\/][\w\\/.-]+\.py)', raw):   # a relative kit path made absolute under a product repo (7 steps, 12-21)
+        if not os.path.exists(drive_path(wk.group(0))) and os.path.isfile(str(paths.KIT_DIR) + wk.group(1).replace('\\', '/')):
+            fixed = str(paths.KIT_DIR).replace('\\', '/') + wk.group(1).replace('\\', '/')
+            say('kit-path', f'no {wk.group(0)}: the kit is not under that folder', 'the kit path itself', fixed)
+            break
     # heredocs (Bash) and here-strings (the other tool): a body written to a file is Write's, a body fed to an interpreter is a file to run
     for hd in re.finditer(r'(?ms)^([^\n]*?)<<-?\s*([\'"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$', raw):
         opn = hd.group(1) + ' ' + hd.group(4)

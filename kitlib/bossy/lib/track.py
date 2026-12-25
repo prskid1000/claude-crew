@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-117 refs · L120-1115 track · L1118-1162 rebuild · L1165-1179 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1126 track · L1129-1173 rebuild · L1176-1190 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -90,6 +90,14 @@ def route_target_live(waves, rt):
         except Exception as e:   # unreadable now (auth, network): not called gone
             _ROUTE_LIVE[to] = not tracker.task_gone(e)
     return _ROUTE_LIVE[to]
+
+
+def mr_named(ref):
+    """The MR behind a stored ref was read and has a title (an unread MR never counts as naming no task)."""
+    m = re.fullmatch(r'(?P<repo>[\w./-]+)!(?P<iid>\d+)', str(ref or ''))
+    proj = proj_path(m['repo']) if m else None
+    mr = host.invoke('mr.get', {'repo': proj, 'n': m['iid']}) if proj else None
+    return bool(isinstance(mr, dict) and mr.get('title'))
 
 
 def task_of_mr(ref):
@@ -508,6 +516,9 @@ class _Track:
             self.say(f'NOTE: registering under {task} (MR title)')
         elif titled:
             self.say(*_lines(outcomes.track_add_per_task(refs, b)))
+            return
+        if not task and not given and f['discover'] and refs and all(mr_named(r) for r in refs):   # an item with no tracker task on purpose
+            self.say(f"NO-TASK {', '.join(refs)}: the MR title names no tracker task: nothing tracked (a task made later: bossy.py track add -Task <id> -Mrs ...)")
             return
         if not task:
             raise _Fail(f"add needs a real -Task id (got '{given}'; the tracker id without its tag, as in the MR title)")
