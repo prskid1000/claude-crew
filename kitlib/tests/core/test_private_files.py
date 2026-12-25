@@ -530,7 +530,7 @@ def test_a_diff_shows_which_private_keys_changed():
 def test_env_drop_under_another_agents_id_is_denied(tmp_path, monkeypatch):   # guard rule agent-id; a call that only names the command passes
     from crafty.lib import guard_scripts as gs
     (tmp_path / 's' / 'subagents').mkdir(parents=True)
-    (tmp_path / 's' / 'subagents' / 'agent-x.jsonl').write_text('RUN-ID: you are devy-a\n', encoding='utf-8')
+    (tmp_path / 's' / 'subagents' / 'agent-x.jsonl').write_text('{"content": "OK joined\\nRUN-ID: you are devy-a"}\n', encoding='utf-8')
     (tmp_path / 'devy-b.json').write_text('{"agent": "devy-b"}', encoding='utf-8')
     monkeypatch.setattr(gs.paths, 'kit_path', lambda *a, **k: str(tmp_path))
     run = lambda c: gs.check_agent_id({'raw': c, 'hook': {'agent_id': 'x', 'transcript_path': str(tmp_path / 's.jsonl')}})
