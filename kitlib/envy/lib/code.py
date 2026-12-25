@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-19 base · L22-44 helpers · L47-90 code · L93-95 migrations · L98-430 migration tool · L433-701 shared builds"""
+Sections: L14-19 base · L22-44 helpers · L47-90 code · L93-95 migrations · L98-433 migration tool · L436-704 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -226,7 +226,7 @@ def get_mig_touched(e, rn, base, head):
     every table the changed migration files name."""
     r = config.env_repos(e)[rn]
     dbc = config.get_env_cfg(e).get('db') or {}
-    files, via, failed = [], [], []
+    files, via, failed, own = [], [], [], {}   # own: changed file -> the set folder it is in (the deepest)
     s = next((x for x in config.env_services(e) if x.get('repo') and config.repo_of(e, x) == rn), None)
     d = config.svc_dir(e, s) if s else r['wt']
     sets = [x for x in resolve_mig_sets(e) if not x.get('repo') or x['repo'] == rn] if not dbc.get('migrateSql') and get_mig_tool(e) != 'none' else []
@@ -249,33 +249,36 @@ def get_mig_touched(e, rn, base, head):
             except Exception as ex:
                 err = str(ex)
             if err:
-                failed.append(f"{ms['name']}: {str(err).splitlines()[0]}")
+                failed.append((ms, str(err).splitlines()[0]))
             elif osp.exists(f) and osp.getsize(f):
                 files.append(f)
                 via.append(f"{ms['tool']} update-sql{' (' + ms['name'] + ')' if ms['name'] != 'default' else ''}")
     if not files or failed:   # a set that could not say: its changed files name the tables
-        set_dirs, n0 = [], len(files)
+        set_dirs, n0 = {}, len(files)
         for x in [x for x in sets if x.get('dir') and r['wt']]:
             try:
                 rel = osp.relpath(x['dir'], r['wt']).replace('\\', '/').rstrip('/') + '/'
             except ValueError:
                 continue
             if not rel.startswith('../'):
-                set_dirs.append(rel)
+                set_dirs[x['name']] = rel
         dr = _git(r['wt'], 'diff', '--name-only', f'{base}...{head}')
         for f0 in _lines(dr.out):
-            if re.search(config.MIG_PATTERN, f0, re.I) or re.search(_MIG_FILE_RE, f0, re.I) or any(f0.startswith(x) for x in set_dirs):
+            if re.search(config.MIG_PATTERN, f0, re.I) or re.search(_MIG_FILE_RE, f0, re.I) or any(f0.startswith(x) for x in set_dirs.values()):
                 p = osp.join(r['wt'], f0)
                 if osp.exists(p):
                     files.append(p)
-        via += [f'{len(files) - n0} migration file(s)'] + [f'failed set {x}' for x in failed]
+                    own[p] = max((x for x in set_dirs.values() if f0.startswith(x)), key=len, default='')
+        via += [f'{len(files) - n0} migration file(s)'] + [f"failed set {x['name']}: {why}" for x, why in failed]
     if not files:
         return {'items': [], 'unknown': True, 'via': 'nothing found'}
     j = db_presets.db_fb(e, 'touched', ['--files', ','.join(files)])
     items = _arr((j or {}).get('items'))
-    # a failed set whose changed files name no table: its tables are unknown whatever the other sets say
-    lost = failed and not (files[n0:] and _arr((db_presets.db_fb(e, 'touched', ['--files', ','.join(files[n0:])]) or {}).get('items')))
-    return {'items': items, 'unknown': not items or bool(lost), 'via': ', '.join(via)}
+
+    def lost(ms):   # a failed set whose own changed files name no table: its tables are unknown whatever the other sets say
+        mine = [p for p, x in own.items() if len(sets) == 1 or x and x == set_dirs.get(ms['name'])]
+        return not (mine and _arr((db_presets.db_fb(e, 'touched', ['--files', ','.join(mine)]) or {}).get('items')))
+    return {'items': items, 'unknown': not items or any(lost(x) for x, _ in failed), 'via': ', '.join(via)}
 
 
 def reset_edited_checksums(e, env_repos, cur, new_layers):

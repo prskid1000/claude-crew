@@ -526,10 +526,13 @@ def test_a_failed_migration_set_is_named_and_its_files_name_the_tables(monkeypat
         got = [code.get_mig_touched('shop', 'r', 'a', 'b')]
         mp.setattr(code, '_git', lambda *a: types.SimpleNamespace(out=''))
         got.append(code.get_mig_touched('shop', 'r', 'a', 'b'))
+        mp.setattr(code, '_git', lambda *a: types.SimpleNamespace(out='migrations/b.sql\n'))   # only the good set's file changed
+        mp.setattr(code, 'resolve_mig_sets', lambda e: [{'name': x, 'tool': 'lb', 'schemas': ['s'], 'dir': str(d)} for x, d in (('good', mig.parent), ('bad', tmp_path / 'other'))])
+        got.append(code.get_mig_touched('shop', 'r', 'a', 'b'))
     via = got[0]['via']
     assert asked[0].endswith('migrations/b.sql') and 'pending-r-good.sql' in asked[0], asked
     assert via == 'lb update-sql (good), 1 migration file(s), failed set bad: liquibase: no connection'
-    assert not got[0]['unknown'] and got[1]['unknown']   # no changed file for the failed set: a restore past it is refused
+    assert not got[0]['unknown'] and got[1]['unknown'] and got[2]['unknown']   # no changed file for the failed set: a restore past it is refused
 
 
 def test_a_killed_shell_whose_child_keeps_the_pipes_returns(monkeypatch):
