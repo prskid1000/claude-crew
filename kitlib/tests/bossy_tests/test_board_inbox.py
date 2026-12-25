@@ -448,11 +448,16 @@ def test_crash_mark_spares_a_moving_transcript(kit_env, tmp_path, monkeypatch): 
     for s, t, j in rows:
         with open(f'{board.board_dir()}/{s}.json', 'w', encoding='utf-8') as fh:
             json.dump({'agent': s, 'session': s, 'status': 'working', 'holderPid': 1, 'transcript': str(t), 'joined': j}, fh)
+    later = f'{board.board_dir()}/s5.json'
+    with open(later, 'w', encoding='utf-8') as fh:   # a second row of s1's agent that left: s1 is still its open row
+        json.dump({'agent': 's5', 'session': 's5', 'status': 'left', 'transcript': str(tx), 'joined': '2'}, fh)
     assert sorted(e['session'] for e in board.set_crashed()) == ['s2', 's3']   # s1's transcript moves: it lives elsewhere
     os.utime(tx, (time.time() - 3600,) * 2)
     assert [e['session'] for e in board.set_crashed()] == ['s1']
     at = lambda s: util.parse_at(next(r for r in board.rows() if r['session'] == s)['crashed']).timestamp()
     os.utime(tx, (at('s1') + 1,) * 2)   # resumed after the mark
+    assert board.set_crashed() == [] and next(r for r in board.rows() if r['session'] == 's1')['status'] == 'left'   # its re-join finished: not revived
+    os.remove(later)
     assert board.set_crashed() == []
     row = {r['session']: r for r in board.rows()}
     assert row['s1']['status'] == 'working' and not row['s1'].get('crashed') and row['s1'].get('resumedAt') and row['s2']['status'] == 'left'
@@ -461,6 +466,30 @@ def test_crash_mark_spares_a_moving_transcript(kit_env, tmp_path, monkeypatch): 
     from bossy.lib import outcomes
     assert outcomes.leave_miss('', 's1', '', False, board.rows(), 30)['code'] == 0   # its agent leaves the already-left row
     assert board.set_crashed() == [] and {r['session']: r for r in board.rows()}['s1']['status'] == 'left'
+
+
+def test_a_beat_moves_a_crash_marked_row_to_its_new_process(kit_env, tmp_path, monkeypatch):
+    from _kit import jsonio
+    from bossy.lib import board, util
+    monkeypatch.setattr(util, 'holder_alive', lambda e: False if e.get('holderPid') == 1 else True)
+    monkeypatch.setattr(board.proc, 'holder', lambda *a: {'holderPid': 7, 'holderStart': ''})
+    (tmp_path / 'x').write_text('{}', encoding='utf-8')
+    for s, more in (('a-1', {'crashed': '2026-01-01T00:00:00Z', 'joined': '1'}), ('a-2', {'joined': '2'})):   # a-2: a later row that left
+        jsonio.write_state(f'{board.board_dir()}/{s}.json', {'agent': 'a', 'session': s, 'run': 'r', 'type': 'revy', 'status': 'left', 'holderPid': 1, 'transcript': str(tmp_path / 'x'), **more})
+    board.board('beat', session='a-1')
+    row = next(r for r in board.rows() if r['session'] == 'a-1')
+    assert (row['status'], row['holderPid']) == ('working', 7)
+
+
+def test_leave_names_the_other_open_row_of_its_transcript(kit_env, tmp_path, capsys):
+    from _kit import jsonio
+    from bossy.lib import board
+    for s, t in (('a-1', 'x'), ('a-2', 'x'), ('b-1', 'y')):
+        jsonio.write_state(f'{board.board_dir()}/{s}.json', {'agent': s[0] + s[2], 'session': s, 'run': 'r', 'type': 'revy', 'status': 'working', 'transcript': str(tmp_path / t)})
+    board.board('leave', session='a-2')
+    assert 'its shells stay: a1 (a-1); finished there too' in capsys.readouterr().out
+    board.board('leave', session='a-1')
+    assert 'its shells stay' not in capsys.readouterr().out
 
 
 @pytest.mark.parametrize('how', ['beat', 'beat after a handoff', 'leave', 'leave by name', 'forced by name', 'two of the name'])

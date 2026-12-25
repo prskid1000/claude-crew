@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-152 helpers · L155-472 tracker
+Sections: L18-152 helpers · L155-486 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -376,6 +376,20 @@ def list_(a, v=''):
     return out
 
 
+def updated(a, v=''):
+    """GET team/<id>/task: every task of a['lists'] changed since a['since'] (epoch s), subtasks and closed ones too -> [{id, name, status, list}]; a cut read raises."""
+    u = f"{API}/team/{workspace('updated')}/task?subtasks=true&include_closed=true&order_by=updated&date_updated_gt={int(a['since'] * 1000)}"
+    u, out = u + ''.join(f'&list_ids%5B%5D={x}' for x in a['lists']), []
+    for pg in range(40):
+        got = (rest('GET', f'{u}&page={pg}', None, 'updated') or {}).get('tasks')
+        if got is None:
+            break
+        out += [{'id': str(t['id']), 'name': str(t.get('name') or ''), 'status': str((t.get('status') or {}).get('status') or ''), 'list': str((t.get('list') or {}).get('id') or '')} for t in got]
+        if len(got) < 100:
+            return out
+    raise RuntimeError(f'tracker (clickup) updated: cut after {len(out)} tasks')
+
+
 def owner(a, v=''):
     """No name: the login user of the CLI's own token (GET /user); all: its id, username and email."""
     from .. import net
@@ -468,5 +482,5 @@ adapters.register('tracker', 'clickup', {
     'describe': lambda a, v='': describe(a['id'], str(a.get('text') or '')),
     'rename': lambda a, v='': _cli('task', 'edit', a['id'], '--name', a.get('name')),
     'assign': lambda a, v='': assign(a),
-    'move': move, 'attach': attach, 'image': image, 'list': list_, 'owner': owner, 'checklist': checklist,
+    'move': move, 'attach': attach, 'image': image, 'list': list_, 'updated': updated, 'owner': owner, 'checklist': checklist,
 })

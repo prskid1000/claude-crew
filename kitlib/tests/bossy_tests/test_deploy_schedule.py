@@ -182,6 +182,10 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
             {'name': 'e2e', 'status': 'running'}]
     monkeypatch.setattr(ds, 'run_split', real_split)
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
+    tf = osp.join(paths.kit_path('cache', create=True), 'deploy-timings.json')
+    jsonio.write_atomic(tf, json.dumps({'web|stage|deploy*|5': {'at': '2026-12-16T10:00:00+05:30'}}))   # an old-format row: read again once, then kept
+    assert ds.history('web', {'target': 'env-s', 'branch': 'stage', 'kind': 'ci-job', 'job': 'deploy*'})[0]['total'] == 13.0
+    assert jsonio.read_json(tf)['web|stage|deploy*|5']['v'] == 2
     monkeypatch.setattr(deployed, 'commit_live', lambda *a: ('DEPLOYED', ''))
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full, 'p50': 15.0, 'p90': 20.0}]}))
     got.clear()

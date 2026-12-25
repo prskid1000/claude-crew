@@ -111,6 +111,34 @@ def test_intest_checks_merged_mrs_the_record_lacks(failed_task, monkeypatch, cap
     assert 'WAIT  U2' in o and asked == ['CU-U1']
 
 
+@pytest.mark.parametrize('down', [False, True])
+def test_intest_sweep_views_only_what_may_move(failed_task, kit_conf, monkeypatch, capsys, down):
+    """A sweep's closed and in-test tasks come from one read; any other task, and each one when that read fails, is viewed."""
+    from _kit import clock, jsonio, tracker
+    from bossy.lib import deploy_intest
+    st, _, _ = failed_task
+    kit_conf({'trackerLists': ['L']})
+    ids = [f'D{n}' for n in range(25)]
+    now = {**dict.fromkeys(ids, 'closed'), 'D0': 'promoted', 'D1': 'in test'}   # D2: not in the read
+    st.update(now)
+    jsonio.update_tracking(lambda t: t['tasks'].update({i: {'task': i, 'mrs': [], 'done': True, 'doneAt': clock.stamp()} for i in ids}))
+    viewed, view = [], tracker.get_task
+
+    def bulk(verb, a=None):
+        if down:
+            raise RuntimeError('cut after 0 tasks')
+        return [{'id': i, 'name': i, 'status': s, 'list': 'L'} for i, s in now.items() if i != 'D2']
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: viewed.append(i) or view(i))
+    monkeypatch.setattr(tracker, 'tr_can', lambda c: c == 'updated')
+    monkeypatch.setattr(tracker, 'tr_a', bulk)
+    monkeypatch.setattr(tracker, 'get_tasks', lambda *a: [])
+    monkeypatch.setattr(deploy_intest.host, 'invoke', lambda *a, **k: {})
+    deploy_intest.mark_in_test()
+    o = capsys.readouterr()
+    assert {i for i in viewed if i in ids} == (set(ids) if down else {'D0', 'D2'}) and ('each task is viewed' in o.err) == down
+    assert "SKIP  D1  status 'in test'" in o.out and "SKIP  D9  status 'closed'" in o.out
+
+
 def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, capsys):
     """deploy intest: a failed task whose fix MRs are live moves to inTest; every skipped task is printed with its reason."""
     from _kit import jsonio, paths, tracker

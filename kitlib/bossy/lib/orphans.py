@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-143 helpers · L146-276 work · L279-298 slot · L301-374 records · L377-447 flags · L450-482 status agents ·
-  L485-520 verb"""
+Sections: L30-141 helpers · L144-274 work · L277-296 slot · L299-373 records · L376-446 flags · L449-481 status agents ·
+  L484-519 verb"""
 import datetime, hashlib, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
@@ -40,10 +40,8 @@ def _g1(d, *a):
 
 
 def _count(d, *a):
-    try:
-        return int(_g1(d, 'rev-list', '--count', *a) or 0)
-    except ValueError:
-        return 0
+    """git's commit count; a count that failed is 1: work not proven to be elsewhere is never dropped."""
+    return int(_g1(d, 'rev-list', '--count', *a) or 1)
 
 
 def content_landed(repo, tip, base='origin/main'):
@@ -361,7 +359,8 @@ def orphan_records(kit=None, dropped=None):
         # a remote branch is open while it holds commits on neither the target nor another origin branch (a rescue copy of
         # work pushed elsewhere closes; its own rescue and checkpoint copy are one work, not elsewhere: stays open); a local
         # branch while its commits are on no origin branch (git --exclude under --remotes matches without the refs/remotes/ prefix)
-        open_ = (any(_count(repo, x, '--not', f'origin/{tgt}', f'--exclude=origin/{b}', f'--exclude=origin/wip/{b}', '--remotes=origin') for x in remotes)
+        on = [f'origin/{tgt}'] if _g1(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{tgt}') else []   # a deleted target fails the count for ever
+        open_ = (any(_count(repo, x, '--not', *on, f'--exclude=origin/{b}', f'--exclude=origin/wip/{b}', '--remotes=origin') for x in remotes)
                  or any(_count(repo, x, '--not', '--remotes=origin') for x in heads))
         if not left and not open_:
             if jsonio.read_json(f) == was:   # a rescue running now may have saved a newer one
