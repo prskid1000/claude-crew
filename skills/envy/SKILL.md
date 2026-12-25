@@ -24,7 +24,7 @@ local-env APK; `datay` for DB marks, restores, seed.
   branches merged as **layers**.
 - **Train:** the deploys queued when it starts make one merge, one gated build, one switch-over; a conflict refuses that
   branch, a failed build bisects to the culprit. **Lease** (`use`) keeps your services up. **Lanes:** side-by-side copies
-  `<env>-<bird>` (API target `<target>-<bird>`); `deploy` and `use` pick yours (reference.md).
+  (ids: reference.md "Names"); `deploy` and `use` pick yours.
 - Secrets live only in `<kit>/.state/localenv/<env>.env`. Dependencies are linked from one install per target, never
   installed here.
 
@@ -56,8 +56,8 @@ python -X utf8 $L release -Env <env> -Agent <id>   # 6. always, also on early st
    limits: db.md "Test data".
 3. Check each goal with the tool its proof names: `pokey.py api -Save`, `lib/browser.py`, or `phoney` (`build -Local`,
    `acquire -Apk local`). Evidence: pokey "Evidence".
-4. A failed goal, log error or 5xx: Debug locally, fix, commit, deploy, re-run ALL goals. After `steps.dev.localRounds`
-   rounds: FAIL with the failing goals and evidence (`steps.dev.localStrong`: one stronger round first).
+4. A failed goal, log error or 5xx: Debug locally, fix, commit, deploy, re-run ALL goals. After 3 rounds: FAIL
+   with the failing goals and evidence (/buildy's extra rounds: crafty testing.md "Local loop").
 5. Every goal PASS and logs clean: `promote`, `release`, crafty step 6; "Local env <env> r<n>: goals passed" in the MR.
 
 ## Debug locally (every bug)

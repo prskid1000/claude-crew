@@ -13,7 +13,7 @@ description: "Load when: an Android phone lane is needed: devy's local test with
 |---|---|
 | `phoney.py`, `lib/*.py` | A1-A5 (`acquire`, `ensure`, `launch`, `release`, `status`, `events`), L1-L4 (`build`, `avd`, `install`, `up`, `down`); `slim` runs from `up` |
 | `<kit>/kitlib/pokey/lib/ui_android.py` | never read: `pokey.py ui` and the `deploys[]` `laneApk` check of `pokey.py deployed` |
-| `adapters/*` | dot-sourced by `phoney.py`: `app.kind` presets, `arrange` |
+| `lib/app_kinds.py`, `lib/arrange.py` | used by `phoney.py`: `app.kind` presets, `arrange` |
 | `lib/ios.py` | `devices.type: ios`: `install`, `launch`, `up`, `down` on Simulators; `avd`, `slim`, `events`, `arrange` refuse |
 
 - Lanes and the app are set in `swarm.config.json` (git-ignored; example in "Config" below; keys and defaults:

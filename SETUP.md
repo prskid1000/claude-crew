@@ -17,7 +17,7 @@ Secrets only in `*.local.*` files; layers and locks: "Org layer"; every switch: 
    `bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]` (org config kept, paths and
    counts for this machine, owner-only items and secrets dropped, a login stub with names only).
 3. By hand: `<host CLI> auth login`, `skills/pokey/targets.local.json`, `npm ci --prefix kitlib/pokey`, the repo clones, a UAC
-   click if the container engine is stopped, `setup -Services -Apply`, the tenant restore (`skills/envy/SKILL.md`).
+   click if the container engine is stopped, `setup -Services -Apply`, the tenant restore (`skills/envy/references/db.md`).
 4. `setup -Check` until MISSING is 0 (`kitty` kinds setup / recover work the missing layers and ask only for MANUAL rows).
 5. Open Claude Code and say "set me up": the coordinator runs "Interview". The first idle sweep runs the essential kit
    tests (`kit-tests-full.txt`).

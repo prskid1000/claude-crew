@@ -105,7 +105,7 @@ Sorted by area; in Values the default comes first.
 | `buildy.grouping` | build | area / task | org | one agent and MR per area or per task | dev, lead | | |
 | `steps.dev.localPerson` `steps.dev.reviewPerson` | build | off / on | user | a person tests the branch / reviews the MRs before merge | dev, lead | | manual: on |
 | `steps.dev.review` | build | blocking / advisory / off | org | revy blocking findings get fix rounds or become Follow-ups (class b) | dev, lead | | |
-| `steps.dev.ci` | build | with-review / before-review / off | org | MR pipeline during review, its own fix round first, or no wait | dev, lead | | |
+| `steps.dev.ci` | build | with-review / before-review / off | org | MR pipeline during review, its own fix round first, or no wait (class b) | dev, lead | | |
 | `steps.dev.debate` | build | once / always / off | org | rechy debate before a split owner ask | dev, lead | | |
 | `steps.dev.followUps` | build | on / off | org | should-fix findings into the MR Follow-ups | dev, lead | | |
 | `steps.dev.merge` | build | auto / mr-only | org | agents merge, or only raise MRs (class b) | dev, lead | | manual: mr-only · semi-auto: mr-only |
@@ -120,10 +120,10 @@ Sorted by area; in Values the default comes first.
 | `steps.dev.proof` | build | block / warn / off | org | passing proof per testing goal (class b) | dev, lead | | |
 | `steps.dev.learn` `steps.dev.cleanup` `steps.dev.impactMap` | build | on (learn: auto) / off | org | run-end lesson signals, cleanup; impact map before a commit | dev, lead | | |
 | `steps.deploy.intestSweep` | build | on / off | org | supervise moves deployed tasks to inTest | ops, lead | | |
-| `steps.dev.mr` `steps.dev.spike` `steps.dev.disputes` `steps.dev.reviewData` | build | on / off | org | MR (off: no review, CI, merge), spike, disputes, migration review | dev, lead | | |
-| `steps.test.report` `steps.test.comment` `steps.test.dataCleanup` | test | on / off | org | QA report, result comment, data cleanup (off) | test, lead | | |
+| `steps.dev.mr` `steps.dev.spike` `steps.dev.disputes` `steps.dev.reviewData` | build | on / off | org | MR (off: no review, CI, merge), spike, disputes, migration review (mr, reviewData: class b) | dev, lead | | |
+| `steps.test.report` `steps.test.comment` `steps.test.dataCleanup` | test | on / off | org | QA report, result comment, data cleanup (default off) (report, comment: class b) | test, lead | | |
 | `steps.learn.lessons` `steps.learn.notesFold` `steps.learn.kitFix` `steps.learn.practice` `steps.notes.inject` `steps.notes.liveInject` | kit | on / off | org | retro notes, folds, kit fixes, practice capture; notes at start, mid-run | lead | | |
-| `steps.guard.base-tools` `steps.guard.full-tests` `steps.guard.file-dumps` `steps.guard.agent-id` `steps.guard.runtimes` `steps.guard.script-faults` `steps.guard.secrets` `steps.guard.deployed-env` `steps.guard.large-writes` | kit | on / off | org | a guard rule each; the last 3 fixed | lead | | |
+| `steps.guard.base-tools` `steps.guard.full-tests` `steps.guard.file-dumps` `steps.guard.agent-id` `steps.guard.runtimes` `steps.guard.script-faults` `steps.guard.secrets` `steps.guard.deployed-env` `steps.guard.large-writes` | kit | on / off | org | a guard rule each; the first 4 class b, the last 3 fixed | lead | | |
 | `build.mavenOffline` | build | false / true | machine | Maven `-o` when `~/.m2` exists | dev, lead | | |
 | `testing.strategy.bug` | test | regression / full / scenario / smoke | org | test plan for bugs | test, lead | | |
 | `testing.strategy.feature` | test | scenario / full / regression / smoke | org | test plan for features | test, lead | | |
@@ -156,7 +156,7 @@ Sorted by area; in Values the default comes first.
 | `gitHostType` | adapters | unset / github / gitlab / bitbucket / azure / gitea / command | org | git host adapter | dev, ops, lead | | |
 | `ci.type` | adapters | host / jenkins / command | org | CI adapter | dev, ops, lead | | |
 | `tracker.type` | adapters | none / command / clickup / jira / linear / youtrack / azure / github / gitlab | org | tracker adapter | all | | |
-| `launch.pullWhileLive` | kit | true / false | org | pull with runs live | all | | |
+| `launch.pullWhileLive` | kit | false / true | org | pull with runs live | all | | |
 | `tracker.mineOnly` | adapters | true / false | user | sweeps keep only your tasks | all | `tracker.type!=none` | |
 | `steps.tracker.inProgress` | adapters | on / off | org | agents set in progress | dev, lead | `tracker.type!=none` | manual: off |
 | `steps.tracker.review` | adapters | on / off | org | agents set in review | dev, lead | `tracker.type!=none` | manual: off |

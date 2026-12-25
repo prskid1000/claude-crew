@@ -37,9 +37,10 @@ what a `HANDOFF` or `CONTEXT-CHECK` line prints. Past 80% of the budget start no
 - **Resources:** lease only what your item declares; release when done.
 - **Waits:** first all that needs no result. Foreground: `kit_tests.py`, `crafty.py check`; with `-Agent <you>`: `crafty.py
   pipes | tracker wait`, `bossy.py decide wait | land wait` (`-MaxMinutes 55`), `envy.py wait -Id <id> -Wait 55`. Others over
-  30 s: `run_in_background: true`. Background, agent (`board msg`), time: end your turn (a `STEP:` prompt never)
+  30 s: `run_in_background: true`. Background, agent (`board msg`), time: end your turn
   with only the line `WAITING: <what>` (it wakes nobody: news or a need goes by `board msg` first);
-  an exit or message wakes you. Second timeout: tell the coordinator.
+  an exit or message wakes you. A workflow agent never ends its turn on a wait (its turn end is its result):
+  foreground calls <= 120 s. Second timeout: tell the coordinator.
 
 ## Learn and end
 - `bossy.py learn -Skill <skill> -Kind <kind> -Text "<what + fix>"`: a surprise, failure, sink or win; a person's habit only

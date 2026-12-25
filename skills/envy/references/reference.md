@@ -43,8 +43,8 @@ Readers: kitty, the coordinator (`localEnv`, owner verbs), any agent puzzled by 
 - Move a base env: `kitlib/envy/lib/mysql_base_move.py` (`-Apply`, `-Rename [-Ids nn]`, `-Config`; `localEnv.baseMove`).
 
 ## Names
-- `localEnv.laneIds`: `bird` (default) gives `<product>-<bird>`, `nn` gives `lane-<10 x env index + k>`; used in `-Env`,
-  state and logs.
+- `localEnv.laneIds`: unset gives `<env>`, `<env>2` ..; `bird` gives `<product>-<bird>`, `nn` gives `lane-<10 x env index +
+  k>`; used in `-Env`, state and logs.
 - Layer branch `lane/<product>-<bird>[-<target>]`, never pushed.
 
 ## Config

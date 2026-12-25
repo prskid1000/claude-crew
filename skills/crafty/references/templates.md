@@ -127,7 +127,7 @@ lines: `devtools.py finish` (`builtin:testingDocs`: merge refuses without).
 Blocking, Option / Choice / Trade-off table, Recommended, Answer); structured options feed the question tools (bossy E4).
 
 ## Final reports (one JSON shape per crew member, <= 200 words)
-After skills/crew/SKILL.md "End": the last reply is <= 10 lines, then one fenced `json` block, `role` first; the
+After skills/crew/SKILL.md "End": the last reply is only this JSON, unfenced, `role` first; the
 coordinator reads it with `devtools.py render final-report <file>`.
 - **every role** adds `"assumptions": []`: `"<gap the source leaves> -> <what you chose> -> <who notices>"`; none: empty.
 - **devy**: `{ "role": "devy", "agent", "mrs": [{ "url", "state" }], "localTest": { "status", "rounds", "envFix": [], "blocked" },
