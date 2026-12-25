@@ -4,8 +4,8 @@ The page and split cells live in usage_page.py, context and waste in usage_conte
 workflow config in launch.py, step results in outcomes.py (all re-exported here). Cross-area calls are direct imports.
 Usage: from bossy.lib import usage; usage.get_usage() (usage.passSec budget) · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: stats: 0.
-Sections: L20-120 helpers · L123-443 usage · L446-581 runs · L585-1042 pass · L1045-1088 limits · L1091-1101 dead runs ·
-  L1104-1223 reset · L1226-1265 moved
+Sections: L20-120 helpers · L123-450 usage · L453-588 runs · L592-1050 pass · L1053-1096 limits · L1099-1109 dead runs ·
+  L1112-1231 reset · L1234-1269 moved
 """
 import collections, contextlib, datetime, glob, importlib, math, os, re, time
 import os.path as osp
@@ -61,9 +61,9 @@ def _l(v):
 
 
 def compact_num(v):
-    """Format numbers compactly via supervise_stats (`12k`, `3.4M`, `1.2B`, or short value)."""
-    from bossy.lib import supervise_stats
-    return supervise_stats.compact_num(v)
+    """Format numbers compactly via supervise_cards (`12k`, `3.4M`, `1.2B`, or short value)."""
+    from bossy.lib import supervise_cards
+    return supervise_cards.compact_num(v)
 
 
 def _fz(v):
@@ -233,10 +233,17 @@ def wait_days(days=7):
     return [(d, *tot[d]) for d in sorted(tot)]
 
 
+_UUID = {}   # transcript: its first uuid (its first line never changes)
+
+
 def _first_uuid(f):
+    if f in _UUID:
+        return _UUID[f]
     try:
         with open(f, encoding='utf-8', errors='replace') as fh:
             m = re.search(r'"uuid":"([^"]+)"', fh.readline())
+        if m:
+            _UUID[f] = m.group(1)
         return m.group(1) if m else ''
     except OSError:
         return ''
@@ -1009,7 +1016,8 @@ def get_usage(now=None, days=7, seconds=None):
         with contextlib.suppress(OSError):
             os.remove(lk)
         with contextlib.suppress(Exception):
-            params.add_elapsed('usage.passSec', time.time() - t_pass, failed=_PARTIAL[0])
+            if not _PARTIAL[0]:   # a pass cut at the cap goes on next time: it is no proof the cap is short (180 -> 540 while p90 was 20 s)
+                params.add_elapsed('usage.passSec', time.time() - t_pass)
             params.add_obs('usage.lockStaleMinutes', (time.time() - t_pass) / 60)
 
 
@@ -1227,32 +1235,28 @@ def usage_since(u, stats_from):
 # handoffs in board.py, workflow config in launch.py, step results in outcomes.py; loaded on first use (no import cycle)
 _MOVED = {
     'bossy.lib.board': (
-        '_items', '_unmerged', 'area_heir', 'handoff_by_workflow', 'handoff_done', 'handoffs', 'run_lineage'
+        '_items', 'handoff_by_workflow', 'handoff_done', 'handoffs'
     ),
     'bossy.lib.budget': (
-        '_until', 'board_spend', 'budget', 'instr_cap', 'local_base', 'model_arg', 'model_note', 'model_override', 'model_tool',
-        'resolve_plan_model', 'show_board_rows', 'supervise_flags_model_override', 'tiers', 'update_board_spend'
+        'budget', 'instr_cap', 'model_arg', 'model_note', 'model_override', 'model_tool', 'resolve_plan_model', 'show_board_rows',
+        'supervise_flags_model_override', 'tiers', 'update_board_spend'
     ),
     'bossy.lib.launch': (
-        'LEGACY_ARGS', 'add_launch_override', 'add_resume_config', 'workflow_config', 'workflow_steps'
+        'add_launch_override', 'add_resume_config', 'workflow_steps'
     ),
     'bossy.lib.outcomes': (
-        'STEP_FAIL_LINE', 'STEP_NOT_FAILED', 'failed_end', 'launch_keys', 'merge_folders', 'retried_ok', 'run_launches', 'step_empty',
-        'step_outcome'
+        'STEP_NOT_FAILED', 'failed_end', 'launch_keys', 'merge_folders', 'retried_ok', 'run_launches', 'step_outcome'
     ),
     'bossy.lib.usage_context': (
-        'CTX_CATS', 'CTX_FIX_GREP', 'WASTE_DAYS', 'WASTE_FIX', '_BOUNDED', '_CTX_DEF', '_CTX_P', '_FILED', '_FIX', '_PLAN', '_SHA_AT',
-        '_TOOL_RX', '_cx_hour', '_mask', '_mix', '_obs', '_resolve_learned', '_waste_signals', 'add_context_call', 'add_context_flag_obs',
-        'add_context_norm_obs', 'add_context_result', 'add_context_tok', 'add_waste_signals', 'context_cell',
-        'context_cmd_cat', 'context_flags', 'context_gradient', 'context_legend', 'context_param', 'context_path_cat', 'context_pend',
-        'context_role_cells', 'context_steps', 'context_summary', 'context_tip', 'context_tok', 'context_waste',
-        'context_whole', 'ctx_check_file', 'ctx_check_line', 'group_waste_items', 'instr_live', 'join_context', 'new_context_rec',
-        'read_ctx_checks', 'reset_context_live', 'set_ctx_check', 'step_context_line', 'supervise_flags_context', 'update_context_file',
-        'usage', 'waste_fixes', 'waste_items', 'waste_legend', 'waste_role_cells'
+        'CTX_CATS', 'CTX_FIX_GREP', '_PLAN', '_obs', 'add_context_call', 'add_context_tok', 'context_cell', 'context_cmd_cat',
+        'context_flags', 'context_gradient', 'context_legend', 'context_path_cat', 'context_pend', 'context_role_cells', 'context_steps',
+        'context_summary', 'context_tip', 'context_whole', 'ctx_check_line', 'instr_live', 'join_context', 'new_context_rec',
+        'set_ctx_check', 'step_context_line', 'supervise_flags_context', 'update_context_file', 'usage', 'waste_items', 'waste_legend',
+        'waste_role_cells'
     ),
     'bossy.lib.usage_page': (
-        'STEP_TABLE_VERSION', '_heat_shade', 'format_usage_html', 'legend', 'reading_note', 'split_cell', 'split_head', 'split_legend', 'split_num',
-        'split_parts', 'split_peaks', 'split_tip', 'split_total', 'urllib_quote'
+        'format_usage_html', 'legend', 'reading_note', 'split_cell', 'split_head', 'split_legend', 'split_num', 'split_parts',
+        'split_peaks', 'split_tip', 'split_total'
     ),
 }
 

@@ -1,7 +1,7 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
 (moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
-Sections: L18-1949 cards · L1952-2213 page assets
+Sections: L18-1962 cards · L1965-2226 page assets
 """
 import html, json, os, re, sys
 import os.path as osp
@@ -18,7 +18,6 @@ from bossy.lib.util import fparam as param   # a numeric param (registry default
 # ---- cards: render inside dash_page.format_supervise_html with its helpers h (h.e, h.n1, h.at, h.st, h.j, h.fold, h.icv ...:
 # the ps1's dynamic scope); every heatmap: hour_head over heat_cells rows, rows through heat_rows (idle rows folded), the card through h.fold
 _ENC = {'&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'}
-_IC = 'en'
 
 
 ps = fmt.ps_str   # "$v" as the legacy kit printed it
@@ -164,11 +163,12 @@ def heat_cells(hours, h0, aria, tip, cell=None, cls='', now_at=23):
     for hi in range(24):
         hv = list(hs[hi]) if hi < len(hs) and isinstance(hs[hi], (list, tuple)) else ([hs[hi]] if hi < len(hs) else [0, 0, 0, ''])
         cv = list(cell(hv)) if cell else [heat_shade(num(hv[1] if len(hv) > 1 else 0) / 60), heat_num(hv[1] if len(hv) > 1 else None)]
+        a, tx, b, bt = (*cv[:4],) if len(cv) >= 4 else (*cv[:2], -1, '')
+        if hi != now_at and int(a) <= 0 and not ps(tx) and int(b) <= 0 and not ps(bt):
+            out.append('<i></i>')   # idle: a bare cell shows no tooltip, so none is built
+            continue
         tp = f"{(h0 + _TD(hours=hi)).strftime('%H:00')}{' (now)' if hi == now_at else ''} · {tip(hv)}"
-        if len(cv) >= 4:
-            out.append(heat_cell(cv[0], ps(cv[1]), tp, hi == now_at, cv[2], ps(cv[3])))
-        else:
-            out.append(heat_cell(cv[0], ps(cv[1]), tp, hi == now_at))
+        out.append(heat_cell(a, ps(tx), tp, hi == now_at, b, ps(bt)))
     return f"<span class='gs hm{f' {cls}' if cls else ''}' role=img aria-label='{enc(aria)}'>{''.join(out)}</span>"
 
 
@@ -1192,6 +1192,12 @@ MAP_TOP = 3   # Runs map: commands per Kit / Other group before one summed "N mo
 MAP_PAGE = 20   # Runs map: rows one "N more" row opens (owner 2026-12-06: expand paged by 20)
 
 
+def _vec(v, n):
+    """v's first n values as numbers, 0 for a missing one."""
+    v = v if isinstance(v, (list, tuple)) else [] if v is None else [v]
+    return [num(x) for x in v[:n]] + [0.0] * (n - len(v))
+
+
 def sp_sum(ss):
     """A record summed over parts: tokens, cost, minutes and hours added, the split by type, the largest context (usage.join_context);
     the time split only when every part has one."""
@@ -1201,17 +1207,27 @@ def sp_sum(ss):
     hsum = {}
     for s in ss:
         if s.get('cs') is not None:
-            c4 = [num(_ix(c4, i)) + num(_ix(s['cs'], i)) for i in range(4)]
+            c4 = [a + b for a, b in zip(c4 or [0.0] * 4, _vec(s['cs'], 4))]
         if s.get('tm') is not None:
-            t6 = [num(_ix(t6, i)) + num(_ix(s['tm'], i)) for i in range(6)]
+            t6 = [a + b for a, b in zip(t6 or [0.0] * 6, _vec(s['tm'], 6))]
         for k, v in (s.get('hrs') or {}).items():
-            hsum[str(k)] = [num(_ix(hsum.get(str(k)), i)) + num(_ix(v, i)) for i in range(9)]
+            k, v = str(k), _vec(v, 9)
+            hsum[k] = [a + b for a, b in zip(hsum[k], v)] if k in hsum else v
     tm_h = sum(1 for s in ss if s.get('tm') is not None)
+    tm_n = sum(int(num(s['tmN'])) if s.get('tmN') is not None else int(s.get('tm') is not None) for s in ss)   # agents, not rows: a part may be a sum itself
     sm = lambda k: float(sum(num(s.get(k)) for s in ss))
     sk = lambda k: sm(k) if all(s.get(k) is not None for s in ss) else None   # a type split one part lacks: the total only
     return {'tok': sm('tok'), 'cost': sm('cost') if any(s.get('cost') is not None for s in ss) else None, 'in': sk('in'), 'out': sk('out'), 'cr': sk('cr'), 'cw': sk('cw'),
-            'unp': sm('unp'), 'unpM': ', '.join(_uniq([m for s in ss for m in ps(s.get('unpM')).split(', ') if m])), 'cs': c4, 'cx': us.join_context([s.get('cx') for s in ss]), 'tm': t6 if ss and tm_h == len(ss) else None, 'tmN': tm_h, 'tmAll': len(ss), 'min': sm('min'),
+            'unp': sm('unp'), 'unpM': ', '.join(_uniq([m for s in ss for m in ps(s.get('unpM')).split(', ') if m])), 'cs': c4, 'cx': us.join_context([s.get('cx') for s in ss]), 'tm': t6 if ss and tm_h == len(ss) else None, 'tmN': tm_n, 'tmAll': sum(int(num(s.get('tmAll'))) or 1 for s in ss), 'min': sm('min'),
             'hrs': {k: hsum[k] for k in sorted(hsum)} if hsum else None}
+
+
+def _row24(n):
+    """A map row's 24 minutes and counts, read once however many summing rows hold it."""
+    if '_r' not in n:
+        m = _vec(n.get('m'), 24)
+        n['_r'] = m, ([int(x) for x in _vec(n['c'], 24)] if n.get('c') else [int(x > 0) for x in m])
+    return n['_r']
 
 
 def map_rollup(nodes):
@@ -1223,9 +1239,8 @@ def map_rollup(nodes):
     wall = float(sum(num(n.get('wall')) for n in nodes))
     if sp:
         sp['wall'] = wall
-    cnt = lambda n, i: int(num(_ix(n['c'], i))) if n.get('c') else int(num(_ix(n.get('m'), i)) > 0)
-    return {'m': [float(sum(num(_ix(n.get('m'), i)) for n in nodes)) for i in range(24)], 'sp': sp, 'wall': wall,
-            'c': [sum(cnt(n, i) for n in nodes) for i in range(24)]}
+    rs = [_row24(n) for n in nodes] or [([0.0] * 24, [0] * 24)]
+    return {'m': [float(sum(c)) for c in zip(*(m for m, _ in rs))], 'sp': sp, 'wall': wall, 'c': [sum(c) for c in zip(*(c for _, c in rs))]}
 
 
 def shell_cmds(shell_maps, keys):
@@ -1372,13 +1387,13 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     h_ax = hour0(at)
     ax_keys = [(h_ax + _TD(hours=i)).strftime('%Y-%m-%d %H') for i in range(24)]
 
-    def hour_spans(mins, live_end=None, keys=None):   # {hour key: minutes} on the axis (or an older day's keys) -> spans (a cell = those minutes)
+    def hour_spans(mins, keys=None):   # {hour key: minutes} on the axis (or an older day's keys) -> spans (a cell = those minutes)
         out = []
         for k in keys or ax_keys:
             m = num(mins.get(k))
             if m > 0:
                 a0 = _D.strptime(k, '%Y-%m-%d %H').replace(tzinfo=at.tzinfo)
-                out.append([a0, live_end if live_end and k == ax_keys[-1] else a0 + _TD(minutes=min(60.0, m))])
+                out.append([a0, a0 + _TD(minutes=min(60.0, m))])
         return out
 
     def rec_of(xs, model, keys=None):   # session / agent transcripts -> the columns' record over the axis or keys (tokens per hour priced by the main model)
@@ -1635,7 +1650,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             b = own_sb.get(tx_key(a.get('tf')).rsplit('/', 1)[-1])
             if b:   # its board row: state, name for its live shells
                 subs[-1].update(bn=ps(b['n']).lower(), st=b['st'], live=True, tip=f"{subs[-1]['tip']}\n{b['tip']}")
-        act = hour_spans(mins, at if lv else None)
+        act = hour_spans(mins)
         sh = [p.get('shells') or {} for p in parts]
         if act or lv or subs or any(k in ax_keys for sh_x in sh for k in sh_x):   # shell calls of older days only: their day rows (an empty row on the axis start)
             s0 = t_of(lv.get('started')) if lv else None
@@ -1718,7 +1733,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             cm[c['g']].setdefault(c['lb'], [[0.0] * 7 for _ in range(24)])
         if not any(cm.values()):
             return ''
-        sum7 = lambda rows: [[sum(r[i][j] for r in rows) for j in range(7)] for i in range(24)]
+        sum7 = lambda rows: [[sum(c) for c in zip(*(r[i] for r in rows))] for i in range(24)]
 
         def line(cls, lb, c24, chp, tip, l1, btn=False, small=''):
             t7 = [sum(c[j] for c in c24) for j in range(7)]
@@ -1768,8 +1783,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                 return f'{ps(nm)}\n{rnd(hv[1])} min active'
             return f'{ps(nm)}\n{rnd(hv[1])} agent-min · {_ix(hv, 3) or 0} runs + agents'
         if not has_t:
-            return re.sub(r"<i style='--a:0%' title='[^']*'></i>", '<i></i>', heat_cells(
-                hv0, h0, f'{ps(nm)}, minutes active per hour', lambda hv: mins(hv) + '\nno token record for this row (no usage record)', None, 'rn', now_at))
+            return heat_cells(hv0, h0, f'{ps(nm)}, minutes active per hour', lambda hv: mins(hv) + '\nno token record for this row (no usage record)', None, 'rn', now_at)
 
         def tip(hv):
             s = mins(hv)
@@ -1783,8 +1797,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         def cell(hv):
             o1 = num(_ix(hv[2], 1))
             return [heat_shade(o1 / pk) if o1 > 0 else 0, compact_num(o1) if o1 > 0 else '', heat_shade(num(hv[1]) / 60), heat_num(hv[1])]
-        return re.sub(r"<i style='--a:0%;--b:0%' title='[^']*'><span class='t'></span><span class='u'></span></i>", '<i></i>',
-                      heat_cells(hv0, h0, f'{ps(nm)}, output tokens over minutes active per hour', tip, cell, 'sp rs', now_at))
+        return heat_cells(hv0, h0, f'{ps(nm)}, output tokens over minutes active per hour', tip, cell, 'sp rs', now_at)
 
     def head(h0, clock=False):
         return (f"<div class='gk gh'><span class=gn>session · run · agent · hour</span><span class='gs0 hrs' aria-hidden=true>{hour_head(h0, clock)}</span>"
@@ -2050,10 +2063,10 @@ STATS_CSS = (
     'padding:0;flex:0 1 auto}.tw>table.flt td:nth-child(n+4),.tw>table.flt td[colspan]{flex-basis:100%}.tw>table.flt td::before{display:none}.mhw .gks.w0{grid-template-columns:minmax(0,1fr)}'
     '.gks.w0 .gk{grid-template-columns:minmax(0,1fr)}}.rtl .gn{max-width:380px}.rtl .rr>.gn{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline;white-space:normal;overflow-wrap:anywhere;min-width:0}.rtg{all:unset;'
     'cursor:pointer;font-weight:600;overflow-wrap:anywhere;flex:0 1 auto;min-width:0}.rtl .rr>.gn>:not(:is(.rtg,.rk)){flex:none}.rtl .rr>.gn>.rk{min-width:0}.rtg::before{content:"\\25B8 ";color:var(--mt)}'
-    '.rgg:not(.cl)>.rr .rtg::before{content:"\\25BE "}.rtl .gk.ag>.gn{padding-left:16px;white-space:normal;overflow-wrap:anywhere}.rtl .gk.ag .chip{margin-left:6px}:is(.rdg,.rkg).cl>.rgg{display:none}'
-    '.rkh .gn small{font-weight:500}.rtl .rkg>.rgg>.rr>.gn{padding-left:16px}.rtl .rkg .gk.ag>.gn{padding-left:32px}.hm.rn i{--a:0%;background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}'
+    '.rgg:not(.cl)>.rr .rtg::before{content:"\\25BE "}.rtl .gk.ag>.gn{padding-left:16px;white-space:normal;overflow-wrap:anywhere}.rtl .gk.ag .chip{margin-left:6px}.rdg.cl>.rgg{display:none}'
+    '.hm.rn i{--a:0%;background:color-mix(in srgb,var(--sage2) var(--a),var(--sf2))}'
     '.rtl .rgg.cl>.rgg{display:none}.rtl .rdg[style] :is(.hm,.hrs){grid-template-columns:var(--hg)}.rtl .gk.sh1>.gn{padding-left:16px}.rtl .gk.sh2>.gn{padding-left:28px}'
-    '.rtl .gk.sh3>.gn{padding-left:40px;font-weight:500}.rtl .rkg .gk.sh1>.gn{padding-left:32px}.rtl .rkg .gk.sh2>.gn{padding-left:44px}.rtl .rkg .gk.sh3>.gn{padding-left:56px}'
+    '.rtl .gk.sh3>.gn{padding-left:40px;font-weight:500}'
     '.rtl .gk.sh2 .rtg{font-weight:500}.rtl .rk{font-size:11px}.gks.w0{grid-template-columns:minmax(0,max-content) minmax(160px,1fr)}.mhw .gks.w0{min-width:calc(var(--n) * 47px + 172px + var(--xw,0px))}'
     '.mhw .hm.dy,.mhw .hrs.dy{grid-template-columns:var(--gt,repeat(var(--n),minmax(48px,1fr)))}:is(.hm.mh,.hm.dy) i[data-t=warn]{background:color-mix(in srgb,var(--watch) 60%,var(--sf2))}'
     ':is(.hm.mh,.hm.dy) i[data-t=act]{background:color-mix(in srgb,var(--act) 60%,var(--sf2))}.gn small .rdw{color:color-mix(in srgb,var(--watch) 70%,var(--fg));font-weight:650}'

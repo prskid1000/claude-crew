@@ -18,6 +18,9 @@ def test_map_rollup():
     assert r['sp']['tok'] == 150 and r['sp']['cost'] == 1.5 and r['sp']['tm'] == [3, 0, 0, 0, 0, 67] and r['sp']['hrs'] == {'h': [2, 3, 4, 5, 0, 0, 0, 0, 9]}   # the 9th: tokens without a price
     assert r['sp']['cx']['pk'] == 900 and map_rollup([{'m': [], 'sp': None}])['sp'] is None   # the highest context peak; nothing recorded: None
     assert r['c'][:3] == [2, 1, 0] and map_rollup([r, rows[0]])['c'][:2] == [3, 1]  # rows active per hour: a summing row brings its own count
+    a, b = dict(cx(100), s0=9000), dict(cx(100), s0=1000, agents=3)
+    sp = map_rollup([{'m': [], 'sp': {'tm': [1] * 6, 'cx': a}}, {'m': [], 'sp': {'tm': [1] * 6, 'tmN': 3, 'tmAll': 3, 'cx': b}}])['sp']
+    assert (sp['tmN'], sp['tmAll'], sp['cx']['s0']) == (4, 4, 3000)   # a part that sums 3 agents counts as 3: agents and start size alike
 
 
 def test_day_pick():

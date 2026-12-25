@@ -596,9 +596,9 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         keep = ('tag', 'why', 'role', 'who', 'run', 'kind', 'tokens', 'what', 'runs')
         st['waste'] = _try(serr, 'waste', lambda: [{k: w.get(k) for k in keep} for w in usage_mod.waste_items(list(usage_mod.context_steps(usage)))], [])
         st['gate'] = _try(serr, 'gate', lambda: supervise_stats.gate_stats(at_n, list(d.get('resources') or []), stats_from=sf_n))
-        st['waits'] = _try(None, 'waits', lambda: supervise_stats.lease_waits(at_n, stats_from=sf_n))
-        st['qa'] = _try(None, 'qa', lambda: outcomes.qa_days(at, stats_from=stats_from))
-        st['plan'] = _try(None, 'plan', lambda: testplan.plan_days(at))
+        st['waits'] = _try(serr, 'waits', lambda: supervise_stats.lease_waits(at_n, stats_from=sf_n))
+        st['qa'] = _try(serr, 'qa', lambda: outcomes.qa_days(at, stats_from=stats_from))
+        st['plan'] = _try(serr, 'plan', lambda: testplan.plan_days(at))
         st['cpu'] = _try(serr, 'cpu', lambda: supervise_stats.update_cpu_stats(pst.get('cpu'), at, list(d.get('shells') or []), list(d.get('resources') or [])), pst.get('cpu'))
 
         def writes():
@@ -608,7 +608,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
             hist_rows = list(jsonio.read_jsonl(paths.kit_path('disk-writes')))
             from bossy.lib import supervise_stats
             return supervise_stats.write_view(list(wc.get('samples') or []), hist_rows, at_n)
-        st['writes'] = _try(None, 'writes', writes)
+        st['writes'] = _try(serr, 'writes', writes)
         st['flagHours'] = _try(serr, 'flag hours', lambda: supervise_stats.update_flag_hours(pst.get('flagHours'), at, fl), list(pst.get('flagHours') or []))
         # a failed source keeps its last data or none: the sweep says which, never a silent stale section
         if serr:

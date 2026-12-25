@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards and page assets live in supervise_cards (re-exported here); the page in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1391 writes (owner 2026-11-18 ·
-  L1394-1447 flags · L1450-1593 shells · L1596-1678 parity + faults · L1681-1700 moved
+Sections: L24-111 helpers · L114-222 gate · L225-299 waits · L302-418 cpu · L421-1394 writes (owner 2026-11-18 ·
+  L1397-1450 flags · L1453-1578 shells · L1581-1667 parity + faults · L1670-1689 moved
 """
 import datetime, functools, importlib, itertools, json, os, re, time
 import os.path as osp
@@ -286,7 +286,10 @@ def lease_waits(now=None, stats_from=None):
     fresh = param('supervise.waitFreshMinutes')
     for f in sorted(os.listdir(wd)) if osp.isdir(wd) else []:
         fp = osp.join(wd, f)
-        if not f.endswith('.json') or (now - _D.fromtimestamp(osp.getmtime(fp))).total_seconds() / 60 >= fresh:
+        try:
+            if not f.endswith('.json') or (now - _D.fromtimestamp(osp.getmtime(fp))).total_seconds() / 60 >= fresh:
+                continue
+        except OSError:   # taken since the listing
             continue
         w = jsonio.read_json(fp)
         if isinstance(w, dict):
@@ -403,7 +406,7 @@ def update_cpu_stats(prior, now=None, shells=(), resources=(), dirs=None):
         top = [{'n': by_id[i]['Name'], 'pid': i, 'p': round(pct[i], 1), 'o': owner(i), 'c': cmd(by_id[i])} for i in others if pct[i] >= top_pct][:5]
         tot = sum(pct.values())
         if idle and pa.get('idle') is not None and idle['Cpu'] >= num(pa['idle']):
-            al = max(0.0, min(100.0, 100 - 100 * (idle['Cpu'] - num(pa['idle'])) / span / cores))
+            al = max(min(100.0, tot), min(100.0, 100 - 100 * (idle['Cpu'] - num(pa['idle'])) / span / cores))   # never below its own processes
         else:
             al = tot   # an idle counter that fell (reboot, resume): the sum
         if not top:   # no process over the bar: the biggest other one from 1%, so an hour's tooltip names something
@@ -1487,46 +1490,28 @@ def shell_output(path):
     return {'bytes': st.st_size, 'ticks': clock.net_ticks(st.st_mtime), 'at': _D.fromtimestamp(st.st_mtime), 'last': last}
 
 
-def proc_sample(ids, ps_lines=None):
+def proc_sample(ids):
     """Sample CPU seconds and cumulative IO bytes for the specified PIDs."""
     ids1 = list(dict.fromkeys(int(i) for i in ids))
     if not ids1:
         return []
+    try:
+        import psutil
+    except ImportError:
+        return []
     out = []
-    if ps_lines is None:
+    for i in ids1:
         try:
-            import psutil
-        except ImportError:
-            return out
-        for i in ids1:
+            p = psutil.Process(i)
+            ct = p.cpu_times()
             try:
-                p = psutil.Process(i)
-                ct = p.cpu_times()
-                try:
-                    io = p.io_counters()
-                    iob = float(getattr(io, 'read_chars', io.read_bytes) + getattr(io, 'write_chars', io.write_bytes))   # Windows: transfer counts; Linux: rchar + wchar
-                except Exception:
-                    iob = None
-                out.append({'Id': i, 'Cpu': ct.user + ct.system, 'Io': iob})
+                io = p.io_counters()
+                iob = float(getattr(io, 'read_chars', io.read_bytes) + getattr(io, 'write_chars', io.write_bytes))   # Windows: transfer counts; Linux: rchar + wchar
             except Exception:
-                continue
-        return out
-    for ln in ps_lines:
-        m = re.match(r'^\s*(\d+)\s+(?:(\d+)-)?([\d:.]+)', ln)
-        if not m:
+                iob = None
+            out.append({'Id': i, 'Cpu': ct.user + ct.system, 'Io': iob})
+        except Exception:
             continue
-        sec = 0.0
-        for part in m.group(3).split(':'):
-            sec = 60 * sec + float(part)
-        sec += 86400.0 * int(m.group(2) or 0)   # [dd-][hh:]mm:ss
-        io = None
-        try:
-            with open(f'/proc/{m.group(1)}/io') as fh:
-                im = re.search(r'(?m)^rchar:\s*(\d+)[\s\S]*?^wchar:\s*(\d+)', fh.read())
-                io = float(im.group(1)) + float(im.group(2)) if im else None
-        except OSError:
-            pass
-        out.append({'Id': int(m.group(1)), 'Cpu': sec, 'Io': io})
     return out
 
 
@@ -1612,6 +1597,10 @@ def _kitbag(*args, timeout=120):
     return proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(config.conf().kit, 'kitlib', 'bossy', 'kitbag.py'), *args], timeout)
 
 
+def _no_count(name, verb):   # a scan that failed is no "nothing open"
+    return {'level': 'WATCH', 'what': f'{name}: the scan did not run (no count in its output)', 'action': f'Run kitbag.py {verb} and fix its error.'}
+
+
 def supervise_flags_parity(auto_fix=False, sw=None):
     """Supervise hook: raise ACT when steps.watch.parity is on, parity cells remain open, and no parity kitty is live."""
     from _kit import steps
@@ -1628,7 +1617,7 @@ def supervise_flags_parity(auto_fix=False, sw=None):
     else:
         m = re.search(r'parity next: (\d+) open', str(_kitbag('parity', 'next', '--n', '0').out or ''))
         if not m:
-            return []
+            return [_no_count('PARITY', 'parity next --n 0')]
         n = int(m.group(1))
         jsonio.write_atomic(cf, json.dumps({'key': key, 'n': n}, separators=(',', ':')))
     if n:
@@ -1652,7 +1641,7 @@ def supervise_flags_faults(auto_fix=False, sw=None):
         out = str(_kitbag('faults', 'next', '--n', '1', timeout=240).out or '')   # param-ok: hang bound
         m = re.search(r'faults next: (\d+) open', out)
         if not m:
-            return []
+            return [_no_count('SCRIPT-FAULTS', 'faults next --n 1')]
         n, top = int(m.group(1)), re.sub(r' · .*$', '', re.split(r'\r?\n', out)[0])
         jsonio.write_atomic(cf, json.dumps({'ticks': nt, 'head': head, 'n': n, 'top': top}, separators=(',', ':')))
     lag = proc.run_exe('git', ['-C', kit, 'rev-list', '--count', 'HEAD..origin/main', '--', 'kitlib/bossy/kitbag_faults.py', 'kitlib/bossy/kitbag_faults.json'], 30).out.strip() if n else ''
@@ -1682,7 +1671,7 @@ def silent_run(name, silent_hours, quiet, now):
 _MOVED = {
     'bossy.lib.supervise_cards': (
         'MAP_PAGE', 'MAP_TOP', 'OP_KINDS', 'OP_TOP', 'POPOVER_JS_BODY', 'REPO_PICK', 'STATS_CSS', 'STATS_JS', 'UNATTR',
-        'UNATTR_TIP', '_ENC', '_ENC_RX', '_IC', '_ICONS', '_LC', '_MACH', '_div', '_fixed', '_flag_cells', '_group',
+        'UNATTR_TIP', '_ENC', '_ENC_RX', '_ICONS', '_LC', '_MACH', '_div', '_fixed', '_flag_cells', '_group',
         '_in', '_ix', '_keys', '_max0', '_sum', 'agent_label', 'compact_num', 'day_heat', 'day_pick', 'disk_day_rows',
         'enc', 'flag_heat', 'flag_table', 'fnum', 'format_icon', 'format_metric_heat', 'heat_busy', 'heat_cell',
         'heat_cells', 'heat_count', 'heat_rows', 'hour_head', 'iso_o', 'label_case', 'lane_id', 'machine_top',

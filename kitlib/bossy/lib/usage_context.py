@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-55 context · L58-350 rows · L353-651 record · L654-766 ledger · L769-993 summaries · L996-1241 context flags ·
-  L1244-1384 waste
+Sections: L24-55 context · L58-350 rows · L353-651 record · L654-769 ledger · L772-1000 summaries · L1003-1248 context flags ·
+  L1251-1391 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -715,8 +715,11 @@ def context_ledger(beg, end, role=''):
     """The ContextLedger of every transcript written since beg (role: only that agent type)."""
     led, root = ContextLedger(beg, end), glob.escape(transcript_root())
     for f in sorted(glob.glob(osp.join(root, '*', 'subagents', '**', 'agent-*.jsonl'), recursive=True)) + sorted(glob.glob(osp.join(root, '*.jsonl'))):
-        at, r = _mtime(f), transcript_role(f)
-        if not at or at < beg or (role and r != role):
+        at = _mtime(f)
+        if not at or at < beg:
+            continue
+        r = transcript_role(f)
+        if role and r != role:
             continue
         led.begin(f, r)
         with open(f, encoding='utf-8', errors='replace') as fh:
@@ -832,14 +835,18 @@ def context_summary(cx, day_keys=()):
 
 
 def join_context(lst):
-    """summaries added up (sums, highest peak and reread, the 3 largest results; s0 averaged)."""
+    """summaries added up (sums, highest peak and reread, the 3 largest results; s0 averaged over the agents)."""
     ls = [x for x in lst or [] if recorded(x)]
     if not ls:
         return None
     s = lambda k: int(sum(_f(x.get(k)) for x in ls))
-    vec = lambda k, n: [int(sum(_f(_l(x.get(k))[i] if i < len(_l(x.get(k))) else 0) for x in ls)) for i in range(n)]
+    ag = [max(1, _i(x.get('agents'))) for x in ls]
+
+    def vec(k, n):
+        vs = [_l(x.get(k)) for x in ls]
+        return [int(sum(_f(v[i]) for v in vs if i < len(v))) for i in range(n)]
     rr = sorted(ls, key=lambda x: -_i(_l(x.get('rr'))[0] if x.get('rr') else 0))[0].get('rr')
-    return {'n': s('n'), 's0': int(s('s0') * 1.0 / max(1, len(ls))), 'pk': int(max(_f(x.get('pk')) for x in ls)), 'sum': s('sum'), 'last': _i(ls[-1].get('last')),
+    return {'n': s('n'), 's0': int(sum(_f(x.get('s0')) * a for x, a in zip(ls, ag)) / sum(ag)), 'pk': int(max(_f(x.get('pk')) for x in ls)), 'sum': s('sum'), 'last': _i(ls[-1].get('last')),
             'cmp': s('cmp'), 'ho': s('ho'), 'agents': s('agents'), 'pks': s('pks'), 'add': vec('add', NC), 'car': vec('car', NC), 'ok': vec('ok', NK), 'w': vec('w', 6), 'rr': list(_l(rr)),
             'top': sorted((t for x in ls for t in _l(x.get('top')) if t), key=lambda t: -_f(str(t).split('|')[0]))[:3]}
 

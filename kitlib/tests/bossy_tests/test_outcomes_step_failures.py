@@ -70,6 +70,16 @@ def test_mr_refs_read_github_and_gitlab_forms(kit_env, fake_host, monkeypatch):
     assert len(fl) == 1 and 'MR-SPREAD T1' in fl[0]['what'] and '240 min' in fl[0]['what']
 
 
+def test_a_runs_spend_goes_to_the_tasks_it_names_by_their_whole_id(kit_env, monkeypatch):
+    """An id inside a longer id, a commit or a line range names no task; a branch slug after the id does."""
+    rows = {'tasks': [{'task': t} for t in ('245', 'T-1', 'T-12')], 'board': [{'items': 'T-12', 'joined': '2026-12-02T10:00:00Z', 'spend': 40, 'type': 'devy'}],
+            'launches': [{'at': '2026-12-01T10:00:00Z', 'script': 'buildy', 'spent': 100, 'args': 'b/T-1-fix-login at a245f, lines 245-250'}]}
+    monkeypatch.setattr(outcomes, '_json_files', lambda n, *a, **k: rows.get(n, []))
+    monkeypatch.setattr(outcomes, '_args_raw', lambda l: l['args'])
+    c = outcomes.outcome_context()
+    assert c['spend'] == {'T-1': 100, 'T-12': 40} and set(c['startAt']) == {'T-1', 'T-12'}
+
+
 def test_outcome_rows_stage_came_back_and_monotonic_sweep(kit_env, monkeypatch):
     """task_outcome: stage from the last QA run, else live / done / MRs; came back = own QA fails, else reopened.
     update_outcomes: a row is written only when its signature changes; counters never drop; a quiet stamp skips the read."""

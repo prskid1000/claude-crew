@@ -709,3 +709,10 @@ def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypa
     for got in ('0', ''):   # level with origin; a git error fails open
         lag[0] = got
         assert ss.supervise_flags_faults(sw=object())[0]['level'] == 'ACT'   # cached n: same HEAD
+    monkeypatch.setattr(ss, '_kitbag', lambda *a, **k: NS(out='', err='Traceback'))   # a scan that failed is no "nothing open"
+    monkeypatch.setattr(ss.proc, 'run_exe', lambda *a, **k: NS(out='def\n'))
+    from _kit import steps
+    monkeypatch.setattr(steps, 'step_on', lambda k: True)
+    for f in (ss.supervise_flags_faults, ss.supervise_flags_parity):
+        got = f(sw=object())
+        assert [x['level'] for x in got] == ['WATCH'] and 'did not run' in got[0]['what']

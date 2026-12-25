@@ -33,7 +33,7 @@ def test_gate_stats_groups_builds_by_kind_with_waits_and_owners(kit_env, monkeyp
     assert g['owners'] == [{'name': 'devy-4', 'n': 1, 'min': 10, 'failed': 1}]
 
 
-def test_lease_waits_per_resource_and_hour_from_the_reset(kit_env, monkeypatch):
+def test_lease_waits_per_resource_and_hour_from_the_reset(kit_env, tmp_path, monkeypatch):
     """Lease acquires (phone lanes, tabs), gate starts that waited 30 s+, env train waits, open lock waits: minutes per resource and clock
     hour with who waited; under 30 s, build / env kinds and waits before the statistics reset do not count."""
     from _kit import gate
@@ -53,6 +53,11 @@ def test_lease_waits_per_resource_and_hour_from_the_reset(kit_env, monkeypatch):
     assert (rows['phone pixel']['n'], rows['phone pixel']['min'], rows['phone pixel']['hours'][22]) == (1, 20.0, [1, 20.0, 20.0, 'checky-1'])
     assert rows['build gate']['min'] == 10.0 and rows['lock tests']['hours'][23][3] == 'devy-3' and rows['shop · api']['hours'][20][3] == 'train (devy-2)'
     assert 'shop · api' not in {r['name'] for r in ss.lease_waits(NOW, datetime.datetime(2026, 12, 23, 10))['rows']}   # before the reset
+    wd = tmp_path / 'wait'
+    wd.mkdir()
+    monkeypatch.setattr(ss.paths, 'kit_path', lambda n, *a, **k: str(tmp_path))
+    monkeypatch.setattr(ss.os, 'listdir', lambda d: ['gone.json'])   # a phone taken between the listing and the read: the card stays
+    assert len(ss.lease_waits(NOW)['rows']) == 4
 
 
 def test_write_tracer_reads_disk_rows_in_the_window(kit_env, tmp_path, monkeypatch):

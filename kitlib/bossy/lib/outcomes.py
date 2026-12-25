@@ -7,9 +7,9 @@ Usage: library of bossy.py verbs: param (param_verb), launch -Done / -Self / -Ta
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L24-153 helpers · L156-438 outcomes · L441-745 summary · L748-783 retro due · L786-816 collisions · L819-911 decisions ·
-  L914-1086 run end · L1089-1655 decision loops · L1658-1763 params · L1766-1856 ci tasks · L1859-1923 planned · L1926-1971 qa ·
-  L1974-2085 step results · L2088-2114 moved
+Sections: L24-153 helpers · L156-439 outcomes · L442-746 summary · L749-784 retro due · L787-817 collisions · L820-912 decisions ·
+  L915-1087 run end · L1090-1656 decision loops · L1659-1766 params · L1769-1859 ci tasks · L1862-1926 planned · L1929-1974 qa ·
+  L1977-2090 step results · L2093-2115 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -249,15 +249,16 @@ def outcome_context():
         if d.get('task'):
             c['decisions'][str(d['task'])] = c['decisions'].get(str(d['task']), 0) + 1
     ids = list(c['ix'])
+    rx = {t: re.compile(rf'(?<!\w){re.escape(t)}(?!\w|-\d)') for t in ids}   # the whole id: not inside a longer id, a commit or a line range
+    named = lambda s: [t for t in ids if t in s and rx[t].search(s)]
     selfs = _json_files('launches', 'self-*.json')
     for l in (l for l in selfs if l.get('at') and re.search('buildy', _s(l.get('script')))):   # agent start: the first build run naming the task
         raw, la = _args_raw(l), outcome_iso(l.get('at'))
-        for t in (t for t in ids if t in raw):
+        for t in named(raw):
             if not c['startAt'].get(t) or (la and la < c['startAt'][t]):
                 c['startAt'][t] = la
     for l in (l for l in selfs if _fl(l.get('spent')) > 0):   # a run's spend split over the tasks its args name
-        raw = _args_raw(l)
-        hit = [t for t in ids if t in raw]
+        hit = named(_args_raw(l))
         for t in hit:
             c['spend'][t] = c['spend'].get(t, 0.0) + _fl(l.get('spent')) / len(hit)
     # agents outside a workflow (owner 2026-11-27): a devy's join = the task's agent start, each row's spend split over its items' tasks
@@ -265,7 +266,7 @@ def outcome_context():
     for b in _json_files('board'):
         if not (b.get('items') and b.get('joined') and _s(b.get('run')) not in wf_run and not re.search(r'[\\/]workflows[\\/]', _s(b.get('transcript')))):
             continue
-        hit = [t for t in ids if t in _s(b.get('items'))]
+        hit = named(_s(b.get('items')))
         bj = outcome_iso(b.get('joined'))
         for t in hit:
             c['spend'][t] = c['spend'].get(t, 0.0) + _fl(b.get('spend')) / len(hit)
@@ -1734,6 +1735,8 @@ def param_verb(action, key='', value='', context='', json_=False):
                 s[n] = {}
         kk = s['byKey'].get(key) or {}
         es = [e for e in ([kk.get(cx)] if context else list(kk.values())) if e]   # no -Context: every context of the key
+        if action == 'freeze' and not es:
+            return f"ERROR param {key}{f' [{context}]' if context else ''}: nothing learned yet, so nothing to freeze (param pin {key} <number> holds a value)"
         stamp_now = _stamp(_at(params.now()))
         if action == 'pin':
             s['pins'][ck] = {'value': float(value), 'at': stamp_now}
@@ -2061,10 +2064,12 @@ def retried_ok(rs):
     """A failed try whose retry or later round of the same step passed is no failed step (owner 2026-12-09): result pass (a later
     wait round only: wait), `retried` its error."""
     base = lambda s: re.sub(r'-retry(?=$|[:@~])|~(retry|wait)\d*|@(redo\d*|up)\b', '', str(s.get('label') or ''))
-    for i, s in enumerate(rs):
-        later = {x.get('result') for x in rs[i + 1:] if base(x) == base(s)}
-        if s.get('result') == 'fail' and later & {'pass', 'wait'}:   # a later wait round: still waiting, no pass claimed
+    seen = {}   # step: the results of its later rounds as recorded
+    for s in reversed(rs):
+        later, was = seen.setdefault(base(s), set()), s.get('result')
+        if was == 'fail' and later & {'pass', 'wait'}:   # a later wait round: still waiting, no pass claimed
             s['result'], s['retried'], s['err'] = 'pass' if 'pass' in later else 'wait', str(s.get('err') or 'fail'), ''
+        later.add(was)
     return rs
 
 
@@ -2089,17 +2094,13 @@ def merge_folders(g):
 _MOVED = {
     'bossy.lib.dash_page': ('format_delivery_html',),
     'bossy.lib.decide_rules': (
-        'RULE_NEVER_GATES', '_NEVER_RX', '_decide_ask', '_new_name', '_q', 'ask_gap', 'choice_words',
-        'decision_patterns', 'env_blame_gap', 'find_standing_rule', 'format_rules_ask', 'local_waiver_rules',
-        'person_id', 'read_standing_rules', 'rule_never_rx', 'rule_never_word', 'rule_sensitive', 'same_choice',
-        'save_standing_rules', 'set_standing_rule_answer', 'standing_rule_answer', 'standing_rules',
-        'guidance_lines', 'to_word_set', 'topic_words', 'waiver_mark', 'waives_local'
+        '_decide_ask', '_new_name', 'ask_gap', 'decision_patterns', 'format_rules_ask', 'local_waiver_rules',
+        'person_id', 'read_standing_rules', 'rule_sensitive', 'save_standing_rules', 'set_standing_rule_answer',
+        'standing_rule_answer', 'standing_rules', 'guidance_lines', 'topic_words', 'waiver_mark', 'waives_local'
     ),
     'bossy.lib.learny': (
-        'LEDGER_ID', 'LEDGER_VERDICT', 'SETTINGS_AUDIT_T', '_capture', '_drop_empty',
-        '_fault_admin', '_mr_repo', '_owned_class', '_step_sig', '_upkeep_file', 'digest_file', 'digest_part',
-        'last_digest_sections', 'learny_route', 'ledger_fix', 'ledger_id', 'ledger_judge',
-        'ledger_merge', 'ledger_read', 'ledger_write', 'live_clone_lag', 'orphan_qa_items', 'rank_weight',
+        '_fault_admin', '_mr_repo', '_step_sig', '_upkeep_file', 'digest_file', 'digest_part',
+        'last_digest_sections', 'ledger_fix', 'ledger_id', 'ledger_merge', 'ledger_read', 'live_clone_lag', 'orphan_qa_items', 'rank_weight',
         'regressions', 'route_queue', 'run_learny', 'stale_line', 'step_deviations', 'step_failure_groups',
         'settled_signals', 'upkeep', 'upkeep_due'
     ),

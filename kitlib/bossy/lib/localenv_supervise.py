@@ -4,9 +4,9 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-266 spike · L269-581 status · L584-603 waits · L606-619 cpu
+Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-266 spike · L269-582 status · L585-604 waits · L607-620 cpu
 """
-import datetime, json, os, re, socket, subprocess, time
+import contextlib, datetime, json, os, re, socket, subprocess, time
 import os.path as osp
 
 from _kit import config, jsonio, locks, log, paths, proc
@@ -348,7 +348,8 @@ def read_env_status(sw=None):
         le = proc.ExeResult(h.returncode, (out or '').rstrip('\r\n'), (err or '').rstrip('\r\n'))
     except subprocess.TimeoutExpired:
         proc.kill_tree(h.pid)
-        h.communicate()
+        with contextlib.suppress(subprocess.TimeoutExpired):   # a left-over child may hold the pipe
+            h.communicate(timeout=5)   # param-ok: hang bound
         le = proc.ExeResult(-1, '', 'status -Json timed out', True)
     if not le.code and not le.timed_out and le.out.strip():
         jsonio.write_atomic(osp.join(paths.kit_path('cache', create=True), 'localenv-status.json'), json.dumps({'key': r['key'], 'at': stamp(), 'out': le.out}, separators=(',', ':')))
