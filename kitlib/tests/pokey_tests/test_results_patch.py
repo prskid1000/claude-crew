@@ -172,13 +172,14 @@ def test_finalize_refuses_only_a_shorter_results_file(tmp_path, capsys):
     rd = _run(tmp_path)
     (tmp_path / 'run.json').write_text(json.dumps({'title': 'r', 'items': [{'code': 'T1', 'subtasks': []}]}), encoding='utf-8')
     n = len(json.loads((tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8'))['checks'])
-    for sent, cut in ((n + 1, True), (n - 1, False)):
+    results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'FAIL'}}}))   # a row that opens a verdict
+    for sent, opened, want in ((n + 1, -1, 'a truncated copy'), (n - 1, -1, '1 row(s) more than'), (n - 1, 0, 'the workflow sent 0')):
         said = ''
         try:
-            finalize(run_dir=rd, code='T1', check=True, expect_checks=sent)
+            finalize(run_dir=rd, code='T1', check=True, expect_checks=sent, expect_open=opened)
         except BaseException as e:   # later checks of this bare run are not under test
             said = str(e)
-        assert ('a truncated copy' in said + capsys.readouterr().out) is cut, (sent, said[-300:])
+        assert want in said + capsys.readouterr().out, (sent, opened, said[-300:])
 
 
 def test_finalize_findings_join_the_task_items(monkeypatch):

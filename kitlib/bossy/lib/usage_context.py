@@ -106,7 +106,7 @@ def _kit_runs(c):
 _QUOTED = re.compile(r'''"(?:\\.|[^"\\])*"|'[^']*\'''')
 _LEAD = re.compile(r'^(?:[({!]\s*|(?:do|then|else|if|while|until|time)\s+|timeout\s+\S+\s+|function\s+\w+\s*\{?\s*|\w+\(\)\s*\{\s*|\w+=(?:Q|\$\([^)]*\)|[^\s;|&]*)(?:\s+|$))+')
 _SOURCE_READ = re.compile(r'(?:cat|head|tail|nl|awk|grep|rg|sed\s+(?:-\w+\s+)*-n|Get-Content|Select-String|git(?:\s+(?:-C\s+\S+|-c\s+\S+|--no-\S+))*\s+(?:grep|show|diff|blame))(?![\w-])')
-_NO_SOURCE = re.compile(r'\s--(?:stat|shortstat|numstat|name-only|name-status)\b|(?<![\d&>])>{1,2}(?!&)|<<')   # a summary, or the text went to a file
+_NO_SOURCE = re.compile(r'\s--(?:stat|shortstat|numstat|name-only|name-status)\b|(?:(?<![\d&>])|(?<=\s1)|(?<=&))>{1,2}(?![&|])|<<')   # a summary, or the text went to a file
 _LOG_FILE = re.compile(r'(?i)\.(?:log|out)\b|surefire|(?:build|test)[\w-]*\.txt\b')
 
 

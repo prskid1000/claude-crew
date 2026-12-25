@@ -83,6 +83,8 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
     assert no('REFUSED debate start: run r-1 had its debate (debate-still-4); 1 per run unless the owner asks', 'debate-start') == 'pass' and no('REFUSED debate start: no such run', 'debate-start') == 'fail'
     assert no('Q1: answered by the owner in dec-a.\nQ3 (logins): OPEN, owner only; asked as dec-login-ask (pending).\nFindings are in the brief.', 'spike') == 'wait'   # 12-25 replay
     assert no('Q1 (reports) is open: the owner has to save the file.\nThis blocks R5.', 'spike') == 'wait'
+    for out in ('Q1: not answered: Read denied on the brief path.\nQ2: OPEN, the owner decides', 'ERROR: could not open the brief: the file owner denied access'):
+        assert no(out, 'spike') == 'fail', out
     rs = [{'label': 'close:T1', 'result': 'fail', 'err': 'T1 not published'}, {'label': 'close-retry:T1', 'result': 'pass'},
           {'label': 'close:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close-retry:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close:T3', 'result': 'pass'},
           {'label': 'ship:A1', 'result': 'fail'}, {'label': 'ship:A1@redo2', 'result': 'pass'}, {'label': 'test:T4', 'result': 'fail'}, {'label': 'test:T4~retry1', 'result': 'pass'}]
@@ -105,7 +107,7 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
     hit = lambda t, err, at: outcomes.step_failure_groups([{'run': 'r', 'steps': [{'label': t, 'type': t, 'role': 'steppy', 'result': 'fail', 'err': err, 'at': at}]}])[0]
     old = hit('record-args', 'MISMATCH: the args file differs', '2026-12-21T05:44:00Z')   # fixed causes are marked, a later hit is counted
     assert old['fixed'].startswith('fixed (cb5879eb7') and old['action'].startswith('none: fixed') and hit('record-args', 'MISMATCH: x', '2026-12-22T00:00:00Z')['fixed'].startswith('1 since the fix')
-    assert 'fixed' not in hit('record-args', 'no answer', '2026-12-21T05:44:00Z')
+    assert 'fixed' not in hit('record-args', 'no answer', '2026-12-21T05:44:00Z') and 'fixed' not in hit('close', 'finalize: tracker 500', '2026-12-21T05:44:00Z')
     assert len(g) == 1 and g[0]['result'] == 'retried' and g[0]['action'].startswith('friction:') and outcomes.failed_steps(outcomes.MIN, [{'steps': [dict(s, at='2026-12-05T10:00') for s in rs]}]) == 5
 
 

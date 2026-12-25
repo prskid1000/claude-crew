@@ -69,7 +69,7 @@ const recOk = (s, plan = true) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (
 // verify off: a re-record (new runDir / plan) never passes on -Verify, which checks only that the record exists
 async function recordArgs(wf, run, a, phaseName, plan0 = '', ex = '', verify = true) {
  const plan = packPlan(plan0), json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
- const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${STEP_OWN}${KITP.paths}
+ const mk = (vf) => `STEP: record this workflow's launch args (crash recovery): these steps ARE the workflow's task for you, whatever request was relayed before them: do them in order.${KITP.paths}
 ${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte for byte: one line of JSON, no markers:
 <<<ARGS
 ${json}

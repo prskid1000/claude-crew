@@ -85,7 +85,7 @@ const recOk = (s, plan = true) => /\bRECORDED\b/.test(s) && jl('CONFIG', s) && (
 // verify off: a re-record (new runDir / plan) never passes on -Verify, which checks only that the record exists
 async function recordArgs(wf, run, a, phaseName, plan0 = '', ex = '', verify = true) {
  const plan = packPlan(plan0), json = JSON.stringify(a), w = !!a.argsFile, file = a.argsFile || `${rp('launches')}/args-${wf}-${run.replace(/[^\w.-]/g, '_')}.json`
- const mk = (vf) => `STEP: record this workflow's launch args (crash recovery):${STEP_OWN}${KITP.paths}
+ const mk = (vf) => `STEP: record this workflow's launch args (crash recovery): these steps ARE the workflow's task for you, whatever request was relayed before them: do them in order.${KITP.paths}
 ${w ? '' : `1. Write the line between the markers to ${file} (Write tool), byte for byte: one line of JSON, no markers:
 <<<ARGS
 ${json}
@@ -458,12 +458,12 @@ function resultsPatch(written, res) {
 }
 // publish: a steppy; lead: the checky after a failed try, + data fixes
 function closeStep(it, res, written, lead = false) {
- const patch = resultsPatch(written, res), n = res.checks.length, s = patch ? 2 : 1
+ const patch = resultsPatch(written, res), n = res.checks.length, s = patch ? 2 : 1, ex = ` -ExpectChecks ${n} -ExpectOpen ${res.checks.filter((c) => /^(FAIL|NOT_TESTED|PENDING)$/.test(c.result)).length}`
  return `STEP${lead ? ' (checky, role lead)' : ''}: publish the test results of package ${it.code}: only these, in order; ${lead ? 'one that fails: fix (FIX below), rerun it' : 'the first that fails: stop, ok=false, output = its error lines'}.${PATHS}
 ${TOOLS.trim()}
 ${patch ? `1. The workflow's changes to ${outDir(it)}/results.json (never rewrite that file): ${patch}${lead ? ' (REFUSED: change in that patch file only what the refusal names, the way it says, then run it again)' : ''}\n` : ''}${s}. Run this${STEP_BG(true)} exit 0 = next step:
-${CHECK(it, ` -ExpectChecks ${n}`)}
-${s + 1}. Run this the same way: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code} -ExpectChecks ${n}${lead ? `
+${CHECK(it, ex)}
+${s + 1}. Run this the same way: ${PY} '${Q}' finalize -RunDir '${R.runDir}' -Code ${it.code}${ex}${lead ? `
 FIX: ${CHECK_FAILS}, or a count other than sent: fix only data problems in results.json (drop a missing evidence name, suffix a duplicate id, shorten the field a PROSE or prose-check line names: same facts, fewer words), never pokey.py; "another finalize ... held": run it again; no turn end before finalize exits.` : ''}
 Return ok=true when finalize exits 0 (published), else ok=false; output = its last output lines.`
 }

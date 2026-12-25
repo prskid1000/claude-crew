@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-723 check · L726-833 entry · L836-845 moved"""
+Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-723 check · L726-843 entry · L846-855 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -673,7 +673,7 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     can_fix = len([v for v in suggest.values() if v])
     pr, fits = prose_findings(x, files, v_text, fit=not a['fix_names'])
     check_cmd = (f"python -X utf8 {shlex.quote(POKEY_PY)} finalize -RunDir {shlex.quote(x['run_dir'])} -Code {code} -Check" + (' -FixNames' if can_fix or fits else '') +
-                 (f" -ExpectChecks {a['expect_checks']}" if a['expect_checks'] >= 0 else '') + (f' -Results {results}' if results != 'results.json' else ''))
+                 (f" -ExpectChecks {a['expect_checks']}" if a['expect_checks'] >= 0 else '') + (f" -ExpectOpen {a['expect_open']}" if a['expect_open'] >= 0 else '') + (f' -Results {results}' if results != 'results.json' else ''))
     if bad_names:   # a name -FixNames renames blocks until renamed; one it cannot rename is a WARN
         fail = fail or bool(can_fix)
         say(f"{code} evidence check{'' if can_fix else ' WARN'}: {len(bad_names)} off-standard name(s) (pokey SKILL.md Evidence):")
@@ -718,14 +718,14 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     say(f"{code} evidence check: OK ({len(files)} files, standard names, supported types, none empty, unique check ids, note classes, untested blockers, prose"
         f"{', every human doc row covered, each with a screenshot' if x['h_doc'] else ''})")
     if a['publish_after']:
-        return finalize(run_dir=x['run_dir'], code=code, no_tracker=a['no_tracker'], force=a['force'], expect_checks=a['expect_checks'], report=a['report'], date=x['date'])
+        return finalize(run_dir=x['run_dir'], code=code, no_tracker=a['no_tracker'], force=a['force'], expect_checks=a['expect_checks'], expect_open=a['expect_open'], report=a['report'], date=x['date'])
     say('EXIT=0')
     return 0
 
 
 # ---- entry: finalize CLI verb entry point
 @aliases(code=['Item'])
-def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_names=False, expect_checks: int = -1, results='results.json', report='', date=''):
+def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_names=False, expect_checks: int = -1, expect_open: int = -1, results='results.json', report='', date=''):
     """Publish one test package; -Check runs evidence/text checks only (EXIT=<n>); -FixNames also repairs names before publishing."""
     from _kit.config import conf
     from pokey.lib.results import use_retry_results
@@ -767,6 +767,16 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
             say(m, 'EXIT=1')
             return 1
         raise RuntimeError(m)
+    rows = L(res.get('checks'))
+    if 0 <= expect_checks < len(rows):   # rows the workflow never saw publish only when none of them opens a verdict it did not verify
+        say(f'NOTE {code}: {len(rows) - expect_checks} row(s) more than the workflow sent')
+    opened = [s(c.get('id')) for c in rows if s(c.get('result')) in ('FAIL', 'NOT_TESTED', 'PENDING')]
+    if 0 <= expect_open < len(opened):
+        m = f"{code}: {results} has {len(opened)} FAIL / NOT_TESTED / PENDING row(s) ({', '.join(opened)}), the workflow sent {expect_open}; nothing published."
+        if check:
+            say(m, 'EXIT=1')
+            return 1
+        raise RuntimeError(m)
     v_text, v_changed, lost, renamed, remap, files = _gather(d, run_dir, code, res, check, results)
     bad_names = [f['name'] for f in files if not re.match(EVIDENCE_NAME, f['name'], re.I) and f['name'] not in v_text]
     namer = _standard_namer(code, L(res.get('checks')), files) if bad_names and not check else None
@@ -787,7 +797,7 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
          'pr_why': f'{code} prose check: shorten the named field (file, path) (crafty/templates.md "Writing standards")',
          'doc_sib': any(s(i.get('code')) != code and [t for t in L(i.get('subtasks')) if s(t.get('id')) in st_ids] for i in L(run.get('items')) if isinstance(i, dict))}
     if check:
-        a = {'fix_names': fix_names, 'publish_after': publish_after, 'expect_checks': expect_checks, 'no_tracker': no_tracker, 'force': force, 'report': report}
+        a = {'fix_names': fix_names, 'publish_after': publish_after, 'expect_checks': expect_checks, 'expect_open': expect_open, 'no_tracker': no_tracker, 'force': force, 'report': report}
         return _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     if lost_list:
         raise RuntimeError(f"{code}: {len(lost_list)} evidence file(s) listed in results.json are missing - nothing was published: {'; '.join(lost_list)}. Save them or fix results.json, then re-run.")
