@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-450 call · L453-510 verb"""
+Sections: L16-103 auth · L106-449 call · L452-509 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, params, paths
@@ -355,8 +355,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
                 pass
         if osp.isfile(fail_mark):
             os.remove(fail_mark)
-        with open(cache, 'w', encoding='utf-8', newline='') as fh:
-            fh.write(f"{tok}\n{st['rt'] or ''}")
+        write_atomic(cache, f"{tok}\n{st['rt'] or ''}")   # calls side by side read it: never half a token
         return tok
 
     tok, is_login = None, kind in ('login', 'cookie')

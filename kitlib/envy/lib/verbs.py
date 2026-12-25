@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-33 base · L36-69 value formatting · L72-87 lane names in shown text · L90-120 process / lease / pool helpers ·
-  L123-409 verb helpers · L412-535 the verb · L538-787 verb bodies · L790-1233 service verb bodies · L1236-1256 entry verbs"""
+  L123-409 verb helpers · L412-535 the verb · L538-788 verb bodies · L791-1234 service verb bodies · L1237-1257 entry verbs"""
 import datetime, glob, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -249,18 +249,18 @@ def wait_up(e, names, wait=None):
     return got == 'up'
 
 
-def show_status(env1, json_=None):
-    """Show-Status: the env's state (prune persisted); -Json: the object, else the text lines."""
+def show_status(env1, json_=None, up=None):
+    """Show-Status: the env's state (prune persisted); -Json: the object, else the text lines; up: procs.healths of several envs."""
     json_ = JSON if json_ is None else json_
     if osp.exists(state.state_file(env1)):
         state.update_state(env1, lambda x: state.prune(x, env1))
     st = state.read_state(env1)
     state.prune(st, env1)
-    snap = STATUS_SNAP or os_.proc_snap()
+    snap, up = STATUS_SNAP or os_.proc_snap(), up or procs.healths([env1])
     svcs = []
     for s in config.env_services(env1):
         x = st['services'].get(s['name']) or {}
-        h = procs.healthy(env1, s)
+        h = up[env1, s['name']]
         ids = procs.svc_pids(env1, s, st, snap) if h else []
         listens = None
         if h and ids and os.name == 'nt':
@@ -567,7 +567,8 @@ def _v_status(p):
         for n in names:
             state.touch_lease(n, state.AGENT)
     STATUS_SNAP = os_.proc_snap()
-    out = [show_status(n) for n in names]
+    up = procs.healths(names)
+    out = [show_status(n, up=up) for n in names]
     if p['json_']:
         _json_out(out)
     else:

@@ -1098,10 +1098,10 @@ def _loop_train(e, st):
 
 def _loop_demand(e, lp, st):
     """Every 5th tick: client traffic, lease use, peak RAM and out-of-memory lines of the up services; the state after."""
-    snap = os_.proc_snap()
-    env_pids = [p for s in config.env_services(e) for p in (procs.svc_pids(e, s, st, snap) or [])]
     if lp.tick % 5 != 1:
         return st
+    snap = os_.proc_snap()
+    env_pids = [p for s in config.env_services(e) for p in (procs.svc_pids(e, s, st, snap) or [])]
     lp.client_need, used = {}, {}
     for s in [s for s in config.env_services(e) if config.managed(s) and _sv(st, s['name']).get('status') == 'up']:
         _loop_sample(e, lp, st, s, snap, env_pids, used)
