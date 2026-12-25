@@ -185,16 +185,17 @@ def test_area_subtask_links_the_spec_ids_of_its_area(kit_env, monkeypatch):
 def test_an_area_of_one_subtask_uses_that_subtask(kit_env, monkeypatch):   # 6 duplicates, 2026-12-25
     import types
     from _kit import tracker
-    made, linked = [], []
-    monkeypatch.setattr(tracker, 'get_task', lambda i: {'id': i, 'name': 'Shop bugs' if i == 'P1' else f'Task {i}', 'url': f'https://t/{i}', 'subtasks': [{'id': 'S1', 'name': 'G1'}, {'id': 'S2', 'name': 'G2'}] if i == 'P1' else []})
+    made, linked, state = [], [], {'P1': {'specKey': 'P1'}, 'S2': {'specKey': 'S2'}}
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'id': i, 'name': 'Shop bugs' if i == 'P1' else f'Task {i}', 'url': f'https://t/{i}', 'subtasks': [{'id': f'S{n}', 'name': f'G{n}'} for n in (1, 2, 3, 4)] if i == 'P1' else []})
     monkeypatch.setattr(outcomes, 'find_area_task', lambda *a: '')
-    monkeypatch.setattr(outcomes, '_link_area_spec', lambda t, gid, sid, g: linked.append(gid) or '')
-    monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, **k: made.append(a) or types.SimpleNamespace(code=0, out='{"id": "N%d"}' % len(made), err=''))
-    a = {'task': 'P1', 'agents': [{'id': 'g1', 'items': 'S1', 'area': 'x'}, {'id': 'g2', 'items': 'S1, S2', 'area': 'y'}, {'id': 'g3', 'items': 'Z9', 'area': 'z'}]}
+    for t, x in state.items():
+        outcomes.jsonio.update_task_index(t, lambda o, x=x: o.update(x))
+    monkeypatch.setattr(outcomes.proc, 'run_exe', lambda exe, a, **k: (linked if 'link' in a else made).append(a) or types.SimpleNamespace(code=0, out='{"id": "N%d"}' % len(made), err=''))
+    a = {'task': 'P1', 'agents': [{'id': f'g{n}', 'items': i, 'area': 'x', 'specIds': [f'R{n}']} for n, i in enumerate(('S1', 'S2', 'S3', 'S3', 'S4, Z8', 'Z9'), 1)]}
     out = outcomes.new_area_tasks(a, 'wave-x', '')
-    assert out[0] == 'AREA TASK g1 S1 (its item)' and len(made) == 2   # two items, or an item that is no subtask of P1: a task of its own
-    assert outcomes.area_subtask('P1', 'g1') == 'S1' and linked == ['g2', 'g3']   # the item keeps its own spec
-    assert outcomes.new_area_tasks(a, 'wave-x', '')[0] == 'AREA TASK g1 S1 (kept)' and len(made) == 2
+    assert out[:2] == ['AREA TASK g1 S1 (its item)', 'AREA TASK g2 S2 (its item)'] and len(made) == 4   # an item two areas share, two items, no subtask of P1: a task of its own
+    assert outcomes.area_subtask('P1', 'g1') == 'S1' and [x[5] for x in linked] == ['S1', 'N1', 'N2', 'N3', 'N4']   # S2 keeps its own spec
+    assert outcomes.new_area_tasks(a, 'wave-x', '')[0] == 'AREA TASK g1 S1 (kept)' and len(made) == 4
 
 
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):

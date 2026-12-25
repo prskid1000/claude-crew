@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L39-343 rules · L346-531 diff checks · L534-776 context · L779-851 verb · L854-1054 selftest · L1057-1191 areas"""
+Sections: L39-343 rules · L346-531 diff checks · L534-791 context · L794-866 verb · L869-1069 selftest · L1072-1206 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.private_files import AWS_ID
@@ -591,6 +591,21 @@ def loop_facts(tid):
     return ok, ev, str((getattr(DT.local_pass, 'last', None) or {}).get('head') or '')
 
 
+def since_loop(gdir, base, loop, head):
+    """Code files changed from the loop's head to head. A file whose own change against base is the same on both sides is none: a clean rebase brought
+    the target's commits, the merge's CI tests them (LOOP would hold each MR the merge synced, 2026-12-25)."""
+    files = [f for f in git(gdir, 'diff', '--name-only', loop, head).splitlines() if f.strip() and not DOC_ONLY.search(f)]
+    if not base or not all(git(gdir, 'merge-base', base, x).strip() for x in (loop, head)):
+        return files
+    own = lambda x, f: [ln for ln in git(gdir, 'diff', '-U0', f'{base}...{x}', '--', f).splitlines() if not ln.startswith(('@@', 'index '))]
+
+    def same(f):
+        a = own(loop, f)
+        return a == own(head, f) and not any(ln.startswith('Binary files') for ln in a)
+    mine = {f for x in (loop, head) for f in git(gdir, 'diff', '--name-only', f'{base}...{x}').splitlines()}   # the rest is the target's
+    return [f for f in files if f in mine and not same(f)]
+
+
 def code_key(code):
     """A precheck code's one leaf: LOOP -> steps.dev.local, PROOF -> steps.dev.proof, else steps.dev.precheck.<CODE>."""
     return {'LOOP': 'steps.dev.local', 'PROOF': 'steps.dev.proof'}.get(code, f'steps.dev.precheck.{code}')
@@ -623,7 +638,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
     if tid:
         c['loopOk'], c['loopEv'], c['loopHead'] = loop_facts(tid)
         if gdir and c.get('loopHead') and head and git(gdir, 'cat-file', '-t', c['loopHead']).strip() == 'commit':   # another repo's loop head: no comparison
-            c['sinceLoop'] = [f for f in git(gdir, 'diff', '--name-only', c['loopHead'], head).splitlines() if f.strip() and not DOC_ONLY.search(f)]
+            c['sinceLoop'] = since_loop(gdir, base, c['loopHead'], head)
         elif c.get('loopHead'):
             c['loopHead'] = ''   # not this repo's: unknown here, never a false stale-head line
             c.pop('codeFiles', None)
@@ -641,7 +656,7 @@ def loop_gap(tid, gdir, base, head):
     if gdir and base and head:
         c['codeFiles'] = [f for f in git(gdir, 'diff', '--name-only', f'{base}...{head}').splitlines() if f.strip() and not DOC_ONLY.search(f)]
     if gdir and c['loopHead'] and head and git(gdir, 'cat-file', '-t', c['loopHead']).strip() == 'commit':
-        c['sinceLoop'] = [f for f in git(gdir, 'diff', '--name-only', c['loopHead'], head).splitlines() if f.strip() and not DOC_ONLY.search(f)]
+        c['sinceLoop'] = since_loop(gdir, base, c['loopHead'], head)
     elif c['loopHead']:
         c['loopHead'] = ''
         c.pop('codeFiles', None)

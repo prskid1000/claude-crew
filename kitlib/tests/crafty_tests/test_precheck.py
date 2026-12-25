@@ -43,6 +43,34 @@ def test_precheck_without_an_area_says_so_and_walks_no_agent_folder(module_kit, 
 
 
 @pytest.mark.real
+def test_a_clean_rebase_keeps_the_loop_pass(kit, tmp_path):   # the merge syncs a branch behind main: no new loop for main's own commits
+    import importlib.util
+    sp = importlib.util.spec_from_file_location('precheck_s', osp.join(kit, 'kitlib', 'crafty', 'adapters', 'precheck.py'))
+    pc = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(pc)
+    lines = [f'{n}\n' for n in range(20)]
+    sha = lambda: git(tmp_path, 'rev-parse', 'HEAD').stdout.strip()
+
+    def put(name, text, msg):
+        (tmp_path / name).write_text(''.join(text), encoding='utf-8')
+        save_git_repo(tmp_path, msg)
+        return sha()
+    put('a.py', lines, 'i')
+    git(tmp_path, 'branch', '-M', 'main')
+    git(tmp_path, 'checkout', '-q', '-b', 'feat')
+    loop = put('a.py', [*lines[:-1], 'mine\n'], 'feat: x')
+    git(tmp_path, 'checkout', '-q', 'main')
+    put('a.py', ['top\n', *lines], 'main: the same file, another place')
+    put('b.py', ['b\n'], 'main: another file')
+    git(tmp_path, 'checkout', '-q', 'feat')
+    git(tmp_path, 'rebase', '-q', 'main')
+    head = sha()
+    assert head != loop and pc.since_loop(str(tmp_path), 'main', loop, head) == []
+    assert pc.since_loop(str(tmp_path), 'gone', loop, head) == ['a.py', 'b.py']   # no base to compare with: every changed file
+    assert pc.since_loop(str(tmp_path), 'main', loop, put('a.py', ['top\n', *lines[:-1], 'mine, edited\n'], 'feat: y')) == ['a.py']
+
+
+@pytest.mark.real
 def test_precheck_typecheck_memo_keeps_clean_runs_only(kit, tmp_path):
     """lint_facts caches a clean typecheck per package and code state; a failure runs again (a deps fix shows)."""
     import importlib.util
