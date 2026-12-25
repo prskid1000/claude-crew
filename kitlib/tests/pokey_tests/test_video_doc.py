@@ -186,6 +186,11 @@ v.select = lambda l: 'http'; v.FETCHERS['http'] = good; first = v.fetch(link)
 v.FETCHERS['http'] = lambda l, d: v.unreadable('404'); o['refresh'] = v.fetch(link, True)['kind']; o['kept'] = v.fetch(link).get('cached') and os.path.isfile(first['file'])
 src = os.path.dirname(first['file']); os.replace(src, src + '.was'); os.makedirs(src); open(os.path.join(src, 'a.mp4'), 'w').write('part')   # a killed refresh
 o['killed'] = v.fetch(link).get('cached') and os.path.getsize(first['file'])
+hs = []
+def held(link, d):
+    hs.append(open(os.path.join(d, 'a.mp4'), 'w')); hs[0].write('part'); hs[0].flush(); return v.unreadable('cut')
+v.FETCHERS['http'] = held; v.fetch(link, True); o['held'] = v.fetch(link)['kind'] == ('unreadable' if os.name == 'nt' else 'video')   # another run reads the partial file of a failed refresh
+hs[0].close(); o['back'] = v.fetch(link).get('cached') and os.path.getsize(first['file']); o['nothing'] = v.bench(only='nope')['fails'][0][:15]
 v.FETCHERS['http'] = good
 with open(first['file']): o['read'] = v.fetch(link, True)['kind']   # another run has the file open
 v.tool = lambda n: n
@@ -194,4 +199,4 @@ i = v.probe('x'); o['size'] = [i['width'], i['height']]
 p = os.path.join(TMP, 'b\u00e9.png'); cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p); o['img'] = list(v.imread(p).shape); o['none'] = v.imread('nope') is None
 v.keyframes = lambda *a: None; o['again'] = v.detect('x', i, TMP).get('degraded')
 print(json.dumps(o))"""
-    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'read': 'video', 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True}
+    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True}

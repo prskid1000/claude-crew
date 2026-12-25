@@ -1,7 +1,7 @@
 # video_bench.py: video.py's detector gate (synthetic clips with exact ground truth, the regression corpus) and vidy's verify phase.
 # Usage: video.py runs it in its own namespace (_part('bench')): video's names are its names; never imported or run alone.
 # Its verbs stay in video.py: bench, label, verify, tune, feedback. Exit codes: none (video.py's).
-# Sections: L6-415 bench · L417-706 bench run
+# Sections: L6-415 bench · L417-708 bench run
 import kitbag   # already loaded by video.py's CFG: its _kit hidden-window default covers this part's ffmpeg spawns
 # ---- bench: synthetic clips with exact ground truth, the regression corpus, feedback (vidy's verify phase)
 SYNTH = 3   # bump when a synthetic clip changes: cached clips are rebuilt
@@ -476,6 +476,8 @@ def bench(names=None, crf36=True, corpus=True, only=None, record=False):
             fails.append(f"corpus {key}: {len(waste)} animation windows over their frame cap (was {e.get('waste')}): {waste}")
         if record and not (e.get('recall') is not None and rec < float(e['recall'])) and len(waste) <= int(e.get('waste', len(waste))):   # never lowers a baseline
             upd[key] = dict(recall=rec, waste=len(waste), pipe=PIPE, tokens=min(tok, int(e.get('tokens') or tok)), status='passed' if rec >= 1 and not waste else 'open', checked=time.strftime('%Y-%m-%d'))
+    if only and 'recall' not in res['corpus'].get(only, {}):   # a pass that checked nothing
+        fails.append(f"nothing checked: corpus {only}: {res['corpus'].get(only, {}).get('skipped') or 'not in ' + corpus_file()}")
     if upd:   # the run took minutes: merge into the current file, never write the start-of-run copy back
         corpus_update(lambda cur: [cur[k].update(u) for k, u in upd.items() if isinstance(cur.get(k), dict)], 'bench --record')
     res['fails'] = fails

@@ -281,7 +281,7 @@ def test_user_store_rows_off_and_forgotten(tmp_path, monkeypatch, capsys):
     assert not sent
 
 
-def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, monkeypatch):
+def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, monkeypatch, capsys):
     """user create on a login stored as secret:<name> uses the resolved password and keeps the ref; ui login's tenant chain is api's."""
     import json
     from pokey.lib import common, targets, users
@@ -299,7 +299,12 @@ def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, m
     assert users.user('create', target='t', name='qa1', role='admin', run='') == 0
     assert seen == ['pw-real'] and 'set' not in ops and json.loads(f.read_text(encoding='utf-8'))['targets']['t']['users']['qa1'] == ['qa1', ref]
     assert not json.loads(f.read_text(encoding='utf-8'))['targets']['t']['created']   # it was there: still a shared login
+    assert 'SETUP_CHANGE' not in capsys.readouterr().out   # nothing to remove: deactivate refuses a shared login
     assert users.user('deactivate', target='t', name='qa1') == 1
+    with monkeypatch.context() as mp:
+        mp.setattr(users, 'pokey_targets', lambda: {'file': str(f), 'data': {'targets': {'t': {**tt, 'created': {'qa1': {'tenant': ''}}}}}})
+        assert users.user('create', target='t', name='qa1', role='admin', run='') == 0 and 'SETUP_CHANGE: test login qa1 (admin) reused' in capsys.readouterr().out
+    f.write_text(json.dumps({'targets': {'t': tt}}), encoding='utf-8')
     from _kit import cli
     seen.clear()
     monkeypatch.setattr(users, 'user_step', lambda st, v, *a: seen.append(v['password']) or ((_ for _ in ()).throw(RuntimeError('500')) if st['path'] == '/c' else None))

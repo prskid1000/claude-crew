@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-123 config · L125-410 fetchers · L412-433 probe · L435-441 parts · L443-567 transcribe · L569-681 vision ·
-  L683-809 index · L811-889 read · L891-1023 verbs · L1025-1174 cli
+Sections: L42-123 config · L125-414 fetchers · L416-437 probe · L439-445 parts · L447-571 transcribe · L573-685 vision ·
+  L687-813 index · L815-893 read · L895-1027 verbs · L1029-1178 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -375,8 +375,10 @@ def fetch(link, refresh=False):
     was = src + '.was'
     if osp.isdir(was):   # a refresh was killed: its src is partial, the kept copy is the good one
         shutil.rmtree(src, ignore_errors=True)
-        with contextlib.suppress(OSError):
+        try:
             os.replace(was, src)
+        except OSError:   # Windows: a run still has the partial file open
+            return dict(unreadable('another run reads the partial copy of a failed refresh: run this again when it ends'), key=key, link=link, fetcher=name, sidecars={}, meta={})
     if old and not refresh and old.get('kind') in ('video', 'image') and osp.isfile(old.get('file', '')) and (name != 'file' or old.get('srcSha') == sha_file(link)):
         old['cached'] = True
         return old
@@ -397,8 +399,10 @@ def fetch(link, refresh=False):
     res.setdefault('meta', {})
     if res['kind'] == 'unreadable' and osp.isdir(was):
         shutil.rmtree(src, ignore_errors=True)
-        os.replace(was, src)
-    shutil.rmtree(was, ignore_errors=True)
+        with contextlib.suppress(OSError):   # the partial file is held open: the next fetch puts the kept copy back
+            os.replace(was, src)
+    else:
+        shutil.rmtree(was, ignore_errors=True)
     if res['kind'] == 'video' and tool('ffprobe'):
         res['srcSha'] = sha_file(res['file'])
         res['file'] = seekable(res['file'], src)
