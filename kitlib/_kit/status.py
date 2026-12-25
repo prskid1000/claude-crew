@@ -184,7 +184,7 @@ def read_json_files(d, filter_='*.json', max_age_hours=0):
     try:
         with os.scandir(d) as es:   # the listing holds each time and size on Windows: no call per file (the board: 2,500 rows)
             names = sorted(es, key=lambda e: e.name.lower())
-    except OSError:   # removed since the check
+    except FileNotFoundError:   # removed since the check; an unreadable folder raises
         return []
     for e in names:
         f = osp.join(d, e.name)

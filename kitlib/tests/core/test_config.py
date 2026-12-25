@@ -406,6 +406,23 @@ def test_skeleton_config_jsonio_paths(kit_env):
     assert 'T2' not in jsonio.read_tracking()['tasks'] and jsonio.read_state(paths.task_file('T2'))['task'] == 'T2'   # docs stay
     import kitbag
     assert kitbag.read_tracking()['tasks'] == jsonio.read_tracking()['tasks']
+    f1, real = paths.task_file('T1'), jsonio.read_state
+    for state, want in (('done', 'done'), ('open', 'open')):   # rewritten at the same size in the same clock tick
+        text = open(f1, encoding='utf-8').read().replace('"done"', f'"{state}"')
+        with open(f1, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+        now = os.stat(f1).st_mtime_ns if state == 'done' else now
+        os.utime(f1, ns=(now, now))
+        assert jsonio.read_tracking()['tasks']['T1']['state'] == want
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T0': {'n': 0}, 'T3': {'n': 3}}))
+
+    def gone(f):
+        if osp.basename(f) == 'T1.json':
+            raise FileNotFoundError(f)
+        return real(f)
+    with pytest.MonkeyPatch.context() as mp:   # one file removed during the read: the others stay
+        mp.setattr(jsonio, 'read_state', gone)
+        assert set(jsonio.read_tracking()['tasks']) == {'T0', 'T3'}
     with open(paths.kit_path('tracking'), 'w', encoding='utf-8') as fh:
         fh.write('{broken')
     with pytest.raises(ValueError):   # the merge gate (devtools unmerged_producers) reads a raise as 'wait', an empty answer as 'no producers'

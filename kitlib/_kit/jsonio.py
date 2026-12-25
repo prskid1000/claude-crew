@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-31 once · L34-284 io · L287-332 state · L335-440 tracking
+Sections: L10-31 once · L34-284 io · L287-332 state · L335-444 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -356,7 +356,9 @@ def _track_of(e, strict):
                 logging.warning('tracking: %s unreadable (copy kept)', e.path)
             return '', None
         ok = isinstance(x.get('track'), dict) and x.get('task')
-        hit = _TRACKS[e.path] = (sig, x['task'], json.dumps(x['track'])) if ok else (sig, '', 'null')
+        hit = (sig, x['task'], json.dumps(x['track'])) if ok else (sig, '', 'null')
+        if time.time_ns() - st.st_mtime_ns > 2_000_000_000:   # a file just written may change again in the same clock tick, at the same size
+            _TRACKS[e.path] = hit
     return hit[1], json.loads(hit[2])
 
 
@@ -378,12 +380,14 @@ def read_tracking(strict=False):
                 shutil.copyfile(f, bak_name(f))
                 raise ValueError(f'{m} - fix or remove it; not writing') from None
             logging.warning(m)
-    with contextlib.suppress(FileNotFoundError), os.scandir(kit_path('tasks')) as es:
-        for e in es:
-            if e.name.endswith('.json') and not e.name.startswith('.'):
-                task, tr = _track_of(e, strict)
-                if task:
-                    t['tasks'][task] = tr
+    es = []
+    with contextlib.suppress(FileNotFoundError), os.scandir(kit_path('tasks')) as it:
+        es = [e for e in it if e.name.endswith('.json') and not e.name.startswith('.')]
+    for e in es:
+        with contextlib.suppress(FileNotFoundError):   # this one was removed since the listing
+            task, tr = _track_of(e, strict)
+            if task:
+                t['tasks'][task] = tr
     am = (read_state(kit_path('automerge')) or {}).get('refs')
     if isinstance(am, dict):
         t['automerge'].update(am)
