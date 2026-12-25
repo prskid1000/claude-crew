@@ -165,7 +165,7 @@ def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board 
 
 def test_wake_loop_prints_each_event_and_no_empty_round(kit_env, monkeypatch, capsys):   # bossy.py wake wait -Loop, the coordinator's Monitor
     from _kit import os_, wake as wk
-    from bossy.lib import wake
+    from bossy.lib import board, wake
     wake.wake(max_minutes=0)   # the first wait: from here on
     capsys.readouterr()
     clock, asked, todo = [0.0], [], ['one', None, 'two']   # None: a round that ends with no event
@@ -181,6 +181,14 @@ def test_wake_loop_prints_each_event_and_no_empty_round(kit_env, monkeypatch, ca
     assert wake.wake(max_minutes=55, loop=True) == 0
     assert capsys.readouterr().out.splitlines() == ['WAKE coordinator decide-answer one', 'WAKE coordinator decide-answer two']
     assert asked == [29 * 60, 19 * 60, 9 * 60]   # it ends itself before the Monitor's 30 min
+    todo += [None] * 3
+    assert board.board('msg', to='coordinator', text='round 2, tests running', agent='devy-1', kind='report') == 0
+    capsys.readouterr()
+    assert wake.wake(max_minutes=55, loop=True) == 0 and capsys.readouterr().out == ''   # a report of a running agent: no ring, not at the loop's end either
+    wk.post('coordinator', 'decide-ask', None, 'dec-gap (devy-1): May I?')   # asked while no wait runs
+    todo += [None] * 3
+    assert wake.wake(max_minutes=55, loop=True) == 0
+    assert capsys.readouterr().out.splitlines() == ['WAKE coordinator decide-ask dec-gap (devy-1): May I?', 'WAKE coordinator board-msg from devy-1 [report]: round 2, tests running']
 
 
 def test_what_was_seen_or_said_elsewhere_rings_no_more(kit_env, monkeypatch, capsys):   # each fact rings once, also after a re-arm (a wait that starts later)

@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-141 crash · L144-254 plain · L257-324 warm · L327-462 context · L465-617 idle
+Sections: L25-141 crash · L144-254 plain · L257-324 warm · L327-465 context · L468-620 idle
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -336,7 +336,8 @@ def deny_json(why):
 def repeat_why(why, raw, session, agent, cache):
     """The deny repeat counter of every guard (<cache>/guard-repeats.txt): the same call, or one rule guard.repeatStop times in a row
     within guard.repeatWindowSec, leads with a STOP line (tidy-12: 919 repeats in one session); a repeat leads with the deny's e.g. rewrite (tidy-24).
-    Returns (why, alert, ref): alert = the coordinator's board text at the 5th call in a row by a subagent, else ''."""
+    Returns (why, alert, ref): alert = the coordinator's board text, once a streak, when a subagent goes on after the rewrite: its 5th call in a row
+    or later, not one sent together with the last (parallel calls of one message: no answer read between them); else ''."""
     rf = osp.join(cache, 'guard-repeats.txt')
     rk = f'{session}/{agent}'
     rh = hashlib.md5(f'{why}\n{raw}'.encode('utf-8')).hexdigest().upper()[:12]   # _kit.paths.hash_text's shape
@@ -350,10 +351,12 @@ def repeat_why(why, raw, session, agent, cache):
     rn = 1 + int(mf[2]) if mf and mf[1] == rh else 1
     # the same rule back to back with reworded calls (tidy-19: 2446 denials in one session)
     tag = re.search(r'\((base-tool|script-fault|rule) [\w-]+', why)
-    rule, now = hashlib.md5((tag.group(0) if tag else re.sub(r'\d+', 'N', why[:60])).encode('utf-8')).hexdigest().upper()[:8], int(time.time())
+    rule, now = hashlib.md5((tag.group(0) if tag else re.sub(r'\d+', 'N', why[:60])).encode('utf-8')).hexdigest().upper()[:8], round(time.time(), 1)
     stop, win = int(param('guard.repeatStop')), param('guard.repeatWindowSec')
-    rr = 1 + int(mf[4]) if len(mf) > 5 and mf[3] == rule and now - int(mf[5]) < win else 1   # in a row, within the window
-    keep = [x for x in old if not x.startswith(f'{rk} ')][-200:] + [f'{rk} {rh} {rn} {rule} {rr} {now}']
+    rr = 1 + int(mf[4]) if len(mf) > 5 and mf[3] == rule and now - float(mf[5]) < win else 1   # in a row, within the window
+    rang = rr > 1 and mf[6:] == ['rang']
+    ring = bool(agent) and rr >= 5 and not rang and now - float(mf[5]) >= 1.5   # param-ok: one message's calls come under 1 s apart, an answer to a deny takes 2 s
+    keep = [x for x in old if not x.startswith(f'{rk} ')][-200:] + [f"{rk} {rh} {rn} {rule} {rr} {now}{' rang' if rang or ring else ''}"]
     os.makedirs(cache, exist_ok=True)
     with open(rf, 'w', encoding='utf-8', newline='') as fh:
         fh.write(''.join(x + os.linesep for x in keep))
@@ -367,9 +370,9 @@ def repeat_why(why, raw, session, agent, cache):
     elif instead and (rn >= 2 or rr >= 2):
         why = f'kit guard: denied again; {instead}.'
     alert = ''
-    if rr == 5 and agent:   # once per streak: the coordinator steps in (the main session is the coordinator)
-        alert = (f"guard: agent {agent} (session {session}) sent 5 calls in a row that {tag.group(0)[1:] if tag else 'one rule'} denies; "
-                 f'stop it or give it the rewrite: {why[:600]}')
+    if ring:   # the coordinator steps in (the main session is the coordinator)
+        alert = (f"guard: agent {agent} (session {session}) sent {rr} calls in a row that {tag.group(0)[1:] if tag else 'one rule'} denies, the last after it "
+                 f'got the rewrite; stop it or give it the rewrite: {why[:600]}')
     return why, alert, f'guard-{rule}'
 
 

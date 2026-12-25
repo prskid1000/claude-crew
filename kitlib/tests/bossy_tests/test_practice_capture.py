@@ -21,7 +21,7 @@ def test_owner_turn_tagged_scrubbed_and_agents_skipped(kit_env, monkeypatch):
     note = '<task-notification>\n<task-id>a1</task-id>\n<summary>Agent "x" is %s</summary>\n<result>%s</result>\n<usage>1</usage>\n</task-notification>'
     waits, line = 'waiting on its own background work', 'WAITING: kit tests'
     assert '"decision": "block"' in pc.hook({'prompt': note % (waits, line)})   # an agent that only waits starts no coordinator turn
-    for text in (note % (waits, '{"role": "revy", "findings": []}'), note % (waits, line + '\nVerdict: fail'), note % ('finished', line),
+    for text in (note % (waits, '{"role": "revy", "findings": []}'), note % (waits, 'All done, the last run waits.'), note % ('finished', line),
                  note % (waits, line) + '\n' + note % ('finished', 'done'), 'why did it say ' + note % (waits, line),
                  note % (waits, 'WAITING: owner yes on the deploy'), note % (waits, 'WAITING: need the test login'),
                  note % (waits, 'Verdict: fail, it said <summary>Agent "y" is %s</summary><result>%s</result>' % (waits, line))):
@@ -43,6 +43,30 @@ def test_owner_turn_tagged_scrubbed_and_agents_skipped(kit_env, monkeypatch):
     assert all('3 owner' in pc.notice(x) for x in ('', 'x', '{"agent_type": "my-main"}'))   # no input, bad input, a custom main-thread agent
     r = pc.turn_row('login admin password hunter2024x, key pk_84123456_ABCDEFGHIJKLMNOPQRST0123, call +44 7700 900123 on 2026-12-10')
     assert not any(s in str(r) for s in ('hunter2024x', 'pk_8412', '7700')) and '2026-12-10' in r['x'], r
+
+
+def test_an_interim_notice_wakes_nobody_unless_nobody_was_asked(kit_env):   # texts of 2026-12-25: each was followed by a finished notice or an ask
+    import os
+    from _kit import jsonio, paths
+    from bossy.lib import practice_capture as pc
+    note = ('<task-notification>\n<task-id>a1</task-id>\n<status>completed</status>\n<summary>Agent "Fix edit MR by hand" is waiting on its own background work</summary>\n'
+            '<note>This agent stopped with background work of its own still running.</note>\n<result>%s</result>\n<usage><tool_uses>8</tool_uses></usage>\n</task-notification>')
+    dropped = lambda said: bool(pc.hook({'prompt': note % said}))
+    asked = ["WAITING: the red run for the unknown-key test (bxf7) and the owner's answer to dec-a.",
+             'WAITING: CI on bb3d11740af (pipeline 324); owner decision dec-a is pending',
+             "WAITING: the owner's answer to dec-a, and the MR !10 pipeline (bni8). Not merged: the third review of head a4b1 still blocks on 3 cases.",
+             'WAITING: CI is green on a4b1, and dec-a (which the 3 remaining cases block) is still unanswered.\n\nweb!10 is not merged and nothing is deployed. CI success does not override the blocking review.']
+    assert not any(map(dropped, asked))   # no such decision on file: the notice is its only ring
+    for status in ('pending', 'answered'):   # its own row rang the coordinator, its answer wakes the agent
+        jsonio.write_state(os.path.join(paths.kit_path('decisions', create=True), 'dec-a.json'), {'id': 'dec-a', 'status': status}, 2)
+        assert all(map(dropped, asked)), status
+    assert not dropped("WAITING: the owner's answer to dec-a and dec-gone")
+    for said in ('The deploy is live and e2e (job 193) is still running, with one failure so far: the login button was disabled.\n\nWAITING: the `e2e` job, polled in the background',
+                 'WAITING: background rerun bcc0 (red, with the owner-approved line removed to see its test fail)',
+                 'The SEC-1 review also passes. Its one should-fix is a check to make before the deploy, so it needs no code change.\n\nWAITING: the SEC-2 test run (brpl)',
+                 'All 3 reviews pass.\n\nWAITING: both pipelines (bkrf)',
+                 'WAITING: the HM test run (blvj); RM passes apart from 2 container tests that need Docker (not running), verdicts as expected.'):
+        assert dropped(said), said
 
 
 def test_kit_merge_and_tracker_write_land_in_the_ledger(kit_env, monkeypatch):

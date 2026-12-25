@@ -62,6 +62,22 @@ def test_ask_and_answer_write_wake_rows(kit_env, capsys):   # the coordinator's 
     assert [(r['agent'], r['source']) for r in rows] == [('coordinator', 'decide-ask'), ('devy-1', 'decide-answer')]
 
 
+def test_a_hold_answer_prints_the_agent_that_fixes_the_mrs(kit_env, capsys):   # dec-still, dec-still-2: held for hours with no agent on them
+    from _kit import jsonio, paths
+    jsonio.write_atomic(f"{paths.kit_path('launches', create=True)}/wf_1.json", json.dumps({'at': '2026-12-25T07:00:00Z', 'args': {'run': 'wave-x', 'brief': 'D:/w/wave.md'}}))
+    d = paths.kit_path('decisions', create=True)
+    for i, ask, ans, held in (('dec-1', 'Still blocking after 2 fix rounds: A.java:5: a value is lost', 'B', True), ('dec-2', 'Still blocking after 1 fix round: x', 'hold; fix it by hand', True),
+                              ('dec-3', 'Still blocking after 2 fix rounds: x', 'A', False), ('dec-4', 'Merge now?', 'B', False)):
+        jsonio.write_state(f'{d}/{i}.json', {'id': i, 'kind': 'decision', 'run': 'wave-x', 'agent': 'rm-edit', 'item': 'https://h/g/web/-/merge_requests/7', 'ask': ask, 'question': ask, 'status': 'pending',
+                                             'options': [{'key': 'A', 'label': 'merge by hand; to Follow-ups (devy: ok)'}, {'key': 'B', 'label': 'hold; fix it by hand (revy: read the "raw" value)'}]}, 2)
+        assert decide.decide('answer', id_=i, answer=ans, by='owner') == 0
+        calls = [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith('Agent(')]
+        assert len(calls) == held, i
+        if i == 'dec-1':
+            call = json.loads(calls[0][6:-1])
+            assert call['subagent_type'] == 'devy' and all(x in call['prompt'] for x in ('devy-rm-edit-hand', 'merge_requests/7', 'decide show dec-1', 'D:/w/wave.md', 'A.java:5', '"raw" value'))
+
+
 def test_ask_usage_gap_and_standing_rule_then_publish_and_watch(kit_env, monkeypatch, capsys):
     """ask: no agent or question = usage 2; an ask_gap refusal = 1; a standing rule answers it at once (no wake row).
     publish: no task = usage 2, SKIP / NONE = 1, else 0; watch prints process_gates.watch_decisions' lines."""

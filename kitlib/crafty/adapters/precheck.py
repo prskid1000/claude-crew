@@ -9,7 +9,7 @@ changed: a UI line, never "not a UI change") · DOCS (each required process doc 
 Links bullet naming an MR / PR has its URL or ref) · COMMITS (commit prose: commitStyle subject, a repo's repos[].commitStyle instead, caps; no wip subject; the head
 carries repos[].commitMarker) · EOL (a file
 whose diff is mostly line endings) · SCOPE (files outside the area globs) · LOOP (a local loop PASS whose head is the MR head, or only
-docs changed since) · PROOF (devtools.py proof <task> gaps) · BEHIND (target commits missing or a conflict; policy default off) ·
+docs changed since) · PROOF (devtools.py proof <task> gaps) · BEHIND (a conflict with the target; policy default off) ·
 ID-COMMENT (added comments, log messages, changelog lines matching mr.commentIds; unset: none) · BODY-LINES (each mr.requiredLines regex
 has a body line; unset: none) · SECRET (gitleaks, else key patterns) · LINT (lint_changed.py on changed lines + typecheck); a check in
 repos[].ownChecks (the repo's own commit hook) is skipped. --staged: SECRET + ID-COMMENT on the staged diff (wt commit). devtools.py
@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L39-343 rules · L346-531 diff checks · L534-779 context · L782-854 verb · L857-1057 selftest · L1060-1194 areas"""
+Sections: L39-343 rules · L346-531 diff checks · L534-776 context · L779-851 verb · L854-1054 selftest · L1057-1191 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.private_files import AWS_ID
@@ -298,12 +298,12 @@ def r_defaults(c):
 
 
 def r_behind(c):
-    """BEHIND: target commits missing from the branch, or a conflict with the target (default off; an org switches it on)."""
+    """BEHIND: a conflict with the target (default off; an org switches it on). Target commits missing with a clean merge are no finding:
+    the merge syncs them (ship.md SHIP step); as a finding they held two finished MRs, 2026-12-25."""
     if c.get('state') == 'merged':   # tidy-27: a merged MR is behind by design; the lines were revy noise
         return []
     sync = 'crafty.py wt sync -Dir <wt>, re-run the checks, push --force-with-lease (your own branch)'
-    out = [('BEHIND', f'{c["behind"]} commit(s) of the target are not in the branch', sync)] if c.get('behind') else []
-    out += [('BEHIND', f'not checked: {c["behindErr"]}', 'git fetch origin <target>, update git to 2.38+, re-run precheck')] if c.get('behindErr') else []
+    out = [('BEHIND', f'not checked: {c["behindErr"]}', 'git fetch origin <target>, update git to 2.38+, re-run precheck')] if c.get('behindErr') else []
     return out + ([('BEHIND', f'the branch conflicts with its target: {", ".join(c["conflicts"][:5])}', 'resolve them in ' + sync)] if c.get('conflicts') else [])
 
 
@@ -607,10 +607,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
          'prose': {k: f for k, f in (('mr-title', prose('mr-title', title)), ('mr-body', prose('mr-body', text))) if f},
          'requiredLines': [str(x) for x in DT.cfg('mr.requiredLines', None) or [] if str(x).strip()]}
     if gdir and base and head and DT.step('steps.dev.precheck.BEHIND', DT.CFG) != 'off':
-        from _kit import proc
-        n = proc.behind(gdir, base, head)
-        c['behind'], (c['conflicts'], err) = n or 0, timed('behind', merge_conflicts, gdir, base, head)
-        c['behindErr'] = '; '.join(x for x in ('' if n is not None else f'git rev-list {head}..{base} unread', err) if x)
+        c['conflicts'], c['behindErr'] = timed('behind', merge_conflicts, gdir, base, head)
     if gdir and base and head:
         c.update(diff_facts(gdir, base, head, c['repo']))
         files, commits, eol = git_facts(gdir, base, head)
@@ -898,8 +895,8 @@ def selftest():
     ex('LOOP: PASS owner word passes a changed head; the two words elsewhere do not', 'LOOP' not in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': 'PASS owner word: ship it'})
        and all('LOOP' in codes({**good, 'head': 'def5678', 'sinceLoop': ['a.ts'], 'loopEv': e}) for e in ('PASS, no owner word needed', 'round 2 PASS, owner word not needed')))
     ex('PROOF: proof gaps', 'PROOF' in codes({**good, 'proofGaps': ["check T1 (ui): no PASS case with UI evidence"]}))
-    ex('BEHIND: commits behind, a conflict and an unread check each fire; 0 behind, no conflict or a merged MR: none', len([x for x in run_rules({**good, 'behind': 3, 'conflicts': ['a.ts'], 'behindErr': 'git merge-tree exit 129'}) if x[0] == 'BEHIND']) == 3
-       and 'BEHIND' not in codes({**good, 'behind': 0, 'conflicts': []}) and 'BEHIND' not in codes({**good, 'behind': 3, 'conflicts': ['a.ts'], 'state': 'merged'}))
+    ex('BEHIND: a conflict and an unread check each fire; no conflict or a merged MR: none', len([x for x in run_rules({**good, 'conflicts': ['a.ts'], 'behindErr': 'git merge-tree exit 129'}) if x[0] == 'BEHIND']) == 2
+       and 'BEHIND' not in codes({**good, 'conflicts': []}) and 'BEHIND' not in codes({**good, 'conflicts': ['a.ts'], 'state': 'merged'}))
     idd = ('diff --git a/A.java b/A.java\n--- a/A.java\n+++ b/A.java\n@@ -1 +1,4 @@\n+// fix for RP-022\n+int x = 1; // CU-86abc\n+String s = "RP-022";\n+// keep the order\n'
            '+String t = "Order #RP-023";\n+String u = "see // RP-024";\n+#include "RP-025.h"\n+x = 1 -- RP-026\n'
            'diff --git a/notes.md b/notes.md\n--- a/notes.md\n+++ b/notes.md\n@@ -1 +1 @@\n+RP-022 done\n')

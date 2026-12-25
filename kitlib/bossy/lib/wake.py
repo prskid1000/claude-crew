@@ -3,7 +3,7 @@ Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 90] [
        bossy.py stop-wait [-Event stop|subagent]   (hook JSON on stdin)
 wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
 rc=<n> <text>: <relay>'; a board msg to the reader carries its text and is marked seen (board inbox skips it). Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
-A relay is due -GraceSec after its row, the reader's own row at once. A `progress` message, or a `note` or `report` to the coordinator, ends no wait: it prints with the next one's end;
+A relay is due -GraceSec after its row, the reader's own row at once. A `progress` message, or a `note` or `report` to the coordinator, ends no wait: it prints with the next one's end (-Loop: with the next ring only);
 so does an agent's message within -GraceSec of its own open decision it names (the decide-ask rings) and a `landed` of an agent that leaves within -GraceSec (its final report rings).
 Never rings: a message read in the inbox, a decision answered or read by this session's `decide show`, also after a re-arm.
 -Loop (the coordinator's Monitor, timeout_ms 1800000): goes on after each event, prints nothing without one and ends itself before the Monitor would. A burst is one
@@ -207,11 +207,11 @@ def _round(max_minutes, agent, grace_sec, loop=False):
         at = [came[id(r)] for r, _ in due]
         return bool(due) and (any(_urgent(r) for r, _ in due) or now >= min(max(at) + calm, min(at) + most))
     wait_change(ready, [d], max_minutes * 60, min(grace_sec, 10), backstop=min(grace_sec, 10), names=False)
-    held = [r for r in pending if r.get('quiet')]
+    lines = [ln for _, ln in due] or ([] if loop else [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait'])
+    held = [r for r in pending if r.get('quiet')] if lines else []   # a loop that ends with no ring keeps them: alone they would ring
     read = _read_keys(me) if held else ()
     with_it = [(r, _line(r, me, [])) for r in held if r.get('key') not in read]
-    lines = [ln for _, ln in due] or ([] if loop else [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait'])
-    if lines or with_it:   # one print = one notification; before the state drops the rows
+    if lines:   # one print = one notification; before the state drops the rows
         _show([*lines, *(ln for _, ln in with_it)], [r for r, _ in [*due, *with_it]], me)
     gone = {id(r) for r in [*held, *(r for r, _ in due)]}
     jsonio.write_atomic(cf, jsonio.compact({'offsets': offs, 'pending': [r for r in pending if id(r) not in gone]}))

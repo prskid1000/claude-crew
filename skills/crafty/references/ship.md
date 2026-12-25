@@ -46,7 +46,8 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   + `doc "<t>" cases --key <task>:testing-ai`, cases add for new checks, `mr --spec` again. Already-merged MR: a follow-up
   MR from a new branch off the target.
 - SHIP step (prompt-authorized; never ask): before each merge and on a merge CONFLICT: `$D wt sync -Dir <wt> -Mrs <iid>`
-  ("regenerated ...": it pushed repos[].regenerate files -> merge again; "rebase skipped": no push, merge on its CI run).
+  ("regenerated ...": it pushed repos[].regenerate files -> merge again; "rebase skipped": no push, merge on its CI run; a rebase moved the head: `$D check` on the touched classes, step-5
+  checkpoint, `$D wt push`, merge on its CI; being behind is never a reason to hold).
   Conflict ONLY in append-only files (changelog includes, route/nav lists, i18n keys, barrel/DI lists): `python -X utf8 $P keepboth
   <file>`, no marker left, git add, `git -c core.editor=true rebase --continue`, `$D check -Dir <module>`, `$D wt push
   -Dir <wt>`, merge again. In real code: `git rebase --abort`, report mergeState CONFLICT, files.

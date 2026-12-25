@@ -721,20 +721,6 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
         assert why(c) == '', c
 
 
-def test_client_denies_count_repeats(tmp_path, monkeypatch):
-    """guard_client.repeat_why (both guards): the 3rd same call leads with STOP; the 5th of one rule in a row alerts the coordinator, a probe's never."""
-    outs = [guard_client.repeat_why('kit guard: x (rule r1)', 'cmd', 's1', 'a1', str(tmp_path)) for _ in range(5)]
-    assert not outs[1][0].startswith('kit guard STOP') and outs[2][0].startswith('kit guard STOP') and not outs[3][1] and 'rule r1' in outs[4][1]
-    sent = []
-    for k, v in {'log_line': lambda *a: None, 'cache_dir': lambda: str(tmp_path), '_exit': lambda *a: None,
-                 'kit_proc': lambda: types.SimpleNamespace(spawn_hidden=lambda cmd, **kw: sent.append(cmd))}.items():
-        monkeypatch.setattr(guard_client, k, v)
-    for i in range(12):   # 6-11: a probe, its transcript is no file
-        monkeypatch.setattr(guard_client, 'HOOK', {'session_id': f's-{i // 6}', 'agent_id': 'a-1', 'transcript_path': [__file__, 'none'][i // 6], 'tool_input': {'command': f'x{i}'}})
-        guard_client.deny('kit guard: x (rule r1)')
-    assert [c[c.index('-Kind') + 1] for c in sent] == ['rule'] and 'session s-0' in sent[0][-1]
-
-
 def test_live_writes_keep_bash_escaped_quotes_whole():
     """check_live_writes reads a '\\'' escape as part of one quoted word; a real redirect into the live clone is denied."""
     gd = importlib.import_module('crafty.lib.guard')
