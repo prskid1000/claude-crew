@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-607 supervise"""
+Sections: L16-610 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -547,6 +547,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             cache = {'at': from_ or stamp(), 'ready': [f"{p['target']} ({len(_ls(p.get('mrs')))} MR(s))" for p in ra],
                      'ask': [f"{p['target']}: {len(_ls(p.get('mrs')))} MR(s) ({', '.join(b.get('mr') for b in _ls(p.get('mrs')))})" for p in plan_ if p.get('status') == 'ASK' and p.get('target') and _ls(p.get('mrs'))],
                      'mrsOf': {p['target']: [b.get('mr') for b in _ls(p.get('mrs'))] for p in ra}, 'autoDue': auto_due(plan_, from_ or stamp(), cache), 'held': (cache or {}).get('held'), 'condAsked': (cache or {}).get('condAsked'),
+                     'scopeUnchecked': sum(int(p.get('scopeUnchecked') or 0) for p in plan_),
                      'outOfArea': _uniq([f"{b.get('mr')} ({len(_ls(b.get('outOfArea')))} file(s) outside its area)" for p in plan_ for b in _ls(p.get('mrs')) if _ls(b.get('outOfArea'))])}
         if asked and cache and plan_ is None and cache.get('asked') and not [l for l in out_ if l.startswith('WATCH ')]:
             asked = None
@@ -599,6 +600,8 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
     oa = [x for x in _ls(pcd.get('outOfArea')) if x]
     if oa:
         res.append({'info': f"deploy batch has OUT-OF-AREA MR(s): {', '.join(oa)} (bossy.py deploy plan lists the files; tell the owner before any deploy <env>)"})
+    if pcd.get('scopeUnchecked'):
+        res.append({'info': f"deploy batch: OUT-OF-AREA not checked for {pcd['scopeUnchecked']} MR x env (crafty.py scope gave no answer): crafty.py scope -Mrs <refs> before any deploy"})
     auto_t = {d.get('target') for d in _ls(pcd.get('autoDue')) if isinstance(d, dict)}
     for r in _ls(pcd.get('ready')):
         h = holds.get(re.sub(r'\s*\(\d+ MR\(s\)\)$', '', str(r))) or {}

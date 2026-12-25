@@ -408,6 +408,9 @@ def test_train_and_reuse_count_an_area_as_the_push_gate_does(kit_env, tmp_path, 
     assert row['tree'] == 'T5' and row['from'] == {'kit/a': 'h1'} and row['fromAreas'] == {'a': 'pass'} and row['areas'] == {}   # old readers see no run
     assert ka._red_areas(wt, ['a'], {}, 'T5', recs=[row]) == [] and ka._red_areas(wt, ['a'], {}, 'T6', recs=[row], diff=lambda t1, t2: (0, [])) == ['a']   # exact tree only
     assert ka._red_areas(wt, ['a'], {}, 'T5', recs=[row], strict=True) == ['a']   # kit_tests reuse never copies it
+    with monkeypatch.context() as mp:   # the row not written in time: nothing reused, the train goes on
+        mp.setattr(lt.locks, 'locked', lambda *a, **k: (_ for _ in ()).throw(TimeoutError('busy')))
+        assert ka.train_reuse(wt, kept, ['a', 'c'], {'x.py': ['a', 'c'], 'y.py': ['c']}, own) == (['a', 'c'], {})
     kept[1]['files'] = ['kitlib/_kit/proc.py']   # shared code no receipt maps to a: the other branch reaches every area
     assert ka.train_reuse(wt, kept, ['a'], {'x.py': ['a']}, own) == (['a'], {})
     kept[1]['files'] = ['kitlib/tests/conftest.py']   # shared test code touches every area: two branches, it runs

@@ -27,6 +27,35 @@ def test_plan_lists_riding_mrs_tracked_or_not(kit_env, monkeypatch):
     assert [x['mr'] for x in got] == ['svc!22'] and '--name-only' in seen[-1]
 
 
+def test_live_plan_reads_each_deploy_row_in_order(kit_env, monkeypatch, capsys):
+    """The live plan's side-by-side reads: isRunning before lastDeploy per row, a row that fails is no deploy, an unanswered scope check is said."""
+    from _kit import host, log
+    from bossy.lib import deploy_plan, deploys, util
+    from pokey.lib import deployed
+    asked = []
+
+    def kind(d, verb, a=None):
+        asked.append((d['target'], verb))
+        if d['target'] == 'env-b':
+            raise RuntimeError('host down')
+        return True if verb == 'isRunning' else {'at': '2026-12-25T01:00:00Z', 'source': 'host'}
+    monkeypatch.setattr(deploys, '_MR_TB', {})
+    monkeypatch.setattr(deploy_plan.config, 'repos', lambda kit=None: [{'name': 'w', 'target': 'main', 'deploys': [{'target': 'env-a'}, {'target': 'env-b'}]}])
+    monkeypatch.setattr(deploy_plan, '_probe_plan', lambda cand, repos, targets, t_of, days, sec, js, rows, fail: rows.update(
+        {'w!5': [{'mr': 'w!5', 'target': t, 'state': 'NOT-DEPLOYED'} for t in targets]}) or {})
+    monkeypatch.setattr(deploy_plan, 'plan_riding', lambda *a: None)
+    monkeypatch.setattr(host, 'invoke', lambda verb, a=None, **k: {'target_branch': 'main'})
+    monkeypatch.setattr(deployed, 'run_deploy_kind', kind)
+    monkeypatch.setattr(util, 'kit_cmd', lambda *a, **k: ExeResult(-1, '', 'timed out', True))
+    log.write_log('scope-log', 'area', {'mr': 'w!5', 'globs': ['src/**']})
+    deploy_plan.plan('plan', [], ['w!5'], '', '', '', True, None, 14, True, 60)
+    o = capsys.readouterr()
+    a, b = json.loads(o.out)
+    assert (a['status'], a['lastSource'], a['scopeUnchecked']) == ('DEPLOYING', 'host', 1) and b['status'] != 'DEPLOYING' and not b['last']
+    assert [v for t, v in asked if t == 'env-a'] == ['isRunning', 'lastDeploy'] and ('env-b', 'lastDeploy') not in asked
+    assert 'OUT-OF-AREA not checked for 1 MR(s)' in o.err
+
+
 def test_ancestry_fetches_the_deploy_branches_only(kit_env, tmp_path, monkeypatch):
     """12-25: one stacked MR's deleted target in the fetch list failed the whole fetch, so every MR was judged on an old deploy branch."""
     from _kit import host, proc
@@ -283,7 +312,7 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
         {'name': 'svc', 'target': 'main', 'deploys': [{'target': 'svc-staging', 'branch': 'stg'}, {'target': 'svc-prod', 'production': True, 'branch': 'prod'}]},
         {'name': 'web', 'target': 'dev', 'deploys': [{'target': 'web-staging'}]}]})
     ago = lambda m: (now - datetime.timedelta(minutes=m)).isoformat()
-    plan = lambda m: json.dumps([{'target': t, 'status': 'READY', 'mrs': [{'mr': f'{r}!2', 'mergedAt': ago(m)}, {'mr': f'{r}!1', 'mergedAt': ago(m - 5)}],
+    plan = lambda m: json.dumps([{'target': t, 'status': 'READY', 'scopeUnchecked': 2, 'mrs': [{'mr': f'{r}!2', 'mergedAt': ago(m)}, {'mr': f'{r}!1', 'mergedAt': ago(m - 5)}],
                                   'riding': [{'mr': f'{r}!{i}'} for i in (1, 2, 3)]} for t, r in (('svc-staging', 'svc'), ('svc-prod', 'svc'), ('web-staging', 'web'))])
 
     def flags(m):
@@ -301,6 +330,7 @@ def test_auto_deploy_due_only_for_auto_targets_past_the_lag(kit_env, kit_conf, m
     conf(triggers={'svc': 'auto'}, hold=['svc-staging'])
     acts, info = flags(120)
     assert acts == [] and any(i.startswith('deploy svc-staging') and 'ready' not in i for i in info)   # a hold outranks the auto word; its line stays
+    assert any('OUT-OF-AREA not checked for 6 MR x env' in i for i in info)   # the plan's own word reaches the beat
     kit_conf({'deploy': {'trigger': 'ask', 'triggers': {'svc': 'auto'}}, 'repos': [{'name': 'svc', 'target': 'main', 'deploys': [
         {'target': 'svc-staging', 'branch': 'staging', 'ssh': {'host': 'h'}}, {'target': 'svc-prod', 'production': True}]}]})
     sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a: plan(120).splitlines())

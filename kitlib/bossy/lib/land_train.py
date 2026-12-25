@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-175 land · L178-969 land train"""
+Sections: L21-175 land · L178-973 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -822,8 +822,12 @@ def train_reuse(wt, kept, red, f_area, recs=None):
         heads = {e['branch']: e.get('head') for e in kept if e['branch'] in used}
         rec = {'at': paths.kit_stamp(), 'tree': _git1('rev-parse', 'HEAD^{tree}', root=wt), 'clean': True, 'branch': TRAIN_BRANCH,
                'areas': {}, 'fromAreas': {a: 'pass' for v in used.values() for a in v}, 'from': heads}
-        with locks.locked(f := osp.join(main_path('logs'), 'kit-tests-areas.jsonl'), stale=10):   # kit_tests.write_receipt rewrites the file under it
-            util.append_jsonl(f, rec)
+        try:
+            with locks.locked(f := osp.join(main_path('logs'), 'kit-tests-areas.jsonl'), stale=10):   # kit_tests.write_receipt rewrites the file under it
+                util.append_jsonl(f, rec)
+        except TimeoutError as x:   # no row, no reuse: the push gate would refuse these areas
+            _say(f'no reuse: {x}')
+            return red, {}
         for b, v in used.items():
             _say(f"reuse {b} {str(heads[b])[:12]}: the author's green run of this head, area(s) {','.join(v)} not run again")
     return left, used

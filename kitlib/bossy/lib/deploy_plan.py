@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-508 plan"""
+Sections: L18-514 plan"""
 import concurrent.futures, contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -285,14 +285,24 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         return (tb, srcs) if tb and srcs and tb not in srcs and tb not in [d.get('branch') for d in ds] else None
     from pokey.lib import deployed
     asked = {}
+
+    def read_row(d, ka):
+        """[isRunning, lastDeploy, error] of one deploy row: in order, so lastDeploy finds isRunning's CI reads in the memo."""
+        got = []
+        try:
+            for v in ('isRunning', 'lastDeploy'):
+                got.append(deployed.run_deploy_kind(d, v, ka))
+        except Exception as e:
+            return [*got, None, None][:2] + [str(e)]
+        return [*got, None]
     if not fx:   # what the loop below reads from the host, ssh and the cloud, side by side: one by one it was 50 s of a 148 s plan
         mr_tb_memo()
         with concurrent.futures.ThreadPoolExecutor(8) as pool:   # param-ok: network waits
             for m in [m for m in cand if any(r and r.get('state') in ('NOT-DEPLOYED', 'MANUAL', 'UNKNOWN') for r in rows_of(m))]:
                 pool.submit(mr_target_branch, m)
             for r, d in [(r, d) for r in repos for d in _ls(r.get('deploys')) if d.get('target') in targets and (deployed.deploy_kind(d) != 'ci-job' or (d.get('branch') and d.get('job')))]:
-                for v in ('isRunning', 'lastDeploy'):
-                    asked.setdefault(d['target'], []).append((v, str(r['name']), pool.submit(deployed.run_deploy_kind, d, v, {'repo': host.host_project(r['name'], raw=True), 'name': str(r['name'])})))
+                ka = {'repo': host.host_project(r['name'], raw=True), 'name': str(r['name'])}
+                asked.setdefault(d['target'], []).append((ka['name'], pool.submit(read_row, d, ka)))
     for t in targets:
         batch = []
         for m in list(cand):
@@ -324,15 +334,9 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                 if not last or ci > last:
                     last, src = ci, 'CI'
         else:
-            for v, rn, got in asked.get(t, []):
-                try:
-                    ld = got.result()
-                except Exception as e:
-                    host_err = host_err or str(e)
-                    continue
-                if v == 'isRunning':
-                    running = running or bool(ld)
-                    continue
+            for rn, got in asked.get(t, []):
+                going, ld, err = got.result()
+                running, host_err = running or bool(going), host_err or err
                 la = util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
                 if la and (not last or la > last):
                     last, src = la, str(ld.get('source') or '')
@@ -374,6 +378,8 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                 sr = []
             if not sr:   # 12-25: 43 MRs took its whole 30 s, and a plan without the check looked like a clean one
                 print(f'deploy plan: OUT-OF-AREA not checked for {len(bm)} MR(s): crafty.py scope gave no answer', file=sys.stderr)
+                for p in out_plan:   # supervise reads the JSON only
+                    p['scopeUnchecked'] = len(p['mrs'])
         scope_of = {str(s.get('mr')): s for s in sr if isinstance(s, dict) and s.get('mr')}
         for p in out_plan:
             for b in p['mrs']:
