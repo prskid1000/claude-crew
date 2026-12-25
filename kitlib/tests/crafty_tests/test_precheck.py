@@ -58,7 +58,7 @@ def test_a_clean_rebase_keeps_the_loop_pass(kit, tmp_path):   # the merge syncs 
     put('a.py', lines, 'i')
     git(tmp_path, 'branch', '-M', 'main')
     git(tmp_path, 'checkout', '-q', '-b', 'feat')
-    loop = put('a.py', [*lines[:-1], 'mine\n'], 'feat: x')
+    loop = put('a.py', [*lines[:9], *lines[10:-1], 'mine\n'], 'feat: x')
     git(tmp_path, 'checkout', '-q', 'main')
     put('a.py', ['top\n', *lines], 'main: the same file, another place')
     put('b.py', ['b\n'], 'main: another file')
@@ -67,7 +67,13 @@ def test_a_clean_rebase_keeps_the_loop_pass(kit, tmp_path):   # the merge syncs 
     head = sha()
     assert head != loop and pc.since_loop(str(tmp_path), 'main', loop, head) == []
     assert pc.since_loop(str(tmp_path), 'gone', loop, head) == ['a.py', 'b.py']   # no base to compare with: every changed file
-    assert pc.since_loop(str(tmp_path), 'main', loop, put('a.py', ['top\n', *lines[:-1], 'mine, edited\n'], 'feat: y')) == ['a.py']
+    assert pc.since_loop(str(tmp_path), 'main', loop, put('a.py', ['top\n', *lines[:9], *lines[10:-1], 'mine, edited\n'], 'feat: y')) == ['a.py']
+    lines[4] = lines[14] = 'check(u)\n'   # the same line taken out at another place
+    git(tmp_path, 'checkout', '-q', '-b', 'moved', 'main')
+    put('a.py', lines, 'main: two calls')
+    git(tmp_path, 'branch', '-f', 'main', 'HEAD')
+    loop = put('a.py', [*lines[:4], *lines[5:]], 'feat: one out')
+    assert pc.since_loop(str(tmp_path), 'main', loop, put('a.py', [*lines[:14], *lines[15:]], 'feat: the other out')) == ['a.py']
 
 
 @pytest.mark.real

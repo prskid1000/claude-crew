@@ -29,7 +29,7 @@ _GAP = r'(?:(?!</?task-notification>|<summary>|</?result>).)*'   # one notice, o
 WAITING = (r'\s*<task-notification>' + _GAP + r'<summary>Agent "(?:(?!</summary>)[^\n])*" is waiting on its own background work</summary>' + _GAP
            + r'<result>(?P<said>' + _GAP + r')</result>' + _GAP + r'</task-notification>\s*')
 WAIT_LINE = r'(?m)^\W{0,3}WAITING: *(\S.*)'   # a last report under the same summary has no such line
-ASKS_WHO = r'(?i)\b(?:owner|coordinator|your?)\b(?!-)|^(?:needs?|blocked)\b|\bI (?:also )?need\b|\b(?:am|is|are) blocked\b'
+ASKS_WHO = r'(?i)\b(?:owner|coordinator|your?|(?:a|the) (?:person|human|user))\b(?!-)|^(?:needs?|blocked)\b|\bI (?:also )?need\b|\b(?:am|is|are) blocked\b'
 SKIP = r'^\s*<|bossy\.py supervise -Brief'   # injected notices and the heartbeat cron prompt: no owner turn
 PROSE = ((r'(?i)\b(pass(?:code)?|otp|NAMES)\b(\s+(?:is\s+)?|\s*[=:]\s*)(?:"[^"]*"|\'[^\']*\'|\S+)', r'\1\2[redacted]'),   # NAMES: log.NAMES
          (r'\+\d[\d ().-]{7,}\d|\b\d{10,}\b', '[phone]'))   # chat secrets without key=value and phone numbers (log.mask covers the rest)

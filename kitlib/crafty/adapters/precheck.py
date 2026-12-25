@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L39-343 rules · L346-531 diff checks · L534-791 context · L794-866 verb · L869-1069 selftest · L1072-1206 areas"""
+Sections: L39-343 rules · L346-531 diff checks · L534-787 context · L790-862 verb · L865-1065 selftest · L1068-1202 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.private_files import AWS_ID
@@ -592,18 +592,14 @@ def loop_facts(tid):
 
 
 def since_loop(gdir, base, loop, head):
-    """Code files changed from the loop's head to head. A file whose own change against base is the same on both sides is none: a clean rebase brought
-    the target's commits, the merge's CI tests them (LOOP would hold each MR the merge synced, 2026-12-25)."""
-    files = [f for f in git(gdir, 'diff', '--name-only', loop, head).splitlines() if f.strip() and not DOC_ONLY.search(f)]
-    if not base or not all(git(gdir, 'merge-base', base, x).strip() for x in (loop, head)):
-        return files
-    own = lambda x, f: [ln for ln in git(gdir, 'diff', '-U0', f'{base}...{x}', '--', f).splitlines() if not ln.startswith(('@@', 'index '))]
-
-    def same(f):
-        a = own(loop, f)
-        return a == own(head, f) and not any(ln.startswith('Binary files') for ln in a)
-    mine = {f for x in (loop, head) for f in git(gdir, 'diff', '--name-only', f'{base}...{x}').splitlines()}   # the rest is the target's
-    return [f for f in files if f in mine and not same(f)]
+    """Code files changed from the loop's head to head. After a clean rebase only what differs from the loop's own change put on head's base: the
+    target's commits are none (LOOP would hold each MR the merge synced, 2026-12-25). A conflict there, no base or git < 2.40: every changed file."""
+    from _kit import proc
+    code = lambda out: [f for f in out.splitlines() if f.strip() and not DOC_ONLY.search(f)]
+    bl, bh = (git(gdir, 'merge-base', base, x).strip() if base else '' for x in (loop, head))
+    tree = git(gdir, 'merge-tree', '--write-tree', '--no-messages', f'--merge-base={bl}', bh, loop).strip() if bl and bh else ''
+    r = proc.git(gdir, '-c', 'core.quotepath=false', 'diff', '--name-only', tree, head) if tree else None
+    return code(r.out if r and r.code == 0 else git(gdir, 'diff', '--name-only', loop, head))
 
 
 def code_key(code):

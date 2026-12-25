@@ -61,7 +61,7 @@ def test_an_interim_notice_wakes_nobody_unless_nobody_was_asked(kit_env):   # te
         jsonio.write_state(os.path.join(paths.kit_path('decisions', create=True), 'dec-a.json'), {'id': 'dec-a', 'status': status}, 2)
         assert all(map(dropped, asked)), status
     for said in ("the owner's answer to dec-a and dec-gone", 'an answer from the owner on the deploy', 'the owner to log in to the VPN', 'owner sign-off on the list',
-                 'a reply from the coordinator', 'CI on !10; I need the test login too'):
+                 'a reply from the coordinator', "a person's word on the holdMerge merge", 'CI on !10; I need the test login too'):
         assert not dropped(f'WAITING: {said}'), said
     assert not dropped("Built as dec-a says.\n\nWAITING: the owner's yes on the deploy")   # another decision is not the ask it waits for
     for said in ('The deploy is live and e2e (job 193) is still running, with one failure so far: the login button was disabled.\n\nWAITING: the `e2e` job, polled in the background',
