@@ -1,5 +1,5 @@
 {
- "_readme": "The Python port's reference map (kitbag.py refs; lint REF-LEGACY). The switch commit runs `kitbag.py refs --apply` once, deletes every source below, then sets lint.refLegacy true. Order: launchers (regex, first to last), then files (each source path or a suffix of it -> the same-depth suffix of its target; null = no one file), then flags (per target), then tests. A target missing from the tree leaves the reference unmapped. Flags stay PowerShell-style except where flags names a change (design 3).",
+ "_readme": "The Python port's reference map (kitbag.py refs; lint REF-LEGACY). Order: launchers (regex, first to last), then files (each source path or a suffix of it -> the same-depth suffix of its target; null = no one file), then flags (per target), then tests. A target missing from the tree leaves the reference unmapped. Flags stay as they are except where flags names a change.",
  "python": "python -X utf8",
  "launchers": [
   {"id": "hook-pwsh", "files": ["settings.json"], "rx": "\"command\": \"pwsh\",(\\s*)\"args\": \\[\"-NoProfile\", \"-NonInteractive\", \"-ExecutionPolicy\", \"Bypass\", \"-File\", ", "to": "\"command\": \"python\",\\1\"args\": [\"-X\", \"utf8\", ", "why": "hook exec form: SessionStart health, cleanup, SendMessage guard"},
@@ -118,40 +118,5 @@
   {"rx": ".", "files": ["skills/bossy/tests/formats.json", "tests/docs-vectors.json"], "why": "format test vectors: sample file names in sample text, not references"},
   {"rx": "\\bBash\\b\\W{1,4}PowerShell\\b|\\bPowerShell\\b\\W{1,4}(?:Bash|Edit|Monitor|Read|Write|TaskStop)\\b|\"PowerShell\"", "why": "the PowerShell tool in a tool list or matcher (a Claude Code tool, not a script)"},
   {"rx": "\\.state[/\\\\]+localenv[/\\\\]+[\\w.-]+\\.ps1", "why": "a person's own local-env script (git-ignored state, run by pwsh), not a kit script"}
- ],
- "outside": [
-  {"place": "org layer repo (<kit>/org: rules/org/*.md, ROLES.md, LESSONS.md, README.md, kit.org.json, projects/*.md, skills/*/SKILL.md)", "refs": "54 in 12 files (2026-12-04), incl. org skill scripts skills/new-relic/apps.ps1, nrql.ps1", "how": "kitbag.py refs --dry-run --root <kit>/org, then --apply --root <kit>/org; the org scripts .ps1 -> port or keep (owner); commit + push in the org repo"},
-  {"place": "personal rules (<kit>/rules/personal.local.md)", "refs": "1", "how": "kitbag.py refs --apply --path <kit>/rules/personal.local.md (git-ignored: no commit)"},
-  {"place": "lessons store (<kit>/.state/learning.jsonl)", "refs": "5356 lines", "how": "kitbag.py refs --apply --path <kit>/.state/learning.jsonl under the learn lock while nothing runs; then retire the pwsh-syntax lessons (case-insensitive names, @() counts, -Command quoting) with (fixed in kit)"},
-  {"place": "durable heartbeat cron (Claude Code CronCreate in the coordinator session)", "refs": "prompt `Run & '<kit>/skills/bossy/bossy.ps1' supervise -AutoFix -Brief. ...` (_kit leases.beat_prompt / bossy lib/sessions.beat_prompt still print `& '<orch>'`)", "how": "switch code: beat_prompt -> `Run python -X utf8 <orch> supervise -Brief ...` (2026-12-07: the server sweeps; an old -AutoFix call exits 2 naming it); then CronList, CronDelete the old job, CronCreate (recurring, durable) with the new stderr HEARTBEAT_PROMPT= text"},
-  {"place": "Windows scheduled task claude-crew-heartbeat-<sha1(kit)[:8]>", "refs": "action: conhost --headless python -X utf8 <kit>/kitlib/bossy/tick.py (no change); description names bossy.ps1; tick.py runs pwsh bossy.ps1 heartbeat tick", "how": "tick.py child -> [python, -X, utf8, bossy.py, heartbeat, tick] (switch code), then python -X utf8 <kit>/kitlib/bossy/bossy.py heartbeat install (re-registers with -Force)"},
-  {"place": "dashboard (<runtime> status page, kitbag_serve)", "refs": "texts rendered from code (bossy.ps1 status, adapters/os-timer.ps1 lines)", "how": "next supervise -AutoFix sweep re-renders it (supervise.publish dropped 2026-12-04, dec-keep-drop)"},
-  {"place": "Claude Code settings outside the kit (<kit>/settings.local.json, ~/.claude/settings.json)", "refs": "permission allows such as Bash(pwsh ...), PowerShell(& ...)", "how": "kitbag.py refs --dry-run --path <file>; drop pwsh / node allows, keep python ones"},
-  {"place": "live runs (<runtime>/runs/*/run.json args, launch records, resume briefs)", "refs": "commands with & '<x>.ps1'", "how": "switch only when nothing runs (launch -List empty); finished runs are history, not rewritten"},
-  {"place": "audit and log history (<kit>/.state/audit/*, decisions.jsonl, backups)", "refs": "~1.4 M lines", "how": "none: history; readers match \\w+\\.(ps1|py)"}
- ],
- "prose": [
-  {"file": "AGENTS.md", "find": "Bash / PowerShell only run programs", "suggest": "Bash only runs programs (PowerShell tool: same caps)"},
-  {"file": "AGENTS.md", "find": "a one-off job runs inline (Bash / PowerShell, `python -X utf8 -c`)", "suggest": "a one-off job runs inline (`python -X utf8 -c`)"},
-  {"file": "AGENTS.md", "find": "the guard's deny names both shells' form", "suggest": "the guard's deny names the form"},
-  {"file": "AGENTS.md", "find": "from Bash or PowerShell (Windows: the real python.exe, never the .bat shim; no .ps1 wrapper)", "suggest": "from any shell (Windows: the real python.exe, never the .bat shim)"},
-  {"file": "README.md", "find": "scripts: PowerShell 7, Python 3", "suggest": "scripts: Python 3 (also assets/badges.svg aria-label and text)"},
-  {"file": "README.md", "find": "Install git, PowerShell 7, Python 3.8+, Node 18+", "suggest": "Install git, Python 3.8+ (pytest, Playwright), Claude Code"},
-  {"file": "README.md", "find": "Run `.ps1` files with `pwsh -File` and `.py` files with `python -X utf8`.", "suggest": "Run them with `python -X utf8`."},
-  {"file": "SETUP.md", "find": "Install git, pwsh 7, Python 3.8+, Node 18+", "suggest": "Install git, Python 3.8+, Claude Code (layer 1)"},
-  {"file": "SETUP.md", "find": "L1.git, L1.pwsh, L1.python, L1.node", "suggest": "L1.git, L1.python (drop L1.pwsh / L1.node checks in setup_check)"},
-  {"file": "*.md", "find": "```powershell", "suggest": "```bash with `D=<kit>/kitlib/crafty/crafty.py` style variables and `python -X utf8 $D <verb>` (README, crafty SKILL + ship.md, envy SKILL, kit-admin)"},
-  {"file": "skills/kitty/references/kit-admin.md", "find": "**Hook**: `pwsh` exec form", "suggest": "**Hook**: `python -X utf8` exec form"},
-  {"file": "skills/kitty/references/kit-admin.md", "find": "pwsh 7: case-insensitive variables", "suggest": "drop the pwsh half of Script pitfalls; keep the Python and JS lines"},
-  {"file": "skills/kitty/references/kit-admin.md", "find": "Run from pwsh 7:", "suggest": "Script header block: a Python docstring (usage `python -X utf8 <kit>/skills/<skill>/<file> <verb>`, Sections, Exit codes)"},
-  {"file": "skills/kitty/references/kit-admin.md", "find": "tests in `tests/<area>.tests.ps1`", "suggest": "tests in `kitlib/tests/<area>/test_<name>.py` (fixtures: `kitlib/tests/conftest.py`)"},
-  {"file": "agents/steppy.md", "find": "Commands in the PowerShell tool (none: Bash `pwsh -NoProfile -Command '<command>'`)", "suggest": "Commands in the Bash tool"},
-  {"file": "agents/kitty.md", "find": "parse touched .ps1, `py_compile` .py, `node --check` .mjs / workflows", "suggest": "`py_compile` .py, `node --check` workflows"},
-  {"file": "workflows/{buildy,testy,tidy}.js + buildy/p2-args.js", "find": "PowerShell commands (& <script>.ps1) need pwsh 7: the PowerShell tool, else Bash: pwsh -NoProfile -Command \"<command>\".", "suggest": "Kit commands run in Bash (or the PowerShell tool) as written."},
-  {"file": "workflows/*.js", "find": "run exactly this in PowerShell / Run with the PowerShell tool / Run in PowerShell", "suggest": "run exactly this in Bash / Run as one call / Run (14 places; steppy and checky prompts)"},
-  {"file": ".githooks/pre-push", "find": "(pwsh 7 + python)", "suggest": "(python)"},
-  {"file": "LESSONS.md", "find": "pwsh / PowerShell syntax lessons (lines with pwsh -Command, @() counts, case-insensitive names, scripted replace pairs)", "suggest": "retire them (kitbag.py note retire <id> --why \"fixed in kit <sha>\") at the switch: the pitfall is gone with the .ps1 files"},
-  {"file": "kitlib/bossy/lint-vocab.json", "find": "sbLog (ARCH-SBLOG) and the Windows-call words for .ps1", "suggest": "drop ARCH-SBLOG; re-aim the call vocabulary at .py (kitbag ARCH-* rules)"},
-  {"file": "skills/bossy/kitbag*.py, kitlib/crafty/devtools.py", "find": "lint and flow code on .ps1 (SCRIPT-HEADER, SECTION-MAP, PS-VERSION, ARCH-*, flow verb parse, coverage pwsh)", "suggest": "design 6 area refs: re-aim on .py in the switch commit (code, not text)"}
  ]
 }
