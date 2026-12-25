@@ -141,7 +141,7 @@ def test_context_tip_rows_parse_on_the_page(kit_env):
 def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, monkeypatch):
     """Small fixed transcripts -> usage pass -> session history -> the Runs map: each day row's tokens, cost, calls, carried, context peak, time and
     hour cells equal a recount of the calls themselves, each call once and in the row its hour belongs to; the parts add up to the total."""
-    from bossy.lib import session_history, supervise_resources as sr, usage
+    from bossy.lib import session_history, supervise_resources as sr, usage, usage_context
     monkeypatch.setenv('KIT_TRANSCRIPTS', str(tmp_path / 'tx'))
     now = datetime.datetime.now().astimezone().replace(microsecond=0)
     h0 = now.replace(minute=0, second=0)
@@ -247,6 +247,8 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     assert 'devy-9 (devy): ACTIVE' in draw(hid)   # its session is not on the page: its row stays in the run
     chips = lambda page: [n for n, x in re.findall(r'<span class=gn0>([^<]*)</span>(.*?)</button>', page) if 'still reading' in x.lower()]
     assert u['unread']['hours'] == [] and not chips(draw()) and 'Still reading' not in draw() + draw(sec='trends')
+    signs = lambda: (len(re.findall(r'≥(?:&lt;)?\$', draw(sec='trends'))), draw(sec='trends').count('≥'))
+    full = signs()   # a model without a price has its own
     late = s1 / 'subagents' / 'agent-c1.jsonl'   # 70 KB more, not read when the pass ran out of time: its day is a lower bound on every panel
     with open(late, 'a', encoding='utf-8') as fh:
         fh.write(json.dumps({'type': 'user', 'pad': 'x' * 70000}) + '\n')
@@ -256,9 +258,27 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     behind = {'read': 0, 'size': 0, 'hours': set()}
     usage.add_unread(str(late), old, behind)
     assert behind['read'] == 0 and behind['hours'] == {at(50).strftime('%Y-%m-%d %H'), at(49).strftime('%Y-%m-%d %H')}
+    rec = usage.update_usage_file(str(late), None, [10 ** 9])
+    was = rec['cx'] = {'v': 1, 'off': 9}
+    left = [40]
+    assert usage.update_context_file(str(late), rec, left)['cx'] is was and left == [0]   # the context record too
+    hours = lambda f, r, fresh=False: (b := {'read': 0, 'size': 0, 'hours': set()}, usage.add_unread(str(f), r, b, fresh))[0]['hours']   # noqa: E731
+    small, key = tmp_path / 'agent-new.jsonl', lambda h: at(h).strftime('%Y-%m-%d %H')
+    small.write_text(json.dumps({'type': 'user', 'timestamp': at(60).isoformat()}, separators=(',', ':')) + '\n', encoding='utf-8')
+    size = small.stat().st_size
+    read = {'v': 4, 'off': size, 't0': at(60).isoformat(), 't1': at(3).isoformat(), 'cx': {'v': usage_context.CTX_V, 'off': size, 'hours': {key(4): []}}}
+    assert min(hours(small, {})) == key(60)   # small and never read: from its first line, not its file's birth
+    assert not hours(small, read) and min(hours(small, {**read, 'cx': {**read['cx'], 'off': 5}})) == key(4)   # only the context behind: from its last hour
+    with open(small, 'a', encoding='utf-8') as fh:
+        fh.write('x' * 70000)
+    assert not hours(small, read)   # a last line that was never finished
+    with open(small, 'a', encoding='utf-8') as fh:
+        fh.write('\n')
+    assert min(hours(small, read)) == key(3)
     whole, u = u, usage.get_usage(now=now, seconds=0)
     assert u['partial'] and u['unread']['hours'] == [at(49).strftime('%Y-%m-%d %H')] and chips(draw()) == [row_of(at(49))]
-    assert all('GB of transcripts read' in p and at(49).strftime('%a %d %b') in p for p in (draw(), draw(sec='trends'))) and '≥$' in draw(sec='trends')
+    assert all('GB of transcripts read' in p and at(49).strftime('%a %d %b') in p for p in (draw(), draw(sec='trends'))) and all(a > b for a, b in zip(signs(), full))
+    assert usage.usage_since(u, at(24))['unread']['hours'] == []   # a stats reset clears that day: nothing of it is waited for
     u = whole
     for x in u['agentSteps']:   # a record without its hours (read before they were kept): whole, on the day it ended
         x['hrs'] = None
@@ -278,7 +298,12 @@ def test_merged_mrs_count_past_the_first_page(kit_env, monkeypatch):
     monkeypatch.setattr(host, 'deploy_mr', lambda *a: False)
     for answer, n in ((lambda pg: every[100 * (pg - 1):100 * pg], 130), (lambda pg: every[:100], 100)):
         monkeypatch.setattr(host, 'invoke', lambda verb, a, answer=answer: answer(a['page']))
-        assert len(usage.usage_host_mrs(now - datetime.timedelta(days=6), now, None)['mrs']) == n
+        got = usage.usage_host_mrs(now - datetime.timedelta(days=6), now, None)
+        assert len(got['mrs']) == n
+    monkeypatch.setattr(host, 'invoke', lambda verb, a: every[:100] if a['page'] == 1 else None)   # page 2 not read: the last whole count stays
+    prev = {**got, 'at': (now - datetime.timedelta(days=1)).isoformat()}
+    monkeypatch.setattr(usage.leases, 'beat_minutes', lambda: 5)
+    assert usage.usage_host_mrs(now - datetime.timedelta(days=6), now, prev) is prev and usage.usage_host_mrs(now - datetime.timedelta(days=6), now, None) is None
 
 
 def test_a_model_without_a_price_is_never_zero_dollars(kit_env):
