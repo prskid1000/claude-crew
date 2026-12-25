@@ -278,7 +278,20 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     whole, u = u, usage.get_usage(now=now, seconds=0)
     assert u['partial'] and u['unread']['hours'] == [at(49).strftime('%Y-%m-%d %H')] and chips(draw()) == [row_of(at(49))]
     assert all('GB of transcripts read' in p and at(49).strftime('%a %d %b') in p for p in (draw(), draw(sec='trends'))) and all(a > b for a, b in zip(signs(), full))
+    assert re.search(r'Usage(?:\n|&#10;)output tokens ≥', draw(sec='trends'))
     assert usage.usage_since(u, at(24))['unread']['hours'] == []   # a stats reset clears that day: nothing of it is waited for
+    step = usage_context.update_context_file
+
+    def grown(path, rec, left):   # a live session writes on while the pass reads
+        rec = step(path, rec, left)
+        if path == str(late):
+            with open(late, 'a', encoding='utf-8') as fh:
+                fh.write(json.dumps({'type': 'user', 'pad': 'x' * grow}) + '\n')
+        return rec
+    monkeypatch.setattr(usage_context, 'update_context_file', grown)
+    for grow, seconds, marked in ((700, 60, False), (0, 0, True), (70000, 60, True)):   # grown a little since its read; the same lines when the pass has no time; grown a lot
+        assert bool(usage.get_usage(now=now, seconds=seconds)['unread']['hours']) == marked, (grow, seconds)
+    monkeypatch.setattr(usage_context, 'update_context_file', step)
     u = whole
     for x in u['agentSteps']:   # a record without its hours (read before they were kept): whole, on the day it ended
         x['hrs'] = None

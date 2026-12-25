@@ -650,7 +650,7 @@ def add_unread(f, rec, behind, fresh=False):
     done = min(off, c_off)
     rest = st.st_size - done
     behind['read'] += done
-    if rest <= (65536 if fresh else 0) or done and rest <= 2 ** 20 and b'\n' not in _read_chunk(f, done, rest):   # an unfinished last line: nothing to count yet
+    if rest <= (65536 if fresh else 0) or rest <= (2 ** 28 if fresh else 2 ** 20 if done else 0) and b'\n' not in _read_chunk(f, done, rest):   # an unfinished last line: nothing to count yet
         return
     end = datetime.datetime.fromtimestamp(st.st_mtime).astimezone()
     born = datetime.datetime.fromtimestamp(getattr(st, 'st_birthtime', None) or st.st_ctime).astimezone()

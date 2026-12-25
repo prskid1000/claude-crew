@@ -300,7 +300,7 @@ def format_usage_html(u, h, runs_only=False):
         dr['d'] = ud
     outs = [sum(_f(p['v']) for p in sp['p4'] if p['k'] == 'out') if sp['ok'] else None for sp in (split_parts(d, 'tokens') for d in dy)]
     u_out = sum(_f(v) for v in outs)
-    u_ex = ' · '.join(x for x in (f'output tokens {tk(u_out)} in 7 d, all kinds {tk(ssum('tok'))}' if u_out else '', f"top: {top['k']} {_num(pc(top['sum'], r_all))}%" if top and r_all else '') if x)
+    u_ex = ' · '.join(x for x in (f'output tokens {least(tk(u_out), low)} in 7 d, all kinds {least(tk(ssum('tok')), low)}' if u_out else '', f"top: {top['k']} {_num(pc(top['sum'], r_all))}%" if top and r_all else '') if x)
     u_rows = [{'hd': 'Usage', 'g': 'usage', 'ex': e(u_ex), 'pick': [{'l': 'output tokens', 'd': ud, 'v': outs, 'fmt': tk, 'tx': [least(tk(v), d['day'] in low) if v else '' for v, d in zip(outs, dy)], 't': least(tk(u_out), low)},
                                                                     {'l': 'cost of all tokens', 'd': ud, 'v': u_rows[0]['v'], 'fmt': usd0, 'tx': c_tx, 't': c_7}]}] + u_rows
     n_running = len([r for r in runs if r.get('status') == 'running']) + len([r for r in b_runs if r.get('live')])
