@@ -83,7 +83,8 @@ def test_step_outcome_probes_waits_and_passed_retries_are_no_failure():
     assert no('REFUSED debate start: run r-1 had its debate (debate-still-4); 1 per run unless the owner asks', 'debate-start') == 'pass' and no('REFUSED debate start: no such run', 'debate-start') == 'fail'
     assert no('Q1: answered by the owner in dec-a.\nQ3 (logins): OPEN, owner only; asked as dec-login-ask (pending).\nFindings are in the brief.', 'spike') == 'wait'   # 12-25 replay
     assert no('Q1 (reports) is open: the owner has to save the file.\nThis blocks R5.', 'spike') == 'wait'
-    for out in ('Q1: not answered: Read denied on the brief path.\nQ2: OPEN, the owner decides', 'ERROR: could not open the brief: the file owner denied access'):
+    for out in ('Q1: not answered: Read denied on the brief path.\nQ2: OPEN, the owner decides', 'ERROR: could not open the brief: the file owner denied access',
+                'REFUSED: guard\nQ2: OPEN, owner only', 'Q1: unanswered, the tool timed out.\nQ2: OPEN, owner only', 'Q1: OPEN, needs more code reading\nQ2: OPEN, owner only'):
         assert no(out, 'spike') == 'fail', out
     rs = [{'label': 'close:T1', 'result': 'fail', 'err': 'T1 not published'}, {'label': 'close-retry:T1', 'result': 'pass'},
           {'label': 'close:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close-retry:T2', 'result': 'fail', 'err': 'e'}, {'label': 'close:T3', 'result': 'pass'},

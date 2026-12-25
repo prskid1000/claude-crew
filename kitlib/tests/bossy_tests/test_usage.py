@@ -102,6 +102,8 @@ def test_shell_output_is_classed_by_its_reader_and_split_by_kind(kit_env):
              'export G=1; glab api projects/1/merge_requests': 'glab / gh', 'curl -s http://localhost:8080/health': 'web', 'mkdir -p out': 'other shell', 'git commit -m "fix; cat a.py"': 'git'}
     for c, k in kinds.items():
         assert cat(c) == (uc.OT, f'shell: {k}'), c
+    for c in ('mkdir o; cat a.py 1> f', 'mkdir o; cat a.py &> f', 'mkdir o; cat a.py >| f'):
+        assert cat(c) != (uc.CD, 'shell reads'), c
     src, log = ''.join(f'{i}\t    return total\n' for i in range(185, 215)), ''.join(f'12:00:{i:02d} started\n' for i in range(30))
     ranges = 'cd w; python -X utf8 src.py java service/A.java:185-215'   # a helper that prints source is a code read, another output stays
     assert [uc.context_chain_items(*uc.context_cmd_cat(ranges), '', t)[0][:2] for t in (src, log)] == [(uc.CD, 'shell reads'), (uc.OT, 'shell: own script')]

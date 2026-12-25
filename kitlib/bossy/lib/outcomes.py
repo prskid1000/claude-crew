@@ -9,7 +9,7 @@ planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcom
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-438 outcomes · L441-745 summary · L748-783 retro due · L786-816 collisions · L819-911 decisions ·
   L914-1086 run end · L1089-1645 decision loops · L1648-1753 params · L1756-1846 ci tasks · L1849-1913 planned · L1916-1961 qa ·
-  L1964-2074 step results · L2077-2103 moved
+  L1964-2075 step results · L2078-2104 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1983,7 +1983,8 @@ STEP_NOT_FAILED = (('wait', None, r'(?m)^\s*(PENDING \S+|DECISION \S+ pending\b|
 
 # refusals and owner waits that carry their own words: no failed step (owner 2026-12-25), whatever STEP_FAIL_LINE says
 STEP_EXPECTED = (('pass', 'debate-start', r'\A\s*REFUSED debate start: run \S+ had its debate'),   # one debate per run: the workflow asks A/B
-                 ('wait', 'spike', r'(?is)\A(?!.*(?:\bnot answered\b|(?-i:\b(?:FAILED|ERROR|Traceback)\b)|\b(?:read|access)\s+denied\b|\bdenied\s+access\b|\bcrashed\b))'
+                 ('wait', 'spike', r'(?is)\A(?!.*(?:\bcould not\b|\bunanswered\b|\btimed out\b|(?m:^\s*error\b)|(?-i:\b(?:REFUSED|MISMATCH|MISSING)\b)|'
+                             r'(?m:^\s*(?:Q\s*)?\d+\b(?![^\n]*(?:\banswered\b|\bowner\b|\bdec-))[^\n]*$)|\bnot answered\b|(?-i:\b(?:FAILED|ERROR|Traceback)\b)|\b(?:read|access)\s+denied\b|\bdenied\s+access\b|\bcrashed\b))'
                              r'.*?(?:(?:\b(?:is|still)\s+|:\s*)open\b[^\n]*\b(?:owner|dec-[\w-]+)|\bowner\b[^\n]*\bdec-[\w-]+[^\n]{0,20}\bpending\b)'))
 
 

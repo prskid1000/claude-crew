@@ -208,6 +208,8 @@ def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy ru
     assert by['close-retry:F1']['agentType'] == 'checky' and 'FIX:' in by['close-retry:F1']['prompt'] and 'C9 no row' in by['close-retry:F1']['prompt']
     assert 'what the refusal names' in by['close-retry:F1']['prompt'] and 'however long' in by['close:F1']['prompt']   # a refused patch is fixed; a step never gives up its command
     assert 'whatever request was relayed before them' in by['record-args']['prompt']
+    sent = [re.findall(r'-ExpectOpen (\d+)', by[k]['prompt']) for k in ('close:F1', 'close-retry:F1')]
+    assert all(len(x) == 2 and len(set(x)) == 1 for x in sent), sent   # the check and the publish carry the open-row count
     bare = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, {**replies, 'record-args': recorded({'results': None}, '{}')})
     assert 'CONFIG has no results' in bare.get('error', '') and not any(c['label'].startswith('test:') for c in bare['calls']), bare   # no enum, no testers
 

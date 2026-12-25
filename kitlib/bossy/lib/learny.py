@@ -81,7 +81,7 @@ def rank_weight(n, agents=1, runs=1):
 
 
 # failure causes fixed in the kit (owner 2026-12-25): (step type, the step's error, fixed at (UTC), by). A fix of a failed step adds its row.
-STEP_FIXES = ((r'close', r'patch.{0,30}refus|refus.{0,30}patch|unknown row key|truncated copy|another finalize of|did not finish|[Pp]atch applied', '2026-12-25T14:00', 'kitty-failsteps 25 Dec'),
+STEP_FIXES = ((r'close', r'\bpatch\b.{0,30}refus|refus.{0,30}\bpatch\b|unknown row key|truncated copy|another finalize of|did not finish|[Pp]atch applied', '2026-12-25T14:00', 'kitty-failsteps 25 Dec'),
               (r'track', r'needs a real -Task|did not finish|No result yet|in the background', '2026-12-25T14:00', 'kitty-failsteps 25 Dec'),
               (r'', r"can't open file .*kitlib", '2026-12-25T14:00', 'kitty-failsteps 25 Dec'),
               (r'record-args', r'^(MISMATCH|MISSING)', '2026-12-21T06:00', 'cb5879eb7 21 Dec'),
