@@ -533,7 +533,7 @@ def change_areas(kit, data, texts, path, mb, r=None, stable=None, cover=True):
     whole = sorted(set(graph) | named)
     if cover and not is_doc(path):   # tests.policy kit (crafty testing.md Test policy): the checks that ran the changed functions + guards
         try:
-            cov = cover_pick(kit, data, texts, path, mb, cap, whole)
+            cov = cover_pick(kit, data, texts, path, mb, cap, whole, r, stable)
         except (OSError, ImportError, AttributeError, KeyError, ValueError, IndexError, TypeError):   # a broken map never narrows a pick
             cov = None
         if cov and not (load_map('kit', kit) or {}).get('late', set()) & set(area_texts(texts)):   # a removed area is never run again
@@ -654,7 +654,7 @@ def guard_areas(kit):
         _GUARD[key] = {a for a, why in keep_reasons(kit).items() if why != 'names no code file'}
     return _GUARD[key]
 
-def cover_pick(kit, data, texts, path, mb, cap, whole=()):
+def cover_pick(kit, data, texts, path, mb, cap, whole=(), r=None, stable=None):
     """Coverage selection for one code file: (areas, why) when every changed unit has covering checks: those areas + the guard
     areas naming the file + the name / graph areas (whole) the map never ran (a partial map); else None (the name / graph pick)."""
     m = load_map('kit', kit)
@@ -670,7 +670,7 @@ def cover_pick(kit, data, texts, path, mb, cap, whole=()):
         return None
     g = sorted((named | set(whole)) & guard_areas(kit))   # guards never drop out: a guard the graph reaches stays (child process runs are not traced)
     if len(hit) > cap:   # a hub: the name / graph pick, filled up to the cap with areas that ran it: those naming the file, guards, then the smallest
-        got, why = change_areas(kit, data, texts, path, mb, cover=False)
+        got, why = change_areas(kit, data, texts, path, mb, r, stable, cover=False)
         at = area_texts(texts)
         add = sorted(set(hit) - set(got), key=lambda a: (a not in named, a not in g, len(at.get(a, '')), a))[:max(0, cap - len(got))]
         return sorted({*got, *add}), why + ([f"{path}: coverage: {len(hit)} areas ran its changed parts, added {','.join(sorted(add))}"] if add else [])

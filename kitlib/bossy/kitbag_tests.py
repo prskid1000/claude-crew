@@ -15,9 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25-127 store · L129-345 stability · L347-437 record · L439-602 audit · L604-850 policy ·
-  L852-897 lint TEST-REAL (owner 2026-12-04) · L899-917 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L919-1049 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25-127 store · L129-345 stability · L347-437 record · L439-603 audit · L605-851 policy ·
+  L853-898 lint TEST-REAL (owner 2026-12-04) · L900-918 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L920-1050 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, bisect, contextlib, datetime, hashlib, itertools, json, os, re, statistics, sys
 import os.path as osp
@@ -553,7 +553,8 @@ def audit(kit, flags):
                  'loggedSeconds': round(statistics.fmean([cost(v) for v in real]), 1) if real else 0,
                  'loggedWall': round(statistics.fmean([wall(v) for v in real]), 1) if real else 0})
     with contextlib.suppress(OSError), open(osp.join(kit, 'kitlib', 'tests', 'kit_tests.py'), encoding='utf-8-sig') as fh:   # the essential set: every area not in EXTENDED
-        ess = sorted(a for a in texts if a not in extended_areas(fh.read()))
+        ext = extended_areas(fh.read())
+        ess = sorted(a for a in texts if a not in ext)
         pick.update({'essAreas': len(ess), 'essSeconds': round(cost(ess)), 'essAfterAreas': len([a for a in ess if a not in tier]),
                      'essAfterSeconds': round(cost([a for a in ess if a not in tier]))})
     flaky = [f for f in st['fix'] if f['kind'] == 'flaky']
