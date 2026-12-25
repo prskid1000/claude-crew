@@ -1,7 +1,7 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
 (moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
-Sections: L18-1942 cards · L1945-2206 page assets
+Sections: L18-1947 cards · L1950-2211 page assets
 """
 import html, json, os, re, sys
 import os.path as osp
@@ -1430,7 +1430,9 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                             act=act, sp=sp, tok=sp.get('tok'), cost=sp.get('cost'), wall=sp['wall'], oc=' '.join(_uniq([ps(s.get('result')) for s in ss if ps(s.get('result'))]))))
         return out or [it]   # the run's own id first: its agents' transcripts and shells join it
     tx_key = lambda p: ps(p).lower().replace('\\', '/')
-    own_tf = {tx_key(a.get('tf')).rsplit('/', 1)[-1] for a in hx_ag if not a.get('wf') and any(k in ax_keys for h in (a.get('hours'), a.get('hourTok')) for k in h or {})}   # Agent-tool agents with a row of their own
+    ss_all = [s for s in hx.get('sessions') or [] if s and not s.get('hidden') and s.get('kind', 'interactive') in ('coordinator', 'interactive', 'heartbeat')]
+    ss_ids, own_sb = {ps(s.get('id')) for s in ss_all}, {}
+    own_tf = {tx_key(a.get('tf')).rsplit('/', 1)[-1] for a in hx_ag if not a.get('wf') and ps(a.get('parent')) in ss_ids and any(k in ax_keys for h in (a.get('hours'), a.get('hourTok')) for k in h or {})}   # Agent-tool agents with a row of their own
     for r in [x for x in runs or [] if x]:
         r_names = _uniq([n for n in [ps(r.get('run'))] + [wf_run.get(ps(i)) for i in lst(r.get('ids')) + [r.get('id')]] if n])
         r_ag = [a for n in r_names for a in by_run.get(n, [])]
@@ -1452,6 +1454,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             for a in on_ag(r_ag):
                 as_ = ag_sub(a)
                 if tx_key(as_['tf']).rsplit('/', 1)[-1] in own_tf:   # it only names this run on the board
+                    own_sb[tx_key(as_['tf']).rsplit('/', 1)[-1]] = as_
                     continue
                 hit = next((x for x in subs if ps(x['n']).lower() == ps(as_['n']).lower()), None)
                 if hit:
@@ -1582,7 +1585,6 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             it['subs'].append(sb)
         sb.setdefault('sh', []).append(a.get('shells') or {})
     lv_by = {ps(s.get('session')): s for s in sessions or [] if s and s.get('session')}
-    ss_all = [s for s in hx.get('sessions') or [] if s and not s.get('hidden') and s.get('kind', 'interactive') in ('coordinator', 'interactive', 'heartbeat')]
     part_of = {}
     for s in ss_all:   # the launch transcript a resume replaced within minutes of the live process start: the same session, one row
         f0, l0 = t_of(s.get('first')), t_of(s.get('last'))
@@ -1629,6 +1631,9 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             subs.append({'tf': ps(a.get('tf')), 'n': nm, 'lb': ps(a.get('desc')) or nm, 'sub': nm, 'ar': '', 'st': '' if a.get('done') else 'running', 'live': not a.get('done'),
                          'since': None, 'spans': hour_spans(am), 'tip': f"{nm} · {ps(a.get('desc'))} · no run on the board\ntranscript {ps(a.get('tf'))}", 'tok': ar['tok'], 'sp': ar,
                          'sh': [a.get('shells') or {}]})
+            b = own_sb.get(tx_key(a.get('tf')).rsplit('/', 1)[-1])
+            if b:   # its board row: state, name for its live shells
+                subs[-1].update(bn=ps(b['n']).lower(), st=b['st'], live=True, tip=f"{subs[-1]['tip']}\n{b['tip']}")
         act = hour_spans(mins, at if lv else None)
         sh = [p.get('shells') or {} for p in parts]
         if act or lv or subs or any(k in ax_keys for sh_x in sh for k in sh_x):   # shell calls of older days only: their day rows (an empty row on the axis start)
@@ -1685,8 +1690,8 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
     for c in [x for x in shells or [] if x]:   # a live shell: a chip on its command's row, under its agent or its session's own turns
         ow = ps(c.get('owner')).lower()
         it = nm_item.get(ow)
-        tg = None
-        if it is not None:
+        tg = next((sb for y in items for sb in y['subs'] if ow and sb.get('bn') == ow), None)
+        if it is not None and tg is None:
             tg = next((sb for sb in it['subs'] if ow and (ps(sb.get('n')).lower() == ow or ow.endswith('-' + ps(sb.get('n')).lower()))), None)
             tg = tg or (it if it.get('grp') == 'sessions' else next((sb for sb in it['subs'] if sb.get('live')), None))
         tg = tg or me_it

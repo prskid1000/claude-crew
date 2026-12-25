@@ -191,8 +191,10 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     got, rows, walls, cell = {}, [], [], usage.split_cell
     day = lambda tip: tip.split('\n')[0]
     monkeypatch.setattr(usage, 'split_cell', lambda o, kind, tip, *a, **k: ((got.setdefault(day(tip), o), rows.append((day(tip), o))) if kind == 'tc' else walls.append((o or {}).get('wall')), cell(o, kind, tip, *a, **k))[1])
-    draw = lambda: sr.format_supervise_html({'at': now.isoformat(), 'next': '', 'flags': [], 'agents': board, 'sessions': [], 'shells': [], 'boardLive': [], 'stats': {'usage': u},
-                                     'sessionHistory': session_history.history(now, dirs=[str(tmp_path / 'tx')], cache_file=str(tmp_path / 'hist.json'))}, parts=True, only=('runs',))['secs']['runs']   # noqa: E731
+    hist = lambda: session_history.history(now, dirs=[str(tmp_path / 'tx')], cache_file=str(tmp_path / 'hist.json'))
+    shells = []
+    draw = lambda hx=None: sr.format_supervise_html({'at': now.isoformat(), 'next': '', 'flags': [], 'agents': board, 'sessions': [], 'shells': shells, 'boardLive': [], 'stats': {'usage': u},
+                                     'sessionHistory': hx or hist()}, parts=True, only=('runs',))['secs']['runs']   # noqa: E731
     row_of = lambda t: '24 h' if t >= h0 - datetime.timedelta(hours=23) else t.strftime('%a %d %b')   # the recount: the last 24 clock hours are one row, an older hour belongs to its calendar day
     days = {}
     for c in calls:
@@ -204,6 +206,7 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
         if live:   # the Agent-tool agent under the run's name still works: one row, not a second one in the run
             board[0].update(state='ACTIVE', ended=None)
             board.append(bd('devy-6', u['runs'][0]['run'], 'ACTIVE', 'agent-k1.jsonl', 50, 1))   # its last call: the hour before the last 24; its row stays in the run
+            shells.append({'pid': 4242, 'owner': 'devy-9', 'cmd': 'python long.py', 'state': 'running', 'age': 5})
         got.clear()
         rows.clear()
         walls.clear()
@@ -235,8 +238,12 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
         assert mins['devy-1 · r2'] <= 60 and mins['devy-1 · r3'] <= 120, mins   # each board row: its own hours, not the transcript's
         assert sorted(o['wall'] for n, o in rows if o and n == 'wf_1' and o.get('wall') is not None)[:1] == [2], rows   # the run's older day: its 2 min there
         assert max(o['wall'] for n, o in rows if o and n == 'Workflows') <= 24 * 60
-        assert not [n for n, o in rows if o and not o['tok'] and 'no price' in usage.split_tip(o)]   # tool time only: no tokens, no cost
+        assert not [n for n, o in rows if o and n.startswith('devy-7') and not o['tok'] and 'no price' in usage.split_tip(o)]   # tool time only: no tokens, no cost
         assert not re.search(r"aria-label='Own turns,(?:(?!aria-label=).)*>No usage record<", page, re.S)   # a day of agents only draws no own turns
+    assert re.findall(r'transcript [^\']*agent-(\w+)\.jsonl', page[:page.index('PID 4242')])[-1] == 'e1' and 'devy-9 (devy): ACTIVE' in page   # its live shell and board state: on its own row
+    hid = hist()
+    hid['sessions'] = [{**s, 'hidden': True} for s in hid['sessions']]
+    assert 'devy-9 (devy): ACTIVE' in draw(hid)   # its session is not on the page: its row stays in the run
     for x in u['agentSteps']:   # a record without its hours (read before they were kept): whole, on the day it ended
         x['hrs'] = None
     assert 'Runs view failed' not in draw()
