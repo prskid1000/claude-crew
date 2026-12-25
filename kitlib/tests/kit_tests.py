@@ -408,17 +408,23 @@ def write_receipt(logs, tree, clean, branch, state, keep=500, reused=(), sha='',
     rec = json.dumps({'at': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'tree': tree, 'clean': clean, 'branch': branch, 'areas': state, **({'smokes': smokes} if smokes else {}),
                       **({'untracked': new} if new else {}), **({'reused': sorted(reused)} if reused else {}), **({'sha': sha} if clean and sha else {}), **({'pending': list(pending)} if pending else {}), **({} if wait is None else {'waitMin': wait})}, separators=(',', ':'))
     from _kit import jsonio, locks
-    with locks.locked(f, stale=10):   # two runs that end together: neither rewrite drops the other's row
+
+    def put(cut):
         text = ''
         with contextlib.suppress(OSError):
             with open(f, encoding='utf-8') as fh:
                 text = fh.read()
         old = text.splitlines()
-        if len(old) < keep + max(1, keep // 10):
-            with open(f, 'a', encoding='utf-8', newline='\n') as fh:
-                fh.write(('\n' if text and not text.endswith('\n') else '') + rec + '\n')   # a torn last line stays its own line
+        if cut and len(old) >= keep + max(1, keep // 10):
+            jsonio.write_atomic(f, '\n'.join((old + [rec])[-keep:]) + '\n')
             return
-        jsonio.write_atomic(f, '\n'.join((old + [rec])[-keep:]) + '\n')
+        with open(f, 'a', encoding='utf-8', newline='\n') as fh:
+            fh.write(('\n' if text and not text.endswith('\n') else '') + rec + '\n')   # a torn last line stays its own line
+    try:
+        with locks.locked(f, stale=10):   # two runs that end together: neither cut drops the other's row
+            put(True)
+    except OSError:   # TimeoutError too: a lost fail row would leave an older pass standing
+        put(False)
 
 
 def record_history(kit, tree, kind, rows):

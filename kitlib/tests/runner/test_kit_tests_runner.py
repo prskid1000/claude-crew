@@ -1,7 +1,7 @@
 """runner: kitlib/tests/kit_tests.py (the port of kitlib/tests/kit_tests.py): area names, rule-full-near refusal, junit tables, the failed-area log
 (<runtime>/logs/kit-tests-fail, newest 20), receipts, and one end-to-end run on a throw-away kit.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-tests-runner. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import importlib.util, json, os, re, shutil, subprocess, sys, threading, time
+import contextlib, importlib.util, json, os, re, shutil, subprocess, sys, time
 import os.path as osp
 from pathlib import Path
 
@@ -274,12 +274,24 @@ def test_receipt_appends_then_keeps_the_newest_rows(kt, tmp_path, monkeypatch): 
     for tree, state, new, passed in (('t14', 'pass', (), []), ('t14', 'pass', ['skills/x.py'], []), ('t15', 'pass', None, ['a']), ('t15', 'fail', (), []), ('t15', 'pass', (), [])):   # a file git did not track voids a pass, never a fail
         kt.write_receipt(str(tmp_path), tree, new is None, 'main', {'a': state}, new=new or ())
         assert last().get('untracked') == (None if new is None else sorted({*new, 'skills/y.py'})) and kt.same_tree_passes(tree, ['a'], str(tmp_path)) == passed, (tree, state, new)
-    from _kit import jsonio
-    write, two = jsonio.write_atomic, threading.Thread(target=lambda: kt.write_receipt(str(tmp_path), 'late', True, 'main', {'a': 'pass'}))
-    monkeypatch.setattr(jsonio, 'write_atomic', lambda f, text: (two.start(), time.sleep(0.3), write(f, text)))   # another run ends while this one cuts the file
+    from _kit import jsonio, locks
+    write, lock, seen = jsonio.write_atomic, locks.locked, []
+
+    @contextlib.contextmanager
+    def locked(f, **k):
+        with lock(f, **k):
+            yield seen.append('in')
+        seen.append('out')
+    monkeypatch.setattr(locks, 'locked', locked)
+    monkeypatch.setattr(jsonio, 'write_atomic', lambda f, text: (seen.append('cut'), write(f, text)))
     kt.write_receipt(str(tmp_path), 'cut', True, 'main', {'a': 'pass'}, keep=3)
-    two.join(20)
-    assert rows()[-2:] == ['cut', 'late']
+    assert seen == ['in', 'cut', 'out'] and len(rows()) == 3 and rows()[-1] == 'cut'   # another run's row is never lost to the cut
+
+    def busy(*a, **k):
+        raise TimeoutError
+    monkeypatch.setattr(locks, 'locked', busy)
+    kt.write_receipt(str(tmp_path), 'late', True, 'main', {'a': 'fail'}, keep=3)
+    assert rows()[-2:] == ['cut', 'late'] and seen == ['in', 'cut', 'out']   # no lock: the row is added, nothing is cut
     monkeypatch.undo()
     assert kt.new_files(str(tmp_path / 'no-such-repo')) == ['?']   # git failed: unknown, never none
 
@@ -489,6 +501,10 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         m.setattr(fixloop, 'note', lambda *a, **k: slow.append(k['slow']))
         kt.run(['--area', 'sb', '--slow'], out=seen.append)
         assert slow == [True]   # the red list hears of --slow: a slow test that passed leaves it
+        m.setattr(fixloop, 'slow_in', lambda files: [f'{f}::t_slow' for f in files])
+        for more, told in (([], True), (['--slow'], False)):
+            kt.run(['--area', 'sb', *more], out=(lines := []).append)
+            assert ('1 slow test(s) not run (--slow): test_sb.py::t_slow' in lines) == told, lines
     for n, why, want in (('sb', 'gh is not logged in', {'sb': 'fail'}), ('sb', 'never here: no cv2', {'sb': 'pass'}), ('sm', 'gh is not logged in', {'sa': 'fail'})):
         skip.clear()
         skip[n] = why
