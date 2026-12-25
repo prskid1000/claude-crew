@@ -375,6 +375,8 @@
   "writes.hardGBPerHour": "config tier=behaviour fixed=safety default=2 unit=GB",
   "writes.freeDropWarnGB": "config tier=behaviour fixed=target default=10 unit=GB",
   "supervise.osTimerTickMinutes": "config tier=behaviour fixed=target default=5 unit=min",
+  "supervise.wakeQuietSec": "config tier=behaviour fixed=target default=45 unit=s",
+  "supervise.wakeMaxSec": "config tier=behaviour fixed=target default=120 unit=s",
   "supervise.ownerRecheckHours": "config tier=behaviour fixed=target default=4 unit=h",
   "runtimeProbe.isUpSec": "quantile tier=timing src=elapsed default=20 unit=s",
   "runtimeProbe.ownerWaitMinutes": "quantile tier=timing src=elapsed default=15 unit=min",

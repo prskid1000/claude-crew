@@ -3,20 +3,23 @@ Usage: bossy.py wake wait [-MaxMinutes 55] [-Agent coordinator] [-GraceSec 90] [
        bossy.py stop-wait [-Event stop|subagent]   (hook JSON on stdin)
 wake wait prints one line per new wake row (kitlib/_kit/wake.py: a wait verb ended, a board msg, a decide ask or answer): 'WAKE <agent> <source>
 rc=<n> <text>: <relay>'; a board msg to the reader carries its text and is marked seen (board inbox skips it). Skipped: a row whose agent's transcript moved after it (the native notice woke it), a left agent, a workflow agent.
-A relay is due -GraceSec after its row, the reader's own row at once. A `progress` message, or a `note` or `report` to the coordinator, ends no wait: it prints with the next one's end.
--Loop (the coordinator's Monitor, timeout_ms 1800000): goes on after each event, prints nothing without one and ends itself before the Monitor would.
+A relay is due -GraceSec after its row, the reader's own row at once. A `progress` message, or a `note` or `report` to the coordinator, ends no wait: it prints with the next one's end;
+so does an agent's message about its own open decision (the decide-ask rings) and a `landed` of an agent that leaves within -GraceSec (its final report rings).
+Never rings: a message read in the inbox, a decision answered or read by this session's `decide show`, also after a re-arm.
+-Loop (the coordinator's Monitor, timeout_ms 1800000): goes on after each event, prints nothing without one and ends itself before the Monitor would. A burst is one
+print: supervise.wakeQuietSec after its last event, supervise.wakeMaxSec after its first at most; a red or rollback message prints it at once.
 Only the coordinator's wait relays other agents' rows; an agent's wait (-Agent <you>) returns its own.
 stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` runs (shell or Monitor); H2 a
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 4 no event within -MaxMinutes (rerun; -Loop: 0).
 
-Sections: L22-139 wait · L142-200 stop-wait"""
-import contextlib, glob, json, os, re, sys, time
+Sections: L25-213 wait · L216-274 stop-wait"""
+import contextlib, functools, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, jsonio, wake as wk
-from bossy.lib import board
+from _kit import cli, jsonio, paths, wake as wk
+from bossy.lib import board, util
 
 
 # ---- wait: the coordinator's relay of wake rows
@@ -39,14 +42,14 @@ def _read(f, off):
     return rows, off + cut
 
 
-def _unread(me):
-    """Keys of me's board messages neither read in the inbox nor shown yet."""
+def _read_keys(me):
+    """Keys of me's board messages read in the inbox or shown already. A file that cannot be read now names none: its rows ring, none is lost."""
     from _kit.leases import msg_key
     from bossy.lib.supervise_report import inbox_file
     f, shown = inbox_file(me), set()
     with contextlib.suppress(OSError), open(osp.splitext(f)[0] + '.pushed', encoding='utf-8') as fh:   # board inbox or join may drop it any time
         shown = set(fh.read().splitlines())
-    return {msg_key(m) for m in jsonio.read_jsonl(f) if not m.get('read')} - shown
+    return shown | {msg_key(m) for m in jsonio.read_jsonl(f) if m.get('read')}
 
 
 def _whole(r):
@@ -85,58 +88,129 @@ def _line(r, me, live):
 
 
 LOOP_MIN = 29   # a Monitor lives 30 min at most: a loop it had to kill could live on unseen and take the next one's rows
+MSG = re.compile(r'from (.+?)(?: \[(\w+)\])?: ')
+DEC = re.compile(r'\b(?:dec|envfix)-[\w-]*\w')
+
+
+class _Look:
+    """What one look at the due rows reads, each at most once: the inbox, the board, the decisions."""
+    def __init__(self, me, shown):
+        self.me, self.shown, self.decs = me, shown, {}   # shown: decisions this session read (decide-seen rows, ctx_hook)
+
+    @functools.cached_property
+    def read(self):
+        return _read_keys(self.me)
+
+    @functools.cached_property
+    def live(self):
+        return board.rows()
+
+    def dec(self, i):
+        if i not in self.decs:
+            self.decs[i] = jsonio.read_state(osp.join(paths.kit_path('decisions'), f'{i}.json')) or {}
+        return self.decs[i]
+
+    def own(self, r, grace_sec):
+        """The reader's own row: 'ring' | 'seen' (read, or answered) | 'quiet' (another ring brings its news: shown with the next one) | 'hold' (not known yet)."""
+        text, src = str(r.get('text') or ''), r.get('source')
+        if src == 'decide-ask':
+            i = text.split(' ', 1)[0]
+            return 'seen' if i in self.shown or self.dec(i).get('status') not in (None, 'pending') else 'ring'
+        if src != 'board-msg':
+            return 'ring'
+        if r.get('key') in self.read:
+            return 'seen'
+        m = MSG.match(text)
+        if self.me != 'coordinator' or not m:
+            return 'ring'
+        frm, kind = m.groups()
+        if kind == 'landed':   # an agent of this session that ends now: its final report's notice says it
+            sid = os.environ.get('CLAUDE_CODE_SESSION_ID')
+            mine = [e for e in self.live if sid and e.get('agent') == frm and e.get('callerSession') == sid]
+            if mine and max(mine, key=lambda e: str(e.get('joined') or '')).get('status') == 'left':
+                return 'quiet'
+            return 'hold' if mine and time.time() - float(r.get('ts') or 0) < grace_sec else 'ring'
+        if kind in ('question', 'blocked', 'handoff'):   # about its own open ask: the decision rings
+            asked = [str(o.get('agent') or '') for o in map(self.dec, DEC.findall(text)) if o.get('status') == 'pending']
+            if any(a and (a == frm or a.startswith(f'{frm}-') or frm.startswith(f'{a}-')) for a in asked):
+                return 'quiet'
+        return 'ring'
+
+
+def _urgent(r):
+    """A red or rollback message (a crash, a stopped run or train, a deploy fault): no batch waits."""
+    m = MSG.match(str(r.get('text') or '')) if r.get('source') == 'board-msg' else None
+    return bool(m) and m.group(2) in ('red', 'rollback')
 
 
 def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='coordinator', grace_sec: float = 90, loop=False):
-    """bossy.py wake wait: the first new wake rows, one WAKE line each; loop: every new row until the time is up."""
+    """bossy.py wake wait: the first new wake rows, one WAKE line each; loop: every new row until the time is up, a burst as one print."""
     if not loop:
         return _round(max_minutes, agent, grace_sec)
     end = time.monotonic() + min(max_minutes, LOOP_MIN) * 60
     while True:
-        _round(max(0, end - time.monotonic()) / 60, agent, grace_sec, quiet=True)
+        _round(max(0, end - time.monotonic()) / 60, agent, grace_sec, loop=True)
         if time.monotonic() >= end:
             return 0
 
 
-def _round(max_minutes, agent, grace_sec, quiet=False):
-    """One wait: until the first new rows or the end of max_minutes -> 0 / 4. quiet: no line when nothing came."""
+def _round(max_minutes, agent, grace_sec, loop=False):
+    """One wait: until the first new rows (loop: until their burst is over) or the end of max_minutes -> 0 / 4. loop: no line when nothing came."""
     from _kit.os_ import wait_change
     d, me = wk.wake_dir(), agent or 'coordinator'
+    calm, most = (util.param('supervise.wakeQuietSec'), util.param('supervise.wakeMaxSec')) if loop else (0, 0)
     cf = osp.join(d, f'.seen-{me}.json')
     seen = jsonio.read_json(cf)
     files = lambda: sorted(glob.glob(osp.join(d, '*.jsonl')))
     if not isinstance(seen, dict):   # the first wait: history is not replayed
         seen = {'offsets': {osp.basename(f): osp.getsize(f) for f in files()}, 'pending': []}
         jsonio.write_atomic(cf, jsonio.compact(seen))   # kept even when this wait is killed: later rows are not skipped
-    offs, pending, out, rung = seen.get('offsets') or {}, list(seen.get('pending') or []), [], []
+    offs, pending = seen.get('offsets') or {}, list(seen.get('pending') or [])
+    due, came, shown, sid = [], {}, set(), os.environ.get('CLAUDE_CODE_SESSION_ID', '')
 
     def ready():
+        """due = the (row, line) pairs that ring, judged again at each look: what the reader saw meanwhile rings no more. True: print them now."""
         fs = files()
         for n in set(offs) - {osp.basename(f) for f in fs}:   # dropped by cleanup
             offs.pop(n)
         for f in fs:   # a file new since the last wait: read from its start
             rows, offs[osp.basename(f)] = _read(f, int(offs.get(osp.basename(f)) or 0))
-            pending.extend(r for r in rows if me == 'coordinator' or r.get('agent') == me)
-        now, live = time.time(), None
-        for r in [r for r in pending if (not r.get('quiet') if r.get('agent') == me else r.get('quiet') or now - float(r.get('ts') or 0) >= grace_sec)]:
-            pending.remove(r)
-            if r.get('quiet'):   # progress for an idle agent: it reads it at its next call
+            for r in rows:
+                if r.get('source') == 'decide-seen':
+                    i, _, by = str(r.get('text') or '').partition(' ')
+                    shown.update([i] if not sid or by == sid else [])
+                elif me == 'coordinator' or r.get('agent') == me:
+                    pending.append(r)
+        now, look = time.time(), _Look(me, shown)
+        due.clear()
+        for r in list(pending):
+            own = r.get('agent') == me
+            if own and not r.get('quiet'):
+                what = look.own(r, grace_sec)
+                if what == 'quiet':
+                    r['quiet'] = True
+            elif own:
                 continue
-            live = board.rows() if live is None else live
-            if ln := _line(r, me, live):
-                out.append(ln)
-                rung.append(r)
-        return out
+            else:   # quiet: progress for an idle agent, it reads it at its next call
+                what = 'seen' if r.get('quiet') else 'ring' if now - float(r.get('ts') or 0) >= grace_sec else 'hold'
+            line = _line(r, me, look.live if not own else []) if what == 'ring' else ''
+            if line:
+                due.append((r, line))
+                came.setdefault(id(r), now)
+            elif what in ('seen', 'ring'):
+                pending.remove(r)
+        at = [came[id(r)] for r, _ in due]
+        return bool(due) and (any(_urgent(r) for r, _ in due) or now >= min(max(at) + calm, min(at) + most))
     wait_change(ready, [d], max_minutes * 60, min(grace_sec, 10), backstop=min(grace_sec, 10), names=False)
-    if out or not quiet:
-        _show(out or [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait'], rung, me)   # before the state drops them
     held = [r for r in pending if r.get('quiet')]
-    new = _unread(me) if held else ()
-    for r in held:
-        if r.get('key') in new:
-            _show([_line(r, me, [])], [r], me)
-    jsonio.write_atomic(cf, jsonio.compact({'offsets': offs, 'pending': [r for r in pending if r not in held]}))
-    return 0 if out else 4
+    read = _read_keys(me) if held else ()
+    with_it = [(r, _line(r, me, [])) for r in held if r.get('key') not in read]
+    lines = [ln for _, ln in due] or ([] if loop else [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait'])
+    if lines or with_it:   # one print = one notification; before the state drops the rows
+        _show([*lines, *(ln for _, ln in with_it)], [r for r, _ in [*due, *with_it]], me)
+    gone = {id(r) for r in [*held, *(r for r, _ in due)]}
+    jsonio.write_atomic(cf, jsonio.compact({'offsets': offs, 'pending': [r for r in pending if id(r) not in gone]}))
+    return 0 if due else 4
 
 
 # ---- stop-wait: Stop (H1) and SubagentStop (H2) hooks

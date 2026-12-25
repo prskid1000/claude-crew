@@ -7,7 +7,7 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L23-70 context · L73-236 events · L239-293 search · L296-419 main
+Sections: L23-70 context · L73-251 events · L254-308 search · L311-438 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -236,6 +236,21 @@ def inbox_lines(row, board):
             pass
 
 
+def decide_seen(j):
+    """The main session read a pending ask (`decide show <id>`): a decide-seen wake row, so a later wake wait does not ring it (bossy/lib/wake.py)."""
+    cmd = str((j.get('tool_input') or {}).get('command') or '')
+    if 'decide show' not in cmd or j.get('agent_id') or j.get('agent_type') or os.environ.get('KIT_AGENT'):
+        return
+    said = json.dumps(j.get('tool_response'), ensure_ascii=False)
+    ids = [i for i in dict.fromkeys(re.findall(r'\bdecide show\s+(?:-Id\s+)?((?:dec|envfix)-[\w-]*\w)', cmd)) if i in said and f'no decision {i}' not in said]
+    if ids:
+        if osp.dirname(HERE) not in sys.path:
+            sys.path.insert(0, osp.dirname(HERE))
+        from _kit import wake
+        for i in ids:
+            wake.post('coordinator', 'decide-seen', None, f"{i} {j.get('session_id') or ''}", quiet=True)
+
+
 # ---- search: a content Grep's answer with each path once and the line range of the functions hit
 def spans(file):
     """(first line, last line, name) of a Python file's functions, classes and methods, outer first; [] when it does not parse."""
@@ -399,6 +414,10 @@ def main():
         pass
     if out:
         ans['additionalContext'] = '\n'.join(out)
+    try:
+        decide_seen(j)
+    except Exception:
+        pass
     try:
         new = grep_out(j)
         if new:
