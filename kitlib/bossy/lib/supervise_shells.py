@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it.
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-447 shells · L450-592 memory"""
+Sections: L20-448 shells · L451-593 memory"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -179,7 +179,8 @@ def shell_owner(tx, board):
     root = _transcript_root('claude').get('dir')
     if root and _norm_path(osp.dirname(tx)) == _norm_path(root):
         return {'name': 'coordinator', 'finished': False, 'coordinator': True}
-    es = sorted((b for b in board if b.get('transcript') and _norm_path(b['transcript']) == _norm_path(tx)), key=lambda b: _dt(b.get('joined')) or util.now())
+    es = sorted((b for b in board if b.get('transcript') and _norm_path(b['transcript']) == _norm_path(tx)),
+                key=lambda b: (b.get('status') != 'left', _dt(b.get('joined')) or util.now()))   # a row still on the board first: a later one of its transcript that left ended no agent
     e = es[-1] if es else None
     name, fin = (e or {}).get('agent'), (e or {}).get('status') == 'left'
     m = re.search(r'agent-(\w+)\.jsonl$', tx)

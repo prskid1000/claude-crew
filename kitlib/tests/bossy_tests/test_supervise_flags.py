@@ -42,17 +42,20 @@ def test_a_failed_phone_release_is_told(kit_env, monkeypatch):
     assert got == [('WATCH', 'phoney.py release -Agent checky-7'), ('INFO', 'Nothing to do.')]
 
 
-def test_an_unread_source_is_named_and_the_ack_command_holds_its_count(kit_env, monkeypatch, tmp_path):
-    """A page source that fails is in the sweep's WATCH; a timed-out env status waits no longer for a held pipe; the QA ack line can be run as printed."""
+def test_a_timed_out_env_status_waits_no_longer_for_a_held_pipe(kit_env, monkeypatch):
     import subprocess
     from types import SimpleNamespace as NS
-    from bossy.lib import localenv_supervise as le, outcomes, supervise, testplan
-    from crafty.lib import process_gates
+    from bossy.lib import localenv_supervise as le
     def held(timeout):
         raise subprocess.TimeoutExpired('envy', timeout)
     monkeypatch.setattr(le, '_RUN', {'key': 'k', 'h': NS(pid=0, communicate=held)})
     monkeypatch.setattr(le.proc, 'kill_tree', lambda pid: None)
     assert le.read_env_status().timed_out
+
+
+def test_the_qa_ack_command_holds_its_count(kit_env, monkeypatch, tmp_path):
+    from bossy.lib import supervise
+    from crafty.lib import process_gates
     f = tmp_path / 'r1' / 'i1' / 'finalize.json'
     f.parent.mkdir(parents=True)
     f.write_text(json.dumps({'watch': [{'id': 'C1'}, {'id': 'C2'}]}), encoding='utf-8')
@@ -60,6 +63,11 @@ def test_an_unread_source_is_named_and_the_ack_command_holds_its_count(kit_env, 
     sw = supervise.Sweep(time.time(), {}, False, 'server')
     supervise.sec_failed_testing(sw)
     assert "-Ack '2 unproven QA finding(s)" in next(x['action'] for x in sw.flags if 'unproven QA' in x['what'])
+
+
+def test_an_unread_page_source_is_named(kit_env, monkeypatch):
+    from types import SimpleNamespace as NS
+    from bossy.lib import outcomes, testplan
     fail = lambda *a, **k: 1 / 0   # noqa: E731
     monkeypatch.setattr(ss, 'lease_waits', fail)
     monkeypatch.setattr(ss, 'write_view', fail)

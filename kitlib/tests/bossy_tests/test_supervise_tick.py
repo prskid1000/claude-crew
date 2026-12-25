@@ -270,6 +270,16 @@ def test_leave_stops_only_own_shells(kit_env, tmp_path, monkeypatch):
     assert sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board[:2], land_state=land) == [] and killed == []
 
 
+def test_a_live_row_owns_its_transcripts_shells(kit_env, tmp_path):
+    """Two rows of one transcript, the later one left: the shells belong to the row still there (two land waits were killed)."""
+    tx = str(tmp_path / 'p' / 'agent-a1.jsonl')
+    row = lambda who, at, status: {'agent': who, 'transcript': tx, 'joined': f'2026-12-25T{at}:00Z', 'status': status}   # noqa: E731
+    a, b = row('kitty-2', '10:00', 'working'), row('prof-2', '11:00', 'left')
+    for board, want in (([a, b], ('kitty-2', False)), ([b, a], ('kitty-2', False)), ([dict(a, status='left'), b], ('prof-2', True))):
+        o = shells.shell_owner(tx, board)
+        assert (o['name'], o['finished']) == want
+
+
 def test_leave_shell_by_holder_process_and_unshared_command(kit_env, monkeypatch):
     import datetime
     now = datetime.datetime.now(datetime.timezone.utc)
