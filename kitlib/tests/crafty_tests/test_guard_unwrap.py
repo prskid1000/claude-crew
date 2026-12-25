@@ -321,7 +321,7 @@ def test_a_judged_command_leaves_no_trace(kit_env, tmp_path, monkeypatch):   # 2
     monkeypatch.setattr(runtimes, 'setting', lambda k, d=None: 'mybox' if k.endswith('.match') else d)
     monkeypatch.setattr(g.host, 'host_cli', lambda *a: [{'exe': 'glab', 'noun': 'mr'}])
     calls = ['git stash', 'KIT_DECISION=dec-x aws elasticbeanstalk update-environment --environment-name env-a', 'mybox run', 'KIT_NO_TASK=x glab mr merge 1 -R g/r', 'glab mr merge 1 -R g/r']
-    hook = lambda c: {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'agent_type': 'devy', 'agent_id': 'a', 'session_id': 's', 'tool_input': {'command': c}}
+    hook = lambda c: {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'agent_type': 'devy', 'agent_id': 'a', 'session_id': 's', 'transcript_path': __file__, 'tool_input': {'command': c}}
     for c in calls:   # a script's own _Guard, session and all
         try:
             g._Guard(hook(c)).run()

@@ -598,16 +598,16 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
 
 
 def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env, monkeypatch):
-    """A repeat leads with the exact rewrite, a third consecutive denial by one rule says STOP (reworded or not), a fifth messages the coordinator."""
+    """A repeat leads with the exact rewrite, a third denial in a row by one rule says STOP, a fifth messages the coordinator."""
     gd = importlib.import_module('crafty.lib.guard')
     from crafty.lib import supervise_report
     sent = []
     monkeypatch.setattr(supervise_report, 'send_board_msg', lambda *a: sent.append(a))
-    monkeypatch.setattr(sys, 'path', [p for p in sys.path if not p.replace('\\', '/').rstrip('/').endswith('kitlib/crafty')])   # as crafty.py guard
-    monkeypatch.delitem(sys.modules, 'kit_config', raising=False)   # FLAKY-2: the counter's param import failed unless an earlier test added it
+    monkeypatch.setattr(sys, 'path', [p for p in sys.path if not p.replace('\\', '/').rstrip('/').endswith('kitlib/crafty')])
+    monkeypatch.delitem(sys.modules, 'kit_config', raising=False)
     got = []
-    for i in range(6):
-        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': f'ls d{i} | grep x'}, 'cwd': '.', 'session_id': 's-1', 'agent_id': 'a-1'}, True)
+    for i in range(12):   # 6-11: a probe, its transcript is no file
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': f'ls d{i} | grep x'}, 'cwd': '.', 'session_id': f's-{i // 6}', 'agent_id': 'a-1', 'transcript_path': [__file__, 'none'][i // 6]}, True)
         g.raw = f'ls d{i} | grep x'
         try:
             g.deny(f'kit guard: ls | grep filters file names: use Glob, e.g. Glob pattern "**/*x*" path "d{i}" (base-tool glob; AGENTS.md)')
@@ -615,4 +615,4 @@ def test_reworded_calls_of_one_rule_stop_at_the_third(kit_env, monkeypatch):
             got.append(str(e.out))
     assert 'STOP' not in got[1] and 'denied again; send exactly this instead: Glob pattern \\"**/*x*\\" path \\"d1\\".' in got[1]
     assert 'this rule denied 3 of your calls in a row' in got[2] and 'send exactly this instead: Glob pattern' in got[2]
-    assert [(s[1], s[3]) for s in sent] == [('coordinator', 'rule')] and 'base-tool glob' in sent[0][2]   # once per streak
+    assert [(s[1], s[3]) for s in sent] == [('coordinator', 'rule')] and 'session s-0' in sent[0][2] and 'base-tool glob' in sent[0][2]
