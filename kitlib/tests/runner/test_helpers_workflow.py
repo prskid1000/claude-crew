@@ -503,7 +503,7 @@ const run = (script, V2 = false) => { const calls = [], q = [...script], runStep
 const P = { ok: false, output: 'PENDING d' }, F = { ok: false, output: 'No output yet' }, A = { ok: true, output: 'ANSWERED d: B' }, T = (m, s, ok = false) => ({ ok, output: `T${1700000000 + 60 * m}\n${s}\nEXIT=1` })
 ;(async () => { const o = []
   for (const [s, n] of [[[F, F, A], 5], [[F, F, F, A], 5], [[F, P, F, F, A], 5], [[P, P], 2], [[{ ok: false, output: 'no decision d' }], 5]]) { const [w, stop, calls] = run(s); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
-  for (const [s, n] of [[[T(0, 'T1700001200\nPENDING d'), T(41, 'PENDING d'), A], 40], [[P, P, A], 10], [[T(0, 'PENDING d', true), T(20, 'PENDING e\nANSWERED d: B\nline 2', true)], 40]]) { const [w, stop, calls] = run(s, true); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
+  for (const [s, n] of [[[T(0, 'T1700001200\nPENDING d'), T(41, 'PENDING d'), A], 40], [[P, P, A], 10], [[T(0, 'PENDING d', true), T(20, 'PENDING e\nANSWERED d: B\nline 2', true)], 40], [[P, P, A], 30]]) { const [w, stop, calls] = run(s, true); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
   console.log(JSON.stringify([o, slices])) })()
 '''
 
@@ -513,7 +513,7 @@ const P = { ok: false, output: 'PENDING d' }, F = { ok: false, output: 'No outpu
 def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step(files):
     got, slices = node_js(WAIT_JS, *files)
     assert [(g[0], g[1], g[2]) for g in got] == [('ANSWERED d: B', '', 3), (None, 'wait failed: No output yet', 3), ('ANSWERED d: B', '', 5), (None, 'no answer within the wait', 2), (None, 'no decision record', 1),
-                                                (None, 'no answer within the wait', 2), (None, 'no answer within the wait', 1), ('ANSWERED d: B\nline 2', '', 2)]   # flow 2: 41 minutes gone; no T line: all its runs count; an ok on PENDING is no answer
+                                                (None, 'no answer within the wait', 2), (None, 'no answer within the wait', 1), ('ANSWERED d: B\nline 2', '', 2), (None, 'no answer within the wait', 2)]   # flow 2: 41 minutes gone; no T line: all its runs count; an ok on PENDING is no answer
     assert got[0][3] == 'python -X utf8 b.py decide wait -Id d -MaxMinutes 1' and not got[0][4].get('slow') and 'at once' in got[0][4]['again'] and slices == 3
     assert got[5][3] == 'date +T%s; python -X utf8 b.py decide wait -Id d -MaxMinutes 1.7' and '12 run(s)' in got[5][4]['again'] and '6 run(s)' in got[6][4]['again']   # never past the minutes left
 
