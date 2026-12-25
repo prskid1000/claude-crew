@@ -723,7 +723,7 @@ def branch_line(repo, branch, lines):
 
 def git_dir(d):
     """GitDir: the worktree's own git dir, absolute."""
-    gd = git(d, 'rev-parse', '--git-dir').out.strip()
+    gd = _gitdir(d) or git(d, 'rev-parse', '--git-dir').out.strip()
     return gd if not gd or osp.isabs(gd) else osp.join(d, gd)
 
 
@@ -845,7 +845,7 @@ def sync_generated(d, t, head0, mrs=''):
     pushed = ''
     if not git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}').code and br != t and own:
         from _kit import stops
-        r = stops.push(d, '-q', '--force-with-lease', 'origin', f'HEAD:refs/heads/{br}', branch=br)
+        r = stops.push(d, '-q', '--force-with-lease', '--force-if-includes', 'origin', f'HEAD:refs/heads/{br}', branch=br)
         if r.code:
             raise WtError(f'push {br} failed: {(r.err or r.out).strip()[-300:]}')
         pushed = f'; pushed {br}: run devtools.py merge again'
@@ -1252,8 +1252,8 @@ def wt_dirty(d):
     ig = config.setting('commit.ignore', None)
     ig = ig if ig is not None else [r.get('ignore') for r in test_runners() or [] if isinstance(r, dict)]
     spec = [f':(glob){x}' for y in (ig if isinstance(ig, list) else [ig]) for x in (y if isinstance(y, list) else [y]) if x]
-    out_u = _lines(git(d, 'ls-files', '-o', '--exclude-standard', '--', *spec)) if spec else []
-    st = _lines(git(d, 'status', '--porcelain', *(['--untracked-files=all'] if out_u else [])))
+    out_u = _lines(git(d, '-c', 'core.quotepath=false', 'ls-files', '-o', '--exclude-standard', '--', *spec)) if spec else []
+    st = _lines(git(d, '-c', 'core.quotepath=false', 'status', '--porcelain', *(['--untracked-files=all'] if out_u else [])))
     return [x for x in st if _st_path(x).rstrip('/') not in mine and not (x.startswith('??') and _st_path(x) in out_u)]
 
 

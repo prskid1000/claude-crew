@@ -1,6 +1,6 @@
 """Task text gaps, track lines, kit key ids, task order and linked files (moved from task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-239 order · L242-387 files"""
+Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-240 order · L243-388 files"""
 import contextlib, io, os, re
 import os.path as osp
 
@@ -174,7 +174,8 @@ def set_task_order(task, waits_on, wave=''):
         nd = tracker.set_desc_section(tk.get('description'), 'order', '\n'.join(ln), '')
         if nd.lower() != _s(tk.get('description')).replace('\r\n', '\n').lower():
             tracker.set_description(task, nd)
-    update_task_index(task, lambda x: x.__setitem__('order', {'waitsOn': waits_on, 'wave': wave}))
+    if not tracker.DRY:
+        update_task_index(task, lambda x: x.__setitem__('order', {'waitsOn': waits_on, 'wave': wave}))
     how = ' + '.join(([f"native {', '.join(nat)}"] if nat else []) + (['description'] if ln else []))
     return f"order of {task}: waits on {', '.join(waits_on) if waits_on else 'nothing'}{f' · {wave}' if wave else ''} ({how})"
 

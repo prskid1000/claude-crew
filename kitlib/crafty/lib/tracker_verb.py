@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
-Sections: L22-101 spec · L104-228 publish · L231-278 scope · L281-709 the verb
+Sections: L22-101 spec · L104-229 publish · L232-279 scope · L282-713 the verb
 """
 import collections, copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -200,7 +200,8 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
             if isinstance(x.get('itemDesc'), dict):
                 for c in drop:
                     x['itemDesc'].pop(c, None)
-    update_task_index(tid, ix)
+    if not tracker.DRY:
+        update_task_index(tid, ix)
     po = ([ti.update_parent_items(_s(sp['parent']))] if sp.get('parent') else []) + ([ti.update_parent_items(tid)] if task or sp.get('subtasks') else [])
     po = ' · '.join(_s(p) for p in po if p)
     ses = os.environ.get('KIT_SESSION')
@@ -429,6 +430,8 @@ def _tracker(argv):
     g = opt.get
     if v == 'view':
         t = tracker.get_task(tid)
+        if not _d(t).get('name'):
+            cli.stop(f'tracker view: {tid} not found or unreadable (UNKNOWN)', 1)
         _out(t) if opt.get('Full') else _out(_brief_task(t)) if opt.get('Json') or '--json' in pos else print(_brief_text(t))   # --json: agents' spelling
     elif v == 'statuses':   # supervise: <id> <at> <status>
         bad = 0
@@ -452,12 +455,13 @@ def _tracker(argv):
         want, end, st, bad = [w.strip() for w in x.split(',') if w.strip()], time.time() + float(g('MaxMinutes') or 55) * 60, '', 0
         while True:
             try:
-                st, bad = _s(_d(tracker.get_task(tid)).get('status')), 0
-            except Exception as e:   # a failed read: tried again next round; 3 in a row: a bad id or login, not a wait
-                bad += 1
-                if bad >= 3:
-                    print(f'tracker wait {tid}: 3 reads failed: {e}', file=sys.stderr)
-                    return 1
+                now, err = _s(_d(tracker.get_task(tid)).get('status')), 'no such task, or no status'
+            except Exception as e:
+                now, err = '', str(e)
+            st, bad = now or st, 0 if now else bad + 1   # tried again next round; 3 in a row: a bad id or login, not a wait
+            if bad >= 3:
+                print(f'tracker wait {tid}: 3 reads failed: {err}', file=sys.stderr)
+                return 1
             if st and any(st.lower() == w.lower() or tracker.status_is(st, w) for w in want):
                 print(f'{tid} {st}')
                 return 0

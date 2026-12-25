@@ -5,7 +5,7 @@ _kit.adapters (crafty check -Step migrations; envy imports crafty.lib.<tool> on 
   missingRoutines {e, schema} · rerunRoutines {e, schema} -> notes · unmerged {e} · historyScopes {e} · appendOnly {file} -> bool
 A set: {name, tool, repo, base, changelog, dir, searchPath, schemas, registry, ambiguous}. envy helpers come from envy.lib on use.
 Usage: import (no CLI). Exit codes: none (library).
-Sections: L17-90 check · L93-253 local env (envy) · L256-372 routines · L375-407 unmerged · L410-423 register
+Sections: L17-91 check · L94-254 local env (envy) · L257-373 routines · L376-408 unmerged · L411-424 register
 """
 import datetime as dt, hashlib, inspect, json, os, os.path as osp, re
 
@@ -43,6 +43,7 @@ def changed_xml(top, since):
     mb = next((x[0] for t in refs if (x := _git_lines(top, 'merge-base', 'HEAD', t))), '')
     # a branch: only the changesets it adds (main's recent ones are another MR's); no target ref: files since the date
     ch = _git_lines(top, 'diff', '--name-only', mb, '--', '*.xml') if mb else _git_lines(top, 'log', f'--since={sd}', '--name-only', '--pretty=format:', '--', '*.xml') + _git_lines(top, 'diff', '--name-only', 'HEAD', '--', '*.xml')
+    ch += _git_lines(top, 'ls-files', '--others', '--exclude-standard', '--', '*.xml')   # a new changelog not added yet
     return list(dict.fromkeys(ch))
 
 

@@ -67,6 +67,12 @@ def test_a_clean_rebase_keeps_the_loop_pass(kit, tmp_path):   # the merge syncs 
     head = sha()
     assert head != loop and pc.since_loop(str(tmp_path), 'main', loop, head) == []
     assert pc.since_loop(str(tmp_path), 'gone', loop, head) == ['a.py', 'b.py']   # no base to compare with: every changed file
+    from types import SimpleNamespace as NS
+    pc.DT = NS(cfg=lambda k, d=None: d, step=lambda *a: 'off', CFG={})   # a diff that cannot be read, or a head that is not here, is no pass
+    pc.own_checks, pc.loop_facts = (lambda *a: {}), (lambda t: (True, 'ok', loop))
+    unread = [pc.diff_facts(str(tmp_path), b, h).get('secretErr') or '' for b, h in (('main', head), ('gone', head), ('main', 'f' * 40))]
+    assert not unread[0] and all('not readable' in x for x in unread[1:]), unread
+    assert 'is not in' in pc.loop_gap('T1', str(tmp_path), 'main', 'e' * 40)[0][1]
     assert pc.since_loop(str(tmp_path), 'main', loop, put('a.py', ['top\n', *lines[:9], *lines[10:-1], 'mine, edited\n'], 'feat: y')) == ['a.py']
     lines[4] = lines[14] = 'check(u)\n'   # the same line taken out at another place
     git(tmp_path, 'checkout', '-q', '-b', 'moved', 'main')

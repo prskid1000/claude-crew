@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-262 sync · L265-378 pool verb · L381-649 sweep verb"""
+Sections: L21-267 sync · L270-383 pool verb · L386-654 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -90,6 +90,8 @@ def sync_repo(repo, dry_run=False):
         fo = git(repo, 'fetch', '-q', '--prune', 'origin')
         if fo.code:
             r['err'] = f'fetch failed: {_last(fo)}'
+            if not dry_run:
+                _save_sync(r)
             return r
     tgt = str(host.repo_conf(checkout_name(repo), 'target', '') or '') or re.sub(r'^origin/', '', git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
     keep_rx, at, busy = keep_branch_rx(repo), {}, {}   # busy: a leased slot or a rebase in progress
@@ -147,8 +149,7 @@ def sync_repo(repo, dry_run=False):
                 r['diverged'].append(f'{b} ff failed')
                 continue
         elif not dry_run:
-            old = git(repo, 'rev-parse', f'refs/heads/{b}').out.strip()
-            if git(repo, 'update-ref', f'refs/heads/{b}', f'refs/remotes/{u}', old).code:
+            if git(repo, 'fetch', '-q', '--no-tags', '--no-write-fetch-head', '--no-auto-maintenance', '--no-recurse-submodules', '.', f'refs/remotes/{u}:refs/heads/{b}').code:   # not update-ref: a lease may have checked b out since
                 r['diverged'].append(f'{b} update failed')
                 continue
         r['ff'].append(f'{b} +{bh}')
@@ -251,10 +252,14 @@ def sync_repo(repo, dry_run=False):
             else:
                 r['maint'] = git(repo, 'maintenance', 'run', '--auto', '--quiet', '--detach').code == 0
     if not dry_run:
-        sd = osp.join(sdir, 'sync')
-        os.makedirs(sd, exist_ok=True)
-        write_atomic(osp.join(sd, f'{rl}.json'), json.dumps(r, indent=2, ensure_ascii=False))
+        _save_sync(r)
     return r
+
+
+def _save_sync(r):
+    sd = osp.join(paths.kit_path('wt-slots', create=True), 'sync')
+    os.makedirs(sd, exist_ok=True)
+    write_atomic(osp.join(sd, f"{r['repo']}.json"), json.dumps(r, indent=2, ensure_ascii=False))
 
 
 def repo_sync_state():

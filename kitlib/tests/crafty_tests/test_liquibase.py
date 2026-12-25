@@ -121,6 +121,20 @@ def test_lbcheck_changed_scope(lb, tmp_path):
     assert changed(repo) == ['y.xml']   # the host's default branch
     git(repo, 'update-ref', 'refs/remotes/origin/main', 'HEAD')   # a branch with no changelog change: nothing from main's window
     assert changed(repo) == ['']
+    (repo / 'z.xml').write_text(A)   # not added yet
+    assert changed(repo) == ['z.xml']
+
+
+@pytest.mark.real
+def test_keepboth_reads_a_banner_as_text(kit, tmp_path):
+    """devtools.py keepboth: a `-- =====` line inside a block is text, never the separator; both sides stay whole."""
+    import importlib.util
+    sp = importlib.util.spec_from_file_location('lb_t', osp.join(kit, 'kitlib', 'crafty', 'adapters', 'liquibase.py'))
+    m = importlib.util.module_from_spec(sp)
+    sp.loader.exec_module(m)
+    f = tmp_path / 'a.sql'
+    f.write_text('<<<<<<< o\n-- ==========\nA=1\n||||||| b\nold\n=======\n-- ==========\nB=2\n>>>>>>> t\nend\n')
+    assert m.keepboth([str(f)]) == 0 and f.read_text() == '-- ==========\nA=1\n-- ==========\nB=2\nend\n'
 
 
 def test_routine_and_history_sql(monkeypatch, tmp_path):

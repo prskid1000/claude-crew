@@ -29,8 +29,8 @@
 A role: <agentType>:<step label> (workflow steps) or <agentType> (ad hoc). A task: the step's prompt, its tool calls with output (cut),
 the answer's schema (cloud.json shape). Store: <state>/local-bench/<set>/tasks/<id>/, <set>/<model>/ (runs/, results.json, score.json).
 Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage · deny-tool: 2 refused.
-Sections: L59-125 store · L128-262 runon · L265-299 reply parsing · L302-468 outcome · L471-633 build · L636-707 contract ·
-  L710-929 curate · L932-1405 run
+Sections: L59-125 store · L128-262 runon · L265-299 reply parsing · L302-469 outcome · L472-634 build · L637-708 contract ·
+  L711-930 curate · L933-1406 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, statistics, subprocess, sys, time
 import os.path as osp
@@ -448,7 +448,8 @@ def outcome(loc, cloud):
         cf = facts(cloud.get('output', ''))
         hit = {f for f in cf if f in str(loc.get('output', ''))}
         if not cf:
-            return True, 'ok same; no URL, count or status word to compare'
+            want = cloud.get('output', '')
+            return not str(want).strip() or text_same(want, loc.get('output', '')), 'ok same; no URL, count or status word: compared by its words'
         return len(hit) / len(cf) >= 0.8, f'facts {len(hit)}/{len(cf)}' + (f' missing {sorted(cf - hit)[:4]}' if cf - hit else '')
     if 'reclassify' in cloud and 'newDefects' in cloud:   # a note audit: the same defect / notExercised ids, the same new defect count
         ids = lambda o, k: sorted(str(x.get('id')) for x in o.get('reclassify') or [] if isinstance(x, dict) and x.get(k))

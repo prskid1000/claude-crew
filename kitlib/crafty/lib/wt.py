@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-81 helpers · L84-127 deps · L130-606 verb · L609-740 remove
+Sections: L25-82 helpers · L85-128 deps · L131-611 verb · L614-745 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -45,7 +45,8 @@ def _echo(r):
     for x in (r.out or '').splitlines():
         print(x)
     for x in (r.err or '').splitlines():
-        print(x, file=sys.stderr)
+        if not re.match(r'Rebasing \(\d+/\d+\)', x):
+            print(x, file=sys.stderr)
 
 
 def _err(msg, code=1):
@@ -313,7 +314,7 @@ def _push(o):
     if n:
         _err(f'BEHIND {n}: origin/{t} has {n} commit(s) the branch lacks: crafty.py wt sync -Dir {d}, re-run the checks, then wt push again')
     up = _out(git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}')) if git(d, 'fetch', '-q', 'origin', br).code == 0 else ''   # no remote branch (new or deleted): a plain push
-    lease = [f'--force-with-lease={br}:{up}'] if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync
+    lease = [f'--force-with-lease={br}', '--force-if-includes'] if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync; git refuses when another's push was never in this branch
     from _kit import stops
     r = stops.push(d, '-u', *lease, 'origin', br, branch=br)
     _echo(r)
@@ -473,13 +474,17 @@ def _commit(o):
     ig = ig if ig is not None else [r.get('ignore') for r in test_runners() or [] if isinstance(r, dict)]
     skip = [f':(exclude,glob){x}' for y in (ig if isinstance(ig, list) else [ig]) for x in (y if isinstance(y, list) else [y]) if x]
     if stage:
-        if git(d, 'add', '-A', '--', *stage, *skip).code:
+        gone = P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--no-renames', '--diff-filter=D'))   # git rm'd: git add knows no such file
+        todo = [x for x in stage if x.replace('\\', '/') not in gone or osp.lexists(osp.join(d, x))]
+        if todo and git(d, 'add', '-A', '--', *todo, *skip).code:
             raise WtError(f"commit -Paths: git add failed for {', '.join(stage)}")
         left = P._lines(git(d, '-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '--', '.', *skip))
         if left:   # kitty-split-6: a split's new module stayed out of the commit that imports it
             print(f"WARNING: commit -Paths: {len(left)} new file(s) left unstaged: {', '.join(left[:8])}; name them in -Paths if this commit needs them", file=sys.stderr)
     elif not o.no_stage:
-        git(d, 'add', '-A', '--', '.', *skip)
+        ad = git(d, 'add', '-A', '--', '.', *skip)
+        if ad.code:   # it stages nothing: only what was staged before would be committed
+            raise WtError(f"commit: git add failed, nothing committed: {' '.join((ad.err or ad.out or '').split())[:300]}")
     is_merge = bool(_out(git(d, 'rev-parse', '-q', '--verify', 'MERGE_HEAD')))   # merge subjects name branches
     wip = re.match(r'^(wip|chore\(wip\))[:(]', msg)
     is_kit = paths.is_kit_tree(d)
@@ -657,7 +662,7 @@ def _remove(o):
     full = P._full(d)
     want = full.replace('\\', '/')
     repo_dirs = ([P._full(o.repo)] if o.repo and osp.exists(o.repo) else []) + P.repo_dirs()
-    reg = next(({'repo': rp, 'wt': w} for rp in repo_dirs for w in P.worktrees(rp) if w['path'] == want), None)
+    reg = next(({'repo': rp, 'wt': w} for rp in repo_dirs for w in P.worktrees(rp) if P._same(w['path'], want)), None)
     in_root = any(x and P._same(x, osp.dirname(full)) for x in roots + [o.root])   # a root's direct child, never a folder inside a worktree
     if not osp.exists(d):   # removed already: prune + branch; unknown and outside the roots = typo
         if reg:
@@ -669,7 +674,7 @@ def _remove(o):
             print(f'already gone: {d} (no folder, no repo lists it)')
             return 0
         raise WtError(f'no such folder: {d} (and no repo lists it as a worktree)')
-    if not reg and in_root and _out(git(full, 'rev-parse', '--path-format=absolute', '--show-toplevel')) != want:   # a half-done remove
+    if not reg and in_root and _out(git(full, 'rev-parse', '--path-format=absolute', '--show-toplevel')).lower() != want.lower():   # a half-done remove
         _refuse_claimed(o, full)
         lv = P.leftover_verdict(full, repo_dirs)
         if not lv['delete']:

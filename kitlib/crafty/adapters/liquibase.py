@@ -111,7 +111,7 @@ def keepboth(paths):
         return 0 if paths else 2
     left = 0
 
-    pat = re.compile(r'<<<<<<< [^\r\n]*\r?\n(.*?)(?:\|\|\|\|\|\|\| [^\r\n]*\r?\n.*?)?=======\r?\n(.*?)>>>>>>> [^\r\n]*(?:\r?\n|\Z)', re.S)   # last block may end the file
+    pat = re.compile(r'^<<<<<<< [^\r\n]*\r?\n(.*?)(?:^\|\|\|\|\|\|\| [^\r\n]*\r?\n.*?)?^=======\r?\n(.*?)^>>>>>>> [^\r\n]*(?:\r?\n|\Z)', re.S | re.M)   # markers at a line start only (a -- ===== banner is text); last block may end the file
     for path in paths:
         text = open(path, encoding='utf-8', newline='').read()
         n = len(pat.findall(text))

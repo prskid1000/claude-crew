@@ -113,3 +113,32 @@ def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_pa
         with pytest.raises(P.WtError, match='-Dir'):
             P.wt_release(SimpleNamespace(agent='devy-x', dir='', repo=rp, session='', force=False, reason=''))
     assert len(list(tmp_path.glob('*.json'))) == 2
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('hook', ['', '#!/bin/sh\nexit 1\n'])
+def test_release_keeps_an_edit_beside_a_removed_file(monkeypatch, tmp_path, hook):
+    """A git rm'd file and a non-ASCII name beside an edit: all saved (WIP commit, or a patch when the hook refuses), the slot clean."""
+    import json
+    from types import SimpleNamespace
+    r, s, kit = tmp_path / 'repo', tmp_path / 'slot', tmp_path / 'kit'
+    r.mkdir()
+    git(r, 'init', '-q', '-b', 'main')
+    for n in 'ab':
+        (r / f'{n}.txt').write_text(n)
+    git(r, 'add', '.')
+    git(r, 'commit', '-qm', 'i')
+    git(r, 'worktree', 'add', '-q', '-b', 'f/x', str(s))
+    if hook:
+        (r / '.git' / 'hooks').mkdir(exist_ok=True)
+        (r / '.git' / 'hooks' / 'pre-commit').write_text(hook, newline='\n')
+    git(s, 'rm', '-q', 'a.txt')
+    (s / 'b.txt').write_text('my work')
+    (s / 'caf\u00e9.txt').write_text('new')
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: (kit / name).mkdir(parents=True, exist_ok=True) or str(kit / name))
+    monkeypatch.setattr(L, 'lease_session', lambda *a: '')
+    P.paths.kit_path('wt-slots')
+    (kit / 'wt-slots' / 's.json').write_text(json.dumps({'slot': 'S', 'n': 1, 'repo': str(r), 'path': str(s), 'branch': 'f/x', 'agent': 'me'}), encoding='utf-8')
+    P.wt_release(SimpleNamespace(agent='', dir=str(s), repo='', session='', force=False, reason=''))
+    kept = ''.join(p.read_text(encoding='utf-8') for p in (kit / 'wip-patches').glob('*')) if hook else git(r, 'show', 'f/x').stdout
+    assert 'my work' in kept and 'deleted file' in kept and '+new' in kept and not git(s, 'status', '--porcelain').stdout.strip()

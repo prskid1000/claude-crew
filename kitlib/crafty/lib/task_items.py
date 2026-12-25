@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L21-61 helpers · L64-133 kinds · L136-221 the kit table (dec-60) · L224-421 naming (owner 2026-11-24) ·
-  L424-477 branches · L480-737 tags (kitbag.py naming tags) · L740-928 items · L931-1027 move · L1030-1034 scopes ·
-  L1037-1058 moved
+  L424-477 branches · L480-737 tags (kitbag.py naming tags) · L740-929 items · L932-1028 move · L1031-1035 scopes ·
+  L1038-1059 moved
 """
 import contextlib, importlib, io, os, os.path as osp, re, sys
 
@@ -887,7 +887,8 @@ def update_parent_items(parent, pt=None, code_of=None):
     if sig == _s(px.get('parentItemsSig')):
         return None
     set_task_checklist(parent, items_label(), items, prune=True)
-    update_task_index(parent, lambda x: x.update(parentItemsSig=sig, itemsFrom='subtasks'))
+    if not tracker.DRY:
+        update_task_index(parent, lambda x: x.update(parentItemsSig=sig, itemsFrom='subtasks'))
     return f"parent items {parent}: {len([i for i in items if i.get('done')])}/{len(items)} done"
 
 

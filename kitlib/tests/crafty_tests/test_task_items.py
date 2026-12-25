@@ -32,6 +32,24 @@ def test_tracker_statuses(kit_env, monkeypatch):
     assert [re.sub(r' \d{4}-\d\d-\d\dT\S+ ', ' ', x) for x in buf.getvalue().splitlines()] == ['a st a', 'c st c']
 
 
+def test_tracker_dry_run_and_unknown_id(kit_env, monkeypatch, capsys):
+    """-DryRun stores nothing in the task index; an id the tracker does not know ends a wait and a view with an error."""
+    import _kit.tracker as T
+    from crafty.lib import task_files as tf, tracker_verb as tv
+    monkeypatch.setenv('KIT_TRACKER_TYPE', 'none')
+    monkeypatch.setenv('KIT_POLL_MS', '1')
+    _patch_all(monkeypatch, T, 'get_task', lambda i, fresh=False: {'id': i, 'name': '', 'status': ''})
+    assert tv.tracker_('wait', 'Z9', 'done') == 1 and 'no such task' in capsys.readouterr().err
+    with pytest.raises(tv.Stop, match='Z9 not found'):
+        tv.tracker_('view', 'Z9')
+    stored = []
+    monkeypatch.setattr(tf, 'update_task_index', lambda *a: stored.append(a))
+    for dry in (True, False):
+        monkeypatch.setattr(T, 'DRY', dry)
+        tf.set_task_order('Z9', [], '')
+        assert bool(stored) == (not dry)
+
+
 def test_new_task_key_product_name(kit_env):
     """A product given by name (-Product shop) maps to its naming.products code; a code stays as is."""
     from crafty.lib import task_items as ti

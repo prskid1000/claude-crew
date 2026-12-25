@@ -2,7 +2,7 @@
 -Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
 
-Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-115 scope"""
+Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-116 scope"""
 import datetime as dt, json, re, time
 import os.path as osp
 
@@ -56,11 +56,12 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
     def lifted(c):   # a person's scope word
         return any((d.get('item') and d['item'] in (str(c.get('branch') or ''), str(c.get('mr') or ''))) or str(c.get('mr') or '') in (d.get('mrs') or []) for d in words)
     if mrs:   # each MR's source / test files and area (the deploy plan shows them)
-        rows = []
-        for m in split_list(mrs):
-            u = re.search(rf'([^/]+)/{khost.MR_SEG_RX}/(\d+)', m)
-            k = f'{u.group(1)}!{u.group(2)}' if u else re.sub(r'^.*/', '', m)
-            f, a = _files_of(k), areas.get(k)
+        rows, keys = [], [f'{u.group(1)}!{u.group(2)}' if (u := re.search(rf'([^/]+)/{khost.MR_SEG_RX}/(\d+)', m)) else re.sub(r'^.*/', '', m) for m in split_list(mrs)]
+        from concurrent.futures import ThreadPoolExecutor
+        with ThreadPoolExecutor(8) as ex:   # one by one: 43 MRs took 29 of the deploy plan's 30 s
+            files = list(ex.map(_files_of, keys))
+        for k, f in zip(keys, files):
+            a = areas.get(k)
             rows.append({'mr': k, 'files': len(f), 'source': [x for x in f if not TEST_PATH_RX.search(x)], 'test': len([x for x in f if TEST_PATH_RX.search(x)]),
                          'globs': list(a.get('globs') or []) if a else [],
                          'outside': scope_outside(f, a.get('globs') or []) if a and not lifted({'mr': k, 'branch': a.get('branch')}) else []})

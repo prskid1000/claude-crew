@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-394 lease · L397-529 release"""
+Sections: L19-397 lease · L400-535 release"""
 import contextlib, importlib, json, os, re
 import os.path as osp
 
@@ -301,7 +301,8 @@ def wt_lease(o):
                     raise WtError(f'wt lease cancelled: the {rl} wait of {o.agent} was removed (board leave / handoff) or replaced by a newer lease')
                 if pool_waiter_gone(o.agent, since):
                     raise WtError(f'wt lease stopped: {o.agent} left the board (no live row): its successor leases fresh')
-                wwhy = wfull['total'] or f'all {size} leased'
+                idle = [s['path'] for s in slots(repo) if not read_slot_lease(s['file']) and wt_dirty(s['path'])] if not told or time.time() > deadline else []
+                wwhy = wfull['total'] or (f"free but with uncommitted files: {', '.join(idle)}: commit or clean them" if idle else f'all {size} leased')
                 if time.time() > deadline:
                     raise WtError(f'no {rl} slot free within {o.wait_minutes} min ({wwhy}: wt pool shows the holders)')
                 if not told:
@@ -384,12 +385,14 @@ def wt_lease(o):
     print(f"slot:     {got['name']} (leased by {o.agent}; done: wt release -Agent {o.agent})")
     how = ' (already here)' if cur == o.branch else ' (local branch, as is)' if local_branch else ' (from origin)' if remote_branch else f' (new, from origin/{o.target})'
     print(f'branch:   {o.branch}{how}')
+    if local_branch and remote_branch and not git(repo, 'fetch', '-q', 'origin', o.branch).code and (n := _lines(git(p, 'log', '--oneline', '--cherry-pick', '--right-only', f'HEAD...origin/{o.branch}'))):
+        print(f'WARNING: origin/{o.branch} has {len(n)} commit(s) this local branch lacks: git -C {p} log HEAD..origin/{o.branch} before you work')
     if o.scope:
         print(f'area:     {o.scope} (wt commit, devtools.py mr / merge refuse files outside)')
     if h0:
         gone = len(_lines(git(p, 'diff', '--name-only', '--diff-filter=D', h0, 'HEAD')))
-        print(f"files:    {len(_lines(git(p, 'diff', '--name-only', h0, 'HEAD')))} changed by the switch, not {len(_lines(git(p, 'ls-files')))} written by a fresh worktree"
-              + (f'; {gone} deleted: their build outputs may linger in ignored folders' if gone else ''))
+        if gone:
+            print(f'files:    {gone} deleted by the switch: their build outputs may linger in ignored folders')
     for x in dep_out:
         print(x)
 
@@ -399,6 +402,8 @@ def save_wip_patch(path, branch, refused):
     """Save-WtWipPatch: the staged work -> <wip-patches>/<branch>~<head>[-n].patch, tree back to HEAD -> (reason the slot stays parked | '', patch)."""
     hd = git(path, 'rev-parse', '--short=12', 'HEAD').out.strip()
     base = osp.join(paths.kit_path('wip-patches', create=True), f"{re.sub(r'[^\w.-]', '_', branch)}~{hd}")
+    if git(path, 'diff', '--quiet').code:   # an edit git add did not take: reset --hard would erase it
+        return f'{refused}; unstaged edits: files kept', ''
     pf = f'{base}.patch'
     for tie in range(2, 10000):
         if not osp.exists(pf):
@@ -495,13 +500,14 @@ def wt_release(o):
         if dirty:   # never lost: a WIP commit on its branch (hooks run), else a patch file, else parked for that branch
             said, wpf = 'uncommitted files on a detached HEAD', ''
             if br:
-                git(p, 'add', '-A', '--', *[_st_target(d) for d in dirty])
+                todo = [_st_target(d) for d in dirty if d[1] != ' ']   # the rest is staged: a git rm'd name fails the whole add
+                ad = git(p, 'add', '-A', '--', *todo) if todo else None
                 cev = set_commit_env()
                 try:
-                    r = git(p, 'commit', '-q', '-m', f'wip: {slot} released with uncommitted work ({why})')
+                    r = ad if ad and ad.code else git(p, 'commit', '-q', '-m', f'wip: {slot} released with uncommitted work ({why})')
                 finally:
                     restore_commit_env(cev)
-                said, wpf = save_wip_patch(p, br, f"WIP commit refused (exit {r.code}) {' '.join(((r.out or '') + chr(10) + (r.err or '')).split(chr(10)))}".strip()) if r.code else ('', '')
+                said, wpf = (f'git add failed: {(ad.err or "").strip()[:200]}', '') if ad and ad.code else save_wip_patch(p, br, f"WIP commit refused (exit {r.code}) {' '.join(((r.out or '') + chr(10) + (r.err or '')).split(chr(10)))}".strip()) if r.code else ('', '')
             if said:
                 pw = f'uncommitted files: {said}'
                 x.update(parked=True, parkedAt=paths.kit_stamp(), parkedWhy=pw[:300])

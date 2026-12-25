@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L39-343 rules · L346-531 diff checks · L534-787 context · L790-862 verb · L865-1065 selftest · L1068-1202 areas"""
+Sections: L39-343 rules · L346-536 diff checks · L539-798 context · L801-875 verb · L878-1078 selftest · L1081-1215 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.private_files import AWS_ID
@@ -383,6 +383,8 @@ def gitleaks(gdir, rng='', staged=False):
         return None, f'gitleaks failed ({e})'
     if r.returncode not in (0, 1):
         return None, f'gitleaks exit {r.returncode}: {(r.stderr or "").strip()[:200]}'
+    if (bad := re.search(r'(?m)\bfatal: .*$', r.stderr or '')):   # git failed: gitleaks still says "no leaks", exit 0
+        return None, f'gitleaks scanned nothing: {bad.group(0).strip()[:200]}'
     rows = re.findall(r'(?ms)^RuleID:\s*(\S+).*?^File:\s*(\S+).*?^Line:\s*(\d+)', r.stdout + r.stderr)
     return [(f, int(n), f'gitleaks {k}') for k, f, n in rows] or ([('?', 0, 'gitleaks')] if r.returncode == 1 else []), ''
 
@@ -390,7 +392,7 @@ def gitleaks(gdir, rng='', staged=False):
 def r_secret(c):
     """SECRET: no added line looks like a secret (gitleaks, else SECRETS); a gitleaks failure is named."""
     hits = c.get('secretHits') or []
-    return ([('SECRET', c['secretErr'], 'install or fix gitleaks, re-run')] if c.get('secretErr') else []) + \
+    return ([('SECRET', c['secretErr'], 'pass --dir <its worktree>, git fetch origin or fix gitleaks; re-run')] if c.get('secretErr') else []) + \
         ([('SECRET', f'{len(hits)} added line(s) look like a secret: ' + ', '.join(f'{f}:{n} {k}' for f, n, k in hits[:5]),
            'move the value to config or the secret store (secrets.store), never the repo; one already pushed is rotated')] if hits else [])
 
@@ -399,6 +401,7 @@ def lint_facts(gdir, base, head, own=None):
     """(findings, why not run): changed-line lint (lint_changed.py; files the repo's own hook lints skipped) and the typecheck (crafty.py
     check -Step typecheck, memory-gated) of a worktree at head; the package folder of each changed .ts file is one typecheck."""
     if not gdir or git(gdir, 'rev-parse', 'HEAD').strip() != git(gdir, 'rev-parse', head).strip():
+        print(f'LINT not run: {gdir or "no checkout"} is not at the checked head {str(head)[:10]}', file=sys.stderr)
         return [], ''   # another checkout: nothing on disk to lint (revy's plain precheck)
     from _kit import params
     kit, out, why = DT.KIT_DIR, [], []
@@ -428,7 +431,7 @@ def lint_facts(gdir, base, head, own=None):
             memo = {}
         import zlib
         state = git(gdir, 'rev-parse', 'HEAD').strip() + '-' + str(zlib.crc32(git(gdir, 'diff', 'HEAD').encode('utf-8', 'replace')))
-        for d in pk[:3]:
+        for d in pk:
             k, res = f'{os.path.normcase(d)}|{state}', None
             if (res := memo.get(k)) != []:   # [] = a clean run at this state
                 r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'check', '-Step', 'typecheck', '-Dir', d], params.num('check.typecheckSec'))
@@ -479,6 +482,8 @@ def diff_facts(gdir, base, head, repo='', lint=True):
     """SECRET, ID-COMMENT and LINT facts of base...head (head 'STAGED': the staged diff, no LINT); files the repo's own hook checks skip
     the kit's copy (owner 2026-12-03: the repo's tooling first, the kit's only where it has none)."""
     c, own, staged = {}, own_checks(gdir, repo), head == 'STAGED'
+    if not staged and not git(gdir, 'merge-base', base, head).strip():   # an unread diff is no clean diff
+        return {'secretErr': f'nothing checked: {base}...{str(head)[:12]} is not readable in {gdir}'}
     diff = git(gdir, 'diff', '--cached', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '-U0') if staged else diff_u0(gdir, f'{base}...{head}')
     if (idrx := DT.cfg('mr.commentIds', '')):
         try:
@@ -486,7 +491,7 @@ def diff_facts(gdir, base, head, repo='', lint=True):
         except (re.error, TypeError) as e:
             c['idErr'] = f'mr.commentIds {idrx!r} is no valid regex ({e})'
     if own.get('secrets') != []:   # [] = the hook scans every file: no kit scan
-        gl, c['secretErr'] = timed('secrets', gitleaks, gdir, f'{base}..{head}', staged)
+        gl, c['secretErr'] = timed('leaks', gitleaks, gdir, f'{base}..{head}', staged)
         c['secretHits'] = [h for h in (gl if gl is not None else secret_hits(diff)) if not covered(own, 'secrets', h[0])]
     if lint and not staged and DT.step('steps.dev.precheck.LINT', DT.CFG) != 'off':   # lint=False: a report-only scan of an older diff (finish: 179 s run, learny-9)
         c['lintHits'], c['lintErr'] = timed('lint', lint_facts, gdir, base, head, own)
@@ -631,6 +636,8 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
         c['headMsg'] = git(gdir, 'log', '-1', '--format=%B', head) if c['marker'] else ''
         c['globs'] = DT.scope_of(branch_wt(gdir, branch) or gdir, DT.SCOPE, ref)
         c['outside'] = DT.scope_outside(files, c['globs']) if DT.scope_refusal(files, c['globs'], branch, ref, 'precheck') else []   # a recorded scope word passes
+    else:
+        c['secretErr'] = f'nothing checked: no readable checkout for {ref or "the MR"}'
     if tid:
         c['loopOk'], c['loopEv'], c['loopHead'] = loop_facts(tid)
         if gdir and c.get('loopHead') and head and git(gdir, 'cat-file', '-t', c['loopHead']).strip() == 'commit':   # another repo's loop head: no comparison
@@ -648,6 +655,10 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
 def loop_gap(tid, gdir, base, head):
     """The LOOP rule for one MR head; devtools.py merge runs it too (2026-11-26: a merge passed while precheck refused LOOP)."""
     c = {'task': tid, 'head': head}
+    if gdir and head and git(gdir, 'cat-file', '-t', head).strip() != 'commit':   # pushed since the last fetch: its diff read as "no code changed"
+        git(gdir, 'fetch', '-q', 'origin', head)
+        if git(gdir, 'cat-file', '-t', head).strip() != 'commit':
+            return [('LOOP', f'the head {head[:10]} is not in {gdir}: its changes since the loop are unknown', 'git fetch origin there')]
     c['loopOk'], c['loopEv'], c['loopHead'] = loop_facts(tid)
     if gdir and base and head:
         c['codeFiles'] = [f for f in git(gdir, 'diff', '--name-only', f'{base}...{head}').splitlines() if f.strip() and not DOC_ONLY.search(f)]
@@ -842,6 +853,8 @@ def precheck_cmd(argv):
     for ref, title, body, gdir, base, head, branch, pipe, state, *_ in todo:
         c = context(branch_task(tid, branch), title, body.replace('\r\n', '\n'), gdir, base, head, ref, branch)
         c.update(pipeline=pipe, ref=ref, state=state)
+        if state == 'merged':   # its branch is gone: a head not here was checked at its merge
+            c['secretErr'] = ''
         if kind:
             c.update(kind=kind, diff=diff_u0(gdir, f'{base}...{head}') if gdir and base and head else '')
         if gdir and base and head and not c.get('globs'):   # a silent SCOPE read as in-area (lessons 2026-12-05/06)

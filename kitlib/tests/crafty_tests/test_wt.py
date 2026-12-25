@@ -117,6 +117,17 @@ def test_wt_commit_paths(module_kit, outer):
     (o / 'g2.txt').write_text('g2 \n')
     fmt = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: reformat', '-Paths', 'g1.txt,g2.txt')   # a formatter's whole-file hunks warn
     assert fmt.returncode == 0 and '2 whitespace-only hunk(s) outnumber the 0 real one(s)' in fmt.stderr
+    git(o, 'rm', '-q', 'g1.txt')   # git add refuses a git rm'd name: the group is committed all the same
+    (o / 'g2.txt').write_text('g2 again\n')
+    assert wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: one out', '-Paths', 'g1.txt,g2.txt').returncode == 0
+    assert git(o, 'show', '--name-only', '--format=', 'HEAD').stdout.split() == ['g1.txt', 'g2.txt']
+    (o / 'g2.txt').write_text('staged\n')
+    git(o, 'add', 'g2.txt')
+    (o / 'g3').mkdir()
+    git(o / 'g3', 'init', '-q')   # a repo with no commit: git add -A stops there and stages nothing
+    bad = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: half')
+    assert bad.returncode and 'git add failed, nothing committed' in bad.out + bad.stderr and git(o, 'log', '-1', '--format=%s').stdout.strip() == 'chore: one out'
+    (o / 'g3').rename(o.parent / 'g3')
 
 
 def test_a_cut_commit_is_repeated_with_its_flags():
@@ -406,6 +417,15 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
     assert git(g, 'rev-parse', 'origin/f').stdout == git(g, 'rev-parse', 'f').stdout
     from types import SimpleNamespace as NS   # over sync.maxCommits: refused, at it: synced
     from crafty.lib import wt as W
+    o3 = tmp_path / 'o3'   # another's commit on the branch: refused, never overwritten
+    git(tmp_path, 'clone', '-q', '-b', 'f', str(bare), str(o3))
+    (o3 / 'x.txt').write_text('x\n')
+    save_git_repo(o3, 'theirs on f')
+    git(o3, 'push', '-q', 'origin', 'f')
+    (g / 'f.txt').write_text('f2\n')
+    save_git_repo(g, 'mine 2')
+    assert crafty(module_kit, 'wt', 'push', '-Dir', g).returncode and git(bare, 'log', '-1', '--format=%s', 'f').stdout.strip() == 'theirs on f'
+    git(g, 'reset', '-q', '--hard', 'HEAD~1')
     with pytest.MonkeyPatch.context() as mp:   # git cannot count: refused, never pushed as up to date
         mp.setattr(W, 'behind', lambda *a: None)
         with pytest.raises(W.WtError, match='cannot compare'):

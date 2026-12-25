@@ -21,6 +21,35 @@ def test_pool_warm_learns_from_held(monkeypatch, tmp_path):
 
 
 @pytest.mark.real
+def test_sync_never_moves_a_branch_a_lease_just_took(tmp_path, monkeypatch):
+    """wt pool's sync: a branch checked out after the sync listed the worktrees stays; a free one goes forward; a failed fetch is on record."""
+    up, r, s, kit = (tmp_path / n for n in ('up', 'r', 's', 'kit'))
+    up.mkdir()
+    git(up, 'init', '-q', '-b', 'main')
+    git(up, 'commit', '-q', '--allow-empty', '-m', 'i')
+    git(tmp_path, 'clone', '-q', str(up), str(r))
+    for b in ('f/x', 'f/y'):
+        git(r, 'branch', '-q', '--track', b, 'origin/main')
+    git(r, 'checkout', '-q', '--detach')
+    git(up, 'commit', '-q', '--allow-empty', '-m', 'new')
+    monkeypatch.setattr(S.paths, 'kit_path', lambda name, *a, **kw: (kit / name).mkdir(parents=True, exist_ok=True) or str(kit / name))
+    monkeypatch.setattr(S, 'pool_size', lambda x: 0)
+    real = S.git
+
+    def racing(d, *a, **kw):
+        if 'refs/remotes/origin/main:refs/heads/f/x' in a:
+            git(r, 'worktree', 'add', '-q', str(s), 'f/x')
+        return real(d, *a, **kw)
+    monkeypatch.setattr(S, 'git', racing)
+    at = lambda b: git(r, 'log', '-1', '--format=%s', b).stdout.strip()
+    got = S.sync_repo(str(r))
+    assert got['diverged'] == ['f/x update failed'] and (at('f/x'), at('f/y')) == ('i', 'new')
+    git(r, 'remote', 'set-url', 'origin', str(tmp_path / 'gone'))
+    S.sync_repo(str(r))
+    assert S.repo_sync_state()[0]['err'].startswith('fetch failed')
+
+
+@pytest.mark.real
 def test_sweep_keeps_the_deploy_merge_worktree(tmp_path, monkeypatch):
     """kit_sweep keeps a clean idle deploymerge-* worktree for the next merge's reset."""
     repo, root = tmp_path / 'repo', tmp_path / 'wt'
