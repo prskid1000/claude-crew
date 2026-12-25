@@ -1,7 +1,7 @@
 """Paths (kitbag.py kit_path): every runtime / durable path by name from kit.example.json _paths.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L26-61 places · L64-90 names · L93-114 files · L117-202 trees"""
+Sections: L26-61 places · L64-98 names · L101-122 files · L125-210 trees"""
 import json, os, re
 import os.path as osp
 
@@ -77,8 +77,16 @@ def fnv(s):
 
 def hash_text(text, algorithm='SHA256', n=0):
     """Compute uppercase hex digest (MD5 | SHA1 | SHA256) of UTF-8 text; n > 0: its first n characters (a short id)."""
-    import hashlib
-    h = hashlib.new(algorithm.lower(), str(text or '').encode('utf-8')).hexdigest().upper()
+    b = str(text or '').encode('utf-8')
+    try:   # every tool call's stop check hashes one small file: hashlib loads OpenSSL (6 ms), its built-in SHA1 nothing
+        from _sha1 import sha1
+    except ImportError:
+        sha1 = None
+    if sha1 and algorithm.upper() == 'SHA1':
+        h = sha1(b).hexdigest().upper()
+    else:
+        import hashlib
+        h = hashlib.new(algorithm.lower(), b).hexdigest().upper()
     return h[:n] if n > 0 else h
 
 

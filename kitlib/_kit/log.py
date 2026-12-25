@@ -6,7 +6,7 @@ import functools, datetime, json, os, re, time
 import os.path as osp
 
 from .paths import MAP, kit_path, kit_stamp, main_clone
-from .private_files import AWS_ID
+from .fmt import AWS_ID
 
 LOG = MAP['log']
 _MASKS = [(re.compile(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r), n) for p, r, *n in LOG['mask']]   # .NET -replace: case-insensitive; n: the words a text needs for it

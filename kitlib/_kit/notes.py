@@ -7,11 +7,11 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-181 model · L184-448 select · L451-716 hook · L719-1046 write · L1049-1180 tidy · L1183-1194 moved"""
-import hashlib, importlib, json, os, re, time
+Sections: L16-180 model · L183-447 select · L450-734 hook · L737-1064 write · L1067-1198 tidy · L1201-1212 moved"""
+import importlib, json, os, re, time
 import os.path as osp
 
-from _kit import config, fmt, jsonio, locks, log, paths, proc, stops
+from _kit import config, fmt, jsonio, locks, paths, proc, stops
 
 # ---- model: files, levels, front matter, hits
 LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
@@ -22,9 +22,8 @@ PHASES = ('code', 'local', 'ship')
 START_CAP, START_MAX, ROLE_CAP = 1500, 25, 40   # step-0 tokens (default of notes.cap.start) and notes; start notes one role matches per level
 DUP, SIMILAR = 0.6, 0.35   # word-set overlap: the same fact / a near one
 OWNERS = ('owner', 'retro', 'migrated')   # sources whose notes start reviewed (status ok)
-from _kit.private_files import AWS_ID
 SECRET = re.compile(r'(?i)\b(?:passw(?:or)?d|pwd|token|secret|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|glpat|xox[bap])[-_][\w-]{16,}'
-                    rf'|(?-i:\b{AWS_ID}[0-9A-Z]{{16}}\b)')   # an AWS key id: upper case only
+                    rf'|(?-i:\b{fmt.AWS_ID}[0-9A-Z]{{16}}\b)')   # an AWS key id: upper case only
 STOP = frozenset('a an the and or of to in on for with is are be it its this that at by as from then than into one each'.split())
 
 
@@ -484,6 +483,13 @@ def _mt(f):
         return 0.0
 
 
+def _mtime_ns(f):
+    try:
+        return os.stat(f).st_mtime_ns
+    except OSError:
+        return 0
+
+
 def _dirs(kit=None):
     """Every note folder (each project's too): a saved, moved or removed note changes one's mtime."""
     out = []
@@ -493,11 +499,16 @@ def _dirs(kit=None):
     return out
 
 
+_INDEX = {}   # index file -> (its write time, its text parsed): a hook asks twice, the guard server on every call
+
+
 def index(kit=None):
     """<cache>/notes-index.json, what the hooks read (no note file opened): path notes (not rules: the harness loads those) and
     always / start notes, ranked; rebuilt when a note folder changed since."""
     f, ds, t0 = osp.join(paths.kit_path('cache', kit=kit), 'notes-index.json'), _dirs(kit), time.time()
-    old = jsonio.read_json(f)
+    was = _mtime_ns(f)
+    old = _INDEX[f][1] if was and _INDEX.get(f, (0,))[0] == was else jsonio.read_json(f)
+    _INDEX[f] = (was, old)
     if isinstance(old, dict) and 'cue' in old and old.get('dirs') == ds and max(map(_mt, ds), default=0) < old.get('built', 0):
         return old
     u = use(kit)
@@ -564,6 +575,7 @@ JUST = 3   # seconds: another command this soon after a note may be a parallel c
 
 
 def _key(text):
+    import hashlib
     return hashlib.sha1(text.encode('utf-8', 'replace')).hexdigest()[:12]
 
 
@@ -604,11 +616,17 @@ def mark_shown(ids, kit=None):
         pass
 
 
-def _pick(cand, roles, seen, cap, most, room):
-    """The candidates in rank order this agent has not seen, whose roles match, inside the call cap, note count and session room."""
+def _mine(key, who, agent_type, kit):
+    """The index entries under key for this agent's roles: first, so a hook compiles no regex of another role's note (64 of them for `task:`)."""
+    roles = _roles(who, agent_type, kit)
+    return [e for e in index(kit).get(key) or [] if not e['roles'] or any(_in(r, e['roles']) for r in roles)]
+
+
+def _pick(cand, seen, cap, most, room):
+    """The candidates in rank order this agent has not seen, inside the call cap, note count and session room."""
     out, used = [], 0
     for e in cand:
-        if e['id'] in seen or (e['roles'] and not any(_in(r, e['roles']) for r in roles)):
+        if e['id'] in seen:
             continue
         if not e.get('must'):
             if len(out) >= most or used + e['tok'] > min(cap, room):   # too big for what is left: a smaller one may still fit
@@ -622,13 +640,13 @@ def inject_path(file, who, agent_type='', kit=None, session_cap=SESSION_CAP):
     """The Read / Edit hook text: path notes whose globs match <file> and the agent's roles, once per agent (who = <session>-<agent>), capped."""
     p = osp.abspath(str(file)).replace('\\', '/')
     hits = []
-    for i, e in enumerate(index(kit).get('path') or []):
+    for i, e in enumerate(_mine('path', who, agent_type, kit) if who else []):
         m = max((len(g.replace('*', '')) for g in e['globs'] if glob_re(g).search(p)), default=-1)
         hits += [(-m, i, e)] if m >= 0 else []
-    if not hits or not who:
+    if not hits:
         return ''
     seen, used = _seen(who, kit)
-    got = _pick([e for _, _, e in sorted(hits, key=lambda x: x[:2])], _roles(who, agent_type, kit), seen, INJECT_CAP, INJECT_MAX, session_cap - used)
+    got = _pick([e for _, _, e in sorted(hits, key=lambda x: x[:2])], seen, INJECT_CAP, INJECT_MAX, session_cap - used)
     if not got:
         return ''
     _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit)
@@ -642,18 +660,18 @@ def inject_cue(text, who, agent_type='', kit=None, task=False, call='', runs='')
     if not task:   # one spelling: `git -C <dir> <verb>` and a quoted script path match like the plain form
         text, runs = (re.sub(r'\bgit(?:\.exe)?(?:\s+(?:-[Cc]\s+(?:"[^"]*"|\'[^\']*\'|\S+)|--no-pager|--git-dir=\S+|--work-tree=\S+))*(?=\s)', 'git', re.sub(r'\.py["\']', '.py', x)) for x in (text, runs))
     hits, hard = [], set()
-    for e in index(kit).get('cue') or []:
+    for e in _mine('cue', who, agent_type, kit) if who else []:
         for c in e['cues']:
             pre, rx = CUE.match(c).groups()
             if (pre == 'task:') == task and re.search(rx, text, re.I):
                 hits += [e] if e not in hits else []
                 hard |= {e['id']} if pre == '!' and any(not re.match(r'\s+(--help|-h)(?=\s*(?:[;&|\r\n]|$))', runs[m.end():]) for m in re.finditer(rx, runs, re.I)) else set()
-    if not hits or not who:
+    if not hits:
         return '', False
     seen, used = _seen(who, kit)
     again = seen & hard & _unread(who, call, raw, kit) if hard else set()   # refused once more; the window runs from their first mark, so it ends
     seen = seen - again
-    got = _pick([dict(e, must=True) if e['id'] in hard else e for e in hits], _roles(who, agent_type, kit), seen, INJECT_CAP, INJECT_MAX, SESSION_CAP - used)
+    got = _pick([dict(e, must=True) if e['id'] in hard else e for e in hits], seen, INJECT_CAP, INJECT_MAX, SESSION_CAP - used)
     if not got:
         return '', False
     _show(who, [(e['id'], 'must' if e.get('must') else e['tok']) for e in got], kit, call, raw)
@@ -679,10 +697,10 @@ def inject_live(who, agent_type='', kit=None):
         open(sf, 'a').close()
         return ''
     day = time.strftime('%Y-%m-%d', time.localtime(since))   # created since: a pull or an edit of an old note is no news
-    fresh = [e for e in index(kit).get('live') or [] if e['at'] > since and str(e.get('day')) >= day]
+    fresh = [e for e in _mine('live', who, agent_type, kit) if e['at'] > since and str(e.get('day')) >= day]
     if not fresh:
         return ''
-    got = _pick(fresh, _roles(who, agent_type, kit), _seen(who, kit)[0], LIVE_CAP, LIVE_MAX, LIVE_CAP)
+    got = _pick(fresh, _seen(who, kit)[0], LIVE_CAP, LIVE_MAX, LIVE_CAP)
     if not got:
         return ''
     _show(who, [(e['id'], 'live') for e in got], kit)
@@ -981,7 +999,7 @@ def _signal(row, kit=None):
     """One row of the signals log (a worktree's own .state is lost with it: the main clone's)."""
     f = paths.kit_path('signals', create=True, kit=paths.main_clone(kit or paths.KIT_DIR))
     with locks.locked(f), open(f, 'a', encoding='utf-8', newline='\n') as fh:
-        fh.write(json.dumps(dict({'at': log.kit_stamp()}, **row, source='note'), ensure_ascii=False) + '\n')
+        fh.write(json.dumps(dict({'at': paths.kit_stamp()}, **row, source='note'), ensure_ascii=False) + '\n')
 
 
 def regression(body, kit=None):
