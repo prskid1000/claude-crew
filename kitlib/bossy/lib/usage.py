@@ -830,7 +830,7 @@ def get_usage(now=None, days=7, seconds=None):
                 live = rst in ('running', 'stuck')
                 last_w = status.workflow_last_write(w.path)
                 labels, no_res, rs = {}, {}, []
-                for s in (x for x in ev if x.get('type') == 'started'):
+                for s in {str(x.get('agentId')): x for x in ev if x.get('type') == 'started'}.values():   # a resumed agent starts twice in the journal: one transcript, one step
                     f = osp.join(w.path, f"agent-{s.get('agentId')}.jsonl")
                     if not osp.exists(f):
                         continue

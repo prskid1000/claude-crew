@@ -179,7 +179,7 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     transcript(s1 / 'subagents' / 'agent-k1.jsonl', 'claude-opus-5-6', (24,))
     wd = s1 / 'subagents' / 'workflows' / 'wf_1'
     transcript(wd / 'agent-w1.jsonl', 'claude-sonnet-5-6', (29, 2, 1))   # a workflow step over two days
-    (wd / 'journal.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in ({'type': 'started', 'agentId': 'w1', 'label': 'dev:x'}, {'type': 'result', 'agentId': 'w1', 'result': {'status': 'pass'}})), encoding='utf-8')
+    (wd / 'journal.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in ({'type': 'started', 'agentId': 'w1', 'label': 'dev:x'}, {'type': 'started', 'agentId': 'w1', 'label': 'dev:x'}, {'type': 'result', 'agentId': 'w1', 'result': {'status': 'pass'}})), encoding='utf-8')
     for off in (0, 10 ** 9):   # read once, then all again with every file known (a new record version): a copied message counts once, with the agent that sent it
         cf = usage.paths.kit_path('usage-cache', create=True)
         usage.jsonio.write_atomic(cf, json.dumps({'files': {f: {**r, 'off': off} for f, r in ((usage.jsonio.read_json(cf) or {}).get('files') or {}).items()}}))
