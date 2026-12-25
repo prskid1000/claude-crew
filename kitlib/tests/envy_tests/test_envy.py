@@ -192,11 +192,13 @@ def test_loop_chores_and_cleanup_roots(kit_env, monkeypatch, tmp_path):
     root = tmp_path / 'x-wt'
     for n in ('lane-falcon-r', 'lane-kestrel-r'):
         (root / n).mkdir(parents=True)
-    (tmp_path / 'data' / 'shop').mkdir(parents=True)   # named by a service's env value through {env}
-    (tmp_path / 'data' / 'old').mkdir()
+    data = f'{tmp_path.as_posix()}/data'
+    for n in ('shop', 'shop-env', 'shop-dir', 'old'):   # named by a service's env value, an env-level one, {dir}; by nothing
+        (tmp_path / 'data' / n).mkdir(parents=True)
     ec = types.SimpleNamespace(env_names=lambda: ['shop'], env_repos=lambda n: {'r': {'wt': str(root / 'lane-falcon-r')}},
-                               env_services=lambda n: [{'name': 'api', 'env': {'DATA': f'{tmp_path.as_posix()}/data/{{env}}'}}],
-                               expand_placeholders=lambda t, n, *a: t.replace('{env}', n), le=lambda: {'cleanup': {'dataRoots': [f'{tmp_path.as_posix()}/data']}})
+                               env_services=lambda n: [{'name': 'api', 'start': 'run {dir}'}], svc_dir=lambda n, s: f'{data}/shop-dir',
+                               env_vars=lambda n, s: {'DATA': f'{data}/shop' if s else f'{data}/shop-env'},
+                               expand_placeholders=lambda t, n, s, d, a: t.replace('{dir}', d), le=lambda: {'cleanup': {'dataRoots': [data]}})
     monkeypatch.setattr(cleanup, 'config', ec)
     monkeypatch.setattr(cleanup, 'kc', types.SimpleNamespace(conf=lambda: types.SimpleNamespace(worktree_roots=[f'{tmp_path.as_posix()}//x-wt/'], workspace=str(tmp_path))))
     assert [osp.basename(o['path']) for o in cleanup.get_env_orphans() if o['kind'] == 'worktree'] == ['lane-kestrel-r']
@@ -702,6 +704,9 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
     with monkeypatch.context() as mp:   # no mark: nothing is deleted
         mp.setattr(db, 'new_mark', lambda *a: (_ for _ in ()).throw(RuntimeError('binlog off')))
         with pytest.raises(RuntimeError, match='nothing deleted: no mark to go back to .binlog off'):
+            list(ts.tenant_drop('shop', ['ACME']))
+        mp.setattr(state, 'read_state', lambda e, st=iter([{'leases': {}, 'holds': {}}, {'leases': {'a': {}}, 'holds': {}}]): next(st))
+        with pytest.raises(RuntimeError, match='the env is in use'):   # a lease taken while the plans were made
             list(ts.tenant_drop('shop', ['ACME']))
         assert not gone and not [q for q in ran if 'DELETE FROM' in q]
     out = list(ts.tenant_drop('shop', ['ACME']))

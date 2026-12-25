@@ -74,15 +74,15 @@ def test_new_base_ini():
 
 
 def test_apply_writes_only_what_is_kept(tmp_path, monkeypatch):
-    """_apply_copy: a fresh datadir, the kept schema dumped and loaded; never CLONE, DROP DATABASE or a plugin install."""
+    """_apply_copy: a fresh datadir, the kept schema dumped and loaded; never CLONE, DROP DATABASE or a plugin install; a silent dump failure stops it."""
     from envy.lib import mysql_base_move as m
-    lane_dir, argvs, sent = str(tmp_path / 'lane1'), [], []
+    lane_dir, argvs, sent, dump_rc = str(tmp_path / 'lane1'), [], [], [0]
 
     def spawn(argv, **_):
         argvs.append(argv)
         if '--initialize-insecure' in argv:
             os.makedirs(lane_dir)
-        return types.SimpleNamespace(poll=lambda: 0, returncode=0, pid=1, stdout=types.SimpleNamespace(close=lambda: None), wait=lambda: 0, kill=lambda: None)
+        return types.SimpleNamespace(poll=lambda: 0, returncode=dump_rc[0] if argv[0] == 'mysqldump' else 0, pid=1, stdout=types.SimpleNamespace(close=lambda: None), wait=lambda: 0, kill=lambda: None)
 
     def sql(mysql, port, q, raw=False, env=None):
         sent.append(q)
@@ -94,8 +94,15 @@ def test_apply_writes_only_what_is_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(m, '_test_listen', lambda port: True)
     monkeypatch.setattr(m, '_tree_write_mb', lambda pid: 0)
     (tmp_path / 'from.ini').write_text('\n'.join(TPL), encoding='utf-8')
-    m._apply_copy(plan=[{'dir': lane_dir, 'ini': str(tmp_path / 'lane1.ini'), 'port': 3318, 'env': 'shop', 'keep': ['shop', 'gone']}], ini_from=str(tmp_path / 'from.ini'),
-                  mysql='mysql', mysqld='mysqld', mysqldump='mysqldump', bin=str(tmp_path), donor_port='3306', verify_port='3399', admin_schema='{env}', pool_table='')
+    copy = lambda: m._apply_copy(plan=[{'dir': lane_dir, 'ini': str(tmp_path / 'lane1.ini'), 'port': 3318, 'env': 'shop', 'keep': ['shop', 'gone']}], ini_from=str(tmp_path / 'from.ini'),
+                                 mysql='mysql', mysqld='mysqld', mysqldump='mysqldump', bin=str(tmp_path), donor_port='3306', verify_port='3399', admin_schema='{env}', pool_table='')
+    dump_rc[0] = 2
+    with pytest.raises(cli.Stop, match='dump exit 2'):
+        copy()
+    shutil.rmtree(lane_dir)
+    argvs.clear()
+    dump_rc[0] = 0
+    copy()
     init, serve, dump, load = argvs
     assert '--initialize-insecure' in init and {'--skip-log-bin', '--innodb-file-per-table=ON'} <= set(serve) and load[0] == 'mysql'
     assert {'--single-transaction', '--no-tablespaces', '--routines', '--triggers', '--events'} <= set(dump) and dump[-2:] == ['--databases', 'shop']
@@ -498,13 +505,8 @@ def test_lane_resync_keeps_the_built_target(monkeypatch, tmp_path):
     assert sb.get_train_pin_base(st, 'java', [], [], ['deploy']) == 'built'
 
 
-def test_failed_steps_are_said_and_covered(monkeypatch, tmp_path):
-    """A migration set that cannot list its SQL is named and its changed files name the tables; a killed shell whose child keeps the pipes
-    returns; a check build carries the file time stage_artifacts compares; the tenant list asks only envs on its own DB port; the column
-    model's drop marks first; a robocopy that left files out fails the base move."""
-    import datetime
-    import subprocess
-    from envy.lib import code, config, db, db_presets, mysql_base_move as mb, shared_builds as sb, tenant_models as tm, tenant_schema as ts
+def test_a_failed_migration_set_is_named_and_its_files_name_the_tables(monkeypatch, tmp_path):
+    from envy.lib import code, config, db_presets
     mig = tmp_path / 'migrations' / 'b.sql'
     mig.parent.mkdir()
     mig.write_text('ALTER TABLE t ADD c int')
@@ -521,9 +523,18 @@ def test_failed_steps_are_said_and_covered(monkeypatch, tmp_path):
                         (code, 'get_mig_tool', lambda e: 'lb'), (code, 'test_mig_verb', lambda *a: True), (code, 'mig_verb', verb), (code, 'mig_root', lambda e: str(tmp_path / 'm')),
                         (code, '_git', lambda *a: types.SimpleNamespace(out='migrations/b.sql\n')), (db_presets, 'db_fb', lambda e, v, a: asked.append(a[1]) or {'items': [{'table': 't'}]})):
             mp.setattr(o, n, v)
-        via = code.get_mig_touched('shop', 'r', 'a', 'b')['via']
+        got = [code.get_mig_touched('shop', 'r', 'a', 'b')]
+        mp.setattr(code, '_git', lambda *a: types.SimpleNamespace(out=''))
+        got.append(code.get_mig_touched('shop', 'r', 'a', 'b'))
+    via = got[0]['via']
     assert asked[0].endswith('migrations/b.sql') and 'pending-r-good.sql' in asked[0], asked
     assert via == 'lb update-sql (good), 1 migration file(s), failed set bad: liquibase: no connection'
+    assert not got[0]['unknown'] and got[1]['unknown']   # no changed file for the failed set: a restore past it is refused
+
+
+def test_a_killed_shell_whose_child_keeps_the_pipes_returns(monkeypatch):
+    import subprocess
+    from envy.lib import db
 
     class Stuck:
         pid, returncode = 1, None
@@ -537,6 +548,10 @@ def test_failed_steps_are_said_and_covered(monkeypatch, tmp_path):
         r = db._shell_exe('x', 1)
         assert (r.code, r.out) == (-1, '')
 
+
+def test_a_check_build_carries_the_file_time_staging_compares(monkeypatch, tmp_path):
+    import datetime
+    from envy.lib import shared_builds as sb
     jar = tmp_path / 'app.jar'
     jar.write_text('x')
     now = datetime.datetime.now().astimezone()
@@ -548,6 +563,9 @@ def test_failed_steps_are_said_and_covered(monkeypatch, tmp_path):
         mp.setattr(sb.jsonio, 'read_json', lambda *a: rec)
         assert sb.find_check_build('shop', {'build': 'mvn package', 'artifact': '*.jar'})['t'] == osp.getmtime(jar)
 
+
+def test_tenant_list_asks_only_envs_on_its_own_db_port(monkeypatch):
+    from envy.lib import config, tenant_schema as ts
     port, rows = {'shop': 3306, 'same': 3306, 'far': 3406}, []
     with monkeypatch.context() as mp:
         for o, n, v in ((config, 'env_names', lambda: list(port)), (config, 'get_env_cfg', lambda e: {'db': {'port': port[e]}, 'tenants': {'schema': 'adm'}}),
@@ -556,6 +574,9 @@ def test_failed_steps_are_said_and_covered(monkeypatch, tmp_path):
             mp.setattr(o, n, v)
         assert [t['name'] for t in ts.get_tenant_list('shop')] == ['t-shop', 'lost'] and rows == ['shop', 'same']
 
+
+def test_column_tenant_drop_marks_first(monkeypatch):
+    from envy.lib import config, db, db_presets, tenant_models as tm
     did = []
     with monkeypatch.context() as mp:
         for o, n, v in ((config, 'get_env_cfg', lambda e: {'tenants': {'column': {'table': 'tenant', 'column': 'tenant'}}}), (db, 'new_mark', lambda *a: did.append('mark') or 'm1'),
@@ -563,10 +584,14 @@ def test_failed_steps_are_said_and_covered(monkeypatch, tmp_path):
             mp.setattr(o, n, v)
         assert 'mark m1' in list(tm._col_drop({'e': 'shop', 'names': ['t1']}))[0] and did == ['mark', 'delete']
 
-    cfg = tmp_path / 'kit.json'
+
+def test_base_move_fails_when_robocopy_leaves_files_out(monkeypatch, tmp_path):
+    from envy.lib import mysql_base_move as mb
+    cfg, src = tmp_path / 'kit.json', tmp_path / 'es'
+    src.mkdir()
     monkeypatch.setattr(mb, 'SYS_DRIVE', re.escape(tmp_path.as_posix()))
     monkeypatch.setattr(mb, '_lanes_max', lambda *a, **k: 1)
     monkeypatch.setattr(mb.proc, 'run_exe', lambda *a, **k: types.SimpleNamespace(code=9, out='ERROR 112 disk full'))
-    cfg.write_text(json.dumps({'localEnv': {'envs': {'shop': {'services': [{'name': 'search', 'start': f'os -Epath.data={mig.parent.as_posix()}'}]}}}}))
+    cfg.write_text(json.dumps({'localEnv': {'envs': {'shop': {'services': [{'name': 'search', 'start': f'os -Epath.data={src.as_posix()}'}]}}}}))
     with pytest.raises(cli.Stop, match='robocopy exit 9'):
         mb._move_search(plan=[{'env': 'shop'}], config_file=str(cfg), lanes=str(tmp_path), birds=['falcon'])

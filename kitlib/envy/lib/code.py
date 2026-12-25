@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-19 base · L22-44 helpers · L47-90 code · L93-95 migrations · L98-428 migration tool · L431-699 shared builds"""
+Sections: L14-19 base · L22-44 helpers · L47-90 code · L93-95 migrations · L98-430 migration tool · L433-701 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -273,7 +273,9 @@ def get_mig_touched(e, rn, base, head):
         return {'items': [], 'unknown': True, 'via': 'nothing found'}
     j = db_presets.db_fb(e, 'touched', ['--files', ','.join(files)])
     items = _arr((j or {}).get('items'))
-    return {'items': items, 'unknown': not items, 'via': ', '.join(via)}
+    # a failed set whose changed files name no table: its tables are unknown whatever the other sets say
+    lost = failed and not (files[n0:] and _arr((db_presets.db_fb(e, 'touched', ['--files', ','.join(files[n0:])]) or {}).get('items')))
+    return {'items': items, 'unknown': not items or bool(lost), 'via': ', '.join(via)}
 
 
 def reset_edited_checksums(e, env_repos, cur, new_layers):

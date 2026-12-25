@@ -70,11 +70,11 @@ def get_env_orphans():
     none = {'port': ''}
     parts = []
     for n in envs:
+        parts += config.env_vars(n, {}).values()   # .env files and envs.<env>.env too
         for s in config.env_services(n):
-            for k in ('start', 'build', 'dataDir'):
-                if s.get(k):
-                    parts.append(config.expand_placeholders(str(s[k]), n, s, cf.workspace, ''))
-            parts += [config.expand_placeholders(str(v), n, s, cf.workspace, '') for v in (s.get('env') or {}).values()]
+            d = config.svc_dir(n, s)
+            parts += [config.expand_placeholders(str(s[k]), n, s, d, '') for k in ('start', 'build', 'dataDir') if s.get(k)]
+            parts += config.env_vars(n, s).values()
     parts.append(json.dumps(config.le(), indent=2, ensure_ascii=False, default=str).replace('\\\\', '\\'))   # + every config value (db, stop, ...)
     text = '\n'.join(parts).replace('\\', '/').lower()
     for root in [x for x in (((config.le() or {}).get('cleanup') or {}).get('dataRoots') or []) if x]:   # a folder, or { dir, match }
