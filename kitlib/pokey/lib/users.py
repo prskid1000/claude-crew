@@ -1,7 +1,7 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L17-76 steps · L79-356 user · L359-405 ui login"""
+Sections: L17-76 steps · L79-359 user · L362-408 ui login"""
 import datetime as dt, json, os, re
 from typing import Literal
 
@@ -240,6 +240,8 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
                     if local:   # stored before this create: it stays
                         tt['users'][name] = local
                     tt['created'].pop(name, None)
+                    if old:
+                        tt['created'][name] = old
                 save(drop)
                 if pw_ref.startswith('secret:') and not keep:   # only the secret this create wrote
                     secret_op('delete', pw_ref[7:])
@@ -261,8 +263,9 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
             state += '-LOGIN-FAIL'
     print(f"{state} {name} (role {role}) on {target} tenant '{tenant}'{check} · password in targets.local.json (not shown): pokey.py api -Target "
           f'{target} -As {name} · ui login -Target {target} -As {name}')
-    print(f"SETUP_CHANGE: test login {name} ({role}) {'reused' if state.startswith('EXISTS') else 'created'} on {target}/{tenant}; remove: "
-          f'pokey.py user deactivate -Target {target} -Name {name}')
+    if not found or mk:   # a shared login that was there: nothing to remove
+        print(f"SETUP_CHANGE: test login {name} ({role}) {'reused' if state.startswith('EXISTS') else 'created'} on {target}/{tenant}; remove: "
+              f'pokey.py user deactivate -Target {target} -Name {name}')
     return 1 if state.endswith('LOGIN-FAIL') else 0
 
 

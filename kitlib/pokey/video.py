@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-123 config · L125-403 fetchers · L405-426 probe · L428-434 parts · L436-560 transcribe · L562-674 vision ·
-  L676-802 index · L804-882 read · L884-1016 verbs · L1018-1167 cli
+Sections: L42-123 config · L125-410 fetchers · L412-433 probe · L435-441 parts · L443-567 transcribe · L569-681 vision ·
+  L683-809 index · L811-889 read · L891-1023 verbs · L1025-1174 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -371,14 +371,21 @@ def fetch(link, refresh=False):
     d = key_dir(key)
     fj = osp.join(d, 'fetch.json')
     old = load_json(fj)
+    src = osp.join(d, 'src')
+    was = src + '.was'
+    if osp.isdir(was):   # a refresh was killed: its src is partial, the kept copy is the good one
+        shutil.rmtree(src, ignore_errors=True)
+        with contextlib.suppress(OSError):
+            os.replace(was, src)
     if old and not refresh and old.get('kind') in ('video', 'image') and osp.isfile(old.get('file', '')) and (name != 'file' or old.get('srcSha') == sha_file(link)):
         old['cached'] = True
         return old
-    src = osp.join(d, 'src')
-    was = src + '.was'
     shutil.rmtree(was if osp.isdir(src) else src, ignore_errors=True)
     if osp.isdir(src):   # kept until the new copy is here: a refresh of a dead link leaves the old one usable
-        os.replace(src, was)
+        try:
+            os.replace(src, was)
+        except OSError:   # Windows: another run reads a file in it: replaced in place
+            shutil.rmtree(src, ignore_errors=True)
     os.makedirs(src, exist_ok=True)
     t0 = time.time()
     try:

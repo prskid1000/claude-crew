@@ -58,6 +58,8 @@ def test_tester_screen_raises_the_original_throw(monkeypatch):
 
 def test_matrix_names_a_failed_connect():
     s = _S()
+    s.page = _Page()
+    s.page.url, s.page.context = 'about:blank', type('C', (), {'storage_state': lambda self: {}})()
     s.connect = lambda: (_ for _ in ()).throw(RuntimeError('CDP refused'))
     rows = uc.matrix(s, lambda v: {'result': 'PASS'}, {'viewports': ['1366x768', '390x844']}, parallel=2)
     assert [r['result']['error'] for r in rows] == ['no browser connection: CDP refused'] * 2

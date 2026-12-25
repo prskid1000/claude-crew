@@ -253,6 +253,16 @@ def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, m
     with pytest.raises(cli.Stop):   # a failed create: the ref and its secret stay
         users.user('create', target='t', name='qa1', role='admin', run='')
     assert seen[1] == 'pw-real' and 'delete' not in ops and json.loads(f.read_text(encoding='utf-8'))['targets']['t']['users']['qa1'] == ['qa1', ref]
+    monkeypatch.setattr(users, 'secret_store', lambda: 'file')   # a stored password and its created row come back as they were
+    was = {'users': {'qa1': ['qa1', 'pw']}, 'created': {'qa1': {'tenant': '', 'role': 'admin', 'ids': {'id': 4}, 'seat': True}}}
+    f.write_text(json.dumps({'targets': {'t': {**tt, **was}}}), encoding='utf-8')
+    monkeypatch.setattr(users, 'pokey_targets', lambda: {'file': str(f), 'data': {'targets': {'t': {**tt, **was}}}})
+    with pytest.raises(cli.Stop):
+        users.user('create', target='t', name='qa1', role='admin', run='')
+    got = json.loads(f.read_text(encoding='utf-8'))['targets']['t']
+    assert {k: got[k] for k in was} == was
+    monkeypatch.setattr(users, 'pokey_targets', lambda: {'file': str(f), 'data': {'targets': {'t': tt}}})
+    monkeypatch.setattr(users, 'secret_store', lambda: 'vault')
     tt['created']['qa1'] = {'tenant': ''}
     f.write_text(json.dumps({'targets': {'t': tt}}), encoding='utf-8')
     ops.clear()
