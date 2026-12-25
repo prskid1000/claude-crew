@@ -790,7 +790,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
                 up = os.path.dirname(os.path.dirname(org))
                 return {'deny': f'kit guard: {n}: {org} is a module, not the package {top}/ (its folder is on sys.path before {up}): put only '
                                 f'{up} on sys.path, or with {os.path.dirname(org)} on it import the part straight (script-fault py-import).'}
-            own = re.search(r'(?<![\w./:-])(?![^\s;&|]*kitlib/)[\w./:-]+\.py\b', raw.partition(code.strip()[:20])[0])   # a script of the caller runs first: it may write the name
+            own = any('kitlib/' not in x and re.search(r'\w\.py\b', x) for x in re.split(r'[\s;&|]+', raw.partition(code.strip()[:20])[0]))   # a script of the caller runs first: it may write the name
             if not own and (miss := py_attr_miss(code, n, spec)):
                 return {'deny': miss}
             found.append((n, spec))

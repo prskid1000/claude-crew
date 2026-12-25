@@ -57,6 +57,24 @@ def test_guard_client_wire_errors(monkeypatch):   # each connect failure maps to
     assert guard_client._guard_cmd(False)[1:] == ['-X', 'utf8', osp.join(guard_client.HERE, 'crafty.py'), 'guard']
 
 
+@pytest.mark.skipif(os.name != 'nt', reason='a Windows pipe')
+def test_client_queues_while_every_pipe_is_busy(monkeypatch):
+    """_exchange: a wait that times out asks again instead of giving the call up."""
+    import _winapi as w
+    import guard_client as gc
+    calls = []
+
+    def fail(name, code):
+        calls.append(name)
+        if len(calls) < 5:
+            raise OSError(0, name, None, code)
+        return 7
+    for k, v in {'CreateFile': lambda *a: fail('create', w.ERROR_PIPE_BUSY), 'WaitNamedPipe': lambda *a: fail('wait', w.ERROR_SEM_TIMEOUT), 'SetNamedPipeHandleState': lambda *a: None,
+                 'WriteFile': lambda *a: None, 'ReadFile': lambda *a: (b'ok', 0), 'CloseHandle': lambda *a: None}.items():
+        monkeypatch.setattr(w, k, v)
+    assert gc._exchange(b'x') == b'ok' and calls == ['create', 'wait', 'create', 'wait', 'create']
+
+
 def test_git_answers_last_one_hook_call(monkeypatch):
     """guard._git keeps an answer for one hook call: the warm server never judges on the last call's git state; a timed-out one is asked again."""
     from types import SimpleNamespace as NS

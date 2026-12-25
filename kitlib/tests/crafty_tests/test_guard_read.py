@@ -687,6 +687,8 @@ def test_guard_paths_and_row_counts(tmp_path, monkeypatch):
     assert 'data.maxRows' in gl.check_large_writes({'raw': 'python -c "c.executemany(q, [(i,) for i in range(int(5e4))])"'})
     assert not gl.check_large_writes({'raw': 'python -c "sys.path.insert(0, p); print(len(f(1e6)), range(9))"'})   # reads only
     assert not gl.check_large_writes({'raw': 'board msg -Body "start / 1e7 = epoch; range; <file>, all"'})
+    for c in ('python D:/w/create_rows.py D:/w/out/ 1e6 | mysql -h x db', 'python -c "sys.path.insert(0, p); Path(f).write_text(str(list(range(1000000))))"'):
+        assert gl.check_large_writes({'raw': c}), c
     sq = lambda c: gl.check_secrets({'raw': c, 'config': {'localEnv': {'envs': {'e': {'db': {'host': 'lane'}}}}}}) or ''
     for c in ("mysql -uro -p'pw' -e 'SELECT 1'", 'MYSQL_PWD=x mysql -h 127.0.0.1', 'cd x && "C:/My SQL/mysql.exe" -h db.prod.example.com',
               'psql postgresql://u:pw@db/app', 'sqlcmd -S stage,1433 -U sa', 'timeout 30 mysqldump --host=10.1.2.3 app',
