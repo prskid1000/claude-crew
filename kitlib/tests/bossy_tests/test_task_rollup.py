@@ -31,6 +31,25 @@ def test_rollup_parent_discovery_and_from(kit_env, monkeypatch, tmp_path):
     assert task_rollup.task_mr_links('T1', apply=True) == ['MRLINKS T1: w!1'] and wrote == ['T1']
 
 
+def test_the_hook_reads_the_tracked_tasks_once_per_loop(kit_env, monkeypatch):
+    """Four tasks and two parents: one read of every task file per loop; a task's own track is the one read just now."""
+    from bossy.lib import task_rollup as tr
+    real, reads, seen = tr.jsonio.read_tracking, [], []
+    for i in range(4):
+        tr.jsonio.update_task_index(f'T{i}', lambda x: x.update(track={'task': 'T', 'mrs': ['web!1']}, parent='P1', parentQa='', itemsFrom='desc', **({'rollup': {}} if i < 2 else {})))
+    monkeypatch.setattr(tr.jsonio, 'read_tracking', lambda strict=False: reads.append(1) or real(strict))
+    monkeypatch.setattr(tr, '_mr_get', lambda ref: ({'state': 'merged'}, 'web', 1))
+    monkeypatch.setattr(tr, 'items_checklist', lambda t, items: seen.append(t))
+    monkeypatch.setattr(tr, 'find_parents', lambda *a, **k: {})
+    monkeypatch.setattr(tr.tracker, 'get_task', lambda t: {})
+    out = tr.track_rollup_hook()
+    assert seen == ['T0', 'T1', 'T2', 'T3'] and len(reads) == 2, (seen, len(reads))
+    assert [o.split(':')[0] for o in out[-2:]] == ['ROLLUP T0', 'ROLLUP T1']
+    late = {'task': 'T0', 'track': {'task': 'T', 'mrs': []}}   # its MR taken off after the shared read
+    monkeypatch.setattr(tr.jsonio, 'read_state', lambda f: late)
+    assert tr.update_task_items('T0', trk={'T0': {'mrs': ['web!1']}}) is None
+
+
 def test_rollup_triage_table_agents_and_status_sweep(kit_env, monkeypatch, tmp_path):
     """read_triage: the first .md table with ID + area columns (sev, decision, ports, title), agents from the .json files (one
     per id, the one naming a task wins; a repo alias in the note); ';' merges sources. status_sweep: a dry run unless -Apply."""

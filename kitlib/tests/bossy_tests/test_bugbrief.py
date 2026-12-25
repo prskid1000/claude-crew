@@ -64,7 +64,7 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env, monkeypa
     # every child closed: the rollup closes the parent, unless the parent has its own MRs (testing closes those)
     monkeypatch.setattr(task_rollup.tracker, 'set_status', lambda t, s: closed.append(t) or 'ok')
     for own, want in ((['java!9869'], []), ([], ['P1'])):
-        monkeypatch.setattr(task_rollup.jsonio, 'read_tracking', lambda own=own: {'tasks': {'P1': {'mrs': own}}})
+        monkeypatch.setattr(task_rollup.jsonio, 'read_state', lambda f, own=own: {'task': 'P1', 'track': {'mrs': own}})
         pc = task_rollup.parent_close('P1', {'status': 'promoted'}, [{'id': 'Q1', 'name': '[Bug] x', 'closed': True}], {})
         assert closed == want and ('close by testing' in pc['note']) == bool(own)
 

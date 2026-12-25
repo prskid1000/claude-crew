@@ -12,7 +12,7 @@ checklist (crafty task_items), one comment per milestone. No read while nothing 
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
 Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-488 rollup · L491-614 items · L617-708 mrlinks ·
-  L711-750 markers · L753-941 close
+  L711-750 markers · L753-942 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -277,11 +277,11 @@ def _rollup(x):
     return x['rollup']
 
 
-def update_parent_rollup(parent, force=False):
-    """Update parent task rollup status and return `'ROLLUP <id>: ...'` or None."""
+def update_parent_rollup(parent, force=False, trk=None):
+    """Update parent task rollup status and return `'ROLLUP <id>: ...'` or None. trk: the tracked tasks a caller of many parents read once."""
     ix = jsonio.read_state(paths.task_file(parent)) or {}
     ro = ix['rollup'] if isinstance(ix.get('rollup'), dict) else {}
-    trk = jsonio.read_tracking()['tasks']
+    trk = jsonio.read_tracking()['tasks'] if trk is None else trk
     known = [s for s in ro.get('subtasks') or [] if s]
     sig0 = rollup_local_sig(ro, known or [parent], trk)
     mins = util.fparam('track.rollupMinutes', 30)
@@ -545,15 +545,15 @@ def items_reopen(x):
     return bool(tr.get('holdPromotion') or any(r not in c and r not in o for r in track_refs(tr.get('mrs'))) or any(v for v in o.values()))
 
 
-def update_task_items(task, t=None, force=False):
-    """Tick a task's Items checklist against its MRs -> `'items <id>: n/m done'` or None."""
+def update_task_items(task, t=None, force=False, trk=None):
+    """Tick a task's Items checklist against its MRs -> `'items <id>: n/m done'` or None. trk: as update_parent_rollup's; its own track is read here."""
     x = jsonio.read_state(paths.task_file(task)) or {}
     if x.get('itemsFrom') in ('triage', 'subtasks') or (x.get('itemsFinal') and not force and not items_reopen(x)):
         return None
     dsc = {e['id']: e['text'] for e in desc_items(t.get('description'))} if t else dict(x['itemDesc']) if isinstance(x.get('itemDesc'), dict) else {}
     dropped = x.get('itemsDropped') or []
     ids = [i for i in (desc_item_ids(t.get('description')) if t else x.get('itemIds') or []) if i and i not in dropped]
-    trk = jsonio.read_tracking()['tasks']
+    trk = jsonio.read_tracking()['tasks'] if trk is None else dict(trk, **({task: x['track']} if isinstance(x.get('track'), dict) else {}))
     tr = trk.get(task) or {}
     if not ids and [d for d in dropped if d]:
         return None   # every item forgotten: no MRs line either
@@ -757,7 +757,7 @@ def parent_close(parent, pt, rows, ro):
         return {'event': 'parent-closed', 'n': len(rows), 'subtasks': [f"[{tracker.one_line(str(r['name']))}]({r['url']})" if r.get('url') else f"{tracker.one_line(str(r['name']))} ({r['id']})" for r in rows]}
     if tracker.status_is(str(pt.get('status')), 'closed'):
         return {'note': 'parent closed', 'byRollup': True, 'comment': txt()} if ro.get('closedByRollup') else {'note': 'parent closed'}
-    own = [m for m in (jsonio.read_tracking()['tasks'].get(parent) or {}).get('mrs') or [] if m]
+    own = [m for m in ((jsonio.read_state(paths.task_file(parent)) or {}).get('track') or {}).get('mrs') or [] if m]
     if own:   # its own MRs close only by testing: a closed child (fixed, folded, duplicate) is no delivery of them (2026-12-18)
         return {'note': f"parent: its own MRs {', '.join(own)} close by testing"}
     if not rows or any(not r['closed'] for r in rows):
@@ -915,7 +915,7 @@ def forget_items(task, item):
 
 def track_rollup_hook(quiet=False):
     """Hook syncing parent rollups and task Items during `track run`."""
-    parents, out = {}, []
+    parents, out, trk = {}, [], jsonio.read_tracking()['tasks']   # once per loop, not per task: 36 of a run's 95 s
     td = paths.kit_path('tasks')
     for f in sorted(os.listdir(td)) if osp.isdir(td) else []:
         if not f.endswith('.json'):
@@ -925,15 +925,16 @@ def track_rollup_hook(quiet=False):
             parents[str(x['task'])] = 1
         if x.get('task') and x.get('itemsFrom') == 'desc' and (not x.get('itemsFinal') or items_reopen(x)):
             try:
-                o = update_task_items(str(x['task']))
+                o = update_task_items(str(x['task']), trk=trk)
             except Exception as e:
                 o = f"ITEMS {x['task']} failed: {first_line(e)}"
             if o and not quiet:
                 out.append(o)
     parents.update(find_parents(True, cap=int(util.fparam('track.parentLookups')), open_only=True))
+    trk = jsonio.read_tracking()['tasks']
     for p in list(parents):
         try:
-            o = update_parent_rollup(p)
+            o = update_parent_rollup(p, trk=trk)
         except Exception as e:
             o = f'ROLLUP {p} failed: {first_line(e)}'
         if o and not quiet:
