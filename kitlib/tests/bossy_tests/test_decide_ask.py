@@ -217,13 +217,14 @@ def test_launch_refuses_without_the_yes_and_check_asks_again(plan, tmp_path, cap
     from _kit import proc
     from crafty.lib import wt_pool
     src, tst = 'api/src/main/java/x/ask', 'api/src/test/java/x/ask'
-    files = [f'{src}/PlanParser.java', f'{src}/Other.java', f'{tst}/PlanParserTest.java', f'{tst}/TextChoicesTest.java', f'{tst}/QuietTest.java', 'api/src/test/java/x/far/FarTest.java']
+    files, asked = [f'{src}/PlanParser.java', f'{src}/[userId].tsx', f'{src}/Other.java', f'{tst}/PlanParserTest.java', f'{tst}/TextChoicesTest.java', f'{tst}/QuietTest.java', 'api/src/test/java/x/far/FarTest.java'], []
     uses = [f for f in files if not f.endswith('QuietTest.java')]
     monkeypatch.setattr(wt_pool, 'repo_dirs', lambda: ['r'])
-    monkeypatch.setattr(proc, 'git_out', lambda d, verb, *a: '\n'.join(files if verb == 'ls-tree' else [f'{a[-1]}:{f}' for f in uses]))
-    area = {'id': 'ask', 'specIds': ['S1'], 'paths': [f'{src}/PlanParser.java', f'{tst}/PlanParser*Test.java']}
+    monkeypatch.setattr(proc, 'git_out', lambda d, verb, *a: '\n'.join(files if verb == 'ls-tree' else asked.append(a[1]) or [f'{a[-1]}:{f}' for f in uses]))
+    area = {'id': 'ask', 'specIds': ['S1'], 'paths': [f'{src}/PlanParser.java', f'{src}/*.tsx', f'{tst}/PlanParser*Test.java']}
     got = outcomes.old_test_lines({'agents': [area, {**area, 'id': 'no-spec', 'specIds': []}, {**area, 'id': 'whole', 'paths': ['api/src/*/java/x/ask/**']}]})
     assert len(got) == 1 and got[0].startswith('OLD TESTS ask: 1 outside its paths use its classes: TextChoicesTest.java.')
+    assert asked[0] == r'PlanParser|\[userId\]'   # names, not patterns
     monkeypatch.setattr(outcomes, 'plan_gate', lambda *a, **k: 1 / 0)
     assert 'TASKS REFUSED plan: gate check failed' in outcomes.launch_task_steps({**plan, 'mode': 'resume'}, 'wave-x', '')[0]   # fails closed
 
