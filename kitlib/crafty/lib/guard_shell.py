@@ -1,14 +1,14 @@
 """Guard rule helpers: guard scope, Windows paths, bash words and shell variables, the python shim, Git Bash, parsers (moved from
 guard_scripts.py; the rule modules import them from here, guard_scripts re-exports them).
 Usage: imported by the guard rule modules (no CLI). Exit codes: none (library).
-Sections: L17-484 helpers"""
+Sections: L17-504 helpers"""
 import base64, json, os, re, time
 
 from _kit import paths
 from _kit.fmt import ps_num
 from _kit.params import num as pnum
 from _kit.proc import run_exe, which
-from crafty.lib.guard import drive_path, is_rooted, is_win
+from crafty.lib.guard import _git, drive_path, is_rooted, is_win
 
 
 JSON_WALK_MAX_BYTES, SCRIPT_SCAN_MAX_BYTES = 4 << 20, 200000   # param-ok: a hook's parse cost bounds, not tunables
@@ -110,7 +110,7 @@ def sha_miss(gw, cwd, win):
         for sha in re.findall(r'(?:^|\.\.\.?)([0-9a-f]{7,40})(?=$|[\^~:@{]|\.\.)', w):
             if not (re.search(r'\d', sha) and re.search(r'[a-f]', sha)):
                 continue
-            r = run_exe('git', ['-C', d, 'cat-file', '-e', sha], timeout=10)   # param-ok: hang bound
+            r = _git('-C', d, 'cat-file', '-e', sha, timeout=10)   # param-ok: hang bound
             if r.code != 0 and 'ambiguous' not in (r.err or ''):   # ambiguous: git lists the candidates itself
                 return sha, d
     return None
@@ -138,9 +138,9 @@ def rev_miss(gw, cwd, win):
     if not refs or not d or not os.path.isdir(d):
         return None
     for ref in refs:
-        if run_exe('git', ['-C', d, 'rev-parse', '--verify', '-q', ref], timeout=10).code == 0:   # param-ok: hang bound
+        if _git('-C', d, 'rev-parse', '--verify', '-q', ref, timeout=10).code == 0:   # param-ok: hang bound
             continue
-        r = run_exe('git', ['-C', d, 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes', 'refs/tags'], timeout=10)   # param-ok: hang bound
+        r = _git('-C', d, 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes', 'refs/tags', timeout=10)   # param-ok: hang bound
         near = [x for x in (r.out or '').splitlines() if x.startswith(ref) and x != ref][:8] if r.code == 0 else []
         if near:
             return ref, d, near
@@ -303,13 +303,33 @@ def git_bash():
         else:
             git = which('git') or ''
             up = os.path.dirname(os.path.dirname(git)) if git else ''
-            cands = [os.path.join(up, 'bin', 'bash.exe'), os.path.join(os.path.dirname(up), 'bin', 'bash.exe')] if git else []
+            cands = [os.path.join(d, *b, 'bash.exe') for d in (up, os.path.dirname(up)) for b in (('usr', 'bin'), ('bin',))] if git else []   # bin/ is a wrapper that starts usr/bin's (twice the time)
             _GITBASH['v'] = next((c for c in cands if os.path.exists(c)), '')
     return _GITBASH['v']
 
 
-def bash_parse(text):
+_AHEAD = {}
+
+
+def bash_parse_ahead(text):
+    """Start bash_parse(text) beside the rules that run before its answer is asked."""
+    import threading
+    box, _ = {}, _AHEAD.clear()
+    if re.search(BASH_PARSED, text):
+        _AHEAD[text] = (t := threading.Thread(target=lambda: box.update(v=bash_parse(text, True)), daemon=True), box)
+        t.start()
+
+
+BASH_PARSED = r'[\'"`(]|<<'   # other text cannot be cut off
+
+
+def bash_parse(text, ahead=False):
     """Run `bash -n` syntax check bounded by guard.bashParseMs, returning first error line or ''."""
+    if not ahead and text in _AHEAD:
+        t, box = _AHEAD.pop(text)
+        t.join()
+        if 'v' in box:
+            return box['v']
     exe = git_bash()
     if not exe:
         return ''

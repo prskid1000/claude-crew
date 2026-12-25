@@ -18,7 +18,7 @@ from _kit import adapters, paths
 from crafty.lib.guard import CD_WORDS, _HD_RX, drive_path, is_rooted, is_win
 from crafty.lib.guard_localenv import _g
 from crafty.lib.guard_shell import (  # noqa: F401  (moved; callers import it here)
-    JSON_WALK_MAX_BYTES, SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _leaf_name, _ls, _split_path, _ulen, ansi_cr, bash_expansion, bash_parse, bash_words, ps_case_clash, ps_cmd_asts,
+    BASH_PARSED, JSON_WALK_MAX_BYTES, SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _leaf_name, _ls, _split_path, _ulen, ansi_cr, bash_expansion, bash_parse, bash_words, ps_case_clash, ps_cmd_asts,
     ps_parse_error, py_code, py_real, py_shim, rev_many, rev_miss, sha_miss, shell_var,
 )
 from crafty.lib.guard_pyread import (  # noqa: F401  (moved; callers import it here)
@@ -225,7 +225,7 @@ def check_script_faults(a, verb=None):
                     ps_py_rw = ps_py_rw[:ph['s']] + (f'& "{py_r}"' if ph.get('amp') else f'"{py_r}"') + ps_py_rw[ph['e']:]   # ref-ok: a PowerShell rewrite
             elif not (is_bash and py_r):
                 return shim_deny
-    if is_bash and re.search(r'[\'"`(]|<<', raw) and (be := bash_parse(raw)):
+    if is_bash and re.search(BASH_PARSED, raw) and (be := bash_parse(raw)):
         return (f"kit guard: Bash cannot parse this command (bash -n: {be}): an unbalanced quote or heredoc marker. Fix the quoting and keep it one "
                 "level deep (code in '...', a ' inside it as '\\''); a long program: Write a file and run it (script-fault sh-quote).")
     # a heredoc that writes a script (often run next in the same call): its code must parse (faults 2026-11-26)

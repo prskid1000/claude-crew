@@ -14,6 +14,7 @@ import guard_server  # noqa: E402
 
 def test_guard_server_answers_and_stops(kit_env, monkeypatch):
     from multiprocessing.connection import Client
+    import guard_client
     from _kit import cli
 
     def guard(*, json_=''):
@@ -30,10 +31,11 @@ def test_guard_server_answers_and_stops(kit_env, monkeypatch):
             break
         except OSError:
             time.sleep(0.1)
-    c.send_bytes(json.dumps({'env': {'KIT_AGENT': 'a1'}, 'input': json.dumps({'tool': 'Bash'})}).encode())
-    assert json.loads(c.recv_bytes()) == {'code': 0, 'out': 'a1|Bash'}
-    assert os.environ.get('KIT_AGENT') != 'a1'   # the caller's env is put back after the call
     c.close()
+    monkeypatch.setattr(guard_client, 'NAME', name)   # the client's own pipe calls, an answer longer than one read too
+    for tool in ('Bash', 'x' * 200000):
+        assert json.loads(guard_client._exchange(json.dumps({'env': {'KIT_AGENT': 'a1'}, 'input': json.dumps({'tool': tool})}).encode())) == {'code': 0, 'out': f'a1|{tool}'}
+    assert os.environ.get('KIT_AGENT') != 'a1'   # the caller's env is put back after the call
     c = Client(addr)
     c.send_bytes(b'{"stop":true}')
     assert c.recv_bytes() == b'{"reload":true}'
@@ -42,10 +44,9 @@ def test_guard_server_answers_and_stops(kit_env, monkeypatch):
 
 
 def test_guard_client_wire_errors(monkeypatch):   # each connect failure maps to its fallback code (KA8-01t: ERROR was uncovered)
-    import multiprocessing.connection as mc
     import guard_client
-    for exc, err in ((FileNotFoundError, 'ENOENT'), (OSError, 'BUSY'), (ValueError, 'ERROR')):
-        monkeypatch.setattr(mc, 'Client', lambda a, e=exc: (_ for _ in ()).throw(e()))
+    for exc, err in ((FileNotFoundError, 'ENOENT'), (OSError, 'BUSY'), (BrokenPipeError, 'CLOSED'), (ValueError, 'ERROR')):
+        monkeypatch.setattr(guard_client, '_exchange', lambda a, e=exc: (_ for _ in ()).throw(e()))
         res = {}
         guard_client._talk(res)
         assert res == {'err': err}, exc

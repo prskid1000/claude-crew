@@ -146,14 +146,15 @@ def test_observations_step_hours(module_kit, tmp_path):
         mp.setattr(_kit.paths, 'KIT_DIR', module_kit)
         try:
             _kit.config.reload()
-            p8 = bash_parse('echo "x')
+            kitfn('crafty.lib.guard_shell', 'bash_parse_ahead')('echo "x')
+            p8 = bash_parse('echo "x')   # the started parse's answer: one row, not two
             rows = list(_kit.log.read_log(['params'], s8 - datetime.timedelta(days=1)))
         finally:
             mp.undo()
             _kit.config.reload()
     obs = ','.join(f"{x['key']}={round(float(x['v']), 1):g}/{x['r']}" for x in rows if x.get('key') == 'budget.stepHours')
     parse = [x['r'] for x in rows if x.get('key') == 'guard.bashParseMs']
-    assert obs == 'budget.stepHours=3/ok,budget.stepHours=3/timeout' and parse[-1:] == ['timeout'], (obs, parse, p8)
+    assert obs == 'budget.stepHours=3/ok,budget.stepHours=3/timeout' and parse == ['timeout'], (obs, parse, p8)
 
 
 # ---- gate / check

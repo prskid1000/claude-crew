@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-214 helpers · L217-274 shell parse · L277-503 ps parse · L506-1076 guard state · L1079-1098 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1093 guard state · L1096-1119 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -197,15 +197,29 @@ class _Spent(Exception):
 _git_left = []   # check_inner alone: the git calls left, the time they end; empty: no limit
 
 
+_git_seen = {'on': False}   # one hook call's git answers: the plain and the strict look ask the same questions (a third of the git time)
+
+
+def _git_exe():
+    """Git for Windows' own git.exe, not the cmd or bin wrapper that starts it (twice the time)."""
+    g = proc.which('git') or 'git'
+    own = osp.join(osp.dirname(osp.dirname(g)), 'mingw64', 'bin', 'git.exe')
+    return own if os.name == 'nt' and osp.isfile(own) else g
+
+
 def _git(*args, timeout=20):
+    if args in _git_seen:
+        return _git_seen[args]
     if _git_left:
         _git_left[0] -= 1
         timeout = min(timeout, _git_left[1] - time.monotonic())
         if _git_left[0] < 0 or timeout <= 0:
             raise _Spent
-    r = proc.git('', *args, timeout=timeout)
+    r = proc.run_exe(_git_exe(), args, timeout=timeout)
     if _git_left and r.timed_out:
         raise _Spent
+    if _git_seen['on'] and not r.timed_out:
+        _git_seen[args] = r
     return r
 
 
@@ -921,6 +935,9 @@ class _Guard(_FileRules, _CommandRules):
         ad_raw = self.rw_cmd if self.rw_cmd is not None else self.raw
         ad_cmd = strip_data(self.rw_cmd) if self.rw_cmd is not None else self.cmd
         notes = []
+        if self.tn == 'Bash' and 'script-faults' in rules:   # ref-ok: the Claude Code tool name
+            from crafty.lib import guard_shell
+            guard_shell.bash_parse_ahead(ad_raw)
         from _kit.steps import step as kit_step
         for name in sorted(rules, key=lambda k: k == 'script-faults'):
             check = (rules[name] or {}).get('check')
@@ -1091,8 +1108,12 @@ def guard(*, json_=''):
         print(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny',
                                          'permissionDecisionReason': 'kit guard: hook input not JSON (logged: bossy.py audit); retry'}}))
         return 0
+    _git_seen['on'] = True
     try:
         _Guard(hook if isinstance(hook, dict) else {}, True).run()
     except _Done as d:
         print(d.out)
+    finally:
+        _git_seen.clear()
+        _git_seen['on'] = False
     return 0

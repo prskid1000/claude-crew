@@ -24,6 +24,8 @@ g.write_log = lambda *a, **k: None
 from crafty.lib import guard_scripts as gs
 gs.bash_parse = gs.ps_parse_error = lambda text: ''   # the shells' own parsers: one start took over 5 s on a full machine
 gs.ps_cmd_asts = lambda text: []
+from crafty.lib import guard_shell
+guard_shell.bash_parse_ahead = lambda text: None
 def judge(tool, cmd):
     faulthandler.dump_traceback_later(5, exit=True)   # an endless scan ends here, long before its memory counts
     x = g._Guard({'tool_name': tool, 'cwd': sys.argv[1], 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}})   # no bypass mode: rewrites ask
