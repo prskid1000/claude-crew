@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards and page assets live in supervise_cards (re-exported here); the page in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1364 writes (owner 2026-11-18 ·
-  L1367-1420 flags · L1423-1566 shells · L1569-1651 parity + faults · L1654-1673 moved
+Sections: L24-111 helpers · L114-222 gate · L225-296 waits · L299-415 cpu · L418-1377 writes (owner 2026-11-18 ·
+  L1380-1433 flags · L1436-1579 shells · L1582-1664 parity + faults · L1667-1686 moved
 """
 import datetime, importlib, itertools, json, os, re, time
 import os.path as osp
@@ -1173,8 +1173,16 @@ def write_view(samples, hist, now, top=8):
         return [val(hm.get(k), nm) for k in hk24]
     rows = [mk('whole machine', '*m', '', line('*m'), now60['*m'], sum_d('*m', 1), sum_d('*m', 7), sum_d('*m', 30)),
             mk('kit-owned', '*k', 'resources · shells · lanes', line('*k'), now60['*k'], sum_d('*k', 1), sum_d('*k', 7), sum_d('*k', 30))]
-    dw = drive_writes([(today - _TD(days=i)).strftime('%Y-%m-%d') for i in range(30)])
-    if dw:   # writes.drives: the machine's totals = the drives' own counters; a day no drive covers keeps the process sum
+    dsmp, dhr = [], {}
+    dw = drive_writes([(today - _TD(days=i)).strftime('%Y-%m-%d') for i in range(30)], dsmp)
+    if dw:   # writes.drives: the machine's row = the drives' own counters; a day or hour no drive covers keeps the process sum
+        add_write_hours([s for s in dsmp if h0 < dt(s['at']) <= now], dhr)
+        m_line = [dhr[k]['m'] if k in dhr else val(hm.get(k), '*m') for k in hk24]
+        from_ = now - _TD(hours=1)
+        got = [s for s in dsmp if from_ < dt(s['at']) <= now]
+        if got:
+            now60['*m'] = sum(s['m'] * min(1.0, (dt(s['at']) - from_).total_seconds() / s['s']) for s in got)
+        rows[0] = mk('whole machine', '*m', '', m_line, now60['*m'], 0, 0, 0)
         def sum_w(n):
             v = 0.0
             for i in range(n):
@@ -1185,7 +1193,7 @@ def write_view(samples, hist, now, top=8):
         rows[0].update(day=sum_w(1), d7=sum_w(7), d30=sum_w(30), src='drives')
     rows += [mk(n, n, str(tags.get(n, '')), line(n), now60.get(n, 0.0), sum_d(n, 1), sum_d(n, 7), sum_d(n, 30)) for n in tops]
     if tops:   # others = the machine minus the shown owners
-        oh = [val(hm.get(hk24[i]), '*m') - sum(val(hm.get(hk24[i]), n) for n in tops) for i in range(24)]
+        oh = [rows[0]['h'][i] - sum(val(hm.get(hk24[i]), n) for n in tops) for i in range(24)]
         rows.append(mk('others', '', '', oh, now60['*m'] - sum(now60.get(n, 0.0) for n in tops), rows[0]['day'] - sum(sum_d(n, 1) for n in tops),
                        rows[0]['d7'] - sum(sum_d(n, 7) for n in tops), rows[0]['d30'] - sum(sum_d(n, 30) for n in tops)))
     days = []
@@ -1334,8 +1342,8 @@ def format_label(text, humanize=False):
     return f'{m.group(1)}{up}{rest}'
 
 
-def drive_writes(days):
-    """Read per-drive write GB totals from the configured CSV log."""
+def drive_writes(days, samples=None):
+    """Read per-drive write GB totals from the configured CSV log; samples: a list that gets each row as {at, s, m} (add_write_hours)."""
     import csv as csvm
     c = config.setting('writes.drives', None) or {}
     f = str(c.get('csv') or '') if isinstance(c, dict) else ''
@@ -1344,7 +1352,7 @@ def drive_writes(days):
         return out
     col = lambda k, d: str(c.get(k) or '') or d
     tc, dc, gc, nm = col('time', 'Time'), col('drive', 'Drive'), col('gb', 'WriteGB'), c.get('names') or {}
-    want = set(days)
+    want, was = set(days), {}
     with open(f, encoding='utf-8-sig', errors='replace', newline='') as fh:   # the sampler appends meanwhile
         rows = list(csvm.DictReader(fh))
     for r in rows:
@@ -1361,6 +1369,11 @@ def drive_writes(days):
             continue
         out.setdefault(lb, {})
         out[lb][dd] = out[lb].get(dd, 0.0) + g
+        t = dt(tv) if samples is not None else None
+        if t:   # a row covers the time since the drive's row before it; the first one, or one after a stop (over 2 h), 10 min
+            sec = (t - was[lb]).total_seconds() if lb in was else 0
+            was[lb] = t
+            samples.append({'at': tv, 's': sec if 0 < sec <= 7200 else 600.0, 'm': g})
     return out
 
 

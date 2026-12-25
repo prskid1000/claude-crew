@@ -426,6 +426,20 @@ def test_product_tests_in_an_agent_folder_are_their_own_row(kit_env, monkeypatch
     assert fl['what'].endswith('top: kit files · a 14 GB; not counted: product tests 50 GB')
 
 
+def test_whole_machine_writes_are_the_drives_own_in_every_column(tmp_path, monkeypatch):
+    """The row's hours, now, peak and average come from the counters its Today and 7 d come from; the process sum only fills an hour no drive covers."""
+    now = datetime.datetime(2026, 12, 23, 14, 30)
+    f = tmp_path / 'drives.csv'
+    f.write_text('Time,Drive,WriteGB\n' + ''.join(f'2026-12-23 {t}:00,{d},{g}\n' for t, d, g in (
+        ('12:55', 'X', 2), ('13:05', 'X', 4), ('13:05', 'Y', 1), ('13:55', 'X', 5), ('14:05', 'X', 3), ('14:25', 'Y', 6))), encoding='utf-8')
+    monkeypatch.setattr(ss.config, 'setting', lambda k, d=None: {'csv': str(f)} if k == 'writes.drives' else d)
+    monkeypatch.setattr(ss, 'param', lambda k, d=0: 7)
+    smp = [{'at': f'2026-12-23T{h}:59:00', 's': 60, 'm': 9.0, 'w': []} for h in (11, 13)]
+    r = ss.write_view(smp, [], now)['rows'][0]
+    assert (r['h'][20:], r['day'], r['d7']) == ([9.0, 4.5, 13.125, 3.375], 21.0, 21.0)   # 11 h: no drive row, the process sum; a row covers the time since its drive's last one (Y: 13:05 to 14:25)
+    assert (r['now'], r['peak'], r['avg']) == (9.625, 13.125, 1.25)   # 13:30 to 14:30: 5 x 25/50 + 3 + 6 x 55/80
+
+
 def test_write_history_error_is_a_watch(kit_env, monkeypatch):
     for n, f in {'write_owners': lambda *a: {}, 'write_tracer_conf': lambda: None, 'read_write_tracer': lambda *a: None, 'write_procs': lambda: [],
                  'disk_written': lambda: {}, 'kit_dirs': lambda: [], 'write_budget_flag': lambda v: None, 'write_view': lambda *a: {},
