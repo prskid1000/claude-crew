@@ -653,8 +653,9 @@ def test_installed_package_version_read(tmp_path, monkeypatch):   # faults 12-04
     (tmp_path / 'vnd' / 'vno_x3' / '__init__.py').write_text('__version__ = "2"\n')
     assert ver(f"import sys; sys.path.insert(0, {str(tmp_path / 'vnd')!r}); import vno_x3; vno_x3.__version__") == ''
     assert ver('import vno_x3\ntry:\n    vno_x3.__version__\nexcept AttributeError:\n    pass') == ver('import vno_x3; vno_x3.__version__', 'PYTHONPATH=src python -c') == ''
-    ask = 'import vno_x3\nvno_x3.nope(1)'   # an edit step first may write the name; hasattr asks for it
-    assert ver(ask, f'python w/ed.py && python -c "{ask}"') == ver("import vno_x3\nprint(vno_x3.nope(1) if hasattr(vno_x3, 'nope') else 0)") == '' != ver(ask, f'python kitlib/x.py; python -c "{ask}"')
+    (tmp_path / 'own_x3.py').write_text('a = 1\n')
+    ask = 'import own_x3\nown_x3.nope(1)'   # an edit step first may write the name; hasattr asks for it
+    assert ver(ask, f'python w/ed.py && python -c "{ask}"') == ver("import own_x3\nprint(own_x3.nope(1) if hasattr(own_x3, 'nope') else 0)") == '' != ver(ask, f'python kitlib/x.py; python -c "{ask}"')
 
 
 def test_open_file_skips_quoted_data_in_a_python_call():

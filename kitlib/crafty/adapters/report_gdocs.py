@@ -3,7 +3,7 @@
 reports.share (anyone (default) | domain:<domain> | none); evidence = a Drive folder (reports.driveParent / driveParent), one
 image src per file. Loaded by devtools.py from kitlib/crafty/adapters/."""
 import json, os, re, sys, time
-# Sections: L11-58 drive · L61-97 publish · L100-163 selftest
+# Sections: L11-58 drive · L61-99 publish · L102-165 selftest
 
 dt = None   # devtools.py, set by register
 
