@@ -689,6 +689,10 @@ def test_wip_snapshot_says_when_git_could_not_add_the_work(kit_env, tmp_path):
     (d / 'new.txt').write_text('work')
     git(d, 'init', '-q', 'sub')   # a repo without a commit: git add -A exits 128
     assert host.wip_snapshot(str(d)) == 'wip: no snapshot (git failed)'
+    git(d, 'commit', '-q', '--allow-empty', '-m', 'unpushed')
+    out = host.wip_snapshot(str(d))
+    assert out.startswith('wip: pushed origin/wip/f/x') and 'NOT the uncommitted work' in out   # its commits still go
+    assert host.wip_snapshot(str(d)) == 'wip: no snapshot (git failed)'
     os.rename(d / 'sub' / '.git', d / 'sub' / 'git')
     assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/f/x')
 

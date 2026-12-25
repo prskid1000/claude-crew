@@ -199,6 +199,7 @@ def test_tests_audit_expects_duplicates_dead_refs(tmp_path, kitbag):
     """tests audit: expects keeps asserts inside test functions only; duplicates pairs one long condition under like names (digits
     ignored, a repeat in one test counts once); dead_refs lists SRC paths and kitfn functions the kit no longer has."""
     kt = kitbag.plugin('tests')
+    assert kt.essential_areas(dict.fromkeys('abc', ''), "EXTENDED = ('a', 'b')\n") == ['c']
     cond = "out['state'] == 'merged' and out['by'] == 'bot'"
     texts = {'a': ("assert False\n" f"def test_merge_1():\n    assert {cond}\n    assert {cond}\n"
                    "def test_short():\n    assert ok\nx = 1\n    assert stray\n"),
