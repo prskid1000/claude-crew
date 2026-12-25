@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L46-62 coverage · L64-79 paths · L81-152 state · L154-229 kitlog · L231-940 load · L942-1137 lint ·
-  L1139-1618 lint areas · L1620-1648 report · L1650-1948 lint command · L1950-2080 audit · L2082-2116 registry ·
-  L2118-2173 runOn · L2175-2261 tools · L2263-2677 registries · L2679-2980 arch lint · L2982-2987 words · L2991-3072 budget ·
-  L3075-3199 plugins · L3201-3439 state lint · L3441-3519 main"""
+  L1139-1618 lint areas · L1620-1648 report · L1650-1949 lint command · L1951-2081 audit · L2083-2117 registry ·
+  L2119-2174 runOn · L2176-2262 tools · L2264-2678 registries · L2680-2981 arch lint · L2983-2988 words · L2992-3073 budget ·
+  L3076-3200 plugins · L3202-3440 state lint · L3442-3520 main"""
 import ast, contextlib, datetime, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1757,7 +1757,8 @@ def cmd_lint(a):
             return _lint_run(a)
     finally:
         if was:
-            gc.freeze()   # else the first new object, and the exit, walk every tree once more
+            if __name__ == '__main__':   # an importer goes on: its frozen trees would stay for good
+                gc.freeze()   # else the first new object, and the exit, walk every tree once more
             gc.enable()
 
 def _lint_run(a):
@@ -3151,7 +3152,7 @@ def plugin(name):
 # names moved to plugins; a plugin reads them through plugin('<name>'), never bare
 _MOVED = {
     'naming': ('CODE_RX', 'NAME_DATE', 'NAME_VOCAB', 'name_code', 'name_describe', 'name_normal', 'name_shown', 'name_slug', 'name_vocab', 'name_words', 'next_name', 'role_words'),
-    'parity': ('AD_COMMENT', 'AD_DELEGATE', 'AD_EXT', 'AD_KEY', 'AD_REG', 'AD_ROUTERS', 'AD_STUB', 'NA_GAP', 'PY_VAR', '_braced', '_gap_keys', '_org_adapters', '_py_var_code',
+    'parity': ('AD_CALLS', 'AD_COMMENT', 'AD_EXT', 'AD_KEY', 'AD_REG', 'AD_STUB', 'NA_GAP', 'PY_VAR', '_braced', '_gap_keys', '_org_adapters', '_py_var_code',
                '_str_end', '_top_keys', 'adapter_calls', 'adapter_code', 'adapter_kinds', 'adapter_lint', 'adapter_matrix', 'cmd_parity', 'kebab', 'ktext', 'parity_next'),
     'prose': ('CODE_LINE', 'CODE_MAX', 'LOCAL_PATH_RX', 'NAME_RE', 'NA_BARE', 'REQ_RX', 'cmd_prose', 'code_findings', 'code_of', 'commit_rx', 'env_change_rx', 'fixed_words',
               'locale_terms', 'notes_fit', 'prose_check', 'prose_fit', 'prose_parts', 'result_notes', 'section_gaps', 'sentence_words'),
