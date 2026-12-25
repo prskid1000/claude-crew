@@ -485,7 +485,8 @@ def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):
                         ('SELECT a, LEFT(b, 300) FROM t LIMIT 120 OFFSET 10', 'LIMIT 87 OFFSET 10', 97)):
         note = guard_client.sql_rule({'sql': q})
         assert guard_client.REWRITE.pop('sql') == q[:q.rindex('LIMIT')] + out and '87 rows back = CUT' in note and f'OFFSET {frm},' in note, note
-    assert 'smaller LIMIT' in guard_client.sql_rule({'sql': 'SELECT a, LEFT(b, 300) FROM t LIMIT 120 -- all'}) and not guard_client.REWRITE   # an end it cannot read: the hint
+    for q in ('SELECT a, LEFT(b, 300) FROM t LIMIT 120 -- was LIMIT 500', 'SELECT LEFT(b, 40000) FROM t LIMIT 1'):   # a LIMIT in a comment, no smaller one: the hint
+        assert 'smaller LIMIT' in guard_client.sql_rule({'sql': q}) and not guard_client.REWRITE
     with pytest.raises(Denied, match='without LIMIT'):
         guard_client.sql_rule({'query': 'SELECT a, b FROM t'})
     assert guard_client.sql_rule({'query': 'SELECT count(*) n, sum(EXISTS(SELECT 1 FROM d WHERE d.p = p.id)) k FROM p'}) is None   # aggregates only: one row

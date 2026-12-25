@@ -410,10 +410,10 @@ def sql_rule(ti):
             return None
         why = f'LIMIT {rows} x {len(items)} columns is ~{rows * width} tokens (usage.context.bigResultTokens)'
         fit, end = max(1, cap // width), re.search(r'(?i)\blimit\s+(?:(\d+)\s*,\s*)?(\d+)(?:\s+offset\s+(\d+))?\s*;?\s*$', q0)
-        if not end or not gc.bypass():
+        if not end or fit >= rows or re.search(r'--|#|/\*', q0) or not gc.bypass():   # a comment may hold the LIMIT found last
             return f'kit guard: {why}: fewer columns or a smaller LIMIT, or aggregate'
         gc.REWRITE[next(k for k in ('query', 'sql', 'statement') if ti.get(k))] = q0[:end.start(2)] + str(fit) + q0[end.end(2):]
-        return f'kit guard: {why}: ran with LIMIT {fit}. {fit} rows back = CUT, more may exist: go on with OFFSET {int(end[1] or end[3] or 0) + fit}, or fewer columns; fewer rows back = all of them'
+        return f'kit guard: {why}: ran with LIMIT {fit}. {fit} rows back = CUT, more may exist: go on with a unique ORDER BY and OFFSET {int(end[1] or end[3] or 0) + fit}, or fewer columns; fewer rows back = all of them'
     if not sels or not mx:
         return None   # no FROM: one row; guard.sqlMaxRows 0: no row cap
     agg = r'(?i)\b(count|sum|min|max|avg|group_concat|bit_and|bit_or|std|stddev\w*|variance|var_(pop|samp))\s*\('

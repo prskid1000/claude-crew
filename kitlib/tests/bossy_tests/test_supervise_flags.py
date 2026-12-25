@@ -4,6 +4,8 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit cod
 import datetime, glob, json, os, time
 import os.path as osp
 
+import pytest
+
 from _kit import paths
 
 from bossy.lib import release_cleanup, stop, supervise_flags as sfl, supervise_resources as sr
@@ -47,7 +49,6 @@ def test_guard_flag_counts_one_agents_same_rule_again():
 
 
 def test_audit_stream_guard_lists_blocks_alone(kit_env, capsys):
-    import pytest
     from _kit import cli, log
     from bossy.lib import report
     log.write_log('guard', 'deny', {'session': 's1', 'tool': 'Bash', 'why': 'kit guard: x (base-tool grep; AGENTS.md)', 'cmd': 'grep -r foo .'})
@@ -458,17 +459,17 @@ def test_product_tests_in_an_agent_folder_are_their_own_row(kit_env, monkeypatch
 def test_build_output_in_a_product_worktree_is_not_the_kits(tmp_path, monkeypatch):
     from helpers import git
     wts = tmp_path / 'wts'
-    for d in ('x-api/app/target/classes', 'x-api/app/src', 'x-api/node_modules/a', 'k-.claude/kitlib/_kit', 'k-.claude/target'):
+    for d in ('x-api/app/target/classes', 'x-api/app/src', 'x-api/node_modules/a', 'x-api/.venv/Lib', 'k-.claude/kitlib/_kit', 'k-.claude/target'):
         (wts / d).mkdir(parents=True)
     for d in ('x-api', 'k-.claude'):
         git(wts / d, 'init', '-q')
-        (wts / d / '.gitignore').write_text('target/\nnode_modules/\n', encoding='utf-8')
+        (wts / d / '.gitignore').write_text('target/\nnode_modules/\n.venv/\n', encoding='utf-8')
     monkeypatch.setattr(ss.config, 'conf', lambda *a: type('C', (), {'worktree_roots': [wts.as_posix()]})())
     monkeypatch.setattr(ss, 'product_tests', lambda f: '')
     ss.product_builds.cache_clear()
     win = lambda p: str(wts / p).replace('/', '\\')  # noqa: E731
-    fs = ['x-api/app/target', 'x-api/app/src', 'x-api/node_modules/a', 'x-api', 'k-.claude/target', 'gone-api/target']
-    assert [ss.product_builds(win(f)) for f in fs] == ['product builds in x-api', *[''] * 5]
+    fs = ['x-api/app/target', 'x-api/app/src', 'x-api/node_modules/a', 'x-api/.venv/Lib', 'x-api', 'k-.claude/target', 'gone-api/target']
+    assert [ss.product_builds(win(f)) for f in fs] == ['product builds in x-api', *[''] * 6]
     t = datetime.datetime(2026, 12, 25, 16)
     out = ss.tracer_share({'rows': [{'t': t, 'p': 'System', 'f': win(f), 'x': 'a', 'mb': 1024.0} for f in fs[:2]]}, t - datetime.timedelta(hours=1), t, [], [str(wts)])
     kit = next(k for k in out if k.startswith('kit files'))

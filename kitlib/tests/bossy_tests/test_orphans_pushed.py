@@ -129,10 +129,10 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, monkeypatch,
     assert orphans.orphan('done', name='kit/gone', why='on main', kit=str(kc)) == 0
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # retired with no tip: stays out
     pf = tmp_path / 'old~orphan.patch'
-    pf.write_text('a', encoding='utf-8')
+    pf.write_bytes(b'\xe9')
     orphans.save({'name': 'old-.claude', 'kind': 'kit worktree', 'path': str(ow), 'branch': 'kit/old', 'files': [], 'idleMin': 300, 'done': 'x', 'rescued': True, 'patch': str(pf), 'relaunch': ''})
     assert orphans.orphan('done', name='kit/old', why='superseded', kit=str(kc)) == 0 and pf.exists() and orphans.orphan_records(str(kc)) == []   # its patch is kept
-    pf.write_text('b', encoding='utf-8')
+    pf.write_bytes(b'\xe8')
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # a newer rescue reopens it
 
 

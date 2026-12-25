@@ -19,7 +19,7 @@ Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervis
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
 Sections: L30-143 helpers · L146-276 work · L279-298 slot · L301-374 records · L377-447 flags · L450-482 status agents ·
   L485-520 verb"""
-import datetime, json, os, re, sys, time, types
+import datetime, hashlib, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
 
@@ -62,8 +62,8 @@ def _patch_key(o):
     p = str(o.get('patch') or '')
     if not p or not osp.exists(p):
         return ''
-    with open(p, encoding='utf-8', errors='replace') as fh:
-        return paths.hash_text(fh.read())
+    with open(p, 'rb') as fh:
+        return hashlib.sha256(fh.read()).hexdigest()
 
 
 def _full(x):

@@ -455,12 +455,18 @@ def test_java_inc_conf_reads_the_repo_entry_not_the_slot_folder(tmp_path):
     ('Tests run: 9\nFailed to execute goal org.apache.maven.plugins:maven-compiler-plugin:3.13.0:compile (default-compile) on project api: Compilation failure', False)])
 def test_a_red_test_in_a_reactor_keeps_its_modules_compile(tmp_path, monkeypatch, text, good):
     """Only this module's own test goal proves its compile: a dependency's red suite or a compile error does not."""
-    from crafty.lib import check_stamps as cs
+    from crafty.lib import check_stamps as cs, container_tests as ct
     log, kept = tmp_path / 'run.log', []
     log.write_text(f'[ERROR] {text}\n', encoding='utf-8')
     monkeypatch.setattr(cs, 'source_key', lambda *a: 'k')
     monkeypatch.setattr(cs, 'save_java_inc', lambda p, rc, lg, ok: kept.append(ok))
-    cs.save_main_key({'state': {'java_inc': {'dir': str(tmp_path), 'srcKey': 'k', 'reactor': 'api'}}}, 1, str(log))
+    (tmp_path / 'pom.xml').write_text('<project/>', encoding='utf-8')
+    dep, ck = {'core': {'dir': str(tmp_path / 'core')}}, {'dir': str(tmp_path)}
+    for name, res in (('reactor_poms', {'root': str(tmp_path), 'all': {}}), ('pom_info', {'a': 'api', 'dir': str(tmp_path)}), ('reactor_needs', dep), ('reactor_stale', dep), ('reactor_between', ['core'])):
+        monkeypatch.setattr(ct, name, lambda *a, res=res: res)
+    monkeypatch.setattr(cs, 'java_inc_check', lambda d, cmd, force, ck: ck['state'].update(java_inc={'dir': d, 'srcKey': 'k'}) or cmd)
+    assert '-pl :api -am' in ct.add_reactor_test_flags('mvn test', ck)
+    cs.save_main_key(ck, 1, str(log))
     assert kept == [good]
 
 

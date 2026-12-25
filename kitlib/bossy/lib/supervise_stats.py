@@ -614,12 +614,12 @@ def product_tests(f):
 @functools.lru_cache(maxsize=4096)
 def product_builds(f):
     """The label 'product builds in <worktree>' of a write to a git-ignored folder (build output) of a product worktree, else ''. The kit's stay: the sources
-    it checks out, dependency copies (node_modules), a kit worktree, a folder already gone."""
+    it checks out, dependency copies (node_modules, .venv), a kit worktree, a folder already gone."""
     for top in config.conf().worktree_roots or []:
         root = osp.normpath(top).replace('/', '\\') + '\\'
         ps = [p for p in f[len(root):].split('\\') if p] if f.lower().startswith(root.lower()) else []
         wt = osp.join(top, *ps[:1])
-        if len(ps) > 1 and 'node_modules' not in ps and osp.isdir(wt) and not osp.isdir(osp.join(wt, 'kitlib', '_kit')):
+        if len(ps) > 1 and not {'node_modules', '.venv', 'venv'} & set(ps) and osp.isdir(wt) and not osp.isdir(osp.join(wt, 'kitlib', '_kit')):
             return f'product builds in {ps[0]}' if proc.git(wt, 'check-ignore', '-q', '--', '/'.join(ps[1:]) + '/', timeout=20).code == 0 else ''   # param-ok: hang bound
     return ''
 
