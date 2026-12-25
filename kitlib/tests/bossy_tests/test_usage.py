@@ -134,7 +134,8 @@ def test_context_tip_rows_parse_on_the_page(kit_env):
     assert lines[0].startswith('kit instructions 1.3B (') and lines[-1].startswith('unexplained 0 (0%)') and len(lines) == 11 and all(row.match(x) for x in lines), lines
     assert ' · kit 46% (instructions + scripts + work files) · ' in tip[0]
     tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
-    assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '')
+    assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '') and tile.match('total 1.2M tokens · ≥$3.50')
+    assert [row.match(f'cost of all tokens {x}').group(2) for x in ('$12', '≥$12', 'no price')] == ['$12', '≥$12', 'no price']
 
 
 def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, monkeypatch):
@@ -148,7 +149,7 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     price = {'claude-opus-5-6': (4, 20, 0.2), 'claude-sonnet-5-6': (2, 10, 0.1)}   # the official list, USD a million: input, output, cache read
     calls = []   # [hour, model, input, output, cache read, minutes]
 
-    def transcript(path, model, hours, tool=None, copy=''):
+    def transcript(path, model, hours, tool=None, copy='', late=0):   # late: the last tool result lands that many hours on, in an hour without a model call
         path.parent.mkdir(parents=True, exist_ok=True)
         with open(path, 'w', encoding='utf-8') as fh:
             fh.write(copy)
@@ -159,56 +160,69 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
                 put(at(h), type='user', uuid=f'u{k}', message={'role': 'user', 'content': f'part {k}'})
                 put(at(h) + datetime.timedelta(minutes=2), type='assistant', message={'role': 'assistant', 'id': f'msg_{k}', 'model': model, 'content': [use if tool else {'type': 'text', 'text': 'ok'}],
                     'usage': {'input_tokens': 100 * k, 'output_tokens': 1000 + k, 'cache_read_input_tokens': 20000 * k, 'cache_creation_input_tokens': 0}})
+                w = 60 * late if h == hours[-1] else 0
                 if tool:
-                    put(at(h) + datetime.timedelta(minutes=3), type='user', message={'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': f't{k}', 'content': 'x' * 4000}]})
-                calls.append([at(h), model, 100 * k, 1000 + k, 20000 * k, 3 if tool else 2])
+                    put(at(h) + datetime.timedelta(minutes=3 + w), type='user', message={'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': f't{k}', 'content': 'x' * 4000}]})
+                calls.append([at(h), model, 100 * k, 1000 + k, 20000 * k, 3 + w if tool else 2])
         if 'agent-' in path.name:
             path.with_suffix('.meta.json').write_text(json.dumps({'agentType': 'devy', 'description': 'x', 'finished': True, 'spawnDepth': 2 if copy else 1}), encoding='utf-8')
     s1 = tmp_path / 'tx' / 's1'
     transcript(s1.with_suffix('.jsonl'), 'claude-opus-5-6', (74, 30, 26, 3, 1))   # the main session, over several days
-    transcript(s1 / 'subagents' / 'agent-a1.jsonl', 'claude-sonnet-5-6', (28, 27, 5, 4), 'D:/w/.claude/.state/qa-runs/r/log.txt')   # on three board rows
+    transcript(s1 / 'subagents' / 'agent-a1.jsonl', 'claude-sonnet-5-6', (28, 27, 5, 4), 'D:/w/.claude/.state/qa-runs/r/log.txt', late=1)   # on three board rows
     transcript(s1 / 'subagents' / 'agent-b1.jsonl', 'claude-new-9', (2,))   # a model without a price, on no board row
     transcript(s1 / 'subagents' / 'agent-c1.jsonl', 'claude-opus-5-6', (50, 49))   # an older day, on no board row
     transcript(s1 / 'subagents' / 'agent-0f.jsonl', 'claude-opus-5-6', (48,), copy=(s1 / 'subagents' / 'agent-c1.jsonl').read_text(encoding='utf-8'))   # its fork: opens with a copy of its messages
+    transcript(s1 / 'subagents' / 'agent-e1.jsonl', 'claude-opus-5-6', (29, 6))   # an Agent-tool agent on the board under the workflow run's name
+    transcript(s1 / 'subagents' / 'agent-g1.jsonl', 'claude-opus-5-6', (29,))   # on the board and waiting: no call in the last 24 h
+    wd = s1 / 'subagents' / 'workflows' / 'wf_1'
+    transcript(wd / 'agent-w1.jsonl', 'claude-sonnet-5-6', (29, 2))   # a workflow step over two days
+    (wd / 'journal.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in ({'type': 'started', 'agentId': 'w1', 'label': 'dev:x'}, {'type': 'result', 'agentId': 'w1', 'result': {'status': 'pass'}})), encoding='utf-8')
     for off in (0, 10 ** 9):   # read once, then all again with every file known (a new record version): a copied message counts once, with the agent that sent it
         cf = usage.paths.kit_path('usage-cache', create=True)
         usage.jsonio.write_atomic(cf, json.dumps({'files': {f: {**r, 'off': off} for f, r in ((usage.jsonio.read_json(cf) or {}).get('files') or {}).items()}}))
         usage.jsonio.write_atomic(cf.replace('.json', '.cold.json'), json.dumps({'files': {f: {**r, 'off': off} for f, r in ((usage.jsonio.read_json(cf.replace('.json', '.cold.json')) or {}).get('files') or {}).items()}}))
         u = usage.get_usage(now=now, seconds=60)
-    row = lambda run, a, b: {'agent': 'devy-1', 'type': 'devy', 'run': run, 'transcript': str(s1 / 'subagents' / 'agent-a1.jsonl'), 'session': f'devy-1-{run}', 'joined': at(a).isoformat(), 'beat': at(b).isoformat()}
-    u['boardRuns'] = [{'run': r['run'], 'live': False, 'rows': [r]} for r in (row('r1', 28, 27), row('r2', 5, 5), row('r3', 4, 4))]
-    got, cell = {}, usage.split_cell
+    bd = lambda n, run, state, f, a, b: {'name': f'{n} (devy)', 'run': run, 'state': state, 'tx': str(s1 / 'subagents' / f), 'started': at(a).isoformat(), 'last': at(b).isoformat(), 'ended': at(b).isoformat() if state == 'FINISHED' else None}
+    board = [bd('devy-9', u['runs'][0]['run'], 'FINISHED', 'agent-e1.jsonl', 29, 6), bd('devy-8', 'r9', 'WAITING', 'agent-g1.jsonl', 29, 1),
+             *(bd('devy-1', r, 'FINISHED', 'agent-a1.jsonl', a, b) for r, a, b in (('r1', 28, 27), ('r2', 5, 5), ('r3', 4, 4)))]
+    got, walls, cell = {}, [], usage.split_cell
     day = lambda tip: tip.split('\n')[0]
-    monkeypatch.setattr(usage, 'split_cell', lambda o, kind, tip, *a, **k: (got.setdefault(day(tip), o) if kind == 'tc' else None, cell(o, kind, tip, *a, **k))[1])
-    draw = lambda: sr.format_supervise_html({'at': now.isoformat(), 'next': '', 'flags': [], 'agents': [], 'sessions': [], 'shells': [], 'boardLive': [], 'stats': {'usage': u},
+    monkeypatch.setattr(usage, 'split_cell', lambda o, kind, tip, *a, **k: (got.setdefault(day(tip), o) if kind == 'tc' else walls.append((o or {}).get('wall')), cell(o, kind, tip, *a, **k))[1])
+    draw = lambda: sr.format_supervise_html({'at': now.isoformat(), 'next': '', 'flags': [], 'agents': board, 'sessions': [], 'shells': [], 'boardLive': [], 'stats': {'usage': u},
                                      'sessionHistory': session_history.history(now, dirs=[str(tmp_path / 'tx')], cache_file=str(tmp_path / 'hist.json'))}, parts=True, only=('runs',))['secs']['runs']   # noqa: E731
-    page = draw()
     days = {}
     for c in calls:   # the recount: the last 24 clock hours are one row, an older hour belongs to its calendar day
         days.setdefault('24 h' if c[0] >= h0 - datetime.timedelta(hours=23) else c[0].strftime('%a %d %b'), []).append(c)
     assert len(days) >= 3
     faults = []
-    for name, cs in days.items():
-        o = got.get(name) or got.get('Last 24 h' if name == '24 h' else name) or got.get('Today' if name == '24 h' else name) or {}
-        cx = o.get('cx') or {}
-        usd = lambda i: sum(c[2 + i] * price[c[1]][i] for c in cs if c[1] in price) / 1e6
-        hours = {}
-        for c in cs:
-            hours[c[0].strftime('%Y-%m-%d %H')] = hours.get(c[0].strftime('%Y-%m-%d %H'), 0) + c[3]
-        for what, shown, true in (
-                ('tokens', o.get('tok'), sum(sum(c[2:5]) for c in cs)), ('tokens by type', [o.get(k) for k in ('in', 'out', 'cr')], [sum(c[i] for c in cs) for i in (2, 3, 4)]),
-                ('cost', round(o.get('cost') or 0, 6), round(sum(usd(i) for i in range(3)), 6)), ('cost by type', [round(x, 6) for x in (o.get('cs') or [])[:3]], [round(usd(i), 6) for i in range(3)]),
-                ('tokens without a price', o.get('unp'), sum(sum(c[2:5]) for c in cs if c[1] not in price)), ('time', round(sum(o.get('tm') or []), 1), float(sum(c[5] for c in cs))),
-                ('calls', cx.get('n'), len(cs)), ('carried', round(sum(cx.get('car') or [])), sum(c[2] + c[4] for c in cs)), ('context peak', cx.get('pk'), max(c[2] + c[4] for c in cs)),
-                ('output per hour', {k: v[1] for k, v in (o.get('hrs') or {}).items() if v[1]}, hours)):
-            if shown != true:
-                faults.append(f'{name} {what}: shown {shown}, true {true}')
-        if o:
-            tile = re.findall(r"<b class='kq [^']*kt'>([^<]*)<", cell(o, 'time', ''))
-            if tile != [usage.split_num(sum(o.get('tm') or []), 'time')]:
-                faults.append(f"{name} time total: {tile} beside parts {o.get('tm')}")
-    assert not faults, '\n'.join(faults)
-    assert 'kit work files' in page
+    for live in (False, True):   # the workflow run drawn ended, then live
+        u['runs'][0].update({'status': 'running', 'state': 'running', 'wall': 3000} if live else {})
+        got.clear()
+        walls.clear()
+        page = draw()
+        for name, cs in days.items():
+            o = got.get(name) or got.get('Last 24 h' if name == '24 h' else name) or got.get('Today' if name == '24 h' else name) or {}
+            cx = o.get('cx') or {}
+            usd = lambda i: sum(c[2 + i] * price[c[1]][i] for c in cs if c[1] in price) / 1e6
+            hours = {}
+            for c in cs:
+                hours[c[0].strftime('%Y-%m-%d %H')] = hours.get(c[0].strftime('%Y-%m-%d %H'), 0) + c[3]
+            for what, shown, true in (
+                    ('tokens', o.get('tok'), sum(sum(c[2:5]) for c in cs)), ('tokens by type', [o.get(k) for k in ('in', 'out', 'cr')], [sum(c[i] for c in cs) for i in (2, 3, 4)]),
+                    ('cost', round(o.get('cost') or 0, 6), round(sum(usd(i) for i in range(3)), 6)), ('cost by type', [round(x, 6) for x in (o.get('cs') or [])[:3]], [round(usd(i), 6) for i in range(3)]),
+                    ('tokens without a price', o.get('unp'), sum(sum(c[2:5]) for c in cs if c[1] not in price)), ('time', round(sum(o.get('tm') or []), 1), float(sum(c[5] for c in cs))),
+                    ('calls', cx.get('n'), len(cs)), ('carried', round(sum(cx.get('car') or [])), sum(c[2] + c[4] for c in cs)), ('context peak', cx.get('pk'), max(c[2] + c[4] for c in cs)),
+                    ('output per hour', {k: v[1] for k, v in (o.get('hrs') or {}).items() if v[1]}, hours)):
+                if shown != true:
+                    faults.append(f'{name} {what}: shown {shown}, true {true}')
+            if o:
+                tile = re.findall(r"<b class='kq [^']*kt'>([^<]*)<", cell(o, 'time', ''))
+                if tile != [usage.split_num(sum(o.get('tm') or []), 'time')]:
+                    faults.append(f"{name} time total: {tile} beside parts {o.get('tm')}")
+        assert not faults, '\n'.join([f'live run: {live}'] + faults)
+        assert 'kit work files' in page and 'no model call of devy-8 read in the last 24 h' in page   # the waiting agent keeps its row
+        assert 3000 not in walls   # a live run's first to last time stays on no single day
+        assert not re.search(r"aria-label='Own turns,(?:(?!aria-label=).)*>No usage record<", page, re.S)   # a day of agents only draws no own turns
     for x in u['agentSteps']:   # a record without its hours (read before they were kept): whole, on the day it ended
         x['hrs'] = None
     assert 'Runs view failed' not in draw()
@@ -221,6 +235,7 @@ def test_a_model_without_a_price_is_never_zero_dollars(kit_env):
     o = {'tok': 400, 'in': 100, 'out': 100, 'cr': 100, 'cw': 100, 'cost': None, 'cs': None, 'unp': 400, 'unpM': 'claude-new-9'}
     for x in (o, {**o, 'cost': 0.0, 'cs': [0.0] * 4}):
         assert '$0' not in usage.split_cell(x, 'tc', usage.split_tip(x)) and 'no price' in usage.split_tip(x)
+    assert 'cache write 0 · $0.00' in usage.split_tip({**o, 'cw': 0, 'cost': 1.0, 'cs': [0.5, 0.25, 0.25, 0], 'unp': 100})   # no tokens of a kind: they cost nothing
     assert '≥$1.00' in usage.split_tip({**o, 'cost': 1.0, 'cs': [0.25] * 4, 'unp': 100})
     assert [uc.priced(v, unp, 10, f'${v}') for v, unp in ((0, 10), (3, 4), (3, 0))] == ['no price', '≥$3', '$3']
 
@@ -240,6 +255,8 @@ def test_context_waste_and_ledger_say_what_they_count(kit_env, tmp_path, monkeyp
     uc.show_ledger(now - datetime.timedelta(hours=1), now + datetime.timedelta(hours=1))
     out = capsys.readouterr().out
     assert 'no price for claude-new-9' in out and '$0' not in out and 'kit work files' in out and re.search(r'[\d,]+ tokens x 1 loads', out), out
+    led = json.loads(open(re.search(r'every item: (.+)', out).group(1).strip(), encoding='utf-8').read())
+    assert all(x['costUsd'] is None for x in [*led['byRole'].values(), *led['items'], *led['rows']]), led
     ko, wf, tot = (float(re.search(rf'{n} +([\d.]+)%', out).group(1)) for n in ('kit script output', 'kit work files', r'kit total \(first 3 kinds\)'))
     assert ko == 0 and wf > 30 and tot >= wf
     cx = {**uc.new_context_rec(), 'n': 9, 's0': 10, 'pk': 10, 'pks': 10, 'sum': 90, 'agents': 1, 'w': [0, 17000, 10, 90000, 0, 0], 'rr': [7, 'needed.txt'], 'top': ['9000|1|x']}
