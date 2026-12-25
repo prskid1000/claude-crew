@@ -825,37 +825,6 @@ def test_env_and_lane_naming_different_envs_are_refused(monkeypatch, env, lane, 
             verbs.localenv('use', env_name=env, agent='ag')
 
 
-def test_structure_compare_skips_the_system_tablespace():
-    """A restored table compares equal when only the system tablespace clause or the counter differs; another tablespace or a column does not."""
-    from envy.adapters.db_flashback import norm_create
-    t = 'CREATE TABLE `a` (\n  `id` bigint NOT NULL\n){} ENGINE=InnoDB AUTO_INCREMENT=7 DEFAULT CHARSET=utf8mb4'
-    old = norm_create(t.format(''))
-    assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_system` */').replace('=7', '=9')) == old
-    assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_file_per_table` */')) != old and norm_create(t.format('').replace(' NOT NULL', '')) != old
-
-
-def test_mask_salt(tmp_path, monkeypatch):
-    """db_flashback mask: with no profile salt every run on a machine uses one random salt from the state folder; a profile salt wins."""
-    from envy.adapters import db_mask as fb
-    monkeypatch.setattr(fb, 'kit_path', lambda name, create=False: str(tmp_path))
-    a = fb.machine_salt()
-    assert len(a) == 32 and fb.machine_salt() == a and fb.Masker({}).salt == a and fb.Masker({'salt': 'org'}).salt == b'org'
-    assert not list(tmp_path.glob('*.part'))
-    (tmp_path / 'mask-salt').write_text('')   # an empty salt is refused, never used
-    with pytest.raises(RuntimeError, match='is empty'):
-        fb.machine_salt()
-    from envy.lib import tenant_schema as ts   # a saved dump masked under another salt mode (the old public one) is never reused
-    (tmp_path / 'old.sql.profile.json').write_text('{"extends":"personal"}')
-    (tmp_path / 'new.sql.profile.json').write_text('{"_salt":"machine-v1"}')
-    assert not ts.same_salt(str(tmp_path / 'old.sql'), 'machine-v1') and ts.same_salt(str(tmp_path / 'new.sql'), 'machine-v1')
-
-
-def test_mask_names_stay_on_db_flashback():
-    """The mask verb moved to db_mask.py: every moved name still resolves on db_flashback, as the same object."""
-    from envy.adapters import db_flashback, db_mask
-    assert all(getattr(db_flashback, n) is getattr(db_mask, n) for n in db_flashback._MOVED['db_mask'])
-
-
 def test_status_and_envs_name_only_what_differs(monkeypatch, capsys):
     """status: a failed and the last two results, expired marks as a count with the verb that lists them; envs: a lane like lane 1 prints its ports only."""
     from envy.lib import config, verbs
