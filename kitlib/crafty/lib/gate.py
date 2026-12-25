@@ -465,7 +465,8 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                 if cn is not None:
                     ctr_peak = max(ctr_peak, cn - c0)
             tick += 1
-            time.sleep(params.num('gate.peakPollSec'))
+            with contextlib.suppress(subprocess.TimeoutExpired):   # not sleep: a 0.2 s command ended 5 s late
+                proc.wait(timeout=params.num('gate.peakPollSec'))
         code = proc.wait()
         if c0 is not None:
             cn = container_gb()   # compose up -d: its containers outlive the command

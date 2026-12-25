@@ -8,14 +8,14 @@ KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while t
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
 Sections: L25-141 crash · L144-254 plain · L257-324 warm · L327-465 context · L468-620 idle
 """
-import hashlib, json, os, re, sys, time
+import json, os, re, sys, time, zlib
 import os.path as osp
 
 T0 = time.time()
 HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
 DUE = T0 + (float(os.environ.get('KIT_GUARD_TIMEOUT_MS') or 0) or 29300) / 1000   # before settings.json's hook timeout (30 s)
-NAME = 'kit-guard-py-' + hashlib.sha1(KIT.lower().encode('utf-8')).hexdigest()[:12].upper()   # -py-: never a guard_server.py pipe (another wire)
+NAME = f"kit-guard-py-{zlib.crc32(KIT.lower().encode('utf-8')):08X}"   # no hashlib (5 ms of every call); -py-: never a guard_server.py pipe (another wire)
 INPUT = ''
 ENV = {k: v for k, v in os.environ.items() if re.match(r'(?i)^(CLAUDE|KIT)_|^(TEMP|TMP|ANTHROPIC_BASE_URL)$', k)}   # ANTHROPIC_BASE_URL: a local model proxy's tool names
 _dying = False
@@ -118,6 +118,7 @@ def crashed(rc, err, event='crash', path='plain'):
                 f.write(f"{j['tool_use_id']}\n")
     except Exception:
         pass
+    import hashlib
     h = hashlib.sha1(key.encode('utf-8')).hexdigest()[:12]
     why = re.sub(r'\s+', ' ', re.sub(r'\x1b\[[0-9;]*[A-Za-z]', '', str(err or ''))).strip()
     why = _hide(why)
@@ -265,45 +266,59 @@ def address():
     return server_address(NAME)
 
 
-def _talk(res):
-    """One request on guard_server.py's wire (multiprocessing.connection, one UTF-8 JSON message each way): res['line'] = the
-    reply, else res['err'] = 'ENOENT' | 'CLOSED' | 'BUSY'."""
-    from multiprocessing.connection import Client
+def _exchange(msg):
+    """One request and its reply on guard_server.py's wire (multiprocessing.connection: one message each way)."""
+    if os.name != 'nt':
+        from multiprocessing.connection import Client
+        with Client(address()) as c:
+            c.send_bytes(msg)
+            return c.recv_bytes()
+    import _winapi as w   # the same pipe calls without multiprocessing's import (socket, pickle, subprocess: ~10 ms of every call)
+    while True:
+        try:
+            h = w.CreateFile(address(), w.GENERIC_READ | w.GENERIC_WRITE, 0, w.NULL, w.OPEN_EXISTING, 0, w.NULL)
+            break
+        except OSError as e:
+            if e.winerror != w.ERROR_PIPE_BUSY:
+                raise
+            w.WaitNamedPipe(address(), 1000)   # every instance taken: raises when none is free in 1 s
     try:
-        c = Client(address())
+        w.SetNamedPipeHandleState(h, w.PIPE_READMODE_MESSAGE, None, None)
+        w.WriteFile(h, msg)
+        out, more = b'', w.ERROR_MORE_DATA
+        while more == w.ERROR_MORE_DATA:
+            part, more = w.ReadFile(h, 65536)
+            out += part
+        return out
+    finally:
+        w.CloseHandle(h)
+
+
+def _talk(res):
+    """res['line'] = the server's reply, else res['err'] = 'ENOENT' | 'CLOSED' | 'BUSY' | 'ERROR'; the caller's join() bounds the time."""
+    try:
+        res['line'] = _exchange(json.dumps({'env': ENV, 'input': INPUT}, ensure_ascii=False).encode('utf-8')).decode('utf-8', 'replace')
     except (FileNotFoundError, ConnectionRefusedError):   # no server, or a dead one's socket
         res['err'] = 'ENOENT'
-        return
+    except (EOFError, ConnectionError):
+        res['err'] = 'CLOSED'   # the server ended with this call queued (kit changed, a failed request)
     except OSError:
         res['err'] = 'BUSY'   # all instances busy or between two calls: retry
-        return
-    except Exception:   # noqa: BLE001
-        res['err'] = 'ERROR'
-        return
-    try:
-        c.send_bytes(json.dumps({'env': ENV, 'input': INPUT}, ensure_ascii=False).encode('utf-8'))
-        res['line'] = c.recv_bytes().decode('utf-8', 'replace')   # the caller's join() bounds the time
-    except (EOFError, OSError):
-        res['err'] = 'CLOSED'   # the server ended with this call queued (kit changed, a failed request)
     except Exception:   # noqa: BLE001 - any other wire error: the plain guard answers, never a crash block
         res['err'] = 'ERROR'
-    finally:
-        try:
-            c.close()
-        except OSError:
-            pass
 
 
 def ask(tries):
     """Query the warm guard pipe with bounded wait/retries, falling back to plain() when unavailable or busy."""
     import threading
-    # a slow or queued server: the plain way only while a cold guard (guard.plainMs, learned) still fits before the hook timeout
-    pm = param('guard.plainMs')
-    fits = left() - pm > 1000
     res = {}
     t = threading.Thread(target=_talk, args=(res,), daemon=True)
     t.start()
-    t.join(max(1, left() - pm if fits else left()) / 1000)   # wall clock: a queued connect never runs past the hook timeout
+    t.join(min(1, max(1, left()) / 4000))   # the usual answer comes in ~10 ms: no settings import (40 ms) before it
+    if t.is_alive():   # a slow or queued server: the plain way only while a cold guard (guard.plainMs, learned) still fits before the hook timeout
+        pm = param('guard.plainMs')
+        fits = left() - pm > 1000
+        t.join(max(1, left() - pm if fits else left()) / 1000)   # wall clock: a queued connect never runs past the hook timeout
     if t.is_alive():
         if fits:
             plain(False)
@@ -338,6 +353,7 @@ def repeat_why(why, raw, session, agent, cache):
     within guard.repeatWindowSec, leads with a STOP line (tidy-12: 919 repeats in one session); a repeat leads with the deny's e.g. rewrite (tidy-24).
     Returns (why, alert, ref): alert = the coordinator's board text, once a streak, when a subagent goes on after the rewrite: its 5th call in a row
     or later, not one sent together with the last (parallel calls of one message: no answer read between them); else ''."""
+    import hashlib
     rf = osp.join(cache, 'guard-repeats.txt')
     rk = f'{session}/{agent}'
     rh = hashlib.md5(f'{why}\n{raw}'.encode('utf-8')).hexdigest().upper()[:12]   # _kit.paths.hash_text's shape
@@ -522,6 +538,8 @@ def warm_rule(tn, ti, sub):
     """Monitor on a one-shot wait (every session): denied. Subagents: the warm cap (the main session writes its cache with a 1 h life)."""
     if tn == 'Monitor' and re.search(ONE_SHOT_RX, str(ti.get('command') or '') if sub else re.sub(WAKE_LOOP_RX, '', str(ti.get('command') or ''))) and not in_workflow(sub):   # G3: one notification = a background command
         deny(f'kit guard: a Monitor on a one-shot wait polls a turn per event; {WAIT_HOW.format(cap="")}')
+    if tn != 'Monitor' and 'sleep' not in str(ti.get('command') or '').lower():   # nothing below matches: no settings import (40 ms)
+        return
     w = param('guard.warmSec') if sub else 0
     if not w:
         return

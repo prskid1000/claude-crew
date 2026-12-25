@@ -88,8 +88,10 @@ def evidence(a):
         f = _create(a['name'], 'application/vnd.google-apps.folder', a.get('parent') or dt.CFG.get('driveParent'))
         fid, link = f.get('id') or sys.exit(f'gws: evidence folder not created: {str(f)[:300]}'), f.get('webViewLink')
         _share(fid, link, warn=True)
-    for p in a['files']:   # a failed upload is left out (the caller warns)
-        r = _create(os.path.basename(p), None, fid, p)
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(5) as pool:   # one by one: 103 s median a call
+        done = list(pool.map(lambda p: _create(os.path.basename(p), None, fid, p), a['files']))
+    for p, r in zip(a['files'], done):   # a failed upload is left out (the caller warns)
         if r.get('id'):
             out[os.path.basename(p)] = {'id': r['id'], 'link': r.get('webViewLink'), 'src': 'https://drive.google.com/uc?export=view&id=' + r['id']}
     return {'folderId': fid, 'folderLink': link, 'label': 'Drive folder', 'files': out}
