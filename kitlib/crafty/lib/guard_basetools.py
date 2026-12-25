@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-476 base tools · L479-799 small reads · L802-1266 check"""
+Sections: L17-55 edits · L58-477 base tools · L480-800 small reads · L803-1267 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -115,6 +115,7 @@ _LONG_RX = (rf'(?i)(?P<kit>{_KIT_LONG})|\bgradlew?(?:\.bat)?\s+(?!help\b)(?:[^;&
             r'|\bmvnw?(?:\.cmd)?\s+(?:[^;&|\n]*\s)?(?:package|install|verify|test)\b|\b(?:npm|yarn|pnpm)\s+(?:run\s+)?build\b|\bng\s+build\b')
 
 
+_NO_RESUME = r'(?i)deploy|\bland\b|migrat|restore|rollback|rollout|backfill|publish|liquibase|flyway|alembic|terraform|\bhelm\b|kubectl|\b(?:mysql|mariadb|psql)\b'   # cut off half done: a workflow step's background run ends with the step
 FG_WAIT_SEC = 600   # the timeout a kit wait asks for; Claude Code (seen from 2.1.352) moves a subagent's command to the background after 180 s at the latest
 
 
@@ -841,12 +842,12 @@ def check_base_tools(a, verb=None):
 
     def cap_wait():
         """A foreground wait over the cap runs with the cap as its Bash timeout, whatever the call holds (every other rule still judges it): past it
-        Claude Code moves the command to the background, it never stops it."""
-        if not bypass or base_mode('monitor').lower() != 'on' or base_mode('timeout').lower() != 'on' or wf:
+        Claude Code moves the command to the background, it never stops it (195 of 195 in workflow steps, 2026-12-25). A shell timeout stays: lowered it would."""
+        if not bypass or base_mode('monitor').lower() != 'on' or base_mode('timeout').lower() != 'on' or (wf and re.search(_NO_RESUME, raw)):
             return False
         if not new and not 0 < float(ti.get('timeout') or 0) <= fg_max * 1000:   # never raised
             new['timeout'] = fg_max * 1000
-            notes.append(f"kit guard: timeout capped at {new['timeout']} ms; a longer run goes on in the background: end your turn, its exit wakes you (base-tool timeout)")
+            notes.append(f"kit guard: timeout capped at {new['timeout']} ms; a longer run goes on in the background: {'Read its output file until it is done, it stops with your last answer' if wf else 'end your turn, its exit wakes you'}; known to be long: run_in_background (base-tool timeout)")
         return True
     if base_mode('kill').lower() != 'off' and (killed := kill_why(raw, not bash, str(hook.get('cwd') or ''))):
         say('kill', killed, base_tool('TaskStop'), KILL_HOW)
