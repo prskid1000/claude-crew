@@ -1,7 +1,7 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
 (moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
-Sections: L18-1947 cards · L1950-2211 page assets
+Sections: L18-1949 cards · L1952-2213 page assets
 """
 import html, json, os, re, sys
 import os.path as osp
@@ -709,6 +709,8 @@ def repo_day_rows(h, repos, sync, live, dates, total=()):
         last[t.strftime('%Y-%m-%d') if t else ''] = x['rp']
     sy_max = 3 * num(param('sync.everyMinutes'))
     sm = [0, 0, 0, 0, 0]
+    ra = dt((repos or {}).get('at'))
+    ra_t = ra.strftime('%H:%M' if ra.date() == h.at.date() else '%m-%d %H:%M') if ra else ''
     rows = []
     for r in rr:
         s = sy.get(ps(r.get('repo')))
@@ -734,16 +736,15 @@ def repo_day_rows(h, repos, sync, live, dates, total=()):
                 return 'no sample'
             t = f'{h1[0]} branches · {h1[1]} worktrees'
             if i == nd - 1:
-                t += f" · kept {kp} (unpushed, open or dirty: cleanup keeps it){chr(10) + 'dirty: ' + '; '.join(ps(x) for x in dl) if dl else ''}{chr(10) + 'diverged: ' + '; '.join(ps(x) for x in vl) if vl else ''}"
+                t += f"{f' · counted {ra_t}' if ra_t else ''} · kept {kp} (unpushed, open or dirty: cleanup keeps it){chr(10) + 'dirty: ' + '; '.join(ps(x) for x in dl) if dl else ''}{chr(10) + 'diverged: ' + '; '.join(ps(x) for x in vl) if vl else ''}"
             return t
         sync_t = f" · last sync {sy_at.strftime('%m-%d %H:%M') if sy_at else 'unknown'}" if old else ''
         rows.append({'n': ps(r.get('repo')), 'id': True, 'mk': f"repo-day-{ps(r.get('repo'))}", 'cls': 'ws', 't': f'{nb}/{nw}',
-                     'title': f"{ps(r.get('repo'))}: branches / worktrees per day (the day's last sample; today: the last sync)",
+                     'title': f"{ps(r.get('repo'))}: branches / worktrees per day (the day's last sample; today: the last cleanup's count{f', {ra_t}' if ra_t else ''})",
                      'subh': f"kept {kp}{f' · <span class=rdw>dirty {len(dl)}</span>' if dl else ''}{f' · <span class=rdv>diverged {len(vl)}</span>' if vl else ''}{sync_t}",
                      'v': [float(x[0]) if x is not None else None for x in hv], 'tx': [f'{x[0]}/{x[1]}' if x is not None else '' for x in hv],
                      'dt': [tn if i == nd - 1 else '' for i in range(nd)], 'tips': [tip(i) for i in range(nd)]})
-    ra = dt((repos or {}).get('at'))
-    asof = f" · as of {ra.strftime('%H:%M' if ra.date() == h.at.date() else '%m-%d %H:%M')}" if ra else ''
+    asof = f' · as of {ra_t}' if ra_t else ''
     return [{'hd': 'Repos', 'g': 'repos', 'cn': len(rr), 'pick': REPO_PICK, 'ex': enc(f"{sm[0]} branches · {sm[1]} worktrees · {sm[2]} kept{f' · {sm[3]} dirty' if sm[3] else ''}{f' · {sm[4]} diverged' if sm[4] else ''}{asof}")}] + list(total or []) + rows
 
 
@@ -1259,7 +1260,7 @@ def no_record(sb, usage_at=None):
     return f"no usage record: {who}'s transcript {leaf} is not in the usage pass{as_of} (bossy.py budget -Usage reads it) · {src}"
 
 
-def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=None, sessions=(), shells=(), coord=()):
+def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=None, sessions=(), shells=(), coord=(), unread=()):
     """Render the Runs x Hour timeline heatmap grouped by day -> session -> Own turns / Workflows -> agents and shells."""
     import urllib.parse
     from bossy.lib import usage as us
@@ -1924,10 +1925,11 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         n_run = sum(1 for x in dg if x['live'] and not x.get('grp'))   # a run: not a session's own row, not the run-less agents' "Other" (the header counts runs)
         n_ses = sum(1 for n in roots if n['txt'] != 'No session')
         d_lb = 'Last 24 h' if td else d0.strftime('%a %d %b')   # the day row: its sessions summed in the same columns, folded or open (owner 2026-12-06)
+        slow = any(k in ax_keys if td else k[:10] == dn and k < ax_keys[0] for k in unread)
         d_n = {'txt': d_lb, 'm': r['m'], 'c': r['c'], 'sp': r['sp'], 'wall': r['wall'], 'grp': True}
         day_g.append(f"<div class='rgg rdg{'' if td else ' cl'}' data-g='rd-{dn}' data-oc='{e(oc_join(roots))}' data-fk='d{dn}'{hg}><div class='gk rgh rdh'><span class=gn>"
                      f"<button type=button class=rgb aria-expanded={'true' if td else 'false'}><span class=gn0>{d_lb}</span><span class=gcn>{n_ses} sessions"
-                     f"{f' · {n_run} runs running' if n_run else ''}</span></button></span>{cols(d_n, h_d, n_d)}</div>"
+                     f"{f' · {n_run} runs running' if n_run else ''}</span>{"<span class='chip warn' title='transcripts of these hours are still being read: the numbers of this row are too low until then'>still reading</span>" if slow else ''}</button></span>{cols(d_n, h_d, n_d)}</div>"
                      f"{head(h_d, clock=not td)}{''.join(render(n, h_d, n_d, 0) for n in roots)}</div>")
     u_old = ''
     ua = dt(usage_at) if usage_at else None
@@ -2177,7 +2179,7 @@ POPOVER_JS_BODY = (
     "\r\n  for(i=0;i<cs.length&&!w;i++){q=cs[i].parentNode;if(q.children.length!=g.children.length)continue;"
     "m=(dy?/^(\\d{4})-(\\d\\d)-(\\d\\d)/:/^(\\d\\d):00/).exec(cs[i].dataset.tip||cs[i].getAttribute('title')||'');if(!m)continue;k=[].indexOf.call(q.children,cs[i]);"
     "if(dy){q=new Date(+m[1],m[2]-1,+m[3]+x-k);w=q.getFullYear()+'-'+('0'+(q.getMonth()+1)).slice(-2)+'-'+('0'+q.getDate()).slice(-2)}else w=('0'+((+m[1]+x-k)%24+24)%24).slice(-2)+':00'}"
-    "\r\n  c.dataset.tip=(w?w+' · ':'')+(g.getAttribute('aria-label')||'').split(/,| per day/)[0]+'\\n'+(dy?'0 or no record that day':'idle: nothing recorded in this hour')}"
+    "\r\n  c.dataset.tip=(w?w+' · ':'')+(g.getAttribute('aria-label')||'').replace(dy?/ per day(, \\d+ days)?$/:/, [^,]*$/,'')+'\\n'+(dy?'0 or no record that day':'idle: nothing recorded in this hour')}"
     '\r\n// the holder of a tip: data-tip, else a title moved to data-tip (no native tooltip next to the popover; an empty element keeps its name)\r\nfunction src(n){for(;n&&n.nodeType==1&&n!==d.body;'
     "n=n.parentNode){if(n===tp)return null;var g=n.parentNode;if(n.tagName=='I'&&!n.firstChild&&!n.dataset.tip&&!n.hasAttribute('title')&&g.classList.contains('hm')&&!g.classList.contains('mh')&&g.hasAttribute('aria-label'))idle(n);var t=n.tagName!='IFRAME'&&n.getAttribute('title'),st=!t&&n.namespaceURI!=d.documentElement.namespaceURI&&n.querySelector(':scope>title');if(st){t=st.textContent;"
     "st.remove()}if(t){if(!n.hasAttribute('aria-label')&&!n.textContent.trim())n.setAttribute('aria-label',t.split('\\n')[0]);n.dataset.tip=t;n.removeAttribute('title');if(cur===n)render(t);return n}"

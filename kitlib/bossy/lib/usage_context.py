@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-53 context · L56-290 rows · L293-583 record · L586-698 ledger · L701-921 summaries · L924-1169 context flags ·
-  L1172-1312 waste
+Sections: L24-53 context · L56-290 rows · L293-586 record · L589-701 ledger · L704-926 summaries · L929-1174 context flags ·
+  L1177-1317 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -544,7 +544,8 @@ def update_context_file(path, rec, left):
     """Update per-call context tracking for a usage record up to the token pass offset."""
     if not rec or rec.get('off') is None:
         return rec
-    old = rec.get('cx') is None or _i(rec['cx'].get('v')) != CTX_V
+    was = rec.get('cx')
+    old = was is None or _i(was.get('v')) != CTX_V
     if old and rec.get('cx') and left[0] <= 0:
         return rec
     if old or _i(rec['cx'].get('off')) > _i(rec['off']):
@@ -556,6 +557,8 @@ def update_context_file(path, rec, left):
     b = _read_chunk(path, _i(cx['off']), n)
     end = b.rfind(b'\n')
     if not b or end < 0:
+        if n < _i(rec['off']) - _i(cx['off']):   # the budget ends inside a line: the old record stays
+            left[0], rec['cx'] = 0, was or cx
         return rec
     left[0] -= end + 1
     cx['off'] = _i(cx['off']) + end + 1
@@ -808,6 +811,8 @@ def context_tip(cx, head=''):
     for i in range(NC):
         if _f(car[i]) > 0 or _f(add[i]) > 0 or i == UX:   # 'unexplained' always shows, 0 when the estimates came out over the exact size
             ls.append(f'{CTX_CATS[i][1]} {_fz(car[i])} ({max(0, round(100 * _f(car[i]) / ct))}%) · {_fz(add[i])}')
+    if _f(car[UX]) < -0.05 * ct:
+        ls.append(f"note: the sizes are estimates; here they add up to {round(100 * (1 - _f(car[UX]) / ct))}% of the exact total")
     ws = context_waste(cx)
     if ws:
         ls.append(f"waste: {' · '.join(ws)}")

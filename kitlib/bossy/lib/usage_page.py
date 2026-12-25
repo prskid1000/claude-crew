@@ -2,7 +2,7 @@
 stacked form) (moved from usage.py; usage re-exports the names). Dashboard helper methods (`e`, `n1`, `table`, `bar`, `fold`, `when`,
 `task_a`, `mr_a`, `row_c`) are supplied in `h`.
 Usage: from bossy.lib import usage_page; usage_page.format_usage_html(u, h) · legend(keys, info). Exit codes: none (library).
-Sections: L18-306 page · L309-467 split
+Sections: L18-320 page · L323-481 split
 """
 import datetime, html, re
 
@@ -16,6 +16,18 @@ from bossy.lib.usage_context import (
 
 
 # ---- page: render Usage Trends tiles, day rows, spend heatmap, and run pages using page helper methods `h`
+def reading_note(u):
+    """The panel's note while transcripts are still being read: how far, and the days whose numbers are too low until then ('' when whole)."""
+    b = (u or {}).get('unread') or {}
+    days = sorted({str(h)[:10] for h in b.get('hours') or []})
+    if not days:
+        return ''
+    gb = lambda k: f"{_f(b.get(k)) / 1e9:.1f}"
+    names = ', '.join(datetime.datetime.strptime(d, '%Y-%m-%d').strftime('%a %d %b') for d in days)
+    return (f"<div class=u-note><span class='chip warn'>Still reading</span><span>{gb('read')} of {gb('size')} GB of transcripts read: "
+            f"<b>tokens, cost, time and context are too low</b> until all is read ({names})</span></div>")
+
+
 def format_usage_html(u, h, runs_only=False):
     """Build the rendered usage HTML fragments (`{runsN, nRunning, tpm, boardRuns, dayRuns, days, mrs, tiles, ocList, dayRows, spend, pages, usageN}`)."""
     if not u or not (u.get('days') or []):
@@ -114,7 +126,7 @@ def format_usage_html(u, h, runs_only=False):
                 'Model mix: the five most used models, each one\'s share of the role\'s tokens · Context: start = the first model call\'s context (the instruction load), peak = the largest call, the source columns: each source\'s share of the tokens re-sent with every call '
                 f'(bossy.py usage -Context -Type <role>) · Waste: {waste_legend()} · hover a role for its step types and context{np_}')
         inner = heat(sp_rows, cols, 'role · metric', 'spend-role', groups) + legend(f"shade = column peak · amber fixable · red open · {context_legend()}{' · some models have no price: ≥ = the priced part' if unp else ''}", info)
-        extra = f"<span class=fsm>top: {e(top['k'])}, {_num(pc(top['sum'], r_all))}% of the tokens</span>" if top else ''
+        extra = f"<span class=fsm title='sessions and agents of this workspace, last 7 days; other projects on this machine are not counted'>this workspace, 7 days · top: {e(top['k'])}, {_num(pc(top['sum'], r_all))}% of the tokens</span>" if top else ''
         spend = fold('u-spend', 'Per role', len(roles), tag='h4', cls='sub st uc ur', extra=extra, inner=inner)
 
     def step_rows(ss):
@@ -255,13 +267,15 @@ def format_usage_html(u, h, runs_only=False):
     c_avg, t_avg, ud = avg('cost'), avg('tok'), [str(d['day']) for d in dy]
     np2 = f" · no price for {', '.join(f'{tk(x['tok'])} tokens of {x['model']}' for x in unp)}: a cost with ≥ leaves them out" if unp else ''
     usd0 = lambda v: '<$1' if 0 < _f(v) < 0.5 else f'${round(_f(v)):,}'
+    low = {str(h)[:10] for h in (u.get('unread') or {}).get('hours') or []}   # days with transcripts still being read: a lower bound
+    least = lambda tx, on: f"≥{tx.lstrip('≥')}" if on and tx and tx != 'no price' else tx
     day_cost = lambda d: priced(_f(d.get('cost')), _f(d.get('unp')), _f(d.get('tok')), usd0(d.get('cost'))) if d.get('tok') else ''
-    c_tx, c_7 = [day_cost(d) for d in dy], priced(_f(ssum('cost')), sum(_f(d.get('unp')) for d in dy), _f(ssum('tok')), usd0(ssum('cost')))
+    c_tx, c_7 = [least(day_cost(d), d['day'] in low) for d in dy], least(priced(_f(ssum('cost')), sum(_f(d.get('unp')) for d in dy), _f(ssum('tok')), usd0(ssum('cost'))), low)
     u_rows = [{'n': 'Est. cost', 'mk': 'cost-day', 'title': f"est. cost per day (budget.prices); 7 d: sum{f' · avg of the 6 days before today {usd(c_avg)}' if c_avg is not None else ''}{np2}",
                'v': [None if d.get('cost') is None and not d.get('unp') else _f(d['cost']) for d in dy], 'fmt': usd0, 'tx': c_tx, 't': c_7, 'cls': 'ws', 'keep': True, 'sk': 'cost', 'so': dy,
                'tips': [f'\n{split_tip(d)}' for d in dy]},
               {'n': 'tokens, all kinds', 'mk': 'tokens-day', 'title': f"tokens per day, all agents: output + fresh in + cache write + cache read (most are cache reads); 7 d: sum{f' · avg of the 6 days before today {tk(t_avg)}' if t_avg is not None else ''}",
-               'v': [None if d.get('tok') is None else _f(d['tok']) for d in dy], 'fmt': tk, 't': tk(ssum('tok')), 'keep': True, 'sk': 'tokens', 'so': dy, 'tips': [f'\n{split_tip(d)}' for d in dy]}]
+               'v': [None if d.get('tok') is None else _f(d['tok']) for d in dy], 'fmt': tk, 'tx': [least(tk(d['tok']), d['day'] in low) if d.get('tok') else '' for d in dy], 't': least(tk(ssum('tok')), low), 'keep': True, 'sk': 'tokens', 'so': dy, 'tips': [f'\n{split_tip(d)}' for d in dy]}]
 
     def cx_t(d):
         if not d.get('cx'):
@@ -369,7 +383,7 @@ def split_tip(o, head=''):
         else:
             ls.append('token split not recorded')
         tot = sum(_f(x['v']) for x in tk['p4']) if tk['ok'] else o.get('tok')
-        tail = f" · {cost_text(sum(_f(x['v']) for x in cs['p4']), o)}" if cs['ok'] else f" · {cost_text(o['cost'], o)}" if o.get('cost') is not None else ' · no price'
+        tail = f" · {cost_text(sum(_f(x['v']) for x in cs['p4']), o)}" if cs['ok'] else f" · {cost_text(o['cost'], o)}" if o.get('cost') is not None else ' · no price' if _f(o.get('unp')) else ' · not priced'   # a command's estimate: no model call
         ls.append(f"total {split_num(tot, 'tokens')} tokens{tail}")
     if _f(o.get('unp')) > 0:
         ls.append(f"no price for {split_num(o['unp'], 'tokens')} of the tokens ({o.get('unpM') or 'model not recorded'}: add it to budget.prices)")

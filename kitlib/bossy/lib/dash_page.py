@@ -476,9 +476,9 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     if want('runs'):
         try:
             usg = st.get('usage') or {}
-            runs_h = sup_line + ss.runs_timeline(h, _l(usg.get('runs')), us.board_run_agents(up.get('boardRuns'), agents, _l(j.get('boardLive'))),
+            runs_h = sup_line + us.reading_note(usg) + ss.runs_timeline(h, _l(usg.get('runs')), us.board_run_agents(up.get('boardRuns'), agents, _l(j.get('boardLive'))),
                                                  list((up.get('pages') or {}).keys()) or list(_run_pages()), usg.get('at'), _l(usg.get('agentSteps')),
-                                                 j.get('sessionHistory'), sess_l, sh_rows, _l(usg.get('coord')))
+                                                 j.get('sessionHistory'), sess_l, sh_rows, _l(usg.get('coord')), _l((usg.get('unread') or {}).get('hours')))
             row_full = True
         except Exception as ex:
             runs_h = f'<p class=m>Runs view failed: {e(str(ex))}</p>'
@@ -506,7 +506,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     if want('machine'):
         secs['machine'] = section('machine', 'Machine and resources', '', ps(machine_html), extra=as_of)
     if want('trends'):
-        secs['trends'] = section('trends', 'Performance', '', ps(trends), extra=as_of)
+        secs['trends'] = section('trends', 'Performance', '', us.reading_note(st.get('usage')) + ps(trends), extra=as_of)
     if want('settings'):
         secs['settings'] = section('settings', 'Settings', n_keys, ps(set_body), extra=set_copy + as_of)
     secs = {k: ss.label_case(v) for k, v in secs.items()}
