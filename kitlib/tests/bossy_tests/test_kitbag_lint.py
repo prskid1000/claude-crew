@@ -457,6 +457,12 @@ def test_state_lint_names_a_file_with_no_finding(capsys, kitbag):
     assert 'no finding' in capsys.readouterr().err
 
 
+def test_state_lint_finds_a_retired_notes_file_but_not_in_git_folders(tmp_path, monkeypatch, kitbag):
+    monkeypatch.setattr(kitbag, 'runtime_dir', lambda *a: str(tmp_path))
+    write_tree(tmp_path / 'work' / 'agents', {'a/deep/er/notes.md': 'x', 'a/copy/.git/notes.md': 'x', 'a/bare/HEAD': 'x', 'a/bare/objects/ab/notes.md': 'x'})
+    assert [r[2] for r in kitbag.artefact_files() if 'notes.md is retired' in r[3]] == ['work/agents/a/deep/er/notes.md']
+
+
 def test_a_generated_handoff_matches_its_shape_under_the_marker(tmp_path, kitbag):
     from crafty.lib.checkpoint import MARK
     f, shape = tmp_path / 'handoff-a.generated.md', next(s for k, _, _, s in kitbag.artefacts() if k == 'handoff')

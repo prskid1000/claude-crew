@@ -15,9 +15,9 @@ stableDays days, at least the last stableRuns runs). Flaky: a pass and a fail on
 protected (guard areas, a test comment citing an owner or hard rule), names a code file: flow --impact-diff skips it when only the graph
 picks it (a file it names still picks it); the weekly full run runs it; one failure ends its tier at once. Removal: audit proposals only.
 Exit codes: 0 ok · 1 nothing recorded / no history · 2 usage error.
-Sections: L25-127 store · L129-346 stability · L348-438 record · L440-603 audit · L605-851 policy ·
-  L853-898 lint TEST-REAL (owner 2026-12-04) · L900-923 lint TEST-BUGNAME (owner 2026-12-09) ·
-  L925-1055 lint NAME-TESTPREFIX (owner 2026-12-04)
+Sections: L25-127 store · L129-348 stability · L350-440 record · L442-605 audit · L607-853 policy ·
+  L855-900 lint TEST-REAL (owner 2026-12-04) · L902-925 lint TEST-BUGNAME (owner 2026-12-09) ·
+  L927-1057 lint NAME-TESTPREFIX (owner 2026-12-04)
 """
 import ast, bisect, contextlib, datetime, hashlib, itertools, json, os, re, statistics, sys
 import os.path as osp
@@ -129,22 +129,21 @@ def rotate(path, rows, w, now):
 # ---- stability: per area and per check, over the learned window
 def flaky_tree(runs):
     """True when one tree (run[1]) both passed and failed (run[2]) among runs."""
-    if all(r[2] for r in runs):   # no fail: most checks
-        return False
-    trees = {}
-    for r in runs:
-        if r[1]:
-            trees.setdefault(r[1], set()).add(r[2])
-    return any(len(v) == 2 for v in trees.values())
+    bad = {r[1] for r in runs if not r[2]} - {''}
+    return bool(bad) and any(r[2] and r[1] in bad for r in runs)
 
 def since(runs, at):
     """Index of the first of runs (oldest first) at or after at."""
     return bisect.bisect_left(runs, at, key=lambda r: r[0])
 
-def judge(runs, w, now):
-    """runs: [(at, tree, ok, ...)] oldest first -> (state, window runs). young: under stableRuns runs or stableDays days of history."""
+def judge(runs, w, now, red=True):
+    """runs: [(at, tree, ok, ...)] oldest first -> (state, window runs). young: under stableRuns runs or stableDays days of history.
+    red False: none of them failed (most checks), nothing to look for."""
     if not runs:
         return 'young', []
+    young = len(runs) < w['runs'] or now - runs[0][0] < datetime.timedelta(days=w['days'])
+    if not red:
+        return 'young' if young else 'stable', runs
     start = now - datetime.timedelta(days=w['days'])
     win = runs[since(runs, start):]
     if len(win) < w['runs']:
@@ -155,19 +154,17 @@ def judge(runs, w, now):
         return 'failing', win
     if not all(r[2] for r in win):
         return 'active', win
-    if len(runs) < w['runs'] or now - runs[0][0] < datetime.timedelta(days=w['days']):
-        return 'young', win
-    return 'stable', win
+    return 'young' if young else 'stable', win
 
 CLASSES = ('stable', 'flaky', 'failing', 'active', 'young')
 
-def classes(src, w, end):
-    """{class: {n, s}} over the runs before end (s = the sum of each key's mean seconds over its last stableRuns runs)."""
+def classes(src, w, end, red=None):
+    """{class: {n, s}} over the runs before end (red: the keys that ever failed, None = any; s = the sum of each key's mean seconds over its last stableRuns runs)."""
     cls = {k: {'n': 0, 's': 0.0} for k in CLASSES}
-    for runs in src.values():
+    for key, runs in src.items():
         rs = runs[:since(runs, end)]
         if rs:
-            tally(cls, judge(rs, w, end)[0], rs, w)
+            tally(cls, judge(rs, w, end, red is None or key in red)[0], rs, w)
     return cls
 
 def tally(cls, st, runs, w):
@@ -176,7 +173,7 @@ def tally(cls, st, runs, w):
     cls[st]['n'] += 1
     cls[st]['s'] = round(cls[st]['s'] + (statistics.fmean(secs) if secs else 0.0), 1)
 
-def by_day(by_a, by_c, w, now, ca=None):
+def by_day(by_a, by_c, w, now, ca=None, red=None):
     """Kit health rows (owner 2026-12-03), per local day of the last 7 with a run: runs (kit-tests runs), areas (area runs),
     min (area minutes), failed (checks that failed; a failed area without one: one), flaky (areas whose tree failed and passed), slow (top 3 areas by minutes),
     cls (the class table as of the day's end); and the 7 days' totals (failed / flaky: distinct)."""
@@ -198,8 +195,8 @@ def by_day(by_a, by_c, w, now, ca=None):
                     d['bad'].add(a)
             if tr and at >= since7:
                 seen.setdefault(tr, set()).add(ok)
-    for c, runs in by_c.items():
-        for at, _, ok, _ in runs:
+    for c in by_c if red is None else red & by_c.keys():
+        for at, _, ok, _ in by_c[c]:
             if not ok and (d := per.get(at.astimezone().date())):
                 d['fa'].add(c)
     out, tot = {}, {'runs': 0, 'areas': 0, 'min': 0.0, 'failed': set(), 'flaky': set(), 'sec': {}}
@@ -213,7 +210,7 @@ def by_day(by_a, by_c, w, now, ca=None):
         mins = sum(sec.values()) / 60
         out[dd.isoformat()] = {'runs': len(ats), 'areas': n_area, 'min': round(mins, 1), 'failed': len(fa), 'flaky': len(fl),
                                'slow': [[a, round(s / 60, 1)] for a, s in sorted(sec.items(), key=lambda x: -x[1])[:3]],
-                               'cls': {'areas': classes(by_a, w, end), 'checks': classes(by_c, w, end)}}
+                               'cls': {'areas': classes(by_a, w, end, red), 'checks': classes(by_c, w, end, red)}}
         tot['runs'] += len(ats); tot['areas'] += n_area; tot['min'] += mins; tot['failed'] |= fa; tot['flaky'] |= fl
         for a, s in sec.items():
             tot['sec'][a] = tot['sec'].get(a, 0) + s
@@ -259,13 +256,15 @@ def stats(kit=None, rows=None, now=None, days=True):
     kit, now = kit or KIT_DIR, now or datetime.datetime.now(datetime.timezone.utc)
     w, path = window(), store_path(kit)
     rows = read_rows(path) if rows is None else rows
-    by_a, by_c, names, ca = {}, {}, {}, {}
+    by_a, by_c, names, ca, red = {}, {}, {}, {}, set()   # red: the areas and checks that ever failed
     ids = {}   # (area, recorded name) -> (its check id, its stem): hashed once, not per result
     rows = sorted(rows, key=lambda r: when(r['at']))
     for r in rows:
         at = when(r['at'])
         by_a.setdefault(r['a'], []).append((at, r.get('tr', ''), not r.get('x'), r.get('s')))
         names.update(r.get('n') or {})
+        if r.get('x'):
+            red.add(r['a'])
         for x in (r.get('c') or '').split():
             i0, _, t = x.partition(':')
             i = i0
@@ -277,7 +276,10 @@ def stats(kit=None, rows=None, now=None, days=True):
                 if i != i0:
                     names.setdefault(i, base)
             ca[i] = r['a']
-            by_c.setdefault(i, []).append((at, r.get('tr', ''), not t.endswith('!'), float(t.rstrip('!')) / 10 if t.rstrip('!') else None))
+            sec = t.rstrip('!')
+            if sec != t:
+                red.add(i)
+            by_c.setdefault(i, []).append((at, r.get('tr', ''), sec == t, float(sec) / 10 if sec else None))
     texts = area_files(kit)
     keep = keep_reasons(kit, texts)
     out = {'window': {'runs': w['runs'], 'days': w['days']}, 'store': {'path': path, 'rows': len(rows),
@@ -288,9 +290,9 @@ def stats(kit=None, rows=None, now=None, days=True):
     for kind, src in (('areas', by_a), ('checks', by_c)):
         cls = {k: {'n': 0, 's': 0.0} for k in CLASSES}
         for key, runs in src.items():
-            if flaky_tree(runs[since(runs, since7):]):   # the 7-day flaky list: one tree failed and passed in the last 7 days, whatever the window
+            if key in red and flaky_tree(runs[since(runs, since7):]):   # the 7-day flaky list: one tree failed and passed in the last 7 days, whatever the window
                 out['flaky7'][kind].append(key if kind == 'areas' else f"{ca.get(key, '')} · {names.get(key, key)}")
-            st, win = judge(runs, w, now)
+            st, win = judge(runs, w, now, key in red)
             state[kind][key] = st
             tally(cls, st, runs, w)
             if st in ('flaky', 'failing'):
@@ -326,7 +328,7 @@ def stats(kit=None, rows=None, now=None, days=True):
     out['tier'].sort()
     out['flaky7'] = {k: sorted(v) for k, v in out['flaky7'].items()}
     if days:
-        out['byDay'], out['week'] = by_day(by_a, by_c, w, now, ca)
+        out['byDay'], out['week'] = by_day(by_a, by_c, w, now, ca, red)
     out['tierSeconds'] = round(sum(statistics.fmean([x[3] for x in by_a[a] if x[3] is not None] or [0]) for a in out['tier']), 1)
     out['fix'].sort(key=lambda f: (f['kind'] != 'flaky', f['area'], f['check']))
     return out
