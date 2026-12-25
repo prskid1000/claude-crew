@@ -1,7 +1,7 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-34 tools · L37-80 windows · L83-175 run · L178-285 pids"""
-import datetime, os, re, shutil, subprocess, sys
+Sections: L11-35 tools · L38-81 windows · L84-177 run · L180-287 pids"""
+import contextlib, datetime, os, re, subprocess, sys   # shutil in which(): a hook starts on every tool call
 
 from . import clock
 
@@ -22,6 +22,7 @@ class ExeResult:
 
 def which(*names):
     """Resolve-Tool: the first application found (Windows shims .cmd / .exe via shutil.which), else None."""
+    import shutil
     for n in names:
         p = shutil.which(n)
         if p:
@@ -102,7 +103,8 @@ def run_exe(exe, args=(), timeout=60, cwd=None, stdin=None, env=None, raw=''):
         return ExeResult(p.returncode, (out or '').rstrip(), (err or '').rstrip())
     except subprocess.TimeoutExpired:
         kill_tree(p.pid)
-        p.communicate()
+        with contextlib.suppress(subprocess.TimeoutExpired):   # a process it left behind may hold the pipes for minutes
+            p.communicate(timeout=5)
         return ExeResult(-1, '', f'{exe} timed out after {timeout} s', True)
 
 

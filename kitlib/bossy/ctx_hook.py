@@ -7,7 +7,7 @@ and notes whose task word came up (notes.inject_cue). A content Grep comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L23-70 context · L73-251 events · L254-308 search · L311-438 main
+Sections: L23-70 context · L73-253 events · L256-310 search · L313-440 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -207,18 +207,20 @@ def inbox_lines(row, board):
                 continue
             if isinstance(m, dict) and not m.get('read') and _ms(m.get('at')) is not None:
                 unread.append(m)
-    if not unread:
+    from _kit.leases import msg_key   # read_inbox_new skips the keys written here
+
+    def new():
+        with open(pf, 'a+', encoding='utf-8') as h:
+            h.seek(0)
+            seen = set(h.read().splitlines())
+        return [m for m in unread if msg_key(m) not in seen]
+    if not unread or not new():   # shown before and not marked read: no lock file on every tool call
         return []
     lock = pf + '.lock'
     if not _take_lock(lock):
         return []
-    from _kit.leases import msg_key   # read_inbox_new skips the keys written here
     try:
-        seen = set()
-        if osp.exists(pf):
-            with open(pf, encoding='utf-8') as h:
-                seen = set(h.read().splitlines())
-        fresh = [m for m in unread if msg_key(m) not in seen]
+        fresh = new()   # a parallel call may have shown them since
         if not fresh:
             return []
         with open(pf, 'a', encoding='utf-8', newline='\n') as h:
