@@ -134,6 +134,18 @@ def test_migrate_retires_port_copies(tmp_path, mods):
     assert any('K.md: kept' in x for x in said) and again == [] and kt.retire_ports(str(tmp_path / 'tw' / 'x-claude')) == []
 
 
+def test_migrate_shelves_resumed_pauses_only(kit_env, kitbag):
+    from _kit import paths, stops
+    d = Path(paths.kit_path('pauses', create=True))
+    d.mkdir(parents=True, exist_ok=True)
+    for n, text in (('old', '{"run": "r1", "state": "resumed"}'), ('open', '{"run": "r2", "state": "paused"}'), ('bad', '{broken')):
+        (d / f'{n}.json').write_text(text, encoding='utf-8')
+    mg = kitbag.plugin('migrate')
+    assert mg.shelve_pauses('') == ['pauses: 1 resumed one(s) moved to pauses/resumed'] and mg.shelve_pauses('') == []
+    assert sorted(p.name for p in d.glob('*.json')) == ['bad.json', 'open.json'] and (d / 'resumed' / 'old.json').exists()
+    assert [p['run'] for p in stops.open_holds()] == ['r2']
+
+
 def test_state_todo_bare_name_lands_in_the_kitty_work_dir(tmp_path, mods, monkeypatch):
     """state todo: a bare file name goes under <runtime>/work/agents/kitty, never the cwd (a kit root); a path is kept."""
     kt, _ = mods

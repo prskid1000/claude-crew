@@ -547,6 +547,19 @@ def _gone(pid, timeout=20):
     return not proc.pid_alive(pid)
 
 
+@pytest.mark.real   # a real process that outlives its limit
+def test_a_timed_out_program_returns_though_its_pipes_stay_open(monkeypatch):
+    from _kit import proc
+    kill, left = proc.kill_tree, []
+    monkeypatch.setattr(proc, 'kill_tree', left.append)
+    t = time.time()
+    try:
+        r = proc.run_exe(sys.executable, ['-c', 'import time; time.sleep(30)'], timeout=1)
+        assert r.timed_out and time.time() - t < 15
+    finally:
+        kill(left[0])
+
+
 @pytest.mark.real   # real process trees
 def test_test_slot_is_freed_when_its_runner_and_all_it_started_are_gone(tmp_path):
     """No child: freed at once. A living child or grandchild (its parent dead) holds the slot. A reused pid and its children are not the old run."""
