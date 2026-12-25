@@ -74,8 +74,36 @@ def test_red_areas_reuse_green_of_untouched_tree(tmp_path):
     trees = [git(d, 'rev-parse', f'{_commit(d, "x", **{"x.py": t})}^{{tree}}').stdout.strip() for t in
              ('"""m\nSections: L3 f"""\ndef f():\n    """doc"""\n    return 1\n', '"""m\nSections: L4 f"""\n# why\ndef f():\n    """doc"""\n    return 1  # one\n',
               '"""m\nSections: L3 f"""\ndef f():\n    """doc, reworded"""\n    return 1\n')]
-    for t, red in ((trees[1], []), (trees[2], ['b'])):   # code_changed / _py_code: a comment or map edit keeps the green run; a docstring is read as __doc__
+    for t, red in ((trees[1], []), (trees[2], ['b'])):   # code_changed / _blob_code: a comment or map edit keeps the green run; a docstring is read as __doc__
         assert ka._red_areas(str(d), ['b'], {'x.py': ['b']}, t, recs=[{'tree': trees[0], 'areas': {'b': 'pass'}}]) == red
+
+
+@pytest.mark.real
+def test_same_code_reads_each_blob_once_and_never_answers_for_another(tmp_path, monkeypatch):
+    from bossy.lib import kit_admin as ka
+    d0 = _repo(tmp_path, 'kit/c')[0]
+    d = str(d0)
+    tree = lambda **files: git(d, 'rev-parse', f'{_commit(d0, "x", **files)}^{{tree}}').stdout.strip()
+    one, note, two = (tree(**{'x.py': t}) for t in ('a = 1\n', 'a = 1  # why\n', 'a = 2\n'))
+    back, bad = tree(**{'x.py': 'a = 1\n', 'y.py': 'b = 1\n'}), tree(**{'x.py': 'a = (\n'})
+    git(d, 'mv', 'y.py', 'z.py')
+    moved = tree(**{'x.py': 'a = 1\n'})
+    reads, real = [], ka.proc.git
+    monkeypatch.setattr(ka.proc, 'git', lambda root, *a, **k: reads.append(a) or real(root, *a, **k))
+    for _ in range(2):   # the second round answers from what the first kept
+        assert [ka._same_code(d, one, t, 'x.py') for t in (note, two, back, bad, moved)] == [True, False, True, False, True]
+        assert not ka._same_code(d, bad, bad, 'x.py')   # no parse: never called the same
+        assert [ka._same_code(d, back, moved, f) for f in ('y.py', 'z.py', 'gone.py')] == [False] * 3   # renamed: gone here, new there
+    assert sorted('ls-tree' if 'ls-tree' in a else a[0] for a in reads) == ['cat-file'] * 5 + ['ls-tree'] * 6  # x.py's four texts and y.py's; six trees
+    (d0 / 'sub').mkdir()
+    low, top = (tree(**{'x.py': t, 'sub/x.py': 's = 1\n'}) for t in ('a = 1\n', 'a = 2\n'))
+    assert not ka._same_code(f'{d}/sub', low, top, 'x.py')   # a root below the repo top: the path is still the top's
+    fail = [True]
+    monkeypatch.setattr(ka.proc, 'git', lambda root, *a, **k: real(root, 'no-such-verb') if fail[0] else real(root, *a, **k))
+    ka._tree_blobs.cache_clear(), ka._blob_code.cache_clear()
+    assert not ka._same_code(d, one, note, 'x.py')   # git failed: tested again, and the failure is not kept
+    fail[0] = False
+    assert ka._same_code(d, one, note, 'x.py')
 
 
 def test_change_pick_maps_by_the_old_blob(monkeypatch):

@@ -3,9 +3,9 @@ the land line's pre-push gate, health and setup lines (weekly audit, mirrors, or
 state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
-Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-669 impact gate ·
-  L672-756 prepush · L759-796 land · L799-930 weekly tests · L933-960 state lint · L963-1022 precommit · L1025-1231 health verb ·
-  L1234-1253 moved"""
+Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
+  L691-780 prepush · L783-820 land · L823-954 weekly tests · L957-984 state lint · L987-1046 precommit · L1049-1255 health verb ·
+  L1258-1277 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading
 import os.path as osp
 
@@ -534,7 +534,7 @@ def _change_pick(root, tree):
     def pick(f, t):
         if t not in blobs:
             rows = _git('-c', 'core.quotepath=off', 'ls-tree', '-r', t, root=root)[1]
-            blobs[t] = {m.group(2): m.group(1) for ln in rows if (m := re.match(r'^\S+ blob (\w+)\t(.+)$', ln))}
+            blobs[t] = _blob_rows(rows)
         key = f, blobs[t].get(f, '')
         if key not in seen:
             try:
@@ -583,19 +583,38 @@ def head_passes(sha, branch, recs=None):
     return {a: at for a, (v, at) in last.items() if v == 'pass'}
 
 
-def _py_code(r):
-    """The ast dump of a git cat-file result, its Sections: map numbers blinded (comments never reach the ast; docstrings stay:
-    scripts print __doc__); None: no blob or no parse."""
+@functools.lru_cache(maxsize=128)
+def _tree_blobs(root, t):
+    """{path from the repo top, as git diff names it: blob sha} of tree or commit sha t. A sha names one content, so one read serves the
+    process; a failed read raises (never kept)."""
+    code, rows = _git('-c', 'core.quotepath=off', 'ls-tree', '-r', '--full-tree', t, root=root)
+    if code:
+        raise OSError(f'git ls-tree {t}')
+    return _blob_rows(rows)
+
+
+@functools.lru_cache(maxsize=4096)
+def _blob_code(root, blob):
+    """The hash of a python blob's ast dump, its Sections: map numbers blinded (comments never reach the ast; docstrings stay:
+    scripts print __doc__); None: no parse. An area pick asks for the same few blobs from hundreds of old trees."""
+    r = proc.git(root, 'cat-file', '-p', blob)
+    if r.code:
+        raise OSError(f'git cat-file {blob}')
     try:
-        return ast.dump(ast.parse(_map_blind(r.out))) if not r.code else None
+        return paths.hash_text(ast.dump(ast.parse(_map_blind(r.out))), 'SHA1')
     except (SyntaxError, ValueError):
         return None
 
 
 def _same_code(root, t1, t2, f):
     """Whether f differs between the two trees in comments only (LAND-COMMENT: the green run still holds)."""
-    return f.endswith('.py') and all(re.fullmatch(r'[0-9a-f]{40}', x) for x in (t1, t2)) and \
-        (p := _py_code(proc.git(root, 'cat-file', '-p', f'{t1}:{f}'))) is not None and p == _py_code(proc.git(root, 'cat-file', '-p', f'{t2}:{f}'))
+    if not f.endswith('.py') or not all(re.fullmatch(r'[0-9a-f]{40}', x) for x in (t1, t2)):
+        return False
+    try:
+        a, b = (_blob_code(root, _tree_blobs(root, t)[f]) for t in (t1, t2))
+    except (KeyError, OSError):   # added, deleted or renamed; or git failed
+        return False
+    return a is not None and a == b
 
 
 def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pick=None, src=None):
@@ -676,10 +695,15 @@ def push_blobs(base, head, root=None):
     return {f: '' for f in pf} | _blobs(head, pf, root)
 
 
+def _blob_rows(rows):
+    """{path: blob sha} of git ls-tree lines."""
+    return {m.group(2): m.group(1) for ln in rows if (m := re.match(r'^\S+ blob (\w+)\t(.+)$', ln))}
+
+
 def _blobs(rev, files, root=None):
     """{path: blob sha} of files at rev (git ls-tree); none listed: {}."""
     rows = _git('-c', 'core.quotepath=off', 'ls-tree', '-r', rev, '--', *files, root=root)[1] if files else []
-    return {m.group(2): m.group(1) for ln in rows if (m := re.match(r'^\S+ blob (\w+)\t(.+)$', ln))}
+    return _blob_rows(rows)
 
 
 def push_revs(ups, remote, root=None):
