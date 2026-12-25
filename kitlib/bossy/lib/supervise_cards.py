@@ -1,7 +1,7 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
 (moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
-Sections: L18-1939 cards · L1942-2203 page assets
+Sections: L18-1942 cards · L1945-2206 page assets
 """
 import html, json, os, re, sys
 import os.path as osp
@@ -1429,6 +1429,8 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
             out.append(dict(it, id=it['id'] if first and not i else f"{it['id']}@{w}", live=False, s=act[0][0] if act else it['s'], e=min(act[-1][1], win_end(w)) if act else it['e'], subs=sb,
                             act=act, sp=sp, tok=sp.get('tok'), cost=sp.get('cost'), wall=sp['wall'], oc=' '.join(_uniq([ps(s.get('result')) for s in ss if ps(s.get('result'))]))))
         return out or [it]   # the run's own id first: its agents' transcripts and shells join it
+    tx_key = lambda p: ps(p).lower().replace('\\', '/')
+    own_tf = {tx_key(a.get('tf')).rsplit('/', 1)[-1] for a in hx_ag if not a.get('wf') and any(k in ax_keys for h in (a.get('hours'), a.get('hourTok')) for k in h or {})}   # Agent-tool agents with a row of their own
     for r in [x for x in runs or [] if x]:
         r_names = _uniq([n for n in [ps(r.get('run'))] + [wf_run.get(ps(i)) for i in lst(r.get('ids')) + [r.get('id')]] if n])
         r_ag = [a for n in r_names for a in by_run.get(n, [])]
@@ -1449,6 +1451,8 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
         if live:
             for a in on_ag(r_ag):
                 as_ = ag_sub(a)
+                if tx_key(as_['tf']).rsplit('/', 1)[-1] in own_tf:   # it only names this run on the board
+                    continue
                 hit = next((x for x in subs if ps(x['n']).lower() == ps(as_['n']).lower()), None)
                 if hit:
                     hit.update(st=as_['st'], live=True, tip=f"{hit['tip']} · {as_['tip']}")
@@ -1464,12 +1468,11 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                       'oc': ' '.join(_uniq([ps(s.get('result')) for s in r.get('steps') or [] if s and ps(s.get('result'))])), 'subs': subs,
                       'wfs': [ps(i) for i in lst(r.get('ids')) + [r.get('id')] if i], 'tfs': [ps(a.get('tx')) for a in r_ag if a.get('tx')], 'names': [code(a.get('name')) for a in r_ag]})
         if old:
-            items[-1]['wall'] = rnd(sum((p[1] - p[0]).total_seconds() for p in items[-1]['act']) / 60)   # its own day's hours: the older rows hold the rest
+            items[-1]['wall'] = rnd(sum(max(0.0, (p[1] - max(p[0], h_ax)).total_seconds()) for p in items[-1]['act']) / 60)   # its own day's hours: the older rows hold the rest
             items += day_parts(items[-1], old, False)
         elif not live and steps:
             items[-1:] = day_parts(items[-1], steps)
     # board-only agents: tokens from their own transcript (usage agentSteps), matched by path, else by file name
-    tx_key = lambda p: ps(p).lower().replace('\\', '/')
     ax_path, ax_leaf = {}, {}
     for x in [x for x in usage_agents or [] if x and x.get('tf')]:
         ax_path[tx_key(x['tf'])] = x

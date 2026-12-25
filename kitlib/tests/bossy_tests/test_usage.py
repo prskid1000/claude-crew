@@ -147,7 +147,7 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     h0 = now.replace(minute=0, second=0)
     at = lambda h: h0 - datetime.timedelta(hours=h) + datetime.timedelta(minutes=5)
     price = {'claude-opus-5-6': (4, 20, 0.2), 'claude-sonnet-5-6': (2, 10, 0.1)}   # the official list, USD a million: input, output, cache read
-    calls = []   # [hour, model, input, output, cache read, minutes]
+    calls, tools = [], []   # [hour, model, input, output, cache read, minutes], [result at, minutes]
 
     def transcript(path, model, hours, tool=None, copy='', late=0):   # late: the last tool result lands that many hours on, in an hour without a model call
         path.parent.mkdir(parents=True, exist_ok=True)
@@ -162,8 +162,9 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
                     'usage': {'input_tokens': 100 * k, 'output_tokens': 1000 + k, 'cache_read_input_tokens': 20000 * k, 'cache_creation_input_tokens': 0}})
                 w = 60 * late if h == hours[-1] else 0
                 if tool:
-                    put(at(h) + datetime.timedelta(minutes=3 + w), type='user', message={'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': f't{k}', 'content': 'x' * 4000}]})
-                calls.append([at(h), model, 100 * k, 1000 + k, 20000 * k, 3 + w if tool else 2])
+                    tools.append([at(h) + datetime.timedelta(minutes=3 + w), 1 + w])
+                    put(tools[-1][0], type='user', message={'role': 'user', 'content': [{'type': 'tool_result', 'tool_use_id': f't{k}', 'content': 'x' * 4000}]})
+                calls.append([at(h), model, 100 * k, 1000 + k, 20000 * k, 2])
         if 'agent-' in path.name:
             path.with_suffix('.meta.json').write_text(json.dumps({'agentType': 'devy', 'description': 'x', 'finished': True, 'spawnDepth': 2 if copy else 1}), encoding='utf-8')
     s1 = tmp_path / 'tx' / 's1'
@@ -174,8 +175,10 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     transcript(s1 / 'subagents' / 'agent-0f.jsonl', 'claude-opus-5-6', (48,), copy=(s1 / 'subagents' / 'agent-c1.jsonl').read_text(encoding='utf-8'))   # its fork: opens with a copy of its messages
     transcript(s1 / 'subagents' / 'agent-e1.jsonl', 'claude-opus-5-6', (29, 6))   # an Agent-tool agent on the board under the workflow run's name
     transcript(s1 / 'subagents' / 'agent-g1.jsonl', 'claude-opus-5-6', (29,))   # on the board and waiting: no call in the last 24 h
+    transcript(s1 / 'subagents' / 'agent-h1.jsonl', 'claude-sonnet-5-6', (24,), 'D:/w/x.txt', late=1)   # its only hour in the last 24 h: a tool result
+    transcript(s1 / 'subagents' / 'agent-k1.jsonl', 'claude-opus-5-6', (24,))
     wd = s1 / 'subagents' / 'workflows' / 'wf_1'
-    transcript(wd / 'agent-w1.jsonl', 'claude-sonnet-5-6', (29, 2))   # a workflow step over two days
+    transcript(wd / 'agent-w1.jsonl', 'claude-sonnet-5-6', (29, 2, 1))   # a workflow step over two days
     (wd / 'journal.jsonl').write_text(''.join(json.dumps(x) + '\n' for x in ({'type': 'started', 'agentId': 'w1', 'label': 'dev:x'}, {'type': 'result', 'agentId': 'w1', 'result': {'status': 'pass'}})), encoding='utf-8')
     for off in (0, 10 ** 9):   # read once, then all again with every file known (a new record version): a copied message counts once, with the agent that sent it
         cf = usage.paths.kit_path('usage-cache', create=True)
@@ -184,20 +187,25 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
         u = usage.get_usage(now=now, seconds=60)
     bd = lambda n, run, state, f, a, b: {'name': f'{n} (devy)', 'run': run, 'state': state, 'tx': str(s1 / 'subagents' / f), 'started': at(a).isoformat(), 'last': at(b).isoformat(), 'ended': at(b).isoformat() if state == 'FINISHED' else None}
     board = [bd('devy-9', u['runs'][0]['run'], 'FINISHED', 'agent-e1.jsonl', 29, 6), bd('devy-8', 'r9', 'WAITING', 'agent-g1.jsonl', 29, 1),
-             *(bd('devy-1', r, 'FINISHED', 'agent-a1.jsonl', a, b) for r, a, b in (('r1', 28, 27), ('r2', 5, 5), ('r3', 4, 4)))]
-    got, walls, cell = {}, [], usage.split_cell
+             *(bd('devy-1', r, 'FINISHED', 'agent-a1.jsonl', a, b) for r, a, b in (('r1', 28, 27), ('r2', 5, 5), ('r3', 4, 4))), bd('devy-7', 'r4', 'FINISHED', 'agent-h1.jsonl', 24, 23)]
+    got, rows, walls, cell = {}, [], [], usage.split_cell
     day = lambda tip: tip.split('\n')[0]
-    monkeypatch.setattr(usage, 'split_cell', lambda o, kind, tip, *a, **k: (got.setdefault(day(tip), o) if kind == 'tc' else walls.append((o or {}).get('wall')), cell(o, kind, tip, *a, **k))[1])
+    monkeypatch.setattr(usage, 'split_cell', lambda o, kind, tip, *a, **k: ((got.setdefault(day(tip), o), rows.append((day(tip), o))) if kind == 'tc' else walls.append((o or {}).get('wall')), cell(o, kind, tip, *a, **k))[1])
     draw = lambda: sr.format_supervise_html({'at': now.isoformat(), 'next': '', 'flags': [], 'agents': board, 'sessions': [], 'shells': [], 'boardLive': [], 'stats': {'usage': u},
                                      'sessionHistory': session_history.history(now, dirs=[str(tmp_path / 'tx')], cache_file=str(tmp_path / 'hist.json'))}, parts=True, only=('runs',))['secs']['runs']   # noqa: E731
+    row_of = lambda t: '24 h' if t >= h0 - datetime.timedelta(hours=23) else t.strftime('%a %d %b')   # the recount: the last 24 clock hours are one row, an older hour belongs to its calendar day
     days = {}
-    for c in calls:   # the recount: the last 24 clock hours are one row, an older hour belongs to its calendar day
-        days.setdefault('24 h' if c[0] >= h0 - datetime.timedelta(hours=23) else c[0].strftime('%a %d %b'), []).append(c)
+    for c in calls:
+        days.setdefault(row_of(c[0]), []).append(c)
     assert len(days) >= 3
     faults = []
     for live in (False, True):   # the workflow run drawn ended, then live
         u['runs'][0].update({'status': 'running', 'state': 'running', 'wall': 3000} if live else {})
+        if live:   # the Agent-tool agent under the run's name still works: one row, not a second one in the run
+            board[0].update(state='ACTIVE', ended=None)
+            board.append(bd('devy-6', u['runs'][0]['run'], 'ACTIVE', 'agent-k1.jsonl', 50, 1))   # its last call: the hour before the last 24; its row stays in the run
         got.clear()
+        rows.clear()
         walls.clear()
         page = draw()
         for name, cs in days.items():
@@ -210,7 +218,7 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
             for what, shown, true in (
                     ('tokens', o.get('tok'), sum(sum(c[2:5]) for c in cs)), ('tokens by type', [o.get(k) for k in ('in', 'out', 'cr')], [sum(c[i] for c in cs) for i in (2, 3, 4)]),
                     ('cost', round(o.get('cost') or 0, 6), round(sum(usd(i) for i in range(3)), 6)), ('cost by type', [round(x, 6) for x in (o.get('cs') or [])[:3]], [round(usd(i), 6) for i in range(3)]),
-                    ('tokens without a price', o.get('unp'), sum(sum(c[2:5]) for c in cs if c[1] not in price)), ('time', round(sum(o.get('tm') or []), 1), float(sum(c[5] for c in cs))),
+                    ('tokens without a price', o.get('unp'), sum(sum(c[2:5]) for c in cs if c[1] not in price)), ('time', round(sum(o.get('tm') or []), 1), float(sum(c[5] for c in cs) + sum(m for t, m in tools if row_of(t) == name))),
                     ('calls', cx.get('n'), len(cs)), ('carried', round(sum(cx.get('car') or [])), sum(c[2] + c[4] for c in cs)), ('context peak', cx.get('pk'), max(c[2] + c[4] for c in cs)),
                     ('output per hour', {k: v[1] for k, v in (o.get('hrs') or {}).items() if v[1]}, hours)):
                 if shown != true:
@@ -222,6 +230,12 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
         assert not faults, '\n'.join([f'live run: {live}'] + faults)
         assert 'kit work files' in page and 'no model call of devy-8 read in the last 24 h' in page   # the waiting agent keeps its row
         assert 3000 not in walls   # a live run's first to last time stays on no single day
+        assert page.count('>No usage record<') == page.count('no model call of devy-8 read in the last 24 h') + live and ('devy-6' in page) == live and [n for n, _ in rows].count('devy-9') == 0   # only the waiting agents have no record; devy-9's row is its own, not in the run
+        mins = {n: o['min'] for n, o in rows if o and n.startswith('devy-1 · r')}
+        assert mins['devy-1 · r2'] <= 60 and mins['devy-1 · r3'] <= 120, mins   # each board row: its own hours, not the transcript's
+        assert sorted(o['wall'] for n, o in rows if o and n == 'wf_1' and o.get('wall') is not None)[:1] == [2], rows   # the run's older day: its 2 min there
+        assert max(o['wall'] for n, o in rows if o and n == 'Workflows') <= 24 * 60
+        assert not [n for n, o in rows if o and not o['tok'] and 'no price' in usage.split_tip(o)]   # tool time only: no tokens, no cost
         assert not re.search(r"aria-label='Own turns,(?:(?!aria-label=).)*>No usage record<", page, re.S)   # a day of agents only draws no own turns
     for x in u['agentSteps']:   # a record without its hours (read before they were kept): whole, on the day it ended
         x['hrs'] = None
@@ -236,6 +250,7 @@ def test_a_model_without_a_price_is_never_zero_dollars(kit_env):
     for x in (o, {**o, 'cost': 0.0, 'cs': [0.0] * 4}):
         assert '$0' not in usage.split_cell(x, 'tc', usage.split_tip(x)) and 'no price' in usage.split_tip(x)
     assert 'cache write 0 · $0.00' in usage.split_tip({**o, 'cw': 0, 'cost': 1.0, 'cs': [0.5, 0.25, 0.25, 0], 'unp': 100})   # no tokens of a kind: they cost nothing
+    assert re.search(r'k-cw k4[^>]*>0<small>\$0\.00', usage.split_cell({**o, 'cw': 0, 'cost': 1.0, 'cs': [0.5, 0.25, 0.25, 0], 'unp': 100}, 'tc', ''))
     assert '≥$1.00' in usage.split_tip({**o, 'cost': 1.0, 'cs': [0.25] * 4, 'unp': 100})
     assert [uc.priced(v, unp, 10, f'${v}') for v, unp in ((0, 10), (3, 4), (3, 0))] == ['no price', '≥$3', '$3']
 
