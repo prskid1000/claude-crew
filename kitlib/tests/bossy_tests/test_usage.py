@@ -275,10 +275,13 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     with open(small, 'a', encoding='utf-8') as fh:
         fh.write('\n')
     assert min(hours(small, read)) == key(3)
+    only = tmp_path / 'agent-only.jsonl'
+    only.write_text('x' * 1100000, encoding='utf-8')
+    assert not hours(only, {}, True) and hours(only, {})   # an unfinished only line: dropped once read to its end, marked when the pass had no time
     whole, u = u, usage.get_usage(now=now, seconds=0)
     assert u['partial'] and u['unread']['hours'] == [at(49).strftime('%Y-%m-%d %H')] and chips(draw()) == [row_of(at(49))]
     assert all('GB of transcripts read' in p and at(49).strftime('%a %d %b') in p for p in (draw(), draw(sec='trends'))) and all(a > b for a, b in zip(signs(), full))
-    assert re.search(r'Usage(?:\n|&#10;)output tokens ≥', draw(sec='trends'))
+    assert re.search(r'Usage(?:\n|&#10;)output tokens ≥.{1,20} in 7 d, all kinds ≥', draw(sec='trends'))
     assert usage.usage_since(u, at(24))['unread']['hours'] == []   # a stats reset clears that day: nothing of it is waited for
     step = usage_context.update_context_file
 
