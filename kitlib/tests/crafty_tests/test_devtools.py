@@ -171,6 +171,9 @@ spec = spec and 'b!2' in sib.split('Sibling')[1] and 'a!1' not in sib.split('Sib
 for said in ('g/b!2', 'https://h/g/b/-/merge_requests/2'):   # one MR, another form: not listed twice
     line = f'- **Sibling MRs:** {said}\n'
     spec = spec and d.with_siblings(line, 'T9', 'g/a!1') == line
+d.read_tracking = lambda: {'tasks': {'T9': {'mrs': ['b!2', '7409']}}}   # a number-only ref: added once
+once = d.with_siblings('- **Sibling MRs:** none\n', 'T9')
+spec = spec and '7409' in once and d.with_siblings(once, 'T9') == once
 open_mrs = [[{'web_url': 'https://h/g/r/5', 'iid': 5, 'target_branch': 'main'}]]
 d.remote, d._host, d.scope_of, d.scope_note, d.SCOPE_OK = (lambda w: ('gitlab', 'g/r')), (lambda v, **k: open_mrs[0]), (lambda *a: []), (lambda *a: None), 'dec-1'
 run0, d._run = d._run, (lambda cmd, **k: 'f/x')
