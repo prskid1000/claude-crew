@@ -370,6 +370,22 @@ def test_work_scripts_import_the_kitlib_layout(tmp_path):
     loop = f"import json\na=json.load(open('{(wk / 'a.json').as_posix()}'))\nfor x in sorted(a, key=lambda x: x['n']):\n    print(x['unused'])\n"
     assert "no key 'unused'" in gs.py_file_read(loop, d, '')['deny']
     assert 'deny' not in (gs.py_file_read(loop + '    break\n', d, '') or {})   # an early exit: the order decides, no guess
+    head = loop.split('for x')[0]
+    for body in ("cur=None\nfor x in sorted(a, key=lambda x: x['n']):\n    if cur is not None:\n        print(cur['unused'])\n    cur = x\n",
+                 "import sys\nfor x in sorted(a, key=lambda x: x['n']):\n    print(x['unused'])\n    sys.exit(0)\n",
+                 "for x in sorted(a, key=lambda x: -x['n']):\n    pass\nprint(x['unused'])\n"):
+        assert 'deny' not in (gs.py_file_read(head + body, d, '') or {}), body
+    assert gs.py_script_miss(str(wk / 'ev.py'), ev) is None   # a Write: how it is run is unknown
+    for own in ('import sys, runpy\nfrom proto import proc\n', 'try:\n    from proto import proc\nexcept ImportError:\n    proc = None\n'):
+        assert gs.py_script_miss(str(wk / 'ev.py'), own, 'python ev.py') is None, own
+    (wk / 'boot.py').write_text("import sys\nsys.path.insert(0, 'k')\n", encoding='utf-8')
+    assert gs.py_script_miss(str(wk / 'ev.py'), 'import boot\nfrom proto import proc\n', 'python ev.py') is None   # a sibling sets the path
+    for code in ('print("kit_path(\'%s\')")', "def kit_path(n):\n    return n\nkit_path('%s')", "try:\n    kit_path('%s')\nexcept KeyError:\n    pass"):
+        assert 'is no name' not in str(gs.py_file_read(code % ('no' + 'such'), d, '')), code
+    for own in ('import test_usage\n', 'x = \'\'\'\nimport test_helpers_workflow\n\'\'\'\n'):   # not the kit's; inside a string
+        assert 'pytest' not in str(gs.py_file_read(own, d, '')), own
+    again = unpack.replace('sys.path', "W = 'here'\nsys.path")
+    assert 'imports bossy.lib' not in str(gs.py_script_miss(str(wk / 'u.py'), again, 'python u.py', d, [gone, 'x']))
 
 
 @pytest.mark.real

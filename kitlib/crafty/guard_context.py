@@ -2,7 +2,7 @@
 wide SQL results filled agents' context). guard_client.context() runs this file in a module bound to the running client as `gc`: its
 state (HOOK, KIT, REWRITE) and the names tests patch (param, deny, cache_dir, _in_repo, _runtime_hits) stay one copy, never a second import.
 Usage: none (guard_client.py loads it; guard_client.<name> resolves its names). Exit codes: none (library).
-Sections: L13-362 read · L365-426 sql · L429-584 search · L587-755 index
+Sections: L13-364 read · L367-428 sql · L431-586 search · L589-757 index
 """
 import hashlib, json, os, re, sys, time
 import os.path as osp
@@ -299,9 +299,11 @@ def read_rule(ti, who=''):
     tok = int((nbytes + 8 * lines) / bpt + 0.5)   # lib/usage.py's sizing: text + a line-number prefix per line, / bytes per token
     fit = int(min(max_l or 1e9, cap_b // (nbytes / lines + 8) if fit_n is None else fit_n)) if ranged and lines and nbytes else 0
     log_t = gc.param('usage.context.logTokens')   # a whole build / test log: asked for by its failure lines, never cut (the failure sits at the end)
-    if whole and log_t and tok > log_t and re.search(r'(?i)\.(log|out)$|(build|test)[\w-]*\.txt$|[\\/](check-logs|kit-tests-fail)[\\/]', f):
-        gc.deny(f'kit guard: {f} is a build / test log of ~{tok} tokens (usage.context.logTokens {gc._js(log_t)}): Grep it for FAIL|ERROR|Exception|error: '
-                f'(output_mode content, -n, -C 3), or Read its end: offset {max(1, lines - 119)} limit 120; any other part: Read with offset and limit')
+    if whole and log_t and tok > log_t and re.search(r'(?i)\.(log|out)$|(?<![\w-])(?:[\w-]+-)?(?<!requirements-)(?:build|tests?)(?:-[\w-]+)?\.txt$|[\\/](check-logs|kit-tests-fail)[\\/]', f):
+        with open(f, 'rb') as h:   # the whole file's lines: a size or range scan stops early
+            total = sum(b.count(b'\n') for b in iter(lambda: h.read(1 << 20), b''))
+        gc.deny(f'kit guard: {f} is a build / test log of ~{tok} tokens (usage.context.logTokens {gc._js(log_t)}): Grep it for fail|error|exception|traceback|not ok|ERR! '
+                f'(output_mode content, -i, -n, -C 3), or Read its end: offset {max(1, total - 119)} limit 120; any other part: Read with offset and limit')
     if (max_l and lines > max_l) or (max_kb and kb > max_kb) or (max_t and tok > max_t):
         if not ranged and not f.lower().endswith('.json') and byp:   # a JSON's first lines say little: its tree instead
             fit = int(min(max_l or 1e9, _scan_range(f, st.st_size, 1, int(max_l or 2000) + 1, int(cap_b))[2] or 0))

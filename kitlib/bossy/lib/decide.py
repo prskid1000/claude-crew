@@ -513,7 +513,7 @@ NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|abort(ed)?|not (now
 
 WAIVE_NO = r"(?i)^\W*(n(?!\w)|(wait|later|never|(i'?d )?rather not|(do not|d[o]?n['’]?t) waive)\b)"   # a waiver not given; "don't test it" gives it
 WORD_GATES = ('deploy', 'merge', 'premerge', 'rollback')   # an answer that is no clear yes is asked once more
-SCOPE_NO = r"(?i)^\W*(no(?!\s*(problem|objection|split\b(?!\s+(it|this|them|out|into)\b)))\b|nope\b|nah\b|don['’]?t\b|do not\b|never\b|can(not|\s+not|['’]?t)\b|disallow|reject|refuse|den(y|ied)\b|revert|not (now|yet|allowed|approved|those|these|that)\b)"   # a hold / stop pick is a choice (dec-website-part-2)
+SCOPE_NO = r"(?i)^\W*(no(?!\s*(problem|objection|split(?!\s+(it|them|out|into|this(?!\s+time))\b)))\b|nope\b|nah\b|don['’]?t\b|do not\b|never\b|can(not|\s+not|['’]?t)\b|disallow|reject|refuse|den(y|ied)\b|revert|not (now|yet|allowed|approved|those|these|that)\b)"   # a hold / stop pick is a choice (dec-website-part-2)
 
 
 def word_kind(rec):

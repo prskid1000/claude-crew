@@ -354,7 +354,8 @@ def test_a_no_on_a_scope_record_is_a_hold(kit_env, capsys):
     assert decide.decide('check', gate='scope', item='f/T-9-x') == 0   # a hold pick is a choice
     for item, ans, rc in (('f/T-3-x', 'Not allowed', 1), ('f/T-4-x', 'cannot', 1), ('f/T-5-x', 'No split: keep it in this MR', 0),
                           ('f/T-11-x', 'don’t', 1), ('f/T-12-x', 'can’t', 1), ('f/T-13-x', 'can not', 1), ('f/T-14-x', 'not approved', 1),
-                          ('f/T-15-x', 'No split it into its own MR', 1), ('f/T-16-x', 'yes, no problem', 0), ('f/T-17-x', 'No split needed', 0)):
+                          ('f/T-15-x', 'No split it into its own MR', 1), ('f/T-16-x', 'yes, no problem', 0), ('f/T-17-x', 'No split needed', 0),
+                          ('f/T-18-x', 'No splitting needed', 0), ('f/T-19-x', 'No split this time', 0)):
         decide.decide('record', gate='scope', item=item, question='Allow X.java?', answer=ans, source='chat', no_publish=True)
         assert decide.decide('check', gate='scope', item=item) == rc, ans
     decide.decide('record', gate='scope', item='f/T-6-x', question='May f/T-6-x edit a.ts?', answer='yes', source='chat', no_publish=True)

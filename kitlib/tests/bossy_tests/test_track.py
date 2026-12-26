@@ -332,3 +332,8 @@ def test_reopened_task_is_promoted_once_its_follow_up_mrs_merged(failed_task):
                                                             mergedSeenAt='2000-01-01T00:00:00Z', lagAt='2000-01-01T00:00:00Z'))
     out = track.run_track('add', task='F1', mrs=['w!2'], detail=True)
     assert [s[:2] for s in sets] == [('F1', 'promoted')] and not any(x.startswith('LAG') for x in out)
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(done=True, mergedSeenAt='2000-01-01T00:00:00Z', lagAt='2000-01-01T00:00:00Z'))
+    mrs['w!3'] = 'opened'
+    track.run_track('route', frm='F1', to='T2', mrs=['w!3'])   # the other way a task is reopened
+    rec = jsonio.read_tracking()['tasks']['F1']
+    assert not rec['done'] and '2000' not in str([rec.get('mergedSeenAt'), rec.get('lagAt')])

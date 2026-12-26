@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1136 track · L1139-1183 rebuild · L1186-1200 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1137 track · L1140-1184 rebuild · L1187-1201 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -127,6 +127,7 @@ class _Fail(Exception):
 
 # ---- track: the verb's body; returns its lines (Fail -> cli.Stop 'track: ...' exit 1)
 DONE_FIELDS = ('doneAt', 'liveOn', 'liveCheckedAt', 'qaCovered', 'kept')
+ROUND_FIELDS = (*DONE_FIELDS, 'mergedSeenAt', 'allMergedAt', 'lagAt', 'lagLine')   # a reopened task starts its clocks again
 _FLAGS = {'since': '', 'reason': '', 'from': '', 'to': '', 'item': [], 'rebuild': False, 'force': False, 'task': '', 'mrs': [], 'onmerged': 'promoted',
           'quiet': False, 'discover': False, 'mergeafter': [], 'wave': '', 'detail': False, 'holdpromotion': None, 'status': False, 'all': False,
           'apply': False, 'area': ''}
@@ -241,7 +242,7 @@ class _Track:
                 new = [r for r in (norm_ref(x) for x in o.get('mrs') or []) if r and r not in (cur.get('mrs') or [])]
                 if o.get('done') and not cur.get('done') and str(cur.get('reopenedAt') or '') != str(o.get('reopenedAt') or ''):
                     o['done'], o['reopenedAt'] = False, cur.get('reopenedAt')
-                    for k in DONE_FIELDS:
+                    for k in ROUND_FIELDS:
                         o.pop(k, None)
                 elif cur.get('done') and not o.get('done') and str(cur.get('reopenedAt') or '') == str(o.get('reopenedAt') or '') and not new:
                     o['done'], o['doneAt'] = True, cur.get('doneAt')
@@ -574,7 +575,7 @@ class _Track:
                     self.say(f'NOTE: cancelled the scheduled merge of {norm_ref(p[0])}: it merges after {norm_ref(p[1])}')
         if o.get('done') and len(o['mrs']) > before:
             o['done'], o['reopenedAt'] = False, _stamp()
-            for k in (*DONE_FIELDS, 'mergedSeenAt', 'allMergedAt', 'lagAt', 'lagLine'):   # the earlier round's clocks: a false LAG at once
+            for k in ROUND_FIELDS:
                 o.pop(k, None)
         elif not o.get('done'):
             o['done'] = False
@@ -659,7 +660,7 @@ class _Track:
         if kind == 'run':
             o['wave'] = to
         o['done'] = False
-        for k in DONE_FIELDS:
+        for k in ROUND_FIELDS:
             o.pop(k, None)
         o['reopenedAt'] = at
         self.save(o)

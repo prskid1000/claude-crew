@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1317 json walk"""
+Sections: L12-1340 json walk"""
 import difflib, fnmatch, glob, json, os, re, time
 
 from _kit import paths
@@ -44,8 +44,10 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
             break
     for n in ast.walk(tree):   # for x in sorted(v, key=...): every item of v is visited, so walk v (faults 2026-12-25: x['unused']); a break would depend on the order
         if isinstance(n, ast.For) and isinstance(n.iter, ast.Call) and getattr(n.iter.func, 'id', '') == 'sorted' and len(n.iter.args) == 1 \
-                and not any(isinstance(b, (ast.Break, ast.Return)) for s in n.body for b in ast.walk(s)):
+                and not any(isinstance(b, (ast.Break, ast.Return, ast.Raise)) or (isinstance(b, ast.Name) and isinstance(b.ctx, ast.Store))   # order-dependent
+                            or (isinstance(b, ast.Call) and getattr(b.func, 'attr', getattr(b.func, 'id', '')) in ('exit', 'quit', '_exit')) for s in n.body for b in ast.walk(s)):
             n.iter = n.iter.args[0]
+            n.orelse.append(ast.copy_location(ast.Assign(targets=[n.target], value=ast.Constant(value=None)), n))   # the last item differs: unknown after
     env, left = {}, [budget]
 
     def stored(node):
@@ -639,11 +641,18 @@ def py_script_miss(path, code, raw='', cwd=None, args=()):
         return plug   # fails under any sys.path, a built one too (faults 2026-12-21: kit + '/kitlib/bossy' fell through to _kit)
     if not _PY_SYSPATH.search(code):
         d = os.path.dirname(os.path.abspath(path)).replace('\\', '/')
-        if '/work/' not in d + '/' or 'sys.path' in code or 'PYTHONPATH' in raw:
+        if not raw or '/work/' not in d + '/' or re.search(r'sys\.path|\bsite\.|\brunpy\b', code) or 'PYTHONPATH' in raw or _py_try_import(code):   # raw '': a Write, the runner unknown
             return None   # no literal sys.path of its own: the runner (PYTHONPATH, -m, pytest) sets it; no guess
         import importlib.machinery   # its own module beside it needs the kit (faults 2026-12-24: ev.py -> proto.py -> _kit)
         near = [(x, s) for x in _py_import_names(code) if (s := importlib.machinery.PathFinder.find_spec(x.split('.')[0], [d]))]
-        return (_py_kit_dep_miss(code, near, [d], kit_lib=os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))) or {}).get('deny')
+        try:
+            for f in glob.glob(os.path.join(glob.escape(d), '*.py')):   # any module beside it may set the path for the rest
+                with open(f, encoding='utf-8', errors='replace') as fh:
+                    if os.path.basename(f)[:-3] in _py_import_names(code) and _PY_SETPATH.search(fh.read()):
+                        return None
+            return (_py_kit_dep_miss(code, near, [d], kit_lib=os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))) or {}).get('deny')
+        except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
+            return None
     try:
         im = py_import_miss(code, os.path.dirname(os.path.abspath(path)).replace('\\', '/'), raw, what=os.path.basename(path), cwd=cwd)
     except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
@@ -755,7 +764,8 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     if plug:
         return {'deny': plug}
     kit_tests = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))), 'kitlib', 'tests')
-    t = next((n for n in names if what == 'python -c' and re.fullmatch(r'test_\w+', n) and glob.glob(os.path.join(kit_tests, '**', n + '.py'), recursive=True)), '')
+    real = _py_import_names(re.sub(r'(?s)(\'\'\'|""").*?\1', '', code))   # an import line inside a string is text
+    t = next((n for n in real if what == 'python -c' and 'kitlib' in code + (dir_ or '') and re.fullmatch(r'test_\w+', n) and glob.glob(os.path.join(kit_tests, '**', n + '.py'), recursive=True)), '')
     if t and not _py_try_import(code):   # whatever the code does to the path (faults 2026-12-25: after os.chdir)
         return {'deny': f'kit guard: python -c imports a test module ({t}): its tests need the runner\'s setup (conftest, fixtures, '
                         f'sys.path): python -m pytest <its file>::<test> (kit tests: kit_tests.py) (script-fault py-import).'}
@@ -952,7 +962,7 @@ def py_argv(code, args):
         return repr(lit[n - 1] + (m.group(3) or '')) if 0 < n <= len(lit) and lit[n - 1] and not more else m.group(0)
     un = re.search(r'(?m)^[ \t]*(\w+(?:[ \t]*,[ \t]*\w+)+)[ \t]*=[ \t]*sys\.argv\[\s*1\s*:\s*\d*\s*\]', code)   # W, B = sys.argv[1:3]; W + '/kitlib'
     for name, word in zip(re.findall(r'\w+', un.group(1)) if un else (), lit):
-        if word:
+        if word and len(re.findall(rf'(?<![\w.]){name}\s*=(?!=)|\bfor\s+{name}\b|(?<![\w.]){name}\s*,[^=\n]*=(?!=)', code)) <= 1:   # set again: no guess
             code = re.sub(rf'''(?<![\w.]){name}\s*\+\s*(['"])([^'"\\\r\n]*)\1''', lambda m, w=word: repr(w + m.group(2)), code)
     return re.sub(r'''\bsys\.argv\[\s*(\d+)\s*\](?:\s*\+\s*(['"])([^'"\\\r\n]*)\2)?''', sub, code)
 
@@ -1138,6 +1148,19 @@ _PY_FIRST_OPEN = re.compile(r"""(?:\s*(?:(?:import|from)\s[^;\n#]*|(?!(?:import|
                             r"""\s*(?:for\s+\w+\s+in\s+|with\s+|\w+\s*=\s*)?open\([^()\n]*\)(?![^\n]*\bif\b)""")   # the first open alone; one way to read each blank: no backtracking
 
 
+def _kit_path_names(code):
+    """Literal names of real kit_path(...) calls; an own def or a try: none."""
+    import ast
+    try:
+        tree = ast.parse(code)
+    except SyntaxError:
+        return []
+    if any(isinstance(n, ast.Try) or (isinstance(n, ast.FunctionDef) and n.name == 'kit_path') for n in ast.walk(tree)):
+        return []
+    return [n.args[0].value for n in ast.walk(tree) if isinstance(n, ast.Call) and getattr(n.func, 'attr', getattr(n.func, 'id', '')) == 'kit_path'
+            and n.args and isinstance(n.args[0], ast.Constant) and isinstance(n.args[0].value, str)]
+
+
 def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
     """Flag missing literal file/module reads (with near-match suggestions) or unverified direct key indexing on json.load results.
     args: the words after the -c code (sys.argv[1:]). depth: loops unrolled so far; work: loop_work(), shared by the whole call."""
@@ -1149,7 +1172,7 @@ def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
         return im
     own = os.path.normcase(os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__))))
     if all(os.path.normcase(os.path.abspath(p)).startswith(own) for p in re.findall(r'[\'"]([^\'"\r\n]*\.kit-worktrees[^\'"\r\n]*)[\'"]', code)):   # another copy may define the name
-        bad = next((n for n in re.findall(r'\bkit_path\(\s*[\'"]([\w-]+)[\'"]', code) if n != 'runtime' and n not in paths.MAP['runtime'] and n not in paths.MAP['durable']), '')
+        bad = next((n for n in _kit_path_names(code) if n != 'runtime' and n not in paths.MAP['runtime'] and n not in paths.MAP['durable']), '')
         if bad:
             near = difflib.get_close_matches(bad, [*paths.MAP['runtime'], *paths.MAP['durable']], 4, 0.4)
             return {'deny': f'kit guard: kit_path({bad!r}) is no name (KeyError); near: {", ".join(near) or "none"}; all: kitlib/crafty/kit.example.json _paths (script-fault data-shape).'}
