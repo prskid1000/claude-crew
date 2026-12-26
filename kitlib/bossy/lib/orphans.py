@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-141 helpers · L144-274 work · L277-296 slot · L299-380 records · L383-453 flags · L456-488 status agents ·
-  L491-526 verb"""
+Sections: L30-141 helpers · L144-274 work · L277-296 slot · L299-384 records · L387-457 flags · L460-492 status agents ·
+  L495-530 verb"""
 import datetime, hashlib, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
@@ -322,11 +322,15 @@ def task_done(branch):
         return None
 
 
-def orphan_records(kit=None, dropped=None):
+def orphan_records(kit=None, dropped=None, stored=False):
     """List open orphan records (each annotated with 'file'); a retired branch (orphan done) stays out while its tip is the retired one;
     dropped (a list: supervise only, one tracker read per slot record): a pool slot record whose task is in test, promoted or closed
-    and whose work is all on origin is removed and named there."""
+    and whose work is all on origin is removed and named there.
+    stored (health): the records as their files hold them, no git and no origin call per record (50 records: 71 processes, 2
+    ls-remote); each sweep verifies and removes them."""
     kit = kit or paths.KIT_DIR
+    if stored:
+        return [o for o in util.read_json_files(paths.kit_path('orphans')) if not o.get('retired') and o.get('branch') != _train()]
     base, out, recs = orphan_base(kit), [], list(util.read_json_files(paths.kit_path('orphans')))
     retired = {str(o.get('branch') or ''): str(o['retired'].get('head') or '') for o in recs if isinstance(o.get('retired'), dict)}
     on_origin, refs = {}, {}   # repo -> _remote_heads of all its remote-only records; its local refs in one listing (12-26: 260 rev-parse calls a sweep)
@@ -445,7 +449,7 @@ def health_lines_orphans(kit=None):
     """Emit SessionStart orphan reminder lines so abandoned work is noticed across sessions."""
     from bossy.lib import crash_gate
     once = types.SimpleNamespace()
-    n = [o for o in unowned(orphan_records(kit)) if not crash_gate.ask_first(**_gate(o), once=once)]
+    n = [o for o in unowned(orphan_records(kit, None, True)) if not crash_gate.ask_first(**_gate(o), once=once)]
     if not n:
         return None
     names = ', '.join(f"{o.get('name')} {o.get('branch')}" for o in n[:4])
