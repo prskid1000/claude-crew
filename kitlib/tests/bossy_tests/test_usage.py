@@ -115,7 +115,8 @@ def test_shell_output_is_classed_by_its_reader_and_split_by_kind(kit_env):
     uc.add_context_call(cx, 5000, '2026-12-05T10')
     whole = uc.context_whole(cx)
     tip = uc.context_tip(uc.context_cut(whole, cx['hours']))
-    assert 'of it, by new text: git 75% · web 25%' in tip and 'of it, by new text: git 75%' in uc.context_tip(uc.join_context([whole])), tip
+    subs = lambda t: [x.split(' · ')[0] for x in t.split('\n') if x.startswith('↳ ')]   # sub-rows of 'other output + web', one a line
+    assert subs(tip) == subs(uc.context_tip(uc.join_context([whole]))) == ['↳ of it, by new text', '↳ git 75%', '↳ web 25%'], tip
 
 
 def test_ledger_items_sum_to_each_calls_exact_size(kit_env, tmp_path, monkeypatch):

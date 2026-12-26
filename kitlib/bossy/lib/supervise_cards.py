@@ -1,7 +1,7 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
 (moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
-Sections: L18-1962 cards · L1965-2226 page assets
+Sections: L18-1962 cards · L1965-2228 page assets
 """
 import html, json, os, re, sys
 import os.path as osp
@@ -2152,7 +2152,7 @@ POPOVER_JS_BODY = (
     "\r\nvar cur=null,kf=null,pin=false,pt='mouse',PAL=['var(--sage)','var(--slate)','var(--plum)','var(--watch)','var(--k2)','var(--k3)','var(--k4)'];"
     '\r\nvar ROW=/^([^·:]*[A-Za-z][^·:]*?) ([<>~≥]?[$£€]?-?\\d[\\d.,]*(?:[kMGT]B?|B|%)?|no price)(?: (min|h|s|ms|GB|MB|KB|tokens|x))?(?: \\((\\d+(?:\\.\\d+)?%)\\))?(?: · ([^·]+))?$/,\r\nTILE=/^((?:.*?\\s)?)([<>~≥]?[$£€]?-?\\d[\\d.,]*(?:[kMGT]B?|B|%)?)(?:\\s?(min|h|s|ms|GB|MB|KB|tokens|x)\\b)?(.*)$/,\r\nTOOL=/^(Bash|PowerShell|Read|Write|Edit|MultiEdit|Grep|Glob|WebFetch|WebSearch|Task|Agent|NotebookRead|StructuredOutput|run_command|view_file|read_file|exec_command)\\b\\s*(.*)$/,\r\nSIZE=/^(.*\\S)\\s+([\\d.]+[kM]?)$/,CMD=/(^|\\s)(--?[A-Za-z]|[A-Za-z]:[\\\\\\/]|\\$\\(|&&|\\|\\s|;'
     '\\s)|\\.(ps1|py|mjs|js|exe|jsonl?|md|txt|java|ts|sh)\\b|\\/[\\w.-]+\\//,\r\nNOTE=/^(waste|warnings?|notes?|why|risks?|problems?|cause|errors?): (.+)$/i,HINT=/^(click|tap|press|enter|keys?)\\b/i,KV=/^([a-z][\\w .\\/+-]{0,26}'
-    '): (.+)$/i,\r\nCL=/^(.{1,48}?): (.+)$/;\r\nfunction E(t,c,x){var e=d.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}\r\nfunction cap(s){s=String(s);return/^[a-z]{3,}'
+    '): (.+)$/i,\r\nCL=/^(.{1,48}?): (.+)$/,\r\nSUB=/^↳ (.*?)(?: (\\d+%) · (\\S+))?$/;\r\nfunction E(t,c,x){var e=d.createElement(t);if(c)e.className=c;if(x!=null)e.textContent=x;return e}\r\nfunction cap(s){s=String(s);return/^[a-z]{3,}'
     "( |$)/.test(s)?s.charAt(0).toUpperCase()+s.slice(1):s}\r\nfunction sw(n){return SW[String(n).toLowerCase()]}\r\nfunction item(s,mono){var li=E('li'),m=TOOL.exec(s),z;if(m){z=SIZE.exec(m[2]);"
     "li.className='tp-pc';li.appendChild(E('span','tp-pk',m[1]));if(z||m[2])li.appendChild(E('code',null,z?z[1]:m[2]));if(z)li.appendChild(E('span','tp-pz',z[2]));return li}"
     "\r\n  if(mono||CMD.test(s)){li.className='tp-pc';li.appendChild(E('code',null,s))}else li.appendChild(E('span',null,s));return li}\r\nfunction list(cl,it,max){var ul=E('ul',cl);"
@@ -2166,7 +2166,9 @@ POPOVER_JS_BODY = (
     "if(P)tr.appendChild(E('th','n','%'));if(X)tr.appendChild(E('th','n',cap(cols[1]||'')));t.appendChild(E('thead')).appendChild(tr)}\r\n  tb=t.appendChild(E('tbody'));"
     "rows.slice(0,12).forEach(function(r,i){var n=E('td'),c=sw(r[1]),k;tr=E('tr');if(S||P){k=E('i','tp-sw');k.style.background=c||(P?PAL[i%PAL.length]:'transparent');n.appendChild(k)}"
     "n.appendChild(d.createTextNode(cap(r[1])));tr.appendChild(n);\r\n    tr.appendChild(E('td','n',r[2]+(r[3]?' '+r[3]:'')));if(P)tr.appendChild(E('td','n',r[4]||''));"
-    "if(X)tr.appendChild(E('td','n',r[5]||''));if(/^total\\b/i.test(r[1]))tr.className='tp-tt';else if(!/[1-9]/.test(r[2]+(r[5]||'')))tr.className='tp-z';tb.appendChild(tr)});\r\n  f.appendChild(t);"
+    "if(X)tr.appendChild(E('td','n',r[5]||''));if(/^total\\b/i.test(r[1]))tr.className='tp-tt';else if(!/[1-9]/.test(r[2]+(r[5]||'')))tr.className='tp-z';tb.appendChild(tr);"
+    "\r\n    (r.sub||[]).forEach(function(s){tr=E('tr',s[2]?'tp-sub':'tp-sub tp-sh');n=E('td',null,s[2]?s[1]:cap(s[1]));tr.appendChild(n);if(!s[2])n.colSpan=2+P+X;"
+    "else{tr.appendChild(E('td'));if(P)tr.appendChild(E('td','n',s[2]));if(X)tr.appendChild(E('td','n',s[3]))}tb.appendChild(tr)})});\r\n  f.appendChild(t);"
     "if(rows.length>12)f.appendChild(E('div','tp-pmo','+'+(rows.length-12)+' more'));return f}\r\nfunction notes(k,it){var f=d.createDocumentFragment(),ul=E('ul','tp-pn'),w=!/^(notes?|why)$/i.test(k);"
     "f.appendChild(E('div','tp-px',cap(k.toLowerCase())));it.slice(0,6).forEach(function(s){var li=E('li');li.appendChild(E('i',w?'':'tp-in',w?'!':'i'));li.appendChild(E('span',null,s));ul.appendChild(li)}"
     ");if(it.length>6)ul.appendChild(E('li','tp-pmo','+'+(it.length-6)+' more'));f.appendChild(ul);return f}\r\nfunction tl(ps){return ps.length>=3&&ps.every(function(p){return/\\d/.test(p)&&p.length<=110})}"
@@ -2175,7 +2177,7 @@ POPOVER_JS_BODY = (
     "if(t0.length>70||ps.length>3){while(ps.length>1&&ti.length<3&&ps[0].length<=32&&ps[0].indexOf(': ')<0)ti.push(ps.shift());if(!ti.length){if(ps.length>1&&ps[0].length<=90)ti=[ps.shift()];"
     "else if((c=CL.exec(t0))){ti=[c[1]];ps=[c[2]]}else{ti=[t0];ps=[]}}if(ps.length)L.unshift(ps.join(' · '))}else ti=ps;\r\n    c=E('div','tp-pt');c.appendChild(E('b',null,ti[0]));"
     "if(ti.length>1)c.appendChild(E('span',null,ti.slice(1).join(' · ')));tp.appendChild(c)}\r\n  if(!L.length){tp.classList.add('one');return}\r\n  for(var n0=0;i<L.length&&n0<400;n0++){var l=L[i];hd=null;"
-    'j=i;if(/:$/.test(l)&&l.length<=80){hd=l;j=i+1}rows=[];\r\n    while(j<L.length&&L[j].length<=200&&(m=ROW.exec(L[j]))&&m[1].length<=40&&!TOOL.test(m[1])&&!CMD.test(m[1])){rows.push(m);j++}'
+    'j=i;if(/:$/.test(l)&&l.length<=80){hd=l;j=i+1}rows=[];var big=/^largest results/i.test(hd);   // name and size, any name\r\n    while(j<L.length&&(big?(m=SIZE.exec(L[j])):L[j].length<=200&&(rows.length&&(m=SUB.exec(L[j]))||(m=ROW.exec(L[j]))&&m[1].length<=40&&!TOOL.test(m[1])&&!CMD.test(m[1])))){if(m[0].charAt(0)=="↳"){var u=rows[rows.length-1];(u.sub=u.sub||[]).push(m)}else rows.push(m);j++}'
     "\r\n    if(rows.length>=2||(hd&&rows.length)){if(hd&&hd.split(' · ').length<2&&!rows.some(function(r){return r[4]}))tp.appendChild(E('div','tp-px',cap(hd.slice(0,-1))));"
     "tp.appendChild(table(rows,hd&&(hd.split(' · ').length>1||rows.some(function(r){return r[4]}))?hd:null));i=j;continue}\r\n    if(hd){it=[];j=i+1;"
     "while(j<L.length&&!/:$/.test(L[j])&&!NOTE.test(L[j])&&!HINT.test(L[j]))it.push(L[j++]);if(it.length){tp.appendChild(E('div','tp-px',cap(hd.slice(0,-1))));tp.appendChild(list('tp-pl',it,6));i=j;"
