@@ -109,6 +109,7 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, monkeypatch,
                   'done': 'x', 'rescued': False, 'patch': '', 'relaunch': ''})   # a supervise sweep re-saves it: still retired
     assert orphans.orphan_records(str(kc)) == [] and orphans.health_lines_orphans(str(kc)) is None
     (ow / 'wip.txt').write_text('x', encoding='utf-8')
+    assert 'old-.claude' in orphans.health_lines_orphans(str(kc))   # work on disk
     assert orphans.orphan('done', name='kit/old', why='again', kit=str(kc)) == 1   # work on disk: refused, never hidden
     (ow / 'wip.txt').unlink()
     git(ow, 'commit', '-q', '--allow-empty', '-m', 'new work')
@@ -142,6 +143,7 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, monkeypatch,
     orphans.save({'name': 'old-.claude', 'kind': 'kit worktree', 'path': str(ow), 'branch': 'kit/old', 'files': [], 'idleMin': 300, 'done': 'x', 'rescued': True, 'patch': str(pf), 'relaunch': ''})
     assert orphans.orphan('done', name='kit/old', why='superseded', kit=str(kc)) == 0 and pf.exists() and orphans.orphan_records(str(kc)) == []   # its patch is kept
     pf.write_bytes(b'\xe8')
+    assert 'old-.claude' in orphans.health_lines_orphans(str(kc))   # a newer patch
     assert [r['name'] for r in orphans.orphan_records(str(kc))] == ['old-.claude']   # a newer rescue reopens it
 
 

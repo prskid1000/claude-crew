@@ -128,6 +128,8 @@ def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, c
     from _kit import host, jsonio, notes, paths
     from bossy.lib import hooks, kit_admin, outcomes, supervise_report
     jsonio.write_atomic(os.path.join(paths.kit_path('decisions', create=True), 'dec-x.json'), json.dumps({'id': 'dec-x', 'status': 'pending'}))
+    for i, more in (('envfix-y', {'kind': 'envfix'}), ('dec-fyi', {'blocking': False})):   # no owner ask
+        jsonio.write_atomic(os.path.join(paths.kit_path('decisions'), f'{i}.json'), json.dumps({'id': i, 'status': 'pending', **more}))
     monkeypatch.setattr(host, 'repo_sweep', lambda: None)
     monkeypatch.setattr(outcomes, 'retro_due', lambda: None)
     gate = threading.Event()
@@ -139,13 +141,20 @@ def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, c
     size = 200
     monkeypatch.setattr(notes, 'start_context', lambda router, roles: '## rules\n' + 'a rule line\n' * size)
 
-    def run():
-        monkeypatch.setattr(sys, 'stdin', io.StringIO('{"source":"compact"}'))
+    class Unread(io.StringIO):   # a busy machine: the hook's JSON not read in time
+        def read(self, *a):
+            gate.wait(30)
+            return ''
+
+    def run(stdin=None):
+        monkeypatch.setattr(sys, 'stdin', stdin or io.StringIO('{"source":"compact"}'))
         assert kit_admin.health() == 0
         return json.loads(capsys.readouterr().out.strip().splitlines()[-1])['hookSpecificOutput']['additionalContext']
     try:
         ctx = run()
         assert ctx.startswith('## rules') and 'left out (not done in 0.5 s): kit repo' in ctx and 'owner asks open: 1 (dec-x)' in ctx
+        monkeypatch.setattr(kit_admin, '_HOOK_STDIN_SEC', 0.05)
+        assert 'left out (not done in 0.5 s): kit repo' in run(Unread())
         size = 2000
         ctx = run()
         assert ctx.startswith('## rules') and len(ctx) <= notes.HOOK_CAP and 'LEFT OUT at the 10000-character hook cap' in ctx

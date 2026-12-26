@@ -1251,9 +1251,9 @@ def health(*, flow=False, fetch=False, checks=False):
 
     def asks():
         from bossy.lib import supervise
-        pd = supervise.pending_decisions()
+        pd = [d for d in supervise.pending_decisions() if d.get('kind') != 'envfix' and d.get('blocking') is not False and not d.get('units')]   # as -Ask
         if pd:
-            return f"owner asks open: {len(pd)} ({', '.join(str(d.get('id')) for d in pd[:4])}): python -X utf8 '{orch}' decide list -Pending"
+            return f"owner asks open: {len(pd)} ({', '.join(str(d.get('id')) for d in pd[:4])}): python -X utf8 '{orch}' decide list -Ask"
 
     def heartbeat():
         from bossy.lib import sessions
