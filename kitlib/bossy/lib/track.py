@@ -574,7 +574,7 @@ class _Track:
                     self.say(f'NOTE: cancelled the scheduled merge of {norm_ref(p[0])}: it merges after {norm_ref(p[1])}')
         if o.get('done') and len(o['mrs']) > before:
             o['done'], o['reopenedAt'] = False, _stamp()
-            for k in DONE_FIELDS:
+            for k in (*DONE_FIELDS, 'mergedSeenAt', 'allMergedAt', 'lagAt', 'lagLine'):   # the earlier round's clocks: a false LAG at once
                 o.pop(k, None)
         elif not o.get('done'):
             o['done'] = False
@@ -938,7 +938,7 @@ class _Track:
             if self.gone.get(tk):
                 self.say(f'DROPPED {tk}: deleted in the tracker, no longer tracked')
                 return
-            if not tracker.status_is(cur, 'review'):
+            if not tracker.status_is(cur, 'review') and not o.get('reopenedAt'):   # a follow-up round was given its MRs: no 20 min wait
                 ig = self.closed_dropped(o, ig)
                 if any(self.task_mr_state(o, r) != 'merged' and not (self.task_mr_state(o, r) == 'closed' and r in ig) for r in o['mrs']):
                     o.pop('allMergedAt', None)

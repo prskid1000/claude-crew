@@ -475,7 +475,7 @@
   "usage.context.compactDrop": "Context drop counted as compaction: call under this share of last size; higher = smaller drops count (ratio 0-1)",
   "usage.context.compactMinTokens": "Least context size before drop can count as compaction; higher = small sessions never count",
   "usage.context.imageTokens": "Tokens counted per transcript image when context use is measured; higher = images weigh more",
-  "usage.context.logTokens": "Build or test output size counted as pasted full log and flagged; higher = bigger logs allowed",
+  "usage.context.logTokens": "Build or test output size counted as pasted full log and flagged, a whole Read of such a log refused; higher = bigger logs allowed",
   "usage.context.peakWatch": "Share of its context budget at which live agent gets hand-off-now watch; higher = later warning (ratio 0-1)",
   "usage.context.rereadWatch": "Whole reads of one file by one agent before guard denies next (ranged reads pass); higher = more rereads (count)",
   "usage.context.sliceFactor": "Times its role's usual size context slice must reach to be flagged; higher = fewer flags (x)",

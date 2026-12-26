@@ -1294,7 +1294,7 @@ repos searched for a task's MRs; lists for deploy intest and tracker list withou
 | `usage.context.compactDrop` | 0.6 | number ratio | Context drop counted as compaction: call under this share of last size; higher = smaller drops count (ratio 0-1) |
 | `usage.context.compactMinTokens` | 20000 | number tokens | Least context size before drop can count as compaction; higher = small sessions never count |
 | `usage.context.imageTokens` | 1600 | number tokens | Tokens counted per transcript image when context use is measured; higher = images weigh more |
-| `usage.context.logTokens` | 3000 | number tokens | Build or test output size counted as pasted full log and flagged; higher = bigger logs allowed |
+| `usage.context.logTokens` | 3000 | number tokens | Build or test output size counted as pasted full log and flagged, a whole Read of such a log refused; higher = bigger logs allowed |
 | `usage.context.peakWatch` | 0.75 | number ratio | Share of its context budget at which live agent gets hand-off-now watch; higher = later warning (ratio 0-1) |
 | `usage.context.rereadWatch` | 3 | number count | Whole reads of one file by one agent before guard denies next (ranged reads pass); higher = more rereads (count) |
 | `usage.context.sliceFactor` | 1.5 | number x | Times its role's usual size context slice must reach to be flagged; higher = fewer flags (x) |

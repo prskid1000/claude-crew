@@ -433,6 +433,18 @@ def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
     assert guard_client.read_rule({'file_path': str(doc)}, 'w1') is None   # no map: no hint
 
 
+def test_whole_log_read_asks_for_the_failure_lines(tmp_path, monkeypatch):
+    monkeypatch.setattr(guard_client, 'param', lambda k: {'usage.context.bigResultTokens': 8000, 'usage.context.logTokens': 3000}.get(k, 0))
+    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    for name in ('build.log', 'kit-tests-full.txt', 'notes.txt'):
+        (tmp_path / name).write_text('ok line of a test run\n' * 700, encoding='utf-8')   # ~5k tokens: under the big-result cap
+    for name in ('build.log', 'kit-tests-full.txt'):
+        with pytest.raises(Denied, match=r'Grep it for FAIL.*offset 581 limit 120'):   # the failure lines and the end, never a cut head
+            guard_client.read_rule({'file_path': str(tmp_path / name)}, '')
+    assert guard_client.read_rule({'file_path': str(tmp_path / 'notes.txt')}, '') is None
+    assert guard_client.read_rule({'file_path': str(tmp_path / 'build.log'), 'offset': 1, 'limit': 700}, '') is None   # a range is the way to the rest
+
+
 def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'param', lambda k: 8000 if k == 'usage.context.bigResultTokens' else 0)
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))

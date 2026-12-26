@@ -320,3 +320,15 @@ def test_a_stated_producer_holds_until_merge_rewrites_it(kit_env, monkeypatch):
     jsonio.update_tracking(lambda x: x['tasks']['T1'].update(statedAfter=[]))
     t.save(old, run=True)
     assert not jsonio.read_tracking()['tasks']['T1'].get('statedAfter') and not t.producer_open('g/web', '7')
+
+
+def test_reopened_task_is_promoted_once_its_follow_up_mrs_merged(failed_task):
+    """done, set back (-Back), then its follow-up MR added already merged: promoted at once, no LAG from the earlier round's clocks."""
+    from _kit import jsonio
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    st['F1'], mrs['w!2'] = 'in progress', 'merged'
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(done=True, discover=True, discoveredAt=track._stamp(),
+                                                            mergedSeenAt='2000-01-01T00:00:00Z', lagAt='2000-01-01T00:00:00Z'))
+    out = track.run_track('add', task='F1', mrs=['w!2'], detail=True)
+    assert [s[:2] for s in sets] == [('F1', 'promoted')] and not any(x.startswith('LAG') for x in out)

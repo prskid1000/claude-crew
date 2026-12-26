@@ -165,6 +165,9 @@ def test_context_tip_rows_parse_on_the_page(kit_env):
     assert ' · kit 46% (instructions + scripts + work files) · ' in tip[0]
     sub = re.compile(js[js.index('SUB=/') + 5:js.index('$/;', js.index('SUB=/')) + 1])
     assert sub.match('↳ glab / gh 7% · 12k').groups() == ('glab / gh', '7%', '12k')
+    note = re.compile(js[js.index('NOTE=/') + 6:js.index('$/i,', js.index('NOTE=/')) + 1], re.I)
+    assert note.match('waste ignored: a, b · closed by /learny: see T 12').groups() == ('waste ignored', 'a, b · closed by /learny: see T 12')
+    assert 'big?!NOTE.test(L[j])&&(m=SIZE.exec(L[j]))' in js   # a note ending in a number is no Largest results row
     tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
     assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '') and tile.match('total 1.2M tokens · ≥$3.50')
     assert [row.match(f'cost of all tokens {x}').group(2) for x in ('$12', '≥$12', 'no price')] == ['$12', '≥$12', 'no price']

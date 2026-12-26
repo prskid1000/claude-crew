@@ -1,8 +1,8 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1293 json walk"""
-import fnmatch, glob, json, os, re, time
+Sections: L12-1317 json walk"""
+import difflib, fnmatch, glob, json, os, re, time
 
 from _kit import paths
 from crafty.lib.guard import drive_path, is_rooted
@@ -42,6 +42,10 @@ def py_json_walk(code, doc, cap=400, budget=60000, src=None):
                or (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in _J_CHANGE) for n in ast.walk(st)):
             del tree.body[i:]
             break
+    for n in ast.walk(tree):   # for x in sorted(v, key=...): every item of v is visited, so walk v (faults 2026-12-25: x['unused']); a break would depend on the order
+        if isinstance(n, ast.For) and isinstance(n.iter, ast.Call) and getattr(n.iter.func, 'id', '') == 'sorted' and len(n.iter.args) == 1 \
+                and not any(isinstance(b, (ast.Break, ast.Return)) for s in n.body for b in ast.walk(s)):
+            n.iter = n.iter.args[0]
     env, left = {}, [budget]
 
     def stored(node):
@@ -634,7 +638,12 @@ def py_script_miss(path, code, raw='', cwd=None, args=()):
     if plug := _py_plugin_deny(code):
         return plug   # fails under any sys.path, a built one too (faults 2026-12-21: kit + '/kitlib/bossy' fell through to _kit)
     if not _PY_SYSPATH.search(code):
-        return None   # no literal sys.path of its own: the runner (PYTHONPATH, -m, pytest) sets it; no guess
+        d = os.path.dirname(os.path.abspath(path)).replace('\\', '/')
+        if '/work/' not in d + '/' or 'sys.path' in code or 'PYTHONPATH' in raw:
+            return None   # no literal sys.path of its own: the runner (PYTHONPATH, -m, pytest) sets it; no guess
+        import importlib.machinery   # its own module beside it needs the kit (faults 2026-12-24: ev.py -> proto.py -> _kit)
+        near = [(x, s) for x in _py_import_names(code) if (s := importlib.machinery.PathFinder.find_spec(x.split('.')[0], [d]))]
+        return (_py_kit_dep_miss(code, near, [d], kit_lib=os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))) or {}).get('deny')
     try:
         im = py_import_miss(code, os.path.dirname(os.path.abspath(path)).replace('\\', '/'), raw, what=os.path.basename(path), cwd=cwd)
     except Exception:   # a finder's own error: no guess (a guard crash blocks the call)
@@ -745,6 +754,11 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     plug = _py_plugin_deny(code)
     if plug:
         return {'deny': plug}
+    kit_tests = os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__)))), 'kitlib', 'tests')
+    t = next((n for n in names if what == 'python -c' and re.fullmatch(r'test_\w+', n) and glob.glob(os.path.join(kit_tests, '**', n + '.py'), recursive=True)), '')
+    if t and not _py_try_import(code):   # whatever the code does to the path (faults 2026-12-25: after os.chdir)
+        return {'deny': f'kit guard: python -c imports a test module ({t}): its tests need the runner\'s setup (conftest, fixtures, '
+                        f'sys.path): python -m pytest <its file>::<test> (kit tests: kit_tests.py) (script-fault py-import).'}
     specs = [m.group('f') for m in _PY_SPECFILE.finditer(code)] if 'exec_module(' in code else []
     scan = _PY_IMPMOD.sub('', code)
     if (not dir_ or not names or _py_try_import(code) or re.search(r'importlib\.|import_module|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_SPECLOAD.sub('', scan) if specs else scan)
@@ -857,7 +871,7 @@ def _py_kit_dep_miss(code, found, path, loads=(), kit_lib=''):
         except OSError:
             continue
     for n, f, src in srcs:
-        lib = _kitlib_of(f) or (kit_lib if f in loads else '')
+        lib = _kitlib_of(f) or (kit_lib if f in loads or re.search(r'[\\/]work[\\/]', f) else '')   # an agent's own module beside its script too
         if not lib:
             continue
         for a, b in _PY_TOPIMP.findall(src):
@@ -936,6 +950,10 @@ def py_argv(code, args):
     def sub(m):
         n, more = int(m.group(1)), re.match(r'\s*[-+*/%.\[(]', m.string[m.end():])   # more built on it: no guess
         return repr(lit[n - 1] + (m.group(3) or '')) if 0 < n <= len(lit) and lit[n - 1] and not more else m.group(0)
+    un = re.search(r'(?m)^[ \t]*(\w+(?:[ \t]*,[ \t]*\w+)+)[ \t]*=[ \t]*sys\.argv\[\s*1\s*:\s*\d*\s*\]', code)   # W, B = sys.argv[1:3]; W + '/kitlib'
+    for name, word in zip(re.findall(r'\w+', un.group(1)) if un else (), lit):
+        if word:
+            code = re.sub(rf'''(?<![\w.]){name}\s*\+\s*(['"])([^'"\\\r\n]*)\1''', lambda m, w=word: repr(w + m.group(2)), code)
     return re.sub(r'''\bsys\.argv\[\s*(\d+)\s*\](?:\s*\+\s*(['"])([^'"\\\r\n]*)\2)?''', sub, code)
 
 
@@ -1129,6 +1147,12 @@ def py_file_read(code, dir_, raw, args=(), depth=0, work=None):
         im = None
     if im:
         return im
+    own = os.path.normcase(os.path.dirname(os.path.dirname(os.path.abspath(paths.__file__))))
+    if all(os.path.normcase(os.path.abspath(p)).startswith(own) for p in re.findall(r'[\'"]([^\'"\r\n]*\.kit-worktrees[^\'"\r\n]*)[\'"]', code)):   # another copy may define the name
+        bad = next((n for n in re.findall(r'\bkit_path\(\s*[\'"]([\w-]+)[\'"]', code) if n != 'runtime' and n not in paths.MAP['runtime'] and n not in paths.MAP['durable']), '')
+        if bad:
+            near = difflib.get_close_matches(bad, [*paths.MAP['runtime'], *paths.MAP['durable']], 4, 0.4)
+            return {'deny': f'kit guard: kit_path({bad!r}) is no name (KeyError); near: {", ".join(near) or "none"}; all: kitlib/crafty/kit.example.json _paths (script-fault data-shape).'}
     at0, src = raw.find(code.strip()[:40]) if raw else 0, code.strip()
     code, save_doc, save_f = py_save_open(py_glob_one(py_argv(py_const_open(py_shell_expand(code, raw)), args), dir_, raw, at0), raw, at0, dir_)
     if re.search(r'\b(exists|isfile|is_file|glob)\(|\bwalk\(|listdir\(', _PY_PRINT_GLOB.sub('', code), re.I):

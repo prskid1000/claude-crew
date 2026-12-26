@@ -355,6 +355,21 @@ def test_work_scripts_import_the_kitlib_layout(tmp_path):
         assert gs.py_script_miss(str(wk / 'q.py'), ok_code) is None   # through kitbag; an import line inside a string
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
+    (wk / 'proto.py').write_text('from _kit import proc\n', encoding='utf-8')   # faults 2026-12-24: its own module beside it needs the kit
+    ev = 'import sys\nfrom proto import proc\n'
+    assert 'imports _kit' in gs.py_script_miss(str(wk / 'ev.py'), ev, 'python ev.py') and gs.py_script_miss(str(wk / 'ev.py'), ev, 'PYTHONPATH=k python ev.py') is None
+    unpack = "import sys\nW, B = sys.argv[1:3]\nsys.path[:0] = [W + '/kitlib']\nfrom bossy.lib import kit_admin\n"
+    gone, real = (tmp_path / 'gone').as_posix(), Path(__file__).resolve().parents[3].as_posix()
+    for root, hit in ((gone, True), (real, False)):
+        assert ('imports bossy.lib' in (gs.py_script_miss(str(wk / 'u.py'), unpack, 'python u.py', d, [root, 'x']) or '')) == hit, root
+    built = "import sys; sys.path[:0] = ['kitlib', 'kitlib/tests']\nimport os; os.chdir('kitlib/tests')\nimport test_helpers_workflow as t\n"
+    assert 'pytest' in gs.py_file_read(built, d, '')['deny']   # a kit test module, whatever the code does to the path
+    kp = f"import sys; sys.path.insert(0, '{real}/kitlib')\nfrom _kit.paths import kit_path\nprint(kit_path('%s'))"
+    assert 'is no name' in gs.py_file_read(kp % ('no' + 'such'), d, '')['deny'] and gs.py_file_read(kp % 'signals', d, '') is None
+    (wk / 'a.json').write_text('[{"n": 1, "unused": 1}, {"n": 2}]', encoding='utf-8')
+    loop = f"import json\na=json.load(open('{(wk / 'a.json').as_posix()}'))\nfor x in sorted(a, key=lambda x: x['n']):\n    print(x['unused'])\n"
+    assert "no key 'unused'" in gs.py_file_read(loop, d, '')['deny']
+    assert 'deny' not in (gs.py_file_read(loop + '    break\n', d, '') or {})   # an early exit: the order decides, no guess
 
 
 @pytest.mark.real
