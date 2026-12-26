@@ -112,11 +112,42 @@ def test_health_overdue_beat_is_one_line(kit_env, monkeypatch):
     for mod, name, val in ((sessions, 'sessions', []), (hooks, 'run', []), (kit_admin, '_health_kit_lines', []), (kit_admin, 'pyc_line', ''),
                            (supervise_report, 'background_call', []), (host, 'repo_sweep', None), (outcomes, 'retro_due', None)):
         monkeypatch.setattr(mod, name, lambda *a, _v=val, **k: list(_v) if isinstance(_v, list) else _v)
+    monkeypatch.setattr(hooks, 'targets', lambda point: [])
     msgs = []
     monkeypatch.setattr(kit_admin, 'fit_status', lambda m, room: msgs.extend(m) or '')
     monkeypatch.setattr(sys, 'stdin', io.StringIO('{"source":"compact","session_id":"s1"}'))
     assert kit_admin.health() == 0
     assert len(msgs) == 1 and msgs[0].startswith('heartbeat OVERDUE') and '1 agent(s) live' in msgs[0], msgs
+
+
+def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, capsys):
+    """After a compaction: a part that hangs is named and the rules print; over the hook cap the cut is named (12-26: the hook's 15 s)."""
+    import io
+    import sys
+    import threading
+    from _kit import notes
+    from bossy.lib import hooks, kit_admin, supervise_report
+    gate = threading.Event()
+    monkeypatch.setattr(kit_admin, '_STATUS_SEC', 0.5)
+    monkeypatch.setattr(kit_admin, '_health_kit_lines', lambda kit: gate.wait(30) and [])
+    monkeypatch.setattr(hooks, 'targets', lambda point: [])
+    monkeypatch.setattr(hooks, 'run', lambda *a, **k: [])
+    monkeypatch.setattr(supervise_report, 'background_call', lambda *a, **k: [])
+    size = 200
+    monkeypatch.setattr(notes, 'start_context', lambda router, roles: '## rules\n' + 'a rule line\n' * size)
+
+    def run():
+        monkeypatch.setattr(sys, 'stdin', io.StringIO('{"source":"compact"}'))
+        assert kit_admin.health() == 0
+        return json.loads(capsys.readouterr().out.strip().splitlines()[-1])['hookSpecificOutput']['additionalContext']
+    try:
+        ctx = run()
+        assert ctx.startswith('## rules') and 'left out (not done in 0.5 s): kit repo' in ctx
+        size = 2000
+        ctx = run()
+        assert ctx.startswith('## rules') and len(ctx) <= notes.HOOK_CAP and 'LEFT OUT at the 10000-character hook cap' in ctx
+    finally:
+        gate.set()
 
 
 def test_kit_of(kit_env, tmp_path):
