@@ -455,6 +455,11 @@ def test_a_check_that_checked_nothing_is_no_pass(kit_env, tmp_path, monkeypatch)
     monkeypatch.setattr(C, 'check_repo', lambda d: {'top': str(tmp_path), 'conf': {'name': 'm'}})
     monkeypatch.setattr('crafty.lib.gate.gate', lambda **k: 0)
     assert C.check(dir=d, step='test', tests='NopeTest', force=True) == 5
+    conf.write_text(json.dumps({'stack': 'custom', 'commands': {'test': 'dotnet test --filter "{tests}"'}}))
+    ran = []
+    monkeypatch.setattr('crafty.lib.gate.gate', lambda **k: ran.append(str(k)) or 0)
+    C.check(dir=d, step='test', tests='ATests,BTests', force=True)
+    assert 'ATests|BTests' in ran[0]   # space-joined names match no .NET test, yet the run says ok
     conf.write_text('{torn')
     with pytest.raises(LookupError, match='is no JSON object'):
         stack.get_stack(d)

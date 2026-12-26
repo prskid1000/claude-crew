@@ -31,7 +31,7 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
 Sections: L52-91 config · L93-177 run · L180-383 tracker · L386-664 process · L667-732 git host · L735-860 scope · L863-1129 MR ·
-  L1132-1233 republish · L1236-1571 artefact verbs · L1574-1589 plugins · L1592-1737 CLI
+  L1132-1233 republish · L1236-1571 artefact verbs · L1574-1589 plugins · L1592-1743 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -1590,10 +1590,16 @@ _part('selftest')   # its helpers
 
 
 # ---- CLI: argument checks, verb dispatch
+def forward_crafty(a):
+    return subprocess.run([sys.executable, '-X', 'utf8', os.path.join(KIT, 'crafty.py'), *a]).returncode
+
+
 def _cli():
     global REPORT_TYPE, PROSE_OK, CODE_OK, OVERRIDE, SCOPE, SCOPE_OK, NO_DOCS, QUALITY_OK
     a = sys.argv[1:]
     cmd = a[0] if a else ''
+    if cmd == 'checkpoint':   # the step-end call, often typed on devtools.py: run it, not a hint and a second call
+        sys.exit(forward_crafty(a))
     if cmd in VERBS:   # a plugin verb parses its own arguments
         sys.exit(VERBS[cmd](a[1:]) or 0)
     if cmd == 'cases':   # they parse their own arguments; one arm each (lint flow)
@@ -1637,7 +1643,7 @@ def _cli():
     bad = [x for x in a[1:] if re.match(r'^--?[A-Za-z][\w-]*$', x)]   # every known flag was consumed above
     if cmd not in ARITY or bad or len(a) - 1 < ARITY[cmd]:
         print((f'devtools.py {cmd}: unknown option {bad[0]}' if bad else f'devtools.py {cmd}: missing arguments') if cmd in ARITY
-              else f'devtools.py: {cmd} is a crafty.py verb: python -X utf8 crafty.py {cmd} ...' if cmd in ('wt', 'scope', 'stack', 'check', 'gate', 'tracker', 'prior', 'pipes', 'host', 'guard', 'dir', 'checkpoint', 'runtime', 'local', 'phase', 'diff', 'env')
+              else f'devtools.py: {cmd} is a crafty.py verb: python -X utf8 crafty.py {cmd} ...' if cmd in ('wt', 'scope', 'stack', 'check', 'gate', 'tracker', 'prior', 'pipes', 'host', 'guard', 'dir', 'runtime', 'local', 'phase', 'diff', 'env')
               else f"devtools.py: unknown verb {cmd}: python -X utf8 devtools.py <verb> ... (verbs: {', '.join(sorted(ARITY))})\n{__doc__}", file=sys.stderr)
         print('\n'.join(use) if use else '', file=sys.stderr)
         if cmd in USAGE_EXAMPLES:   # retro 2026-11-17: 7x 'evidence: missing arguments'

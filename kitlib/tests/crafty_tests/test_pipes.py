@@ -50,3 +50,6 @@ def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, run)
         assert state('branch:shop@staging')['status'] == want, (runs, down)
     monkeypatch.setattr(importlib.import_module('crafty.lib.pipes'), 'pipe_state', lambda u, *a: {'mr': u, 'status': 'failed' if u == 'u1' else 'running'})
     assert pipes(mrs=['u1', 'u2'], until_merged=True, max_minutes=1) == 1   # red beats one still running: no "run it again"
+    monkeypatch.setattr(khost, 'invoke', lambda verb, a=None, no_memo=False: f"u{a['n']}" if verb == 'mr.url' else None)
+    assert '\'nope\' is no pipes argument' in (lambda r: r.stdout + r.stderr)(run('crafty', 'pipes', 'nope'))
+    assert pipes('wait', mrs=['shop:1'], until_merged=True, max_minutes=1) == 1   # `pipes wait`; <repo>:<iid> is <repo>!<iid>: u1 is red

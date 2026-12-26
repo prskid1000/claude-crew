@@ -354,7 +354,14 @@ def test_devtools_names_every_crafty_verb(capsys, monkeypatch):
         spec = importlib.util.spec_from_file_location(f'{name}_verbs', osp.join(at, f'{name}.py'))
         mods[name] = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(mods[name])
-    for verb in mods['crafty'].VERBS:
+    ran = []
+    with monkeypatch.context() as m:
+        m.setattr(mods['devtools'].subprocess, 'run', lambda args, **k: ran.append(args[-3:]) or type('R', (), {'returncode': 7})())
+        sys.argv = ['devtools.py', 'checkpoint', '-Agent', 'a1']
+        with pytest.raises(SystemExit) as done:   # forwarded, its exit code kept
+            mods['devtools']._cli()
+    assert done.value.code == 7 and ran == [['checkpoint', '-Agent', 'a1']]
+    for verb in set(mods['crafty'].VERBS) - {'checkpoint'}:
         sys.argv = ['devtools.py', verb]
         with pytest.raises(SystemExit) as stop:
             mods['devtools']._cli()

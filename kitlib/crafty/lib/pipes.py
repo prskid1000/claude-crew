@@ -3,7 +3,7 @@ No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked ta
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings] [-Agent <you>]
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled or a bad url (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L17-69 state · L72-149 pipes
+Sections: L17-69 state · L72-151 pipes
 """
 import json, os, os.path as osp, re, sys, time
 
@@ -75,8 +75,10 @@ def _git(*a):
 
 
 @cli.aliases(mrs=['Mr'])
-def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = False, run='', repo='', branch='', sha='', findings: bool = False, agent=''):
+def pipes(word: str = '', *, mrs: list = None, max_minutes: int = None, until_merged: bool = False, run='', repo='', branch='', sha='', findings: bool = False, agent=''):
     """Invoke-Pipes (max_minutes None = ci.waitMinutes, a -Branch wait deploy.pipelineWaitMinutes); agent: whose wake row its end writes (cli.run_verb)."""
+    if word not in ('', 'wait'):   # `pipes wait` reads like tracker / land / decide wait: the same verb
+        cli.stop(f"pipes: '{word}' is no pipes argument: -Mrs <repo!iid>,... (or MR urls)")
     mrs = [x for x in (mrs or []) if x]
     if branch:   # retro 1508: opsy waits on a deploy branch
         if not repo:
@@ -114,7 +116,7 @@ def pipes(*, mrs: list = None, max_minutes: int = None, until_merged: bool = Fal
             print(f"pipes: -Mrs {','.join(mrs)} (open MRs of {wb})", file=sys.stderr)
     lst = []
     for x in [y for m in mrs for y in re.split(r'\s*,\s*', str(m)) if y]:   # repo!iid -> its url (retro 2026-11-20)
-        m = re.match(r'^([\w./-]+)!(\d+)$', x)
+        m = re.match(r'^([\w./-]+)[!:](\d+)$', x)
         lst.append((host.invoke('mr.url', {'repo': host.host_project(m[1], raw=True), 'n': m[2]}) or x) if m else x)
     no_mr_ci, mr_ci = ([str(n).lower() for r in (config.value('repos', []) or []) if isinstance(r, dict) and (r.get('ci') or {}).get('mrPipelines') is on
                         for n in [r.get('name')] + list(r.get('aliases') or []) if n] for on in (False, True))

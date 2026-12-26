@@ -698,7 +698,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 print(f"[check] {len(scripts)} file(s) without test cases: running each with python (exit = the script's)")
             elif tl:   # filled per batch below, after the reactor flags
                 fill = ('{tests}', tl, ',' if '-Dtest={tests}' in cmd else ' --tests ' if '--tests {tests}' in cmd
-                        else ' --include ' if '--include {tests}' in cmd else '|' if re.search(r'(-run|-R) "\{tests\}"', cmd) else ' ')
+                        else ' --include ' if '--include {tests}' in cmd else '|' if re.search(r'(-run|-R|--filter) "\{tests\}"', cmd) else ' ')
             else:
                 cmd = cmd.replace('{tests}', '')
                 for a, b in ((r' --tests\s*(?=\s|$)', ''), (r' -Dtest=\s', ' '), (r' --include\s*(?=\s|$)', ''), (r' -run ""', ''), (r' --filter ""', '')):
