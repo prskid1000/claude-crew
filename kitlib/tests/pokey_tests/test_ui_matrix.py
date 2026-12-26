@@ -66,7 +66,7 @@ def test_matrix_names_a_failed_connect():
 
 
 @pytest.mark.real
-def test_checks_and_recording_on_a_real_page(tmp_path):
+def test_checks_and_recording_on_a_real_page(tmp_path, monkeypatch):
     """contrast reads any CSS colour, hit_test takes the shown one of two same texts, page_check starts each state with empty storage in
     one load, a recording lasts as long as its last screen stood."""
     import shutil
@@ -74,6 +74,7 @@ def test_checks_and_recording_on_a_real_page(tmp_path):
     from pokey.lib import browser as b, engine_playwright as ep
     if not b.CHROME or not shutil.which('ffmpeg'):
         pytest.skip('never here: no Chrome or no ffmpeg')
+    monkeypatch.setenv('CLAUDE_RUNTIME', str(tmp_path))   # the recording goes to a runtime: from the live clone tmp_path is inside the kit
     html = tmp_path / 'p.html'
     html.write_text("""<p id=a style="color:oklch(0.55 0 0);background:oklch(0.5 0 0)">text</p><p id=b style="color:rgb(0,0,0)">text</p>
 <b style="display:none">Save</b><button>Save</button>
