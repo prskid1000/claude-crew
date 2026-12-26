@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L22-70 lock · L73-164 repo · L167-224 python env · L227-325 e2e lanes · L328-517 e2e · L520-548 migrations ·
-  L551-807 steps
+  L551-812 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -793,6 +793,11 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             if s == 'test' and tl and re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) and not ct.tests_ran(d, bt0.timestamp()):   # its flags let a name that matches nothing pass
                 print(f'[check] exit 5: no test ran for -Tests {tests}: no such test class (not a pass)')
                 return 5
+            if s == 'test' and tl and re.search(r'\bdotnet\b.*\btest\b', cmd):
+                log = read_text(run_log) or ''
+                if 'No test matches the given testcase filter' in log and not re.search(r'Total:\s*[1-9]', log):   # a solution prints it per project: only when none ran
+                    print(f'[check] exit 5: no test ran for -Tests {tests}: no such test (not a pass)')
+                    return 5
             if s == 'build' and not unrun:
                 cs.save_check_build(d, cmd, bt0, ck)
             if slot and not unrun:

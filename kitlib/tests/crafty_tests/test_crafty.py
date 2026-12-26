@@ -460,6 +460,10 @@ def test_a_check_that_checked_nothing_is_no_pass(kit_env, tmp_path, monkeypatch)
     monkeypatch.setattr('crafty.lib.gate.gate', lambda **k: ran.append(str(k)) or 0)
     C.check(dir=d, step='test', tests='ATests,BTests', force=True)
     assert 'ATests|BTests' in ran[0]   # space-joined names match no .NET test, yet the run says ok
+    none = 'No test matches the given testcase filter `NopeA|NopeB`\n'
+    for out, rc in ((none, 5), (none + 'Passed!  - Failed: 0, Total:     1\n', 0)):   # per project: one that ran is enough
+        monkeypatch.setattr('crafty.lib.gate.gate', lambda out=out, **k: open(k['log'], 'w', encoding='utf-8').write(out) and 0)
+        assert C.check(dir=d, step='test', tests='NopeA,NopeB', force=True) == rc
     conf.write_text('{torn')
     with pytest.raises(LookupError, match='is no JSON object'):
         stack.get_stack(d)
