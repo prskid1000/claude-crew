@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-346 faults · L348-471 popups
+Sections: L16-348 faults · L350-473 popups
 Exit codes: 0 ok (faults next: open items too) · 1 shape: no JSON, a --get path missed or past the output cap · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -79,7 +79,9 @@ def fault_line(text):
     ls = [x.strip() for x in ANSI.sub('', str(text)).splitlines() if x.strip() and not FAULT_HEAD.match(x.strip())]
     if any(x.startswith('Traceback') for x in ls):
         return next((x for x in reversed(ls) if re.match(r'[\w.]+(Error|Exception|Exit)\b', x)), ls[-1])
-    return next((x for x in ls if FAULT_ERR.search(x) and not re.match(r'(File "|at |\+ |\||- )', x)), '')   # '- ' / '|': lesson and table lines a kit verb prints
+    if 'ERROR' in ls[:-1]:   # a CLI's boxed header: the message is the line under it
+        return ls[ls.index('ERROR') + 1]
+    return next((x for x in ls if FAULT_ERR.search(x) and not re.match(r'(File "|at |\+ |\||- |Exit codes:)', x)), '')   # '- ' / '|': lesson and table lines a kit verb prints
 
 FAULT_FRAME = re.compile(r'^\s*File "([^"\n]+)", line \d+(?:, in (\S+))?', re.M)
 def fault_kit(text):

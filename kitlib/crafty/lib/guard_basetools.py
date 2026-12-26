@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-478 base tools · L481-801 small reads · L804-1273 check"""
+Sections: L17-55 edits · L58-478 base tools · L481-817 small reads · L820-1289 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -11,7 +11,7 @@ from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
 from crafty.lib.guard_kill import KILL_HOW, kill_why
 from crafty.lib.guard_pyread import py_script_miss
 from crafty.lib.guard_scripts import _DOC_BODY, py_truncating_write
-from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _num, _ulen, _var_path, bash_words, ps_case_clash
+from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _leaf_name, _num, _ulen, _var_path, bash_words, ps_case_clash
 
 
 # ---- edits: Write / Edit / MultiEdit content of an agent's own script (case clash); only new problems count
@@ -801,6 +801,22 @@ def read_plan(raw, cwd):
         return None
 
 
+def _short_view(text, leaf, files, raw, cwd, hit):
+    """True: a cat / head / tail / sed -n beside a step read_plan does not know (a python run) still prints little, so it runs like it
+    does among the known forms (read denies 12-26: the whole call was resent): the call's such views together under git_cap_chars(),
+    no private file, and a file only read steps name (one the call writes first can grow past the size read now)."""
+    other = ' '.join(s for s in re.split(r'[;&|\n]+', raw.replace('2>/dev/null', '')) if not re.match(r'\s*(cat|head|tail|sed\s+-n|grep|wc|ls)\b[^>]*$', s))
+    if leaf not in ('cat', 'head', 'tail', 'sed') or any(_leaf_name(f) in other for f in files):
+        return False
+    try:
+        words = next(iter(_tokens(text)))[0][0]
+        size = _view_size(leaf, [w for w in words[1:] if not w[2]], cwd, set(), [0])
+    except (_Unplain, OSError, ValueError, IndexError, StopIteration):
+        return False
+    hit['shown'] = hit.get('shown', 0) + (size or 0)
+    return size is not None and hit['shown'] <= git_cap_chars()
+
+
 # ---- check: the rule itself
 def check_base_tools(a, verb=None):
     """Register-KitAdapter guard base-tools: a Bash / PowerShell command doing a base tool's job runs when it prints little, runs cut
@@ -1103,7 +1119,7 @@ def check_base_tools(a, verb=None):
             if rf and not (cap and not re.search(r'\b(echo|printf|cat)\b[^;|&]*\$\{?' + cap.group(1) + r'\b', raw)) and (re.match(r'^(cat|head|tail|less|more|nl|get-content|gc)$', lf) or (not bash and lf == 'type')
                                                                    or (lf == 'sed' and [x for x in av if re.match(r'^-[a-zA-Z]*n', x)] and not [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)])
                                                                    or (media and re.match(r'^(xxd|od|hexdump|base64|strings|pdftotext|pdfinfo|exiftool|identify)$', lf))):
-                if plan is not None:
+                if plan is not None or _short_view(p['text'], lf, rf, raw, cwd_b, hit):
                     continue
                 rm_ = sed_address(sed_s)   # a /regex/ address: find its line first
                 eg = (f"Read file_path {files[0]}{' pages 1-5' if re.search(r'[.]pdf$', files[0], re.I) else ''}" if media

@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-553 helpers · L556-795 check · L798-875 verbs · L878-990 handoffs"""
+Sections: L18-553 helpers · L556-798 check · L801-878 verbs · L881-993 handoffs"""
 import datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -756,6 +756,9 @@ def _msg(a, d, stale):
     sf = osp.join(d, f"{a['session']}.json")
     if not agent:   # sender: -Session, else env
         agent = (jsonio.read_json(sf) or {}).get('agent', '') if a['session'] and osp.exists(sf) else (os.environ.get('KIT_AGENT') or os.environ.get('CLAUDE_AGENT', ''))
+    if not to and text and agent not in ('', 'coordinator') and kind in ('question', 'blocked'):   # both reach the coordinator (crew "Messages"); 12-25: 2 agents left -To out
+        to = 'coordinator'
+        print(f'board msg: no -To: a {kind} goes to the coordinator')
     if not (agent and to and text):
         miss = ', '.join(n for n, v in (('the sender (-From; no -Session, KIT_AGENT or CLAUDE_AGENT)', agent), ('-To', to), ('-Text', text)) if not v)
         raise cli.Stop(f"board msg: missing {miss}; e.g. board msg -From coordinator -To {to or 'kitty-1'} -Text '<message>' (the main session sends as coordinator)\n"

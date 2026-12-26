@@ -469,7 +469,7 @@
   "usage.context.added.mo": "Role's usual visible output per session (flag past sliceFactor x); higher = fewer flags (tokens)",
   "usage.context.added.ot": "Role's usual other tool and web output per session (flag past sliceFactor x); higher = fewer flags (tokens)",
   "usage.context.added.ti": "Role's usual task input per session (flag past sliceFactor x); higher = fewer flags (tokens)",
-  "usage.context.bigResultTokens": "One tool result size counted oversized: bigger file reads refused, agents flagged; higher = bigger reads",
+  "usage.context.bigResultTokens": "One tool result size counted oversized: bigger file reads refused, web pages and row results cut, agents flagged; higher = bigger reads",
   "usage.context.compactDrop": "Context drop counted as compaction: call under this share of last size; higher = smaller drops count (ratio 0-1)",
   "usage.context.compactMinTokens": "Least context size before drop can count as compaction; higher = small sessions never count",
   "usage.context.imageTokens": "Tokens counted per transcript image when context use is measured; higher = images weigh more",
