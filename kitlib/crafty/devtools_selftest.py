@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-460 selftest · L463-1103 selftest helpers
+# Sections: L6-460 selftest · L463-1111 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -289,11 +289,11 @@ def selftest():
                rnd == 'MERGED' and any('https://d/testing-doc' in b for b in upn))
         g['_host'] = tb(lb.replace('pending', 'none')); rnone = merge_word(auto_merge('.', '7')); rt0, ups = g['read_tracking'], []
         g['read_tracking'] = lambda *a: {'tasks': {'T7': {'mrs': ['o/web!5', 'web!6']}}}
-        g['_host'] = lambda v, **a: (ups.append(a) or {}) if v == 'mr.update' else ({'state': 'opened', 'title': 't', 'description': 'x'} if a.get('repo') == 'o/web' else {})
+        g['_host'] = lambda v, **a: (ups.append(a) or {}) if v == 'mr.update' else ({'state': 'opened', 'title': 't', 'description': 'x\n- **Sibling MRs:** none'} if a.get('repo') == 'o/web' else {})
         cfg0 = g['CFG']; g['CFG'] = {}   # hermetic: a live repos[] entry 'web' would rewrite o/web!5
         with _c.redirect_stderr(io.StringIO()):
             rr = refresh_mr_docs('T7', 'github', states=(rst := []))
-        g['read_tracking'], g['CFG'] = rt0, cfg0; rfin = rr == ['o/web!5'] and rst == [('o/web!5', 'opened', True), ('web!6', 'unreadable', False)] and 'Testing doc (AI): https://d/testing-ai' in ups[0]['body'] and rnone == 'MERGED'
+        g['read_tracking'], g['CFG'] = rt0, cfg0; rfin = rr == ['o/web!5'] and rst == [('o/web!5', 'opened', True), ('web!6', 'unreadable', False)] and 'Testing doc (AI): https://d/testing-ai' in ups[0]['body'] and 'web!6' in ups[0]['body'] and rnone == 'MERGED'
         g['_nodoc'] = 'testing-ai'; calls.clear(); g['_host'] = tb(lb); rn = auto_merge('.', '7'); nm = not merged()
         wl, miss = with_doc_lines(lb, 'T7'); wm = with_doc_lines(lb.replace('- Testing doc: pending', '- Testing doc: https://d/T8-doc\n- Testing doc: pending'), 'T7')[0]; g.pop('_nodoc')
         g['_pub_read'] = lambda key: {'rounds': [{'body': g['_aib']}]} if key == 'T7:testing-ai' else {}
@@ -978,6 +978,14 @@ def _publish_selftest(expect, refused):
             [{'iid': 5, 'web_url': 'https://h/g/r/5'}] if v == 'mr.list' else {'web_url': 'https://h/g/r/5'}))
         u = mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main')
         expect('mr: an open MR from the branch gets its new commits, then is edited (mr.update), never a second one', u == 'https://h/g/r/5' and hc == ['mr.list', 'push', 'mr.update']); g['push_new'] = pn0
+        made, rt1, h1 = [], g['read_tracking'], g['_host']
+        g['read_tracking'] = lambda *a: {'tasks': {'T9': {'mrs': ['web!8', 'app!9']}}}
+        g['_host'] = lambda v, **a: [] if v == 'mr.list' else made.append(a.get('body', '')) or {'web_url': 'https://h/g/r/6'}
+        tob, g['task_of_branch'] = g['task_of_branch'], lambda b: 'T9'
+        pg0, g['prior_gate'] = g['prior_gate'], lambda *a: None
+        mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n- **Sibling MRs:** web!8 (merge order: producers first)\n', 'main')
+        g['read_tracking'], g['_host'], g['task_of_branch'], g['prior_gate'] = rt1, h1, tob, pg0
+        expect('mr: the Sibling MRs line gains the task\'s other tracked MRs', 'app!9' in made[0] and made[0].count('web!8') == 1)
         hc.clear(); uc = mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main', check=True)
         with contextlib.redirect_stderr(io.StringIO()):
             g['PROSE_OK'] = ''; (refused if os.path.exists(os.path.join(KIT_DIR, 'skills/crafty/references/templates.md')) else lambda *x: None)('mr --check: an over-limit body is refused before the push (a test kit without templates.md has no limits)', lambda: mr_create('.', 'fix(x): y', '## Summary\n' + 'word ' * 400 + '\n## Changes\n## How tested\n## Risks\n## Links\n', 'main', check=True), 'mr-body refused'); g['PROSE_OK'] = 'selftest'

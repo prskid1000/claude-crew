@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L53-92 config · L94-178 run · L181-386 tracker · L389-667 process · L670-735 git host · L738-863 scope · L866-1152 MR ·
-  L1155-1256 republish · L1259-1594 artefact verbs · L1597-1612 plugins · L1615-1766 CLI
+Sections: L53-92 config · L94-178 run · L181-386 tracker · L389-667 process · L670-735 git host · L738-863 scope · L866-1155 MR ·
+  L1158-1259 republish · L1262-1597 artefact verbs · L1600-1615 plugins · L1618-1769 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -934,10 +934,13 @@ def _ref_path(host, repo):
 
 
 def with_siblings(body, tid, own=''):
-    """A body's 'Sibling MRs: none' -> the task's other tracked MRs (own: this MR's ref, any repo path form)."""
+    """A body's 'Sibling MRs:' line gains the task's other tracked MRs (own: this MR's ref, any repo path form)."""
     key = lambda r: str(r).split('/')[-1].lower()
     refs = [m for m in ((read_tracking().get('tasks') or {}).get(untag(tid)) or {}).get('mrs') or [] if key(m) != key(own)] if tid else []
-    return re.sub(r'(?m)^(- \*\*Sibling \w+:\*\* )none(?=\r?$| )', lambda x: x[1] + ', '.join(link_refs(m) for m in refs), body) if refs else body
+    def fill(x):   # a filled line gains the MRs raised since
+        miss = [m for m in refs if not re.search(rf'(?<![\w.-]){re.escape(m)}(?!\d)', x[2])]
+        return x[1] + ', '.join(([] if x[2] == 'none' else [x[2]]) + [link_refs(m) for m in miss])
+    return re.sub(r'(?m)^(- \*\*Sibling \w+:\*\* )(.*?)(?=\r?$| \(merge order| · \*\*)', fill, body) if refs else body
 
 
 def refresh_mr_docs(tid, host=None, states=None):

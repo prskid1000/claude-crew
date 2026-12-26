@@ -76,3 +76,14 @@ def test_create_names_the_made_task_when_a_checklist_call_fails(kit_env, monkeyp
     with pytest.raises(RuntimeError, match=r'NEW1 WAS created.*HTTP 400.*tracker update NEW1 -Spec'):
         tv.publish_task_spec({'title': 't', 'proseOk': 'x'})
     assert jsonio.read_state(paths.task_file('NEW1'))['spec'] == {'title': 't'}
+    monkeypatch.setattr(tracker, 'DRY', True)
+    monkeypatch.setattr(tracker, 'new_task', lambda *a, **k: {'id': 'NEW2'})
+    with pytest.raises(RuntimeError, match='NEW2 WAS created'):
+        tv.publish_task_spec({'title': 't'})
+    assert not (jsonio.read_state(paths.task_file('NEW2')) or {}).get('spec')
+    monkeypatch.setattr(tracker, 'clear_memo', lambda i: None)
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'description': ''})
+    monkeypatch.setattr(tracker, 'set_name', lambda *a: None)
+    monkeypatch.setattr(tracker, 'set_description', lambda *a, **k: None)
+    with pytest.raises(RuntimeError, match='^HTTP 400'):   # an update's failure never says it was created
+        tv.publish_task_spec({'title': 't'}, task='OLD1')

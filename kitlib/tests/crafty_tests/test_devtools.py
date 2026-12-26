@@ -12,7 +12,7 @@ from helpers import _py, set_json
 @pytest.mark.real
 def test_devtools_selftest_passes(kit, tmp_path):   # devtools.py's own offline selftest (merge states and _final's lines too): a change to it picks this area
     r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'crafty', 'devtools.py'), 'selftest'], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), timeout=300)
-    assert r.returncode == 0 and '0 failure(s)' in r.stdout, [x[:300] for x in r.stdout.splitlines() if 'FAIL' in x] or r.stdout[-600:] + r.stderr[-300:]
+    assert r.returncode == 0 and '0 failure(s)' in r.stdout, [x[:600] for x in r.stdout.splitlines() if x.startswith('FAIL')] or r.stdout[-600:] + r.stderr[-300:]
 
 
 def _snippet(tmp_path, code):
@@ -162,10 +162,11 @@ draft = pc.r_title({'task': 'T1', 'title': 'Draft: fix: x (T1)'}) == [] and pc.r
 spec = (d.mr_spec_title({'title': 'feat: x [K-1]', 'draft': True}) == 'Draft: feat: x [K-1]' and d.mr_spec_title({'title': 'Draft: y', 'draft': True}) == 'Draft: y'
         and [d.customer_visible(s) for s in ({'type': 'feat'}, {'type': 'chore'}, {'type': 'fix', 'customerVisible': False}, {'type': 'test', 'customerVisible': 'yes'}, {'title': 'feat(x): y'})] == ['Yes', 'No', 'No', 'Yes', 'Yes']
         and d.render_mr_body({'type': 'fix', 'change': 'c', 'summary': 'Inner.\nCustomer-visible change: No', 'changes': [{'text': 'x'}]}).count('Customer-visible change:') == 1
-        and d.check_ok('52 passed') and d.check_ok('passed') and d.check_ok('PASS') and not d.check_ok('52 passed, 1 failed') and not d.check_ok('FAIL'))
+        and d.check_ok('52 passed') and d.check_ok('passed') and d.check_ok('PASS') and not d.check_ok('52 passed, 1 failed') and not d.check_ok('FAIL')
+        and not d.check_ok('passed 10, failed 2') and not d.check_ok('Passed: 48, Failed: 2') and d.check_ok('52 passed, 0 failed'))
 d.read_tracking = lambda: {'tasks': {'T9': {'mrs': ['a!1', 'b!2']}}}
 sib = d.with_siblings(d.render_mr_body({'type': 'fix', 'change': 'c', 'summary': 's'}), 'T9', 'g/a!1')
-spec = spec and 'b!2' in sib.split('Sibling')[1] and 'a!1' not in sib.split('Sibling')[1] and 'none' not in sib.split('Sibling')[1].split('\n')[0]
+spec = spec and 'b!2' in sib.split('Sibling')[1] and 'a!1' not in sib.split('Sibling')[1] and 'none' not in sib.split('Sibling')[1].split('\n')[0] and d.with_siblings(sib, 'T9', 'g/a!1') == sib
 open_mrs = [[{'web_url': 'https://h/g/r/5', 'iid': 5, 'target_branch': 'main'}]]
 d.remote, d._host, d.scope_of, d.scope_note, d.SCOPE_OK = (lambda w: ('gitlab', 'g/r')), (lambda v, **k: open_mrs[0]), (lambda *a: []), (lambda *a: None), 'dec-1'
 run0, d._run = d._run, (lambda cmd, **k: 'f/x')
