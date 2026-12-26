@@ -579,3 +579,39 @@ def test_finalize_bug_needs_an_ask_unless_top_level():
     for no_ask in ('', '-'):
         with pytest.raises(ValueError, match='ask'):
             tracker.add_ask_bug(no_ask, 'qa-x', 'n', '', [])
+
+
+def test_unjudged_text_is_refused_on_every_route(tmp_path, monkeypatch, capsys):
+    """A prose check that never ran (dead child, unread templates.md) refuses and says run it again; never a pass, a rewrite or a waiver."""
+    import kitbag
+    from _kit import os_
+    from crafty import devtools
+    from crafty.adapters import precheck
+    from crafty.lib import task_files, tracker_verb
+    from pokey.lib.finalize import finalize
+    said = [f'{os_.PROSE_UNRUN}: x']
+    with monkeypatch.context() as mp:
+        def dead(*a, **k):
+            raise devtools.subprocess.TimeoutExpired('python', 30)
+        mp.setattr(devtools.subprocess, 'run', dead)
+        mp.setattr(kitbag, 'writing_standards', lambda *a: ({}, []))
+        with pytest.raises(SystemExit, match='did not finish.*Writing standards.*run it again'):
+            devtools.prose_gate('mr-title', 'x' * 300)
+        mp.setattr(precheck, 'DT', devtools)
+        assert os_.PROSE_UNRUN in precheck._std()('mr-title', 'x')[0]
+    with monkeypatch.context() as mp:
+        mp.setattr(os_, 'prose_check', lambda *a, **k: said)
+        with pytest.raises(RuntimeError, match='did not finish: x: nothing was judged'):
+            task_files.assert_code('comment', 'unjudged text', target='tracker')
+        mp.setattr(tracker_verb.tracker, 'init', lambda *a: None)
+        mp.setattr(tracker_verb.tracker, 'tr_text', lambda t: t)
+        mp.setattr(tracker_verb.tracker, 'add_comment', lambda *a: pytest.fail('posted'))
+        assert tracker_verb._tracker(['comment', 'T1', 'some text', '-Kind', 'comment']) == 1
+        out = capsys.readouterr().out
+        assert 'run it again' in out and '-ProseOk' not in out
+    rd = _run(tmp_path)
+    (tmp_path / 'run.json').write_text(json.dumps({'title': 'r', 'items': [{'code': 'T1', 'subtasks': []}]}), encoding='utf-8')
+    for text in ('', '{broken'):
+        (tmp_path / 'T1' / 'results.json').write_text(text, encoding='utf-8')
+        with pytest.raises((RuntimeError, ValueError), match='is missing or not JSON'):
+            finalize(run_dir=rd, code='T1', check=True, fix_names=True)

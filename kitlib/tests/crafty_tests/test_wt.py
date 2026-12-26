@@ -99,6 +99,19 @@ def test_wt_commit_prose(module_kit, outer):
     pk += wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'chore: deploy marker', '-AllowEmpty').returncode
     assert p.returncode == 1 and re.search(r'(?s)line 1 is \d+ chars.*commit refused: \d+ prose', p.stderr) and subj == 'feat: from file' and pk == 0
     assert git(o, 'log', '-3', '--format=%s').stdout.splitlines()[2] == lm.strip()
+    tm = osp.join(module_kit, 'skills', 'crafty', 'references', 'templates.md')   # unread: no check judged the message
+    was = tm + '.was'
+    (o / 'unjudged.txt').write_text('u\n')
+    if osp.exists(tm):
+        os.replace(tm, was)
+    try:
+        p = wt(module_kit, outer, 'commit', '-Dir', o, '-Message', 'feat: short')
+    finally:
+        if osp.exists(was):
+            os.replace(was, tm)
+        git(o, 'reset', '-q')
+        os.remove(o / 'unjudged.txt')
+    assert p.returncode == 1 and 'nothing was judged, run it again' in p.stderr and '-ProseOk' not in p.stderr, p.stderr
 
 
 @pytest.mark.real

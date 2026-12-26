@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L53-92 config · L94-178 run · L181-386 tracker · L389-667 process · L670-735 git host · L738-863 scope · L866-1160 MR ·
-  L1163-1264 republish · L1267-1602 artefact verbs · L1605-1620 plugins · L1623-1774 CLI
+Sections: L53-92 config · L94-178 run · L181-392 tracker · L395-673 process · L676-741 git host · L744-869 scope · L872-1166 MR ·
+  L1169-1270 republish · L1273-1608 artefact verbs · L1611-1626 plugins · L1629-1780 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -241,10 +241,13 @@ def prose(kind, text, tool=None):
         try:
             from kitbag import writing_standards, prose_check
             kinds, banned = writing_standards(KIT_DIR)
+            if not kinds:
+                raise RuntimeError('templates.md "Writing standards" not read')
             found = prose_check(kind, text, kinds[kind], banned) if kind in kinds else []
         except Exception as e:
             print(f'[prose] {kind} UNCHECKED ({e}): run python -X utf8 {os.path.join(KIT_DIR, "kitlib", "bossy", "kitbag.py")} prose --kind {kind} <file>', file=sys.stderr)
-            return [f'prose check did not finish: {e}']
+            from _kit.os_ import PROSE_UNRUN
+            return [f'{PROSE_UNRUN}: {e}']
     for f in found:
         print(f'[prose] {kind}: {f} (templates.md "Writing standards": rewrite, nothing was cut)', file=sys.stderr)
     return found
@@ -367,6 +370,9 @@ def prose_gate(kind, text):
         kitlog('calls', 'code-override', {'kind': kind, 'why': CODE_OK})
     found = [f for f in found if not (CODE_OK and f.startswith('code ')) and not (PROSE_OK and not f.startswith('code '))]
     if found:
+        from _kit.os_ import prose_unrun
+        if why := prose_unrun(found):
+            raise SystemExit(f'[prose] {kind} refused: {why}. Nothing was written.')
         lim = prose_limits(kind)   # the rendered text, not the agent's file, is what failed
         print(f'[prose] {kind} as checked ({len(text.split())} words, {len(text)} chars):\n{text[:4000]}', file=sys.stderr)
         secs = re.split(r'(?m)^## +', text)[1:]   # per field next to the limits

@@ -1,6 +1,6 @@
 """Task text gaps, track lines, kit key ids, task order and linked files (moved from task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-240 order · L243-388 files"""
+Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-240 order · L243-391 files"""
 import contextlib, io, os, re
 import os.path as osp
 
@@ -265,6 +265,9 @@ def assert_code(kind, text, ref='', target='tracker'):
         return
     with contextlib.redirect_stderr(io.StringIO()):
         cf = prose_check(kind or 'comment', text=text, target=target, code_only=True)
+    from _kit.os_ import prose_unrun
+    if why := prose_unrun(cf):
+        raise RuntimeError(f'{target} text refused: {why}')
     if cf:
         raise RuntimeError(f"{target} text refused: {'; '.join(_s(x) for x in cf)} (an owner's explicit \"paste it in\": -CodeOk '<their words>', logged)")
     _CODE['passed'].add(ck)
