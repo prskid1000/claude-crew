@@ -360,28 +360,30 @@ def test_work_scripts_import_the_kitlib_layout(tmp_path):
     for root, hit in ((gone, True), (real, False)):
         assert ('imports bossy.lib' in (gs.py_script_miss(str(wk / 'u.py'), unpack, 'python u.py', d, [root, 'x']) or '')) == hit, root
     built = "import sys; sys.path[:0] = ['kitlib', 'kitlib/tests']\nimport os; os.chdir('kitlib/tests')\nimport test_helpers_workflow as t\n"
-    assert 'pytest' in gs.py_file_read(built, d, '')['deny']   # a kit test module, whatever the code does to the path
+    assert 'pytest' in gs.py_file_read(built, d, '')['deny']
     kp = f"import sys; sys.path.insert(0, '{real}/kitlib')\nfrom _kit.paths import kit_path\nprint(kit_path('%s'))"
     assert 'is no name' in gs.py_file_read(kp % ('no' + 'such'), d, '')['deny'] and gs.py_file_read(kp % 'signals', d, '') is None
     (wk / 'a.json').write_text('[{"n": 1, "unused": 1}, {"n": 2}]', encoding='utf-8')
     loop = f"import json\na=json.load(open('{(wk / 'a.json').as_posix()}'))\nfor x in sorted(a, key=lambda x: x['n']):\n    print(x['unused'])\n"
     assert "no key 'unused'" in gs.py_file_read(loop, d, '')['deny']
-    assert 'deny' not in (gs.py_file_read(loop + '    break\n', d, '') or {})   # an early exit: the order decides, no guess
+    assert 'deny' not in (gs.py_file_read(loop + '    break\n', d, '') or {})
     head = loop.split('for x')[0]
     for body in ("cur=None\nfor x in sorted(a, key=lambda x: x['n']):\n    if cur is not None:\n        print(cur['unused'])\n    cur = x\n",
-                 "import sys\nfor x in sorted(a, key=lambda x: x['n']):\n    print(x['unused'])\n    sys.exit(0)\n",
                  "for x in sorted(a, key=lambda x: -x['n']):\n    pass\nprint(x['unused'])\n"):
         assert 'deny' not in (gs.py_file_read(head + body, d, '') or {}), body
-    (wk / 'a.json').write_text('[{"n": 2}, {"n": 1, "unused": 1}]', encoding='utf-8')   # file order differs from sorted
-    for tail in ('sys.exit(0)', 'raise SystemExit(0)', 'stop()'):
-        body = f"import sys\ndef stop(): sys.exit(0)\nfor x in sorted(a, key=lambda x: x['n']):\n    print(x['unused'])\n    {tail}\n"
+    (wk / 'a.json').write_text('[{"n": 2}, {"n": 1, "unused": 1}]', encoding='utf-8')
+    for tail in ('sys.exit(0)', 'raise SystemExit(0)', 'stop()', 'end()'):
+        body = f"import sys\ndef stop(): sys.exit(0)\nend = lambda: sys.exit(0)\nfor x in sorted(a, key=lambda x: x['n']):\n    print(x['unused'])\n    {tail}\n"
         assert 'deny' not in (gs.py_file_read(head + body, d, '') or {}), tail
-    for code in ('print("kit_path(\'%s\')")', "kit_path = lambda n: n\nkit_path('%s')", "from _kit.paths import kit_path\nif 0:\n    kit_path('%s')",
-                 "from _kit import paths\nfrom _kit.paths import kit_path\npaths.MAP['runtime']['%s'] = 'x'\nkit_path('%s')", "def kit_path(n):\n    return n\nkit_path('%s')", "try:\n    kit_path('%s')\nexcept KeyError:\n    pass"):
+    boot = f"import sys\nsys.path.insert(0, '{real}/kitlib')\n"
+    for code in ('from _kit.paths import kit_path\nif 0:\n    kit_path(\'%s\')', "from _kit.paths import kit_path\nx = 0 and kit_path('%s')",
+                 "from _kit import paths\nfrom _kit.paths import kit_path\npaths.MAP['runtime']['%s'] = 'x'\nkit_path('%s')", "from other import kit_path\nkit_path('%s')"):
+        assert 'deny' not in (gs.py_file_read(boot + code.replace('%s', 'no' + 'such'), d, '') or {}), code
+    for code in ('print("kit_path(\'%s\')")', "kit_path = lambda n: n\nkit_path('%s')", "def kit_path(n):\n    return n\nkit_path('%s')", "try:\n    kit_path('%s')\nexcept KeyError:\n    pass"):
         assert 'is no name' not in str(gs.py_file_read(code.replace('%s', 'no' + 'such'), d, '')), code
     (wk / 'test_helpers_workflow.py').write_text('', encoding='utf-8')
     for own, at in (('import test_usage\n', d), ('k = "kitlib"\nx = \'\'\'\nimport test_helpers_workflow\n\'\'\'\n', d), ('import os\nos.chdir(".")\nk = "kitlib"\nimport test_helpers_workflow\n', str(wk))):
-        assert 'pytest' not in str(gs.py_file_read(own, at, '')), own   # not the kit's, inside a string, the caller's own file
+        assert 'pytest' not in str(gs.py_file_read(own, at, '')), own
     for again in ("W = 'here'", "W: str = 'here'"):
         assert 'imports bossy.lib' not in str(gs.py_script_miss(str(wk / 'u.py'), unpack.replace('sys.path', again + '\nsys.path'), 'python u.py', d, [gone, 'x'])), again
 
