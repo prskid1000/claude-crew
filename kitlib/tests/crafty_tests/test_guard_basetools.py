@@ -118,7 +118,7 @@ def test_shell_read_hint_names_the_read_file(tmp_path, monkeypatch):   # guard l
     vr = [gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or '' for c in (
         'W=D:/w; cat $W/a.py', 'W=D:/w; cd $W; cat a.py', 'for F in a b; do cat "$F"; done', 'git log --oneline origin/main..$S', "git log --format='%h..%s' -- a/../b",
         "python - <<'E'\ns=open(p).read().replace('a','b')\n" + 'x=1\n' * 9 + "open(p,'w').write(s)\nE")]
-    assert 'Read file_path "D:/w/a.py"' in vr[0] and '"D:/w/a.py"' in vr[1] and 'file_path "$F"' in vr[2] and not vr[3] and 'a count or a range' in vr[4]   # $VAR set in the call: its value
+    assert 'Read file_path "D:/w/a.py"' in vr[0] and '"D:/w/a.py"' in vr[1] and 'file_path "a"' in vr[2] and '(one call each: a, b)' in vr[2] and not vr[3] and 'a count or a range' in vr[4]   # $VAR set in the call: its value
     assert 'use Edit' in vr[5]   # a scripted read-replace-write: the Edit tool
     ed = "s = open(p).read()\n" + 'x = 1\n' * 7 + "open(p, 'w').write(s.replace('a', 'b'))"   # 9 lines: an edit keeps its cap, other code runs to 20
     il = lambda c: gs.check_base_tools({'raw': c, 'rw': '', 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix()}}) or ''
@@ -260,7 +260,10 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
               'cat a.py && cd e; cat .env', 'cd d || cd e; cat x.py', 'ls gone || W=a.py; cat $W', 'cat $f; f=a.py', 'x=a.py && ls && y=a.py; cat $y', 'PATH=d && cat a.py',
               'cat a.py || cat e/.env', 'cat big.txt || ls', 'cd e; W=.env; cat $W', 'cat a.py | sed -n 1w.o', "cat a.py | sed -n '1e id'", 'cat a.py | sed s/a/b/', 'cat a.py | sed -n 1p e/.env',
               'cat a.py | tr a b < e/.env', 'git log --out=o; cat a.py', 'git diff --no-index a.py e/.env; cat a.py', 'git log --ext-diff; cat a.py', 'cat "e/.e\\"nv"x', 'W=a.py; cat "\\$W"',
-              'cat a.py$?', 'cat big.txt; echo $?', 'date -s 1; cat a.py', 'cat a.py "$(rm b.py)"', 'echo "a$(rm b.py)"; cat a.py', 'echo "a`rm b.py`"; cat a.py', 'echo "\\\\$(rm b.py)"; cat a.py'):
+              'cat a.py$?', 'cat big.txt; echo $?', 'date -s 1; cat a.py', 'cat a.py "$(rm b.py)"', 'echo "a$(rm b.py)"; cat a.py',
+              'echo "; W=d;"; Z="a"b; grep -rn x $W', 'for f in W=d; do $f; done; grep -rn x $W', 'for f in W; do $f=d; done; cat $W/x.py', 'ls gone && for f in d; do echo; W=$f; done; cat $W/x.py',
+              'ls gone && for f in a; do echo; W=d; done; cat $W/x.py', 'ls gone && for c in cd; do echo; $c d; done; cat x.py', 'for f in a b; do echo "x; done; echo \'"; done; rm a.py; cat a.py; echo \\\'',
+              'cat a.py; cd 2>/dev/null; cat a.py', 'echo "a`rm b.py`"; cat a.py', 'echo "\\\\$(rm b.py)"; cat a.py'):
         assert gb.read_plan(c, tmp_path.as_posix()) is None, c
     eg = run('for f in big.txt a.py; do cat $f; done')   # a kept deny names a call ready to send
     assert 'big.txt' in eg and '(one call each: big.txt, a.py)' in eg and '$f' not in eg, eg

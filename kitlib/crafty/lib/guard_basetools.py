@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-478 base tools · L481-868 small reads · L871-1343 check"""
+Sections: L17-55 edits · L58-478 base tools · L481-869 small reads · L872-1344 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -504,9 +504,9 @@ def _need(ok):
 
 def _tokens(raw):
     """[[stage, ...], start, end, next operator] per statement; a stage: [(value, quoted, redirect)]."""
-    names = {}
+    names, quoted = {}, [x.span() for x in _SPANS.finditer(raw)]
     for m in _VAR.finditer(raw):   # NAME=<literal>, once each; its uses are read as the value
-        _need(m.group(1) not in names)   # one value a name; read_plan refuses one a failed step could skip
+        _need(m.group(1) not in names and not any(a < m.start(1) < b for a, b in quoted))   # one value a name, never one set inside quotes
         names[m.group(1)] = m.group(3), m.end()
     text, back, i = [], [], 0   # text: raw with the variables' values; back: each char's offset in raw
     for m in re.finditer(r'\$(\w+)|\$\{(\w+)\}', raw):
@@ -561,7 +561,8 @@ def _unroll(raw):
         if any(a < m.start() < b for a, b in quoted):
             return m.group(0)   # quoted text is no loop
         names.add(var)
-        _need(re.search(r'(^|[;\n]|&&)[ \t]*$', raw[:m.start()]) and not _VAR.search(body))
+        _need(re.search(r'(^|[;\n]|&&)[ \t]*$', raw[:m.start()]) and not re.search(r'''['"\\]''', _SPANS.sub('', body)))   # an open quote: the loop ends elsewhere
+        _need(not re.search(r'(?:^|[;\n&|])[ \t]*[^\s;&|]*[$=]', body))   # no assignment, no command word from a variable
         out = []
         for word in m.group(2).split():
             use = re.compile(rf'\$(?:{var}(?!\w)|\{{{var}\}})')
@@ -801,7 +802,7 @@ def read_plan(raw, cwd):
             bound = any([_filter(st) for st in stages[1:]])
             plain = [w for w in args if not w[2]]
             if head == 'cd':
-                _need(len(stages) == 1 and len(args) == 1 and runs and not re.search(r'[*?]|^-', args[0][0]))
+                _need(len(stages) == 1 and len(args) == 1 and not args[0][2] and runs and not re.search(r'[*?]|^-', args[0][0]))
                 to = drive_path(args[0][0])
                 cwd = os.path.abspath(to if is_rooted(to) else os.path.join(cwd, to))
                 _need(os.path.isdir(cwd))
