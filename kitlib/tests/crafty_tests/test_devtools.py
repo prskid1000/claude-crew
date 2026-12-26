@@ -163,10 +163,14 @@ spec = (d.mr_spec_title({'title': 'feat: x [K-1]', 'draft': True}) == 'Draft: fe
         and [d.customer_visible(s) for s in ({'type': 'feat'}, {'type': 'chore'}, {'type': 'fix', 'customerVisible': False}, {'type': 'test', 'customerVisible': 'yes'}, {'title': 'feat(x): y'})] == ['Yes', 'No', 'No', 'Yes', 'Yes']
         and d.render_mr_body({'type': 'fix', 'change': 'c', 'summary': 'Inner.\nCustomer-visible change: No', 'changes': [{'text': 'x'}]}).count('Customer-visible change:') == 1
         and d.check_ok('52 passed') and d.check_ok('passed') and d.check_ok('PASS') and not d.check_ok('52 passed, 1 failed') and not d.check_ok('FAIL')
-        and not d.check_ok('passed 10, failed 2') and not d.check_ok('Passed: 48, Failed: 2') and d.check_ok('52 passed, 0 failed'))
+        and not d.check_ok('passed 10, failed 2') and not d.check_ok('Passed: 48, Failed: 2') and d.check_ok('52 passed, 0 failed')
+        and not d.check_ok('10 passed 2 failed 0 skipped') and not d.check_ok('passed with errors') and d.check_ok('52 passed, no failures'))
 d.read_tracking = lambda: {'tasks': {'T9': {'mrs': ['a!1', 'b!2']}}}
 sib = d.with_siblings(d.render_mr_body({'type': 'fix', 'change': 'c', 'summary': 's'}), 'T9', 'g/a!1')
 spec = spec and 'b!2' in sib.split('Sibling')[1] and 'a!1' not in sib.split('Sibling')[1] and 'none' not in sib.split('Sibling')[1].split('\n')[0] and d.with_siblings(sib, 'T9', 'g/a!1') == sib
+for said in ('g/b!2', 'https://h/g/b/-/merge_requests/2'):   # one MR, another form: not listed twice
+    line = f'- **Sibling MRs:** {said}\n'
+    spec = spec and d.with_siblings(line, 'T9', 'g/a!1') == line
 open_mrs = [[{'web_url': 'https://h/g/r/5', 'iid': 5, 'target_branch': 'main'}]]
 d.remote, d._host, d.scope_of, d.scope_note, d.SCOPE_OK = (lambda w: ('gitlab', 'g/r')), (lambda v, **k: open_mrs[0]), (lambda *a: []), (lambda *a: None), 'dec-1'
 run0, d._run = d._run, (lambda cmd, **k: 'f/x')

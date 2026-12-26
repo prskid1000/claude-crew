@@ -1,7 +1,7 @@
 # devtools_render.py: devtools.py's renderers (MR title and body, commit, reports, wave briefs, test cases) and its spec docs.
 # Usage: devtools.py runs it in its own namespace (_part('render')): devtools' names are its names; never imported or run alone.
 # Its verbs stay in devtools.py: cases, render, spec. Exit codes: none (devtools.py's).
-# Sections: L6-593 render · L596-1129 spec
+# Sections: L6-592 render · L595-1128 spec
 
 # ---- render: agent-written artefacts from small specs (one renderer per kind; agents never write the Markdown)
 # lists merged by key on update; any other key replaces
@@ -328,10 +328,9 @@ def render_commit(s):
 
 
 def check_ok(result):
-    """A checksRun result that passed: PASS, OK, 0, empty, or 'passed' / '52 passed' with no failures ('52 passed, 1 failed' is not)."""
+    """A checksRun result that passed: PASS, PASSED, OK, 0, empty, or a runner count '52 passed' with no failures ('52 passed, 1 failed' is not)."""
     r = str(result or '').strip()
-    bad = re.sub(r'(?i)\b0\s+(?:fail\w*|errors?)\b|\b(?:fail\w*|errors?)\s*[:=]?\s*0\b', '', r)
-    return r.upper() in ('PASS', 'OK', '0', '') or bool(re.match(r'(?i)^(\d+\s+)?pass(ed)?\b', r) and not re.search(r'(?i)\b(fail\w*|errors?)\b', bad))
+    return r.upper() in ('PASS', 'PASSED', 'OK', '0', '') or bool(re.match(r'(?i)^\d+\s+passed\b', r) and not re.search(r'(?i)\b[1-9]\d*\s+(failed|errors?)\b', r))
 
 
 def mr_body_data(s):
