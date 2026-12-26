@@ -795,7 +795,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 return 5
             if s == 'test' and tl and re.search(r'\bdotnet\b.*\btest\b', cmd):
                 log = read_text(run_log) or ''
-                if 'No test matches the given testcase filter' in log and not re.search(r'Total:\s*[1-9]', log):   # a solution prints it per project: only when none ran
+                if 'No test matches the given testcase filter' in log and not re.search(r'Total(?: tests)?:\s*[1-9]', log):   # a solution prints it per project: only when none ran
                     print(f'[check] exit 5: no test ran for -Tests {tests}: no such test (not a pass)')
                     return 5
             if s == 'build' and not unrun:
