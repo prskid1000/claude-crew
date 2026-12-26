@@ -75,7 +75,7 @@ another file. Forms: json, dir (default `*.json`), jsonl (last line), text; v0 =
 | `live-sessions` | `bossy.py health` | `dir v1: session holderPid` | `board.rowHours` |
 | `launches` | `bossy.py launch`, workflows (`args-*`) | `dir=self-*.json v1: script run args` | 3 d |
 | `agents` | `crafty.py checkpoint` | `dir=*/resume*.json v1: agent run steps` | 7 d |
-| `decisions` | `bossy.py decide` | `dir v2: id status question + kind run agent item options blocking contracts at task mrs answer by answeredAt recommend commit parentId gate source usedAt usedBy usedFor usedRow rows supersedes scopeId rationale ask branches units noSpecChange statusBefore withdrawnAt withdrawnBy withdrawnWhy` | 14 d |
+| `decisions` | `bossy.py decide` | `dir v2: id status question + kind run agent item options blocking contracts at task mrs answer by answeredAt recommend commit parentId gate source usedAt usedBy usedFor usedRow rows supersedes scopeId rationale ask branches units noSpecChange statusBefore withdrawnAt withdrawnBy withdrawnWhy list` | 14 d |
 | `qa-runs` | `testy.js`, `pokey.py finalize` | `dir=*/index.json v1: run items` | 14 d |
 | `qa-runs:run` | `pokey.py prepare`, `retest` | `dir=*/run.json v0: title runDir items + name label started kitDir tracker target mandate left lanes tester envLines localEnv envFixCycles webParallel apiParallel verify learn context contextFiles alsoTargets outOfScope runSettings devices skipClose driveParent instance` | 14 d |
 | `qa-runs:results` | testy.js CHECKS_SCHEMA, `pokey.py results patch` | `dir=*/*/results.json v0: code checks + findings setup_changes data_created assumptions skipped handoff deviations` | 14 d |

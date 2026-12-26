@@ -8,6 +8,38 @@ import pytest
 from helpers import _py, entry, git, save_git_repo, set_json
 
 
+def test_a_subject_in_commit_format_passes_the_commit_rule(monkeypatch):
+    """Owner 2026-12-26: precheck COMMITS takes the commitFormat subject `wt commit -Spec` renders; any other shape is still refused."""
+    from _kit import config
+    from crafty.adapters import precheck
+    from crafty.lib.process_gates import format_subject
+    fmt = ['{scope}: {change}']
+    monkeypatch.setattr(config, 'setting', lambda k, d=None: fmt[0] if k == 'commitFormat' else d)
+    rows = [(str(n), m, [precheck.CONV]) for n, m in enumerate(('mcp: add the ticket lookup', 'add the ticket lookup', 'two words: add it'))]
+    assert [f for _, _, f in precheck.repo_style(rows, '')] == [[], [precheck.CONV], [precheck.CONV]]
+    fmt[0] = ''
+    assert not format_subject('mcp: add the ticket lookup')
+
+
+def test_finish_scans_what_the_open_mr_adds(monkeypatch, tmp_path):
+    """An MR into a feature branch: SECRET / ID-COMMENT read from that branch, never the whole feature diff from main."""
+    import types
+    from crafty.adapters import precheck
+    seen = []
+    local = lambda t: (True, '')
+    local.last = {'dir': str(tmp_path), 'head': ''}
+    monkeypatch.setattr(precheck, 'DT', types.SimpleNamespace(local_pass=local, target_of=lambda w: 'main', scope_of=lambda *a: [], SCOPE='', OVERRIDE='',
+                                                              step=lambda *a: 'off', CFG={}))
+    monkeypatch.setattr(precheck, 'git', lambda *a: 'fix/y\n')
+    monkeypatch.setattr(precheck, 'merged_base', lambda *a: '')
+    monkeypatch.setattr(precheck, 'diff_facts', lambda w, base, head, **k: seen.append(base) or {})
+    row = lambda state, br: ('svc!1', 't', 'b', str(tmp_path), 'origin/feature/x', 'sha', br, None, state, '')
+    for rows in ([row('opened', 'fix/y')], [row('opened', 'fix/other')], [row('merged', 'fix/y')]):
+        monkeypatch.setattr(precheck, 'mr_targets', lambda *a: rows)
+        precheck.finish_lint_gap('t1')
+    assert seen == ['origin/feature/x', 'origin/main', 'origin/main']
+
+
 @pytest.mark.real
 def test_precheck_without_an_area_says_so_and_walks_no_agent_folder(module_kit, tmp_path):   # 2026-12-24: 22 min at full CPU on one MR, reading every agent's folder for a wave brief
     repo, wt = tmp_path / 'ar-repo', tmp_path / 'ar-wt'

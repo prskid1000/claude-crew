@@ -3,10 +3,11 @@ scope word (item_keys) counts for its task id, branch and MR; list -Ask drops me
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
 import json
+import os.path as osp
 
 import pytest
 
-from _kit import cli
+from _kit import cli, jsonio
 from bossy.lib import decide, launch, outcomes
 
 
@@ -44,6 +45,29 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys, tmp_path):
     rows[-1]['question'] = 'q ' * 400
     assert decide.decide('list') == 0 and f'\n5\n{decide.ROW_MAX + 80}\n' in (out := capsys.readouterr().out) and '1 row(s) cut' in out   # a long question: cut
     assert decide.decide('show', id_='dec-p') == 0 and '1100\n' in capsys.readouterr().out   # show: whole
+
+
+def test_the_owners_question_box_yes_is_a_scope_word_for_what_its_question_names(kit_env, capsys):
+    """Owner 2026-12-26: a plain yes given through AskUserQuestion counts as the scope word, only for the branch or task and the files named."""
+    q = 'May fix/sec-9 also edit web/app/Login.ts?'
+    rec = {'source': 'askuser', 'by': 'owner', 'gate': 'other', 'question': q, 'answer': 'Yes'}
+    ok = lambda branch='fix/sec-9', files=('web/app/Login.ts',), **kw: decide.askuser_scope({**rec, **kw}, branch, list(files))
+    opts = [{'key': 'A', 'label': 'Yes (Recommended)'}, {'key': 'B', 'label': 'No'}]
+    assert ok() and ok(options=opts, answer='A') and ok(question='Edit Login.ts on fix/sec-9?')
+    refused = [{'source': 'chat'}, {'source': 'coordinator'}, {'by': 'sam'}, {'kind': 'envfix'}, {'options': opts, 'answer': 'B'}, {'answer': 'no'},
+               {'answer': 'yes, but only the tests'}, {'answer': 'Yes, and anything else it needs'}]
+    refused += [{'gate': g} for g in ('deploy', 'merge', 'premerge', 'rollback', 'secret', 'close', 'data', 'proof')]
+    assert not [kw for kw in refused if ok(**kw)]
+    assert not ok(branch='fix/sec-90') and not ok(branch='fix/sec') and not ok(branch='') and not ok(files=())   # another branch; no change named
+    assert not ok(files=('web/app/Login.ts', 'web/app/Token.ts')) and not ok(files=('api/Login.ts',))   # wider than the question
+    assert not ok(question='Edit Login.ts on fix/sec-9?', files=('web/app/Login.ts', 'api/Login.ts'))   # two files of one name
+    d = decide.paths.kit_path('decisions', create=True)
+    jsonio.write_state(osp.join(d, 'dec-q.json'), {'id': 'dec-q', 'status': 'pending', 'kind': 'decision', 'gate': 'other', 'item': 'E3', 'question': q, 'options': opts})
+    check = lambda **kw: decide.decide('check', id_='dec-q', gate='scope', **{'branch': 'fix/sec-9', 'files': 'web/app/Login.ts', **kw})
+    assert check() == 1   # not answered yet
+    assert decide.decide('answer', id_='dec-q', answer='A', source='askuser', no_publish=True) == 0 and check() == 0
+    assert check(files='web/app/Login.ts,web/app/Token.ts') == 1 and check(files='') == 1
+    capsys.readouterr()
 
 
 def test_answer_on_an_env_fix_record_is_refused(kit_env, monkeypatch, capsys):

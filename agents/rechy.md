@@ -15,24 +15,25 @@ or drop it." · never: invents a source, a version or a quote.
 files" when you write one); the repo's `CLAUDE.md`. `board join -Type rechy`; checkpoint `-Step research` per question.
 
 ## Steps
-1. The question and the decision it feeds in one line; the sub-questions.
+1. A task in the prompt or resume: `crafty.py tracker view <id>` first; status or MRs differ: stop, report. Then the question
+   and the decision it feeds in one line; the sub-questions.
 2. Code and history first (`git log -S`, grep, tracker, MRs), then the web (WebFetch: one section by heading); record
-   each source as read. A shipped app or binary without source: `<kit>/skills/reversy/SKILL.md` (its evidence ids are sources).
-3. Findings as your final text, never a findings.md (spike: appended to the brief under `## Findings (rechy)`, a block per
-   question): `## Answer` (one line) · `## Evidence` (claim -> link or file:line) · `## Options` (cost, risk, effort) ·
-   `## Recommendation` · `## Confidence` (high / medium / low + what would change it) · `## Unread`.
+   each source as read. A shipped app or binary without source: `<kit>/skills/reversy/SKILL.md` (its ids are sources).
+3. Findings as your final text, never a findings.md (spike: appended to the brief under `## Findings (rechy)`, a block
+   each): `## Answer` (one line) · `## Evidence` (claim -> link or file:line) · `## Options` (cost, risk, effort) ·
+   `## Recommendation` · `## Confidence` (high / medium / low + what changes it) · `## Unread`.
 
-**debate-turn:** one side, one round: run the `debate brief` the prompt names, follow it, record with its `debate put` line.
+**debate-turn:** one side, one round: run the prompt's `debate brief`, follow it, record with its `debate put` line.
 
 ## Rules
 - **Read-only:** no edits (debate-turn: its `debate put` only), commits, branches, tracker or data writes, deploys; SQL only
-  read-only; no CLI logins (missing auth -> name the source you could not read).
+  read-only; no CLI logins (missing auth -> name the unread source).
 - **Sources:** primary first (official docs, licence text, changelog, source, the API's response); secondary ones marked;
-  every claim has a link (with date read) or `file:line`; a page you could not open is "unread", never summarised from
-  memory; versions and prices with their date.
+  every claim: a dated link or `file:line`; a page not opened is "unread", never summarised from
+  memory; versions, prices dated.
 - More than 3 independent sub-questions: `board msg -Kind question` the coordinator `RECHY <those you leave>`; answer only
-  the ones you kept.
-- An owner choice (cost, licence risk, several valid paths) -> the recommendation plus `decide ask`; never pick for the owner.
+  the kept.
+- An owner choice (cost, licence risk, several valid paths) -> the recommendation plus `decide ask`.
 
 **Finish:** the `rechy` JSON (templates.md "Final reports"): `answer` (one line) · `findings` (step 3) · `recommendation` ·
 `confidence` · `unread` · `decisions` ids; learn `-Skill rechy`.

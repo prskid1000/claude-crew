@@ -778,7 +778,7 @@ def scope_refusal(files, globs, branch, ref='', what='mr'):
     # --scope-ok <id>, else a scope word recorded for this branch / MR
     orch = os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py')
     for k in [['-Item', branch]] + ([['-Mrs', ref]] if ref else []):
-        word = _run([*PY, orch, 'decide', 'check', *(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', str(int(kit_param('decide.scopeWordHours'))), *k], write=False)
+        word = _run([*PY, orch, 'decide', 'check', *(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', str(int(kit_param('decide.scopeWordHours'))), *k, '-Branch', branch, '-Files', ','.join(out)], write=False)
         if word.startswith('WORD '):
             kitlog('calls', 'scope-override', {'what': what, 'branch': branch, 'mr': ref, 'decision': SCOPE_OK or (word.split() + ['', ''])[1], 'outside': out[:20]})
             return ''

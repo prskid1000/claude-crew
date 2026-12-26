@@ -436,7 +436,7 @@ def _commit(o):
 def _commit_checked(o):
     from _kit.config import setting, split_list
     from _kit.os_ import prose_check
-    from crafty.lib.process_gates import commit_marker, commit_style, commitlint_why, set_commit_env
+    from crafty.lib.process_gates import commit_marker, commit_style, commitlint_why, format_subject, set_commit_env
     from crafty.lib.scope import scope_outside
     from crafty.lib.stack_presets import test_runners
     d = resolve_wt(o.dir)
@@ -519,7 +519,7 @@ def _commit_checked(o):
         fs = (P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{at}...HEAD')) if at else []) + P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'))
         out = scope_outside(list(dict.fromkeys(fs)), area)
         if out:   # -ScopeOk <id>: that word, keyed by the branch or an item id (dec-52)
-            w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', str(int(params.num('decide.scopeWordHours'))), timeout=120)   # param-ok: hang bound
+            w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else ['-Item', br]), '-Gate', 'scope', '-MaxHours', str(int(params.num('decide.scopeWordHours'))), '-Branch', br, '-Files', ','.join(out), timeout=120)   # param-ok: hang bound
             if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
                 why.append(f"{len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception: bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>")
     if not is_merge and not wip and not src and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"
@@ -529,8 +529,8 @@ def _commit_checked(o):
             why.append(' · '.join(im))
         elif r.code:
             print(f"WARNING: impact check failed: {' · '.join(im)}", file=sys.stderr)
-    co = main or d   # a repo's own commitStyle replaces the kit-wide conv rule: no conv warning
-    pf = prose_check('merge-commit' if is_merge else 'commit', msg, drop='missing: conv' if str(host.repo_conf(P.checkout_name(co), 'commitStyle', '') or '') else '')
+    co = main or d   # a repo's own commitStyle, or a product subject in commitFormat, replaces the kit-wide conv rule: no conv warning
+    pf = prose_check('merge-commit' if is_merge else 'commit', msg, drop='missing: conv' if str(host.repo_conf(P.checkout_name(co), 'commitStyle', '') or '') or (not is_kit and format_subject(msg.split('\n', 1)[0].rstrip())) else '')
     pf = [x for x in pf or [] if 'missing: conv' not in str(x)]
     if pf and not o.prose_ok and not wip and not src:   # a pick keeps the source's message
         why.append(f"{len(pf)} prose finding(s) above: rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes")

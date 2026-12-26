@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-132 helpers · L135-223 ask · L226-304 list · L307-402 answer · L405-432 wait · L435-637 record · L640-801 check ·
-  L804-859 verb"""
+Sections: L22-159 helpers · L162-250 ask · L253-331 list · L334-431 answer · L434-461 wait · L464-666 record · L669-834 check ·
+  L837-892 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -118,6 +118,33 @@ def item_keys(xs, tasks=None):
     named = {str(t).lower() for t in tasks if str(t).lower() in keys}
     keys |= {next(iter(o)) for mr, o in owners.items() if mr in keys and len(o) == 1}
     return keys | {str(mr).lower() for t, tr in tasks.items() if str(t).lower() in named for mr in ((tr or {}).get('mrs') or [])}
+
+
+SCOPE_ASK_GATES = ('', 'other', 'plan')   # never a deploy, merge, secret, rollback, close or data word
+PLAIN_YES = r'(?i)\W*(?:yes|yep|yeah|ok|okay|approved?)(?:,? (?:edit|allow|include|widen|approve|add|change) (?:it|them|that))?(?: ?\(recommended\))?\W*'
+
+
+def askuser_scope(rec, branch, files):
+    """The owner's plain yes in the question box is the scope word for the branch or task and the files its question names, nothing wider
+    (owner 2026-12-26)."""
+    if not (branch and files and rec.get('source') == 'askuser' and str(rec.get('by') or '').lower() == 'owner'
+            and str(rec.get('gate') or '') in SCOPE_ASK_GATES and rec.get('kind') != 'envfix'):
+        return False
+    ans = str(rec.get('answer') or '').strip()
+    pick = next((o for o in rec.get('options') or [] if isinstance(o, dict) and str(o.get('key') or '').lower() == ans.rstrip('.):').lower()), None)
+    if not re.fullmatch(PLAIN_YES, str(pick.get('label') or '') if pick else ans):
+        return False
+    q = str(rec.get('question') or '').replace('\\', '/').lower()
+    if not any(len(k) >= 4 and re.search(rf'(?<![a-z0-9/]){re.escape(k)}(?![a-z0-9]|[-/][a-z0-9])', q) for k in item_keys([branch])):
+        return False
+    named = {t.rstrip('.') for t in re.findall(r'[\w.@/\[\]$+-]+', q)}
+    want = [f.replace('\\', '/').lower() for f in files]
+    leaf = [f.rsplit('/', 1)[-1] for f in want]
+    for f, base in zip(want, leaf):
+        hits = [t for t in named if t.rsplit('/', 1)[-1] == base]   # every mention of that name is this file; two files of one name: full paths
+        if not hits or not all(f == t or f.endswith('/' + t) for t in hits) or (leaf.count(base) > 1 and f not in hits):
+            return False
+    return True
 
 
 def _rec_keys(rec):
@@ -340,6 +367,8 @@ def _answer(d, a, crew):
         print(f"REFUSED decide answer: {i} is an ENV-FIX (no options); -By <fixer> -Answer 'done: <what>'")
         return 1
     o.update(status='answered', answer=ans, by=by, answeredAt=paths.kit_stamp())
+    if a['source'] in ('askuser', 'chat') and a['agent'] in ('', 'coordinator'):
+        o['source'] = a['source']
     if a['rationale']:
         o['rationale'] = a['rationale']
     if a['sup_ids']:
@@ -648,7 +677,7 @@ def _check(d, a, crew):
         a = {**a, 'id': src['scopeId']}   # an owner's answer under another gate (dec-today-2): the scope record its decide answer linked is the word
     i, mrs_in, commit, agent = a['id'], a['mrs'], a['commit'], a['agent']
     if not (i or (a['gate'] and (a['item'] or mrs_in))):
-        print('usage: decide check (-Id <id> [-Item <env|task|mr>,..] [-Gate <g>,..] | -Gate <gate> (-Item <env|task> | -Mrs <refs>)) [-Commit] [-MaxHours 12] [-Use -Agent <id>]   (with -Id a non-gate -Gate such as ask is ignored)')
+        print('usage: decide check (-Id <id> [-Item <env|task|mr>,..] [-Gate <g>,..] | -Gate <gate> (-Item <env|task> | -Mrs <refs>)) [-Commit] [-MaxHours 12] [-Use -Agent <id>] [-Branch <b> -Files <outside files>: an owner question-box yes naming them is a scope word]   (with -Id a non-gate -Gate such as ask is ignored)')
         return 2
     want_mrs = [util.mr_ref(m) for m in config.split_list(mrs_in)]
     items, gates = config.split_list([a['item']]), [g.lower() for g in config.split_list([a['gate']])]
@@ -673,7 +702,11 @@ def _check(d, a, crew):
             alias['want'] = item_keys(items + want_mrs)
         return bool(alias['want'] & _rec_keys(rec))
 
+    files = config.split_list([a.get('files')]) if a.get('files') else []
+
     def ok(rec):
+        if gates == ['scope'] and rec.get('gate') != 'scope' and askuser_scope(rec, a.get('branch'), files):
+            return not i or str(rec.get('id') or '').lower() == i.lower()
         rl = rec_list(rec) or {}
         rec_refs = list(rl.get('refs') or [])
         list_ok = len([x for x in items if util.has(x, rl.get('list') or [])]) + len([x for x in item_refs if util.has(x, rec_refs)]) > 0
@@ -808,7 +841,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: float = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat', 'coordinator'] = '', max_hours: int = 12, use=False, supersedes: list = None,
-           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level='', repo='', list_=''):
+           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level='', repo='', list_='', branch='', files=''):
     """Execute a `bossy decide` action (ask, list, answer, wait, watch, record, check, publish, rules)."""
     cli.machine_level(level, 'log')
     d = paths.kit_path('decisions', create=True)
@@ -820,7 +853,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
     a = dict(run=run, agent=agent, item=item, question=question, options=list(options or []), recommend=recommend, contracts=contracts,
              id=alias(id_, d) if id_ else '', answer=answer, by=by, max_minutes=max_minutes, pending=pending, json=json_, fyi=fyi, ask=ask, max=max_,
              kind=kind, task=task, mrs=list(mrs or []), commit=commit, parent_id=parent_id, rationale=rationale, gate=gate, source=source,
-             max_hours=max_hours, use=use, sup_ids=sup_ids, link=link, no_publish=no_publish, context=context, diagnostic=diagnostic, rule=rule, repo=repo, list=list_)
+             max_hours=max_hours, use=use, sup_ids=sup_ids, link=link, no_publish=no_publish, context=context, diagnostic=diagnostic, rule=rule, repo=repo, list=list_, branch=branch, files=files)
     crew = _crew_rx()   # a gate word is a person's: an agent or the coordinator as -By is none
     if action == 'ask':
         return _ask(d, a)

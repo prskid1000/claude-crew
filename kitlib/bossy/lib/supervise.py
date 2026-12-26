@@ -866,7 +866,7 @@ def sec_decisions(sw):
         mins, q = f"{int((sw.now - epoch(b[0].get('at'))) / 60)} min", ' / '.join(str(x.get('question')) for x in b)
         more = f'; {len(blk) - 4} more next' if len(blk) > 4 else ''
         sw.flag('ACT', f"DECISION {', '.join(str(x.get('id')) for x in b)} (blocking, oldest {mins}{more}): {q}",
-                'ONE AskUserQuestion call from bossy.py decide list -Ask -Json (no tool or a missing id: its text); then decide answer -Id <id> per pick'
+                'ONE AskUserQuestion call from bossy.py decide list -Ask -Json (no tool or a missing id: its text); then decide answer -Id <id> -Source askuser per pick'
                 + ''.join(f"; {x['id']} is the crash ask: bossy.py start -Ask {x['id']}" for x in b if x.get('units')),
                 kind='DECISION', who=', '.join(str(x.get('agent')) for x in b), age=mins, problem=q)
     if fyi:

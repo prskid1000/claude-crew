@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L17-42 steps · L45-131 merge order · L134-319 gate · L322-484 process docs · L487-501 waits · L504-558 api budget ·
-  L561-925 deploy words
+Sections: L17-42 steps · L45-131 merge order · L134-327 gate · L330-492 process docs · L495-509 waits · L512-566 api budget ·
+  L569-933 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -162,6 +162,14 @@ def commit_style(repo, message):
         return '' if re.search(cs, sj) else f"subject '{sj}' misses repos[].commitStyle '{cs}' (-ProseOk does not pass it)"
     except re.error:
         return f"repos[].commitStyle '{cs}' is no valid regex: fix kit.local.json"
+
+
+def format_subject(subject):
+    """subject in commitFormat, the shape `wt commit -Spec` renders for a product repo (owner 2026-12-26: it passes the checker)."""
+    from _kit.config import setting
+    parts = re.split(r'\{(\w+)\}', str(setting('commitFormat') or ''))
+    rx = ''.join(re.escape(x) if not i % 2 else r'\S(?:.*\S)?' if x == 'change' else r'\S+' for i, x in enumerate(parts))
+    return len(parts) > 1 and bool(re.fullmatch(rx, subject))
 
 
 def commitlint_why(d, message):
@@ -629,7 +637,7 @@ def watch_decisions(d, max_minutes):
                 continue
             who = f"({x.get('run')}/{x.get('agent')}, item {x.get('item')}): {x.get('question')}"
             out.append(f"ACT ENV-FIX {x.get('id')} {who} -> fix it, then decide answer -Id {x.get('id')} -By coordinator -Answer 'done: <what>'" if x.get('kind') == 'envfix'
-                       else f"ACT DECISION {x.get('id')} {who} -> ONE AskUserQuestion from decide list -Ask -Json, then decide answer per pick")
+                       else f"ACT DECISION {x.get('id')} {who} -> ONE AskUserQuestion from decide list -Ask -Json, then decide answer -Source askuser per pick")
         return out
     wait_change(scan, [d], min(max_minutes, 29) * 60, 5)
     return out

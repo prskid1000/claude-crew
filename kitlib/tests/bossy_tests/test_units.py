@@ -89,6 +89,8 @@ def test_the_records_the_kit_writes_have_the_shape_state_md_lists(desk, capsys, 
     assert join(capsys, unit=units.prompt('kitty-s.kit').split()[2].rstrip('.'))[0] == 0 and bad() == []   # gone on with: each field a takeover writes
     work._save({'unit': 'odd.kit', 'claims': {}, 'plase': {}})
     jsonio.write_state(work.unit_file('cut.kit'), {'unit': 'cut.kit'})
+    jsonio.write_state(osp.join(paths.kit_path('decisions', create=True), 'dec-l.json'), {'id': 'dec-l', 'status': 'answered', 'question': 'q', 'list': 'list-1a'})
+    assert not [x for x in kitbag.state_lint() if x[1] == 'decisions']   # `decide record -List` writes `list`
     assert sorted(x[:16] for x in bad()) == ['drift: key(s) pl', 'missing claims']
 
 

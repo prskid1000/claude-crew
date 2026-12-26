@@ -58,10 +58,13 @@ def test_wt_commit_message_file(module_kit, outer, tmp_path):
     pr.mkdir()
     local_cfg(module_kit, {'commitFormat': '{scope}: {change}'})
     try:
+        said = []
         for d in (pr, kt):
             git(d, 'init', '-q', '-b', 'main')
             (d / 's.txt').write_text('s\n')
-            wt(module_kit, outer, 'commit', '-Dir', d, '-Spec', sp)
+            r = wt(module_kit, outer, 'commit', '-Dir', d, '-Spec', sp)
+            said.append(r.stdout + r.stderr)
+        assert 'missing: conv' not in said[0]   # the checker takes the subject the kit itself rendered
     finally:
         local_cfg(module_kit, None)
     assert [git(d, 'log', '-1', '--format=%s').stdout.strip() for d in (pr, kt)] == ['wt: keep the type', 'fix(wt): keep the type']

@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L39-343 rules · L346-536 diff checks · L539-798 context · L801-875 verb · L878-1078 selftest · L1081-1215 areas"""
+Sections: L39-345 rules · L348-538 diff checks · L541-802 context · L805-879 verb · L882-1082 selftest · L1085-1219 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.fmt import AWS_ID
@@ -155,9 +155,11 @@ CONV = 'required fact missing: conv'
 
 
 def repo_style(commits, style):
-    """repos[].commitStyle (the repo's own commitlint rule) replaces the kit-wide subject rule (commitStyle) for that repo."""
+    """repos[].commitStyle (the repo's own commitlint rule) replaces the kit-wide subject rule (commitStyle) for that repo;
+    without one, a subject in commitFormat passes it."""
     if not style:
-        return commits
+        from crafty.lib.process_gates import format_subject
+        return [(s, m, [x for x in f if x != CONV] if CONV in f and format_subject(m.split('\n', 1)[0].rstrip()) else f) for s, m, f in commits]
     try:
         ok = re.compile(DT.py_rx(style) if DT else style, re.I).search   # parity: wt commit's match ignores case
     except re.error:
@@ -739,7 +741,9 @@ def finish_lint_gap(tid):
         rows = mr_targets(tid, [], '', None)
     except (SystemExit, Exception):   # tracker / host unreadable: the whole diff, as before
         rows = []
-    full, mb = f'origin/{DT.target_of(wt) or "main"}', merged_base(wt, head, rows)
+    br = git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
+    mr_base = next((r[4] for r in rows if r[3] == wt and r[6] == br and r[8] == 'opened'), '')   # its open MR's target: the lines the MR adds, no other
+    full, mb = mr_base or f'origin/{DT.target_of(wt) or "main"}', merged_base(wt, head, rows)
     c = diff_facts(wt, mb or full, head)
     globs = DT.scope_of(wt, DT.SCOPE)
     if globs:   # an area subtask: its own files only, not the feature diff's other files
