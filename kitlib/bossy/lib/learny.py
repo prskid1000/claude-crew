@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-579 learny · L582-760 the issue ledger · L763-1054 the run record
+Sections: L21-582 learny · L585-763 the issue ledger · L766-1057 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -177,6 +177,9 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
 @cli.aliases(prep_run=['Run'])
 def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach=False, judged='', part='', dir_='', agent='', session='', items='', file='', worker=False):
     """Run `bossy.py learny prep | done | part | ship` (old verb: tidy), print its lines, and return the exit code."""
+    if action in ('done', 'part', 'ship') and not paths.same(live := paths.main_clone(), paths.KIT_DIR):   # a worktree's own record, ledger and to-dos are empty (g-cc8d1ba2)
+        print(f'REFUSED learny {action}: this is a kit worktree\'s bossy.py; same flags on the live one: python -X utf8 "{osp.join(live, "kitlib", "bossy", "bossy.py")}" learny {action}')
+        return 1
     if dry_run and action in ('part', 'ship'):
         cli.no_preview(f'learny {action}', 'prep, done')
     if action == 'done':
@@ -764,8 +767,8 @@ def orphan_qa_items(hours=48):
 SLICE = 30   # s a waiting verb keeps free under guard.fgTimeoutMaxSec
 
 
-def state_file(run):   # the live clone's: a kit worktree's own bossy.py found none and printed usage (g-cc8d1ba2)
-    return osp.join(paths.kit_path('retros', create=True, kit=paths.main_clone()), f'{run}-state.json')
+def state_file(run):
+    return osp.join(paths.kit_path('retros', create=True), f'{run}-state.json')
 
 
 def part_write(run, part='', key='', result=None, **fields):

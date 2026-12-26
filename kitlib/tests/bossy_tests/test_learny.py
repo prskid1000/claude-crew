@@ -296,7 +296,7 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
 
 
 @pytest.mark.real
-def test_a_kit_worktree_reads_the_live_clones_run_record(tmp_path, monkeypatch):
+def test_a_kit_worktree_is_sent_to_the_live_clones_learny(tmp_path, monkeypatch, capsys):
     import subprocess
     from _kit import paths
     from bossy.lib import learny
@@ -304,6 +304,8 @@ def test_a_kit_worktree_reads_the_live_clones_run_record(tmp_path, monkeypatch):
     run('init', '-q', '-b', 'main', 'main')
     run('-C', 'main', '-c', 'user.email=a@b.c', '-c', 'user.name=a', 'commit', '-q', '--allow-empty', '-m', 'base')
     run('-C', 'main', 'worktree', 'add', '-q', str(tmp_path / 'wt'), '-b', 'kit/x')
-    monkeypatch.delenv('CLAUDE_RUNTIME', raising=False)
     monkeypatch.setattr(paths, 'KIT_DIR', str(tmp_path / 'wt'))
-    assert learny.state_file('r').startswith(str(tmp_path / 'main'))
+    for verb in ('done', 'part', 'ship'):
+        assert learny.run_learny(verb, prep_run='r') == 1
+        out = capsys.readouterr().out
+        assert f'REFUSED learny {verb}' in out and osp.join('main', 'kitlib', 'bossy', 'bossy.py') in out, out

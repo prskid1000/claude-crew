@@ -14,7 +14,7 @@ GATES = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'data', '
 # who checks a recorded word, printed by record: one owner yes was recorded 3 times under secret / deploy (dec-set-website-4..6)
 CONSUMERS = {'deploy': " (opsy step 1; env config: the deployed-env guard, KIT_DECISION=<id> on a command naming the item; record env config as its own word, its question naming the change)",
              'secret': " (opsy: a secret store move only; env vars or env options are gate deploy, the guard refuses this word)",
-             'scope': " (wt commit -ScopeOk <id>, devtools.py mr --scope-ok <id>: the item's task id, branch or MR; a decide answer gives a word only to the ask `May <branch> edit <full path>, ..?` answered with a plain yes)",
+             'scope': " (wt commit -ScopeOk <id>, devtools.py mr --scope-ok <id>: file it on the branch or its task id, a word on an MR alone counts only at devtools.py merge; a decide answer gives a word only to the ask `May <branch> edit <full path>, ..?` answered with a plain yes)",
              'other': " (a behaviour answer with -Task, always counted; an ask worded waive / scope / merge / start / close is not:spec write with a change line naming this id, or decide nospec -Id <id> -Rationale <why>; PROOF and revy read it)",
              'proof': " (devtools.py finish / precheck PROOF; buildy local-test waiver: the area's task, branch, MR or run)"}
 
