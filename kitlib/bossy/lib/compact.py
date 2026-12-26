@@ -7,8 +7,8 @@ Usage: python -X utf8 <kit>/kitlib/bossy/lib/compact.py before | after < hook in
        compact find -Text "<word>" [-Max 8] | -At <n>: your own transcript, newest first, secrets masked; compact check [-Since 24h]: each compaction: did
        before and after run, sizes, ids missing, what the next CALLS calls did; compact sections [-Fix]: the generated Compact instructions.
 Exit codes: hooks 0 always (a fault goes to the kit fault log, never stops a compaction); find, check, sections: 0 ok · 1 none found, stale · 2 usage.
-Sections: L21-91 state and conditions · L94-264 transcript · L267-363 put back · L366-494 ids · L497-653 hooks · L656-703 record ·
-  L706-900 verb"""
+Sections: L21-91 state and conditions · L94-266 transcript · L269-365 put back · L368-495 ids · L498-654 hooks · L657-704 record ·
+  L707-901 verb"""
 import contextlib, glob, hashlib, json, mmap, os, re, sys, textwrap, time
 import os.path as osp
 from typing import Literal
@@ -242,7 +242,9 @@ def inbox(row, seen):
         return []
     for m in rows:
         t = str(m.get('text') or '')
-        if m.get('read') and t and str(m.get('at') or '') >= str(row.get('joined') or '') and not any(h.startswith(flat(t)) and len(h) - len(flat(t)) < 80 for h in have):   # the hook adds ` (ref ..)`
+        kind = f"[{m['kind']}]: " if m.get('kind') and m['kind'] != 'note' else ''
+        said = {flat(t), flat(f"{kind}{t}{' (ref ' + str(m['ref']) + ')' if m.get('ref') else ''}")}   # as the hook writes it (ctx_hook.inbox_lines)
+        if m.get('read') and t and str(m.get('at') or '') >= str(row.get('joined') or '') and not said & have:
             out.append(dict(n=None, at=str(m['at']), who=board_name(m.get('from')), text=t))
     return out
 
@@ -400,22 +402,20 @@ def _plain(d):
 
 
 def shown_ids(gone, src):
-    """The facts that still stand in their source once it is masked: an id is printed without the name that tells a secret."""
+    """The facts no source hides once it is masked: an id is printed without the name that tells a secret, so one place that names it is enough."""
     from _kit import log
-    masked, out = {}, []
-    for k, x in gone:
-        if (k, x) in src:
-            v = src[k, x]
-            if id(v) not in masked:
-                masked[id(v)] = _flat(log.redact(v))
-            if x not in _hits(k, masked[id(v)]):
-                continue
-        out.append((k, x))
-    return out
+    seen = {}
+
+    def hides(k, x, v):
+        if id(v) not in seen:
+            seen[id(v)] = _flat(v), _flat(log.redact(v))
+        raw, masked = seen[id(v)]
+        return raw != masked and _hits(k, masked).count(x) < _hits(k, raw).count(x)
+    return [(k, x) for k, x in gone if not any(hides(k, x, v) for v in src.get((k, x), []))]
 
 
 def facts(calls, ms, src=None):
-    """{kind: {fact: offset of its newest use}}; src: gets {(kind, fact): the text or tool input it was found in} for shown_ids()."""
+    """{kind: {fact: offset of its newest use}}; src: gets {(kind, fact): [the texts and tool inputs it was found in]} for shown_ids()."""
     from _kit import log
     f, src = {k: {} for k in ORDER}, {} if src is None else src
 
@@ -423,7 +423,8 @@ def facts(calls, ms, src=None):
         t = _flat(v)
         for k in RX:
             for x in _hits(k, t):
-                f[k][x], src[k, x] = n, v
+                f[k][x] = n
+                src.setdefault((k, x), []).append(v)
     for m in ms:
         take(m['text'], m['n'] or 0)
     for q in calls:

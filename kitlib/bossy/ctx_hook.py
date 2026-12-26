@@ -231,7 +231,7 @@ def inbox_lines(row, board):
             return time.strftime('%H:%M', time.localtime(_ms(at) / 1000))
 
         def said(m):   # a line of a message that looks like one of this hook's own is quoted: nobody writes in another's name
-            return re.sub(r'(?m)^(?=[^\S\n]*(?:MESSAGE for |KIT STOP|CONTEXT-CHECK|NOTES |NOT IN YOUR SUMMARY))', '> ', f"{m.get('text')}{' (ref ' + str(m['ref']) + ')' if m.get('ref') else ''}")
+            return re.sub(r'(?m)^(?=[^\S\n]*(?:MESSAGE for |KIT STOP|CONTEXT-CHECK|NOTES |NOT IN YOUR SUMMARY|REPLACED: ))', '> ', f"{m.get('text')}{' (ref ' + str(m['ref']) + ')' if m.get('ref') else ''}")
         return [f"MESSAGE for {row.get('agent')} (follow it; a rule holds for your whole run): {hm(m.get('at'))} from {m.get('from')}"
                 f"{' [' + str(m['kind']) + ']' if m.get('kind') and m.get('kind') != 'note' else ''}: {said(m)}"
                 for m in fresh if m.get('kind') != 'pause']

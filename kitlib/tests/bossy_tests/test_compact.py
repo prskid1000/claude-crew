@@ -165,6 +165,10 @@ def test_secrets_are_masked_in_every_text(agent, capsys):
     rows = C.read_lines(tf)
     ids = C.ids_of(rows, *C.stretch(rows), 'nothing', {})[0]
     assert bare not in ids and 'dec-blue-one' in ids
+    for cmds in ((f'run --password {bare}', f'echo {bare}'), (f'run --password {bare}; echo {bare}',)):   # named once: hidden wherever it stands bare
+        src = {}
+        f = C.facts([dict(n=i, tool='Bash', inp={'command': c + ' 86abcdq12z'}, out='', err=False) for i, c in enumerate(cmds)], [], src)
+        assert C.shown_ids(C.missing(f, ''), src) == [('Tasks', '86abcdq12z')]
     assert C.find('delta', tf=tf) == 0 and C.find(at=at, tf=tf) == 0
     said = capsys.readouterr().out
     assert 'delta' in said and bare not in said
@@ -222,8 +226,9 @@ def test_no_message_is_dropped_for_another(agent, monkeypatch):
     assert [m['text'] for m in C.once([dict(who='land-train', text=f'LANDED {i}') for i in (1, 2)])] == ['LANDED 2']
     os.makedirs(osp.join(paths.kit_path('board'), 'inbox'), exist_ok=True)
     with open(osp.join(paths.kit_path('board'), 'inbox', 'kitty-9.jsonl'), 'w', encoding='utf-8') as h:
-        h.write('\n'.join(json.dumps({'at': T.format(5), 'from': 'devy-3', 'read': True, 'text': t}) for t in ('stop', 'use the blue one')) + '\n')
-    assert [m['text'] for m in C.inbox({'agent': 'kitty-9'}, [dict(text='do not stop now'), dict(text='use the blue one (ref x)')])] == ['stop']
+        h.write('\n'.join(json.dumps({'at': T.format(5), 'from': 'devy-3', 'read': True, **m}) for m in (dict(text='Stop.'), dict(text='use the blue one', ref='x'), dict(text='which one?', kind='question'))) + '\n')
+    pushed = [dict(text='do not stop now'), dict(text='Stop. Land only when CI is green'), dict(text='use the blue one (ref x)'), dict(text='[question]: which one?')]
+    assert [m['text'] for m in C.inbox({'agent': 'kitty-9'}, pushed)] == ['Stop.']
 
 
 def test_an_odd_row_or_a_new_shape_is_named_not_silent(agent, tmp_path, monkeypatch):
