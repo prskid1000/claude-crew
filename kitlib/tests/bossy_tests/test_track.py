@@ -97,6 +97,10 @@ def test_a_closed_task_with_a_closed_mr_never_flags(failed_task):
     jsonio.update_tracking(lambda x: x['tasks']['F1'].update(reopenedAt='2026-01-01T00:00:00Z', discover=True, discoveredAt=track._stamp()))
     ask = lambda: track.run_track('run', task='F1', detail=True)
     assert not [x for x in ask() if 'ATTENTION' in x] and not sets
+    mrs['w!2'] = 'opened pipeline failed'   # an MR still open there: worth a look
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(mrs=['w!1', 'w!2']))
+    assert [x for x in ask() if x.startswith('ATTENTION F1:')]
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(mrs=['w!1']))
     st['F1'] = 'review'
     assert [x for x in ask() if x.startswith('ATTENTION F1:') and 'closed' in x]
 

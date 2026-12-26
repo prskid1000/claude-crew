@@ -293,7 +293,8 @@ def test_only_a_later_living_seat_takes_a_place_from_a_silent_one(desk, capsys):
     old, new = _seat_at(capsys, 'kitty-1', branch='kit/x'), _seat_at(capsys, 'kitty-2')
     ask = lambda: crash_gate.ask_first(path='D:/w/a', branch='kit/x')
     at = lambda h: (util.now() - datetime.timedelta(hours=h)).isoformat()
-    silent_row = dict(joined=at(2), beat=at(2), resumedAt=None, holderPid=None)
+    silent_row = dict(joined=at(2), beat=at(2), resumedAt=None, holderPid=None, transcript=None)
+    tx = os.path.join(desk.wt, 'a.py')   # written now: after the living one joined
     _row(old, **silent_row)
     _row(new, status='left')   # a clean leave at the worktree does not hide the silent one on the branch
     assert ask()
@@ -301,7 +302,7 @@ def test_only_a_later_living_seat_takes_a_place_from_a_silent_one(desk, capsys):
     _row(new, **live)
     assert not ask()
     assert crash_gate.ask_first(branch='kit/x')   # a branch alone may be another repo's
-    for silent in ({'joined': at(0)}, {'joined': None}, {'joined': 'x'}, {'beat': at(0)}, {'resumedAt': at(0)}):   # came, beat or resumed after it; unknown
+    for silent in ({'joined': at(0)}, {'joined': None}, {'joined': 'x'}, {'beat': at(0)}, {'resumedAt': at(0)}, {'transcript': tx}):   # came, beat, resumed or wrote after it; unknown
         _row(old, **silent)
         assert ask(), silent
         _row(old, **silent_row)
@@ -341,8 +342,8 @@ def test_a_cut_at_a_shared_place_waits_beside_a_living_seat(desk, capsys, said):
     if said:
         answer(said)
     new = _seat_at(capsys, 'kitty-2')
-    _row(new, **_proof())
-    assert crash_gate.ask_first(path='D:/w/a', branch='kit/x')
+    _row(new, holderPid=desk.me['pid'], holderStart=util.now().isoformat())
+    assert util.holder_alive(work.row(new)) is True and crash_gate.ask_first(path='D:/w/a', branch='kit/x')
 
 
 def test_a_held_flag_shows_the_reason_and_a_bad_gate_says_no(desk):

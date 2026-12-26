@@ -2,8 +2,8 @@
 tells someone to start, resume or relaunch work. Reads the asks crash.py keeps, changes none but by its refresh.
 Usage: from bossy.lib import crash_gate: ask_first, gate_flags (every start line); held, unanswered, unseen, whose, launched (start.py).
 Exit codes: library.
-Sections: L15-174 whose · L177-190 hold · L193-286 gate"""
-import json, re, types
+Sections: L15-176 whose · L179-192 hold · L195-288 gate"""
+import datetime, json, re, types
 import os.path as osp
 
 from _kit import jsonio, log, stops, work
@@ -71,10 +71,12 @@ class _Now:
         hit = [w for w in self.all if run in w['runs'] and crash._low(w['agent']) == crash._low(last.get('name'))]
         marked = any(row.get(k) for k in ('crashed', 'handoffBrief', 'paused', 'stopped'))
         clean = row.get('status') == 'left' and not (row.get('leftBy') or row.get('takenOverBy'))   # by itself: no audit, no takeover closed it
+        tx = str(row.get('transcript') or '')
+        wrote = datetime.datetime.fromtimestamp(osp.getmtime(tx), datetime.timezone.utc) if osp.isfile(tx) else crash.clock.MIN   # a sign of life its beat may lag far behind
         state = 'ended' if marked or clean else 'unseen'   # else its agent may still be at it, or was cut a moment ago
         return {'hit': hit, 'say': hit or [{'agent': last.get('name') or '', 'run': run, 'state': state, 'unit': rec['unit']}], 'state': state, 'left': clean and not marked and not hit,
                 'alive': bool(row.get('holderStart')) and row.get('status') != 'left' and util.holder_alive(row) is True, 'joined': crash._ts(row.get('joined')),   # no start: a reused pid
-                'life': crash._ts(row.get('joined'), row.get('resumedAt'), row.get('beat')) if util.parse_at(row.get('joined')) else None, 'place': rec.get('place') or {}, 'session': last.get('agent')}
+                'life': max(crash._ts(row.get('joined'), row.get('resumedAt'), row.get('beat')), wrote) if util.parse_at(row.get('joined')) else None,'place': rec.get('place') or {}, 'session': last.get('agent')}
 
     def at_place(self, path, branch):
         """Whose worktree or branch this is, None when nothing says so. Of several open units there: a member the ask holds, then a seat neither left nor marked
