@@ -230,6 +230,8 @@ def ticks(kit_env, monkeypatch, capsys):   # a fake clock: todo {second: [(sende
     wake.wake(max_minutes=0)
     capsys.readouterr()
     t = SimpleNamespace(clock=[1000.0], rings=[], todo={}, at=lambda: round(t.clock[0] - 1000))
+    monkeypatch.delenv('CLAUDE_CODE_SESSION_ID', raising=False)   # its real transcript is years after the fake clock
+    monkeypatch.setattr(wake, '_host', dict)   # the fake clock is no process start time
     monkeypatch.setattr(wake.time, 'time', lambda: t.clock[0])
     monkeypatch.setattr(wake, 'print', lambda s, **k: t.rings.append((t.at(), s.splitlines())), raising=False)
 
@@ -243,9 +245,18 @@ def ticks(kit_env, monkeypatch, capsys):   # a fake clock: todo {second: [(sende
             t.clock[0] += 5
     monkeypatch.setattr(os_, 'wait_change', wait_change)
 
-    def run(until):
+    def post():
+        for s in [s for s in t.todo if s <= t.at()]:
+            for frm, to, kind, text in t.todo.pop(s):
+                now, t.clock[0] = t.clock[0], 1000.0 + s
+                wk.post(to, 'decide-ask', None, text) if kind == 'ask' else srp.send_board_msg(frm, to, text, kind)
+                t.clock[0] = now
+
+    def run(until, gap=0):   # gap: seconds from a ring to the next wait's start
         while t.at() < until:
             wake.wake(max_minutes=(until - t.at()) / 60)
+            t.clock[0] += gap
+            post()
         got, t.rings = [(s, [ln.split(': ')[1] if ': ' in ln else ln for ln in lines if not ln.startswith('WAKE none')]) for s, lines in t.rings], []
         return [x for x in got if x[1]]
     t.run = run
@@ -262,6 +273,10 @@ def test_a_burst_rings_once_and_red_at_once(ticks):   # supervise.wakeQuietSec 4
         t0 = ticks.at()
         ticks.todo[t0] = [m(f'dec-{kind} (devy-1): x' if kind == 'ask' else 'x', kind)]
         assert ticks.run(t0 + 100) == [(t0 + 45, ['x'])], kind
+    for gap, rings in ((5, 50), (30, 50), (60, 60), (120, 120)):   # written while no wait ran: 45 s after it was written, or at the restart
+        t0 = ticks.at()
+        ticks.todo.update({t0: [m('r', 'red')], t0 + 5: [m('q')]})
+        assert ticks.run(t0 + 200, gap) == [(t0, ['r']), (t0 + rings, ['q'])], gap
     ticks.todo[ticks.at()] = [m('late')]   # the wait ends in a burst: printed, not lost
     assert ticks.run(ticks.at() + 5)[0][1] == ['late'] and ticks.run(ticks.at() + 60) == []
 
@@ -328,16 +343,23 @@ def test_the_wait_ends_when_the_session_is_still(ticks, monkeypatch, tmp_path): 
     monkeypatch.setattr(adapters, 'invoke', lambda *a: {'dir': str(tmp_path)})
     monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'S1')
     assert os.path.samefile(wake._transcript(), tx)
+    monkeypatch.setattr(adapters, 'invoke', lambda *a: {'dir': str(tmp_path / 'p1')})   # started in another folder
+    (tmp_path / 'p2').mkdir()
+    tx = tx.rename(tmp_path / 'p2' / 'S1.jsonl')
+    assert os.path.samefile(wake._transcript(), tx)
 
 
 @pytest.mark.real
-def test_one_wait_per_reader(kit_env, capsys):   # the second names the first and ends; a dead holder keeps nothing
+def test_one_wait_per_reader(kit_env, capsys, monkeypatch):   # the second names the first and ends; a dead holder keeps nothing
     import subprocess, sys
     from _kit import locks, paths
     from bossy.lib import sessions, wake
     assert wake.health_lines_wake() is None   # nobody waited here yet
     wake.wake(max_minutes=0)
     assert 'start it in the background' in wake.health_lines_wake()[0]
+    with monkeypatch.context() as mp:
+        mp.setenv('CLAUDE_CODE_ENTRYPOINT', 'sdk-cli')
+        assert wake.health_lines_wake() is None
     code = f'import sys, time; sys.path.insert(0, {paths.KITLIB!r}); from _kit import locks; h = locks.os_hold({wake._lock("coordinator")!r}); print("held", flush=True); time.sleep(60)'
     p = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, text=True)
     try:
@@ -350,9 +372,20 @@ def test_one_wait_per_reader(kit_env, capsys):   # the second names the first an
         p.wait()
         p.stdout.close()
     assert wake.wake(max_minutes=0) == 4
+    from bossy.lib import supervise_report as srp   # its session died, the wait lives on: it takes no row
+    srp.send_board_msg('devy-1', 'coordinator', 'main is red', 'red')
+    seen = f'{wake.wk.wake_dir()}/.seen-coordinator.json'
+    was = open(seen, encoding='utf-8').read()
+    capsys.readouterr()
+    with monkeypatch.context() as mp:
+        mp.setattr(wake, '_host', lambda: {'holderPid': p.pid, 'holderStart': '2026-01-01T00:00:00Z'})
+        assert wake.wake(max_minutes=5) == 4
+    assert capsys.readouterr().out == '' and open(seen, encoding='utf-8').read() == was
+    assert wake.wake(max_minutes=0) == 0 and 'main is red' in capsys.readouterr().out
 
 
-def test_the_sweep_names_a_row_no_wait_printed(ticks):   # none runs, or it hangs: 5 min
+def test_the_sweep_names_a_row_no_wait_printed(ticks, monkeypatch):   # none runs, or it hangs: 5 min
+    from _kit import jsonio, os_, paths
     from bossy.lib import supervise_report as srp, wake, waits
     srp.send_board_msg('devy-1', 'coordinator', 'May I?', 'question')
     srp.send_board_msg('devy-1', 'coordinator', 'merged', 'landed')
@@ -364,6 +397,19 @@ def test_the_sweep_names_a_row_no_wait_printed(ticks):   # none runs, or it hang
     flag = [f for f in waits.supervise_flags_waits() if f['kind'] == 'WAKE']
     assert len(flag) == 1 and flag[0]['level'] == 'ACT' and '1 message(s)' in flag[0]['what'] and 'May I?' in flag[0]['what']
     assert wake.wake(max_minutes=0) == 0 and wake.unread() == []
+    dec = lambda s: jsonio.write_state(f"{paths.kit_path('decisions', create=True)}/dec-a.json", {'id': 'dec-a', 'agent': 'devy-1', 'status': s, 'at': paths.kit_stamp()}, 2)
+    dec('pending')
+    srp.send_board_msg('devy-1', 'coordinator', 'dec-a is open, I wait', 'question')
+
+    def killed(ready, *a, **k):
+        ready()
+        raise StopIteration
+    monkeypatch.setattr(os_, 'wait_change', killed)
+    with pytest.raises(StopIteration):   # a wait that looked once and still runs
+        wake.wake()
+    dec('answered')
+    ticks.clock[0] += 400
+    assert wake.unread() == []   # held on purpose: its own ask rang
 
 
 def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once

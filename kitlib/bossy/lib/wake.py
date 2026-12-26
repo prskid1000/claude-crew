@@ -8,18 +8,18 @@ a `progress` message, a `note` or `report` to the coordinator, an agent's messag
 (no LEFT: or HELD:) unless the agent that boarded it shows no activity for 5 min. Never rings: a message read in the inbox, a decision answered or read by this session's
 `decide show`, also after a re-arm, and a supervise `rule` to an agent (its next call shows it).
 The coordinator's burst is one print: supervise.wakeQuietSec after its last event, supervise.wakeMaxSec after its first at most; a red or rollback message prints it at once.
-The coordinator's wait ends when its session's transcript is still for -MaxMinutes (its cache lives 1 h), an agent's -MaxMinutes after its start. One wait per reader: a second exits 3.
+The coordinator's wait ends when its session's transcript is still for -MaxMinutes (its cache lives 1 h), an agent's -MaxMinutes after its start. One wait per reader: a second exits 3; one whose session died ends unprinted.
 Only the coordinator's wait relays other agents' rows; an agent's wait (-Agent <you>) returns its own.
 stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session while board agents are live and no `wake wait` of its own runs; H2 a
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 3 this reader's wait already runs · 4 no event within -MaxMinutes (rerun).
 
-Sections: L26-299 wait · L302-361 stop-wait"""
+Sections: L26-318 wait · L321-380 stop-wait"""
 import contextlib, functools, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, jsonio, locks, paths, wake as wk
+from _kit import cli, jsonio, locks, paths, proc, wake as wk
 from bossy.lib import board, util
 
 
@@ -186,7 +186,16 @@ def _transcript():
     from _kit import adapters
     sid = os.environ.get('CLAUDE_CODE_SESSION_ID', '')
     root = (adapters.invoke('transcript', 'claude', 'root') or {}).get('dir') if sid else ''
-    return osp.join(root, f'{sid}.jsonl') if root else ''
+    f = osp.join(root, f'{sid}.jsonl') if root else ''
+    return f if not f or osp.isfile(f) else next(iter(glob.glob(osp.join(glob.escape(osp.dirname(root)), '*', f'{sid}.jsonl'))), f)   # a session started in another folder
+
+
+def _host():
+    """The process this wait serves (Claude Code), {} unknown."""
+    try:
+        return proc.holder() or {}
+    except ImportError:   # no psutil
+        return {}
 
 
 def _mtime(f):
@@ -244,6 +253,8 @@ def unread(me='coordinator'):
 def health_lines_wake():
     """SessionStart: a wait ends with its session; the next one starts here, also with no agent live (one that never waited: no line)."""
     from bossy.lib import sessions
+    if os.environ.get('CLAUDE_CODE_ENTRYPOINT', 'cli').startswith('sdk'):   # a -p / SDK run coordinates nothing (as H1)
+        return None
     if not osp.isfile(osp.join(wk.wake_dir(), '.seen-coordinator.json')) or sessions.beat_holder() or not (fh := locks.os_hold(_lock('coordinator'))):
         return None
     fh.close()
@@ -262,12 +273,15 @@ def _round(max_minutes, me, grace_sec):
         jsonio.write_atomic(cf, jsonio.compact(seen))   # kept even when this wait is killed: later rows are not skipped
     offs, pending = seen.get('offsets') or {}, list(seen.get('pending') or [])
     due, came, shown, sid = [], {}, set(), os.environ.get('CLAUDE_CODE_SESSION_ID', '')
-    start, tx = time.time(), _transcript() if main and max_minutes else ''
+    start, tx, host = time.time(), _transcript() if main and max_minutes else '', _host() if max_minutes else {}
+    lost = lambda: bool(host.get('holderPid')) and not proc.pid_alive(host['holderPid'], host.get('holderStart'))
 
     def ready():
         """due = the (row, line) pairs that ring, judged again at each look: what the reader saw meanwhile rings no more. True: print them now."""
+        if lost():   # its session died: nobody reads this print
+            return True
         _intake(offs, pending, shown, me, sid)
-        now, look = time.time(), _Look(me, shown)
+        now, look, turned = time.time(), _Look(me, shown), False
         due.clear()
         for r in list(pending):
             own = r.get('agent') == me
@@ -276,18 +290,23 @@ def _round(max_minutes, me, grace_sec):
             what = look.own(r, grace_sec) if own else look.relay(r, grace_sec)
             r.pop('soon', None)
             if what in ('quiet', 'soon'):
-                r[what] = True
+                r[what], turned = True, turned or what == 'quiet'
             line = _line(r, me, look.live if not own else []) if what == 'ring' else ''
             if line:
                 due.append((r, line))
-                came.setdefault(id(r), now)
+                t = float(r.get('ts') or now)
+                came.setdefault(id(r), now if t >= start else min(now, t if own else t + grace_sec))   # written while no wait ran: its quiet time ran too
             elif what in ('seen', 'ring'):
                 pending.remove(r)
+        if turned:   # the sweep reads this file (unread): a row held on purpose is no unread one
+            jsonio.write_atomic(cf, jsonio.compact({'offsets': offs, 'pending': pending}))
         at = [came[id(r)] for r, _ in due]
         return bool(due) and (any(_urgent(r) for r, _ in due) or now >= min(max(at) + calm, min(at) + most))
     end = lambda: max(start, _mtime(tx)) + max_minutes * 60
     while not wait_change(ready, [d], max(0, end() - time.time()), min(grace_sec, 10), backstop=min(grace_sec, 10), names=False) and time.time() < end():
         pass   # the session worked meanwhile: its cache lives on
+    if lost():   # nothing printed or taken: the next session's wait brings every row
+        return 4
     lines = [ln for _, ln in due] or [f'WAKE none within {max_minutes:g} min: rerun bossy.py wake wait']
     held = [r for r in pending if r.get('quiet') or r.get('soon')]
     read = _read_keys(me) if held else ()
