@@ -24,9 +24,10 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L39-347 rules · L350-540 diff checks · L543-810 context · L813-887 verb · L890-1090 selftest · L1093-1227 areas"""
+Sections: L40-349 rules · L352-542 diff checks · L545-811 context · L814-888 verb · L891-1091 selftest · L1094-1228 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
+from _kit.os_ import PROSE_UNRUN, prose_unrun
 from _kit.fmt import AWS_ID
 
 DT = None
@@ -83,7 +84,8 @@ def r_sections(c):
 
 
 def r_prose(c):
-    return [('PROSE', f'{k}: {f}', f'rewrite (same facts) under templates.md "Writing standards" {k}') for k, fs in (c.get('prose') or {}).items() for f in fs]
+    return [('PROSE', f'{k}: {f}', 'nothing was judged: run it again' if prose_unrun([f]) else f'rewrite (same facts) under templates.md "Writing standards" {k}')
+            for k, fs in (c.get('prose') or {}).items() for f in fs]
 
 
 def r_how_tested(c):
@@ -144,7 +146,7 @@ def r_commits(c):
         subj = msg.split('\n', 1)[0]
         if WIP.search(subj):
             out.append(('COMMITS', f'{sha[:10]} "{subj[:60]}" is a WIP commit', 'squash it into a real commit (crafty.py wt commit), push'))
-        out += [('COMMITS', f'{sha[:10]}: {f}', 'reword it (amend the head, push --force-with-lease: your own branch only)') for f in found]
+        out += [('COMMITS', f'{sha[:10]}: {f}', 'nothing was judged: run it again' if prose_unrun([f]) else 'reword it (amend the head, push --force-with-lease: your own branch only)') for f in found]
     if c.get('marker') and c.get('headMsg') and c['marker'] not in c['headMsg']:   # CI fails a head the repo's commit hook did not mark
         out.append(('COMMITS', f'the head commit lacks repos[].commitMarker "{c["marker"]}" (its commit hook did not run)',
                     'fix the hook setup (core.hooksPath, its deps), git commit --amend --no-edit (the hook runs again; never type the marker), push --force-with-lease'))
@@ -554,7 +556,6 @@ def _std():
     from kitbag import writing_standards, prose_check
     kinds, banned = writing_standards(DT.KIT_DIR)
     if not kinds:
-        from _kit.os_ import PROSE_UNRUN
         return lambda kind, text: [f'{PROSE_UNRUN}: templates.md "Writing standards" not read']
     return lambda kind, text: prose_check(kind, text, kinds[kind], banned) if kind in kinds else []
 

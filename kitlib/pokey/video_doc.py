@@ -2,7 +2,7 @@
 # published through reports.type and linked on the item (tracker task, MR / PR) per media.vidy.docTarget / media.vidy.attach.
 # Usage: video.py runs it in its own namespace (_part('doc')): video's names are its names; never imported or run alone.
 # Its verb stays in video.py: doc. Exit codes: none (video.py's).
-# Sections: L8-192 doc
+# Sections: L8-196 doc
 from pathlib import Path
 import kitbag   # already loaded by video.py's CFG
 # ---- doc: render (any recording: bug report, demo, walkthrough, test run, how-to, meeting), screenshots, publish, link
@@ -180,8 +180,12 @@ def v_doc(key):
     with open(md, 'w', encoding='utf-8') as fh:
         fh.write(text)
     kinds, banned = kitbag.writing_standards(KIT)
-    found = kitbag.prose_check(DOC_KIND, text, kinds[DOC_KIND], banned) if DOC_KIND in kinds else []
+    from _kit.os_ import PROSE_UNRUN, prose_unrun
+    found = kitbag.prose_check(DOC_KIND, text, kinds[DOC_KIND], banned) if DOC_KIND in kinds else [] if kinds else [f'{PROSE_UNRUN}: templates.md "Writing standards" not read']
     if found and not arg('--prose-ok'):
+        if why := prose_unrun(found):
+            print(f'doc not published: {why}; draft: {md}')
+            return 1
         print('\n'.join([f'[prose] {DOC_KIND}: {f}' for f in found] + [f'doc not published: rewrite {arg("--file")} (same facts), or --prose-ok "<why>"; draft: {md}']))
         return 1
     title = text.split('\n', 1)[0].lstrip('# ').strip()

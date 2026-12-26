@@ -106,6 +106,18 @@ def test_video_corpus_write_under_lock(kit, tmp_path):
     assert _run(kit, tmp_path, body) == {'seen': ['corpus.json.lock'], 'corpus': {'a': {'recall': 0.9}, 'b': {'recall': 1.0}}}
 
 
+@pytest.mark.real
+def test_video_doc_unread_standards_publish_nothing(kit, tmp_path):
+    body = ("sf = os.path.join(TMP, 'spec.json'); v.save_json(sf, how_to)\nsys.argv = ['video.py', 'doc', key, '--file', sf]\n"
+            "v.kitbag.writing_standards = lambda *a: ({}, [])\nprint(json.dumps({'rc': v.v_doc(key), 'calls': calls}))")
+    cfg = tmp_path / 'media.json'
+    cfg.write_text('{}', encoding='utf-8')
+    code = f'KIT, TMP = {str(kit)!r}, {str(tmp_path)!r}\n' + SETUP + body
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path),
+                       env=clean_env(str(tmp_path / 'home'), {'KIT_MEDIA_CONFIG': str(cfg)}), timeout=120)
+    assert json.loads(r.stdout.splitlines()[-1]) == {'rc': 1, 'calls': []} and 'nothing was judged, run it again' in r.stdout, r.stderr[-1500:]
+
+
 @pytest.mark.parametrize('media,item,mr,want', [
     ({}, 'T-1', 'https://git.example/g/r/-/merge_requests/7', ['evidence', 'doc', 'tracker comment', 'note']),
     ({'vidy': {'docTarget': 'file'}}, 'T-1', 'https://git.example/g/r/-/merge_requests/7', ['tracker attach']),

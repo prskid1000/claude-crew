@@ -599,6 +599,8 @@ def test_unjudged_text_is_refused_on_every_route(tmp_path, monkeypatch, capsys):
             devtools.prose_gate('mr-title', 'x' * 300)
         mp.setattr(precheck, 'DT', devtools)
         assert os_.PROSE_UNRUN in precheck._std()('mr-title', 'x')[0]
+        c = {'prose': {'mr-title': said}, 'commits': [('a' * 40, 'feat: x', said)]}
+        assert [fix for *_, fix in precheck.r_prose(c) + precheck.r_commits(c)] == ['nothing was judged: run it again'] * 2
     with monkeypatch.context() as mp:
         mp.setattr(os_, 'prose_check', lambda *a, **k: said)
         with pytest.raises(RuntimeError, match='did not finish: x: nothing was judged'):
