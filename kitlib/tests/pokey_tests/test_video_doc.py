@@ -185,6 +185,12 @@ except OSError as e:
 for n in ('c.mp4', 'd.mp4'):
     with open(os.path.join(TMP, n), 'wb') as f: f.write(b'v')
 o['copy'] = v.key_of(os.path.join(TMP, 'c.mp4')) == v.key_of(os.path.join(TMP, 'd.mp4'))   # a copied file is one index
+with open(os.path.join(TMP, 'd.mp4.events.json'), 'w') as f: f.write('[]')
+o['side'] = v.key_of(os.path.join(TMP, 'c.mp4')) != v.key_of(os.path.join(TMP, 'd.mp4'))   # its action log is its own
+taken, lock, tool0, grow = [], v.busy, v.tool, os.path.join(TMP, 'c.mp4')
+def grown(key, minutes):
+    taken.append(key); open(grow, 'ab').write(b'more'); return types.SimpleNamespace(close=lambda: None)
+v.busy, v.tool = grown, lambda n: ''; v.v_fetch(grow); o['onekey'] = bool(v.ix_dir(taken[0])); v.busy, v.tool = lock, tool0   # a file still being written
 v.sha_file = lambda p: 's'; v.tool = lambda n: ''; link = 'https://media.example/x.mp4'
 def good(link, d):
     p = os.path.join(d, 'a.mp4'); open(p, 'w').close(); return {'kind': 'video', 'file': p}
@@ -224,4 +230,4 @@ i = v.probe('x'); o['size'] = [i['width'], i['height']]
 p = os.path.join(TMP, 'b\u00e9.png'); cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p); o['img'] = list(v.imread(p).shape); o['none'] = v.imread('nope') is None
 v.keyframes = lambda *a: None; o['again'] = v.detect('x', i, TMP).get('degraded')
 print(json.dumps(o))"""
-    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True, 'copy': True}
+    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True, 'copy': True, 'side': True, 'onekey': True}

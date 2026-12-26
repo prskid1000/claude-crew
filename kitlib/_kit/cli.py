@@ -374,7 +374,7 @@ def dispatch(script, verbs, argv, usage):
         getattr(sys.stdout, 'reconfigure')(encoding='utf-8')
         getattr(sys.stderr, 'reconfigure')(encoding='utf-8')
     verb = argv[0] if argv else ''
-    if not verb or verb in ('--help', '-h', '-?', '-help', 'help'):
+    if not verb or verb.lower() in ('--help', '-h', '-?', '-help', 'help'):
         print(usage.strip('\n'))
         if not any(re.search(rf'(?m)^[ \t]+{re.escape(v)}\b', usage) for v in verbs):   # a docstring with no verb lines (audit C2)
             print(f"Verbs: {', '.join(sorted(v for v, t in verbs.items() if not str(t).startswith(PENDING + ':')))}")

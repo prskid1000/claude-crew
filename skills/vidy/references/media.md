@@ -31,7 +31,7 @@ One pipeline serves every video. Each source has a thin fetcher (link to local f
 
 ## Detect and index
 Pixels only (cv2 + numpy + ffmpeg); the method, events and picture rules are in the docstrings of
-`kitlib/pokey/video_detect.py`. Cached per video (`<runtime>/cache/media/<key>/`, key = sha of the link); re-indexed on a
+`kitlib/pokey/video_detect.py`. Cached per video (`<runtime>/cache/media/<key>/`, key = sha of the link; a local file: of its bytes and events sidecar, so a copy shares the index); re-indexed on a
 new file, pipeline version, or a change of `detect` / `chunk` / `stt` settings or `vidy.segmentSec`.
 - Keyframes: a full frame (`keyframes/kNNN-*.jpg`) or a delta montage (`keyframes/mNNN-*.png`, tiles `kNNN m:ss @x,y`).
 - Sidecar actions: `<media>.events.json` beside a local file (pokey `record()`, phoney `events`) anchors keyframes, line
