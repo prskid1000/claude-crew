@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L21-47 helpers · L50-118 report · L121-279 flags · L282-383 board messages · L386-395 inbox · L398-473 supervise out ·
-  L476-587 transcripts · L590-632 doing · L635-705 sweep · L708-1017 status rows
+  L476-587 transcripts · L590-632 doing · L635-678 sweep · L681-990 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -632,38 +632,11 @@ def next_phase(script, phase):
     return ps[i + 1] if 0 <= i < len(ps) - 1 else None
 
 
-# ---- sweep: sections by learned cost, starved first, promotion always; slow calls in the background
+# ---- sweep: its calls run in the background
 def _entry_argv(script, a):
     """A kit entry's command line: through this python."""
     from _kit.proc import python_exe
     return [python_exe(), '-X', 'utf8', script, *a]
-
-
-def sweep_call(sw, name, script, a, background=False, job='', detached=False):
-    """Run sweep step inline, in background, or detached returning cached last result lines immediately."""
-    from _kit.proc import run_exe
-    left, c = max(5, int((sw['deadline'] - dt.datetime.now()).total_seconds())), sw['cost'].get(name)
-    if not detached and (not background or c is None or float(c) <= left / 2):
-        t0 = dt.datetime.now()
-        argv = _entry_argv(script, [s_(x) for x in a or []])
-        r = run_exe(argv[0], argv[1:], timeout=left)
-        s, to = (dt.datetime.now() - t0).total_seconds(), bool(getattr(r, 'timed_out', False))
-        sw['cost'][name] = round(max(2 * s, float(c or 0)) if to else 0.7 * float(c) + 0.3 * s if c is not None else s, 2)   # cut short: at least 2x what it got
-        if to:
-            sw['timedOut'].append(name)
-        return [x for x in re.split(r'\r?\n', s_(getattr(r, 'out', ''))) if x]
-
-    def on_sec(s):
-        sw['cost'][name] = round(0.7 * float(sw['cost'].get(name) or 0) + 0.3 * s, 2)
-    return list(background_call(job or name, script, a, on_sec, float(c or 0)))
-
-
-def sweep_mode(a):
-    """Choose sweep execution mode ('detached', 'background', or 'inline') from remaining beat budget."""
-    v = ' '.join(s_(x) for x in (a or [])[:2]).lower()
-    if v in ('deploy plan', 'deployed -mrs', 'deploy intest', 'budget -usage', 'report -run', 'tracker statuses', 'scope', 'wt pool', 'upkeep'):
-        return 'detached'
-    return 'background' if v in ('track run', 'budget -run') else 'inline'
 
 
 def background_call(name, script, a, on_seconds=None, cost=0.0):

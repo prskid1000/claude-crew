@@ -11,7 +11,7 @@ _MOVED = {
         'format_supervise_out', 'group_problem', 'inbox_file', 'kst', 'lane_text', 'limit_cell', 'locked', 'md_cell', 'merged_at', 'msg_key',
         'msg_target', 'next_phase', 'num_text', 'param_obs', 'paths', 'pnum', 'read_inbox_new', 'read_json', 'read_state', 'read_tracking',
         'report_data', 'running_now', 's_', 'select_flags', 'send_board_msg', 'shell_cells', 'show_gate_inbox', 'show_verb_inbox', 'sorted_lists',
-        'status_rows', 'sweep_call', 'sweep_mode', 'transcript_marker', 'transcript_sessions', 'write_atomic', 'write_state',
+        'status_rows', 'transcript_marker', 'transcript_sessions', 'write_atomic', 'write_state',
         'write_supervise_report'
     ),
 }

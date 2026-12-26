@@ -149,6 +149,35 @@ def test_ram_cleanup_timeout_flags(kit_env, monkeypatch):
     assert [f['what'] for f in sw.flags if f['level'] == 'WATCH'] == ['RAM 99%: bossy.py cleanup timed out']
 
 
+def test_no_check_of_a_sweep_waits_for_its_child(kit_env, monkeypatch):
+    """12-26: `track run` ran inside the sweep once its learned cost was under half the time left: 167 and 214 s, the flags were skipped."""
+    from types import SimpleNamespace
+    from _kit import proc, tracker
+    from bossy.lib import kit_admin, supervise as sv, supervise_report
+    started = []
+
+    def spawn(argv, stdout=None, **k):
+        started.append(' '.join(argv[4:6]))
+        stdout.write(b'LAG T1\n')
+        return SimpleNamespace(pid=999999999)
+    monkeypatch.setattr(proc, 'spawn_hidden', spawn)
+    monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: pytest.fail(f'the sweep waited for {a}'))
+    monkeypatch.setattr(sv, 'tracking', lambda: {})
+    monkeypatch.setattr(tracker, 'flush_outbox', lambda: [])
+    monkeypatch.setattr(kit_admin, 'weekly_tests', lambda idle: [])
+    said = []
+    monkeypatch.setattr(sv, 'track_flag', lambda sw, l: said.append(l))
+    for n in (0, 1):   # the second round reads what the first one started
+        sw = sv.Sweep(time.time(), {'sweep': {'v': 2, 'cost': {'bossy.py track run': 1, 'bossy.py cleanup -IfDue': 1}}}, True, 'server')
+        sv.sec_tracker_checks(sw)
+        assert said == ['LAG T1'] * n
+    assert started.count('track run') == started.count('cleanup -IfDue') == 2
+    monkeypatch.setattr(supervise_report, 'background_call', lambda name, *a, **k: [f'WATCH background {name} hung 31 min: stopped, started again'])
+    sv.sec_tracker_checks(sw)   # a hung job is said, not dropped
+    hung = ' '.join(f['what'] for f in sw.flags if f['level'] == 'WATCH')
+    assert 'bossy.py track run hung' in hung and 'bossy.py cleanup -IfDue hung' in hung and said == ['LAG T1']
+
+
 def test_old_autofix_cron_names_the_new_prompt(kit_env, capsys):
     from bossy.lib import supervise as sv, sessions
     assert sv.supervise(auto_fix=True, brief=True) == 2
