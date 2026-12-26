@@ -743,8 +743,11 @@ def test_a_parked_slot_with_nothing_uncommitted_is_released(kit_env, tmp_path):
         subprocess.run(['git', 'init', '-q', str(d)], check=True)
         jsonio.write_state(os.path.join(paths.kit_path('wt-slots', create=True), f'{name}.json'), {'slot': name, 'path': str(d), 'parked': True, 'parkedAt': '2026-01-01T00:00:00Z'}, 2)
     (tmp_path / 'dirty' / 'a.txt').write_text('x')
+    (tmp_path / 'nogit').mkdir()   # git cannot read it: nothing was seen, so it stays parked
+    jsonio.write_state(os.path.join(paths.kit_path('wt-slots'), 'nogit.json'), {'slot': 'nogit', 'path': str(tmp_path / 'nogit'), 'parked': True, 'parkedAt': '2026-01-01T00:00:00Z'}, 2)
     said = [str(f) for f in supervise_flags.supervise_guard_resources()]
     assert any('clean parked with no uncommitted file' in s for s in said) and any('dirty parked' in s and 'h:' in s for s in said)
+    assert any('nogit parked' in s and 'h:' in s for s in said)
 
 
 def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):

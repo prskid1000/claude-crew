@@ -513,7 +513,7 @@ NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|abort(ed)?|not (now
 
 WAIVE_NO = r"(?i)^\W*(n(?!\w)|(wait|later|never|(i'?d )?rather not|(do not|d[o]?n['’]?t) waive)\b)"   # a waiver not given; "don't test it" gives it
 WORD_GATES = ('deploy', 'merge', 'premerge', 'rollback')   # an answer that is no clear yes is asked once more
-SCOPE_NO = r"(?i)^\W*(no(?!\s*(problem|objection))\b|nope\b|nah\b|don'?t\b|do not\b|never\b|reject|refuse|den(y|ied)\b|revert|not (those|these|that)\b)"   # a hold / stop pick is a choice (dec-website-part-2)
+SCOPE_NO = r"(?i)^\W*(no(?!\s*(problem|objection|split))\b|nope\b|nah\b|don'?t\b|do not\b|never\b|cannot\b|can'?t\b|disallow|reject|refuse|den(y|ied)\b|revert|not (now|yet|allowed|those|these|that)\b)"   # a hold / stop pick is a choice (dec-website-part-2)
 
 
 def word_kind(rec):

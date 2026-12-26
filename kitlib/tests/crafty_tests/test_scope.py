@@ -78,7 +78,19 @@ def _scope_box(e):
     return 'WATCH' not in e['run']() and not json.loads(e['run'](mrs='java!5', json_=True))[0]['outside']
 
 
-SCOPE = {'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box}
+def _scope_later_no(e):
+    from _kit import jsonio
+    from _kit.paths import kit_path
+    def put(i, ans, f, at):
+        jsonio.write_state(osp.join(kit_path('decisions', create=True), f'{i}.json'), {'id': i, 'gate': 'scope', 'status': 'answered', 'item': 'b5', 'question': f'May b5 edit {f}?', 'answer': ans, 'answeredAt': at})
+    put('d-3', 'yes', 'rm/api/src/Inv.java', '2026-01-01T10:00:00Z')
+    put('d-4', 'No', 'rm/api/src/Other.java', '2026-01-02T10:00:00Z')
+    other = 'WATCH' not in e['run']()   # a No about another file takes nothing back
+    put('d-5', 'No', 'rm/api/src/Inv.java', '2026-01-03T10:00:00Z')
+    return other and json.loads(e['run'](mrs='java!5', json_=True))[0]['outside'] == ['rm/api/src/Inv.java']
+
+
+SCOPE = {'later-no': _scope_later_no, 'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box}
 
 
 @pytest.mark.parametrize('check', list(SCOPE))

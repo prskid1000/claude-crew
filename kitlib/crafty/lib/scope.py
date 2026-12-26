@@ -50,13 +50,13 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
         elif x.get('event') == 'checked':
             seen[str(x.get('mr'))] = x
     from bossy.lib.kit_admin import crew_rx   # the one crew list
-    from bossy.lib.decide import _negative, askuser_word
+    from bossy.lib.decide import _negative, asked_files, askuser_word
     answered = [d for d in status.read_json_files(kit_path('decisions')) if d.get('status') == 'answered']
     words = [d for d in answered if d.get('gate') == 'scope' and not re.match(crew_rx(), str(d.get('by') or ''))]
 
     def lifted(c):   # a person's scope word, or the owner's question-box yes naming those files
         hit = [d for d in words if ((d.get('item') and d['item'] in (str(c.get('branch') or ''), str(c.get('mr') or ''))) or str(c.get('mr') or '') in (d.get('mrs') or []))
-               and (_negative(d) or 'files' not in d or bool(d['files']) and set(c.get('outside') or []) <= set(d['files']))]
+               and ((not (n := asked_files(d)[1]) or n & set(c.get('outside') or [])) if _negative(d) else ('files' not in d or bool(d['files']) and set(c.get('outside') or []) <= set(d['files'])))]   # a No about other files is none
         new = max(hit, key=lambda d: str(d.get('answeredAt') or ''), default=None)   # a later No beats an older yes
         return (new is not None and not _negative(new)) or askuser_word(answered, str(c.get('branch') or ''), c.get('outside') or []) is not None
     if mrs:   # each MR's source / test files and area (the deploy plan shows them)

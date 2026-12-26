@@ -352,6 +352,12 @@ def test_a_no_on_a_scope_record_is_a_hold(kit_env, capsys):
     capsys.readouterr()
     decide.decide('record', gate='scope', item='f/T-9-x', question='Hold it first?', answer='Hold it (Recommended)', source='chat', no_publish=True)
     assert decide.decide('check', gate='scope', item='f/T-9-x') == 0   # a hold pick is a choice
+    for item, ans, rc in (('f/T-3-x', 'Not allowed', 1), ('f/T-4-x', 'cannot', 1), ('f/T-5-x', 'No split: keep it in this MR', 0)):
+        decide.decide('record', gate='scope', item=item, question='Allow X.java?', answer=ans, source='chat', no_publish=True)
+        assert decide.decide('check', gate='scope', item=item) == rc, ans
+    decide.decide('record', gate='scope', item='f/T-6-x', question='May f/T-6-x edit a.ts?', answer='yes', source='chat', no_publish=True)
+    decide.decide('record', gate='scope', item='f/T-6-x', question='May f/T-6-x edit d.ts?', answer='No', source='chat', no_publish=True)
+    assert decide.decide('check', gate='scope', item='f/T-6-x', branch='f/T-6-x', files='a.ts') == 0   # a No about another file
     ask = {'id': 'dec-ask-3', 'kind': 'decision', 'status': 'pending', 'gate': 'scope', 'item': 'f/T-7-x', 'agent': 'nobody', 'run': 'r', 'question': 'May f/T-7-x edit z.ts?', 'options': []}
     from _kit import jsonio, paths
     import os.path as osp
