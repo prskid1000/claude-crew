@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-478 base tools · L481-817 small reads · L820-1289 check"""
+Sections: L17-55 edits · L58-478 base tools · L481-868 small reads · L871-1343 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -480,9 +480,10 @@ def agent_writes(agent_type):
 
 # ---- small reads: a call made only of the forms below runs, its long reads cut; anything else keeps every deny (owner 2026-12-23: 1,768 denied calls in 24 h)
 # an allow list, never a deny list: two reviews (revy-2383, revy-2387) walked 20 inputs past a list of what to refuse
-_TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|;|\||\n)|(?P<red>2>&1|2> ?/dev/null|> ?)|(?P<w>(?:[\w./:@%+=,*?!^-]|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^"\\$`\n])*")+))''')
+_TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|\|\||;|\||\n)|(?P<red>2>&1|2> ?/dev/null|> ?)|(?P<w>(?:[\w./:@%+=,*?!^-]|\$\?|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^\n]|\$(?=[?"|)\s\\/.,:'\]^]))*")+))''')
 _COUNT = re.compile(r'-(?:n ?)?(\d+)|--lines=(\d+)')
-_VAR = re.compile(r'''(?:^|(?<=[;\n]))[ \t]*([A-Z][A-Z0-9]?|WT|DIR|OUT|LOG|KIT|ROOT|REPO)=(["']?)([\w./:-]+)\2[ \t]*(?=;|\n|&&)''')
+_NAME = r'[A-Z][A-Z0-9]?|[a-z]|WT|DIR|OUT|LOG|KIT|ROOT|REPO'   # names the shell and its programs give no meaning to (never PATH, IFS, HOME)
+_VAR = re.compile(r'''(?:^|(?<=[;\n])|(?<=&&))[ \t]*(''' + _NAME + r''')=(["']?)([\w./:-]+)\2[ \t]*(?=;|\n|&&)''')
 _KIT_VERBS = {'kitbag.py': 'note|cost|lint|budget|flow|paths|prose|shape|sections|naming|parity|state', 'bossy.py': 'board|audit|usage|decide|learn',
               'crafty.py': 'dir|checkpoint|config|prior|pipes|check|tracker', 'devtools.py': 'spec|brief'}
 
@@ -505,12 +506,13 @@ def _tokens(raw):
     """[[stage, ...], start, end, next operator] per statement; a stage: [(value, quoted, redirect)]."""
     names = {}
     for m in _VAR.finditer(raw):   # NAME=<literal>, once each; its uses are read as the value
-        _need(m.group(1) not in names and not re.search(r'\w', _VAR.sub('', raw[:m.start()])))   # before any command: nothing can skip it
-        names[m.group(1)] = m.group(3)
+        _need(m.group(1) not in names)   # one value a name; read_plan refuses one a failed step could skip
+        names[m.group(1)] = m.group(3), m.end()
     text, back, i = [], [], 0   # text: raw with the variables' values; back: each char's offset in raw
     for m in re.finditer(r'\$(\w+)|\$\{(\w+)\}', raw):
-        v = names.get(m.group(1) or m.group(2))
-        _need(v is not None and raw[:m.start()].count("'") % 2 == 0)
+        _need((len(raw[:m.start()]) - len(raw[:m.start()].rstrip('\\'))) % 2 == 0)   # \$W is no use of W
+        v, since = names.get(m.group(1) or m.group(2), (None, 0))
+        _need(v is not None and since <= m.start() and raw[:m.start()].count("'") % 2 == 0)   # used before it is set, it is empty
         text += raw[i:m.start()] + v
         back += list(range(i, m.start())) + [m.start()] * (len(v) - 1) + [m.end() - 1]   # a cut after the value goes after the variable
         i = m.end()
@@ -532,15 +534,44 @@ def _tokens(raw):
         else:
             start, end = back[m.start()] if start is None else start, back[pos - 1] + 1
             w = m.group('w') or ''
-            if w[:1] in ('"', "'") and w[-1] == w[0] and w.count(w[0]) == 2:
+            if re.fullmatch(r"""'[^']*'""", w):
                 cur.append((w[1:-1], True, ''))
+            elif re.fullmatch(r'"(?:[^"\\]|\\.)*"', w):
+                cur.append((re.sub(r'\\([$`"\\])', r'\1', w[1:-1]), True, ''))
             else:
-                _need(not ('"' in w and "'" in w))
+                _need(not ('"' in w and "'" in w) and not re.search(r'\\[$`"\\]', w))
                 cur.append((re.sub(r'''['"]''', '', w), False, (m.group('red') or '').replace(' ', '')))
     if cur or stages:
         _need(cur)
         out.append([stages + [cur], start, end, ''])
     _need(sum(bool(re.match(r'\w+=', s[0][0][0][0])) for s in out) == len(names))   # an assignment _VAR did not record (after &&)
+    return out
+
+
+_LOOP = re.compile(r'\bfor[ \t]+([a-z]|[A-Z])[ \t]+in((?:[ \t]+[\w./:@=,+-]+){1,12})[ \t]*[;\n]\s*do[ \t\n]+((?:(?!\b(?:for|do|done|cd)\b).)*?)[;\n][ \t]*done(?=[ \t]*(?:$|;|\n|&&))', re.S)
+_SPANS = re.compile(r'''\\.|'[^']*'|"(?:[^"\\]|\\.)*"''', re.S)
+
+
+def _unroll(raw):
+    """raw with each `for f in <typed words>; do ..; done` written out as its steps, for judging only: the call runs as typed."""
+    names, quoted = set(), [x.span() for x in _SPANS.finditer(raw)]
+
+    def steps(m):
+        var, body = m.group(1), m.group(3)
+        if any(a < m.start() < b for a, b in quoted):
+            return m.group(0)   # quoted text is no loop
+        names.add(var)
+        _need(re.search(r'(^|[;\n]|&&)[ \t]*$', raw[:m.start()]) and not _VAR.search(body))
+        out = []
+        for word in m.group(2).split():
+            use = re.compile(rf'\$(?:{var}(?!\w)|\{{{var}\}})')
+            for u in use.finditer(body):
+                _need(body[:u.start()].count("'") % 2 == 0 and not body[:u.start()].endswith('\\'))
+            out.append(use.sub(lambda _: word, body))
+        return '; '.join(out)
+    out = _LOOP.sub(steps, raw)
+    for var in names:   # after its loop the name keeps the last word: a use or setting left over would be read wrong
+        _need(not re.search(rf'(?<![\w-]){var}=|\$\{{?{var}(?!\w)', out))
     return out
 
 
@@ -577,6 +608,9 @@ def _count(opts, unit='n'):
     return n[-1] if n else None
 
 
+_SED_P = re.compile(r'\d+(,\d+)?p(; ?\d+(,\d+)?p)*')
+
+
 def _filter(words):
     """A later pipe stage that only filters its input: no file, no program. True when it also bounds it."""
     leaf, args = words[0][0], words[1:]
@@ -589,6 +623,11 @@ def _filter(words):
         return c <= git_cap_chars() if c is not None else (_count(opts) or 10) <= git_cap()
     if leaf in ('grep', 'egrep', 'fgrep'):
         _need(len(_opts(args, _GREP, 'ABCm')[1]) == 1)
+    elif leaf == 'sed':   # line ranges only: any other script can write (w) or run (e)
+        _need(len(args) == 2 and args[0][0] == '-n' and _SED_P.fullmatch(args[1][0]))
+        return sum(max(1, int(b or a) - int(a) + 1) for a, b in re.findall(r'(\d+)(?:,(\d+))?p', args[1][0])) <= git_cap()
+    elif leaf == 'tr':   # tr opens no file
+        _need(not any(red for _, _, red in args))
     elif leaf == 'wc':
         _need(not _opts(args, r'-[lcw]+')[1])
         return True
@@ -648,7 +687,7 @@ def _span(f, a, b, tail=False):
 def _view_size(leaf, args, cwd, made, seen):
     """Bytes a cat / head / tail / sed -n prints; None: not known (a file this call writes)."""
     if leaf == 'sed':
-        _need(len(args) >= 3 and args[0][0] == '-n' and re.fullmatch(r'\d+(,\d+)?p(; ?\d+(,\d+)?p)*', args[1][0]) and not any(x.startswith('-') for x, _, _ in args[2:]))
+        _need(len(args) >= 3 and args[0][0] == '-n' and _SED_P.fullmatch(args[1][0]) and not any(x.startswith('-') for x, _, _ in args[2:]))
         files = _paths_of(args[2:], cwd, made, seen)
         rs = [(int(a), int(b or a)) for a, b in re.findall(r'(\d+)(?:,(\d+))?p', args[1][0])]
         return None if set(files) & made else sum(_span(files[0], a, b) for a, b in rs) if len(files) == 1 else sum(map(os.path.getsize, files))   # sed counts lines across files
@@ -696,7 +735,7 @@ def _names(leaf, args, cwd):
     import glob
     from crafty.guard_client import _child_repos
     if leaf == 'ls':
-        _, rest = _opts(args, r'-[ladhtrS1FAp]+')
+        _, rest = _opts(args, r'-[ladhtrS1FAp]+|--time-style=[\w+%:-]+|--color=never')
         n = 0
         for x, quoted, _ in rest or [('.', False, '')]:
             f = drive_path(x)
@@ -739,13 +778,22 @@ def _kit_call(words, cwd, made):
             made.add(os.path.abspath(o if is_rooted(o) else os.path.join(cwd, o)))
 
 
+def _git_opens(x):
+    """A git option that writes a file, runs a program or reads outside the repo, also shortened (--out); --oneline is none."""
+    stem = x[2:].split('=')[0] if x.startswith('--') else ''
+    return x.startswith('-O') or bool(stem) and any(f.startswith(stem) or stem.startswith(f) for f in ('output', 'ext-diff', 'textconv', 'open-files-in-pager', 'no-index'))
+
+
 def read_plan(raw, cwd):
     """[(offset, lines, tail)]: where the call's long reads are cut (tail: a cut that tells itself what it hid), [] when it runs as typed; None: not made of the known forms only, so every deny stays."""
     try:
-        cuts, made, shown, moved, seen = [], set(), 0, False, [0]
+        cuts, made, shown, moved, seen, op = [], set(), 0, False, [0], ''
+        typed, raw = raw, _unroll(raw)
         _need(len(raw) <= 4000)
         for stages, _, end, nxt in _tokens(raw):
             head, args = stages[0][0][0], stages[0][1:]
+            prev, op = op, nxt
+            runs = prev in ('', ';', '\n') or prev == '&&' and not moved   # no failed step skips it: only cd, export and NAME= before
             for st in stages[1:]:
                 _need(not any(red == '>' for _, _, red in st))
             stages = [stages[0]] + [[w for w in st if not w[2]] for st in stages[1:]]
@@ -753,28 +801,30 @@ def read_plan(raw, cwd):
             bound = any([_filter(st) for st in stages[1:]])
             plain = [w for w in args if not w[2]]
             if head == 'cd':
-                _need(len(stages) == 1 and len(args) == 1 and not moved and not re.search(r'[*?]|^-', args[0][0]))
+                _need(len(stages) == 1 and len(args) == 1 and runs and not re.search(r'[*?]|^-', args[0][0]))
                 to = drive_path(args[0][0])
                 cwd = os.path.abspath(to if is_rooted(to) else os.path.join(cwd, to))
                 _need(os.path.isdir(cwd))
                 continue
-            if re.fullmatch(_VAR.pattern.split('[ \\t]*', 1)[1].split('=', 1)[0] + r'=[\w./:-]+', head) and not args:
+            if re.fullmatch(rf'({_NAME})=[\w./:-]+', head) and not args:
+                _need(runs and len(stages) == 1)
                 continue
             if head == 'export':   # the crew's own name, before or after its cd
                 _need(len(stages) == 1 and len(args) == 1 and re.fullmatch(r'CLAUDE_AGENT=[\w.-]+', args[0][0]))
                 continue
             moved = True   # a cd after a command could be skipped by it
+            _need(head == 'echo' or not any('$?' in x for st in stages for x, _, _ in st))
             if head in ('python', 'python3', 'timeout'):
                 _kit_call(stages[0], cwd, made)
                 continue
             _need(not any(red == '>' for _, _, red in args) and not stages[0][0][1])
             if head in ('echo', 'pwd', 'date'):
-                _need(head == 'echo' or not args)
+                _need(head == 'echo' or head == 'date' and all(re.fullmatch(r'-u|-I\w*|\+.*', x) for x, _, _ in plain) or not args)
                 continue
             if head == 'git':
                 i = 2 if plain[:1] and plain[0][0] == '-C' else 0
-                _need(len(plain) > i and plain[i][0] in _GIT_READS and all(re.fullmatch(_GIT_READS[plain[i][0]], x) for x, _, _ in plain[i + 1:]) and not any(re.match(r'--(o|e|t)|-O', x) for x, _, _ in plain))
-                if plain[i][0] == 'grep' and not bound and nxt != '&&' and not any(re.fullmatch(r'-[a-zA-Z]*[clL][a-zA-Z]*', x) for x, q, _ in plain[i + 1:] if not q):
+                _need(len(plain) > i and plain[i][0] in _GIT_READS and all(re.fullmatch(_GIT_READS[plain[i][0]], x) for x, _, _ in plain[i + 1:]) and not any(_git_opens(x) for x, _, _ in plain))
+                if plain[i][0] == 'grep' and not bound and nxt not in ('&&', '||') and not any(re.fullmatch(r'-[a-zA-Z]*[clL][a-zA-Z]*', x) for x, q, _ in plain[i + 1:] if not q):
                     cuts.append((end, _int('guard.grepMaxLines') or 60, True))
                 continue
             if head == 'wc':
@@ -794,8 +844,9 @@ def read_plan(raw, cwd):
                 n, lines = _names(head, plain, cwd), _int('guard.globMaxHits')
                 fits = n is not None and n <= lines
             if not fits and not bound:
-                _need(nxt != '&&')   # its exit code decides what runs next
+                _need(nxt not in ('&&', '||'))   # its exit code decides what runs next
                 cuts.append((end, lines, False))
+        _need(not cuts or raw == typed and '$?' not in raw)   # no place to cut inside a loop; a cut would change what $? says
         return cuts
     except (_Unplain, OSError, ValueError, IndexError):
         return None
@@ -851,6 +902,8 @@ def check_base_tools(a, verb=None):
         what = '' if eg.startswith(f'{use} ') and cls in ('read', 'grep', 'glob') and ' (a symbol: ' not in what else f'{what}: '   # the call says it
         part = '; nothing in this call ran: resend it without this part' if cls in ('read', 'grep', 'glob') and mode != 'warn' and len(split_shell_statements(raw, tool)) > 1 \
             and not re.search(r'\b(do|then)\b|\{', raw) else ''   # a loop or block left empty is a syntax error
+        if cls in ('read', 'grep', 'glob') and (lp_ := _LOOP.search(raw)) and (hole := re.search(rf'\$\{{?{lp_[1]}(?!\w)\}}?', eg)):   # a loop's name is no path
+            eg = f'{eg.replace(hole[0], lp_[2].split()[0])} (one call each: {", ".join(lp_[2].split())})'
         msg = f'kit guard: {what}use {use}, e.g. {eg}{part} (base-tool {cls})'
         if mode == 'warn':
             notes.append(msg)
@@ -1101,8 +1154,9 @@ def check_base_tools(a, verb=None):
                         format_base_call('grep', gp, cwd_b, 0) if gp else f'Grep pattern "<regex>" path {where} output_mode content')
                 else:
                     pat = next((x for x in (gp or {}).get('args', []) if not x.startswith('-')), '').strip('^$')
-                    lit = gp and not {'-v', '--invert-match', '-A', '-B', '-C', '-e', '-f'} & set(gp['args']) and re.fullmatch(r'[\w.-]+', pat)
-                    say('glob', f'{lf} | grep filters file names', 'Glob', f'Glob pattern "**/*{pat if lit else "<name part>"}*" path {where}')
+                    lit = gp and not {'-v', '--invert-match', '-A', '-B', '-C', '-e', '-f'} & set(gp['args']) and all(re.fullmatch(r'[\w.-]+', x) for x in re.split(r'\\?\|', pat))
+                    name = '{' + re.sub(r'\\?\|', ',', pat) + '}' if re.search(r'\|', pat) else pat   # grep's a|b is Glob's {a,b}
+                    say('glob', f'{lf} | grep filters file names', 'Glob', f'Glob pattern "**/*{name if lit else "<name part>"}*" path {where}')
                 continue
             if to_file or (fed and not (lf == 'git' and all(_LIMIT.match(g['leaf']) or _sed_view(g) for g in parsed[1:]))):   # git | sed -n a,bp: a viewer, checked below
                 if lsp_hit:

@@ -134,6 +134,16 @@ def test_coverage_capture_per_check_feeds_the_map(kt, tmp_path, monkeypatch, kit
     assert ktb.load_map('kit', str(kit))['late'] == {'b'}
 
 
+@pytest.mark.real
+def test_the_coverage_hook_writes_its_hits_without_an_error(tmp_path, kitbag):
+    """A function that first runs while the hits are written (the writer's own generator) grew the set it read (full run 2026-12-26)."""
+    hooked = tmp_path / 'hooked'
+    hooked.mkdir()
+    r = subprocess.run([sys.executable, '-X', 'utf8', '-c', 'import sys; sys.path.insert(0, sys.argv[1]); import kitbag', str(Path(kitbag.__file__).parent)],
+                       env={**os.environ, 'KIT_COV_DIR': str(hooked), 'KIT_COV_SEG': 's'}, capture_output=True, encoding='utf-8', timeout=60)
+    assert r.returncode == 0 and r.stderr == '' and any(ln.startswith('s\t') for f in hooked.iterdir() for ln in f.read_text(encoding='utf-8').splitlines()), r.stderr
+
+
 def test_pick_over_cap_runs_in_area_chunks(kt, tmp_path, monkeypatch):
     """A pick over kitTests.maxAreas runs in chunks; the pick's real smokes run once; a red chunk stops nothing; --no-reuse reuses no green area."""
     import types

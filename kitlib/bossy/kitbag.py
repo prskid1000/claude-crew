@@ -27,10 +27,10 @@ audit output: `<LEVEL> <CODE> <where>: <what> [-> <fix>]`, LEVEL FIX | ACT | ASK
 Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage error (an unknown command or flag,
 a non-kit dir).
 
-Sections: L46-62 coverage · L64-79 paths · L81-152 state · L154-229 kitlog · L231-940 load · L942-1137 lint ·
-  L1139-1617 lint areas · L1619-1647 report · L1649-1948 lint command · L1950-2080 audit · L2082-2117 registry ·
-  L2119-2174 runOn · L2176-2262 tools · L2264-2678 registries · L2680-2981 arch lint · L2983-2988 words · L2992-3073 budget ·
-  L3076-3200 plugins · L3202-3442 state lint · L3444-3522 main"""
+Sections: L46-63 coverage · L65-80 paths · L82-153 state · L155-230 kitlog · L232-941 load · L943-1138 lint ·
+  L1140-1618 lint areas · L1620-1648 report · L1650-1949 lint command · L1951-2081 audit · L2083-2118 registry ·
+  L2120-2175 runOn · L2177-2263 tools · L2265-2679 registries · L2681-2982 arch lint · L2984-2989 words · L2993-3074 budget ·
+  L3077-3201 plugins · L3203-3443 state lint · L3445-3523 main"""
 import ast, contextlib, datetime, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -51,6 +51,7 @@ def _cov_hook(d, seg, seen):
         seen.add((code.co_filename, code.co_name))
         return mon.DISABLE
     def dump():
+        mon.set_events(mon.COVERAGE_ID, mon.events.NO_EVENTS)   # this dump's own first-run functions would grow seen while it is read
         with contextlib.suppress(OSError), open(osp.join(d, f'py-{os.getpid()}.tsv'), 'a', encoding='utf-8') as fh:
             fh.writelines(f'{seg}\t{f}\t{n}\n' for f, n in seen)
     with contextlib.suppress(ValueError):   # the tool id is taken (a debugger, coverage.py): no capture
