@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-115 files · L118-199 watch · L202-364 processes · L367-432 spend · L435-588 links · L591-653 tools · L656-697 env ·
-  L700-767 flagged
+Sections: L20-115 files · L118-199 watch · L202-364 processes · L367-432 spend · L435-588 links · L591-660 tools · L663-704 env ·
+  L707-774 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, subprocess, sys, time   # base64, hashlib, shutil, uuid: where used, the hooks load this file
 import os.path as osp
@@ -594,6 +594,9 @@ def resolve_tool(*names):
     return which(*names)
 
 
+PROSE_UNRUN = 'prose check did not finish'   # a finding, never a silent pass: the child crashed or ran out of time
+
+
 def prose_check(kind, text='', path='', warn_skip=False, target='', code_only=False, drop=''):
     """Validate markdown prose via `kitbag.py prose --kind <kind> --json` and return filtered findings (printing warnings)."""
     def skip(why):
@@ -624,7 +627,11 @@ def prose_check(kind, text='', path='', warn_skip=False, target='', code_only=Fa
             except OSError:
                 pass
     if not res:
-        return skip(f'kitbag.py prose gave no JSON (exit {r.code})')
+        why = f"kitbag.py prose gave no JSON (exit {r.code}: {(r.err.splitlines() or ['no output'])[-1][-300:]})"
+        if r.code == 2:   # its usage answer (an unlisted kind): nothing to judge
+            return skip(why)
+        print(f'WARNING: [prose] {kind}: {PROSE_UNRUN}: {why}', file=sys.stderr)
+        return [f'{PROSE_UNRUN}: {why}']
     found = [f for f in (res.get('findings') or []) if f and not (drop and re.search(drop, str(f), re.I))]
     for f in found:
         print(f'WARNING: [prose] {kind}: {f} (templates.md "Writing standards": rewrite, nothing was cut)', file=sys.stderr)

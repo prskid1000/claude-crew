@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-257 helpers · L260-307 evidence · L310-498 guards · L501-726 check · L729-851 entry · L854-863 moved"""
+Sections: L21-269 helpers · L272-319 evidence · L322-513 guards · L516-741 check · L744-865 entry · L868-877 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -226,6 +226,18 @@ def py_run(rel, *args, timeout=900):
     return r.code, (r.out or '').splitlines(), (r.err or '').splitlines()
 
 
+class Unfinished(RuntimeError):
+    """A prose child crashed or ran out of time: nothing was judged."""
+
+
+def fit_notes(path, evdir, code):
+    """kitbag.py prose --fit on a results.json -> FIT lines; Unfinished unless its closing JSON line arrived (exit 1 alone is also a crash)."""
+    rc, out, err = py_run(tool('kitbag'), 'prose', '--kind', 'result-note', path, '--fit', evdir, '--code', code, '--json')
+    if rc not in (0, 1) or not (out and out[-1].startswith('{"kind"')):
+        raise Unfinished(f"the note fit did not finish (exit {rc}: {(err or ['no output'])[-1][-300:]})")
+    return [ln for ln in out if ln.startswith('FIT ')]
+
+
 def tool(name):
     return {'devtools': 'crafty/devtools.py', 'kitbag': 'bossy/kitbag.py'}[name]
 
@@ -314,7 +326,7 @@ def _quiet(fn, *a, **k):
 
 
 def _prose(x, files, v_text):
-    from _kit.os_ import prose_check
+    from _kit.os_ import PROSE_UNRUN, prose_check
     lm = {'folderLink': x['d'], 'files': {n: {'link': n} for n in [f['name'] for f in files] + list(v_text) if n}}
     md = report_md(x['title'], x['code'], x['item'], x['res'], lm, x['run'], '-', x['date'], None, d=x['d'])
     # link lists are not prose; the H1 = the lead's run title: a tester cannot fix it; tracker task names are quoted
@@ -324,7 +336,10 @@ def _prose(x, files, v_text):
         if tn:
             mp = mp.replace(f'| {tn} |', '| |')
     qa = list(_quiet(prose_check, 'qa-report', text=mp))
-    return list(_quiet(prose_check, 'result-note', path=x.get('rpath') or osp.join(x['d'], x['results']))) + qa + _prose_where(mp, qa)
+    found = list(_quiet(prose_check, 'result-note', path=x.get('rpath') or osp.join(x['d'], x['results']))) + qa
+    if unrun := [f for f in found if f.startswith(PROSE_UNRUN)]:
+        raise Unfinished(unrun[0])
+    return found + _prose_where(mp, qa)
 
 
 def prose_findings(x, files, v_text, fit=True):
@@ -338,7 +353,7 @@ def prose_findings(x, files, v_text, fit=True):
         rp, ev = osp.join(tmp, x['results']), osp.join(tmp, 'evidence')
         os.makedirs(tmp)
         write_atomic(rp, json.dumps(x['res'], ensure_ascii=False))
-        fits = [ln for ln in py_run(tool('kitbag'), 'prose', '--kind', 'result-note', rp, '--fit', ev, '--code', x['code'])[1] if ln.startswith('FIT ')]
+        fits = fit_notes(rp, ev, x['code'])
         if not fits:
             return found, []
         return _prose({**x, 'res': read_json(rp), 'rpath': rp}, files + [{'name': n} for n in os.listdir(ev)], v_text), fits
@@ -756,8 +771,7 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     if results == 'results.json':
         use_retry_results(d)
     if fix_names:   # notes over the result-note cap keep their first words, the full text becomes an evidence file (kitbag_prose.py notes_fit)
-        _, fo, _ = py_run(tool('kitbag'), 'prose', '--kind', 'result-note', osp.join(d, results), '--fit', f'{d}/evidence', '--code', code)
-        say(*(f'  {ln}' for ln in fo if ln.startswith('FIT ')))
+        say(*(f'  {ln}' for ln in fit_notes(osp.join(d, results), f'{d}/evidence', code)))
     res = read_json(osp.join(d, results))
     if not isinstance(res, dict):
         raise RuntimeError(f'{code}: {results} is missing or not JSON in {d}')

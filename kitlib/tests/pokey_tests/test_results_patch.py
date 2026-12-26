@@ -42,6 +42,19 @@ def test_patch_guards_text_and_evidence(tmp_path):
     was = (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8')
     out = results('patch', run_dir=rd, code='T1', file=str(pf), check=True)   # -Check: the same verdict, nothing written
     assert out.startswith('ok T1') and 'FIT results.json checks[X3].observed' in out and (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was
+    with pytest.MonkeyPatch.context() as mp:   # a prose child that dies or times out is an error naming why, never "ok"
+        from _kit import os_, proc
+        real_run = os_.run_exe
+        mp.setattr(os_, 'run_exe', lambda exe, args=(), *a, **k: proc.ExeResult(-1, '', 'python timed out after 120 s', True) if 'prose' in args else real_run(exe, args, *a, **k))
+        for chk in (True, False):
+            with pytest.raises(RuntimeError, match='prose check did not finish.*timed out after 120 s'):
+                results('patch', run_dir=rd, code='T1', file=str(pf), check=chk)
+    with pytest.MonkeyPatch.context() as mp:
+        from pokey.lib import finalize
+        mp.setattr(finalize, 'py_run', lambda *a, **k: (1, [], ['Traceback', 'MemoryError']))   # a crash exits 1, as findings do
+        with pytest.raises(RuntimeError, match='note fit did not finish.*MemoryError'):
+            results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
+    assert (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was
     with pytest.MonkeyPatch.context() as mp:   # the fit step fails: the patch says so, not "patched"
         from pokey.lib import finalize
         real, calls = finalize.py_run, []   # the dry-run verdict (first --fit call) stays real; the write-time fit fails

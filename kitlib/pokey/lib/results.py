@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold|saved` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-43 rows · L46-208 results"""
+Sections: L11-43 rows · L46-217 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -168,13 +168,17 @@ def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patc
     kc_bad = kit_caused_fails(rows, d)
     if kc_bad:
         raise RuntimeError(f"results patch refused: FAIL citing a console error the kit browser causes: {', '.join(kc_bad)}: {KIT_CAUSED_FIX}; nothing written")
-    from pokey.lib.finalize import prose_caps, prose_now
+    from pokey.lib.finalize import Unfinished, prose_caps, prose_now
     tmp = f'.patch-check-{os.getpid()}.json'   # judged beside results.json before any write (prose_now reads <d>/<name>)
     try:
         write_atomic(osp.join(d, tmp), json.dumps(r, indent=2, ensure_ascii=False))
         pr, fits = prose_now(run_dir, code, tmp)
         pr, fits = ([x.replace(tmp, osp.basename(results)) for x in v] for v in (pr, fits))
+    except Unfinished as e:
+        raise RuntimeError(f'results patch: {e}; nothing written; run it again') from e
     except Exception as e:   # a report that cannot render here: finalize -Check still runs it
+        if check:
+            raise RuntimeError(f'results patch -Check: not checked ({type(e).__name__}: {e})') from e
         pr, fits = [f'not checked ({type(e).__name__}: {e})'], []
     finally:
         if osp.exists(osp.join(d, tmp)):
@@ -188,6 +192,8 @@ def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patc
     if rest and not p.get('force'):   # a doc-level finding this patch brought in, or a sentence in a field it writes, refuses too: all in one pass
         try:
             was = {gist(x) for x in prose_now(run_dir, code, osp.basename(results))[0]}
+        except Unfinished as e:
+            raise RuntimeError(f'results patch: {e}; nothing written; run it again') from e
         except Exception:   # the old file cannot be judged: count nothing as brought in
             was = {gist(x) for x in rest}
         own += [x for x in rest if gist(x) not in was or _field_of(x, texts)]
@@ -199,10 +205,13 @@ def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patc
         return '\n'.join([f'ok {code}: the patch passes the checks (nothing written)'] + kept + [f'{x} (the patch fits it)' for x in fits])
     write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
     if fits:   # the verdict judged the fitted notes: write them fitted too (full text to an evidence file, as -FixNames does)
-        from pokey.lib.finalize import py_run, tool
-        rc, fo, fe = py_run(tool('kitbag'), 'prose', '--kind', 'result-note', f, '--fit', osp.join(d, 'evidence'), '--code', code)
-        if rc or not any(ln.startswith('FIT ') for ln in fo):
-            raise RuntimeError(f"results patch: written, but fitting the notes failed (rc {rc}: {' '.join(fe)[-300:]}); run finalize -Check -FixNames")
-        fits = [ln for ln in fo if ln.startswith('FIT ')]   # what was really fitted
+        from pokey.lib.finalize import fit_notes
+        failed = 'results patch: written, but fitting the notes failed ({}); run finalize -Check -FixNames'
+        try:
+            fits = fit_notes(f, osp.join(d, 'evidence'), code)   # what was really fitted
+        except Unfinished as e:
+            raise RuntimeError(failed.format(e)) from e
+        if not fits:
+            raise RuntimeError(failed.format('no note was fitted'))
     return '\n'.join([f"patched {code}: {len(set_ids)} changed, {len(add)} added, {len(r.get('checks') or [])} checks"] + kept
                      + ([f'LIMITS {prose_caps()}'] if pr else []) + [f'PROSE {x} (finalize refuses it: fix it now)' for x in pr] + fits)
