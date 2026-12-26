@@ -12,6 +12,25 @@ from bossy.lib import release_cleanup, stop, supervise_flags as sfl, supervise_r
 from bossy.lib import supervise_stats as ss   # supervise_stats.py: its page CSS is checked by ui-check, not here
 
 
+def test_a_stopped_agent_is_no_live_opsy_and_no_land_holder_to_wake(kit_env, tmp_path, monkeypatch):   # waits.deploy_idle, supervise.sec_board
+    from bossy.lib import land_train, supervise, util, waits
+    tx, now = tmp_path / 'agent-a000000000001.jsonl', util.now()
+    row = {'agent': 'opsy-7', 'type': 'opsy', 'run': 'r1', 'session': 's7', 'status': 'working', 'joined': now.isoformat(), 'beat': now.isoformat(), 'transcript': str(tx)}
+    done = {'name': 'mc', 'target': 'env-s', 'status': 'success', 'finishedAt': (now - datetime.timedelta(minutes=30)).isoformat()}
+    for d, n, v in (('board', 's7', row), ('deploys', 'schedule-x', {'items': [done]})):
+        with open(osp.join(paths.kit_path(d, create=True), f'{n}.json'), 'w', encoding='utf-8') as fh:
+            json.dump(v, fh)
+    monkeypatch.setattr(land_train, 'train_state', dict)
+    monkeypatch.setattr(land_train, '_with_main', lambda f: {'held': {land_train.LAND: {'holder': 'opsy-7', 'session': 's7', 'branch': 'kit/x'}}})
+    monkeypatch.setattr(supervise, 'land_gone', lambda *a: 12)
+    for text, who, says in (('go on', 'opsy-7', 'Wake it ('), ('[Request interrupted by user]', 'no live opsy', 'Free the queue')):
+        tx.write_text(json.dumps({'type': 'user', 'message': {'role': 'user', 'content': [{'type': 'text', 'text': text}]}}) + '\n', encoding='utf-8')
+        sw = supervise.Sweep(time.time(), {}, False, 'server')
+        supervise.sec_board(sw)
+        land = str(next(f for f in sw.flags if f.get('kind') == 'LAND HELD'))
+        assert waits.deploy_idle(now, 10)[0]['agent'] == who and says in land and ('Wake it' in land) == ('NOT NOW' not in land) == (text == 'go on'), land
+
+
 def test_supervise_days_and_cpu_stats_with_no_stats_reset(kit_env, monkeypatch):
     """With no stats reset, the day list starts today with no failures and the CPU stats still update."""
     # no stats reset = datetime.min (astimezone: Errno 22 on Windows); the sweep's aware time vs naive stamps
