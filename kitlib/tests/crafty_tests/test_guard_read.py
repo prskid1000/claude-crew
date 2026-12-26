@@ -436,13 +436,14 @@ def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
 def test_whole_log_read_asks_for_the_failure_lines(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'param', lambda k: {'usage.context.bigResultTokens': 8000, 'usage.context.logTokens': 3000}.get(k, 0))
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
-    for name in ('build.log', 'kit-tests-full.txt', 'notes.txt', 'latest.txt', 'requirements-test.txt'):
+    logs, other = 'build.log kit-tests-full.txt test_output.txt build_log.txt'.split(), 'notes latest requirements-test test-requirements test-plan build-notes'.split()
+    for name in logs + [n + '.txt' for n in other]:
         (tmp_path / name).write_text('ok line of a test run\n' * 700, encoding='utf-8')   # ~5k tokens: under the big-result cap
-    for name in ('build.log', 'kit-tests-full.txt'):
+    for name in logs:
         with pytest.raises(Denied, match=r'Grep it for fail.*offset 581 limit 120'):   # the failure lines and the end, never a cut head
             guard_client.read_rule({'file_path': str(tmp_path / name)}, '')
-    for name in ('notes.txt', 'latest.txt', 'requirements-test.txt'):   # no log: the word inside another name
-        assert guard_client.read_rule({'file_path': str(tmp_path / name)}, '') is None
+    for name in other:   # no log: the word inside another name
+        assert guard_client.read_rule({'file_path': str(tmp_path / (name + '.txt'))}, '') is None
     (tmp_path / 'big.log').write_text('ok line of a test run\n' * 4000, encoding='utf-8')   # over one scan block: the true end
     with pytest.raises(Denied, match=r'offset 3881 limit 120'):
         guard_client.read_rule({'file_path': str(tmp_path / 'big.log'), 'offset': 1}, '')

@@ -299,7 +299,7 @@ def read_rule(ti, who=''):
     tok = int((nbytes + 8 * lines) / bpt + 0.5)   # lib/usage.py's sizing: text + a line-number prefix per line, / bytes per token
     fit = int(min(max_l or 1e9, cap_b // (nbytes / lines + 8) if fit_n is None else fit_n)) if ranged and lines and nbytes else 0
     log_t = gc.param('usage.context.logTokens')   # a whole build / test log: asked for by its failure lines, never cut (the failure sits at the end)
-    if whole and log_t and tok > log_t and re.search(r'(?i)\.(log|out)$|(?<![\w-])(?:[\w-]+-)?(?<!requirements-)(?:build|tests?)(?:-[\w-]+)?\.txt$|[\\/](check-logs|kit-tests-fail)[\\/]', f):
+    if whole and log_t and tok > log_t and re.search(r'(?i)\.(log|out)$|(?<![a-z0-9])(?:build|tests?)(?:[-_](?:log|output|out|results?|full|last))+\.txt$|[\\/](?:build|test)\.txt$|[\\/](check-logs|kit-tests-fail)[\\/]', f):
         with open(f, 'rb') as h:   # the whole file's lines: a size or range scan stops early
             total = sum(b.count(b'\n') for b in iter(lambda: h.read(1 << 20), b''))
         gc.deny(f'kit guard: {f} is a build / test log of ~{tok} tokens (usage.context.logTokens {gc._js(log_t)}): Grep it for fail|error|exception|traceback|not ok|ERR! '

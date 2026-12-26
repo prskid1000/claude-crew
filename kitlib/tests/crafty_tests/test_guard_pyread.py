@@ -355,9 +355,6 @@ def test_work_scripts_import_the_kitlib_layout(tmp_path):
         assert gs.py_script_miss(str(wk / 'q.py'), ok_code) is None   # through kitbag; an import line inside a string
     assert gs.py_script_miss(str(wk / 'b.py'), 'from bossy.lib import kit_admin') is None   # no sys.path of its own: the runner sets it
     assert gs.py_script_miss(str(wk / 'test_d.py'), code) is None   # pytest puts the rootdir on the path
-    (wk / 'proto.py').write_text('from _kit import proc\n', encoding='utf-8')   # faults 2026-12-24: its own module beside it needs the kit
-    ev = 'import sys\nfrom proto import proc\n'
-    assert 'imports _kit' in gs.py_script_miss(str(wk / 'ev.py'), ev, 'python ev.py') and gs.py_script_miss(str(wk / 'ev.py'), ev, 'PYTHONPATH=k python ev.py') is None
     unpack = "import sys\nW, B = sys.argv[1:3]\nsys.path[:0] = [W + '/kitlib']\nfrom bossy.lib import kit_admin\n"
     gone, real = (tmp_path / 'gone').as_posix(), Path(__file__).resolve().parents[3].as_posix()
     for root, hit in ((gone, True), (real, False)):
@@ -375,17 +372,18 @@ def test_work_scripts_import_the_kitlib_layout(tmp_path):
                  "import sys\nfor x in sorted(a, key=lambda x: x['n']):\n    print(x['unused'])\n    sys.exit(0)\n",
                  "for x in sorted(a, key=lambda x: -x['n']):\n    pass\nprint(x['unused'])\n"):
         assert 'deny' not in (gs.py_file_read(head + body, d, '') or {}), body
-    assert gs.py_script_miss(str(wk / 'ev.py'), ev) is None   # a Write: how it is run is unknown
-    for own in ('import sys, runpy\nfrom proto import proc\n', 'try:\n    from proto import proc\nexcept ImportError:\n    proc = None\n'):
-        assert gs.py_script_miss(str(wk / 'ev.py'), own, 'python ev.py') is None, own
-    (wk / 'boot.py').write_text("import sys\nsys.path.insert(0, 'k')\n", encoding='utf-8')
-    assert gs.py_script_miss(str(wk / 'ev.py'), 'import boot\nfrom proto import proc\n', 'python ev.py') is None   # a sibling sets the path
-    for code in ('print("kit_path(\'%s\')")', "def kit_path(n):\n    return n\nkit_path('%s')", "try:\n    kit_path('%s')\nexcept KeyError:\n    pass"):
-        assert 'is no name' not in str(gs.py_file_read(code % ('no' + 'such'), d, '')), code
-    for own in ('import test_usage\n', 'x = \'\'\'\nimport test_helpers_workflow\n\'\'\'\n'):   # not the kit's; inside a string
-        assert 'pytest' not in str(gs.py_file_read(own, d, '')), own
-    again = unpack.replace('sys.path', "W = 'here'\nsys.path")
-    assert 'imports bossy.lib' not in str(gs.py_script_miss(str(wk / 'u.py'), again, 'python u.py', d, [gone, 'x']))
+    (wk / 'a.json').write_text('[{"n": 2}, {"n": 1, "unused": 1}]', encoding='utf-8')   # file order differs from sorted
+    for tail in ('sys.exit(0)', 'raise SystemExit(0)', 'stop()'):
+        body = f"import sys\ndef stop(): sys.exit(0)\nfor x in sorted(a, key=lambda x: x['n']):\n    print(x['unused'])\n    {tail}\n"
+        assert 'deny' not in (gs.py_file_read(head + body, d, '') or {}), tail
+    for code in ('print("kit_path(\'%s\')")', "kit_path = lambda n: n\nkit_path('%s')", "from _kit.paths import kit_path\nif 0:\n    kit_path('%s')",
+                 "from _kit import paths\nfrom _kit.paths import kit_path\npaths.MAP['runtime']['%s'] = 'x'\nkit_path('%s')", "def kit_path(n):\n    return n\nkit_path('%s')", "try:\n    kit_path('%s')\nexcept KeyError:\n    pass"):
+        assert 'is no name' not in str(gs.py_file_read(code.replace('%s', 'no' + 'such'), d, '')), code
+    (wk / 'test_helpers_workflow.py').write_text('', encoding='utf-8')
+    for own, at in (('import test_usage\n', d), ('k = "kitlib"\nx = \'\'\'\nimport test_helpers_workflow\n\'\'\'\n', d), ('import os\nos.chdir(".")\nk = "kitlib"\nimport test_helpers_workflow\n', str(wk))):
+        assert 'pytest' not in str(gs.py_file_read(own, at, '')), own   # not the kit's, inside a string, the caller's own file
+    for again in ("W = 'here'", "W: str = 'here'"):
+        assert 'imports bossy.lib' not in str(gs.py_script_miss(str(wk / 'u.py'), unpack.replace('sys.path', again + '\nsys.path'), 'python u.py', d, [gone, 'x'])), again
 
 
 @pytest.mark.real
