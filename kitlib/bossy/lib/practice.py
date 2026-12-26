@@ -7,7 +7,7 @@ asked again; an agent's `learn -Kind observed` signal backs a candidate, never m
 No model; the deploy probe's ci.runs reads are its only network calls; prints nothing.
 Usage: from bossy.lib import practice; practice.prep(dry_run) -> the retro prep step's lines · python -X utf8 practice.py [--json] (a dry mine)
 Exit codes: 0 ok · 2 usage.
-Sections: L20-35 setup · L38-87 backfill · L90-178 mine · L181-217 probes · L220-273 propose · L276-353 apply · L356-396 prep"""
+Sections: L20-35 setup · L38-87 backfill · L90-178 mine · L181-217 probes · L220-273 propose · L276-355 apply · L358-398 prep"""
 import glob, json, re, sys, time
 import os.path as osp
 
@@ -306,7 +306,9 @@ def apply_one(r):
     m = re.match(r'SIMILAR ([\w-]+)/([\w-]+)', msg)
     if m:   # merge into the near note (one fact, one note); a locked one keeps its text and this one is new
         old = notes.get(m.group(2), m.group(1))
-        kept = [p.rstrip('.') for p in notes.fact(old['body']).split('; ') if notes.overlap(p, text) < notes.DUP] if old else []   # a new count replaces its own part only
+        bare = lambda s: re.sub(r'(?<![\w-])\d+x?(?![\w-])', '#', s).strip(' .').lower()
+        new = {bare(p) for p in text.split('; ')}
+        kept = [p.rstrip('.') for p in notes.fact(old['body']).split('; ') if bare(p) not in new] if old else []   # only the same words with other numbers go
         merged = '; '.join([*kept, text])
         rc, msg = notes.save(merged, level=level, replaces=m.group(2), **kw)
         if rc:

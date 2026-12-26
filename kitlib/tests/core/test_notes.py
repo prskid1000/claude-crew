@@ -269,6 +269,8 @@ def test_replaces_retires_in_one_step_and_keeps_the_field(kit_env):
     for ch in (dict(text='devy never hands over'), dict(short='devy never hands over'), dict(kind='lesson'), dict(load='find'), dict(roles=['envy']), dict(phases=['ship'])):
         assert notes.edit('own', **ch)[0] == 1, ch
     assert notes.retire('own', 'wrong')[0] == 1 and notes.get('own')['kind'] == 'decision'
+    _note('own-move', 'opsy asks before a restart of the shared server', kind='decision', source='owner', level='user')
+    assert notes.edit('own-move', load='cue', cues=['restart'])[0] == 0 and notes.get('own-move')['load'] == 'cue'   # it still loads at its moment
     assert notes.save(new, ['devy'], replaces='cap', nid='cap')[0] == 2
     rc, msg = notes.save(new, ['devy'], replaces='cap, cap-b')
     n = notes.find('400000')[0]

@@ -101,6 +101,14 @@ def test_apply_replaces_the_old_count(kit_env):
     practice.apply_one({'kind': 'person', 'n': 34, 'days': 5, 'scope': 'user', 'roles': ['devy'], 'text': text.format(34), 'askId': 'd-1'})
     got = [n['body'] for n in notes.load_all() if 'by hand' in n['body']]
     assert len(got) == 1 and 'give me the link' in got[0] and '34x' in got[0] and '21x' not in got[0], got   # the other merged fact stays
+    row = {'kind': 'person', 'n': 34, 'days': 5, 'scope': 'user', 'roles': ['devy'], 'askId': 'd-1'}
+    practice.apply_one({**row, 'text': text.format(35).replace('server', 'web')})
+    got = ' '.join(n['body'] for n in notes.load_all())
+    assert 'on the server repo by hand 34x' in got and 'on the web repo by hand 35x' in got, got   # one template, two repos: two facts
+    for k in (3, 5):
+        practice.apply_one({**row, 'text': f'pull the lane first; retry the flaky upload {k} times'})
+    got = ' '.join(n['body'] for n in notes.load_all())
+    assert 'upload 5 times' in got and 'upload 3 times' not in got and got.count('pull the lane first') == 1, got
 
 
 def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):
