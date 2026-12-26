@@ -327,6 +327,10 @@ def test_relay_of_a_message_to_an_idle_agent(ticks, tmp_path):   # an ask, a fai
         ticks.todo[t0] = [(frm, 'devy-1', kind, 'x')]
         got = [s - t0 for s, _ in ticks.run(t0 + 500)]
         assert got == ([] if due is None else [due + 45 * (kind not in ('red', 'rollback'))]), (frm, kind)   # + the quiet time of a burst
+    for gap in (30, 120):   # written while no wait ran: 90 s + the quiet time after it was written
+        t0 = ticks.at()
+        ticks.todo.update({t0: [('devy-2', 'coordinator', 'red', 'r')], t0 + 5: [('devy-2', 'devy-1', 'question', 'x')]})
+        assert [s - t0 for s, _ in ticks.run(t0 + 400, gap)] == [0, 140], gap
 
 
 def test_the_wait_ends_when_the_session_is_still(ticks, monkeypatch, tmp_path):   # 55 min after the transcript's last write, not after its start; an agent's: after its start
@@ -338,6 +342,10 @@ def test_the_wait_ends_when_the_session_is_still(ticks, monkeypatch, tmp_path): 
     os.utime(tx, (1000 + 1800,) * 2)
     assert wake.wake() == 4 and ticks.rings == [(1800 + 3300, ['WAKE none within 55 min: rerun bossy.py wake wait'])]
     assert wake.wake(agent='devy-1') == 4 and ticks.at() == 1800 + 2 * 3300
+    with monkeypatch.context() as mp:   # its session died, no message: it ends at the next look and frees the lock
+        mp.setattr(wake, '_host', lambda: {'holderPid': -1})
+        t0, ticks.rings = ticks.at(), []
+        assert wake.wake() == 4 and ticks.at() == t0 and ticks.rings == []
     monkeypatch.undo()
     from _kit import adapters
     monkeypatch.setattr(adapters, 'invoke', lambda *a: {'dir': str(tmp_path)})
@@ -352,8 +360,8 @@ def test_the_wait_ends_when_the_session_is_still(ticks, monkeypatch, tmp_path): 
 @pytest.mark.real
 def test_one_wait_per_reader(kit_env, capsys, monkeypatch):   # the second names the first and ends; a dead holder keeps nothing
     import subprocess, sys
-    from _kit import locks, paths
-    from bossy.lib import sessions, wake
+    from _kit import jsonio, paths
+    from bossy.lib import wake
     assert wake.health_lines_wake() is None   # nobody waited here yet
     wake.wake(max_minutes=0)
     assert 'start it in the background' in wake.health_lines_wake()[0]
@@ -367,6 +375,8 @@ def test_one_wait_per_reader(kit_env, capsys, monkeypatch):   # the second names
         capsys.readouterr()
         assert wake.wake(max_minutes=0) == 3 and capsys.readouterr().out.startswith('WAKE wait already runs (pid ')
         assert wake.health_lines_wake() is None and wake.wake(max_minutes=0, agent='devy-1') == 4   # another reader's own wait runs
+        jsonio.write_atomic(wake._lock('coordinator') + '.json', '{"holderPid": -1}')   # held by a wait whose session died just now
+        assert wake.health_lines_wake()
     finally:
         p.kill()
         p.wait()

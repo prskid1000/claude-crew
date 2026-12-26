@@ -14,7 +14,7 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 3 this reader's wait already runs · 4 no event within -MaxMinutes (rerun).
 
-Sections: L26-318 wait · L321-380 stop-wait"""
+Sections: L26-323 wait · L326-385 stop-wait"""
 import contextlib, functools, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -219,7 +219,7 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
         print(f"WAKE wait already runs (pid {w.get('pid') or '?'}, since {w.get('at') or '?'}): leave it, start no second one; if no background command of yours is it, stop that pid, then rerun")
         return 3
     with fh:
-        jsonio.write_atomic(_lock(me) + '.json', jsonio.compact({'pid': os.getpid(), 'at': paths.kit_stamp()}))
+        jsonio.write_atomic(_lock(me) + '.json', jsonio.compact({'pid': os.getpid(), 'at': paths.kit_stamp(), **_host()}))
         return _round(max_minutes, me, grace_sec)
 
 
@@ -255,9 +255,14 @@ def health_lines_wake():
     from bossy.lib import sessions
     if os.environ.get('CLAUDE_CODE_ENTRYPOINT', 'cli').startswith('sdk'):   # a -p / SDK run coordinates nothing (as H1)
         return None
-    if not osp.isfile(osp.join(wk.wake_dir(), '.seen-coordinator.json')) or sessions.beat_holder() or not (fh := locks.os_hold(_lock('coordinator'))):
+    if not osp.isfile(osp.join(wk.wake_dir(), '.seen-coordinator.json')) or sessions.beat_holder():
         return None
-    fh.close()
+    if fh := locks.os_hold(_lock('coordinator')):
+        fh.close()
+    else:   # held: by a wait whose session lives, or by one that ends within 10 s
+        w = jsonio.read_json(_lock('coordinator') + '.json') or {}
+        if not w.get('holderPid') or proc.pid_alive(w['holderPid'], w.get('holderStart')):
+            return None
     return ['no `bossy.py wake wait` runs: start it in the background (skills/bossy/SKILL.md E1)']
 
 
