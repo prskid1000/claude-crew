@@ -19,7 +19,7 @@ per group; its keys (default, type, description) and full text: `settings-keys.m
 | `docs` | {"presets": {"compact": 15, "detailed": 50, "full": 85}, "weights": {"items": 6, "areas": 15, "repos": 15, "files": 1, "migrations": 25, "risks": 20, "decisions": 5}} | the document detail dial and code, diagram and shape choices |
 | `steps` |  | step switches and their layers (steps.registry.json) |
 | `workModes` | {} | user layer, written only by `kitbag.py settings mode` (list, show, diff, use, save, delete, interview): active, previous (undo: `use previous`), roles (SETUP.md "Interview"), saved.&lt;name&gt; {doc, set}; built-ins: FEATURES.md "Modes"; deploy.* and class b keys need `--gates`, org-locked keys refuse; a run pins its step values at launch, `use` re-pins live runs; interview: SETUP.md "Interview" |
-| `repos` | [{"name": "backend", "aliases": ["api"], "checkout":… | per repo: pool, role, checks, local test, commits, lint and builds |
+| `repos` | [{"name": "backend", "aliases": ["api"], "checkout":… | per repo: pool, role, checks, local test, commits, lint and builds; `env`: variables its gated builds and tests get |
 | `driveParent` | &lt;Drive folder or shared-drive id (gdocs)&gt; | Drive folder for testing docs and reports (gdocs) |
 | `supervise` | {"ramActPct": 90, "minDiskFreeGB": 30} | the dashboard server's sweep: RAM, disk, stuck agents |
 | `idle` |  | when an unheld lease is released |

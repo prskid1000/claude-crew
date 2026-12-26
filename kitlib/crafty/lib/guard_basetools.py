@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
 own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-478 base tools · L481-869 small reads · L872-1344 check"""
+Sections: L17-55 edits · L58-478 base tools · L481-870 small reads · L873-1345 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -562,7 +562,8 @@ def _unroll(raw):
             return m.group(0)   # quoted text is no loop
         names.add(var)
         _need(re.search(r'(^|[;\n]|&&)[ \t]*$', raw[:m.start()]) and not re.search(r'''['"\\]''', _SPANS.sub('', body)))   # an open quote: the loop ends elsewhere
-        _need(not re.search(r'''(?:^|[;\n&|])[ \t]*[^\s;&|]*[$='"]''', body))   # a command word is typed plain: no assignment, variable or quoted cd
+        bare = _SPANS.sub(lambda q: re.sub(r'[;\n&|]', '_', q.group(0)), body)   # a quoted ; | & parts no command
+        _need(not re.search(r'''(?:^|[;\n&|])[ \t]*[^\s;&|]*[$='"]''', bare))   # a command word is typed plain: no assignment, variable or quoted cd
         out = []
         for word in m.group(2).split():
             use = re.compile(rf'\$(?:{var}(?!\w)|\{{{var}\}})')

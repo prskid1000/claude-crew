@@ -764,8 +764,8 @@ def orphan_qa_items(hours=48):
 SLICE = 30   # s a waiting verb keeps free under guard.fgTimeoutMaxSec
 
 
-def state_file(run):
-    return osp.join(paths.kit_path('retros', create=True), f'{run}-state.json')
+def state_file(run):   # the live clone's: a kit worktree's own bossy.py found none and printed usage (g-cc8d1ba2)
+    return osp.join(paths.kit_path('retros', create=True, kit=paths.main_clone()), f'{run}-state.json')
 
 
 def part_write(run, part='', key='', result=None, **fields):

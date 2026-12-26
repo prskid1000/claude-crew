@@ -301,6 +301,9 @@ def test_only_a_later_living_seat_takes_a_place_from_a_silent_one(desk, capsys):
     live = dict(status='working', joined=at(1), **_proof())
     _row(new, **live)
     assert not ask()
+    _row(old, **live, beat=at(0))   # both seats alive (one agent's second join): neither holds
+    assert not ask()
+    _row(old, **silent_row)
     assert crash_gate.ask_first(branch='kit/x')   # a branch alone may be another repo's
     for silent in ({'joined': at(0)}, {'joined': None}, {'joined': 'x'}, {'beat': at(0)}, {'resumedAt': at(0)}, {'transcript': tx}):   # came, beat, resumed or wrote after it; unknown
         _row(old, **silent)

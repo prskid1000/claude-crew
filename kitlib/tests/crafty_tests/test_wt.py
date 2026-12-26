@@ -506,6 +506,25 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
 
 
 @pytest.mark.real
+def test_wt_commit_takes_only_a_scope_word_the_mr_gate_takes(module_kit, outer, tmp_path):
+    r = tmp_path / 'app'
+    git(tmp_path, 'init', '-q', '-b', 'feat/x', str(r))
+    git(r, 'commit', '-q', '--allow-empty', '-m', 'init')
+    (r / '.git' / 'claude-scope').write_text('a/**\n')
+    (r / 'b.txt').write_text('b\n')
+
+    def word(item):
+        p = entry(module_kit, 'bossy', 'decide', 'record', '-Gate', 'scope', '-Item', item, '-Question', 'q', '-Answer', 'yes', '-Source', 'chat', '-NoPublish')
+        return re.search(r'dec-[\w-]+', p.out)[0]
+    commit = lambda i: wt(module_kit, outer, 'commit', '-Dir', r, '-Message', 'feat: b', '-ScopeOk', i)
+    other = word('S34')   # filed on a spec item: the MR gate refuses it
+    p = commit(other)
+    assert p.returncode != 0 and f'{other} does not count for feat/x' in re.sub(r'\s+', ' ', p.out), p.out
+    p = commit(word('feat/x'))
+    assert p.returncode == 0, p.out
+
+
+@pytest.mark.real
 def test_wt_commit_refused_or_undone_leaves_no_trace(module_kit, outer, tmp_path):
     """A commit a hook refuses leaves the untracked files untracked and what the caller staged staged; one a hook undid is a failure, never exit 0;
     a message of several lines is one commit."""
