@@ -17,23 +17,28 @@ def test_a_subject_in_commit_format_passes_the_commit_rule(monkeypatch):
     monkeypatch.setattr(config, 'setting', lambda k, d=None: fmt[0] if k == 'commitFormat' else d)
     rows = [(str(n), m, [precheck.CONV]) for n, m in enumerate(('mcp: add the ticket lookup', 'add the ticket lookup', 'two words: add it'))]
     assert [f for _, _, f in precheck.repo_style(rows, '')] == [[], [precheck.CONV], [precheck.CONV]]
+    assert precheck.repo_style(rows[:1], '', kit=True)[0][2] == [precheck.CONV]   # a kit tree stays Conventional
     fmt[0] = ''
     assert not format_subject('mcp: add the ticket lookup')
 
 
+@pytest.mark.real
 def test_finish_scans_what_the_open_mr_adds(monkeypatch, tmp_path):
     """An MR into a feature branch: SECRET / ID-COMMENT read from that branch, never the whole feature diff from main."""
     import types
     from crafty.adapters import precheck
     seen = []
+    main, wt = tmp_path / 'main', tmp_path / 'wt'   # the MR row names the main checkout, the loop checkpoint its worktree
+    git(tmp_path, 'init', '-q', '-b', 'main', 'main')
+    git(main, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'chore: base')
+    git(main, 'worktree', 'add', '-q', '-b', 'fix/y', wt)
     local = lambda t: (True, '')
-    local.last = {'dir': str(tmp_path), 'head': ''}
+    local.last = {'dir': str(wt), 'head': ''}
     monkeypatch.setattr(precheck, 'DT', types.SimpleNamespace(local_pass=local, target_of=lambda w: 'main', scope_of=lambda *a: [], SCOPE='', OVERRIDE='',
                                                               step=lambda *a: 'off', CFG={}))
-    monkeypatch.setattr(precheck, 'git', lambda *a: 'fix/y\n')
     monkeypatch.setattr(precheck, 'merged_base', lambda *a: '')
     monkeypatch.setattr(precheck, 'diff_facts', lambda w, base, head, **k: seen.append(base) or {})
-    row = lambda state, br: ('svc!1', 't', 'b', str(tmp_path), 'origin/feature/x', 'sha', br, None, state, '')
+    row = lambda state, br: ('svc!1', 't', 'b', str(main), 'origin/feature/x', 'sha', br, None, state, '')
     for rows in ([row('opened', 'fix/y')], [row('opened', 'fix/other')], [row('merged', 'fix/y')]):
         monkeypatch.setattr(precheck, 'mr_targets', lambda *a: rows)
         precheck.finish_lint_gap('t1')

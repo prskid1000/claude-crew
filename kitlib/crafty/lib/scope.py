@@ -2,7 +2,7 @@
 -Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
 
-Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-116 scope"""
+Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-119 scope"""
 import datetime as dt, json, re, time
 import os.path as osp
 
@@ -50,11 +50,13 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
         elif x.get('event') == 'checked':
             seen[str(x.get('mr'))] = x
     from bossy.lib.kit_admin import crew_rx   # the one crew list
-    words = [d for d in status.read_json_files(kit_path('decisions')) if d.get('gate') == 'scope' and d.get('status') == 'answered'
-             and not re.match(crew_rx(), str(d.get('by') or ''))]
+    from bossy.lib.decide import askuser_word
+    answered = [d for d in status.read_json_files(kit_path('decisions')) if d.get('status') == 'answered']
+    words = [d for d in answered if d.get('gate') == 'scope' and not re.match(crew_rx(), str(d.get('by') or ''))]
 
-    def lifted(c):   # a person's scope word
-        return any((d.get('item') and d['item'] in (str(c.get('branch') or ''), str(c.get('mr') or ''))) or str(c.get('mr') or '') in (d.get('mrs') or []) for d in words)
+    def lifted(c):   # a person's scope word, or the owner's question-box yes naming those files
+        return any((d.get('item') and d['item'] in (str(c.get('branch') or ''), str(c.get('mr') or ''))) or str(c.get('mr') or '') in (d.get('mrs') or []) for d in words) \
+            or askuser_word(answered, str(c.get('branch') or ''), c.get('outside') or []) is not None
     if mrs:   # each MR's source / test files and area (the deploy plan shows them)
         rows, keys = [], [f'{u.group(1)}!{u.group(2)}' if (u := re.search(rf'([^/]+)/{khost.MR_SEG_RX}/(\d+)', m)) else re.sub(r'^.*/', '', m) for m in split_list(mrs)]
         from concurrent.futures import ThreadPoolExecutor
@@ -62,9 +64,10 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
             files = list(ex.map(_files_of, keys))
         for k, f in zip(keys, files):
             a = areas.get(k)
+            out = scope_outside(f, a.get('globs') or []) if a else []
             rows.append({'mr': k, 'files': len(f), 'source': [x for x in f if not TEST_PATH_RX.search(x)], 'test': len([x for x in f if TEST_PATH_RX.search(x)]),
                          'globs': list(a.get('globs') or []) if a else [],
-                         'outside': scope_outside(f, a.get('globs') or []) if a and not lifted({'mr': k, 'branch': a.get('branch')}) else []})
+                         'outside': out if out and not lifted({'mr': k, 'branch': a.get('branch'), 'outside': out}) else []})
         if json_:
             print(json.dumps(rows, indent=2, ensure_ascii=False))
             return 0

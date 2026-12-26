@@ -784,7 +784,7 @@ def scope_refusal(files, globs, branch, ref='', what='mr'):
             return ''
     return (f'{what} refused: {len(out)} file(s) outside the area ({", ".join(globs)}): {", ".join(out[:12])}{" ..." if len(out) > 12 else ""}.'
             f' Revert them (a product bug in a test-only area: pin today\'s behaviour, decide ask); an owner-approved exception:'
-            f' bossy.py decide record -Gate scope -Item {branch} ..., then --scope-ok <id>')
+            f' bossy.py decide record -Gate scope -Item {branch} ..., then --scope-ok <id>; or the owner\'s question box, asked exactly: May {branch} edit {", ".join(out)}? (decide record -Gate other -Source askuser)')
 
 
 def scope_note(url, globs, branch):

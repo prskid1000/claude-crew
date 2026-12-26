@@ -70,7 +70,15 @@ def _scope_globs(e):
         ' '.join(so(['a/x.ts', 'a/b/x.ts', 'A/x.ts'], ['a/*.ts'])) == 'a/b/x.ts A/x.ts' and ' '.join(so(['s/a.ts', 's/b/c.html', 's/d.css'], ['s/**/*.{ts,html}'])) == 's/d.css'
 
 
-SCOPE = {'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word}
+def _scope_box(e):
+    from _kit import jsonio
+    from _kit.paths import kit_path
+    q = 'May b5 edit rm/api/src/Inv.java?'   # the owner's question-box yes counts after the merge too
+    jsonio.write_state(osp.join(kit_path('decisions', create=True), 'd-2.json'), {'id': 'd-2', 'gate': 'other', 'status': 'answered', 'question': q, 'answer': 'Yes', 'by': 'owner', 'source': 'askuser'})
+    return 'WATCH' not in e['run']() and not json.loads(e['run'](mrs='java!5', json_=True))[0]['outside']
+
+
+SCOPE = {'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box}
 
 
 @pytest.mark.parametrize('check', list(SCOPE))

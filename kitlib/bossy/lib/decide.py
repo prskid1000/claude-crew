@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-159 helpers · L162-250 ask · L253-331 list · L334-431 answer · L434-461 wait · L464-666 record · L669-834 check ·
-  L837-892 verb"""
+Sections: L22-168 helpers · L171-259 ask · L262-340 list · L343-442 answer · L445-472 wait · L475-677 record · L680-847 check ·
+  L850-905 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -120,31 +120,40 @@ def item_keys(xs, tasks=None):
     return keys | {str(mr).lower() for t, tr in tasks.items() if str(t).lower() in named for mr in ((tr or {}).get('mrs') or [])}
 
 
-SCOPE_ASK_GATES = ('', 'other', 'plan')   # never a deploy, merge, secret, rollback, close or data word
+SCOPE_ASK_GATES = ('', 'other')   # never a deploy, merge, secret, rollback, close or data word
+SCOPE_Q = re.compile(r'(?i)\s*may (\S+) (?:also )?(?:edit|change) (\S+(?:(?:, and | and |, )\S+)*)\?\s*')   # the one question form
 PLAIN_YES = r'(?i)\W*(?:yes|yep|yeah|ok|okay|approved?)(?:,? (?:edit|allow|include|widen|approve|add|change) (?:it|them|that))?(?: ?\(recommended\))?\W*'
+NOT_PLAIN = r'(?i)\b(revert|undo|drop|remove|split|separate|only|except|without|but|not|no|never|keep|hold|later|if|until|unless)\b'
 
 
-def askuser_scope(rec, branch, files):
-    """The owner's plain yes in the question box is the scope word for the branch or task and the files its question names, nothing wider
-    (owner 2026-12-26)."""
+def scope_form(branch, files):
+    """The one question whose plain yes is a scope word (the refusals print it)."""
+    return f"May {branch} edit {', '.join(f.replace(chr(92), '/') for f in files)}?"
+
+
+def scope_asked(rec, branch, files):
+    """Which of `files` an owner question-box ask of the form scope_form names for this branch or task (none: no such ask)."""
     if not (branch and files and rec.get('source') == 'askuser' and str(rec.get('by') or '').lower() == 'owner'
             and str(rec.get('gate') or '') in SCOPE_ASK_GATES and rec.get('kind') != 'envfix'):
-        return False
-    ans = str(rec.get('answer') or '').strip()
-    pick = next((o for o in rec.get('options') or [] if isinstance(o, dict) and str(o.get('key') or '').lower() == ans.rstrip('.):').lower()), None)
-    if not re.fullmatch(PLAIN_YES, str(pick.get('label') or '') if pick else ans):
-        return False
-    q = str(rec.get('question') or '').replace('\\', '/').lower()
-    if not any(len(k) >= 4 and re.search(rf'(?<![a-z0-9/]){re.escape(k)}(?![a-z0-9]|[-/][a-z0-9])', q) for k in item_keys([branch])):
-        return False
-    named = {t.rstrip('.') for t in re.findall(r'[\w.@/\[\]$+-]+', q)}
-    want = [f.replace('\\', '/').lower() for f in files]
-    leaf = [f.rsplit('/', 1)[-1] for f in want]
-    for f, base in zip(want, leaf):
-        hits = [t for t in named if t.rsplit('/', 1)[-1] == base]   # every mention of that name is this file; two files of one name: full paths
-        if not hits or not all(f == t or f.endswith('/' + t) for t in hits) or (leaf.count(base) > 1 and f not in hits):
-            return False
-    return True
+        return set()
+    m = SCOPE_Q.fullmatch(str(rec.get('ask') or rec.get('question') or '').replace('\\', '/'))   # the bare ask, never its Today context
+    if not m or not item_keys([m[1]], {}) & item_keys([branch]):
+        return set()
+    return set(re.split(r', and |, | and ', m[2])) & {f.replace('\\', '/') for f in files}
+
+
+def askuser_word(records, branch, files):
+    """The record that is the owner's scope word for all of `files` (owner 2026-12-26), else None. The newest such ask that names any
+    of them decides, so a later No beats an earlier yes; it must be a plain yes and name every file by its full path."""
+    asked = [r for r in records if scope_asked(r, branch, files)]
+    new = max(asked, key=lambda r: str(r.get('answeredAt') or ''), default=None)
+    if new is None or len(scope_asked(new, branch, files)) != len(set(files)):
+        return None
+    ans, opts = str(new.get('answer') or '').strip(), [o for o in new.get('options') or [] if isinstance(o, dict)]
+    pick = next((o for o in opts if ans.rstrip('.):').lower() in (str(o.get('key') or '').lower(), str(o.get('label') or '').lower())), None)
+    if (opts and not pick) or (pick and re.search(NOT_PLAIN, str(pick.get('description') or ''))):
+        return None
+    return new if re.fullmatch(PLAIN_YES, str(pick.get('label') or '') if pick else ans) else None
 
 
 def _rec_keys(rec):
@@ -369,6 +378,8 @@ def _answer(d, a, crew):
     o.update(status='answered', answer=ans, by=by, answeredAt=paths.kit_stamp())
     if a['source'] in ('askuser', 'chat') and a['agent'] in ('', 'coordinator'):
         o['source'] = a['source']
+    elif o.get('source') in ('askuser', 'chat'):   # a new answer never inherits the last one's source
+        del o['source']
     if a['rationale']:
         o['rationale'] = a['rationale']
     if a['sup_ids']:
@@ -704,8 +715,10 @@ def _check(d, a, crew):
 
     files = config.split_list([a.get('files')]) if a.get('files') else []
 
+    word = askuser_word(answered, a.get('branch'), files) if gates == ['scope'] else None
+
     def ok(rec):
-        if gates == ['scope'] and rec.get('gate') != 'scope' and askuser_scope(rec, a.get('branch'), files):
+        if word is not None and rec is word:
             return not i or str(rec.get('id') or '').lower() == i.lower()
         rl = rec_list(rec) or {}
         rec_refs = list(rl.get('refs') or [])

@@ -48,25 +48,38 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys, tmp_path):
 
 
 def test_the_owners_question_box_yes_is_a_scope_word_for_what_its_question_names(kit_env, capsys):
-    """Owner 2026-12-26: a plain yes given through AskUserQuestion counts as the scope word, only for the branch or task and the files named."""
-    q = 'May fix/sec-9 also edit web/app/Login.ts?'
-    rec = {'source': 'askuser', 'by': 'owner', 'gate': 'other', 'question': q, 'answer': 'Yes'}
-    ok = lambda branch='fix/sec-9', files=('web/app/Login.ts',), **kw: decide.askuser_scope({**rec, **kw}, branch, list(files))
+    """Owner 2026-12-26: a plain yes given through AskUserQuestion is the scope word, only for the one question form naming the branch or task
+    and every file by its full path; the newest such answer decides."""
+    b, f = 'fix/sec-9', 'web/app/Login.ts'
+    q = f'May {b} edit {f}?'
+    rec = {'source': 'askuser', 'by': 'owner', 'gate': 'other', 'question': 'Today: it fails. ' + q, 'ask': q, 'answer': 'Yes', 'answeredAt': '1'}
+    word = lambda files=(f,), branch=b, **kw: decide.askuser_word([{**rec, **kw}], branch, list(files)) is not None
     opts = [{'key': 'A', 'label': 'Yes (Recommended)'}, {'key': 'B', 'label': 'No'}]
-    assert ok() and ok(options=opts, answer='A') and ok(question='Edit Login.ts on fix/sec-9?')
+    two = f'May {b} edit {f} and web/app/Token.ts?'
+    assert word() and word(options=opts, answer='A') and word(ask=None, question=q) and word(gate=None) and word((f, 'web/app/Token.ts'), ask=two)
+    asks = [f'Should {b} revert {f}?', f'Keep {b} out of {f}?', f'Is {f} covered by a test on {b}?', f'Move the {f} edit of {b} to its own MR?',
+            f'May {b} edit Login.ts?', f'May {b} edit {f} but not web/app/Token.ts?', f'May {b}_old edit {f}?', f'May {b}.1 edit {f}?', f'May hot-{b} edit {f}?',
+            f'{b} is done. May fix/pay-3 edit {f}?', f'May {b} edit {f} and deploy it?', f'May we deploy {b}, which edits {f}?']
+    assert not [s for s in asks if word(ask=s)]
+    assert not word(ask='May fix/pay-3 edit web/app/Login.ts?', question=f'Today: {q} fails. May fix/pay-3 edit {f}?')   # the context is no ask
     refused = [{'source': 'chat'}, {'source': 'coordinator'}, {'by': 'sam'}, {'kind': 'envfix'}, {'options': opts, 'answer': 'B'}, {'answer': 'no'},
-               {'answer': 'yes, but only the tests'}, {'answer': 'Yes, and anything else it needs'}]
-    refused += [{'gate': g} for g in ('deploy', 'merge', 'premerge', 'rollback', 'secret', 'close', 'data', 'proof')]
-    assert not [kw for kw in refused if ok(**kw)]
-    assert not ok(branch='fix/sec-90') and not ok(branch='fix/sec') and not ok(branch='') and not ok(files=())   # another branch; no change named
-    assert not ok(files=('web/app/Login.ts', 'web/app/Token.ts')) and not ok(files=('api/Login.ts',))   # wider than the question
-    assert not ok(question='Edit Login.ts on fix/sec-9?', files=('web/app/Login.ts', 'api/Login.ts'))   # two files of one name
+               {'answer': 'yes, but only the tests'}, {'options': [{'key': 'A', 'label': 'Revert'}], 'answer': 'yes'},
+               {'options': [{'key': 'A', 'label': 'Yes', 'description': 'revert it to main'}], 'answer': 'A'}]
+    refused += [{'gate': g} for g in ('deploy', 'merge', 'premerge', 'rollback', 'secret', 'close', 'data', 'proof', 'plan')]
+    assert not [kw for kw in refused if word(**kw)]
+    assert not word(branch='fix/sec-90') and not word(branch='') and not word(()) and not word((f, 'web/app/Token.ts')) and not word(('api/Login.ts',))
+    assert not decide.askuser_word([rec, {**rec, 'answer': 'No', 'answeredAt': '2'}], b, [f])   # the newer No beats the older yes
     d = decide.paths.kit_path('decisions', create=True)
     jsonio.write_state(osp.join(d, 'dec-q.json'), {'id': 'dec-q', 'status': 'pending', 'kind': 'decision', 'gate': 'other', 'item': 'E3', 'question': q, 'options': opts})
-    check = lambda **kw: decide.decide('check', id_='dec-q', gate='scope', **{'branch': 'fix/sec-9', 'files': 'web/app/Login.ts', **kw})
+    check = lambda **kw: decide.decide('check', gate='scope', **{'id_': 'dec-q', 'branch': b, 'files': f, **kw})
+    answer = lambda a, **kw: decide.decide('answer', id_='dec-q', answer=a, no_publish=True, **kw)
     assert check() == 1   # not answered yet
-    assert decide.decide('answer', id_='dec-q', answer='A', source='askuser', no_publish=True) == 0 and check() == 0
-    assert check(files='web/app/Login.ts,web/app/Token.ts') == 1 and check(files='') == 1
+    assert answer('A', source='askuser') == 0 and check() == 0 and check(files=f + ',web/app/Token.ts') == 1 and check(files='') == 1
+    assert answer('B', source='askuser') == 0 and check() == 1
+    assert answer('A') == 0 and check() == 1   # a re-answer never inherits the source
+    assert answer('A', source='askuser', agent='devy-1') == 0 and check() == 1
+    jsonio.write_state(osp.join(d, 'dec-old.json'), {**rec, 'id': 'dec-old', 'status': 'answered', 'answeredAt': '2026-01-01T00:00:00Z'})
+    assert answer('B', source='askuser') == 0 and check(id_='dec-old') == 1 and check(id_='', item=b) == 1
     capsys.readouterr()
 
 

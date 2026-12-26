@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L39-345 rules · L348-538 diff checks · L541-802 context · L805-879 verb · L882-1082 selftest · L1085-1219 areas"""
+Sections: L39-347 rules · L350-540 diff checks · L543-807 context · L810-884 verb · L887-1087 selftest · L1090-1224 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.fmt import AWS_ID
@@ -154,9 +154,11 @@ def r_commits(c):
 CONV = 'required fact missing: conv'
 
 
-def repo_style(commits, style):
+def repo_style(commits, style, kit=False):
     """repos[].commitStyle (the repo's own commitlint rule) replaces the kit-wide subject rule (commitStyle) for that repo;
-    without one, a subject in commitFormat passes it."""
+    without one, a subject in commitFormat passes it (a kit tree stays Conventional)."""
+    if not style and kit:
+        return commits
     if not style:
         from crafty.lib.process_gates import format_subject
         return [(s, m, [x for x in f if x != CONV] if CONV in f and format_subject(m.split('\n', 1)[0].rstrip()) else f) for s, m, f in commits]
@@ -616,6 +618,7 @@ def code_key(code):
 
 def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
     """Collect MR, git diff, lint, and prose context dict consumed by precheck rule functions."""
+    from _kit.paths import is_kit_tree
     prose = _std()
     dk = DT.docs() if DT.gate_how('mrBody') == 'builtin:testingDocs' or DT.gate_how('finish') == 'builtin:testingDocs' else []
     docs = [{'label': d['mrLabel'], 'rx': DT.doc_link_rx(d), 'url': DT._pub_read(f'{tid}:{d["key"]}').get('url') if tid else ''} for d in dk if d['required'] and tid]
@@ -634,7 +637,7 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
                  emptyDiff=not files and bool(git(gdir, 'merge-base', base, head).strip()))   # a failed diff (missing ref, no shared history) is no empty MR
         rn = ((c['repo'] or '').split('/')[-1] or os.path.basename(os.path.normpath(gdir))).lower()
         row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and rn in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
-        c['marker'], c['commits'] = row.get('commitMarker') or '', repo_style(c['commits'], str(row.get('commitStyle') or ''))
+        c['marker'], c['commits'] = row.get('commitMarker') or '', repo_style(c['commits'], str(row.get('commitStyle') or ''), is_kit_tree(gdir))
         c['headMsg'] = git(gdir, 'log', '-1', '--format=%B', head) if c['marker'] else ''
         c['globs'] = DT.scope_of(branch_wt(gdir, branch) or gdir, DT.SCOPE, ref)
         c['outside'] = DT.scope_outside(files, c['globs']) if DT.scope_refusal(files, c['globs'], branch, ref, 'precheck') else []   # a recorded scope word passes
@@ -742,7 +745,9 @@ def finish_lint_gap(tid):
     except (SystemExit, Exception):   # tracker / host unreadable: the whole diff, as before
         rows = []
     br = git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
-    mr_base = next((r[4] for r in rows if r[3] == wt and r[6] == br and r[8] == 'opened'), '')   # its open MR's target: the lines the MR adds, no other
+    gd = lambda p: os.path.normcase(git(p, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()) if p else ''   # r[3] is the main checkout
+    mine = gd(wt)   # the open MR's target: the lines the MR adds, no other
+    mr_base = next((r[4] for r in rows if r[8] == 'opened' and mine and gd(r[3]) == mine and (r[6] == br if head == 'HEAD' else r[5] == hd)), '')
     full, mb = mr_base or f'origin/{DT.target_of(wt) or "main"}', merged_base(wt, head, rows)
     c = diff_facts(wt, mb or full, head)
     globs = DT.scope_of(wt, DT.SCOPE)
