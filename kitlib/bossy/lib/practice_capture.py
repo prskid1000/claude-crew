@@ -2,10 +2,11 @@
 kit's outward actions (adapters.invoke writes, wt push, the land train, pokey api writes, envy restart) -> kit-actions.jsonl; the world
 (P2 C3: the supervise beat's own host / ci / tracker answers, tapped in adapters.invoke) -> person events in world.jsonl, attributed
 against the ledger and deduped; compact lines, scrubbed (_kit.log.mask). The store, the action ledger and the tap: _kit/practice_ledger.py
-(read() is the P3 API). No model, no network call of its own; prints only the block that drops an agent's WAITING notice.
+(read() is the P3 API). No model, no network call of its own; prints only the block that drops an agent's WAITING notice and the
+WAKE lines of an ended wake wait.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/practice_capture.py hook < hook input (settings.json UserPromptSubmit); or import
 poll / turn_row. Exit codes: 0 always (fails open: a fault goes to the kit fault log).
-Sections: L19-52 owner turns · L55-139 world (C3) · L142-221 hook"""
+Sections: L20-56 owner turns · L59-143 world (C3) · L146-243 hook"""
 import json, os, re, sys, time
 import os.path as osp
 
@@ -28,6 +29,9 @@ URGENT = r"\b(?:urgent(?:ly)?|asap|immediately|right (?:now|away)|hotfix|critica
 _GAP = r'(?:(?!</?task-notification>|<summary>|</?result>).)*'   # one notice, one result: a quoted notice breaks the match
 WAITING = (r'\s*<task-notification>' + _GAP + r'<summary>Agent "(?:(?!</summary>)[^\n])*" is waiting on its own background work</summary>' + _GAP
            + r'<result>(?P<said>' + _GAP + r')</result>' + _GAP + r'</task-notification>\s*')
+NOTICE = (r'\s*<task-notification>' + _GAP + r'<output-file>(?P<file>[^<>\n]+)</output-file>' + _GAP + r'<summary>Background command "[^\n]*</summary>' + _GAP
+          + r'</task-notification>\s*')
+WAKE_CHARS = 9000   # param-ok: under the 10,000 characters Claude Code shows whole of a hook's context
 WAIT_LINE = r'(?m)^\W{0,3}WAITING: *(\S.*)'   # a last report under the same summary has no such line
 ASKS_WHO = r'(?i)\b(?:owner|coordinator|your?|(?:a|the) (?:person|human|user))\b(?!-)|^(?:needs?|blocked)\b|\bI (?:also )?need\b|\b(?:am|is|are) blocked\b'
 SKIP = r'^\s*<|bossy\.py supervise -Brief'   # injected notices and the heartbeat cron prompt: no owner turn
@@ -160,11 +164,29 @@ def only_waits(text):
     return bool(DEC.search(line[1])) or not re.search(ASKS_WHO, line[1])   # an open ask rings itself (wake wait), an answered one wakes its agent
 
 
+def wake_lines(text):
+    """The WAKE lines of an ended `bossy.py wake wait` from its notice's output file, '' for any other text or command: they save the coordinator the Read."""
+    m = re.fullmatch(NOTICE, text, re.S)
+    if not m or not re.search(r'[\\/]tasks[\\/][\w-]+\.output$', m['file']):
+        return ''
+    try:
+        with open(m['file'], encoding='utf-8', errors='replace') as h:
+            said = h.read(WAKE_CHARS + 1)
+    except OSError:
+        return ''
+    if not said.startswith('WAKE '):
+        return ''
+    return said.strip() if len(said) <= WAKE_CHARS else f"{said[:WAKE_CHARS]}\n(cut: the rest is in {m['file']})"
+
+
 def hook(j):
-    """One owner turn -> its event. An agent's notice that it only waits -> the block JSON: no coordinator turn (5% of all tokens, 2026-12-24)."""
+    """One owner turn -> its event. An agent's notice that it only waits -> the block JSON: no coordinator turn (5% of all tokens, 2026-12-24).
+    The notice of an ended wake wait -> its WAKE lines as context."""
     text = str(j.get('prompt') or '')
     if not j.get('agent_id') and only_waits(text):
         return json.dumps({'decision': 'block', 'reason': 'an agent only waits: its next notice comes'})
+    if not j.get('agent_id') and (said := wake_lines(text)):
+        return json.dumps({'hookSpecificOutput': {'hookEventName': 'UserPromptSubmit', 'additionalContext': said}}, ensure_ascii=False)
     if not text.strip() or j.get('agent_id') or crew_run(j) or agent() or os.environ.get('KIT_RUN') or re.search(SKIP, text):
         return
     f, prior = _file('events'), []

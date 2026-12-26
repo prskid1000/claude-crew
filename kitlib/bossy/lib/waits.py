@@ -1,8 +1,8 @@
 """waits: waits past their cap in bossy supervise (lib/waits.py; owner 2026-11-19 "too much waiting"): WAIT OVER CAP (a test lock or
 phone lane wait past supervise.stuckMinutes, with its holder), QA SLOW (a QA package past qa.packageMinutes, learned per lane), DEPLOY IDLE,
-STALLED (a turn ended on a wait nothing wakes). The build gate, env starts and trains flag on their own.
+STALLED (a turn ended on a wait nothing wakes), WAKE UNREAD (rows no `wake wait` printed). The build gate, env starts and trains flag on their own.
 Usage: hook point supervise-flags (bossy.lib.hooks) calls supervise_flags_waits. Exit codes: none (functions only).
-Sections: L13-138 waits · L141-169 flags"""
+Sections: L13-138 waits · L141-174 flags"""
 import glob, json, os, os.path as osp, re
 from math import inf
 
@@ -158,6 +158,11 @@ def supervise_flags_waits(auto_fix=False, at=None):
         out.append({'level': 'ACT', 'what': f"STALLED: {s['agent']} ended its turn waiting {s['min']} min ago with nothing to wake it: {s['said']}", 'kind': 'STALLED',
                     'who': s['agent'], 'age': f"{s['min']} min", 'problem': 'a wait with no live background command or monitor',
                     'action': f"{board.send_to(s['agent'], s['transcript'])}: your wait has no waker: rerun the wait as one background command whose exit wakes you (deploy watch, crafty.py pipes), or go on"})
+    from bossy.lib import wake
+    if n := wake.unread():
+        out.append({'level': 'ACT', 'what': f"WAKE UNREAD: {len(n)} message(s) to the coordinator that no wait printed, the oldest: {str(n[0].get('text') or n[0].get('source'))[:140]}", 'kind': 'WAKE',
+                    'who': 'coordinator', 'age': f"{int((at.timestamp() - float(n[0].get('ts') or 0)) / 60)} min", 'problem': 'no wake wait runs, or it hangs',
+                    'action': 'stop a background `bossy.py wake wait` that still runs (TaskStop), then start it again (skills/bossy/SKILL.md E1): it prints them'})
     for w in waits_over_cap(at, cap):
         out.append({'level': 'WATCH', 'what': f"WAIT OVER CAP: {w['agent']} waits {w['min']} min (cap {util._num(cap)}) for {w['why']}, held by {w['holder']}", 'kind': 'WAIT',
                     'who': w['agent'], 'age': f"{w['min']} min", 'problem': w['why'],

@@ -72,6 +72,27 @@ def test_an_interim_notice_wakes_nobody_unless_nobody_was_asked(kit_env):   # te
         assert dropped(said), said
 
 
+def test_a_wait_notice_brings_its_wake_lines(kit_env, tmp_path):
+    import json
+    from bossy.lib import practice_capture as pc
+    out = tmp_path / 'tasks' / 'b1x.output'
+    out.parent.mkdir()
+    note = (f'<task-notification>\n<task-id>b1x</task-id>\n<tool-use-id>toolu_1</tool-use-id>\n<output-file>{out}</output-file>\n<status>completed</status>\n'
+            '<summary>Background command "Wait for the next event" completed (exit code 0)</summary>\n</task-notification>')
+    added = lambda text=note, **k: json.loads(pc.hook({'prompt': text, **k}) or '{}').get('hookSpecificOutput', {}).get('additionalContext', '')
+    assert added() == ''   # no such file
+    said = 'WAKE coordinator board-msg from devy-1 [red]: main is red\nWAKE coordinator decide-ask dec-a (devy-1): May I?\n'
+    out.write_text(said, encoding='utf-8')
+    assert added() == said.strip() and added(agent_id='a1') == '' and added(f'{note}\nand a word') == ''
+    out.write_text('build ok\nWAKE x', encoding='utf-8')   # another background command
+    assert added() == ''
+    out.write_text('WAKE ' + 'x' * 20000, encoding='utf-8')
+    assert len(added()) < 9200 and str(out) in added()
+    other = tmp_path / 'notes.txt'
+    other.write_text(said, encoding='utf-8')
+    assert added(note.replace(str(out), str(other))) == ''   # not a task's output file
+
+
 def test_kit_merge_and_tracker_write_land_in_the_ledger(kit_env, monkeypatch):
     from _kit import adapters, host, tracker
     from bossy.lib import practice_capture as pc

@@ -2,7 +2,7 @@
 A verb maps to 'bossy.lib.<module>:<function>'.
 Exit codes: 0 ok · 1 problem / not answered / blocked / REFUSED <verb> · 2 usage · 3 not run, nothing
 changed: board beat unknown session (join first), land take QUEUED, land board on a stopped train (boarded, waits), land wait on a branch never
-boarded, supervise -Collect skipped, deploy restart host busy · 4 wake wait / land wait: no event within -MaxMinutes (land wait: 1 BOUNCED).
+boarded, supervise -Collect skipped, deploy restart host busy, wake wait already running · 4 wake wait / land wait: no event within -MaxMinutes (land wait: 1 BOUNCED).
 """
 import os, sys
 
