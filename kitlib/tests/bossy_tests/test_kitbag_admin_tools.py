@@ -54,7 +54,7 @@ def test_write_tools_skips_a_locked_file(mods, role_kit, monkeypatch):
 def test_agent_window_is_100k_or_more(mods):
     kt, _ = mods
     bad = lambda v: kt.schema_errors(kt.frontmatter(f'---\nname: da\ndescription: "A. Not for: b."\nautoCompactWindow: {v}\n---\n'), kt.SCHEMAS['agent'], 'fm')
-    assert bad('230000') == [] and all(bad(v) for v in ('99999', '230k', '0230000'))
+    assert bad('100000') == bad('230000') == [] and all(bad(v) for v in ('99999', '230k', '0230000'))
 
 
 def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
