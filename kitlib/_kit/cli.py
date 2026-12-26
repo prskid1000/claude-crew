@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L19-79 verbs · L82-242 parse · L245-359 run · L362-389 dispatch"""
+Sections: L19-79 verbs · L82-242 parse · L245-361 run · L364-391 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -320,8 +320,10 @@ def run_verb(script, verb, fn, tokens, usage=''):
         if clock:
             log.write_log('clock', 'start', clock)
     try:
+        log.CALL.pop('why', None)
         r = fn(*args, **named)
         rc = r if isinstance(r, int) and not isinstance(r, bool) else 0
+        why = log.CALL.pop('why', None)   # a verb that returns non-zero says why here
         if isinstance(r, (str, bool)):   # a returned value is printed
             print(r)
         elif isinstance(r, (list, tuple)):

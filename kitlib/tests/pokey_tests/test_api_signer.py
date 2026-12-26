@@ -342,3 +342,15 @@ def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, m
     monkeypatch.setattr(users, 'user_recipe', lambda target: {'app': {'steps': [{'into': 'ten', 'text': '{tenant}'}]}})
     monkeypatch.setattr('pokey.lib.ui.ui_call', lambda verb, *a: typed.append(a[0]) if verb == 'type' else [])
     assert users.ui_login('t', 'a') == 0 == users.ui_login('t', 'a', tenant='g') and typed == ['u', 'g'], typed
+
+
+def test_body_file_extension_is_safe_and_no_user_reaches_the_calls_log(monkeypatch):
+    from _kit import cli, log
+    from pokey.lib import api
+    head = {'content-disposition': 'inline; filename="=?UTF-8?Q?a.png?="'}   # an encoded word: was '.png?=', Errno 22
+    assert api._ext(head, 'image/png', b'x') == '.png'
+    rows = []
+    monkeypatch.setattr(api, 'call', lambda *a, **k: (['NO-USER x in target t'], 2))
+    monkeypatch.setattr(log, 'write_log', lambda stream, event='', fields=None, who_=None: rows.append((event, fields or {})))
+    assert cli.run_verb('pokey.py', 'api', api.api, ['/x']) == 2
+    assert [f['error'] for e, f in rows if e == 'end'] == ['NO-USER x in target t']

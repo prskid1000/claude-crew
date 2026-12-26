@@ -328,9 +328,9 @@ def render_commit(s):
 
 
 def check_ok(result):
-    """A checksRun result that passed: PASS, OK, 0, empty, or a runner count '52 passed' with no failures ('52 passed, 1 failed' is not)."""
+    """A checksRun result that passed: PASS, OK, 0, empty, or 'passed' / '52 passed' with no failures ('52 passed, 1 failed' is not)."""
     r = str(result or '').strip()
-    return r.upper() in ('PASS', 'OK', '0', '') or bool(re.match(r'(?i)^\d+\s+passed\b', r) and not re.search(r'(?i)\b[1-9]\d*\s+(failed|errors?)\b', r))
+    return r.upper() in ('PASS', 'OK', '0', '') or bool(re.match(r'(?i)^(\d+\s+)?pass(ed)?\b', r) and not re.search(r'(?i)\b[1-9]\d*\s+(fail\w*|errors?)\b', r))
 
 
 def mr_body_data(s):

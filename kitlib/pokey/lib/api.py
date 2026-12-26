@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-449 call · L452-509 verb"""
+Sections: L16-103 auth · L106-449 call · L452-511 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, params, paths
@@ -159,7 +159,7 @@ def send_http(method, uri, headers, body, ctype, timeout, ctx=None, opener=None,
 
 def _ext(rhead, ctype, b):
     m = re.search(r"filename\*?=(?:UTF-8'')?\"?([^\";]+)", str(rhead.get('content-disposition') or ''))
-    ext = osp.splitext(m.group(1))[1] if m else ''
+    ext = (re.match(r'\.[A-Za-z0-9]{1,10}', osp.splitext(m.group(1))[1]) or [''])[0] if m else ''   # an encoded-word name ends '.png?=' (Errno 22)
     if not ext:
         ext = next((e for rx, e in (('png', '.png'), ('jpe?g', '.jpg'), ('pdf', '.pdf'), ('zip', '.zip'), ('csv', '.csv'), ('sheet|excel', '.xlsx'))
                     if re.search(rx, ctype or '', re.I)), '')
@@ -485,6 +485,8 @@ def api(path: str = '', path_after_method: str = '', *, method='GET', body='', t
         if save:
             print(f'Api{_unsaved(save)}', file=sys.stderr)
         raise
+    if rc == 2:
+        log.CALL['why'] = lines[0]   # the calls log keeps it: NO-USER goes to stdout
     if rc == 2 and save:   # NO-USER goes to stdout, which a chained read often sends to /dev/null
         print(f'NO-USER{_unsaved(save)}', file=sys.stderr)
     try:

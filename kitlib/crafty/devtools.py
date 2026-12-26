@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L53-92 config · L94-178 run · L181-386 tracker · L389-667 process · L670-735 git host · L738-863 scope · L866-1144 MR ·
-  L1147-1248 republish · L1251-1586 artefact verbs · L1589-1604 plugins · L1607-1758 CLI
+Sections: L53-92 config · L94-178 run · L181-386 tracker · L389-667 process · L670-735 git host · L738-863 scope · L866-1152 MR ·
+  L1155-1256 republish · L1259-1594 artefact verbs · L1597-1612 plugins · L1615-1766 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -933,6 +933,13 @@ def _ref_path(host, repo):
     return remote(co)[1] if co and os.path.isdir(co) else repo
 
 
+def with_siblings(body, tid, own=''):
+    """A body's 'Sibling MRs: none' -> the task's other tracked MRs (own: this MR's ref, any repo path form)."""
+    key = lambda r: str(r).split('/')[-1].lower()
+    refs = [m for m in ((read_tracking().get('tasks') or {}).get(untag(tid)) or {}).get('mrs') or [] if key(m) != key(own)] if tid else []
+    return re.sub(r'(?m)^(- \*\*Sibling \w+:\*\* )none(?=\r?$| )', lambda x: x[1] + ', '.join(link_refs(m) for m in refs), body) if refs else body
+
+
 def refresh_mr_docs(tid, host=None, states=None):
     """The open MRs tracked for <tid> get both doc lines (finish publishes the docs after the MRs opened) -> the refs updated;
     states (a list) gets (ref, MR state, tester guide linked) per tracked MR."""
@@ -949,7 +956,7 @@ def refresh_mr_docs(tid, host=None, states=None):
             continue
         old = new = str(m.get('description') or m.get('body') or '').replace('\r\n', '\n')
         if m.get('state') == 'opened':
-            new = with_doc_lines(old, tid)[0]
+            new = with_siblings(with_doc_lines(old, tid)[0], tid, ref)
             if new != old and isinstance(_host('mr.update', type=host, repo=path, n=r[1], title=m.get('title') or '', body=new), dict):
                 done.append(ref)
             else:
@@ -1024,6 +1031,7 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
          ' "UI: <committed spec or screenshot link>" line (or "UI: not a UI change") - templates.md "MR spec"', file=sys.stderr)
     ex = _host('mr.list', type=host, repo=proj, state='opened', source_branch=src)   # one MR per branch: a re-run edits it
     old = next((x for x in ex if isinstance(x, dict) and x.get('web_url')), None) if isinstance(ex, list) else None
+    body_md = with_siblings(body_md, task_of_branch(src), f"{proj}!{old.get('iid') or old.get('number')}" if old else '')
     if old:
         push_new(worktree, src)
         up = _host('mr.update', type=host, repo=proj, n=old.get('iid') or old.get('number'), title=title, body=body_md)

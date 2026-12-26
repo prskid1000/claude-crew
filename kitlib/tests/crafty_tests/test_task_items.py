@@ -57,3 +57,22 @@ def test_new_task_key_product_name(kit_env):
         mp.setattr(ti, 'setting', lambda k, d=None: {'WS': 'Web Shop', 'BL': 'Blog'} if k == 'naming.products' else d)
         assert ti.new_task_key('x', '', 'web shop-PRC', True) == 'WS-PRC-000'
         assert ti.new_task_key('x', '', 'BL-PRC', True) == 'BL-PRC-000'
+
+
+def test_create_names_the_made_task_when_a_checklist_call_fails(kit_env, monkeypatch):
+    from _kit import jsonio, paths, tracker
+    from crafty.lib import task_items as ti, tracker_verb as tv
+    monkeypatch.setattr(tv, 'spec_gaps', lambda sp: [])
+    monkeypatch.setattr(tv, 'task_render', lambda sp, task='': {'name': 'N', 'description': 'D', 'items': [{'code': 'A-1'}], 'decisions': []})
+    monkeypatch.setattr(tv, '_prose', lambda t: [])
+    monkeypatch.setattr(ti, 'set_spec_key', lambda sp, task: None)
+    monkeypatch.setattr(ti, 'assert_code', lambda *a, **k: None)
+    monkeypatch.setattr(ti, 'kept_name', lambda task, spec, name, key: name)
+    monkeypatch.setattr(tracker, 'new_task', lambda *a, **k: {'id': 'NEW1'})
+
+    def refuse(*a, **k):
+        raise RuntimeError('HTTP 400')
+    monkeypatch.setattr(ti, 'set_task_checklist', refuse)
+    with pytest.raises(RuntimeError, match=r'NEW1 WAS created.*HTTP 400.*tracker update NEW1 -Spec'):
+        tv.publish_task_spec({'title': 't', 'proseOk': 'x'})
+    assert jsonio.read_state(paths.task_file('NEW1'))['spec'] == {'title': 't'}

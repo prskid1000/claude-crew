@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
-Sections: L22-101 spec · L104-229 publish · L232-279 scope · L282-713 the verb
+Sections: L22-101 spec · L104-237 publish · L240-287 scope · L290-721 the verb
 """
 import collections, copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -183,9 +183,17 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
             tracker.clear_memo(tid)
             nv = _d(tracker.get_task(tid))
             r['name'], sp['key'] = _s(nv.get('name')), ti.task_key(nv)
-    cl = ti.set_task_checklist(tid, ti.items_label(), r['items'], prune=replace_items, keep_done=replace_items and not force) if r['items'] else None
-    if r['decisions']:
-        ti.set_task_checklist(tid, 'Decisions', r['decisions'])
+    try:
+        cl = ti.set_task_checklist(tid, ti.items_label(), r['items'], prune=replace_items, keep_done=replace_items and not force) if r['items'] else None
+        if r['decisions']:
+            ti.set_task_checklist(tid, 'Decisions', r['decisions'])
+    except Exception as e:
+        if task:
+            raise
+        if not tracker.DRY:   # the made task keeps its spec: update finishes it
+            update_task_index(tid, lambda x: x.__setitem__('spec', {k: v for k, v in sp.items() if k != 'proseOk'}))
+        raise RuntimeError(f'tracker: {tid} WAS created, its checklists were not ({e}): do not create it again; finish it: '
+                           f'crafty.py tracker update {tid} -Spec <the same json>') from e
     nkx = [_s(_d(i).get('code')) for i in _l(sp.get('items'))]
     sp.pop('proseOk', None)
 
