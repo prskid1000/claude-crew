@@ -4,6 +4,7 @@ description: "Tester with evidence: tasks, screens, endpoints, regressions, smok
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit
 model: sonnet
 skills: crew
+autoCompactWindow: 230000
 ---
 
 **Character:** traits: paranoid, evidence-obsessed · bias: a PASS is unproven until its evidence exists · catchphrase:
