@@ -263,7 +263,8 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
               'cat a.py$?', 'cat big.txt; echo $?', 'date -s 1; cat a.py', 'cat a.py "$(rm b.py)"', 'echo "a$(rm b.py)"; cat a.py',
               'echo "; W=d;"; Z="a"b; grep -rn x $W', 'for f in W=d; do $f; done; grep -rn x $W', 'for f in W; do $f=d; done; cat $W/x.py', 'ls gone && for f in d; do echo; W=$f; done; cat $W/x.py',
               'ls gone && for f in a; do echo; W=d; done; cat $W/x.py', 'ls gone && for c in cd; do echo; $c d; done; cat x.py', 'for f in a b; do echo "x; done; echo \'"; done; rm a.py; cat a.py; echo \\\'',
-              'cat a.py; cd 2>/dev/null; cat a.py', 'echo "a`rm b.py`"; cat a.py', 'echo "\\\\$(rm b.py)"; cat a.py'):
+              'cat a.py; cd 2>/dev/null; cat a.py', 'ls gone && for f in d; do echo; c""d $f; done; cat x.py', 'ls gone && for f in d; do echo; 2>/dev/null c""d $f; done; cat x.py',
+'echo "a`rm b.py`"; cat a.py', 'echo "\\\\$(rm b.py)"; cat a.py'):
         assert gb.read_plan(c, tmp_path.as_posix()) is None, c
     eg = run('for f in big.txt a.py; do cat $f; done')   # a kept deny names a call ready to send
     assert 'big.txt' in eg and '(one call each: big.txt, a.py)' in eg and '$f' not in eg, eg

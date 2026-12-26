@@ -562,7 +562,7 @@ def _unroll(raw):
             return m.group(0)   # quoted text is no loop
         names.add(var)
         _need(re.search(r'(^|[;\n]|&&)[ \t]*$', raw[:m.start()]) and not re.search(r'''['"\\]''', _SPANS.sub('', body)))   # an open quote: the loop ends elsewhere
-        _need(not re.search(r'(?:^|[;\n&|])[ \t]*[^\s;&|]*[$=]', body))   # no assignment, no command word from a variable
+        _need(not re.search(r'''(?:^|[;\n&|])[ \t]*[^\s;&|]*[$='"]''', body))   # a command word is typed plain: no assignment, variable or quoted cd
         out = []
         for word in m.group(2).split():
             use = re.compile(rf'\$(?:{var}(?!\w)|\{{{var}\}})')
