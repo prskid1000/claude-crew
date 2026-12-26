@@ -679,3 +679,27 @@ def test_check_tests_folder_scripts(module_kit, py_val):
     assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out), out
     out = _check_show(module_kit, f'{py_val}/cases', 'sub/test_c.py::T::test_a')   # a node id keeps its ::name after the rebase
     assert 'cases/sub/test_c.py::T::test_a' in out, out
+
+
+def test_a_stale_incremental_compile_is_rerun_once_in_full(kit_env, tmp_path, monkeypatch, capsys):
+    """javac's 'Attempt to recreate a file' after an incremental compile: one full rerun, whose own result counts."""
+    from crafty.lib import check as C, container_tests as ct
+    (tmp_path / '.claude-stack.json').write_text('{"stack": "custom", "commands": {"compile": "mvn -q compile"}}')
+    monkeypatch.setattr(C, 'check_repo', lambda d: {'top': str(tmp_path), 'conf': {'name': 'm'}})
+
+    def plan(cmd, ck):
+        ck['state']['java_inc'] = {'mode': 'full' if ck['force'] else 'incremental'}
+        return cmd + (' -DfullRun' if ck['force'] else '')
+    monkeypatch.setattr(ct, 'add_reactor_test_flags', plan)
+    monkeypatch.setattr('crafty.lib.check_stamps.save_stamp', lambda *a, **k: None)
+    for full_rc in (0, 1):
+        ran = []
+
+        def gate(cmd, dir, log):
+            ran.append('-DfullRun' in cmd)
+            with open(log, 'w', encoding='utf-8') as h:
+                h.write('javax.annotation.processing.FilerException: Attempt to recreate a file for type x.Y\n')
+            return full_rc if ran[-1] else 1
+        monkeypatch.setattr('crafty.lib.gate.gate', gate)
+        assert C.check(dir=str(tmp_path), step='compile') == full_rc and ran == [False, True]
+        assert capsys.readouterr().out.count('rerunning once with -Force') == 1

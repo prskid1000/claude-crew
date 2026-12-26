@@ -84,7 +84,7 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
 - /buildy, while that FAIL blocks the merge: `steps.dev.localRounds` (0-3, default 1) fix rounds, then one stronger-model
   round (`steps.dev.localStrong` on), then `steps.dev.localOnFail`; a NONE report gets one round first (localRounds >= 1).
 - Down container engine: `crafty.py runtime use -Name docker`; `NOT RUN ... left to CI` is no pass: a container test your
-  brief or decision names runs with `-Force`.
+  brief or decision names runs when `-Tests` names it.
 - Env or lane limit: ENV-FIX first, never a waiver ask (phoney "Lane capabilities"; a standing rule: crafty D1 `-Rule`).
 - ENV GAP (engine start failed, owner's click timed out, empty local index, model limit; no ENV-FIX closes it): tests run
   in the MR pipeline: NOT_TESTED_LOCAL + pipeline link in the AI doc; localTest FAIL + envGap true (merged on green CI;

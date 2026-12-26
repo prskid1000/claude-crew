@@ -199,7 +199,7 @@ BAD_READS = {   # what a down, refusing or broken host sends: (exit code / HTTP 
     'lost': (502, 'Bad Gateway'), 'refused': (403, 'Forbidden'), 'a web page': (0, '<html>x</html>'), 'blank': (0, ''), 'an unknown object': (0, '{"ok": false, "reason": "x"}'),
     'an error object': (0, '{"message": "502 Bad Gateway"}'), 'an oauth error': (0, '{"error": "x", "error_description": "y"}'),
     'a bitbucket error': (0, '{"type": "error", "error": {"message": "x"}, "id": "7"}')}
-WRITES = {'git-host': {'mr.create', 'mr.update', 'mr.labels', 'mr.note', 'mr.merge', 'branch.protect'}, 'ci': set()}
+WRITES = {'git-host': {'mr.create', 'mr.update', 'mr.labels', 'mr.note', 'mr.merge', 'branch.protect'}, 'ci': {'play'}}
 
 
 @pytest.fixture

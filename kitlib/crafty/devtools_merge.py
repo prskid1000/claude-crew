@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-372 merge
+# Sections: L6-452 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -162,6 +162,74 @@ def unmerged_producers(proj, iid, state_of, tracking=None):
     return out
 
 
+def stated_wait(proj, iid, tid, state_of):
+    """WAIT text while an area that the run's brief merges first is not merged ('' when none). Read anew on every merge call; the open pairs stand in
+    this task's statedAfter, so bossy.py track run merges this MR after them. Two MRs that wait for each other: NOT_MERGED."""
+    from _kit import jsonio, tracker
+    from crafty.lib.process_gates import stated_run
+    brief, tasks, order = stated_run(tid) if tid else ('', {}, {})
+    known, me, st, lines, pairs, loop = read_tracking().get('tasks') or {}, _norm_ref(f'{proj}!{iid}') or (proj, iid), {}, [], [], ''
+    mine = lambda r: r[1] == me[1] and _same_repo(r[0], proj)
+
+    def refs(area):
+        return list(dict.fromkeys(me if mine(r) else r for t in tasks[area] for r in map(_norm_ref, (known.get(t) or {}).get('mrs') or []) if r))
+
+    def state(r):
+        if r not in st:
+            st[r] = state_of(*r)
+        return st[r]
+
+    def first(r):
+        """The areas that merge before MR r; one in the same MR never holds it."""
+        return list(dict.fromkeys(p for a in order if r in refs(a) or r == me and tid in tasks[a] for p in order[a] if r not in refs(p) and not (r == me and tid in tasks[p])))
+
+    def open_(area):
+        return [r for r in refs(area) if state(r) not in ('merged', 'closed')]
+    for area in first(me):
+        wait, names = open_(area), ', '.join(tasks[area])
+        lines += [f'waiting for producer {r[0]}!{r[1]} ({state(r) or "unknown"}; area {area}, task {names})' for r in wait]
+        pairs += [r for r in wait if r not in pairs]
+        if not any(state(r) != 'closed' for r in refs(area)) and not all((known.get(t) or {}).get('done') or tracker.status_is(str(task(t).get('status') or ''), 'closed') for t in tasks[area]):
+            lines.append(f'waiting for producer area {area} (task {names}): it has no MR yet')   # finished without an MR: nothing to wait for
+    for r in pairs:
+        todo, seen = [r], set()
+        while todo and not loop:
+            x = todo.pop()
+            if x == me:
+                loop = f'{r[0]}!{r[1]}'
+            elif x not in seen:
+                seen.add(x)
+                todo += [q for p in first(x) for q in open_(p)]
+    said = [] if loop else [f'{me[0]}!{me[1]}>{r[0]}!{r[1]}' for r in pairs]
+    if tid in known:
+        old = known[tid].get('statedAfter') or []
+        now = [x for x in old if _norm_ref(str(x).split('>')[0]) != me] + said
+        if now != old:
+            jsonio.update_tracking(lambda t: t['tasks'][tid].update(statedAfter=now))
+    if not lines:
+        return ''
+    src = f'merge order in {brief}, its contracts file or args'
+    if loop:
+        return '\n'.join(lines) + f'\n{proj}!{iid} and {loop} wait for each other: their areas share an MR ({src}): split the MR, or briefy corrects the order\nNOT_MERGED'
+    return ('\n'.join(lines) + f'\n{proj}!{iid} merges after them ({src}; wrong there: briefy corrects it, then run merge again)\n'
+            + ('not merged now: bossy.py track run (supervise) merges it once they merged' if said and tid in known else 'not merged now: run merge again once they merged') + '\nWAIT')
+
+
+def required_gap(H, m, proj, iid):
+    """Refusal text while a repos[].ci.requiredJobs job of this MR is not green ('' when none): a green pipeline hides a manual job nobody started."""
+    from crafty.lib.pipes import required_jobs
+    row = next((r for r in CFG.get('repos') or [] if isinstance(r, dict) and any(_same_repo(str(n), proj) for n in [r.get('name') or ''] + list(r.get('aliases') or []) if n)), {})
+    gaps = required_jobs(row, m, lambda verb, **a: H(verb, **a))
+    if not gaps:
+        return ''
+    say = ', '.join(f'{g["job"]} {g["status"]}' for g in gaps)
+    if any(g['status'] in ('failed', 'canceled') for g in gaps):
+        return f'required CI job red on !{iid}: {say}: fix it, do not merge\nPIPELINE_FAILED'
+    if any(g['status'] in ('manual', 'missing', 'skipped') for g in gaps):
+        return f'required CI job not run on !{iid}: {say} (repos[].ci.requiredJobs): start it on the head pipeline (missing: run a new pipeline), then run merge again\nNOT_MERGED'
+    return f'required CI job on !{iid}: {say}: crafty.py pipes -Mrs {proj}!{iid}, then run merge again\nWAIT'
+
+
 def held(proj):
     """mr-only, or holdMerge: true, a repo, a list (the one check: process_gates.merge_held over this run's CFG)."""
     from crafty.lib.process_gates import merge_held
@@ -299,6 +367,16 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     a, b = str(m.get('sha') or '').lower(), str(head or '').strip().lower()
     if head and not (min(len(a), len(b)) >= 7 and (a.startswith(b) or b.startswith(a))):   # the head this call merges, not the adapter's earlier read; a host may give a short sha
         return f'HEAD MOVED: !{iid} is at {str(m.get("sha") or "?")[:12]}, the reviewed head is {str(head)[:12]}: review the later commits\nNOT_MERGED'
+    if gap := stated_wait(proj, iid, _mr_task(m, proj, iid), lambda r, i: _host_mr_state(host, proj, r, i)):
+        from _kit import jsonio
+        if f'{proj}!{iid}' in (read_tracking().get('automerge') or {}):   # else track run arms it again
+            jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
+        if m.get('merge_when_pipeline_succeeds'):   # the order came after the schedule: the host would merge it on green
+            H('mr.unauto')
+            now = H('mr.get')
+            if not isinstance(now, dict) or not now.get('state') or now.get('merge_when_pipeline_succeeds'):
+                return f'its scheduled merge is NOT confirmed cancelled: check and cancel it on !{iid} now\n{gap}'
+        return gap
     ref = f'{proj.rsplit("/", 1)[-1]}!{iid}'
     if globs := merge_scope(SCOPE, scope_of(worktree, '', ref, branch=m.get('source_branch') or '')):   # the host's diff: what merges
         ch = H('mr.changes')
@@ -364,6 +442,8 @@ def _auto_merge(worktree, iid, max_wait, head=''):
                   f'run it, then merge again (or the coordinator merges by hand)\nNOT_MERGED')
             if not has:
                 return f'WAIT: no pipeline on !{iid} yet (a pipeline is still expected); run merge again in {int(max(30, no_ci_after + 10 - age - waited)) if none_yet else 60} s\nWAIT'
+    if not no_ci and (gap := required_gap(H, m, proj, iid)):
+        return gap
     if st in ('manual', 'skipped'):   # merge-when-green never fires
         return f'pipeline {st} on !{iid}: start its manual jobs (or ask the coordinator), then run merge again\nNOT_MERGED'
     if st == 'scheduled':

@@ -19,9 +19,9 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   instead). Product CI and lint configs change only through the repo owners' MRs.
 - **Ship:** contracts: a scope change stamped after your head commit is still yours; append-only when you write to it. One
   MR per repo, title `<tag><task>` (`tracker.branchTag`); force-push only your own branch. Task over 2+ repos: open all
-  its MRs together (supervise MR-SPREAD), merge each once green, producers (DB/API/library) first (`track add -MergeAfter`
-  holds a consumer). MR state in any text: only from the host at write time (`host mr.get`, merge's last line). Over the
-  prose limit `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` / `--prose-ok` only for a format the brief
+  its MRs together (supervise MR-SPREAD), merge each once green, producers (DB/API/library) first (a run's stated
+  order holds a consumer by itself; else `track add -MergeAfter`). MR state in any text: only from the host at write time
+  (`host mr.get`, merge's last line). Over the prose limit `wt commit`, `tracker comment`, `mr` refuse: rewrite (`-ProseOk` / `--prose-ok` only for a format the brief
   fixes).
 - **Tracker:** only `crafty.py tracker`; status roles, never board names: `inProgress` -> `review` (MR and `process.docs`
   posted) -> `promoted` (`track`, all merged; `steps.policy.gates.promote`) -> `inTest` (coordinator, after deploy). A role
@@ -41,8 +41,8 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   and merge refuse a head changed since the PASS), push, MRs (templates.md "MR spec"), `finish <task> cases review --ai
   cases`, `mr` again (doc links). Fix round (review, CI, failedTesting): a new round in the same AI doc and MR after its
   own PASS; never a new doc or an earlier round removed.
-- FIX round (blocking review findings, CI; should-fix: the MR's Follow-ups): task `failedReview`, then `inProgress`. Fix
-  or contest each in `disputes` (never a silent skip); every goal's local loop again before the push: cases result / round
+- FIX round (blocking review findings, CI; should-fix: the MR's Follow-ups): task `failedReview` (none there:
+  it sets `inProgress`), then `inProgress`. Fix or contest each in `disputes` (never a silent skip); every goal's local loop again before the push: cases result / round
   + `doc "<t>" cases --key <task>:testing-ai`, cases add for new checks, `mr --spec` again. Already-merged MR: a follow-up
   MR from a new branch off the target.
 - SHIP step (prompt-authorized; never ask): before each merge and on a merge CONFLICT: `$D wt sync -Dir <wt> -Mrs <iid>`

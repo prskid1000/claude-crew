@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-404 selftest · L407-1047 selftest helpers
+# Sections: L6-460 selftest · L463-1103 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -335,6 +335,62 @@ def selftest():
                    and merged() and not merged()[0]['auto'] and not [v for v, _ in calls if v.startswith('ci.')])
             CFG['repos'] = [{'name': 'r', 'ci': {'mrPipelines': True}}]; calls.clear(); g['_host'] = fake(cfg=False)
             expect('repos[].ci.mrPipelines true (an external CI): no result yet is never "no CI": no merge call', merge_word(auto_merge('.', '7', max_wait=0)) != 'MERGED' and not merged())
+        finally:
+            CFG.pop('repos') if repos0 is None else CFG.update(repos=repos0)
+        from _kit import jsonio as jio
+        from crafty.lib import process_gates as pg   # a merge order only the run's brief states
+        sr0, rt0, mt0, tk0 = pg.stated_run, g['read_tracking'], g['_mr_task'], g['task']
+        store = {'tasks': {'T1': {'mrs': ['g/r!7']}, 'T2': {'mrs': ['g/x-api!3']}}}
+        ust = jio.update_tracking; jio.update_tracking = lambda fn: fn(store)
+        ps, live, arm = {'3': 'opened'}, fake(cfg=False), {'merge_when_pipeline_succeeds': True}
+        stuck = []   # non-empty: the host does not cancel
+        order = lambda v, **a: {**live(v, **a), **arm} if v == 'mr.get' else (live(v, **a), arm.clear() if v == 'mr.unauto' and not stuck else None)[0]
+        store['automerge'] = {'g/r!7': {'sha': 'abc'}, 'g/r!8': {}}
+        ta = {'cart': ['T1'], 'pay-api': ['T2'], 'docs': ['T3']}
+        said = lambda o: lambda t: ('wave.md', ta, {'cart': [], 'pay-api': [], 'docs': [], **o})
+        pg.stated_run = said({'cart': ['pay-api', 'docs']})
+        g['read_tracking'], g['_mr_task'], g['task'] = (lambda *a: store), (lambda *a: 'T1'), (lambda t: {'status': 'closed'})
+        hs0, g['_host_mr_state'] = g['_host_mr_state'], lambda h, p, r, i: ps.get(str(i), 'opened')
+        kept = lambda: [x.split('>')[1].split('/')[-1] for x in store['tasks']['T1'].get('statedAfter') or []]
+        try:
+            calls.clear(); g['_host'] = order; r = auto_merge('.', '7')
+            expect(f'merge: an area the brief merges first is still open: WAIT naming it, its schedule cancelled, no merge call, the pair kept for track run ({r})',
+                   merge_word(r) == 'WAIT' and 'waiting for producer' in r and 'area pay-api, task T2' in r and 'wave.md' in r and not merged() and kept() == ['x-api!3']
+                   and [v for v, _ in calls if v == 'mr.unauto'] == ['mr.unauto'] and list(store['automerge']) == ['g/r!8'] and 'NOT confirmed' not in r)
+            for bad in (None, {}, 'boom'):   # the re-read after the cancel fails
+                arm['merge_when_pipeline_succeeds'] = True; cut = []
+                g['_host'] = lambda v, **a: bad if v == 'mr.get' and cut else (order(v, **a), cut.append(1) if v == 'mr.unauto' else None)[0]
+                r = auto_merge('.', '7')
+                expect(f'merge: a failed re-read after the cancel ({bad!r}) is said, never counted as cancelled', r.startswith('its scheduled merge is NOT confirmed') and merge_word(r) == 'WAIT')
+            g['_host'] = order
+            stuck.append(1); arm['merge_when_pipeline_succeeds'] = True; r = auto_merge('.', '7')
+            expect('merge: a schedule the host kept is said first', r.startswith('its scheduled merge is NOT confirmed cancelled') and merge_word(r) == 'WAIT')
+            arm.clear(); pg.stated_run = said({}); calls.clear()
+            expect('merge: a corrected brief lifts the hold and its stored pair', merge_word(auto_merge('.', '7')) == 'MERGED' and kept() == [])
+            live = fake(cfg=False); ta['last'] = ['T4']; store['tasks']['T4'] = {'mrs': ['g/r!7']}
+            pg.stated_run = said({'pay-api': ['cart'], 'last': ['pay-api']}); calls.clear(); r = auto_merge('.', '7')
+            expect(f'merge: two MRs that wait for each other (areas share one): NOT_MERGED naming both, no pair kept ({r})',
+                   merge_word(r) == 'NOT_MERGED' and 'wait for each other' in r and not merged() and kept() == [])
+            ta.pop('last'); store['tasks'].pop('T4'); pg.stated_run = said({'cart': ['pay-api', 'docs']})
+            store['tasks']['T2'] = {'mrs': ['g/r!7']}; store['tasks']['T3'] = {'done': True}
+            expect('merge: a producer area whose task shares this MR never holds it', merge_word(auto_merge('.', '7')) == 'MERGED')
+            live = fake(cfg=False); store['tasks'].pop('T3'); store['tasks'].pop('T2'); g['task'] = lambda t: {'status': 'in progress'}; calls.clear(); r = auto_merge('.', '7')
+            expect('merge: a producer area without an MR yet: WAIT', merge_word(r) == 'WAIT' and 'it has no MR yet' in r and not merged())
+            store['tasks'].update(T2={'mrs': ['g/x-api!3']}, T3={'done': True}); ps['3'] = 'merged'; calls.clear()
+            expect('merge: every producer merged, or finished without an MR: MERGED', merge_word(auto_merge('.', '7')) == 'MERGED')
+        finally:
+            pg.stated_run, g['read_tracking'], g['_mr_task'], g['task'], g['_host_mr_state'], jio.update_tracking = sr0, rt0, mt0, tk0, hs0, ust
+        repos0 = CFG.get('repos'); CFG['repos'] = [{'name': 'r', 'target': 'main', 'ci': {'requiredJobs': [{'job': 'unit-api', 'paths': ['api/**']}]}}]
+        try:
+            got = {}
+            for js, play in (('manual', {'id': 9}), ('manual', {}), ('failed', {}), ('success', {})):   # the pipeline is green in all four
+                base = fake(hp={'id': 5, 'status': 'success'}); calls.clear()
+                g['_host'] = lambda v, **a: {'ci.jobs': [{'id': 9, 'name': 'unit-api', 'status': js}], 'ci.play': play, 'mr.changes': {'changes': [{'new_path': 'api/A.java', 'old_path': 'api/A.java'}]}}[v] \
+                    if v in ('ci.jobs', 'ci.play', 'mr.changes') else base(v, **a)
+                with _c.redirect_stderr(io.StringIO()):
+                    got[js + str(len(play))] = (merge_word(auto_merge('.', '7')), len(merged()))
+            expect(f'merge: a required CI job (repos[].ci.requiredJobs) that is not green stops a green pipeline ({got})',
+                   got == {'manual1': ('WAIT', 0), 'manual0': ('NOT_MERGED', 0), 'failed0': ('PIPELINE_FAILED', 0), 'success0': ('MERGED', 1)})
         finally:
             CFG.pop('repos') if repos0 is None else CFG.update(repos=repos0)
         calls.clear(); g['_host'] = fake(hp={'status': 'running'}, put={'state': 'opened'})
@@ -917,11 +973,11 @@ def _publish_selftest(expect, refused):
         expect('finish lists each MR with its tester guide state; refused before the status move',
                'MR web!5 (opened): tester guide MISSING' in fe.getvalue() and 'MR web!6 (merged): tester guide linked' in fe.getvalue() and not [a for a in calls if a[0] == 'status'])
         hc = []
-        cf0 = g['changed_files']
+        cf0, pn0 = g['changed_files'], g['push_new']; g['push_new'] = lambda w, s: hc.append('push')
         g.update(remote=lambda w: ('gitlab', 'g/r'), changed_files=lambda w, b: [], _run=lambda *a, **k: 'f/x', _host=lambda v, **a: hc.append(v) or (
             [{'iid': 5, 'web_url': 'https://h/g/r/5'}] if v == 'mr.list' else {'web_url': 'https://h/g/r/5'}))
         u = mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main')
-        expect('mr: an open MR from the branch is edited (mr.update), never a second one', u == 'https://h/g/r/5' and hc == ['mr.list', 'mr.update'])
+        expect('mr: an open MR from the branch gets its new commits, then is edited (mr.update), never a second one', u == 'https://h/g/r/5' and hc == ['mr.list', 'push', 'mr.update']); g['push_new'] = pn0
         hc.clear(); uc = mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main', check=True)
         with contextlib.redirect_stderr(io.StringIO()):
             g['PROSE_OK'] = ''; (refused if os.path.exists(os.path.join(KIT_DIR, 'skills/crafty/references/templates.md')) else lambda *x: None)('mr --check: an over-limit body is refused before the push (a test kit without templates.md has no limits)', lambda: mr_create('.', 'fix(x): y', '## Summary\n' + 'word ' * 400 + '\n## Changes\n## How tested\n## Risks\n## Links\n', 'main', check=True), 'mr-body refused'); g['PROSE_OK'] = 'selftest'

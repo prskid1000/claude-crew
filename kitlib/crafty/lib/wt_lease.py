@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-397 lease · L400-539 release"""
+Sections: L19-410 lease · L413-552 release"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -67,6 +67,19 @@ def _task_items():
         raise NotImplementedError('crafty.lib.task_items (task_branch, test_task_branch) is not ported yet') from e
 
 
+def branch_of_task(o, verb, tail):
+    """The task's standard branch; a task the tracker does not give: the refusal ends with the command that needs no task."""
+    try:
+        return _task_items().task_branch(o.task)
+    except RuntimeError as e:
+        from _kit import net, tracker
+        gone = tracker.task_gone(e)
+        if not gone and (net.transient(str(e)) or re.search(tracker.AUTH_RX + r'|has no kit key|not on PATH', str(e))):   # a fault, or the task is there
+            raise
+        raise WtError(f"{e}\n{'no tracker task for ' + o.task if gone else 'if the tracker has no task ' + o.task + ' (look first)'}: crafty.py wt {verb} -Repo {o.repo or '<repo>'} -Branch fix/{paths.slug(o.task).lower()}{tail} "
+                      f"-Override '{o.task} has no tracker task'") from None
+
+
 def _dump(o):
     return json.dumps(o, indent=2, default=str)
 
@@ -128,7 +141,7 @@ def wt_lease(o):
             if o.branch:
                 print(f'default:  -Branch {o.branch} (your last lease on {rl_last}; pass -Branch for another)')
     if not o.branch and o.task:
-        o.branch = _task_items().task_branch(o.task)
+        o.branch = branch_of_task(o, 'lease', f" -Agent {o.agent or '<id>'}")
         print(f'branch:   {o.branch} (kitbag.py naming make branch)')
     elif o.task:
         _task_items().test_task_branch(o.task, o.branch)

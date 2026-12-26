@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-635 reads · L638-1244 writes · L1247-1357 prior ·
-  L1360-1369 moved
+Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-635 reads · L638-1250 writes · L1253-1363 prior ·
+  L1366-1375 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -742,9 +742,13 @@ def _set_status_raw(i, status, scope=''):
 
 
 def set_status(task_id, key, back='', deployed=''):
-    """Set-TrackerStatus: a role or name; off roles, scope-less roles and repeat writes skipped ('SKIPPED: ...'); promoted
+    """Set-TrackerStatus: a role or name; off roles, scope-less roles (failedReview: inProgress) and repeat writes skipped ('SKIPPED: ...'); promoted
     passes steps.policy.gates.promote; inTest needs a deploy record (task-items in_test_write)."""
+    from . import steps
     raw, st = key, status_key(key)
+    fix = st == 'failedReview' and steps.step('steps.tracker.failedReview') != 'off'   # a fix round: a tracker or scope without the role takes inProgress
+    if fix and not statuses().get(st):
+        st = 'inProgress'
     if status_off(st):
         skip = f'SKIPPED: {task_id} kept: the org has no {st} status'
         print(f'tracker: {skip}')
@@ -757,6 +761,8 @@ def set_status(task_id, key, back='', deployed=''):
     except Exception:
         was = None
     sc = str((was or {}).get('list') or '')
+    if fix and sc and not list(hook('role_names')(st, sc)) and not status_off('inProgress'):
+        st = 'inProgress'
     st = hook('in_test_write')(task_id, raw, st, deployed, sc, True)
     if sc and st in statuses() and not list(hook('role_names')(st, sc)):
         skip = f"SKIPPED: {task_id} kept '{(was or {}).get('status')}': scope {sc} has no {st} status (step skipped; crafty.py tracker roles {sc})"

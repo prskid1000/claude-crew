@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L17-172 poms · L175-232 reactor · L235-329 engine · L332-635 java incremental
+Sections: L17-172 poms · L175-232 reactor · L235-332 engine · L335-638 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
 import os.path as osp
@@ -261,8 +261,11 @@ def exit_container_local(only_container, ck):
     if not only_container:
         print(f"[check] container tests named with unit tests: no persistence change (tests.containerWhen '{key}'): name the unit tests alone, CI runs the rest")
         return
+    if ck.get('named'):   # the call names them (a brief, a failing test); -Touched's own picks stay with CI
+        print(f"[check] container tests run here: -Tests names them ({ck['named']})")
+        return
     print(f"[check] NOT RUN: container / integration tests left to CI: the diff touches no persistence path (tests.containerWhen '{key}'). "
-          'Not a pass: a brief, decision or failing test that names them -> -Force runs them here (the engine is leased and started)')
+          'Not a pass: a brief, decision or failing test that names them -> -Tests <them> runs them here (the engine is leased and started)')
     raise SystemExit(0)
 
 

@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-128 deps · L131-618 verb · L621-752 remove
+Sections: L25-82 helpers · L85-128 deps · L131-635 verb · L638-769 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -156,7 +156,7 @@ def _new(o):
     from _kit.os_ import wt_root_for
     from _kit.tracker import task_tag_rx
     if not o.branch and o.task:
-        o.branch = P._task_items().task_branch(o.task)
+        o.branch = P.branch_of_task(o, 'new', f" -Target {o.target or '<branch>'} -Name {o.name or '<name>'}")
     elif o.task:
         P._task_items().test_task_branch(o.task, o.branch)
     if not o.target and o.repo and o.paths:   # repos[].targets: the main line of the paths
@@ -422,6 +422,18 @@ def _all_staged(d, skip):
 
 
 def _commit(o):
+    """wt commit; refused or failed: the files that were untracked before it are untracked again (a slot's leftovers, 2,119 files, stayed staged)."""
+    o.fresh = None   # (worktree, its untracked files), read before the first git add
+    rc = 1
+    try:
+        rc = _commit_checked(o)
+    finally:
+        if rc and o.fresh and o.fresh[1]:
+            git(o.fresh[0], 'reset', '-q', '--pathspec-from-file=-', '--pathspec-file-nul', input='\0'.join(f':(literal){x}' for x in o.fresh[1]))
+    return rc
+
+
+def _commit_checked(o):
     from _kit.config import setting, split_list
     from _kit.os_ import prose_check
     from crafty.lib.process_gates import commit_marker, commit_style, commitlint_why, set_commit_env
@@ -480,6 +492,8 @@ def _commit(o):
     ig = setting('commit.ignore', None)   # test-run output never blocks a commit or lands in an MR
     ig = ig if ig is not None else [r.get('ignore') for r in test_runners() or [] if isinstance(r, dict)]
     skip = [f':(exclude,glob){x}' for y in (ig if isinstance(ig, list) else [ig]) for x in (y if isinstance(y, list) else [y]) if x]
+    if not o.no_stage:
+        o.fresh = d, P._lines(git(d, '-c', 'core.quotepath=false', 'ls-files', '--others', '--exclude-standard', '--', '.', *skip))
     if stage:
         gone = P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only', '--no-renames', '--diff-filter=D'))   # git rm'd: git add knows no such file
         todo = [x for x in stage if x.replace('\\', '/') not in gone or osp.lexists(osp.join(d, x))]
@@ -546,7 +560,7 @@ def _commit(o):
     row = work.caller(agent=o.agent, dir=d)
     work.note(row, revive=False, doing=f"wt commit -Dir {d}{_again(o, stage, msg)}, HEAD was {_out(git(d, 'rev-parse', '--short', 'HEAD'))}")
     set_commit_env()   # the process exits after the commit
-    nh = ''
+    nh, was = '', _out(git(d, 'rev-parse', '-q', '--verify', 'HEAD'))
     if src:   # hooks off for this commit only: an empty hooks folder, gone after it
         import shutil, tempfile
         nh = tempfile.mkdtemp(prefix='kit-no-hooks-', dir=git_dir(d))   # arch-ok: inside the repo's git dir, removed after the commit
@@ -557,6 +571,9 @@ def _commit(o):
         if nh:
             shutil.rmtree(nh, ignore_errors=True)
     _echo(r)
+    if not r.code and not amend and _out(git(d, 'rev-parse', '-q', '--verify', 'HEAD')) == was:   # never a silent 0
+        work.note(row, revive=False, doing='')
+        _err(f'commit failed: git commit exited 0 and HEAD is still {was[:10] or "unborn"} (a hook undid it?): look at git -C {d} status, then commit again')
     if src and not r.code:
         print(f'exact pick of {src}: -U0 patch equal{" (-Conflicts: " + o.conflicts + ")" if o.conflicts else ""}, hooks off ({o.decision})')
     if not r.code and not is_merge and not is_kit:   # tidy-26: lint-staged prettier added ~60 reformat-only hunks to test files

@@ -154,3 +154,33 @@ def test_release_keeps_an_edit_beside_a_removed_file(monkeypatch, tmp_path, hook
     assert 'my work' in kept and 'deleted file' in kept and '+new' in kept and git(s, 'status', '--porcelain').stdout.strip() == '?? credentials.json'
     assert (s / 'credentials.json').read_text() == 'mine' and 'credentials' not in kept and not list((kit / 'wt-slots').glob('*.json'))
     assert bool(list(kit.glob('wip-patches/*.hook-diff'))) == ('clobber' in hook)
+
+
+def test_a_task_the_tracker_lacks_gets_the_command_without_it(monkeypatch):
+    """wt lease and wt new on an item without a tracker task: the refusal ends with the exact command that needs none."""
+    from types import SimpleNamespace
+
+    def gone(t):
+        raise RuntimeError(f'tracker view {t} failed (Task not found)')
+    monkeypatch.setattr(L, '_task_items', lambda: SimpleNamespace(task_branch=gone))
+    o = SimpleNamespace(task='SEC-7', repo='shop', agent='devy-x')
+    with pytest.raises(P.WtError) as ex:
+        P.branch_of_task(o, 'lease', ' -Agent devy-x')
+    assert str(ex.value).splitlines() == ['tracker view SEC-7 failed (Task not found)',
+                                          "no tracker task for SEC-7: crafty.py wt lease -Repo shop -Branch fix/sec-7 -Agent devy-x -Override 'SEC-7 has no tracker task'"]
+
+    def cut(t):
+        raise RuntimeError(f'tracker (x): task view failed (exit 1): failed to fetch task {t}: API error (HT...')   # the CLI cuts its reason: said as a condition
+    monkeypatch.setattr(L, '_task_items', lambda: SimpleNamespace(task_branch=cut))
+    with pytest.raises(P.WtError, match=r"\nif the tracker has no task SEC-7 \(look first\): crafty.py wt lease -Repo shop -Branch fix/sec-7"):
+        P.branch_of_task(o, 'lease', '')
+    for why in ('HTTP 503 Service Unavailable', 'task view failed: 401 token expired', 'the tracker CLI is not on PATH', 'wt: task SEC-7 has no kit key: pass -Branch, or key the task first'):   # the task is there, or nobody knows
+
+        def fail(t, why=why):
+            raise RuntimeError(why)
+        monkeypatch.setattr(L, '_task_items', lambda f=fail: SimpleNamespace(task_branch=f))
+        with pytest.raises(RuntimeError) as ex:
+            P.branch_of_task(o, 'lease', '')
+        assert str(ex.value) == why
+    monkeypatch.setattr(L, '_task_items', lambda: SimpleNamespace(task_branch=lambda t: 'fix/' + t))
+    assert P.branch_of_task(o, 'lease', '') == 'fix/SEC-7'

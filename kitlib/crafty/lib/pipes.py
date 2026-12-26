@@ -1,13 +1,14 @@
 """crafty pipes: wait for MR / PR pipelines and print one JSON status line.
 No -Mrs: a wt worktree's open MRs of its branch, else the open MRs of tracked tasks (-Run: its wave); -Branch: a deploy branch's newest run.
 Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] [-Run <run>] [-Repo <r> -Branch <b> [-Sha <sha>]] [-Findings] [-Agent <you>]
-Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled or a bad url (-UntilMerged: closed too), even with others running ·
+Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
+(-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L17-69 state · L72-151 pipes
+Sections: L18-117 state · L120-202 pipes
 """
 import json, os, os.path as osp, re, sys, time
 
-from _kit import cli, config, host, jsonio, proc
+from _kit import cli, config, host, jsonio, proc, stops
 from _kit import params
 from crafty.lib.process_gates import wait_backoff
 
@@ -15,10 +16,49 @@ BUSY = ('created', 'pending', 'running', 'waiting_for_resource', 'preparing', 's
 
 
 # ---- state: one MR (or branch:<repo>@<branch>) -> {mr, status[, job, reason, infra, error]}
-def pipe_failure(o, rq, pid):
-    """Attach failed job name and last 8 error lines from its trace when pipeline status is failed."""
+def required_jobs(row, mr, ask):
+    """[{job, status}] of the repos[] row's ci.requiredJobs [{job, paths}] that are not green on an MR into a main line whose diff touches the paths
+    (an unread or cut diff: all). A manual one is started. ask(verb, **args): the host call. The host calls a pipeline green while such a job never ran."""
+    from crafty.lib.scope import scope_outside
+    rows = [x for x in ((row or {}).get('ci') or {}).get('requiredJobs') or [] if isinstance(x, dict) and x.get('job')]
+    lines = [x for x in [row.get('target'), *(t.get('branch') for t in row.get('targets') or [] if isinstance(t, dict))] if x] if rows else []
+    if not rows or lines and mr.get('target_branch') not in lines:
+        return []
+    ch = ask('mr.changes')
+    ch = ch if isinstance(ch, dict) else {}
+    files = sorted({p for c in ch.get('changes') or [] for p in (c.get('new_path'), c.get('old_path')) if p})
+    due = [x for x in rows if not files or ch.get('overflow') or not x.get('paths') or len(scope_outside(files, x['paths'])) < len(files)]
+    pid = (mr.get('head_pipeline') or {}).get('id')
+    jobs = ask('ci.jobs', id=pid) if due and pid else None
+    out = []
+    for x in due:
+        j = next((j for j in jobs if isinstance(j, dict) and j.get('name') == x['job']), {}) if isinstance(jobs, list) else None
+        st = 'unknown' if j is None else host.ci_word(j.get('status')) if j else 'missing'
+        if st == 'manual':
+            try:
+                r = ask('ci.play', id=j.get('id'))
+            except stops.Stopped as e:   # the owner's stop holds this start: the job stays manual, the MRs after it go on
+                r = print(f"required CI job {x['job']} not started: {e}", file=sys.stderr)
+            if isinstance(r, dict) and r.get('id'):
+                st = 'pending'
+                print(f"started the required CI job {x['job']} (manual, repos[].ci.requiredJobs)", file=sys.stderr)
+        if st != 'success':
+            out.append({'job': x['job'], 'status': st})
+    return out
+
+
+def required_open(repo, mr, type_=''):
+    """required_jobs by the kit's config, asked in this process."""
+    rq = {'repo': repo, 'n': mr.get('iid'), **({'type': type_} if type_ else {})}
+    n = str(repo).split('/')[-1].lower()
+    row = next((r for r in config.value('repos', []) or [] if isinstance(r, dict) and n in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
+    return required_jobs(row, mr, lambda verb, **a: host.invoke(verb, {**rq, **a}, no_memo=verb != 'mr.changes'))
+
+
+def pipe_failure(o, rq, pid, name=''):
+    """Attach failed job name (name: that job) and last 8 error lines from its trace when pipeline status is failed."""
     if o.get('status') == 'failed' and pid:
-        job = next((j for j in host.invoke('ci.jobs', {**rq, 'id': pid}) or [] if 'failed' in (str(j.get('status')), str(j.get('state')))), None)
+        job = next((j for j in host.invoke('ci.jobs', {**rq, 'id': pid}) or [] if 'failed' in (str(j.get('status')), str(j.get('state'))) and name in ('', j.get('name'))), None)
         if job:
             o['job'], o['reason'], o['infra'] = job.get('name'), str(job.get('failure_reason') or job.get('reason') or ''), job.get('reason') == 'infra'
             trace = [re.sub(r'^\S+Z \d+O ', '', re.sub(r'\x1b\[[0-9;]*m', '', x)) for x in str(host.invoke('ci.log', {**rq, 'id': job.get('id')}) or '').split('\n')]
@@ -66,7 +106,15 @@ def pipe_state(url, sha='', until_merged=False, no_mr_ci=(), mr_ci=()):
         named = lambda ns: any(f"/{u['repo']}".lower().endswith(f'/{x}') for x in ns)
         no_ci = named(no_mr_ci) or not p and not named(mr_ci) and host.invoke('ci.config', {'repo': u['repo'], 'ref': mr.get('target_branch'), 'type': u['type']}) is False
         return {'mr': url, 'status': 'no-ci' if no_ci else 'unknown' if p else 'no-pipeline'}
-    return pipe_failure({'mr': url, 'status': p.get('status')}, {'repo': u['repo'], 'type': u['type']}, p.get('id'))
+    o, name = {'mr': url, 'status': p.get('status')}, ''
+    if o['status'] not in ('failed', 'canceled') and (gaps := required_open(u['repo'], mr, u['type'])):
+        red = next((g for g in gaps if g['status'] in ('failed', 'canceled')), None)
+        o['required'] = [f"{g['job']} {g['status']}" for g in gaps]
+        if red:
+            o['status'], name = red['status'], red['job']
+        elif o['status'] in ('success', 'manual', 'skipped'):   # started or running: busy; else a person starts it
+            o['status'] = 'manual' if all(g['status'] in ('manual', 'missing', 'skipped') for g in gaps) else 'running'
+    return pipe_failure(o, {'repo': u['repo'], 'type': u['type']}, p.get('id'), name)
 
 
 # ---- pipes: poll until none busy, the time is up or (-UntilMerged) one never merges
@@ -135,6 +183,7 @@ def pipes(word: str = '', *, mrs: list = None, max_minutes: int = None, until_me
         states = [pipe_state(s['mr'], sha, until_merged, no_mr_ci, mr_ci) if s['status'] not in ('merged', 'closed', 'bad-url') else s for s in states]
     if busy and not any(s['status'] in ('failed', 'canceled', 'closed', 'bad-url') for s in states):
         print(f"pipes: still {' '.join(str(s['status']) for s in busy)} after {max_minutes} min: run it again", file=sys.stderr)
+    stuck = [s for s in states if s['status'] == 'manual' and s.get('required')]   # a required job no wait starts
     if findings:   # the workflow's fix round reads these as they are
         fs = []
         for s in [s for s in states if s['status'] == 'failed']:
@@ -144,8 +193,10 @@ def pipes(word: str = '', *, mrs: list = None, max_minutes: int = None, until_me
                        'problem': f"{'INFRA ' + s['reason'] + ': no code fault. ' if s.get('infra') else ''}The MR pipeline failed in job {jn}:\n{why}",
                        'fix': 'Retry the pipeline on the same sha once the CI capacity is back; no code change.' if s.get('infra') else
                        'Reproduce the failing job locally through the gate (crafty.py check), fix the cause, push, green pipeline.'})
+        fs += [{'mr': s['mr'], 'file': 'CI job ' + ', '.join(s['required']), 'severity': 'blocking', 'problem': f"required CI job did not run: {', '.join(s['required'])} (repos[].ci.requiredJobs)",
+                'fix': 'Start it on the head pipeline; missing: run a new pipeline.'} for s in stuck]
         print(json.dumps({'done': not busy, 'findings': fs}, separators=(',', ':'), ensure_ascii=False))
         return 0
     print(json.dumps({'done': not busy, 'mrs': states}, separators=(',', ':'), ensure_ascii=False))
     red = ('failed', 'canceled', 'bad-url') + (('closed',) if until_merged else ())
-    return 1 if any(s['status'] in red for s in states) else 4 if busy else 0   # a red one wins over one still running
+    return 1 if stuck or any(s['status'] in red for s in states) else 4 if busy else 0   # a red one wins over one still running

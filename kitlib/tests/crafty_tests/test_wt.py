@@ -484,3 +484,36 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
         git(o2, 'push', '-q', 'origin', 'HEAD:main')
         assert W._sync(NS(dir=str(g), agent='', mrs='')) == 1
         assert osp.exists(''.join(W.meta(str(g), 'carry-clash')).strip())
+
+
+@pytest.mark.real
+def test_wt_commit_refused_or_undone_leaves_no_trace(module_kit, outer, tmp_path):
+    """A commit a hook refuses leaves the untracked files untracked and what the caller staged staged; one a hook undid is a failure, never exit 0;
+    a message of several lines is one commit."""
+    r = tmp_path / 'left'
+    git(tmp_path, 'init', '-q', '-b', 'main', str(r))
+    (r / 'a.txt').write_text('a\n')
+    save_git_repo(r, 'chore: base')
+    hk = tmp_path / 'hooks'
+    hk.mkdir()
+    git(r, 'config', 'core.hooksPath', str(hk))
+    (r / 'mine.txt').write_text('m\n')
+    git(r, 'add', 'mine.txt')
+    (r / 'a.txt').write_text('a2\n')
+    (r / 'old').mkdir()
+    (r / 'old' / 'left [1] \u00e9.txt').write_text('l\n')
+    state = lambda: git(r, '-c', 'core.quotepath=false', 'status', '--porcelain', '-uall').stdout.splitlines()
+    new = [x for x in state() if x[:2] in ('??', 'A ')]
+    (hk / 'pre-commit').write_text('#!/bin/sh\nexit 1\n', newline='\n')
+    (hk / 'pre-commit').chmod(0o755)
+    commit = lambda *a: wt(module_kit, outer, 'commit', '-Dir', r, *a, '-Message', 'fix: two lines\n\n- the body')
+    for a in ((), ('-Paths', 'a.txt,old')):
+        p = commit(*a)
+        assert p.returncode and [x for x in state() if x[:2] in ('??', 'A ')] == new, p.out
+    (hk / 'pre-commit').unlink()
+    (hk / 'post-commit').write_text('#!/bin/sh\ngit reset -q --soft HEAD~1\n', newline='\n')
+    (hk / 'post-commit').chmod(0o755)
+    p = commit()
+    assert p.returncode and 'git commit exited 0 and HEAD is still' in p.out + p.stderr
+    (hk / 'post-commit').unlink()
+    assert commit().returncode == 0 and git(r, 'log', '-1', '--format=%B').stdout.strip() == 'fix: two lines\n\n- the body' and not state()

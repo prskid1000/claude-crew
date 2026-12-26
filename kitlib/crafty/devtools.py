@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L52-91 config · L93-177 run · L180-383 tracker · L386-664 process · L667-732 git host · L735-860 scope · L863-1129 MR ·
-  L1132-1233 republish · L1236-1571 artefact verbs · L1574-1589 plugins · L1592-1743 CLI
+Sections: L52-91 config · L93-177 run · L180-383 tracker · L386-664 process · L667-732 git host · L735-860 scope · L863-1141 MR ·
+  L1144-1245 republish · L1248-1583 artefact verbs · L1586-1601 plugins · L1604-1755 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -709,7 +709,7 @@ def _host(verb, **a):
     with os.fdopen(fd, 'w', encoding='utf-8') as fh:
         json.dump(a, fh)
     try:
-        out = _run([*PY, DEV, 'host', verb, '@' + p], write=verb in ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto', 'mr.labels', 'mr.note'))
+        out = _run([*PY, DEV, 'host', verb, '@' + p], write=verb in ('mr.create', 'mr.update', 'mr.merge', 'mr.unauto', 'mr.labels', 'mr.note', 'ci.play'))
     finally:
         os.remove(p)
     if verb == 'ci.log':
@@ -956,6 +956,17 @@ def refresh_mr_docs(tid, host=None, states=None):
     return done
 
 
+def push_new(worktree, src):
+    """An open MR gets the commits its branch on origin lacks (crafty.py wt push); a refused push refuses the mr call: its text never names code the MR lacks."""
+    kproc.git(worktree, 'fetch', '-q', 'origin', src)
+    if kproc.git(worktree, 'merge-base', '--is-ancestor', 'HEAD', f'refs/remotes/origin/{src}').code == 0:
+        return
+    r = kproc.run_exe(kproc.python_exe(), ['-X', 'utf8', DEV, 'wt', 'push', '-Dir', os.path.abspath(worktree)], timeout=600)   # param-ok: hang bound; push-ok: wt push asks the stops itself
+    if r.code:
+        raise SystemExit(f'mr refused: the open MR from {src} lacks commits of {worktree}, and wt push failed (exit {r.code}): {(r.err or r.out)[-500:]}\nnext: crafty.py wt push -Dir {worktree}, then mr again')
+    print(f'[mr] pushed {src}: the open MR lacked its new commits', file=sys.stderr)
+
+
 def mr_create(worktree, title, body_md, tgt=None, check=False):
     """check: the title / body gates only, before the push (no git host call)."""
     if not step_on('steps.dev.mr', cfg=CFG):   # every route: /buildy's devy and a direct call
@@ -1011,6 +1022,7 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
     ex = _host('mr.list', type=host, repo=proj, state='opened', source_branch=src)   # one MR per branch: a re-run edits it
     old = next((x for x in ex if isinstance(x, dict) and x.get('web_url')), None) if isinstance(ex, list) else None
     if old:
+        push_new(worktree, src)
         up = _host('mr.update', type=host, repo=proj, n=old.get('iid') or old.get('number'), title=title, body=body_md)
         if not (isinstance(up, dict) and up.get('web_url')):
             print(f'[mr] {old["web_url"]} is open from {src}; its body was not updated (git host has no mr.update: {str(up)[:200]}) - edit it by hand', file=sys.stderr)

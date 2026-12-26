@@ -96,7 +96,7 @@
   "local": { "use": null, "baseUrl": "<the server's http://host:port>", "token": "env:LOCAL_MODEL_TOKEN", "defaultModel": "<served id>", "forbiddenModels": ["claude-*", "<id or wildcard>"], "overflow": "cloud", "ctxTokens": 0, "maxOutputTokens": 16384, "maxJobChars": 40000,
    "bench": { "set": "standard-200", "withinPoints": 15, "judge": "", "env": null } } },
  "repos": [
-  { "name": "backend", "aliases": ["api"], "checkout": "<workspace>/repos/backend", "target": "main", "ci": { "mrPipelines": true }, "mergeMethod": "squash", "migrations": { "check": "<e.g. flyway validate>" }, "regenerate": [{ "path": "docs/cov.xlsx", "run": "python cov.py --mr {mr}" }],
+  { "name": "backend", "aliases": ["api"], "checkout": "<workspace>/repos/backend", "target": "main", "ci": { "mrPipelines": true, "requiredJobs": [{ "job": "<a manual CI job that must be green before the merge>", "paths": ["api/**"] }] }, "mergeMethod": "squash", "migrations": { "check": "<e.g. flyway validate>" }, "regenerate": [{ "path": "docs/cov.xlsx", "run": "python cov.py --mr {mr}" }],
    "deploys": [ { "target": "staging", "branch": "staging", "job": "deploy-staging", "health": { "url": "<https URL of the API's health endpoint>", "status": "UP" } } ] },
   { "name": "web", "aliases": ["ui"], "checkout": "<workspace>/repos/web", "target": "main", "linkFrom": "<store of target>",
    "deploys": [

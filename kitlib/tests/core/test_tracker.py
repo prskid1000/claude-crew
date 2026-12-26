@@ -603,3 +603,31 @@ def test_outbox_cut_or_stopped_sends_each_comment_once(kit_env, monkeypatch):
 @pytest.mark.parametrize('check', ['queued', 'sent', 'real'])
 def test_outbox_case_holds(kit_env, monkeypatch, check):
     assert _outbox(kit_env, monkeypatch)[check]
+
+
+def test_failed_review_falls_back_to_in_progress(tr, monkeypatch):
+    """A tracker, or this task's scope, without a failedReview status takes inProgress for the fix round; the role switched off, or a tracker
+    without either status, keeps the task as it is."""
+    tr('none')
+    from _kit import steps
+    wrote, scope, has = [], {'list': ''}, set()
+    monkeypatch.setattr(T, 'get_task', lambda i, fresh=False: {'id': i, 'status': 'in review', 'subtasks': [], **scope})
+    monkeypatch.setattr(T, '_set_status_raw', lambda i, s, scope='': wrote.append(s) or 'ok')
+    hook0 = T.hook
+    monkeypatch.setattr(T, 'hook', lambda n: (lambda st, sc: [st] if st in has else []) if n == 'role_names' else hook0(n))
+    base = {'inProgress': ['in progress'], 'review': ['in review']}
+
+    def move(statuses):
+        wrote.clear()
+        T._ST['statuses'] = statuses
+        said = T.set_status('X1', 'failedReview')
+        return wrote or [str(said)[:8]]
+    assert move({**base, 'failedReview': ['changes requested']}) == ['failedReview']
+    assert move(base) == move({**base, 'failedReview': None}) == ['inProgress']
+    scope['list'], has = 'L1', {'inProgress'}   # the tracker has the role, this list does not
+    assert move({**base, 'failedReview': ['changes requested']}) == ['inProgress']
+    has = {'inProgress', 'failedReview'}
+    assert move({**base, 'failedReview': ['changes requested']}) == ['failedReview']
+    step0 = steps.step
+    monkeypatch.setattr(steps, 'step', lambda k, *a, **kw: 'off' if k == 'steps.tracker.failedReview' else step0(k, *a, **kw))
+    assert move(base) == ['SKIPPED:']

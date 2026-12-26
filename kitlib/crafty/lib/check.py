@@ -618,7 +618,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
         return _migrations(st, since, show)
     if step == 'e2e':
         return _e2e(st, tests, all_tests, show, lane)
-    ck = {'dir': d, 'tests': tests, 'all_tests': all_tests, 'show': show, 'force': force, 'state': {}, 'stack': st['stack'],
+    ck = {'dir': d, 'tests': tests, 'named': tests, 'all_tests': all_tests, 'show': show, 'force': force, 'state': {}, 'stack': st['stack'],
           'repo': lambda: check_repo(d), 'changed': lambda: changed_files(d)}
     cs.exit_ci_runs(ck, step, touched)   # tests.ciRuns
     any_unrun, ran, py_run, tl = False, 0, None, []

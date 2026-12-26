@@ -1,6 +1,6 @@
 # Templates (crafty)
-Sections: L7-57 Writing standards · L58-81 Wave brief · L83-89 Spec · L91-101 Bug-fix brief · L103-107 Resume brief ·
-  L109-116 Test cases · L118-123 MR spec · L125-127 Decision request · L129-146 Final reports
+Sections: L7-57 Writing standards · L58-82 Wave brief · L84-90 Spec · L92-102 Bug-fix brief · L104-108 Resume brief ·
+  L110-117 Test cases · L119-124 MR spec · L126-128 Decision request · L130-147 Final reports
 
 Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
@@ -60,8 +60,9 @@ Fill `wave-brief` (`doc schema wave-brief`), then `devtools.py render wave-brief
 `.order.json`, `.args.json`: its keys in the `args` comment of workflows/buildy.js).
 **Areas**: split a task only into parts with disjoint files that truly run in parallel; else one item,
 one MR per repo per task. Group by disjoint screens / packages / files; a shared one-line hook -> one owner plus its glob
-in `overlaps`; consumers wait on producers' `dependsOn`; migration ranges never overlap. Render refuses two areas sharing a
-glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task.
+in `overlaps`; consumers wait on producers' `dependsOn` (build and merge) or a stated merge order (the
+merge only: a contracts row, `Merge: a, then b`, `merges after a`); migration ranges never overlap. Render refuses two
+areas sharing a glob (unless `overlaps` names it) and a same-repo `dependsOn` chain on one task.
 `buildy.grouping`: `area` (default): tasks on one repo and paths share an agent, an MR per repo; `task` or `shipAlone` keeps
 them apart.
 - `id`: what the area covers (<= 12 chars; render refuses `area-<AREA>-<n>`).

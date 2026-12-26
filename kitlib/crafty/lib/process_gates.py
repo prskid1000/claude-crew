@@ -2,7 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L16-41 steps · L44-229 gate · L232-394 process docs · L397-411 waits · L414-468 api budget · L471-835 deploy words
+Sections: L17-42 steps · L45-131 merge order · L134-319 gate · L322-484 process docs · L487-501 waits · L504-558 api budget ·
+  L561-925 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 
@@ -39,6 +40,95 @@ def merge_held(repo, cfg=None):
         if a != '/' and b.endswith(a):
             return True
     return False
+
+
+# ---- merge order: what a run's args, brief and contracts file state
+def stated_order(ids, deps, notes, brief='', contracts=''):
+    """{area: [areas whose MRs merge first]}: args dependsOn, contracts rows (the order cell's own words, else producer before consumers unless
+    'independent'), a line or sentence 'Merge: a, then b, c' of bare area lists, 'merges after <area>'. An edge that closes a cycle is dropped: the earlier source wins."""
+    out = {i: [] for i in ids}
+    if not out:
+        return out
+    one = r'(?<![\w-])(?:' + '|'.join(re.escape(i) for i in sorted(ids, key=len, reverse=True)) + r')(?![\w-])'
+    many = rf'{one}(?:[\s,&+]+(?:and\s+)?{one})*'
+    find = lambda t: re.findall(one, str(t or ''))
+    bare = re.compile(r'(?i)[\s,]*(?:first,?\s+)?[\w-]+(?:(?:\s*[,&+]\s*(?:and\s+)?|\s+and\s+)[\w-]+)*(?:\s+first)?[\s,]*')
+
+    def waits(a, b, seen=()):
+        return a == b or any(waits(x, b, (*seen, a)) for x in out[a] if x not in seen)
+
+    def add(later, first):
+        for a in later:
+            out[a] += [b for b in dict.fromkeys(first) if b not in out[a] and not waits(b, a)]
+
+    def chain(text):
+        """'a, then b' / 'a before b' / 'a -> b': only when every step is a bare list of names, else prose."""
+        steps = re.split(r'(?i)\bthen\b|\bbefore\b|->|\u2192', re.sub(rf'(?i),?\s+(?:and\s+)?({one})\s+last\b', r' then \1', re.sub(r'\([^)]*\)', '', text)))
+        before = []
+        for step in steps if len(steps) > 1 and all(bare.fullmatch(s) for s in steps) else []:
+            add(find(step), before)
+            before += find(step)
+    for i in ids:
+        add([i], [d for d in deps.get(i) or [] if d in out])
+    head = []
+    for ln in str(contracts or '').splitlines():
+        c = [x.strip() for x in re.split(r'(?<!\\)\|', ln)] if ln.startswith('|') else []
+        if 'Producer' in c and 'Consumers' in c:
+            head = c
+        elif head and len(c) == len(head):
+            order = re.sub(r'(?i)^\s*merge(?:\s+order)?\s*:\s*', '', re.sub(r'[*`]', '', next((v for h, v in zip(head, c) if h.startswith('Merge')), '')))
+            prod, cons = find(c[head.index('Producer')]), find(c[head.index('Consumers')])
+            add(prod, [x for m in re.finditer(rf'(?i)\bafter\s+({many})', order) for x in find(m[1])])   # the cell's words beat the producer-first default
+            first = [x for m in re.finditer(rf'(?i)(?<!not )({many})\s+first\b', order) for x in find(m[1])] or (cons if re.search(r'(?i)\bconsumers?\s+first\b', order) else [])
+            add([x for x in prod + cons if first and x not in first], first)
+            chain(order)
+            lead = next(iter(find(order)), '')   # a consumer named first, in words nobody could read: no guess
+            unread = lead in cons and lead not in prod and not any(waits(p, lead) for p in prod) and not re.search(rf'(?i)\bafter\s+{one}', order) and re.search(r'(?i)\b(first|before|then)\b', order)
+            if not unread and not re.search(r'(?i)\b(independent|any order|no order)\b', order):
+                add([x for x in cons if x not in prod], prod)
+    for t in (re.sub(r'[*`]', '', re.sub(r'(?m)^([ \t]*)\*[ \t]', r'\1- ', str(x or ''))) for x in (brief, contracts)):
+        for m in re.finditer(r'(?ims)(?:^[ \t]*(?:(?:[-+]|\d+\.)[ \t]+)?|(?<=[.;\u00b7][ \t]))merge(?:\s+order)?(?:\s*\([^)]*\))?\s*:\s*(.+?)(?=\.(?:\s|\Z)|\||\n\s*\n|\n\s*(?:[-+#]|\d+\.)\s|\Z)', t):
+            for clause in re.sub(r'(?i)[;,]\s*then\b', ' then ', m[1]).split(';'):
+                chain(clause)
+        for m in re.finditer(rf'(?i)({many})\s+merges?\s+(?:only\s+)?after\s+({many})', t):
+            add(find(m[1]), find(m[2]))
+    for i in ids:
+        for m in re.finditer(rf'(?i)\bmerges?\s+(?:only\s+)?after\s+({many})|\bafter\s+({many})\s+(?:(?:is|are)\s+merged|merges)\b', re.sub(r'[*`]', '', str(notes.get(i) or ''))):
+            add([i], find(m[1] or m[2]))
+    return out
+
+
+def stated_run(task):
+    """(brief, {area: [its tasks]}, stated_order) of the newest run with an area on `task`; ('', {}, {}): none. A resumed run holds only its own
+    areas: the newest word of each counts; the subtask a run made for an area (areaTasks) beats the task its args name."""
+    from bossy.lib import outcomes
+    from bossy.lib.util import norm_task
+    known = outcomes.tracked_ids()
+
+    def own(r):
+        a = r['args']
+        return {x['id']: outcomes.agent_tasks(x, known) or [t for t in [norm_task(a.get('task'))] if t] for x in a.get('agents') or [] if isinstance(x, dict) and x.get('id')}
+    made = lambda r: {a: [t] for a, x in (r['areaTasks'] if isinstance(r.get('areaTasks'), dict) else {}).items() if (t := norm_task(x))}
+    recs = [r for f in sorted(glob.glob(osp.join(paths.kit_path('launches'), '*.json')), key=osp.getmtime, reverse=True)
+            if isinstance(r := read_json(f), dict) and isinstance(r.get('args'), dict) and r['args'].get('brief')]
+    brief = next((str(r['args']['brief']) for r in recs if task and any(task in ts for x in (own(r), made(r)) for ts in x.values())), '')
+    tasks, sub, deps, notes, idle = {}, {}, {}, {}, set()
+    for r in reversed([r for r in recs if str(r['args']['brief']) == brief]):
+        tasks.update(own(r))
+        sub.update(made(r))
+        for a in r['args'].get('agents') or []:
+            if isinstance(a, dict) and a.get('id'):
+                deps[a['id']], notes[a['id']] = a.get('dependsOn') or [], a.get('note')
+                (idle.add if a.get('kind') in ('spike', 'repro') else idle.discard)(a['id'])   # no code: no MR to wait for
+    tasks.update(sub)
+
+    def text(f):
+        try:
+            with open(f, encoding='utf-8-sig') as h:
+                return h.read()
+        except OSError:
+            return ''
+    return (brief, tasks, stated_order([i for i in tasks if i not in idle], deps, notes, text(brief), text(osp.splitext(brief)[0] + '.contracts.md'))) if brief else ('', {}, {})
 
 
 # ---- gate: process gates, a bounded stdin command

@@ -406,3 +406,19 @@ def test_wave_order_contract_never_closes_a_cycle(capsys):
     waves, waits = ns['wave_order'](s)
     assert waves == [(1, ['api', 'trk']), (2, ['tools', 'web'])] and waits['trk'] == [] and waits['web'] == ['api'], (waves, waits)
     assert 'contract c1: trk after tools closes a cycle' in capsys.readouterr().err
+
+
+@pytest.mark.real
+def test_devtools_mr_pushes_what_the_open_mr_lacks(kit, tmp_path):
+    """push_new: commits the branch on origin lacks go out through wt push before the MR text is written; nothing new: no push; a refused push refuses mr."""
+    code = (f"import sys, subprocess, types; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"
+            "g = lambda *a: subprocess.run(['git', '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True, text=True).stdout.strip()\n"
+            "g('init', '-q', '--bare', 'o.git'); g('init', '-q', '-b', 'fix/x', 'w'); g('-C', 'w', 'remote', 'add', 'origin', '../o.git')\n"
+            "add = lambda: g('-C', 'w', 'commit', '-q', '--allow-empty', '-m', 'c')\n"
+            "add(); g('-C', 'w', 'push', '-q', 'origin', 'fix/x')\ncalls, rc = [], [0]\n"
+            "def run(exe, args, **k):\n    calls.append(args[3:5])\n    if not rc[0]: g('-C', 'w', 'push', '-q', 'origin', 'fix/x')\n    return types.SimpleNamespace(code=rc[0], out='', err='lint red')\n"
+            "d.kproc = types.SimpleNamespace(git=d.kproc.git, python_exe=d.kproc.python_exe, run_exe=run)\n"
+            "d.push_new('w', 'fix/x'); none = list(calls)\nadd(); d.push_new('w', 'fix/x'); d.push_new('w', 'fix/x'); one = list(calls)\n"
+            "add(); rc[0] = 1\ntry: d.push_new('w', 'fix/x'); no = ''\nexcept SystemExit as e: no = str(e)\n"
+            "print(none == [] and one == [['wt', 'push']] and no.startswith('mr refused: the open MR from fix/x lacks commits') and 'lint red' in no)")
+    assert _snippet(tmp_path, code) == 'True'

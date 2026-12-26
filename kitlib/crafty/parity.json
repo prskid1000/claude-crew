@@ -31,6 +31,7 @@
       "accepted": {
         "github,gitlab,linear/attach": "owner 2026-12-23: a file on a task is a summary comment with a Drive link, never its raw text",
         "clickup,github,gitlab,linear,youtrack,azure/images": "their descriptions keep each inline image as a Markdown / HTML image URL, which tracker images already reads; the image verb fetches it",
+        "github,gitlab,jira,jira-server,linear,youtrack,azure/updated": "not used here (retro learny-18, 2026-12-26): deploy intest reads each task on its own, the same result; only a speed gain on a tracker nobody here runs",
         "github/files": "https://docs.github.com/en/rest/issues/comments?apiVersion=2022-11-28 no REST endpoint lists issue or comment files: an upload is a github.com/user-attachments link in the body text, which the fallback reads"
       }
     },
@@ -61,8 +62,15 @@
       "file": "kitlib/_kit/host.py",
       "verbs": "runs jobs log status config failure parseUrl",
       "names": "command none",
+      "caps": "play",
       "values": "host",
-      "vendors": "github gitlab bitbucket azure gitea jenkins"
+      "vendors": "github gitlab bitbucket azure gitea jenkins",
+      "fallback": {
+        "play": "the merge step names the required job and waits: a person starts it in the CI tool, then merge runs again"
+      },
+      "accepted": {
+        "github,bitbucket,azure,gitea,jenkins/play": "manual jobs inside a merge request pipeline are GitLab's; elsewhere a required job starts with the pipeline, and one that did not is named"
+      }
     },
     "transcript": {
       "config": "board tool",

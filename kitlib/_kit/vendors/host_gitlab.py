@@ -1,7 +1,7 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L13-37 glab · L40-110 git-host · L113-180 ci · L183-425 tracker
+Sections: L13-37 glab · L40-110 git-host · L113-181 ci · L184-426 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
 import json, os, re
 import urllib.parse
@@ -172,6 +172,7 @@ def _config(a, v):
 adapters.register('ci', 'gitlab', {
     'runs': lambda a, v: host.mr_rows(gp(a, f"/pipelines?ref={enc(a.get('ref'))}{('&sha=' + _s(a['sha'])) if a.get('sha') else ''}&per_page={a.get('per_page') or 20}")),
     'jobs': _jobs,
+    'play': lambda a, v: gp(a, f"/jobs/{a.get('id')}/play", 'POST'),
     'failure': _failure,
     'log': _log,
     'parseUrl': _parse_url,

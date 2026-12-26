@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1127 track · L1130-1174 rebuild · L1177-1191 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1136 track · L1139-1183 rebuild · L1186-1200 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -256,6 +256,10 @@ class _Track:
                         o['routedMrs'] = rm
                     else:
                         o.pop('routedMrs', None)
+                if cur.get('statedAfter'):   # merge writes it (the brief's order as of its last call)
+                    o['statedAfter'] = cur['statedAfter']
+                else:
+                    o.pop('statedAfter', None)
                 for k in ('mrs', 'mergeAfter'):
                     o[k] = _uniq(list(o.get(k) or []) + list(cur.get(k) or []))
                 if cur.get('inTestDue') and not o.get('inTestDue'):   # set by the promote's status hook mid-run
@@ -347,15 +351,15 @@ class _Track:
                                                                                       or (o.get('task') and o.get('task') in tasks))), '')
 
     def producer_open(self, proj, iid):
-        """Return True if an upstream producer MR in mergeAfter is not yet merged."""
+        """Return True if an upstream producer MR in mergeAfter or statedAfter is not yet merged."""
         for x in jsonio.read_tracking()['tasks'].values():
-            for pair in x.get('mergeAfter') or []:
+            for pair, past in [*((y, ('merged',)) for y in x.get('mergeAfter') or []), *((y, ('merged', 'closed')) for y in x.get('statedAfter') or [])]:   # merge reads the brief again: a closed producer holds nothing
                 p = str(pair).split('>', 1)
                 if len(p) != 2:
                     continue
                 m = re.fullmatch(r'(?P<r>[\w./-]+)!(?P<i>\d+)', norm_ref(p[0]))
                 if m and m['i'] == str(iid) and (proj.lower() == m['r'].lower() or proj.lower().endswith('/' + m['r'].lower())) \
-                        and self.mr_state(norm_ref(p[1])) != 'merged':
+                        and self.mr_state(norm_ref(p[1])) not in past:
                     return True
         return False
 
@@ -610,7 +614,8 @@ class _Track:
         def change(al):
             c = al['tasks'][task]
             c['mrs'] = [r for r in (norm_ref(x) for x in c.get('mrs') or []) if r and r not in refs]
-            c['mergeAfter'] = [x for x in c.get('mergeAfter') or [] if not any(norm_ref(y) in refs for y in str(x).split('>', 1))]
+            for k in ('mergeAfter', 'statedAfter'):
+                c[k] = [x for x in c.get(k) or [] if not any(norm_ref(y) in refs for y in str(x).split('>', 1))]
             c['removed'] = [x for x in c.get('removed') or [] if x and str(x.get('mr')) not in refs] + [{'mr': r, 'at': at, 'reason': f['reason']} for r in refs]
             for k in ('allMergedAt', 'mergedSeenAt', 'lagLine', 'lagAt'):
                 c.pop(k, None)
@@ -726,6 +731,7 @@ class _Track:
             return
         keep = {}
         from crafty.lib import process_gates
+        from crafty.lib.pipes import required_open
         for ref in list(am):
             m = re.fullmatch(r'(?P<proj>.+)!(?P<iid>\d+)', ref)
             if not m:
@@ -762,6 +768,9 @@ class _Track:
                 continue
             if not same:
                 self.say(f'NEEDS REVIEW {ref}: head {sha[:8] or "?"} is not the one set to merge ({str(was.get("sha") or "not recorded")[:8]}): no re-arm; review it, then devtools.py merge')
+                continue
+            if gaps := required_open(m['proj'], {**h, 'iid': m['iid']}):
+                self.say(f"HOLD {ref}: required CI job {', '.join(g['job'] + ' ' + g['status'] for g in gaps)}: no re-arm until it is green")
                 continue
             try:
                 r = host.invoke('mr.merge', {'repo': m['proj'], 'n': m['iid'], 'sha': sha, 'auto': hp != 'success'}) or {}
@@ -857,7 +866,7 @@ class _Track:
                     self.save(o, run=True)
                     if not quiet:
                         self.say(o['lagLine'])
-        for pair in o.get('mergeAfter') or []:
+        for pair in _uniq([*(o.get('mergeAfter') or []), *(o.get('statedAfter') or [])]):
             m = re.fullmatch(r'(?P<dep>[^>]+)>(?P<on>.+)', str(pair))
             if not m:
                 continue
@@ -867,7 +876,7 @@ class _Track:
                 self.hold(f'HOLD {tk}: {dep} waits for its review ({owner} still running)')
                 continue
             dm = re.fullmatch(r'(?P<repo>[\w./-]+)!(?P<iid>\d+)', dep)
-            if self.task_mr_state(o, on) == 'merged' and self.mr_state(dep) == 'opened' and dm:
+            if (ons := self.task_mr_state(o, on)) in (('merged',) if pair in (o.get('mergeAfter') or []) else ('merged', 'closed')) and self.mr_state(dep) == 'opened' and dm:
                 rn = dm['repo'].split('/')[-1]
                 wt = next((r['checkout'] for r in config.repos() if r.get('checkout')
                            and (r.get('name') == rn or rn in (r.get('aliases') or []))), None) or osp.join(config.conf().repos_root, rn)
@@ -877,7 +886,7 @@ class _Track:
                     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'devtools.py'), 'merge', wt, dm['iid']], timeout=900)   # param-ok: hang bound
                     res = '\n'.join(x for x in (r.out, r.err) if x)
                 if not quiet:
-                    self.say(f'MERGE-AFTER {tk}: {on} merged -> {dep} : {res}')
+                    self.say(f'MERGE-AFTER {tk}: {on} {ons} -> {dep} : {res}')
             if dep not in o['mrs']:
                 o['mrs'].append(dep)
         if o.get('holdPromotion'):

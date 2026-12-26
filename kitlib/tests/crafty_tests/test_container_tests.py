@@ -32,6 +32,10 @@ def test_container_gate_runs_container_tests_only_on_a_persistence_change(kit_co
     assert ex.value.code == 0 and "NOT RUN: container / integration tests left to CI" in capsys.readouterr().out
     for only, ck in ((True, _ck(tmp_path, force=True)), (True, _ck(tmp_path, show=True)), (True, {**_ck(tmp_path), 'dir': str(tmp_path / 'shop')})):
         assert ct.exit_container_local(only, ck) is None   # forced, shown, or a module no rule names: no verdict here
+    assert ct.exit_container_local(True, _ck(tmp_path, tests='OrderIT', named='OrderIT')) is None   # -Tests names it (a brief): it runs; -Touched's own pick does not
+    assert 'container tests run here: -Tests names them (OrderIT)' in capsys.readouterr().out
+    with pytest.raises(SystemExit):
+        ct.exit_container_local(True, _ck(tmp_path, tests='OrderIT', named=''))
     kit_conf({})
     assert ct.exit_container_local(True, _ck(tmp_path)) is None
 

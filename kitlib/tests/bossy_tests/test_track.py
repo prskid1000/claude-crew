@@ -202,6 +202,18 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         flags = []
         supervise.track_flag(types.SimpleNamespace(flag=lambda *a: flags.append(a[0])), said[-1])
         assert armed or flags == ['ACT']
+    from crafty.lib import pipes   # a required manual job is not green yet: the pipeline's own green arms nothing
+    merges, said, t = [], [], object.__new__(track._Track)
+    t.out, t.o = [], {}
+    monkeypatch.setattr(track.jsonio, 'read_tracking', lambda: {'automerge': {'g/web!7': was}})
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False: {'state': 'opened', 'sha': 'old', 'target_branch': 'main', 'head_pipeline': {'status': 'success'}} if v == 'mr.get' else merges.append(v))
+    for n in ('producer_open', 'in_flight', 'pending_ask'):
+        monkeypatch.setattr(t, n, lambda *a: '', raising=False)
+    monkeypatch.setattr(t, 'say', said.append, raising=False)
+    with monkeypatch.context() as mp:
+        mp.setattr(pipes, 'required_open', lambda repo, mr, type_='': [{'job': 'unit-api', 'status': 'pending'}] if (repo, mr['iid']) == ('g/web', '7') else [])
+        t.rearm()
+    assert not merges and said == ['HOLD g/web!7: required CI job unit-api pending: no re-arm until it is green']
     calls, t = [], object.__new__(track._Track)   # its CI could not be read: no re-arm on it, asked again next sweep
     t.out, t.o = [], {}
     monkeypatch.setattr(track.jsonio, 'read_tracking', lambda: {'automerge': {'g/web!7': was}})
@@ -287,3 +299,24 @@ def test_pending_ask_finds_an_open_ask_by_task_or_mr():
     tr = {'tasks': {'T1': {'task': 'T1', 'mrs': ['grp/web!7']}}}
     recs = [{'id': 'd-1', 'status': 'answered', 'mrs': ['web!7']}, {'id': 'd-2', 'status': 'pending', 'task': 'T1'}, {'id': 'd-3', 'status': 'pending', 'mrs': ['api!9']}]
     assert pa(None, 'grp/web!7', recs, tr) == 'd-2' and pa(None, 'grp/api!9', recs, tr) == 'd-3' and pa(None, 'grp/web!8', recs, tr) == ''
+
+
+def test_a_stated_producer_holds_until_merge_rewrites_it(kit_env, monkeypatch):
+    """statedAfter (merge writes it from the brief) holds the re-arm like mergeAfter; a run that loaded the older record never brings a lifted pair back."""
+    from _kit import jsonio
+    from bossy.lib import track
+    jsonio.update_tracking(lambda t: t['tasks'].update(T1={'task': 'T1', 'mrs': ['web!7'], 'statedAfter': ['web!7>svc!3']}))
+    t = object.__new__(track._Track)
+    t.readd = []
+    now = ['opened']
+    monkeypatch.setattr(t, 'mr_state', lambda r: now[0], raising=False)
+    assert t.producer_open('g/web', '7') and not t.producer_open('g/web', '8')
+    now[0] = 'closed'   # merge counts a closed stated producer as no wait; one a person registered still holds
+    assert not t.producer_open('g/web', '7')
+    jsonio.update_tracking(lambda x: x['tasks'].update(T2={'task': 'T2', 'mrs': ['web!9'], 'mergeAfter': ['web!9>svc!3']}))
+    assert t.producer_open('g/web', '9')
+    now[0] = 'opened'
+    old = dict(jsonio.read_tracking()['tasks']['T1'])
+    jsonio.update_tracking(lambda x: x['tasks']['T1'].update(statedAfter=[]))
+    t.save(old, run=True)
+    assert not jsonio.read_tracking()['tasks']['T1'].get('statedAfter') and not t.producer_open('g/web', '7')
