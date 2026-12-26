@@ -249,14 +249,18 @@ def test_gate_runs(module_kit, tmp_path, monkeypatch):
     sd = tmp_path / 'stack-only'
     sd.mkdir()
     (sd / '.claude-stack.json').write_text('{ "stack": "custom", "commands": { "compile": "echo ok" } }')
-    local_cfg(module_kit, {'gate': {'startHeapGB': {'gradle': 1}}})   # the heap cap is built in (lib/build_heap.py): a small one never queues
+    (sd / 'env.py').write_text("import os; print('got', os.environ.get('KIT_T_REPO_ENV'))")
+    git(sd, 'init', '-q')
+    local_cfg(module_kit, {'repos': [{'name': 'stack-only', 'env': {'KIT_T_REPO_ENV': 'from-repos'}}], 'gate': {'startHeapGB': {'gradle': 1}}})   # the heap cap is built in (lib/build_heap.py): a small one never queues
     try:
         env = {'CLAUDE_GATE_KEEP_FREE_GB': '-1000', 'KIT_PARAM_GATE_HEAPMINGB': '1'}   # never waits on this machine's RAM (0: it waits while the RAM left for new starts is under the build's need)
         out = crafty(module_kit, 'gate', '-Dir', sd, '-Cmd', 'echo gradlew build', env=env).out
         long_out = crafty(module_kit, 'gate', '-Dir', sd, '-Log', tmp_path / 'long.log', '-Cmd', 'echo ok ' + 'spec ' * 400, env=env).out
         pos_out = crafty(module_kit, 'gate', 'echo gradlew build', '-Dir', sd, env=env).out   # the command may be positional
+        env_out = crafty(module_kit, 'gate', '-Dir', sd, '-Cmd', f'"{sys.executable}" env.py', env=env).out
     finally:
         local_cfg(module_kit, None)
+    assert 'got from-repos' in env_out, env_out   # repos[].env reaches the command
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', out), out
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', pos_out), pos_out
     assert max(map(len, long_out.splitlines())) < 400 and 'spec ' * 399 in (tmp_path / 'long.log').read_text(), long_out   # the echo is cut, the log is whole

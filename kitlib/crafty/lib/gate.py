@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite, a quoted part cmd.exe would run) · 3 no start in time or a STOP.
-Sections: L20-83 kinds · L86-221 helpers · L224-510 run
+Sections: L20-83 kinds · L86-221 helpers · L224-513 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -275,6 +275,9 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
         repo_name = osp.basename(main) if main else osp.basename(top)
         rel = osp.relpath(osp.abspath(d), osp.abspath(top)).replace('\\', '/')
         project = repo_name if rel == '.' else f'{repo_name}/{rel}'
+    from _kit import host
+    for k, v in (host.repo_conf(repo_name, 'env') or {}).items():   # repos[].env; a value the caller set stays
+        os.environ.setdefault(k, str(v))
     hist_key = f'{kind}|{project}'
     hist = read_json(hist_file, {}) or {}
     samples = [x for x in hist.get(hist_key) or [] if x]

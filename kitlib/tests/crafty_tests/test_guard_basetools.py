@@ -252,7 +252,7 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
     for c in ('cd d; W=x.py; cat $W', 'export CLAUDE_AGENT=a-1; cd d && f=x.py && cat $f', 'cat a.py; cd d; cat x.py', 'ls gone || echo none; cat a.py',
               'for f in a.py b.py; do echo "== $f"; grep -n ^def $f; done', 'for f in a b; do cat $f.py; done && echo ok', 'echo "for f in x; do"; cat a.py',
               "cat a.py | sed -n '2,4p' | tr -d x", 'cat a.py; echo "rc=$?"; date +%H:%M', 'git log --oneline -3; cat a.py', 'grep -n "a\\|\\"b$" a.py b.py',
-              'ls -la --time-style=full-iso d; cat a.py'):
+              'ls -la --time-style=full-iso d; cat a.py', 'for f in a.py b.py; do grep -n "def\\|pass" $f; done'):
         assert run(c) is None and run(c, 'default') is None, c
     for c in ('f=a.py; for f in e/.env; do echo; done; cat $f', 'for f in e/.env; do echo; done; cat $f', 'for f in e/.env; do cat $f; done', 'for f in a.py e/.env; do cat $f; done',
               'for f in a.py; do rm $f; done', 'for f in a.py; do cat big.txt; done', 'for f in a.py; do cat $f; done > o', 'for f in a.py; do cat $f; done | sh',
@@ -264,7 +264,8 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
               'echo "; W=d;"; Z="a"b; grep -rn x $W', 'for f in W=d; do $f; done; grep -rn x $W', 'for f in W; do $f=d; done; cat $W/x.py', 'ls gone && for f in d; do echo; W=$f; done; cat $W/x.py',
               'ls gone && for f in a; do echo; W=d; done; cat $W/x.py', 'ls gone && for c in cd; do echo; $c d; done; cat x.py', 'for f in a b; do echo "x; done; echo \'"; done; rm a.py; cat a.py; echo \\\'',
               'cat a.py; cd 2>/dev/null; cat a.py', 'ls gone && for f in d; do echo; c""d $f; done; cat x.py', 'ls gone && for f in d; do echo; 2>/dev/null c""d $f; done; cat x.py',
-'echo "a`rm b.py`"; cat a.py', 'echo "\\\\$(rm b.py)"; cat a.py'):
+'echo "a`rm b.py`"; cat a.py', 'for f in a.py; do grep "x|y" $f; "rm" a.py; done', 'for f in a.py; do grep "a;b" $f | "rm" a.py; done',
+'for f in a.py; do cat $f # \'\n"rm" a.py # \'; done', 'for f in a.py; do grep "x|y" $f; rm a.py; done','echo "\\\\$(rm b.py)"; cat a.py'):
         assert gb.read_plan(c, tmp_path.as_posix()) is None, c
     eg = run('for f in big.txt a.py; do cat $f; done')   # a kept deny names a call ready to send
     assert 'big.txt' in eg and '(one call each: big.txt, a.py)' in eg and '$f' not in eg, eg

@@ -293,3 +293,17 @@ def test_live_clone_pull_and_upkeep_due(kit_env, monkeypatch):
     st['rev-list'] = '2'
     outcomes.upkeep(pull_only=True)
     assert (outcomes.jsonio.read_json(outcomes._upkeep_file()) or {}) == {'at': (now - datetime.timedelta(hours=1)).isoformat(), 'live': 'BEHIND 2: pulled', 'lint': ['kitbag lint: 0']}
+
+
+@pytest.mark.real
+def test_a_kit_worktree_reads_the_live_clones_run_record(tmp_path, monkeypatch):
+    import subprocess
+    from _kit import paths
+    from bossy.lib import learny
+    run = lambda *a: subprocess.run(['git', *a], check=True, capture_output=True, cwd=str(tmp_path))
+    run('init', '-q', '-b', 'main', 'main')
+    run('-C', 'main', '-c', 'user.email=a@b.c', '-c', 'user.name=a', 'commit', '-q', '--allow-empty', '-m', 'base')
+    run('-C', 'main', 'worktree', 'add', '-q', str(tmp_path / 'wt'), '-b', 'kit/x')
+    monkeypatch.delenv('CLAUDE_RUNTIME', raising=False)
+    monkeypatch.setattr(paths, 'KIT_DIR', str(tmp_path / 'wt'))
+    assert learny.state_file('r').startswith(str(tmp_path / 'main'))
