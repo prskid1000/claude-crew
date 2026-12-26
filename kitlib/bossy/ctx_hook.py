@@ -8,7 +8,7 @@ A WebFetch page or MCP row result over usage.context.bigResultTokens comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L24-71 context · L74-254 events · L257-311 search · L314-377 spill · L380-507 main
+Sections: L24-71 context · L74-257 events · L260-314 search · L317-380 spill · L383-517 main
 """
 import json, os, re, sys, time
 import os.path as osp
