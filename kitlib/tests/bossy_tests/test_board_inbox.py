@@ -364,6 +364,7 @@ def test_one_wait_per_reader(kit_env, capsys, monkeypatch):   # the second names
     from bossy.lib import wake
     assert wake.health_lines_wake() is None   # nobody waited here yet
     wake.wake(max_minutes=0)
+    assert wake._host().items() <= jsonio.read_json(wake._lock('coordinator') + '.json').items()   # the health line needs the host
     assert 'start it in the background' in wake.health_lines_wake()[0]
     with monkeypatch.context() as mp:
         mp.setenv('CLAUDE_CODE_ENTRYPOINT', 'sdk-cli')
@@ -376,7 +377,7 @@ def test_one_wait_per_reader(kit_env, capsys, monkeypatch):   # the second names
         assert wake.wake(max_minutes=0) == 3 and capsys.readouterr().out.startswith('WAKE wait already runs (pid ')
         assert wake.health_lines_wake() is None and wake.wake(max_minutes=0, agent='devy-1') == 4   # another reader's own wait runs
         jsonio.write_atomic(wake._lock('coordinator') + '.json', '{"holderPid": -1}')   # held by a wait whose session died just now
-        assert wake.health_lines_wake()
+        assert wake.health_lines_wake() and wake.wake(max_minutes=0) == 3 and 'dead session' in capsys.readouterr().out
     finally:
         p.kill()
         p.wait()

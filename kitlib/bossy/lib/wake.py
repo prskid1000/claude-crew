@@ -14,7 +14,7 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 3 this reader's wait already runs · 4 no event within -MaxMinutes (rerun).
 
-Sections: L26-323 wait · L326-385 stop-wait"""
+Sections: L26-326 wait · L329-388 stop-wait"""
 import contextlib, functools, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -216,6 +216,9 @@ def wake(action: Literal['wait'] = 'wait', *, max_minutes: float = 55, agent='co
     fh = locks.os_hold(_lock(me))   # the OS frees it when its holder dies: no takeover by age
     if not fh:
         w = jsonio.read_json(_lock(me) + '.json') or {}
+        if w.get('holderPid') and not proc.pid_alive(w['holderPid'], w.get('holderStart')):
+            print(f"WAKE the wait of a dead session (pid {w.get('pid') or '?'}) ends within 10 s: rerun bossy.py wake wait then")
+            return 3
         print(f"WAKE wait already runs (pid {w.get('pid') or '?'}, since {w.get('at') or '?'}): leave it, start no second one; if no background command of yours is it, stop that pid, then rerun")
         return 3
     with fh:
