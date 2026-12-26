@@ -380,12 +380,12 @@ def selftest():
             expect('merge: every producer merged, or finished without an MR: MERGED', merge_word(auto_merge('.', '7')) == 'MERGED')
         finally:
             pg.stated_run, g['read_tracking'], g['_mr_task'], g['task'], g['_host_mr_state'], jio.update_tracking = sr0, rt0, mt0, tk0, hs0, ust
-        repos0 = CFG.get('repos'); CFG['repos'] = [{'name': 'r', 'target': 'main', 'ci': {'requiredJobs': [{'job': 'unit-api', 'paths': ['api/**']}]}}]
+        repos0 = CFG.get('repos'); CFG['repos'] = [{'name': 'r', 'target': 'main', 'ci': {'requiredJobs': [{'job': 'unit-test-api', 'paths': ['api/**']}]}}]
         try:
             got = {}
             for js, play in (('manual', {'id': 9}), ('manual', {}), ('failed', {}), ('success', {})):   # the pipeline is green in all four
                 base = fake(hp={'id': 5, 'status': 'success'}); calls.clear()
-                g['_host'] = lambda v, **a: {'ci.jobs': [{'id': 9, 'name': 'unit-api', 'status': js}], 'ci.play': play, 'mr.changes': {'changes': [{'new_path': 'api/A.java', 'old_path': 'api/A.java'}]}}[v] \
+                g['_host'] = lambda v, **a: {'ci.jobs': [{'id': 9, 'name': 'unit-test-api', 'status': js}], 'ci.play': play, 'mr.changes': {'changes': [{'new_path': 'api/A.java', 'old_path': 'api/A.java'}]}}[v] \
                     if v in ('ci.jobs', 'ci.play', 'mr.changes') else base(v, **a)
                 with _c.redirect_stderr(io.StringIO()):
                     got[js + str(len(play))] = (merge_word(auto_merge('.', '7')), len(merged()))

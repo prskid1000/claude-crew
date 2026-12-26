@@ -57,9 +57,15 @@ def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, run)
 
 def test_only_a_unit_test_job_is_started_by_the_kit():
     from crafty.lib.pipes import startable
-    row = {'deploys': [{'job': 'unit-ship'}]}
-    assert all(startable(row, j) for j in ('unit-api', 'unit-test-shop-mr', 'api:unit'))
-    assert not any(startable(row, j) for j in ('deploy-shop-staging', 'unit-deploy', 'release-unit', 'e2e', 'test-shop', 'build-community', 'unit-ship', 'migrate'))
+    row = {'deploys': [{'job': 'unit-test-ship'}]}
+    assert all(startable(row, j) for j in ('unit-test-api', 'unit-test-shop-mr', 'unit_tests'))
+    assert not any(startable(row, j) for j in ('deploy-shop', 'unit-test-deploy', 'release-unit', 'e2e', 'test-shop', 'build-community', 'unit-test-ship', 'migrate',
+                                              'unit-migrate-prod', 'unit-seed-staging', 'unit-promote', 'unit-destroy', 'business-unit-sync'))
+    from crafty.lib.pipes import required_jobs
+    asked = []
+    ask = lambda verb, **a: asked.append(verb) or ([{'name': 'e2e', 'status': 'manual', 'id': 1}] if verb == 'ci.jobs' else {'changes': []})
+    got = required_jobs({'ci': {'requiredJobs': [{'job': 'e2e'}]}}, {'head_pipeline': {'id': 5}}, ask)
+    assert got == [{'job': 'e2e', 'status': 'manual'}] and 'ci.play' not in asked
 
 
 def test_a_required_job_nobody_started_is_no_green(kit_env, monkeypatch, capsys):
@@ -67,7 +73,7 @@ def test_a_required_job_nobody_started_is_no_green(kit_env, monkeypatch, capsys)
     pipeline without it reads running, manual (it cannot be started) or failed; other paths and other targets need nothing."""
     from _kit import host as khost
     from crafty.lib import pipes as P
-    row = {'name': 'shop', 'target': 'main', 'ci': {'requiredJobs': [{'job': 'unit-api', 'paths': ['api/**']}]}}
+    row = {'name': 'shop', 'target': 'main', 'ci': {'requiredJobs': [{'job': 'unit-test-api', 'paths': ['api/**']}]}}
     monkeypatch.setattr(P.config, 'value', lambda k, d=None, *a: [row] if k == 'repos' else d)
     w = {'job': 'manual', 'play': {'id': 9}, 'files': ['api/A.java'], 'target': 'main', 'pipe': 'success', 'more': {}}
     played = []
@@ -77,7 +83,7 @@ def test_a_required_job_nobody_started_is_no_green(kit_env, monkeypatch, capsys)
             played.append(a['id'])
         return {'mr.get': {'iid': 7, 'state': 'opened', 'target_branch': w['target'], 'head_pipeline': {'id': 5, 'status': w['pipe']}},
                 'mr.changes': {'changes': [{'new_path': f, 'old_path': f} for f in w['files']], **w['more']},
-                'ci.jobs': [{'id': 9, 'name': 'unit-api', 'status': w['job']}, {'id': 8, 'name': 'build', 'status': 'success'}] if w['job'] else [{'id': 8, 'name': 'build', 'status': 'success'}],
+                'ci.jobs': [{'id': 9, 'name': 'unit-test-api', 'status': w['job']}, {'id': 8, 'name': 'build', 'status': 'success'}] if w['job'] else [{'id': 8, 'name': 'build', 'status': 'success'}],
                 'ci.play': w['play'], 'ci.log': 'x\nERROR: AddTest failed'}.get(verb)
     _patch_all(monkeypatch, khost, 'invoke', invoke)
 
@@ -86,12 +92,12 @@ def test_a_required_job_nobody_started_is_no_green(kit_env, monkeypatch, capsys)
         played.clear()
         return P.pipe_state('https://gitlab.com/g/shop/-/merge_requests/7')
     o = state()
-    assert (o['status'], o['required'], played) == ('running', ['unit-api pending'], [9])
+    assert (o['status'], o['required'], played) == ('running', ['unit-test-api pending'], [9])
     assert (state(play=None)['status'], played) == ('manual', [9])   # the host refused the start: a person's turn
     url = 'https://gitlab.com/g/shop/-/merge_requests/7'
     capsys.readouterr()
     assert P.pipes(mrs=[url], max_minutes=1) == 1 and P.pipes(mrs=[url], max_minutes=1, findings=True) == 0   # not green: exit 1, a finding for the fix round
-    assert '"file":"CI job unit-api manual","severity":"blocking"' in capsys.readouterr().out
+    assert '"file":"CI job unit-test-api manual","severity":"blocking"' in capsys.readouterr().out
     from _kit import stops
 
     def stopped(verb, a=None, no_memo=False):
@@ -99,13 +105,13 @@ def test_a_required_job_nobody_started_is_no_green(kit_env, monkeypatch, capsys)
             raise stops.Stopped('the owner stopped it')
         return invoke(verb, a, no_memo)
     _patch_all(monkeypatch, khost, 'invoke', stopped)
-    assert state()['required'] == ['unit-api manual'] and 'not started: the owner stopped it' in capsys.readouterr().err   # the sweep goes on
+    assert state()['required'] == ['unit-test-api manual'] and 'not started: the owner stopped it' in capsys.readouterr().err   # the sweep goes on
     _patch_all(monkeypatch, khost, 'invoke', invoke)
-    assert state(job='')['status'] == 'manual' and state(job='')['required'] == ['unit-api missing'] and not played
+    assert state(job='')['status'] == 'manual' and state(job='')['required'] == ['unit-test-api missing'] and not played
     assert state(pipe='skipped', job='')['status'] == 'manual'
     red = state(job='failed')
-    assert (red['status'], red['job']) == ('failed', 'unit-api') and 'AddTest failed' in red['error']
+    assert (red['status'], red['job']) == ('failed', 'unit-test-api') and 'AddTest failed' in red['error']
     assert state(job='success') == {'mr': 'https://gitlab.com/g/shop/-/merge_requests/7', 'status': 'success'}
     for k in ({'files': ['web/a.ts']}, {'target': 'staging'}, {'pipe': 'failed'}):
         assert 'required' not in state(**k) and not played, k
-    assert state(files=['web/a.ts'], more={'overflow': True})['required'] == ['unit-api pending']   # a cut diff proves nothing
+    assert state(files=['web/a.ts'], more={'overflow': True})['required'] == ['unit-test-api pending']   # a cut diff proves nothing

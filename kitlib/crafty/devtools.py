@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L53-92 config · L94-178 run · L181-384 tracker · L387-665 process · L668-733 git host · L736-861 scope · L864-1142 MR ·
-  L1145-1246 republish · L1249-1584 artefact verbs · L1587-1602 plugins · L1605-1756 CLI
+Sections: L53-92 config · L94-178 run · L181-386 tracker · L389-667 process · L670-735 git host · L738-863 scope · L866-1144 MR ·
+  L1147-1248 republish · L1251-1586 artefact verbs · L1589-1604 plugins · L1607-1758 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -208,6 +208,8 @@ def _tracker(*args):
 
 def task(tid):
     """{id, name, status, url, parent, assignees[], subtasks[{id,name,status,url}], list, description}; a failed read: {'raw': why}"""
+    if not is_task_id(tid):
+        return {}
     t = _json(_tracker('view', tid, '-Full'))   # -Full: the whole task dict; the default summary would drop description and subtask urls
     if not t.get('id') and AUTH_FAIL.search(view_why(t)):   # one retry: a token refresh or a blip (_run retries only transient errors)
         t = _json(_tracker('view', tid, '-Full'))

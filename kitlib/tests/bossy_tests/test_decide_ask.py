@@ -349,10 +349,19 @@ def test_a_no_on_a_scope_record_is_a_hold(kit_env, capsys):
     did = capsys.readouterr().out.split('RECORDED ')[1].split()[0]
     assert decide.decide('check', id_=did, gate='scope') == 1 and 'a hold' in capsys.readouterr().out
     assert decide.decide('check', gate='scope', item='f/T-7-x') == 1
+    capsys.readouterr()
+    decide.decide('record', gate='scope', item='f/T-9-x', question='Hold it first?', answer='Hold it (Recommended)', source='chat', no_publish=True)
+    assert decide.decide('check', gate='scope', item='f/T-9-x') == 0   # a hold pick is a choice
+    ask = {'id': 'dec-ask-3', 'kind': 'decision', 'status': 'pending', 'gate': 'scope', 'item': 'f/T-7-x', 'agent': 'nobody', 'run': 'r', 'question': 'May f/T-7-x edit z.ts?', 'options': []}
+    from _kit import jsonio, paths
+    import os.path as osp
+    jsonio.write_state(osp.join(paths.kit_path('decisions'), 'dec-ask-3.json'), ask, 2)
+    decide.decide('answer', id_='dec-ask-3', answer='yes', no_publish=True)   # a new yes is not lost to the No on record
+    assert decide.decide('check', gate='scope', item='f/T-7-x', branch='f/T-7-x', files='z.ts') == 0
 
 
 @pytest.mark.parametrize('question,answer,word', [('May f/T-7-x edit a/b.ts, c.ts?', 'Yes', True), ('May f/T-7-x edit a/b.ts, c.ts?', 'yes, but only b', False),
-                                                  ('Files outside the area: allow them?', 'yes', False)])
+                                                  ('Files outside the area: allow them?', 'yes', False), ('May f/OTHER-9 edit a/b.ts, c.ts?', 'yes', False)])
 def test_a_scope_answer_words_only_the_files_its_question_names(kit_env, capsys, question, answer, word):
     """Owner 2026-12-26: `decide answer` gives a scope word only to the one question form, and only for the files it names."""
     from _kit import jsonio, paths

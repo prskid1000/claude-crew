@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-180 helpers · L183-271 ask · L274-352 list · L355-455 answer · L458-485 wait · L488-690 record · L693-863 check ·
-  L866-921 verb"""
+Sections: L22-186 helpers · L189-277 ask · L280-358 list · L361-463 answer · L466-493 wait · L496-700 record · L703-875 check ·
+  L878-933 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -146,13 +146,19 @@ def plain_yes(ans, opts):
     return bool(re.fullmatch(PLAIN_YES, str(pick.get('label') or '') if pick else ans))
 
 
+def names(named, refs):
+    """True when an ask's branch-or-task word names one of refs (branch, MR, task); a sibling branch of a branch is another."""
+    keys, rx = item_keys(refs), util.task_tag_rx()
+    task = any(rx and re.fullmatch(rx, str(r)) for r in refs if r)
+    return bool(named) and (named.lower() in keys or bool(rx and (re.fullmatch(rx, named) or task) and item_keys([named], {}) & keys))
+
+
 def scope_asked(rec, branch, files):
     """Which of `files` an owner answer to an ask of the form scope_form names for this branch or task (none: no such ask)."""
     if not (branch and files and str(rec.get('by') or '').lower() == 'owner' and rec.get('kind') != 'envfix'):
         return set()
     named, asked = asked_files(rec)
-    keys, rx = item_keys([branch]), util.task_tag_rx()   # named: this branch, MR or task; a sibling branch of its task is another
-    if not named or not (named.lower() in keys or (rx and re.fullmatch(rx, named) and item_keys([named], {}) & keys)):
+    if not names(named, [branch]):   # this branch, MR or task
         return set()
     return asked & {f.replace('\\', '/') for f in files}
 
@@ -397,7 +403,8 @@ def _answer(d, a, crew):
     if a['sup_ids']:
         o['supersedes'] = a['sup_ids']
     if o.get('gate') == 'scope':   # owner 2026-12-26: its own record words only the files a plain yes was asked for ([]: none)
-        o['files'] = sorted(asked_files(o)[1]) if plain_yes(ans, o.get('options')) else []
+        named, asked = asked_files(o)
+        o['files'] = sorted(asked) if plain_yes(ans, o.get('options')) and names(named, [o.get('item'), o.get('task'), *(o.get('mrs') or [])]) else []
     _save(d, o)
     rn = a['rationale']
     _note(o.get('contracts'), f"DECISION {i} ANSWERED by {by}: {ans}{f' (Rationale: {rn})' if rn else ''}")
@@ -422,14 +429,15 @@ def _answer(d, a, crew):
     from crafty.lib import task_items
     if sc_item and not re.search(crew, by):
         deny = r"(?i)\b(split|hold|revert|separate|no|not|don'?t|deny|reject|refuse|never|keep|drop|skip|remove|exclude|decline|undo|without|narrow)\b"
-        files = asked_files(o)[1]   # owner 2026-12-26: this route words exactly the files its question names, like a question-box answer
+        named_in, files = asked_files(o)   # owner 2026-12-26: this route words exactly the files its question names, for the branch it names
+        files = files if names(named_in, [sc_item, o.get('task'), *(o.get('mrs') or [])]) else set()
         want = item_keys([sc_item, o.get('task'), *(o.get('mrs') or [])])   # never the agent's other branches: they may name other tasks
         named = {x.lower() for x in re.findall(r'\b(?:dec(?:-[a-z0-9]+)+|d-\d{8,}-[\w-]+)\b', ans, re.I)} - {i.lower()}
         fresh = util.now().timestamp() - util.fparam('decide.scopeWordHours') * 3600   # the -MaxHours of every scope check (wt.py, devtools.py)
         # a named id links even when the quoted label says "No merge." (dec-still-14); an unnamed old word only on a non-deny pick
         had = next((r for r in reversed(decisions.records(d)) if r.get('gate') == 'scope' and r.get('status') == 'answered' and not re.search(crew, str(r.get('by') or ''))
                     and (util.parse_at(r.get('answeredAt')) or util.now()).timestamp() >= fresh
-                    and ('files' not in r or (files and files <= set(r['files'])))
+                    and ('files' not in r or (files and files <= set(r['files']))) and not _negative(r)
                     and (str(r.get('id') or '').lower() in named or (not re.search(deny, said) and want & _rec_keys(r)))), None)
         if had and not re.search(deny, ans):   # the owner's scope word already exists on its task, branch or MR (dec-still-14: a quoted "No merge." in the label refused it)
             o['scopeId'] = had['id']
@@ -505,6 +513,7 @@ NEG_RX = r"(?i)^\W*(no|nope|nah|stop|hold|held|cancel(l?ed)?|abort(ed)?|not (now
 
 WAIVE_NO = r"(?i)^\W*(n(?!\w)|(wait|later|never|(i'?d )?rather not|(do not|d[o]?n['’]?t) waive)\b)"   # a waiver not given; "don't test it" gives it
 WORD_GATES = ('deploy', 'merge', 'premerge', 'rollback')   # an answer that is no clear yes is asked once more
+SCOPE_NO = r"(?i)^\W*(no(?!\s*(problem|objection))\b|nope\b|nah\b|don'?t\b|do not\b|never\b|reject|refuse|den(y|ied)\b|revert|not (those|these|that)\b)"   # a hold / stop pick is a choice (dec-website-part-2)
 
 
 def word_kind(rec):
@@ -532,8 +541,9 @@ def _negative(rec):
     if rec.get('gate') in WORD_GATES:
         k = word_kind(rec)
         return k if k in ('no', 'noAll', 'wait') else ''
-    go_gates = ('close', 'secret', 'data')   # yes / no gates; a plan / scope / proof 'no, X' is a choice
-    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(NEG_RX, deploy_supervise.answer_text(ans)) and not deploy_supervise.proceed_word(ans, q) else ''
+    go_gates = ('close', 'secret', 'data', 'scope')   # yes / no gates; a plan / proof 'no, X' is a choice
+    rx = SCOPE_NO if rec.get('gate') == 'scope' else NEG_RX
+    return 'no' if rec.get('gate') in go_gates and rec.get('source') != 'rule' and re.match(rx, deploy_supervise.answer_text(ans)) and not deploy_supervise.proceed_word(ans, q) else ''
 
 
 def full_suite_word(did):
@@ -774,7 +784,9 @@ def _check(d, a, crew):
     ask_gate = 'deploy' if 'deploy' in gates else next((g for g in gates if g in ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')), None)
     for dd in [r if r.get('gate') or not ask_gate else {**r, 'gate': ask_gate} for r in answered if ok(r)]:   # an ask stored with no gate, named by -Id: read as the gate asked for
         judged = dd.get('gate') in WORD_GATES and not [g for g in gates if g in GATES and g not in WORD_GATES]   # -Gate merge,scope,other,proof asks for a waiver, not for a merge
-        if neg := _negative(dd if judged or dd.get('gate') not in ('merge', 'premerge', 'rollback', 'scope') else {**dd, 'gate': 'close'}):   # a waiver may start "don't test": NEG_RX only; a no / hold / wait is never a go (2026-12-08: "no stop (owner withdrew ...)" printed WORD)
+        if neg := _negative(dd if judged or dd.get('gate') not in ('merge', 'premerge', 'rollback') else {**dd, 'gate': 'close'}):   # a waiver may start "don't test": NEG_RX only; a no / hold / wait is never a go (2026-12-08: "no stop (owner withdrew ...)" printed WORD)
+            if dd.get('gate') == 'scope' and files and asked_files(dd)[1] and not asked_files(dd)[1] & {f.replace('\\', '/') for f in files}:
+                continue   # a No about other files
             why.append(f"{dd['id']} answered {neg} (\"{str(dd.get('answer'))[:60]}\"): a hold, never a word; it outranks older words and deploy.triggers auto")
             held = True
             break
