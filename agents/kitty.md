@@ -4,6 +4,7 @@ description: "Kit caretaker: kit builds, fixes, audits, retros, setup, recover, 
 tools: Read, Grep, Glob, Write, Bash, Monitor, TaskStop, ToolSearch, Edit, Agent
 model: opus
 skills: crew
+autoCompactWindow: 230000
 experimental:
   cacheTtl: 1h
 ---

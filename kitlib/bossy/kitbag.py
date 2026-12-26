@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L46-62 coverage · L64-79 paths · L81-152 state · L154-229 kitlog · L231-940 load · L942-1137 lint ·
-  L1139-1617 lint areas · L1619-1647 report · L1649-1948 lint command · L1950-2080 audit · L2082-2116 registry ·
-  L2118-2173 runOn · L2175-2261 tools · L2263-2677 registries · L2679-2980 arch lint · L2982-2987 words · L2991-3072 budget ·
-  L3075-3199 plugins · L3201-3441 state lint · L3443-3521 main"""
+  L1139-1617 lint areas · L1619-1647 report · L1649-1948 lint command · L1950-2080 audit · L2082-2117 registry ·
+  L2119-2174 runOn · L2176-2262 tools · L2264-2678 registries · L2680-2981 arch lint · L2983-2988 words · L2992-3073 budget ·
+  L3076-3200 plugins · L3202-3442 state lint · L3444-3522 main"""
 import ast, contextlib, datetime, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -2092,6 +2092,7 @@ SCHEMAS = {
        'tools': {'type': 'string', 'minLength': 3}, 'disallowedTools': {'type': 'string', 'minLength': 3}, 'model': {'type': 'string', 'enum': ['fable', 'sonnet', 'opus', 'haiku', 'inherit']},
        'omitClaudeMd': {'type': 'string', 'enum': ['true']},   # no CLAUDE.md / AGENTS.md / rules at start
        'skills': {'type': 'string', 'minLength': 3},
+       'autoCompactWindow': {'type': 'string', 'pattern': r'^[1-9]\d{5,6}$'},   # tokens, 100k or more; compaction starts about 33k below
        'experimental': {'type': 'string', 'pattern': r'^cacheTtl: (5m|1h)$'}}},   # Claude Code per-agent prompt cache TTL
  'character': {'type': 'object', 'required': ['traits', 'bias', 'catchphrase', 'never'], 'additionalProperties': False,
     'properties': {x: {'type': 'string', 'minLength': 3} for x in ('traits', 'bias', 'catchphrase', 'never')}},

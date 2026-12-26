@@ -51,6 +51,12 @@ def test_write_tools_skips_a_locked_file(mods, role_kit, monkeypatch):
     assert [osp.basename(p) for p in done] == ['rv.md'] and not (tk / 'agents' / 'da.md.tmp').exists()
 
 
+def test_agent_window_is_100k_or_more(mods):
+    kt, _ = mods
+    bad = lambda v: kt.schema_errors(kt.frontmatter(f'---\nname: da\ndescription: "A. Not for: b."\nautoCompactWindow: {v}\n---\n'), kt.SCHEMAS['agent'], 'fm')
+    assert bad('230000') == [] and all(bad(v) for v in ('99999', '230k', '0230000'))
+
+
 def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
     kt, pt = mods
     tk, grants = role_kit
