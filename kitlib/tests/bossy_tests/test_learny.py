@@ -173,7 +173,8 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     assert 'not the recorded commit' in go('ship')[1] and go('part', **kw)[0] == 0
     assert f'the last one read {sha[:9]}' in go('ship')[1]   # a fix after the review: it needs a review of its own
     for sev, says in (('blocking', 'holds a blocking finding'), ('should-fix', '')):
-        fj.write_text(json.dumps({'sha': git('rev-parse', 'HEAD'), 'findings': [{'file': 'f', 'severity': sev, 'problem': 'p', 'fix': 'x'}]}), encoding='utf-8')
+        found = [{'file': 'f', 'severity': v, 'problem': 'p', 'fix': 'x'} for v in (sev, 'nit')]
+        fj.write_text(json.dumps({'sha': git('rev-parse', 'HEAD'), 'findings': found}), encoding='utf-8')
         assert go('part', part='review', file=str(fj))[0] == 0 and (not says or says in go('ship')[1])
     real, code = learny.proc.run_exe, [1]
     head = ['']   # the branch in the main clone: the test kit may sit inside a real one
@@ -219,8 +220,17 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     assert asked[-1] == ('kitty-5', 'S', str(wt), 'kit/learny-5', [], False, sha2)   # boards the tested commit or nothing
     assert rc == 0 and tx.startswith('LAND BOARDED') and learny.ledger_read()[row['id']]['status'] == 'fixed'
     left = learny.open_todos()   # boarded with a should-fix finding open: it is owed, not lost
-    assert len(left) == 1 and 'learny-5-f1 · f: p Fix: x' in left[0]
-    learny._todo('done', learny.todo_file('learny-5-f1'), 'learny-5-f1')
+    owe = f'learny-5-{sha2[:7]}-f1'
+    assert len(left) == 1 and f'{owe} · f: p Fix: x' in left[0]   # the nit is not owed
+    rec = learny.jsonio.read_json(f)
+    os.remove(learny.todo_file(owe))
+    learny.part_write('learny-5', owed=[])
+    assert go('ship')[0] == 0 and owe in ''.join(learny.open_todos())   # the job died after its record, nothing else owed
+    learny.part_write('learny-5', owed=rec['owed'])
+    learny._owe_findings({**rec, 'findings': [dict(rec['findings'][-2], sha='b' * 40, id='f1')]}, 'b' * 40)
+    assert len(learny.open_todos()) == 2   # a later review's f1 is its own item
+    for code_ in (owe, 'learny-5-bbbbbbb-f1'):
+        learny._todo('done', learny.todo_file(code_), code_)
     os.utime(f, (1, 1))
     train = {}
     monkeypatch.setattr(land_train, 'train_state', lambda fn=None: train)

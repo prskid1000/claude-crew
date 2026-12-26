@@ -198,6 +198,10 @@ o['oneindex'] = v.v_index(a) == 0 and bool(v.ix_dir(taken[-1])); v.busy, v.tool,
 v.tool = lambda n: ''
 for p in (a, b): cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p)
 v.fetch(a); cv2.imencode('.png', np.ones((4, 6, 3), np.uint8))[1].tofile(a); o['own'] = v.sha_file(v.fetch(b)['file']) == v.sha_file(b)   # a changed original is never its copy's answer
+p, q = (os.path.join(TMP, n) for n in ('e1.png', 'e2.png'))
+for f in (p, q):
+    cv2.imencode('.png', np.zeros((5, 6, 3), np.uint8))[1].tofile(f); open(f + '.events.json', 'w').write('[]')
+v.fetch(p); o['log'] = v.fetch(q)['sidecars'] == {'events': v.norm_link(q) + '.events.json'}   # an equal copy answers with its own action log
 v.sha_file = lambda p: 's';v.tool = lambda n: ''; link = 'https://media.example/x.mp4'
 def good(link, d):
     p = os.path.join(d, 'a.mp4'); open(p, 'w').close(); return {'kind': 'video', 'file': p}
@@ -237,4 +241,4 @@ i = v.probe('x'); o['size'] = [i['width'], i['height']]
 p = os.path.join(TMP, 'b\u00e9.png'); cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p); o['img'] = list(v.imread(p).shape); o['none'] = v.imread('nope') is None
 v.keyframes = lambda *a: None; o['again'] = v.detect('x', i, TMP).get('degraded')
 print(json.dumps(o))"""
-    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True, 'copy': True, 'side': True, 'onekey': True, 'oneindex': True, 'own': True}
+    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True, 'copy': True, 'side': True, 'onekey': True, 'oneindex': True, 'own': True, 'log': True}

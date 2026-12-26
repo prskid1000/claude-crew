@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-127 config · L129-426 fetchers · L428-449 probe · L451-457 parts · L459-583 transcribe · L585-697 vision ·
-  L699-825 index · L827-905 read · L907-1039 verbs · L1041-1190 cli
+Sections: L42-127 config · L129-429 fetchers · L431-452 probe · L454-460 parts · L462-586 transcribe · L588-700 vision ·
+  L702-828 index · L830-908 read · L910-1042 verbs · L1044-1193 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -384,6 +384,9 @@ def fetch(link, refresh=False, key=''):
         except OSError:   # Windows: a run still has the partial file open
             return dict(unreadable('another run still reads a file of a failed refresh: run this again when it ends'), key=key, link=link, fetcher=name, sidecars={}, meta={})
     if old and not refresh and old.get('kind') in ('video', 'image') and osp.isfile(old.get('file', '')) and (name != 'file' or (old.get('srcSha') == sha_file(link) and old.get('sha') == sha_file(old['file']))):
+        if name == 'file' and (side := f_file(link, '')['sidecars']) != old.get('sidecars'):   # an equal copy: its own action log, not the first one's
+            old['sidecars'] = side
+            save_json(fj, old)
         old['cached'] = True
         return old
     shutil.rmtree(was if osp.isdir(src) else src, ignore_errors=True)
