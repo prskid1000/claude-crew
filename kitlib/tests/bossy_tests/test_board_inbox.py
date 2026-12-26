@@ -68,15 +68,19 @@ def test_a_result_over_the_line_is_saved_whole_and_cut(tmp_path, monkeypatch):  
     monkeypatch.setattr(ctx_hook, 'KIT', str(tmp_path))
     kept = {}
     monkeypatch.setattr(ctx_hook, '_keep', lambda text, ext: kept.setdefault(ext, text) and f'D:/x/{ext}')
+    import os
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(os.path.dirname(ctx_hook.__file__)), 'crafty'))   # where spill_out finds it
     import kit_config
     monkeypatch.setattr(kit_config, 'kit_param', lambda kit, key: 5000)   # 20,000 chars
     page = '# Top\n' + 'word ' * 8000 + '\n## Deep part\nend'
     web = ctx_hook.spill_out({'tool_name': 'WebFetch', 'tool_response': {'result': page, 'code': 200}})
     assert web['code'] == 200 and len(web['result']) < 6000 and kept['md'] == page and '3: ## Deep part' in web['result'] and 'D:/x/md' in web['result']
-    rows = json.dumps({'columns': ['id', 'body'], 'row_count': 20, 'rows': [[i, 'y' * 3000] for i in range(20)]})
+    rows = json.dumps({'columns': ['id', 'body'], 'row_count': 20, 'rows': [[i, 'y' * 2999 + 'z'] for i in range(20)]})
     sql = ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': [{'type': 'text', 'text': rows}]})
     d = json.loads(sql[0]['text'])
-    assert len(d['rows']) == 20 and d['rows'][7][0] == 7 and '[2500 chars cut]' in d['rows'][7][1] and 'D:/x/json' in d['cut'] and kept['json'] == rows
+    assert len(d['rows']) == 20 and d['rows'][7][0] == 7 and '[2500 chars cut]' in d['rows'][7][1] and d['rows'][7][1].endswith('z') and 'D:/x/json' in d['cut'] and kept['json'] == rows
+    many = lambda n: ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': json.dumps({'columns': ['b'], 'rows': [['x' * n] for _ in range(200)]})})
+    assert many(210) is None and many(3000)   # over the line even when cut: only a cut that saves much is made
     short = json.dumps({'columns': ['n'], 'rows': [[i] for i in range(9000)]})   # no long cell: no row is ever dropped
     for j in ({'tool_name': 'mcp__db__run_sql', 'tool_response': short}, {'tool_name': 'Bash', 'tool_response': {'stdout': 'y' * 50000}},
               {'tool_name': 'WebFetch', 'tool_response': {'result': 'short'}}):

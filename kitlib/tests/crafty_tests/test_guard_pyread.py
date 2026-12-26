@@ -232,13 +232,6 @@ def test_import_misses(tmp_path):
     (tmp_path / 'pk' / 'test_b.py').write_text('x = 1\n', encoding='utf-8')
     assert 'pytest' in gs.py_file_read("import sys; sys.path.insert(0,'.')\nfrom pk import test_b", d, '')['deny']
     assert gs.py_file_read("import sys; sys.path.insert(0,'.')\nfrom bossy import bossy", d, '') is None   # a namespace package: loads
-    (tmp_path / 't').mkdir()
-    (tmp_path / 't' / 'helper_x.py').write_text('x = 1\n', encoding='utf-8')
-    moved = "import os, sys; sys.path[:0]=['t']; os.chdir('t')\nimport helper_x"   # looked up from the folder moved to
-    (tmp_path / 'top_x.py').write_text('y = 1\n', encoding='utf-8')
-    for ok in (moved, "import os; os.chdir('t'); import helper_x", "import os, sys; sys.path[:0]=['.']; from top_x import y; os.chdir('t')"):
-        assert gs.py_file_read(ok, d, '') is None, ok   # '' and relative entries follow the chdir; an import above it does not
-    assert 'top_x' in gs.py_file_read("import os, sys; sys.path[:0]=['.']; os.chdir('t')\nimport top_x", d, '')['note']
     miss = gs.py_file_read('import json, no_such_mod_x1\nprint(1)', d, '')
     assert miss and 'no_such_mod_x1' in miss['note']   # a third-party module: the command's python may differ: a note
     assert gs.py_file_read('import no_such_mod_x1', d, 'uv run python -c "import no_such_mod_x1"') is None

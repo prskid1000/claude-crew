@@ -1,7 +1,7 @@
 """Guard script-faults, python reads: python -c reads of one JSON file run on the real document; python -c imports and literal file
 reads; a work/ script opening a relative argv path after os.chdir (moved from guard_scripts.py; guard_scripts re-exports the names).
 Usage: imported by crafty.lib.guard_scripts (no CLI). Exit codes: none (library).
-Sections: L12-1297 json walk"""
+Sections: L12-1293 json walk"""
 import fnmatch, glob, json, os, re, time
 
 from _kit import paths
@@ -747,9 +747,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
         return {'deny': plug}
     specs = [m.group('f') for m in _PY_SPECFILE.finditer(code)] if 'exec_module(' in code else []
     scan = _PY_IMPMOD.sub('', code)
-    moves = list(re.finditer(r'\bos\.chdir\(\s*[\'"]([^\'"\r\n]*)[\'"]\s*\)', code))   # one literal chdir above the imports moves the relative entries
-    moved = moves[0] if len(moves) == 1 and code.count('chdir') == 1 and all(_is_std(n.split('.')[0]) for n in _py_import_names(code[:moves[0].start()])) else None
-    if (not dir_ or not names or _py_try_import(code) or (code.count('chdir') and not moved) or re.search(r'importlib\.|import_module|__import__|runpy|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_SPECLOAD.sub('', scan) if specs else scan)
+    if (not dir_ or not names or _py_try_import(code) or re.search(r'importlib\.|import_module|__import__|runpy|os\.chdir|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_SPECLOAD.sub('', scan) if specs else scan)
             or re.search(r'PYTHONPATH', raw)
             or code.count('sys.path') != len(_PY_SYSPATH.findall(code))):
         return None   # a path or import the code builds itself
@@ -762,11 +760,9 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
         else:
             front = re.findall(r'[\'"]([^\'"\r\n]*)[\'"]', m.group('l')) + front
     rel = dir_ if cwd == '' else cwd   # a script: relative inserts follow the shell's cwd, its own folder comes first
-    if moved and rel:
-        rel = moved[1] if is_rooted(moved[1]) else _join_path(rel, moved[1])
     if not rel and any(not is_rooted(p) for p in front + back):
         return None
-    here = [p if is_rooted(p) else _join_path(rel, p) for p in front] + [rel if moved and what == 'python -c' else dir_]   # -c: the '' entry follows the chdir
+    here = [p if is_rooted(p) else _join_path(rel, p) for p in front] + [dir_]
     back = [p if is_rooted(p) else _join_path(rel, p) for p in back]
     for p in here + back:   # the warm guard server would keep a then-missing folder cached as None
         sys.path_importer_cache.pop(p, None)
