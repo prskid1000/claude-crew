@@ -38,8 +38,8 @@ Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed
   desktop Code tab, which has no Grep / Glob tool. `kill`: only a pid, job or named container the call itself started or
   names; never a name, pattern, list or typed pid, also in inline code and the agent's own scripts (a pid a Python script
   reads from a file is not checked).
-  A call made only of known forms (cd, cat / head / tail / `sed -n`, grep, ls, find by name, git reads, kit check verbs) runs
-  when it prints little. In bypass mode a longer one runs capped, a Read over the cap runs with the largest limit (a kit
+  A call made only of known forms (cd, cat / head / tail / `sed -n`, grep, ls, find by name, git reads, kit check verbs,
+  `NAME=<word>`, `for` over typed words with nothing to cut) runs when it prints little. In bypass mode a longer one runs capped, a Read over the cap runs with the largest limit (a kit
   script: its top 40 lines), and a kit check gets the capped timeout or the background. A whole JSON, a first line over the
   cap and the third whole Read of an unchanged file keep their deny. Every other call is judged as before.
 - **Private files** (AGENTS.md "Secrets"; `_kit/private_files.py`): the coordinator and kitty read all, told by the hook

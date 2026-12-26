@@ -248,6 +248,23 @@ def test_small_reads_run_long_ones_run_cut_private_ones_stay_denied(tmp_path, mo
              'tail -f big.txt', 'find / -name x', 'find d -name x -fprint o', 'grep -f a.py b.py d/x.py', 'cat a.py; rm b.py', 'cat a.py; git push origin x', 'head -5 a.py; python bossy.py deploy merge -To st']
     for c in held:
         assert gb.read_plan(c, tmp_path.as_posix()) is None, c   # outside the known forms: main's denies, none added or lost
+    # shapes denied most, 2026-12-26: a NAME= or cd after a cd, a second cd, ||, loops over typed words, a viewer behind a pipe
+    for c in ('cd d; W=x.py; cat $W', 'export CLAUDE_AGENT=a-1; cd d && f=x.py && cat $f', 'cat a.py; cd d; cat x.py', 'ls gone || echo none; cat a.py',
+              'for f in a.py b.py; do echo "== $f"; grep -n ^def $f; done', 'for f in a b; do cat $f.py; done && echo ok', 'echo "for f in x; do"; cat a.py',
+              "cat a.py | sed -n '2,4p' | tr -d x", 'cat a.py; echo "rc=$?"; date +%H:%M', 'git log --oneline -3; cat a.py', 'grep -n "a\\|\\"b$" a.py b.py',
+              'ls -la --time-style=full-iso d; cat a.py'):
+        assert run(c) is None and run(c, 'default') is None, c
+    for c in ('f=a.py; for f in e/.env; do echo; done; cat $f', 'for f in e/.env; do echo; done; cat $f', 'for f in e/.env; do cat $f; done', 'for f in a.py e/.env; do cat $f; done',
+              'for f in a.py; do rm $f; done', 'for f in a.py; do cat big.txt; done', 'for f in a.py; do cat $f; done > o', 'for f in a.py; do cat $f; done | sh',
+              'for f in a.py; do cd e; done; cat .env', 'for f in --output=o; do git diff $f; done; cat a.py',
+              'cat a.py && cd e; cat .env', 'cd d || cd e; cat x.py', 'ls gone || W=a.py; cat $W', 'cat $f; f=a.py', 'x=a.py && ls && y=a.py; cat $y', 'PATH=d && cat a.py',
+              'cat a.py || cat e/.env', 'cat big.txt || ls', 'cd e; W=.env; cat $W', 'cat a.py | sed -n 1w.o', "cat a.py | sed -n '1e id'", 'cat a.py | sed s/a/b/', 'cat a.py | sed -n 1p e/.env',
+              'cat a.py | tr a b < e/.env', 'git log --out=o; cat a.py', 'git diff --no-index a.py e/.env; cat a.py', 'git log --ext-diff; cat a.py', 'cat "e/.e\\"nv"x', 'W=a.py; cat "\\$W"',
+              'cat a.py$?', 'cat big.txt; echo $?', 'date -s 1; cat a.py', 'cat a.py "$(rm b.py)"', 'echo "a$(rm b.py)"; cat a.py', 'echo "a`rm b.py`"; cat a.py', 'echo "\\\\$(rm b.py)"; cat a.py'):
+        assert gb.read_plan(c, tmp_path.as_posix()) is None, c
+    eg = run('for f in big.txt a.py; do cat $f; done')   # a kept deny names a call ready to send
+    assert 'big.txt' in eg and '(one call each: big.txt, a.py)' in eg and '$f' not in eg, eg
+    assert 'Glob pattern "**/*{x,yy}*" path ' in run('ls d | grep "x\\|yy"; make x')
     from crafty import guard_client
     named, private = [], guard_client.private_name
     monkeypatch.setattr(guard_client, 'private_name', lambda *a: named.append(a[0]) or private(*a), raising=False)
