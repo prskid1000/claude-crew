@@ -71,6 +71,31 @@
       "async": true
      }
     ]
+   },
+   {
+    "matcher": "compact",
+    "hooks": [
+     {
+      "type": "command",
+      "command": "python",
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/compact.py", "after"],
+      "statusMessage": "kit: put back after a compaction",
+      "timeout": 10
+     }
+    ]
+   }
+  ],
+  "PreCompact": [
+   {
+    "hooks": [
+     {
+      "type": "command",
+      "command": "python",
+      "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "-P", "-c", "import runpy, sys\nsys.argv = sys.argv[1:]\ntry:\n    runpy.run_path(sys.argv[0], run_name='__main__')\nexcept Exception:\n    pass", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/compact.py", "before"],
+      "statusMessage": "kit: what the summary must hold",
+      "timeout": 10
+     }
+    ]
    }
   ],
   "UserPromptSubmit": [

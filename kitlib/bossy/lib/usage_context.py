@@ -194,7 +194,7 @@ def pastes_log(c):
         s = re.sub(r'(?i)^(?:(?:\w+=(?:"[^"]*"|\'[^\']*\'|\S*)|export\s+\S+)\s+)+', '', s)
         if _BOUNDED.search(s):
             f = _FILED.search(s)
-            if f and f.group(1) != '/dev/null' and re.search(rf'(?i)\b(cat|type|Get-Content|awk\s+1)\s+\S*{re.escape(f.group(1))}(?![^;&|]*\|\s*(head|tail))', c):
+            if f and f.group(1) != '/dev/null' and re.search(rf'(?i)\b(cat|type|Get-Content|awk\s+1)\s+\S*{re.escape(f.group(1))}(?![^;&|]*\|\s*(head|tail))', c) and pastes_log(s[:f.start()]):
                 return True   # the filed log is printed whole later in the call
             continue   # its output is cut or filed: a big result came from another part of the call (supervise 2026-12-09: 5 of 5 were)
         if not re.search(r'(?i)^(cd|cat|head|tail|sed|awk|grep|rg|wc|nl|less|ls|echo|printf|find|git|glab|gh|Get-Content|Select-String)\b|^$|^\w+=\S*\s*$', s):

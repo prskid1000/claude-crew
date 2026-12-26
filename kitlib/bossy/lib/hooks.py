@@ -4,7 +4,7 @@ the modules of its own hook point. Append-only table: each porter adds its own t
 A broken hook never takes the verb down: its error goes to stderr as 'hook <target>: <error>', in a sweep to a WATCH too.
 Usage: from bossy.lib import hooks; for x in hooks.run('supervise_flags', auto_fix=True, pending=pd): ...
 Exit codes: none (library).
-Sections: L10-94 table · L97-145 run"""
+Sections: L10-96 table · L99-147 run"""
 import contextlib, functools, importlib, sys
 
 # ---- table: point (ps1 prefix) -> targets in call order (ps1: Get-Command order = function name order)
@@ -72,8 +72,10 @@ HOOKS = {
         'bossy.lib.orphans:health_lines_orphans',
         'crafty.lib.process_gates:health_lines_precommit_strict',
         'bossy.lib.setup_check:health_lines_setup',
+        'bossy.lib.wake:health_lines_wake',
     ],
     'cleanup': [
+        'bossy.lib.compact:cleanup_record',
         'bossy.lib.release_cleanup:cleanup_agent_dirs',
         'bossy.lib.release_cleanup:cleanup_locks',
         'bossy.lib.release_cleanup:cleanup_resources',

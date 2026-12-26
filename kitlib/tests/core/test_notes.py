@@ -207,6 +207,7 @@ def test_start_note_without_role_defaults_to_board_session_type(kit_env, monkeyp
     assert notes.save('alpha rule for nobody', [], session=kitbag_note._session(''))[0] == 0
     assert notes.find('alpha rule')[0]['roles'] == ['kitty']
     assert notes.save('alpha beta for kitty', ['kitty'])[0] == 0
+    assert notes.SOURCE_LINE in notes.start_text(['kitty'])   # plain notes, nothing cut: the line still stands
     import importlib
     plug = importlib.import_module('kitbag').plugin('note')   # a plugin gets kitbag's names only through kitbag
     monkeypatch.setattr(plug, 'FIND_ROWS', 1)   # note find <words>: the best rows, the rest counted
@@ -238,7 +239,43 @@ def test_duplicate_bumps_similar_asks(kit_env):
     rc, msg = notes.save('rebase the worktree with wt sync before editing files', ['devy'])
     assert rc == 1 and msg.startswith('SIMILAR ') and 'wt-sync' in msg, msg
     rc, msg = notes.save('rebase the worktree with wt sync before editing files', ['devy'], new=True)
-    assert rc == 0 and msg.startswith('SAVED kit/'), msg
+    assert rc == 0 and msg.startswith('SAVED kit/') and 'LIKE' in msg and 'kit/wt-sync: rebase the worktree' in msg, msg   # the near one is shown
+
+
+def test_same_fact_or_changed_value(kit_env):
+    from _kit import notes
+    _note('a3', 'retry the flaky upload call 3 times', level='user')
+    _note('b5', 'retry the flaky upload call 5 times', level='user')
+    assert notes.save('retry the flaky upload call 5 times', ['devy'])[1].startswith('DUPLICATE user/b5')
+    _note('freeze', 'the api freeze of the mobile release ends 2026-12-01', level='user')
+    assert notes.save('the api freeze of the mobile release ends 2026-12-20', ['devy'])[1].startswith('SIMILAR user/freeze (a value changed)')
+    _note('stamp', 'keep the green lane for release builds (owner 2026-12-01)', level='user')
+    assert notes.save('keep the green lane for release builds (owner 2026-12-01, again 2026-12-20)', ['devy'])[1].startswith('DUPLICATE user/stamp')
+
+
+def test_replaces_retires_in_one_step_and_keeps_the_field(kit_env):
+    from _kit import notes
+    _note('cap', 'devy budget handoff at 350000 tokens, always', source='agent', level='user')
+    _note('cap-b', 'the handoff of a devy comes at 350000', source='agent', level='user')
+    new = 'devy budget handoff at 400000 tokens, always'
+    rc, msg = notes.save(new, ['devy'])
+    assert rc == 1 and msg.startswith('SIMILAR user/cap') and '(a value changed)' in msg and '350000 tokens' in msg, msg   # never swallowed as a duplicate
+    assert notes.save(new + ' (was 350000)', ['devy'])[1].startswith('SIMILAR user/cap')
+    _note('own', 'devy hands over when the owner says so', kind='decision', source='owner', level='user')
+    _note('locked', 'devy hands over with a brief', protect=True, level='user')
+    for bad in ('own', 'locked', 'none-such'):
+        rc, msg = notes.save(new, ['devy'], replaces=f'cap,{bad}')
+        assert rc == 1 and notes.get('cap') and bad in msg and ('devy hands over' in msg or bad == 'none-such'), msg   # one refused: nothing written, nothing retired
+    for ch in (dict(text='devy never hands over'), dict(short='devy never hands over'), dict(kind='lesson'), dict(load='find'), dict(roles=['envy']), dict(phases=['ship'])):
+        assert notes.edit('own', **ch)[0] == 1, ch
+    assert notes.retire('own', 'wrong')[0] == 1 and notes.get('own')['kind'] == 'decision'
+    _note('own-move', 'opsy asks before a restart of the shared server', kind='decision', source='owner', level='user')
+    assert notes.edit('own-move', load='cue', cues=['restart'])[0] == 0 and notes.get('own-move')['load'] == 'cue'   # it still loads at its moment
+    assert notes.save(new, ['devy'], replaces='cap', nid='cap')[0] == 2
+    rc, msg = notes.save(new, ['devy'], replaces='cap, cap-b')
+    n = notes.find('400000')[0]
+    assert rc == 0 and n['replaces'] == ['cap', 'cap-b'] and not notes.get('cap') and not notes.get('cap-b') and msg.count('RETIRED') == 2, msg
+    assert 'names no source' not in msg and 'names no source' in notes.save('never open the vault door', ['envy'])[1]
 
 
 def test_default_level_pick():
@@ -264,7 +301,7 @@ def test_workspace_notes_load_only_in_their_folder(kit_env, kitbag):
     _note('here-tip', 'a kit tip for devy')
     _note('away-rule', 'only in the other folder', level='user', roles=[], workspace=away)
     _note('mine', 'a person fact for every folder', level='user', roles=[])
-    ids = lambda ws: sorted(x.split(']')[0][3:] for x in notes.inject_start([], ws=ws).splitlines()[1:])
+    ids = lambda ws: sorted(x.split(']')[0][3:] for x in notes.inject_start([], ws=ws).splitlines()[1:] if x.startswith('- ['))
     assert ids(away) == ['away-rule', 'mine'] and ids(home) == ['here-tip', 'mine']
     assert notes.save('only in the other folder too', ['devy'], workspace=away, level='kit')[0] == 2
     _note('here-tip', 'the same id for the other folder', level='user', roles=[], workspace=away)
@@ -648,9 +685,11 @@ def test_contradiction_candidates(kit_env):
     _note('rebase-shared', 'rebase the shared branch before every push', kind='rule', protect=True, source='owner')
     rc, msg = notes.save('never rebase the shared branch before a push', ['devy'])
     assert rc == 1 and msg.startswith('CONFLICT? kit/rebase-shared'), msg   # owner words: refused, decide ask
+    _note('push-tip', 'look at the diff first', source='agent', level='user')
+    assert notes.save('never rebase the shared branch before a push', ['devy'], replaces='push-tip')[1].startswith('CONFLICT?') and notes.get('push-tip')
     _note('wt-sync', 'run wt sync before every push to main')
     rc, msg = notes.save('never run wt sync before a push to main', ['devy'])
-    assert rc == 0 and 'CONFLICT? kit/wt-sync' in msg and 'only kit/wt-sync loads' in msg, msg
+    assert rc == 0 and 'CONFLICT? kit/wt-sync' in msg and 'only kit/wt-sync loads' in msg and 'run wt sync before every push' in msg, msg
     assert not [x for x in notes.start(['devy'])[0] if 'never run' in x]   # the loser stays out until resolved
     rc, msg = notes.save('run wt sync before every push to main today', ['devy'])
     assert msg.startswith('DUPLICATE kit/wt-sync'), msg   # the same fact wins over a contradiction elsewhere
@@ -666,6 +705,10 @@ def test_tidy_merges_and_expires_never_owner_bound(kit_env):
     _note('bound-rule', 'lambda omicron sigma tau', kind='rule', **old)
     _note('bound-dec', 'upsilon phi chi psi', kind='decision', **old)
     _note('bound-lesson', 'omega rho nu xi', protect=True, **old)
+    _note('cap-a', 'devy budget handoff at 350000 tokens, always', level='user')
+    _note('cap-b', 'devy budget handoff at 400000 tokens, always', level='user')
+    _note('own-a', 'press the green button twice after lunch', level='user', source='owner', hits=2)
+    _note('own-b', 'press the green button twice after lunch today', level='user', source='owner')
     notes.mark_shown(['seen-tip'])
     assert 'EXPIRY waits' in notes.tidy()[1]   # shown-tracking began today: no window of it yet
     u = dict(notes.use(), _shown_since='2020-01-01')
@@ -673,10 +716,11 @@ def test_tidy_merges_and_expires_never_owner_bound(kit_env):
     rc, plan = notes.tidy()
     assert rc == 0 and 'MERGE user/dup-b into keep-a' in plan and 'EXPIRE user/stale-tip' in plan and 'plan only' in plan, plan
     assert not any(x in plan for x in ('bound-', 'seen-tip', 'EXPIRE user/keep-a')), plan
-    assert len(notes.load_all()) == 7   # the plan changes nothing
+    assert 'MERGE user/cap' not in plan and 'SIMILAR user/cap-' in plan, plan   # another value: a reader decides
+    assert len(notes.load_all()) == 11   # the plan changes nothing
     rc, out = notes.tidy(apply=True)
     ids = {n['id']: n for n in notes.load_all()}
-    assert sorted(ids) == ['bound-dec', 'bound-lesson', 'bound-rule', 'keep-a', 'seen-tip'] and ids['keep-a']['hits'] == 4, out
+    assert sorted(ids) == ['bound-dec', 'bound-lesson', 'bound-rule', 'cap-a', 'cap-b', 'keep-a', 'own-a', 'seen-tip'] and ids['keep-a']['hits'] == 4 and ids['keep-a']['replaces'] == ['dup-b'], out
 
 
 def test_retired_text_seen_again_flags(kit_env):

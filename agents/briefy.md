@@ -57,3 +57,6 @@ rule` each agent whose area or task it touches (what changed, S-ids); then `devt
 
 **Finish:** the `briefy` JSON (templates.md "Final reports"): `specs` (task, version, ready) · `areas` (id, items, dependsOn) ·
 `order` (`tracker order` table); learn `-Skill briefy`.
+
+**Compact instructions** (generated: compact.json): a summary also holds: The owner's answers word for word; rules decided;
+open questions; sources read; sections written with version.

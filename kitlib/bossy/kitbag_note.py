@@ -3,7 +3,7 @@
   python -X utf8 kitlib/bossy/kitbag.py note inject [--event start] --role <a,b> [--phase code|local|ship] [--project <repos>] [--run <run>[/<area>]]   # step 0 (--run: `when` reads the run's pinned settings)
   python -X utf8 kitlib/bossy/kitbag.py note inject --event start [--workspace <dir>]   # a session outside the kit's workspace (default: the cwd)
   python -X utf8 kitlib/bossy/kitbag.py note save "<fact>" [--role <a,b>; default: the caller's board session type (--session <tok> | KIT_SESSION | found)] [--why <reason>] [--level kit|org|project|user|machine] [--kind <k>] [--load <l>]
-         [--phase <a,b>] [--project <p>] [--repos <a,b> --paths <repo-relative globs>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>]
+         [--phase <a,b>] [--project <p>] [--repos <a,b> --paths <repo-relative globs>] [--id <id>] [--source owner|retro|agent] [--new | --replaces <id>[,<id>] (retired in the same step)]
          [--protect (owner words)] [--workspace <dir> (a user or machine fact of one folder outside the kit's workspace)]
          [--load cue --cues '<regex>,!<regex>,task:<regex>'] [--short "<step-0 line>"]
          [--when <key>=<v>[|<v>],<key>!=<v> (a start note that loads only while the settings hold; values compared as text,
@@ -24,10 +24,10 @@ cue (--cues, comma list of regexes, once per agent: `<rx>` a Bash command, `!<rx
 read before it), `task:<rx>` a word of a subagent's prompt, a call's input, a brief or tracker text; --paths too). --short: the line step 0 prints instead of the whole note. Level without --level: owner words (--source owner) -> user, --project -> project, an org term or vendor
 word -> org, --workspace -> user, else kit. Org and project notes live only in the private org repo (`note push`); user and machine notes stay on this
 machine; --level kit refuses an org term. A kit note saved on the live clone waits in <state>/notes/pending/ (loaded as [new]) until
-/learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR, ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
+/learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR (near, or the same with another value), LIKE (the nearest others, after a save), ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L37-175 cli · L178-253 lint · L256-345 start-doc shape (errors since WP0b, owner dec-kit-rewrite)
+Sections: L37-175 cli · L178-254 lint · L257-354 start-doc shape (errors since WP0b, owner dec-kit-rewrite)
 """
 import os
 import os.path as osp
@@ -230,6 +230,7 @@ def lint_hook(k, problems, flags):
             problems.append(('NOTE-CAP', f'notes/ (role {r})', f'{c} start notes (cap {notes.ROLE_CAP}): retire the least-hit ones '
                              f'(kitbag.py note list --role {r} --load start --level kit, note retire <id> --why ...)'))
     problems.extend(doc_warns(k))
+    problems.extend(compact_warns(k))
 
 
 START_DOC = ('AGENTS.md', 'agents/', 'skills/')   # skills/: SKILL.md only; ROUTER.md: mode-only text in `when` blocks (MODE-TAG)
@@ -256,6 +257,14 @@ def warn_hook(k):
 # ---- start-doc shape (errors since WP0b, owner dec-kit-rewrite): FLOW-LITERAL, AGENT-BLOCK, SKILL-NAME, DUP-FACT
 FLOW_RUN, DUP_WORDS = 3, 8   # stages in one `->` chain that restate the FLOW line; words in a sentence two start docs repeat
 AGENT_BLOCKS = (('**Kind**',), ('**Load first:**',), ('## Steps', '## Rules'), ('**Finish:**',))   # the `kitbag.py new agent` stub's order
+
+
+def compact_warns(k):
+    """COMPACT-PIECE: the Compact instructions of CLAUDE.md and the agent files, their kinds and step keys against compact.json (lib/compact.py lint)."""
+    if 'kitlib/bossy/compact.json' not in k.files:
+        return []
+    from bossy.lib import compact
+    return [('COMPACT-PIECE', f, why) for f, why in compact.lint(k.dir)]
 
 
 def _start_files(k):

@@ -768,7 +768,7 @@ def workflow_config(run_args, leaf=''):
             if isinstance(md[k], str) and md[k] and md[k] not in ('fast', 'balanced', 'strong', 'inherit') and not k.endswith('Effort'):
                 md[k] = ov['model']
     wc = {'models': md, 'tiers': tiers(), 'roles': roles, 'local': local, 'serial': serial, 'humanDoc': bool([d for d in process_gates.process_docs() if d.get('key') == 'testing-doc']),
-          'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries')), 'maxHandoffs': {'buildy': _i(param('buildy.maxHandoffs')), 'testy': _i(param('qa.maxHandoffs'))}, 'retestShare': fparam('qa.retestShare'), 'brokenShare': fparam('qa.brokenShare'), 'intermittentAttempts': _i(param('qa.intermittentAttempts')), 'prepareWaitSec': _i(param('qa.prepareWaitSec')), 'prepareRuns': _i(param('qa.prepareRuns')), 'flow': 2}   # flow: workflows/_shared/prelude.js V2
+          'qaLanes': plain(config.setting('qa.lanes', None)), 'intermittentRx': str(config.setting('qa.intermittentRx', '') or ''), 'relaunchTries': _i(param('workflows.relaunchTries')), 'maxHandoffs': {'buildy': _i(param('buildy.maxHandoffs')), 'testy': _i(param('qa.maxHandoffs'))}, 'retestShare': fparam('qa.retestShare'), 'brokenShare': fparam('qa.brokenShare'), 'intermittentAttempts': _i(param('qa.intermittentAttempts')), 'prepareWaitSec': _i(param('qa.prepareWaitSec')), 'prepareRuns': _i(param('qa.prepareRuns')), 'flow': 3}   # flow: workflows/_shared/prelude.js V2, V3
     if ro:
         wc['runOn'] = ro
     if str(leaf).lower().startswith('testy'):   # launch.py's testy match

@@ -39,3 +39,6 @@ pokey tester steps 0-6 hold in full; these never bend:
 - A waiver a standing rule covers (`decide rules`): `decide ask -Rule <id>` (crafty D1).
 
 **Finish:** the `checky` JSON (templates.md "Final reports"); learn `-Skill pokey`.
+
+**Compact instructions** (generated: compact.json): a summary also holds: Per check: PASS, FAIL or not run, with evidence
+path; environment, tenant, login name (never the secret); test data made and still to clean; exact steps of each failure.

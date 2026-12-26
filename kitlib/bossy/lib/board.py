@@ -3,8 +3,8 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-553 helpers · L556-795 check · L798-875 verbs · L878-990 handoffs"""
-import datetime, glob, json, os, re, time, uuid
+Sections: L18-605 helpers · L608-850 check · L853-930 verbs · L933-1045 handoffs"""
+import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
 
@@ -45,6 +45,8 @@ def send_to(agent, transcript='', rows_=None):
     row = max((e for e in (rows() if rows_ is None else rows_) if e.get('agent') == agent and (not transcript or str(e.get('transcript')) == str(transcript))),
               key=lambda e: (e.get('status') != 'left', bool(e.get('transcript')), str(e.get('joined') or '')), default={})
     transcript = transcript or (str(row.get('transcript') or '') if row.get('status') != 'left' else '')
+    if transcript and (status.tail_cached('claude', str(transcript)) or {}).get('killed'):   # 12-24: a relayed WAKE line revived a stopped tester, two ran the same checks
+        return f'NOT NOW ({agent}: stopped on purpose, a message would start it again)'
     from bossy.lib import crash_gate
     if why := crash_gate.ask_first(agent, row.get('run') or (crash_gate.NO_RUN if row else '')):   # a message by id resumes an agent that has ended
         return f'NOT NOW ({agent}: {why})'
@@ -200,6 +202,42 @@ def area_overlap(typ, run, area, live):
     return [f"WATCH area overlap with {' · '.join(out)}: bossy.py board msg -To <agent> -Text '<files>' to split the files before editing"] if out else []
 
 
+def _scope(tx):
+    """What a tester's prompt says it tests -> (the first env or target it names, its task ids); ('', set()) unknown."""
+    from _kit import adapters, tracker
+    from envy.lib import config as envs
+    from pokey.lib import targets
+    text = adapters.invoke('transcript', 'claude', 'first', {'file': tx}) or ''
+    names = list(envs.env_names())
+    with contextlib.suppress(RuntimeError):   # no targets file
+        names += (targets.pokey_targets()['data'].get('targets') or {})
+    env = re.search(rf"(?i)(?<![\w-])(?:{'|'.join(map(re.escape, sorted(names, key=len, reverse=True)))})(?![\w-])", text) if names else None
+    one = r'(?=[a-z]*\d)(?=\d*[a-z])[a-z\d]{5,}\b'
+    ids = {i for m in re.finditer(rf'(?i)(?:\btasks?\b|/t/)[\s:#(]*((?:{one}(?:\s*(?:,|&|\+|\band\b)\s*)*)+)', text) for i in util.item_tasks(m[1])}
+    if rx := tracker.task_tag_rx().replace('(?<id>', '(?P<id>'):
+        ids |= {m.groupdict().get('id') or '' for m in re.finditer(rx, text)} - {''}
+    return env[0].lower() if env else '', {i.lower() for i in ids}
+
+
+def _twins(tx, typ, run, items, every):
+    """The open testers of another run whose prompt names this one's env and a task of it -> [(row, tail, env, tasks)]. With -Items only those
+    with a check of these; a workflow's tester asks nobody."""
+    if typ not in ('checky', 'test') or not tx or re.search(r'[\\/]workflows[\\/]', tx):
+        return []
+    mine, out = None, []
+    for e in every:
+        t = str(e.get('transcript') or '')
+        if e.get('type') not in ('checky', 'test') or e.get('status') == 'left' or not t or norm(t) == norm(tx) or (run and str(e.get('run') or '') == run) or holder_gone(e, every):
+            continue
+        if items and not set(item_keys(','.join(items))) & set(item_keys(e.get('items'))):
+            continue
+        mine = mine or _scope(tx)
+        env, ids = _scope(t)
+        if env and env == mine[0] and ids & mine[1]:
+            out.append((e, status.tail_cached('claude', t) or {}, env, sorted(ids & mine[1])))
+    return out
+
+
 def _continue(hos, tok):
     """Name the newest handoff's resume brief to the session that takes it over, and mark it taken -> its row, {} for none."""
     ho = {}
@@ -319,6 +357,17 @@ def _join_locked(a, d, stale):
     if other:
         print(f"REFUSED board join: agent id {agent} is live in run {other[0]['run']}; give this agent another id")
         return 1
+    tx = units.caller_tx()
+    try:
+        twins = _twins(tx, typ, run, a['items'], every)
+    except Exception as e:   # noqa: BLE001 (an odd config never keeps a tester off the board)
+        twins = []
+        notes.append(f'second-tester check not run: {type(e).__name__}: {e}')
+    for e, tail, env, ids in twins:
+        if not (tail.get('killed') or tail.get('cut')) and (tail.get('waits') or not tail.get('ended')) and (_age(e, now) < stale or _tx_moved(e, every)):
+            print(f"REFUSED board join: {e.get('agent')} (run {e.get('run') or '-'}, session {e.get('session')}) still tests {', '.join(ids)} on {env}. Test nothing, tell the coordinator: "
+                  'one of you is stopped, or your checks differ: then join with -Items <your check ids>')
+            return 1
     if peer:
         b = agent
         if auto:
@@ -389,7 +438,10 @@ def _join_locked(a, d, stale):
             notes.append(f"TAKEOVER: replaced session {o.get('session')} ({why}; joined {_hm(o.get('joined'))}, last beat {_hm(o.get('beat'))})")
         except Exception as e:
             notes.append(f"could not take over session {o.get('session')}: {e}")
-    tx = units.caller_tx()
+    for e, tail, *_ in twins:
+        if tail.get('killed') or tail.get('cut'):   # it works again by mistake, or after the limit resets: its next beat tells it to stop
+            _set(e['_file'], status='left', takenOverBy=tok, takenOverAt=paths.kit_stamp('stored', now))
+            notes.append(f"TAKEOVER: {e.get('agent')} was stopped or died on the same env and task: its row is closed")
     me = dict(agent=agent, type=typ or os.environ.get('CLAUDE_AGENT_TYPE', ''), session=tok, run=run, subject=a['subject'], area=area,
               items=','.join(a['items']), worktrees=config.split_list(a['worktrees']), contracts=a['contracts'], status='working',
               joined=joined, beat=paths.kit_stamp('stored', now), pid=os.getpid(), pidStart=proc.pid_start(os.getpid()), **(proc.holder() or {}),
@@ -756,6 +808,9 @@ def _msg(a, d, stale):
     sf = osp.join(d, f"{a['session']}.json")
     if not agent:   # sender: -Session, else env
         agent = (jsonio.read_json(sf) or {}).get('agent', '') if a['session'] and osp.exists(sf) else (os.environ.get('KIT_AGENT') or os.environ.get('CLAUDE_AGENT', ''))
+    if not to and text and agent not in ('', 'coordinator') and kind in ('question', 'blocked'):   # both reach the coordinator (crew "Messages"); 12-25: 2 agents left -To out
+        to = 'coordinator'
+        print(f'board msg: no -To: a {kind} goes to the coordinator')
     if not (agent and to and text):
         miss = ', '.join(n for n, v in (('the sender (-From; no -Session, KIT_AGENT or CLAUDE_AGENT)', agent), ('-To', to), ('-Text', text)) if not v)
         raise cli.Stop(f"board msg: missing {miss}; e.g. board msg -From coordinator -To {to or 'kitty-1'} -Text '<message>' (the main session sends as coordinator)\n"

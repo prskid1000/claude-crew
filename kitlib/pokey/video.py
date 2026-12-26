@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-123 config · L125-422 fetchers · L424-445 probe · L447-453 parts · L455-579 transcribe · L581-693 vision ·
-  L695-821 index · L823-901 read · L903-1035 verbs · L1037-1186 cli
+Sections: L42-127 config · L129-426 fetchers · L428-449 probe · L451-457 parts · L459-583 transcribe · L585-697 vision ·
+  L699-825 index · L827-905 read · L907-1039 verbs · L1041-1190 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -70,7 +70,11 @@ def norm_link(link):
     return link
 
 def key_of(link):
-    return hashlib.sha256(norm_link(link).encode('utf-8')).hexdigest()[:16]
+    n = norm_link(link)   # a local file is keyed by its bytes and events sidecar: a copy of an indexed video is not indexed again
+    if osp.isfile(n):
+        side = f_file(n, '')['sidecars'].get('events')
+        n = sha_file(n) + (sha_file(side) if side else '')
+    return hashlib.sha256(n.encode('utf-8')).hexdigest()[:16]
 
 def key_dir(key):
     return osp.join(cache_root(), key)
@@ -364,10 +368,10 @@ def seekable(path, src):
     r = run([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-i', path, '-vf', 'pad=ceil(iw/2)*2:ceil(ih/2)*2', '-c:v', 'libx264', '-preset', 'veryfast', '-crf', '20', '-pix_fmt', 'yuv420p', '-c:a', 'aac', out], timeout=3600)   # param-ok: hang bound
     return out if not r.returncode and osp.isfile(out) else path
 
-def fetch(link, refresh=False):
+def fetch(link, refresh=False, key=''):
     """Fetch and cache normalized media link (converting unseekable video to H.264 MP4 when ffprobe present)."""
     link = norm_link(link)
-    key, name = key_of(link), select(link)
+    key, name = key or key_of(link), select(link)   # a verb passes the key it locked: a file still being written hashes anew
     d = key_dir(key)
     fj = osp.join(d, 'fetch.json')
     old = load_json(fj)
@@ -776,8 +780,8 @@ def build(key):
             (f" ({vi['reason']})" if vi.get('reason') and not vi.get('items') else '')),
             f"read: pokey.py evidence read-chunk {key} <start> <end> | -At <m:ss> -Window <s> | -AroundError", '']
     pub = load_json(osp.join(ix, 'doc', 'published.json')) or {}
-    if pub.get('doc'):   # vidy's analysis doc: read it, never the video again
-        head.insert(-2, f"analysis doc: {pub['doc']} ({pub.get('at', '')})")
+    if pub.get('doc'):   # vidy's analysis doc: its findings first, one named frame when looks matter
+        head.insert(-2, f"analysis doc: {pub['doc']} ({pub.get('at', '')}): use its findings; when the look of the screen matters, open the frame a finding names (read-chunk {key} -At <m:ss>)")
     def row(c):
         r = [f"## {c['id']} {mmss(c['start'])}-{mmss(c['end'])}{' [error: ' + ', '.join(c['flags']) + ']' if c['flags'] else ''}"]
         if c['say']:
@@ -951,7 +955,7 @@ def v_fetch(link):
     if not lk:
         raise Busy(f'evidence fetch: {key} is being processed by another agent; run it again later')
     try:
-        f = fetch(link, '--refresh' in sys.argv)
+        f = fetch(link, '--refresh' in sys.argv, key)
     finally:
         lk.close()
     if f['kind'] == 'unreadable':
@@ -972,7 +976,7 @@ def v_index(link):
     if not lk:
         raise Busy(f'evidence index: {key} is still being processed by another agent; run it again later')
     try:
-        f = fetch(link, '--refresh' in sys.argv)
+        f = fetch(link, '--refresh' in sys.argv, key)
         if f['kind'] == 'unreadable':
             print(say_unreadable(f))
             return 1

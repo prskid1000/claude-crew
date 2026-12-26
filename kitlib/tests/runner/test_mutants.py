@@ -102,7 +102,7 @@ def test_mutants_are_judged_by_their_covering_tests_through_the_runner(tmp_path,
     assert go([row('alive', 'return 2')], ['a']) == 1 and ran[-1] == ('alive', [T + 'test_new']) and said[0].endswith('; 1 test(s) or file(s) outside --area not run: b')
     n = len(ran)
     assert go([row('x', 'return')]) == 2 and '2 times' in said[0] and 'spec = [' in said[0]
-    assert go([row('dead')], ['none']) == 2
+    assert go([row('dead')], ['none']) == 2 and 'unknown area(s) none; known: a, b' in said[0]
     assert go([{k: v for k, v in row('x').items() if k != 'name'}]) == 2 and "KeyError: 'name'" in said[0]
     assert go([{**row('x'), 'file': 'kitlib/tests/core/test_a.py'}]) == 2 and 'never runs' in said[0]
     monkeypatch.setattr(kit_tests, 'refuse_wide', lambda *a: 'refused')

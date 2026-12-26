@@ -1,12 +1,12 @@
-"""Transcript adapter 'claude' (Claude Code agent transcripts): root, last, agent-meta; registers itself
+"""Transcript adapter 'claude' (Claude Code agent transcripts): root, last, first, agent-meta; registers itself
 when adapters.load('transcript', 'claude') imports it. The tail reader is _kit/status.py transcript_tail.
 Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library).
 
-Sections: L14-36 _tool_what · L39-41 _root · L44-90 _last · L93-96 _meta"""
-import glob, os, re
+Sections: L14-36 _tool_what · L39-41 _root · L44-93 _last · L96-99 _text · L102-108 _first · L111-114 _meta"""
+import contextlib, glob, itertools, os, re
 import os.path as osp
 
-from .. import adapters
+from .. import adapters, jsonio
 from ..markdown import s_
 from ..status import _mtime, transcript_tail
 
@@ -78,6 +78,9 @@ def _last(a, verb):
         s['version'] = f'claude {m.group(1)}'
     end = ([x for x in re.split(r'\r?\n', s['raw']) if x.strip()] or [''])[-1]
     s['ended'] = bool((re.search(r'"role":"assistant"', end, re.I) and re.search(r'"stop_reason":"end_turn"', end, re.I)) or re.search(r'"toolEndsTurn":true', end, re.I))
+    fin = _text(jsonio.loads_or_text(end)) if s['ended'] or '[Request interrupted by user' in end else ''
+    s['killed'], s['waits'] = fin.startswith('[Request interrupted by user'), fin.startswith('WAITING:')   # stopped on purpose (TaskStop, Esc); its turn ended on a wait
+    s['cut'] = '"isApiErrorMessage":true' in end   # died on a usage limit or an API error
     raw, outs = s['raw'], []
     for m in re.finditer(r'tasks(?:\\\\|/)\w+\.output', raw):   # scan back to the quote: a forward regex backtracks for seconds
         i = max(raw.rfind(ch, 0, m.start()) for ch in '"<> ') + 1
@@ -90,10 +93,25 @@ def _last(a, verb):
     return s
 
 
+def _text(o):
+    """The text of a user or assistant record."""
+    c = ((o if isinstance(o, dict) else {}).get('message') or {}).get('content')
+    return s_(c if isinstance(c, str) else '\n'.join(s_(x.get('text')) for x in c or [] if isinstance(x, dict) and x.get('type') == 'text')).strip()
+
+
+def _first(a, verb):
+    """The agent's prompt: the text of its first user record, '' unknown."""
+    with contextlib.suppress(OSError), open(s_(a.get('file')), encoding='utf-8', errors='replace') as fh:
+        for o in map(jsonio.loads_or_text, itertools.islice(fh, 5)):
+            if isinstance(o, dict) and o.get('type') == 'user':
+                return _text(o)
+    return ''
+
+
 def _meta(a, verb):
     from ..config import conf
     p = osp.join(glob.escape(os.environ['KIT_TRANSCRIPTS']), '*') if os.environ.get('KIT_TRANSCRIPTS') else osp.join(glob.escape(osp.dirname(conf().claude_project_dir)), '*', '*')
     return next(iter(glob.glob(osp.join(p, 'subagents', 'workflows', '*', f"agent-{a.get('id')}.meta.json"))), None)
 
 
-adapters.register('transcript', 'claude', {'root': _root, 'last': _last, 'agent-meta': _meta})
+adapters.register('transcript', 'claude', {'root': _root, 'last': _last, 'first': _first, 'agent-meta': _meta})

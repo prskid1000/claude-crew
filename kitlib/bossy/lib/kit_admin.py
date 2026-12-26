@@ -4,9 +4,9 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-780 prepush · L783-820 land · L823-954 weekly tests · L957-984 state lint · L987-1046 precommit · L1049-1255 health verb ·
-  L1258-1277 moved"""
-import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading
+  L691-780 prepush · L783-820 land · L823-954 weekly tests · L957-984 state lint · L987-1046 precommit · L1049-1315 health verb ·
+  L1318-1337 moved"""
+import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
 from _kit import clock, config, jsonio, net, notes, os_, paths, proc, stops
@@ -1092,7 +1092,7 @@ def _health_kit_lines(kit):
     return [f"kit: {'; '.join(parts)}"] if parts else []
 
 
-STATUS_FIRST = ('unfinished runs', 'runs of other', 'heartbeat')   # lines the coordinator acts on at once (bossy E1, E3)
+STATUS_FIRST = ('left out', 'owner asks', 'unfinished runs', 'runs of other', 'heartbeat')   # lines the coordinator acts on at once (bossy E1, E3)
 
 
 def pyc_line(dont_write, prefix):
@@ -1120,8 +1120,45 @@ def fit_status(msgs, room):
     return ' | '.join(keep) + f' (bossy Events; {len(msgs) - len(keep)} more: bossy.py health)'
 
 
+# the hook's budget for the status parts, from health's start: settings.json kills it at 15 s and the rules went with it (12-26:
+# 34 s on a busy machine). A part not done by then is named; the sweeps and a run by hand have no limit
+_STATUS_SEC = 6
+
+
+def _within(parts, until):
+    """Run the (name, fn -> None | line | lines) parts in order in one thread until <until> (time.monotonic; None: no limit):
+    (the lines so far, the names not done)."""
+    got, left = [], [n for n, _ in parts]
+
+    def work():
+        for name, fn in parts:
+            try:
+                r = fn()
+                got.extend([r] if isinstance(r, str) else r or [])
+            except Exception as e:   # noqa: BLE001 (said, never a failed start)
+                print(f'health: {name}: {type(e).__name__}: {e}', file=sys.stderr)
+            left.pop(0)
+    t = threading.Thread(target=work, daemon=True)   # past the limit it dies with the process
+    t.start()
+    t.join(None if until is None else max(0.0, until - time.monotonic()))
+    return list(got), list(left)
+
+
+def _capped(context, text, cap):
+    """context cut at a line so that context + text fit the hook cap (over it only a 2 KB preview shows), the cut named."""
+    over = len(context) + len(text) + 2 - cap
+    if over <= 0:
+        return context
+    def note(n):
+        return (f'\nLEFT OUT at the {cap}-character hook cap: the last {n} characters of the rules and ROUTER.md: '
+                f"read {osp.join(paths.KIT_DIR, 'ROUTER.md')}; rules: kitbag.py note find --role bossy")
+    keep = context[:max(0, len(context) - over - len(note(len(context))))].rsplit('\n', 1)[0]
+    return keep + note(len(context) - len(keep))
+
+
 def health(*, flow=False, fetch=False, checks=False):
     """Run SessionStart health checks and return hook JSON (-Checks runs background lint/tools; -Flow/-Fetch updates graph/origin)."""
+    t0 = time.monotonic()
     from bossy.lib import hooks
     kit = paths.KIT_DIR
     py = proc.python_exe()
@@ -1152,12 +1189,13 @@ def health(*, flow=False, fetch=False, checks=False):
             except Exception as e:
                 print(f'health: wake check: {e}', file=sys.stderr)
         return 0
-    hook = None
+    hook, unread = None, False
     if sys.stdin is not None and not sys.stdin.isatty():   # workflows die with their session
         box = []
         reader = threading.Thread(target=lambda: box.append(sys.stdin.read()), daemon=True)   # a pipe nobody closes: 2 s, not a hang
         reader.start()
         reader.join(_HOOK_STDIN_SEC)
+        unread = not box   # a busy machine: still a hook, the limit holds
         try:
             hook = json.loads((box[0] if box else '') or 'null')
         except ValueError:
@@ -1176,72 +1214,8 @@ def health(*, flow=False, fetch=False, checks=False):
         from _kit import notes, status
         util.emit(status.session_start_text('', hook, notes.start_context('', notes.agent_roles(at)) if hook.get('source') == 'compact' else ''))
         return 0
-    msgs = _health_kit_lines(kit)
-    stopped = []
-    if not isinstance(hook, dict) or hook.get('source') != 'compact':
-        from bossy.lib import board, crash, launch
-        crashed = board.set_crashed()   # crash or power loss: a gone process -> crashed
-        closed = hooks.run('close_finished_runs')   # finished, never closed: off the list
-        if closed:
-            msgs.append(f'closed {len(closed)} finished run record(s) nobody closed')
-        launch.mark_cut()
-        listed = launch.list_lines(hours=168, brief=True)   # param-ok: start's window
-        owned = [x for x in listed if x.startswith('owned by ')]
-        stopped = [x for x in listed if not x.startswith('owned by ')]
-        if owned:
-            msgs.append(f"runs of other live sessions: {len(owned)} ({'; '.join(owned)}): no start here")
-        if stopped:
-            orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py')
-            cr = f'; {len(crashed)} board agent(s) marked crashed' if crashed else ''
-            msgs.append(f"unfinished runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Only the owner's word starts one: python -X utf8 '{orch}' start -List (bossy E3); "
-                        'finished ones: bossy.py launch -Done -RunId <id>.')
-        ask = crash.lines()
-        msgs += ask
-        stopped += ask
-    if with_py:
-        try:
-            from bossy.lib import supervise_report
-            msgs += list(supervise_report.background_call('health checks', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), ['health', '-Checks']) or [])
-        except Exception as e:
-            print(f'health: background checks: {e}', file=sys.stderr)
-    from bossy.lib import sessions
-    od = [x for x in [sessions.beat_overdue()] if x]
-    msgs += od   # after a compaction too
-    if not od and (stopped or [r for r in util.read_json_files(paths.kit_path('board')) if r.get('status') not in ('left', 'crashed')]):
-        al = sessions.beat_arm_line()
-        msgs.append(al if str(al).startswith('heartbeat held') else f'heartbeat: {al}')
-    msgs += hooks.run('os_beat_health') + hooks.run('sessions_line') + [x for x in [pyc_line(sys.flags.dont_write_bytecode, sys.pycache_prefix)] if x]
-    try:   # runOn spawn rule
-        from crafty.lib import local_model
-        roc =local_model.run_on_counts()
-    except Exception:
-        roc = None
-    if roc and (roc.get('local') or roc.get('mode') == 'local'):
-        msgs.append(f"local model: {roc.get('local')} unit(s) local, {roc.get('fallbacks')} fallback(s) 24 h: per spawn python -X utf8 "
-                    f"'{osp.join(paths.KITLIB, 'crafty', 'crafty.py')}' local resolve -Unit <type>@<kind>; local -> its launch line (refused: cloud, say so)")
-    try:
-        from _kit import host
-        rs = host.repo_sweep()
-    except Exception:
-        rs = None
-    if rs:
-        def one(r):
-            return (f"{r.get('repo')} {r.get('branches')} branches · {r.get('worktrees')} worktrees"
-                    + (f" · {r.get('removable')} to clean" if r.get('removable') else '') + (f" · {r.get('kept')} kept" if r.get('kept') else ''))
-        at = util.parse_at(rs.get('at'))
-        msgs.append(f"repos ({at.astimezone().strftime('%m-%d %H:%M') if at else ''} sweep): {'; '.join(one(r) for r in rs.get('repos') or [])} "
-                    '(kept = unpushed, open or dirty: bossy.py cleanup -DryRun -Detail)')
-    try:
-        from bossy.lib import outcomes
-        due = outcomes.retro_due()
-    except Exception:
-        due = None
-    if due:
-        msgs.append(f'Kit learning: {due}. Run /learny to turn them into lessons and rule updates.')
-    msgs += hooks.run('health_lines')   # weekly audit nudge, mirrors, org, orphans, ...
-    rf = osp.join(kit, 'ROUTER.md')
+    rf = osp.join(kit, 'ROUTER.md')   # first, from local files: the rules and the router never wait for a status part
     router = (jsonio.read_text(rf) or '').strip() if osp.exists(rf) else ''
-    cap, floor = notes.HOOK_CAP, notes.STATUS_ROOM
     try:   # bound rules (the main session's; a subagent's after its compaction), then ROUTER.md with mode-only blocks rendered
         hk = hook if isinstance(hook, dict) else {}
         main_or_compact = not hk.get('agent_id') or hk.get('source') == 'compact'
@@ -1249,9 +1223,95 @@ def health(*, flow=False, fetch=False, checks=False):
         router = notes.start_context(router, roles)
     except Exception as e:
         print(f'health: start context: {e}', file=sys.stderr)
+    stopped = []
+    orch = osp.join(paths.KITLIB, 'bossy', 'bossy.py')
+
+    def unfinished():
+        if isinstance(hook, dict) and hook.get('source') == 'compact':
+            return []
+        from bossy.lib import board, crash, launch
+        msgs = []
+        crashed = board.set_crashed()   # crash or power loss: a gone process -> crashed
+        closed = hooks.run('close_finished_runs')   # finished, never closed: off the list
+        if closed:
+            msgs.append(f'closed {len(closed)} finished run record(s) nobody closed')
+        launch.mark_cut()
+        listed = launch.list_lines(hours=168, brief=True)   # param-ok: start's window
+        owned = [x for x in listed if x.startswith('owned by ')]
+        stopped.extend(x for x in listed if not x.startswith('owned by '))
+        if owned:
+            msgs.append(f"runs of other live sessions: {len(owned)} ({'; '.join(owned)}): no start here")
+        if stopped:
+            cr = f'; {len(crashed)} board agent(s) marked crashed' if crashed else ''
+            msgs.append(f"unfinished runs: {len(stopped)} ({'; '.join(stopped)}){cr}. Only the owner's word starts one: python -X utf8 '{orch}' start -List (bossy E3); "
+                        'finished ones: bossy.py launch -Done -RunId <id>.')
+        ask = crash.lines()
+        stopped.extend(ask)
+        return msgs + ask
+
+    def asks():
+        from bossy.lib import supervise
+        pd = [d for d in supervise.pending_decisions() if d.get('kind') != 'envfix' and d.get('blocking') is not False and not d.get('units')]   # as -Ask
+        if pd:
+            return f"owner asks open: {len(pd)} ({', '.join(str(d.get('id')) for d in pd[:4])}): python -X utf8 '{orch}' decide list -Ask"
+
+    def heartbeat():
+        from bossy.lib import sessions
+        od = [x for x in [sessions.beat_overdue()] if x]   # after a compaction too
+        if not od and (stopped or [r for r in util.read_json_files(paths.kit_path('board')) if r.get('status') not in ('left', 'crashed')]):
+            al = sessions.beat_arm_line()
+            od.append(al if str(al).startswith('heartbeat held') else f'heartbeat: {al}')
+        return od
+
+    def background():
+        if not with_py:
+            return []
+        from bossy.lib import supervise_report
+        return supervise_report.background_call('health checks', orch, ['health', '-Checks'])
+
+    def local_line():   # runOn spawn rule
+        from crafty.lib import local_model
+        roc = local_model.run_on_counts()
+        if roc and (roc.get('local') or roc.get('mode') == 'local'):
+            return (f"local model: {roc.get('local')} unit(s) local, {roc.get('fallbacks')} fallback(s) 24 h: per spawn python -X utf8 "
+                    f"'{osp.join(paths.KITLIB, 'crafty', 'crafty.py')}' local resolve -Unit <type>@<kind>; local -> its launch line (refused: cloud, say so)")
+
+    def repos():
+        from _kit import host
+        rs = host.repo_sweep()
+        if not rs:
+            return []
+
+        def one(r):
+            return (f"{r.get('repo')} {r.get('branches')} branches · {r.get('worktrees')} worktrees"
+                    + (f" · {r.get('removable')} to clean" if r.get('removable') else '') + (f" · {r.get('kept')} kept" if r.get('kept') else ''))
+        at = util.parse_at(rs.get('at'))
+        return (f"repos ({at.astimezone().strftime('%m-%d %H:%M') if at else ''} sweep): {'; '.join(one(r) for r in rs.get('repos') or [])} "
+                '(kept = unpushed, open or dirty: bossy.py cleanup -DryRun -Detail)')
+
+    def retro():
+        from bossy.lib import outcomes
+        due = outcomes.retro_due()
+        return f'Kit learning: {due}. Run /learny to turn them into lessons and rule updates.' if due else None
+
+    # quick local reads first, git next: what the limit cuts is the slow end
+    parts = [('owner asks', asks), ('unfinished runs', unfinished), ('heartbeat', heartbeat), ('background checks', background),
+             ('sessions', lambda: hooks.run('os_beat_health') + hooks.run('sessions_line')),
+             ('python cache', lambda: pyc_line(sys.flags.dont_write_bytecode, sys.pycache_prefix) or None),
+             ('local model', local_line), ('repo sweep', repos), ('kit learning', retro)]
+    checks_ = [(t.rpartition('health_lines_')[2].replace('_', ' '), t, fn) for t, fn in hooks.targets('health_lines')]   # audit nudge, mirrors, org, orphans, ...
+    slow = ('mirror', 'org')   # git per call
+    parts += [(n, fn) for n, _, fn in checks_ if n not in slow]
+    parts += [('kit repo', lambda: _health_kit_lines(kit))] + [(n, fn) for n, _, fn in checks_ if n in slow]
+    msgs, late = _within(parts, t0 + _STATUS_SEC if isinstance(hook, dict) or unread else None)
+    if late:
+        msgs.insert(0, f"left out (not done in {_STATUS_SEC} s): {', '.join(late)}: python -X utf8 '{orch}' health")
+    cap, floor = notes.HOOK_CAP, notes.STATUS_ROOM
     text = fit_status(msgs, min(3000, max(floor, cap - 400 - len(router))))   # the whole context stays under the harness's hook cap
+    router = _capped(router, text, cap)
     from _kit import status
     util.emit(status.session_start_text(text, hook, router))
+    sys.stdout.flush()
     return 0
 
 

@@ -486,6 +486,9 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     monkeypatch.setattr(gs.paths, 'kit_path', lambda *a: str(tmp_path / 'board'))
     (tmp_path / 'board').mkdir()
     sent = 'python bossy.py board msg -To b -Text "a <b>"'
+    quoted = 'python -X utf8 -c "print(r\'a' + chr(92) * 2 + '\'+x)"'   # Bash makes it r'a\'+x): an open quote
+    assert 'py-shell-source' in (run(quoted) or '') and 'py-shell-source' not in (run(quoted.replace(chr(92), '/')) or '')
+    assert 'glab-jq' in run('glab api projects/1/jobs --jq .[]') and run('glab api projects/1/jobs') is None
     by = lambda who, c=sent: gs.check_script_faults({'raw': c, 'rw': c, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path), 'agent_id': who, 'transcript_path': str(tmp_path / 's.jsonl')}})
     mine = str(tmp_path / 's' / 'subagents' / 'agent-x1.jsonl')
     for status, tr, want in (('left', mine, None), ('working', '', None), ('working', 5, None), ('working', mine, sent + ' -Agent k-1')):   # '': maybe another agent's quoted line

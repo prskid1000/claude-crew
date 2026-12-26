@@ -42,3 +42,6 @@ wins). Task images and evidence links: testing.md "Impact map".
   PASS on: `<kit>/skills/crafty/references/ship.md` "In a /buildy wave".
 
 **Finish:** the `devy` JSON (templates.md "Final reports"); learn `-Skill crafty`.
+
+**Compact instructions** (generated: compact.json): a summary also holds: Acceptance items open and done; changed files with
+file:line and why; callers and contracts found; tests by name with result; base failures that are not yours.

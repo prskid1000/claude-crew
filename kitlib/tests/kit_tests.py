@@ -28,7 +28,7 @@ sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mys
 from _kit import fmt  # noqa: E402
 from helpers import AREA_PRINT_LINES, area_print, file_key, last_on, real_smokes, reused_lines, rm_tree, runs_again, smoke_areas, write_fail_log  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
 # Every area sits in one set, by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale name in either.
-EXTENDED = ('crash-events', 'crash-looks', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
+EXTENDED = ('compact', 'crash-events', 'crash-looks', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
             'task-items', 'usage')   # --set extended
 ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wip', 'cleanup-builds', 'cli', 'clock-fmt-locks', 'config',

@@ -45,8 +45,8 @@ const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, age
 // dead = no result, a throw or a hollow report (pending words; owner 2026-12-03): relaunched up to RELAUNCH times
 // (CONFIG relaunchTries, learned at launch -Done), each checking what is done first
 let RELAUNCH = 2
-// CONFIG flow 2: longer waits, fewer steps; a run recorded without it (before 2026-12-26) keeps its old prompts, so its resume replays
-let V2 = false
+// CONFIG flow 2: longer waits, fewer steps; a run recorded without it (before 2026-12-26) keeps its old prompts, so its resume replays; flow 3: /buildy hands the impact map on, no builder's verdict to the reviewer
+let V2 = false, V3 = false
 const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|waiting|held)|end(ed|ing)? (this|my|the) turn|wait(ing)? (on|for) (a |the )?(monitor|gate|land|queue|lease|pipeline))/i
 // an unfilled <...> id never reaches Bash (< > redirect; tidy-19)
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
@@ -89,7 +89,7 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
 }
 // CONFIG; ov = args.config wins (a resume replays it)
 const takeCommon = (c, ov = {}) => { setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels(); if (c.runOn) RUNON = c.runOn
- const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl))); if (c.steps && c.steps._) STEPS = c.steps; V2 = c.flow >= 2 }
+ const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl))); if (c.steps && c.steps._) STEPS = c.steps; V2 = c.flow >= 2; V3 = c.flow >= 3 }
 // BUDGET line: over the cap refused; at stopAt no new work. measure: pre = end commands, same step (their lines returned)
 const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0, tick: 0, seen: -1 }
 async function measure(phaseName, pre = []) {

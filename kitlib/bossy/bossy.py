@@ -2,7 +2,7 @@
 A verb maps to 'bossy.lib.<module>:<function>'.
 Exit codes: 0 ok · 1 problem / not answered / blocked / REFUSED <verb> · 2 usage · 3 not run, nothing
 changed: board beat unknown session (join first), land take QUEUED, land board on a stopped train (boarded, waits), land wait on a branch never
-boarded, supervise -Collect skipped, deploy restart host busy · 4 wake wait / land wait: no event within -MaxMinutes (land wait: 1 BOUNCED).
+boarded, supervise -Collect skipped, deploy restart host busy, wake wait already running · 4 wake wait / land wait: no event within -MaxMinutes (land wait: 1 BOUNCED).
 """
 import os, sys
 
@@ -29,7 +29,7 @@ VERBS.update(launch='bossy.lib.launch:launch', budget='bossy.lib.launch:budget',
             stop='bossy.lib.stop:stop', start='bossy.lib.start:start')
 VERBS.update(supervise='bossy.lib.supervise:supervise', status='bossy.lib.supervise:status', stats='bossy.lib.usage:stats',
              storage='bossy.lib.storage:storage', usage='bossy.lib.usage_context:usage', shells='bossy.lib.supervise_stats:shells',
-             learny='bossy.lib.learny:run_learny', tidy='bossy.lib.learny:run_learny', upkeep='bossy.lib.learny:upkeep', orphan='bossy.lib.orphans:orphan')   # the dashboard server: kitbag.py serve; tidy: learny's old name (owner dec-new-name)
+             compact='bossy.lib.compact:compact', learny='bossy.lib.learny:run_learny', tidy='bossy.lib.learny:run_learny', upkeep='bossy.lib.learny:upkeep', orphan='bossy.lib.orphans:orphan')   # the dashboard server: kitbag.py serve; tidy: learny's old name (owner dec-new-name)
 
 if __name__ == '__main__':
     sys.exit(cli.dispatch('bossy.py', VERBS, sys.argv[1:], __doc__))

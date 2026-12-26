@@ -54,6 +54,39 @@ def test_msg_to_a_left_agent_reaches_its_successor(kit_env, monkeypatch, capsys)
         assert board.board('msg', to=to, text='x', agent='c') == 0 and f'sent to {got}' in capsys.readouterr().out
 
 
+def test_a_question_with_no_to_reaches_the_coordinator(kit_env, capsys):
+    from bossy.lib import board
+    assert board.board('msg', kind='blocked', text='x', agent='devy-a') == 0 and 'goes to the coordinator' in capsys.readouterr().out
+    for over in ({'kind': 'note', 'agent': 'devy-a'}, {'kind': 'blocked', 'agent': 'coordinator'}):
+        with pytest.raises(Exception, match='missing -To'):
+            board.board('msg', text='x', **over)
+
+
+def test_a_result_over_the_line_is_saved_whole_and_cut(tmp_path, monkeypatch):   # ctx_hook.spill_out: a web page, a row result
+    import json
+    from bossy import ctx_hook
+    monkeypatch.setattr(ctx_hook, 'KIT', str(tmp_path))
+    kept = {}
+    monkeypatch.setattr(ctx_hook, '_keep', lambda text, ext: kept.setdefault(ext, text) and f'D:/x/{ext}')
+    import os
+    monkeypatch.syspath_prepend(os.path.join(os.path.dirname(os.path.dirname(ctx_hook.__file__)), 'crafty'))   # where spill_out finds it
+    import kit_config
+    monkeypatch.setattr(kit_config, 'kit_param', lambda kit, key: 5000)   # 20,000 chars
+    page = '# Top\n' + 'word ' * 8000 + '\n## Deep part\nend'
+    web = ctx_hook.spill_out({'tool_name': 'WebFetch', 'tool_response': {'result': page, 'code': 200}})
+    assert web['code'] == 200 and len(web['result']) < 6000 and kept['md'] == page and '3: ## Deep part' in web['result'] and 'D:/x/md' in web['result']
+    rows = json.dumps({'columns': ['id', 'body'], 'row_count': 20, 'rows': [[i, 'y' * 2999 + 'z'] for i in range(20)]})
+    sql = ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': [{'type': 'text', 'text': rows}]})
+    d = json.loads(sql[0]['text'])
+    assert len(d['rows']) == 20 and d['rows'][7][0] == 7 and '[2500 chars cut]' in d['rows'][7][1] and d['rows'][7][1].endswith('z') and 'D:/x/json' in d['cut'] and kept['json'] == rows
+    many = lambda n: ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': json.dumps({'columns': ['b'], 'rows': [['x' * n] for _ in range(200)]})})
+    assert many(210) is None and many(3000)   # over the line even when cut: only a cut that saves much is made
+    short = json.dumps({'columns': ['n'], 'rows': [[i] for i in range(9000)]})   # no long cell: no row is ever dropped
+    for j in ({'tool_name': 'mcp__db__run_sql', 'tool_response': short}, {'tool_name': 'Bash', 'tool_response': {'stdout': 'y' * 50000}},
+              {'tool_name': 'WebFetch', 'tool_response': {'result': 'short'}}):
+        assert ctx_hook.spill_out(j) is None
+
+
 def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsys):   # wake rows (board msg, wait verb end) -> bossy.py wake wait lines
     import json, os, time
     from _kit import wake as wk
@@ -131,7 +164,7 @@ def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board 
         assert ring() == (4, said(kind)), (to, kind)
     say('question', to='Coordinator')
     assert ring() == (0, said('question'))
-    for kind in ('question', 'blocked', 'red', 'landed', 'handoff'):
+    for kind in ('question', 'blocked', 'red', 'handoff'):
         say('progress', kind)
         assert ring() == (0, said(kind, 'progress')), kind
     say('progress')
@@ -161,34 +194,6 @@ def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board 
     say('progress', to='devy-2')   # to an idle agent: it reads it at its next call
     seen = json.load(open(f'{wk.wake_dir()}/.seen-coordinator.json', encoding='utf-8'))
     assert ring() == (4, []) and len(seen['pending']) == 1   # the 60 s row still waits for its time
-
-
-def test_wake_loop_prints_each_event_and_no_empty_round(kit_env, monkeypatch, capsys):   # bossy.py wake wait -Loop, the coordinator's Monitor
-    from _kit import os_, wake as wk
-    from bossy.lib import board, wake
-    wake.wake(max_minutes=0)   # the first wait: from here on
-    capsys.readouterr()
-    clock, asked, todo = [0.0], [], ['one', None, 'two']   # None: a round that ends with no event
-
-    def wait_change(ready, dirs, seconds, *a, **k):
-        asked.append(seconds)
-        clock[0] += 600
-        if todo and (text := todo.pop(0)):
-            wk.post('coordinator', 'decide-answer', None, text)
-        return ready()
-    monkeypatch.setattr(os_, 'wait_change', wait_change)
-    monkeypatch.setattr(wake.time, 'monotonic', lambda: clock[0])
-    assert wake.wake(max_minutes=55, loop=True) == 0
-    assert capsys.readouterr().out.splitlines() == ['WAKE coordinator decide-answer one', 'WAKE coordinator decide-answer two']
-    assert asked == [29 * 60, 19 * 60, 9 * 60]   # it ends itself before the Monitor's 30 min
-    todo += [None] * 3
-    assert board.board('msg', to='coordinator', text='round 2, tests running', agent='devy-1', kind='report') == 0
-    capsys.readouterr()
-    assert wake.wake(max_minutes=55, loop=True) == 0 and capsys.readouterr().out == ''   # a report of a running agent: no ring, not at the loop's end either
-    wk.post('coordinator', 'decide-ask', None, 'dec-gap (devy-1): May I?')   # asked while no wait runs
-    todo += [None] * 3
-    assert wake.wake(max_minutes=55, loop=True) == 0
-    assert capsys.readouterr().out.splitlines() == ['WAKE coordinator decide-ask dec-gap (devy-1): May I?', 'WAKE coordinator board-msg from devy-1 [report]: round 2, tests running']
 
 
 def test_what_was_seen_or_said_elsewhere_rings_no_more(kit_env, monkeypatch, capsys):   # each fact rings once, also after a re-arm (a wait that starts later)
@@ -237,47 +242,218 @@ def test_what_was_seen_or_said_elsewhere_rings_no_more(kit_env, monkeypatch, cap
     row = {'agent': 'devy-1', 'session': 's1', 'status': 'working', 'callerSession': 'S1', 'joined': '2026-01-01T00:00:00Z'}
     put = lambda **k: jsonio.write_atomic(f'{board.board_dir()}/s1.json', json.dumps({**row, **k}))
     put()
-    msg('devy-1', 'landed', 'one')
-    msg('land-jobs', 'landed', 'two')   # no agent: at once
-    assert ring() == (0, ['board-msg from land-jobs [landed]: two'])   # held: does devy-1 end now?
-    assert ring(grace_sec=0) == (0, ['board-msg from devy-1 [landed]: one'])   # it goes on, or crashed: rings once
-    msg('devy-1', 'landed', 'three')
+    msg('devy-1', 'landed', 'one LEFT: x')
+    msg('land-jobs', 'landed', 'two LEFT: x')   # no agent: at once
+    assert ring() == (0, ['board-msg from land-jobs [landed]: two LEFT: x'])   # held: does devy-1 end now?
+    assert ring(grace_sec=0) == (0, ['board-msg from devy-1 [landed]: one LEFT: x'])   # it goes on, or crashed: rings once
+    msg('devy-1', 'landed', 'three LEFT: x')
     put(status='left')   # its final report rings
-    assert ring() == (4, ['board-msg from devy-1 [landed]: three']) and ring() == (4, [])
+    assert ring() == (4, ['board-msg from devy-1 [landed]: three LEFT: x']) and ring() == (4, [])
     for no_report in ({'callerSession': 'S9'}, {'transcript': 'C:/p/S1/subagents/workflows/wf_1/agent-a1.jsonl'}, {'crashed': 'x'}, {'closedBy': 'orphan'}):   # none reaches this session
-        msg('devy-1', 'landed', 'four')
+        msg('devy-1', 'landed', 'four LEFT: x')
         put(status='left', **no_report)
-        assert ring() == (0, ['board-msg from devy-1 [landed]: four']), no_report
+        assert ring() == (0, ['board-msg from devy-1 [landed]: four LEFT: x']), no_report
 
 
-def test_wake_loop_rings_a_burst_once_and_red_at_once(kit_env, monkeypatch, capsys):   # supervise.wakeQuietSec 45, supervise.wakeMaxSec 120
-    from _kit import os_
+@pytest.fixture
+def ticks(kit_env, monkeypatch, capsys):   # a fake clock: todo {second: [(sender, reader, kind, text)]}; rings [(second, texts)]; run(s): waits started again after each ring until s
+    from types import SimpleNamespace
+    from _kit import os_, wake as wk
     from bossy.lib import supervise_report as srp, wake
     wake.wake(max_minutes=0)
     capsys.readouterr()
-    clock, rings, todo = [1000.0], [], {}
-    monkeypatch.setattr(wake.time, 'time', lambda: clock[0])
-    monkeypatch.setattr(wake.time, 'monotonic', lambda: clock[0])
-    real = print
-    monkeypatch.setattr(wake, 'print', lambda s, **k: (rings.append((round(clock[0] - 1000), [ln.split(': ')[1] for ln in s.splitlines()])), real(s)), raising=False)
+    t = SimpleNamespace(clock=[1000.0], rings=[], todo={}, at=lambda: round(t.clock[0] - 1000))
+    monkeypatch.delenv('CLAUDE_CODE_SESSION_ID', raising=False)   # its real transcript is years after the fake clock
+    monkeypatch.setattr(wake, '_host', dict)   # the fake clock is no process start time
+    monkeypatch.setattr(wake.time, 'time', lambda: t.clock[0])
+    monkeypatch.setattr(wake, 'print', lambda s, **k: t.rings.append((t.at(), s.splitlines())), raising=False)
 
     def wait_change(ready, dirs, seconds, *a, **k):   # a look every 5 s
-        end = clock[0] + seconds
+        end = t.clock[0] + seconds
         while True:
-            for kind, text in todo.pop(round(clock[0] - 1000), ()):
-                srp.send_board_msg('devy-1', 'coordinator', text, kind)
-            if (got := ready()) or clock[0] >= end:
+            for frm, to, kind, text in t.todo.pop(t.at(), ()):
+                wk.post(to, 'decide-ask', None, text) if kind == 'ask' else srp.send_board_msg(frm, to, text, kind)
+            if (got := ready()) or t.clock[0] >= end:
                 return got
-            clock[0] += 5
+            t.clock[0] += 5
     monkeypatch.setattr(os_, 'wait_change', wait_change)
-    q = lambda t: [('question', t)]
-    todo.update({0: q('a'), 5: q('b'), 10: q('c'), 20: q('d'), 30: q('e'),   # five in a burst
-                 200: q('f'), 210: [('red', 'g')], 215: q('h'),   # an urgent one in the middle
-                 **{400 + 30 * i: q(f'm{i}') for i in range(6)}})   # never quiet: the limit
-    assert wake.wake(max_minutes=12, loop=True) == 0
-    assert rings == [(75, list('abcde')), (210, ['f', 'g']), (260, ['h']), (520, ['m0', 'm1', 'm2', 'm3', 'm4']), (595, ['m5'])]
-    todo[round(clock[0] - 1000)] = q('late')   # the loop ends in a burst: printed, not lost
-    assert wake.wake(max_minutes=0.1, loop=True) == 0 and rings[-1][1] == ['late'] and wake.wake(max_minutes=0) == 4
+
+    def post():
+        for s in [s for s in t.todo if s <= t.at()]:
+            for frm, to, kind, text in t.todo.pop(s):
+                now, t.clock[0] = t.clock[0], 1000.0 + s
+                wk.post(to, 'decide-ask', None, text) if kind == 'ask' else srp.send_board_msg(frm, to, text, kind)
+                t.clock[0] = now
+
+    def run(until, gap=0):   # gap: seconds from a ring to the next wait's start
+        while t.at() < until:
+            wake.wake(max_minutes=(until - t.at()) / 60)
+            t.clock[0] += gap
+            post()
+        got, t.rings = [(s, [ln.split(': ')[1] if ': ' in ln else ln for ln in lines if not ln.startswith('WAKE none')]) for s, lines in t.rings], []
+        return [x for x in got if x[1]]
+    t.run = run
+    return t
+
+
+def test_a_burst_rings_once_and_red_at_once(ticks):   # supervise.wakeQuietSec 45, supervise.wakeMaxSec 120: every ask and failure as before the wake table
+    m = lambda text, kind='question': ('devy-1', 'coordinator', kind, text)
+    ticks.todo.update({0: [m('a')], 5: [m('b', 'blocked')], 10: [m('c', 'handoff')], 20: [m('d', 'dispute')], 30: [m('e', 'hold')],   # five in a burst
+                       200: [m('f')], 210: [m('g', 'red')], 215: [m('h', 'rollback')], 220: [m('i')],   # an urgent one in the middle
+                       **{400 + 30 * i: [m(f'm{i}')] for i in range(6)}})   # never quiet: the limit
+    assert ticks.run(720) == [(75, list('abcde')), (210, ['f', 'g']), (215, ['h']), (265, ['i']), (520, ['m0', 'm1', 'm2', 'm3', 'm4']), (595, ['m5'])]
+    for kind in ('question', 'blocked', 'handoff', 'dispute', 'hold', 'ask'):   # each alone: 45 s
+        t0 = ticks.at()
+        ticks.todo[t0] = [m(f'dec-{kind} (devy-1): x' if kind == 'ask' else 'x', kind)]
+        assert ticks.run(t0 + 100) == [(t0 + 45, ['x'])], kind
+    for gap, rings in ((5, 50), (30, 50), (60, 60), (120, 120)):   # written while no wait ran: 45 s after it was written, or at the restart
+        t0 = ticks.at()
+        ticks.todo.update({t0: [m('r', 'red')], t0 + 5: [m('q')]})
+        assert ticks.run(t0 + 200, gap) == [(t0, ['r']), (t0 + rings, ['q'])], gap
+    ticks.todo[ticks.at()] = [m('late')]   # the wait ends in a burst: printed, not lost
+    assert ticks.run(ticks.at() + 5)[0][1] == ['late'] and ticks.run(ticks.at() + 60) == []
+
+
+def test_a_clean_landing_waits_for_the_next_ring(ticks, tmp_path):   # one with LEFT: or HELD: rings as an ask does
+    import json, os
+    from pathlib import Path
+    from bossy.lib import board
+    tr = tmp_path / 'agent-a0123456789abc.jsonl'
+    tr.write_text('')
+    who = lambda **k: Path(board.board_dir(), 's1.json').write_text(json.dumps({'agent': 'devy-1', 'session': 's1', 'status': 'working', 'transcript': str(tr), **k}), encoding='utf-8')
+    moved = lambda s: os.utime(tr, (1000 + s,) * 2)
+    job = lambda x, more='': ('land-jobs', 'coordinator', 'landed', f'LANDED kit/{x} 0a1b: live clone current{more} (devy-1, job {x})')
+    land = lambda t0, *rows: ticks.todo.update({t0: list(rows)})
+    who(), moved(100)
+    land(0, job('a'))
+    land(60, ('devy-2', 'coordinator', 'question', 'q'))
+    assert ticks.run(300) == [(105, ['q', 'LANDED kit/a 0a1b'])]   # with the ask's ring
+    moved(400)
+    land(300, job('b'))
+    assert ticks.run(900) == [(745, ['LANDED kit/b 0a1b'])]   # its agent shows no activity for 5 min (400 + 300, then the 45 s of a burst): alone
+    who(status='left')
+    land(900, job('c'), ('land-train', 'coordinator', 'landed', 'LANDED kit/d 0a1b: on origin/main; crafty.py wt remove -Dir x -Session s1; ORDER finished'))
+    assert ticks.run(1800) == [(1800, ['LANDED kit/c 0a1b', 'LANDED kit/d 0a1b'])]   # it left as planned: at the wait's end
+    who(status='left', crashed='x')
+    land(1800, job('e'))
+    assert ticks.run(1900) == [(1845, ['LANDED kit/e 0a1b'])]
+    who(), moved(9999)
+    for more in ('; LEFT: worktree: busy', '; HELD: rows T1', ', rows ' + 'T1,' * 120 + '; LEFT: worktree'):   # the last: cut at 300 characters
+        t0 = ticks.at()
+        land(t0, job('f', more))
+        assert ticks.run(t0 + 100) == [(t0 + 45, ['LANDED kit/f 0a1b'])], more
+
+
+def test_relay_of_a_message_to_an_idle_agent(ticks, tmp_path):   # an ask, a failure, the coordinator's word: 90 s; an agent's news: 5 min; a supervise rule: never
+    import json, os
+    from bossy.lib import board
+    for s, ag in (('s1', 'devy-1'), ('s2', 'devy-2')):
+        tr = tmp_path / f'agent-a{s}123456789abc.jsonl'.replace('s', '0')
+        tr.write_text('')
+        os.utime(tr, (1.0, 1.0))
+        with open(f'{board.board_dir()}/{s}.json', 'w', encoding='utf-8') as fh:
+            json.dump({'agent': ag, 'session': s, 'status': 'working', 'transcript': str(tr)}, fh)
+    for frm, kind, due in (*(('devy-2', k, 90) for k in ('question', 'blocked', 'red', 'rollback', 'handoff', 'dispute', 'hold', 'pause')), ('coordinator', 'note', 90), ('guard', 'rule', 90),
+                           ('devy-2', 'note', 300), ('devy-2', 'report', 300), ('devy-2', 'landed', 300), ('land-train', 'landed', 300), ('land-train', 'red', 90),
+                           ('supervise', 'rule', None), ('supervise', 'note', 90), ('devy-2', 'progress', None)):
+        t0 = ticks.at()
+        ticks.todo[t0] = [(frm, 'devy-1', kind, 'x')]
+        got = [s - t0 for s, _ in ticks.run(t0 + 500)]
+        assert got == ([] if due is None else [due + 45 * (kind not in ('red', 'rollback'))]), (frm, kind)   # + the quiet time of a burst
+    for gap in (30, 120):   # written while no wait ran: 90 s + the quiet time after it was written
+        t0 = ticks.at()
+        ticks.todo.update({t0: [('devy-2', 'coordinator', 'red', 'r')], t0 + 5: [('devy-2', 'devy-1', 'question', 'x')]})
+        assert [s - t0 for s, _ in ticks.run(t0 + 400, gap)] == [0, 140], gap
+
+
+def test_the_wait_ends_when_the_session_is_still(ticks, monkeypatch, tmp_path):   # 55 min after the transcript's last write, not after its start; an agent's: after its start
+    import os
+    from bossy.lib import wake
+    tx = tmp_path / 'S1.jsonl'
+    tx.write_text('')
+    monkeypatch.setattr(wake, '_transcript', lambda: str(tx))
+    os.utime(tx, (1000 + 1800,) * 2)
+    assert wake.wake() == 4 and ticks.rings == [(1800 + 3300, ['WAKE none within 55 min: rerun bossy.py wake wait'])]
+    assert wake.wake(agent='devy-1') == 4 and ticks.at() == 1800 + 2 * 3300
+    with monkeypatch.context() as mp:   # its session died, no message: it ends at the next look and frees the lock
+        mp.setattr(wake, '_host', lambda: {'holderPid': -1})
+        t0, ticks.rings = ticks.at(), []
+        assert wake.wake() == 4 and ticks.at() == t0 and ticks.rings == []
+    monkeypatch.undo()
+    from _kit import adapters
+    monkeypatch.setattr(adapters, 'invoke', lambda *a: {'dir': str(tmp_path)})
+    monkeypatch.setenv('CLAUDE_CODE_SESSION_ID', 'S1')
+    assert os.path.samefile(wake._transcript(), tx)
+    monkeypatch.setattr(adapters, 'invoke', lambda *a: {'dir': str(tmp_path / 'p1')})   # started in another folder
+    (tmp_path / 'p2').mkdir()
+    tx = tx.rename(tmp_path / 'p2' / 'S1.jsonl')
+    assert os.path.samefile(wake._transcript(), tx)
+
+
+@pytest.mark.real
+def test_one_wait_per_reader(kit_env, capsys, monkeypatch):   # the second names the first and ends; a dead holder keeps nothing
+    import subprocess, sys
+    from _kit import jsonio, paths
+    from bossy.lib import wake
+    assert wake.health_lines_wake() is None   # nobody waited here yet
+    wake.wake(max_minutes=0)
+    assert wake._host().items() <= jsonio.read_json(wake._lock('coordinator') + '.json').items()   # the health line needs the host
+    assert 'start it in the background' in wake.health_lines_wake()[0]
+    with monkeypatch.context() as mp:
+        mp.setenv('CLAUDE_CODE_ENTRYPOINT', 'sdk-cli')
+        assert wake.health_lines_wake() is None
+    code = f'import sys, time; sys.path.insert(0, {paths.KITLIB!r}); from _kit import locks; h = locks.os_hold({wake._lock("coordinator")!r}); print("held", flush=True); time.sleep(60)'
+    p = subprocess.Popen([sys.executable, '-c', code], stdout=subprocess.PIPE, text=True)
+    try:
+        assert p.stdout.readline().strip() == 'held'
+        capsys.readouterr()
+        assert wake.wake(max_minutes=0) == 3 and capsys.readouterr().out.startswith('WAKE wait already runs (pid ')
+        assert wake.health_lines_wake() is None and wake.wake(max_minutes=0, agent='devy-1') == 4   # another reader's own wait runs
+        jsonio.write_atomic(wake._lock('coordinator') + '.json', '{"holderPid": -1}')   # held by a wait whose session died just now
+        assert wake.health_lines_wake() and wake.wake(max_minutes=0) == 3 and 'dead session' in capsys.readouterr().out
+    finally:
+        p.kill()
+        p.wait()
+        p.stdout.close()
+    assert wake.wake(max_minutes=0) == 4
+    from bossy.lib import supervise_report as srp   # its session died, the wait lives on: it takes no row
+    srp.send_board_msg('devy-1', 'coordinator', 'main is red', 'red')
+    seen = f'{wake.wk.wake_dir()}/.seen-coordinator.json'
+    was = open(seen, encoding='utf-8').read()
+    capsys.readouterr()
+    with monkeypatch.context() as mp:
+        mp.setattr(wake, '_host', lambda: {'holderPid': p.pid, 'holderStart': '2026-01-01T00:00:00Z'})
+        assert wake.wake(max_minutes=5) == 4
+    assert capsys.readouterr().out == '' and open(seen, encoding='utf-8').read() == was
+    assert wake.wake(max_minutes=0) == 0 and 'main is red' in capsys.readouterr().out
+
+
+def test_the_sweep_names_a_row_no_wait_printed(ticks, monkeypatch):   # none runs, or it hangs: 5 min
+    from _kit import jsonio, os_, paths
+    from bossy.lib import supervise_report as srp, wake, waits
+    srp.send_board_msg('devy-1', 'coordinator', 'May I?', 'question')
+    srp.send_board_msg('devy-1', 'coordinator', 'merged', 'landed')
+    srp.send_board_msg('devy-1', 'coordinator', 'half way', 'progress')
+    srp.send_board_msg('devy-1', 'devy-2', 'yours', 'question')
+    ticks.clock[0] += 290
+    assert wake.unread() == []
+    ticks.clock[0] += 20
+    flag = [f for f in waits.supervise_flags_waits() if f['kind'] == 'WAKE']
+    assert len(flag) == 1 and flag[0]['level'] == 'ACT' and '1 message(s)' in flag[0]['what'] and 'May I?' in flag[0]['what']
+    assert wake.wake(max_minutes=0) == 0 and wake.unread() == []
+    dec = lambda s: jsonio.write_state(f"{paths.kit_path('decisions', create=True)}/dec-a.json", {'id': 'dec-a', 'agent': 'devy-1', 'status': s, 'at': paths.kit_stamp()}, 2)
+    dec('pending')
+    srp.send_board_msg('devy-1', 'coordinator', 'dec-a is open, I wait', 'question')
+
+    def killed(ready, *a, **k):
+        ready()
+        raise StopIteration
+    monkeypatch.setattr(os_, 'wait_change', killed)
+    with pytest.raises(StopIteration):   # a wait that looked once and still runs
+        wake.wake()
+    dec('answered')
+    ticks.clock[0] += 400
+    assert wake.unread() == []   # held on purpose: its own ask rang
 
 
 def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait: H1 (Stop) and H2 (SubagentStop) block once
@@ -287,7 +463,7 @@ def test_stop_hooks_block_a_wait_with_no_waker(tmp_path):   # bossy.py stop-wait
     live = [{'agent': 'devy-1'}]
     assert stop_verdict({'background_tasks': []}, 'stop', live=live, holder='') == H1
     assert stop_verdict({'background_tasks': [shell]}, 'stop', live=live, holder='') == ''
-    assert stop_verdict({'background_tasks': [dict(shell, type='monitor', command='python bossy.py wake wait -Loop')]}, 'stop', live=live, holder='') == ''
+    assert stop_verdict({'background_tasks': [dict(shell, command='python bossy.py wake wait -Agent devy-1')]}, 'stop', live=live, holder='') == H1   # an agent's own wait
     assert stop_verdict({'background_tasks': []}, 'stop', live=[], holder='') == ''   # nothing live: nothing to wait for
     assert stop_verdict({'background_tasks': [], 'stop_hook_active': True}, 'stop', live=live, holder='') == ''   # once
     assert stop_verdict({}, 'stop', live=live, holder='') == ''   # an input without background_tasks: allowed
@@ -512,6 +688,61 @@ def test_the_agents_own_beat_or_leave_ends_the_recover_mark(kit_env, how):
         outcomes.leave_miss('', 'k5', '', how == 'forced by name', board.rows(), 30)
     row = next(r for r in board.rows() if r['session'] == 'k5-s')
     assert held() == (how in ('beat after a handoff', 'forced by name', 'two of the name')) and row['status'] == ('working' if how == 'beat' else 'left') and (how != 'beat' or 'leftBy' not in row), row
+
+
+def test_a_second_tester_of_the_same_checks(kit_env, tmp_path, monkeypatch, capsys):   # board._twins, send_to: 12-24 a stopped tester was woken and ran beside its replacement
+    import json, os
+    from _kit import status, wake as wk
+    from bossy.lib import board, wake
+    from envy.lib import config as envs
+    monkeypatch.setattr(envs, 'env_names', lambda: ['shop-a', 'shop-b'])
+    wake.wake(max_minutes=0)
+    say = lambda role, text, **k: json.dumps({'type': role, 'message': {'role': role, 'content': [{'type': 'text', 'text': text}], **k}})
+    stopped, waits = say('user', '[Request interrupted by user for tool use]'), say('assistant', 'WAITING: the build', stop_reason='end_turn')
+
+    def agent(n, prompt, *more, sub=''):
+        f = tmp_path / sub / f'agent-a{n:012d}.jsonl'
+        f.parent.mkdir(exist_ok=True)
+        f.write_text('\n'.join([json.dumps({'type': 'user', 'message': {'role': 'user', 'content': prompt}}), *more]) + '\n', encoding='utf-8')
+        return f
+
+    def join(f, run, **k):
+        monkeypatch.setenv('KIT_TRANSCRIPT', str(f))
+        capsys.readouterr()
+        return board.board('join', type_='checky', run=run, area=f'A{run}', **k), capsys.readouterr().out
+    text = 'Local test (tasks abc12345 and abc12346). Env: {}, never shop-b.'.format
+    old = agent(1, text('shop-a'), waits)
+    assert join(old, 'r1', items=['G1', 'G2'])[0] == 0
+    row = lambda: next(r for r in board.rows() if r['run'] == 'r1')
+    new = agent(2, 'Test task abc12346 on shop-a.')
+    rc, out = join(new, 'r2')
+    assert rc == 1 and out.startswith(f"REFUSED board join: {row()['agent']} (run r1") and 'abc12346 on shop-a' in out, out
+    assert join(new, 'r2', items=['g2'])[0] == 1
+    for f, run, k in ((new, 'r3', {'items': ['H1']}), (agent(3, text('shop-b')), 'r4', {}), (agent(4, 'Test task abc12399 on shop-a'), 'r5', {}),
+                      (agent(5, text('shop-a'), sub='workflows'), 'r6', {}), (agent(6, text('shop-a')), 'r1', {})):   # other checks, env, task; a workflow's; the same run
+        assert join(f, run, **k)[0] == 0, run
+        board._set(max(board.rows(), key=lambda r: os.path.getmtime(r['_file']))['_file'], status='left')
+    board._set(row()['_file'], status='working')
+    agent(1, text('shop-a'), json.dumps({**json.loads(say('assistant', 'You have hit your limit', stop_reason='stop_sequence')), 'isApiErrorMessage': True}, separators=(',', ':')))
+    monkeypatch.setattr(envs, 'env_names', lambda: 1 / 0)   # an odd config: the join goes on
+    rc, out = join(new, 'r8')
+    assert rc == 0 and 'second-tester check not run: ZeroDivisionError' in out and row()['status'] == 'working', out
+    board._set(next(r for r in board.rows() if r['run'] == 'r8')['_file'], status='left')
+    monkeypatch.setattr(envs, 'env_names', lambda: ['shop-a', 'shop-b'])
+    assert join(new, 'r9')[0] == 0 and row()['status'] == 'left'   # died on a limit: replaced
+    board._set(row()['_file'], status='working', takenOverBy=None)
+    agent(1, text('shop-a'), stopped)
+    os.utime(old, (1.0, 1.0))
+    status.tail_cached('claude', str(old))
+    for k in ('killed', 'waits', 'cut'):   # a copy an older kit cached
+        status._TAILS['cache'][os.path.abspath(old)].pop(k)
+    assert status.tail_cached('claude', str(old))['killed']
+    wk.post(row()['agent'], 'board-msg', None, 'from devy-9 [question]: x')
+    assert wake.wake(max_minutes=0, grace_sec=0) == 4 and board.send_to(row()['agent']).startswith('NOT NOW')   # no line that would start it again
+    rc, out = join(new, 'r7')
+    assert rc == 0 and 'was stopped or died on the same env and task' in out and row()['status'] == 'left', out
+    capsys.readouterr()
+    assert board.board('beat', session=row()['session']) == 1 and 'TAKEN OVER' in capsys.readouterr().out
 
 
 def test_join_area_overlap_watch(kit_env):

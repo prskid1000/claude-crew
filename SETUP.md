@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
 Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-124 Layers ·
-  L126-150 Wiring · L152-171 Presets · L173-187 Services inventory · L189-204 Org layer · L206-210 Backup and restore of layer 0
+  L126-151 Wiring · L153-172 Presets · L174-188 Services inventory · L190-205 Org layer · L207-211 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
@@ -129,10 +129,11 @@ builds, context handoffs); change them only in a kit worktree.
 
 | Event | Hooks |
 |---|---|
-| SessionStart | `bossy.py health`, `practice_capture.py notice`; async: `bossy.py cleanup -IfDue -Quiet`, `bossy.py health -Fetch` |
-| UserPromptSubmit | `practice_capture.py hook` (drops an agent's `WAITING:` notice) |
+| SessionStart | `bossy.py health`, `practice_capture.py notice`; async: `bossy.py cleanup -IfDue -Quiet`, `bossy.py health -Fetch`; after a compaction: `lib/compact.py after` (task, messages, step put back) |
+| PreCompact | `lib/compact.py before` (what the summary must hold) |
+| UserPromptSubmit | `practice_capture.py hook` (drops an agent's `WAITING:` notice, adds the WAKE lines to a `wake wait` notice) |
 | PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Glob, Grep, WebFetch, Monitor, Agent, SQL MCP tools); `bossy.py guard-sendmessage` (SendMessage) |
-| PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool) |
+| PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool; the first after a compaction: the ids its summary lacks) |
 | Stop, SubagentStop | `bossy.py stop-wait` (a wait with no waker: blocks once; crew SKILL "Waits") |
 
 Each hook carries a `statusMessage` label (`kit: ...`). A kit crew agent run with `--agent` (local or headless) gets no router,

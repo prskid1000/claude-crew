@@ -60,6 +60,10 @@ def test_dispatch_help_lists_verbs_only_when_usage_names_none(capsys):
     assert capsys.readouterr().out.endswith('Verbs: go\n')   # pending verbs left out; a prose line is no verb line
     cli.dispatch('x.py', verbs, ['--help'], 'x.py: does it\n  go -A\n')
     assert 'Verbs:' not in capsys.readouterr().out
+    for h in ('-Help', '-H', 'HELP'):
+        assert cli.dispatch('x.py', verbs, [h], 'x.py: does it\n  go -A\n') == 0
+    for h in ('-Help', '-H'):   # help in any case, never 'unknown parameter'
+        assert cli.run_verb('x.py', 'a', verb_a, [h]) == 0
 
 
 def test_machine_level_refuses_other_levels():

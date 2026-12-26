@@ -7,7 +7,7 @@ s.index('<anchor>') on a read file that lacks it).
 file-dumps: a whole-file cat / type / Get-Content over the Read caps.
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-607 commands · L609-667 agent id · L669-719 reads · L722-734 moved"""
+Sections: L30-621 commands · L623-681 agent id · L683-733 reads · L736-748 moved"""
 import glob
 import importlib
 import json
@@ -325,6 +325,20 @@ def check_script_faults(a, verb=None):
                 and not re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', st))
                 and (who := _msg_sender(_board_sessions(segs), hook))):   # appended: positionals after -Session are lost
             jv_ed.append((s_at + len(st), 0, f' {who}', f'board msg had no sender: {who} sends it (script-fault board-msg-sender)'))
+        # python -c code Bash's quoting broke (faults 12-25: \\' inside "..." ends an r-string's quote): refused with the line, nothing half run
+        if is_bash and re.match(r'^python3?$', words[wi]) and (pc := py_code(words)) and not bash_expansion(seg):
+            try:
+                compile(pc, '<-c>', 'exec')
+            except SyntaxError as e:
+                if re.search(r'unterminated|line continuation', str(e.msg)):
+                    return (f'kit guard: the python -c code does not parse after Bash quoting (line {e.lineno}: {e.msg}; inside "..." Bash turns \\\\ into \\): '
+                            f'write it with the Write tool ({fix} x.py) and run it (script-fault py-shell-source).')
+            except ValueError:
+                pass
+        # glab api has no --jq (faults 12-25, 3 agents: "Unknown flag")
+        if re.match(r'^glab(\.exe)?$', words[wi]) and words[wi + 1:wi + 2] == ['api'] and any(w == '--jq' or w.startswith('--jq=') for w in words):   # ref-ok: names what was typed
+            return ('kit guard: glab api has no --jq flag: pipe the JSON, e.g. glab api <path> | python -X utf8 <kit>/kitlib/bossy/kitbag.py shape - '   # ref-ok: names what was typed
+                    '(then --get <path> for the fields) (script-fault glab-jq).')
         # python -c code the shim breaks: the real python.exe runs it
         if py_r and (pc := py_code(words)) and _py_risky(pc):
             if s_at < 0 or not re.match(r'^python3?$', words[wi], re.I) or not (cw := cmd_word_at(seg, wi, s_at, st)):

@@ -63,8 +63,8 @@ const LIMIT = /\b(weekly|usage|session|daily) limit\b|usage_limit_reached/i, age
 // dead = no result, a throw or a hollow report (pending words; owner 2026-12-03): relaunched up to RELAUNCH times
 // (CONFIG relaunchTries, learned at launch -Done), each checking what is done first
 let RELAUNCH = 2
-// CONFIG flow 2: longer waits, fewer steps; a run recorded without it (before 2026-12-26) keeps its old prompts, so its resume replays
-let V2 = false
+// CONFIG flow 2: longer waits, fewer steps; a run recorded without it (before 2026-12-26) keeps its old prompts, so its resume replays; flow 3: /buildy hands the impact map on, no builder's verdict to the reviewer
+let V2 = false, V3 = false
 const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|waiting|held)|end(ed|ing)? (this|my|the) turn|wait(ing)? (on|for) (a |the )?(monitor|gate|land|queue|lease|pipeline))/i
 // an unfilled <...> id never reaches Bash (< > redirect; tidy-19)
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
@@ -107,7 +107,7 @@ Return ok=true when it prints RECORDED, else ok=false; output = every line it pr
 }
 // CONFIG; ov = args.config wins (a resume replays it)
 const takeCommon = (c, ov = {}) => { setStr(TIERS, c.tiers); setStr(MT, c.models); setStr(TIERS, ov.tiers); setStr(MT, ov.models); tierModels(); if (c.runOn) RUNON = c.runOn
- const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl))); if (c.steps && c.steps._) STEPS = c.steps; V2 = c.flow >= 2 }
+ const rl = [ov.relaunchTries, c.relaunchTries].find(Number.isFinite); if (rl !== undefined) RELAUNCH = Math.max(0, Math.min(5, Math.round(rl))); if (c.steps && c.steps._) STEPS = c.steps; V2 = c.flow >= 2; V3 = c.flow >= 3 }
 // BUDGET line: over the cap refused; at stopAt no new work. measure: pre = end commands, same step (their lines returned)
 const BUD = { cap: 0, estimate: 0, stopAt: 0.8, spent: 0, guess: 0, stop: false, unit: 0, tick: 0, seen: -1 }
 async function measure(phaseName, pre = []) {
@@ -367,7 +367,7 @@ Follow ${K}/SKILL.md and the brief (it wins): your part only, python -X utf8 ${D
 ${MODE === 'resume' ? `RESUMING: done steps at recovery: ${ls(rs.skip).join(', ') || 'none'}${cnt(rs.mrs) ? `; open MRs ${urls(rs.mrs, ' ')}` : ''}${cnt(rs.worktrees) ? `; worktrees ${rs.worktrees.join(' ')} (continue there)` : ''}${cnt(rs.answers) ? `; answered while the run waited (finish those items accordingly): ${rs.answers.join(' | ')}` : ''}${cnt(rs.done) ? `; items already done, never redo: ${rs.done.join(', ')}${cnt(rs.merged) ? ` (merged: ${rs.merged.join(' ')})` : ''}` : ''}; the rest: templates.md "Resume brief".\n` : ''}YOU ARE ${a.id}. Items: ${a.items}. Area: ${a.area}.
 ${BOARD(a)} -Contracts <brief>.contracts.md if any; DUPLICATE -> stop.
 Worktrees: pool slots leased as ${RID(a)} (crafty Rules "Worktrees").
-${a.note || ''}
+${V3 && a.note ? 'NOTE (a guess in it, or a line under "Verify yourself": check it before you build on it): ' : ''}${a.note || ''}
 ${depNote(a)}${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}`
 }
 function synth(a) {
@@ -387,7 +387,7 @@ You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(RID(a))}${RI
 ${BOARD(a)}
 Follow ${K}/SKILL.md and ${A.brief}. Lease again (python -X utf8 ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
 ${why}
-Before any edit: crafty step 2 (investigate, impact map).
+Before any edit: ${V3 ? 'read "## Impact map (before code)" of the goals doc (no path: devtools.py cases render <task> goals); crafty step 2 only for what this work touches and the map lacks; no map: step 2 whole' : 'crafty step 2 (investigate, impact map)'}.
 ${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}
 Return the full report.`
 }
@@ -395,7 +395,7 @@ function reviewPrompt(a, r) {
  const ap = globs(a)   // the brief's file may be named for another task: the area travels here (precheck SCOPE had no area)
  return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}${ap ? `, paths ${ap}: precheck --scope '${ap}'` : ''}; its brief part: python -X utf8 ${DT} brief ${A.brief} ${a.id}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
-Testing-goals doc: ${ltOf(r).goalsDoc || '(none reported)'}; local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}.
+Testing-goals doc: ${ltOf(r).goalsDoc || (V3 ? '(no path: devtools.py cases render <task> goals)' : '(none reported)')}; ${V3 ? `judge the local test by its evidence links${r.resumed ? `; record at recovery, check it: ${ltOf(r).env}` : ''}` :`local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}`}.
 Task ${a.task || A.task || '(none)'}, contracts ${A.brief}.contracts.md: report rules[] (your step 3).
 Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
 }

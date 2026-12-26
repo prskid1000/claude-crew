@@ -36,3 +36,6 @@ files" when you write one); the repo's `CLAUDE.md`. `board join -Type rechy`; ch
 
 **Finish:** the `rechy` JSON (templates.md "Final reports"): `answer` (one line) · `findings` (step 3) · `recommendation` ·
 `confidence` · `unread` · `decisions` ids; learn `-Skill rechy`.
+
+**Compact instructions** (generated: compact.json): a summary also holds: Each claim with its source and how sure; dead
+ends; sources not read yet; entries done and left.

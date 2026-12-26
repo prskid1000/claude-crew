@@ -464,7 +464,9 @@ def test_switch_hooks_and_tools_are_python(kit, tmp_path):
     hooks = json.loads(Path(SRC, 'settings.json').read_text(encoding='utf-8'))['hooks']
     cmds = [h for blocks in hooks.values() for blk in blocks for h in blk['hooks']]   # every event
     pyc = ['-X', 'utf8', '-X', 'pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.' + 'runtime/cache/pyc']   # one shared bytecode folder (owner dec-turn-one)
-    assert cmds and all(h['command'] == 'python' and h['args'][:4] == pyc and h['args'][4].endswith('.py') for h in cmds)
+    wrapped = [h for h in cmds if h['args'][4:6] == ['-P', '-c']]   # PreCompact: python's own exit 2 on a missing script would block the compaction
+    assert [h['args'][7:] for h in wrapped] == [['${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/compact.py', 'before']]
+    assert cmds and all(h['command'] == 'python' and h['args'][:4] == pyc and (h in wrapped or h['args'][4].endswith('.py')) for h in cmds)
     assert [h.get('onFailure') for h in cmds if h['args'][4].endswith('guard_client.py')] == ['block']   # the guard fails closed when its hook cannot run (owner dec-make-guard)
     assert json.loads(Path(SRC, 'settings.json').read_text(encoding='utf-8'))['env'].get('PYTHONDONTWRITEBYTECODE') == ''   # a re-set machine value is off in sessions
     code = ("import os, sys; sys.path.insert(0, sys.argv[1]); import _kit; "
@@ -710,6 +712,11 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'
     assert fc('timeout 60 node b.js', '(Bash returned no output. A program that `timeout` stops ...')[0] != 'timeout-silent'   # python only
     assert fc('python -c "import importlib.util as u; u.spec_from_file_location(\'dt\', \'devtools.py\')"', "KeyError: 'dt'")[0] == 'spec-load'
+    assert [fc(c, 'usage: bossy.py land finish -Agent <RUN-ID>')[0] for c in ('cd w; python -X utf8 kitlib/bossy/bossy.py land finish', 'python bossy.py land finish -Sha abc')] == ['kit-help', 'kit-usage']
+    assert [fc(c, 'SyntaxError: unterminated string literal (detected at line 9)')[0] for c in ('cd w && python -X utf8 fix.py', 'python -c "x"', "cat > f.py <<E\nE\npython f.py")] == ['own-syntax', 'py-shell-source', 'py-shell-source']
+    assert fc('glab api x --jq .id', 'ERROR')[0] == 'glab-jq'
+    assert adm.fault_line('Exit code 1\n\n   ERROR  \n\n  Unknown flag: --jq.\n') == 'Unknown flag: --jq.'
+    assert adm.fault_line('Exit codes: 0 ok · 1 problem / REFUSED\nboard msg: missing -To') == 'board msg: missing -To'
 
 
 def test_a_file_named_nul_is_junk_never_a_crash(tmp_path, kitbag, monkeypatch):

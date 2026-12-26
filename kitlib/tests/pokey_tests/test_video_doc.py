@@ -39,7 +39,7 @@ how_to = {'answer': 'A cook slices an onion and fries it in three steps.', 'cont
           'timeline': [{'t': '0:00', 'ref': 'k000', 'action': 'Shows the board', 'outcome': 'Onion in view'},
                        {'t': '0:12', 'ref': 'k001', 'action': 'Slices', 'screen': 'Step 2: slice thin', 'outcome': 'Rings on the board'},
                        {'t': '0:13', 'ref': 'k001', 'action': 'Stirs', 'outcome': 'Pan heats'}],
-          'findings': ['Three steps, no failure shown.'], 'confidence': 'high', 'why': 'every keyframe read'}
+          'findings': [{'t': '0:40', 'ref': 'k002', 'mark': 'seen', 'text': 'Three steps, no failure shown.'}], 'confidence': 'high', 'why': 'every keyframe read'}
 bug = dict(how_to, answer='Save fails with an error toast at 0:40.', context={'kind': 'bug report', 'product': 'Sample app', 'item': 'T-1'},
            failures=[{'t': '0:40', 'ref': 'k002', 'what': 'Save refused', 'box': [0.5, 0.0, 1.0, 0.25],
                       'errors': [{'source': 'ui', 'text': 'Could not save: code 500'}]}],
@@ -70,7 +70,7 @@ def test_video_doc_non_software_video_leaves_optional_sections_out(kit, tmp_path
     assert o['lint'] == [], o['lint']
     assert [s for s in ('## Context', '## Timeline', '## Key points', '## Confidence') if s not in t] == []
     assert not any(s in t for s in ('## Failure points', '## Task vs video', '## Reproduction', '## Open questions', 'Product / app'))
-    assert t.startswith('# Video analysis: ') and '**Result:** A cook slices' in t and '**Video kind:** how-to' in t
+    assert t.startswith('# Video analysis: ') and '**Result:** A cook slices' in t and '**Video kind:** how-to' in t and '- 0:40 k002, seen: Three steps' in t
     assert '| 0:12 | ![k001](' in t and 'Step 2: slice thin' in t and len(o['im']) == 2
 
 
@@ -87,9 +87,12 @@ def test_video_doc_bug_report_marks_the_failure_frame(kit, tmp_path):
 @pytest.mark.real
 def test_video_doc_lint_flags_a_missing_required_section(kit, tmp_path):
     body = ("t, im = render(how_to)\ntry:\n    render(dict(how_to, findings=[])); no_findings = 'rendered'\n"
-            "except ValueError as e:\n    no_findings = str(e)\nprint(json.dumps({'lint': lint(t.replace('## Key points', '## Notes')), 'nf': no_findings}))")
+            "except ValueError as e:\n    no_findings = str(e)\n"
+            "try:\n    render(dict(how_to, findings=[{'t': 0, 'ref': 'k000', 'text': 'x'}])); no_mark = ''\nexcept ValueError as e:\n    no_mark = str(e)\n"
+            "try:\n    render(dict(how_to, findings=[{'t': 0, 'ref': 'k999', 'mark': 'seen', 'text': 'x'}]))\nexcept ValueError as e:\n    no_mark += str(e)\n"
+            "print(json.dumps({'lint': lint(t.replace('## Key points', '## Notes')), 'nf': no_findings, 'nm': no_mark}))")
     o = _run(kit, tmp_path, body)
-    assert any('missing sections: ## Key points' in x for x in o['lint']) and '"findings"' in o['nf']
+    assert any('missing sections: ## Key points' in x for x in o['lint']) and '"findings"' in o['nf'] and 'finding 1 lacks mark' in o['nm'] and 'no keyframe k999' in o['nm']
 
 
 @pytest.mark.real
@@ -179,6 +182,15 @@ try:
     v.http_get(f'http://127.0.0.1:{srv.server_port}/a', os.path.join(TMP, 'a.bin')); o['cut'] = 'passed'
 except OSError as e:
     o['cut'] = str(e)
+for n in ('c.mp4', 'd.mp4'):
+    with open(os.path.join(TMP, n), 'wb') as f: f.write(b'v')
+o['copy'] = v.key_of(os.path.join(TMP, 'c.mp4')) == v.key_of(os.path.join(TMP, 'd.mp4'))   # a copied file is one index
+with open(os.path.join(TMP, 'd.mp4.events.json'), 'w') as f: f.write('[]')
+o['side'] = v.key_of(os.path.join(TMP, 'c.mp4')) != v.key_of(os.path.join(TMP, 'd.mp4'))   # its action log is its own
+taken, lock, tool0, grow = [], v.busy, v.tool, os.path.join(TMP, 'c.mp4')
+def grown(key, minutes):
+    taken.append(key); open(grow, 'ab').write(b'more'); return types.SimpleNamespace(close=lambda: None)
+v.busy, v.tool = grown, lambda n: ''; v.v_fetch(grow); o['onekey'] = bool(v.ix_dir(taken[0])); v.busy, v.tool = lock, tool0   # a file still being written
 v.sha_file = lambda p: 's'; v.tool = lambda n: ''; link = 'https://media.example/x.mp4'
 def good(link, d):
     p = os.path.join(d, 'a.mp4'); open(p, 'w').close(); return {'kind': 'video', 'file': p}
@@ -218,4 +230,4 @@ i = v.probe('x'); o['size'] = [i['width'], i['height']]
 p = os.path.join(TMP, 'b\u00e9.png'); cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p); o['img'] = list(v.imread(p).shape); o['none'] = v.imread('nope') is None
 v.keyframes = lambda *a: None; o['again'] = v.detect('x', i, TMP).get('degraded')
 print(json.dumps(o))"""
-    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True}
+    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True, 'copy': True, 'side': True, 'onekey': True}

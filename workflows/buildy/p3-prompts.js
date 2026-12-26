@@ -40,7 +40,7 @@ Follow ${K}/SKILL.md and the brief (it wins): your part only, python -X utf8 ${D
 ${MODE === 'resume' ? `RESUMING: done steps at recovery: ${ls(rs.skip).join(', ') || 'none'}${cnt(rs.mrs) ? `; open MRs ${urls(rs.mrs, ' ')}` : ''}${cnt(rs.worktrees) ? `; worktrees ${rs.worktrees.join(' ')} (continue there)` : ''}${cnt(rs.answers) ? `; answered while the run waited (finish those items accordingly): ${rs.answers.join(' | ')}` : ''}${cnt(rs.done) ? `; items already done, never redo: ${rs.done.join(', ')}${cnt(rs.merged) ? ` (merged: ${rs.merged.join(' ')})` : ''}` : ''}; the rest: templates.md "Resume brief".\n` : ''}YOU ARE ${a.id}. Items: ${a.items}. Area: ${a.area}.
 ${BOARD(a)} -Contracts <brief>.contracts.md if any; DUPLICATE -> stop.
 Worktrees: pool slots leased as ${RID(a)} (crafty Rules "Worktrees").
-${a.note || ''}
+${V3 && a.note ? 'NOTE (a guess in it, or a line under "Verify yourself": check it before you build on it): ' : ''}${a.note || ''}
 ${depNote(a)}${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}`
 }
 function synth(a) {
@@ -60,7 +60,7 @@ You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(RID(a))}${RI
 ${BOARD(a)}
 Follow ${K}/SKILL.md and ${A.brief}. Lease again (python -X utf8 ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
 ${why}
-Before any edit: crafty step 2 (investigate, impact map).
+Before any edit: ${V3 ? 'read "## Impact map (before code)" of the goals doc (no path: devtools.py cases render <task> goals); crafty step 2 only for what this work touches and the map lacks; no map: step 2 whole' : 'crafty step 2 (investigate, impact map)'}.
 ${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}
 Return the full report.`
 }
@@ -68,7 +68,7 @@ function reviewPrompt(a, r) {
  const ap = globs(a)   // the brief's file may be named for another task: the area travels here (precheck SCOPE had no area)
  return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}${ap ? `, paths ${ap}: precheck --scope '${ap}'` : ''}; its brief part: python -X utf8 ${DT} brief ${A.brief} ${a.id}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
-Testing-goals doc: ${ltOf(r).goalsDoc || '(none reported)'}; local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}.
+Testing-goals doc: ${ltOf(r).goalsDoc || (V3 ? '(no path: devtools.py cases render <task> goals)' : '(none reported)')}; ${V3 ? `judge the local test by its evidence links${r.resumed ? `; record at recovery, check it: ${ltOf(r).env}` : ''}` :`local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}`}.
 Task ${a.task || A.task || '(none)'}, contracts ${A.brief}.contracts.md: report rules[] (your step 3).
 Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
 }
