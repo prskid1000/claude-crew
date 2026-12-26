@@ -89,9 +89,10 @@ def test_video_doc_lint_flags_a_missing_required_section(kit, tmp_path):
     body = ("t, im = render(how_to)\ntry:\n    render(dict(how_to, findings=[])); no_findings = 'rendered'\n"
             "except ValueError as e:\n    no_findings = str(e)\n"
             "try:\n    render(dict(how_to, findings=[{'t': 0, 'ref': 'k000', 'text': 'x'}])); no_mark = ''\nexcept ValueError as e:\n    no_mark = str(e)\n"
+            "try:\n    render(dict(how_to, findings=[{'t': 0, 'ref': 'k999', 'mark': 'seen', 'text': 'x'}]))\nexcept ValueError as e:\n    no_mark += str(e)\n"
             "print(json.dumps({'lint': lint(t.replace('## Key points', '## Notes')), 'nf': no_findings, 'nm': no_mark}))")
     o = _run(kit, tmp_path, body)
-    assert any('missing sections: ## Key points' in x for x in o['lint']) and '"findings"' in o['nf'] and 'finding 1 lacks mark' in o['nm']
+    assert any('missing sections: ## Key points' in x for x in o['lint']) and '"findings"' in o['nf'] and 'finding 1 lacks mark' in o['nm'] and 'no keyframe k999' in o['nm']
 
 
 @pytest.mark.real

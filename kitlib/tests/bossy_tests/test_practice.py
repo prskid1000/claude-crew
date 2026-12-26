@@ -86,6 +86,19 @@ def test_prep_counts_candidates_and_probes_and_writes_only_when_not_dry(kit_env,
     assert json.load(open(practice._probe_file(), encoding='utf-8')) == [{'target': 'staging', 'state': 'agrees', 'seen': None, 'expect': None, 'mode': None, 'counts': None, 'offsets': None}]
 
 
+def test_apply_replaces_the_old_count(kit_env):
+    """The same practice seen more often: one note with the new count, never 'old; new'."""
+    from _kit import notes
+    from bossy.lib import practice
+    text = 'People do merge on the server repo by hand {}x: the kit could offer it'
+    for why in ('', 'practice person: 10x on 3 days'):
+        assert notes.save(text.format(21), ['devy'], kind='decision', source='owner', level='user', why=why, new=True)[0] == 0
+        ref, _ = practice.apply_one({'kind': 'person', 'n': 34, 'days': 5, 'scope': 'user', 'roles': ['devy'], 'text': text.format(34), 'askId': 'd-1'})
+        got = [n['body'] for n in notes.load_all() if 'by hand' in n['body']]
+        assert ref.startswith('user/') and len(got) == 1 and '34x' in got[0] and '21x' not in got[0], (ref, got)
+        assert notes.retire(ref.split('/')[1].split(' ')[0], 'done', by='owner')[0] == 0
+
+
 def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):
     """At most ASK_MAX new a day, none again the same day; the owner's answer approves (with an edit) or rejects; approved -> a note the
     role loads at step 0; rejected -> never proposed again; an applied rule corrected twice later -> proposed again."""

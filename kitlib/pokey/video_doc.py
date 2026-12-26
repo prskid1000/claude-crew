@@ -2,7 +2,7 @@
 # published through reports.type and linked on the item (tracker task, MR / PR) per media.vidy.docTarget / media.vidy.attach.
 # Usage: video.py runs it in its own namespace (_part('doc')): video's names are its names; never imported or run alone.
 # Its verb stays in video.py: doc. Exit codes: none (video.py's).
-# Sections: L8-190 doc
+# Sections: L8-192 doc
 from pathlib import Path
 import kitbag   # already loaded by video.py's CFG
 # ---- doc: render (any recording: bug report, demo, walkthrough, test run, how-to, meeting), screenshots, publish, link
@@ -58,7 +58,7 @@ def _quote(text, n=600):
 def _cell(s):
     return re.sub(r'\s*\n\s*', ' / ', str(s or '')).replace('|', '\\|').strip()
 
-def finding_rows(spec):
+def finding_rows(spec, refs=()):
     """Each finding as (m:ss, ref, mark, text); one without a time, a frame or a mark is refused: its reader opens that frame."""
     rows = []
     for i, f in enumerate(spec.get('findings') or [], 1):
@@ -66,6 +66,8 @@ def finding_rows(spec):
         miss = [k for k in ('t', 'ref', 'text') if f.get(k) in (None, '')] + ([] if f.get('mark') in ('seen', 'guessed') else ['mark'])
         if miss:
             raise ValueError(f'analysis spec: finding {i} lacks {", ".join(miss)}: {{t, ref, mark: seen | guessed, text}}')
+        if refs and f['ref'] not in refs:
+            raise ValueError(f"analysis spec: finding {i}: no keyframe {f['ref']} in the index")
         rows.append((mmss(parse_time(f['t'])), f['ref'], f['mark'], f['text']))
     return rows
 
@@ -108,7 +110,7 @@ def render_doc(key, spec, out):
             for e in f.get('errors') or []:
                 src = str(e.get('source') or 'ui')
                 md += [f"**{'UI' if src.lower() == 'ui' else src.capitalize()}:**", _quote(e.get('text'))]
-    md += ['', '## Key points'] + [f'- {t} {ref}, {mark}: {_cell(x)}' for t, ref, mark, x in finding_rows(spec)]
+    md += ['', '## Key points'] + [f'- {t} {ref}, {mark}: {_cell(x)}' for t, ref, mark, x in finding_rows(spec, {k.get('ref') for k in (load_json(osp.join(ix_dir(key), 'detect.json')) or {}).get('keyframes') or []})]
     mism = spec.get('mismatches') or []
     if mism:
         md += ['', '## Task vs video', '| Task says | Video shows |', '|---|---|'] + [f"| {_cell(m.get('task'))} | {_cell(m.get('video'))} |" for m in mism]

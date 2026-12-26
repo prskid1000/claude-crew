@@ -207,6 +207,7 @@ def test_start_note_without_role_defaults_to_board_session_type(kit_env, monkeyp
     assert notes.save('alpha rule for nobody', [], session=kitbag_note._session(''))[0] == 0
     assert notes.find('alpha rule')[0]['roles'] == ['kitty']
     assert notes.save('alpha beta for kitty', ['kitty'])[0] == 0
+    assert notes.SOURCE_LINE in notes.start_text(['kitty'])   # plain notes, nothing cut: the line still stands
     import importlib
     plug = importlib.import_module('kitbag').plugin('note')   # a plugin gets kitbag's names only through kitbag
     monkeypatch.setattr(plug, 'FIND_ROWS', 1)   # note find <words>: the best rows, the rest counted
@@ -248,11 +249,13 @@ def test_replaces_retires_in_one_step_and_keeps_the_field(kit_env):
     new = 'devy budget handoff at 400000 tokens, always'
     rc, msg = notes.save(new, ['devy'])
     assert rc == 1 and msg.startswith('SIMILAR user/cap') and '(a value changed)' in msg and '350000 tokens' in msg, msg   # never swallowed as a duplicate
+    assert notes.save(new + ' (was 350000)', ['devy'])[1].startswith('SIMILAR user/cap')
     _note('own', 'devy hands over when the owner says so', kind='decision', source='owner', level='user')
     _note('locked', 'devy hands over with a brief', protect=True, level='user')
     for bad in ('own', 'locked', 'none-such'):
         rc, msg = notes.save(new, ['devy'], replaces=f'cap,{bad}')
-        assert rc == 1 and notes.get('cap') and bad in msg, msg   # one refused: nothing written, nothing retired
+        assert rc == 1 and notes.get('cap') and bad in msg and ('devy hands over' in msg or bad == 'none-such'), msg   # one refused: nothing written, nothing retired
+    assert notes.edit('own', text='devy never hands over')[0] == 1 and notes.retire('own', 'wrong')[0] == 1 and notes.get('own')
     assert notes.save(new, ['devy'], replaces='cap', nid='cap')[0] == 2
     rc, msg = notes.save(new, ['devy'], replaces='cap, cap-b')
     n = notes.find('400000')[0]
@@ -283,7 +286,7 @@ def test_workspace_notes_load_only_in_their_folder(kit_env, kitbag):
     _note('here-tip', 'a kit tip for devy')
     _note('away-rule', 'only in the other folder', level='user', roles=[], workspace=away)
     _note('mine', 'a person fact for every folder', level='user', roles=[])
-    ids = lambda ws: sorted(x.split(']')[0][3:] for x in notes.inject_start([], ws=ws).splitlines()[1:])
+    ids = lambda ws: sorted(x.split(']')[0][3:] for x in notes.inject_start([], ws=ws).splitlines()[1:] if x.startswith('- ['))
     assert ids(away) == ['away-rule', 'mine'] and ids(home) == ['here-tip', 'mine']
     assert notes.save('only in the other folder too', ['devy'], workspace=away, level='kit')[0] == 2
     _note('here-tip', 'the same id for the other folder', level='user', roles=[], workspace=away)
@@ -671,7 +674,7 @@ def test_contradiction_candidates(kit_env):
     assert notes.save('never rebase the shared branch before a push', ['devy'], replaces='push-tip')[1].startswith('CONFLICT?') and notes.get('push-tip')
     _note('wt-sync', 'run wt sync before every push to main')
     rc, msg = notes.save('never run wt sync before a push to main', ['devy'])
-    assert rc == 0 and 'CONFLICT? kit/wt-sync' in msg and 'only kit/wt-sync loads' in msg, msg
+    assert rc == 0 and 'CONFLICT? kit/wt-sync' in msg and 'only kit/wt-sync loads' in msg and 'run wt sync before every push' in msg, msg
     assert not [x for x in notes.start(['devy'])[0] if 'never run' in x]   # the loser stays out until resolved
     rc, msg = notes.save('run wt sync before every push to main today', ['devy'])
     assert msg.startswith('DUPLICATE kit/wt-sync'), msg   # the same fact wins over a contradiction elsewhere
@@ -687,6 +690,8 @@ def test_tidy_merges_and_expires_never_owner_bound(kit_env):
     _note('bound-rule', 'lambda omicron sigma tau', kind='rule', **old)
     _note('bound-dec', 'upsilon phi chi psi', kind='decision', **old)
     _note('bound-lesson', 'omega rho nu xi', protect=True, **old)
+    _note('cap-a', 'devy budget handoff at 350000 tokens, always', level='user')
+    _note('cap-b', 'devy budget handoff at 400000 tokens, always', level='user')
     notes.mark_shown(['seen-tip'])
     assert 'EXPIRY waits' in notes.tidy()[1]   # shown-tracking began today: no window of it yet
     u = dict(notes.use(), _shown_since='2020-01-01')
@@ -694,10 +699,11 @@ def test_tidy_merges_and_expires_never_owner_bound(kit_env):
     rc, plan = notes.tidy()
     assert rc == 0 and 'MERGE user/dup-b into keep-a' in plan and 'EXPIRE user/stale-tip' in plan and 'plan only' in plan, plan
     assert not any(x in plan for x in ('bound-', 'seen-tip', 'EXPIRE user/keep-a')), plan
-    assert len(notes.load_all()) == 7   # the plan changes nothing
+    assert 'MERGE user/cap' not in plan and 'SIMILAR user/cap-' in plan, plan   # another value: a reader decides
+    assert len(notes.load_all()) == 9   # the plan changes nothing
     rc, out = notes.tidy(apply=True)
     ids = {n['id']: n for n in notes.load_all()}
-    assert sorted(ids) == ['bound-dec', 'bound-lesson', 'bound-rule', 'keep-a', 'seen-tip'] and ids['keep-a']['hits'] == 4, out
+    assert sorted(ids) == ['bound-dec', 'bound-lesson', 'bound-rule', 'cap-a', 'cap-b', 'keep-a', 'seen-tip'] and ids['keep-a']['hits'] == 4 and ids['keep-a']['replaces'] == ['dup-b'], out
 
 
 def test_retired_text_seen_again_flags(kit_env):
