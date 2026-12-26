@@ -442,7 +442,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         if ls.get('parked'):
             from crafty.lib.wt_pool import wt_dirty
             pp = str(ls.get('path') or '')
-            if pp and osp.isdir(pp) and not wt_dirty(pp):   # nothing left to keep (generated output is in commit.ignore): released
+            if pp and osp.isdir(pp) and not proc.git(pp, 'status', '--porcelain', timeout=60).code and not wt_dirty(pp):   # nothing left to keep (generated output is in commit.ignore): released
                 if auto_fix:
                     said = util.kit_cmd('dev', ['wt', 'release', '-Dir', pp]).out.strip().splitlines()
                     out.append(flag('INFO', f"auto-fixed: parked slot {ls['slot']} has no uncommitted file: wt release: {said[-1] if said else ''}", 'Nothing to do.'))

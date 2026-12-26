@@ -240,6 +240,13 @@ def _jira(method, uri, body):
     return {}
 
 
+@pytest.mark.parametrize('type_,yes,no', [('clickup', ('86abc1xyz', 'CU-86abc1xyz', 'cu-86abc1xyz'), ('SEC-1', '')), ('jira', ('ABC-12',), ('86abc1xyz',)), ('none', ('SEC-1',), ('',))])
+def test_an_item_id_that_is_no_task_id(kit_conf, type_, yes, no):
+    """An item with no tracker task (SEC-1) gets no lookup, link or tag."""
+    kit_conf({'tracker': {'type': type_}})
+    assert all(T.is_task_id(x) for x in yes) and not any(T.is_task_id(x) for x in no)
+
+
 def test_failed_checks_keep_each_screen_under_one_id():
     """Two Failed headings with one check id and different screens stay two defects; the newest doc wins per screen."""
     new = '## Failed\n### X1 — Packages T4\n**Saw:** a\n### X1 — Packages T2\n**Saw:** b\n'

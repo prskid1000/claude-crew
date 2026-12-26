@@ -4,7 +4,7 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-125 state · L128-210 pipes
+Sections: L18-124 state · L127-209 pipes
 """
 import json, os, os.path as osp, re, sys, time
 
@@ -17,11 +17,10 @@ BUSY = ('created', 'pending', 'running', 'waiting_for_resource', 'preparing', 's
 
 # ---- state: one MR (or branch:<repo>@<branch>) -> {mr, status[, job, reason, infra, error]}
 def startable(row, job):
-    """The kit starts a manual job by itself only when it is a unit test job (owner 2026-12-26): named 'unit', and no deploy, publish or release job nor a deploys[].job."""
+    """The kit starts a manual job by itself only when it is a unit test job (owner 2026-12-26): named unit-test.., and no deploy, publish or release job nor a deploys[].job."""
     n = str(job).lower()
-    words = re.split(r'[^a-z0-9]+', n)
     deploys = [str(d.get('job')).lower() for d in (row or {}).get('deploys') or [] if isinstance(d, dict) and d.get('job')]
-    return 'unit' in words and not re.search(r'deploy|release|publish|rollback', n) and n not in deploys
+    return bool(re.fullmatch(r'unit[-_]?tests?([-_:][a-z0-9]+)*', n)) and not re.search(r'deploy|release|publish|rollback', n) and n not in deploys
 
 
 def required_jobs(row, mr, ask):

@@ -174,7 +174,7 @@ def is_task_id(tid):
     c = conf()
     v = (vocab().get('trackers') or {}).get(c.tracker_type) or {}
     rx, tag, t = v.get('idShape') or v.get('idPattern'), c.tracker_tag or '', str(tid or '')
-    return bool(t) and (not rx or bool(re.fullmatch(rx, t[len(tag):] if tag and t.startswith(tag) else t)))
+    return bool(t) and (not rx or bool(re.fullmatch(rx, t[len(tag):] if tag and t.lower().startswith(tag.lower()) else t)))
 
 
 # ---- helpers: shared by the vendors (old __Tr*)

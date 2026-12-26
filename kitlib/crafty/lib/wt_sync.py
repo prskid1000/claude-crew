@@ -11,7 +11,7 @@ from _kit.locks import locked
 from _kit.proc import git, kit_cmd, run_exe
 from crafty.lib.wt_pool import (
     _conf, _full, _last, _lines, _mtime, add_wt_root, branch_verdict, checkout_name, delete_branch,
-    dep_link_defaults, dep_stores, format_dep_store, keep_branch_rx, once, path_key, pool_size, read_slot_lease, repo_dirs,
+    dep_link_defaults, dep_stores, eol_git, format_dep_store, keep_branch_rx, once, path_key, pool_size, read_slot_lease, repo_dirs,
     resolve_wt_repo, save_branch_backup, set_meta, slot_leaf, slot_name, slots, test_slot_dir, use_pool_total,
     worktrees, wt_dirty, wt_held_test,
 )
@@ -201,7 +201,7 @@ def sync_repo(repo, dry_run=False):
                     if git(s['path'], 'merge-base', '--is-ancestor', 'HEAD', f'origin/{tgt}').code:
                         r['dirty'].append(f"{s['name']} holds commits on no branch")   # never strand commits
                     else:
-                        git(s['path'], 'checkout', '-q', '--detach', f'origin/{tgt}')
+                        git(s['path'], *eol_git(repo), 'checkout', '-q', '--detach', f'origin/{tgt}')
         for _ in range(size):   # one warm slot at a time: reserved under the lock (a creating lease), made outside it
             mk = None
             with locked(pl):
@@ -221,7 +221,7 @@ def sync_repo(repo, dry_run=False):
                     r['err'] = f"{mk['p']} exists but is no slot"
                     break
                 add_wt_root(osp.dirname(mk['p']))
-                if git(repo, 'worktree', 'add', '-q', '--detach', mk['p'], f'origin/{tgt}').code:
+                if git(repo, *eol_git(repo), 'worktree', 'add', '-q', '--detach', mk['p'], f'origin/{tgt}').code:
                     r['err'] = f"warm slot {mk['n']} failed"
                     break
                 set_meta(mk['p'], 'slot', mk['n'])

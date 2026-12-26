@@ -2,7 +2,7 @@
 -Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
 
-Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-120 scope"""
+Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-121 scope"""
 import datetime as dt, json, re, time
 import os.path as osp
 
@@ -52,12 +52,13 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
     from bossy.lib.kit_admin import crew_rx   # the one crew list
     from bossy.lib.decide import _negative, askuser_word
     answered = [d for d in status.read_json_files(kit_path('decisions')) if d.get('status') == 'answered']
-    words = [d for d in answered if d.get('gate') == 'scope' and not re.match(crew_rx(), str(d.get('by') or '')) and not _negative({**d, 'gate': 'close'})]
+    words = [d for d in answered if d.get('gate') == 'scope' and not re.match(crew_rx(), str(d.get('by') or ''))]
 
     def lifted(c):   # a person's scope word, or the owner's question-box yes naming those files
-        return any(((d.get('item') and d['item'] in (str(c.get('branch') or ''), str(c.get('mr') or ''))) or str(c.get('mr') or '') in (d.get('mrs') or []))
-                   and ('files' not in d or bool(d['files']) and set(c.get('outside') or []) <= set(d['files'])) for d in words) \
-            or askuser_word(answered, str(c.get('branch') or ''), c.get('outside') or []) is not None
+        hit = [d for d in words if ((d.get('item') and d['item'] in (str(c.get('branch') or ''), str(c.get('mr') or ''))) or str(c.get('mr') or '') in (d.get('mrs') or []))
+               and (_negative(d) or 'files' not in d or bool(d['files']) and set(c.get('outside') or []) <= set(d['files']))]
+        new = max(hit, key=lambda d: str(d.get('answeredAt') or ''), default=None)   # a later No beats an older yes
+        return (new is not None and not _negative(new)) or askuser_word(answered, str(c.get('branch') or ''), c.get('outside') or []) is not None
     if mrs:   # each MR's source / test files and area (the deploy plan shows them)
         rows, keys = [], [f'{u.group(1)}!{u.group(2)}' if (u := re.search(rf'([^/]+)/{khost.MR_SEG_RX}/(\d+)', m)) else re.sub(r'^.*/', '', m) for m in split_list(mrs)]
         from concurrent.futures import ThreadPoolExecutor

@@ -234,7 +234,7 @@ def _sync(o):
         op = P._lines(git(d, 'diff', '--name-only', '--diff-filter=U'))
         if op or git(d, 'diff', '--quiet').code:
             _err(f"wt sync refused: a rebase is in progress; {'unresolved: ' + ', '.join(op) if op else 'unstaged edits'}. {hlp} Or git rebase --abort.")
-        if git(d, '-c', 'core.editor=true', 'rebase', '--continue').code:
+        if git(d, *P.eol_git(d), '-c', 'core.editor=true', 'rebase', '--continue').code:
             _err(f'REBASE CONFLICT (next commit). {hlp}')
         print(f"resumed rebase finished on {_out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))}")
         if _carry_back(d):
@@ -264,7 +264,7 @@ def _sync(o):
             raise WtError(f"uncommitted changes in {d} ({why}): crafty.py wt commit -Dir {d} -Message 'wip: <what>' (WIP is fine; never git stash), then wt sync again")
         set_meta(d, 'carry', pf)
         print(f'uncommitted edits saved to {pf} for the rebase')
-    r = git(d, 'rebase', f'origin/{t}')
+    r = git(d, *P.eol_git(d), 'rebase', f'origin/{t}')
     _echo(r)
     why = P.sync_generated(d, t, head0, o.mrs or '') if r.code else ''   # '' (no regenerate) is still a conflict
     if why.startswith('regenerated '):

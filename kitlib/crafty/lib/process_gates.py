@@ -350,7 +350,7 @@ def task_doc_link(task):
     """Verify whether all required process docs are linked in task description -> True / False / None."""
     from _kit import tracker
     try:
-        tt = tracker.get_task(task)
+        tt = tracker.get_task(task) if tracker.is_task_id(task) else None   # an item with no task: no lookup
     except Exception:
         return None
     if not tt or not tt.get('name'):
