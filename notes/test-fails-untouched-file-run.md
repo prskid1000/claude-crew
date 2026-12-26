@@ -9,4 +9,4 @@ updated: 2026-12-26
 hits: 1
 ---
 A test fails in an untouched file -> run the same test on the target branch first, then call it unrelated or blocking
-**Why:** web4 runs: sidebar specs and container tests already fail on plain main
+**Why:** specs already red on the target branch were blamed on the change

@@ -1,9 +1,9 @@
 ---
 id: review-fix-narrowing-sql-gate
 kind: lesson
-load: cue
+load: path
 roles: [devy]
-cues: [\.sql\b]
+paths: [**/*.sql]
 source: agent
 created: 2026-12-26
 updated: 2026-12-26

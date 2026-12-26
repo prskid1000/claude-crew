@@ -1,9 +1,9 @@
 ---
 id: screen-spec-use-component-real
 kind: lesson
-load: cue
+load: path
 roles: [devy]
-cues: [\.spec\.ts]
+paths: [**/*.spec.ts]
 source: agent
 created: 2026-12-26
 updated: 2026-12-26

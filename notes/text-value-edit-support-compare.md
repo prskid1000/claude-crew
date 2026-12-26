@@ -1,9 +1,9 @@
 ---
 id: text-value-edit-support-compare
 kind: lesson
-load: cue
+load: path
 roles: [devy]
-cues: [(?i)Dto\.java]
+paths: [**/*Dto.java]
 source: agent
 created: 2026-12-26
 updated: 2026-12-26
