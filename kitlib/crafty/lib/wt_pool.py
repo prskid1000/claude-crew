@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-479 lanes · L482-690 names · L693-786 helpers ·
-  L789-1257 branches · L1260-1290 sweep · L1293-1376 pool · L1379-1432 progress · L1435-1450 moved
+Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-485 lanes · L488-696 names · L699-792 helpers ·
+  L795-1263 branches · L1266-1296 sweep · L1299-1382 pool · L1385-1438 progress · L1441-1456 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -323,6 +323,12 @@ def lane_migrate(lanes_only=False, dry_run=False):
             why = delete_branch(co, b, tip)
             out.append(f'kept {rl} {b}: {why}' if why else f'deleted {rl} {b} ({kind}, every commit on origin)')
     return out
+
+
+def eol_git(repo):
+    """git args for the kit's own checkouts of a repos[].eol 'lf' repo (owner 2026-12-26): files land as stored; no config is written, the repo stays as it is."""
+    lf = str(host.repo_conf(checkout_name(repo), 'eol', '') or '').lower() == 'lf'
+    return ['-c', 'core.autocrlf=false', '-c', 'core.eol=lf'] if lf else []
 
 
 def set_index_format(d, fmt):

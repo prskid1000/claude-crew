@@ -30,8 +30,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L52-91 config · L93-177 run · L180-383 tracker · L386-664 process · L667-732 git host · L735-860 scope · L863-1141 MR ·
-  L1144-1245 republish · L1248-1583 artefact verbs · L1586-1601 plugins · L1604-1755 CLI
+Sections: L53-92 config · L94-178 run · L181-384 tracker · L387-665 process · L668-733 git host · L736-861 scope · L864-1142 MR ·
+  L1145-1246 republish · L1249-1584 artefact verbs · L1587-1602 plugins · L1605-1756 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -47,6 +47,7 @@ from _kit.steps import off_under, step_on   # noqa: E402  (kitbag put kitlib on 
 from _kit import config as kconfig, docs as kdocs, host as khost, log as klog, net as knet, proc as kproc   # noqa: E402
 from _kit import stops   # noqa: E402
 from _kit.paths import glob_rx as _glob_rx   # noqa: E402
+from _kit.tracker import is_task_id   # noqa: E402
 
 
 # ---- config: the settings layers (a kit worktree reads the main clone's), report adapters, plugin verbs

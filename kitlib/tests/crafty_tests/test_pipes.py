@@ -55,6 +55,13 @@ def test_pipes_branch_names_newest_failed_job(kit_env, monkeypatch, capsys, run)
     assert pipes('wait', mrs=['shop:1'], until_merged=True, max_minutes=1) == 1   # `pipes wait`; <repo>:<iid> is <repo>!<iid>: u1 is red
 
 
+def test_only_a_unit_test_job_is_started_by_the_kit():
+    from crafty.lib.pipes import startable
+    row = {'deploys': [{'job': 'unit-ship'}]}
+    assert all(startable(row, j) for j in ('unit-api', 'unit-test-shop-mr', 'api:unit'))
+    assert not any(startable(row, j) for j in ('deploy-shop-staging', 'unit-deploy', 'release-unit', 'e2e', 'test-shop', 'build-community', 'unit-ship', 'migrate'))
+
+
 def test_a_required_job_nobody_started_is_no_green(kit_env, monkeypatch, capsys):
     """repos[].ci.requiredJobs: an MR into the main line whose diff touches the paths needs that job green; a manual one is started; a green
     pipeline without it reads running, manual (it cannot be started) or failed; other paths and other targets need nothing."""

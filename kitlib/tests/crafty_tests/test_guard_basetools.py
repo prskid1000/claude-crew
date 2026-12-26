@@ -62,6 +62,8 @@ def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 k
     assert 'memory gate' in deny('cd D:/w/.kit-worktrees/k-app && python -m pytest tests/test_render.py', 'D:/w/.claude')   # an agent's reset cwd
     assert 'memory gate' in deny('python -m pytest D:/w/.kit-worktrees/k-app/tests/test_render.py', 'D:/w/.claude')
     assert 'memory gate' in deny('python -m pytest tests/test_orders.py')   # a product run keeps the gate hint
+    r = '.runtime'
+    assert 'memory gate' in deny(f'python -m pytest D:/w/.claude/{r}/work/agents/revy/r-1/test_repro.py')   # an agent-folder repro is no kit test
 
 
 @pytest.mark.usefixtures('kit_env')

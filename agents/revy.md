@@ -22,14 +22,15 @@ call; checkpoint `-Step review` per round.
 
 ## Steps
 **mr / kit / config** (the other kinds: their file above):
-1. The diff by sha from the repo's main checkout (a pool slot may hold another branch): `git -C <checkout> fetch origin`,
+1. The diff by sha from the repo's main checkout: `git -C <checkout> fetch origin`,
    `crafty.py diff -Repo <checkout> -Base origin/<target> -Head <MR head sha>` (one commit: no -Base) lists its parts;
    then every `-Part <n>`, one per call; never `git diff` / `git show` of a branch or commit.
 2. Surrounding code (`git -C <checkout> show <sha>:<path>`), the repo's `CLAUDE.md`, the testing-goals doc.
 3. Check against the items asked and crafty Rules (kit, instead of them: `kit-admin.md` "Parts", "Hard rules" and the
    changed files' "Shapes" rows, a dashboard or page generator: "Dashboard"; lint;
    `kitbag.py flow --impact <changed file>`: a missed caller or test area is a finding). Tests: testing.md
-   "Ship" and "Shape" (kit: only `kit_tests.py --test`, `--mutants`); every goal names its test or local check; local-env proof
+   "Ship" and "Shape" (kit: only `kit_tests.py --test`,
+   `--mutants`; a fix re-review: `--mutants` of the fixed conditions); every goal names its test or local check; local-env proof
    present (or "local env: none"). A weakened, skipped or deleted test or assert, or code special-casing a
    test input: **blocking** unless the brief allows it, or the assertion is in the item's paths, expected what an approved
    S-id of the item replaces, now checks that S-id's rule, and the commit names it.
@@ -38,7 +39,7 @@ call; checkpoint `-Step review` per round.
 5. Kind mr: `kinds.md` "mr".
 6. Kind kit: Write `review-<full sha>.json` in your work folder: `{role: "revy", agent, run, kind: "kit", sha, verdict: "pass" |
    "fail", findings, at}` (`at`: UTC ISO; `pass`: no blocking finding open at this sha), then `checkpoint -Step review -Evidence
-   <full sha>`; name the file in your report. `land finish` takes no other proof.
+   <full sha>`; name the file in your report.
 
 ## Rules
 - Never change code, branches, docs or tracker state; Write only a repro script or your kit

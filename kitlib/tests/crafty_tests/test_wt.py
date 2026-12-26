@@ -40,6 +40,22 @@ def wt(module_kit, r, *a, **kw):
 
 
 @pytest.mark.real
+def test_an_eol_lf_repo_checkout_writes_lf_and_no_config(tmp_path, monkeypatch):
+    pool = kitfn('crafty.lib.wt_pool', 'eol_git')
+    monkeypatch.setitem(pool.__globals__, 'host', type('H', (), {'repo_conf': staticmethod(lambda repo, key, default=None: 'lf' if key == 'eol' else default)}))
+    main, slot = tmp_path / 'app', tmp_path / 'slot'
+    main.mkdir()
+    git(main, 'init', '-q', '-b', 'main')
+    git(main, 'config', 'core.autocrlf', 'true')
+    (main / 'a.ts').write_bytes(b'one\ntwo\n')
+    git(main, 'add', 'a.ts')
+    git(main, 'commit', '-q', '-m', 'a')
+    conf = (main / '.git' / 'config').read_bytes()
+    git(main, *pool(str(main)), 'worktree', 'add', '-q', '--detach', str(slot), 'main')
+    assert (slot / 'a.ts').read_bytes() == b'one\ntwo\n' and (main / '.git' / 'config').read_bytes() == conf
+
+
+@pytest.mark.real
 def test_wt_commit_subfolder(module_kit, outer):
     p = wt(module_kit, outer, 'commit', '-Dir', outer / 'outer' / 'inner', '-Message', 'm')
     assert p.returncode != 0 and 'not the top of a git worktree' in re.sub(r'\s+', ' ', p.out)

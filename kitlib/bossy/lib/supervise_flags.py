@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-824 supervise"""
+Sections: L22-833 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -440,6 +440,15 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         if not isinstance(ls, dict) or not ls.get('slot'):
             continue
         if ls.get('parked'):
+            from crafty.lib.wt_pool import wt_dirty
+            pp = str(ls.get('path') or '')
+            if pp and osp.isdir(pp) and not wt_dirty(pp):   # nothing left to keep (generated output is in commit.ignore): released
+                if auto_fix:
+                    said = util.kit_cmd('dev', ['wt', 'release', '-Dir', pp]).out.strip().splitlines()
+                    out.append(flag('INFO', f"auto-fixed: parked slot {ls['slot']} has no uncommitted file: wt release: {said[-1] if said else ''}", 'Nothing to do.'))
+                else:
+                    out.append(flag('ACT', f"slot {ls['slot']} parked with no uncommitted file", f'crafty.py wt release -Dir {pp}'))
+                continue
             pa = _dt(ls.get('parkedAt') or ls.get('since'))
             if pa and (now - pa).total_seconds() / 3600 >= _p('pool.parkedWatchHours'):
                 out.append(flag('WATCH', f"slot {ls['slot']} parked {int((now - pa).total_seconds() / 3600)} h: {ls.get('parkedWhy')}",

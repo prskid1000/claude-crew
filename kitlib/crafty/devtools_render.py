@@ -240,7 +240,7 @@ def cases_drop(tid, ids):
 
 def fmt_line(f, s):
     """A title / subject format ({type} {scope} {change} {task} {tag} {code} {repo}): empty () and a dangling ' -' dropped."""
-    vals = {'tag': TAG, **{k: str(v) for k, v in s.items() if v and not isinstance(v, (list, dict))}}
+    vals = {'tag': TAG if is_task_id(s.get('task')) or not s.get('task') else '', **{k: str(v) for k, v in s.items() if v and not isinstance(v, (list, dict))}}
     if TAG and '{tag}{task}' in f and vals.get('task', '').upper().startswith(TAG.upper()):
         vals['task'] = vals['task'][len(TAG):]
     keep = []   # a filled placeholder -> a sentinel while the empty ones' () and ' -' are dropped
@@ -274,7 +274,7 @@ naming_on = lambda: bool((n := naming()) and n.naming_cfg()['areas'])
 
 def task_key(tid):
     """Kit key (naming on): spec, kit table (dec-60), old name prefix; '' if none."""
-    if not tid or not naming_on():
+    if not tid or not naming_on() or not is_task_id(tid):
         return ''
     if tid not in _KEYS:
         _KEYS[f'name:{tid}'] = nm = str((t := task(tid)).get('name') or '')
@@ -284,7 +284,7 @@ def task_key(tid):
 
 def _line_vals(s, k):
     """A one-line format's values (fmt_line placeholders), the branch tag."""
-    return {'tag': TAG, **{x: str(v) for x, v in {**s, 'key': k}.items() if v and x in ('type', 'scope', 'change', 'task', 'key', 'code', 'repo') and not isinstance(v, (list, dict))}}
+    return {'tag': TAG if is_task_id(s.get('task')) or not s.get('task') else '', **{x: str(v) for x, v in {**s, 'key': k}.items() if v and x in ('type', 'scope', 'change', 'task', 'key', 'code', 'repo') and not isinstance(v, (list, dict))}}
 
 
 def render_title(s):
@@ -336,7 +336,7 @@ def check_ok(result):
 def mr_body_data(s):
     """formats/mr-body.json data from an MR spec; the Local env row from the loop checkpoint when the spec has none."""
     t = s.get('task') or ''
-    url = s.get('taskUrl') or (t and ((_tracker('url', t) or '').strip().splitlines() or [''])[-1])
+    url = s.get('taskUrl') or (t and is_task_id(t) and ((_tracker('url', t) or '').strip().splitlines() or [''])[-1])
     ev = '' if s.get('localEnv') or not t else local_pass(t)[1]
     loop = s.get('localEnv') or (f'{s.get("env") or "local"}: {ev}' if ev else 'none')
     checks = s.get('checksRun') or []

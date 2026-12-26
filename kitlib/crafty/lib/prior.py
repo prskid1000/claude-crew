@@ -36,7 +36,7 @@ def prior(task='', *, repo='', query='', symbol='', json_: bool = False):
         hits.append({'kind': kind, 'repo': r, 'ref': ref, 'title': str(title or ''), 'tagged': bool(tagged),
                      'proj': host.host_project(r, raw=True).split('/')[-1] if r else None, 'branches': [b for b in (br or []) if b], 'weak': weak})
     id_rx = re.compile(re.escape(tag) + r'(?![A-Za-z0-9])', re.I)   # CU-12 is no hit for CU-123
-    tt = tracker.get_task(task) or {}
+    tt = (tracker.get_task(task) if tracker.is_task_id(task) else None) or {}   # an item id with no task: no lookup
     words = query or tt.get('name') or ''
     for d in tracker.similar_tasks(words, tt.get('list') or '', tt.get('parent') or '', (), (task,)) or []:
         wk = tracker.prior_weight(d, tt.get('assignees'))

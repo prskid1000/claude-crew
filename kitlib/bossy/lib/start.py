@@ -401,7 +401,7 @@ def _run_lines(s, wf_dirs, go, only=()):
             brief.append(f"| {i['item']} | {i['state']} | {', '.join(i['done'])} | {miss} | {mx} | {i['tracker']} | {i['doc'] or ''} | {'yes' if i['deployed'] else 'no'} |")
         brief.append('')
         resume[ag.get('id')] = {'state': st['state'], 'skip': st['skip'], 'loop': st['loop'], 'doc': next((i['doc'] for i in st['items'] if i['doc']), ''),
-                                'mrs': [{'url': m['url'], 'repo': m['repo'], 'merged': m['state'] == 'merged'} for m in st['mrs']],
+                                'mrs': [{'url': m['url'], 'repo': m['repo'], 'merged': m['state'] == 'merged', 'branch': m['branch']} for m in st['mrs']],
                                 'worktrees': [w['dir'] for w in mine], 'uncommitted': [f"{w['dir']} ({w['dirty']} file(s))" for w in mine if w['dirty']]}
         if ours and not ck.get('done'):
             dn = '; '.join(f"{x.get('step')} {x.get('evidence') or ''}".strip() for x in ck.get('steps') or [])

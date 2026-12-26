@@ -344,6 +344,27 @@ def test_scope_answer_links_the_existing_word(scope_rec, capsys, answer, linked)
     assert (f'SCOPE WORD {did} ' in out, rec.get('scopeId') == did) == (linked, linked)
 
 
+def test_a_no_on_a_scope_record_is_a_hold(kit_env, capsys):
+    decide.decide('record', gate='scope', item='f/T-7-x', question='Allow X.java?', answer='No', source='chat', no_publish=True)
+    did = capsys.readouterr().out.split('RECORDED ')[1].split()[0]
+    assert decide.decide('check', id_=did, gate='scope') == 1 and 'a hold' in capsys.readouterr().out
+    assert decide.decide('check', gate='scope', item='f/T-7-x') == 1
+
+
+@pytest.mark.parametrize('question,answer,word', [('May f/T-7-x edit a/b.ts, c.ts?', 'Yes', True), ('May f/T-7-x edit a/b.ts, c.ts?', 'yes, but only b', False),
+                                                  ('Files outside the area: allow them?', 'yes', False)])
+def test_a_scope_answer_words_only_the_files_its_question_names(kit_env, capsys, question, answer, word):
+    """Owner 2026-12-26: `decide answer` gives a scope word only to the one question form, and only for the files it names."""
+    from _kit import jsonio, paths
+    import os.path as osp
+    ask = {'id': 'dec-ask-2', 'kind': 'decision', 'status': 'pending', 'gate': 'scope', 'item': 'f/T-7-x', 'agent': 'nobody', 'run': 'r', 'question': question, 'options': []}
+    jsonio.write_state(osp.join(paths.kit_path('decisions'), 'dec-ask-2.json'), ask, 2)
+    decide.decide('answer', id_='dec-ask-2', answer=answer, no_publish=True)
+    assert ('no scope word' not in capsys.readouterr().out) == word
+    chk = lambda f: decide.decide('check', gate='scope', item='f/T-7-x', branch='f/T-7-x', files=f)
+    assert [chk('a/b.ts'), chk('a/b.ts,c.ts'), chk('a/b.ts,d.ts')] == ([0, 0, 1] if word else [1, 1, 1])
+
+
 def test_ask_list_leaves_out_merge_asks_of_done_mrs(kit_env, capsys, monkeypatch):
     """decide list -Ask: a merge / hold ask whose MRs are all merged or closed is left out; an open MR or a deploy ask stays."""
     from _kit import jsonio, paths

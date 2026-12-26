@@ -127,11 +127,11 @@ def no_checks(d):
     return str(c.get('name') or '?') if str(c.get('checks') or '') == 'none' else ''
 
 
-def path_builds(ck):
-    """repos[].builds [{glob, run}]: the runs whose glob (a repo path) matches a changed file; check -Step build adds them (a second
-    app the stack build skips, with its own size budget: a CI job failed after a green local build)."""
+def path_builds(ck, step='build'):
+    """repos[].builds [{glob, run, step}]: the runs of <step> (default build) whose glob (a repo path) matches a changed file; check -Step <step> adds them
+    (a second app the stack command skips: a CI job failed after a green local run)."""
     r = ck['repo']()
-    rows = [x for x in (r.get('conf') or {}).get('builds') or [] if isinstance(x, dict) and x.get('run')]
+    rows = [x for x in (r.get('conf') or {}).get('builds') or [] if isinstance(x, dict) and x.get('run') and (x.get('step') or 'build') == step]
     rels = [osp.relpath(f, r['top']).replace('\\', '/') for f in ck['changed']()] if rows else []
     return [str(x['run']) for x in rows if any(fnmatch.fnmatch(f, str(x.get('glob') or '*')) for f in rels)]
 
@@ -631,9 +631,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 print(f"[check] {st['stack']} has no '{s}' step")
                 return 2
             continue
-        more = path_builds(ck) if s == 'build' else []
+        more = path_builds(ck, s) if s in ('build', 'test') else []
         if more:
-            print(f"[check] build: + {', '.join(more)} (repos[].builds)")
+            print(f"[check] {s}: + {', '.join(more)} (repos[].builds)")
         if s == 'test' and 'spec.py' in cmd and not show and real_angular:
             cmd += ' --real-angular'
         if touched and s == 'test':   # CI may skip tests
