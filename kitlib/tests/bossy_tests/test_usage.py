@@ -64,6 +64,7 @@ def test_context_categories_of_commands_and_paths(kit_env):
     for c in ('python kitbag.py lint 2>&1 | tail -1; python bossy.py resume -All', 'python kitbag.py lint > lint.txt 2>&1; tail -5 lint.txt', 'mvn test &>out.log',
               'for f in a.py; do python -m py_compile $f || echo BAD; done; git add -A', 'git diff -- a.py kitlib/tests/kit_tests.py'):   # a path after another .py runs nothing
         assert not uc.pastes_log(c), c
+    assert not uc.pastes_log('python patches.py > fixes.patch; wc -l fixes.patch; cat fixes.patch')   # a filed output that is no build's
     for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
         assert uc.pastes_log(c), c
     cat = lambda c: uc.context_cmd_cat(c)[0]

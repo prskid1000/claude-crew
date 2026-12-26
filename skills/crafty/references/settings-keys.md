@@ -1284,7 +1284,7 @@ repos searched for a task's MRs; lists for deploy intest and tracker list withou
 | `usage.context.added.mo` | 150000 | number tokens | Role's usual visible output per session (flag past sliceFactor x); higher = fewer flags (tokens) |
 | `usage.context.added.ot` | 80000 | number tokens | Role's usual other tool and web output per session (flag past sliceFactor x); higher = fewer flags (tokens) |
 | `usage.context.added.ti` | 20000 | number tokens | Role's usual task input per session (flag past sliceFactor x); higher = fewer flags (tokens) |
-| `usage.context.bigResultTokens` | 8000 | number tokens | One tool result size counted oversized: bigger file reads refused, agents flagged; higher = bigger reads |
+| `usage.context.bigResultTokens` | 8000 | number tokens | One tool result size counted oversized: bigger file reads refused, web pages and row results cut, agents flagged; higher = bigger reads |
 | `usage.context.compactDrop` | 0.6 | number ratio | Context drop counted as compaction: call under this share of last size; higher = smaller drops count (ratio 0-1) |
 | `usage.context.compactMinTokens` | 20000 | number tokens | Least context size before drop can count as compaction; higher = small sessions never count |
 | `usage.context.imageTokens` | 1600 | number tokens | Tokens counted per transcript image when context use is measured; higher = images weigh more |

@@ -4,10 +4,11 @@ one CONTEXT-CHECK line to the agent's context; the agent decides continue or a f
 -Decision). Matches `_kit.usage` context check format. Also drives the event queue: a joined agent's unread board msgs
 (inbox_lines) and, while a stop covers it, the KIT STOP line (stop_line), notes saved since the agent started (notes.inject_live)
 and notes whose task word came up (notes.inject_cue). A content Grep comes back grouped (grep_out): each path once, no line dropped.
+A WebFetch page or MCP row result over usage.context.bigResultTokens comes back cut, the whole saved under <logs>/spill (spill_out).
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L23-70 context · L73-253 events · L256-310 search · L313-440 main
+Sections: L24-71 context · L74-254 events · L257-311 search · L314-376 spill · L379-506 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -310,6 +311,71 @@ def grep_out(j):
     return dict(r, content=new) if len(new) < len(text) else None
 
 
+# ---- spill: a web page or a row result over the big-result line, saved whole, the agent gets a part and the path
+SPILL_MIN = 16000   # chars below this never load the settings
+ROW_CUTS = (2000, 500, 200)   # a row result's long text cells, cut to the first of these that fits
+
+
+def _keep(text, ext):
+    """The whole result in <logs>/spill/, files over 2 days old dropped with each new one; its path."""
+    import hashlib
+    sys.path[1:1] = [osp.dirname(HERE)]
+    from _kit import paths
+    f = osp.join(paths.runtime_dir(KIT), paths.MAP['runtime']['logs'], 'spill', f"{hashlib.sha1(text.encode('utf-8', 'replace')).hexdigest()[:12]}.{ext}")
+    os.makedirs(osp.dirname(f), exist_ok=True)
+    for e in os.scandir(osp.dirname(f)):
+        if time.time() - e.stat().st_mtime > 172800:   # param-ok: two days
+            os.unlink(e.path)
+    with open(f, 'w', encoding='utf-8', errors='replace', newline='\n') as h:
+        h.write(text)
+    return f.replace('\\', '/')
+
+
+def _cut_rows(text, cap):
+    """A {columns, rows} answer with its long text cells cut: every row stays. None: not that shape, or no cell to cut."""
+    try:
+        d = json.loads(text)
+        rows = d['rows'] if isinstance(d.get('columns'), list) else None
+    except (ValueError, KeyError, TypeError, AttributeError):
+        return None
+    if not isinstance(rows, list):
+        return None
+    new = None
+    for n in ROW_CUTS:
+        cell = lambda v: f'{v[:n]}...[+{len(v) - n} chars]' if isinstance(v, str) and len(v) > n else v
+        cut = [{k: cell(v) for k, v in r.items()} if isinstance(r, dict) else [cell(v) for v in r] if isinstance(r, list) else r for r in rows]
+        if cut == rows:
+            continue
+        f = new['cut'] if new else f'cells cut, all {len(rows)} rows kept; whole result: {_keep(text, "json")}'
+        new = dict(d, rows=cut, cut=f)
+        if len(json.dumps(new, ensure_ascii=False)) <= cap:
+            break
+    return json.dumps(new, ensure_ascii=False, separators=(',', ':')) if new else None
+
+
+def spill_out(j):
+    """The replacement tool_response of a WebFetch page or an MCP row result over usage.context.bigResultTokens (usage -Context 12-26:
+    17 pages and 3 query results of 11-12k tokens), or None."""
+    tn, r = str(j.get('tool_name') or ''), j.get('tool_response')
+    block = r[0] if isinstance(r, list) and len(r) == 1 and isinstance(r[0], dict) else None
+    web = tn == 'WebFetch' and isinstance(r, dict)
+    text = r.get('result') if web else (r if isinstance(r, str) else block.get('text') if block else None) if tn.startswith('mcp__') else None
+    if not isinstance(text, str) or len(text) < SPILL_MIN:
+        return None
+    sys.path[1:1] = [osp.join(osp.dirname(HERE), 'crafty'), osp.dirname(HERE)]
+    from kit_config import kit_param
+    cap = int(kit_param(KIT, 'usage.context.bigResultTokens') or 0) * 4
+    if cap <= 0 or len(text) <= cap:
+        return None
+    if not web:
+        new = _cut_rows(text, cap)
+        return None if new is None else new if isinstance(r, str) else [dict(block, text=new)]
+    keep, heads = cap // 4, [f'{i}: {ln[:100]}' for i, ln in enumerate(text.split('\n'), 1) if ln.startswith('#')]
+    new = (f'{text[:keep]}\n\n[kit: page cut at {keep} of {len(text)} chars; whole page: {_keep(text, "md")} (Grep a word in it, or Read a range).'
+           + (' Its headings (line: text):\n' + '\n'.join(heads[:80]) if heads else '') + ']')
+    return dict(r, result=new)
+
+
 # ---- main: the grouped Grep, inbox lines, the KIT STOP line, then the context check
 def _cfg_at(o, path):
     for k in path.split('.'):
@@ -421,7 +487,7 @@ def main():
     except Exception:
         pass
     try:
-        new = grep_out(j)
+        new = grep_out(j) or spill_out(j)
         if new:
             ans['updatedToolOutput'] = new
     except Exception:

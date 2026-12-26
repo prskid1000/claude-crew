@@ -54,6 +54,35 @@ def test_msg_to_a_left_agent_reaches_its_successor(kit_env, monkeypatch, capsys)
         assert board.board('msg', to=to, text='x', agent='c') == 0 and f'sent to {got}' in capsys.readouterr().out
 
 
+def test_a_question_with_no_to_reaches_the_coordinator(kit_env, capsys):
+    from bossy.lib import board
+    assert board.board('msg', kind='blocked', text='x', agent='devy-a') == 0 and 'goes to the coordinator' in capsys.readouterr().out
+    for over in ({'kind': 'note', 'agent': 'devy-a'}, {'kind': 'blocked', 'agent': 'coordinator'}):
+        with pytest.raises(Exception, match='missing -To'):
+            board.board('msg', text='x', **over)
+
+
+def test_a_result_over_the_line_is_saved_whole_and_cut(tmp_path, monkeypatch):   # ctx_hook.spill_out: a web page, a row result
+    import json
+    from bossy import ctx_hook
+    monkeypatch.setattr(ctx_hook, 'KIT', str(tmp_path))
+    kept = {}
+    monkeypatch.setattr(ctx_hook, '_keep', lambda text, ext: kept.setdefault(ext, text) and f'D:/x/{ext}')
+    import kit_config
+    monkeypatch.setattr(kit_config, 'kit_param', lambda kit, key: 5000)   # 20,000 chars
+    page = '# Top\n' + 'word ' * 8000 + '\n## Deep part\nend'
+    web = ctx_hook.spill_out({'tool_name': 'WebFetch', 'tool_response': {'result': page, 'code': 200}})
+    assert web['code'] == 200 and len(web['result']) < 6000 and kept['md'] == page and '3: ## Deep part' in web['result'] and 'D:/x/md' in web['result']
+    rows = json.dumps({'columns': ['id', 'body'], 'row_count': 20, 'rows': [[i, 'y' * 3000] for i in range(20)]})
+    sql = ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': [{'type': 'text', 'text': rows}]})
+    d = json.loads(sql[0]['text'])
+    assert len(d['rows']) == 20 and d['rows'][7][0] == 7 and d['rows'][7][1].endswith('[+2500 chars]') and 'D:/x/json' in d['cut'] and kept['json'] == rows
+    short = json.dumps({'columns': ['n'], 'rows': [[i] for i in range(9000)]})   # no long cell: no row is ever dropped
+    for j in ({'tool_name': 'mcp__db__run_sql', 'tool_response': short}, {'tool_name': 'Bash', 'tool_response': {'stdout': 'y' * 50000}},
+              {'tool_name': 'WebFetch', 'tool_response': {'result': 'short'}}):
+        assert ctx_hook.spill_out(j) is None
+
+
 def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsys):   # wake rows (board msg, wait verb end) -> bossy.py wake wait lines
     import json, os, time
     from _kit import wake as wk

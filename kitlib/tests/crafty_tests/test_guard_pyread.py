@@ -232,6 +232,11 @@ def test_import_misses(tmp_path):
     (tmp_path / 'pk' / 'test_b.py').write_text('x = 1\n', encoding='utf-8')
     assert 'pytest' in gs.py_file_read("import sys; sys.path.insert(0,'.')\nfrom pk import test_b", d, '')['deny']
     assert gs.py_file_read("import sys; sys.path.insert(0,'.')\nfrom bossy import bossy", d, '') is None   # a namespace package: loads
+    (tmp_path / 't').mkdir()
+    (tmp_path / 't' / 'helper_x.py').write_text('x = 1\n', encoding='utf-8')
+    moved = "import os, sys; sys.path[:0]=['t']; os.chdir('t')\nimport helper_x"   # a relative entry is looked up from the folder moved to
+    assert 'helper_x' in gs.py_file_read(moved, d, '')['note']
+    assert gs.py_file_read("import os, sys; sys.path[:0]=['.']; os.chdir('t')\nimport helper_x", d, '') is None
     miss = gs.py_file_read('import json, no_such_mod_x1\nprint(1)', d, '')
     assert miss and 'no_such_mod_x1' in miss['note']   # a third-party module: the command's python may differ: a note
     assert gs.py_file_read('import no_such_mod_x1', d, 'uv run python -c "import no_such_mod_x1"') is None
@@ -486,6 +491,9 @@ def test_script_guard_catches_relative_missing_dir_and_missing_py_file(tmp_path,
     monkeypatch.setattr(gs.paths, 'kit_path', lambda *a: str(tmp_path / 'board'))
     (tmp_path / 'board').mkdir()
     sent = 'python bossy.py board msg -To b -Text "a <b>"'
+    quoted = 'python -X utf8 -c "print(r\'a' + chr(92) * 2 + '\'+x)"'   # Bash makes it r'a\'+x): an open quote
+    assert 'py-shell-source' in (run(quoted) or '') and 'py-shell-source' not in (run(quoted.replace(chr(92), '/')) or '')
+    assert 'glab-jq' in run('glab api projects/1/jobs --jq .[]') and run('glab api projects/1/jobs') is None
     by = lambda who, c=sent: gs.check_script_faults({'raw': c, 'rw': c, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path), 'agent_id': who, 'transcript_path': str(tmp_path / 's.jsonl')}})
     mine = str(tmp_path / 's' / 'subagents' / 'agent-x1.jsonl')
     for status, tr, want in (('left', mine, None), ('working', '', None), ('working', 5, None), ('working', mine, sent + ' -Agent k-1')):   # '': maybe another agent's quoted line
