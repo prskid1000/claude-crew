@@ -55,6 +55,41 @@ def test_patch_guards_text_and_evidence(tmp_path):
         with pytest.raises(RuntimeError, match='note fit did not finish.*MemoryError'):
             results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
     assert (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was
+    with pytest.MonkeyPatch.context() as mp:   # exit 2 is silent only for an unlisted kind, not for an unread templates.md or script
+        from _kit import os_, proc
+        said = []
+        mp.setattr(os_, 'run_exe', lambda *a, **k: proc.ExeResult(2, '', said[-1]))
+        for why, silent in (("kitbag prose: --kind 'x' unknown; use --kind <commit|mr> <file | ->", True),
+                            ("kitbag prose: --kind 'commit' unknown; use --kind <> <file | ->", False), ("python: can't open file 'kitbag.py'", False)):
+            said.append(why)
+            assert (os_.prose_check('commit', 'some text') == []) is silent, why
+    with pytest.MonkeyPatch.context() as mp:   # -Check: a report that cannot render, or the second verdict's child dying, is no "ok"
+        from pokey.lib import finalize
+
+        def seq(*rs):
+            it = iter(rs)
+
+            def f(*a, **k):
+                if isinstance(r := next(it), Exception):
+                    raise r
+                return r
+            return f
+        mp.setattr(finalize, 'prose_now', seq(ValueError('bad row')))
+        with pytest.raises(RuntimeError, match=r'-Check: not checked \(ValueError: bad row'):
+            results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
+        mp.setattr(finalize, 'prose_now', seq((['Notes: 9 bullets (max 5)'], []), finalize.Unfinished('second died')))
+        with pytest.raises(RuntimeError, match='second died; nothing written'):
+            results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
+    with pytest.MonkeyPatch.context() as mp:   # a task spec over the word cap runs a second child: its death is named, not dropped
+        from crafty.lib import tracker_verb
+        got = iter([['(all): 900 words (max 300)'], ['prose check did not finish: x']])
+        mp.setattr(tracker_verb, '_prose', lambda t: next(got))
+        mp.setattr(tracker_verb, 'spec_gaps', lambda sp: [])
+        mp.setattr(tracker_verb, 'task_render', lambda sp, t: {'name': 'n', 'description': 'd', 'decisions': []})
+        mp.setattr(tracker_verb, 'task_text', lambda sp: 't')
+        mp.setattr(tracker_verb.ti, 'set_spec_key', lambda sp, t: None)
+        with pytest.raises(RuntimeError, match='did not finish: x: nothing was judged'):
+            tracker_verb.publish_task_spec({'name': 'n'}, dry_run=True)
     with pytest.MonkeyPatch.context() as mp:   # the fit step fails: the patch says so, not "patched"
         from pokey.lib import finalize
         real, calls = finalize.py_run, []   # the dry-run verdict (first --fit call) stays real; the write-time fit fails

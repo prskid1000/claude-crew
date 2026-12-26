@@ -244,7 +244,7 @@ def prose(kind, text, tool=None):
             found = prose_check(kind, text, kinds[kind], banned) if kind in kinds else []
         except Exception as e:
             print(f'[prose] {kind} UNCHECKED ({e}): run python -X utf8 {os.path.join(KIT_DIR, "kitlib", "bossy", "kitbag.py")} prose --kind {kind} <file>', file=sys.stderr)
-            return []
+            return [f'prose check did not finish: {e}']
     for f in found:
         print(f'[prose] {kind}: {f} (templates.md "Writing standards": rewrite, nothing was cut)', file=sys.stderr)
     return found

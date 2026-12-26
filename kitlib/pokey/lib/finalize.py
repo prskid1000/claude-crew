@@ -770,7 +770,7 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     h_doc_file = osp.join(paths.kit_path('published'), re.sub(r'[^\w.-]+', '_', pub_key) + '_testing-doc.json')
     if results == 'results.json':
         use_retry_results(d)
-    if fix_names:   # notes over the result-note cap keep their first words, the full text becomes an evidence file (kitbag_prose.py notes_fit)
+    if fix_names and isinstance(read_json(osp.join(d, results)), dict):   # notes over the result-note cap keep their first words, the full text becomes an evidence file (kitbag_prose.py notes_fit)
         say(*(f'  {ln}' for ln in fit_notes(osp.join(d, results), f'{d}/evidence', code)))
     res = read_json(osp.join(d, results))
     if not isinstance(res, dict):

@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
-Sections: L22-101 spec · L104-237 publish · L240-287 scope · L290-721 the verb
+Sections: L22-101 spec · L104-246 publish · L249-296 scope · L299-733 the verb
 """
 import collections, copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -107,6 +107,12 @@ def _prose(text):
     return [_s(f) for f in prose_check('task-description', text=text) or []]
 
 
+def _unrun(found):
+    """The refusal of a text no check judged, or '': a rewrite or -ProseOk is no answer to that."""
+    from _kit.os_ import PROSE_UNRUN
+    return next((f'{_s(f)}: nothing was judged, run it again' for f in found if _s(f).startswith(PROSE_UNRUN)), '')
+
+
 def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=False):
     """Publish-KitTaskSpec: create (no task) or update by key (merged into the stored spec); refused on gaps or prose findings;
     replace_items: items not in this spec leave the spec and the Items checklist, a done one stays unless force."""
@@ -152,7 +158,10 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
     if any(re.match(wrx, f) for f in pf):   # the word cap counts the rest: Items come from the brief, doc links from finish
         pq = copy.deepcopy(sp)
         pq.update(items=[], subtasks=[], docs={})
-        pf = [f for f in pf if not re.match(wrx, f)] + [f for f in _prose(f"{r['name']}\n\n{task_text(pq)}{dt}") if re.match(wrx, f)]
+        again = _prose(f"{r['name']}\n\n{task_text(pq)}{dt}")
+        pf = [f for f in pf if not re.match(wrx, f)] + [f for f in again if re.match(wrx, f) or _unrun([f])]
+    if why := _unrun(pf):
+        raise RuntimeError(f'tracker spec refused: {why}')
     if pf:
         raise RuntimeError(f"tracker spec refused: {len(pf)} prose finding(s): {'; '.join(pf)}")
     ti.assert_code('task-description', f"{r['name']}\n\n{r['description']}", ref=task, target='tracker')
@@ -503,6 +512,9 @@ def _tracker(argv):
         if not g('ProseOk'):
             from _kit.os_ import prose_check
             pf = [f for f in prose_check(k, text=ct) or [] if not g('CodeOk') or not _s(f).startswith('code ')]
+            if why := _unrun(pf):
+                print(f'tracker comment refused: {why}')
+                return 1
             if pf:
                 print(f'tracker comment refused: {len(pf)} prose finding(s) above ({k}): rewrite it (same facts), or -ProseOk \'<why>\' for a format the brief '
                       f'fixes (code: attach it, crafty.py tracker attach {tid} <file>, and link)')

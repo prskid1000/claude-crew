@@ -628,7 +628,7 @@ def prose_check(kind, text='', path='', warn_skip=False, target='', code_only=Fa
                 pass
     if not res:
         why = f"kitbag.py prose gave no JSON (exit {r.code}: {(r.err.splitlines() or ['no output'])[-1][-300:]})"
-        if r.code == 2:   # its usage answer (an unlisted kind): nothing to judge
+        if r.code == 2 and re.search(r'--kind .* unknown.*; use --kind <[^>]', r.err):   # an unlisted kind; an empty kind list = templates.md unread
             return skip(why)
         print(f'WARNING: [prose] {kind}: {PROSE_UNRUN}: {why}', file=sys.stderr)
         return [f'{PROSE_UNRUN}: {why}']
