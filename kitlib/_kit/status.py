@@ -330,9 +330,9 @@ def tail_cached(kind, f):
     st = os.stat(full)
     sig = f'{st.st_size}|{int(st.st_mtime * 10 ** 7) + 621355968000000000}'
     c = _TAILS['cache'].get(full)
-    if c and str(c.get('sig')) == sig:
+    if c and str(c.get('sig')) == sig and 'killed' in c:   # a copy from before the key: read again
         s = {'file': full, 'at': datetime.datetime.fromtimestamp(st.st_mtime), 'tool': str(c.get('tool') or ''), 'what': str(c.get('what') or ''),
-             'say': str(c.get('say') or ''), 'ended': bool(c.get('ended')), 'killed': False, 'version': str(c.get('version') or ''), 'outs': list(c.get('outs') or [])}
+             'say': str(c.get('say') or ''), 'ended': bool(c.get('ended')), 'killed': bool(c['killed']), 'waits': bool(c.get('waits')), 'version': str(c.get('version') or ''), 'outs': list(c.get('outs') or [])}
         for o in s['outs']:
             if osp.exists(o) and datetime.datetime.fromtimestamp(osp.getmtime(o)) > s['at']:
                 s['at'] = datetime.datetime.fromtimestamp(osp.getmtime(o))
@@ -340,7 +340,7 @@ def tail_cached(kind, f):
     s = adapters.invoke('transcript', 'claude', 'last', {'file': f})
     if not s:
         return None
-    _TAILS['cache'][full] = {'sig': sig, 'tool': s.get('tool'), 'what': s.get('what'), 'say': s.get('say'), 'ended': bool(s.get('ended')),
+    _TAILS['cache'][full] = {'sig': sig, 'tool': s.get('tool'), 'what': s.get('what'), 'say': s.get('say'), 'ended': bool(s.get('ended')), 'killed': bool(s.get('killed')), 'waits': bool(s.get('waits')),
                              'version': s.get('version'), 'outs': list(s.get('outs') or []), 'seen': paths.kit_stamp()}
     _TAILS['dirty'] = True
     return s

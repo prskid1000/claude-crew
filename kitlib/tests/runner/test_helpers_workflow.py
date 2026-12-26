@@ -527,6 +527,15 @@ def flow2(replies, **c):
 
 
 @pytest.mark.real
+def test_buildy_flow_3_hands_the_impact_map_on_and_no_builder_verdict():   # a run recorded with flow 2 replays its old prompts
+    for flow in (2, 3):
+        out, labels = flow2({'review:a': [{'findings': [RED]}, {'findings': []}], 'fix:a': built(1)}, flow=flow)
+        fix, rev = step(out, 'fix:a')['prompt'], step(out, 'review:a')['prompt']
+        assert ('Before any edit: crafty step 2 (investigate, impact map).' in fix) == ('; local test: PASS on ' in rev) == (flow == 2), (flow, labels)
+        assert ('read "## Impact map (before code)" of the goals doc' in fix) == ('judge the local test by its evidence links' in rev) == (flow == 3), (flow, labels)
+
+
+@pytest.mark.real
 def test_buildy_flow_2_one_wait_and_one_devy_for_the_answers_there_are():
     soft = {'mr': RED['mr'], 'file': 'a.js', 'severity': 'should-fix', 'problem': 'p', 'fix': 'f'}
     ans = lambda *i: {'ok': True, 'output': '\n'.join(['T1700000000', *[f'ANSWERED {x}: A' for x in i], 'PENDING dec-9 (no answer)'])}

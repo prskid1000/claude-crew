@@ -75,7 +75,7 @@
     "transcript": {
       "config": "board tool",
       "file": "kitlib/_kit/status.py",
-      "verbs": "root last",
+      "verbs": "root last first",
       "caps": "agentMeta",
       "names": "claude none",
       "gaps": {

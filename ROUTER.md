@@ -67,6 +67,9 @@ Before a spawn:
 - **Corrections:** the owner corrects one output: fix every sibling (adapters, templates, docs), list them.
 - **Standing rules:** `decide ask` answers a matching ask or prints GUIDANCE; before a chat ask: `bossy.py decide rules`.
 - **Chat to owner:** dense text, no Mermaid, SVG or box art.
+- **Handover** (a spawn, a message, `agents[].note`): facts under `Known:` (source, date, proved | guess) · `Not known:` ·
+  `Owner's words:` (id, what they cover) · `Verify yourself:`; the sender's own words or their path, no retelling. To `revy`
+  or `checky` the builder's view is never `Known`.
 - **Crew:** `_manifest` types only; routed steps need no approval (`holdMerge`: a person's yes); a running workflow gets
   new work via contracts, never a second launch.
 - **Deploy word** (`deploy.trigger`): a person says `deploy <env>`, `opsy` runs it; the coordinator never asks or proposes.

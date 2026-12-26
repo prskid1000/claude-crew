@@ -690,6 +690,49 @@ def test_the_agents_own_beat_or_leave_ends_the_recover_mark(kit_env, how):
     assert held() == (how in ('beat after a handoff', 'forced by name', 'two of the name')) and row['status'] == ('working' if how == 'beat' else 'left') and (how != 'beat' or 'leftBy' not in row), row
 
 
+def test_a_second_tester_of_the_same_checks(kit_env, tmp_path, monkeypatch, capsys):   # board._twins, send_to: 12-24 a stopped tester was woken and ran beside its replacement
+    import json, os
+    from _kit import wake as wk
+    from bossy.lib import board, wake
+    from envy.lib import config as envs
+    monkeypatch.setattr(envs, 'env_names', lambda: ['shop-a', 'shop-b'])
+    wake.wake(max_minutes=0)
+    say = lambda role, text, **k: json.dumps({'type': role, 'message': {'role': role, 'content': [{'type': 'text', 'text': text}], **k}})
+    stopped, waits = say('user', '[Request interrupted by user for tool use]'), say('assistant', 'WAITING: the build', stop_reason='end_turn')
+
+    def agent(n, prompt, *more, sub=''):
+        f = tmp_path / sub / f'agent-a{n:012d}.jsonl'
+        f.parent.mkdir(exist_ok=True)
+        f.write_text('\n'.join([json.dumps({'type': 'user', 'message': {'role': 'user', 'content': prompt}}), *more]) + '\n', encoding='utf-8')
+        return f
+
+    def join(f, run, **k):
+        monkeypatch.setenv('KIT_TRANSCRIPT', str(f))
+        capsys.readouterr()
+        return board.board('join', type_='checky', run=run, area=f'A{run}', **k), capsys.readouterr().out
+    text = 'Local test (tasks abc12345 and abc12346). Env: {}, never shop-b.'.format
+    old = agent(1, text('shop-a'), waits)
+    assert join(old, 'r1', items=['G1', 'G2'])[0] == 0
+    row = lambda: next(r for r in board.rows() if r['run'] == 'r1')
+    new = agent(2, 'Test task abc12346 on shop-a.')
+    rc, out = join(new, 'r2')
+    assert rc == 1 and out.startswith(f"REFUSED board join: {row()['agent']} (run r1") and 'abc12346 on shop-a' in out, out
+    assert join(new, 'r2', items=['g2'])[0] == 1
+    for f, run, k in ((new, 'r3', {'items': ['H1']}), (agent(3, text('shop-b')), 'r4', {}), (agent(4, 'Test task abc12399 on shop-a'), 'r5', {}),
+                      (agent(5, text('shop-a'), sub='workflows'), 'r6', {}), (agent(6, text('shop-a')), 'r1', {})):   # other checks, env, task; a workflow's; the same run
+        assert join(f, run, **k)[0] == 0, run
+        board._set(max(board.rows(), key=lambda r: os.path.getmtime(r['_file']))['_file'], status='left')
+    board._set(row()['_file'], status='working')
+    agent(1, text('shop-a'), stopped)
+    os.utime(old, (1.0, 1.0))
+    wk.post(row()['agent'], 'board-msg', None, 'from devy-9 [question]: x')
+    assert wake.wake(max_minutes=0, grace_sec=0) == 4 and board.send_to(row()['agent']).startswith('NOT NOW')   # no line that would start it again
+    rc, out = join(new, 'r7')
+    assert rc == 0 and 'was stopped on the same env and task' in out and row()['status'] == 'left', out
+    capsys.readouterr()
+    assert board.board('beat', session=row()['session']) == 1 and 'TAKEN OVER' in capsys.readouterr().out
+
+
 def test_join_area_overlap_watch(kit_env):
     from bossy.lib import board
     live = [{'agent': 'kitty-a', 'type': 'kitty', 'run': 'r1', 'area': 'kitlib/bossy/lib ROUTER.md'},

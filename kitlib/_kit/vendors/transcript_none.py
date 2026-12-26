@@ -3,4 +3,4 @@ when adapters.load('transcript', 'none') imports it.
 Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library)."""
 from .. import adapters
 
-adapters.register('transcript', 'none', {'caps': {'agentMeta': False}, 'root': lambda a, v: None, 'last': lambda a, v: None})
+adapters.register('transcript', 'none', {'caps': {'agentMeta': False}, 'root': lambda a, v: None, 'last': lambda a, v: None, 'first': lambda a, v: ''})
