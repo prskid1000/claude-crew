@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-485 context · L488-642 idle
+Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-485 context · L488-639 idle
 """
 import json, os, re, sys, time, zlib
 import os.path as osp
@@ -535,12 +535,9 @@ def agent_ttl_sec(agent_type):
     return 3300 if re.search(r'(?m)^\s*cacheTtl:\s*["\']?1h\b', head.split('\n---', 1)[0]) else 0
 
 
-WAKE_LOOP_RX = r'(?i)\bwake\s+wait\b(?=[^;|&\n]*\s-Loop\b)'   # the coordinator's one stream of wake rows: a line per event, no one-shot
-
-
 def warm_rule(tn, ti, sub):
     """Monitor on a one-shot wait (every session): denied. Subagents: the warm cap (the main session writes its cache with a 1 h life)."""
-    if tn == 'Monitor' and re.search(ONE_SHOT_RX, str(ti.get('command') or '') if sub else re.sub(WAKE_LOOP_RX, '', str(ti.get('command') or ''))) and not in_workflow(sub):   # G3: one notification = a background command
+    if tn == 'Monitor' and re.search(ONE_SHOT_RX, str(ti.get('command') or '')) and not in_workflow(sub):   # G3: one notification = a background command
         deny(f'kit guard: a Monitor on a one-shot wait polls a turn per event; {WAIT_HOW.format(cap="")}')
     if tn != 'Monitor' and 'sleep' not in str(ti.get('command') or '').lower():   # nothing below matches: no settings import (40 ms)
         return

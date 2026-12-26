@@ -1127,8 +1127,8 @@ the dashboard server's sweep: ramActPct, ramCleanupPct (85: RAM % to clean), min
 | `supervise.transcriptLeftMinutes` | 360 | number min | After agent's last beat, how long supervise looks for its transcript; higher = longer |
 | `supervise.transcriptRetryMinutes` | 10 | number min | Wait before supervise or board beat looks again for missing agent transcript; higher = fewer scans |
 | `supervise.waitFreshMinutes` | 3 | number min | Worktree-slot or phone wait file younger than this = live queued waiter; higher = dead waiters block longer |
-| `supervise.wakeMaxSec` | 120 | number s | Longest a batched event waits for its ring (wake wait -Loop; red and rollback ring at once); higher = fewer rings, later news |
-| `supervise.wakeQuietSec` | 45 | number s | Quiet time after the last event before wake wait -Loop rings the burst once; higher = fewer rings, later news |
+| `supervise.wakeMaxSec` | 120 | number s | Longest a batched event waits for its ring (the coordinator's wake wait; red and rollback ring at once); higher = fewer rings, later news |
+| `supervise.wakeQuietSec` | 45 | number s | Quiet time after the last event before the coordinator's wake wait rings the burst once; higher = fewer rings, later news |
 | `supervise.windowHours` | 24 | number h | How far back supervise reads builds, leases, QA notes, tracking and merged MRs; higher = more history |
 | `supervise.workflowDirSlackDays` | 7 | number d | Extra age workflow folder may show and still be scanned; higher = more folders read |
 | `supervise.workflowIdleMinutes` | 2 | number min | Workflow with no end mark and no running step this long counts finished; higher = waits longer |
