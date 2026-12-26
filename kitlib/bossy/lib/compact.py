@@ -1,15 +1,15 @@
 """compact: what an agent keeps through a compaction (plan kitty-context-1, owner dec-build-4, dec-steer). Text source: kitlib/bossy/compact.json.
 before (PreCompact hook): what the summary must hold: the common pieces; those of the role, run type, kind and active steps for every second run (steps.context.pieces).
 after (SessionStart hook, source compact): the task and every message of the run word for word from the original transcript, each with its sender, and the
-checkpoint's step and next step. The summary is not on disk yet at that moment (Claude Code writes it after this hook), so
+checkpoint's step and next step. The summary may not be on disk yet at that moment (the transcript is written on its own time), so
 dropped (ctx_hook.py, the first tool call after): the exact ids and paths used before and missing in the summary, at most ID_CHARS; one `compact` log row.
 Usage: python -X utf8 <kit>/kitlib/bossy/lib/compact.py before | after < hook input (settings.json); bossy.py compact find | check | sections
        compact find -Text "<word>" [-Max 8] | -At <n>: your own transcript, newest first, secrets masked; compact check [-Since 24h]: each compaction: did
        before and after run, sizes, ids missing, what the next CALLS calls did; compact sections [-Fix]: the generated Compact instructions.
 Exit codes: hooks 0 always (a fault goes to the kit fault log, never stops a compaction); find, check, sections: 0 ok · 1 none found, stale · 2 usage.
-Sections: L21-90 state and conditions · L93-211 transcript · L214-307 put back · L310-403 ids · L406-516 hooks · L519-566 record ·
-  L569-761 verb"""
-import glob, hashlib, json, os, re, sys, textwrap, time
+Sections: L21-91 state and conditions · L94-264 transcript · L267-363 put back · L366-494 ids · L497-653 hooks · L656-703 record ·
+  L706-900 verb"""
+import contextlib, glob, hashlib, json, mmap, os, re, sys, textwrap, time
 import os.path as osp
 from typing import Literal
 
@@ -22,7 +22,8 @@ from bossy import ctx_hook   # noqa: E402
 CAP = 9500   # param-ok: under the 10,000 characters Claude Code shows whole of one hook's context
 ID_CHARS = 6000   # param-ok: 1,500 tokens (owner dec-build-4)
 OLD_CHARS = 2400   # param-ok: the main session's older owner limits
-MAIN_TAIL = 20 << 20   # param-ok: the coordinator's transcript is 400 MB: its end, 70 ms
+MAIN_TAIL = 20 << 20   # param-ok: the coordinator's transcript is 400 MB: its end, 70 ms; also the bytes before a compaction searched for ids (8 MB lost some)
+KEPT = 200   # param-ok: the last lines before a boundary, where the messages Claude Code keeps whole stand
 CALLS = 60   # param-ok: the calls after a compaction that are compared with as many before
 STAGE = ('worktree', 'commit', 'goals', 'loop', 'mr', 'review', 'ci', 'doc', 'tracker', 'merge', 'done')
 
@@ -93,28 +94,70 @@ def rules(P, k, group, stage=''):
 # ---- transcript: its lines, the messages of a run, the calls of a stretch
 def _may_hold(b):
     """A raw transcript line that can hold a message or a boundary; a tool's result (most of a file's bytes) never: anyone can write a MESSAGE line there."""
-    if len(b) > 1200 and b'"type":"assistant"' in b[:400] + b[-800:] or b'"type":"tool_result"' in b:
+    if b'"type":"tool_result"' in b[:2000] or len(b) > 1200 and b'"type":"assistant"' in b[:400] + b[-800:] or b'"type":"tool_result"' in b:   # the head first: a result can be megabytes
         return False
     return b'"type":"user"' in b or b'"queued_command"' in b or b'"compact_boundary"' in b or b'MESSAGE for ' in b
 
 
-def read_lines(tf, tail=0, sent=False):
-    """[(byte offset, line)]; tail: only the last bytes; sent: only what messages() reads."""
+def _used(b):
+    """A raw line facts() reads: a call, a failed result (a long one is no refusal), a message."""
+    if b'"type":"tool_result"' in b[:2000]:
+        return len(b) < 50000 and b'"is_error":true' in b   # param-ok: a guard's refusal is short
+    return b'"tool_use"' in b or _may_hold(b)
+
+
+def _end(tf, tail=0):
+    """(byte offset, the bytes from there); tail: about that many, from a line's start."""
     with open(tf, 'rb') as h:
-        n = os.fstat(h.fileno()).st_size
-        cut = tail and n > tail
-        if cut:
-            h.seek(n - tail)
-        rows = h.read().split(b'\n')
-    if rows and not rows[-1]:
-        rows.pop()
-    first = next((i for i, b in enumerate(rows) if b'"type":"assistant"' in b), -1) if sent else -1   # the task stands before it
-    out, at = [], n - tail if cut else 0
-    for i, b in enumerate(rows):
-        if not (cut and i == 0) and (not sent or i == first or _may_hold(b)):
-            out.append((at, b.decode('utf-8', 'replace')))
+        at = max(0, os.fstat(h.fileno()).st_size - tail) if tail else 0
+        h.seek(at)
+        if at:
+            at += len(h.readline())
+        return at, h.read()
+
+
+def _rows(at, data, most=-1):
+    """[(byte offset, raw line)]"""
+    out = []
+    for b in data.split(b'\n', most)[:most if most > 0 else None]:
+        if b:
+            out.append((at, b))
         at += len(b) + 1
     return out
+
+
+def _text_of(rows):
+    return [(n, b.decode('utf-8', 'replace')) for n, b in rows]
+
+
+def read_lines(tf, tail=0, sent=False):
+    """[(byte offset, line)]; tail: only the last bytes; sent: only what messages() reads."""
+    rows = _rows(*_end(tf, tail))
+    if sent:
+        first = next((n for n, b in rows if b'"type":"assistant"' in b), -1)   # the task stands before it
+        rows = [(n, b) for n, b in rows if n == first or _may_hold(b)]
+    return _text_of(rows)
+
+
+def last_stretch(tf):
+    """The lines ids_of() needs, from the boundary before the newest one to the newest one's summary: messages, calls, failed results, the kept tail; [] no
+    boundary."""
+    if not osp.getsize(tf):
+        return []
+    with open(tf, 'rb') as h, mmap.mmap(h.fileno(), 0, access=mmap.ACCESS_READ) as data:   # searched from its end, only the stretch is copied
+        b, k, low = [], len(data), max(0, len(data) - MAIN_TAIL)
+        while len(b) < 2 and (k := data.rfind(b'"subtype":"compact_boundary"', low, k)) >= 0:
+            k = data.rfind(b'\n', 0, k) + 1
+            end = data.find(b'\n', k)
+            if _load(data[k:end if end >= 0 else len(data)].decode('utf-8', 'replace')).get('subtype') == 'compact_boundary':
+                b.append(k)
+                low = max(low, k - MAIN_TAIL)
+        if not b:
+            return []
+        first = b[1] if len(b) > 1 else data.find(b'\n', low) + 1 if low else 0
+        old, new = _rows(first, data[first:b[0]]), _rows(b[0], data[b[0]:b[0] + MAIN_TAIL], 80)
+    old = [x for i, x in enumerate(old, KEPT - len(old)) if i >= 0 or _used(x[1])]
+    return _text_of(old + new)
 
 
 def _load(s):
@@ -131,30 +174,33 @@ def body(c):
 
 
 FRAME = re.compile(r'<system-reminder>.*?</system-reminder>\s*|^The coordinator sent a message while you were working:\s*|\s*Address this before completing your current task\.\s*$', re.S)   # the harness's words round a message
-BOARD = re.compile(r'(?m)^MESSAGE for \S+ \(follow it[^)]*\): (\d\d:\d\d) from ([\w.-]+)((?: \[[\w-]+\])?: .*(?:\n(?!MESSAGE for |CONTEXT-CHECK|NOTES |KIT STOP).*)*)')
-LABEL = re.compile(r'(?m)^(?=\[\d\d-\d\d \d\d:\d\d )')   # a line of a message that looks like our own [time sender]
+BOARD = re.compile(r'(?m)^MESSAGE for \S+ \(follow it[^)]*\): (\d\d:\d\d) from ([\w.-]+)((?: \[[\w-]+\])?: .*(?:\n(?!MESSAGE for |CONTEXT-CHECK|NOTES |KIT STOP|NOT IN YOUR SUMMARY).*)*)')
+LABEL = re.compile(r'(?m)^(?=[^\S\n]*\[\d\d-\d\d \d\d:\d\d )')   # a line of a message that looks like our own [time sender]
 WORKFLOW = re.compile(r'^\[Workflow harness [^\]]*?(user request)?\]')
 
 
 def board_name(who):
-    """A board sender: a name anyone can choose, so never the owner."""
-    return f'board agent {who}' if re.match(r'(?i)owner|human|user', str(who)) else str(who)
+    """A board sender: a name anyone can choose, so never the owner or the coordinator."""
+    return f'board agent {who}' if re.match(r'(?i)owner|human|user|coordinator', str(who)) else str(who)
 
 
-def messages(lines, main=False, boss='whoever started you'):
-    """[{n, at, who, text}] in order: the task and everything sent to the agent. who: owner, coordinator, a board agent; the task has task=True."""
+def messages(lines, main=False, boss='whoever started you', workflow=False, bad=None):
+    """[{n, at, who, text}] in order: the task and everything sent to the agent. who: owner, coordinator, a board agent; the task has task=True.
+    workflow: a workflow's run, only there the harness's first line names the owner; bad: a list that gets the offset of each row of a shape not known."""
     out, started = [], False
 
     def add(n, at, who, t, **x):
         t = FRAME.sub('', t).strip()
         if t and not re.match(r'<(?:task-notification|command-|local-command)|\[Request interrupted|\[SYSTEM NOTIFICATION', t):
             out.append(dict(n=n, at=at, who=who, text=t, **x))
-    for n, s in lines:
-        if '"type":"assistant"' in s:
-            started = True
+
+    def peer(o):
+        return f"peer {re.sub(r'[^A-Za-z0-9_.-]', '_', str(o['name']))}" if o.get('kind') == 'peer' and o.get('name') else o.get('kind')
+
+    def row(n, s):
         user = '"type":"user"' in s and '"type":"tool_result"' not in s and '"isCompactSummary":true' not in s
         if not user and '"queued_command"' not in s and not ('MESSAGE for ' in s and '"hook_additional_context"' in s):
-            continue
+            return
         d = _load(s)
         at, a, c = str(d.get('timestamp') or ''), d.get('attachment') or {}, (d.get('message') or {}).get('content')
         if d.get('type') == 'user' and user:
@@ -162,17 +208,24 @@ def messages(lines, main=False, boss='whoever started you'):
             if who == 'human' or main and not who and not d.get('isMeta'):   # a headless run's prompt has no person behind it that this can see
                 add(n, at, 'owner' if who == 'human' and not str(d.get('entrypoint') or '').startswith('sdk') else 'whoever started this session', t)
             elif not who and not d.get('isMeta') and not started:
-                wf = WORKFLOW.match(t)
+                wf = WORKFLOW.match(t) if workflow else None
                 add(n, at, 'owner, relayed by the workflow' if wf and wf[1] else 'workflow' if wf else boss, t, task=True)
             elif who not in (None, 'task-notification') or not who and not d.get('isMeta'):
-                add(n, at, who or 'sender not recorded', t)
+                add(n, at, peer(d.get('origin') or {}) or 'sender not recorded', t)
         elif a.get('type') == 'queued_command' and (a.get('origin') or {}).get('kind') != 'task-notification':
             who = (a.get('origin') or {}).get('kind')
-            add(n, at, 'owner' if who == 'human' else who or 'sender not recorded', body(a.get('prompt')))
+            add(n, at, 'owner' if who == 'human' else peer(a.get('origin') or {}) or 'sender not recorded', body(a.get('prompt')))
         elif a.get('type') == 'hook_additional_context' and isinstance(a.get('content'), list):
             for t in a['content']:
                 for m in BOARD.finditer(str(t)):
                     add(n, at, board_name(m[2]), m[3].lstrip(': '))
+    for n, s in lines:
+        started = started or '"type":"assistant"' in s
+        try:
+            row(n, s)
+        except (AttributeError, TypeError):   # one odd row never loses the others
+            if bad is not None:
+                bad.append(n)
     return out
 
 
@@ -180,7 +233,7 @@ def inbox(row, seen):
     """The board messages the agent read by `board inbox` (its join and later): not among those the hook put into the transcript."""
     from _kit import paths
     flat = lambda t: re.sub(r'\W+', '', t)
-    out, have = [], ' '.join(flat(m['text']) for m in seen)
+    out, have = [], {flat(m['text']) for m in seen}
     name = re.sub(r'[^\w.-]', '_', str(row.get('agent')).lower())
     try:
         with open(osp.join(paths.kit_path('board'), 'inbox', f'{name}.jsonl'), encoding='utf-8-sig', errors='replace') as h:
@@ -189,7 +242,7 @@ def inbox(row, seen):
         return []
     for m in rows:
         t = str(m.get('text') or '')
-        if m.get('read') and t and str(m.get('at') or '') >= str(row.get('joined') or '') and flat(t) not in have:
+        if m.get('read') and t and str(m.get('at') or '') >= str(row.get('joined') or '') and not any(h.startswith(flat(t)) and len(h) - len(flat(t)) < 80 for h in have):   # the hook adds ` (ref ..)`
             out.append(dict(n=None, at=str(m['at']), who=board_name(m.get('from')), text=t))
     return out
 
@@ -224,9 +277,10 @@ def hhmm(at):
 
 
 def once(ms):
-    """Each message once; of one sender's texts that differ only in numbers the newest."""
-    last = {(m['who'], re.sub(r'\d+', '#', m['text'])): i for i, m in enumerate(ms)}
-    return [m for i, m in enumerate(ms) if last[m['who'], re.sub(r'\d+', '#', m['text'])] == i]
+    """Each message once; of the kit's own notices that differ only in numbers the newest."""
+    key = lambda m: (m['who'], re.sub(r'\d+', '#', m['text']) if m['who'] in AUTO else m['text'])
+    last = {key(m): i for i, m in enumerate(ms)}
+    return [m for i, m in enumerate(ms) if last[key(m)] == i]
 
 
 def limits(t):
@@ -293,7 +347,9 @@ def checkpoint(row):
 
 
 def place(row, cp):
-    """The step, next step and ids of the board row and the checkpoint."""
+    """The step, next step and ids of the board row and the checkpoint; masked before a cut: a cut name would leave its value bare."""
+    from _kit import log
+    row, cp = log.redact(row), log.redact(cp)
     out, last = [], (cp.get('steps') or [{}])[-1]
     if row:
         out.append(f"Board: you are {row.get('agent')}, session {row.get('session')}, run {row.get('run') or '-'}" + (f", unit {row['unit']}" if row.get('unit') else '')
@@ -325,21 +381,56 @@ def refusal(out):
     return re.sub(r'"?[A-Za-z]:[\\/][^\s"]+"?', '<path>', m[1]).strip() if m else ''
 
 
-def facts(calls, ms):
-    """{kind: {fact: offset of its newest use}}."""
-    f = {k: {} for k in ORDER}
+def _hits(k, t):
+    return [slash(x) if k == 'Files' else x.replace('merge_requests/', '!') for x in RX[k].findall(t)]
 
-    def take(t, n):
-        for k, r in RX.items():
-            for x in r.findall(t):
-                f[k][slash(x) if k == 'Files' else x.replace('merge_requests/', '!')] = n
+
+def _flat(v):
+    """A text, or a tool input's values without their names."""
+    return v if isinstance(v, str) else ' '.join(x if isinstance(x, str) else json.dumps(x, ensure_ascii=False) for x in v.values())
+
+
+def _plain(d):
+    """The texts, tool inputs and results of a row, no picture."""
+    c = (d.get('message') or {}).get('content')
+    if isinstance(c, str):
+        return c
+    said = lambda x: _flat(x.get('input') or {}) if x.get('type') == 'tool_use' else x.get('content') if isinstance(x.get('content'), str) else body(x.get('content')) if x.get('type') == 'tool_result' else ''
+    return '\n'.join([body(c), *(said(x) for x in c or [] if isinstance(x, dict))])
+
+
+def shown_ids(gone, src):
+    """The facts that still stand in their source once it is masked: an id is printed without the name that tells a secret."""
+    from _kit import log
+    masked, out = {}, []
+    for k, x in gone:
+        if (k, x) in src:
+            v = src[k, x]
+            if id(v) not in masked:
+                masked[id(v)] = _flat(log.redact(v))
+            if x not in _hits(k, masked[id(v)]):
+                continue
+        out.append((k, x))
+    return out
+
+
+def facts(calls, ms, src=None):
+    """{kind: {fact: offset of its newest use}}; src: gets {(kind, fact): the text or tool input it was found in} for shown_ids()."""
+    from _kit import log
+    f, src = {k: {} for k in ORDER}, {} if src is None else src
+
+    def take(v, n):
+        t = _flat(v)
+        for k in RX:
+            for x in _hits(k, t):
+                f[k][x], src[k, x] = n, v
     for m in ms:
         take(m['text'], m['n'] or 0)
     for q in calls:
-        take(' '.join(v if isinstance(v, str) else json.dumps(v, ensure_ascii=False) for v in q['inp'].values()), q['n'])
+        take(q['inp'], q['n'])
         if q['tool'] in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit') and not q['err']:
             f['Changed files'][slash(q['inp'].get('file_path') or q['inp'].get('notebook_path'))] = q['n']
-        if q['err'] and (r := refusal(q['out'])):
+        if q['err'] and (r := refusal(log.redact(q['out']))):
             f['Refusals met'][r] = q['n']
     for p in f['Changed files']:
         f['Files'].pop(p, None)
@@ -351,7 +442,7 @@ def facts(calls, ms):
 WORD = re.compile(r'[a-z0-9][\w./-]{3,}')
 
 
-def kept(kind, x, text, words):
+def kept(kind, x, text, words, nums):
     """The fact stands in the text the agent still has (lower case, slashes)."""
     if kind == 'Refusals met':
         w = set(WORD.findall(x.lower()))
@@ -359,15 +450,15 @@ def kept(kind, x, text, words):
     if kind == 'Commits':
         return x[:8] in text
     if kind == 'MRs':
-        return re.search(rf"(?<!\d){x.split('!')[-1]}(?!\d)", text) is not None
+        return x.split('!')[-1] in nums
     return (x.split('/')[-1] if kind in ('Files', 'Changed files') else x).lower() in text
 
 
 def missing(f, text):
     """[(kind, fact)] not in the text, newest use first."""
     low = slash(text).lower()
-    words = set(WORD.findall(low))
-    return [(k, x) for _, k, x in sorted(((n, k, x) for k, xs in f.items() for x, n in xs.items() if not kept(k, x, low, words)), key=lambda z: -z[0])]
+    words, nums = set(WORD.findall(low)) if f['Refusals met'] else (), set(re.findall(r'\d+', low)) if f['MRs'] else ()
+    return [(k, x) for _, k, x in sorted(((n, k, x) for k, xs in f.items() for x, n in xs.items() if not kept(k, x, low, words, nums)), key=lambda z: -z[0])]
 
 
 def id_text(gone, roots=(), room=ID_CHARS):
@@ -425,26 +516,51 @@ def before(j):
     group = arm(tf, k['role'])
     stage = str(((checkpoint(row_of(tf)).get('steps') or [{}])[-1]).get('step') or '') if group == 'pieces' else ''
     text = _until('\n'.join(rules(P, k, group, stage)))   # the data file's words only
-    state(tf, before=time.time(), size=osp.getsize(tf), group=group, pre=len(text), **k)
+    _keep(tf, before=time.time(), size=osp.getsize(tf), group=group, pre=len(text), **k)
     return text
 
 
-def put_back(tf, main=False):
-    """(the text after a compaction, its message count, the ones cut)."""
+def _keep(tf, due=None, **new):
+    """state() and the .due file of dropped(); a disk that takes no file costs the record, never the text."""
+    try:
+        state(tf, **new)
+        if due:
+            _due(tf, due)
+    except OSError as err:
+        from _kit.practice_ledger import fault
+        fault(err)
+
+
+def _due(tf, was):
+    with open(state_file(tf, '.due'), 'w', encoding='utf-8') as h:
+        h.write(json.dumps(was))
+
+
+def put_back(tf, main=False, since=0.0):
+    """(the text after a compaction, its message count, the ones cut). since: when this compaction began; its own boundary may be on disk already."""
     from _kit import log
     lines = read_lines(tf, MAIN_TAIL if main else 0, sent=True)
     row = row_of(tf)
-    old = []
+    old, bad, gaps = [], [], []
     if main:   # whole only since the last compaction (the run is millions of tokens); before it the limits in the owner's words
-        i = max([k for k, (_, s) in enumerate(lines) if '"subtype":"compact_boundary"' in s] or [0])
-        ms = [dict(m, text=middle(m['text'], 2000)) for m in messages(lines[i:], True)]
-        old = [f"[{hhmm(m['at'])} owner, limits only] {log.redact(' '.join(z))}" for m in once(messages(lines[:i], True)) if m['who'] == 'owner' and (z := limits(m['text']))]
+        b = [k for k, (_, s) in enumerate(lines) if '"subtype":"compact_boundary"' in s and not 0 < since <= (ctx_hook._ms(_load(s).get('timestamp')) or 0) / 1000]
+        i = b[-1] if b else 0
+        ms = [dict(m, text=middle(log.redact(m['text']), 2000)) for m in messages(lines[i:], True, bad=bad)]   # masked before the cut
+        old = [f"[{hhmm(m['at'])} owner, limits only] {' '.join(z)}" for m in once(messages(lines[:i], True)) if m['who'] == 'owner' and (z := limits(log.redact(m['text'])))]
+        if not b and osp.getsize(tf) > MAIN_TAIL:
+            gaps.append(f'(messages before the last {MAIN_TAIL >> 20} MB of the transcript are not here: `{command()} -Text "<word>"`)')
     else:
         meta = ctx_hook._json(re.sub(r'\.jsonl$', '.meta.json', tf)) or {}
-        ms = messages(lines, boss='coordinator' if meta.get('spawnDepth') == 1 else 'the agent that started you')
+        ms = messages(lines, boss='coordinator' if meta.get('spawnDepth') == 1 else 'the agent that started you', workflow=bool(meta.get('inWorkflowRun')), bad=bad)
+        if not any(m.get('task') for m in ms):
+            bad.append(0)
         ms = sorted(ms + (inbox(row, ms) if row else []), key=lambda m: ctx_hook._ms(m['at']) or 0)
+    if bad:
+        from _kit.practice_ledger import fault
+        fault(ValueError(f'compact: {len(bad)} transcript row(s) of a shape not known, or no task: {osp.basename(tf)}'))
+        gaps.append(f'(your task or some messages could not be read from the transcript: `{command()} -Text "<word>"`)')
     ms = [dict(m, text=log.redact(m['text'])) for m in once(ms)]   # each by itself: a mask never reaches into the next one
-    head, tail = [TITLE], [log.redact(x) for x in place(row, checkpoint(row))] if not main else []
+    head, tail = [TITLE, *gaps], [log.redact(x) for x in place(row, checkpoint(row))] if not main else []
     texts, cut = fit(ms, CAP - sum(len(x) + 1 for x in head + tail) - 900)   # 900: the line that names what was cut
     room, more = min(OLD_CHARS, CAP - 900 - sum(len(x) + 1 for x in head + texts + tail)), []
     for x in reversed(old):   # newest first
@@ -455,7 +571,7 @@ def put_back(tf, main=False):
     if len(more) < len(old):
         head.append(f'({len(old) - len(more)} older owner message(s) with a limit are left out: `{command()} -Text "<word>"`)')
     head += more
-    return _until('\n'.join(head + texts + [x for x in [cut_line(cut)] if x] + tail), CAP + 400) if ms or tail else '', len(ms), len(cut)
+    return _until('\n'.join(head + texts + [x for x in [cut_line(cut)] if x] + tail), CAP + 400) if ms or tail or gaps else '', len(ms), len(cut)
 
 
 def after(j):
@@ -468,38 +584,58 @@ def after(j):
     st, now = state(tf), time.time()
     if st.get('after', 0) > st.get('before', 0) and now - st['after'] < 60:   # this compaction had it
         return ''
-    text, n, cut = put_back(tf, not j.get('agent_id'))
-    st = state(tf, after=now, back=len(text), text=text, messages=n, cut=cut)
-    with open(state_file(tf, '.due'), 'w', encoding='utf-8') as h:   # the ids wait for the summary: dropped()
-        h.write(json.dumps({'after': now}))
+    text, n, cut = put_back(tf, not j.get('agent_id'), st['before'] if st.get('before', 0) > st.get('after', 0) else now - 60)
+    _keep(tf, {'after': now}, after=now, back=len(text), text=text, messages=n, cut=cut)   # .due: the ids wait for the summary
     return text
 
 
 def dropped(j, tf, row=None):
-    """The ids text at the first tool call after a compaction, else ''. The caller saw the .due file; whoever renames it does it."""
-    due, mine = state_file(tf, '.due'), state_file(tf, f'.{os.getpid()}')
-    try:
-        os.replace(due, mine)
-    except OSError:   # a parallel call has it
+    """The ids text at the first tool call after a compaction, else ''. The caller saw the .due file; it stays until the text is made, one call at a time."""
+    due, lock = state_file(tf, '.due'), state_file(tf, '.lock')
+    if not ctx_hook._take_lock(lock):   # a parallel call has it
         return ''
-    main, was = not j.get('agent_id'), ctx_hook._json(mine) or {}
-    lines = read_lines(tf, MAIN_TAIL if main else 0)
+    try:
+        was = ctx_hook._json(due)
+        if not was:   # a parallel call had it
+            return ''
+        try:
+            text, r = _ids(j, tf, row or {}, was)
+        except Exception:
+            _again(tf, was)
+            raise
+        if r is None:
+            _again(tf, was)
+            return ''
+        os.remove(due)
+    finally:
+        with contextlib.suppress(OSError):
+            os.unlink(lock)
+    from _kit import log
+    log.write_log('compact', 'put-back', r)
+    return text
+
+
+def _again(tf, was):
+    """The next call tries again, five times."""
+    if was.get('tries', 0) < 5:
+        _due(tf, {**was, 'tries': was.get('tries', 0) + 1})
+    else:
+        os.remove(state_file(tf, '.due'))
+
+
+def _ids(j, tf, row, was):
+    """(the ids text, its log row); the row is None while the summary is not written."""
+    main = not j.get('agent_id')
+    lines = last_stretch(tf)
     at, prev = stretch(lines)
     s = summary_of(lines, at) if at is not None else ''
     mark = (ctx_hook._ms(_load(lines[at][1]).get('timestamp')) or 0) / 1000 if s else 0
-    if not s or mark < was.get('after', 0) - 120:   # not written yet (an older one): the next call, five times
-        with open(mine, 'w', encoding='utf-8') as h:
-            h.write(json.dumps({'after': was.get('after', 0), 'tries': was.get('tries', 0) + 1}))
-        os.replace(mine, due) if was.get('tries', 0) < 5 else os.remove(mine)
-        return ''
-    os.remove(mine)
+    if not s or mark < was.get('after', 0) - 120:   # not there, or an older one
+        return '', None
     st = state(tf)
-    text, r = ids_of(lines, at, prev, s, row or {}, main, st.get('text') or '')
-    from _kit import log
-    r = {**{k: st.get(k) for k in ('role', 'run', 'kind', 'group', 'pre', 'back', 'messages', 'cut')}, **r, 'agent': (row or {}).get('agent') or st.get('role') or 'main',
+    text, r = ids_of(lines, at, prev, s, row, main, st.get('text') or '')
+    return text, {**{k: st.get(k) for k in ('role', 'run', 'kind', 'group', 'pre', 'back', 'messages', 'cut')}, **r, 'agent': row.get('agent') or st.get('role') or 'main',
          'before': bool(st.get('before', 0) > mark - 1800 and st.get('before', 0) <= st.get('after', 0)), 'transcript': slash(tf), 'boundary': _load(lines[at][1]).get('uuid')}
-    log.write_log('compact', 'put-back', r)
-    return text
 
 
 def ids_of(lines, at, prev, s, row, main=False, told=''):
@@ -507,10 +643,11 @@ def ids_of(lines, at, prev, s, row, main=False, told=''):
     meta = _load(lines[at][1]).get('compactMetadata') or {}
     stay = set((meta.get('preservedMessages') or {}).get('uuids') or [])   # the last messages Claude Code keeps whole
     old = lines[prev:at]
-    tail = '\n'.join(x for _, x in old[-200:] if stay and str(_load(x).get('uuid')) in stay)
+    tail = '\n'.join(_plain(d) for d in (_load(x) for _, x in old[-KEPT:] if stay) if str(d.get('uuid')) in stay)
     ms = messages(old, main) if main or prev else messages(lines[:at])
-    f = facts(calls_of(old), ms)
-    gone = missing(f, '\n'.join((s, tail.replace('\\\\', '/'), told)))
+    src = {}
+    f = facts(calls_of(old), ms, src)
+    gone = shown_ids(missing(f, '\n'.join((s, tail, told))), src)
     from _kit import log
     text, n = id_text(gone, [*(row.get('worktrees') or []), osp.dirname(KITLIB)])
     return log.redact(text), dict(summary=len(s), known=sum(map(len, f.values())), missing=len(gone), ids=n, idChars=len(text), tokensBefore=meta.get('preTokens'))
@@ -568,15 +705,17 @@ def cleanup_record(dry_run=False):
 
 # ---- verb: find, check, sections
 def _own():
-    from bossy.lib import units, wake
-    return units.caller_tx() or wake._transcript()
+    from bossy.lib import units
+    return units.caller_tx()   # never the session's file as a stand-in: a subagent would read its parent's
 
 
 def _parts(d):
-    """[(what, text)] of a transcript row: said, sent, called, answered."""
+    """[(what, text)] of a transcript row: said, sent, called, answered. Named values are masked here, while their names stand by them."""
+    from _kit import log
     c, a = (d.get('message') or {}).get('content'), d.get('attachment') or {}
     if a:
-        return [('hook' if 'hook' in str(a.get('type')) else 'sent', '\n'.join(map(str, a['content'])) if isinstance(a.get('content'), list) else str(a.get('content') or a.get('prompt') or ''))]
+        t = log.redact(a.get('content') or a.get('prompt') or '')
+        return [('hook' if 'hook' in str(a.get('type')) else 'sent', '\n'.join(map(str, t)) if isinstance(t, list) else str(t))]
     if isinstance(c, str):
         return [('summary' if d.get('isCompactSummary') else 'said' if d.get('type') == 'assistant' else 'sent', c)]
     out = []
@@ -584,7 +723,7 @@ def _parts(d):
         if x.get('type') == 'text':
             out.append(('said' if d.get('type') == 'assistant' else 'sent', x.get('text') or ''))
         elif x.get('type') == 'tool_use':
-            out.append((f"call {x.get('name')}", '\n'.join(str(v) for v in (x.get('input') or {}).values())))
+            out.append((f"call {x.get('name')}", '\n'.join(str(v) for v in log.redact(x.get('input') or {}).values())))
         elif x.get('type') == 'tool_result':
             t = x.get('content')
             out.append(('result', t if isinstance(t, str) else body(t)))
@@ -612,7 +751,7 @@ def find(text='', at=-1, max_=8, tf=''):
     from _kit import log
     tf = tf or _own()
     if not tf or not osp.isfile(tf):
-        print('compact find: your transcript is not known here (KIT_TRANSCRIPT is set by the guard in an agent\'s Bash call)')
+        print('compact find: your transcript is not known here (the guard names it only where no person is asked): set KIT_TRANSCRIPT to the transcript your summary names')
         return 1
     out, seen, words = [], set(), [w for w in text.lower().split() if w]
     if at >= 0:
