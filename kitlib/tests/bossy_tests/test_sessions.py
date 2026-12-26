@@ -128,7 +128,7 @@ def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, c
     from _kit import host, jsonio, notes, paths
     from bossy.lib import hooks, kit_admin, outcomes, supervise_report
     jsonio.write_atomic(os.path.join(paths.kit_path('decisions', create=True), 'dec-x.json'), json.dumps({'id': 'dec-x', 'status': 'pending'}))
-    for i, more in (('envfix-y', {'kind': 'envfix'}), ('dec-fyi', {'blocking': False})):   # no owner ask
+    for i, more in (('envfix-y', {'kind': 'envfix'}), ('dec-fyi', {'blocking': False}), ('dec-crash', {'units': [{}]})):   # no owner ask
         jsonio.write_atomic(os.path.join(paths.kit_path('decisions'), f'{i}.json'), json.dumps({'id': i, 'status': 'pending', **more}))
     monkeypatch.setattr(host, 'repo_sweep', lambda: None)
     monkeypatch.setattr(outcomes, 'retro_due', lambda: None)
