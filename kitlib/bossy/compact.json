@@ -1,0 +1,69 @@
+{
+ "_readme": "The one source of what an agent keeps through a compaction (kitlib/bossy/lib/compact.py). A piece = [condition, text]. Condition: role; run (alone | workflow); kind (first word of a workflow label, or `Kind x` of the prompt); on (a steps key that must be on); before (a checkpoint step: the piece ends there). Not known = the piece stays. fixed: also in the generated Compact instructions: common in CLAUDE.md, a role's in agents/<role>.md (bossy.py compact sections -Fix; lint COMPACT-PIECE). enough: kinds and labels whose role pieces are enough; commonOnly: agents with no role piece.",
+ "head": "This summary is read by the same agent, which goes on with the work. It must hold:",
+ "lookback": "Not in the summary or the put-back text? Search your own transcript before you guess, redo or ask: `python -X utf8 <kit>/kitlib/bossy/bossy.py compact find -Text \"<word>\"`.",
+ "common": [
+  [{"fixed": true}, "Word for word: the task, every message still in force, each 'do not / only / until' line, each decision id with its reason, a file or environment another agent holds."],
+  [{"fixed": true}, "Current step, next step, what you wait for, jobs and agents still running (id, purpose)."],
+  [{"fixed": true}, "What failed and why, the guard refusals met and the call that worked instead."],
+  [{"fixed": true}, "Exact ids: worktree, branch, commit, MR, task, board id and session, brief path."],
+  [{"fixed": true}, "One line per finished item. Leave out file contents, logs and code that can be read again."]
+ ],
+ "run": [
+  [{"run": "workflow"}, "Item id and label, the run id, the final answer's required keys, contract parts other items depend on, parked questions."],
+  [{"run": "alone"}, "Who started you, whom you report to, which answers you wait for."]
+ ],
+ "roles": {
+  "main": [
+   [{}, "Owner requests and answers word for word, standing limits, each running agent and what it waits for, questions open to the owner, promises made."]
+  ],
+  "devy": [
+   [{"fixed": true}, "Acceptance items open and done; changed files with file:line and why; callers and contracts found; tests by name with result; base failures that are not yours."],
+   [{"kind": "build docs handoff feature refactor foundation", "before": "mr"}, "The chosen design and what was ruled out; code written but not committed."],
+   [{"kind": "fix ship resume redo"}, "Each review finding by its id: fixed (commit), disputed (evidence), open."],
+   [{"kind": "fix ship resume", "on": "steps.dev.ci"}, "CI state per job and the cause of each red one."],
+   [{"kind": "ship", "on": "steps.dev.merge"}, "Merge order, what holds the merge."],
+   [{"on": "steps.dev.local"}, "Local screens checked, with environment and evidence path."],
+   [{"kind": "migration"}, "Migration order, rollback, tables and row counts touched."],
+   [{"kind": "followups"}, "Follow-ups filed (task id) and still to file."],
+   [{"on": "steps.docs.testing-doc"}, "Testing doc: link, sections written."]
+  ],
+  "kitty": [
+   [{"fixed": true}, "Changed files with file:line and why; tests by area with result; review findings open; landing order; numbers measured before and after."],
+   [{"kind": "audit"}, "Findings per file: fixed, proposed, rejected with reason; files not read yet."],
+   [{"kind": "env recover setup"}, "Services, ports and slots touched and their state now; how to put each back."],
+   [{"kind": "retro learn judge"}, "Rows judged and still to judge; notes changed."]
+  ],
+  "checky": [
+   [{"fixed": true}, "Per check: PASS, FAIL or not run, with evidence path; environment, tenant, login name (never the secret); test data made and still to clean; exact steps of each failure."],
+   [{"kind": "verify audit retest-strong claim"}, "The verdict you check and whose it is; what you saw yourself."],
+   [{"kind": "retest retest-strong"}, "The earlier failure and what was deployed since."],
+   [{"kind": "close hold close-retry", "on": "steps.test.comment"}, "Comment and status written to the task, or still to write."],
+   [{"kind": "lead"}, "Items given out, to whom, results back."]
+  ],
+  "briefy": [
+   [{"fixed": true}, "The owner's answers word for word; rules decided; open questions; sources read; sections written with version."],
+   [{"kind": "rule-change"}, "Which items the change hits and who was told."]
+  ],
+  "revy": [
+   [{"fixed": true}, "Each finding with file:line, severity and proof; what was checked and is clean; what is not checked yet; the reviewed commit."],
+   [{"kind": "dispute debate debate-turn"}, "Both positions, the round, what evidence would decide."]
+  ],
+  "rechy": [
+   [{"fixed": true}, "Each claim with its source and how sure; dead ends; sources not read yet; entries done and left."]
+  ],
+  "opsy": [
+   [{"fixed": true}, "Environment, commit, approval id, step reached, deploy id, health result, rollback point."]
+  ]
+ },
+ "enough": {
+  "devy": "config doc tests dev-env spike repro local local-strong loop postmerge envfix-resume",
+  "kitty": "build fix docs prep ship",
+  "checky": "test task smoke regression repro data perf handoff envfix-retest",
+  "briefy": "spec brief bugfix",
+  "revy": "mr kit doc qa plan module config review",
+  "rechy": "question compare library licence spike debate debate-turn",
+  "opsy": "deploy rollback status secret"
+ },
+ "commonOnly": ["watchy", "datay", "vidy", "steppy"]
+}

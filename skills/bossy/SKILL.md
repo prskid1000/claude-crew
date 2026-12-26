@@ -14,6 +14,7 @@ audit / setup alone), the owner (decisions, debates).
 |---|---|
 | `bossy.py`, `tick.py`, `ctx_hook.py` | every event row; hooks: SessionStart `health`, SendMessage `guard-sendmessage`, PostToolUse `ctx_hook.py` |
 | `references/state.md` | step 3, E7: a state file changes, task links |
+| `compact.json` | what a compaction keeps changes: edit, `bossy.py compact sections -Fix`; its record: `compact check` |
 | `*.registry.json`, `settings.*.json` | a tunable (`param show`), step or its description changes |
 | `lib/*` | bossy's code |
 | `<kit>/.githooks/pre-commit`, `<kit>/.githooks/pre-push`, `<kit>/.githooks/post-merge`, `<kit>/.githooks/post-rewrite` | K3: run by git (`bossy.py setup` sets core.hooksPath) |

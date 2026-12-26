@@ -338,6 +338,8 @@
   "steps.learn.practice": "Practice capture (owner turns, kit actions, person events) for the practice miner: on; off = nothing recorded (mode)",
   "steps.notes.inject": "Notes shown to agents at step 0 (note inject): on / off (mode)",
   "steps.notes.liveInject": "Notes saved mid-run reach running agents (hook): on / off (mode)",
+  "steps.context.protect": "Before a compaction: what the summary must hold; after it: task, messages, missing ids put back: on / off (mode)",
+  "steps.context.pieces": "Role, kind and step lines before a compaction: on, alternate = every second agent (to compare), off = common lines only (mode)",
   "steps.guard.base-tools": "Guard rule base-tools (Read / Grep / Edit over shell): on / off (mode)",
   "steps.guard.full-tests": "Guard rule full-tests (no full suites outside the gate): on / off (mode)",
   "steps.guard.file-dumps": "Guard rule file-dumps (no whole-file dumps): on / off (mode)",

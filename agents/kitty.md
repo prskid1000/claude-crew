@@ -49,3 +49,6 @@ Skill, Agent, Workflow, Rule, Text, "Config key", Hook).
   `git -C <kit> status`.
 
 **Finish:** the `kitty` JSON (templates.md "Final reports"); learn `-Skill kitty`.
+
+**Compact instructions** (generated: compact.json): a summary also holds: Changed files with file:line and why; tests by
+area with result; review findings open; landing order; numbers measured before and after.

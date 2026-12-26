@@ -392,7 +392,7 @@ def check(j, out):
     sys.path[1:1] = [osp.dirname(HERE), osp.join(osp.dirname(HERE), 'crafty')]   # skills/ (_kit), skills/crafty (kit_config)
     from _kit import paths
     ex = _json(osp.join(KIT, 'kitlib', 'crafty', 'kit.example.json')) or {}
-    pm, rt = paths.MAP, paths.runtime_dir(KIT)
+    pm, rt, row = paths.MAP, paths.runtime_dir(KIT), None
     try:
         board = osp.join(rt, pm['runtime']['board'])
         row = row_of(tf, board)
@@ -427,6 +427,12 @@ def check(j, out):
         if j.get('session_id') and step_on('steps.notes.liveInject'):
             from _kit import notes
             out += [x for x in [notes.inject_live(f"{j['session_id']}-{j.get('agent_id') or 'main'}", str(j.get('agent_type') or ''), KIT)] if x]
+    except Exception:
+        pass
+    try:   # the first call after a compaction: the ids its summary lacks (lib/compact.py); one hook's text is capped, so a full one leaves them to the next call
+        if osp.exists(osp.join(rt, pm['runtime']['compactions'], stem(tf) + '.due')) and sum(map(len, out)) < 3500:
+            from bossy.lib import compact
+            out += [x for x in [compact.dropped(j, tf, row)] if x]
     except Exception:
         pass
     ctx = context_of(tf)

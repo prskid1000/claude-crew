@@ -102,6 +102,8 @@
   "steps.learn.practice": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/_kit/practice_ledger.py"], "group": "Steps / learny" },
   "steps.notes.inject": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/bossy/kitbag_note.py"], "group": "Notes" },
   "steps.notes.liveInject": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/bossy/ctx_hook.py"], "group": "Notes" },
+  "steps.context.protect": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/bossy/lib/compact.py"], "group": "Context" },
+  "steps.context.pieces": { "class": "a", "default": "alternate", "modes": ["on", "alternate", "off"], "reads": ["kitlib/bossy/lib/compact.py"], "group": "Context" },
   "steps.guard.base-tools": { "class": "b", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard", "off": { "say": "guard rule base-tools allows what it denied; the other rules still run" } },
   "steps.guard.full-tests": { "class": "b", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard", "off": { "say": "guard rule full-tests allows what it denied; the other rules still run" } },
   "steps.guard.file-dumps": { "class": "b", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard", "off": { "say": "guard rule file-dumps allows what it denied; the other rules still run" } },

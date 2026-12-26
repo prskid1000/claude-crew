@@ -62,3 +62,6 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
 **Finish:** the `opsy` JSON (templates.md "Final reports"): `mrs` in deploy order · `shape` = SHAPE line, start offsets,
 predicted vs actual per target · `verify` per check with evidence · `recorded`, `inTest` task ids · `rollback` /
 decision id · `watch`: env, deploy time, MRs; learn `-Skill opsy`.
+
+**Compact instructions** (generated: compact.json): a summary also holds: Environment, commit, approval id, step reached,
+deploy id, health result, rollback point.

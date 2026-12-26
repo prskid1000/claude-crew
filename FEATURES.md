@@ -1,7 +1,7 @@
 # Features and switches
 Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-56 Guard ·
-  L58-69 Notes, resources, dashboard and adapters · L71-77 Roles · L79-87 Modes · L89-184 Switches ·
-  L186-204 Switches outside the settings catalog
+  L58-69 Notes, resources, dashboard and adapters · L71-77 Roles · L79-87 Modes · L89-186 Switches ·
+  L188-206 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
@@ -123,6 +123,8 @@ Sorted by area; in Values the default comes first.
 | `steps.dev.mr` `steps.dev.spike` `steps.dev.disputes` `steps.dev.reviewData` | build | on / off | org | MR (off: no review, CI, merge), spike, disputes, migration review (mr, reviewData: class b) | dev, lead | | |
 | `steps.test.report` `steps.test.comment` `steps.test.dataCleanup` | test | on / off | org | QA report, result comment, data cleanup (default off) (report, comment: class b) | test, lead | | |
 | `steps.learn.lessons` `steps.learn.notesFold` `steps.learn.kitFix` `steps.learn.practice` `steps.notes.inject` `steps.notes.liveInject` | kit | on / off | org | retro notes, folds, kit fixes, practice capture; notes at start, mid-run | lead | | |
+| `steps.context.protect` | kit | on / off | org | before a compaction what the summary must hold, after it task, messages and missing ids put back | lead | | |
+| `steps.context.pieces` | kit | on / alternate / off | org | role, kind and step lines before a compaction; alternate (default): every second agent, to compare in `bossy.py compact check` | lead | | |
 | `steps.guard.base-tools` `steps.guard.full-tests` `steps.guard.file-dumps` `steps.guard.agent-id` `steps.guard.runtimes` `steps.guard.script-faults` `steps.guard.secrets` `steps.guard.deployed-env` `steps.guard.large-writes` | kit | on / off | org | a guard rule each; the first 4 class b, the last 3 fixed | lead | | |
 | `build.mavenOffline` | build | false / true | machine | Maven `-o` when `~/.m2` exists | dev, lead | | |
 | `testing.strategy.bug` | test | regression / full / scenario / smoke | org | test plan for bugs | test, lead | | |

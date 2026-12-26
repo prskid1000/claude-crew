@@ -49,7 +49,7 @@ Lint names the fix of each `[CODE]`.
   board row keeps pid + start time (a reused pid holds nothing).
 - **Skill** [SKILL-DESC, SKILL-BLOCK, SKILL-NAME, FILES-*]: `name` = folder; `description: "Load when: ... Not when: ... ->
   <sibling>."`; blocks Load when, Not when, Hands off to, Files (each with its step), steps, Rules (preloaded: no blocks).
-- **Agent** [AGENT-SPAWN, AGENT-SKILL, AGENT-BLOCK, TOOLS-SCOPE]: description = what it does + "Not for"; ROUTER.md says who needs what
+- **Agent** [AGENT-SPAWN, AGENT-SKILL, AGENT-BLOCK, TOOLS-SCOPE, COMPACT-PIECE]: description = what it does + "Not for"; ROUTER.md says who needs what
   ("needs");
   `tools` = `_manifest` allowlist; body = the `new agent` stub; the shared rest: skills/crew/SKILL.md (`skills: crew`).
   Start docs [FLOW-LITERAL, DUP-FACT]: no flow chain or key value, a fact in one file.
