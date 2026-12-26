@@ -2,7 +2,7 @@
 tells someone to start, resume or relaunch work. Reads the asks crash.py keeps, changes none but by its refresh.
 Usage: from bossy.lib import crash_gate: ask_first, gate_flags (every start line); held, unanswered, unseen, whose, launched (start.py).
 Exit codes: library.
-Sections: L15-166 whose · L169-182 hold · L185-278 gate"""
+Sections: L15-174 whose · L177-190 hold · L193-286 gate"""
 import json, re, types
 import os.path as osp
 
@@ -70,14 +70,15 @@ class _Now:
         run = crash._low(row.get('run') or rec.get('run'))
         hit = [w for w in self.all if run in w['runs'] and crash._low(w['agent']) == crash._low(last.get('name'))]
         marked = any(row.get(k) for k in ('crashed', 'handoffBrief', 'paused', 'stopped'))
-        clean = row.get('status') == 'left' and not row.get('leftBy')   # it left by itself; leftBy: an audit closed a silent row
+        clean = row.get('status') == 'left' and not (row.get('leftBy') or row.get('takenOverBy'))   # by itself: no audit, no takeover closed it
         state = 'ended' if marked or clean else 'unseen'   # else its agent may still be at it, or was cut a moment ago
         return {'hit': hit, 'say': hit or [{'agent': last.get('name') or '', 'run': run, 'state': state, 'unit': rec['unit']}], 'state': state, 'left': clean and not marked and not hit,
-                'alive': bool(row) and row.get('status') != 'left' and util.holder_alive(row) is True, 'joined': crash._ts(row.get('joined'))}
+                'alive': bool(row.get('holderStart')) and row.get('status') != 'left' and util.holder_alive(row) is True, 'joined': crash._ts(row.get('joined')),   # no start: a reused pid
+                'life': crash._ts(row.get('joined'), row.get('resumedAt'), row.get('beat')) if util.parse_at(row.get('joined')) else None, 'place': rec.get('place') or {}, 'session': last.get('agent')}
 
     def at_place(self, path, branch):
         """Whose worktree or branch this is, None when nothing says so. Of several open units there: a member the ask holds, then a seat neither left nor marked
-        (a living seat that joined after it has the place instead), then the first."""
+        (unless a living seat at this very path joined after its last sign of life), then another row claiming the path that waits, then the first."""
         full = lambda p: osp.normcase(osp.abspath(p)) if p else '-'
         place = lambda r: r.get('place') or {}
         recs = {r['unit']: r for hit in (lambda r: path and full(place(r).get('worktree')) == full(path), lambda r: branch and place(r).get('branch') == branch,
@@ -86,12 +87,19 @@ class _Now:
             seats = [self._seat(r) for r in recs.values()]
             if held := next((s['hit'] for s in seats if any(w['state'] in ('pending', 'left out') for w in s['hit'])), None):
                 return held
-            live = max((s['joined'] for s in seats if s['alive']), default=None) if len(seats) > 1 else None   # one unit only: its own living seat stays unseen
-            if cut := next((s for s in seats if not s['hit'] and s['state'] == 'unseen' and not (live and (s['alive'] or s['joined'] < live))), None):
+            here = lambda p: full(p['worktree']) == full(path) if p.get('worktree') else bool(branch) and p.get('branch') == branch   # not another repo's branch of that name
+            live = [s for s in seats if s['alive'] and here(s['place'])] if path and len(seats) > 1 else []   # one unit only: its own living seat stays unseen
+            after = lambda s: any(s is x or s['life'] and s['life'] < x['joined'] for x in live)
+            if cut := next((s for s in seats if not s['hit'] and s['state'] == 'unseen' and not after(s)), None):
                 return cut['say']
-            if self.lost and any(s['left'] for s in seats):   # a record that cannot be read may be a cut one's at this place
+            for r in self.rows if path else []:   # a successor whose unit could not take the place: only its row names it
+                if r.get('session') not in {s['session'] for s in seats} and r.get('type') not in ('coordinator', *crash.NO_ASK_TYPES) and any(log.claim_holds(w, path) for w in r.get('worktrees') or []):
+                    ws = self.of_agent(r.get('agent'), {crash._low(r.get('run'))})
+                    if any(w['state'] in WAITS for w in ws):
+                        return ws
+            if self.lost and (live or any(s['left'] for s in seats)):   # a record that cannot be read may be a cut one's at this place
                 return [{'agent': '', 'run': '', 'state': 'unseen', 'unit': self.lost[0]}]
-            return [{**seats[0]['say'][0], 'state': 'living'}] if live else seats[0]['say']
+            return [{**max(live, key=lambda s: s['joined'])['say'][0], 'state': 'living'}] if live else seats[0]['say']
         b = next((b for b in reversed(self.rows) if path and b.get('type') not in ('coordinator', *crash.NO_ASK_TYPES) and any(log.claim_holds(w, path) for w in b.get('worktrees') or [])), None)
         return self.of_agent(b.get('agent'), {crash._low(b.get('run'))}) if b else None
 

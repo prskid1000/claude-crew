@@ -88,6 +88,19 @@ def test_a_move_another_agent_owns_is_retried_not_kept(failed_task, monkeypatch)
     assert jsonio.read_tracking()['tasks']['F1']['done']
 
 
+def test_a_closed_task_with_a_closed_mr_never_flags(failed_task):
+    """Also one a route marked reopened: it passes the wait that kept it silent."""
+    from _kit import jsonio
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    st['F1'], mrs['w!1'] = 'closed', 'closed'
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(reopenedAt='2026-01-01T00:00:00Z', discover=True, discoveredAt=track._stamp()))
+    ask = lambda: track.run_track('run', task='F1', detail=True)
+    assert not [x for x in ask() if 'ATTENTION' in x] and not sets
+    st['F1'] = 'review'
+    assert [x for x in ask() if x.startswith('ATTENTION F1:') and 'closed' in x]
+
+
 def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, monkeypatch):
     """All merged: promoted past a closed duplicate; a lone closed MR: ATTENTION. A deferred hold clears when a newer wave lists each item
     done; a launched run with no wave file is a run. A cached 'failed testing' is read again live: a task closed since then stays closed."""

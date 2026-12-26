@@ -265,6 +265,11 @@ def _seat_at(capsys, name, **place):
     return ses
 
 
+def _proof():
+    """The desk's living session process, with the start that tells it from a reused pid."""
+    return {'holderPid': 1, 'holderStart': util.now().isoformat()}
+
+
 def test_a_seat_that_left_cleanly_holds_nothing_at_its_place(desk, capsys):
     """Only a cut waits for him: a clean leave does not; a session gone without leaving, an audit's close and an unreadable record do."""
     ses = _seat_at(capsys, 'kitty-1')
@@ -273,7 +278,9 @@ def test_a_seat_that_left_cleanly_holds_nothing_at_its_place(desk, capsys):
     assert not ask()
     _row(ses, leftBy='kitbag audit recover')
     assert ask()
-    _row(ses, leftBy=None)
+    _row(ses, leftBy=None, takenOverBy='kitty-9-aaaa')
+    assert ask()
+    _row(ses, takenOverBy=None)
     with open(work.unit_file('kitty-9.kit'), 'w', encoding='utf-8') as h:
         h.write('{')
     assert ask()
@@ -286,16 +293,43 @@ def test_only_a_later_living_seat_takes_a_place_from_a_silent_one(desk, capsys):
     old, new = _seat_at(capsys, 'kitty-1', branch='kit/x'), _seat_at(capsys, 'kitty-2')
     ask = lambda: crash_gate.ask_first(path='D:/w/a', branch='kit/x')
     at = lambda h: (util.now() - datetime.timedelta(hours=h)).isoformat()
-    _row(old, joined=at(2), holderPid=None)
+    silent_row = dict(joined=at(2), beat=at(2), resumedAt=None, holderPid=None)
+    _row(old, **silent_row)
     _row(new, status='left')   # a clean leave at the worktree does not hide the silent one on the branch
     assert ask()
-    _row(new, status='working', joined=at(1), holderPid=os.getpid(), holderStart=None)
+    live = dict(status='working', joined=at(1), **_proof())
+    _row(new, **live)
     assert not ask()
-    _row(old, joined=at(0))   # the silent one came after the living one
+    assert crash_gate.ask_first(branch='kit/x')   # a branch alone may be another repo's
+    for silent in ({'joined': at(0)}, {'joined': None}, {'joined': 'x'}, {'beat': at(0)}, {'resumedAt': at(0)}):   # came, beat or resumed after it; unknown
+        _row(old, **silent)
+        assert ask(), silent
+        _row(old, **silent_row)
+    for unproved in ({'holderPid': None}, {'holderStart': None}):   # nothing proves it alive; a pid alone may be reused
+        _row(new, **unproved)
+        assert ask(), unproved
+        _row(new, **live)
+    with open(work.unit_file('kitty-9.kit'), 'w', encoding='utf-8') as h:
+        h.write('{')
     assert ask()
-    _row(old, joined=at(2))
-    _row(new, holderPid=None)   # nothing proves it alive
-    assert ask()
+
+
+def test_a_living_seat_elsewhere_takes_nothing(desk, capsys):
+    """The same branch name at another worktree (another repo) is not this place."""
+    old, new = _seat_at(capsys, 'kitty-1', worktree='D:/w/a', branch='kit/x', repo='one'), _seat_at(capsys, 'kitty-2', worktree='D:/w/b', branch='kit/x', repo='two')
+    then = (util.now() - datetime.timedelta(hours=2)).isoformat()
+    _row(old, joined=then, beat=then, holderPid=None)
+    _row(new, **_proof())
+    assert crash_gate.ask_first(path='D:/w/a', branch='kit/x')
+
+
+def test_a_cut_successor_that_only_its_row_names_holds_the_place(desk, capsys):
+    """Its unit cannot take a place an open one has."""
+    _row(_seat_at(capsys, 'kitty-1'), status='left')
+    new = join(capsys, type_='kitty', agent='kitty-2', run='r-kitty-2', items=['abc12222'])[2]
+    desk.dead.add(77)
+    _row(new, worktrees=['D:/w/a'], holderPid=77)   # its session is gone
+    assert crash_gate.ask_first(path='D:/w/a')
 
 
 @pytest.mark.parametrize('said', ['', 'none'])
@@ -307,7 +341,7 @@ def test_a_cut_at_a_shared_place_waits_beside_a_living_seat(desk, capsys, said):
     if said:
         answer(said)
     new = _seat_at(capsys, 'kitty-2')
-    _row(new, holderPid=os.getpid(), holderStart=None)
+    _row(new, **_proof())
     assert crash_gate.ask_first(path='D:/w/a', branch='kit/x')
 
 
