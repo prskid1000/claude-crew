@@ -2,7 +2,7 @@
 when adapters.load('transcript', 'claude') imports it. The tail reader is _kit/status.py transcript_tail.
 Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library).
 
-Sections: L14-36 _tool_what · L39-41 _root · L44-92 _last · L95-98 _text · L101-107 _first · L110-113 _meta"""
+Sections: L14-36 _tool_what · L39-41 _root · L44-93 _last · L96-99 _text · L102-108 _first · L111-114 _meta"""
 import contextlib, glob, itertools, os, re
 import os.path as osp
 
@@ -80,6 +80,7 @@ def _last(a, verb):
     s['ended'] = bool((re.search(r'"role":"assistant"', end, re.I) and re.search(r'"stop_reason":"end_turn"', end, re.I)) or re.search(r'"toolEndsTurn":true', end, re.I))
     fin = _text(jsonio.loads_or_text(end)) if s['ended'] or '[Request interrupted by user' in end else ''
     s['killed'], s['waits'] = fin.startswith('[Request interrupted by user'), fin.startswith('WAITING:')   # stopped on purpose (TaskStop, Esc); its turn ended on a wait
+    s['cut'] = '"isApiErrorMessage":true' in end   # died on a usage limit or an API error
     raw, outs = s['raw'], []
     for m in re.finditer(r'tasks(?:\\\\|/)\w+\.output', raw):   # scan back to the quote: a forward regex backtracks for seconds
         i = max(raw.rfind(ch, 0, m.start()) for ch in '"<> ') + 1

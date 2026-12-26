@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-409 board · L412-523 status · L526-696 tracker ·
-  L699-843 QA · L846-884 decisions · L887-940 retro · L943-984 anomalies · L987-1159 sweep · L1162-1199 server ·
-  L1202-1418 heartbeat
+Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-410 board · L413-524 status · L527-697 tracker ·
+  L700-844 QA · L847-885 decisions · L888-941 retro · L944-985 anomalies · L988-1160 sweep · L1163-1200 server ·
+  L1203-1419 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
@@ -382,8 +382,9 @@ def sec_board(sw):
     gone = land_gone(held, entries, sw.now, quiet, lambda d: ka.dir_tests_running(d), proc.pid_alive(run.get('pid'), run.get('start')) if run else False)
     if gone:
         h = held.get('holder')
+        to = board.send_to(h) if h != ka.TRAIN_AGENT else ''
         act = ('Restart it: bossy.py land conduct, or free the queue: bossy.py land release -Agent ' + ka.TRAIN_AGENT if h == ka.TRAIN_AGENT
-               else f"Wake it ({board.send_to(h)}: rebase, kit-tests once, push, land release) or free the queue: bossy.py land release -Agent {h} -Session {held.get('session')}")
+               else f"{f'{to}. Free' if to.startswith('NOT NOW') else f'Wake it ({to}: rebase, kit-tests once, push, land release) or free'} the queue: bossy.py land release -Agent {h} -Session {held.get('session')}")
         sw.flag('ACT', f"LAND HELD by a gone agent: {h} ({held.get('branch')}) holds the kit land queue, not live for {gone} min", act,
                 kind='LAND HELD', who=h, age=f'{gone} min', problem='land holder not live')
 

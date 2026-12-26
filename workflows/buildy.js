@@ -395,7 +395,7 @@ function reviewPrompt(a, r) {
  const ap = globs(a)   // the brief's file may be named for another task: the area travels here (precheck SCOPE had no area)
  return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}${ap ? `, paths ${ap}: precheck --scope '${ap}'` : ''}; its brief part: python -X utf8 ${DT} brief ${A.brief} ${a.id}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
-Testing-goals doc: ${ltOf(r).goalsDoc || '(none reported)'}; ${V3 ? 'judge the local test by its evidence links' : `local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}`}.
+Testing-goals doc: ${ltOf(r).goalsDoc || (V3 ? '(no path: devtools.py cases render <task> goals)' : '(none reported)')}; ${V3 ? `judge the local test by its evidence links${r.resumed ? `; record at recovery, check it: ${ltOf(r).env}` : ''}` :`local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}`}.
 Task ${a.task || A.task || '(none)'}, contracts ${A.brief}.contracts.md: report rules[] (your step 3).
 Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
 }

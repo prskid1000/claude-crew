@@ -2,11 +2,11 @@
 phone lane wait past supervise.stuckMinutes, with its holder), QA SLOW (a QA package past qa.packageMinutes, learned per lane), DEPLOY IDLE,
 STALLED (a turn ended on a wait nothing wakes), WAKE UNREAD (rows no `wake wait` printed). The build gate, env starts and trains flag on their own.
 Usage: hook point supervise-flags (bossy.lib.hooks) calls supervise_flags_waits. Exit codes: none (functions only).
-Sections: L13-138 waits · L141-174 flags"""
+Sections: L13-139 waits · L142-175 flags"""
 import glob, json, os, os.path as osp, re
 from math import inf
 
-from _kit import gate, host as khost, jsonio, log, paths
+from _kit import gate, host as khost, jsonio, log, paths, status
 from bossy.lib import util
 
 
@@ -60,7 +60,8 @@ def deploy_idle(now, min_):
     import datetime
     recs = [r for r in log.read_log(['deploy-log'], now - datetime.timedelta(days=2)) if r.get('event') == 'record']   # param-ok: lookback over one deploy cycle
     from bossy.lib import board
-    ops = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type')) == 'opsy']
+    ops = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type')) == 'opsy'
+           and not (status.tail_cached('claude', str(b.get('transcript') or '')) or {}).get('killed')]   # one stopped on purpose watches nothing
     cut = max((b for b in util.read_json_files(paths.kit_path('board')) if str(b.get('type')) == 'opsy'), key=lambda b: str(b.get('beat') or ''), default={})
     who, to = [b.get('agent') for b in ops], '; '.join(board.send_to(b.get('agent'), str(b.get('transcript') or '')) for b in ops)
     calls, out = 0, []

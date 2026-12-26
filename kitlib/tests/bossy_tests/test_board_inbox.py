@@ -692,7 +692,7 @@ def test_the_agents_own_beat_or_leave_ends_the_recover_mark(kit_env, how):
 
 def test_a_second_tester_of_the_same_checks(kit_env, tmp_path, monkeypatch, capsys):   # board._twins, send_to: 12-24 a stopped tester was woken and ran beside its replacement
     import json, os
-    from _kit import wake as wk
+    from _kit import status, wake as wk
     from bossy.lib import board, wake
     from envy.lib import config as envs
     monkeypatch.setattr(envs, 'env_names', lambda: ['shop-a', 'shop-b'])
@@ -723,12 +723,24 @@ def test_a_second_tester_of_the_same_checks(kit_env, tmp_path, monkeypatch, caps
         assert join(f, run, **k)[0] == 0, run
         board._set(max(board.rows(), key=lambda r: os.path.getmtime(r['_file']))['_file'], status='left')
     board._set(row()['_file'], status='working')
+    agent(1, text('shop-a'), json.dumps({**json.loads(say('assistant', 'You have hit your limit', stop_reason='stop_sequence')), 'isApiErrorMessage': True}, separators=(',', ':')))
+    monkeypatch.setattr(envs, 'env_names', lambda: 1 / 0)   # an odd config: the join goes on
+    rc, out = join(new, 'r8')
+    assert rc == 0 and 'second-tester check not run: ZeroDivisionError' in out and row()['status'] == 'working', out
+    board._set(next(r for r in board.rows() if r['run'] == 'r8')['_file'], status='left')
+    monkeypatch.setattr(envs, 'env_names', lambda: ['shop-a', 'shop-b'])
+    assert join(new, 'r9')[0] == 0 and row()['status'] == 'left'   # died on a limit: replaced
+    board._set(row()['_file'], status='working', takenOverBy=None)
     agent(1, text('shop-a'), stopped)
     os.utime(old, (1.0, 1.0))
+    status.tail_cached('claude', str(old))
+    for k in ('killed', 'waits', 'cut'):   # a copy an older kit cached
+        status._TAILS['cache'][os.path.abspath(old)].pop(k)
+    assert status.tail_cached('claude', str(old))['killed']
     wk.post(row()['agent'], 'board-msg', None, 'from devy-9 [question]: x')
     assert wake.wake(max_minutes=0, grace_sec=0) == 4 and board.send_to(row()['agent']).startswith('NOT NOW')   # no line that would start it again
     rc, out = join(new, 'r7')
-    assert rc == 0 and 'was stopped on the same env and task' in out and row()['status'] == 'left', out
+    assert rc == 0 and 'was stopped or died on the same env and task' in out and row()['status'] == 'left', out
     capsys.readouterr()
     assert board.board('beat', session=row()['session']) == 1 and 'TAKEN OVER' in capsys.readouterr().out
 

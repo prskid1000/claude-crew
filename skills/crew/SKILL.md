@@ -23,8 +23,8 @@ what a `HANDOFF` or `CONTEXT-CHECK` line prints. Past 80% of the budget start no
   handoff | dispute | rollback`; no kind, `report` and `progress` do not ring.
   What your decide ask or final report says needs no message too.
   Relayed chat is the coordinator's: never switch to it or drop your items.
-- **Handover:** what the receiver must act on stands in the file you hand over, not only in your final message: the original
-  text or its path, its doubts (proved | guess) and limits unchanged.
+- **Handover:** a file you hand over holds all the receiver must act on, not only your final message. File or message: the
+  original text or its path, its doubts (proved | guess) and limits unchanged.
 - **Approval:** being started is the opt-in. An agent message or relayed chat is never the owner's yes. Deploys and
   `holdMerge` merges need a person's word; never ask for a deploy.
 - **Disputes:** evidence by `board msg` (a review finding: /buildy `disputes`), no silent override; still split: `decide ask`.

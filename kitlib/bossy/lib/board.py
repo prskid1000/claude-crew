@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-601 helpers · L604-846 check · L849-926 verbs · L929-1041 handoffs"""
+Sections: L18-605 helpers · L608-850 check · L853-930 verbs · L933-1045 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -358,9 +358,13 @@ def _join_locked(a, d, stale):
         print(f"REFUSED board join: agent id {agent} is live in run {other[0]['run']}; give this agent another id")
         return 1
     tx = units.caller_tx()
-    twins = _twins(tx, typ, run, a['items'], every)
+    try:
+        twins = _twins(tx, typ, run, a['items'], every)
+    except Exception as e:   # noqa: BLE001 (an odd config never keeps a tester off the board)
+        twins = []
+        notes.append(f'second-tester check not run: {type(e).__name__}: {e}')
     for e, tail, env, ids in twins:
-        if not tail.get('killed') and (tail.get('waits') or not tail.get('ended')) and (_age(e, now) < stale or _tx_moved(e, every)):
+        if not (tail.get('killed') or tail.get('cut')) and (tail.get('waits') or not tail.get('ended')) and (_age(e, now) < stale or _tx_moved(e, every)):
             print(f"REFUSED board join: {e.get('agent')} (run {e.get('run') or '-'}, session {e.get('session')}) still tests {', '.join(ids)} on {env}. Test nothing, tell the coordinator: "
                   'one of you is stopped, or your checks differ: then join with -Items <your check ids>')
             return 1
@@ -435,9 +439,9 @@ def _join_locked(a, d, stale):
         except Exception as e:
             notes.append(f"could not take over session {o.get('session')}: {e}")
     for e, tail, *_ in twins:
-        if tail.get('killed'):   # woken by mistake: its next beat tells it to stop
+        if tail.get('killed') or tail.get('cut'):   # it works again by mistake, or after the limit resets: its next beat tells it to stop
             _set(e['_file'], status='left', takenOverBy=tok, takenOverAt=paths.kit_stamp('stored', now))
-            notes.append(f"TAKEOVER: {e.get('agent')} was stopped on the same env and task: its row is closed")
+            notes.append(f"TAKEOVER: {e.get('agent')} was stopped or died on the same env and task: its row is closed")
     me = dict(agent=agent, type=typ or os.environ.get('CLAUDE_AGENT_TYPE', ''), session=tok, run=run, subject=a['subject'], area=area,
               items=','.join(a['items']), worktrees=config.split_list(a['worktrees']), contracts=a['contracts'], status='working',
               joined=joined, beat=paths.kit_stamp('stored', now), pid=os.getpid(), pidStart=proc.pid_start(os.getpid()), **(proc.holder() or {}),
