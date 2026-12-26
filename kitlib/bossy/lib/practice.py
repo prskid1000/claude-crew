@@ -306,7 +306,7 @@ def apply_one(r):
     m = re.match(r'SIMILAR ([\w-]+)/([\w-]+)', msg)
     if m:   # merge into the near note (one fact, one note); a locked one keeps its text and this one is new
         old = notes.get(m.group(2), m.group(1))
-        merged = f"{old['body'].split(chr(10))[0].rstrip('.')}; {text}" if old else text
+        merged = f"{old['body'].split(chr(10))[0].rstrip('.')}; {text}" if old and '(a value changed)' not in msg else text   # a new count replaces the old one
         rc, msg = notes.save(merged, level=level, replaces=m.group(2), **kw)
         if rc:
             rc, msg = notes.save(text, level=level, new=True, **kw)

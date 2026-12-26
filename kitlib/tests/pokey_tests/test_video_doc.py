@@ -39,7 +39,7 @@ how_to = {'answer': 'A cook slices an onion and fries it in three steps.', 'cont
           'timeline': [{'t': '0:00', 'ref': 'k000', 'action': 'Shows the board', 'outcome': 'Onion in view'},
                        {'t': '0:12', 'ref': 'k001', 'action': 'Slices', 'screen': 'Step 2: slice thin', 'outcome': 'Rings on the board'},
                        {'t': '0:13', 'ref': 'k001', 'action': 'Stirs', 'outcome': 'Pan heats'}],
-          'findings': ['Three steps, no failure shown.'], 'confidence': 'high', 'why': 'every keyframe read'}
+          'findings': [{'t': '0:40', 'ref': 'k002', 'mark': 'seen', 'text': 'Three steps, no failure shown.'}], 'confidence': 'high', 'why': 'every keyframe read'}
 bug = dict(how_to, answer='Save fails with an error toast at 0:40.', context={'kind': 'bug report', 'product': 'Sample app', 'item': 'T-1'},
            failures=[{'t': '0:40', 'ref': 'k002', 'what': 'Save refused', 'box': [0.5, 0.0, 1.0, 0.25],
                       'errors': [{'source': 'ui', 'text': 'Could not save: code 500'}]}],
@@ -70,7 +70,7 @@ def test_video_doc_non_software_video_leaves_optional_sections_out(kit, tmp_path
     assert o['lint'] == [], o['lint']
     assert [s for s in ('## Context', '## Timeline', '## Key points', '## Confidence') if s not in t] == []
     assert not any(s in t for s in ('## Failure points', '## Task vs video', '## Reproduction', '## Open questions', 'Product / app'))
-    assert t.startswith('# Video analysis: ') and '**Result:** A cook slices' in t and '**Video kind:** how-to' in t
+    assert t.startswith('# Video analysis: ') and '**Result:** A cook slices' in t and '**Video kind:** how-to' in t and '- 0:40 k002, seen: Three steps' in t
     assert '| 0:12 | ![k001](' in t and 'Step 2: slice thin' in t and len(o['im']) == 2
 
 
@@ -87,9 +87,11 @@ def test_video_doc_bug_report_marks_the_failure_frame(kit, tmp_path):
 @pytest.mark.real
 def test_video_doc_lint_flags_a_missing_required_section(kit, tmp_path):
     body = ("t, im = render(how_to)\ntry:\n    render(dict(how_to, findings=[])); no_findings = 'rendered'\n"
-            "except ValueError as e:\n    no_findings = str(e)\nprint(json.dumps({'lint': lint(t.replace('## Key points', '## Notes')), 'nf': no_findings}))")
+            "except ValueError as e:\n    no_findings = str(e)\n"
+            "try:\n    render(dict(how_to, findings=[{'t': 0, 'ref': 'k000', 'text': 'x'}])); no_mark = ''\nexcept ValueError as e:\n    no_mark = str(e)\n"
+            "print(json.dumps({'lint': lint(t.replace('## Key points', '## Notes')), 'nf': no_findings, 'nm': no_mark}))")
     o = _run(kit, tmp_path, body)
-    assert any('missing sections: ## Key points' in x for x in o['lint']) and '"findings"' in o['nf']
+    assert any('missing sections: ## Key points' in x for x in o['lint']) and '"findings"' in o['nf'] and 'finding 1 lacks mark' in o['nm']
 
 
 @pytest.mark.real

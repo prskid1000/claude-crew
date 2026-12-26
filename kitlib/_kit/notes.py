@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-180 model · L183-447 select · L450-734 hook · L737-1064 write · L1067-1198 tidy · L1201-1212 moved"""
+Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1105 write · L1108-1239 tidy · L1242-1253 moved"""
 import importlib, json, os, re, time
 import os.path as osp
 
@@ -17,10 +17,10 @@ from _kit import config, fmt, jsonio, locks, paths, proc, stops
 LEVELS = ('kit', 'org', 'project', 'user', 'machine')   # low -> high; org and project: the private org repo only; user, machine: never pushed
 KINDS = ('rule', 'decision', 'lesson', 'fact', 'preference')   # rank order
 LOADS = ('always', 'start', 'path', 'cue', 'find')
-LISTS = ('roles', 'phases', 'repos', 'paths', 'conflicts', 'when', 'cues')   # cues: what a cue note waits for (CUE); repos: repo folder names; paths: repo-relative globs; conflicts: ids an open contradiction pairs it with; when: setting conditions (AND)
+LISTS = ('roles', 'phases', 'repos', 'paths', 'conflicts', 'when', 'cues', 'replaces')   # replaces: ids retired when this note was saved; cues: what a cue note waits for (CUE); repos: repo folder names; paths: repo-relative globs; conflicts: ids an open contradiction pairs it with; when: setting conditions (AND)
 PHASES = ('code', 'local', 'ship')
 START_CAP, START_MAX, ROLE_CAP = 1500, 25, 40   # step-0 tokens (default of notes.cap.start) and notes; start notes one role matches per level
-DUP, SIMILAR = 0.6, 0.35   # word-set overlap: the same fact / a near one
+DUP, SIMILAR, LIKE = 0.6, 0.35, 0.2   # word-set overlap: the same fact / a near one / only shown at save (7 of 100 notes have one)
 OWNERS = ('owner', 'retro', 'migrated')   # sources whose notes start reviewed (status ok)
 SECRET = re.compile(r'(?i)\b(?:passw(?:or)?d|pwd|token|secret|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|glpat|xox[bap])[-_][\w-]{16,}'
                     rf'|(?-i:\b{fmt.AWS_ID}[0-9A-Z]{{16}}\b)')   # an AWS key id: upper case only
@@ -415,6 +415,9 @@ def start_held(roles, kit=None, over=None):
     return len(start_context(router, roles, kit, over)) + STATUS_ROOM <= HOOK_CAP - 400
 
 
+SOURCE_LINE = 'A note forbids or limits: open its source before you act on it (note show <id>, then the file, commit or link it names; owner words are the source).'
+
+
 def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=None, held=False):
     """What `note inject --event start` prints ('' when the roles have no note): their bound always notes, then the capped start notes;
     held: the bound ones by id only (the main session: health's start context holds them, a compaction re-injects them)."""
@@ -428,7 +431,7 @@ def start_text(roles, phase='', projects=(), kit=None, cap=None, ws='', over=Non
         return ''
     more = ' · '.join(([f'{len(cut)} more, lower rank'] if cut else []) + ([f'{late} load when their command, file or task comes up'] if late else [])
                       + (['+ = shortened: kitbag.py note show <id>'] if any(' +' in x for x in al + out) else []))
-    more = [f"({more} · all: kitbag.py note find " + (f"--role {','.join(roles)})" if roles else '<words>)')] if more else []
+    more = [f"({more} · all: kitbag.py note find " + (f"--role {','.join(roles)})" if roles else '<words>)'), SOURCE_LINE] if more else []
     return '\n'.join([f"## notes: {', '.join(roles) or ws}"] + al + out + more)
 
 
@@ -853,9 +856,35 @@ def polar(a, b):
     return neg(a) != neg(b)
 
 
+def values(s):
+    """The words of a fact that hold a digit, dates left out: a limit, version, id or count."""
+    return set(re.findall(r'[\w!#-]*\d[\w-]*(?:\.\d+)*', re.sub(r'\d{4}-\d\d-\d\d', ' ', str(s).split('\n**Why:**')[0]).lower()))
+
+
+def revalued(a, b):
+    """Each text holds a value the other lacks: a changed fact, never the same one."""
+    return bool(values(a) - values(b) and values(b) - values(a))
+
+
+LIMIT = re.compile(r"(?i)\b(never|not|no|don't|cannot|can't|only|avoid|must|forbidden|at most)\b")
+SOURCED = re.compile(r'(?i)https?://|\w\.(?:py|js|ts|java|md|json|xml|sql|ya?ml|log)\b|\b(?=[a-f]*\d)[0-9a-f]{7,40}\b|\bdec-\w|\w!\d|\*\*Why:\*\*')
+
+
+def owner_words(n):
+    """A note only the owner replaces: protected, a rule, a decision, or saved from the owner's words."""
+    return owner_bound(n) or str(n['source']).startswith('owner')
+
+
+def _quote(n, most=30):
+    """'<level>/<id>: <its fact, cut>': the other text beside the new one."""
+    ws = n['body'].split('\n**Why:**')[0].split()
+    return f"{n['level']}/{n['id']}: " + ' '.join(ws[:most]) + (' ...' if len(ws) > most else '')
+
+
 def save(text, roles=(), level='', kind='lesson', load='start', phases=(), project='', why='', nid='', source='agent', new=False, replaces='',
          kit=None, check=None, repos=(), globs_=(), protect=False, workspace='', when=(), session='', cues=(), short=''):
     """(rc, message): one new note; a duplicate bumps the old one, a similar one asks --new or --replaces, an opposite one is a CONFLICT? candidate.
+    replaces: ids (a list or 'a,b') retired in the same step and kept in the note; after a save every other near note is printed (LIKE).
     workspace: a user or machine fact of one folder outside the kit's workspace; protect: owner words only (never expire, only the owner edits);
     when: setting conditions a start note loads under (a mode-only rule); cues: what a cue note waits for (CUE); short: the line step 0 prints."""
     body = ' '.join(str(text or '').split()) + (f"\n**Why:** {' '.join(why.split())}" if why else '')
@@ -897,32 +926,40 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if bad:
         return 2, 'note save: over the templates.md "Writing standards" note cap: ' + '; '.join(bad)
     notes = load_all(kit)
-    if replaces:   # a refused retire must not leave both notes live
-        old = get(replaces, kit=kit)
-        no = _locked_why(old, kit, source.split(':')[0]) if old else f'note save: no note {replaces}'
+    by = source.split(':')[0]
+    replaces = list(dict.fromkeys(x.strip() for x in (replaces.split(',') if isinstance(replaces, str) else replaces) if x.strip()))
+    if nid in replaces:
+        return 2, f'note save: --replaces {nid} is the --id of the new note: note edit {nid} --text'
+    for rid in replaces:   # a refused retire must not leave both notes live: every one is checked before the write
+        old = get(rid, kit=kit)
+        no = _locked_why(old, kit, by) if old else f'note save: no note {rid}'
+        if old and not no and by not in OWNERS and owner_words(old):
+            no = f"REFUSED --replaces {_quote(old)} ({old['kind']}, owner words): nothing written. Ask the owner with both texts: bossy.py decide ask"
         if no:
             return 1, no
     opp = None
-    if not new and not replaces:
-        near = sorted(((overlap(body, n['body']), n) for n in notes if n['body'] and n['id'] != nid and sorted(n.get('when') or []) == sorted(when) and (not roles or not n['roles'] or any(_in(r, n['roles']) for r in roles))),
-                      key=lambda x: (-x[0], x[1]['id']))
-        if near and near[0][0] >= DUP and not polar(body, near[0][1]['body']):   # the same fact wins over a contradiction elsewhere
-            n = near[0][1]
-            return 0, f"DUPLICATE {n['level']}/{n['id']} hits {bump(n['id'], kit)} (nothing written; a different fact: --new)"
-        opp = next((n for s, n in near if s >= SIMILAR and polar(body, n['body'])), None)
-        if opp and source.split(':')[0] != 'owner' and (opp['kind'] in ('rule', 'decision') or opp['protect'] or str(opp['source']).startswith('owner')):
+    like = sorted(((overlap(body, n['body']), n) for n in notes if n['body'] and n['id'] not in [nid] + replaces), key=lambda x: (-x[0], x[1]['id']))
+    near = [(s, n) for s, n in like if sorted(n.get('when') or []) == sorted(when) and (not roles or not n['roles'] or any(_in(r, n['roles']) for r in roles))]
+    if not new:
+        same = near[0][1] if near and near[0][0] >= DUP and not polar(body, near[0][1]['body']) and not replaces else None   # the same fact wins over a contradiction elsewhere
+        if same and not revalued(body, same['body']):
+            return 0, (f"DUPLICATE {same['level']}/{same['id']} hits {bump(same['id'], kit)} (nothing written; it changed: --replaces {same['id']}; "
+                       f"a different fact: --new)\n  {_quote(same)}")
+        opp = None if same else next((n for s, n in near if s >= SIMILAR and polar(body, n['body'])), None)
+        if opp and by != 'owner' and owner_words(opp):
             return 1, (f"CONFLICT? {opp['level']}/{opp['id']} ({opp['kind']}, owner words) says the opposite: nothing written. Ask the owner with both "
-                       f"texts: bossy.py decide ask; the note: kitbag.py note show {opp['id']}")
-        sim = [f"{n['level']}/{n['id']}" for s, n in near if s >= SIMILAR][:3]
-        if sim and not opp:
-            return 1, f"SIMILAR {', '.join(sim)}: nothing written. The same fact: note bump <id>; it replaces one: --replaces <id>; a different fact: --new"
+                       f"texts: bossy.py decide ask; the note: kitbag.py note show {opp['id']}\n  {_quote(opp)}")
+        sim = [n for s, n in near if s >= SIMILAR][:3]
+        if sim and not opp and not replaces:
+            return 1, (f"SIMILAR {', '.join(n['level'] + '/' + n['id'] for n in sim)}{' (a value changed)' if same else ''}: nothing written. "
+                       'It replaces one: --replaces <id>[,<id>]; the same fact: note bump <id>; a different fact: --new' + ''.join(f'\n  {_quote(n)}' for n in sim))
     if nid and any(n['id'] == nid and n['level'] == level for n in notes):
         return 1, f'ID-TAKEN {level}/{nid}: note edit {nid}'
     nid = nid or new_id(body, {n['id'] for n in notes})
     if not re.fullmatch(r'[a-z0-9][a-z0-9-]{1,48}', nid):
         return 2, f'note save: --id is lowercase-kebab, 2 to 49 characters (not {nid!r})'
     d, pend = folder(level, project, kit)
-    n = dict(id=nid, kind=kind, load=load, roles=list(roles), phases=list(phases), repos=list(repos), paths=list(globs_), conflicts=[opp['id']] if opp else [], when=list(when), cues=list(cues), short=' '.join(short.split()),
+    n = dict(id=nid, kind=kind, load=load, roles=list(roles), phases=list(phases), repos=list(repos), paths=list(globs_), conflicts=[opp['id']] if opp else [], when=list(when), cues=list(cues), replaces=replaces, short=' '.join(short.split()),
              project=project, source=source, status='ok' if source.split(':')[0] in OWNERS else 'new', protect=bool(protect), created=today(), updated=today(), hits=1, body=body,
              workspace=osp.abspath(workspace).replace('\\', '/') if workspace else '')
     _write(osp.join(d, nid + '.md'), n)
@@ -940,8 +977,12 @@ def save(text, roles=(), level='', kind='lesson', load='start', phases=(), proje
     if back:   # the digest's "seen again" list and kitty step 7 read this row
         _signal({'skill': str(back.get('skill') or 'kit').split(',')[0], 'kind': 'regression', 'text': body.split('\n')[0], 'ref': back.get('id') or back.get('ref')}, kit)
         msg += f" · REGRESSION {back.get('id') or back.get('text', '')[:40]}: retired {str(back.get('at'))[:10]} ({back.get('ref')}) and seen again: the fix did not hold"
-    if replaces:
-        msg += '\n' + retire(replaces, f'merged into {nid}', kit=kit, by=source.split(':')[0])[1]
+    if by not in OWNERS and LIMIT.search(body) and not SOURCED.search(body):
+        msg += f' · states a limit, names no source: note edit {nid} --why "<file:line, commit, link or run>"'
+    msg += ''.join('\n' + retire(rid, f'merged into {nid}', kit=kit, by=by)[1] for rid in replaces)
+    more = [n for s, n in like if s >= LIKE and n is not opp][:3]
+    if more:
+        msg += f'\nLIKE (read them; an outdated one: note retire <id> --why "merged into {nid}"; owner words: bossy.py decide ask):' + ''.join(f'\n  {_quote(n)}' for n in more)
     return 0, msg
 
 
@@ -1144,17 +1185,17 @@ def tidy(days=0, apply=False, kit=None):
             if a['id'] in gone or b['id'] in gone or key(a) != key(b) or polar(a['body'], b['body']):
                 continue
             s = overlap(a['body'], b['body'])
-            if s >= DUP and scope(a) == scope(b):
+            if s >= DUP and scope(a) == scope(b) and not revalued(a['body'], b['body']):
                 gone.add(b['id'])
                 plan['merge'] += 1
                 out.append(f"MERGE {b['level']}/{b['id']} into {a['id']} ({s:.2f})")
                 no = (_locked_why(a, kit, 'agent') or _locked_why(b, kit, 'agent')) if apply else ''
                 if apply and not no:
-                    _write(a['path'], dict(a, hits=hits(a, u) + hits(b, u), updated=today()))
+                    _write(a['path'], dict(a, hits=hits(a, u) + hits(b, u), replaces=list(dict.fromkeys(a['replaces'] + [b['id']])), updated=today()))
                 out += [f'  {no or act(b, "merged into " + a["id"])}'] if apply else []
             elif s >= SIMILAR and (not a['roles'] or not b['roles'] or set(a['roles']) & set(b['roles'])):
                 plan['similar'] += 1
-                out.append(f"SIMILAR {a['level']}/{a['id']} ~ {b['id']} ({s:.2f}): one fact? note save \"<both>\" --replaces {a['id']}, then note retire {b['id']} --why \"merged into <id>\"")
+                out.append(f"SIMILAR {a['level']}/{a['id']} ~ {b['id']} ({s:.2f}): one fact? note save \"<both>\" --replaces {a['id']},{b['id']}")
     if not t0 or t0 > since:
         out.append(f"EXPIRY waits: shown-tracking began {t0 or 'today'}, the {days}-day window needs all of it")
     for n in top if t0 and t0 <= since else []:

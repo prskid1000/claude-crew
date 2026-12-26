@@ -776,8 +776,8 @@ def build(key):
             (f" ({vi['reason']})" if vi.get('reason') and not vi.get('items') else '')),
             f"read: pokey.py evidence read-chunk {key} <start> <end> | -At <m:ss> -Window <s> | -AroundError", '']
     pub = load_json(osp.join(ix, 'doc', 'published.json')) or {}
-    if pub.get('doc'):   # vidy's analysis doc: read it, never the video again
-        head.insert(-2, f"analysis doc: {pub['doc']} ({pub.get('at', '')})")
+    if pub.get('doc'):   # vidy's analysis doc: its findings first, one named frame when looks matter
+        head.insert(-2, f"analysis doc: {pub['doc']} ({pub.get('at', '')}): use its findings; when the look of the screen matters, open the frame a finding names (read-chunk {key} -At <m:ss>)")
     def row(c):
         r = [f"## {c['id']} {mmss(c['start'])}-{mmss(c['end'])}{' [error: ' + ', '.join(c['flags']) + ']' if c['flags'] else ''}"]
         if c['say']:

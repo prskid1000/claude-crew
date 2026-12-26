@@ -113,7 +113,7 @@ own, no task, named in the result comment · PENDING: open.
 - Minimum: a result shot (state change: before + after) per human doc check (`finalize -Check`; "No UI trigger": or a
   `.log`); JSON only from the UI action (`save_net`, app log); FAIL: + the failing call JSON or log; verify: own `_verify`
   files.
-- A tester's video or screenshot link: `pokey.py evidence index <link>` first, never the video (vidy media.md).
+- A tester's video or screenshot link: `pokey.py evidence index <link>` first, then only the frames it names (vidy media.md).
 - Redaction: helpers write `[redacted]` for auth headers, cookies, tokens, passwords, secrets, keys; prefer QA-created
   records, mask real customer data.
 

@@ -238,7 +238,26 @@ def test_duplicate_bumps_similar_asks(kit_env):
     rc, msg = notes.save('rebase the worktree with wt sync before editing files', ['devy'])
     assert rc == 1 and msg.startswith('SIMILAR ') and 'wt-sync' in msg, msg
     rc, msg = notes.save('rebase the worktree with wt sync before editing files', ['devy'], new=True)
-    assert rc == 0 and msg.startswith('SAVED kit/'), msg
+    assert rc == 0 and msg.startswith('SAVED kit/') and 'LIKE' in msg and 'kit/wt-sync: rebase the worktree' in msg, msg   # the near one is shown
+
+
+def test_replaces_retires_in_one_step_and_keeps_the_field(kit_env):
+    from _kit import notes
+    _note('cap', 'devy budget handoff at 350000 tokens, always', source='agent', level='user')
+    _note('cap-b', 'the handoff of a devy comes at 350000', source='agent', level='user')
+    new = 'devy budget handoff at 400000 tokens, always'
+    rc, msg = notes.save(new, ['devy'])
+    assert rc == 1 and msg.startswith('SIMILAR user/cap') and '(a value changed)' in msg and '350000 tokens' in msg, msg   # never swallowed as a duplicate
+    _note('own', 'devy hands over when the owner says so', kind='decision', source='owner', level='user')
+    _note('locked', 'devy hands over with a brief', protect=True, level='user')
+    for bad in ('own', 'locked', 'none-such'):
+        rc, msg = notes.save(new, ['devy'], replaces=f'cap,{bad}')
+        assert rc == 1 and notes.get('cap') and bad in msg, msg   # one refused: nothing written, nothing retired
+    assert notes.save(new, ['devy'], replaces='cap', nid='cap')[0] == 2
+    rc, msg = notes.save(new, ['devy'], replaces='cap, cap-b')
+    n = notes.find('400000')[0]
+    assert rc == 0 and n['replaces'] == ['cap', 'cap-b'] and not notes.get('cap') and not notes.get('cap-b') and msg.count('RETIRED') == 2, msg
+    assert 'names no source' not in msg and 'names no source' in notes.save('never open the vault door', ['envy'])[1]
 
 
 def test_default_level_pick():
@@ -648,6 +667,8 @@ def test_contradiction_candidates(kit_env):
     _note('rebase-shared', 'rebase the shared branch before every push', kind='rule', protect=True, source='owner')
     rc, msg = notes.save('never rebase the shared branch before a push', ['devy'])
     assert rc == 1 and msg.startswith('CONFLICT? kit/rebase-shared'), msg   # owner words: refused, decide ask
+    _note('push-tip', 'look at the diff first', source='agent', level='user')
+    assert notes.save('never rebase the shared branch before a push', ['devy'], replaces='push-tip')[1].startswith('CONFLICT?') and notes.get('push-tip')
     _note('wt-sync', 'run wt sync before every push to main')
     rc, msg = notes.save('never run wt sync before a push to main', ['devy'])
     assert rc == 0 and 'CONFLICT? kit/wt-sync' in msg and 'only kit/wt-sync loads' in msg, msg

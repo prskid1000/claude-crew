@@ -48,9 +48,9 @@ new file, pipeline version, or a change of `detect` / `chunk` / `stt` settings o
 - JSON (`answer`, `findings` required; the rest empty = left out): `answer` · `title` · `context` {`kind` `product`
   `environment` `location` `recorded` `item`} · `timeline` [{`t` `ref` `action` `screen` `outcome`}] · `failures` [{`t`
   `ref` `what` `box` (fractions) `errors` [{`source` `text`}]}] · `findings` · `mismatches` [{`task` `video`}] · `steps` ·
-  `questions` · `confidence` `why`.
-- Published per `media.vidy.docTarget`, linked per `.attach`; the index's `analysis doc:` line: later agents read it, never
-  the video.
+  `questions` · `confidence` `why`. A finding: {`t` `ref` `mark` (`seen` on that frame | `guessed`) `text`}.
+- Published per `media.vidy.docTarget`, linked per `.attach`; the index's `analysis doc:` line: later agents use
+  its findings, keep each mark, and open the named frame when the look of the screen matters.
 
 ## Verify loop and bench
 - It runs by script (zero tokens; kitlog `media-verify` / `media-tune`): after vidy's answer, `verify <key> -Tune` runs in
