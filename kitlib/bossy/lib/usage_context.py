@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-55 context · L58-350 rows · L353-651 record · L654-769 ledger · L772-1000 summaries · L1003-1248 context flags ·
-  L1251-1391 waste
+Sections: L24-55 context · L58-350 rows · L353-651 record · L654-769 ledger · L772-1002 summaries · L1005-1250 context flags ·
+  L1253-1393 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -884,7 +884,9 @@ def context_tip(cx, head=''):
         if _f(car[i]) > 0 or _f(add[i]) > 0 or i == UX:   # 'unexplained' always shows, 0 when the estimates came out over the exact size
             ls.append(f'{CTX_CATS[i][1]} {_fz(car[i])} ({max(0, round(100 * _f(car[i]) / ct))}%) · {_fz(add[i])}')
         if i == OT and (ok := [(_f(v), OT_KINDS[k]) for k, v in enumerate(_l(cx.get('ok'))) if _f(v) > 0]):
-            ls.append('  of it, by new text: ' + ' · '.join(f'{n} {round(100 * v / sum(x for x, _ in ok))}%' for v, n in sorted(ok, reverse=True) if round(100 * v / sum(x for x, _ in ok))))
+            # sub-rows of the row above ('↳': the hover draws them in its table): share of its new text and the amount added, nothing carried per kind
+            tot = sum(v for v, _ in ok)
+            ls += ['↳ of it, by new text'] + [f'↳ {n} {round(100 * v / tot)}% · {_fz(v)}' for v, n in sorted(ok, reverse=True) if round(100 * v / tot)]
     if _f(car[UX]) < -0.05 * ct:
         ls.append(f"note: the sizes are estimates; here they add up to {round(100 * (1 - _f(car[UX]) / ct))}% of the exact total")
     ws = context_waste(cx)
