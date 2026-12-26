@@ -76,7 +76,7 @@ def test_a_result_over_the_line_is_saved_whole_and_cut(tmp_path, monkeypatch):  
     rows = json.dumps({'columns': ['id', 'body'], 'row_count': 20, 'rows': [[i, 'y' * 3000] for i in range(20)]})
     sql = ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': [{'type': 'text', 'text': rows}]})
     d = json.loads(sql[0]['text'])
-    assert len(d['rows']) == 20 and d['rows'][7][0] == 7 and d['rows'][7][1].endswith('[+2500 chars]') and 'D:/x/json' in d['cut'] and kept['json'] == rows
+    assert len(d['rows']) == 20 and d['rows'][7][0] == 7 and '[2500 chars cut]' in d['rows'][7][1] and 'D:/x/json' in d['cut'] and kept['json'] == rows
     short = json.dumps({'columns': ['n'], 'rows': [[i] for i in range(9000)]})   # no long cell: no row is ever dropped
     for j in ({'tool_name': 'mcp__db__run_sql', 'tool_response': short}, {'tool_name': 'Bash', 'tool_response': {'stdout': 'y' * 50000}},
               {'tool_name': 'WebFetch', 'tool_response': {'result': 'short'}}):

@@ -8,7 +8,7 @@ A WebFetch page or MCP row result over usage.context.bigResultTokens comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L24-71 context · L74-254 events · L257-311 search · L314-376 spill · L379-506 main
+Sections: L24-71 context · L74-254 events · L257-311 search · L314-377 spill · L380-507 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -342,15 +342,16 @@ def _cut_rows(text, cap):
         return None
     new = None
     for n in ROW_CUTS:
-        cell = lambda v: f'{v[:n]}...[+{len(v) - n} chars]' if isinstance(v, str) and len(v) > n else v
+        cell = lambda v: f'{v[:n - n // 4]}...[{len(v) - n} chars cut]...{v[-(n // 4):]}' if isinstance(v, str) and len(v) > n else v
         cut = [{k: cell(v) for k, v in r.items()} if isinstance(r, dict) else [cell(v) for v in r] if isinstance(r, list) else r for r in rows]
         if cut == rows:
             continue
-        f = new['cut'] if new else f'cells cut, all {len(rows)} rows kept; whole result: {_keep(text, "json")}'
+        f = new['cut'] if new else f'cells cut, all {len(rows)} rows kept; whole result: {_keep(text, "json")} (one line: kitbag.py shape <file> --get rows.<n>.<column>)'
         new = dict(d, rows=cut, cut=f)
         if len(json.dumps(new, ensure_ascii=False)) <= cap:
             break
-    return json.dumps(new, ensure_ascii=False, separators=(',', ':')) if new else None
+    out = json.dumps(new, ensure_ascii=False, separators=(',', ':')) if new else ''
+    return out if out and (len(out) <= cap or len(out) < len(text) * 3 // 4) else None   # a cut that saves little only hides data
 
 
 def spill_out(j):

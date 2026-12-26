@@ -748,7 +748,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
     specs = [m.group('f') for m in _PY_SPECFILE.finditer(code)] if 'exec_module(' in code else []
     scan = _PY_IMPMOD.sub('', code)
     moves = list(re.finditer(r'\bos\.chdir\(\s*[\'"]([^\'"\r\n]*)[\'"]\s*\)', code))   # one literal chdir above the imports moves the relative entries
-    moved = moves[0] if len(moves) == 1 and code.count('chdir') == 1 and all(code.find(f'import {n}', 0, moves[0].start()) < 0 for n in names if not _is_std(n.split('.')[0])) else None
+    moved = moves[0] if len(moves) == 1 and code.count('chdir') == 1 and all(_is_std(n.split('.')[0]) for n in _py_import_names(code[:moves[0].start()])) else None
     if (not dir_ or not names or _py_try_import(code) or (code.count('chdir') and not moved) or re.search(r'importlib\.|import_module|__import__|runpy|\bsite\.|\bfrom\s+sys\s+import\b|\bimport\s+sys\s+as\b', _PY_SPECLOAD.sub('', scan) if specs else scan)
             or re.search(r'PYTHONPATH', raw)
             or code.count('sys.path') != len(_PY_SYSPATH.findall(code))):
@@ -766,7 +766,7 @@ def py_import_miss(code, dir_, raw, what='python -c', cwd=''):
         rel = moved[1] if is_rooted(moved[1]) else _join_path(rel, moved[1])
     if not rel and any(not is_rooted(p) for p in front + back):
         return None
-    here = [p if is_rooted(p) else _join_path(rel, p) for p in front] + [dir_]
+    here = [p if is_rooted(p) else _join_path(rel, p) for p in front] + [rel if moved and what == 'python -c' else dir_]   # -c: the '' entry follows the chdir
     back = [p if is_rooted(p) else _join_path(rel, p) for p in back]
     for p in here + back:   # the warm guard server would keep a then-missing folder cached as None
         sys.path_importer_cache.pop(p, None)
