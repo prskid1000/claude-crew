@@ -305,7 +305,7 @@ def test_a_kit_worktree_is_sent_to_the_live_clones_learny(tmp_path, monkeypatch,
     run('-C', 'main', '-c', 'user.email=a@b.c', '-c', 'user.name=a', 'commit', '-q', '--allow-empty', '-m', 'base')
     run('-C', 'main', 'worktree', 'add', '-q', str(tmp_path / 'wt'), '-b', 'kit/x')
     monkeypatch.setattr(paths, 'KIT_DIR', str(tmp_path / 'wt'))
-    for verb in ('done', 'part', 'ship'):
+    for verb in ('prep', 'done', 'part', 'ship'):
         assert learny.run_learny(verb, prep_run='r') == 1
         out = capsys.readouterr().out
         assert f'REFUSED learny {verb}' in out and osp.join('main', 'kitlib', 'bossy', 'bossy.py') in out, out

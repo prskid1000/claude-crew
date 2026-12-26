@@ -177,7 +177,7 @@ def step_failure_groups(runs, since=MIN, admin=None, denies=()):
 @cli.aliases(prep_run=['Run'])
 def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach=False, judged='', part='', dir_='', agent='', session='', items='', file='', worker=False):
     """Run `bossy.py learny prep | done | part | ship` (old verb: tidy), print its lines, and return the exit code."""
-    if action in ('done', 'part', 'ship') and not paths.same(live := paths.main_clone(), paths.KIT_DIR):   # a worktree's own record, ledger and to-dos are empty (g-cc8d1ba2)
+    if (action in ('done', 'part', 'ship') or action == 'prep' and not dry_run) and not paths.same(live := paths.main_clone(), paths.KIT_DIR):   # a worktree's own record, ledger and to-dos are empty (g-cc8d1ba2)
         print(f'REFUSED learny {action}: this is a kit worktree\'s bossy.py; same flags on the live one: python -X utf8 "{osp.join(live, "kitlib", "bossy", "bossy.py")}" learny {action}')
         return 1
     if dry_run and action in ('part', 'ship'):
