@@ -184,3 +184,12 @@ def test_a_task_the_tracker_lacks_gets_the_command_without_it(monkeypatch):
         assert str(ex.value) == why
     monkeypatch.setattr(L, '_task_items', lambda: SimpleNamespace(task_branch=lambda t: 'fix/' + t))
     assert P.branch_of_task(o, 'lease', '') == 'fix/SEC-7'
+
+
+def test_lease_refuses_a_passed_empty_branch():
+    from _kit import cli
+    from crafty.lib.wt import wt
+    for tokens in (['lease', '-Repo', 'r', '-Branch', ''], ['lease', '-Branch', '-Agent', 'a']):
+        args, named = cli.parse(wt, tokens, 'wt')
+        with pytest.raises(cli.Stop, match='empty -Branch'):
+            wt(*args, **named)

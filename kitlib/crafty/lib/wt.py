@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-128 deps · L131-635 verb · L638-769 remove
+Sections: L25-82 helpers · L85-128 deps · L131-637 verb · L640-771 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -130,14 +130,16 @@ def set_wt_deps(path, rp, tg, from_):
 
 # ---- verb: crafty.py wt <action> (a throw -> 'Wt FAILED: <why>', exit 1)
 @cli.aliases(message=['Text'], mrs=['Mr'], task=['Item'])
-def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'sweep', 'lease', 'release', 'pool', 'help', 'push'], *, repo='', branch='',
+def wt(action: Literal['new', 'sync', 'commit', 'status', 'remove', 'list', 'sweep', 'lease', 'release', 'pool', 'help', 'push'], *, repo='', branch=None,
        target='', name='', link_from='', root='', dir='', message='', message_file='', spec='', force=False, no_stage=False, paths: list | None = None,
        allow_empty=False, prose_ok='', mrs='', task='', override='', scope='', scope_ok='', idle_hours: float = None, dry_run=False, json=False, agent='',
        session='', wait_minutes=60, reason='', migrate=False, sync=False, exact_pick='', decision='', conflicts='', takeover=False, next=''):
     """Execute a `crafty wt <action>` worktree or pool management command."""
     if dry_run and action in ('new', 'sync', 'commit', 'push', 'release', 'remove'):
         cli.no_preview(f'wt {action}', 'lease, pool, sweep')
-    o = SimpleNamespace(repo=repo, branch=branch, target=target, name=name, link_from=link_from, root=root, dir=dir, message=message,
+    if action == 'lease' and branch is not None and not branch.strip():   # an unset variable: never the last branch
+        cli.fail('Wt', 'lease got an empty -Branch: pass the branch name, or leave -Branch out for your current or last one')
+    o = SimpleNamespace(repo=repo, branch=branch or '', target=target, name=name, link_from=link_from, root=root, dir=dir, message=message,
                         message_file=message_file, spec=spec, force=force, no_stage=no_stage, paths=list(paths or []), allow_empty=allow_empty,
                         prose_ok=prose_ok, mrs=mrs, task=task, override=override, scope=scope, scope_ok=scope_ok, idle_hours=float(params.num('cleanup.worktreeIdleHours') if idle_hours is None else idle_hours),
                         dry_run=dry_run, json=json, agent=agent, session=session, wait_minutes=int(wait_minutes), reason=reason, migrate=migrate, sync=sync,
