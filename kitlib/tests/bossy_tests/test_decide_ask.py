@@ -47,7 +47,7 @@ def test_show_lists_one_decision(kit_env, monkeypatch, capsys, tmp_path):
     assert decide.decide('show', id_='dec-p') == 0 and '1100\n' in capsys.readouterr().out   # show: whole
 
 
-def test_the_owners_question_box_yes_is_a_scope_word_for_what_its_question_names(kit_env, capsys):
+def test_the_owners_question_box_yes_is_a_scope_word_for_what_its_question_names(kit_env, monkeypatch, capsys):
     """Owner 2026-12-26: a plain yes given through AskUserQuestion is the scope word, only for the one question form naming the branch or task
     and every file by its full path; the newest such answer decides."""
     b, f = 'fix/sec-9', 'web/app/Login.ts'
@@ -68,7 +68,12 @@ def test_the_owners_question_box_yes_is_a_scope_word_for_what_its_question_names
     refused += [{'gate': g} for g in ('deploy', 'merge', 'premerge', 'rollback', 'secret', 'close', 'data', 'proof', 'plan')]
     assert not [kw for kw in refused if word(**kw)]
     assert not word(branch='fix/sec-90') and not word(branch='') and not word(()) and not word((f, 'web/app/Token.ts')) and not word(('api/Login.ts',))
-    assert not decide.askuser_word([rec, {**rec, 'answer': 'No', 'answeredAt': '2'}], b, [f])   # the newer No beats the older yes
+    for later in ({}, {'source': 'chat'}, {'gate': 'scope'}):   # the newer No beats the older yes, however it was recorded
+        assert not decide.askuser_word([rec, {**rec, 'answer': 'No', 'answeredAt': '2', **later}], b, [f])
+    monkeypatch.setattr(decide.util, 'task_tag_rx', lambda: r'(?i)\bCU-(?P<id>[a-z0-9]+)')
+    login = 'fix/CU-abc12-login'
+    ask = lambda name: word(branch=login, ask=f'May {name} edit {f}?')
+    assert ask(login) and ask('CU-abc12') and not ask('fix/CU-abc12-other')   # a sibling branch of the task is another branch
     d = decide.paths.kit_path('decisions', create=True)
     jsonio.write_state(osp.join(d, 'dec-q.json'), {'id': 'dec-q', 'status': 'pending', 'kind': 'decision', 'gate': 'other', 'item': 'E3', 'question': q, 'options': opts})
     check = lambda **kw: decide.decide('check', gate='scope', **{'id_': 'dec-q', 'branch': b, 'files': f, **kw})
