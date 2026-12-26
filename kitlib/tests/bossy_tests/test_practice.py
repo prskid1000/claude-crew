@@ -97,6 +97,10 @@ def test_apply_replaces_the_old_count(kit_env):
         got = [n['body'] for n in notes.load_all() if 'by hand' in n['body']]
         assert ref.startswith('user/') and len(got) == 1 and '34x' in got[0] and '21x' not in got[0], (ref, got)
         assert notes.retire(ref.split('/')[1].split(' ')[0], 'done', by='owner')[0] == 0
+    assert notes.save('give me the link of the request; ' + text.format(21), ['devy'], kind='decision', source='owner', level='user', new=True)[0] == 0
+    practice.apply_one({'kind': 'person', 'n': 34, 'days': 5, 'scope': 'user', 'roles': ['devy'], 'text': text.format(34), 'askId': 'd-1'})
+    got = [n['body'] for n in notes.load_all() if 'by hand' in n['body']]
+    assert len(got) == 1 and 'give me the link' in got[0] and '34x' in got[0] and '21x' not in got[0], got   # the other merged fact stays
 
 
 def test_propose_once_a_day_answer_edit_reject_apply_and_drift(kit_env):

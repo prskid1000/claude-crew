@@ -242,6 +242,17 @@ def test_duplicate_bumps_similar_asks(kit_env):
     assert rc == 0 and msg.startswith('SAVED kit/') and 'LIKE' in msg and 'kit/wt-sync: rebase the worktree' in msg, msg   # the near one is shown
 
 
+def test_same_fact_or_changed_value(kit_env):
+    from _kit import notes
+    _note('a3', 'retry the flaky upload call 3 times', level='user')
+    _note('b5', 'retry the flaky upload call 5 times', level='user')
+    assert notes.save('retry the flaky upload call 5 times', ['devy'])[1].startswith('DUPLICATE user/b5')
+    _note('freeze', 'the api freeze of the mobile release ends 2026-12-01', level='user')
+    assert notes.save('the api freeze of the mobile release ends 2026-12-20', ['devy'])[1].startswith('SIMILAR user/freeze (a value changed)')
+    _note('stamp', 'keep the green lane for release builds (owner 2026-12-01)', level='user')
+    assert notes.save('keep the green lane for release builds (owner 2026-12-01, again 2026-12-20)', ['devy'])[1].startswith('DUPLICATE user/stamp')
+
+
 def test_replaces_retires_in_one_step_and_keeps_the_field(kit_env):
     from _kit import notes
     _note('cap', 'devy budget handoff at 350000 tokens, always', source='agent', level='user')
@@ -255,7 +266,9 @@ def test_replaces_retires_in_one_step_and_keeps_the_field(kit_env):
     for bad in ('own', 'locked', 'none-such'):
         rc, msg = notes.save(new, ['devy'], replaces=f'cap,{bad}')
         assert rc == 1 and notes.get('cap') and bad in msg and ('devy hands over' in msg or bad == 'none-such'), msg   # one refused: nothing written, nothing retired
-    assert notes.edit('own', text='devy never hands over')[0] == 1 and notes.retire('own', 'wrong')[0] == 1 and notes.get('own')
+    for ch in (dict(text='devy never hands over'), dict(short='devy never hands over'), dict(kind='lesson'), dict(load='find'), dict(roles=['envy']), dict(phases=['ship'])):
+        assert notes.edit('own', **ch)[0] == 1, ch
+    assert notes.retire('own', 'wrong')[0] == 1 and notes.get('own')['kind'] == 'decision'
     assert notes.save(new, ['devy'], replaces='cap', nid='cap')[0] == 2
     rc, msg = notes.save(new, ['devy'], replaces='cap, cap-b')
     n = notes.find('400000')[0]
@@ -692,6 +705,8 @@ def test_tidy_merges_and_expires_never_owner_bound(kit_env):
     _note('bound-lesson', 'omega rho nu xi', protect=True, **old)
     _note('cap-a', 'devy budget handoff at 350000 tokens, always', level='user')
     _note('cap-b', 'devy budget handoff at 400000 tokens, always', level='user')
+    _note('own-a', 'press the green button twice after lunch', level='user', source='owner', hits=2)
+    _note('own-b', 'press the green button twice after lunch today', level='user', source='owner')
     notes.mark_shown(['seen-tip'])
     assert 'EXPIRY waits' in notes.tidy()[1]   # shown-tracking began today: no window of it yet
     u = dict(notes.use(), _shown_since='2020-01-01')
@@ -700,10 +715,10 @@ def test_tidy_merges_and_expires_never_owner_bound(kit_env):
     assert rc == 0 and 'MERGE user/dup-b into keep-a' in plan and 'EXPIRE user/stale-tip' in plan and 'plan only' in plan, plan
     assert not any(x in plan for x in ('bound-', 'seen-tip', 'EXPIRE user/keep-a')), plan
     assert 'MERGE user/cap' not in plan and 'SIMILAR user/cap-' in plan, plan   # another value: a reader decides
-    assert len(notes.load_all()) == 9   # the plan changes nothing
+    assert len(notes.load_all()) == 11   # the plan changes nothing
     rc, out = notes.tidy(apply=True)
     ids = {n['id']: n for n in notes.load_all()}
-    assert sorted(ids) == ['bound-dec', 'bound-lesson', 'bound-rule', 'cap-a', 'cap-b', 'keep-a', 'seen-tip'] and ids['keep-a']['hits'] == 4 and ids['keep-a']['replaces'] == ['dup-b'], out
+    assert sorted(ids) == ['bound-dec', 'bound-lesson', 'bound-rule', 'cap-a', 'cap-b', 'keep-a', 'own-a', 'seen-tip'] and ids['keep-a']['hits'] == 4 and ids['keep-a']['replaces'] == ['dup-b'], out
 
 
 def test_retired_text_seen_again_flags(kit_env):

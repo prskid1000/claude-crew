@@ -863,7 +863,7 @@ def fact(s):
 
 def values(s):
     """The words of a fact that hold a digit (a date in brackets is its stamp, left out): a limit, version, id or count."""
-    return set(re.findall(r'[\w!#-]*\d[\w-]*(?:\.\d+)*', re.sub(r'(\([^()]*?)\d{4}-\d\d-\d\d', r'\1 ', fact(s)).lower()))
+    return set(re.findall(r'[\w!#-]*\d[\w-]*(?:\.\d+)*', re.sub(r'\([^()]*\)', lambda m: re.sub(r'\d{4}-\d\d-\d\d', ' ', m.group()), fact(s)).lower()))
 
 
 def revalued(a, b):
@@ -1004,7 +1004,7 @@ def edit(nid, level='', kit=None, by='agent', **ch):
     no = _locked_why(n, kit, by)
     if no:
         return 1, no
-    no = _owner_why(n, by) if ch.get('text') or ch.get('kind') else ''
+    no = _owner_why(n, by) if any(ch.get(k) for k in ('text', 'kind', 'short', 'roles', 'phases')) or ch.get('load') == 'find' else ''   # start -> cue or path still loads it
     if no:
         return 1, no
     owner_note = n['kind'] in ('rule', 'decision') or str(n.get('source')).startswith('owner')   # a `when` would switch it off outside one mode
