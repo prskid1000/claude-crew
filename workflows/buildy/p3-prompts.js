@@ -54,11 +54,12 @@ function postMergePrompt(a, r) {
 ${r.mrs.map((m) => `- ${m.url}`).join('\n')}
 Complete the cases spec (devtools.py cases add / result), run devtools.py finish <task> cases review --ai cases (updates the task's docs, never new ones). Report these MRs merged=true, testerGuide = the human doc link.`)
 }
+const openBranches = (r) => (r.mrs || []).filter((m) => !m.merged).map((m) => ` ${m.url}${m.branch ? ` = ${m.branch}` : ''}`).join(';')
 function continuePrompt(a, r, why) {
  return `${WHY}
 You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(RID(a))}${RID_NOTE}
 ${BOARD(a)}
-Follow ${K}/SKILL.md and ${A.brief}. Lease again (python -X utf8 ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}). Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
+Follow ${K}/SKILL.md and ${A.brief}. Lease again (python -X utf8 ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}).${openBranches(r) && ` <branch> = the open MR's source branch, never a name from the brief:${openBranches(r)} (none shown: read it from the MR).`} Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
 ${why}
 Before any edit: ${V3 ? 'read "## Impact map (before code)" of the goals doc (no path: devtools.py cases render <task> goals); crafty step 2 only for what this work touches and the map lacks; no map: step 2 whole' : 'crafty step 2 (investigate, impact map)'}.
 ${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}

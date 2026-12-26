@@ -732,6 +732,21 @@ def test_local_env_flag_once_past_an_unread_status(kit_env, monkeypatch):
     assert seen == [['TRAIN STALLED', 'MARKS EXPIRED'], ['LOCAL ENV STATUS unread this sweep'], []]
 
 
+@pytest.mark.real
+def test_a_parked_slot_with_nothing_uncommitted_is_released(kit_env, tmp_path):
+    """A slot parked for files that are gone or generated (commit.ignore) is released; a real file keeps it parked."""
+    import os, subprocess
+    from _kit import jsonio, paths
+    from bossy.lib import supervise_flags
+    for name in ('clean', 'dirty'):
+        d = tmp_path / name
+        subprocess.run(['git', 'init', '-q', str(d)], check=True)
+        jsonio.write_state(os.path.join(paths.kit_path('wt-slots', create=True), f'{name}.json'), {'slot': name, 'path': str(d), 'parked': True, 'parkedAt': '2026-01-01T00:00:00Z'}, 2)
+    (tmp_path / 'dirty' / 'a.txt').write_text('x')
+    said = [str(f) for f in supervise_flags.supervise_guard_resources()]
+    assert any('clean parked with no uncommitted file' in s for s in said) and any('dirty parked' in s and 'h:' in s for s in said)
+
+
 def test_af_park_stuck_rows_of_a_paused_run(kit_env, monkeypatch):
     from bossy.lib import supervise as sv
     _launch('web-1', paused='2026-12-07T08:00:00Z')

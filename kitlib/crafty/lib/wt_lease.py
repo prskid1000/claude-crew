@@ -12,7 +12,7 @@ from _kit.proc import git
 from crafty.lib.wt_pool import (
     WtError, _conf, _full, _is_task_id, _lines, _mtime, _same, _st_path, add_wt_root, branch_line, branch_verdict, delete_branch,
     checkout_name, g, git_dir, lease_session, meta, pool_size, pool_waiter_gone, read_slot_lease, resolve_wt_repo,
-    set_index_format, set_meta, slot_leaf, slot_name, slots, use_pool_total, wt_dirty,
+    eol_git, set_index_format, set_meta, slot_leaf, slot_name, slots, use_pool_total, wt_dirty,
 )
 
 
@@ -333,7 +333,7 @@ def wt_lease(o):
             if osp.exists(p):
                 raise WtError(f'wt lease: {p} exists but is no slot (a half-made slot or an old worktree): wt remove -Dir {p} -Force, then lease again')
             add_wt_root(osp.dirname(p))
-            g(repo, 'worktree', 'add', '-q', '--detach', p, f'origin/{o.target}')
+            g(repo, *eol_git(repo), 'worktree', 'add', '-q', '--detach', p, f'origin/{o.target}')
             set_meta(p, 'slot', got['n'])
             print(f"new slot {got['name']} (pool {len(slots(repo))}/{size}): {p}")
         else:
@@ -353,12 +353,12 @@ def wt_lease(o):
             if at and at == h0:
                 sw = git(p, 'symbolic-ref', '-m', f'checkout: moving from {h0} to {o.branch}', 'HEAD', f'refs/heads/{o.branch}')
             elif local_branch:
-                sw = git(p, 'switch', '-q', o.branch)
+                sw = git(p, *eol_git(repo), 'switch', '-q', o.branch)
             elif remote_branch:
                 g(repo, 'fetch', '-q', 'origin', o.branch)
-                sw = git(p, 'switch', '-q', '-c', o.branch, '--track', f'origin/{o.branch}')
+                sw = git(p, *eol_git(repo), 'switch', '-q', '-c', o.branch, '--track', f'origin/{o.branch}')
             else:
-                sw = git(p, 'switch', '-q', '--no-track', '-c', o.branch, f'origin/{o.target}')
+                sw = git(p, *eol_git(repo), 'switch', '-q', '--no-track', '-c', o.branch, f'origin/{o.target}')
             if sw.code:
                 said = ' '.join(f'{sw.out or ""} {sw.err or ""}'.split())
                 m = re.search(r"already (?:checked out|used by worktree) at '(?P<w>[^']+)'", said)

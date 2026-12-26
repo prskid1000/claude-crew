@@ -4,7 +4,7 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-117 state · L120-202 pipes
+Sections: L18-125 state · L128-210 pipes
 """
 import json, os, os.path as osp, re, sys, time
 
@@ -16,9 +16,17 @@ BUSY = ('created', 'pending', 'running', 'waiting_for_resource', 'preparing', 's
 
 
 # ---- state: one MR (or branch:<repo>@<branch>) -> {mr, status[, job, reason, infra, error]}
+def startable(row, job):
+    """The kit starts a manual job by itself only when it is a unit test job (owner 2026-12-26): named 'unit', and no deploy, publish or release job nor a deploys[].job."""
+    n = str(job).lower()
+    words = re.split(r'[^a-z0-9]+', n)
+    deploys = [str(d.get('job')).lower() for d in (row or {}).get('deploys') or [] if isinstance(d, dict) and d.get('job')]
+    return 'unit' in words and not re.search(r'deploy|release|publish|rollback', n) and n not in deploys
+
+
 def required_jobs(row, mr, ask):
     """[{job, status}] of the repos[] row's ci.requiredJobs [{job, paths}] that are not green on an MR into a main line whose diff touches the paths
-    (an unread or cut diff: all). A manual one is started. ask(verb, **args): the host call. The host calls a pipeline green while such a job never ran."""
+    (an unread or cut diff: all). A manual unit test job is started (startable), any other stays manual. ask(verb, **args): the host call. The host calls a pipeline green while such a job never ran."""
     from crafty.lib.scope import scope_outside
     rows = [x for x in ((row or {}).get('ci') or {}).get('requiredJobs') or [] if isinstance(x, dict) and x.get('job')]
     lines = [x for x in [row.get('target'), *(t.get('branch') for t in row.get('targets') or [] if isinstance(t, dict))] if x] if rows else []
@@ -34,7 +42,7 @@ def required_jobs(row, mr, ask):
     for x in due:
         j = next((j for j in jobs if isinstance(j, dict) and j.get('name') == x['job']), {}) if isinstance(jobs, list) else None
         st = 'unknown' if j is None else host.ci_word(j.get('status')) if j else 'missing'
-        if st == 'manual':
+        if st == 'manual' and startable(row, x['job']):
             try:
                 r = ask('ci.play', id=j.get('id'))
             except stops.Stopped as e:   # the owner's stop holds this start: the job stays manual, the MRs after it go on

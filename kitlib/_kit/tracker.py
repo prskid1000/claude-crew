@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-169 setup · L172-429 helpers · L432-635 reads · L638-1250 writes · L1253-1363 prior ·
-  L1366-1375 moved
+Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1258 writes · L1261-1371 prior ·
+  L1374-1383 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -167,6 +167,14 @@ def task_tag_rx():
     if v.get('branchRx'):
         return str(v['branchRx'])
     return f'(?<![A-Za-z0-9])(?P<id>{v["idPattern"]})(?![A-Za-z0-9])' if v.get('idPattern') else ''
+
+
+def is_task_id(tid):
+    """False when tid cannot be this tracker's task id (vocab.json trackers.<type>.idShape / idPattern; neither: any id): an item with no task gets no lookup, link or tag."""
+    c = conf()
+    v = (vocab().get('trackers') or {}).get(c.tracker_type) or {}
+    rx, tag, t = v.get('idShape') or v.get('idPattern'), c.tracker_tag or '', str(tid or '')
+    return bool(t) and (not rx or bool(re.fullmatch(rx, t[len(tag):] if tag and t.startswith(tag) else t)))
 
 
 # ---- helpers: shared by the vendors (old __Tr*)

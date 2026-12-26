@@ -215,9 +215,10 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
     with pytest.raises(cli.Stop, match='no such path'):
         ckf(dir=str(tmp_path / 'kitlib'), step='test', tests='kitlib/nope/test_zz.py')
     pb = kitfn('crafty.lib.check', 'path_builds')   # repos[].builds: a run joins -Step build when its glob matches a change
-    conf = {'builds': [{'glob': 'ui/projects/site-*/**', 'run': 'yarn build-site'}, {'glob': 'api/**', 'run': 'mvn x'}]}
+    conf = {'builds': [{'glob': 'ui/projects/site-*/**', 'run': 'yarn build-site'}, {'glob': 'api/**', 'run': 'mvn x'}, {'glob': 'ui/projects/site-*/**', 'run': 'yarn test:site', 'step': 'test'}]}
     ck = lambda *fs: {'repo': lambda: {'top': str(tmp_path), 'conf': conf}, 'changed': lambda: [str(tmp_path / f) for f in fs]}
     assert pb(ck('ui/projects/site-renderer/a/site-render.css')) == ['yarn build-site'] and pb(ck('ui/src/app.ts')) == []
+    assert pb(ck('ui/projects/site-app/a.spec.ts'), 'test') == ['yarn test:site'] and pb(ck('api/a.java'), 'test') == []
 
 
 @pytest.mark.real

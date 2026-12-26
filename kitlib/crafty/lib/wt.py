@@ -196,17 +196,17 @@ def _new(o):
     g(o.repo, 'fetch', '-q', 'origin', o.target)
     remote = _out(git(o.repo, 'ls-remote', '--heads', 'origin', f'refs/heads/{o.branch}'))   # bare name would suffix-match
     if git(o.repo, 'show-ref', '--verify', '--quiet', f'refs/heads/{o.branch}').code == 0:   # -B would lose unpushed commits
-        g(o.repo, 'worktree', 'add', path, o.branch)
+        g(o.repo, *P.eol_git(o.repo), 'worktree', 'add', path, o.branch)
         print(f'local branch {o.branch} exists: checked out as is' + (' (also on origin: compare before pushing)' if remote else ''))
     elif remote:
         g(o.repo, 'fetch', '-q', 'origin', o.branch)
-        g(o.repo, 'worktree', 'add', '-b', o.branch, path, f'origin/{o.branch}')
+        g(o.repo, *P.eol_git(o.repo), 'worktree', 'add', '-b', o.branch, path, f'origin/{o.branch}')
         print(f'branch {o.branch} on origin: checked out')
     else:
         clash = P.new_branch_clash(o.repo, o.branch)
         if clash:
             raise WtError(f"wt new: branch '{o.branch}' clashes with the existing branch '{clash}' (git cannot hold both: a branch name is a path): pass the full branch name")
-        g(o.repo, 'worktree', 'add', '-b', o.branch, path, f'origin/{o.target}')
+        g(o.repo, *P.eol_git(o.repo), 'worktree', 'add', '-b', o.branch, path, f'origin/{o.target}')
     set_meta(path, 'target', o.target)
     if o.scope:   # brief agents[].paths
         from _kit.config import split_list
