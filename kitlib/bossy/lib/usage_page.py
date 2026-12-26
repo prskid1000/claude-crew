@@ -110,7 +110,7 @@ def format_usage_html(u, h, runs_only=False):
             wsc = w_by.get(str(r0['k'])) or {'v': [0, 0, 0], 'tx': ['', '', ''], 'tips': ['none', 'none', 'none'], 'ignored': ''}
             w_tone = ['warn' if wsc['v'][0] else '', 'act' if wsc['v'][1] else '', '']
             types = ' · '.join(f"{t['k']} {t['n']} steps, avg {tk(t['avg'])}" for t in r0.get('types') or [] if t)
-            title = f"{r0['k']}: {types}" + (f"\n{context_tip(r0['cx'])}" if r0.get('cx') and _i(r0['cx'].get('n')) else '') + (f"\nwaste ignored:\n{wsc['ignored']}" if wsc.get('ignored') else '')
+            title = f"{r0['k']}: {types}" + (f"\n{context_tip(r0['cx'])}" if r0.get('cx') and _i(r0['cx'].get('n')) else '') + ('\nwaste ignored: ' + ' · '.join(x.replace(' · ', ', ') for x in wsc['ignored'].split('\n')) if wsc.get('ignored') else '')
             t3 = (f"{mn(r0.get('avgMin'))}, avg of {r0['n']} steps: active time" + (f", wall clock for the {r0['wallN']} without a split" if _i(r0.get('wallN')) else '')
                   + (f"; the cell: the {r0['tmN']} with one\n{split_tip({'tm': tim0['tm']})}" if _i(r0.get('tmN')) else ''))
             t4 = f"{mn(r0.get('p90Min'))}, p90 of {r0['n']} steps (active time" + (f"; wall clock for {r0['wallN']}" if _i(r0.get('wallN')) else '') + ')'

@@ -115,8 +115,8 @@ def test_shell_output_is_classed_by_its_reader_and_split_by_kind(kit_env):
     uc.add_context_call(cx, 5000, '2026-12-05T10')
     whole = uc.context_whole(cx)
     tip = uc.context_tip(uc.context_cut(whole, cx['hours']))
-    subs = lambda t: [x.split(' · ')[0] for x in t.split('\n') if x.startswith('↳ ')]   # sub-rows of 'other output + web', one a line
-    assert subs(tip) == subs(uc.context_tip(uc.join_context([whole]))) == ['↳ of it, by new text', '↳ git 75%', '↳ web 25%'], tip
+    subs = lambda t: [x for x in t.split('\n') if x.startswith('↳ ')]   # sub-rows of 'other output + web', one a line
+    assert subs(tip) == subs(uc.context_tip(uc.join_context([whole]))) == ['↳ of it, by new text', '↳ git 75% · 543', '↳ web 25% · 181'], tip
 
 
 def test_ledger_items_sum_to_each_calls_exact_size(kit_env, tmp_path, monkeypatch):
@@ -163,6 +163,8 @@ def test_context_tip_rows_parse_on_the_page(kit_env):
     lines = tip[tip.index('carried (re-sent each call) · added:') + 1:]
     assert lines[0].startswith('kit instructions 1.3B (') and lines[-1].startswith('unexplained 0 (0%)') and len(lines) == 11 and all(row.match(x) for x in lines), lines
     assert ' · kit 46% (instructions + scripts + work files) · ' in tip[0]
+    sub = re.compile(js[js.index('SUB=/') + 5:js.index('$/;', js.index('SUB=/')) + 1])
+    assert sub.match('↳ glab / gh 7% · 12k').groups() == ('glab / gh', '7%', '12k')
     tile = re.compile(js[js.index('TILE=/') + 6:js.index('$/,', js.index('TILE=/')) + 1])
     assert tile.match('start 1.3B').groups() == ('start ', '1.3B', None, '') and tile.match('total 1.2M tokens · ≥$3.50')
     assert [row.match(f'cost of all tokens {x}').group(2) for x in ('$12', '≥$12', 'no price')] == ['$12', '≥$12', 'no price']
