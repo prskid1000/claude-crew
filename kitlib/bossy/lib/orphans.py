@@ -17,8 +17,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L30-141 helpers · L144-274 work · L277-296 slot · L299-384 records · L387-457 flags · L460-492 status agents ·
-  L495-530 verb"""
+Sections: L30-141 helpers · L144-274 work · L277-296 slot · L299-404 records · L407-478 flags · L481-513 status agents ·
+  L516-551 verb"""
 import datetime, hashlib, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
@@ -326,11 +326,11 @@ def orphan_records(kit=None, dropped=None, stored=False):
     """List open orphan records (each annotated with 'file'); a retired branch (orphan done) stays out while its tip is the retired one;
     dropped (a list: supervise only, one tracker read per slot record): a pool slot record whose task is in test, promoted or closed
     and whose work is all on origin is removed and named there.
-    stored (health): the records as their files hold them, no git and no origin call per record (50 records: 71 processes, 2
+    stored (health): the records as their files hold them, no origin call and no count per record (50 records: 71 processes, 2
     ls-remote); each sweep verifies and removes them."""
     kit = kit or paths.KIT_DIR
     if stored:
-        return [o for o in util.read_json_files(paths.kit_path('orphans')) if not o.get('retired') and o.get('branch') != _train()]
+        return _stored(kit)
     base, out, recs = orphan_base(kit), [], list(util.read_json_files(paths.kit_path('orphans')))
     retired = {str(o.get('branch') or ''): str(o['retired'].get('head') or '') for o in recs if isinstance(o.get('retired'), dict)}
     on_origin, refs = {}, {}   # repo -> _remote_heads of all its remote-only records; its local refs in one listing (12-26: 260 rev-parse calls a sweep)
@@ -380,6 +380,26 @@ def orphan_records(kit=None, dropped=None, stored=False):
         if not left and b in retired and retired[b] == (have.get(f'refs/heads/{b}') or have.get(f'refs/remotes/origin/{b}') or ''):   # '' = retired with the branch gone (only its wip copy left): stays retired
             continue
         o['file'] = f
+        out.append(o)
+    return out
+
+
+def _stored(kit):
+    """The record files less the retired ones: one ref listing per repo that has one, a status where its worktree still is."""
+    recs, refs, out = list(util.read_json_files(paths.kit_path('orphans'))), {}, []
+    retired = {str(o.get('branch') or ''): o['retired'] for o in recs if isinstance(o.get('retired'), dict)}
+    for o in recs:
+        b, repo = str(o.get('branch') or ''), str(o.get('repo') or '') or kit
+        if b == _train():
+            continue
+        r = retired.get(b)
+        if r and _patch_key(o) in ('', r.get('patch')) and not (o.get('path') and osp.exists(str(o['path'])) and _g(str(o['path']), 'status', '--porcelain')[1]):
+            if repo not in refs:
+                c, rows = _g(repo, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/remotes/origin')
+                refs[repo] = None if c else dict(x.split(' ') for x in rows)
+            have = refs[repo]   # None: not listed, nothing proves the tip is the retired one
+            if have is not None and str(r.get('head') or '') == (have.get(f'refs/heads/{b}') or have.get(f'refs/remotes/origin/{b}') or ''):
+                continue
         out.append(o)
     return out
 
@@ -453,7 +473,8 @@ def health_lines_orphans(kit=None):
     if not n:
         return None
     names = ', '.join(f"{o.get('name')} {o.get('branch')}" for o in n[:4])
-    return (f'ORPHAN WORK: {len(n)} open ({names}): relaunch each from its record (bossy.py supervise lists the prompts); '
+    return (f'ORPHAN WORK: {len(n)} open at the last sweep ({names}): bossy.py orphan list checks them; relaunch each still open from its record '
+            '(bossy.py supervise lists the prompts); '
             'checked and kept out of main: bossy.py orphan done -Name <record> -Why <reason>')
 
 

@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-780 prepush · L783-820 land · L823-954 weekly tests · L957-984 state lint · L987-1046 precommit · L1049-1308 health verb ·
-  L1311-1330 moved"""
+  L691-780 prepush · L783-820 land · L823-954 weekly tests · L957-984 state lint · L987-1046 precommit · L1049-1315 health verb ·
+  L1318-1337 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1092,7 +1092,7 @@ def _health_kit_lines(kit):
     return [f"kit: {'; '.join(parts)}"] if parts else []
 
 
-STATUS_FIRST = ('left out', 'unfinished runs', 'runs of other', 'heartbeat')   # lines the coordinator acts on at once (bossy E1, E3)
+STATUS_FIRST = ('left out', 'owner asks', 'unfinished runs', 'runs of other', 'heartbeat')   # lines the coordinator acts on at once (bossy E1, E3)
 
 
 def pyc_line(dont_write, prefix):
@@ -1189,12 +1189,13 @@ def health(*, flow=False, fetch=False, checks=False):
             except Exception as e:
                 print(f'health: wake check: {e}', file=sys.stderr)
         return 0
-    hook = None
+    hook, unread = None, False
     if sys.stdin is not None and not sys.stdin.isatty():   # workflows die with their session
         box = []
         reader = threading.Thread(target=lambda: box.append(sys.stdin.read()), daemon=True)   # a pipe nobody closes: 2 s, not a hang
         reader.start()
         reader.join(_HOOK_STDIN_SEC)
+        unread = not box   # a busy machine: still a hook, the limit holds
         try:
             hook = json.loads((box[0] if box else '') or 'null')
         except ValueError:
@@ -1248,6 +1249,12 @@ def health(*, flow=False, fetch=False, checks=False):
         stopped.extend(ask)
         return msgs + ask
 
+    def asks():
+        from bossy.lib import supervise
+        pd = supervise.pending_decisions()
+        if pd:
+            return f"owner asks open: {len(pd)} ({', '.join(str(d.get('id')) for d in pd[:4])}): python -X utf8 '{orch}' decide list -Pending"
+
     def heartbeat():
         from bossy.lib import sessions
         od = [x for x in [sessions.beat_overdue()] if x]   # after a compaction too
@@ -1288,15 +1295,15 @@ def health(*, flow=False, fetch=False, checks=False):
         return f'Kit learning: {due}. Run /learny to turn them into lessons and rule updates.' if due else None
 
     # quick local reads first, git next: what the limit cuts is the slow end
-    parts = [('unfinished runs', unfinished), ('heartbeat', heartbeat), ('background checks', background),
+    parts = [('owner asks', asks), ('unfinished runs', unfinished), ('heartbeat', heartbeat), ('background checks', background),
              ('sessions', lambda: hooks.run('os_beat_health') + hooks.run('sessions_line')),
              ('python cache', lambda: pyc_line(sys.flags.dont_write_bytecode, sys.pycache_prefix) or None),
              ('local model', local_line), ('repo sweep', repos), ('kit learning', retro)]
     checks_ = [(t.rpartition('health_lines_')[2].replace('_', ' '), t, fn) for t, fn in hooks.targets('health_lines')]   # audit nudge, mirrors, org, orphans, ...
     slow = ('mirror', 'org')   # git per call
-    parts += [(n, fn) for n, _, fn in sorted(checks_, key=lambda c: c[0] in slow)]
-    parts.insert(len(parts) - len(slow), ('kit repo', lambda: _health_kit_lines(kit)))
-    msgs, late = _within(parts, t0 + _STATUS_SEC if isinstance(hook, dict) else None)
+    parts += [(n, fn) for n, _, fn in checks_ if n not in slow]
+    parts += [('kit repo', lambda: _health_kit_lines(kit))] + [(n, fn) for n, _, fn in checks_ if n in slow]
+    msgs, late = _within(parts, t0 + _STATUS_SEC if isinstance(hook, dict) or unread else None)
     if late:
         msgs.insert(0, f"left out (not done in {_STATUS_SEC} s): {', '.join(late)}: python -X utf8 '{orch}' health")
     cap, floor = notes.HOOK_CAP, notes.STATUS_ROOM

@@ -125,8 +125,11 @@ def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, c
     import io
     import sys
     import threading
-    from _kit import notes
-    from bossy.lib import hooks, kit_admin, supervise_report
+    from _kit import host, jsonio, notes, paths
+    from bossy.lib import hooks, kit_admin, outcomes, supervise_report
+    jsonio.write_atomic(os.path.join(paths.kit_path('decisions', create=True), 'dec-x.json'), json.dumps({'id': 'dec-x', 'status': 'pending'}))
+    monkeypatch.setattr(host, 'repo_sweep', lambda: None)
+    monkeypatch.setattr(outcomes, 'retro_due', lambda: None)
     gate = threading.Event()
     monkeypatch.setattr(kit_admin, '_STATUS_SEC', 0.5)
     monkeypatch.setattr(kit_admin, '_health_kit_lines', lambda kit: gate.wait(30) and [])
@@ -142,7 +145,7 @@ def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, c
         return json.loads(capsys.readouterr().out.strip().splitlines()[-1])['hookSpecificOutput']['additionalContext']
     try:
         ctx = run()
-        assert ctx.startswith('## rules') and 'left out (not done in 0.5 s): kit repo' in ctx
+        assert ctx.startswith('## rules') and 'left out (not done in 0.5 s): kit repo' in ctx and 'owner asks open: 1 (dec-x)' in ctx
         size = 2000
         ctx = run()
         assert ctx.startswith('## rules') and len(ctx) <= notes.HOOK_CAP and 'LEFT OUT at the 10000-character hook cap' in ctx
