@@ -51,7 +51,10 @@ def test_closed_stdout_reader_is_no_crash_other_oserror_is(capsys, monkeypatch):
     assert cli.run_verb('x.py', 'cut', cut, []) == 1 and 'cut FAILED: BrokenPipeError' in capsys.readouterr().err   # stdout still writes: a real failure
     assert cli.run_verb('x.py', 'stamp', stamp, []) == 1 and 'stamp FAILED: OSError' in capsys.readouterr().err
     monkeypatch.setattr(cli.sys, 'stdout', types.SimpleNamespace(flush=lambda: (_ for _ in ()).throw(OSError(22, 'Invalid argument')), fileno=lambda: -1))   # the reader is gone
+    rows = []
+    monkeypatch.setattr(cli.log, 'write_log', lambda *a: rows.append(a))
     assert cli.run_verb('x.py', 'cut', cut, []) == 0
+    assert [r[2] for r in rows if r[1] == 'end'][-1].get('error') is None
 
 
 def test_dispatch_help_lists_verbs_only_when_usage_names_none(capsys):

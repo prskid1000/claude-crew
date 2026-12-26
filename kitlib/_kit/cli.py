@@ -341,7 +341,7 @@ def run_verb(script, verb, fn, tokens, usage=''):
         rc, why = 130, 'interrupted'
     except Exception as e:
         if pipe_closed(e):   # a reader that stopped early (| head): not a crash
-            rc, why = 0, 'stdout closed by its reader'
+            rc = 0   # no `why`: an ended call with one is listed as a script error
         else:
             import traceback   # only on a crash: hooks start fast
             at = traceback.extract_tb(e.__traceback__)[-1]

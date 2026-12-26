@@ -31,8 +31,8 @@ args); `<kit>/skills/crafty/references/templates.md` "Writing standards" (your k
    -Mandate '<words>'`). Reuse a task first (`crafty.py prior -Task <id> -Query '<words>'`): extend it (`tracker scope`); new
    only via `tracker create -NewTask '<why it cannot be folded in>'`.
 2. **Impact check** per item (read-only): callers of each changed API, method, table; settings and switches on the path;
-   live data shapes; open MRs on the same files; bugs: a repro plan; each old test whose expectation an S-id changes: named in
-   the item's row, in `paths`. Each finding -> the item's row or Overlaps.
+   live data shapes; open MRs on the same files; bugs: a repro plan; each old test an S-id changes (Grep the old text): in
+   the item's row and `paths`. Findings -> item row or Overlaps.
 3. **Areas, Debate, Tasks, Data `task`:** templates.md "Wave brief"; disjoint files, `paths` from the impact check.
 4. **Contracts** per crossing field or endpoint: name, type, producer, consumers, merge and deploy order,
    backward-compatible; a rule keeps its spec wording, checked by one `revy` kind plan.

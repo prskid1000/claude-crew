@@ -67,11 +67,11 @@ python -X utf8 $D checkpoint -Agent <id> -Run <run> -Step loop -Item <task> -Dir
 - **Board** (join and leave: skills/crew/SKILL.md "Start"): `beat -Session <t> -Status "<doing>"` before builds and pushes;
   `check -Worktree <wt> -Session <t>` before each commit (claims it, cleanup keeps it; another writer -> stop, tell the
   coordinator); DUPLICATE -> write nothing.
-- **Worktrees:** a fixed pool per repo (`pool.size`, `repos[].poolSize`): `wt lease` one per repo and branch (all busy:
+- **Worktrees:** a fixed pool per repo: `wt lease` one per repo and branch (all busy:
   queues); `wt release -Agent <id>` when done (uncommitted work -> WIP commit, or the patch file `wt lease -Branch`
-  prints). Fix round, resume, handoff: lease the same branch again (never shared). `wt new` only for env, deploy merge,
-  kit. Deps-differ warning -> `-LinkFrom <target checkout>`. Worktrees link the `repos[].linkFromByTarget` stores, never
-  copy or install (configuration.md "Dependency stores").
+  prints). Fix round, resume, handoff: lease the MR's branch again (not `wip/`, never shared), use the
+  printed path. `wt new` only for env, deploy merge, kit. Deps-differ warning -> `-LinkFrom <target checkout>`.
+  Worktrees link the `repos[].linkFromByTarget` stores, never copy or install (configuration.md "Dependency stores").
 - **Gate:** every build and test runs through `crafty.py check` (or `gate -Cmd "<cmd>"`, the memory gate); waits and kills
   are normal; run it in the foreground (no stdin read); past 3 min it goes on in the background: crew "Waits".
   Still queued when you must stop: push, Draft MR `Not run: <gate>`, report NOT_MERGED.
