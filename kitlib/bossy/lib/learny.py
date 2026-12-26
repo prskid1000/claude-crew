@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-579 learny · L582-760 the issue ledger · L763-1043 the run record
+Sections: L21-579 learny · L582-760 the issue ledger · L763-1048 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -921,7 +921,7 @@ def _todo(*a):
 
 
 def todo_file(code):
-    return osp.join(paths.kit_path('agents', create=True), 'kitty', f"kit-{re.sub(r'-p[0-9]+$', '', code)}.md")
+    return osp.join(paths.kit_path('agents', create=True), 'kitty', f"kit-{re.sub(r'-[pf][0-9]+$', '', code)}.md")
 
 
 def _todo_rows(run, proposed):
@@ -1041,3 +1041,8 @@ def _ship_marks(s, sha):
         for g in dict.fromkeys(re.findall(LEDGER_ID, m.group(0) if m else '')):
             ledger_fix(g, sha[:9])
         _todo('done', todo_file(code), code)
+    for x in s['findings']:   # boarded with them: only a blocking finding holds the ship, the rest is owed (learny-19 lost 2 should-fix)
+        if x.get('sha') == sha and x.get('state') == 'open' and x.get('severity') == 'should-fix':
+            code = f"{s['run']}-{x['id']}"
+            text = ' '.join(f"{x.get('file', '')}:{x.get('line', '')} {x.get('problem', '')} Fix: {x.get('fix', '')}".split()).replace('·', ';')
+            _todo('add', todo_file(code), code, text, sha[:9])

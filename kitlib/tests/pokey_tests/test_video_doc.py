@@ -190,8 +190,15 @@ o['side'] = v.key_of(os.path.join(TMP, 'c.mp4')) != v.key_of(os.path.join(TMP, '
 taken, lock, tool0, grow = [], v.busy, v.tool, os.path.join(TMP, 'c.mp4')
 def grown(key, minutes):
     taken.append(key); open(grow, 'ab').write(b'more'); return types.SimpleNamespace(close=lambda: None)
-v.busy, v.tool = grown, lambda n: ''; v.v_fetch(grow); o['onekey'] = bool(v.ix_dir(taken[0])); v.busy, v.tool = lock, tool0   # a file still being written
-v.sha_file = lambda p: 's'; v.tool = lambda n: ''; link = 'https://media.example/x.mp4'
+v.busy, v.tool = grown, lambda n: ''; v.v_fetch(grow); o['onekey'] = bool(v.ix_dir(taken[0]))   # a file still being written
+a, b = (os.path.join(TMP, n) for n in ('s1.png', 's2.png'))
+for p in (a, b): cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p)
+log0, grow, v.log = v.log, a, lambda *x: None
+o['oneindex'] = v.v_index(a) == 0 and bool(v.ix_dir(taken[-1])); v.busy, v.tool, v.log = lock, tool0, log0
+v.tool = lambda n: ''
+for p in (a, b): cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p)
+v.fetch(a); cv2.imencode('.png', np.ones((4, 6, 3), np.uint8))[1].tofile(a); o['own'] = v.sha_file(v.fetch(b)['file']) == v.sha_file(b)   # a changed original is never its copy's answer
+v.sha_file = lambda p: 's';v.tool = lambda n: ''; link = 'https://media.example/x.mp4'
 def good(link, d):
     p = os.path.join(d, 'a.mp4'); open(p, 'w').close(); return {'kind': 'video', 'file': p}
 v.select = lambda l: 'http'; v.FETCHERS['http'] = good; first = v.fetch(link)
@@ -230,4 +237,4 @@ i = v.probe('x'); o['size'] = [i['width'], i['height']]
 p = os.path.join(TMP, 'b\u00e9.png'); cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p); o['img'] = list(v.imread(p).shape); o['none'] = v.imread('nope') is None
 v.keyframes = lambda *a: None; o['again'] = v.detect('x', i, TMP).get('degraded')
 print(json.dumps(o))"""
-    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True, 'copy': True, 'side': True, 'onekey': True}
+    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True, 'copy': True, 'side': True, 'onekey': True, 'oneindex': True, 'own': True}

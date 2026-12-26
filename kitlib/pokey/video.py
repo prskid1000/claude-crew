@@ -383,7 +383,7 @@ def fetch(link, refresh=False, key=''):
             os.replace(was, src)
         except OSError:   # Windows: a run still has the partial file open
             return dict(unreadable('another run still reads a file of a failed refresh: run this again when it ends'), key=key, link=link, fetcher=name, sidecars={}, meta={})
-    if old and not refresh and old.get('kind') in ('video', 'image') and osp.isfile(old.get('file', '')) and (name != 'file' or old.get('srcSha') == sha_file(link)):
+    if old and not refresh and old.get('kind') in ('video', 'image') and osp.isfile(old.get('file', '')) and (name != 'file' or (old.get('srcSha') == sha_file(link) and old.get('sha') == sha_file(old['file']))):
         old['cached'] = True
         return old
     shutil.rmtree(was if osp.isdir(src) else src, ignore_errors=True)
