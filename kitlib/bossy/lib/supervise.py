@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-160 context · L163-291 workflows · L294-411 board · L414-525 status · L528-690 tracker ·
-  L693-837 QA · L840-878 decisions · L881-934 retro · L937-978 anomalies · L981-1153 sweep · L1156-1193 server ·
-  L1196-1412 heartbeat
+Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-409 board · L412-523 status · L526-688 tracker ·
+  L691-835 QA · L838-876 decisions · L879-932 retro · L935-976 anomalies · L979-1151 sweep · L1154-1191 server ·
+  L1194-1410 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
@@ -36,7 +36,7 @@ class Sweep:
     def __init__(self, now, state, auto_fix=False, me='', budget=None, scope=''):
         self.now, self.state, self.auto_fix, self.me, self.scope = now, state, auto_fix, me, scope
         budget = int(param('supervise.sweepBudgetSec')) if budget is None else budget
-        self.flags, self.lines, self.ran, self.pending, self.act_sec, self.skipped, self.timed_out = [], [], {}, [], {}, [], []
+        self.flags, self.lines, self.ran, self.pending, self.act_sec, self.skipped = [], [], {}, [], {}, []
         self.budget, self.deadline, self.cur, self.cache = budget, time.time() + budget, '', {}
         self.res, self.owner_info, self.ram_need, self.rows, self.entries, self.active, self.stale = [], [], 0.0, [], [], [], []
         self.wf_dirs, self.wf_agents, self.live_labels, self.running_labels, self.done_labels = [], [], [], [], []
@@ -120,18 +120,16 @@ class Sweep:
         from bossy.lib import supervise_report as srep
         return list(srep.background_call(name, proc.kit_entry(skill), list(a)) or [])
 
-    def __getitem__(self, key):
-        """Mapping view for supervise_report sweep_call: deadline (naive local), cost (learned call seconds), and timedOut."""
-        return {'deadline': lambda: datetime.datetime.fromtimestamp(self.deadline), 'cost': lambda: self.cost,
-                'timedOut': lambda: self.timed_out}[key]()
-
     def bounded(self, skill, a):
-        """Run a check with its configured sweep mode (90 s run budget; plan/deployed/intest/scope inline)."""
+        """Start a check in the background and return its last finished run's lines: no call can use up the sweep's budget."""
         from bossy.lib import supervise_report as srep
-        call = srep.sweep_call
-        mode = srep.sweep_mode(list(a))
-        return list(call(self, ' '.join([osp.basename(proc.kit_entry(skill))] + list(a[:2])), proc.kit_entry(skill), list(a),
-                         background=mode == 'background', detached=mode == 'detached') or [])
+        entry = proc.kit_entry(skill)
+        name = ' '.join([osp.basename(entry)] + list(a[:2]))
+        cost = float(self.cost.get(name) or 0)
+
+        def learn(s):
+            self.cost[name] = round(0.7 * cost + 0.3 * s, 2)
+        return list(srep.background_call(name, entry, list(a), learn, cost) or [])
 
 
 def mark_left(e, as_='crashed', guess=False):
@@ -1094,9 +1092,9 @@ def _beat(sw, auto_fix):
     for name, f in due_sections(sw.starved):
         _run(sw, name, f)
     late = [s for s in sw.skipped if s not in sw.ran]
-    if late or sw.timed_out:
+    if late:
         slow = ', '.join(f'{k} {v:.0f} s' for k, v in sorted(sw.ran.items(), key=lambda kv: -kv[1])[:3])
-        sw.flag('WATCH', f"sweep hit its {sw.budget} s budget: skipped {', '.join(late + [f'{t} (timed out)' for t in sw.timed_out])}; slowest: {slow}",
+        sw.flag('WATCH', f"sweep hit its {sw.budget} s budget: skipped {', '.join(late)}; slowest: {slow}",
                 'Partial result: the skipped sections go first next round; a repeat: speed up the slowest (calls log "sweep" lines).')
     if sw.pending:
         sw.line(f"pending port: {', '.join(sw.pending)}")
@@ -1127,7 +1125,7 @@ def _finish(sw, state, now, write):
     if write:   # the collector's gather is not a sweep
         pg = sys.modules.get('crafty.lib.process_gates')   # its API_TOP: this beat's top API callers
         log.write_log('calls', 'sweep', {'secs': {k: v for k, v in sw.ran.items() if v >= 0.5}, 'hooks': {k: v for k, v in sw.hook_secs.items() if v >= 2},
-                                         'skipped': [s for s in sw.skipped if s not in sw.ran], 'timedOut': list(sw.timed_out), 'api': list(getattr(pg, 'API_TOP', []))})
+                                         'skipped': [s for s in sw.skipped if s not in sw.ran], 'api': list(getattr(pg, 'API_TOP', []))})
         with locks.locked(state_file()):   # the heartbeat's and -Ack's lock: their writes during the sweep stay
             s1 = state_to_change()
             if s1 is not None:
