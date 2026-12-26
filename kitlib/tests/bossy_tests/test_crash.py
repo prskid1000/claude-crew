@@ -259,6 +259,58 @@ def test_a_place_nobody_knows_waits_while_a_record_is_unreadable(desk, capsys):
     assert crash_gate.ask_first(branch='kit/x') and not crash_gate.ask_first(task='abc99999')
 
 
+def _seat_at(capsys, name, **place):
+    ses = join(capsys, type_='kitty', agent=name, run='r-' + name, items=['abc1' + name[-1] * 4])[2]
+    assert not work.note(work.row(ses), place=place or {'worktree': 'D:/w/a'})
+    return ses
+
+
+def test_a_seat_that_left_cleanly_holds_nothing_at_its_place(desk, capsys):
+    """Only a cut waits for him: a clean leave does not; a session gone without leaving, an audit's close and an unreadable record do."""
+    ses = _seat_at(capsys, 'kitty-1')
+    _row(ses, status='left')
+    ask = lambda: crash_gate.ask_first(path='D:/w/a')
+    assert not ask()
+    _row(ses, leftBy='kitbag audit recover')
+    assert ask()
+    _row(ses, leftBy=None)
+    with open(work.unit_file('kitty-9.kit'), 'w', encoding='utf-8') as h:
+        h.write('{')
+    assert ask()
+    os.remove(work.unit_file('kitty-9.kit'))
+    _row(ses, status='working', holderPid=None)
+    assert ask()
+
+
+def test_only_a_later_living_seat_takes_a_place_from_a_silent_one(desk, capsys):
+    old, new = _seat_at(capsys, 'kitty-1', branch='kit/x'), _seat_at(capsys, 'kitty-2')
+    ask = lambda: crash_gate.ask_first(path='D:/w/a', branch='kit/x')
+    at = lambda h: (util.now() - datetime.timedelta(hours=h)).isoformat()
+    _row(old, joined=at(2), holderPid=None)
+    _row(new, status='left')   # a clean leave at the worktree does not hide the silent one on the branch
+    assert ask()
+    _row(new, status='working', joined=at(1), holderPid=os.getpid(), holderStart=None)
+    assert not ask()
+    _row(old, joined=at(0))   # the silent one came after the living one
+    assert ask()
+    _row(old, joined=at(2))
+    _row(new, holderPid=None)   # nothing proves it alive
+    assert ask()
+
+
+@pytest.mark.parametrize('said', ['', 'none'])
+def test_a_cut_at_a_shared_place_waits_beside_a_living_seat(desk, capsys, said):
+    """Asked and not answered, or left out: a seat that came later to the same place does not start it."""
+    _seat_at(capsys, 'kitty-1', branch='kit/x')
+    desk.crash()
+    crash.refresh()
+    if said:
+        answer(said)
+    new = _seat_at(capsys, 'kitty-2')
+    _row(new, holderPid=os.getpid(), holderStart=None)
+    assert crash_gate.ask_first(path='D:/w/a', branch='kit/x')
+
+
 def test_a_held_flag_shows_the_reason_and_a_bad_gate_says_no(desk):
     flags = [{'level': 'ACT', 'what': 'x', 'action': 'Spawn a fresh kitty', 'next': 'Spawn it', 'gate': g} for g in ({'agent': 'a', 'color': 'red'}, 'kitty-a')]
     assert [(f['level'], 'next' in f, 'gate failed' in f['action']) for f in crash_gate.gate_flags(flags)] == [('WATCH', False, True)] * 2

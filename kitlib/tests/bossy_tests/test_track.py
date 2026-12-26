@@ -74,6 +74,20 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     assert 'LAG F3: all MRs merged at 10:00' in track.run_track('run', task='F3', detail=True) and seen and True not in seen
 
 
+def test_a_move_another_agent_owns_is_retried_not_kept(failed_task, monkeypatch):
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    st = failed_task[0]
+    st['F1'], move = 'review', tracker.set_status
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='': f"SKIPPED: {i} kept 'review': devy-1 owns its code round, not server")
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    t.promote(t.load('F1'), [])
+    assert not jsonio.read_tracking()['tasks']['F1'].get('done')
+    monkeypatch.setattr(tracker, 'set_status', move)
+    t.promote(t.load('F1'), [])
+    assert jsonio.read_tracking()['tasks']['F1']['done']
+
+
 def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, monkeypatch):
     """All merged: promoted past a closed duplicate; a lone closed MR: ATTENTION. A deferred hold clears when a newer wave lists each item
     done; a launched run with no wave file is a run. A cached 'failed testing' is read again live: a task closed since then stays closed."""

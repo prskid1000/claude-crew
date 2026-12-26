@@ -377,7 +377,7 @@ def test_work_scripts_import_the_kitlib_layout(tmp_path):
         assert 'deny' not in (gs.py_file_read(head + body, d, '') or {}), tail
     boot = f"import sys\nsys.path.insert(0, '{real}/kitlib')\n"
     for code in ('from _kit.paths import kit_path\nif 0:\n    kit_path(\'%s\')', "from _kit.paths import kit_path\nx = 0 and kit_path('%s')",
-                 "from _kit import paths\nfrom _kit.paths import kit_path\npaths.MAP['runtime']['%s'] = 'x'\nkit_path('%s')", "from other import kit_path\nkit_path('%s')"):
+                 "from _kit import paths\nfrom _kit.paths import kit_path\npaths.MAP['runtime']['%s'] = 'x'\nkit_path('%s')", "from shutil import kit_path\nkit_path('%s')"):
         assert 'deny' not in (gs.py_file_read(boot + code.replace('%s', 'no' + 'such'), d, '') or {}), code
     for code in ('print("kit_path(\'%s\')")', "kit_path = lambda n: n\nkit_path('%s')", "def kit_path(n):\n    return n\nkit_path('%s')", "try:\n    kit_path('%s')\nexcept KeyError:\n    pass"):
         assert 'is no name' not in str(gs.py_file_read(code.replace('%s', 'no' + 'such'), d, '')), code

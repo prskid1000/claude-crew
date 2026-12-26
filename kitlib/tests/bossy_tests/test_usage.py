@@ -237,7 +237,7 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     assert len(days) >= 3
     faults = []
     for live in (False, True):   # the workflow run drawn ended, then live
-        u['runs'][0].update({'status': 'running', 'state': 'running', 'wall': 3000} if live else {})
+        u['runs'][0].update({'status': 'running', 'state': 'running', 'wall': 10 ** 7} if live else {})
         if live:   # the Agent-tool agent under the run's name still works: one row, not a second one in the run
             board[0].update(state='ACTIVE', ended=None)
             board.append(bd('devy-6', u['runs'][0]['run'], 'ACTIVE', 'agent-k1.jsonl', 50, 1))   # its last call: the hour before the last 24; its row stays in the run
@@ -267,7 +267,7 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
                     faults.append(f"{name} time total: {tile} beside parts {o.get('tm')}")
         assert not faults, '\n'.join([f'live run: {live}'] + faults)
         assert 'kit work files' in page and 'no model call of devy-8 read in the last 24 h' in page   # the waiting agent keeps its row
-        assert 3000 not in walls   # a live run's first to last time stays on no single day
+        assert 10 ** 7 not in walls   # a live run's first to last time stays on no single day; a value no real row can have (a 50 h old agent is 3000 min at :05)
         assert page.count('>No usage record<') == page.count('no model call of devy-8 read in the last 24 h') + live and ('devy-6' in page) == live and [n for n, _ in rows].count('devy-9') == 0   # only the waiting agents have no record; devy-9's row is its own, not in the run
         mins = {n: o['min'] for n, o in rows if o and n.startswith('devy-1 · r')}
         assert mins['devy-1 · r2'] <= 60 and mins['devy-1 · r3'] <= 120, mins   # each board row: its own hours, not the transcript's

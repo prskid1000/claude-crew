@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1137 track · L1140-1184 rebuild · L1187-1201 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1140 track · L1143-1187 rebuild · L1190-1204 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -1061,6 +1061,9 @@ class _Track:
             except Exception as e:
                 if not quiet:
                     self.say(f"ATTENTION {tk}: could not set status '{s}' (retried next run): {e}")
+                return
+            if sr.startswith('SKIPPED') and ' owns its code round' in sr:   # not kept for good: retried once that agent is gone
+                self.hold(f'HOLD {tk}: {sr[9:]}')
                 return
             if sr.startswith('SKIPPED') and not re.search(r'has no \w+ status', sr):
                 kept = sr[9:]
