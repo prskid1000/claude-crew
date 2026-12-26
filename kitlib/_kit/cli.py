@@ -178,7 +178,7 @@ def parse(fn, tokens, verb):
     sig = _sig(fn)
     own = {n: p for n, p in sig.parameters.items() if p.kind not in (p.VAR_POSITIONAL, p.VAR_KEYWORD)}
     if not own:   # no parameters (only *args): every token is passed as is
-        if tokens and str(tokens[0]) in ('--help', '-h', '-?', '-help'):
+        if tokens and str(tokens[0]).lower() in ('--help', '-h', '-?', '-help'):
             raise Stop(None, 0)
         return list(tokens), {}
     al = getattr(fn, '__kit_aliases__', {})
@@ -188,7 +188,7 @@ def parse(fn, tokens, verb):
         if t == '--':
             pos += tokens[i + 1:]
             break
-        if t in ('--help', '-?') or (t in ('-h', '-help') and not any(_norm(n) == t.lstrip('-').lower() for n in own)):
+        if t.lower() in ('--help', '-?') or (t.lower() in ('-h', '-help') and not any(_norm(n) == t.lstrip('-').lower() for n in own)):
             raise Stop(None, 0)
         if re.match(r'^--\w', t):
             raise Stop(f'{verb}: unknown option {t} (parameters take one dash; --help prints the usage)')

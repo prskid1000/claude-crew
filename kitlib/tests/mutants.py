@@ -155,7 +155,7 @@ def run(path, out, agent='', areas=(), slow=False):
     import kitbag
     cov, files, have = kitbag.plugin('tests').load_map('kit', kt.KIT), kt.area_files(), {}
     if unknown := [a for a in areas if a not in files]:
-        out(f'mutants: unknown area(s) {", ".join(unknown)}')
+        out(f'mutants: unknown area(s) {", ".join(unknown)}; known: {", ".join(sorted(files))}')
         return 2
     area = {f: a for a, fs in files.items() for f in fs}
     for f in {f for fs in files.values() for f in fs}:

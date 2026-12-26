@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-123 config · L125-422 fetchers · L424-445 probe · L447-453 parts · L455-579 transcribe · L581-693 vision ·
-  L695-821 index · L823-901 read · L903-1035 verbs · L1037-1186 cli
+Sections: L42-124 config · L126-423 fetchers · L425-446 probe · L448-454 parts · L456-580 transcribe · L582-694 vision ·
+  L696-822 index · L824-902 read · L904-1036 verbs · L1038-1187 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -70,7 +70,8 @@ def norm_link(link):
     return link
 
 def key_of(link):
-    return hashlib.sha256(norm_link(link).encode('utf-8')).hexdigest()[:16]
+    n = norm_link(link)   # a local file is keyed by its bytes: a copy of an indexed video is not indexed again
+    return (sha_file(n) if osp.isfile(n) else hashlib.sha256(n.encode('utf-8')).hexdigest())[:16]
 
 def key_dir(key):
     return osp.join(cache_root(), key)
