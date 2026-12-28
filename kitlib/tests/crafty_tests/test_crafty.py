@@ -148,7 +148,8 @@ def test_guard_keeps_a_main_checkouts_uncommitted_work(tmp_path, monkeypatch):
     assert 'staged changes' in said('git reset --merge other', mc)
     assert 'staged changes' in said('git rm -f a.ts', mc)
     only = ['git add -A && git reset --hard', 'git add . ; git reset -q --hard HEAD', 'git add new.txt && git checkout -f other',
-            'git add new.txt && git reset --merge', 'git add new.txt && git restore -SW .', 'git add new.txt && git restore -s HEAD -SW new.txt']
+            'git add new.txt && git reset --merge', 'git add new.txt && git restore -SW .', 'git add new.txt && git restore -s HEAD -SW new.txt',
+            'git add :/ && git reset --hard', 'git add -A -- ":!b.ts" && git reset --hard', 'git add new.{txt,md}; git reset --hard']
     git(mc, 'reset', '-q', '--hard')
     assert [c for c in only if 'untracked files' not in said(c, mc)] == []
     assert not said('git reset --hard', mc)

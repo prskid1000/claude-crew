@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-589 file rules · L592-1285 command rules"""
+Sections: L16-136 helpers · L139-589 file rules · L592-1286 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -10,7 +10,7 @@ from _kit.log import who, write_log
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
     C_ARG, CD_WORDS, DOC_EXT, GUI_EXE, K, QUOTED_RX, SEG_RX, _DOC_RX, _HD_RX, _HS_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
     _git, _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
-    strip_data, strip_docs)
+    strip_data, strip_docs, under)
 
 
 # ---- helpers: command words, rule modules
@@ -1123,8 +1123,9 @@ class _CommandRules:
             if not top or (_full(top) or '').replace('\\', '/').rstrip('/').lower() not in mains:
                 continue
             if verb in ('add', 'stage'):
-                named = [self.full_of(x, d) or ':/' for x in args if not x.startswith('-')]
-                added.setdefault(top, []).extend(named if named and 'xargs' not in m[0] and not re.search(r'[$`]', ' '.join(named)) else [':/'])
+                named = [self.full_of(x, d) for x in args if not x.startswith('-')]   # a path not read for sure counts as all
+                plain = named and 'xargs' not in m[0] and '--pathspec' not in seg and all(f and osp.exists(f) and under(f, _full(top)) for f in named)
+                added.setdefault(top, []).extend(named if plain else [':/'])
                 continue
             if lost := self.discards(verb, args, d, top, 'xargs' in m[0], added.get(top)):
                 self.deny(f'kit guard: git {verb} here would throw away {lost} in the main checkout {top}, with no way back. What works: commit it first '
