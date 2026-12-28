@@ -116,7 +116,7 @@ def test_shell_output_is_classed_by_its_reader_and_split_by_kind(kit_env):
     whole = uc.context_whole(cx)
     tip = uc.context_tip(uc.context_cut(whole, cx['hours']))
     subs = lambda t: [x for x in t.split('\n') if x.startswith('↳ ')]   # sub-rows of 'other output + web', one a line
-    assert subs(tip) == subs(uc.context_tip(uc.join_context([whole]))) == ['↳ of it, by new text', '↳ git 75% · 543', '↳ web 25% · 181'], tip
+    assert subs(tip) == subs(uc.context_tip(uc.join_context([whole]))) == ['↳ new text by source · share · added', '↳ Git 75% · 543', '↳ web requests 25% · 181'], tip
 
 
 def test_ledger_items_sum_to_each_calls_exact_size(kit_env, tmp_path, monkeypatch):
@@ -160,11 +160,11 @@ def test_context_tip_rows_parse_on_the_page(kit_env):
     js = ss.POPOVER_JS_BODY
     row = re.compile(js[js.index('var ROW=/') + 9:js.index('$/,', js.index('var ROW=/')) + 1])
     tip = usage.context_tip({**cx, 'n': 9, 'car': [1.3e9, 2.6e8, 1e8, 9.3e8, 0, 3.3e5, 3.8e8, 5e4, 1.5e8, 4e8, 1e8, -2e7], 'add': [3.2e7] * 4 + [0] + [3.2e7] * 7}).split('\n')
-    lines = tip[tip.index('carried (re-sent each call) · added:') + 1:]
+    lines = tip[tip.index('category · carried (re-sent each call) · added:') + 1:]
     assert lines[0].startswith('kit instructions 1.3B (') and lines[-1].startswith('unexplained 0 (0%)') and len(lines) == 11 and all(row.match(x) for x in lines), lines
     assert ' · kit 46% (instructions + scripts + work files) · ' in tip[0]
     sub = re.compile(js[js.index('SUB=/') + 5:js.index('$/;', js.index('SUB=/')) + 1])
-    assert sub.match('↳ glab / gh 7% · 12k').groups() == ('glab / gh', '7%', '12k')
+    assert sub.match('↳ GitLab / GitHub 7% · 12k').groups() == ('GitLab / GitHub', '7%', '12k')
     note = re.compile(js[js.index('NOTE=/') + 6:js.index('$/i,', js.index('NOTE=/')) + 1], re.I)
     assert note.match('waste ignored: a, b · closed by /learny: see T 12').groups() == ('waste ignored', 'a, b · closed by /learny: see T 12')
     assert 'big?!NOTE.test(L[j])&&(m=SIZE.exec(L[j]))' in js   # a note ending in a number is no Largest results row
