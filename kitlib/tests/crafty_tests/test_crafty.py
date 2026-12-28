@@ -82,14 +82,15 @@ def test_guard_denies_agent_edit_in_main_checkout(module_kit, tmp_path):
                                                                    "/usr/bin/sed -i s/x/y/ 'a.ts'", 'perl -lpi -e s/x/y/ *.ts', f"sed -i s/x/y/ '{mc}'/*.ts", 'sed -i s/x/y/ {a,b}.ts', 'grep -rl x . | xargs sed -i s/x/y/', "git diff --name-only | grep '\\.ts$' | xargs sed -i s/x/y/", 'grep -rl /api . | xargs sed -i s/x/y/', "sed -i -e's/x*/y/' a.ts",
                                                                    f'cd "{tmp_path}"; cd - && sed -i s/x/y/ a.ts', 'grep -n sed -i a.ts', f'( cd "{tmp_path}"; sed -i s/x/y/ a.ts )',
                                                                    f'grep -rl x "{tmp_path}/w" | xargs sed -i s/x/y/', f"sed -i '1{{s/x*/y/}}' '{tmp_path}'/w/*.ts", 'perl -wMstrict -ne print a.ts',
-                                                                   f"sed -i -e s/x/y/ -e 's/x*/y/' '{tmp_path}/w/a.ts'", f'W="{tmp_path}/w"; ls $W/*.ts | xargs sed -i s/x/y/', f'W="{tmp_path}/w"; sed -i s/x/y/ "${{W}}/a.ts"', f"sed -i '' 's/x*/y/' '{tmp_path}/w/a.ts'", f'git diff --name-only $BR | xargs -I{{}} sed -i s/a/b/ {tmp_path}/w/{{}}')]
+                                                                   f"sed -i -e s/x/y/ -e 's/x*/y/' '{tmp_path}/w/a.ts'", f'W="{tmp_path}/w"; ls $W/*.ts | xargs sed -i s/x/y/', f'W="{tmp_path}/w"; sed -i s/x/y/ "${{W}}/a.ts"', f"sed -i '' 's/x*/y/' '{tmp_path}/w/a.ts'", f'git diff --name-only $BR | xargs -I{{}} sed -i s/a/b/ {tmp_path}/w/{{}}', f'W="{tmp_path}/w"; grep -rl "it\'s" "$W/src" | xargs sed -i s/a/b/',
+              'ls ../wt$N/*.ts | xargs sed -i s/a/b/', "grep -rl '= {}' . | xargs sed -i 's/= {}/= []/'")]
         got += [str('lease a worktree first' in sh(c)) for c in ('cd -- . && sed -i s/x/y/ a.ts', "sed -i --expression='s/x*/y/' a.ts", "grep -rl '${v.x}' . | xargs sed -i s/a/b/",
                                                                     "find . | grep -E 'Foo\\$Bar' | xargs sed -i s/a/b/", 'BR=main; git diff --name-only $BR | xargs sed -i s/a/b/',
                                                                     'cd -P . && sed -i s/a/b/ a.ts', "perl -i -0777pe's/a/b/' a.ts", 'sed -i -ffix.sed a.ts')]
         got += [str('top of a shared main checkout' in sh(c)) for c in ("awk '/x/{c=3} c-->0{print $0}' a.ts", 'echo x > notes', 'echo x > zz{b}.txt')]   # awk code is no path
     finally:
         local_cfg(module_kit, None)
-    assert ' '.join(got) == 'True False True True False' + ' True' * 9 + ' False' * 10 + ' True' * 8 + ' False True True'
+    assert ' '.join(got) == 'True False True True False' + ' True' * 9 + ' False' * 12 + ' True' * 9 + ' False True True'
 
 
 def test_guard_wt_new_of_the_kit_skips_the_pool_rule():
