@@ -1,7 +1,7 @@
 """Supervise cards: the dashboard's HTML heatmaps, tiles, flag table, Runs map and their page assets (CSS / JS, byte-equal pages)
 (moved from supervise_stats.py; supervise_stats re-exports the names). Rendered inside dash_page.format_supervise_html.
 Usage: imported by supervise_resources and usage; no CLI of its own. Exit codes: none (library).
-Sections: L18-1962 cards · L1965-2228 page assets
+Sections: L18-1934 cards · L1937-2196 page assets
 """
 import html, json, os, re, sys
 import os.path as osp
@@ -490,11 +490,6 @@ def shown_name(kind, name, topic='', role=''):
     return kitbag.name_shown(kind, name, topic, (), role)
 
 
-def _flag_cells(f, fill=False):
-    from bossy.lib import supervise_report
-    return supervise_report.flag_cells(f, fill)
-
-
 _ICONS = {'run': "<path fill=currentColor stroke=none d='M5 3.2v9.6L12.8 8z'/>",
           'queue': "<path fill=none d='M4.5 2h7M4.5 14h7M5.5 2v1.8c0 2 5 2.4 5 4.2s-5 2.2-5 4.2V14M10.5 2v1.8c0 2-5 2.4-5 4.2s5 2.2 5 4.2V14'/>",
           'today': "<path fill=none d='M3 8.6l3.2 3.1L13 4.6'/>", 'wait': "<circle fill=none cx=8 cy=8 r=6 /><path fill=none d='M8 4.6V8l2.3 1.6'/>",
@@ -609,29 +604,6 @@ def qa_day_rows(h, qa):
                     'title': f'QA checks {lb} per day (results.json of the test runs); 7 d: sum',
                     'tips': [f"{rnd(d.get(kn))} {lb}{f' · runs: {runs_of(d)}' if d.get('runs') else ''}" for d in ds]})
     return out
-
-
-def flag_table(h, flags, fixed, notes):
-    """Render deduplicated ACT / WATCH flag table (with counts) and folded fixes/notes rows."""
-    from bossy.lib import supervise_report as sr
-    dash = '<span class=m>—</span>'
-    gl = sorted([[{'f': f, 'c': _flag_cells(f, True)} for f in g] for g in sr.flag_groups(flags)], key=lambda g: {'ACT': 0, 'WATCH': 1}.get(ps(g[0]['f'].get('level')), 2))
-    txt = lambda t: h.long(ps(t)) if ps(t).strip() else dash
-    rows = []
-    for g in gl:
-        f0 = g[0]
-        lv = ps(f0['f'].get('level'))
-        who = _uniq([w for w in (ps(x['c'].get('who')).strip() for x in g) if w])
-        c = dict(f0['c'], problem=sr.group_problem([x['f'] for x in g], f0['c']))
-        rows.append(f"<tr class='f fr {lv}'><td><span class='chip lv {lv}'>{lv}</span>{f'<span class=fxn title={chr(39)}seen {len(g)} times this sweep{chr(39)}>x{len(g)}</span>' if len(g) > 1 else ''}</td>"
-                    f"<td>{txt(c.get('kind'))}</td><td>{txt(', '.join(who))}</td><td>{txt(c.get('problem'))}</td><td>{txt(c.get('action'))}</td><td>{h.min_ago(c.get('age')) if ps(c.get('age')).strip() else dash}</td></tr>")
-    fixed, notes = [x for x in fixed or [] if x is not None], [x for x in notes or [] if x is not None]
-    fx = [f"<tr class='f fxr'><td><span class='chip fxd'>FIXED</span></td><td colspan=5>{enc(re.sub(r'^auto-fixed:\s*', '', ps(x.get('what')), flags=re.I))}</td></tr>" for x in fixed] + \
-         [f"<tr class='f fxr'><td><span class='chip fnt'>NOTE</span></td><td colspan=5>{enc(x)}</td></tr>" for x in notes]
-    sm = ' · '.join(x for x in [f'{len(fixed)} auto-fixed this sweep' if fixed else '', f'{len(notes)} note(s)' if notes else ''] if x)
-    return ("<div class=tw><table class=flt><colgroup><col class=c-lv><col class=c-k><col class=c-w><col><col class=c-n><col class=c-a></colgroup><thead><tr><th>Level</th><th>Kind</th><th>Who</th><th>Problem</th><th>Next step</th><th>Age</th></tr></thead>"
-            f"<tbody>{''.join(rows) if rows else '<tr><td colspan=6 class=m>All clear: no ACT or WATCH flag.</td></tr>'}</tbody>"
-            + (f"<tbody><tr><td colspan=6><button type=button class=fxb data-tg=fx-rows aria-expanded=false>{enc(sm)}</button></td></tr></tbody><tbody id=fx-rows hidden>{''.join(fx)}</tbody>" if fx else '') + '</table></div>')
 
 
 def agent_label(sub):
@@ -2055,12 +2027,8 @@ STATS_CSS = (
     'dialog.drw::backdrop{background:rgba(0,0,0,.35)}.dwh{display:flex;align-items:center;gap:8px;padding:6px 12px;border-bottom:1px solid var(--ln)}.dwh b{flex:1;font-size:13px;overflow-wrap:anywhere}'
     '.drw iframe{flex:1;border:0;width:100%;background:var(--bg)}.nod{font-size:10.5px;color:var(--mt);padding:10px 0;text-align:center}.cpt{margin-top:6px}.cpo{display:grid;'
     'grid-template-columns:minmax(0,1fr) max-content max-content;gap:2px 12px;font-size:12px;padding:2px 0;border-top:1px solid var(--ln)}.cpo .cn0{overflow-wrap:anywhere}.cpo small{color:var(--mt)}'
-    '.cpo.hot .gc{color:color-mix(in srgb,var(--act) 60%,var(--fg));font-weight:650}.flt{width:100%;table-layout:fixed}.flt col.c-lv{width:84px}.flt col.c-k{width:12%}.flt col.c-w{width:13%}'
-    '.flt col.c-n{width:30%}.flt col.c-a{width:112px}.flt td{vertical-align:top;overflow-wrap:anywhere}.flt tr.ACT>td:first-child{box-shadow:inset 3px 0 var(--act)}'
-    '.flt tr.WATCH>td:first-child{box-shadow:inset 3px 0 var(--watch)}.fxn{margin-left:4px;font-size:11px;color:var(--mt)}.chip.fxd{color:color-mix(in srgb,var(--sage2) 70%,var(--fg))}.fxb{all:unset;'
-    'cursor:pointer;color:var(--mt);font-size:12px}.fxb::before{content:"\\25B8  "}.fxb[aria-expanded=true]::before{content:"\\25BE  "}.fxr>td{color:var(--mt);font-size:12px}#fl-hist{margin-top:8px}'
-    '@media(max-width:699px){.flt thead,.flt colgroup{display:none}.tw>table.flt tr{display:flex!important;flex-wrap:wrap;gap:2px 8px;padding:6px 0;border-top:1px solid var(--ln)}.tw>table.flt td{border:0;'
-    'padding:0;flex:0 1 auto}.tw>table.flt td:nth-child(n+4),.tw>table.flt td[colspan]{flex-basis:100%}.tw>table.flt td::before{display:none}.mhw .gks.w0{grid-template-columns:minmax(0,1fr)}'
+    '.cpo.hot .gc{color:color-mix(in srgb,var(--act) 60%,var(--fg));font-weight:650}.fxn{margin-left:4px;font-size:11px;color:var(--mt)}.chip.fxd{color:color-mix(in srgb,var(--sage2) 70%,var(--fg))}#fl-hist{margin-top:8px}'
+    '@media(max-width:699px){.mhw .gks.w0{grid-template-columns:minmax(0,1fr)}'
     '.gks.w0 .gk{grid-template-columns:minmax(0,1fr)}}.rtl .gn{max-width:380px}.rtl .rr>.gn{display:flex;flex-wrap:wrap;gap:2px 6px;align-items:baseline;white-space:normal;overflow-wrap:anywhere;min-width:0}.rtg{all:unset;'
     'cursor:pointer;font-weight:600;overflow-wrap:anywhere;flex:0 1 auto;min-width:0}.rtl .rr>.gn>:not(:is(.rtg,.rk)){flex:none}.rtl .rr>.gn>.rk{min-width:0}.rtg::before{content:"\\25B8 ";color:var(--mt)}'
     '.rgg:not(.cl)>.rr .rtg::before{content:"\\25BE "}.rtl .gk.ag>.gn{padding-left:16px;white-space:normal;overflow-wrap:anywhere}.rtl .gk.ag .chip{margin-left:6px}.rdg.cl>.rgg{display:none}'

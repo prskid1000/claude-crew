@@ -2,7 +2,7 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-732 page · L735-935 delivery · L938-1276 page assets
+Sections: L17-49 rows · L52-741 page · L744-944 delivery · L947-1285 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
@@ -202,6 +202,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     from bossy.lib import supervise_stats as ss
     from bossy.lib import usage as us
     from bossy.lib import dash_live as dl
+    from bossy.lib import dash_tabs as tabs
     h = page_helpers(j, only)
     j, st, e, n1, ps, at, want = h.j, h.st, h.e, h.n1, ss.ps, h.at, h.want
     when, fold, section, task_a = h.when, h.fold, h.section, h.task_a
@@ -231,7 +232,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
                 ag2.append(dict(a, run=w))
         agents = ag2
     from bossy.lib import supervise_report as srep
-    n_act, n_watch = len(srep.flag_groups(flags, ('ACT',))), len(srep.flag_groups(flags, ('WATCH',)))   # a group = one watch
+    n_act = len(srep.flag_groups(flags, ('ACT',)))   # a group = one watch
     next_min = h.next_min
     mt = re.search(r'\((.+)\)\s*$', ps(j.get('next')))
     nx_tail = f' · {mt.group(1)}' if mt else ''
@@ -266,8 +267,8 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     mark_f = osp.join(paths.KIT_DIR, 'assets', 'claude-crew-mark.svg')
     mark = re.sub(r'\s+', ' ', re.sub(r'<\?xml[^>]*>\s*', '', jsonio.read_text(mark_f) or '')) if osp.isfile(mark_f) else ''
     day_key = h.day_key
-    flag_html = ''
-    if want('flags'):
+    flag_html, hold_html, hold_i = '', '', []
+    if want('flags') or want('holds'):
         info = [f for f in flags if ps(f.get('level')).upper() == 'INFO']
         fixed_i = [f for f in info if ps(f.get('what')).lower().startswith('auto-fixed:')]
         hold_i = [f for f in info if re.match(r'^HOLD \S+:', ps(f.get('what')), re.I)]
@@ -292,11 +293,10 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
                 notes.append(f"{m0['k']}: {', '.join(note_key(x)['s'] for x in g)} {m0['r']}")
             else:
                 notes.append(g[0])
-        flag_below = ''
         if hold_i:
             hc = f"<p class=hc>release: {' '.join(f'<code class=cp title={chr(39)}Click to copy{chr(39)}>{e(c)}</code>' for c in hold_cmd)}</p>" if hold_cmd else ''
-            flag_below = fold('holds', 'Promotion holds', len(hold_i), f"<ul class=hold>{''.join(hold_row(ps(f.get('what'))) for f in hold_i)}</ul>{hc}", cls='sub')
-        flag_html = f"{ss.flag_table(h, flags, fixed_i, notes)}<div id=fl-hist hidden>{ss.flag_heat(h, st.get('flagHours'))}</div>" + (f'<div class=fbl>{flag_below}</div>' if flag_below else '')
+            hold_html = f"<ul class=hold>{''.join(hold_row(ps(f.get('what'))) for f in hold_i)}</ul>{hc}"
+        flag_html = tabs.needs(h, flags, fixed_i, notes, ss.flag_heat(h, st.get('flagHours'))) if want('flags') else ''
     row_c = None
     if want('runs') or want('trends'):
         try:
@@ -445,19 +445,19 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     css = PAGE_CSS + ss.STATS_CSS
     fav = f"<link rel=icon href='data:image/svg+xml,{urllib.parse.quote(mark, safe='-_.~')}'>" if mark else ''
     title = f"Supervisor {at.strftime('%H:%M')}" + (f' · {n_act} ACT' if n_act else '')
-    brand = f'<header class=top><div class=brand>{mark}<span>claude-crew</span><small>Supervisor</small></div>'
+    brand = f'<header class=top><div class=brand>{mark}<span>claude-crew</span></div>{tabs.nav()}'
     io = ss.iso_o(at)
     due_at = (at + datetime.timedelta(minutes=num(due_min))).strftime('%H:%M')
-    head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
-                f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
-                f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' hidden></span></div>"
-                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('screens', 'Screens'), ('machine', 'Machine'), ('trends', 'Performance'), ('settings', 'Settings')))}"
-                f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
+    need = f"{n_act} {'needs' if n_act == 1 else 'need'} action" if n_act else 'nothing needs action'
+    head_sec = (f"<span id=nx data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}' data-tz='times: UTC{io[-6:]}' hidden></span>"
+                f"<a class='chip {'lv ACT' if n_act else 'ok'}' href='#sec-flags'>{need}</a><span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' hidden></span>"
+                f"<span id=age class='chip ok' data-at='{io}' data-next='{e(next_min)}'></span><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"
-            "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'>"
+            "<div class=tb><!--kc:head--><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'>"
             "<svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M20 12a8 8 0 1 1-2.3-5.7M20 4v4h-4' fill=none stroke=currentColor stroke-width=2 stroke-linecap=round /></svg></button>"
-            "<button id=xa class=ga type=button>Expand all</button><button id=xc class=ga type=button>Collapse all</button><button id=tt class=ib type=button aria-label='Toggle theme' title='Toggle theme'>"
+            "<button id=tt class=ib type=button aria-label='Toggle theme' title='Toggle theme'>"
             "<svg viewBox='0 0 24 24' width=16 height=16 aria-hidden=true><path d='M12 3a9 9 0 1 0 9 9 7 7 0 0 1-9-9z' fill=currentColor /></svg></button></div></header>")
+    folds = '<div class=allb><button id=xa class=ga type=button>Expand all</button><button id=xc class=ga type=button>Collapse all</button></div>'
     oc, trends = None, None
     if want('trends'):
         try:
@@ -498,30 +498,39 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     if want('head'):
         secs['head'] = head_sec
     if want('flags'):
-        secs['flags'] = section('flags', 'Flags', '', flag_html, open=True, extra=f'{as_of}<button type=button class=ga data-tg=fl-hist aria-expanded=false>24 h history</button>')
+        secs['flags'] = section('flags', 'Needs action', '', flag_html, open=True, extra=f'{as_of}<button type=button class=ga data-tg=fl-hist aria-expanded=false>24 h history</button>')
+    if want('now'):
+        n_run, run_h = tabs.running(h, j)
+        secs['now'] = section('now', 'Running now', n_run, run_h, open=True, extra=as_of)
+    if want('timeline'):
+        secs['timeline'] = section('timeline', 'Time line', f'last {tabs.LANE_HOURS} hours, a lane for each run', tabs.time_line(h, j), open=True, extra=as_of)
+    if want('done'):
+        secs['done'] = section('done', 'Just finished', '', tabs.finished(h, j), open=True, extra=as_of)
+    if want('holds'):
+        secs['holds'] = section('holds', 'Promotion holds', len(hold_i), hold_html)
     if want('runs'):
         cnt = ((f"{ps(up.get('nRunning'))} running · " if up.get('nRunning') else '') + (ps(up.get('runsN')) if up.get('runsN') else 'none ended in 7 days')
                + (f' · {len(sh_rows)} live shells' if sh_rows else ''))
         secs['runs'] = section('runs', 'Runs', cnt, f'<p class=fclr hidden>Runs: <b></b> <button type=button>Clear</button></p>{ps(runs_h)}', open=True, extra=as_of)
     if want('machine'):
-        secs['machine'] = section('machine', 'Machine and resources', '', ps(machine_html), extra=as_of)
+        secs['machine'] = section('machine', 'Machine and resources', '', ps(machine_html), open=True, extra=as_of)
     if want('trends'):
-        secs['trends'] = section('trends', 'Performance', '', us.reading_note(st.get('usage')) + ps(trends), extra=as_of)
+        secs['trends'] = section('trends', 'Performance', '', us.reading_note(st.get('usage')) + ps(trends), open=True, extra=as_of)
     if want('settings'):
-        secs['settings'] = section('settings', 'Settings', n_keys, ps(set_body), extra=set_copy + as_of)
+        secs['settings'] = section('settings', 'Settings', n_keys, ps(set_body), open=True, extra=set_copy + as_of)
     secs = {k: ss.label_case(v) for k, v in secs.items()}
     screens_h = section('screens', 'Test screens', {'h': '…'}, '<p class="tvn empty">Looking for test browsers and phones</p><div class=tvg></div>', open=True)
-    lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs-->{screens_h}<!--kc:machine--><!--kc:trends--><!--kc:settings-->'
-                        + '<p id=nm class=empty hidden>No match.</p></main>')
-    top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}{SCREENS_CSS}</style>"
-           "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>")
+    lay = ss.label_case(f"{brand}{tbar}<main class=wrap>{folds}{tabs.panels(lambda n: screens_h if n == 'screens' else f'<!--kc:{n}-->')}<p id=nm class=empty hidden>No match.</p></main>")
+    top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}{SCREENS_CSS}{tabs.TABS_CSS}</style>"
+           "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}" + tabs.pick_js() + "</script></head><body>")
     edit_js = settings_edit.edit_js()
-    tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script><script>{screens_js()}</script></body></html>'
+    tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script><script>{screens_js()}</script><script>{tabs.TABS_JS}</script></body></html>'
     if not parts:
         return top + re.sub(r'<!--kc:(\w+)-->', lambda m: ps(secs.get(m.group(1))), lay) + tail
-    names = ['head', 'flags', 'runs', 'machine', 'trends', 'settings']   # the shell: each section's file by a script tag, then the layout
+    names = ['head'] + [n for k, _, _ in tabs.TABS for n in tabs.files(k)]   # the shell: the head's and the open tab's files by a script tag, then the layout
     shell = (top + "<noscript>This page needs JavaScript.</noscript><script>window.KC_SEC={};KC_T0=Date.now();function kcSec(n,h,t){KC_SEC[n]=[h,t||[]]}</script>"
-             + ''.join(f"<script src='/supervise-data/{n}.js'></script>" for n in names) + f'<script>{dl.boot_js(lay)}</script>' + tail)
+             + "<script src='/supervise-data/head.js'></script><script>KC_T[KC_TAB].forEach(function(n){document.write(\"<script src='/supervise-data/\"+n+\".js'><\\/script>\")})</script>"
+             + f'<script>{dl.boot_js(lay)}</script>' + tail)
     return {'shell': shell, 'secs': secs, 'names': names}
 
 
@@ -974,8 +983,7 @@ PAGE_CSS = (
     'font:13px/1.45 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Inter",sans-serif;font-variant-numeric:tabular-nums;-webkit-font-smoothing:antialiased}b{font-weight:600}.m,.sm{color:var(--mt)}'
     '.sm{font-size:11.5px;margin-top:2px}h3{font-size:11.5px;font-weight:600;color:var(--mt);text-transform:uppercase;letter-spacing:.06em;margin:12px 0 6px}header.top{position:sticky;top:0;z-index:5;'
     'display:flex;flex-wrap:wrap;gap:6px 16px;align-items:center;padding:6px 20px;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(10px);border-bottom:1px solid var(--ln)}'
-    '.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px;letter-spacing:-.01em}.brand svg{width:26px;height:26px;flex:none}.brand small{color:var(--mt);font-weight:500;'
-    'font-size:13px;padding-left:10px;border-left:1px solid var(--ln)}.meta{display:flex;flex-wrap:wrap;gap:6px 12px;align-items:center;color:var(--mt);font-size:12.5px}.meta b{color:var(--fg)}.sp{flex:1}'
+    '.brand{display:flex;align-items:center;gap:10px;font-weight:650;font-size:15px;letter-spacing:-.01em}.brand svg{width:26px;height:26px;flex:none}.sp{flex:1}'
     'input[type=search]{font:inherit;font-size:12.5px;color:var(--fg);background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:6px 10px;width:clamp(150px,18vw,260px);outline:none}'
     '.tb{display:flex;gap:8px}input[type=search]:focus{border-color:var(--sage)}input[type=search],button{min-height:40px}button{min-width:40px;justify-content:center;font:inherit;font-size:12px;'
     'color:var(--mt);background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:6px 10px;cursor:pointer;display:inline-flex;align-items:center}button:hover{color:var(--fg)}'
@@ -988,7 +996,7 @@ PAGE_CSS = (
     'border:1px solid var(--ln);border-radius:10px;box-shadow:var(--sh);margin-top:10px}.st .k{font-size:11px;color:var(--mt);text-transform:uppercase;letter-spacing:.07em;font-weight:600}'
     '.spark{display:block;width:100%;height:22px;margin-top:4px}.spark .l{fill:none;stroke:currentColor;stroke-width:1.6;vector-effect:non-scaling-stroke;stroke-linejoin:round}.spark .a{fill:currentColor;'
     'opacity:.12}.sage{color:color-mix(in srgb,var(--sage) 55%,var(--fg))}.act{color:color-mix(in srgb,var(--act) 55%,var(--fg))}.watch{color:color-mix(in srgb,var(--watch) 55%,var(--fg))}'
-    '.slate{color:color-mix(in srgb,var(--slate) 55%,var(--fg))}.fbl>details>.bd,.sxb{max-height:clamp(150px,40dvh,480px);overflow-y:auto}.sxb{max-height:clamp(150px,30dvh,320px)}'
+    '.slate{color:color-mix(in srgb,var(--slate) 55%,var(--fg))}.sxb{max-height:clamp(150px,40dvh,480px);overflow-y:auto}.sxb{max-height:clamp(150px,30dvh,320px)}'
     '.fx table{table-layout:fixed;min-width:0}.fx th:last-child:nth-child(n+6){width:30%}tr.hl td{background:color-mix(in srgb,var(--sage) 12%,transparent)}.fx.sh th{width:auto!important}'
     '.sh .ago{white-space:nowrap}summary{list-style:none;cursor:pointer;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:6px 12px;min-height:36px;user-select:none}'
     'summary::-webkit-details-marker{display:none}summary h2{margin:0;font-size:12px;font-weight:650;text-transform:uppercase;letter-spacing:.07em}summary::after{content:"";margin-left:auto;width:7px;'
@@ -996,8 +1004,8 @@ PAGE_CSS = (
     '.cnt{font-size:11.5px;color:var(--mt);font-variant-numeric:tabular-nums}.asof{font-size:11px;color:var(--mt);white-space:nowrap;margin-left:8px}#lvs.ok::before{content:"";width:6px;height:6px;'
     'border-radius:50%;background:var(--sage)}.bd{padding:0 12px 10px}details.sub{border:1px solid var(--ln);border-radius:8px;margin-top:8px;align-self:start}details.sub>summary{min-height:30px;'
     'padding:4px 10px}summary :is(h3,h4),.mfh h3{margin:0}.mfh{display:flex;gap:8px;align-items:baseline;margin:12px 0 6px}details.st.sub{padding:0}details.st.sub>.bd{padding:0 10px 8px}details.none>summary{cursor:default}details.none>summary::after{display:none}'
-    'summary:focus-visible{outline:2px solid var(--sage);outline-offset:-2px;border-radius:8px}.jl{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center;font-size:12px}.jl a{color:var(--mt);'
-    'text-decoration:none}.jl a:hover,.jl a:focus-visible{color:var(--fg)}.lv.FIX{color:color-mix(in srgb,var(--sage) 55%,var(--fg));background:color-mix(in srgb,var(--sage) 15%,transparent)}'
+    'summary:focus-visible{outline:2px solid var(--sage);outline-offset:-2px;border-radius:8px}'
+    '.lv.FIX{color:color-mix(in srgb,var(--sage) 55%,var(--fg));background:color-mix(in srgb,var(--sage) 15%,transparent)}'
     'summary .chip.lv{margin-left:2px}.tw:not(.all) tr.more{display:none}:is(.sa,.ga){margin:6px 0 2px;font:inherit;font-size:12px;background:var(--sf2);color:var(--fg);border:1px solid var(--ln);'
     'border-radius:6px;padding:2px 10px;cursor:pointer}.bar.sb3{display:inline-flex;gap:1px}.bar.sb3 i{border-radius:0}.bar i.mt{background:var(--mt)}.tm{color:var(--mt)}.dots{display:flex;flex-wrap:wrap;'
     'gap:3px;margin-top:6px}.dots i{width:8px;height:8px;border-radius:50%;border:1px solid var(--mt)}.dots i.on{background:var(--slate);border-color:var(--slate)}'
@@ -1006,8 +1014,7 @@ PAGE_CSS = (
     'padding:6px 8px 4px;background:var(--sf);display:grid;grid-template-columns:auto minmax(0,1fr);column-gap:6px;min-width:0;align-self:start}.fmas:not(.msn)>.ftr{order:9}'
     '.ftr figcaption{grid-column:1/-1;display:flex;flex-wrap:wrap;justify-content:space-between;gap:2px 8px;font-size:11px;color:var(--mt);margin-bottom:4px}.ftr figcaption b{font-weight:600;'
     'color:var(--fg)}.lgs{white-space:nowrap}.ftr .lcp{height:100px}.fty{display:flex;flex-direction:column;justify-content:space-between;font-size:10.5px;color:var(--mt);text-align:right;'
-    'font-variant-numeric:tabular-nums}.ftr .ax{grid-column:2;margin-top:2px}.fbl{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-start;margin-top:8px}.fbl>details.sub{margin-top:0;flex:1 1 260px;'
-    'min-width:0}.fbl>details[open]{flex-basis:100%;order:1}.hold{list-style:none;margin:0;padding:0;display:grid;gap:4px}.hr{display:grid;grid-template-columns:minmax(90px,auto) auto minmax(0,1fr);'
+    'font-variant-numeric:tabular-nums}.ftr .ax{grid-column:2;margin-top:2px}.hold{list-style:none;margin:0;padding:0;display:grid;gap:4px}.hr{display:grid;grid-template-columns:minmax(90px,auto) auto minmax(0,1fr);'
     'gap:4px 10px;align-items:baseline;padding:4px 8px;font-size:12.5px;border-radius:6px;background:var(--sf2)}.hc{margin:6px 0 0;font-size:11.5px;color:var(--mt)}.hn{color:var(--mt);font-size:11.5px;'
     'white-space:nowrap}.hw{overflow-wrap:anywhere;color:var(--mt)}.ht a{color:inherit}code.cp{font:11px ui-monospace,Consolas,monospace;overflow-wrap:anywhere;cursor:copy;color:var(--fg)}'
     'code.cp.ok{color:var(--sage2)}@media(max-width:899px){.hr{grid-template-columns:minmax(0,auto) minmax(0,1fr)}.hr .hw{grid-column:1/-1}}.lgd{display:inline-block;width:14px;height:0;'
@@ -1047,8 +1054,8 @@ PAGE_CSS = (
     'align-items:end;margin-top:4px}.dbc{display:flex;flex-direction:column;justify-content:flex-end;height:100%}.dbc i{min-height:1px;border-radius:2px 2px 0 0;background:var(--slate)}'
     '.dbc.on i{background:var(--act)}.dbc b{font-size:10px;line-height:12px}.dbc.z b{color:var(--mt);font-weight:500}.dbx{font-size:10px;color:var(--mt);border-top:1px solid var(--ln)}'
     '.dbx .x{color:var(--fg);font-weight:650}.fi{width:14px;height:14px;flex:none;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round}'
-    '@media(min-width:1340px){header.top{flex-wrap:nowrap;min-height:40px;padding:4px 16px}header.top :is(.brand,.meta,.jl,.tb){flex-wrap:nowrap;white-space:nowrap}}'
-    '@media(min-width:1340px) and (max-width:1499px){.brand small{display:none}header.top input[type=search]{width:96px}}@media(pointer:fine){header.top :is(input,button){min-height:30px}'
+    '@media(min-width:1340px){header.top{flex-wrap:nowrap;min-height:40px;padding:4px 16px}header.top :is(.brand,.tb){flex-wrap:nowrap;white-space:nowrap}}'
+    '@media(min-width:1340px) and (max-width:1499px){header.top input[type=search]{width:96px}}@media(pointer:fine){header.top :is(input,button){min-height:30px}'
     'header.top .ib{min-width:30px;padding:4px 7px}}header.top input[type=search]{width:120px;transition:width .15s}header.top input[type=search]:focus{width:220px}.sb{display:flex;height:10px;'
     'border-radius:5px;overflow:hidden;background:var(--sf2);margin:2px 0 4px}.sb i{display:block;min-width:2px}h4{font-size:11.5px;font-weight:600;color:var(--mt);margin:0 0 4px}'
     '.sy{max-height:clamp(200px,42dvh,440px);overflow:auto}.sy>.tw{overflow:visible}.sy th{position:sticky;top:0;z-index:1;background:var(--sf)}.sy td{white-space:nowrap}'
@@ -1161,28 +1168,27 @@ def screens_js():
 
 # page JS: age chip, folds, filter, masonry, uiChecks, settings tiles
 PAGE_JS = (
-    "(function(){var d=document,L=localStorage,S=sessionStorage,r=d.documentElement,a=d.getElementById('age'),t=new Date(a.dataset.at),n=+a.dataset.next||15,nx=d.getElementById('nx'),same=S.getItem('kc-at')==a.dataset.at;"
+    "(function(){var d=document,L=localStorage,S=sessionStorage,r=d.documentElement,kt=window.KC_TAB,a=d.getElementById('age'),t=new Date(a.dataset.at),n=+a.dataset.next||15,nx=d.getElementById('nx'),same=S.getItem('kc-at')==a.dataset.at;"
     "S.setItem('kc-at',a.dataset.at);function ag(m){return m<1?'now':m<60?m+' min':m<1440?Math.floor(m/60)+' h '+m%60+' min':Math.floor(m/1440)+' d'}"
     'function u(){var w=Date.now(),t=new Date(a.dataset.at),n=+a.dataset.next||15,m=Math.round((w-t)/6e4),o=Math.round((t-w)/6e4+(+nx.dataset.dn||n));'
-    "a.textContent='updated '+(m<1?'just now':m<60?m+' min ago':m<2880?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago');a.className='chip '+(m>4*n?'bad':m>2*n?'warn':'ok');"
-    "nx.title='Next sweep '+nx.dataset.due+' ('+(o>0?'in '+ag(o):(same?'waiting for it':'due now')+(o<0?', overdue '+ag(-o):''))+')'+nx.dataset.tail;"
-    "nx.textContent='next '+nx.dataset.due+(o<0?' (overdue)':'');d.querySelectorAll('.ago').forEach(function(e){e.textContent=ag(Math.max(0,Math.round((w-new Date(e.dataset.t))/6e4)))})}window.kcU=u;u();"
+    "h='updated '+(m<1?'just now':m<60?m+' min ago':m<2880?Math.round(m/60)+' h ago':Math.round(m/1440)+' d ago');a.textContent=m>2*n?h:'live';a.className='chip '+(m>4*n?'bad':m>2*n?'warn':'ok');"
+    "a.title=h.charAt(0).toUpperCase()+h.slice(1)+' · next update '+nx.dataset.due+' ('+(o>0?'in '+ag(o):(same?'waiting for it':'due now')+(o<0?', overdue '+ag(-o):''))+')'+nx.dataset.tail+' · '+nx.dataset.tz;"
+    "d.querySelectorAll('.ago').forEach(function(e){e.textContent=ag(Math.max(0,Math.round((w-new Date(e.dataset.t))/6e4)))})}window.kcU=u;u();"
     "setInterval(u,1e4);d.getElementById('tt').onclick=function(){var k=r.dataset.theme?r.dataset.theme=='dark':matchMedia('(prefers-color-scheme: dark)').matches;r.dataset.theme=k?'light':'dark';"
     "L.setItem('kc-theme',r.dataset.theme)};var ar=d.getElementById('ar'),on=L.getItem('kc-ar')!=='0';window.kcAr=function(){return on};window.kcKeep=function(){var p={};"
     "d.querySelectorAll('details.sec').forEach(function(s){s.querySelectorAll(SC).forEach(function(e,i){if(e.scrollTop||e.scrollLeft)p[s.id+i]=[e.scrollTop,e.scrollLeft]})});"
-    "S.setItem('kc-sp',JSON.stringify(p));S.setItem('kc-y',scrollY)};function sa(){ar.setAttribute('aria-pressed',on);ar.title=on?'Auto-refresh on each new sweep':'Auto-refresh off';"
+    "S.setItem('kc-sp',JSON.stringify(p));S.setItem('kc-y',KC_TAB==kt?scrollY:S.getItem('kc-y-'+KC_TAB)||0)};function sa(){ar.setAttribute('aria-pressed',on);ar.title=on?'Auto-refresh on each new sweep':'Auto-refresh off';"
     "ar.setAttribute('aria-label',ar.title)}ar.onclick=function(){on=!on;L.setItem('kc-ar',on?'1':'0');sa()};sa();function jp(k,f){try{return JSON.parse(L.getItem(k))||f}catch(e){return f}}"
-    "var op=jp('kc-open',{});"
-    "d.querySelectorAll('details.sec').forEach(function(s){if(s.classList.contains('none')){s.querySelector(':scope>summary').addEventListener('click',function(x){x.preventDefault()});return}"
+    "var op=jp('kc-open',{}),SG='.one>details.top';"
+    "d.querySelectorAll('details.sec').forEach(function(s){if(s.matches('.none,'+SG)){s.querySelector(':scope>summary').addEventListener('click',function(x){x.preventDefault()});return}"
     "if(s.id in op)s.open=op[s.id];s.querySelector(':scope>summary').addEventListener('click',function(){setTimeout(function(){delete s.dataset.fo;var o=jp('kc-open',{});o[s.id]=s.open;"
-    "try{L.setItem('kc-open',JSON.stringify(o))}catch(e){}})})});function xs(o){var m=jp('kc-open',{});d.querySelectorAll('details.sec:not(.none)').forEach(function(s){s.open=o;m[s.id]=o});"
+    "try{L.setItem('kc-open',JSON.stringify(o))}catch(e){}})})});function xs(o){var m=jp('kc-open',{});d.querySelectorAll('details.sec:not(.none,'+SG+')').forEach(function(s){s.open=o;m[s.id]=o});"
     "try{L.setItem('kc-open',JSON.stringify(m))}catch(e){}}[['xa',true],['xc',false]].forEach(function(b){var e=d.getElementById(b[0]);if(e)e.onclick=function(){xs(b[1])}});"
     "var q=d.getElementById('q'),nm=d.getElementById('nm'),AL=jp('kc-all',[]);function tk(t){var s=t.closest('details'),h=s&&s.querySelector(':scope>summary>:first-child'),r=t.querySelector('tr');"
     "return(h?h.textContent:'')+':'+(r?r.textContent:'')}function sa0(){d.querySelectorAll('.tw').forEach(function(t){var b=t.querySelector(':scope>.sa');if(!b)return;"
     "var on=!!q.value||AL.indexOf(tk(t))>=0;t.classList.toggle('all',on);b.textContent=on?'Show fewer':'Show all ('+b.dataset.n+')'})}d.addEventListener('click',function(x){var b=x.target.closest('.sa');"
     "if(!b)return;var k=tk(b.parentNode),i=AL.indexOf(k);if(i>=0)AL.splice(i,1);else AL.push(k);L.setItem('kc-all',JSON.stringify(AL));sa0();ca()});"
-    "d.querySelectorAll('.jl a').forEach(function(a){a.addEventListener('click',function(){for(var s=d.querySelector(a.getAttribute('href'));s;"
-    "s=s.parentElement&&s.parentElement.closest('details'))s.open=true})});function tx(x){var s=x.textContent;x.querySelectorAll('svg title').forEach(function(t){s=s.replace(t.textContent,'')});"
+    "function tx(x){var s=x.textContent;x.querySelectorAll('svg title').forEach(function(t){s=s.replace(t.textContent,'')});"
     "return s.toLowerCase()}function fl(){var v=q.value.toLowerCase();S.setItem('kc-q',q.value);d.documentElement.classList.toggle('flq',!!v);"
     "d.querySelectorAll('.f').forEach(function(x){x.hidden=!!v&&tx(x).indexOf(v)<0});d.querySelectorAll('tbody.grp').forEach(function(g){g.hidden=!g.querySelector('tr.f:not([hidden])')});"
     "d.querySelectorAll('details.lx').forEach(function(x){if(v&&tx(x).indexOf(v)>=0){if(!x.open){x.open=true;x.dataset.fo=1}}else if(!v&&x.dataset.fo){x.open=false;delete x.dataset.fo}});"
@@ -1242,12 +1248,15 @@ PAGE_JS = (
     "ca()});d.addEventListener('scroll',function(x){var e=x.target;if(e.matches&&e.matches(SC))cu(e)},true);function fca(){d.querySelectorAll('[data-fsel]').forEach(function(g){delete g.dataset.fsel;"
     "g.querySelectorAll('.fo').forEach(function(r){r.classList.remove('fo')});g.querySelectorAll('.fclr').forEach(function(c){c.hidden=true})});"
     "d.querySelectorAll('[data-ft]').forEach(function(e){e.setAttribute('aria-pressed',false)});ms();ca()}"
-    "function fsel(src){var fv=src.dataset.fv,gs=d.querySelectorAll(src.dataset.ft),on=src.getAttribute('aria-pressed')!='true';fca();if(!on)return;gs.forEach(function(g){g.dataset.fsel=fv;"
+    "function fsel(src){var fv=src.dataset.fv,gs=d.querySelectorAll(src.dataset.ft),on=src.getAttribute('aria-pressed')!='true';fca();if(!on)return;"
+    ""
+    "gs.forEach(function(g){g.dataset.fsel=fv;"
     "g.querySelectorAll('[data-fk]').forEach(function(r){r.classList.toggle('fo',(' '+r.dataset.fk+' ').indexOf(' '+fv+' ')<0)});g.querySelectorAll('.fclr').forEach(function(c){c.hidden=false;"
     "c.querySelector('b').textContent=src.dataset.fl||fv});for(var p=g.closest('details');p;p=p.parentElement&&p.parentElement.closest('details'))p.open=true});src.setAttribute('aria-pressed',true);ms();"
     "ca()}d.addEventListener('click',function(x){if(x.target.closest('.fclr button')){fca();return}var b=x.target.closest('.lgt');if(b){var k=b.dataset.s,h=b.closest('.lgw').classList.toggle('h'+k);"
     "b.setAttribute('aria-pressed',!h);return}var s=x.target.closest('[data-ft]');if(s&&!x.target.closest('a'))fsel(s)});d.addEventListener('keydown',function(x){if(x.key=='Escape'){fca();return}"
-    "var s=x.target.closest&&x.target.closest('[data-ft]');if(s&&(x.key=='Enter'||x.key==' ')){x.preventDefault();fsel(s)}});(function(){var g=d.querySelector('.tgs'),bx=d.getElementById('tgq');"
+    "var s=x.target.closest&&x.target.closest('[data-ft]');if(s&&(x.key=='Enter'||x.key==' ')){x.preventDefault();fsel(s)}});"
+    "(function(){var g=d.querySelector('.tgs'),bx=d.getElementById('tgq');"
     "if(!g)return;var ts=jp('kc-tg',{}),fs={};function sv(){try{L.setItem('kc-tg',JSON.stringify(ts))}catch(e){}}function fon(){for(var k in fs)if(fs[k].length)return true;return false}"
     "function fok(r){for(var k in fs){if(!fs[k].length)continue;var t=' '+(r.dataset.f||'')+' ';if(!fs[k].some(function(v){return t.indexOf(' '+k+':'+v+' ')>=0}))return false}return true}"
     "function ap(){var lq=!!bx.value||fon();g.classList.toggle('ch',!!ts.ch);g.classList.toggle('all',!!ts.all||lq);g.querySelectorAll('.tgb').forEach(function(b){var on=!ts.all&&!lq&&b.id==ts.op;"
@@ -1271,6 +1280,6 @@ PAGE_JS = (
     "o.push(H.map(function(l,i){var j=h.indexOf(l),c;if(i==0)return k.dataset.s||r.dataset.k;if(l=='why')return w.slice(1).join(' · ');if(j<0)return '';"
     "c=r.cells[j].cloneNode(true);c.querySelectorAll('.sst').forEach(function(z){z.remove()});return c.textContent.trim().replace(/\\s+/g,' ')}).join('\\t'))})});"
     "return o.join('\\n')}d.querySelectorAll('[data-tsv]').forEach(function(b){b.onclick=function(x){x.preventDefault();x.stopPropagation();"
-    "navigator.clipboard.writeText(b.dataset.tsv.indexOf('\\n')<0?tsv(b):b.dataset.tsv).then(function(){b.textContent='copied'})}});var sp=JSON.parse(S.getItem('kc-sp')||'{}'),y=S.getItem('kc-y');S.removeItem('kc-sp');S.removeItem('kc-y');"
+    "navigator.clipboard.writeText(b.dataset.tsv.indexOf('\\n')<0?tsv(b):b.dataset.tsv).then(function(){b.textContent='copied'})}});var sp=JSON.parse(S.getItem('kc-sp')||'{}'),y=window.KC_Y=S.getItem('kc-y');S.removeItem('kc-sp');S.removeItem('kc-y');"
     "d.querySelectorAll('details.sec').forEach(function(s){s.querySelectorAll(SC).forEach(function(e,i){var v=sp[s.id+i];if(v){e.scrollTop=v[0];e.scrollLeft=v[1]}})});ca();if(y)scrollTo(0,+y)})()"
 )

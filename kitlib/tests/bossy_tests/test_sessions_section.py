@@ -56,7 +56,7 @@ def test_perf_and_settings_sections(kit_env):
     two = by[('supervise.stuckMinutes', '')]
     assert len(days) == 24 and two['n'] == 2 and [x['t'] for x in two['days'] if x] == [20, 40], days
     assert sum(1 for r in days if r['key'].startswith('gate.') and r['days']) == 16 and 'abc123' not in str(days) and 'def456' not in str(days)   # a group's latest 16 carry their days; all are listed
-    assert tuple(ks.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'trends', 'settings')
+    assert tuple(ks.SECTIONS) == ('head', 'flags', 'now', 'timeline', 'done', 'runs', 'holds', 'machine', 'trends', 'settings')
     j = {'at': '2026-12-06T16:00:00', 'next': 'NEXT 5 min', 'flags': [], 'agents': [], 'sessions': SESS, 'shells': [],
          'stats': {'params': [
              {'key': 'supervise.stuckMinutes', 'ctx': '_', 'value': 40, 'default': 30, 'source': 'config · kit.local.json', 'changed': '2026-12-06T10:00:00Z'},

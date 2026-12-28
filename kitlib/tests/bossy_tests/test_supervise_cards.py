@@ -50,7 +50,6 @@ def test_page_renderers_smoke(kit_env):
     now = datetime.datetime.now().replace(microsecond=0)
     h = sr.page_helpers({'at': now.isoformat(), 'next': '15 min'})
     assert 'id=sec-flagmap' in ss.flag_heat(h, [{'h': now.strftime('%Y%m%d%H'), 'f': [{'l': 'ACT', 'k': 'DISK', 'y': 'd', 't': 'DISK D: low'}]}])
-    assert 'All clear' in ss.flag_table(h, [], [], [])
     cpu = {'samples': [{'at': (now - datetime.timedelta(minutes=30)).isoformat(), 's': 300, 'all': 40, 'g': {'a · api': 10}, 'm': {'a · api': 1}}]}
     assert 'id=sec-res24' in ss.res_heat(h, cpu, [{'name': 'a · api', 'gb': 1, 'by': 'devy-1'}], [], 16, 8)
     assert "title='it&#39;s'" in __import__('bossy.lib.usage', fromlist=['legend']).legend('k', "it's")   # WebUtility.HtmlEncode, not &#x27;

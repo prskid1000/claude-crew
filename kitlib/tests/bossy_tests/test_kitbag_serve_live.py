@@ -21,7 +21,7 @@ def sv(kit_env, tmp_path, monkeypatch, kitbag):
 
 
 def test_sweep_stale_osnext_and_checked(sv, kitbag):
-    assert tuple(sv.SECTIONS) == ('head', 'flags', 'runs', 'machine', 'trends', 'settings')
+    assert tuple(sv.SECTIONS) == ('head', 'flags', 'now', 'timeline', 'done', 'runs', 'holds', 'machine', 'trends', 'settings')
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': '2020-01-01T00:00:00Z'}), encoding='utf-8')
     sw0 = sv.live_data()['sweep']
     assert sw0['stale'] and sw0['age'] > 3600
@@ -114,7 +114,7 @@ def test_collect_tick_sweeps_without_a_viewer_runs_only_with_one(sv, monkeypatch
     assert sv.collect_tick(now, run) == ''   # nobody watching: no Runs refresh, the sweep not due
     monkeypatch.setattr(sv, 'viewers', lambda now=None: 1)
     assert sv.collect_tick(now, run, dirty=False) == ''   # nothing changed, the sweep not due
-    assert sv.collect_tick(now, run, dirty=True) == 'runs' and ran == [['-Sections', 'runs']]
+    assert sv.collect_tick(now, run, dirty=True) == 'runs' and ran == [['-Sections', 'now,timeline,runs']] and set(sv._COLL['checked']) == set(sv.LIVE)
     sv._COLL['full'] = 0.0
     monkeypatch.setattr(sv, '_SWEEP_SEEN', {'key': None, 'at': None, 'os': None, 'next': None})
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': '2020-01-01T00:00:00Z'}), encoding='utf-8')

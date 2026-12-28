@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
 group bodies in runs-lz-<version>.js, one per group, loaded on first open: lazy_split, lz_shards, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15-74 collect · L77-147 json · L150-417 files · L420-474 rows · L477-526 live
+Sections: L15-76 collect · L79-149 json · L152-419 files · L422-476 rows · L479-530 live
 """
 import collections, json, os, re
 import os.path as osp
@@ -57,6 +57,8 @@ def update_dash_sections(names=('runs',), now=None, out=''):
         return 'SKIP: no sweep data yet (bossy.py supervise writes it)'
     dl = dash_live()
     j['boardLive'] = dl['boardLive']
+    left = lambda s: (jsonio.read_json(osp.join(paths.kit_path('board'), f'{s}.json')) or {}).get('status') == 'left'   # not in boardLive is no sign: a waiting agent's beat is old
+    j['boardLeft'] = [a['session'] for a in j.get('agents') or [] if a and a.get('state') == 'ACTIVE' and a.get('session') and left(a['session'])]
     j.setdefault('stats', {})['usage'] = dl['usage']
     j['at'] = paths.kit_stamp('stored', now)   # in memory: the json stays the sweep's
     _OUT = osp.abspath(out) if out else ''
@@ -149,12 +151,12 @@ def write_dash_json(path, j):
 
 # ---- files: a section's data file and the shell, written on change
 def boot_js(layout):
-    """Render dashboard boot JS wiring sections, tooltips, and page title."""
+    """Render dashboard boot JS wiring sections, tooltips, and page title; of the tabs (<!--tab:k--> .. <!--/tab-->) the open one only."""
     lj = jsonio.compact(layout).replace('<', '\\u003c')
     return ("(function(){var L=" + lj + ",S=window.KC_SEC;function ex(s){var t=s[1];return s[0].replace(/ data-ti=(\\d+)/g,function(m,i){return \" title='\"+t[+i]+\"'\"}).replace(/ data-fi=(\\d+)/g,function(m,i){return \" data-f='\"+t[+i]+\"'\"})"
             ".replace(/<td class=tds data-tx=(\\d+)><\\/td>/g,function(m,i){return '<td class=tds>'+t[+i]+'</td>'})"
             ".replace(/\\uE000(\\d+)\\uE001/g,function(m,n){return new Array(+n+1).join('<i></i>')})}"
-            "document.write(L.replace(/<!--kc:(\\w+)-->/g,function(m,n){return S[n]?ex(S[n]):\"<p class='m kc-miss'>\"+n+\": no data yet (the next sweep writes it)</p>\"}));"
+            "L=L.replace(/<!--tab:(\\w+)-->([\\s\\S]*?)<!--\\/tab-->/g,function(m,k,h){return !window.KC_TAB||k==KC_TAB?h:''});document.write(L.replace(/<!--kc:(\\w+)-->/g,function(m,n){return S[n]?ex(S[n]):\"<p class='m kc-miss'>\"+n+\": no data yet (the next sweep writes it)</p>\"}));"
             "var k=document.getElementById('kc-title');if(k)document.title=k.textContent;window.KC_EX=ex})();" + LZ_JS)
 
 
@@ -475,23 +477,24 @@ def save_dash_row_cache(c, full=False):
 
 
 # ---- live: the served page's event stream (GET /events) and in-place swap (kit-admin.md "Dashboard")
-LIVE_JS = r"""(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,tm,es=null,gone=0,fails=0,ok=Date.now(),sw=0,pend=0,sg=0,at0=a.dataset.at,nx=d.getElementById('nx');
+LIVE_JS = r"""(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,tm,es=null,gone=0,fails=0,ok=Date.now(),sw=0,pend=0,sg=0,fo=0,at0=a.dataset.at,nx=d.getElementById('nx');
 function kcT(s){var t=new Date(s);return ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
 function kcHm(s){return isNaN(new Date(s))?'':'as of '+kcT(s)}
 function kcState(n,ok,at,hb,rs,st){return n-ok>3*rs+1e4?'the dashboard server did not answer since '+kcT(ok):(st!=null?st:n-new Date(at)>2*hb*6e4)?'server up, last data '+kcT(at)+' (older than 2 x '+hb+' min heartbeat)':''}
-function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw&&sw.at?sw.at:at0,sw?sw.hb:+a.dataset.next||15,rs,sw?sw.stale:null);c.hidden=!(w||pend);c.textContent=w?'stale':pend?'new data':'';c.className='chip warn';
+function kcMine(s){var o={},n;for(n in s)if(!window.KC_T||n=='head'||KC_T[KC_TAB].indexOf(n)>=0)o[n]=s[n];return o}   // the open tab's sections: another tab loads its own when it opens
+function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw&&sw.at?sw.at:at0,sw?sw.hb:+a.dataset.next||15,rs,sw?sw.stale:null);c.hidden=!(w||pend);a.hidden=!!w;c.textContent=w?'stale':pend?'new data':'';c.className='chip warn';
  c.title=w?'stale: '+w:pend?'newer data is ready: auto-refresh is off or a field is being edited; reload to show it':''}   // owner 2026-12-05: no 'live' chip; the updated chip is the one status, this one only says stale / new data / offline
 function kcHead(s){if(!s||!s.at)return;a.dataset.at=s.at;if(s.nextMin)a.dataset.next=s.nextMin;var dn=s.osNext?(new Date(s.osNext)-new Date(s.at))/6e4:s.nextMin;if(nx&&dn){nx.dataset.dn=dn;nx.dataset.due=kcT(new Date(s.at).getTime()+dn*6e4)}if(window.kcU)kcU()}
 function kcAsOf(ck,at){[].forEach.call(d.querySelectorAll('details.sec>summary>.asof'),function(s){var n=s.parentNode.parentNode.id.slice(4);s.textContent=kcHm(ck&&(ck[n]||n=='internals'&&ck.trends)||at)})}
 function kcNewer(sec,t0){for(var n in sec)if(sec[n]&&sec[n][0]/1e6>t0)return n;return ''}
 kcAsOf(null,at0);setInterval(function(){kcChip();if(pend&&!kcBusy())kcSwap()},1e4);   // a held swap runs once the page is free again
 function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed,#tip.pin:not([hidden])')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
-function kcDraw(j){sw=j.sweep||0;ok=Date.now();kcHead(sw);var nw=kcNewer(j.sections||{},t0);pend=!!nw;if(!nw)kcAsOf(j.checked,at0);kcChip();
+function kcDraw(j){sw=j.sweep||0;ok=Date.now();kcHead(sw);var nw=kcNewer(kcMine(j.sections||{}),t0);pend=!!nw;if(!nw)kcAsOf(j.checked,at0);kcChip();
  if(nw&&!kcBusy())return kcSwap()}
 function kcSig(){return window.AbortSignal&&AbortSignal.timeout?AbortSignal.timeout(rs):null}
-function kcSwap(){if(sg||gone)return Promise.resolve();sg=1;return fetch('/',{cache:'no-store',signal:kcSig()}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){sg=0;if(gone||kcBusy())return;
-  if(window.kcTipOff)kcTipOff();kcKeep();kcShut();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()},function(x){sg=0;throw x})}
-function kcDown(){c.hidden=false;c.textContent='offline';c.className='chip warn';c.title='the last data: the dashboard server is down (the kit starts it again)'}
+window.kcSwap=kcSwap;function kcSwap(f){if(f)fo=1;if(gone)return Promise.resolve();if(sg)return sg;return sg=fetch('/',{cache:'no-store',signal:kcSig()}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){sg=0;if(gone||!fo&&kcBusy())return;
+  if(window.kcTipOff)kcTipOff();kcKeep();kcShut();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()},function(x){sg=fo=0;throw x})}
+function kcDown(){c.hidden=false;a.hidden=true;c.textContent='offline';c.className='chip warn';c.title='the last data: the dashboard server is down (the kit starts it again)'}
 function kcWait(rs,fails){return rs*Math.min(10,Math.pow(2,fails))}
 function kcShut(){clearTimeout(tm);if(es)es.close();es=null}
 function kcOpen(){clearTimeout(tm);if(gone||d.hidden||es||!window.EventSource)return;es=new EventSource('/events');es.onmessage=function(m){fails=0;try{kcDraw(JSON.parse(m.data))}catch(x){}};
@@ -515,7 +518,8 @@ def served_dupes(url):
             return get(f'supervise-data/{f}')
         except OSError:   # no lazy file: nothing folded was big enough
             return None
-    return section_dupes(secs_with_lazy(get_f, re.findall(r'/supervise-data/(\w+)\.js', get(''))))
+    from bossy.lib import dash_tabs
+    return section_dupes(secs_with_lazy(get_f, ['head'] + [n for k, _, _ in dash_tabs.TABS for n in dash_tabs.files(k)]))
 
 
 if __name__ == '__main__':   # kitbag.py ui-check: python -X utf8 -m bossy.lib.dash_live dupes <served url> -> one JSON line [[field, [sections]]]

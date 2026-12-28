@@ -1674,9 +1674,9 @@ def silent_run(name, silent_hours, quiet, now):
 _MOVED = {
     'bossy.lib.supervise_cards': (
         'MAP_PAGE', 'MAP_TOP', 'OP_KINDS', 'OP_TOP', 'POPOVER_JS_BODY', 'REPO_PICK', 'STATS_CSS', 'STATS_JS', 'UNATTR',
-        'UNATTR_TIP', '_ENC', '_ENC_RX', '_ICONS', '_LC', '_MACH', '_div', '_fixed', '_flag_cells', '_group',
+        'UNATTR_TIP', '_ENC', '_ENC_RX', '_ICONS', '_LC', '_MACH', '_div', '_fixed', '_group',
         '_in', '_ix', '_keys', '_max0', '_sum', 'agent_label', 'compact_num', 'day_heat', 'day_pick', 'disk_day_rows',
-        'enc', 'flag_heat', 'flag_table', 'fnum', 'format_icon', 'format_metric_heat', 'heat_busy', 'heat_cell',
+        'enc', 'flag_heat', 'fnum', 'format_icon', 'format_metric_heat', 'heat_busy', 'heat_cell',
         'heat_cells', 'heat_count', 'heat_rows', 'hour_head', 'iso_o', 'label_case', 'lane_id', 'machine_top',
         'map_rollup', 'n1', 'no_record', 'popover_js', 'proc_kind', 'ps', 'qa_day_rows', 'repo_day_rows', 'res_heat',
         'rnd', 'runs_timeline', 'shell_cmds', 'shown_name', 'sp_sum', 'stack_bar', 'tiles'

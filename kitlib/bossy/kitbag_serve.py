@@ -22,7 +22,7 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L30-105 core · L108-267 routes · L270-496 events · L499-749 lifecycle
+Sections: L30-105 core · L108-268 routes · L271-497 events · L500-750 lifecycle
 """
 import contextlib, json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -167,7 +167,8 @@ def _age_s(stamp, now):
 
 
 _SWEEP_SEEN = {'key': None, 'at': None, 'os': None, 'next': None}
-SECTIONS = ('head', 'flags', 'runs', 'machine', 'trends', 'settings')   # lib/dash_live.py write_dash_files' files
+SECTIONS = ('head', 'flags', 'now', 'timeline', 'done', 'runs', 'holds', 'machine', 'trends', 'settings')   # lib/dash_live.py write_dash_files' files
+LIVE = ('now', 'timeline', 'runs')   # the sections the board feeds: a Runs gather draws them
 _COLL = {'viewer': 0.0, 'full': 0.0, 'runs': 0.0, 'checked': {}, 'last': ''}
 _GATHER = threading.Lock()   # one gather at a time (single-flight)
 
@@ -370,7 +371,7 @@ def collect_tick(now=None, run=None, dirty=True):
         if now >= full_due(now):
             kind, args, key, limit = 'full', [], 'dashboard.collectSec', SWEEP_LIMIT
         elif viewers(now) and dirty and now - _COLL['runs'] >= ss:
-            kind, args, key, limit = 'runs', ['-Sections', 'runs'], 'dashboard.sectionSec', 120
+            kind, args, key, limit = 'runs', ['-Sections', ','.join(LIVE)], 'dashboard.sectionSec', 120
         else:
             return ''
         t0 = time.time()
@@ -379,7 +380,7 @@ def collect_tick(now=None, run=None, dirty=True):
         if code == 0:
             param_obs(key, time.time() - t0, unit='s')
             stamp = kit_stamp()
-            _COLL['checked'].update({n: stamp for n in (SECTIONS if kind == 'full' else ('runs',))})
+            _COLL['checked'].update({n: stamp for n in (SECTIONS if kind == 'full' else LIVE)})
         _COLL['last'] = f'{kind} exit {code}'
         return kind
     finally:

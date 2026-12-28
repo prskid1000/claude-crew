@@ -1,6 +1,6 @@
 # Changing the kit
-Sections: L7-20 Parts · L22-38 Hard rules · L40-62 Shapes · L64-74 Before every push · L76-83 Dashboard · L85-90 kitty steps 1-3 ·
-  L92-94 Kind env · L96-101 kitty step 4 · L103-107 kitty step 7 · L109-114 kitty steps 5-6 · L116-128 Audit report
+Sections: L7-20 Parts · L22-38 Hard rules · L40-62 Shapes · L64-74 Before every push · L76-85 Dashboard · L87-92 kitty steps 1-3 ·
+  L94-96 Kind env · L98-103 kitty step 4 · L105-109 kitty step 7 · L111-116 kitty steps 5-6 · L118-130 Audit report
 
 `[CODE]` = lint code.
 
@@ -76,10 +76,12 @@ Lint names the fix of each `[CODE]`.
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
 - Served at `127.0.0.1:<dashboard.port>`, always up (only `tick.py` stops it); a changing POST is signed;
   no section value computed in the server [SERVE-SECTION]; files written only when their bytes change.
+- Five tabs (`lib/dash_tabs.py` TABS): the open one is loaded and drawn alone; a new flag text needs its plain sentence in
+  `lib/flag_words.py` (test area `dash-tabs`).
 - "Test screens" (live and last-hour pictures): design, limits and privacy rules in the header of `lib/screens.py`.
 - A page generator changed: `kitbag.py ui-check <page>` 0 clipped, then read its shots (overlap, gaps, contrast; never a
   graph traded for text, every bar labelled).
-- Layout: each fact once, no empty group, in the owner's action order; flags one table, ACT first; short
+- Layout: each fact once, no empty group, in the owner's action order; flags as plain sentences, ACT first; short
   items in the one grid (`.cg`); 4.5:1 contrast in both themes; no parity panel; no request leaves the machine; every value HTML-escaped.
 
 ## kitty steps 1-3 (`$A` = `python -X utf8 <wt>/kitlib/bossy/kitbag.py audit`; kinds setup / recover: `SETUP.md` first)
