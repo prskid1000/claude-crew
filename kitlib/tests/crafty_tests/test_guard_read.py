@@ -68,7 +68,8 @@ def test_a_monitor_is_denied_in_a_workflow_step_or_by_its_command(tmp_path, monk
     monkeypatch.setattr(guard_client, 'in_workflow', lambda sub, tp=None: True)
     with pytest.raises(Denied, match='you run as a workflow step'):
         guard_client.monitor_rule({'command': 'tail -f app.log'}, 'a1')
-    for cmd, denied in (('git stash', True), ('git push --force origin main', True), ("mysql -h db.example -u r -psecret -e 'select 1'", True), ('taskkill /PID 4 /F', True),
+    (tmp_path / 'watch.py').write_text('')
+    for cmd, denied in (('git stash', True), ('bash -c "mvn test"', True), ('./watch.py', os.name == 'nt'), ('python -u watch.py', False), ('git push --force origin main', True), ("mysql -h db.example -u r -psecret -e 'select 1'", True), ('taskkill /PID 4 /F', True),
                         ('tail -f app.log | grep --line-buffered ERROR', False)):   # the shell guard's denies hold for its command, a short timeout too
         for more in ({}, {'timeout_ms': 60000}):
             hook = {'tool_name': 'Monitor', 'agent_id': 'a1', 'agent_type': 'devy', 'cwd': str(tmp_path), 'tool_input': {'command': cmd, **more}}
@@ -512,8 +513,10 @@ def test_guard_paths_and_row_counts(tmp_path, monkeypatch):
     assert not gl.check_large_writes({'raw': 'python -c "sys.path.insert(0, p); print(len(f(1e6)), range(9))"'})   # reads only
     assert not gl.check_large_writes({'raw': 'board msg -Body "start / 1e7 = epoch; range; <file>, all"'})
     for c in ('python D:/w/create_rows.py D:/w/out/ 1e6 | mysql -h x db', "python -c \"for i in range(9000000): db.query('INSERT IGNORE INTO t VALUES (1)')\"",
-              'node -e "for (const i of range(9000000)) knex(1).insert({i})"'):
+              'node -e "for (const i of range(9000000)) knex(1).insert({i})"', "python -c \"for i in range(9000000): db.t.insert({'n': i})\"",
+              'python -c "for i in range(9000000): conn.run(insert(t), n=i)"', "python -c \"for i in range(9000000): db.query('INSERT t VALUES (1)')\""):
         assert 'into a DB' in gl.check_large_writes({'raw': c}), c   # a DB: refused; a file: a note
+    assert not gl.check_large_writes({'raw': 'python -c "for i in range(9000000): list(xs).insert(0, i)"'})   # a list
     assert 'data.maxMB' in gl.check_large_writes({'raw': 'python -c "sys.path.insert(0, p); Path(f).write_text(str(list(range(1000000))))"'})['note']
     sq = lambda c: gl.check_secrets({'raw': c, 'config': {'localEnv': {'envs': {'e': {'db': {'host': 'lane'}}}}}}) or ''
     for c in ("mysql -uro -p'pw' -e 'SELECT 1'", 'MYSQL_PWD=x mysql -h 127.0.0.1', 'cd x && "C:/My SQL/mysql.exe" -h db.prod.example.com',

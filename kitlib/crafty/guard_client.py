@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-484 context · L487-585 waits
+Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-484 context · L487-586 waits
 """
 import json, os, re, sys, time, zlib
 import os.path as osp
@@ -564,12 +564,13 @@ def main():
         note = monitor_rule(j.get('tool_input') or {}, j.get('agent_id'))
         kit_proc()   # its command runs in bash: every deny of the shell guard holds, its rewrites do not
         from crafty.lib import guard
+        g = guard._Guard(dict(j, tool_name='Bash', monitor=True, tool_input=dict(j.get('tool_input') or {}, run_in_background=True)), True)   # it never holds the turn
         try:
-            guard._Guard(dict(j, tool_name='Bash'), True).run()
+            g.run()
         except guard._Done as d:
             if json.loads(d.out)['hookSpecificOutput'].get('permissionDecision') == 'deny':
                 _exit(0, d.out)
-        _exit(0, read_out(j, note))
+        _exit(0, read_out(j, '\n'.join(x for x in (note, g.cues) if x)))
     if os.environ.get('KIT_GUARD_WARM') == '0':
         plain(False)
     ask(2)

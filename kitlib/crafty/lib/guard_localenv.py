@@ -81,7 +81,7 @@ _LW_PORT = re.compile(r'(?:\s-P\s*|--port[= ]|\bpsql\b[^|;&]*\s-p\s*|\bMYSQL_TCP
 _LW_GEN = re.compile(r'\brange\s*\(\s*(?:\d[\d_]*\s*,\s*)?(\d[\d_]*)\s*[,)]|\bgenerate_series\s*\(\s*\d+\s*,\s*(\d+)|\bseq\s+(?:\d+\s+)*(\d+)\b|'
                      r'\bRECURSIVE\b[\s\S]*?\b\w+\s*<=?\s*(\d+)\b|\b\d+\.\.(\d[\d_]*)\b|\b10\s*\*\*\s*(\d)\b|(?<![\w.:/-])(?<! / )(\d{1,4}e\d)(?![\w.:/-])', re.I)
 # a generator counts only next to a write (audit 2026-11-27): into a DB it is refused, into a file it runs with a note
-_LW_SINK = re.compile(r'\binsert\s+(?:\w+\s+)?into\b|\)\s*\.insert\(|executemany|\bcopy\s+\w+\s+from\b|to_sql|bulk_?(insert|create|write)|\bload\s+data\b|\b(mysql|psql|sqlcmd|mariadb|sqlite3)\b|\.execute\(', re.I)
+_LW_SINK = re.compile(r'\binsert\s+(?:\w+\s+){0,3}into\b|\binsert\s+\w+\s+(?:values|select)\b|\binsert\((?!\s*[^{}\[\],()]+,)|executemany|\bcopy\s+\w+\s+from\b|to_sql|bulk_?(insert|create|write)|\bload\s+data\b|\b(mysql|psql|sqlcmd|mariadb|sqlite3)\b|\.execute\(', re.I)
 _LW_FILE = re.compile(r'(?<![\d&>-])>{1,2}(?!&)\s*[^\s&|]|\b(tee|Out-File|Set-Content|Add-Content)\b|\.write(?:_text|_bytes)?\(|writelines|to_csv|open\([^)]*[\'"][wa]', re.I)
 _LW_COPY = re.compile(r'(\bcp\s+-\w*[rR]|\bCopy-Item\b(?=[^|;&\r\n]*\s-Recurse\b)|\brobocopy\b|\bxcopy\b)[^|;&\r\n]*(node_modules|(?<![\w-])\.m2\b|'
                       r'(?<![\w-])\.gradle\b|\.worktrees|(?<![\w-])\.venv\b|datadir|[\\/]mysql[\\/]data\b|[\\/]mysql-\d[\w.-]*[\\/](data|var)\b)', re.I)

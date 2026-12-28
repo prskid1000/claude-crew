@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1082 guard state · L1085-1108 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1089 guard state · L1092-1115 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -586,7 +586,7 @@ class _Guard(_FileRules, _CommandRules):
         self.raw = self.typed = None   # typed: the command as sent, while raw holds its inner commands or its second reading
         self.second, self.judged, self.waived = False, [], set()   # judged: the texts whose decision is used; waived: the no-task reasons logged
         self.rw_cmd, self.rw_why, self.rw_set = None, [], {}
-        self.layout_note = None
+        self.layout_note, self.cues = None, ''   # cues: the command's notes, a Monitor's answer shows them
         self.off = []
         self.win = is_win()
         self.kc = config.effective() or {}
@@ -812,6 +812,12 @@ class _Guard(_FileRules, _CommandRules):
         """A line the agent reads next to the call that runs (each once)."""
         self.layout_note = '\n'.join(_uniq([*(self.layout_note or '').split('\n'), text])).strip()
 
+    def main_checkout_why(self, p, base):
+        """The refusal of an agent's edit of a file in a repo's main checkout (no worktree of it), else None."""
+        mf = self.full_of(p, base) if _s(self.in_.get('agent_id')) else None
+        if mf and not any(under(mf, w) for w in self.wt_roots) and (mr := next((r for r in self.main_roots if under(mf, r)), None)):
+            return f'is in the main checkout {mr}: lease a worktree first (crafty.py wt lease) and edit there'
+
     def write_place_why(self, p, base, bare=False):
         """The refusal of a write in a main checkout or outside the workspace, else None; an odd place inside the workspace: a hint (owner 2026-12-27).
         bare: a shell's bare word (no / or .): no drive-root check."""
@@ -819,9 +825,8 @@ class _Guard(_FileRules, _CommandRules):
         if self.main_scratch(p, base):
             return 'is a new file at the top of a shared main checkout'
         # a crew agent edits in a leased worktree, never a main checkout (lesson 2026-12-05: edits made before the lease)
-        mf = self.full_of(p, base) if _s(self.in_.get('agent_id')) and self.tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit') else None
-        if mf and not any(under(mf, w) for w in self.wt_roots) and (mr := next((r for r in self.main_roots if under(mf, r)), None)):
-            return f'is in the main checkout {mr}: lease a worktree first (crafty.py wt lease) and edit there'
+        if self.tool in ('Edit', 'Write', 'MultiEdit', 'NotebookEdit') and (why := self.main_checkout_why(p, base)):
+            return why
         # only worktrees and slots live in a worktree root (2026-11-27: ~30 scratch scripts and 3 stray folders in .kit-worktrees)
         wf = self.full_of(p, base)
         if wf:
@@ -1003,7 +1008,8 @@ class _Guard(_FileRules, _CommandRules):
             return None
         self.check_hash()
         self.layout_check()
-        notes = [x for x in notes + [self.layout_note, bg, self.cue_notes()] if x]
+        self.cues = self.cue_notes()
+        notes = [x for x in notes + [self.layout_note, bg, self.cues] if x]
         self.send_rewrite(notes)
         if notes:
             raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': '\n'.join(notes)}}))
@@ -1070,6 +1076,7 @@ class _Guard(_FileRules, _CommandRules):
             check()
         if why := gl.check_deployed_env(a):
             self.deny(str(why))
+        self.check_heavy()   # a build in a shell string needs the gate too
 
 
 def judge(command, cwd, tool='Bash', agent_type='devy', **tool_input):

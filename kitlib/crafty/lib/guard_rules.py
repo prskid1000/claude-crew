@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-562 file rules · L565-1104 command rules"""
+Sections: L16-136 helpers · L139-568 file rules · L571-1110 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -294,6 +294,12 @@ class _FileRules:
             if m:
                 seg_base = self.full_of(m.group('to').strip('\'"'), seg_base)
                 continue
+            m = re.search(r'(?:^|[\s(`])(?:sed|perl)(?:\.exe)?\s+(?P<a>.*)$', seg, re.I)
+            if m and self.in_.get('agent_id') and re.search(r'(?:^|\s)(?:-[nrEpsuz0-9]*i\S*|--in-place\S*)(?=\s|$)', m.group('a')):
+                for x in m.group('a').split():
+                    x = x.strip('\'"')
+                    if osp.isfile(self.full_of(x, seg_base) or '') and (pw := self.main_checkout_why(x, seg_base)):
+                        self.deny(f'kit guard: {x} {pw} (rule write-place)')
             # only written paths; reads pass
             wrote = [x.group('t') for x in re.finditer(r'(?<![\d&>])>{1,2}(?!&)\s*(?P<t>(?:\$\{|[^\s{])+(?!\S)|[^\s{]*\{[^\s{}]*\}[^\s{}]*[./\\][^\s{}]*(?!\S))', seg)]   # 0{print $1}: awk code, no path
             redir = set(wrote)   # a redirect's or tee's target is a file, bare word or not (2026-12-05: `> summary` left a stray at the runtime root)
@@ -907,7 +913,7 @@ class _CommandRules:
         if not self.win:   # no file association off Windows: a script runs by its #! line or fails (open / xdg-open still count)
             od = None if od == 'script' else od
             rf = None
-        if (od == 'script' or re.search(r'\.(ps1|py|mjs|cjs|js)$', _s(rf), re.I)) and not bodies:
+        if (od == 'script' or re.search(r'\.(ps1|py|mjs|cjs|js)$', _s(rf), re.I)) and not bodies and not self.in_.get('monitor'):   # a Monitor runs as typed
             fix = self.script_rewrite(self.rw_cmd if self.rw_cmd is not None else raw)
             if fix and not self.open_doc(plain(fix), tn) and not self.find_runs_file(plain(fix), tn, self.here):
                 self.set_rewrite(fix, 'a script file runs through its interpreter, not its desktop app (rule open-file)')
