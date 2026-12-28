@@ -60,18 +60,15 @@ def test_ancestry_fetches_the_deploy_branches_only(kit_env, tmp_path, monkeypatc
     """12-25: one stacked MR's deleted target in the fetch list failed the whole fetch, so every MR was judged on an old deploy branch."""
     from _kit import host, proc
     from bossy.lib import deploys
-    fetched = []
-    monkeypatch.setattr(host, 'merged_since', lambda *a: {'7': {'iid': 7, 'sha': 'c7', 'target_branch': 'gone-branch'}})
+    fetched, asked = [], []
+    monkeypatch.setattr(host, 'merged_since', lambda p, after, *a: asked.append(after) or {'7': {'iid': 7, 'sha': 'c7', 'target_branch': 'gone-branch'}})
     monkeypatch.setattr(host, 'git_fetch', lambda d, timeout, refs: fetched.append(refs))
     monkeypatch.setattr(host, 'invoke', lambda verb, a: [{'id': 1, 'sha': 'dep1'}] if verb == 'ci.runs' else [{'name': 'ship', 'status': 'success'}])
     monkeypatch.setattr(proc, 'git', lambda d, *a, **k: ExeResult(0, 'c7 commit 9\n' if a[0] == 'cat-file' else '', ''))
     repo = {'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'env-s', 'branch': 'stage', 'job': 'ship'}]}
     assert list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'])) == ['svc!7|env-s'] and fetched == [['stage']]
-    asked = []   # a later plan asks only since the last whole read; the kept MR still counts
-    monkeypatch.setattr(host, 'merged_since', lambda p, after, end: asked.append(after) or {})
-    for _ in range(2):
-        assert list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'])) == ['svc!7|env-s']
-    assert asked[1] > asked[0]
+    monkeypatch.setattr(host, 'merged_since', lambda p, after, end: asked.append(after) or {})   # a later plan: only since the last whole read
+    assert list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'])) == ['svc!7|env-s'] and asked[1] > asked[0]   # the kept MR counts
 
 
 @pytest.mark.parametrize('host_rows, later, said', [
