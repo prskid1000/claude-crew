@@ -1,6 +1,13 @@
 """cleanup (bossy/lib/cleanup.py): a tmp/build cache is pruned only when no checkout has its name and it is idle (main 2026-12-05);
 an agent folder's kit copies and test temps are disposable (supervise_resources.scratch_tree).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area cleanup-builds. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json
+import os
+import subprocess
+import sys
+
+import pytest
+
 from bossy.lib import cleanup
 
 
@@ -131,3 +138,47 @@ def test_worktree_sweep_waits_for_the_other_steps_in_a_real_run(kit_env, monkeyp
     assert cleanup.cleanup(quiet=True) == 0 and seen == [('hooks', None), ('sweep', None)]
     seen.clear()
     assert cleanup.cleanup(dry_run=True, quiet=True) == 0 and seen == [('sweep', None), ('hooks', {})] and cleanup.os_.PROC_MEMO is None
+
+
+@pytest.mark.real
+def test_leftovers_go_only_when_every_check_passes(tmp_path, monkeypatch):
+    """-Stray: only an untracked, unignored file of the kit root made in the run; -Server: only a finished agent's loopback server."""
+    root = tmp_path / 'kit'
+    root.mkdir()
+    subprocess.run(['git', 'init', '-q', str(root)], check=True)
+    for n, text in (('.gitignore', '*.local.json\n'), ('kept.txt', 'k'), ('a.local.json', '{}'), ('report.txt', 'r')):
+        (root / n).write_text(text, encoding='utf-8')
+    subprocess.run(['git', '-C', str(root), 'add', 'kept.txt', '.gitignore'], check=True)
+    monkeypatch.setattr(cleanup.paths, 'KIT_DIR', str(root))
+    run = tmp_path / 'qa-runs' / 'r'
+    monkeypatch.setattr(cleanup.paths, 'kit_path', lambda name, **k: str(tmp_path / name))
+    (run / 'T1').mkdir(parents=True)
+    (run / 'run.json').write_text(json.dumps({'started': '2000-01-01T00:00:00.000Z'}), encoding='utf-8')
+    for n in ('kept.txt', 'a.local.json', 'gone.txt'):
+        assert cleanup.leftover(str(root / n), run='r') == 1, n
+    assert cleanup.leftover(str(tmp_path / 'qa-runs' / 'r' / 'run.json'), run='r') == 1   # outside the kit root
+    assert cleanup.leftover(str(root / 'report.txt'), run='nope') == 1
+    os.utime(root / 'report.txt', (1, 1))
+    assert cleanup.leftover(str(root / 'report.txt'), run='r') == 1 and (root / 'report.txt').exists()   # older than the run
+    os.utime(root / 'report.txt')
+    assert cleanup.leftover(str(root / 'report.txt'), run='r') == 0 and not (root / 'report.txt').exists()
+    assert [p.read_text(encoding='utf-8') for p in (tmp_path / 'work' / 'stray').iterdir()] == ['r']   # moved, not deleted
+    code = 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(1,flush=True); time.sleep(60)'
+    env = {k: v for k, v in os.environ.items() if k != 'CLAUDE_AGENT'}
+    (tmp_path / 'work').mkdir(exist_ok=True)
+    start = lambda **e: subprocess.Popen([sys.executable, '-c', code], cwd=str(tmp_path / 'work'), env={**env, **e}, stdout=subprocess.PIPE)
+    mine, theirs = start(CLAUDE_AGENT='test:T1@r'), start()
+    try:
+        mine.stdout.readline(), theirs.stdout.readline()
+        assert "owner's" in cleanup.server_problem(theirs.pid)
+        assert 'no record' in cleanup.server_problem(mine.pid)
+        (tmp_path / 'qa-seats' / 'seats').mkdir(parents=True)
+        seat = tmp_path / 'qa-seats' / 'seats' / 's.json'
+        seat.write_text(json.dumps({'agent': 'test:T1@r'}), encoding='utf-8')
+        (run / 'T1' / 'held.json').write_text('{}', encoding='utf-8')
+        assert cleanup.leftover(server=mine.pid) == 1 and mine.poll() is None   # still on its seat
+        seat.unlink()
+        assert cleanup.leftover(server=mine.pid) == 0 and mine.wait(timeout=30) is not None
+    finally:
+        for p in (mine, theirs):
+            p.kill()

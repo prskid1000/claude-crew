@@ -94,6 +94,16 @@ def test_gws_download_without_output_denied():
     allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
              'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
     assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
+    from _kit import paths
+
+    def at_root(cmd):
+        try:
+            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': paths.KIT_DIR}).run()
+        except gd._Done as e:
+            return 'kit root' in str(e.out)
+        return False
+    export = '"$G" drive files export --params x -o '   # gws by a variable: a bare -o name from the kit root left report.txt there
+    assert at_root(export + 'report.txt') and not at_root(export + 'D:/w/report.txt') and not at_root('cd D:/w; ' + export + 'report.txt')
 
 
 def test_style_never_refuses(tmp_path):   # owner 2026-12-27: grep, find, cat, ls, sed, chain and inline length run; a diff gets its cap or hint

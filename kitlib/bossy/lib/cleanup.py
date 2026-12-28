@@ -1,13 +1,15 @@
 """cleanup verb (bossy.py section cleanup): kit-created leftovers only, never repos or in-use; worktrees + branches through crafty wt sweep.
 Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeRoot <dirs>] [-WorktreeIdleHours 2] [-Detail]
-Exit codes: 0 always (a failed removal is listed as 'FAILED <why>').
-Sections: L14-294 context"""
+       bossy.py cleanup -Stray <file> -Run <run that made it> [-DryRun]   # an untracked file in the kit root, moved to the runtime
+       bossy.py cleanup -Server <pid> [-DryRun]                          # a finished agent's own server on a local port, stopped
+Exit codes: 0 (a failed removal is listed as 'FAILED <why>') · 1 -Stray / -Server REFUSED.
+Sections: L16-132 context · L135-380 leftovers"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
 
-from _kit import config, gate, jsonio, log, os_, params, paths, proc, wip, work
+from _kit import clock, config, gate, jsonio, log, os_, params, paths, proc, wip, work
 from bossy.lib import hooks, util
 
 
@@ -130,10 +132,94 @@ def qa_runs_over_cap(runs, cap_bytes, held, is_idle):
     return out
 
 
+# ---- leftovers: one stray file or one server, each moved or stopped only when every check passes
+def _run_start(run):
+    """Epoch seconds the run began: qa-runs/<run>/run.json started, else its first board join; 0 unknown."""
+    stamps = [(jsonio.read_json(osp.join(paths.kit_path('qa-runs'), run, 'run.json')) or {}).get('started')]
+    stamps += [r.get('joined') for r in util.read_json_files(paths.kit_path('board')) if r.get('run') == run]
+    for s in stamps:
+        if t := clock.parse(s) if s else None:
+            return t.timestamp()
+    return 0
+
+
+def stray_problem(file, run):
+    """'' = this file may leave the kit root: directly in it, a plain file git neither tracks nor ignores, made after the run began."""
+    f, root = osp.abspath(file), osp.abspath(paths.KIT_DIR)
+    if osp.normcase(osp.dirname(f)) != osp.normcase(root) or not osp.isfile(f) or osp.islink(f):
+        return f'not a plain file directly in the kit root {root}'
+    r = proc.git(root, 'ls-files', '--others', '--exclude-standard', '--', osp.basename(f))
+    if r.code or r.out.strip() != osp.basename(f):
+        return 'tracked, ignored or unknown to git: only an untracked file goes'
+    if not run or not (t0 := _run_start(run)):
+        return f"-Run {run or '<run>'}: name the run that made it (a qa-runs folder or a board run)"
+    st = os.stat(f)
+    if min(getattr(st, 'st_birthtime', st.st_mtime), st.st_mtime) < t0:
+        return f'older than run {run}: not its file'
+    return ''
+
+
+def _agent_busy(who, born):
+    """'' = there is a record that agent `who` finished, and none that it still works."""
+    if any((jsonio.read_json(p) or {}).get('agent') == who for p in _ls(osp.join(paths.kit_path('qa-seats'), 'seats'))):
+        return f'{who} holds a test seat'
+    rows = [r for r in util.read_json_files(paths.kit_path('board')) if r.get('agent') == who]
+    if any(r.get('status') != 'left' and proc.pid_alive(r.get('holderPid'), r.get('holderStart')) for r in rows):
+        return f'{who} is live on the board'
+    if m := re.fullmatch(r'[\w-]+:([\w-]+)@([\w.-]+)', who):   # a test run's tester: its item was closed after the server started
+        d = osp.join(paths.kit_path('qa-runs'), m[2], m[1])
+        if any(osp.isfile(p) and osp.getmtime(p) > born for p in (osp.join(d, n) for n in ('finalize.json', 'held.json'))):
+            return ''
+    return '' if rows else f'no record that {who} finished'
+
+
+def server_problem(pid):
+    """'' = this process may be stopped: a finished agent's shell started it, it works in this workspace and listens on loopback only."""
+    import psutil
+    try:
+        me = psutil.Process()
+        if pid in [me.pid, *(p.pid for p in me.parents())]:
+            return 'this process or one above it'
+        p = psutil.Process(pid)
+        who, cwd, born = p.environ().get('CLAUDE_AGENT', ''), p.cwd(), p.create_time()
+        ips = [c.laddr.ip for c in p.net_connections('inet') if c.status == psutil.CONN_LISTEN]
+    except psutil.Error as e:
+        return f'not running or not readable ({type(e).__name__})'
+    if not who:
+        return "no agent's shell started it (no CLAUDE_AGENT): the owner's processes are never stopped"
+    if not ips or any(ip != '::1' and not ip.startswith('127.') for ip in ips):
+        return f"not a local-port server (listens on {', '.join(sorted(set(ips))) or 'nothing'})"
+    roots = [osp.normcase(osp.abspath(r)) + os.sep for r in (osp.dirname(paths.KIT_DIR), paths.kit_path('work'))]
+    if not any((osp.normcase(cwd) + os.sep).startswith(r) for r in roots):
+        return f'works in {cwd}, outside this workspace'
+    return _agent_busy(who, born)
+
+
+def leftover(stray='', server=0, run='', dry_run=False):
+    """cleanup -Stray / -Server: check, then move the file under work/stray or stop the process tree; 1 refused."""
+    why = stray_problem(stray, run) if stray else server_problem(server)
+    if why:
+        print(f"REFUSED cleanup {f'-Stray {stray}' if stray else f'-Server {server}'}: {why}")
+        return 1
+    if stray:
+        to = osp.join(paths.kit_path('work'), 'stray', f'{paths.kit_stamp("file")}-{osp.basename(stray)}')
+        if not dry_run:
+            os.makedirs(osp.dirname(to), exist_ok=True)
+            shutil.move(osp.abspath(stray), to)
+        print(f"{'would move' if dry_run else 'moved'} {osp.abspath(stray)} -> {to}")
+    else:
+        if not dry_run:
+            proc.kill_tree(server)
+        print(f"{'would stop' if dry_run else 'stopped'} pid {server} and its children")
+    return 0
+
+
 # ---- verb
 def cleanup(*, dry_run=False, if_due=False, quiet=False, worktrees_only=False, worktree_root: Optional[list] = None, worktree_idle_hours: Optional[float] = None,
-            detail=False):
-    """Clean stale temp artifacts, idle worktrees, logs, and temporary files."""
+            detail=False, stray='', server: int = 0, run=''):
+    """Clean stale temp artifacts, idle worktrees, logs, and temporary files; -Stray / -Server: that one leftover only (leftover)."""
+    if stray or server:
+        return leftover(stray, server, run, dry_run)
     memo = os_.PROC_MEMO
     os_.PROC_MEMO = {} if memo is None and dry_run else memo   # a dry run's hooks share one process scan; a real run stops processes
     try:
