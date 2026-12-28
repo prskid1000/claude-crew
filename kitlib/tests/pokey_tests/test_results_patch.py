@@ -193,7 +193,8 @@ def test_another_runs_results_are_refused(tmp_path, capsys):
     assert saved()['T1']['state'] == 'published' and check() == 0
     old = time.time() - 40 * 86400
     for name, v, age, why in (('results.json', rows('K-9'), None, 'rows of K-9, not K-1'), ('results.json', rows('K-1'), old, 'written before run.json started'),
-                              ('finalize.json', {'subtasks': [{'id': 'K-9'}]}, None, 'rows of K-9, not K-1')):
+                              ('finalize.json', {'subtasks': [{'id': 'K-9'}]}, None, 'rows of K-9, not K-1'),
+                              ('results-retry.json', rows('K-9'), None, 'rows of K-9, not K-1'), ('held.json', {'code': 'T1'}, old, 'written before run.json started')):
         for f in d.glob('*.json'):
             f.unlink()
         put(name, v)

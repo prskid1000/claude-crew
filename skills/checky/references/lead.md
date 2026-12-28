@@ -23,7 +23,7 @@ read only the sections their prompt names.
      nameRegex?, pathRegex?, target, localEnv? }]` that matches; none: left out.
   4. Live: `pokey.py deployed -Mrs <MRs> -Target <t>` DEPLOYED or N/A; all N/A: left out (other product); `localEnv`:
      in after `envy.py status -Env <env>`.
-  5. `run.json` = `{ title, target, kitDir, runDir, mandate, tracker: { list }, items, left: [{ id, name, reason }] }`.
+  5. `run.json` = `{ title, started (UTC ISO, now), target, kitDir, runDir, mandate, tracker: { list }, items, left: [{ id, name, reason }] }`.
 - L2. Before launch, run `bossy.py plan -Workflow testy -RunDir <run>` (or `-Tasks <ids> -Target <env>`): it gives minutes,
   pool, order, wall p50 / p90 and budget. Never set a fixed "cap N minutes" or `maxMinutes`. For a task that `needs phone`
   when RAM allows a lane (`gate.kindGB.emulator`), boot a lane first with `phoney.py acquire`; NOT_TESTED `phone-only` comes only
