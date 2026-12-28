@@ -138,7 +138,7 @@ async function producersOpen(a) {
 }
 async function ship(a, x) {
  const held = x.report.mrs.filter((m) => !m.merged && isHeld(m))
- if (held.length) say(a, `${held.length} MR(s) held for approval (holdMerge): ${urls(held)}`)
+ if (held.length) say(a, `${held.length} MR(s) held for approval: ${urls(held)}`)
  if (!toShip(x.report).length) return x
  const late = await producersOpen(a)
  if (late.length) return { ...x, shipFindings: [BLOCK(x.report.mrs, `Producer(s) ${late.join(', ')} not merged: nor these (merge order).`, 'Merge the producer, then these.')], mergeOrderHeld: true }
@@ -159,6 +159,8 @@ async function ship(a, x) {
  if (!r3) { say(a, `WARNING ship agent returned nothing - MRs not scheduled`); return x }
  const state = new Map(r3.mrs.map((m) => [nu(m.url), m.mergeState || (m.merged ? 'MERGED' : 'OPEN')]))
  const mrs = uniqMr(x.report.mrs).map((m) => { const s = m.merged ? 'MERGED' : (state.get(nu(m.url)) || m.mergeState || 'OPEN'); return { ...m, mergeState: s, merged: s === 'MERGED' } })
+ const live = mrs.filter((m) => m.mergeState === 'HELD')
+ if (live.length) say(a, `${live.length} MR(s) held: the merge deploys to customers and needs the owner's word: ${urls(live)}`)
  const conflicts = mrs.filter((m) => m.mergeState === 'CONFLICT').map((m) => BLOCK([m], `Merge conflict outside append-only files: ${r3.summary}`.slice(0, 1500), 'wt sync, resolve by hand, re-check, push --force-with-lease, devtools.py merge again.'))
  const NEXT = { 'WAIT': 'devtools.py merge again later (or bossy.py track run once the producer merged)',
   'PIPELINE_FAILED': 'reproduce the failing job through the gate (crafty.py check), fix, push, merge again (a /buildy fix round)',

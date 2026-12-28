@@ -18,7 +18,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
   merge: both) is refused naming the files; --scope-ok = a person's decide record -Gate scope -Item <branch>, logged;
   mr <worktree> --scope-ok <id> alone: the open MR's area checked again, its title and body kept
  merge <worktree> <iid> [--override "<why>"] [--no-docs "<why>"]   merge now (repos[].mergeMethod; green / no CI) or arm
-  merge-when-green, waits <= 90 s; last line: a merge_word (NOT_MERGED also: a bug fix with no local repro in its AI doc,
+  merge-when-green, waits <= 90 s; last line: a merge_word (HELD: the target branch deploys to production / critical and no owner's merge
+  word names the MR; NOT_MERGED also: a bug fix with no local repro in its AI doc,
   --override passes; the AI doc's quality gaps, doc --quality-ok passes); --no-docs: no human-facing change, logged
  doc "<title>" <file.html|.md> [parent] [--type <t>] [--key <task|run>:<kind> [--mode append|replace] [--label <l>]] [--dry-run] [--quality-ok "<why>"]
   publish a document (reports.type), prints its URL/path; --key: one doc (.state/published), a dated round each (testing docs:
@@ -30,8 +31,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L53-92 config · L94-178 run · L181-392 tracker · L395-673 process · L676-741 git host · L744-869 scope · L872-1166 MR ·
-  L1169-1270 republish · L1273-1608 artefact verbs · L1611-1626 plugins · L1629-1780 CLI
+Sections: L54-93 config · L95-179 run · L182-393 tracker · L396-674 process · L677-742 git host · L745-870 scope · L873-1167 MR ·
+  L1170-1271 republish · L1274-1609 artefact verbs · L1612-1627 plugins · L1630-1781 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """

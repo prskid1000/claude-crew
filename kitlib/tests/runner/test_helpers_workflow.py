@@ -337,6 +337,13 @@ def test_buildy_release_rides_in_each_areas_ci_step(areas):
         assert 'error' not in out and labels.count('ship:a') == labels.count('ship:b') == 1, out
 
 
+@pytest.mark.real
+def test_buildy_reports_a_live_deploy_merge_as_held_not_failed():
+    r = built(1)
+    out, labels = buildy({'ship:a': {**r, 'mrs': [{**r['mrs'][0], 'mergeState': 'HELD'}]}})
+    assert any('held: the merge deploys to customers' in x for x in out['logs']) and not [x for x in labels if x.startswith('fix:')], (labels, out['logs'])
+
+
 RED = {'mr': 'https://h/g/api/-/merge_requests/1', 'file': 'CI job unit', 'severity': 'blocking', 'problem': 'red', 'fix': 'f'}
 
 

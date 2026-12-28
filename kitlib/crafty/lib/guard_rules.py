@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-589 file rules · L592-1286 command rules"""
+Sections: L16-136 helpers · L139-589 file rules · L592-1306 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -597,37 +597,59 @@ class _CommandRules:
         raw, cmd = self.raw, self.cmd
         from crafty.lib import process_gates
         held = process_gates.mr_only()
-        hold_set = held or bool(process_gates.setting('holdMerge', None))   # holdMerge: true, a repo or a list (merge_held decides per repo)
+        live = process_gates.any_live()
+
+        def cwd_at(text, at):   # the last cd before a command, else the hook's cwd
+            gd = self.here
+            for cm in re.finditer(rf'''\b(?:{CD_WORDS})\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))''', text[:at]):
+                cx = drive_path((cm.group(1) or '') + (cm.group(2) or '') + (cm.group(3) or ''))
+                gd = cx if is_rooted(cx) else (_jp(gd, cx) if gd else None)
+            return gd
+        hold_set = held or live or bool(process_gates.setting('holdMerge', None))   # holdMerge: true, a repo or a list (merge_held decides per repo)
         mr_only = ('kit guard: MR only (kit.local.json steps.dev.merge: mr-only): agents raise MRs and never merge them (CLI, REST or KIT_NO_TASK); leave the task '
                    'at review with the MR link commented, a person reviews and merges it (bossy.py track run then promotes the task).')
 
-        def hold_why(repo):
+        def hold_why(repo, here):
             if held:
                 return mr_only
             repo = _s(repo)
+            unread = bool(re.search(r'\$|`|^\d+$|^%', repo))   # a shell variable or numeric id: a project the guard cannot read
             if not repo or re.match(r'^(?::\w+|\{\w+\}(?:/\{\w+\})?|\d+)$', repo):   # a placeholder or numeric id: the cwd's repo
-                om = re.match(r'^(?:\w+://(?:[^@/]+@)?[^/]+/|[^@]+@[^:]+:)(?P<p>.+?)(?:\.git)?/?$', _git_out('-C', self.here, 'remote', 'get-url', 'origin'),
-                              re.I) if self.here else None
+                om = re.match(r'^(?:\w+://(?:[^@/]+@)?[^/]+/|[^@]+@[^:]+:)(?P<p>.+?)(?:\.git)?/?$', _git_out('-C', here, 'remote', 'get-url', 'origin'),
+                              re.I) if here else None
                 repo = om.group('p') if om else ''
             if not repo and isinstance(process_gates.setting('holdMerge', None), list):
                 return ('kit guard: this merge names no repo the guard can read while holdMerge holds some: name it (-R <group/repo>) or ask '
                         'through bossy.py decide ask.')
             if not process_gates.merge_held(repo):
-                return None
+                envs = process_gates.live_targets(repo) if repo else []
+                if live and not envs and (unread or not repo):
+                    return ('kit guard: this merge names no repo the guard can read while some branches deploy to customers on merge: name it '
+                            f"(-R <group/repo>) or merge through python -X utf8 {kit_cmd('devtools')} merge <wt> <iid>.")
+                return (f"kit guard: {_s(repo)} has branches whose merge deploys to customers ({', '.join(envs)}): merge through python -X utf8 "
+                        f"{kit_cmd('devtools')} merge <wt> <iid>, which reads the target and asks for the owner's word.") if envs else None
             return (f"kit guard: {_s(repo) or 'this repo'} is held (holdMerge): its merges need a person's yes (CLI, REST or KIT_NO_TASK); leave the MR "
                     'open with its link on the task and ask through bossy.py decide ask.')
         # a REST merge (glab / gh api, curl) is a merge too; other HTTP clients are a known gap
-        rm = re.search(r'''(?im)(?:^|[;&|({]|\$\()\s*(?:&\s*)?(?:\w+=\S*\s+)*(?:\S*[\\/])?(?:glab|gh|curl)(?:\.exe)?\s[^|;\n]*?(?:projects/(?P<p>[^/\s'"]+)/merge_requests|'''
-                       r'''repos/(?P<o>[^/\s'"]+)/(?P<r>[^/\s'"]+)/pulls|merge_requests|pulls)/[^/\s'"]+/merge(?![\w-])[^|;\n]*''', strip_docs(raw)) if hold_set else None
-        if rm and not re.search(r'''(?i)(?:-X\s*|--method[\s=]+|--request[\s=]+)['"]?GET\b''', rm.group(0)):
+        join = r'\\\r?\n' if self.tn == 'Bash' or _ieq(self.tool, 'Monitor') else r'`\r?\n'   # the shell's own continuation
+        docless = re.sub(join, '  ', strip_docs(raw)) if hold_set else ''
+        # a quoted ; | & or line end must not end a call; the unmasked reading still judges calls inside bash -c ".."
+        masked = re.sub(QUOTED_RX, lambda m: re.sub(r'[|;&\r\n]', '_', m.group(0)), docless)
+        rx = (r'''(?im)(?:^|[;&|({]|\$\()\s*(?:&\s*)?(?:\w+=\S*\s+)*(?:\S*[\\/])?(?:glab|gh|curl)(?:\.exe)?\s(?:(?!&&)[^|;\n])*?(?:projects/(?P<p>[^/\s'"]+)/merge_requests|'''
+                       r'''repos/(?P<o>[^/\s'"]+)/(?P<r>[^/\s'"]+)/pulls|merge_requests|pulls)/[^/\s'"]+/merge(?![\w-])(?:(?!&&)[^|;\n])*''')
+        rms = [m for t in dict.fromkeys((docless, masked)) for m in re.finditer(rx, t)] if hold_set else ()
+        for rm in rms:   # every call of the line: another's GET waives nothing
+            if re.search(r'''(?i)(?:-X\s*|--method[\s=]+|--request[\s=]+)['"]?GET\b''', rm.group(0)):
+                continue
             from urllib.parse import unquote
-            why = hold_why(unquote(rm.group('p') or '') or (f"{rm.group('o')}/{rm.group('r')}" if rm.group('o') else ''))
+            why = hold_why(unquote(rm.group('p') or '') or (f"{rm.group('o')}/{rm.group('r')}" if rm.group('o') else ''), cwd_at(rm.string, rm.start()))
             if why:
                 self.deny(why)
         if not self.hc_exe:
             return
         # raw MR create / merge skips track add (KIT_NO_TASK=<reason>)
-        mr_rx = r'(?:\S*[\\/])?(?P<tool>' + self.hc_exe + r')(?:\.exe)?\s+(?:' + self.hc_noun + r')\s+(?P<verb>create|new|merge)\b'
+        flags = r'''(?:(?:-R|--repo)(?:\s+|=)?(?:"[^"]*"|'[^']*'|\S+)\s+)*'''   # glab mr -R <repo> merge
+        mr_rx = r'(?:\S*[\\/])?(?P<tool>' + self.hc_exe + r')(?:\.exe)?\s+(?P<pre>)' + flags + r'(?:' + self.hc_noun + r')\s+' + flags + r'(?P<verb>create|new|merge|accept)\b'
         no_tr = _ieq(self.conf.tracker_type, 'none')   # no tracker: only the mr-only check runs
         if not ((not no_tr or hold_set) and any(run_matches(cmd, *_ENV_AT, mr_rx, re.I | re.M))):
             return
@@ -658,11 +680,8 @@ class _CommandRules:
             return _uniq([x for c in clis for x in (c.get(k) or [])])
         for mr_at, mm in run_matches(mr_m, *_ENV_AT, mr_rx, re.M):
             ws, tool = _cli_words(mr_j, mm.end()), mm.group('tool')
-            gd = self.here   # last cd before it, else the hook's cwd
-            for cm in re.finditer(rf'''\b(?:{CD_WORDS})\s+(?:-(?:Literal)?Path\s+)?(?:"([^"]+)"|'([^']+)'|([^\s;|&]+))''', raw[:mr_at]):
-                cx = drive_path((cm.group(1) or '') + (cm.group(2) or '') + (cm.group(3) or ''))
-                gd = cx if is_rooted(cx) else (_jp(gd, cx) if gd else None)
-            if mm.group('verb').lower() != 'merge':
+            gd = cwd_at(raw, mr_at)
+            if mm.group('verb').lower() not in ('merge', 'accept'):
                 if no_task or no_tr or not tag_rx:
                     continue
                 src = _opt_val(ws, names('source'))
@@ -689,7 +708,8 @@ class _CommandRules:
                     continue
                 target = ws[j]
                 break
-            repo, n = _opt_val(ws, ['-R', '--repo']), None
+            cw = _cli_words(mr_j, mm.start('pre'))
+            repo, n = _opt_val(cw, ['-R', '--repo']) or next((w[2:].lstrip('=') for w in cw if re.match(r'-R.', w)), None), None
             u = host.mr_url_parts(_s(target))
             if u:
                 repo, n = u['repo'], u['n']
@@ -702,7 +722,7 @@ class _CommandRules:
                 om = re.match(r'^(?:\w+://(?:[^@/]+@)?[^/]+/|[^@]+@[^:]+:)(?P<p>.+?)(?:\.git)?/?$', _git_out('-C', gd, 'remote', 'get-url', 'origin'), re.I)
                 if om:
                     repo = re.sub('/_git/', '/', om.group('p'), flags=re.I)
-            if hold_set and (why := hold_why(repo)):
+            if hold_set and (why := hold_why(repo, gd)):
                 self.deny(why)
             if no_task or no_tr:
                 continue

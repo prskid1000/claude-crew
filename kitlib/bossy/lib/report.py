@@ -102,7 +102,7 @@ def wave_report(run, session='', stopped=False):
                 m['merged'] = h['state'] == 'merged'
                 e = armed.get(f"{u.get('repo')}!{u.get('n')}")
                 kit = isinstance(e, dict) and bool(e.get('sha')) and e['sha'] == h.get('sha')   # another head is not what was set to merge
-                m['mergeState'] = 'MERGED' if m['merged'] else 'NOT_MERGED' if h['state'] == 'closed' else 'SCHEDULED' if h.get('merge_when_pipeline_succeeds') or kit else 'OPEN'
+                m['mergeState'] = 'MERGED' if m['merged'] else 'NOT_MERGED' if h['state'] == 'closed' else 'SCHEDULED' if h.get('merge_when_pipeline_succeeds') or kit else 'HELD' if m.get('mergeState') == 'HELD' else 'OPEN'
     out = {'run': run, 'at': paths.kit_stamp(), 'running': running, 'stopped': cut0, 'agents': agents, 'openFindings': open_, 'qa': qa, 'learn': learn,
            '_addressed': addressed}
     wf = osp.join(paths.kit_path('waves', create=True), f'{run}.json')

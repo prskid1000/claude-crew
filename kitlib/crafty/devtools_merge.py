@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-452 merge
+# Sections: L6-462 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -19,7 +19,7 @@ def _remember_automerge(ref, sha='', diff='', target=''):
         return False
 
 
-MERGE_WORDS = ('MERGED', 'SCHEDULED', 'WAIT', 'CONFLICT', 'PIPELINE_FAILED', 'NOT_MERGED')
+MERGE_WORDS = ('MERGED', 'SCHEDULED', 'WAIT', 'CONFLICT', 'PIPELINE_FAILED', 'NOT_MERGED', 'HELD')
 RESOLVE = 'crafty.py wt sync, resolve, re-check, push --force-with-lease to YOUR branch, then run merge again'
 def no_doc_rx():
     """'<first required doc's mrLabel>: none' on one line ('none yet, link below' passes); None when no doc is required."""
@@ -340,7 +340,7 @@ BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'b
 
 def _auto_merge(worktree, iid, max_wait, head=''):
     """Merge when green (host auto-merge), at once when green or without CI; waits <= max_wait s. Last line: a merge_word
-    (MERGED SCHEDULED WAIT CONFLICT PIPELINE_FAILED NOT_MERGED); an unmerged producer (track -MergeAfter): WAIT."""
+    (MERGED SCHEDULED WAIT CONFLICT PIPELINE_FAILED NOT_MERGED HELD: a live deploy branch with no owner's word); an unmerged producer (track -MergeAfter): WAIT."""
     iid = str(iid).strip().rsplit('!', 1)[-1].lstrip('#')   # '!203' / 'web!203' / '#12' -> the number
     host, proj = remote(worktree)
     if held(proj):
@@ -367,6 +367,16 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     a, b = str(m.get('sha') or '').lower(), str(head or '').strip().lower()
     if head and not (min(len(a), len(b)) >= 7 and (a.startswith(b) or b.startswith(a))):   # the head this call merges, not the adapter's earlier read; a host may give a short sha
         return f'HEAD MOVED: !{iid} is at {str(m.get("sha") or "?")[:12]}, the reviewed head is {str(head)[:12]}: review the later commits\nNOT_MERGED'
+    from crafty.lib.process_gates import live_hold
+    if why := live_hold(proj, iid, str(m.get('target_branch') or ''), str(m.get('sha') or '')):
+        if m.get('merge_when_pipeline_succeeds'):   # armed before the word was withdrawn or the MR retargeted: the host would deploy on green
+            from _kit import jsonio
+            jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
+            H('mr.unauto')
+            now = H('mr.get')
+            if not isinstance(now, dict) or not now.get('state') or now.get('merge_when_pipeline_succeeds'):
+                why += f'; its scheduled merge is NOT confirmed cancelled: cancel it on !{iid} now'
+        return f'{why}\nHELD'
     if gap := stated_wait(proj, iid, _mr_task(m, proj, iid), lambda r, i: _host_mr_state(host, proj, r, i)):
         from _kit import jsonio
         if f'{proj}!{iid}' in (read_tracking().get('automerge') or {}):   # else track run arms it again

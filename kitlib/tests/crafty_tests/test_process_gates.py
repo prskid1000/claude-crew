@@ -40,6 +40,41 @@ def test_wait_backoff_takes_a_datetime_end(monkeypatch):
     assert len(slept) == 2 and all(1 <= s <= 6 for s in slept)
 
 
+def test_merge_into_a_live_deploy_branch_needs_the_owners_word(kit_conf, monkeypatch):
+    """A branch that deploys production / critical: host mr.merge raises HELD without decide check's merge word on that MR; staging, main and a deploy MR pass."""
+    import types
+    import pytest
+    from _kit import host, proc, stops
+    from crafty.lib import process_gates as pg
+    kit_conf({'deploy': {'productionPattern': '(?i)prod|critical'}, 'repos': [{'name': 'api', 'target': 'main', 'deploys': [
+        {'target': t, 'branch': f'{t}/b'} for t in ('staging', 'critical', 'production')]}, {'name': 'lib'}]})
+    assert pg.live_targets('grp/api') == ['critical', 'production'] and pg.live_targets('grp/api', 'staging/b') == [] == pg.live_targets('lib')
+    for url in ('git@h:grp/api.git', 'https://h/grp/api.git', 'grp%2Fapi.git'):   # glab -R takes a URL too
+        assert pg.live_targets(url) == ['critical', 'production'], url
+    asked, word, target = [], [1], ['critical/b']
+    monkeypatch.setattr(proc, 'run_exe', lambda exe, args, **k: asked.append(args[3:]) or types.SimpleNamespace(code=word[0]))
+    monkeypatch.setattr(host, 'invoke', lambda verb, a=None, **k: {'target_branch': target[0]})
+    merge = lambda **more: pg.assert_merge_allowed({'repo': 'grp/api', 'n': '7', 'sha': 'abc1234', **more})
+    for target[0] in ('critical/b', ''):   # an unreadable target never passes
+        with pytest.raises(stops.Stopped, match='HELD api!7'):
+            merge()
+    assert asked == [['decide', 'check', '-Gate', 'merge', '-Mrs', 'api!7', '-Commit', 'abc1234']]
+    merge(deployMr=True)
+    for target[0] in ('staging/b', 'main'):
+        merge()
+    word[0], target[0] = 0, 'production/b'
+    merge()
+    word[0], url = 1, ['https://h/grp/api/-/merge_requests/7']
+    monkeypatch.setattr(host, 'invoke', lambda verb, a=None, **k: {'target_branch': 'critical/b', 'web_url': url[0]})
+    for repo in ('123', 'grp%2Fapi'):   # no spelling of the project passes the gate
+        with pytest.raises(stops.Stopped, match='HELD api!7'):
+            merge(repo=repo)
+    url[0] = ''
+    with pytest.raises(stops.Stopped, match='repo cannot be read'):
+        merge(repo='123')
+    merge(repo='grp/other')   # readable and not configured
+
+
 CONTRACTS = """| Field | Producer | Consumers | Merge / deploy order |
 |---|---|---|---|
 | POST /pay | pay-api | cart, cart-docs | api first |

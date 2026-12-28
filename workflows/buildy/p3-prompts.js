@@ -107,7 +107,7 @@ ${steps.map((s, i) => `${i + 1}. ${s}`).join('\n')}
 Return done and findings = the last JSON the command printed${pre.lead ? ' (never the lines of step 1)' : ''}; output = the first run's lines up to and including the PART line, as printed.`
 }
 // ---- ship-prompt: merge order and holds
-const isHeld = (m) => HOLD.includes('*') || repoNames(m).some((n) => HOLD.includes(n))   // CONFIG holdMerge: the repos process_gates.merge_held holds
+const isHeld = (m) => m.mergeState === 'HELD' || HOLD.includes('*') || repoNames(m).some((n) => HOLD.includes(n))   // HELD: devtools.py merge's live deploy branch; else CONFIG holdMerge
 const repoNames = (m) => [m.repo, String(m.url || '').replace(/[?#].*$/, '').replace(/\/(-\/)?(merge_requests|pulls?|pull-requests|pullrequest)\/.*$/i, '').split('/').pop()].map((s) => String(s || '').toLowerCase()).filter(Boolean)
 const roleOf = (m) => repoNames(m).map((n) => CFG.roles[n]).find(Boolean) || ''
 const isConsumer = (m) => roleOf(m) === 'consumer'
@@ -120,7 +120,7 @@ function shipPrompt(a, r) {
 Authorized for this run (${SW} SHIP step, Merge results, conflicts). Merge in THIS order (producers first, consumers last):
 ${toShip(r).map((m, i) => `${i + 1}. ${m.url} (${m.repo}, ${roleOf(m) || 'independent'}${((EARLY[a.id] || {}).pin || []).includes(nu(m.url) + m.head) ? `; merge --head ${m.head}` : ''})`).join('\n')}
 Per MR: python -X utf8 ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${RID(a)} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python -X utf8 ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end python -X utf8 ${DEV} wt release -Agent ${RID(a)}. The merge order is registered (bossy.py track):
-a consumer whose producer is not merged prints WAIT "waiting for producer": report WAIT, never merge it another way.
+a consumer whose producer is not merged prints WAIT "waiting for producer": report WAIT, never merge it another way. HELD (its target branch deploys to customers): report HELD, never merge it another way.
 Return the report with the same MRs and testerGuide "${new RegExp(GUIDE_RX).test(r.testerGuide || '') ? r.testerGuide : 'n/a: none reported'}".${HOLD_NOTE}`
 }
 

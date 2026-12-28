@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-460 selftest · L463-1111 selftest helpers
+# Sections: L6-474 selftest · L477-1125 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -254,6 +254,20 @@ def selftest():
         res = auto_merge('.', '7', max_wait=0)
         expect('no MR state: mr.get retried once, WAIT names the project and the reply', merge_word(res) == 'WAIT' and 'g/r' in res
                and "'raw': 'null'" in res and [v for v, _ in calls] == ['mr.get', 'mr.get'])
+        from crafty.lib import process_gates
+        hold0, process_gates.live_hold = process_gates.live_hold, lambda *a: 'HELD r!7: main deploys to customers'
+        calls.clear(); g['_host'] = fake(cfg=False); r = auto_merge('.', '7', max_wait=0)
+        expect('a live deploy branch with no owner word: HELD, no merge call', merge_word(r) == 'HELD' and not merged())
+        for still, said in ((False, False), (True, True)):   # armed earlier: the schedule is taken back
+            seen = []
+            def arm(v, still=still, **a):
+                seen.append(v)
+                armed_now = v == 'mr.get' and (still or 'mr.unauto' not in seen)
+                return {**fake(cfg=False)(v, **a), **({'merge_when_pipeline_succeeds': True} if armed_now else {})}
+            g['_host'] = arm
+            r = auto_merge('.', '7', max_wait=0)
+            expect('HELD on an armed MR: unscheduled, a schedule still on is named', merge_word(r) == 'HELD' and 'mr.unauto' in seen and ('NOT confirmed cancelled' in r) == said)
+        process_gates.live_hold = hold0
         def nd(body):   # a fake per case: merged state carries from mr.merge to the re-read
             f = fake(cfg=False)
             return lambda v, **a: dict(f(v, **a), description=body) if v == 'mr.get' else f(v, **a)

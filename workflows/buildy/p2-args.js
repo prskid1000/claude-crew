@@ -80,7 +80,7 @@ const REPORT = {
  properties: {
   mrs: arr(obj({ url: dsc('the MR link the host printed (.../merge_requests/<iid>, .../pull/<n>); no MR yet: no entry'), repo: S,
    merged: dsc('only on a confirmed merge (MERGED printed, or the host)', B),
-   mergeState: { ...S, enum: ['MERGED', 'SCHEDULED', 'WAIT', 'CONFLICT', 'PIPELINE_FAILED', 'NOT_MERGED', 'OPEN'] }, items: dsc('item ids it carries', SA), head: dsc('head commit sha') }, ['url', 'repo', 'merged'])),
+   mergeState: { ...S, enum: ['MERGED', 'SCHEDULED', 'WAIT', 'CONFLICT', 'PIPELINE_FAILED', 'NOT_MERGED', 'HELD', 'OPEN'] }, items: dsc('item ids it carries', SA), head: dsc('head commit sha') }, ['url', 'repo', 'merged'])),
   worktrees: SA,
   done: dsc('item ids done: local pass, MR open', SA),
   deferred: arr(obj({ id: S, reason: S, ownerDecided: B, kind: { enum: ['code', 'people'], description: 'people: no code' } }, ['id', 'reason'])),

@@ -547,8 +547,8 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
     logged = []
     monkeypatch.setattr(importlib.import_module('crafty.lib.guard_rules'), 'write_log', lambda *a, **k: logged.append(a))
 
-    def why(cmd):
-        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': ''}, True)
+    def why(cmd, tool='Bash'):
+        g = gd._Guard({'tool_name': tool, 'tool_input': {'command': cmd}, 'cwd': ''}, True)
         g.raw, g.cmd, g.here, g.conf = cmd, gd.strip_data(cmd), '', types.SimpleNamespace(tracker_type='none', tracker_tag='')
         g.host_clis, g.hc_exe, g.hc_noun = [{'exe': 'glab', 'noun': 'mr'}], 'glab', 'mr'
         out = ''
@@ -565,6 +565,25 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
     assert why('KIT_NO_TASK=x glab mr merge 12 -R grp/web') and [x[1] for x in logged] == ['no-task']
     for c in ('glab mr merge 12 -R grp/api', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):
         assert why(c) == '', c
+    monkeypatch.setattr(pg, 'live_targets', lambda r, b=None: ['shop-critical'] if str(r).endswith('api') else [])   # a live deploy branch: only devtools.py merge reads the target
+    monkeypatch.setattr(pg, 'any_live', lambda: True)
+    for c in ('glab mr merge 12 -R grp/api', 'glab mr accept 12 -R grp/api'):
+        assert 'deploys to customers' in why(c), c
+    for c in ('glab api projects/123/merge_requests/7/merge -X PUT', 'cd /nowhere && glab api projects/:id/merge_requests/7/merge -X PUT', 'glab mr merge 7 -R 123', 'glab mr merge 7 -R "$R"'):
+        monkeypatch.setattr(pg, 'setting', lambda k, d=None: d)   # no holdMerge: the live branch alone denies
+        assert 'names no repo the guard can read' in why(c), c
+    assert why('glab mr merge 12 -R grp/lib') == ''
+    live, ok = 'glab api -X PUT projects/grp%2Fapi/merge_requests/7/merge', 'glab api -X PUT projects/grp%2Flib/merge_requests/7/merge'
+    for c in (f'{live} && glab api user -X GET', f'{ok}; {live}', f'glab api projects/grp%2Flib/merge_requests/7/merge -X GET; {live}',
+              'glab mr -R grp/api merge 7', 'glab mr --repo grp/api accept 7', 'glab -R grp/api mr merge 7', 'glab mr merge 7 -Rgrp/api'):
+        assert 'deploys to customers' in why(c), c
+    at = 'projects/grp%2Fapi/merge_requests/7/merge'
+    for c in (f'glab api -X PUT \\\n  {at}', f'curl -s -X PUT \\\n  -H "A: b" \\\n  https://h/api/v4/{at}', f'glab api -X PUT -f m="a && b" {at}',
+              f'curl -X PUT -d "m=a; b" https://h/api/v4/{at}', f'bash -c "glab api user -X GET && {live}"',
+              f'# merge `web`\n{live}', f'glab api -X PUT -f m="Fix\n\nCo: b" {at}', f"curl -X PUT -d '{{\n \"squash\": true\n}}' https://h/api/v4/{at}"):
+        assert 'deploys to customers' in why(c), c
+    assert 'deploys to customers' in why(f'cd C:\\x\\web\\\n{live}', 'PowerShell')   # a trailing backslash continues nothing there  # ref-ok: a typed command
+    assert why(f'{ok} && glab api user -X GET') == why('glab mr -R grp/lib merge 7') == ''
 
 
 def test_live_writes_keep_bash_escaped_quotes_whole():

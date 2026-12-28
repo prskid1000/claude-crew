@@ -72,6 +72,20 @@ def test_bugbrief_finds_the_run_item_of_a_bug_or_a_failed_task(kit_env, monkeypa
 DEBATE_ROW = {'label': 'x', 'change': 'c', 'cost': '1', 'risk': 'r', 'effort': 'e', 'evidence': ['a.py:1']}
 
 
+def test_bugbrief_never_takes_a_deploy_branch_of_an_old_mr_as_the_target(kit_conf, monkeypatch, capsys):
+    """An old MR into a deploys[] branch was a deploy or a cherry-pick; one into a main line stays the pin; a live repo names the owner's word."""
+    from bossy.lib import bugbrief, track
+    kit_conf({'deploy': {'productionPattern': '(?i)critical'}, 'repos': [{'name': 'api', 'target': 'main', 'deploys': [{'target': 'critical', 'branch': 'critical/b'}]}, {'name': 'web', 'target': 'main'}]})
+    monkeypatch.setattr(bugbrief.tracker, 'get_task', lambda t: {'name': 'x broken', 'description': 'x'})
+    monkeypatch.setattr(bugbrief.tracker, 'get_comments', lambda t: [])
+    monkeypatch.setattr(track, 'task_mr_branches', lambda ids: [{'ref': 'api!1', 'repo': 'api', 'branch': 'critical/b'}, {'ref': 'web!2', 'repo': 'web', 'branch': 'main'}])
+    monkeypatch.setattr(bugbrief, '_area_paths', lambda orig: [])
+    bugbrief.bugbrief(task='T9')
+    with open(capsys.readouterr().out.split('brief: ')[1].split(' (')[0], encoding='utf-8') as fh:
+        md = fh.read()
+    assert 'api!1 (into a deploy branch)' in md and 'web!2 -> `main`' in md and "only on the owner's word" in md and '`critical/b`' not in md, md
+
+
 def _debate(tmp_path):
     """A debate file after both sides' round 0 and 1 turns and the summariser's round-1 verdict."""
     from bossy.lib import bugbrief

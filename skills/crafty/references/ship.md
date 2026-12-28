@@ -52,7 +52,7 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   <file>`, no marker left, git add, `git -c core.editor=true rebase --continue`, `$D check -Dir <module>`, `$D wt push
   -Dir <wt>`, merge again. In real code: `git rebase --abort`, report mergeState CONFLICT, files.
   `repos[].appendOnly`: one area at a time, the next after the first merged.
-- Merge results: the LAST line of `merge` (MERGED / SCHEDULED / WAIT / CONFLICT / PIPELINE_FAILED / NOT_MERGED) is the
+- Merge results: the LAST line of `merge` (MERGED / SCHEDULED / WAIT / CONFLICT / PIPELINE_FAILED / NOT_MERGED / HELD) is the
   mergeState; merged=true ONLY for MERGED. WAIT: rerun ~2 min later (max 3); "waiting for producer <ref>": report WAIT, no
-  rerun. Others: say why.
+  rerun. HELD: the merge deploys to customers; report HELD with the MR link, no rerun, no other merge way. Others: say why.
 - `GROUPED TASKS`: one MR per repo; finish each.

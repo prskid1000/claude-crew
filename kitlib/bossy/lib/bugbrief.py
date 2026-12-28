@@ -4,12 +4,12 @@ debate on a trigger; the TURNS debate start prints). Port of lib/bugbrief.py.
   bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE <run>.args.json, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-212 bugbrief · L215-342 debate"""
+Sections: L16-220 bugbrief · L223-350 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, config, jsonio, markdown, os_, paths, tracker
+from _kit import cli, config, host, jsonio, markdown, os_, paths, tracker
 from bossy.lib import util
 
 
@@ -26,6 +26,12 @@ def _area_paths(orig):
         except Exception:   # an unreadable MR: no globs from it
             pass
     return list(dict.fromkeys(out))
+
+
+def _deploy_branch(repo, branch):
+    """A deploys[] branch of the repo that is no main line: an old MR into it was a deploy or a cherry-pick, never the fix's target."""
+    row = config.repo_row(repo) or {}
+    return bool(row) and branch not in host.main_lines(row.get('name')) and branch in [d.get('branch') for d in row.get('deploys') or [] if isinstance(d, dict)]
 
 
 def _skips(skip):
@@ -142,14 +148,15 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     for o in orig:   # the original ask's repos join unless named
         rn = rname(o['repo'])
         if rn and not [s for s in specs if rname(s.split('@')[0]) == rn]:
-            specs.append(f"{rn}@{o['branch']}")
+            specs.append(rn if _deploy_branch(rn, o['branch']) else f"{rn}@{o['branch']}")
     if not specs:   # no MR yet: the configured area repos (trackerRepos, else repos[]), named on stderr
         specs = list(dict.fromkeys(x for x in (c.tracker_repos or [r.get('name') for r in cfg_repos]) if x))
         if specs:
             print(f"bugbrief: no -Repos and no MR on {task} or its parent: using {', '.join(specs)} (-Repos narrows it)", file=sys.stderr)
     if not specs:
         cli.stop(f'bugbrief: no -Repos, no MR on {task} or its parent and no repos in kit.local.json: -Repos <repo>[@<branch>],...')
-    orig_mrs = [f"{o['ref']} -> `{o['branch']}`" for o in orig]
+    orig_mrs = [f"{o['ref']}" + (' (into a deploy branch)' if _deploy_branch(o['repo'], o['branch']) else f" -> `{o['branch']}`") for o in orig]
+    from crafty.lib import process_gates
     rows = []
     for spec in specs:
         r, _, branch = spec.partition('@')
@@ -162,6 +169,8 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
         tl = [t for t in repo.get('targets') or [] if t]   # several main lines: the fix goes to the line of the paths it touches
         line = (f'`{branch or tgt}`' if branch or not tl else f'`{tgt}` by default, else '
                 + '; '.join(f"`{t.get('branch')}` for {', '.join(t.get('paths') or [])}" for t in tl) + ' (pin one: -Repos <repo>@<branch>)')
+        if process_gates.live_targets(repo.get('name')):
+            line += " (a critical / production branch only on the owner's word: its merge deploys)"
         rows.append({'repo': str(repo.get('name')), 'checkout': str(repo.get('checkout') or ''), 'line': line, 'deps': deps})
     ids = ', '.join(str(x.get('id')) for x in checks)
     brief_repos = [rname(s.split('@')[0]) for s in specs]
@@ -183,7 +192,6 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
     out = osp.join(paths.kit_path('briefs', create=True), f'{task}.md')
     jsonio.write_atomic(out, f'{md}\n')
     os_.prose_check('bug-brief', path=out)
-    from crafty.lib import process_gates
     wf = process_gates.bug_wf_args(out, run_name, agent, f'{task} {ids}', '; '.join(str(x.get('screen') or '') for x in checks),
                                    mandate or [], complex_, c.kit, _area_paths(orig))
     js = f'{out[:-3]}.args.json'   # the launch's argsFile: the coordinator never hand-writes one (state.md "Artefacts")

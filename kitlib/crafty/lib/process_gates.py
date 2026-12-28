@@ -2,16 +2,17 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L17-42 steps · L45-131 merge order · L134-327 gate · L330-492 process docs · L495-509 waits · L512-566 api budget ·
-  L569-933 deploy words
+Sections: L18-43 steps · L46-132 merge order · L135-370 gate · L373-535 process docs · L538-552 waits · L555-609 api budget ·
+  L612-976 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
+from urllib.parse import unquote
 
 from _kit import paths
 from _kit.config import setting, vocab
 from _kit.jsonio import read_json, write_atomic, write_state
 from _kit.locks import locked
-from _kit import clock, config, host, markdown, params, status, steps
+from _kit import clock, config, host, markdown, params, proc, status, steps
 
 
 # ---- steps: step / policy switches (kitlib/bossy/steps.registry.json through _kit/steps.py)
@@ -132,12 +133,54 @@ def stated_run(task):
 
 
 # ---- gate: process gates, a bounded stdin command
+def live_targets(repo, branch=None):
+    """The production / critical deploy targets (deploys[].production, else deploy.productionPattern) a merge into branch ships; None: any branch."""
+    from bossy.lib.deploys import no_test_rx
+    row, rx = config.repo_row(_checkout_name(unquote(str(repo)))) or {}, no_test_rx()
+    return list(dict.fromkeys(d['target'] for d in row.get('deploys') or [] if isinstance(d, dict) and d.get('branch') and d.get('target')
+                              and (branch is None or d['branch'] == branch) and re.search(rx, d['target'], re.I)))
+
+
+def any_live():
+    """True when some repo has a branch whose merge deploys production / critical."""
+    return any(live_targets(r.get('name')) for r in config.repos())
+
+
+def live_hold(repo, iid, branch, sha=''):
+    """'' when a merge of repo!iid into branch ships nothing to customers or decide check holds the owner's merge word on this MR, else the refusal."""
+    envs = live_targets(repo, branch) if branch else live_targets(repo)
+    if not envs:
+        return ''
+    ref = f"{_checkout_name(repo)}!{iid}"
+    if branch:
+        args = ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'merge', '-Mrs', ref] + (['-Commit', sha] if sha else [])
+        if proc.run_exe(proc.python_exe(), args, timeout=120).code == 0:   # param-ok: hang bound
+            return ''
+    into = f"{branch} deploys {', '.join(envs)}" if branch else f"its target branch cannot be read and {_checkout_name(repo)} has deploy branches ({', '.join(envs)})"
+    return (f"HELD {ref}: {into} to customers on merge, and no owner's merge word names this MR. Leave it open and report it held. The owner's yes: "
+            f"bossy.py decide ask -Gate merge -Mrs {ref} -Question 'Merge {ref} into {branch or '<target>'}?' (a yes given in chat: the coordinator runs decide record), "
+            f"then merge again; a release by deploy word: bossy.py deploy merge")
+
+
 def assert_merge_allowed(a):
-    """mr.merge under mr-only raises, except a deploy MR (branches read from the host)."""
+    """mr.merge raises on a live deploy branch with no owner's word, and under mr-only; a deploy MR (deploy merge checked its word) passes both."""
     dm = a.pop('deployMr', None)
+    from _kit import host, stops
+    if not dm and any_live():
+        repo = unquote(str(a.get('repo') or ''))
+        known = config.repo_row(_checkout_name(repo))
+        if not known or live_targets(repo):
+            q = {k: a[k] for k in ('repo', 'n', 'type') if a.get(k)}
+            m = host.invoke('mr.get', q, no_memo=True) or {}
+            if not known:   # a numeric id or another spelling: the MR's URL names the repo
+                u = host.mr_url_parts(str(m.get('web_url') or ''))
+                if not u and re.fullmatch(r'\d*|[:{].*|.*\$.*', repo):
+                    raise stops.Stopped(f"HELD {repo}!{a.get('n')}: its repo cannot be read while some branches deploy to customers on merge: name it <group>/<repo>")
+                repo = u['repo'] if u else repo
+            if why := live_hold(repo, a.get('n'), str(m.get('target_branch') or ''), str(a.get('sha') or '')):
+                raise stops.Stopped(why)
     if not mr_only():
         return
-    from _kit import host
     g = None
     if dm:
         q = {'repo': a.get('repo'), 'n': a.get('n')}
@@ -149,7 +192,7 @@ def assert_merge_allowed(a):
 
 
 def _checkout_name(repo):
-    return re.split(r'[\\/]', str(repo).rstrip('\\/'))[-1]
+    return re.sub(r'\.git$', '', re.split(r'[\\/:]', str(repo).rstrip('\\/'))[-1], flags=re.I)
 
 
 def commit_style(repo, message):

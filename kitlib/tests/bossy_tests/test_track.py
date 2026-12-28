@@ -306,12 +306,12 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
 
 
 @pytest.mark.parametrize('read, want', [({'automerge': {'o/r!7': {'sha': 'abc'}}}, 'SCHEDULED'), ({'automerge': {'o/r!7': {'sha': 'old'}}}, 'OPEN'), ({}, 'OPEN'), (None, 'OPEN')])
-def test_wave_report_shows_a_merge_the_kit_waits_for(kit_env, monkeypatch, read, want):
+def test_wave_report_shows_a_merge_the_kit_waits_for(kit_env, monkeypatch, read, want, shipped=''):
     """wave_report: an open MR on the kit's own merge-when-green list for this head is SCHEDULED; a tracking file that cannot be read never costs the report."""
     from bossy.lib import report, supervise
     monkeypatch.setattr(report.status, 'workflow_dirs', lambda s: ['wf-1'])
     monkeypatch.setattr(report, '_journal', lambda d: [{'type': 'started', 'agentId': 'a', 'label': 'build:web'},
-                                                       {'type': 'result', 'agentId': 'a', 'result': {'mrs': [{'url': 'https://github.com/o/r/pull/7'}]}}])
+                                                       {'type': 'result', 'agentId': 'a', 'result': {'mrs': [{'url': 'https://github.com/o/r/pull/7', 'mergeState': shipped}]}}])
     monkeypatch.setattr(supervise, 'finished_runs', lambda: ['wf-1'])
     monkeypatch.setattr(report.host, 'invoke', lambda v, a: {'state': 'opened', 'sha': 'abc'})
 
@@ -321,6 +321,10 @@ def test_wave_report_shows_a_merge_the_kit_waits_for(kit_env, monkeypatch, read,
         return read
     monkeypatch.setattr(report.jsonio, 'read_tracking', tracking)
     assert report.wave_report('wf-1')['agents']['web']['mrs'][0]['mergeState'] == want
+
+
+def test_wave_report_keeps_a_held_merge(kit_env, monkeypatch):
+    test_wave_report_shows_a_merge_the_kit_waits_for(kit_env, monkeypatch, {}, 'HELD', shipped='HELD')
 
 
 def test_pending_ask_finds_an_open_ask_by_task_or_mr():
