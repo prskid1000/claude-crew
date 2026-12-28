@@ -119,9 +119,9 @@ def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
     from crafty.lib import guard as g
     monkeypatch.setattr(g, 'write_log', lambda *a, **k: None)
 
-    def run(c, tool='Bash'):
+    def run(c, tool='Bash', ok=False):
         x = g._Guard({'tool_name': tool, 'cwd': tmp_path.as_posix(), 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': c}})
-        x.live, x.live_ok = (tmp_path / 'live').as_posix(), False
+        x.live, x.live_ok = (tmp_path / 'live').as_posix(), ok
         x.live_file = lambda p, base: 'live/' in str(g.resolve(p, base) or '').replace('\\', '/') + '/'
         try:
             x.run()
@@ -147,6 +147,8 @@ def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
             assert run(t.format(cmd)), t.format(cmd)
         for b in '\u00a0\v\u3000':   # a letter to bash wherever it stands
             assert run(f'if true; then {cmd}; fi; echo a{b}b') and run(f'X=$(echo {b}# ; {cmd}\n)') and run(f'bash -c "{cmd}"; $(echo {b}# )\n)'), (cmd, ascii(b))   # the last: its first line runs
+    glob = f'sed -i s/x/y/ {live}/*.py'   # check_in_place over the live kit: the glob counts as its folder
+    assert 'live kit' in run(glob) and not run(glob, ok=True) and not run('sed -i s/x/y/ src/*.py')
     end = 'eval "git push --force origin main"'
     for b in '\u00a0\v\f\x1c\x85\u2028\u3000':   # a letter to bash where a $(...) ends too
         for c in (f'X=$(case a{b}b in *) echo;; esac; {end})', f'X=$(echo a;{b}case x in b); {end}', f'X=$(cat <<E{b}F\n)\nE{b}F\n); {end}', f'X=$(cat <<{b}E\n)\n{b}E\n); {end}', f'X=$(echo {b}# ); {end}'):

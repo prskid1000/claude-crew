@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-587 file rules · L590-1129 command rules"""
+Sections: L16-136 helpers · L139-589 file rules · L592-1131 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -261,19 +261,21 @@ class _FileRules:
     def check_in_place(self):
         """An agent's sed -i / perl -i in a main checkout or the live kit: the command word only; a glob or a piped list counts as its folder."""
         base = old = self.here
-        words = []
+        words, now = [], ''
         for seg in split_command_segments(strip_docs(self.raw), self.tn) if self.in_.get('agent_id') else []:
             m = re.match(r'\s*(?:(?:then|do|else|elif|if|while|until|!|\{|command|sudo|nohup|time|exec|env|xargs(?:\s+-\S+(?:\s+(?:\d+|\{\}))?)*|\w+=\S*)\s+)*', seg)
+            was, now = now, seg[m.end():]
             before, words = words, [re.sub('["\']', '', x) for x in re.findall(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'])+""", seg[m.end():], re.S)]
             if len(words) > 1 and re.match(rf'^({CD_WORDS})$', words[0], re.I):
-                to = words[2] if words[1] == '--' and len(words) > 2 else words[1]
+                to = next((x for x in words[1:] if x == '-' or not x.startswith('-')), words[1])
                 base, old = old if to == '-' else self.full_of(to, base), base
             if not (words and re.match(r'(?i)^\\?(?:.*[\\/])?(?:sed|perl)(?:\.exe)?$', words[0]) and re.search(
                     r'\s(?:-(?:(?![IMmdDef])[A-Za-z0-9])*i|--in-place)', re.sub(QUOTED_RX, '""', seg[m.end():]))):
                 continue
-            code = [y for x, y in zip(words, words[1:]) if re.match(r'-\w*[ef]$|--(expression|file)$', x)] or [x for x in words[1:] if re.match(r'-[A-Za-z0]*?e.|--(expression|file)=', x)] or[x for x in words[1:] if x and not x.startswith('-')][:1]
+            code = [y for x, y in zip(words, words[1:]) if re.match(r'-\w*[ef]$|--(expression|file)$', x)] or [x for x in words[1:] if re.match(r'-[A-Za-z0-9]*?[ef].|--(expression|file)=', x)] or[x for x in words[1:] if x and not x.startswith('-')][:1]
             names = [x for x in words[1:] if x and x not in code and x != '{}' and not x.startswith('-')]
-            if 'xargs' in m[0] and not any(re.search(r'\$[\w{(]', x) for x in before):   # the names come from the command before: its full paths, else this folder
+            # the names come from the command before: its full paths, else this folder; a $ quoted or escaped is no variable, git's argument no folder
+            if 'xargs' in m[0] and (before[:1] == ['git'] and '-C' not in before or not re.search(r'(?<![\\\w])\$[\w{(]', re.sub(r"'[^']*'", '', was))):
                 names += [x + '/*' for x in before if re.match('[A-Za-z]:', drive_path(x)) or (is_rooted(x) and osp.exists(x))] or ['*']
             for x in names:
                 at = re.split(r'[*?\[]|(?<!\$)\{', x)[0]

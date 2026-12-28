@@ -575,7 +575,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     import kitbag
     adm = kitbag.plugin('faults')
     fc = adm.fault_class
-    # kitbag_faults.json rows: 5-tuples, every {{NAME}} filled from the module, every regex compiles
+    # rows: 5-tuples, names filled, regexes compile
     assert all(len(c) == 5 and '{{' not in str(c) and all(re.compile(x) for x in c[1:3] if x) for c in adm.FAULT_CLASSES) and 'sh-quote' in [c[0] for c in adm.FAULT_CLASSES]
     reg = tmp_path / 'faults.json'
     reg.write_text('{"classes": [["x", "{{PY_CALL}}a", "{{FAULT_KIT}}", "{{FAULT_GUARD}}b", "", "a note"], ["y", "(?!({{_kit_mods}})\\\\b)", null, "{{FAULT_GUARD}}", "d"]]}', encoding='utf-8')
@@ -708,12 +708,13 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     for wait in ("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", "cd w; timeout 90 bash -c 'F=f; until [ -s \"$F\" ]; do sleep 2; done'",
                  'PYTHONUNBUFFERED=1 timeout 80 python -X utf8 -c "import time; while 1: time.sleep(2)"'):   # a cd or a variable first, an unbuffered python poll
         assert fc(wait, '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired', wait
-    assert fc('PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'   # no poll: a hang, even unbuffered
+    assert fc('PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'   # a hang
     assert fc('timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'
-    assert fc('timeout 60 node b.js', '(Bash returned no output. A program that `timeout` stops ...')[0] != 'timeout-silent'   # python only
+    assert fc('timeout 60 node b.js', '(Bash returned no output. A program that `timeout` stops ...')[0] != 'timeout-silent'
     assert fc('python -c "import importlib.util as u; u.spec_from_file_location(\'dt\', \'devtools.py\')"', "KeyError: 'dt'")[0] == 'spec-load'
     assert [fc(c, 'usage: bossy.py land finish -Agent <RUN-ID>')[0] for c in ('cd w; python -X utf8 kitlib/bossy/bossy.py land finish', 'python bossy.py land finish -Sha abc')] == ['kit-help', 'kit-usage']
     assert [fc(c, 'SyntaxError: unterminated string literal (detected at line 9)')[0] for c in ('cd w && python -X utf8 fix.py', 'python -c "x"', "cat > f.py <<E\nE\npython f.py")] == ['own-syntax', 'py-shell-source', 'py-shell-source']
+    assert fc('sed;python -W i f.py', 'SyntaxError: invalid syntax')[0] == 'own-syntax' and 'c7603' in fc('', 'usage: learny part ')[1]
     assert fc('glab api x --jq .id', 'ERROR')[0] == 'glab-jq'
     assert adm.fault_line('Exit code 1\n\n   ERROR  \n\n  Unknown flag: --jq.\n') == 'Unknown flag: --jq.'
     assert adm.fault_line('Exit codes: 0 ok · 1 problem / REFUSED\nboard msg: missing -To') == 'board msg: missing -To'
