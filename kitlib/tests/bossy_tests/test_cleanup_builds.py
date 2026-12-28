@@ -204,6 +204,9 @@ def test_leftovers_go_only_when_every_check_passes(tmp_path, monkeypatch):
         kids = psutil.Process(parent.pid).children(recursive=True)
         try:
             assert 'child of other-1' in cleanup.server_problem(parent.pid)
+            with monkeypatch.context() as m:   # adb as the server's child
+                m.setattr(psutil.Process, 'name', lambda self: 'python.exe' if self.pid == parent.pid else 'adb.exe')
+                assert 'adb server' in cleanup.server_problem(parent.pid)
         finally:
             for k in kids:
                 k.kill()
