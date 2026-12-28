@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1124 repos
+Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1125 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -898,7 +898,8 @@ def merged_since(project, after, deadline=None, enough=None, pages=5):
             break
         try:
             page = [x for x in _list(invoke('mr.list', {'repo': project, 'state': 'merged', 'updated_after': after, 'order_by': 'updated_at', 'per_page': 100, 'page': pg})) if isinstance(x, dict)]
-        except Exception:
+        except Exception as e:
+            _fail(f'mr.list: {e}')   # counted: a cut read is not a whole one
             page = []
         new = [x for x in page if str(x.get('iid')) not in got]
         got.update((str(x.get('iid')), x) for x in page)

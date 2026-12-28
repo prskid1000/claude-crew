@@ -71,6 +71,38 @@ def test_ancestry_fetches_the_deploy_branches_only(kit_env, tmp_path, monkeypatc
     assert list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'])) == ['svc!7|env-s'] and asked[1] > asked[0]   # the kept MR counts
 
 
+def test_ancestry_keeps_only_a_whole_merge_read(kit_env, tmp_path, monkeypatch):
+    """landed-<repo>.json: written after a whole read only; a refused write, a cut read or a bad file never ends the plan."""
+    import time
+    from _kit import host, jsonio, paths, proc
+    from bossy.lib import deploys, util
+    pages, after = [], []
+    ago = lambda **k: (util.now() - datetime.timedelta(**k)).strftime('%Y-%m-%dT%H:%M:%SZ')
+
+    def invoke(verb, a, **k):
+        if verb != 'mr.list':
+            return [{'id': 1, 'sha': 'dep1'}] if verb == 'ci.runs' else [{'name': 'ship', 'status': 'success'}]
+        after.append(a['updated_after'])
+        return pages[0](a['page'])
+    monkeypatch.setattr(host, 'invoke', invoke)
+    monkeypatch.setattr(host, 'git_fetch', lambda *a: None)
+    monkeypatch.setattr(proc, 'git', lambda d, *a, **k: ExeResult(0, 'c7 commit 9\n' if a[0] == 'cat-file' else '', ''))
+    repo = {'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'env-s', 'branch': 'stage', 'job': 'ship'}]}
+    keep = osp.join(paths.kit_path('deploys', create=True), 'landed-svc.json')
+    plan = lambda f, sec=30: pages.__setitem__(slice(None), [f]) or list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'], until=util.now() + datetime.timedelta(seconds=sec)))
+    one = lambda pg: [{'iid': 7, 'sha': 'c7'}]
+    for cut in (lambda pg: host._fail('lost'), lambda pg: {}['raised'], lambda pg: [{'iid': pg * 1000 + i, 'sha': 'c'} for i in range(100)],
+                lambda pg: time.sleep(1.2) or one(pg)):
+        plan(cut, 1)
+        assert not osp.exists(keep)
+    for kept in ({'after': ago(days=5), 'shas': {}}, {'after': ago(days=40), 'shas': {}}, {'after': ago(days=16), 'shas': 'text'}):
+        jsonio.write_atomic(keep, json.dumps({**kept, 'at': ago(minutes=1)}))
+        assert plan(one) == ['svc!7|env-s'] and ago(days=16) < after[-1] < ago(days=14)   # the whole window again
+        assert jsonio.read_json(keep)['at'] < ago(minutes=5)
+    monkeypatch.setattr(jsonio, 'write_atomic', lambda *a, **k: (_ for _ in ()).throw(PermissionError('held')))
+    assert plan(one) == ['svc!7|env-s']
+
+
 @pytest.mark.parametrize('host_rows, later, said', [
     ([('w!21', 'fix: later (CU-U1)')], 'NOT-DEPLOYED', 'WAIT  U1  w!21 not live on: any test env'),
     ([('w!21', 'fix: later (CU-U1)')], 'DEPLOYED', 'MARKED  U1'),

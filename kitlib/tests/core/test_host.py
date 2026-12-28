@@ -483,6 +483,22 @@ def test_the_memory_of_a_down_host(hst, wire, monkeypatch, tmp_path):
     assert asked('mr.changes', {'repo': 'g/r', 'n': 502}) == (None, 1) == asked('mr.changes', {'repo': 'g/r', 'n': 502}) and not hst.FAILED
 
 
+def test_a_beat_shares_the_run_list_until_a_play(hst, wire, monkeypatch, tmp_path):
+    _on(hst, monkeypatch, 'gitlab')
+    monkeypatch.setattr(hst.paths, 'kit_path', lambda n, *a, **k: str(tmp_path / n))
+    monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    wire.say(0, '[{"id": 1, "sha": "a", "status": "success"}]')
+
+    def asked():   # as another process of the same beat
+        hst.MEMO.clear()
+        n = len(wire.calls)
+        assert hst.invoke('ci.runs', {'repo': 'g/r', 'ref': 'main'})
+        return len(wire.calls) - n
+    assert (asked(), asked()) == (1, 0)
+    hst.invoke('ci.play', {'repo': 'g/r', 'id': 3})
+    assert asked() == 1
+
+
 def test_a_failed_read_reaches_no_store_and_a_down_host_is_asked_once(hst, web, monkeypatch, tmp_path):
     import threading
     monkeypatch.setitem(hst._ST, 'ctx', ('gitea.example', 'gitea'))

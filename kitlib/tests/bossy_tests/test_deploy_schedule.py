@@ -226,6 +226,13 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     capsys.readouterr()
     assert ds.watch(['env-s'], [], [], 0, json_=True) == 0
     assert 'FAILED web' in capsys.readouterr().out
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [] if verb == 'ci.jobs' else [{**run, 'status': 'failed'}] * 5 + [{**run, 'status': sixth}])
+    ra = {'repo': 'grp/mc', 'd': {'branch': 'main-c', 'job': 'deploy*'}}   # 10 asked, 5 judged: a sixth run counts nowhere
+    sixth = 'success'
+    assert deployed._ci_last(ra, None) is None
+    sixth = 'running'
+    assert deployed._ci_running(ra, None) is False
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
     jobs[2]['status'] = 'success'
-    ra = {'repo': 'grp/mc', 'd': {'branch': 'main-c', 'job': 'deploy*'}}   # plan: not DEPLOYING once the deploy job is green; last deploy = that job's end
+    # plan: not DEPLOYING once the deploy job is green; last deploy = that job's end
     assert deployed._ci_running(ra, None) is False and (deployed._ci_last(ra, None)['at'] - datetime.datetime.fromisoformat('2026-12-16T10:13:00+05:30')).total_seconds() == 0

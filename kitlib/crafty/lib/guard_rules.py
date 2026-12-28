@@ -275,7 +275,7 @@ class _FileRules:
             code = [y for x, y in zip(words, words[1:]) if re.match(r'-\w*[ef]$|--(expression|file)$', x)] or [x for x in words[1:] if re.match(r'-[A-Za-z0-9]*?[ef].|--(expression|file)=', x)] or[x for x in words[1:] if x and not x.startswith('-')][:1]
             names = [x for x in words[1:] if x and x not in code and x != '{}' and not x.startswith('-')]
             # the names come from the command before: its full paths, else this folder; a $ quoted or escaped is no variable, git's argument no folder
-            if 'xargs' in m[0] and (before[:1] == ['git'] and '-C' not in before or not re.search(r'(?<![\\\w])\$[\w{(]', re.sub(r"'[^']*'", '', was))):
+            if 'xargs' in m[0] and not any('{}' in x and x != '{}' for x in words[1:]) and (before[:1] == ['git'] and '-C' not in before or not re.search(r'(?<!\\)\$[\w{(]', re.sub(r'''"(?:\\.|[^"\\])*"|'[^']*\'''', lambda q: q[0] if q[0][0] == '"' else '', was))):
                 names += [x + '/*' for x in before if re.match('[A-Za-z]:', drive_path(x)) or (is_rooted(x) and osp.exists(x))] or ['*']
             for x in names:
                 at = re.split(r'[*?\[]|(?<!\$)\{', x)[0]

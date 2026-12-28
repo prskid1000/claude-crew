@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-292 helpers · L295-352 deploy · L355-512 run · L515-529 health · L532-634 restart · L637-659 moved"""
+Sections: L20-293 helpers · L296-353 deploy · L356-513 run · L516-530 health · L533-635 restart · L638-660 moved"""
 import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -184,7 +184,7 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
         keep = osp.join(paths.kit_path('deploys', create=True), f"landed-{rp['name']}.json")
         kept = jsonio.read_json(keep) if osp.exists(keep) else None
         old = (util.now() - datetime.timedelta(days=2 * days + 2)).strftime('%Y-%m-%dT%H:%M:%SZ')
-        kept = kept if isinstance(kept, dict) and old < str(kept.get('after')) <= after else {}   # a wider window, or an old file: read it all
+        kept = kept if isinstance(kept, dict) and isinstance(kept.get('shas'), dict) and old < str(kept.get('after')) <= after else {}   # a wider window, or an old file: read it all
         since = (util.now() - datetime.timedelta(minutes=10)).strftime('%Y-%m-%dT%H:%M:%SZ')   # param-ok: the host's clock
         shas, k = dict(kept.get('shas') or {}), host.fails()
         if util.now() < until:
@@ -192,7 +192,8 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
             merged = host.merged_since(p, kept.get('at') or after, end)
             shas.update({i: s for i, x in merged.items() if (s := land(x))})
             if host.fails() == k and time.time() < end and len(merged) < 500:   # read whole (5 pages of 100)
-                jsonio.write_atomic(keep, json.dumps({'after': kept.get('after') or after, 'at': since, 'shas': shas}))
+                with contextlib.suppress(OSError):   # a cache: the plan goes on
+                    jsonio.write_atomic(keep, json.dumps({'after': kept.get('after') or after, 'at': since, 'shas': shas}))
         sha_of = {i: s for i, s in shas.items() if i in want}
         if not sha_of:
             return hit
