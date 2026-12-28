@@ -1,7 +1,7 @@
-"""Guard rule base-tools: a shell command doing a base tool's job is denied with that tool; the case-clash check of an agent's
-own script edits (moved from guard_scripts.py; guard_scripts re-exports the names).
+"""Guard rule base-tools: a shell command runs; its long reads, diffs and waits run capped or with one hint, ending a process or starting
+another agent from the shell is denied. The case-clash hint of an agent's own script edits.
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L17-55 edits · L58-478 base tools · L481-870 small reads · L873-1345 check"""
+Sections: L16-50 edits · L53-250 base tools · L253-626 small reads · L629-940 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -9,19 +9,14 @@ from _kit.config import setting
 from _kit.params import param
 from crafty.lib.guard import CD_WORDS, QUOTED_RX, _HS_RX, drive_path, is_rooted
 from crafty.lib.guard_kill import KILL_HOW, kill_why
-from crafty.lib.guard_pyread import py_script_miss
 from crafty.lib.guard_scripts import _DOC_BODY, py_truncating_write
-from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _leaf_name, _num, _ulen, _var_path, bash_words, ps_case_clash
+from crafty.lib.guard_shell import SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _num, _var_path, bash_words, ps_case_clash
 
 
 # ---- edits: Write / Edit / MultiEdit content of an agent's own script (case clash); only new problems count
 def script_edit(path, tool_input):
-    """Validate Write/Edit script targets against notebook overwrite or agent-script case-clash rules."""
+    """The hint for an agent's own script whose new text empties the file it reads or holds a case clash, None: fine."""
     ti = tool_input or {}
-    fp = str(ti.get('file_path') or '')
-    if re.search(r'\.ipynb$', fp, re.I) and os.path.isfile(fp) and base_mode('notebook') == 'on':
-        return (f"kit guard: Write / Edit of a notebook breaks its JSON cells: use {base_tool('NotebookEdit')}, e.g. NotebookEdit notebook_path <file> "
-                'cell_id <id> new_source <code> (base-tool notebook; AGENTS.md "Base tools")')
     path = str(path or '')
     is_py = bool(re.search(r'\.py$', path, re.I) and re.search(r'/work/(agents|qa-runs)/', path.replace('\\', '/'), re.I))
     if not path or not (is_py or re.search(r'\.ps1$', path, re.I) and re.search(r'/work/agents/', path.replace('\\', '/'), re.I)):   # ref-ok: an agent's own PowerShell script
@@ -46,7 +41,7 @@ def script_edit(path, tool_input):
             return None   # the tool itself refuses a missing old_string
         new = new.replace(o, nw) if ed.get('replace_all') else new[:at] + nw + new[at + len(o):]
     if is_py:
-        return (None if py_truncating_write(old) else py_truncating_write(new)) or py_script_miss(path, new)   # only new problems count
+        return None if py_truncating_write(old) else py_truncating_write(new)   # only new problems count
     was, now = ps_case_clash(old, new)
     hit = [x for x in now if x.lower() not in {w.lower() for w in was}]
     if hit:
@@ -55,9 +50,9 @@ def script_edit(path, tool_input):
     return None
 
 
-# ---- base tools: a shell command doing a base tool's job is denied with that tool (owner 2026-12-01, AGENTS.md "Base tools")
-# guard.baseTools.<class>: on (default; lsp: warn) | warn | off; guard.baseTools.local.<Tool>: a local model proxy's tool; KIT_GUARD_BASETOOLS: all (tests)
-_DEFERRED = ('webfetch', 'websearch', 'notebookedit', 'lsp', 'monitor', 'taskstop')
+# ---- base tools: what a shell command should not do, or does better another way (owner 2026-12-27: a style or size rule never blocks)
+# guard.baseTools.<class> (kill, agent, monitor, bigdiff): on = denied | warn = a hint or a cap | off; guard.baseTools.local.<Tool>: a local model proxy's tool; KIT_GUARD_BASETOOLS: all (tests)
+_DEFERRED = ('monitor', 'taskstop')
 
 
 def base_mode(cls):
@@ -65,11 +60,7 @@ def base_mode(cls):
     if os.environ.get('KIT_GUARD_BASETOOLS'):
         return os.environ['KIT_GUARD_BASETOOLS']
     m = str(setting(f'guard.baseTools.{cls}', '') or '').lower()
-    if m in ('on', 'warn', 'off'):
-        return m
-    if cls in ('grep', 'glob') and os.environ.get('CLAUDE_CODE_ENTRYPOINT') == 'claude-desktop':
-        return 'off'   # the desktop Code tab has no Grep / Glob tool: the shell is the only way (set the class 'on' to force)
-    return 'warn' if cls in ('lsp', 'bigdiff') else 'on'
+    return m if m in ('on', 'warn', 'off') else 'on' if cls in ('kill', 'agent') else 'warn'
 
 
 def base_tool(tool):
@@ -133,175 +124,6 @@ def _short_call(cmd, ti, at):
         return True
     w = re.search(r'(?:^|[;&|(\n])\s*timeout\s+(?:-\S+\s+)*(\d+)s?\s[^;&|\n]*$', cmd[:at])
     return bool(w) and int(w.group(1)) <= cap
-
-
-def _dir_call():
-    """The exact call that prints an agent's file path (the inline-code deny named '<crafty.py dir file>': 76 repeats, tidy-19)."""
-    return f"python -X utf8 {paths.KIT_DIR.replace(chr(92), '/')}/kitlib/crafty/crafty.py dir -Agent <your RUN-ID> -Name <name>.py (prints the path)"
-
-
-def _file_edit(code):
-    """True for a program that writes back the file it read (guard log 12-21: 9 of 31 over the cap): read + replace + write, or one path opened for both."""
-    if re.search(r'(?<!stdin)\.read\(|read_text\(', code) and re.search(r'(?<!stdout)\.write\(|write_text\(', code) and re.search(r'\.replace\(|\.index\(|re\.sub\(', code) or re.search(r"""\bopen\([^\n]*?['"]r[bt]?\+""", code):
-        return True
-    a = r"""((?:[^,()]|\([^()]*\))+?)"""
-    rd = [*re.findall(r'\bopen\(\s*' + a + r"""\s*(?:,\s*(?:encoding|newline|errors|['"]r[bt]?['"])[^()]*)?\)""", code), *re.findall(r'(\w+|Path\([^()]*\))\.read_(?:text|bytes)\(', code), *re.findall(r'readFileSync\(\s*([^,()]+)', code)]
-    wr = [*re.findall(r'\bopen\(\s*' + a + r"""\s*,\s*(?:mode\s*=\s*)?['"](?:[wa]|r[bt]?\+)""", code), *re.findall(r'(\w+|Path\([^()]*\))\.write_(?:text|bytes)\(', code), *re.findall(r'writeFileSync\(\s*([^,()]+)', code)]
-    return bool({x.strip() for x in rd} & {x.strip() for x in wr})
-
-
-def _inline_over(code, cap):
-    """The cap an inline program breaks, as text ('' none): a scripted edit keeps the old cap (dec-raise-guard raised it for other code)."""
-    n = _size(code)[0]
-    return f'(cap {cap}: guard.inlineMaxLines)' if n - code.endswith('\n') > cap else '(it edits a file)' if n > 8 and _file_edit(code) else ''
-
-
-def _inline_use(code, run):
-    """(use, e.g.) of an over-cap program: an edit's is the Edit tool."""
-    if _file_edit(code):
-        return 'Edit (one call per change)', 'Edit file_path <file> old_string <exact text> new_string <new text>'
-    return 'Write, then run the file', f'{_dir_call()}, Write the program there, then {run} <that path>'
-
-
-def _usable(path):
-    """An example's path with an open $name or a glob in it -> (its folder, the rest as a glob); else (path, '')."""
-    m = re.match(r'([^$*?]+)/([^/$*?]*[$*?].*)$', path)
-    return (m[1] + '/' * m[1].endswith(':'), re.sub(r'\$\{[^}]*\}|\$\([^)]*\)|\$(?:env:)?\w*', '*', m[2])) if m else (path, '')
-
-
-def format_base_call(cls, p, cwd, head):
-    """Format-KitBaseCall: the exact base-tool call for a denied command: its own pattern, paths and limits (retro tidy-13)."""
-    av = list(p.get('args') or [])
-    hl = f' head_limit {head}' if head else ''
-    leaf, text = p.get('leaf') or '', p.get('text') or ''
-
-    typed = dict(reversed([*zip(p.get('words') or [], bash_words(text.replace('\\', '/')))])) if p.get('ps') else {}   # its \ is no escape: the word as typed, the first of two alike
-
-    def full(f):
-        f = typed.get(f, f)
-        f = drive_path(_var_path(str(f or '').strip('\'"'), p.get('raw') or ''))
-        if f.startswith('$'):
-            return f   # a variable the call computes: never joined to the folder
-        try:
-            return os.path.abspath(f if is_rooted(f) else _join_path(cwd, f)).replace('\\', '/')
-        except (OSError, ValueError):
-            return f
-    if cls == 'grep':
-        pat, pths, mode, flags = None, [], 'content', ''
-        ext = leaf not in ('grep', 'findstr')
-        ss = leaf in ('select-string', 'sls')
-        ci, lit, i = ss, False, 0
-        while i < len(av):
-            x = av[i]
-            if (re.match(r'^(-e|--regexp)$', x) or (ss and re.match(r'^-Pattern$', x, re.I))) and i + 1 < len(av):
-                i += 1
-                pat = av[i]
-            elif ss and re.match(r'^-(Path|LiteralPath)$', x, re.I) and i + 1 < len(av):
-                i += 1
-                pths += [s.strip() for s in av[i].split(',') if s.strip()]
-            elif ss:
-                if re.match(r'^-List$', x, re.I):
-                    mode = 'files_with_matches'
-                elif re.match(r'^-CaseSensitive$', x, re.I):
-                    ci = False
-                elif re.match(r'^-SimpleMatch$', x, re.I):
-                    lit = True
-                elif not x.startswith('-'):
-                    if pat is None:
-                        pat = x
-                    else:
-                        pths.append(x)
-            elif fm := re.match(r'^-([ABC])(\d*)$', x):
-                nv = fm.group(2)
-                if not nv and i + 1 < len(av):
-                    i += 1
-                    nv = av[i]
-                flags += f' -{fm.group(1)} {nv or ""}'
-            elif gm := re.match(r'^--(include|glob)=(.+)$', x, re.I):
-                flags += f' glob "{gm.group(2).strip(chr(39) + chr(34))}"'
-            elif re.match(r'^-g$|^--(include|glob)$', x) and i + 1 < len(av):
-                i += 1
-                flags += f' glob "{av[i].strip(chr(39) + chr(34))}"'
-            elif re.match(r'^(-[mtTf]|--(max-count|type|type-not|exclude|exclude-dir|file))$', x):
-                i += 1   # flags with a value: skip it
-            elif x.startswith('-'):
-                if re.match(r'^-[a-zA-Z]*i', x) or x.lower() == '--ignore-case':
-                    flags += ' -i true'
-                if re.match(r'^-[a-zA-Z]*l', x):
-                    mode = 'files_with_matches'
-                elif re.match(r'^-[a-zA-Z]*c', x):
-                    mode = 'count'
-                if re.match(r'^-[a-zA-Z]*[EP]', x):
-                    ext = True
-            elif pat is None:
-                pat = x
-            else:
-                pths.append(x)
-            i += 1
-        if ss:
-            if ci:
-                flags += ' -i true'
-            ext = True
-            if lit:
-                from _kit.host import _net_escape
-                pat = _net_escape(pat or '')
-        # grep's basic regex: \| \( \) are the operators, bare ( ) + ? { } literal; ripgrep reads them the other way round
-        if not ext:
-            pat = re.sub(r'\\([|(){}+?])|([(){}+?])', lambda m: m.group(1) if m.group(1) is not None else '\\' + m.group(2), pat or '')
-        where, names = _usable(full(pths[0]) if pths else cwd.replace('\\', '/'))
-        names = names.replace(' ', '?')   # a blank parts two globs
-        if names.strip('*') and not re.search(r'[\w*?\]}]\.[\w*?{},]+$', names):   # maybe a folder: its files too
-            names = f'{names} {names}/**'   # Grep takes no braces in braces
-        flags += f' glob "{names}"' if names and ' glob "' not in flags else ''
-        more = f' (+{len(pths) - 1} more path(s): one call each, or their folder)' if len(pths) > 1 else ''
-        return f'Grep pattern "{pat or ""}" path "{where}" output_mode {mode}{" -n true" if mode == "content" else ""}{flags}{hl}{more}'
-    if cls == 'glob':
-        name = dir_ = None
-        shell = False
-        av = [x for x in av if not re.match(r'^\d*[<>]', x) and not (re.match(r'^\d+$', x) and re.search(rf'(^|\s){x}[<>]|[<>]&{x}\b', text))]   # 2>&1 (args 2, 1): no folder 2
-        deep = leaf in ('find', 'fd', 'fdfind', 'locate') or bool(re.search(r'\s(-Recurse|-r|-R|--recursive|/s)\b', text, re.I))
-        i = 0
-        while i < len(av):
-            x = av[i]
-            if re.match(r'^-(i?name|i?path|Filter|Include)$', x, re.I) and i + 1 < len(av):
-                i += 1
-                name = av[i].strip('\'"')
-            elif re.match(r'^-(Path|LiteralPath)$', x, re.I) and i + 1 < len(av):
-                i += 1
-                dir_ = av[i]
-            elif re.match(r'^[-/]', x):
-                pass
-            elif re.search(r'[*?]', x):
-                name, shell = x.strip('\'"'), True
-            elif not dir_:
-                dir_ = x
-            i += 1
-        if name is not None and (nm := re.match(r'^(.*)[\\/]([^\\/]*)$', name)):
-            # a shell glob (ls T8 T8/*) is relative to the cwd, never to the other folder named: no T8/T8
-            dir_ = nm.group(1) if shell or not dir_ or is_rooted(nm.group(1)) else f'{dir_}/{nm.group(1)}'
-            name = nm.group(2)
-        if not name:
-            name = '*'   # ls -R: **/*; guard_client glob_rule lets a small folder list whole and answers a big one with its counts
-        return f'Glob pattern "{"**/" if deep else ""}{name}" path "{full(dir_) if dir_ else cwd.replace(chr(92), "/")}"'
-    if cls == 'read':
-        f = next((x for x in av if not re.match(r'^[-+]', x) and not re.match(r'^\d+$', x) and not re.match(r'^\d+,\d+p$', x, re.I)), None)
-        at, names = _usable(full(f))
-        at, found = (at.rstrip('/') + '/<file>', f' (Glob pattern "{names}" path "{at}" names it)') if names else (at, '')
-        off, lim = 1, 40
-        # the end of a file: Read takes an offset, so the call names the file and the count (its line count - N + 1)
-        if leaf == 'tail' or re.search(r'\s-Tail\s+\d', text, re.I):
-            tm = re.search(r'(?:\s-n\s*|\s-|-Tail\s+)(\d+)\b', text, re.I)
-            tn = int(tm.group(1)) if tm else 10
-            return (f'Read file_path "{at}" offset <its line count - {tn - 1}> limit {tn} (the last {tn} lines; a growing log: offset = the last '
-                    f'line you saw + 1){found}')
-        if leaf in ('head', 'get-content', 'gc') and (hm := re.search(r'(?:\s-n\s*|\s-|-TotalCount\s+|-Head\s+|-First\s+)(\d+)\b', text, re.I)):
-            lim = int(hm.group(1))
-        elif leaf == 'sed' and (sm := re.search(r'(\d+),(\d+)p', text, re.I)):
-            off, lim = int(sm.group(1)), int(sm.group(2)) - int(sm.group(1)) + 1
-        elif head:
-            lim = head
-        return f'Read file_path "{at}" offset {off} limit {lim}{found}'
-    return None
 
 
 def split_shell_statements(text, tool):
@@ -382,7 +204,7 @@ def split_shell_statements(text, tool):
 
 
 def free_step(p):
-    """Return True if chain segment performs a read-only step exempt from guard.chainMaxSegments."""
+    """True for a step that only reads: a cap on the whole call may end it early."""
     text, leaf, av = p.get('text') or '', p.get('leaf') or '', list(p.get('args') or [])
     if re.search(r'^\$\w+\s*=\s*(\'[^\']*\'|"[^"]*")$', text, re.I) or (leaf == '' and not re.search(r'\$\(|`', text)):
         return True
@@ -402,83 +224,33 @@ def big_git_hint(pre, gv):
     """git diff / show past the big-result line (44 agents to 12-17): (why, the narrower call) or None for named files."""
     sub, rest = gv[0], gv[1:]
     cut = rest.index('--') if '--' in rest else len(rest)
-    paths, revs = rest[cut + 1:], [x for x in rest[:cut] if not x.startswith('-')]
+    named, revs = rest[cut + 1:], [x for x in rest[:cut] if not x.startswith('-')]
     blob = next((x for x in revs if ':' in x and not re.match(r'^[A-Za-z]:[\\/]', x)), '')
     if sub == 'show' and blob:
         rev, _, path = blob.partition(':')
         return 'git show <rev>:<file> prints the whole file', f"{pre} grep -n '<pattern>' {rev} -- {path}, then {pre} show {blob} | sed -n '<from>,<to>p'"
-    if paths and all(re.search(r'\.\w+$', x) and not re.search(r'[*?]', x) for x in paths):
+    if named and all(re.search(r'\.\w+$', x) and not re.search(r'[*?]', x) for x in named):
         return None
-    r = ''.join(f' {x}' for x in revs) + (f" -- {' '.join(paths)}" if paths else '')
-    why = f"git {sub} {'of a folder or glob' if paths else 'with no path'} prints every changed file"
-    m = re.fullmatch(r'(.+)\.\.\.(.+)' if sub == 'diff' else r'()([^.]+)', revs[0]) if len(revs) == 1 and len(paths) < 2 and not any(re.fullmatch('-[nSGOL]', x) for x in rest[:cut]) else None
+    r = ''.join(f' {x}' for x in revs) + (f" -- {' '.join(named)}" if named else '')
+    why = f"git {sub} {'of a folder or glob' if named else 'with no path'} prints every changed file"
+    m = re.fullmatch(r'(.+)\.\.\.(.+)' if sub == 'diff' else r'()([^.]+)', revs[0]) if len(revs) == 1 and len(named) < 2 and not any(re.fullmatch('-[nSGOL]', x) for x in rest[:cut]) else None
     c = re.fullmatch(r'git(?: -C ((?:(?! -).)+))?(?: -c \S+)*', pre)   # another git option: the --stat hint
     if m and c:   # committed work: the whole diff in parts that each fit a result
-        return why, (f"{_dir_call().split(' dir ')[0]} diff -Repo {shlex.quote(c[1] or '.')}{f' -Base {m[1]}' if m[1] else ''} -Head {m[2]}"
-                     f"{f' -Path {shlex.quote(paths[0])}' if paths else ''} (lists its parts), then the same with -Part <n>")
+        return why, (f"python -X utf8 {paths.KIT_DIR.replace(chr(92), '/')}/kitlib/crafty/crafty.py diff -Repo {shlex.quote(c[1] or '.')}{f' -Base {m[1]}' if m[1] else ''} -Head {m[2]}"
+                     f"{f' -Path {shlex.quote(named[0])}' if named else ''} (lists its parts), then the same with -Part <n>")
     return (why,
             f'{pre} {sub} --stat{r}, then without --stat for one file of it')
 
 
 _KIT_RX = re.compile(r'(^|[\\/])(skills|kitlib|workflows|tests)[\\/]([\w.-]+[\\/])*[\w.-]+\.(ps1|py|mjs)$', re.I)
 _LIMIT = re.compile(r'^(head|tail|more|less|cat|nl|select-object|select|out-host|out-string|format-table|ft|format-list|fl)$', re.I)
-_CODE_EXT = re.compile(r'\.(java|kt|kts|scala|ts|tsx|js|jsx|mjs|py|cs|go|rs|php|rb|swift|dart|vue)$', re.I)
-_STDIN_PROG = re.compile(r'(^|[\s;&|(])(python[\d.]*|py|node|deno|bun|pwsh|powershell|bash|sh|zsh|perl|ruby|php)(\.exe)?(\s+-[\w-]+(\s+utf8)?)*(\s+-)?\s*(<<|$)', re.I)   # ref-ok: interpreters a typed command may feed
-_HS_RUN = re.compile(r'\|\s*&?\s*(python[\d.]*|py|node|pwsh|powershell|bash|sh)\b|\b(Invoke-Expression|iex)\b|\[scriptblock\]::Create|-Command\s+\$', re.I)   # ref-ok: interpreters a typed command may feed
 _TO_FILE = re.compile(r'(?<![\d&<>-])>>?\s*(?!&|/dev/null|\$null|nul\b)[^\s|&;]', re.I)
-_WRITE_RX = re.compile(_TO_FILE.pattern + r'|\btee\b|\b(Set-Content|Add-Content|Out-File)\b|::(Write|Append)All', re.I)
 _QUOTED = re.compile(QUOTED_RX)
 _CD = re.compile(r'(?<![\w./-])(cd|pushd|popd)(?![\w./=-])')   # a cd anywhere in a call, also in braces or after a !
 _UNIT = {'': 1, 's': 1, 'm': 60, 'h': 3600, 'd': 86400}
-_TASK_OUT = re.compile(r'[\\/]tasks[\\/][\w-]+\.output$', re.I)   # the harness's background-command output
-_REDIR = re.compile(r'\d*(?:<<<|>>|>|<)\s*(?:&\d+|"(?:\\.|[^"\\])*"|\'[^\']*\'|[^\s;|&]+)')
 
 
-def sed_address(s):
-    """The regex of a sed /regex/ address; '' none."""
-    from crafty.lib.guard_rules import run_matches
-    m = next(run_matches(s, [r'^\s*/(?=[^/])'], [r'\\.', r'[^/]'], '/'), None)
-    return s[:m[1].start()].lstrip()[1:] if m else ''
-
-
-def read_args(p):
-    """(files, sed script) a read command names: redirect targets and sed's own script are no files (guard log 2026-12-21: hints named /dev/null, a sed script)."""
-    w, out, script, i = bash_words(_REDIR.sub(' ', p['text'])), [], None, 0
-    w = w[w.index(p['words'][p['at']]) + 1:] if p['at'] < len(p['words']) and p['words'][p['at']] in w else p['args']
-    while i < len(w):
-        x = w[i]
-        if p['leaf'] == 'sed' and re.match(r'^(-e|-f|--expression|--file)$', x):
-            script, i = w[i + 1] if i + 1 < len(w) else '', i + 2
-            continue
-        if not re.match(r'^[-+]', x) and not re.match(r'^\d+$', x):
-            if p['leaf'] == 'sed' and script is None:
-                script = x
-            else:
-                out.append(x)
-        i += 1
-    return out, script or ''
-
-
-def _size(t):
-    return t.count('\n') + 1, _ulen(t)
-
-
-_NO_WRITE = ('a kit command (your role has no Write tool)', "crafty.py check -Dir <dir> -Step test -Tests <files>, crafty.py gate -Dir <dir> -Cmd '<cmd>' -Log <file>, "
-             'or split the code into calls within the cap')
-
-
-def agent_writes(agent_type):
-    """False when agents/<type>.md lists tools without Write (a crew agent); the main session or an unknown type: True."""
-    af = os.path.join(paths.KIT_DIR, 'agents', f'{agent_type}.md') if agent_type and re.match(r'^[\w-]+$', str(agent_type)) else ''
-    try:
-        with open(af, encoding='utf-8-sig') as fh:
-            m = re.search(r'(?m)^tools:\s*(.+)$', fh.read(4000))
-    except OSError:
-        return True
-    return not m or bool(re.search(r'\bWrite\b', m.group(1)))
-
-
-# ---- small reads: a call made only of the forms below runs, its long reads cut; anything else keeps every deny (owner 2026-12-23: 1,768 denied calls in 24 h)
+# ---- small reads: a call made only of the forms below runs with its long reads cut; any other call runs as typed
 # an allow list, never a deny list: two reviews (revy-2383, revy-2387) walked 20 inputs past a list of what to refuse
 _TOK = re.compile(r'''[ \t]*(?:(?P<op>&&|\|\||;|\||\n)|(?P<red>2>&1|2> ?/dev/null|> ?)|(?P<w>(?:[\w./:@%+=,*?!^-]|\$\?|'[^'\n]*'|"(?:[^"\\$`\n]|\\[^\n]|\$(?=[?"|)\s\\/.,:'\]^]))*")+))''')
 _COUNT = re.compile(r'-(?:n ?)?(\d+)|--lines=(\d+)')
@@ -494,7 +266,7 @@ _GIT_READS = {**dict.fromkeys(('log', 'status', 'show', 'diff', 'rev-parse', 'ls
 
 
 class _Unplain(Exception):
-    """The call leaves the known forms: every deny stays."""
+    """The call leaves the known forms: it runs as typed, uncut."""
 
 
 def _need(ok):
@@ -787,7 +559,7 @@ def _git_opens(x):
 
 
 def read_plan(raw, cwd):
-    """[(offset, lines, tail)]: where the call's long reads are cut (tail: a cut that tells itself what it hid), [] when it runs as typed; None: not made of the known forms only, so every deny stays."""
+    """[(offset, lines, tail)]: where the call's long reads are cut (tail: a cut that tells itself what it hid), [] when it runs as typed; None: not made of the known forms only, no cut."""
     try:
         cuts, made, shown, moved, seen, op = [], set(), 0, False, [0], ''
         typed, raw = raw, _unroll(raw)
@@ -854,26 +626,10 @@ def read_plan(raw, cwd):
         return None
 
 
-def _short_view(text, leaf, files, raw, cwd, hit):
-    """True: a cat / head / tail / sed -n beside a step read_plan does not know (a python run) still prints little, so it runs like it
-    does among the known forms (read denies 12-26: the whole call was resent): the call's such views together under git_cap_chars(),
-    no private file, and a file only read steps name (one the call writes first can grow past the size read now)."""
-    other = ' '.join(s for s in re.split(r'[;&|\n]+', raw.replace('2>/dev/null', '')) if not re.match(r'\s*(cat|head|tail|sed\s+-n|grep|wc|ls)\b[^>]*$', s))
-    if leaf not in ('cat', 'head', 'tail', 'sed') or any(_leaf_name(f) in other for f in files):
-        return False
-    try:
-        words = next(iter(_tokens(text)))[0][0]
-        size = _view_size(leaf, [w for w in words[1:] if not w[2]], cwd, set(), [0])
-    except (_Unplain, OSError, ValueError, IndexError, StopIteration):
-        return False
-    hit['shown'] = hit.get('shown', 0) + (size or 0)
-    return size is not None and hit['shown'] <= git_cap_chars()
-
-
 # ---- check: the rule itself
 def check_base_tools(a, verb=None):
-    """Register-KitAdapter guard base-tools: a Bash / PowerShell command doing a base tool's job runs when it prints little, runs cut
-    or with a capped wait when the guard knows that form (bypass mode), else is denied (or noted) with the tool's exact call."""
+    """Register-KitAdapter guard base-tools: a Bash / PowerShell command runs, its long output and waits capped (bypass mode, where a rewrite
+    asks nobody) or with a hint; ending a process, another agent from the shell and a workflow step's endless wait are denied."""
     hook = a.get('hook') or {}
     tool = str(hook.get('tool_name') or '')
     if tool not in ('Bash', 'PowerShell'):
@@ -883,30 +639,19 @@ def check_base_tools(a, verb=None):
     bg = ti.get('run_in_background') is True or str(ti.get('run_in_background')).lower() == 'true'
     bash = tool == 'Bash'
     notes, hit, fg_max = [], {'deny': None}, _int('guard.fgTimeoutMaxSec')
-    bypass = bash and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions'   # a rewrite prompts in any other mode: the deny there
-    plan = read_plan(raw, str(hook.get('cwd') or '') or os.getcwd()) if bash else None   # [] runs as typed, cuts need bypass mode, None: every deny stays
-    known, new = plan is not None, {}   # new: changed input fields
-    if plan and not bypass:
-        plan = None if any(not told for _, _, told in plan) else []
+    bypass = bash and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions'   # a rewrite prompts in any other mode
+    plan = read_plan(raw, str(hook.get('cwd') or '') or os.getcwd()) if bypass else None
+    known, new, wf = plan is not None, {}, in_workflow(hook)   # new: changed input fields
 
     def say(cls, what, use, eg):
-        if hit['deny']:
-            return
         mode = base_mode(cls).lower()
-        if mode == 'off':
+        if hit['deny'] or mode == 'off' or cls == 'monitor' and any('(base-tool monitor)' in n for n in notes):   # one wait hint a call
             return
-        if cls == 'inline' and not agent_writes(hook.get('agent_type')):   # revy: "Write, then run the file" named a tool it lacks (tidy-22)
-            use, eg = _NO_WRITE
-        if cls == 'monitor' and in_workflow(hook):
-            fg = _wf_wait()
+        if cls == 'monitor' and wf:
+            mode, fg = 'on', _wf_wait()   # its turn end is its result: a wait it cannot sit out ends the step early
             use = 'a bounded foreground wait (you run as a workflow step: your turn end is your result, a Monitor notice never reaches you)'
             eg = f"Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read the output file, repeat"
-        what = '' if eg.startswith(f'{use} ') and cls in ('read', 'grep', 'glob') and ' (a symbol: ' not in what else f'{what}: '   # the call says it
-        part = '; nothing in this call ran: resend it without this part' if cls in ('read', 'grep', 'glob') and mode != 'warn' and len(split_shell_statements(raw, tool)) > 1 \
-            and not re.search(r'\b(do|then)\b|\{', raw) else ''   # a loop or block left empty is a syntax error
-        if cls in ('read', 'grep', 'glob') and (lp_ := _LOOP.search(raw)) and (hole := re.search(rf'\$\{{?{lp_[1]}(?!\w)\}}?', eg)):   # a loop's name is no path
-            eg = f'{eg.replace(hole[0], lp_[2].split()[0])} (one call each: {", ".join(lp_[2].split())})'
-        msg = f'kit guard: {what}use {use}, e.g. {eg}{part} (base-tool {cls})'
+        msg = f'kit guard: {what}: use {use}, e.g. {eg} (base-tool {cls})'
         if mode == 'warn':
             notes.append(msg)
         else:
@@ -915,44 +660,14 @@ def check_base_tools(a, verb=None):
     def cap_wait():
         """A foreground wait over the cap runs with the cap as its Bash timeout, whatever the call holds (every other rule still judges it): past it
         Claude Code moves the command to the background, it never stops it (195 of 195 in workflow steps, 2026-12-25). A shell timeout stays: lowered it would."""
-        if not bypass or base_mode('monitor').lower() != 'on' or base_mode('timeout').lower() != 'on' or (wf and re.search(_NO_RESUME, raw)):
+        if not bypass or base_mode('monitor').lower() == 'off' or (wf and re.search(_NO_RESUME, raw)):
             return False
         if not new and not 0 < float(ti.get('timeout') or 0) <= fg_max * 1000:   # never raised
             new['timeout'] = fg_max * 1000
-            notes.append(f"kit guard: timeout capped at {new['timeout']} ms; a longer run goes on in the background: {'Read its output file until it is done, it stops with your last answer' if wf else 'end your turn, its exit wakes you'}; known to be long: run_in_background (base-tool timeout)")
+            notes.append(f"kit guard: timeout capped at {new['timeout']} ms; a longer run goes on in the background: {'Read its output file until it is done, it stops with your last answer' if wf else 'end your turn, its exit wakes you'}; known to be long: run_in_background (base-tool monitor)")
         return True
     if base_mode('kill').lower() != 'off' and (killed := kill_why(raw, not bash, str(hook.get('cwd') or ''))):
         say('kill', killed, base_tool('TaskStop'), KILL_HOW)
-    wf = in_workflow(hook)
-    w_max_l, w_max_c, code_max = _int('guard.writeMaxLines'), _int('guard.writeMaxChars'), _int('guard.inlineMaxLines')
-    dbl = re.search(r'(?:[A-Za-z]:|/[A-Za-z])?[\\/][^\s\'"]*?\.claude[\\/]\.claude(?=[\\/\s\'"]|$)[^\s\'"]*', raw)
-    if dbl and not os.path.exists(drive_path(re.sub(r'(\.claude[\\/]\.claude).*', r'\1', dbl.group(0), flags=re.S))):   # a kit path built as <workspace root>/.claude + <kit dir> (36x in one run); a real doubled folder passes
-        fixed = re.sub(r'\.claude[\\/]\.claude', '.claude', dbl.group(0)).replace('\\', '/')
-        fixed = re.sub(r'^/([A-Za-z])/', lambda m: m.group(1).upper() + ':/', fixed)
-        say('kit-path', f'{dbl.group(0)} doubles .claude (the kit folder is <kit>, never <kit>/.claude)', 'the kit path itself', fixed)
-    for wk in re.finditer(r'(?:[A-Za-z]:|/[A-Za-z])[\\/][^\s\'"]*?[\\/]\.claude(?=[\\/]kitlib[\\/][\w\\/.-]+\.py)([\\/][\w\\/.-]+\.py)', raw):   # a relative kit path made absolute under a product repo (7 steps, 12-21)
-        if not os.path.exists(drive_path(wk.group(0))) and os.path.isfile(str(paths.KIT_DIR) + wk.group(1).replace('\\', '/')):
-            fixed = str(paths.KIT_DIR).replace('\\', '/') + wk.group(1).replace('\\', '/')
-            say('kit-path', f'no {wk.group(0)}: the kit is not under that folder', 'the kit path itself', fixed)
-            break
-    # heredocs (Bash) and here-strings (the other tool): a body written to a file is Write's, a body fed to an interpreter is a file to run
-    for hd in re.finditer(r'(?ms)^([^\n]*?)<<-?\s*([\'"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$', raw):
-        opn = hd.group(1) + ' ' + hd.group(4)
-        n = _size(hd.group(5))
-        if _WRITE_RX.search(opn):
-            if n[0] > w_max_l or n[1] > w_max_c:
-                say('write', f'a heredoc writes {n[0]} lines / {n[1]} chars (cap {w_max_l} / {w_max_c}: guard.writeMaxLines, guard.writeMaxChars)', 'Write',
-                    'Write file_path <file> content <the text>')
-        elif _STDIN_PROG.search(opn) and (over := _inline_over(hd.group(5), code_max)):
-            say('inline', f'a {n[0] - 1}-line program on stdin {over}', *_inline_use(hd.group(5), 'python -X utf8'))
-    for hs in re.finditer(r'(?s)@([\'"])\r?\n(.*?)\r?\n\1@', raw):
-        n = _size(hs.group(2))
-        if _WRITE_RX.search(raw):
-            if n[0] > w_max_l or n[1] > w_max_c:
-                say('write', f'a here-string writes {n[0]} lines / {n[1]} chars (cap {w_max_l} / {w_max_c})', 'Write', 'Write file_path <file> content <the text>')
-        elif _HS_RUN.search(raw) and (over := _inline_over(hs.group(2), code_max)):
-            say('inline', f'a {n[0]}-line here-string program {over}', 'Write, then run the file',
-                'Write <file>.py, then python -X utf8 <file>')
     body = re.sub(_HS_RX, '""', _DOC_BODY.sub(r'<<doc\3', raw))
     loop_txt = re.sub(r'(?m)(^|\s)#[^\n]*', '', _QUOTED.sub('""', body))   # loop syntax only: comments and quoted text dropped
     loop_rx = r'(?is)(?<![-\w])(until|while)\b[^;{\n]*(;\s*do\b(?:(?!\bdone\b).)*?\bsleep\b|\{[^}]*?\bStart-Sleep\b)'
@@ -977,12 +692,12 @@ def check_base_tools(a, verb=None):
             fg_max = FG_WAIT_SEC
             if ti.get('timeout') == fg_max * 1000:
                 pass
-            elif bypass and base_mode('monitor').lower() == 'on':
+            elif bypass and base_mode('monitor').lower() != 'off':
                 new['timeout'] = fg_max * 1000
                 notes.append('kit guard: waits here up to 3 min; moved to the background then: end your turn, its exit wakes you (base-tool monitor)')
             else:
                 say('monitor', f'{long_.group(0).strip()} runs for minutes', 'a longer timeout', f'the same call with timeout {fg_max * 1000} (ms)')
-        elif bypass and base_mode('monitor').lower() == 'on' and known:
+        elif bypass and base_mode('monitor').lower() != 'off' and known:
             new.update(run_in_background=True, timeout=None)
             notes.append(f'kit guard: {long_.group(0).strip()} runs for minutes: started in the background; end your turn, its exit wakes you (base-tool monitor)')
         else:
@@ -1050,20 +765,15 @@ def check_base_tools(a, verb=None):
                 except (OSError, ValueError):
                     kit_run = False
             any_kit = any_kit or kit_run
-            parsed.append({'text': c, 'words': w, 'at': wi, 'leaf': leaf, 'args': w[wi + 1:], 'timeout': to, 'kit': kit_run, 'raw': raw, 'ps': tool != 'Bash'})
+            parsed.append({'text': c, 'words': w, 'at': wi, 'leaf': leaf, 'args': w[wi + 1:], 'timeout': to, 'kit': kit_run})
         seg_n += len([p for p in parsed if not free_step(p)])
         head = parsed[0]
         fed = bool([p for p in parsed[1:] if not _LIMIT.match(p['leaf'])])   # piped into a program: its input
         to_file = bool(_TO_FILE.search(pipe[-1]))
-        st_text = ' | '.join(pipe)
-        st_data = _QUOTED.sub('""', st_text)
-        hm = re.search(r'\|\s*(?:head\s+(?:-n\s*)?-?|Select-Object\s+-First\s+)(\d+)', st_text, re.I)
-        head_n = int(hm.group(1)) if hm else 0
         for p in parsed:
             if p['kit']:
                 continue
             lf, av = p['leaf'], p['args']
-            files = [x for x in av if not re.match(r'^[-+]', x) and not re.match(r'^\d+$', x)]
             # wait: a long sleep, a timeout wrapper, a poll loop, a followed log
             if not bg:
                 sec = None
@@ -1092,147 +802,32 @@ def check_base_tools(a, verb=None):
                     or (re.match(r'^(gemini|cursor-agent)$', lf) and [x for x in av if re.match(r'^(-p|--prompt)$', x, re.I)])
                     or (lf == 'opencode' and av and av[0].lower() == 'run') or (lf == 'aider' and [x for x in av if re.match(r'^(-m|--message)', x, re.I)])):
                 say('agent', f'{lf} runs another agent from the shell (no board, budget or report)', 'Agent', 'Agent subagent_type <crew type> prompt <brief>')
-            if re.match(r'^(mysql|mariadb|mysqlsh)$', lf):
-                sq = []
-                for j, x in enumerate(av):
-                    if re.match(r'^(-e|--execute|--sql)$', x, re.I) and j + 1 < len(av):
-                        sq.append(av[j + 1])
-                    elif em := re.match(r'^(-e|--execute=|--sql=)(.+)$', x, re.I):
-                        sq.append(em.group(2))
-                if [s for s in sq if re.match(r'^\s*\(?\s*(select|show|describe|desc|explain|with)\b', s, re.I)]:
-                    say('sql', f'a {lf} CLI read', base_tool('SQL'), 'run_sql with project, env and the query (LIMIT <= guard.sqlMaxRows)')
-            if re.match(r'^(curl|wget|invoke-webrequest|iwr|invoke-restmethod|irm|http|https|lynx|w3m)$', lf):
-                url = next((x for x in av if re.match(r'^https?://', x, re.I)), None)
-                um = re.match(r'^https?://([^/:?#]+)', url or '', re.I)
-                host = um.group(1).lower() if um else ''
-                if (re.match(r'^https?://([\w-]+\.)*(google|bing|duckduckgo|yahoo|yandex|baidu|startpage|brave|ecosia|qwant)\.[\w.]+/(search|html|\?|s\?|web)', url or '', re.I)
-                        or re.search(r'^(html\.|lite\.)?duckduckgo\.com$|^search\.', host, re.I)):
-                    say('websearch', 'a search engine fetched with the shell', base_tool('WebSearch'), 'WebSearch query <words>')
-                elif (url and not re.search(r'^(localhost|127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|\[?::1)|\.(local|internal|lan)$', host, re.I)
-                      and not re.search(r'/api(/|\?|$)|/v\d+(/|$)|\.json(\?|$)|/graphql|/rest/|/oauth|/token', url, re.I) and not fed and not to_file
-                      and not [x for x in av if re.match(r'^(-H|--header|-u|--user|-X|--request|-d|--data.*|-F|--form|--json|-o|-O|--output|--remote-name.*|-I|'
-                                                         r'--head|-w|--write-out|-b|--cookie|--oauth2-bearer|-T|--upload-file|--post-data|--post-file|-Headers|'
-                                                         r'-Method|-Body|-OutFile|-Credential|-Authentication|-Token|-WebSession|-InFile|-Form)(=.*)?$', x)]):
-                    say('webfetch', f'{lf} GETs a web page', base_tool('WebFetch'), f'WebFetch url {url} prompt <what you need>')
-            # files: in-place edits, writes, reads, finds, searches
-            read_in = [m.group(3).lower() for m in re.finditer(r'(?i)\b(Get-Content|gc|ReadAllText)\b[\s(]+(-\w+\s+)*[\'"]?([^\s\'")|,]+)', st_text)]
-            nb = bool([x for x in files if re.search(r'\.ipynb$', x, re.I)])
-            if ((lf == 'sed' and [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)]) or (re.match(r'^(perl|ruby)$', lf) and [x for x in av if re.match(r'^-[a-zA-Z]*i', x)])
-                    or (re.match(r'^g?awk$', lf) and re.search(r'-i\s+inplace\b', p['text'], re.I))
-                    or (re.match(r'^(set-content|sc|out-file)$', lf) and [x for x in files if x.lower() in read_in])):   # the file it reads, written back
-                if nb:
-                    say('notebook', f'{lf} edits a notebook in place', base_tool('NotebookEdit'), 'NotebookEdit notebook_path <file> cell_id <id> new_source <code>')
-                else:
-                    say('edit', f'{lf} edits a file in place', 'Edit', 'Edit file_path <file> old_string <exact text> new_string <new text>')
-            if re.search(r'::WriteAll\w*\(', st_data, re.I) and re.search(r'::ReadAll\w*\(', st_data, re.I):
-                say('edit', 'ReadAllText + WriteAllText edits a file in place', 'Edit', 'Edit file_path <file> old_string <exact text> new_string <new text>')
-            if re.match(r'^(echo|printf|write-output|set-content|sc|add-content|ac|out-file|tee)$', lf) and _WRITE_RX.search(st_data):
-                lit = re.sub(r'\\n', '\n', '\n'.join(_QUOTED.findall(st_text)), flags=re.I)
-                n = _size(lit)
-                if lit and (n[0] > w_max_l or n[1] > w_max_c):
-                    say('write', f'{lf} writes {n[0]} lines / {n[1]} chars (cap {w_max_l} / {w_max_c})', 'Write', 'Write file_path <file> content <the text>')
-            code_arg = None
-            if re.match(r'^(python[\d.]*|py|node|deno|bun|perl|ruby|php|bash|sh|zsh|pwsh|powershell)$', lf):   # ref-ok: interpreters a typed command may start
-                code_arg = next((av[j + 1] for j in range(len(av) - 1) if re.match(r'^(-c|-e|--eval|-p|--print|-Command|-command|-r)$', av[j])), None)
-            if code_arg and (over := _inline_over(code_arg, code_max)):
-                say('inline', f'{lf} runs {_size(code_arg)[0]} lines of inline code {over}', *_inline_use(code_arg, lf))
-            if p is not head:
-                continue   # only a pipeline's own first command reads, finds or searches for you
-            lsp_hit = (re.match(r'^(grep|egrep|rg|ag|ack|select-string|sls)$', lf)
-                       and (re.search(r'--include=\S*\.(java|kt|ts|tsx|js|py|cs|go)|\s(-t|--type)[ =]?(java|kotlin|ts|js|py|cs|go)\b', p['text'], re.I)
-                            or [x for x in files if _CODE_EXT.search(x)])
-                       and re.match(r'^(\\b)?((class|interface|enum|def|function|func|fun|struct)\s+)?[A-Za-z_]\w{2,}(\\b|\\?\()?$', first_arg, re.I) and first_arg)
-            lsp_use = f"{base_tool('LSP')} goToDefinition / findReferences"
-            lsp_eg = 'filePath <file> line <n> character <n>'
-            if re.match(r'^(find|get-childitem|gci|dir|ls)$', lf) and re.search(
-                    r'-exec(dir)?\s+(e|f)?grep\b|\|\s*(xargs\s+(-\S+\s+)*)?(e|f)?grep\b|\|\s*(Select-String|sls)\b', st_data, re.I):
-                # the exact call, its own pattern and folder (tidy-19: 122 repeats of a <regex> <dir> example); a bare | grep filters names
-                if plan is not None:
-                    continue
-                gp = next((g for g in parsed[1:] if re.match(r'^((e|f)?grep|select-string|sls)$', g['leaf'])), None)
-                where = format_base_call('glob', p, cwd_b, 0).split(' path ')[-1]   # "<the folder ls / find names>"
-                if re.search(r'-exec(dir)?\s+(e|f)?grep\b|\|\s*xargs\s+(-\S+\s+)*(e|f)?grep\b', st_data, re.I):
-                    say('grep', f'{lf} + grep searches file contents', 'Grep',
-                        format_base_call('grep', gp, cwd_b, 0) if gp else f'Grep pattern "<regex>" path {where} output_mode content')
-                else:
-                    pat = next((x for x in (gp or {}).get('args', []) if not x.startswith('-')), '').strip('^$')
-                    lit = gp and not {'-v', '--invert-match', '-A', '-B', '-C', '-e', '-f'} & set(gp['args']) and all(re.fullmatch(r'[\w.-]+', x) for x in re.split(r'\\?\|', pat))
-                    name = '{' + re.sub(r'\\?\|', ',', pat) + '}' if re.search(r'\|', pat) else pat   # grep's a|b is Glob's {a,b}
-                    say('glob', f'{lf} | grep filters file names', 'Glob', f'Glob pattern "**/*{name if lit else "<name part>"}*" path {where}')
-                continue
-            if to_file or (fed and not (lf == 'git' and all(_LIMIT.match(g['leaf']) or _sed_view(g) for g in parsed[1:]))):   # git | sed -n a,bp: a viewer, checked below
-                if lsp_hit:
-                    say('lsp', f'{lf} searches code for a symbol', lsp_use, lsp_eg)
-                continue
-            media = bool([x for x in files if re.search(r'\.(png|jpe?g|gif|webp|bmp|pdf)$', x, re.I)])
-            rf, sed_s = read_args(p) if bash and not media else (files, '')
-            opt = ' '.join(x for x in av if x not in rf)
-            cm, lm = re.search(r'(-c\s*|--bytes=)(\d+)\b', opt), re.search(r'(-n\s*|--lines=|^-|\s-)(\d+)\b', opt)
-            if (lf == 'tail' and rf and all(_TASK_OUT.search(x) for x in rf) and re.search(r'\b(until|sleep)\b', re.sub(r'(?m)(^|\s)#[^\n]*', '', raw))
-                    and '+' not in opt and (not cm or int(cm.group(2)) <= 4000) and (not lm or int(lm.group(2)) <= 60)):
-                rf = []   # the wait hint's own end: a capped tail of the waited-on task output (14 denied 12-21)
-            cap = re.search(r'(\w+)=(?:\$\(|`)', p['text'])   # V=$(...): captured, not shown, unless the call prints $V
-            if rf and not (cap and not re.search(r'\b(echo|printf|cat)\b[^;|&]*\$\{?' + cap.group(1) + r'\b', raw)) and (re.match(r'^(cat|head|tail|less|more|nl|get-content|gc)$', lf) or (not bash and lf == 'type')
-                                                                   or (lf == 'sed' and [x for x in av if re.match(r'^-[a-zA-Z]*n', x)] and not [x for x in av if re.match(r'^(-[a-zA-Z]*i|--in-place)', x)])
-                                                                   or (media and re.match(r'^(xxd|od|hexdump|base64|strings|pdftotext|pdfinfo|exiftool|identify)$', lf))):
-                if plan is not None or _short_view(p['text'], lf, rf, raw, cwd_b, hit):
-                    continue
-                rm_ = sed_address(sed_s)   # a /regex/ address: find its line first
-                eg = (f"Read file_path {files[0]}{' pages 1-5' if re.search(r'[.]pdf$', files[0], re.I) else ''}" if media
-                      else format_base_call('grep', dict(p, leaf='rg', args=['-e', rm_, *rf]), cwd_b, 0) + ', then Read from that line'
-                      if lf == 'sed' and rm_ else format_base_call('read', dict(p, args=rf), cwd_b, head_n))
-                say('read', f"{lf} reads a file{' (image / PDF)' if media else ''}", 'Read', eg)
-            quiet = bool([x for x in av if re.match(r'^(-[a-zA-Z]*q|--quiet)$', x)])   # a condition (if grep -q ...): the shell needs its exit code
-            searches = bool(re.match(r'^(rg|ag|ack)$', lf) or (re.match(r'^(grep|egrep|fgrep|findstr|select-string|sls)$', lf) and (
-                len(files) >= 2 or [x for x in av if re.match(r'^-[a-zA-Z]*[rR]|^--recursive$|^-Path$|^/[sS]$', x)])))
-            if searches and not quiet and plan is None:
-                say('grep', f"{lf} searches file contents{f' (a symbol: {lsp_use})' if lsp_hit else ''}", 'Grep', format_base_call('grep', p, cwd_b, head_n))
-                continue
-            if lsp_hit:
-                say('lsp', f'{lf} searches code for a symbol', lsp_use, lsp_eg)
-            if ((lf == 'find' and [x for x in av if re.match(r'^-(i?name|i?path|i?regex|iwholename|wholename)$', x, re.I)]
-                 and not [x for x in av if re.match(r'^-(exec|execdir|ok|delete)$', x, re.I)]) or re.match(r'^(fd|fdfind|locate)$', lf)
-                    or (lf == 'ls' and bash and [x for x in av if re.search(r'[*?]', x) or re.match(r'^-[a-zA-Z]*R|^--recursive', x)])
-                    or (lf == 'dir' and re.search(r'\s/s\b', p['text'], re.I))
-                    or (re.match(r'^(get-childitem|gci|ls|dir)$', lf) and not bash and re.search(r'\s-(Recurse|r|Filter|Include)\b|[*?]', p['text'], re.I))):
-                if plan is None:
-                    say('glob', f'{lf} finds files', 'Glob', format_base_call('glob', p, cwd_b, 0))
-            if lf == 'git' and not any(_git_limited(g) for g in parsed[1:]):
-                gi = 0
-                while gi < len(av) and av[gi].startswith('-'):
-                    gi += 2 if re.match(r'^-[Cc]$', av[gi]) else 1
-                gv, pre = av[gi:], ' '.join(['git'] + av[:gi])
-                if gv[:1] == ['log'] and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b)|(?:^|\s)(?!-)[^\s=]*[^\s/=]\.\.\.?[^\s/.]|--format=%H\s*$', p['text']):   # a range word (main..x), not a path or option value
-                    say('bigout', 'git log with no count or range prints the whole history (git results over the big-result line in 32 agents)', 'a count or a range',
-                        f'{pre} log -n 20 --oneline [-- <path>], or {pre} log --oneline <base>..<head>')
-                elif gv[:1] in (['diff'], ['show']) and not [x for x in gv if re.match(r'^(--(stat|shortstat|numstat|name-only|name-status|dirstat|summary|no-patch|quiet|exit-code|check)\b|-s$)', x)]:
-                    big_git = big_git_hint(pre, gv)
-                    if big_git:
-                        say('bigdiff', big_git[0], 'the narrower call first', big_git[1])
-                        hit['wide'] = len(notes) - 1, big_git
-                    base_ = re.sub(r'[\s;]+$', '', raw)   # a rewrite prompts outside bypass mode: the note alone there; named files too (revy: 7k-token diffs of 2-3 files, usage -Context 12-21)
-                    if (base_mode('bigdiff').lower() == 'warn' and bash and not to_file and '<<' not in raw and not re.search(r'[&\\]$', base_)
-                            and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
-                        gc, hit['grp'] = git_cap(), hit.get('grp') or st is not sts[-1]   # an earlier statement (git diff a; git diff b): the whole call is capped (revy 12-23: 6.6k)
-                        hit['cap'], hit['n'] = (f'{{ {base_}\n}}' if hit['grp'] else base_) + f' | head -n {gc} | head -c {git_cap_chars()}', gc   # chars too: 177 long diff lines were 5.4k tokens (revy 12-23)
-                        hit['more'] = ('more: one diff per call; the cap covers the whole call, so a later command may be cut or missing: run it alone' if hit['grp']
-                                       else '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
-                        if st is sts[-1]:   # the last statement alone: the fallback when the group cannot run
-                            hit['last'] = (f'{base_} | head -n {gc} | head -c {git_cap_chars()}', '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
-                    elif bash and len(pipe) > 1 and not big_git and not to_file:   # a prompting mode: the note alone
-                        say('bigdiff', f'the pipe keeps more than {git_cap()} lines (usage.context.bigResultTokens)', 'a smaller range', f'| sed -n 1,{git_cap()}p')
-    # how long and how chained: one short call per step (owner 2026-12-01: 38 of 53 commands over 7,000 chars failed)
-    t_max = fg_max
+            if p is not head or lf != 'git' or to_file or fed and not all(_LIMIT.match(g['leaf']) or _sed_view(g) for g in parsed[1:]) or any(_git_limited(g) for g in parsed[1:]):
+                continue   # git | sed -n a,bp: a viewer, checked below
+            gi = 0
+            while gi < len(av) and av[gi].startswith('-'):
+                gi += 2 if re.match(r'^-[Cc]$', av[gi]) else 1
+            gv, pre = av[gi:], ' '.join(['git'] + av[:gi])
+            log = gv[:1] == ['log'] and st is sts[-1] and not re.search(r'(^|\s)(-n\s*\d+|-\d+|--max-count\b|--since\b|--after\b|-L\b|--count\b)|(?:^|\s)(?!-)[^\s=]*[^\s/=]\.\.\.?[^\s/.]|--format=%H\s*$', p['text'])   # no count, no range word (main..x): the whole history
+            if log or gv[:1] in (['diff'], ['show']) and not [x for x in gv if re.match(r'^(--(stat|shortstat|numstat|name-only|name-status|dirstat|summary|no-patch|quiet|exit-code|check)\b|-s$)', x)]:
+                big_git = None if log else big_git_hint(pre, gv)
+                if big_git:
+                    say('bigdiff', big_git[0], 'the narrower call first', big_git[1])
+                    hit['wide'] = len(notes) - 1, big_git
+                base_ = re.sub(r'[\s;]+$', '', raw)   # a rewrite prompts outside bypass mode: the note alone there; named files too (revy: 7k-token diffs of 2-3 files, usage -Context 12-21)
+                if (base_mode('bigdiff').lower() != 'off' and bash and '<<' not in raw and not re.search(r'[&\\]$', base_)
+                        and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
+                    gc, hit['grp'] = git_cap(), hit.get('grp') or st is not sts[-1]   # an earlier statement (git diff a; git diff b): the whole call is capped (revy 12-23: 6.6k)
+                    hit['cap'], hit['n'] = (f'{{ {base_}\n}}' if hit['grp'] else base_) + f' | head -n {gc} | head -c {git_cap_chars()}', gc   # chars too: 177 long diff lines were 5.4k tokens (revy 12-23)
+                    hit['more'] = ('more: one diff per call; the cap covers the whole call, so a later command may be cut or missing: run it alone' if hit['grp']
+                                   else '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
+                    if st is sts[-1]:   # the last statement alone: the fallback when the group cannot run
+                        hit['last'] = (f'{base_} | head -n {gc} | head -c {git_cap_chars()}', '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
+                elif bash and len(pipe) > 1 and not big_git:   # a prompting mode: the note alone
+                    say('bigdiff', f'the pipe keeps more than {git_cap()} lines (usage.context.bigResultTokens)', 'a smaller range', f'| sed -n 1,{git_cap()}p')
     tv = ti.get('timeout')
-    if not bg and tv is not None and float(tv) > t_max * 1000 and not any_kit and not cap_wait():
-        say('timeout', f'a {round(float(tv) / 1000)} s foreground timeout (cap {t_max} s: guard.fgTimeoutMaxSec)', 'run_in_background',
-            f'timeout {t_max * 1000} (ms); longer: the same call with run_in_background true and no timeout, then end your turn')
-    seg_max, c_max = _int('guard.chainMaxSegments'), _int('guard.cmdMaxChars')
-    if seg_max and seg_n > seg_max:
-        say('chain', f'{seg_n} changing commands in one call (cap {seg_max}: guard.chainMaxSegments; ls, echo, grep, git log are free)', 'separate tool calls', f'at most {seg_max} changing steps per Bash call')
-    if c_max and _ulen(raw) > c_max and not any_kit:
-        say('chain', f'a {_ulen(raw)}-char command (cap {c_max}: guard.cmdMaxChars)', 'separate tool calls, file content via Write',
-            'one call per step; long code: Write a file, run it')
+    if not bg and tv is not None and float(tv) > fg_max * 1000 and not any_kit and not cap_wait() and wf:
+        say('monitor', f'a {round(float(tv) / 1000)} s foreground timeout (cap {fg_max} s: guard.fgTimeoutMaxSec)', '', '')   # the step's own wait is named
     if hit['deny']:
         return hit['deny']
     lead = m.end() if (m := re.match(r'''\s*cd\s+(?:"[^"]*"|'[^']*'|[^\s;&|"'()]+)\s*(?:&&|;|\n)\s*''', raw)) else 0   # a first cd stays outside the group: it moves the shell

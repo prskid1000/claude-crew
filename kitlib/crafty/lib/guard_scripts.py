@@ -1,13 +1,10 @@
-"""Guard rules script-faults, agent-id, file-dumps (helpers: guard_shell.py; python -c reads: guard_pyread.py; base-tools: guard_basetools.py).
-script-faults (owner 2026-11-25): agents' commands that fail the same way again and again (python -c through a .bat shim, bash -n
-failures, shell -Command payloads that do not parse, Git Bash /x arguments, bare java tools, case-clashing agent scripts, decide wait
-under timeout, /tmp in python / node code, sed -i on .py, cd to a missing folder, a work/ script opening a relative argv path after os.chdir, python -c opening a missing file or key or importing a
-module its sys.path lacks or a name its module lacks, git rev-parse of a cut ref, git of a commit the repo lacks, open(p, 'wb').write(<expr>) emptying p first,
-s.index('<anchor>') on a read file that lacks it).
-file-dumps: a whole-file cat / type / Get-Content over the Read caps.
+"""Guard rules script-faults, agent-id (helpers: guard_shell.py; base-tools: guard_basetools.py).
+script-faults (owner 2026-11-25; 2026-12-27: a guess never blocks): commands that fail the same way again and again. Rewritten where the fix is
+known (python -c through a .bat shim, Git Bash /x arguments, bare java tools, a kit script's real path); denied when the shell cannot parse the
+command; else run with a note (a folder or script that is not there, halved backslashes, a write that empties its file first, /tmp in python code).
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L30-621 commands · L623-681 agent id · L683-733 reads · L736-748 moved"""
+Sections: L23-347 commands · L349-407 agent id · L410-435 typed steps · L438-449 moved"""
 import glob
 import importlib
 import json
@@ -15,15 +12,11 @@ import os
 import re
 
 from _kit import adapters, paths
-from crafty.lib.guard import CD_WORDS, _HD_RX, drive_path, is_rooted, is_win
+from crafty.lib.guard import _HD_RX, drive_path, is_rooted, is_win
 from crafty.lib.guard_localenv import _g
 from crafty.lib.guard_shell import (  # noqa: F401  (moved; callers import it here)
-    BASH_PARSED, JSON_WALK_MAX_BYTES, SCRIPT_SCAN_MAX_BYTES, _int, bare_kit_script, _join_path, _leaf_name, _ls, _split_path, _ulen, ansi_cr, bash_expansion, bash_parse, bash_words, ps_case_clash, ps_cmd_asts,
-    ps_parse_error, py_code, py_real, py_shim, rev_many, rev_miss, sha_miss, shell_var,
-)
-from crafty.lib.guard_pyread import (  # noqa: F401  (moved; callers import it here)
-    _alone, _named_twice, _py_kit_dep_miss, _tests_dir, py_argv, py_attr_miss, py_chdir_arg, py_file_read, py_log_rows,
-    loop_work, py_name_miss, py_script_miss,
+    BASH_PARSED, _int, bare_kit_script, _join_path, _leaf_name, _ls, _split_path, _ulen, ansi_cr, bash_expansion, bash_parse, bash_words, ps_case_clash, ps_cmd_asts,
+    ps_parse_error, py_code, py_real, py_shim, shell_var,
 )
 
 
@@ -31,7 +24,6 @@ from crafty.lib.guard_pyread import (  # noqa: F401  (moved; callers import it h
 _DOC_BODY = re.compile(_HD_RX)   # groups: 3 the opener's rest of line, 4 the body
 _HD_PS1 = [re.compile(r'(?ms)(?<!>)>\s*["\']?(?P<f>[^\s"\'<>;&|]+\.ps1)["\']?\s*<<-?\s*(?P<q>[\'"]?)(?P<t>\w+)(?P=q)[^\n]*\n(?P<b>.*?)^\s*(?P=t)\s*$'),   # ref-ok: a heredoc writing a PowerShell script
            re.compile(r'(?ms)<<-?\s*(?P<q>[\'"]?)(?P<t>\w+)(?P=q)\s*(?<!>)>(?!>)\s*["\']?(?P<f>[^\s"\'<>;&|]+\.ps1)["\']?[^\n]*\n(?P<b>.*?)^\s*(?P=t)\s*$')]   # ref-ok: a heredoc writing a PowerShell script
-_HD_PY = [re.compile(rx.pattern.replace(r'\.ps1', r'\.py')) for rx in _HD_PS1]   # ref-ok: the same heredoc writing a Python script
 _AGENT_PS1 = re.compile(r'(?:-File\s+|(?:^|[;|&(\n]\s*)(?:[&.]\s+)?)[\'"]?(?P<p>[^\s\'"`;|&(){}]+[\\/]work[\\/]agents[\\/][^\s\'"`;|&(){}]+\.ps1)\b')   # ref-ok: an agent's own PowerShell script
 _MS_LEAF = re.compile(r'^(node|python[\d.]*|py|pwsh|powershell|java|javac|mvnw?|mvnd|gradlew?|npx|npm|yarn|pnpm|adb|dotnet|glab|gh|aws|docker|kubectl|curl|ffmpeg|git)$', re.I)   # ref-ok: Windows programs a typed command may start
 _MS_AT = r'(^|^[^=]*=|")/'
@@ -48,109 +40,6 @@ def py_truncating_write(code):
         return None
     return ("kit guard: open(<file>, 'wb').write(<expr>) empties the file before <expr> runs: an error in <expr> leaves it 0 bytes. "
             "Build the bytes first (new = ...), then write them (with open(p, 'wb') as fh: fh.write(new)), or use the Edit tool (script-fault py-truncate).")
-
-
-def py_anchor_miss(code, dir_, args=()):
-    """s = open(<literal file | sys.argv[N]>).read() then a top-level s.index('<literal>') the file lacks, or a s.find('<literal>') it lacks
-    cutting the text a json.loads / raw_decode parses -> deny text (faults 12-04..12-21: scripted cuts raising ValueError: substring not
-    found; 12-21: t[t.find('{"agents"'):] of indented JSON); the file is read the way the code reads it (newline set, 'rb' + decode: CRLF kept)."""
-    code = py_argv(code or '', args)
-    if not re.search(r'\.r?index\(', code) and not (re.search(r'\.r?find\(', code) and re.search(r'\b(raw_decode|loads)\(', code)) or re.search(r'\bchdir\(|\bos\.(system|replace|rename|remove)\b|\b(shutil|subprocess)\.|\.(open|write_text|write_bytes)\('
-                                                          r'|\bfrom\s+(os|io|shutil|pathlib)\s+import\b', code):
-        return ''   # no cut, or the code may move its cwd or change files another way than open()
-    try:
-        return _py_anchor_miss(code, dir_)
-    except Exception:   # a guard crash blocks the call: no guess
-        return ''
-
-
-def _py_anchor_miss(code, dir_):
-    import ast
-    tree = ast.parse(code)
-    stores, tested, compared = {}, set(), set()
-
-    def flat(st):   # one simple statement's expressions, no branch (x if c else y, a and b, lambdas, comprehensions)
-        todo = [st]
-        while todo:
-            n = todo.pop()
-            yield n
-            todo += [c for c in ast.iter_child_nodes(n) if not isinstance(c, (ast.IfExp, ast.BoolOp, ast.Lambda, ast.ListComp, ast.SetComp, ast.DictComp, ast.GeneratorExp))]
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Name) and not isinstance(n.ctx, ast.Load):
-            stores[n.id] = stores.get(n.id, 0) + 1
-        elif isinstance(n, ast.Try):
-            return ''   # the code handles its own miss
-        elif isinstance(n, ast.Compare):
-            compared |= {c.id for c in [n.left, *n.comparators] if isinstance(c, ast.Name)}
-            if any(isinstance(o, (ast.In, ast.NotIn)) for o in n.ops):
-                tested |= {c.id for c in n.comparators if isinstance(c, ast.Name)}   # 'x' in s: the code tests the anchor first
-    sets = {st.targets[0].id: st.value for st in tree.body if isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name)}
-    cuts = set()   # a top-level parse of the text from a .find('<literal>'): t[t.find(x):], or i = t.find(x) never compared, then t[i:]
-    for n in (x for st in tree.body if isinstance(st, (ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign)) for x in flat(st)):   # a branch or def may skip the parse
-        if isinstance(n, ast.Call) and getattr(n.func, 'attr', '') in ('raw_decode', 'loads') and n.args and isinstance(n.args[0], ast.Subscript) \
-                and isinstance(n.args[0].value, ast.Name) and isinstance(n.args[0].slice, ast.Slice):
-            lo = n.args[0].slice.lower
-            lo = sets.get(lo.id) if isinstance(lo, ast.Name) and stores.get(lo.id) == 1 and lo.id not in compared else lo
-            if isinstance(lo, ast.Call) and getattr(lo.func, 'attr', '') in ('find', 'rfind') and getattr(lo.func.value, 'id', '') == n.args[0].value.id \
-                    and lo.args and isinstance(lo.args[0], ast.Constant):
-                cuts.add(lo)
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Attribute) and n.attr in ('find', 'rfind', 'count', 'startswith', 'endswith') and isinstance(n.value, ast.Name) \
-                and not any(c.func is n for c in cuts):
-            tested.add(n.value.id)
-    lits = {n.targets[0].id: n.value.value for n in ast.walk(tree) if isinstance(n, ast.Assign) and len(n.targets) == 1 and isinstance(n.targets[0], ast.Name)
-            and stores.get(n.targets[0].id) == 1 and isinstance(n.value, ast.Constant) and isinstance(n.value.value, str)}   # p = '<file>'; open(p)
-
-    def rp(x):   # one spelling per file: ./a.py, a.py and <cwd>/a.py match
-        return os.path.normcase(os.path.normpath(x if is_rooted(x) or not dir_ else _join_path(dir_, x)))
-    wrote = set()   # files the code writes: read back after the write, the disk copy is stale (None: a path known only at run time)
-    for n in ast.walk(tree):
-        if isinstance(n, ast.Call) and isinstance(n.func, ast.Name) and n.func.id == 'open':
-            m = n.args[1] if len(n.args) > 1 else next((k.value for k in n.keywords if k.arg == 'mode'), ast.Constant('r'))
-            if not (isinstance(m, ast.Constant) and isinstance(m.value, str) and not re.search(r'[wax+]', m.value)):
-                a = n.args[0] if n.args else next((k.value for k in n.keywords if k.arg == 'file'), None)
-                w = a.value if isinstance(a, ast.Constant) else lits.get(a.id) if isinstance(a, ast.Name) else None
-                wrote.add(rp(w) if isinstance(w, str) else None)
-    if None in wrote:
-        return ''
-    texts = {}
-    for st in tree.body:   # top level only: a branch or loop may skip the call
-        one = isinstance(st, ast.Assign) and len(st.targets) == 1 and isinstance(st.targets[0], ast.Name) and stores.get(st.targets[0].id) == 1
-        v, val = (st.targets[0].id, st.value) if one else ('', None)
-        dec = isinstance(val, ast.Call) and isinstance(val.func, ast.Attribute) and val.func.attr == 'decode'
-        rd = val.func.value if dec else val
-        op = rd.func.value if isinstance(rd, ast.Call) and isinstance(rd.func, ast.Attribute) and rd.func.attr == 'read' and not rd.args else None
-        if isinstance(op, ast.Call) and isinstance(op.func, ast.Name) and op.func.id == 'open' and op.args and v not in tested:
-            f = op.args[0].value if isinstance(op.args[0], ast.Constant) else lits.get(getattr(op.args[0], 'id', None))
-            known = all(isinstance(x, ast.Constant) for x in op.args[1:] + [k.value for k in op.keywords] + (val.args + [k.value for k in val.keywords] if dec else []))
-            kw = {k.arg: k.value.value for k in op.keywords} if known else {}
-            mode = op.args[1].value if len(op.args) > 1 else kw.get('mode', 'r')
-            p = f if not isinstance(f, str) or is_rooted(f) else _join_path(dir_, f) if dir_ else None
-            if known and isinstance(p, str) and rp(p) not in wrote and isinstance(mode, str) and os.path.isfile(p) and os.path.getsize(p) <= JSON_WALK_MAX_BYTES:
-                with open(p, 'rb') as fh:
-                    b = fh.read()
-                if 'b' in mode:
-                    texts[v] = (f, b.decode(str((val.args[0].value if val.args else None) or 'utf-8'), 'replace') if dec else b)
-                elif not dec:
-                    t = b.decode(str(kw.get('encoding') or 'utf-8'), 'replace')
-                    texts[v] = (f, t if kw.get('newline') is not None else t.replace('\r\n', '\n').replace('\r', '\n'))   # any newline= keeps \r\n
-            continue
-        if not texts or not isinstance(st, (ast.Expr, ast.Assign, ast.AugAssign, ast.AnnAssign)):
-            continue   # if / for / while / with / def bodies may never run the call
-        for n in flat(st):
-            if n in cuts and n.func.value.id in texts and type(n.args[0].value) is type(texts[n.func.value.id][1]) and n.args[0].value not in texts[n.func.value.id][1]:
-                f, a = texts[n.func.value.id][0], n.args[0].value
-                return (f'kit guard: {f} has no {a!r}: {n.func.value.id}.{n.func.attr}() gives -1, so the parse reads only its last character '
-                        f'(JSONDecodeError); an indented file spaces it out: json.load the whole file, kitbag.py shape {f} prints the tree (script-fault data-shape).')
-            if (isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute) and n.func.attr in ('index', 'rindex') and n.args
-                    and isinstance(n.func.value, ast.Name) and n.func.value.id in texts and isinstance(n.args[0], ast.Constant)):
-                (f, t), a = texts[n.func.value.id], n.args[0].value
-                if type(a) is type(t) and a not in t:
-                    crlf = (' (its lines end in CRLF: ' + repr(a.replace('\n', '\r\n')) + ' is there)'
-                            if isinstance(a, str) and '\n' in a and a.replace('\n', '\r\n') in t else '')
-                    return (f'kit guard: {f} has no {a!r}{crlf}: {n.func.value.id}.{n.func.attr}() raises ValueError: substring not found. '
-                            'Grep the anchor first and copy it, or use the Edit tool (old_string); a scripted cut: .find() and stop on -1 (script-fault py-anchor).')
-    return ''
 
 
 def _py_risky(code):
@@ -184,7 +73,7 @@ def _msg_sender(ses, hook):
 
 
 def check_script_faults(a, verb=None):
-    """Register-KitAdapter guard script-faults: deny (or rewrite) commands that fail the same way again and again; each names its fix."""
+    """Register-KitAdapter guard script-faults: rewrite, note or deny commands that fail the same way again and again; each names its fix."""
     raw, rw = str(a.get('raw') or ''), str(a.get('rw') or '')
     hook = a.get('hook') or {}
     tool = str(hook.get('tool_name') or '')
@@ -196,8 +85,7 @@ def check_script_faults(a, verb=None):
     body = _DOC_BODY.sub(r'<<doc\3', raw)   # heredoc bodies are data
     segs = _g('split_command_segments')(body, 'Bash') if is_bash or not tool else []
     py_src = [c for s in segs if (c := py_code(bash_words(s)))] + [m.group(3) for m in _PY_DOC.finditer(raw)]   # code only: a message quoting it is data
-    if tw := next((t for c in py_src if (t := py_truncating_write(c))), None):
-        return tw
+    notes = [tw] if (tw := next((t for c in py_src if (t := py_truncating_write(c))), None)) else []
     ps_memo = {}
 
     def ps_cmds():
@@ -235,23 +123,11 @@ def check_script_faults(a, verb=None):
                 if pe := ps_parse_error(hm.group('b')):
                     return (f"kit guard: the heredoc writes {hm.group('f')} with code that does not parse ({pe}): write the file with the Write "
                             'tool, then run it (script-fault ps-parse).')
-        for hd_rx in _HD_PY:   # a work/ script a heredoc writes: its kit imports must load (faults 2026-12-09: pokey.lib from <kit>/skills)
-            for hm in hd_rx.finditer(raw):
-                if not hm.group('q') and re.search(r'[$`]', hm.group('b')):
-                    continue   # <<EOF: bash expands the body, the file holds other text
-                hd_cd = re.findall(r'(?:^|[;&|\n(])\s*cd\s+("[^"]+"|\'[^\']+\'|[^\s;&|)]+)', raw[:hm.start()])
-                hd_dir = drive_path(hd_cd[-1].strip('\'"')) if hd_cd else cwd0
-                hd_f = drive_path(hm.group('f').replace('\\', '/'))
-                hd_abs = hd_f if re.match(r'^[A-Za-z]:', hd_f) else _join_path(hd_dir, hd_f) if re.match(r'^[A-Za-z]:', hd_dir or '') else ''
-                if hd_abs and not re.search(r'[$`~*?]', hd_abs) and re.search(r'/work/(agents|qa-runs)/', hd_abs.replace('\\', '/'), re.I):
-                    if hd_miss := py_script_miss(hd_abs, hm.group('b'), raw, hd_dir):
-                        return hd_miss
     # the Bash tool and Git Bash on Windows change a command after bash -n passed (measured 2026-12-01)
     if win and is_bash:
         if _ulen(raw) > (b_max := _int('guard.bashMaxChars')):
-            return (f'kit guard: this Bash command is {_ulen(raw)} chars, over guard.bashMaxChars ({b_max}): the Bash tool breaks long commands (-c: line <n>: unexpected EOF while '
-                    'looking for a matching quote; bash -n passes). Write file content with the Write tool (a heredoc body is file content), then run a '
-                    'short command (script-fault sh-quote).')
+            notes.append(f'kit guard: a {_ulen(raw)}-char Bash command (over {b_max}) can break in the Bash tool (unexpected EOF while looking for a matching quote): '
+                         'if it does, check what ran, write the content with the Write tool and run a short command (script-fault sh-quote).')
         # \\ arrives as \: in a quoted heredoc, '...', outside quotes and \\\\ in "..."; a ' inside "..." is no quote (faults 2026-12-03)
         halved = [m.group(4) for m in _DOC_BODY.finditer(raw) if m.group(1) or re.search(r'\\\\[\\$`]', m.group(4))]
         for seg in segs:
@@ -262,29 +138,13 @@ def check_script_faults(a, verb=None):
                                                                          if q[0] == '"' and re.search(r'\\\\\\\\', q)]:
                     halved.append(sw)
         if [h for h in halved if '\\\\' in h]:
-            return (r"""kit guard: the Bash tool turns \\ into \ before bash runs (heredoc bodies, '...', outside quotes, \\\\ in "..."). """
-                    r"""Write the program or file with the Write tool (""" + fix +
-                    ' x.py) and run it (script-fault py-shell-source).')
+            notes.append(r"""kit guard: the Bash tool turns \\ into \ before bash runs (heredoc bodies, '...', outside quotes, \\\\ in "..."): this call's code gets """
+                         'one backslash: write it with the Write tool, then run the file (script-fault py-shell-source).')
         if ansi_cr(body):
             return (r"""kit guard: a $'\r' inside $(...) loses its CR in Git Bash, two in one "..." fail (eval: unexpected EOF while looking for a """
                     r"""matching paren; bash -n passes; a .sh file fails the same way): set cr=$'\r' before the $(...) and use "$cr", or tr -d '\r' """
                     '(script-fault sh-quote).')
     ms_ins, ms_from, ms_why = [], 0, None   # msys rewrite: each bad segment's place in the command (in order)
-    work = loop_work()   # one cap for every loop the call's code unrolls
-    py_notes = []   # py_file_read notes (keys a .get never finds)
-    hd_bodies = iter(m.group(4) for m in _DOC_BODY.finditer(raw))   # one per <<doc marker in body, same order
-    if tool == 'PowerShell':   # ref-ok: the tool name
-        ps_dir = cwd0
-        for c in ps_cmds():
-            fw = c['w']
-            if fw and re.match(rf'^({CD_WORDS}|Pop-Location|popd)$', fw[0], re.I):
-                to = fw[1] if len(fw) == 2 and not re.search('Pop', fw[0], re.I) else None   # follows a literal location
-                ps_dir = (None if not to or re.search(r'[$`~*?]', to) else to if is_rooted(to) else _join_path(ps_dir, to) if ps_dir else None)
-                continue
-            if (pc := py_code(fw)) and (fr := py_file_read(pc, ps_dir, raw, work=work)):
-                if fr.get('deny'):
-                    return fr['deny']
-                py_notes.append(fr['note'])
     jv_ed = []   # command-word swaps: (place, length, new text, why) of each bare java / javac / jshell / jar, shimmed python
 
     def cmd_word_at(seg, wi, s_at, st):   # the command word itself: past its prefix words, inside this segment; (place, length) or None
@@ -304,7 +164,6 @@ def check_script_faults(a, verb=None):
         if s_at >= 0:
             ms_from = s_at + len(st)
         words = bash_words(seg)
-        seg_docs = [next(hd_bodies, None) for _ in range(seg.count('<<doc'))]   # each <<doc marker takes its own body, whatever the segment
         if not words:
             continue
         wi = 0
@@ -325,20 +184,6 @@ def check_script_faults(a, verb=None):
                 and not re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', st))
                 and (who := _msg_sender(_board_sessions(segs), hook))):   # appended: positionals after -Session are lost
             jv_ed.append((s_at + len(st), 0, f' {who}', f'board msg had no sender: {who} sends it (script-fault board-msg-sender)'))
-        # python -c code Bash's quoting broke (faults 12-25: \\' inside "..." ends an r-string's quote): refused with the line, nothing half run
-        if is_bash and re.match(r'^python3?$', words[wi]) and (pc := py_code(words)) and not bash_expansion(seg):
-            try:
-                compile(pc, '<-c>', 'exec')
-            except SyntaxError as e:
-                if re.search(r'unterminated|line continuation', str(e.msg)):
-                    return (f'kit guard: the python -c code does not parse after Bash quoting (line {e.lineno}: {e.msg}; inside "..." Bash turns \\\\ into \\): '
-                            f'write it with the Write tool ({fix} x.py) and run it (script-fault py-shell-source).')
-            except ValueError:
-                pass
-        # glab api has no --jq (faults 12-25, 3 agents: "Unknown flag")
-        if re.match(r'^glab(\.exe)?$', words[wi]) and words[wi + 1:wi + 2] == ['api'] and any(w == '--jq' or w.startswith('--jq=') for w in words):   # ref-ok: names what was typed
-            return ('kit guard: glab api has no --jq flag: pipe the JSON, e.g. glab api <path> | python -X utf8 <kit>/kitlib/bossy/kitbag.py shape - '   # ref-ok: names what was typed
-                    '(then --get <path> for the fields) (script-fault glab-jq).')
         # python -c code the shim breaks: the real python.exe runs it
         if py_r and (pc := py_code(words)) and _py_risky(pc):
             if s_at < 0 or not re.match(r'^python3?$', words[wi], re.I) or not (cw := cmd_word_at(seg, wi, s_at, st)):
@@ -389,31 +234,11 @@ def check_script_faults(a, verb=None):
             # -File <an agent's own script>: parsed first, so a syntax slip costs no run
             fi = next((k for k, w in enumerate(words) if re.match(r'^-(f|file)$', w, re.I)), -1)
             ps_f = drive_path(words[fi + 1].replace('\\', '/')) if 0 < fi and fi + 1 < len(words) else ''
-            # -File <a script that is not there> (faults 2026-12-03: an agent with no Write tool ran the file it never made)
-            if (is_bash and ps_f.lower().endswith('.ps1') and '/' in ps_f and not re.search(r'[$*?~`]', ps_f) and not _named_twice(raw, _leaf_name(ps_f))   # ref-ok: a typed script path
-                    and not re.search(r'\|\||2>\s*/dev/null', raw)):
-                ps_abs = ps_f if re.match(r'^[A-Za-z]:|^/', ps_f) else (_join_path(cwd, ps_f) if cwd and not is_rooted(ps_f) else '')
-                ps_up = _split_path(ps_abs) if ps_abs and not os.path.isfile(ps_abs) else ''
-                while ps_up and not os.path.isdir(ps_up):
-                    ps_up = _split_path(ps_up)
-                if ps_up and _split_path(ps_up):   # a guess inside a real folder
-                    near = [x for x in _ls(ps_up, False) if x.lower().endswith('.ps1')][:10]   # ref-ok: lists the folder's scripts
-                    return (f"kit guard: script {words[fi + 1]} does not exist ({ps_up} holds: {', '.join(near) or 'no script'}): write it first (Write tool) "
-                            "or run the code inline (pwsh -Command '<code>') (script-fault path-missing).")   # ref-ok: names what was typed
             if re.search(r'/work/agents/.+\.ps1$', ps_f, re.I) and os.path.isfile(ps_f):   # ref-ok: an agent's own PowerShell script
                 with open(ps_f, encoding='utf-8-sig', errors='replace') as fh:
                     pe = ps_parse_error(fh.read())
                 if pe:
                     return f'kit guard: {words[fi + 1]} does not parse ({pe}): fix it with the Edit tool, then run it (script-fault ps-parse).'
-            if 0 < ci and ci + 1 < len(words) and re.search(r'(^|[\s;&(])python[\d.]*(\.exe)?\s(-\w+\s+\S+\s+)*-c\s', words[ci + 1], re.I):
-                return ("kit guard: python -c inside pwsh -Command passes three quoting layers (Bash, PowerShell, the python shim): its strings end early "   # ref-ok: names what was typed
-                        "(SyntaxError: unterminated string literal). Run python -X utf8 -c '<code>' straight from Bash (one layer; the guard runs the real "
-                        'python.exe) (script-fault py-shell-source).')
-        # sed -i with an escaped backslash on a .py: Bash and sed each eat one level of the escapes
-        if (leaf == 'sed' and [w for w in words if re.match(r'^-[a-zA-Z]*i', w)] and [w for w in words if re.search(r'\.py$', w, re.I)]
-                and re.search(r'\\\\', seg)):
-            return ('kit guard: sed -i with escaped backslashes on a .py file loses a level of escaping (SyntaxError: unexpected character after line '
-                    'continuation character): change it with the Edit tool (script-fault py-shell-source).')
         # cd / git -C to a guessed absolute folder (faults 2026-12-02); a probe (2>/dev/null, ||, test -d) or a command making it: allowed
         pw, pm_leaf = words, leaf   # G="git -C <dir>"; $G fetch: the literal value stands in (faults 2026-12-08)
         if (va := shell_var(words[wi], body)) is not None:
@@ -435,33 +260,18 @@ def check_script_faults(a, verb=None):
             pm_abs = pm_dir if re.match(r'^([A-Za-z]:)?/', pm_dir) else (_join_path(cwd, pm_dir) if cwd and not is_rooted(pm_dir) else '')
             if pm_abs and not re.search(r'[$*?~`]', pm_dir) and not os.path.isdir(pm_abs) and not _tests_dir(raw, pm_dir, cwd):
                 pm_up = _split_path(pm_abs)
-                while pm_up and not os.path.isdir(pm_up):
-                    pm_up = _split_path(pm_up)
+                for _ in range(64):   # up to the nearest folder that is there; '' past the root
+                    pm_up = pm_up if not pm_up or os.path.isdir(pm_up) else _split_path(pm_up)
                 if pm_up and _split_path(pm_up):   # a guess inside a real folder (a root: a made-up path, left to the shell)
                     pm_has = ', '.join(_ls(pm_up, True)[:15])
                     pm_rest = pm_abs.replace('\\', '/')[len(pm_up.replace('\\', '/')):].strip('/')   # one level deeper: repos under <ws>/<group>/ (faults 2026-12-08)
                     pm_real = [f"{pm_up.replace(chr(92), '/').rstrip('/')}/{c}/{pm_rest}" for c in _ls(pm_up, True) if os.path.isdir(os.path.join(pm_up, c, pm_rest))][:3]
-                    return (f"kit guard: {pm_dir} does not exist ({'it is at ' + ' or '.join(pm_real) if pm_real else pm_up + ' holds: ' + pm_has}): "
-                            f'{pm_leaf} to the real folder (repo folders: the repos setting, kitbag.py settings explain repos) (script-fault path-missing).')
+                    notes.append(f"kit guard: {pm_dir} does not exist ({'it is at ' + ' or '.join(pm_real) if pm_real else pm_up + ' holds: ' + pm_has}) (script-fault path-missing).")
         if is_bash and re.match(r'^(python[\d.]*|py)$', leaf) and not pm_probe and not py_code(words):
             to_seg = re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", lambda q: q[0].replace('>', ' '), seg)   # a > in quotes is text
             py_arg = next((w for w in words[wi + 1:] if not w.startswith('-') and not re.match(r'^utf8$', w, re.I)
                            and not re.search(rf'>\s*["\']?{re.escape(w)}(?=["\'\s;&|)]|$)', to_seg)), '')   # a redirect's target is no script
             py_f = drive_path(py_arg.replace('\\', '/'))
-            ch_abs = (py_f if re.match(r'^[A-Za-z]:|^/', py_f) else _join_path(cwd, py_f) if cwd else '') if py_f.lower().endswith('.py') else ''
-            if ch_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', ch_abs, re.I) and os.path.isfile(ch_abs) and os.path.getsize(ch_abs) < SCRIPT_SCAN_MAX_BYTES:
-                try:   # a bare name runs from the tracked cwd too; an unreadable file: no guess (a guard crash blocks the call)
-                    with open(ch_abs, encoding='utf-8-sig', errors='replace') as ch_fh:
-                        ch_code = ch_fh.read()
-                except OSError:
-                    ch_code = ''
-                ch_args = []
-                for ch_w in words[words.index(py_arg) + 1:]:
-                    if re.match(r'^\d*[<>|&]', ch_w):
-                        break   # a redirect or the next step: not sys.argv
-                    ch_args.append(ch_w)
-                if ch_deny := py_chdir_arg(ch_abs, ch_code, ch_args, cwd, raw[raw.find(py_arg):] if py_arg in raw else ''):
-                    return ch_deny
             if s_at >= 0 and py_arg in words and (ks := bare_kit_script(py_f, cwd if cwd == cwd0 else '')) and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
                 jv_ed.append((cw[0], cw[1], ks, f'{py_arg} is a kit script: {ks} runs (script-fault path-missing)'))   # step prompts name kit scripts bare after the first full path
             if (py_f.lower().endswith('.py') and ('/' in py_f or cwd and cwd != cwd0 and _alone(raw, raw.rfind(py_arg))
@@ -480,53 +290,11 @@ def check_script_faults(a, verb=None):
                     if len(deeper) == 1 and '/' in py_f and ' ' not in deeper[0] and s_at >= 0 and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
                         jv_ed.append((cw[0], cw[1], deeper[0], f'python script {py_arg} does not exist: {deeper[0]} runs (script-fault path-missing)'))   # one real script: run it, no round trip (38 denials 2026-12-18)
                     else:
-                        return f"kit guard: python script {py_arg} does not exist ({where}): run the real script (script-fault path-missing)."
+                        notes.append(f"kit guard: python script {py_arg} does not exist ({where}) (script-fault path-missing).")
                 if py_abs and py_up and not os.path.isdir(py_up) and (kb := re.match(r'^(.*/kitlib)/[^/]+/[^/]+\.py$', py_abs.replace('\\', '/'), re.I)) and os.path.isdir(kb[1]):
                     kl_hit = [f'{kb[1]}/{c}/{_leaf_name(py_f)}' for c in _ls(kb[1], True) if os.path.isfile(os.path.join(kb[1], c, _leaf_name(py_f)))][:3]   # kitlib/devtools/devtools.py -> kitlib/crafty/devtools.py (learny-11: 8 lookups)
                     if kl_hit:
-                        return f"kit guard: python script {py_arg} does not exist (it is at {' or '.join(kl_hit)}): run the real script (script-fault path-missing)."
-                if py_abs and re.search(r'[\\/]work[\\/](agents|qa-runs)[\\/]', py_abs, re.I) and os.path.isfile(py_abs) and os.path.getsize(py_abs) < SCRIPT_SCAN_MAX_BYTES:
-                    with open(py_abs, encoding='utf-8-sig', errors='replace') as py_fh:
-                        py_miss = py_script_miss(py_abs, py_fh.read(), raw, cwd or None, words[words.index(py_arg) + 1:])
-                    if py_miss:
-                        return py_miss
-        # git rev-parse of a cut or mistyped ref (fatal: Needed a single revision, faults 2026-12-06): the refs it starts
-        if is_bash and leaf == 'git' and not pm_probe and (rm := rev_many(words[wi + 1:], cwd, win)):
-            return (f"kit guard: git rev-parse --short / --verify takes one ref, not {len(rm)} ({' '.join(rm)}): one git rev-parse --short <ref> each, "
-                    f"or git rev-parse {' '.join(rm)} (full shas) (script-fault ref-missing).")
-        if is_bash and leaf == 'git' and not pm_probe and (rv := rev_miss(words[wi + 1:], cwd, win)):
-            return (f"kit guard: ref {rv[0]} is not in {rv[1]}; refs it starts: {', '.join(rv[2])}: name the whole ref "
-                    '(script-fault ref-missing).')
-        if (is_bash and leaf == 'git' and not pm_probe and not re.search(r'\b(fetch|pull|clone|remote\s+update|wt\s+(lease|sync|new)|(mr|pr)\s+checkout)\b|\|\||(&|\d)?>\s*/dev/null', raw)
-                and not any(w.startswith('GIT_') for w in words[:wi]) and (sm :=sha_miss(words[wi + 1:], cwd, win))):   # a fetch in the call may bring it: unknown until it runs
-            return (f"kit guard: commit {sm[0]} is not in {sm[1]}: fetch it first (git -C {sm[1]} fetch origin <branch>; an MR head: "
-                    "GitLab merge-requests/<iid>/head, GitHub pull/<n>/head), or it is another repo's commit (script-fault sha-missing).")
-        pa = py_code(words, True) if is_bash else None
-        if pa and re.search(r'[<>]', re.sub(r"'[^']*'|\"(?:\\.|[^\"\\])*\"", '', seg)):
-            pa = []   # bash_words drops < / > but keeps their targets: argv positions unknown
-        pa = [shell_var(w, raw) or w for w in pa or ()]   # F=<file>; python -c "..." $F: the literal it names (faults 2026-12-21: KeyError 'line')
-        for j, lw in enumerate(pa if cwd and not re.search(r'\bshopt\s+-s\s+nullglob\b', raw) else ()):   # for f in <glob>; do python -c "open(sys.argv[1])" $f: a glob matching nothing arrives as its text (faults 2026-12-21)
-            lv = re.match(r'^"?\$\{?(\w+)\}?"?$', lw)
-            fl = lv and ([*re.finditer(rf'\bfor\s+{lv.group(1)}\s+in\s+([^;\n]+?)\s*;\s*do\b', body[:body.find(st) + len(st)] if st in body else body)] or [None])[-1]   # the loop this python runs in
-            if (not fl or not re.search(rf'\bopen\(\s*sys\.argv\[\s*{j + 1}\s*\]', py_code(words) or '') or re.search(rf'(?:\btest|\[\[?)\s+(?:!\s+)?-[efs]\s+["\']?\$\{{?{lv.group(1)}\b', body)
-                    or re.search(rf'(exists|isfile)\(\s*sys\.argv\[\s*{j + 1}\s*\]|\btry\s*:', py_code(words) or '')
-                    or re.search(r'\b(mkdir|touch|cp|mv|tee|unzip|tar)\b|\s-Save\s|(?<![2&])>\s*[^&\s]', body[:fl.start()])):   # the code checks it; an earlier step may make it
-                continue
-            for fw in bash_words(fl.group(1)):
-                fp = drive_path(fw)
-                if not re.search(r'[$`~{]', fw) and not glob.glob(fp if is_rooted(fp) else _join_path(cwd, fp)):
-                    return (f'kit guard: for {lv.group(1)} in ...: {fw} names no file, so bash passes it as typed and open(sys.argv[{j + 1}]) fails: '
-                            f'drop the word, or skip it in the loop ([ -e "${lv.group(1)}" ] || continue) (script-fault path-missing).')
-        pargs = re.sub(r'(^|\s)-[XW]\s+\S+', ' ', ' '.join(bash_words(re.sub(r'<<doc[^\n]*', '', seg))[wi + 1:])).split() if seg_docs else []
-        nf = next((w for w in pargs if w == '-' or not w.startswith('-')), '-')   # the first non-option word: '-' or none = stdin is code
-        pd = (seg_docs[0] if is_bash and seg_docs and re.match(r'python[\d.]*$', leaf) and nf == '-'
-              else None)   # python [-flags] [-] <<E: its body is the code; a script's stdin is data (faults 2026-12-22)
-        if is_bash and (pc := py_code(words) or pd) and (nm := py_name_miss(pc) or py_anchor_miss(pc, cwd, pa) or py_log_rows(pc)):
-            return nm
-        if is_bash and (pc := py_code(words) or pd) and (fr := py_file_read(pc, cwd, raw, pa or (), work=work)):
-            if fr.get('deny'):
-                return fr['deny']
-            py_notes.append(fr['note'])
+                        notes.append(f"kit guard: python script {py_arg} does not exist (it is at {' or '.join(kl_hit)}) (script-fault path-missing).")
         if leaf in ('cd', 'pushd', 'popd'):   # cwd follows a literal cd; popd, cd -, bare cd: unknown
             to = drive_path(words[wi + 1]) if leaf != 'popd' and wi + 1 < len(words) and words[wi + 1] != '-' else None
             cwd = (None if not to or re.search(r'[$`~*?]', to) else to if re.match(r'^[A-Za-z]:', to)
@@ -546,53 +314,11 @@ def check_script_faults(a, verb=None):
                     if not ms_why:
                         ms_why = f'Git Bash would turn {bad[0]} for {leaf} into C:/Program Files/Git{ms_part}: MSYS_NO_PATHCONV=1 keeps it (rule msys-path)'
                     continue
-                return (f'kit guard: Git Bash rewrites the argument {bad[0]} for {leaf} (a Windows program) into C:/Program Files/Git{ms_part} (MSYS path '
-                        'conversion). Prefix the command with MSYS_NO_PATHCONV=1 (or export MSYS_NO_PATHCONV=1 first) '
-                        '(rule msys-path).')
-    # stderr merged into JSON a python reads from the pipe (faults 2026-12-08: JSONDecodeError on a warning or an 'HTTP 200' line)
-    if is_bash and (jp := re.search(r'2>&1\s*\|\s*(?:\S*[\\/])?(?:python[\d.]*|py)(?:\.exe)?\s[^|]*', body, re.I)) \
-            and re.search(r'\bsys\.stdin', jp.group(0)) and re.search(r'\bjson\.(load|loads|JSONDecoder)\b', jp.group(0)) and 'except' not in jp.group(0):
-        return ('kit guard: 2>&1 sends warnings and errors into the JSON this python reads from the pipe (JSONDecodeError): use 2>/dev/null, '
-                f"i.e. {re.sub(r'2>&1', '2>/dev/null', jp.group(0), count=1)[:120]}, or save it to a file and run kitbag.py shape <file> first; pokey.py api prints 'HTTP <status>' before the body: -Save <name> "
-                'writes it as {response: {body}} (script-fault json-stderr).')
-    # pokey.py api stdout starts 'HTTP <status>': never one JSON document (faults 2026-12-17: Expecting value, line 1 column 1)
-    if is_bash and (jp := re.search(r'\bpokey\.py\s+api\b[^|;&\n]*\|\s*(?:\S*[\\/])?(?:python[\d.]*|py)(?:\.exe)?\s[^|]*', body, re.I)) \
-            and re.search(r'\bsys\.stdin', jp.group(0)) and re.search(r'\bjson\.(load|loads|JSONDecoder)\b', jp.group(0)) and 'except' not in jp.group(0) \
-            and not re.search(r'readline\(|next\(sys\.stdin|splitlines\(|\[1:\]', jp.group(0)):   # the status line skipped first
-        return ("kit guard: pokey.py api prints 'HTTP <status>' before the body, so json.load(sys.stdin) fails at line 1: add -Save <name> -OutDir <dir> "
-                'and read <dir>/<name>.json ({meta, request, response: {status, body}}) after kitbag.py shape <file> (script-fault json-pokey-pipe).')
-    # the same into a file a later python of this call json-reads (faults 2026-12-11: cost --json > f 2>&1; json.load(open(f)))
-    for jm in (re.finditer(r'(?:&>|>)\s*(?P<f>[^\s;&|<>]+\.json)\b(?P<e>\s*2>&1)?', body) if is_bash else ()):
-        rest = body[jm.end():]
-        if (jm.group(0).startswith('&>') or jm.group('e')) and _leaf_name(jm.group('f').strip('\'"')) in rest and re.search(r'\bjson\.loads?\(', rest):
-            return (f"kit guard: 2>&1 writes warnings and errors into {jm.group('f')}, the JSON this call reads next (JSONDecodeError): "
-                    f"use 2>/dev/null or 2>{jm.group('f')}.err, then kitbag.py shape {jm.group('f')} (script-fault json-stderr).")
-    # a fetch writes the file a later python of this call json-reads: an HTML page, an empty body or pokey's 'HTTP <status>' line (faults 2026-12-18/19)
-    # a kit verb's --json / -Json into the file too: the walk cannot see a file the call has not written yet (faults 2026-12-21: tracker view --json assignees are names)
-    for fm in (re.finditer(r'\b(?P<w>curl|wget|pokey\.py\s+api|(?P<k>(?:bossy|crafty|kitbag|envy|phoney)\.py)(?=[^;&|\n]*?\s-(?:-json|Json)\b))\b[^;&|\n]*?(?:\s(?P<o>-o|-O|--output(?:-document)?)[\s=]+|\s>\s*)["\']?(?P<f>[^\s;&|<>"\']+)', body) if is_bash else ()):
-        f = fm.group('f')
-        if f.lower() in ('-', '/dev/null', 'nul') or (fm.group('w') == 'wget' and fm.group('o') == '-o'):
-            continue   # stdout, a discard or wget's log: no file read next
-        rest, leaf = body[fm.end():], _leaf_name(f)
-        word = r'(?<![\w.-])' + re.escape(leaf) + r'(?![\w.-])'
-        if leaf and re.search(word, rest) and re.search(r'\bjson\.loads?\(', rest) and 'except' not in rest and not re.search(r'\bshape\b[^;&|\n]*' + word, rest):
-            if fm.group('k'):
-                seg = next((c.group(2) for c in re.finditer(r'''-c\s+(["'])(.*?)(?<!\\)\1''', rest, re.S) if re.search(word, c.group(2))), rest)   # the python code that opens it
-                if not re.search(r'[\w\])]\s*\[(?!\s*\])|\.(get|items|keys|values)\(|\bfor\b', seg):
-                    continue   # the whole document printed or passed on: nothing indexed
-                return (f"kit guard: {fm.group('k')} writes {f} in the same call that json-reads it, so its shape is unknown before the read "
-                        f"(a list of names where a dict is expected): run the verb alone, then kitbag.py shape {f}, then read it (script-fault data-shape).")
-            return (f"kit guard: {fm.group('w').split()[0]} writes {f} in the same call that json-reads it: an error page, an empty body or "
-                    f"pokey's 'HTTP <status>' line fails at line 1 (JSONDecodeError): run the fetch alone (pokey.py api: -Save <name> -OutDir <dir>), "
-                    f"then kitbag.py shape {f}, then read it (script-fault json-fetch).")
-    # killed waits, Git Bash /tmp (faults: decide wait under timeout, /tmp read by a Windows python)
-    if (is_bash and re.search(r'\bdecide\s+wait\b', raw, re.I) and re.search(r'(^|[;&|(]\s*)timeout\s+\S+\s', raw, re.I)
-            and not re.search('-MaxMinutes', raw, re.I)):
-        return ('kit guard: a shell timeout kills decide wait mid-poll and drops its answer: run decide wait -Id <id> -MaxMinutes <m> (PENDING + exit 1 '
-                'at the limit; its default stays inside the 5 min prompt cache) (script-fault decide-wait-timeout).')
+                notes.append(f'kit guard: Git Bash rewrites the argument {bad[0]} for {leaf} (a Windows program) into C:/Program Files/Git{ms_part}: '
+                             'export MSYS_NO_PATHCONV=1 first keeps it (rule msys-path).')
     if win and is_bash and re.search(r'(^|[\s;&|(])(python[\d.]*|py|node)(\.exe)?\s', raw, re.I) and re.search(r'[(=,\[]\s*r?[\'"]/tmp/', raw, re.I):   # arch-ok: the rule detects /tmp
-        return (r"kit guard: a /tmp path inside python or node code opens <drive>:\tmp, not Git Bash's /tmp (only a bare argument is converted): "   # arch-ok: deny text
-                f'put the file under {fix} <file> (script-fault posix-path).')   # arch-ok: matches agents' /tmp, writes none
+        notes.append(r"kit guard: a /tmp path inside python or node code opens <drive>:\tmp, not Git Bash's /tmp (only a bare argument is converted): "   # arch-ok: hint text
+                     f'put the file under {fix} <file> (script-fault posix-path).')   # arch-ok: matches agents' /tmp, writes none
     # an agent's own script about to run with $a / $A in one scope (the second spelling overwrites the first)
     for m in _AGENT_PS1.finditer(raw):
         sp = drive_path(m.group('p'))
@@ -601,20 +327,20 @@ def check_script_faults(a, verb=None):
             with open(sp, encoding='utf-8-sig', errors='replace') as fh:
                 cc = ps_case_clash(fh.read())[0]
             if cc:
-                return (f"kit guard: {m.group('p')}: {cc[0]} are ONE variable (PowerShell names are case-insensitive: the second overwrites the first): "   # ref-ok: an agent's own PowerShell script
-                        'rename one to a full word, then run it (script-fault ps-case-clash).')
+                notes.append(f"kit guard: {m.group('p')}: {cc[0]} are ONE variable (PowerShell names are case-insensitive: the second overwrites the first): "   # ref-ok: an agent's own PowerShell script
+                             'rename one to a full word (script-fault ps-case-clash).')
     if ps_py_rw is not None:
         return {'rewrite': ps_py_rw, 'why': f'python here is a .bat shim that breaks python -c code: "{py_r}" runs it (script-fault py-shim-quote)' +
-                ''.join(f'; {n}' for n in py_notes)}
+                ''.join(f'; {n}' for n in notes)}
     if ms_ins or jv_ed:   # every edit, last first; at one place the jdk swap before the msys prefix
         out = rw
         eds = [(e[0], e[1], e[2], 0) for e in jv_ed] + [(at, 0, 'MSYS_NO_PATHCONV=1 ', 1) for at in ms_ins]
         for at, ln, txt, _o in sorted(eds, key=lambda e: (-e[0], e[3])):
             out = out[:at] + txt + out[at + ln:]
-        why = [w for w in dict.fromkeys([ms_why] + [e[3] for e in jv_ed] + py_notes) if w]
+        why = [w for w in dict.fromkeys([ms_why] + [e[3] for e in jv_ed] + notes) if w]
         return {'rewrite': out, 'why': '; '.join(why)}
-    if py_notes:
-        return {'note': '\n'.join(py_notes)}
+    if notes:
+        return {'note': '\n'.join(notes)}
     return None
 
 
@@ -680,63 +406,38 @@ def check_agent_id(a):
 
 adapters.register('guard', 'agent-id', {'check': check_agent_id})
 
-# ---- reads: cat / type / Get-Content of a whole file skips the Read caps (owner 2026-11-27); a limiter pipe, a redirect or a range passes
-_FD_CMD = re.compile(r'(?im)(?:^|[;&\n]|\|\|)\s*(?:cat|type|Get-Content|gc)\s+(?P<a>[^;&|\n<>()]+?)\s*(?P<n>$|[;&\n)]|\|\s*(?P<p>[\w-]+)|>)')
-_FD_CD = re.compile(r'(?:^|[;&\n])\s*cd\s+(?P<d>"[^"]+"|\'[^\']+\'|[^\s;&|]+)')
+
+# ---- typed steps: what else the call does with a name
+_RO_SEG = re.compile(r'(?m)(?:^|(?<=[;&|]))\s*(?:grep|egrep|rg|ls|cat|head|tail|wc|stat|git\s+(?:-C\s+\S+\s+)?(?:ls-files|log|show|diff|grep|status))\b(?![^;&|\n>]*--output\b)[^;&|\n>]*(?=[;&\n]|\|(?!\s*(?:xargs|while)\b)|$)')   # a shell step that only reads (no > / --output write, no | xargs / while after it)
 
 
-def check_file_dumps(a, verb=None):
-    """Register-KitAdapter guard file-dumps: a whole-file cat / type / Get-Content over guard.kitReadLines / guard.readMaxLines."""
-    hook = a.get('hook') or {}
-    cwd = str(hook.get('cwd') or '') or os.getcwd()
-    body = re.sub(r'\s\d?>&\d|\s\d>\s*\S+', ' ', _DOC_BODY.sub(r'<<doc\3', str(a.get('raw') or '')))   # 2>&1, 2>/dev/null: stderr only
-    kit = paths.KIT_DIR.replace('\\', '/')
-    kit_cap, any_cap = _int('guard.kitReadLines'), _int('guard.readMaxLines')
-    printer = re.compile(r'^(more|less|cat|Out-Host|Out-String|Write-Output|echo)$', re.I)   # a pipe into anything else consumes the text
-    for m in _FD_CMD.finditer(body):
-        if (m.group('n') == '>' or (m.group('p') is not None and not printer.match(m.group('p')))
-                or re.search(r'(^|\s)-(TotalCount|Head|Tail|First|Last)\b', m.group('a'), re.I)):
-            continue
-        d = cwd
-        cds = list(_FD_CD.finditer(body[:m.start()]))
-        if cds:
-            d = drive_path(cds[-1].group('d').strip('\'"'))
-        for f in [x for x in re.split(r'\s+', m.group('a')) if x and not x.startswith('-')]:
-            f = drive_path(f.strip('\'"'))
-            if re.search(r'[$*?`{]', f) or re.search(r'\.(png|jpe?g|gif|webp|pdf|zip|exe|dll|class|jar)$', f, re.I):
-                continue
-            try:
-                full = os.path.abspath(f if is_rooted(f) else _join_path(d, f))
-            except (OSError, ValueError):
-                continue
-            if not os.path.isfile(full):
-                continue
-            is_kit = full.replace('\\', '/').lower().startswith(kit.lower() + '/') and re.search(r'\.(md|json|jsonl|log|txt|ya?ml|csv)$', full, re.I)
-            cap = kit_cap if is_kit else any_cap
-            n = 0   # stops at cap + 1
-            try:
-                with open(full, encoding='utf-8', errors='replace') as fh:
-                    for _ in fh:
-                        n += 1
-                        if n > cap:
-                            break
-            except OSError:
-                continue
-            if cap and n > cap:
-                which_cap = 'kitReadLines (kit docs, run files)' if is_kit else 'readMaxLines'
-                return (f'kit guard: {f} is over {cap} lines: a whole-file cat / type / Get-Content puts all of it in your context (cap {cap} lines: '
-                        f"guard.{which_cap}). Read tool: the top 40 lines (its map; a .md: Grep '^#'), then the range you need (offset / limit); a run's "
-                        'lead notes: pokey.py lead-notes show -RunDir <run> [-Code <code>] [-Last 5].')
-    return None
+def _named_twice(raw, leaf):
+    """leaf is named twice outside read-only shell steps (an earlier step may write it), as a whole path part: no nm in tmp1inm6 or nm-old."""
+    return len(re.findall(r'(?<![\w.-])(?:-[A-Za-z]{1,6})?' + re.escape(leaf) + r'(?![\w-])', _RO_SEG.sub('', raw))) > 1   # curl -sodata.json: a flag's own value
 
 
-adapters.register('guard', 'file-dumps', {'check': check_file_dumps})
+def _tests_dir(raw, d, cwd=''):
+    """raw holds its own test -d / [ -d ] of folder d (a leading $VAR is read as its value, whole path parts compared); a loop var's test of other folders is no guard."""
+    parts = d.rstrip('/').lower().split('/')
+    for t in re.findall(r'(?:^|[\s;&|(!])(?:test|\[\[?)\s+(?:!\s+)?-[de]\s+("[^"\n]*"|\'[^\'\n]*\'|[^\s;&|)]+)', raw):
+        t = re.sub(r'^\$\{?(\w+)\}?(?=/|$)', lambda m: shell_var('$' + m.group(1), raw) or m.group(0), t.strip('"\''))
+        t = t.replace('\\', '/').rstrip('/')
+        t = drive_path(t)
+        at = t if not cwd or re.match(r'^([A-Za-z]:|/)', t) else _join_path(cwd, t)
+        tp = t.lower().split('/')
+        if parts[-1] in tp or (tp[-1] in parts and not os.path.isdir(at)):
+            return True
+    return False
+
+
+def _alone(raw, at):
+    """Only cd / export / VAR= run before raw[at:] (steps split on && || ; | & newline): no earlier step writes what it reads."""
+    return at >= 0 and all(re.match(r'\s*(cd\s|export\s|\w+=\S*\s*$|$)', s) for s in re.split(r'&&|\|\||[;|\n]|(?<![<>])&(?!>)', raw[:at].rstrip())[:-1])   # 2>&1 / &> are redirects; rstrip: code opening on a new line (faults 2026-12-22)
 
 
 # ---- moved: names now in other modules, loaded on first use (no import cycle)
 _MOVED = {
-    'crafty.lib.guard_basetools': ('agent_writes', 'base_mode', 'base_tool', 'check_base_tools', 'in_workflow',
-                                   'script_edit'),
+    'crafty.lib.guard_basetools': ('base_mode', 'base_tool', 'check_base_tools', 'in_workflow', 'script_edit'),
 }
 
 

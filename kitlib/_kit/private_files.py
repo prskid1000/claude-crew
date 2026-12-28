@@ -6,7 +6,7 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env drop -File <f> -Lines <a-b> -Agent <id> [-Seen <stamp>]: comment lines of an env file in your own worktree: shown masked, then deleted
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L16-64 names · L67-165 values · L168-373 view · L376-636 verbs"""
+Sections: L16-74 names · L77-175 values · L178-383 view · L386-646 verbs"""
 import json
 import os
 import re
@@ -48,9 +48,19 @@ def tier(f, stores=()):
         if any(low == s or low.endswith('/' + s) for s in stores):
             return 'store'
         kind = by_name(p)
-        if kind == 'holder' or kind and holds_secret(p):
+        if kind == 'holder' and not _public_certs(p) or kind == 'text' and holds_secret(p):
             return 'values'
     return ''
+
+
+def _public_certs(f):
+    """True for a .pem of certificates and # lines only (certifi's cacert.pem): no key, open to every agent."""
+    try:
+        t = _text(f) if str(f).lower().endswith('.pem') else ''
+    except (OSError, ValueError):
+        return False
+    rest, n = re.subn(r'-----BEGIN CERTIFICATE-----[A-Za-z0-9+/=\s]+-----END CERTIFICATE-----', '', t)
+    return n > 0 and all(x[:1] in ('', '#') for x in rest.splitlines()) and not SHAPES.search(rest) and not INLINE.search(rest)
 
 
 def _text(f):

@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-145 large-writes · L147-248 secrets · L251-1622 private files ·
-  L1625-1660 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-147 large-writes · L149-250 secrets · L253-1624 private files ·
+  L1627-1662 full-tests"""
 import os
 import re
 import shlex
@@ -80,9 +80,9 @@ _LW_PORT = re.compile(r'(?:\s-P\s*|--port[= ]|\bpsql\b[^|;&]*\s-p\s*|\bMYSQL_TCP
 # the count bound to its generator; 1ek alone with <= 4 digits before e (a uuid group or a sha is an id, not a count)
 _LW_GEN = re.compile(r'\brange\s*\(\s*(?:\d[\d_]*\s*,\s*)?(\d[\d_]*)\s*[,)]|\bgenerate_series\s*\(\s*\d+\s*,\s*(\d+)|\bseq\s+(?:\d+\s+)*(\d+)\b|'
                      r'\bRECURSIVE\b[\s\S]*?\b\w+\s*<=?\s*(\d+)\b|\b\d+\.\.(\d[\d_]*)\b|\b10\s*\*\*\s*(\d)\b|(?<![\w.:/-])(?<! / )(\d{1,4}e\d)(?![\w.:/-])', re.I)
-# a generator counts only next to a DB or file write (audit 2026-11-27)
-_LW_SINK = re.compile(r'(?<!sys\.path\.)\binsert\b|executemany|(?<![\d&>-])>{1,2}(?!&)\s*[^\s&|]|\b(tee|Out-File|Set-Content|Add-Content)\b|\.write(?:_text|_bytes)?\(|writelines|to_csv|'
-                      r'open\([^)]*[\'"][wa]|\bcopy\s+\w+\s+from\b|to_sql|bulk_?(insert|create|write)|\bload\s+data\b|\b(mysql|psql|sqlcmd|mariadb|sqlite3)\b|\.execute\(', re.I)
+# a generator counts only next to a write (audit 2026-11-27): into a DB it is refused, into a file it runs with a note
+_LW_SINK = re.compile(r'\binsert\s+into\b|executemany|\bcopy\s+\w+\s+from\b|to_sql|bulk_?(insert|create|write)|\bload\s+data\b|\b(mysql|psql|sqlcmd|mariadb|sqlite3)\b|\.execute\(', re.I)
+_LW_FILE = re.compile(r'(?<![\d&>-])>{1,2}(?!&)\s*[^\s&|]|\b(tee|Out-File|Set-Content|Add-Content)\b|\.write(?:_text|_bytes)?\(|writelines|to_csv|open\([^)]*[\'"][wa]', re.I)
 _LW_COPY = re.compile(r'(\bcp\s+-\w*[rR]|\bCopy-Item\b(?=[^|;&\r\n]*\s-Recurse\b)|\brobocopy\b|\bxcopy\b)[^|;&\r\n]*(node_modules|(?<![\w-])\.m2\b|'
                       r'(?<![\w-])\.gradle\b|\.worktrees|(?<![\w-])\.venv\b|datadir|[\\/]mysql[\\/]data\b|[\\/]mysql-\d[\w.-]*[\\/](data|var)\b)', re.I)
 _LW_ARCHIVE = re.compile(r'\bgit\b(?:\s+(?:-[Cc]\s+\S+|--[\w-]+(?:=\S+)?))*\s+archive\b([^|;&<>\r\n]*)', re.I)
@@ -120,7 +120,7 @@ def check_large_writes(a, verb=None):
             gen_hit += 1
     why = None
     if gen_hit and _LW_SINK.search(lw):
-        why = f'a row generator past data.maxRows ({lw_rows}) into a DB or file'
+        why = f'a row generator past data.maxRows ({lw_rows}) into a DB'
     elif (((re.search(r'\bCREATE\s+(DATABASE|SCHEMA)\b', lw, re.I) and _LW_CLIENT.search(lw_bare))
            or re.search(r'\bmysqladmin\b[^|;&\r\n]*\bcreate\b', lw, re.I)) and (not lw_port or lw_port in shared)):
         why = f"a scratch schema on a shared DB server (port {lw_port if lw_port else 'default'})"
@@ -139,6 +139,8 @@ def check_large_writes(a, verb=None):
         return (f'kit guard: that writes large data ({why}). No large writes (AGENTS.md): performance questions -> EXPLAIN / query plans, index '
                 'checks, the fixtures, the read-only replica; data you add stays under data.maxRows / data.maxMB, on the kit-test or a leased lane '
                 'DB, dropped at the run\'s end. A needed exception: bossy.py decide ask (the owner runs it).')
+    if gen_hit and _LW_FILE.search(lw):
+        return {'note': f'kit guard: a generator past data.maxRows ({lw_rows}) next to a file write: keep the file under data.maxMB ({ps_num(lw_mb, text=True)} MB) and drop it after (rule large-writes)'}
     return None
 
 
@@ -1581,9 +1583,9 @@ def check_secrets(a, verb=None):
 def private_command(raw, cwd=''):
     """The deny text of a shell command that could print a file with secrets, else None."""
     from crafty.guard_client import private_why
-    sec_cmd, most = _kit_text(raw), _int('guard.cmdMaxChars')
-    if most and len(raw) > most and (raw.count('git ') > 200 or not re.search(r'kitlib[\\/]\w+[\\/]\w+\.py', raw)):   # before the look at each word (31,000 characters took 5 s; 1000 git words 50 s)
-        return f'kit guard: a {len(raw)}-char command (cap {most}: guard.cmdMaxChars): one call per step; long code: Write a file, run it (base-tool chain)'
+    sec_cmd = _kit_text(raw)
+    if len(raw) > 30000 or raw.count('git ') > 200:   # param-ok: the look at each word must end (28,600 characters took 0.9 s, 31,000 5 s; 1000 git words 50 s)
+        return f'kit guard: a {len(raw)}-char command is too long to check for private files: split it, or Write a file and run it (rule private-file)'
     if re.search(r'\bcommit\b', sec_cmd, re.I):
         for rx, rep in _SEC_MSG:
             sec_cmd = rx.sub(rep, sec_cmd)

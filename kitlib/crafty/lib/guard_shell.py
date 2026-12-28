@@ -1,17 +1,17 @@
 """Guard rule helpers: guard scope, Windows paths, bash words and shell variables, the python shim, Git Bash, parsers (moved from
 guard_scripts.py; the rule modules import them from here, guard_scripts re-exports them).
 Usage: imported by the guard rule modules (no CLI). Exit codes: none (library).
-Sections: L17-504 helpers"""
+Sections: L17-409 helpers"""
 import base64, json, os, re, time
 
 from _kit import paths
 from _kit.fmt import ps_num
 from _kit.params import num as pnum
 from _kit.proc import run_exe, which
-from crafty.lib.guard import _git, drive_path, is_rooted, is_win
+from crafty.lib.guard import is_win
 
 
-JSON_WALK_MAX_BYTES, SCRIPT_SCAN_MAX_BYTES = 4 << 20, 200000   # param-ok: a hook's parse cost bounds, not tunables
+SCRIPT_SCAN_MAX_BYTES = 200000   # param-ok: a hook's parse cost bound, not a tunable
 
 
 # ---- helpers: guard scope, Windows paths, bash words, the python shim, Git Bash, parsers
@@ -85,66 +85,6 @@ def bare_kit_script(name, cwd):
     kl = os.path.join(root or paths.KIT_DIR, 'kitlib')
     hit = [c for c in _ls(kl, True) if name in (f'{c}.py', 'kitbag.py', 'devtools.py') and os.path.isfile(os.path.join(kl, c, name))]
     return f"{kl.replace(chr(92), '/')}/{hit[0]}/{name}" if len(hit) == 1 and ' ' not in kl else ''
-
-
-def _git_at(gw, cwd, win):
-    """git [-C dir] <words>: (the folder it runs in, its words after -C dir)."""
-    d = cwd
-    if gw[:1] == ['-C'] and len(gw) > 1:
-        d, gw = drive_path(gw[1]) if win else gw[1], gw[2:]
-        d = d if is_rooted(d) else _join_path(cwd, d) if cwd else ''   # unknown base: no check
-    return d, gw
-
-
-def sha_miss(gw, cwd, win):
-    """git [-C dir] show / diff / log / cat-file ... <hex sha>: (sha, dir) when the repo lacks that object (fatal: Not a valid object name, faults 2026-12-17), else None."""
-    d, gw = _git_at(gw, cwd, win)
-    if gw[:1] not in (['show'], ['diff'], ['log'], ['cat-file'], ['rev-parse'], ['merge-base'], ['rev-list'], ['diff-tree'], ['cherry-pick']) or not d or not os.path.isdir(d):
-        return None
-    if {'-e', '-q', '--quiet', '--verify', '--is-ancestor', '-t', '-s'} & set(gw):
-        return None   # a probe: its exit code is the answer
-    rest = gw[1:gw.index('--')] if '--' in gw else gw[1:]   # after --: paths
-    for i, w in enumerate(rest):
-        if (i and rest[i - 1] in ('-S', '-G', '--grep', '--author', '--committer', '-m')) or os.path.exists(os.path.join(d, w)):
-            continue   # an option's value or a real path, not a rev
-        for sha in re.findall(r'(?:^|\.\.\.?)([0-9a-f]{7,40})(?=$|[\^~:@{]|\.\.)', w):
-            if not (re.search(r'\d', sha) and re.search(r'[a-f]', sha)):
-                continue
-            r = _git('-C', d, 'cat-file', '-e', sha, timeout=10)   # param-ok: hang bound
-            if r.code != 0 and 'ambiguous' not in (r.err or ''):   # ambiguous: git lists the candidates itself
-                return sha, d
-    return None
-
-
-def _rev_refs(gw, cwd, win):
-    """git [-C dir] rev-parse ...: (dir, its words from rev-parse, refs); not rev-parse or a quiet probe (never fails loud): None."""
-    d, gw = _git_at(gw, cwd, win)
-    if gw[:1] != ['rev-parse'] or {'-q', '--quiet', '--'} & set(gw):
-        return None
-    gw = gw[:next((i for i, w in enumerate(gw) if re.match(r'^\d*[<>]', w)), len(gw))]   # > /dev/null, >> f: no ref
-    opt_arg = {'--git-path', '--resolve-git-dir', '--prefix', '--default', '--show-object-format', '--since', '--until', '--after', '--before'}
-    return d, gw, [w for k, w in enumerate(gw[1:], 1) if not w.startswith('-') and gw[k - 1] not in opt_arg and re.match(r'^[\w./-]+$', w)]
-
-
-def rev_many(gw, cwd, win):
-    """rev-parse --short / --verify with 2+ refs: those refs (git takes one there: fatal: Needed a single revision, faults 2026-12-09), else []."""
-    r = _rev_refs(gw, cwd, win)
-    return r[2] if r and len(r[2]) > 1 and any(w == '--verify' or w.startswith('--short') for w in r[1]) else []
-
-
-def rev_miss(gw, cwd, win):
-    """git [-C dir] rev-parse <ref>: (ref, dir, [refs it starts]) when the repo lacks the ref but has longer ones (a cut name), else None."""
-    d, _, refs = _rev_refs(gw, cwd, win) or ('', [], [])
-    if not refs or not d or not os.path.isdir(d):
-        return None
-    for ref in refs:
-        if _git('-C', d, 'rev-parse', '--verify', '-q', ref, timeout=10).code == 0:   # param-ok: hang bound
-            continue
-        r = _git('-C', d, 'for-each-ref', '--format=%(refname:short)', 'refs/heads', 'refs/remotes', 'refs/tags', timeout=10)   # param-ok: hang bound
-        near = [x for x in (r.out or '').splitlines() if x.startswith(ref) and x != ref][:8] if r.code == 0 else []
-        if near:
-            return ref, d, near
-    return None
 
 
 def _bash_word(text, at):
@@ -448,41 +388,6 @@ def ansi_cr(text):
             stack.pop()
         i += 1
     return False
-
-
-_NET_TYPE = {str: 'String', bool: 'Boolean', int: 'Int64', float: 'Double', dict: 'OrderedHashtable', list: 'Object[]'}
-
-
-def json_shape(node, depth=0):
-    """Format a compact 2-level schema summary of parsed JSON ({a, b: [3] of {c, d}})."""
-    if isinstance(node, dict):
-        ks = [f'{k}: {json_shape(v, depth + 1)}' if depth < 1 and isinstance(v, (dict, list)) else str(k) for k, v in list(node.items())[:10]]
-        return '{' + ', '.join(ks) + (', ...' if len(node) > 10 else '') + '}'
-    if isinstance(node, list):
-        if not node:
-            return '[0]'
-        first = node[0]
-        inner = json_shape(first, depth + 1) if depth < 2 else 'null' if first is None else _NET_TYPE.get(type(first), type(first).__name__)
-        return f'[{len(node)}] of {inner}'
-    return 'null' if node is None else _NET_TYPE.get(type(node), type(node).__name__).lower()
-
-
-def json_keys(node, want):
-    """Check whether expected keys or string values are missing anywhere in parsed JSON."""
-    left = list(want)
-    stack = [node]
-    while stack and left:
-        n = stack.pop()
-        items = n.items() if isinstance(n, dict) else ((None, x) for x in n) if isinstance(n, list) else ()
-        for k, v in items:
-            if k is not None and str(k) in left:
-                left.remove(str(k))
-            if isinstance(v, str):
-                if v in left:
-                    left.remove(v)
-            elif isinstance(v, (dict, list)):
-                stack.append(v)
-    return left
 
 
 def shell_var(word, body):

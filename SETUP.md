@@ -132,7 +132,7 @@ builds, context handoffs); change them only in a kit worktree.
 | SessionStart | `bossy.py health`, `practice_capture.py notice`; async: `bossy.py cleanup -IfDue -Quiet`, `bossy.py health -Fetch`; after a compaction: `lib/compact.py after` (task, messages, step put back) |
 | PreCompact | `lib/compact.py before` (what the summary must hold) |
 | UserPromptSubmit | `practice_capture.py hook` (drops an agent's `WAITING:` notice, adds the WAKE lines to a `wake wait` notice) |
-| PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Glob, Grep, WebFetch, Monitor, Agent, SQL MCP tools); `bossy.py guard-sendmessage` (SendMessage) |
+| PreToolUse | `guard_client.py` (Bash, PowerShell, Edit, Write, MultiEdit, NotebookEdit, Read, Grep, Monitor, Agent); `bossy.py guard-sendmessage` (SendMessage) |
 | PostToolUse | `lint_changed.py` (Edit, Write, MultiEdit), `ctx_hook.py` (every tool; the first after a compaction: the ids its summary lacks) |
 | Stop, SubagentStop | `bossy.py stop-wait` (a wait with no waker: blocks once; crew SKILL "Waits") |
 

@@ -106,7 +106,6 @@
   "steps.context.pieces": { "class": "a", "default": "alternate", "modes": ["on", "alternate", "off"], "reads": ["kitlib/bossy/lib/compact.py"], "group": "Context" },
   "steps.guard.base-tools": { "class": "b", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard", "off": { "say": "guard rule base-tools allows what it denied; the other rules still run" } },
   "steps.guard.full-tests": { "class": "b", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard", "off": { "say": "guard rule full-tests allows what it denied; the other rules still run" } },
-  "steps.guard.file-dumps": { "class": "b", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard", "off": { "say": "guard rule file-dumps allows what it denied; the other rules still run" } },
   "steps.guard.agent-id": { "class": "b", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard", "off": { "say": "guard rule agent-id allows what it denied; the other rules still run" } },
   "steps.guard.runtimes": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard" },
   "steps.guard.script-faults": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard" },

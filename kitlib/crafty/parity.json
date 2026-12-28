@@ -226,7 +226,7 @@
       "config": "built-in guard rules",
       "file": "kitlib/crafty/lib/guard_localenv.py",
       "verbs": "check",
-      "names": "deployed-env large-writes secrets full-tests runtimes script-faults file-dumps base-tools agent-id"
+      "names": "deployed-env large-writes secrets full-tests runtimes script-faults base-tools agent-id"
     },
     "stack": {
       "config": "repos[] stack detection",

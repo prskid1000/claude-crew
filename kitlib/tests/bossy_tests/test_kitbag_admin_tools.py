@@ -578,9 +578,9 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     # kitbag_faults.json rows: 5-tuples, every {{NAME}} filled from the module, every regex compiles
     assert all(len(c) == 5 and '{{' not in str(c) and all(re.compile(x) for x in c[1:3] if x) for c in adm.FAULT_CLASSES) and 'sh-quote' in [c[0] for c in adm.FAULT_CLASSES]
     reg = tmp_path / 'faults.json'
-    reg.write_text('{"classes": [["x", "{{PY_CALL}}a", "{{FAULT_KIT}}", "{{FAULT_GUARD}}b", "", "a note"], ["y", "(?!({{_kit_mods}})\\\\b)", null, "{{FAULT_PATH}}", "d"]]}', encoding='utf-8')
+    reg.write_text('{"classes": [["x", "{{PY_CALL}}a", "{{FAULT_KIT}}", "{{FAULT_GUARD}}b", "", "a note"], ["y", "(?!({{_kit_mods}})\\\\b)", null, "{{FAULT_GUARD}}", "d"]]}', encoding='utf-8')
     monkeypatch.setattr(adm, 'FAULT_JSON', str(reg))
-    assert adm._fault_rows() == [('x', adm.PY_CALL + 'a', adm.FAULT_KIT, adm.FAULT_GUARD + 'b', ''), ('y', f'(?!({adm._kit_mods()})\\b)', None, adm.FAULT_PATH, 'd')]
+    assert adm._fault_rows() == [('x', adm.PY_CALL + 'a', adm.FAULT_KIT, adm.FAULT_GUARD + 'b', ''), ('y', f'(?!({adm._kit_mods()})\\b)', None, adm.FAULT_GUARD, 'd')]
     mods = adm._kit_mods().split('|')   # longest first, ties by name: no PYTHONHASHSEED needed to compare rows
     assert mods == sorted(mods, key=lambda n: (-len(n), n))
     assert fc('cd x/kitlib && python -X utf8 -c "from bossy.lib import o"', "ModuleNotFoundError: No module named 'bossy.lib'; 'bossy' is not a package")[0] == 'py-import'

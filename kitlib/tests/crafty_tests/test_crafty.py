@@ -60,8 +60,9 @@ def test_guard_runtime_root_files(module_kit):
              ('Bash', {'command': f'cd "{rt}" && echo x > a.log'}), ('Bash', {'command': f'cp a.txt "{rt}/work/e.txt"'}),
              ('Bash', {'command': f'mkdir "{rt}/work/qa-seats"'}),   # agents: a work/ name at the wrong level; qa-seats: a layout name not on disk
              ('Bash', {'command': f'cd "{rt}" && x > summary'}), ('Bash', {'command': f'cd "{rt}" && x | tee -a summary'})]   # a bare redirect target
-    got = [str('only kit folders live there' in crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': t, 'cwd': module_kit, 'tool_input': ti})).out) for t, ti in calls]
-    assert ' '.join(got) == 'True True True False False False True True True False True True'
+    outs = [crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': t, 'cwd': module_kit, 'tool_input': ti})).out for t, ti in calls]
+    got = [str('only kit folders live there' in o) for o in outs]
+    assert ' '.join(got) == 'True True True False False False True True True False True True' and not any('"deny"' in o for o in outs)   # a hint: each call runs
 
 
 @pytest.mark.real
@@ -74,9 +75,11 @@ def test_guard_denies_agent_edit_in_main_checkout(module_kit, tmp_path):
     try:
         hk = lambda aid: {'tool_name': 'Edit', 'cwd': str(mc), 'tool_input': {'file_path': str(mc / 'a.ts'), 'old_string': 'x', 'new_string': 'y'}, **aid}
         got = [str('lease a worktree first' in crafty(module_kit, 'guard', '-Json', json.dumps(hk(a))).out) for a in ({'agent_id': 'a1'}, {})]
+        sh = lambda c: crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(mc), 'tool_input': {'command': c}, 'agent_id': 'a1'})).out
+        got += [str('top of a shared main checkout' in sh(c)) for c in ("awk '/x/{c=3} c-->0{print $0}' a.ts", 'echo x > notes')]   # awk code is no path
     finally:
         local_cfg(module_kit, None)
-    assert got == ['True', 'False']
+    assert got == ['True', 'False', 'False', 'True']
 
 
 def test_guard_wt_new_of_the_kit_skips_the_pool_rule():

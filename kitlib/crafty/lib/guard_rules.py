@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-561 file rules · L564-1106 command rules"""
+Sections: L16-136 helpers · L139-562 file rules · L565-1111 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -191,17 +191,18 @@ class _FileRules:
                   + r''')[\\/](?P<f>[^\s'"\\/;|&)]*(?:body|desc|comment|summary|message|msg)[^\s'"\\/;|&)]*)(?=$|[\s'";|&)])''')
         hits = [m.group('f') for m in (re.search(tmp_rx, x) for x in [f' {e}' for e in edits_s if e] + ([self.cmd] if self.cmd else [])) if m]
         if hits:
-            self.raw = f'{self.tool} {hits[0]}'
-            self.deny(f'kit guard: {hits[0]} is in the shared temp root (other agents use the same names): {self.place_fix}')
+            self.hint(f'kit guard: {hits[0]} is in the shared temp root (other agents use the same names): {self.place_fix}')
         login, script_edit = _rule_fn('crafty.lib.guard_localenv', 'login_literal'), _rule_fn('crafty.lib.guard_basetools', 'script_edit')
         text = f"{_s(ti.get('content'))} {_s(ti.get('new_string'))} {new_s}"
         for e in edits_s:
             if not e:
                 continue
-            pw = (login(e, text) if login else None) or (script_edit(e, ti) if script_edit else None)
+            pw = login(e, text) if login else None
             if pw:
                 self.raw = f'{self.tool} {e}'
                 self.deny(pw)
+            if script_edit and (pw := script_edit(e, ti)):
+                self.hint(pw)
         # a shell write (heredoc, echo redirect, tee, Set-/Add-Content, Out-File) gets the same check (2026-11-24: a heredoc slipped past)
         if login:
             for m in re.finditer(r'''(?i)(?:>>?|\btee(?:\s+-a)?|\b(?:Set-Content|Add-Content|Out-File)\b(?:\s+-(?:Path|FilePath|LiteralPath))?)\s*["']?([^\s"'`;|&<>()]+)''', self.cmd):
@@ -294,7 +295,7 @@ class _FileRules:
                 seg_base = self.full_of(m.group('to').strip('\'"'), seg_base)
                 continue
             # only written paths; reads pass
-            wrote = [x.group('t') for x in re.finditer(r'(?<![\d&>])>{1,2}(?!&)\s*(?P<t>\S+)', seg)]
+            wrote = [x.group('t') for x in re.finditer(r'(?<![\d&>])>{1,2}(?!&)\s*(?P<t>(?:\$\{|[^\s{])+)(?!\S)', seg)]   # a { outside ${..}: awk code, no path
             redir = set(wrote)   # a redirect's or tee's target is a file, bare word or not (2026-12-05: `> summary` left a stray at the runtime root)
             if re.search(r'(^|[\s(`])(cp|mv|Copy-Item|Move-Item)\s', seg, re.I):
                 wrote.append(re.split(r'\s+', seg.rstrip())[-1])
@@ -824,6 +825,8 @@ class _CommandRules:
         parsed = _ps_parse(text) if tool != 'Bash' else None
         if parsed is None:
             calls = re.sub(r'''\b(\w+)\(\s*(['"])[^'"\r\n;&|]*\2''', r'\1(_', re.sub(r'\\\r?\n', ' ', strip_docs(text)))   # open('x.json') in nested code: an argument (2026-12-08)
+            inner = re.findall(r'\$\(((?![^()]*\bcase\b)[^()#]*)\)', calls)   # $(git rev-parse HEAD) parts no command (it may be empty: the next word can be one); what it runs is judged after it
+            calls = '\n'.join([re.sub(r'\$\((?![^()]*\bcase\b)[^()#]*\)', '', calls), *inner])
             then = _THEN.search(calls)
             for seg in split_command_segments(calls, tool):   # a \-continued line is one command
                 m = re.match(SEG_RX, seg, re.I)
@@ -1042,11 +1045,13 @@ class _CommandRules:
                         self.deny(self.live_why)
                     if not re.match(rm_rx, w, re.I):
                         self.off += self.off_layout(h, cur)
-            if re.search(r'(^|[\\/])sed(\.exe)?$', w, re.I) and [t for t in tk if re.match(r'^(-[a-zA-Z]*i\S*|--in-place\S*)$', t, re.I)]:
-                for h in pa:
-                    cf = self.crlf_kit_file(h, cur)
-                    if cf:
-                        self.deny(f'sed -i rewrites {cf} (a tracked CRLF kit file) to LF: use the Edit tool')
+            if self.win and 'sed -b ' not in (self.rw_cmd or '') and re.search(r'(^|[\\/])sed(\.exe)?$', w, re.I) and [t for t in tk if re.match(r'^(-[a-zA-Z]*i\S*|--in-place\S*)$', t, re.I)] \
+                    and not [t for t in tk if re.match(r'^(-[nEr]*b[a-zA-Z]*|--binary)$', t)] and (cf := next((f for h in pa if (f := self.crlf_kit_file(h, cur))), None)):
+                sed_rx, now = r'(?<![\w.-])sed(?=(?:\.exe)?\s+(?:-\S+\s+)*(?:-[a-zA-Z]*i|--in-place))', self.rw_cmd if self.rw_cmd is not None else self.cmd_in
+                if (n := len(re.findall(sed_rx, now))) and n == len(re.findall(sed_rx, text)) and '.exe' not in w.lower():   # none in quoted text
+                    self.set_rewrite(re.sub(sed_rx, 'sed -b', now), f'sed -b keeps the CRLF line ends of {cf}; a $ in the pattern then stands after the CR')
+                else:
+                    self.hint(f'kit guard: sed -i rewrites {cf} (a tracked CRLF kit file) to LF: sed -b -i keeps its line ends')
 
     # ---- heavy: builds, tests, e2e through the memory gate; background shells
     def check_heavy(self):
@@ -1075,7 +1080,7 @@ class _CommandRules:
         gm = re.search(r'''-Cmd\s+("[^"]*"|'[^']*'|\S+)''', raw, re.I) or re.search(r'''crafty\.py["']?\s+gate\s+("[^"]*"|'[^']*'|[^-\s]\S*)''', raw, re.I)
         if re.search(r'''crafty\.py["']?\s+gate\b''', cmd, re.I) and not re.search(r'\s-Log\s', cmd, re.I) and gm and '>' not in gm.group(1) and \
                 re.search(r'''(^|[\s"'\\/.])(mvnw?|mvnd|gradlew?|pytest|jest|vitest)(\.cmd|\.bat)?(\s|$)|\b(dotnet|ng)\s+(test|build)\b|\b(npm|yarn|pnpm)\s+(run\s+)?(test|build)\b''', gm.group(1), re.I):
-            self.deny('crafty.py gate + a build / test tool needs -Log <file>: it prints a digest + first failures, not the whole log.')
+            self.hint('kit guard: crafty.py gate + a build / test tool: -Log <file> prints a digest + first failures, not the whole log.')
         cdm = re.match(r'''\s*(?:cd|pushd|Set-Location)\s+(?:/d\s+)?["']?([^"'\s;&|]+)''', cmd, re.I)   # an agent's cwd resets to the kit: judge by the cd target or the file's path
         base, kit_rx = (cdm.group(1) if cdm else self.here).replace('\\', '/'), r'kitlib|\.kit-worktrees[\\/][^\\/\s]*-\.claude\b|[\\/]\.claude\b'
         kt = sorted({n.replace('_', '-') for p, n in re.findall(r'(\S*?)(?<!\w)test_(\w+)\.py\b', cmd) if re.search(kit_rx, f := p if re.match(r'["\']?([A-Za-z]:|/)', p) else f'{base}/{p}')

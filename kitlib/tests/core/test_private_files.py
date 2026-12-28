@@ -68,7 +68,7 @@ def test_views_show_keys_and_plain_values_only():
 
 
 @pytest.mark.parametrize('name, text, want', [
-    ('.env', 'A=1\n', 'values'), ('e.pem', 'x', 'values'), ('.env.example', 'DB_PASSWORD=x1y2z3\n', ''), ('SecretStore.java', 'token = "abc123def"', ''),
+    ('.env', 'A=1\n', 'values'), ('e.pem', 'x', 'values'), ('ca.pem', '# Root\n-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\n', ''), ('ca.pem', '-----BEGIN CERTIFICATE-----\nQUJD\n-----END CERTIFICATE-----\nkey: x\n', 'values'), ('.env.example', 'DB_PASSWORD=x1y2z3\n', ''), ('SecretStore.java', 'token = "abc123def"', ''),
     ('settings.local.json', '{"permissions": {"allow": ["Bash(ls *)"], "defaultMode": "bypassPermissions"}}', ''), ('kit.local.json', '{"usage": {"bigResultTokens": 8000}, "tokenEnv": "GIT_TOKEN", "store": "secret:a/b"}', ''),
     ('settings.local.json', '{"permissions": {"allow": ["Bash(export PGPASSWORD=hunter22 psql)"]}}', 'values'), ('kit.local.json', '{"a": {"password": "hunter"}}', 'values'),
     ('kit.local.json', '{"login": {"pin": "1234"}}', 'values'), ('application-local.yml', 'db:\n  password: ${DB_PASSWORD}\n', ''), ('application-local.yml', 'db:\n  password: hunter\n', 'values'),

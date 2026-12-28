@@ -1,12 +1,12 @@
 """guard_client.py: the PreToolUse hook (settings.json): hands the hook input to the warm guard server over a
 named pipe (~0.1 s, no interpreter start); no server, busy, a reload or any error -> this call runs the plain guard (crafty.py guard;
-same answer), and a server is started for the next call. Read (+ its path notes), Glob, Grep, WebFetch, SQL (mcp__*) and idle-wait rules are
-answered here (the first five in guard_context.py, loaded on use). Usage: python -X utf8 <kit>/kitlib/crafty/guard_client.py < hook input.
+same answer), and a server is started for the next call. Read (+ its path notes), Grep, Agent and Monitor calls are
+answered here (the first two in guard_context.py, loaded on use). Usage: python -X utf8 <kit>/kitlib/crafty/guard_client.py < hook input.
 Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other exit, non-JSON stdout) = 2, fail-closed (K67),
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-485 context · L488-639 idle
+Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-484 context · L487-587 waits
 """
 import json, os, re, sys, time, zlib
 import os.path as osp
@@ -343,9 +343,8 @@ def ask(tries):
     _exit(r['code'], (r['out'] + '\n') if r.get('out') else '')
 
 
-# ---- context: Read and SQL calls answered in guard_context.py; the deny, its counter and the Read answer here (owner 2026-11-22: big whole-file Reads and wide SQL results filled agents' context):
-# a Read of a text file over guard.readMaxLines lines, guard.readMaxKB or usage.context.bigResultTokens, the usage.context.rereadWatch-th whole Read of one file; a SELECT * over 10 rows or a
-# row SELECT without LIMIT <= guard.sqlMaxRows (aggregates, SHOW, DESCRIBE, EXPLAIN pass; a LIMIT x columns past bigResultTokens / 8 cells: a hint). Pins: kit.local.json guard.<key>.
+# ---- context: Read and Grep calls answered in guard_context.py; the deny, its counter and the Read answer here (owner 2026-11-22: big whole-file Reads
+# filled agents' context): a Read over guard.readMaxLines, guard.readMaxKB or usage.context.bigResultTokens runs capped. Pins: kit.local.json guard.<key>.
 def deny_json(why):
     """The PreToolUse deny answer (every guard: crafty guard, this client, bossy guard-sendmessage)."""
     return json.dumps({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'deny', 'permissionDecisionReason': why}},
@@ -400,7 +399,7 @@ def deny(why):
     """A deny here is logged and counted like crafty guard's (bossy audit, supervise WATCH, repeat STOP); test runs (no session_id) are not."""
     hi = HOOK if isinstance(HOOK, dict) else {}
     ti = hi.get('tool_input') or {}
-    cmd = next((ti[k] for k in ('file_path', 'query', 'sql', 'statement', 'command', 'pattern', 'url') if ti.get(k) is not None), None)
+    cmd = next((ti[k] for k in ('file_path', 'command', 'path') if ti.get(k) is not None), None)
     if cmd is None:
         cmd = f"timeout_ms {ti['timeout_ms']}" if ti.get('timeout_ms') is not None else ''
     cmd = re.sub(r'[\r\n\t]+', ' // ', str(cmd))
@@ -463,7 +462,7 @@ _CTX = None
 
 
 def context():
-    """guard_context.py (the Read, image, SQL, Glob, Grep and WebFetch rules) run once in a module bound to this client as its `gc`: run as
+    """guard_context.py (the Read, image and Grep rules) run once in a module bound to this client as its `gc`: run as
     __main__, an `import guard_client` there would load a second copy with its own HOOK, REWRITE and test patches."""
     global _CTX
     if _CTX is None:
@@ -485,7 +484,7 @@ def __getattr__(name):
     return getattr(context(), name)
 
 
-# ---- idle: an idle wait over the 5 min prompt-cache life re-writes the whole context on the next call (owner 2026-11-27)
+# ---- waits: a Monitor in a workflow step, a Monitor on a one-shot wait
 def in_workflow(sub, tp=None):
     """A workflow step agent: its turn end is its final result, so a Monitor notice never reaches it (2026-12-03); its meta file
     sits in subagents/workflows or one folder below (guard_basetools.in_workflow calls this)."""
@@ -516,70 +515,26 @@ def wf_wait_sec(fg_max):
     return max(10, (fg_max or 120) - 30)
 
 
-WAIT_HOW = ('a long wait is one background command whose exit wakes you: Bash run_in_background true, no timeout (a kit wait verb: bossy.py '
-            'land wait, deploy watch, crafty.py pipes -MaxMinutes 55, crafty.py tracker wait, decide wait, envy wait, phoney.py acquire, kit_tests.py; else the command itself), then end your '
-            'turn idle; a subagent runs a kit wait verb in the foreground instead. Monitor only for a stream you act on per line (grep --line-buffered){cap}. skills/crew/SKILL.md "Waits"')
-ONE_SHOT_RX = (r'(?i)\buntil\b|\bwhile\b[^;]*;[^;]*\bsleep\b|\b(?:land\s+(?:status|wait)|decide\s+(?:watch|wait)|deploy\s+watch|pipes\b|tracker\s+wait|'
-               r'wake\s+wait|envy\.py\s+wait|phoney\.py\S*\s+acquire|kit_tests\.py)')
+ONE_SHOT_RX = (r'(?i)\buntil\b|\bwhile\b[^;]*;[^;]*\bsleep\b|^\s*sleep\s+\d+\s*(?:;\s*echo\b[^;|&]*)?$|\b(?:land\s+(?:status|wait)|decide\s+(?:watch|wait)|'
+               r'deploy\s+watch|pipes\b|tracker\s+wait|wake\s+wait|envy\.py\s+wait|phoney\.py\S*\s+acquire|kit_tests\.py)')
 
 
-def agent_ttl_sec(agent_type):
-    """An agent file whose front matter sets cacheTtl: 1h (dec-set-prompt: TTL per agent) -> 3300 s of warm cap, else 0."""
-    if not re.fullmatch(r'[\w-]{1,40}', str(agent_type or '')):
-        return 0
-    try:
-        with open(osp.join(KIT, 'agents', f'{agent_type}.md'), encoding='utf-8') as fh:
-            head = fh.read(3000)
-    except OSError:
-        return 0
-    return 3300 if re.search(r'(?m)^\s*cacheTtl:\s*["\']?1h\b', head.split('\n---', 1)[0]) else 0
-
-
-def warm_rule(tn, ti, sub):
-    """Monitor on a one-shot wait (every session): denied. Subagents: the warm cap (the main session writes its cache with a 1 h life)."""
-    if tn == 'Monitor' and re.search(ONE_SHOT_RX, str(ti.get('command') or '')) and not in_workflow(sub):   # G3: one notification = a background command
-        deny(f'kit guard: a Monitor on a one-shot wait polls a turn per event; {WAIT_HOW.format(cap="")}')
-    if tn != 'Monitor' and 'sleep' not in str(ti.get('command') or '').lower():   # nothing below matches: no settings import (40 ms)
-        return
-    w = param('guard.warmSec') if sub else 0
-    if not w:
-        return
-    if tn == 'Monitor' or re.search(r'(?i)\bsleep\b', str(ti.get('command') or '')):   # only on a wait: one agent-file read
-        w = max(float(w), min(1800 if tn == 'Monitor' else 3300, agent_ttl_sec((HOOK or {}).get('agent_type'))))   # Monitor's own deadline: 30 min
-    w = _js(w)
-    fg = _js(wf_wait_sec(param('guard.fgTimeoutMaxSec')))
-    wf_how = (f"you run as a workflow step: ending your turn ends the step with your result as it stands, so a Monitor notice never reaches you. Wait in the "
-              f"foreground: a kit wait (decide wait, envy wait), or Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read"
-              f" the background command's output file; repeat "
-              f"until it exits, then finish the step")
-    how = [WAIT_HOW.format(cap=f', timeout_ms <= {_js(float(w) * 1000)} (guard.warmSec: the subagent cache life)')]
-
-    def wf():   # read only on a deny path
-        if in_workflow(sub):
-            how[0] = wf_how
-        return how[0] == wf_how
-    if tn == 'Monitor' and wf():
-        deny(f'kit guard: {wf_how}')
-    tmo = ti.get('timeout_ms')
-    if tn == 'Monitor' and float(300000 if tmo is None else tmo) > float(w) * 1000:
-        deny(f'kit guard: a Monitor over {w} s outlives your prompt cache (guard.warmSec); a Monitor is no wait: {how[0]}')
-    if tn == 'Monitor' and re.match(r'^\s*sleep\s+\d+\s*(;\s*echo\b[^;|&]*)?$', str(ti.get('command') or '')):   # site-fixes-63ym
-        deny(f'kit guard: a sleep-only Monitor is no wait (Monitor returns at once). {how[0]}')
-    if tn in ('Bash', 'PowerShell') and ti.get('run_in_background') is not True:
-        code = re.sub(r'(?ms)<<-?\s*([\'"]?)(\w+)\1[^\n]*\n[\s\S]*?^\s*\2\s*$', '', str(ti.get('command') or ''))
-        code = re.sub(r'"(?:\\.|[^"\\])*"|\'[^\']*\'', '""', code)   # heredocs and quoted text are data
-        s = 0
-        for m in re.finditer(r'(?i)(?:^|[\s;&|(])(?:sleep\s+(\d+(?:\.\d+)?)([smh]?)(?![\w.])|Start-Sleep\s+(?:-s\w*\s+)?(\d+)\b|Start-Sleep\s+-m\w*\s+(\d+))', code):
-            v = float(m.group(4)) / 1000 if m.group(4) else float(m.group(3)) if m.group(3) else float(m.group(1)) * {'m': 60, 'h': 3600}.get(m.group(2).lower(), 1)
-            s = max(s, v)
-        if s > float(w):
-            wf()
-            deny(f'kit guard: sleep {_js(s)} in the foreground is a poll: {how[0]}')
+def monitor_rule(ti, sub):
+    """A workflow step's Monitor: denied (its notice comes after the step ended). A Monitor on a one-shot wait: a note."""
+    if in_workflow(sub):
+        fg = _js(wf_wait_sec(param('guard.fgTimeoutMaxSec')))
+        deny(f"kit guard: you run as a workflow step: ending your turn ends the step with your result as it stands, so a Monitor notice never reaches you. Wait in the "
+             f"foreground: a kit wait (decide wait, envy wait), or Bash timeout {fg} bash -c 'until <done>; do sleep 2; done', then Read"
+             f" the background command's output file; repeat until it exits, then finish the step")
+    if re.search(ONE_SHOT_RX, str(ti.get('command') or '')):
+        return ('kit guard: for a one-shot wait a background command is cheaper (Bash run_in_background true: one wake when it exits); a Monitor takes a turn per event. '
+                'skills/crew/SKILL.md "Waits"')
+    return ''
 
 
 # ---- main
 def main():
-    """PreToolUse hook entry point routing Read, Glob, Grep, WebFetch, Monitor, SQL, and warm/plain guard checks."""
+    """PreToolUse hook entry point routing Read, Grep, Agent, Monitor, and warm/plain guard checks."""
     global INPUT, HOOK
     try:
         INPUT = sys.stdin.buffer.read().decode('utf-8')
@@ -599,19 +554,14 @@ def main():
         ti, seen = cx.private_rule(j)
         note = '\n'.join(x for x in (seen, cx.read_rule(ti, who), cx.path_notes((j.get('tool_input') or {}).get('file_path'), who, j.get('agent_type'))) if x)
         _exit(0, read_out(j, note))
-    if tn == 'Glob':
-        _exit(0, context().glob_rule(j.get('tool_input') or {}, str(j.get('cwd') or '')) or '')
     if tn == 'Grep':
         _exit(0, context().grep_rule(j))
     if tn in ('Agent', 'Task'):   # a kitty reads every private file: no other agent starts one
         if str((j.get('tool_input') or {}).get('subagent_type') or '').strip().lower() == 'kitty' and not context().private_reader(j):
             deny('kit guard: only the coordinator and a kitty start a kitty (rule private-file). Kit work or a value you need: bossy.py board msg -To coordinator -Kind question -Text "<what and why>", then go on')
         _exit(0)
-    if tn == 'WebFetch':
-        context().fetch_rule(j)
-        _exit(0)
-    warm_rule(tn, j.get('tool_input') or {}, j.get('agent_id'))
     if tn == 'Monitor':
+        note = monitor_rule(j.get('tool_input') or {}, j.get('agent_id'))
         kit_proc()   # its command runs in a shell too
         from crafty.lib.guard_basetools import KILL_HOW, base_mode, kill_why
         if base_mode('kill') == 'on' and (killed := kill_why(str((j.get('tool_input') or {}).get('command') or ''), cwd=str(j.get('cwd') or ''))):
@@ -621,9 +571,7 @@ def main():
             from crafty.lib.guard_localenv import private_command
             if why := private_command(str((j.get('tool_input') or {}).get('command') or ''), str(j.get('cwd') or '')):
                 deny(why)
-        _exit(0)
-    if tn.startswith('mcp__'):
-        _exit(0, read_out(j, context().sql_rule(j.get('tool_input') or {})))
+        _exit(0, read_out(j, note))
     if os.environ.get('KIT_GUARD_WARM') == '0':
         plain(False)
     ask(2)

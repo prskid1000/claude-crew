@@ -14,8 +14,8 @@ Main session: ROUTER.md. Crew agents: the preloaded `crew` skill.
 - Prefer scripts to agents, counts to lists, ranges to whole reads.
 
 ## Tools, files and secrets
-- **Base tools** (hard rule): Read, Write, Edit, Glob, Grep, WebFetch, the SQL MCP tool, Monitor, TaskStop, Agent; Bash only
-  runs programs. The guard names the right tool when it blocks (a bypass-mode cat or grep hint is void); a missing tool:
+- **Base tools** (preferred): Read, Write, Edit, Glob, Grep, WebFetch, the SQL MCP tool, Monitor, TaskStop, Agent; a shell
+  command for it runs too, long output cut. The guard blocks only harm and names what works; a missing tool:
   ToolSearch `select:<name>`.
 - **SQL:** staging and production only through the read-only SQL MCP server; never a `mysql` client with a user or password
   on the command line.

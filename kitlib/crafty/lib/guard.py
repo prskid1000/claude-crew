@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1093 guard state · L1096-1119 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1098 guard state · L1101-1124 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -824,10 +824,14 @@ class _Guard(_FileRules, _CommandRules):
             return 'is a new file outside the workspace and every repo'
         return None
 
+    def hint(self, text):
+        """A line the agent reads next to the call that runs (each once)."""
+        self.layout_note = '\n'.join(_uniq([*(self.layout_note or '').split('\n'), text])).strip()
+
     def write_place_why(self, p, base, bare=False):
-        """'' / None = a fine place; bare: a shell's bare word (no / or .): no drive-root check."""
-        if 'stray' in self.runtime_kinds(f' {p}', base):
-            return f'is a {self.rt_leaf} outside the kit (a relative path from the wrong folder)'
+        """The refusal of a write in a main checkout or outside the workspace, else None; an odd place inside the workspace: a hint (owner 2026-12-27).
+        bare: a shell's bare word (no / or .): no drive-root check."""
+        odd = f'is a {self.rt_leaf} outside the kit (a relative path from the wrong folder)' if 'stray' in self.runtime_kinds(f' {p}', base) else None
         if self.main_scratch(p, base):
             return 'is a new file at the top of a shared main checkout'
         # a crew agent edits in a leased worktree, never a main checkout (lesson 2026-12-05: edits made before the lease)
@@ -842,19 +846,20 @@ class _Guard(_FileRules, _CommandRules):
                     continue
                 top = _jp(wr, re.split(r'[\\/]', _rel(wr, wf))[0])
                 if _ieq(top, wf) and not osp.isdir(wf):
-                    return f'is a loose file in the worktree root {wr} (only worktrees live there)'
+                    odd = f'is a loose file in the worktree root {wr} (only worktrees live there)'
                 if not _ieq(top, wf) and not osp.exists(_jp(top, '.git')):
-                    return f'is in {top}, a folder of the worktree root that is no worktree'
+                    odd = f'is in {top}, a folder of the worktree root that is no worktree'
             # only layout folders live at the runtime and work roots (2026-12-04: ~60 agent logs there, no owner, never swept)
             par, rmap = _parent(wf), paths.MAP.get('runtime') or {}
             wk, segs = _s(rmap.get('work') or 'work/').strip('/'), [_s(v).strip('/').split('/') for v in rmap.values()]
             ok = {s[0].lower() for s in segs} if _ieq(par, self.rt_full) else \
                 {s[1].lower() for s in segs if len(s) > 1 and _ieq(s[0], wk)} if _ieq(par, _jp(self.rt_full, wk)) else None
             if not bare and ok is not None and not osp.isdir(wf) and osp.basename(wf).lower() not in ok:
-                return f'is no kit place at {par} (only kit folders live there)'
-        if not bare:
-            return self.stray_write(p, base)
-        return None
+                odd = f'is no kit place at {par} (only kit folders live there)'
+        why = None if bare else self.stray_write(p, base)
+        if odd and not why:
+            self.hint(f'kit guard: {p} {odd}: {self.place_fix}')
+        return why
 
     def off_layout(self, p, base):
         """Runtime / state writes need a _paths name (guard.layout)."""
@@ -884,7 +889,7 @@ class _Guard(_FileRules, _CommandRules):
             self.deny(lw)
         if self.in_.get('session_id'):
             write_log('guard', 'warn', {'session': _s(self.in_.get('session_id')), 'tool': self.tool, 'why': lw})
-        self.layout_note = lw
+        self.hint(lw)
 
     def path_notes(self):
         """The edited file's path notes (_kit.notes.inject_path; a Read: guard_client.path_notes); never blocks an edit."""
@@ -1043,7 +1048,7 @@ class _Guard(_FileRules, _CommandRules):
 
     def judge_flat(self, flat):
         """check_inner's rules over one reading's lines; what the pass before left is put back."""
-        was, sent = (self.raw, self.cmd, self.off), self.typed
+        was, sent = (self.raw, self.cmd, self.off, self.layout_note), self.typed
         self.judged = [*self.judged, self.raw]
         self.typed, self.raw, self.cmd, self.off = sent or self.raw, flat, strip_data(flat), []
         _git_left[:] = [60, time.monotonic() + 5]
@@ -1053,7 +1058,7 @@ class _Guard(_FileRules, _CommandRules):
             pass
         finally:
             _git_left.clear()
-            self.raw, self.cmd, self.off = was
+            self.raw, self.cmd, self.off, self.layout_note = was
             self.judged.append(flat)
             self.typed = sent
 

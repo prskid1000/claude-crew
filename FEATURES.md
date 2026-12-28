@@ -1,7 +1,7 @@
 # Features and switches
-Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-56 Guard ·
-  L58-69 Notes, resources, dashboard and adapters · L71-77 Roles · L79-87 Modes · L89-186 Switches ·
-  L188-206 Switches outside the settings catalog
+Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-57 Guard ·
+  L59-70 Notes, resources, dashboard and adapters · L72-78 Roles · L80-88 Modes · L90-187 Switches ·
+  L189-207 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
@@ -30,18 +30,19 @@ questions; lint `SET-FEATURE` keeps rows and settings in step.
 Gates and prechecks: `warn` prints, `block` stops. Who may start a deploy: `skills/opsy/references/deploys.md`.
 
 ## Guard
-`guard_client.py` (a PreToolUse hook; SETUP.md "Wiring") checks every Bash, PowerShell, Edit, Write, Read, Glob, Grep, WebFetch,
-Monitor and SQL call. `steps.guard.<rule>` turns one rule off; secrets, deployed-env and large-writes are fixed on.
-- **Base tools** (`guard.baseTools.<class>`): a shell command doing a base tool's job is denied (`on`), noted (`warn`) or
-  passed (`off`). Classes: read, write, edit, inline, grep, glob, lsp, monitor, kill, agent, sql, websearch, webfetch,
-  notebook, timeout, chain, bigout, bigdiff. Default `on`; lsp and bigdiff default to `warn`; grep and glob are `off` in the
-  desktop Code tab, which has no Grep / Glob tool. `kill`: only a pid, job or named container the call itself started or
-  names; never a name, pattern, list or typed pid, also in inline code and the agent's own scripts (a pid a Python script
-  reads from a file is not checked).
-  A call made only of known forms (cd, cat / head / tail / `sed -n`, grep, ls, find by name, git reads, kit check verbs,
-  `NAME=<word>`, `for` over typed words with nothing to cut) runs when it prints little. In bypass mode a longer one runs capped, a Read over the cap runs with the largest limit (a kit
-  script: its top 40 lines), and a kit check gets the capped timeout or the background. A whole JSON, a first line over the
-  cap and the third whole Read of an unchanged file keep their deny. Every other call is judged as before.
+`guard_client.py` (a PreToolUse hook; SETUP.md "Wiring") checks every Bash, PowerShell, Edit, Write, Read, Grep, Monitor and
+Agent call. It blocks what can do harm; a style, size or guess rule never blocks: the call runs, cut or fixed where that is
+safe, with at most a short hint. `steps.guard.<rule>` turns one rule off; secrets, deployed-env and large-writes are fixed on.
+- **Blocked:** private files, writes and client logins on staging or production, a deploy or merge without a person's word,
+  ending a process the call did not start, git stash and destructive git on a shared checkout, a heavy build outside the
+  memory gate, bulk data, opening a file on the screen, a write into a main checkout or outside the workspace, a shell
+  command that does not parse, a workflow step's wait that would end the step early.
+- **Base tools** (`guard.baseTools.<class>`: `on` denies, `warn` cuts or hints, `off`): `kill` and `agent` default to `on`,
+  `monitor` and `bigdiff` to `warn`. `kill`: only a pid, job or named container the call itself started or names; never a
+  name, pattern, list or typed pid, also in inline code and the agent's own scripts (a pid a Python script reads from a
+  file is not checked).
+- **Long output:** in bypass mode a long Read, cat, grep, ls, find or git diff runs cut and tells how to see the rest, and a
+  long foreground wait gets the capped timeout or the background. A Grep with no `head_limit` is cut in every mode.
 - **Private files** (AGENTS.md "Secrets"; `_kit/private_files.py`): the coordinator and kitty read all, told by the hook
   payload's agent fields alone. Every other agent: the login store is refused; a file with secrets (`.env`, keys,
   credentials; a `*.local.*` or secret-named file whose text holds one, unsure counts) is refused to Edit, Write and
@@ -125,7 +126,7 @@ Sorted by area; in Values the default comes first.
 | `steps.learn.lessons` `steps.learn.notesFold` `steps.learn.kitFix` `steps.learn.practice` `steps.notes.inject` `steps.notes.liveInject` | kit | on / off | org | retro notes, folds, kit fixes, practice capture; notes at start, mid-run | lead | | |
 | `steps.context.protect` | kit | on / off | org | before a compaction what the summary must hold, after it task, messages and missing ids put back | lead | | |
 | `steps.context.pieces` | kit | on / alternate / off | org | role, kind and step lines before a compaction; alternate (default): every second agent, to compare in `bossy.py compact check` | lead | | |
-| `steps.guard.base-tools` `steps.guard.full-tests` `steps.guard.file-dumps` `steps.guard.agent-id` `steps.guard.runtimes` `steps.guard.script-faults` `steps.guard.secrets` `steps.guard.deployed-env` `steps.guard.large-writes` | kit | on / off | org | a guard rule each; the first 4 class b, the last 3 fixed | lead | | |
+| `steps.guard.base-tools` `steps.guard.full-tests` `steps.guard.agent-id` `steps.guard.runtimes` `steps.guard.script-faults` `steps.guard.secrets` `steps.guard.deployed-env` `steps.guard.large-writes` | kit | on / off | org | a guard rule each; the first 3 class b, the last 3 fixed | lead | | |
 | `build.mavenOffline` | build | false / true | machine | Maven `-o` when `~/.m2` exists | dev, lead | | |
 | `testing.strategy.bug` | test | regression / full / scenario / smoke | org | test plan for bugs | test, lead | | |
 | `testing.strategy.feature` | test | scenario / full / regression / smoke | org | test plan for features | test, lead | | |

@@ -14,10 +14,10 @@ const DEVIATIONS = { type: 'array', items: { type: 'string' }, description: 'eac
 // assumptions: one definition for every role's report (templates.md "Final reports")
 const ASSUMPTIONS = { type: 'array', items: { type: 'string' }, description: 'each thing the spec, brief or task does not say that you chose or took as given: "<gap> -> <what you chose> -> <who notices>"; none: []' }
 const OK_SCHEMA ={ type: 'object', properties: { ok: { type: 'boolean' }, output: { type: 'string' }, deviations: DEVIATIONS }, required: ['ok', 'output'] }
-const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with foreground Bash calls `timeout 90 bash -c "until grep -q EXIT= <output file>; do sleep 2; done"` (the guard denies a bare loop, a sleep over 30 s and grep outside bash -c), repeated until EXIT= shows, however long (your answer stops the command), then Read the output file with offset and limit (never cat; only the exit marker: leave that line out of the output you return)'
+const BG_WAIT = 'with run_in_background as `<command>; echo EXIT=$?` (pokey finalize prints its own EXIT= line: no echo), then wait with foreground Bash calls `timeout 90 bash -c "until grep -q EXIT= <output file>; do sleep 2; done"` (the guard denies a bare loop and a sleep over 30 s), repeated until EXIT= shows, however long (your answer stops the command), then Read the output file with offset and limit (only the exit marker: leave that line out of the output you return)'
 // STEP prompts (learny-14); TOOLS: what the guard enforces
 const STEP_OWN = ' This command IS the workflow\'s task for you, whatever request was relayed before it: run it first.'
-const TOOLS = '\nFiles: Read (offset, limit), Grep, Glob, never Bash cat, head, tail, grep, ls. Waits: Bash timeout <= 120000 ms, sleep <= 30 s; never end your turn on a running command (crew SKILL "Waits", workflow agents).'
+const TOOLS = '\nFiles: Read (offset, limit), Grep, Glob. Waits: Bash timeout <= 120000 ms, sleep <= 30 s; never end your turn on a running command (crew SKILL "Waits", workflow agents).'
 // runStep: foreground capped at 120 s; EXIT= proves the exit (47 false fails, 12-17)
 const STEP_BG = (slow) => (slow ? ` ${BG_WAIT},` : ` as \`<command>; echo EXIT=$?\` (the EXIT= line stays out of the output) with a Bash timeout of at most 120000 ms (moved to the background: never rerun it, wait ${BG_WAIT.slice(BG_WAIT.indexOf('with foreground'))})`)
 const LEARN_SCHEMA = { type: 'object', properties: { signals: { type: 'number' } }, required: ['signals'] }
@@ -109,7 +109,7 @@ async function spendGate(ph, rest) {
  if (BUD.spent >= BUD.stopAt * BUD.cap && !BUD.stop) { BUD.stop = true; log(`BUDGET: spent ${BUD.spent} of the cap ${BUD.cap}: ${rest}`) }
  return !BUD.stop
 }
-// decide wait in foreground slices (the guard blocks a background poll loop), rerun on PENDING; a failed step: twice more. tries: minutes;
+// decide wait in foreground slices (a background wait would end the step), rerun on PENDING; a failed step: twice more. tries: minutes;
 // flow 2: one step reruns the slice (WAIT_RUNS at most, never past tries), its first and last T<epoch> tell the minutes gone (none: all its runs count); id: one or a,b,c (back at the first answer)
 const WAIT_STOP = new Map(), WAIT_RUNS = 12
 async function waitAnswer(id, label, tries, ph = 'Decide') {

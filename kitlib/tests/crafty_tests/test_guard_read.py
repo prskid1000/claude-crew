@@ -1,12 +1,10 @@
-"""kitlib/crafty/guard_client.py read_rule: whole re-reads of one file are noted one read before usage.context.rereadWatch and denied
-from it (the offset after the last seen line); Reads with a limit pass, open-ended ones count per offset (1 = whole); a whole Read of a file with a Sections: map gets a one-line hint;
-every secret-store file and a SQL client with a typed password or a remote host denied; guard paths and row counts; an unchanged image: one more look with limit: 1, then denied; a fetched file json-read in the same call; py-truncate and py-anchor (a read file cut at a literal it lacks); rule open-file skips quoted data; a held repo's raw merge; the client's repeat counter; a Markdown WebFetch: the file route once.
+"""kitlib/crafty/guard_client.py: a Read over the caps runs cut (bypass mode) and never denied, re-reads and mapped docs get a line, an image its smaller copy; private files by
+role, tool and command; a SQL client with a typed password or a remote host denied; guard paths and row counts; py-truncate is a hint; rule open-file skips quoted data;
+a held repo's raw merge; a Monitor in a workflow step.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
 import json
 import os
-import time
-import types
 
 import pytest
 
@@ -57,81 +55,44 @@ def test_guard_deploy_branch(module_kit, tmp_path):   # a push to a deploy branc
     assert p.returncode == 0 and json.loads(p.stdout)['hookSpecificOutput']['updatedInput']['head_limit'] == 60
 
 
-def test_warm_rule_waits_are_background_commands(monkeypatch, tmp_path):   # warm_rule: a one-shot Monitor denied in every session, a stream passes; no re-arm advice
+def test_a_monitor_is_denied_in_a_workflow_step_only(monkeypatch):
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
-    monkeypatch.setattr(guard_client, 'param', lambda k: 270 if k == 'guard.warmSec' else 120)
+    monkeypatch.setattr(guard_client, 'param', lambda k: 120)
     monkeypatch.setattr(guard_client, 'in_workflow', lambda sub, tp=None: False)
     for cmd in ('python bossy.py land status', "until grep -q EXIT= o.txt; do sleep 20; done", 'python crafty.py pipes -Mrs a!1', 'python D:/k/phoney.py acquire -Lane a', 'python bossy.py wake wait'):
-        with pytest.raises(Denied, match='one-shot wait.*run_in_background true') as e:
-            guard_client.warm_rule('Monitor', {'command': cmd, 'timeout_ms': 60000}, None)   # the coordinator too
-        assert 're-arm' not in str(e.value)
-    assert guard_client.warm_rule('Monitor', {'command': 'tail -f app.log | grep --line-buffered ERROR', 'timeout_ms': 60000}, 'a1') is None
-    with pytest.raises(Denied, match='a Monitor is no wait.*timeout_ms <= 270000') as e:
-        guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 1800000}, 'a1')
-    assert 're-arm' not in str(e.value)
-    monkeypatch.setattr(guard_client, 'HOOK', {'agent_type': 'opsy'})   # a 1 h cache agent (cacheTtl: 1h): a stream up to Monitor's 30 min
-    monkeypatch.setattr(guard_client, 'KIT', str(tmp_path))
-    (tmp_path / 'agents').mkdir()
-    (tmp_path / 'agents' / 'opsy.md').write_text('---\nname: opsy\nexperimental:\n  cacheTtl: 1h\n---\nbody', encoding='utf-8')
-    assert guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 1800000}, 'a1') is None
-    with pytest.raises(Denied, match='timeout_ms <= 1800000'):
-        guard_client.warm_rule('Monitor', {'command': 'tail -f app.log', 'timeout_ms': 3600000}, 'a1')
+        assert 'run_in_background true' in guard_client.monitor_rule({'command': cmd}, None), cmd
+    assert guard_client.monitor_rule({'command': 'tail -f app.log | grep --line-buffered ERROR', 'timeout_ms': 3600000}, 'a1') == ''
+    monkeypatch.setattr(guard_client, 'in_workflow', lambda sub, tp=None: True)
+    with pytest.raises(Denied, match='you run as a workflow step'):
+        guard_client.monitor_rule({'command': 'tail -f app.log'}, 'a1')
 
 
-def test_whole_reread_noted_then_denied_ranged_passes(tmp_path, monkeypatch):
+def test_whole_reread_is_noted_a_ranged_one_not(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
     monkeypatch.setattr(guard_client, 'param', lambda k: 3 if k == 'usage.context.rereadWatch' else 0)
-    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     f = tmp_path / 'run.log'
     f.write_text('a\nb\n', encoding='utf-8')
-    assert guard_client.read_rule({'file_path': str(f)}, 'w1') is None
+    read = lambda who, **ti: guard_client.read_rule({'file_path': str(f), **ti}, who) or ''
+    assert not read('w1') and not read('w1', offset=1)   # offset 1, no limit = whole
     f.write_text('a\nb\nc\nd\n', encoding='utf-8')
-    note = guard_client.read_rule({'file_path': str(f)}, 'w1')
-    assert 'whole Read 2' in note and 'offset 5' in note
-    f.write_text('a\nb\nc\nd\ne\n', encoding='utf-8')
-    with pytest.raises(Denied, match=r'whole Read 3 .*offset 5 \(the lines after your last read; 5 now\)'):
-        guard_client.read_rule({'file_path': str(f)}, 'w1')
-    assert guard_client.read_rule({'file_path': str(f), 'offset': 5}, 'w1') is None   # a range is never counted
-    assert guard_client.read_rule({'file_path': str(f)}, 'w2') is None   # another agent's count is its own
+    assert 'whole Read 3' in read('w1') and 'offset 5' in read('w1')
+    assert not read('w1', offset=5) and not read('w1', limit=1) and not read('w2')   # a range is never counted; another agent's count is its own
     monkeypatch.setattr(guard_client, 'param', lambda k: 1.2 if k == 'usage.context.rereadWatch' else 0)
-    assert 'whole Read 2' in guard_client.read_rule({'file_path': str(f)}, 'w2')   # a low learned value: still a note, never a deny before the 3rd
-    monkeypatch.setattr(guard_client, 'param', lambda k: 3 if k == 'usage.context.rereadWatch' else 0)
-    f = tmp_path / 'b1.output'   # open-ended reads count per offset
-    f.write_text('a\nb\nc\n', encoding='utf-8')
-    assert guard_client.read_rule({'file_path': str(f), 'offset': 1}, 'w1') is None
-    assert 'whole Read 2' in guard_client.read_rule({'file_path': str(f)}, 'w1')   # offset 1, no limit = whole
-    for _ in range(2):
-        guard_client.read_rule({'file_path': str(f), 'offset': 3}, 'w1')
-    with pytest.raises(Denied, match=r'Read from line 3 3 .*offset 4 '):
-        guard_client.read_rule({'file_path': str(f), 'offset': 3}, 'w1')
-    assert guard_client.read_rule({'file_path': str(f), 'offset': 3, 'limit': 1}, 'w1') is None   # a limit: never counted
+    assert not read('w2') and 'whole Read 3' in read('w2')   # a low learned value: never before the 3rd
 
 
-def test_unchanged_image_one_more_look_with_limit(tmp_path, monkeypatch):
-    """An unchanged image allows one more Read with limit: 1, then denies; a new capture resets the count."""
+def test_an_image_runs_as_its_smaller_copy(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
-    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
-    shot = tmp_path / 's.png'
+    shot = tmp_path / 's2.png'
     shot.write_bytes(b'png')
-    assert guard_client.read_rule({'file_path': str(shot)}, 'w1') is None
-    with pytest.raises(Denied, match='limit: 1, once'):
-        guard_client.read_rule({'file_path': str(shot)}, 'w1')
-    assert guard_client.read_rule({'file_path': str(shot), 'limit': 1}, 'w1') is None   # the denied read is not counted
-    with pytest.raises(Denied, match='2x'):
-        guard_client.read_rule({'file_path': str(shot), 'limit': 1}, 'w1')
-    shot.write_bytes(b'png2')
-    guard_client.os.utime(shot, (1, 1))   # a new capture under the same name: a new image
-    assert guard_client.read_rule({'file_path': str(shot)}, 'w1') is None
-    shot2 = tmp_path / 's2.png'
-    shot2.write_bytes(b'png')
-    view = tmp_path / 'cache' / 'shot-view' / (guard_client.hashlib.sha1(guard_client.osp.abspath(shot2).lower().encode('utf-8')).hexdigest()[:10] + '-s2.jpg')
+    assert guard_client.read_rule({'file_path': str(shot)}, 'w1') is guard_client.read_rule({'file_path': str(shot)}, 'w1') is None   # no copy: as asked, again too
+    view = tmp_path / 'cache' / 'shot-view' / (guard_client.hashlib.sha1(guard_client.osp.abspath(shot).lower().encode('utf-8')).hexdigest()[:10] + '-s2.jpg')
     view.parent.mkdir(parents=True)
-    view.write_bytes(b'jpg')   # its smaller copy exists: the Read runs on it, no deny
-    assert str(view) in guard_client.read_rule({'file_path': str(shot2)}, 'w1')
+    view.write_bytes(b'jpg')
+    assert guard_client.read_rule({'file_path': str(shot), 'limit': 1}, 'w1') is None and not guard_client.REWRITE   # the full image
+    assert str(view) in guard_client.read_rule({'file_path': str(shot)}, 'w1')
     assert guard_client.REWRITE == {'file_path': str(view)}
-    with pytest.raises(Denied, match='already read this screen'):   # the same unchanged screen again: counted, then denied
-        guard_client.read_rule({'file_path': str(shot2)}, 'w1')
-    out = guard_client.json.loads(guard_client.read_out({'tool_input': {'file_path': str(shot2), 'x': 1}}, 'note'))['hookSpecificOutput']   # what the hook prints
+    out = guard_client.json.loads(guard_client.read_out({'tool_input': {'file_path': str(shot), 'x': 1}}, 'note'))['hookSpecificOutput']   # what the hook prints
     assert out['permissionDecision'] == 'allow' and out['updatedInput'] == {'file_path': str(view), 'x': 1}
     guard_client.REWRITE.clear()
     assert 'updatedInput' not in guard_client.json.loads(guard_client.read_out({'tool_input': {'file_path': 'a.txt'}}, 'note'))['hookSpecificOutput']
@@ -423,7 +384,8 @@ def test_no_command_prints_a_private_file(tmp_path, monkeypatch):   # revy-2391:
 
 
 def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
-    monkeypatch.setattr(guard_client, 'param', lambda k: 0)
+    monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
+    monkeypatch.setattr(guard_client, 'param', lambda k: 5 if k == 'usage.context.rereadWatch' else 0)
     doc = tmp_path / 'ref.md'
     doc.write_text('# T\nSections: L3 A · L40 B\n' + 'x\n' * 50, encoding='utf-8')
     assert 'Sections: map' in guard_client.read_rule({'file_path': str(doc)}, 'w1')
@@ -433,39 +395,31 @@ def test_whole_read_of_a_mapped_doc_hints_ranges(tmp_path, monkeypatch):
     assert guard_client.read_rule({'file_path': str(doc)}, 'w1') is None   # no map: no hint
 
 
-def test_whole_log_read_asks_for_the_failure_lines(tmp_path, monkeypatch):
+def test_whole_log_read_shows_its_end(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'param', lambda k: {'usage.context.bigResultTokens': 8000, 'usage.context.logTokens': 3000}.get(k, 0))
-    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
+    monkeypatch.setattr(guard_client, 'HOOK', {'permission_mode': 'bypassPermissions'})
     logs, other = 'build.log kit-tests-full.txt test_output.txt build_log.txt'.split(), 'notes latest requirements-test test-requirements test-plan build-notes'.split()
     for name in logs + [n + '.txt' for n in other]:
         (tmp_path / name).write_text('ok line of a test run\n' * 700, encoding='utf-8')   # ~5k tokens: under the big-result cap
     for name in logs:
-        with pytest.raises(Denied, match=r'Grep it for fail.*offset 581 limit 120'):   # the failure lines and the end, never a cut head
-            guard_client.read_rule({'file_path': str(tmp_path / name)}, '')
+        assert 'Grep it for fail' in guard_client.read_rule({'file_path': str(tmp_path / name)}, '')   # the end, never a cut head
+        assert guard_client.REWRITE.pop('offset') == 581 and guard_client.REWRITE.pop('limit') == 120
     for name in other:   # no log: the word inside another name
         assert guard_client.read_rule({'file_path': str(tmp_path / (name + '.txt'))}, '') is None
     (tmp_path / 'big.log').write_text('ok line of a test run\n' * 4000, encoding='utf-8')   # over one scan block: the true end
-    with pytest.raises(Denied, match=r'offset 3881 limit 120'):
-        guard_client.read_rule({'file_path': str(tmp_path / 'big.log'), 'offset': 1}, '')
-    assert guard_client.read_rule({'file_path': str(tmp_path / 'build.log'), 'offset': 1, 'limit': 700}, '') is None   # a range is the way to the rest
+    assert 'from line 3881' in guard_client.read_rule({'file_path': str(tmp_path / 'big.log'), 'offset': 1}, '') and guard_client.REWRITE.pop('offset') == 3881 and guard_client.REWRITE.pop('limit') == 120
+    assert guard_client.read_rule({'file_path': str(tmp_path / 'build.log'), 'offset': 1, 'limit': 700}, '') is None and not guard_client.REWRITE   # a range is the way to the rest
 
 
 def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'param', lambda k: 8000 if k == 'usage.context.bigResultTokens' else 0)
-    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     row = '{"a": "' + 'x' * 40 + '"},\n'
     for name in ('a.json', 'a.txt'):
         (tmp_path / name).write_text(row * 450, encoding='utf-8')   # ~22 KB: 8.0k tokens as JSON, 6.4k as text
-    with pytest.raises(Denied, match='kitbag.py shape'):   # a JSON names its cheap route: the tree, then a key or range
-        guard_client.read_rule({'file_path': str(tmp_path / 'a.json')}, '')
-    assert guard_client.read_rule({'file_path': str(tmp_path / 'a.txt')}, '') is None
+    assert guard_client.read_rule({'file_path': str(tmp_path / 'a.json')}, '') is None   # a prompting mode: as asked
     (tmp_path / 'b.txt').write_text('a\n' * 5 + 'y' * 40000 + '\n' + 'a\n' * 30, encoding='utf-8')   # a range holding one 40 KB line: sized whole
-    with pytest.raises(Denied, match=r'lines 1-36 .*limit 5 or less; line 6 alone is over the cap'):   # the exact fit, the long line named
-        guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'limit': 36}, '')
-    with pytest.raises(Denied, match=r'\): line 6 alone is over the cap'):
-        guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'offset': 6, 'limit': 1}, '')
-    assert guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'offset': 7, 'limit': 30}, '') is None
-    monkeypatch.setattr(guard_client, 'HOOK', {'permission_mode': 'bypassPermissions'})   # bypass mode: the largest allowed range runs, the note names the next one
+    monkeypatch.setattr(guard_client, 'HOOK', {'permission_mode': 'bypassPermissions'})   # the largest allowed range runs, the note names the next one
+    assert guard_client.read_rule({'file_path': str(tmp_path / 'a.txt')}, '') is None and guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'offset': 7, 'limit': 30}, '') is None
     (tmp_path / 'c.txt').write_text(row * 900, encoding='utf-8')
     for ti, frm in (({'limit': 800}, 1), ({'offset': 11, 'limit': 800}, 11), ({}, 1)):
         note = guard_client.read_rule({'file_path': str(tmp_path / 'c.txt'), **ti}, '')
@@ -481,106 +435,9 @@ def test_json_read_is_sized_at_three_bytes_a_token(tmp_path, monkeypatch):
     (tmp_path / 'g.py').write_text(code + '# ' + 'z' * 500_000 + '\n', encoding='utf-8')   # too big to parse: the capped Read as before
     assert 'go on with Read' in guard_client.read_rule({'file_path': str(tmp_path / 'g.py')}, '') and guard_client.REWRITE.pop('limit') > 100
     assert 'go on with Read' in guard_client.read_rule({'file_path': str(tmp_path / 'd.py'), 'limit': 700}, '') and guard_client.REWRITE.pop('limit') > 400   # a range asked for is shown
-    for ti in ({'file_path': str(tmp_path / 'a.json')}, {'file_path': str(tmp_path / 'b.txt'), 'offset': 6, 'limit': 1}):   # a JSON's tree, one line over the cap: denied
-        with pytest.raises(Denied):
-            guard_client.read_rule(ti, '')
-    assert not guard_client.REWRITE
-
-
-def test_sql_rows_times_columns_over_the_big_result_line_is_hinted(monkeypatch):
-    monkeypatch.setattr(guard_client, 'param', lambda k: {'usage.context.bigResultTokens': 8000, 'guard.sqlMaxRows': 200}.get(k, 0))
-    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
-    assert 'fewer columns' in guard_client.sql_rule({'query': 'SELECT a, b, c, d, e, f, g FROM t LIMIT 200'})   # 1400 cells x 8 tokens
-    assert guard_client.sql_rule({'query': 'SELECT a, b FROM t LIMIT 200'}) is None and not guard_client.REWRITE
-    monkeypatch.setattr(guard_client, 'HOOK', {'permission_mode': 'bypassPermissions'})   # bypass mode: the rows that fit run, the note says when rows were cut
-    for q, out, frm in (("SELECT a, LEFT(CONCAT(b, 'x'), 300) b FROM t WHERE c = 'limit 9' ORDER BY a LIMIT 120", 'LIMIT 87', 87), ('SELECT a, LEFT(b, 300) FROM t LIMIT 40, 120;', 'LIMIT 40, 87;', 127),
-                        ('SELECT a, LEFT(b, 300) FROM t LIMIT 120 OFFSET 10', 'LIMIT 87 OFFSET 10', 97)):
-        note = guard_client.sql_rule({'sql': q})
-        assert guard_client.REWRITE.pop('sql') == q[:q.rindex('LIMIT')] + out and '87 rows back = CUT' in note and f'OFFSET {frm},' in note, note
-    for q in ('SELECT a, LEFT(b, 300) FROM t LIMIT 120 -- was LIMIT 500', 'SELECT LEFT(b, 40000) FROM t LIMIT 1'):   # a LIMIT in a comment, no smaller one: the hint
-        assert 'smaller LIMIT' in guard_client.sql_rule({'sql': q}) and not guard_client.REWRITE
-    with pytest.raises(Denied, match='without LIMIT'):
-        guard_client.sql_rule({'query': 'SELECT a, b FROM t'})
-    assert guard_client.sql_rule({'query': 'SELECT count(*) n, sum(EXISTS(SELECT 1 FROM d WHERE d.p = p.id)) k FROM p'}) is None   # aggregates only: one row
-    assert guard_client.sql_rule({'query': 'SELECT COALESCE(SUM(x),0) t, ROUND(AVG(y),2) FROM p'}) is None   # a wrapped aggregate
-    with pytest.raises(Denied, match='without LIMIT'):
-        guard_client.sql_rule({'query': 'SELECT (SELECT max(x) FROM d) v FROM p'})
-    with pytest.raises(Denied, match="SHOW DATABASES LIKE"):
-        guard_client.sql_rule({'sql': 'SHOW DATABASES'})
-    assert guard_client.sql_rule({'sql': "SHOW DATABASES LIKE '%fast%'"}) is None
-
-
-def test_runtime_glob_size(tmp_path, monkeypatch):   # usage -Context: a Glob over the runtime work tree was 6-11k tokens a call
-    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
-    rt = str(tmp_path / 'rt')
-    monkeypatch.setenv('CLAUDE_RUNTIME', rt)
-    assert guard_client.cache_dir() == os.path.join(rt, 'cache')   # the guard's cache follows CLAUDE_RUNTIME (guard_server.py's rule)
-    for ti in ({'pattern': '**/*bugs*.json', 'path': f'{rt}/work'}, {'pattern': '*', 'path': f'{rt}/work'}, {'pattern': '**/T2/**/*', 'path': rt},
-               {'pattern': '**/*', 'path': str(tmp_path / 'src')}, {'pattern': '**/*', 'path': f'{rt}/work/agents'}, {'pattern': 'rt/work/**/*.json'}):
-        assert guard_client.glob_rule(ti, str(tmp_path)) is None   # a small folder lists whole, name-less too
-    for n in range(guard_client.glob_max_hits()):   # a named Glob still matching 60+ runtime files: in, at, or recursive from above the tree
-        (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}').mkdir(parents=True, exist_ok=True)
-        (tmp_path / 'rt' / 'work' / 'agents' / f'a{n % 3}' / f'mr-{n}.json').write_text('{}')
-    (tmp_path / 'rt' / 'cache' / 'glob-index.json').unlink()   # the name index (10 min) was built empty above
-    (tmp_path / 'rt' / 'work' / 'agents' / 'a1' / 'x' / 'y').mkdir(parents=True)   # 4 deep: walked live
-    for n in range(guard_client.glob_max_hits()):
-        (tmp_path / 'rt' / 'work' / 'agents' / 'a1' / 'x' / 'y' / f'r{n}.txt').write_text('')
-    for ti in ([{'pattern': '**/mr*.json', 'path': f'{rt}/work/agents'}, {'pattern': '**/mr-*.{json,md}'}, {'pattern': '*/*.json', 'path': f'{rt}/work/agents'},
-               {'pattern': '**/{mr,xx}-*.{json,md}', 'path': f'{rt}/work/agents'}, {'pattern': '**/r*.txt', 'path': f'{rt}/work/agents/a1/x'}]
-              + ([{'pattern': '**/mr*.json', 'path': f'{rt}/Work/Agents'}] if os.name == 'nt' else [])):
-        with pytest.raises(Denied, match=r'matches 60\+ runtime files \(most under '):
-            guard_client.glob_rule(ti, str(tmp_path))
-    for ti in ({'pattern': '**/*', 'path': f'{rt}/work/agents'}, {'pattern': f'{rt}/**/*.{{md,json}}'}):
-        with pytest.raises(Denied, match='that count is the overview'):
-            guard_client.glob_rule(ti, str(tmp_path))
-    assert guard_client.glob_rule({'pattern': '**/mr-1.json', 'path': rt}, str(tmp_path)) is None
-    assert guard_client.glob_rule({'pattern': 'src*/**/mr*.json'}, str(tmp_path)) is None   # from above, a lead that never enters the tree
-    with pytest.raises(Denied, match=r'matches 60\+ runtime files'):
-        guard_client.glob_rule({'pattern': 'r*/w**/agents/**/mr*.json'}, str(tmp_path))   # ** inside a name is *: the lead still enters the tree
-    assert guard_client.glob_rule({'pattern': '*.json', 'path': f'{rt}/work/agents/a1'}, str(tmp_path)) is None   # 20 files
-    idx_file, old = tmp_path / 'rt' / 'cache' / 'glob-index.json', time.time() - 5   # files made after the index: on or below the Glob's path
-    for new, name, ti in (('work/new-run', 'q', {'pattern': '*.json', 'path': f'{rt}/work/new-run'}), ('work/agents/a2', 'z', {'pattern': '**/z*.json', 'path': rt})):
-        os.utime(idx_file, (old, old))
-        (tmp_path / 'rt' / new).mkdir(exist_ok=True)
-        for n in range(guard_client.glob_max_hits()):
-            (tmp_path / 'rt' / new / f'{name}{n}.json').write_text('{}')
-        with pytest.raises(Denied, match=r'matches 60\+'):
-            guard_client.glob_rule(ti, str(tmp_path))
-    monkeypatch.setattr(guard_client, '_runtime_hits', lambda *a: None)   # a walk out of time with a 60+ bound: refused; a small bound: no walk
-    with pytest.raises(Denied, match=r'up to 60\+'):
-        guard_client.glob_rule({'pattern': '*/mr-*.json', 'path': f'{rt}/work/agents'}, str(tmp_path))
-    assert guard_client.glob_rule({'pattern': '**/q1.json', 'path': f'{rt}/work'}, str(tmp_path)) is None
-    for r in ('ra', 'rb'):   # a workspace root above several repos (usage -Context 12-21: 7-9k tokens): Glob in one repo
-        (tmp_path / 'ws' / r / '.git').mkdir(parents=True)
-    monkeypatch.setattr(guard_client, '_in_repo', lambda f: os.path.exists(os.path.join(f, '.git')))   # the test's own temp may sit in a repo
-    with pytest.raises(Denied, match=r'walks 2 repos.*path .*ws/ra'):
-        guard_client.glob_rule({'pattern': '**/*.ts', 'path': str(tmp_path / 'ws')}, str(tmp_path))
-    assert guard_client.glob_rule({'pattern': '**/*.ts', 'path': str(tmp_path / 'ws' / 'ra')}, '') is None   # in a repo
-    assert guard_client.glob_rule({'pattern': '*/README.md', 'path': str(tmp_path / 'ws')}, '') is None   # one level: no walk
-    assert guard_client.glob_rule({'pattern': '**/README.md', 'path': str(tmp_path / 'ws')}, '') is None   # an exact name: one path a repo
-
-
-def test_name_index_appends_changes_and_heals(tmp_path, monkeypatch):
-    gx = guard_client._runtime_index.__globals__
-    rt, f = tmp_path / 'rt', tmp_path / 'rt' / 'cache' / 'glob-index.json'
-    monkeypatch.setenv('CLAUDE_RUNTIME', str(rt))
-    (rt / 'work' / 'a').mkdir(parents=True)
-    for n in range(60):
-        (rt / 'work' / 'a' / f'file-{n}.json').write_text('')
-    guard_client._runtime_index(str(rt))
-    first = f.read_bytes()
-    (rt / 'work' / 'a' / 'file-1.json').unlink()
-    (rt / 'work' / 'b').mkdir()
-    (rt / 'work' / 'b' / 'n.txt').write_text('')
-    os.utime(f, (1, 1))
-    idx = guard_client._runtime_index(str(rt))
-    raw = f.read_bytes()
-    assert raw.startswith(first) and 0 < len(raw) - len(first) < 200 and time.time() - f.stat().st_mtime < 60
-    got = gx['_read_index'](str(f))[0]
-    assert got == idx and got['work/b'] == {'n.txt': 1} and 'file-1.json' not in got['work/a'] and len(got['work/a']) == 59
-    with open(f, 'ab') as h:
-        h.write(b'{"work/a": {"x')   # a cut append: rebuilt whole
-    assert gx['_read_index'](str(f))[0] is None and guard_client._runtime_index(str(rt)) == idx and f.read_bytes().count(b'\n') == 1
+    for ti, says in (({'file_path': str(tmp_path / 'a.json')}, 'kitbag.py shape'), ({'file_path': str(tmp_path / 'b.txt'), 'limit': 36}, 'go on with Read offset 6 ')):   # a JSON's tree; a range before one 40 KB line
+        assert says in guard_client.read_rule(ti, '') and guard_client.REWRITE.pop('limit')
+    assert 'line 6 alone is over the cap' in guard_client.read_rule({'file_path': str(tmp_path / 'b.txt'), 'offset': 6, 'limit': 1}, '') and not guard_client.REWRITE
 
 
 def test_grep_content_cap(monkeypatch):   # ctxcut 12-22: content lines past 60 were 18M token-calls in 2 days
@@ -593,65 +450,25 @@ def test_grep_content_cap(monkeypatch):   # ctxcut 12-22: content lines past 60 
     monkeypatch.setattr(guard_client, 'param', lambda k: 0)
     assert g({'pattern': 'x', 'output_mode': 'content'}) == ''   # guard.grepMaxLines 0: off
     other = importlib.import_module('crafty.guard_client')   # crafty.lib.guard's copy keeps its own state: a patch here never reaches it
-    assert other is not guard_client and guard_client.glob_max_hits() == 0 and other.glob_max_hits() == 60 and other.SECRET_WAYS == guard_client.SECRET_WAYS
+    assert other is not guard_client and other.SECRET_WAYS == guard_client.SECRET_WAYS
 
 
-def test_markdown_webfetch_file_route_once(tmp_path, monkeypatch):   # usage -Context 12-22: .md docs pages came back whole, 6-12k tokens, prompt ignored
-    monkeypatch.setattr(guard_client, 'cache_dir', lambda: str(tmp_path / 'cache'))
-    monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
-    f = lambda url, at='', s='s1': guard_client.fetch_rule({'session_id': s, 'agent_type': at, 'tool_input': {'url': url, 'prompt': 'the hooks section'}})
-    d = 'https://code.claude.com/docs'
-    with pytest.raises(Denied, match=r'curl -s https://code\.claude\.com/docs/en/hooks\.md -o <dir>/hooks\.md'):
-        f(f'{d}/en/hooks.md')
-    assert f(f'{d}/en/hooks.md') is None   # the same ask again passes
-    with pytest.raises(Denied):
-        f(f'{d}/llms.txt', 'rechy')   # a kit agent with Bash
-    assert not any(f(u, at) for u, at in ((f'{d}/en/hooks', ''), (f'{d}/x.md', 'claude-code-guide'), (f'{d}/x.md', 'no/such'),
-                                           ('https://github.com/o/r/blob/main/README.md', '')))   # HTML, no Bash, a bad type, a host that runs the prompt
-    monkeypatch.setattr(guard_client, 'cache_dir', lambda: '')
-    assert f(f'{d}/en/other.md') is None   # no read log: never a deny that cannot turn into a pass
-
-
-def test_truncating_write_one_liner_denied(tmp_path):
-    """py-truncate: open(p,'wb').write(x) in -c / heredoc; py-anchor: s.index('<absent>'); a parse cut at t.find('<absent>')."""
+def test_script_guesses_are_hints(tmp_path):
+    """py-truncate (a file opened for writing and written in one expression, in -c / heredoc), a folder or script that is not there: the call runs, one line says it."""
     from crafty.lib import guard_scripts as gs
     bad = ["open(p,'wb').write(t.replace(a, b))", "open(os.path.join(d, 'v.py'), 'wb').write(x)", "open(p, mode='w+b').write(x)"]
     ok = ["t = open(p).read()", "with open(p, 'wb') as fh: fh.write(new)", "open(p, 'ab').write(x)", "open(p, 'rb').read()"]
     assert all('py-truncate' in (gs.py_truncating_write(c) or '') for c in bad) and not any(gs.py_truncating_write(c) for c in ok)
-    sf = lambda raw: gs.check_script_faults({'raw': raw, 'hook': {'tool_name': 'Bash'}}) or ''
+
+    def sf(raw):
+        got = gs.check_script_faults({'raw': raw, 'rw': raw, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
+        assert not isinstance(got, str), raw   # never a deny
+        return (got or {}).get('note') or (got or {}).get('why') or ''
     assert 'py-truncate' in sf(f'python -X utf8 -c "{bad[0]}"') and 'py-truncate' in sf(f"python -X utf8 - <<'EOF'\n{bad[0]}\nEOF")
     assert 'py-truncate' not in sf(f'python -X utf8 kitlib/crafty/crafty.py wt commit -Message "guard: denies {bad[0]}"')   # a message quoting it is data
-    (tmp_path / 'a.py').write_bytes(b'import os\r\n')
-    assert 'CRLF' in sf(f"""cd {tmp_path.as_posix()} && python -c "p='a.py'; s=open(p,newline='').read(); s.index('os\\n')\"""")
-    s, d = "s=open('a.py'%s).read()\n", str(tmp_path)
-    assert 'py-anchor' in gs.py_anchor_miss(s % ",'rb'" + "s.rindex(b'z')", d)
-    assert not any(gs.py_anchor_miss(s % a + b, d) for a, b in (('', "s.index('os\\n')"), ('', "open('./a.py','a'); t=open('a.py').read(); t.index('z')"), ('', "'z' in s and s.index('z')"), ('', "if 1: s.index('z')"),
-                                                                (",newline='\\n'", "s.index('os\\r\\n')"), ('', '1+' * 3000 + "'z'.index('z')")))
-    (tmp_path / 'i.json').write_text('{\n  "agents": [1]\n}')   # faults 2026-12-21: indented JSON, find gives -1, the parse reads its last character
-    cut = "import json, sys\nt=open(sys.argv[1]).read()\n"
-    assert 'gives -1' in gs.py_anchor_miss(cut + "i=t.find('{\"agents\"')\nd=json.JSONDecoder().raw_decode(t[i:])[0]", d, ['i.json'])
-    assert 'gives -1' in gs.py_anchor_miss(cut + "print(json.loads(t[t.find('{\"x\"'):]))", d, ['i.json'])
-    assert not any(gs.py_anchor_miss(cut + c, d, ['i.json']) for c in ("print(json.loads(t[t.find('{'):]))", "i=t.find('{\"x\"')\nif i < 0: i = 0\nd=json.loads(t[i:])",
-                                                                    "i=t.find('{\"x\"')\nassert i >= 0\nd=json.loads(t[i:])", "i=t.find('{\"x\"')\nif len(sys.argv) > 2: print(json.loads(t[i:]))"))
-
-
-def test_installed_package_version_read(tmp_path, monkeypatch):   # faults 12-04..12-21: playwright.__version__ x6 (py-attr)
-    from crafty.lib import guard_scripts as gs
-    for name, init in (('vno_x3', ''), ('vhas_x3', '__version__ = "1"\n')):
-        (tmp_path / 's' / name).mkdir(parents=True)
-        (tmp_path / 's' / name / '__init__.py').write_text(init)
-    monkeypatch.syspath_prepend(str(tmp_path / 's'))
-    ver = lambda c, raw='': (gs.py_file_read(c, str(tmp_path), raw) or {}).get('deny') or ''
-    assert "m.version('vno_x3')" in ver('import vno_x3; vno_x3.__version__') and 'no __version__' in ver('from vno_x3 import __version__')
-    assert ver('import vhas_x3; vhas_x3.__version__') == ver('import vno_x3; vno_x3.__version__', 'venv/bin/activate; python') == ''
-    (tmp_path / 'vnd' / 'vno_x3').mkdir(parents=True)   # its own sys.path holds a copy that defines one; a try; PYTHONPATH
-    (tmp_path / 'vnd' / 'vno_x3' / '__init__.py').write_text('__version__ = "2"\n')
-    assert ver(f"import sys; sys.path.insert(0, {str(tmp_path / 'vnd')!r}); import vno_x3; vno_x3.__version__") == ''
-    assert ver('import vno_x3\ntry:\n    vno_x3.__version__\nexcept AttributeError:\n    pass') == ver('import vno_x3; vno_x3.__version__', 'PYTHONPATH=src python -c') == ''
-    (tmp_path / 'own_x3.py').write_text('a = 1\n')
-    ask = 'import own_x3\nown_x3.nope(1)'   # an edit step first may write the name; hasattr asks for it
-    assert ver(ask, f'python w/ed.py && python -c "{ask}"') == ver("import own_x3\nprint(own_x3.nope(1) if hasattr(own_x3, 'nope') else 0)") == '' != ver(ask, f'python kitlib/x.py; python -c "{ask}"')
-
+    gone = tmp_path.as_posix()
+    assert f'{gone}/none' in sf(f'cd {gone}/none && ls') and f'{gone}/none.py' in sf(f'python {gone}/none.py')
+    assert not sf(f'cd {gone} && ls') and not sf(f'mkdir -p {gone}/none && cd {gone}/none')
 
 def test_open_file_skips_quoted_data_in_a_python_call():
     """rule open-file treats quoted -Patch JSON and open('x.json') inside $(...) as data; a real file argument is still caught."""
@@ -667,6 +484,8 @@ def test_open_file_skips_quoted_data_in_a_python_call():
         assert g.find_runs_file(c, 'Bash', '.') == 'notes/a.md', c
     assert g.open_doc('. ./build.conf && make', 'Bash') is None   # a sourced config runs, it opens no app
     assert g.open_doc('x; documents-list.ts', 'Bash') == 'script' and g.find_runs_file('notes/a.md', 'Bash', '.') == 'notes/a.md'   # still caught
+    sha = 'python b.py land finish -Sha $(git rev-parse HEAD) -Review D:/x/review-1.json'   # what follows a $( ) is still an argument
+    assert g.find_runs_file(sha, 'Bash', '.') is None and all(g.find_runs_file(c, 'Bash', '.') == 'notes/a.md' for c in ('echo $(notes/a.md)', 'echo $(date); notes/a.md'))
     assert 'git push --force' in gd.strip_data("echo a\\\\'b c' ; git push --force origin 'x'", True)   # \\ is one literal backslash
     assert 'Remove-Item' in gd.strip_data("Set-Location C:\\'Program Files' ; Remove-Item 'z'")   # ref-ok: a PowerShell command text; no backslash escape there
 
@@ -750,52 +569,3 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
     assert not denied(patch, live)   # '\'' keeps the quoted note one word
     assert denied('echo x > notes/zz-probe.md', live)
     assert denied("printf %s $'\\'\\'' > notes/zz-probe.md; echo 'done ok'", live)   # an ANSI-C $'..' quote ends there: the write is real
-
-
-def test_only_a_loops_own_break_stops_its_walk(tmp_path):
-    gs = importlib.import_module('crafty.lib.guard_scripts')
-    (tmp_path / 'a.json').write_text('{"s": [1], "k": 1}', encoding='utf-8')
-    (tmp_path / 'b.json').write_text('{"k": 1}', encoding='utf-8')
-    head = "import json\nfor f in ['a.json', 'b.json']:\n    d = json.load(open(f))\n"
-    for body in ("    for x in d['s']:\n        if x: break\n    print(d['k'])\n", "    print('x: break', d['s'])\n"):   # an inner loop's, a string's
-        assert 'b.json' in str(gs.py_file_read(head + body, str(tmp_path), '')), body
-    for body in ("    print(d['s'])\n    break\n", "    print(d['s'])\n    for x in d['s']: pass\n    else: break\n"):   # its own: b.json may never be read
-        assert gs.py_file_read(head + body, str(tmp_path), '') is None, body
-    (tmp_path / 'run10.json').write_text('{"k": 1}', encoding='utf-8')
-    one = "import json\nfor f in %s:\n    d = json.load(open(%s))\n    print(d['%s'])\n"   # a one-item list is walked too
-    for items, path in (('[10]', "f'run{f}.json'"), ('(10,)', "f'run{f}.json'"), ("['b.json']", 'f'), ("('b.json',)", 'f')):
-        assert "d['s']" in str(gs.py_file_read(one % (items, path, 's'), str(tmp_path), '')) and gs.py_file_read(one % (items, path, 'k'), str(tmp_path), '') is None, items
-    assert gs.py_file_read(one % ("('b.json')", 'f', 's'), str(tmp_path), '') is None   # no tuple: f is a letter
-    for items in ("['b.json']", "['b.json', 'b.json']"):   # another value before the open: another file; after it: the same file
-        bad = one % (items, 'f', 's')
-        for new in ("f += '/../a.json'", "f, g = 'a.json', 1", "for f in ['a.json']: pass"):
-            assert gs.py_file_read(bad.replace('    d =', f'    {new}\n    d ='), str(tmp_path), '') is None, new
-            assert "d['s']" in str(gs.py_file_read(bad.replace('    print', f'    {new}\n    print'), str(tmp_path), '')), new
-        assert "d['s']" in str(gs.py_file_read(bad.replace('    d =', '    n = [f for f in (1, 2)]\n    d ='), str(tmp_path), ''))
-    sh = head.replace('for f', 'N=$N\nfor f') + "    print(d['s'])\n"   # a shell $N: not parsable, its text decides
-    assert 'b.json' in str(gs.py_file_read(sh, str(tmp_path), '')) and gs.py_file_read(sh + '    break\n', str(tmp_path), '') is None
-
-
-def test_stacked_loops_cost_a_bounded_number_of_walks(tmp_path, monkeypatch):
-    gs, pr = (importlib.import_module('crafty.lib.' + n) for n in ('guard_scripts', 'guard_pyread'))
-    (tmp_path / 'm.json').write_text('{"k": 1}', encoding='utf-8')
-    calls, real = [], pr.py_file_read
-
-    def count(*a, **k):
-        calls.append(1)
-        assert len(calls) < 500   # stops an uncapped run early
-        return real(*a, **k)
-    for mod in (pr, gs):
-        monkeypatch.setattr(mod, 'py_file_read', count)
-    code = 'import json\n' + ''.join(f"for v{i} in ['m','m','m','m','m','m']: print(json.load(open(v{i}+'.json')))\n" for i in range(5))
-    pr.py_file_read(code, str(tmp_path), '')
-    assert 1 < len(calls) <= 43   # 1 + 6 + 36
-    calls.clear()
-    cmd = '\n'.join([f"python -X utf8 - <<'EOF'\n{code}EOF"] * 8)   # many steps share one cap
-    gs.check_script_faults({'raw': cmd, 'rw': cmd, 'hook': {'tool_name': 'Bash', 'cwd': str(tmp_path)}})
-    assert 43 < len(calls) <= 8 + 60
-    calls.clear()
-    pr.py_file_read(code, str(tmp_path), '', work=[60, 0])   # out of time
-    assert len(calls) == 1
-    t = time.process_time()
-    assert pr.py_loop_files('for r in (' + '1' * 60 + ' x): pass') == [] and time.process_time() - t < 2   # one long number: no backtracking

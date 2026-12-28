@@ -113,7 +113,7 @@
   ],
   "PreToolUse": [
    {
-    "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Glob|Grep|WebFetch|Monitor|Agent|Task|mcp__.*(sql|query).*",
+    "matcher": "Bash|PowerShell|Edit|Write|MultiEdit|NotebookEdit|Read|Grep|Monitor|Agent|Task",
     "hooks": [
      {
       "type": "command",

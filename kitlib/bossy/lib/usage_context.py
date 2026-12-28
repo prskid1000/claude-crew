@@ -1153,7 +1153,7 @@ def context_flags(steps, now, observe=False):
         fl.append({'level': 'ACT', 'what': f'context: full build / test logs pasted by {len(lg)} agents', 'action': f"Spawn kitty (kind fix): {_FIX[BT]} (roles {', '.join(sorted({str(s.get('role')) for s in lg}))})"})
     rr = [s for s in ss if _i(_l(s['cx'].get('rr'))[0]) >= rr_w and _f(_l(s['cx'].get('w'))[1]) >= big and post(s, 'reread')]
     if len(rr) >= n_act:
-        fl.append({'level': 'ACT', 'what': f'context: {len(rr)} agents re-read one file {rr_w}+ times', 'action': f"Spawn kitty (kind fix): why guard_client read_rule / image_rule let these unchanged re-reads through (files: bossy.py usage -Context; roles {', '.join(sorted({str(s.get('role')) for s in rr}))})"})
+        fl.append({'level': 'ACT', 'what': f'context: {len(rr)} agents re-read one file {rr_w}+ times', 'action': f"Spawn kitty (kind fix): why these agents read the unchanged file again after the read_rule hint (files: bossy.py usage -Context; roles {', '.join(sorted({str(s.get('role')) for s in rr}))})"})
     gr = {}
     for s in (s for s in ss if not is_live(s) and post(s, 'startload')):
         gr.setdefault(str(s.get('role') or ''), []).append(s)

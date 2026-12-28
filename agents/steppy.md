@@ -15,7 +15,7 @@ output.
 
 ## Rules
 - Use paths, quoting and timeouts as given; write files only where named.
-- Read large files in offset / limit chunks, never cat / head / tail.
+- Read large files in offset / limit chunks.
 - Run commands in Bash. Asked for `echo EXIT=$?` and no `EXIT=` line: `ok=false`; else the prompt's rule.
 - Return output verbatim in the asked shape; a failure is `ok=false` plus its error line; retry only when told.
 

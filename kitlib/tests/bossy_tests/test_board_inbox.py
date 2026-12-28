@@ -79,10 +79,11 @@ def test_a_result_over_the_line_is_saved_whole_and_cut(tmp_path, monkeypatch):  
     sql = ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': [{'type': 'text', 'text': rows}]})
     d = json.loads(sql[0]['text'])
     assert len(d['rows']) == 20 and d['rows'][7][0] == 7 and '[2500 chars cut]' in d['rows'][7][1] and d['rows'][7][1].endswith('z') and 'D:/x/json' in d['cut'] and kept['json'] == rows
-    many = lambda n: ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': json.dumps({'columns': ['b'], 'rows': [['x' * n] for _ in range(200)]})})
-    assert many(210) is None and many(3000)   # over the line even when cut: only a cut that saves much is made
-    short = json.dumps({'columns': ['n'], 'rows': [[i] for i in range(9000)]})   # no long cell: no row is ever dropped
-    for j in ({'tool_name': 'mcp__db__run_sql', 'tool_response': short}, {'tool_name': 'Bash', 'tool_response': {'stdout': 'y' * 50000}},
+    short = json.dumps({'columns': ['n'], 'row_count': 9000, 'rows': [[i] for i in range(9000)]})   # no long cell: the first rows, told
+    got = ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': short})
+    d = json.loads(got)
+    assert 19000 < len(got) <= 20000 and d['rows'][-1] == [len(d['rows']) - 1] and d['row_count'] == 9000 and f"rows 1-{len(d['rows'])} of 9000" in d['cut'] and 'D:/x/json' in d['cut']
+    for j in ({'tool_name': 'Bash', 'tool_response': {'stdout': 'y' * 50000}},
               {'tool_name': 'WebFetch', 'tool_response': {'result': 'short'}}):
         assert ctx_hook.spill_out(j) is None
 
