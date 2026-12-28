@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-147 large-writes · L149-250 secrets · L253-1684 private files ·
-  L1687-1722 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-147 large-writes · L149-250 secrets · L253-1692 private files ·
+  L1695-1730 full-tests"""
 import os
 import re
 import shlex
@@ -651,7 +651,13 @@ def _py_docs(text):
 
 # the line makes or drops a grep / rg of its own, or hands a text to another shell (a here-doc, a pipe into bash): the functions skip_private
 # adds would not be the ones that run
-_PRIV_OWN = re.compile(r'<<|\bos\.(?:system|popen)\b|\bsubprocess\b|\bchild_process\b|\bsource\s|(?:^|[;&|(\n])\s*\.{1,2}[\s/]|\bkit_(?:grep|rg)\b|\bunset\b|\beval\b|\|\s*(?:[\w./-]*/)?(?:ba|z|da)?sh\b|\bfunction\s+(?:[ef]?grep|rg)\b|(?<![\w./-])(?:[ef]?grep|rg)\s*\(\s*\)|\b(?:unset|alias|declare|typeset)\b[^;\n|&]*\b(?:[ef]?grep|rg)\b')
+_PRIV_MORE = re.compile(r'\bos\.(?:system|popen)\b|\bsubprocess\b|\bchild_process\b|\bsource\s|(?:^|[;&|(\n])\s*\.{1,2}[\s/]|\bkit_(?:grep|rg)\b|\bunset\b|\beval\b')
+_PRIV_OWN = re.compile(r'<<|\|\s*(?:[\w./-]*/)?(?:ba|z|da)?sh\b|\bfunction\s+(?:[ef]?grep|rg)\b|(?<![\w./-])(?:[ef]?grep|rg)\s*\(\s*\)|\b(?:unset|alias|declare|typeset)\b[^;\n|&]*\b(?:[ef]?grep|rg)\b')
+
+
+def _own(raw):
+    """True = skip_private's functions might not be the ones that run. A word inside a search's own arguments is what is searched for, no command."""
+    return _PRIV_OWN.search(raw) or _PRIV_MORE.search(re.sub(r'(?:^|(?<=[;&|\n]))\s*(?:[ef]?grep|rg)\s[^;&|\n$`<>()]*', ' ', raw))
 
 
 def _skippable(part, m, roots):
@@ -675,10 +681,12 @@ def skip_private(names):
     keys = '|'.join(f'*/{pat(d)}/*' for d in [*private_files.SKIP_FOLDERS, *stores])
     held = '|'.join(pat(g) for g in [*private_files.SKIP_NAMES, *stores])
     # what no leave-out reaches is looked at as it runs: a start folder under a key folder (a link, a $var), a file the search is handed
-    look = ('for x in "$@"; do [ -e "$x" ] && e+=("$x"); done; while IFS= read -r x; do y=${x,,}; b=; case "$y/" in ' + keys + ') b=1;; esac; '
+    # the first word without a dash is the pattern, not a file, unless -e / -f / -- says otherwise
+    look = ('p=1; for x in "$@"; do case "$x" in --|-[ef]*|-[!-]*[ef]*|--[rf]*) p=;; esac; done; '
+            'for x in "$@"; do case "$p$x" in 1-*) ;; 1*) p=; continue;; esac; [ -e "$x" ] && e+=("$x"); done; while IFS= read -r x; do y=${x,,}; b=; case "$y/" in ' + keys + ') b=1;; esac; '
             'if [ -f "$x" ]; then case "${y##*/}" in ' + held + ') b=1;; esac; fi; '
             '[ "$b" ] && { echo "kit guard: not searched, $x is left out of searches (it may hold secrets, rule private-file): search without it" >&2; return 2; }; '
-            'done < <(realpath -- . "${e[@]}" 2>/dev/null); ')
+            'done < <(command realpath -- . "${e[@]}" 2>/dev/null); [ "$y" ] || { echo "kit guard: realpath did not run: not searched" >&2; return 2; }; ')
     out = []
     for name in sorted(names):
         if name == 'rg':
@@ -689,7 +697,7 @@ def skip_private(names):
         skip = ' '.join("'" + f.replace("'", "'\\''") + "'" for f in [flags[0], *flags])
         # the shell's own function of that name stays the one that runs (an agent shell's rg is one, with no rg binary on PATH)
         out.append(f'declare -F {name} >/dev/null && eval "kit_$(declare -f {name})" || function kit_{name} {{ command {name} "$@"; }}; '
-                   f'function {name} {{ local a=() s= k=({skip}) e=() x y b; ' + look + f'for x in "$@"; do [ "$x" = -- ] && [ -z "$s" ] && a+=("${{k[@]}}") s=1; a+=("$x"); done; '
+                   f'function {name} {{ local a=() s= k=({skip}) e=() x y= b p; ' + look + f'for x in "$@"; do [ "$x" = -- ] && [ -z "$s" ] && a+=("${{k[@]}}") s=1; a+=("$x"); done; '
                    f'[ "$s" ] || a+=("${{k[@]}}"); (unset POSIXLY_CORRECT; kit_{name} "${{a[@]}}"); }}; ')
     # egrep / fgrep are grep under another word
     if 'grep' in names:
@@ -1624,7 +1632,7 @@ def check_secrets(a, verb=None):
     if guard_client.private_reader(a.get('hook')):
         return None
     raw, cwd = str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or '')
-    skips = None if (a.get('hook') or {}).get('tool_name') == 'PowerShell' or _PRIV_OWN.search(raw) else set()   # ref-ok: the other shell takes no bash function
+    skips = None if (a.get('hook') or {}).get('tool_name') == 'PowerShell' or _own(raw) else set()   # ref-ok: the other shell takes no bash function
     if why := private_command(raw, cwd, skips):
         return why
     scripts = [raw] if (a.get('hook') or {}).get('tool_name') == 'PowerShell' else [   # ref-ok: the other shell's tool

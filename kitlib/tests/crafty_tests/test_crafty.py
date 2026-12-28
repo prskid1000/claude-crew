@@ -120,18 +120,19 @@ def test_guard_keeps_a_main_checkouts_uncommitted_work(tmp_path, monkeypatch):
     monkeypatch.setattr(config, 'value', lambda k, *a, **kw: repos if k == 'repos' else real(k, *a, **kw))
     lose = ['git reset --hard', 'git reset -q --hard HEAD', 'git checkout -- a.ts', 'git checkout .', 'git checkout a.ts', 'git checkout HEAD -- .', 'git checkout -f other',
             'git restore a.ts', 'git restore .', 'git restore --source=HEAD -SW a.ts', 'git switch -f other', 'git switch --discard-changes other', 'git clean -fd',
-            'git clean -f new.txt', 'cd . && git fetch 2>&1 && git reset --hard other', 'bash -c "git clean -xfd"', 'for f in 1; do git checkout -- .; done',
+            'git clean -f new.txt', 'git clean -fd --excl keep', 'cd . && git fetch 2>&1 && git reset --hard other', 'bash -c "git clean -xfd"', 'for f in 1; do git checkout -- .; done',
             'git diff --name-only | xargs git checkout --', 'git checkout -- "$F"']
     lose += ['git rm -f a.ts', 'git rm -rf .', 'git checkout-index -af', 'git read-tree -u --reset HEAD', 'git clean -fde keep', 'git -c clean.requireForce=false clean -d', 'git reset --har',
              'git checkout --forc other', 'git clean --forc -d', 'git clean -fd -enode_modules', 'pushd ../wt; popd; git reset --hard', 'cd "$PWD" && git reset --hard']
     keep = ['git reset', 'git reset --soft HEAD', 'git reset --keep other', 'git reset --merge other', 'git restore --staged a.ts', 'git clean -n', 'git clean -nfd', 'git clean -f b.ts',
             'git checkout other', 'git checkout -b n2', 'git checkout -b n3 other', 'git checkout -', 'git checkout $BR', 'git checkout -- b.ts', 'git restore b.ts',
-            'git switch other', 'echo "git reset --hard"', 'git log --grep "reset --hard"']
+            'git switch other', 'echo "git reset --hard"', 'git log --grep "reset --hard"',
+            'git checkout-index -a -f --prefix=../out/', 'git checkout-index -f b.ts', 'git read-tree -n -u --reset HEAD', 'git rm a.ts', 'git rm --cached -f a.ts', 'git read-tree HEAD']
     said = lambda c, d: (lambda r: r[1] if r[0] == 'deny' else '')(guard.judge(c, d))
     assert [c for c in lose if 'would throw away' not in said(c, mc)] == []
     assert [c for c in keep if said(c, mc)] == []
     assert [(c, d.name) for c in lose for d in (wt, scratch, clean) if said(c.replace('other', 'HEAD'), d)] == []
-    back = ['(cd ../app && git status); git reset --hard', '(cd ../app; git log -1); git checkout -- .', 'pushd ../app; popd; git reset --hard', 'git rm a.ts', 'git rm --cached -f a.ts', 'git read-tree HEAD']
+    back = ['(cd ../app && git status); git reset --hard', '(cd ../app; git log -1); git checkout -- .', 'pushd ../app; popd; git reset --hard']
     assert [c for c in back if said(c, wt)] == []   # a cd inside ( ) or pushed and popped ends there
     away = [f'git -C "{mc}" reset --hard', f"cd '{mc}' && git checkout -- .", f'git -C {mc.as_posix()} clean -fd']
     assert [c for c in away if 'would throw away' not in said(c, tmp_path)] == []
@@ -145,6 +146,11 @@ def test_guard_keeps_a_main_checkouts_uncommitted_work(tmp_path, monkeypatch):
     assert not said('git clean -f -e new.txt', mc) and not said('git clean --exclude=new.txt -f', mc)
     git(mc, 'add', 'a.ts')
     assert 'staged changes' in said('git reset --merge other', mc)
+    assert 'staged changes' in said('git rm -f a.ts', mc)
+    only = ['git add -A && git reset --hard', 'git add . ; git reset -q --hard HEAD', 'git add new.txt && git checkout -f other']
+    git(mc, 'reset', '-q', '--hard')
+    assert [c for c in only if 'untracked files' not in said(c, mc)] == []
+    assert not said('git reset --hard', mc)
     (clean / 'new.txt').write_text('n\n')   # untracked: lost only to a commit that holds it
     hit = ['git reset --hard holds', 'git checkout -f holds', 'git switch -f holds', 'git checkout holds -- new.txt', 'git restore --source=holds new.txt']
     assert [c for c in hit if 'untracked files' not in said(c, clean)] == []

@@ -547,8 +547,8 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
     import shutil
     import subprocess
     from crafty.lib import guard_localenv as gl
-    secrets = ('.env', 'conf/app.local.json', 'conf/.ENV.prod', 'deep/er/client_secret.json', 'deep/token.json', '.aws/credentials', 'keys/id_rsa', 'k/server.pem', '.mcp.json')
-    for f, x in {**{f: 'PIN=made_up\n' for f in secrets}, 'src/a.py': 'PIN = load()\n', 'devy-token-fix/b.txt': 'PIN here\n'}.items():
+    secrets = ('.env', 'conf/app.local.json', 'conf/.ENV.prod', 'deep/er/client_secret.json', 'deep/token.json', '.aws/credentials', 'keys/id_rsa', 'k/server.pem', '.mcp.json', '.envrc')
+    for f, x in {**{f: 'PIN=made_up\n' for f in secrets + ('.aws/config',)}, 'src/a.py': 'PIN = load()\n', 'devy-token-fix/b.txt': 'PIN here\n'}.items():
         (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
         (tmp_path / f).write_text(x, encoding='utf-8')
     for f in secrets + ('a/config.local.yml', 'a/local.properties', 'a/kit_local.json', 'a/my-token.json', 'x/.docker/config.json', 'a/db.credentials', 'a/Secrets.yaml', 'a/.netrc'):
@@ -580,6 +580,18 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
         out = run(c)
         done = sh((out['prefix'] if isinstance(out, dict) else 'exit 9; ') + c) if not isinstance(out, str) else None
         assert done is None or 'made_up' not in done.stdout + done.stderr, (c, done.stdout)
+    stub = 'rg() { printf "own %s\\n" "$@"; }; '
+    pre = run('rg PIN .')['prefix']
+    assert sh(stub + pre + 'rg PIN .').stdout.splitlines().count(f'own --iglob=!{pf.SKIP_NAMES[0]}') == 2   # an option left open takes one
+    for c in ('rg PIN $(cat l.txt)', 'cd far/kubelink && rg PIN', 'cd far/kubelink && rg -f "$OLDPWD/l.txt"', 'PATH=; rg -uu PIN far/kubelink', 'realpath() { :; }; rg PIN far/kubelink', 'cd far && rg kubelink -e PIN'):
+        done = sh(stub + pre + c)
+        assert 'own ' not in done.stdout and done.returncode == 2, (c, done.returncode, done.stdout, done.stderr)
+    for c in ('grep -rn .env .', 'grep -rn ".mcp.json" .', 'grep -rn unset .', 'grep -rn eval src .', 'grep -rn "subprocess" .', 'grep -rn child_process .', 'grep -rn "source " .'):
+        out = run(c)
+        assert isinstance(out, dict), (c, out)
+        assert sh(out['prefix'] + c).returncode in (0, 1), c
+    for c in ('grep -rn PIN . ; unset x', 'grep -rn x . $(eval "echo .")'):
+        assert isinstance(run(c), str), c
     from crafty.lib import guard
     c = 'grep -rn PIN .; git log --oneline'
     verdict = guard.judge(c, tmp_path.as_posix())
