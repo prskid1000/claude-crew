@@ -115,6 +115,7 @@ def test_shell_output_is_classed_by_its_reader_and_split_by_kind(kit_env):
     uc.add_context_call(cx, 5000, '2026-12-05T10')
     whole = uc.context_whole(cx)
     tip = uc.context_tip(uc.context_cut(whole, cx['hours']))
+    assert [uc.shown_item(i) for i in ('shell: glab / gh (image)', 'shell: reads')] == ['shell: GitLab / GitHub (image)', 'shell: reads']
     subs = lambda t: [x for x in t.split('\n') if x.startswith('↳ ')]   # sub-rows of 'other output + web', one a line
     assert subs(tip) == subs(uc.context_tip(uc.join_context([whole]))) == ['↳ new text by source · share · added', '↳ Git 75% · 543', '↳ web requests 25% · 181'], tip
 

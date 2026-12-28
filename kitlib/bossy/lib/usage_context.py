@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-56 context · L59-351 rows · L354-652 record · L655-770 ledger · L773-1003 summaries · L1006-1251 context flags ·
-  L1254-1394 waste
+Sections: L24-56 context · L59-351 rows · L354-652 record · L655-776 ledger · L779-1009 summaries · L1012-1257 context flags ·
+  L1260-1400 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -734,6 +734,12 @@ def priced(v, unp, tok, tx):
     return tx if not unp else 'no price' if unp >= tok or not v else f'≥{tx}'
 
 
+def shown_item(it):
+    """A ledger item as printed: a shell kind by its OT_SHOWN name, the stored item unchanged."""
+    k = it[7:].replace(' (image)', '') if it.startswith('shell: ') else ''
+    return f'shell: {OT_SHOWN[OT_KINDS.index(k)]}' + (' (image)' if it.endswith(' (image)') else '') if k in OT_KINDS else it
+
+
 def show_ledger(beg, end, role='', json_=False):
     """Print the ledger's rows and largest items; every item goes to a JSON file."""
     led = context_ledger(beg, end, role)
@@ -765,7 +771,7 @@ def show_ledger(beg, end, role='', json_=False):
         print(f"  {r['row']:<29}{r['share']:>6.1f}% {r['perCall']:>8,} a call  {usd(_f(r['costUsd']))}")
     print('largest items (average size, times loaded, share, cost):')
     for (c, it), v in sorted(its.items(), key=lambda x: -x[1][3])[:15]:
-        print(f'  {CTX_CATS[c][1]} · {it}: {v[0] / v[1]:,.0f} tokens x {v[1]:,} loads · {100 * v[3] / ctx:.1f}% · {usd(v[4])}')
+        print(f'  {CTX_CATS[c][1]} · {shown_item(it)}: {v[0] / v[1]:,.0f} tokens x {v[1]:,} loads · {100 * v[3] / ctx:.1f}% · {usd(v[4])}')
     print(f'every item: {f}')
     return 0
 
