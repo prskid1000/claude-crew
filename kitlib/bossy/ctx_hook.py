@@ -8,7 +8,7 @@ A WebFetch page or MCP row result over usage.context.bigResultTokens comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L24-71 context · L74-257 events · L260-314 search · L317-381 spill · L384-518 main
+Sections: L24-71 context · L74-257 events · L260-314 search · L317-383 spill · L386-520 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -349,12 +349,14 @@ def _cut_rows(text, cap):
     for n in ROW_CUTS:
         cell = lambda v: f'{v[:n - n // 4]}...[{len(v) - n} chars cut]...{v[-(n // 4):]}' if isinstance(v, str) and len(v) > n else v
         cut = [{k: cell(v) for k, v in r.items()} if isinstance(r, dict) else [cell(v) for v in r] if isinstance(r, list) else r for r in rows]
-        new = dict(d, rows=cut, cut=f'long cells cut, all {len(rows)} rows kept; {whole}')
+        new = dict(d, rows=cut, cut=f'{"long cells cut" if cut != rows else "spaces dropped"}, all {len(rows)} rows kept; {whole}')
         if len(dump(new)) <= cap:
             return dump(new)
     fit, room = 0, cap - 400 - len(dump(dict(d, rows=[])))   # param-ok: 400 for the cut line
     while fit < len(cut) and (room := room - len(dump(cut[fit])) - 1) > 0:
         fit += 1
+    if not fit:
+        return None
     return dump(dict(d, rows=cut[:fit], cut=f'CUT: rows 1-{fit} of {len(rows)} shown, long cells cut; {whole}: count, filter or page with SQL (COUNT, GROUP BY, LIMIT)'))
 
 

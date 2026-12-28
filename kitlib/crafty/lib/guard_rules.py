@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-562 file rules · L565-1111 command rules"""
+Sections: L16-136 helpers · L139-562 file rules · L565-1104 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -295,7 +295,7 @@ class _FileRules:
                 seg_base = self.full_of(m.group('to').strip('\'"'), seg_base)
                 continue
             # only written paths; reads pass
-            wrote = [x.group('t') for x in re.finditer(r'(?<![\d&>])>{1,2}(?!&)\s*(?P<t>(?:\$\{|[^\s{])+)(?!\S)', seg)]   # a { outside ${..}: awk code, no path
+            wrote = [x.group('t') for x in re.finditer(r'(?<![\d&>])>{1,2}(?!&)\s*(?P<t>(?:\$\{|[^\s{])+(?!\S)|[^\s{]*\{[^\s{}]*\}[^\s{}]*[./\\][^\s{}]*(?!\S))', seg)]   # 0{print $1}: awk code, no path
             redir = set(wrote)   # a redirect's or tee's target is a file, bare word or not (2026-12-05: `> summary` left a stray at the runtime root)
             if re.search(r'(^|[\s(`])(cp|mv|Copy-Item|Move-Item)\s', seg, re.I):
                 wrote.append(re.split(r'\s+', seg.rstrip())[-1])
@@ -1045,13 +1045,6 @@ class _CommandRules:
                         self.deny(self.live_why)
                     if not re.match(rm_rx, w, re.I):
                         self.off += self.off_layout(h, cur)
-            if self.win and 'sed -b ' not in (self.rw_cmd or '') and re.search(r'(^|[\\/])sed(\.exe)?$', w, re.I) and [t for t in tk if re.match(r'^(-[a-zA-Z]*i\S*|--in-place\S*)$', t, re.I)] \
-                    and not [t for t in tk if re.match(r'^(-[nEr]*b[a-zA-Z]*|--binary)$', t)] and (cf := next((f for h in pa if (f := self.crlf_kit_file(h, cur))), None)):
-                sed_rx, now = r'(?<![\w.-])sed(?=(?:\.exe)?\s+(?:-\S+\s+)*(?:-[a-zA-Z]*i|--in-place))', self.rw_cmd if self.rw_cmd is not None else self.cmd_in
-                if (n := len(re.findall(sed_rx, now))) and n == len(re.findall(sed_rx, text)) and '.exe' not in w.lower():   # none in quoted text
-                    self.set_rewrite(re.sub(sed_rx, 'sed -b', now), f'sed -b keeps the CRLF line ends of {cf}; a $ in the pattern then stands after the CR')
-                else:
-                    self.hint(f'kit guard: sed -i rewrites {cf} (a tracked CRLF kit file) to LF: sed -b -i keeps its line ends')
 
     # ---- heavy: builds, tests, e2e through the memory gate; background shells
     def check_heavy(self):

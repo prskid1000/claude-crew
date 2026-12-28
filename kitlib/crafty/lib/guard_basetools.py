@@ -1,7 +1,7 @@
 """Guard rule base-tools: a shell command runs; its long reads, diffs and waits run capped or with one hint, ending a process or starting
 another agent from the shell is denied. The case-clash hint of an agent's own script edits.
 Usage: imported by crafty.lib.guard (registers its rule at import). Exit codes: none (library).
-Sections: L16-50 edits · L53-250 base tools · L253-626 small reads · L629-940 check"""
+Sections: L16-50 edits · L53-250 base tools · L253-626 small reads · L629-942 check"""
 import json, os, re, shlex, time
 
 from _kit import adapters, paths
@@ -819,6 +819,8 @@ def check_base_tools(a, verb=None):
                         and str(hook.get('permission_mode') or '').lower() == 'bypasspermissions' and not re.search(r'(^|\s)#', _QUOTED.sub('""', base_.splitlines()[-1]))):
                     gc, hit['grp'] = git_cap(), hit.get('grp') or st is not sts[-1]   # an earlier statement (git diff a; git diff b): the whole call is capped (revy 12-23: 6.6k)
                     hit['cap'], hit['n'] = (f'{{ {base_}\n}}' if hit['grp'] else base_) + f' | head -n {gc} | head -c {git_cap_chars()}', gc   # chars too: 177 long diff lines were 5.4k tokens (revy 12-23)
+                    if log and not hit['grp']:   # a bad ref still fails; 141: the cut ended it
+                        hit['cap'] += '; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)'
                     hit['more'] = ('more: one diff per call; the cap covers the whole call, so a later command may be cut or missing: run it alone' if hit['grp']
                                    else '' if big_git else f'more: the same call | sed -n {gc + 1},{2 * gc}p')
                     if st is sts[-1]:   # the last statement alone: the fallback when the group cannot run

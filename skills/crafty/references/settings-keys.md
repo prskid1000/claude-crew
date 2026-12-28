@@ -171,7 +171,7 @@ subject rule conventional (free / a regex); formats: devtools.py render; globs w
 | Key | Default | Type | Description |
 |---|---|---|---|
 | `data.maxMB` | 50 | number MB | Most data agent may load, import or copy, or DB may grow, before guard blocks or supervise warns; higher = bigger writes |
-| `data.maxRows` | 10000 | number rows | Most rows agent may add to DB or file, or schema may grow, before guard blocks or supervise warns; higher = more |
+| `data.maxRows` | 10000 | number rows | Most rows agent may add to DB, or schema may grow, before guard blocks (file: hint) or supervise warns; higher = more |
 
 ## decide
 neverAuto: regex words a question never gets a standing rule for, added to the built-in deploy / prod / data / customer list (bossy lib/decide_rules.py)

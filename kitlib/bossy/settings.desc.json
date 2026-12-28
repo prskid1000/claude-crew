@@ -69,7 +69,7 @@
   "cleanup.worktreeDays": "Idle days before sweep removes worktree whose upstream branch is gone; higher = kept longer",
   "cleanup.worktreeIdleHours": "Idle time before background sweep may clean worktree, branch or loose file; higher = kept longer",
   "data.maxMB": "Most data agent may load, import or copy, or DB may grow, before guard blocks or supervise warns; higher = bigger writes",
-  "data.maxRows": "Most rows agent may add to DB or file, or schema may grow, before guard blocks or supervise warns; higher = more",
+  "data.maxRows": "Most rows agent may add to DB, or schema may grow, before guard blocks (file: hint) or supervise warns; higher = more",
   "decide.minMatches": "Matching answers to similar owner asks before standing rule is proposed; higher = fewer, surer rules (count)",
   "decide.scopeWordHours": "Age up to which owner's scope or proof word still counts at commit, MR and proof checks; higher = older words count",
   "media.sharepoint.cookies.*": "Cookie header sent with SharePoint downloads from {entry} (a signed-in session)",

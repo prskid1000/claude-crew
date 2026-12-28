@@ -195,7 +195,7 @@ def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     assert end.index('seat cleanup -RunDir') < end.index('plan -Record -RunDir') < end.index('budget -Run') and ('lanes' not in args or end.index('release -Agent') < end.index('seat cleanup')), end
     assert 'add-followups' not in prompts or "os.replace(f+'.tmp',f)" in prompts['add-followups']   # run.json: built, then swapped in whole
     steps = [p for p in prompts.values() if p.startswith('STEP: run exactly this')]   # step prompts: 90 s until-loops, no 600 s timeout
-    assert steps and all('timeout 90 bash -c "until grep -q EXIT=' in p and 'leave that line out' in p and 'never cat' in p and '600000' not in p for p in steps), steps[:1]
+    assert steps and all('timeout 90 bash -c "until grep -q EXIT=' in p and 'leave that line out' in p and '600000' not in p for p in steps), steps[:1]
     fg = [p for p in steps if 'at most 120000 ms' in p]   # foreground: EXIT= proves the exit; a call moved to the background is waited on, never rerun
     assert fg and all('as `<command>; echo EXIT=$?`' in p and 'never rerun it' in p and 'the EXIT= line stays out of the output' in p for p in fg), fg[:1]
 

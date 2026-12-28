@@ -134,6 +134,7 @@ def test_a_long_diff_runs_cut(tmp_path, monkeypatch):
         assert 'rewrite' not in run(f'cd r && git diff a...b -- x.py; {c}'), c
     assert 'rewrite' not in run('cd "$X" && git diff a...b -- x.py; git status')   # a cd that may fail
     assert 'run it alone' in run('cd r && git diff a...b; git log -n 3 --oneline')['why']   # what the shared cap may drop is told
+    assert run('git log nosuchref')['rewrite'].endswith(' | head -c 18900; (r=${PIPESTATUS[0]}; [ $r = 141 ] || exit $r)')   # a bad ref still fails
     assert run("git show a:x.py | sed -n '1,900p;2000,100p'")['rewrite'].endswith('head -c 18900')   # a reversed range takes nothing off the sum
     assert run("git show a:x.py | sed -n '1,100p;200,400p'")['rewrite'].endswith("400p' | head -n 200 | head -c 18900") and 'rewrite' not in (run("git show a:x.py | sed -n '1,50p;60,90p'") or {})   # two ranges in one quote: their sum
     assert 'more than 200 lines' in run('git -C r diff a...b -- x.py | head -n 300', 'default')['note']

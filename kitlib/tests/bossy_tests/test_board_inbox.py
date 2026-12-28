@@ -83,7 +83,8 @@ def test_a_result_over_the_line_is_saved_whole_and_cut(tmp_path, monkeypatch):  
     got = ctx_hook.spill_out({'tool_name': 'mcp__db__run_sql', 'tool_response': short})
     d = json.loads(got)
     assert 19000 < len(got) <= 20000 and d['rows'][-1] == [len(d['rows']) - 1] and d['row_count'] == 9000 and f"rows 1-{len(d['rows'])} of 9000" in d['cut'] and 'D:/x/json' in d['cut']
-    for j in ({'tool_name': 'Bash', 'tool_response': {'stdout': 'y' * 50000}},
+    wide = json.dumps({'columns': ['n'], 'rows': [list(range(9000))]})   # one row over the cap: never "0 of 1 shown"
+    for j in ({'tool_name': 'Bash', 'tool_response': {'stdout': 'y' * 50000}}, {'tool_name': 'mcp__db__run_sql', 'tool_response': wide},
               {'tool_name': 'WebFetch', 'tool_response': {'result': 'short'}}):
         assert ctx_hook.spill_out(j) is None
 

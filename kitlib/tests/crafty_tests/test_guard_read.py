@@ -5,6 +5,8 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: p
 import importlib
 import json
 import os
+import subprocess
+import sys
 
 import pytest
 
@@ -55,7 +57,8 @@ def test_guard_deploy_branch(module_kit, tmp_path):   # a push to a deploy branc
     assert p.returncode == 0 and json.loads(p.stdout)['hookSpecificOutput']['updatedInput']['head_limit'] == 60
 
 
-def test_a_monitor_is_denied_in_a_workflow_step_only(monkeypatch):
+@pytest.mark.real
+def test_a_monitor_is_denied_in_a_workflow_step_or_by_its_command(tmp_path, monkeypatch):
     monkeypatch.setattr(guard_client, 'deny', lambda why: (_ for _ in ()).throw(Denied(why)))
     monkeypatch.setattr(guard_client, 'param', lambda k: 120)
     monkeypatch.setattr(guard_client, 'in_workflow', lambda sub, tp=None: False)
@@ -65,6 +68,12 @@ def test_a_monitor_is_denied_in_a_workflow_step_only(monkeypatch):
     monkeypatch.setattr(guard_client, 'in_workflow', lambda sub, tp=None: True)
     with pytest.raises(Denied, match='you run as a workflow step'):
         guard_client.monitor_rule({'command': 'tail -f app.log'}, 'a1')
+    for cmd, denied in (('git stash', True), ('git push --force origin main', True), ("mysql -h db.example -u r -psecret -e 'select 1'", True), ('taskkill /PID 4 /F', True),
+                        ('tail -f app.log | grep --line-buffered ERROR', False)):   # the shell guard's denies hold for its command, a short timeout too
+        for more in ({}, {'timeout_ms': 60000}):
+            hook = {'tool_name': 'Monitor', 'agent_id': 'a1', 'agent_type': 'devy', 'cwd': str(tmp_path), 'tool_input': {'command': cmd, **more}}
+            r = subprocess.run([sys.executable, '-X', 'utf8', guard_client.__file__], input=json.dumps(hook), capture_output=True, text=True, encoding='utf-8')
+            assert ('"deny"' in r.stdout) == denied and r.returncode == 0, (cmd, r.stdout, r.stderr)
 
 
 def test_whole_reread_is_noted_a_ranged_one_not(tmp_path, monkeypatch):
@@ -502,8 +511,10 @@ def test_guard_paths_and_row_counts(tmp_path, monkeypatch):
     assert 'data.maxRows' in gl.check_large_writes({'raw': 'python -c "c.executemany(q, [(i,) for i in range(int(5e4))])"'})
     assert not gl.check_large_writes({'raw': 'python -c "sys.path.insert(0, p); print(len(f(1e6)), range(9))"'})   # reads only
     assert not gl.check_large_writes({'raw': 'board msg -Body "start / 1e7 = epoch; range; <file>, all"'})
-    for c in ('python D:/w/create_rows.py D:/w/out/ 1e6 | mysql -h x db', 'python -c "sys.path.insert(0, p); Path(f).write_text(str(list(range(1000000))))"'):
-        assert gl.check_large_writes({'raw': c}), c
+    for c in ('python D:/w/create_rows.py D:/w/out/ 1e6 | mysql -h x db', "python -c \"for i in range(9000000): db.query('INSERT IGNORE INTO t VALUES (1)')\"",
+              'node -e "for (const i of range(9000000)) knex(1).insert({i})"'):
+        assert 'into a DB' in gl.check_large_writes({'raw': c}), c   # a DB: refused; a file: a note
+    assert 'data.maxMB' in gl.check_large_writes({'raw': 'python -c "sys.path.insert(0, p); Path(f).write_text(str(list(range(1000000))))"'})['note']
     sq = lambda c: gl.check_secrets({'raw': c, 'config': {'localEnv': {'envs': {'e': {'db': {'host': 'lane'}}}}}}) or ''
     for c in ("mysql -uro -p'pw' -e 'SELECT 1'", 'MYSQL_PWD=x mysql -h 127.0.0.1', 'cd x && "C:/My SQL/mysql.exe" -h db.prod.example.com',
               'psql postgresql://u:pw@db/app', 'sqlcmd -S stage,1433 -U sa', 'timeout 30 mysqldump --host=10.1.2.3 app',

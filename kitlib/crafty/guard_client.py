@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-484 context · L487-587 waits
+Sections: L25-142 crash · L145-255 plain · L258-343 warm · L346-484 context · L487-585 waits
 """
 import json, os, re, sys, time, zlib
 import os.path as osp
@@ -562,15 +562,13 @@ def main():
         _exit(0)
     if tn == 'Monitor':
         note = monitor_rule(j.get('tool_input') or {}, j.get('agent_id'))
-        kit_proc()   # its command runs in a shell too
-        from crafty.lib.guard_basetools import KILL_HOW, base_mode, kill_why
-        if base_mode('kill') == 'on' and (killed := kill_why(str((j.get('tool_input') or {}).get('command') or ''), cwd=str(j.get('cwd') or ''))):
-            deny(f'kit guard: {killed}: {KILL_HOW} (base-tool kill)')
-        if not context().private_reader(j):   # its command runs in a shell and prints here
-            kit_proc()
-            from crafty.lib.guard_localenv import private_command
-            if why := private_command(str((j.get('tool_input') or {}).get('command') or ''), str(j.get('cwd') or '')):
-                deny(why)
+        kit_proc()   # its command runs in bash: every deny of the shell guard holds, its rewrites do not
+        from crafty.lib import guard
+        try:
+            guard._Guard(dict(j, tool_name='Bash'), True).run()
+        except guard._Done as d:
+            if json.loads(d.out)['hookSpecificOutput'].get('permissionDecision') == 'deny':
+                _exit(0, d.out)
         _exit(0, read_out(j, note))
     if os.environ.get('KIT_GUARD_WARM') == '0':
         plain(False)

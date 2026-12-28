@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1098 guard state · L1101-1124 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1082 guard state · L1085-1108 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -748,22 +748,6 @@ class _Guard(_FileRules, _CommandRules):
         if rel and rel != '.' and not re.match(own, rel, re.I):
             return _git('-C', self.live, 'check-ignore', '-q', '--', rel).code == 1
         return False
-
-    def crlf_kit_file(self, p, base):
-        """Git Bash sed -i rewrites tracked CRLF kit files LF."""
-        p = resolve(p, base)
-        if not p or not osp.isfile(p):
-            return None
-        top = _git_out('-C', _parent(p), 'rev-parse', '--show-toplevel')
-        if not top or not osp.exists(_jp(top, 'kitlib/crafty/crafty.py')):
-            return None
-        if _git('-C', top, 'ls-files', '--error-unmatch', '--', p).code != 0:
-            return None
-        try:
-            with open(p, 'rb') as fh:
-                return p if b'\r\n' in fh.read() else None
-        except OSError:
-            return None
 
     def full_of(self, p, base):
         """Resolve literal relative path p against base inside the kit, rejecting shell metacharacters."""

@@ -602,13 +602,13 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
                                                'cd k/kitlib; ' + here(row.format('', t1)), here(row.format('; from _kit import log;', t1)))] == ['data-shape'] * 5   # another file, a path outside the code, a kit program, kit modules
     tb = lambda *fs: 'Traceback (most recent call last):\n' + ''.join(f'  File "{f}", line 3, in f\n    x\n' for f in fs) + "KeyError: 'at'"
     beside, own_f, kit_f, std_f = 'python r/work/agents/a/own.py; python k/crafty/crafty.py check', 'D:/k/r/work/agents/a/own.py', 'D:\\k\\.claude\\kitlib\\_kit\\log.py', 'C:\\Py\\Lib\\json\\decoder.py'
-    assert [fc(c, tb(*fs))[0] for c, fs in ((beside, (own_f,)), (beside, (kit_f, own_f)), (beside, (kit_f,)), (beside, (own_f, kit_f, std_f)), (here(row.format('; from _kit import log;', t1)), ('<stdin>', kit_f)))] == ['data-live'] * 2 + ['data-shape'] * 3   # the deepest frame tells a kit crash
+    assert [fc(c, tb(*fs))[0] for c, fs in ((beside, (own_f,)), (beside, (kit_f, own_f)), (beside, (kit_f,)), (beside, (own_f, kit_f, std_f)), (here(row.format('; from _kit import log;', t1)), ('<stdin>', kit_f)))] == ['data-live'] * 2 + ['py-exception'] * 3   # the deepest frame tells a kit crash: never an accepted class
     at = lambda err, *fs: 'Traceback (most recent call last):\n' + ''.join(f'  File "{f}", line 3, in {n}\n    x\n' for f, n in fs) + err
     me, lib, wrap, part_f = (own_f, '<module>'), ('C:\\Py\\Lib\\subprocess.py', 'run'), ('D:/k/kitlib/_kit/proc.py', 'hidden_init'), ('D:/k/kitlib/bossy/kitbag_settings.py', 'catalog')
     gone, name = 'FileNotFoundError: [WinError 2] The system cannot find the file specified', "NameError: name 'load_json' is not defined"
     assert [adm.fault_kit(at(gone, *fs)) for fs in ((me, lib, wrap, lib), (me, part_f, lib, wrap, lib))] == [False, True]   # the kit's Popen wrapper only passes the caller's own missing program on
     assert [adm.fault_kit(at(e, *fs)) for e, fs in ((name, (me, part_f)), (name, (me, ('D:/k/kitlib/bossy/kitbag.py', 'main'), part_f)), ("KeyError: 'a'", (me, part_f)))] == [False, True, True]   # a part loaded without its entry: the caller's slip
-    assert fc(beside, "KeyError: 'at'", True)[0] == 'data-shape'   # a stored record keeps only the error line: its kit flag
+    assert fc(beside, "KeyError: 'at'", True)[0] == 'py-exception'   # a stored record keeps only the error line: its kit flag
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js
     log = tmp_path / 'faults.jsonl'   # records scanned before py-probe widened: relabelled on read
@@ -623,8 +623,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     (tx / 'agent-a1.jsonl').write_text(''.join(js.dumps({'timestamp': f'{dt.date.today()}T01:00:00Z', 'message': {'content': [b]}}) + '\n' for b in blocks('k1', crash) + blocks('o1', crash.replace('kitlib/_kit', 'own'))), encoding='utf-8')
     monkeypatch.setattr(adm, 'fault_roots', lambda: [('claude', str(tx), '*.jsonl')])
     monkeypatch.setattr(adm, 'kit_path', lambda *a: str(tmp_path / 'cursor.json'))
-    assert adm.fault_scan(1) == 2 and [(r['cls'], r['kit']) for r in map(js.loads, log.read_text(encoding='utf-8').splitlines())] == [('data-shape', True), ('data-live', False)]
-    assert sorted(g['cls'] for g in adm.fault_items(2)) == ['data-live', 'data-shape']
+    assert adm.fault_scan(1) == 2 and [(r['cls'], r['kit']) for r in map(js.loads, log.read_text(encoding='utf-8').splitlines())] == [('py-exception', True), ('data-live', False)]
+    assert sorted(g['cls'] for g in adm.fault_items(2)) == ['data-live', 'py-exception']
     row = lambda n, due, rec: {'sig': f'c{n} ' + 'x' * 200, 'cls': 'c', 'hits': 3, 'agents': 2, 'days': 2, 'due': due, 'held': False, 'late': 0, 'recurring': rec, 'prevent': 'guard script-faults: x (y)'}
     monkeypatch.setattr(adm, 'fault_scan', lambda days=1: 0)   # default: the open rows, the prevention's kind, the rest in the named file; --all: every row whole
     monkeypatch.setattr(adm, 'fault_items', lambda days=7: [row(i, i < 2, True) for i in range(14)] + [row(14, False, False)])
