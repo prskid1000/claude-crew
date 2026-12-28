@@ -1,8 +1,8 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-577 file rules · L580-1129 command rules"""
-import glob, os, re, time
+Sections: L16-136 helpers · L139-586 file rules · L589-1128 command rules"""
+import os, re, time
 import os.path as osp
 
 from _kit import config, host, params, paths, stops
@@ -259,18 +259,27 @@ class _FileRules:
         return [x for x in re.split(r'\r?\n|;|&&|\|\||\|', t) if x.strip()]
 
     def check_in_place(self):
-        """An agent's sed -i / perl -i on a file of a main checkout: the command word only, quoted names and globs too."""
-        base = self.here
+        """An agent's sed -i / perl -i in a main checkout or the live kit: the command word only; a glob or a piped list counts as its folder."""
+        base = old = self.here
+        words = []
         for seg in split_command_segments(strip_docs(self.raw), self.tn) if self.in_.get('agent_id') else []:
-            seg = re.sub(r'^\s*(?:(?:then|do|else|elif|if|while|until|!|\{|command|sudo|nohup|time|exec|env|xargs|\w+=\S*)\s+)*', '', seg)
-            words = [x.strip('\'"') for x in re.findall(r"""(?:"[^"]*"|'[^']*'|[^\s"'])+""", seg)]
+            m = re.match(r'\s*(?:(?:then|do|else|elif|if|while|until|!|\{|command|sudo|nohup|time|exec|env|xargs(?:\s+-\S+(?:\s+(?:\d+|\{\}))?)*|\w+=\S*)\s+)*', seg)
+            before, words = words, [re.sub('["\']', '', x) for x in re.findall(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'])+""", seg[m.end():], re.S)]
             if len(words) > 1 and re.match(rf'^({CD_WORDS})$', words[0], re.I):
-                base = self.full_of(words[1], base)
-            elif words and re.match(r'(?i)^\\?(?:.*[\\/])?(?:sed|perl)(?:\.exe)?$', words[0]) and re.search(r'\s(?:-(?![IMmdDef])[A-Za-z0-9]*i|--in-place)', re.sub(QUOTED_RX, '""', seg)):
-                for x in words[1:]:
-                    hit = glob.glob(_jp(base or '', x))[:1] if re.search(r'[*?]', x) and (base or is_rooted(x)) else [x]
-                    if hit and osp.isfile(self.full_of(hit[0], base) or '') and (pw := self.main_checkout_why(hit[0], base)):
-                        self.deny(f'kit guard: {x} {pw} (rule write-place)')
+                base, old = old if words[1] == '-' else self.full_of(words[1], base), base
+            if not (words and re.match(r'(?i)^\\?(?:.*[\\/])?(?:sed|perl)(?:\.exe)?$', words[0]) and re.search(
+                    r'\s(?:-(?:(?![IMmdDef])[A-Za-z0-9])*i|--in-place)', re.sub(QUOTED_RX, '""', seg[m.end():]))):
+                continue
+            code = [y for x, y in zip(words, words[1:]) if re.match(r'-\w*[ef]$|--(expression|file)$', x)] or [x for x in words[1:] if not x.startswith('-')][:1]
+            names = [x for x in words[1:] if x not in code and x != '{}']
+            if 'xargs' in m[0] and not any('$' in x for x in before):   # the names come from the command before: its full paths, else this folder
+                names += [x + '/*' for x in before if is_rooted(drive_path(x))] or ['*']
+            for x in names:
+                at = re.split(r'[*?\[{]', x)[0]
+                f = _jp(osp.dirname(at) or '.', '_') if at != x else x
+                if at != x or osp.isfile(self.full_of(x, base) or ''):
+                    if why := self.main_checkout_why(f, base) or (at != x and not self.live_ok and self.live_file(f, base) and self.live_why):
+                        self.deny(f'kit guard: {x} {why} (rule write-place)')
 
     def check_deletes(self):
         """Deny destructive deletes against kit dirs, dependency stores, DB dirs, or protected files."""
@@ -1099,16 +1108,6 @@ class _CommandRules:
         elif heavy and not gated:
             self.deny(f"Heavy builds/tests go through the memory gate: python -X utf8 {dev} check -Dir <module> [-Step test -Tests X | -Step build], else crafty.py gate -Dir <dir> "
                       "-Cmd '<cmd>' -Log <crafty.py dir file> (prints a digest, not the whole log).")
-
-    def check_started(self):
-        """The builds a python -c / node -e / npx -c / su -c text starts: the memory gate's too."""
-        runs = re.findall(r"""(?:\bos\.(?:system|popen)|\bsubprocess\.\w+|\bexec(?:Sync)?|\bspawn(?:Sync)?)\(\s*["']([^"'\n]+)""", self.raw) if re.search(
-            r'(?m)(?:^|[;&|(])\s*(?:\S*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?\s[^|;&\n]*-[ce]\b', self.cmd) else []
-        runs += re.findall(r"""(?m)(?:^|[;&|(])\s*(?:npx|su)\s[^|;&\n"']*-c\s+["']([^"'\n]+)""", self.raw)
-        if runs:
-            was, self.cmd, self.raw = (self.cmd, self.raw), '\n'.join(runs), '\n'.join(runs)
-            self.check_heavy()
-            self.cmd, self.raw = was
 
     def bg_note(self):
         """Background shells: endless waits / stdin reads hang for hours."""

@@ -77,11 +77,13 @@ def test_guard_denies_agent_edit_in_main_checkout(module_kit, tmp_path):
         got = [str('lease a worktree first' in crafty(module_kit, 'guard', '-Json', json.dumps(hk(a))).out) for a in ({'agent_id': 'a1'}, {})]
         sh = lambda c: crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(mc), 'tool_input': {'command': c}, 'agent_id': 'a1'})).out
         got += [str('lease a worktree first' in sh(c)) for c in ('sed -i s/x/y/ a.ts', 'cd . && perl -pi -e s/x/y/ a.ts', 'sed -n 1,5p a.ts',
-                                                                   "/usr/bin/sed -i s/x/y/ 'a.ts'", 'perl -lpi -e s/x/y/ *.ts', 'grep -n sed -i a.ts', f'( cd "{tmp_path}"; sed -i s/x/y/ a.ts )')]
+                                                                   "/usr/bin/sed -i s/x/y/ 'a.ts'", 'perl -lpi -e s/x/y/ *.ts', f"sed -i s/x/y/ '{mc}'/*.ts", 'sed -i s/x/y/ {a,b}.ts', 'grep -rl x . | xargs sed -i s/x/y/',
+                                                                   f'cd "{tmp_path}"; cd - && sed -i s/x/y/ a.ts', 'grep -n sed -i a.ts', f'( cd "{tmp_path}"; sed -i s/x/y/ a.ts )',
+                                                                   f'grep -rl x "{tmp_path}/w" | xargs sed -i s/x/y/', f"sed -i '1{{s/x*/y/}}' '{tmp_path}'/w/*.ts", 'perl -wMstrict -ne print a.ts')]
         got += [str('top of a shared main checkout' in sh(c)) for c in ("awk '/x/{c=3} c-->0{print $0}' a.ts", 'echo x > notes', 'echo x > zz{b}.txt')]   # awk code is no path
     finally:
         local_cfg(module_kit, None)
-    assert got == ['True', 'False', 'True', 'True', 'False', 'True', 'True', 'False', 'False', 'False', 'True', 'True']
+    assert ' '.join(got) == 'True False True True False' + ' True' * 6 + ' False' * 5 + ' False True True'
 
 
 def test_guard_wt_new_of_the_kit_skips_the_pool_rule():
