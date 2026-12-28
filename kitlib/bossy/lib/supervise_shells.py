@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it (none for one proven outside the w
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-448 shells · L451-662 memory"""
+Sections: L20-448 shells · L451-674 memory"""
 import datetime, glob, json, os, re, time
 import os.path as osp
 
@@ -558,7 +558,8 @@ def _snap(pid):
             row = {'pid': q.pid, 'ppid': 0, 'name': '', 'cmd': '', 'created': None, 'cwd': ''}
             out.append(row)
             for key, read in (('name', q.name), ('cmd', lambda: ' '.join(f'"{a}"' if ' ' in a else a for a in q.cmdline())), ('cwd', q.cwd),
-                              ('created', lambda: datetime.datetime.fromtimestamp(q.create_time(), UTC)), ('ppid', q.ppid)):
+                              ('created', lambda: datetime.datetime.fromtimestamp(q.create_time(), UTC)), ('ppid', q.ppid),
+                              ('tx', lambda: q.environ().get('KIT_TRANSCRIPT', ''))):
                 try:
                     row[key] = read()
                 except Exception:   # ended meanwhile, or no access: that field stays empty
@@ -573,7 +574,13 @@ def _roots():
     """The folders this workspace's agents work in (workspace, repos, worktrees), as _norm_dir writes them, each ending in /."""
     from _kit import config
     c = config.conf(paths.main_clone())
-    return {_norm_dir(osp.abspath(r)).rstrip('/') + '/' for r in [c.workspace, c.repos_root, *c.worktree_roots] if r}
+    return {_norm_dir(osp.abspath(r)).rstrip('/') + '/' for r in [c.workspace, c.repos_root, *c.worktree_roots, c.claude_project_dir] if r}
+
+
+def _places():
+    """Folders that prove no owner: every session's agents work in the temp folders too."""
+    import tempfile
+    return {_norm_dir(osp.realpath(tempfile.gettempdir())).rstrip('/') + '/', '/tmp/', '/var/tmp/'}   # arch-ok: matches other programs' temp paths, writes none
 
 
 def _script_path(p):
@@ -582,15 +589,18 @@ def _script_path(p):
     return a if re.match(r'(?i)^(?:[a-z]:)?[\\/]', a) else ''
 
 
-def _outside(chain, own, cli):
-    """True when a working folder, a script path or the agent CLI above is known and every one of them, and each command line, is outside
-    the workspace and its worktrees."""
-    roots, rows = _roots(), [*chain, *own, *([cli] if cli else [])]
-    if any(r in _norm_dir(p['cmd']) + '/' for p in rows for r in roots):
+def _outside(chain, own, clis, tx=''):
+    """True when a working folder or a script path is known and every one of them, each command line, the agent CLIs above and the
+    process's transcript are outside the workspace and its worktrees; a CLI whose folder is not known, or a temp folder, proves nothing."""
+    roots, rows = _roots(), [*chain, *own, *clis]
+    if any(r in _norm_dir(t) + '/' for t in [*(p['cmd'] for p in rows), tx] for r in roots):
         return False
-    seen = [p.get('cwd') or _cwd(p['pid']) for p in (chain[0], *own, *([cli] if cli else []))] + [_script_path(p) for p in chain]
+    homes = [p.get('cwd') or _cwd(p['pid']) for p in clis]
+    if not all(homes):
+        return False
+    seen = [*homes, *(p.get('cwd') or _cwd(p['pid']) for p in (chain[0], *own)), *map(_script_path, chain)]
     seen = [_norm_dir(x).rstrip('/') + '/' for x in seen if x]
-    return bool(seen) and not any(x.startswith(r) for x in seen for r in roots)
+    return bool(seen) and not any(x.startswith(r) for x in seen for r in roots | _places())
 
 
 AGAIN_SEC = 86400   # one wake a day for a script name no one can be named for
@@ -599,17 +609,14 @@ AGAIN_SEC = 86400   # one wake a day for a script name no one can be named for
 def name_big(big, limit_gb, procs=None, hits=None, send=None):
     """One line per agent (its proven processes and those in doubt apart) on big [(pid, name, private bytes, start)], to it and the
     coordinator; each process once (cache/mem-named.json). No agent's process, or one proven outside the workspace: no line. One no agent
-    can be named for wakes once a day per script name, then only counts. Command line and parent go to the calls log. Ends nothing."""
+    can be named for wakes once a day per script name (key 0@<name>), then only counts. Program, script, folder and parent of each go
+    to the calls log, no other argument (it may hold a secret). Ends nothing."""
     f = osp.join(paths.kit_path('cache', create=True), 'mem-named.json')
     was = jsonio.read_json(f, {}) or {}
     big = sorted((b for b in big if f'{b[0]}@{b[3]}' not in was and not SERVICE.match(b[1]) and not CAPPED.match(b[1])), key=lambda b: -b[2])
     if not big:
         return []
     snaps = {b[0]: _snap(b[0]) for b in big}   # first: the full look takes long enough for one to end
-    for pid, rows in snaps.items():
-        if rows:
-            up = rows[1] if rows[1:] else {}
-            log.write_log('calls', 'mem-big', {'pid': pid, 'cmd': rows[0]['cmd'], 'cwd': rows[0]['cwd'], 'ppid': rows[0]['ppid'], 'parent': up.get('name', ''), 'parentCmd': up.get('cmd', '')})
     procs = sweep_procs(fresh=True) if procs is None else procs
     have = {p['pid'] for p in procs}
     procs = procs + list({r['pid']: r for rows in snaps.values() for r in rows if r['pid'] not in have}.values())
@@ -617,7 +624,7 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
     by_id, board, of = {p['pid']: p for p in procs}, _json_files(paths.kit_path('board')), {}
     one = sum(util.holder_alive(r) is not False for r in _json_files(paths.kit_path('live-sessions'))) < 2   # two windows: whose it is is not known
     work = re.compile(re.escape(_norm_dir(paths.kit_path('agents'))) + r'/([\w.-]+)')
-    scripts, again = dict(was.get('scripts') or {}), []
+    again = []
     for pid, name, size, _ in big:
         chain, below = _chain(pid, by_id)
         if not chain:
@@ -630,22 +637,27 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
             who, sure = o['name'], below and bool(one if o['coordinator'] else o.get('live'))   # one that left ends nothing
         elif folder:   # its shell ended: the work folder it runs from
             who, sure = folder[1], False
-        elif not ran and _outside(chain, own, by_id.get(chain[-1]['ppid']) if below else None):   # another session's or the owner's own
+        elif not ran and _outside(chain, own, [by_id[s['ppid']] for s in ([chain[-1]] if below else own) if s['ppid'] in by_id],
+                                  next((r.get('tx') or '' for r in snaps[pid][:1]), '')):   # another session's or the owner's own
             continue
         elif ran or own or (below and SHELL.match(chain[-1]['name'])) or (not below and _marked(pid)):   # a path in a variable, a loop, code from stdin: no text to search for
             who, sure = '', False
         else:
             continue
+        if snaps[pid]:
+            me, up = ({**r, 'script': _script_path(r) or own_script(r)} for r in [*snaps[pid], {'name': '', 'cmd': '', 'cwd': ''}][:2])
+            log.write_log('calls', 'mem-big', {'pid': pid, 'program': me['name'], 'script': me['script'], 'cwd': me['cwd'], 'ppid': me['ppid'],
+                                               'parent': up['name'], 'parentScript': up['script'], 'parentCwd': up['cwd']})
         by_prog = sorted(reversed(chain), key=lambda p: bool(SHELL.match(p['name'])))   # the top program first, its shells last
         what = next(filter(None, map(own_script, by_prog)), 'arguments not shown')   # they, and the call, may hold a secret
         row = (pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({what})")
         if not who and what != 'arguments not shown':
-            at, n = scripts.get(what) or (0, 0)
+            at, n = was.get(f'0@{what}') or (0, 0)
             if time.time() - at < AGAIN_SEC:
-                scripts[what] = (at, n + 1)
+                was[f'0@{what}'] = (at, n + 1)
                 again.append(f"MEMORY again, owner not proven: {row[1]}, {n + 1} times since {time.strftime('%H:%M', time.localtime(at))}; nobody ends it")
                 continue
-            scripts[what] = (time.time(), 1)
+            was[f'0@{what}'] = (time.time(), 1)
         of.setdefault((who, bool(who and sure)), []).append(row)
     from bossy.lib import supervise_report
     send, lines = send or supervise_report.send_board_msg, []
@@ -657,6 +669,6 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
                      + ('Its agent ends it now: TaskStop its shell, or kill the pid it started ($!); refused: board msg -To coordinator -Kind blocked' if sure else 'Owner not proven or gone: the coordinator checks whose it is, nobody ends it before'))
         for to in dict.fromkeys([who or 'coordinator', 'coordinator']):
             send('supervise', to, lines[-1], 'rule', 'supervise.procMaxGB')
-    keep = {k: v for k, v in was.items() if k != 'scripts' and int(k.split('@')[0]) in by_id}
-    jsonio.write_atomic(f, json.dumps({**keep, **{f'{b[0]}@{b[3]}': 1 for b in big}, 'scripts': scripts}))
+    keep = {k: v for k, v in was.items() if (time.time() - v[0] < AGAIN_SEC if k.startswith('0@') else int(k.split('@')[0]) in by_id)}
+    jsonio.write_atomic(f, json.dumps({**keep, **{f'{b[0]}@{b[3]}': 1 for b in big}}))
     return lines + again

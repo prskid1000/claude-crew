@@ -61,6 +61,9 @@ def test_patch_guards_text_and_evidence(tmp_path):
         mp.setattr(finalize, 'read_json', lambda p, *a: None if str(p).endswith('run.json') else real_read(p, *a))
         with pytest.raises(RuntimeError, match='run.json is there but was not read'):
             results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
+        mp.setattr(finalize, 'read_json', lambda p, *a: None if '.patch-check-' in str(p) else real_read(p, *a))   # nor the file it judges
+        with pytest.raises(RuntimeError, match='was not read'):
+            results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
     with pytest.MonkeyPatch.context() as mp:   # exit 2 is silent only for an unlisted kind, not for an unread templates.md or script
         from _kit import os_, proc
         said = []

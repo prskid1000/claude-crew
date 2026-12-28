@@ -404,9 +404,9 @@ def prose_now(run_dir, code, results='results.json'):
     """results patch: prose_findings on the file as -Check -FixNames judges it, early -> (findings, FIT lines); no run.json or item: ([], []);
     one of the two files there and not read: Unfinished, never a pass."""
     run, d = read_json(f'{run_dir}/run.json'), osp.join(run_dir, code)
-    if run is None and osp.exists(f'{run_dir}/run.json'):
+    if not isinstance(run, dict) and osp.exists(f'{run_dir}/run.json'):
         raise Unfinished('run.json is there but was not read')
-    item = next((i for i in L((run or {}).get('items') if isinstance(run, dict) else None) if isinstance(i, dict) and s(i.get('code')) == code), None)
+    item = next((i for i in L(run.get('items') if run else None) if isinstance(i, dict) and s(i.get('code')) == code), None)
     if not item:
         return [], []
     res = read_json(osp.join(d, results))

@@ -3,6 +3,8 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-tick. Exit code
 import json, os, re, subprocess, sys, time
 import os.path as osp
 
+import tempfile
+
 import pytest
 
 from bossy.lib import supervise_resources as sr
@@ -636,12 +638,14 @@ def test_a_line_shows_no_arguments(kit_env, monkeypatch, known):
 FILM = 'python D:/Media/.claude/kitlib/film.py'
 PLACES = [   # the process's command line, its cwd, its shell's CLI cwd ('' = no CLI above: an orphan), placed outside
     ('script path', FILM, '', '', True), ('working folder', 'python film.py', 'D:/Media', '', True), ('parent chain', 'python -', '', 'D:/Media', True),
-    ('our CLI above', FILM, 'D:/Media', 'D:/w', False), ('our folder', FILM, 'D:/w/a', '', False), ('nothing known', 'python film.py', '', '', False)]
+    ('our CLI above', FILM, 'D:/Media', 'D:/w', False), ('our folder', FILM, 'D:/w/a', '', False), ('nothing known', 'python film.py', '', '', False),
+    ('our path in the command', 'python D:/w/a.py', 'D:/Media', 'D:/Media', False), ('CLI folder not known', 'python film.py', 'D:/Media', '?', False),
+    ('temp folder', 'python film.py', 'TEMP', '', False),('tmp script, folder not known', 'python /tmp/film.py', '', '', False)]
 
 
 @pytest.mark.parametrize('cmd, cwd, cli, outside', [c[1:] for c in PLACES], ids=[c[0] for c in PLACES])
 def test_a_process_proven_outside_the_workspace_wakes_nobody(kit_env, monkeypatch, cmd, cwd, cli, outside):
-    monkeypatch.setattr(shells, '_cwd', lambda pid: {1: cli, 500: cwd}.get(pid, ''))
+    monkeypatch.setattr(shells, '_cwd', lambda pid: {1: cli.strip('?'), 500: tempfile.gettempdir() if cwd == 'TEMP' else cwd}.get(pid, ''))
     monkeypatch.setattr(shells, '_marked', lambda pid: True)
     base = _family()[0]
     under = [base, dict(base, pid=12, ppid=1, name='bash.exe', cmd="bash -c eval 'x'")] if cli else []
@@ -649,6 +653,34 @@ def test_a_process_proven_outside_the_workspace_wakes_nobody(kit_env, monkeypatc
     sent = []
     lines = shells.name_big([(500, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=procs, hits={}, send=lambda *a: sent.append(a))
     assert (lines, sent) == ([], []) if outside else lines[0].startswith('MEMORY of an agent not known')
+
+
+@pytest.mark.parametrize('case', ['our live shell', 'our transcript', 'another call ran it'])
+def test_an_orphan_of_ours_that_left_the_workspace_still_wakes(kit_env, monkeypatch, case):
+    base, cmd = _family()[0], 'python D:/Media/big.py'
+    monkeypatch.setattr(shells, '_cwd', lambda pid: {1: 'D:/w', 500: 'D:/Media', 12: 'D:/Media'}.get(pid, ''))
+    monkeypatch.setattr(shells, '_marked', lambda pid: True)
+    monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': 'a1', 'coordinator': False, 'live': True})
+    procs, hits = [dict(base, pid=500, ppid=900, name='python.exe', cmd=cmd)], {}
+    if case == 'our live shell':   # Git Bash's timeout cut the parent link: the CLI is above the shell only
+        procs += [base, dict(base, pid=12, ppid=1, name='bash.exe', cmd=f"bash -c eval 'timeout 900 {cmd}'")]
+    elif case == 'our transcript':
+        from _kit import config
+        tx = osp.join(config.claude_project_dir(sr.paths.main_clone()), 's.jsonl')
+        monkeypatch.setattr(shells, '_snap', lambda pid: [dict(procs[0], cwd='D:/Media', tx=tx)])
+    else:   # a call two transcripts ran: whose it is is not proven
+        hits = {500: {'file': 'a1', 'cmd': cmd, 'at': base['created'].isoformat(), 'shared': True}}
+    lines = shells.name_big([(500, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=procs, hits=hits, send=lambda *a: None)
+    assert [x.split(':')[0] for x in lines] == ['MEMORY of an agent not known']
+
+
+def test_every_folder_an_agent_works_in_is_a_root(kit_env, monkeypatch):
+    import types
+    from _kit import config
+    conf = types.SimpleNamespace(workspace='D:/a', repos_root='D:/b', worktree_roots=['D:/c', 'D:/d'], claude_project_dir='D:/e')
+    with monkeypatch.context() as mp:   # conftest clears conf's cache after the test
+        mp.setattr(config, 'conf', lambda kit=None: conf)
+        assert {f'd:/{n}/' for n in 'abcde'} <= shells._roots()
 
 
 def test_an_unplaced_script_wakes_once_then_counts_and_an_ended_one_is_recorded(kit_env, monkeypatch):
@@ -660,9 +692,15 @@ def test_an_unplaced_script_wakes_once_then_counts_and_an_ended_one_is_recorded(
     go = lambda pid: shells.name_big([(pid, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=[], hits={}, send=lambda *a: kinds.append(a[3]))   # it ended before the full look
     assert '(words.py)' in go(500)[0] and '2 times since' in go(501)[0] and '3 times since' in go(502)[0]
     assert kinds == ['rule', 'report', 'report']   # a report rings nobody
+    later = time.time() + shells.AGAIN_SEC + 1
+    with monkeypatch.context() as mp:
+        mp.setattr(shells.time, 'time', lambda: later)
+        go(503)
+    assert kinds[-1] == 'rule'   # a day on: it wakes again
     from _kit import jsonio, log
     seen = next(o for o in jsonio.read_jsonl(log.log_file('calls')) if o.get('event') == 'mem-big')
-    assert (seen['cmd'], seen['ppid'], seen['parent'], seen['parentCmd']) == ('python words.py', 900, 'bash.exe', 'bash -c words')
+    assert (seen['program'], seen['script'], seen['ppid'], seen['parent']) == ('python.exe', 'words.py', 900, 'bash.exe')
+    assert 'bash -c words' not in json.dumps(seen)   # no other argument: it may hold a secret
 
 
 @pytest.mark.parametrize('pct, wakes', [(95, True), (50, False)])
