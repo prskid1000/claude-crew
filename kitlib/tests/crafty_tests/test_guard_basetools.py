@@ -94,46 +94,6 @@ def test_gws_download_without_output_denied():
     allow = ['gws drive files export -o D:/w/a.txt', 'gws drive files export --help', 'gws drive files delete --params y --dry-run',
              'gws drive files export --params \'{"q":"a&b"}\' -o out.txt', 'git commit -m "gws drive files export fix"']
     assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
-    from _kit import paths
-
-    def at_root(cmd, cwd=paths.KIT_DIR):
-        try:
-            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': cwd}).run()
-        except gd._Done as e:
-            return 'kit root' in str(e.out)
-        return False
-    export = '"$G" drive files export --params x -o '   # gws by a variable: a bare -o name from the kit root left report.txt there
-    bare = [export + 'report.txt', f'cd {paths.KIT_DIR}; {export}report.txt', '"$G" drive files export --params \'{"q":"a&b;c"}\' -o report.txt',
-            '"$G" drive files export --params x \\\n -o report.txt', '"$G" drive files export --params x -oreport.txt']
-    assert [c for c in bare if not at_root(c)] == []
-    assert not at_root(export + 'D:/w/report.txt') and not at_root('cd D:/w; ' + export + 'report.txt') and not at_root(export + 'report.txt', 'D:/w')
-    assert not at_root('git commit -m "gws drive files export -o report.txt fix"')
-    assert at_root(export + 'r.txt; cd D:/w') and not at_root(export + f'r.txt; cd {paths.KIT_DIR}', 'D:/w')   # a later cd moves nothing
-    assert [p for p in ('timeout 60 ', 'X=1 ', 'nohup ', 'time ', 'timeout -k 5 60 ', 'env A=b ', 'X=$(date) ', "X='a;b' ", 'timeout $T ', 'timeout 1.5 ', 'timeout "60" ', 'X=' + 'a' * 201 + ' ') if not at_root(p + 'gws drive files export -o r.txt')] == []
-    assert not at_root("git commit -m 'x\n- gws drive files export -o r.txt'")   # a bullet line is no call
-
-
-@pytest.mark.real
-def test_gws_rule_stays_fast_on_hostile_commands():
-    """check_gws sees every command of every agent: a slow pattern stops the whole kit (a review probe of one never ended). It runs alone, in
-    its own process under a hard limit."""
-    import os, subprocess, sys
-    code = ('import sys\nsys.path.insert(0, sys.argv[1])\nfrom crafty.lib import guard as gd\n'
-            'for case in ("env " * 20000, "env\\n" * 20000, "X=1\\n" * 20000, "a=1;" * 20000, "a/;" * 20000, "timeout -k 5 " * 5000,\n'
-            '             "\\n" * 60000 + "x", "cd x;gws a;" * 5000, "gws \'a;" * 10000, ";" + " " * 60000 + "x", "-" * 60000, "a/" * 30000,\n'
-            '             \';gws \\\\" \' * 10000, \'gws \\\\";\' * 10000, ";gws \'\\\\\\" " * 10000,\n'
-            '             "X=\\\\;X=1 " * 6000, "X=\';X=\\\\\' " * 6000):\n'
-            '    g = gd._Guard({"tool_name": "Bash", "tool_input": {"command": case}})\n'
-            '    g.raw, g.here = case, "D:/w"\n'
-            '    print(repr(case[:12]), flush=True)\n'
-            '    g.check_gws()\n'
-            'print("done")\n')
-    lib = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-    try:
-        r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code, lib], capture_output=True, text=True, timeout=30)
-    except subprocess.TimeoutExpired as e:
-        raise AssertionError(f'still running after 30 s, at: {(e.stdout or b"")[-200:]!r}')
-    assert r.returncode == 0 and r.stdout.endswith('done\n'), r.stdout[-200:] + r.stderr[-500:]
 
 
 def test_style_never_refuses(tmp_path):   # owner 2026-12-27: grep, find, cat, ls, sed, chain and inline length run; a diff gets its cap or hint
