@@ -6,7 +6,7 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env drop -File <f> -Lines <a-b> -Agent <id> [-Seen <stamp>]: comment lines of an env file in your own worktree: shown masked, then deleted
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L16-74 names · L77-175 values · L178-383 view · L386-646 verbs"""
+Sections: L16-79 names · L82-180 values · L183-388 view · L391-651 verbs"""
 import json
 import os
 import re
@@ -23,6 +23,11 @@ HOLDER = re.compile(r'(?i)^\.env|\.env$|\.env\.|^\.(netrc|npmrc|pypirc|pgpass|my
 BY_TEXT = re.compile(r'(?i)(^|[._-])local\.\w+$|\.local\.|credential|secret|(?<!design)(?:^|[._-])tokens?\.json$|mcp[\w.-]*\.json$|^id_[a-z0-9]+$')
 FOLDER = re.compile(r'(?i)/\.(aws|kube|docker|ssh|gnupg)/.+$')
 MAX_BYTES = 2_000_000
+# HOLDER, BY_TEXT and FOLDER again as the globs a search leaves out (never narrower than by_name; a case in the guard's test keeps them so)
+SKIP_NAMES = ('.env*', '*.env', '*.env.*', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.my.cnf', '.git-credentials', '.htpasswd', '.dockercfg', '.claude.json', 'environ',
+              '*.pem', '*.key', '*.pfx', '*.p12', '*.p8', '*.ppk', '*.jks', '*.keystore', 'id_*', '*secret*', '*credential*', '*.local.*', 'local.*', '*_local.*',
+              '*-local.*', 'token.json', 'tokens.json', '*.token.json', '*.tokens.json', '*_token.json', '*_tokens.json', '*-token.json', '*-tokens.json', '*mcp*.json')
+SKIP_FOLDERS = ('.aws', '.kube', '.docker', '.ssh', '.gnupg')
 
 
 def leaf_of(f):

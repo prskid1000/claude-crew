@@ -539,3 +539,46 @@ def test_env_drop_under_another_agents_id_is_denied(tmp_path, monkeypatch):   # 
     assert 'rule agent-id' in run(d + 'devy-b') and run(d + 'devy-a; git add -A') is None
     for c in ('git add -A && git commit -m "x: crafty.py env drop -Agent <id>"', 'grep -rn -A 3 "crafty.py env drop" kitlib', 'bossy.py board msg -To devy-b -Agent devy-a -Text "crafty.py env drop"'):
         assert run(c) is None, c
+
+
+@pytest.mark.real
+def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(tmp_path):   # 28 refused searches of 2026-12-28
+    import fnmatch
+    import shutil
+    import subprocess
+    from crafty.lib import guard_localenv as gl
+    secrets = ('.env', 'conf/app.local.json', 'conf/.ENV.prod', 'deep/er/client_secret.json', 'deep/token.json', '.aws/credentials', 'keys/id_rsa', 'k/server.pem', '.mcp.json')
+    for f, x in {**{f: 'PIN=made_up\n' for f in secrets}, 'src/a.py': 'PIN = load()\n', 'devy-token-fix/b.txt': 'PIN here\n'}.items():
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text(x, encoding='utf-8')
+    for f in secrets + ('a/config.local.yml', 'a/local.properties', 'a/kit_local.json', 'a/my-token.json', 'x/.docker/config.json', 'a/db.credentials', 'a/Secrets.yaml', 'a/.netrc'):
+        folders, leaf = set(f.lower().split('/')[:-1]), f.lower().split('/')[-1]
+        assert pf.by_name(f) and (folders & set(pf.SKIP_FOLDERS) or any(fnmatch.fnmatchcase(leaf, g) for g in pf.SKIP_NAMES)), f   # a search never shows more than a read
+    run = lambda c, who='devy': gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'agent_id': 'a', 'agent_type': who}})
+    git = shutil.which('git')
+    bash = next(b for b in (os.path.join(os.path.dirname(os.path.dirname(git)), 'bin', 'bash.exe'), shutil.which('bash')) if b and os.path.isfile(b))
+    sh = lambda c: subprocess.run([bash, '-c', c], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    searches = ['grep -rn PIN .', 'grep -rn PIN . | head -50', 'egrep -r "PIN|x" .', 'fgrep -r PIN .', 'grep -r PIN . 2>/dev/null', "grep -rn --include='.env*' --include='*' PIN .", 'grep -rn PIN -- .',
+                f'grep -rn PIN {tmp_path.as_posix()}', 'cd src && grep -rn PIN ..', 'if true; then grep -rn PIN .; fi', 'x=$(grep -rn PIN .); echo "$x"']
+    for c in searches + (['rg -uu PIN .', "rg -uu -g '.env*' -g '*' PIN .", 'rg --hidden --no-ignore PIN'] if shutil.which('rg') else []):
+        out = run(c)
+        assert isinstance(out, dict) and not run(c, 'kitty'), (c, out)
+        done = sh(out['prefix'] + c)
+        assert 'a.py' in done.stdout and 'b.txt' in done.stdout and 'made_up' not in done.stdout + done.stderr, (c, done.stdout, done.stderr)
+    assert "--iglob=!.env*" in run("rg -uu PIN . -g '**/.env'")['prefix']   # ran as typed and printed the .env
+    done = sh('rg() { printf "own %s\\n" "$@"; }; ' + run('rg PIN .')['prefix'] + 'rg PIN .')   # an agent shell's rg is a function: it still runs, with the leave-outs
+    assert {'own PIN', 'own --iglob=!.env*', 'own --iglob=!**/.aws/**'} <= set(done.stdout.splitlines()), (done.stdout, done.stderr)
+    from crafty.lib import guard
+    c = 'grep -rn PIN .; git log --oneline'
+    verdict = guard.judge(c, tmp_path.as_posix())
+    assert verdict[0] != 'deny' and 'function kit_grep' in verdict[2] and 'head -' in verdict[2], verdict
+    done = sh(verdict[2])
+    assert 'a.py' in done.stdout and 'made_up' not in done.stdout + done.stderr, done.stdout
+    refused = ('cat .env', 'cat .en*', 'cat conf/*.json', 'f=.env; cat $f', 'd=conf; cat "$d/app.local.json"', 'find . -type f -exec cat {} \\;', 'find . -name .env | xargs cat', 'grep PIN .env', 'grep -rn PIN .env',
+               'grep -r PIN . .env', 'grep -rn PIN . conf/app.local.json', 'rg PIN .env', 'grep -rn PIN .; cat .env', 'grep -R PIN .', 'grep -rn PIN .aws', 'find . | xargs grep PIN', 'command grep -rn PIN .',
+               'timeout 9 grep -rn PIN .', 'bash -c "grep -rn PIN ."', 'grep(){ command grep "$@"; }; grep -r PIN .', 'function grep { command grep "$@"; }; grep -r PIN .', 'unset -f grep; grep -r PIN .',
+               "bash <<'E'\ngrep -rn PIN .\nE", "cat <<'E' | bash\ngrep -rn PIN .\nE")
+    for c in refused:
+        out = run(c)
+        assert isinstance(out, str) and 'rule private-file' in out, (c, out)
+        assert not run(c, 'kitty'), c

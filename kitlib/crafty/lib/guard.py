@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1089 guard state · L1092-1115 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1096 guard state · L1099-1122 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -585,7 +585,7 @@ class _Guard(_FileRules, _CommandRules):
         self.cmd_in = self.cmd
         self.raw = self.typed = None   # typed: the command as sent, while raw holds its inner commands or its second reading
         self.second, self.judged, self.waived = False, [], set()   # judged: the texts whose decision is used; waived: the no-task reasons logged
-        self.rw_cmd, self.rw_why, self.rw_set = None, [], {}
+        self.rw_cmd, self.rw_why, self.rw_set, self.rw_prefix = None, [], {}, ''
         self.layout_note, self.cues = None, ''   # cues: the command's notes, a Monitor's answer shows them
         self.off = []
         self.win = is_win()
@@ -698,7 +698,7 @@ class _Guard(_FileRules, _CommandRules):
         same = self.rw_cmd is None or self.rw_cmd == self.cmd_in
         h = self.in_
         bypass = _ieq(h.get('permission_mode'), 'by' + 'passPermissions')
-        if same and not self.rw_set:   # a rewrite that changes nothing is not one
+        if same and not self.rw_set and not self.rw_prefix:   # a rewrite that changes nothing is not one
             if (to := self.caller_export(self.cmd_in, bypass)) != self.cmd_in:
                 raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': 'kit guard: the call names its agent to the kit script',
                                                        'updatedInput': dict(self.ti, command=to), **({'additionalContext': '\n'.join(notes)} if notes else {})}}))
@@ -717,6 +717,7 @@ class _Guard(_FileRules, _CommandRules):
         ti = {k: v for k, v in dict(ti, **self.rw_set).items() if v is not None}
         # owner 2026-11-30: a kit command runs rewritten with no prompt in any mode; other commands: the person sees the rewrite
         dec = 'allow' if bypass or self.kit_command(ti['command']) else 'ask'
+        ti['command'] = self.rw_prefix + ti['command']   # last: a later rewrite, built from the typed text, cannot drop it
         if dec == 'allow':
             ti['command'] = self.caller_export(ti['command'], True)
         raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': dec, 'permissionDecisionReason': why,
@@ -940,7 +941,13 @@ class _Guard(_FileRules, _CommandRules):
             a = {'cmd': ad_cmd, 'raw': ad_raw, 'config': self.kc, 'hook': self.in_, 'rw': self.rw_cmd if self.rw_cmd is not None else self.cmd_in, 'typed': self.judged}
             why = check(a, None) if _two_args(check) else check(a)   # runtimes registered fn(a, verb)
             if isinstance(why, dict):
-                if why.get('note'):
+                if why.get('prefix'):
+                    # the second reading rewrites nothing: a search only it sees has no leave-outs, so it stays refused
+                    if self.second and any(f not in self.rw_prefix for f in re.findall(r'function \w+ ', why['prefix'])):
+                        self.deny('kit guard: this search, inside a loop or block, would show a file with secrets: only the coordinator and kitty read it (rule private-file): name a smaller folder')
+                    self.rw_prefix = why['prefix']
+                    self.rw_why = _uniq(self.rw_why + [why.get('why')])
+                elif why.get('note'):
                     notes.append(why['note'])
                 elif why.get('rewrite') or why.get('set'):
                     self.set_rewrite(why.get('rewrite'), why.get('why'))
@@ -1058,7 +1065,7 @@ class _Guard(_FileRules, _CommandRules):
         text = hash_letters(self.cmd_in, 'ps' if _ieq(self.tool, 'PowerShell') else 'sh')   # ref-ok: the Claude Code tool name
         if text != self.cmd_in:
             x = _Guard(dict(self.in_, tool_input=dict(self.ti, command=text)), True)   # in_ says already who calls
-            x.typed, x.second, x.judged, x.waived = self.cmd_in, True, [self.cmd_in, *self.judged], self.waived
+            x.typed, x.second, x.judged, x.waived, x.rw_prefix = self.cmd_in, True, [self.cmd_in, *self.judged], self.waived, self.rw_prefix
             x.run()
 
     def judge_lines(self, flat):

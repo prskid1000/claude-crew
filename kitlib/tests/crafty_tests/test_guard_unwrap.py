@@ -380,13 +380,15 @@ def test_text_and_names_a_call_only_holds_refuse_nothing(tmp_path):
     free = ['cp D:/x/{a,b}.py .']
     held = ['{ ./a.md; }', '{a,b}.md', kit + '"$(git stash)"', 'eval ' + kit + "'a; git stash'", 'echo ' + kit + "'a; git stash' | bash", 'git stash'] + [
         doc.format(f) + run for f, run in (('w/s.sh', 'bash w/s.sh'), ('w/s.txt', 'bash w/s.txt'), ('w/s.md', '. w/s.md'), ('w/s.md', 'chmod +x w/s.md; ./w/s.md'))] + [
-        "printf 'a\\n' > D:/x.txt", "printf '\\n x > D:/x.txt' | bash", 'grep -r A . | head', 'grep -r A.md | head', 'grep -r -f a.md | head', 'grep -r A --exclude-from a.md | head']
+        "printf 'a\\n' > D:/x.txt", "printf '\\n x > D:/x.txt' | bash"]
     held += [doc.format('w/c.py') + 'python -X utf8 w/c.py', "printf '\\n echo a > D:/x.txt\\n' > w/s.sh; echo it\\'s; bash w/s.sh; echo it\\'s"]
     late, shown = "echo {}'next: bossy.py learn -Text '; git stash pop; echo 'ok'", "printf '\\n echo a > D:/x.txt\\n'"   # what the review of 2026-12-24 got past the first try
     held += [late.format(''), 'cat <<E\nit\'s\nE\n' + late.format(''), 'python -X utf8 w.py -Body "bash -c \'git stash\'"', doc.format('w/c.py').replace('bash -c', 'os.' + 'system("bash -c').replace("stash'", "stash'\")") + 'python -X utf8 w/c.py',
              f'{{ echo a; {shown}; }} | bash', f'{shown} > >(bash)', f'{shown} > w/s.sh; bash w/s.sh', f'{shown} > w/s.sh; chmod +x w/s.sh; ./w/s.sh', f'{shown} > w/s.sh; . w/s.sh',
-             'cd other; cd ../sub; grep -r A x | sort', 'ls; cd sub; grep -r A x | sort']
+             ]
+    left = ['grep -r A . | head', 'grep -r A.md | head', 'grep -r -f a.md | head', 'grep -r A --exclude-from a.md | head', 'cd other; cd ../sub; grep -r A x | sort', 'ls; cd sub; grep -r A x | sort']
     got = judge(tmp_path, [('Bash', c) for c in free + held])
+    assert [c for c, g in zip(left, judge(tmp_path, [('Bash', c) for c in left])) if g[0] == 'deny' or '--exclude=' not in str(g)] == []   # a whole search runs, the .env left out
     assert [c for c, g in zip(free, got) if g[0] == 'deny'] == [] and [c for c, g in zip(held, got[len(free):]) if g[0] != 'deny'] == []
 
 

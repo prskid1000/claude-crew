@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-147 large-writes · L149-250 secrets · L253-1624 private files ·
-  L1627-1662 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-147 large-writes · L149-250 secrets · L253-1677 private files ·
+  L1680-1715 full-tests"""
 import os
 import re
 import shlex
@@ -649,7 +649,46 @@ def _py_docs(text):
     return _docs(text, body)
 
 
-def private_read(raw, cwd, wide=False):
+# the line makes or drops a grep / rg of its own, or hands a text to another shell (a here-doc, a pipe into bash): the functions skip_private
+# adds would not be the ones that run
+_PRIV_OWN = re.compile(r'<<|\|\s*(?:[\w./-]*/)?(?:ba|z|da)?sh\b|\bfunction\s+(?:[ef]?grep|rg)\b|(?<![\w./-])(?:[ef]?grep|rg)\s*\(\s*\)|\b(?:unset|alias|declare|typeset)\b[^;\n|&]*\b(?:[ef]?grep|rg)\b')
+
+
+def _skippable(part, m, roots):
+    """'grep' / 'rg' when this search can run with the private files left out: the command word itself (a shell function reaches it), follows no link,
+    starts in no key folder."""
+    name = re.match(r'(?:[ef]?grep|rg)\b', m.group(0))
+    if not name or not re.search(r'(?:^|[;&|\n({!]|\b(?:do|then|else|if|while)\s)\s*(?:\w+=[^\s;&|]*\s+)*$', part[:m.start()]):
+        return ''
+    name = 'rg' if name.group(0) == 'rg' else 'grep'
+    if re.search(r'\s(?:-(?!-)\w*' + ('L' if name == 'rg' else 'R') + r'|--follow|--deref)', m.group(0)) \
+            or any(private_files.FOLDER.search(r.replace('\\', '/').rstrip('/') + '/x') for r in roots):
+        return ''
+    return name
+
+
+def skip_private(names):
+    """The line(s) before a command that make grep / rg shell functions that add, after the caller's own options (the last glob wins), the leave-out of every private file."""
+    stores = [re.split(r'[\\/]', p.rstrip('\\/'))[-1] for p in secret_paths()]
+    ci = lambda g: ''.join(f'[{c.lower()}{c.upper()}]' if c.isalpha() else f'[{c}]' if c in '[]?' else c for c in g)
+    out = []
+    for name in sorted(names):
+        if name == 'rg':
+            flags = [f'--iglob=!{g}' for g in [*private_files.SKIP_NAMES, *stores]] + [f'--iglob=!**/{d}/**' for d in [*private_files.SKIP_FOLDERS, *stores]]
+        else:
+            flags = [f'--exclude={ci(g)}' for g in [*private_files.SKIP_NAMES, *stores]] + [f'--exclude-dir={ci(d)}' for d in [*private_files.SKIP_FOLDERS, *stores]]
+        skip = ' '.join("'" + f.replace("'", "'\\''") + "'" for f in flags)
+        # the shell's own function of that name stays the one that runs (an agent shell's rg is one, with no rg binary on PATH)
+        out.append(f'declare -F {name} >/dev/null && eval "kit_$(declare -f {name})" || function kit_{name} {{ command {name} "$@"; }}; '
+                   f'function {name} {{ local a=() s= k=({skip}); for x in "$@"; do [ "$x" = -- ] && [ -z "$s" ] && a+=("${{k[@]}}") s=1; a+=("$x"); done; '
+                   f'[ "$s" ] || a+=("${{k[@]}}"); kit_{name} "${{a[@]}}"; }}; ')
+    # egrep / fgrep are grep under another word
+    if 'grep' in names:
+        out.append('function egrep { grep -E "$@"; }; function fgrep { grep -F "$@"; }; ')
+    return ''.join(out)
+
+
+def private_read(raw, cwd, wide=False, skips=None):
     """The private file a command could print (its path), '' when none: every word of every stage, redirect and quoted script.
     wide: the stricter look (links, words that may be empty or unknown, git's own lists); it only adds to the plain one (private_command)."""
     text = _docs(re.sub(r'\\\r?\n', '', str(raw or '')).replace('\r\n', '\n'), _written)
@@ -665,12 +704,12 @@ def private_read(raw, cwd, wide=False):
     both = dict.fromkeys((re.sub(ansi, _ansi, text) if mixed else text, re.sub(r'''("(?:[^"\\]|\\.)*"|(?<!\$)'[^']*')|''' + ansi.replace('((', '(?P<a>(', 1), lambda m: m.group(1) or _ansi(m), text)))
     texts = list(dict.fromkeys(re.sub(r'\$\{\w+(?:%|#|/)[^{}\n]*\}', '$_x', t) for x in both for t in _with_vars(x.replace('$"', '"'), wide)))   # ${x%%:*}: a value no one knows here
     for t in texts:
-        if hit := _private_in(t, os.path.abspath(cwd), stores, left, mixed, 5000 // len(texts), wide):
+        if hit := _private_in(t, os.path.abspath(cwd), stores, left, mixed, 5000 // len(texts), wide, skips):
             return hit
     return ''
 
 
-def _private_in(text, cwd, stores, left, mixed, most, wide):
+def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     drive, rooted = _g('drive_path'), _g('is_rooted')
     docs = []
 
@@ -739,6 +778,10 @@ def _private_in(text, cwd, stores, left, mixed, most, wide):
                 return f'a private file {p} may match (a ** pattern is not checked: name the folder)'
             for b in bases:
                 hits = _expand(full(p, b), left, bool(re.search(r'dotglob|\{\}', text)))
+                if hits is None and p.startswith(('--include=', '--exclude=')):
+                    continue   # a name filter, never a file: the tree look covers what it picks
+                if hits is None and _PRIV_CODE_GLOB.search(leaf) and leaf[:1] != '.':
+                    continue   # code names only: none holds secrets, as in _tree_private
                 if hits is None:
                     return f'a private file {p} may match (too many files to check: name a smaller folder)'
                 if hit := next((h for h in hits if real(h)), ''):
@@ -771,17 +814,21 @@ def _private_in(text, cwd, stores, left, mixed, most, wide):
     scripts = [text] + ([m.group(0)[1:-1] for m in re.finditer(_g('QUOTED_RX'), text)] if shell else []) + [x for x in re.findall(r'\$\(([^()]*)\)', text) if wide and re.search(r'^\s*(?:[ef]?grep|rg)\b.*[$`]', x)]
     plainly = lambda q: 'x' if re.search(r'[\s;&|]', q.group(0)) else q.group(0)
     openly = lambda q: '"$_x"' if re.match(r'"[^"]*(?:\$\(|`)', q.group(0)) and 'show-toplevel' not in q.group(0) and not re.search(r'[;&|\n]', q.group(0)) else 'x' if re.search(r'[;&|\n]', q.group(0)) or re.search(r'\s', q.group(0)) and not any(os.path.isdir(full(q.group(0)[1:-1], b)) for b in bases) else q.group(0)   # an open word stays one, a folder with a blank counts
-    for part in (re.sub(_g('QUOTED_RX'), openly if wide else plainly, s) for s in scripts):
+    for depth, part in enumerate(re.sub(_g('QUOTED_RX'), openly if wide else plainly, s) for s in scripts):
         for m in _PRIV_TREE.finditer(part):
             names = [x for w in re.findall(r'''--include[= ]["']?([^\s"']+)|\s(?:-g|--i?glob)[= ]*["']?([^\s"'!]+)''', m.group(0)) for x in _glob_form((w[0] or w[1]).replace('\\', ''))]
+            names = [x.rstrip('/').rsplit('/', 1)[-1] for x in names]   # -g '**/.env' picks .env files
             pattern = r'''\s(?:-(?!-)\w*[ef]\s*|--(?:regexp|file)[= ]\s*)(?:"[^"]*"|'[^']*'|\S+)'''
             if re.match(r'(?i)(?:rg|ag|ack)\b', m.group(0)) and re.search(r'(?<!\|)\|\s*$', part[:m.start()]) \
                     and len([w for w in _words(re.sub(pattern, ' ', m.group(0)))[1:] if w[:1] != '-']) < (1 if re.search(pattern, m.group(0)) else 2):
                 continue   # a pattern alone: it reads the pipe
             searched = re.match(r'(?i)(?:rg|ag|ack)\b', m.group(0)) and not re.search(r'\s(?:-(?!-)\w*[u.]|--hidden|--no-ignore|--unrestricted|(?:-g|--i?glob)[= ]*["\']?[^\s"\'!])', m.group(0))   # a -g that names files, hidden and ignored files stay out
-            if hit := _tree_private(folders(m.group(0)), names, stores, left, hidden=not searched, out=re.findall(r'''--exclude[= ]["']?([^\s"']+)''', m.group(0)), skip=_ignored if searched else None, wide=wide,
+            roots = folders(m.group(0))
+            if hit := _tree_private(roots, names, stores, left, hidden=not searched, out=re.findall(r'''--exclude[= ]["']?([^\s"']+)''', m.group(0)), skip=_ignored if searched else None, wide=wide,
                                       follow=not re.match(r'(?i)(?:rg|[ef]?grep)\b', m.group(0)) or bool(re.search(r'\s(?:-(?!-)\w*' + ('L' if m.group(0)[:2].lower() == 'rg' else 'R') + r'|--follow|--deref)', m.group(0)))):
-                return hit
+                if skips is None or depth or not (name := _skippable(part, m, roots)):
+                    return hit
+                skips.add(name)
         lists = list(re.finditer(r'(?<![\w./-])(?:find|fd|ls|gci|get-childitem|git\s+ls-files)\b[^;|\n)]*', part, re.I))
         ends = [m.end() for m in _PRIV_FLOW.finditer(part) if (m.group(1) or m.group(2) or '?').lower() not in _PRIV_FREE]
         for m in dict.fromkeys(x for e in ends for x in [*[y for y in lists if y.start() < e][-1:], *[y for y in lists if part[:y.start()].rstrip()[-1:] in ('(', '`')]] or lists[:1]):
@@ -1570,8 +1617,13 @@ def check_secrets(a, verb=None):
     if guard_client.private_reader(a.get('hook')):
         return None
     raw, cwd = str(a.get('raw') or ''), str((a.get('hook') or {}).get('cwd') or '')
-    if why := private_command(raw, cwd):
+    skips = None if (a.get('hook') or {}).get('tool_name') == 'PowerShell' or _PRIV_OWN.search(raw) else set()   # ref-ok: the other shell takes no bash function
+    if why := private_command(raw, cwd, skips):
         return why
+    if skips:
+        return {'prefix': skip_private(skips),
+                'why': 'the search leaves out files that hold secrets by name (.env, keys, *secret*, *credential*, *.local.*; a code file so named too: name '
+                       'its folder to search it)'}
     scripts = [raw] if (a.get('hook') or {}).get('tool_name') == 'PowerShell' else [   # ref-ok: the other shell's tool
         re.sub(r'\\(["$`|])', r'\1', m.group(2) or m.group(3)) for m in re.finditer(
             r"""(?is)(?<![\w-])(?:powershell|pwsh)(?:\.exe)?["']?\s(?:(?!(?<=\s)-f(?:ile)?\s)[^\n;|&"'])*?(?:(["'])((?:\\.|(?!\1)[^\\])*)\1|\s?-c(?:ommand)?\s+((?:\\.|[^\n;|&"'\\])+))""", raw)]   # ref-ok: a typed launcher
@@ -1580,8 +1632,9 @@ def check_secrets(a, verb=None):
     return None
 
 
-def private_command(raw, cwd=''):
-    """The deny text of a shell command that could print a file with secrets, else None."""
+def private_command(raw, cwd='', skips=None):
+    """The deny text of a shell command that could print a file with secrets, else None. skips: a set that takes the searches to run through
+    skip_private instead of a refusal (none given: they are refused)."""
     from crafty.guard_client import private_why
     sec_cmd = _kit_text(raw)
     if len(raw) > 30000 or raw.count('git ') > 200:   # param-ok: the look at each word must end (28,600 characters took 0.9 s, 31,000 5 s; 1000 git words 50 s)
@@ -1607,7 +1660,7 @@ def private_command(raw, cwd=''):
         if _PRIV_TREE.search(rest) or _PRIV_GITSHOW.search(rest) or any(pat and not (_PRIV_CODE_GLOB.search(p) and not private_files.leaf_of(p).startswith('.')) or private_files.by_name(p) for t in _with_vars(rest) for p, pat in _pieces(_open_text(t, False), True)):
             return private_why('the file env set writes in this call')
     why = lambda hit: private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values')
-    if hit := private_read(sec_cmd, cwd or os.getcwd()):
+    if hit := private_read(sec_cmd, cwd or os.getcwd(), skips=skips):
         return why(hit)
     if hit := _script_read(sec_cmd, cwd or os.getcwd()):
         script, line, f = hit
@@ -1617,7 +1670,7 @@ def private_command(raw, cwd=''):
         return (f'kit guard: {script}:{line} opens {f}, a file with secrets: only the coordinator and kitty read it (rule private-file). Its settings with <masked> secrets '
                 f"(JSON stays JSON): python -X utf8 {KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env show -File {f} > <your work folder>/masked.json, then open that one in the script. "
                 'A value you need: ask the coordinator to use it, never for the value')
-    hit = private_read(sec_cmd, cwd or os.getcwd(), wide=True)   # last: it may add a refusal, never take one away
+    hit = private_read(sec_cmd, cwd or os.getcwd(), wide=True, skips=skips)   # last: it may add a refusal, never take one away
     return why(hit) if hit else None
 
 
