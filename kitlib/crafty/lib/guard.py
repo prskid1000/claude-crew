@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1119 guard state · L1122-1145 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1120 guard state · L1123-1146 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -1022,10 +1022,11 @@ class _Guard(_FileRules, _CommandRules):
     def check_gws(self):
         # gws writes download.<ext> into the cwd without -o (a testing doc landed in the kit root three times, once by "$G" ... -o report.txt)
         joined = re.sub(r'\\\r?\n', ' ', self.raw)
-        # Every command of every agent comes here: the patterns stay linear (a value is bounded, no run crosses a line, an unread \" or \' is one letter).
+        # Every command of every agent comes here: the patterns stay linear (the words before gws and the quoted parts of a value are bounded, no run crosses a line, an unread \" or \' is one letter).
         # An option, number or variable counts only after a real prefix word (timeout -k 5 60, X=$(date), nohup): never a bullet line of a message.
-        val = r'''(?:\$\([^()\r\n]*\)|`[^`\r\n]*`|'[^'\r\n]*'|"(?:\\.|[^"\\\r\n])*"|\\.|[^\s;&|()'"`\\]){0,200}'''
-        gws = re.finditer(r'''(?m)(?:^|[;&|(])[ \t]*(?:(?![-\d"$])(?:(?:\w+=''' + val + r'''|-[^\s;&|(]*|"?\d+(?:\.\d+)?[smhd]?"?|"?\$\{?\w+\}?"?|timeout|nohup|time|env|command|exec)[ \t]+)+)?'''
+        plain = r'''[^\s;&|()'"`\\]*'''
+        val = plain + r'''(?:(?:\$\([^()\r\n]*\)|`[^`\r\n]*`|'[^'\r\n]*'|"(?:\\.|[^"\\\r\n])*"|\\.)''' + plain + r'''){0,40}'''
+        gws = re.finditer(r'''(?m)(?:^|[;&|(])[ \t]*(?:(?![-\d"$])(?:(?:\w+=''' + val + r'''|-[^\s;&|(]*|"?\d+(?:\.\d+)?[smhd]?"?|"?\$\{?\w+\}?"?|timeout|nohup|time|env|command|exec)[ \t]+){1,20})?'''
                           r'''(?:(?:[^\s;&|(]*[\\/])?"?gws(?:\.(?:exe|cmd))?"?|"?\$\{?\w+\}?"?(?=[ \t]+drive[ \t]+files\s))\s'''
                           r'''(?:'[^']*'|"(?:\\.|[^"\\])*"|\\[\\"']|[^|;&\r\n'"])*''', joined, re.I)   # each gws call (by name or a variable), quoted params whole
         cds = [(m.start(), m[1]) for m in re.finditer(r'''(?m)(?:^|[;&|(])[ \t]*(?:cd|pushd)[ \t]+["']?([^\s"';&|)]+)''', joined)]

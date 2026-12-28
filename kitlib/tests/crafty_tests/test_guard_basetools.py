@@ -109,7 +109,7 @@ def test_gws_download_without_output_denied():
     assert not at_root(export + 'D:/w/report.txt') and not at_root('cd D:/w; ' + export + 'report.txt') and not at_root(export + 'report.txt', 'D:/w')
     assert not at_root('git commit -m "gws drive files export -o report.txt fix"')
     assert at_root(export + 'r.txt; cd D:/w') and not at_root(export + f'r.txt; cd {paths.KIT_DIR}', 'D:/w')   # a later cd moves nothing
-    assert [p for p in ('timeout 60 ', 'X=1 ', 'nohup ', 'time ', 'timeout -k 5 60 ', 'env A=b ', 'X=$(date) ', "X='a;b' ", 'timeout $T ', 'timeout 1.5 ', 'timeout "60" ') if not at_root(p + 'gws drive files export -o r.txt')] == []
+    assert [p for p in ('timeout 60 ', 'X=1 ', 'nohup ', 'time ', 'timeout -k 5 60 ', 'env A=b ', 'X=$(date) ', "X='a;b' ", 'timeout $T ', 'timeout 1.5 ', 'timeout "60" ', 'X=' + 'a' * 201 + ' ') if not at_root(p + 'gws drive files export -o r.txt')] == []
     assert not at_root("git commit -m 'x\n- gws drive files export -o r.txt'")   # a bullet line is no call
 
 
@@ -121,7 +121,8 @@ def test_gws_rule_stays_fast_on_hostile_commands():
     code = ('import sys\nsys.path.insert(0, sys.argv[1])\nfrom crafty.lib import guard as gd\n'
             'for case in ("env " * 20000, "env\\n" * 20000, "X=1\\n" * 20000, "a=1;" * 20000, "a/;" * 20000, "timeout -k 5 " * 5000,\n'
             '             "\\n" * 60000 + "x", "cd x;gws a;" * 5000, "gws \'a;" * 10000, ";" + " " * 60000 + "x", "-" * 60000, "a/" * 30000,\n'
-            '             \';gws \\\\" \' * 10000, \'gws \\\\";\' * 10000, ";gws \'\\\\\\" " * 10000):\n'
+            '             \';gws \\\\" \' * 10000, \'gws \\\\";\' * 10000, ";gws \'\\\\\\" " * 10000,\n'
+            '             "X=\\\\;X=1 " * 6000, "X=\';X=\\\\\' " * 6000):\n'
             '    g = gd._Guard({"tool_name": "Bash", "tool_input": {"command": case}})\n'
             '    g.raw, g.here = case, "D:/w"\n'
             '    print(repr(case[:12]), flush=True)\n'
