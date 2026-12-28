@@ -111,7 +111,7 @@ def review_problem(file, sha, agent, handover=True):
     bad = [x for x in r.get('findings') or [] if not isinstance(x, dict) or x.get('severity') == 'blocking']
     if r.get('verdict') != 'pass' or bad:
         return f"verdict {r.get('verdict')}, {len(bad)} blocking finding(s)"
-    ck = jsonio.read_json(osp.join(osp.dirname(file), f"resume-{paths.slug(str(r.get('run') or ''))}.json")) or jsonio.read_json(osp.join(osp.dirname(file), 'resume.json')) or {}
+    ck = jsonio.read_json(osp.join(osp.dirname(file), f"resume-{paths.slug(str(r.get('run') or f'adhoc-{paths.slug(who)}'))}.json")) or jsonio.read_json(osp.join(osp.dirname(file), 'resume.json')) or {}
     seen = [str(s.get('evidence') or '') for s in ck.get('steps') or [] if s.get('step') == 'review'][-1:]
     if handover and (not seen or len(seen[0]) < 9 or not sha.startswith(seen[0])):
         return f"{who}'s last review checkpoint names {seen[0] if seen else 'nothing'}, not {sha[:12]}"
