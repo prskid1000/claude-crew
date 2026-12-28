@@ -1,6 +1,6 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again) · 5 STOP (end your turn).
-Sections: L18-83 records · L86-155 logins · L158-338 verb"""
+Sections: L18-83 records · L86-155 logins · L158-340 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
@@ -260,8 +260,10 @@ def _cleanup(sx, by_run, run_name, dry_run):
 
 def already(run_dir, code):
     """The ALREADY line for an item saved on this deploy (results.saved_items: may archive an older deploy's round); none: ''."""
-    from pokey.lib.results import saved_items
+    from pokey.lib.results import saved_items, stale_text
     s = saved_items(run_dir, code).get(code) or {}
+    if s.get('state') == 'stale':
+        raise RuntimeError(stale_text({code: s}))
     bug = f"; new defects not recorded ({s['bugError']}): pokey.py finalize -RunDir '{run_dir}' -Code {code} records them" if s.get('bugError') else ''
     return {'published': f'ALREADY: {code} was finished and published{bug}', 'held': f'ALREADY: {code} was tested; results held for the lead to publish',
             'partial': f'ALREADY: {code} was tested; its publish was cut short: pokey.py finalize -Code {code}'}.get(s.get('state'), '')

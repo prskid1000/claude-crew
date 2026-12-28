@@ -64,9 +64,9 @@ def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane='')
 
 
 def archive_round(run_dir, code):
-    """Move an item's earlier round (finalize.json, held.json, results.json) into <code>/round-<n>/ so the code tests afresh; -> its line."""
+    """Move an item's earlier round (finalize.json, held.json, results.json, results-retry.json) into <code>/round-<n>/ so the code tests afresh; -> its line."""
     from pokey.lib.common import naming_next
-    old = [p for p in (osp.join(f'{run_dir}/{code}', n) for n in ('finalize.json', 'held.json', 'results.json')) if osp.exists(p)]
+    old = [p for p in (osp.join(f'{run_dir}/{code}', n) for n in ('finalize.json', 'held.json', 'results.json', 'results-retry.json')) if osp.exists(p)]
     if not old:
         return []
     arc = osp.join(f'{run_dir}/{code}', naming_next('round', '', f'{run_dir}/{code}'))

@@ -176,6 +176,14 @@ RUNS.append((RUNS[0][0], {**RUNS[0][1], 'record-args': recorded({'retestShare': 
              ['saved', 'record-args', 'test:F1', 'retest:F1', 'audit:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'learn'], RUNS[0][3]))
 
 
+@pytest.mark.real
+def test_stale_saved_results_stop_the_run():
+    """A runDir that holds another run's results starts no tester and names the folder to use."""
+    saved = {'ok': True, 'output': 'SAVED {"F1":{"state":"stale","why":"F1/results.json: rows of K-9, not T-1","use":"/ws/runs/x-2"}}'}
+    out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], 'items': F12}, {**TAIL, 'record-args': recorded(budget='{}'), 'saved': saved})
+    assert labels_of(out) == ['saved'] and 'STALE RESULTS' in str(out) and '/ws/runs/x-2' in str(out), out
+
+
 @pytest.mark.parametrize('args,replies,labels,done', RUNS, ids=['web-verify-refutes', 'local-envfix-app-followup', 'retry-keeps-its-fails', 'resume-skips-saved', 'config-retest-share'])
 @pytest.mark.real
 def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):

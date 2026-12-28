@@ -540,6 +540,8 @@ async function pool(list, size, offset, deviceOf) {
 // ---- budget: saved items, batch, plan cap, stop line
 // dec-stopped: published / held items never rerun; saved rows give the line
 const sv = R.prepared ? 'SAVED {}' : unwrap(((await runStep(`${PY} ${Q} results saved -RunDir '${q0(R.runDir)}'`, 'saved', 'Test').catch(() => null)) || {}).output), SAVED = jl('SAVED', sv) || (log(`WARNING: no SAVED line, all run (${sv.slice(0, 80)})`), {})
+const STALE = R.items.filter((it) => (SAVED[it.code] || {}).state === 'stale').map((it) => SAVED[it.code])   // another run's files (results.stale_items)
+if (STALE.length) throw new Error(`testy.js: STALE RESULTS, not started: ${STALE.map((s) => s.why).join('; ')}. Use a new folder: ${STALE[0].use} (copy run.json and guides/ only)`)
 const kept = R.items.filter((it) => SAVED[it.code]).map(({ code: c }) => ({ ...SAVED[c], code: c, summary: `${tally(c, SAVED[c].n)} (saved: ${SAVED[c].state})`, unpublished: SAVED[c].state === 'partial' || !!SAVED[c].bugError }))
 const TODO = R.items.filter((it) => !SAVED[it.code])
 // BUDGET: over the cap -> refused + split; at stopAt no new item, rest -> next
