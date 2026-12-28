@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-589 file rules · L592-1131 command rules"""
+Sections: L16-136 helpers · L139-589 file rules · L592-1248 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -9,7 +9,7 @@ from _kit import config, host, params, paths, stops
 from _kit.log import who, write_log
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
     C_ARG, CD_WORDS, DOC_EXT, GUI_EXE, K, QUOTED_RX, SEG_RX, _DOC_RX, _HD_RX, _HS_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
-    _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
+    _git, _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
     strip_data, strip_docs)
 
 
@@ -1072,6 +1072,123 @@ class _CommandRules:
                         self.deny(self.live_why)
                     if not re.match(rm_rx, w, re.I):
                         self.off += self.off_layout(h, cur)
+        self.check_discard()
+
+    # ---- discard: uncommitted work of a main checkout, thrown away with no way back
+    def check_discard(self):
+        """Deny git reset --hard, checkout / restore of paths, -f switches and clean -f while a main checkout (repos[].checkout, the live kit, the org layer)
+        holds work they would lose; a worktree and any other repo pass. A folder the guard cannot read is skipped (deny only what surely runs there)."""
+        mains = {x.replace('\\', '/').rstrip('/').lower() for x in (_full(r) for r in [*self.main_roots, self.live, self.conf.org_dir] if r) if x}
+        base = old = self.here
+        for seg in split_command_segments(re.sub(r'\d*>&\d', '', strip_docs(self.raw)), self.tn):
+            m = re.match(r'\s*(?:(?:then|do|else|elif|if|while|until|!|\{|command|sudo|nohup|time|exec|env|xargs(?:\s+-\S+(?:\s+(?:\d+|\{\}))?)*|\w+=\S*)\s+)*', seg)
+            w = [re.sub('["\']', '', x) for x in re.findall(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'])+""", seg[m.end():], re.S)]
+            w = [x for i, x in enumerate(w) if not re.match(r'\d*[<>]', x) and not (i and re.match(r'\d*(>>?|<)$', w[i - 1]))]   # redirects
+            if len(w) > 1 and re.match(rf'^({CD_WORDS})$', w[0], re.I):
+                to = next((x for x in w[1:] if x == '-' or not x.startswith('-')), w[1])
+                base, old = old if to == '-' else self.full_of(to, base), base
+                continue
+            if not (w and re.match(r'(?i)^\\?(?:.*[\\/])?git(?:\.exe)?$', w[0])):
+                continue
+            d, i = base, 1
+            while i < len(w) and w[i].startswith('-'):
+                k, eq, v = w[i].partition('=')
+                if k in ('-C', '-c', '--git-dir', '--work-tree', '--namespace') and not eq:
+                    i += 1
+                    v = w[i] if i < len(w) else ''
+                if k in ('-C', '--work-tree'):
+                    d = self.full_of(v, d)
+                i += 1
+            verb, args = w[i] if i < len(w) else '', w[i + 1:]
+            if verb not in ('reset', 'checkout', 'switch', 'restore', 'clean') or not d or not osp.isdir(d):
+                continue
+            top = _git_out('-C', d, 'rev-parse', '--show-toplevel')
+            if not top or (_full(top) or '').replace('\\', '/').rstrip('/').lower() not in mains:
+                continue
+            if lost := self.discards(verb, args, d, top, 'xargs' in m[0]):
+                self.deny(f'kit guard: git {verb} here would throw away {lost} in the main checkout {top}, with no way back. What works: commit it first '
+                          '(crafty.py wt commit), or do this in your own worktree (crafty.py wt lease; the kit: crafty.py wt new). With nothing to lose '
+                          "it is not refused; the owner's own terminal is not affected.")
+
+    def discards(self, verb, args, d, top, piped):
+        """What `git <verb> <args>` run in d would lose for good ('' = nothing). piped: more paths come from xargs."""
+        cut = args.index('--') if '--' in args else len(args)
+        opts, pos, after, value = [], [], args[cut + 1:], ''
+        it = iter(args[:cut])
+        for a in it:
+            if verb == 'restore' and a in ('-s', '--source') or verb == 'clean' and a in ('-e', '--exclude'):
+                value = next(it, '')
+                opts += [a, value]
+            elif a.startswith('-') and len(a) > 1:
+                opts.append(a)
+            else:
+                pos.append(a)
+
+        def has(letter, *long):
+            return any(o.split('=')[0] in long or bool(letter) and re.match(rf'-[A-Za-z]*{letter}', o) for o in opts)
+
+        def git(at, *a):
+            return _git('-C', at, '-c', 'core.quotePath=false', *a)
+
+        def changed(at, paths, staged=False):
+            r = git(at, 'diff', '--quiet', '--ignore-submodules=dirty', *(['--cached'] if staged else []), '--', *paths)
+            if not r.code:
+                return ''
+            return ('staged changes' if staged else 'uncommitted changes') if r.code == 1 else 'work that could not be checked'
+
+        def overwritten(at, tree, paths):   # untracked files the tree also holds
+            new = git(at, 'ls-files', '-o', '--exclude-standard', '--', *paths)
+            if not new.code and not new.out:
+                return ''
+            held = git(at, 'ls-tree', '-r', '--name-only', tree, '--', *paths)
+            return 'untracked files' if new.code or held.code or set(new.out.splitlines()) & set(held.out.splitlines()) else ''
+
+        def paths_of(found):
+            return [':/'] if piped or any(re.search(r'[$`]', x) for x in found) or has('', '--pathspec-from-file') else found
+
+        def whole(tree):
+            return changed(top, ['.']) or changed(top, ['.'], True) or overwritten(top, 'HEAD' if re.search(r'[$`]', tree) else tree, ['.'])
+
+        if verb == 'reset':
+            if has('', '--hard'):
+                return whole(pos[0] if pos else 'HEAD')
+            return changed(top, ['.'], True) if has('', '--merge') else ''   # --keep aborts rather than lose a change
+        if verb == 'clean':
+            if has('n', '--dry-run') or not (has('f', '--force') or has('i', '--interactive')):
+                return ''
+            keep, it = [], iter(opts)
+            for o in it:
+                if o in ('-e', '--exclude'):
+                    keep += [o, next(it, '')]
+                elif o.startswith(('--exclude=', '-e')):
+                    keep.append(o)
+                elif not o.startswith('--') and (o := re.sub('[fiq]', '', o)) != '-':
+                    keep.append(o)
+            r = git(d, 'clean', '-n', *keep, '--', *([] if piped else paths_of(pos + after)))
+            return 'untracked files' if r.code or r.out else ''
+        if verb == 'switch':
+            return whole(pos[0] if pos else 'HEAD') if has('f', '--force', '--discard-changes') else ''
+        if verb == 'checkout':
+            if has('f', '--force'):
+                return whole(pos[0] if pos and '--' not in args else 'HEAD')
+            if has('b', '--orphan') or has('B'):
+                return ''
+            if '--' not in args and len(pos) == 1 and re.search(r'[$`]', pos[0]) and not piped:
+                return ''   # most often a branch switch: git keeps the changes
+            tree = pos[0] if pos and ('--' in args or git(d, 'rev-parse', '-q', '--verify', pos[0] + '^{commit}').code == 0) else ''
+            found = paths_of(pos[1 if tree else 0:] + after)
+            if not found:
+                return changed(top, ['.']) if has('p', '--patch') else ''
+            return changed(d, found) or (tree and (changed(d, found, True) or overwritten(d, tree, found))) or ''
+        # restore
+        source = next((o.partition('=')[2] for o in opts if o.startswith('--source=')), '') or value or next((o[2:] for o in opts if re.match('-s.', o)), '')
+        staged = has('S', '--staged')
+        if staged and not has('W', '--worktree'):
+            return ''   # the index only
+        found = paths_of(pos + after)
+        if not found:
+            return ''
+        return changed(d, found) or (staged and changed(d, found, True)) or (source and overwritten(d, source, found)) or ''
 
     # ---- heavy: builds, tests, e2e through the memory gate; background shells
     def check_heavy(self):

@@ -93,6 +93,60 @@ def test_guard_denies_agent_edit_in_main_checkout(module_kit, tmp_path):
     assert ' '.join(got) == 'True False True True False' + ' True' * 9 + ' False' * 12 + ' True' * 9 + ' False True True'
 
 
+@pytest.mark.real
+def test_guard_keeps_a_main_checkouts_uncommitted_work(tmp_path, monkeypatch):
+    """reset --hard, checkout / restore of paths, -f switches, clean -f: refused in a main checkout that would lose work, for any caller; a worktree, a
+    scratch repo, a clean checkout and the harmless forms pass (guard_rules check_discard, discards, paths_of)."""
+    from _kit import config
+    from crafty.lib import guard
+    mc, clean, wt, scratch = (tmp_path / n for n in ('app', 'clean', 'wt', 'scratch'))
+    for r in (mc, clean, scratch):
+        git(tmp_path, 'init', '-q', '-b', 'main', str(r))
+        (r / 'a.ts').write_text('x\n')
+        (r / 'b.ts').write_text('x\n')
+        git(r, 'add', '.')
+        git(r, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'c')
+    git(clean, 'checkout', '-qb', 'holds')
+    (clean / 'new.txt').write_text('h\n')
+    git(clean, 'add', '.')
+    git(clean, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'h')
+    git(clean, 'checkout', '-q', 'main')
+    git(mc, 'branch', 'other')
+    git(mc, 'worktree', 'add', '-q', '--detach', str(wt))
+    for r in (mc, wt, scratch):
+        (r / 'a.ts').write_text('y\n')
+        (r / 'new.txt').write_text('n\n')
+    real, repos = config.value, [{'name': 'app', 'checkout': str(mc)}, {'name': 'clean', 'checkout': str(clean)}]
+    monkeypatch.setattr(config, 'value', lambda k, *a, **kw: repos if k == 'repos' else real(k, *a, **kw))
+    lose = ['git reset --hard', 'git reset -q --hard HEAD', 'git checkout -- a.ts', 'git checkout .', 'git checkout a.ts', 'git checkout HEAD -- .', 'git checkout -f other',
+            'git restore a.ts', 'git restore .', 'git restore --source=HEAD -SW a.ts', 'git switch -f other', 'git switch --discard-changes other', 'git clean -fd',
+            'git clean -f new.txt', 'cd . && git fetch 2>&1 && git reset --hard other', 'bash -c "git clean -xfd"', 'for f in 1; do git checkout -- .; done',
+            'git diff --name-only | xargs git checkout --', 'git checkout -- "$F"']
+    keep = ['git reset', 'git reset --soft HEAD', 'git reset --keep other', 'git reset --merge other', 'git restore --staged a.ts', 'git clean -n', 'git clean -nfd', 'git clean -f b.ts',
+            'git checkout other', 'git checkout -b n2', 'git checkout -b n3 other', 'git checkout -', 'git checkout $BR', 'git checkout -- b.ts', 'git restore b.ts',
+            'git switch other', 'echo "git reset --hard"', 'git log --grep "reset --hard"']
+    said = lambda c, d: (lambda r: r[1] if r[0] == 'deny' else '')(guard.judge(c, d))
+    assert [c for c in lose if 'would throw away' not in said(c, mc)] == []
+    assert [c for c in keep if said(c, mc)] == []
+    assert [(c, d.name) for c in lose for d in (wt, scratch, clean) if said(c.replace('other', 'HEAD'), d)] == []
+    away = [f'git -C "{mc}" reset --hard', f"cd '{mc}' && git checkout -- .", f'git -C {mc.as_posix()} clean -fd']
+    assert [c for c in away if 'would throw away' not in said(c, tmp_path)] == []
+    hk = {'tool_name': 'Bash', 'cwd': str(mc), 'tool_input': {'command': 'git reset --hard'}}   # the main session too
+    with pytest.raises(guard._Done) as told:
+        guard._Guard(hk).run()
+    assert 'would throw away' in told.value.out
+    assert all('stash is shared' in said(c, mc) for c in ('git stash drop', 'git stash clear'))
+    more = ['git restore -s HEAD a.ts', 'git checkout -p', 'git restore --pathspec-from-file=list', 'git clean -e x -fdq', f'git -c a=b --work-tree "{mc}" reset --hard']
+    assert [c for c in more if 'would throw away' not in said(c, mc)] == []
+    assert not said('git clean -f -e new.txt', mc) and not said('git clean --exclude=new.txt -f', mc)
+    git(mc, 'add', 'a.ts')
+    assert 'staged changes' in said('git reset --merge other', mc)
+    (clean / 'new.txt').write_text('n\n')   # untracked: lost only to a commit that holds it
+    hit = ['git reset --hard holds', 'git checkout -f holds', 'git switch -f holds', 'git checkout holds -- new.txt', 'git restore --source=holds new.txt']
+    assert [c for c in hit if 'untracked files' not in said(c, clean)] == []
+    assert not said('git reset --hard', clean) and not said('git checkout holds -- b.ts', clean)
+
+
 def test_guard_wt_new_of_the_kit_skips_the_pool_rule():
     """The kit repo (.claude, any slash or case) is exempt from the worktree pool rule; other repos are not."""
     from crafty.lib import guard
