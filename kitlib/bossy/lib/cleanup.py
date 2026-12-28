@@ -3,7 +3,7 @@ Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeR
        bossy.py cleanup -Stray <file> -Run <run that made it> [-DryRun]   # an untracked file in the kit root, moved to the runtime
        bossy.py cleanup -Server <pid> [-DryRun]                          # a finished agent's own server on a local port, stopped
 Exit codes: 0 (a failed removal is listed as 'FAILED <why>') · 1 -Stray / -Server REFUSED.
-Sections: L16-132 context · L135-380 leftovers"""
+Sections: L16-132 context · L135-387 leftovers"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -164,8 +164,9 @@ def _agent_busy(who, born):
     if any((jsonio.read_json(p) or {}).get('agent') == who for p in _ls(osp.join(paths.kit_path('qa-seats'), 'seats'))):
         return f'{who} holds a test seat'
     rows = [r for r in util.read_json_files(paths.kit_path('board')) if r.get('agent') == who]
-    if any(r.get('status') != 'left' and proc.pid_alive(r.get('holderPid'), r.get('holderStart')) for r in rows):
-        return f'{who} is live on the board'
+    alive = lambda r: util.holder_alive(r if r.get('holderPid') else {**r, 'holderPid': r.get('pid'), 'holderStart': r.get('pidStart')})
+    if any(r.get('status') != 'left' and alive(r) is not False for r in rows):   # None = unknown: kept
+        return f'{who} is live on the board, or its state is unknown'
     if m := re.fullmatch(r'[\w-]+:([\w-]+)@([\w.-]+)', who):   # a test run's tester: its item was closed after the server started
         d = osp.join(paths.kit_path('qa-runs'), m[2], m[1])
         if any(osp.isfile(p) and osp.getmtime(p) > born for p in (osp.join(d, n) for n in ('finalize.json', 'held.json'))):
@@ -174,7 +175,8 @@ def _agent_busy(who, born):
 
 
 def server_problem(pid):
-    """'' = this process may be stopped: a finished agent's shell started it, it works in this workspace and listens on loopback only."""
+    """'' = this process may be stopped: a finished agent's shell started it, it works under the runtime work folder (a run's or an agent's
+    folder: never a kit service in the kit root or a lane service in a repo), listens on loopback only and has no other agent's child."""
     import psutil
     try:
         me = psutil.Process()
@@ -183,21 +185,26 @@ def server_problem(pid):
         p = psutil.Process(pid)
         who, cwd, born = p.environ().get('CLAUDE_AGENT', ''), p.cwd(), p.create_time()
         ips = [c.laddr.ip for c in p.net_connections('inet') if c.status == psutil.CONN_LISTEN]
+        others = {c.environ().get('CLAUDE_AGENT', '') for c in p.children(recursive=True)} - {'', who}
     except psutil.Error as e:
         return f'not running or not readable ({type(e).__name__})'
     if not who:
         return "no agent's shell started it (no CLAUDE_AGENT): the owner's processes are never stopped"
     if not ips or any(ip != '::1' and not ip.startswith('127.') for ip in ips):
         return f"not a local-port server (listens on {', '.join(sorted(set(ips))) or 'nothing'})"
-    roots = [osp.normcase(osp.abspath(r)) + os.sep for r in (osp.dirname(paths.KIT_DIR), paths.kit_path('work'))]
-    if not any((osp.normcase(cwd) + os.sep).startswith(r) for r in roots):
-        return f'works in {cwd}, outside this workspace'
+    if not (osp.normcase(cwd) + os.sep).startswith(osp.normcase(osp.abspath(paths.kit_path('work'))) + os.sep):
+        return f'works in {cwd}, not under the runtime work folder'
+    if others:
+        return f"it has a child of {', '.join(sorted(others))}"
     return _agent_busy(who, born)
 
 
 def leftover(stray='', server=0, run='', dry_run=False):
     """cleanup -Stray / -Server: check, then move the file under work/stray or stop the process tree; 1 refused."""
+    start = '' if stray else proc.pid_start(server)   # read before the checks: a reused pid is never stopped
     why = stray_problem(stray, run) if stray else server_problem(server)
+    if not (why or stray or proc.pid_alive(server, start)):
+        why = 'it ended or its pid was reused while it was checked'
     if why:
         print(f"REFUSED cleanup {f'-Stray {stray}' if stray else f'-Server {server}'}: {why}")
         return 1

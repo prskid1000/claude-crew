@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1099 guard state · L1102-1125 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1107 guard state · L1110-1133 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -991,12 +991,20 @@ class _Guard(_FileRules, _CommandRules):
             self.deny("git help <cmd> / git <cmd> --help opens the manual in the owner's browser on Windows: use git <cmd> -h (usage in the terminal)")
         self.check_adb()
         # gws writes download.<ext> into the cwd without -o (a testing doc landed in the kit root three times, once by "$G" ... -o report.txt)
-        gws = [m.group(0) for m in re.finditer(r'''(?m)(?:^|[;&|(]\s*)(?:\S*[\\/])?"?gws(?:\.(?:exe|cmd))?"?\s(?:'[^']*'|"[^"]*"|[^|;&\r\n'"])*''', self.raw, re.I)]   # each gws call, quoted params whole
-        at_root = osp.normcase(osp.abspath(self.here or '.')) == osp.normcase(paths.KIT_DIR) and not re.search(r'(?m)(^|[;&|(])\s*(cd|pushd)\s', self.raw)
-        if at_root and re.search(r'''\bdrive\s+files\s+(?:export|get)\b[^|;&\r\n]*?\s(?:-o|--output)[\s=]+["']?(?![A-Za-z]:|[/\\$~"'])''', self.raw):
-            self.deny('gws: -o is a bare name and this shell is in the kit root: give the full path from crafty.py dir -Agent <id> -Name <file>')
-        if any(re.search(r'\bfiles\s+(export|delete)\b|["\']alt["\']\s*:\s*["\']media', c, re.I) and not re.search(r'\s(-o|--output)([\s=]|$)|\s(-h|--help|--dry-run)\b', c) for c in gws):
-            self.deny('gws: add -o <path from crafty.py dir -Agent <id> -Name <file>> (else download.<ext> lands in the working folder)')
+        joined = re.sub(r'\\\r?\n', ' ', self.raw)
+        gws = [m.group(0) for m in re.finditer(r'''(?m)(?:^|[;&|(]\s*)(?:(?:\S*[\\/])?"?gws(?:\.(?:exe|cmd))?"?|"?\$\{?\w+\}?"?(?=\s+drive\s+files\s))\s(?:'[^']*'|"(?:\\.|[^"\\])*"|[^|;&\r\n'"])*''', joined, re.I)]   # each gws call (by name or a variable), quoted params whole
+        cds = re.findall(r'''(?m)(?:^|[;&|(])\s*(?:cd|pushd)\s+["']?([^\s"';&|)]+)''', joined)
+        where = re.sub(r'^/([A-Za-z])/', r'\1:/', cds[-1] if cds else self.here or '.')
+        at_root = osp.normcase(osp.abspath(where)) == osp.normcase(paths.KIT_DIR)
+        for c in gws:
+            call = re.sub(r'''--params[\s=]+('[^']*'|"(?:\\.|[^"\\])*")''', '', c)
+            if re.search(r'\s(-h|--help|--dry-run)\b', call):
+                continue
+            out = re.search(r'''\s(?:-o\s*|--output[\s=]+)["']?([^\s"']+)''', call)
+            if not out and re.search(r'\bfiles\s+(export|delete)\b|["\']alt["\']\s*:\s*["\']media', c, re.I):
+                self.deny('gws: add -o <path from crafty.py dir -Agent <id> -Name <file>> (else download.<ext> lands in the working folder)')
+            if out and at_root and not re.match(r'[A-Za-z]:|[/\\$~]', out[1]):
+                self.deny('gws: -o is a bare name and this call runs in the kit root: give the full path from crafty.py dir -Agent <id> -Name <file>')
         ds = self.find_drive_search(self.raw, self.tn)
         if ds:
             self.deny(f'kit guard: that {ds[0]} searches a whole drive ({ds[1]}): it runs for hours at full CPU and outlives you (an orphaned find / starved every '

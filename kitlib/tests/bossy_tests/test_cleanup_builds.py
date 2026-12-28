@@ -161,24 +161,42 @@ def test_leftovers_go_only_when_every_check_passes(tmp_path, monkeypatch):
     os.utime(root / 'report.txt', (1, 1))
     assert cleanup.leftover(str(root / 'report.txt'), run='r') == 1 and (root / 'report.txt').exists()   # older than the run
     os.utime(root / 'report.txt')
+    assert cleanup.leftover(str(root / 'report.txt'), run='r', dry_run=True) == 0 and (root / 'report.txt').exists()
     assert cleanup.leftover(str(root / 'report.txt'), run='r') == 0 and not (root / 'report.txt').exists()
     assert [p.read_text(encoding='utf-8') for p in (tmp_path / 'work' / 'stray').iterdir()] == ['r']   # moved, not deleted
-    code = 'import socket,time; s=socket.socket(); s.bind(("127.0.0.1",0)); s.listen(); print(1,flush=True); time.sleep(60)'
+    code = 'import socket,sys,time; s=socket.socket(); s.bind((sys.argv[1],0)); s.listen(); print(1,flush=True); time.sleep(60)'
     env = {k: v for k, v in os.environ.items() if k != 'CLAUDE_AGENT'}
     (tmp_path / 'work').mkdir(exist_ok=True)
-    start = lambda **e: subprocess.Popen([sys.executable, '-c', code], cwd=str(tmp_path / 'work'), env={**env, **e}, stdout=subprocess.PIPE)
-    mine, theirs = start(CLAUDE_AGENT='test:T1@r'), start()
+    procs = []
+
+    def start(ip='127.0.0.1', cwd=tmp_path / 'work', **e):
+        procs.append(subprocess.Popen([sys.executable, '-c', code, ip], cwd=str(cwd), env={**env, **e}, stdout=subprocess.PIPE))
+        procs[-1].stdout.readline()
+        return procs[-1]
     try:
-        mine.stdout.readline(), theirs.stdout.readline()
+        mine, theirs = start(CLAUDE_AGENT='test:T1@r'), start()
         assert "owner's" in cleanup.server_problem(theirs.pid)
+        assert 'above it' in cleanup.server_problem(os.getpid())
+        assert 'not a local-port' in cleanup.server_problem(start('0.0.0.0', CLAUDE_AGENT='test:T1@r').pid)
+        assert 'runtime work folder' in cleanup.server_problem(start(cwd=root, CLAUDE_AGENT='test:T1@r').pid)   # a kit service's folder
+        board = tmp_path / 'board'
+        board.mkdir()
+        row = board / 'b.json'
+        for held in ({'holderPid': os.getpid()}, {'pid': os.getpid()}, {}):   # live, an older row, unknown
+            row.write_text(json.dumps({'agent': 'test:T1@r', 'status': 'working', **held}), encoding='utf-8')
+            assert 'on the board' in cleanup.server_problem(mine.pid), held
+        row.unlink()
+        (run / 'T1' / 'held.json').write_text('{}', encoding='utf-8')
+        os.utime(run / 'T1' / 'held.json', (1, 1))   # closed before this server started
         assert 'no record' in cleanup.server_problem(mine.pid)
         (tmp_path / 'qa-seats' / 'seats').mkdir(parents=True)
         seat = tmp_path / 'qa-seats' / 'seats' / 's.json'
         seat.write_text(json.dumps({'agent': 'test:T1@r'}), encoding='utf-8')
-        (run / 'T1' / 'held.json').write_text('{}', encoding='utf-8')
+        os.utime(run / 'T1' / 'held.json')
         assert cleanup.leftover(server=mine.pid) == 1 and mine.poll() is None   # still on its seat
         seat.unlink()
+        assert cleanup.leftover(server=mine.pid, dry_run=True) == 0 and mine.poll() is None
         assert cleanup.leftover(server=mine.pid) == 0 and mine.wait(timeout=30) is not None
     finally:
-        for p in (mine, theirs):
+        for p in procs:
             p.kill()
