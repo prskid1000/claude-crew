@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold|saved` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-43 rows · L46-217 results"""
+Sections: L11-43 rows · L46-261 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -44,10 +44,48 @@ def _field_of(finding, texts):
 
 
 # ---- results: patch | hold | saved
+def stale_items(run_dir, codes=None):
+    """{code: {why, use}} of the items whose folder holds another run's files: rows or publish records only of tasks the item does not have,
+    or a file written before run.json `started`; use = the next free folder name."""
+    from datetime import datetime
+    obj = lambda p: v if isinstance(v := read_json(p), dict) else {}
+    run, out = obj(osp.join(run_dir, 'run.json')), {}
+    try:
+        started = datetime.fromisoformat(str(run.get('started'))).timestamp()
+    except ValueError:
+        started = 0
+    base, n = osp.abspath(run_dir).replace('\\', '/'), 2
+    while osp.exists(f'{base}-{n}'):
+        n += 1
+    for it in run.get('items') or []:
+        c = str(it.get('code') or '') if isinstance(it, dict) else ''
+        if not c or codes and c not in codes:
+            continue
+        own = {str(s.get('id') or '') for s in it.get('subtasks') or [] if isinstance(s, dict)} - {''}
+        for name, rows, key in (('results.json', 'checks', 'subtask_id'), ('results-retry.json', 'checks', 'subtask_id'),
+                                ('finalize.json', 'subtasks', 'id'), ('held.json', '', '')):
+            f = osp.join(run_dir, c, name)
+            if not osp.isfile(f):
+                continue
+            got = {str(x.get(key) or '') for x in obj(f).get(rows) or [] if isinstance(x, dict)} - {''}
+            why = (f"rows of {', '.join(sorted(got))}, not {', '.join(sorted(own))}" if own and got and not {o.lower() for o in own} & {g.lower() for g in got}
+                   else 'written before run.json started' if osp.getmtime(f) < started else '')
+            if why:
+                out[c] = {'why': f'{c}/{name}: {why}', 'use': f'{base}-{n}'}
+                break
+    return out
+
+
+def stale_text(stale):
+    """The refusal for stale_items' answer."""
+    return (f"STALE RESULTS {'; '.join(x['why'] for x in stale.values())}: another run's files, nothing tested, read or published. "
+            f"Use a new folder: {next(iter(stale.values()))['use']} (copy run.json and guides/ only)")
+
+
 def saved_items(run_dir, code=''):
     """{code: {state, n, pending?}} of the run's items closed on the current deploy, as seat acquire reads them: published (finalize.json
     records every subtask, no failed comment; bugError: its [Bug] failure), partial (a publish cut short: finalize -Code again, no retest)
-    or held (held.json; envFixOpen); a deploy-log record of the item's MRs on its target (localEnv: none) after its results.json: that round
+    or held (held.json; envFixOpen); stale (stale_items: why, use): another run's files, refused; a deploy-log record of the item's MRs on its target (localEnv: none) after its results.json: that round
     is archived (retest archive_round), the item tests afresh. n = saved row counts by result,
     pending = PENDING ids (the follow-up a killed run never added). A resumed testy skips these (dec-stopped); code: that item only."""
     from datetime import datetime, timezone
@@ -55,8 +93,12 @@ def saved_items(run_dir, code=''):
     obj = lambda *p: v if isinstance(v := read_json(osp.join(run_dir, *p)), dict) else {}
     run, out = obj('run.json'), {}
     items = [i for i in run.get('items') or [] if isinstance(i, dict) and (not code or i.get('code') == code)] or ([{'code': code}] if code else [])
+    stale = stale_items(run_dir, [str(i.get('code') or '') for i in items])
     for it in items:
         c, subs = str(it.get('code') or ''), [s for s in it.get('subtasks') or [] if isinstance(s, dict)]
+        if c in stale:
+            out[c] = {'state': 'stale', **stale[c]}
+            continue
         f = next((osp.join(run_dir, c, n) for n in ('finalize.json', 'held.json') if c and osp.isfile(osp.join(run_dir, c, n))), '')
         if not f:
             continue
@@ -110,6 +152,8 @@ def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patc
     p = json.loads((read_text(file) if file else patch) or '{}') or {}
     if not isinstance(p, dict):
         raise RuntimeError('results patch refused: -Patch is a JSON object { set, add, top, force }; nothing written')
+    if bad := stale_items(run_dir, [code]):   # a patch would give old rows a new time
+        raise RuntimeError(stale_text(bad))
     f = osp.join(d, osp.basename(results))
     add = [x for x in (p.get('add') or []) if x is not None]
     if osp.basename(results) == 'results.json':

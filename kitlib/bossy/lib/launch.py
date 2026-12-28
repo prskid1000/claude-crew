@@ -4,8 +4,8 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-369 stopped · L372-412 run id · L415-657 launch ·
-  L660-787 workflow config"""
+Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-369 stopped · L372-412 run id · L415-663 launch ·
+  L666-793 workflow config"""
 import datetime, glob, json, re, struct
 import os.path as osp
 
@@ -436,6 +436,12 @@ def launch(*, run_id='', script='', args_json='', args_file='', run_dir='', sess
             print('usage: launch -Check -ArgsFile <args .json> [-Script testy.js]')
             return 2
         util.emit(add_launch_override(args_file, _leaf(script) if script else ''))   # MODEL OVERRIDE: the file changed
+        a = jsonio.read_json(args_file)
+        if isinstance(a, dict) and a.get('runDir'):   # a testy run folder: never one holding an older run's results
+            from pokey.lib.results import stale_items, stale_text
+            if stale := stale_items(osp.join(osp.dirname(paths.KIT_DIR), str(a['runDir'])), a.get('only')):
+                util.emit([stale_text(stale)])
+                return 1
         if script and not _leaf(script).lower().startswith('buildy'):
             return 0
         tl, rc = outcomes.test_launch_tasks(None, file=args_file)   # was (file=..): a TypeError on every -Check

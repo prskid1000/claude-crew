@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-269 helpers · L272-319 evidence · L322-518 guards · L521-746 check · L749-870 entry · L873-882 moved"""
+Sections: L21-269 helpers · L272-319 evidence · L322-518 guards · L521-746 check · L749-872 entry · L875-884 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -751,7 +751,7 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
 def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_names=False, expect_checks: int = -1, expect_open: int = -1, results='results.json', report='', date=''):
     """Publish one test package; -Check runs evidence/text checks only (EXIT=<n>); -FixNames also repairs names before publishing."""
     from _kit.config import conf
-    from pokey.lib.results import use_retry_results
+    from pokey.lib.results import stale_items, stale_text, use_retry_results
     cli.ON_ERROR = lambda e: say('EXIT=1')   # a crash exits 1, EXIT=1 first
     date = date or dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d')
     usage = lambda m: cli.stop(f'{m}\nEXIT=2')   # testy waits for the EXIT= line
@@ -769,6 +769,8 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     item = next((i for i in L(run.get('items')) if isinstance(i, dict) and s(i.get('code')) == code), None)
     if not item:
         usage(f'no item {code} in {run_dir}/run.json')
+    if stale := stale_items(run_dir, [code]):
+        raise RuntimeError(stale_text(stale))
     d, leaf = f'{run_dir}/{code}', osp.basename(run_dir)
     subs = L(item.get('subtasks'))
     pub_key = s(subs[0].get('id')) if len(subs) == 1 else f'{leaf}-{code}'   # one report per task, else per run item

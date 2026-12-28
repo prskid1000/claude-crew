@@ -165,7 +165,53 @@ def test_patch_guards_text_and_evidence(tmp_path):
         (tmp_path / 'run.json').write_text(json.dumps({'target': 't', 'items': [{'code': 'T1', 'localEnv': 'dev', 'subtasks': [{'id': 'K-1', 'mrs': 'g/a!1'}]}]}), encoding='utf-8')
         assert saved()['T1']['state'] == 'published'   # a local item: remote deploys never age it
         (tmp_path / 'run.json').write_text(json.dumps({'target': 't', 'items': [{'code': 'T1', 'subtasks': [{'id': 'K-1', 'mrs': 'g/a!1'}]}]}), encoding='utf-8')
-        assert already(rd, 'T1') == '' and not fj.exists() and list((tmp_path / 'T1').glob('round*/finalize.json'))   # that round archived: tests afresh
+        (tmp_path / 'T1' / 'results-retry.json').write_text('{}', encoding='utf-8')   # that round's retry goes with it
+        assert already(rd, 'T1') == '' and not fj.exists() and list((tmp_path / 'T1').glob('round*/finalize.json')) and not (tmp_path / 'T1' / 'results-retry.json').exists()   # that round archived: tests afresh
+
+
+def test_another_runs_results_are_refused(tmp_path, capsys):
+    """Rows of another task, or files written before run.json started, are no saved result: SAVED, seat, patch, finalize and launch -Check refuse them."""
+    from bossy.lib.launch import launch
+    from pokey.lib.finalize import finalize
+    from pokey.lib.seat import already
+    rd = str(tmp_path / 'qa')
+    d = tmp_path / 'qa' / 'T1'
+    os.makedirs(d)
+    run = {'started': time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime(time.time() - 3600)), 'target': 't',
+           'items': [{'code': 'T1', 'subtasks': [{'id': 'K-1'}]}]}
+    (tmp_path / 'qa' / 'run.json').write_text(json.dumps(run), encoding='utf-8')
+    args = tmp_path / 'args.json'
+    args.write_text(json.dumps({'runDir': rd}), encoding='utf-8')
+    put = lambda name, v: (d / name).write_text(json.dumps(v), encoding='utf-8')
+    rows = lambda task: {'checks': [{'id': 'C1', 'subtask_id': task, 'result': 'PASS'}]}
+    saved = lambda: json.loads(results('saved', run_dir=rd).removeprefix('SAVED '))
+    check = lambda: launch(check=True, script='testy.js', args_file=str(args))
+    # a live item as a running testy holds it: results, its scoped retry, a publish record, all of this run
+    put('results.json', rows('k-1'))
+    put('results-retry.json', rows('K-1'))
+    put('finalize.json', {'subtasks': [{'id': 'K-1'}]})
+    assert saved()['T1']['state'] == 'published' and check() == 0
+    old = time.time() - 40 * 86400
+    for name, v, age, why in (('results.json', rows('K-9'), None, 'rows of K-9, not K-1'), ('results.json', rows('K-1'), old, 'written before run.json started'),
+                              ('finalize.json', {'subtasks': [{'id': 'K-9'}]}, None, 'rows of K-9, not K-1')):
+        for f in d.glob('*.json'):
+            f.unlink()
+        put(name, v)
+        if age:
+            os.utime(d / name, (age, age))
+        got = saved()['T1']
+        assert got['state'] == 'stale' and name in got['why'] and why in got['why'] and got['use'] == rd.replace('\\', '/') + '-2', got
+        with pytest.raises(RuntimeError, match='STALE RESULTS'):
+            already(rd, 'T1')
+        capsys.readouterr()
+        assert check() == 1 and 'STALE RESULTS' in capsys.readouterr().out
+        with pytest.raises(RuntimeError, match='STALE RESULTS'):
+            finalize(run_dir=rd, code='T1', no_tracker=True)
+        if name == 'results.json':
+            with pytest.raises(RuntimeError, match='STALE RESULTS'):
+                results('patch', run_dir=rd, code='T1', patch='{}')
+    args.write_text(json.dumps({'runDir': rd, 'only': ['T2']}), encoding='utf-8')
+    assert check() == 0   # an item the launch leaves out
 
 
 def test_browser_watch_tags_kit_caused_console_errors():
