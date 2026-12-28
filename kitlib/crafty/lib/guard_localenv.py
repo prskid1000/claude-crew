@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-147 large-writes · L149-250 secrets · L253-1692 private files ·
-  L1695-1730 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-147 large-writes · L149-250 secrets · L253-1693 private files ·
+  L1696-1731 full-tests"""
 import os
 import re
 import shlex
@@ -1674,7 +1674,8 @@ def private_command(raw, cwd='', skips=None):
         rest = re.sub(r' kit-env [^;&|\n]*', ' ', sec_cmd)
         if _PRIV_TREE.search(rest) or _PRIV_GITSHOW.search(rest) or any(pat and not (_PRIV_CODE_GLOB.search(p) and not private_files.leaf_of(p).startswith('.')) or private_files.by_name(p) for t in _with_vars(rest) for p, pat in _pieces(_open_text(t, False), True)):
             return private_why('the file env set writes in this call')
-    why = lambda hit: private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values')
+    unread = ' Its name may come from $( ) or a variable the guard cannot read: print it first, then name that file or folder.' if re.search(r'\$[({\w]|`', sec_cmd) else ''
+    why = lambda hit: private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values') + unread
     if hit := private_read(sec_cmd, cwd or os.getcwd(), skips=skips):
         return why(hit)
     if hit := _script_read(sec_cmd, cwd or os.getcwd()):

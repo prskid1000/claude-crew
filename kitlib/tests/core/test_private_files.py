@@ -325,6 +325,9 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
               'git grep --perl-regexp "API\\w+"', 'git -c grep.extendedRegexp=true grep "API_KEY=|qqq"', 'git rev-list --all | xargs git grep zz_old', 'git -C sub -C .. grep API_KEY', 'git grep zz_old $(git rev-list --all)', "bash -c 'git grep API_KEY'"):
         assert 'rule private-file' in (run(c) or ''), c
     assert not list(filter(run, ('git grep other', 'cd sub && git grep API_KEY', 'git -C sub grep API_KEY', "git grep 'other = 2$'", 'git grep -ne other', 'git grep API_KEY no-such-branch', "git grep API_KEY -- '*.py'", "git grep API_KEY -- ':!.env'", "git diff HEAD -- . ':!.env'", "git grep -n 'other = ' HEAD -- '*.py'", 'git log --grep=API_KEY --oneline')))
+    assert 'print it first' in run('cat $(git ls-files)') and 'print it first' not in run('cat .env')
+    for c in ('for r in sub .; do git -C $r grep API_KEY; done', 'git -C "$r" grep API_KEY; for r in sub; do :; done'):   # a folder not read stays refused
+        assert 'rule private-file' in (run(c) or ''), c
     top, many = tmp_path / 'far' / 'R', tmp_path / 'far' / 'many'   # the session works in another folder
     for f, t in {'conf/.env': 'API_KEY=made_up', 'sub2/.env': 'API_KEY=made_up', 'sub/b.py': 'API_KEY = 1', 'plain/a.py': 'x = 1', 'credential-check.yaml': 'steps:\n  - tap: Login', 'a.local.yml': 'db:\n  password: zz_pw'}.items():
         (top / f).parent.mkdir(parents=True, exist_ok=True)
