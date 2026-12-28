@@ -67,6 +67,12 @@ def test_context_categories_of_commands_and_paths(kit_env):
     assert not uc.pastes_log('python patches.py > fixes.patch; wc -l fixes.patch; cat fixes.patch')   # a filed output that is no build's
     for c in ('python kitbag.py lint 2>/dev/null', 'mvn -q test 2>&1', 'mvn test > b.log 2>&1; cat b.log', 'mvn test 2>&1 | grep -v DEBUG'):
         assert uc.pastes_log(c), c
+    for c in ('python crafty.py gate -Cmd "yarn test && yarn build" -Log b.log', "cat > f.py <<'EOF'\nx = 'yarn test'\nEOF\npython f.py", 'python kit_tests.py --help',
+              'python crafty.py check -Dir d -Step test', 'python kitbag.py lint; git diff -- a.py'):
+        assert not uc.pastes_log(c), c
+    for c in ('python crafty.py gate -Cmd "yarn test && yarn build"', 'python crafty.py gate -Cmd "mvn test" -Log b.log; cat b.log', 'mvn test; git diff',
+              'bash -lc "cd web && mvn test"', 'python crafty.py gate -Cmd "cd web && mvn test"', "bash <<'EOF'\nmvn test\nEOF", 'cat > a <<-EOF\n\tx\n\tEOF\nmvn test', 'python kitbag.py lint; git diff --stat'):
+        assert uc.pastes_log(c), c
     cat = lambda c: uc.context_cmd_cat(c)[0]
     assert [cat(c) for c in ('cd k && python kitbag.py note inject --role x', 'python bossy.py board join -Type x', 'python -c "print(open(\'k/SKILL.md\').read()[:900])"', 'python kit_tests.py --area x',
                              'mvn -q test', 'grep -n x a.java', 'make thing')] == [uc.KI, uc.KO, uc.KI, uc.KO, uc.BT, uc.CD, uc.OT]

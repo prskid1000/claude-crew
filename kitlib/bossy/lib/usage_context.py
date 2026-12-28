@@ -4,8 +4,8 @@ re-exports the names). Hook: supervise_flags_context.
 Usage: bossy.py usage -Context [-Agent|-Run|-Type] [-Since 7d] [-Json] [-Refresh]
        bossy.py usage -Context -Ledger [-Type <role>] [-Since 24h] [-Json]   reads the window's transcripts
 Exit codes: 0 ok · 1 no usage pass / no agent matches · 2 usage.
-Sections: L24-56 context · L59-351 rows · L354-652 record · L655-776 ledger · L779-1009 summaries · L1012-1257 context flags ·
-  L1260-1400 waste
+Sections: L24-56 context · L59-377 rows · L380-678 record · L681-802 ledger · L805-1035 summaries · L1038-1283 context flags ·
+  L1286-1426 waste
 """
 import contextlib, datetime, glob, hashlib, html, json, re
 import os.path as osp
@@ -183,24 +183,50 @@ def context_cmd_cat(c):
 _TOOL_RX = (r'^(?:(?:pwsh|powershell)\S*(?:\s+-\w+)*\s+-c\w*\s+["\']?(?:&\s+)?|timeout\s+\S+\s+|cmd(?:\.exe)?\s+//?c\s+["\']?|(?:ba|z)?sh\s+-l?c\s+["\']?|env\s+(?:\w+=\S*\s+)*|sudo\s+|xvfb-run\s+(?:-\S+\s+)*|time\s+)*'   # ref-ok: product build wrappers in any shell
             r'(?:(?:npx(?:\s+-\S+)*|yarn(?:\s+workspace\s+\S+)?|pnpm(?:\s+exec)?|npm\s+exec|py(?:thon\S*)?(?:\s+-X\s+\S+)?\s+-m|node)\s+)?["\']?(?:\S*[\\/])?(?:mvnw?|mvnd|gradlew?|cypress|pytest|jest|vitest|tsc|py_compile)(?:\.cmd|\.bat|\.js)?["\']?(?:\s|$)')
 _BOUNDED = re.compile(r'(?i)\|\s*(tail|head|wc)\b|\|\s*Select-Object\b[^|]*-(First|Last)\b|\|\s*(grep|findstr|Select-String)\s+(?!-v\b)|(?:(?<![\d&>])|(?<=\s1)|(?<=&))>>?\s*(?!&)\S|\bpy_compile\b|\bnode\s+--check\b')   # a build part that cannot paste its full log
+_GATE_LOG = re.compile(r'(?i)crafty\.py["\']?\s+gate\b.*\s-Log\s+["\']?([^\s"\';|&>]+)')
+_HEREDOC = re.compile(r'(?s)(?<!<)(<<-?[ \t]*["\']?(\w+)\b["\']?[^\n]*\n).*?\n[ \t]*\2(?!\w)')
+_SHELL = re.compile(r'(?i)(?<![\w./\\-])(?:(?:ba|z)?sh|ssh|pwsh|powershell)(?:\.exe)?(?![\w.])')  # ref-ok: a shell named in an agent's command
+_INNER = re.compile(r'(?i)^(?:(?:ba|z)?sh\s+-\w*c|(?:pwsh|powershell)\S*(?:\s+-\w+(?:\s+(?!-)\w+)?)*?\s+-c\w*|cmd(?:\.exe)?\s+//?c|.*?crafty\.py["\']?\s+gate\b.*?\s-Cmd)\s+(["\'])(.*)\1')   # a command inside a command;# ref-ok: a shell named in an agent's command
 _FILED = re.compile(r'(?:^|[^\d&>])&?>>?\s*([^\s&|;>]+)')   # the file a build part writes its output to
 
 
+def _parts(c):
+    """c cut at && || ; and newlines outside quotes (gate -Cmd "a && b" is one part)."""
+    out = ['']
+    for i, x in enumerate(re.split(r'(\\.|"(?:\\.|[^"\\\n])*"|(?<!\w)\'[^\'\n]*\'|&&|\|\||;|\r?\n)', c)):
+        if i % 2 and x[0] not in '"\'\\':
+            out.append('')
+        else:
+            out[-1] += x
+    return out
+
+
 def pastes_log(c):
-    """A shell command whose output is a full build, test or lint log (executed tools only, never operands; a cut or filed log is none)."""
-    c, segs = str(c or ''), []
-    for s in re.split(r'&&|\|\||;|\r?\n', c):
+    """A shell command whose output is a full build, test or lint log (executed tools only, never operands; a cut, filed or digest (crafty check) log is none)."""
+    diff = False
+    c, segs = _HEREDOC.sub(lambda m: m[0] if _SHELL.search(m.string[m.string.rfind('\n', 0, m.start()) + 1:m.start()]) else m[1], str(c or '')), []   # a heredoc body is data, not a command
+    for s in _parts(c):
         s = re.sub(r'^\s*["\'(]*\s*', '', s)
         s = re.sub(r'(?i)^(?:(?:do|then|else|if|while|until|!)\s+)+', '', s)
         s = re.sub(r'(?i)^(?:(?:\w+=(?:"[^"]*"|\'[^\']*\'|\S*)|export\s+\S+)\s+)+', '', s)
-        if _BOUNDED.search(s):
-            f = _FILED.search(s)
-            if f and f.group(1) != '/dev/null' and re.search(rf'(?i)\b(cat|type|Get-Content|awk\s+1)\s+\S*{re.escape(f.group(1))}(?![^;&|]*\|\s*(head|tail))', c) and pastes_log(s[:f.start()]):
+        gate = _GATE_LOG.search(s)   # gate -Log files the output and prints a digest
+        inner = None if gate else _INNER.match(s)
+        if inner and not _BOUNDED.search(s[inner.end():]):
+            if pastes_log(inner[2]):
+                return True
+            continue
+        if gate or _BOUNDED.search(s):
+            f = gate or _FILED.search(s)
+            if f and f.group(1) != '/dev/null' and re.search(rf'(?i)\b(cat|type|Get-Content|awk\s+1)\s+\S*{re.escape(f.group(1))}(?![^;&|]*\|\s*(head|tail))', c) \
+                    and pastes_log(re.sub(r'(?i)(\s-Log)?[\s>&"\']*$', '', s[:f.start(1)]) + (s[f.end(1):].lstrip('"\'') if gate else '')):
                 return True   # the filed log is printed whole later in the call
             continue   # its output is cut or filed: a big result came from another part of the call (supervise 2026-12-09: 5 of 5 were)
-        if not re.search(r'(?i)^(cd|cat|head|tail|sed|awk|grep|rg|wc|nl|less|ls|echo|printf|find|git|glab|gh|Get-Content|Select-String)\b|^$|^\w+=\S*\s*$', s):
+        diff = diff or bool(re.match(r'(?i)git\s+(-C\s+\S+\s+)?(diff|show|grep)\b(?!.*\s--(stat|shortstat|name-\w+|quiet)\b)', s))
+        if not re.search(r'(?i)\s--help\b|^(cd|cat|head|tail|sed|awk|grep|rg|wc|nl|less|ls|echo|printf|find|git|glab|gh|Get-Content|Select-String)\b|^$|^\w+=\S*\s*$', s):
             segs.append(s)
-    return bool(re.search(r'(?i)crafty\.py\S*\s+check\b|(?<!\.)\bpy(thon[\d.]*)?(\.exe)?["\']?(\s+-[\w.]+(\s+\w+)?)*\s+("[^"]*|\'[^\']*|\S*)kit_tests\.py|\b(yarn|npm|pnpm)\s+(run\s+)?(test|build|lint|e2e)|\bdotnet\s+(test|build)|\bng\s+(build|test|lint)\b|kitbag\.py\S*\s+(lint|ui-check|port)\b', ' ; '.join(segs))
+    if diff:
+        segs = [s for s in segs if not re.search(r'kitbag\.py\S*\s+lint\b|kit_tests\.py', s)]
+    return bool(re.search(r'(?i)(?<!\.)\bpy(thon[\d.]*)?(\.exe)?["\']?(\s+-[\w.]+(\s+\w+)?)*\s+("[^"]*|\'[^\']*|\S*)kit_tests\.py|\b(yarn|npm|pnpm)\s+(run\s+)?(test|build|lint|e2e)|\bdotnet\s+(test|build)|\bng\s+(build|test|lint)\b|kitbag\.py\S*\s+(lint|ui-check|port)\b', ' ; '.join(segs))
                 or any(re.search('(?i)' + _TOOL_RX, s) for s in segs))
 
 
