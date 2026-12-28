@@ -406,6 +406,7 @@
   "dashboard.port": "Dashboard's fixed local port: page always at http://127.0.0.1:<port>/ (server follows change); pick free one below 49152 (port)",
   "dashboard.keepAliveSec": "Seconds between dashboard stream keep-alive pings (data comes as events); 3 missed = stale; lower = dead server seen sooner",
   "dashboard.collectSec": "Seconds between dashboard server's kit sweeps (sections, auto-fixes, flags, page; learned: 4x run time); lower = fresher, higher = less CPU, RAM",
+  "dashboard.screenHistoryMB": "Memory for test screens' last hour of pictures, all screens together; full = oldest go first; 0 = newest picture only, no replay (MB)",
   "dashboard.sectionSec": "Least seconds between server's Runs refreshes while page is open (learned: 10x run time); lower = fresher, higher = less CPU",
   "supervise.historySweeps": "Past sweeps kept in flag history; higher = longer history (sweeps)",
   "supervise.hostUserHours": "How long git host login name is cached; higher = fewer host calls",

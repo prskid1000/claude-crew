@@ -19,9 +19,10 @@ collector), the collector (a thread, one run at a time: the kit's sweep, bossy.p
 page open or not; the Runs section while a page is open), a memory thread (every 10 s: an agent's process over
 supervise.procMaxGB is named to it and the coordinator). No request log; files in <runtime>/cache: its state dash-server.json {pid,
 port, started, key} (key: stop only), its lock file (once), dash-server.err (a failed start; supervise_resources.py start_dash_server
-reads it), dash-sweep.err (a failed sweep's stderr tail) and dash-mem.err (the memory thread's last fault).
+reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
+and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L29-104 core · L107-238 routes · L241-453 events · L456-705 lifecycle
+Sections: L30-105 core · L108-267 routes · L270-496 events · L499-749 lifecycle
 """
 import contextlib, json, os, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -238,6 +239,34 @@ def _live(req, path, body):
     return 200, 'application/json', live_data()
 
 
+def _screens(req, path):
+    """The recorder's answer (lib/screens.py: another process, its key stays here); down: 503, the watch thread starts it. Only this
+    page asks: another site's <img> carries no Origin, but the browser names it in Sec-Fetch-Site."""
+    from bossy.lib import screens
+    own = {'Cross-Origin-Resource-Policy': 'same-origin'}
+    if req.headers.get('Sec-Fetch-Site', 'none') not in ('same-origin', 'none'):
+        return 403, 'text/plain', 'another site', own
+    return (*(screens.ask(path) or (503, 'application/json', {'error': 'the recorder is not running'})), own)
+
+
+@route('GET', '/api/screens')
+def _screens_list(req, path, body):
+    """The tiles; no recorder: none runs, or it is starting."""
+    from bossy.lib import screens
+    res = _screens(req, '/screens')
+    return res if res[0] != 503 else (200, 'application/json', screens.down_doc())
+
+
+@route('GET', '/api/screen')
+def _screen(req, path, body):
+    return _screens(req, '/screen?' + req.path.partition('?')[2])
+
+
+@route('GET', '/api/screen-picture')
+def _screen_picture(req, path, body):
+    return _screens(req, '/picture?' + req.path.partition('?')[2])
+
+
 # ---- events: a file watcher, the live bus, GET /events (server-sent events; kit-admin.md "Dashboard")
 _BUS = threading.Condition()   # notify_all on a new live version; streams wait on it
 _EV = {'seq': 0, 'ver': None, 'clients': 0}
@@ -445,6 +474,20 @@ def land_watch(srv, every=15.0):   # flow: runs for the server's life; srv.done 
         time.sleep(every)
 
 
+def screens_watch(srv, every=5.0):   # flow: runs for the server's life; srv.done ends it
+    """The recorder's starter (lib/screens.py kick): a test browser or phone is open and nothing records -> it starts, detached."""
+    err = ''
+    while not getattr(srv, 'done', False):   # flow: runs for the server's life; srv.done ends it
+        try:
+            from bossy.lib import screens
+            screens.kick(spawn)
+        except Exception as e:   # a failed look: the next one tries again; a fault that stays is written once
+            if err != (err := f'{type(e).__name__}: {e}'):
+                with contextlib.suppress(OSError), open(osp.join(kit_path('cache', create=True), 'dash-screens.err'), 'w', encoding='utf-8') as fh:
+                    fh.write(f'{kit_stamp()} {err}\n')
+        time.sleep(every)
+
+
 @route('POST', '/stop')
 def _stop(req, path, body):
     if not secrets.compare_digest(req.headers.get('X-Kit-Key', ''), req.server.key):
@@ -558,6 +601,7 @@ def serve(srv, state=True, collect=None, tick=60.0):
         threading.Thread(target=collector, args=(srv,), daemon=True).start()
         threading.Thread(target=mem_watch, args=(srv,), daemon=True).start()
         threading.Thread(target=land_watch, args=(srv,), daemon=True).start()
+        threading.Thread(target=screens_watch, args=(srv,), daemon=True).start()
     try:
         srv.serve_forever(poll_interval=0.5)
     finally:
@@ -573,11 +617,11 @@ def serve(srv, state=True, collect=None, tick=60.0):
                 pass
 
 
-def spawn():
-    """Start `serve run` detached: outside the caller's job object (an agent's shell kills its children), no window."""
+def spawn(cmd=None):
+    """Start `serve run` (or cmd) detached: outside the caller's job object (an agent's shell kills its children), no window."""
     if os.environ.get('KIT_SERVE') == '0':   # the test harness: no server per test kit
         return
-    cmd = [sys.executable, '-X', 'utf8', osp.join(KIT_DIR, 'kitlib', 'bossy', 'kitbag.py'), 'serve', 'run']
+    cmd = cmd or [sys.executable, '-X', 'utf8', osp.join(KIT_DIR, 'kitlib', 'bossy', 'kitbag.py'), 'serve', 'run']
     quiet = {'stdin': subprocess.DEVNULL, 'stdout': subprocess.DEVNULL, 'stderr': subprocess.DEVNULL, 'cwd': KIT_DIR}
     from _kit import proc
     if os.name != 'nt':   # POSIX: its own session, no console window

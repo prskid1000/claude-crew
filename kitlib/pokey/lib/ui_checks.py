@@ -2,7 +2,7 @@
 lib/ui_checks.py); browser.py re-exports them. Usage: from pokey.lib import browser as b; b.layout_issues(s.page);
 b.contrast(s.page, '.icon'); a case at every variant: python -X utf8 <kit>/kitlib/pokey/lib/matrix.py; kitbag.py ui-check's render: (cwd <kit>/kitlib) python -X utf8 -m pokey.lib.ui_checks
 page-check < <json>. Exit codes: none (a module) · page-check: 0 one JSON line · 1 the render failed · 2 usage.
-Sections: L11-92 checks · L95-267 matrix · L270-358 waits · L361-438 page check"""
+Sections: L11-92 checks · L95-267 matrix · L270-360 waits · L363-440 page check"""
 import base64, hashlib, html, os, os.path as osp, re, threading, time
 
 from pokey.lib import engine_playwright as ep
@@ -318,7 +318,9 @@ def sheet(s, files, out, cols=2, width=1600):
             b64 = base64.b64encode(h.read()).decode()
         kind = 'png' if f.lower().endswith('.png') else 'jpeg'
         return f'<figure style="margin:0"><figcaption>{html.escape(osp.basename(f))}</figcaption><img style="width:100%" src="data:image/{kind};base64,{b64}"></figure>'
-    p = s.page.context.new_page()
+    from pokey.lib import browser as b
+    ctx = s.page.context   # beside another agent's tab it would stop that tab's drawing
+    p = b.own_window_page(ctx.browser, ctx) if b.meta(s.page).get('own') else ctx.new_page()
     try:
         p.set_viewport_size({'width': width, 'height': 800})
         p.set_content(f'<body style="margin:0;font:16px sans-serif"><div style="display:grid;grid-template-columns:repeat({cols},1fr);gap:8px;padding:8px">'
