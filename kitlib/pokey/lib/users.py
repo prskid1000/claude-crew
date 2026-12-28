@@ -1,8 +1,8 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L17-76 steps · L79-359 user · L362-408 ui login"""
-import datetime as dt, json, os, re
+Sections: L17-76 steps · L79-359 user · L362-421 ui login"""
+import contextlib, datetime as dt, json, os, re
 from typing import Literal
 
 from _kit.host import _list
@@ -383,7 +383,23 @@ def ui_login(target, as_, serial='', tenant=''):
                            "'{pass}' | '{tenant}', optional }, { key: <keycode> }, { tap: <resource-id> }, { wait: <text> }])")
     vars_ = {'user': str(u[0]), 'pass': str(u[1] or ''), 'tenant': tenant}
     android = setting('devices.type', 'none') != 'ios'
-    for s in _list(app['steps']):
+    from bossy.lib.screens import login_mark
+    mark = login_mark(os.environ.get('ANDROID_SERIAL') or '')   # while it stands the dashboard takes no picture of this phone
+    os.makedirs(os.path.dirname(mark), exist_ok=True)
+    open(mark, 'w').close()
+    try:
+        _type_login(_list(app['steps']), vars_, android, ui_call)
+    finally:
+        with contextlib.suppress(FileNotFoundError):   # another sign-in with no serial shares the mark
+            os.remove(mark)
+    ser = os.environ.get('ANDROID_SERIAL')
+    print(f"LOGIN typed for {as_} on {target} tenant '{tenant}'" + (f' ({ser})' if ser else ''))
+    return 0
+
+
+def _type_login(steps, vars_, android, ui_call):
+    """The recipe's steps on the phone: into (type, never logged when it holds the password), key, tap, wait."""
+    for s in steps:
         if s.get('into'):
             if s.get('optional') and not any(re.search(f"#\\S*{re.escape(str(s['into']))}$", x) for x in ui_call('dump')):
                 print(f"skipped #{s['into']} (not on screen)")
@@ -403,6 +419,3 @@ def ui_login(target, as_, serial='', tenant=''):
         elif s.get('wait'):
             for x in ui_call('wait', str(s['wait']), str(s.get('seconds') or '30')):
                 print(x)
-    ser = os.environ.get('ANDROID_SERIAL')
-    print(f"LOGIN typed for {as_} on {target} tenant '{tenant}'" + (f' ({ser})' if ser else ''))
-    return 0

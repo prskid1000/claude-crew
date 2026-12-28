@@ -2,7 +2,7 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-731 page · L734-934 delivery · L937-1240 page assets
+Sections: L17-49 rows · L52-732 page · L735-935 delivery · L938-1276 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
@@ -451,7 +451,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     head_sec = (f"<div class=meta><span id=age class=chip title='Last sweep {at.strftime('%Y-%m-%d %H:%M')} (times: UTC{io[-6:]})' data-at='{io}' data-next='{e(next_min)}'></span>"
                 f"<span id=nx title='{e(j.get('next'))}' data-due='{due_at}' data-dn='{e(due_min)}' data-tail='{e(nx_tail)}'>next {due_at}</span>"
                 f"<span id=lvs class=chip data-rs='{rnd(num(ss.param('dashboard.keepAliveSec')))}' hidden></span></div>"
-                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('machine', 'Machine'), ('trends', 'Performance'), ('settings', 'Settings')))}"
+                f"<nav class=jl aria-label='Sections'>{''.join(f'<a href={chr(39)}#sec-{a}{chr(39)}>{b}</a>' for a, b in (('flags', 'Flags'), ('runs', 'Runs'), ('screens', 'Screens'), ('machine', 'Machine'), ('trends', 'Performance'), ('settings', 'Settings')))}"
                 f"<span class='chip lv ACT'>{n_act} ACT</span><span class='chip lv WATCH'>{n_watch} WATCH</span></nav><span id=kc-title hidden>{e(title)}</span>{ps(sx_p.get('keys'))}")
     tbar = ("<div class=sp></div>"
             "<div class=tb><input id=q type=search placeholder='Filter  ( / )' aria-label='Filter the page'><button id=ar class=ib type=button aria-pressed=true aria-label='Auto-refresh on each new sweep' title='Auto-refresh on each new sweep'>"
@@ -510,12 +510,13 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     if want('settings'):
         secs['settings'] = section('settings', 'Settings', n_keys, ps(set_body), extra=set_copy + as_of)
     secs = {k: ss.label_case(v) for k, v in secs.items()}
-    lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs--><!--kc:machine--><!--kc:trends--><!--kc:settings-->'
+    screens_h = section('screens', 'Test screens', {'h': '…'}, '<p class="tvn empty">Looking for test browsers and phones</p><div class=tvg></div>', open=True)
+    lay = ss.label_case(f'{brand}<!--kc:head-->{tbar}<main class=wrap><!--kc:flags--><!--kc:runs-->{screens_h}<!--kc:machine--><!--kc:trends--><!--kc:settings-->'
                         + '<p id=nm class=empty hidden>No match.</p></main>')
-    top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}</style>"
+    top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}{SCREENS_CSS}</style>"
            "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}</script></head><body>")
     edit_js = settings_edit.edit_js()
-    tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script></body></html>'
+    tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script><script>{screens_js()}</script></body></html>'
     if not parts:
         return top + re.sub(r'<!--kc:(\w+)-->', lambda m: ps(secs.get(m.group(1))), lay) + tail
     names = ['head', 'flags', 'runs', 'machine', 'trends', 'settings']   # the shell: each section's file by a script tag, then the layout
@@ -1122,6 +1123,41 @@ PAGE_CSS = (
     '.tw>table:not(.ag) td{border:0;padding:1px 8px;display:block;flex:1 1 40%;min-width:0;text-align:left!important}.tw>table:not(.ag) td::before{content:attr(data-k);display:block;color:var(--mt);'
     'font-size:10.5px;text-transform:uppercase;letter-spacing:.06em}.tw .lo{display:none!important}.tw>table.tun td:empty{display:none}}'
 )
+
+# the "Test screens" section and its player (screens.js); colours: the page's own variables
+SCREENS_CSS = (
+    '.tvg{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,250px),1fr));gap:8px}.tvg:empty{display:none}.tvn{margin:0 0 6px}.tvn.empty{margin:0}'
+    '.tvt{font:inherit;color:inherit;text-align:left;cursor:pointer;display:flex;flex-direction:column;align-items:stretch;justify-content:flex-start;gap:3px;min-width:0;padding:6px;border:1px solid var(--ln);border-radius:8px;background:var(--sf)}'
+    '.tvt:hover{border-color:var(--sage)}:is(.tvt,.tvpi,.tvpb):focus-visible{outline:2px solid var(--sage);outline-offset:2px}.tvv,.tvps{position:relative;display:block;overflow:hidden;border-radius:6px;background:var(--sf2)}'
+    '.tvv{aspect-ratio:16/10;width:100%}:is(.tvv,.tvps) canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}'
+    '.tvs{position:absolute;inset:0;display:grid;place-items:center;padding:12px;text-align:center;font-size:12.5px;color:var(--mt)}.tvs:empty{display:none}'
+    '.off canvas,canvas.dim{opacity:.25}.off .tvs,.dim+.tvs{color:var(--fg)}.tvs.low{inset:auto 0 0;background:color-mix(in srgb,var(--sf) 88%,transparent);color:var(--fg)}'
+    '.tvh{display:flex;align-items:center;justify-content:space-between;gap:8px;min-width:0}.tvh b{font-weight:620;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tvh .chip{flex:none}'
+    '.tvw{font-size:12px;min-height:1.4em;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tvp .m,.tvw.m{color:var(--mt);font-variant-numeric:tabular-nums}'
+    '.tvb{display:flex;gap:2px;height:5px;border-radius:3px;overflow:hidden;background:var(--sf2)}.tvb i{flex:0 1 18px;background:var(--slate)}:is(.tvb,.tvpg) i.ok{background:var(--sage)}'
+    ':is(.tvb,.tvpg) i.bad{background:var(--act)}:is(.tvb,.tvpg) i.warn{background:var(--watch)}'
+    '.tvp{width:min(1320px,96vw);max-width:none;max-height:96dvh;padding:0;border:1px solid var(--ln);border-radius:12px;background:var(--pop);color:var(--fg);box-shadow:var(--sh);overflow:auto}'
+    '.tvp::backdrop{background:rgba(0,0,0,.55)}.tvp:focus{outline:0}.tvph{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--ln)}'
+    '.tvph .m{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:12.5px}.tvph>b{white-space:nowrap}'
+    '.tvpy{display:grid;grid-template-columns:minmax(0,1fr) 300px;gap:12px;padding:12px}.tvpm{min-width:0}.tvps{width:100%;aspect-ratio:16/10;max-height:calc(96dvh - 210px)}'
+    '.tvpb{position:relative;height:28px;margin-top:8px;cursor:pointer;touch-action:none;border-radius:6px}.tvpg{position:absolute;inset:8px 0;border-radius:4px;background:var(--sf2);overflow:hidden}'
+    '.tvpg i{position:absolute;top:0;bottom:0}.tvpg .rec{background:color-mix(in srgb,var(--slate) 38%,transparent)}.tvpg .ck{top:6px;background:var(--slate);border-right:1px solid var(--pop)}'
+    '.tvpg .pg{width:1px;background:var(--fg);opacity:.35}.tvpk{position:absolute;top:2px;bottom:2px;width:4px;margin-left:-2px;border-radius:2px;background:var(--fg)}'
+    '.tvpt{display:flex;justify-content:space-between;font-size:11.5px;margin-top:2px}.tvpt b{color:var(--fg);font-weight:620}'
+    '.tvpc{display:flex;flex-wrap:wrap;align-items:center;gap:6px;margin-top:6px}.tvpc :is(button,select){min-height:32px;margin:0}.tvpc select{font:inherit;color:inherit;background:var(--sf2);border:1px solid var(--ln);'
+    'border-radius:8px;padding:2px 6px}.tvlv{font:inherit;font-weight:620;color:var(--mt);background:none;border:1px solid var(--ln);border-radius:8px;padding:2px 12px;cursor:pointer}'
+    '.tvlv[aria-pressed=true]{color:var(--sage2);border-color:var(--sage)}.tvlv:disabled{opacity:.45;cursor:default}.tvpc .ga{margin-left:auto}'
+    '.tvpl{min-width:0;display:flex;flex-direction:column;gap:6px;max-height:calc(96dvh - 80px)}.tvpu{font-size:12.5px}.tvpl .ga{align-self:flex-start;margin:0}.tvpo{overflow:auto;display:flex;flex-direction:column;gap:4px}'
+    '.tvpi{font:inherit;color:inherit;text-align:left;cursor:pointer;flex:none;display:block;min-height:0;background:none;border:1px solid var(--ln);border-radius:8px;padding:5px 8px;font-size:12.5px}.tvpi:hover,.tvpi.on{background:var(--sf2)}'
+    '.tvpi.on{border-color:var(--sage)}.tvpi .tvh{flex-wrap:wrap;gap:2px 8px}.tvpi .tvh b{white-space:normal}.tvpi .m{font-size:11.5px}@media(max-width:860px){.tvpy{grid-template-columns:minmax(0,1fr);padding:8px}.tvpl{max-height:none}}'
+)
+
+
+def screens_js():
+    """The page JS of the "Test screens" section (screens.js), without its header lines."""
+    with open(osp.join(osp.dirname(__file__), 'screens.js'), encoding='utf-8') as fh:
+        return re.sub(r'\A(//[^\n]*\n)+', '', fh.read()).rstrip('\n')
+
 
 # page JS: age chip, folds, filter, masonry, uiChecks, settings tiles
 PAGE_JS = (

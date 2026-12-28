@@ -80,6 +80,7 @@
   "dashboard.port": "config tier=behaviour default=47831 unit=port",
   "dashboard.keepAliveSec": "config tier=behaviour default=25 unit=s",
   "dashboard.collectSec": "quantile k=4 tier=timing src=elapsed default=300 floor=60 unit=s",
+  "dashboard.screenHistoryMB": "config tier=behaviour default=500 unit=MB",
   "dashboard.sectionSec": "quantile k=10 tier=timing src=elapsed default=30 floor=10 unit=s",
   "budget.estimate": "ewma k=1 min=10 gate=accuracy tier=timing src=spend unit=tokens",
   "logs.keepDays": "peak k=2 tier=timing src=age default=90 floor=30 ceil=365 unit=d",

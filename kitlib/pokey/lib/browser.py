@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py).
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L24-59 config · L62-235 login · L238-308 browsers · L311-498 tabs · L501-632 session · L635-765 actions ·
-  L768-782 ui checks · L785-902 evidence · L905-922 cli"""
+Sections: L24-59 config · L62-235 login · L238-308 browsers · L311-518 tabs · L521-652 session · L655-785 actions ·
+  L788-802 ui checks · L805-922 evidence · L925-942 cli"""
 import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -405,8 +405,28 @@ def mark_page(page):
         _quiet_call(c.send, 'Emulation.setUserAgentOverride', {'userAgent': page.evaluate('() => navigator.userAgent') + m['ua']})
 
 
-def open_tab(browser, key, agent=None, wait_ms=TAB_WAIT_MS, ctx=None):
-    """A free tab slot: count + open + register under one lock; waits <= wait_ms."""
+def own_window_page(browser, ctx):
+    """A page in its own window of a Chrome reached over CDP (ctx: its default context): Chrome draws a window's back tab only now
+    and then, so two agents' scrolling and shots took 15 s, not 3.3 s (measured 2026-12-28), and a watcher (bossy/lib/screens.py)
+    would have changed the speed. Found by its id: another client's new page can come first."""
+    c = browser.new_browser_cdp_session()
+    try:
+        tid, end = c.send('Target.createTarget', {'url': 'about:blank', 'newWindow': True})['targetId'], time.time() + 10
+        while time.time() < end:   # flow: bounded, 10 s
+            for p in reversed(ctx.pages):
+                if _quiet_call(tab_id, p) == tid:
+                    meta(p)['own'] = True
+                    return p
+            c.send('Target.getTargets')   # a round trip: the new page's event is handled
+            time.sleep(0.02)
+        _quiet_call(c.send, 'Target.closeTarget', {'targetId': tid})
+    finally:
+        _quiet_call(c.detach)
+    return ctx.new_page()
+
+
+def open_tab(browser, key, agent=None, wait_ms=TAB_WAIT_MS, ctx=None, own_window=False):
+    """A free tab slot: count + open + register under one lock; waits <= wait_ms. own_window: own_window_page (Chrome over CDP only)."""
     agent = agent or os_.agent_id(f'pid-{os.getpid()}')
     ctx = ctx or (browser.contexts[0] if browser.contexts else browser.new_context())
     end = time.time() + wait_ms / 1000
@@ -414,7 +434,7 @@ def open_tab(browser, key, agent=None, wait_ms=TAB_WAIT_MS, ctx=None):
     def take():
         if sweep(browser, key)['live'] >= MAX_TABS:
             return None
-        p, f = ctx.new_page(), _tabs_file(key)
+        p, f = own_window_page(browser, ctx) if own_window else ctx.new_page(), _tabs_file(key)
         reg = _read_json(f, {}) or {}
         reg[tab_id(p)] = {'agent': agent, 'pid': os.getpid(), 'at': int(time.time() * 1000)}
         reg['_key'] = key
@@ -576,7 +596,7 @@ def session(target=None, tenant=None, as_=None, path=None):
         browser = _chrome_browser(key, port, view, bo)
         ctx0 = browser.contexts[0] if browser.contexts else browser.new_context()
         _quiet_call(ctx0.grant_permissions, ['notifications', 'geolocation', 'clipboard-read', 'clipboard-write'], origin=t['web'])   # a prompt eats header clicks
-        page = open_tab(browser, key, agent=agent_id, ctx=ctx0)
+        page = open_tab(browser, key, agent=agent_id, ctx=ctx0, own_window=True)
         page.set_viewport_size(view)
         ep.block_service_workers(ctx0, bo)   # the context: a popup or a second tab of the run registers none either (61 MB a profile, 2026-12-07)
         if bo.get('timezone') and _cdp(page):
