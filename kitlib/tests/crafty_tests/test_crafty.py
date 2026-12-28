@@ -339,9 +339,16 @@ def test_gate_runs(module_kit, tmp_path, monkeypatch):
         long_out = crafty(module_kit, 'gate', '-Dir', sd, '-Log', tmp_path / 'long.log', '-Cmd', 'echo ok ' + 'spec ' * 400, env=env).out
         pos_out = crafty(module_kit, 'gate', 'echo gradlew build', '-Dir', sd, env=env).out   # the command may be positional
         env_out = crafty(module_kit, 'gate', '-Dir', sd, '-Cmd', f'"{sys.executable}" env.py', env=env).out
+        hist = osp.join(module_kit, '.runtime', 'work', 'build-gate', 'history.json')
+        os.makedirs(osp.dirname(hist), exist_ok=True)   # an echo stores no sample (under 0.2 GB)
+        runs = {'other|stack-only': [{'gb': g, 'sec': 1, 'cmd': c} for g, c in ((1, 'x'), (1, 'x'), (5, 'echo same'))]}
+        with open(hist, 'w', encoding='utf-8') as fh:
+            json.dump(runs, fh)
+        same_out, else_out = [crafty(module_kit, 'gate', '-Dir', sd, '-Cmd', c, env=env).out for c in ('echo same', 'echo else')]
     finally:
         local_cfg(module_kit, None)
     assert 'got from-repos' in env_out, env_out   # repos[].env reaches the command
+    assert 'needs ~5.8 GB' in same_out and 'needs ~1.1 GB' in else_out, (same_out, else_out)   # a lone peak counts for the command that made it
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', out), out
     assert re.search(r'(?m)^gradlew "-Dorg\.gradle\.jvmargs=-Xmx\d+g .*" build', pos_out), pos_out
     assert max(map(len, long_out.splitlines())) < 400 and 'spec ' * 399 in (tmp_path / 'long.log').read_text(), long_out   # the echo is cut, the log is whole

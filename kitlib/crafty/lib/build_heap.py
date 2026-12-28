@@ -2,7 +2,7 @@
 peak x 1.25 (no history: gate.startHeapGB.<maven|gradle|node>), at least gate.heapMinGB; an inherited -Xmx / --max-old-space-size
 is replaced. Built-in GB defaults are sized for 64 GB of RAM: a smaller machine scales them down (RAM rounded up to 8 GB).
 Usage: import from crafty.lib.gate (no CLI). Exit codes: none (library).
-Sections: L13-30 scale · L33-54 heap · L57-80 env
+Sections: L13-30 scale · L33-61 heap · L64-87 env
 """
 import math, os, os.path as osp, re
 
@@ -31,7 +31,14 @@ def kind_gb(kind):
 
 
 # ---- heap: cap, floor and need from the learned peaks
-def gate_heap(kind, peaks, need_gb, need):
+def top_peak(peaks, same=()):
+    """Highest of the last 5 peaks and of this command's own; one far above all others is a fluke until it repeats."""
+    last = sorted(peaks[-5:]) or [0.0]
+    top = last[-2] if len(last) > 2 and last[-1] > 4 * last[-2] else last[-1]
+    return max([top, *same])
+
+
+def gate_heap(kind, peaks, need_gb, need, same=()):
     """Get-GateHeap -> {tool, heap, floor, need} | None (no JVM / Node build)."""
     from _kit.config import setting, vocab
     tool = ('gradle' if kind in ('android-build', 'android-test', 'gradle') else 'maven' if kind.startswith('maven')
@@ -45,7 +52,7 @@ def gate_heap(kind, peaks, need_gb, need):
     min_gb, sc = params.num('gate.heapMinGB'), ram_scale()
     start = float(setting(f'gate.startHeapGB.{tool}', max(1.0, {'gradle': 12, 'maven': 8, 'node': 4}[tool] * sc)))
     peaks = [float(p) for p in peaks or []]
-    peak_max = max(peaks[-5:]) if peaks else 0.0
+    peak_max = top_peak(peaks, same)
     heap = int(math.ceil(peak_max * 1.25)) if len(peaks) >= 2 else start   # G1 free-ratios let the learned peak fall
     heap = min(max(start, 8 * sc), max(min_gb, heap))
     if need_gb <= 0 and len(peaks) < 2:

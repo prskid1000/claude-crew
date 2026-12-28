@@ -116,6 +116,29 @@ def test_use_lock_waiter_keeps_its_queue_slot(kit_env, monkeypatch):
     assert seen[0] == ['w'] and len(seen) > 3 and all(s == ['w', 'y'] for s in seen[1:-1]) and seen[-1] == ['y']   # last: remove_lock at the cap
 
 
+@pytest.mark.real
+def test_gate_run_heap_and_stored_command(kit_env, tmp_path, monkeypatch):
+    """gate(): a lone peak lifts the heap cap of the command that made it; history keeps the command as typed, not the heap edit."""
+    from crafty.lib import build_heap, gate as g
+    from helpers import git
+    for k, v in (('CLAUDE_GATE_KEEP_FREE_GB', '-1000'), ('KIT_PARAM_GATE_HEAPMINGB', '1'), ('GRADLE_OPTS', 'x')):
+        monkeypatch.setenv(k, v)
+    monkeypatch.setattr(build_heap, '_SCALE', [1.0])
+    monkeypatch.setattr(os_, 'tree_gb', lambda *a, **k: 1.0)   # over 0.2 GB: the run stores a sample
+    out, cmd = [], 'echo gradlew build && ' + ('ping -n 2 127.0.0.1' if os.name == 'nt' else 'sleep 1')   # alive at the first poll
+    monkeypatch.setattr(g, '_say', lambda t, *a, **k: out.append(t))
+    git(tmp_path, 'init', '-q', str(tmp_path / 'mod'))   # history key: gradle|mod
+    hist = osp.join(gate.gate_ledger(), 'history.json')
+    os.makedirs(osp.dirname(hist), exist_ok=True)
+    with open(hist, 'w', encoding='utf-8') as fh:
+        json.dump({'gradle|mod': [{'gb': gb, 'sec': 1, 'cmd': c} for gb, c in ((1, 'x'), (1, 'x'), (9, cmd))]}, fh)
+    assert g.gate(cmd, dir=str(tmp_path / 'mod')) == 0
+    with open(hist, encoding='utf-8') as fh:
+        runs = json.load(fh)['gradle|mod']
+    assert any('heap cap 12' in x for x in out), out
+    assert len(runs) == 4 and runs[-1]['cmd'] == cmd, runs
+
+
 def test_os_files_links_memo_procs(kit_env, tmp_path, monkeypatch):
     assert os_.exe_name('git') == ('git.exe' if os.name == 'nt' else 'git')
     t = os_.new_temp_file('.md')
@@ -153,6 +176,20 @@ def test_os_files_links_memo_procs(kit_env, tmp_path, monkeypatch):
     assert os_.memo(cache, 'n', 60, lambda: None) is None and 'n' not in cache
     snap = {'procs': {1: 1 << 30, 2: 1 << 30, 3: 1 << 29}, 'kids': {1: [2], 2: [3, 1]}, 'names': {}}
     assert os_.tree_gb(1, snap) == 2.5   # a loop back to the root counts once
+    at = lambda s: s if s is None else dt.datetime(2026, 1, 1, 12) + dt.timedelta(seconds=s)
+    row = lambda i, up, born: {'Id': i, 'ParentId': up, 'Name': '', 'WorkingSet': 1, 'Created': at(born)}
+    with monkeypatch.context() as m:
+        m.setattr(os_, 'sys_procs', lambda **k: [row(1, 0, 5000), row(2, 1, 4999), row(3, 1, 1400), row(4, 1, None)])
+        assert os_.proc_snap()['kids'][1] == [2, 4]   # 3 is an hour older than 1: a reused parent pid
+    from crafty.lib.gate import need_estimate
+    assert need_estimate(1.0, [0.5, 0.55, 18.5], 64) == need_estimate(1.0, [0.5, 0.55], 64) < need_estimate(1.0, [0.5, 18.5, 18.5], 64)
+    assert need_estimate(1.0, [0.5, 0.55, 18.5], 64, [18.5]) == need_estimate(1.0, [0.5, 18.5], 64) == 21.3   # this command made it; two samples
+    assert (need_estimate(1.0, [1, 1, 3.9], 64), need_estimate(1.0, [1, 1, 4.1], 64)) == (4.5, 1.1)
+    from crafty.lib import build_heap
+    monkeypatch.setattr(build_heap, '_SCALE', [1.0])
+    monkeypatch.setenv('GRADLE_OPTS', 'x')   # gate_heap sets it when empty
+    cap = lambda peaks, *same: build_heap.gate_heap('maven', peaks, 0, 1.0, *same)['heap']
+    assert cap([1, 1, 9]) == cap([1, 1]) < cap([1, 1, 9], [9])   # the heap follows the need's rule
     s = os_.proc_snap()
     assert os.getpid() in s['procs'] and os_.sys_procs(no_command_line=True)
     if os.name == 'nt':

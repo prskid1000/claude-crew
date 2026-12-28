@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-115 files · L118-199 watch · L202-364 processes · L367-432 spend · L435-588 links · L591-665 tools · L668-709 env ·
-  L712-779 flagged
+Sections: L20-115 files · L118-199 watch · L202-369 processes · L372-437 spend · L440-593 links · L596-670 tools · L673-714 env ·
+  L717-784 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, subprocess, sys, time   # base64, hashlib, shutil, uuid: where used, the hooks load this file
 import os.path as osp
@@ -321,10 +321,15 @@ def _nt_procs():
 def proc_snap():
     """Capture single process tree memory snapshot -> {procs: {pid: bytes}, kids: {ppid: [pid]}, names: {pid: name}}."""
     snap = {'procs': {}, 'kids': {}, 'names': {}}
-    for p in sys_procs(no_command_line=True):
+    rows = sys_procs(no_command_line=True)
+    born = {p['Id']: p.get('Created') for p in rows}
+    for p in rows:
         snap['procs'][p['Id']] = p['WorkingSet']
         snap['names'][p['Id']] = p['Name']
-        snap['kids'].setdefault(p['ParentId'], []).append(p['Id'])
+        up, at = born.get(p['ParentId']), p.get('Created')
+        # older than its "parent": a reused parent pid (2 s: ps gives whole seconds, as proc.pid_alive)
+        if not (up and at and up.timestamp() - at.timestamp() > 2):
+            snap['kids'].setdefault(p['ParentId'], []).append(p['Id'])
     return snap
 
 

@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite, a quoted part cmd.exe would run) · 3 no start in time or a STOP.
-Sections: L20-83 kinds · L86-221 helpers · L224-513 run
+Sections: L20-83 kinds · L86-222 helpers · L225-516 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -124,11 +124,12 @@ def small_build(need, med):
     return 0 <= med <= 120 and need <= 2
 
 
-def need_estimate(default, peaks, total_gb):
+def need_estimate(default, peaks, total_gb, same=()):
     if len(peaks) < 2:
         return default
     from _kit.params import num
-    return round(min(total_gb * num('gate.needMaxShare'), max(num('gate.needMinGB'), max(peaks[-5:]) * num('gate.needMargin'))), 1)
+    top = build_heap.top_peak(peaks, same)
+    return round(min(total_gb * num('gate.needMaxShare'), max(num('gate.needMinGB'), top * num('gate.needMargin'))), 1)
 
 
 def backfill_mode(head_need, head_waited, need, room, small, small_running):
@@ -288,12 +289,14 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
     kind_secs = secs if len(secs) >= 2 else [float(x['sec']) for k, v in hist.items() if k.startswith(f'{kind}|') for x in v or [] if x and x.get('sec') is not None]
     med = median_sec(kind_secs)
     total = float((G.sys_mem() or {}).get('TotalGB') or 0)
-    estimate = need_estimate(default, peaks, total)
+    me = hist_cmd(cmd, d)   # before set_gate_heap edits cmd
+    same = [float(x.get('gb') or 0) for x in samples if x.get('cmd') == me]
+    estimate = need_estimate(default, peaks, total, same)
     need = need_gb if need_gb > 0 else min(total * params.num('gate.needMaxShare'), params.num('gate.needGB', estimate, hist_key))
 
     heap = heap_floor = 0
     heap_tool = None
-    h = build_heap.gate_heap(kind, peaks, need_gb, need)
+    h = build_heap.gate_heap(kind, peaks, need_gb, need, same)
     if h:
         heap, heap_floor, need, heap_tool = h['heap'], h['floor'], h['need'], h['tool']
 
@@ -503,7 +506,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                 h = json.loads(txt) if (txt or '').strip() else {}
                 if isinstance(h, dict):
                     h[hist_key] = ([x for x in h.get(hist_key) or [] if x] + [{'gb': round(peak, 2), 'sec': int(sec), 'ok': code == 0, 'at': paths.kit_stamp(), 'code': code,
-                                                                              'wait': wait_sec, 'ctr': round(ctr_peak, 2), 'cmd': hist_cmd(cmd, d)}])[-10:]
+                                                                              'wait': wait_sec, 'ctr': round(ctr_peak, 2), 'cmd': me}])[-10:]
                     with open(hist_file + '.tmp', 'w', encoding='utf-8') as f:
                         json.dump(h, f, indent=2)
                     os.replace(hist_file + '.tmp', hist_file)
