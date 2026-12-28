@@ -706,15 +706,17 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert [fc(c, nf)[0] for c in (unsaved, unsaved.replace('/x -Save ', "'/x?a=0&b=5' -Save:"))] == ['api-not-saved'] * 2   # a later step opened the file a refused call never wrote
     assert [fc(c, nf)[0] for c in ('python -X utf8 pokey.py api -Path /x -Save T2-x', unsaved.replace('e/T2-x.json', 'cfg/other.json'))] == ['kit-verb'] * 2   # no open, another file
     for wait in ("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", "cd w; timeout 90 bash -c 'F=f; until [ -s \"$F\" ]; do sleep 2; done'",
-                 'PYTHONUNBUFFERED=1 timeout 80 python -X utf8 -c "import time; while 1: time.sleep(2)"'):   # a cd or a variable first, an unbuffered python poll
+                 'PYTHONUNBUFFERED=1 timeout 80 python -X utf8 -c "import time; while 1: time.sleep(2)"'):
         assert fc(wait, '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired', wait
-    assert fc('PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'   # a hang
+    assert fc('PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'
     assert fc('timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'
     assert fc('timeout 60 node b.js', '(Bash returned no output. A program that `timeout` stops ...')[0] != 'timeout-silent'
     assert fc('python -c "import importlib.util as u; u.spec_from_file_location(\'dt\', \'devtools.py\')"', "KeyError: 'dt'")[0] == 'spec-load'
     assert [fc(c, 'usage: bossy.py land finish -Agent <RUN-ID>')[0] for c in ('cd w; python -X utf8 kitlib/bossy/bossy.py land finish', 'python bossy.py land finish -Sha abc')] == ['kit-help', 'kit-usage']
     assert [fc(c, 'SyntaxError: unterminated string literal (detected at line 9)')[0] for c in ('cd w && python -X utf8 fix.py', 'python -c "x"', "cat > f.py <<E\nE\npython f.py")] == ['own-syntax', 'py-shell-source', 'py-shell-source']
     assert fc('sed;python -W i f.py', 'SyntaxError: invalid syntax')[0] == 'own-syntax' and 'c7603' in fc('', 'usage: learny part ')[1]
+    R = adm.FAULT_CLASSES
+    assert all({c[0]: c[3] for c in R}[c[0]] for c in R if c[3])
     assert fc('glab api x --jq .id', 'ERROR')[0] == 'glab-jq'
     assert adm.fault_line('Exit code 1\n\n   ERROR  \n\n  Unknown flag: --jq.\n') == 'Unknown flag: --jq.'
     assert adm.fault_line('Exit codes: 0 ok · 1 problem / REFUSED\nboard msg: missing -To') == 'board msg: missing -To'
