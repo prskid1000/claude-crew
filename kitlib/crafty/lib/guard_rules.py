@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-589 file rules · L592-1248 command rules"""
+Sections: L16-136 helpers · L139-589 file rules · L592-1269 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -1080,10 +1080,24 @@ class _CommandRules:
         holds work they would lose; a worktree and any other repo pass. A folder the guard cannot read is skipped (deny only what surely runs there)."""
         mains = {x.replace('\\', '/').rstrip('/').lower() for x in (_full(r) for r in [*self.main_roots, self.live, self.conf.org_dir] if r) if x}
         base = old = self.here
-        for seg in split_command_segments(re.sub(r'\d*>&\d', '', strip_docs(self.raw)), self.tn):
+        pushed, shells = [], []
+        text = re.sub(r'''("(?:\\.|[^"\\])*"|'[^']*')|(?<!\\)([()])''', lambda x: x[1] or f'\nkit-shell-{"in" if x[2] == "(" else "out"}\n', re.sub(r'\d*>&\d', '', strip_docs(self.raw)))
+        for seg in split_command_segments(text, self.tn):
+            if seg.startswith('kit-shell'):   # a cd inside ( ) ends with it
+                if seg.endswith('in'):
+                    shells.append((base, old, list(pushed)))
+                elif shells:
+                    base, old, pushed = shells.pop()
+                continue
             m = re.match(r'\s*(?:(?:then|do|else|elif|if|while|until|!|\{|command|sudo|nohup|time|exec|env|xargs(?:\s+-\S+(?:\s+(?:\d+|\{\}))?)*|\w+=\S*)\s+)*', seg)
             w = [re.sub('["\']', '', x) for x in re.findall(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'])+""", seg[m.end():], re.S)]
             w = [x for i, x in enumerate(w) if not re.match(r'\d*[<>]', x) and not (i and re.match(r'\d*(>>?|<)$', w[i - 1]))]   # redirects
+            w = [re.sub(r'\$\{PWD\}|\$PWD\b', lambda _: base or '$PWD', x) for x in w]
+            if w and w[0] == 'popd' and pushed:
+                base = pushed.pop()
+                continue
+            if len(w) > 1 and w[0] == 'pushd':
+                pushed.append(base)
             if len(w) > 1 and re.match(rf'^({CD_WORDS})$', w[0], re.I):
                 to = next((x for x in w[1:] if x == '-' or not x.startswith('-')), w[1])
                 base, old = old if to == '-' else self.full_of(to, base), base
@@ -1100,23 +1114,28 @@ class _CommandRules:
                     d = self.full_of(v, d)
                 i += 1
             verb, args = w[i] if i < len(w) else '', w[i + 1:]
-            if verb not in ('reset', 'checkout', 'switch', 'restore', 'clean') or not d or not osp.isdir(d):
+            if verb == 'clean' and re.search(r'(?i)clean\.requireforce=(false|no|off|0)', seg):
+                args = ['-f', *args]
+            if verb not in ('reset', 'checkout', 'switch', 'restore', 'clean', 'rm', 'checkout-index', 'read-tree') or not d or not osp.isdir(d):
                 continue
             top = _git_out('-C', d, 'rev-parse', '--show-toplevel')
             if not top or (_full(top) or '').replace('\\', '/').rstrip('/').lower() not in mains:
                 continue
             if lost := self.discards(verb, args, d, top, 'xargs' in m[0]):
                 self.deny(f'kit guard: git {verb} here would throw away {lost} in the main checkout {top}, with no way back. What works: commit it first '
-                          '(crafty.py wt commit), or do this in your own worktree (crafty.py wt lease; the kit: crafty.py wt new). With nothing to lose '
+                          '(crafty.py wt commit, then this in its own call), or do this in your own worktree (crafty.py wt lease; the kit: crafty.py wt new). With nothing to lose '
                           "it is not refused; the owner's own terminal is not affected.")
 
     def discards(self, verb, args, d, top, piped):
         """What `git <verb> <args>` run in d would lose for good ('' = nothing). piped: more paths come from xargs."""
         cut = args.index('--') if '--' in args else len(args)
-        opts, pos, after, value = [], [], args[cut + 1:], ''
+        opts, pos, after, value, keep = [], [], args[cut + 1:], '', []
         it = iter(args[:cut])
         for a in it:
-            if verb == 'restore' and a in ('-s', '--source') or verb == 'clean' and a in ('-e', '--exclude'):
+            if verb == 'clean' and (x := re.match(r'-([A-Za-df-z]*)e(.*)|--exclude(?:=(.*))?$', a)):   # -e takes a value, in a bundle too
+                keep += ['-e', x[2] or x[3] or next(it, '')]
+                opts += ['-' + x[1]] if x[1] else []
+            elif verb == 'restore' and a in ('-s', '--source'):
                 value = next(it, '')
                 opts += [a, value]
             elif a.startswith('-') and len(a) > 1:
@@ -1125,7 +1144,8 @@ class _CommandRules:
                 pos.append(a)
 
         def has(letter, *long):
-            return any(o.split('=')[0] in long or bool(letter) and re.match(rf'-[A-Za-z]*{letter}', o) for o in opts)
+            return any(len(k := o.split('=')[0]) > 2 and k[:2] == '--' and any(x.startswith(k) for x in long)   # git takes a shortened long option
+                       or bool(letter) and re.match(rf'-[A-Za-z]*{letter}', o) for o in opts)
 
         def git(at, *a):
             return _git('-C', at, '-c', 'core.quotePath=false', *a)
@@ -1156,16 +1176,17 @@ class _CommandRules:
         if verb == 'clean':
             if has('n', '--dry-run') or not (has('f', '--force') or has('i', '--interactive')):
                 return ''
-            keep, it = [], iter(opts)
-            for o in it:
-                if o in ('-e', '--exclude'):
-                    keep += [o, next(it, '')]
-                elif o.startswith(('--exclude=', '-e')):
-                    keep.append(o)
-                elif not o.startswith('--') and (o := re.sub('[fiq]', '', o)) != '-':
-                    keep.append(o)
+            keep += [o for o in (re.sub('[fiq]', '', o) for o in opts if not o.startswith('--')) if o != '-']
             r = git(d, 'clean', '-n', *keep, '--', *([] if piped else paths_of(pos + after)))
             return 'untracked files' if r.code or r.out else ''
+        if verb == 'rm':
+            found = paths_of(pos + after)
+            kept = has('n', '--dry-run') or has('', '--cached') or not has('f', '--force')   # without -f git refuses to lose a change
+            return '' if kept or not found else changed(d, found) or changed(d, found, True)
+        if verb == 'checkout-index':
+            return changed(top, ['.']) if has('f', '--force') else ''
+        if verb == 'read-tree':
+            return whole(pos[-1] if pos else 'HEAD') if has('', '--reset') and has('u') else ''
         if verb == 'switch':
             return whole(pos[0] if pos else 'HEAD') if has('f', '--force', '--discard-changes') else ''
         if verb == 'checkout':

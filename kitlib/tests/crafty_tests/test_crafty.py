@@ -122,6 +122,8 @@ def test_guard_keeps_a_main_checkouts_uncommitted_work(tmp_path, monkeypatch):
             'git restore a.ts', 'git restore .', 'git restore --source=HEAD -SW a.ts', 'git switch -f other', 'git switch --discard-changes other', 'git clean -fd',
             'git clean -f new.txt', 'cd . && git fetch 2>&1 && git reset --hard other', 'bash -c "git clean -xfd"', 'for f in 1; do git checkout -- .; done',
             'git diff --name-only | xargs git checkout --', 'git checkout -- "$F"']
+    lose += ['git rm -f a.ts', 'git rm -rf .', 'git checkout-index -af', 'git read-tree -u --reset HEAD', 'git clean -fde keep', 'git -c clean.requireForce=false clean -d', 'git reset --har',
+             'git checkout --forc other', 'git clean --forc -d', 'git clean -fd -enode_modules', 'pushd ../wt; popd; git reset --hard', 'cd "$PWD" && git reset --hard']
     keep = ['git reset', 'git reset --soft HEAD', 'git reset --keep other', 'git reset --merge other', 'git restore --staged a.ts', 'git clean -n', 'git clean -nfd', 'git clean -f b.ts',
             'git checkout other', 'git checkout -b n2', 'git checkout -b n3 other', 'git checkout -', 'git checkout $BR', 'git checkout -- b.ts', 'git restore b.ts',
             'git switch other', 'echo "git reset --hard"', 'git log --grep "reset --hard"']
@@ -129,6 +131,8 @@ def test_guard_keeps_a_main_checkouts_uncommitted_work(tmp_path, monkeypatch):
     assert [c for c in lose if 'would throw away' not in said(c, mc)] == []
     assert [c for c in keep if said(c, mc)] == []
     assert [(c, d.name) for c in lose for d in (wt, scratch, clean) if said(c.replace('other', 'HEAD'), d)] == []
+    back = ['(cd ../app && git status); git reset --hard', '(cd ../app; git log -1); git checkout -- .', 'pushd ../app; popd; git reset --hard', 'git rm a.ts', 'git rm --cached -f a.ts', 'git read-tree HEAD']
+    assert [c for c in back if said(c, wt)] == []   # a cd inside ( ) or pushed and popped ends there
     away = [f'git -C "{mc}" reset --hard', f"cd '{mc}' && git checkout -- .", f'git -C {mc.as_posix()} clean -fd']
     assert [c for c in away if 'would throw away' not in said(c, tmp_path)] == []
     hk = {'tool_name': 'Bash', 'cwd': str(mc), 'tool_input': {'command': 'git reset --hard'}}   # the main session too

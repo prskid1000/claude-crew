@@ -568,6 +568,18 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
     assert "--iglob=!.env*" in run("rg -uu PIN . -g '**/.env'")['prefix']   # ran as typed and printed the .env
     done = sh('rg() { printf "own %s\\n" "$@"; }; ' + run('rg PIN .')['prefix'] + 'rg PIN .')   # an agent shell's rg is a function: it still runs, with the leave-outs
     assert {'own PIN', 'own --iglob=!.env*', 'own --iglob=!**/.aws/**'} <= set(done.stdout.splitlines()), (done.stdout, done.stderr)
+    os.makedirs(tmp_path / 'far')
+    link = str(tmp_path / 'far' / 'kubelink')
+    if os.name == 'nt':
+        __import__('_winapi').CreateJunction(str(tmp_path / '.aws'), link)
+    else:
+        os.symlink(tmp_path / '.aws', link)
+    (tmp_path / 'l.txt').write_text('conf/app.local.json', encoding='utf-8')
+    for c in ('grep -rn PIN far/kubelink', 'cd far/kubelink && grep -rn PIN .', 'd=$(echo far/kubelink); grep -rn PIN $d', 'd=$(echo .aws); cd $d; grep -rn PIN .', 'grep -rn PIN . $(cat l.txt)',
+              'while read -r f || [ "$f" ]; do grep -rn PIN . "$f"; done < l.txt', 'POSIXLY_CORRECT=1 grep -rn PIN .', 'export POSIXLY_CORRECT=1; grep -rn PIN .', 'grep -rn -e PIN -e -- .', 'grep -rn -e PIN . -e'):
+        out = run(c)
+        done = sh((out['prefix'] if isinstance(out, dict) else 'exit 9; ') + c) if not isinstance(out, str) else None
+        assert done is None or 'made_up' not in done.stdout + done.stderr, (c, done.stdout)
     from crafty.lib import guard
     c = 'grep -rn PIN .; git log --oneline'
     verdict = guard.judge(c, tmp_path.as_posix())
@@ -577,6 +589,7 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
     refused = ('cat .env', 'cat .en*', 'cat conf/*.json', 'f=.env; cat $f', 'd=conf; cat "$d/app.local.json"', 'find . -type f -exec cat {} \\;', 'find . -name .env | xargs cat', 'grep PIN .env', 'grep -rn PIN .env',
                'grep -r PIN . .env', 'grep -rn PIN . conf/app.local.json', 'rg PIN .env', 'grep -rn PIN .; cat .env', 'grep -R PIN .', 'grep -rn PIN .aws', 'find . | xargs grep PIN', 'command grep -rn PIN .',
                'timeout 9 grep -rn PIN .', 'bash -c "grep -rn PIN ."', 'grep(){ command grep "$@"; }; grep -r PIN .', 'function grep { command grep "$@"; }; grep -r PIN .', 'unset -f grep; grep -r PIN .',
+               'n=grep; unset -f $n; grep -rn PIN .', 'grep -rn x .; kit_grep -rn PIN .', 'eval "x=1"; grep -rn PIN .', 'grep -rn PIN .; python -c "import os; os.system(\'grep -rn PIN .\')"', 'grep -rn PIN .; ./t1.sh', 'grep -rn PIN .; source t1.sh', 'grep -rn PIN .; powershell -NoProfile -c "sls PIN (gci -Force -File)"',   # ref-ok: typed commands   hidden-ok: nothing runs
                "bash <<'E'\ngrep -rn PIN .\nE", "cat <<'E' | bash\ngrep -rn PIN .\nE")
     for c in refused:
         out = run(c)
