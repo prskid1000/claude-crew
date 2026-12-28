@@ -639,7 +639,7 @@ FILM = 'python D:/Media/.claude/kitlib/film.py'
 PLACES = [   # the process's command line, its cwd, its shell's CLI cwd ('' = no CLI above: an orphan), placed outside
     ('script path', FILM, '', '', True), ('working folder', 'python film.py', 'D:/Media', '', True), ('parent chain', 'python -', '', 'D:/Media', True),
     ('our CLI above', FILM, 'D:/Media', 'D:/w', False), ('our folder', FILM, 'D:/w/a', '', False), ('nothing known', 'python film.py', '', '', False),
-    ('our path in the command', 'python D:/w/a.py', 'D:/Media', 'D:/Media', False), ('CLI folder not known', 'python film.py', 'D:/Media', '?', False),
+    ('our path in the command', 'python film.py --out D:/w/a','D:/Media', 'D:/Media', False), ('CLI folder not known', 'python film.py', 'D:/Media', '?', False),
     ('temp folder', 'python film.py', 'TEMP', '', False),('tmp script, folder not known', 'python /tmp/film.py', '', '', False)]
 
 
@@ -655,7 +655,7 @@ def test_a_process_proven_outside_the_workspace_wakes_nobody(kit_env, monkeypatc
     assert (lines, sent) == ([], []) if outside else lines[0].startswith('MEMORY of an agent not known')
 
 
-@pytest.mark.parametrize('case', ['our live shell', 'our transcript', 'another call ran it'])
+@pytest.mark.parametrize('case', ['our live shell', 'our transcript', 'our transcript, sub-folder', 'another call ran it'])
 def test_an_orphan_of_ours_that_left_the_workspace_still_wakes(kit_env, monkeypatch, case):
     base, cmd = _family()[0], 'python D:/Media/big.py'
     monkeypatch.setattr(shells, '_cwd', lambda pid: {1: 'D:/w', 500: 'D:/Media', 12: 'D:/Media'}.get(pid, ''))
@@ -664,9 +664,9 @@ def test_an_orphan_of_ours_that_left_the_workspace_still_wakes(kit_env, monkeypa
     procs, hits = [dict(base, pid=500, ppid=900, name='python.exe', cmd=cmd)], {}
     if case == 'our live shell':   # Git Bash's timeout cut the parent link: the CLI is above the shell only
         procs += [base, dict(base, pid=12, ppid=1, name='bash.exe', cmd=f"bash -c eval 'timeout 900 {cmd}'")]
-    elif case == 'our transcript':
+    elif case.startswith('our transcript'):
         from _kit import config
-        tx = osp.join(config.claude_project_dir(sr.paths.main_clone()), 's.jsonl')
+        tx = osp.join(config.claude_project_dir(sr.paths.main_clone()) + ('-sub' if 'sub' in case else ''), 's.jsonl')
         monkeypatch.setattr(shells, '_snap', lambda pid: [dict(procs[0], cwd='D:/Media', tx=tx)])
     else:   # a call two transcripts ran: whose it is is not proven
         hits = {500: {'file': 'a1', 'cmd': cmd, 'at': base['created'].isoformat(), 'shared': True}}

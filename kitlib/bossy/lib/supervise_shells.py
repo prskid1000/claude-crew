@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it (none for one proven outside the w
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-448 shells · L451-674 memory"""
+Sections: L20-448 shells · L451-678 memory"""
 import datetime, glob, json, os, re, time
 import os.path as osp
 
@@ -593,6 +593,10 @@ def _outside(chain, own, clis, tx=''):
     """True when a working folder or a script path is known and every one of them, each command line, the agent CLIs above and the
     process's transcript are outside the workspace and its worktrees; a CLI whose folder is not known, or a temp folder, proves nothing."""
     roots, rows = _roots(), [*chain, *own, *clis]
+    from _kit import config
+    ours = _norm_dir(config.conf(paths.main_clone()).claude_project_dir)
+    if ours and re.match(re.escape(ours) + '[-/]', _norm_dir(tx)):   # a session opened in a sub-folder: <dir>-<sub-folder>
+        return False
     if any(r in _norm_dir(t) + '/' for t in [*(p['cmd'] for p in rows), tx] for r in roots):
         return False
     homes = [p.get('cwd') or _cwd(p['pid']) for p in clis]

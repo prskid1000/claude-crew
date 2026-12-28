@@ -58,9 +58,10 @@ def test_patch_guards_text_and_evidence(tmp_path):
     with pytest.MonkeyPatch.context() as mp:   # a run.json that is there and not read (a locked file) is no "ok"
         from pokey.lib import finalize
         real_read = finalize.read_json
-        mp.setattr(finalize, 'read_json', lambda p, *a: None if str(p).endswith('run.json') else real_read(p, *a))
-        with pytest.raises(RuntimeError, match='run.json is there but was not read'):
-            results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
+        for got in (None, []):   # not read, or no object
+            mp.setattr(finalize, 'read_json', lambda p, *a, got=got: got if str(p).endswith('run.json') else real_read(p, *a))
+            with pytest.raises(RuntimeError, match='run.json is there but was not read'):
+                results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
         mp.setattr(finalize, 'read_json', lambda p, *a: None if '.patch-check-' in str(p) else real_read(p, *a))   # nor the file it judges
         with pytest.raises(RuntimeError, match='was not read'):
             results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
