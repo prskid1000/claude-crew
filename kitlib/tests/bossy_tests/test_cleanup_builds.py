@@ -164,13 +164,17 @@ def test_leftovers_go_only_when_every_check_passes(tmp_path, monkeypatch):
     assert cleanup.leftover(str(root / 'report.txt'), run='r', dry_run=True) == 0 and (root / 'report.txt').exists()
     assert cleanup.leftover(str(root / 'report.txt'), run='r') == 0 and not (root / 'report.txt').exists()
     assert [p.read_text(encoding='utf-8') for p in (tmp_path / 'work' / 'stray').iterdir()] == ['r']   # moved, not deleted
-    code = 'import socket,sys,time; s=socket.socket(); s.bind((sys.argv[1],0)); s.listen(); print(1,flush=True); time.sleep(60)'
+    import psutil
+    code = ('import os,socket,subprocess,sys,time; s=socket.socket(); s.bind((sys.argv[1],0)); s.listen()\n'
+            'if len(sys.argv) > 2: subprocess.Popen([sys.executable,"-c","import time; time.sleep(60)"], env={**os.environ,"CLAUDE_AGENT":sys.argv[2]},'
+            ' stdout=subprocess.DEVNULL)\n'
+            'print(1,flush=True); time.sleep(60)')
     env = {k: v for k, v in os.environ.items() if k != 'CLAUDE_AGENT'}
     (tmp_path / 'work').mkdir(exist_ok=True)
     procs = []
 
-    def start(ip='127.0.0.1', cwd=tmp_path / 'work', **e):
-        procs.append(subprocess.Popen([sys.executable, '-c', code, ip], cwd=str(cwd), env={**env, **e}, stdout=subprocess.PIPE))
+    def start(ip='127.0.0.1', cwd=tmp_path / 'work', child=(), **e):
+        procs.append(subprocess.Popen([sys.executable, '-c', code, ip, *child], cwd=str(cwd), env={**env, **e}, stdout=subprocess.PIPE))
         procs[-1].stdout.readline()
         return procs[-1]
     try:
@@ -196,6 +200,19 @@ def test_leftovers_go_only_when_every_check_passes(tmp_path, monkeypatch):
         assert cleanup.leftover(server=mine.pid) == 1 and mine.poll() is None   # still on its seat
         seat.unlink()
         assert cleanup.leftover(server=mine.pid, dry_run=True) == 0 and mine.poll() is None
+        parent = start(child=['other-1'], CLAUDE_AGENT='test:T1@r')
+        kids = psutil.Process(parent.pid).children(recursive=True)
+        try:
+            assert 'child of other-1' in cleanup.server_problem(parent.pid)
+        finally:
+            for k in kids:
+                k.kill()
+        with monkeypatch.context() as m:
+            m.setattr(psutil.Process, 'name', lambda self: 'adb.exe')
+            assert 'adb server' in cleanup.server_problem(mine.pid)
+            m.undo()
+            m.setattr(cleanup.proc, 'pid_alive', lambda *a: False)
+            assert cleanup.leftover(server=mine.pid) == 1 and mine.poll() is None   # ended or reused while it was checked
         assert cleanup.leftover(server=mine.pid) == 0 and mine.wait(timeout=30) is not None
     finally:
         for p in procs:

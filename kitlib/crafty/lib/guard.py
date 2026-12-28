@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1107 guard state · L1110-1133 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1108 guard state · L1111-1134 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -992,11 +992,12 @@ class _Guard(_FileRules, _CommandRules):
         self.check_adb()
         # gws writes download.<ext> into the cwd without -o (a testing doc landed in the kit root three times, once by "$G" ... -o report.txt)
         joined = re.sub(r'\\\r?\n', ' ', self.raw)
-        gws = [m.group(0) for m in re.finditer(r'''(?m)(?:^|[;&|(]\s*)(?:(?:\S*[\\/])?"?gws(?:\.(?:exe|cmd))?"?|"?\$\{?\w+\}?"?(?=\s+drive\s+files\s))\s(?:'[^']*'|"(?:\\.|[^"\\])*"|[^|;&\r\n'"])*''', joined, re.I)]   # each gws call (by name or a variable), quoted params whole
-        cds = re.findall(r'''(?m)(?:^|[;&|(])\s*(?:cd|pushd)\s+["']?([^\s"';&|)]+)''', joined)
-        where = re.sub(r'^/([A-Za-z])/', r'\1:/', cds[-1] if cds else self.here or '.')
-        at_root = osp.normcase(osp.abspath(where)) == osp.normcase(paths.KIT_DIR)
-        for c in gws:
+        gws = list(re.finditer(r'''(?m)(?:^|[;&|(]\s*)(?:(?:\w+=\S*|timeout\s+\S+|env|command|exec)\s+)*(?:(?:\S*[\\/])?"?gws(?:\.(?:exe|cmd))?"?|"?\$\{?\w+\}?"?(?=\s+drive\s+files\s))\s(?:'[^']*'|"(?:\\.|[^"\\])*"|[^|;&\r\n'"])*''', joined, re.I))   # each gws call (by name or a variable), quoted params whole
+        for m in gws:
+            c = m.group(0)
+            cds = re.findall(r'''(?m)(?:^|[;&|(])\s*(?:cd|pushd)\s+["']?([^\s"';&|)]+)''', joined[:m.start()])   # only a cd before the call moves it
+            where = re.sub(r'^/([A-Za-z])/', r'\1:/', cds[-1] if cds else self.here or '.')
+            at_root = osp.normcase(osp.abspath(where)) == osp.normcase(paths.KIT_DIR)
             call = re.sub(r'''--params[\s=]+('[^']*'|"(?:\\.|[^"\\])*")''', '', c)
             if re.search(r'\s(-h|--help|--dry-run)\b', call):
                 continue

@@ -3,7 +3,7 @@ Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeR
        bossy.py cleanup -Stray <file> -Run <run that made it> [-DryRun]   # an untracked file in the kit root, moved to the runtime
        bossy.py cleanup -Server <pid> [-DryRun]                          # a finished agent's own server on a local port, stopped
 Exit codes: 0 (a failed removal is listed as 'FAILED <why>') · 1 -Stray / -Server REFUSED.
-Sections: L16-132 context · L135-387 leftovers"""
+Sections: L16-132 context · L135-391 leftovers"""
 import contextlib, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -185,9 +185,13 @@ def server_problem(pid):
         p = psutil.Process(pid)
         who, cwd, born = p.environ().get('CLAUDE_AGENT', ''), p.cwd(), p.create_time()
         ips = [c.laddr.ip for c in p.net_connections('inet') if c.status == psutil.CONN_LISTEN]
-        others = {c.environ().get('CLAUDE_AGENT', '') for c in p.children(recursive=True)} - {'', who}
+        kids = p.children(recursive=True)
+        others = {c.environ().get('CLAUDE_AGENT', '') for c in kids} - {'', who}
+        adb = any(q.name().lower() in ('adb', 'adb.exe') for q in [p, *kids])
     except psutil.Error as e:
         return f'not running or not readable ({type(e).__name__})'
+    if adb:   # it keeps the CLAUDE_AGENT and folder of whichever shell first called adb
+        return 'the adb server: every phone lane uses it'
     if not who:
         return "no agent's shell started it (no CLAUDE_AGENT): the owner's processes are never stopped"
     if not ips or any(ip != '::1' and not ip.startswith('127.') for ip in ips):

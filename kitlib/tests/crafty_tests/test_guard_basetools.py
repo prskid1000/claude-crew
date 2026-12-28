@@ -108,6 +108,8 @@ def test_gws_download_without_output_denied():
     assert [c for c in bare if not at_root(c)] == []
     assert not at_root(export + 'D:/w/report.txt') and not at_root('cd D:/w; ' + export + 'report.txt') and not at_root(export + 'report.txt', 'D:/w')
     assert not at_root('git commit -m "gws drive files export -o report.txt fix"')
+    assert at_root(export + 'r.txt; cd D:/w') and not at_root(export + f'r.txt; cd {paths.KIT_DIR}', 'D:/w')   # a later cd moves nothing
+    assert [p for p in ('timeout 60 ', 'X=1 ') if not at_root(p + 'gws drive files export -o r.txt')] == []
 
 
 def test_style_never_refuses(tmp_path):   # owner 2026-12-27: grep, find, cat, ls, sed, chain and inline length run; a diff gets its cap or hint
