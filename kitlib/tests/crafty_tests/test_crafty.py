@@ -120,7 +120,7 @@ def test_guard_keeps_a_main_checkouts_uncommitted_work(tmp_path, monkeypatch):
     monkeypatch.setattr(config, 'value', lambda k, *a, **kw: repos if k == 'repos' else real(k, *a, **kw))
     lose = ['git reset --hard', 'git reset -q --hard HEAD', 'git checkout -- a.ts', 'git checkout .', 'git checkout a.ts', 'git checkout HEAD -- .', 'git checkout -f other',
             'git restore a.ts', 'git restore .', 'git restore --source=HEAD -SW a.ts', 'git switch -f other', 'git switch --discard-changes other', 'git clean -fd',
-            'git clean -f new.txt', 'git clean -fd --excl keep', 'cd . && git fetch 2>&1 && git reset --hard other', 'bash -c "git clean -xfd"', 'for f in 1; do git checkout -- .; done',
+            'git clean -f new.txt', 'git clean -fd --excl keep', 'git checkout-index -af --prefix=', 'git checkout-index -af --prefix=./', 'cd . && git fetch 2>&1 && git reset --hard other', 'bash -c "git clean -xfd"', 'for f in 1; do git checkout -- .; done',
             'git diff --name-only | xargs git checkout --', 'git checkout -- "$F"']
     lose += ['git rm -f a.ts', 'git rm -rf .', 'git checkout-index -af', 'git read-tree -u --reset HEAD', 'git clean -fde keep', 'git -c clean.requireForce=false clean -d', 'git reset --har',
              'git checkout --forc other', 'git clean --forc -d', 'git clean -fd -enode_modules', 'pushd ../wt; popd; git reset --hard', 'cd "$PWD" && git reset --hard']
@@ -147,10 +147,12 @@ def test_guard_keeps_a_main_checkouts_uncommitted_work(tmp_path, monkeypatch):
     git(mc, 'add', 'a.ts')
     assert 'staged changes' in said('git reset --merge other', mc)
     assert 'staged changes' in said('git rm -f a.ts', mc)
-    only = ['git add -A && git reset --hard', 'git add . ; git reset -q --hard HEAD', 'git add new.txt && git checkout -f other']
+    only = ['git add -A && git reset --hard', 'git add . ; git reset -q --hard HEAD', 'git add new.txt && git checkout -f other',
+            'git add new.txt && git reset --merge', 'git add new.txt && git restore -SW .', 'git add new.txt && git restore -s HEAD -SW new.txt']
     git(mc, 'reset', '-q', '--hard')
     assert [c for c in only if 'untracked files' not in said(c, mc)] == []
     assert not said('git reset --hard', mc)
+    assert [c for c in ('git add b.ts && git reset --hard', 'git add b.ts; git rm -f b.ts') if said(c, mc)] == []   # new.txt was not added
     (clean / 'new.txt').write_text('n\n')   # untracked: lost only to a commit that holds it
     hit = ['git reset --hard holds', 'git checkout -f holds', 'git switch -f holds', 'git checkout holds -- new.txt', 'git restore --source=holds new.txt']
     assert [c for c in hit if 'untracked files' not in said(c, clean)] == []

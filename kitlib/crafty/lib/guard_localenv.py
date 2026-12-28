@@ -657,7 +657,7 @@ _PRIV_OWN = re.compile(r'<<|\|\s*(?:[\w./-]*/)?(?:ba|z|da)?sh\b|\bfunction\s+(?:
 
 def _own(raw):
     """True = skip_private's functions might not be the ones that run. A word inside a search's own arguments is what is searched for, no command."""
-    return _PRIV_OWN.search(raw) or _PRIV_MORE.search(re.sub(r'(?:^|(?<=[;&|\n]))\s*(?:[ef]?grep|rg)\s[^;&|\n$`<>()]*', ' ', raw))
+    return _PRIV_OWN.search(raw) or _PRIV_MORE.search(re.sub(r'(?:^|(?<=[;&|\n]))\s*(?:[ef]?grep|rg)\s+(?![\s=])[^;&|\n$`<>()]*', ' ', raw))
 
 
 def _skippable(part, m, roots):
@@ -683,7 +683,7 @@ def skip_private(names):
     # what no leave-out reaches is looked at as it runs: a start folder under a key folder (a link, a $var), a file the search is handed
     # the first word without a dash is the pattern, not a file, unless -e / -f / -- says otherwise
     look = ('p=1; for x in "$@"; do case "$x" in --|-[ef]*|-[!-]*[ef]*|--[rf]*) p=;; esac; done; '
-            'for x in "$@"; do case "$p$x" in 1-*) ;; 1*) p=; continue;; esac; [ -e "$x" ] && e+=("$x"); done; while IFS= read -r x; do y=${x,,}; b=; case "$y/" in ' + keys + ') b=1;; esac; '
+            'for x in "$@"; do case "$p:$x" in 1:-*) ;; 1:*) p=; continue;; esac; [ -e "$x" ] && e+=("$x"); done; while IFS= read -r x; do y=${x,,}; b=; case "$y/" in ' + keys + ') b=1;; esac; '
             'if [ -f "$x" ]; then case "${y##*/}" in ' + held + ') b=1;; esac; fi; '
             '[ "$b" ] && { echo "kit guard: not searched, $x is left out of searches (it may hold secrets, rule private-file): search without it" >&2; return 2; }; '
             'done < <(command realpath -- . "${e[@]}" 2>/dev/null); [ "$y" ] || { echo "kit guard: realpath did not run: not searched" >&2; return 2; }; ')

@@ -574,6 +574,11 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
         __import__('_winapi').CreateJunction(str(tmp_path / '.aws'), link)
     else:
         os.symlink(tmp_path / '.aws', link)
+    one = str(tmp_path / 'far' / '1link')   # a name that starts with 1 is looked at too
+    if os.name == 'nt':
+        __import__('_winapi').CreateJunction(str(tmp_path / '.aws'), one)
+    else:
+        os.symlink(tmp_path / '.aws', one)
     (tmp_path / 'l.txt').write_text('conf/app.local.json', encoding='utf-8')
     for c in ('grep -rn PIN far/kubelink', 'cd far/kubelink && grep -rn PIN .', 'd=$(echo far/kubelink); grep -rn PIN $d', 'd=$(echo .aws); cd $d; grep -rn PIN .', 'grep -rn PIN . $(cat l.txt)',
               'while read -r f || [ "$f" ]; do grep -rn PIN . "$f"; done < l.txt', 'POSIXLY_CORRECT=1 grep -rn PIN .', 'export POSIXLY_CORRECT=1; grep -rn PIN .', 'grep -rn -e PIN -e -- .', 'grep -rn -e PIN . -e'):
@@ -583,7 +588,7 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
     stub = 'rg() { printf "own %s\\n" "$@"; }; '
     pre = run('rg PIN .')['prefix']
     assert sh(stub + pre + 'rg PIN .').stdout.splitlines().count(f'own --iglob=!{pf.SKIP_NAMES[0]}') == 2   # an option left open takes one
-    for c in ('rg PIN $(cat l.txt)', 'cd far/kubelink && rg PIN', 'cd far/kubelink && rg -f "$OLDPWD/l.txt"', 'PATH=; rg -uu PIN far/kubelink', 'realpath() { :; }; rg PIN far/kubelink', 'cd far && rg kubelink -e PIN'):
+    for c in ('rg PIN $(cat l.txt)', 'cd far/kubelink && rg PIN', 'cd far/kubelink && rg -f "$OLDPWD/l.txt"', 'PATH=; rg -uu PIN far/kubelink', 'realpath() { :; }; rg PIN far/kubelink', 'cd far && rg kubelink -e PIN', 'cd far && rg PIN 1link', 'cd far && rg -e PIN 1link'):
         done = sh(stub + pre + c)
         assert 'own ' not in done.stdout and done.returncode == 2, (c, done.returncode, done.stdout, done.stderr)
     for c in ('grep -rn .env .', 'grep -rn ".mcp.json" .', 'grep -rn unset .', 'grep -rn eval src .', 'grep -rn "subprocess" .', 'grep -rn child_process .', 'grep -rn "source " .'):

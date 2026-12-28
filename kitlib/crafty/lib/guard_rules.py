@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-589 file rules · L592-1279 command rules"""
+Sections: L16-136 helpers · L139-589 file rules · L592-1285 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -1082,7 +1082,7 @@ class _CommandRules:
         base = old = self.here
         pushed, shells = [], []
         text = re.sub(r'''("(?:\\.|[^"\\])*"|'[^']*')|(?<!\\)([()])''', lambda x: x[1] or f'\nkit-shell-{"in" if x[2] == "(" else "out"}\n', re.sub(r'\d*>&\d', '', strip_docs(self.raw)))
-        added = set()
+        added = {}
         for seg in split_command_segments(text, self.tn):
             if seg.startswith('kit-shell'):   # a cd inside ( ) ends with it
                 if seg.endswith('in'):
@@ -1123,9 +1123,10 @@ class _CommandRules:
             if not top or (_full(top) or '').replace('\\', '/').rstrip('/').lower() not in mains:
                 continue
             if verb in ('add', 'stage'):
-                added.add(top)
+                named = [self.full_of(x, d) or ':/' for x in args if not x.startswith('-')]
+                added.setdefault(top, []).extend(named if named and 'xargs' not in m[0] and not re.search(r'[$`]', ' '.join(named)) else [':/'])
                 continue
-            if lost := self.discards(verb, args, d, top, 'xargs' in m[0], top in added):
+            if lost := self.discards(verb, args, d, top, 'xargs' in m[0], added.get(top)):
                 self.deny(f'kit guard: git {verb} here would throw away {lost} in the main checkout {top}, with no way back. What works: commit it first '
                           '(crafty.py wt commit, then this in its own call), or do this in your own worktree (crafty.py wt lease; the kit: crafty.py wt new). With nothing to lose '
                           "it is not refused; the owner's own terminal is not affected.")
@@ -1139,6 +1140,8 @@ class _CommandRules:
             if verb == 'clean' and (x := re.match(r'-([A-Za-df-z]*)e(.*)|--e[a-z]*(?:=(.*))?$', a)):   # -e takes a value, in a bundle too
                 keep += ['-e', x[2] or x[3] or next(it, '')]
                 opts += ['-' + x[1]] if x[1] else []
+            elif verb == 'checkout-index' and (x := re.match(r'(?s)--p[a-z]*(?:=(.*))?$', a)):
+                value = x[1] if x[1] is not None else next(it, '')
             elif verb == 'restore' and a in ('-s', '--source'):
                 value = next(it, '')
                 opts += [a, value]
@@ -1171,7 +1174,7 @@ class _CommandRules:
             return [':/'] if piped or any(re.search(r'[$`]', x) for x in found) or has('', '--pathspec-from-file') else found
 
         def new_work():   # an `add` earlier in the call makes untracked files part of what a later command drops
-            return 'untracked files' if added and git(top, 'ls-files', '-o', '--exclude-standard').out else ''
+            return 'untracked files' if added and git(top, 'ls-files', '-o', '--exclude-standard', '--', *added).out else ''
 
         def whole(tree):
             return changed(top, ['.']) or changed(top, ['.'], True) or overwritten(top, 'HEAD' if re.search(r'[$`]', tree) else tree, ['.']) or new_work()
@@ -1179,7 +1182,7 @@ class _CommandRules:
         if verb == 'reset':
             if has('', '--hard'):
                 return whole(pos[0] if pos else 'HEAD')
-            return changed(top, ['.'], True) if has('', '--merge') else ''   # --keep aborts rather than lose a change
+            return changed(top, ['.'], True) or new_work() if has('', '--merge') else ''   # --keep aborts rather than lose a change
         if verb == 'clean':
             if has('n', '--dry-run') or not (has('f', '--force') or has('i', '--interactive')):
                 return ''
@@ -1191,7 +1194,10 @@ class _CommandRules:
             kept = has('n', '--dry-run') or has('', '--cached') or not has('f', '--force')   # without -f git refuses to lose a change
             return '' if kept or not found else changed(d, found) or changed(d, found, True) or new_work()
         if verb == 'checkout-index':
-            if has('', '--prefix', '--temp') or not has('f', '--force'):   # an export writes elsewhere
+            to = '' if re.search(r'[$`]', value) else (self.full_of(value, top) or '') if value else ''
+            root = (_full(top) or '').replace('\\', '/').rstrip('/').lower() + '/'
+            away = to and not (to.replace('\\', '/').rstrip('/').lower() + '/').startswith(root)
+            if away or has('', '--temp') or not has('f', '--force'):   # an export writes elsewhere
                 return ''
             found = paths_of(pos + after)
             return changed(top, ['.']) if has('a', '--all') or has('', '--stdin') else changed(d, found) if found else ''
@@ -1219,7 +1225,7 @@ class _CommandRules:
         found = paths_of(pos + after)
         if not found:
             return ''
-        return changed(d, found) or (staged and changed(d, found, True)) or (source and overwritten(d, source, found)) or ''
+        return changed(d, found) or (staged and changed(d, found, True)) or (source and overwritten(d, source, found)) or (staged and new_work()) or ''
 
     # ---- heavy: builds, tests, e2e through the memory gate; background shells
     def check_heavy(self):
