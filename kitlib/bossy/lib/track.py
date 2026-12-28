@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1141 track · L1144-1188 rebuild · L1191-1205 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1147 track · L1150-1194 rebuild · L1197-1211 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -534,6 +534,12 @@ class _Track:
             raise
         except Exception as e:
             raise _Fail(f'add: {e}') from None
+        if f['mergeafter']:   # a gone task's record is dropped by the next run, its merge order with it
+            try:
+                tracker.get_task(task)
+            except Exception as e:   # another read error passes
+                if tracker.task_gone(e):
+                    raise _Fail(f'add: {task} is no tracker task: the merge order would be dropped; give its real id') from None
         on_merged = re.split(r'\s*,\s*', str(f['onmerged'] or 'promoted'))
         o = self.load(task) or {'task': task, 'mrs': [], 'onMerged': on_merged, 'done': False, 'created': _stamp()}
         before = len(o['mrs'])

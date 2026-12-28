@@ -147,9 +147,9 @@ async function ship(a, x) {
  const open = toShip(x.report), cons = open.filter(isConsumer)
  const pairs = cons.flatMap((c) => open.filter(isProducer).map((p) => `${c.url}>${p.url}`))
  if (pairs.length) {
-  const tid = String(ls(a.tasks)[0] || AREA_TASK[a.id] || a.task || A.task || a.branch || '').replace(/['"`$\r\n]/g, '').trim()
+  const tid = String(ls(a.tasks)[0] || AREA_TASK[a.id] || a.task || A.task || (String(a.items || '').trim().match(/^[^\s,;]+/) || [''])[0] || a.branch || '').replace(/['"`$\r\n]/g, '').trim()
   const reg = tid ? await runStep(`python -X utf8 ${ORCH} track add -Task '${tid}' -Mrs '${(cons[0] || open[0]).url}' -MergeAfter '${pairs.join(',')}'`,
-   `order:${a.id}`, 'Fix', { ok: 'when its last line lists "merge-after:"' }) : { ok: false, output: `no task id for area ${a.id} (args agents[].tasks, task or branch)` }
+   `order:${a.id}`, 'Fix', { ok: 'when its last line lists "merge-after:"' }) : { ok: false, output: `no task id for area ${a.id} (args agents[].tasks, task, branch or items)` }
   if (!reg || !reg.ok || !/merge-after:/.test(reg.output)) return { ...x, mergeOrderHeld: true, shipFindings: [BLOCK(open, `Merge order not registered (${reg ? reg.output : 'the step returned nothing'}): nothing merged.`, `bossy.py track add -Task <id> -MergeAfter '${pairs.join(',')}', then devtools.py merge`)] }
  }
  const go = async () => { const s = await agent(shipPrompt(a, x.report), { label: `ship:${a.id}`, phase: 'Fix', schema: REPORT, agentType: 'devy', ...pick('ship'), effort: 'low' })

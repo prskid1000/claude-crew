@@ -466,14 +466,14 @@ const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) =>
 const run = new Function('agent', 'KITP', 'SO', `${seg('const BG_WAIT', '\n')}\n${seg('const STEP_BG', '\n')}\n${seg('const STEP_OWN', '\n')}\n${seg('const UNFILLED', '\n')}\n${seg('const runStep', '\n// launch -Self')}\nreturn runStep`)(async () => ({ ok: true, output: 'RAN' }), { paths: '' }, () => ({}))
 const tid = new Function('a', 'A', 'AREA_TASK', 'ls', `${seg('const tid = ', '\n')}\nreturn tid`), ls = (x) => [].concat(x || [])
 ;(async () => console.log(JSON.stringify([(await run("bossy.py track add -Task '<task id: x>' -Mrs u", 'order:a')).output, (await run("bossy.py track add -Task 'T-1' -Mrs u", 'order:a')).output,
-  tid({ id: 'a', tasks: ['T-1'] }, {}, { a: 'S-2' }, ls), tid({ id: 'a' }, {}, { a: 'S-2' }, ls), tid({ id: 'a', branch: "fix/x'" }, {}, {}, ls), tid({ id: 'a' }, {}, {}, ls)])))()
+  tid({ id: 'a', tasks: ['T-1'] }, {}, { a: 'S-2' }, ls), tid({ id: 'a' }, {}, { a: 'S-2' }, ls), tid({ id: 'a', branch: "fix/x'" }, {}, {}, ls), tid({ id: 'a' }, {}, {}, ls), tid({ id: 'a', items: 'TASK75f1 X1, QA1' }, {}, {}, ls), tid({ id: 'a', branch: 'fix/x', items: 'TASK75f1 X1' }, {}, {}, ls)])))()
 '''
 
 
 @pytest.mark.real
 def test_buildy_refuses_unfilled_ids_and_fills_the_order_task():
     refused, ran, *tids = node_js(STEP_JS, 'buildy.js')
-    assert refused.startswith('REFUSED order:a') and ran == 'RAN' and tids == ['T-1', 'S-2', 'fix/x', '']
+    assert refused.startswith('REFUSED order:a') and ran == 'RAN' and tids == ['T-1', 'S-2', 'fix/x', '', 'TASK75f1', 'TASK75f1']
 
 
 # buildy.js debateOrAsk: the workflow runs debate start, each turn and the ask itself

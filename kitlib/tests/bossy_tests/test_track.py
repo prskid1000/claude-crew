@@ -42,6 +42,17 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
         with pytest.raises(Exception, match='needs a real -Task'):
             track.run_track('add', **kw)
 
+    def gone(t, **k):
+        raise track.tracker.TaskGone(t)
+    monkeypatch.setattr(track.tracker, 'get_task', gone)
+    with pytest.raises(Exception, match='merge order would be dropped'):
+        track.run_track('add', task='F1', mrs=['w!4'], merge_after=['w!4>w!5'])
+
+    def slow(t, **k):
+        raise RuntimeError('timed out')
+    monkeypatch.setattr(track.tracker, 'get_task', slow)   # another read error passes
+    assert 'merge-after: w!4>w!5' in str(track.run_track('add', task='F1', mrs=['w!4'], merge_after=['w!4>w!5']))
+
 
 def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     """A failed-testing task follows its fix MRs: none marked: stays; one open: review; all merged: promoted (due for its in-test check);
