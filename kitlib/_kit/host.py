@@ -665,7 +665,7 @@ def invoke(verb, a=None, no_memo=False):
 
 
 _SWEPT = ('mr.list', 'mr.changes', 'ci.runs', 'ci.jobs')   # asked by many callers in a row
-BEAT_SHARED = ('mr.list',)   # one supervise beat lists the same MRs from several sections and children (17 calls a beat, 12-21)
+BEAT_SHARED = ('mr.list', 'ci.runs')   # a supervise beat asks the same from several sections and children (17 mr.list, 12-21; the plan's runs twice, 12-28)
 _FINAL = ('mr.get', 'mr.changes')   # a merged MR's answer never changes: kept across beats (12-22: flags mr.changes 60 a beat)
 
 

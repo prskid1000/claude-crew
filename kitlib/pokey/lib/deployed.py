@@ -476,7 +476,7 @@ def _ci_job(a, pl):
 
 
 def _ci_last(a, v):
-    for pl in _list(host.invoke('ci.runs', {'repo': a.get('repo'), 'ref': _g(a['d'], 'branch'), 'per_page': 5})):
+    for pl in _list(host.invoke('ci.runs', {'repo': a.get('repo'), 'ref': _g(a['d'], 'branch'), 'per_page': 10}))[:5]:   # 10: the plan's ancestry read, shared by the beat
         js, end = _ci_job(a, pl)
         if js == 'success' and end:
             return {'at': _local(end), 'source': f"CI {_s(a.get('name'))} {_s(_g(a['d'], 'branch'))}"}
@@ -486,10 +486,10 @@ def _ci_last(a, v):
 
 
 def _ci_running(a, v):
-    runs = host.invoke('ci.runs', {'repo': a.get('repo'), 'ref': _g(a['d'], 'branch'), 'per_page': 5})
+    runs = host.invoke('ci.runs', {'repo': a.get('repo'), 'ref': _g(a['d'], 'branch'), 'per_page': 10})
     if runs is None:
         return None   # not read: unknown
-    for pl in _list(runs):
+    for pl in _list(runs)[:5]:
         w = host.ci_word(_s(_g(pl, 'status')))
         if w == 'success':
             return False

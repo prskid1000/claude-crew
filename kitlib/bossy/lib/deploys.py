@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-284 helpers · L287-344 deploy · L347-504 run · L507-521 health · L524-626 restart · L629-651 moved"""
+Sections: L20-292 helpers · L295-352 deploy · L355-512 run · L515-529 health · L532-634 restart · L637-659 moved"""
 import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -180,12 +180,20 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
         sha_of, got, det = {}, {}, {}
         after = (util.now() - datetime.timedelta(days=days + 1)).strftime('%Y-%m-%dT%H:%M:%SZ')
         land = lambda x: next((v for v in (x.get('squash_commit_sha'), x.get('merge_commit_sha'), x.get('sha')) if v), None)
-        merged = {} if util.now() >= until else host.merged_since(p, after, time.time() + (until - util.now()).total_seconds(),
-                                                                   lambda g: sum(1 for i in want if i in g and land(g[i])) >= len(want))
-        for x in merged.values():
-            s = land(x)
-            if s and str(x.get('iid')) in want:
-                sha_of[str(x['iid'])] = s
+        # a merged MR's landing sha never changes: kept, and the host asked only what merged since the last whole read (12-28: 10 pages a plan)
+        keep = osp.join(paths.kit_path('deploys', create=True), f"landed-{rp['name']}.json")
+        kept = jsonio.read_json(keep) if osp.exists(keep) else None
+        old = (util.now() - datetime.timedelta(days=2 * days + 2)).strftime('%Y-%m-%dT%H:%M:%SZ')
+        kept = kept if isinstance(kept, dict) and old < str(kept.get('after')) <= after else {}   # a wider window, or an old file: read it all
+        since = (util.now() - datetime.timedelta(minutes=10)).strftime('%Y-%m-%dT%H:%M:%SZ')   # param-ok: the host's clock
+        shas, k = dict(kept.get('shas') or {}), host.fails()
+        if util.now() < until:
+            end = time.time() + (until - util.now()).total_seconds()
+            merged = host.merged_since(p, kept.get('at') or after, end)
+            shas.update({i: s for i, x in merged.items() if (s := land(x))})
+            if host.fails() == k and time.time() < end and len(merged) < 500:   # read whole (5 pages of 100)
+                jsonio.write_atomic(keep, json.dumps({'after': kept.get('after') or after, 'at': since, 'shas': shas}))
+        sha_of = {i: s for i, s in shas.items() if i in want}
         if not sha_of:
             return hit
         host.git_fetch(d_, max(10, int((until - util.now()).total_seconds())), _uniq([d['branch'] for d in deps]))   # never the MRs' targets: one deleted branch in the list and git fetches none of them

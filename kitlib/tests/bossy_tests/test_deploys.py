@@ -67,6 +67,11 @@ def test_ancestry_fetches_the_deploy_branches_only(kit_env, tmp_path, monkeypatc
     monkeypatch.setattr(proc, 'git', lambda d, *a, **k: ExeResult(0, 'c7 commit 9\n' if a[0] == 'cat-file' else '', ''))
     repo = {'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'env-s', 'branch': 'stage', 'job': 'ship'}]}
     assert list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'])) == ['svc!7|env-s'] and fetched == [['stage']]
+    asked = []   # a later plan asks only since the last whole read; the kept MR still counts
+    monkeypatch.setattr(host, 'merged_since', lambda p, after, end: asked.append(after) or {})
+    for _ in range(2):
+        assert list(deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s'])) == ['svc!7|env-s']
+    assert asked[1] > asked[0]
 
 
 @pytest.mark.parametrize('host_rows, later, said', [
