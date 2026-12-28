@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards and page assets live in supervise_cards (re-exported here); the page in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-111 helpers · L114-222 gate · L225-299 waits · L302-418 cpu · L421-1392 writes (owner 2026-11-18 ·
-  L1395-1448 flags · L1451-1576 shells · L1579-1665 parity + faults · L1668-1687 moved
+Sections: L24-111 helpers · L114-222 gate · L225-299 waits · L302-418 cpu · L421-1397 writes (owner 2026-11-18 ·
+  L1400-1453 flags · L1456-1581 shells · L1584-1670 parity + faults · L1673-1692 moved
 """
 import datetime, functools, importlib, itertools, json, os, re, time
 import os.path as osp
@@ -799,6 +799,11 @@ def update_write_stats(prior, now, procs, owners=(), disk=None, tracer=None, dir
         smp['w'] = ws
         samples.append(smp)
     redo = []
+    for i, s in enumerate(samples):   # rows stored under the flushing process, some as the kit's: nobody's too, their closed hours rebuilt
+        ws = [dict(w, n=m[1], k=0, c='') if (m := re.match(r'^(NTFS metadata [A-Z]:) · ', str(w.get('n')))) else w for w in s.get('w') or [] if w]
+        if ws != [w for w in s.get('w') or [] if w]:
+            samples[i] = dict(s, w=ws)
+            redo.append(samples[i])
     if tracer:
         # a flush belongs to every sample its interval (previous flush, this flush] overlaps, by overlap seconds
         cut = now - _TD(seconds=3)   # a flush under 3 s old may still be half written: next sweep; param-ok: flush slack

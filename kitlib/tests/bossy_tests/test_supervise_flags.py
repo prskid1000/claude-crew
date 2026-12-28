@@ -603,6 +603,9 @@ def test_tracer_share_keeps_ntfs_metadata_writes_in_one_row():
     out = ss.tracer_share({'rows': rows}, t - datetime.timedelta(hours=1), t, procs)
     assert out['NTFS metadata D:'] == 1.0 and out['@new']['NTFS metadata D:'] == 0
     assert (out['python · test_a.py'], out['python · b.py']) == (0.45, 0.05)   # real file writes still split by I/O share
+    old = {'at': ss.stamp(t), 's': 60, 't': 2, 'w': [{'n': 'NTFS metadata D: · python', 'a': 'tracer', 'g': 2.0, 'c': '', 'k': 1}]}
+    res = ss.update_write_stats({'at': ss.stamp(t), 'acc': {}, 'samples': [old]}, t + datetime.timedelta(minutes=5), [])
+    assert res['redo'] == res['samples'][:1] and [(w['n'], w['k']) for w in res['redo'][0]['w']] == [('NTFS metadata D:', 0)]   # a stored row too
 
 
 def test_dep_source_flags_name_each_missing_path(monkeypatch, tmp_path):
