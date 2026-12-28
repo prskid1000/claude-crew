@@ -596,12 +596,12 @@ def test_write_history_error_is_a_watch(kit_env, monkeypatch):
 
 
 def test_tracer_share_keeps_ntfs_metadata_writes_in_one_row():
-    """$Mft writes form one NTFS-metadata row; real file writes split by I/O share."""
+    """$Mft writes form one NTFS-metadata row, nobody's: the process named only flushed it. Real file writes split by I/O share."""
     t = datetime.datetime(2026, 12, 8, 19)
     procs = [{'n': 'python · test_a.py', 'c': 'python -m pytest test_a.py', 'g': 9.0, 'k': 1}, {'n': 'python · b.py', 'c': 'python b.py', 'g': 1.0, 'k': 1}]
     rows = [{'t': t, 'p': 'python', 'f': 'D:\\$Mft', 'x': '', 'mb': 1024.0}, {'t': t, 'p': 'python', 'f': 'D:\\w', 'x': 'a', 'mb': 512.0}]
     out = ss.tracer_share({'rows': rows}, t - datetime.timedelta(hours=1), t, procs)
-    assert out['NTFS metadata D: · python'] == 1.0 and out['@new']['NTFS metadata D: · python'] == 1
+    assert out['NTFS metadata D:'] == 1.0 and out['@new']['NTFS metadata D:'] == 0
     assert (out['python · test_a.py'], out['python · b.py']) == (0.45, 0.05)   # real file writes still split by I/O share
 
 

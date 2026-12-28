@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards and page assets live in supervise_cards (re-exported here); the page in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-111 helpers · L114-222 gate · L225-299 waits · L302-418 cpu · L421-1394 writes (owner 2026-11-18 ·
-  L1397-1450 flags · L1453-1578 shells · L1581-1667 parity + faults · L1670-1689 moved
+Sections: L24-111 helpers · L114-222 gate · L225-299 waits · L302-418 cpu · L421-1392 writes (owner 2026-11-18 ·
+  L1395-1448 flags · L1451-1576 shells · L1579-1665 parity + faults · L1668-1687 moved
 """
 import datetime, functools, importlib, itertools, json, os, re, time
 import os.path as osp
@@ -680,11 +680,9 @@ def tracer_share(tracer, s1, e1, rows, dirs=()):
             out[str(hit['n'])] += gb
             continue
         rs = by_exe.get(str(w['p']).lower())
-        meta = rs and re.match(_META_RX, str(w.get('f') or ''))
-        if re.match(r'^(System|Idle|Registry)$', str(w['p'])) or not rs or meta:
+        # NTFS metadata is charged to whoever flushed the volume's log, not to who changed the files (one fsync took 294 MB of another process's churn): nobody's
+        if re.match(r'^(System|Idle|Registry)$', str(w['p'])) or not rs or re.match(_META_RX, str(w.get('f') or '')):
             cl = write_class(w, dirs)
-            if meta:   # one row per runtime: a pipe-heavy script's I/O share took the whole runtime's file-churn bookkeeping (a pytest run, 1.3 GB an hour)
-                cl = [f"{cl[0]} · {w['p']}", int(any(int(num(r.get('k'))) for r in rs))]
             out[cl[0]] = out.get(cl[0], 0.0) + gb
             out['@new'][cl[0]] = cl[1]
             continue
