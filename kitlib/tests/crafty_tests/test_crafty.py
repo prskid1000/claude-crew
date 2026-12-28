@@ -76,11 +76,12 @@ def test_guard_denies_agent_edit_in_main_checkout(module_kit, tmp_path):
         hk = lambda aid: {'tool_name': 'Edit', 'cwd': str(mc), 'tool_input': {'file_path': str(mc / 'a.ts'), 'old_string': 'x', 'new_string': 'y'}, **aid}
         got = [str('lease a worktree first' in crafty(module_kit, 'guard', '-Json', json.dumps(hk(a))).out) for a in ({'agent_id': 'a1'}, {})]
         sh = lambda c: crafty(module_kit, 'guard', '-Json', json.dumps({'tool_name': 'Bash', 'cwd': str(mc), 'tool_input': {'command': c}, 'agent_id': 'a1'})).out
-        got += [str('lease a worktree first' in sh(c)) for c in ('sed -i s/x/y/ a.ts', 'cd . && perl -pi -e s/x/y/ a.ts', 'sed -n 1,5p a.ts')]
+        got += [str('lease a worktree first' in sh(c)) for c in ('sed -i s/x/y/ a.ts', 'cd . && perl -pi -e s/x/y/ a.ts', 'sed -n 1,5p a.ts',
+                                                                   "/usr/bin/sed -i s/x/y/ 'a.ts'", 'perl -lpi -e s/x/y/ *.ts', 'grep -n sed -i a.ts', f'( cd "{tmp_path}"; sed -i s/x/y/ a.ts )')]
         got += [str('top of a shared main checkout' in sh(c)) for c in ("awk '/x/{c=3} c-->0{print $0}' a.ts", 'echo x > notes', 'echo x > zz{b}.txt')]   # awk code is no path
     finally:
         local_cfg(module_kit, None)
-    assert got == ['True', 'False', 'True', 'True', 'False', 'False', 'True', 'True']
+    assert got == ['True', 'False', 'True', 'True', 'False', 'True', 'True', 'False', 'False', 'False', 'True', 'True']
 
 
 def test_guard_wt_new_of_the_kit_skips_the_pool_rule():

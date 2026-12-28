@@ -62,6 +62,7 @@ def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 k
         g.raw = g.cmd = cmd   # run() sets them
         try:
             g.check_heavy()
+            g.check_started()
         except gd._Done as e:
             return str(e.out)
         return ''
@@ -73,6 +74,10 @@ def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 k
     assert 'memory gate' in deny('python -m pytest tests/test_orders.py')   # a product run keeps the gate hint
     r = '.runtime'
     assert 'memory gate' in deny(f'python -m pytest D:/w/.claude/{r}/work/agents/revy/r-1/test_repro.py')   # an agent-folder repro is no kit test
+    for c in ('mvn -q \\\n test', 'python -c "import subprocess; subprocess.run(\'mvn test\', shell=True)"', 'npx -c "npm run build"'):
+        assert 'memory gate' in deny(c), c
+    for c in ('mvn -q dependency:resolve\ntest -f target', './gradlew tasks\ntest -f x'):   # a light call, then a shell `test`
+        assert not deny(c), c
 
 
 @pytest.mark.usefixtures('kit_env')

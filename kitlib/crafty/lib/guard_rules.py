@@ -1,8 +1,8 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-568 file rules · L571-1110 command rules"""
-import os, re, time
+Sections: L16-136 helpers · L139-577 file rules · L580-1129 command rules"""
+import glob, os, re, time
 import os.path as osp
 
 from _kit import config, host, params, paths, stops
@@ -258,8 +258,23 @@ class _FileRules:
         t = re.sub(r'''"((?:[^"\\]|\\.)*)"|'([^']*)\'''', q, strip_docs(t))
         return [x for x in re.split(r'\r?\n|;|&&|\|\||\|', t) if x.strip()]
 
+    def check_in_place(self):
+        """An agent's sed -i / perl -i on a file of a main checkout: the command word only, quoted names and globs too."""
+        base = self.here
+        for seg in split_command_segments(strip_docs(self.raw), self.tn) if self.in_.get('agent_id') else []:
+            seg = re.sub(r'^\s*(?:(?:then|do|else|elif|if|while|until|!|\{|command|sudo|nohup|time|exec|env|xargs|\w+=\S*)\s+)*', '', seg)
+            words = [x.strip('\'"') for x in re.findall(r"""(?:"[^"]*"|'[^']*'|[^\s"'])+""", seg)]
+            if len(words) > 1 and re.match(rf'^({CD_WORDS})$', words[0], re.I):
+                base = self.full_of(words[1], base)
+            elif words and re.match(r'(?i)^\\?(?:.*[\\/])?(?:sed|perl)(?:\.exe)?$', words[0]) and re.search(r'\s(?:-(?![IMmdDef])[A-Za-z0-9]*i|--in-place)', re.sub(QUOTED_RX, '""', seg)):
+                for x in words[1:]:
+                    hit = glob.glob(_jp(base or '', x))[:1] if re.search(r'[*?]', x) and (base or is_rooted(x)) else [x]
+                    if hit and osp.isfile(self.full_of(hit[0], base) or '') and (pw := self.main_checkout_why(hit[0], base)):
+                        self.deny(f'kit guard: {x} {pw} (rule write-place)')
+
     def check_deletes(self):
         """Deny destructive deletes against kit dirs, dependency stores, DB dirs, or protected files."""
+        self.check_in_place()
         raw, end = self.raw, r'''['"]?(\s|;|\||\)|$)'''
         cd_rx = rf'^\s*({CD_WORDS})\s+(?P<to>.*?)\s*$'
         seg_base = self.here
@@ -294,12 +309,6 @@ class _FileRules:
             if m:
                 seg_base = self.full_of(m.group('to').strip('\'"'), seg_base)
                 continue
-            m = re.search(r'(?:^|[\s(`])(?:sed|perl)(?:\.exe)?\s+(?P<a>.*)$', seg, re.I)
-            if m and self.in_.get('agent_id') and re.search(r'(?:^|\s)(?:-[nrEpsuz0-9]*i\S*|--in-place\S*)(?=\s|$)', m.group('a')):
-                for x in m.group('a').split():
-                    x = x.strip('\'"')
-                    if osp.isfile(self.full_of(x, seg_base) or '') and (pw := self.main_checkout_why(x, seg_base)):
-                        self.deny(f'kit guard: {x} {pw} (rule write-place)')
             # only written paths; reads pass
             wrote = [x.group('t') for x in re.finditer(r'(?<![\d&>])>{1,2}(?!&)\s*(?P<t>(?:\$\{|[^\s{])+(?!\S)|[^\s{]*\{[^\s{}]*\}[^\s{}]*[./\\][^\s{}]*(?!\S))', seg)]   # 0{print $1}: awk code, no path
             redir = set(wrote)   # a redirect's or tee's target is a file, bare word or not (2026-12-05: `> summary` left a stray at the runtime root)
@@ -1055,13 +1064,13 @@ class _CommandRules:
     # ---- heavy: builds, tests, e2e through the memory gate; background shells
     def check_heavy(self):
         """Redirect heavy builds/tests through `crafty gate` instead of raw un-gated execution."""
-        cmd, raw, dev = self.cmd, self.raw, kit_cmd('dev')
+        cmd, raw, dev = re.sub(r'\\\r?\n', ' ', self.cmd), self.raw, kit_cmd('dev')
         gated = re.search(r'''crafty\.py["']?\s+(gate|check)\b|phoney\.py["']?\s+build\b|gate\.ps1|check\.ps1|app-build\.ps1''', cmd, re.I)   # ref-ok: gated wrapper names an agent may type
         # pytest / docker at a command's start (a grep or a message is no run): quoted tool paths unwrapped, quotes emptied, wrappers skipped
         hv = re.sub(QUOTED_RX, '""', re.sub(r'"[^"]*[\\/]((?:python[\d.]*|py|pytest|docker(?:-compose)?)(?:\.exe)?)"', r'\1', strip_docs(raw)))
         at = r'(^|[;&|(\n]|\bthen\b|\bdo\b)\s*(&\s*)?((\w+=\S*|sudo|env|time|nohup|exec|setsid|timeout\s+\S+)\s+)*(\S*[\\/])?'
-        heavy = re.search(r'''(^|[\s;&|('"])(\.[\\/])?(mvn|mvnd|mvnw(\.cmd)?)(\s[^|;&]*)?\s(compile|test|package|install|verify)\b''', cmd, re.I) or \
-            re.search(r'gradlew(\.bat)?(\s[^|;&]*)?\s(assemble\w*|build|test\w*|bundle\w*|lint\w*)\b', cmd, re.I) or \
+        heavy = re.search(r'''(^|[\s;&|('"])(\.[\\/])?(mvn|mvnd|mvnw(\.cmd)?)([ \t][^|;&\n]*)?[ \t](compile|test|package|install|verify)\b''', cmd, re.I) or \
+            re.search(r'gradlew(\.bat)?([ \t][^|;&\n]*)?[ \t](assemble\w*|build|test\w*|bundle\w*|lint\w*)\b', cmd, re.I) or \
             re.search(r'''(^|[\s;&|('"])msbuild(\.exe)?(\s|$)''', cmd, re.I) or \
             re.search(r'\b(ng\s+(build|test)|dotnet\s+(build|test|publish)|cargo\s+(build|test)|npx\s+(jest|vitest|tsc)\b|npm\s+(run\s+)?(build|test)\b|yarn\s+(build|test)\b|'
                       r'(pnpm|bun)\s+(run\s+)?(build|test)\b)', cmd, re.I) or \
@@ -1073,7 +1082,7 @@ class _CommandRules:
         # e2e only via check -Step e2e (else the whole suite); guard.e2ePatterns: more e2e runners
         e2e = (r'\b(cypress\s+run|playwright\s+test)\b|\b(npm|yarn|pnpm|bun)\s+(run\s+)?(e2e|cypress|playwright)\b(?![:-](open|verify|install|lint)\b)'
                r'(?!\s+(install|verify|info|cache|open|codegen|show-report)\b)') + ''.join(f'|(?:{net_rx(p)})' for p in (config.setting('guard.e2ePatterns', []) or []) if p)
-        if [x for x in re.split(r'\r?\n|;|&&|\|\||\|', cmd) if _rs(e2e, x) and not re.search(r'''crafty\.py["']?\s+check\b''', x, re.I)]:
+        if not (self.typed and gated) and [x for x in re.split(r'\r?\n|;|&&|\|\||\|', cmd) if _rs(e2e, x) and not re.search(r'''crafty\.py["']?\s+check\b''', x, re.I)]:
             self.deny(f"e2e runs go through python -X utf8 {dev} check -Dir <module> -Step e2e: only the specs related to the change (the whole suite: -AllTests, on the owner's word).")
         # gate + build tool, no -Log: whole log in context (11k-token reads)
         gm = re.search(r'''-Cmd\s+("[^"]*"|'[^']*'|\S+)''', raw, re.I) or re.search(r'''crafty\.py["']?\s+gate\s+("[^"]*"|'[^']*'|[^-\s]\S*)''', raw, re.I)
@@ -1090,6 +1099,16 @@ class _CommandRules:
         elif heavy and not gated:
             self.deny(f"Heavy builds/tests go through the memory gate: python -X utf8 {dev} check -Dir <module> [-Step test -Tests X | -Step build], else crafty.py gate -Dir <dir> "
                       "-Cmd '<cmd>' -Log <crafty.py dir file> (prints a digest, not the whole log).")
+
+    def check_started(self):
+        """The builds a python -c / node -e / npx -c / su -c text starts: the memory gate's too."""
+        runs = re.findall(r"""(?:\bos\.(?:system|popen)|\bsubprocess\.\w+|\bexec(?:Sync)?|\bspawn(?:Sync)?)\(\s*["']([^"'\n]+)""", self.raw) if re.search(
+            r'(?m)(?:^|[;&|(])\s*(?:\S*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?\s[^|;&\n]*-[ce]\b', self.cmd) else []
+        runs += re.findall(r"""(?m)(?:^|[;&|(])\s*(?:npx|su)\s[^|;&\n"']*-c\s+["']([^"'\n]+)""", self.raw)
+        if runs:
+            was, self.cmd, self.raw = (self.cmd, self.raw), '\n'.join(runs), '\n'.join(runs)
+            self.check_heavy()
+            self.cmd, self.raw = was
 
     def bg_note(self):
         """Background shells: endless waits / stdin reads hang for hours."""

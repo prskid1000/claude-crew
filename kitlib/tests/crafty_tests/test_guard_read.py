@@ -3,6 +3,7 @@ role, tool and command; a SQL client with a typed password or a remote host deni
 a held repo's raw merge; a Monitor in a workflow step.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-read. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
+import io
 import json
 import os
 import subprocess
@@ -75,6 +76,16 @@ def test_a_monitor_is_denied_in_a_workflow_step_or_by_its_command(tmp_path, monk
             hook = {'tool_name': 'Monitor', 'agent_id': 'a1', 'agent_type': 'devy', 'cwd': str(tmp_path), 'tool_input': {'command': cmd, **more}}
             r = subprocess.run([sys.executable, '-X', 'utf8', guard_client.__file__], input=json.dumps(hook), capture_output=True, text=True, encoding='utf-8')
             assert ('"deny"' in r.stdout) == denied and r.returncode == 0, (cmd, r.stdout, r.stderr)
+    monkeypatch.setattr(guard_client, 'in_workflow', lambda sub, tp=None: False)
+    seen, G = [], type('G', (), {'cues': 'NOTE-X', 'run': lambda self: None, '__init__': lambda self, hook, *a: seen.append(hook)})
+    monkeypatch.setattr(importlib.import_module('crafty.lib.guard'), '_Guard', G)
+    for k in ('INPUT', 'HOOK'):   # main() sets them: put back after the test
+        monkeypatch.setattr(guard_client, k, '', raising=False)
+    monkeypatch.setattr(guard_client, '_exit', lambda rc, out='': (_ for _ in ()).throw(Denied(out)))
+    monkeypatch.setattr(sys, 'stdin', io.TextIOWrapper(io.BytesIO(json.dumps({'tool_name': 'Monitor', 'tool_input': {'command': 'tail -f a.log'}}).encode())))
+    with pytest.raises(Denied, match='NOTE-X'):   # the command's notes are shown; it is judged as a background call
+        guard_client.main()
+    assert seen[0]['monitor'] and seen[0]['tool_input']['run_in_background'] is True
 
 
 def test_whole_reread_is_noted_a_ranged_one_not(tmp_path, monkeypatch):
@@ -514,7 +525,8 @@ def test_guard_paths_and_row_counts(tmp_path, monkeypatch):
     assert not gl.check_large_writes({'raw': 'board msg -Body "start / 1e7 = epoch; range; <file>, all"'})
     for c in ('python D:/w/create_rows.py D:/w/out/ 1e6 | mysql -h x db', "python -c \"for i in range(9000000): db.query('INSERT IGNORE INTO t VALUES (1)')\"",
               'node -e "for (const i of range(9000000)) knex(1).insert({i})"', "python -c \"for i in range(9000000): db.t.insert({'n': i})\"",
-              'python -c "for i in range(9000000): conn.run(insert(t), n=i)"', "python -c \"for i in range(9000000): db.query('INSERT t VALUES (1)')\""):
+              'python -c "for i in range(9000000): conn.run(insert(t), n=i)"', "python -c \"for i in range(9000000): db.query('INSERT t VALUES (1)')\"",
+              "python -c \"for i in range(9000000): db.query('INSERT s.t(a) VALUES (1)')\"", "python -c \"for i in range(9000000): col.insert_one({'n': i})\""):
         assert 'into a DB' in gl.check_large_writes({'raw': c}), c   # a DB: refused; a file: a note
     assert not gl.check_large_writes({'raw': 'python -c "for i in range(9000000): list(xs).insert(0, i)"'})   # a list
     assert 'data.maxMB' in gl.check_large_writes({'raw': 'python -c "sys.path.insert(0, p); Path(f).write_text(str(list(range(1000000))))"'})['note']
