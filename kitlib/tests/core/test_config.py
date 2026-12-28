@@ -305,11 +305,15 @@ def test_mask_time_grows_with_the_length_only():
     assert time.process_time() - t < 4   # 'a' alone took over 2 s when a rule tried every start
 
 
-def test_write_log_masks_and_carries_verb(kit_env, monkeypatch):
+def test_write_log_masks_and_carries_verb(kit_env, monkeypatch, kitbag):
     monkeypatch.setitem(log.CALL, 'script', 'crafty.py')
     monkeypatch.setitem(log.CALL, 'verb', 'dir')
     log.write_log('calls', 'start', {'token': 's3cret', 'args': 'x'}, {'agent': 'a1', 'run': '', 'task': ''})
-    rows = list(log.read_log(['calls']))
+    rows = log.read_log(['calls'])
+    assert len(rows) and rows[-1]['stream'] == 'calls'   # a list, not a generator
+    cls = kitbag.plugin('faults').fault_class
+    err = "TypeError: object of type 'generator' has no len()"
+    assert cls('python - <<E\nlog.read_log()', err)[0] == 'py-generator' and cls('python - x', err)[0] != 'py-generator'   # own generators are no log fault
     assert rows and rows[-1]['agent'] == 'a1' and rows[-1]['verb'] == 'dir' and rows[-1]['token'] == '[redacted]'
     for given in (['-Value', '-made-up'], ['-Value=made-up'], ['--Value=made-up'], ['-Value', '-made-up\n'], ['made-up'], ['-Vlaue=made-up']):
         assert cli.run_verb('crafty.py', 'env', private_files.env_, ['set', *given, '-Key', 'COLOR']) == 2

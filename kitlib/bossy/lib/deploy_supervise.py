@@ -275,7 +275,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
         return util.parse_at(d.get('answeredAt')) or now
     wd = util.fparam('deploy.wordsDays')
     words = {}
-    dl = list(log.read_log(['decisions-log'], now - datetime.timedelta(days=wd)))   # a generator: two passes below
+    dl = log.read_log(['decisions-log'], now - datetime.timedelta(days=wd))   # two passes below
     gone = {d.get('id') for d in dl if d.get('event') == 'withdrawn'}   # decide withdraw: the word is no word any more
     rows = [{**d, 'answer': rec_answer(d)} for d in dl if d.get('event') == 'answered' and d.get('gate') == 'deploy' and d.get('kind') != 'envfix' and str(d.get('answer') or '').strip() and d.get('id') not in gone]
     from crafty.lib import process_gates
