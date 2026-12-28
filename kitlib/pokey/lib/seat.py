@@ -262,7 +262,7 @@ def already(run_dir, code):
     """The ALREADY line for an item saved on this deploy (results.saved_items: may archive an older deploy's round); none: ''."""
     from pokey.lib.results import saved_items
     s = saved_items(run_dir, code).get(code) or {}
-    bug = f"; new defects not recorded ({s['bugError']}): record them by hand" if s.get('bugError') else ''
+    bug = f"; new defects not recorded ({s['bugError']}): pokey.py finalize -RunDir '{run_dir}' -Code {code} records them" if s.get('bugError') else ''
     return {'published': f'ALREADY: {code} was finished and published{bug}', 'held': f'ALREADY: {code} was tested; results held for the lead to publish',
             'partial': f'ALREADY: {code} was tested; its publish was cut short: pokey.py finalize -Code {code}'}.get(s.get('state'), '')
 

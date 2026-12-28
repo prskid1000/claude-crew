@@ -84,6 +84,26 @@ def test_bugbrief_never_takes_a_deploy_branch_of_an_old_mr_as_the_target(kit_con
     with open(capsys.readouterr().out.split('brief: ')[1].split(' (')[0], encoding='utf-8') as fh:
         md = fh.read()
     assert 'api!1 (into a deploy branch)' in md and 'web!2 -> `main`' in md and "only on the owner's word" in md and '`critical/b`' not in md, md
+    kit_conf({'tracker': {'bugListByProduct': {'AC': '2'}}, 'productTargets': [{'targetRegex': '^ac-', 'pathRegex': '^acme/'}],
+              'repos': [{'name': 'web', 'target': 'main', 'linkFromByTarget': {'ac/next': ['D:/deps-ac', 'D:/deps-ng']}, 'targets': [{'branch': 'ac/next', 'paths': ['acme/**']}]}]})
+    monkeypatch.setattr(bugbrief.tracker, 'get_task', lambda t: {'name': 'x broken', 'description': 'x', 'list': '2'})
+    bugbrief.bugbrief(task='T9', repos=['web'])
+    with open(capsys.readouterr().out.split('brief: ')[1].split(' (')[0], encoding='utf-8') as fh:
+        md = fh.read()
+    assert '`ac/next` (check: main is the line of an earlier MR' in md and '`D:/deps-ac`, `D:/deps-ng` (linked by wt new' in md, md
+    bugbrief.bugbrief(task='T9', repos=['web@other'])
+    with open(capsys.readouterr().out.split('brief: ')[1].split(' (')[0], encoding='utf-8') as fh:
+        md = fh.read()
+    assert '(not ``' not in md and '(check: ac/next, main is the line' in md, md
+
+
+def test_bugbrief_pins_the_main_line_of_the_tasks_product(kit_conf):
+    from bossy.lib import bugbrief
+    kit_conf({'tracker': {'bugListByProduct': {'GX': '1', 'AC': '2'}},
+              'productTargets': [{'targetRegex': '^ac-|acme', 'pathRegex': '^acme/'}, {'targetRegex': '^gx-|globex', 'pathRegex': '^globex/'}]})
+    repo = {'targets': [{'branch': 'main', 'paths': ['globex/ui/**']}, {'branch': 'ac/next', 'paths': ['acme/ui/**']}]}
+    line = lambda lst, text='': bugbrief._product_line(repo, {'list': lst}, text)
+    assert [line('1'), line('2'), line('9', 'Globex web: no total'), line('9', 'no total'), line('9', 'acme and globex')] == ['main', 'ac/next', 'main', '', '']
 
 
 def _debate(tmp_path):

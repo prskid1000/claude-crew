@@ -166,7 +166,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
      ['saved', 'record-args', 'test:F1', 'retest-strong:F1', 'verify:F1', 'close:F1', 'budget', 'learn'],
      'DONE: F1: pass 4/6, fail 2, not tested 0, out of scope 0, pending 0'),
     ({'items': F12},   # a resumed run (dec-stopped): F1 published by the stopped try is not run again, its saved rows give its line
-     {**TAIL, 'record-args': recorded(budget='{}'), 'saved': {'ok': True, 'output': 'SAVED {"F1":{"state":"published","n":{"PASS":1,"FAIL":1}},"F3":{"state":"partial","n":{"PASS":2}}}'},
+     {**TAIL, 'record-args': recorded(budget='{}'), 'saved': {'ok': True, 'output': 'SAVED {"F1":{"state":"published","n":{"PASS":1,"FAIL":1},"bugError":"not recorded"},"F3":{"state":"partial","n":{"PASS":2}}}'},
       'test:F2': checks('F2', check('C1', 'FAIL', defect='own')), 'close:F2': STEP,
       'verify:F2': {'verdicts': [{'id': 'C1', 'outcome': 'confirmed', 'attempts': 1, 'observed': 'again', 'evidence': [], 'basis': 'a.js:3'}]}},
      ['saved', 'record-args', 'test:F2', 'verify:F2', 'close:F2', 'budget', 'learn'],
@@ -181,7 +181,7 @@ RUNS.append((RUNS[0][0], {**RUNS[0][1], 'record-args': recorded({'retestShare': 
 def test_runitem_canned_run_reaches_its_verdicts(args, replies, labels, done):
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, replies)
     assert labels_of(out) == labels and done in out['logs'] and 'missing' not in out, out
-    assert out['result']['retroDue'] is True and out['result']['unpublished'] == (['F3'] if 'partial' in done else []), out   # a cut publish: finalize, no retest
+    assert out['result']['retroDue'] is True and out['result']['unpublished'] == (['F1', 'F3'] if 'partial' in done else []), out   # a cut publish or unrecorded defects: finalize, no retest
     prompts = {c['label']: c['prompt'] for c in out['calls']}
     enum = next(c['schema']['properties']['checks']['items']['properties']['result'].get('enum') for c in out['calls'] if c['label'].startswith('test:'))
     assert enum == list(RESULTS), enum   # the result enum: launch CONFIG results (pokey RESULTS)

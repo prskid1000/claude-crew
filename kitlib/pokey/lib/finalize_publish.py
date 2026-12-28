@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-488 publish"""
+Sections: L16-493 publish"""
 import contextlib, datetime as dt, getpass, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -396,13 +396,15 @@ class _Publish:
             rec['noTracker'] = True
             out['subtasks'].append(rec)
             return
+        kept = {k: prev_rec[k] for k in ('failedTesting', 'statusFallback') if k in prev_rec} if prev_rec and prev_rec.get('failedTesting') else {}   # the status is set once
         if prev_rec and (prev_rec.get('noTracker') or prev_rec.get('commentFailed')):   # failed comment: post again
             prev_rec = None
-        if prev_rec and (prev_rec.get('closed') or prev_rec.get('failedTesting')):   # keep the first run's record
+        retry = bool(news and prev_rec and prev_rec.get('bugError'))   # a tracker write failed: record the defects again (a re-run adds nothing twice)
+        if prev_rec and not retry and (prev_rec.get('closed') or prev_rec.get('failedTesting')):   # keep the first run's record
             out['subtasks'].append(prev_rec)
             return
         rec['late'] = self.late_merges(st)
-        if prev_rec:   # sibling re-run: re-resolve only
+        if prev_rec and not retry:   # sibling re-run: re-resolve only
             rec['bug'], rec['findings'] = prev_rec.get('bug'), prev_rec.get('findings')
             rec['bugError'] = prev_rec.get('bugError') or ('new defects have no Item or [Bug] task' if news and not (rec['bug'] or rec['findings']) else None)
             out['subtasks'].append(rec)
@@ -419,11 +421,14 @@ class _Publish:
             posted = try_say(lambda: tracker.set_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")
         out['subtasks'].append(rec)
         if not posted:   # comment failed: post next run
-            rec.update(commentFailed=True, keptOpen='the results comment was not posted (see warning): re-run finalize')
+            rec.update(kept, commentFailed=True, keptOpen='the results comment was not posted (see warning): re-run finalize')
             self.save()
             return
         self.save()
-        self.resolve_outcome(rec, st, pend)
+        if kept:   # only the defects or the comment were missing
+            rec.update(kept)
+        else:
+            self.resolve_outcome(rec, st, pend)
         self.save()
 
     def qa_text(self, st, rec, c):

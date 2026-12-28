@@ -4,7 +4,7 @@ debate on a trigger; the TURNS debate start prints). Port of lib/bugbrief.py.
   bugbrief -Tasks <id>:<agent>,<id>:<agent>,.. -Run <name> [-Out <dir>] [same options]   # one wave: merged brief + ONE <run>.args.json, its path printed
   debate start -Item -Question -Options "A: ..","B: .." [-Run] [-Agent] [-Why owner] [-Owner] | brief -File -Side A|B|revy -Round <n> | put -File -Side -Round -Json '{..}'|- (stdin) | ask -File
 Exit codes: 0 ok · 1 REFUSED (a second debate in a run) / failed · 2 usage.
-Sections: L16-220 bugbrief · L223-350 debate"""
+Sections: L16-240 bugbrief · L243-370 debate"""
 import json, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -32,6 +32,19 @@ def _deploy_branch(repo, branch):
     """A deploys[] branch of the repo that is no main line: an old MR into it was a deploy or a cherry-pick, never the fix's target."""
     row = config.repo_row(repo) or {}
     return bool(row) and branch not in host.main_lines(row.get('name')) and branch in [d.get('branch') for d in row.get('deploys') or [] if isinstance(d, dict)]
+
+
+def _product_line(repo, j, text):
+    """The one targets[] branch of the task's product (its [Bug] list, else the product its name or checks say); '' when not exactly one."""
+    lst = str(j.get('list') or '')
+    code = next((k for k, v in (config.setting('tracker.bugListByProduct', {}) or {}).items() if lst and str(v) == lst), '')
+    pts = [p for p in config.value('productTargets', []) or [] if p.get('targetRegex') and p.get('pathRegex')]
+    hit = ([p for p in pts if code and re.search(p['targetRegex'], f'{code}-', re.I)]
+           or [p for p in pts if re.search(p['targetRegex'], text, re.I)])
+    if len(hit) != 1:
+        return ''
+    br = [t.get('branch') for t in repo.get('targets') or [] if t and any(re.search(hit[0]['pathRegex'], x) for x in t.get('paths') or [])]
+    return br[0] if len(br) == 1 else ''
 
 
 def _skips(skip):
@@ -163,12 +176,19 @@ def bugbrief(*, task='', agent='', repos: list = None, hints: list = None, range
         repo = config.repo_row(r)
         if not repo:
             cli.stop(f"bugbrief: unknown repo '{r}' (kit.local.json repos: {', '.join(str(x.get('name')) for x in cfg_repos)})")
+        own = _product_line(repo, j, ' '.join([str(j['name']), *(f"{x.get('screen')} {x.get('saw')}" for x in checks)]))
+        branch = branch or own
         tgt, lf = repo.get('target') or '', repo.get('linkFrom') or ''   # must not borrow the default's linked deps
-        deps = (f'a checkout on `{branch}` (not `{lf}`, which is on `{tgt}`; crafty.py wt warns on a mismatch)' if branch and branch != tgt
-                else f'`{lf}` (-LinkFrom)' if lf else 'main checkout')
+        src = (repo.get('linkFromByTarget') or {}).get(branch or tgt)
+        srcs = [str(x) for x in (src if isinstance(src, list) else [src]) if x]
+        off = f' (not `{lf}`, which is on `{tgt}`; crafty.py wt warns on a mismatch)' if lf else ''
+        deps = (f'`{srcs[0]}` (-LinkFrom)' if len(srcs) == 1 else f"{', '.join(f'`{x}`' for x in srcs)} (linked by wt new itself: no -LinkFrom)" if srcs else f'a checkout on `{branch}`{off}' if branch and branch != tgt else f'`{lf}` (-LinkFrom)' if lf else 'main checkout')
         tl = [t for t in repo.get('targets') or [] if t]   # several main lines: the fix goes to the line of the paths it touches
         line = (f'`{branch or tgt}`' if branch or not tl else f'`{tgt}` by default, else '
                 + '; '.join(f"`{t.get('branch')}` for {', '.join(t.get('paths') or [])}" for t in tl) + ' (pin one: -Repos <repo>@<branch>)')
+        other = {o['branch'] for o in orig if rname(o['repo']) == repo.get('name') and not _deploy_branch(o['repo'], o['branch'])} | {own}
+        if branch and other - {branch, ''}:
+            line += f" (check: {', '.join(sorted(other - {branch, ''}))} is the line of an earlier MR or of the task's product; pin: -Repos <repo>@<branch>)"
         if process_gates.live_targets(repo.get('name')):
             line += " (a critical / production branch only on the owner's word: its merge deploys)"
         rows.append({'repo': str(repo.get('name')), 'checkout': str(repo.get('checkout') or ''), 'line': line, 'deps': deps})

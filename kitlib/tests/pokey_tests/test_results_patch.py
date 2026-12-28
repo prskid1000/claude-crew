@@ -627,3 +627,27 @@ def test_unjudged_text_is_refused_on_every_route(tmp_path, monkeypatch, capsys):
         (tmp_path / 'T1' / 'results.json').write_text(text, encoding='utf-8')
         with pytest.raises((RuntimeError, ValueError), match='is missing or not JSON'):
             finalize(run_dir=rd, code='T1', check=True, fix_names=True)
+
+
+def test_finalize_records_again_the_defects_a_failed_tracker_write_left_out():
+    """A rerun over a record with bugError writes the defects and the comment again; the status it already set stays."""
+    from pokey.lib.finalize_publish import _Publish
+    for prev, resolved in (({'bugError': 'not recorded'}, 1), ({'bugError': 'not recorded', 'failedTesting': True}, 0), ({'failedTesting': True}, None)):
+        p, did = object.__new__(_Publish), []
+        p.out, p.prev, p.target, p.no_tracker, p.report_file = {'subtasks': [], 'watch': []}, {'subtasks': [{'id': 'K-1', **prev}]}, 'qa', False, ''
+        p.subtask_counts = lambda st, subs, dups: ({'id': st['id']}, {'news': ['X1'], 'unp': [], 'pend': 0})
+        p.late_merges, p.save = lambda st: [], lambda: None
+        p.qa_text = lambda st, rec, c, did=did: did.append('write') or 'text'
+        p.try_say = lambda fn, what, did=did: did.append('comment') or True
+        p.resolve_outcome = lambda rec, st, pend, did=did: did.append('resolve')
+        p.post_subtask({'id': 'K-1'}, [], {})
+        assert did == ([] if resolved is None else ['write', 'comment'] + ['resolve'] * resolved), (prev, did)
+        assert bool(p.out['subtasks'][0].get('failedTesting')) == bool(prev.get('failedTesting')), prev
+        if prev == {'bugError': 'not recorded', 'failedTesting': True}:   # its comment fails, then a rerun: still no second status write
+            p.out, p.prev, did[:] = {'subtasks': [], 'watch': []}, {'subtasks': [{'id': 'K-1', **prev}]}, []
+            p.try_say = lambda fn, what: False
+            p.post_subtask({'id': 'K-1'}, [], {})
+            p.out, p.prev = {'subtasks': [], 'watch': []}, p.out
+            p.try_say = lambda fn, what: True
+            p.post_subtask({'id': 'K-1'}, [], {})
+            assert 'resolve' not in did and p.out['subtasks'][0]['failedTesting'], did

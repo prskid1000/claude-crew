@@ -71,7 +71,7 @@ def saved_items(run_dir, code=''):
             recs = {str(r.get('id') or '').lower(): r for r in obj(c, 'finalize.json').get('subtasks') or [] if isinstance(r, dict)}
             done = all(str(s.get('id') or '').lower() in recs for s in subs) and not any(r.get('commentFailed') for r in recs.values())
             st = 'published' if done else 'partial'
-            extra = {'bugError': b for r in recs.values() if (b := r.get('bugError'))}   # a finalize rerun keeps it: record the defects by hand
+            extra = {'bugError': b for r in recs.values() if (b := r.get('bugError'))}   # a finalize rerun records them again
         elif obj(c, 'held.json').get('envFix'):
             extra = {'envFixOpen': True}
         rows = [x for x in obj(c, 'results.json').get('checks') or [] if isinstance(x, dict)]
