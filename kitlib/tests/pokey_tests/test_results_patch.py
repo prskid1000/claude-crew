@@ -55,6 +55,12 @@ def test_patch_guards_text_and_evidence(tmp_path):
         with pytest.raises(RuntimeError, match='note fit did not finish.*MemoryError'):
             results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
     assert (tmp_path / 'T1' / 'results.json').read_text(encoding='utf-8') == was
+    with pytest.MonkeyPatch.context() as mp:   # a run.json that is there and not read (a locked file) is no "ok"
+        from pokey.lib import finalize
+        real_read = finalize.read_json
+        mp.setattr(finalize, 'read_json', lambda p, *a: None if str(p).endswith('run.json') else real_read(p, *a))
+        with pytest.raises(RuntimeError, match='run.json is there but was not read'):
+            results('patch', run_dir=rd, code='T1', file=str(pf), check=True)
     with pytest.MonkeyPatch.context() as mp:   # exit 2 is silent only for an unlisted kind, not for an unread templates.md or script
         from _kit import os_, proc
         said = []

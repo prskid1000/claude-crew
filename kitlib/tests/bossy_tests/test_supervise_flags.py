@@ -207,6 +207,10 @@ def test_left_out_rechecks_the_live_task(kit_env, monkeypatch):
     seen = []
     assert len(list(sr.qa_left_out_flags(cleared=lambda i, r: seen.append(i) or True, room=lambda: 1 - len(seen)))) == 2   # 1 call left: A1 only
     assert seen == ['A1']
+    with open(osp.join(d, 'run.json'), 'w', encoding='utf-8') as f:   # many at once: a beat spends at most LEFT_CALLS, however much room there is
+        json.dump({'started': datetime.datetime.now(datetime.timezone.utc).isoformat(), 'items': [], 'left': [{'id': f'M{n}', 'reason': 'no MRs', 'fix': 'devy'} for n in range(40)]}, f)
+    seen.clear()
+    assert len(list(sr.qa_left_out_flags(cleared=lambda i, r: seen.append(i) and False, room=lambda: 70 - len(seen)))) == 40 and len(seen) == sfl.LEFT_CALLS
 
 
 def test_land_gone_holder(kit_env):

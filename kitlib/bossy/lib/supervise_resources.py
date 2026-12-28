@@ -167,7 +167,7 @@ def land_agents(state=None):
 
 def _norm_dir(s):
     """A path or command text compared across shells: lower case, forward slashes, Git Bash /d/x -> d:/x."""
-    return re.sub(r'(^|[\s"\'=(;&|<>`:{,])/([a-z])/', r'\1\2:/', str(s or '').replace('\\', '/').lower())
+    return re.sub(r'(^|[\s"\'=(;&|<>`:{,])(?<!\b[a-z]:)/([a-z])/', r'\1\2:/', str(s or '').replace('\\', '/').lower())   # not D:/w/: that /w/ is a folder
 
 
 def held_dirs(board, state=None):

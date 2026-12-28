@@ -1,11 +1,11 @@
 """Supervise shells: agents' background shells: the Shells table, ORPHAN / STALLED flags, -AutoFix kills (never a shell whose
 agent holds or waits in the land queue), shell owners from transcripts, the shells a leaving agent left behind, and an agent's
-process over supervise.procMaxGB: named to it.
+process over supervise.procMaxGB: named to it (none for one proven outside the workspace).
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-448 shells · L451-593 memory"""
-import datetime, glob, json, os, re
+Sections: L20-448 shells · L451-662 memory"""
+import datetime, glob, json, os, re, time
 import os.path as osp
 
 from _kit import clock, jsonio, log, params, paths, proc
@@ -548,24 +548,81 @@ def own_script(p):
     return m[1] if m else ''
 
 
+def _snap(pid):
+    """[the process, then its ancestors] as they stand now, rows as sweep_procs' plus cwd: a short-lived one is gone by the full look."""
+    out = []
+    try:
+        import psutil
+        q = psutil.Process(pid)
+        while q and len(out) < 8:
+            row = {'pid': q.pid, 'ppid': 0, 'name': '', 'cmd': '', 'created': None, 'cwd': ''}
+            out.append(row)
+            for key, read in (('name', q.name), ('cmd', lambda: ' '.join(f'"{a}"' if ' ' in a else a for a in q.cmdline())), ('cwd', q.cwd),
+                              ('created', lambda: datetime.datetime.fromtimestamp(q.create_time(), UTC)), ('ppid', q.ppid)):
+                try:
+                    row[key] = read()
+                except Exception:   # ended meanwhile, or no access: that field stays empty
+                    pass
+            q = q.parent()
+    except Exception:   # no psutil, ended, or no access
+        pass
+    return out
+
+
+def _roots():
+    """The folders this workspace's agents work in (workspace, repos, worktrees), as _norm_dir writes them, each ending in /."""
+    from _kit import config
+    c = config.conf(paths.main_clone())
+    return {_norm_dir(osp.abspath(r)).rstrip('/') + '/' for r in [c.workspace, c.repos_root, *c.worktree_roots] if r}
+
+
+def _script_path(p):
+    """own_script's file when its argument is an absolute path, else ''."""
+    a = FIRST_ARG.match(_args(p))[1].strip('"\'') if own_script(p) else ''
+    return a if re.match(r'(?i)^(?:[a-z]:)?[\\/]', a) else ''
+
+
+def _outside(chain, own, cli):
+    """True when a working folder, a script path or the agent CLI above is known and every one of them, and each command line, is outside
+    the workspace and its worktrees."""
+    roots, rows = _roots(), [*chain, *own, *([cli] if cli else [])]
+    if any(r in _norm_dir(p['cmd']) + '/' for p in rows for r in roots):
+        return False
+    seen = [p.get('cwd') or _cwd(p['pid']) for p in (chain[0], *own, *([cli] if cli else []))] + [_script_path(p) for p in chain]
+    seen = [_norm_dir(x).rstrip('/') + '/' for x in seen if x]
+    return bool(seen) and not any(x.startswith(r) for x in seen for r in roots)
+
+
+AGAIN_SEC = 86400   # one wake a day for a script name no one can be named for
+
+
 def name_big(big, limit_gb, procs=None, hits=None, send=None):
     """One line per agent (its proven processes and those in doubt apart) on big [(pid, name, private bytes, start)], to it and the
-    coordinator; each process once (cache/mem-named.json). No agent's process: no line. Ends nothing."""
+    coordinator; each process once (cache/mem-named.json). No agent's process, or one proven outside the workspace: no line. One no agent
+    can be named for wakes once a day per script name, then only counts. Command line and parent go to the calls log. Ends nothing."""
     f = osp.join(paths.kit_path('cache', create=True), 'mem-named.json')
     was = jsonio.read_json(f, {}) or {}
     big = sorted((b for b in big if f'{b[0]}@{b[3]}' not in was and not SERVICE.match(b[1]) and not CAPPED.match(b[1])), key=lambda b: -b[2])
     if not big:
         return []
+    snaps = {b[0]: _snap(b[0]) for b in big}   # first: the full look takes long enough for one to end
+    for pid, rows in snaps.items():
+        if rows:
+            up = rows[1] if rows[1:] else {}
+            log.write_log('calls', 'mem-big', {'pid': pid, 'cmd': rows[0]['cmd'], 'cwd': rows[0]['cwd'], 'ppid': rows[0]['ppid'], 'parent': up.get('name', ''), 'parentCmd': up.get('cmd', '')})
     procs = sweep_procs(fresh=True) if procs is None else procs
+    have = {p['pid'] for p in procs}
+    procs = procs + list({r['pid']: r for rows in snaps.values() for r in rows if r['pid'] not in have}.values())
     hits = started_by([b[0] for b in big], procs) if hits is None else hits
     by_id, board, of = {p['pid']: p for p in procs}, _json_files(paths.kit_path('board')), {}
     one = sum(util.holder_alive(r) is not False for r in _json_files(paths.kit_path('live-sessions'))) < 2   # two windows: whose it is is not known
     work = re.compile(re.escape(_norm_dir(paths.kit_path('agents'))) + r'/([\w.-]+)')
+    scripts, again = dict(was.get('scripts') or {}), []
     for pid, name, size, _ in big:
         chain, below = _chain(pid, by_id)
         if not chain:
             continue
-        hit, folder = hits.get(pid), work.search(_norm_dir(' '.join([*(p['cmd'] for p in chain), _cwd(pid)])))
+        hit, folder = hits.get(pid), work.search(_norm_dir(' '.join([*(p['cmd'] for p in chain), chain[0].get('cwd') or _cwd(pid)])))
         own = [] if below else _shells_of(chain[-1], procs)
         ran = _ran(hit, own[0] if len(own) == 1 else chain[-1], below or len(own) == 1)
         if ran and not hit.get('shared'):
@@ -573,21 +630,33 @@ def name_big(big, limit_gb, procs=None, hits=None, send=None):
             who, sure = o['name'], below and bool(one if o['coordinator'] else o.get('live'))   # one that left ends nothing
         elif folder:   # its shell ended: the work folder it runs from
             who, sure = folder[1], False
+        elif not ran and _outside(chain, own, by_id.get(chain[-1]['ppid']) if below else None):   # another session's or the owner's own
+            continue
         elif ran or own or (below and SHELL.match(chain[-1]['name'])) or (not below and _marked(pid)):   # a path in a variable, a loop, code from stdin: no text to search for
             who, sure = '', False
         else:
             continue
         by_prog = sorted(reversed(chain), key=lambda p: bool(SHELL.match(p['name'])))   # the top program first, its shells last
         what = next(filter(None, map(own_script, by_prog)), 'arguments not shown')   # they, and the call, may hold a secret
-        of.setdefault((who, bool(who and sure)), []).append((pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({what})"))
+        row = (pid, f"{name} pid {pid} holds {size / 2 ** 30:.1f} GB ({what})")
+        if not who and what != 'arguments not shown':
+            at, n = scripts.get(what) or (0, 0)
+            if time.time() - at < AGAIN_SEC:
+                scripts[what] = (at, n + 1)
+                again.append(f"MEMORY again, owner not proven: {row[1]}, {n + 1} times since {time.strftime('%H:%M', time.localtime(at))}; nobody ends it")
+                continue
+            scripts[what] = (time.time(), 1)
+        of.setdefault((who, bool(who and sure)), []).append(row)
     from bossy.lib import supervise_report
     send, lines = send or supervise_report.send_board_msg, []
+    for line in again:   # a report rings nobody
+        send('supervise', 'coordinator', line, 'report', 'supervise.procMaxGB')
     for (who, sure), rows in of.items():
         more = f"; also over it: pid {', '.join(str(r[0]) for r in rows[1:])}" if rows[1:] else ''
         lines.append(f"MEMORY of {who or 'an agent not known'}: {rows[0][1]}, limit {limit_gb:g} GB (supervise.procMaxGB){more}. "
                      + ('Its agent ends it now: TaskStop its shell, or kill the pid it started ($!); refused: board msg -To coordinator -Kind blocked' if sure else 'Owner not proven or gone: the coordinator checks whose it is, nobody ends it before'))
         for to in dict.fromkeys([who or 'coordinator', 'coordinator']):
             send('supervise', to, lines[-1], 'rule', 'supervise.procMaxGB')
-    keep = {k: v for k, v in was.items() if int(k.split('@')[0]) in by_id}
-    jsonio.write_atomic(f, json.dumps({**keep, **{f'{b[0]}@{b[3]}': 1 for b in big}}))
-    return lines
+    keep = {k: v for k, v in was.items() if k != 'scripts' and int(k.split('@')[0]) in by_id}
+    jsonio.write_atomic(f, json.dumps({**keep, **{f'{b[0]}@{b[3]}': 1 for b in big}, 'scripts': scripts}))
+    return lines + again

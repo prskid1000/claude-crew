@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-269 helpers · L272-319 evidence · L322-513 guards · L516-741 check · L744-865 entry · L868-877 moved"""
+Sections: L21-269 helpers · L272-319 evidence · L322-518 guards · L521-746 check · L749-870 entry · L873-882 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -401,12 +401,17 @@ def _prose_run(run_dir):
 
 
 def prose_now(run_dir, code, results='results.json'):
-    """results patch: prose_findings on the file as -Check -FixNames judges it, early -> (findings, FIT lines); no run.json or item: ([], [])."""
+    """results patch: prose_findings on the file as -Check -FixNames judges it, early -> (findings, FIT lines); no run.json or item: ([], []);
+    one of the two files there and not read: Unfinished, never a pass."""
     run, d = read_json(f'{run_dir}/run.json'), osp.join(run_dir, code)
+    if run is None and osp.exists(f'{run_dir}/run.json'):
+        raise Unfinished('run.json is there but was not read')
     item = next((i for i in L((run or {}).get('items') if isinstance(run, dict) else None) if isinstance(i, dict) and s(i.get('code')) == code), None)
-    res = read_json(osp.join(d, results))
-    if not item or not isinstance(res, dict):
+    if not item:
         return [], []
+    res = read_json(osp.join(d, results))
+    if not isinstance(res, dict):
+        raise Unfinished(f'{results} was not read')
     ev = osp.join(d, 'evidence')
     files = [{'name': n} for n in sorted(os.listdir(ev))] if osp.isdir(ev) else []
     x = {'d': d, 'code': code, 'item': item, 'res': res, 'run': run, 'results': results, 'date': dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d'),

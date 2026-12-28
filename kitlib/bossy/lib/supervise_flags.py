@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-833 supervise"""
+Sections: L22-838 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -149,6 +149,9 @@ def still_in_test(tid, now, every_h, room, views=None):
     return False
 
 
+LEFT_CALLS = 12   # adapter verbs one beat spends on the left-out and in-test looks; a skipped one keeps its flag
+
+
 def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
     """Flag LEFT-OUT tasks with a fix route until covered by a newer run or cleared on the live tracker (rate-limited by
     room() / supervise.apiCallsPerBeat), and flag IN TEST UNTESTED past qa.untestedHours (not: an item of a live run, or one the
@@ -159,7 +162,9 @@ def qa_left_out_flags(now=None, cleared=None, room=None, link=None, held=None):
     memo = (jsonio.read_json(memo_f) if memo_f else None) or {}
     cleared = cleared or prepare.left_out_cleared
     from crafty.lib import process_gates
-    room = room or process_gates.api_room
+    ask = room or process_gates.api_room
+    start = ask()
+    room = lambda: ask() if start - ask() < LEFT_CALLS else 0   # their hour ends together: the rest wait for the next beats (12-28: 35 of 78 in one)
     last = {}
     runs, run_ids, live_seen = [], [], {}
     held = held or qa_run_held

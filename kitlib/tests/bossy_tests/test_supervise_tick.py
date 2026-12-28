@@ -496,6 +496,24 @@ def _family():
             row(23, 999, 'python.exe', f"python {sr.paths.kit_path('agents')}/revy-9/loop.py"), row(24, 11, 'java.exe', 'java -jar build.jar'), row(25, 11, 'qemu-system-x86_64.exe', 'qemu-system-x86_64.exe -port 5554'), row(40, 998, 'python.exe', 'python D:/owner/model.py')]
 
 
+SNAP = shells._snap   # the real look: the fixture below turns it off
+
+
+def test_a_process_is_read_while_it_lives():
+    me, up = SNAP(os.getpid())[:2]
+    assert (me['pid'], me['cwd'], up['pid']) == (os.getpid(), os.getcwd(), me['ppid']) and me['cmd'] and me['created']
+    assert SNAP(2 ** 31 - 2) == []
+    assert [shells._script_path({'name': 'python.exe', 'cmd': c}) for c in ('python D:/w/a.py -x', 'python a.py', 'python -c 1')] == ['D:/w/a.py', '', '']
+
+
+@pytest.fixture(autouse=True)
+def made_up_workspace(monkeypatch):
+    """The memory lines' made-up processes: D:/w is their workspace, and no real process is looked up for them."""
+    real = shells._roots
+    monkeypatch.setattr(shells, '_roots', lambda: real() | {'d:/w/'})
+    monkeypatch.setattr(shells, '_snap', lambda pid: [])
+
+
 def test_a_big_process_is_named_once_to_its_agent(kit_env, monkeypatch):
     monkeypatch.setattr(shells, 'shell_owner', lambda tx, board: {'name': tx, 'coordinator': False, 'live': True})
     monkeypatch.setattr(shells, '_cwd', lambda pid: '')
@@ -613,6 +631,48 @@ def test_a_line_shows_no_arguments(kit_env, monkeypatch, known):
     hits = {21: {'file': 'a1', 'cmd': call, 'at': base[0]['created'].isoformat()}} if known else {}
     line, = shells.name_big([(21, 'tool.exe', 5 * 2 ** 30, 's')], 4, procs=procs, hits=hits, send=lambda *a: None)
     assert 'expanded' not in line and 'typed' not in line and '(arguments not shown)' in line and ('Its agent ends it' in line) == known
+
+
+FILM = 'python D:/Media/.claude/kitlib/film.py'
+PLACES = [   # the process's command line, its cwd, its shell's CLI cwd ('' = no CLI above: an orphan), placed outside
+    ('script path', FILM, '', '', True), ('working folder', 'python film.py', 'D:/Media', '', True), ('parent chain', 'python -', '', 'D:/Media', True),
+    ('our CLI above', FILM, 'D:/Media', 'D:/w', False), ('our folder', FILM, 'D:/w/a', '', False), ('nothing known', 'python film.py', '', '', False)]
+
+
+@pytest.mark.parametrize('cmd, cwd, cli, outside', [c[1:] for c in PLACES], ids=[c[0] for c in PLACES])
+def test_a_process_proven_outside_the_workspace_wakes_nobody(kit_env, monkeypatch, cmd, cwd, cli, outside):
+    monkeypatch.setattr(shells, '_cwd', lambda pid: {1: cli, 500: cwd}.get(pid, ''))
+    monkeypatch.setattr(shells, '_marked', lambda pid: True)
+    base = _family()[0]
+    under = [base, dict(base, pid=12, ppid=1, name='bash.exe', cmd="bash -c eval 'x'")] if cli else []
+    procs = [*under, dict(base, pid=500, ppid=12 if cli else 900, name='python.exe', cmd=cmd)]
+    sent = []
+    lines = shells.name_big([(500, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=procs, hits={}, send=lambda *a: sent.append(a))
+    assert (lines, sent) == ([], []) if outside else lines[0].startswith('MEMORY of an agent not known')
+
+
+def test_an_unplaced_script_wakes_once_then_counts_and_an_ended_one_is_recorded(kit_env, monkeypatch):
+    monkeypatch.setattr(shells, '_cwd', lambda pid: '')
+    monkeypatch.setattr(shells, '_marked', lambda pid: True)
+    row = lambda pid: {'pid': pid, 'ppid': 900, 'name': 'python.exe', 'cmd': 'python words.py', 'created': _family()[0]['created'], 'cwd': ''}
+    monkeypatch.setattr(shells, '_snap', lambda pid: [row(pid), dict(row(900), ppid=0, name='bash.exe', cmd='bash -c words')])
+    kinds = []
+    go = lambda pid: shells.name_big([(pid, 'python.exe', 5 * 2 ** 30, 's')], 4, procs=[], hits={}, send=lambda *a: kinds.append(a[3]))   # it ended before the full look
+    assert '(words.py)' in go(500)[0] and '2 times since' in go(501)[0] and '3 times since' in go(502)[0]
+    assert kinds == ['rule', 'report', 'report']   # a report rings nobody
+    from _kit import jsonio, log
+    seen = next(o for o in jsonio.read_jsonl(log.log_file('calls')) if o.get('event') == 'mem-big')
+    assert (seen['cmd'], seen['ppid'], seen['parent'], seen['parentCmd']) == ('python words.py', 900, 'bash.exe', 'bash -c words')
+
+
+@pytest.mark.parametrize('pct, wakes', [(95, True), (50, False)])
+def test_low_free_memory_of_the_machine_still_wakes(kit_env, monkeypatch, pct, wakes):
+    import types
+    from bossy.lib import hooks, supervise
+    monkeypatch.setattr(hooks, 'run', lambda *a, **k: [])
+    flags = []
+    supervise.sec_guards(types.SimpleNamespace(pct=pct, auto_fix=False, phase=lambda t: None, add=lambda x: None, flag=lambda *a: flags.append(a[0])))
+    assert flags == (['ACT'] if wakes else [])
 
 
 def test_the_agent_mark_is_read_from_the_process(monkeypatch):
