@@ -116,8 +116,9 @@ class World:
         f = osp.join(d, f'review-{sha}.json')
         with open(f, 'w', encoding='utf-8') as fh:
             json.dump({'role': 'revy', 'agent': agent, 'run': 'r1', 'kind': 'kit', 'sha': sha, 'verdict': 'pass', 'findings': [], 'at': paths.kit_stamp(), **k}, fh)
-        with open(osp.join(d, 'resume-r1.json'), 'w', encoding='utf-8') as fh:
-            json.dump({'agent': agent, 'run': 'r1', 'steps': [{'step': 'review', 'evidence': ck or sha}]}, fh)
+        run = k.get('run', 'r1') or f'adhoc-{agent}'   # crafty checkpoint's name when no -Run
+        with open(osp.join(d, f'resume-{run}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'agent': agent, 'run': run, 'steps': [{'step': 'review', 'evidence': ck or sha}]}, fh)
         self.board_row(agent, type='revy', status='left')
         return f
 
@@ -429,7 +430,7 @@ def test_bare_finish_prints_its_flags(capsys):
 
 
 @pytest.mark.parametrize('ok, k', [
-    (True, {}), (False, dict(verdict='fail')), (False, dict(kind='plan')), (False, dict(sha='2' * 40)), (False, dict(role='kitty')),
+    (True, {}), (True, dict(run='')), (False, dict(verdict='fail')), (False, dict(kind='plan')), (False, dict(sha='2' * 40)), (False, dict(role='kitty')),
     (False, dict(findings=[{'severity': 'blocking'}])), (True, dict(findings=[{'severity': 'nit'}])), (False, dict(agent='kitty-1')), (False, dict(ck='3' * 40))])
 def test_the_review_gate(w, ok, k):
     f = w.review(**{x: v for x, v in k.items() if x != 'sha'})
