@@ -8,6 +8,7 @@ async function ciGate(a, r, part) {
   if (ci && !Array.isArray(ci.findings)) ci = null   // refused before it ran: no CI answer
   const o = unwrap(ci && ci.output).trim(), x = pre && new RegExp(`^PART ${pre.name} exit (\\d+)`, 'm').exec(o)
   if (x && x[1] === '0') pre.ok(); else if (pre) { say(a, `CI step part ${pre.name} ${x ? `FAILED (${o})` : 'not proven (no PART line)'}: run alone`); await pre.solo() } }
+ if (ci && !ci.done && /can.t open file/.test(JSON.stringify(ci))) { say(a, 'CI step NOT RUN (kit script not found): run it again with an absolute args.kitDir'); ci = null }
  if (!ci) say(a, `WARNING CI gate: no answer; merge-when-green still waits for the pipelines`)
  return ls(ci && ci.findings)   // crafty.py pipes -Findings: failed pipelines as blocking findings
 }
