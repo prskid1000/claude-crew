@@ -2,8 +2,8 @@
 when adapters.load('transcript', 'claude') imports it. The tail reader is _kit/status.py transcript_tail.
 Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library).
 
-Sections: L15-37 _tool_what · L40-42 _root · L45-94 _last · L97-100 _text · L103-109 _first · L116-144 _feed_line ·
-  L147-171 _feed · L174-180 _thinks · L183-186 _meta"""
+Sections: L15-37 _tool_what · L40-42 _root · L45-94 _last · L97-100 _text · L103-109 _first · L117-145 _feed_line ·
+  L148-175 _feed · L178-184 _thinks · L187-190 _meta"""
 import contextlib, glob, itertools, os, re
 import os.path as osp
 
@@ -110,6 +110,7 @@ def _first(a, verb):
 
 
 FEED_FIRST = (256 * 1024, 2 * 1024 * 1024)   # bytes of the end read at the first call; more only when they hold no words
+FEED_NEXT = 16 * 1024 * 1024   # a later call reads all that is new, one big record too, up to this
 FEED_KEEP = 40
 
 
@@ -154,8 +155,11 @@ def _feed(a, verb):
         st.update(pos=0, items={}, tools={}, at='', end=None, said='')
     if size == st['pos']:
         return st
-    for back in FEED_FIRST:
+    first = not st['pos']
+    for back in FEED_FIRST if first else (FEED_NEXT,):
         pos = max(st['pos'], size - back)
+        if pos > st['pos'] and not first:   # a gap: the results of open calls may be in it
+            st['tools'].clear()
         with open(f, 'rb') as fh:
             fh.seek(pos)
             raw = fh.read(size - pos)

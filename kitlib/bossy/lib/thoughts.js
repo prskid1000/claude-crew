@@ -1,7 +1,7 @@
 // thoughts.js: the dashboard's "Running now" section: a row per agent with its latest thought, a panel per agent, the last ones ended.
 // Usage: inlined into the page by dash_page.py; it asks /api/running (kitbag_serve.py -> thoughts.py) every POLL ms while the page is
 // seen and the Now tab is open. The answers live in this page's memory only.
-// Sections: L6-113 page
+// Sections: L6-114 page
 
 // ---- page: the rows, the poll, the panel
 ;(function () {
@@ -73,7 +73,8 @@
   function ask(u) { return fetch(u, { cache: 'no-store', signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined }).then(function (r) { if (!r.ok) throw r; return r.json() }) }
   function poll() {
     clearTimeout(tm)
-    if (stop || d.hidden || window.KC_TAB && KC_TAB !== 'now') return
+    if (stop || d.hidden) return
+    if (window.KC_TAB && KC_TAB !== 'now') { tm = setTimeout(poll, POLL); return }   // a tab switch that fails comes back here
     ask('/api/running').then(function (j) { if (stop) return; X.skew = j.now - Date.now(); X.got = Date.now(); show(j) }, function () {})
       .then(function () { if (P && !stop) return more() }).then(function () { clearTimeout(tm); if (!stop) tm = setTimeout(poll, POLL) })
   }

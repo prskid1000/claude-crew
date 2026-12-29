@@ -126,20 +126,26 @@ def test_a_refresh_drops_who_left_the_board(kit_env, monkeypatch):
     assert got['boardLeft'] == ['s1']   # an old beat or no entry is no sign-off
 
 
-def test_an_acknowledged_question_still_waits_for_the_owner(kit_env):
+def test_an_acknowledged_question_still_waits_for_the_owner(kit_env, monkeypatch):
     d = Path(dl.paths.kit_path('decisions', create=True))
     d.mkdir(parents=True, exist_ok=True)
     (d / 'dec-1.json').write_text(json.dumps({'id': 'dec-1', 'kind': 'decision', 'status': 'pending', 'blocking': True, 'question': 'Deploy it?', 'at': '2026-12-06T10:00:00Z'}), encoding='utf-8')
-    seen = [{'level': 'INFO', 'what': '1 acknowledged flag(s) hidden (supervise -Ack, 24 h)'}]   # the sweep left the question out
+    (d / 'env-1.json').write_text(json.dumps({'id': 'env-1', 'kind': 'envfix', 'status': 'pending', 'question': 'Start it?', 'at': '2026-12-06T09:00:00Z'}), encoding='utf-8')
+    seen = [{'level': 'ACT', 'what': 'ENV-FIX env-1 waiting 5 min: Start it?', 'kind': 'ENV-FIX'}, {'level': 'INFO', 'what': '1 acknowledged flag(s) hidden (supervise -Ack, 24 h)'}]   # the sweep left the question out
     got = supervise.dash_flags(_j(flags=seen))['flags']
-    assert [f['what'][:14] for f in got if f['level'] == 'ACT'] == ['DECISION dec-1'] and got == supervise.dash_flags(_j(flags=seen))['flags']   # as of the sweep: the same bytes
+    later = time.time() + 600
+    monkeypatch.setattr(time, 'time', lambda: later)
+    assert [f['what'][:14] for f in got if f['level'] == 'ACT'] == ['DECISION dec-1', 'ENV-FIX env-1 '] and got == supervise.dash_flags(_j(flags=seen))['flags']   # as of the sweep: the same bytes
 
 
 ODD = 'aB3dE5fG7h' + 'J9kL1mN3pQ5r', '9f86d081884c7d65' + '9a2feaa0c55ad015', 'Zm9vYmFyMTIz' + 'NDU2Nzg5MGFi'   # made up; in two parts: the commit's secret scan
 SECRETS = ['The password is tango river, I try it.', 'The password turned out to be sunflower.', 'I set the password field to "hunter2"', 'The PIN is 4821', 'I found the password. It is sunflower7.',
+           'pw=sunflower', 'The creds: maya:sunflower', 'Logging in as maya / tango-river.', 'password sunflower works now', 'I type sunflower as the password.', 'DB_PASS is tango', 'my_password is tango', 'The access key is tangoriver',
+           'The verification code 482 193 works', 'The token tangoriver works.', 'The PIN 482 opens it', 'login maya, tango river', 'The new password:\nsunflower tango river mountain', 'The API key lives in the vault.',
            f'token: {ODD[1]} is in the header', f'The key {ODD[0]} works.', 'The login is maya.rao1', f'It sends {ODD[2]} now']
-MASKED = {'DB_HOST=10.0.0.4 is set, so I go on.': '10.0.0.4', 'I call the customer on +91 98300 12345 now.': '98300', 'The card 4111 1111 1111 1111 was declined.': '4111', 'I mail maya.rao@example.com about it.': 'maya'}
-KEPT = ['The login failed because of a redirect, so I check the login page.', 'The API key lives in the vault, I ask for access.', "I'm keeping the contract as it is, so no new parameters get added.",
+MASKED = {'DB_HOST=10.0.0.4 is set, so I go on.': '10.0.0.4', 'I call the customer on +91 98300 12345 now.': '98300', 'The card 4111 1111 1111 1111 was declined.': '4111', 'I mail maya.rao@example.com about it.': 'maya',
+          'Phone:9830012345': '98300', 'Call 98300/12345 now': '98300', 'I open account 1234567 now.': '1234567', 'It is customer C-88213 again.': '88213', 'at 2026-12-29 4111 1111 1111 1111': '4111'}
+KEPT = ['The login failed because of a redirect, so I check the login page.', 'It returns code 404 here.', 'I cut 2 of 14 tokens.', "I'm keeping the contract as it is, so no new parameters get added.",
         'Two of 14 checks fail on 2026-12-29 at 09:30.', 'The branch bugfix/T4RKFLOW-7781-exportrace is behind.']
 
 
@@ -149,6 +155,10 @@ def test_a_thought_never_shows_a_secret():
     assert [t for t, v in MASKED.items() if v in th.clean(t) or not th.clean(t)] == []
     assert [t for t in KEPT if th.clean(t) != t] == []
     assert th.clean('**Next** step:\n```\nSECRET=x1\n```\nI push `it`.') == 'Next step: I push it.'
+    assert th.result('The new password:\nsunflower tango river mountain') == ''   # the line shown alone names no secret
+    t0 = time.time()
+    th.clean('token ' * 9 + 'ab-' * 20000), th.clean('cookies ' + 'ab-' * 20000)
+    assert time.time() - t0 < 2
 
 
 def test_life_ends_with_the_transcript():
@@ -184,7 +194,7 @@ def crew(kit_env, tmp_path, monkeypatch):
     return say
 
 
-def test_running_from_the_transcripts(crew):
+def test_running_from_the_transcripts(crew, monkeypatch):
     think, step = lambda t: {'type': 'thinking', 'thinking': t}, {'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': 'cat secret.txt', 'description': 'Run the tests'}}
     f = crew('a', think('I read the card first.'), ago=30)
     crew('a', think(''), {'type': 'text', 'text': 'I start.'}, step, ago=20)
@@ -198,7 +208,7 @@ def test_running_from_the_transcripts(crew):
     assert [(d['id'], d['state'], d['result']) for d in r['done']] == [('agent-c', 'done', 'Passed · The card opens.')]
     pos = th._A[os.path.normpath(f)]['st']['pos']
     crew('a', think('Now I change the button.'))
-    crew('a', {'type': 'tool_result', 'tool_use_id': 't1', 'content': 'out'}, role='user')
+    crew('a', {'type': 'tool_result', 'tool_use_id': 't1', 'content': 'x' * 300000}, role='user')   # one record bigger than the first read
     crew('a', think('The password is tango river.'))
     a = next(x for x in th.running(crew.now + 3)['agents'] if x['id'] == 'agent-a')
     assert [w['text'] for w in a['words']] == ['Now I change the button.', 'I read the card first.'] and 'busy' not in a and th._A[os.path.normpath(f)]['st']['pos'] > pos   # only the new lines were read
@@ -206,6 +216,8 @@ def test_running_from_the_transcripts(crew):
     r = th.running(crew.now + 6)
     assert [x['id'] for x in r['agents']] == ['agent-b'] and {x['id'] for x in r['done']} == {'agent-a', 'agent-c'}
     p = th.panel('agent-a', crew.now + 6)
+    monkeypatch.setattr('_kit.host.mr_link', lambda r: {'text': r, 'url': r})
+    assert [x['url'] for x in th._links('see https://maya:tango-river@git.example.com/g/r/-/merge_requests/12')] == ['https://git.example.com/g/r/-/merge_requests/12']
     assert p['result'] == 'The card works again.' and len(p['words']) == 2 and th.panel('agent-x', crew.now + 6) is None
 
 

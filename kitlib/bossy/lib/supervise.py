@@ -10,7 +10,7 @@ beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Co
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-410 board · L413-524 status · L527-697 tracker ·
   L700-844 QA · L847-885 decisions · L888-941 retro · L944-985 anomalies · L988-1160 sweep · L1163-1200 server ·
-  L1203-1427 heartbeat
+  L1203-1428 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
@@ -1214,7 +1214,7 @@ def last_report():
     return dash_live.read_dash_json(pj) or {}
 
 
-def owner_flags_now(j):
+def owner_flags_now(j, now=None):
     """The last sweep with flags settled since dropped: DECISION / ENV-FIX lines rebuilt from the pending records, a SETTINGS line the
     settings check no longer gives, a STUCK board row left or step of a run launch -Done closed since (all land between sweeps, up to 15 min apart)."""
     fl = j.get('flags') or []
@@ -1222,7 +1222,7 @@ def owner_flags_now(j):
     st = [f for f in fl if str(f.get('what') or '').startswith('SETTINGS ')]
     drop, fresh = [], None
     if dec:   # rebuilt, not filtered: a line naming answered ids next to open ones ('4 more next') stayed whole
-        fresh = Sweep(time.time(), {})
+        fresh = Sweep(now or time.time(), {})
         sec_decisions(fresh)
         from bossy.lib import supervise_report as srep
         acks = (jsonio.read_json(state_file(), {}) or {}).get('acks') or {}   # the sweep's ack filter: an acked line stays hidden
@@ -1250,9 +1250,10 @@ def owner_flags_now(j):
 def dash_flags(j):
     """owner_flags_now for the owner's page: the open questions first, an acknowledged one too (the coordinator's -Ack says it was put to
     the owner; it waits all the same)."""
-    asks = Sweep(max([epoch(j.get('at')) or time.time()] + [epoch(d.get('at')) for d in pending_decisions()]), {})   # ages as of the sweep: the same bytes until a question changes
+    now = max([epoch(j.get('at')) or time.time()] + [epoch(d.get('at')) for d in pending_decisions()])   # ages as of the sweep: the same bytes until a question changes
+    asks = Sweep(now, {})
     sec_decisions(asks)
-    return dict(j, flags=[f for f in asks.flags if f.get('kind') != 'ENV-FIX'] + [f for f in owner_flags_now(j).get('flags') or [] if not str(f.get('what') or '').startswith('DECISION ')])
+    return dict(j, flags=[f for f in asks.flags if f.get('kind') != 'ENV-FIX'] + [f for f in owner_flags_now(j, now).get('flags') or [] if not str(f.get('what') or '').startswith('DECISION ')])
 
 
 def saved_rows(j):

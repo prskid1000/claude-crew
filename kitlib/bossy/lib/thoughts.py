@@ -7,7 +7,7 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
   new line for QUIET_MIN: "quiet"; for GONE_MIN, or its process gone: ended.
 - Words: its thoughts; an agent without any: its written texts, else its steps' descriptions. Never a command or a tool's output.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L26-73 words · L76-143 agents · L146-262 answers
+Sections: L26-78 words · L81-148 agents · L151-270 answers
 """
 import datetime, os, re, threading, time
 import os.path as osp
@@ -24,12 +24,18 @@ _AT = {'look': 0.0, 'last': 0.0, 'said': None, 'saidAt': 0.0}
 
 
 # ---- words: what may be shown of a thought
-_PASS = re.compile(r'\b(?:pass(?:word|code|wd|phrase)s?|pwd|secrets?|api[ _-]?keys?|private key|otp|pin|credentials?)\b', re.I)
-_SAYS = re.compile(r'\b(?:is|are|was|were|be|as|to|with)\s+\S|[=:]\s*\S', re.I)   # a plain word can be a password too
-_SECRET = re.compile(r'\b(?:token|log-?ins?|bearer|cookie)\b', re.I)
+# a word of these alone drops the thought: its value can stand anywhere, and look like any word
+_PASS = re.compile(r'(?<![A-Za-z])(?:\w*_)?(?:pass(?:word|wort|code|wd|phrase|key)s?|pwd?|secrets?|(?:api|access|private|client|signing)[ _-]?(?:keys?|secret)|otp|cred(?:s|entials?)|token|'
+                   r'(?:auth|verification|one[ -]time|login|security|access|sms)[ -]codes?)(?![A-Za-z])|_(?:pass|token)\b|(?<=[a-z])(?:Password|Token)|\bpin\W{0,3}(?:(?:is|was|code)\W+)?\d|\bcode\s*(?:is|was|=|:)?\s*\d{3}[ -]?\d|'
+                   r'\bkey\s*(?:is|was|=|:)\s*\S|\blog-?in\s+(?!(?:page|screen|form|flow|step|test|check|button|error|url|route|endpoint|redirect|call|request|fail|work|and|or|for|in|on|at|as|by|to|from|with|because|so|first|again|is|was)(?:s|ed)?\b)\w', re.I)
+# these drop it with something like a value in their sentence
+_SECRET = re.compile(r'\b(?:tokens|log(?:ged|ging)?[ -]?ins?|sign(?:ed|ing)?[ -]?in|user ?names?|bearer|cookies?|jwt|session id|authorization)\b', re.I)
+_SAYS = re.compile(r'\b(?:is|are|was|were|be|as|to|with)\s+\S|[=:/]\s*\S', re.I)
 _VALUE = re.compile(r'\[redacted\]|["\'`“][^"\'`”\n]+["\'`”]|\d{4,}|\b(?=\w*[A-Za-z])(?=\w*\d)[\w-]{5,}|\b[a-z]+(?:-[a-z]+)*-\d+\b|(?:\bis|\bare|\bbe|\bwas|[=:])\s+\S*[\d_$#@!]\S*', re.I)
 _ENV = re.compile(r'\b([A-Z][A-Z0-9]*_[A-Z0-9_]+|[A-Z]{3,})\s*=\s*(?!=)\S+')
-_LONG_NO = re.compile(r'(?<![\w.:/!-])\+?\d(?:[ ().-]{0,2}\d){8,18}(?![\w:])')
+_LONG_NO = re.compile(r'(?<![\w.])\+?\(?\d(?:[\s().\-/]{0,2}\d){7,18}(?!\w)')
+_ACCOUNT = re.compile(r'\b(account|customer)\s+(?:(?:no|number|id)\W{0,3})?[A-Z]{0,3}-?\d{4,}', re.I)
+_DATE = re.compile(r'((?<!\d)\d{4}-\d\d-\d\d(?!\d))')
 
 
 def _odd(w):
@@ -43,18 +49,17 @@ def _odd(w):
 
 def clean(text):
     """text as the page may show it, one paragraph; '' when a secret may be in it (nothing is guessed: the whole thought goes)."""
-    s = re.sub(r'```.*?(?:```|\Z)', ' ', str(text or ''), flags=re.S)
-    s = log.mask(s)
-    m = _PASS.search(s)
-    if m and (_SAYS.search(s, m.end()) or _VALUE.search(_PASS.sub('', s))):   # the value may stand a sentence later
+    s = re.sub(r'```.*?(?:```|\Z)', ' ', str(text or ''), flags=re.S)[:4000]
+    if _PASS.search(s):
         return ''
+    s = log.mask(s)
     for part in re.split(r'(?<=[.!?])\s+|\n+', s):
-        if _SECRET.search(part) and _VALUE.search(_SECRET.sub('', part)):
+        if _SECRET.search(part) and (_SAYS.search(part) or _VALUE.search(_SECRET.sub('', part))):
             return ''
     if any(_odd(w) for w in re.findall(r'[A-Za-z0-9+/_=-]{16,}', s)):
         return ''
-    s = _ENV.sub(r'\1=[hidden]', s)
-    s = _LONG_NO.sub(lambda m: m.group(0) if re.match(r'\d{4}-\d\d-\d\d', m.group(0)) else '[hidden]', s)
+    s = _ACCOUNT.sub(r'\1 [hidden]', _ENV.sub(r'\1=[hidden]', s))
+    s = ''.join(x if _DATE.fullmatch(x) else _LONG_NO.sub('[hidden]', x) for x in _DATE.split(s))
     s = re.sub(r'\*\*|__|`|^\s*#+\s*|^\s*[-*]\s+', '', s, flags=re.M)
     s = ' '.join(s.split())
     return s if len(s) <= CUT else s[:CUT].rsplit(' ', 1)[0] + ' …'
@@ -165,7 +170,7 @@ def result(text):
         body = next((say(j[k]) for k in ('summary', 'answer', 'done', 'note', 'notes') if say(j.get(k))), '')
         s = ' · '.join(x for x in (head, body, ', '.join(re.sub(r'^.*/([\w.-]+)/-/merge_requests/(\d+).*$', r'\1!\2', m) for m in mrs[:3]), n('findings', 'finding'), n('commits', 'commit'),
                                    f"{j['fixed']} fixed" if j.get('fixed') and isinstance(j['fixed'], int) else '') if x)
-    elif s.startswith('{'):
+    elif s.startswith('{') or not clean(s):   # a value may stand on another line than its name
         s = ''
     else:
         s = next((x for x in s.splitlines() if len(x.strip()) > 20 and not x.lstrip().startswith(('#', '|', '---')) and not x.rstrip(' *').endswith(':')), '')
@@ -189,7 +194,8 @@ def _item(f, a, now):
         d['since'] = int(min(d['since'], d['at']))
         d['result'] = result((st.get('end') or {}).get('text'))
     elif state == 'wait':
-        d['waits'] = clean(re.sub(r'^\W*WAITING:\s*', '', st['end']['text']).split('\n')[0])
+        w = re.sub(r'^\W*WAITING:\s*', '', st['end']['text'])
+        d['waits'] = clean(w.split('\n')[0]) if clean(w) else ''
     elif st['tools']:   # a long step runs: the row says how long
         d['busy'] = int(min(_epoch(x) or now for x in st['tools'].values()) * 1000)
     return d
@@ -230,6 +236,7 @@ def running(now=None):
 def _links(text):
     """The merge requests and tasks a text names, and those tasks' own requests, as [{text, url}]; one without an address is left out."""
     from _kit import host, tracker
+    text = re.sub(r'(https?://)[^/\s@]+@', r'\1', text)   # an address with a login in it
     refs = re.findall(r'https?://\S+?/merge_requests/\d+|https?://\S+?/pull/\d+|\b[a-z][\w.-]+![0-9]+', text)
     rx = tracker.task_tag_rx()
     ids = [m.group('id') for m in re.finditer(rx, text)] if rx else []
@@ -255,7 +262,8 @@ def panel(i, now=None):
         if 'task' not in a:
             p = str(adapters.invoke('transcript', 'claude', 'first', {'file': f}) or '')
             ask = re.sub(r'^\s*(?:kind: \w+ · (?:kit \S+ · )?|(?:You are|STEP:)[^\n]*?(?:[.\n]|$)\s*)', '', p).strip()
-            line = next((x for x in re.split(r'(?<=[.!?])\s+|\n+', ask) if len(x) > 20 and clean(x)), '')
+            xs = re.split(r'(?<=[.!?])\s+|\n+', ask)
+            line = next((x for b, x in zip([''] + xs, xs) if len(x) > 20 and clean(f'{b}\n{x}')), '')
             a['task'], a['links'] = clean(line)[:300], _links(f"{a['meta'].get('description')} {a['row'].get('subject')} {line}")   # not the whole prompt: it names others' requests too
         d = _item(f, a, now)
         d['src'], d['words'] = words(a['st'], 40)
