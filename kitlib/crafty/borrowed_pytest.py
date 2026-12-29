@@ -8,7 +8,7 @@ kit = sys.argv[1]
 sys.path[0] = os.getcwd()   # not this script's folder
 os.environ['PYTEST_DISABLE_PLUGIN_AUTOLOAD'] = '1'
 sys.path.append(kit)
-import pytest  # noqa: E402
+import pytest, packaging.version, packaging.requirements  # noqa: E402
 sys.path.remove(kit)   # a package the venv lacks stays missing
 
 sys.exit(pytest.main(['-q', '-p', 'no:cacheprovider', *sys.argv[2:]]))

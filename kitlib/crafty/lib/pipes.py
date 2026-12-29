@@ -49,8 +49,8 @@ RUNNER_RX = (r'(?i)^\s*(?:"[^"]*[\\/]|[^\s"]*[\\/])?(?:'
              r'|(?:yarn|pnpm|npm)(?:\.cmd)?"?\s+(?:(?:run|exec)\s+(?:--\s+)?)?(?:jest|vitest|mocha|test[\w:.-]*)(?=\s|$)'
              r'|(?:py|python[\d.]*)(?:\.exe)?"?\s+(?:-X\s+\S+\s+|-[23][\d.]*\s+|-[BEsu]\s+)*-m\s+(?:pytest|unittest)(?=\s|$)'
              r'|node(?:\.exe)?"?\s+(?:--(?!eval|print|test\b)[\w-]+(?:=\S+)?\s+)*(?:--test(?=\s|$)|"?[^\s"]*(?:node_modules[\\/](?:jest|vitest|mocha)[\\/][^\s"]*|run-specs[^\s"\\/]*|spec\.mjs)"?(?=\s|$))'   # ref-ok: runner script names
-             r'|(?:mvnw?|mvnd)(?:\.cmd|\.bat)?"?\s(?=.*(?:\s|:)(?:test|verify)(?:\s|$)|.*\s-Dtest=)'
-             r')(?!.*(?:[;&|<>`\r\n]|\$\(|\s(?:-f|--file|--root[dD]ir|--root|--prefix|--cwd|-C)[\s=]+"?(?:[A-Za-z]:|[\\/]|\.\.)))')   # ref-ok: command-line flags
+             r'|(?:mvnw?|mvnd)(?:\.cmd|\.bat)?"?(?=\s)(?=.*(?:\s|:)(?:test|verify)(?:\s|$)|.*\s-Dtest=)'
+             r')(?!.*(?:[;&|<>`\r\n]|\$\(|\s(?:-f|--file|--root[dD]ir|--root|--prefix|--cwd|(?-i:-C))[\s=]*"?(?:[A-Za-z]:|[\\/]|\.\.)))')   # ref-ok: command-line flags
 COUNT_RX = (r'^\s*Tests:?\s+(?=.*\b(?:total|passed|failed|skipped|todo)\b)(?:.*?\b(\d+) passed)?',   # jest, vitest
             r'\b(\d+) passed, \d+ failed, \d+ skipped',   # node-spec
             r'^(?:=+ )?(?:(\d+) passed\b)?[^\n]*\bin [\d.]+s\b',   # pytest

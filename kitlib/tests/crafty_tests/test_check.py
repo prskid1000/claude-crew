@@ -134,6 +134,8 @@ def test_angular_with_jest_runs_jest_and_a_path_is_no_jest(tmp_path):
     assert find_stack(str(tmp_path))[0]['commands']['test'].startswith('npx jest ')
     from crafty.lib.stack_presets import jest_cmd
     assert jest_cmd({'jest_cfg': 'j.js'}).startswith('npx jest --config j.js {tests}')
+    (tmp_path / 'angular.json').write_text('{"projects": {"a": {"architect": {"test": {"builder": "x:karma"}}}}}')
+    assert find_stack(str(tmp_path))[0]['commands']['test'].startswith('npx ng test ')
     assert 'maxWorkers' not in rewrite_cmd('python D:/wt/kitty-jest-proof/x.py test_a.py')
 
 
@@ -167,11 +169,14 @@ def test_cmd_run_is_the_proof_only_with_a_test_count(kit_env, tmp_path, monkeypa
     assert run('npx jest a.spec.ts') == 0 and 'targeted tests' not in lacks()
     rec = json.loads(open(pipes._proof_file(git('rev-parse', 'HEAD^{tree}'))).read())['test']
     assert (rec['cmd'], rec['exit'], rec['tests']) == ('npx jest a.spec.ts', 0, 13)
-    (repo / 'dirty.py').write_text('x')
-    for bad in ('npx jest a.spec.ts', 'echo 13 passed', 'python -c "print(1)" pytest', 'npx jest a && echo 1 passed', 'python D:/x/fake.py pytest', 'node D:/x/fake.js --test', 'npx cowsay "13 passing" jest',
+    assert run('mvn test') == 0 and run('npx jest -c D:/w/jest.config.js a') == 0
+    for bad in ('echo 13 passed', 'python -c "print(1)" pytest', 'npx jest a && echo 1 passed', 'python D:/x/fake.py pytest', 'node D:/x/fake.js --test', 'npx cowsay "13 passing" jest',
                 'node -pe "1" jest', 'npx jest $(x)', 'mvn -f D:/other/pom.xml test'):
         with pytest.raises(cli.Stop):
             run(bad)
+    (repo / 'dirty.py').write_text('x')
+    with pytest.raises(cli.Stop):
+        run('npx jest a.spec.ts')
 
 
 @pytest.mark.real
@@ -190,6 +195,9 @@ def test_jest_and_pytest_runs_the_step_repairs(tmp_path, monkeypatch):
     kit.mkdir(), venv.mkdir()
     (kit / 'onlykit.py').write_text('')
     (kit / 'pytest.py').write_text('def main(a):\n    import importlib.util as u\n    return 1 if u.find_spec("onlykit") else 0\n')
+    (kit / 'packaging').mkdir()
+    for n in ('__init__', 'version', 'requirements'):
+        (kit / 'packaging' / f'{n}.py').write_text('')
     run = osp.join(osp.dirname(C.__file__), osp.pardir, 'borrowed_pytest.py')
     assert subprocess.run([sys.executable, '-S', run, str(kit)], cwd=venv).returncode == 0   # a package the venv lacks stays missing
     monkeypatch.setenv('NODE_OPTIONS', '')
