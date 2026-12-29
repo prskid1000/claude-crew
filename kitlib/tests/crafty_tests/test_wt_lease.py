@@ -186,6 +186,14 @@ def test_a_task_the_tracker_lacks_gets_the_command_without_it(monkeypatch):
     assert P.branch_of_task(o, 'lease', '') == 'fix/SEC-7'
 
 
+def test_a_prior_work_refusal_offers_the_found_branches_of_this_repo(monkeypatch):
+    found = [{'kind': 'branch', 'repo': 'D:/r/api', 'ref': 'origin/fix/a'}, {'kind': 'commit', 'repo': 'api', 'ref': 'abc', 'branches': ['fix/b', 'fix/a']},
+             {'kind': 'branch', 'repo': 'web', 'ref': 'fix/c'}]
+    monkeypatch.setattr(L, 'read_state', lambda f: {'prior': {'found': found}})
+    monkeypatch.setattr(L.paths, 'task_file', lambda t: t)
+    assert L.prior_reuse('T1', 'D:\\w\\api') == ['fix/a', 'fix/b']
+
+
 def test_lease_refuses_a_passed_empty_branch():
     from _kit import cli
     from crafty.lib.wt import wt

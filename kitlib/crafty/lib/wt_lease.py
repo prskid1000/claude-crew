@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-410 lease · L413-552 release"""
+Sections: L19-424 lease · L427-566 release"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -100,6 +100,15 @@ def _prior_gate(o, repo, what, claim_it=True):
     return tk
 
 
+def prior_reuse(task, repo):
+    """The task's found prior branches in this repo (branch hits, and those holding its commits): what a refusal offers to resume."""
+    leaf, out = lambda p: re.split(r'[\\/]', str(p or ''))[-1], []
+    for f in ((read_state(paths.task_file(task)) or {}).get('prior') or {}).get('found') or []:
+        if leaf(f.get('repo')) == leaf(repo):
+            out += [f.get('ref')] if f.get('kind') == 'branch' else (f.get('branches') or []) if f.get('kind') == 'commit' else []
+    return list(dict.fromkeys(re.sub(r'^origin/', '', str(b)) for b in out if b))[:3]
+
+
 def wt_lease(o):
     """Lease a pooled worktree slot for o.branch (queuing fairly when busy) and return summary lines."""
     import uuid
@@ -194,7 +203,12 @@ def wt_lease(o):
             if not full:
                 _prior_gate(o, repo, 'wt lease', claim_it=not o.dry_run)
         except RuntimeError as e:
-            raise WtError(str(e)) from None
+            from _kit.tracker import task_tag_rx
+            why, tx = str(e), task_tag_rx()
+            m = re.search(tx, o.branch) if tx else None
+            tk = o.task or (m.group('id') if m and 'id' in m.groupdict() else '')
+            reuse = prior_reuse(tk, repo) if 'already exists' in why and tk else []
+            raise WtError('\n'.join([why] + [f'  reuse: crafty.py wt lease -Repo {o.repo} -Branch {b}' for b in reuse])) from None
     if o.dry_run:   # a preview: no wait file, slot lease, switch or branch (kitty 2026-12-10: -DryRun took a real slot)
         ss = slots(repo)
         held = [s for s in ss if (sl := read_slot_lease(s['file'])) and leases.live(sl)]

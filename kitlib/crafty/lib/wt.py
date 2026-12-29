@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-128 deps · L131-639 verb · L642-773 remove
+Sections: L25-82 helpers · L85-128 deps · L131-634 verb · L637-768 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -181,13 +181,8 @@ def _new(o):
         m = re.search(tx, o.branch) if tx else None
         tk = o.task or (m.group('id') if m and 'id' in m.groupdict() else '')
         cmd = f"crafty.py wt new -Repo '{o.repo}' -Target {o.target} -Name {o.name}" + (f' -Task {o.task}' if o.task else '')
-        reuse = []
-        if 'already exists' in why and tk:
-            from _kit.jsonio import read_state
-            for f in ((read_state(paths.task_file(tk)) or {}).get('prior') or {}).get('found') or []:
-                if f.get('kind') == 'branch' and re.split(r'[\\/]', str(f.get('repo') or ''))[-1] == re.split(r'[\\/]', o.repo)[-1]:
-                    reuse.append(re.sub(r'^origin/', '', str(f.get('ref') or '')))
-        raise WtError('\n'.join([why] + [f'  reuse: {cmd} -Branch {b}' for b in dict.fromkeys(reuse)]
+        reuse = P.prior_reuse(tk, o.repo) if 'already exists' in why and tk else []
+        raise WtError('\n'.join([why] + [f'  reuse: {cmd} -Branch {b}' for b in reuse]
                                 + ([f"  new work on purpose: {cmd} -Branch {o.branch} -Override '<why>'"] if 'already exists' in why else []))) from None
     dep_from = [x for x in [o.link_from] if x]   # before the checkout: a missing source fails first
     if not dep_from:
