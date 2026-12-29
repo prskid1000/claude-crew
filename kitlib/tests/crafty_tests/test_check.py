@@ -124,3 +124,71 @@ def test_check_records_merge_proof(kit_env, tmp_path, monkeypatch):
     monkeypatch.setattr(importlib.import_module('crafty.lib.check'), 'gate', writes, raising=False)
     run()   # the run changed the files: no proof
     assert proof_missing(str(repo), head()) == ['build', 'targeted tests']
+
+
+def test_angular_with_jest_runs_jest_and_a_path_is_no_jest(tmp_path):
+    from crafty.lib.gate import rewrite_cmd
+    from crafty.lib.stack import find_stack
+    (tmp_path / 'angular.json').write_text('{}')
+    (tmp_path / 'package.json').write_text('{"devDependencies": {"jest": "29"}}')
+    assert find_stack(str(tmp_path))[0]['commands']['test'].startswith('npx jest ')
+    assert 'maxWorkers' not in rewrite_cmd('python D:/wt/kitty-jest-proof/x.py test_a.py')
+
+
+@pytest.mark.real
+def test_cmd_run_is_the_proof_only_with_a_test_count(kit_env, tmp_path, monkeypatch, capsys):
+    '''-Cmd: the kit runs one runner command on a clean head; no count or 0 tests leaves no record.'''
+    import importlib, json, os, subprocess
+    gate = importlib.import_module('crafty.lib.gate')
+    from crafty.lib.check import check
+    from _kit import cli
+    from crafty.lib import pipes
+    repo = tmp_path / 'repo'
+    repo.mkdir()
+    git = lambda *a: subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True, text=True).stdout.strip()
+    said = ['']
+
+    def fake(cmd='', dir='', log='', **k):
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, 'w') as f:
+            f.write(said[0])
+        return 0
+    monkeypatch.setattr(gate, 'gate', fake)
+    git('init', '-q', '-b', 'main')
+    (repo / 'requirements.txt').write_text('x')
+    git('add', '-A'), git('commit', '-qm', 'base')
+    lacks = lambda: pipes.proof_missing(str(repo), git('rev-parse', 'HEAD'))
+    run = lambda c: check(dir=str(repo), step='test', cmd=c)
+    for said[0] in ('done', 'Tests:       2 skipped, 2 total', 'Ran 0 tests in 0.1s'):
+        assert run('npx jest a.spec.ts') == 5 and 'targeted tests' in lacks()
+    said[0] = 'Tests:       13 passed, 13 total'
+    assert run('npx jest a.spec.ts') == 0 and 'targeted tests' not in lacks()
+    rec = json.loads(open(pipes._proof_file(git('rev-parse', 'HEAD^{tree}'))).read())['test']
+    assert (rec['cmd'], rec['exit'], rec['tests']) == ('npx jest a.spec.ts', 0, 13)
+    (repo / 'dirty.py').write_text('x')
+    for bad in ('npx jest a.spec.ts', 'echo 13 passed', 'python -c "print(1)" pytest', 'npx jest a && echo 1 passed'):
+        with pytest.raises(cli.Stop):
+            run(bad)
+
+
+def test_jest_and_pytest_runs_the_step_repairs(tmp_path, monkeypatch):
+    import os
+    from crafty.lib import check as C
+    slot = tmp_path / '.worktrees' / 'web'
+    (slot / 'node_modules' / 'canvas').mkdir(parents=True)
+    (slot / 'jest.config.js').write_text("module.exports = { testMatch: ['<rootDir>/src/**/*.spec.ts'] }")
+    want = ' --testMatch "**/src/**/*.spec.ts"' if os.name == 'nt' else ''
+    assert C.dot_folder_match(str(slot), 'npx jest --config jest.config.js a') == want
+    assert C.dot_folder_match(str(tmp_path), 'npx jest a') == ''
+    monkeypatch.setenv('NODE_OPTIONS', '')
+    C.hide_unbuilt_canvas(str(slot))
+    assert 'no-canvas.js' in os.environ['NODE_OPTIONS']
+    monkeypatch.setenv('NODE_OPTIONS', '')
+    (slot / 'node_modules' / 'canvas' / 'build' / 'Release').mkdir(parents=True)
+    (slot / 'node_modules' / 'canvas' / 'build' / 'Release' / 'canvas.node').write_text('')
+    C.hide_unbuilt_canvas(str(slot))
+    assert os.environ['NODE_OPTIONS'] == ''
+    (tmp_path / 'test_fn.py').write_text('def test_a():\n    pass\n')
+    (tmp_path / 'test_cls.py').write_text('class A(TestCase):\n    def test_a(self):\n        pass\n')
+    assert 'borrowed_pytest.py' in C.borrowed_pytest(str(tmp_path), ['test_fn.py'])
+    assert C.borrowed_pytest(str(tmp_path), ['test_cls.py']) == ''

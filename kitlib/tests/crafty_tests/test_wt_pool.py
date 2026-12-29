@@ -176,6 +176,7 @@ def test_build_owner_skips_a_list_file_in_wt_slots(monkeypatch, tmp_path):
     monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path))
     assert P.build_owner('falcon-app', 'app', 'D:\\wt\\falcon-app\\') == 'devy-3'
     assert P.build_owner('kitty-lint-2-app', 'app', 'D:/wt/other') == 'kitty-lint-2'
+    assert P.build_owner('falcon-web', 'web', 'D:/wt/falcon-web') == 'devy-3'   # the slot's other repo
 
 
 def test_dep_store_matches_the_lockfile(tmp_path):

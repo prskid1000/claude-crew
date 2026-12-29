@@ -257,7 +257,7 @@ def local_gap(H, m, proj, iid, worktree):
     check = f'python -X utf8 "{KIT_DIR}/kitlib/crafty/crafty.py" check -Dir'.replace('\\', '/')
     cmds = [f'{check} "{d}" -Step {s}' for d in list(dict.fromkeys(mods or [worktree]))[:3] for s in ('quick', 'test -Touched')]
     return (f'!{iid}: no local {" or ".join(miss)} recorded for head {sha[:12]} (repos[].ci.mrPipelines false: no pipeline judges it). '
-            f'With that head checked out run, then merge again:\n' + '\n'.join(cmds) + '\nNo test named after a changed file (-Touched exits 1): -Step test -Tests "<the test that covers the change>" instead.\nNOT_MERGED')
+            f'With that head checked out run, then merge again:\n' + '\n'.join(cmds) + '\nNo test named after a changed file (-Touched exits 1): -Step test -Tests "<the test that covers the change>" instead; a test the step cannot start: -Step test -Cmd "<runner command>".\nNOT_MERGED')
 
 
 def held(proj):

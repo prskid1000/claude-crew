@@ -194,7 +194,7 @@ def rewrite_cmd(cmd):
 
     def wk(rx):
         return re.sub(rx, lambda m: m.group(0) + ' --maxWorkers=2', cmd, count=1) if re.search(rx, cmd) else f'{cmd} --maxWorkers=2'
-    if re.search(r'\bjest\b', cmd) and not re.search(r'maxWorkers|runInBand|\s-i(\s|$)', cmd):
+    if re.search(r'(?<![\w.-])jest(?=["\s]|$)', cmd) and not re.search(r'maxWorkers|runInBand|\s-i(\s|$)', cmd):
         cmd = wk(r'(?<![\w./-])jest(?=\s|$)')
     if re.search(r'\bvitest\b', cmd) and not re.search(r'maxWorkers|maxThreads', cmd):
         cmd = wk(r'(?<![\w./-])vitest(\s+(run|watch))?(?=\s|$)')

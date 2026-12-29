@@ -2,7 +2,7 @@
 presets (Android Gradle, .NET SDK / legacy MSBuild, Go, Rust, CMake, Make; stack.presets names which run). detect(a): a = {dir, commands
 (filled in place), deps} -> the stack name or None. A local module registers more with adapters.register('stack', <name>, {'detect': fn}).
 Usage: import from crafty.lib.stack (no CLI). Exit codes: none (library).
-Sections: L18-130 helpers · L133-256 core · L259-335 presets"""
+Sections: L18-134 helpers · L137-262 core · L265-341 presets"""
 import fnmatch, json, os, re, shutil, subprocess, sys
 import os.path as osp
 
@@ -126,6 +126,10 @@ def node_tools(d):
             'vitest': 'vitest' in deps, 'eslint': 'eslint' in deps or has(d, 'eslint.config.*', '.eslintrc*'), 'e2e': e2e}
 
 
+def jest_cmd(n):
+    return 'npx jest ' + (f"--config {n['jest_cfg']} " if n['jest_cfg'] else '') + '{tests} --no-watchman --forceExit'
+
+
 def _android(d):
     return bool(find_below(d, 3, names={'androidmanifest.xml'}, limit=1))
 
@@ -181,6 +185,8 @@ def detect_core(a, _verb='detect'):
             c['test'] = 'npx ng test --watch=false --include {tests}'
         else:
             c['test'] = node_spec_cmd()
+        if n['jest'] and not re.search('jest', ng_test or '', re.I):   # its specs import jest: ng / node-spec cannot run them
+            c['test'] = jest_cmd(n)
         if n['eslint']:
             c['lint'] = 'npx eslint {files}'
         c['e2e'] = n['e2e']
@@ -197,7 +203,7 @@ def detect_core(a, _verb='detect'):
         if n['vitest']:
             c['test'] = 'npx vitest run {tests}'
         elif n['jest']:
-            c['test'] = 'npx jest ' + (f"--config {n['jest_cfg']} " if n['jest_cfg'] else '') + '{tests} --no-watchman --forceExit'
+            c['test'] = jest_cmd(n)
         elif 'test' in n['scripts']:
             c['test'] = node_run(pm, 'test', '{tests}')
         elif n['ts'] and s != 'react-native':

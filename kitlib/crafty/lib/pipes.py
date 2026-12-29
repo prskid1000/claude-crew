@@ -4,7 +4,7 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-62 local proof · L65-171 state · L174-256 pipes
+Sections: L18-82 local proof · L85-191 state · L194-276 pipes
 """
 import contextlib, json, os, os.path as osp, re, shutil, sys, time
 
@@ -41,10 +41,30 @@ def _proof_file(tree):
     return osp.join(paths.kit_path('check-stamps', create=True), f'tree-{tree}.json')
 
 
-def record_proof(d, tree, step, needs_build):
-    """A passed check step (compile / typecheck / build, or test) of module dir d on this tree."""
+# a test command check -Cmd may run: one runner, no shell chaining, no inline code
+RUNNER_RX = (r'(?i)^\s*("[^"]*[\\/]|[^\s"]*[\\/])?(npx|yarn|pnpm|npm|node|py|python[\d.]*|mvnw?|mvnd|gradlew?|jest|vitest|pytest|ng)(\.exe|\.cmd|\.bat)?"?\s'
+             r'(?=.*(\bjest\b|\bvitest\b|\bmocha\b|\bpytest\b|\bunittest\b|--test\b|spec\.mjs|run-specs|\btest\b|\btest:))(?!.*(\s-[cep]\s|--eval\b|--print\b|[;&|<>\r\n]))')   # ref-ok: command-line flags, no removed name
+COUNT_RX = (r'^\s*Tests:?\s+(?=.*\b(?:total|passed|failed|skipped|todo)\b)(?:.*?\b(\d+) passed)?',   # jest, vitest
+            r'\b(\d+) passed, \d+ failed, \d+ skipped',   # node-spec
+            r'^(?:=+ )?(?:(\d+) passed\b)?[^\n]*\bin [\d.]+s\b',   # pytest
+            r'^Ran (\d+) tests? in ', r'Tests run: (\d+), Failures', r'Executed (\d+) of \d+', r'^# pass (\d+)', r'^\s*(\d+) passing\b')
+
+
+def test_count(text):
+    """The tests the runner's summary says passed (the largest summary); None: no summary this reads."""
+    text = re.sub(r'\x1b\[[0-9;]*m', '', text or '')
+    found = [int(m.group(1) or 0) for rx in COUNT_RX for m in re.finditer(rx, text, re.M)
+             if not (rx.startswith(r'^(?:=+') and not re.search(r'passed|skipped|deselected|no tests ran', m.group(0)))]
+    if not found:
+        return None
+    skipped = max([int(x) for x in re.findall(r'^OK \(skipped=(\d+)\)', text, re.M)] or [0])   # unittest counts them as run
+    return max(found) - skipped
+
+
+def record_proof(d, tree, step, needs_build, **run):
+    """A passed check step (compile / typecheck / build, or test) of module dir d on this tree; run: what -Cmd ran."""
     h = jsonio.read_json(_proof_file(tree), None) or {}
-    h.update({'test' if step == 'test' else 'build': {'dir': d, 'step': step, 'at': paths.kit_stamp()}, 'needs_build': needs_build or bool(h.get('needs_build'))})
+    h.update({'test' if step == 'test' else 'build': {'dir': d, 'step': step, 'at': paths.kit_stamp(), **run}, 'needs_build': needs_build or bool(h.get('needs_build'))})
     jsonio.write_atomic(_proof_file(tree), json.dumps(h, indent=2))
 
 

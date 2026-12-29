@@ -3,9 +3,9 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L23-71 lock · L74-165 repo · L168-225 python env · L228-326 e2e lanes · L329-518 e2e · L521-549 migrations ·
-  L552-850 steps
+  L552-917 steps
 """
-import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
+import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
 
 from _kit import cli, paths
@@ -14,7 +14,7 @@ from _kit.config import setting, value
 from _kit.jsonio import read_json, read_text, write_atomic
 from _kit.proc import python_exe
 from crafty.lib import check_stamps as cs, container_tests as ct
-from crafty.lib.pipes import record_proof, work_tree
+from crafty.lib.pipes import record_proof, test_count, work_tree
 from _kit import clock
 
 IS_WIN = os.name == 'nt'
@@ -589,6 +589,47 @@ def script_test(path, unittest_runner):
     return unittest_runner and '__main__' in text and not re.search(rf'^\s*(class \w+\(|def load_tests\b)|(?<!xit\()(?<![\w.])(?:{"|".join(mains)})\(', text, re.M)
 
 
+def hide_unbuilt_canvas(d):
+    """jsdom dies on an installed canvas whose native part was never built: hide it from node, so only a spec that draws fails."""
+    x = osp.abspath(d)
+    while not osp.isdir(osp.join(x, 'node_modules', 'canvas')):
+        if osp.dirname(x) == x:
+            return
+        x = osp.dirname(x)
+    if glob.glob(osp.join(x, 'node_modules', 'canvas', 'build', '*', '*.node')):
+        return
+    hook = osp.join(paths.KIT_DIR, 'kitlib', 'crafty', 'no-canvas.js').replace('\\', '/')
+    if hook not in os.environ.get('NODE_OPTIONS', ''):
+        os.environ['NODE_OPTIONS'] = f'{os.environ.get("NODE_OPTIONS", "")} --require "{hook}"'.strip()
+    print('[check] canvas has no native build: hidden from this test run')
+
+
+def borrowed_pytest(d, files):
+    """The `-m unittest` replacement when a file holds module-level test functions (unittest runs none of them) and the kit python
+    has pytest; '' otherwise."""
+    if not any(re.search(r'^(async )?def test_', read_text(osp.join(d, t.split('::')[0])) or '', re.M) for t in files if t.split('::')[0].endswith('.py')):
+        return ''
+    spec = importlib.util.find_spec('pytest')
+    if not spec or not spec.origin:
+        return ''
+    run = osp.join(paths.KIT_DIR, 'kitlib', 'crafty', 'borrowed_pytest.py')
+    return f' "{run}" "{osp.dirname(osp.dirname(spec.origin))}"'
+
+
+def dot_folder_match(d, cmd):
+    """jest on Windows matches no spec under a dot folder (a .worktrees slot) when testMatch starts with <rootDir>: the same globs
+    from anywhere, as a last flag; '' where not needed."""
+    if os.name != 'nt' or not re.search(r'[\\/]\.[^\\/.]', osp.abspath(d)) or '--testMatch' in cmd:
+        return ''
+    named = re.search(r'(?:--config|-c)[ =]"?([^\s"]+)', cmd)
+    for n in [named.group(1)] if named else ['jest.config.js', 'jest.config.ts', 'jest.config.cjs', 'jest.config.mjs', 'jest.config.json', 'package.json']:   # ref-ok: a product repo's jest config names
+        m = re.search(r'testMatch["\']?\s*:\s*\[([^\]]*)\]', read_text(osp.join(d, n)) or '')
+        if m:
+            globs = re.findall(r'["\']<rootDir>/([^"\']+)["\']', m.group(1))
+            return ' --testMatch ' + ' '.join(f'"**/{g}"' for g in globs) if globs else ''
+    return ''
+
+
 def kit_stack(d):
     """A kit checkout (kitlib/tests/pytest.ini up from d) has no .claude-stack.json: -Step test runs its pytest files through the gate."""
     x = osp.abspath(d)
@@ -602,10 +643,12 @@ def kit_stack(d):
 
 def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'test', 'e2e', 'build', 'format', 'migrations'] = 'quick', tests='',
           files='', all_tests: bool = False, since='', show: bool = False, touched: bool = False, real_angular: bool = False, force: bool = False,
-          lane='', agent=''):
-    """Run the `crafty check` verb across detected project stack steps. -Agent: accepted, unused (10x refused as unknown, tidy-23;
-    the gate's holder is the calling session)."""
-    del agent
+          lane='', agent='', cmd=''):
+    """Run the `crafty check` verb across detected project stack steps. -Agent: names the build's owner when the session has none.
+    -Cmd (test step): a targeted test run the step cannot start itself, run by the kit on a clean head and recorded with its test count."""
+    if agent:
+        os.environ.setdefault('KIT_AGENT', agent)
+    given = cmd
     from crafty.lib.gate import gate
     from crafty.lib.stack import find_stack
     from crafty.lib.ts_typecheck import typecheck
@@ -644,6 +687,15 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
     ck = {'dir': d, 'tests': tests, 'named': tests, 'all_tests': all_tests, 'show': show, 'force': force, 'state': {}, 'stack': st['stack'],
           'repo': lambda: check_repo(d), 'changed': lambda: changed_files(d)}
     cs.exit_ci_runs(ck, step, touched)   # tests.ciRuns
+    if given:
+        from crafty.lib.pipes import RUNNER_RX
+        if step != 'test':
+            cli.fail('Check', '-Cmd goes with -Step test only')
+        if not re.search(RUNNER_RX, given):
+            cli.fail('Check', f'-Cmd takes one test runner command (jest, vitest, pytest, unittest, node --test, mvn / gradle test, <pm> test), no chaining or inline code: {given}')
+        if not show and work_tree(d) != _git(d, 'rev-parse', 'HEAD^{tree}')[1].strip():
+            cli.fail('Check', '-Cmd records the head: commit, ignore or remove what git status lists first')
+        force = ck['force'] = True   # it runs now: a stamp has no test count
     any_unrun, ran, py_run, tl = False, 0, None, []
     for s in (['compile', 'typecheck', 'lint'] if step == 'quick' else [step]):
         cmd, fill = (st['commands'] or {}).get(s), None
@@ -659,7 +711,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             print(f"[check] {s}: + {', '.join(more)} (repos[].builds)")
         if s == 'test' and 'spec.py' in cmd and not show and real_angular:
             cmd += ' --real-angular'
-        if touched and s == 'test':   # CI may skip tests
+        if given:
+            cmd, more, tests = given, [], ''
+        if touched and s == 'test' and not given:   # CI may skip tests
             chg = changed_files(d)
             lay = setting(f"tests.{st['stack']}", None)
             pat = (lay or {}).get('testFor') if isinstance(lay, dict) else None
@@ -694,7 +748,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             elif not tests:
                 print('[check] -Touched: no test file matches the changes: add tests (skills/crafty/references/testing.md) or pass -Tests')
                 return 1
-        if '{tests}' in cmd:
+        if '{tests}' in cmd and not given:
             if not tests and not all_tests:
                 cli.fail('Check', "-Step test needs -Tests '<names or paths>' (or -AllTests)")
             tl = [x for x in re.split(r'[,\s]+', tests) if x]   # commas reached runners as one name, spaces broke -Dtest
@@ -718,6 +772,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                         out.append(t)
                 tl = [test_file(d, t) for t in out]
             scripts = [t for t in tl if script_test(osp.join(d, t), ' -m unittest' in cmd)] if py_run else []
+            if ' -m unittest' in cmd and (borrowed := borrowed_pytest(d, [t for t in tl if t not in scripts])):
+                cmd = cmd.replace(' -m unittest', borrowed, 1)
+                print('[check] pytest-style tests and the module venv has no pytest: run with the kit python\'s pytest, the venv\'s packages first')
             if scripts and len(scripts) == len(tl):   # unittest / pytest exit 5 on files without test cases
                 cmd, fill = '{tests}', ('{tests}', [f'{py_run} "{x}"' for x in scripts], ' && ')
                 print(f"[check] {len(scripts)} file(s) without test cases: running each with python (exit = the script's)")
@@ -735,7 +792,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             rc = ct.test_docker_for_container_tests(ck)
             if rc and not show:
                 return rc
-        if s != 'lint':
+        if s != 'lint' and not given:
             cmd = ct.add_reactor_test_flags(cmd, ck)   # compile too
         if '{files}' in cmd and not files and step == 'quick' and (s == 'lint' or (s == 'compile' and st['stack'] == 'python')):
             ext = r'(?i)\.(py|pyi)$' if st['stack'] == 'python' else r'(?i)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
@@ -759,6 +816,10 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 cmd += f' --incremental --tsBuildInfoFile "{osp.join(paths.kit_path("tsbuild", create=True), cs.hash12(d.lower()) + ".tsbuildinfo")}"'
             if 'gradlew' in cmd and 'build-cache' not in cmd:
                 cmd += ' --build-cache'
+            if s == 'test' and re.search(r'(?<![\w.-])jest(?=["\s]|$)|\b(yarn|npm|pnpm) (run )?test', cmd):
+                cmd += dot_folder_match(d, cmd)
+                if not show:
+                    hide_unbuilt_canvas(d)
             cmd = ' && '.join([cmd] + more)   # after the stack command's own flags
             if show:
                 print(f'{s} : {cmd}')
@@ -829,9 +890,14 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 if 'No test matches the given testcase filter' in log and not re.search(r'Total(?: tests)?:\s*[1-9]', log):   # a solution prints it per project: only when none ran
                     print(f'[check] exit 5: no test ran for -Tests {tests}: no such test (not a pass)')
                     return 5
+            if s == 'test' and not unrun:
+                count = test_count(read_text(run_log) or '')
+                if count == 0 or given and count is None:
+                    print(f'[check] exit 5: {"no test ran" if count == 0 else "no test count in the output"}: not a pass, no merge proof (log {run_log})')
+                    return 5
             if s == 'build' and not unrun:
                 cs.save_check_build(d, cmd, bt0, ck)
-            if slot and not unrun:
+            if slot and not unrun and not given:
                 cs.save_stamp(d, slot, ck=ck)
         if not show:
             print(f"[check] {s} {'UNRUN (not a pass: see above)' if unrun else 'ok'}")
@@ -839,7 +905,8 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             if work_tree(d) != tree:
                 print(f'[check] {s}: files changed during the run (git status): no merge proof recorded')
             else:
-                record_proof(d, tree, s, any((st['commands'] or {}).get(x) for x in PROOF_STEPS[:-1]))
+                record_proof(d, tree, s, any((st['commands'] or {}).get(x) for x in PROOF_STEPS[:-1]),
+                             **({'cmd': given, 'exit': 0, 'tests': count} if given else {}))
                 if tree != _git(d, 'rev-parse', 'HEAD^{tree}')[1].strip():
                     print('[check] merge proof is for the working tree, not HEAD: commit, ignore or remove what git status lists')
     if not show and not ran:
