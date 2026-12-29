@@ -176,6 +176,11 @@ def test_a_cut_buildy_and_testy_run_go_on_by_start_alone(cut, capsys):
     assert start.start(run='qa-1') == 0
     assert _calls(capsys.readouterr().out)[0]['runDir'] == 'D:/qa/qa-1'
     assert start.start(run='kitty-r1') == 0 and '-Agent kitty-1' in capsys.readouterr().out and not crash_gate.held('kitty-1')
+    for run, kd, want in (('l-rel', 'x/.claude', start.paths.KIT_DIR.replace(chr(92), '/')), ('l-abs', 'D:/other/.claude', 'D:/other/.claude')):   # only a relative one is replaced
+        cut[1]('learny.js', run, {'run': run, 'kitDir': kd}, crashed=None)
+        launch._ARGS.clear()
+        assert start.start_runs(run) == 0
+        assert _calls(capsys.readouterr().out)[0]['kitDir'] == want, run
 
 
 def test_a_stop_and_a_handoff_across_a_crash(cut, capsys):
