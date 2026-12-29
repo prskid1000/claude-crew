@@ -242,3 +242,43 @@ def test_work_the_crash_ask_keeps_holds_its_worktree(monkeypatch, tmp_path):
     monkeypatch.setattr(P.os_, 'sys_procs', lambda: [])
     held = P.wt_held_test()
     assert (held(str(tmp_path / 'asked')), held(str(tmp_path / 'other'))) == ('work the crash ask keeps', '')
+
+
+@pytest.mark.real
+def test_a_slot_drops_the_link_of_another_dependency_store(tmp_path):
+    """set_wt_deps: a node_modules link an earlier lease left on another _deps store, not in claude-links, is linked anew;
+    that store keeps its packages."""
+    import subprocess
+    from _kit.os_ import _link_target, dir_link
+    from crafty.lib import wt as W
+    main, other, lane = (tmp_path / n for n in ('_deps-web-main', '_deps-web-ng22', 'lane'))
+    for d, lock in ((main, 'core@21\n'), (other, 'core@22\n'), (lane, 'core@21\n')):
+        (d / 'ui').mkdir(parents=True)
+        (d / 'ui' / 'package.json').write_text('{}', encoding='utf-8')
+        (d / 'ui' / 'yarn.lock').write_text(lock, encoding='utf-8')
+    for d in (main, other):
+        (d / 'ui' / 'node_modules' / d.name).mkdir(parents=True)
+    for a in (['init', '-q'], ['add', 'ui']):
+        subprocess.run(['git', '-C', str(lane), *a], check=True, capture_output=True)
+    nm = str(lane / 'ui' / 'node_modules')
+    dir_link(nm, str(other / 'ui' / 'node_modules'))
+    out = W.set_wt_deps(str(lane), str(lane), 'main', [str(main)])
+    assert osp.samefile(_link_target(nm), main / 'ui' / 'node_modules') and any('another store' in x for x in out)
+    assert (other / 'ui' / 'node_modules' / other.name).is_dir()
+    assert not any('another store' in x for x in W.set_wt_deps(str(lane), str(lane), 'main', [str(main)]))   # its own store's link stays
+    os.remove(nm) if os.name != 'nt' else os.rmdir(nm)
+    os.makedirs(nm)   # a farm of the other store
+    set_text = lambda: open(osp.join(nm, '.kit-farm.json'), 'w', encoding='utf-8').write(f'{other / "ui" / "node_modules"}|{lane}')
+    set_text()
+    os.makedirs(osp.join(nm, '.cache'))   # a real folder: nothing deleted, a warning, the lease goes on
+    out = W.set_wt_deps(str(lane), str(lane), 'main', [str(main)])
+    assert any('still on another store' in x for x in out) and osp.isdir(osp.join(nm, '.cache'))
+    os.rmdir(osp.join(nm, '.cache'))
+    set_text()
+    W.set_wt_deps(str(lane), str(lane), 'main', [str(main)])
+    assert osp.samefile(_link_target(nm), main / 'ui' / 'node_modules')
+    W.set_wt_deps(str(lane), str(lane), 'main', [str(main), str(other)])   # both on record: the next lease changes no source
+    os.remove(nm) if os.name != 'nt' else os.rmdir(nm)
+    dir_link(nm, str(other / 'ui' / 'node_modules'))   # two named stores: the first with the package wins
+    W.set_wt_deps(str(lane), str(lane), 'main', [str(main), str(other)])
+    assert osp.samefile(_link_target(nm), main / 'ui' / 'node_modules')
