@@ -974,7 +974,7 @@ def _git_grep(text, bases, full, stores, lost=False):
                     'then git grep <pattern> <hash> <hash> -- <folder>)')
         given, at = spec, [W[i + 1] for i, x in enumerate(W[:k]) if x == '-C']
         if (lost or any(re.search(r'[$`]', c) for c in at)) and not (given and all(_PRIV_CODE_GLOB.search(x) for x in given)):
-            return 'a private file in a folder not known here (name the folder: a cd to a $variable anywhere in the call does this, even after the git; run that cd in a call of its own)'
+            return 'a private file in a folder not known here (name the folder: git -C <full path> grep ..; a cd to a $variable anywhere in the call does this, even after the git: leave it out, or send what needs it as another call)'
         for b in bases:
             for c in at:
                 b = full(c, b)
@@ -1696,9 +1696,9 @@ def _way(hit, cmd):
     if 'too many files' not in hit:
         return ''
     if re.search(r'\b(?:[ef]?grep|rg)\b', cmd):
-        return (' A grep -r (not -R) that is the command word of its own call (no timeout or other wrapper in front, no here-doc, eval or pipe into a shell in the call) '
+        return (' In the Bash tool, a grep -r (not -R) over a folder named in full (no * and no $( )), as the command word of its own call (no timeout or other wrapper in front, no here-doc, eval or pipe into a shell in the call) '
                 'runs with the private files left out.')
-    return ' A $( ) makes every word of the call count: run the ls / find in a call of its own, then name the folder it prints.' if '$(' in cmd else ''
+    return ' A $( ) makes every word of the call count: run the ls / find in a call of its own, then name the folder it prints.' if re.search(r'\$\(\s*(?:ls|find)\b', cmd) else ''
 
 
 adapters.register('guard', 'secrets', {'check': check_secrets})

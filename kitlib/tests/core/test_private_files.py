@@ -329,6 +329,9 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
     assert 'git grep <pattern> <hash> <hash>' in run('git grep zz_old $(git rev-list --all)') and not run('git grep other HEAD HEAD~1 -- sub')   # the call the hint names
     for c in ('for r in sub .; do git -C $r grep API_KEY; done', 'git -C "$r" grep API_KEY; for r in sub; do :; done'):   # a folder not read stays refused
         assert 'rule private-file' in (run(c) or ''), c
+    with monkeypatch.context() as few:   # the too-many-files hint, and the call it names
+        few.setattr(gl, '_PRIV_NODES', 1)
+        assert 'grep -r (not -R)' in run('timeout 20 grep -rn other .') and 'prefix' in gl.check_secrets({'raw': 'grep -rn other .', 'config': {}, 'hook': {'cwd': tmp_path.as_posix()}})
     top, many = tmp_path / 'far' / 'R', tmp_path / 'far' / 'many'   # the session works in another folder
     for f, t in {'conf/.env': 'API_KEY=made_up', 'sub2/.env': 'API_KEY=made_up', 'sub/b.py': 'API_KEY = 1', 'plain/a.py': 'x = 1', 'credential-check.yaml': 'steps:\n  - tap: Login', 'a.local.yml': 'db:\n  password: zz_pw'}.items():
         (top / f).parent.mkdir(parents=True, exist_ok=True)
