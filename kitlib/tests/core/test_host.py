@@ -123,6 +123,17 @@ def test_refs_links_keys(hst, monkeypatch):
     assert len(hst.merged_since('g/web', 'x', enough=lambda g: True)) == 100 and hst.merged_since('g/web', 'x', deadline=1) == {} and calls == [1, 2, 1]
     monkeypatch.setattr(hst, 'invoke', lambda v, a: calls.append(a['page']) or [{'iid': 1}])
     assert list(hst.merged_since('g/web', 'x')) == ['1'] and calls == [1, 2, 1, 1]   # a short page ends it
+    mrs = {'f': [{'iid': 2, 'state': 'opened', 'source_branch': 'f'}, {'iid': 3, 'state': 'merged', 'source_branch': 'f', 'web_url': 'u3', 'target_branch': 'main'}],
+           'g': [{'iid': 4, 'state': 'merged', 'source_branch': 'g'}, {'iid': 5, 'state': 'opened', 'source_branch': 'g'}], 'h': []}
+    monkeypatch.setattr(hst, 'merged_mrs', lambda d, b, t, s: mrs[b] if b in mrs else 1 / 0)   # merged_branch_push: the newest MR decides; a failed lookup passes
+    assert hst.merged_branch_push('d', 'f')[0].startswith("f's newest MR (u3) is merged: a push here never reaches main; branch from origin/main")
+    assert hst.merged_branch_push('d', 'g') == ('', '') == hst.merged_branch_push('d', 'h')
+    assert hst.merged_branch_push('d', 'x')[1].startswith('MR state of x not checked (host lookup failed: ZeroDivisionError')
+    monkeypatch.setattr(hst, 'main_lines', lambda r: ['f'])
+    assert hst.merged_branch_push('d', 'f') == ('', '')   # a main line gives many MRs: never refused
+    monkeypatch.setattr(hst, 'main_lines', lambda r: [])
+    monkeypatch.setattr(hst, 'merged_mrs', lambda *a: __import__('time').sleep(1))
+    assert hst.merged_branch_push('d', 'f', 0.1)[1].startswith('MR state of f not checked (host lookup over 0.1 s)')
 
 
 def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):

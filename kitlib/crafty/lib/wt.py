@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-128 deps · L131-635 verb · L638-769 remove
+Sections: L25-82 helpers · L85-128 deps · L131-640 verb · L643-774 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -311,6 +311,11 @@ def _push(o):
         raise WtError(f'wt push: cannot compare {d} with origin/{t} (git rev-list unread): check its target and git fetch, then wt push again')
     if n:
         _err(f'BEHIND {n}: origin/{t} has {n} commit(s) the branch lacks: crafty.py wt sync -Dir {d}, re-run the checks, then wt push again')
+    refused, unchecked = host.merged_branch_push(d, br)   # the guard's push rule, for the push this verb runs itself
+    if refused:
+        _err(f'wt push refused: {refused}')
+    if unchecked:
+        print(f'WARNING: {unchecked}', file=sys.stderr)
     up = _out(git(d, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/{br}')) if git(d, 'fetch', '-q', 'origin', br).code == 0 else ''   # no remote branch (new or deleted): a plain push
     lease = [f'--force-with-lease={br}', '--force-if-includes'] if up and git(d, 'merge-base', '--is-ancestor', up, 'HEAD').code else []   # rebased by wt sync; git refuses when another's push was never in this branch
     from _kit import stops

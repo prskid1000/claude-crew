@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-485 lanes · L488-696 names · L699-792 helpers ·
-  L795-1263 branches · L1266-1296 sweep · L1299-1382 pool · L1385-1438 progress · L1441-1456 moved
+  L795-1265 branches · L1268-1298 sweep · L1301-1384 pool · L1387-1440 progress · L1443-1458 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -988,12 +988,13 @@ def add_wt_root(rt):
 
 
 def resolve_wt_repo(rr):
-    """Resolve-WtRepo: a path, else repos[].checkout, else <reposRoot>/<name>."""
-    if not osp.exists(rr):
+    """Resolve-WtRepo: a path (absolute or with a separator), else repos[].checkout, else <reposRoot>/<name>."""
+    if not ((osp.isabs(rr) or rr in ('.', '..') or '/' in rr or '\\' in rr) and osp.exists(rr)):   # a bare name never resolves against the cwd (-Repo org leased the kit's org folder and queued)
         c = _conf()
-        hit = next((x for x in (host.repo_conf(rr, 'checkout', None), osp.join(c.repos_root, rr)) if x and osp.exists(x)), None)
+        hit = next((x for x in (host.repo_conf(rr, 'checkout', None), osp.join(c.repos_root or '', rr) if c.repos_root else '') if x and osp.exists(x)), None)
         if not hit:
-            raise WtError(f'no repo {rr} (not a folder, no kit.local.json repos[] checkout, not under {c.repos_root}): pass the checkout path')
+            names = ', '.join(sorted(str(x.get('name')) for x in _repos() if x.get('name'))) or 'none'
+            raise WtError(f'no repo {rr}: not a configured repo ({names}), not under reposRoot {c.repos_root}: pass one of them or a checkout path')
         rr = hit
     return _full(rr)
 
@@ -1236,8 +1237,9 @@ def add_dep_links(path, srcs, target):
         rel = osp.dirname(pj) or '.'
         src = pick(osp.join(rel, 'node_modules'))
         fr, to = osp.normpath(osp.join(src, rel, 'node_modules')), osp.normpath(osp.join(path, rel, 'node_modules'))
-        if osp.exists(fr) and not osp.exists(to):
-            set_node_modules(to, fr, src, path)
+        mf = osp.join(to, '.kit-farm.json')
+        own = osp.isfile(mf) and (read_text(mf) or '').split('|')[0].strip() == osp.abspath(fr)   # this store's farm: gets the packages installed since
+        if osp.exists(fr) and (not osp.exists(to) or own) and set_node_modules(to, fr, src, path):
             made.append(to)
             if dep_hash(osp.join(path, pj)) != dep_hash(osp.join(src, pj)):
                 _warn(f'{pj} deps differ from {src}: linked node_modules may be wrong.' + (f' Use -LinkFrom <a {target} checkout with matching installs>.' if target else ''))

@@ -336,6 +336,7 @@
   "guard.bashMaxChars": "config tier=behaviour fixed=external default=6500 unit=chars",
   "guard.fgTimeoutMaxSec": "config tier=behaviour fixed=external default=120 unit=s",
   "guard.sleepMaxSec": "config tier=behaviour fixed=safety default=30 unit=s",
+  "guard.mrStateSec": "config tier=behaviour fixed=safety default=6 unit=s",
   "guard.globMaxHits": "config tier=behaviour fixed=safety default=60 unit=files",
   "guard.grepMaxLines": "config tier=behaviour fixed=safety default=60 unit=lines",
   "guard.activeWorkHours": "config tier=behaviour fixed=safety default=3 unit=h",

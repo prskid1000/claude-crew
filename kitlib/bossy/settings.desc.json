@@ -143,6 +143,7 @@
   "guard.readMaxLines": "Most lines one Read returns; more is cut; higher = bigger reads; 0 = off",
   "guard.serverIdleMinutes": "How long warm guard server waits with no call before it exits; higher = fewer slow cold starts",
   "guard.sleepMaxSec": "Longest foreground sleep without hint (workflow step: longest allowed); higher = longer blocking sleeps",
+  "guard.mrStateSec": "Most time one guarded push waits for its branches' merged-MR lookup, then goes on unchecked; higher = slower pushes on a slow host",
   "guard.globMaxHits": "Names ls or find prints before guard cuts list; higher = longer path lists (files)",
   "guard.grepMaxLines": "Lines a content Grep without head_limit returns (0 = the tool's own 250); higher = longer match lists",
   "guard.activeWorkHours": "Age under which runtime work/ write marks a run in progress that guard keeps from deletion; higher = kept longer",

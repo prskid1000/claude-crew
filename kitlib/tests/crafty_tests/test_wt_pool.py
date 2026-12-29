@@ -87,14 +87,45 @@ def test_bird_names_follow_envy_lane_rule(monkeypatch):
 
 
 @pytest.mark.real
+def test_a_lease_refreshes_its_own_link_farm(monkeypatch, tmp_path):
+    """add_dep_links: a worktree's farm of this source gets the packages installed since; a farm of another source stays."""
+    import subprocess
+    from _kit import os_
+    src, wt = tmp_path / 'src', tmp_path / 'wt'
+    for d in (src / 'pkgs' / 'own', src / 'node_modules' / 'lib', wt / 'pkgs' / 'own'):
+        d.mkdir(parents=True)
+    os_.dir_link(str(src / 'node_modules' / 'own'), str(src / 'pkgs' / 'own'))
+    for d in (src, wt):
+        (d / 'package.json').write_text('{}', encoding='utf-8')
+    subprocess.run(['git', 'init', '-q', str(wt)], check=True, capture_output=True)
+    subprocess.run(['git', '-C', str(wt), 'add', 'package.json'], check=True, capture_output=True)
+    monkeypatch.setattr(P, 'dep_link_defaults', lambda: [{'markers': ['package.json'], 'dir': 'node_modules'}])
+    nm = wt / 'node_modules'
+    link = lambda: P.add_dep_links(str(wt), [str(src)], '')
+    assert link() == [str(nm)] and link() == []
+    (src / 'node_modules' / 'late').mkdir()
+    assert link() == [str(nm)] and (nm / 'late').is_dir() and link() == []
+    (nm / '.kit-farm.json').write_text(f"{tmp_path / 'other'}|{wt}\n", encoding='utf-8')
+    (src / 'node_modules' / 'later').mkdir()
+    assert link() == [] and not (nm / 'later').exists()
+
+
+@pytest.mark.real
 def test_wt_list_takes_a_repo_name(monkeypatch, tmp_path, capsys):
-    """wt list -Repo <name> resolves the name under reposRoot, as wt new does."""
+    """wt list -Repo <name> resolves the name under reposRoot, as wt new does; an unknown bare name (even a cwd folder) fails
+    at once naming the configured repos."""
     import subprocess
     from types import SimpleNamespace
     from crafty.lib import wt as W
     subprocess.run(['git', 'init', '-q', '-b', 'main', str(tmp_path / 'repo-a')], check=True, capture_output=True)
-    monkeypatch.setattr(P, '_conf', lambda: SimpleNamespace(repos_root=str(tmp_path)))
+    monkeypatch.setattr(P, '_conf', lambda: SimpleNamespace(repos_root=str(tmp_path / 'root')))
+    monkeypatch.setattr(P, '_repos', lambda: [{'name': 'shop-api'}, {'name': 'shop-web'}])
     monkeypatch.setattr(P.host, 'repo_conf', lambda *a, **k: None)
+    monkeypatch.chdir(tmp_path)
+    with pytest.raises(P.WtError, match=r'no repo repo-a: not a configured repo \(shop-api, shop-web\)'):
+        P.resolve_wt_repo('repo-a')
+    assert P.resolve_wt_repo('./repo-a') == str(tmp_path / 'repo-a')
+    monkeypatch.setattr(P, '_conf', lambda: SimpleNamespace(repos_root=str(tmp_path)))
     W.wt('list', repo='repo-a')
     assert 'repo-a' in capsys.readouterr().out
 

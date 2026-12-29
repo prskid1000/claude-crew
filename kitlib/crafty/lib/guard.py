@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1096 guard state · L1099-1122 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1099 guard state · L1102-1125 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -587,6 +587,7 @@ class _Guard(_FileRules, _CommandRules):
         self.second, self.judged, self.waived = False, [], set()   # judged: the texts whose decision is used; waived: the no-task reasons logged
         self.rw_cmd, self.rw_why, self.rw_set, self.rw_prefix = None, [], {}, ''
         self.layout_note, self.cues = None, ''   # cues: the command's notes, a Monitor's answer shows them
+        self.mr_seen, self.mr_end = {}, [0.0]   # check_push's MR lookups of this call, all readings: (folder, branch) -> (refusal, note); when their time is up
         self.off = []
         self.win = is_win()
         self.kc = config.effective() or {}
@@ -607,7 +608,8 @@ class _Guard(_FileRules, _CommandRules):
         self.main_roots = [_full(_s(r.get('checkout'))).rstrip('\\/') for r in (config.value('repos', []) or [])
                            if isinstance(r, dict) and r.get('checkout')]
         import tempfile
-        self.tmp_roots = _uniq([x.rstrip('\\/') for x in ('/tmp', os.environ.get('TEMP'), os.environ.get('TMP'), tempfile.gettempdir() + os.sep) if x])   # arch-ok: guard deny list
+        tmp0 = ('/tmp', os.environ.get('TEMP'), os.environ.get('TMP'), tempfile.gettempdir() + os.sep)   # arch-ok: guard deny list
+        self.tmp_roots = _uniq([y.rstrip('\\/') for x in tmp0 if x for y in (x, osp.realpath(x) if osp.isdir(x) else x)])   # real paths too (macOS /tmp = /private/tmp)
         wr = [self.ws_root, self.kit_root, rt, osp.dirname(paths.kit_path('tracking')), self.conf.repos_root] + list(self.conf.worktree_roots or []) \
             + self.main_roots + self.tmp_roots \
             + [re.sub(r'^~(?=[\\/]|$)', lambda m: self.uh, _s(x)) for x in (config.setting('guard.writeRoots', []) or [])] \
@@ -1016,7 +1018,7 @@ class _Guard(_FileRules, _CommandRules):
         self.check_hash()
         self.layout_check()
         self.cues = self.cue_notes()
-        notes = [x for x in notes + [self.layout_note, bg, self.cues] if x]
+        notes = [x for x in notes + [self.layout_note, *(v[1] for v in self.mr_seen.values()), bg, self.cues] if x]
         self.send_rewrite(notes)
         if notes:
             raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': '\n'.join(notes)}}))
@@ -1066,6 +1068,7 @@ class _Guard(_FileRules, _CommandRules):
         if text != self.cmd_in:
             x = _Guard(dict(self.in_, tool_input=dict(self.ti, command=text)), True)   # in_ says already who calls
             x.typed, x.second, x.judged, x.waived, x.rw_prefix = self.cmd_in, True, [self.cmd_in, *self.judged], self.waived, self.rw_prefix
+            x.mr_seen, x.mr_end = self.mr_seen, self.mr_end
             x.run()
 
     def judge_lines(self, flat):

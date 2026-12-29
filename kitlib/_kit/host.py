@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1125 repos
+Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1176 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -869,16 +869,25 @@ def host_cli():
 
 
 # ---- repos: merged MRs, ignores, user, protection, deploy MRs, WIP, sweep, fetch
-def merged_mrs(d, branch='', target='', state='merged', iid=''):
-    """Get-MergedMrs: from the host (a squash merge's tip is never in the target): the origin's MRs of branch [into target]
-    in state; iid: that MR in that state."""
+def origin_ha(d):
+    """Checkout d's origin -> {repo: host path, type: host type} for invoke (a GitLab sets GITLAB_HOST); None: no host origin."""
     o = origin(d)
     if not o or not o['host']:
-        return []
-    hn, path = o['host'] + o['port'], o['path']
+        return None
+    hn = o['host'] + o['port']
     type_ = host_type() if hn == git_host() else host_kind(hn)
     if type_ == 'gitlab':
         os.environ['GITLAB_HOST'] = hn
+    return {'repo': o['path'], 'type': type_}
+
+
+def merged_mrs(d, branch='', target='', state='merged', iid=''):
+    """Get-MergedMrs: from the host (a squash merge's tip is never in the target): the origin's MRs of branch [into target]
+    in state; iid: that MR in that state."""
+    ha = origin_ha(d)
+    if not ha:
+        return []
+    path, type_ = ha['repo'], ha['type']
     if iid:
         v = invoke('mr.get', {'repo': path, 'type': type_, 'n': iid})
         return [x for x in (v if isinstance(v, list) else [v]) if x and x.get('state') == state]
@@ -887,6 +896,48 @@ def merged_mrs(d, branch='', target='', state='merged', iid=''):
         q['target_branch'] = target
     v = invoke('mr.list', q)
     return [x for x in (v if isinstance(v, list) else [v]) if x and (not target or x.get('target_branch') == target)]
+
+
+def branch_mr_state(d, branch, timeout):
+    """The newest MR (highest iid) of branch on checkout d's origin -> (state, web_url, target); ('', '', '') no MR; (None, why, '')
+    a failed or slower-than-timeout lookup (callers fail open)."""
+    box = {}
+
+    def look():
+        try:
+            n = fails()   # this thread's own count: LAST_FAILED is any thread's
+            box['v'] = merged_mrs(d, branch, '', 'all')
+            box['f'] = (LAST_ERROR or 'no answer') if fails() != n else ''
+        except Exception as e:   # any host or adapter error: the caller fails open
+            box['f'] = f'{type(e).__name__}: {e}'
+    t = threading.Thread(target=look, daemon=True)
+    t.start()
+    t.join(timeout)
+    if t.is_alive() or 'f' not in box:
+        return None, f'host lookup over {timeout:g} s', ''
+    if box['f']:
+        return None, f"host lookup failed: {box['f']}", ''
+    mrs = [m for m in box.get('v') or [] if isinstance(m, dict) and _s(m.get('source_branch')) == branch
+           and _s(m.get('source_project_id') or m.get('target_project_id')) == _s(m.get('target_project_id'))]   # a fork's same-named branch is another branch
+    if not mrs:
+        return '', '', ''
+    m = max(mrs, key=lambda x: int(_s(x.get('iid'))) if _s(x.get('iid')).isdigit() else 0)
+    return _s(m.get('state')), _s(m.get('web_url')), _s(m.get('target_branch'))
+
+
+def merged_branch_push(d, branch, timeout=None):
+    """A push of branch from checkout d -> (refusal, note): a refusal when its newest MR is merged; a note when the lookup failed
+    (the push goes on unchecked). timeout: seconds, default guard.mrStateSec."""
+    from . import params
+    if branch in main_lines((origin(d) or {}).get('path')):   # a long-lived line gives many MRs
+        return '', ''
+    st, info, tg = branch_mr_state(d, branch, timeout or float(params.param('guard.mrStateSec')))
+    if st is None:
+        return '', f'MR state of {branch} not checked ({info}): pushing unchecked; a merged MR needs a new branch from its target'
+    if st == 'merged':
+        return (f"{branch}'s newest MR ({info}) is merged: a push here never reaches {tg or 'its target'}; "
+                f"branch from origin/{tg or '<target>'} with only the new change and open a new MR"), ''
+    return '', ''
 
 
 def merged_since(project, after, deadline=None, enough=None, pages=5):

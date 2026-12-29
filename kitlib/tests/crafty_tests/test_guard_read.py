@@ -537,6 +537,44 @@ def test_guard_paths_and_row_counts(tmp_path, monkeypatch):
         assert sq(c), c
 
 
+@pytest.mark.real
+def test_push_to_a_merged_mr_branch_denied(monkeypatch, tmp_path):
+    """check_push: a branch whose newest MR is merged is refused (named or the current one); a delete (--delete, :br), tags or another
+    remote never looks; a failed lookup passes with its note."""
+    import subprocess
+    from _kit import host
+    gd = importlib.import_module('crafty.lib.guard')
+    seen, repo = [], tmp_path / 'app'
+    subprocess.run(['git', 'init', '-q', '-b', 'm', str(repo)], check=True, capture_output=True)
+    monkeypatch.setattr(host, 'merged_branch_push', lambda d, br, t=6.0: seen.append(br) or {'m': ('m is merged', ''), 'u': ('', 'u not checked')}.get(br, ('', '')))
+
+    notes = lambda g: ''.join(v[1] for v in g.mr_seen.values())
+
+    def run(cmd):
+        g = gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': str(repo)})
+        g.raw, g.cmd, g.here = cmd, gd.strip_data(cmd), str(repo)
+        try:
+            g.check_push()
+        except gd._Done as e:
+            return str(e.out), notes(g)
+        return '', notes(g)
+    assert 'm is merged' in run('git push origin m')[0] and 'm is merged' in run('git push')[0]
+    seen.clear()
+    for c in ('git push origin --delete m', 'git push origin :m', 'git push upstream m', 'git push --tags'):
+        assert run(c)[0] == '', c
+    assert not seen and run('git push origin u') == ('', 'u not checked')
+
+
+def test_temp_root_counts_by_its_real_path_too(monkeypatch, tmp_path):
+    """write-place: a temp folder that is a link (macOS /tmp) passes by its real path, as tools name it."""
+    from _kit import os_
+    (tmp_path / 'real').mkdir()
+    os_.dir_link(str(tmp_path / 'link'), str(tmp_path / 'real'))
+    monkeypatch.setenv('TEMP', str(tmp_path / 'link'))
+    roots = importlib.import_module('crafty.lib.guard')._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'ls'}, 'cwd': str(tmp_path)}).tmp_roots
+    assert {str(tmp_path / 'link'), os.path.realpath(tmp_path / 'real')} <= set(roots)
+
+
 def test_raw_merge_on_a_held_repo_denied(monkeypatch):
     """holdMerge (a repo list) holds a raw glab mr merge and a REST merge of that repo, KIT_NO_TASK too; another repo passes."""
     import types

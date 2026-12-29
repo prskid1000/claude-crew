@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-589 file rules · L592-1306 command rules"""
+Sections: L16-136 helpers · L139-589 file rules · L592-1320 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -1037,8 +1037,22 @@ class _CommandRules:
                     me = who({'dir': git_dir})
                     s = stops.stop_for(branches=dst, run=me.get('run'), agent=me.get('agent'))
                     why = stops.refusal(s) if s else None
+                if not why and not wide and not main_hit and not (kit_git and _ieq(gc, kit_git)) and (not push_tk or push_tk[0] == 'origin') \
+                        and not re.search(r'\s(--delete|-d|--tags)(?=\s|$)', gv):   # the kit lands by the train, never an MR
+                    gone = {re.sub(r'^refs/heads/', '', t.lstrip('+')[1:]) for t in push_tk[1:] if t.lstrip('+').startswith(':')}   # :br deletes
+                    why = next((x for x in (self.merged_branch(git_dir, b) for b in dst if b and b.lower() != 'head' and b not in gone) if x), None)
             if why:
                 self.deny(f'kit guard: push refused: {why} (rule push).')
+
+    def merged_branch(self, d, br):
+        """The refusal of a push to a branch whose newest MR is merged, else ''. Each branch is looked up once a call and all of them
+        share guard.mrStateSec (the warm server answers every session in turn); past it or on a failed lookup the push goes on with a note."""
+        k = (_s(d).lower(), br)
+        if k not in self.mr_seen:
+            self.mr_end[0] = self.mr_end[0] or time.monotonic() + float(params.param('guard.mrStateSec'))
+            left = self.mr_end[0] - time.monotonic()
+            self.mr_seen[k] = host.merged_branch_push(d, br, left) if left > 0.5 else ('', f'MR state of {br} not checked (lookup time used up): pushing unchecked')
+        return self.mr_seen[k][0]
 
     # ---- live writes: shell writes into the live clone or off the layout
     def check_live_writes(self):
