@@ -1,7 +1,7 @@
 // thoughts.js: the dashboard's "Running now": the Runs tab's tree (session, run) with a strip of time cells per run, a row per agent and its latest thought, a panel per agent; "Finished in the last hours": a cell per ended agent, the newest as rows.
 // Usage: inlined into the page by dash_page.py; it asks /api/running (kitbag_serve.py -> thoughts.py) every POLL ms while the page is
 // seen and the Now tab is open. The answers live in this page's memory only.
-// Sections: L6-253 page
+// Sections: L6-256 page
 
 // ---- page: the rows, the poll, the panel
 ;(function () {
@@ -31,6 +31,7 @@
       g.box.dataset.g = j.id; g.name.type = 'button'; g.name.setAttribute('aria-expanded', !lv); h.style.setProperty('--lv', lv); g.run.translate = false; g.run.hidden = !j.run
       n.append(g.name); if (!lv) n.append(el('span', 'chip k-session', 'coordinator')); n.append(g.run, g.cnt, g.hit); h.append(n, g.up, g.last); g.box.append(h)
       if (window.kcFold) kcFold(g.box)
+      g.name.addEventListener('click', function () { delete g.box.dataset.fo })   // by hand: it stays
     }
     g.j = j; put(g.name, j.name)
     return g
@@ -119,9 +120,11 @@
         var g = G[i]
         if (!g.x === !!runs) return
         var fs = [].slice.call(g.box.querySelectorAll('.f')), m = fs.filter(on).length, cells = runs && g.x.heat ? strip(g, j, v && !has(g.all) ? has : null) : 0
-        if (runs) g.name.setAttribute('aria-expanded', !!v || !g.box.classList.contains('cl'))   // the filter shows a folded run's rows
         g.box.hidden = !!v && !m && !(runs ? cells : g.kids.some(on)); past += runs && v && !m && cells ? 1 : 0
         put(g.hit, !v || m === fs.length ? '' : m ? m + ' of ' + fs.length + ' match' : 'only past work matches'); g.hit.hidden = !g.hit.textContent
+        var c = g.box.classList, f = g.box.dataset, hit = runs ? m : !g.box.hidden
+        if (v && g.v !== v && hit && c.contains('cl')) { c.remove('cl'); f.fo = 1 } else if (f.fo && (!v || !hit)) { c.add('cl'); delete f.fo }   // the filter's own mark, as on a block
+        g.v = v; g.name.setAttribute('aria-expanded', !c.contains('cl'))
       })
     })
     var bs = [].map.call(tab.querySelectorAll('details.sec'), function (s) {

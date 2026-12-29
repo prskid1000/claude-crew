@@ -11,7 +11,7 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
 - Cells (heat): the feed counts each agent's steps per SLOT as it reads, no extra read; what it did not read is marked, not shown as idle. An ended agent is a
   cell by its outcome.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L32-95 words · L98-169 agents · L172-276 groups · L279-327 cells · L330-455 answers
+Sections: L32-95 words · L98-169 agents · L172-277 groups · L280-328 cells · L331-456 answers
 """
 import datetime, functools, os, re, threading, time
 import os.path as osp
@@ -272,8 +272,9 @@ def asks(groups, live):
     ds = [(str(d.get('agent') or ''), str(d.get('run') or '')) for d in cached(paths.kit_path('decisions'), status.read_json_files) or []   # an answer or a new one touches the folder
           if d.get('status') == 'pending' and not d.get('answer') and d.get('kind') != 'envfix' and d.get('blocking') is not False]
     for g in groups:
-        mine = {who[i] for i in g['agents']}
-        g['asks'] = sum(x in mine or bool(x[1]) and x[1] == g['run'] for x in ds)
+        mine = [who[i] for i in g['agents']]
+        names, runs = {a for a, _ in mine}, {r for _, r in mine} | {g['run']}   # a lone agent's group has no run of its own
+        g['asks'] = sum(r in runs if r else a in names for a, r in ds)
 
 
 # ---- cells: a run's work per time slot, how an agent ended

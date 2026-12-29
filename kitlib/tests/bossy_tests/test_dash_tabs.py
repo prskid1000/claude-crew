@@ -346,11 +346,13 @@ def test_a_run_that_asks_the_owner_says_so(crew):
     ask('2', 'devy-a', 'pair-run')
     ask('3', 'devy-one', 'one-job')   # a lone agent has no run of its own on the page
     ask('4', 'coordinator', '')
+    ask('9', 'coordinator', 'one-job')
+    ask('10', 'devy-one', '')
     ask('5', 'devy-b', 'pair-run', status='answered', answer='A')
     ask('6', 'devy-b', 'pair-run', blocking=False)
     ask('7', 'devy-b', 'pair-run', kind='envfix')
     ask('8', 'devy-one', 'old-job')
-    assert [(g['name'], g['asks']) for g in th.running(crew.now)['tree'][0]['groups']] == [('Pair run', 2), ('Build', 1)]
+    assert [(g['name'], g['asks']) for g in th.running(crew.now)['tree'][0]['groups']] == [('Pair run', 2), ('Build', 3)]
 
 
 def test_a_runs_name_in_words(crew, monkeypatch):
@@ -425,6 +427,7 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
         for wide in (1300, 900, 360):
             p.set_viewport_size({'width': wide, 'height': 800})
             assert p.evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.thl, .thl .rgh, .thl .gn')].every(x => x.scrollWidth <= x.clientWidth + 1)"), wide
+        p.evaluate("new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)))")   # the last resize event hides a popover
         assert not p.locator('.thx').first.is_visible()
         tip = lambda: p.inner_text('#tip') if p.locator('#tip').is_visible() else ''
         p.locator('.thh').focus()   # the newest cell first, then the arrows
@@ -470,6 +473,11 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
         assert folds()[1] == 'true'
         p.fill('#q', '')
         assert folds() == ['true', 'false', 'true']   # and folds again with the filter's end
+        p.fill('#q', 'driver rules')
+        p.click('text=Driver rules')   # the filter opened it: a click shuts it, for good
+        assert seen() == [] and folds()[1] == 'false'
+        p.fill('#q', '')
+        assert seen() == ['Job c'] and folds()[1] == 'false'
         know = lambda q: (p.fill('#q', q), p.evaluate("document.getElementById('sec-know').open"), p.locator('#sec-know .thq:visible').all_inner_texts())[1:]
         assert [know(q) for q in ('zulu', 'nobody', '')] == [(True, []), (False, []), (False, [])]   # a fold the filter opened shuts with its last match
         p.click('#sec-know>summary')
