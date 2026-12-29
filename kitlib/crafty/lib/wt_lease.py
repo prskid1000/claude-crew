@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-424 lease · L427-566 release"""
+Sections: L19-426 lease · L429-568 release"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -12,7 +12,7 @@ from _kit.proc import git
 from crafty.lib.wt_pool import (
     WtError, _conf, _full, _is_task_id, _lines, _mtime, _same, _st_path, add_wt_root, branch_line, branch_verdict, delete_branch,
     checkout_name, g, git_dir, lease_session, meta, pool_size, pool_waiter_gone, read_slot_lease, resolve_wt_repo,
-    eol_git, set_index_format, set_meta, slot_leaf, slot_name, slots, use_pool_total, wt_dirty,
+    eol_git, keep_branch_rx, set_index_format, set_meta, slot_leaf, slot_name, slots, use_pool_total, wt_dirty,
 )
 
 
@@ -106,7 +106,9 @@ def prior_reuse(task, repo):
     for f in ((read_state(paths.task_file(task)) or {}).get('prior') or {}).get('found') or []:
         if leaf(f.get('repo')) == leaf(repo):
             out += [f.get('ref')] if f.get('kind') == 'branch' else (f.get('branches') or []) if f.get('kind') == 'commit' else []
-    return list(dict.fromkeys(re.sub(r'^origin/', '', str(b)) for b in out if b))[:3]
+    shared = re.compile(keep_branch_rx(repo))   # a commit is also on staging / deploy branches: never a branch to lease
+    names = dict.fromkeys(re.sub(r'^origin/', '', str(b)) for b in out if b)
+    return [b for b in names if b not in ('HEAD', 'origin') and not shared.match(b)][:3]
 
 
 def wt_lease(o):

@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-474 selftest · L477-1125 selftest helpers
+# Sections: L6-474 selftest · L477-1135 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -1004,6 +1004,16 @@ def _publish_selftest(expect, refused):
         with contextlib.redirect_stderr(io.StringIO()):
             g['PROSE_OK'] = ''; (refused if os.path.exists(os.path.join(KIT_DIR, 'skills/crafty/references/templates.md')) else lambda *x: None)('mr --check: an over-limit body is refused before the push (a test kit without templates.md has no limits)', lambda: mr_create('.', 'fix(x): y', '## Summary\n' + 'word ' * 400 + '\n## Changes\n## How tested\n## Risks\n## Links\n', 'main', check=True), 'mr-body refused'); g['PROSE_OK'] = 'selftest'
         expect('mr --check: the gates only, no git host call (CHECK OK)', uc.startswith('CHECK OK') and hc == [])
+        tg0, g['title_gap'] = g.get('title_gap'), lambda w, t: 'TITLE no tag'
+        refused('mr --check: a title precheck would refuse stops before the push', lambda: mr_create('.', 'fix(x): y (T9)', '## Summary\n', 'main', check=True), 'TITLE no tag')
+        g['title_gap'] = tg0 or (lambda w, t: '')
+        rt2, g['read_tracking'] = g['read_tracking'], lambda *a: {'tasks': {'T9': {'mrs': ['web!8', 'app!9']}, 'T8': {'mrs': ['web!1', 'web!2']},
+                                                                            'T7': {'mrs': ['web!1', 'app!2'], 'mergeAfter': ['web!1>app!2']}}}
+        with contextlib.redirect_stderr(oh := io.StringIO()):
+            for t in ('T9', 'T8', 'T7'):
+                order_hint(t)
+        g['read_tracking'] = rt2
+        expect('finish hints the merge order only for MRs in several repos with none registered', oh.getvalue().count('no merge order') == 1 and 'app, web' in oh.getvalue())
         mb = {'b': '## Summary\nx\n\n' + FOOTER + '\n'}
         g['_host'] = lambda v, **a: {'title': 't', 'description': mb['b']} if v == 'mr.get' else (mb.update(b=a['body']) or {'web_url': 'https://h/g/r/5'})
         fx = lambda p, s='nit': {'mr': 'https://h/g/r/5', 'file': 'a.ts', 'line': 3, 'severity': s, 'problem': p}

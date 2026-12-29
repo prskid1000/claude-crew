@@ -1440,7 +1440,7 @@ def agent_progress_at(entry, step, now=None):
 
 # ---- moved: verbs now in wt_lease.py and wt_sync.py, loaded on first use (no import cycle)
 _MOVED = {
-    'crafty.lib.wt_lease': ('_dump', '_prior_gate', '_task_items', 'branch_of_task', 'branch_refs', 'delete_branch_if_safe', 'new_branch_clash', 'prior_reuse',
+    'crafty.lib.wt_lease': ('_dump', '_prior_gate', '_task_items', 'branch_of_task', 'branch_refs', 'delete_branch_if_safe', 'new_branch_clash',
                             'prior_named_override', 'ref_name_clash', 'ref_name_prefix', 'save_wip_patch', 'wt_lease',
                             'wt_release'),
     'crafty.lib.wt_sync': ('_capture', '_new_name', '_walk_files', 'held_by', 'kit_sweep', 'leftover_verdict', 'pool_usage',

@@ -100,6 +100,14 @@ def test_lease_off_standard_branch_hint(monkeypatch, tmp_path):
     with pytest.raises(TypeError):
         P.wt_lease(o)
 
+    def held(*a, **k):
+        raise RuntimeError('T1 already exists')
+    state['tb'], o.branch = lambda t: 'f/t1-slug', 'f/t1-slug'
+    monkeypatch.setattr(L, '_prior_gate', held)
+    monkeypatch.setattr(L, 'prior_reuse', lambda t, r: ['fix/a'])
+    with pytest.raises(P.WtError, match='reuse: crafty.py wt lease .*-Branch fix/a'):
+        P.wt_lease(o)
+
 
 def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_path):
     """wt release -Agent <id> with 2+ slots and no session refuses and asks for -Dir; nothing is freed."""
@@ -188,7 +196,8 @@ def test_a_task_the_tracker_lacks_gets_the_command_without_it(monkeypatch):
 
 def test_a_prior_work_refusal_offers_the_found_branches_of_this_repo(monkeypatch):
     found = [{'kind': 'branch', 'repo': 'D:/r/api', 'ref': 'origin/fix/a'}, {'kind': 'commit', 'repo': 'api', 'ref': 'abc', 'branches': ['fix/b', 'fix/a']},
-             {'kind': 'branch', 'repo': 'web', 'ref': 'fix/c'}]
+             {'kind': 'branch', 'repo': 'web', 'ref': 'fix/c'}, {'kind': 'commit', 'repo': 'api', 'branches': ['HEAD', 'staging']}]
+    monkeypatch.setattr(L, 'keep_branch_rx', lambda r: '^(staging)$')
     monkeypatch.setattr(L, 'read_state', lambda f: {'prior': {'found': found}})
     monkeypatch.setattr(L.paths, 'task_file', lambda t: t)
     assert L.prior_reuse('T1', 'D:\\w\\api') == ['fix/a', 'fix/b']

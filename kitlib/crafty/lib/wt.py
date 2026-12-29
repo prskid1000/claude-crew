@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-128 deps · L131-634 verb · L637-768 remove
+Sections: L25-82 helpers · L85-128 deps · L131-635 verb · L638-769 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -181,7 +181,8 @@ def _new(o):
         m = re.search(tx, o.branch) if tx else None
         tk = o.task or (m.group('id') if m and 'id' in m.groupdict() else '')
         cmd = f"crafty.py wt new -Repo '{o.repo}' -Target {o.target} -Name {o.name}" + (f' -Task {o.task}' if o.task else '')
-        reuse = P.prior_reuse(tk, o.repo) if 'already exists' in why and tk else []
+        from crafty.lib.wt_lease import prior_reuse
+        reuse = prior_reuse(tk, o.repo) if 'already exists' in why and tk else []
         raise WtError('\n'.join([why] + [f'  reuse: {cmd} -Branch {b}' for b in reuse]
                                 + ([f"  new work on purpose: {cmd} -Branch {o.branch} -Override '<why>'"] if 'already exists' in why else []))) from None
     dep_from = [x for x in [o.link_from] if x]   # before the checkout: a missing source fails first
