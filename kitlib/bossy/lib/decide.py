@@ -284,8 +284,8 @@ def _yes_gap(q, gate, item):
     from bossy.lib.deploy_supervise import asks_now, option_item
     gs = [gate] if gate else [] if re.match(r'(?i)\W*(which|how|what|why|where|when)\b', q) else \
         [(m[1] or 'rollback').lower() for m in re.finditer(r'(?i)\b(?:(deploy|merge)\b|roll(?:ing)?\b(?! out).{0,60}?\bback\b|rollback\b)', q)]
-    g = gs[0] if gs else ''   # the first action named; a yes that counts for any of them needs no note
-    if g not in WORD_GATES or not item or any(asks_now(q, x, item) for x in gs):
+    g = gs[0] if len(set(gs)) == 1 else ''   # two actions named: which one is asked is a guess, so no note
+    if g not in WORD_GATES or not item or asks_now(q, g, item):
         return ''
     return f'NOTE a bare yes to this wording is no {g} go. If one is meant, ask instead: "{_ask_form(g, item, option_item)[1]}"'
 
