@@ -153,10 +153,13 @@ def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
     for b in '\u00a0\v\f\x1c\x85\u2028\u3000':   # a letter to bash where a $(...) ends too
         for c in (f'X=$(case a{b}b in *) echo;; esac; {end})', f'X=$(echo a;{b}case x in b); {end}', f'X=$(cat <<E{b}F\n)\nE{b}F\n); {end}', f'X=$(cat <<{b}E\n)\n{b}E\n); {end}', f'X=$(echo {b}# ); {end}'):
             assert run(c), ascii(c)
+    t = time.process_time()
+    run('ls\n' * 6666)   # plain lines, as many as the longest below: what this machine needs under this load
+    plain = time.process_time() - t
     for c in ('if\n' * 6666, 'if\nthen\n' * 2000, '!\n' * 2000, 'if\n' * 6000 + 'then', '! ' * 9000 + '; do'):   # 70 s: a run of keywords was read from each of them
         t = time.process_time()
         run(c)
-        assert time.process_time() - t < 3, c[:9]
+        assert time.process_time() - t < 4 * plain, (c[:9], plain)
     for n, bad in ((20000, True), (120, True), (90, False)):   # 20,000: 360 s, each rule read the run from each of its lines
         for b in ('\r', '\n', '\r\n', '\n '):
             t = time.process_time()
