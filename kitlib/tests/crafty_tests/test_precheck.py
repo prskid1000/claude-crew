@@ -51,7 +51,7 @@ def test_a_merged_head_is_never_scanned_as_new(tmp_path):
     from crafty.adapters import precheck
     git(tmp_path, 'init', '-q', '-b', 'main')
     git(tmp_path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'i')
-    sha = git(tmp_path, 'rev-parse', 'HEAD').strip()
+    sha = git(tmp_path, 'rev-parse', 'HEAD').stdout.strip()
     row = lambda state: ('svc!1', 't', 'b', str(tmp_path), 'origin/main', sha, 'x', None, state, '')
     assert precheck.merged_base(str(tmp_path), 'HEAD', [row('merged')]) == sha
     assert precheck.merged_base(str(tmp_path), 'HEAD', [row('merged'), row('opened')]) == ''
