@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25-147 helpers · L149-303 new · L305-324 shared · L326-438 rename · L440-490 remove · L493-586 bundle · L588-777 refs ·
-  L779-909 port lint (audit S6)
+Sections: L25-147 helpers · L149-304 new · L306-325 shared · L327-439 rename · L441-491 remove · L494-587 bundle · L589-778 refs ·
+  L780-910 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -238,6 +238,7 @@ args = {{ kitDir: '<abs path of .claude>', mandate: ['<the owner words, verbatim
 Returns {{ ok, summary }}.
 */
 const A = args || {{}}
+if (A.kitDir && !/^([A-Za-z]:|[\\\\/])/.test(A.kitDir)) throw new Error(`args.kitDir is relative (${{A.kitDir}}): pass the absolute path of the .claude folder`)
 const KIT = (A.kitDir || '.claude').replace(/[\\\\/]+$/, '')
 const PATHS = '\\nKit commands run in Bash as written (python -X utf8 <script>.py <verb>).'
 const OK_SCHEMA = {{ type: 'object', properties: {{ ok: {{ type: 'boolean' }}, summary: {{ type: 'string' }} }}, required: ['ok', 'summary'] }}

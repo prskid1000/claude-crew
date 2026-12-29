@@ -15,7 +15,7 @@ const ARG_KEYS = 'maxMinutes select name label started only instance batch runti
 const badArgs = Object.keys(ARGS0).filter((k) => !ARG_KEYS.includes(k))
 if (badArgs.length) throw new Error(`testy.js args refused: unknown ${badArgs.join(', ')}; free text for testers goes in args.context`)
 if (!ARGS0.select && !ARGS0.runDir && !Array.isArray(ARGS0.items)) throw new Error('testy.js needs args.select + target, args.runDir or args.items (lead.md "testy.js args"); plain text alone is only a mandate')
-// relative kitDir / runDir: from the workspace root (PATHS; the shared STEP helpers add the Bash line)
+// no kitDir, a relative runDir: from the workspace root (PATHS; the shared STEP helpers add the Bash line)
 const { kit: K0, rel: PATHS } = kitPaths(R.kitDir, R.runtimeDir)
 if (R.runDir && !ABS.test(R.runDir) && ABS.test(K0)) R = { ...R, runDir: `${K0.replace(/[\\/][^\\/]+$/, '')}/${String(R.runDir).replace(/^\.[\\/]/, '')}` }
 // stage -> tier (TIERS, MODELS: the shared section)
@@ -69,7 +69,7 @@ if (R.select && !R.runDir && !Array.isArray(R.items)) {
  const S = typeof S0 === 'object' && !Array.isArray(S0) ? S0 : { tasks: [].concat(S0).join().split(/[\s,]+/) }
  const statuses = [].concat(S.statuses && S.statuses.length ? S.statuses : [])   // none: prepare picks inTest, else the next on-role
  const job = { ...S, runFolder: `${rp('qa-runs')}/<testy-id>`, name: String(N || `${T}-${statuses.join('-') || 'deployed'}`),
-  statuses, target: T, kitDir: K0, runSettings: rest }
+  statuses, target: T, kitDir: ABS.test(K0) ? K0 : '', runSettings: rest }
  const jobFile = `${rp('launches')}/job-testy-${RUN.replace(/[^\w.-]/g, '_')}.json`
  let run = await prepStep(`${PREP} -Job '${q0(jobFile)}' -Wait ${PREP_WAIT}`, 'prepare', `first Write the line between the markers to ${jobFile} (one line, no markers; <testy-id> stays as typed):\n<<<JOB\n${JSON.stringify(job)}\nJOB>>>\nthen `)
  if (run && run.cut) run = await prepStep(`${PREP} -RunDir '${q0(run.runDir)}'`, 'load-run')
@@ -561,7 +561,7 @@ if (PLANJ) {
  R = { ...R, items: [...R.items].sort((a, b) => at(a.code) - at(b.code)) }
 }
 const OPTS = Object.fromEntries('maxMinutes devices verify learn webParallel apiParallel skipClose context contextFiles outOfScope envFixCycles envFixWaitMinutes alsoTargets'.split(' ').filter((k) => ARGS0[k] !== undefined).map((k) => [k, ARGS0[k]]))
-const nextCall = (only, extra) => ({ scriptPath: `${KIT}/workflows/testy.js`, args: { runDir: R.runDir, kitDir: K0, ...OPTS, ...(only && { only }), ...(ARGS0.lanes && { lanes: ARGS0.lanes }), ...(ARGS0.instance && { instance: ARGS0.instance }), ...extra } })
+const nextCall = (only, extra) => ({ scriptPath: `${KIT}/workflows/testy.js`, args: { runDir: R.runDir, ...(ABS.test(K0) && { kitDir: K0 }), ...OPTS, ...(only && { only }), ...(ARGS0.lanes && { lanes: ARGS0.lanes }), ...(ARGS0.instance && { instance: ARGS0.instance }), ...extra } })
 if (BUD.cap && BUD.estimate > BUD.stopAt * BUD.cap) {
  const batch = Math.max(1, Math.floor((R.items.length - kept.length) * BUD.stopAt * BUD.cap / BUD.estimate))
  log(`REFUSED: estimate ${BUD.estimate} > ${BUD.stopAt * 100}% of the cap ${BUD.cap}: test ${batch} item(s) per run (args.batch)`)

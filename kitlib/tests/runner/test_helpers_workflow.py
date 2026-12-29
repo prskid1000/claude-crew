@@ -60,6 +60,9 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
     for wf in ('buildy.js', 'learny.js', 'tidy.js'):   # one kitPaths in every workflow (the shared prelude)
         bad = run_workflow(wf, {'kitDir': 'x/.claude'}, {})
         assert 'args.kitDir is relative (x/.claude)' in bad.get('error', '') and not bad['calls'], (wf, bad)
+    over = run_workflow('testy.js', {'runDir': RUN_DIR, 'mandate': ['m'], 'items': [ITEM]},   # no kitDir: its follow-up args name none
+                        {'saved': {'ok': True, 'output': 'SAVED {}'}, 'record-args': recorded(budget='{"cap": 100, "estimate": 500, "stopAt": 0.8}')})
+    assert over['result']['refused'] and 'kitDir' not in over['result']['next']['args'], over
     worded = {'ok': True, 'output': 'RECORDED testy-env-a'}   # no CONFIG / SUM: retried once; testy records twice, so no -Verify pass (it checks only that a record exists)
     ver = run_workflow('testy.js', ARGS, {'record-args': worded, 'record-args-retry': [worded, recorded()], 'record-args-verify': [recorded()], 'prepare': LIVE})
     assert labels_of(ver)[:2] == ['record-args', 'record-args-retry'] and 'record-args-verify' not in labels_of(ver), ver
