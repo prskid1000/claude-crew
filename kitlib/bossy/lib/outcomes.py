@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-439 outcomes · L442-746 summary · L749-784 retro due · L787-817 collisions · L820-912 decisions ·
-  L915-1087 run end · L1090-1666 decision loops · L1669-1776 params · L1779-1869 ci tasks · L1872-1936 planned · L1939-1984 qa ·
-  L1987-2100 step results · L2103-2125 moved
+  L915-1087 run end · L1090-1670 decision loops · L1673-1780 params · L1783-1873 ci tasks · L1876-1940 planned · L1943-1988 qa ·
+  L1991-2104 step results · L2107-2129 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1326,7 +1326,11 @@ def test_launch_tasks(a, file='', run_name=''):
             order = (jsonio.read_json(osp.splitext(_s(a['brief']))[0] + '.order.json') if a.get('brief') else None) or {}
             listed = any(_s(x.get('task')) == i for x in _list(order.get('tasks')) if isinstance(x, dict))
             p = task_items.feature_of(i, a.get('task'), order.get('parent') if listed else '')
-            if not p or p in par:
+            if not p:
+                if '<!-- kit:delivery -->' not in _s(t.get('description')) and not (jsonio.read_state(paths.task_file(i)) or {}).get('areaTasks'):
+                    out.append(f'NO FEATURE {i}: its parent is a category group and no kit record names its feature: delivery section not checked (fine for a feature itself)')
+                continue
+            if p in par:
                 continue
             pt = tracker.get_task(p)
         par[p] = 1

@@ -137,7 +137,7 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
         pn = len([i for i in _l(_d(pspec).get('items')) if _d(i).get('code')])
         same = _s(sp.get('kind')).lower() == 'bug' and bool(pt.get('name')) and bool(ti.bug_task(pt))
         one = bool(pspec is not None and pspec != '') and pn <= 1
-        if pt.get('name') and (same or one):
+        if pt.get('name') and not ti.group_parent(pt['name']) and (same or one):
             why = 'a bug under a bug' if same else f'the parent has {pn} item(s)'
             return {'id': par, 'url': tracker.url(par), 'name': _s(pt['name']), 'action': 'reused',
                     'why': f'no subtask: {why}: track this work (MRs, status, docs) on {par} itself'}

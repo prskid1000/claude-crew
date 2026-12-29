@@ -2,7 +2,7 @@
 Similar tasks, MRs, branches and commits tagged with the task, code hits of -Symbol, own docs and QA runs; the result is kept on the task.
 Usage: crafty.py prior [-Task] <id> [-Repo <r>] [-Query <words>] [-Symbol <s>] [-Json]
 Exit codes: 0 nothing that stops · 1 FOUND prior work · 2 usage.
-Sections: L14-123 prior
+Sections: L14-126 prior
 """
 import datetime as dt, json, os.path as osp, re, sys
 from concurrent.futures import ThreadPoolExecutor
@@ -100,9 +100,12 @@ def prior(task='', *, repo='', query='', symbol='', json_: bool = False):
             uniq.append(h)
     hits = uniq
     wave = bool(tt.get('parent')) and tt.get('parent') != '-'   # similar tasks: its wave siblings (checked at create)
+    from crafty.lib import task_items
+    grp = wave and task_items.is_group(tt['parent'])   # under a group only the same feature's tasks are the wave
+    ft = task_items.feature_of(task) if grp else ''
 
     def own(h):   # gate passed once: tagged branches are the same wave's
-        return h['kind'] in ('doc', 'qa') or bool(h.get('weak')) or (wave and h['kind'] == 'task') or (bool(claimed) and h['kind'] == 'branch' and bool(id_rx.search(str(h['ref']))))
+        return h['kind'] in ('doc', 'qa') or bool(h.get('weak')) or (wave and h['kind'] == 'task' and (not grp or bool(ft) and task_items.feature_of(h['ref']) == ft)) or (bool(claimed) and h['kind'] == 'branch' and bool(id_rx.search(str(h['ref']))))
     gate = [h for h in hits if not own(h)]
 
     def change(x):

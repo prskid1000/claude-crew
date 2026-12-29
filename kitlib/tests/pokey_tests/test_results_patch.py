@@ -376,6 +376,9 @@ def test_finalize_findings_join_the_task_items(monkeypatch):
     assert fz.bug_parent('t', 'R') == ('', '', '', '')   # another area's routed task: top-level
     tasks['R'].pop('key')
     assert fz.bug_parent('t', 'R')[0] == 'R'
+    tasks['P'] = {'name': '[Category] X', 'status': 'open', 'list': 'LP'}   # a group is no bug's parent
+    assert fz.bug_parent('t', 'R')[0] == 'R'
+    tasks['P'] = {'name': 'Epic', 'status': 'closed', 'list': 'LP'}
     fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, x)
     assert len(moved) == 1 and heads[-1] == (heads[-1][0][:1], 'L', '', '')
     monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: {'id': 'B-9', 'action': 'appended'})

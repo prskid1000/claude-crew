@@ -1,9 +1,9 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L21-61 helpers · L64-160 kinds · L163-248 the kit table (dec-60) · L251-448 naming (owner 2026-11-24) ·
-  L451-504 branches · L507-764 tags (kitbag.py naming tags) · L767-956 items · L959-1055 move · L1058-1062 scopes ·
-  L1065-1086 moved
+Sections: L21-61 helpers · L64-175 kinds · L178-264 the kit table (dec-60) · L267-464 naming (owner 2026-11-24) ·
+  L467-520 branches · L523-780 tags (kitbag.py naming tags) · L783-972 items · L975-1071 move · L1074-1078 scopes ·
+  L1081-1102 moved
 """
 import contextlib, glob, importlib, io, os, os.path as osp, re, sys
 
@@ -99,9 +99,23 @@ def group_parent(name):
     return name_kind(_s(name))['kind'].lower() == 'category'
 
 
+def is_group(task):
+    """True when the task id names a group; '', '-' or an unread task: False."""
+    try:
+        return bool(task) and task != '-' and group_parent(_d(tracker.get_task(task)).get('name'))
+    except Exception:
+        return False
+
+
+def shape_parent(t):
+    """The parent that shapes a task's kit table and tags: a group does not make a feature a subtask."""
+    up = _s(_d(t).get('parent'))
+    return '' if is_group(up) and not (_d(t).get('id') and feature_of(_s(t['id']))) else up
+
+
 def feature_of(task, *hints):
     """The feature an area task under a group serves, by the kit's records only: its spec's parent, the task whose areaTasks name it,
-    the caller's hints (args task, order.json parent), the parent stored before a move; '' = unknown."""
+    the parent a move left, the caller's hints (args task, order.json parent), the parent stored before; '' = unknown."""
     ix = _d(read_state(task_file(task)))
 
     def recorded():
@@ -110,6 +124,7 @@ def feature_of(task, *hints):
             am = _d(read_state(f)).get('areaTasks') if f'"{task}"' in (read_text(f) or '') else None
             if isinstance(am, dict) and task in am.values():
                 yield osp.splitext(osp.basename(f))[0]
+        yield from (_d(m).get('from') for m in reversed(ix.get('moves') or []))
         yield from hints
         yield ix.get('parent')
     for c in recorded():
@@ -226,8 +241,9 @@ def shape_meta(t, key):
         return sm
     t = _d(t)
     sn = len([s for s in t.get('subtasks') or [] if _d(s).get('id')])
-    if _s(t.get('parent')) and _s(t.get('parent')) != '-':
-        sm.update(product='-', parent=_s(t.get('parent')), children='-')
+    up = shape_parent(t)
+    if up and up != '-':
+        sm.update(product='-', parent=up, children='-')
     elif sn:
         sm.update(area='-', parent='-', children=str(sn))
     else:
@@ -606,7 +622,7 @@ def set_shape_tags(task):
         sn = set_task_meta(sd, shape_meta(st, sk))
         if sd != sn and task_meta(sd):
             tracker.set_description(task, sn, resolved=True)
-    level = 'sub' if st.get('parent') else 'parent' if st.get('subtasks') else 'solo'
+    level = 'sub' if shape_parent(st) else 'parent' if st.get('subtasks') else 'solo'
     return set_task_tags(task, ([f'key={sk}'] if sk else []) + [f'level={level}'], soft=True)
 
 
@@ -614,7 +630,7 @@ def new_task_tags(task, parent=''):
     """Apply initial kind + area/product tags when creating a subtask or parent task."""
     if task and _S['name_tags']:
         set_task_tags(task, _S['name_tags'] + [f"level={'sub' if parent else 'solo'}"], soft=True)
-        if parent:
+        if parent and not is_group(parent):
             set_task_tags(parent, ['level=parent'], soft=True)
 
 
@@ -1046,7 +1062,7 @@ def task_group(parent, tasks, spec, dry_run=False):
     sp['subtasks'] = [s for s in sp.get('subtasks') or [] if s and _s(s.get('id')) not in sub_ids] + [{'code': p['code'], 'desc': p['name'], 'id': p['id']} for p in subs]
     update_task_index(parent, lambda x: x.update(spec=sp, parentItemsSig=''))
     try:
-        pub = _d(publish_task_spec({}, task=parent))
+        pub = {} if group_parent(pt.get('name')) else _d(publish_task_spec({}, task=parent))
     except Exception as e:
         pub = {'parent': f'the moves stand; {parent} text not re-rendered: {e} -> tracker update {parent} -Spec <shorter items / subtasks desc>'}
     n = {h: len([p for p in plan if p['how'] == h]) for h in ('subtask', 'already', 'link')}

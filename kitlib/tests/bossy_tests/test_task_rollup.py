@@ -109,7 +109,31 @@ def test_a_category_group_parent_is_never_the_feature(kit_env, monkeypatch):
     assert task_status.status_write('G', 'closed', '', tracker.get_task('G')).startswith('SKIPPED')
     assert task_items.update_parent_items('G') is None and not task_rollup.rollup_checks('G', 's', 'a', [('K1', 't')])
     assert all('nothing written' in task_rollup.update_parent_rollup(i, force=True) for i in ('G', 'F'))
+    from crafty.lib import tracker_verb
+    jsonio.update_task_index('G', lambda x: x.update(spec={'items': [{'code': 'K1'}]}))
+    with pytest.raises(RuntimeError, match='spec refused'):   # not 'reused': no work is tracked on a group
+        tracker_verb.publish_task_spec({'parent': 'G', 'title': 'x'})
+    searched = []
+    monkeypatch.setattr(tracker, 'get_tasks', lambda lid, st: searched.append(st) or [])
+    tracker.similar_tasks('Haulage rates screen', 'L', 'G')
+    assert searched
+    table = '<!-- kit:meta -->\n| Kit | |\n|---|---|\n| Code | RM-API-001 |\n| Children | 9 |\n<!-- /kit:meta -->'
+    T['G']['description'] = table
+    monkeypatch.setattr(task_items, 'naming_on', lambda: True)
+    monkeypatch.setattr(task_items, 'set_task_tags', lambda i, *a, **k: wrote.append(i))
+    monkeypatch.setattr(tracker, 'tr_can', lambda c: False)
+    task_items.write_task_tags('G', dict(T['G'], id='G'), {'add': ['x'], 'tags': ['x']})
+    task_items.set_shape_tags('G')
+    task_items.update_parent_meta('G')
     assert wrote == []
+    assert task_items.shape_parent({'id': 'F', 'parent': 'G'}) == '' and task_items.shape_parent({'id': 'A', 'parent': 'G'}) == 'G'
+    T['C'] = {'name': 'Loose', 'parent': 'G'}
+    assert task_items.feature_of('C') == '' and task_items.feature_of('C', 'F') == 'F'
+    assert [x.split(':')[0] for x in outcomes.test_launch_tasks(args('C'))[0] if x.startswith('NO FEATURE')] == ['NO FEATURE C']
+    jsonio.update_task_index('C', lambda x: x.update(moves=[{'from': 'F', 'parent': 'G'}]))
+    assert task_items.feature_of('C') == 'F'
+    jsonio.update_task_index('C', lambda x: x.update(moves=[], spec={'parent': 'P'}))
+    assert task_items.feature_of('C') == 'P'
     # ClickUp nests one level: asked under the feature, created under the group, the feature named in the text
     views = {'F': {'id': 'F', 'name': 'Feature', 'url': 'u/F', 'parent': 'G'}, 'G': {'id': 'G', 'name': '[Category] Haulage'}}
     monkeypatch.setattr(CU, '_view_json', lambda i: dict(views[i]))

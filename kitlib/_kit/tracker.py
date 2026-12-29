@@ -51,7 +51,7 @@ HOOK_DEFAULTS: dict = {   # bare dict: each hook returns what its crafty functio
     'update_parent_meta': lambda parent: None, 'new_name': lambda kind, topic='', d='', cap=12: _new_name_default(kind, topic, d),
     'doc_label_rx': lambda: '', 'rename_name': lambda i, name: name,
     'bug_name': lambda name: name, 'bug_task': lambda t: '[bug]' in str((t or {}).get('name') or '').lower(),
-    'same_area': lambda t, ask: True,
+    'same_area': lambda t, ask: True, 'group_parent': lambda name: False,
 }
 
 
@@ -1275,7 +1275,7 @@ def similar_tasks(name, list_id='', parent='', related=(), skip=()):
     if not mine:
         return []
     c = {}
-    if not parent or parent == '-':
+    if not parent or parent == '-' or hook('group_parent')((get_task(parent) or {}).get('name')):   # a group is no wave: its list is searched
         for st in [k for k in statuses() if k != 'closed']:   # onHold too: a held task is open work a new one may duplicate
             for x in get_tasks(list_id, st):
                 c[str(x.get('id'))] = x
