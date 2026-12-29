@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-73 deployed-env · L75-149 large-writes · L151-252 secrets · L255-291 private files ·
-  L294-417 path words · L420-1855 private reads · L1858-1893 full-tests"""
+  L294-419 path words · L422-1865 private reads · L1868-1903 full-tests"""
 import functools
 import os
 import re
@@ -296,7 +296,7 @@ _BARE = re.compile(r"""(?<![^\s;&|(){}])(?:[\w.-]|"[\w.-]*"|'[\w.-]*'|\\[A-Za-z_
 _BARE_WORDS = {'cd', 'pushd', 'chdir', 'sl', 'set-location', 'push-location', 'git', 'export', 'home', 'oldpwd', 'cdpath', 'git_dir', 'git_work_tree', '--git-dir', '--work-tree', '--chdir', 'clone', 'fetch', 'pull', 'remote', 'worktree', 'submodule'}
 _CD_VARS = re.compile(r"""(?<![\w$])(HOME|OLDPWD|CDPATH)\+?=("[^"\n]*"|'[^'\n]*'|[^\s;&|()<>]*)""")   # what cd, cd - and ~ read
 _FILLS = re.compile(r'(?i)\b(?:clone|worktree|submodule|wt|mv|cp|ln|tar|unzip|move-item|copy-item)\b')   # an earlier word that may fill a folder
-_REFILL = re.compile(r'\brm[ \t]+-\w*[rR][^\n]*?\bgit\b[^;&|\n]*?\s(?:clone|worktree[ \t]+add|submodule[ \t]+add)\b')   # removed, then made again
+_GONE = re.compile(r'(?:^|(?<=[;&|(\n]))[ \t]*(?:rm|rmdir|mv)[ \t]+([^;&|\n]+)')   # what an earlier command took away
 
 
 def _bare(text):
@@ -339,7 +339,7 @@ def _given(text):
     out = {}
     for n, v in _CD_VARS.findall(text):
         out.setdefault(n, []).append(v.strip('"\''))
-    for n in re.findall(r'\b(?:read|printf[ \t]+-v|for)\b[^;&|\n]*?\b(HOME|OLDPWD|CDPATH)\b', text):
+    for n in re.findall(r'''(?:^|[;&|\n({]|\b(?:do|then|else|while|until|if)\b)[ \t]*(?:IFS=\S*[ \t]+)?(?:read|printf[ \t]+-v|for)\b(?:"[^"\n]*"|'[^'\n]*'|[^;&|\n"'])*?[ \t](HOME|OLDPWD|CDPATH)\b''', text):
         out.setdefault(n, []).append('$_x')
     return out
 
@@ -388,7 +388,7 @@ def _git_at(bases, words, full, left, text, seen=None):
     return [d for d in at if not d.startswith('git:')], unknown
 
 
-_FETCH_VALUE = {'--depth', '--deepen', '--shallow-since', '--shallow-exclude', '-j', '--jobs', '-o', '--server-option', '--upload-pack', '--refmap', '--negotiation-tip', '-s', '--strategy', '-X', '--strategy-option', '-t', '-m'}
+_FETCH_VALUE = {'--depth', '--deepen', '--shallow-since', '--shallow-exclude', '-j', '--jobs', '-o', '--server-option', '--upload-pack', '--refmap', '--negotiation-tip', '-s', '--strategy', '-X', '--strategy-option'}
 
 
 def _fetched(text, bases, full, left):
@@ -400,19 +400,21 @@ def _fetched(text, bases, full, left):
     for st in (x for s in split_shell_statements(text, 'Bash') for x in s if re.search(r'\bgit\b', x)):
         W = _words(_no_targets(st))
         k = next((i + 1 for i, x in enumerate(W) if re.search(r'(?:^|/)git(?:\.exe)?$', x)), len(W))
-        given = [m.group(1) for x in W for m in [re.match(r'remote\..+\.url=(.+)', x)] if m]
+        given = [m.group(1) for x in W for m in [re.match(r'(?i)(?:remote\..+\.url=|url\.(?=.+\.insteadof=))(.+?)(?:\.insteadof=.*)?$', x)] if m]
+        moves = []
         while k < len(W) and W[k][:1] == '-':
-            k += 2 if W[k] in ('-C', '-c', '--git-dir', '--work-tree') else 1
+            moves += W[k + 1:k + 2] if W[k] == '-C' else []
+            k += 2 if W[k] in ('-C', '-c', '--git-dir', '--work-tree', '--namespace') else 1
         verb, args = ''.join(W[k:k + 1]), W[k + 1:]
-        ops = [x for i, x in enumerate(args) if x[:1] != '-' and not (i and args[i - 1] in _FETCH_VALUE)]
+        ops = [x for i, x in enumerate(args) if x[:1] != '-' and not (i and (args[i - 1] in _FETCH_VALUE or verb == 'remote' and args[i - 1] in ('-t', '-m')))]
         if verb == 'remote':
             ops = ops[2:] if ops[:1] in (['add'], ['set-url']) else []
         elif verb == 'config':
             ops = [y for x, y in zip(ops, ops[1:]) if re.fullmatch(r'remote\..+\.url', x)]
         else:
-            ops = ops[:1] if verb in ('fetch', 'pull') else []
+            ops = ops[:None if '--multiple' in args else 1] if verb in ('fetch', 'pull') else []
         ops = [re.sub(r'^file://(?:/(?=[A-Za-z]:))?', '', x) for x in ops + given]
-        if any(os.path.exists(d) and os.path.normcase(d) != here for x in ops[:8] for b in bases[:4] for d in _places(x, b, full, left, text)[0]):
+        if any(os.path.exists(d) and os.path.normcase(d) != here for x in ops[:8] for b in (_git_at(bases[:4], moves, full, left, text)[0] if moves else bases[:4]) for d in _places(x, b, full, left, text)[0]):
             return True
     return False
 
@@ -996,8 +998,6 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
             ls = m.group(0).lower().startswith(('ls', 'g')) and not m.group(0).startswith('git')
             if hit := _tree_private(folders(re.split(r'\s-(?:exec|ok|i?name|type)', m.group(0))[0]), names, stores, left, not ls or bool(re.search(r'\s-(\w*R|r)', m.group(0))), not ls or bool(re.search(r'(?i)\s-(\w*a|force)', m.group(0))), wide=wide):
                 return hit
-    if _fetched(bare, at, full, left):
-        odd = 'a private file a fetched commit may hold (fetch in a call of its own, then search)'
     if wide and (hit := _git_names(bare, at, full, stores, left)):
         return hit
     plain = lambda s: re.sub(r'\\(["\\$])', r'\1', s)
@@ -1005,6 +1005,8 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     for _ in range(3):   # bash -c in bash -c
         scripts += nested
         nested = [plain(m.group(0)[1:-1]) for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
+    if any(_fetched(s, at, full, left) for s in dict.fromkeys([bare, *(_bare(s) for s in scripts[1:41])])):
+        odd = 'a private file a fetched commit may hold (fetch in a call of its own, then search)'
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
         s = _bare(s if isinstance(s, str) else ''.join(s))
         if hit := _git_grep(s, at, full, stores, odd or not cwd, left) or _git_patch(s, at, full, stores, odd or not cwd, left):
@@ -1024,6 +1026,11 @@ def _cd_folders(text, cwd, first, full, left, extra=None):
         at = _g('_git')('-C', first, 'rev-parse', '--show-toplevel')
         text = re.sub(top, lambda m: at.out.strip() if not at.code else m.group(0), text)
     out, lost = [first], False
+    gone = [(m.end(), os.path.normcase(d) + os.sep) for m in list(_GONE.finditer(text))[:16] if _FILLS.search(text, m.end())
+            for w in _words(m.group(1))[:16] if w[:1] != '-' for d in _places(w, first, full, left, text)[0]]
+
+    def refilled(d, end):   # removed or moved away before, then maybe made again: what it holds is not known here
+        return any(at < end and _FILLS.search(text, at, end) and (os.path.normcase(d) + os.sep).startswith(g) for at, g in gone)
     for m in re.finditer(rf"""(?:{_PRIV_CD}|--chdir|--git-dir|--work-tree|\bGIT_(?:DIR|WORK_TREE))((?:[ \t]+-(?:[A-Za-z]\w*|-))*)(?:[ \t]*[=:][ \t]*|[ \t]+|(?=[;&|)\n.]|$))((?:"[^"]*"|'[^']*'|[^\s;&|()"'])*)""", text, re.I):
         to = re.sub(r'''["']''', '', m.group(2)) or '~'
         if len(out) > 32:
@@ -1039,15 +1046,18 @@ def _cd_folders(text, cwd, first, full, left, extra=None):
                 d = os.path.dirname(d) if os.path.basename(d) == '.git' else d
                 virtual = d.startswith('git:')
                 there = there or virtual or os.path.isdir(d)
+                lost = lost or refilled(d, m.start())
                 if d not in out and (made or virtual or os.path.isdir(d)):
                     out.append(d)
                     if extra is not None and not virtual and os.path.normcase(d) != plain:
                         extra.append(d)
-        lost = lost or not there and bool(_FILLS.search(text[:m.start()])) or bool(_REFILL.search(text[:m.start()]))   # this call fills it
-    for m in re.finditer(r"""\bgit(?:[ \t]+(?:-[cC][ \t]+[^\s;&|]+|-P|--[\w-]+(?:=[^\s;&|]+)?))*?[ \t]+-C[ \t]+("[^"$`]*"|'[^']*'|[^\s;&|()"'$`]+)""", text):   # no base of its own, but it may be filled here
-        lost = lost or bool(_REFILL.search(text[:m.start()]))
-        if _FILLS.search(text[:m.start()]):
-            lost = lost or not any(os.path.isdir(d) for b in out for d in _places(m.group(1).strip('"\''), b, full, left, text)[0])
+        lost = lost or not there and bool(_FILLS.search(text[:m.start()]))   # this call fills it
+    for m in re.finditer(r"""\bgit((?:[ \t]+(?:-[cC][ \t]+(?:"[^"]*"|'[^']*'|[^\s;&|()"'])+|-[pP]|--[\w-]+(?:=(?:"[^"]*"|'[^']*'|[^\s;&|()"'])+)?)(?=\s))+)""", text):   # no base of its own, but it may be filled here
+        if not _FILLS.search(text, 0, m.start()):
+            continue
+        W = _words(m.group(1))
+        dirs, _ = _git_at(out, [b for a, b in zip(W, W[1:]) if a == '-C' and not re.search('[$`]', b)], full, left, text, {})
+        lost = lost or not any(map(os.path.isdir, dirs)) or any(refilled(d, m.start()) for d in dirs)
     return out, lost
 
 
