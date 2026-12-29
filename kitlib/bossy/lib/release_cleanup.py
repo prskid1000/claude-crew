@@ -27,7 +27,7 @@ def agent_builds(agent, dirs=(), queue=False):
 def stop_agent_builds(agent, reason, dirs=()):
     """Kill live gated builds and gate waiters matching `agent` and annotate each with `reason`."""
     out = []
-    for t in agent_builds(agent, dirs) + agent_builds(agent, dirs, queue=True):   # a left agent's waiter heads the queue and blocks the rest
+    for t in agent_builds(agent, dirs, queue=True) + agent_builds(agent, dirs):   # the queue first: a waiter that starts meanwhile is in the second list
         if not proc.pid_alive(int(t['pid'])):
             continue
         f = t.pop('_file')

@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1118 write · L1121-1326 tidy · L1329-1340 moved"""
+Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1118 write · L1121-1335 tidy · L1338-1349 moved"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -1152,10 +1152,11 @@ def push(kit=None, task=''):
     st = proc.git(org, '-c', 'core.quotePath=false', 'status', '--porcelain', '--', 'notes', *old, 'rules')
     gone = re.findall(r'(?m)^ D "?(rules/[^"\n]+\.md)"?$', st.out)   # a rule file note migrate rules moved; an edited rule file stays out
     rows = [x for x in st.out.split('\n') if x.strip() and (not x[3:].strip('"').startswith('rules/') or x[3:].strip('"') in gone)]   # never strip: the XY columns
-    ahead = proc.git_lines(org, 'log', '--format=%h', '@{u}..HEAD') if task else []
+    ahead = proc.git_lines(org, 'log', '--format=%h', f'origin/{_org_main(org)}..HEAD') if task else []
     if ahead:
+        base = proc.git(org, 'merge-base', 'HEAD', f'origin/{_org_main(org)}').out.strip()   # never origin's tip: the MR would revert what landed since
         return 1, (f'note push: {len(ahead)} local commit(s) in {org} are not on origin and would stay out of the MR: '
-                   f'git -C {org} reset --soft @{{u}}, git -C {org} reset -q, then note push --task again')
+                   f'git -C {org} reset --soft {base}, git -C {org} reset -q, then note push --task again')
     if not rows:
         return 0, 'note push: nothing to commit'
     n, what = len(rows), ['notes'] + [f for f in old if re.search(rf'(?m) {re.escape(f)}$', st.out)] + gone
@@ -1168,13 +1169,18 @@ def push(kit=None, task=''):
     return 0, f'note push: {n} note file(s) pushed to the org repo'
 
 
+def _org_main(org):
+    """The org repo's default branch name."""
+    return re.sub(r'^origin/', '', proc.git(org, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip()) or 'main'
+
+
 def _push_mr(org, n, what, task):
     """push's MR route: the changed files as a task branch from origin's default branch, made in a side worktree, and its MR; the live
     checkout goes back to its HEAD (the changes are on the branch), so setup can pull it again."""
     from _kit import host
     pre = config.conf().tracker_tag or ''
     tag = task if task.startswith(pre) else pre + task
-    target = re.sub(r'^origin/', '', proc.git(org, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip()) or 'main'
+    target = _org_main(org)
     br, side = f"docs/{tag}-notes-{time.strftime('%Y%m%d%H%M%S')}", ''
 
     def g(d, *a):
@@ -1207,16 +1213,19 @@ def _push_mr(org, n, what, task):
             proc.git(org, 'branch', '-q', '-D', br)   # pushed or not, no local branch stays
         with contextlib.suppress(OSError):
             os.remove(pf)
-    kept = []
+    kept, gd = [], proc.git(org, 'rev-parse', '--absolute-git-dir').out.strip()   # aside on the checkout's own drive: a rename, never a copy
     for raw, f in staged:   # on the pushed branch now: the live checkout back to its HEAD, so setup pulls again
         new, code = raw.split()[3], raw.split()[4]
-        live, aside = osp.join(org, f), osp.join(sd, f'{paths.slug(br)}.live')
+        live, aside = osp.join(org, f), osp.join(gd, f'{paths.slug(br)}-{len(kept)}.live')
         with contextlib.suppress(OSError):   # gone, or held open: then it counts as changed
             os.replace(live, aside)   # a save from here on makes a new file, never overwritten below
         now = proc.git(org, 'hash-object', f'--path={f}', '--', aside).out.strip() if osp.exists(aside) else ''
         same, fresh = now == ('' if code.startswith('D') else new), osp.exists(live)
         if fresh or not same:   # changed again during the push (another session): kept, never lost
             kept.append(f)
+        if fresh and not same and osp.exists(aside):   # two saves: the earlier one stays, named
+            kept[-1] += f' (an earlier save: {aside})'
+            continue
         if not (same or fresh) and osp.exists(aside):
             os.replace(aside, live)
         elif same and not fresh and not code.startswith('A'):

@@ -46,6 +46,8 @@ def test_storage_round_hold(kit_env, monkeypatch):
         return [x for x in storage.storage_round() if isinstance(x, dict)][-1]['action']
     assert 'held until' in act(15.6) and 'or 16.4 GB free' in act(15.6)                # still under the release mark
     assert act(22.3).startswith('Find the writer')                                       # swing gone: released before holdMinutes
+    st['rescues']['/']['released'] = storage.stamp()
+    assert act(15.6).startswith('Find the writer')                                       # a dip after it holds nothing
 
 
 def test_unheld_test_mysqld_stops_after_the_grace(kit_env, monkeypatch):
