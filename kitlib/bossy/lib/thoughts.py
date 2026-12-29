@@ -7,7 +7,7 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
   new line for QUIET_MIN: "quiet"; for GONE_MIN, or its process gone: ended.
 - Words: its thoughts; an agent without any: its written texts, else its steps' descriptions. Never a command or a tool's output.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L26-78 words · L81-148 agents · L151-270 answers
+Sections: L26-80 words · L83-150 agents · L153-274 answers
 """
 import datetime, os, re, threading, time
 import os.path as osp
@@ -25,16 +25,18 @@ _AT = {'look': 0.0, 'last': 0.0, 'said': None, 'saidAt': 0.0}
 
 # ---- words: what may be shown of a thought
 # a word of these alone drops the thought: its value can stand anywhere, and look like any word
-_PASS = re.compile(r'(?<![A-Za-z])(?:\w*_)?(?:pass(?:word|wort|code|wd|phrase|key)s?|pwd?|secrets?|(?:api|access|private|client|signing)[ _-]?(?:keys?|secret)|otp|cred(?:s|entials?)|token|'
-                   r'(?:auth|verification|one[ -]time|login|security|access|sms)[ -]codes?)(?![A-Za-z])|_(?:pass|token)\b|(?<=[a-z])(?:Password|Token)|\bpin\W{0,3}(?:(?:is|was|code)\W+)?\d|\bcode\s*(?:is|was|=|:)?\s*\d{3}[ -]?\d|'
-                   r'\bkey\s*(?:is|was|=|:)\s*\S|\blog-?in\s+(?!(?:page|screen|form|flow|step|test|check|button|error|url|route|endpoint|redirect|call|request|fail|work|and|or|for|in|on|at|as|by|to|from|with|because|so|first|again|is|was)(?:s|ed)?\b)\w', re.I)
+_PASS = re.compile(
+    r'(?<![A-Za-z])(?:pass[ _-]?(?:word|wort|code|wd|phrase|key)\w*|pswd|p/?wd?|secret\w*|(?:api|access|private|client|signing|encryption|licen[sc]e|master)[ _-]?(?:keys?|secret)|otp|2fa|mfa|cvv|cvc|cred(?:s|entials?)|token(?!s\b)\w*|'
+    r'user ?names?|bearer|cookies?|jwt|session id|auth(?:orization)? header|(?:seed|recovery) phrase|(?:auth|verification|one[ -]time|login|security|access|sms|recovery|backup|reset)[ -]codes?)(?![A-Za-z])|_pass\b|(?<=[a-z])(?:Password|Token)|'
+    r'\bpass\s*(?:[=:/]|(?:is|was)\b)|/\s*pass\b|\buser\s+(?:and|or)\s+pass\b|\bpin\W{0,3}(?:(?:is|was|code)\W+)?\d|\bpin\s*(?:is\b|was\b|=|:)|\bcode\s*(?:is|was|=|:)\s*\d{3}|\bcode\s*\d{3}[ -]?\d|'
+    r'\b(?:key|hash)\s*(?:is|was|=|:)\s*\S|\bkey\s+["\'“]|\blog-?ins?\s+(?!(?:page|screen|form|flow|step|check|button|error|url|route|endpoint|redirect|call|request|fail|work|in|on|at|as|by|to|from|with|because|so|first|again|is|was)(?:s|ed)?\b)\w', re.I)
 # these drop it with something like a value in their sentence
-_SECRET = re.compile(r'\b(?:tokens|log(?:ged|ging)?[ -]?ins?|sign(?:ed|ing)?[ -]?in|user ?names?|bearer|cookies?|jwt|session id|authorization)\b', re.I)
+_SECRET = re.compile(r'\b(?:tokens|log(?:ged|ging)?[ -]?ins?|sign(?:ed|ing)?[ -]?in|authorization)\b', re.I)
 _SAYS = re.compile(r'\b(?:is|are|was|were|be|as|to|with)\s+\S|[=:/]\s*\S', re.I)
 _VALUE = re.compile(r'\[redacted\]|["\'`“][^"\'`”\n]+["\'`”]|\d{4,}|\b(?=\w*[A-Za-z])(?=\w*\d)[\w-]{5,}|\b[a-z]+(?:-[a-z]+)*-\d+\b|(?:\bis|\bare|\bbe|\bwas|[=:])\s+\S*[\d_$#@!]\S*', re.I)
 _ENV = re.compile(r'\b([A-Z][A-Z0-9]*_[A-Z0-9_]+|[A-Z]{3,})\s*=\s*(?!=)\S+')
-_LONG_NO = re.compile(r'(?<![\w.])\+?\(?\d(?:[\s().\-/]{0,2}\d){7,18}(?!\w)')
-_ACCOUNT = re.compile(r'\b(account|customer)\s+(?:(?:no|number|id)\W{0,3})?[A-Z]{0,3}-?\d{4,}', re.I)
+_LONG_NO = re.compile(r'(?<![\w.])\+?\(?\d(?:[\s().\-/_‐-―]{0,2}\d){7,}(?!\w)')
+_ACCOUNT = re.compile(r'\b(accounts?|customers?)\b\W{0,3}(?:(?:no|number|id)s?\b\W{0,3}(?:(?:is|are)\s+)?)?[A-Z]{0,3}[ -]?\d{4,}(?:\W{1,2}(?:and\s+)?[A-Z]{0,3}-?\d{4,})*', re.I)
 _DATE = re.compile(r'((?<!\d)\d{4}-\d\d-\d\d(?!\d))')
 
 
@@ -161,6 +163,7 @@ def result(text):
     """An agent's last answer in one line: its report's words, else its first sentence; '' when there is none to show."""
     s = re.sub(r'^\s*```\w*|```\s*$', '', str(text or '')).strip()
     j = jsonio.loads_or_text(s) if s.startswith('{') else None
+    s = s if isinstance(j, dict) else re.sub(r'```.*?(?:```|\Z)', ' ', s, flags=re.S)[:4000]   # only what clean() looks at
     if isinstance(j, dict):
         say = lambda v: '; '.join(str(x) for x in v if isinstance(x, (str, int))) if isinstance(v, list) else str(v) if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ''
         mrs = [str((m or {}).get('url') or '') if isinstance(m, dict) else str(m) for m in j.get('mrs') or [] if m] if isinstance(j.get('mrs'), list) else []
@@ -236,7 +239,7 @@ def running(now=None):
 def _links(text):
     """The merge requests and tasks a text names, and those tasks' own requests, as [{text, url}]; one without an address is left out."""
     from _kit import host, tracker
-    text = re.sub(r'(https?://)[^/\s@]+@', r'\1', text)   # an address with a login in it
+    text = re.sub(r'(https?://)\S*@', r'\1', text)   # an address with a login in it
     refs = re.findall(r'https?://\S+?/merge_requests/\d+|https?://\S+?/pull/\d+|\b[a-z][\w.-]+![0-9]+', text)
     rx = tracker.task_tag_rx()
     ids = [m.group('id') for m in re.finditer(rx, text)] if rx else []
@@ -261,9 +264,10 @@ def panel(i, now=None):
         a = _A[f]
         if 'task' not in a:
             p = str(adapters.invoke('transcript', 'claude', 'first', {'file': f}) or '')
+            p = '' if p.lstrip().startswith('[Workflow harness') else p   # a workflow's prompt opens with its frame and rules: the job's name says more
             ask = re.sub(r'^\s*(?:kind: \w+ · (?:kit \S+ · )?|(?:You are|STEP:)[^\n]*?(?:[.\n]|$)\s*)', '', p).strip()
             xs = re.split(r'(?<=[.!?])\s+|\n+', ask)
-            line = next((x for b, x in zip([''] + xs, xs) if len(x) > 20 and clean(f'{b}\n{x}')), '')
+            line = next((x for b, x, c in zip([''] + xs, xs, xs[1:] + ['']) if len(x) > 20 and not re.match(r'\W*[\w ]{2,12}:\s', x) and clean(f'{b}\n{x}\n{c}')), '')
             a['task'], a['links'] = clean(line)[:300], _links(f"{a['meta'].get('description')} {a['row'].get('subject')} {line}")   # not the whole prompt: it names others' requests too
         d = _item(f, a, now)
         d['src'], d['words'] = words(a['st'], 40)
