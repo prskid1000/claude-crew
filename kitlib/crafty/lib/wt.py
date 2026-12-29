@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-128 deps · L131-640 verb · L643-774 remove
+Sections: L25-82 helpers · L85-149 deps · L152-661 verb · L664-795 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -83,6 +83,20 @@ def exclude_links(path, links):
 
 
 # ---- deps: from the target's source (repos[].linkFromByTarget / linkFrom, else the checkout), linkPaths, hooks
+def _other_store_links(path, srcs):
+    """The package folders' node_modules links and farms that point into a `_deps-*` store not among srcs."""
+    from _kit.os_ import _is_link, _link_target
+    norm = lambda x: osp.normcase(osp.abspath(x))
+    out = []
+    for pj in [x for x in (git(path, 'ls-files', '--', 'package.json', '*/package.json').out or '').splitlines() if 'node_modules/' not in x]:
+        nm = osp.normpath(osp.join(path, osp.dirname(pj), 'node_modules'))
+        farm = osp.join(nm, '.kit-farm.json')
+        at = _link_target(nm) if _is_link(nm) else (P.read_text(farm) or '').split('|')[0].strip() if osp.isfile(farm) else ''
+        if any(p.startswith('_deps-') for p in norm(at).split(os.sep) if at) and norm(at) != norm(osp.join(next((s for s in srcs if osp.exists(osp.join(s, osp.dirname(pj), 'node_modules'))), srcs[0]), osp.dirname(pj), 'node_modules')):
+            out.append(nm)
+    return out
+
+
 def set_wt_deps(path, rp, tg, from_):
     """Set-WtDeps -> its lines; another source relinks."""
     import shutil
@@ -104,6 +118,13 @@ def set_wt_deps(path, rp, tg, from_):
         out.append(f'relinked dependencies: {was} -> {key}')
     elif was:
         kept = [x for x in meta(path, 'links') if x]
+    for l in _other_store_links(path, srcs):   # an earlier lease's link that claude-links no longer names
+        try:
+            remove_node_modules(l)
+        except OSError as e:   # a farm holding a real folder: nothing deleted, the lease goes on
+            out.append(f'WARNING: {osp.relpath(l, path)} is still on another store: {e}; remove that folder, then lease again')
+            continue
+        out.append(f'relinked dependencies: {osp.relpath(l, path)} was on another store')
     links = list(P.add_dep_links(path, srcs, tg) or [])
     for lp in [x for x in rc.get('linkPaths') or [] if x]:   # git-ignored files
         lf = next((osp.join(s, lp) for s in srcs + [rp] if osp.exists(osp.join(s, lp))), None)
