@@ -12,7 +12,7 @@ Paths: `kit.example.json` `_paths`; schemas: Inventory (`kitbag.py state lint`).
 - **Ids:** stable, file-safe; a task's: tracker id; names from `kitbag.py naming next name <kind> <topic>`.
 - **Schema change:** bump `v<n>` in its row and writer; readers accept `n-1`. New file: a `_paths` name and a row. Only
   the owner deletes live state.
-- **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims Inventory logs, deletes `tracking.json.migrated`.
+- **Lifecycle:** `.runtime` ages by `_paths.keep`; `.state` trims logs, deletes `tracking.json.migrated`.
 
 ## Indexes
 - `.state/tasks/<id>.json`:
@@ -32,7 +32,7 @@ another file. Forms: json, dir (default `*.json`), jsonl (last line), text; v0 =
 | `tasks` | `_kit.jsonio.update_tracking`, `devtools.py doc --key`, `pokey.py finalize` | `dir v1: task` | keep |
 | `tracking` | none | `json v0: tasks` | until in `tasks` |
 | `automerge` | `devtools.py merge`, `bossy.py track run` | `json v1: refs` | until merged |
-| `work-units` | `_kit.work` | `dir v1: unit claims + last from hash type kind run area subject items tasks order orderAt told heard names files trees agents jobs place now parts effects folded restored done` | 14 d |
+| `work-units` | `_kit.work` | `dir v1: unit claims + last from hash type kind run area subject items tasks order orderAt told heard cutAt names files trees agents jobs place now parts effects folded restored done` | 14 d |
 | `land-jobs` | `bossy.lib.land_jobs` | `dir v0` | 7 d |
 | `mr-ignore` | `bossy.py track ignore` | `json v1: mrs` | keep |
 | `published` | `devtools.py doc --key`, `crafty.py tracker create -Key` | `dir v1: key` | keep |
