@@ -500,6 +500,47 @@ def test_a_read_that_reaches_no_private_file_passes(tmp_path):   # false denies 
 
 
 @pytest.mark.real
+def test_narrowed_reads_pass_and_still_hold_secret_files(tmp_path, monkeypatch):   # false denies of 2026-12-29
+    import subprocess
+    from crafty.lib import guard_localenv as gl
+    R = tmp_path / 'R'
+    for f, x in {'.gitignore': 'ig/\n', 'sub/a.py': 'x = 1\n', 'sub/b.py': 'x = 2\n', 'ig/.env': 'PIN=made_up\n', 'work/agents/other/note.md': 'x\n', 'work/agents/other/.env': 'PIN=made_up\n'}.items():
+        (R / f).parent.mkdir(parents=True, exist_ok=True)
+        (R / f).write_text(x, encoding='utf-8')
+    git = lambda *a: subprocess.run(['git', '-C', str(R), '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', *a], check=True, capture_output=True)
+    git('init', '-q', '-b', 'main')
+    for f in ('old/conf.local.py', 'dot/.h/a.py', 'dot/a.py'):
+        (R / f).parent.mkdir(parents=True, exist_ok=True)
+        (R / f).write_text('PIN = 1\n', encoding='utf-8')
+    git('add', '.gitignore', 'sub', 'work/agents/other/note.md', 'old', 'dot')
+    git('commit', '-qm', 'one')
+    git('rm', '-qr', 'old')
+    git('commit', '-qm', 'two')
+    r, s = R.as_posix(), tmp_path.as_posix()
+    free = (f'cd {r} && for c in HEAD main; do git grep x $c -- sub; done', f'export CLAUDE_AGENT=\'a-1\'; cd {r}/sub; grep -rn x .', f'cd {r} && grep -rn x sub/*.py')
+    held = (f'cd {r} && git grep x $b -- sub', f"cd {r} && git grep x $b -- ':!a.py'", f"cd {r} && git grep x $b -- '.env'", f'cd {r} && for c in $(git rev-list --all); do git grep x $c -- sub; done',
+            f'cd {r} && for c in HEAD; do c=$X; git grep x $c -- sub; done', f'cd {r} && f=$(git ls-files -o); echo $f', f'cd {r} && f=$(find . -name .env); cat $f', f'cd {r} && grep -rn PIN work/agents/*', f'cd {r} && grep -rn PIN work/agents/other/.en*',
+            f"cd {r} && find . -name '*.md' -prune -o -type f -print | xargs grep PIN", f'export CDPATH=x; cd {r}/sub; grep -rn PIN ..', f'cd {r} && cat work/agents/other/.env')
+    held += (f'cd {r} && for c in HEAD~1 nosuch; do git grep PIN $c -- old; done', f'cd {r} && for c in -q HEAD~1; do git grep PIN $c -- old; done',
+             f"cd {r} && git grep PIN $b -- '*.local.py'", f"cd {r} && find . -name .env -print -o -name node_modules -prune -o -name '*.md' -print | xargs cat",
+             f'cd {r} && shopt -s dotglob; grep -rn PIN dot/*',
+             f'cd {r} && GLOBIGNORE=zz; grep -rn PIN dot/*', f'cd {r} && for c in HEAD; do printf -vc HEAD~1; git grep PIN $c -- old; done', f"cd {r} && git grep PIN $b -- '*.py'",
+             f"cd {r} && find . -name .env -prune -o -name '*.md' | xargs cat", f'cd {r} && git ls-files && find . -type f | xargs cat', f"cd {r} && git ls-files | sed 's/.example//' | xargs cat",
+             f'cd {r} && for f in $(git ls-files); do cat "${{f%.example}}"; done', f'cd {r} && git ls-files | xargs -I{{}} cat {{}}.local')
+    held += tuple(f'cd {r} && {c}' for c in (
+        'git grep PIN $c -- st; for c in HEAD; do :; done', '(for c in HEAD; do :; done); git grep PIN $c -- st',
+        'for c in HEAD; do unset c; git grep PIN $c -- st; done', 'for c in HEAD; do getopts x c; git grep PIN $c -- st; done',
+        'for c in HEAD; do select c in; do :; done; git grep PIN $c -- st; done', 'for c in HEAD~1; do c[0]=HEAD; git grep PIN $c -- st; done',
+        'IFS=x; for c in xHEAD~1; do git grep PIN $c -- st; done'))
+    assert not [c for c in free if gl.private_command(c, s)]
+    assert not [c for c in held if not gl.private_command(c, s)]
+    (R / 'sub' / '.env').write_text('PIN=made_up\n', encoding='utf-8')
+    git('add', '-f', 'sub/.env')
+    assert gl.private_command(f'cd {r} && git ls-files | xargs cat', s)   # a tracked private file is listed too
+    git('rm', '-qf', 'sub/.env')
+
+
+@pytest.mark.real
 def test_a_diff_masks_a_secret_only_the_merge_base_holds(tmp_path, capsys):
     import subprocess
     from crafty.lib import diff_parts

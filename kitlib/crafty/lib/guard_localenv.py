@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-73 deployed-env · L75-149 large-writes · L151-252 secrets · L255-291 private files ·
-  L294-427 path words · L430-1874 private reads · L1877-1912 full-tests"""
+Sections: L21-30 helpers · L33-73 deployed-env · L75-149 large-writes · L151-252 secrets · L255-292 private files ·
+  L295-428 path words · L431-1906 private reads · L1909-1944 full-tests"""
 import functools
 import os
 import re
@@ -285,6 +285,7 @@ _GIT_LISTS = re.compile(r'''git(?:\.exe)?''' + _GIT_OWN + r'''\s+(?:status\b|ls-
 _UNKNOWN_DIR = re.compile(r'''\$\((?:[^()]|\([^()]*\))*\)(?=["']?/)|`[^`]*`(?=["']?/)''')
 _HERE = re.compile(r'''\b(?:realpath|readlink|cd|pwd)\b[^;&|)]*?(?:\s\.(?=[\s)/;&|]|$)|\s-P|\bdirname)''')
 _PRIV_NODES = 20000   # names one check looks at
+_PRIV_AGENT = r"""(?:\s*export\s+CLAUDE_AGENT=(?:'[\w.:-]*'|"[\w.:-]*"|[\w.:-]*)[ \t]*(?:;|&&|\n))*"""   # the line an agent's call opens with: it moves no folder
 _PRIV_SHELL = re.compile(r'''(?i)(?:^|[\s;&|(/\\'"])(?:(?:ba|z|da|k)?sh|eval|cmd|powershell|pwsh|wsl|busybox)(?:\.exe)?(?=\s|$)''')   # ref-ok: shells expand a pattern quoted for them
 _PRIV_CD = r'(?<![\w.-])(?:cd|pushd|chdir|sl|set-location|push-location)(?:(?![\w.-])|(?=\.\.))'   # with re.I; cd.. is one word there; ref-ok: typed commands
 _GREP_PLAIN = re.compile(r'-[rRnHhiIlLowcsaxvEFGPT]+|--(?:include|exclude|exclude-dir|colou?r)=.*|--(?:recursive|line-number|ignore-case|no-messages|colou?r)')   # options that take no word of their own
@@ -661,6 +662,7 @@ def _tree_private(roots, names, stores, left, deep=True, hidden=True, out=(), sk
     wide: links are followed (follow False: only the folder it is given), their targets' names count, an ignored folder given to rg is read."""
     import fnmatch
     rooted_out = {}
+    rooted_out = {}
     code, seen = names and all(_PRIV_CODE_GLOB.search(n) and not n.startswith('.') for n in names), set()
     for r in roots:
         for d, subs, files in os.walk(r, followlinks=wide):
@@ -913,7 +915,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
                 for d in ((_expand(full(p, b), left, False) or [])[:16] if pat and re.search(_PRIV_CD, text, re.I) else [full(p, b)]):
                     if os.path.isdir(d) and (d := os.path.abspath(d)) not in bases:
                         bases.append(d)
-    if (m := re.match(r'''\s*cd\s+("[^"$`]+"|[^\s;&|"'$`]+)\s*(?:&&|;|\n)''', text)) and len(re.findall(_PRIV_CD + r'|\bpopd\b|\bpop-location\b', text, re.I)) == 1 and '..' not in text[m.end():] and os.path.isdir(d := full(m.group(1).strip('"'), cwd)) and os.path.normcase(_bash_place(m.group(1).strip('"'), cwd)) == os.path.normcase(os.path.abspath(d)):
+    if (m := re.match(_PRIV_AGENT + r'''\s*cd\s+("[^"$`]+"|[^\s;&|"'$`]+)\s*(?:&&|;|\n)''', text)) and len(re.findall(_PRIV_CD + r'|\bpopd\b|\bpop-location\b', text, re.I)) == 1 and '..' not in text[m.end():] and os.path.isdir(d := full(m.group(1).strip('"'), cwd)) and os.path.normcase(_bash_place(m.group(1).strip('"'), cwd)) == os.path.normcase(os.path.abspath(d)):
         bases = [os.path.abspath(d)] + [b for b in bases if b not in (cwd, os.path.abspath(d))]   # a leading cd to a folder that is here: the session's own folder is left
     lost = re.search(r'''(?:\b(?:cd|pushd|chdir|sl|set-location|push-location)|\s-C|--directory|--chdir)[\s=]+["']?(?:[^\s;&|"']*[$`%]|-(?=[\s;&|]|$))''', text, re.I) or not cwd or len(bases) >= 16   # the folder is not known: a private name is enough
 
@@ -959,6 +961,14 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
             return p   # an unknown folder, a Git Bash root
         if (cwd or named) and (hit := next((f for b in bases if real(f := full(p, b))), '')):
             return hit.replace('\\', '/')
+    def files_only(w):
+        """True for a word that names files alone: one file, or a * ? pattern whose every match is one."""
+        at = {full(w, b) for b in bases}
+        if len(at) != 1 or re.search('dotglob|GLOBIGNORE', text) or '**' in w or '{' in w or '[' in w:
+            return False
+        hits = _expand(*at, left, False) if re.search(r'[*?]', w) else list(at)
+        return bool(hits) and all(os.path.isfile(h) for h in hits)
+
     def folders(part):
         part = re.sub(r'''("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|\s#.*''', lambda m: m.group(1) or '', _no_targets(part))   # the file of 2>/dev/null and a comment's word are no folder it names
         src, free = _words(part, True), _grep_pattern(_words(part)) if re.match(r'(?i)[ef]?grep$|rg$|ag$|ack$', _first(part)) else []
@@ -975,8 +985,8 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
         ps = [x for x in _pieces(part, True) if '$' not in x[0] and not host(x[0]) and (x[0].strip('/\\') or x[0] == '/' and '/' in _words(part))]
         dirs = [os.path.abspath(d) for p, pat in ps for b in bases for d in ((_expand(full(p, b), left, False) or []) if pat else [full(p, b)]) if os.path.isdir(d)]
         named = [w for w in _words(part)[1:] if not _GREP_PLAIN.fullmatch(w)]
-        if cut and not re.search(r'[<$`]', typed) and not re.search(r'\b(?:xargs|parallel)\b|\$\{?[@*]|\[[@*]\]', text) and not gone and not lost and len(named) == 1 and len(at := {full(named[0], b) for b in bases}) == 1 and os.path.isfile(*at):
-            return []   # grep -rn <pattern> <file>: it walks no folder; after a cd the name may be a folder there
+        if cut and not re.search(r'[<$`]', typed) and not re.search(r'\b(?:xargs|parallel)\b|\$\{?[@*]|\[[@*]\]', text) and not gone and not lost and named and all(files_only(w) for w in named):
+            return []   # grep -rn <pattern> <files>: it walks no folder; after a cd the name may be a folder there
         return list(dict.fromkeys(dirs + bases if gone else dirs + (bases if _HERE.search(text) else bases[1:]) if odd and dirs else dirs or ([] if len([w for w in _words(part)[1:] if w[:1] != '-']) > 1 else bases)))   # a folder that is not here (a remote host's)
     scripts = [text] + ([m.group(0)[1:-1] for m in re.finditer(_g('QUOTED_RX'), text)] if shell else []) + [x for x in re.findall(r'\$\(([^()]*)\)', text) if wide and re.search(r'^\s*(?:[ef]?grep|rg)\b.*[$`]', x)]
     plainly = lambda q: 'x' if re.search(r'[\s;&|]', q.group(0)) else q.group(0)
@@ -1106,6 +1116,26 @@ def _git_names(text, bases, full, stores, left_nodes):
     return ''
 
 
+def _loop_revs(text, ops):
+    """The words with a $name that a `for name in <plain words>` sets replaced by those words; any other source of the name leaves it."""
+    out = []
+    for x in ops:
+        m = re.fullmatch(r'\$\{?(\w+)\}?', x)
+        if m:
+            n = m.group(1)
+            lists = [v.split() for v in re.findall(rf'\bfor\s+{n}\s+in\s+([^;\n]*)[;\n]\s*do\b', text)]
+            plain = lists and len(lists) == len(re.findall(rf'\bfor\s+{n}\b', text)) and all(re.fullmatch(r'[\w./~^][\w./~^-]*', w) for v in lists for w in v)
+            # the name stands only in `for n` and $n, and every $n inside such a loop: nothing else can set or empty it
+            spans = [s.span() for s in re.finditer(rf'\bfor\s+{n}\s+in\s+[^;\n]*[;\n]\s*do\b.*?\bdone\b', text, re.S)]
+            if plain and all(any(a <= u.start() < b for a, b in spans) for u in re.finditer(rf'\$\{{?{n}\b', text)) \
+                    and not re.search(rf'(?<![\w$.{{/-]){n}(?![\w./-])', re.sub(rf'\bfor\s+{n}\b', '', text)) \
+                    and not re.search(r'\b(?:read|mapfile|readarray|declare|printf\s+-v\w*|unset|getopts|eval|source|IFS)\b', text):
+                out += [w for v in lists for w in v]
+                continue
+        out.append(x)
+    return out
+
+
 def _git_grep(text, bases, full, stores, lost=False, left=None):
     """The tracked private file a git grep of the text would print a line of: git itself is asked; an option or commit it does not know counts as a match."""
     from crafty.lib.guard_basetools import split_shell_statements
@@ -1138,9 +1168,10 @@ def _git_grep(text, bases, full, stores, lost=False, left=None):
         if not pats:
             pats, ops = ops[:1], ops[1:]
         odd = odd or not pats or any(re.search(r'\$[\w{(]|`', p) for p in pats)
+        typed, ops = ops, _loop_revs(text, ops)
         if 'xargs' in W[:k] or any(re.search(r'[$`]', x) for x in ops):
             return ('a private file an old commit may hold (name the commits as words, no $ and no loop: list them in a call of its own, git log --format=%h or git branch -r, '
-                    'then git grep <pattern> <hash> <hash> -- <folder>)')
+                    'then git grep <pattern> <hash> <hash> -- <folder>, or for c in <hash> <hash>; do git grep <pattern> $c -- <folder>; done)')
         given, at = spec, [W[i + 1] for i, x in enumerate(W[:k]) if x == '-C']
         folders, unknown = _git_at(bases, at, full, left or [_PRIV_NODES], text, seen)
         if (lost or unknown or any(re.search(r'[$`]', c) for c in at)) and not (given and all(_PRIV_CODE_GLOB.search(x) for x in given)):
@@ -1157,10 +1188,11 @@ def _git_grep(text, bases, full, stores, lost=False, left=None):
                     return hit
             query = ['grep', '-l', '-z', '--full-name', *flags, *(y for p in pats for y in ('-e', p))]
             if revs:   # an old commit may hold one that is gone here
-                got = git('-C', b, *(['grep', '-l', '-z', '--full-name', '-e', ''] if odd else query), *revs, '--', *spec)
-                if got.code < 0:
+                asks = [[x] for x in revs] if ops != typed else [revs]
+                gots = [git('-C', b, *(['grep', '-l', '-z', '--full-name', '-e', ''] if odd else query), *x, '--', *spec) for x in asks]
+                if any(x.code < 0 for x in gots):
                     return _PRIV_SLOW
-                hits = [f for f in (got.out or '').split('\0') if f and _private_leaf(f.rsplit(':', 1)[-1], stores)]
+                hits = [f for f in '\0'.join(x.out or '' for x in gots).split('\0') if f and _private_leaf(f.rsplit(':', 1)[-1], stores)]
                 for n, f in enumerate(hits):
                     leaf = private_files.leaf_of(f)
                     if n > 20 or leaf.lower() in stores or private_files.by_name(f.rsplit(':', 1)[-1]) != 'text' or (old := git('-C', b, 'show', f)).code or private_files.text_secret(old.out or '', leaf):
