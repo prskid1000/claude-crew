@@ -315,7 +315,10 @@ def test_a_runs_name_in_words(crew, monkeypatch):
     name, _, since = group(6)
     assert name == 'Build the driver rules' and since == int(a['born'] * 1000)
     assert named(9, 'tms-money', 'money')[0] == 'Tms money'
-    assert named(12, 'password-is-hunter2', 'money')[0] == 'Workflow'
+    assert named(12, 'password-is-hunter2', 'money')[0] == named(15, 'a8Kd92Lm-3Nq7Rt5V-x1Zb6Yc4', 'money')[0] == 'Workflow'   # judged with its dashes
+    assert named(18, 'tms-money', 'move the money page ' * 10)[0] == 'Tms money'
+    name = named(21, '', 'move the money page ' * 10)[0]
+    assert name.startswith('Move the money page') and name.endswith('page …') and len(name) <= 82
 
 
 @pytest.mark.real
@@ -329,7 +332,7 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
     stamp = lambda ago: datetime.datetime.fromtimestamp(now / 1000 - ago, datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
     ag = lambda i, kind, ago: {'id': i, 'name': f'Job {i}', 'kind': kind, 'agent': f'devy-{i}', 'run': 'r1', 'since': now, 'state': 'run', 'at': now, 'src': 'thought', 'words': [{'at': stamp(ago), 'text': f'{i} thinks {ago}'}]}
     j = {'now': now, 'on': True, 'last': now, 'done': [], 'agents': [ag('a', 'Build', 9), ag('b', 'Review', 5), ag('c', 'Kit', 7)],
-         'tree': [{'id': 'nw-s', 'name': 'codebase-ed', 'groups': [{'id': 'nw-s-r-r1', 'name': 'Driver rules ' + 'and a long name ' * 6, 'run': 'r1', 'since': now - 60000, 'agents': ['a', 'b']}, {'id': 'nw-s-k-Kit', 'name': 'Kit', 'run': '', 'since': None, 'agents': ['c']}]}]}
+         'tree': [{'id': 'nw-s', 'name': 'codebase-ed', 'groups': [{'id': 'nw-s-r-r1', 'name': 'Driver rules ' + 'and a long name ' * 14, 'run': 'r1', 'since': now - 60000, 'agents': ['a', 'b']}, {'id': 'nw-s-k-Kit', 'name': 'Kit', 'run': '', 'since': None, 'agents': ['c']}]}]}
     page = (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><style>{dp.PAGE_CSS}{ss.STATS_CSS}{dp.THOUGHTS_CSS}</style><main class=wrap><input id=q><details class=sec id=sec-now open><summary>x<span class=cnt></span></summary>"
             f"<div class=bd><p class=thn></p><div class='thl rtl'></div><div class=thd></div></div></details></main><script>{ss.STATS_JS}</script><script>{dl.LZ_JS}</script><script>{dp.client_js('thoughts')}</script>")
     br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)
@@ -343,7 +346,10 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
         seen = lambda: p.eval_on_selector_all('.thl .thr', "xs => xs.filter(x => x.getClientRects().length).map(x => x.querySelector('b').textContent)")
         chips = lambda: p.eval_on_selector_all('.thl .thr .chip', 'xs => xs.map(x => !x.hidden)')
         assert seen() == ['Job a', 'Job b', 'Job c'] and chips() == [True, True, False]   # the kind only where kinds differ
-        assert p.evaluate('document.documentElement.scrollWidth <= innerWidth') and not p.locator('.thx').first.is_visible()
+        for wide in (1300, 900, 360):
+            p.set_viewport_size({'width': wide, 'height': 800})
+            assert p.evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.thl, .thl .rgh, .thl .gn')].every(x => x.scrollWidth <= x.clientWidth + 1)"), wide
+        assert not p.locator('.thx').first.is_visible()
         p.locator('.thr').nth(1).focus()
         j['agents'][0].update(state='wait', waits='the review')
         j['tree'][0]['groups'][0]['agents'] = ['b', 'a']

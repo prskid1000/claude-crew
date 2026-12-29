@@ -9,7 +9,7 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
   lone agent stand under their kind. A group keeps its place and its name while the server lives.
 - Words: its thoughts; an agent without any: its written texts, else its steps' descriptions. Never a command or a tool's output.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L29-85 words · L88-159 agents · L162-253 groups · L256-371 answers
+Sections: L29-85 words · L88-159 agents · L162-255 groups · L258-373 answers
 """
 import datetime, os, re, threading, time
 import os.path as osp
@@ -228,7 +228,9 @@ def _place(f, a):
         g['at'] = min(g['at'], a['born'])
         if not g['title']:   # its launch record may come later
             t = clean(usage.run_shown_row(run)[2])
-            g['title'] = t if ' ' in t else clean(re.sub(r'[-_]+', ' ', str(usage.launch_rec(run).get('run') or t)))
+            if ' ' not in t or len(t) > 80:   # its run's name reads better; judged before its dashes go
+                t = clean(re.sub(r'[-_]+', ' ', clean(usage.launch_rec(run).get('run') or t)))
+            g['title'] = t if len(t) <= 80 else t[:80].rsplit(' ', 1)[0] + ' …'
     if g and g['own']:
         name = g['title'] or ('Workflow' if run.startswith('wf_') else re.sub(r'[-_]+', ' ', run))
         return sid, (0, g['at'], run), {'id': f'nw-{sid[:8]}-r-{run}', 'name': name[:1].upper() + name[1:], 'run': run, 'since': int(g['at'] * 1000)}
