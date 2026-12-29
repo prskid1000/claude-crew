@@ -111,6 +111,8 @@ def test_gate_disk_hold(kit_env, age, rec, free_now, held):
     jsonio.write_atomic(osp.join(paths.kit_path('storage'), 'state.json'), json.dumps({'rescues': {'/': h}}))
     dh = gate.disk_hold(free_gb=lambda root: free_now)
     assert bool(dh) == held
+    if rec and age == 5 and free_now == 22.3:   # ended, not paused: a dip after the release holds nothing
+        assert gate.disk_hold(free_gb=lambda root: 16.0) is None
     if dh and rec:
         txt = gate.hold_text(dh)   # the queue / wait line names the hold, its numbers and its end
         assert 'disk-rescue hold on / since' in txt and '15.4 GB free' in txt and ' ends ' in txt and f"at {dh['release']:g} GB free" in txt

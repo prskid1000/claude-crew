@@ -354,6 +354,18 @@ def test_agent_builds_match_whole_folders(monkeypatch, tmp_path):
     assert [t['owner'] for t in sr.agent_builds('nobody', [str(w)])] == ['b', 'c']
 
 
+def test_release_stops_the_agents_gate_waiters(kit_env, monkeypatch):
+    """release ends an agent's running build and its queued one; another agent's stay."""
+    from _kit import gate, jsonio
+    for d in ('', 'queue'):
+        os.makedirs(os.path.join(gate.gate_ledger(), d), exist_ok=True)
+        jsonio.write_atomic(os.path.join(gate.gate_ledger(), d, f'{os.getpid()}.json'), json.dumps({'pid': os.getpid(), 'owner': 'ag', 'kind': 'build'}))
+    killed = []
+    monkeypatch.setattr(release_cleanup.proc, 'kill_tree', killed.append)
+    assert not release_cleanup.stop_agent_builds('other', 'left') and len(release_cleanup.stop_agent_builds('ag', 'left')) == 2
+    assert killed == [os.getpid()] * 2
+
+
 def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
     from _kit import adapters, params
     from crafty.lib import process_gates as pg

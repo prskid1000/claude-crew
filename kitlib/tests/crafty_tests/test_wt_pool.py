@@ -105,9 +105,32 @@ def test_a_lease_refreshes_its_own_link_farm(monkeypatch, tmp_path):
     assert link() == [str(nm)] and link() == []
     (src / 'node_modules' / 'late').mkdir()
     assert link() == [str(nm)] and (nm / 'late').is_dir() and link() == []
+    os_.remove_dir_link(str(src / 'node_modules' / 'own'))   # the source mid-install, no workspace link: the farm and a tool's cache in it stay
+    (nm / '.cache').mkdir()
+    assert link() == [] and (nm / '.cache').is_dir() and (nm / 'lib').exists()
+    os_.dir_link(str(src / 'node_modules' / 'own'), str(src / 'pkgs' / 'own'))
     (nm / '.kit-farm.json').write_text(f"{tmp_path / 'other'}|{wt}\n", encoding='utf-8')
     (src / 'node_modules' / 'later').mkdir()
     assert link() == [] and not (nm / 'later').exists()
+
+
+def test_wt_push_refuses_a_merged_branch(monkeypatch, tmp_path, capsys):
+    """wt push: a branch whose MR is merged stops before git push; an unread MR state only warns."""
+    from types import SimpleNamespace
+    from _kit import stops
+    from _kit.proc import ExeResult
+    from crafty.lib import wt as W
+    pushed, ok = [], ExeResult(0, 'f', '')
+    for k, v in {'resolve_wt': lambda d: str(tmp_path), 'meta': lambda *a: ['main'], 'git': lambda *a, **k: ok, 'g': lambda *a, **k: '', 'behind': lambda *a: 0}.items():
+        monkeypatch.setattr(W, k, v)
+    monkeypatch.setattr(W.P, 'assert_slot_own', lambda *a: None)
+    monkeypatch.setattr(stops, 'push', lambda *a, **k: pushed.append(a) or ExeResult(1, '', 'no remote'))
+    monkeypatch.setattr(W.host, 'merged_branch_push', lambda d, b: (f'{b} is merged', ''))
+    with pytest.raises(SystemExit):
+        W._push(SimpleNamespace(dir='x', agent=''))
+    assert not pushed and 'wt push refused: f is merged' in capsys.readouterr().err
+    monkeypatch.setattr(W.host, 'merged_branch_push', lambda d, b: ('', 'not checked'))
+    assert W._push(SimpleNamespace(dir='x', agent='')) == 1 and pushed and 'WARNING: not checked' in capsys.readouterr().err
 
 
 @pytest.mark.real

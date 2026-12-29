@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-36 helpers · L39-656 storage · L659-705 verb · L708-862 orphans · L865-918 starts · L921-1095 logs
+Sections: L22-36 helpers · L39-659 storage · L662-708 verb · L711-865 orphans · L868-921 starts · L924-1098 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -614,7 +614,10 @@ def storage_round():
         h = (st.get('rescues') or {}).get(v['drive'])
         ha = mins_since(h.get('at')) if h else None   # an unparsable `at` holds nothing
         rel = gate.hold_release_gb(h)
-        held = ha is not None and ha < hm and not (rel is not None and v['free'] >= rel)
+        back = rel is not None and v['free'] >= rel
+        if back and ha is not None and ha < hm:
+            gate.end_hold(h)
+        held = ha is not None and ha < hm and not back and not h.get('released')
         if v['level'] == 'OK':
             if h:
                 set_storage_state(lambda s, v=v: (s.get('rescues') or {}).pop(v['drive'], None))

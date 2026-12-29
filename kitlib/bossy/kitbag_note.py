@@ -27,7 +27,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR (near, or the same with another value), LIKE (the nearest others, after a save), ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L37-177 cli · L180-256 lint · L259-356 start-doc shape (errors since WP0b, owner dec-kit-rewrite)
+Sections: L37-180 cli · L183-259 lint · L262-359 start-doc shape (errors since WP0b, owner dec-kit-rewrite)
 """
 import os
 import os.path as osp
@@ -130,6 +130,9 @@ def cmd_note(a):
     if verb == 'fold':
         return done(notes.fold())
     if verb == 'push':
+        if '--task' in flags and not (s('--task') or '').strip():   # an unset variable never means the direct push
+            print('note push: --task needs a task id', file=sys.stderr)
+            return 2
         return done(notes.push(task=s('--task')))
     if verb == 'tidy':
         days = s('--days')

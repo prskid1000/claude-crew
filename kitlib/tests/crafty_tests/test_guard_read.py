@@ -8,6 +8,7 @@ import json
 import os
 import subprocess
 import sys
+import time
 
 import pytest
 
@@ -543,7 +544,8 @@ def test_push_to_a_merged_mr_branch_denied(monkeypatch, tmp_path):
     remote never looks; a failed lookup passes with its note."""
     import subprocess
     from _kit import host
-    gd = importlib.import_module('crafty.lib.guard')
+    gd, gr = importlib.import_module('crafty.lib.guard'), importlib.import_module('crafty.lib.guard_rules')
+    real = gr.params.param
     seen, repo = [], tmp_path / 'app'
     subprocess.run(['git', 'init', '-q', '-b', 'm', str(repo)], check=True, capture_output=True)
     monkeypatch.setattr(host, 'merged_branch_push', lambda d, br, t=6.0: seen.append(br) or {'m': ('m is merged', ''), 'u': ('', 'u not checked')}.get(br, ('', '')))
@@ -563,6 +565,29 @@ def test_push_to_a_merged_mr_branch_denied(monkeypatch, tmp_path):
     for c in ('git push origin --delete m', 'git push origin :m', 'git push upstream m', 'git push --tags'):
         assert run(c)[0] == '', c
     assert not seen and run('git push origin u') == ('', 'u not checked')
+    monkeypatch.setattr(host, 'merged_branch_push', lambda d, br, t=6.0: seen.append(br) or time.sleep(t) or ('', f'{br} slow.'))
+    monkeypatch.setattr(gr.params, 'param', lambda k, *a, **kw: 0.6 if k == 'guard.mrStateSec' else real(k, *a, **kw))
+    assert run('git push origin a b') == ('', 'a slow.MR state of b not checked (lookup time used up): pushing unchecked')   # one shared time
+    seen.clear()
+    monkeypatch.setattr(gr, 'git_common', lambda d: 'the kit')
+    assert run('git push origin kit/x')[0] == '' and not seen   # the kit's own repo: the land train's branches
+
+
+@pytest.mark.real
+def test_a_slow_mr_lookup_never_ends_the_other_push_rules(monkeypatch, tmp_path):
+    """The host's time is not taken from git's: a protected or forced push after a slow lookup in bash -c is still refused."""
+    from _kit import host
+    gd = importlib.import_module('crafty.lib.guard')
+    subprocess.run(['git', 'init', '-q', '-b', 'm', str(tmp_path)], check=True, capture_output=True)
+    clock, now = [0.0], time.monotonic
+    monkeypatch.setattr(time, 'monotonic', lambda: now() + clock[0])
+
+    def slow(d, br, t=None):
+        clock[0] += 5.6
+        return '', f'{br} not checked'
+    monkeypatch.setattr(host, 'merged_branch_push', slow)
+    for c in ("bash -c 'git push origin a; git push origin main'", "bash -c 'git push origin a; git push --force origin b'"):
+        assert gd.judge(c, str(tmp_path))[0] == 'deny', c
 
 
 def test_temp_root_counts_by_its_real_path_too(monkeypatch, tmp_path):

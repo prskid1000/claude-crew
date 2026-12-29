@@ -123,11 +123,15 @@ def test_refs_links_keys(hst, monkeypatch):
     assert len(hst.merged_since('g/web', 'x', enough=lambda g: True)) == 100 and hst.merged_since('g/web', 'x', deadline=1) == {} and calls == [1, 2, 1]
     monkeypatch.setattr(hst, 'invoke', lambda v, a: calls.append(a['page']) or [{'iid': 1}])
     assert list(hst.merged_since('g/web', 'x')) == ['1'] and calls == [1, 2, 1, 1]   # a short page ends it
-    mrs = {'f': [{'iid': 2, 'state': 'opened', 'source_branch': 'f'}, {'iid': 3, 'state': 'merged', 'source_branch': 'f', 'web_url': 'u3', 'target_branch': 'main'}],
-           'g': [{'iid': 4, 'state': 'merged', 'source_branch': 'g'}, {'iid': 5, 'state': 'opened', 'source_branch': 'g'}], 'h': []}
+    mrs = {'f': [{'iid': 2, 'state': 'closed', 'source_branch': 'f'}, {'iid': 3, 'state': 'merged', 'source_branch': 'f', 'web_url': 'u3', 'target_branch': 'main'}],
+           'g': [{'iid': 4, 'state': 'merged', 'source_branch': 'g'}, {'iid': 5, 'state': 'opened', 'source_branch': 'g'}], 'h': [],
+           'o': [{'iid': 6, 'state': 'opened', 'source_branch': 'o'}, {'iid': 7, 'state': 'merged', 'source_branch': 'o'}],   # an older one still takes the push
+           'p': [{'iid': 8, 'state': 'merged', 'source_branch': 'p', 'source_project_id': 2, 'target_project_id': 1}],   # a fork's branch, GitLab and GitHub
+           'q': [hst.gh_mr({'number': 9, 'state': 'closed', 'merged_at': 'x', 'head': {'ref': 'q', 'repo': {'id': 2}}, 'base': {'ref': 'main', 'repo': {'id': 1}}})],
+           'r': [hst.gh_mr({'number': 9, 'state': 'closed', 'merged_at': 'x', 'head': {'ref': 'r', 'repo': {'id': 1}}, 'base': {'ref': 'main', 'repo': {'id': 1}}})]}
     monkeypatch.setattr(hst, 'merged_mrs', lambda d, b, t, s: mrs[b] if b in mrs else 1 / 0)   # merged_branch_push: the newest MR decides; a failed lookup passes
     assert hst.merged_branch_push('d', 'f')[0].startswith("f's newest MR (u3) is merged: a push here never reaches main; branch from origin/main")
-    assert hst.merged_branch_push('d', 'g') == ('', '') == hst.merged_branch_push('d', 'h')
+    assert [hst.merged_branch_push('d', b) for b in 'ghopq'] == [('', '')] * 5 and 'is merged' in hst.merged_branch_push('d', 'r')[0]
     assert hst.merged_branch_push('d', 'x')[1].startswith('MR state of x not checked (host lookup failed: ZeroDivisionError')
     monkeypatch.setattr(hst, 'main_lines', lambda r: ['f'])
     assert hst.merged_branch_push('d', 'f') == ('', '')   # a main line gives many MRs: never refused

@@ -16,18 +16,18 @@ from bossy.lib.supervise_resources import (
 
 
 # ---- release: every lease of an agent (release, board leave, workflows after each stage); idempotent
-def agent_builds(agent, dirs=()):
-    """Find live gated builds for `agent` ('*' matches all) via gate holder or worktree path."""
+def agent_builds(agent, dirs=(), queue=False):
+    """Find live gated builds (queue: the builds waiting at the gate) for `agent` ('*' matches all) via gate holder or worktree path."""
     def inside(p):
         p = _norm_path(p) if p else ''
         return bool(p) and any(w and (p == _norm_path(w) or p.startswith(_norm_path(w) + '/')) for w in dirs)   # kitty-1 never matches kitty-10
-    return [t for t in _ledger_entries(False) if agent == '*' or t.get('owner') == agent or inside(t.get('dir'))]
+    return [t for t in _ledger_entries(queue) if agent == '*' or t.get('owner') == agent or inside(t.get('dir'))]
 
 
 def stop_agent_builds(agent, reason, dirs=()):
-    """Kill live gated builds matching `agent` and annotate each with `reason`."""
+    """Kill live gated builds and gate waiters matching `agent` and annotate each with `reason`."""
     out = []
-    for t in agent_builds(agent, dirs):
+    for t in agent_builds(agent, dirs) + agent_builds(agent, dirs, queue=True):   # a left agent's waiter heads the queue and blocks the rest
         if not proc.pid_alive(int(t['pid'])):
             continue
         f = t.pop('_file')

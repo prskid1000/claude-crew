@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-589 file rules · L592-1320 command rules"""
+Sections: L16-136 helpers · L139-589 file rules · L592-1323 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -9,7 +9,7 @@ from _kit import config, host, params, paths, stops
 from _kit.log import who, write_log
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
     C_ARG, CD_WORDS, DOC_EXT, GUI_EXE, K, QUOTED_RX, SEG_RX, _DOC_RX, _HD_RX, _HS_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
-    _git, _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
+    _git, _git_left, _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
     strip_data, strip_docs, under)
 
 
@@ -1049,9 +1049,12 @@ class _CommandRules:
         share guard.mrStateSec (the warm server answers every session in turn); past it or on a failed lookup the push goes on with a note."""
         k = (_s(d).lower(), br)
         if k not in self.mr_seen:
+            t0 = time.monotonic()
             self.mr_end[0] = self.mr_end[0] or time.monotonic() + float(params.param('guard.mrStateSec'))
             left = self.mr_end[0] - time.monotonic()
             self.mr_seen[k] = host.merged_branch_push(d, br, left) if left > 0.5 else ('', f'MR state of {br} not checked (lookup time used up): pushing unchecked')
+            if _git_left:
+                _git_left[1] += time.monotonic() - t0   # the host's time never uses up git's: the rules after it still run
         return self.mr_seen[k][0]
 
     # ---- live writes: shell writes into the live clone or off the layout

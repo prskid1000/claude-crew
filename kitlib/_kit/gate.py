@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L22-197 memory · L200-364 gpu · L367-464 locks
+Sections: L22-209 memory · L212-376 gpu · L379-476 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -104,6 +104,17 @@ def hold_release_gb(h):
     return None if f is None else round(max(float(setting('storage.rescueFloorGB', 10)), float(f) + float(setting('storage.scanDropGB', 1))), 1)
 
 
+def end_hold(h):
+    """Mark rescue record h released in the storage state: a build's own output never brings the same hold back; a new rescue is a new record."""
+    f = osp.join(paths.kit_path('storage'), 'state.json')
+    with contextlib.suppress(OSError, ValueError), locked(f):   # not written: the free space decides again next time
+        s = json.loads(read_text(f) or '{}')
+        r = (s.get('rescues') or {}).get(h.get('drive'))
+        if r and r.get('at') == h.get('at') and not r.get('released'):
+            r['released'] = paths.kit_stamp('stored')
+            write_atomic(f, json.dumps(s, indent=2, ensure_ascii=False))
+
+
 def disk_hold(free_gb=None):
     """Active disk-rescue hold on a kit drive -> its record + until (datetime), release (GB), freeNow (GB); or None. It ends
     storage.holdMinutes after the rescue, or once the drive's free space is back at hold_release_gb (free_gb(root) or a live read)."""
@@ -114,7 +125,7 @@ def disk_hold(free_gb=None):
     lim, now = float(setting('storage.holdMinutes', 60)), _now()
     for h in (hs.values() if isinstance(hs, dict) else []):
         at = _dt((h or {}).get('at'))
-        if not (h and h.get('kit') and at and (now - at).total_seconds() / 60 < lim):
+        if not (h and h.get('kit') and at and not h.get('released') and (now - at).total_seconds() / 60 < lim):
             continue
         rel, fn = hold_release_gb(h), None
         if rel is not None and h.get('root'):
@@ -124,6 +135,7 @@ def disk_hold(free_gb=None):
             except OSError:
                 fn = None
         if fn is not None and fn >= rel:
+            end_hold(h)
             continue
         return dict(h, until=at + datetime.timedelta(minutes=lim), release=rel, freeNow=fn)
     return None

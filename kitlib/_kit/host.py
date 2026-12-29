@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1176 repos
+Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1177 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -460,7 +460,7 @@ def gh_mr(p):
                    'commits': p.get('commits'), 'draft': bool(p.get('draft')), 'has_conflicts': p.get('mergeable') is False,
                    'detailed_merge_status': 'conflict' if p.get('mergeable_state') == 'dirty' or p.get('mergeable') is False else _s(p.get('mergeable_state')),
                    'merge_when_pipeline_succeeds': bool(p.get('auto_merge')), 'web_url': p.get('html_url'), 'author': (p.get('user') or {}).get('login'),
-                   'description': _s(p.get('body'))})
+                   'fork': (hd.get('repo') or {}).get('id') != (bs.get('repo') or {}).get('id'), 'description': _s(p.get('body'))})
 
 
 def wait_green(a, m):
@@ -899,7 +899,7 @@ def merged_mrs(d, branch='', target='', state='merged', iid=''):
 
 
 def branch_mr_state(d, branch, timeout):
-    """The newest MR (highest iid) of branch on checkout d's origin -> (state, web_url, target); ('', '', '') no MR; (None, why, '')
+    """The newest open MR, else the newest MR (highest iid), of branch on checkout d's origin -> (state, web_url, target); ('', '', '') no MR; (None, why, '')
     a failed or slower-than-timeout lookup (callers fail open)."""
     box = {}
 
@@ -918,9 +918,10 @@ def branch_mr_state(d, branch, timeout):
     if box['f']:
         return None, f"host lookup failed: {box['f']}", ''
     mrs = [m for m in box.get('v') or [] if isinstance(m, dict) and _s(m.get('source_branch')) == branch
-           and _s(m.get('source_project_id') or m.get('target_project_id')) == _s(m.get('target_project_id'))]   # a fork's same-named branch is another branch
+           and not m.get('fork') and _s(m.get('source_project_id') or m.get('target_project_id')) == _s(m.get('target_project_id'))]   # a fork's same-named branch is another branch
     if not mrs:
         return '', '', ''
+    mrs = [m for m in mrs if _s(m.get('state')) == 'opened'] or mrs   # an open MR still takes the push
     m = max(mrs, key=lambda x: int(_s(x.get('iid'))) if _s(x.get('iid')).isdigit() else 0)
     return _s(m.get('state')), _s(m.get('web_url')), _s(m.get('target_branch'))
 

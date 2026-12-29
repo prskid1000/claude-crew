@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1118 write · L1121-1316 tidy · L1319-1330 moved"""
+Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1118 write · L1121-1326 tidy · L1329-1340 moved"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -1152,6 +1152,10 @@ def push(kit=None, task=''):
     st = proc.git(org, '-c', 'core.quotePath=false', 'status', '--porcelain', '--', 'notes', *old, 'rules')
     gone = re.findall(r'(?m)^ D "?(rules/[^"\n]+\.md)"?$', st.out)   # a rule file note migrate rules moved; an edited rule file stays out
     rows = [x for x in st.out.split('\n') if x.strip() and (not x[3:].strip('"').startswith('rules/') or x[3:].strip('"') in gone)]   # never strip: the XY columns
+    ahead = proc.git_lines(org, 'log', '--format=%h', '@{u}..HEAD') if task else []
+    if ahead:
+        return 1, (f'note push: {len(ahead)} local commit(s) in {org} are not on origin and would stay out of the MR: '
+                   f'git -C {org} reset --soft @{{u}}, git -C {org} reset -q, then note push --task again')
     if not rows:
         return 0, 'note push: nothing to commit'
     n, what = len(rows), ['notes'] + [f for f in old if re.search(rf'(?m) {re.escape(f)}$', st.out)] + gone
@@ -1184,14 +1188,15 @@ def _push_mr(org, n, what, task):
     try:
         g(org, 'fetch', '-q', 'origin', target)
         g(org, 'add', '-A', '--', *what)
-        g(org, 'diff', '--cached', '--binary', f'--output={pf}', '--', *what)   # git writes it: bytes as they are (a text read strips the last blank line)
-        staged = [x.split('\t') for x in g(org, '-c', 'core.quotePath=false', 'diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--', *what).splitlines() if '\t' in x]
+        tree = g(org, 'write-tree').strip()   # one snapshot for the patch and the list: another session may stage meanwhile
+        g(org, 'diff', '--binary', '--no-ext-diff', '--no-textconv', '--no-color', '--src-prefix=a/', '--dst-prefix=b/', f'--output={pf}', 'HEAD', tree, '--', *what)   # git writes it: bytes as they are (a text read strips the last blank line)
+        staged = [x.split('\t') for x in g(org, '-c', 'core.quotePath=false', 'diff', '--raw', '--no-abbrev', '--no-renames', 'HEAD', tree, '--', *what).splitlines() if '\t' in x]
         g(org, 'reset', '-q', '--', *what)   # back to unstaged: a failure below leaves the files as they were
         side = osp.join(sd, paths.slug(br))
         g(org, 'worktree', 'add', '-q', '-b', br, side, f'origin/{target}')
         g(side, 'apply', '--3way', '--index', pf)
         g(side, 'commit', '-q', '-m', f'docs(notes): {n} note file(s) changed ({tag})')
-        r = stops.push(side, '-q', '-u', 'origin', br, run='org-notes', branch=br)
+        r = stops.push(side, '-q', '-u', 'origin', br, run='org-notes', branch=br, task=tag)
         if r.code:
             raise RuntimeError(f"git push failed: {(r.err or r.out).strip()[:300]}")
     except RuntimeError as e:
@@ -1205,14 +1210,19 @@ def _push_mr(org, n, what, task):
     kept = []
     for raw, f in staged:   # on the pushed branch now: the live checkout back to its HEAD, so setup pulls again
         new, code = raw.split()[3], raw.split()[4]
-        now = proc.git(org, 'hash-object', '--', f).out.strip() if osp.exists(osp.join(org, f)) else ''
-        if now != ('' if code.startswith('D') else new):   # changed again during the push (another session): kept, never lost
+        live, aside = osp.join(org, f), osp.join(sd, f'{paths.slug(br)}.live')
+        with contextlib.suppress(OSError):   # gone, or held open: then it counts as changed
+            os.replace(live, aside)   # a save from here on makes a new file, never overwritten below
+        now = proc.git(org, 'hash-object', f'--path={f}', '--', aside).out.strip() if osp.exists(aside) else ''
+        same, fresh = now == ('' if code.startswith('D') else new), osp.exists(live)
+        if fresh or not same:   # changed again during the push (another session): kept, never lost
             kept.append(f)
-        elif code.startswith('A'):
-            with contextlib.suppress(OSError):
-                os.remove(osp.join(org, f))
-        else:
-            proc.git(org, 'checkout', '-q', 'HEAD', '--', f)
+        if not (same or fresh) and osp.exists(aside):
+            os.replace(aside, live)
+        elif same and not fresh and not code.startswith('A'):
+            proc.git(org, 'checkout-index', '-q', '-u', '--', f)   # no -f: never over an existing file
+        with contextlib.suppress(OSError):
+            os.remove(aside)
     staged = [(raw.split()[4], f) for raw, f in staged]
     ha, url = host.origin_ha(org), ''
     if ha:

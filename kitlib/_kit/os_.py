@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-115 files · L118-199 watch · L202-369 processes · L372-437 spend · L440-593 links · L596-670 tools · L673-714 env ·
-  L717-784 flagged
+Sections: L20-115 files · L118-199 watch · L202-369 processes · L372-437 spend · L440-595 links · L598-672 tools · L675-716 env ·
+  L719-786 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, subprocess, sys, time   # base64, hashlib, shutil, uuid: where used, the hooks load this file
 import os.path as osp
@@ -492,6 +492,13 @@ def set_node_modules(to, from_, src_root='', wt_root=''):
             ws += [c for c in ls(e) if _is_link(c) and in_src(_link_target(c))]
     mk = (lambda p, t: dir_link(p, t)) if IS_WINDOWS else (lambda p, t: os.symlink(t, p, target_is_directory=True))
     exists = osp.lexists(to)
+    marker, want = osp.join(to, '.kit-farm.json'), f'{from_}|{wt_root}'
+    ours = False
+    if exists and not _is_link(to) and osp.isfile(marker):
+        with open(marker, encoding='utf-8-sig') as fh:
+            ours = fh.read().strip() == want
+    if not ws and ours:
+        return False   # the source is being installed: its farm stays
     if not ws:
         if exists and _is_link(to) and _link_target(to) == from_:
             return False
@@ -499,11 +506,6 @@ def set_node_modules(to, from_, src_root='', wt_root=''):
             remove_node_modules(to)
         dir_link(to, from_)
         return True
-    marker, want = osp.join(to, '.kit-farm.json'), f'{from_}|{wt_root}'
-    ours = False
-    if exists and not _is_link(to) and osp.isfile(marker):
-        with open(marker, encoding='utf-8-sig') as fh:
-            ours = fh.read().strip() == want
     if exists and not ours:
         remove_node_modules(to)
     os.makedirs(to, exist_ok=True)
