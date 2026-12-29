@@ -31,7 +31,7 @@ from helpers import AREA_PRINT_LINES, area_print, file_key, last_on, real_smokes
 EXTENDED = ('compact', 'crash-events', 'crash-looks', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
             'task-items', 'usage')   # --set extended
-ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'checkpoint-wip', 'cleanup-builds', 'cli', 'clock-fmt-locks', 'config',
+ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'check', 'checkpoint-wip', 'cleanup-builds', 'cli', 'clock-fmt-locks', 'config',
              'config-lanes', 'conftest', 'container-tests', 'contracts', 'crafty', 'crash', 'dash-tabs', 'decide-ask', 'decide-rule-word', 'decide-rules', 'deploy-compare', 'deploy-merge',
              'deploy-schedule', 'deploys', 'envy', 'events', 'fixloop', 'gate-os-leases', 'guard-basetools', 'guard-read', 'guard-server', 'guard-unwrap',
              'helpers-workflow', 'helpers-workflow-waiver', 'host', 'kit-admin', 'kit-tests-runner', 'kitbag-budget', 'kitbag-flow', 'kitbag-modes', 'kitbag-serve-live',
