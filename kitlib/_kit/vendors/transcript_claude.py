@@ -2,12 +2,12 @@
 when adapters.load('transcript', 'claude') imports it. The tail reader is _kit/status.py transcript_tail.
 Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library).
 
-Sections: L15-37 _tool_what · L40-42 _root · L45-94 _last · L97-100 _text · L103-109 _first · L117-145 _feed_line ·
-  L148-175 _feed · L178-184 _thinks · L187-190 _meta"""
+Sections: L15-37 _tool_what · L40-42 _root · L45-94 _last · L97-100 _text · L103-109 _first · L118-125 _slot · L128-133 _through ·
+  L136-181 _feed_line · L184-217 _feed · L220-226 _thinks · L229-232 _meta"""
 import contextlib, glob, itertools, os, re
 import os.path as osp
 
-from .. import adapters, jsonio
+from .. import adapters, clock, jsonio
 from ..markdown import s_
 from ..status import _mtime, transcript_tail
 
@@ -112,6 +112,25 @@ def _first(a, verb):
 FEED_FIRST = (256 * 1024, 2 * 1024 * 1024)   # bytes of the end read at the first call; more only when they hold no words
 FEED_NEXT = 16 * 1024 * 1024   # a later call reads all that is new, one big record too, up to this
 FEED_KEEP = 40
+FEED_SLOTS = 13   # time slots kept
+
+
+def _slot(st, t, n=0, bad=0):
+    """The time slot of epoch t: {n (steps), bad (failed ones), at, end (epoch s), step, said (its last words, raw)}; the oldest leave."""
+    k = int(t // st['slot'])
+    x = st['acts'].setdefault(k, {'n': 0, 'bad': 0, 'at': t, 'end': t, 'step': '', 'said': ''})
+    x.update(n=x['n'] + n, bad=x['bad'] + bad, at=min(x['at'], t), end=max(x['end'], t))
+    for old in sorted(st['acts'])[:-FEED_SLOTS]:
+        del st['acts'][old]
+    return x
+
+
+def _through(st, since, t, step):
+    """A call that ran from since to t was work in each slot it touched, with the step's words where the slot has none."""
+    for k in range(max(int(since // st['slot']), int(t // st['slot']) - FEED_SLOTS) + 1, int(t // st['slot']) + 1):
+        x = _slot(st, k * st['slot'])
+        x['end'] = max(x['end'], min(t, (k + 1) * st['slot'] - 1))
+        x['step'] = x['step'] or step
 
 
 def _feed_line(st, o):
@@ -121,10 +140,21 @@ def _feed_line(st, o):
     c, at = m.get('content'), s_(o.get('timestamp'))
     c = c if isinstance(c, list) else [{'type': 'text', 'text': s_(c)}]
     st.update(at=at or st['at'], end=None)   # any later record: it goes on
+    t = clock.parse(at) if st['slot'] and at else None
+    t = t.timestamp() if t else 0
+    if t:
+        st['from'] = st['from'] or t
+        _slot(st, t)
     if o['type'] == 'user':
         for b in c:
             if isinstance(b, dict) and b.get('type') == 'tool_result':
-                st['tools'].pop(s_(b.get('tool_use_id')), None)
+                i = s_(b.get('tool_use_id'))
+                since, step = st['tools'].pop(i, None), st['calls'].pop(i, '')
+                since = clock.parse(since) if since and t else None
+                if since:
+                    _through(st, since.timestamp(), t, step)
+                if t and b.get('is_error'):
+                    _slot(st, t, bad=1)
         if o.get('toolEndsTurn') or '[Request interrupted by user' in _text(o):
             st['end'] = {'at': at, 'text': st['said'] if o.get('toolEndsTurn') else '', 'killed': not o.get('toolEndsTurn')}
         return
@@ -136,23 +166,31 @@ def _feed_line(st, o):
         words = s_(b.get('thinking') if kind == 'thought' else b.get('text') if kind == 'text' else i.get('description')).strip()
         if kind == 'step':
             st['tools'][s_(b.get('id'))] = at
+            st['calls'][s_(b.get('id'))] = words
+            if t:
+                _slot(st, t, n=1)
             if b.get('name') == 'StructuredOutput':
                 st['said'] = jsonio.compact(i)
         if kind and words:
             st['items'][kind] = [*st['items'].get(kind, []), {'at': at, 'text': words}][-FEED_KEEP:]
+            if t:
+                _slot(st, t)['step' if kind == 'step' else 'said'] = words
     if m.get('stop_reason') == 'end_turn' or o.get('isApiErrorMessage'):
         st['tools'].clear()
+        st['calls'].clear()
         st['end'] = {'at': at, 'text': _text(o), 'killed': bool(o.get('isApiErrorMessage'))}
 
 
 def _feed(a, verb):
     """What a transcript says since the last call, only its new bytes read: a['state'] ({} at first, kept by the caller) gets items
-    {thought, text, step: [{at, text}]}, tools {id of a call still running: since}, at (the last record), end {at, text, killed} | None."""
+    {thought, text, step: [{at, text}]}, tools {id of a call still running: since}, at (the last record), end {at, text, killed} | None.
+    a['slot'] (seconds) counts the work per time slot too: acts {slot number: _slot}, from (the first record read), whole (read from its start)."""
     f, st = s_(a.get('file')), a['state']
     size = osp.getsize(f)
     if not st or size < st['pos']:
         st.clear()
-        st.update(pos=0, items={}, tools={}, at='', end=None, said='')
+        st.update(pos=0, items={}, tools={}, calls={}, at='', end=None, said='', slot=a.get('slot') or 0, acts={}, whole=True)
+        st['from'] = 0
     if size == st['pos']:
         return st
     first = not st['pos']
@@ -160,6 +198,10 @@ def _feed(a, verb):
         pos = max(st['pos'], size - back)
         if pos > st['pos'] and not first:   # a gap: the results of open calls may be in it
             st['tools'].clear()
+            st['calls'].clear()
+        if first:   # a second, longer look counts from the start
+            st.update(acts={}, whole=pos == 0)
+            st['from'] = 0
         with open(f, 'rb') as fh:
             fh.seek(pos)
             raw = fh.read(size - pos)

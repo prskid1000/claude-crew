@@ -8,10 +8,12 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
 - Place (groups): the Runs tab's tree, session > run > agent. A run with a brief or two agents is a group; kit, deploy, review and watch work and a
   lone agent stand under their kind. A group keeps its place and its name while the server lives.
 - Words: its thoughts; an agent without any: its written texts, else its steps' descriptions. Never a command or a tool's output.
+- Cells (heat): the feed counts each agent's steps per SLOT as it reads, no extra read; what it did not read is marked, not shown as idle. An ended agent is a
+  cell by its outcome.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L29-85 words · L88-159 agents · L162-255 groups · L258-373 answers
+Sections: L32-95 words · L98-169 agents · L172-265 groups · L268-312 cells · L315-437 answers
 """
-import datetime, os, re, threading, time
+import datetime, functools, os, re, threading, time
 import os.path as osp
 
 from _kit import adapters, clock, jsonio, log, paths, status
@@ -19,7 +21,8 @@ from _kit.leases import holder_alive
 
 HOURS, LOOK, KEEP = 3, 15.0, 2.0   # h an ended agent is listed, s between full looks, s an answer is reused
 QUIET_MIN, GONE_MIN, WAIT_HOURS = 10, 60, 6
-DONE, CUT = 6, 700   # rows of the finished list, characters of one thought
+DONE, NEW, CUT = 60, 6, 700   # ended agents sent (a cell each), the newest of them (the page's rows), characters of one thought
+SLOT, NAMED = 900, 3   # s of one cell of a run's strip, agents a cell names
 _LOCK = threading.Lock()
 _A = {}      # transcript path -> {st (the feed's state), meta, row, born}
 _G = {}      # (session, run) -> its group: {at (first joined, epoch s), lead (kind), title, own (a group of its own)}
@@ -70,6 +73,13 @@ def clean(text):
     s = re.sub(r'\*\*|__|`|^\s*#+\s*|^\s*[-*]\s+', '', s, flags=re.M)
     s = ' '.join(s.split())
     return s if len(s) <= CUT else s[:CUT].rsplit(' ', 1)[0] + ' …'
+
+
+@functools.lru_cache(4096)
+def _short(text):
+    """clean() for a cell's popover: one short line without the marks the popover reads as a layout."""
+    s = re.sub(r'\s*[|·]\s*', ', ', clean(text)).rstrip(' :')
+    return s if len(s) <= 140 else s[:140].rsplit(' ', 1)[0] + ' …'
 
 
 def words(st, n):
@@ -242,7 +252,7 @@ RANK = {'run': 0, 'quiet': 1, 'wait': 2}
 
 
 def tree(live):
-    """[(path, agent, its list row)] as the page's tree, in an order only a change of state moves: [{id, name, groups: [{id, name, run, since, agents: [id]}]}]."""
+    """[(path, agent, its list row)] as the page's tree, in an order only a change of state moves: [{id, name, groups: [{id, name, run, since, agents: [id], heat, blind}]}]."""
     from bossy.lib.screens import cached
     ses = {}
     for f, a, d in sorted(live, key=lambda x: (RANK[x[2]['state']], x[1]['born'], x[2]['id'])):
@@ -253,6 +263,53 @@ def tree(live):
         s = cached(paths.kit_path('live-sessions') + f'/{sid}.json') or {}
         out.append((str(s.get('started') or ''), sid, {'id': f'nw-{sid[:8]}', 'name': clean(s.get('name')) or sid[:8], 'groups': [gs[k] for k in sorted(gs)]}))
     return [x[2] for x in sorted(out, key=lambda x: x[:2])]
+
+
+# ---- cells: a run's work per time slot, how an agent ended
+def heat(groups, now):
+    """Each group's strip from all its agents, the ended too: heat {slot number: {n (steps), more (agents not named), by: [{name, n, bad, at, end, step}]}},
+    blind (ms; before it an agent's work was not read: the feed starts at a long transcript's end)."""
+    by = {g['id']: g for g in groups}
+    for g in groups:
+        g.update(heat={}, blind=0)
+    k0 = int(now // SLOT) - HOURS * 3600 // SLOT + 1
+    for f, a in _A.items():
+        g = by.get(_place(f, a)[2]['id'])
+        if not g:
+            continue
+        st = a['st']
+        if not st.get('whole', True):
+            g['blind'] = max(g['blind'], int((st['from'] or now) * 1000))
+        name = f"{_name(a)} ({clean(a['row'].get('agent') or a['meta']['agentType']) or 'agent'})"
+        acts = {k: x for k, x in (st.get('acts') or {}).items() if k >= k0}
+        since = min((_epoch(x) or now for x in st['tools'].values()), default=None) if not st.get('end') and not a['dead'] else None
+        if since:   # a step still runs: work up to now
+            step = next((w for w in reversed(list(st['calls'].values())) if w), '')
+            for k in range(max(k0, int(since // SLOT)), int(now // SLOT) + 1):
+                x = acts.get(k) or {'n': 0, 'bad': 0, 'at': k * SLOT, 'end': 0, 'step': step, 'said': ''}
+                acts[k] = {**x, 'end': max(x['end'], min(now, (k + 1) * SLOT - 1))}
+        for k, x in acts.items():
+            c = g['heat'].setdefault(str(k), {'n': 0, 'more': 0, 'by': []})
+            c['n'] += x['n']
+            c['by'].append({'name': _short(name), 'n': x['n'], 'bad': x['bad'], 'at': int(x['at'] * 1000), 'end': int(x['end'] * 1000), 'step': _short(x['step']) or _short(x['said'])})
+    for g in groups:
+        for c in g['heat'].values():
+            c['by'].sort(key=lambda x: (-x['n'], x['at'], x['name']))
+            c['more'], c['by'] = max(0, len(c['by']) - NAMED), c['by'][:NAMED]
+
+
+def outcome(state, text):
+    """How an ended agent ended: done | failed | blocked | stopped; judged on its raw answer, only this word leaves."""
+    if state == 'stopped':
+        return 'stopped'
+    b = re.sub(r'^```\w*|```$', '', str(text or '').strip()).strip()
+    j = jsonio.loads_or_text(b) if b.startswith('{') else None
+    if isinstance(j, dict):
+        w = next((str(j[k]) for k in ('verdict', 'result', 'status', 'state') if isinstance(j.get(k), str) and j[k]), '')
+        m = re.match(r'(fail|red|block)(?:ed|ure)?\b', w, re.I)
+    else:   # a sentence like "Failed tests are fixed" is no failure
+        m = re.match(r'[\W_]*(?:(?:result|status|verdict)[\W_]+)?((?:FAIL|BLOCK)(?=(?:ED)?\b)|(?:Fail|Block)(?=ed\s*(?:[·:,.*]|$)))', b)
+    return 'done' if not m else 'blocked' if m.group(1).lower() == 'block' else 'failed'
 
 
 # ---- answers: the list, one agent's panel
@@ -295,6 +352,7 @@ def _item(f, a, now):
     if state in ('done', 'stopped'):
         d['since'] = int(min(d['since'], d['at']))
         d['result'] = result((st.get('end') or {}).get('text'))
+        d['out'] = outcome(state, (st.get('end') or {}).get('text'))
     elif state == 'wait':
         w = re.sub(r'^\W*WAITING:\s*', '', st['end']['text'])
         d['waits'] = clean(w.split('\n')[0]) if clean(w) else ''
@@ -310,13 +368,13 @@ def _fresh(now):
     for f, a in list(_A.items()):
         try:
             a['moved'] = os.stat(f).st_mtime
-            adapters.invoke('transcript', 'claude', 'feed', {'file': f, 'state': a['st']})
+            adapters.invoke('transcript', 'claude', 'feed', {'file': f, 'state': a['st'], 'slot': SLOT})
         except OSError:
             _A.pop(f, None)
 
 
 def running(now=None):
-    """The page's list: {now, on (thinking is stored), agents: running ones with their last 4 words, tree: their groups, done: the last ones ended, last: when anyone last wrote}."""
+    """The page's list: {now, on (thinking is stored), agents: running ones with their last 4 words, tree: their groups, done: the last ones ended, ended: how many by outcome, last: when anyone last wrote}."""
     with _LOCK:
         now = now or time.time()
         if _AT['said'] and 0 <= now - _AT['saidAt'] < KEEP:
@@ -330,8 +388,14 @@ def running(now=None):
             else:
                 d['src'], d['words'] = words(a['st'], 4)
                 live.append((f, a, d))
-        _AT.update(saidAt=now, said={'now': int(now * 1000), 'on': adapters.invoke('transcript', 'claude', 'thinks'), 'agents': [d for _, _, d in live], 'tree': tree(live),
-                                     'done': sorted(done, key=lambda d: -d['at'])[:DONE], 'last': int(_AT['last'] * 1000)})
+        groups = tree(live)
+        heat([g for s in groups for g in s['groups']], now)
+        ended, done = {}, sorted(done, key=lambda d: -d['at'])
+        for d in done:
+            ended[d['out']] = ended.get(d['out'], 0) + 1
+        first = sorted(done[NEW:], key=lambda d: d['out'] == 'done')   # many ended: the ones that went wrong keep their cell
+        _AT.update(saidAt=now, said={'now': int(now * 1000), 'on': adapters.invoke('transcript', 'claude', 'thinks'), 'agents': [d for _, _, d in live], 'tree': groups, 'slot': SLOT * 1000, 'slots': HOURS * 3600 // SLOT, 'ended': ended,
+                                     'done': sorted(done[:NEW] + first[:DONE - NEW], key=lambda d: -d['at']), 'last': int(_AT['last'] * 1000)})
         return _AT['said']
 
 

@@ -12,9 +12,9 @@ import os.path as osp
 from _kit import jsonio, paths
 
 # (tab, name, its sections top to bottom); CLIENT ones are drawn by lib/<screens | thoughts>.js, they have no file. kitbag_serve.py SECTIONS lists the files.
-TABS = (('now', 'Now', ('flags', 'now', 'screens')), ('runs', 'Runs', ('timeline', 'done', 'runs', 'holds')), ('machine', 'Machine', ('machine',)),
+TABS = (('now', 'Now', ('flags', 'now', 'ended', 'screens')), ('runs', 'Runs', ('timeline', 'done', 'runs', 'holds')), ('machine', 'Machine', ('machine',)),
         ('performance', 'Performance', ('trends',)), ('settings', 'Settings', ('settings',)))
-CLIENT = ('screens', 'now')
+CLIENT = ('screens', 'now', 'ended')
 LANE_HOURS = 3
 LANES, ROWS, DONE = 12, 4, 12   # runs in the time line, bars above each other in one, rows of Just finished
 
@@ -157,7 +157,7 @@ def pick_js():
     """Head script: the open tab (address, else the last one, else Now) and its sections' files."""
     m = {k: files(k) for k, _, _ in TABS}
     return ('window.KC_T=' + jsonio.compact(m) + ";window.kcTabOf=function(a){var h=(a||location.hash).slice(1),k,l=null;if(KC_T[h])return h;h=h.replace(/^sec-/,'');"
-            "h={screens:'now',flagmap:'flags','fl-know':'flags','fl-note':'flags'}[h]||h;for(k in KC_T)if(KC_T[k].indexOf(h)>=0)return k;"
+            "h={screens:'now',ended:'now',flagmap:'flags','fl-know':'flags','fl-note':'flags'}[h]||h;for(k in KC_T)if(KC_T[k].indexOf(h)>=0)return k;"
             "try{l=localStorage.getItem('kc-tab')}catch(e){}return KC_T[l]?l:'now'};window.KC_TAB=kcTabOf();document.documentElement.dataset.tab=KC_TAB;")
 
 

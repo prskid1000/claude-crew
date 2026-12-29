@@ -2,7 +2,7 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-739 page · L742-942 delivery · L945-1303 page assets
+Sections: L17-49 rows · L52-740 page · L743-943 delivery · L946-1307 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
@@ -517,7 +517,8 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         secs['settings'] = section('settings', 'Settings', n_keys, ps(set_body), open=True, extra=set_copy + as_of)
     secs = {k: ss.label_case(v) for k, v in secs.items()}
     drawn = {'screens': section('screens', 'Test screens', {'h': '…'}, '<p class="tvn empty">Looking for test browsers and phones</p><div class=tvg></div>', open=True),
-             'now': section('now', 'Running now', {'h': '…'}, '<p class="thn empty">Looking for agents</p><div class="thl rtl"></div><div class=thd></div>', open=True)}
+             'now': section('now', 'Running now', {'h': '…'}, '<p class="thn empty">Looking for agents</p><div class="thl rtl"></div>', open=True),
+             'ended': section('ended', 'Finished in the last hours', {'h': '…'}, '<div class=thd></div>', open=True).replace('<details ', '<details hidden ', 1)}
     lay = ss.label_case(f"{brand}{tbar}<main class=wrap>{folds}{tabs.panels(lambda n: drawn.get(n) or f'<!--kc:{n}-->')}<p id=nm class=empty hidden>No match.</p></main>")
     top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}{SCREENS_CSS}{THOUGHTS_CSS}{tabs.TABS_CSS}</style>"
            "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}" + tabs.pick_js() + "</script></head><body>")
@@ -986,7 +987,7 @@ PAGE_CSS = (
     '.tb{display:flex;gap:8px}input[type=search]:focus{border-color:var(--sage)}input[type=search],button{min-height:40px}button{min-width:40px;justify-content:center;font:inherit;font-size:12px;'
     'color:var(--mt);background:var(--sf);border:1px solid var(--ln);border-radius:8px;padding:6px 10px;cursor:pointer;display:inline-flex;align-items:center}button:hover{color:var(--fg)}'
     'button[aria-pressed=true]{color:var(--sage2)}.chip{display:inline-flex;align-items:center;gap:5px;padding:1px 8px;border-radius:999px;font-size:11px;font-weight:600;letter-spacing:.03em;'
-    'background:var(--sf2);color:var(--mt);white-space:nowrap}.chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.85}.chip.ok,.s-act{color:var(--sage2);'
+    'background:var(--sf2);color:var(--mt);white-space:nowrap}.chip::before{content:"";width:6px;height:6px;border-radius:50%;background:currentColor;opacity:.85}.chip.ok,.s-act{color:color-mix(in srgb,var(--sage2) 55%,var(--fg));'
     'background:color-mix(in srgb,var(--sage) 17%,transparent)}.chip.warn,.s-oth,.lv.WATCH{color:color-mix(in srgb,var(--watch) 55%,var(--fg));background:color-mix(in srgb,var(--watch) 16%,transparent)}'
     '.chip.bad,.s-stuck,.lv.ACT{color:color-mix(in srgb,var(--act) 55%,var(--fg));background:color-mix(in srgb,var(--act) 15%,transparent)}.s-fin{color:color-mix(in srgb,var(--slate) 55%,var(--fg));'
     'background:color-mix(in srgb,var(--slate) 14%,transparent)}.wrap{max-width:1800px;margin:0 auto;padding:10px 20px 24px}.cg{display:flex;flex-wrap:wrap;gap:var(--cgap,8px);align-items:flex-start}'
@@ -1169,12 +1170,15 @@ THOUGHTS_CSS = (
     '.thw{min-width:0;max-width:130ch}.thm{margin:0;font-size:15px;line-height:1.5;color:var(--fg);overflow-wrap:anywhere}'
     '.thm.no{color:var(--mt);font-size:13px}.tho{margin:6px 0 0;padding:0;list-style:none}.tho li{font-size:12.5px;line-height:1.55;color:var(--mt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tho li+li{opacity:.92}'
     '.tht{text-align:right;font-size:12.5px;color:var(--mt);font-variant-numeric:tabular-nums}.tht b{display:block;font-weight:600;color:var(--fg)}.thg{display:block;white-space:nowrap}.thg::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--sage);margin-right:6px;vertical-align:1px}'
-    '.thl,.thd{margin:0 -8px;padding:0 8px}.old .thl{opacity:.45}.thn{margin:0 0 6px}.thn.warn{color:var(--watch)}.thd h3{margin:14px 0 4px}.thf{display:grid;grid-template-columns:minmax(200px,300px) minmax(0,1fr) 128px;gap:20px;padding:5px 8px;margin:0 -8px;border-top:1px solid var(--ln);font-size:13px;cursor:pointer;border-radius:6px}'
-    '.thf:hover{background:color-mix(in srgb,var(--sf2) 45%,transparent)}.thf b{font-weight:600}.thf>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.thf>:nth-child(2){color:var(--mt)}.thf>:last-child{text-align:right;color:var(--mt);font-variant-numeric:tabular-nums}'
+    '.thl,.thd{margin:0 -8px;padding:0 8px}.old :is(.thl,.thd){opacity:.45}.thn{margin:0 0 6px}.thn.warn{color:var(--watch)}.thd>.m{margin:6px 0 0}.thf{display:grid;grid-template-columns:82px minmax(200px,300px) minmax(0,1fr) 128px;align-items:center;gap:20px;padding:5px 8px;margin:0 -8px;border-top:1px solid var(--ln);font-size:13px;cursor:pointer;border-radius:6px}'
+    '.thf:hover{background:color-mix(in srgb,var(--sf2) 45%,transparent)}.thf b{font-weight:600}.thf>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.thf>.chip{justify-self:start}.thf>:nth-child(3){color:var(--mt)}.thf>:last-child{text-align:right;color:var(--mt);font-variant-numeric:tabular-nums}'
+    '.thh{flex:none;width:220px;height:14px;align-self:center;grid-template-columns:repeat(var(--n),minmax(0,1fr))}.thh i{background:color-mix(in srgb,var(--sage) var(--a),var(--sf2))}.thh i.na{background:none;box-shadow:inset 0 0 0 1px var(--ln)}'
+    '.the{grid-template-columns:repeat(auto-fill,18px);height:auto;margin:2px 0 8px;gap:3px}.the i{height:18px;line-height:18px;font-size:11px;background:color-mix(in srgb,var(--sage) 45%,var(--sf))}.the i:is(.failed,.stopped){background:color-mix(in srgb,var(--act) 45%,var(--sf))}.the i.blocked{background:color-mix(in srgb,var(--watch) 45%,var(--sf))}'
+    '.thl .chip.ths{margin:0 6px 0 0}.thl .rgh>.thh+.tht{min-width:92px}.tht>.chip{margin:0 0 3px}:is(.thh,.the):focus-visible{outline:2px solid var(--sage);outline-offset:2px}:is(.thh,.the) i.tp-kf{box-shadow:inset 0 0 0 1.5px var(--fg)}'
     '.thp{width:min(820px,94vw)}.thp .tvph{align-items:flex-start}.thp .tvph>div{flex:1;min-width:0}.thp .tvph b{font-size:15px}.thp .tvph small{display:block;color:var(--mt);font-size:12px}.thb{padding:12px 16px 18px}.thb p{margin:0 0 8px;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}'
     '.thk{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.thk:empty{display:none}.thz{list-style:none;margin:12px 0 0;padding:0}.thz li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--ln);font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}'
     '.thz time{color:var(--mt);font-size:12px;font-variant-numeric:tabular-nums;line-height:20px}@media(prefers-reduced-motion:no-preference){.thi{animation:thi .7s ease-out}.thg::before{animation:thb 2.4s ease-in-out infinite}@keyframes thi{from{opacity:0;transform:translateY(-4px)}}@keyframes thb{50%{opacity:.3}}}'
-    '@media(max-width:860px){.thr{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}.thw{grid-column:1/-1;order:3}.tht b+span{display:block}.thf{grid-template-columns:minmax(0,1fr) auto;gap:2px 12px}.thf>:nth-child(2){grid-column:1/-1;order:3;white-space:normal}}'
+    '@media(max-width:860px){.thr{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}.thw{grid-column:1/-1;order:3}.tht b+span{display:block}.thf{grid-template-columns:auto minmax(0,1fr) auto;gap:2px 10px}.thf>:nth-child(3){grid-column:1/-1;order:3;white-space:normal}.thf>:nth-child(3):empty{display:none}.thl .rgh>.thh+.tht{min-width:0}.thl .rgh>.thh{flex:1 0 100%;order:1;height:22px;margin-top:4px}.thl .rgh>.thx{order:2}.the{grid-template-columns:repeat(auto-fill,26px)}.the i{height:26px;line-height:26px}}'
 )
 
 

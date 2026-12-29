@@ -88,6 +88,7 @@ def test_a_tab_loads_only_its_files():
     assert all(f'id=sec-{s}' in whole for s in ('flags', 'now', 'timeline', 'done', 'runs', 'machine', 'trends', 'settings'))   # the one-file page holds every tab
     assert 'window.KC_THOUGHTS = {' in whole   # thoughts.js draws Running now
     assert all(f'data-tabp={k}' in whole for k, _, _ in dt.TABS)
+    assert 'id=sec-ended' in whole
     assert dt.files('now') == ['flags'] and '"machine":["machine"]' in dt.pick_js().replace(' ', '')
 
 
@@ -235,6 +236,34 @@ def test_running_from_the_transcripts(crew, monkeypatch):
     assert p['result'] == 'The card works again.' and len(p['words']) == 2 and th.panel('agent-x', crew.now + 6) is None
 
 
+def test_the_cells_of_a_run(crew):
+    """A slot counts the steps of the run's agents, the ended too; a long step fills the slots it ran through; no secret in a cell."""
+    use = lambda i, d: {'type': 'tool_use', 'id': i, 'name': 'Bash', 'input': {'command': 'cat secret.txt', 'description': d}}
+    back = lambda i, **k: {'type': 'tool_result', 'tool_use_id': i, 'content': 'x', **k}
+    ended = crew('b', use('b1', 'Read the card'), ago=2000)
+    crew('b', {'type': 'text', 'text': json.dumps({'verdict': 'fail', 'summary': 'The password is hunter2'})}, stop='end_turn', ago=1990)
+    f = crew('a', use('1', 'Run | the tests'), ago=5000)
+    crew('a', back('1', is_error=True), role='user', ago=2000)
+    crew('a', use('2', 'The password is hunter2'), ago=1)
+    for x, n in ((f, 'devy-a'), (ended, 'devy-b')):
+        _boarded(x, crew.now, 'pair-run', n, 5100)
+    r = th.running(crew.now)
+    g, at = r['tree'][0]['groups'][0], lambda ago: str(int((crew.now - ago) // th.SLOT))
+    assert g['agents'] == ['agent-a'] and g['blind'] == 0 and sum(c['n'] for c in g['heat'].values()) == 3
+    assert {at(5000), at(4000), at(3000), at(2000), at(0)} <= set(g['heat'])   # between its start and its end no record was written
+    assert next(b['step'] for b in g['heat'][at(3000)]['by']) == 'Run, the tests' and sum(b['bad'] for c in g['heat'].values() for b in c['by']) == 1
+    assert any('devy-b' in b['name'] for c in g['heat'].values() for b in c['by'])
+    assert 'hunter2' not in json.dumps(r) and 'secret.txt' not in json.dumps(r)
+    assert r['ended'] == {'failed': 1} and r['done'][0]['out'] == 'failed'
+
+
+def test_how_an_agent_ended():
+    for text, want in (('{"verdict": "fail"}', 'failed'), ('{"status": "blocked"}', 'blocked'), ('{"verdict": "pass", "failed": 0}', 'done'), ('BLOCKED, not merged.', 'blocked'), ('**Failed**: two checks', 'failed'),
+                       ('Failed tests are fixed now.', 'done'), ('BLOCKING findings: none', 'done'), ('', 'done')):
+        assert th.outcome('done', text) == want, text
+    assert th.outcome('stopped', '{"verdict": "pass"}') == 'stopped'
+
+
 def _boarded(f, now, wave, agent, joined, contracts='', **k):
     d = Path(th.paths.kit_path('board'))
     d.mkdir(parents=True, exist_ok=True)
@@ -331,10 +360,12 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
     now = int(time.time() * 1000)
     stamp = lambda ago: datetime.datetime.fromtimestamp(now / 1000 - ago, datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
     ag = lambda i, kind, ago: {'id': i, 'name': f'Job {i}', 'kind': kind, 'agent': f'devy-{i}', 'run': 'r1', 'since': now, 'state': 'run', 'at': now, 'src': 'thought', 'words': [{'at': stamp(ago), 'text': f'{i} thinks {ago}'}]}
-    j = {'now': now, 'on': True, 'last': now, 'done': [], 'agents': [ag('a', 'Build', 9), ag('b', 'Review', 5), ag('c', 'Kit', 7)],
-         'tree': [{'id': 'nw-s', 'name': 'codebase-ed', 'groups': [{'id': 'nw-s-r-r1', 'name': 'Driver rules ' + 'and a long name ' * 14, 'run': 'r1', 'since': now - 60000, 'agents': ['a', 'b']}, {'id': 'nw-s-k-Kit', 'name': 'Kit', 'run': '', 'since': None, 'agents': ['c']}]}]}
+    end = lambda i, out, res: {'id': i, 'name': f'Job {i}', 'kind': 'Build', 'agent': f'devy-{i}', 'run': 'r1', 'since': now - 120000, 'at': now, 'state': 'done', 'out': out, 'result': res}
+    cell = {str(now // 900000): {'n': 4, 'more': 0, 'by': [{'name': 'Job a (devy-a)', 'n': 4, 'bad': 1, 'at': now - 60000, 'end': now, 'step': 'Run the <b>tests</b>'}]}}
+    j = {'now': now, 'on': True, 'last': now, 'slot': 900000, 'slots': 12, 'ended': {'done': 1, 'failed': 1}, 'done': [end('y', 'failed', 'Failed · 2 findings'), end('z', 'done', '')], 'agents': [ag('a', 'Build', 9), ag('b', 'Review', 5), ag('c', 'Kit', 7)],
+         'tree': [{'id': 'nw-s', 'name': 'codebase-ed', 'groups': [{'id': 'nw-s-r-r1', 'name': 'Driver rules ' + 'and a long name ' * 14, 'run': 'r1', 'since': now - 60000, 'agents': ['a', 'b'], 'heat': cell, 'blind': now - 7200000}, {'id': 'nw-s-k-Kit', 'name': 'Kit', 'run': '', 'since': None, 'agents': ['c']}]}]}
     page = (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><style>{dp.PAGE_CSS}{ss.STATS_CSS}{dp.THOUGHTS_CSS}</style><main class=wrap><input id=q><details class=sec id=sec-now open><summary>x<span class=cnt></span></summary>"
-            f"<div class=bd><p class=thn></p><div class='thl rtl'></div><div class=thd></div></div></details></main><script>{ss.STATS_JS}</script><script>{dl.LZ_JS}</script><script>{dp.client_js('thoughts')}</script>")
+            f"<div class=bd><p class=thn></p><div class='thl rtl'></div></div></details><details class=sec id=sec-ended open hidden><summary>y<span class=cnt></span></summary><div class=bd><div class=thd></div></div></details></main><script>{ss.STATS_JS}</script><script>{ss.popover_js()}</script><script>{dl.LZ_JS}</script><script>{dp.client_js('thoughts')}</script>")
     br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)
     try:
         p = br.new_page(viewport={'width': 390, 'height': 800})
@@ -344,12 +375,24 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
         p.goto('http://now.test/')
         p.wait_for_selector('.thr')
         seen = lambda: p.eval_on_selector_all('.thl .thr', "xs => xs.filter(x => x.getClientRects().length).map(x => x.querySelector('b').textContent)")
-        chips = lambda: p.eval_on_selector_all('.thl .thr .chip', 'xs => xs.map(x => !x.hidden)')
+        chips = lambda: p.eval_on_selector_all('.thl .tha .chip', 'xs => xs.map(x => !x.hidden)')
         assert seen() == ['Job a', 'Job b', 'Job c'] and chips() == [True, True, False]   # the kind only where kinds differ
         for wide in (1300, 900, 360):
             p.set_viewport_size({'width': wide, 'height': 800})
             assert p.evaluate("document.documentElement.scrollWidth <= innerWidth && [...document.querySelectorAll('.thl, .thl .rgh, .thl .gn')].every(x => x.scrollWidth <= x.clientWidth + 1)"), wide
         assert not p.locator('.thx').first.is_visible()
+        tip = lambda: p.inner_text('#tip') if p.locator('#tip').is_visible() else ''
+        p.locator('.thh').focus()   # the newest cell first, then the arrows
+        assert all(x in tip() for x in ('Job a (devy-a)', 'Run the <b>tests</b>', '4 steps, 1 failed', '1 min'))
+        p.keyboard.press('ArrowLeft')
+        assert 'No work in this time' in tip()
+        p.keyboard.press('Home')
+        assert 'older work was not read' in tip()
+        p.keyboard.press('Escape')
+        p.locator('.the i.failed').click()
+        assert '2 findings' in tip() and p.locator('.the i.failed').inner_text() == '✕'
+        p.keyboard.press('Escape')
+        assert p.inner_text('#sec-ended .cnt') == '(2 · 1 failed)' and p.locator('.thf .chip').all_text_contents() == ['Failed', 'Done']
         p.locator('.thr').nth(1).focus()
         j['agents'][0].update(state='wait', waits='the review')
         j['tree'][0]['groups'][0]['agents'] = ['b', 'a']
