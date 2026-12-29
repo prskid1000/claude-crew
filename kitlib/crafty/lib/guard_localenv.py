@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-73 deployed-env · L75-149 large-writes · L151-252 secrets · L255-291 private files ·
-  L294-419 path words · L422-1865 private reads · L1868-1903 full-tests"""
+  L294-427 path words · L430-1873 private reads · L1876-1911 full-tests"""
 import functools
 import os
 import re
@@ -297,6 +297,14 @@ _BARE_WORDS = {'cd', 'pushd', 'chdir', 'sl', 'set-location', 'push-location', 'g
 _CD_VARS = re.compile(r"""(?<![\w$])(HOME|OLDPWD|CDPATH)\+?=("[^"\n]*"|'[^'\n]*'|[^\s;&|()<>]*)""")   # what cd, cd - and ~ read
 _FILLS = re.compile(r'(?i)\b(?:clone|worktree|submodule|wt|mv|cp|ln|tar|unzip|move-item|copy-item)\b')   # an earlier word that may fill a folder
 _GONE = re.compile(r'(?:^|(?<=[;&|({\n])|\b(?:then|do|else)\b)[ \t]*(rm|rmdir|mv)[ \t]+([^;&|\n]+)')   # what an earlier command took away
+
+
+def _taken(verb, args):
+    """The words an rm, rmdir or mv takes away: no option, redirect or comment, and not the folder mv puts them in."""
+    args = re.sub(r'(?<!\S)(?:#.*|\d?>>?[ \t]*\S*)', '', args)
+    rest = re.sub(r'(?<!\S)(?:-\w*t[ \t]*|--target-directory[ \t=]+)\S+', '', args) if verb == 'mv' else args
+    out = [w for w in _words(rest) if w[:1] != '-']
+    return out[:-1] if verb == 'mv' and rest == args and len(out) > 1 else out
 
 
 def _bare(text):
@@ -1027,7 +1035,7 @@ def _cd_folders(text, cwd, first, full, left, extra=None):
         text = re.sub(top, lambda m: at.out.strip() if not at.code else m.group(0), text)
     out, lost = [first], False
     gone = [(m.end(), os.path.normcase(d) + os.sep) for m in list(_GONE.finditer(text))[:16] if _FILLS.search(text, m.end())
-            for w in [w for w in _words(m.group(2)) if w[:1] != '-'][:-1 if m.group(1) == 'mv' and not re.search(r'(?:^|[ 	])(?:-\w*t|--target)', m.group(2)) else None][:16] for d in _places(w, first, full, left, text)[0]]
+            for w in _taken(*m.groups())[:16] for d in _places(w, first, full, left, text)[0]]
 
     def refilled(d, end):   # removed or moved away before, then maybe made again: what it holds is not known here
         return any(at < end and _FILLS.search(text, at, end) and (os.path.normcase(d) + os.sep).startswith(g) for at, g in gone)
