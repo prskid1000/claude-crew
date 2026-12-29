@@ -152,6 +152,8 @@ def test_mr_ci_off(monkeypatch):
 def test_test_count_reads_each_runner():
     from crafty.lib.pipes import test_count as count
     seen = {'Tests:       13 passed, 13 total': 13, 'Tests:       1 skipped, 1 total': 0, ' Tests  4 passed (4)': 4, '[node-spec] 963 passed, 0 failed, 0 skipped': 963,
-            '53 passed in 0.19s': 53, '=== 2 skipped in 0.10s ===': 0, 'Ran 53 tests in 1.9s\n\nOK (skipped=3)': 50, 'Tests run: 7, Failures: 0': 7,
-            'BUILD SUCCESS in 3s': None, '': None}
+            '53 passed in 0.19s': 53, '=== 2 skipped in 0.10s ===': 0, 'Ran 53 tests in 1.9s\n\nOK (skipped=3)': 50, 
+            'BUILD SUCCESS in 3s': None, '': None,
+            'Tests run: 7, Failures: 0, Errors: 0, Skipped: 0': 7, '[INFO] Tests run: 3, Failures: 0, Errors: 0, Skipped: 3': 0,
+            'Tests run: 3, Failures: 3, Errors: 0, Skipped: 0\nBUILD SUCCESS': 0, 'No tests found, exiting with code 0': 0, 'No test files found, exiting with code 0': 0}
     assert {t: count(t) for t in seen} == seen

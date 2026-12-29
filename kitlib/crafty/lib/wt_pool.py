@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-485 lanes · L488-700 names · L703-796 helpers ·
-  L799-1269 branches · L1272-1302 sweep · L1305-1388 pool · L1391-1444 progress · L1447-1462 moved
+Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-485 lanes · L488-702 names · L705-798 helpers ·
+  L801-1271 branches · L1274-1304 sweep · L1307-1390 pool · L1393-1446 progress · L1449-1464 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -687,11 +687,13 @@ def build_owner(leaf, repo, top):
     tn = str(top or '').replace('\\', '/').rstrip('/').lower()
     o = leaf[:len(leaf) - len(repo) - 1] if repo and len(leaf) > len(repo) + 1 and leaf.lower().endswith(f'-{repo}'.lower()) else leaf.split('-')[0]
     if tn:
-        held = {str(s.get('path') or '').replace('\\', '/').rstrip('/').lower(): str(s['agent']) for s in status.read_json_files(paths.kit_path('wt-slots'))
+        rows = {str(s.get('path') or '').replace('\\', '/').rstrip('/').lower(): s for s in status.read_json_files(paths.kit_path('wt-slots'))
                 if isinstance(s, dict) and s.get('slot') and s.get('agent') and not s.get('parked')}
+        held = {p: str(s['agent']) for p, s in rows.items()}
         if tn in held:
             return held[tn]
-        mates = {a for p, a in held.items() if p.startswith(f'{osp.dirname(tn)}/{o}-'.lower())}   # the slot's other repo, held by one agent
+        mates = {a for p, a in held.items()   # the slot's other repo (<slot>-<repo> exactly), held by one agent
+                 if repo and leaf.lower().endswith(f'-{repo}'.lower()) and p == f"{osp.dirname(tn)}/{o}-{re.split(r'[\\/]', str(rows[p].get('repo') or ''))[-1]}".lower()}
         if len(mates) == 1:
             return mates.pop()
     m = re.match(r'^lane-(.+)$', o)

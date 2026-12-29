@@ -4,7 +4,7 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-82 local proof · L85-191 state · L194-276 pipes
+Sections: L18-94 local proof · L97-203 state · L206-288 pipes
 """
 import contextlib, json, os, os.path as osp, re, shutil, sys, time
 
@@ -41,23 +41,35 @@ def _proof_file(tree):
     return osp.join(paths.kit_path('check-stamps', create=True), f'tree-{tree}.json')
 
 
-# a test command check -Cmd may run: one runner, no shell chaining, no inline code
-RUNNER_RX = (r'(?i)^\s*("[^"]*[\\/]|[^\s"]*[\\/])?(npx|yarn|pnpm|npm|node|py|python[\d.]*|mvnw?|mvnd|gradlew?|jest|vitest|pytest|ng)(\.exe|\.cmd|\.bat)?"?\s'
-             r'(?=.*(\bjest\b|\bvitest\b|\bmocha\b|\bpytest\b|\bunittest\b|--test\b|spec\.mjs|run-specs|\btest\b|\btest:))(?!.*(\s-[cep]\s|--eval\b|--print\b|[;&|<>\r\n]))')   # ref-ok: command-line flags, no removed name
+# a test command check -Cmd may run: the runner is the program; no chaining, no inline code, no other checkout
+RUNNER_RX = (r'(?i)^\s*(?:"[^"]*[\\/]|[^\s"]*[\\/])?(?:'
+             r'(?:jest|vitest|pytest)(?:\.exe|\.cmd)?"?(?=\s|$)'
+             r'|npx(?:\.cmd)?"?\s+(?:--?(?:yes|no-install|no|y)\s+)*(?:jest|vitest|mocha|ng\s+test)(?=\s|$)'
+             r'|ng(?:\.cmd)?"?\s+test(?=\s|$)'
+             r'|(?:yarn|pnpm|npm)(?:\.cmd)?"?\s+(?:(?:run|exec)\s+(?:--\s+)?)?(?:jest|vitest|mocha|test[\w:.-]*)(?=\s|$)'
+             r'|(?:py|python[\d.]*)(?:\.exe)?"?\s+(?:-X\s+\S+\s+|-[23][\d.]*\s+|-[BEsu]\s+)*-m\s+(?:pytest|unittest)(?=\s|$)'
+             r'|node(?:\.exe)?"?\s+(?:--(?!eval|print|test\b)[\w-]+(?:=\S+)?\s+)*(?:--test(?=\s|$)|"?[^\s"]*(?:node_modules[\\/](?:jest|vitest|mocha)[\\/][^\s"]*|run-specs[^\s"\\/]*|spec\.mjs)"?(?=\s|$))'   # ref-ok: runner script names
+             r'|(?:mvnw?|mvnd)(?:\.cmd|\.bat)?"?\s(?=.*(?:\s|:)(?:test|verify)(?:\s|$)|.*\s-Dtest=)'
+             r')(?!.*(?:[;&|<>`\r\n]|\$\(|\s(?:-f|--file|--root[dD]ir|--root|--prefix|--cwd|-C)[\s=]+"?(?:[A-Za-z]:|[\\/]|\.\.)))')   # ref-ok: command-line flags
 COUNT_RX = (r'^\s*Tests:?\s+(?=.*\b(?:total|passed|failed|skipped|todo)\b)(?:.*?\b(\d+) passed)?',   # jest, vitest
             r'\b(\d+) passed, \d+ failed, \d+ skipped',   # node-spec
             r'^(?:=+ )?(?:(\d+) passed\b)?[^\n]*\bin [\d.]+s\b',   # pytest
-            r'^Ran (\d+) tests? in ', r'Tests run: (\d+), Failures', r'Executed (\d+) of \d+', r'^# pass (\d+)', r'^\s*(\d+) passing\b')
+            r'^Ran (\d+) tests? in ', r'Executed (\d+) of \d+', r'^(?:#|\u2139) pass (\d+)', r'^\s*(\d+) passing\b')
+MVN_RX = r'^(?:\[\w+\]\s+)?Tests run: (\d+), Failures: (\d+), Errors: (\d+), Skipped: (\d+)(?:, Flakes: \d+)?\s*$'
 
 
 def test_count(text):
-    """The tests the runner's summary says passed (the largest summary); None: no summary this reads."""
+    """The tests the runner's summary says passed (the largest summary); 0: it says none ran or some failed; None: no summary this reads."""
     text = re.sub(r'\x1b\[[0-9;]*m', '', text or '')
     found = [int(m.group(1) or 0) for rx in COUNT_RX for m in re.finditer(rx, text, re.M)
              if not (rx.startswith(r'^(?:=+') and not re.search(r'passed|skipped|deselected|no tests ran', m.group(0)))]
+    mvn = [tuple(map(int, x)) for x in re.findall(MVN_RX, text, re.M)]
+    if any(f or e for _, f, e, _ in mvn):
+        return 0   # failures the build ignored
+    found += [n - s for n, _, _, s in mvn]
     if not found:
-        return None
-    skipped = max([int(x) for x in re.findall(r'^OK \(skipped=(\d+)\)', text, re.M)] or [0])   # unittest counts them as run
+        return 0 if re.search(r'^\s*No test(?:s| files) found', text, re.M | re.I) else None
+    skipped = max([int(x) for x in re.findall(r'^OK \((?:[^)\n]*, )?skipped=(\d+)', text, re.M)] or [0])   # unittest counts them as run
     return max(found) - skipped
 
 

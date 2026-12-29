@@ -1,6 +1,6 @@
 """crafty check: gated stack steps (step runners, Use-Lock coordination, and E2E lane helpers); a kit checkout: -Step test runs pytest on -Tests.
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
-  [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
+  [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L23-71 lock · L74-165 repo · L168-225 python env · L228-326 e2e lanes · L329-518 e2e · L521-549 migrations ·
   L552-917 steps
@@ -623,10 +623,10 @@ def dot_folder_match(d, cmd):
         return ''
     named = re.search(r'(?:--config|-c)[ =]"?([^\s"]+)', cmd)
     for n in [named.group(1)] if named else ['jest.config.js', 'jest.config.ts', 'jest.config.cjs', 'jest.config.mjs', 'jest.config.json', 'package.json']:   # ref-ok: a product repo's jest config names
-        m = re.search(r'testMatch["\']?\s*:\s*\[([^\]]*)\]', read_text(osp.join(d, n)) or '')
-        if m:
-            globs = re.findall(r'["\']<rootDir>/([^"\']+)["\']', m.group(1))
-            return ' --testMatch ' + ' '.join(f'"**/{g}"' for g in globs) if globs else ''
+        m = re.search(r'testMatch["\']?\s*:\s*\[((?:\s*(?:"[^"\n]*"|\'[^\'\n]*\')\s*,?)*)\s*\]', read_text(osp.join(d, n)) or '')
+        if m:   # the flag replaces the list: every glob goes along
+            globs = [a or b for a, b in re.findall(r'"([^"\n]*)"|\'([^\'\n]*)\'', m.group(1))]
+            return ' --testMatch ' + ' '.join('"' + re.sub(r'^(!?)<rootDir>/', r'\1**/', g) + '"' for g in globs) if any('<rootDir>' in g for g in globs) else ''
     return ''
 
 
@@ -692,7 +692,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
         if step != 'test':
             cli.fail('Check', '-Cmd goes with -Step test only')
         if not re.search(RUNNER_RX, given):
-            cli.fail('Check', f'-Cmd takes one test runner command (jest, vitest, pytest, unittest, node --test, mvn / gradle test, <pm> test), no chaining or inline code: {given}')
+            cli.fail('Check', f'-Cmd takes one test runner command (jest, vitest, pytest, unittest, node --test, mvn test, <pm> test), no chaining or inline code: {given}')
         if not show and work_tree(d) != _git(d, 'rev-parse', 'HEAD^{tree}')[1].strip():
             cli.fail('Check', '-Cmd records the head: commit, ignore or remove what git status lists first')
         force = ck['force'] = True   # it runs now: a stamp has no test count

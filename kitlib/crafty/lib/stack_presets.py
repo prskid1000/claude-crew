@@ -185,7 +185,7 @@ def detect_core(a, _verb='detect'):
             c['test'] = 'npx ng test --watch=false --include {tests}'
         else:
             c['test'] = node_spec_cmd()
-        if n['jest'] and not re.search('jest', ng_test or '', re.I):   # its specs import jest: ng / node-spec cannot run them
+        if n['jest'] and not re.search('jest', ng_test or '', re.I) and (n['jest_cfg'] or not re.search('karma', ng_test or '', re.I)):   # its specs import jest: ng / node-spec cannot run them
             c['test'] = jest_cmd(n)
         if n['eslint']:
             c['lint'] = 'npx eslint {files}'

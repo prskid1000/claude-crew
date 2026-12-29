@@ -132,6 +132,8 @@ def test_angular_with_jest_runs_jest_and_a_path_is_no_jest(tmp_path):
     (tmp_path / 'angular.json').write_text('{}')
     (tmp_path / 'package.json').write_text('{"devDependencies": {"jest": "29"}}')
     assert find_stack(str(tmp_path))[0]['commands']['test'].startswith('npx jest ')
+    from crafty.lib.stack_presets import jest_cmd
+    assert jest_cmd({'jest_cfg': 'j.js'}).startswith('npx jest --config j.js {tests}')
     assert 'maxWorkers' not in rewrite_cmd('python D:/wt/kitty-jest-proof/x.py test_a.py')
 
 
@@ -166,13 +168,15 @@ def test_cmd_run_is_the_proof_only_with_a_test_count(kit_env, tmp_path, monkeypa
     rec = json.loads(open(pipes._proof_file(git('rev-parse', 'HEAD^{tree}'))).read())['test']
     assert (rec['cmd'], rec['exit'], rec['tests']) == ('npx jest a.spec.ts', 0, 13)
     (repo / 'dirty.py').write_text('x')
-    for bad in ('npx jest a.spec.ts', 'echo 13 passed', 'python -c "print(1)" pytest', 'npx jest a && echo 1 passed'):
+    for bad in ('npx jest a.spec.ts', 'echo 13 passed', 'python -c "print(1)" pytest', 'npx jest a && echo 1 passed', 'python D:/x/fake.py pytest', 'node D:/x/fake.js --test', 'npx cowsay "13 passing" jest',
+                'node -pe "1" jest', 'npx jest $(x)', 'mvn -f D:/other/pom.xml test'):
         with pytest.raises(cli.Stop):
             run(bad)
 
 
+@pytest.mark.real
 def test_jest_and_pytest_runs_the_step_repairs(tmp_path, monkeypatch):
-    import os
+    import os, os.path as osp, subprocess, sys
     from crafty.lib import check as C
     slot = tmp_path / '.worktrees' / 'web'
     (slot / 'node_modules' / 'canvas').mkdir(parents=True)
@@ -180,6 +184,14 @@ def test_jest_and_pytest_runs_the_step_repairs(tmp_path, monkeypatch):
     want = ' --testMatch "**/src/**/*.spec.ts"' if os.name == 'nt' else ''
     assert C.dot_folder_match(str(slot), 'npx jest --config jest.config.js a') == want
     assert C.dot_folder_match(str(tmp_path), 'npx jest a') == ''
+    (slot / 'jest.config.cjs').write_text("module.exports = { testMatch: ['<rootDir>/src/**/*.spec.ts', '**/*.[jt]s'] }")
+    assert C.dot_folder_match(str(slot), 'npx jest -c jest.config.cjs a') == (want + ' "**/*.[jt]s"' if want else '')
+    kit, venv = tmp_path / 'kitsite', tmp_path / 'proj'
+    kit.mkdir(), venv.mkdir()
+    (kit / 'onlykit.py').write_text('')
+    (kit / 'pytest.py').write_text('def main(a):\n    import importlib.util as u\n    return 1 if u.find_spec("onlykit") else 0\n')
+    run = osp.join(osp.dirname(C.__file__), osp.pardir, 'borrowed_pytest.py')
+    assert subprocess.run([sys.executable, '-S', run, str(kit)], cwd=venv).returncode == 0   # a package the venv lacks stays missing
     monkeypatch.setenv('NODE_OPTIONS', '')
     C.hide_unbuilt_canvas(str(slot))
     assert 'no-canvas.js' in os.environ['NODE_OPTIONS']

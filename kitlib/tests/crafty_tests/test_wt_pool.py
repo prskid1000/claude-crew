@@ -172,11 +172,12 @@ def test_wt_root_is_excluded_once_unless_already_ignored(tmp_path):
 def test_build_owner_skips_a_list_file_in_wt_slots(monkeypatch, tmp_path):
     """build_owner: a slot lease's agent owns its build; a JSON list there (legacy wt-slots/lanes.json) is skipped, never a crash."""
     (tmp_path / 'lanes.json').write_text('[{"lane": "rm", "repo": "x"}]', encoding='utf-8')
-    (tmp_path / 'falcon-app.json').write_text('{"slot": "falcon", "agent": "devy-3", "path": "D:/wt/falcon-app"}', encoding='utf-8')
+    (tmp_path / 'falcon-app.json').write_text('{"slot": "falcon", "agent": "devy-3", "path": "D:/wt/falcon-app", "repo": "D:/c/app"}', encoding='utf-8')
     monkeypatch.setattr(P.paths, 'kit_path', lambda name, **kw: str(tmp_path))
     assert P.build_owner('falcon-app', 'app', 'D:\\wt\\falcon-app\\') == 'devy-3'
     assert P.build_owner('kitty-lint-2-app', 'app', 'D:/wt/other') == 'kitty-lint-2'
     assert P.build_owner('falcon-web', 'web', 'D:/wt/falcon-web') == 'devy-3'   # the slot's other repo
+    assert P.build_owner('falcon-2-web', 'web', 'D:/wt/falcon-2-web') == 'falcon-2'
 
 
 def test_dep_store_matches_the_lockfile(tmp_path):
