@@ -1,9 +1,9 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-186 helpers · L189-295 ask · L298-376 list · L379-481 answer · L484-511 wait · L514-719 record · L722-894 check ·
-  L897-952 verb"""
-import datetime, os, re, sys
+Sections: L22-189 helpers · L192-298 ask · L301-379 list · L382-484 answer · L487-514 wait · L517-722 record · L725-904 check ·
+  L907-962 verb"""
+import datetime, functools, os, re, sys
 import os.path as osp
 from typing import Literal
 
@@ -146,19 +146,21 @@ def plain_yes(ans, opts):
     return bool(re.fullmatch(PLAIN_YES, str(pick.get('label') or '') if pick else ans))
 
 
-def names(named, refs):
+def names(named, refs, tasks=None):
     """True when an ask's branch-or-task word names one of refs (branch, MR, task); a sibling branch of a branch is another."""
-    keys, rx = item_keys(refs), util.task_tag_rx()
+    if not named:
+        return False
+    keys, rx = item_keys(refs, tasks), util.task_tag_rx()
     task = any(rx and re.fullmatch(rx, str(r)) for r in refs if r)
-    return bool(named) and (named.lower() in keys or bool(rx and (re.fullmatch(rx, named) or task) and item_keys([named], {}) & keys))
+    return (named.lower() in keys or bool(rx and (re.fullmatch(rx, named) or task) and item_keys([named], {}) & keys))
 
 
-def scope_asked(rec, branch, files):
+def scope_asked(rec, branch, files, tasks=None):
     """Which of `files` an owner answer to an ask of the form scope_form names for this branch or task (none: no such ask)."""
     if not (branch and files and str(rec.get('by') or '').lower() == 'owner' and rec.get('kind') != 'envfix'):
         return set()
     named, asked = asked_files(rec)
-    if not names(named, [branch]):   # this branch, MR or task
+    if not names(named, [branch], tasks):   # this branch, MR or task
         return set()
     return asked & {f.replace('\\', '/') for f in files}
 
@@ -167,9 +169,10 @@ def askuser_word(records, branch, files):
     """The record that is the owner's scope word for all of `files` (owner 2026-12-26), else None. The newest such ask that names any
     of them decides, whatever its source or gate, so a later No beats an earlier yes; the word itself is a question-box answer, a plain
     yes naming every file by its full path."""
-    asked = [r for r in records if scope_asked(r, branch, files)]
+    tasks = jsonio.read_tracking()['tasks'] if branch and files else {}   # once: 1,000 task files
+    asked = [r for r in records if scope_asked(r, branch, files, tasks)]
     new = max(asked, key=lambda r: str(r.get('answeredAt') or ''), default=None)
-    if new is None or new.get('source') != 'askuser' or str(new.get('gate') or '') not in SCOPE_ASK_GATES or len(scope_asked(new, branch, files)) != len(set(files)):
+    if new is None or new.get('source') != 'askuser' or str(new.get('gate') or '') not in SCOPE_ASK_GATES or len(scope_asked(new, branch, files, tasks)) != len(set(files)):
         return None
     return new if plain_yes(new.get('answer'), new.get('options')) else None
 
@@ -740,6 +743,13 @@ def _check(d, a, crew):
     imap = list(outcomes.item_task_map() or []) if items else []   # a run item <-> its task: one answer counts for both
     since = util.now().timestamp() - a['max_hours'] * 3600
     why = []
+    low = lambda v: v.lower() if isinstance(v, str) else v
+    by_run, mine = {}, {}   # run -> its items; the same, only those naming an asked item
+    for e in imap:
+        by_run.setdefault(low(e.get('run')), []).append(e)
+        if util.has(e.get('agent'), items) or any(util.has(x, items) for x in (e.get('items') or [])):
+            mine.setdefault(low(e.get('run')), []).append(e)
+    of_run = lambda m, run: m.get(low(run), []) + (m.get('*', []) if low(run) != '*' else [])
     bad = []
     recs = decisions.records(d, bad)
     answered = [o for o in reversed(recs) if o.get('status') == 'answered' and o.get('kind') != 'envfix']
@@ -750,9 +760,11 @@ def _check(d, a, crew):
     kit_ask = len([g for g in gates if g in GATES])   # the split list, never the raw -Gate string ('deploy,')
     alias = {}   # scope: a word on the item's task id, branch or MR counts for all three (dec-still-14, dec-guest-prices)
 
+    tracked = functools.cache(lambda: jsonio.read_tracking()['tasks'])
+
     def same_item(rec):
         if 'want' not in alias:
-            alias['want'] = item_keys(items + want_mrs)
+            alias['want'] = item_keys(items + want_mrs, tracked())
         return bool(alias['want'] & _rec_keys(rec))
 
     files = config.split_list([a.get('files')]) if a.get('files') else []
@@ -765,11 +777,9 @@ def _check(d, a, crew):
         rl = rec_list(rec) or {}
         rec_refs = list(rl.get('refs') or [])
         list_ok = len([x for x in items if util.has(x, rl.get('list') or [])]) + len([x for x in item_refs if util.has(x, rec_refs)]) > 0
-        runs = [rec.get('run'), '*']
-        rec_tasks = [t for e in imap if util.has(e.get('run'), runs) and ((e.get('agent') and str(e['agent']).lower() == str(rec.get('agent') or '').lower())
+        rec_tasks = [t for e in of_run(by_run, rec.get('run')) if ((e.get('agent') and str(e['agent']).lower() == str(rec.get('agent') or '').lower())
                                                                           or util.has(rec.get('item'), e.get('items') or [])) for t in (e.get('tasks') or [])]
-        their = [t for e in imap if util.has(e.get('run'), runs) and (util.has(e.get('agent'), items) or any(util.has(x, items) for x in (e.get('items') or [])))
-                 for t in (e.get('tasks') or [])]
+        their = [t for e in of_run(mine, rec.get('run')) for t in (e.get('tasks') or [])]
         rt, ri = str(rec.get('task') or ''), str(rec.get('item') or '')
         if rec.get('gate') == 'proof':   # a waiver on a run (its name or its launch task) covers that run's tasks (dec-website-12)
             rec_tasks += [t for e in imap if e.get('run') != '*' and ((ri and util.has(e.get('run'), [ri])) or (rt and util.has(e.get('task'), [rt])))
@@ -814,7 +824,7 @@ def _check(d, a, crew):
             continue
         at = util.parse_at(dd.get('answeredAt'))
         if not judged and dd.get('gate') in ('merge', 'premerge'):
-            keys = item_keys(items + want_mrs or [dd.get('item')])
+            keys = item_keys(items + want_mrs or [dd.get('item')], tracked())
             hold = next((o for o in answered if o.get('gate') in ('merge', 'premerge') and process_gates._at(o) >= process_gates._at(dd) and keys & _rec_keys(o)
                          and (_negative({**o, 'gate': 'close'}) or re.match(WAIVE_NO, str(o.get('answer') or '')))), None)
             if hold:

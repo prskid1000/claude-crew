@@ -34,6 +34,15 @@ def test_devtools_scope_word(kit, tmp_path):
 
 
 @pytest.mark.real
+def test_devtools_a_timed_out_lookup_is_no_refusal_and_no_pass(kit, tmp_path):
+    code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"
+            "d._run = lambda *a, **k: 'error: timed out after 10 s'\n"
+            "try:\n    d.scope_refusal(['x/y.ts'], ['a/**'], 'b')\n    print(False)\n"
+            "except SystemExit as e:\n    print('timed out, run again' in str(e) and 'outside' not in str(e))")
+    assert _snippet(tmp_path, code) == 'True'
+
+
+@pytest.mark.real
 def test_devtools_rows_by_owner(kit, tmp_path):
     """rows_by_owner splits case rows into the agent's own and other agents' rows, by owner."""
     code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\nimport devtools as d\n"

@@ -31,8 +31,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L54-93 config · L95-179 run · L182-393 tracker · L396-691 process · L694-759 git host · L762-887 scope · L890-1186 MR ·
-  L1189-1290 republish · L1293-1628 artefact verbs · L1631-1646 plugins · L1649-1800 CLI
+Sections: L54-93 config · L95-187 run · L190-401 tracker · L404-699 process · L702-767 git host · L770-894 scope · L897-1193 MR ·
+  L1196-1297 republish · L1300-1635 artefact verbs · L1638-1653 plugins · L1656-1807 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -156,6 +156,14 @@ def _run(cmd, cwd=None, check=False, write=None, sec=None):
         raise SystemExit(f'failed (exit {rc}): {" ".join(str(c) for c in cmd[-4:])[:120]}\n{out[-600:]}')
     if rc:   # never silent: the caller's own error then has the cause above it
         print(f'[cli] {os.path.basename(str(cmd[0]))} {" ".join(str(c) for c in cmd[1:3])[:60]}: exit {rc}: {out[-400:]}', file=sys.stderr)
+    return out
+
+
+def decide_check(args):
+    """bossy.py decide check <args> -> its output. A timed-out lookup stops here: an empty answer read as "no word" refused a merge."""
+    out = _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'decide', 'check', *args], write=False)
+    if out.startswith('error: timed out after '):
+        raise SystemExit(kproc.LOOKUP_TIMED_OUT)
     return out
 
 
@@ -803,9 +811,8 @@ def scope_refusal(files, globs, branch, ref='', what='mr'):
     if not out:
         return ''
     # --scope-ok <id>, else a scope word recorded for this branch / MR
-    orch = os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py')
     for k in [['-Item', branch]] + ([['-Mrs', ref]] if ref else []):
-        word = _run([*PY, orch, 'decide', 'check', *(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', str(int(kit_param('decide.scopeWordHours'))), *k, '-Branch', branch, '-Files', ','.join(out)], write=False)
+        word = decide_check([*(['-Id', SCOPE_OK] if SCOPE_OK else []), '-Gate', 'scope', '-MaxHours', str(int(kit_param('decide.scopeWordHours'))), *k, '-Branch', branch, '-Files', ','.join(out)])
         if word.startswith('WORD '):
             kitlog('calls', 'scope-override', {'what': what, 'branch': branch, 'mr': ref, 'decision': SCOPE_OK or (word.split() + ['', ''])[1], 'outside': out[:20]})
             return ''

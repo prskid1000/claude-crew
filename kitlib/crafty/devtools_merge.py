@@ -314,7 +314,7 @@ def _repro_row(p):
 
 def _loop_waived(tid):
     """A proof word on the task (a standing-rule record too) that decide check marks as a clear local waiver: no repro row is due (tidy-23)."""
-    w = _run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'proof', '-Item', tid, '-MaxHours', str(int(kit_param('decide.scopeWordHours')))], write=False)
+    w = decide_check(['-Gate', 'proof', '-Item', tid, '-MaxHours', str(int(kit_param('decide.scopeWordHours')))])
     return bool(re.match(r'WORD \S+ \(waives local; ', w))   # decide_rules.waives_local, as buildy.js noneWordOk
 
 

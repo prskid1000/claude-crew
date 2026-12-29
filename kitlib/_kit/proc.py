@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-35 tools · L38-81 windows · L84-177 run · L180-287 pids"""
+Sections: L11-35 tools · L38-81 windows · L84-180 run · L183-290 pids"""
 import contextlib, datetime, os, re, subprocess, sys   # shutil in which(): a hook starts on every tool call
 
 from . import clock
@@ -152,6 +152,9 @@ def kit_script(rel, *args, timeout=900):
     import os.path as osp
     from .paths import KITLIB
     return run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, *re.split(r'[\\/]', rel)), *map(str, args)], timeout=timeout)
+
+
+LOOKUP_TIMED_OUT = 'decide check lookup timed out, run again (nothing was refused or passed)'
 
 
 def kit_cmd(skill, *args, timeout=900):

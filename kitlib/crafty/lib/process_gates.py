@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L18-43 steps · L46-132 merge order · L135-370 gate · L373-535 process docs · L538-552 waits · L555-609 api budget ·
-  L612-976 deploy words
+Sections: L18-43 steps · L46-132 merge order · L135-373 gate · L376-538 process docs · L541-555 waits · L558-612 api budget ·
+  L615-979 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -154,8 +154,11 @@ def live_hold(repo, iid, branch, sha=''):
     ref = f"{_checkout_name(repo)}!{iid}"
     if branch:
         args = ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'decide', 'check', '-Gate', 'merge', '-Mrs', ref] + (['-Commit', sha] if sha else [])
-        if proc.run_exe(proc.python_exe(), args, timeout=120).code == 0:   # param-ok: hang bound
+        r = proc.run_exe(proc.python_exe(), args, timeout=120)   # param-ok: hang bound
+        if r.code == 0:
             return ''
+        if r.timed_out:
+            return f'{ref}: {proc.LOOKUP_TIMED_OUT}'
     into = f"{branch} deploys {', '.join(envs)}" if branch else f"its target branch cannot be read and {_checkout_name(repo)} has deploy branches ({', '.join(envs)})"
     return (f"HELD {ref}: {into} to customers on merge, and no owner's merge word names this MR. Leave it open and report it held. The owner's yes: "
             f"bossy.py decide ask -Gate merge -Mrs {ref} -Question 'Merge {ref} into {branch or '<target>'}?' (a yes given in chat: the coordinator runs decide record), "

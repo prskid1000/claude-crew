@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-232 gaps · L235-346 wraps · L349-444 matrix scope · L447-673 preflight · L676-999 verb"""
+Sections: L16-231 gaps · L234-345 wraps · L348-443 matrix scope · L446-672 preflight · L675-998 verb"""
 import json, os, re, sys
 
 DT = None
@@ -91,10 +91,9 @@ _WORDS = {}   # (id, task, gate): the WORD line this process read (7 s a lookup,
 
 def _word(wid, tid, gate=''):
     """decide check -Id <wid> -Item <task> [-Gate <gate>] -> its first line (WORD ... = the owner's word)."""
-    orch = os.path.join(DT.KIT_DIR, 'kitlib', 'bossy', 'bossy.py')
     k = (str(wid), tid, gate)
-    out = _WORDS.get(k) or DT._run([sys.executable, '-X', 'utf8', orch, 'decide', 'check', '-Id', str(wid), '-Item', tid] + (['-Gate', gate] if gate else [])
-                                   + ['-MaxHours', str(int(DT.kit_param('decide.scopeWordHours')))], write=False)
+    out = _WORDS.get(k) or DT.decide_check(['-Id', str(wid), '-Item', tid] + (['-Gate', gate] if gate else [])
+                                   + ['-MaxHours', str(int(DT.kit_param('decide.scopeWordHours')))])
     if out.startswith('WORD '):
         _WORDS[k] = out
     return out

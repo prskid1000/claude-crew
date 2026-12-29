@@ -70,6 +70,9 @@ def test_the_owners_question_box_yes_is_a_scope_word_for_what_its_question_names
     assert not word(branch='fix/sec-90') and not word(branch='') and not word(()) and not word((f, 'web/app/Token.ts')) and not word(('api/Login.ts',))
     for later in ({}, {'source': 'chat'}, {'gate': 'scope'}):   # the newer No beats the older yes, however it was recorded
         assert not decide.askuser_word([rec, {**rec, 'answer': 'No', 'answeredAt': '2', **later}], b, [f])
+    reads, real = [], decide.jsonio.read_tracking
+    monkeypatch.setattr(decide.jsonio, 'read_tracking', lambda *a: reads.append(1) or real(*a))
+    assert decide.askuser_word([rec, {**rec, 'ask': 'Ship it?'}] * 5, b, [f]) and len(reads) == 1   # a check once took a minute: one read, not one per record
     monkeypatch.setattr(decide.util, 'task_tag_rx', lambda: r'(?i)\bCU-(?P<id>[a-z0-9]+)')
     login = 'fix/CU-abc12-login'
     ask = lambda name: word(branch=login, ask=f'May {name} edit {f}?')

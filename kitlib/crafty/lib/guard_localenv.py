@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-73 deployed-env · L75-149 large-writes · L151-252 secrets · L255-292 private files ·
-  L295-428 path words · L431-1909 private reads · L1912-1947 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-151 large-writes · L153-254 secrets · L257-294 private files ·
+  L297-430 path words · L433-1911 private reads · L1914-1949 full-tests"""
 import functools
 import os
 import re
@@ -60,6 +60,8 @@ def check_deployed_env(a, verb=None):
     if d_id and tgt and not (a.get('hook') or {}).get('judge'):   # judged only: the check would use the decision
         r = proc.kit_cmd('bossy', 'decide', 'check', '-Id', d_id, '-Gate', 'deploy', '-Item', tgt, '-MaxHours', '12', '-Use',   # param-ok: hang bound
                          '-Agent', 'guard', timeout=60)
+        if r.timed_out:
+            return f'kit guard: {proc.LOOKUP_TIMED_OUT}'
         ok = bool(re.match(r'^WORD ', ' '.join(r.out.splitlines()), re.I))
     if not ok:
         verb_txt = re.sub(r'\s+', ' ', hit)

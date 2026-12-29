@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-149 deps · L152-661 verb · L664-795 remove
+Sections: L25-82 helpers · L85-149 deps · L152-665 verb · L668-799 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -9,7 +9,7 @@ from types import SimpleNamespace
 from typing import Literal
 
 from _kit import cli, host, params, paths, status, work
-from _kit.proc import behind, git, kit_cmd, python_exe, run_exe
+from _kit.proc import LOOKUP_TIMED_OUT, behind, git, kit_cmd, python_exe, run_exe
 from crafty.lib import wt_pool as P
 from crafty.lib.wt_pool import WtError, g, git_dir, meta, set_meta
 
@@ -386,6 +386,8 @@ def _exact_pick(d, o, msg):
     br = _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
     keys = ','.join(x for x in [br, src, o.mrs, o.task] if x)   # the word names this pick: its branch, source, MR or task
     w = kit_cmd('bossy', 'decide', 'check', '-Id', o.decision, '-Gate', 'other', '-Item', keys, '-MaxHours', str(int(params.num('decide.pickWordHours'))), timeout=120)   # param-ok: hang bound
+    if w.timed_out:
+        raise WtError(f'commit -ExactPick: {LOOKUP_TIMED_OUT}')
     if not _out(w).startswith('WORD '):
         raise WtError(f"commit -ExactPick: {o.decision} is no owner word for {keys} (decide record -Gate other -Item <branch|source sha|MR>; -Mr / -Task name the MR or task): "
                       f"{' '.join(((w.out or '') + ' ' + (w.err or '')).split())[:300]}")
@@ -544,7 +546,9 @@ def _commit_checked(o):
         out = scope_outside(list(dict.fromkeys(fs)), area)
         if out:   # keyed by the branch (or the task it names) with or without -ScopeOk, as devtools.py mr / merge ask it (g-4ca86bef)
             w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else []), '-Item', br, '-Gate', 'scope', '-MaxHours', str(int(params.num('decide.scopeWordHours'))), '-Branch', br, '-Files', ','.join(out), timeout=120)   # param-ok: hang bound
-            if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
+            if w.timed_out:
+                why.append(LOOKUP_TIMED_OUT)
+            elif not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
                 no = f'{o.scope_ok} does not count for {br}: ' if o.scope_ok else ''
                 why.append(f"{no}{len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception counts only when filed on this branch or its task id (not on an area or spec item): bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>; or the owner's question box, asked exactly: May {br} edit {', '.join(out)}? (decide record -Gate other -Source askuser)")
     if not is_merge and not wip and not src and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"
