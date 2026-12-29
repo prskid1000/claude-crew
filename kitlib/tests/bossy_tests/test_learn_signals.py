@@ -1,5 +1,11 @@
-"""learn -Fixed -Ref (bossy.lib.learn): marks signals fixed, learny prep lists the unfixed friction / failure rest; a fixed text seen again is a regression.
+"""learn -Fixed -Ref (bossy.lib.learn): marks signals fixed, learny prep lists the unfixed friction / failure rest; a fixed text seen again is a regression;
+kitbag.py doc stale (its prep signal): reference docs citing files the repo lacks.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area learn-signals. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os.path as osp
+
+import pytest
+
+from helpers import git
 
 
 def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch, capsys):
@@ -86,3 +92,26 @@ def test_ledger_groups_judged_fixed_and_reopened(kit_env, monkeypatch):
     rows = outcomes.ledger_merge(new, soon)
     assert learny.close_known({x['id']: x for x in new}, rows) == 2 and [rows[x['id']].get('ref') for x in new] == ['a single win', 'note my-note', None, None, None]   # hit 5 of a note: the lesson does not hold
     assert [x['key'] for x in learny.single_order(new)] == ['f2', 'f1', 'l1', 'l2', 'w1']
+
+
+@pytest.mark.real
+def test_doc_stale_lists_citations_missing_from_the_repo(kitbag, tmp_path, monkeypatch, capsys):
+    """doc stale: a reference doc's backticked file or class that no repo file is named after and no file's text names is STALE; a
+    sibling doc, a placeholder, a library class the code names and a doc without the header pass; no checkout: SKIP; exit 0."""
+    from _kit import config, host
+    dc, repo, docs = kitbag.plugin('docs'), tmp_path / 'shop-api', tmp_path / 'org' / 'projects' / 'shop' / 'api'
+    git(tmp_path, 'init', '-q', str(repo))
+    (repo / 'src').mkdir()
+    (repo / 'src' / 'OrderService.java').write_text('import java.math.BigDecimal;\nclass OrderService {}\n', encoding='utf-8')
+    git(repo, 'add', '-A')
+    docs.mkdir(parents=True)
+    (docs / '01-a.md').write_text('# A\nOrg reference (Shop API, `shop-api/src`): the code wins.\n`OrderService` `OrderService.java` `BigDecimal` `PaymentGateway`'
+                                  ' `RefundHandler.java` `02-b.md` `FooBarService` `<Xxx>Service`\n', encoding='utf-8')
+    (docs / '02-b.md').write_text('# B\n`Missing.java`\n', encoding='utf-8')
+    monkeypatch.setattr(config, 'org_dir', lambda kit=None: str(tmp_path / 'org'))
+    monkeypatch.setattr(host, 'repo_conf', lambda n, k='', d=None: str(repo) if (n, k) == ('shop-api', 'checkout') else d)
+    rel = 'projects/shop/api'
+    assert dc.stale_refs() == [f'STALE {rel}/01-a.md: PaymentGateway', f'STALE {rel}/01-a.md: RefundHandler.java']
+    assert dc.stale_refs([str(docs)], 'nope') == [f'SKIP {rel}/01-a.md: repo nope has no checkout (repos[].checkout, reposRoot)',
+                                                  f'SKIP {rel}/02-b.md: repo nope has no checkout (repos[].checkout, reposRoot)']
+    assert dc.cmd_doc(['stale']) == 0 and capsys.readouterr().out.endswith('doc stale: 2 stale citation(s)\n')

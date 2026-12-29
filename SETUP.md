@@ -190,9 +190,9 @@ on those lanes: a port FAIL puts the old file back (exit 1).
 ## Org layer
 A private org repo at `<kit>/org` (git-ignored; `org.repo`, else a kit remote's `<url>-org`): `bossy.py setup` clones or pulls
 it and writes `rules/org/`; health says when it is missing, behind or unpushed. It holds `kit.org.json` (settings),
-`rules/*.md`, `notes/org/`, `notes/project/<p>/` (role rules too: `note inject`; `note push`; repo docs: `note render`),
-`projects/<p>.md` (module audits) and `skills/<name>/` (setup links each to `skills/<name>`: a junction on Windows, a symlink
-elsewhere, git-excluded; a folder already there wins; its router rows: the org note `org-router`).
+`rules/*.md`, `notes/org/`, `notes/project/<p>/` (role rules too: `note inject`; `note push`, `--task <id>`: as
+an MR; repo docs: `note render`), `projects/<p>.md` (module audits) and `skills/<name>/` (setup links each to `skills/<name>`: a
+junction on Windows, a symlink elsewhere, git-excluded; a folder already there wins; its router rows: the org note `org-router`).
 - **Settings** (the one layer order; later wins): kit default (`kit.example.json`, registries) < org (`kit.org.json`) <
   personal (`kit.personal.local.json`) < machine (`kit.local.json`) < `steps.byKind.<kind>` < `steps.byRepo.<repo>` < run
   args < class c clamp. Objects (the kit's too) merge per key, named lists per `name`; an org `_locks: {key: reason}` holds

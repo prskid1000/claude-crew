@@ -15,7 +15,7 @@
   python -X utf8 kitlib/bossy/kitbag.py note edit <id> [--text --why --kind --load --role --phase --project --repos --paths --area --cues --short --when | --no-when
          --protect | --no-protect --ok --workspace (with --role: those roles in the kit too)] [--source owner]
   python -X utf8 kitlib/bossy/kitbag.py note why [<id>] [--role <a,b> --phase <p> --project <p>]   # what loads at step 0, what the cap cut
-  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /learny) · push (the org repo's notes/) · migrate kit|org | memory [<dir>] | repo <spec.json> | rules <file.md>... [--project <p> | --level user] (one-shot; {#id @role,role} items: one note each)
+  python -X utf8 kitlib/bossy/kitbag.py note fold (a kit worktree, /learny) · push [--task <id>] (the org repo's notes/; --task: as an MR) · migrate kit|org | memory [<dir>] | repo <spec.json> | rules <file.md>... [--project <p> | --level user] (one-shot; {#id @role,role} items: one note each)
   python -X utf8 kitlib/bossy/kitbag.py note render <repo folder> [--check] [--repo <name>]   # CLAUDE.md (<= 2 KB) + area files from its notes
 
 Kinds: rule, decision, lesson (default), fact, preference. Load: start (default: step 0 of its roles), find (only `note find`), always
@@ -27,7 +27,7 @@ machine; --level kit refuses an org term. A kit note saved on the live clone wai
 /learny folds it. save prints SAVED, DUPLICATE (the old note's hits + 1), SIMILAR (near, or the same with another value), LIKE (the nearest others, after a save), ID-TAKEN, CONFLICT? (opposite wording: refused against owner words, else saved and only the winner loads) or REFUSED (org
 term, secret, a rule or decision not from the owner: bossy.py decide ask); a SAVED text a retired note held adds REGRESSION <id> (kitty step 7).
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L37-175 cli · L178-254 lint · L257-354 start-doc shape (errors since WP0b, owner dec-kit-rewrite)
+Sections: L37-177 cli · L180-256 lint · L259-356 start-doc shape (errors since WP0b, owner dec-kit-rewrite)
 """
 import os
 import os.path as osp
@@ -36,7 +36,7 @@ import sys
 
 # ---- cli: kitbag.py note <verb>
 VALUED = {'--session', '--event', '--role', '--phase', '--project', '--repos', '--paths', '--level', '--kind', '--load', '--id', '--source', '--replaces', '--why', '--text', '--repo', '--area',
-          '--workspace', '--when', '--to', '--days', '--run', '--n', '--cues', '--short'}
+          '--workspace', '--when', '--to', '--days', '--run', '--n', '--cues', '--short', '--task'}
 FIND_ROWS = 10   # note find <words>: the best-scored rows; --n <rows> (0: all)
 SWITCHES = {'--new', '--all', '--count', '--retired', '--protect', '--no-protect', '--ok', '--check', '--no-when', '--apply'}
 
@@ -127,8 +127,10 @@ def cmd_note(a):
             return 2
         print('\n'.join(notes.why(args[0] if args else '', roles, phase, projects)))
         return 0
-    if verb in ('fold', 'push'):
-        return done(getattr(notes, verb)())
+    if verb == 'fold':
+        return done(notes.fold())
+    if verb == 'push':
+        return done(notes.push(task=s('--task')))
     if verb == 'tidy':
         days = s('--days')
         if days and not days.isdigit():

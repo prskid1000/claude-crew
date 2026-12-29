@@ -8,6 +8,8 @@ the engine renders it (owner 2026-12-01: generic formats, continuous detail, ski
   python -X utf8 kitlib/bossy/kitbag.py doc diagram <src.mmd | src.dot> [--out <png>]   # docs.diagram image: the source rendered (docs.diagramCommands), then attach + link
   python -X utf8 kitlib/bossy/kitbag.py doc read <kind> <file> [--fields a,b]   # the data a rendered doc carries (its kit:data marker) as JSON
   python -X utf8 kitlib/bossy/kitbag.py doc check [--update]   # every definition valid; every fixture renders to its goldens (skills/bossy/tests/formats.json)
+  python -X utf8 kitlib/bossy/kitbag.py doc stale [<docs dir> ...] [--repo <name | checkout>]   # reference docs' cited files / classes missing from their repo
+      (repo: each doc's header 'Org reference (<what>, `<repo>/<path>`)'; dirs: <org>/projects/**); a signal, exit 0 (/learny prep)
   python -X utf8 kitlib/bossy/kitbag.py doc testplan --data <json> [--strategy regression|scenario|full|smoke] [--detail n]   # the checks to run + coverage
       data: kind, items [{id, area, flow, target, risks, edge}], repro {target}, impact [{target, direct}], prior [{target, failures}], risks, smoke
 
@@ -23,7 +25,7 @@ a data shape (docs.shapes: small compact, medium detailed, large full), plus the
 a gate block always shows (empty: its why). Existing text (--into): origin kit = replaced; origin person = untouched, the kit's
 region (<!-- kit:<kind> --> ... <!-- /kit:<kind> -->) updated in place or appended (formats.origin.body: append-blocks | comment-only | off).
 Exit codes: 0 ok · 1 invalid data / definition, a golden differs · 2 usage error.
-Sections: L36-68 existing · L71-138 tests · L141-431 commands
+Sections: L38-70 existing · L73-140 tests · L143-485 commands
 """
 import json, os, re, shutil, subprocess, sys
 import os.path as osp
@@ -330,6 +332,53 @@ def diagram(src, out=None):
     return 0
 
 
+REF_HEAD_RX = re.compile(r'Org reference \([^)`]*`(?P<repo>[^`/\s]+)(?:/[^`]*)?`')   # a reference doc's header: the repo it describes
+REF_PATH_RX = re.compile(r'`([^`\s]+\.(?:java|kt|xml|ya?ml|properties|json|md|mdc|ts|tsx|js|jsx|py|cs|go|rb|sql|html|scss|css|png|svg))`')
+REF_CLASS_RX = re.compile(r'`([A-Z][a-z0-9]+(?:[A-Z][A-Za-z0-9]*)+)(?:[.<(][^`]*)?`')   # PascalCase with 2+ humps: a class, not a word
+REF_PLACEHOLDER = ('<', '*', '{', 'Xxx', 'Widget', 'Foo')
+
+
+def stale_refs(doc_dirs=(), repo=''):
+    """Reference docs whose backticked file names or PascalCase class names match no file of the repo they describe -> lines
+    'STALE <doc>: <citation>' / 'SKIP <doc>: <why>'. Repo: --repo (a name or checkout), else each doc's first-10-lines header
+    'Org reference (<what>, `<repo>/<path>`)'; dirs: given, else every folder under <org>/projects holding such docs."""
+    from _kit import config, host, proc
+    org = config.org_dir()
+    if not doc_dirs:
+        doc_dirs = sorted({r for r, _d, fs in os.walk(osp.join(org, 'projects')) for f in fs if f.endswith('.md')}) if osp.isdir(osp.join(org, 'projects')) else []
+    files_of, out, classes = {}, [], {}   # classes: repo -> {class: [doc, ...]}, checked in one git grep per repo
+
+    def repo_files(name):
+        if name not in files_of:
+            co = name if (osp.isabs(name) or '/' in name or os.sep in name) and osp.isdir(name) else host.repo_conf(name, 'checkout', None) or osp.join(config.conf().repos_root or '', name)
+            r = proc.git(co, 'ls-files') if co and osp.isdir(co) else None
+            names = {osp.basename(x) for x in r.out.splitlines()} if r is not None and not r.code else None
+            files_of[name] = (names, {osp.splitext(x)[0] for x in names} if names else set(), co)
+        return files_of[name]
+    for d in doc_dirs:
+        for f in sorted(x for x in os.listdir(d) if x.endswith('.md')) if osp.isdir(d) else []:
+            p = osp.join(d, f)
+            text = _text(p)
+            rel = (osp.relpath(p, org) if p.startswith(org + os.sep) else p).replace(os.sep, '/')
+            m = None if repo else REF_HEAD_RX.search('\n'.join(text.splitlines()[:10]))
+            if not (repo or m):
+                continue   # no header: not a reference doc
+            rn = repo or m.group('repo')
+            names, stems, _co = repo_files(rn)
+            if names is None:
+                out.append(f'SKIP {rel}: repo {rn} has no checkout (repos[].checkout, reposRoot)')
+                continue
+            cites = [t for t in sorted(set(REF_PATH_RX.findall(text))) if osp.basename(t) not in names and osp.basename(t) not in os.listdir(d)]   # a sibling doc is no repo file
+            out += [f'STALE {rel}: {c}' for c in cites if not any(x in c for x in REF_PLACEHOLDER) and not c.startswith('http')]
+            for c in set(REF_CLASS_RX.findall(text)) - stems - {osp.splitext(osp.basename(t))[0] for t in REF_PATH_RX.findall(text)}:   # a cited file is checked as a file
+                if not any(x in c for x in REF_PLACEHOLDER):
+                    classes.setdefault(rn, {}).setdefault(c, []).append(rel)
+    for rn, cs in classes.items():   # a class no file is named after and no file's text names (a library class in use passes)
+        seen = set(proc.git(repo_files(rn)[2], 'grep', '-o', '-h', '-w', '-F', *[a for c in cs for a in ('-e', c)]).out.split())
+        out += [f'STALE {rel}: {c}' for c in sorted(cs) if c not in seen for rel in cs[c]]
+    return sorted(out, key=lambda x: (x.split(':')[0], x))
+
+
 DESTINATIONS = {   # built-in adapters: the kit's own writers
     'tracker-comment': [sys.executable, '-X', 'utf8', '{{kit}}/kitlib/crafty/crafty.py', 'tracker', 'comment', '{{id}}', '{{file}}', '-Kind', '{{kind}}'],
     'gdoc': [sys.executable, '-X', 'utf8', '{{kit}}/kitlib/crafty/devtools.py', 'doc', '--key', '{{id}}:{{kind}}', '{{file}}'],
@@ -350,6 +399,11 @@ def cmd_doc(argv):
         return 0
     if verb == 'diagram':
         return diagram(rest[0], _opt(rest, '--out')) if rest else 2
+    if verb == 'stale':   # a signal for /learny prep: exit 0 with findings, never a failed build
+        dirs = [x for i, x in enumerate(rest) if not x.startswith('--') and (i == 0 or rest[i - 1] != '--repo')]
+        found = stale_refs(dirs, _opt(rest, '--repo') or '')
+        print('\n'.join(found + [f"doc stale: {sum(x.startswith('STALE') for x in found)} stale citation(s)"]))
+        return 0
     if verb not in ('schema', 'fill', 'render', 'read') or not rest:
         print(__doc__.split('\n\n')[1], file=sys.stderr)
         return 2

@@ -7,8 +7,8 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1118 write · L1121-1252 tidy · L1255-1266 moved"""
-import importlib, json, os, re, time
+Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1118 write · L1121-1316 tidy · L1319-1330 moved"""
+import contextlib, importlib, json, os, re, time
 import os.path as osp
 
 from _kit import config, fmt, jsonio, locks, paths, proc, stops
@@ -1142,8 +1142,9 @@ def fold(kit=None):
     return 0, f'folded {moved} pending note(s), cleared {gone} landed, {bumped} hit count(s) written; each leaves the pending folder once it is on origin/main'
 
 
-def push(kit=None):
-    """(rc, message): commit and push the org layer's notes/ and the rule files migrated out of rules/ (org and project facts: the private org repo only)."""
+def push(kit=None, task=''):
+    """(rc, message): commit and push the org layer's notes/ and the rule files migrated out of rules/ (org and project facts: the private org repo only);
+    task: as a branch and an MR that name it, for an org repo whose main takes merge requests only."""
     org = config.org_dir(kit)
     if not osp.exists(osp.join(org, '.git')):
         return 1, f'note push: {org} is no git checkout (no org layer: org notes stay in <state>/notes/org/)'
@@ -1154,11 +1155,74 @@ def push(kit=None):
     if not rows:
         return 0, 'note push: nothing to commit'
     n, what = len(rows), ['notes'] + [f for f in old if re.search(rf'(?m) {re.escape(f)}$', st.out)] + gone
+    if task:
+        return _push_mr(org, n, what, task)
     for step in (('add', '-A', '--', *what), ('commit', '-m', f'docs(notes): {n} note file(s) changed', '--', *what), ('pull', '--rebase'), ('push',)):
         r = stops.push(org, run='org-notes') if step == ('push',) else proc.git(org, *step)   # no task's work: only a stop of everything holds it
         if r.code:
             return 1, f"note push: git {step[0]} failed: {(r.err or r.out).strip()[:300]}"
     return 0, f'note push: {n} note file(s) pushed to the org repo'
+
+
+def _push_mr(org, n, what, task):
+    """push's MR route: the changed files as a task branch from origin's default branch, made in a side worktree, and its MR; the live
+    checkout goes back to its HEAD (the changes are on the branch), so setup can pull it again."""
+    from _kit import host
+    pre = config.conf().tracker_tag or ''
+    tag = task if task.startswith(pre) else pre + task
+    target = re.sub(r'^origin/', '', proc.git(org, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip()) or 'main'
+    br, side = f"docs/{tag}-notes-{time.strftime('%Y%m%d%H%M%S')}", ''
+
+    def g(d, *a):
+        r = proc.git(d, *a)
+        if r.code:
+            raise RuntimeError(f"git {a[0]} failed: {(r.err or r.out).strip()[:300]}")
+        return r.out
+    sd = osp.join(paths.kit_path('tmp', create=True), 'org-mr')
+    os.makedirs(sd, exist_ok=True)
+    pf, staged = osp.join(sd, f'{paths.slug(br)}.patch'), []
+    try:
+        g(org, 'fetch', '-q', 'origin', target)
+        g(org, 'add', '-A', '--', *what)
+        g(org, 'diff', '--cached', '--binary', f'--output={pf}', '--', *what)   # git writes it: bytes as they are (a text read strips the last blank line)
+        staged = [x.split('\t') for x in g(org, '-c', 'core.quotePath=false', 'diff', '--cached', '--raw', '--no-abbrev', '--no-renames', '--', *what).splitlines() if '\t' in x]
+        g(org, 'reset', '-q', '--', *what)   # back to unstaged: a failure below leaves the files as they were
+        side = osp.join(sd, paths.slug(br))
+        g(org, 'worktree', 'add', '-q', '-b', br, side, f'origin/{target}')
+        g(side, 'apply', '--3way', '--index', pf)
+        g(side, 'commit', '-q', '-m', f'docs(notes): {n} note file(s) changed ({tag})')
+        r = stops.push(side, '-q', '-u', 'origin', br, run='org-notes', branch=br)
+        if r.code:
+            raise RuntimeError(f"git push failed: {(r.err or r.out).strip()[:300]}")
+    except RuntimeError as e:
+        return 1, f'note push: {e} (the live org checkout is unchanged)'
+    finally:
+        if side:
+            proc.git(org, 'worktree', 'remove', '--force', side)
+            proc.git(org, 'branch', '-q', '-D', br)   # pushed or not, no local branch stays
+        with contextlib.suppress(OSError):
+            os.remove(pf)
+    kept = []
+    for raw, f in staged:   # on the pushed branch now: the live checkout back to its HEAD, so setup pulls again
+        new, code = raw.split()[3], raw.split()[4]
+        now = proc.git(org, 'hash-object', '--', f).out.strip() if osp.exists(osp.join(org, f)) else ''
+        if now != ('' if code.startswith('D') else new):   # changed again during the push (another session): kept, never lost
+            kept.append(f)
+        elif code.startswith('A'):
+            with contextlib.suppress(OSError):
+                os.remove(osp.join(org, f))
+        else:
+            proc.git(org, 'checkout', '-q', 'HEAD', '--', f)
+    staged = [(raw.split()[4], f) for raw, f in staged]
+    ha, url = host.origin_ha(org), ''
+    if ha:
+        made = host.invoke('mr.create', {**ha, 'source': br, 'target': target, 'title': f'docs(notes): {n} note file(s) changed ({tag})',
+                                         'body': 'Files:\n' + '\n'.join(f'- {c[0]} {c[-1]}' for c in staged)}) or {}
+        url = str(made.get('web_url') or '') if isinstance(made, dict) else ''
+    kt = f"; kept (changed during the push): {', '.join(kept)}" if kept else ''
+    if not url:
+        return 1, f'note push: {n} note file(s) pushed on {br}, but no MR opened ({host.LAST_ERROR or "no host origin"}): open it into {target} by hand{kt}'
+    return 0, f'note push: {n} note file(s) on {br}: MR {url} (they load after it merges and bossy.py setup pulls the org layer){kt}'
 
 
 EXPIRY_DAYS = 90   # the expiry window (rule-data-driven: source use.json, counted from the day shown-tracking began); a constant until a second reader

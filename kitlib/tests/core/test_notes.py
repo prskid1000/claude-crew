@@ -369,6 +369,46 @@ def test_push_takes_migrated_rule_deletions_only(kit_env, monkeypatch, tmp_path)
     assert notes.push() == (0, 'note push: nothing to commit')
 
 
+@pytest.mark.real
+def test_push_opens_an_mr_with_notes_and_migrated_rule_deletions_only(kit_env, monkeypatch, tmp_path):
+    """note push --task: the changed notes + a migrated rule's deletion go on a task branch from origin's main with an MR, main
+    untouched; the live checkout back to its HEAD (an edited rule file stays out and stays)."""
+    import subprocess
+    from _kit import host, notes
+    from helpers import git
+    o, org = tmp_path / 'org.git', tmp_path / 'org'
+    subprocess.run(['git', 'init', '-q', '--bare', '-b', 'main', str(o)], check=True, capture_output=True)
+    subprocess.run(['git', 'clone', '-q', str(o), str(org)], check=True, capture_output=True)
+    for f in ('rules/edited.md', 'rules/moved.md', 'notes/org/a.md'):
+        (org / f).parent.mkdir(parents=True, exist_ok=True)
+        (org / f).write_text('title\none\ntwo\nthree\n\nfour\n', encoding='utf-8')   # a hunk ending on a blank context line
+    git(org, 'add', '-A')
+    git(org, 'commit', '-q', '-m', 'base')
+    git(org, 'push', '-q', 'origin', 'HEAD:main')
+    git(org, 'remote', 'set-head', 'origin', 'main')
+    monkeypatch.setattr(notes.config, 'org_dir', lambda kit=None: str(org))
+    assert notes.push(task='T1') == (0, 'note push: nothing to commit')
+    (org / 'rules' / 'edited.md').write_text('y\n', encoding='utf-8')
+    (org / 'rules' / 'moved.md').unlink()
+    (org / 'notes' / 'org' / 'a.md').write_text('title\nONE\ntwo\nthree\n\nfour\n', encoding='utf-8')
+    (org / 'notes' / 'project' / 'p').mkdir(parents=True)
+    (org / 'notes' / 'project' / 'p' / 'moved.md').write_text('m\n', encoding='utf-8')
+    made = []
+    monkeypatch.setattr(host, 'origin_ha', lambda d: {'repo': 'g/org', 'type': 'gitlab'})
+    monkeypatch.setattr(host, 'invoke', lambda v, a: made.append((v, a)) or {'web_url': 'https://h.example/g/org/-/merge_requests/9'})
+    rc, msg = notes.push(task='T1')
+    assert rc == 0 and msg.startswith('note push: 3 note file(s) on docs/T1-notes-') and 'MR https://h.example/g/org/-/merge_requests/9' in msg, msg
+    v, a = made[0]
+    assert v == 'mr.create' and a['target'] == 'main' and a['source'].startswith('docs/T1-notes-') and '(T1)' in a['title']
+    assert sorted(git(o, 'diff', '--name-only', 'main', a['source']).stdout.split()) == ['notes/org/a.md', 'notes/project/p/moved.md', 'rules/moved.md']
+    assert git(org, 'status', '--porcelain').stdout == ' M rules/edited.md\n' and git(org, 'branch', '--show-current').stdout.strip() == 'main'
+    (org / 'notes' / 'org' / 'b.md').write_text('b\n', encoding='utf-8')   # a failed push: the checkout as it was, no local branch left
+    git(org, 'remote', 'set-url', '--push', 'origin', str(tmp_path / 'gone.git'))
+    rc, msg = notes.push(task='T2')
+    assert rc == 1 and 'live org checkout is unchanged' in msg and '?? notes/org/b.md' in git(org, 'status', '--porcelain').stdout
+    assert 'T2' not in git(org, 'branch', '--list').stdout
+
+
 def test_pending_folds_into_worktree_notes(kit_env, monkeypatch):
     from _kit import notes
     rc, msg = notes.save('alpha beta gamma delta epsilon', ['devy'])

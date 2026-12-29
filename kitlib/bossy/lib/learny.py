@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-582 learny · L585-763 the issue ledger · L766-1057 the run record
+Sections: L21-587 learny · L590-768 the issue ledger · L771-1062 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -270,6 +270,10 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
         sl = py(['settings', 'lifecycle'])   # plan 5c: settings to delete, merge or inline; merge / inline need the owner's yes
     except Exception:
         sl = []
+    try:   # reference docs citing files or classes their repo no longer has: a signal, never a failure
+        rds = [x for x in py(['doc', 'stale']) if x.startswith(('STALE', 'SKIP'))]
+    except Exception:
+        rds = []
     try:
         stl = json.loads((py(['settings', 'stale', '--json']) or ['{}'])[-1])   # plan P6: kit-tuned keys untouched 30+ d, by cause
     except Exception:
@@ -369,6 +373,7 @@ def run_learny(action='', at='', dry_run=False, json_=False, prep_run='', detach
     part('Practice: candidates, probes, drift (no LLM; counts: the Upkeep line "practice")', prac[1] if len(prac) > 1 else [], 5, delta=True)
     part('Parity open cells (every gap without n/a, every fallback not accepted; a parity kitty closes them: supervise PARITY)', pn, delta=True)
     part('Settings lifecycle (delete: kitty applies in the retro; merge / inline: one batched decide ask to the owner)', sl, delta=True)
+    part('Reference docs: stale citations (kitbag.py doc stale; fix the doc in the org repo)', rds, 20, delta=True)
     for i, r in enumerate(sa_rows):   # the ledger rows of the lines below
         gid('setting', sa_k(r), r['kind'] + ' ' + r['key'], 1, r['at'], i, 20)
     part(SETTINGS_AUDIT_T, sa_l, 20, delta=True)

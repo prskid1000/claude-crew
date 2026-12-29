@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-780 prepush · L783-820 land · L823-954 weekly tests · L957-984 state lint · L987-1046 precommit · L1049-1315 health verb ·
-  L1318-1337 moved"""
+  L691-780 prepush · L783-820 land · L823-954 weekly tests · L957-984 state lint · L987-1050 precommit · L1053-1319 health verb ·
+  L1322-1341 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1039,6 +1039,10 @@ def precommit():
     for p in mains:   # LRN15-P4: a file over its cap on origin/main as this commit leaves it is main's to trim, never every branch's block
         print(f"pre-commit: warning: BUDGET {p.get('where')} is over its cap on origin/main too (this commit leaves it as is): {p.get('problem')}")
     probs = [p for p in probs if p not in mains]
+    mine = [p for p in probs if str(p.get('code') or '').startswith('SET-') and re.match(r'(machine|user) layer ', str(p.get('where') or ''))]
+    for p in mine:   # a person's own settings file is no commit content: settings check and health report it, it never blocks a kit commit
+        print(f"pre-commit: warning: {p.get('code')} {p.get('where')}: {p.get('problem')}")
+    probs = [p for p in probs if p not in mine]
     if probs:
         print(f'pre-commit: BLOCKED - kit-lint: {len(probs)} problem(s):')
         util.emit([f"  {p.get('code')} {p.get('where')}: {p.get('problem')}" for p in probs[:25]])

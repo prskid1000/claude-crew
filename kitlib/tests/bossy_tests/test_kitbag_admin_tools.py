@@ -384,7 +384,7 @@ def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
     fake_exe(re.sub(r'(?i)\.exe$', '', osp.basename(_kit.proc.python_exe())), python)
     monkeypatch.setattr(_kit.paths, 'KIT_DIR', kc)
     git(kc, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
-    probs = [{'code': 'BUDGET', 'where': 'agents/revy.md', 'problem': 'over its cap'}]   # over on origin/main, left as is: a warning, never a block
+    probs = [{'code': 'BUDGET', 'where': 'agents/revy.md', 'problem': 'over its cap'}, {'code': 'SET-X', 'where': 'user layer a'}]   # warned
     assert kit_admin.precommit() == 0 and linted and '--no-flow' in linted[0]
     probs.append({'code': 'BUDGET', 'where': 'kitlib/crafty/kit.example.json', 'problem': 'over its cap'})   # this commit's file: blocked
     assert kit_admin.precommit() == 1
