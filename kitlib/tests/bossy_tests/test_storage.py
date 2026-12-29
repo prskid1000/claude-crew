@@ -16,9 +16,36 @@ def test_disk_verdict_trend():
     assert run([200 - 2 * i for i in range(11)], 700)['level'] == 'OK'                  # roomy: 10 min of fill is not a trend
     assert run([40 - 2 * i for i in range(11)], 300)['anomaly']                         # tight drive, steady fill
     assert run([60, 50, 40], 300, 200)['rate'] == 0                                     # 400 s span but under trendScans samples
-    assert run([60.0 - 8 * i for i in range(5)], 300, 231)['rescue']                    # steady fill at the real 231 s beat gap
+    assert run([60.0 - 8 * i for i in range(6)], 300, 231)['rescue']                   # steady fill at the real 231 s beat gap, rescueScans (3) in a row
     assert run([400.0 - 2 * i for i in range(36)], 950)['anomaly']                      # roomy drive, 35 min sustained fill
     assert [run([f] * 20 + [f - d], 950)['scan'] for f, d in ((400.0, 3), (400.0, 150), (90.0, 3))] == [False, True, True]   # a build's 3 GB walks no roomy drive, a big loss does
+    swing = [21.8, 21.8, 21.7, 21.6, 21.6, 21.5, 21.4, 21.0, 21.0, 20.6, 20.6]          # 12-26: slow drift, then one swap swing to 15.4
+    v = run(swing + [15.4], 500, 130)
+    assert v['anomaly'] and not v['rescue']                                             # one fill sample above rescueFloorGB (10): no build hold
+    assert run([s - 12 for s in swing] + [6.3], 500, 130)['rescue']                     # the same swing under rescueFloorGB: rescue at once
+    assert run([60.0 - 8 * i for i in range(5)], 300, 231)['rescue'] is False          # two fills in a row only
+    xs = [{'t': 1000 + i * 130, 'free': f, 'size': 500} for i, f in enumerate(swing + [15.4])]
+    xs += [{'t': xs[-1]['t'] + d, 'free': f, 'size': 500} for d, f in ((6, 15.38), (12, 15.36))]
+    assert not storage.disk_verdict(xs, c, 0.1)['rescue']                               # forced ticks 6 s apart: one scan, not three
+
+
+def test_storage_round_hold(kit_env, monkeypatch):
+    """A rescue holds builds for holdMinutes, or until free is back at rescue free + scanDropGB (15.4 + 1 = 16.4)."""
+    import time
+    from bossy.lib import storage
+    st = {'normalAt': storage.stamp(), 'scanAt': {'/': storage.stamp()},
+          'rescues': {'/': {'drive': '/', 'root': '/', 'free': 15.4, 'kit': True, 'at': storage.stamp(time.time() - 300), 'reason': 'r'}}}
+    monkeypatch.setattr(storage, 'storage_state', lambda: st)
+    monkeypatch.setattr(storage, 'set_storage_state', lambda fn: fn(st) or True)
+    for name, val in (('start_storage_scan', None), ('held_deleted_gb', None), ('folder_growth', [])):
+        monkeypatch.setattr(storage, name, lambda *a, val=val, **k: val)
+
+    def act(free):
+        v = {'drive': '/', 'root': '/', 'free': free, 'rate': 6.0, 'normal': 0.1, 'ttf': 3.0, 'scan': False, 'rescue': False, 'anomaly': False, 'level': 'WATCH'}
+        monkeypatch.setattr(storage, 'storage_tick', lambda force=False: [v])
+        return [x for x in storage.storage_round() if isinstance(x, dict)][-1]['action']
+    assert 'held until' in act(15.6) and 'or 16.4 GB free' in act(15.6)                # still under the release mark
+    assert act(22.3).startswith('Find the writer')                                       # swing gone: released before holdMinutes
 
 
 def test_unheld_test_mysqld_stops_after_the_grace(kit_env, monkeypatch):

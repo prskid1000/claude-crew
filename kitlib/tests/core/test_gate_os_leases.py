@@ -98,6 +98,24 @@ def test_gate_locks_and_gpu_state(kit_env):
     assert len(jsonio.read_json(f)['leases']) == 1 and gate.gpu_holders(s) == []   # gpu.exclusive unset: none
 
 
+@pytest.mark.parametrize('age, rec, free_now, held', [
+    (5, {'root': '/x', 'free': 15.4}, 15.6, True),    # still under rescue free + scanDropGB (16.4)
+    (5, {'root': '/x', 'free': 15.4}, 22.3, False),   # swap swing gone: released before holdMinutes
+    (5, {'root': '/x', 'free': 4.0}, 9.5, True),      # under rescueFloorGB (10): still held
+    (5, {}, 99, True),                                # a record without root / free: held for holdMinutes
+    (61, {'root': '/x', 'free': 15.4}, 1, False)])    # past holdMinutes (60)
+def test_gate_disk_hold(kit_env, age, rec, free_now, held):
+    at = paths.kit_stamp('stored', leases._now() - dt.timedelta(minutes=age))
+    h = dict({'drive': '/', 'kit': True, 'at': at, 'reason': 'disk /: 15.4 GB free, filling 36.8 GB/h, full in 0.4 h'}, **rec)
+    os.makedirs(paths.kit_path('storage'), exist_ok=True)
+    jsonio.write_atomic(osp.join(paths.kit_path('storage'), 'state.json'), json.dumps({'rescues': {'/': h}}))
+    dh = gate.disk_hold(free_gb=lambda root: free_now)
+    assert bool(dh) == held
+    if dh and rec:
+        txt = gate.hold_text(dh)   # the queue / wait line names the hold, its numbers and its end
+        assert 'disk-rescue hold on / since' in txt and '15.4 GB free' in txt and ' ends ' in txt and f"at {dh['release']:g} GB free" in txt
+
+
 def test_use_lock_waiter_keeps_its_queue_slot(kit_env, monkeypatch):
     """A waiting use_lock holds one queue slot behind earlier waiters and leaves the queue at its wait cap."""
     from crafty.lib import check

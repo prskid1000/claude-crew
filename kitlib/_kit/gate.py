@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L22-172 memory · L175-339 gpu · L342-439 locks
+Sections: L22-197 memory · L200-364 gpu · L367-464 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -98,8 +98,15 @@ def gate_avail_gb(mem=None):
     return round(float(m['AvailGB']) + 0.5 * float(m['CacheGB']) - max(0.0, float(m['CommitGB']) - float(param('gate.commitRatio')) * float(m['TotalGB'])), 1)
 
 
-def disk_hold():
-    """Return active disk-rescue hold record on a kit drive younger than storage.holdMinutes, or None."""
+def hold_release_gb(h):
+    """Free GB that ends a disk-rescue hold early: max(storage.rescueFloorGB, free at the rescue + storage.scanDropGB); None: old record."""
+    f = (h or {}).get('free')
+    return None if f is None else round(max(float(setting('storage.rescueFloorGB', 10)), float(f) + float(setting('storage.scanDropGB', 1))), 1)
+
+
+def disk_hold(free_gb=None):
+    """Active disk-rescue hold on a kit drive -> its record + until (datetime), release (GB), freeNow (GB); or None. It ends
+    storage.holdMinutes after the rescue, or once the drive's free space is back at hold_release_gb (free_gb(root) or a live read)."""
     try:
         hs = json.loads(read_text(osp.join(paths.kit_path('storage'), 'state.json')) or '').get('rescues')
     except (ValueError, AttributeError):
@@ -107,9 +114,27 @@ def disk_hold():
     lim, now = float(setting('storage.holdMinutes', 60)), _now()
     for h in (hs.values() if isinstance(hs, dict) else []):
         at = _dt((h or {}).get('at'))
-        if h and h.get('kit') and at and (now - at).total_seconds() / 60 < lim:
-            return h
+        if not (h and h.get('kit') and at and (now - at).total_seconds() / 60 < lim):
+            continue
+        rel, fn = hold_release_gb(h), None
+        if rel is not None and h.get('root'):
+            try:
+                import shutil
+                fn = round(free_gb(h['root']) if free_gb else shutil.disk_usage(h['root']).free / (1 << 30), 1)
+            except OSError:
+                fn = None
+        if fn is not None and fn >= rel:
+            continue
+        return dict(h, until=at + datetime.timedelta(minutes=lim), release=rel, freeNow=fn)
     return None
+
+
+def hold_text(dh):
+    """One line naming a disk_hold record: drive, start, reason (numbers), when it ends, the command to look closer."""
+    at, hm = _dt(dh.get('at')), lambda d: d.astimezone().strftime('%H:%M') if d else '?'
+    rel = f" or at {dh['release']:g} GB free (now {dh['freeNow']:g} GB)" if dh.get('release') is not None and dh.get('freeNow') is not None else ''
+    return (f"disk-rescue hold on {dh.get('drive')} since {hm(at)} ({dh.get('reason')}); ends {hm(dh.get('until'))}{rel}; "
+            f"bossy.py storage -Drive {dh.get('drive')}")
 
 
 def gate_start_ok(left, keep_free, waited_min, total_gb):

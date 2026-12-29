@@ -4,12 +4,12 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-36 helpers · L39-645 storage · L648-694 verb · L697-851 orphans · L854-907 starts · L910-1084 logs
+Sections: L22-36 helpers · L39-656 storage · L659-705 verb · L708-862 orphans · L865-918 starts · L921-1095 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
 
-from _kit import cli, config, fmt, jsonio, locks, log, os_, params, paths, proc
+from _kit import cli, config, fmt, gate, jsonio, locks, log, os_, params, paths, proc
 from _kit.clock import stored as stamp
 from _kit.leases import beat_minutes
 from bossy.lib import util
@@ -41,7 +41,7 @@ def storage_conf():
     """Return normalized storage watchdog config settings."""
     d = {'watch': [], 'sampleSec': 60, 'keepDays': 30, 'watchFreeGB': 50, 'actHours': 1, 'factor': 10, 'minRateGBh': 5, 'scanDropGB': 1,
          'scanCooldownMinutes': 30, 'scanHours': 24, 'drillGB': 1, 'flatDays': 7, 'holdMinutes': 60,
-         'trendScans': 4, 'bigFreeGB': 100}
+         'trendScans': 4, 'bigFreeGB': 100, 'rescueScans': 3, 'rescueFloorGB': 10}
     for k in list(d):
         d[k] = config.setting(f'storage.{k}', d[k])
     d['actFreeGB'] = float(config.setting('supervise.minDiskFreeGB', 30))
@@ -200,8 +200,16 @@ def disk_verdict(xs, c, normal=0.1, kit=True, beat_sec=840):
     ttf = round(cur['free'] / rate, 1) if rate > 0 else float('inf')
     sust = rate >= c['minRateGBh'] and late >= c['minRateGBh'] / 2   # a 2 GB burst early in the window is no fill
     anom = sust and rate >= c['factor'] * max(0.1, normal)
-    rescue = sust and (ttf < c['actHours'] or (anom and cur['free'] < c['watchFreeGB']))
-    lvl = 'ACT' if rescue or (kit and cur['free'] < c['actFreeGB']) else 'WATCH' if anom or (kit and cur['free'] < c['watchFreeGB']) else 'OK'
+    fill = sust and (ttf < c['actHours'] or (anom and cur['free'] < c['watchFreeGB']))
+    # a one-scan swing (swap on a small-RAM machine) holds no builds: under rescueFloorGB at once, else rescueScans fills in a row
+    k_scans, gap, ends, last = int(c.get('rescueScans', 3)), 0.9 * float(c.get('sampleSec', 60)), [], cur['t']
+    for j in range(len(xs) - 2, -1, -1):   # earlier scans at least sampleSec apart: forced ticks seconds apart count once
+        if len(ends) < k_scans - 1 and last - xs[j]['t'] >= gap:
+            ends.append(j)
+            last = xs[j]['t']
+    rescue = fill and (cur['free'] < float(c.get('rescueFloorGB', 10)) or (len(ends) >= k_scans - 1 and all(
+        disk_verdict(xs[:j + 1], {**c, 'rescueScans': 1}, normal, kit, beat_sec)['rescue'] for j in ends)))
+    lvl = 'ACT' if rescue or (kit and cur['free'] < c['actFreeGB']) else 'WATCH' if fill or anom or (kit and cur['free'] < c['watchFreeGB']) else 'OK'
     return {'free': cur['free'], 'rate': rate, 'drop': drop, 'ttf': ttf, 'normal': normal, 'anomaly': anom, 'rescue': rescue, 'level': lvl, 'scan': drop >= max(c['scanDropGB'], cur['free'] * 0.1 if big else 0)}   # roomy: 1 GB drops walked both drives 40 times in 3 days (7.3 h)
 
 
@@ -341,7 +349,8 @@ def disk_rescue(c, v, q):
         m = mins_since(h.get('at')) if h else None
         if m is not None and m < util.fparam('storage.rescueEveryMinutes'):
             return False
-        s['rescues'][v['drive']] = {'drive': v['drive'], 'kit': bool(v['kit']), 'at': stamp(), 'reason': why, 'lines': []}
+        s['rescues'][v['drive']] = {'drive': v['drive'], 'root': v.get('root', ''), 'free': v['free'], 'kit': bool(v['kit']), 'at': stamp(), 'reason': why,
+                                    'lines': []}
         return True
     if not set_storage_state(claim):
         return
@@ -604,7 +613,8 @@ def storage_round():
             set_storage_state(lambda s, v=v: s.setdefault('trigger', {}).__setitem__(v['drive'], v['rate']))
         h = (st.get('rescues') or {}).get(v['drive'])
         ha = mins_since(h.get('at')) if h else None   # an unparsable `at` holds nothing
-        held = ha is not None and ha < hm
+        rel = gate.hold_release_gb(h)
+        held = ha is not None and ha < hm and not (rel is not None and v['free'] >= rel)
         if v['level'] == 'OK':
             if h:
                 set_storage_state(lambda s, v=v: (s.get('rescues') or {}).pop(v['drive'], None))
@@ -637,7 +647,8 @@ def storage_round():
         if held:
             at = util.parse_at(h['at']).astimezone()
             hl = f": {'; '.join(h.get('lines') or [])}" if h.get('lines') else ''
-            act = (f"Rescue ran {at.strftime('%H:%M')}, new builds held until {(at + datetime.timedelta(minutes=hm)).strftime('%H:%M')}{hl}; stop the writer named, "
+            early = f" or {n(rel)} GB free" if rel is not None else ''
+            act = (f"Rescue ran {at.strftime('%H:%M')}, new builds held until {(at + datetime.timedelta(minutes=hm)).strftime('%H:%M')}{early}{hl}; stop the writer named, "
                    f"then bossy.py storage -Drive {v['drive']} -Since 2h")
         else:
             act = f"Find the writer (bossy.py storage -Drive {v['drive']} -Folders); run bossy.py cleanup"

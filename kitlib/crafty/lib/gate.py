@@ -401,11 +401,13 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                     elif mode == 'small':
                         my_turn = small_fill = True
                         _say(f"[gate] small build (~{int(med)} s, {need} GB) backfilling ahead of {head.get('owner')} (waited {int(head_waited)} min, needs {head.get('need')} GB)")
+                dh = G.disk_hold()
                 if not my_turn:
                     waits += 1
                     add_mem_sample(s['avail'])
                     if waits % 3 == 1:
-                        _say(f"[gate] queued #{pos + 1} of {len(queue)} (owner {owner}); next: {head.get('owner')} {head.get('kind')}; ~{G.gate_ahead(queue, pos)} min ahead")
+                        _say(f"[gate] queued #{pos + 1} of {len(queue)} (owner {owner}); next: {head.get('owner')} {head.get('kind')}; ~{G.gate_ahead(queue, pos)} min ahead"
+                             + (f'; {G.hold_text(dh)}' if dh else ''))
                 else:
                     if heap > 0 and left < keep_free_gb and need_gb <= 0:
                         room = math.floor(s['avail'] - s['promised'] - keep_free_gb - 0.5)
@@ -414,7 +416,6 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                             need = max(heap_floor + 0.5, min(need, room + 0.5))
                             heap = room
                             left = s['avail'] - s['promised'] - need
-                    dh = G.disk_hold()
                     waited = (clock.now(naive=True) - since).total_seconds()
                     if not dh and G.gate_start_ok(left, keep_free_gb, waited / 60, s['total']) and (max_parallel <= 0 or s['running'] < max_parallel):
                         if heap > 0:
@@ -442,8 +443,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                     add_mem_sample(s['avail'])
                     msg = f"[gate] waiting: {s['avail']} GB available, {s['promised']} GB promised to {s['running']} running -> would leave {round(left, 1)} GB (< {keep_free_gb})"
                     if dh:
-                        at = clock.parse(dh.get('at'), naive=True)
-                        msg = f"[gate] waiting: disk hold since {at.strftime('%H:%M') if at else '?'} ({dh.get('reason')}); bossy.py storage -Drive {dh.get('drive')}"
+                        msg = f'[gate] waiting: {G.hold_text(dh)}'
                     if waits % 15 == 1:
                         msg += f". Biggest users: {top_users(s['snap'])}"
                     _say(msg)
