@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-152 helpers · L155-486 tracker
+Sections: L18-152 helpers · L155-487 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -266,20 +266,21 @@ def create(a, v=''):
             if not lid:
                 raise
     plid = str((pj.get('list') or {}).get('id') or '') if pj else ''
-    up = 0
+    up, asked, desc = 0, pj or {}, str(a.get('description') or '')
     while pj and pj.get('parent') and up < 5:
         _err(f"WARNING: tracker: parent {a['parent']} is a subtask of {pj['parent']} (ClickUp nests one level): the new task goes under {pj['parent']}")
         a['parent'] = str(pj['parent'])
         pj = _view_json(a['parent'])
         plid = str((pj.get('list') or {}).get('id') or '')
         up += 1
+    if up and T.hook('group_parent')(pj.get('name')):   # a feature that is itself a subtask: name it in the text
+        desc = f"**Feature:** {asked.get('name')} {asked.get('url') or T.url(asked.get('id'))}\n\n{desc}"
     if plid and lid and plid != lid:
         _err(f"WARNING: tracker: parent {a['parent']} is in list {plid}, not {lid}: the subtask goes to list {plid}")
     if plid:
         lid = plid
     if not lid and not T.DRY:
         raise RuntimeError('tracker (clickup) create: no list: pass -List <id> or -Parent <id>, or set tracker.list (the default list id, or one trackerLists entry) in kit.local.json')
-    desc = str(a.get('description') or '')
     long_ = len(desc) > 8000
     c = ['task', 'create', '--list-id', lid, '--name', a.get('name')] + ([] if long_ else ['--markdown-description', desc]) + ['--json']
     as_ = a.get('assignee')

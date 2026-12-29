@@ -1,7 +1,7 @@
 """task rollup (bossy/lib/task_rollup.py): find_parents skips QA [Bug] parents for delivery, a missing -From is refused, track links -Task writes only with -Apply. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-rollup. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
-from _kit import cli
+from _kit import cli, jsonio
 
 
 def test_rollup_parent_discovery_and_from(kit_env, monkeypatch, tmp_path):
@@ -77,3 +77,44 @@ def test_rollup_triage_table_agents_and_status_sweep(kit_env, monkeypatch, tmp_p
     assert task_rollup.status_sweep(task='P2', apply=True) == ['track rollup -Status: 1 parent(s) read, 0 changed'] and synced[-1] == ('P2', False)
     with pytest.raises(cli.Stop):
         task_rollup.status_sweep()
+
+
+def test_a_category_group_parent_is_never_the_feature(kit_env, monkeypatch):
+    """A '[Category]' parent only groups features: the launch check reads the area task's own feature (the kit's records) instead,
+    a normal parent without a delivery section is still refused, and no status or text goes to a group."""
+    from _kit import tracker
+    from _kit.vendors import tracker_clickup as CU
+    from bossy.lib import outcomes, task_rollup
+    from crafty.lib import task_items, task_status
+    text = '**Items:** K1'
+    T = {'G': {'name': '[category] Haulage', 'status': 'open', 'subtasks': [{'id': 'F', 'status': 'in progress'}, {'id': 'A', 'status': 'closed'}]},
+         'F': {'name': 'Feature', 'status': 'in progress', 'parent': 'G', 'description': '<!-- kit:delivery -->'},
+         'A': {'name': 'Area', 'status': 'in progress', 'parent': 'G', 'description': text},
+         'P': {'name': 'Plain', 'status': 'open', 'subtasks': [{'id': 'B', 'status': 'open'}]},
+         'B': {'name': 'Area two', 'status': 'open', 'parent': 'P', 'description': text}}
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: dict(T.get(i) or {}, id=i))
+    monkeypatch.setattr(tracker, 'clear_memo', lambda *a: None)
+    wrote = []
+    for f in ('set_description', 'set_name', '_set_status_raw'):
+        monkeypatch.setattr(tracker, f, lambda i, *a, **k: wrote.append(i))
+    monkeypatch.setattr(task_items, 'task_text_gaps', lambda *a, **k: [])
+    monkeypatch.setattr(task_rollup, 'update_task_items', lambda *a, **k: [])
+    jsonio.update_task_index('F', lambda x: x.update(areaTasks={'core': 'A'}, rollup={'subtasks': ['A']}))
+    assert task_items.feature_of('A') == 'F' and task_items.feature_of('F', 'G') == ''
+    args = lambda *ids: {'agents': [{'id': f'a{i}', 'task': i} for i in ids]}
+    refused = lambda *ids: [x for x in outcomes.test_launch_tasks(args(*ids))[0] if x.startswith('TASKS REFUSED')]
+    assert refused('A') == []
+    assert [x.split(':')[0] for x in refused('B', 'G')] == ['TASKS REFUSED B', 'TASKS REFUSED G']
+    assert task_status.sync_tracker_parent(parent_id='G') is None and task_status.sync_tracker_parent('A', 'open', 'F', True) is None
+    assert task_status.status_write('G', 'closed', '', tracker.get_task('G')).startswith('SKIPPED')
+    assert task_items.update_parent_items('G') is None and not task_rollup.rollup_checks('G', 's', 'a', [('K1', 't')])
+    assert all('nothing written' in task_rollup.update_parent_rollup(i, force=True) for i in ('G', 'F'))
+    assert wrote == []
+    # ClickUp nests one level: asked under the feature, created under the group, the feature named in the text
+    views = {'F': {'id': 'F', 'name': 'Feature', 'url': 'u/F', 'parent': 'G'}, 'G': {'id': 'G', 'name': '[Category] Haulage'}}
+    monkeypatch.setattr(CU, '_view_json', lambda i: dict(views[i]))
+    sent = []
+    monkeypatch.setattr(CU, '_cli', lambda *a: sent.append(a) or '{"id": "N"}')
+    monkeypatch.setattr(tracker, 'DRY', False)
+    CU.create({'list': 'L', 'name': 'n', 'description': 'd', 'parent': 'F'})
+    assert '**Feature:** Feature u/F\n\nd' in sent[0] and sent[0][-1] == 'G'

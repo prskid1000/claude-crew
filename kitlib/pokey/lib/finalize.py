@@ -136,7 +136,7 @@ def bug_parent(tid, routed=''):
             t = tracker.get_task(i) or {}
         except Exception:
             return {}
-        return t if t.get('name') and not tracker.status_is(s(t.get('status')), 'closed') else {}
+        return t if t.get('name') and not tracker.status_is(s(t.get('status')), 'closed') and not tracker.hook('group_parent')(t['name']) else {}
     try:
         up = s((tracker.get_task(tid) or {}).get('parent'))
     except Exception:
