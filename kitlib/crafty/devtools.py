@@ -31,8 +31,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L54-93 config · L95-179 run · L182-393 tracker · L396-689 process · L692-757 git host · L760-885 scope · L888-1184 MR ·
-  L1187-1288 republish · L1291-1626 artefact verbs · L1629-1644 plugins · L1647-1798 CLI
+Sections: L54-93 config · L95-179 run · L182-393 tracker · L396-691 process · L694-759 git host · L762-887 scope · L890-1186 MR ·
+  L1189-1290 republish · L1293-1628 artefact verbs · L1631-1646 plugins · L1649-1800 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -544,14 +544,16 @@ def area_docs(tid, t, ts, ai, guide):
     par = str(t.get('parent') or '')
     if (ts.get('cases') or {}).get('checks') or not par:
         return ai, guide, ts
+    sd = (ts.get('spec') or {}).get('docs') or {}
+    ai, guide = ai or sd.get('testing-ai') or sd.get('ai'), guide or sd.get('testing-doc') or sd.get('human')
     from crafty.lib import task_items
     if task_items.is_group(untag(par)):   # a category group holds no docs: the area task's own feature does
         par = task_items.feature_of(untag(tid))
         if not par:
             return ai, guide, ts
-    sd, pk = (ts.get('spec') or {}).get('docs') or {}, untag(par)
-    ai = ai or sd.get('testing-ai') or sd.get('ai') or _pub_read(f'{pk}:testing-ai').get('url')
-    guide = guide or sd.get('testing-doc') or sd.get('human') or _pub_read(f'{pk}:testing-doc').get('url')
+    pk = untag(par)
+    ai = ai or _pub_read(f'{pk}:testing-ai').get('url')
+    guide = guide or _pub_read(f'{pk}:testing-doc').get('url')
     pc = (state_read(task_file(pk)) or {}).get('cases') or {}
     return ai, guide, ({**ts, 'cases': pc} if pc.get('checks') else ts)
 

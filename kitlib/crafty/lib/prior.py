@@ -102,10 +102,10 @@ def prior(task='', *, repo='', query='', symbol='', json_: bool = False):
     wave = bool(tt.get('parent')) and tt.get('parent') != '-'   # similar tasks: its wave siblings (checked at create)
     from crafty.lib import task_items
     grp = wave and task_items.is_group(tt['parent'])   # under a group only the same feature's tasks are the wave
-    ft = task_items.feature_of(task) if grp else ''
+    root = lambda i: task_items.feature_of(i) or i   # a feature and its area tasks are one wave
 
     def own(h):   # gate passed once: tagged branches are the same wave's
-        return h['kind'] in ('doc', 'qa') or bool(h.get('weak')) or (wave and h['kind'] == 'task' and (not grp or bool(ft) and task_items.feature_of(h['ref']) == ft)) or (bool(claimed) and h['kind'] == 'branch' and bool(id_rx.search(str(h['ref']))))
+        return h['kind'] in ('doc', 'qa') or bool(h.get('weak')) or (wave and h['kind'] == 'task' and (not grp or root(str(h['ref'])) == root(task))) or (bool(claimed) and h['kind'] == 'branch' and bool(id_rx.search(str(h['ref']))))
     gate = [h for h in hits if not own(h)]
 
     def change(x):

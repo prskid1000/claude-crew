@@ -246,7 +246,9 @@ ad_none = d.area_docs('S1', {'parent': 'P9'}, {}, None, '-')   # '-': no human d
 from crafty.lib import task_items
 task_items.is_group, task_items.feature_of = (lambda i: i == 'G9'), (lambda i, *h: 'P9')
 ad_grp = d.area_docs('S1', {'parent': 'G9'}, {}, None, None)
-print('AREA', ad_grp[1] == 'https://h/P9:testing-doc' and ad_set[:2] == ('https://h/ai-set', 'https://h/P9:testing-doc') and ad_set[2]['cases']['checks'][0]['id'] == 'P1' and ad_own[:2] == (None, None)
+task_items.feature_of = lambda i, *h: ''
+ad_lone = d.area_docs('S1', {'parent': 'G9'}, {'spec': {'docs': {'testing-ai': 'https://h/own'}}}, None, None)   # no feature known: its spec's docs stay
+print('AREA', ad_lone[0] == 'https://h/own' and ad_grp[1] == 'https://h/P9:testing-doc' and ad_set[:2] == ('https://h/ai-set', 'https://h/P9:testing-doc') and ad_set[2]['cases']['checks'][0]['id'] == 'P1' and ad_own[:2] == (None, None)
       and ad_none[1] == '-')
 '''
 

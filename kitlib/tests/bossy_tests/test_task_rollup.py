@@ -134,6 +134,25 @@ def test_a_category_group_parent_is_never_the_feature(kit_env, monkeypatch):
     assert task_items.feature_of('C') == 'F'
     jsonio.update_task_index('C', lambda x: x.update(moves=[], spec={'parent': 'P'}))
     assert task_items.feature_of('C') == 'P'
+    T['O'] = {'name': 'Own', 'parent': 'G', 'description': '<!-- kit:delivery -->'}   # a feature itself: never checked against another
+    jsonio.update_task_index('O', lambda x: x.update(moves=[{'from': 'P'}]))
+    assert not [x for x in outcomes.test_launch_tasks(dict(args('O'), task='P'))[0] if x.startswith(('TASKS REFUSED', 'NO FEATURE'))]
+    monkeypatch.setitem(task_items._S, 'name_tags', ['x'])
+    task_items.new_task_tags('F', 'G')
+    assert wrote == ['F']
+    wrote.clear()
+    published = []
+    monkeypatch.setattr(tracker_verb, 'publish_task_spec', lambda *a, **k: published.append(a))
+    jsonio.update_task_index('G', lambda x: x.update(spec={'items': []}))
+    task_items.task_group('G', ['A'], {})
+    assert published == [] and wrote == []
+    # a feature and its own area task are one wave under a group (INFO); another feature's is still FOUND
+    from crafty.lib import prior
+    T.update(F={'name': 'Haulage rates screen', 'parent': 'G'}, A={'name': 'Haulage rates screen - web', 'parent': 'G'},
+             Z={'name': 'Haulage rates screen - api', 'parent': 'G'})
+    monkeypatch.setattr(tracker, 'similar_tasks', lambda name, lid, par, rel, skip: [{'id': i, 'name': T[i]['name'], 'score': 0.9} for i in found if i not in skip])
+    for found, task, rc in ((['A'], 'F', 0), (['F'], 'A', 0), (['Z'], 'F', 1)):
+        assert prior.prior(task=task) == rc, (found, task)
     # ClickUp nests one level: asked under the feature, created under the group, the feature named in the text
     views = {'F': {'id': 'F', 'name': 'Feature', 'url': 'u/F', 'parent': 'G'}, 'G': {'id': 'G', 'name': '[Category] Haulage'}}
     monkeypatch.setattr(CU, '_view_json', lambda i: dict(views[i]))
