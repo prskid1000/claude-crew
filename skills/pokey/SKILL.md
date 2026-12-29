@@ -35,8 +35,8 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
      (exit 1 on HTTP 0 / >= 400). A big body saves as `{_truncated, text}`: `kitbag.py shape <file>` first; save big list
      endpoints filtered or paged.
    - Web: `lib/browser.py` (`session(path=...)`; `ui_checks.wait_for(...)`, never a fixed sleep; `mark`, `shot`, `sheet`
-     (many shots, one Read); `save_net`; independent checks: parallel runs). UI variants: `devtools.py matrix-scope <task>
-     --dir <wt>`, then `lib/matrix.py` (all variants in one browser) + `layout_issues(page)`; stated qualities measured
+     (many shots, one Read); `save_net`; independent checks: parallel runs). UI variants: `kitlib/crafty/devtools.py
+     matrix-scope <task> --dir <wt>`, then `lib/matrix.py` (one browser) + `layout_issues(page)`; stated qualities measured
      (`contrast()`, timings).
    - App: `pokey.py ui dump|tap|tapid|type|swipe|shot|shotmark|wait|log` (`ANDROID_SERIAL=<serial>` on the command).
      E2e: `check -Step e2e`.
