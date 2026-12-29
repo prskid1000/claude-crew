@@ -4,8 +4,8 @@ The page and split cells live in usage_page.py, context and waste in usage_conte
 workflow config in launch.py, step results in outcomes.py (all re-exported here). Cross-area calls are direct imports.
 Usage: from bossy.lib import usage; usage.get_usage() (usage.passSec budget) · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: stats: 0.
-Sections: L20-120 helpers · L123-450 usage · L453-588 runs · L592-1050 pass · L1053-1096 limits · L1099-1109 dead runs ·
-  L1112-1231 reset · L1234-1269 moved
+Sections: L20-120 helpers · L123-450 usage · L453-593 runs · L597-1055 pass · L1058-1101 limits · L1104-1114 dead runs ·
+  L1117-1236 reset · L1239-1274 moved
 """
 import collections, contextlib, datetime, glob, importlib, math, os, re, time
 import os.path as osp
@@ -487,13 +487,18 @@ def run_label_row(a, run='', run_dir='', role=''):
 _LAUNCH = {'at': 0.0, 'recs': None}
 
 
-def run_shown_row(run, subject=''):
-    """Resolve `(run, id, topic, role)` from the run's newest launch record or fallback subject."""
+def launch_rec(run):
+    """The newest launch record of a run, by its name, its run folder or its workflow folder; {} when none."""
     if _LAUNCH['recs'] is None or time.time() - _LAUNCH['at'] > 30:
         _LAUNCH['at'] = time.time()
         _LAUNCH['recs'] = sorted(read_json_files(paths.kit_path('launches'), 'self-*.json'), key=lambda r: parse_at(r.get('at')) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc))
     rs = [r for r in _LAUNCH['recs'] if str(r.get('run')) == run or any(r.get(k) and osp.basename(osp.normpath(str(r[k]))) == run for k in ('runDir', 'wfDir'))]
-    r = rs[-1] if rs else {}
+    return rs[-1] if rs else {}
+
+
+def run_shown_row(run, subject=''):
+    """Resolve `(run, id, topic, role)` from the run's newest launch record or fallback subject."""
+    r = launch_rec(run)
     if r.get('args'):
         return ['run', run, str(run_topic(r['args'], str(r.get('runDir') or '')) or ''), osp.splitext(osp.basename(str(r.get('script') or '')))[0]]
     return ['run', run, subject, '']
