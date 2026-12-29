@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-349 rules · L352-542 diff checks · L545-811 context · L814-888 verb · L891-1091 selftest · L1094-1228 areas"""
+Sections: L40-362 rules · L365-556 diff checks · L559-825 context · L828-902 verb · L905-1105 selftest · L1108-1243 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -64,6 +64,19 @@ def r_title(c):
         return []
     want = f"<type>(<scope>): <change> [{key}]" if key and '{key}' not in fmt else fmt
     return [('TITLE', f'title "{c.get("title")}" does not follow {want}', 'devtools.py render mr-title mr.json, then devtools.py mr --spec mr.json')]
+
+
+def title_gap(worktree, title):
+    """mr --check: the TITLE rule before the push ('' = it passes, no task on the branch, or TITLE does not block)."""
+    if DT.step('steps.dev.precheck.TITLE', DT.CFG) != 'block' or not os.path.isdir(worktree):
+        return ''
+    tid = DT.task_of_branch(DT._run(['git', '-C', worktree, 'rev-parse', '--abbrev-ref', 'HEAD']))
+    if not tid:
+        return ''
+    fmt = DT.CFG.get('mrTitleFormat') or ''
+    c = {'task': tid, 'title': title, 'titleFormat': fmt, 'tag': DT.TAG if DT.is_task_id(tid) else '', 'key': DT.task_key(tid),
+         'repo': DT.remote(worktree)[1] if '{repo}' in fmt else ''}
+    return '; '.join(f'{problem} ({fix})' for _, problem, fix in r_title(c))
 
 
 def counted(body, footer, doc_rx):
@@ -407,7 +420,8 @@ def lint_facts(gdir, base, head, own=None):
     """(findings, why not run): changed-line lint (lint_changed.py; files the repo's own hook lints skipped) and the typecheck (crafty.py
     check -Step typecheck, memory-gated) of a worktree at head; the package folder of each changed .ts file is one typecheck."""
     if not gdir or git(gdir, 'rev-parse', 'HEAD').strip() != git(gdir, 'rev-parse', head).strip():
-        print(f'LINT not run: {gdir or "no checkout"} is not at the checked head {str(head)[:10]}', file=sys.stderr)
+        print(f'LINT not run: {gdir or "no checkout"} is not at the checked head {str(head)[:10]}; to lint: crafty.py wt lease -Repo <repo> -Branch <source branch>, '
+              'then devtools.py precheck <task> --dir <that worktree>', file=sys.stderr)
         return [], ''   # another checkout: nothing on disk to lint (revy's plain precheck)
     from _kit import params
     kit, out, why = DT.KIT_DIR, [], []
@@ -1219,6 +1233,7 @@ def register(dt):
     dt.RENDERERS['owner-summary'], dt.SPEC_NEEDS['owner-summary'], wf = (lambda s: owner_summary(dt.wave_ids(s))), ('agents',), dt.wave_files
     dt.wave_files = lambda s, p: {**wf(s, p), os.path.splitext(p)[0] + '.owner.md': owner_summary(dt.wave_ids(s))}   # beside the brief
     dt.merge_loop_gap = merge_loop_gap
+    dt.title_gap = title_gap
     fin = dt.finish
 
     def finish(tid, *a, **k):   # owner 2026-12-03: no done while SECRET, ID-COMMENT or LINT fails

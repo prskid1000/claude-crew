@@ -31,8 +31,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L54-93 config · L95-179 run · L182-393 tracker · L396-674 process · L677-742 git host · L745-870 scope · L873-1167 MR ·
-  L1170-1271 republish · L1274-1609 artefact verbs · L1612-1627 plugins · L1630-1781 CLI
+Sections: L54-93 config · L95-179 run · L182-393 tracker · L396-684 process · L687-752 git host · L755-880 scope · L883-1179 MR ·
+  L1182-1283 republish · L1286-1621 artefact verbs · L1624-1639 plugins · L1642-1793 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -630,6 +630,7 @@ def finish(tid, guide, status='review', ai=None, ai_src=None):
             _tracker('describe', o['id'], nd)
         print(f'[finish] {o["id"]}: {tid}\'s testing doc links (fixed by the same MRs)', file=sys.stderr)
     link_mrs(tid)   # after the describe above: the MR line joins the doc lines
+    order_hint(tid)
     mst, read_ok = [], True
     if gate_how('mrBody') == 'builtin:testingDocs' and need_docs():   # lines always written; steps.dev.gate.mrBody: whether a gap refuses
         try:   # after the tracker writes: a host error must not fail finish
@@ -664,6 +665,15 @@ def track_now(tid):
     """bossy.py track run -Task for an open tracked task: promoted now (all merged, docs linked), not on a supervise sweep."""
     if tid and not (((read_tracking().get('tasks') or {}).get(tid) or {'done': 1}).get('done')):
         print(_run([*PY, os.path.join(KIT_DIR, 'kitlib', 'bossy', 'bossy.py'), 'track', 'run', '-Task', tid], write=True, sec=180), file=sys.stderr)
+
+
+def order_hint(tid):
+    """A task with MRs in several repos and no mergeAfter pair: print the call that registers the order (a hint, no gate)."""
+    e = (read_tracking().get('tasks') or {}).get(untag(tid)) or {}
+    repos = sorted({str(r).split('!')[0] for r in e.get('mrs') or []})
+    if len(repos) > 1 and not e.get('mergeAfter'):
+        print(f'[finish] {tid}: MRs in {", ".join(repos)} and no merge order: if one must merge first, bossy.py track add -Task {untag(tid)}'
+              f' -MergeAfter "<consumer>!<iid>><producer>!<iid>"', file=sys.stderr)
 
 
 def link_mrs(tid):
@@ -1015,6 +1025,8 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
     if link and link not in body_md:
         print(f'[mr] body has no tracker ({TRACKER_TYPE}) task link', file=sys.stderr)
     if check:
+        if bad := globals().get('title_gap', lambda *a: '')(worktree, title):   # precheck's TITLE rule, else refused after the push
+            raise SystemExit(f'mr refused: {bad}. Nothing was opened.')
         return 'CHECK OK: title and body pass the limits; push, then mr without --check (nothing was opened)'
     if FOOTER and FOOTER not in body_md:
         body_md = body_md.rstrip() + '\n\n' + FOOTER + '\n'

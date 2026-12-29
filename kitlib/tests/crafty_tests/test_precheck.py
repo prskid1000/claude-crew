@@ -164,3 +164,15 @@ def test_precheck_dev_env(module_kit, tmp_path):
     chg, plain = pc('--kind', 'dev-env'), pc()
     bad = _py(module_kit, 'kitlib/crafty/devtools.py', 'precheck', 'DV9', '--kind', 'staging').returncode
     assert 'DEFAULTS' not in new and 'LOOP' in new and 'DEFAULTS' in chg and 'DEFAULTS' not in plain and 'LOOP' in plain and bad == 2, (new, chg, plain, bad)
+
+
+def test_mr_check_refuses_a_title_the_precheck_would(monkeypatch, tmp_path):
+    import types
+    from crafty.adapters import precheck
+    dt = types.SimpleNamespace(step=lambda *a: 'block', CFG={'mrTitleFormat': '{type}: {change} ({tag}{task})'}, TAG='CU-', is_task_id=lambda t: True,
+                               task_key=lambda t: '', task_of_branch=lambda b: 'T1', _run=lambda *a, **k: 'fix/t1', plugin=lambda n: types.SimpleNamespace(doc_def=lambda k: None))
+    monkeypatch.setattr(precheck, 'DT', dt)
+    assert precheck.title_gap(str(tmp_path), 'fix: save the order (CU-T1)') == ''
+    assert 'does not follow' in precheck.title_gap(str(tmp_path), 'fix: save the order')
+    dt.step = lambda *a: 'warn'
+    assert precheck.title_gap(str(tmp_path), 'fix: save the order') == ''
