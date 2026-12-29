@@ -334,6 +334,25 @@ def test_the_running_list_is_the_runs_tabs_tree(crew, tmp_path, monkeypatch):
     assert shape(th.running(t + 6))[0][1][1] == ('Pair run', 'pair-run', ['q', 'p'])   # only a change of state moves a row
 
 
+def test_a_run_that_asks_the_owner_says_so(crew):
+    """Open questions of the run or of its agent count; an answered one, an FYI, an environment fix and another run's do not."""
+    w = {'type': 'thinking', 'thinking': 'I look at the card.'}
+    for n, run in (('a', 'pair-run'), ('b', 'pair-run'), ('one', 'one-job')):
+        _boarded(crew(n, w, ago=7), crew.now, run, f'devy-{n}', 700)
+    d = Path(th.paths.kit_path('decisions'))
+    d.mkdir(parents=True, exist_ok=True)
+    ask = lambda i, agent, run, **k: (d / f'{i}.json').write_text(json.dumps({'id': i, 'agent': agent, 'run': run, 'status': 'pending', 'blocking': True, **k}), encoding='utf-8')
+    ask('1', 'coordinator', 'pair-run')
+    ask('2', 'devy-a', 'pair-run')
+    ask('3', 'devy-one', 'one-job')   # a lone agent has no run of its own on the page
+    ask('4', 'coordinator', '')
+    ask('5', 'devy-b', 'pair-run', status='answered', answer='A')
+    ask('6', 'devy-b', 'pair-run', blocking=False)
+    ask('7', 'devy-b', 'pair-run', kind='envfix')
+    ask('8', 'devy-one', 'old-job')
+    assert [(g['name'], g['asks']) for g in th.running(crew.now)['tree'][0]['groups']] == [('Pair run', 2), ('Build', 1)]
+
+
 def test_a_runs_name_in_words(crew, monkeypatch):
     rt = Path(th.paths.kit_path('runtime'))
     (rt / 'briefs').mkdir(parents=True, exist_ok=True)
@@ -384,9 +403,9 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
     end = lambda i, out, res: {'id': i, 'name': f'Job {i}', 'kind': 'Build', 'agent': f'devy-{i}', 'run': 'r1', 'since': now - 120000, 'at': now, 'state': 'done', 'out': out, 'result': res}
     cell = {str(now // 900000): {'n': 4, 'more': 0, 'by': [{'name': 'Job a (devy-a)', 'n': 4, 'bad': 1, 'at': now - 60000, 'end': now, 'step': 'Run the <b>tests</b>'}]}}
     j = {'now': now, 'on': True, 'last': now, 'slot': 900000, 'slots': 12, 'ended': {'done': 1, 'failed': 1}, 'done': [end('y', 'failed', 'Failed · 2 findings'), end('z', 'done', '')], 'agents': [ag('a', 'Build', 9), ag('b', 'Review', 5), ag('c', 'Kit', 7)],
-         'tree': [{'id': 'nw-s', 'name': 'codebase-ed', 'groups': [{'id': 'nw-s-r-r1', 'name': 'Driver rules ' + 'and a long name ' * 14, 'run': 'r1', 'since': now - 60000, 'agents': ['a', 'b'], 'heat': cell, 'blind': now - 7200000, 'tip': 'Driver rules'}, {'id': 'nw-s-k-Kit', 'name': 'Kit', 'run': '', 'since': None, 'agents': ['c']}]}]}
+         'tree': [{'id': 'nw-s', 'name': 'codebase-ed', 'groups': [{'id': 'nw-s-r-r1', 'name': 'Driver rules ' + 'and a long name ' * 14, 'run': 'r1', 'since': now - 60000, 'asks': 1, 'agents': ['a', 'b'], 'heat': cell, 'blind': now - 7200000, 'tip': 'Driver rules'}, {'id': 'nw-s-k-Kit', 'name': 'Kit', 'run': '', 'since': None, 'agents': ['c']}]}]}
     page = (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><style>{dp.PAGE_CSS}{ss.STATS_CSS}{dp.THOUGHTS_CSS}</style><main class=wrap><input id=q><details class=sec id=sec-now open><summary>x<span class=cnt></span></summary>"
-            f"<div class=bd><p class=thn></p><div class='thl rtl'></div></div></details><details class=sec id=sec-ended open hidden><summary>y<span class=cnt></span></summary><div class=bd><div class=thd></div></div></details></main><script>{ss.STATS_JS}</script><script>{ss.popover_js()}</script><script>{dl.LZ_JS}</script><script>{dp.client_js('thoughts')}</script>")
+            f"<div class=bd><p class=thn></p><div class='thl rtl'></div></div></details><details class=sec id=sec-ended open hidden><summary>y<span class=cnt></span></summary><div class=bd><div class=thd></div></div></details><details class=sec id=sec-know><summary><h3>z</h3></summary><div class=bd><p class=f>Zulu</p></div></details></main><script>{ss.STATS_JS}</script><script>{ss.popover_js()}</script><script>{dl.LZ_JS}</script><script>{dp.client_js('thoughts')}</script>")
     br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)
     try:
         p = br.new_page(viewport={'width': 390, 'height': 800})
@@ -394,9 +413,14 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
         p.on('pageerror', lambda e: errs.append(str(e)))
         p.route('**/*', lambda r: r.fulfill(json=j) if '/api/running' in r.request.url else r.fulfill(body=page, content_type='text/html'))
         p.goto('http://now.test/')
-        p.wait_for_selector('.thr')
+        p.wait_for_selector('.thx:visible')
         seen = lambda: p.eval_on_selector_all('.thl .thr', "xs => xs.filter(x => x.getClientRects().length).map(x => x.querySelector('b').textContent)")
         chips = lambda: p.eval_on_selector_all('.thl .tha .chip', 'xs => xs.map(x => !x.hidden)')
+        folds = lambda: p.eval_on_selector_all('.thl .rtg', "xs => xs.map(x => x.getAttribute('aria-expanded'))")
+        assert seen() == [] and folds() == ['true', 'false', 'false'] and p.locator('.thx:visible').all_text_contents() == ['b thinks 5', 'c thinks 7']   # each run folded, its session open
+        assert p.locator('.thl .ths').all_text_contents() == ['2 working', 'needs you', '1 working']
+        p.locator('.rtg').nth(1).press('Enter')
+        p.locator('.rtg').nth(2).press('Enter')
         assert seen() == ['Job a', 'Job b', 'Job c'] and chips() == [True, True, False]   # the kind only where kinds differ
         for wide in (1300, 900, 360):
             p.set_viewport_size({'width': wide, 'height': 800})
@@ -422,6 +446,15 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
         j['agents'][0]['state'] = 'run'
         j['tree'][0]['groups'][0]['agents'] = ['a', 'b']
         p.wait_for_function("document.querySelector('.thr b').textContent === 'Job a'")
+        j['agents'].append(ag('n', 'Deploy', 3))   # a new run comes folded, the open ones stay
+        j['tree'][0]['groups'].append({'id': 'nw-s-k-Deploy', 'name': 'Deploy', 'run': '', 'since': None, 'agents': ['n']})
+        p.wait_for_function("document.querySelectorAll('.rtg').length === 4")
+        assert folds() == ['true', 'true', 'true', 'false'] and seen() == ['Job a', 'Job b', 'Job c'] and p.locator('.thx:visible').all_text_contents() == ['n thinks 3']
+        j['agents'][3].update(state='wait', waits='your answer', at=now + 1000)
+        p.wait_for_function("[...document.querySelectorAll('.thx')].some(x => x.getClientRects().length && x.textContent === 'Waiting for: your answer')")
+        j['agents'].pop()
+        j['tree'][0]['groups'].pop()
+        p.wait_for_function("document.querySelectorAll('.rtg').length === 3")
         p.evaluate("window.rowC = [...document.querySelectorAll('.thr')][2]")
         p.click('text=Driver rules')
         assert seen() == ['Job c'] and p.locator('.thx:visible').all_text_contents() == ['b thinks 5']
@@ -434,6 +467,13 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
         p.evaluate("document.documentElement.classList.add('flq')")   # the page's own filter sets it
         p.fill('#q', 'driver rules')
         assert seen() == ['Job a', 'Job b'] and not p.locator('text=Kit').first.is_visible()   # a group's name finds its rows, the folded one opens
+        assert folds()[1] == 'true'
+        p.fill('#q', '')
+        assert folds() == ['true', 'false', 'true']   # and folds again with the filter's end
+        know = lambda q: (p.fill('#q', q), p.evaluate("document.getElementById('sec-know').open"), p.locator('#sec-know .thq:visible').all_inner_texts())[1:]
+        assert [know(q) for q in ('zulu', 'nobody', '')] == [(True, []), (False, []), (False, [])]   # a fold the filter opened shuts with its last match
+        p.click('#sec-know>summary')
+        assert know('nobody') == (True, ['No match for “nobody”: 1 hidden.']) and know('') == (True, [])   # one opened by hand stays, and says so
         assert not errs
     finally:
         br.close()

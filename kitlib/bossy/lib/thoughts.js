@@ -1,7 +1,7 @@
 // thoughts.js: the dashboard's "Running now": the Runs tab's tree (session, run) with a strip of time cells per run, a row per agent and its latest thought, a panel per agent; "Finished in the last hours": a cell per ended agent, the newest as rows.
 // Usage: inlined into the page by dash_page.py; it asks /api/running (kitbag_serve.py -> thoughts.py) every POLL ms while the page is
 // seen and the Now tab is open. The answers live in this page's memory only.
-// Sections: L6-248 page
+// Sections: L6-253 page
 
 // ---- page: the rows, the poll, the panel
 ;(function () {
@@ -21,30 +21,31 @@
   var who = function (a) { return a.agent + (a.run && a.run !== a.agent ? ' · ' + a.run : '') }
   var brief = function (t) { var n = sec.clientWidth < 860 ? 170 : 330; return t.length <= n ? t : t.slice(0, t.lastIndexOf(' ', n)) + ' …' }   // about 3 lines; the panel has it all
   function fresh(e, cls) { e.className = cls; void e.offsetWidth; e.classList.add('thi') }   // new words fade in
-  // ---- groups: a session's and a run's row; the fold, its arrow and its memory are the Runs tab's (.rgg, .rtg, kcFold)
+  // ---- groups: a session's and a run's row; the fold, its arrow and its memory are the Runs tab's (.rgg, .rtg, kcFold); a run starts folded, a session open
   function group(j, lv, seen) {
     var g = G[j.id]
     seen[j.id] = 1
     if (!g) {
-      g = G[j.id] = { box: el('div', 'rgg'), name: el('button', 'rtg'), run: el('small', '', j.run || ''), cnt: el('small'), hit: el('small'), up: el('span', 'tht'), last: el('p', 'thx') }
+      g = G[j.id] = { box: el('div', lv ? 'rgg cl' : 'rgg'), name: el('button', 'rtg'), run: el('small', '', j.run || ''), cnt: el('small'), hit: el('small'), up: el('span', 'tht'), last: el('p', 'thx') }
       var h = el('div', 'gk rgh rr'), n = el('span', 'gn')
-      g.box.dataset.g = j.id; g.name.type = 'button'; g.name.setAttribute('aria-expanded', true); h.style.setProperty('--lv', lv); g.run.translate = false; g.run.hidden = !j.run
+      g.box.dataset.g = j.id; g.name.type = 'button'; g.name.setAttribute('aria-expanded', !lv); h.style.setProperty('--lv', lv); g.run.translate = false; g.run.hidden = !j.run
       n.append(g.name); if (!lv) n.append(el('span', 'chip k-session', 'coordinator')); n.append(g.run, g.cnt, g.hit); h.append(n, g.up, g.last); g.box.append(h)
       if (window.kcFold) kcFold(g.box)
     }
     g.j = j; put(g.name, j.name)
     return g
   }
-  function said(g, as) {   // a folded group's one line: the newest words in it
-    var w = as.filter(function (a) { return a.words[0] }).sort(function (a, b) { return Date.parse(b.words[0].at) - Date.parse(a.words[0].at) })[0], t = w ? w.words[0].text : ''
-    if (g.last.textContent !== t) { fresh(g.last, 'thx'); put(g.last, t) }
+  function waits(a) { return 'Waiting for: ' + (a.waits || 'its next message') }
+  function said(g, as) {   // a folded group's one line: the newest words in it, or what the newest waits for
+    var t = as.map(function (a) { return a.state === 'wait' ? [a.at, waits(a)] : a.words[0] ? [Date.parse(a.words[0].at), a.words[0].text] : [0, ''] }).sort(function (a, b) { return b[0] - a[0] })[0][1]
+    if (g.last.textContent !== t) { fresh(g.last, 'thx'); put(g.last, t); g.last.title = t }
   }
   // the theme's state chips: the word always stands beside the colour
   var LOOK = { run: ['ok', 'working'], quiet: ['', 'quiet'], wait: ['warn', 'waiting'], done: ['ok', 'Done', '✓'], failed: ['bad', 'Failed', '✕'], blocked: ['warn', 'Blocked', '!'], stopped: ['bad', 'Stopped', '■'] }
-  function count(e, as) {
-    var xs = ['run', 'quiet', 'wait'].map(function (s) { return [as.filter(function (a) { return a.state === s }).length, s] }).filter(function (x) { return x[0] }), k = xs.join()
+  function count(e, as, asks) {   // asks: the run's open questions to the owner
+    var xs = ['run', 'quiet', 'wait'].map(function (s) { return [as.filter(function (a) { return a.state === s }).length, s] }).filter(function (x) { return x[0] }), k = xs.join() + '|' + (asks || '')
     if (e.dataset.k === k) return
-    e.dataset.k = k; e.replaceChildren.apply(e, xs.map(function (x) { return el('span', 'chip ths ' + LOOK[x[1]][0], x[0] + ' ' + LOOK[x[1]][1]) }))
+    e.dataset.k = k; e.replaceChildren.apply(e, xs.map(function (x) { return el('span', 'chip ths ' + LOOK[x[1]][0], x[0] + ' ' + LOOK[x[1]][1]) }).concat(asks ? el('span', 'chip ths warn', asks > 1 ? 'needs you: ' + asks + ' questions' : 'needs you') : []))
   }
   // ---- cells: a run's work per time slot, an ended agent each; the page's popover, arrow keys and tap are the heat rows' (.gs, data-tip)
   function tip(e, t) { if (e.dataset.tip !== t) e.dataset.tip = t }
@@ -118,6 +119,7 @@
         var g = G[i]
         if (!g.x === !!runs) return
         var fs = [].slice.call(g.box.querySelectorAll('.f')), m = fs.filter(on).length, cells = runs && g.x.heat ? strip(g, j, v && !has(g.all) ? has : null) : 0
+        if (runs) g.name.setAttribute('aria-expanded', !!v || !g.box.classList.contains('cl'))   // the filter shows a folded run's rows
         g.box.hidden = !!v && !m && !(runs ? cells : g.kids.some(on)); past += runs && v && !m && cells ? 1 : 0
         put(g.hit, !v || m === fs.length ? '' : m ? m + ' of ' + fs.length + ' match' : 'only past work matches'); g.hit.hidden = !g.hit.textContent
       })
@@ -127,7 +129,10 @@
       if (s === box) { b.n = j && j.ended ? j.done.length : 0; b.m = done }
       if (!s.kcHit) { s.kcHit = el('span', 'cnt'); (s.querySelector(':scope>summary>.cnt') || s.querySelector(':scope>summary>:first-child')).after(s.kcHit) }
       put(s.kcHit, v && b.n ? b.m + ' of ' + b.n + ' match' : ''); s.kcHit.hidden = !s.kcHit.textContent
-      if (v && j && X.v !== v && !s.open && (b.m || s === sec && past)) { s.open = true; s.dataset.fo = 1 }   // the page's own mark: it folds again with the filter's end
+      var some = b.m || s === sec && past
+      if (v && j && X.v !== v && !s.open && some) { s.open = true; s.dataset.fo = 1 }   // the page's own mark: it folds again with the filter's end, or with its last match
+      else if (v && j && !some && s.open && s.dataset.fo) { s.open = false; delete s.dataset.fo }
+      if (!b.w) line(s, v && b.n && !b.m ? 'No match for ' + name + ': ' + b.n + ' hidden.' : '')   // a fold in a block, opened by hand
       return b
     }).filter(function (b) { return b.w })
     if (j) X.v = v
@@ -154,7 +159,7 @@
       w.append(r.name, r.who, r.chip); t.append(r.main, r.past); c.append(r.st, r.ago, r.work, r.up); r.box.append(w, t, c); press(r.box, a.id)
     }
     put(r.name, a.name); put(r.st, LOOK[a.state][1]); r.st.className = 'chip ' + LOOK[a.state][0]
-    var wait = a.state === 'wait', w0 = wait ? { at: 'w' + a.at, text: 'Waiting for: ' + (a.waits || 'its next message') } : a.words[0], past = wait ? a.words.slice(0, 3) : a.words.slice(1)
+    var wait = a.state === 'wait', w0 = wait ? { at: 'w' + a.at, text: waits(a) } : a.words[0], past = wait ? a.words.slice(0, 3) : a.words.slice(1)
     var k = w0 ? w0.at + w0.text : ''
     if (r.k !== k) {
       put(r.main, w0 ? brief(w0.text) : 'No words from it yet'); var c0 = 'thm' + (w0 ? '' : ' no')
@@ -189,7 +194,7 @@
       var kids = s.groups.map(function (x) {
         var g = group(x, 1, seen), as = x.agents.map(function (i) { return by[i] }), mixed = as.some(function (a) { return a.kind !== (x.run ? as[0].kind : x.name) })
         as.forEach(function (a) { var r = R[a.id]; put(r.who, x.run ? a.agent : who(a)); r.chip.hidden = !mixed; r.box.dataset.q = [x.name, x.run, s.name].join(' ') })
-        count(g.cnt, as); g.x = x; g.all = [x.name, x.run, s.name, x.tip].join(' '); said(g, as); all = all.concat(as); g.kids = as.map(function (a) { return R[a.id].box })
+        count(g.cnt, as, x.asks); g.x = x; g.all = [x.name, x.run, s.name, x.tip].join(' '); said(g, as); all = all.concat(as); g.kids = as.map(function (a) { return R[a.id].box })
         return g
       })
       put(S.cnt, (runs ? runs + (runs === 1 ? ' run · ' : ' runs · ') : '') + all.length + (all.length === 1 ? ' agent' : ' agents')); said(S, all); S.kids = kids.map(function (g) { return g.box })

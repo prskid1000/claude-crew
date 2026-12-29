@@ -11,7 +11,7 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
 - Cells (heat): the feed counts each agent's steps per SLOT as it reads, no extra read; what it did not read is marked, not shown as idle. An ended agent is a
   cell by its outcome.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L32-95 words · L98-169 agents · L172-265 groups · L268-316 cells · L319-442 answers
+Sections: L32-95 words · L98-169 agents · L172-276 groups · L279-327 cells · L330-455 answers
 """
 import datetime, functools, os, re, threading, time
 import os.path as osp
@@ -265,6 +265,17 @@ def tree(live):
     return [x[2] for x in sorted(out, key=lambda x: x[:2])]
 
 
+def asks(groups, live):
+    """Each group's open questions to the owner, asked for its run or by one of its agents: asks (a number); an FYI or an environment fix is none."""
+    from bossy.lib.screens import cached
+    who = {d['id']: (d['agent'], d['run']) for _, _, d in live}
+    ds = [(str(d.get('agent') or ''), str(d.get('run') or '')) for d in cached(paths.kit_path('decisions'), status.read_json_files) or []   # an answer or a new one touches the folder
+          if d.get('status') == 'pending' and not d.get('answer') and d.get('kind') != 'envfix' and d.get('blocking') is not False]
+    for g in groups:
+        mine = {who[i] for i in g['agents']}
+        g['asks'] = sum(x in mine or bool(x[1]) and x[1] == g['run'] for x in ds)
+
+
 # ---- cells: a run's work per time slot, how an agent ended
 def heat(groups, now):
     """Each group's strip from all its agents, the ended too: heat {slot number: {n (steps), more (agents not named), also (their names, for the filter), by: [{name, n, bad, at, end, step}]}},
@@ -394,7 +405,9 @@ def running(now=None):
                 d['src'], d['words'] = words(a['st'], 4)
                 live.append((f, a, d))
         groups = tree(live)
-        heat([g for s in groups for g in s['groups']], now)
+        gs = [g for s in groups for g in s['groups']]
+        heat(gs, now)
+        asks(gs, live)
         ended, done = {}, sorted(done, key=lambda d: -d['at'])
         for d in done:
             ended[d['out']] = ended.get(d['out'], 0) + 1
