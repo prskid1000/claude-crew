@@ -1,7 +1,7 @@
 // thoughts.js: the dashboard's "Running now": the Runs tab's tree (session, run) with a strip of time cells per run, a row per agent and its latest thought, a panel per agent; "Finished in the last hours": a cell per ended agent, the newest as rows.
 // Usage: inlined into the page by dash_page.py; it asks /api/running (kitbag_serve.py -> thoughts.py) every POLL ms while the page is
 // seen and the Now tab is open. The answers live in this page's memory only.
-// Sections: L6-200 page
+// Sections: L6-248 page
 
 // ---- page: the rows, the poll, the panel
 ;(function () {
@@ -11,7 +11,8 @@
   var POLL = 3000, LATE = 15000, ROWS = 6, old = window.KC_THOUGHTS
   if (old && old.off) old.off()   // the page was swapped in place: the last answer stands until the next one
   var X = window.KC_THOUGHTS = { j: old && old.j && old.j.tree ? old.j : null, got: old ? old.got : 0, skew: old ? old.skew : 0 }
-  var list = sec.querySelector('.thl'), box = d.getElementById('sec-ended'), fin = box.querySelector('.thd'), cells, note = sec.querySelector('.thn'), cnt = sec.querySelector('.cnt'), R = {}, G = {}, P = null, stop = false, tm, ck, began = Date.now()
+  var list = sec.querySelector('.thl'), box = d.getElementById('sec-ended'), fin = box.querySelector('.thd'), cells, note = sec.querySelector('.thn'), cnt = sec.querySelector('.cnt'), R = {}, G = {}, P = null, stop = false, tm, ck, tt, peak = 1, began = Date.now()
+  var tab = sec.closest('[data-tabp]') || sec.parentNode, bar
   var el = function (tag, cls, text) { var e = d.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
   var put = function (e, t) { if (e.textContent !== t) e.textContent = t }
   var now = function () { return Date.now() + X.skew }
@@ -25,10 +26,10 @@
     var g = G[j.id]
     seen[j.id] = 1
     if (!g) {
-      g = G[j.id] = { box: el('div', 'rgg'), name: el('button', 'rtg'), run: el('small', '', j.run || ''), cnt: el('small'), up: el('span', 'tht'), last: el('p', 'thx') }
+      g = G[j.id] = { box: el('div', 'rgg'), name: el('button', 'rtg'), run: el('small', '', j.run || ''), cnt: el('small'), hit: el('small'), up: el('span', 'tht'), last: el('p', 'thx') }
       var h = el('div', 'gk rgh rr'), n = el('span', 'gn')
       g.box.dataset.g = j.id; g.name.type = 'button'; g.name.setAttribute('aria-expanded', true); h.style.setProperty('--lv', lv); g.run.translate = false; g.run.hidden = !j.run
-      n.append(g.name); if (!lv) n.append(el('span', 'chip k-session', 'coordinator')); n.append(g.run, g.cnt); h.append(n, g.up, g.last); g.box.append(h)
+      n.append(g.name); if (!lv) n.append(el('span', 'chip k-session', 'coordinator')); n.append(g.run, g.cnt, g.hit); h.append(n, g.up, g.last); g.box.append(h)
       if (window.kcFold) kcFold(g.box)
     }
     g.j = j; put(g.name, j.name)
@@ -49,51 +50,98 @@
   function tip(e, t) { if (e.dataset.tip !== t) e.dataset.tip = t }
   function shut(e) { if (e.querySelector('[aria-describedby]') && window.kcTipOff) kcTipOff() }   // its cell is another one now
   function facts(name, step, res, at, len) { return ['Agent: ' + name].concat(step ? 'Step: ' + step : [], 'Result: ' + res, 'Start: ' + hm(at), 'Length: ' + span(len)).join('\n') }
-  function strip(g, j, x, top) {
-    var n = j.slots, last = Math.floor(j.now / j.slot), s = g.heat, all = 0
+  function strip(g, j, has) {   // has: the filter's test, none when all of the run matches; -> how many cells with work match
+    var x = g.x, got = 0, n = j.slots, last = Math.floor(j.now / j.slot), s = g.heat, all = 0
     if (!s) { s = g.heat = el('span', 'gs hm thh'); s.tabIndex = 0; s.setAttribute('role', 'img'); s.style.setProperty('--n', n); for (var i = 0; i < n; i++) s.append(el('i')); g.up.before(s) }
     if (s.k !== last) { shut(s); s.k = last }
     ;[].forEach.call(s.children, function (c, i) {
-      var k = last - n + 1 + i, at = k * j.slot, w = x.heat[k], dark = at < x.blind, a = w ? Math.round(25 + 75 * Math.sqrt(w.n / top)) : 0
-      all += w ? w.n : 0
-      c.className = (i === n - 1 ? 'nw' : '') + (!w && dark ? ' na' : ''); c.style.setProperty('--a', a + '%')
+      var k = last - n + 1 + i, at = k * j.slot, w = x.heat[k], dark = at < x.blind, a = w ? Math.round(25 + 75 * Math.sqrt(w.n / peak)) : 0
+      var also = w && has ? (w.also || []).filter(has) : [], ok = !!w && (!has || !!also.length || w.by.some(function (b) { return has(b.name + ' ' + b.step + (b.bad ? ' failed' : '')) }))
+      all += w ? w.n : 0; got += ok
+      c.className = (i === n - 1 ? 'nw' : '') + (!w && dark ? ' na' : '') + (has && w ? ok ? ' mt' : ' dm' : ''); c.style.setProperty('--a', a + '%')
       tip(c, [hm(at) + ' to ' + (i === n - 1 ? 'now' : hm(at + j.slot)) + ' · ' + x.tip].concat(w ? w.by.map(function (b, i) {
         return (i ? 'and\n' : '') + facts(b.name, b.step, (b.n || 'no new') + (b.n < 2 ? ' step' : ' steps') + (b.bad ? ', ' + b.bad + ' failed' : ''), b.at, b.end - b.at)
-      }) : dark ? [] : 'No work in this time', w && w.more ? 'and ' + w.more + ' more' : [], dark ? 'Note: older work was not read' : []).join('\n'))
+      }) : dark ? [] : 'No work in this time', w && w.more ? 'and ' + w.more + ' more' + (also.length ? ', with ' + also.slice(0, 3).join(', ') : '') : [], dark ? 'Note: older work was not read' : w && !ok ? OUT : []).join('\n'))
     })
-    s.setAttribute('aria-label', 'Work of ' + x.tip + ' in the last ' + Math.round(n * j.slot / 36e5) + ' hours: ' + all + ' steps')
+    s.setAttribute('aria-label', 'Work of ' + x.tip + ' in the last ' + Math.round(n * j.slot / 36e5) + ' hours: ' + all + ' steps' + (has ? ', ' + got + ' of ' + n + ' cells match the filter' : ''))
+    return got
   }
-  function ends(j) {
-    if (!j.ended) return   // an answer of the server before this page
+  function hay(a) { return [LOOK[a.out][1], a.name, a.who, who(a), a.kind, rest(a), hm(a.at) + ' · ' + span(a.at - a.since)].join(' · ') }   // an ended agent's cell and row match the same text
+  function ends(j, v, has) {   // -> how many of the cells match
+    if (!j.ended) return 0   // an answer of the server before this page
     var by = j.ended, n = 0, xs = ['failed', 'stopped', 'blocked'].filter(function (s) { return by[s] }).map(function (s) { return by[s] + ' ' + s })
     Object.keys(by).forEach(function (s) { n += by[s] })
     box.hidden = !n; put(box.querySelector('.cnt'), '(' + [n].concat(xs).join(' · ') + ')')
-    var k = JSON.stringify(j.done)
-    if (X.dk === k) return
+    var k = v + '\n' + JSON.stringify(j.done), hits = j.done.filter(function (a) { return has(hay(a)) }), m = hits.length
+    if (X.dk === k) return m
     X.dk = k
     if (!cells) { cells = el('span', 'gs hm the'); cells.tabIndex = 0; cells.setAttribute('role', 'img') }
-    shut(cells); cells.setAttribute('aria-label', 'Finished agents, oldest first: ' + [n].concat(xs).join(', '))
+    shut(cells); cells.setAttribute('aria-label', 'Finished agents, oldest first: ' + [n].concat(xs).join(', ') + (v ? '; ' + m + ' of ' + j.done.length + ' cells match the filter' : ''))
     cells.replaceChildren.apply(cells, j.done.slice().reverse().map(function (a) {
-      var l = LOOK[a.out], c = el('i', a.out, l[2])
-      tip(c, l[1] + ' · ' + hm(a.at) + '\n' + facts(a.name + (a.who ? ' (' + a.who + ')' : ''), '', rest(a).replace(/\s*[|·]\s*/g, ', ') || l[1], a.since, a.at - a.since)); return c
+      var l = LOOK[a.out], ok = hits.indexOf(a) >= 0, c = el('i', a.out + (ok ? '' : ' dm'), l[2])
+      tip(c, l[1] + ' · ' + hm(a.at) + '\n' + facts(a.name + (a.who ? ' (' + a.who + ')' : ''), '', rest(a).replace(/\s*[|·]\s*/g, ', ') || l[1], a.since, a.at - a.since) + (ok ? '' : '\n' + OUT)); return c
     }))
     if (cells.parentNode !== fin) fin.prepend(cells)   // it stays in place: its focus too
     ;[].slice.call(fin.children, 1).forEach(function (e) { e.remove() })
-    fin.append.apply(fin, j.done.slice(0, ROWS).map(function (a) {
+    fin.append.apply(fin, hits.slice(0, ROWS).map(function (a) {
       var e = el('div', 'thf f'), m = el('span'), l = LOOK[a.out]; m.append(el('b', '', a.name)); m.title = a.name + ' · ' + who(a)
       var t = el('span', '', rest(a)); t.title = t.textContent
-      e.append(el('span', 'chip ' + l[0], l[1]), m, t, el('span', '', hm(a.at) + ' · ' + span(a.at - a.since))); press(e, a.id); return e
-    }), n > ROWS ? el('p', 'm', 'The newest ' + ROWS + ' of ' + n + '. The cells above: ' + (n > j.done.length ? 'the ones that failed, stopped or were blocked, then the newest others, ' + j.done.length + ' in all.' : 'all of them.')) : [])
+      e.append(el('span', 'chip ' + l[0], l[1]), m, t, el('span', '', hm(a.at) + ' · ' + span(a.at - a.since))); e.dataset.q = hay(a); press(e, a.id); return e
+    }), v ? (m > ROWS || n > j.done.length ? el('p', 'm', [m > ROWS ? 'The newest ' + ROWS + ' of ' + m + ' that match; the bright cells above are all of them.' : '', n > j.done.length ? 'The filter looks at the ' + j.done.length + ' cells above, not at all ' + n + '.' : ''].filter(Boolean).join(' ')) : []) : n > ROWS ? el('p', 'm', 'The newest ' + ROWS + ' of ' + n + '. The cells above: ' + (n > j.done.length ? 'the ones that failed, stopped or were blocked, then the newest others, ' + j.done.length + ' in all.' : 'all of them.')) : [])
+    return m
   }
   function rest(a) { return (a.result || '').replace(new RegExp('^' + LOOK[a.out][1] + '(?: · |[.]?$)', 'i'), '') }   // the chip says the word already
   function fill(box, kids, first) {   // in this order; what stands right is not touched
     var cur = first ? first.nextSibling : box.firstChild
     kids.forEach(function (b) { if (b !== cur) box.insertBefore(b, cur); else cur = cur.nextSibling })
   }
-  function sift() {   // the page's filter box on what came after its last key, and on the groups
-    var q = d.getElementById('q'), v = q ? q.value.toLowerCase() : ''
-    d.querySelectorAll('#sec-now .f,#sec-ended .f').forEach(function (e) { e.hidden = !!v && (e.textContent + ' ' + (e.dataset.q || '')).toLowerCase().indexOf(v) < 0 })
-    Object.keys(G).forEach(function (i) { G[i].box.hidden = !!v && !G[i].box.querySelector('.f:not([hidden])') })
+  // ---- filter: the page's filter box on the open tab, with a count per block and a way back; what does not match is dimmed in a strip, hidden in a list
+  var OUT = 'Note: does not match the filter', NOUN = { 'sec-flags': 'notice', 'sec-now': 'running agent', 'sec-ended': 'finished agent', 'sec-screens': 'screen' }
+  function many(n, w) { return n + ' ' + w + (n === 1 ? '' : 's') }
+  function wipe() {   // the button goes away: the focus moves to the box, on a phone to the block's header (no keyboard pops up)
+    var q = d.getElementById('q'); q.value = ''; q.dispatchEvent(new Event('input', { bubbles: true }));
+    (matchMedia('(pointer:coarse)').matches ? sec.querySelector('summary') : q).focus({ preventScroll: true })
+  }
+  function clearer() { var b = el('button', 'ga', 'Clear filter'); b.type = 'button'; b.onclick = wipe; return b }
+  function line(s, t, act) {   // a block without a match says so
+    var e = s.kcNo
+    if (!e) { if (!t) return; e = s.kcNo = el('p', 'empty thq'); e.append(el('span'), clearer()); s.querySelector('.bd').prepend(e) }
+    put(e.firstChild, t); e.hidden = !t; e.lastChild.hidden = !act
+  }
+  function sift(typed) {
+    var q = d.getElementById('q'), raw = q ? q.value : '', v = raw.toLowerCase(), j = X.j, past = 0, sums = [], name = '“' + (raw.length > 40 ? raw.slice(0, 40) + '…' : raw) + '”'
+    var has = function (t) { return t.toLowerCase().indexOf(v) >= 0 }, on = function (e) { return !e.hidden }
+    var done = j ? ends(j, v, has) : 0
+    tab.querySelectorAll('.f').forEach(function (e) { e.hidden = !!v && !has(e.textContent + ' ' + (e.dataset.q || '')) })
+    ;[1, 0].forEach(function (runs) {   // the runs first: a session shows when one of its runs does
+      Object.keys(G).forEach(function (i) {
+        var g = G[i]
+        if (!g.x === !!runs) return
+        var fs = [].slice.call(g.box.querySelectorAll('.f')), m = fs.filter(on).length, cells = runs && g.x.heat ? strip(g, j, v && !has(g.all) ? has : null) : 0
+        g.box.hidden = !!v && !m && !(runs ? cells : g.kids.some(on)); past += runs && v && !m && cells ? 1 : 0
+        put(g.hit, !v || m === fs.length ? '' : m ? m + ' of ' + fs.length + ' match' : 'only past work matches'); g.hit.hidden = !g.hit.textContent
+      })
+    })
+    var bs = [].map.call(tab.querySelectorAll('details.sec'), function (s) {
+      var fs = [].filter.call(s.querySelectorAll('.f'), function (e) { return !e.closest('#fl-hist') }), b = { s: s, n: fs.length, m: fs.filter(on).length, w: NOUN[s.id] }
+      if (s === box) { b.n = j && j.ended ? j.done.length : 0; b.m = done }
+      if (!s.kcHit) { s.kcHit = el('span', 'cnt'); (s.querySelector(':scope>summary>.cnt') || s.querySelector(':scope>summary>:first-child')).after(s.kcHit) }
+      put(s.kcHit, v && b.n ? b.m + ' of ' + b.n + ' match' : ''); s.kcHit.hidden = !s.kcHit.textContent
+      if (v && j && X.v !== v && !s.open && (b.m || s === sec && past)) { s.open = true; s.dataset.fo = 1 }   // the page's own mark: it folds again with the filter's end
+      return b
+    }).filter(function (b) { return b.w })
+    if (j) X.v = v
+    bs.forEach(function (b) { if (b.n) sums.push(b) })
+    var none = !past && !sums.some(function (b) { return b.m })
+    bs.forEach(function (b) { line(b.s, v && b.n && !b.m && !(b.s === sec && past) ? 'No match for ' + name + ': ' + many(b.n, b.w) + ' hidden.' : '', !none) })
+    if (!bar) { bar = el('div', 'thq'); var st = el('span'); st.setAttribute('role', 'status'); bar.append(st, el('span', 'tho2', 'The numbers beside the tabs show where it is.'), clearer()); tab.prepend(bar) }
+    bar.lastChild.hidden = !v; bar.className = 'thq' + (v && j && none ? ' empty' : '')
+    clearTimeout(tt)
+    var tell = function () {
+      put(bar.firstChild, !v || !j ? '' : !sums.length ? 'Nothing to filter in this tab.' : none ? 'No match for ' + name + ' in this tab. Hidden: ' + sums.map(function (b) { return many(b.n, b.w) }).join(', ') + '.'
+        : 'Filter ' + name + ': ' + sums.map(function (b) { return b.m + ' of ' + many(b.n, b.w) }).join(', ') + (past ? ', past work in ' + many(past, 'run') : ''))
+    }
+    if (typed) tt = setTimeout(tell, 250); else tell()   // read out once, not per key
   }
   // ---- rows: an agent's row, the clocks, the list
   function press(e, id) { e.tabIndex = 0; e.setAttribute('role', 'button'); e.onclick = function () { open(id) }; e.onkeydown = function (k) { if (k.key === 'Enter' || k.key === ' ') { k.preventDefault(); open(id) } } }
@@ -134,14 +182,14 @@
     X.j = j
     j.agents.forEach(function (a) { ids[a.id] = 1; by[a.id] = a; row(a) })
     Object.keys(R).forEach(function (i) { if (!ids[i]) { R[i].box.remove(); delete R[i] } })
-    var peak = 1
+    peak = 1
     j.tree.forEach(function (s) { s.groups.forEach(function (x) { Object.keys(x.heat || {}).forEach(function (k) { peak = Math.max(peak, x.heat[k].n) }) }) })
     var top = j.tree.map(function (s) {
       var S = group(s, 0, seen), all = [], runs = s.groups.filter(function (x) { return x.run }).length
       var kids = s.groups.map(function (x) {
         var g = group(x, 1, seen), as = x.agents.map(function (i) { return by[i] }), mixed = as.some(function (a) { return a.kind !== (x.run ? as[0].kind : x.name) })
         as.forEach(function (a) { var r = R[a.id]; put(r.who, x.run ? a.agent : who(a)); r.chip.hidden = !mixed; r.box.dataset.q = [x.name, x.run, s.name].join(' ') })
-        count(g.cnt, as); if (x.heat) strip(g, j, x, peak); said(g, as); all = all.concat(as); g.kids = as.map(function (a) { return R[a.id].box })
+        count(g.cnt, as); g.x = x; g.all = [x.name, x.run, s.name, x.tip].join(' '); said(g, as); all = all.concat(as); g.kids = as.map(function (a) { return R[a.id].box })
         return g
       })
       put(S.cnt, (runs ? runs + (runs === 1 ? ' run · ' : ' runs · ') : '') + all.length + (all.length === 1 ? ' agent' : ' agents')); said(S, all); S.kids = kids.map(function (g) { return g.box })
@@ -152,7 +200,7 @@
     fill(list, top)
     if (at && at !== d.activeElement && list.contains(at)) at.focus({ preventScroll: true })   // a moved row loses it
     put(cnt, j.agents.length ? '(' + j.agents.length + (j.agents.length === 1 ? ' agent)' : ' agents)') : '')
-    ends(j); clocks(); sift()
+    clocks(); sift()
   }
   // ---- poll: /api/running while the page is seen
   function ask(u) { return fetch(u, { cache: 'no-store', signal: window.AbortSignal && AbortSignal.timeout ? AbortSignal.timeout(10000) : undefined }).then(function (r) { if (!r.ok) throw r; return r.json() }) }
@@ -192,9 +240,9 @@
     }, function (r) { if (P === p && !p.k) put(p.task, r && r.status === 404 ? 'This agent is not known any more.' : 'The dashboard server does not answer.') })
   }
   d.addEventListener('visibilitychange', X.vis = function () { if (!d.hidden) poll() })
-  d.addEventListener('input', X.sift = function (x) { if (x.target.id === 'q') sift() })
-  X.off = function () { stop = true; d.removeEventListener('input', X.sift); clearTimeout(tm); clearInterval(ck); d.removeEventListener('visibilitychange', X.vis) }
-  if (X.j) show(X.j)
+  d.addEventListener('input', X.sift = function (x) { if (x.target.id === 'q') sift(1) })
+  X.off = function () { stop = true; clearTimeout(tt); d.removeEventListener('input', X.sift); clearTimeout(tm); clearInterval(ck); d.removeEventListener('visibilitychange', X.vis) }
+  if (X.j) show(X.j); else sift()
   ck = setInterval(function () { if (!d.hidden) clocks() }, 1000)
   poll()
 })()

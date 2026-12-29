@@ -37,7 +37,9 @@ def test_gate_pure_and_tickets(monkeypatch):
           {'id': 'c', 'prio': 2, 'owner': 'y', 'sec': 5, 'since': old}, {'id': 'd', 'prio': 2, 'owner': 'z', 'sec': 5, 'since': now.isoformat()}]
     assert [x['id'] for x in gate.gate_order(tk, {'x': 0}, now)] == ['b', 'a', 'c', 'd']
     m = gate.sys_mem()
-    assert {'TotalGB', 'AvailGB', 'FreeGB'} <= set(m) and m['TotalGB'] > 0 and gate.gate_avail_gb(m) > 0 and gate.free_gb() > 0
+    assert {'TotalGB', 'AvailGB', 'FreeGB'} <= set(m) and m['TotalGB'] > 0 and m['AvailGB'] >= 0
+    monkeypatch.setattr(gate, 'sys_mem', lambda: {'TotalGB': 64, 'AvailGB': 13.6, 'FreeGB': 13.6})   # not the live one: a loaded machine has none to spare
+    assert gate.free_gb() == 13.6
     monkeypatch.delenv('CLAUDE_GATE_KEEP_FREE_GB', raising=False)
     monkeypatch.setattr(gate, 'setting', lambda k, d=None: d)   # gate.keepFreeGB unset: max(6, 15 % of RAM)
     assert gate.keep_free_gb({'TotalGB': 16}) == 6.0 and gate.keep_free_gb({'TotalGB': 64}) == 10.0

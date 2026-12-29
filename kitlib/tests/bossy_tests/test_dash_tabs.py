@@ -268,7 +268,7 @@ def test_the_cells_of_a_run(crew):
 
 def test_how_an_agent_ended():
     for text, want in (('{"verdict": "fail"}', 'failed'), ('{"status": "blocked"}', 'blocked'), ('{"verdict": "pass", "failed": 0}', 'done'), ('BLOCKED, not merged.', 'blocked'), ('**Failed**: two checks', 'failed'),
-                       ('Failed tests are fixed now.', 'done'), ('BLOCKING findings: none', 'done'), ('{"result": "Failed tests are fixed"}', 'done'), ('{"result": "fail"}', 'failed'), ('{"status": "error"}', 'failed'), ('', 'done'),
+                       ('Failed tests are fixed now.', 'done'), ('**Fail at 2cd44cdb3: 2 blocking**', 'failed'), ('Fail at login is fixed', 'done'), ('BLOCKING findings: none', 'done'), ('{"result": "Failed tests are fixed"}', 'done'), ('{"result": "fail"}', 'failed'), ('{"status": "error"}', 'failed'), ('', 'done'),
                        ('**Verdict: FAIL** at 2cd44, with 3 findings', 'failed'), ('Verdict: blocking findings none', 'done'), ('Result: failed', 'failed'), ('Result: FAILED 3 of 9', 'failed'),
                        ('Result: failed tests are fixed', 'done'), ('Status: Blocked - no login', 'blocked'), ('{"result": "Failed - two checks"}', 'failed')):
         assert th.outcome('done', text) == want, text
