@@ -56,8 +56,10 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
         ids = run_workflow('testy.js', {**ARGS, 'select': sel}, {'record-args': [recorded()], 'prepare': LIVE})
         assert job(ids)['tasks'] == ['T-1', 'T-2'] and '0' not in job(ids)
     rel = run_workflow('testy.js', {**ARGS, 'kitDir': '.claude'}, {'record-args': [recorded()], 'prepare': LIVE})
-    assert 'error' not in rel and ' .claude/kitlib/pokey/pokey.py prepare' in rel['calls'][1]['prompt'], rel   # a relative kitDir runs, as buildy and learny
-    assert all('relative to the workspace root' in c['prompt'] for c in rel['calls'][:2]) and 'relative to' not in out['calls'][0]['prompt'], rel
+    assert 'args.kitDir is relative (.claude)' in rel.get('error', '') and not rel['calls'], rel   # refused before any step
+    for wf in ('buildy.js', 'learny.js', 'tidy.js'):   # one kitPaths in every workflow (the shared prelude)
+        bad = run_workflow(wf, {'kitDir': 'x/.claude'}, {})
+        assert 'args.kitDir is relative (x/.claude)' in bad.get('error', '') and not bad['calls'], (wf, bad)
     worded = {'ok': True, 'output': 'RECORDED testy-env-a'}   # no CONFIG / SUM: retried once; testy records twice, so no -Verify pass (it checks only that a record exists)
     ver = run_workflow('testy.js', ARGS, {'record-args': worded, 'record-args-retry': [worded, recorded()], 'record-args-verify': [recorded()], 'prepare': LIVE})
     assert labels_of(ver)[:2] == ['record-args', 'record-args-retry'] and 'record-args-verify' not in labels_of(ver), ver

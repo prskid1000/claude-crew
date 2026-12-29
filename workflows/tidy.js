@@ -10,7 +10,7 @@ export const meta = {
  ],
 }
 
-// Sections: L14-142 shared · L143-153 args · L154-184 ingest · L186-232 judge · L234-242 review · L244-272 ship
+// Sections: L14-143 shared · L144-154 args · L155-185 ingest · L187-233 judge · L235-243 review · L245-273 ship
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -70,7 +70,8 @@ const KP = {"runtime": {"launches": "work/launches/", "agents": "work/agents/", 
 const ABS = /^([A-Za-z]:|[\\/])/, trim = (p) => p.replace(/[\\/]+$/, '')
 // paths: rel + the Bash line of every STEP prompt
 let KITP = {}
-const kitPaths = (kd, rd) => { const kit = trim(kd || '.claude'), rel = ABS.test(kit) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.'
+const kitPaths = (kd, rd) => { if (kd && !ABS.test(kd)) throw new Error(`args.kitDir is relative (${kd}): pass the absolute path of the .claude folder`)
+ const kit = trim(kd || '.claude'), rel = ABS.test(kit) ? '' : '\nKit paths below are relative to the workspace root (where this session started); make them absolute.'
  return (KITP = { kit, rt: trim(rd || `${kit}/.runtime`), rel, paths: `${rel}\nKit commands run in Bash as written.`, orch: `python -X utf8 ${kit}/kitlib/bossy/bossy.py` }) }
 const rp = (n) => (n in KP.durable ? `${KITP.kit}/.state/${KP.durable[n]}` : `${KITP.rt}/${KP.runtime[n]}`).replace(/\/$/, '')
 const SO = (label, phase, model = MODELS.step) => ({ label, phase, schema: OK_SCHEMA, model, effort: 'low' })
