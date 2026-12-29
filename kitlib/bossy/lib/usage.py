@@ -492,7 +492,7 @@ def run_shown_row(run, subject=''):
     if _LAUNCH['recs'] is None or time.time() - _LAUNCH['at'] > 30:
         _LAUNCH['at'] = time.time()
         _LAUNCH['recs'] = sorted(read_json_files(paths.kit_path('launches'), 'self-*.json'), key=lambda r: parse_at(r.get('at')) or datetime.datetime.min.replace(tzinfo=datetime.timezone.utc))
-    rs = [r for r in _LAUNCH['recs'] if str(r.get('run')) == run or (r.get('runDir') and osp.basename(str(r['runDir'])) == run)]
+    rs = [r for r in _LAUNCH['recs'] if str(r.get('run')) == run or any(r.get(k) and osp.basename(osp.normpath(str(r[k]))) == run for k in ('runDir', 'wfDir'))]
     r = rs[-1] if rs else {}
     if r.get('args'):
         return ['run', run, str(run_topic(r['args'], str(r.get('runDir') or '')) or ''), osp.splitext(osp.basename(str(r.get('script') or '')))[0]]

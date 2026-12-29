@@ -5,9 +5,11 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
 - Who: every agent transcript written in the last HOURS (a full look every LOOK s), joined to its board row by the row's transcript path.
 - Life: from the transcript itself (life()). Its last answer ends it; an answer "WAITING: ..." keeps it while its board row stands; no
   new line for QUIET_MIN: "quiet"; for GONE_MIN, or its process gone: ended.
+- Place (groups): the Runs tab's tree, session > run > agent. A run with a brief or two agents is a group; kit, deploy, review and watch work and a
+  lone agent stand under their kind. A group keeps its place and its name while the server lives.
 - Words: its thoughts; an agent without any: its written texts, else its steps' descriptions. Never a command or a tool's output.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L26-82 words · L85-152 agents · L155-277 answers
+Sections: L29-85 words · L88-159 agents · L162-253 groups · L256-371 answers
 """
 import datetime, os, re, threading, time
 import os.path as osp
@@ -20,6 +22,7 @@ QUIET_MIN, GONE_MIN, WAIT_HOURS = 10, 60, 6
 DONE, CUT = 6, 700   # rows of the finished list, characters of one thought
 _LOCK = threading.Lock()
 _A = {}      # transcript path -> {st (the feed's state), meta, row, born}
+_G = {}      # (session, run) -> its group: {at (first joined, epoch s), lead (kind), title, own (a group of its own)}
 _AT = {'look': 0.0, 'last': 0.0, 'said': None, 'saidAt': 0.0}
 
 
@@ -102,9 +105,9 @@ def _files():
 
 
 def _rows(now):
-    """The newest board row of each transcript: {path: row}."""
+    """The newest board row of each transcript: {path: row}; every row's run joins its group."""
     from bossy.lib.screens import cached
-    out = {}
+    out, runs = {}, {}
     try:
         with os.scandir(paths.kit_path('board')) as it:
             fs = [(e.stat().st_mtime, e.path) for e in it if e.name.endswith('.json')]
@@ -114,6 +117,10 @@ def _rows(now):
         b = cached(p)
         if isinstance(b, dict) and b.get('transcript'):
             out[osp.normcase(osp.normpath(b['transcript']))] = b
+            if b.get('run') and _epoch(b.get('joined')) and b.get('type') != 'coordinator':
+                runs.setdefault((_session(b['transcript']), str(b['run'])), []).append(b)
+    for k, bs in runs.items():
+        _group(k, bs)
     return out
 
 
@@ -152,14 +159,101 @@ def life(st, row, now, moved, dead=False):
     return ('quiet' if still >= QUIET_MIN else 'run'), moved
 
 
-# ---- answers: the list, one agent's panel
+# ---- groups: session > run, or the kind of work, > agent
 KINDS = (('checky', 'Test'), ('devy', 'Build'), ('kitty|learny', 'Kit'), ('opsy', 'Deploy'), ('revy', 'Review'), ('briefy|Plan', 'Plan'), ('rechy|Explore', 'Research'), ('datay', 'Data'), ('watchy', 'Watch'))
+
+
+ALONE = ('Kit', 'Deploy', 'Review', 'Watch')   # a run of these is one job: it stands under its kind
 
 
 def _epoch(stamp):
     t = clock.parse(stamp) if stamp else None
     return t.timestamp() if t else None
 
+
+def _kind(role):
+    return next((v for rx, v in KINDS if re.match(rx, role)), 'Agent')
+
+
+def _session(f):
+    """The session a transcript belongs to: <session>/subagents/...; its own name for a main one."""
+    p = osp.splitext(str(f).replace('\\', '/'))[0].split('/')
+    return p[p.index('subagents') - 1] if 'subagents' in p[1:] else p[-1]
+
+
+def _title(b):
+    """A run's name in words, from the heading of its brief's owner page, else of the brief; '' when they only repeat an id."""
+    c = str(b.get('contracts') or '')
+    if not c.endswith('.contracts.md'):
+        return ''
+    kit = osp.join(paths.kit_path('runtime'), '..')   # a relative one: from the workspace or from the kit
+    for p in [osp.join(r, c[:-len('.contracts.md')]) + x for r in (osp.join(kit, '..'), kit) for x in ('.owner.md', '.md')]:
+        try:
+            with open(p, encoding='utf-8-sig', errors='replace') as fh:
+                h = re.search(r'^# +(.+)$', fh.read(4096), re.M)
+        except OSError:
+            continue
+        h = h.group(1).strip() if h else ''
+        if not clean(h):   # judged whole: the part cut off below may be what names a secret
+            continue
+        s = re.sub(r'^(?:plan|(?:wave|bug-?fix) brief|bug-?fix wave)\b[^:]*:\s*(?:\[[^\]]*\]\s*)?|\s*\(\[.*$|,? *\d{4}-\d\d-\d\d\s*$', '', h, flags=re.I)
+        s = clean(s)
+        if ' ' in s and not all(re.search(r'\d', w) for w in s.split()):
+            return s[:1].upper() + s[1:]
+    return ''
+
+
+def _group(k, bs):
+    """A run's group from its board rows; what an earlier row said stays when that row is gone."""
+    bs = sorted(bs, key=lambda b: str(b['joined']))
+    g = _G.setdefault(k, {'at': float('inf'), 'lead': '', 'title': '', 'own': False})
+    kinds = [_kind(str(b.get('type') or b.get('agent') or '')) for b in bs]
+    at = _epoch(bs[0]['joined']) or g['at']
+    lead = next((x for x in kinds if x != 'Review'), 'Review')
+    if at <= g['at'] or g['lead'] == 'Review':
+        g['lead'] = lead
+    g['at'] = min(at, g['at'])
+    g['title'] = g['title'] or next(filter(None, map(_title, bs)), '')
+    g['own'] = g['own'] or g['lead'] not in ALONE and (bool(g['title']) or len({b.get('agent') for b, x in zip(bs, kinds) if x != 'Review'}) > 1)
+
+
+def _place(f, a):
+    """An agent's group: (session, order key, {id, name, run, since})."""
+    sid, run, p = _session(f), str(a['row'].get('run') or ''), f.replace('\\', '/').split('/')
+    g = _G.get((sid, run))
+    if not run and p[-3] == 'workflows':   # a workflow's agents without a board row
+        from bossy.lib import usage
+        run = p[-2]
+        g = _G.setdefault((sid, run), {'at': a['born'], 'lead': '', 'title': '', 'own': True})
+        g['at'] = min(g['at'], a['born'])
+        if not g['title']:   # its launch record may come later
+            t = clean(usage.run_title(run))
+            g['title'] = t if ' ' in t else ''
+    if g and g['own']:
+        name = g['title'] or ('Workflow' if run.startswith('wf_') else re.sub(r'[-_]+', ' ', run))
+        return sid, (0, g['at'], run), {'id': f'nw-{sid[:8]}-r-{run}', 'name': name[:1].upper() + name[1:], 'run': run, 'since': int(g['at'] * 1000)}
+    kind = g['lead'] if g else _kind(str(a['meta']['agentType']))
+    return sid, (1, next((i for i, x in enumerate(KINDS) if x[1] == kind), len(KINDS)), kind), {'id': f'nw-{sid[:8]}-k-{kind}', 'name': kind, 'run': '', 'since': None}
+
+
+RANK = {'run': 0, 'quiet': 1, 'wait': 2}
+
+
+def tree(live):
+    """[(path, agent, its list row)] as the page's tree, in an order only a change of state moves: [{id, name, groups: [{id, name, run, since, agents: [id]}]}]."""
+    from bossy.lib.screens import cached
+    ses = {}
+    for f, a, d in sorted(live, key=lambda x: (RANK[x[2]['state']], x[1]['born'], x[2]['id'])):
+        sid, key, g = _place(f, a)
+        ses.setdefault(sid, {}).setdefault(key, {**g, 'agents': []})['agents'].append(d['id'])
+    out = []
+    for sid, gs in ses.items():
+        s = cached(paths.kit_path('live-sessions') + f'/{sid}.json') or {}
+        out.append((str(s.get('started') or ''), sid, {'id': f'nw-{sid[:8]}', 'name': clean(s.get('name')) or sid[:8], 'groups': [gs[k] for k in sorted(gs)]}))
+    return [x[2] for x in sorted(out, key=lambda x: x[:2])]
+
+
+# ---- answers: the list, one agent's panel
 
 def result(text):
     """An agent's last answer in one line: its report's words, else its first sentence; '' when there is none to show."""
@@ -194,7 +288,7 @@ def _name(a):
 def _item(f, a, now):
     st, row, role = a['st'], a['row'], str(a['meta']['agentType'])
     state, at = life(st, row, now, a['moved'], a['dead'])
-    d = {'id': osp.basename(f)[:-6], 'name': _name(a), 'kind': next((v for rx, v in KINDS if re.match(rx, role)), 'Agent'), 'agent': str(row.get('agent') or role),
+    d = {'id': osp.basename(f)[:-6], 'name': _name(a), 'kind': _kind(role), 'agent': str(row.get('agent') or role),
          'run': str(row.get('run') or ''), 'since': int((_epoch(row.get('joined')) or a['born']) * 1000), 'state': state, 'at': int(at * 1000)}
     if state in ('done', 'stopped'):
         d['since'] = int(min(d['since'], d['at']))
@@ -220,7 +314,7 @@ def _fresh(now):
 
 
 def running(now=None):
-    """The page's list: {now, on (thinking is stored), agents: running ones with their last 4 words, done: the last ones ended, last: when anyone last wrote}."""
+    """The page's list: {now, on (thinking is stored), agents: running ones with their last 4 words, tree: their groups, done: the last ones ended, last: when anyone last wrote}."""
     with _LOCK:
         now = now or time.time()
         if _AT['said'] and 0 <= now - _AT['saidAt'] < KEEP:
@@ -233,8 +327,8 @@ def running(now=None):
                 done += [d] if now * 1000 - d['at'] < HOURS * 3600e3 else []
             else:
                 d['src'], d['words'] = words(a['st'], 4)
-                live.append(d)
-        _AT.update(saidAt=now, said={'now': int(now * 1000), 'on': adapters.invoke('transcript', 'claude', 'thinks'), 'agents': sorted(live, key=lambda d: (d['since'], d['id'])),
+                live.append((f, a, d))
+        _AT.update(saidAt=now, said={'now': int(now * 1000), 'on': adapters.invoke('transcript', 'claude', 'thinks'), 'agents': [d for _, _, d in live], 'tree': tree(live),
                                      'done': sorted(done, key=lambda d: -d['at'])[:DONE], 'last': int(_AT['last'] * 1000)})
         return _AT['said']
 

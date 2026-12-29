@@ -184,14 +184,15 @@ def crew(kit_env, tmp_path, monkeypatch):
     """A project folder of made-up transcripts: say(agent, *content blocks, stop=, ago=) appends one record."""
     monkeypatch.setenv('KIT_TRANSCRIPTS', str(tmp_path / 'tr'))
     monkeypatch.setattr(th, '_A', {})
+    monkeypatch.setattr(th, '_G', {})
     monkeypatch.setattr(th, '_AT', {'look': 0.0, 'last': 0.0, 'said': None, 'saidAt': 0.0})
     now = time.time()
 
-    def say(name, *blocks, stop=None, ago=0, role='assistant', wf='', job='fix: the Approve card'):
-        d = tmp_path / 'tr' / 's1' / 'subagents' / wf
+    def say(name, *blocks, stop=None, ago=0, role='assistant', wf='', job='fix: the Approve card', ses='s1', kind='devy'):
+        d = tmp_path / 'tr' / ses / 'subagents' / wf
         d.mkdir(parents=True, exist_ok=True)
         f = d / f'agent-{name}.jsonl'
-        f.with_name(f'agent-{name}.meta.json').write_text(json.dumps({'agentType': 'devy', 'description': job}), encoding='utf-8')
+        f.with_name(f'agent-{name}.meta.json').write_text(json.dumps({'agentType': kind, 'description': job}), encoding='utf-8')
         at = datetime.datetime.fromtimestamp(now - ago, datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
         with open(f, 'a', encoding='utf-8') as fh:
             fh.write(json.dumps({'type': role, 'timestamp': at, 'message': {'content': list(blocks), 'stop_reason': stop}}) + '\n')
@@ -232,6 +233,132 @@ def test_running_from_the_transcripts(crew, monkeypatch):
     assert p['task'] == 'It must open the card page.'
     assert th.panel('agent-b', crew.now + 6)['task'] == ''
     assert p['result'] == 'The card works again.' and len(p['words']) == 2 and th.panel('agent-x', crew.now + 6) is None
+
+
+def _boarded(f, now, wave, agent, joined, contracts='', **k):
+    d = Path(th.paths.kit_path('board'))
+    d.mkdir(parents=True, exist_ok=True)
+    at = datetime.datetime.fromtimestamp(now - joined, datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
+    b = d / f'{agent}-{int(joined)}.json'
+    b.write_text(json.dumps({'agent': agent, 'type': agent.split('-')[0], 'run': wave, 'joined': at, 'transcript': str(f), 'contracts': contracts, 'status': 'working', **k}), encoding='utf-8')
+    return b
+
+
+def test_the_running_list_is_the_runs_tabs_tree(crew, tmp_path, monkeypatch):
+    t, w = crew.now, {'type': 'thinking', 'thinking': 'I look at the card.'}
+    brief = tmp_path / 'wave-brief.contracts.md'
+    brief.with_name('wave-brief.md').write_text('# Wave brief: wave-brief, 2026-12-29\n', encoding='utf-8')
+    brief.with_name('wave-brief.owner.md').write_text('# Plan: driver rules and waiting time\n', encoding='utf-8')
+    gone = _boarded(crew('x', w, ago=5 * 3600), t, 'tms-stops', 'devy-first', 9000, str(brief))
+    _boarded(crew('a', w, ago=9), t, 'tms-stops', 'devy-a', 500)
+    _boarded(crew('b', {'type': 'text', 'text': 'WAITING: the pipeline'}, stop='end_turn', ago=8), t, 'tms-stops', 'devy-b', 600)
+    _boarded(crew('p', w, ago=7), t, 'pair-run', 'devy-p', 700)
+    _boarded(crew('q', w, ago=7), t, 'pair-run', 'devy-q', 650)
+    pair = _boarded(crew('n', w, ago=5 * 3600), t, 'left-run', 'devy-n', 680)
+    _boarded(crew('m', w, ago=7), t, 'left-run', 'devy-m', 660)
+    _boarded(crew('one', w, ago=7), t, 'one-job', 'devy-one', 9900)   # a lone builder, the oldest of all: no run of its own
+    _boarded(crew('k', w, ago=6, kind='kitty'), t, 'kitty-7', 'kitty-k', 400)
+    _boarded(crew('r', w, ago=6, kind='revy'), t, 'kitty-7', 'revy-1', 300)   # its reviewer stands by it
+    _boarded(tmp_path / 'tr' / 's1.jsonl', t, 'one-job', 'coordinator-1', 9950)   # the session's own row makes no run
+    crew('d', w, ago=6, kind='opsy')   # no board row
+    odd = _boarded(crew('u', w, ago=6, kind='opsy'), t, 'odd', 'opsy-u', 100)   # a stamp nobody can read
+    odd.write_text(json.dumps({**json.loads(odd.read_text(encoding='utf-8')), 'joined': 'soon'}), encoding='utf-8')
+    _boarded(crew('z', w, ago=6, ses='s2'), t, 'one-job', 'devy-z', 200)
+    live = Path(th.paths.kit_path('live-sessions'))
+    live.mkdir(parents=True, exist_ok=True)
+    (live / 's1.json').write_text(json.dumps({'name': 'codebase-ed', 'started': '2026-12-01T00:00:00Z'}), encoding='utf-8')
+    (live / 's2.json').write_text(json.dumps({'name': 'password is hunter2', 'started': '2026-12-02T00:00:00Z'}), encoding='utf-8')
+    shape = lambda r: [(s['name'], [(g['name'], g['run'], [i[6:] for i in g['agents']]) for g in s['groups']]) for s in r['tree']]
+    r = th.running(t)
+    first = shape(r)
+    assert first == [('codebase-ed', [('Driver rules and waiting time', 'tms-stops', ['a', 'b']), ('Pair run', 'pair-run', ['p', 'q']), ('Left run', 'left-run', ['m']), ('Build', '', ['one']), ('Kit', '', ['k', 'r']), ('Deploy', '', ['d', 'u'])]),
+                     ('s2', [('Build', '', ['z'])])]
+    assert r['tree'][0]['groups'][0]['since'] == int((t - 9000) * 1000)
+    gone.unlink()
+    pair.unlink()   # the row with the brief and one of a pair leave, others think on: name, place and order stay
+    monkeypatch.setitem(th._AT, 'look', 0.0)
+    crew('q', w)
+    crew('a', w)
+    assert shape(th.running(t + 3)) == first
+    crew('p', {'type': 'text', 'text': 'WAITING: the review'}, stop='end_turn')
+    assert shape(th.running(t + 6))[0][1][1] == ('Pair run', 'pair-run', ['q', 'p'])   # only a change of state moves a row
+
+
+def test_a_runs_name_in_words(crew, monkeypatch):
+    rt = Path(th.paths.kit_path('runtime'))
+    (rt / 'briefs').mkdir(parents=True, exist_ok=True)
+    head = lambda text: (rt / 'briefs' / 'n.md').write_text(f'# {text}\n', encoding='utf-8')
+    head('Plan: driver rules')
+    for c in ('briefs/n', f'{rt.name}/briefs/n', f'{rt.parent.name}/{rt.name}/briefs/n', str(rt / 'briefs' / 'n')):   # from the kit, from the workspace, whole
+        assert th._title({'contracts': c + '.contracts.md'}) == ('' if c == 'briefs/n' else 'Driver rules'), c
+    head('Plan for the staging password: hunter2 on the box')
+    assert th._title({'contracts': str(rt / 'briefs' / 'n.contracts.md')}) == ''
+    from bossy.lib import usage
+    monkeypatch.setitem(usage._LAUNCH, 'recs', [])
+    monkeypatch.setitem(usage._LAUNCH, 'at', crew.now + 99)
+    w = {'type': 'thinking', 'thinking': 'I look at the card.'}
+    crew('n', w, wf='workflows/wf_1', ago=5)
+    crew('o', w, wf='workflows/wf_1', ago=50)
+    group = lambda n: next((g['name'], g['run'], g['since']) for g in th.running(crew.now + n)['tree'][0]['groups'])
+    assert group(0)[:2] == ('Workflow', 'wf_1')
+    said = ['password is hunter2']
+    monkeypatch.setattr(usage, '_shown', lambda r: said[0] if r[3] == 'buildy' else r[1])
+    usage._LAUNCH['recs'] = [{'run': 'other', 'wfDir': 'D:/x/workflows/wf_1/', 'args': {'mandate': 'x'}, 'script': 'buildy.js'}]
+    assert group(3)[0] == 'Workflow'
+    said[0] = 'Build the driver rules'   # its launch record came after the first look
+    name, _, since = group(6)
+    assert name == 'Build the driver rules' and since == int(min(a['born'] for a in th._A.values()) * 1000)
+
+
+@pytest.mark.real
+def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
+    """thoughts.js in a real Chrome: the Runs tab's fold with its memory, a folded group's newest thought, the filter over the groups, rows that stay the same element."""
+    from bossy.lib import dash_page as dp, supervise_stats as ss
+    from pokey.lib import browser as b, engine_playwright as ep
+    if not b.CHROME:
+        pytest.skip('never here: no Chrome')
+    now = int(time.time() * 1000)
+    stamp = lambda ago: datetime.datetime.fromtimestamp(now / 1000 - ago, datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
+    ag = lambda i, kind, ago: {'id': i, 'name': f'Job {i}', 'kind': kind, 'agent': f'devy-{i}', 'run': 'r1', 'since': now, 'state': 'run', 'at': now, 'src': 'thought', 'words': [{'at': stamp(ago), 'text': f'{i} thinks {ago}'}]}
+    j = {'now': now, 'on': True, 'last': now, 'done': [], 'agents': [ag('a', 'Build', 9), ag('b', 'Review', 5), ag('c', 'Kit', 7)],
+         'tree': [{'id': 'nw-s', 'name': 'codebase-ed', 'groups': [{'id': 'nw-s-r-r1', 'name': 'Driver rules ' + 'and a long name ' * 6, 'run': 'r1', 'since': now - 60000, 'agents': ['a', 'b']}, {'id': 'nw-s-k-Kit', 'name': 'Kit', 'run': '', 'since': None, 'agents': ['c']}]}]}
+    page = (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><style>{dp.PAGE_CSS}{ss.STATS_CSS}{dp.THOUGHTS_CSS}</style><main class=wrap><input id=q><details class=sec id=sec-now open><summary>x<span class=cnt></span></summary>"
+            f"<div class=bd><p class=thn></p><div class='thl rtl'></div><div class=thd></div></div></details></main><script>{ss.STATS_JS}</script><script>{dl.LZ_JS}</script><script>{dp.client_js('thoughts')}</script>")
+    br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)
+    try:
+        p = br.new_page(viewport={'width': 390, 'height': 800})
+        errs = []
+        p.on('pageerror', lambda e: errs.append(str(e)))
+        p.route('**/*', lambda r: r.fulfill(json=j) if '/api/running' in r.request.url else r.fulfill(body=page, content_type='text/html'))
+        p.goto('http://now.test/')
+        p.wait_for_selector('.thr')
+        seen = lambda: p.eval_on_selector_all('.thl .thr', "xs => xs.filter(x => x.getClientRects().length).map(x => x.querySelector('b').textContent)")
+        chips = lambda: p.eval_on_selector_all('.thl .thr .chip', 'xs => xs.map(x => !x.hidden)')
+        assert seen() == ['Job a', 'Job b', 'Job c'] and chips() == [True, True, False]   # the kind only where kinds differ
+        assert p.evaluate('document.documentElement.scrollWidth <= innerWidth') and not p.locator('.thx').first.is_visible()
+        p.locator('.thr').nth(1).focus()
+        j['agents'][0].update(state='wait', waits='the review')
+        j['tree'][0]['groups'][0]['agents'] = ['b', 'a']
+        p.wait_for_function("document.querySelector('.thr b').textContent === 'Job b'")
+        assert p.evaluate("document.activeElement.matches('.thr') && document.activeElement.querySelector('b').textContent") == 'Job b'   # a neighbour's move keeps the focus
+        j['agents'][0]['state'] = 'run'
+        j['tree'][0]['groups'][0]['agents'] = ['a', 'b']
+        p.wait_for_function("document.querySelector('.thr b').textContent === 'Job a'")
+        p.evaluate("window.rowC = [...document.querySelectorAll('.thr')][2]")
+        p.click('text=Driver rules')
+        assert seen() == ['Job c'] and p.locator('.thx:visible').all_text_contents() == ['b thinks 5']
+        j['agents'][0]['words'].insert(0, {'at': stamp(1), 'text': 'a thinks again'})
+        p.wait_for_function("[...document.querySelectorAll('.thx')].some(x => x.getClientRects().length && x.textContent === 'a thinks again')")   # it stays alive, and folded
+        assert seen() == ['Job c'] and p.evaluate("rowC === [...document.querySelectorAll('.thr')][2]")
+        p.reload()
+        p.wait_for_selector('.thx:visible')
+        assert seen() == ['Job c'] and p.get_attribute('.thl .rgg .rgg .rtg', 'aria-expanded') == 'false'
+        p.evaluate("document.documentElement.classList.add('flq')")   # the page's own filter sets it
+        p.fill('#q', 'driver rules')
+        assert seen() == ['Job a', 'Job b'] and not p.locator('text=Kit').first.is_visible()   # a group's name finds its rows, the folded one opens
+        assert not errs
+    finally:
+        br.close()
 
 
 def test_time_line_and_finished():
