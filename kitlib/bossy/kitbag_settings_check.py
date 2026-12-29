@@ -123,7 +123,7 @@ def settings_check(kit=None, files=None):
                 out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}, which this layer also sets: keep the right value under {ren[p]}, then kitbag.py settings unset {p} --level {layer}'))
             elif p in ren and layer != 'org' and p not in step_alias:   # the org layer keeps an old name while teammates' kits read it; a step leaf reads its old name (alias): migrate moves it, no lint stop
                 out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}: kitbag.py migrate moves a machine / user value (org: edit org/kit.org.json)'))
-            near = None if '._' in p or p in ren or map_entry(p, cat) else unknown_key(p, kit, names, code)
+            near = None if '._' in p or p in ren or re.search(r'(?:^|\.)\d+(?:\.|$)', (map_entry(p, cat) or ('', ''))[1]) else unknown_key(p, kit, names, code)
             if (near or (near == '' and ('.' not in p or is_known(p.rsplit('.', 1)[0], names)))) and not (layer == 'org' and landed_since(kit, p)):   # '': nothing names or reads it (under an undocumented map read whole: an entry)
                 out.append(('SET-MISSPELT', f'{layer} layer {p}', f'not a setting, nearest: {near} -> rename it (kitbag.py settings explain {near})' if near else
                             f'not a setting and no kit or org code reads it -> kitbag.py settings unset {p} --level {layer}, or document its reader'))

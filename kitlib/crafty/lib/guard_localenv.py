@@ -301,7 +301,7 @@ _GONE = re.compile(r'(?:^|(?<=[;&|({\n])|\b(?:then|do|else)\b)[ \t]*(rm|rmdir|mv
 
 def _taken(verb, args):
     """The words an rm, rmdir or mv takes away: no option, redirect or comment, and not the folder mv puts them in."""
-    args = re.sub(r'(?<!\S)(?:#.*|\d?>>?[ \t]*\S*)', '', args)
+    args = re.sub(r'(?<!\S)#.*|(?:(?<!\S)\d)?(?:>>?|<)(?!\()[ \t]*[^\s<>]*', '', args)
     rest = re.sub(r'(?<!\S)(?:-\w*t[ \t]*|--target-directory[ \t=]+)\S+', '', args) if verb == 'mv' else args
     out = [w for w in _words(rest) if w[:1] != '-']
     return out[:-1] if verb == 'mv' and rest == args and len(out) > 1 else out
