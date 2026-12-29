@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-186 helpers · L189-294 ask · L297-375 list · L378-480 answer · L483-510 wait · L513-718 record · L721-893 check ·
-  L896-951 verb"""
+Sections: L22-186 helpers · L189-295 ask · L298-376 list · L379-481 answer · L484-511 wait · L514-719 record · L722-894 check ·
+  L897-952 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -282,9 +282,10 @@ def _ask(d, a):
 def _yes_gap(q, gate, item):
     """A merge / deploy question whose bare yes will not be a go, said at ask time with the wording that counts; '' for any other."""
     from bossy.lib.deploy_supervise import asks_now, option_item
-    m = re.search(r'(?i)\b(?:(deploy|merge)\b|roll(?:ing)?\b(?! out).{0,60}?\bback\b|rollback\b)', q)   # the first action named
-    g = gate or ('' if re.match(r'(?i)\W*(which|how|what|why|where|when)\b', q) or not m else (m[1] or 'rollback').lower())
-    if g not in WORD_GATES or not item or asks_now(q, g, item):
+    gs = [gate] if gate else [] if re.match(r'(?i)\W*(which|how|what|why|where|when)\b', q) else \
+        [(m[1] or 'rollback').lower() for m in re.finditer(r'(?i)\b(?:(deploy|merge)\b|roll(?:ing)?\b(?! out).{0,60}?\bback\b|rollback\b)', q)]
+    g = gs[0] if gs else ''   # the first action named; a yes that counts for any of them needs no note
+    if g not in WORD_GATES or not item or any(asks_now(q, x, item) for x in gs):
         return ''
     return f'NOTE a bare yes to this wording is no {g} go. If one is meant, ask instead: "{_ask_form(g, item, option_item)[1]}"'
 

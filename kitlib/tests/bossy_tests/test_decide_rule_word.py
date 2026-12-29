@@ -333,6 +333,7 @@ def test_a_bare_yes_to_the_question_the_kit_asks_is_a_go(kit_env, kit_conf, caps
         assert '-Source askuser|chat -Answer yes' in decide.confirm_text(rec) and not decide._yes_gap(ask, gate, item), ask
     assert not decide._yes_gap('Which merge strategy for the docs?', '', 'T-1') and 'rollback go' in decide._yes_gap('Can we roll back svc-test after lunch?', '', 'svc-test')
     assert not decide._yes_gap('Deploy svc-test now? Rollback: redeploy the previous tag.', '', 'svc-test')
+    assert not [q for q in ('The merge broke CI. Roll back svc-test now?', 'The merge is in. Deploy svc-test now?') if decide._yes_gap(q, '', 'svc-test')]
     capsys.readouterr()
     assert decide.decide('ask', agent='devy-1', item='web!7', gate='merge', context='today: it waits', question='May the changes merge to main?',
                          options=['A: yes, merge — they go in', 'B: no — they wait'], recommend='A') == 0
