@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-73 deployed-env · L75-149 large-writes · L151-252 secrets · L255-291 private files ·
-  L294-427 path words · L430-1873 private reads · L1876-1911 full-tests"""
+  L294-427 path words · L430-1874 private reads · L1877-1912 full-tests"""
 import functools
 import os
 import re
@@ -301,7 +301,7 @@ _GONE = re.compile(r'(?:^|(?<=[;&|({\n])|\b(?:then|do|else)\b)[ \t]*(rm|rmdir|mv
 
 def _taken(verb, args):
     """The words an rm, rmdir or mv takes away: no option, redirect or comment, and not the folder mv puts them in."""
-    args = re.sub(r'(?<!\S)#.*|(?:(?<!\S)\d)?(?:>>?|<)(?!\()[ \t]*[^\s<>]*', '', args)
+    args = re.sub(r'(?<!\S)#.*|(?:(?<!\S)\d+)?(?:>>?|<)(?!\()[ \t]*[^\s<>]*', '', args)
     rest = re.sub(r'(?<!\S)(?:-\w*t[ \t]*|--target-directory[ \t=]+)\S+', '', args) if verb == 'mv' else args
     out = [w for w in _words(rest) if w[:1] != '-']
     return out[:-1] if verb == 'mv' and rest == args and len(out) > 1 else out
@@ -919,7 +919,8 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
 
     bare, extra = _bare(text), []
     at, odd = _cd_folders(bare, cwd or os.getcwd(), bases[0], full, left, extra)
-    bases += [d for d in dict.fromkeys(extra) if cwd and os.path.isdir(d) and os.path.normcase(d) not in map(os.path.normcase, bases)]
+    skip = [os.path.normcase(os.path.abspath(tempfile.gettempdir())), *map(os.path.normcase, bases)]   # not /tmp itself: too large to search, everyone's scratch; arch-ok: where Git Bash's own /tmp is
+    bases += [d for d in dict.fromkeys(extra) if cwd and os.path.isdir(d) and os.path.normcase(d) not in skip]
 
     words = words + [(v + p[1:], pat) for p, pat in words if p[:2] == '~/' for v in _given(bare).get('HOME', [])]   # HOME=x; cat ~/.env
 

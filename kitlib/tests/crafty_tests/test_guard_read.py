@@ -630,6 +630,11 @@ def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
         heads += [f'cd {p}/conf' for p in (f'///{d}{rest}', f'/./{d}{rest}', f'/usr/../{d}{rest}', f'/tmp/../{d}{rest}', f'/proc/cygdrive/{d}{rest}', '/proc/self/cwd/..', '../' * len(root.split('/')) + f'../{d}{rest}')]
         heads += [f'cd /; cd {d}{rest}/conf']
         import tempfile
+        with pytest.MonkeyPatch.context() as mp:   # the temp root itself is not searched, a folder in it is
+            mp.setattr(tempfile, 'gettempdir', lambda: str(R / 'conf'))
+            assert not at(C, 'cd /tmp; cat .env')
+            mp.setattr(tempfile, 'gettempdir', lambda: str(R))
+            assert 'rule private-file' in at(C, 'cd /tmp/conf; cat .env')
         assert os.path.normcase(gl._bash_place('/tmp/a', root)) == os.path.normcase(os.path.join(tempfile.gettempdir(), 'a'))
         up = '../' * (len(root.split('/')) + 1)
         assert 'rule private-file' in at(R, f'cd {up}; cat conf/.env')
@@ -662,7 +667,7 @@ def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
               'cp b.py c.py; git -C . -C ../sub diff',
               'echo "read HOME first"; cd ~; git diff', 'read -p "my HOME " x; cd ~; git diff', 'mv b.py c.py; git diff -C 3 --stat', 'git grep "fetch" .'):
         assert not at(R / 'sub', c), c
-    for c in (f'{G} HEAD', f'git fetch -q . main && {F}', f'git pull -q; {G}', f"git fetch -q ../R main; {G} FETCH_HEAD -- '*.py'", 'git fetch -t origin docs; git diff', 'rm -rf out; git clone -q https://a.io/a out; cd docs; git grep k', 'cat $(git -C docs ls-files)', 'cp a.py b.py; cd "app/[id]" && git diff', 'mv a.md docs/>/dev/null; mv b.md docs/; cd docs; git diff', 'mv --target-directory docs a.md b.md; cp a b; cd docs; git diff', 'mv a.md docs/ # keep\nmv b.md docs/\ncd docs\ngit diff', 'mv a.py docs/ 2>/dev/null; mv b.py docs/; cd docs; git diff', 'rm -rf out; git clone -q https://a.io/a out; cd .; git grep other', 'cat $(git -C . ls-files)', 'git fetch -q origin docs && git diff HEAD origin/docs', 'git pull origin main; git log -p -1', 'git remote add docs https://a.io/x; git show HEAD'):
+    for c in (f'{G} HEAD', f'git fetch -q . main && {F}', f'git pull -q; {G}', f"git fetch -q ../R main; {G} FETCH_HEAD -- '*.py'", 'git fetch -t origin docs; git diff', 'rm -rf out; git clone -q https://a.io/a out; cd docs; git grep k', 'cat $(git -C docs ls-files)', 'cp a.py b.py; cd "app/[id]" && git diff', 'mv a.md docs/>/dev/null; mv b.md docs/; cd docs; git diff', 'mv a.md docs/ </dev/null; mv b.md docs/; cd docs; git diff', 'rm -f docs2>/dev/null; cp a b; cd docs; git diff', 'mv --target-directory docs a.md b.md; cp a b; cd docs; git diff', 'mv a.md docs/ # keep\nmv b.md docs/\ncd docs\ngit diff', 'mv a.py docs/ 2>/dev/null; mv b.py docs/; cd docs; git diff', 'rm -rf out; git clone -q https://a.io/a out; cd .; git grep other', 'cat $(git -C . ls-files)', 'git fetch -q origin docs && git diff HEAD origin/docs', 'git pull origin main; git log -p -1', 'git remote add docs https://a.io/x; git show HEAD'):
         assert not at(C, c), c
     start = time.monotonic()
     for long in ('cd sub; ' * 40 + 'echo ' + 'a ' * 5000 + '; ' + G, 'c"d" x ' + 'a' * 20000 + '/ ; ' + G, 'HOME=x; ' * 500 + 'cat ' + 'y/z ' * 2000):
