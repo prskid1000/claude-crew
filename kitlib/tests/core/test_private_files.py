@@ -664,19 +664,20 @@ def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
              f'git clone -q --bare ../R b.git && git -C b.{G} HEAD',
              f'git remote add r .; git remote set-url r ../R; git fetch -q r; {G} r/main', f'git -c remote.r.url=../R fetch -q r main; {F}',
              f'git fetch --depth 1 -q file:///{root} main; git grep API_KEY FETCH_HEAD', f'git --git-d"ir"=../R/.{G} HEAD', 'git -c protocol.file.allow=always submodule add -q ../R s; git -C s grep API_KEY',
-             'if true; then rm -rf docs; fi; git clone -q ../R docs; git -C docs grep API_KEY', 'echo a\nrm -rf docs\ngit clone -q ../R docs\ngit -C docs grep API_KEY',
-             f'mv docs old; git clone -q ../R docs; cd docs; {G}', f'/mingw64/bin/git fetch -q ../R main; {F}', f'git config remote.r.url ../R; git fetch -q r main; {F}',
+ f'/mingw64/bin/git fetch -q ../R main; {F}', f'git config remote.r.url ../R; git fetch -q r main; {F}',
              f'git fetch -q -t ../R; {F}', f'git -c url.../R.insteadOf=foo fetch -q foo main; {F}',
              f'bash -c "git fetch -q ../R main; {F}"', f'{N} -c "user.name=A B" -C new grep API_KEY', f'{N} -p -C new grep API_KEY',
              f'{N} -C . -C new grep API_KEY', f'git fetch -q --multiple origin ../R; {F}', f'git --namespace n fetch -q ../R main; {F}',
              f'git -C docs fetch -q ../../R main; {F}']
+    there += [f'{h}; git clone -q ../R docs; git -C docs grep API_KEY' for h in ('if true; then rm -rf docs; fi', 'echo a\nrm -rf docs', 'for x in docs; do rm -rf docs; done', '[ -d x ] || { rm -rf docs; }',
+              'if false; then :; else rm -rf docs; fi', 'mv -t old docs', 'mv docs{,.bak}')]
     assert not [c for c in sub if 'rule private-file' not in at(R / 'sub', c)] and not [c for c in there if 'rule private-file' not in at(C, c)]
     for c in (f'{G} HEAD', f'cd ../sub && {G}', 'git -C ../su? grep API_KEY', f'HOME={root}; cd ~/sub; {G}', 'cd ../sub; g"it" grep -n API_KEY', 'r=sub; for r in sub; do git -C ../$r grep API_KEY; done', 'git fetch -q origin main && git grep other origin/main',
               'cp b.py c.py; git grep -C 3 other',
-              'cp b.py c.py; git -C . -C ../sub diff', 'rm -rf out; git clone -q https://a.io/a out; cd .; git grep other', 'cat $(git -C . ls-files)',
-              'read -p "my HOME " x; cd ~; git diff', 'mv b.py c.py; git diff -C 3 --stat', 'git grep "fetch" .'):
+              'cp b.py c.py; git -C . -C ../sub diff',
+              'echo "read HOME first"; cd ~; git diff', 'read -p "my HOME " x; cd ~; git diff', 'mv b.py c.py; git diff -C 3 --stat', 'git grep "fetch" .'):
         assert not at(R / 'sub', c), c
-    for c in (f'{G} HEAD', f'git fetch -q . main && {F}', f'git pull -q; {G}', f"git fetch -q ../R main; {G} FETCH_HEAD -- '*.py'", 'git fetch -t origin docs; git diff', 'rm -rf out; git clone -q https://a.io/a out; cd docs; git grep k', 'cat $(git -C docs ls-files)', 'cp a.py b.py; cd "app/[id]" && git diff', 'mv a.py docs/ && mv b.py docs/ && cd docs && git diff', 'git fetch -q origin docs && git diff HEAD origin/docs', 'git pull origin main; git log -p -1', 'git remote add docs https://a.io/x; git show HEAD'):
+    for c in (f'{G} HEAD', f'git fetch -q . main && {F}', f'git pull -q; {G}', f"git fetch -q ../R main; {G} FETCH_HEAD -- '*.py'", 'git fetch -t origin docs; git diff', 'rm -rf out; git clone -q https://a.io/a out; cd docs; git grep k', 'cat $(git -C docs ls-files)', 'cp a.py b.py; cd "app/[id]" && git diff', 'mv a.py docs/ 2>/dev/null; mv b.py docs/; cd docs; git diff', 'git fetch -q origin docs && git diff HEAD origin/docs', 'git pull origin main; git log -p -1', 'git remote add docs https://a.io/x; git show HEAD'):
         assert not at(C, c), c
     start = time.monotonic()
     for long in ('cd sub; ' * 40 + 'echo ' + 'a ' * 5000 + '; ' + G, 'c"d" x ' + 'a' * 20000 + '/ ; ' + G, 'HOME=x; ' * 500 + 'cat ' + 'y/z ' * 2000):

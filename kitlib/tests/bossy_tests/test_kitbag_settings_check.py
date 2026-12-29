@@ -95,9 +95,9 @@ def test_set_misspelt_org_key_read_on_main(tmp_path, monkeypatch, kitbag):
     git(tmp_path, 'update-ref', 'refs/remotes/origin/main', 'HEAD')
     git(tmp_path, 'checkout', '-q', '-b', 'mine', 'HEAD~1')
     write_tree(tmp_path, {'a.py': 'x = 1\n'})
-    vals = {'pool': {'landedKey': 1, 'droppedKey': 1, 'nowhereKey': 1}}
+    vals = {'pool': {'landedKey': 1, 'droppedKey': 1, 'nowhereKey': 1, 'by': {'130': 1}}}   # an id in a map is no misspelling
     monkeypatch.setattr(sc, 'config_layers', lambda _: [('org', vals), ('machine', {})])
-    monkeypatch.setattr(sc, 'known_keys', lambda kit=None: ({}, {'pool.size'}))
+    monkeypatch.setattr(sc, 'known_keys', lambda kit=None: ({'pool.by': {'base': 'map'}}, {'pool.size', 'pool.by'}))
     monkeypatch.setattr(sc, 'org_dir', lambda kit=None: str(tmp_path / 'none'))
     got = [p[1] for p in sc.settings_check(str(tmp_path), files=[])[0] if p[0] == 'SET-MISSPELT']
     assert got == ['org layer pool.droppedKey', 'org layer pool.nowhereKey']
