@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L22-70 lock · L73-164 repo · L167-224 python env · L227-325 e2e lanes · L328-517 e2e · L520-548 migrations ·
-  L551-836 steps
+  L551-838 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -582,7 +582,9 @@ def script_test(path, unittest_runner):
     text = read_text(path) or ''
     if not re.search(TC_RX, text, re.I | re.M):
         return True
-    return unittest_runner and '__main__' in text and not re.search(r'^\s*(class \w+\(|def load_tests\b)|(?<!xit\()pytest\.main\(', text, re.M)
+    mains = ['pytest\\.main', *(rf'{a}\.main' for a in re.findall(r'^\s*import pytest as (\w+)', text, re.M)),   # pytest's main by any name
+             *(m or 'main' for m in re.findall(r'^\s*from pytest import [^\n#]*?\bmain\b(?: as (\w+))?', text, re.M))]
+    return unittest_runner and '__main__' in text and not re.search(rf'^\s*(class \w+\(|def load_tests\b)|(?<!xit\()(?<![\w.])(?:{"|".join(mains)})\(', text, re.M)
 
 
 def kit_stack(d):

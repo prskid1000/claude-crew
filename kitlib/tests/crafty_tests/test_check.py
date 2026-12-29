@@ -53,3 +53,12 @@ def test_check_tests_folder_scripts(module_kit, py_val):
     assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out), out
     out = _check_show(module_kit, f'{py_val}/cases', 'sub/test_c.py::T::test_a')   # a node id keeps its ::name after the rebase
     assert 'cases/sub/test_c.py::T::test_a' in out, out
+
+
+def test_a_unittest_file_that_calls_pytests_main_is_no_script(tmp_path):
+    from crafty.lib.check import script_test
+    f = tmp_path / 'test_a.py'
+    for head, call, script in (('import pytest', 'pytest.main()', False), ('import pytest as pt', 'pt.main()', False), ('from pytest import main', 'main()', False),
+                               ('from pytest import fixture, main as run', 'run()', False), ('from pytest import main', 'sys.exit(main())', True), ('import pytest', 'test_a()', True)):
+        f.write_text(f"{head}\ndef test_a():\n    pass\nif __name__ == '__main__':\n    {call}\n", encoding='utf-8')
+        assert script_test(str(f), True) is script, (head, call)

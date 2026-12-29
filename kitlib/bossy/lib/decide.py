@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-186 helpers · L189-277 ask · L280-358 list · L361-463 answer · L466-493 wait · L496-700 record · L703-875 check ·
-  L878-933 verb"""
+Sections: L22-186 helpers · L189-293 ask · L296-374 list · L377-479 answer · L482-509 wait · L512-717 record · L720-892 check ·
+  L895-950 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -272,9 +272,25 @@ def _ask(d, a):
     for ln in outcomes.guidance_lines({**o, 'question': q}, a['context']):
         print(ln)
     it = a['item']
+    if note := _yes_gap(q, a['gate'], a['item']):
+        print(note)
     print(f"DECISION {o['id']} pending: {f'FYI, item {it} goes on' if a['fyi'] else f'item {it} stops (needs decision); continue your other items'}. Wait: bossy.py decide wait -Id {o['id']}")
     _pub(task, False, a['no_publish'], a['link'])   # its open item; the DECISION line stays last
     return 0
+
+
+def _yes_gap(q, gate, item):
+    """A merge / deploy question whose bare yes will not be a go, said at ask time with the wording that counts; '' for any other."""
+    from bossy.lib.deploy_supervise import asks_now, option_item
+    g = gate or ('deploy' if re.search(r'(?i)\bdeploy\b', q) else 'merge' if re.search(r'(?i)\bmerge\b', q) else '')
+    if g not in WORD_GATES or not item or asks_now(q, g, item):
+        return ''
+    return f'NOTE a bare yes to this wording is no {g} go. If one is meant, ask instead: "{_ask_form(g, item, option_item)[1]}"'
+
+
+def _ask_form(g, item, option_item):
+    do = {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')
+    return do.lower(), f'Change <the option> on {item} now?' if g == 'deploy' and option_item(item) else f'{do} {item} now?'
 
 
 # ---- list: all, -Pending, -Ask (the AskUserQuestion payload), -Fyi
@@ -528,10 +544,11 @@ def confirm_text(rec):
     """What to do with an unclear answer: one confirmation; it is stored neither as a go nor as a no."""
     from bossy.lib.deploy_supervise import option_item
     g, item, ans = rec.get('gate'), rec.get('item'), str(rec.get('answer'))[:60].replace('"', "'")
-    do = {'rollback': 'Roll back', 'deploy': 'Deploy'}.get(g, 'Merge')
-    ask = f'Change <the option> on {item} now?' if g == 'deploy' and option_item(item) else f'{do} {item} now?'
+    do, ask = _ask_form(g, item, option_item)
+    listed = ask.startswith('Deploy')   # a -List word takes no -Question: the kit words it
     return (f"{rec.get('id')} answered \"{ans}\" for {item}: no plain yes, so no go yet. Ask the person ONCE a yes / no question that names it all (\"{ask}\", with its MRs when the answer limits them), "
-            f"quoting it in \"..\"; their plain yes ('yes, {do.lower()}' always counts): decide record -Gate {g} -Item {item} -Answer yes [-Mrs <only the MRs that may go>]{' (a deploy: deploy list shown first, -List <its id>, no -Mrs)' if ask.startswith('Deploy') else ''}; their no: the same with it")
+            f"quoting it in \"..\"; their plain yes ('yes, {do}' always counts): decide record -Gate {g} -Item {item} " + ('' if listed else '-Question "<that question>" ')
+            + f"-Source askuser|chat -Answer yes{' -List <id of the deploy list shown before the yes>' if listed else ' [-Mrs <only the MRs that may go>]'}; their no: the same with it")
 
 
 def _negative(rec):

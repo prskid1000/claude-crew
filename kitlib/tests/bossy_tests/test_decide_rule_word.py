@@ -330,6 +330,8 @@ def test_a_bare_yes_to_the_question_the_kit_asks_is_a_go(kit_env, kit_conf):
         rec = {'id': 'dec-u', 'gate': gate, 'item': item, 'answer': 'I said "wait", then go'}
         ask = decide.confirm_text(rec).split('names it all ("')[1].split('", with its MRs')[0]
         assert go(gate, item, f'{ask} (you said "I said \'wait\', then go")'), ask
+        assert '-Source askuser|chat -Answer yes' in decide.confirm_text(rec) and not decide._yes_gap(ask, gate, item), ask
+    assert 'ask instead: "Merge web!7 now?"' in decide._yes_gap('May the changes merge to main? Nothing is deployed.', 'merge', 'web!7')
     assert go('deploy', 'svc-test', 'Deploy the waiting batch to svc-test?') and go('deploy', 'svc-test', 'OK to merge and deploy svc-test?')
     for q in ('Deploy MR svc!5 to svc-test?', 'Deploy `svc-test` now?', 'Deploy main to svc-test?', 'Deploy svc-test\nMRs: svc!5, svc!6\nOK?', 'Deploy svc-test? It takes 5 minutes.', 'Release svc!5 (driver save fix) to svc-test?', 'Deploy the save fix to svc-test?', 'Deploy svc-test (3 MRs in the batch)?', 'Full deploy of svc-test?', 'Tests are green. Deploy svc-test?', 'Deploy svc-test now? You said: "at 18:00"'):
         assert go('deploy', 'svc-test', q), q

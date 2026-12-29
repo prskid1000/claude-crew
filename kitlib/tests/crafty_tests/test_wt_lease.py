@@ -107,6 +107,12 @@ def test_lease_off_standard_branch_hint(monkeypatch, tmp_path):
     monkeypatch.setattr(L, 'prior_reuse', lambda t, r: ['fix/a'])
     with pytest.raises(P.WtError, match='reuse: crafty.py wt lease .*-Branch fix/a'):
         P.wt_lease(o)
+    from crafty.lib import wt
+    o.name, o.root = 'n', str(tmp_path / 'trees')
+    monkeypatch.setattr(wt.P, 'pool_size', lambda x: 0)
+    monkeypatch.setattr(wt.P, 'resolve_wt_repo', lambda x: x)
+    with pytest.raises(P.WtError, match='(?s)reuse: crafty.py wt new .*-Branch fix/a.*on purpose: .*-Branch f/t1-slug -Override'):
+        wt._new(o)
 
 
 def test_release_by_shared_name_without_a_session_is_refused(monkeypatch, tmp_path):

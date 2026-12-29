@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-362 rules · L365-556 diff checks · L559-825 context · L828-902 verb · L905-1105 selftest · L1108-1243 areas"""
+Sections: L40-362 rules · L365-556 diff checks · L559-826 context · L829-903 verb · L906-1106 selftest · L1109-1244 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -721,14 +721,15 @@ def merge_loop_gap(m, proj, iid, worktree):
 
 def merged_base(wt, head, rows):
     """The newest head sha of the task's other MRs already merged (prechecked at their merge) that head builds on, else '': finish checks
-    only the commits after it, never a paired MR's merged and reviewed code (a task with several MRs could never publish its doc)."""
+    only the commits after it, never a paired MR's merged and reviewed code (a task with several MRs could never publish its doc).
+    head itself counts unless an open MR has it: a merged MR's worktree has nothing new (after a squash its diff is still the whole MR)."""
     best, n = '', None
     for r in rows:
         for sha in ([str(r[5] or ''), str(r[9] or '')] if len(r) > 9 else [str(r[5] or '')]):   # a merged MR's branch is deleted: its head may be unknown here, its merge / squash commit (r[9]) is on the target
             if r[8] != 'merged' or not sha or subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', sha, head], capture_output=True).returncode:
                 continue
             k = int(git(wt, 'rev-list', '--count', f'{sha}..{head}').strip() or 0)
-            if k and (n is None or k < n):
+            if (k or not any(x[8] == 'opened' and x[5] == sha for x in rows)) and (n is None or k < n):
                 best, n = sha, k
     return best
 

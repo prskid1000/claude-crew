@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L21-73 transcript · L76-420 facts · L423-508 take · L511-582 place · L585-636 go on"""
+Sections: L21-73 transcript · L76-420 facts · L423-509 take · L512-602 place · L605-656 go on"""
 import contextlib, html, json, os, re
 import os.path as osp
 
@@ -466,6 +466,7 @@ def take(key, agent, tok, a):
     with work.change(key) as rec:
         msgs, rec['heard'] = _messages({x for x in [*(rec.get('names') or []), *(m.get('name') for m in cut), *([] if cut else [agent])] if x}, agent, rec.get('heard') or {})
         if before:
+            rec['cutAt'] = (was.get('last') or {}).get('at') or ''
             files = {**(rec.get('files') or {}), **dig.get('files', {})}
             rec['files'] = dict(list(files.items())[-FILES:])
             rec['told'] = _add_told(rec, [*(t for d, _ in digs for t in d.get('told') or []), *msgs])
@@ -534,6 +535,23 @@ def _decided(rec):
     return [o for o in decisions.records() if o.get('agent') in names and (not rec.get('run') or o.get('run') in ('', None, rec['run'])) and o.get('status') in ('pending', 'answered')][-6:]
 
 
+def _later(rec):
+    """The units worked on this one's branch after its agent before was cut, as 'unit (agent, day time)': they may have finished it."""
+    branch, since = (rec.get('place') or {}).get('branch'), rec.get('cutAt')
+    if not (since and branch) or branch in ('main', 'master'):
+        return []
+    out = []
+    for f in sorted(glob.glob(osp.join(glob.escape(paths.kit_path('work-units')), '*.json'))):
+        try:
+            u = work.read(osp.basename(f)[:-5]) or {}
+        except (work.Lost, ValueError, OSError):
+            continue
+        c = (u.get('claims') or {}).get('work') or {}
+        if u.get('unit') != rec.get('unit') and (u.get('place') or {}).get('branch') == branch and str(c.get('at') or '') > since:
+            out.append(f"{u['unit']} ({c.get('name')}, {c['at'][:16]})")
+    return out[-4:]
+
+
 def place_lines(rec, key):
     """The unit as its next agent needs it: what it is, done, half done, what to read first, decided, next, and the uncommitted diff when it fits."""
     p, now, last = rec.get('place') or {}, rec.get('now') or {}, rec['claims']['work']
@@ -570,6 +588,8 @@ def place_lines(rec, key):
         out.append('RAN last ' + ' · '.join(now['ran']))
     if now.get('last'):
         out.append(f"SAID last {_line(now['last'], 600)}")   # one line: it may quote a subagent
+    if later := _later(rec):
+        out.append(f"LATER on this branch: {' · '.join(later)}. Before NEXT check they did not finish it (its to-do row, git log, their handoff)")
     out.append(f"NEXT {now.get('next') or 'go on after the last DONE part'}")
     if rec.get('order'):
         room = max(600, CHARS - len('\n'.join(out)) - 200)

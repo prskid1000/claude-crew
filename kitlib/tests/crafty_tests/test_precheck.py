@@ -46,6 +46,18 @@ def test_finish_scans_what_the_open_mr_adds(monkeypatch, tmp_path):
 
 
 @pytest.mark.real
+def test_a_merged_head_is_never_scanned_as_new(tmp_path):
+    """A worktree at a merged MR's head has nothing new (a squash leaves its whole diff against main); an open MR with that head is scanned."""
+    from crafty.adapters import precheck
+    git(tmp_path, 'init', '-q', '-b', 'main')
+    git(tmp_path, '-c', 'user.email=t@t', '-c', 'user.name=t', 'commit', '-q', '--allow-empty', '-m', 'i')
+    sha = git(tmp_path, 'rev-parse', 'HEAD').strip()
+    row = lambda state: ('svc!1', 't', 'b', str(tmp_path), 'origin/main', sha, 'x', None, state, '')
+    assert precheck.merged_base(str(tmp_path), 'HEAD', [row('merged')]) == sha
+    assert precheck.merged_base(str(tmp_path), 'HEAD', [row('merged'), row('opened')]) == ''
+
+
+@pytest.mark.real
 def test_precheck_without_an_area_says_so_and_walks_no_agent_folder(module_kit, tmp_path):   # 2026-12-24: 22 min at full CPU on one MR, reading every agent's folder for a wave brief
     repo, wt = tmp_path / 'ar-repo', tmp_path / 'ar-wt'
     repo.mkdir()
