@@ -1,17 +1,17 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L21-61 helpers · L64-133 kinds · L136-221 the kit table (dec-60) · L224-421 naming (owner 2026-11-24) ·
-  L424-477 branches · L480-737 tags (kitbag.py naming tags) · L740-929 items · L932-1028 move · L1031-1035 scopes ·
-  L1038-1059 moved
+Sections: L21-61 helpers · L64-160 kinds · L163-248 the kit table (dec-60) · L251-448 naming (owner 2026-11-24) ·
+  L451-504 branches · L507-764 tags (kitbag.py naming tags) · L767-956 items · L959-1055 move · L1058-1062 scopes ·
+  L1065-1086 moved
 """
-import contextlib, importlib, io, os, os.path as osp, re, sys
+import contextlib, glob, importlib, io, os, os.path as osp, re, sys
 
 from _kit import tracker
 from _kit.config import conf, setting, split_list
 from _kit.fmt import text_of as _s
 from _kit.jsonio import bak_name  # noqa: F401  re-exported
-from _kit.jsonio import read_state, update_task_index, write_state
+from _kit.jsonio import read_state, read_text, update_task_index, write_state
 from _kit.locks import locked
 from _kit.paths import KITLIB, kit_path, task_file
 
@@ -92,6 +92,33 @@ def name_kind(name):
             return {'kind': k, 'rest': n[len(p):].strip()}
     m = re.match(r'^\[([^\]]+)\]\s*(.*)$', n)
     return {'kind': m.group(1), 'rest': m.group(2)} if m else {'kind': 'Feature', 'rest': n}
+
+
+def group_parent(name):
+    """True for a '[Category]' task: a group of features, never a feature (no delivery section, no status or text of the kit's)."""
+    return name_kind(_s(name))['kind'].lower() == 'category'
+
+
+def feature_of(task, *hints):
+    """The feature an area task under a group serves, by the kit's records only: its spec's parent, the task whose areaTasks name it,
+    the caller's hints (args task, order.json parent), the parent stored before a move; '' = unknown."""
+    ix = _d(read_state(task_file(task)))
+
+    def recorded():
+        yield _d(ix.get('spec')).get('parent')
+        for f in sorted(glob.glob(osp.join(glob.escape(kit_path('tasks')), '*.json'))):
+            am = _d(read_state(f)).get('areaTasks') if f'"{task}"' in (read_text(f) or '') else None
+            if isinstance(am, dict) and task in am.values():
+                yield osp.splitext(osp.basename(f))[0]
+        yield from hints
+        yield ix.get('parent')
+    for c in recorded():
+        c = _s(c)
+        if c not in ('', '-', task):
+            name = _s(_d(tracker.get_task(c)).get('name'))
+            if name and not group_parent(name):
+                return c
+    return ''
 
 
 def bug_name(name):
@@ -537,7 +564,7 @@ def write_task_tags(task, t, j):
         return
     if tracker.tr_can('labels'):
         tracker.tr_a('labels', {'id': task, 'add': list(j.get('add') or []), 'remove': list(j.get('remove') or [])})
-    elif t:
+    elif t and not group_parent(t.get('name')):
         tags = j.get('tags') or []
         tracker.set_description(task, tracker.set_desc_section(_s(t.get('description')), 'tags', f"**Tags:** {', '.join(tags)}" if tags else '', ''))
     tracker.clear_memo(task)
@@ -572,7 +599,7 @@ def set_shape_tags(task):
     tracker.clear_memo(task)
     st = _d(tracker.get_task(task))
     sk = task_key(st)
-    if not st.get('name'):
+    if not st.get('name') or group_parent(st['name']):
         return None
     sd = _s(st.get('description')).replace('\r\n', '\n').rstrip()
     if sk:
@@ -871,7 +898,7 @@ def update_parent_items(parent, pt=None, code_of=None):
         pt = tracker.get_task(parent)
     pt = _d(pt)
     subs = [s for s in pt.get('subtasks') or [] if _d(s).get('id')]
-    if not subs:
+    if not subs or group_parent(pt.get('name')):
         return None
     update_parent_meta(parent, pt)
     px = _d(read_state(task_file(parent)))
@@ -899,7 +926,7 @@ def update_parent_meta(parent, pt=None):
         pt = tracker.get_task(parent)
     pt = _d(pt)
     pm = task_meta(_s(pt.get('description')))
-    if not pm.get('key') or _s(pm.get('children')) == str(len([s for s in pt.get('subtasks') or [] if _d(s).get('id')])):
+    if group_parent(pt.get('name')) or not pm.get('key') or _s(pm.get('children')) == str(len([s for s in pt.get('subtasks') or [] if _d(s).get('id')])):
         return
     tracker.clear_memo(parent)
     fp = _d(tracker.get_task(parent))

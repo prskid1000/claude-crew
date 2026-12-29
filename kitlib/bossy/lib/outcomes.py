@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-439 outcomes · L442-746 summary · L749-784 retro due · L787-817 collisions · L820-912 decisions ·
-  L915-1087 run end · L1090-1656 decision loops · L1659-1766 params · L1769-1859 ci tasks · L1862-1926 planned · L1929-1974 qa ·
-  L1977-2090 step results · L2093-2115 moved
+  L915-1087 run end · L1090-1666 decision loops · L1669-1776 params · L1779-1869 ci tasks · L1872-1936 planned · L1939-1984 qa ·
+  L1987-2100 step results · L2103-2125 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1295,6 +1295,9 @@ def test_launch_tasks(a, file='', run_name=''):
         if not (t or {}).get('name'):
             continue
         read += 1
+        if task_items.group_parent(t['name']):
+            out.append(f'TASKS REFUSED {i}: a category group, not a feature: name the feature or area task')
+            continue
         p = _s(t.get('parent'))
         il = task_items.items_label()
         gap = [g for g in _list(task_items.task_text_gaps(t['name'], t.get('description'), subtask=True, bug=task_items.bug_task(t))) if p or g in ('a description', il)]   # the owner's own task: Items only
@@ -1319,6 +1322,13 @@ def test_launch_tasks(a, file='', run_name=''):
             pt = tracker.get_task(p)
         except Exception:
             pt = None
+        if task_items.group_parent((pt or {}).get('name')):   # the group needs none: the area task's own feature does
+            order = (jsonio.read_json(osp.splitext(_s(a['brief']))[0] + '.order.json') if a.get('brief') else None) or {}
+            listed = any(_s(x.get('task')) == i for x in _list(order.get('tasks')) if isinstance(x, dict))
+            p = task_items.feature_of(i, a.get('task'), order.get('parent') if listed else '')
+            if not p or p in par:
+                continue
+            pt = tracker.get_task(p)
         par[p] = 1
         if not (pt or {}).get('name') or '<!-- kit:delivery -->' in _s(pt.get('description')):
             continue

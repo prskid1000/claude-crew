@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-532 status roles"""
+Sections: L16-539 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -267,6 +267,9 @@ def status_write(id, status, back, was):
     """Check if status update should be skipped (returning UNCHANGED / SKIPPED reason, or '' to proceed)."""
     from _kit.leases import live
     was = _d(was)
+    from crafty.lib.task_items import group_parent
+    if group_parent(was.get('name')):
+        return f'SKIPPED: {id} is a category group, not a feature: the kit sets no status on it'
     sc = _s(was.get('list'))
     cur = tracker_status_key(_s(was.get('status')), sc) if was.get('status') else ''
     if status == cur or (not cur and _s(_SCOPES['set'].get(id)) == status):
@@ -490,7 +493,8 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
             return None
         tracker.clear_memo(parent_id)
         p = _d(tracker.get_task(parent_id))
-        if not p.get('name'):
+        from crafty.lib.task_items import group_parent
+        if not p.get('name') or group_parent(p['name']):
             return None
         names, found, sc = [], False, _s(p.get('list'))
         for s in p.get('subtasks') or []:
@@ -500,6 +504,9 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
             else:
                 names.append(_s(_d(s).get('status')))
         if child_status and child_id and not found:
+            real = _s(_d(tracker.get_task(child_id)).get('parent'))
+            if real and tracker_key(real) != tracker_key(parent_id):
+                return None   # filed elsewhere (a subtask parent: under its group): not this parent's subtask
             names.append(child_status)
         keys = [tracker_status_key(n, sc) for n in names]   # the parent's list: its type fallback too
         if any(not k for k in keys):

@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-488 rollup · L491-614 items · L617-708 mrlinks ·
-  L711-750 markers · L753-942 close
+Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-497 rollup · L500-623 items · L626-717 mrlinks ·
+  L720-759 markers · L762-953 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -297,6 +297,15 @@ def update_parent_rollup(parent, force=False, trk=None):
         stamp_read()
         return f'ROLLUP {parent}: tracker read failed, nothing written'
     from crafty.lib import task_items
+    kept = ''
+    if task_items.group_parent(pt.get('name')):
+        kept = 'a category group, not a feature'
+    elif pt.get('parent') and not pt.get('subtasks') and [s for s in known if s != parent] and '<!-- kit:delivery -->' in str(pt.get('description') or '') \
+            and task_items.group_parent((tracker.get_task(str(pt['parent'])) or {}).get('name')):
+        kept = 'its recorded subtasks sit under a category group now: its delivery section stays'
+    if kept:
+        stamp_read()
+        return f'ROLLUP {parent}: {kept}: nothing written' if force else None
     if task_items.sync_tracker_parent(parent_id=parent, reopen=bool(ro.get('closedByRollup'))):   # status follows the open subtasks
         tracker.clear_memo(parent)
         pt = tracker.get_task(parent)
@@ -779,7 +788,9 @@ def parent_close(parent, pt, rows, ro):
 # ---- verb and hook (bossy.py track calls these; each returns its output lines)
 def rollup_checks(parent, source, agent, rows):
     """bugbrief: the bug's checks (id, title) as the parent's item table, so /buildy finds a delivery section; merges with stored rows; False = nothing to do."""
-    if not parent or '<!-- kit:delivery -->' in str((tracker.get_task(parent) or {}).get('description') or ''):
+    from crafty.lib import task_items
+    pt = (tracker.get_task(parent) or {}) if parent else {}
+    if not parent or '<!-- kit:delivery -->' in str(pt.get('description') or '') or task_items.group_parent(pt.get('name')):
         return False
     new = [{'id': str(i), 'sev': '', 'decision': 'fix', 'area': agent, 'decisionId': '', 'title': str(t)} for i, t in rows]
 
