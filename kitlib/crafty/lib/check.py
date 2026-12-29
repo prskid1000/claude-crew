@@ -568,7 +568,7 @@ def fill_batches(cmd, key, items, sep):
 
 def test_file(d, name):
     """A bare test file name (with or without .py) as the one tracked file it names; anything else as given."""
-    if re.search(r'[/\\:*]', name) or osp.exists(osp.join(d, name)):
+    if re.search(r'[/\\:*]', name) or osp.exists(osp.join(d, name)) or not re.match(r'(?i)(test_.*|.*_test)(\.py)?$', name):
         return name
     hit = [f for f in _lines(d, 'ls-files') if osp.basename(f) in (name, name + '.py')]
     return hit[0] if len(hit) == 1 else name
@@ -582,7 +582,7 @@ def script_test(path, unittest_runner):
     text = read_text(path) or ''
     if not re.search(TC_RX, text, re.I | re.M):
         return True
-    return unittest_runner and '__main__' in text and not re.search(r'^\s*(class \w+\(|def load_tests\b)', text, re.M)
+    return unittest_runner and '__main__' in text and not re.search(r'^\s*(class \w+\(|def load_tests\b)|(?<!xit\()pytest\.main\(', text, re.M)
 
 
 def kit_stack(d):

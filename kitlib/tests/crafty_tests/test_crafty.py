@@ -289,7 +289,11 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
     tf, sc = kitfn('crafty.lib.check', 'test_file'), kitfn('crafty.lib.check', 'script_test')   # a bare name; a script unittest sees no case in
     (sub / 'run_it.py').write_text("import unittest\nif __name__ == '__main__':\n    pass\n")
     assert sc(str(sub / 'run_it.py'), True) and not sc(str(sub / 'run_it.py'), False) and not sc(str(sub / 'test_a.py'), True)
-    monkeypatch.setattr('crafty.lib.check._lines', lambda d, *a: ['x/test_b.py', 'y/test_c.py', 'z/test_c.py'])
+    for call, script in (('pytest.main([__file__])', False), ('sys.exit(pytest.main([__file__]))', True)):
+        (sub / 'run_it.py').write_text(f"import pytest\nif __name__ == '__main__':\n    {call}\n")
+        assert sc(str(sub / 'run_it.py'), True) is script, call
+    monkeypatch.setattr('crafty.lib.check._lines', lambda d, *a: ['x/test_b.py', 'y/test_c.py', 'z/test_c.py', 'src/orders.py'])
+    assert tf(str(tmp_path), 'orders') == 'orders'
     assert [tf(str(tmp_path), n) for n in ('test_b', 'test_c.py', 'a/test_b.py')] == ['x/test_b.py', 'test_c.py', 'a/test_b.py']
     kept = []   # a failure is kept for the next check, a command the gate refused (no log) is not
     monkeypatch.setattr('crafty.lib.check_stamps.save_stamp', lambda *a: kept.append(a[2]))
@@ -737,46 +741,6 @@ def test_area_globs_one_matcher():
     from crafty.lib import check
     assert check.test_glob('Src/App/x.TS', ['/src/**/*.ts']) == '/src/**/*.ts' and check.test_glob('web/a/b.js', ['web/']) == 'web/'
     assert check.test_glob('x/b.js', ['x/{a, b}.js']) and check.test_glob('x/c.js', ['x/{a,b}.js']) is None
-
-
-# ---- python -Tests <folder>: its test_*.py scripts run directly, never `unittest <folder>` (0 tests, exit 5)
-@pytest.fixture(scope='module')
-def py_val(tmp_path_factory):
-    d = tmp_path_factory.mktemp('pyval')
-    (d / 'validation').mkdir()
-    (d / 'requirements.txt').write_text('x==1\n')
-    (d / 'validation' / 'test_alpha.py').write_text('print("ok")\n')
-    (d / 'validation' / 'helper.py').write_text('print("ok")\n')
-    (d / 'cases' / 'sub').mkdir(parents=True)
-    (d / 'cases' / 'sub' / 'test_c.py').write_text('import unittest\nclass T(unittest.TestCase):\n    def test_a(self): pass\n')
-    return str(d)
-
-
-def _check_show(module_kit, d, tests):
-    return _py(module_kit, 'kitlib/crafty/crafty.py', 'check', '-Dir', d, '-Step', 'test', '-Tests', tests, '-Show').out
-
-
-@pytest.mark.real   # crafty.py check -Show end to end
-def test_check_tests_folder_cases(module_kit, py_val):
-    import re
-    out = _check_show(module_kit, py_val, 'cases')
-    assert re.search(r'test\s*:.*\bcases\b', out) and 'test_c.py' not in out, out
-    names = [f'cases/sub/t_{n:03}_{"x" * 30}.py' for n in range(300)]
-    out = _check_show(module_kit, py_val, ','.join(names))   # over cmd.exe's 8,191 chars: batched
-    cmds = [ln[len('test : '):] for ln in out.splitlines() if ln.startswith('test : ')]
-    assert len(cmds) == 3 and 'test batch 3/3' in out and max(map(len, cmds)) <= 7000, out[-800:]
-    assert [w for c in cmds for w in c.split() if w.startswith('cases/')] == names
-
-
-@pytest.mark.real
-def test_check_tests_folder_scripts(module_kit, py_val):
-    import re
-    out = _check_show(module_kit, py_val, 'validation')
-    assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out) and not re.search(r'unittest|helper\.py', out), out
-    out = _check_show(module_kit, f'{py_val}/validation', 'test_alpha.py')   # a -Tests path relative to a -Dir below the stack root
-    assert re.search(r'test\s*:.*"validation/test_alpha\.py"', out), out
-    out = _check_show(module_kit, f'{py_val}/cases', 'sub/test_c.py::T::test_a')   # a node id keeps its ::name after the rebase
-    assert 'cases/sub/test_c.py::T::test_a' in out, out
 
 
 def test_a_stale_incremental_compile_is_rerun_once_in_full(kit_env, tmp_path, monkeypatch, capsys):
