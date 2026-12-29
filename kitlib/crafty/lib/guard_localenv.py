@@ -296,7 +296,7 @@ _BARE = re.compile(r"""(?<![^\s;&|(){}])(?:[\w.-]|"[\w.-]*"|'[\w.-]*'|\\[A-Za-z_
 _BARE_WORDS = {'cd', 'pushd', 'chdir', 'sl', 'set-location', 'push-location', 'git', 'export', 'home', 'oldpwd', 'cdpath', 'git_dir', 'git_work_tree', '--git-dir', '--work-tree', '--chdir', 'clone', 'fetch', 'pull', 'remote', 'worktree', 'submodule'}
 _CD_VARS = re.compile(r"""(?<![\w$])(HOME|OLDPWD|CDPATH)\+?=("[^"\n]*"|'[^'\n]*'|[^\s;&|()<>]*)""")   # what cd, cd - and ~ read
 _FILLS = re.compile(r'(?i)\b(?:clone|worktree|submodule|wt|mv|cp|ln|tar|unzip|move-item|copy-item)\b')   # an earlier word that may fill a folder
-_GONE = re.compile(r'(?:^|(?<=[;&|(\n]))[ \t]*(?:rm|rmdir|mv)[ \t]+([^;&|\n]+)')   # what an earlier command took away
+_GONE = re.compile(r'(?:^|(?<=[;&|({\n])|\b(?:then|do|else)\b)[ \t]*(rm|rmdir|mv)[ \t]+([^;&|\n]+)')   # what an earlier command took away
 
 
 def _bare(text):
@@ -361,7 +361,7 @@ def _places(word, base, full, left, text=''):
         if re.search(r'[$`%]', w):
             unknown = True
             continue
-        for g in _glob_form(w) if re.search(r'[*?\[{]', w) else [w]:
+        for g in [w] * ('[' in w) + _glob_form(w) if re.search(r'[*?\[{]', w) else [w]:
             there = _bash_place(os.path.expanduser(g) if g[:1] == '~' else g, base)
             for x in [there] if base.startswith('git:') else [full(g, base), there]:
                 if x.startswith('git:'):
@@ -1027,7 +1027,7 @@ def _cd_folders(text, cwd, first, full, left, extra=None):
         text = re.sub(top, lambda m: at.out.strip() if not at.code else m.group(0), text)
     out, lost = [first], False
     gone = [(m.end(), os.path.normcase(d) + os.sep) for m in list(_GONE.finditer(text))[:16] if _FILLS.search(text, m.end())
-            for w in _words(m.group(1))[:16] if w[:1] != '-' for d in _places(w, first, full, left, text)[0]]
+            for w in [w for w in _words(m.group(2)) if w[:1] != '-'][:-1 if m.group(1) == 'mv' and not re.search(r'(?:^|[ 	])(?:-\w*t|--target)', m.group(2)) else None][:16] for d in _places(w, first, full, left, text)[0]]
 
     def refilled(d, end):   # removed or moved away before, then maybe made again: what it holds is not known here
         return any(at < end and _FILLS.search(text, at, end) and (os.path.normcase(d) + os.sep).startswith(g) for at, g in gone)
