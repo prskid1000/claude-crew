@@ -7,7 +7,7 @@ from pathlib import Path
 
 import pytest
 
-from helpers import git, write_tree
+from helpers import git, run_workflow, write_tree
 
 
 @pytest.fixture(scope='module')
@@ -201,3 +201,15 @@ def test_entry_verbs_forms(kitbag):
     ev = kitbag.plugin('scaffold')._entry_verbs
     assert ev(text) == {'a': 'x:a', 'b': 'x:b', 'c': 'x:c', 'd': 'x:d'}, ev(text)
     assert ev("VERBS = {v: 'pending:env' for v in ('e', 'f')}\n") == {'e': 'pending:env', 'f': 'pending:env'}
+
+
+@pytest.mark.real
+def test_new_workflow_refuses_a_relative_kitdir(kc, kitbag):
+    assert kb(kc, 'new', 'workflow', 'zapflow').returncode == 0
+    f = osp.join(kc, 'workflows', 'zapflow.js')
+    bad = run_workflow(f, {'kitDir': 'x/.claude'}, {})
+    ok = run_workflow(f, {'kitDir': '/ws/.claude'}, {'run': {'ok': True, 'summary': 's'}})
+    git(kc, 'checkout', '--', '.')
+    git(kc, 'clean', '-fdq')
+    assert 'args.kitDir is relative (x/.claude)' in bad.get('error', '') and not bad['calls'], bad
+    assert ok['result']['ok'] and '/ws/.claude' in ok['calls'][0]['prompt'], ok

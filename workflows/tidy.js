@@ -143,7 +143,7 @@ async function waitAnswer(id, label, tries, ph = 'Decide') {
 }
 // ---- args: all optional
 /* args (all optional): {
- kitDir: 'C:/work/.claude',  // absolute (recommended); default '.claude' under workspace root
+ kitDir: 'C:/work/.claude',  // absolute (a relative one is refused); unset: '.claude' under the workspace root
  runtimeDir: 'C:/work/.claude/.runtime',  // default <kitDir>/.runtime
  mandate: ['<the owner words, verbatim>'],  // as for every workflow (bossy step 3): the judge reads it as WHY
  model: '<model>',  // every step on it (a live models.override: supervise names it); default haiku / sonnet

@@ -60,6 +60,11 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
     for wf in ('buildy.js', 'learny.js', 'tidy.js'):   # one kitPaths in every workflow (the shared prelude)
         bad = run_workflow(wf, {'kitDir': 'x/.claude'}, {})
         assert 'args.kitDir is relative (x/.claude)' in bad.get('error', '') and not bad['calls'], (wf, bad)
+    bare = run_workflow('testy.js', {k: v for k, v in ARGS.items() if k != 'kitDir'}, {'record-args': [recorded()], 'prepare': LIVE})
+    assert job(bare)['kitDir'] == '' and job(ids)['kitDir'] == '/ws/.claude', bare   # run.json never holds a relative one
+    kept = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], 'items': [ITEM]},
+                        {'saved': {'ok': True, 'output': 'SAVED {}'}, 'record-args': recorded(budget='{"cap": 100, "estimate": 500, "stopAt": 0.8}')})
+    assert kept['result']['next']['args']['kitDir'] == '/ws/.claude', kept
     over = run_workflow('testy.js', {'runDir': RUN_DIR, 'mandate': ['m'], 'items': [ITEM]},   # no kitDir: its follow-up args name none
                         {'saved': {'ok': True, 'output': 'SAVED {}'}, 'record-args': recorded(budget='{"cap": 100, "estimate": 500, "stopAt": 0.8}')})
     assert over['result']['refused'] and 'kitDir' not in over['result']['next']['args'], over

@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-211 area · L214-273 run · L276-499 finished · L502-514 state · L517-652 resume · L655-769 start"""
+Sections: L17-211 area · L214-273 run · L276-502 finished · L505-517 state · L520-655 resume · L658-772 start"""
 import concurrent.futures, datetime, glob, json, os, re, select, socket, threading, time, types
 import os.path as osp
 
@@ -453,6 +453,9 @@ def _run_lines(s, wf_dirs, go, only=()):
         na, why = {'runDir': a['runDir'], 'kitDir': paths.KIT_DIR.replace('\\', '/'), **{k: a[k] for k in ('only', 'instance') if a.get(k)}}, 'item claims skip published items'
     else:
         na, why = None, 'it had saved nothing to go on from'
+    rec = na or json.loads(aj)
+    if isinstance(rec, dict) and rec.get('kitDir') and not re.match(r'[A-Za-z]:|[\\/]', str(rec['kitDir'])):   # an old record: the workflow refuses a relative one
+        na = {**rec, 'kitDir': paths.KIT_DIR.replace('\\', '/')}
     out(f"  {'only if that call is refused, ' if live else ''}RELAUNCH ({why}): Workflow({{ scriptPath: '{sp}', args: {json.dumps(na, ensure_ascii=False, separators=(',', ':')) if na else aj} }})")
     out('  then: bossy.py launch -RunId <new id> ...' + ('; the old run keeps the areas left out: no -Done for it' if split else f"; the old one: bossy.py launch -Done -RunId {s.get('runId') or '<id>'}"))
 
