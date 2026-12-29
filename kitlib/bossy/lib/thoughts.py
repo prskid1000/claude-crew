@@ -227,8 +227,8 @@ def _place(f, a):
         g = _G.setdefault((sid, run), {'at': a['born'], 'lead': '', 'title': '', 'own': True})
         g['at'] = min(g['at'], a['born'])
         if not g['title']:   # its launch record may come later
-            t = clean(usage.run_title(run))
-            g['title'] = t if ' ' in t else ''
+            t = clean(usage.run_shown_row(run)[2])
+            g['title'] = t if ' ' in t else clean(re.sub(r'[-_]+', ' ', str(usage.launch_rec(run).get('run') or t)))
     if g and g['own']:
         name = g['title'] or ('Workflow' if run.startswith('wf_') else re.sub(r'[-_]+', ' ', run))
         return sid, (0, g['at'], run), {'id': f'nw-{sid[:8]}-r-{run}', 'name': name[:1].upper() + name[1:], 'run': run, 'since': int(g['at'] * 1000)}

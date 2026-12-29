@@ -299,17 +299,23 @@ def test_a_runs_name_in_words(crew, monkeypatch):
     monkeypatch.setitem(usage._LAUNCH, 'recs', [])
     monkeypatch.setitem(usage._LAUNCH, 'at', crew.now + 99)
     w = {'type': 'thinking', 'thinking': 'I look at the card.'}
+    old = crew('o', w, wf='workflows/wf_1', ago=660)   # the older one is quiet: it stands second
     crew('n', w, wf='workflows/wf_1', ago=5)
-    crew('o', w, wf='workflows/wf_1', ago=50)
     group = lambda n: next((g['name'], g['run'], g['since']) for g in th.running(crew.now + n)['tree'][0]['groups'])
     assert group(0)[:2] == ('Workflow', 'wf_1')
-    said = ['password is hunter2']
-    monkeypatch.setattr(usage, '_shown', lambda r: said[0] if r[3] == 'buildy' else r[1])
-    usage._LAUNCH['recs'] = [{'run': 'other', 'wfDir': 'D:/x/workflows/wf_1/', 'args': {'mandate': 'x'}, 'script': 'buildy.js'}]
+    def named(n, run, mandate):   # its launch record comes after the first look
+        usage._LAUNCH['recs'] = [{'run': run, 'wfDir': 'D:/x/workflows/wf_1/', 'args': {'mandate': mandate}, 'script': 'buildy.js'}]
+        th._G.clear()
+        return group(n)
+    usage._LAUNCH['recs'] = [{'run': '', 'wfDir': 'D:/x/workflows/wf_1/', 'args': {'mandate': 'use the key: zebrablue for staging'}}]
     assert group(3)[0] == 'Workflow'
-    said[0] = 'Build the driver rules'   # its launch record came after the first look
+    usage._LAUNCH['recs'][0]['args']['mandate'] = 'Build the driver rules'
+    a = th._A[os.path.normpath(old)]
+    a['born'] -= 600
     name, _, since = group(6)
-    assert name == 'Build the driver rules' and since == int(min(a['born'] for a in th._A.values()) * 1000)
+    assert name == 'Build the driver rules' and since == int(a['born'] * 1000)
+    assert named(9, 'tms-money', 'money')[0] == 'Tms money'
+    assert named(12, 'password-is-hunter2', 'money')[0] == 'Workflow'
 
 
 @pytest.mark.real
