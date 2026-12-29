@@ -326,6 +326,7 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
         assert 'rule private-file' in (run(c) or ''), c
     assert not list(filter(run, ('git grep other', 'cd sub && git grep API_KEY', 'git -C sub grep API_KEY', "git grep 'other = 2$'", 'git grep -ne other', 'git grep API_KEY no-such-branch', "git grep API_KEY -- '*.py'", "git grep API_KEY -- ':!.env'", "git diff HEAD -- . ':!.env'", "git grep -n 'other = ' HEAD -- '*.py'", 'git log --grep=API_KEY --oneline')))
     assert 'print it first' in run('cat $(git ls-files)') and 'print it first' not in run('cat .env')
+    assert 'git grep <pattern> <hash> <hash>' in run('git grep zz_old $(git rev-list --all)') and not run('git grep other HEAD HEAD~1 -- sub')   # the call the hint names
     for c in ('for r in sub .; do git -C $r grep API_KEY; done', 'git -C "$r" grep API_KEY; for r in sub; do :; done'):   # a folder not read stays refused
         assert 'rule private-file' in (run(c) or ''), c
     top, many = tmp_path / 'far' / 'R', tmp_path / 'far' / 'many'   # the session works in another folder

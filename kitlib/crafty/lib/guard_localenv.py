@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L19-28 helpers · L31-71 deployed-env · L73-147 large-writes · L149-250 secrets · L253-1693 private files ·
-  L1696-1731 full-tests"""
+Sections: L19-28 helpers · L31-71 deployed-env · L73-147 large-writes · L149-250 secrets · L253-1704 private files ·
+  L1707-1742 full-tests"""
 import os
 import re
 import shlex
@@ -970,10 +970,11 @@ def _git_grep(text, bases, full, stores, lost=False):
             pats, ops = ops[:1], ops[1:]
         odd = odd or not pats or any(re.search(r'\$[\w{(]|`', p) for p in pats)
         if 'xargs' in W[:k] or any(re.search(r'[$`]', x) for x in ops):
-            return 'a private file an old commit may hold (name the commits)'
+            return ('a private file an old commit may hold (name the commits as words, no $ and no loop: list them in a call of its own, git log --format=%h or git branch -r, '
+                    'then git grep <pattern> <hash> <hash> -- <folder>)')
         given, at = spec, [W[i + 1] for i, x in enumerate(W[:k]) if x == '-C']
         if (lost or any(re.search(r'[$`]', c) for c in at)) and not (given and all(_PRIV_CODE_GLOB.search(x) for x in given)):
-            return 'a private file in a folder not known here (name the folder)'
+            return 'a private file in a folder not known here (name the folder: a cd to a $variable anywhere in the call does this, even after the git; run that cd in a call of its own)'
         for b in bases:
             for c in at:
                 b = full(c, b)
@@ -1677,7 +1678,7 @@ def private_command(raw, cwd='', skips=None):
     unread = ' Its name may come from $( ) or a variable the guard cannot read: print it first, then name that file or folder.' if re.search(r'\$[({\w]|`', sec_cmd) else ''
     why = lambda hit: private_why(hit, 'store' if private_files.leaf_of(hit).lower() in leaves.replace('\\', '').lower().split('|') else 'values') + unread
     if hit := private_read(sec_cmd, cwd or os.getcwd(), skips=skips):
-        return why(hit)
+        return why(hit) + _way(hit, sec_cmd)
     if hit := _script_read(sec_cmd, cwd or os.getcwd()):
         script, line, f = hit
         if private_files.leaf_of(f).lower() in {re.split(r'[\\/]', p.rstrip('\\/'))[-1].lower() for p in sp}:
@@ -1687,7 +1688,17 @@ def private_command(raw, cwd='', skips=None):
                 f"(JSON stays JSON): python -X utf8 {KIT.replace(chr(92), '/')}/kitlib/crafty/crafty.py env show -File {f} > <your work folder>/masked.json, then open that one in the script. "
                 'A value you need: ask the coordinator to use it, never for the value')
     hit = private_read(sec_cmd, cwd or os.getcwd(), wide=True, skips=skips)   # last: it may add a refusal, never take one away
-    return why(hit) if hit else None
+    return why(hit) + _way(hit, sec_cmd) if hit else None
+
+
+def _way(hit, cmd):
+    """The call that works after a too-many-files refusal."""
+    if 'too many files' not in hit:
+        return ''
+    if re.search(r'\b(?:[ef]?grep|rg)\b', cmd):
+        return (' A grep -r (not -R) that is the command word of its own call (no timeout or other wrapper in front, no here-doc, eval or pipe into a shell in the call) '
+                'runs with the private files left out.')
+    return ' A $( ) makes every word of the call count: run the ls / find in a call of its own, then name the folder it prints.' if '$(' in cmd else ''
 
 
 adapters.register('guard', 'secrets', {'check': check_secrets})
