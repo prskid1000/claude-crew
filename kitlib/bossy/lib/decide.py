@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-186 helpers · L189-293 ask · L296-374 list · L377-479 answer · L482-509 wait · L512-717 record · L720-892 check ·
-  L895-950 verb"""
+Sections: L22-186 helpers · L189-294 ask · L297-375 list · L378-480 answer · L483-510 wait · L513-718 record · L721-893 check ·
+  L896-951 verb"""
 import datetime, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -282,7 +282,8 @@ def _ask(d, a):
 def _yes_gap(q, gate, item):
     """A merge / deploy question whose bare yes will not be a go, said at ask time with the wording that counts; '' for any other."""
     from bossy.lib.deploy_supervise import asks_now, option_item
-    g = gate or ('deploy' if re.search(r'(?i)\bdeploy\b', q) else 'merge' if re.search(r'(?i)\bmerge\b', q) else '')
+    g = gate or ('' if re.match(r'(?i)\W*(which|how|what|why|where|when)\b', q) else 'rollback' if re.search(r'(?i)\broll(?:ing)?\b.{0,60}?\bback\b|\brollback\b', q)
+                 else 'deploy' if re.search(r'(?i)\bdeploy\b', q) else 'merge' if re.search(r'(?i)\bmerge\b', q) else '')
     if g not in WORD_GATES or not item or asks_now(q, g, item):
         return ''
     return f'NOTE a bare yes to this wording is no {g} go. If one is meant, ask instead: "{_ask_form(g, item, option_item)[1]}"'

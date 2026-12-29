@@ -321,7 +321,7 @@ def test_a_bare_yes_to_a_hold_question_is_asked_again(kit_env, kit_conf):
         assert [kind('deploy', 'Hold svc-test?', 'yes, deploy it'), kind('rollback', 'Skip it?', 'roll it back'), kind('deploy', 'Deploy svc-test?', 'yes'), kind('deploy', 'Deploy svc-test now? (you said: "no reason to hold, go")', 'yes')] == ['yes'] * 4
 
 
-def test_a_bare_yes_to_the_question_the_kit_asks_is_a_go(kit_env, kit_conf):
+def test_a_bare_yes_to_the_question_the_kit_asks_is_a_go(kit_env, kit_conf, capsys):
     """Each question the kit itself words, and an env option change (its item is no deploy target), on both of its routes."""
     from bossy.lib import decide
     kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'svc-test'}]}, {'name': 'web'}]})
@@ -331,7 +331,11 @@ def test_a_bare_yes_to_the_question_the_kit_asks_is_a_go(kit_env, kit_conf):
         ask = decide.confirm_text(rec).split('names it all ("')[1].split('", with its MRs')[0]
         assert go(gate, item, f'{ask} (you said "I said \'wait\', then go")'), ask
         assert '-Source askuser|chat -Answer yes' in decide.confirm_text(rec) and not decide._yes_gap(ask, gate, item), ask
-    assert 'ask instead: "Merge web!7 now?"' in decide._yes_gap('May the changes merge to main? Nothing is deployed.', 'merge', 'web!7')
+    assert not decide._yes_gap('Which merge strategy for the docs?', '', 'T-1') and 'rollback go' in decide._yes_gap('Can we roll back svc-test after lunch?', '', 'svc-test')
+    capsys.readouterr()
+    assert decide.decide('ask', agent='devy-1', item='web!7', gate='merge', context='today: it waits', question='May the changes merge to main?',
+                         options=['A: yes, merge — they go in', 'B: no — they wait'], recommend='A') == 0
+    assert 'ask instead: "Merge web!7 now?"' in capsys.readouterr().out
     assert go('deploy', 'svc-test', 'Deploy the waiting batch to svc-test?') and go('deploy', 'svc-test', 'OK to merge and deploy svc-test?')
     for q in ('Deploy MR svc!5 to svc-test?', 'Deploy `svc-test` now?', 'Deploy main to svc-test?', 'Deploy svc-test\nMRs: svc!5, svc!6\nOK?', 'Deploy svc-test? It takes 5 minutes.', 'Release svc!5 (driver save fix) to svc-test?', 'Deploy the save fix to svc-test?', 'Deploy svc-test (3 MRs in the batch)?', 'Full deploy of svc-test?', 'Tests are green. Deploy svc-test?', 'Deploy svc-test now? You said: "at 18:00"'):
         assert go('deploy', 'svc-test', q), q

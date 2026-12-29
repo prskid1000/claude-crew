@@ -1,8 +1,8 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L21-73 transcript · L76-420 facts · L423-509 take · L512-602 place · L605-656 go on"""
-import contextlib, html, json, os, re
+Sections: L21-73 transcript · L76-420 facts · L423-509 take · L512-601 place · L604-655 go on"""
+import contextlib, glob, html, json, os, re
 import os.path as osp
 
 from _kit import clock, decisions, jsonio, log, paths, proc, work
@@ -536,20 +536,19 @@ def _decided(rec):
 
 
 def _later(rec):
-    """The units worked on this one's branch after its agent before was cut, as 'unit (agent, day time)': they may have finished it."""
-    branch, since = (rec.get('place') or {}).get('branch'), rec.get('cutAt')
-    if not (since and branch) or branch in ('main', 'master'):
-        return []
-    out = []
-    for f in sorted(glob.glob(osp.join(glob.escape(paths.kit_path('work-units')), '*.json'))):
-        try:
-            u = work.read(osp.basename(f)[:-5]) or {}
-        except (work.Lost, ValueError, OSError):
-            continue
-        c = (u.get('claims') or {}).get('work') or {}
-        if u.get('unit') != rec.get('unit') and (u.get('place') or {}).get('branch') == branch and str(c.get('at') or '') > since:
-            out.append(f"{u['unit']} ({c.get('name')}, {c['at'][:16]})")
-    return out[-4:]
+    """The agents that joined after this unit's last one did and claimed its worktree, as 'agent (day time)': they may have finished it.
+    Board rows, not units: a second open unit on a branch is refused, so none records it."""
+    p, since = rec.get('place') or {}, util.parse_at(rec.get('cutAt'))
+    wt = p.get('worktree') or ''
+    if not (since and wt) or p.get('branch') in (None, '', 'main', 'master') or osp.isdir(wt) and proc.git_out(wt, 'branch', '--show-current') != p['branch']:
+        return []   # another branch there now: a pool slot's next task
+    norm, out = lambda d: osp.normcase(osp.abspath(d)), []
+    for f in glob.glob(osp.join(glob.escape(paths.kit_path('board')), '*.json')):
+        r = jsonio.read_json(f) or {}
+        at = util.parse_at(r.get('joined'))
+        if at and at > since and r.get('agent') not in (rec.get('names') or []) and norm(wt) in [norm(str(w)) for w in r.get('worktrees') or []]:
+            out.append((at, f"{r['agent']} ({r['joined'][:16]})"))
+    return [x for _, x in sorted(out)][-4:]
 
 
 def place_lines(rec, key):
@@ -589,7 +588,7 @@ def place_lines(rec, key):
     if now.get('last'):
         out.append(f"SAID last {_line(now['last'], 600)}")   # one line: it may quote a subagent
     if later := _later(rec):
-        out.append(f"LATER on this branch: {' · '.join(later)}. Before NEXT check they did not finish it (its to-do row, git log, their handoff)")
+        out.append(f"LATER in this worktree: {' · '.join(later)}. Before NEXT check they did not finish it (its to-do row, git log, their handoff)")
     out.append(f"NEXT {now.get('next') or 'go on after the last DONE part'}")
     if rec.get('order'):
         room = max(600, CHARS - len('\n'.join(out)) - 200)

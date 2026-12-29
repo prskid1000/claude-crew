@@ -643,12 +643,12 @@ def test_other_types_and_rows_without_a_unit_work_as_before(desk, capsys, monkey
 
 
 @pytest.mark.real
-def test_a_cut_unit_names_who_went_on_on_its_branch(desk, capsys):
+def test_a_cut_unit_names_who_went_on_in_its_worktree(desk, capsys):
     repo(desk.wt)
     _, _, tok = join(capsys, type_='kitty', agent='kitty-a', run='r1', area='kit')
     work.note(work.row(tok), place={'worktree': desk.wt, 'branch': 'kit/x'})
     key = units.prompt('kitty-a.kit').split()[2].rstrip('.')
     _, _, other = join(capsys, type_='kitty', agent='kitty-b', run='r2', area='kit')
-    work.note(work.row(other), place={'branch': 'kit/x'})
+    assert board.claim_worktree(other, desk.wt) == 0
     rc, out, _ = join(capsys, unit=key, agent='kitty-c')
-    assert rc == 0 and 'LATER on this branch: kitty-b.kit (kitty-b, ' in out, out
+    assert rc == 0 and 'LATER in this worktree: kitty-b (' in out, out

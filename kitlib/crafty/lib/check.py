@@ -582,8 +582,8 @@ def script_test(path, unittest_runner):
     text = read_text(path) or ''
     if not re.search(TC_RX, text, re.I | re.M):
         return True
-    mains = ['pytest\\.main', *(rf'{a}\.main' for a in re.findall(r'^\s*import pytest as (\w+)', text, re.M)),   # pytest's main by any name
-             *(m or 'main' for m in re.findall(r'^\s*from pytest import [^\n#]*?\bmain\b(?: as (\w+))?', text, re.M))]
+    mains = ['pytest\\.main', *(rf'{a}\.main' for a in re.findall(r'^\s*import [^\n#]*?\bpytest as (\w+)', text, re.M)),   # pytest's main by any name
+             *(m or 'main' for m in re.findall(r'^\s*from pytest import (?:\([^)]*?|[^\n#(]*?)\bmain\b(?: as (\w+))?', text, re.M))]
     return unittest_runner and '__main__' in text and not re.search(rf'^\s*(class \w+\(|def load_tests\b)|(?<!xit\()(?<![\w.])(?:{"|".join(mains)})\(', text, re.M)
 
 

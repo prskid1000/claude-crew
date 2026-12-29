@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-362 rules · L365-556 diff checks · L559-826 context · L829-903 verb · L906-1106 selftest · L1109-1244 areas"""
+Sections: L40-362 rules · L365-556 diff checks · L559-826 context · L829-903 verb · L906-1107 selftest · L1110-1245 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -1076,8 +1076,9 @@ def selftest():
             subprocess.run(['git', '-C', td, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '-m', i], capture_output=True)
             sh[i] = git(td, 'rev-parse', 'HEAD').strip()
         row = lambda s, st: ('r!1', 't', '', td, 'origin/main', s, 'b', None, st)
-        ex('finish: the newest merged paired MR the head builds on is the base; an open one, the head itself and a stranger are not',
-           merged_base(td, sh['c'], [row(sh['a'], 'merged'), row(sh['b'], 'merged'), row(sh['c'], 'merged'), row('0' * 40, 'merged'), row(sh['b'], 'opened')]) == sh['b']
+        ex('finish: the newest merged paired MR the head builds on is the base; the head itself only when no open MR has it; an open one and a stranger are not',
+           merged_base(td, sh['c'], [row(sh['a'], 'merged'), row(sh['b'], 'merged'), row('0' * 40, 'merged'), row(sh['b'], 'opened')]) == sh['b']
+           and merged_base(td, sh['c'], [row(sh['c'], 'merged')]) == sh['c'] and merged_base(td, sh['c'], [row(sh['c'], 'merged'), row(sh['c'], 'opened')]) == ''
            and merged_base(td, sh['c'], [row(sh['b'], 'opened')]) == ''
            and merged_base(td, sh['c'], [(*row('0' * 40, 'merged'), sh['b'])]) == sh['b'])   # head unknown here (branch deleted): its merge commit
     sv = (DT._host, DT.read_tracking, DT.task_of_branch, DT._run)
