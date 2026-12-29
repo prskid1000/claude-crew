@@ -478,6 +478,15 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
         assert seen() == [] and folds()[1] == 'false'
         p.fill('#q', '')
         assert seen() == ['Job c'] and folds()[1] == 'false'
+        p.fill('#q', 'pelican')
+        for text, rows in (('the pelican', ['Job a']), ('a heron', []), ('the pelican', ['Job a'])):   # a match that a poll brings opens its run
+            j['agents'][0]['words'] = [{'at': stamp(1), 'text': text}]
+            p.wait_for_function("t => document.querySelector('.thr .thm').textContent === t", arg=text)
+            assert seen() == rows and folds()[1] == str(bool(rows)).lower(), text
+        p.click('text=Driver rules')
+        p.wait_for_timeout(3300)
+        assert seen() == []   # shut by hand: no poll opens it
+        p.fill('#q', '')
         know = lambda q: (p.fill('#q', q), p.evaluate("document.getElementById('sec-know').open"), p.locator('#sec-know .thq:visible').all_inner_texts())[1:]
         assert [know(q) for q in ('zulu', 'nobody', '')] == [(True, []), (False, []), (False, [])]   # a fold the filter opened shuts with its last match
         p.click('#sec-know>summary')

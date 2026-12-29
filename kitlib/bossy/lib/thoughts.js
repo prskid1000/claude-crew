@@ -10,7 +10,7 @@
   if (!sec) return
   var POLL = 3000, LATE = 15000, ROWS = 6, old = window.KC_THOUGHTS
   if (old && old.off) old.off()   // the page was swapped in place: the last answer stands until the next one
-  var X = window.KC_THOUGHTS = { j: old && old.j && old.j.tree ? old.j : null, got: old ? old.got : 0, skew: old ? old.skew : 0 }
+  var X = window.KC_THOUGHTS = { j: old && old.j && old.j.tree ? old.j : null, got: old ? old.got : 0, skew: old ? old.skew : 0, hand: old && old.hand || {} }   // hand: the groups folded or opened by hand under this filter text
   var list = sec.querySelector('.thl'), box = d.getElementById('sec-ended'), fin = box.querySelector('.thd'), cells, note = sec.querySelector('.thn'), cnt = sec.querySelector('.cnt'), R = {}, G = {}, P = null, stop = false, tm, ck, tt, peak = 1, began = Date.now()
   var tab = sec.closest('[data-tabp]') || sec.parentNode, bar
   var el = function (tag, cls, text) { var e = d.createElement(tag); if (cls) e.className = cls; if (text !== undefined) e.textContent = text; return e }
@@ -31,7 +31,7 @@
       g.box.dataset.g = j.id; g.name.type = 'button'; g.name.setAttribute('aria-expanded', !lv); h.style.setProperty('--lv', lv); g.run.translate = false; g.run.hidden = !j.run
       n.append(g.name); if (!lv) n.append(el('span', 'chip k-session', 'coordinator')); n.append(g.run, g.cnt, g.hit); h.append(n, g.up, g.last); g.box.append(h)
       if (window.kcFold) kcFold(g.box)
-      g.name.addEventListener('click', function () { delete g.box.dataset.fo })   // by hand: it stays
+      g.name.addEventListener('click', function () { delete g.box.dataset.fo; X.hand[j.id] = 1 })   // by hand: it stays
     }
     g.j = j; put(g.name, j.name)
     return g
@@ -123,8 +123,8 @@
         g.box.hidden = !!v && !m && !(runs ? cells : g.kids.some(on)); past += runs && v && !m && cells ? 1 : 0
         put(g.hit, !v || m === fs.length ? '' : m ? m + ' of ' + fs.length + ' match' : 'only past work matches'); g.hit.hidden = !g.hit.textContent
         var c = g.box.classList, f = g.box.dataset, hit = runs ? m : !g.box.hidden
-        if (v && g.v !== v && hit && c.contains('cl')) { c.remove('cl'); f.fo = 1 } else if (f.fo && (!v || !hit)) { c.add('cl'); delete f.fo }   // the filter's own mark, as on a block
-        g.v = v; g.name.setAttribute('aria-expanded', !c.contains('cl'))
+        if (v && hit && !X.hand[i] && c.contains('cl')) { c.remove('cl'); f.fo = 1 } else if (f.fo && (!v || !hit)) { c.add('cl'); delete f.fo }   // the filter's own mark, as on a block
+        g.name.setAttribute('aria-expanded', !c.contains('cl'))
       })
     })
     var bs = [].map.call(tab.querySelectorAll('details.sec'), function (s) {
@@ -248,7 +248,7 @@
     }, function (r) { if (P === p && !p.k) put(p.task, r && r.status === 404 ? 'This agent is not known any more.' : 'The dashboard server does not answer.') })
   }
   d.addEventListener('visibilitychange', X.vis = function () { if (!d.hidden) poll() })
-  d.addEventListener('input', X.sift = function (x) { if (x.target.id === 'q') sift(1) })
+  d.addEventListener('input', X.sift = function (x) { if (x.target.id === 'q') { X.hand = {}; sift(1) } })
   X.off = function () { stop = true; clearTimeout(tt); d.removeEventListener('input', X.sift); clearTimeout(tm); clearInterval(ck); d.removeEventListener('visibilitychange', X.vis) }
   if (X.j) show(X.j); else sift()
   ck = setInterval(function () { if (!d.hidden) clocks() }, 1000)
