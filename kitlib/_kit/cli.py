@@ -6,7 +6,7 @@ aliases (@aliases), a unique prefix; `-X:v` inline; bool = switch (`-X:$false`, 
 a scalar given several words joins them with ' '; `-Run '-hm-1121'` (inner dash or digit, no such flag) is a value; `--` ends flags.
 Exit codes: 0 ok · 1 crash ('<verb> FAILED: ...') · 2 usage (unknown / ambiguous / missing flag, bad set value, stop()) · a verb's int.
 Each call logs calls start / end {pid, args | rc, ms, error} (quiet verbs: none).
-Sections: L19-79 verbs · L82-242 parse · L245-363 run · L366-393 dispatch"""
+Sections: L19-79 verbs · L82-242 parse · L245-375 run · L378-405 dispatch"""
 import contextlib, importlib, inspect, os, re, sys, time, types, typing
 
 from . import log
@@ -259,6 +259,19 @@ def pipe_closed(e, printing=False):
     return True
 
 
+def put(lines):
+    """Print ready-made lines (no generator: its own OSError 22 would read as a closed pipe); False when the reader is gone (| head)."""
+    try:
+        for x in lines:
+            print(x)
+        print(end='', flush=True)
+    except OSError as e:
+        if not pipe_closed(e, printing=True):
+            raise
+        return False
+    return True
+
+
 _PHASES = None
 
 
@@ -327,10 +340,9 @@ def run_verb(script, verb, fn, tokens, usage=''):
         rc = r if isinstance(r, int) and not isinstance(r, bool) else 0
         why = log.CALL.pop('why', None)   # a verb that returns non-zero says why here
         if isinstance(r, (str, bool)):   # a returned value is printed
-            print(r)
+            put([r])
         elif isinstance(r, (list, tuple)):
-            for x in r:
-                print(x)
+            put(r)
     except Stop as e:
         rc, why = e.code, e.msg
         print(e.msg, file=sys.stderr)

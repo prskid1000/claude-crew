@@ -698,3 +698,11 @@ def test_finalize_records_again_the_defects_a_failed_tracker_write_left_out():
             p.try_say = lambda fn, what: True
             p.post_subtask({'id': 'K-1'}, [], {})
             assert 'resolve' not in did and p.out['subtasks'][0]['failedTesting'], did
+
+
+def test_lead_notes_show_is_empty_only_for_a_real_run_without_notes(tmp_path):
+    from pokey.lib.lead_notes import lead_notes
+    assert lead_notes('show', run_dir=str(tmp_path)).startswith('no lead notes')
+    for action, d in (('show', tmp_path / 'typo'), ('add', tmp_path)):
+        with pytest.raises(RuntimeError, match='no lead-notes.md'):
+            lead_notes(action, run_dir=str(d), code='T1', text='x')

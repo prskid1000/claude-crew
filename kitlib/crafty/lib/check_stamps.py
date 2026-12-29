@@ -3,11 +3,11 @@ Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
 Sections: L15-45 check builds · L48-131 check stamps · L134-217 main skip · L220-302 java incremental · L305-320 ci runs ·
-  L323-371 run digest
+  L323-370 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
-from _kit import paths, proc
+from _kit import cli, paths, proc
 from _kit.jsonio import read_json, read_text, write_atomic
 from _kit import clock, host, params
 
@@ -360,8 +360,7 @@ def run_digest(path, code):
 
 def write_run_digest(path, code):
     """prints run_digest."""
-    for l in run_digest(path, code):
-        print(l, flush=True)
+    cli.put(run_digest(path, code))
 
 
 def run_failures(lines):

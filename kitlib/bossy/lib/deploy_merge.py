@@ -590,13 +590,13 @@ def say_list(env, rows, mrs=()):
             for s in {str(g.get(k) or '') for k in ('merge_commit_sha', 'squash_commit_sha', 'sha')}:   # what the host ties to an exact sha: information, nothing is left out by it
                 for c in [x[0] for x in every if len(s) >= 12 and x[0].startswith(s)]:
                     tied[c].add(str(g.get('iid')))
-        print(f"LIST {row['key']}: would run {' + '.join(h[:8] for h in row['heads']) or '?'}\nlist not checked: {row['why']}")
+        cli.put([f"LIST {row['key']}: would run {' + '.join(h[:8] for h in row['heads']) or '?'}\nlist not checked: {row['why']}"])
         if len(row['heads']) == 2:
-            print(f'known: {len(every)} commits join the deploy branch; more goes out, or away, when something else runs there than its head')
+            cli.put([f'known: {len(every)} commits join the deploy branch; more goes out, or away, when something else runs there than its head'])
         for c, title, dirs in every:
-            print(f"  {c[:8]} {title} | {', '.join(f'{me}!{n}' for n in sorted(tied[c])) or 'MR unknown'} | {dirs}" + (' | NOT NAMED' if mrs and not (tied[c] and tied[c] <= mine) else ''))
+            cli.put([f"  {c[:8]} {title} | {', '.join(f'{me}!{n}' for n in sorted(tied[c])) or 'MR unknown'} | {dirs}" + (' | NOT NAMED' if mrs and not (tied[c] and tied[c] <= mine) else '')])
     if not all(row['heads'] for _, _, row in rows):
-        print('no yes can cover this: what would ship is unknown; run it again once that is readable')
+        cli.put(['no yes can cover this: what would ship is unknown; run it again once that is readable'])
         return
     d = {'env': env, 'rows': {row['key']: row for _, _, row in rows}}
     i = f"list-{paths.hash_text(json.dumps(d, sort_keys=True))[:12].lower()}"

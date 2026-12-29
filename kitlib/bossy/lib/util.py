@@ -1,11 +1,11 @@
 """bossy shared helpers (task normalization, item ID extraction) and thin _kit wrappers
 (clock, params, leases, status with the '_file' alias); new code imports _kit directly.
 Usage: from bossy.lib import util. Exit codes: none (library).
-Sections: L19-28 time · L31-59 files · L62-90 params · L93-198 tasks"""
+Sections: L19-28 time · L31-59 files · L62-90 params · L93-193 tasks"""
 import datetime, json, os, re, sys
 import os.path as osp
 
-from _kit import clock, config, host, jsonio, locks, paths, proc
+from _kit import cli, clock, config, host, jsonio, locks, paths, proc
 from _kit.fmt import ps_num as _num   # noqa: F401  (value form: 90 not 90.0)
 from _kit.leases import holder_alive, pause_covers   # noqa: F401
 from _kit.params import param   # noqa: F401
@@ -131,12 +131,7 @@ def emit(x):
     """Print a ported function's output: a str, lines, or nothing (None)."""
     if x is None:
         return
-    try:
-        for line in ([x] if isinstance(x, str) else x):
-            print(line)
-    except BrokenPipeError:   # the reader stopped (| head): done, exit 0 (retro tidy-20: decide list | head)
-        import sys
-        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())   # the exit flush writes nowhere
+    if not cli.put([x] if isinstance(x, str) else list(x)):   # the reader stopped (| head): done, exit 0 (retro tidy-20: decide list | head)
         sys.exit(0)
 
 

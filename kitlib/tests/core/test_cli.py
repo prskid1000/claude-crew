@@ -50,6 +50,15 @@ def test_closed_stdout_reader_is_no_crash_other_oserror_is(capsys, monkeypatch):
         raise OSError(22, 'Invalid argument')   # e.g. astimezone of a pre-epoch stamp: stdout still writes
     assert cli.run_verb('x.py', 'cut', cut, []) == 1 and 'cut FAILED: BrokenPipeError' in capsys.readouterr().err   # stdout still writes: a real failure
     assert cli.run_verb('x.py', 'stamp', stamp, []) == 1 and 'stamp FAILED: OSError' in capsys.readouterr().err
+    with monkeypatch.context() as m:
+        m.setattr(cli.sys, 'stdout', types.SimpleNamespace(flush=lambda: None, fileno=lambda: -1))   # empty buffer: the flush passes
+        for e in (OSError(22, 'Invalid argument'), BrokenPipeError(32, 'Broken pipe')):
+            assert cli.pipe_closed(e, printing=True) and not cli.pipe_closed(e)
+        assert not cli.pipe_closed(OSError(28, 'No space left'), printing=True)
+        def gone(*a, **k):
+            raise OSError(22, 'Invalid argument')
+        m.setattr(cli, 'print', gone, raising=False)
+        assert cli.run_verb('x.py', 'rows', lambda: ['a', 'b'], []) == 0
     monkeypatch.setattr(cli.sys, 'stdout', types.SimpleNamespace(flush=lambda: (_ for _ in ()).throw(OSError(22, 'Invalid argument')), fileno=lambda: -1))   # the reader is gone
     rows = []
     monkeypatch.setattr(cli.log, 'write_log', lambda *a: rows.append(a))

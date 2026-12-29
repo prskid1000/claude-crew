@@ -174,11 +174,11 @@ def seat(action: Literal['acquire', 'release', 'status', 'capacity', 'cleanup'],
     if action == 'status':
         with sx.locked():
             s = sx.list()
-        print(f"free RAM {num(free_gb())} GB; {len(s)} seat(s): " + ', '.join(f"{x.get('agent')} ({x.get('kind')}" + (f", login {x['user']}" if x.get('user') else '') + ')' for x in s))
+        cli.put([f"free RAM {num(free_gb())} GB; {len(s)} seat(s): " + ', '.join(f"{x.get('agent')} ({x.get('kind')}" + (f", login {x['user']}" if x.get('user') else '') + ')' for x in s)])
         for f in sorted(glob.glob(osp.join(sx.claims, '*.json'))):
             c = _read(f)
             if c:
-                print(f"claim: {c.get('run')}/{c.get('code')} by {c.get('owner')} since {c.get('since')}")
+                cli.put([f"claim: {c.get('run')}/{c.get('code')} by {c.get('owner')} since {c.get('since')}"])
         return 0
     if action == 'release':
         if not agent:

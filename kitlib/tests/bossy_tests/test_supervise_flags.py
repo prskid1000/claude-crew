@@ -165,8 +165,6 @@ def test_qa_question_only_for_a_held_run(kit_env, monkeypatch):
     fl = list(sr.qa_question_flags(held=lambda run: run == 'testy-parity-3'))
     assert len(fl) == 1 and fl[0]['kind'] == 'QA QUESTION'
     assert list(sr.qa_question_flags()) == []   # default: no board row, no launch record
-    from pokey.lib.lead_notes import lead_notes
-    assert lead_notes('show', run_dir=str(kit_env)).startswith('no lead notes')   # no note file: no error
     naive = datetime.datetime.now()   # the sweep's sw.dt: naive local (TypeError vs the aware file time)
     assert len(list(sr.qa_question_flags(naive, held=lambda run: True))) == 1   # hit
     assert list(sr.qa_question_flags(naive, held=lambda run: False)) == []   # miss

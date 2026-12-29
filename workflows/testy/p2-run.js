@@ -175,7 +175,7 @@ const AUDIT_SCHEMA = { type: 'object', properties: {
   own: dsc('with defect: the task\'s own expected behaviour', _B), other: _B,
   part: dsc('with notExercised: that part of Expected'),
   reason: _S }, required: ['id', 'defect', 'reason'] } },
- newDefects: { type: 'array', items: { type: 'object', properties: { own: dsc('on the task\'s own changed screen/endpoint', _B), other: _B, screen: _S, what_was_done: _S, observed: dsc('<= 40 words: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
+ newDefects: { type: 'array', items: { type: 'object', properties: { own: dsc('on the task\'s own changed screen/endpoint', _B), other: _B, screen: _S, what_was_done: dsc('sentences of 25 words at most, facts only'), observed: dsc('<= 40 words, sentences of 25 words at most: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
  required: ['reclassify', 'newDefects'] }
 
 // ---- local: env and web / API blocks

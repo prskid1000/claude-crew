@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-449 call · L452-511 verb"""
+Sections: L16-103 auth · L106-449 call · L452-506 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, params, paths
@@ -489,12 +489,7 @@ def api(path: str = '', path_after_method: str = '', *, method='GET', body='', t
         log.CALL['why'] = lines[0]   # the calls log keeps it: NO-USER goes to stdout
     if rc == 2 and save:   # NO-USER goes to stdout, which a chained read often sends to /dev/null
         print(f'NO-USER{_unsaved(save)}', file=sys.stderr)
-    try:
-        for x in lines:
-            print(x)
-    except OSError as e:   # output piped to head: stop printing, keep rc and the record below
-        if not cli.pipe_closed(e, printing=True):
-            raise
+    cli.put(lines)   # output piped to head: stops printing, keeps rc and the record below
     if not rc and method.upper() not in ('GET', 'HEAD'):   # the practice ledger (plan P1 C2): API writes, path without its query
         from bossy.lib.practice_capture import record_action
         record_action('api', [], m=method.upper(), p=path.split('?')[0][:120], t=target)
