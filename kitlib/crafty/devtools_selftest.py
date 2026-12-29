@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-474 selftest · L477-1135 selftest helpers
+# Sections: L6-493 selftest · L496-1154 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -240,6 +240,11 @@ def selftest():
         g['kit_path'] = lambda n, **k: os.path.join(tempfile.mkdtemp(dir=mt), 'tracking.json')   # a fresh tracking file per call
         g['merge_loop_gap'], g['_host'] = lambda *a: '', fake()
         expect('CI, no head pipeline after 5 min: NOT_MERGED, no merge', merge_word(auto_merge('.', '7', max_wait=0)) == 'NOT_MERGED' and not merged())
+        calls.clear(); g['_host'] = fake(runs=[{'id': 9, 'sha': 'abc', 'status': 'failed'}])
+        expect('no head pipeline yet but a red run of the head: PIPELINE_FAILED, no merge call', merge_word(auto_merge('.', '7', max_wait=0)) == 'PIPELINE_FAILED' and not merged())
+        calls.clear(); g['_host'] = fake(runs=[{'id': 9, 'sha': 'abc', 'status': 'success'}, {'id': 8, 'sha': 'abc', 'status': 'failed'}])
+        auto_merge('.', '7', max_wait=0)
+        expect('one green run of the head never merges at once: auto stays on', [a.get('auto') for a in merged()] == [True])
         calls.clear(); g['_host'] = fake(runs={'raw': 'error: 500'})
         expect('a failed pipeline query is WAIT, no merge call', merge_word(auto_merge('.', '7', max_wait=0)) == 'WAIT' and not merged())
         calls.clear(); g['_host'] = fake(cfg=False, hp={'id': None, 'status': 'unknown', 'why': 'HTTP 502'})
@@ -343,13 +348,27 @@ def selftest():
         expect('merge --head names another head than the MR has: NOT_MERGED, no merge call', hd.startswith('HEAD MOVED') and merge_word(hd) == 'NOT_MERGED' and hdm)
         expect('no CI config: merged at once, not merge-when-green', merge_word(auto_merge('.', '7')) == 'MERGED' and merged() and not merged()[0]['auto'])
         repos0 = CFG.get('repos'); CFG['repos'] = [{'name': 'r', 'ci': {'mrPipelines': False}}]
+        from crafty.lib import pipes as pp
+        pm0, pp.proof_missing = pp.proof_missing, lambda *a: []   # the record itself: test_pipes.py
         try:
             calls.clear(); g['_host'] = fake()
             expect('repos[].ci.mrPipelines false: no pipeline wait, merged at once', merge_word(auto_merge('.', '7', max_wait=0)) == 'MERGED'
                    and merged() and not merged()[0]['auto'] and not [v for v, _ in calls if v.startswith('ci.')])
+            pp.proof_missing = lambda *a: ['targeted tests']; calls.clear(); g['_host'] = fake(hp={'id': 1, 'status': 'success'})
+            r = auto_merge('.', '7', max_wait=0)
+            expect('repos[].ci.mrPipelines false, no local test recorded for the head: NOT_MERGED with the check command, no merge call',
+                   merge_word(r) == 'NOT_MERGED' and '-Step test -Touched' in r and not merged())
+            CFG['repos'][0]['localTest'] = 'none'; calls.clear(); g['_host'] = fake()
+            r = auto_merge('.', '7', max_wait=0); del CFG['repos'][0]['localTest']
+            readme_only = lambda over: (lambda f: lambda v, **a: {'changes': [{'new_path': 'README.md'}], 'overflow': over} if v == 'mr.changes' else f(v, **a))(fake())
+            g['_host'] = readme_only(False); rd = auto_merge('.', '7', max_wait=0)
+            g['_host'] = readme_only(True); rc = auto_merge('.', '7', max_wait=0)
+            expect('no proof asked for localTest none or a docs-only change; a cut change list is asked',
+                   [merge_word(x) for x in (r, rd, rc)] == ['MERGED', 'MERGED', 'NOT_MERGED'])
             CFG['repos'] = [{'name': 'r', 'ci': {'mrPipelines': True}}]; calls.clear(); g['_host'] = fake(cfg=False)
             expect('repos[].ci.mrPipelines true (an external CI): no result yet is never "no CI": no merge call', merge_word(auto_merge('.', '7', max_wait=0)) != 'MERGED' and not merged())
         finally:
+            pp.proof_missing = pm0
             CFG.pop('repos') if repos0 is None else CFG.update(repos=repos0)
         from _kit import jsonio as jio
         from crafty.lib import process_gates as pg   # a merge order only the run's brief states

@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-410 board · L413-524 status · L527-697 tracker ·
-  L700-844 QA · L847-885 decisions · L888-941 retro · L944-985 anomalies · L988-1160 sweep · L1163-1200 server ·
-  L1203-1428 heartbeat
+Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-410 board · L413-524 status · L527-698 tracker ·
+  L701-845 QA · L848-886 decisions · L889-942 retro · L945-986 anomalies · L989-1161 sweep · L1164-1201 server ·
+  L1204-1429 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
@@ -532,6 +532,7 @@ TRACK_RULES = [
     (r'^LAG', 'ACT', None, "Promote it (python -X utf8 {dev} tracker status <id> <status>) or hold it on purpose (bossy.py track add -Task <id> -HoldPromotion '<why>')."),
     (r'^HOLD \S+: .*\(stale: ', 'ACT', None, 'Its run ended with the area never started: relaunch the area, or drop the hold (the command in the line).'),
     (r'^NEEDS REVIEW \S+: ', 'ACT', None, 'It changed after its merge was scheduled: review it as it is now, then devtools.py merge (records the new head).'),
+    (r'^HOLD \S+: no MR CI', 'ACT', None, 'Nothing merges it by itself: run devtools.py merge from its worktree (it reads the local proof of the head).'),
     (r'^HOLD', 'INFO', None, 'Merge/promotion waits for the review or fix round; it resumes by itself.'),
     (r'^ATTENTION \S+: could not set status', 'ACT', None, 'MRs merged, the tracker refused the status (track retries each round): check auth and tracker.statuses (python -X utf8 {dev} tracker view <id>), or set it by hand.'),
     (r'^ATTENTION \S+: MRs merged, task id not readable', 'ACT', None, 'Re-track its MRs under the native id: track add -Task <id> -Mrs <refs>; track remove -Task <key> -Mrs <refs>.'),

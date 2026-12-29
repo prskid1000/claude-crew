@@ -2,8 +2,8 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L22-70 lock · L73-164 repo · L167-224 python env · L227-325 e2e lanes · L328-517 e2e · L520-548 migrations ·
-  L551-838 steps
+Sections: L23-71 lock · L74-165 repo · L168-225 python env · L228-326 e2e lanes · L329-518 e2e · L521-549 migrations ·
+  L552-850 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -14,6 +14,7 @@ from _kit.config import setting, value
 from _kit.jsonio import read_json, read_text, write_atomic
 from _kit.proc import python_exe
 from crafty.lib import check_stamps as cs, container_tests as ct
+from crafty.lib.pipes import record_proof, work_tree
 from _kit import clock
 
 IS_WIN = os.name == 'nt'
@@ -552,6 +553,7 @@ def _migrations(st, since, show):
 TC_RX = r'^\s*(def test_|class \w+\(.*TestCase\)|import (unittest|pytest)|from (unittest|pytest)\b)'
 RECREATE_RX = re.compile(r'Attempt to recreate a file')   # javac Filer error after an incremental compile
 OFFLINE_MISS_RX = re.compile(r'in offline mode and the artifact \S+ has not been downloaded')   # Maven -o: main added a dependency
+PROOF_STEPS = ('compile', 'typecheck', 'build', 'test')   # recorded by tree for devtools.py merge (ci.mrPipelines false)
 FREE_RC = (3, 4, 5, 124, 130, 137, 143)   # gate / unrun / kill: no stamp
 
 
@@ -741,12 +743,15 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             rel = [r if r.startswith('..') else '.' + os.sep + r for r in rel]
             if not rel:
                 print(f'[check] {s}: no changed files')
+                if s in PROOF_STEPS and not show and (tree := work_tree(d)):
+                    record_proof(d, tree, s, True)   # the change has nothing for this step to build
                 continue
             files = ' '.join(f'"{x}"' for x in rel)
         if '{files}' in cmd:
             fill = ('{files}', re.findall(r'"[^"]*"|[^\s,]+', files) if files else ['.'], ' ')
         batches = fill_batches(cmd, *fill) if fill else [cmd]
         unrun = False
+        tree = work_tree(d) if s in PROOF_STEPS and not show else ''
         for bi, cmd in enumerate(batches):
             if len(batches) > 1:
                 print(f'[check] {s} batch {bi + 1}/{len(batches)}')
@@ -830,6 +835,13 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 cs.save_stamp(d, slot, ck=ck)
         if not show:
             print(f"[check] {s} {'UNRUN (not a pass: see above)' if unrun else 'ok'}")
+        if tree and not unrun:
+            if work_tree(d) != tree:
+                print(f'[check] {s}: files changed during the run (git status): no merge proof recorded')
+            else:
+                record_proof(d, tree, s, any((st['commands'] or {}).get(x) for x in PROOF_STEPS[:-1]))
+                if tree != _git(d, 'rev-parse', 'HEAD^{tree}')[1].strip():
+                    print('[check] merge proof is for the working tree, not HEAD: commit, ignore or remove what git status lists')
     if not show and not ran:
         print(f'[check] nothing to run for {step}')
     if any_unrun:

@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-462 merge
+# Sections: L6-501 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -230,6 +230,36 @@ def required_gap(H, m, proj, iid):
     return f'required CI job on !{iid}: {say}: crafty.py pipes -Mrs {proj}!{iid}, then run merge again\nWAIT'
 
 
+def local_gap(H, m, proj, iid, worktree):
+    """Refusal text while repos[].ci.mrPipelines is false and the MR head has no local build + test record ('' otherwise): no pipeline
+    judges such an MR. Not asked: localTest or checks 'none', a docs-only change."""
+    if not mr_pipelines(proj, False):
+        return ''
+    row = next((r for r in CFG.get('repos') or [] if isinstance(r, dict) and any(_same_repo(str(n), proj) for n in [r.get('name') or ''] + list(r.get('aliases') or []) if n)), {})
+    if row.get('localTest') == 'none' or row.get('checks') == 'none':   # checks none: check records nothing
+        return ''
+    from crafty.lib.check_stamps import DOC_RX
+    from crafty.lib.pipes import proof_missing
+    miss, sha = proof_missing(worktree, m.get('sha') or ''), str(m.get('sha') or '')
+    if not miss:
+        return ''
+    ch = H('mr.changes')
+    ch = ch if isinstance(ch, dict) else {}
+    files = [c.get('new_path') or c.get('old_path') or '' for c in ch.get('changes') or []]
+    if files and not ch.get('overflow') and all(re.search(DOC_RX, f) for f in files):
+        return ''
+    mods = []
+    for f in files:   # the nearest dir with a build file
+        d = os.path.dirname(f)
+        while d and not any(os.path.isfile(os.path.join(worktree, d, n)) for n in ('pom.xml', 'package.json', 'build.gradle', 'pyproject.toml', 'requirements.txt')):
+            d = os.path.dirname(d)
+        mods.append(os.path.abspath(os.path.join(worktree, d)).replace('\\', '/'))
+    check = f'python -X utf8 "{KIT_DIR}/kitlib/crafty/crafty.py" check -Dir'.replace('\\', '/')
+    cmds = [f'{check} "{d}" -Step {s}' for d in list(dict.fromkeys(mods or [worktree]))[:3] for s in ('quick', 'test -Touched')]
+    return (f'!{iid}: no local {" or ".join(miss)} recorded for head {sha[:12]} (repos[].ci.mrPipelines false: no pipeline judges it). '
+            f'With that head checked out run, then merge again:\n' + '\n'.join(cmds) + '\nNo test named after a changed file (-Touched exits 1): -Step test -Tests "<the test that covers the change>" instead.\nNOT_MERGED')
+
+
 def held(proj):
     """mr-only, or holdMerge: true, a repo, a list (the one check: process_gates.merge_held over this run's CFG)."""
     from crafty.lib.process_gates import merge_held
@@ -414,6 +444,8 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     st = (m.get('head_pipeline') or {}).get('status')
     if st in ('failed', 'canceled'):
         return _failed(H, m.get('head_pipeline'), iid)
+    if gap := local_gap(H, m, proj, iid, worktree):
+        return gap
     # no CI config: merge now; no pipeline 5 min after an update: NOT_MERGED
     no_ci = False
     if st in (None, 'unknown'):
@@ -429,11 +461,14 @@ def _auto_merge(worktree, iid, max_wait, head=''):
             from datetime import datetime, timezone
             sha = m.get('sha') or ''
 
+            run = []
+
             def _no_ci():   # HEAD pipelines only
                 runs = H('ci.runs', repo=str(m.get('source_project_id') or proj), ref=m.get('source_branch') or '', sha=sha, per_page=5)
                 if not isinstance(runs, list):   # unknown, never 'no CI'
                     return False, False
                 head = [p for p in runs if isinstance(p, dict) and (not sha or p.get('sha') == sha)]
+                run[:] = head
                 return not head, bool(head)
 
             when = m.get('updated_at') or m.get('created_at') or ''
@@ -445,8 +480,12 @@ def _auto_merge(worktree, iid, max_wait, head=''):
                 time.sleep(poll)
                 waited += poll
                 none_yet, has = _no_ci()
-            if has:
-                st = 'running'
+            if has:   # its own word: a red run of the head never reaches the merge call
+                st, m['head_pipeline'] = khost.ci_word(run[0].get('status')) or 'running', run[0]
+                if st in ('failed', 'canceled'):
+                    return _failed(H, run[0], iid)
+                if st == 'success':   # one green run is not the head's whole CI: the host's own green decides
+                    st = 'running'
             if none_yet and age + waited > no_ci_after:   # never merge without CI
                 return (f'no pipeline for the head of !{iid} although the repo has CI (skipped by rules or never started): '
                   f'run it, then merge again (or the coordinator merges by hand)\nNOT_MERGED')

@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-521 helpers · L524-767 verbs · L770-868 refs · L871-1177 repos
+Sections: L32-71 basics · L74-211 kinds · L214-535 helpers · L538-783 verbs · L786-884 refs · L887-1193 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -521,6 +521,20 @@ def _host_state(o):
     return o
 
 
+def _on_head(mr, hp, a, t):
+    """mr.get's head pipeline when it ran on the MR's head, else None (an older commit's green is no result for this head). A merged-result or
+    train pipeline runs a merge commit: it counts when that commit has the head as a parent; a commit that cannot be read: unknown."""
+    head, sha = _s(mr.get('sha')), _s(hp.get('sha')) if isinstance(hp, dict) else ''
+    if not head or not sha or head.startswith(sha) or sha.startswith(head):
+        return hp
+    if not _s(hp.get('ref')).endswith(('/merge', '/train')):
+        return None
+    c = invoke('repo.commit', {'type': t, 'repo': a.get('repo'), 'ref': sha})
+    if not isinstance(c, dict):
+        return {'id': None, 'status': 'unknown', 'why': LAST_ERROR}
+    return hp if head in (c.get('parent_ids') or []) else None
+
+
 # ---- verbs: vendor loading, invoke, CI failure, API shim
 adapters.register('git-host', 'command', {'*': lambda a, v: __import__('_kit.net', fromlist=['run_command']).run_command('git-host', host_set('commands', None), v, a)})
 adapters.register('ci', 'command', {'*': lambda a, v: __import__('_kit.net', fromlist=['run_command']).run_command('ci', setting('ci.commands', None), v, a)})
@@ -639,6 +653,8 @@ def invoke(verb, a=None, no_memo=False):
         v['head_pipeline'] = invoke('ci.status', {'type': t, 'repo': a.get('repo'), 'sha': v.get('sha'), 'ref': v.get('source_branch'), 'n': a.get('n')}, no_memo)
         if not v['head_pipeline'] and fails() != k:   # not read is not none: no merge on it, no "no CI"
             v['head_pipeline'] = {'id': None, 'status': 'unknown', 'why': LAST_ERROR}
+    if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'opened' and v.get('head_pipeline'):
+        v['head_pipeline'] = _on_head(v, v['head_pipeline'], a, t)
     if verb in ('ci.runs', 'ci.jobs', 'ci.status'):
         _host_state(v)
     elif verb in ('mr.get', 'mr.list'):

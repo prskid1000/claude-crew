@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1147 track · L1150-1194 rebuild · L1197-1211 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1150 track · L1153-1197 rebuild · L1200-1214 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -738,7 +738,7 @@ class _Track:
             return
         keep = {}
         from crafty.lib import process_gates
-        from crafty.lib.pipes import required_open
+        from crafty.lib.pipes import mr_ci_off, required_open
         for ref in list(am):
             m = re.fullmatch(r'(?P<proj>.+)!(?P<iid>\d+)', ref)
             if not m:
@@ -775,6 +775,9 @@ class _Track:
                 continue
             if not same:
                 self.say(f'NEEDS REVIEW {ref}: head {sha[:8] or "?"} is not the one set to merge ({str(was.get("sha") or "not recorded")[:8]}): no re-arm; review it, then devtools.py merge')
+                continue
+            if mr_ci_off(m['proj']):   # no pipeline judges it: only devtools.py merge reads the head's local proof
+                self.say(f"HOLD {ref}: no MR CI in this repo (ci.mrPipelines false): run devtools.py merge for head {sha[:8]}")
                 continue
             if gaps := required_open(m['proj'], {**h, 'iid': m['iid']}):
                 self.say(f"HOLD {ref}: required CI job {', '.join(g['job'] + ' ' + g['status'] for g in gaps)}: no re-arm until it is green")

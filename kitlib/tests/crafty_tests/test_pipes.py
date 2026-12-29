@@ -115,3 +115,35 @@ def test_a_required_job_nobody_started_is_no_green(kit_env, monkeypatch, capsys)
     for k in ({'files': ['web/a.ts']}, {'target': 'staging'}, {'pipe': 'failed'}):
         assert 'required' not in state(**k) and not played, k
     assert state(files=['web/a.ts'], more={'overflow': True})['required'] == ['unit-test-api pending']   # a cut diff proves nothing
+
+
+# ---- local proof: a passed build + test of the head's tree stands in for the MR pipeline
+@pytest.mark.real
+def test_local_proof_is_by_tree(kit_env, tmp_path):
+    """A record made on the working tree counts for the commit of the same content, and for no other commit."""
+    import subprocess
+    tmp_path = tmp_path / 'repo'   # kit_env keeps its state under tmp_path
+    tmp_path.mkdir()
+    from crafty.lib.pipes import proof_missing, record_proof, work_tree
+    git = lambda *a: subprocess.run(['git', '-C', str(tmp_path), '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True, text=True).stdout.strip()
+    git('init', '-q')
+    (tmp_path / 'a.py').write_text('1')
+    git('add', '-A'), git('commit', '-qm', 'one')
+    (tmp_path / 'a.py').write_text('2')
+    (tmp_path / 'new.py').write_text('n')
+    tree = work_tree(str(tmp_path))
+    record_proof(str(tmp_path), tree, 'test', True)
+    assert git('status', '--porcelain').split() == ['M', 'a.py', '??', 'new.py']   # the checkout's index is untouched
+    git('add', '-A'), git('commit', '-qm', 'two')
+    head = git('rev-parse', 'HEAD')
+    assert proof_missing(str(tmp_path), head) == ['build']
+    record_proof(str(tmp_path), tree, 'compile', True)
+    assert proof_missing(str(tmp_path), head) == []
+    assert proof_missing(str(tmp_path), git('rev-parse', 'HEAD~1')) == ['build', 'targeted tests']
+
+
+def test_mr_ci_off(monkeypatch):
+    from crafty.lib import pipes
+    rows = [{'name': 'shop-web', 'aliases': ['web'], 'ci': {'mrPipelines': False}}, {'name': 'x', 'ci': {'mrPipelines': True}}, {'name': 'y'}]
+    monkeypatch.setattr(pipes.config, 'value', lambda k, d=None: rows if k == 'repos' else d)
+    assert [pipes.mr_ci_off(r) for r in ('g/shop-web', 'Web', 'g/x', 'y', 'z')] == [True, True, False, False, False]

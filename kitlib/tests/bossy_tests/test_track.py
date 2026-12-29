@@ -227,6 +227,8 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
     was = {'at': 't', 'sha': 'old', 'diff': host.diff_key(ch('old', 'y'), 'old'), 'target': 'main'}
     assert was['diff'] and not host.diff_key(cut, 'new') and not host.diff_key(ch('old', 'y'), 'new') and not host.diff_key({'raw': 'error'}, 'new')
     monkeypatch.setattr(process_gates, 'merge_held', lambda p: False)
+    from crafty.lib import pipes
+    monkeypatch.setattr(pipes, 'mr_ci_off', lambda repo: False)   # hermetic: the org's repos[] 'web' has no MR CI
     no_target = {k: v for k, v in was.items() if k != 'target'}
     for entry, head, now, armed in ((no_target, 'old', None, False), (was, 'old', None, True), (was, 'new', ch('new', 'y', '@@ -9 +9 @@ f()'), True), (was, 'new', ch('new', 'z'), False), (was, 'new', ch('new', 'y', '@@ -1 +1 @@ g()'), False), ({**was, 'target': 'dev'}, 'old', None, False),
                                     (was, 'new', cut, False), ({'at': 't', 'sha': 'old', 'diff': ''}, 'new', ch('new', 'y'), False), ('2026-12-01 10:00', 'old', None, False)):
@@ -244,7 +246,19 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         flags = []
         supervise.track_flag(types.SimpleNamespace(flag=lambda *a: flags.append(a[0])), said[-1])
         assert armed or flags == ['ACT']
-    from crafty.lib import pipes   # a required manual job is not green yet: the pipeline's own green arms nothing
+    from crafty.lib import pipes   # no MR CI: nothing is armed again, devtools.py merge reads the local proof
+    with monkeypatch.context() as mp:
+        mp.setattr(pipes, 'mr_ci_off', lambda repo: True)
+        merges, said, t = [], [], object.__new__(track._Track)
+        t.out, t.o = [], {}
+        mp.setattr(track.jsonio, 'read_tracking', lambda: {'automerge': {'g/web!7': was}})
+        mp.setattr(track.host, 'invoke', lambda v, a, no_memo=False: {'state': 'opened', 'sha': 'old', 'target_branch': 'main', 'head_pipeline': {'status': 'success'}} if v == 'mr.get' else merges.append(v))
+        for n in ('producer_open', 'in_flight', 'pending_ask'):
+            mp.setattr(t, n, lambda *a: '', raising=False)
+        mp.setattr(t, 'say', said.append, raising=False)
+        t.rearm()
+        assert not merges and 'no MR CI' in said[-1], said
+    # a required manual job is not green yet: the pipeline's own green arms nothing
     merges, said, t = [], [], object.__new__(track._Track)
     t.out, t.o = [], {}
     monkeypatch.setattr(track.jsonio, 'read_tracking', lambda: {'automerge': {'g/web!7': was}})

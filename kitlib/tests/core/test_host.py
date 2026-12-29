@@ -162,6 +162,17 @@ def test_invoke_memo_writes_and_unknown_host(hst, monkeypatch):
         hst.MEMO.clear()
     monkeypatch.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: None})
     assert hst.invoke('mr.get', {'repo': 'r', 'n': 5})['head_pipeline'] is None and len(hst.MEMO) == 1   # none there: an answer
+    head = {'iid': 1, 'state': 'opened', 'sha': 'headsha', 'source_branch': 'b'}
+    monkeypatch.setitem(adapters.ADAPTERS['git-host']['fake'], 'mr.get', lambda a, v: dict(head))
+    monkeypatch.setitem(adapters.ADAPTERS['git-host']['fake'], 'repo.commit', lambda a, v: {'id': a['ref'], 'parent_ids': ['base', 'headsha']})
+    for n, hp, counts in ((11, {'sha': 'oldsha'}, False), (12, {'sha': 'headsha'}, True), (14, {'sha': 'oldsha', 'status': 'failed'}, False), (13, {'sha': 'mergesha', 'ref': 'refs/merge-requests/1/merge'}, True)):
+        hst.MEMO.clear()   # a green or red of an older commit is no result for this head; a merged-result run of it is one
+        monkeypatch.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v, hp=hp: {'id': 9, 'status': 'success', **hp}})
+        assert bool(hst.invoke('mr.get', {'repo': 'r', 'n': n})['head_pipeline']) is counts, hp
+    monkeypatch.setitem(adapters.ADAPTERS['git-host']['fake'], 'repo.commit', lambda a, v: None)
+    hst.MEMO.clear()   # a merged-result run whose commit cannot be read: unknown, neither green nor none
+    monkeypatch.setitem(adapters.ADAPTERS['ci'], 'fake', {'status': lambda a, v: {'id': 9, 'status': 'success', 'sha': 'othersha', 'ref': 'refs/merge-requests/1/merge'}})
+    assert hst.invoke('mr.get', {'repo': 'r', 'n': 15})['head_pipeline']['status'] == 'unknown'
     assert hst.invoke('mr.parseRef', {'ref': 'https://github.com/a/b/pull/7'}) == {'repo': 'a/b', 'n': '7', 'type': 'github'}
 
 

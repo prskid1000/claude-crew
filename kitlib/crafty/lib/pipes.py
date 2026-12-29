@@ -4,15 +4,62 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-124 state · L127-209 pipes
+Sections: L18-62 local proof · L65-171 state · L174-256 pipes
 """
-import json, os, os.path as osp, re, sys, time
+import contextlib, json, os, os.path as osp, re, shutil, sys, time
 
-from _kit import cli, config, host, jsonio, proc, stops
+from _kit import cli, config, host, jsonio, paths, proc, stops
 from _kit import params
 from crafty.lib.process_gates import wait_backoff
 
 BUSY = ('created', 'pending', 'running', 'waiting_for_resource', 'preparing', 'scheduled', 'no-pipeline', 'unknown')
+
+
+# ---- local proof: the check results that stand in for the MR pipeline (repos[].ci.mrPipelines false), by tree
+def work_tree(d):
+    """The tree `git add -A` would commit now (on a scratch index: the checkout's own stays); '' when git cannot say."""
+    top = proc.git_out(d, 'rev-parse', '--show-toplevel')
+    if not top:
+        return ''
+    index = osp.join(top, proc.git_out(top, 'rev-parse', '--git-path', 'index'))
+    scratch = osp.join(paths.kit_path('tmp', create=True), f'proof-index-{os.getpid()}')
+    env = {**os.environ, 'GIT_INDEX_FILE': scratch}
+    try:
+        if osp.isfile(index):
+            shutil.copy2(index, scratch)   # its mtime too: a newer one hides a same-second edit
+        skip = [f':(exclude,glob){g}' for g in [*(config.setting('commit.ignore', None) or []), '**/.localenv-reactor-*.xml']]   # never committed
+        if proc.run_exe('git', ['-C', top, 'add', '-A', '--', '.', *skip], env=env, timeout=120).code:   # param-ok: hang bound
+            return ''
+        r = proc.run_exe('git', ['-C', top, 'write-tree'], env=env, timeout=60)   # param-ok: hang bound
+    finally:
+        with contextlib.suppress(OSError):
+            os.remove(scratch)
+    return r.out.strip() if r.code == 0 else ''
+
+
+def _proof_file(tree):
+    return osp.join(paths.kit_path('check-stamps', create=True), f'tree-{tree}.json')
+
+
+def record_proof(d, tree, step, needs_build):
+    """A passed check step (compile / typecheck / build, or test) of module dir d on this tree."""
+    h = jsonio.read_json(_proof_file(tree), None) or {}
+    h.update({'test' if step == 'test' else 'build': {'dir': d, 'step': step, 'at': paths.kit_stamp()}, 'needs_build': needs_build or bool(h.get('needs_build'))})
+    jsonio.write_atomic(_proof_file(tree), json.dumps(h, indent=2))
+
+
+def proof_missing(worktree, sha):
+    """What the commit sha still lacks: [] = a passed test and, where the stack has one, a passed build recorded for its tree."""
+    tree = proc.git_out(worktree, 'rev-parse', f'{sha}^{{tree}}') if sha else ''
+    h = (jsonio.read_json(_proof_file(tree), None) or {}) if tree else {}
+    return [w for w, ok in (('build', h.get('build') or h.get('needs_build') is False), ('targeted tests', h.get('test'))) if not ok]
+
+
+def mr_ci_off(repo):
+    """repos[].ci.mrPipelines false for this repo (its name or an alias)."""
+    n = str(repo).split('/')[-1].lower()
+    return any(isinstance(r, dict) and (r.get('ci') or {}).get('mrPipelines') is False and n in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]
+               for r in config.value('repos', []) or [])
 
 
 # ---- state: one MR (or branch:<repo>@<branch>) -> {mr, status[, job, reason, infra, error]}
