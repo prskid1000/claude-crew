@@ -2,7 +2,7 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-739 page · L742-942 delivery · L945-1300 page assets
+Sections: L17-49 rows · L52-739 page · L742-942 delivery · L945-1303 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
@@ -517,7 +517,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         secs['settings'] = section('settings', 'Settings', n_keys, ps(set_body), open=True, extra=set_copy + as_of)
     secs = {k: ss.label_case(v) for k, v in secs.items()}
     drawn = {'screens': section('screens', 'Test screens', {'h': '…'}, '<p class="tvn empty">Looking for test browsers and phones</p><div class=tvg></div>', open=True),
-             'now': section('now', 'Running now', {'h': '…'}, '<p class="thn empty">Looking for agents</p><div class=thl></div><div class=thd></div>', open=True)}
+             'now': section('now', 'Running now', {'h': '…'}, '<p class="thn empty">Looking for agents</p><div class="thl rtl"></div><div class=thd></div>', open=True)}
     lay = ss.label_case(f"{brand}{tbar}<main class=wrap>{folds}{tabs.panels(lambda n: drawn.get(n) or f'<!--kc:{n}-->')}<p id=nm class=empty hidden>No match.</p></main>")
     top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}{SCREENS_CSS}{THOUGHTS_CSS}{tabs.TABS_CSS}</style>"
            "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}" + tabs.pick_js() + "</script></head><body>")
@@ -1161,7 +1161,10 @@ SCREENS_CSS = (
 # "Running now" (thoughts.js): a row per agent, its panel (the frame and the lists of the player above), the finished ones
 THOUGHTS_CSS = (
     '.thr{display:grid;grid-template-columns:minmax(200px,300px) minmax(0,1fr) 128px;gap:4px 20px;width:100%;padding:12px 8px;margin:0 -8px;box-sizing:content-box;border-top:1px solid var(--ln);border-radius:8px;cursor:pointer}'
-    '.thl>.thr:first-child{border-top-color:transparent}.thr:hover{background:color-mix(in srgb,var(--sf2) 45%,transparent)}:is(.thr,.thf):focus-visible{outline:2px solid var(--sage);outline-offset:-2px}'
+    '.thl .rgh{display:flex;flex-wrap:wrap;align-items:baseline;gap:2px 12px;margin-top:8px;padding:8px 0;border-top:1px solid var(--ln)}.thl .rgh>*{border-top:0;padding-top:0}.thl>.rgg:first-child>.rgh{margin-top:0;border-top-color:transparent}.thl .rgh+.thr{border-top-color:transparent;padding-top:4px}'
+    '.thl .rr>.gn{flex:1;max-width:none;font-size:14px;gap:2px 10px}.thl .rr>.gn>small{flex:0 1 auto;color:var(--mt);font-size:12px;font-weight:400;font-variant-numeric:tabular-nums}.thl .rgg .rgg>.thr{width:auto;margin-left:16px}'
+    '.thx{flex:1 0 100%;min-width:0;margin:0;padding-left:calc(var(--lv)*12px + 14px)!important;color:var(--mt);font-size:13px;line-height:1.5;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.thl .rgg:not(.cl)>.rgh>.thx{display:none}'
+    'html:not(.flq) .thl .rgg.cl>.thr{display:none}.flq .thl .rgg.cl>.rgg{display:contents}.thr:hover{background:color-mix(in srgb,var(--sf2) 45%,transparent)}:is(.thr,.thf):focus-visible{outline:2px solid var(--sage);outline-offset:-2px}'
     '.tha{min-width:0}.tha b{display:block;font-weight:620;font-size:14px;line-height:1.35;overflow-wrap:anywhere}.tha small{display:block;margin:2px 0 0;color:var(--mt);font-size:12px;overflow-wrap:anywhere}.tha .chip{margin-top:6px}'
     '.thw{min-width:0;max-width:130ch}.thm{margin:0;font-size:15px;line-height:1.5;color:var(--fg);overflow-wrap:anywhere}'
     '.thm.no{color:var(--mt);font-size:13px}.tho{margin:6px 0 0;padding:0;list-style:none}.tho li{font-size:12.5px;line-height:1.55;color:var(--mt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tho li+li{opacity:.92}'
@@ -1203,7 +1206,7 @@ PAGE_JS = (
     "return(h?h.textContent:'')+':'+(r?r.textContent:'')}function sa0(){d.querySelectorAll('.tw').forEach(function(t){var b=t.querySelector(':scope>.sa');if(!b)return;"
     "var on=!!q.value||AL.indexOf(tk(t))>=0;t.classList.toggle('all',on);b.textContent=on?'Show fewer':'Show all ('+b.dataset.n+')'})}d.addEventListener('click',function(x){var b=x.target.closest('.sa');"
     "if(!b)return;var k=tk(b.parentNode),i=AL.indexOf(k);if(i>=0)AL.splice(i,1);else AL.push(k);L.setItem('kc-all',JSON.stringify(AL));sa0();ca()});"
-    "function tx(x){var s=x.textContent;x.querySelectorAll('svg title').forEach(function(t){s=s.replace(t.textContent,'')});"
+    "function tx(x){var s=x.textContent+' '+(x.dataset.q||'');x.querySelectorAll('svg title').forEach(function(t){s=s.replace(t.textContent,'')});"
     "return s.toLowerCase()}function fl(){var v=q.value.toLowerCase();S.setItem('kc-q',q.value);d.documentElement.classList.toggle('flq',!!v);"
     "d.querySelectorAll('.f').forEach(function(x){x.hidden=!!v&&tx(x).indexOf(v)<0});d.querySelectorAll('tbody.grp').forEach(function(g){g.hidden=!g.querySelector('tr.f:not([hidden])')});"
     "d.querySelectorAll('details.lx').forEach(function(x){if(v&&tx(x).indexOf(v)>=0){if(!x.open){x.open=true;x.dataset.fo=1}}else if(!v&&x.dataset.fo){x.open=false;delete x.dataset.fo}});"
