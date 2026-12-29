@@ -282,8 +282,8 @@ def _ask(d, a):
 def _yes_gap(q, gate, item):
     """A merge / deploy question whose bare yes will not be a go, said at ask time with the wording that counts; '' for any other."""
     from bossy.lib.deploy_supervise import asks_now, option_item
-    g = gate or ('' if re.match(r'(?i)\W*(which|how|what|why|where|when)\b', q) else 'rollback' if re.search(r'(?i)\broll(?:ing)?\b.{0,60}?\bback\b|\brollback\b', q)
-                 else 'deploy' if re.search(r'(?i)\bdeploy\b', q) else 'merge' if re.search(r'(?i)\bmerge\b', q) else '')
+    m = re.search(r'(?i)\b(?:(deploy|merge)\b|roll(?:ing)?\b(?! out).{0,60}?\bback\b|rollback\b)', q)   # the first action named
+    g = gate or ('' if re.match(r'(?i)\W*(which|how|what|why|where|when)\b', q) or not m else (m[1] or 'rollback').lower())
     if g not in WORD_GATES or not item or asks_now(q, g, item):
         return ''
     return f'NOTE a bare yes to this wording is no {g} go. If one is meant, ask instead: "{_ask_form(g, item, option_item)[1]}"'
