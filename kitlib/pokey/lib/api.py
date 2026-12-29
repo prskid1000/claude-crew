@@ -493,7 +493,7 @@ def api(path: str = '', path_after_method: str = '', *, method='GET', body='', t
         for x in lines:
             print(x)
     except OSError as e:   # output piped to head: stop printing, keep rc and the record below
-        if not cli.pipe_closed(e):
+        if not cli.pipe_closed(e, printing=True):
             raise
     if not rc and method.upper() not in ('GET', 'HEAD'):   # the practice ledger (plan P1 C2): API writes, path without its query
         from bossy.lib.practice_capture import record_action

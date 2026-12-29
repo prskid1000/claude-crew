@@ -1,6 +1,6 @@
 """pokey lead-notes: tester Q&A log stored in lead-notes.md. Usage: verb `lead-notes add|show` (pokey.py VERBS).
 Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L11-51 lead-notes"""
+Sections: L11-53 lead-notes"""
 import datetime as dt, os.path as osp, re
 from typing import Literal
 
@@ -14,6 +14,8 @@ def lead_notes(action: Literal['add', 'show'] = '', *, run_dir, code='', text=''
     """Add a '- HH:mm <code>: <text>' note or print existing prerequisite notes and latest answers for code."""
     nf = osp.join(run_dir, 'lead-notes.md')
     if not osp.exists(nf):
+        if action == 'show' and osp.isdir(run_dir):   # a run with no notes is no error; a wrong -RunDir still is
+            return f'no lead notes in {run_dir}'
         raise RuntimeError(f'no lead-notes.md in {run_dir} (pokey.py prepare writes it)')
     if action == 'show':
         with open(nf, encoding='utf-8-sig') as h:

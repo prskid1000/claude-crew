@@ -120,7 +120,7 @@ def test_api_keeps_rc_when_the_output_pipe_closes(monkeypatch, err):
     from pokey.lib import api
     monkeypatch.setattr(api, 'call', lambda *a, **k: (['HTTP 200', 'x'], 0))
     seen = []
-    monkeypatch.setattr(cli, 'pipe_closed', lambda e: seen.append(e) or True)
+    monkeypatch.setattr(cli, 'pipe_closed', lambda e, printing=False: printing and not seen.append(e))
     def broken(*a, **k):
         raise err
     monkeypatch.setattr('builtins.print', broken)
