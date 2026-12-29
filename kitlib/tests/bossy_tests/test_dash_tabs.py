@@ -245,21 +245,32 @@ def test_the_cells_of_a_run(crew):
     f = crew('a', use('1', 'Run | the tests'), ago=5000)
     crew('a', back('1', is_error=True), role='user', ago=2000)
     crew('a', use('2', 'The password is hunter2'), ago=1)
-    for x, n in ((f, 'devy-a'), (ended, 'devy-b')):
+    dead = crew('c', use('c1', 'Wait for it'), ago=6000)
+    crew('c', {'type': 'text', 'text': '{"role": "devy"}'}, ago=5900)
+    for x, n in ((f, 'devy-a'), (ended, 'devy-b'), (dead, 'devy-reset-password-hunter2')):
         _boarded(x, crew.now, 'pair-run', n, 5100)
     r = th.running(crew.now)
     g, at = r['tree'][0]['groups'][0], lambda ago: str(int((crew.now - ago) // th.SLOT))
-    assert g['agents'] == ['agent-a'] and g['blind'] == 0 and sum(c['n'] for c in g['heat'].values()) == 3
+    assert g['agents'] == ['agent-a'] and g['blind'] == 0 and sum(c['n'] for c in g['heat'].values()) == 4
     assert {at(5000), at(4000), at(3000), at(2000), at(0)} <= set(g['heat'])   # between its start and its end no record was written
+    by = [b for c in g['heat'].values() for b in c['by']]
+    first = min((b for b in by if 'devy-a' in b['name']), key=lambda b: b['at'])
+    assert first['end'] > first['at'] and not any(b['end'] > (crew.now - 5000) * 1000 for b in by if 'devy-' not in b['name'])   # c died in its step: no work after it
+    assert not any('role' in b['step'] for b in by)
     assert next(b['step'] for b in g['heat'][at(3000)]['by']) == 'Run, the tests' and sum(b['bad'] for c in g['heat'].values() for b in c['by']) == 1
     assert any('devy-b' in b['name'] for c in g['heat'].values() for b in c['by'])
-    assert 'hunter2' not in json.dumps(r) and 'secret.txt' not in json.dumps(r)
-    assert r['ended'] == {'failed': 1} and r['done'][0]['out'] == 'failed'
+    assert 'hunter2' not in json.dumps([r['tree'], [[d['who'], d['result']] for d in r['done']]]) and 'secret.txt' not in json.dumps(r)
+    assert r['ended'] == {'failed': 1, 'stopped': 1} and r['done'][0]['out'] == 'failed'
+    x = {'id': 'x', 'name': 'reset-password-hunter2'}
+    th.heat([x], crew.now)
+    assert x['tip'] == 'Run'   # a run's name is masked in the popover too
 
 
 def test_how_an_agent_ended():
     for text, want in (('{"verdict": "fail"}', 'failed'), ('{"status": "blocked"}', 'blocked'), ('{"verdict": "pass", "failed": 0}', 'done'), ('BLOCKED, not merged.', 'blocked'), ('**Failed**: two checks', 'failed'),
-                       ('Failed tests are fixed now.', 'done'), ('BLOCKING findings: none', 'done'), ('', 'done')):
+                       ('Failed tests are fixed now.', 'done'), ('BLOCKING findings: none', 'done'), ('{"result": "Failed tests are fixed"}', 'done'), ('{"result": "fail"}', 'failed'), ('{"status": "error"}', 'failed'), ('', 'done'),
+                       ('**Verdict: FAIL** at 2cd44, with 3 findings', 'failed'), ('Verdict: blocking findings none', 'done'), ('Result: failed', 'failed'), ('Result: FAILED 3 of 9', 'failed'),
+                       ('Result: failed tests are fixed', 'done'), ('Status: Blocked - no login', 'blocked'), ('{"result": "Failed - two checks"}', 'failed')):
         assert th.outcome('done', text) == want, text
     assert th.outcome('stopped', '{"verdict": "pass"}') == 'stopped'
 
@@ -363,7 +374,7 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
     end = lambda i, out, res: {'id': i, 'name': f'Job {i}', 'kind': 'Build', 'agent': f'devy-{i}', 'run': 'r1', 'since': now - 120000, 'at': now, 'state': 'done', 'out': out, 'result': res}
     cell = {str(now // 900000): {'n': 4, 'more': 0, 'by': [{'name': 'Job a (devy-a)', 'n': 4, 'bad': 1, 'at': now - 60000, 'end': now, 'step': 'Run the <b>tests</b>'}]}}
     j = {'now': now, 'on': True, 'last': now, 'slot': 900000, 'slots': 12, 'ended': {'done': 1, 'failed': 1}, 'done': [end('y', 'failed', 'Failed · 2 findings'), end('z', 'done', '')], 'agents': [ag('a', 'Build', 9), ag('b', 'Review', 5), ag('c', 'Kit', 7)],
-         'tree': [{'id': 'nw-s', 'name': 'codebase-ed', 'groups': [{'id': 'nw-s-r-r1', 'name': 'Driver rules ' + 'and a long name ' * 14, 'run': 'r1', 'since': now - 60000, 'agents': ['a', 'b'], 'heat': cell, 'blind': now - 7200000}, {'id': 'nw-s-k-Kit', 'name': 'Kit', 'run': '', 'since': None, 'agents': ['c']}]}]}
+         'tree': [{'id': 'nw-s', 'name': 'codebase-ed', 'groups': [{'id': 'nw-s-r-r1', 'name': 'Driver rules ' + 'and a long name ' * 14, 'run': 'r1', 'since': now - 60000, 'agents': ['a', 'b'], 'heat': cell, 'blind': now - 7200000, 'tip': 'Driver rules'}, {'id': 'nw-s-k-Kit', 'name': 'Kit', 'run': '', 'since': None, 'agents': ['c']}]}]}
     page = (f"<!doctype html><meta charset=utf-8><meta name=viewport content='width=device-width'><style>{dp.PAGE_CSS}{ss.STATS_CSS}{dp.THOUGHTS_CSS}</style><main class=wrap><input id=q><details class=sec id=sec-now open><summary>x<span class=cnt></span></summary>"
             f"<div class=bd><p class=thn></p><div class='thl rtl'></div></div></details><details class=sec id=sec-ended open hidden><summary>y<span class=cnt></span></summary><div class=bd><div class=thd></div></div></details></main><script>{ss.STATS_JS}</script><script>{ss.popover_js()}</script><script>{dl.LZ_JS}</script><script>{dp.client_js('thoughts')}</script>")
     br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)

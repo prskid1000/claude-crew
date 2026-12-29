@@ -127,8 +127,8 @@ def _slot(st, t, n=0, bad=0):
 
 def _through(st, since, t, step):
     """A call that ran from since to t was work in each slot it touched, with the step's words where the slot has none."""
-    for k in range(max(int(since // st['slot']), int(t // st['slot']) - FEED_SLOTS) + 1, int(t // st['slot']) + 1):
-        x = _slot(st, k * st['slot'])
+    for k in range(max(int(since // st['slot']), int(t // st['slot']) - FEED_SLOTS + 1), int(t // st['slot']) + 1):
+        x = _slot(st, max(since, k * st['slot']))
         x['end'] = max(x['end'], min(t, (k + 1) * st['slot'] - 1))
         x['step'] = x['step'] or step
 

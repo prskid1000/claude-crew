@@ -1,7 +1,7 @@
 // thoughts.js: the dashboard's "Running now": the Runs tab's tree (session, run) with a strip of time cells per run, a row per agent and its latest thought, a panel per agent; "Finished in the last hours": a cell per ended agent, the newest as rows.
 // Usage: inlined into the page by dash_page.py; it asks /api/running (kitbag_serve.py -> thoughts.py) every POLL ms while the page is
 // seen and the Now tab is open. The answers live in this page's memory only.
-// Sections: L6-198 page
+// Sections: L6-200 page
 
 // ---- page: the rows, the poll, the panel
 ;(function () {
@@ -57,11 +57,11 @@
       var k = last - n + 1 + i, at = k * j.slot, w = x.heat[k], dark = at < x.blind, a = w ? Math.round(25 + 75 * Math.sqrt(w.n / top)) : 0
       all += w ? w.n : 0
       c.className = (i === n - 1 ? 'nw' : '') + (!w && dark ? ' na' : ''); c.style.setProperty('--a', a + '%')
-      tip(c, [hm(at) + ' to ' + (i === n - 1 ? 'now' : hm(at + j.slot)) + ' · ' + x.name].concat(w ? w.by.map(function (b, i) {
+      tip(c, [hm(at) + ' to ' + (i === n - 1 ? 'now' : hm(at + j.slot)) + ' · ' + x.tip].concat(w ? w.by.map(function (b, i) {
         return (i ? 'and\n' : '') + facts(b.name, b.step, (b.n || 'no new') + (b.n < 2 ? ' step' : ' steps') + (b.bad ? ', ' + b.bad + ' failed' : ''), b.at, b.end - b.at)
       }) : dark ? [] : 'No work in this time', w && w.more ? 'and ' + w.more + ' more' : [], dark ? 'Note: older work was not read' : []).join('\n'))
     })
-    s.setAttribute('aria-label', 'Work of ' + x.name + ' in the last ' + Math.round(n * j.slot / 36e5) + ' hours: ' + all + ' steps')
+    s.setAttribute('aria-label', 'Work of ' + x.tip + ' in the last ' + Math.round(n * j.slot / 36e5) + ' hours: ' + all + ' steps')
   }
   function ends(j) {
     if (!j.ended) return   // an answer of the server before this page
@@ -75,13 +75,15 @@
     shut(cells); cells.setAttribute('aria-label', 'Finished agents, oldest first: ' + [n].concat(xs).join(', '))
     cells.replaceChildren.apply(cells, j.done.slice().reverse().map(function (a) {
       var l = LOOK[a.out], c = el('i', a.out, l[2])
-      tip(c, l[1] + ' · ' + hm(a.at) + '\n' + facts(a.name + ' (' + who(a).replace(' · ', ', ') + ')', '', rest(a).replace(/\s*[|·]\s*/g, ', ') || l[1], a.since, a.at - a.since)); return c
+      tip(c, l[1] + ' · ' + hm(a.at) + '\n' + facts(a.name + (a.who ? ' (' + a.who + ')' : ''), '', rest(a).replace(/\s*[|·]\s*/g, ', ') || l[1], a.since, a.at - a.since)); return c
     }))
-    fin.replaceChildren.apply(fin, [cells].concat(j.done.slice(0, ROWS).map(function (a) {
+    if (cells.parentNode !== fin) fin.prepend(cells)   // it stays in place: its focus too
+    ;[].slice.call(fin.children, 1).forEach(function (e) { e.remove() })
+    fin.append.apply(fin, j.done.slice(0, ROWS).map(function (a) {
       var e = el('div', 'thf f'), m = el('span'), l = LOOK[a.out]; m.append(el('b', '', a.name)); m.title = a.name + ' · ' + who(a)
       var t = el('span', '', rest(a)); t.title = t.textContent
       e.append(el('span', 'chip ' + l[0], l[1]), m, t, el('span', '', hm(a.at) + ' · ' + span(a.at - a.since))); press(e, a.id); return e
-    }), n > ROWS ? el('p', 'm', 'The newest ' + ROWS + ' of ' + n + '. The cells above: ' + (n > j.done.length ? 'the ones that failed, stopped or were blocked, then the newest others, ' + j.done.length + ' in all.' : 'all of them.')) : []))
+    }), n > ROWS ? el('p', 'm', 'The newest ' + ROWS + ' of ' + n + '. The cells above: ' + (n > j.done.length ? 'the ones that failed, stopped or were blocked, then the newest others, ' + j.done.length + ' in all.' : 'all of them.')) : [])
   }
   function rest(a) { return (a.result || '').replace(new RegExp('^' + LOOK[a.out][1] + '(?: · |[.]?$)', 'i'), '') }   // the chip says the word already
   function fill(box, kids, first) {   // in this order; what stands right is not touched

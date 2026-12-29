@@ -11,7 +11,7 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
 - Cells (heat): the feed counts each agent's steps per SLOT as it reads, no extra read; what it did not read is marked, not shown as idle. An ended agent is a
   cell by its outcome.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L32-95 words · L98-169 agents · L172-265 groups · L268-312 cells · L315-437 answers
+Sections: L32-95 words · L98-169 agents · L172-265 groups · L268-316 cells · L319-442 answers
 """
 import datetime, functools, os, re, threading, time
 import os.path as osp
@@ -252,7 +252,7 @@ RANK = {'run': 0, 'quiet': 1, 'wait': 2}
 
 
 def tree(live):
-    """[(path, agent, its list row)] as the page's tree, in an order only a change of state moves: [{id, name, groups: [{id, name, run, since, agents: [id], heat, blind}]}]."""
+    """[(path, agent, its list row)] as the page's tree, in an order only a change of state moves: [{id, name, groups: [{id, name, run, since, agents: [id], heat, blind, tip}]}]."""
     from bossy.lib.screens import cached
     ses = {}
     for f, a, d in sorted(live, key=lambda x: (RANK[x[2]['state']], x[1]['born'], x[2]['id'])):
@@ -271,7 +271,7 @@ def heat(groups, now):
     blind (ms; before it an agent's work was not read: the feed starts at a long transcript's end)."""
     by = {g['id']: g for g in groups}
     for g in groups:
-        g.update(heat={}, blind=0)
+        g.update(heat={}, blind=0, tip=_short(g['name']) or 'Run')
     k0 = int(now // SLOT) - HOURS * 3600 // SLOT + 1
     for f, a in _A.items():
         g = by.get(_place(f, a)[2]['id'])
@@ -282,7 +282,7 @@ def heat(groups, now):
             g['blind'] = max(g['blind'], int((st['from'] or now) * 1000))
         name = f"{_name(a)} ({clean(a['row'].get('agent') or a['meta']['agentType']) or 'agent'})"
         acts = {k: x for k, x in (st.get('acts') or {}).items() if k >= k0}
-        since = min((_epoch(x) or now for x in st['tools'].values()), default=None) if not st.get('end') and not a['dead'] else None
+        since = min((_epoch(x) or now for x in st['tools'].values()), default=None) if life(st, a['row'], now, a['moved'], a['dead'])[0] in ('run', 'quiet') else None
         if since:   # a step still runs: work up to now
             step = next((w for w in reversed(list(st['calls'].values())) if w), '')
             for k in range(max(k0, int(since // SLOT)), int(now // SLOT) + 1):
@@ -291,11 +291,14 @@ def heat(groups, now):
         for k, x in acts.items():
             c = g['heat'].setdefault(str(k), {'n': 0, 'more': 0, 'by': []})
             c['n'] += x['n']
-            c['by'].append({'name': _short(name), 'n': x['n'], 'bad': x['bad'], 'at': int(x['at'] * 1000), 'end': int(x['end'] * 1000), 'step': _short(x['step']) or _short(x['said'])})
+            c['by'].append({'name': _short(name), 'n': x['n'], 'bad': x['bad'], 'at': int(x['at'] * 1000), 'end': int(x['end'] * 1000), 'step': _short(x['step']) or ('' if x['said'].lstrip().startswith(('{', '```')) else _short(x['said']))})   # a report's JSON is no step
     for g in groups:
         for c in g['heat'].values():
             c['by'].sort(key=lambda x: (-x['n'], x['at'], x['name']))
             c['more'], c['by'] = max(0, len(c['by']) - NAMED), c['by'][:NAMED]
+
+
+END = r'(?=\s*(?:[·:,.*(–—]|-\s|$))'   # the word stands alone: "Failed tests are fixed" is no failure
 
 
 def outcome(state, text):
@@ -305,11 +308,12 @@ def outcome(state, text):
     b = re.sub(r'^```\w*|```$', '', str(text or '').strip()).strip()
     j = jsonio.loads_or_text(b) if b.startswith('{') else None
     if isinstance(j, dict):
-        w = next((str(j[k]) for k in ('verdict', 'result', 'status', 'state') if isinstance(j.get(k), str) and j[k]), '')
-        m = re.match(r'(fail|red|block)(?:ed|ure)?\b', w, re.I)
-    else:   # a sentence like "Failed tests are fixed" is no failure
-        m = re.match(r'[\W_]*(?:(?:result|status|verdict)[\W_]+)?((?:FAIL|BLOCK)(?=(?:ED)?\b)|(?:Fail|Block)(?=ed\s*(?:[·:,.*]|$)))', b)
-    return 'done' if not m else 'blocked' if m.group(1).lower() == 'block' else 'failed'
+        w = next((j[k] for k in ('verdict', 'status', 'state') if isinstance(j.get(k), str) and j[k]), '')   # result may be a sentence
+        m = re.match(r'(fail|red|error|block)(?:ed|ure)?' + (r'\b' if w else END), w or str(j.get('result') or ''), re.I)
+    else:
+        m = re.match(r'[\W_]*(?:verdict[\W_]+(fail|block)(?:ed)?\b|(?:result|status)[\W_]+(fail|block)(?:ed)?' + END + ')', b, re.I) \
+            or re.match(r'[\W_]*(?:(?i:result|status)[\W_]+)?((?:FAIL|BLOCK)(?=(?:ED)?\b)|(?:Fail|Block)(?=ed' + END + '))', b)
+    return 'done' if not m else 'blocked' if m.group(m.lastindex).lower() == 'block' else 'failed'
 
 
 # ---- answers: the list, one agent's panel
@@ -352,6 +356,7 @@ def _item(f, a, now):
     if state in ('done', 'stopped'):
         d['since'] = int(min(d['since'], d['at']))
         d['result'] = result((st.get('end') or {}).get('text'))
+        d['who'] = _short(', '.join(dict.fromkeys(x for x in (d['agent'], d['run']) if x)))
         d['out'] = outcome(state, (st.get('end') or {}).get('text'))
     elif state == 'wait':
         w = re.sub(r'^\W*WAITING:\s*', '', st['end']['text'])
