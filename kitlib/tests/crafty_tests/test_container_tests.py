@@ -1,9 +1,10 @@
 """container_tests (crafty/lib/container_tests.py): the container-engine gate before Testcontainers tests (tests.containerWhen, a leased
 runtime, docker / podman info), the reactor walk, the Java incremental plan and its dependants (subclasses, class-file users, alwaysWith).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area container-tests. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import os
+import os, json, shutil
 import os.path as osp
 import subprocess
+import time
 from types import SimpleNamespace as NS
 
 import pytest
@@ -112,6 +113,74 @@ def test_java_inc_plan_an_input_the_last_build_used_is_no_change(tmp_path):
     assert plan({'src/main/proto/x.proto': pb})['why'] == '1 deleted source(s)'   # deleted since the last build: a change
     subprocess.run(['git', '-C', w, 'checkout', '-q', '--', 'src/main/proto/x.proto'], check=True)   # used edited, now reverted
     assert plan({'src/main/proto/x.proto': pb, 'src/main/java/B.java': '-'})['why'] == 'build input changed: src/main/proto/x.proto'
+
+
+@pytest.mark.real
+def test_java_inc_a_run_stopped_after_its_compile_is_the_baseline(tmp_path, monkeypatch):
+    """A killed test run used to force a clean compile next time; a doubt still does."""
+    w = str(tmp_path)
+    at = lambda f: osp.join(w, *f.split('/'))
+
+    def put(f, body='', old=False):
+        os.makedirs(osp.dirname(at(f)), exist_ok=True)
+        open(at(f), 'w', encoding='utf-8').write(body)
+        if old:
+            os.utime(at(f), (1000, 1000))
+    for f, body in (('.gitignore', 'target/'), ('pom.xml', '<project/>'), ('src/main/java/A.java', 'class A {}'), ('src/main/java/B.java', 'class B {}')):
+        put(f, body, old=True)
+    for c in (['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'x']):
+        git(w, *c)
+    head = subprocess.run(['git', '-C', w, 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip()
+    o = {'fullEvery': 9, 'alwaysWith': '', 'maxFiles': 99}
+
+    def stopped(report=True, edit=()):
+        shutil.rmtree(at('target'), ignore_errors=True)
+        for f in ('pom.xml', 'src/main/java/A.java'):
+            os.utime(at(f), (1000, 1000))   # an earlier case's edit is no edit of this run
+        ct.reset_java_inc_status(w, tests=True)
+        put('target/javainc-full.pending', json.dumps(ct.java_inc_pending_record(w, w, head, '')))
+        for f in ('A', 'B'):
+            put(f'target/classes/{f}.class')
+        if report:
+            put('target/surefire-reports/TEST-a.xml')
+            os.utime(at('target/surefire-reports/TEST-a.xml'), (time.time() + 2,) * 2)   # a real run writes it later; file times are coarse
+        for f, body in edit:
+            put(f, body)
+        return ct.java_inc_plan(w, w, 'mvn test', o, None, '', with_tests=True)
+    assert stopped(report=False)['why'] == 'last full run unfinished'   # no sign the compile ended
+    assert stopped()['why'] == 'no main source changed' and not osp.exists(at('target/javainc-full.pending'))
+    assert stopped(edit=[('src/main/java/A.java', 'class A {}')])['why'] == '1 changed, 1 compiled'   # written since the start: compiled again
+    assert stopped(edit=[('target/classes/Gone.class', '')])['why'] == 'last full run unfinished'   # a class of no source
+    assert stopped(edit=[('pom.xml', '<project/>')])['why'] == 'last full run unfinished'
+    # a generated class resumes only with its own generated source
+    for pkg, ok in (('q', False), ('p', True)):
+        assert stopped(edit=[('target/classes/p/Gen.class', ''), (f'target/generated-sources/annotations/{pkg}/Gen.java', '')])['why'] == ('no main source changed' if ok else 'last full run unfinished'), pkg
+    put('target/javainc-full.pending', json.dumps(ct.java_inc_pending_record(w, w, head, '')))
+    put('target/surefire-reports/TEST-a.xml')
+    os.utime(at('target/surefire-reports/TEST-a.xml'), (time.time() + 2,) * 2)
+    with monkeypatch.context() as no_git:
+        no_git.setattr(ct, '_git_lines', lambda *a: [])
+        assert ct.java_inc_resume(w, w) is None   # git failed: unknown is not "nothing edited"
+    assert ct.java_inc_resume(w, w)
+    from crafty.lib import check_stamps as cs
+    monkeypatch.setattr(cs, 'java_inc_conf', lambda d, ck=None: {'fullEvery': 9})
+    monkeypatch.setattr(cs, 'java_inc_deps', lambda d: '')
+    ck = {}
+    def cut(d):
+        raise KeyboardInterrupt
+    put('target/kit-javainc.json', json.dumps(ct.java_inc_pending_record(w, w, head, '')))   # an older good baseline
+    with monkeypatch.context() as stop:
+        stop.setattr(cs, 'java_inc_deps', cut)
+        with pytest.raises(KeyboardInterrupt):
+            cs.java_inc_check(w, 'mvn test', force=True, ck={})
+    cs.java_inc_check(w, 'mvn test', ck=ck)
+    assert ck['state']['java_inc']['why'] == 'last full run unfinished'   # a -Force stopped before its clean
+    cs.java_inc_check(w, 'mvn test', force=True, ck=ck)   # a full run marks what it started from
+    assert ck['state']['java_inc']['mode'] == 'full'   # -Force compiles clean, though the run before it could have resumed
+    mark = json.loads(open(at('target/javainc-full.pending'), encoding='utf-8').read())
+    assert mark['sha'] == head and mark['at']
+    put('target/javainc-full.pending')   # an env build's empty mark
+    assert ct.java_inc_plan(w, w, 'mvn test', o, None, '', with_tests=True)['why'] == 'last full run unfinished'
 
 
 def test_tests_ran_needs_a_fresh_report_of_the_module_or_one_below(tmp_path):
