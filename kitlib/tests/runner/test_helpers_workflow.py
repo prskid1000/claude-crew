@@ -363,9 +363,11 @@ def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
     assert any('WARNING release of a failed (devy-a slot: FAILED x' in x for x in out['logs']) and 'ship:a' in labels, out['logs']
     out, labels = buildy({'ci:a': {'done': True, 'findings': [], 'output': ''}})   # no PART line: not proven, run alone
     assert any('part release not proven' in x for x in out['logs']) and 'release:a' in labels, labels
-    lost = {'done': False, 'findings': [RED], 'output': "python.exe: can't open file 'D:/ws/.claude/.claude/kitlib/bossy/bossy.py'"}
+    lost = {'done': False, 'findings': [{**RED, 'file': '-'}], 'output': "python.exe: can't open file 'D:/ws/.claude/.claude/kitlib/bossy/bossy.py'"}
     out, labels = buildy({'ci:a': lost})   # the kit script was not found: CI not run, never red (no fix round)
     assert any('CI step NOT RUN' in x for x in out['logs']) and 'fix:a' not in labels and 'ship:a' in labels, labels
+    out, labels = buildy({'ci:a': [{**lost, 'findings': [RED]}, ci()], 'fix:a': built(1)})   # a red job beside that text stays red
+    assert 'fix:a' in labels, labels
     out, labels = buildy({'ci:a': [ci(findings=[RED]), {'done': True, 'findings': []}], 'fix:a': built(1)})   # the CI part fails: a fix round, no release warning; the next CI step has no part
     assert not any('WARNING release' in x for x in out['logs']) and labels.index('ci:a') < labels.index('fix:a') < labels.index('release:a') < labels.index('ship:a'), labels
     assert 'PART ' not in step(out, 'ci:a', 1)['prompt'] and 'output' not in step(out, 'ci:a', 1)['schema']['properties'], out
