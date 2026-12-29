@@ -145,6 +145,8 @@ SECRETS = ['The password is tango river, I try it.', 'The password turned out to
            'pass=sunflower', 'user/pass is maya/sunflower', 'secretKey is tango', 'The passwordHash is tango', 'The recovery code is tango', 'The 2FA code 482 works', 'CVV 123', 'The seed phrase is tango river', 'The pin: tango',
            'username maya, tango', 'the login for maya, tango river', 'bearer tango', 'session id tango', 'pswd tango', 'Cookie tango', 'The hash is tango', 'the auth header is tango',
            f'token: {ODD[1]} is in the header', f'The key {ODD[0]} works.', 'The login is maya.rao1', f'It sends {ODD[2]} now']
+SECRETS += [f.format(v) for v in ('Sunflower#42', 'tango-river-42', ODD[0][:12]) for f in (
+    'STRIPE_KEY: {}', 'stripe_key={}', '{{"key": "{}"}}', '{{"stripeKey": "{}"}}', 'dbPass={}', 'userpass={}', 'session_id={}', 'https://app.example.com/magic-link/{}', 'https://app.example.com/reset/{}', 'https://app.example.com/invite?sig={}')]
 MASKED = {'DB_HOST=10.0.0.4 is set, so I go on.': '10.0.0.4', 'I call the customer on +91 98300 12345 now.': '98300', 'The card 4111 1111 1111 1111 was declined.': '4111', 'I mail maya.rao@example.com about it.': 'maya',
           'Phone:9830012345': '98300', 'Call 98300/12345 now': '98300', 'I open account 1234567 now.': '1234567', 'It is customer C-88213 again.': '88213', 'at 2026-12-29 4111 1111 1111 1111': '4111',
           'account #1234567': '1234567', 'account number is 1234567': '1234567', 'accounts 1234567 and 2345678': '2345678', 'customer: 88213': '88213', 'Card 4111–1111–1111–1111': '4111', 'No ' + '12' * 12: '1212'}
@@ -160,6 +162,7 @@ def test_a_thought_never_shows_a_secret():
     assert th.clean('**Next** step:\n```\nSECRET=x1\n```\nI push `it`.') == 'Next step: I push it.'
     assert th.result('The new password:\nsunflower tango river mountain') == ''   # the line shown alone names no secret
     assert th.result('It is ready:\n```\npassword:\nsunflower tango river mountain\n```') == th.result('| a |\n' * 800 + 'password:\nsunflower tango river mountain') == ''
+    assert th.result('```\nls\n```\nThe card page works on all browsers.') == 'The card page works on all browsers.' and th.result('```json\n{"verdict": "fail"}\n```') == 'Failed'
     t0 = time.time()
     th.clean('token ' * 9 + 'ab-' * 20000), th.clean('tokens ' + 'ab-' * 20000), th.clean('_' * 4000)
     assert time.time() - t0 < 2
@@ -204,6 +207,7 @@ def test_running_from_the_transcripts(crew, monkeypatch):
     f = crew('a', {'type': 'text', 'text': ask}, role='user', ago=40)
     crew('a', think('I read the card first.'), ago=30)
     crew('a', think(''), {'type': 'text', 'text': 'I start.'}, step, ago=20)
+    crew('b', {'type': 'text', 'text': '[Workflow harness x]\nThe frame and its rules stand here for all.'}, role='user', wf='workflows/w1', ago=10)
     crew('b', step, wf='workflows/w1', ago=9)   # no words yet: its step's description
     crew('c', {'type': 'text', 'text': json.dumps({'verdict': 'pass', 'summary': 'The card opens.'})}, stop='end_turn', ago=3)
     crew('d', think('Old.'), ago=4 * 3600)
@@ -226,6 +230,7 @@ def test_running_from_the_transcripts(crew, monkeypatch):
     for pw in ('tango-river', 'p@ss', 'p/w'):
         assert [x['url'] for x in th._links(f'see https://maya:{pw}@git.example.com/g/r/-/merge_requests/12')] == ['https://git.example.com/g/r/-/merge_requests/12']
     assert p['task'] == 'It must open the card page.'
+    assert th.panel('agent-b', crew.now + 6)['task'] == ''
     assert p['result'] == 'The card works again.' and len(p['words']) == 2 and th.panel('agent-x', crew.now + 6) is None
 
 

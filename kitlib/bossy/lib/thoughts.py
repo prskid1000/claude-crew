@@ -7,7 +7,7 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
   new line for QUIET_MIN: "quiet"; for GONE_MIN, or its process gone: ended.
 - Words: its thoughts; an agent without any: its written texts, else its steps' descriptions. Never a command or a tool's output.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L26-80 words · L83-150 agents · L153-274 answers
+Sections: L26-82 words · L85-152 agents · L155-277 answers
 """
 import datetime, os, re, threading, time
 import os.path as osp
@@ -29,7 +29,9 @@ _PASS = re.compile(
     r'(?<![A-Za-z])(?:pass[ _-]?(?:word|wort|code|wd|phrase|key)\w*|pswd|p/?wd?|secret\w*|(?:api|access|private|client|signing|encryption|licen[sc]e|master)[ _-]?(?:keys?|secret)|otp|2fa|mfa|cvv|cvc|cred(?:s|entials?)|token(?!s\b)\w*|'
     r'user ?names?|bearer|cookies?|jwt|session id|auth(?:orization)? header|(?:seed|recovery) phrase|(?:auth|verification|one[ -]time|login|security|access|sms|recovery|backup|reset)[ -]codes?)(?![A-Za-z])|_pass\b|(?<=[a-z])(?:Password|Token)|'
     r'\bpass\s*(?:[=:/]|(?:is|was)\b)|/\s*pass\b|\buser\s+(?:and|or)\s+pass\b|\bpin\W{0,3}(?:(?:is|was|code)\W+)?\d|\bpin\s*(?:is\b|was\b|=|:)|\bcode\s*(?:is|was|=|:)\s*\d{3}|\bcode\s*\d{3}[ -]?\d|'
-    r'\b(?:key|hash)\s*(?:is|was|=|:)\s*\S|\bkey\s+["\'“]|\blog-?ins?\s+(?!(?:page|screen|form|flow|step|check|button|error|url|route|endpoint|redirect|call|request|fail|work|in|on|at|as|by|to|from|with|because|so|first|again|is|was)(?:s|ed)?\b)\w', re.I)
+    r'\b(?:key|hash)\s*(?:is|was|=|:)\s*\S|\bkey\s+["\'“]|\blog-?ins?\s+(?!(?:page|screen|form|flow|step|check|button|error|url|route|endpoint|redirect|call|request|fail|work|in|on|at|as|by|to|from|with|because|so|first|again|is|was)(?:s|ed)?\b)\w'
+    r'''|(?:(?<![A-Za-z])|(?-i:(?<=[a-z])(?=K)))key["']?\s*(?:(?:is|was)\b|=(?!=)|:)\s*\S|(?:(?<=user)|(?-i:(?<=[a-z])(?=P)))pass["']?\s*(?:(?:is|was)\b|=(?!=)|:)\s*\S|session[_-]?id["']?\s*(?:(?:is|was)\b|=(?!=)|:)\s*\S|'''
+    r'/(?:magic|reset|invite|verify|activate)[\w-]{0,20}[/?](?=\S{8})\S{0,60}\d', re.I)
 # these drop it with something like a value in their sentence
 _SECRET = re.compile(r'\b(?:tokens|log(?:ged|ging)?[ -]?ins?|sign(?:ed|ing)?[ -]?in|authorization)\b', re.I)
 _SAYS = re.compile(r'\b(?:is|are|was|were|be|as|to|with)\s+\S|[=:/]\s*\S', re.I)
@@ -161,9 +163,10 @@ def _epoch(stamp):
 
 def result(text):
     """An agent's last answer in one line: its report's words, else its first sentence; '' when there is none to show."""
-    s = re.sub(r'^\s*```\w*|```\s*$', '', str(text or '')).strip()
-    j = jsonio.loads_or_text(s) if s.startswith('{') else None
-    s = s if isinstance(j, dict) else re.sub(r'```.*?(?:```|\Z)', ' ', s, flags=re.S)[:4000]   # only what clean() looks at
+    s = str(text or '').strip()
+    b = re.sub(r'^```\w*|```$', '', s).strip()
+    j = jsonio.loads_or_text(b) if b.startswith('{') else None
+    s = re.sub(r'```.*?(?:```|\Z)', ' ', s, flags=re.S)[:4000]   # only what clean() looks at
     if isinstance(j, dict):
         say = lambda v: '; '.join(str(x) for x in v if isinstance(x, (str, int))) if isinstance(v, list) else str(v) if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ''
         mrs = [str((m or {}).get('url') or '') if isinstance(m, dict) else str(m) for m in j.get('mrs') or [] if m] if isinstance(j.get('mrs'), list) else []
@@ -173,7 +176,7 @@ def result(text):
         body = next((say(j[k]) for k in ('summary', 'answer', 'done', 'note', 'notes') if say(j.get(k))), '')
         s = ' · '.join(x for x in (head, body, ', '.join(re.sub(r'^.*/([\w.-]+)/-/merge_requests/(\d+).*$', r'\1!\2', m) for m in mrs[:3]), n('findings', 'finding'), n('commits', 'commit'),
                                    f"{j['fixed']} fixed" if j.get('fixed') and isinstance(j['fixed'], int) else '') if x)
-    elif s.startswith('{') or not clean(s):   # a value may stand on another line than its name
+    elif b.startswith('{') or not clean(s):   # a value may stand on another line than its name
         s = ''
     else:
         s = next((x for x in s.splitlines() if len(x.strip()) > 20 and not x.lstrip().startswith(('#', '|', '---')) and not x.rstrip(' *').endswith(':')), '')
@@ -239,7 +242,7 @@ def running(now=None):
 def _links(text):
     """The merge requests and tasks a text names, and those tasks' own requests, as [{text, url}]; one without an address is left out."""
     from _kit import host, tracker
-    text = re.sub(r'(https?://)\S*@', r'\1', text)   # an address with a login in it
+    text = re.sub(r'(https?://)(?:(?!https?://)\S)*@', r'\1', text)   # an address with a login in it
     refs = re.findall(r'https?://\S+?/merge_requests/\d+|https?://\S+?/pull/\d+|\b[a-z][\w.-]+![0-9]+', text)
     rx = tracker.task_tag_rx()
     ids = [m.group('id') for m in re.finditer(rx, text)] if rx else []
