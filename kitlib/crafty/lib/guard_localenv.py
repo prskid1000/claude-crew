@@ -374,9 +374,9 @@ def _places(word, base, full, left, text=''):
     return list(out.values())[:32], unknown
 
 
-def _git_at(bases, words, full, left, text, seen):
+def _git_at(bases, words, full, left, text, seen=None):
     """(the folders `git -C <words>` runs in from each base, True when one is not known here); seen: the check's own lookups, each made once."""
-    at, unknown = list(bases), False
+    at, unknown, seen = list(bases), False, {} if seen is None else seen
     for c in words:
         nxt = []
         for b in at:
@@ -1053,7 +1053,7 @@ def _cd_folders(text, cwd, first, full, left, extra=None):
 
 def _git_names(text, bases, full, stores, left_nodes):
     """The private file a list of git's changed files hands to a reader (cat $(git diff --name-only)): git gives the list; one with a word no one knows here: every tracked file."""
-    git = _g('_git')
+    git, seen = _g('_git'), {}
     text = re.sub(r'\|\s*\n\s*', '| ', re.sub(r'\s*\d?>(?:&\d|\s*/dev/null)', '', text))
     for m in _GIT_NAMES.finditer(text) if re.search(r'\bstatus\b|--name-|\bls-files\b', text) else ():
         to = re.search(r'\|\s*(?:while\b.*\bread|parallel|xargs(?:\s+-\S+(?:\s+\d+)?)*\s+(\S+))', re.match(r'(?:[\s;]*[)}])?[^;&\n]*', text[m.end():]).group(0))
@@ -1065,7 +1065,7 @@ def _git_names(text, bases, full, stores, left_nodes):
         W = _words(m.group(0))[1:]
         at = bases
         while W and W[0] in ('-C', '-c', '-P', '--no-pager', '--no-optional-locks'):
-            at = _git_at(at, W[1:2], full, left_nodes, text)[0] if W[0] == '-C' else at
+            at = _git_at(at, W[1:2], full, left_nodes, text, seen)[0] if W[0] == '-C' else at
             W = W[2 if W[0] in ('-C', '-c') else 1:]
         known = W and re.match(r'(?:status|diff|show|log|whatchanged|diff-\w+|ls-files)$', W[0]) and not any(re.search(r'[$`<>]|^-(?:-out|-ext|O)', w) for w in W)
         left = re.match(r'''\s*\|\s*grep(\s+-i)?\s+(["']?)([\w./-]*\w[\w./-]*)\2\s*(?=[)`]|$|\|\s*(?:while|xargs)\b)''', text[m.end():]) if known and ('--name-only' in W or W[0] == 'ls-files') and not re.search(r'\s-[cz]\s', m.group(0) + ' ') else None   # | grep py: only those names go on; another list may read otherwise than the caller's
