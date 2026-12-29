@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L22-70 lock · L73-164 repo · L167-224 python env · L227-325 e2e lanes · L328-517 e2e · L520-548 migrations ·
-  L551-812 steps
+  L551-836 steps
 """
 import datetime as dt, fnmatch, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -566,6 +566,25 @@ def fill_batches(cmd, key, items, sep):
     return out + [cmd.replace(key, sep.join(cur))]
 
 
+def test_file(d, name):
+    """A bare test file name (with or without .py) as the one tracked file it names; anything else as given."""
+    if re.search(r'[/\\:*]', name) or osp.exists(osp.join(d, name)):
+        return name
+    hit = [f for f in _lines(d, 'ls-files') if osp.basename(f) in (name, name + '.py')]
+    return hit[0] if len(hit) == 1 else name
+
+
+def script_test(path, unittest_runner):
+    """A python file the runner finds no cases in (exit 5): run it as a script. unittest sees classes only, so a __main__ file of
+    plain functions is a script even when it imports a test library."""
+    if not path.endswith('.py') or not osp.isfile(path):
+        return False
+    text = read_text(path) or ''
+    if not re.search(TC_RX, text, re.I | re.M):
+        return True
+    return unittest_runner and '__main__' in text and not re.search(r'^\s*(class \w+\(|def load_tests\b)', text, re.M)
+
+
 def kit_stack(d):
     """A kit checkout (kitlib/tests/pytest.ini up from d) has no .claude-stack.json: -Step test runs its pytest files through the gate."""
     x = osp.abspath(d)
@@ -680,6 +699,8 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                   if not osp.isabs(t) and not osp.exists(osp.join(d, t.split('::')[0])) and osp.exists(osp.join(here, t.split('::')[0])) else t for t in tl]
             if st['stack'] == 'kit':
                 tl = [f'"{x}"' if ' ' in x else x for x in tl]   # quote a spaced path at fill time
+            if '--include {tests}' in cmd and re.search(r'\bng\b|angular', cmd + st['stack'], re.I):   # ng matches paths: a bare spec name found nothing
+                tl = [t if re.search(r'[/\\*]', t) or osp.exists(osp.join(d, t)) else '**/' + re.sub(r'(\.spec)?(\.ts)?$', '', t) + '.spec.ts' for t in tl]
             m = re.match(r'^(?P<py>.+?)\s+-m\s+(pytest|unittest)\b', cmd) if st['stack'] == 'python' else None
             py_run = m.group('py') if m else None
             if py_run:   # plain test_*.py scripts (no test cases): run below (0 tests found = exit 5); a folder with cases: the runner's
@@ -691,11 +712,14 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                         out += [osp.relpath(f, d).replace('\\', '/') for f in tdf]
                     else:
                         out.append(t)
-                tl = out
-            scripts = [t for t in tl if t.endswith('.py') and osp.isfile(osp.join(d, t)) and not re.search(TC_RX, read_text(osp.join(d, t)) or '', re.I | re.M)] if py_run else []
+                tl = [test_file(d, t) for t in out]
+            scripts = [t for t in tl if script_test(osp.join(d, t), ' -m unittest' in cmd)] if py_run else []
             if scripts and len(scripts) == len(tl):   # unittest / pytest exit 5 on files without test cases
                 cmd, fill = '{tests}', ('{tests}', [f'{py_run} "{x}"' for x in scripts], ' && ')
                 print(f"[check] {len(scripts)} file(s) without test cases: running each with python (exit = the script's)")
+            elif scripts:   # mixed: each script on its own, then the runner on the rest
+                cmd = ' && '.join([f'{py_run} "{x}"' for x in scripts] + [cmd.replace('{tests}', ' '.join(t for t in tl if t not in scripts))])
+                print(f'[check] {len(scripts)} file(s) without test cases run with python, the rest by the runner')
             elif tl:   # filled per batch below, after the reactor flags
                 fill = ('{tests}', tl, ',' if '-Dtest={tests}' in cmd else ' --tests ' if '--tests {tests}' in cmd
                         else ' --include ' if '--include {tests}' in cmd else '|' if re.search(r'(-run|-R|--filter) "\{tests\}"', cmd) else ' ')

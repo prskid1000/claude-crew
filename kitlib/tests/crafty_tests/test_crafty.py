@@ -286,6 +286,11 @@ def test_check_kit_stack_found_without_stack_file(tmp_path, monkeypatch, capsys)
         ran.clear()
         ckf(dir=str(tmp_path / 'kitlib'), step='test', tests=t, force=True)
         assert ran and ran[0].rstrip().endswith(w), (t, ran)
+    tf, sc = kitfn('crafty.lib.check', 'test_file'), kitfn('crafty.lib.check', 'script_test')   # a bare name; a script unittest sees no case in
+    (sub / 'run_it.py').write_text("import unittest\nif __name__ == '__main__':\n    pass\n")
+    assert sc(str(sub / 'run_it.py'), True) and not sc(str(sub / 'run_it.py'), False) and not sc(str(sub / 'test_a.py'), True)
+    monkeypatch.setattr('crafty.lib.check._lines', lambda d, *a: ['x/test_b.py', 'y/test_c.py', 'z/test_c.py'])
+    assert [tf(str(tmp_path), n) for n in ('test_b', 'test_c.py', 'a/test_b.py')] == ['x/test_b.py', 'test_c.py', 'a/test_b.py']
     kept = []   # a failure is kept for the next check, a command the gate refused (no log) is not
     monkeypatch.setattr('crafty.lib.check_stamps.save_stamp', lambda *a: kept.append(a[2]))
     for code, makes_log in ((2, False), (1, True)):
