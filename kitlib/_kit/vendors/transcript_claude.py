@@ -1,8 +1,9 @@
-"""Transcript adapter 'claude' (Claude Code agent transcripts): root, last, first, agent-meta; registers itself
+"""Transcript adapter 'claude' (Claude Code agent transcripts): root, last, first, feed, thinks, agent-meta; registers itself
 when adapters.load('transcript', 'claude') imports it. The tail reader is _kit/status.py transcript_tail.
 Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library).
 
-Sections: L14-36 _tool_what · L39-41 _root · L44-93 _last · L96-99 _text · L102-108 _first · L111-114 _meta"""
+Sections: L15-37 _tool_what · L40-42 _root · L45-94 _last · L97-100 _text · L103-109 _first · L116-144 _feed_line ·
+  L147-171 _feed · L174-180 _thinks · L183-186 _meta"""
 import contextlib, glob, itertools, os, re
 import os.path as osp
 
@@ -108,10 +109,81 @@ def _first(a, verb):
     return ''
 
 
+FEED_FIRST = (256 * 1024, 2 * 1024 * 1024)   # bytes of the end read at the first call; more only when they hold no words
+FEED_KEEP = 40
+
+
+def _feed_line(st, o):
+    m = o.get('message') or {}
+    if o.get('type') not in ('user', 'assistant') or not isinstance(m, dict):
+        return
+    c, at = m.get('content'), s_(o.get('timestamp'))
+    c = c if isinstance(c, list) else [{'type': 'text', 'text': s_(c)}]
+    st.update(at=at or st['at'], end=None)   # any later record: it goes on
+    if o['type'] == 'user':
+        for b in c:
+            if isinstance(b, dict) and b.get('type') == 'tool_result':
+                st['tools'].pop(s_(b.get('tool_use_id')), None)
+        if o.get('toolEndsTurn') or '[Request interrupted by user' in _text(o):
+            st['end'] = {'at': at, 'text': st['said'] if o.get('toolEndsTurn') else '', 'killed': not o.get('toolEndsTurn')}
+        return
+    for b in c:
+        if not isinstance(b, dict):
+            continue
+        kind = {'thinking': 'thought', 'text': 'text', 'tool_use': 'step'}.get(b.get('type'))
+        i = b.get('input') if isinstance(b.get('input'), dict) else {}
+        words = s_(b.get('thinking') if kind == 'thought' else b.get('text') if kind == 'text' else i.get('description')).strip()
+        if kind == 'step':
+            st['tools'][s_(b.get('id'))] = at
+            if b.get('name') == 'StructuredOutput':
+                st['said'] = jsonio.compact(i)
+        if kind and words:
+            st['items'][kind] = [*st['items'].get(kind, []), {'at': at, 'text': words}][-FEED_KEEP:]
+    if m.get('stop_reason') == 'end_turn' or o.get('isApiErrorMessage'):
+        st['tools'].clear()
+        st['end'] = {'at': at, 'text': _text(o), 'killed': bool(o.get('isApiErrorMessage'))}
+
+
+def _feed(a, verb):
+    """What a transcript says since the last call, only its new bytes read: a['state'] ({} at first, kept by the caller) gets items
+    {thought, text, step: [{at, text}]}, tools {id of a call still running: since}, at (the last record), end {at, text, killed} | None."""
+    f, st = s_(a.get('file')), a['state']
+    size = osp.getsize(f)
+    if not st or size < st['pos']:
+        st.clear()
+        st.update(pos=0, items={}, tools={}, at='', end=None, said='')
+    if size == st['pos']:
+        return st
+    for back in FEED_FIRST:
+        pos = max(st['pos'], size - back)
+        with open(f, 'rb') as fh:
+            fh.seek(pos)
+            raw = fh.read(size - pos)
+        cut = raw.rfind(b'\n') + 1   # a line still being written waits for the next call
+        lines = raw[:cut].split(b'\n')
+        for ln in lines[1:] if pos > st['pos'] else lines:
+            o = jsonio.loads_or_text(ln.decode('utf-8', 'replace'))
+            if isinstance(o, dict):
+                _feed_line(st, o)
+        if st['pos'] or st['items'] or pos == 0:
+            break
+    st['pos'] = pos + cut
+    return st
+
+
+def _thinks(a, verb):
+    """True / False: Claude Code stores the words of a thought (showThinkingSummaries; the kit's local settings win)."""
+    from ..paths import KIT_DIR
+    on = False
+    for f in (osp.expanduser('~/.claude/settings.json'), osp.join(KIT_DIR, 'settings.json'), osp.join(KIT_DIR, 'settings.local.json')):
+        on = (jsonio.read_json(f) or {}).get('showThinkingSummaries', on)
+    return bool(on)
+
+
 def _meta(a, verb):
     from ..config import conf
     p = osp.join(glob.escape(os.environ['KIT_TRANSCRIPTS']), '*') if os.environ.get('KIT_TRANSCRIPTS') else osp.join(glob.escape(osp.dirname(conf().claude_project_dir)), '*', '*')
     return next(iter(glob.glob(osp.join(p, 'subagents', 'workflows', '*', f"agent-{a.get('id')}.meta.json"))), None)
 
 
-adapters.register('transcript', 'claude', {'root': _root, 'last': _last, 'first': _first, 'agent-meta': _meta})
+adapters.register('transcript', 'claude', {'root': _root, 'last': _last, 'first': _first, 'feed': _feed, 'thinks': _thinks, 'agent-meta': _meta})

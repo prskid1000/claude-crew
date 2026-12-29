@@ -1,6 +1,6 @@
 """/api/live sweep data (kitbag_serve.py live_data, owner 2026-12-04): stale = report older than 2 x heartbeat, osNext carried, a
 section's checked never older than the sweep; /events sends a live event on a section write; the collector gathers only for a
-viewer and a changed Runs source; dash_live's rows. Data only: UI changes are proved by kitbag.py ui-check (owner 2026-12-04).
+viewer and a changed Runs source; dash_live's rows; a section file is never kept by the browser; /api/running is this page's alone. Data only: UI changes are proved by kitbag.py ui-check (owner 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-serve-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, sys
 import os.path as osp
@@ -21,7 +21,7 @@ def sv(kit_env, tmp_path, monkeypatch, kitbag):
 
 
 def test_sweep_stale_osnext_and_checked(sv, kitbag):
-    assert tuple(sv.SECTIONS) == ('head', 'flags', 'now', 'timeline', 'done', 'runs', 'holds', 'machine', 'trends', 'settings')
+    assert tuple(sv.SECTIONS) == ('head', 'flags', 'timeline', 'done', 'runs', 'holds', 'machine', 'trends', 'settings')
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': '2020-01-01T00:00:00Z'}), encoding='utf-8')
     sw0 = sv.live_data()['sweep']
     assert sw0['stale'] and sw0['age'] > 3600
@@ -103,6 +103,23 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
         srv.shutdown()
 
 
+def test_a_section_file_is_never_kept_and_the_running_list_is_this_pages_alone(sv, monkeypatch):
+    """A swap writes into the same document: Chrome takes a script it once loaded without asking, `no-cache` too, and old rows stood as new."""
+    import types
+    from bossy.lib import thoughts
+    (sv.rd / 'supervise-data').mkdir()
+    for f in ('supervise-data/runs.js', sv.SHELL):
+        (sv.rd / f).write_text('x', encoding='utf-8')
+    req = lambda path, **h: types.SimpleNamespace(path=path, headers={k.replace('_', '-'): v for k, v in h.items()})
+    keeps = lambda path: sv._file(req(path), path, b'')[3]['Cache-Control']
+    assert keeps('/supervise-data/runs.js') == 'no-store' and keeps('/') == 'no-cache'
+    monkeypatch.setattr(thoughts, 'running', lambda now=None: {'agents': []})
+    monkeypatch.setattr(thoughts, 'panel', lambda i, now=None: {'id': i} if i == 'agent-1' else None)
+    ask = lambda path, **h: sv._running(req(path, **h), path, b'')[0]
+    assert ask('/api/running', Sec_Fetch_Site='same-origin') == ask('/api/running?id=agent-1') == 200 and ask('/api/running?id=agent-9') == 404
+    assert ask('/api/running', Sec_Fetch_Site='cross-site') == ask('/api/running', Sec_Fetch_Site='same-site') == 403
+
+
 def test_collect_tick_sweeps_without_a_viewer_runs_only_with_one(sv, monkeypatch, kitbag):
     import time
     now = time.time()
@@ -114,7 +131,7 @@ def test_collect_tick_sweeps_without_a_viewer_runs_only_with_one(sv, monkeypatch
     assert sv.collect_tick(now, run) == ''   # nobody watching: no Runs refresh, the sweep not due
     monkeypatch.setattr(sv, 'viewers', lambda now=None: 1)
     assert sv.collect_tick(now, run, dirty=False) == ''   # nothing changed, the sweep not due
-    assert sv.collect_tick(now, run, dirty=True) == 'runs' and ran == [['-Sections', 'now,timeline,runs']] and set(sv._COLL['checked']) == set(sv.LIVE)
+    assert sv.collect_tick(now, run, dirty=True) == 'runs' and ran == [['-Sections', 'flags,timeline,runs']] and set(sv._COLL['checked']) == set(sv.LIVE)
     sv._COLL['full'] = 0.0
     monkeypatch.setattr(sv, '_SWEEP_SEEN', {'key': None, 'at': None, 'os': None, 'next': None})
     (sv.rd / 'supervise-report.json').write_text(json.dumps({'at': '2020-01-01T00:00:00Z'}), encoding='utf-8')

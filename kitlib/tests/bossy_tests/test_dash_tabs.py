@@ -1,10 +1,12 @@
 """dash_tabs (bossy/lib/dash_tabs.py) and flag_words: the tabs load only their own files, every flag the kit raises has a plain sentence,
-Running now, Time line and Just finished. Usage: python -X utf8 kitlib/tests/kit_tests.py --area dash-tabs. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import ast, datetime, re
+Time line and Just finished; Running now (thoughts.py, thoughts.js, transcript_claude.py feed): who runs, from the transcripts, and what may be shown of a thought. Usage: python -X utf8 kitlib/tests/kit_tests.py --area dash-tabs. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import ast, datetime, json, os, re, time
 from pathlib import Path
 
+import pytest
+
 from bossy import kitbag_serve as ks
-from bossy.lib import dash_live as dl, dash_tabs as dt, flag_words as fw, supervise_resources as sr
+from bossy.lib import dash_live as dl, dash_tabs as dt, flag_words as fw, supervise, supervise_resources as sr, thoughts as th
 
 KITLIB = Path(__file__).resolve().parents[2]
 AT = datetime.datetime(2026, 12, 6, 16, 0)
@@ -79,13 +81,14 @@ def test_plain_words():
 
 def test_a_tab_loads_only_its_files():
     drawn = [s for _, _, secs in dt.TABS for s in secs]
-    assert len(drawn) == len(set(drawn)) and set(drawn) - {'screens'} == set(ks.SECTIONS) - {'head'}   # each section in one tab, none forgotten
+    assert len(drawn) == len(set(drawn)) and set(drawn) - set(dt.CLIENT) == set(ks.SECTIONS) - {'head'}   # each section in one tab, none forgotten
     page = sr.format_supervise_html(_j(), parts=True)
     assert set(page['names']) == set(ks.SECTIONS)
     whole = sr.format_supervise_html(_j())
     assert all(f'id=sec-{s}' in whole for s in ('flags', 'now', 'timeline', 'done', 'runs', 'machine', 'trends', 'settings'))   # the one-file page holds every tab
+    assert 'window.KC_THOUGHTS = {' in whole   # thoughts.js draws Running now
     assert all(f'data-tabp={k}' in whole for k, _, _ in dt.TABS)
-    assert dt.files('now') == ['flags', 'now'] and '"machine":["machine"]' in dt.pick_js().replace(' ', '')
+    assert dt.files('now') == ['flags'] and '"machine":["machine"]' in dt.pick_js().replace(' ', '')
 
 
 def test_needs_action():
@@ -105,21 +108,8 @@ def test_every_value_is_escaped(kit_env):
     j = _j(agents=[_agent(f'w{X} (workflow)', 60, run=f'w{X}', task='steps 1/2', doing=X, next=X), _agent(f'a{X} (devy)', 30, run=f'w{X}', area=X, doing=X, wait=X),
                    _agent(f'b{X} (devy)', 9, 5, run=f'r{X}', area=X)])
     h = sr.page_helpers(j)
-    for html in (dt.running(h, j)[1], dt.time_line(h, j), dt.finished(h, j)):
+    for html in (dt.time_line(h, j), dt.finished(h, j)):
         assert X not in html and '&lt;x&gt;' in html
-
-
-def test_running_now(kit_env):
-    h = sr.page_helpers(_j())
-    assert dt.running(h, _j())[1] == '<p class=empty>No agent is running.</p>'
-    wf = _agent('buildy-1 (workflow)', 60, run='buildy-1', task='steps 2/5', doing='Build · B1')
-    n, html = dt.running(h, _j(agents=[wf, _agent('devy-a (devy)', 30, run='buildy-1', area='A'), _agent('devy-b (devy)', 9, 2, run='buildy-1')], boardLive=[
-        {'agent': 'devy-a', 'type': 'devy', 'run': 'buildy-1', 'joined': AT.isoformat()}, {'agent': 'kitty-new', 'type': 'kitty', 'run': 'nightly', 'joined': AT.isoformat()}]))
-    assert n == '2 agents in 2 runs' and html.count('devy-a') == 1 and 'devy-b' not in html and 'kitty-new' in html   # joined since the sweep: there too
-    assert '2 of 5 steps' in html and html.count('no usual time yet') == 2 and 'data-u=' not in html   # no history: said, not guessed
-    assert '<span class=chip>Build</span>' in html and '<span class=chip>Kit</span>' in html
-    gone = _j(agents=[_agent('devy-g (devy)', 9, run='r', session='s1'), _agent('devy-s (devy)', 9, run='r', session='s2')], boardLive=[], boardLeft=['s1'])
-    assert 'devy-g' not in dt.running(h, gone)[1] and 'devy-s' in dt.running(h, gone)[1]   # s1 left the board since the sweep, s2 only waits
 
 
 def test_a_refresh_drops_who_left_the_board(kit_env, monkeypatch):
@@ -132,16 +122,91 @@ def test_a_refresh_drops_who_left_the_board(kit_env, monkeypatch):
     (board / 's2.json').write_text('{"status": "active", "beat": "2020-01-01T00:00:00Z"}', encoding='utf-8')
     rep = Path(dl.paths.kit_path('supervise-report', create=True)).with_suffix('.json')
     rep.write_text(dl.jsonio.compact(_j(agents=[_agent(f'devy-{s} (devy)', 9, session=s) for s in ('s1', 's2', 's3')])), encoding='utf-8')
-    dl.update_dash_sections(('now',))
+    dl.update_dash_sections(('timeline',))
     assert got['boardLeft'] == ['s1']   # an old beat or no entry is no sign-off
 
 
-def test_usual_time_only_from_history(kit_env, monkeypatch):
-    plan = {'tasks': [{'code': 'T1', 'p50': 40, 'basis': 'history of 6'}, {'code': 'T2', 'p50': 40, 'basis': 'default'}]}
-    monkeypatch.setattr(dt.jsonio, 'read_json', lambda *a, **k: plan)
-    assert dt._plan_usual('testy-1', 'T1') == 40 and dt._plan_usual('testy-1', 'T2') is None and dt._plan_usual('testy-1', 'T9') is None
-    bar, left = dt._left(sr.page_helpers(_j()), AT - datetime.timedelta(minutes=60), 40)
-    assert 'data-b=' in bar and "data-u='40'" in left
+def test_an_acknowledged_question_still_waits_for_the_owner(kit_env):
+    d = Path(dl.paths.kit_path('decisions', create=True))
+    d.mkdir(parents=True, exist_ok=True)
+    (d / 'dec-1.json').write_text(json.dumps({'id': 'dec-1', 'kind': 'decision', 'status': 'pending', 'blocking': True, 'question': 'Deploy it?', 'at': '2026-12-06T10:00:00Z'}), encoding='utf-8')
+    seen = [{'level': 'INFO', 'what': '1 acknowledged flag(s) hidden (supervise -Ack, 24 h)'}]   # the sweep left the question out
+    got = supervise.dash_flags(_j(flags=seen))['flags']
+    assert [f['what'][:14] for f in got if f['level'] == 'ACT'] == ['DECISION dec-1'] and got == supervise.dash_flags(_j(flags=seen))['flags']   # as of the sweep: the same bytes
+
+
+ODD = 'aB3dE5fG7h' + 'J9kL1mN3pQ5r', '9f86d081884c7d65' + '9a2feaa0c55ad015', 'Zm9vYmFyMTIz' + 'NDU2Nzg5MGFi'   # made up; in two parts: the commit's secret scan
+SECRETS = ['The password is tango river, I try it.', 'The password turned out to be sunflower.', 'I set the password field to "hunter2"', 'The PIN is 4821', 'I found the password. It is sunflower7.',
+           f'token: {ODD[1]} is in the header', f'The key {ODD[0]} works.', 'The login is maya.rao1', f'It sends {ODD[2]} now']
+MASKED = {'DB_HOST=10.0.0.4 is set, so I go on.': '10.0.0.4', 'I call the customer on +91 98300 12345 now.': '98300', 'The card 4111 1111 1111 1111 was declined.': '4111', 'I mail maya.rao@example.com about it.': 'maya'}
+KEPT = ['The login failed because of a redirect, so I check the login page.', 'The API key lives in the vault, I ask for access.', "I'm keeping the contract as it is, so no new parameters get added.",
+        'Two of 14 checks fail on 2026-12-29 at 09:30.', 'The branch bugfix/T4RKFLOW-7781-exportrace is behind.']
+
+
+def test_a_thought_never_shows_a_secret():
+    """Made-up values: doubtful ones drop the whole thought."""
+    assert [t for t in SECRETS if th.clean(t)] == []
+    assert [t for t, v in MASKED.items() if v in th.clean(t) or not th.clean(t)] == []
+    assert [t for t in KEPT if th.clean(t) != t] == []
+    assert th.clean('**Next** step:\n```\nSECRET=x1\n```\nI push `it`.') == 'Next step: I push it.'
+
+
+def test_life_ends_with_the_transcript():
+    now, row = 1e9, {'status': 'active'}
+    end = lambda text='Done', killed=False, ago=5: {'end': {'at': datetime.datetime.fromtimestamp(now - ago, datetime.timezone.utc).isoformat(), 'text': text, 'killed': killed}}
+    for st, r, still_min, dead, want in (
+            ({}, row, 1, False, 'run'), ({}, row, 12, False, 'quiet'), ({}, row, 61, False, 'stopped'), ({}, row, 1, True, 'stopped'), ({}, {'status': 'left'}, 2, False, 'done'), ({}, {}, 1, False, 'run'),
+            (end(), row, 0, False, 'done'),   # ended: gone at once, whatever its board row says (12-29: a finished one stood there for 7 h)
+            (end(killed=True), row, 0, False, 'stopped'), (end('WAITING: the pipeline'), row, 30, False, 'wait'), (end('WAITING: the pipeline'), {'status': 'left'}, 30, False, 'done'),
+            (end('WAITING: the pipeline', ago=7 * 3600), row, 420, False, 'done')):
+        assert th.life(st, r, now, now - still_min * 60, dead)[0] == want, (st, r, still_min, dead)
+
+
+@pytest.fixture
+def crew(kit_env, tmp_path, monkeypatch):
+    """A project folder of made-up transcripts: say(agent, *content blocks, stop=, ago=) appends one record."""
+    monkeypatch.setenv('KIT_TRANSCRIPTS', str(tmp_path / 'tr'))
+    monkeypatch.setattr(th, '_A', {})
+    monkeypatch.setattr(th, '_AT', {'look': 0.0, 'last': 0.0, 'said': None, 'saidAt': 0.0})
+    now = time.time()
+
+    def say(name, *blocks, stop=None, ago=0, role='assistant', wf='', job='fix: the Approve card'):
+        d = tmp_path / 'tr' / 's1' / 'subagents' / wf
+        d.mkdir(parents=True, exist_ok=True)
+        f = d / f'agent-{name}.jsonl'
+        f.with_name(f'agent-{name}.meta.json').write_text(json.dumps({'agentType': 'devy', 'description': job}), encoding='utf-8')
+        at = datetime.datetime.fromtimestamp(now - ago, datetime.timezone.utc).isoformat().replace('+00:00', 'Z')
+        with open(f, 'a', encoding='utf-8') as fh:
+            fh.write(json.dumps({'type': role, 'timestamp': at, 'message': {'content': list(blocks), 'stop_reason': stop}}) + '\n')
+        os.utime(f, (now - ago, now - ago))
+        return f
+    say.now = now
+    return say
+
+
+def test_running_from_the_transcripts(crew):
+    think, step = lambda t: {'type': 'thinking', 'thinking': t}, {'type': 'tool_use', 'id': 't1', 'name': 'Bash', 'input': {'command': 'cat secret.txt', 'description': 'Run the tests'}}
+    f = crew('a', think('I read the card first.'), ago=30)
+    crew('a', think(''), {'type': 'text', 'text': 'I start.'}, step, ago=20)
+    crew('b', step, wf='workflows/w1', ago=9)   # no words yet: its step's description
+    crew('c', {'type': 'text', 'text': json.dumps({'verdict': 'pass', 'summary': 'The card opens.'})}, stop='end_turn', ago=3)
+    crew('d', think('Old.'), ago=4 * 3600)
+    r = th.running(crew.now)
+    a, b = sorted(r['agents'], key=lambda x: x['id'])
+    assert (a['name'], a['src'], [w['text'] for w in a['words']], a['state']) == ('Fix: the Approve card', 'thought', ['I read the card first.'], 'run') and a['busy'] == int((crew.now - 20) * 1000)
+    assert (b['src'], b['words'][0]['text']) == ('step', 'Run the tests') and 'secret.txt' not in json.dumps(r)
+    assert [(d['id'], d['state'], d['result']) for d in r['done']] == [('agent-c', 'done', 'Passed · The card opens.')]
+    pos = th._A[os.path.normpath(f)]['st']['pos']
+    crew('a', think('Now I change the button.'))
+    crew('a', {'type': 'tool_result', 'tool_use_id': 't1', 'content': 'out'}, role='user')
+    crew('a', think('The password is tango river.'))
+    a = next(x for x in th.running(crew.now + 3)['agents'] if x['id'] == 'agent-a')
+    assert [w['text'] for w in a['words']] == ['Now I change the button.', 'I read the card first.'] and 'busy' not in a and th._A[os.path.normpath(f)]['st']['pos'] > pos   # only the new lines were read
+    crew('a', {'type': 'text', 'text': 'The card works again.'}, stop='end_turn')
+    r = th.running(crew.now + 6)
+    assert [x['id'] for x in r['agents']] == ['agent-b'] and {x['id'] for x in r['done']} == {'agent-a', 'agent-c'}
+    p = th.panel('agent-a', crew.now + 6)
+    assert p['result'] == 'The card works again.' and len(p['words']) == 2 and th.panel('agent-x', crew.now + 6) is None
 
 
 def test_time_line_and_finished():

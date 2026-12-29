@@ -2,7 +2,7 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-741 page · L744-944 delivery · L947-1285 page assets
+Sections: L17-49 rows · L52-739 page · L742-942 delivery · L945-1300 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
@@ -499,9 +499,6 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         secs['head'] = head_sec
     if want('flags'):
         secs['flags'] = section('flags', 'Needs action', '', flag_html, open=True, extra=f'{as_of}<button type=button class=ga data-tg=fl-hist aria-expanded=false>24 h history</button>')
-    if want('now'):
-        n_run, run_h = tabs.running(h, j)
-        secs['now'] = section('now', 'Running now', n_run, run_h, open=True, extra=as_of)
     if want('timeline'):
         secs['timeline'] = section('timeline', 'Time line', f'last {tabs.LANE_HOURS} hours, a lane for each run', tabs.time_line(h, j), open=True, extra=as_of)
     if want('done'):
@@ -519,12 +516,13 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
     if want('settings'):
         secs['settings'] = section('settings', 'Settings', n_keys, ps(set_body), open=True, extra=set_copy + as_of)
     secs = {k: ss.label_case(v) for k, v in secs.items()}
-    screens_h = section('screens', 'Test screens', {'h': '…'}, '<p class="tvn empty">Looking for test browsers and phones</p><div class=tvg></div>', open=True)
-    lay = ss.label_case(f"{brand}{tbar}<main class=wrap>{folds}{tabs.panels(lambda n: screens_h if n == 'screens' else f'<!--kc:{n}-->')}<p id=nm class=empty hidden>No match.</p></main>")
-    top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}{SCREENS_CSS}{tabs.TABS_CSS}</style>"
+    drawn = {'screens': section('screens', 'Test screens', {'h': '…'}, '<p class="tvn empty">Looking for test browsers and phones</p><div class=tvg></div>', open=True),
+             'now': section('now', 'Running now', {'h': '…'}, '<p class="thn empty">Looking for agents</p><div class=thl></div><div class=thd></div>', open=True)}
+    lay = ss.label_case(f"{brand}{tbar}<main class=wrap>{folds}{tabs.panels(lambda n: drawn.get(n) or f'<!--kc:{n}-->')}<p id=nm class=empty hidden>No match.</p></main>")
+    top = (f"<!doctype html><html lang=en><head><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{'Supervisor' if parts else e(title)}</title>{fav}<style>{css}{SCREENS_CSS}{THOUGHTS_CSS}{tabs.TABS_CSS}</style>"
            "<script>try{var t=localStorage.getItem('kc-theme');if(t)document.documentElement.dataset.theme=t}catch(e){}" + tabs.pick_js() + "</script></head><body>")
     edit_js = settings_edit.edit_js()
-    tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script><script>{screens_js()}</script><script>{tabs.TABS_JS}</script></body></html>'
+    tail = f'<script>{PAGE_JS}</script><script>{ss.STATS_JS}</script><script>{pop_js}</script><script>{dl.live_js()}</script><script>{ps(edit_js)}</script><script>{client_js("screens")}</script><script>{client_js("thoughts")}</script><script>{tabs.TABS_JS}</script></body></html>'
     if not parts:
         return top + re.sub(r'<!--kc:(\w+)-->', lambda m: ps(secs.get(m.group(1))), lay) + tail
     names = ['head'] + [n for k, _, _ in tabs.TABS for n in tabs.files(k)]   # the shell: the head's and the open tab's files by a script tag, then the layout
@@ -1160,9 +1158,26 @@ SCREENS_CSS = (
 )
 
 
-def screens_js():
-    """The page JS of the "Test screens" section (screens.js), without its header lines."""
-    with open(osp.join(osp.dirname(__file__), 'screens.js'), encoding='utf-8') as fh:
+# "Running now" (thoughts.js): a row per agent, its panel (the frame and the lists of the player above), the finished ones
+THOUGHTS_CSS = (
+    '.thr{display:grid;grid-template-columns:minmax(200px,300px) minmax(0,1fr) 128px;gap:4px 20px;width:100%;padding:12px 8px;margin:0 -8px;box-sizing:content-box;border-top:1px solid var(--ln);border-radius:8px;cursor:pointer}'
+    '.thl>.thr:first-child{border-top-color:transparent}.thr:hover{background:color-mix(in srgb,var(--sf2) 45%,transparent)}:is(.thr,.thf):focus-visible{outline:2px solid var(--sage);outline-offset:-2px}'
+    '.tha{min-width:0}.tha b{display:block;font-weight:620;font-size:14px;line-height:1.35;overflow-wrap:anywhere}.tha small{display:block;margin:2px 0 0;color:var(--mt);font-size:12px;overflow-wrap:anywhere}.tha .chip{margin-top:6px}'
+    '.thw{min-width:0;max-width:130ch}.thm{margin:0;font-size:15px;line-height:1.5;color:var(--fg);overflow-wrap:anywhere}'
+    '.thm.no{color:var(--mt);font-size:13px}.tho{margin:6px 0 0;padding:0;list-style:none}.tho li{font-size:12.5px;line-height:1.55;color:var(--mt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tho li+li{opacity:.92}'
+    '.tht{text-align:right;font-size:12.5px;color:var(--mt);font-variant-numeric:tabular-nums}.tht b{display:block;font-weight:600;color:var(--fg)}.thg{display:block;white-space:nowrap}.thg::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--sage);margin-right:6px;vertical-align:1px}'
+    '.thl,.thd{margin:0 -8px;padding:0 8px}.old .thl{opacity:.45}.thn{margin:0 0 6px}.thn.warn{color:var(--watch)}.thd h3{margin:14px 0 4px}.thf{display:grid;grid-template-columns:minmax(200px,300px) minmax(0,1fr) 128px;gap:20px;padding:5px 8px;margin:0 -8px;border-top:1px solid var(--ln);font-size:13px;cursor:pointer;border-radius:6px}'
+    '.thf:hover{background:color-mix(in srgb,var(--sf2) 45%,transparent)}.thf b{font-weight:600}.thf>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.thf>:nth-child(2){color:var(--mt)}.thf>:last-child{text-align:right;color:var(--mt);font-variant-numeric:tabular-nums}'
+    '.thp{width:min(820px,94vw)}.thp .tvph{align-items:flex-start}.thp .tvph>div{flex:1;min-width:0}.thp .tvph b{font-size:15px}.thp .tvph small{display:block;color:var(--mt);font-size:12px}.thb{padding:12px 16px 18px}.thb p{margin:0 0 8px;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}'
+    '.thk{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.thk:empty{display:none}.thz{list-style:none;margin:12px 0 0;padding:0}.thz li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--ln);font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}'
+    '.thz time{color:var(--mt);font-size:12px;font-variant-numeric:tabular-nums;line-height:20px}@media(prefers-reduced-motion:no-preference){.thi{animation:thi .7s ease-out}.thg::before{animation:thb 2.4s ease-in-out infinite}@keyframes thi{from{opacity:0;transform:translateY(-4px)}}@keyframes thb{50%{opacity:.3}}}'
+    '@media(max-width:860px){.thr{grid-template-columns:minmax(0,1fr) auto;gap:8px 12px}.thw{grid-column:1/-1;order:3}.tht b+span{display:block}.thf{grid-template-columns:minmax(0,1fr) auto;gap:2px 12px}.thf>:nth-child(2){grid-column:1/-1;order:3;white-space:normal}}'
+)
+
+
+def client_js(name):
+    """The page JS of a section the page draws itself (screens.js, thoughts.js), without its header lines."""
+    with open(osp.join(osp.dirname(__file__), f'{name}.js'), encoding='utf-8') as fh:
         return re.sub(r'\A(//[^\n]*\n)+', '', fh.read()).rstrip('\n')
 
 

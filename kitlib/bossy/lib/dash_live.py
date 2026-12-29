@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
 group bodies in runs-lz-<version>.js, one per group, loaded on first open: lazy_split, lz_shards, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15-76 collect · L79-149 json · L152-419 files · L422-476 rows · L479-530 live
+Sections: L15-86 collect · L89-159 json · L162-431 files · L434-488 rows · L491-542 live
 """
 import collections, json, os, re
 import os.path as osp
@@ -21,8 +21,8 @@ def dash_live():
 
 
 def runs_sources():
-    """The folders whose writes change dash_live's rows (board beats): the local server's watcher wakes its Runs gather on them."""
-    return [paths.kit_path('board')]
+    """The folders whose writes change dash_live's rows (board beats) and the owner's questions: the local server's watcher wakes its Runs gather on them."""
+    return [paths.kit_path('board'), paths.kit_path('decisions')]
 
 
 def _avail_gb():
@@ -51,26 +51,36 @@ def collect(sections='', out=''):
 def update_dash_sections(names=('runs',), now=None, out=''):
     """Refresh dash_live metrics on the last sweep's data and render changed sections into `out`."""
     global _OUT
+    names = list(names)
     pj = osp.splitext(paths.kit_path('supervise-report', create=True))[0] + '.json'
     j = jsonio.read_json(pj)
     if not isinstance(j, dict):
         return 'SKIP: no sweep data yet (bossy.py supervise writes it)'
+    _OUT = osp.abspath(out) if out else ''
+    r0 = {'files': 0, 'bytes': 0}
+    try:
+        if 'flags' in names:   # the sweep's flags, as of the sweep: the bytes move only when a question comes or goes
+            r0 = write_dash_files(read_dash_json(pj), _OUT or osp.dirname(pj), only=['flags'])
+        return _update_rows(j, [n for n in names if n != 'flags'], names, r0, pj, now)
+    finally:
+        _OUT = ''   # a long-lived server process: the next refresh writes the served files again
+
+
+def _update_rows(j, rows, names, r0, pj, now):
+    """update_dash_sections' other half: the sections the board feeds, as of now."""
     dl = dash_live()
     j['boardLive'] = dl['boardLive']
     left = lambda s: (jsonio.read_json(osp.join(paths.kit_path('board'), f'{s}.json')) or {}).get('status') == 'left'   # not in boardLive is no sign: a waiting agent's beat is old
     j['boardLeft'] = [a['session'] for a in j.get('agents') or [] if a and a.get('state') == 'ACTIVE' and a.get('session') and left(a['session'])]
     j.setdefault('stats', {})['usage'] = dl['usage']
     j['at'] = paths.kit_stamp('stored', now)   # in memory: the json stays the sweep's
-    _OUT = osp.abspath(out) if out else ''
-    try:
-        r = write_dash_files(j, _OUT or osp.dirname(pj), only=list(names))
-        if _OUT:
-            pg = osp.join(_OUT, 'page.html')
-            jsonio.write_atomic(pg, read_dash_page(osp.join(r['dir'], 'index.html')))
-            return f"sections {','.join(names)}: page {pg}"
-    finally:
-        _OUT = ''   # a long-lived server process: the next refresh writes the served files again
-    return f"sections {','.join(names)}: {r['files']} file(s), {r['bytes']} bytes written"
+    r = write_dash_files(j, _OUT or osp.dirname(pj), only=rows) if rows else r0
+    if _OUT:
+        pg = osp.join(_OUT, 'page.html')
+        jsonio.write_atomic(pg, read_dash_page(osp.join(r['dir'], 'index.html')))
+        return f"sections {','.join(names)}: page {pg}"
+    n, b = [r[k] + (r0[k] if rows else 0) for k in ('files', 'bytes')]
+    return f"sections {','.join(names)}: {n} file(s), {b} bytes written"
 
 
 _OUT = ''   # update_dash_sections(out=...): no row cache, the shell written too
@@ -277,7 +287,9 @@ def dash_shell():
 
 def write_dash_files(j, d, only=()):
     """Write a dashboard section file and shell HTML only when bytes changed -> `{files, bytes, dir}` (`only` filters sections)."""
-    from bossy.lib import dash_page
+    from bossy.lib import dash_page, supervise
+    if not only or 'flags' in only:
+        j = supervise.dash_flags(j)
     fmt = dash_page.format_supervise_html
     from crafty.lib import wt_pool
     lane = wt_pool.lane_text

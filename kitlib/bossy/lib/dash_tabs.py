@@ -1,20 +1,20 @@
-"""Dash tabs: the dashboard's five tabs (owner 2026-12-28): which section is in which tab, the sections it draws itself (Needs action, Running
-now, Time line, Just finished) and the tabs' CSS / JS. The page loads and draws the open tab only; the others load when they are opened.
+"""Dash tabs: the dashboard's five tabs (owner 2026-12-28): which section is in which tab, the sections it draws itself (Needs action, Time
+line, Just finished) and the tabs' CSS / JS. The page loads and draws the open tab only; the others load when they are opened.
 - Address: #now, #runs, #machine, #performance, #settings; #sec-<section> opens its tab. Keys 1 to 5. The last tab is remembered.
-- Times count in the page (.ago, .lft, bars with data-a / data-b): a part's file changes only when its facts do.
+- Times count in the page (.ago, bars with data-a / data-b): a part's file changes only when its facts do.
 Usage: imported by dash_page (format_supervise_html); no CLI of its own. Exit codes: none (library).
-Sections: L23-24 _wf · L27-30 _split · L33-37 _kind · L40-44 _plan_usual · L47-49 _step · L52-59 _agents · L62-93 needs ·
-  L96-102 _left · L105-147 running · L150-152 _span · L155-196 time_line · L199-211 finished · L215-217 nav · L220-222 panels ·
-  L225-226 files · L229-234 pick_js
+Sections: L23-24 _wf · L27-30 _split · L33-40 _agents · L43-74 needs · L77-79 _span · L82-123 time_line · L126-138 finished ·
+  L142-144 nav · L147-149 panels · L152-153 files · L156-161 pick_js
 """
 import datetime, os, re
 import os.path as osp
 
 from _kit import jsonio, paths
 
-# (tab, name, its sections top to bottom); screens is drawn by lib/screens.js, it has no file. kitbag_serve.py SECTIONS lists the files.
-TABS = (('now', 'Now', ('flags', 'screens', 'now')), ('runs', 'Runs', ('timeline', 'done', 'runs', 'holds')), ('machine', 'Machine', ('machine',)),
+# (tab, name, its sections top to bottom); CLIENT ones are drawn by lib/<screens | thoughts>.js, they have no file. kitbag_serve.py SECTIONS lists the files.
+TABS = (('now', 'Now', ('flags', 'now', 'screens')), ('runs', 'Runs', ('timeline', 'done', 'runs', 'holds')), ('machine', 'Machine', ('machine',)),
         ('performance', 'Performance', ('trends',)), ('settings', 'Settings', ('settings',)))
+CLIENT = ('screens', 'now')
 LANE_HOURS = 3
 LANES, ROWS, DONE = 12, 4, 12   # runs in the time line, bars above each other in one, rows of Just finished
 
@@ -28,25 +28,6 @@ def _split(a):
     """(name, role) of a report agent: 'devy-B-tour (devy)'."""
     m = re.match(r'^(.*?)\s*\(([^)]*)\)\s*$', str(a.get('name') or ''))
     return (m.group(1), m.group(2)) if m else (str(a.get('name') or ''), '')
-
-
-def _kind(run, role=''):
-    for rx, v in (('^(testy|qa)|^checky', 'Test'), ('^(bugfix|buildy)|^devy', 'Build'), ('^kitty', 'Kit'), ('^(deploy|opsy)', 'Deploy'), ('^revy', 'Review')):
-        if re.search(rx, role) or not role and re.search(rx, run):
-            return v
-    return 'Agent'
-
-
-def _plan_usual(run, code):
-    """The usual minutes of a tester's part, when its plan rests on history; else None (said as "no usual time yet")."""
-    p = jsonio.read_json(osp.join(paths.kit_path('work'), 'qa-runs', str(run), 'plan.json')) if run and code else None
-    t = next((t for t in (p or {}).get('tasks') or [] if t.get('code') == code), None) if isinstance(p, dict) else None
-    return float(t['p50']) if t and t.get('p50') and 'history' in str(t.get('basis') or '') else None
-
-
-def _step(a):
-    s = re.sub(r'^(?:Test|Verify|Review|Fix|Build|Decide|Deploy) · ', '', str(a.get('doing') or a.get('task') or ''))
-    return re.sub(r'\b(?:Bash|PowerShell): ', '', s)
 
 
 def _agents(j):
@@ -91,60 +72,6 @@ def needs(h, flags, fixed, notes, history):
     more = [('fl-know', f'{len(watch)} to know', ''.join(watch)) if watch else None,
             ('fl-note', f"{len(known)} {'note' if len(known) == 1 else 'notes'}", f"<ul class='info nni'>{''.join(known)}</ul>") if known else None]
     return small + top + ''.join(f"<details class='sec sub nfm' id=sec-{i}><summary><h3>{t}</h3></summary><div class=bd>{b}</div></details>" for i, t, b in filter(None, more)) + f'<div id=fl-hist hidden>{history}</div>'
-
-
-def _left(h, start, usual):
-    """The bar and the words of the time left: the page counts them; without a usual time it says so."""
-    if not usual or not start:
-        return "<span class='mt no'></span>", '<span class=m>no usual time yet</span>'
-    from bossy.lib import supervise_stats as ss
-    a, b = ss.iso_o(start), ss.iso_o(start + datetime.timedelta(minutes=usual))
-    return f"<span class=mt><i data-a='{a}' data-b='{b}'></i></span>", f"<span class=lft data-t='{b}' data-u='{round(usual)}'></span>"
-
-
-def running(h, j):
-    """Running now: (count words, html): a head per run with its steps, a row per agent with its step, time so far and time left."""
-    from bossy.lib import supervise_stats as ss
-    e = h.e
-    act = [a for a in _agents(j) if a.get('state') == 'ACTIVE']
-    runs = {}
-    for a in act:
-        r = runs.setdefault(str(a.get('run') or _split(a)[0]), [None, []])
-        if _wf(a):
-            r[0] = a
-        else:
-            r[1].append(a)
-    n = sum(len(k) for _, k in runs.values())
-    if not runs:
-        return '', '<p class=empty>No agent is running.</p>'
-    ago = lambda t: f"<span class=ago data-t='{ss.iso_o(t)}'></span>" if t else ''
-
-    kind = lambda name, kids: next((k for k in [_kind(name)] + [_kind('', _split(a)[1]) for a in kids] if k != 'Agent'), 'Agent')   # by the run's name, else its first agent's role
-
-    def agent(a, run, alone):
-        nm, role = _split(a)
-        area = str(a.get('area') or '')
-        t = ss.dt(a.get('started') or a.get('since'))
-        bar, left = _left(h, t, _plan_usual(run, area))
-        small = ' · '.join(x for x in (role, area if area not in ('kit', '') else '') if x)
-        wait = f"waits: {re.sub('^waiting: ', '', str(a['wait']))}" if a.get('wait') else ''
-        return (f"<div class='nr f{'' if alone else ' sub'}'><span class=nn>{f'<span class=chip>{_kind(run, role)}</span>' if alone else ''}<b translate=no>{e(nm)}</b> <small translate=no>{e(small)}</small></span>"
-                f"<span class=ns title='{e(' · '.join(x for x in (str(a.get('doing') or ''), wait) if x))}'>{e(_step(a))}</span><span class=nt>{ago(t)}</span>{bar}<span class=nl>{left}</span></div>")
-
-    def run(name, w, kids):
-        head = ''
-        if w:
-            m = re.search(r'steps (\d+)/(\d+)', str(w.get('task') or ''))
-            d, k = (int(m.group(1)), int(m.group(2))) if m else (0, 0)
-            seg = ''.join(f"<i class={'on' if i < d else 'now' if i < d + int(w.get('left') or 0) else 'to'}></i>" for i in range(min(k, 60)))
-            does = ', '.join(x for x in (re.sub(' · .*', '', str(w.get('doing') or '')), re.sub('^next: ', 'then ', str(w.get('next') or ''))) if x)
-            head = (f"<div class='nr f'><span class=nn><span class=chip>{kind(name, kids)}</span><b translate=no>{e(name)}</b></span><span class=ns>{e(does)}</span><span class=nt>{ago(ss.dt(w.get('started')))}</span>"
-                    f"<span class=stp title='{d} of {k} steps'>{seg}</span><span class=nl>{d} of {k} steps</span></div>")
-        elif len(kids) > 1:
-            head = f"<div class='nr f'><span class=nn><span class=chip>{kind(name, kids)}</span><b translate=no>{e(name)}</b></span></div>"
-        return f"<div class=ng>{head}{''.join(agent(a, name, not head) for a in sorted(kids, key=lambda a: str(a.get('started') or '')))}</div>"
-    order = sorted(runs.items(), key=lambda x: (x[1][0] is None, x[0]))
-    return f"{n} {'agent' if n == 1 else 'agents'} in {len(runs)} {'run' if len(runs) == 1 else 'runs'}", ''.join(run(r, w, k) for r, (w, k) in order)
 
 
 def _span(a, b):
@@ -223,7 +150,7 @@ def panels(part):
 
 
 def files(tab):
-    return [s for k, _, secs in TABS if k == tab for s in secs if s != 'screens']
+    return [s for k, _, secs in TABS if k == tab for s in secs if s not in CLIENT]
 
 
 def pick_js():
@@ -245,21 +172,18 @@ TABS_CSS = (
     '.nf{border-top:1px solid var(--ln)}.nf:first-of-type{border-top:0}.nf>summary{display:grid;grid-template-columns:104px minmax(0,1.25fr) minmax(0,1fr) 96px;gap:12px;padding:5px 0;min-height:30px;font-size:13px}.nf>summary::after{display:none}'
     '.nf>summary:hover{background:color-mix(in srgb,var(--sf2) 55%,transparent)}.nf .chip.lv{justify-self:start;margin:0}.ns{min-width:0;overflow-wrap:anywhere}.nf:not([open]) :is(.w,.hp){overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}.nf .hp,.ag{color:var(--mt)}'
     '.ag{text-align:right;font-size:12px;font-variant-numeric:tabular-nums;white-space:nowrap}.ag .tm{display:none}.nfx{margin:0 0 8px 116px;font-size:12.5px;overflow-wrap:anywhere}.nfx ul{margin:0 0 4px;padding-left:16px}.nfx p{margin:2px 0}.nfm .bd{padding-top:2px}.nq{margin:0 0 4px}'
-    '.nr{display:grid;grid-template-columns:minmax(180px,300px) minmax(0,1fr) 78px minmax(90px,220px) 200px;gap:12px;align-items:center;padding:4px 0;font-size:13px}.ng{border-top:1px solid var(--ln);padding:3px 0}.ng:first-of-type{border:0}'
-    '.nn{min-width:0;overflow-wrap:anywhere}.nn b{font-weight:620}.nn .chip{margin-right:8px;min-width:52px}.nn small,.nl,.nt,.fr .ns{color:var(--mt);font-size:12.5px}.nr.sub>.nn{padding-left:12px}'
-    '.nt{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}.nl{white-space:nowrap;font-variant-numeric:tabular-nums}.nl b{color:var(--fg)}'
-    '.mt{display:block;height:6px;border-radius:3px;background:var(--sf2);overflow:hidden}.mt i{display:block;height:100%;width:0;background:var(--sage)}.mt i.over{background:var(--watch)}.mt.no{background:repeating-linear-gradient(90deg,var(--sf2) 0 5px,transparent 5px 9px)}'
-    '.stp{display:flex;gap:1px;height:9px}.stp i{flex:1;background:var(--sf2);border-radius:1px}.stp i.on{background:var(--sage)}.stp i.now{background:var(--sage2)}'
+    '.nn{min-width:0;overflow-wrap:anywhere}.nn b{font-weight:620}.nn small,.nt,.fr .ns{color:var(--mt);font-size:12.5px}'
+    '.nt{text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}'
     '.tlx{position:relative}.ln{display:grid;grid-template-columns:190px minmax(0,1fr);gap:12px;margin:0 0 5px;font-size:12.5px}.ln small{color:var(--mt);margin-left:6px}.lt1{position:relative;background:color-mix(in srgb,var(--sf2) 55%,transparent);border-radius:4px;overflow:hidden}'
     '.tk{position:relative;height:15px}.tk small{position:absolute;transform:translateX(-50%);font-size:11px;margin:0}.jb{position:absolute;height:17px;border-radius:3px;font-style:normal;font-size:10.5px;line-height:17px;padding:0 5px;overflow:hidden;'
     'white-space:nowrap;text-overflow:ellipsis;color:var(--fg);background:color-mix(in srgb,var(--slate) 45%,var(--sf));min-width:3px}.jb:empty{padding:0}.jb.run{background:color-mix(in srgb,var(--sage) 50%,var(--sf))}.jb.bad{background:color-mix(in srgb,var(--act) 45%,var(--sf))}'
     '.nowl{position:absolute;inset:15px 0 0;display:grid;grid-template-columns:190px minmax(0,1fr);gap:12px;pointer-events:none}.nowl div{position:relative}.nowl i{position:absolute;top:0;bottom:0;width:2px;background:var(--fg)}'
     '.fr{display:grid;grid-template-columns:82px minmax(0,1.2fr) minmax(0,1fr) 104px 44px;gap:10px;align-items:center;padding:4px 0;border-top:1px solid var(--ln);font-size:13px}.fr:first-of-type{border:0}.fr>.chip{justify-self:start}'
-    '@media(max-width:1149px){.tab-runs>*{grid-column:1/-1!important}.nr{grid-template-columns:minmax(150px,220px) minmax(0,1fr) 72px 110px 140px}}'
+    '@media(max-width:1149px){.tab-runs>*{grid-column:1/-1!important}}'
     '@media(max-width:1339px){.tabs1{order:9;width:100%;overflow-x:auto}}'
     '@media(max-width:699px){.wrap{padding:0 8px 24px}header.top{padding:6px 8px;gap:6px 8px}.brand span,.tabs1 kbd,header.top .sp{display:none}.tabs1{justify-content:space-between;gap:0}.tabs1 a{padding:5px 8px;font-size:12.5px;gap:4px}.tb{flex:1;gap:6px;min-width:0;flex-wrap:wrap;justify-content:flex-end}header.top .tb input[type=search]{flex:1 1 90px;min-width:90px;width:90px}'
     '.nf>summary{grid-template-columns:minmax(0,1fr) auto;gap:3px 8px}.nf>summary .ag{order:2}.nf>summary :is(.w,.hp){grid-column:1/-1;order:3;white-space:normal}.nfx{margin-left:0}'
-    '.nr{grid-template-columns:minmax(0,1fr) auto;gap:3px 10px}.nr .ns{grid-column:1/-1;order:5;white-space:normal}.nr .nl{order:4;text-align:right}.nr>:is(.mt,.stp){order:3}.nr.sub>.nn{padding-left:0}.ln,.nowl{grid-template-columns:92px minmax(0,1fr);gap:8px}'
+    '.ln,.nowl{grid-template-columns:92px minmax(0,1fr);gap:8px}'
     '.fr{grid-template-columns:auto minmax(0,1fr) auto}.fr :is(.ns,.nt){display:none}}')
 
 
@@ -291,8 +215,7 @@ function other(){var v=(q.value||'').trim().toLowerCase(),me=++run;d.querySelect
   var m=d.getElementById('nm');if(c&&m&&!m.hidden)m.textContent='No match in this tab. The numbers beside the tabs show where it is.'})})}
 var tm;q.addEventListener('input',function(){clearTimeout(tm);var m=d.getElementById('nm');if(m)m.textContent='No match.';tm=setTimeout(other,350)});if(q.value)other();
 // times that count in the page
-function span(m){return m<60?m+' min':Math.floor(m/60)+' h '+m%60+' min'}
-window.kcCount=function(){var w=Date.now();d.querySelectorAll('.lft').forEach(function(e){var m=Math.round((new Date(e.dataset.t)-w)/6e4),t=m>0?'about '+span(m)+' left':span(-m)+' over the usual '+span(+e.dataset.u);if(e.textContent!=t)e.textContent=t});
- d.querySelectorAll('.mt i[data-a]').forEach(function(e){var a=+new Date(e.dataset.a),p=100*(w-a)/(new Date(e.dataset.b)-a);e.style.width=Math.min(100,Math.max(0,p)).toFixed(1)+'%';e.classList.toggle('over',p>=100)});
- d.querySelectorAll('.tlx').forEach(function(x){var a=+new Date(x.dataset.a),p=Math.min(100,100*(w-a)/(new Date(x.dataset.b)-a));x.querySelectorAll('.jb[data-l]').forEach(function(b){b.style.width=Math.max(.4,p-b.dataset.l).toFixed(2)+'%'});x.querySelector('.nowl i').style.left=p.toFixed(2)+'%'})};
-kcCount();setInterval(kcCount,1e4);mark();try{L.setItem('kc-tab',KC_TAB)}catch(e){}var go=S.getItem('kc-go');S.removeItem('kc-go');if(go||KC_Y==null)at(go||location.hash)})();"""
+window.kcCount=function(){var w=Date.now();d.querySelectorAll('.tlx').forEach(function(x){var a=+new Date(x.dataset.a),p=Math.min(100,100*(w-a)/(new Date(x.dataset.b)-a));x.querySelectorAll('.jb[data-l]').forEach(function(b){b.style.width=Math.max(.4,p-b.dataset.l).toFixed(2)+'%'});x.querySelector('.nowl i').style.left=p.toFixed(2)+'%'})};
+kcCount();setInterval(kcCount,1e4);mark();
+var na=d.querySelectorAll('#sec-flags .nf.ACT').length,hc=d.querySelector('header.top a[href="#sec-flags"]');if(hc&&d.getElementById('sec-flags')){hc.textContent=na?na+(na==1?' needs':' need')+' action':'nothing needs action';hc.className='chip '+(na?'lv ACT':'ok')}   // a question between two sweeps: the list knows it first
+try{L.setItem('kc-tab',KC_TAB)}catch(e){}var go=S.getItem('kc-go');S.removeItem('kc-go');if(go||KC_Y==null)at(go||location.hash)})();"""

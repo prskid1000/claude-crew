@@ -10,7 +10,7 @@ beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Co
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-410 board · L413-524 status · L527-697 tracker ·
   L700-844 QA · L847-885 decisions · L888-941 retro · L944-985 anomalies · L988-1160 sweep · L1163-1200 server ·
-  L1203-1419 heartbeat
+  L1203-1427 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
@@ -1245,6 +1245,14 @@ def owner_flags_now(j):
     i0 = next((i for i, f in enumerate(fl) if f is dec[0]), 0) if dec else 0
     keep = lambda part: [f for f in part if not any(f is d for d in drop)]
     return dict(j, flags=keep(fl[:i0]) + (fresh.flags if fresh else []) + keep(fl[i0:]))
+
+
+def dash_flags(j):
+    """owner_flags_now for the owner's page: the open questions first, an acknowledged one too (the coordinator's -Ack says it was put to
+    the owner; it waits all the same)."""
+    asks = Sweep(max([epoch(j.get('at')) or time.time()] + [epoch(d.get('at')) for d in pending_decisions()]), {})   # ages as of the sweep: the same bytes until a question changes
+    sec_decisions(asks)
+    return dict(j, flags=[f for f in asks.flags if f.get('kind') != 'ENV-FIX'] + [f for f in owner_flags_now(j).get('flags') or [] if not str(f.get('what') or '').startswith('DECISION ')])
 
 
 def saved_rows(j):

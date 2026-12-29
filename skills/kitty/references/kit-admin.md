@@ -78,7 +78,7 @@ Lint names the fix of each `[CODE]`.
   no section value computed in the server [SERVE-SECTION]; files written only when their bytes change.
 - Five tabs (`lib/dash_tabs.py` TABS): the open one is loaded and drawn alone; a new flag text needs its plain sentence in
   `lib/flag_words.py` (test area `dash-tabs`).
-- "Test screens" (live and last-hour pictures): design, limits and privacy rules in the header of `lib/screens.py`.
+- "Running now", "Test screens": design, limits and privacy rules in the headers of `lib/thoughts.py`, `lib/screens.py`.
 - A page generator changed: `kitbag.py ui-check <page>` 0 clipped, then read its shots (overlap, gaps, contrast; never a
   graph traded for text, every bar labelled).
 - Layout: each fact once, no empty group, in the owner's action order; flags as plain sentences, ACT first; short

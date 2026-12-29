@@ -1,7 +1,7 @@
 // screens.js: the dashboard's "Test screens" section: a tile per test browser or phone, and one player for live and the last hour.
 // Usage: inlined into the page by dash_page.py; it asks /api/screens, /api/screen and /api/screen-picture (kitbag_serve.py -> screens.py),
 // only while the page is seen and the section is open and on screen. Pictures live in this page's memory, a few ahead, never stored.
-// Sections: L6-52 time · L54-255 page
+// Sections: L6-52 time · L54-256 page
 
 // ---- time: pure helpers (kitlib/tests/bossy_tests/test_screens.py runs them in node)
 var KcTime = {
@@ -135,6 +135,7 @@ if (typeof module === 'object') module.exports = KcTime
     if (ICON[ic]) b.innerHTML = '<svg viewBox="0 0 24 24" width=18 height=18 aria-hidden=true><path d="' + ICON[ic] + '" ' + (ic === 'x' ? 'fill=none stroke=currentColor stroke-width=2 stroke-linecap=round' : 'fill=currentColor') + ' /></svg>'; else b.textContent = ic
     return b
   }
+  X.open = open   // thoughts.js: an agent's panel opens its screen
   function open(id) {
     if (P) return
     var s = X.list.filter(function (x) { return x.id === id })[0]

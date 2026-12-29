@@ -1,0 +1,262 @@
+"""thoughts.py: who runs now and what they think, for the dashboard's "Running now" (thoughts.js) from the agents' transcripts. Only the
+new bytes of the files in use are read, all of it stays in this process's memory, nothing goes to disk.
+Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (library).
+
+- Who: every agent transcript written in the last HOURS (a full look every LOOK s), joined to its board row by the row's transcript path.
+- Life: from the transcript itself (life()). Its last answer ends it; an answer "WAITING: ..." keeps it while its board row stands; no
+  new line for QUIET_MIN: "quiet"; for GONE_MIN, or its process gone: ended.
+- Words: its thoughts; an agent without any: its written texts, else its steps' descriptions. Never a command or a tool's output.
+- Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
+Sections: L26-73 words · L76-143 agents · L146-262 answers
+"""
+import datetime, os, re, threading, time
+import os.path as osp
+
+from _kit import adapters, clock, jsonio, log, paths, status
+from _kit.leases import holder_alive
+
+HOURS, LOOK, KEEP = 3, 15.0, 2.0   # h an ended agent is listed, s between full looks, s an answer is reused
+QUIET_MIN, GONE_MIN, WAIT_HOURS = 10, 60, 6
+DONE, CUT = 6, 700   # rows of the finished list, characters of one thought
+_LOCK = threading.Lock()
+_A = {}      # transcript path -> {st (the feed's state), meta, row, born}
+_AT = {'look': 0.0, 'last': 0.0, 'said': None, 'saidAt': 0.0}
+
+
+# ---- words: what may be shown of a thought
+_PASS = re.compile(r'\b(?:pass(?:word|code|wd|phrase)s?|pwd|secrets?|api[ _-]?keys?|private key|otp|pin|credentials?)\b', re.I)
+_SAYS = re.compile(r'\b(?:is|are|was|were|be|as|to|with)\s+\S|[=:]\s*\S', re.I)   # a plain word can be a password too
+_SECRET = re.compile(r'\b(?:token|log-?ins?|bearer|cookie)\b', re.I)
+_VALUE = re.compile(r'\[redacted\]|["\'`“][^"\'`”\n]+["\'`”]|\d{4,}|\b(?=\w*[A-Za-z])(?=\w*\d)[\w-]{5,}|\b[a-z]+(?:-[a-z]+)*-\d+\b|(?:\bis|\bare|\bbe|\bwas|[=:])\s+\S*[\d_$#@!]\S*', re.I)
+_ENV = re.compile(r'\b([A-Z][A-Z0-9]*_[A-Z0-9_]+|[A-Z]{3,})\s*=\s*(?!=)\S+')
+_LONG_NO = re.compile(r'(?<![\w.:/!-])\+?\d(?:[ ().-]{0,2}\d){8,18}(?![\w:])')
+
+
+def _odd(w):
+    """A long run of letters and digits that is no word: a key, a token, a hash."""
+    runs = re.findall(r'[A-Za-z0-9]{16,}', w)
+    if any(re.search(r'\d', r) and re.search(r'[A-Za-z]', r) and not re.fullmatch(r'[0-9a-f]{16,19}', r) for r in runs):
+        return True
+    mixed = [p for p in re.split(r'[^A-Za-z0-9]', w) if re.search(r'\d', p) and re.search('[a-z]', p) and re.search('[A-Z]', p)]
+    return len(w) >= 20 and len(mixed) >= 2
+
+
+def clean(text):
+    """text as the page may show it, one paragraph; '' when a secret may be in it (nothing is guessed: the whole thought goes)."""
+    s = re.sub(r'```.*?(?:```|\Z)', ' ', str(text or ''), flags=re.S)
+    s = log.mask(s)
+    m = _PASS.search(s)
+    if m and (_SAYS.search(s, m.end()) or _VALUE.search(_PASS.sub('', s))):   # the value may stand a sentence later
+        return ''
+    for part in re.split(r'(?<=[.!?])\s+|\n+', s):
+        if _SECRET.search(part) and _VALUE.search(_SECRET.sub('', part)):
+            return ''
+    if any(_odd(w) for w in re.findall(r'[A-Za-z0-9+/_=-]{16,}', s)):
+        return ''
+    s = _ENV.sub(r'\1=[hidden]', s)
+    s = _LONG_NO.sub(lambda m: m.group(0) if re.match(r'\d{4}-\d\d-\d\d', m.group(0)) else '[hidden]', s)
+    s = re.sub(r'\*\*|__|`|^\s*#+\s*|^\s*[-*]\s+', '', s, flags=re.M)
+    s = ' '.join(s.split())
+    return s if len(s) <= CUT else s[:CUT].rsplit(' ', 1)[0] + ' …'
+
+
+def words(st, n):
+    """The newest n of what an agent said, newest first, and what they are: (thought | text | step | '', [{at, text}])."""
+    for kind in ('thought', 'text', 'step'):
+        out = []
+        for x in reversed(st['items'].get(kind) or []):
+            t = '' if kind == 'text' and x['text'].lstrip().startswith(('{', '```')) else clean(x['text'])   # a report's JSON is no sentence
+            if t and len(out) < n:
+                out.append({'at': x['at'], 'text': t})
+        if out:
+            return kind, out
+    return '', []
+
+
+# ---- agents: their transcripts, board rows and life
+def _files():
+    """Every agent transcript of the project (a workflow's too): (path, stat); names and times only."""
+    r = adapters.invoke('transcript', 'claude', 'root') or {}
+    todo = [(r.get('dir') or '', 0)]
+    while todo:   # flow: folders of one tree, each once
+        d, lv = todo.pop()
+        try:
+            with os.scandir(d) as it:
+                for e in it:
+                    if e.name.startswith('agent-') and e.name.endswith('.jsonl') and lv > 1:
+                        yield osp.normpath(e.path), e.stat()
+                    elif lv == 0 or lv == 1 and e.name == 'subagents' or lv == 2 and e.name == 'workflows' or lv == 3 and osp.basename(d) == 'workflows':
+                        if e.is_dir():
+                            todo.append((e.path, lv + 1))
+        except OSError:
+            continue
+
+
+def _rows(now):
+    """The newest board row of each transcript: {path: row}."""
+    from bossy.lib.screens import cached
+    out = {}
+    try:
+        with os.scandir(paths.kit_path('board')) as it:
+            fs = [(e.stat().st_mtime, e.path) for e in it if e.name.endswith('.json')]
+    except OSError:
+        return out
+    for _, p in sorted(x for x in fs if now - x[0] < 86400):
+        b = cached(p)
+        if isinstance(b, dict) and b.get('transcript'):
+            out[osp.normcase(osp.normpath(b['transcript']))] = b
+    return out
+
+
+def look(now):
+    """The agents of the last HOURS: new files join, old ones leave _A; each one's row and process are looked at again."""
+    rows, seen = _rows(now), set()
+    for f, s in _files():
+        _AT['last'] = max(_AT['last'], s.st_mtime)
+        if now - s.st_mtime > (WAIT_HOURS if f in _A else HOURS) * 3600:
+            continue
+        a = _A.get(f)
+        if not a:
+            meta = jsonio.read_json(f[:-6] + '.meta.json')
+            if not isinstance(meta, dict) or not meta.get('agentType'):   # a compaction's helper: no agent
+                continue
+            a = _A[f] = {'st': {}, 'meta': meta, 'born': getattr(s, 'st_birthtime', s.st_ctime)}
+        a['row'] = rows.get(osp.normcase(f)) or {}
+        a['dead'] = holder_alive(a['row']) is False
+        seen.add(f)
+    for f in set(_A) - seen:
+        del _A[f]
+
+
+def life(st, row, now, moved, dead=False):
+    """(state, since epoch s): run | quiet | wait | done | stopped. moved: when its transcript was last written."""
+    left, end = row.get('status') == 'left', st.get('end')
+    if end:
+        at = _epoch(end['at']) or moved
+        if end['killed']:
+            return 'stopped', at
+        waits = end['text'].lstrip('`* \n').startswith('WAITING:') and row and not left and not dead and now - at < WAIT_HOURS * 3600
+        return ('wait' if waits else 'done'), at
+    still = (now - moved) / 60
+    if dead or still >= GONE_MIN or left and still >= 1:
+        return ('done' if left else 'stopped'), moved
+    return ('quiet' if still >= QUIET_MIN else 'run'), moved
+
+
+# ---- answers: the list, one agent's panel
+KINDS = (('checky', 'Test'), ('devy', 'Build'), ('kitty|learny', 'Kit'), ('opsy', 'Deploy'), ('revy', 'Review'), ('briefy|Plan', 'Plan'), ('rechy|Explore', 'Research'), ('datay', 'Data'), ('watchy', 'Watch'))
+
+
+def _epoch(stamp):
+    t = clock.parse(stamp) if stamp else None
+    return t.timestamp() if t else None
+
+
+def result(text):
+    """An agent's last answer in one line: its report's words, else its first sentence; '' when there is none to show."""
+    s = re.sub(r'^\s*```\w*|```\s*$', '', str(text or '')).strip()
+    j = jsonio.loads_or_text(s) if s.startswith('{') else None
+    if isinstance(j, dict):
+        say = lambda v: '; '.join(str(x) for x in v if isinstance(x, (str, int))) if isinstance(v, list) else str(v) if isinstance(v, (str, int, float)) and not isinstance(v, bool) else ''
+        mrs = [str((m or {}).get('url') or '') if isinstance(m, dict) else str(m) for m in j.get('mrs') or [] if m] if isinstance(j.get('mrs'), list) else []
+        n = lambda k, w: f"{len(j[k])} {w}{'' if len(j[k]) == 1 else 's'}" if isinstance(j.get(k), list) and j[k] else ''
+        head = next((say(j[k]) for k in ('verdict', 'result', 'status', 'state') if say(j.get(k))), '')
+        head = {'pass': 'Passed', 'fail': 'Failed', 'approve': 'Approved', 'ok': 'Passed'}.get(head.lower(), head)
+        body = next((say(j[k]) for k in ('summary', 'answer', 'done', 'note', 'notes') if say(j.get(k))), '')
+        s = ' · '.join(x for x in (head, body, ', '.join(re.sub(r'^.*/([\w.-]+)/-/merge_requests/(\d+).*$', r'\1!\2', m) for m in mrs[:3]), n('findings', 'finding'), n('commits', 'commit'),
+                                   f"{j['fixed']} fixed" if j.get('fixed') and isinstance(j['fixed'], int) else '') if x)
+    elif s.startswith('{'):
+        s = ''
+    else:
+        s = next((x for x in s.splitlines() if len(x.strip()) > 20 and not x.lstrip().startswith(('#', '|', '---')) and not x.rstrip(' *').endswith(':')), '')
+    s = clean(s)
+    return s if len(s) <= 180 else s[:180].rsplit(' ', 1)[0] + ' …'
+
+
+def _name(a):
+    """The job in words: what the launcher called it; else the board's subject, else the kind of agent."""
+    s = str(a['meta'].get('description') or a['row'].get('subject') or '').strip()
+    s = clean(re.sub(r'^([a-z]+):\s*(?=\S)', lambda m: m.group(1).capitalize() + ': ', s))
+    return s[:1].upper() + s[1:] if s else f"{a['meta']['agentType']} at work"
+
+
+def _item(f, a, now):
+    st, row, role = a['st'], a['row'], str(a['meta']['agentType'])
+    state, at = life(st, row, now, a['moved'], a['dead'])
+    d = {'id': osp.basename(f)[:-6], 'name': _name(a), 'kind': next((v for rx, v in KINDS if re.match(rx, role)), 'Agent'), 'agent': str(row.get('agent') or role),
+         'run': str(row.get('run') or ''), 'since': int((_epoch(row.get('joined')) or a['born']) * 1000), 'state': state, 'at': int(at * 1000)}
+    if state in ('done', 'stopped'):
+        d['since'] = int(min(d['since'], d['at']))
+        d['result'] = result((st.get('end') or {}).get('text'))
+    elif state == 'wait':
+        d['waits'] = clean(re.sub(r'^\W*WAITING:\s*', '', st['end']['text']).split('\n')[0])
+    elif st['tools']:   # a long step runs: the row says how long
+        d['busy'] = int(min(_epoch(x) or now for x in st['tools'].values()) * 1000)
+    return d
+
+
+def _fresh(now):
+    if now - _AT['look'] >= LOOK or now < _AT['look']:
+        look(now)
+        _AT['look'] = now
+    for f, a in list(_A.items()):
+        try:
+            a['moved'] = os.stat(f).st_mtime
+            adapters.invoke('transcript', 'claude', 'feed', {'file': f, 'state': a['st']})
+        except OSError:
+            _A.pop(f, None)
+
+
+def running(now=None):
+    """The page's list: {now, on (thinking is stored), agents: running ones with their last 4 words, done: the last ones ended, last: when anyone last wrote}."""
+    with _LOCK:
+        now = now or time.time()
+        if _AT['said'] and 0 <= now - _AT['saidAt'] < KEEP:
+            return _AT['said']
+        _fresh(now)
+        live, done = [], []
+        for f, a in _A.items():
+            d = _item(f, a, now)
+            if d['state'] in ('done', 'stopped'):
+                done += [d] if now * 1000 - d['at'] < HOURS * 3600e3 else []
+            else:
+                d['src'], d['words'] = words(a['st'], 4)
+                live.append(d)
+        _AT.update(saidAt=now, said={'now': int(now * 1000), 'on': adapters.invoke('transcript', 'claude', 'thinks'), 'agents': sorted(live, key=lambda d: (d['since'], d['id'])),
+                                     'done': sorted(done, key=lambda d: -d['at'])[:DONE], 'last': int(_AT['last'] * 1000)})
+        return _AT['said']
+
+
+def _links(text):
+    """The merge requests and tasks a text names, and those tasks' own requests, as [{text, url}]; one without an address is left out."""
+    from _kit import host, tracker
+    refs = re.findall(r'https?://\S+?/merge_requests/\d+|https?://\S+?/pull/\d+|\b[a-z][\w.-]+![0-9]+', text)
+    rx = tracker.task_tag_rx()
+    ids = [m.group('id') for m in re.finditer(rx, text)] if rx else []
+    tr = (jsonio.read_tracking() or {}).get('tasks') or {}
+    ids += [w for w in re.findall(r'\b(?=[a-z]*\d)[a-z0-9]{8,12}\b', text) if w in tr or not re.fullmatch('[0-9a-f]+', w) and tracker.is_task_id(w)]
+    refs += [str(m) for i in ids for m in (tr.get(i) or {}).get('mrs') or [] if m]
+    out = {}
+    for x in [host.mr_link(r) for r in refs] + [host.task_link(i) for i in ids]:
+        if x['url']:
+            out.setdefault(x['url'], x)
+    return list(out.values())[:4]
+
+
+def panel(i, now=None):
+    """One agent's panel: its list row, the task in one sentence, its links, all words kept (newest first); None: not known (any more)."""
+    now = now or time.time()
+    running(now)
+    with _LOCK:
+        f = next((f for f in _A if osp.basename(f) == f'{i}.jsonl'), None)
+        if not f:
+            return None
+        a = _A[f]
+        if 'task' not in a:
+            p = str(adapters.invoke('transcript', 'claude', 'first', {'file': f}) or '')
+            ask = re.sub(r'^\s*(?:kind: \w+ · (?:kit \S+ · )?|(?:You are|STEP:)[^\n]*?(?:[.\n]|$)\s*)', '', p).strip()
+            line = next((x for x in re.split(r'(?<=[.!?])\s+|\n+', ask) if len(x) > 20 and clean(x)), '')
+            a['task'], a['links'] = clean(line)[:300], _links(f"{a['meta'].get('description')} {a['row'].get('subject')} {line}")   # not the whole prompt: it names others' requests too
+        d = _item(f, a, now)
+        d['src'], d['words'] = words(a['st'], 40)
+        return {**d, 'now': int(now * 1000), 'task': a['task'], 'links': a['links']}

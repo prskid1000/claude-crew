@@ -22,9 +22,9 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L30-105 core · L108-268 routes · L271-497 events · L500-750 lifecycle
+Sections: L30-105 core · L108-283 routes · L286-512 events · L515-765 lifecycle
 """
-import contextlib, json, os, secrets, subprocess, sys, threading, time
+import contextlib, json, os, re, secrets, subprocess, sys, threading, time
 import os.path as osp
 
 # ---- core: the access check, the request handler, the route table
@@ -125,7 +125,8 @@ def _health(req, path, body):
 @route('GET', '*')
 def _file(req, path, body):
     """GET / = the dashboard; GET /<rel> = a page or image under the report folder (no '..', known types only); an unchanged
-    file (If-None-Match = its ETag) is a 304: a swap reloads only the section files that changed."""
+    file (If-None-Match = its ETag) is a 304. A section file is no-store: a swap writes into the same document, there Chrome takes a
+    script it once loaded again without asking (no-cache too), and the page showed 7 h old rows as current (owner 2026-12-29)."""
     import urllib.parse
     base = osp.realpath(report_dir())
     f = osp.realpath(osp.join(base, urllib.parse.unquote(path.lstrip('/')) or SHELL))
@@ -133,7 +134,7 @@ def _file(req, path, body):
     if not f.startswith(base + os.sep) or ext not in TYPES or not osp.isfile(f):
         return 404, 'text/plain', 'not found (bossy.py supervise builds the dashboard)'
     st = os.stat(f)
-    tag = {'ETag': f'"{st.st_mtime_ns:x}-{st.st_size:x}"', 'Cache-Control': 'no-cache'}
+    tag = {'ETag': f'"{st.st_mtime_ns:x}-{st.st_size:x}"', 'Cache-Control': 'no-store' if re.fullmatch(r'/supervise-data/[a-z]+\.js', path) else 'no-cache'}
     if req.headers.get('If-None-Match') == tag['ETag']:
         return 304, TYPES[ext], b'', tag
     with open(f, 'rb') as fh:
@@ -167,8 +168,8 @@ def _age_s(stamp, now):
 
 
 _SWEEP_SEEN = {'key': None, 'at': None, 'os': None, 'next': None}
-SECTIONS = ('head', 'flags', 'now', 'timeline', 'done', 'runs', 'holds', 'machine', 'trends', 'settings')   # lib/dash_live.py write_dash_files' files
-LIVE = ('now', 'timeline', 'runs')   # the sections the board feeds: a Runs gather draws them
+SECTIONS = ('head', 'flags', 'timeline', 'done', 'runs', 'holds', 'machine', 'trends', 'settings')   # lib/dash_live.py write_dash_files' files
+LIVE = ('flags', 'timeline', 'runs')   # the sections the board and the questions feed: a Runs gather draws them
 _COLL = {'viewer': 0.0, 'full': 0.0, 'runs': 0.0, 'checked': {}, 'last': ''}
 _GATHER = threading.Lock()   # one gather at a time (single-flight)
 
@@ -200,7 +201,6 @@ def _later(a, b):
 def sweep_info(sw, now):
     """The newest report's header facts, the one source of the page's header (owner 2026-12-04): at, age, heartbeat limit, osNext and its
     minutes from at, and stale = older than 2 x the longer of supervise.heartbeatMinutes and the report's own NEXT gap (or no report)."""
-    import re
     nx = re.search(r'(\d+(?:\.\d+)?)', str(_SWEEP_SEEN['next'] or ''))
     hb = max(float(kit_param('supervise.heartbeatMinutes') or 0), float(nx.group(1)) if nx else 0) or 15.0
     age, osn = _age_s(sw, now), _SWEEP_SEEN['os']
@@ -240,14 +240,29 @@ def _live(req, path, body):
     return 200, 'application/json', live_data()
 
 
+OWN = {'Cross-Origin-Resource-Policy': 'same-origin'}
+
+
+def _foreign(req):
+    """The refusal for another site's request, else None: its <img> or <script> carries no Origin, but the browser names it in Sec-Fetch-Site."""
+    return None if req.headers.get('Sec-Fetch-Site', 'none') in ('same-origin', 'none') else (403, 'text/plain', 'another site', OWN)
+
+
+@route('GET', '/api/running')
+def _running(req, path, body):
+    """Who runs now and what they think (lib/thoughts.py), read when a page asks, kept in memory only; ?id= one agent's panel."""
+    from bossy.lib import thoughts
+    if no := _foreign(req):
+        return no
+    i = req.path.partition('?id=')[2]
+    out = thoughts.panel(i) if i else thoughts.running()
+    return (200 if out else 404, 'application/json', out or {'error': 'this agent is not known any more'}, OWN)
+
+
 def _screens(req, path):
-    """The recorder's answer (lib/screens.py: another process, its key stays here); down: 503, the watch thread starts it. Only this
-    page asks: another site's <img> carries no Origin, but the browser names it in Sec-Fetch-Site."""
+    """The recorder's answer (lib/screens.py: another process, its key stays here); down: 503, the watch thread starts it."""
     from bossy.lib import screens
-    own = {'Cross-Origin-Resource-Policy': 'same-origin'}
-    if req.headers.get('Sec-Fetch-Site', 'none') not in ('same-origin', 'none'):
-        return 403, 'text/plain', 'another site', own
-    return (*(screens.ask(path) or (503, 'application/json', {'error': 'the recorder is not running'})), own)
+    return _foreign(req) or (*(screens.ask(path) or (503, 'application/json', {'error': 'the recorder is not running'})), OWN)
 
 
 @route('GET', '/api/screens')
