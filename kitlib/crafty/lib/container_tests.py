@@ -3,13 +3,14 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L17-172 poms · L175-232 reactor · L235-332 engine · L335-638 java incremental
+Sections: L18-173 poms · L176-233 reactor · L236-333 engine · L336-685 java incremental
 """
-import contextlib, datetime as dt, fnmatch, hashlib, importlib, os, re
+import contextlib, datetime as dt, fnmatch, hashlib, importlib, json, os, re, time
 import os.path as osp
 import xml.etree.ElementTree as ET
 
-from _kit import params
+from _kit import params, paths
+from _kit.jsonio import read_json, write_atomic
 from _kit.os_ import agent_id
 from _kit.proc import run_exe, which
 
@@ -515,6 +516,45 @@ def java_inc_record_sums(wt, dirty):
     return sums
 
 
+def java_inc_pending_record(wt, d, head, deps):
+    """The baseline a full compile of today's sources will leave, kept in the pending mark while the run is on."""
+    at, roots = time.time(), java_inc_scope(wt, d) or ['.']
+    dirty = list(dict.fromkeys(x for x in _git_lines(wt, 'diff', '--name-only', 'HEAD', '--', *roots) + _git_lines(wt, 'ls-files', '--others', '--exclude-standard', '--', *roots)
+                               if x.endswith('.java')))
+    return {'sha': head, 'n': 0, 'at': at, 'dirty': dirty, 'sums': java_inc_record_sums(wt, dirty), 'deps': deps}
+
+
+def java_inc_resume(wt, d):
+    """The record of a full run stopped after its compile (a test report of its time proves it); None on any doubt: compile clean."""
+    rec = read_json(osp.join(d, 'target', 'javainc-full.pending')) or {}
+    if not rec.get('sha') or not rec.get('at') or not tests_ran(d, rec['at']):
+        return None
+    since = rec['at'] - 2   # clock slack: one file too many only compiles it again
+
+    def newer(f):
+        with contextlib.suppress(OSError):
+            return osp.getmtime(f) >= since
+        return False
+    files = _git_lines(wt, 'ls-files', '--cached', '--others', '--exclude-standard')
+    if not files:   # git failed: unknown is not "nothing edited"
+        return None
+    edited = [f for f in files if (f.endswith('.java') or BUILD_IN_RX.search(f)) and newer(osp.join(wt, f))]
+    if any(BUILD_IN_RX.search(f) for f in edited):
+        return None
+    for kind, src, gen in (('classes', 'main', 'generated-sources'), ('test-classes', 'test', 'generated-test-sources')):
+        top, made = osp.join(d, 'target', kind), {}
+        for x, _, fs in os.walk(osp.join(d, 'target', gen)):   # walked once: a lookup per class is cheap
+            for f in fs:
+                made.setdefault(f, []).append(osp.join(x, f))
+        for x, _, fs in os.walk(top):
+            for f in fs:
+                if f.endswith('.class') and '$' not in f and newer(osp.join(x, f)):   # a source added and removed again leaves its class
+                    name = osp.relpath(osp.join(x, f), top)[:-6] + '.java'
+                    if not osp.exists(osp.join(d, 'src', src, 'java', name)) and not any(p.endswith(os.sep + osp.normpath(name)) for p in made.get(osp.basename(name), [])):
+                        return None
+    return dict(rec, at=paths.kit_stamp(), dirty=list(dict.fromkeys(rec.get('dirty', []) + edited)), sums=dict(rec.get('sums') or {}, **dict.fromkeys(edited, '?')))
+
+
 def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
     """{mode incremental | verify | full, cmd, base, why, head, n, touched, ...} of module d in worktree wt."""
     rec = rec or {}
@@ -531,8 +571,15 @@ def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
         reset_java_inc_status(d, tests=with_tests)
         return p
     cls = osp.join(d, 'target', 'classes')
-    if osp.exists(osp.join(d, 'target', 'javainc-full.pending')):
-        return full('last full run unfinished')   # killed or failed after its clean
+    mark = osp.join(d, 'target', 'javainc-full.pending')
+    if osp.exists(mark):
+        done = java_inc_resume(wt, d) if with_tests else None
+        if not done:
+            return full('last full run unfinished')   # killed or failed before its compile ended
+        rec, p['n'] = done, 0
+        write_atomic(osp.join(d, 'target', 'kit-javainc.json'), json.dumps(rec, indent=2))
+        os.remove(mark)
+        print('[check] java: the stopped run had finished its compile: its classes are the baseline')
     if not rec.get('sha') or not osp.exists(cls) or not any(f.endswith('.class') for _, _, fs in os.walk(cls) for f in fs):
         return full('no baseline build')
     if run_exe('git', ['-C', wt, 'cat-file', '-e', f"{rec['sha']}^{{commit}}"]).code:

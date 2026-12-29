@@ -2,8 +2,8 @@
 Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['state'] = {src_key, main_skip, java_inc}, ck['cmd'] =
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
 Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
-Sections: L15-45 check builds · L48-131 check stamps · L134-217 main skip · L220-302 java incremental · L305-320 ci runs ·
-  L323-370 run digest
+Sections: L15-45 check builds · L48-131 check stamps · L134-217 main skip · L220-307 java incremental · L310-325 ci runs ·
+  L328-375 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -264,6 +264,9 @@ def java_inc_check(d, cmd, force=False, ck=None):
             return cmd
     top, f = git_top(d), osp.join(d, 'target/kit-javainc.json')
     rec = None if force else read_json(f)
+    mark = osp.join(d, 'target/javainc-full.pending')
+    if force and osp.exists(mark):   # emptied, not removed: a stopped run's compile is no baseline for a forced clean one,
+        write_atomic(mark, '')       # and a -Force stopped before its clean still owes one
     o, deps = ct.java_inc_opts({'javaIncremental': jc}), java_inc_deps(d)
     p = ct.java_inc_plan(top, d, cmd, o, rec, deps, with_tests=True)
     if p.get('mode') == 'verify':   # no second build to compare in a step: a full one
@@ -272,6 +275,8 @@ def java_inc_check(d, cmd, force=False, ck=None):
     ms = st.get('main_skip')
     p.update(file=f, deps=deps, srcKey=ms['key'].split(' ')[0] if ms else str(source_key(d, MAIN_TEST_RX) or ''))
     st['java_inc'] = p
+    if p['mode'] == 'full':
+        write_atomic(osp.join(d, 'target/javainc-full.pending'), json.dumps(ct.java_inc_pending_record(top, d, p['head'], deps)))
     why = '-Force' if force and p['mode'] == 'full' else p.get('why')
     tail = (' (a clean compile of the module)' if p['mode'] == 'full'
             else '; a stale class shows (NoSuchMethodError, NoClassDefFoundError, an error outside your change): -Force compiles clean')
