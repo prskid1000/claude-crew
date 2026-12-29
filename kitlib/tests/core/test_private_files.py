@@ -326,6 +326,9 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
         assert 'rule private-file' in (run(c) or ''), c
     assert not list(filter(run, ('git grep other', 'cd sub && git grep API_KEY', 'git -C sub grep API_KEY', "git grep 'other = 2$'", 'git grep -ne other', 'git grep API_KEY no-such-branch', "git grep API_KEY -- '*.py'", "git grep API_KEY -- ':!.env'", "git diff HEAD -- . ':!.env'", "git grep -n 'other = ' HEAD -- '*.py'", 'git log --grep=API_KEY --oneline')))
     assert 'print it first' in run('cat $(git ls-files)') and 'print it first' not in run('cat .env')
+    with monkeypatch.context() as few:   # the $( ) hint of a tree search: only an ls or find list makes the search run here
+        few.setattr(gl, '_PRIV_NODES', 1)
+        assert 'A $( ) makes' in run('diff -r sub $(ls -d s*)') and 'A $( ) makes' not in run('x=$(git log -1); diff -r sub .')
     assert 'git grep <pattern> <hash> <hash>' in run('git grep zz_old $(git rev-list --all)') and not run('git grep other HEAD HEAD~1 -- sub')   # the call the hint names
     for c in ('for r in sub .; do git -C $r grep API_KEY; done', 'git -C "$r" grep API_KEY; for r in sub; do :; done'):   # a folder not read stays refused
         assert 'rule private-file' in (run(c) or ''), c
@@ -619,3 +622,40 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
         out = run(c)
         assert isinstance(out, str) and 'rule private-file' in out, (c, out)
         assert not run(c, 'kitty'), c
+
+
+@pytest.mark.real
+def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
+    import subprocess
+    import time
+    from crafty.lib import guard_localenv as gl
+    R, C = tmp_path / 'R', tmp_path / 'C'
+    for f, t in {R / 'conf/.env': 'API_KEY=made_up', R / 'sub/b.py': 'API_KEY = 1', C / 'a.py': 'API_KEY = 1'}.items():
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text(t + '\n', encoding='utf-8')
+    for r in (R, C):
+        for a in (['init', '-q'], ['add', '-A', '-f'], ['-c', 'user.name=t', '-c', 'user.email=t@example.com', 'commit', '-qm', 'x', '--no-gpg-sign']):
+            subprocess.run(['git', '-C', str(r), *a], check=True)
+    at = lambda d, c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': d.as_posix()}}) or ''
+    root, G = R.as_posix(), 'git grep API_KEY'
+    heads = ['cd ../conf', 'c"d" ../conf', "'c'd ../conf", 'c\\d ../conf', 'cd ../con?', 'cd ../[c]onf', f'HOME={root}/conf; cd', f'export HOME={root}/conf; cd ~', f'OLDPWD={root}/conf; cd -']
+    if os.name == 'nt':   # paths Git Bash reads differently from Windows
+        d, rest = root[0].lower(), root[2:]
+        heads += [f'cd {p}/conf' for p in (f'///{d}{rest}', f'/./{d}{rest}', f'/usr/../{d}{rest}', f'/tmp/../{d}{rest}', f'/proc/cygdrive/{d}{rest}', '/proc/self/cwd/..', '../' * len(root.split('/')) + f'../{d}{rest}')]
+        heads += [f'cd /; cd {d}{rest}/conf']
+        assert not [c for c in (f'cd /; cd {d}{rest}/conf; cat .env', f'OLDPWD={root}/conf; cd -; cat .env') if 'rule private-file' not in at(R / 'sub', c)]
+    sub = [f'{h}; {G} HEAD' for h in heads]
+    sub += ['cd ../conf; g"it" grep API_KEY', "cd ../conf; g''it grep API_KEY", 'git -C ../con* grep API_KEY', 'git -C ../{conf,x} grep API_KEY',
+            'cd ..; r=sub; for r in conf; do git -C $r grep API_KEY; done', 'cd ..; r=sub; for r in conf; do git grep API_KEY HEAD -- $r; done']
+    sub += ['cd ../conf; GIT grep API_KEY', 'GIT -C ../conf grep API_KEY'] if os.name == 'nt' else []
+    there = [f'export GIT_D"IR"={root}/.git; {G} HEAD', 'git clone -q ../R new && git -C new grep API_KEY', 'git -C ../R worktree add -q --detach ../C/w && git -C w grep API_KEY',
+             'git fetch -q ../R main && git grep API_KEY FETCH_HEAD', 'git remote add r ../R; git fetch -q r; git grep API_KEY r/main', 'git pull -q ../R main; git grep API_KEY', 'git clone -q --bare ../R b.git && git -C b.git grep API_KEY HEAD']
+    assert not [c for c in sub if 'rule private-file' not in at(R / 'sub', c)] and not [c for c in there if 'rule private-file' not in at(C, c)]
+    for c in (f'{G} HEAD', f'cd ../sub && {G}', 'git -C ../su? grep API_KEY', f'HOME={root}; cd ~/sub; {G}', 'cd ../sub; g"it" grep -n API_KEY', 'r=sub; for r in sub; do git -C ../$r grep API_KEY; done', 'git fetch -q origin main && git grep other origin/main'):
+        assert not at(R / 'sub', c), c
+    for c in (f'{G} HEAD', 'git fetch -q . main && git grep API_KEY FETCH_HEAD', f'git pull -q; {G}', f"git fetch -q ../R main; {G} FETCH_HEAD -- '*.py'"):
+        assert not at(C, c), c
+    start = time.monotonic()
+    for long in ('cd sub; ' * 40 + 'echo ' + 'a ' * 5000 + '; ' + G, 'c"d" x ' + 'a' * 20000 + '/ ; ' + G, 'HOME=x; ' * 500 + 'cat ' + 'y/z ' * 2000):
+        at(C, long)
+    assert time.monotonic() - start < 15
