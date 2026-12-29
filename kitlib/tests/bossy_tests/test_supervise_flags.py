@@ -364,6 +364,17 @@ def test_release_stops_the_agents_gate_waiters(kit_env, monkeypatch):
     monkeypatch.setattr(release_cleanup.proc, 'kill_tree', killed.append)
     assert not release_cleanup.stop_agent_builds('other', 'left') and len(release_cleanup.stop_agent_builds('ag', 'left')) == 2
     assert killed == [os.getpid()] * 2
+    run, q = (os.path.join(gate.gate_ledger(), d, f'{os.getpid()}.json') for d in ('', 'queue'))
+    os.remove(run)   # only a waiter now; it starts between the two reads
+    real = release_cleanup._ledger_entries
+
+    def starts(queue=False):
+        out = real(queue)
+        if os.path.exists(q):
+            os.replace(q, run)
+        return out
+    monkeypatch.setattr(release_cleanup, '_ledger_entries', starts)
+    assert release_cleanup.stop_agent_builds('ag', 'left')
 
 
 def test_api_beat_ledger_counts_adapter_calls(kit_env, monkeypatch):
