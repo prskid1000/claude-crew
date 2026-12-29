@@ -72,7 +72,7 @@
     var by = j.ended, n = 0, xs = ['failed', 'stopped', 'blocked'].filter(function (s) { return by[s] }).map(function (s) { return by[s] + ' ' + s })
     Object.keys(by).forEach(function (s) { n += by[s] })
     box.hidden = !n; put(box.querySelector('.cnt'), '(' + [n].concat(xs).join(' · ') + ')')
-    var k = v + '\n' + JSON.stringify(j.done), hits = j.done.filter(function (a) { return has(hay(a)) }), m = hits.length
+    var k = v + '\n' + n + JSON.stringify(j.done), hits = j.done.filter(function (a) { return has(hay(a)) }), m = hits.length
     if (X.dk === k) return m
     X.dk = k
     if (!cells) { cells = el('span', 'gs hm the'); cells.tabIndex = 0; cells.setAttribute('role', 'img') }
@@ -87,7 +87,7 @@
       var e = el('div', 'thf f'), m = el('span'), l = LOOK[a.out]; m.append(el('b', '', a.name)); m.title = a.name + ' · ' + who(a)
       var t = el('span', '', rest(a)); t.title = t.textContent
       e.append(el('span', 'chip ' + l[0], l[1]), m, t, el('span', '', hm(a.at) + ' · ' + span(a.at - a.since))); e.dataset.q = hay(a); press(e, a.id); return e
-    }), v ? (m > ROWS || n > j.done.length ? el('p', 'm', [m > ROWS ? 'The newest ' + ROWS + ' of ' + m + ' that match; the bright cells above are all of them.' : '', n > j.done.length ? 'The filter looks at the ' + j.done.length + ' cells above, not at all ' + n + '.' : ''].filter(Boolean).join(' ')) : []) : n > ROWS ? el('p', 'm', 'The newest ' + ROWS + ' of ' + n + '. The cells above: ' + (n > j.done.length ? 'the ones that failed, stopped or were blocked, then the newest others, ' + j.done.length + ' in all.' : 'all of them.')) : [])
+    }).concat(v ? (m > ROWS || n > j.done.length ? el('p', 'm', [m > ROWS ? 'The newest ' + ROWS + ' of ' + m + ' that match; the bright cells above are all of them.' : '', n > j.done.length ? 'The filter looks at the ' + j.done.length + ' cells above, not at all ' + n + '.' : ''].filter(Boolean).join(' ')) : []) : n > ROWS ? el('p', 'm', 'The newest ' + ROWS + ' of ' + n + '. The cells above: ' + (n > j.done.length ? 'the ones that failed, stopped or were blocked, then the newest others, ' + j.done.length + ' in all.' : 'all of them.')) : []))
     return m
   }
   function rest(a) { return (a.result || '').replace(new RegExp('^' + LOOK[a.out][1] + '(?: · |[.]?$)', 'i'), '') }   // the chip says the word already
@@ -169,7 +169,7 @@
     Object.keys(R).forEach(function (i) {
       var r = R[i], a = r.a, w = a.words[0]
       put(r.ago, a.state === 'quiet' || a.state === 'wait' ? 'for ' + span(t - a.at) : w ? span(t - Date.parse(w.at)) + ' ago' : '')
-      r.work.hidden = !(a.state === 'run' && a.busy && t - a.busy > 8000); put(r.work, 'working ' + span(t - a.busy)); put(r.up, 'since ' + hm(a.since))
+      r.work.hidden = !(a.state === 'run' && a.busy && t - a.busy > 8000); put(r.work, r.work.hidden ? '' : 'working ' + span(t - a.busy)); put(r.up, 'since ' + hm(a.since))
     })
     Object.keys(G).forEach(function (i) { var g = G[i]; put(g.up, g.j.since ? 'for ' + span(t - g.j.since) : '') })
     sec.classList.toggle('old', !!late); box.classList.toggle('old', !!late)

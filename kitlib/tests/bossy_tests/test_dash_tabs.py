@@ -266,9 +266,19 @@ def test_the_cells_of_a_run(crew):
     assert x['tip'] == 'Run'   # a run's name is masked in the popover too
 
 
+def test_a_cell_names_the_rest_for_the_filter(crew, monkeypatch):
+    use = lambda i, d: {'type': 'tool_use', 'id': i, 'name': 'Bash', 'input': {'command': 'x', 'description': d}}
+    b, a = crew('b', use('b1', 'Read the card'), ago=2000), crew('a', use('1', 'Run the tests'), ago=2000)
+    for x, n in ((a, 'devy-a'), (b, 'devy-b')):
+        _boarded(x, crew.now, 'pair-run', n, 2100)
+    monkeypatch.setattr(th, 'NAMED', 1)
+    c = th.running(crew.now)['tree'][0]['groups'][0]['heat'][str(int((crew.now - 2000) // th.SLOT))]
+    assert c['more'] == 1 and len(c['by']) == 1 and len(c['also']) == 1 and {'devy-a', 'devy-b'} == {n[-7:-1] for n in [c['by'][0]['name']] + c['also']}
+
+
 def test_how_an_agent_ended():
     for text, want in (('{"verdict": "fail"}', 'failed'), ('{"status": "blocked"}', 'blocked'), ('{"verdict": "pass", "failed": 0}', 'done'), ('BLOCKED, not merged.', 'blocked'), ('**Failed**: two checks', 'failed'),
-                       ('Failed tests are fixed now.', 'done'), ('**Fail at 2cd44cdb3: 2 blocking**', 'failed'), ('Fail at login is fixed', 'done'), ('BLOCKING findings: none', 'done'), ('{"result": "Failed tests are fixed"}', 'done'), ('{"result": "fail"}', 'failed'), ('{"status": "error"}', 'failed'), ('', 'done'),
+                       ('Failed tests are fixed now.', 'done'), ('**Fail at 2cd44cdb3: 2 blocking**', 'failed'), ('Fail at `2cd44cdb3`: 2 blocking', 'failed'), ('Fail at login is fixed', 'done'), ('BLOCKING findings: none', 'done'), ('{"result": "Failed tests are fixed"}', 'done'), ('{"result": "fail"}', 'failed'), ('{"status": "error"}', 'failed'), ('', 'done'),
                        ('**Verdict: FAIL** at 2cd44, with 3 findings', 'failed'), ('Verdict: blocking findings none', 'done'), ('Result: failed', 'failed'), ('Result: FAILED 3 of 9', 'failed'),
                        ('Result: failed tests are fixed', 'done'), ('Status: Blocked - no login', 'blocked'), ('{"result": "Failed - two checks"}', 'failed')):
         assert th.outcome('done', text) == want, text

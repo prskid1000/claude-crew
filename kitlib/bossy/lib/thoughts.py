@@ -312,7 +312,7 @@ def outcome(state, text):
         m = re.match(r'(fail|red|error|block)(?:ed|ure)?' + (r'\b' if w else END), w or str(j.get('result') or ''), re.I)
     else:
         m = re.match(r'[\W_]*(?:verdict[\W_]+(fail|block)(?:ed)?\b|(?:result|status)[\W_]+(fail|block)(?:ed)?' + END + ')', b, re.I) \
-            or re.match(r'[\W_]*(?:(?i:result|status)[\W_]+)?((?:FAIL|BLOCK)(?=(?:ED)?\b)|(?:Fail|Block)(?=ed' + END + r')|Fail(?=' + END + r'|\s+at\s+[0-9a-f]{7,40}\b))', b)
+            or re.match(r'[\W_]*(?:(?i:result|status)[\W_]+)?((?:FAIL|BLOCK)(?=(?:ED)?\b)|(?:Fail|Block)(?=ed' + END + r')|Fail(?=' + END + r'|\s+at\s+[`*]*[0-9a-f]{7,40}\b))', b)
     return 'done' if not m else 'blocked' if m.group(m.lastindex).lower() == 'block' else 'failed'
 
 
