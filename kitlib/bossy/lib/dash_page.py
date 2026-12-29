@@ -2,7 +2,7 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-740 page · L743-943 delivery · L946-1307 page assets
+Sections: L17-49 rows · L52-740 page · L743-943 delivery · L946-1309 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
@@ -1175,6 +1175,8 @@ THOUGHTS_CSS = (
     '.thh{flex:none;width:220px;height:14px;align-self:center;grid-template-columns:repeat(var(--n),minmax(0,1fr))}.thh i{background:color-mix(in srgb,var(--sage) var(--a),var(--sf2))}.thh i.na{background:none;box-shadow:inset 0 0 0 1px var(--ln)}'
     '.the{grid-template-columns:repeat(auto-fill,18px);height:auto;margin:2px 0 8px;gap:3px}.the i{height:18px;line-height:18px;font-size:11px;background:color-mix(in srgb,var(--sage) 45%,var(--sf))}.the i:is(.failed,.stopped){background:color-mix(in srgb,var(--act) 45%,var(--sf))}.the i.blocked{background:color-mix(in srgb,var(--watch) 45%,var(--sf))}'
     '.thl .chip.ths{margin:0 6px 0 0}.thl .rgh>.thh+.tht{min-width:92px}.tht>.chip{margin:0 0 3px}:is(.thh,.the):focus-visible{outline:2px solid var(--sage);outline-offset:2px}:is(.thh,.the) i.tp-kf{box-shadow:inset 0 0 0 1.5px var(--fg)}'
+    '.flq .thx{display:none}.the i.dm{opacity:.28}.thh i.dm{opacity:.3}.thh i.mt{box-shadow:inset 0 -3px 0 var(--fg)}.thq{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:12.5px;color:var(--mt);overflow-wrap:anywhere}.thq>span{min-width:0}.tho2{display:none}:root:has(.tabs1 .nh:not([hidden])) .thq.empty>.tho2{display:inline}'
+    '.thq.empty{justify-content:center}.thq .ga{margin:0;min-height:28px}div.thq:has(>.ga:not([hidden])){margin:8px 0 10px}p.thq{margin:0 0 8px}[data-tab=now] #nm{display:none!important}'
     '.thp{width:min(820px,94vw)}.thp .tvph{align-items:flex-start}.thp .tvph>div{flex:1;min-width:0}.thp .tvph b{font-size:15px}.thp .tvph small{display:block;color:var(--mt);font-size:12px}.thb{padding:12px 16px 18px}.thb p{margin:0 0 8px;font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}'
     '.thk{display:flex;flex-wrap:wrap;gap:8px;align-items:center}.thk:empty{display:none}.thz{list-style:none;margin:12px 0 0;padding:0}.thz li{display:grid;grid-template-columns:64px minmax(0,1fr);gap:12px;padding:8px 0;border-top:1px solid var(--ln);font-size:13.5px;line-height:1.5;overflow-wrap:anywhere}'
     '.thz time{color:var(--mt);font-size:12px;font-variant-numeric:tabular-nums;line-height:20px}@media(prefers-reduced-motion:no-preference){.thi{animation:thi .7s ease-out}.thg::before{animation:thb 2.4s ease-in-out infinite}@keyframes thi{from{opacity:0;transform:translateY(-4px)}}@keyframes thb{50%{opacity:.3}}}'

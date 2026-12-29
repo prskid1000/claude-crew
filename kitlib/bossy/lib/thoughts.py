@@ -267,7 +267,7 @@ def tree(live):
 
 # ---- cells: a run's work per time slot, how an agent ended
 def heat(groups, now):
-    """Each group's strip from all its agents, the ended too: heat {slot number: {n (steps), more (agents not named), by: [{name, n, bad, at, end, step}]}},
+    """Each group's strip from all its agents, the ended too: heat {slot number: {n (steps), more (agents not named), also (their names, for the filter), by: [{name, n, bad, at, end, step}]}},
     blind (ms; before it an agent's work was not read: the feed starts at a long transcript's end)."""
     by = {g['id']: g for g in groups}
     for g in groups:
@@ -289,13 +289,13 @@ def heat(groups, now):
                 x = acts.get(k) or {'n': 0, 'bad': 0, 'at': k * SLOT, 'end': 0, 'step': step, 'said': ''}
                 acts[k] = {**x, 'end': max(x['end'], min(now, (k + 1) * SLOT - 1))}
         for k, x in acts.items():
-            c = g['heat'].setdefault(str(k), {'n': 0, 'more': 0, 'by': []})
+            c = g['heat'].setdefault(str(k), {'n': 0, 'more': 0, 'also': [], 'by': []})
             c['n'] += x['n']
             c['by'].append({'name': _short(name), 'n': x['n'], 'bad': x['bad'], 'at': int(x['at'] * 1000), 'end': int(x['end'] * 1000), 'step': _short(x['step']) or ('' if x['said'].lstrip().startswith(('{', '```')) else _short(x['said']))})   # a report's JSON is no step
     for g in groups:
         for c in g['heat'].values():
             c['by'].sort(key=lambda x: (-x['n'], x['at'], x['name']))
-            c['more'], c['by'] = max(0, len(c['by']) - NAMED), c['by'][:NAMED]
+            c['more'], c['also'], c['by'] = max(0, len(c['by']) - NAMED), [x['name'] for x in c['by'][NAMED:]], c['by'][:NAMED]
 
 
 END = r'(?=\s*(?:[·:,.*(–—]|-\s|$))'   # the word stands alone: "Failed tests are fixed" is no failure
@@ -312,7 +312,7 @@ def outcome(state, text):
         m = re.match(r'(fail|red|error|block)(?:ed|ure)?' + (r'\b' if w else END), w or str(j.get('result') or ''), re.I)
     else:
         m = re.match(r'[\W_]*(?:verdict[\W_]+(fail|block)(?:ed)?\b|(?:result|status)[\W_]+(fail|block)(?:ed)?' + END + ')', b, re.I) \
-            or re.match(r'[\W_]*(?:(?i:result|status)[\W_]+)?((?:FAIL|BLOCK)(?=(?:ED)?\b)|(?:Fail|Block)(?=ed' + END + '))', b)
+            or re.match(r'[\W_]*(?:(?i:result|status)[\W_]+)?((?:FAIL|BLOCK)(?=(?:ED)?\b)|(?:Fail|Block)(?=ed' + END + r')|Fail(?=' + END + r'|\s+at\s+[0-9a-f]{7,40}\b))', b)
     return 'done' if not m else 'blocked' if m.group(m.lastindex).lower() == 'block' else 'failed'
 
 
