@@ -602,7 +602,7 @@ def say_list(env, rows, mrs=()):
     i = f"list-{paths.hash_text(json.dumps(d, sort_keys=True))[:12].lower()}"
     f = osp.join(paths.kit_path('deploys', create=True), f'{i}.json')
     jsonio.write_atomic(f, json.dumps({'id': i, **d}, ensure_ascii=False, indent=1))
-    print(f'{i} ({f}): nothing deployed. Show the person every line above; after their yes to it: decide record -Gate deploy -Item {env} -Source chat -Answer yes -List {i}')
+    cli.put([f'{i} ({f}): nothing deployed. Show the person every line above; after their yes to it: decide record -Gate deploy -Item {env} -Source chat -Answer yes -List {i}'])
 
 
 def unlisted(decision, env, rc, dep, repo, src, early=False, mrs=()):
