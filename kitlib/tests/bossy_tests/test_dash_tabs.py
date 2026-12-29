@@ -261,7 +261,7 @@ def test_the_running_list_is_the_runs_tabs_tree(crew, tmp_path, monkeypatch):
     _boarded(crew('r', w, ago=6, kind='revy'), t, 'kitty-7', 'revy-1', 300)   # its reviewer stands by it
     _boarded(tmp_path / 'tr' / 's1.jsonl', t, 'one-job', 'coordinator-1', 9950)   # the session's own row makes no run
     crew('d', w, ago=6, kind='opsy')   # no board row
-    odd = _boarded(crew('u', w, ago=6, kind='opsy'), t, 'odd', 'opsy-u', 100)   # a stamp nobody can read
+    odd = _boarded(crew('u', w, ago=6), t, 'odd', 'devy-u', 100, str(brief))   # a stamp nobody can read
     odd.write_text(json.dumps({**json.loads(odd.read_text(encoding='utf-8')), 'joined': 'soon'}), encoding='utf-8')
     _boarded(crew('z', w, ago=6, ses='s2'), t, 'one-job', 'devy-z', 200)
     live = Path(th.paths.kit_path('live-sessions'))
@@ -271,7 +271,7 @@ def test_the_running_list_is_the_runs_tabs_tree(crew, tmp_path, monkeypatch):
     shape = lambda r: [(s['name'], [(g['name'], g['run'], [i[6:] for i in g['agents']]) for g in s['groups']]) for s in r['tree']]
     r = th.running(t)
     first = shape(r)
-    assert first == [('codebase-ed', [('Driver rules and waiting time', 'tms-stops', ['a', 'b']), ('Pair run', 'pair-run', ['p', 'q']), ('Left run', 'left-run', ['m']), ('Build', '', ['one']), ('Kit', '', ['k', 'r']), ('Deploy', '', ['d', 'u'])]),
+    assert first == [('codebase-ed', [('Driver rules and waiting time', 'tms-stops', ['a', 'b']), ('Pair run', 'pair-run', ['p', 'q']), ('Left run', 'left-run', ['m']), ('Build', '', ['one', 'u']), ('Kit', '', ['k', 'r']), ('Deploy', '', ['d'])]),
                      ('s2', [('Build', '', ['z'])])]
     assert r['tree'][0]['groups'][0]['since'] == int((t - 9000) * 1000)
     gone.unlink()
@@ -293,6 +293,8 @@ def test_a_runs_name_in_words(crew, monkeypatch):
         assert th._title({'contracts': c + '.contracts.md'}) == ('' if c == 'briefs/n' else 'Driver rules'), c
     head('Plan for the staging password: hunter2 on the box')
     assert th._title({'contracts': str(rt / 'briefs' / 'n.contracts.md')}) == ''
+    head('Plan: call 9876543210 for the rules')
+    assert '98765' not in th._title({'contracts': str(rt / 'briefs' / 'n.contracts.md')})
     from bossy.lib import usage
     monkeypatch.setitem(usage._LAUNCH, 'recs', [])
     monkeypatch.setitem(usage._LAUNCH, 'at', crew.now + 99)
