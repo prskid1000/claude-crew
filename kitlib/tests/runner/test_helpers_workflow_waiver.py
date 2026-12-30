@@ -469,3 +469,109 @@ def test_a_death_in_the_handoff_hold_or_follow_up_step_is_never_a_silent_pass():
     assert 'notHeld' not in str(testy_run(1, {})['result'])
     out = testy_run(1, {}, 'add-followups')
     assert any('WARNING follow-ups not added: L1W (' in x for x in out['logs']) and not any('checks: \n' in x + '\n' for x in out['logs']), out['logs']
+
+
+LEAK_V = {'findings': [{'mr': U1, 'file': 'x', 'line': 1, 'severity': 'blocking', 'problem': 'tenant leak', 'fix': 'f'}]}
+NO_FINDING = {'findings': []}
+ASKS = [{'id': 'a', 'items': 'T-1, T-2', 'debate': {'item': 'T-2', 'question': 'which?', 'options': ['x', 'y']}}]
+
+
+def test_buildy_a_second_item_under_one_decision_is_never_lost():
+    """Two items wait for one decision: each is built with the answer, or stays open."""
+    yes, no = {'ok': True, 'output': 'ANSWERED dec-1: A'}, {'ok': False, 'output': 'PENDING'}
+    slow = {'steps': {'_': {'steps.dev.debate': 'off', 'ask.waitMinutes': 1}, 'by': {}}}
+    new = built(1, needsDecision=[{'item': 'I-2', 'decisionId': 'dec-1', 'question': 'q'}])   # the fix round finds a second item under the same decision
+    base = {**CI3, 'build:a': need('dec-1'), 'resume:a': [built(1)] * 2, 'review:a': [LEAK_V, NO_FINDING], 'pickup:dec-1': no}
+    out, labels = buildy({**base, 'decide:a': [yes] * 2, 'fix:a': new}, config=OFF)
+    assert labels.count('resume:a') == 2 and 'item I-2' in step(out, 'resume:a', 1)['prompt'], labels
+    for fix, left in ((new, ['I-dec-1', 'I-2']), (need('dec-1', done=['I-dec-1']), ['I-dec-1'])):
+        got = buildy({**base, 'decide:a': [no] * 6, 'fix:a': fix}, config=slow)[0]['result']
+        assert [d['id'] for d in got['deferred']] == left, got['deferred']
+
+
+def test_buildy_a_dead_code_review_keeps_the_data_findings():
+    """The review returned nothing: what datay found is still in openFindings."""
+    got = _next_a({**CI3, **mute('review:a'), 'migration-review:a': LEAK_V}, agents=[{'id': 'a', 'items': 'T-1', 'migrations': True}], config=OFF)[0]
+    assert 'tenant leak' in [f['problem'] for f in got['openFindings']], got['openFindings']
+
+
+def test_buildy_an_area_the_batch_puts_off_keeps_its_resume_record():
+    """Answers, MRs and done items of an area behind the batch go on to the next run."""
+    ag = [{'id': 'b', 'items': 'T-1'}, {'id': 'a', 'items': 'T-1, T-2', 'debate': {'item': 'T-2', 'question': 'which?', 'options': ['x', 'y']}}]
+    a = {'skip': [], 'answers': ['decision dec-7 (item T-2): ANSWERED dec-7: A'], 'mrs': [{'url': U1, 'repo': 'api'}]}
+    nxt = buildy({}, areas='b', without=['build:b'], agents=ag, batch=1, mode='resume', resume={'a': a, 'b': {'skip': []}}, config=OFF)[0]['result']['next']['args']
+    assert nxt['resume']['a'] == a, nxt['resume']
+
+
+def test_buildy_words_that_name_no_decision_allow_no_missing_rule():
+    """Only a decision or an item that waits allows a missing rule."""
+    wait = built(1, deferred=[{'id': 'T-8', 'reason': 'after the summer'}])
+    for d, bad in (('There is no decision', True), ('there is none', True), ('Not in these MRs, open: T-8 (after the summer)', False), ('dec-7: no fix needed', False)):
+        labels = buildy({**CI3, 'build:a': wait, 'review:a': [rule('missing', decision=d), rule('as-written')], 'fix:a': wait}, config=OFF)[1]
+        assert ('fix:a' in labels) == bad, (d, labels)
+
+
+def test_buildy_a_rule_allowed_in_one_mr_is_still_missing_in_the_other():
+    v = {'findings': [], 'rules': [rule('missing', decision='dec-7')['rules'][0], rule('missing')['rules'][0]]}   # allowed in one MR, not in the other
+    assert 'fix:a' in buildy({**CI3, 'review:a': [v, rule('as-written')], 'fix:a': built(1)}, config=OFF)[1]
+
+
+def test_buildy_the_owners_words_are_sent_once():
+    own = {**CI3, 'review:a': [LEAK_V, NO_FINDING], **disputed('x:1', 'upheld'), 'decide:a': DEC7, 'dispute-wait:a': {'ok': True, 'output': 'ANSWERED dec-7: use the blue one'}}
+    assert 'next' not in buildy({**own, 'fix:a': [contest('x:1'), built(1)]}, config=OFF)[0]['result']   # built and reviewed: no second run
+    r = _next_a({**own, 'review:a': [LEAK_V], 'fix:a': [contest('x:1'), built(1)]}, config=OFF)[2]
+    assert r['answers'] == [], r
+
+
+def test_buildy_a_finding_of_the_re_review_outlives_a_death():
+    second = {'findings': [{**LEAK_V['findings'][0], 'file': 'y', 'problem': 'second'}]}
+    got = _next_a({**CI3, 'review:a': [LEAK_V, second], 'fix:a': [built(1)]}, config=OFF)[0]
+    assert 'second' in [f['problem'] for f in got['openFindings']], got['openFindings']
+
+
+def test_buildy_a_dead_review_keeps_the_red_pipeline():
+    red = ci(findings=[{**LEAK_V['findings'][0], 'file': 'CI job x', 'problem': 'job red'}])
+    got = _next_a({'ci:a': [red], **mute('review:a')}, config=OFF)[0]
+    assert 'job red' in [f['problem'] for f in got['openFindings']], got['openFindings']
+
+
+def test_buildy_a_settled_rule_stays_settled_with_a_new_mr():
+    more = built(1)
+    more['mrs'] = [tour(1, 'T-1', 'aaaaaaa1'), tour(2, 'T-1', 'bbbbbbb1')]
+    labels = buildy({**CI3, 'review:a': [rule('missing'), rule('missing')], 'fix:a': {**more, 'disputes': [{'finding': 'rule S-3', 'evidence': 'e'}]}, **disputed('rule S-3')}, config=OFF)[1]
+    assert labels.count('fix:a') == 1 and 'ship:a' in labels, labels   # the fix opened MR 2: the settled rule is still the same one
+
+
+def test_buildy_an_answered_question_is_not_asked_again():
+    r = _next_a({**CI3, 'decide:a': [DEC7, {'ok': True, 'output': 'ANSWERED dec-7: A'}]}, agents=ASKS, config=OFF)[2]   # answered, then its devy dies
+    assert 'debateDue' not in r and any('dec-7' in x for x in r['answers']), r
+
+
+def test_buildy_a_deferred_question_is_not_asked_again():
+    r = _next_a({**CI3, 'build:a': built(1, deferred=[{'id': 'T-2', 'reason': 'owner: later', 'ownerDecided': True}], handoff='h.md')}, agents=ASKS, config=OFF)[2]
+    assert 'debateDue' not in r, r
+
+
+def test_buildy_a_question_whose_wait_died_goes_to_the_next_run():
+    """The wait step dies after the ask: the next run gets the answer, or asks again."""
+    for pick, waits in (({'ok': False, 'output': 'PENDING'}, True), ({'ok': True, 'output': 'ANSWERED dec-7: A'}, False)):
+        r = _next_a({**CI3, 'decide:a': [DEC7], 'pickup:dec-7': pick}, agents=ASKS, config=OFF)[2]
+        out, labels = buildy({**CI3, 'decide:a': DEC7, 'build:a': built(1, done=['T-1', 'T-2'])}, agents=ASKS, mode='resume', resume={'a': r}, config=OFF)
+        text = step(out, 'build:a')['prompt']
+        assert ('ITEM T-2 WAITS' in text) == waits and ('ANSWERED dec-7' in text) != waits, (waits, r, labels, 'shipped' if 'ship:a' in labels else '')
+
+
+def test_buildy_a_should_fix_of_the_last_review_outlives_a_death():
+    """The re-review passed with a should-fix, then the follow-ups step died: outcome.followUps still holds it."""
+    soft = {'findings': [{**LEAK_V['findings'][0], 'severity': 'should-fix', 'problem': 'soft one'}]}
+    out = buildy({**CI3, 'review:a': [LEAK_V, soft], 'fix:a': [built(1)]}, without=['ship:a'], config=OFF)[0]['result']
+    assert 'soft one' in [f['problem'] for f in out['followUps']], out['followUps']
+
+
+def test_an_item_nobody_could_hold_is_named_in_the_result():
+    """skipClose and the hold step dies: the outcome names the item, the log does not say 'results saved'."""
+    a = {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **RUNS[0][0]}
+    a['items'] = [{**a['items'][0], 'skipClose': True}]
+    out = run_workflow('testy.js', a, RUNS[0][1])
+    line = [x for x in out['logs'] if 'publish left' in x]
+    assert out['result']['notHeld'] == ['F1'] and line and not any('results saved' in x for x in line), (out['result'].get('notHeld'), line)

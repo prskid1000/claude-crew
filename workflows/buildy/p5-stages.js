@@ -17,14 +17,14 @@ async function decideLoop(a, r, first) {
    KNOWN[a.id] = []
    return localLoop(a, mergeReports({ ...c, needsDecision: ls(c.needsDecision).filter((d) => !got.some((g) => g.decisionId === d.decisionId)) }, r2, note), stepOf('steps.dev.localRounds', a, 1), 'Decide')
   }
-  const asked = (ASKED[a.id] = ASKED[a.id] || new Set())
+  const asked = (ASKED[a.id] = ASKED[a.id] || new Set()), ak = (d) => `${d.decisionId} ${d.item}`   // per item: two items may wait for one decision
   for (let round = 0; !cur.budgetStopped && (round < 8 || waiting.length); round += waiting.length ? 0 : 1) {   // a round per wait for one more answer is no new round
    for (const q of cur.debate || []) {
     cur = debated(cur, q.item, await debateOrAsk(a, { ...q, trigger: 'low confidence' }, 'Decide'), q.question)
    }
    cur = { ...cur, debate: [] }
    const fixes = cur.needsEnvFix || []
-   const decs = (cur.needsDecision || []).filter((d) => !asked.has(d.decisionId))
+   const decs = (cur.needsDecision || []).filter((d) => !asked.has(ak(d)))
    if (!fixes.length && !decs.length && !waiting.length) break
    if (fixes.length) {
     if (envCycles++ >= ENV_FIX_CYCLES) {
@@ -51,7 +51,7 @@ async function decideLoop(a, r, first) {
     continue
    }
    if (V2) {   // one wait for all open answers; every answer there is goes to one devy
-    for (const d of decs) { asked.add(d.decisionId); decisions.push({ agent: a.id, ...d }); say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.py decide answer)`) }
+    for (const d of decs) { asked.add(ak(d)); decisions.push({ agent: a.id, ...d }); say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.py decide answer)`) }
     waiting.push(...decs)
     await free()
     const ids = waiting.map((d) => d.decisionId).join(','), said = (await waitAnswer(ids, `decide:${a.id}`, ASK_SLICES)) || ''
@@ -68,7 +68,7 @@ async function decideLoop(a, r, first) {
     continue
    }
    for (const d of decs) {
-    asked.add(d.decisionId)
+    asked.add(ak(d))
     decisions.push({ agent: a.id, ...d })
     say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.py decide answer)`)
     const ans = await waitAnswer(d.decisionId, `decide:${a.id}`, ASK_SLICES)
@@ -79,10 +79,12 @@ async function decideLoop(a, r, first) {
    }
   }
   {   // the loop ended with open items: none is dropped; an answered one gets its answer in the pickup
-   const news = ls(cur.needsDecision).filter((d) => !asked.has(d.decisionId)), envs = ls(cur.needsEnvFix)
+   const news = ls(cur.needsDecision).filter((d) => !asked.has(ak(d))), envs = ls(cur.needsEnvFix)
    for (const d of news) decisions.push({ agent: a.id, ...d })
    for (const f of envs) { if (!f.ans) envFixes.push({ agent: a.id, ...f }); PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId }) }
    park([...waiting, ...news], 'the Decide stage ended first')
+   // a parked item the report names again stays open
+   cur = defer(cur, ls(cur.needsDecision).filter((d) => asked.has(ak(d)) && PARKED.some((p) => p.agent === a.id && p.id === d.decisionId && p.item === d.item) && !ls(cur.deferred).some((x) => x.id === d.item)).map((d) => ({ id: d.item, reason: `needs decision ${d.decisionId} (no answer within the wait)` })))
    cur = { ...defer(cur, [...envs.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: the Decide stage ended first (the coordinator decides)` })),
     ...ls(cur.debate).map((q) => ({ id: q.item, reason: `open question, the Decide stage ended first: ${q.question}` }))]), debate: [] }
   }
@@ -152,7 +154,7 @@ const results = await pipeline(
   if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
   const [[rv0, mv], ciFails] = await Promise.all([rest.mrs.length ? reviews(a, rest) : [{}], ciGate(a, r)])
   const rv = rv0 && { findings: ruled(r, { findings: [...ls(rv0.findings), ...ls(ev && ev.findings).filter((f) => !rest.mrs.some((m) => has(f, m.url)))], rules: [...ls(rv0.rules), ...ls(ev && ev.rules)] }) }
-  if (!rv || (a.migrations && stepOn('steps.dev.reviewData', a, 'on') && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW), ...ls(rv && rv.findings), ...ciFails], reviewFailed: true })
+  if (!rv || (a.migrations && stepOn('steps.dev.reviewData', a, 'on') && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW), ...ls(rv && rv.findings), ...ls(mv && mv.findings), ...ciFails], reviewFailed: true })
   const adv = stepOf('steps.dev.review', a, 'blocking') === 'advisory', FR = stepOf('steps.dev.fixRounds', a, 2)   // advisory: revy's blocking -> Follow-ups (datay's stay)
   const findings = named(a, [...rv.findings.map((f) => (adv && mustFix(f) ? { ...f, severity: 'should-fix' } : f)), ...ls(mv && mv.findings)])
   const blocking = [...findings.filter(mustFix), ...ciFails], sf = findings.filter((f) => f.severity === 'should-fix')
@@ -192,7 +194,7 @@ const results = await pipeline(
     const [rv2, mv2] = await reviews(a, x.report, rr, {})
     const again = named(a, [rv2, mv2].flatMap((v) => v ? (v === rv2 ? ruled(x.report, v) : ls(v.findings)).map((f) => (adv && v === rv2 && mustFix(f) ? { ...f, severity: 'should-fix' } : f)) : [BLOCK(x.report.mrs, 'The re-review agent returned nothing: the fix round is unreviewed, not merged.', REREVIEW)]), decided).filter((f) => !f.rule || !gone.some((y) => fkey(y) === fkey(f)))   // a settled rule is not raised again; the same rule judged another way is new
     soft.push(...again.filter((f) => f.severity !== 'blocking')); open = again.filter((f) => f.severity === 'blocking')
-    if (!open.length) { KNOWN[a.id] = []; FOUND[a.id] = () => ({ findings: x.findings, followUps: x.followUps, fixed: true }); break }
+    if (!open.length) { KNOWN[a.id] = []; x = { ...x, followUps: soft.map((f) => ({ ...f, written: false })) }; FOUND[a.id] = () => ({ findings: x.findings, followUps: x.followUps, fixed: true }); break }
     if (round >= FR || !rv2 || !mv2) { const d = await askBlocking(a, x.report, open, decided); return held(d ? { decisionAsked: d } : {}, d ? open : []) }
     const h = await refix('one last fix round'); if (h) return h
    }
