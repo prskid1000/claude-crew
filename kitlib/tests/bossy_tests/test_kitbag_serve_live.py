@@ -67,6 +67,19 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
             c.request('GET', '/health', headers=hd)
             r = c.getresponse()
             assert r.status == 403 and r.read()
+        (sv.rd / sv.SHELL).write_text('page', encoding='utf-8')
+        (sv.rd / 'supervise-data' / 'settings.js').write_text('token', encoding='utf-8')
+        def get(path, site=None, mode='no-cors', dest='script'):
+            c.request('GET', path, headers={'Sec-Fetch-Site': site, 'Sec-Fetch-Mode': mode, 'Sec-Fetch-Dest': dest} if site else {})
+            r = c.getresponse()
+            return r.status, r.read(), r.getheader('Cross-Origin-Resource-Policy'), r.getheader('Content-Security-Policy')
+        own = ('same-origin', "frame-ancestors 'self'")
+        for site in ('cross-site', 'same-site'):   # another site's <script>, frame, or link to data: no byte of it; its link to the page opens it
+            assert get('/supervise-data/settings.js', site)[0] == get('/api/live', site)[0] == get('/health', site)[0] == 403
+            assert get('/', site, 'navigate', 'iframe')[0] == get('/api/live', site, 'navigate', 'document')[0] == 403
+            assert get('/', site, 'navigate', 'document') == (200, b'page', *own)
+        for site in ('same-origin', 'none', None):   # the page's own parts, a typed address, a script of the kit
+            assert get('/supervise-data/settings.js', site) == (200, b'token', *own)
         import os
         assert sv._alive({'port': srv.server_port, 'pid': os.getpid()}, 5) and not sv._alive({'port': srv.server_port, 'pid': -1})   # one /health check (supervise dash_up)
         import socket
@@ -82,7 +95,7 @@ def test_events_stream_sends_live_on_section_write(sv, monkeypatch):
             other.close()
         c.request('GET', '/events')
         r = c.getresponse()
-        assert r.status == 200 and r.getheader('Content-Type') == 'text/event-stream'
+        assert r.status == 200 and r.getheader('Content-Type') == 'text/event-stream' and r.getheader('Cross-Origin-Resource-Policy') == 'same-origin'
         def event():
             lines = []
             for _ in range(20):

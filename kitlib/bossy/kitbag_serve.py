@@ -12,7 +12,8 @@ only tick.py stops it, when no Claude Code and no run is live): one per
 machine by a lock file, started detached outside the caller's job object by health, the OS timer tick and the session heartbeat
 when down (or its sweep late: restarted); it restarts itself when its code (code_mtime) or dashboard.port changes. The access check (peer
 127.0.0.1, Host 127.0.0.1:<port> or localhost:<port>, an Origin header must be that origin: no DNS rebinding, no other site's
-page), the token check (a POST body is the page's signed edits doc: kitbag_settings_edits.py check_edit_file), routes in ROUTES
+page; Sec-Fetch-Site: another site's script, picture or frame gets nothing, its link may open the page), the token check (a POST
+body is the page's signed edits doc: kitbag_settings_edits.py check_edit_file), routes in ROUTES
 (@route; kit-admin.md "Dashboard"; /api/live and the /events stream: each section file's version, no section
 value computed here), a watcher thread (folder change events: section files -> /events, code -> restart, Runs sources ->
 collector), the collector (a thread, one run at a time: the kit's sweep, bossy.py supervise -Collect, every dashboard.collectSec,
@@ -22,7 +23,7 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L30-105 core · L108-286 routes · L289-515 events · L518-768 lifecycle
+Sections: L31-120 core · L123-293 routes · L296-522 events · L525-775 lifecycle
 """
 import contextlib, json, os, re, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -53,6 +54,18 @@ def access_problem(peer, host, origin, port):
     return ''
 
 
+OWN = {'Cross-Origin-Resource-Policy': 'same-origin', 'Content-Security-Policy': "frame-ancestors 'self'"}   # on every answer: no other site loads or frames it
+
+
+def _foreign(req, page=False):
+    """The refusal for another site's request, else None: its <img> or <script> carries no Origin, but the browser names it in Sec-Fetch-Site.
+    page: a link on another site may still open it as a page of its own (that site cannot read it)."""
+    h = req.headers
+    if h.get('Sec-Fetch-Site', 'none') in ('same-origin', 'none') or (page and (h.get('Sec-Fetch-Mode'), h.get('Sec-Fetch-Dest')) == ('navigate', 'document')):
+        return None
+    return 403, 'text/plain', 'another site', OWN
+
+
 def _handler():
     from http.server import BaseHTTPRequestHandler
 
@@ -68,7 +81,7 @@ def _handler():
             elif isinstance(body, str):
                 body = body.encode('utf-8')
             self.send_response(code)
-            hd = {'Content-Type': ctype, 'Content-Length': str(len(body)), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', **(extra or {})}
+            hd = {'Content-Type': ctype, 'Content-Length': str(len(body)), 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', **OWN, **(extra or {})}
             for k, v in hd.items():
                 self.send_header(k, v)
             self.end_headers()
@@ -80,6 +93,8 @@ def _handler():
             if why:
                 return self._send(403, 'text/plain', why)
             fn = ROUTES.get((method, path)) or (ROUTES.get(('GET', '*')) if method == 'GET' else None)
+            if no := _foreign(self, page=method == 'GET' and fn is ROUTES.get(('GET', '*'))):
+                return self._send(*no)
             try:
                 n = int(self.headers.get('Content-Length') or 0)
             except ValueError:
@@ -241,14 +256,6 @@ def _live(req, path, body):
     return 200, 'application/json', live_data()
 
 
-OWN = {'Cross-Origin-Resource-Policy': 'same-origin'}
-
-
-def _foreign(req):
-    """The refusal for another site's request, else None: its <img> or <script> carries no Origin, but the browser names it in Sec-Fetch-Site."""
-    return None if req.headers.get('Sec-Fetch-Site', 'none') in ('same-origin', 'none') else (403, 'text/plain', 'another site', OWN)
-
-
 @route('GET', '/api/running')
 def _running(req, path, body):
     """Who runs now and what they think (lib/thoughts.py), read when a page asks, kept in memory only; ?id= one agent's panel."""
@@ -319,7 +326,7 @@ def _events(req, path, body):
     dashboard.keepAliveSec when none; ends when the page goes or the server stops."""
     req.close_connection = True
     req.send_response(200)
-    for k, v in {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff'}.items():
+    for k, v in {'Content-Type': 'text/event-stream', 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff', **OWN}.items():
         req.send_header(k, v)
     req.end_headers()
     seen, ka = -1, keep_alive()
