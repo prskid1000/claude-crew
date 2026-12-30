@@ -1,7 +1,7 @@
 """db_mask.py: db_flashback.py's mask verb: one schema (mysqldump, streamed) or a dump file -> a masked SQL file (moved from
 db_flashback.py; it re-exports the names). Usage: python -X utf8 db_flashback.py mask ... (no CLI of its own).
 Exit codes: none (library).
-Sections: L13-224 mask"""
+Sections: L13-247 mask"""
 import hashlib, json, os, re, subprocess, tempfile
 try:
     from db_flashback import q   # run by db_flashback.py: the adapters folder leads sys.path
@@ -30,7 +30,12 @@ KINDS = {'keep', 'null', 'fixed', 'password', 'hash', 'email', 'login', 'shape',
 EMAIL = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}')
 _PART = r'''[^\s,;:<>()\[\]{}|"']+'''
 WORD = re.compile(f"{_PART}(?:'{_PART})*")   # one part of an address list; an apostrophe inside it belongs to it
-CELL = re.compile(r"'(?:[^'\\]|\\.)*'|[^,()']+", re.S)
+CELL = re.compile(r"""'(?:[^'\\]|\\.)*'|[^,()'"]+""", re.S)
+SPACE = re.compile(r'\s*')
+NAME = r'(?:`(?:[^`]|``)+`|\w+)'
+INSERT = re.compile(rf'\s*(?:INSERT|REPLACE)\b[\w\s]*?\bINTO\s+(?:{NAME}\.)?({NAME})\s*(?:\(([^)]*)\)\s*)?VALUES\s*', re.I)
+WRITES = re.compile(r'(?:^|;|/\*M?!\d*)\s*(?:INSERT|REPLACE)\b(?!\s*\()', re.I)   # a line that writes rows, whatever its form
+unname = lambda x: x[1:-1].replace('``', '`') if x.startswith('`') else x
 SQL_UNESC = {'0': '\0', "'": "'", '"': '"', 'b': '\b', 'n': '\n', 'r': '\r', 't': '\t', 'Z': '\x1a', '\\': '\\'}
 
 
@@ -146,12 +151,17 @@ class Masker:
         return "'" + m.replace('\\', '\\\\').replace("'", "\\'").replace('\n', '\\n').replace('\r', '\\r').replace('\0', '\\0').replace('\x1a', '\\Z') + "'"
 
     def insert(s, line):
-        m = re.match(r"INSERT INTO `((?:[^`]|``)+)`\s*(\(([^)]*)\))?\s*VALUES\s*", line)
-        if not m: return line
-        t = m.group(1).replace('``', '`')
+        """one whole insert statement -> its masked text (None: skipData); what cannot be read stops the mask, no value in the message"""
+        m = INSERT.match(line)
+        if not m: raise ValueError(f'mask: cannot read an insert after table {next(reversed(s.cols), "(none)")}: only INSERT / REPLACE [IGNORE] INTO <table> [(columns)] VALUES')
+        t = unname(m.group(1))
         if any(s.fn(t.lower(), g) for g in s.skip): s.skipped.add(t); return None
-        names = [x.strip().strip('`') for x in m.group(3).split(',')] if m.group(2) else [c for c, _, _ in s.cols.get(t, [])]
-        plan = s.plan.get(t, {})
+        if t not in s.cols: raise ValueError(f'mask: rows of {t}, but the dump has no CREATE TABLE of it before them: its columns are unknown')
+        known = [c for c, _, _ in s.cols[t]]
+        names = [unname(x.strip()) for x in m.group(2).split(',')] if m.group(2) else known
+        lost = [x for x in names if x not in known]
+        if lost: raise ValueError(f'mask: rows of {t} name columns its CREATE TABLE lacks: {", ".join(lost)}')
+        plan = s.plan[t]
         if not plan and not s.scan: return line
         rules = [plan.get(c, (None, None)) for c in names]
         out, i, n = [], m.end(), len(line)
@@ -164,16 +174,29 @@ class Masker:
                 cells.append(s.cell(c.group(0), r, w))
                 if r: s.count[f'{t}.{names[k]}'] = s.count.get(f'{t}.{names[k]}', 0) + 1
                 i = c.end()
-                if line[i] == ',': i += 1; continue
-                if line[i] == ')': i += 1; break
-                raise ValueError(f'mask: unexpected {line[i]!r} in a row of {t}')
+                if line[i:i + 1] == ',': i += 1; continue
+                if line[i:i + 1] == ')': i += 1; break
+                raise ValueError(f'mask: cannot read a row of {t} after column {len(cells)}')
+            if len(cells) != len(names): raise ValueError(f'mask: a row of {t} has {len(cells)} values for {len(names)} columns')
             out.append('(' + ','.join(cells) + ')'); s.rows += 1
-            if i < n and line[i] == ',': i += 1
-        return line[:m.end()] + ','.join(out) + line[i:]
+            i = SPACE.match(line, i).end()
+            if line[i:i + 1] == ',': i = SPACE.match(line, i + 1).end()
+        if not out or line[i:].strip() != ';': raise ValueError(f'mask: cannot read the insert of {t} after row {len(out)}')
+        return line[:m.end()].rstrip() + ' ' + ','.join(out) + line[i:]
+
+    def statement(s, line, src):
+        """an insert's first line + the lines up to its ';' outside a value (MariaDB writes each row on its own line)"""
+        got, odd = [], 0
+        while line:
+            got.append(line)
+            odd ^= re.sub(r'\\.', '', line, flags=re.S).count("'") & 1   # an open value goes on in the next line
+            if not odd and line.rstrip().endswith(';'): break
+            line = next(src, '')
+        return ''.join(got)
 
     def run(s, src, dst):
         """src: dump lines (str); dst: a writable text file. -> True once the dump's end line was seen"""
-        block, done, body = None, False, False
+        block, done, body, src = None, False, False, iter(src)
         for line in src:
             if body:   # a routine / trigger / event body: its INSERT INTO / CREATE TABLE lines are code, never dump data
                 if line.rstrip('\r\n') == 'DELIMITER ;': body = False
@@ -183,8 +206,8 @@ class Masker:
                 if line.startswith(')'): s.table(block[0], block); block = None
             elif line.startswith('CREATE TABLE `'):
                 t = re.match(r'CREATE TABLE `((?:[^`]|``)+)`', line).group(1).replace('``', '`'); block = [t]
-            elif line.startswith('INSERT INTO `'):
-                line = s.insert(line)
+            elif WRITES.search(line):
+                line = s.insert(s.statement(line, src))
                 if line is not None: dst.write(line)
                 continue
             elif line.startswith('-- Dump completed'): done = True

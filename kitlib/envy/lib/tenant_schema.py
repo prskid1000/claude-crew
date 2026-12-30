@@ -582,7 +582,7 @@ def dump_tables(f):
     for ln, t, body in _dump_lines(f):
         if t and not body and ln.startswith(b'CREATE TABLE `'):
             out[t] = False
-        elif t in out and not body and ln.startswith(b'INSERT INTO `'):
+        elif t in out and not body and re.match(rb'(?i)\s*(INSERT|REPLACE)\b', ln):
             out[t] = True
     return out
 
