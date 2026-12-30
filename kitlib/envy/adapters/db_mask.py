@@ -1,7 +1,7 @@
 """db_mask.py: db_flashback.py's mask verb: one schema (mysqldump, streamed) or a dump file -> a masked SQL file (moved from
 db_flashback.py; it re-exports the names). Usage: python -X utf8 db_flashback.py mask ... (no CLI of its own).
 Exit codes: none (library).
-Sections: L13-222 mask"""
+Sections: L13-224 mask"""
 import hashlib, json, os, re, subprocess, tempfile
 try:
     from db_flashback import q   # run by db_flashback.py: the adapters folder leads sys.path
@@ -28,7 +28,8 @@ PERSONAL = [   # the built-in profile 'personal': table.column globs (lower case
     ('*.postcode', 'shape'), ('*.post_code', 'shape'), ('*.postal_code', 'shape'), ('*.zip', 'shape'), ('*.zipcode', 'shape'), ('*.zip_code', 'shape')]
 KINDS = {'keep', 'null', 'fixed', 'password', 'hash', 'email', 'login', 'shape', 'first', 'last', 'name', 'address', 'text'}
 EMAIL = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}')
-WORD = re.compile(r'''[^\s,;:<>()\[\]{}|"']+''')   # one part of an address list
+_PART = r'''[^\s,;:<>()\[\]{}|"']+'''
+WORD = re.compile(f"{_PART}(?:'{_PART})*")   # one part of an address list; an apostrophe inside it belongs to it
 CELL = re.compile(r"'(?:[^'\\]|\\.)*'|[^,()']+", re.S)
 SQL_UNESC = {'0': '\0', "'": "'", '"': '"', 'b': '\b', 'n': '\n', 'r': '\r', 't': '\t', 'Z': '\x1a', '\\': '\\'}
 
@@ -89,9 +90,10 @@ class Masker:
 
     def email(s, v):
         if '@' not in v or v in s.keep: return v
-        if v.count('@') > 1 and WORD.fullmatch(v.strip()) is None:   # a list: each address on its own, a name beside one goes
+        kept = v.split('@')[-1].strip().lower() in s.domains
+        if (kept or v.count('@') > 1) and WORD.fullmatch(v.strip()) is None:   # a list: each address on its own, a name beside one goes
             return WORD.sub(lambda x: s.email(x.group(0)) if '@' in x.group(0) else 'x', v)
-        if v.count('@') == 1 and v.split('@')[-1].lower() in s.domains: return v
+        if v.count('@') == 1 and kept: return v
         return 'u' + s.h('email', v.strip().lower()).hex()[:12] + '@example.com'
 
     def value(s, rule, v):
@@ -136,7 +138,7 @@ class Masker:
         if rule:
             m = s.value(rule, v)
             if m is None: return 'NULL'
-            if n and len(m) > n: m = re.sub(r'[\s,;]+[^\s,;]*$', '', m[:n]) if m.count('@') > 1 else m[:n]   # no half address at the end of a list
+            if n and len(m) > n: m = re.sub(r'[\s,;|<>]+[^\s,;|<>]*$', '', m[:n]) if m.count('@') > 1 else m[:n]   # no half address at the end of a list
         elif s.scan and '@' in v:
             m = EMAIL.sub(lambda x: s.email(x.group(0)), v)
             if m != v: s.emails += 1

@@ -690,7 +690,10 @@ def test_mask_email_lists():
         assert f('Ann Real <ann@real.co>, qa@example.com') == f'x x <{one}>, qa@example.com'
         assert f('ann@real.co\nqa@example.com') == f'{one}\nqa@example.com' and f('a@example.com,b@example.org') == 'a@example.com,b@example.org'
         assert 'real' not in f('ann@real.co@example.com') and 'real' not in f('ann@real.co/qa@example.com')
-    assert m.cell("'ann@real.co,bob@real.co'", {'kind': 'email'}, 40) == f"'{one}'"
+        for v in ('Ann Real, qa@example.com', 'ann%40real.co, qa@example.com', 'ann.real[at]real.co, qa@example.com'):
+            assert 'real' not in f(v).lower() and f(v).endswith(', qa@example.com')
+        assert f("o'brien@real.co, qa@example.com") == f"{m.email("o'brien@real.co")}, qa@example.com" and f("'ann@real.co','b@example.org'") == f"'{one}','b@example.org'"
+    assert all(m.cell(f"'ann@real.co{s}bob@real.co'", {'kind': 'email'}, 40) == f"'{one}'" for s in ',|')
 
 
 def test_mask_names_stay_on_db_flashback():
