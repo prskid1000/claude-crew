@@ -23,7 +23,7 @@ START_CAP, START_MAX, ROLE_CAP = 1500, 25, 40   # step-0 tokens (default of note
 DUP, SIMILAR, LIKE = 0.6, 0.35, 0.2   # word-set overlap: the same fact / a near one / only shown at save (7 of 100 notes have one)
 OWNERS = ('owner', 'retro', 'migrated')   # sources whose notes start reviewed (status ok)
 SECRET = re.compile(r'(?i)\b(?:passw(?:or)?d|pwd|token|secret|api[-_ ]?key|private[-_ ]?key)\b\s*[:=]\s*\S{6,}|-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:ghp|glpat|xox[bap])[-_][\w-]{16,}'
-                    rf'|(?-i:\b{fmt.AWS_ID}[0-9A-Z]{{16}}\b)')   # an AWS key id: upper case only
+                    rf'|(?-i:{fmt.KEY_SURE})')
 STOP = frozenset('a an the and or of to in on for with is are be it its this that at by as from then than into one each'.split())
 
 

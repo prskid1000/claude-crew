@@ -2,12 +2,25 @@
 Floats as text, two flavours: show_text '.15g' for display (0.1+0.2 -> 0.3), exact_text repr for values read back (0.30000000000000004).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L13-68 small values · L71-121 value text · L124-196 dates and JSON"""
+Sections: L26-81 small values · L84-134 value text · L137-209 dates and JSON"""
 import datetime, re
 
 from . import clock
 
-AWS_ID = r'(?:AKIA|ASIA)'   # how an AWS key id starts (lasting, temporary): the log mask, notes, private_files and precheck
+# the forms of a key that is one whatever word stands beside it; one list for the log mask, notes, private_files and precheck
+KEYS = (   # (name, how it starts, the fewest characters that follow in a real one; 0: ordinary names start so too, hidden in a text but no finding)
+    ('AWS key', r'(?:AKIA|ASIA)(?=[0-9A-Z]{12})', 16), ('GitHub token', r'gh[pousr]_', 36), ('GitHub token', r'github_pat_', 36),
+    ('GitLab token', r'gl(?:agent|cbt|dt|ffct|ft|imt|oas|pat|ptt|rt|rtr|soat|wt)-|GR1348941', 20),
+    ('Slack token', r'xox[a-z]-|xapp-', 10), ('webhook address', r'hooks\.slack\.com/(?:\w+/)+|discord(?:app)?\.com/api/webhooks/\d+/', 16),
+    ('Atlassian token', r'AT(?:ATT|CTT|STT)3|ATBB(?=[A-Za-z0-9]{20})', 20), ('Google API key', r'AIza', 35), ('Google token', r'GOCSPX-|ya29\.|1//0(?=[\w-]{20})', 20),
+    ('Stripe key', r'[sr]k_(?:live|test)_|whsec_', 16), ('npm token', r'npm_(?=[A-Za-z0-9]{20})', 36), ('New Relic key', r'NRAK-', 20),
+    ('AI key', r'sk-(?:ant|proj|svcacct|or-v1)-', 20), ('', r'sk-|pk_', 0))
+KEY_HINTS = ('akia', 'asia', 'gh', 'github', 'gl', 'gr1348941', 'xox', 'xapp-', 'slack', 'discord', 'atatt', 'atctt', 'atstt', 'atbb', 'aiza', 'gocspx', 'ya29', '1//0', 'k_', 'k-', 'whsec', 'npm_')   # a text without one of these, in lower case, has no key
+KEY = rf"(?:\b|(?<=\\[nrt]))(?:{'|'.join(s for _, s, _ in KEYS)})[\w-]{{8,}}(?:\.[\w-]+)*"
+KEY_SURE = '|'.join(rf'\b(?:{s})[\w-]{{{n},}}' for _, s, n in KEYS if n)
+_BLOCK = r'[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?'
+KEY_BLOCK = (rf'-----BEGIN {_BLOCK}(?:-----(?:(?s:.{{0,16000}}?)-----END {_BLOCK}-----'   # to its END line; one cut short: as far as its lines go
+             r'''|(?:(?:\s|\\+[nr]|["',+]){0,20}[A-Za-z0-9+/=]{16,})*))?''')
 
 
 # ---- small values: numbers, first lines, dicts, lists

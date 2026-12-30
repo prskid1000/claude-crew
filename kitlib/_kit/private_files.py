@@ -11,7 +11,7 @@ import json
 import os
 import re
 
-from .fmt import AWS_ID
+from .fmt import KEY as KEY_FORM, KEY_BLOCK
 
 # ---- names: the holders by name, the names whose text decides, the forms anyone reads
 MASK = '<masked>'
@@ -90,7 +90,7 @@ REFERENCE = re.compile(r'^[$%<{(\[]|^(?:secret|env):')   # what follows an inlin
 NAMES = re.compile(r'^(?=[A-Z0-9_]*(?:KEY|TOKEN|SECRET|PASS|PWD))[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+$')   # the name of a variable, not its value
 INLINE = re.compile(r'''(?i)(?:pass(?:word|wd)?|pwd|token|secret|api[-_]?key)["']?\s*[=:]\s*["']?([^\s"',;&)]{4,})|authorization["']?\s*[:=]\s*["']?(?:basic|bearer)\s+([^\s"']{6,})|\s-p(?=\S*\d)(?=\S*[A-Za-z])([^\s"'-]\S{5,})|<(?:\w*(?:password|secret|token|apikey))>([^<\s]{3,})</''')
 USERINFO = re.compile(r'://[^/\s:@"\']*:([^@\s/"\']+)@')
-SHAPES = re.compile(r'-----BEGIN [A-Z ]*PRIVATE KEY|\b(?:gh[pousr]_|github_pat_|glpat-|xox[abeprs]-|sk-|sk_live_|rk_live_|pk_|' + AWS_ID + r'|AIza|NRAK-|ya29\.|eyJ[\w-]{8})[\w.-]{8,}')
+SHAPES = re.compile(rf'{KEY_BLOCK}|{KEY_FORM}|\beyJ[\w-]{{8}}[\w.-]{{8,}}')
 _WORDY = re.compile(r'[a-z]{0,20}|[A-Z]{0,20}|[A-Z]?[a-z]{2,20}(?:[A-Z][a-z]{2,20}){0,5}|\d{1,5}|v\d{1,3}')
 _PIECE = re.compile(rf'{_WORDY.pattern}|[A-Za-z][a-z]{{0,12}}\d{{1,2}}')
 
