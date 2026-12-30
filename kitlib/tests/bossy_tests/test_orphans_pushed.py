@@ -260,7 +260,7 @@ def test_a_record_with_a_live_owner_is_no_orphan(kit_env, monkeypatch):
 
 @pytest.mark.real
 def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monkeypatch, origin_clone):
-    """A slot record leaves the flags while a live lease holds its branch, or once its MR holds every rescued file; a kit record once its branch landed after the rescue."""
+    """A slot record leaves the flags while a live lease holds its branch, or once its MR holds the rescued work (its lines, not only its files; only a newer MR: WATCH); a kit record once the landing holds every tip of its branch."""
     from _kit import leases
     from bossy.lib import land_jobs
     org, repo = origin_clone(seed=True)
@@ -276,8 +276,18 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     pushed = commit('2026-01-01T09:00:00Z', a='1')
     git(repo, 'update-ref', wip, commit('2026-01-01T10:00:00Z', a='2', b='1\n2\n3\n'))
     git(repo, 'reset', '-q', '--hard', pushed)
-    half = commit('2026-01-01T11:00:00Z', a='3')
-    whole = commit('2026-01-01T12:00:00Z', renamed='1\n2\n3\n')   # b.txt under another name
+    half = commit('2026-01-01T11:00:00Z', a='2')
+    whole = commit('2026-01-01T12:00:00Z', b='1\n2\n3\n')   # the same work in other commits
+    git(repo, 'checkout', '-q', '-b', 'cont', wip)
+    cont = commit('2026-01-01T12:10:00Z', a='5', more='x')   # goes on from the rescue
+    git(repo, 'checkout', '-q', '-b', 'other', pushed)
+    other = commit('2026-01-01T12:20:00Z', a='3', b='4\n')   # each rescued file, other lines
+    git(repo, 'checkout', '-q', '-b', 'trunk', 'origin/main')
+    commit('2026-01-01T12:30:00Z', b='the trunk\n')
+    git(repo, 'checkout', '-q', '-b', 'pulled', half)
+    git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', 'trunk')   # b.txt came with the trunk
+    pulled = git(repo, 'rev-parse', 'HEAD').stdout.strip()
+    git(repo, 'checkout', '-q', b)
     rec = {'name': 's1', 'kind': 'pool slot', 'agent': 'devy-half-web', 'path': '', 'repo': str(repo), 'branch': b, 'rescued': True, 'since': '2026-01-01T10:00:00Z', 'done': 'wip: pushed'}
     said = {}
     monkeypatch.setattr(orphans.host, 'host_project', lambda r, raw=False: r)
@@ -286,28 +296,36 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     def held(sha, state='opened', **o):
         said['mrs'] = [{'sha': sha, 'state': state}]
         return orphans.in_mr({**rec, **o})
-    assert held(whole) and held(whole, 'merged')
-    assert not any((held(whole, 'closed'), held(half), held(pushed), held('0' * 40), held(whole, rescued=False), held(whole, since='2026-01-01T13:00:00Z')))
+    assert held(whole) == held(whole, 'merged') == (whole, True) and held(cont) == (cont, True)
+    assert [held(x) for x in (half, other, pulled)] == [(half, False), (other, False), (pulled, False)]   # newer, part of the rescue is not in it
+    assert [held(x) for x in (pushed, '0' * 40)] == [('', False)] * 2 and held(whole, 'closed') == held(whole, rescued=False) == ('', False)
     said['mrs'] = None   # the read failed
-    assert not orphans.in_mr(rec)
+    assert orphans.in_mr(rec) == ('', False)
     monkeypatch.setattr(orphans, 'orphan_work', lambda **k: None)
-    monkeypatch.setattr(orphans, 'orphan_records', lambda *a: [dict(rec, file='f')])
-    flag = lambda: [f['what'].split(' (')[0] for f in orphans.supervise_flags_orphans(kit=str(repo), board=[])]
-    assert flag() == ['ORPHAN: half-web: pool slot s1']   # named by its area
+    f = tmp_path / 'rec.json'
+    f.write_text(orphans.json.dumps(rec), encoding='utf-8')
+    monkeypatch.setattr(orphans, 'orphan_records', lambda *a: [dict(orphans.jsonio.read_json(str(f)), file=str(f))])
+    flag = lambda: [f['level'] + ' ' + f['what'].split(' (')[0] for f in orphans.supervise_flags_orphans(kit=str(repo), board=[])]
+    assert flag() == ['ACT ORPHAN: half-web: pool slot s1'] and 's1' in orphans.health_lines_orphans()   # named by its area
+    held(whole)
+    assert flag() == [] and orphans.health_lines_orphans() is None   # session start reads what the sweep proved
+    held(half)
+    assert flag() == ['WATCH ORPHAN: half-web: pool slot s1'] and orphans.health_lines_orphans() is None   # handed in, to compare
+    held(pushed)
+    assert len(flag()) == 1 and 's1' in orphans.health_lines_orphans()   # its head moved back
     lease = {'slot': 'web·Kestrel', 'branch': b, 'repo': str(repo), 'agent': 'devy-half-web'}
     monkeypatch.setattr(leases, 'live', lambda ls: ls.get('agent') == 'devy-half-web')
     orphans.jsonio.write_atomic(leases.slot_file('order'), '[]')   # the folder holds a list too
-    for got, x in (([], {}), (1, {'agent': 'gone'}), (1, {'branch': 'f/other'}), (1, {'repo': str(tmp_path)})):
+    for got, x in (([], {}), (1, {'agent': 'gone'}), (1, {'released': True}), (1, {'branch': 'f/other'}), (1, {'repo': str(tmp_path)})):
         orphans.jsonio.write_atomic(leases.slot_file('kestrel-web'), orphans.json.dumps({**lease, **x}))
         assert len(flag()) == (got or 0), x
     kit = {'name': 'k-.claude', 'kind': 'kit worktree', 'path': str(tmp_path / 'gone'), 'repo': str(repo), 'branch': b}
-    job = lambda at, landed='abc': monkeypatch.setattr(land_jobs, 'job_of', lambda br: {'at': at, 'landed': landed})
+    job = lambda landed: monkeypatch.setattr(land_jobs, 'job_of', lambda br: {'at': '2026-01-01T12:30:00Z', 'landed': landed})
     kept = lambda **o: bool(orphans.unowned([{**kit, **o}], None, []))
-    job('2026-01-01T12:30:00Z')
+    job(whole)
     pf = tmp_path / 'p.patch'
-    pf.write_text('newer', encoding='utf-8')
-    assert not kept() and kept(path=str(tmp_path)) and kept(patch=str(pf))   # its worktree still there, a patch made after the landing
-    job('2026-01-01T11:30:00Z')   # a commit after it
-    assert kept()
-    job('2026-01-01T12:30:00Z', '')
-    assert kept()
+    pf.write_text('in no commit', encoding='utf-8')
+    assert not kept() and kept(path=str(tmp_path)) and kept(patch=str(pf))   # its worktree still there, a patch no commit took
+    for landed in (half, '0' * 40, ''):   # the older checkpoint copy is not in it, not fetched, not landed
+        job(landed)
+        assert kept(), landed
