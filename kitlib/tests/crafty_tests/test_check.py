@@ -1,9 +1,10 @@
 """check: crafty.py check -Step test on folders, scripts, mixed lists and bare spec names (crafty check -Show). Usage: python -X utf8 kitlib/tests/kit_tests.py --area check. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import os.path as osp
 import subprocess
 
 import pytest
 
-from helpers import _py
+from helpers import _py, save_git_repo
 
 
 # ---- python -Tests <folder>: its test_*.py scripts run directly, never `unittest <folder>` (0 tests, exit 5)
@@ -239,3 +240,68 @@ def test_jest_and_pytest_runs_the_step_repairs(tmp_path, monkeypatch):
     (tmp_path / 'test_cls.py').write_text('class A(TestCase):\n    def test_a(self):\n        pass\n')
     assert 'borrowed_pytest.py' in C.borrowed_pytest(str(tmp_path), ['test_fn.py'])
     assert C.borrowed_pytest(str(tmp_path), ['test_cls.py']) == ''
+
+
+# ---- type check: old and new errors
+def test_a_type_error_the_merge_base_does_not_have_fails_in_any_file(kit_env, tmp_path, monkeypatch, capsys):
+    """Old errors elsewhere pass by the merge base's list (made once, line numbers ignored), a new one fails, no list = unrun."""
+    from crafty.lib import check as C, ts_typecheck as ts
+    d, runs, old = str(tmp_path), [], 'src/b.ts(9,2): error TS2322: old'
+    project = (str(tmp_path / 'tsconfig.json'), str(tmp_path / 'node_modules' / '.bin' / 'tsc'), '5.0')
+    monkeypatch.setattr(C, 'changed_files', lambda d: [str(tmp_path / 'src' / 'a.ts')])
+    monkeypatch.setattr(C, 'merge_base', lambda d: 'f' * 40)
+
+    def lister(text, code=0):
+        def gate(cmd, **k):
+            runs.append(cmd)
+            with open(cmd.split('> "')[1].split('"')[0], 'w', encoding='utf-8') as f:
+                f.write(text)
+            return code
+        monkeypatch.setattr('crafty.lib.gate.gate', gate)
+    split = lambda *lines: ts.split_errors(list(lines), 2 if lines else 0, '', None, {'dir': d}, str(tmp_path / 'tc.log'), project)   # noqa: E731
+    lister('Cannot find module typescript', 1)
+    assert split(old) == 'unrun' and 'were NOT checked' in capsys.readouterr().out   # no list: never a pass, and nothing is kept
+    lister('', 3)
+    assert split(old) == 3   # the gate did not start it: a retry, not unrun
+    lister(f'{old}\nTS-ERRORS 1\n')
+    assert split('src/b.ts(12,2): error TS2322: old') == 0 and split(old) == 0 and len(runs) == 3   # listed once per merge base
+    assert split(old, 'src/b.ts(20,2): error TS2322: old') == 1   # the same text a second time is new
+    capsys.readouterr()
+    assert split(old, "src/c.ts(1,1): error TS2305: no exported member 'X'") == 1
+    out = capsys.readouterr().out
+    assert 'src/c.ts(1,1)' in out and 'src/b.ts' not in out and '1 new errors in files you did not change' in out
+    assert split('src/a.ts(1,1): error TS2322: x') == 1 and split() == 0
+
+
+@pytest.mark.real
+def test_ts_errors_reads_the_project_as_it_was_at_the_commit(tmp_path):
+    """ts-errors.js: a changed and a deleted file come from git, an added one is absent; the tree is not touched."""
+    import shutil
+    from _kit import paths
+    from crafty.lib.gate import gate_kind
+    tool = osp.join(osp.dirname(osp.dirname(osp.abspath(paths.__file__))), 'crafty', 'ts-errors.js')
+    assert gate_kind(f'node "{tool}" ts tsconfig.json abc') == 'typecheck'   # learned memory need of a type check
+    ts = tmp_path / 'ts'   # a stand-in compiler: prints what its host lets it read
+    ts.mkdir()
+    (ts / 'index.js').write_text("""const fs = require('fs'), path = require('path')
+const ls = (d) => fs.readdirSync(d).filter((f) => f.endsWith('.ts')).map((f) => path.join(d, f))
+module.exports = { DiagnosticCategory: { Error: 1 }, flattenDiagnosticMessageText: String,
+  sys: { useCaseSensitiveFileNames: true, fileExists: fs.existsSync, readFile: (p) => fs.readFileSync(p, 'utf8'), directoryExists: fs.existsSync, readDirectory: ls },
+  matchFiles: (root, e, x, i, c, cwd, depth, entries) => entries(root).files.map((f) => path.join(root, f)),
+  getParsedCommandLineOfConfigFile: (c, o, h) => ({ errors: [], options: o, fileNames: h.readDirectory(path.dirname(c)) }),
+  createCompilerHost: () => ({ fileExists: fs.existsSync, readFile: (p) => fs.readFileSync(p, 'utf8'), directoryExists: fs.existsSync }),
+  createProgram: (o) => o, getPreEmitDiagnostics: (p) => p.rootNames.map((f) => ({ category: 1, text: path.basename(f) + '=' + p.host.readFile(f).trim() })),
+  sortAndDeduplicateDiagnostics: (l) => l, formatDiagnostics: (l) => l.map((d) => d.text + '\\n').sort().join('') }
+""", encoding='utf-8')
+    app = tmp_path / 'repo' / 'app'
+    app.mkdir(parents=True)
+    for n in ('same', 'changed', 'deleted'):
+        (app / f'{n}.ts').write_text(f'{n} old\n', encoding='utf-8')
+    top = str(tmp_path / 'repo')
+    save_git_repo(top, 'base')
+    (app / 'changed.ts').write_text('changed new\n', encoding='utf-8')
+    (app / 'deleted.ts').unlink()
+    (app / 'added.ts').write_text('added new\n', encoding='utf-8')
+    r = subprocess.run([shutil.which('node'), tool, str(ts), 'tsconfig.json', 'HEAD', '5.0'], cwd=str(app), capture_output=True, text=True, encoding='utf-8')
+    assert r.returncode == 0 and r.stdout.split('\n') == ['changed.ts=changed old', 'deleted.ts=deleted old', 'same.ts=same old', 'TS-ERRORS 3', ''], r.stdout + r.stderr
+    assert not (app / 'deleted.ts').exists()
