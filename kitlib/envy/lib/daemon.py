@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-725 train worker · L728-917 restore and record · L920-1336 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-739 train worker · L742-931 restore and record · L934-1350 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -256,6 +256,12 @@ def _train_repo(c, rn):
     pin_base = shared_builds.get_train_pin_base(st, rn, _keys(c.want[rn]), prev_keys, [q.get('kind') for q in c.reqs])
     res = code.sync_repo(e, r, list(c.want[rn]), base=pin_base) if pin_base else code.sync_repo(e, r, list(c.want[rn]))
     _train_dropped(c, rn, res, is_new)
+    lost = [(d.get('layer') or {}).get('branch') for d in res.get('dropped') or [] if is_new(d.get('layer') or {})]
+    old = {l.get('branch'): l for l in c.cur[rn] if l.get('branch') in lost}
+    if old:   # a new version that does not merge: the live one stays, here as in the other repos
+        want = [old.get(l.get('branch'), l) for l in c.want[rn] if l.get('branch') in old or l.get('branch') not in lost]
+        res = code.sync_repo(e, r, want, base=pin_base) if pin_base else code.sync_repo(e, r, want)
+        _train_dropped(c, rn, res, is_new)
     kept = list(res.get('kept') or [])
     target_sha = res.get('targetSha')
     missing = [s for s in c.svcs if s.get('artifact') and config.repo_of(e, s) == rn and not shared_builds.test_release_artifact(s, _sv(st, s['name']).get('artifact'))]
@@ -359,7 +365,11 @@ def _train_culprits(c, rn, is_new, bst):
             raise RuntimeError(bst['err'])
         return not bst['err']
     phase(f'build failed in {rn} : finding the culprit among {len(cands)} new layer(s)', c.code_block, c.affected)
-    if not cands or not try_(base):
+    again = [l for l in cands if l.get('branch') in [x.get('branch') for x in c.cur[rn]]]
+    good = bool(cands) and try_(base)
+    if cands and not good and again and try_(_mix(base, again)):   # the live version is what breaks, its new one repairs it
+        good, base, cands = True, _mix(base, again), [l for l in cands if l not in again]
+    if not good:
         for l in cands:
             if l.get('request'):
                 results[l['request']] = {'outcome': 'rejected', 'message': f"{rn} : the target + the layers already live do not build either: {bst['err']}"}
@@ -410,6 +420,10 @@ def _train_take_out_failed(c):
     e, ok, repo_out, artifacts, new_layers = c.e, c.ok, c.repo_out, c.artifacts, c.new_layers
 
     def left():
+        for i, q in enumerate(c.reqs):   # dropped, then deployed again, and that deploy failed: the live version stays, so the drop did not happen
+            if q.get('kind') == 'drop' and c.results[q['id']].get('outcome') == 'live' and [d for d in c.reqs[i + 1:] if d.get('kind') == 'deploy' and d.get('branch') == q.get('branch')
+                                                                                         and c.results[d['id']].get('outcome') != 'live'] and [l for x in c.cur.values() for l in x if l.get('branch') == q.get('branch')]:
+                c.results[q['id']] = {'outcome': 'failed', 'message': 'its new version failed: the live layer stays'}
         failed = [k for k, v in c.results.items() if v.get('outcome') != 'live']
         back = lambda x: [k for k in c.drops.get(x) or [] if k in failed]
         return failed, next((x for x in ok if back(x) or [l for l in repo_out[x]['layers'] if l.get('request') in failed]), None)

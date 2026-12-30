@@ -1,7 +1,7 @@
 """db_mask.py: db_flashback.py's mask verb: one schema (mysqldump, streamed) or a dump file -> a masked SQL file (moved from
 db_flashback.py; it re-exports the names). Usage: python -X utf8 db_flashback.py mask ... (no CLI of its own).
 Exit codes: none (library).
-Sections: L13-270 mask"""
+Sections: L13-271 mask"""
 import hashlib, json, os, re, subprocess, tempfile
 try:
     from db_flashback import q   # run by db_flashback.py: the adapters folder leads sys.path
@@ -151,7 +151,8 @@ class Masker:
         if not raw.startswith("'"):
             if rule and raw.strip().upper() != 'NULL': raise ValueError('mask: a masked column holds a value that is no quoted text (0x..., _binary, a number)')
             if raw.startswith('_binary') and "'" in raw: i = raw.index("'"); return raw[:i] + s.cell(raw[i:], None, n)
-            if s.scan and re.match(r'0x[0-9A-Fa-f]+$', raw) and EMAIL.search(bytes.fromhex(raw[2:].zfill((len(raw) - 1) // 2 * 2)).decode('latin-1')): raise ValueError('mask: a 0x value holds an e-mail address: give its column a rule or list its table in skipData')
+            hx = re.search(r'\b0x([0-9A-Fa-f]+)\s*$', raw)
+            if s.scan and hx and EMAIL.search(bytes.fromhex('0' * (len(hx.group(1)) % 2) + hx.group(1)).decode('latin-1')): raise ValueError('mask: a 0x value holds an e-mail address: give its column a rule or list its table in skipData')
             return raw
         v = re.sub(r'\\(.)', lambda x: SQL_UNESC.get(x.group(1), x.group(1)), raw[1:-1], flags=re.S)
         if rule:
@@ -220,7 +221,7 @@ class Masker:
                 else:
                     if body == 'open' and re.match(r'\s*(?:/\*M?!\d*\s*)?CREATE\b', line, re.I): body = 'code'
                     elif body == 'open' and writes(line): raise ValueError('mask: cannot read an insert between DELIMITER lines, outside a routine')
-                    if body == 'code' and line.rstrip().endswith(';;'): body = 'open'
+                    if body == 'code' and re.search(r';;\s*(?:(?:--|#).*)?$', line.rstrip()): body = 'open'
             elif re.fullmatch(r'DELIMITER ;;+', line.rstrip('\r\n')): body = 'open'
             elif block is not None:
                 block.append(line)
