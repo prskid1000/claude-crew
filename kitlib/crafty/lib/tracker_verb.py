@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
-Sections: L22-101 spec · L104-259 publish · L262-309 scope · L312-763 the verb
+Sections: L22-101 spec · L104-260 publish · L263-310 scope · L313-764 the verb
 """
 import collections, copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -183,8 +183,9 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
         elif clash:
             raise RuntimeError(f"tracker spec: nothing written: {'somebody edited text of ' + task + ' that this update changes too' if base is not None else 'the kit has no record of who wrote these lines of ' + task}: {lost}. "
                                'Put that wording into the spec, then run it again (-Force: the new text replaces all of them; the old text is in desc-backups)')
-        known = {tracker.line_key(ln) for ln in nd.split('\n')}
-        if gone := [ln for ln in cur.split('\n') if any(ln.startswith(f'**{b}:**') and has(b, nd) and not has(b, base) for b in lbs) and tracker.line_key(ln) not in known]:
+        key = lambda ln: tracker.line_key(re.sub(r'\[open\]\(([^()]*)\)', r'\1', ln))   # a bare link and the kit's [open](link) are one
+        known = {key(ln) for ln in nd.split('\n')}
+        if gone := [ln for ln in cur.split('\n') if any(ln.startswith(f'**{b}:**') and has(b, nd) and not has(b, base) for b in lbs) and key(ln) not in known]:
             print(f"tracker spec: the spec's own link replaces, on {task}: {' | '.join(gone)}", file=sys.stderr)
         docs = [ln for ln in cur.split('\n') if any(ln.startswith(f'**{b}:**') and not has(b, nd) for b in lbs)]
         if docs:

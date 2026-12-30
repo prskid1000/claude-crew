@@ -209,15 +209,18 @@ def test_text_nobody_can_place_is_never_overwritten(live_text, monkeypatch, caps
     assert live_text['T'] == 'Written by Ann.'
     tv.publish_task_spec(spec, task='T', force=True)
     assert 'Ann' not in live_text['T'] and 'A right total.' in live_text['T']
-    monkeypatch.setattr(process_gates, 'process_docs', lambda **k: [{'key': 'plan', 'label': 'Plan'}])
-    live_text['T'] = '**Plan:** https://h/mine\n\n' + live_text['T'] + '\n\nPlan: Ann checks it Friday'
+    monkeypatch.setattr(process_gates, 'process_docs', lambda **k: [{'key': 'plan', 'label': 'Plan'}, {'key': 'design', 'label': 'Design'}])
+    live_text['T'] = '**Plan:** https://h/mine\n\n**Design:** https://h/same\n\n' + live_text['T'] + '\n\nPlan: Ann checks it Friday'
     update_task_index('T', lambda x: x.pop('specText'))   # a task of before the record
     task_rollup.forget_items('T', 'A-1')
     tv.publish_task_spec({'goal': 'A right sum.', 'proseOk': 'x'}, task='T')
     assert all(x in live_text['T'] for x in ('https://h/mine', 'Ann checks it Friday', 'A right sum.')) and 'A-1' not in live_text['T'], live_text['T']
-    capsys.readouterr()
-    tv.publish_task_spec({'docs': {'plan': 'https://h/kit'}, 'proseOk': 'x'}, task='T')
-    assert 'https://h/mine' in capsys.readouterr().err and 'https://h/kit' in live_text['T'] and 'https://h/mine' not in live_text['T'], live_text['T']
+    assert 'own link' not in capsys.readouterr().err   # kept, so not named
+    tv.publish_task_spec({'docs': {'plan': 'https://h/kit', 'design': 'https://h/same'}, 'proseOk': 'x'}, task='T')
+    err = capsys.readouterr().err
+    assert 'https://h/mine' in err and 'https://h/same' not in err and 'https://h/kit' in live_text['T'] and 'https://h/mine' not in live_text['T'], (err, live_text['T'])
+    tv.publish_task_spec({'docs': {'plan': 'https://h/kit2'}, 'proseOk': 'x'}, task='T')
+    assert 'own link' not in capsys.readouterr().err and 'https://h/kit2' in live_text['T'], live_text['T']   # the kit's own old link
 
 
 def test_a_keyed_text_is_recorded_only_when_written(live_text, monkeypatch, capsys):
