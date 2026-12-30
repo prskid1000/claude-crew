@@ -462,17 +462,18 @@ def _train_mig_notes(c):
 
 
 def _train_rollback(c, repos, why):
-    """Take repos out of the release: their requests roll back, migrations restore the DB to the release mark, the previous code restarts."""
+    """Take repos out of the release, with every repo their requests also changed (half a change never stays live): the requests roll
+    back, migrations restore the DB to the release mark, the previous code restarts."""
     e, ok = c.e, c.ok
     restore = c.rel_mark and not c.flag['restored']
     sel = []
     for x in repos:
         if x in ok and x not in sel:
             sel.append(x)
-    if restore and [x for x in sel if x in c.mig_repos]:
-        for x in c.mig_repos:
-            if x in ok and x not in sel:
-                sel.append(x)
+    reqs_of = lambda x: {l['request'] for l in c.new_layers.get(x) or [] if l.get('request')}
+    for rn in sel:   # grows while it runs: a repo taken in brings its own requests
+        more = [x for x in ok if reqs_of(x) & reqs_of(rn)] + (list(c.mig_repos) if restore and rn in c.mig_repos else [])
+        sel += [x for x in dict.fromkeys(more) if x in ok and x not in sel]
     for rn in sel:
         print(f'[{e}] rolling back {rn} : {why}')
         for l in c.new_layers.get(rn) or []:
