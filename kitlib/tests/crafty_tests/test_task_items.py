@@ -1,6 +1,6 @@
 """task_items and tracker_verb (kitlib/crafty/lib/task_items.py, tracker_verb.py): the task spec merge, new task keys by product name, tracker statuses.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-items. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import contextlib, io, re
+import contextlib, io, json, os, re
 
 import pytest
 
@@ -94,17 +94,18 @@ def live_text(kit_env, monkeypatch):
     """A made-up tracker in a dict: a text is stored as ClickUp gives it back (other bullets, escapes, a bare URL as a link)."""
     from _kit import tracker
     from crafty.lib import task_items as ti, tracker_verb as tv
-    store = {}
+    store, calls = {}, []
+    store['calls'] = calls
     monkeypatch.setenv('KIT_TRACKER_TYPE', 'none')
     monkeypatch.setattr(tv, '_prose', lambda t: [])
     monkeypatch.setattr(ti, 'set_spec_key', lambda sp, task: None)
     monkeypatch.setattr(ti, 'kept_name', lambda task, spec, name, key: name)
     monkeypatch.setattr(ti, 'set_task_checklist', lambda *a, **k: None)
     monkeypatch.setattr(ti, 'update_parent_items', lambda *a, **k: '')
-    monkeypatch.setattr(tracker, 'clear_memo', lambda i: None)
+    for f in ('clear_memo', 'set_name', 'set_assignee'):
+        monkeypatch.setattr(tracker, f, lambda *a, f=f: calls.append(f))
     monkeypatch.setattr(tracker, 'status_is', lambda *a: False)
-    monkeypatch.setattr(tracker, 'set_name', lambda *a: None)
-    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': f'N {i}', 'description': store.get(i, '')})
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: calls.append('get_task') or {'id': i, 'name': f'N {i}', 'description': store.get(i, '')})
 
     def write(i, text, resolved=False):
         store[i] = re.sub(r'(?m)(?<![(\[])(https://\S+)', r'[\1](\1)', re.sub(r'(?m)^- ', '* ', text)).replace('A_1', 'A\\_1')
@@ -152,6 +153,41 @@ def test_a_keyed_defect_keeps_what_a_person_wrote(live_text, monkeypatch, capsys
     assert 'by Ann' in say('Seen 3 times.\n\nTrace: a') and live_text['NEW'] == was
 
 
+def test_force_names_every_line_it_drops_and_a_refusal_changes_nothing(live_text, monkeypatch, capsys, tmp_path):
+    """Both routes: a clashing line and a note elsewhere are named and replaced, the kit's section stays; a refused call renames and assigns nothing."""
+    from _kit import tracker
+    from _kit.cli import Stop
+    from crafty.lib.tracker_verb import kit_path, read_state, write_state
+    from crafty.lib import tracker_verb as tv
+    calls, sec = live_text['calls'], '<!-- kit:mrs -->\nMR !7\n<!-- /kit:mrs -->'
+    say = lambda *a: (tv.tracker_(*a), capsys.readouterr())[1]
+    monkeypatch.setattr(tracker, 'url', lambda i: f'https://h/{i}')
+    keyed = lambda text, *a: say('create', '-Key', 'watch-dev-y', '-Name', '[Bug] y', '-Description', text, *a).out
+    keyed('Seen 1 time.\n\nTrace: a')
+    live_text['NEW'] = f'{sec}\n\nSeen 9 times.\n\nTrace: a\n\nAsk Bob first.'
+    calls.clear()
+    out = keyed('Seen 2 times.\n\nTrace: a')
+    assert 'Seen 9 times.' in out and 'Ask Bob first.' in out and calls.index('clear_memo') < calls.index('get_task') and 'set_name' not in calls, (out, calls)
+    out = keyed('Seen 2 times.\n\nTrace: a', '-Force')
+    assert 'replaced' in out and 'Ask Bob first.' in out and live_text['NEW'] == f'{sec}\n\nSeen 2 times.\n\nTrace: a', (out, live_text['NEW'])
+    keyed('Seen 2 times.\n\nTrace: a')   # the kit's own section is no line of a person, with no record of the text either
+    kf = os.path.join(kit_path('published'), 'watch-dev-y_task.json')
+    write_state(kf, {k: v for k, v in read_state(kf).items() if k != 'text'})
+    assert 'textKept' not in keyed('Seen 2 times.\n\nTrace: a')
+    spec = {'title': 'Export', 'problem': 'The total is wrong.', 'goal': 'A right total.', 'items': [{'code': 'A-1', 'desc': 'read it'}, {'code': 'A-2', 'desc': 'add it'}], 'acceptance': ['2 decimals'], 'proseOk': 'x'}
+    task = tv.publish_task_spec(spec)['id']
+    live_text[task] = was = f"{sec}\n\n{live_text[task].replace('A right total.', 'A total per day.')}\n\nAsk Bob first."
+    (tmp_path / 's.json').write_text(json.dumps({'goal': 'A total per week.', 'proseOk': 'x'}), encoding='utf-8')
+    calls.clear()
+    with pytest.raises(Stop, match='nothing written.*A total per day.*Ask Bob first'):
+        say('update', task, '-Spec', str(tmp_path / 's.json'), '-Assignee', 'bob')
+    assert live_text[task] == was and 'get_task' in calls and not {'set_name', 'set_assignee'} & set(calls), calls
+    tv.publish_task_spec({'goal': 'A total per week.'}, task=task, force=True)
+    err = capsys.readouterr().err
+    assert 'A total per day.' in err and 'Ask Bob first.' in err and sec in live_text[task] and 'per week' in live_text[task], (err, live_text[task])
+    assert tracker.lost_lines('', '\n'.join(f'l{i}' for i in range(11)), '', []).endswith('l7 (+3 more)')
+
+
 def test_text_nobody_can_place_is_never_overwritten(live_text, monkeypatch):
     """An identifier he corrected, a line he took out or that both add, a text of unknown origin, his doc link: kept once, or nothing is written and it says so."""
     from _kit import tracker
@@ -159,6 +195,7 @@ def test_text_nobody_can_place_is_never_overwritten(live_text, monkeypatch):
     from crafty.lib import process_gates, tracker_verb as tv
     from bossy.lib import task_rollup
     assert tracker.merge_text('read A_1\ngo', 'read A1\ngo', 'read A_1\ngo on') == ('read A1\ngo on', [])
+    assert tracker.merge_text('read init.py\ngo', 'read __init__.py\ngo', 'read init.py\ngo on') == ('read __init__.py\ngo on', []) and tracker.line_key('**a** _b_ *c*') == 'a b c'
     assert tracker.merge_text('a\nb\nc', 'a\nc', 'b\na\nc') == (None, ['b'])
     assert tracker.merge_text('a\nz', 'a\nh\nz', 'a\nh\nf\nz') == ('a\nh\nf\nz', [])
     assert tracker.merge_text(None, 'old\na', 'a\nb') == (None, ['old']) and tracker.merge_text(None, 'a', 'a\nb') == ('a\nb', [])

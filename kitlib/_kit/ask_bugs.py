@@ -1,7 +1,7 @@
 """Ask bugs: ONE open QA collector [Bug] per ask, failed-check rows of QA docs (moved from tracker.py; tracker re-exports the names).
 Reads and writes the tracker through `tracker.<name>`, so its vendor state (tracker.TYPE) and test patches hold.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-194 ask bugs"""
+Sections: L15-195 ask bugs"""
 import os.path as osp
 import re
 
@@ -107,10 +107,11 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
             if not bug.get('id'):
                 return {'section': sec, 'duplicates': dup}
             r = {'id': bug['id'], 'url': tracker.url(bug['id']), 'action': 'updated' if task_id and bug['id'] == task_id else 'appended', 'duplicates': dup}
-            text, clash = tracker.merge_text(((read_state(task_file(bug['id'])) or {}).get('bugText') or {}).get(key), secs.get(key, ''), sec)
+            base = ((read_state(task_file(bug['id'])) or {}).get('bugText') or {}).get(key)
+            text, clash = tracker.merge_text(base, secs.get(key, ''), sec)
             if clash:   # a person's line is in the way: the new text goes beside it
                 tracker.set_comment(bug['id'], key, sec)
-                return {**r, 'textKept': f"text not changed, the new one is a comment (kind {key}): somebody edited lines it changes too: {' | '.join(clash)[:600]}"}
+                return {**r, 'textKept': f"text not changed, the new one is a comment (kind {key}): {'somebody edited lines it changes too' if base is not None else 'the kit has no record of who wrote these lines'}: {tracker.lost_lines(base, secs.get(key, ''), sec, clash)}"}
             secs[key] = text
             tracker.set_description(bug['id'], '\n\n'.join(([lead] if lead else []) + list(secs.values())))
             wrote(bug['id'], sec)

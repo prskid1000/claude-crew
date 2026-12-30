@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1332 writes · L1335-1445 prior ·
-  L1448-1457 moved
+Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1339 writes · L1342-1452 prior ·
+  L1455-1464 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import collections, contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -1113,7 +1113,7 @@ def set_desc_section(desc, name, body, after=''):
 def line_key(line):
     """A text line without what a tracker changes when it stores it: escapes, emphasis, bullet sign, a bare URL as a link."""
     s = re.sub(r'\\([^\w\s]|_)', r'\1', re.sub(r'[`\u200b]', '', re.sub(r'^\s*[-*•] ', '- ', line)))
-    s = re.sub(r'(?<!\w)(\*\*|__|[*_])(?=\S)([^*]*?)(?<=\S)\1(?!\w)', r'\2', s)   # paired only: a_b and D:\x stay
+    s = re.sub(r'(?<!\w)(\*\*|\*|_(?!_))(?=\S)([^*]*?)(?<=\S)\1(?!\w)', r'\2', s)   # paired only: a_b, __init__ and D:\x stay
     return re.sub(r'\s+', ' ', re.sub(r'\[([^][]*)\]\((?:mailto:)?\1/?\)', r'\1', s)).strip()
 
 
@@ -1166,6 +1166,13 @@ def merge_text(base, live, new):
     if back := [r[1].strip() for r in out if his[r[0]] < min(was[r[0]], got[r[0]])]:
         return None, back
     return '\n'.join(r[1] for r in out).strip('\n'), []
+
+
+def lost_lines(base, live, new, clash):
+    """The lines of live that new drops and base did not hold, as one text (none: the clash lines merge_text named)."""
+    known = {line_key(ln) for t in (base, new) for ln in str(t or '').split('\n')}
+    out = [ln.strip() for ln in live.split('\n') if ln.strip() and line_key(ln) not in known] or clash
+    return ' | '.join(ln[:200] for ln in out[:8]) + (f' (+{len(out) - 8} more)' if len(out) > 8 else '')
 
 
 def one_line(text):
