@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-75 deployed-env · L77-151 large-writes · L153-254 secrets · L257-294 private files ·
-  L297-430 path words · L433-2013 private reads · L2016-2051 full-tests"""
+  L297-430 path words · L433-2016 private reads · L2019-2054 full-tests"""
 import functools
 import os
 import re
@@ -905,11 +905,11 @@ def _only_looks(text, holds):
     def quoted(m):   # left to right, as the shell reads them: \x, "..", '..'
         if m[0][0] == '\\':
             return '_e_'
-        bad.extend(x for x in ('$(',) if m[0][0] == '"' and x in m[0])
+        bad.extend(x for x in ('$(', '@P}') if x in m[0])
         return '-_q_' if m[0][1:2] == '-' else '_q_'
     bare = re.sub(r"""(?s)\\.|"(?:[^"\\]|\\.)*"|'[^']*'""", quoted, text)
     bare = re.sub(r'\d?[<>]&[\d-]*|&>>?', ' > ', bare)
-    if bad or re.search(r"""["'\\]|(?:^|\s)#|(?<!&)&(?!&)""", bare):
+    if bad or re.search(r"""["'\\]|\$\{[^}]*@|\$\(\s*(?:printf|echo)\b|(?<!\S)\{(?=\S)|(?:^|\s)#|(?<!&)&(?!&)""", bare):
         return False
     for seg in re.split(r'&&|\|\|?|[;\n()]|(?<!\S)[{}!](?!\S)', bare):
         w = re.sub(r'\$$', '', seg).split()
@@ -925,6 +925,9 @@ def _only_looks(text, holds):
             return False
         if w[0] == 'find' and any(re.match(r'-(?:exec|ok)', x) or x[:1] in '$_' for x in w[2:] if x != '_q_' and not x.startswith('_e_')) \
                 or w[0] in ('rg', 'sort') and any(re.match(r'--(?:pre|host|comp)|\$', x) for x in w[1:]):
+            return False
+        if w[0] == 'sed' and any(x[:1] in '-$' and not re.fullmatch(r'-[nErsz]+', x) for x in w[1:]) \
+                or w[0] in ('test', '[', '[[', 'printf') and any(re.fullmatch(r'-(?:v|eq|ne|lt|le|gt|ge)', x) for x in w[1:]):
             return False
         if w[0] == 'git':
             i = 1
@@ -943,7 +946,7 @@ def _stays_out(text, cwd, bases, full, left):
     """True when no command of the text, run after a cd to another folder, goes back to cwd. One cd, no '..', no env -C: as ever. More: every command only looks
     (_only_looks), and each later cd names in plain words a folder that is here and neither is cwd nor holds it."""
     moves = list(re.finditer(_PRIV_CD + r"""(?:[ \t]+("[^"$`\n]+"|'[^'$`\n]+'|[^\s;&|()"'$`*?\[{~\\-][^\s;&|()"'$`*?\[{\\]*)(?=\s*(?:[;&|)\n]|$)))?""", text, re.I))
-    if not moves and '..' not in text and not re.search(r'(?i)\bpopd\b|\bpop-location\b|\benv(?:\.exe)?\s[^;&|\n]*?-', text):
+    if not moves and '..' not in text and not re.search(r'(?i)\bpopd\b|\bpop-location\b|(?<![\w.=-])env(?:\.exe)?["\']?(?:\s+(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?=\s))*\s+(?!(?:-|-[i0v]+|-u\s*\w+|--unset[=\s]\w+|--ignore-environment)(?:\s|$))["\'\\]*-', text):
         return True
     if any(_PARENT.search(w) and re.search(r'[$`*?\[{\\~)]', w) for w in text.split()) or re.search(r'(?i)\bpopd\b|\bpop-location\b|\bOLDPWD\b|\bCDPATH\b|~[-+]', text) or len(moves) > 8:
         return False
@@ -951,7 +954,7 @@ def _stays_out(text, cwd, bases, full, left):
     holds = lambda p: home.startswith(os.path.normcase(os.path.abspath(p)).rstrip(os.sep) + os.sep)
     if not _only_looks(text, lambda p: holds(full(p, cwd))):
         return False
-    for w in {x for x in re.split(r"""[\s;&|()"'=<>]+""", text) if '..' in x or re.match(r'(?:[A-Za-z]:)?/\w', x)}:   # the session's folder, or one that holds it, as a path
+    for w in {x for t in (text, re.sub(r"""["'\\]""", '', text)) for x in re.split(r"""[\s;&|()"'=<>,{}]+""", t) if '..' in x or re.match(r'(?:[A-Za-z]:)?/\w', x)}:   # the session's folder, or one that holds it, as a path
         if any(holds(full(w, b)) for b in bases if b != cwd):
             return False
     for m in moves:
@@ -1113,7 +1116,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     for _ in range(3):   # bash -c in bash -c
         scripts += nested
         nested = [plain(m.group(0)[1:-1]) for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
-    typed = not shell and not re.search(r'(?i)\bgit\.exe|\b(?!git\b)(?i:git)\b', text) and not re.search(r"'[^']*`[^']*\bgit\b[^']*'", text) and not re.search(r'\bgit\b', ''.join(re.findall(r'(?s)\\`(.*)\\`', text)))   # git is the word a shell function reaches; not from the backticks of a quoted program
+    typed = not shell and not re.search(r'(?i)\bgit\.exe|\b(?!git\b)(?i:git)\b', text) and not any(re.search(r"'[^']*`[^']*\bgit\b[^']*'", t) for t in (text, re.sub(r'["\\]', '', text))) and not re.search(r'\bgit\b', re.sub(r"""["'\\]""", '', ''.join(re.findall(r'(?s)\\`(.*)\\`', text))))   # git is the word a shell function reaches; not from the backticks of a quoted program
     if any(_fetched(s, at, full, left) for s in dict.fromkeys([bare, *(_bare(s) for s in scripts[1:41])])):
         odd = 'a private file a fetched commit may hold (fetch in a call of its own, then search)'
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
