@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
-Sections: L22-101 spec · L104-252 publish · L255-302 scope · L305-744 the verb
+Sections: L22-101 spec · L104-256 publish · L259-306 scope · L309-752 the verb
 """
 import collections, copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -172,13 +172,17 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
         cur, nd = _s(_d(tracker.get_task(task)).get('description')).replace('\r\n', '\n'), r['description']
         from crafty.lib.process_gates import process_docs
         lbs = [d['label'] for d in process_docs(with_off=True)]   # a hand-set link of a doc whose step is off stays too
+        has = lambda b, t: re.search(rf'(?m)^\*\*{re.escape(b)}:\*\*', _s(t))
         base = _d(read_state(task_file(task))).get('specText') or (task_text(old) if isinstance(old, dict) else None)
-        body = '\n'.join(ln for ln in re.sub(KIT_SECTION, '', cur).split('\n') if not any(ln.startswith(f'**{b}:**') and f'{b}:' not in _s(base) for b in lbs))
-        nd, clash = tracker.merge_text(base, body, nd)
-        if clash:
-            raise RuntimeError(f"tracker spec: nothing written: somebody edited text of {task} that this update changes too: {' | '.join(clash)[:600]}. "
-                               'Put that wording into the spec (or take it out of the task), then run it again')
-        docs = [ln for ln in cur.split('\n') if any(ln.startswith(f'**{b}:**') and f'{b}:' not in nd for b in lbs)]
+        body = '\n'.join(ln for ln in re.sub(KIT_SECTION, '', cur).split('\n') if not any(ln.startswith(f'**{b}:**') and not has(b, base) for b in lbs))
+        mt, clash = tracker.merge_text(base, body, nd)
+        nd = nd if clash else mt
+        if clash and force:
+            print(f"tracker spec: -Force: these lines of {task} are replaced: {' | '.join(clash)[:600]}", file=sys.stderr)
+        elif clash:
+            raise RuntimeError(f"tracker spec: nothing written: {'somebody edited text of ' + task + ' that this update changes too' if base is not None else 'the kit has no record of who wrote these lines of ' + task}: {' | '.join(clash)[:600]}. "
+                               'Put that wording into the spec, then run it again (-Force: the new text replaces them; the old text is in desc-backups)')
+        docs = [ln for ln in cur.split('\n') if any(ln.startswith(f'**{b}:**') and not has(b, nd) for b in lbs)]
         if docs:
             nd = '\n\n'.join(docs) + '\n\n' + nd
         for m in reversed(list(re.finditer(KIT_SECTION, cur))):   # each lands on top: last first
@@ -559,12 +563,11 @@ def _tracker(argv):
         _out(publish_task_spec(sp, dry_run=True))
     elif v == 'update':
         if not (tid and (sp or g('Assignee'))):
-            cli.stop('usage: tracker update <id> [-Spec <json> [-ReplaceItems [-Force]]] [-Assignee <who>] (the spec is merged by key into the stored spec; -ReplaceItems: its items are the whole list)', 2)
+            cli.stop('usage: tracker update <id> [-Spec <json> [-ReplaceItems] [-Force]] [-Assignee <who>] (the spec is merged by key into the stored spec; -ReplaceItems: its items are the whole list; -Force: also over done items and lines somebody typed)', 2)
+        if sp:   # first: a refusal leaves the assignee too
+            _out(publish_task_spec(sp, task=tid, replace_items=bool(g('ReplaceItems')), force=bool(g('Force'))))
         if g('Assignee'):
             _say(tracker.set_assignee(tid, g('Assignee')))
-        if not sp:
-            return 0
-        _out(publish_task_spec(sp, task=tid, replace_items=bool(g('ReplaceItems')), force=bool(g('Force'))))
     elif v == 'create':
         return _create(sp, opt)
     elif v == 'bug':   # ONE open QA collector [Bug] per ask
@@ -695,15 +698,20 @@ def _create(sp, opt):
         return 1
     kf = osp.join(kit_path('published', create=True), re.sub(r'[^\w.-]+', '_', key) + '_task.json')
     old = _d(read_state(kf)) if osp.isfile(kf) else {}
+    if old.get('id'):
+        tracker.clear_memo(old['id'])
     ot = _d(tracker.get_task(old['id'])) if old.get('id') else {}
     if ot.get('name') and not tracker.status_is(_s(ot.get('status')), 'closed'):
-        ti.update_keyed_task(kf, old, _s(ot['name']), name, key)
         text, clash = tracker.merge_text(old.get('text'), _s(ot.get('description')), desc)
+        if clash and g('Force'):
+            text, clash = desc, []
         if not clash:
+            ti.update_keyed_task(kf, old, _s(ot['name']), name, key)
             tracker.set_description(old['id'], text)
-            write_state(kf, {**_d(read_state(kf)), 'text': desc})
+            if not tracker.DRY:
+                write_state(kf, {**_d(read_state(kf)), 'text': desc})
         _out({'id': old['id'], 'url': tracker.url(old['id']), 'reused': True,
-              **({'textKept': f"not updated: somebody edited lines this update changes too: {' | '.join(clash)[:600]}"} if clash else {})})
+              **({'textKept': f"not updated: somebody else may have written these lines: {' | '.join(clash)[:600]} (-Force: the new text replaces them)"} if clash else {})})
         return 0
     nt = tracker.new_task(_s(g('List')), name, desc, _s(g('Parent')), _s(g('Assignee')), _s(g('Priority')), _s(g('NewTask')),
                           split_list(_s(g('Related'))), '-'.join(a for a in (g('Product'), g('Area')) if a))

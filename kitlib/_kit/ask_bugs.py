@@ -1,14 +1,15 @@
 """Ask bugs: ONE open QA collector [Bug] per ask, failed-check rows of QA docs (moved from tracker.py; tracker re-exports the names).
 Reads and writes the tracker through `tracker.<name>`, so its vendor state (tracker.TYPE) and test patches hold.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-182 ask bugs"""
+Sections: L15-194 ask bugs"""
 import os.path as osp
 import re
 
 from . import tracker
+from .jsonio import read_state, update_task_index
 from .locks import locked
 from .markdown import format_doc
-from .paths import hash_text
+from .paths import hash_text, task_file
 
 
 # ---- ask bugs: ONE open QA collector [Bug] per ask; a "[kit:bug:<key>]" section per source
@@ -80,6 +81,10 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
             v = tracker.get_task(i) or {}
             return v if v.get('name') and not tracker.status_is(str(v.get('status') or ''), 'closed') else None
 
+        def wrote(i, sec):
+            if not tracker.DRY:   # as rendered: what the live section has more is a person's
+                update_task_index(str(i), lambda x: x.setdefault('bugText', {}).update({key: sec}))
+
         def put(bug):
             text = str(bug.get('description') or '').rstrip()
             ms = list(re.finditer(r'(?m)^[^\r\n]*\\?\[kit:bug:(?P<k>[^\]\r\n]+?)\\?\][ \t]*\r?$', text))
@@ -101,9 +106,15 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                                       'groups': [{'group': g, 'defects': [str(d.get('md') or '').rstrip() for d in new if str(d.get('group') or '') == g]} for g in groups]})
             if not bug.get('id'):
                 return {'section': sec, 'duplicates': dup}
-            secs[key] = sec
+            r = {'id': bug['id'], 'url': tracker.url(bug['id']), 'action': 'updated' if task_id and bug['id'] == task_id else 'appended', 'duplicates': dup}
+            text, clash = tracker.merge_text(((read_state(task_file(bug['id'])) or {}).get('bugText') or {}).get(key), secs.get(key, ''), sec)
+            if clash:   # a person's line is in the way: the new text goes beside it
+                tracker.set_comment(bug['id'], key, sec)
+                return {**r, 'textKept': f"text not changed, the new one is a comment (kind {key}): somebody edited lines it changes too: {' | '.join(clash)[:600]}"}
+            secs[key] = text
             tracker.set_description(bug['id'], '\n\n'.join(([lead] if lead else []) + list(secs.values())))
-            return {'id': bug['id'], 'url': tracker.url(bug['id']), 'action': 'updated' if task_id and bug['id'] == task_id else 'appended', 'duplicates': dup}
+            wrote(bug['id'], sec)
+            return r
         bug = open_(task_id)
         if bug and not (mine or bug_collector(bug)):
             bug = None
@@ -149,6 +160,7 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
             else:
                 raise
         if t and t.get('id'):
+            wrote(t['id'], s0['section'])
             return {'id': t['id'], 'url': t.get('url') or tracker.url(t['id']), 'action': 'created', 'duplicates': []}
         return None
 

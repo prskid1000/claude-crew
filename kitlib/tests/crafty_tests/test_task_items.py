@@ -150,3 +150,59 @@ def test_a_keyed_defect_keeps_what_a_person_wrote(live_text, monkeypatch, capsys
     live_text['NEW'] = live_text['NEW'].replace('Seen 2 times.', 'Seen 2 times, by Ann.')
     was = live_text['NEW']
     assert 'by Ann' in say('Seen 3 times.\n\nTrace: a') and live_text['NEW'] == was
+
+
+def test_text_nobody_can_place_is_never_overwritten(live_text, monkeypatch):
+    """An identifier he corrected, a line he took out or that both add, a text of unknown origin, his doc link: kept once, or nothing is written and it says so."""
+    from _kit import tracker
+    from _kit.jsonio import update_task_index
+    from crafty.lib import process_gates, tracker_verb as tv
+    from bossy.lib import task_rollup
+    assert tracker.merge_text('read A_1\ngo', 'read A1\ngo', 'read A_1\ngo on') == ('read A1\ngo on', [])
+    assert tracker.merge_text('a\nb\nc', 'a\nc', 'b\na\nc') == (None, ['b'])
+    assert tracker.merge_text('a\nz', 'a\nh\nz', 'a\nh\nf\nz') == ('a\nh\nf\nz', [])
+    assert tracker.merge_text(None, 'old\na', 'a\nb') == (None, ['old']) and tracker.merge_text(None, 'a', 'a\nb') == ('a\nb', [])
+    live_text['T'] = 'Written by Ann.'
+    spec = {'title': 'Export', 'problem': 'The total is wrong.', 'goal': 'A right total.', 'items': [{'code': 'A-1', 'desc': 'read it'}, {'code': 'A-2', 'desc': 'add it'}],
+            'acceptance': ['2 decimals'], 'proseOk': 'x'}
+    with pytest.raises(RuntimeError, match='no record of who wrote.*Written by Ann.*-Force'):
+        tv.publish_task_spec(spec, task='T')
+    assert live_text['T'] == 'Written by Ann.'
+    tv.publish_task_spec(spec, task='T', force=True)
+    assert 'Ann' not in live_text['T'] and 'A right total.' in live_text['T']
+    monkeypatch.setattr(process_gates, 'process_docs', lambda **k: [{'key': 'plan', 'label': 'Plan'}])
+    live_text['T'] = '**Plan:** https://h/mine\n\n' + live_text['T'] + '\n\nPlan: Ann checks it Friday'
+    update_task_index('T', lambda x: x.pop('specText'))   # a task of before the record
+    task_rollup.forget_items('T', 'A-1')
+    tv.publish_task_spec({'goal': 'A right sum.', 'proseOk': 'x'}, task='T')
+    assert all(x in live_text['T'] for x in ('https://h/mine', 'Ann checks it Friday', 'A right sum.')) and 'A-1' not in live_text['T'], live_text['T']
+
+
+def test_a_keyed_text_is_recorded_only_when_written(live_text, monkeypatch, capsys):
+    """tracker create -Key and tracker bug -Key: a dry run records nothing; text of unknown origin stays; the bug's new text then goes into a comment."""
+    from _kit import tracker
+    from _kit.jsonio import read_state, update_task_index, write_state
+    from _kit.paths import kit_path
+    from crafty.lib import tracker_verb as tv
+    say = lambda text, *a: (tv.tracker_('create', '-Key', 'watch-dev-y', '-Name', '[Bug] y', '-Description', text, *a), capsys.readouterr().out)[1]
+    monkeypatch.setattr(tracker, 'url', lambda i: f'https://h/{i}')
+    say('Seen 1 time.')
+    rec = kit_path('published') + '/watch-dev-y_task.json'
+    say('Seen 9 times.', '-DryRun')
+    assert read_state(rec)['text'] == 'Seen 1 time.'
+    write_state(rec, {k: v for k, v in read_state(rec).items() if k != 'text'})
+    live_text['NEW'] = was = 'Seen 1 time.\n\nBob looks at it.'
+    assert 'Bob' in say('Seen 2 times.') and live_text['NEW'] == was
+    assert 'textKept' not in say('Seen 2 times.', '-Force') and live_text['NEW'] == 'Seen 2 times.'
+    said = []
+    monkeypatch.setattr(tracker, 'set_comment', lambda *a: said.append(a))
+    monkeypatch.setattr(tracker, 'bug_collector', lambda t: True)
+    monkeypatch.setattr(tracker, 'get_tasks', lambda *a: [{'id': i, 'name': '[Bug] z'} for i in live_text if i == 'NEW'])
+    bug = lambda md: tracker.add_ask_bug('', 'watch-z', 'z', '', [{'label': 'D', 'sig': [], 'md': md, 'group': ''}], 'L1', top=True)
+    live_text.clear()
+    bug('saw one')
+    live_text['NEW'] += '\n\nBob looks at it.'
+    assert 'textKept' not in bug('saw two') and all(x in live_text['NEW'] for x in ('saw two', 'Bob looks')) and 'saw one' not in live_text['NEW'], live_text['NEW']
+    update_task_index('NEW', lambda x: x.pop('bugText'))
+    was = live_text['NEW']
+    assert 'Bob looks' in bug('saw three')['textKept'] and live_text['NEW'] == was and 'saw three' in said[0][2]

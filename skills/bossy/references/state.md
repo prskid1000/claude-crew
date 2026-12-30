@@ -8,7 +8,7 @@ Paths: `kit.example.json` `_paths`; schemas: Inventory (`kitbag.py state lint`).
 - **Writes:** `state_write` (temp then move, `schemaVersion`, `updated`, `holder`); read-modify-write in `locked()`; logs:
   kitlog only.
 - **Reads:** `state_read`: `None` if missing or broken; keep unknown fields.
-- **Times:** `kit_stamp` (UTC ISO with ms), never in a file name; older ones load.
+- **Times:** `kit_stamp` (UTC ISO, ms), not in file names; older ones load.
 - **Ids:** stable, file-safe; a task's: tracker id; names: `kitbag.py naming next name <kind> <topic>`.
 - **Schema change:** bump `v<n>` in its row and writer; readers accept `n-1`. New file: `_paths` name, row. Only
   the owner deletes live state.
@@ -20,7 +20,7 @@ Paths: `kit.example.json` `_paths`; schemas: Inventory (`kitbag.py state lint`).
   - `docs.<kind>` (url, key, type: `devtools.py doc --key <id>:<kind>`); `comments.<kind>` (`tracker comment -Kind`).
   - `envRuns[]` (env, run, code, pass, fail, notTested, pending, doc: `pokey.py finalize`); `cases`.
   - `rollup` (`lib/task_rollup.py`; a parent: sections, milestones, `parentClosed`, `closedByRollup`, `closeHold`).
-  - Items: `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal`; `itemsDropped` (`track forget-item`); `itemsOpenMrs`; `heldNote`; `specText`.
+  - Items: `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal`; `itemsDropped` (`track forget-item`); `itemsOpenMrs`; `heldNote`; `specText`; `bugText`.
 - `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.py finalize`); build: `waves`.
 
 ## Inventory

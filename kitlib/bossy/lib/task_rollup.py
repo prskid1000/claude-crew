@@ -12,7 +12,7 @@ checklist (crafty task_items), one comment per milestone. No read while nothing 
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
 Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-497 rollup · L500-623 items · L626-717 mrlinks ·
-  L720-759 markers · L762-953 close
+  L720-759 markers · L762-955 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -919,6 +919,8 @@ def forget_items(task, item):
             for c in codes:
                 x['itemDesc'].pop(c, None)
         if isinstance(x.get('spec'), dict) and x['spec'].get('items'):
+            from crafty.lib.tracker_verb import task_text
+            x.setdefault('specText', task_text(x['spec']))   # the text now live, with the item
             x['spec']['items'] = [i for i in x['spec']['items'] if str(i.get('code')) not in codes]
     jsonio.update_task_index(task, ch)
     return f"track forget-item {task}: {', '.join(codes)} dropped; the next rollup (track rollup -Task <parent>) writes its Items without them"

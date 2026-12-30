@@ -1,9 +1,9 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L21-61 helpers · L64-175 kinds · L178-264 the kit table (dec-60) · L267-465 naming (owner 2026-11-24) ·
-  L468-521 branches · L524-781 tags (kitbag.py naming tags) · L784-973 items · L976-1073 move · L1076-1080 scopes ·
-  L1083-1104 moved
+Sections: L21-61 helpers · L64-175 kinds · L178-264 the kit table (dec-60) · L267-467 naming (owner 2026-11-24) ·
+  L470-523 branches · L526-783 tags (kitbag.py naming tags) · L786-975 items · L978-1075 move · L1078-1082 scopes ·
+  L1085-1106 moved
 """
 import contextlib, glob, importlib, io, os, os.path as osp, re, sys
 
@@ -434,6 +434,8 @@ def kept_name(task, spec, rendered, key=''):
 
 def save_keyed_task(file, key, id, text=''):
     """record key -> task id with the task's live name and the text the kit wrote ('' = as recorded)."""
+    if tracker.DRY:
+        return
     text = text or _d(read_state(file)).get('text')
     write_state(file, {'key': key, 'id': id, 'name': _s(_d(tracker.get_task(id)).get('name')), **({'text': text} if text else {})})
 

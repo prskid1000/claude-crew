@@ -7,10 +7,10 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1323 writes · L1326-1436 prior ·
-  L1439-1448 moved
+Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1332 writes · L1335-1445 prior ·
+  L1448-1457 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
+import collections, contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
 from urllib.parse import quote, unquote
 
@@ -1112,12 +1112,13 @@ def set_desc_section(desc, name, body, after=''):
 
 def line_key(line):
     """A text line without what a tracker changes when it stores it: escapes, emphasis, bullet sign, a bare URL as a link."""
-    s = re.sub(r'[\\*_`\u200b]', '', re.sub(r'^\s*[-*•] ', '- ', line))
-    return re.sub(r'\s+', ' ', re.sub(r'\[([^][]*)\]\(\1/?\)', r'\1', s)).strip()
+    s = re.sub(r'\\([^\w\s]|_)', r'\1', re.sub(r'[`\u200b]', '', re.sub(r'^\s*[-*•] ', '- ', line)))
+    s = re.sub(r'(?<!\w)(\*\*|__|[*_])(?=\S)([^*]*?)(?<=\S)\1(?!\w)', r'\2', s)   # paired only: a_b and D:\x stay
+    return re.sub(r'\s+', ' ', re.sub(r'\[([^][]*)\]\((?:mailto:)?\1/?\)', r'\1', s)).strip()
 
 
 def merge_text(base, live, new):
-    """(new with the lines a person wrote into live since base, []); (None, those lines) when the kit changes the same ones. base None (not known): every line of live stays."""
+    """(new with the lines a person wrote into live since base, []); (None, those lines) when the kit changes the same ones, or moves a line he took out. base None (not known): a line of live that new lacks may be anybody's, so None."""
     def rows(text):
         out, gap = [], 0
         for ln in str(text or '').replace('\r\n', '\n').split('\n'):
@@ -1130,7 +1131,9 @@ def merge_text(base, live, new):
     lv, nw = rows(live), rows(new)
     if not lv:   # an emptied text is written again
         return str(new or ''), []
-    bs = [k for k, _ in rows(base)] if base is not None else [k for k, _ in lv if k in {k for k, _ in nw}]
+    if base is None and (left := [r.strip() for k, r in lv if k not in {k for k, _ in nw}]):
+        return None, left
+    bs = [k for k, _ in (lv if base is None else rows(base))]
 
     def edits(rs):
         out, same = [], {}
@@ -1151,12 +1154,18 @@ def merge_text(base, live, new):
     while i < len(bs) or todo:
         if todo and todo[0][0] <= i:
             a, b, rs = todo.pop(0)
-            out += [r for _, r in rs]
+            out += [(k, r, (a, b, rs) in mine) for k, r in rs]
             i = max(i, b)
         else:
-            out.append(nw[same[i]][1])
+            out.append((*nw[same[i]], False))
             i += 1
-    return '\n'.join(out).strip('\n'), []
+    was, his, kits, got = (collections.Counter(r[0] for r in rs) for rs in (rows(base) if base is not None else lv, lv, nw, out))
+    for k in [k for k in got if got[k] > max(his[k], kits[k])]:   # both added it: the kit's stays
+        for r in [r for r in out if r[0] == k and r[2]][:got[k] - max(his[k], kits[k])]:
+            out.remove(r)
+    if back := [r[1].strip() for r in out if his[r[0]] < min(was[r[0]], got[r[0]])]:
+        return None, back
+    return '\n'.join(r[1] for r in out).strip('\n'), []
 
 
 def one_line(text):
