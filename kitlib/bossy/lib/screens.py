@@ -17,6 +17,8 @@ Exit codes: 0 ok, 1 down, 2 usage error. The design (owner 2026-12-28):
 - Phones: screencap straight to memory (adb exec-out), shrunk with Pillow; only while somebody looks, the page says so.
 - Memory: dashboard.screenHistoryMB for all screens; over it the oldest picture of the agent that holds most goes. Under the kit's
   floor (gate.keep_free_gb) nothing is recorded and the oldest is thinned; the page says so.
+- A late answer (a loaded PC) keeps the last tiles, here and on the page, with a few words in the section's title (down_doc); no tile text
+  is read during a request: the loop reads them (facts).
 - Kept over a dashboard restart. Lost: PC restart, the recorder's end, a new VERSION. It ends itself with nothing live and nothing kept.
 - Passwords (class Fields, watch_tab): a picture is kept only when no password-like field showed its text, came, went or changed
   its type, and none was typed into, in the SETTLE s before it or by the read after it; a sign-in page with a frame we cannot read: none. A phone: none while the kit signs in.
@@ -26,7 +28,7 @@ Exit codes: 0 ok, 1 down, 2 usage error. The design (owner 2026-12-28):
   when it rests on history, a check's median of earlier runs on its screen; else "no usual time yet".
 - Not shown: a browser the kit's session script did not start (an agent's own Chrome, Firefox and WebKit engines), an iPhone.
 
-Sections: L49-167 store · L170-363 browser · L366-433 phone · L436-543 who · L546-598 finder · L601-643 answers · L646-804 process"""
+Sections: L51-169 store · L172-365 browser · L368-435 phone · L438-564 who · L567-619 finder · L622-663 answers · L666-840 process"""
 import base64, collections, contextlib, glob, hashlib, io, json, os, re, secrets, socket, struct, subprocess, sys, threading, time
 import os.path as osp
 
@@ -42,7 +44,7 @@ SETTLE = 1.0         # s: Chrome stamps a picture when it is sent, not when it w
 WAIT = 2.0           # s: the longest any browser answer is waited for
 SIDE, QUALITY = 960, 45
 LOOK = 5.0           # s after the last request in which somebody still looks
-VERSION = 1          # of the answers and the privacy rules: another number in a running recorder -> kick restarts it (its history is lost)
+VERSION = 2          # of the answers and the privacy rules: another number in a running recorder -> kick restarts it (its history is lost)
 IDLE_END = 600.0     # s without a live screen and with nothing kept: the recorder ends
 
 
@@ -510,8 +512,19 @@ def usual():
     return _USUAL['by']
 
 
-def who(agent):
-    """The words of one agent's screen: name, run, task, current check, start, usual end, finished checks."""
+def boards():
+    """{agent: its newest board row}, one pass for all screens: a pass per screen took 3 to 6 s for 77 screens and 2,320 rows."""
+    out = {}
+    for f in glob.glob(osp.join(paths.kit_path('work'), 'board', '*.json')):
+        r = cached(f) or {}
+        a = r.get('agent')
+        if a and (a not in out or str(r.get('joined') or '') > str(out[a].get('joined') or '')):
+            out[a] = r
+    return out
+
+
+def who(agent, rows):
+    """The words of one agent's screen: name, run, task, current check, start, usual end, finished checks; rows: boards()."""
     code, _, run = agent.partition('@')
     code = code.rpartition(':')[2]
     out = {'name': code if run else agent, 'run': run, 'task': '', 'check': '', 'since': None, 'until': None, 'steps': [], 'total': 0}
@@ -534,13 +547,21 @@ def who(agent):
         nxt = next((c for i, c in checks.items() if i not in done and c.get('result') in (None, '', 'PENDING')), None)
         out['check'] = f"{nxt.get('id')} {re.sub(r'[ ]*[(]/.*[)]', '', str(nxt.get('screen') or ''))}".strip() if nxt else ''
         out['task'] = f"{len(done)} of {out['total']} checks finished" if out['total'] else ''
-    rows = [r for r in (cached(f) for f in glob.glob(osp.join(paths.kit_path('work'), 'board', '*.json'))) if r and r.get('agent') == agent]
-    row = max(rows, key=lambda r: str(r.get('joined') or ''), default=None)
+    row = rows.get(agent)
     if row:
         out['run'] = out['run'] or str(row.get('run') or '')
         out['task'] = out['task'] or str(row.get('subject') or '')
         out['since'] = out['since'] or ms(row.get('joined'))
     return out
+
+
+def facts():
+    """The loop's read of every tile's words; a screen that ended: once a minute."""
+    rows = None
+    for s in list(SCREENS.values()):
+        if time.time() - s.who.get('at', 0) > (60 if s.state == 'ended' else 3):
+            rows = boards() if rows is None else rows
+            s.who = {**who(s.agent, rows), 'at': time.time()}
 
 
 # ---- finder: which tab or phone each agent has now
@@ -600,9 +621,8 @@ def find():
 
 # ---- answers: what the page asks for
 def row(s):
-    """One tile's facts; who() is asked at most every 3 s."""
-    if time.time() - s.who.get('at', 0) > 3:
-        s.who = {**who(s.agent), 'at': time.time()}
+    """One tile's facts, as the loop last read them; only a screen it has not read yet waits for its files."""
+    s.who = s.who or {**who(s.agent, boards()), 'at': time.time()}
     w = s.who
     since = min(x for x in (w['since'], s.start) if x)
     return {'id': s.id, 'kind': s.kind, 'name': w['name'], 'run': w['run'], 'task': w['task'], 'check': w['check'], 'where': getattr(s, 'where', ''),
@@ -665,6 +685,13 @@ def ask(path, wait=3.0):
         c.close()
 
 
+def alive():
+    """The recorder's process runs, also while it answers late."""
+    from _kit.proc import pid_alive
+    st = read_json(state_file()) or {}
+    return bool(st.get('pid')) and pid_alive(st['pid'], st.get('start'))
+
+
 def up():
     from _kit.net import server_alive
     return server_alive(read_json(state_file()) or {})
@@ -672,16 +699,17 @@ def up():
 
 def kick(spawn):
     """The dashboard server's look: a screen to record and no recorder, or one of another VERSION -> spawn(command). True when it started one."""
-    old = up() and (read_json(state_file()) or {}).get('version') != VERSION
-    if up() and not old:
+    living = alive()
+    old = living and (read_json(state_file()) or {}).get('version') != VERSION
+    if living and not old:
         DOWN[0] = 0.0
         return False
     if not (tabs() or phones()):
         return False
     if old:
         ask('/stop')
-        for _ in range(30):
-            if not up():
+        for _ in range(100):
+            if not alive():
                 break
             time.sleep(0.1)
     DOWN[0] = DOWN[0] or time.time()
@@ -690,13 +718,19 @@ def kick(spawn):
 
 
 DOWN = [0.0]         # in the dashboard server: since when a needed recorder is down
+LAST = {'at': 0.0, 'body': b''}   # in the dashboard server: the recorder's last tiles
 
 
 def down_doc():
-    """The tiles' answer while no recorder answers: nothing runs, or why nothing shows."""
-    need = bool(tabs() or phones())
-    late = need and DOWN[0] and time.time() - DOWN[0] > 30
-    return {'now': now_ms(), 'note': 'The recorder does not start (kitlib/bossy/lib/screens.py run shows why)' if late else 'The recorder is starting' if need else '', 'screens': []}
+    """The tiles' answer while the recorder gives none. It runs: its last tiles stay, `slow` (words for the title) after 10 s. It is gone and
+    needed: the last tiles for 30 s more, then only the reason. No test browser or phone: none."""
+    living, need, age = alive(), bool(tabs() or phones()), time.time() - LAST['at']
+    old = json.loads(LAST['body']) if LAST['body'] and (living or need and age < 30) else {}
+    if living:
+        say = f"updating is slow, last at {time.strftime('%H:%M:%S', time.localtime(LAST['at']))}" if old else 'updating is slow'
+        return {'now': now_ms(), 'note': old.get('note', 'Looking for test browsers and phones'), 'slow': say if age > 10 else '', 'screens': old.get('screens', [])}
+    why = '' if not need else 'The recorder does not start (kitlib/bossy/lib/screens.py run shows why)' if DOWN[0] and time.time() - DOWN[0] > 30 else 'The recorder is starting'
+    return {'now': now_ms(), 'note': old.get('note', why), 'slow': why if old else '', 'screens': old.get('screens', [])}
 
 
 def server(key):
@@ -753,6 +787,7 @@ def loop(srv, over):
                 busy = time.time()
             expire()
             usual()
+            facts()
             if time.time() - busy > (5 if os.stat(__file__).st_mtime != code else IDLE_END):
                 return srv.shutdown()
         except Exception as e:   # one bad look never ends the recording; status shows it
@@ -763,13 +798,14 @@ def loop(srv, over):
 def run():
     from _kit.clock import stamp
     from _kit.locks import os_hold
+    from _kit.proc import pid_start
     lock = os_hold(state_file()[:-len('.json')] + '.lock')
     if lock is None:
         print('UP (one per machine)')
         return 0
     key = secrets.token_hex(16)
     srv, over = server(key), threading.Event()
-    write_atomic(state_file(), json.dumps({'pid': os.getpid(), 'port': srv.server_port, 'key': key, 'version': VERSION, 'started': stamp()}))
+    write_atomic(state_file(), json.dumps({'pid': os.getpid(), 'start': pid_start(os.getpid()), 'port': srv.server_port, 'key': key, 'version': VERSION, 'started': stamp()}))
     look = threading.Thread(target=loop, args=(srv, over), daemon=True)
     look.start()
     try:

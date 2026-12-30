@@ -22,7 +22,7 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L30-105 core · L108-284 routes · L287-513 events · L516-766 lifecycle
+Sections: L30-105 core · L108-286 routes · L289-515 events · L518-768 lifecycle
 """
 import contextlib, json, os, re, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -268,9 +268,11 @@ def _screens(req, path):
 
 @route('GET', '/api/screens')
 def _screens_list(req, path, body):
-    """The tiles; no recorder: none runs, or it is starting."""
+    """The tiles; no answer: the last ones, or why there are none (down_doc)."""
     from bossy.lib import screens
     res = _screens(req, '/screens')
+    if res[0] == 200:
+        screens.LAST.update(at=time.time(), body=res[2])
     return res if res[0] != 503 else (200, 'application/json', screens.down_doc())
 
 

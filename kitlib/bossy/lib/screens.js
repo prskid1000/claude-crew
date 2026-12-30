@@ -1,7 +1,7 @@
 // screens.js: the dashboard's "Test screens" section: a tile per test browser or phone, and one player for live and the last hour.
 // Usage: inlined into the page by dash_page.py; it asks /api/screens, /api/screen and /api/screen-picture (kitbag_serve.py -> screens.py),
 // only while the page is seen and the section is open and on screen. Pictures live in this page's memory, a few ahead, never stored.
-// Sections: L6-52 time · L54-256 page
+// Sections: L6-52 time · L54-258 page
 
 // ---- time: pure helpers (kitlib/tests/bossy_tests/test_screens.py runs them in node)
 var KcTime = {
@@ -107,13 +107,15 @@ if (typeof module === 'object') module.exports = KcTime
       picture(s.id, w).then(function (b) { draw(t.c, b); b.close(); t.shown = w }, function () {}).then(function () { t.busy = false })
     })
   }
+  function slow(t) { X.slow = t; put(cnt, [X.cnt, t].filter(Boolean).join(' · ')) }   // in the title: the tiles do not move
   function show(j) {
+    if (j.slow && !j.screens.length && X.list.length) return slow(j.slow)   // the recorder runs but no answer is kept: this page's tiles stay
     X.skew = j.now - Date.now(); X.list = j.screens
     var ids = {}, n = 0, cur = grid.firstChild
     j.screens.forEach(function (s) { ids[s.id] = 1; n += s.state !== 'ended'; var b = tile(s).box; if (b !== cur) grid.insertBefore(b, cur); else cur = cur.nextSibling })
     Object.keys(X.tiles).forEach(function (i) { if (!ids[i]) { X.tiles[i].box.remove(); delete X.tiles[i] } })
     var e = j.screens.length - n
-    put(cnt, n || e ? '(' + [n ? n + ' open' : '', e ? e + ' ended in the last hour' : ''].filter(Boolean).join(' · ') + ')' : '')
+    X.cnt = n || e ? '(' + [n ? n + ' open' : '', e ? e + ' ended in the last hour' : ''].filter(Boolean).join(' · ') + ')' : ''; slow(j.slow || '')
     put(note, j.screens.length ? j.note || '' : j.note || 'No test browser or phone is running'); note.hidden = !note.textContent; note.className = 'tvn ' + (j.screens.length ? 'sm' : 'empty')
     clocks(); pictures()
   }
@@ -124,7 +126,7 @@ if (typeof module === 'object') module.exports = KcTime
     if (stop) return
     var wait = 1000
     if (d.hidden || !P && !seen()) return timers[0] = setTimeout(poll, 500)
-    ask('/api/screens').then(function (j) { fails = 0; if (!stop) show(j) }, function () { if (++fails > 2 && !stop) { put(note, 'The recorder does not answer. It starts again by itself.'); note.hidden = false; wait = 5000 } })
+    ask('/api/screens').then(function (j) { fails = 0; if (!stop) show(j) }, function () { if (++fails > 2 && !stop) { slow('updating is slow'); wait = 5000 } })
       .then(function () { if (!stop) timers[0] = setTimeout(poll, wait) })
   }
 
@@ -191,7 +193,7 @@ if (typeof module === 'object') module.exports = KcTime
       P.get[t] = 1; picture(P.id, t).then(function (b) { if (P === me) me.buf.set(t, b); else b.close() }, function () {}).then(function () { delete me.get[t] })
     })
     var s = P.data.s, late = n5(), down = P.live && P.data.err > 1
-    put(P.say, down ? 'The recorder does not answer. It starts again by itself.' : late ? 'That moment is no longer kept. This is the oldest picture.' : g && !g[0] && !g[1] ? (w.live ? s.why || 'Waiting for the first picture' : 'Nothing was recorded for this screen') : g ? 'No pictures ' + (g[0] ? 'from ' + hm(g[0], 1) : 'before ' + hm(g[1], 1)) + (g[0] && g[1] ? ' to ' + hm(g[1], 1) : '') + (gapWhy(g) || '') : P.live && s.why ? s.why : !P.shown ? 'Loading' : '')
+    put(P.say, down ? 'Updating is slow. This is the last picture.' : late ? 'That moment is no longer kept. This is the oldest picture.' : g && !g[0] && !g[1] ? (w.live ? s.why || 'Waiting for the first picture' : 'Nothing was recorded for this screen') : g ? 'No pictures ' + (g[0] ? 'from ' + hm(g[0], 1) : 'before ' + hm(g[1], 1)) + (g[0] && g[1] ? ' to ' + hm(g[1], 1) : '') + (gapWhy(g) || '') : P.live && s.why ? s.why : !P.shown ? 'Loading' : '')
     P.say.classList.toggle('low', !!late); P.c.classList.toggle('dim', !!g || P.live && !!s.why || down)
   }
   function n5() { return P.lost && Date.now() < P.lost }

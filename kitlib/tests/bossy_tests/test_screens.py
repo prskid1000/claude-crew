@@ -1,6 +1,6 @@
 """Test screens (bossy/lib/screens.py, screens.js): the cap is fair and keeps each newest picture, the memory floor stops and thins, an hour is
 kept; the player's clock in node; only this page may ask; the recorder starts once and is replaced on another VERSION; a phone asleep, gone or
-signing in; on a real Chrome: a password shown for 300 ms is on no kept picture, own windows, page marks. Usage: python -X utf8
+signing in; a late answer keeps the tiles, a dead recorder says so, and no request reads the board; on a real Chrome: a password shown for 300 ms is on no kept picture, own windows, page marks. Usage: python -X utf8
 kitlib/tests/kit_tests.py --area screens. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, shutil, socket, subprocess, sys, threading, time, types
 import os.path as osp
@@ -14,6 +14,7 @@ def sc(kit_env, monkeypatch):
     monkeypatch.setattr(screens, 'SCREENS', {})
     monkeypatch.setattr(screens, 'LOOKED', [0.0])
     monkeypatch.setattr(screens, 'DOWN', [0.0])
+    monkeypatch.setattr(screens, 'LAST', {'at': 0.0, 'body': b''})
     monkeypatch.setattr(screens, 'MEM', {'low': False, 'since': 0, 'thinned': False, 'free': 0.0})
     monkeypatch.setattr(screens, 'cap_bytes', lambda: 1000)
     return screens
@@ -96,6 +97,96 @@ def test_only_this_page_may_ask(sc, kitbag, monkeypatch):
     assert 'does not start' in sc.down_doc()['note']
 
 
+def test_a_late_recorder_keeps_its_tiles_a_dead_one_says_so(sc, kitbag, monkeypatch):
+    req, tabs = types.SimpleNamespace(headers={'Sec-Fetch-Site': 'same-origin'}, path='/api/screens'), {'a': 1}
+    monkeypatch.setattr(sc, 'phones', dict)
+    monkeypatch.setattr(sc, 'tabs', lambda: tabs)
+    good = {'now': 1, 'note': 'low', 'screens': [{'id': 'a'}]}
+    runs, says = [True], [None]
+    monkeypatch.setattr(sc, 'alive', lambda: runs[0])
+    monkeypatch.setattr(sc, 'ask', lambda p: says[0])
+
+    def get():
+        d = kitbag.plugin('serve').ROUTES[('GET', '/api/screens')](req, '', b'')[2]
+        return json.loads(d) if isinstance(d, bytes) else d
+    assert get()['slow'] == 'updating is slow' and 'starting' not in get()['note']   # the dashboard is new, the recorder late: the page keeps its own
+    says[0] = (200, 'application/json', json.dumps(good).encode())
+    assert get() == good
+    says[0] = None   # late
+    assert (get()['screens'], get()['note'], get()['slow']) == (good['screens'], 'low', '')
+    sc.LAST['at'] -= 3600
+    assert get()['screens'] == good['screens'] and 'slow, last at' in get()['slow']   # as long as it runs
+    runs[0] = False   # dead
+    assert (get()['screens'], get()['note'], get()['slow']) == ([], 'The recorder is starting', '')
+    sc.LAST['at'] = time.time() - 5
+    assert (get()['screens'], get()['slow']) == (good['screens'], 'The recorder is starting')
+    tabs.clear()
+    assert (get()['screens'], get()['note'], get()['slow']) == ([], '', '')   # nothing runs
+    runs[0], says[0] = True, (200, 'application/json', json.dumps({**good, 'screens': []}).encode())
+    assert get()['screens'] == [] and sc.LAST['at'] > time.time() - 5   # back: its own answer counts
+
+
+def test_a_request_reads_no_board_and_the_loop_reads_it_once(sc, monkeypatch):
+    d, n = osp.join(sc.paths.kit_path('work'), 'board'), []
+    os.makedirs(d, exist_ok=True)
+    for i, (a, run) in enumerate((('a', 'old'), ('b', 'rb'), ('a', 'new'))):
+        with open(osp.join(d, f'{i}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'agent': a, 'run': run, 'joined': f'2026-01-0{i + 1}T00:00:00Z'}, fh)
+    was = sc.boards
+    monkeypatch.setattr(sc, 'boards', lambda: n.append(1) or was())
+    ss = [screen(sc, x, 1) for x in 'ab']
+    sc.facts()
+    assert [s.who['run'] for s in ss] == ['new', 'rb'] and len(n) == 1
+    for s in ss:
+        s.who['at'] -= 10
+    ss[1].state = 'ended'
+    assert len(sc.screens_doc()['screens']) == 2 and len(n) == 1
+    at = ss[1].who['at']
+    sc.facts()
+    assert len(n) == 2 and ss[1].who['at'] == at < ss[0].who['at']   # an ended one: once a minute
+
+
+@pytest.mark.real
+def test_the_page_keeps_its_tiles_while_answers_are_late():
+    """The real page script: late, failed and empty-because-late answers move no tile; the words go to the title; a good one clears them."""
+    from pokey.lib import browser as b, engine_playwright as ep
+    if not b.CHROME:
+        pytest.skip('never here: no Chrome')
+    with open(osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'bossy', 'lib', 'screens.js'), encoding='utf-8') as fh:
+        page = ('<meta charset=utf-8><details id=sec-screens open><summary>Test screens <span class=cnt></span></summary><p class="tvn empty">Looking</p><div class=tvg></div></details>'
+                '<script>' + fh.read() + '</script>')
+    tile = {'id': 'a|browser', 'kind': 'browser', 'name': 'Tester T1', 'run': 'r', 'task': '', 'check': '', 'where': '', 'since': 1, 'until': None, 'start': 1, 'end': 1,
+            'state': 'live', 'why': '', 'last': 0, 'done': [], 'total': 0}
+    good = {'now': 1000, 'note': '', 'screens': [tile, {**tile, 'id': 'b|browser', 'state': 'ended'}]}
+    say, n = [good], [0]
+
+    def answer(r):
+        if '/api/screens' not in r.request.url:
+            return r.fulfill(body=page, content_type='text/html')
+        n[0] += 1
+        return r.fulfill(json=say[0]) if say[0] else r.abort()
+    br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)
+    try:
+        p = br.new_page()
+        p.route('**/*', answer)
+        p.goto('http://kit.test/')
+
+        def after(doc, asks):
+            say[0], had = doc, n[0]
+            till(p, lambda: n[0] >= had + asks, 30)
+            p.wait_for_timeout(200)
+            return p.evaluate("[document.querySelectorAll('.tvt').length, document.querySelector('.cnt').textContent, document.querySelector('.tvn').hidden, document.querySelector('.tvg').offsetTop]")
+        shown = after(good, 2)
+        assert shown[:3] == [2, '(1 open · 1 ended in the last hour)', True]
+        for doc, asks in (({**good, 'slow': 'updating is slow'}, 2), ({'now': 1, 'note': 'Looking', 'slow': 'updating is slow', 'screens': []}, 2), (None, 5)):
+            got = after(doc, asks)
+            assert got == [2, shown[1] + ' · updating is slow', True, shown[3]], (doc, got)
+        assert after(good, 2) == shown
+        assert after({'now': 1, 'note': '', 'slow': '', 'screens': []}, 2)[:3] == [0, '', False]
+    finally:
+        br.close()
+
+
 def test_recorder_needs_its_key_and_writes_no_picture(sc, kit_env):
     before = set(threading.enumerate())
     t = threading.Thread(target=sc.run, daemon=True)
@@ -110,6 +201,7 @@ def test_recorder_needs_its_key_and_writes_no_picture(sc, kit_env):
     assert doc['times'] == [x for x, _ in s.pics] and sc.ask(f"/picture?id=a&t={doc['times'][0]}")[2] == s.pics[0][1]
     assert sc.ask('/picture?id=a&t=5')[0] == 404
     st = sc.read_json(sc.state_file())
+    assert sc.alive() and st['start']
     files = os.listdir(osp.dirname(sc.state_file()))
     assert not [f for f in files if re.search(r'\.(jpe?g|png)$', f)]
     sc.write_atomic(sc.state_file(), json.dumps({**st, 'key': 'wrong'}))
@@ -118,12 +210,12 @@ def test_recorder_needs_its_key_and_writes_no_picture(sc, kit_env):
     assert sc.run() == 0   # a second one ends at once
     assert json.loads(sc.ask('/stop')[2])['stopped']
     t.join(5)
-    assert not t.is_alive() and not sc.up() and not [x for x in threading.enumerate() if x not in before and 'loop' in x.name]   # its memory look ended too
+    assert not t.is_alive() and not sc.up() and not sc.alive() and not [x for x in threading.enumerate() if x not in before and 'loop' in x.name]   # its memory look ended too
 
 
 def test_kick_starts_one_and_replaces_another_version(sc, monkeypatch):
     got, state = [], {'up': False, 'version': sc.VERSION}
-    monkeypatch.setattr(sc, 'up', lambda: state['up'])
+    monkeypatch.setattr(sc, 'alive', lambda: state['up'])
     monkeypatch.setattr(sc, 'read_json', lambda p, d=None: state)
     monkeypatch.setattr(sc, 'ask', lambda p: state.update(up=False))
     monkeypatch.setattr(sc, 'phones', dict)
@@ -142,7 +234,7 @@ def test_the_server_starts_the_recorder_it_is_given(sc, kitbag, monkeypatch):
     from _kit import proc
     s, got = kitbag.plugin('serve'), []
     monkeypatch.setattr(proc, 'spawn_hidden', lambda cmd, **k: got.append(cmd))
-    monkeypatch.setattr(sc, 'up', lambda: False)
+    monkeypatch.setattr(sc, 'alive', lambda: False)
     monkeypatch.setattr(sc, 'tabs', lambda: {'a': 1})
     monkeypatch.setenv('KIT_SERVE', '0')
     sc.kick(s.spawn)
@@ -251,7 +343,7 @@ def test_who_names_the_task_the_check_and_the_usual_time(sc, monkeypatch):
         with open(plan, 'w', encoding='utf-8') as fh:
             json.dump({'tasks': [{'code': 'T1', 'p50': 30, 'basis': basis}]}, fh)
         os.utime(plan, (now, now + len(basis)))
-        w = sc.who('test:T1@r1')
+        w = sc.who('test:T1@r1', sc.boards())
         assert w['until'] == until
     assert (w['name'], w['check'], w['task'], w['since']) == ('Tester T1', 'C3 Late', '2 of 3 checks finished', (now - 600) * 1000)
     assert [(s['name'], s['res'], s['to'] - s['from'], s['usual']) for s in w['steps']] == [('C1 Orders', 'PASS', 180000, 90000), ('C2 Runs', 'FAIL', 360000, None)]
