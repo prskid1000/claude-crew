@@ -252,6 +252,8 @@ def test_a_commit_already_on_the_source_line_needs_no_equal_patch(listed):
     k.g('checkout', '-q', '-b', 'line', k.six), k.g('merge', '-q', '--no-ff', '-m', 'merge side', 'side'), k.g('push', '-q', 'origin', 'line:main')
     assert why(k.six) == '' and why('line') == ''
     assert f'its commit {k.six[:8]} has no equal patch' in why(k.six, k.five)   # past a pinned word's commit
+    assert 'no equal patch' in why(k.six, '1' * 40)   # git failed: no proof
+    assert all('unknown' in dm._cherry_src(str(k.co), h, up, 'prod') for h, up in (('', 'origin/main'), (k.six, '')))   # an empty end is HEAD to git, here on main
     k.g('checkout', '-q', '-b', 'edited', k.five), k.put(f'by hand\n\n(cherry picked from commit {k.six})', b='edited\n')
     assert f"its commit {k.g('rev-parse', '--short=8', 'edited')} has no equal patch" in why('edited')   # five before it is on main
     k.g('checkout', '-q', '-b', 'own', k.five), k.g('merge', '-q', '--no-ff', '-m', 'own merge', 'side')
