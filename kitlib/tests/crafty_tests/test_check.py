@@ -48,6 +48,8 @@ def test_check_tests_mixed_list_and_bare_ng_specs(module_kit, py_val, tmp_path):
     assert show('src') == ['yarn test:unit src/a.spec.ts', 'ng test --include src/b.render.spec.ts']   # a folder: each spec to its own runner
     (tmp_path / 'angular.json').write_text('{"projects": {"a": {"root": "./", "architect": {"test": {"options": {"include": ["src"]}}}}}}')
     assert show('src/a.spec.ts') == ['ng test --include src/a.spec.ts']   # an include may name a folder
+    (tmp_path / 'angular.json').write_text('{"projects": {"a": {"root": "", "sourceRoot": "src", "architect": {"test": {"options": {"include": ["*.render.spec.ts"]}}}}}}')
+    assert show('src/a.spec.ts,src/b.render.spec.ts') == ['yarn test:unit src/a.spec.ts', 'ng test --include src/b.render.spec.ts']   # and is read from sourceRoot
 
 
 @pytest.mark.real   # crafty.py check -Show end to end

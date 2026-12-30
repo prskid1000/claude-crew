@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1212 track · L1215-1259 rebuild · L1262-1276 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1216 track · L1219-1263 rebuild · L1266-1280 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -186,8 +186,12 @@ def held_back(task, o, status, scope='', view=None):
     A parent (view: its task, else read) follows its open subtasks instead, never from failed testing."""
     from crafty.lib.task_status import open_subtasks
     f = tracker.status_is(status, 'failedTesting', scope)
-    return bool(status) and not tracker.status_is(status, ['promoted', 'inTest', 'closed'], scope) and unfixed(task, o, failed=f) \
-        and (f or not open_subtasks(tracker.get_task(task) if view is None else view))
+    if not status or tracker.status_is(status, ['promoted', 'inTest', 'closed'], scope) or not unfixed(task, o, failed=f):
+        return False
+    try:
+        return f or not open_subtasks(tracker.get_task(task) if view is None else view)
+    except Exception:   # not read: held, the next run asks again
+        return True
 
 
 def _linked(o):

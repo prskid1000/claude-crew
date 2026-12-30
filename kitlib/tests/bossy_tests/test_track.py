@@ -234,6 +234,11 @@ def test_a_failed_parent_follows_its_subtasks(failed_task, monkeypatch, capsys):
         jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False))
         t.promote(t.load('F1'), [])
         assert bool(sets) == moves, was
+    with monkeypatch.context() as mp:
+        def gone(*a, **k):
+            raise RuntimeError('timed out')
+        mp.setattr(tracker, 'get_task', gone)
+        assert track.held_back('F1', t.load('F1'), 'open')   # not read: held, the run goes on
     off, st['F1'] = tracker.status_off, 'in progress'   # a tracker with no promoted and no review status: deploy intest looks at in progress
     monkeypatch.setattr(tracker, 'status_off', lambda r, *a: r in ('promoted', 'review') or off(r, *a))
     monkeypatch.setattr(tracker, 'me', lambda: None)

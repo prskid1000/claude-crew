@@ -572,8 +572,8 @@ def ng_unit(d, tests):
     """(tests for ng, specs its test targets' own `include` leaves out, the command that runs those: the test:unit script, else the
     fallback runner): their tsconfig lacks such a spec, ng fails on it. No target with an include, or all specs are ng's: (tests, [], '')."""
     from crafty.lib.stack_presets import node_pm, node_run, node_spec_cmd, node_tools
-    ts = [(str(p.get('root') or ''), t.get('options') or {}) for p in ((read_json(osp.join(d, 'angular.json'), {}) or {}).get('projects') or {}).values()
-          if (t := (p.get('architect') or p.get('targets') or {}).get('test'))]
+    ts = [(r, t.get('options') or {}) for p in ((read_json(osp.join(d, 'angular.json'), {}) or {}).get('projects') or {}).values()
+          if (t := (p.get('architect') or p.get('targets') or {}).get('test')) for r in dict.fromkeys((str(p.get('root') or ''), str(p.get('sourceRoot') or '')))]   # ng reads include from sourceRoot
     globs = [osp.normpath(f'{r}/{g}'.lstrip('/')).replace(os.sep, '/') for r, o in ts for g in o.get('include') or []]
     globs += [f'{g}/**/*.spec.ts' for g in globs if '*' not in g and not g.endswith('.ts')]   # a folder
     cmd = node_run(node_pm(d), 'test:unit', '{tests}') if 'test:unit' in node_tools(d)['scripts'] else node_spec_cmd()

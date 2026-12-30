@@ -57,7 +57,7 @@ def test_a_failed_phone_release_is_told(kit_env, monkeypatch):
     got = []
     for code in (1, 0):
         monkeypatch.setattr(sfl, 'run_cmd', lambda *a, code=code, **k: NS(code=code, out='adb gone', err=''))
-        got += [(f['level'], f['action']) for f in sfl.supervise_guard_resources(auto_fix=True) if isinstance(f, dict) and 'phone pixel' in f['what']]
+        got += [(f['level'], f['action']) for f in sfl.supervise_guard_resources(auto_fix=True) if isinstance(f, dict) and 'phone pixel' in f.get('what', '')]
     assert got == [('WATCH', 'phoney.py release -Agent checky-7'), ('INFO', 'Nothing to do.')]
 
 
