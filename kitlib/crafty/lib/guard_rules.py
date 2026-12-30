@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-614 file rules · L617-1348 command rules"""
+Sections: L16-136 helpers · L139-617 file rules · L620-1351 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -178,9 +178,12 @@ class _FileRules:
                 if re.match(r'\s*\(?\s*(?:cd|pushd|Set-Location)\s', seg, re.I):
                     inside = bool(re.search(rf"""(?i){dec_dir}[\\/]?['"]?\s*$""", seg))
                     continue
+                if re.match(r'\s*(?:popd|Pop-Location)\b', seg, re.I):
+                    inside = False
+                bare = re.sub(r"""'[^']*'|"[^"]*["]""", lambda q: "''" if re.search(r'[\s(]', q[0]) else q[0], seg)   # a > in a quoted program writes nothing
                 writes = r'(?:cp|mv|install|ln|rm|Copy-Item|Move-Item|Remove-Item)\b'
-                if re.search(rf"""(?i)^\s*(?:rm|Remove-Item)\b.*{dec_dir}|^\s*{writes}.*\s['"]?[^\s'"]*{dec_dir}[^\s'"]*['"]?\s*$|\bof=['"]?\S*{dec_dir}|\s(?:-o|--output|-t|-Destination)[=\s]*['"]?[^\s'"]*{dec_dir}""", seg, re.S) \
-                        or inside and re.search(rf"""(?i)(?<![<\d&])>>?\s*['"]?(?![&/~]|[a-z]:|\$)[\w.-]|\btee\b|^\s*{writes}|^\s*(?:sed|perl)\s+(?:-\w+\s+)*-\w*i""", seg):
+                if re.search(rf"""(?i)^\s*(?:rm|Remove-Item)\b.*{dec_dir}|^\s*{writes}.*\s['"]?[^\s'"]*{dec_dir}[^\s'"]*['"]?\s*$|\bof=['"]?\S*{dec_dir}|^\s*(?:cp|mv|install|ln)\b.*\s(?:-t|--target-directory)[=\s]*['"]?[^\s'"]*{dec_dir}|^\s*(?:curl|wget|jq|sort|Copy-Item|Move-Item)\b.*\s(?:-o|-O|--output|-Destination)[=\s]*['"]?[^\s'"]*{dec_dir}""", seg, re.S) \
+                        or inside and re.search(rf"""(?i)(?<![<\d&])>>?\s*['"]?(?![&/~]|[a-z]:|\$)[\w.-]|\btee\b|^\s*{writes}|^\s*(?:sed|perl)\s+(?:-\w+\s+)*-\w*i""", bare):
                     self.raw = self.cmd
                     self.deny(dec_why)
                 if re.search(rf"""(?i)(?:>>?|\btee\b(?:\s+-a)?|\b(?:Set-Content|Out-File|Add-Content)\b)\s*(?:-\w+\s+)*['"]?[^\s'"|;&<>]*{dec_rx}|^\s*(?:cp|mv|Copy-Item|Move-Item)\b.*{dec_rx}['"]?\s*$|^\s*(?:sed\s+(?:-\w+\s+)*-i|perl\s+-\w*i).*{dec_rx}""", seg, re.S):

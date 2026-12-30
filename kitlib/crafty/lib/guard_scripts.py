@@ -4,7 +4,7 @@ known (python -c through a .bat shim, Git Bash /x arguments, bare java tools, a 
 command; else run with a note (a folder or script that is not there, halved backslashes, a write that empties its file first, /tmp in python code).
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L23-347 commands · L349-438 agent id · L441-466 typed steps · L469-480 moved"""
+Sections: L23-347 commands · L349-441 agent id · L444-469 typed steps · L472-483 moved"""
 import glob
 import importlib
 import json
@@ -418,7 +418,10 @@ def check_owner_word(a):
     raw = strip_docs(str(a.get('raw') or ''))   # a here-doc a shell reads stays, a note's text goes
     if not (a.get('hook') or {}).get('agent_id'):
         return None
-    if _NO_NAME.search(raw) and re.search(r'\.py\b|\bpython', raw) and (re.search(r'\bdecide\b', raw) or not re.search(r'\bcompact\s+find\b', raw)):   # compact find asks for it where the guard named none
+    own = re.sub(rf"""(?i)KIT_TRANSCRIPT\s*=\s*['"]?[^\s'";]*[\\/]agent-{re.escape(str(a['hook']['agent_id']))}\.jsonl['"]?(?=\s|;|$)""", '', raw)   # its own name
+    if not re.search(r'(?i)\b(?:(?:ba|z)?sh|pwsh|powershell)\b[^;&|\n]*\s-\w*c', own):   # ref-ok: a text that only names it
+        own = re.sub(r'"[^"]*\s[^"]*"|\'[^\']*\s[^\']*\'', '""', own)
+    if _NO_NAME.search(own) and re.search(r'\.py\b|\bpython', raw) and (re.search(r'\bdecide\b', raw) or not re.search(r'\bcompact\s+find\b', raw)):   # compact find asks for it where the guard named none
         return ('kit guard: KIT_TRANSCRIPT tells the kit which agent calls; the guard sets it, a crew agent never changes or clears it: run the command without that part (rule owner-word)')
     if not re.search(r'bossy\.py', raw):
         return None
@@ -428,7 +431,7 @@ def check_owner_word(a):
         has = lambda *names: re.search(rf"(?i)(?<!\S)--?(?:{'|'.join(names)})(?![\w-])", args)
         said = verb == 'decide record' and not has('Rule') or verb == 'decide answer' and not re.search(r"""(?i)(?<!\S)--?Id[=\s]+["']?envfix-""", args) \
             or verb == 'decide rules' and has('Text', 'Approve', 'Revoke', 'PickRx', 'pick-rx')
-        if said and not has('help'):
+        if said and not has('help', 'h'):
             return ("kit guard: a person's word is written down by the main session, which heard it, never by a crew agent. Need one: bossy.py decide ask, or board msg "
                     '-To coordinator with the words and where they were said; it passes you the id. Yours to run: decide record -Rule <id>, decide answer on an ENV-FIX '
                     '(rule owner-word)')

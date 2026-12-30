@@ -457,11 +457,11 @@ def test_only_the_main_session_writes_down_a_persons_word(kit_env, monkeypatch, 
     assert decide.decide('withdraw', id_='dec-a') == 1 and rec('dec-a')['status'] == 'answered'
     ask('envfix-b', kind='envfix')
     assert decide.decide('answer', id_='envfix-b', answer='yes', no_publish=True) == 1 and 'who fixed it' in say()   # no name: it would read as a person's
-    assert decide.decide('ask', kind='envfix', gate='merge', question='Port taken?', item='A1', no_publish=True) == 1 and 'takes no -Gate' in say()
+    assert decide.decide('ask', kind='envfix', gate='merge', question='Port taken?', item='A1', no_publish=True) == 2 and 'takes no -Gate' in say()
     assert [r.get('recordedBy', {}).get('session') for r in decide_rules.read_standing_rules()] == ['5e55-1', 'unknown']
 
 
-def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys):
+def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys, monkeypatch):
     """A decision file made or changed by hand has no line in the decisions log: decide check takes no yes from it, a no still holds."""
     from _kit import decisions, paths
     dd = paths.kit_path('decisions', create=True)
@@ -480,3 +480,24 @@ def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys):
     decide.decide('withdraw', id_=i), capsys.readouterr()
     jsonio.write_state(osp.join(dd, f'{i}.json'), real, 2)   # a yes taken back, its old file put back
     assert chk(i)[0] == 1 and decisions.no_word(real)
+    from bossy.lib import kit_admin   # the other readers of a yes
+    monkeypatch.setattr(paths, 'main_clone', lambda *a, **k: paths.KIT_DIR)
+    monkeypatch.setattr(kit_admin, 'main_path', lambda *a, **k: paths.kit_path(*a))
+    decide.decide('record', gate='other', item='full-suite', question='May the full suite run now?', answer='yes', source='chat', no_publish=True)
+    w = next(r for r in decisions.records(dd) if r.get('item') == 'full-suite')
+    for rec, ok in ((w, True), ({**w, 'kind': 'envfix'}, False), ({**w, 'by': 'owner2'}, False)):
+        jsonio.write_state(osp.join(dd, f"{w['id']}.json"), rec, 2)
+        assert decide.full_suite_word(w['id']) == kit_admin.impact_ok_answered(w['id']) == ok, rec
+
+
+def test_the_plan_gate_takes_no_hand_made_yes(plan):
+    from _kit import decisions, paths
+    dd = paths.kit_path('decisions', create=True)
+    decide.decide('answer', id_=outcomes.plan_gate(plan, ask=True)['id'], answer='A: Start')   # the summary's yes
+    go = {**plan, 'run': 'wave-y'}
+    decide.decide('record', gate='plan', item='wave-y', question='Start wave-y?', answer='go', source='chat', by='owner', no_publish=True)   # a start word
+    for a, item in ((plan, 'wave-x plan '), (go, 'wave-y')):
+        w = next(r for r in decisions.records(dd) if str(r.get('item')).startswith(item))
+        for rec, ok in ((w, True), ({**w, 'kind': 'envfix'}, False), ({**w, 'answeredAt': '2026-12-01T10:00:00'}, False)):
+            jsonio.write_state(osp.join(dd, f"{w['id']}.json"), rec, 2)
+            assert (outcomes.plan_gate(a)['state'] == 'ok') == ok, rec

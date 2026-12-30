@@ -488,7 +488,7 @@ def test_a_kit_call_carries_its_callers_transcript(tmp_path):
     for q in ("'\"'\"'", "'\\''"):   # a Claude Code shell's own form
         assert supervise_shells.shell_command('bash -c "shopt -u extglob || true && eval \'' + ran(c).replace("'", q) + '\' < /dev/null && pwd -P >| x"') == c, q
     c = f'{boss} board join -Type kitty'
-    assert ran(c, agent='') == f"export KIT_TRANSCRIPT='{main}'; {c}" and ran(c, agent='x9') == f"export KIT_TRANSCRIPT=''; {c}"   # its own not found: never its parent's
+    assert ran(c, agent='') == f"export KIT_TRANSCRIPT='{main}'; {c}" and ran(c, agent='x9') == f"export KIT_TRANSCRIPT='{main[:-6]}/subagents/agent-x9.jsonl'; {c}"   # its own not found: never its parent's
     assert ran(c, tool='Monitor').startswith('export ') and ran(f'# why\n{c}', tool='PowerShell') and ran(f'#requires -Version 7\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(f'# why\nusing namespace System.IO\n{c}', tool='PowerShell') is ran(f'<# a\nb #>\nparam($a)\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'param($a)\n{c}', tool='PowerShell') is None and ran('git status') is None   # ref-ok: the tool's name
