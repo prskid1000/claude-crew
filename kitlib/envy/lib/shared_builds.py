@@ -1,7 +1,7 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L27-74 small helpers · L77-360 shared builds · L363-497 java incremental · L500-593 lane pick · L596-743 start room ·
-  L746-849 thin artifacts · L852-974 lane priority · L977-1014 static server · L1017-1112 restore plan"""
+  L746-849 thin artifacts · L852-974 lane priority · L977-1014 static server · L1017-1123 restore plan"""
 import datetime, glob, hashlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -1035,6 +1035,12 @@ def get_restore_plan(e, m, schemas):
     p['renames'] = sorted([d for d in ddl if d.get('kind') == 'rename'], key=lambda d: _pos_key(d.get('at')), reverse=True)
     p['fallback'] = [x for x in _list(p.get('fallback')) if x]
     p['warnings'] = _list(p.get('warnings'))
+    lost = [s for s in schemas if s in _list(m.get('lost'))]
+    if lost:
+        p['refused'] = _list(p.get('refused')) + [f"mark {m.get('name')} no longer holds {', '.join(lost)}: restored to an older mark since; restore -Schemas without them, or an older mark"]
+
+    def holds(l, d):
+        return d.get('schema') not in _list(l.get('lost'))
     later = sorted([k for k in _list(st.get('marks')) if k and k.get('slices') and not _before(k.get('pos'), m['pos'])], key=lambda k: _pos_key(k.get('pos')))
     first = {}
     for d in [d for d in ddl if d.get('table') and d.get('kind') != 'object']:
@@ -1055,7 +1061,7 @@ def get_restore_plan(e, m, schemas):
     for k, d in obj_first.items():
         x = by_db(d)
         at = x.get('at') if x else d.get('at')
-        mk = next((l for l in later if (l['slices'] or {}).get('objects') and not _before(at, l.get('pos'))), None)
+        mk = next((l for l in later if (l['slices'] or {}).get('objects') and holds(l, d) and not _before(at, l.get('pos'))), None)
         if mk:
             obj_by.setdefault(mk['name'], {'mark': mk['name'], 'dir': mk['slices'].get('dir'), 'names': []})['names'].append(k)
         elif x:
@@ -1071,7 +1077,7 @@ def get_restore_plan(e, m, schemas):
         x = by_db(d)
         if x:
             d = x
-        mk = next((l for l in later if kitlib.ci_in(tb, _list(l['slices'].get('tables'))) and not _before(d.get('at'), l.get('pos'))), None)   # the oldest mark kept before that DDL
+        mk = next((l for l in later if kitlib.ci_in(tb, _list(l['slices'].get('tables'))) and holds(l, d) and not _before(d.get('at'), l.get('pos'))), None)   # the oldest mark kept before that DDL
         if mk:
             cover[k] = mk['name']
             continue
@@ -1083,15 +1089,20 @@ def get_restore_plan(e, m, schemas):
         why = [f"{l['name']}: the migrations' tables were not found" for l in later if not _before(d.get('at'), l.get('pos')) and _list(l['slices'].get('unknown'))]
         p['fallback'] = [f for f in p['fallback'] if f.get('table') != k] + [
             {'table': k, 'why': f"structure changed after the mark ({d.get('kind')} at {d.get('at')}) and no mark kept its slice" + (f" ({'; '.join(why)})" if why else '') + ': it keeps today\'s structure'}]
+    newer = {}   # table -> the newer step's position: a TRUNCATE / DROP after that one is that step's
     for mk in sorted(later, key=lambda l: _pos_key(l.get('pos')), reverse=True):   # newest first: each step = the structure at that mark
-        tabs = []
+        tabs, emptied = [], []
         for k in sorted(cover, key=str.lower):
-            if not kitlib.ci_in(k.split('.', 1)[1], _list(mk['slices'].get('tables'))):
+            if not kitlib.ci_in(k.split('.', 1)[1], _list(mk['slices'].get('tables'))) or not holds(mk, {'schema': k.split('.', 1)[0]}):
                 continue
-            if [d for d in ddl if f"{d.get('schema')}.{d.get('table')}".lower() == k.lower() and not _before(d.get('at'), mk.get('pos'))]:
+            ds = [d for d in ddl if f"{d.get('schema')}.{d.get('table')}".lower() == k.lower() and not _before(d.get('at'), mk.get('pos'))]
+            if ds:
                 tabs.append(k)
+                if [d for d in ds if d.get('kind') in ('truncate', 'drop') and (k not in newer or _before(d.get('at'), newer[k]))]:
+                    emptied.append(k)   # its rows went with no row event: loaded from the slice
+                newer[k] = mk.get('pos')
         if tabs:
-            p['steps'].append({'mark': mk['name'], 'dir': mk['slices'].get('dir'), 'tables': tabs})
+            p['steps'].append({'mark': mk['name'], 'dir': mk['slices'].get('dir'), 'tables': tabs} | ({'emptied': emptied} if emptied else {}))
     p['bytes'] = sum(int(l['slices'].get('bytes') or 0) for l in later)
     return p
 

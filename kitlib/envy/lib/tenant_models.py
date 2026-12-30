@@ -49,10 +49,12 @@ def _schema_scopes(a, verb=None):
     try:
         t = tenant_schema.tenant_cfg(e)
         have = [str(r[0]) for r in db_presets.db_sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')]
+        if not kitlib.ci_in(str(t['schema']), have):
+            kitlib.warn(f"[{e}] tenant scopes: no registry schema {t['schema']} here (db.name only)")
+            return []
         return [x for x in [str(t['schema'])] + [str(r['name']) for r in tenant_schema.get_tenant_rows(e)] if kitlib.ci_in(x, have)]
     except Exception as ex:
-        kitlib.warn(f'[{e}] tenant scopes: {ex} (db.name only)')
-        return []
+        raise RuntimeError(f'[{e}] the tenant databases could not be listed, so no mark, slice or restore: {ex}') from ex   # a short list looks complete
 
 
 _SCHEMA = {
