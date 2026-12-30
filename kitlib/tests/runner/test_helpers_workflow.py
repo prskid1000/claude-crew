@@ -325,15 +325,15 @@ def ci(part='release', code=0, out='devy-a: no lease held', findings=()):
     return {'done': True, 'findings': list(findings), 'output': f'{out}\nPART {part} exit {code}'}
 
 
-def buildy(replies, areas='a', config=None, tmp=None, **args):
+def buildy(replies, areas='a', config=None, tmp=None, cap=0, without=(), **args):
     """One buildy run over areas (their MR numbers: a 1, b 2); replies override the clean ones -> (run_workflow's result, its step labels)."""
-    lines = ['CONFIG ' + json.dumps(config or {}), 'BUDGET {"cap": 0, "estimate": 0, "stopAt": 0.8}']
+    lines = ['CONFIG ' + json.dumps(config or {}), f'BUDGET {{"cap": {cap}, "estimate": {cap // 2}, "stopAt": 0.8}}']
     base = {'record-args': {'ok': True, 'output': '\n'.join(['RECORDED buildy-b', *lines, f'SUM {fnv(chr(10).join(lines))}'])}, 'steps-reload': STEP, 'learn': {'signals': 0},
             'budget': {'ok': True, 'output': 'devy-a: no lease held\n{"spent": 1}'}, 'deploy-batch': {'ok': True, 'output': '[]'}}
     for x in areas:
         n = 'ab'.index(x) + 1
         base.update({f'build:{x}': built(n), f'review:{x}': {'findings': []}, f'ci:{x}': ci(out=f'devy-{x}: no lease held'), f'ship:{x}': merged(n), f'track:{x}': STEP, f'release:{x}': [STEP] * 3})
-    out = run_workflow(str(tmp or 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'phases': False, 'agents': [{'id': x, 'items': 'T-1'} for x in areas], **args}, {**base, **replies})
+    out = run_workflow(str(tmp or 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'phases': False, 'agents': [{'id': x, 'items': 'T-1'} for x in areas], **args}, {k: v for k, v in {**base, **replies}.items() if k not in without})
     return out, labels_of(out)
 
 
@@ -604,6 +604,33 @@ def test_buildy_flow_2_one_wait_and_one_devy_for_the_answers_there_are():
     for first, more, left in ((['dec-1'], {'needsEnvFix': env('env-2')}, 'env-2'), (['dec-1', 'dec-2'], {}, 'dec-2'), (['dec-1'], {'debate': talk}, 'q')):
         out, labels = flow2({'build:a': need(*first), 'decide:a': ans('dec-1'), 'resume:a': built(1, handoff='h.md', **more), f'pickup:{left}': none}, maxHandoffs={'buildy': 0})
         assert [d['id'] for d in out['result']['deferred']] == [f'I-{left}'] and (f'pickup:{left}' in labels) == (left != 'q'), (labels, out['result'])
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('flow', [1, 2])
+def test_buildy_an_answered_item_the_budget_stops_is_built_next_run(flow):
+    spent = {'ok': True, 'output': 'devy-a: no lease held\n{"spent": 90}'}
+    env = [{'item': 'I-env-1', 'envFixId': 'env-1', 'blockedKind': 'env'}]
+    for rep, ids, wait in ((built(1, needsEnvFix=env), ['env-1'], 'envfix:a'), (need('dec-1', 'dec-2'), ['dec-1', 'dec-2'], 'decide:a')):
+        said = {'ok': True, 'output': f'ANSWERED {ids[0]}: done'}
+        out, labels = buildy({'build:a': rep, wait: said, 'budget': [spent] * 9, f'pickup:{ids[0]}': said, 'pickup:dec-2': {'ok': False, 'output': 'PENDING dec-2'}}, config={'flow': flow}, cap=100)
+        got, nxt = out['result'], out['result']['next']['args']
+        assert [d['id'] for d in got['deferred']] == [f'I-{i}' for i in ids] and got['budget']['stopped'] and 'resume:a' not in labels and 'ship:a' not in labels, (labels, got['deferred'])
+        r = nxt['resume']['a']
+        assert nxt['mode'] == 'resume' and r['skip'] == [] and r['done'] == ['T-1'] and len(r['answers']) == 1 and f'ANSWERED {ids[0]}: done' in r['answers'][0], r
+
+
+@pytest.mark.real
+def test_buildy_an_area_whose_agent_dies_stays_in_the_result_and_goes_on_next_run():
+    out, labels = buildy({}, areas='ab', without=['build:a', 'deploy-batch', 'learn'])   # a dies in the build, the last steps too: b ships, the result is there
+    got = out['result']
+    assert [x['id'] for x in got['agents']] == ['a', 'b'] and got['agents'][0]['error'] and got['blocked'][0]['agent'] == 'a' and 'ship:b' in labels, got
+    assert [g['id'] for g in got['next']['args']['agents']] == ['a'] and got['next']['args']['resume']['a']['skip'] == [], got['next']
+    assert got['deployBatch']['raw'] and got['retroDue'], got
+    out, labels = buildy({}, without=['ship:a'])   # dies in the merge: its build is kept, the old test and heads are not
+    got = out['result']
+    r = got['next']['args']['resume']['a']
+    assert got['agents'][0]['report']['mrs'] and got['agents'][0]['error'] and r['skip'] == ['build'] and r['loop']['status'] == 'NONE' and [m.get('head') for m in r['mrs']] == [None], (got['agents'], r)
 
 
 @pytest.mark.real

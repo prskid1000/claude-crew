@@ -45,7 +45,8 @@ function mergeReports(x, r2, note) {
  return { ...x, ...r2, ...o, mrs, worktrees: uniqPath(both('worktrees')), deferred: byId(both('deferred')).filter((d) => !(r2.done || []).includes(d.id)),
   testerGuide: r2.testerGuide && !/^(none|n\/a)/i.test(r2.testerGuide) ? r2.testerGuide : x.testerGuide, summary: `${x.summary}\n\n${note}: ${r2.summary}` }
 }
-const settleOnThrow = async (a, fn) => { try { return await fn() } catch (e) { SETTLED[a.id].done(null); throw e } }
+// a stage that throws (usage limit): the area stays in the result with its last report and goes to outcome.next
+const settleOnThrow = async (a, fn, was) => { try { return await fn() } catch (e) { SETTLED[a.id].done(null); const why = `its agent died: ${String((e && e.message) || e).slice(0, 200)}`; say(a, `ERROR ${why}`); return { id: a.id, error: why, blocked: why, ...(was && was.mrs && { report: was }) } } }
 // leases are held by the board RUN-ID devy-<area> (RID): the bare area id released nothing
 const releaseCmd = (ids) => `python -X utf8 ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`
 const releaseAll = (ids, phaseName) => runStep(releaseCmd(ids), `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0 ("no lease held" is ok: nothing to free)' })

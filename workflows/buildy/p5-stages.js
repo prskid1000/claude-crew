@@ -69,7 +69,7 @@ const results = await pipeline(
     if (failed.length) cur = defer(cur, failed.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: ${f.ans || WAIT_STOP.get(f.envFixId) || 'no fix within the wait'} (the coordinator decides)` })))
     cur = { ...cur, needsEnvFix: [] }
     if (!answered.length) continue
-    if (!(await gate('Decide'))) { cur = halt(cur); break }
+    if (!(await gate('Decide'))) { cur = { ...halt(cur), needsEnvFix: answered }; break }
     cur = await goOn(cur, `The coordinator fixed the local env:\n${answered.map((f) => `- item ${f.item} (${f.envFixId}): ${f.ans}`).join('\n')}\nContinue those items (local test loop, MR, testing doc).`, 'envfix-resume', 'After ENV-FIX')
     if (V2 && cur.budgetStopped) break
     continue
@@ -97,22 +97,22 @@ const results = await pipeline(
     say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.py decide answer)`)
     const ans = await waitAnswer(d.decisionId, `decide:${a.id}`, ASK_SLICES)
     if (!ans) { PARKED.push({ agent: a.id, kind: 'decision', item: d.item, id: d.decisionId }); cur = defer(cur, [{ id: d.item, reason: `needs decision ${d.decisionId} (${WAIT_STOP.get(d.decisionId) || 'no answer within the wait'})` }]); continue }
-    if (!(await gate('Decide'))) { cur = halt(cur); break }
+    if (!(await gate('Decide'))) { cur = halt(cur); waiting.push(d); break }
     cur = await goOn(cur, `The owner answered decision ${d.decisionId} for item ${d.item}: ${ans}\nFinish item ${d.item} accordingly (testing goals, local test loop, MR, testing doc).`, 'resume', `Decision ${d.decisionId}`)
    }
    if (cur.budgetStopped) break
   }
-  if (V2) {   // the loop ended with open items: none is dropped
+  {   // the loop ended with open items: none is dropped; an answered one gets its answer in the pickup
    const news = ls(cur.needsDecision).filter((d) => !asked.has(d.decisionId)), envs = ls(cur.needsEnvFix)
    for (const d of news) decisions.push({ agent: a.id, ...d })
-   for (const f of envs) { envFixes.push({ agent: a.id, ...f }); PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId }) }
+   for (const f of envs) { if (!f.ans) envFixes.push({ agent: a.id, ...f }); PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId }) }
    park([...waiting, ...news], 'the Decide stage ended first')
    cur = { ...defer(cur, [...envs.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: the Decide stage ended first (the coordinator decides)` })),
     ...ls(cur.debate).map((q) => ({ id: q.item, reason: `open question, the Decide stage ended first: ${q.question}` }))]), debate: [] }
   }
   return { ...cur, needsDecision: [], needsEnvFix: [] }
   }, V2)
- }),
+ }, r),
  // Review + CI, fix, ship
  (r, a) => settleOnThrow(a, async () => {
   if (!r || r.error) return r && r.error ? r : { id: a.id, error: 'agent returned nothing' }
@@ -190,7 +190,7 @@ const results = await pipeline(
   // steps.dev.reviewPerson: a person reviews the MRs after the agent review, before merge
   if (stepOn('steps.dev.reviewPerson', a)) { const pg = await personGate(a, x.report, 'review'); if (pg.held) return { ...x, fixed: false, blocked: pg.held }; x = { ...x, report: pg.rep } }
   return ship(a, x)
- }).then((y) => { SETTLED[a.id].done(y); return y }),
+ }, r).then((y) => { SETTLED[a.id].done(y); return y }),
  // Track
  async (x, a) => {
   if (x && x.report && !x.report.mrs.length && cnt(x.report.noMr)) say(a, `track: no MR yet (${x.report.noMr.join(', ')} is no MR link): tracker task not registered`)
@@ -198,7 +198,7 @@ const results = await pipeline(
   const deferred = (x.report.deferred || []).filter((d) => !d.ownerDecided && d.kind !== 'people')
   const why = x.blocked || (x.budgetStopped ? 'run budget reached: continues in the next run' : '') || (deferred.length ? `deferred items: ${deferred.map((d) => d.id).join(', ')}` : x.stopped ? String(x.stopped) : '')
   if (why) say(a, `tracker task registered with its promotion HELD (${why}): release with bossy.py track add -Task <id> -HoldPromotion ''`)
-  const tr = await runStep((a.tasks ? a.tasks.map((t) => `-Task ${t}`) : ['-Discover']).map((t) => `python -X utf8 ${ORCH} track add ${t} -Mrs '${urls(x.report.mrs, ',')}'${why ? ` -HoldPromotion '${why.replace(/'/g, '').slice(0, 200)}'` : AREA_TASK[a.id] ? ` -HoldPromotion ''` : ''}${DV(a) ? ' -OnMerged closed' : ''}${AREA_TASK[a.id] ? ` -Area ${a.id}` : ''}`).join('; '), `track:${a.id}`, 'Fix', { ok: 'when it exits 0 (a HOLD, KEPT or DONE line: promotion held or following open subtasks, is ok, not a failure; output = that line, so the reason promotion is blocked shows)', whole: true, slow: !a.tasks })   // -Discover walks the tracker: slower than one foreground window
+  const tr = await runStep((a.tasks ? a.tasks.map((t) => `-Task ${t}`) : ['-Discover']).map((t) => `python -X utf8 ${ORCH} track add ${t} -Mrs '${urls(x.report.mrs, ',')}'${why ? ` -HoldPromotion '${why.replace(/'/g, '').slice(0, 200)}'` : AREA_TASK[a.id] ? ` -HoldPromotion ''` : ''}${DV(a) ? ' -OnMerged closed' : ''}${AREA_TASK[a.id] ? ` -Area ${a.id}` : ''}`).join('; '), `track:${a.id}`, 'Fix', { ok: 'when it exits 0 (a HOLD, KEPT or DONE line: promotion held or following open subtasks, is ok, not a failure; output = that line, so the reason promotion is blocked shows)', whole: true, slow: !a.tasks }).catch(() => null)   // -Discover walks the tracker: slower than one foreground window
   if (tr && tr.ok && /^NO-TASK/m.test(tr.output)) say(a, `track: ${tr.output}`)
    if (!tr || !tr.ok) say(a, `WARNING tracker task not registered (${tr ? tr.output : 'agent returned nothing'})`)
   return why ? { ...x, trackHeld: why } : x
