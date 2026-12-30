@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-512 selftest · L515-1173 selftest helpers
+# Sections: L6-519 selftest · L522-1180 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -409,6 +409,8 @@ def selftest():
                    and store['tasks']['T1'].get('mergeHeads') == {'g/r!7': 'abc1234'})
             um, g['unmerged_producers'] = g['unmerged_producers'], lambda *a, **k: [('api!3', 'opened', 'T2')]; r = auto_merge('.', '7', head='def'); g['unmerged_producers'] = um
             expect('merge: a registered producer is open: WAIT, the reviewed head kept for track run', merge_word(r) == 'WAIT' and store['tasks']['T2'].pop('mergeHeads', '') == {'g/r!7': 'def'})
+            um, g['unmerged_producers'] = g['unmerged_producers'], lambda *a, **k: [('api!3', 'closed', 'T2')]; r = auto_merge('.', '7', head='def'); g['unmerged_producers'] = um
+            expect('merge: a closed producer keeps the reviewed head too', merge_word(r) == 'NOT_MERGED' and store['tasks']['T2'].pop('mergeHeads', '') == {'g/r!7': 'def'})
             for bad in (None, {}, 'boom'):   # the re-read after the cancel fails
                 arm['merge_when_pipeline_succeeds'] = True; cut = []
                 g['_host'] = lambda v, **a: bad if v == 'mr.get' and cut else (order(v, **a), cut.append(1) if v == 'mr.unauto' else None)[0]
@@ -430,6 +432,11 @@ def selftest():
             expect('merge: a producer area without an MR yet: WAIT', merge_word(r) == 'WAIT' and 'it has no MR yet' in r and not merged())
             store['tasks'].update(T2={'mrs': ['g/x-api!3']}, T3={'done': True}); ps['3'] = 'merged'; calls.clear()
             expect('merge: every producer merged, or finished without an MR: MERGED', merge_word(auto_merge('.', '7')) == 'MERGED')
+            pins = lambda: [t.get('mergeHeads') for t in store['tasks'].values() if t.get('mergeHeads')]
+            live = fake(cfg=False); arm['sha'] = 'abc1234'; store['tasks']['T1']['mergeHeads'] = {'g/r!7': 'fffffff'}; r = auto_merge('.', '7', head='eeeeeee')
+            expect('merge: a head the MR does not have leaves the kept one', merge_word(r) == 'NOT_MERGED' and 'HEAD MOVED' in r and pins() == [{'g/r!7': 'fffffff'}])
+            auto_merge('.', '7', head='abc1234')
+            expect(f'merge: a kept head follows a later review ({pins()})', pins() == [{'g/r!7': 'abc1234'}])
         finally:
             pg.stated_run, g['read_tracking'], g['_mr_task'], g['task'], g['_host_mr_state'], jio.update_tracking = sr0, rt0, mt0, tk0, hs0, ust
         repos0 = CFG.get('repos'); CFG['repos'] = [{'name': 'r', 'target': 'main', 'ci': {'requiredJobs': [{'job': 'unit-test-api', 'paths': ['api/**']}]}}]

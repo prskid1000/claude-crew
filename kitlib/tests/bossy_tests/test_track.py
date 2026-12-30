@@ -449,8 +449,9 @@ def test_a_stated_producer_holds_until_merge_rewrites_it(kit_env, monkeypatch):
     assert t.producer_open('g/web', '9')
     now[0] = 'opened'
     old = dict(jsonio.read_tracking()['tasks']['T1'])
-    jsonio.update_tracking(lambda x: x['tasks']['T1'].update(statedAfter=[]))
+    jsonio.update_tracking(lambda x: x['tasks']['T1'].update(statedAfter=[], mergeHeads={'g/web!7': 'abc1234'}))
     t.save(old, run=True)
+    assert jsonio.read_tracking()['tasks']['T1']['mergeHeads'] == {'g/web!7': 'abc1234'}
     assert not jsonio.read_tracking()['tasks']['T1'].get('statedAfter') and not t.producer_open('g/web', '7')
 
 
