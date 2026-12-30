@@ -74,19 +74,23 @@ def test_guard_refuses_a_recursive_delete_of_a_root(tmp_path, monkeypatch, kit_e
              f'rm -rf {W}/.wts/*', f'rm -rf {W}/.wts/w1', f'rm -rf {A}/.git', 'rm -rf ~', 'rm -rf ~/*', 'rm -rf "$HOME"', 'rm -rf ${HOME}/.claude', 'rm -rf /', 'rm -rf /*', 'rm -rf .', 'rm -rf *', 'rm -rf ./*', 'rm -rf ..',
              'cd .. && rm -rf app', 'cd src; rm -rf ../../app', '(cd src && ls); rm -rf *', 'rm -rf "$NOT_SET/"', 'rm -rf ${NOT_SET}/*', f'rm -rf {W}/$NOT_SET', 'rm -rf "$SET_HERE"', f'X={W}; rm -rf "$X"', 'X=; rm -rf "$X/"',
              f'bash -c "rm -rf {A}"', f'for f in 1; do rm -rf {A}; done', f'find {A} -delete', 'find . -type f -delete', "find . ! -name keep -delete", f'find {A} -exec rm -rf {{}} \\;', f'sudo rm -rf {A}',
-             f"""python -c "import shutil; shutil.rmtree('{A}')" """, f'npx rimraf {A}', f'cmd //c "rd /s /q {A}"']
+             f"""python -c "import shutil; shutil.rmtree('{A}')" """, f'npx rimraf {A}', f'cmd //c "rd /s /q {A}"',
+             f'P={A}; cd "$P" && rm -rf *', 'cd ~ && rm -rf *', 'cd && rm -rf *', f'find {W} -mindepth 1 -maxdepth 1 -exec rm -rf {{}} +', f'ls -A {A} | xargs rm -rf', f'find {A} -mindepth 1 -maxdepth 1 | xargs rm -rf',
+             f"python - <<'E'\nimport shutil\nshutil.rmtree('{A}')\nE", f"""python -c "import shutil; p='{A}'; shutil.rmtree(p)" """, 'rm -rf $NOT_SET/$NOT_SET2']
     assert [c for c in wipes if 'rule wipe' not in said(c)] == []
     assert 'no value in this call' in said('rm -rf "$NOT_SET/"')
-    ps = [f'Remove-Item -Recurse -Force {A}', f'Remove-Item "{A}\\*" -Recurse', f'rm -r {A}/src,{A}', 'ri -rec -fo .', 'Remove-Item -Recurse "$env:NOT_SET/"', f'$x = "{A}"; Remove-Item $x -Recurse']
+    ps = [f'Remove-Item -Recurse -Force {A}', f'Remove-Item "{A}\\*" -Recurse', f'rm -r {A}/src,{A}', 'ri -rec -fo .', 'Remove-Item -Recurse "$env:NOT_SET/"', f'$x = "{A}"; Remove-Item $x -Recurse', f'Get-ChildItem {A} | Remove-Item -Recurse -Force',
+          f'Get-ChildItem {A} | ForEach-Object {{ Remove-Item $_.FullName -Recurse }}', f'$d="{A}"; cd $d; Remove-Item * -Recurse', f'Remove-Item {A} -Recurse:$true', f'[System.IO.Directory]::Delete("{A}", $true)']
     assert [c for c in ps if 'rule wipe' not in said(c, tool='PowerShell')] == []   # ref-ok: the tool's name
     rt = (kit / '.runtime').as_posix()
-    work = [f'rm -rf {rt}{x}' for x in ('', '/*', '/work', '/work/', '/work/*', '/work/agents', '/work/agents/*', '/work/{agents,board}', '/{cache,work}')] + [f'cd {rt}/work && rm -rf *', f'cd {rt}/work/agents; rm -rf ./*']
+    work = [f'rm -rf {rt}{x}' for x in ('', '/*', '/work', '/work/', '/work/*', '/work/agents', '/work/agents/*', '/work/{agents,board}', '/{cache,work}', '/work/agents/?*', '/work/agents/[a-z]*', '/work/agents/a*')] + [f'cd {rt}/work && rm -rf *', f'cd {rt}/work/agents; rm -rf ./*']
     assert [c for c in work if 'runs in progress' not in said(c)] == []
     fine = ['rm -rf node_modules', 'rm -rf node_modules/*', 'rm -rf {dist,build,.next}', 'rm -rf ./src/__pycache__', f'rm -rf {A}/node_modules', f'rm -rf {W}/*/node_modules', f'rm -rf {W}/.wts/w1/dist', 'rm -f *', 'rm -f a.txt', 'rm -rf *.log',
             f'rm -rf {rt}/cache/*', f'rm -rf {rt}/work/agents/a', f'rm -rf {rt}/work/agents/a/*', f'rm -rf {rt}/work/agents/a/clone', f'rm -rf {rt}/work/agents/{{a/out,a/x}}', f'cd {rt}/work/agents/a && rm -rf *', f'rm -rf {tmp.as_posix()}/x',
             'T=$(mktemp -d); rm -rf "$T/"', 'for d in a b; do rm -rf "$d/"; done', 'ls | while read -r d; do rm -rf "$d/"; done', 'rm -rf "${NOT_SET:?}/"', 'rm -rf "$NOT_SET"', 'f() { rm -rf "$1/"; }; f x', 'X=dist; rm -rf "$X/"',
             "find . -name '*.pyc' -delete", 'find . -type d -name __pycache__ -exec rm -rf {} +', 'find node_modules -delete', f'echo "rm -rf {A}"', f'git log --grep "rm -rf {A}"', f'git rm -r --cached {A}/src',
-            f'python -X utf8 kitlib/crafty/crafty.py wt remove -Worktree {W}/.wts/w1', "python -c \"import shutil; shutil.rmtree('dist')\"", 'npx rimraf dist', 'rmdir src']
+            f'python -X utf8 kitlib/crafty/crafty.py wt remove -Worktree {W}/.wts/w1', "python -c \"import shutil; shutil.rmtree('dist')\"", 'npx rimraf dist', 'rmdir src',
+            'find . -type l -delete', 'find . -maxdepth 1 -type f -delete', f'rm -rf {rt}/work/agents/revy-3658*', f'rm -rf {rt}/work/agents/*/tmp', 'ls dist | xargs rm -rf', 'git ls-files -o | xargs rm -rf']
     assert [(c, said(c)) for c in fine if said(c)] == []
     fine = ['Remove-Item -Recurse -Force node_modules', f'Remove-Item {A}/* -Recurse -Include *.pyc', f'Remove-Item -Force {A}/a.txt', '$x = Join-Path $PWD dist; Remove-Item "$x/" -Recurse', 'foreach ($d in $l) { Remove-Item "$d/" -Recurse }']
     assert [(c, said(c, tool='PowerShell')) for c in fine if said(c, tool='PowerShell')] == []   # ref-ok: the tool's name

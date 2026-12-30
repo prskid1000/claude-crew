@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-683 file rules · L686-1422 command rules"""
+Sections: L16-136 helpers · L139-704 file rules · L707-1446 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -316,22 +316,37 @@ class _FileRules:
         """The folder words a command deletes with all they hold; [] for any other command."""
         while w and re.match(r'(?i)(?:.*[\\/])?(?:npx|bunx|pnpx)(?:\.cmd)?$|-', w[0]):
             w = w[1:]
+        if w and self.tn != 'Bash' and re.match(r'(?i)(?:foreach(?:-object)?|%)(?:$|\{)', w[0]) and '{' in ' '.join(w):   # its block, run on each name
+            w = ' '.join(w).split('{', 1)[1].rstrip('} ').split()
         leaf = re.sub(r'(?i)^.*[\\/]|\.(exe|cmd)$', '', w[0]).lower() if w else ''
         if leaf in ('python', 'python3', 'py', 'node'):
-            return [x[1] for x in re.findall(r"""\b(?:rmtree|rmSync|rimraf)\(\s*(?:\w+\.)?(?:Path\(\s*)?[rR]?\\?(["'])(.+?)\\?\1""", seg)]
+            seg += self.raw if '<<' in seg else ''   # a program typed as a heredoc
+            return [x[1] for x in re.findall(r"""\b(?:rmtree|rmSync|rimraf)\(\s*(?:\w+\.)?(?:Path\(\s*)?[rR]?\\?(["'])(.+?)\\?\1""", seg)] + [
+                y for n in re.findall(r'\b(?:rmtree|rmSync|rimraf)\(\s*(\w+)\s*[,)]', seg) for _, y in re.findall(rf"""\b{n}\s*=\s*[rR]?\\?(["'])(.+?)\\?\1""", seg)]
         if leaf == 'find':
             at = next((i for i, x in enumerate(w) if i and re.match(r'-(?![LHP]$|O\d$)|!', x)), len(w))
             tests = re.sub(r'\s(?:!|-not)\s+-\w+\s+\S+', '', ' ' + ' '.join(w[at:]))   # all but some: still nearly all
-            narrow = re.search(r'\s-(?:i?name|i?path|i?wholename|i?regex|[acm]min|[acm]time|newer\w*|size|empty|user|maxdepth|perm|links|inum|samefile|lname)\b', tests)
+            narrow = re.search(r'\s-(?:i?name|i?path|i?wholename|i?regex|[acm]min|[acm]time|newer\w*|size|empty|user|perm|links|inum|samefile|lname)\b|\s-type\s+[lpsbc]\b', tests) or re.search(r'\s-maxdepth\b', tests) and (
+                re.search(r'\s-type\s+f\b', tests) or not re.search(r'\s-(?:exec|execdir|ok)\s+(?:\S*/)?rm\s+(?:-\S+\s+)*-(?:-r|\w*[rR])', tests))   # rm -r takes what is below too
             return [] if narrow or not re.search(r'\s-delete\b|\s-(?:exec|execdir|ok)\s+(?:\S*/)?rm\s', tests) else [x for x in w[1:at] if x[:1] != '-'] or ['.']
         if leaf not in ('rm', 'remove-item', 'ri', 'del', 'erase', 'rd', 'rmdir', 'rimraf'):
             return []
         ps, cut = leaf in ('remove-item', 'ri') or self.tn != 'Bash', w.index('--') if '--' in w else len(w)
         opts = [x for x in w[1:cut] if re.match(r'-.|//?[sqf]$', x, re.I)]
-        if leaf != 'rimraf' and not any(re.match(r'(?i)//?s$' if x[0] == '/' else r'(?i)-r(?:e\w*)?$' if ps else r'-(?!-)\w*[rR]|--r', x) for x in opts) \
+        if leaf != 'rimraf' and not any(re.match(r'(?i)//?s$' if x[0] == '/' else r'(?i)-r(?:e\w*)?(?::\$?true)?$' if ps else r'-(?!-)\w*[rR]|--r', x) for x in opts) \
                 or ps and any(re.match(r'(?i)-(?:i|fi)\w*$', x) for x in opts):   # -Include, -Filter: some files only
             return []
-        return [y for x in w[1:cut] if x not in opts for y in (x.split(',') if ps else [x]) if y] + w[cut + 1:]
+        got = [y for x in w[1:cut] if x not in opts for y in (x.split(',') if ps else [x]) if y] + w[cut + 1:]
+        return got or ['|']   # its names come from the command before
+
+    def piped(self, w):
+        """The folder words a listing hands to the delete after it; [] when it names some files only, or is no listing."""
+        leaf = re.sub(r'(?i)^.*[\\/]|\.exe$', '', w[0]).lower() if w else ''
+        if leaf == 'find':
+            return self.wiped([*w, '-exec', 'rm', '-r', '{}'], '')
+        if leaf not in ('ls', 'dir', 'gci', 'get-childitem', 'gi', 'get-item', 'echo', 'printf') or any(re.match(r'(?i)-(?:i|fi|e)\w*$', x) for x in w[1:] if self.tn != 'Bash'):
+            return []
+        return [x for x in w[1:] if x[:1] != '-'] or ([] if leaf in ('echo', 'printf') else ['.'])
 
     def filled(self, word):
         """What a word can be, its variables filled in: the call's own text for them, else the environment's, else nothing, since each call is a new shell. [] = not known here."""
@@ -344,13 +359,13 @@ class _FileRules:
             if not sets and re.search(rf'(?<![\w$])(?<!\$\{{){n}\b' if self.tn == 'Bash' else rf'(?i)\${n}\s*(?:\bin\b|[,)])', text):   # read, for, a parameter
                 return []
             vals = [x.strip('"\'') for x in sets] or [self.uh if n == 'HOME' else os.environ.get(n, '')]
-            out = [x.replace(v, y) for x in out for y in dict.fromkeys(vals)][:16]
+            out = [re.sub(re.escape(v) + ('' if v[-1] == '}' else r'(?!\w)'), lambda _: y, x) for x in out for y in dict.fromkeys(vals)][:16]
         return [x for x in out if not re.search(r'[$`]', x)]
 
     def check_wipe(self):
         """Deny a recursive delete that takes a drive, the home folder, the workspace, a checkout or the worktrees' folder with it, and one of the runtime's work/
         while runs are in progress; `X/*` and `X/.` are X, {a,b} is each of them, "$X/" with no value is /. A folder inside a checkout passes, a scratch repo too."""
-        if not re.search(r'(?i)\b(?:rm|remove-item|ri|del|erase|rd|rmdir|rimraf|rmtree|rmsync)\b|\s-delete\b', self.raw):
+        if not re.search(r'(?i)\b(?:rm|remove-item|ri|del|erase|rd|rmdir|rimraf|rmtree|rmsync)\b|\]::delete\b|\s-delete\b', self.raw):
             return
         from crafty.lib.guard_localenv import _glob_form
         kept = [_full(x) for x in [self.ws_root, self.live, self.kit_root, self.conf.org_dir, self.uh, self.uh + '/.claude', *self.main_roots, *self.wt_roots] if x]
@@ -359,8 +374,14 @@ class _FileRules:
         def checkout(f):
             return osp.exists(_jp(f, '.git')) and any(under(f, r) for r in kept) and not any(under(f, r) for r in spare)
 
-        for w, _, base, seg in self.shell_commands():
-            for word in self.wiped(w, seg):
+        before = []
+        for w, pre, base, seg in self.shell_commands():
+            words, last, before = self.wiped(w, seg), before, w
+            if words and re.fullmatch(r'\||\{\}|\$_(?:\.FullName)?', words[0], re.I):
+                words = self.piped(last) if 'xargs' in pre or self.tn != 'Bash' else []
+            if last and '$true' in seg.lower() and re.search(r'(?i)directory\]::delete$', last[-1]):
+                words = [w[0].split(',')[0]]
+            for word in words:
                 for x in (y for v in self.filled(word) for y in _glob_form(v)):
                     p = re.sub(r'(?:(?:^|(?<=[\\/]))(?:\.?\*+|\.\?\*|\.)[\\/]*)+$', '', x) or ('.' if x else '')
                     p = re.sub(r'^~(?=[\\/]|$)', lambda _: self.uh, p)
@@ -369,7 +390,7 @@ class _FileRules:
                         f = f.rstrip('\\/') or f
                         f = f + os.sep if f[-1:] == ':' else f
                         rel = re.split(r'[\\/]', _rel(self.rt_full, f) or '..')
-                        if rel[0] != '..' and (rel == ['.'] or rel[0] == 'work' and len(rel) < 3) and os.environ.get('KIT_ALLOW_RUNTIME_DELETE') != '1' and (act := self.active_work()):
+                        if rel[0] != '..' and (rel == ['.'] or rel[0] == 'work' and (len(rel) < 3 or len(rel) == 3 and rel[1] == 'agents' and re.match(r'\w{0,2}[*?]', osp.basename(at)))) and os.environ.get('KIT_ALLOW_RUNTIME_DELETE') != '1' and (act := self.active_work()):
                             self.deny(f"The runtime's work/ holds runs in progress ({', '.join(act)} written < {params.num('guard.activeWorkHours'):g} h ago): do not delete {word}. "
                                       'Your own folder (work/agents/<id>), cache/ and logs/ may go; bossy.py cleanup prunes old work; a wipe is for the lead (coordinator).')
                         if osp.dirname(f) == f or any(under(k, f) for k in kept) or checkout(f) or osp.basename(f) == '.git' and checkout(osp.dirname(f)):
@@ -1226,8 +1247,11 @@ class _CommandRules:
                 continue
             if len(w) > 1 and w[0] == 'pushd':
                 pushed.append(base)
+            if w == ['cd'] and self.tn == 'Bash':
+                w = ['cd', '~']
             if len(w) > 1 and re.match(rf'^({CD_WORDS})$', w[0], re.I):
                 to = next((x for x in w[1:] if x == '-' or not x.startswith('-')), w[1])
+                to = re.sub(r'^~(?=[\\/]|$)', lambda _: self.uh, v[0]) if len(v := self.filled(to)) == 1 else to
                 base, old = old if to == '-' else self.full_of(to, base), base
                 continue
             yield w, m[0], base, seg
