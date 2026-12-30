@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-273 sync · L276-389 pool verb · L392-671 sweep verb"""
+Sections: L21-273 sync · L276-407 pool verb · L410-691 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -10,7 +10,7 @@ from _kit.leases import slot_file
 from _kit.locks import locked
 from _kit.proc import git, kit_cmd, run_exe
 from crafty.lib.wt_pool import (
-    WtError, _conf, _full, _last, _lines, _mtime, add_wt_root, branch_verdict, checkout_name, delete_branch,
+    NoWorktreeList, _conf, _full, _last, _lines, _mtime, add_wt_root, branch_verdict, checkout_name, delete_branch,
     dep_link_defaults, dep_stores, eol_git, format_dep_store, keep_branch_rx, once, path_key, pool_size, read_slot_lease, repo_dirs,
     resolve_wt_repo, save_branch_backup, set_meta, slot_leaf, slot_name, slots, test_slot_dir, use_pool_total,
     worktrees, wt_dirty, wt_held_test,
@@ -97,7 +97,7 @@ def sync_repo(repo, dry_run=False):
     keep_rx, at, busy = keep_branch_rx(repo), {}, {}   # busy: a leased slot or a rebase in progress
     try:
         leased, trees = [s['path'].replace('\\', '/').lower() for s in slots(repo) if read_slot_lease(s['file'])], worktrees(repo)
-    except WtError as e:   # this repo waits for the next sync, the others go on
+    except NoWorktreeList as e:   # this repo waits for the next sync, the others go on
         r['err'] = str(e)
         if not dry_run:
             _save_sync(r)
@@ -298,7 +298,12 @@ def wt_pool(o):
         holder_of = wt_held_test()
         for rp in repos:
             bctx, keep_rx = {}, keep_branch_rx(rp)
-            for w in worktrees(rp)[1:]:   # the first is the main checkout
+            try:
+                trees = worktrees(rp)[1:]   # the first is the main checkout
+            except NoWorktreeList as e:
+                print(f'keep  {osp.basename(_full(rp))}: {e}')
+                continue
+            for w in trees:
                 d = w['path']
                 if not osp.exists(d) or test_slot_dir(d):
                     continue
@@ -352,11 +357,16 @@ def wt_pool(o):
                 print(f'gone  {label}: {gw}; {ro[-1]}')
         return
     for rp in repos:   # plain pool: what a sync would do; -Sync (supervise): does it
-        sy = sync_repo(rp, dry_run=not o.sync or o.dry_run)
+        try:
+            sy = sync_repo(rp, dry_run=not o.sync or o.dry_run)
+        except NoWorktreeList as e:   # a list that failed half way: the next sync goes on
+            sy = {'repo': osp.basename(_full(rp)), 'at': paths.kit_stamp(), **dict.fromkeys(('ff', 'diverged', 'dirty', 'pruned', 'warmed'), ()), 'maint': False, 'err': str(e)}
+            if o.sync and not o.dry_run:
+                _save_sync(sy)
         if not o.json:
             print(f"sync {sy['repo']}: {len(sy['ff'])} fast-forwarded, {len(sy['diverged'])} diverged, {len(sy['dirty'])} dirty, {len(sy['pruned'])} pruned, "
                   f"{len(sy['warmed'])} warm slot(s) made" + (f"; {sy['err']}" if sy['err'] else ''))
-            for x in sy['diverged'] + sy['dirty']:
+            for x in [*sy['diverged'], *sy['dirty']]:
                 print(f'  kept: {x}')
     from _kit.config import value
     if o.sync and not o.dry_run and value('localEnv', None) and osp.exists(osp.join(paths.KITLIB, 'envy')):   # idle lanes rebuilt on their target
@@ -365,10 +375,15 @@ def wt_pool(o):
             for x in (ls.out or '').splitlines():
                 if re.match(r'^(synced|kept) ', x):
                     print(x)
-    rows = []
+    rows, unread = [], {}
     for rp in repos:
         size = pool_size(rp)
-        for s in slots(rp):
+        try:
+            found = slots(rp)
+        except NoWorktreeList as e:
+            unread[osp.basename(_full(rp))] = str(e)
+            continue
+        for s in found:
             lo = read_slot_lease(s['file']) or {}
             rows.append({'slot': s['name'], 'repo': osp.basename(_full(rp)), 'size': size, 'path': s['path'], 'branch': s['branch'] or f"detached {str(s['head'])[:8]}",
                          'state': 'free' if not lo else 'parked' if lo.get('parked') else 'creating' if lo.get('creating') else 'leased',
@@ -378,10 +393,13 @@ def wt_pool(o):
     waiting = [x for x in (read_slot_lease(osp.join(wd, n)) for n in (sorted(os.listdir(wd)) if osp.isdir(wd) else [])
                            if n.endswith('.json') and (time.time() - _mtime(osp.join(wd, n))) / 60 < fresh) if x]
     if o.json:
-        print(json.dumps({'slots': rows, 'waiting': waiting}, separators=(',', ':'), ensure_ascii=False, default=str))
+        print(json.dumps({'slots': rows, 'waiting': waiting, **({'unread': unread} if unread else {})}, separators=(',', ':'), ensure_ascii=False, default=str))
         return
     for rp in repos:
         mine = [x for x in rows if x['repo'] == osp.basename(_full(rp))]
+        if why := unread.get(osp.basename(_full(rp))):
+            print(f'pool {osp.basename(_full(rp))}: not read: {why}')
+            continue
         print(f"pool {osp.basename(_full(rp))}: {len(mine)}/{pool_size(rp)} slots, {len([x for x in mine if x['state'] == 'free'])} free")
     for x in rows:
         print(f"  {x['slot']:<22} {x['state']:<8} {x['branch']:<40} " + (f"{x['agent']} since {x['since']}" + (f": {x['why']}" if x['why'] else '') if x['agent'] else ''))
@@ -503,7 +521,7 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
     def listed(rp):
         try:
             return worktrees(rp)
-        except WtError as e:
+        except NoWorktreeList as e:
             unread[rp] = str(e)
 
     def add_repos(rps):
@@ -557,6 +575,8 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
         rp = reg.get(reg_key(d))
         if not rp and unread:
             return {'keep': f"{d}: no worktree list of {', '.join(unread)}"}
+        if not rp and osp.exists(osp.join(d, '.git')) and not git(d, 'rev-parse', '--git-dir').code:
+            return {'keep': f'{d}: a live worktree, its repo gave no list'}
         if not rp:   # no repo lists it: a remove git half did (junctions + files)
             if idle_h < idle_hours:
                 return {'keep': f'{d}: no repo lists it, changed {int(idle_h * 60)} min ago'}

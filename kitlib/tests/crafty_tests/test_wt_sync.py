@@ -1,9 +1,9 @@
 """wt_sync: the pool's warm size and the sweep (kitlib/crafty/lib/wt_sync.py): pool_usage learns from held slots, kit_sweep keeps the deploy-merge worktree, the leftover cap.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area wt-sync. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import types
+import json, types
 
 import pytest
-from crafty.lib import wt_lease as L, wt_pool as P, wt_sync as S
+from crafty.lib import wt as W, wt_lease as L, wt_pool as P, wt_sync as S
 from helpers import git
 
 
@@ -114,6 +114,69 @@ def test_sweep_asks_side_by_side_and_looks_again(tmp_path, monkeypatch):
     monkeypatch.setattr(P, 'git', lambda d, *a, **kw: real(d, 'no-such-verb') if a[:2] == ('worktree', 'list') else real(d, *a, **kw))
     r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
     assert sum('no worktree list' in k for k in r['kept']) == 3 and not r['actions'], r
+    monkeypatch.setattr(S, 'repo_dirs', lambda: [])   # a repo the config does not name: its worktrees are no leftovers either
+    monkeypatch.setattr(S, 'git', lambda d, *a, **kw: P.git(d, *a, **kw))
+    r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
+    assert sum('a live worktree, its repo gave no list' in k for k in r['kept']) == 2, r
+
+
+@pytest.mark.real
+def test_a_repo_without_a_worktree_list_never_stops_the_others(tmp_path, monkeypatch, capsys):
+    """wt pool, wt remove, pool.total and the branch verdict: the readable repos go on, the other is named, its folders stay."""
+    bad, good = (str(tmp_path / n) for n in ('bad', 'good'))
+    for r in (bad, good):
+        git(tmp_path, 'init', '-q', '-b', 'main', r)
+        git(r, 'commit', '-q', '--allow-empty', '-m', 'i')
+        git(r, 'branch', 'f/x')
+        git(r, 'remote', 'add', 'origin', r)
+    sub = tmp_path / 'good' / 'sub'
+    sub.mkdir()
+    assert len(P.worktrees(str(sub))) == 1 and P.worktrees(str(tmp_path)) == [] == P.worktrees(str(tmp_path / 'none'))   # git answers for a subfolder; no repo: none
+    wt = tmp_path / 'wt'
+    slot, mine, left = wt / 'S1-good', wt / 'x-good', wt / 'half'
+    git(good, 'worktree', 'add', '-q', '--detach', str(slot), 'main')
+    P.set_meta(str(slot), 'slot', 1)
+    git(good, 'worktree', 'add', '-q', '-b', 'f/z', str(mine), 'main')
+    left.mkdir()
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **k: ((tmp_path / 'kit' / name).mkdir(parents=True, exist_ok=True), str(tmp_path / 'kit' / name))[1])
+    real, off = P.git, [bad]
+    monkeypatch.setattr(P, 'git', lambda d, *a, **k: real(d, 'no-such-verb') if a[:2] == ('worktree', 'list') and str(d) in off else real(d, *a, **k))
+    monkeypatch.setattr(P, '_repos', lambda: [{'name': 'bad', 'checkout': bad}, {'name': 'good', 'checkout': good}])
+    for m in (P, S):
+        monkeypatch.setattr(m, 'repo_dirs', lambda: [bad, good])
+        monkeypatch.setattr(m, 'pool_size', lambda r: 2)
+    o = types.SimpleNamespace(repo='', migrate=False, sync=False, dry_run=True, json=True)
+    P.wt_pool(o)
+    got = json.loads(capsys.readouterr().out)
+    assert [s['path'] for s in got['slots']] == [str(slot).replace('\\', '/')] and 'worktree list' in got['unread']['bad'], got
+    o.json = False
+    P.wt_pool(o)
+    out = capsys.readouterr().out
+    assert 'pool bad: not read' in out and 'pool good: 1/2 slots, 1 free' in out, out
+    assert 'worktree list' in P.sync_repo(bad)['err']
+    o.migrate = True
+    P.wt_pool(o)
+    out = capsys.readouterr().out
+    assert 'keep  bad: ' in out and 'x-good' in out, out
+    v = P.branch_verdict(bad, 'f/x', {}, idle_hours=0)
+    assert not v['delete'] and 'no worktree list' in v['why']
+    num, taken = P.params.num, []
+    monkeypatch.setattr(P.params, 'num', lambda k, *a, **kw: 20 if k == 'pool.total' else num(k, *a, **kw))
+    assert P.use_pool_total(good, lambda: taken.append(1)) == '' and taken
+    with pytest.raises(P.WtError, match='worktree list'):   # its own count is never a guess
+        P.use_pool_total(bad, lambda: taken.append(2))
+    monkeypatch.setattr(W, '_refuse_claimed', lambda *a: None)
+    monkeypatch.setattr(W, '_finish', lambda *a: [])
+    rm = lambda d: W._remove(types.SimpleNamespace(repo='', dir=str(d), name='', root=str(wt), force=False, session='', agent=''))
+    rm(mine)
+    assert not mine.exists()
+    for d in (left, wt / 'gone'):   # it may be the unread repo's
+        with pytest.raises(P.WtError, match='worktree list'):
+            rm(d)
+    assert left.exists()
+    off.clear()
+    rm(left)
+    assert not left.exists()
 
 
 @pytest.mark.real

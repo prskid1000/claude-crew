@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-427 lease · L430-590 release"""
+Sections: L19-433 lease · L436-605 release"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -10,7 +10,7 @@ from _kit.leases import live_lease_row, slot_file
 from _kit.locks import locked
 from _kit.proc import git
 from crafty.lib.wt_pool import (
-    WtError, _conf, _full, _is_task_id, _lines, _mtime, _same, _st_path, add_wt_root, branch_line, branch_verdict, delete_branch,
+    NoWorktreeList, WtError, _conf, _full, _is_task_id, _lines, _mtime, _same, _st_path, add_wt_root, branch_line, branch_verdict, delete_branch,
     checkout_name, del_meta, g, git_dir, lease_session, meta, pool_size, pool_waiter_gone, read_slot_lease, resolve_wt_repo,
     eol_git, keep_branch_rx, set_index_format, set_meta, slot_leaf, slot_name, slots, use_pool_total, wt_dirty,
 )
@@ -325,13 +325,19 @@ def wt_lease(o):
             return pick
     try:
         while not got:
-            got = poll()
+            try:
+                got = poll()
+                idle = [s['path'] for s in slots(repo) if not read_slot_lease(s['file']) and wt_dirty(s['path'])] if not got and (not told or time.time() > deadline) else []
+            except NoWorktreeList:   # asked again, its place in the queue stays
+                if time.time() >= deadline:
+                    raise
+                poll_wait(20)
+                continue
             if not got:
                 if not own_wait():
                     raise WtError(f'wt lease cancelled: the {rl} wait of {o.agent} was removed (board leave / handoff) or replaced by a newer lease')
                 if pool_waiter_gone(o.agent, since):
                     raise WtError(f'wt lease stopped: {o.agent} left the board (no live row): its successor leases fresh')
-                idle = [s['path'] for s in slots(repo) if not read_slot_lease(s['file']) and wt_dirty(s['path'])] if not told or time.time() > deadline else []
                 wwhy = wfull['total'] or (f"free but with uncommitted files: {', '.join(idle)}: commit or clean them" if idle else f'all {size} leased')
                 if time.time() > deadline:
                     raise WtError(f'no {rl} slot free within {o.wait_minutes} min ({wwhy}: wt pool shows the holders)')
@@ -352,7 +358,7 @@ def wt_lease(o):
             add_wt_root(osp.dirname(p))
             g(repo, *eol_git(repo), 'worktree', 'add', '-q', '--detach', p, f'origin/{o.target}')
             set_meta(p, 'slot', got['n'])
-            print(f"new slot {got['name']} (pool {len(slots(repo))}/{size}): {p}")
+            print(f"new slot {got['name']} (pool size {size}): {p}")
         else:
             cur, h0 = git(p, 'branch', '--show-current').out.strip(), git(p, 'rev-parse', 'HEAD').out.strip()
         if cur != o.branch:
@@ -451,12 +457,21 @@ def save_wip_patch(path, branch, refused):
     return '', pf
 
 
+def _carry_way(pf):
+    return f'git -C <worktree> apply --3way {pf}' if osp.basename(pf).startswith('detached~') else 'wt lease of their branch prints how to apply them'
+
 
 def own_carry(d):
     """The patch of the edits wt sync put aside for d's branch ('' none). Another branch's (a slot released before they came back) is let go: its file stays."""
-    pf, br = ''.join(meta(d, 'carry')).strip(), git(d, 'branch', '--show-current').out.strip() or 'detached'
+    pf = ''.join(meta(d, 'carry')).strip()
+    if not pf:
+        return ''
+    r = git(d, 'branch', '--show-current')
+    if r.code:
+        raise WtError(f'{d}: git did not name its branch; the edits put aside stay in {pf}: wt sync again')
+    br = (r.out or '').strip() or 'detached'
     if '~' in osp.basename(pf) and osp.basename(pf).split('~')[0] != re.sub(r'[^\w.-]', '_', br):
-        print(f'edits put aside for another branch are not applied to {br}: {pf} (wt lease of their branch lists it)')
+        print(f'edits put aside for another branch are not applied to {br}: {pf} ({_carry_way(pf)})')
         del_meta(d, 'carry')
         return ''
     return pf
@@ -468,7 +483,7 @@ def drop_carry(d, slot):
     del_meta(d, 'carry')
     del_meta(d, 'carry-clash')
     if pf and osp.exists(pf):
-        print(f'{slot}: edits wt sync had put aside are in {pf}: wt lease of their branch prints how to apply them')
+        print(f'{slot}: edits wt sync had put aside are in {pf}: {_carry_way(pf)}')
 
 
 def _st_target(line):
