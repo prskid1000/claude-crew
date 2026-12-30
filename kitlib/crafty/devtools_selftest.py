@@ -408,7 +408,7 @@ def selftest():
                    and [v for v, _ in calls if v == 'mr.unauto'] == ['mr.unauto'] and list(store['automerge']) == ['g/r!8'] and 'NOT confirmed' not in r
                    and store['tasks']['T1'].get('mergeHeads') == {'g/r!7': 'abc1234'})
             um, g['unmerged_producers'] = g['unmerged_producers'], lambda *a, **k: [('api!3', 'opened', 'T2')]; r = auto_merge('.', '7', head='def'); g['unmerged_producers'] = um
-            expect('merge: a registered producer is open: WAIT, the reviewed head kept for track run', merge_word(r) == 'WAIT' and store['tasks']['T2'].pop('mergeHeads', '') == {'g/r!7': 'def'})
+            expect('merge: a registered producer is open: WAIT, the reviewed head kept for track run, an older one on another task moved along', merge_word(r) == 'WAIT' and store['tasks']['T2'].pop('mergeHeads', '') == {'g/r!7': 'def'} == store['tasks']['T1'].get('mergeHeads'))
             um, g['unmerged_producers'] = g['unmerged_producers'], lambda *a, **k: [('api!3', 'closed', 'T2')]; r = auto_merge('.', '7', head='def'); g['unmerged_producers'] = um
             expect('merge: a closed producer keeps the reviewed head too', merge_word(r) == 'NOT_MERGED' and store['tasks']['T2'].pop('mergeHeads', '') == {'g/r!7': 'def'})
             for bad in (None, {}, 'boom'):   # the re-read after the cancel fails
