@@ -17,7 +17,7 @@ async function decideLoop(a, r, first) {
    KNOWN[a.id] = []
    return localLoop(a, mergeReports({ ...c, needsDecision: ls(c.needsDecision).filter((d) => !got.some((g) => g.decisionId === d.decisionId)) }, r2, note), stepOf('steps.dev.localRounds', a, 1), 'Decide')
   }
-  const asked = new Set()
+  const asked = (ASKED[a.id] = ASKED[a.id] || new Set())
   for (let round = 0; !cur.budgetStopped && (round < 8 || waiting.length); round += waiting.length ? 0 : 1) {   // a round per wait for one more answer is no new round
    for (const q of cur.debate || []) {
     cur = debated(cur, q.item, await debateOrAsk(a, { ...q, trigger: 'low confidence' }, 'Decide'), q.question)
@@ -152,11 +152,12 @@ const results = await pipeline(
   if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
   const [[rv0, mv], ciFails] = await Promise.all([rest.mrs.length ? reviews(a, rest) : [{}], ciGate(a, r)])
   const rv = rv0 && { findings: ruled(r, { findings: [...ls(rv0.findings), ...ls(ev && ev.findings).filter((f) => !rest.mrs.some((m) => has(f, m.url)))], rules: [...ls(rv0.rules), ...ls(ev && ev.rules)] }) }
-  if (!rv || (a.migrations && stepOn('steps.dev.reviewData', a, 'on') && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW)], reviewFailed: true })
+  if (!rv || (a.migrations && stepOn('steps.dev.reviewData', a, 'on') && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW), ...ls(rv && rv.findings), ...ciFails], reviewFailed: true })
   const adv = stepOf('steps.dev.review', a, 'blocking') === 'advisory', FR = stepOf('steps.dev.fixRounds', a, 2)   // advisory: revy's blocking -> Follow-ups (datay's stay)
   const findings = named(a, [...rv.findings.map((f) => (adv && mustFix(f) ? { ...f, severity: 'should-fix' } : f)), ...ls(mv && mv.findings)])
   const blocking = [...findings.filter(mustFix), ...ciFails], sf = findings.filter((f) => f.severity === 'should-fix')
-  let x = cf({ findings, followUps: sf.map((f) => ({ ...f, written: false })) })
+  let x = cf({ findings, followUps: sf.map((f) => ({ ...f, written: false })) }), open = []
+  FOUND[a.id] = () => ({ findings: uniq([...x.findings, ...open]), followUps: x.followUps })
   if (blocking.length && !FR) { const d = await askBlocking(a, r, blocking, new Map()); return { ...x, fixed: false, findings: [...findings.filter((f) => !mustFix(f)), ...blocking], ...(d && { decisionAsked: d }), ...(sf.length && { followUps: await followUps(a, r, sf) }) } }
   if (blocking.length) {
    if (!(await gate('Fix'))) return halt(x)
@@ -170,7 +171,8 @@ const results = await pipeline(
    // re-review: blocking holds (a round, then a decision)
    const gone = [], decided = new Map()   // finding key -> 'A' | 'B' | a pending decision id
    const settle = async (rep, l) => { const k = await settleDisputes(a, rep, l, decided); gone.push(...l.filter((f) => !k.some((y) => fkey(y) === fkey(f)))); x = { ...x, findings: x.findings.filter((f) => !gone.includes(f)) }; return k }
-   let open = await settle(r2, findings.filter(mustFix)), soft = [...sf], unread = moved(r, x.report)   // unread: a fix no reviewer saw, also when nothing is open
+   open = await settle(r2, findings.filter(mustFix))
+   let soft = [...sf], unread = moved(r, x.report)   // unread: a fix no reviewer saw, also when nothing is open
    const held = async (y, more = []) => ({ ...x, ...y, fixed: false, findings: [...x.findings, ...open], ...((soft.length || more.length) && { followUps: await followUps(a, x.report, [...soft, ...more]) }) })
    const refix = async (why) => {   // -> the held result, or nothing: go on
     if (!(await gate('Fix'))) return held({ budgetStopped: true })
@@ -178,6 +180,7 @@ const results = await pipeline(
     const ownB = [...decided].filter(([, v]) => v === 'B').map(([k]) => k)
     const r4 = await agent(fixPrompt(a, x.report, open) + (ownB.length ? `\nThe owner decided these stay: fix them, no dispute: ${ownB.join(', ')}` : ''), dvo(a, 'fix', 'Fix'))
     if (!r4) return held({ stopped: stopWhy(a, 're-review fix') })
+    KNOWN[a.id] = []
     const seen = x.report
     open = await settle(r4, open)
     if ((lh = await loop2(seen, r4, 'Fix round 2'))) return held({ blocked: lh })
@@ -187,9 +190,9 @@ const results = await pipeline(
     if (open.some((f) => f.owner)) { const h = await refix("the owner's words are built first"); if (h) return h }
     const rr = `\nRE-REVIEW after fix round ${round}: check that these findings are resolved and that the fix added no new problem:\n${(open.length ? open : ciFails).map((f) => `- ${fkey(f)}: ${f.problem}${f.owner ? ` | the owner decided: ${f.owner}` : ''}`).join('\n')}${gone.length ? `\nSettled in a dispute, never raise again: ${gone.map(fkey).join(', ')}` : ''}`
     const [rv2, mv2] = await reviews(a, x.report, rr, {})
-    const again = named(a, [rv2, mv2].flatMap((v) => v ? (v === rv2 ? ruled(x.report, v).filter((f) => !f.rule || !gone.some((y) => fkey(y) === fkey(f))) : ls(v.findings)).map((f) => (adv && v === rv2 && mustFix(f) ? { ...f, severity: 'should-fix' } : f)) : [BLOCK(x.report.mrs, 'The re-review agent returned nothing: the fix round is unreviewed, not merged.', REREVIEW)]), decided)
+    const again = named(a, [rv2, mv2].flatMap((v) => v ? (v === rv2 ? ruled(x.report, v) : ls(v.findings)).map((f) => (adv && v === rv2 && mustFix(f) ? { ...f, severity: 'should-fix' } : f)) : [BLOCK(x.report.mrs, 'The re-review agent returned nothing: the fix round is unreviewed, not merged.', REREVIEW)]), decided).filter((f) => !f.rule || !gone.some((y) => fkey(y) === fkey(f)))   // a settled rule is not raised again; the same rule judged another way is new
     soft.push(...again.filter((f) => f.severity !== 'blocking')); open = again.filter((f) => f.severity === 'blocking')
-    if (!open.length) break
+    if (!open.length) { KNOWN[a.id] = []; FOUND[a.id] = () => ({ findings: x.findings, followUps: x.followUps, fixed: true }); break }
     if (round >= FR || !rv2 || !mv2) { const d = await askBlocking(a, x.report, open, decided); return held(d ? { decisionAsked: d } : {}, d ? open : []) }
     const h = await refix('one last fix round'); if (h) return h
    }

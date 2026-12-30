@@ -9,8 +9,8 @@
   external call; ids from model or user output validated (format, ownership) before use.
 - **Spec rules** (blocking): each rule of the area judged from the code, not the author's `specRules`: as written /
   different / missing + file:line (`rules`); not as written with no owner decision; expected values copied from the code,
-  not the spec; a contract shorter than its rule; an answered decision in no spec change line. No spec: the acceptance
-  lines.
+  not the spec; a contract shorter than its rule; an answered decision in no spec change line. A rule only an item
+  the prompt names as open builds: its `decision` = that item and its reason. No spec: the acceptance lines.
 - **Diff within the area** (blocking): quote the brief's area and its `paths` globs; each file outside them is a finding
   naming it (a test-only area editing product source: pin today's behaviour, decide ask), unless a `decide record -Gate
   scope` id covers that branch.

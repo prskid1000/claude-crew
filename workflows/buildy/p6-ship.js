@@ -50,16 +50,16 @@ async function personGate(a, r, ph) {
  for (let round = 0; ; round++) {
   const mrs = urls(r.mrs, ' '), id = await debateOrAsk(a, { item: mrs, question: `${ph}:person (steps.dev.${ph}Person): ${what}: ${mrs}`, why: `flow hand-off ${ph}:person, round ${round + 1}`, recommend: 'A',
    options: ['A: approved - go on', 'B: changes - say what in the answer'] }, ph === 'local' ? 'Review' : 'Fix', true)
-  if (!id) return { held: `${ph}:person: the ask failed` }
+  if (!id) return { rep: r, held: `${ph}:person: the ask failed` }
   decisions.push({ agent: a.id, item: mrs, decisionId: id, question: `${ph}:person` })
   say(a, `${ph}:person: waits for ${id}`)
   const w = (await waitAnswer(id, `person-${ph}:${a.id}`, ASK_SLICES)) || ''
   if (PERSON_OK(w)) return { rep: r }
-  if (!/ANSWERED \S+:\s*\S/i.test(w)) return { held: `${ph}:person ${id}: ${WAIT_STOP.get(id) || 'no answer within the wait'}` }
-  if (round >= stepOf('steps.dev.fixRounds', a, 2) || !(await gate('Fix'))) return { held: `${ph}:person ${id}: changes asked after ${round} fix round(s): a person finishes it` }
+  if (!/ANSWERED \S+:\s*\S/i.test(w)) return { rep: r, held: `${ph}:person ${id}: ${WAIT_STOP.get(id) || 'no answer within the wait'}` }
+  if (round >= stepOf('steps.dev.fixRounds', a, 2) || !(await gate('Fix'))) return { rep: r, held: `${ph}:person ${id}: changes asked after ${round} fix round(s): a person finishes it` }
   const said = w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()
   const r2 = await agent(fixPrompt(a, r, [{ mr: urls(r.mrs), file: '-', severity: 'blocking', problem: `${ph}:person asked for changes: ${cl(said, 600)}`, fix: 'as the person says' }]), dvo(a, 'fix', 'Fix'))
-  if (!r2) return { held: `${ph}:person: the fix agent returned nothing` }
+  if (!r2) return { rep: r, held: `${ph}:person: the fix agent returned nothing` }
   const f = await fixLoop(a, r, r2, `Person ${ph} round`)
   if (f.held) return f
   r = f.rep
@@ -89,7 +89,7 @@ ${ds.map((d) => `- ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('
  await Promise.all([...decided].filter(([k, v]) => ds.some((d) => d.finding === k) && !['A', 'B'].includes(v)).map(async ([k, id]) => {
   const w = (await waitAnswer(id, `dispute-wait:${a.id}`, ASK_SLICES)) || '', ch = (PICKED(w, 'A|devy') && 'A') || (PICKED(w, 'B|revy') && 'B')
   if (ch) decided.set(k, ch)
-  else if (/ANSWERED \S+:\s*\S/i.test(w)) { decided.set(k, 'B'); said.set(k, w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()) }
+  else if (/ANSWERED \S+:\s*\S/i.test(w)) { decided.set(k, 'B'); said.set(k, w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()); know(a, 'decision', [{ item: k, decisionId: id, ans: w }]) }
  }))
  return open.filter((f) => decided.get(fkey(f)) !== 'A').map((f) => (said.has(fkey(f)) ? { ...f, owner: cl(said.get(fkey(f)), 300), fix: `${f.fix || ''} (owner: ${cl(said.get(fkey(f)), 300)})` } : f))
 }
@@ -214,14 +214,16 @@ const leftover = [...cut.map((x) => orig(x.id)).filter(Boolean), ...backIds.map(
 const openOf = (r) => [...ls(r.deferred).filter((d) => !d.ownerDecided && d.kind !== 'people').map((d) => d.id), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item)]
 const unsaid = (id, r) => itemsOf(orig(id) || {}).filter((i) => /^[\w.#-]*\d[\w.#-]*$/.test(i) && ![...ls((RES[id] || {}).done), ...ls(r.done), ...ls(r.deferred).map((d) => d.id)].some((d) => String(d).split(/[\s,;:()]+/).includes(i)))
 const putOff = (id, r) => byId([...ls((RES[id] || {}).deferred), ...ls(r.deferred).filter((d) => d.ownerDecided)])
+// a brief's debate question nobody was asked yet: the next run asks it
+const debateDue = (id, r) => { const a = orig(id), i = debateOn(a) && a.debate.item; return (i && !decisions.some((d) => d.agent === id && d.item === i) && !ls(r.deferred).some((d) => d.id === i)) || undefined }
 const resMap = Object.fromEntries([...cut.map((x) => {
  const p = RES[x.id] || {}, r = x.report, answers = ansOf(x.id, r), state = dead(x) ? 'died' : 'budget stop'
  if (!r) return [x.id, { ...p, state, skip: ls(p.skip), answers, ...(debateOn(orig(x.id)) && { debateDue: true }) }]
  const open = openOf(r), again = open.length || answers.length || r.handoff || unsaid(x.id, r).length, skip = again ? ls(p.skip).filter((k) => k !== 'build') : uniq([...ls(p.skip), ...(cnt(r.mrs) && ltOf(r).status === 'PASS' ? ['build'] : [])])
  // dead: commits after its report are possible, so its test result and heads prove nothing
- return [x.id, { ...p, state, skip, loop: dead(x) ? { status: 'NONE', evidence: String(dead(x)) } : { status: ltOf(r).status, evidence: ltOf(r).env }, mrs: dead(x) ? ls(r.mrs).map(({ head, ...m }) => m) : r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [], answers, handoff: r.handoff || undefined, ...(again && { done: doneOf(x.id, r, open) }), ...(cnt(putOff(x.id, r)) && { deferred: putOff(x.id, r) }) }] }),
+ return [x.id, { ...p, debateDue: debateDue(x.id, r), state, skip, loop: dead(x) ? { status: 'NONE', evidence: String(x.error || x.stopped) } : { status: ltOf(r).status, evidence: ltOf(r).env }, mrs: dead(x) ? ls(r.mrs).map(({ head, ...m }) => m) : r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [], answers, handoff: r.handoff || undefined, ...(again && { done: doneOf(x.id, r, open) }), ...(cnt(putOff(x.id, r)) && { deferred: putOff(x.id, r) }) }] }),
  // the answered items are built; the others stay done (never redone), merged MRs named
- ...backIds.map((id) => { const r = out.find((x) => x.id === id).report; return [id, { ...(RES[id] || {}), handoff: undefined, ...(cnt(putOff(id, r)) && { deferred: putOff(id, r) }), state: 'answered while parked', skip: [], mrs: r.mrs.filter((m) => !m.merged), merged: r.mrs.filter((m) => m.merged).map((m) => m.url), done: doneOf(id, r, BACK.filter((p) => p.agent === id).map((p) => p.item)), doc: r.testerGuide || '', worktrees: r.worktrees || [], answers: ansOf(id, r) }] })])
+ ...backIds.map((id) => { const r = out.find((x) => x.id === id).report; return [id, { ...(RES[id] || {}), handoff: undefined, debateDue: undefined, ...(cnt(putOff(id, r)) && { deferred: putOff(id, r) }), state: 'answered while parked', skip: [], mrs: r.mrs.filter((m) => !m.merged), merged: r.mrs.filter((m) => m.merged).map((m) => m.url), done: doneOf(id, r, BACK.filter((p) => p.agent === id).map((p) => p.item)), doc: r.testerGuide || '', worktrees: r.worktrees || [], answers: ansOf(id, r) }] })])
 if (leftover.length) { outcome.next = nextCall(leftover, Object.keys(resMap).length ? { mode: 'resume', resume: resMap } : {}); log(`NEXT: ${leftover.length} area(s) continue in a new run: ${leftover.map((g) => g.id).join(', ')} (outcome.next)`) }
 const held = out.filter((x) => x.waitFor)
 if (held.length) outcome.afterMerge = { waitFor: uniq(held.flatMap((x) => x.waitFor)), next: nextCall(held.map((x) => orig(x.id))) }

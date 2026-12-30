@@ -32,7 +32,7 @@ const PH = {
 const RID = (a) => `devy-${a.id}`, RID_NOTE = ' (board join PARALLEL / REFUSED names another RUN-ID: then use that one wherever this prompt says devy-<area>, and report it as runId)'
 // --run: step 0's notes read the run's pinned settings (work mode), as this workflow does
 const BOARD = (a) => `Step 0 note inject: add --run '${RUN}/${a.id}'.\nBoard: python -X utf8 ${ORCH} board join -Type devy -Agent ${RID(a)} -Run ${RUN} -Area ${a.id} -Items '${a.items}'`
-const debateOn = (a) => a.debate && (MODE !== 'resume' || (RES[a.id] || {}).debateDue)   // debateDue: its builder died before the question was asked for good
+const debateOn = (a) => a.debate && (MODE !== 'resume' || !RES[a.id] || RES[a.id].debateDue)   // debateDue: its builder died before the question was asked for good; no RES entry: never started
 function buildPrompt(a) {
  const dn = debateOn(a) ? `ITEM ${a.debate.item} WAITS for the owner (${a.debate.question}; the workflow debates and asks): build the rest, never report it.\n` : '', rs = RES[a.id] || {}
  return `${WHY}${dn}
@@ -68,12 +68,13 @@ ${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}
 Return the full report.`
 }
 function reviewPrompt(a, r) {
+ const wait = [...ls(r.deferred).map((d) => `${d.id} (${d.reason})`), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => `${d.item} (${d.decisionId || d.envFixId || 'open question'})`)]
  const ap = globs(a)   // the brief's file may be named for another task: the area travels here (precheck SCOPE had no area)
  return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}${ap ? `, paths ${ap}: precheck --scope '${ap}'` : ''}; its brief part: python -X utf8 ${DT} brief ${A.brief} ${a.id}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
 Testing-goals doc: ${ltOf(r).goalsDoc || (V3 ? '(no path: devtools.py cases render <task> goals)' : '(none reported)')}; ${V3 ? `judge the local test by its evidence links${r.resumed ? `; record at recovery, check it: ${ltOf(r).env}` : ''}` :`local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}`}.
 Task ${a.task || A.task || '(none)'}, contracts ${A.brief}.contracts.md: report rules[] (your step 3).
-Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
+${wait.length ? `Not in these MRs, open: ${wait.join('; ')}: a rule only such an item builds gets decision = that item and its reason.\n` : ''}Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
 }
 function migrationPrompt(a, r) {
  return `Kind migration: review the migrations in devy ${a.id}'s MRs (brief ${A.brief}; run ${RUN}) per your agent definition; findings only.${ENV(`migration-review-${a.id}`)}
@@ -88,7 +89,7 @@ const fplace = (f) => `${f.file}${f.line ? ':' + f.line : ''}`, fkey = (f) => f.
 // two findings at one place, or a new text where no line says it is the same or the first was dropped (decided A): each its own id, so an answer to one never drops the other
 const SAID = {}
 const named = (a, l, decided = new Map()) => {
- const seen = (SAID[a.id] = SAID[a.id] || {}), sum = (f) => fnv(`${nu(f.mr)} ${cl(f.problem, 2000)}`), now = {}
+ const seen = (SAID[a.id] = SAID[a.id] || {}), sum = (f) => fnv(`${f.rule ? '' : nu(f.mr)} ${cl(f.problem, 2000)}`), now = {}
  for (const f of l) now[fplace(f)] = [...new Set([...ls(now[fplace(f)]), sum(f)])]
  return l.map((f) => {
   const p = fplace(f), s = sum(f), old = (seen[p] = seen[p] || {}), n = Object.keys(old).length
@@ -96,11 +97,12 @@ const named = (a, l, decided = new Map()) => {
   return old[s] ? { ...f, id: old[s] } : f
  })
 }
-// a spec rule judged not as written that no finding names and no decision allows is a finding itself; a rule another review of the area saw as written holds
+// a spec rule judged not as written that no finding names and no decision allows is a finding itself; one missing in some MRs holds when another review of the area saw it as written
+const allows = (d) => /\w/.test(d || '') && !/^\W*(no|none|not|n\/?a|null|nil|unknown|missing)\b/i.test(d)
 const ruled = (r, v) => {
  const rs = ls(v.rules), t = ls(v.findings).map((f) => ` ${f.problem} ${f.fix} `).join(' ')
  const named_ = (id) => t.split(id).some((x, i, l) => i && !/[\w-]$/.test(l[i - 1]) && !/^(?:[\w-]|\.\d)/.test(x))
- const bad = rs.filter((x, i) => x.id && ['missing', 'different'].includes(x.state) && !String(x.decision || '').trim() && !rs.some((y, j) => y.id === x.id && (y.state === 'as-written' || (j < i && y.state === x.state))) && !named_(x.id))
+ const bad = rs.filter((x, i) => x.id && ['missing', 'different'].includes(x.state) && !allows(x.decision) && !rs.some((y, j) => y.id === x.id && ((y.state === 'as-written' && x.state === 'missing') || (j < i && y.state === x.state && !allows(y.decision)))) && !named_(x.id))
  return [...ls(v.findings), ...bad.map((x) => ({ mr: urls(r.mrs), file: `rule ${x.id}`, severity: 'blocking', rule: true, problem: `Spec rule ${x.id} is ${x.state === 'missing' ? 'missing' : 'built differently'} and no decision allows it.`, fix: `Build it as the spec says (read at ${x.where || '?'}), or dispute it with the decision that changed it.` }))]
 }
 const ANSWERS = obj({ answers: arr(obj({ finding: S, verdict: { enum: ['withdrawn', 'upheld'] }, evidence: S, why: S }, ['finding', 'verdict', 'evidence'])) })

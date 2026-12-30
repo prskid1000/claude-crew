@@ -35,8 +35,8 @@ const uniq = (x) => [...new Set(x)], fails = (lt) => (lt.failing || []).join('; 
 const uniqPath = (x) => { const seen = new Set(); return x.filter((p) => { const k = String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); return k && !seen.has(k) && seen.add(k) }) }
 const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (x) => byKey(x, 'id')
 const PARKED = []   // waitAnswer, WAIT_STOP: the shared section
-// LAST: an area's newest report; KNOWN: answers no devy has worked in yet. Both outlive an agent that dies
-const LAST = {}, KNOWN = {}, keep = (a, r) => { if (r && Array.isArray(r.mrs)) LAST[a.id] = r; return r }
+// LAST: an area's newest report; KNOWN: answers no devy has worked in yet; FOUND: what its review holds open. All outlive an agent that dies. ASKED: decisions it waited for
+const LAST = {}, KNOWN = {}, FOUND = {}, ASKED = {}, keep = (a, r) => { if (r && Array.isArray(r.mrs)) LAST[a.id] = r; return r }
 const know = (a, kind, l) => { KNOWN[a.id] = byKey([...ls(KNOWN[a.id]), ...l.map((d) => ({ agent: a.id, kind, item: d.item, id: d.decisionId || d.envFixId, ans: String(d.ans).trim() }))], 'id') }
 function mergeReports(x, r2, note) {
  if (!r2) return x
@@ -49,7 +49,7 @@ function mergeReports(x, r2, note) {
   testerGuide: r2.testerGuide && !/^(none|n\/a)/i.test(r2.testerGuide) ? r2.testerGuide : x.testerGuide, summary: `${x.summary}\n\n${note}: ${r2.summary}` }
 }
 // a stage that throws (usage limit): the area stays in the result with its last report and goes to outcome.next
-const settleOnThrow = async (a, fn) => { try { const o = await fn(); keep(a, o && (o.report || o)); return o } catch (e) { SETTLED[a.id].done(null); const why = `its agent died: ${String((e && e.message) || e).slice(0, 200)}`; say(a, `ERROR ${why}`); return { id: a.id, error: why, blocked: why, ...(LAST[a.id] && { report: LAST[a.id] }) } } }
+const settleOnThrow = async (a, fn) => { try { const o = await fn(); keep(a, o && (o.report || o)); return o } catch (e) { SETTLED[a.id].done(null); const why = `its agent died: ${String((e && e.message) || e).slice(0, 200)}`; say(a, `ERROR ${why}`); return { id: a.id, error: why, blocked: why, ...(FOUND[a.id] && FOUND[a.id]()), ...(LAST[a.id] && { report: LAST[a.id] }) } } }
 // leases are held by the board RUN-ID devy-<area> (RID): the bare area id released nothing
 const releaseCmd = (ids) => `python -X utf8 ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`
 const releaseAll = (ids, phaseName) => runStep(releaseCmd(ids), `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0 ("no lease held" is ok: nothing to free)' })

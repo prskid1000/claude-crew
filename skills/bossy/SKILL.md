@@ -58,11 +58,11 @@ tracker create -Spec`, never free text.
 
 **Test-only flow** (`kitbag.py flow --steps test`; `workflows/testy.js`):
 - T1-T4: `bossy.py plan -Workflow testy` first, relay its PLAN line; `/testy { select: { statuses: ['promoted', 'inTest'],
-  lists?, tasks?, exclude? }, target, kitDir, mandate }` (Prepare = lead.md L1 Selection; `target`: an env or a `qa.targets`
+  lists?, tasks?, exclude? }, target, kitDir, mandate }` (Prepare: lead.md L1; `target`: env or `qa.targets`
   group) or `{ runDir, kitDir }` (lead.md "testy.js args") -> `launch` -> E1. Its log lists the tasks left out.
 - Results: pokey SKILL.md "Result rule" (failedTesting, [Bug]: E6); a local-env item still NOT_TESTED -> ENV-FIX (E4), then
-  held, never failedTesting; unpublished -> its `patch` (outcome `results[]`), if any, then `pokey.py
-  finalize` (`bossy.py start -List`).
+  held, never failedTesting; unpublished -> its `results[]` `patch`, if any, then `pokey.py
+  finalize` (`bossy.py start -List`); `notHeld`: `results hold` instead.
 
 ## Events (check this table whenever something happens)
 | # | Event | Action |
