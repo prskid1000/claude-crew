@@ -501,3 +501,47 @@ def test_the_plan_gate_takes_no_hand_made_yes(plan):
         for rec, ok in ((w, True), ({**w, 'kind': 'envfix'}, False), ({**w, 'answeredAt': '2026-12-01T10:00:00'}, False)):
             jsonio.write_state(osp.join(dd, f"{w['id']}.json"), rec, 2)
             assert (outcomes.plan_gate(a)['state'] == 'ok') == ok, rec
+
+
+def test_a_no_after_the_scope_yes_ends_its_copy(kit_env, capsys):
+    """Kit review 2026-12-30: the yes was copied into a second record; a later No, or a withdraw, changed only the first, and the file stayed allowed for 30 days."""
+    from _kit import jsonio, paths
+    dd = paths.kit_path('decisions', create=True)
+    rec = lambda i: jsonio.read_json(osp.join(dd, f'{i}.json')) or {}
+    q = 'May f/T-7-x edit a/b.ts?'
+    ask = {'kind': 'decision', 'status': 'pending', 'item': 'f/T-7-x', 'agent': 'nobody', 'run': 'r', 'question': q, 'options': [{'key': 'A', 'label': 'Yes'}, {'key': 'B', 'label': 'No, leave it (outside its area)'}]}
+    chk = lambda i: decide.decide('check', id_=i, gate='scope', item='f/T-7-x', files='a/b.ts', max_hours=720)
+    for n, end in enumerate(('B: No, leave it', 'withdraw')):
+        i = f'dec-ask-{n}'
+        jsonio.write_state(osp.join(dd, f'{i}.json'), {'id': i, **ask}, 2)
+        decide.decide('answer', id_=i, answer='A', source='askuser', no_publish=True)
+        copy = rec(i)['scopeId']
+        assert chk(copy) == 0 and chk(i) == 0
+        capsys.readouterr()
+        if end == 'withdraw':
+            decide.decide('withdraw', id_=i)
+        else:
+            decide.decide('answer', id_=i, answer=end, source='askuser', no_publish=True)
+        assert copy in capsys.readouterr().out   # the agent holds that id: say that it ended
+        assert rec(copy)['status'] == 'withdrawn' and 'scopeId' not in rec(i)
+        assert chk(copy) == 1 and chk(i) == 1 and decide.decide('check', gate='scope', item='f/T-7-x', files='a/b.ts', max_hours=720) == 1
+        capsys.readouterr()
+    i, copy = 'dec-ask-old', 'dec-copy-old'   # written before this rule: the copy is judged by its first record
+    jsonio.write_state(osp.join(dd, f'{i}.json'), {'id': i, **ask}, 2)
+    decide.decide('answer', id_=i, answer='A', source='askuser', no_publish=True)
+    kept = rec(rec(i)['scopeId'])
+    decide.decide('answer', id_=i, answer='B: No, leave it', source='askuser', no_publish=True)
+    decide._save(dd, {**kept, 'id': copy})
+    assert chk(copy) == 1 and i in capsys.readouterr().out
+
+
+def test_a_later_no_beats_the_linked_scope_word(scope_rec, capsys):
+    """A question that only linked an earlier word (-Id names that word): his No to the same file there ends the word for that file."""
+    from _kit import jsonio, paths
+    did = scope_rec('T-7')
+    chk = lambda f: decide.decide('check', id_=did, gate='scope', item='T-7', files=f, max_hours=720)
+    assert chk('a/b.ts') == 0
+    jsonio.write_state(osp.join(paths.kit_path('decisions'), 'dec-ask-9.json'), {'id': 'dec-ask-9', 'kind': 'decision', 'status': 'pending', 'item': 'T-7', 'gate': 'scope', 'agent': 'nobody', 'run': 'r',
+                                                                              'question': 'May T-7 edit a/b.ts?', 'options': []}, 2)
+    decide.decide('answer', id_='dec-ask-9', answer='No', source='chat', no_publish=True)
+    assert chk('a/b.ts') == 1 and chk('c/d.ts') == 0
