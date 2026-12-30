@@ -160,7 +160,7 @@ def proof_gaps(c, tid='', me=''):
                 out.append(f'check {gid} (ui): the task spans {", ".join(sorted(rs))}: run every branch together on one lane through this'
                            f' path (cases result ... repos={",".join(sorted(rs))})')
         elif ch in ('api', 'job'):
-            if not ok and not any(x.get('check') == gid and (str(x.get('result') or '').upper().startswith('NOT_TESTED_LOCAL') or waived(x)) for x in cases) and DT.step('steps.dev.local', DT.CFG) == 'block':
+            if not ok and not any(x.get('check') == gid and (re.match(r'(?i)NOT_TESTED_LOCAL[\W_]+\w', str(x.get('result') or '')) or waived(x)) for x in cases) and DT.step('steps.dev.local', DT.CFG) == 'block':
                 out.append(f'check {gid} ({ch}): no case of it passed: cases result <task> <case> PASS <evidence> (not runnable locally: NOT_TESTED_LOCAL: <the stub used>)')
         elif ch == 'ai':   # owner 2026-11-26 (dec-came-back C): proof = the declared pass rate over real model runs on a lane
             out += [f'check {gid} (ai): no deterministic guard: "guard": "<unit test: code validates the AI output / plan>"'] if not g.get('guard') else []
@@ -739,7 +739,7 @@ def _selftest():
     try:
         for lp in ('block', 'off'):   # off: no local proof is due, a recorded failure still holds
             DT.step = lambda k, c=None, lp=lp: lp if k == 'steps.dev.local' else st0(k, c)
-            ex(f'an api / job goal needs a case that passed or names its stub (local {lp})', [bool(more(ch, *r)) for ch in ('api', 'job') for r in ((), ('',), ('PASS',), ('NOT_TESTED_LOCAL: stub',))] == [lp == 'block', lp == 'block', False, False] * 2)
+            ex(f'an api / job goal needs a case that passed or names its stub (local {lp})', [bool(more(ch, *r)) for ch in ('api', 'job') for r in ((), ('',), ('NOT_TESTED_LOCAL',), ('PASS',), ('NOT_TESTED_LOCAL: stub',))] == ([lp == 'block'] * 3 + [False] * 2) * 2)
             ex(f'a case whose last result is FAIL is a gap beside a PASS, on every channel (local {lp})', all(any('B1' in x for x in more(ch, 'PASS', 'FAIL 500')) for ch in ('api', 'job', 'ui', 'ai')))
         ex('a FAIL case no goal names is a gap; one of another agent\'s goal is not mine', any('A9' in x for x in proof_gaps({**good, 'cases': good['cases'] + [{'id': 'A9', 'result': 'FAIL'}]}))
            and not proof_gaps({**good, 'checks': good['checks'] + [{'id': 'T3', 'channel': 'api', 'by': 'devy-b'}], 'cases': good['cases'] + [{'id': 'A9', 'check': 'T3', 'result': 'FAIL'}]}, '', 'devy-a'))

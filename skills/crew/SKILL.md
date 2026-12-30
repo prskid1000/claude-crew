@@ -41,7 +41,7 @@ what a `HANDOFF` or `CONTEXT-CHECK` line prints. Past 80% of the budget start no
   pipes | tracker wait`, `bossy.py decide wait | land wait` (`-MaxMinutes 55`), `envy.py wait -Id <id> -Wait 55`. Others over
   30 s: `run_in_background: true`. Background, agent (`board msg`), time: end your turn
   with only the line `WAITING: <what>` (it wakes nobody: news or a need goes by `board msg` first);
-  an exit or message wakes you. A workflow agent never ends its turn on a wait (it is its result):
+  an exit or message wakes you. A workflow agent never ends its turn on a wait (its end is the result):
   two foreground waits <= 118 s in one message. Second timeout: tell the coordinator.
 
 ## Learn and end

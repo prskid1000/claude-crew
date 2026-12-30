@@ -373,9 +373,9 @@ BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'b
 
 
 def _keep_head(ref, head, tids=()):
-    """The reviewed head of an MR that waits for its producer (tasks tids): bossy.py track run merges only that one. No tids: a kept one follows a later review."""
+    """The reviewed head of an MR that waits for its producer (tasks tids): bossy.py track run merges only that one. A head kept before, on any task, follows a later review."""
     tasks = read_tracking().get('tasks') or {}
-    tids = [k for k in tids if k in tasks] or [k for k, x in tasks.items() if (x.get('mergeHeads') or {}).get(ref, head) != head]
+    tids = [k for k, x in tasks.items() if k in tids or (x.get('mergeHeads') or {}).get(ref, head) != head]
     if head and tids:
         from _kit import jsonio
         jsonio.update_tracking(lambda t: [t['tasks'][k].setdefault('mergeHeads', {}).update({ref: head}) for k in tids if k in t['tasks']])
