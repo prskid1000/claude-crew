@@ -18,7 +18,7 @@ ENV = {'USERNAME': 'owner'}   # the clean test env has no user name: decide rule
 def _files_are_words(monkeypatch):
     """These tests write their records as files; that such a file is no word is test_decide_ask.py test_a_record_no_verb_wrote_is_no_word."""
     from _kit import decisions
-    monkeypatch.setattr(decisions, 'unlogged', lambda d: False)
+    monkeypatch.setattr(decisions, 'unlogged', lambda d, kit=None: False)
 
 
 @pytest.fixture
@@ -83,6 +83,9 @@ def test_rule_answer_to_a_plain_ask_is_a_proof_word(waiver, kit):   # dec-local-
     rec = {'id': 'dec-ask-1', 'kind': 'decision', 'status': 'answered', 'item': 'area-a', 'question': 'Local screen tests for area-a? Waive them?', 'answer': f'A: yes (standing rule {rid})',
            'by': f'standing rule {rid}', 'source': 'rule', 'gate': None, 'at': now, 'answeredAt': now}
     set_json(osp.join(ddir, 'dec-ask-1.json'), rec)
+    from _kit import paths
+    from _kit.log import append_line
+    append_line(osp.join(kit, paths.MAP['stateDir'], 'decisions.jsonl'), json.dumps({**rec, 'event': 'answered'}).encode() + b'\n')
     ok = call('check', '-Id', 'dec-ask-1', '-Gate', 'proof', '-Item', 'area-a')
     bad = call('check', '-Id', 'dec-ask-1', '-Gate', 'merge', '-Item', 'area-a')
     noid = call('check', '-Gate', 'proof', '-Item', 'area-a')   # the no -Id route (repro-row gate, noneWordOk)

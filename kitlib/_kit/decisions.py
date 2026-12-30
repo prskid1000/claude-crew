@@ -101,7 +101,7 @@ def unlogged(d, kit=None):
     want = mask({k: d.get(k) for k in same})
     at = parse(d.get('answeredAt'), naive=True)
     since = {'since': (at - datetime.timedelta(days=1)).astimezone()} if at else {}
-    last = next((l for l in reversed(list(read_jsonl(kit_path('decisions-log', kit=kit), **since))) if l.get('id') == d.get('id') and l.get('event') in ('answered', 'withdrawn')), {})
+    last = next((l for l in reversed(list(read_jsonl(kit_path('decisions-log', kit=kit), contains=s_(d.get('id')) or None, **since))) if l.get('id') == d.get('id') and l.get('event') in ('answered', 'withdrawn')), {})
     return last.get('event') != 'answered' or any((last.get(k) or None) != (want[k] or None) for k in same)
 
 

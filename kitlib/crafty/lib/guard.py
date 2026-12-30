@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1100 guard state · L1103-1126 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1102 guard state · L1105-1128 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -692,6 +692,8 @@ class _Guard(_FileRules, _CommandRules):
             return cmd
         from bossy.ctx_hook import transcript_of
         tx, sh = transcript_of(self.in_), self.tn == 'Bash' or _ieq(self.tool, 'Monitor')   # Monitor runs bash
+        if not tx and _s(self.in_.get('agent_id')) and (main := _s(self.in_.get('transcript_path'))):   # its file is not there: named all the same, never as the main session
+            tx = f"{re.sub(r'(?i)[.]jsonl$', '', main)}/subagents/agent-{self.in_['agent_id']}.jsonl"
         if re.search(r"['\r\n]", tx) or (not sh and re.match(r'(?is)(?:\s|<#(?:(?!#>).)*#>|#(?!requires)[^\n]*(?:\n|$))*(?:param\b|using\b|#requires|\[)', cmd)):   # ref-ok: PowerShell takes these only as the first line
             return cmd
         return f"{'export ' if sh else '$env:'}KIT_TRANSCRIPT='{tx}'; {cmd}"

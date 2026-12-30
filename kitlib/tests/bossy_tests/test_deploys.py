@@ -648,7 +648,7 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     from bossy.lib import deploy_merge as dm, deploys
     run_git = dm.util.git
     monkeypatch.setattr(dm, 'unlisted', lambda *a, **k: '')
-    monkeypatch.setattr('_kit.decisions.unlogged', lambda d: 0)
+    monkeypatch.setattr('_kit.decisions.unlogged', lambda d, kit=None: 0)
     from bossy.lib.decide import decide
     from pokey.lib import deployed
     kit_conf({'deploy': {'trigger': 'ask'}, 'repos': [{'name': 'svc', 'checkout': '/r', 'ci': {'mrPipelines': False}, 'deploys': [{'target': 'svc-run', 'command': {'deploy': 'x'}}, {'target': 'svc-prod', 'branch': 'p'}]}]})

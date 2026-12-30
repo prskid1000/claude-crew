@@ -3,12 +3,12 @@ the rules store and its auto-answers (never deploy, data, prod or customer-visib
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-660 rules
+Sections: L21-123 patterns · L126-662 rules
 """
 import getpass, json, os, re
 import os.path as osp
 
-from _kit import config, jsonio, locks, paths, proc
+from _kit import config, decisions, jsonio, locks, paths, proc
 from _kit.clock import stored as _stamp
 from _kit.config import uniq as _uniq
 from _kit.fmt import value_text as _s
@@ -348,6 +348,8 @@ def rule_verdicts(answer, ids):
     if '?' in t or re.search(r'\bnot\s+(?:all|both|everything|only|just)\b', t):
         return {}
     t = re.sub(r'\bbut\b(?=\s+(?:(?:the|rules?|for)\s+)*#\d+\s*(?:$|[,;.\n]|(?:and|or)\b))', 'except', t)   # 'all but x'; 'but x no' keeps its own no
+    if re.search(r'(?<!no )(?<!reject )\b(?:all|both|everything|yes|approve|ok)\b[^#]*\bbut\s+(?:(?:the|rules?|for)\s+)*#\d+\s+(?:is\s+)?(?:yes|ok|okay|fine|sure)\b', t):
+        return {}   # 'all but x ok': x too, or not x?
     out, rest, given, carried, bare = {}, None, False, None, []
     for part in re.split(r'[,;.\n·]+|\b(?:and|but)\b|(?=\b(?:not|except|without|excluding|reject)\b)', t):
         ws = re.findall(r"#\d+|[\w'’-]+", part)
