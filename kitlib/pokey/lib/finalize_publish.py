@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-567 publish"""
+Sections: L16-572 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -252,6 +252,7 @@ class _Publish:
             return
         sr = try_say(lambda: s(tracker.set_status(st['id'], 'failedTesting')), f"set {st['id']} failedTesting")
         skipped = lambda: s(sr).startswith('SKIPPED') and 'has no failedTesting status' not in s(sr)
+        stuck = ''
         if skipped() and try_say(lambda: tracker.status_is(s((tracker.get_task(st['id']) or {}).get('status')), ['closed']), f"read the status of {st['id']}"):
             why = 'failed' if rec['fail'] else 'failed or was not tested'
             sr = try_say(lambda: s(tracker.set_status(st['id'], 'failedTesting', f'a check of {self.run_key} {why} after it was closed')), f"reopen {st['id']}")
@@ -259,8 +260,10 @@ class _Publish:
                 rec['reopened'] = True
                 warn(f"{st['id']} was closed and a check {why}: reopened")
             else:
-                warn(f"{st['id']} is closed and a check {why}, but the tracker kept it closed: reopen it by hand")
+                stuck = f"{st['id']} is closed and a check {why}, but the tracker kept it closed: reopen it by hand"
         if skipped():
+            if stuck:
+                warn(stuck)
             rec['keptOpen'] = s(sr)[9:]   # not a role transition from where it is now
             return
         ok = True if sr is not None and 'has no failedTesting status' not in sr else None
@@ -281,6 +284,8 @@ class _Publish:
         if ok is not None:
             rec['failedTesting'] = True
         else:
+            if stuck:
+                warn(stuck)
             rec['keptOpen'] = 'the tracker refused the failedTesting status (see warning)'
 
     def late_merges(self, st):   # the task's MRs merged after this item started and not deployed to its target before then

@@ -189,6 +189,10 @@ def test_a_reopened_task_says_why(pub, monkeypatch, capsys):
     pub.status['S2'] = 'closed'
     r = pub.publish(_run('r2', A=['S2']), 'A', [_row('C1', 'S2', 'FAIL')])['subtasks'][0]
     assert 'reopened' not in r and 'reopen it by hand' in ''.join(capsys.readouterr()), r
+    monkeypatch.setattr(tracker, 'set_status', lambda i, st, back='': down(i, st, back if st == 'failedTesting' else ''))   # only the reopen is refused
+    pub.status['S3'] = 'closed'
+    r = pub.publish(_run('r3', A=['S3']), 'A', [_row('C1', 'S3', 'FAIL')])['subtasks'][0]
+    assert r['statusFallback'] == 'inProgress' and 'by hand' not in ''.join(capsys.readouterr()), r
 
 
 def test_another_target_or_an_empty_newer_run_holds_nothing(pub):
