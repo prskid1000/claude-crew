@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-212 area · L215-274 run · L277-503 finished · L506-518 state · L521-656 resume · L659-773 start"""
+Sections: L17-212 area · L215-274 run · L277-503 finished · L506-518 state · L521-656 resume · L659-777 start"""
 import concurrent.futures, datetime, glob, json, os, re, select, socket, threading, time, types
 import os.path as osp
 
@@ -704,6 +704,10 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
             _owed(hours)
         return 0
     if ask:
+        from _kit import decisions
+        if (pick or drop) and (why := decisions.crew_why('start -Ask')):
+            print(why)
+            return 1
         return crash.answer(ask, pick, word, drop, wait=wait, max_seconds=max_seconds)
     if bool(run) + bool(task) + bool(all_) != 1 or agent and not run:
         print('usage: bossy.py start -Task <id> | -Run <run> [-Agent <its one agent>] | -All [-Word "<the owner\'s words>"] [-Takeover <agent you ended>] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2]')

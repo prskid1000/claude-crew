@@ -40,6 +40,28 @@ def test_one_ask_a_day_five_shown_items_revoke_and_decision_edit(kit_env, monkey
     assert notes.get(nid) is None and f'[{nid}]' not in notes.start_text(['devy'])
 
 
+@pytest.mark.parametrize('answer, yes, no', [
+    *[(a, 'abc', '') for a in ('A', 'A: approve all', 'approve all', 'all', 'yes', 'ok', 'approve', 'go ahead', 'sure', 'Yes, approve all.', 'ok please')],
+    *[(a, '', 'abc') for a in ('B', 'B: approve none', 'none', 'no', 'reject all', 'do not approve all')],
+    *[(a, 'bc', 'a') for a in ('approve all, not rule-a', 'approve all but not rule-a', 'all except rule-a', 'yes, but not rule-a', 'approve all not rule-a', 'A, without rule-a', 'reject rule-a, approve the rest',
+                               'rule-a: no, rule-b: yes, rule-c: yes', 'leave rule-a out, the others ok')],
+    *[(a, 'a', 'bc') for a in ('C: rule-a', 'rule-a', 'approve rule-a', 'only rule-a', 'rule-a: yes', 'C: rule-a = "no, never waive"', 'no, only approve rule-a', 'approve rule-a, reject the rest')],
+    *[(a, 'ab', 'c') for a in ('C: rule-a, rule-b', 'approve rule-a and rule-b')],
+    ('reject rule-a', '', 'a'), ('rule-a: no, rule-b: yes', 'b', 'a'), ('reject rule-a and rule-b', '', 'ab'),
+    *[(a, '', '') for a in ('not now', 'later', '', 'rule-a, rule-b: no', 'rule-a: no, rule-b', 'approve rule-a, not rule-a', 'approve all if tests pass', 'why rule-a?', 'none except rule-a')]])
+def test_each_rule_gets_the_verdict_the_answer_gives_it(answer, yes, no):
+    from bossy.lib.decide_rules import rule_verdicts
+    assert rule_verdicts(answer, ['rule-a', 'rule-b', 'rule-c']) == {**{f'rule-{x}': True for x in yes}, **{f'rule-{x}': False for x in no}}
+
+
+def test_a_rule_with_no_clear_verdict_is_asked_again(kit_env):
+    from bossy.lib import outcomes
+    outcomes.save_standing_rules([{'id': i, 'status': 'proposed', 'gate': 'proof', 'question': 'q', 'answer': 'a', 'askId': 'd-1'} for i in ('rule-a', 'rule-a-2')])
+    said = outcomes.set_standing_rule_answer('d-1', 'reject rule-a-2', 'owner')
+    st = {r['id']: (r['status'], r['askId']) for r in outcomes.read_standing_rules()}
+    assert st == {'rule-a': ('proposed', ''), 'rule-a-2': ('rejected', 'd-1')} and len(said) == 1 and 'rule-a:' in said[0]
+
+
 def test_format_rules_ask_fits_practice_items():
     from bossy.lib import outcomes
     rs = [{'id': f'rule-x{i}', 'gate': 'practice', 'text': 'Post a one-line status per item when it changes, before the owner asks', 'scope': 'user', 'n': 9, 'days': 4}

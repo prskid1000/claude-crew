@@ -111,6 +111,7 @@
   "steps.guard.script-faults": { "class": "a", "default": "on", "modes": ["on", "off"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard" },
   "steps.guard.secrets": { "class": "c", "default": "on", "modes": ["on"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard" },
   "steps.guard.deployed-env": { "class": "c", "default": "on", "modes": ["on"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard" },
+  "steps.guard.owner-word": { "class": "c", "default": "on", "modes": ["on"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard" },
   "steps.guard.large-writes": { "class": "c", "default": "on", "modes": ["on"], "reads": ["kitlib/crafty/lib/guard.py"], "group": "Guard" }
  }
 }

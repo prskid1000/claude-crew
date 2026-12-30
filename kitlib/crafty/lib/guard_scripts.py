@@ -4,7 +4,7 @@ known (python -c through a .bat shim, Git Bash /x arguments, bare java tools, a 
 command; else run with a note (a folder or script that is not there, halved backslashes, a write that empties its file first, /tmp in python code).
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L23-347 commands · L349-407 agent id · L410-435 typed steps · L438-449 moved"""
+Sections: L23-347 commands · L349-432 agent id · L435-460 typed steps · L463-474 moved"""
 import glob
 import importlib
 import json
@@ -405,6 +405,31 @@ def check_agent_id(a):
 
 
 adapters.register('guard', 'agent-id', {'check': check_agent_id})
+
+
+_DECIDE = re.compile(r"""\bbossy\.py["']?\s+(decide\s+(?:record|answer|withdraw|rules)|start)\b((?:"(?:[^"\\]|\\.)*"|'[^']*'|[^"';&|\n])*)""", re.I)
+
+
+def check_owner_word(a):
+    """A crew agent's call that writes down a person's word (decide record / answer, rules -Text / -Approve / -Revoke / -PickRx), or that hides who
+    calls from a verb which records it. The verbs refuse it too (_kit.decisions.crew_why): this one also holds where the call does not name its agent."""
+    raw = str(a.get('raw') or '')
+    if not (a.get('hook') or {}).get('agent_id') or not re.search(r'bossy\.py', raw):
+        return None
+    bare = re.sub(r"""=?"(?:[^"\\]|\\.)*"|=?'[^']*'""", lambda q: '""' if re.search(r'\s', q[0]) and not re.search(r'bossy\.py.$', q[0]) else q[0], raw)   # text that only names a call is none
+    for m in _DECIDE.finditer(bare):
+        verb, args = re.sub(r'\s+', ' ', m[1].lower()), m[2]
+        has = lambda *names: re.search(rf"(?i)(?<!\S)--?(?:{'|'.join(names)})(?![\w-])", args)
+        said = verb == 'decide record' and not has('Rule') or verb == 'decide answer' and not re.search(r"""(?i)(?<!\S)--?Id[=\s]+["']?envfix-""", args) \
+            or verb == 'decide rules' and has('Text', 'Approve', 'Revoke', 'PickRx', 'pick-rx')
+        if said and not has('help') or re.search(r'\bKIT_TRANSCRIPT\b', raw):
+            return ("kit guard: a person's word is written down by the main session, which heard it, never by a crew agent. Need one: bossy.py decide ask, or board msg "
+                    '-To coordinator with the words and where they were said; it passes you the id. Yours to run: decide record -Rule <id>, decide answer on an ENV-FIX '
+                    '(rule owner-word)')
+    return None
+
+
+adapters.register('guard', 'owner-word', {'check': check_owner_word})
 
 
 # ---- typed steps: what else the call does with a name

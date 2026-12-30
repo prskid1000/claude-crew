@@ -419,3 +419,53 @@ def test_wait_unreadable_record_pending_then_fails_fast(tmp_path, capsys):
     assert decide._wait(str(tmp_path), {'id': 'dec-x', 'max_minutes': 0}) == 1 and capsys.readouterr().out.startswith('PENDING dec-x')
     os.utime(f, (1, 1))   # unreadable over 5 s: corrupt, not mid-replace
     assert decide._wait(str(tmp_path), {'id': 'dec-x', 'max_minutes': 0}) == 1 and 'dec-x.json does not parse' in capsys.readouterr().out
+
+
+CREW = 'C:/p/D--w/5e55-1/subagents/workflows/wf_1/agent-a1b2.jsonl'
+MAIN = 'C:/p/D--w/5e55-1.jsonl'
+
+
+def test_only_the_main_session_writes_down_a_persons_word(kit_env, monkeypatch, capsys):
+    """Kit review 2026-12-30: any agent could record or answer as the owner, and the record did not show who. A crew agent keeps its own answers: a rule's, an ENV-FIX,
+    taking back its open question; each record names the session and agent that wrote it."""
+    from _kit import paths
+    from bossy.lib import decide_rules, start
+    dd = paths.kit_path('decisions', create=True)
+    rec = lambda i: jsonio.read_json(osp.join(dd, f'{i}.json')) or {}
+    say = lambda: capsys.readouterr().out
+    def ask(i, **k):
+        jsonio.write_state(osp.join(dd, f'{i}.json'), {'id': i, 'kind': 'decision', 'status': 'pending', 'item': 'A1', 'agent': 'nobody', 'run': 'r', 'question': 'Which?', 'options': [], **k}, 2)
+    word = dict(item='svc-x', question='Deploy svc-x now?', answer='yes', source='chat', no_publish=True)
+    for tx, by in ((CREW, {'session': '5e55-1', 'agent': 'agent-a1b2'}), (MAIN, {'session': '5e55-1', 'agent': ''}), ('', {'session': 'unknown', 'agent': ''})):
+        monkeypatch.setenv('KIT_TRANSCRIPT', tx)
+        ask('dec-a'), ask('dec-own'), ask('envfix-a', kind='envfix')
+        crew = tx == CREW
+        for gate in ('deploy', 'merge', 'scope'):
+            assert decide.decide('record', gate=gate, **word) == int(crew), gate
+            out = say()
+            assert ('crew agent' in out) == crew and (crew or rec(out.split('RECORDED ')[1].split()[0])['recordedBy'] == by), out
+        assert decide.decide('answer', id_='dec-a', answer='A', no_publish=True) == int(crew) and rec('dec-a')['status'] == ('pending' if crew else 'answered')
+        assert decide.decide('answer', id_='envfix-a', answer='done: port freed', by='kitty-1', no_publish=True) == 0 and rec('envfix-a')['recordedBy'] == by
+        assert decide.decide('withdraw', id_='dec-own') == 0 and rec('dec-own')['recordedBy'] == by   # still open: its own question
+        assert decide.decide('rules', text='Keep it short') == int(crew) and decide.decide('rules', approve='rule-x') == decide.decide('rules', revoke='rule-x') == 1
+        assert (say().count('crew agent') == 4) == crew
+        assert not crew or start.start(ask='dec-a', pick='all') == 1 and 'crew agent' in say()
+    monkeypatch.setenv('KIT_TRANSCRIPT', CREW)
+    assert decide.decide('withdraw', id_='dec-a') == 1 and rec('dec-a')['status'] == 'answered'
+    assert [r.get('recordedBy', {}).get('session') for r in decide_rules.read_standing_rules()] == ['5e55-1', 'unknown']
+
+
+def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys):
+    """A decision file made or changed by hand has no line in the decisions log: decide check takes no yes from it, a no still holds."""
+    from _kit import paths
+    dd = paths.kit_path('decisions', create=True)
+    chk = lambda i: (decide.decide('check', id_=i, gate='deploy', item='svc-x'), capsys.readouterr().out)
+    decide.decide('record', gate='deploy', item='svc-x', question='Deploy svc-x now?', answer='yes', source='chat', no_publish=True)
+    i = capsys.readouterr().out.split('RECORDED ')[1].split()[0]
+    assert chk(i)[0] == 0
+    real = jsonio.read_json(osp.join(dd, f'{i}.json'))
+    jsonio.write_state(osp.join(dd, 'dec-forged.json'), {**real, 'id': 'dec-forged'}, 2)
+    code, out = chk('dec-forged')
+    assert code == 1 and 'does not match the decisions log' in out
+    jsonio.write_state(osp.join(dd, f'{i}.json'), {**real, 'item': 'svc-prod'}, 2)
+    assert decide.decide('check', id_=i, gate='deploy', item='svc-prod') == 1

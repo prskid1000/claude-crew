@@ -647,7 +647,8 @@ def test_nothing_starts_past_a_late_no_or_with_a_left_out_mr(kit_env, kit_conf, 
     from _kit import paths
     from bossy.lib import deploy_merge as dm, deploys
     run_git = dm.util.git
-    monkeypatch.setattr(dm, 'unlisted', lambda *a, **k: '')   # test_deploy_merge.py has its tests
+    monkeypatch.setattr(dm, 'unlisted', lambda *a, **k: '')
+    monkeypatch.setattr('_kit.decisions.unlogged', lambda d: 0)
     from bossy.lib.decide import decide
     from pokey.lib import deployed
     kit_conf({'deploy': {'trigger': 'ask'}, 'repos': [{'name': 'svc', 'checkout': '/r', 'ci': {'mrPipelines': False}, 'deploys': [{'target': 'svc-run', 'command': {'deploy': 'x'}}, {'target': 'svc-prod', 'branch': 'p'}]}]})
@@ -846,10 +847,10 @@ def test_restart_failure_is_never_restarted(kit_env, kit_conf, monkeypatch, caps
         monkeypatch.setattr(deployed, 'run_exe', lambda *a, r=r, **k: r)
         for t in 'abe':
             runs.clear()
-            assert deploys.deploy_restart([t]) == code and len(runs) == (t != 'e')   # once: a slow restart is never run again
+            assert deploys.deploy_restart([t]) == code and len(runs) == (t != 'e')   # never run twice
             o = capsys.readouterr().out
             assert o.startswith(word) and ('unit not found' in o or 'exit -1' in o) == (code == 1), o
-    assert deploys.deploy_restart(['c']) == 2 and 'RESTARTED' not in capsys.readouterr().out   # no restart line: nothing ran
+    assert deploys.deploy_restart(['c']) == 2 and 'RESTARTED' not in capsys.readouterr().out   # nothing ran
 
 
 def test_deploy_health_needs_the_api_status(kit_env, kit_conf, monkeypatch, capsys):   # deploy health: a page 2xx, an API its status, none: n/a, no row or URL fails
