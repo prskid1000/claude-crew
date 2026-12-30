@@ -5,6 +5,7 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-tests. Exit codes:
 import datetime
 import importlib
 import json
+import os
 
 from helpers import kit_import_path, save_git_repo, write_tree
 
@@ -220,3 +221,21 @@ def test_tests_audit_expects_duplicates_dead_refs(tmp_path, kitbag):
     write_tree(tmp_path, {'skills/zz/here.py': "def alive():\n    pass\n"})
     save_git_repo(tmp_path, 'seed')   # dead_refs lists the kit's tracked files
     assert kt.dead_refs(str(tmp_path), texts) == {'c': {'paths': ['skills/zz/gone.py'], 'functions': ['zz.deleted']}}
+
+
+def test_a_file_named_nul_is_junk_never_a_crash(tmp_path, kitbag, monkeypatch):
+    """load and kit_files: Git Bash's `&> nul` makes a real file of that name; Windows reads its full path as the null device, so relpath raised in cost, lint and flow."""
+    (tmp_path / 'a').mkdir()
+    (tmp_path / 'a' / 'x.md').write_text('x', encoding='utf-8')
+    made = [('\\\\?\\' if os.name == 'nt' else '') + os.path.join(str(tmp_path), *p) for p in (['nul'], ['a', 'nul'])]
+    try:
+        for f in made:
+            open(f, 'w').close()
+        k, ts = kitbag.load(str(tmp_path)), kitbag.plugin('tests')
+        assert k.all == ['a/x.md'] and sorted(f for f, _ in k.junk) == ['a/nul', 'nul'] and 'Git Bash' in k.junk[0][1]
+        monkeypatch.setattr(ts, 'git', lambda *a, **kw: (1, '', ''))   # no git: the walk
+        assert sorted(ts.kit_files(str(tmp_path))) == ['a/nul', 'a/x.md', 'nul']
+    finally:
+        for f in made:   # pytest's own cleanup cannot name them
+            if os.path.exists(f):
+                os.remove(f)
