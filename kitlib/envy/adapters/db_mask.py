@@ -1,7 +1,7 @@
 """db_mask.py: db_flashback.py's mask verb: one schema (mysqldump, streamed) or a dump file -> a masked SQL file (moved from
 db_flashback.py; it re-exports the names). Usage: python -X utf8 db_flashback.py mask ... (no CLI of its own).
 Exit codes: none (library).
-Sections: L13-247 mask"""
+Sections: L13-252 mask"""
 import hashlib, json, os, re, subprocess, tempfile
 try:
     from db_flashback import q   # run by db_flashback.py: the adapters folder leads sys.path
@@ -30,11 +30,13 @@ KINDS = {'keep', 'null', 'fixed', 'password', 'hash', 'email', 'login', 'shape',
 EMAIL = re.compile(r'[A-Za-z0-9._%+\-]+@[A-Za-z0-9\-]+(?:\.[A-Za-z0-9\-]+)*\.[A-Za-z]{2,}')
 _PART = r'''[^\s,;:<>()\[\]{}|"']+'''
 WORD = re.compile(f"{_PART}(?:'{_PART})*")   # one part of an address list; an apostrophe inside it belongs to it
-CELL = re.compile(r"""'(?:[^'\\]|\\.)*'|[^,()'"]+""", re.S)
+CELL = re.compile(r"""(?:_binary\s+)?'(?:[^'\\]|\\.)*'|[^,()'"]+""", re.S)
 SPACE = re.compile(r'\s*')
 NAME = r'(?:`(?:[^`]|``)+`|\w+)'
-INSERT = re.compile(rf'\s*(?:INSERT|REPLACE)\b[\w\s]*?\bINTO\s+(?:{NAME}\.)?({NAME})\s*(?:\(([^)]*)\)\s*)?VALUES\s*', re.I)
-WRITES = re.compile(r'(?:^|;|/\*M?!\d*)\s*(?:INSERT|REPLACE)\b(?!\s*\()', re.I)   # a line that writes rows, whatever its form
+INSERT = re.compile(rf'\s*(?:INSERT|REPLACE)\b[\w\s]*?\bINTO\s+(?:{NAME}\.)?({NAME})\s*(?:\(((?:`[^`]*`|[^`)])*)\)\s*)?VALUES\s*', re.I)
+WRITES = re.compile(r'(?:^\ufeff?|;|\*/|/\*M?!\d*)\s*(?:INSERT|REPLACE|UPDATE|LOAD\s+DATA)\b(?!\s*\()', re.I)   # a line that writes rows, whatever its form
+QUOTED = re.compile(r"'(?:[^'\\]|\\.)*'", re.S)
+writes = lambda x: WRITES.search(x) and WRITES.search(QUOTED.sub("''", x))   # not a word inside a text
 unname = lambda x: x[1:-1].replace('``', '`') if x.startswith('`') else x
 SQL_UNESC = {'0': '\0', "'": "'", '"': '"', 'b': '\b', 'n': '\n', 'r': '\r', 't': '\t', 'Z': '\x1a', '\\': '\\'}
 
@@ -138,7 +140,9 @@ class Masker:
             if r and r['kind'] != 'keep': s.plan[t][c] = (r, n)
 
     def cell(s, raw, rule, n):
-        if not raw.startswith("'"): return raw   # NULL, numbers, 0x...
+        if not raw.startswith("'"):
+            if rule and raw.strip().upper() != 'NULL': raise ValueError('mask: a masked column holds a value that is no quoted text (0x..., _binary, a number)')
+            return raw
         v = re.sub(r'\\(.)', lambda x: SQL_UNESC.get(x.group(1), x.group(1)), raw[1:-1], flags=re.S)
         if rule:
             m = s.value(rule, v)
@@ -158,11 +162,10 @@ class Masker:
         if any(s.fn(t.lower(), g) for g in s.skip): s.skipped.add(t); return None
         if t not in s.cols: raise ValueError(f'mask: rows of {t}, but the dump has no CREATE TABLE of it before them: its columns are unknown')
         known = [c for c, _, _ in s.cols[t]]
-        names = [unname(x.strip()) for x in m.group(2).split(',')] if m.group(2) else known
+        names = [unname(x) for x in re.findall(NAME, m.group(2))] if m.group(2) else known
         lost = [x for x in names if x not in known]
         if lost: raise ValueError(f'mask: rows of {t} name columns its CREATE TABLE lacks: {", ".join(lost)}')
         plan = s.plan[t]
-        if not plan and not s.scan: return line
         rules = [plan.get(c, (None, None)) for c in names]
         out, i, n = [], m.end(), len(line)
         while i < n and line[i] == '(':
@@ -200,13 +203,15 @@ class Masker:
         for line in src:
             if body:   # a routine / trigger / event body: its INSERT INTO / CREATE TABLE lines are code, never dump data
                 if line.rstrip('\r\n') == 'DELIMITER ;': body = False
-            elif line.rstrip('\r\n') == 'DELIMITER ;;': body = True
+            elif re.fullmatch(r'DELIMITER ;;+', line.rstrip('\r\n')): body = True
             elif block is not None:
                 block.append(line)
+                if writes(line): raise ValueError(f'mask: rows inside the CREATE TABLE of {block[0]}')
                 if line.startswith(')'): s.table(block[0], block); block = None
             elif line.startswith('CREATE TABLE `'):
                 t = re.match(r'CREATE TABLE `((?:[^`]|``)+)`', line).group(1).replace('``', '`'); block = [t]
-            elif WRITES.search(line):
+                if not line.rstrip().endswith('('): raise ValueError(f'mask: the CREATE TABLE of {t} is not one column per line')
+            elif writes(line):
                 line = s.insert(s.statement(line, src))
                 if line is not None: dst.write(line)
                 continue

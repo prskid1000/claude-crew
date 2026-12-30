@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-215 hooks · L218-521 marks · L524-663 seed"""
+Sections: L26-91 base · L94-215 hooks · L218-523 marks · L526-665 seed"""
 import json, os, re, subprocess, time
 import os.path as osp
 
@@ -247,17 +247,19 @@ def env_schemas(e):
 
 
 def get_mark_scopes(e, m):
-    """A restore's scopes: the mark's own that still exist, else today's; a scope gone or made since: a SCOPE_WARN line, never a refusal."""
+    """A restore's scopes: the mark's own the server still has, listed in the registry or not (its table may be what the migration took),
+    else today's; a scope gone or made since: a SCOPE_WARN line, never a refusal."""
     global SCOPE_WARN
     now = get_data_scopes(e)
     SCOPE_WARN = []
     ms = _x(m.get('schemas'))
     if not ms:
         return now
-    gone = [x for x in ms if x not in now]
+    have = now if snap_on(e) else [str(r[0]) for r in db_presets.db_sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')]   # raises: never a shorter list
+    gone = [x for x in ms if not kitlib.ci_in(x, have)]
     reg = code.get_registry_scope(e)
-    if gone and reg and reg in ms:
-        SCOPE_WARN.append(f"scope(s) {', '.join(gone)} of mark {m.get('name')} are gone since: their {reg} rows come back without their data (re-import them, or drop them again)")
+    if gone:
+        SCOPE_WARN.append(f"scope(s) {', '.join(gone)} of mark {m.get('name')} are gone since" + (f': their {reg} rows come back without their data (re-import them, or drop them again)' if reg and reg in ms else ': not restored'))
     new = [x for x in now if x not in ms]
     if new:
         SCOPE_WARN.append(f"scope(s) {', '.join(new)} made after mark {m.get('name')}: left as they are" + (f' (their {reg} rows go: the tenant verb list shows them)' if reg else ''))

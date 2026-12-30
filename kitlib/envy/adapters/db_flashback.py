@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-306 binlog · L309-438 row events · L441-700 flashback · L703-779 touched · L782-841 slices · L844-960 structure ·
-  L963-1013 objects · L1016-1084 guard · L1087-1143 moved
+Sections: L42-312 binlog · L315-451 row events · L454-716 flashback · L719-799 touched · L802-861 slices · L864-980 structure ·
+  L983-1033 objects · L1036-1104 guard · L1107-1163 moved
 """
 import argparse, base64, gzip, hashlib, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -152,10 +152,11 @@ def meta(db, schemas):
     return m
 
 
-DDL = [(r'(?i)^CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?([`\w.]+)', 'create'), (r'(?i)^DROP\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+EXISTS\s+)?(.+?)(?:\s*/\*.*)?$', 'drop'),
-       (r'(?i)^TRUNCATE\s+(?:TABLE\s+)?([`\w.]+)', 'truncate'), (r'(?i)^RENAME\s+TABLE\s+(.+)$', 'rename'), (r'(?i)^ALTER\s+TABLE\s+([`\w.]+)', 'alter'),
-       (r'(?i)^(?:CREATE|DROP)\s+(?:UNIQUE\s+|FULLTEXT\s+|SPATIAL\s+)?INDEX\s+\S+\s+ON\s+([`\w.]+)', 'alter'),
-       (r'(?i)^(?:CREATE|ALTER|DROP)\s+(?:OR\s+REPLACE\s+)?(?:(?:DEFINER\s*=\s*\S+|SQL\s+SECURITY\s+\w+|ALGORITHM\s*=\s*\w+)\s+)*(VIEW|PROCEDURE|FUNCTION|TRIGGER|EVENT)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?([`\w.]+)', 'object')]
+NAME = r'((?:`(?:[^`]|``)+`|[\w$]+)(?:\s*\.\s*(?:`(?:[^`]|``)+`|[\w$]+))?)'   # t, s.t, `s-1` . `my t`
+DDL = [(r'(?i)^CREATE\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?' + NAME, 'create'), (r'(?i)^DROP\s+(?:TEMPORARY\s+)?TABLE\s+(?:IF\s+EXISTS\s+)?(.+?)(?:\s*/\*.*)?$', 'drop'),
+       (r'(?i)^TRUNCATE\s+(?:TABLE\s+)?' + NAME, 'truncate'), (r'(?i)^RENAME\s+TABLE\s+(.+)$', 'rename'), (r'(?i)^ALTER\s+TABLE\s+' + NAME, 'alter'),
+       (r'(?i)^(?:CREATE|DROP)\s+(?:UNIQUE\s+|FULLTEXT\s+|SPATIAL\s+)?INDEX\s+(?:`(?:[^`]|``)+`|\S+)\s+ON\s+' + NAME, 'alter'),
+       (r'(?i)^(?:CREATE|ALTER|DROP)\s+(?:OR\s+REPLACE\s+)?(?:(?:DEFINER\s*=\s*\S+|SQL\s+SECURITY\s+\w+|ALGORITHM\s*=\s*\w+)\s+)*(VIEW|PROCEDURE|FUNCTION|TRIGGER|EVENT)\s+(?:IF\s+(?:NOT\s+)?EXISTS\s+)?' + NAME, 'object')]
 
 
 def split_name(n, db):
@@ -181,11 +182,11 @@ def ddl_of(sql, db):
         if kind == 'object': sch, t = split_name(m.group(2), db); return [{'schema': sch, 'table': t, 'kind': 'object', 'object': m.group(1).upper(), 'op': s.split()[0].upper()}]
         sch, t = split_name(m.group(1), db)
         r = {'schema': sch, 'table': t, 'kind': kind}
-        rn = re.search(r'(?i)\bRENAME\s+(?:TO|AS)?\s*([`\w.]+)\s*$', s) if kind == 'alter' else None
+        rn = re.search(r'(?i)\bRENAME\s+(?:(?:TO|AS)\s+)?' + NAME + r'\s*(?:,|$)', s) if kind == 'alter' else None
         if rn: sb, tb = split_name(rn.group(1), sch); r.update(kind='rename', to=f'{sb}.{tb}')
         elif kind == 'alter' and re.search(r'(?i)\b(TRUNCATE|DROP|EXCHANGE|DISCARD)\s+(PARTITION|TABLESPACE)\b', s): 
             r['kind'] = 'truncate'   # its rows go with no row event
-            ex = re.search(r'(?i)\bEXCHANGE\s+PARTITION\s+\S+\s+WITH\s+TABLE\s+([`\w.]+)', s)
+            ex = re.search(r'(?i)\bEXCHANGE\s+PARTITION\s+\S+\s+WITH\s+TABLE\s+' + NAME, s)
             if ex: return [r, dict(zip(('schema', 'table'), split_name(ex.group(1), db)), kind='truncate')]
         return [r]
     u = re.sub(r'/\*!\d*\s*(.*?)\s*\*/', r'\1', s, flags=re.S)   # mysqldump's /*!32312 IF NOT EXISTS*/
@@ -212,13 +213,14 @@ def scan(a, schemas, skips, frm, to, spool, keep=frozenset(), cmap=None, cut=Non
 def scan_once(a, schemas, skips, frm, to, spool, keep, cmap, cut):
     """the binlog from frm: row events of the schemas -> spool (JSON lines, with their transaction and statement group); DDL +
     bookkeeping rows -> res; the raw events of a statement group that touches a table in keep (it has triggers) or the journal ->
-    res['groups'] ('off': its tables left out there); a skip counts for its schemas only, a table in cut (loaded from the slice of the mark at that position): up to the DDL that emptied it; the format description event -> res['fde']; None without the end-of-log line"""
-    res = {'tables': {}, 'ddl': [], 'toolRows': [], 'refused': [], 'warnings': [], 'names': {}, 'groups': {}, 'fde': None}
+    res['groups'] ('off': its tables left out there); a skip counts for its schemas only, a table in cut (loaded from the slice of the mark at that position): up to the DDL that emptied it or renamed it; res['names'] = the column name lists, a row's `n` its own; the format description event ->
+    res['fde']; None without the end-of-log line"""
+    res = {'tables': {}, 'ddl': [], 'toolRows': [], 'refused': [], 'warnings': [], 'names': [], 'groups': {}, 'fde': None}
     cmd = [a.mysqlbinlog, '-R', '-h', a.host, '-P', str(a.port), '-u', a.user, '-v', '--print-table-metadata',
            '--to-last-log', f'--start-position={frm[1]}', a.start_file]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     st = {'file': a.start_file, 'at': 0, 'db': '', 'tx': 0, 'q': None, 'row': None, 'part': None, 'tm': None, 'g': 0, 'b64': None, 'end': False}
-    cols_of, gone = {}, set()   # gone: cut tables the log has emptied
+    cols_of, lay, gone = {}, {}, set()   # lay: table -> its list in res['names']; gone: cut tables the log has emptied or renamed
     def pos(): return key(f"{st['file']}:{st['at']}")
     def inside(s=None, t=None):
         k = pos()
@@ -232,7 +234,11 @@ def scan_once(a, schemas, skips, frm, to, spool, keep, cmap, cut):
         t = f"{row['s']}.{row['t']}"; c = child(t)
         if not inside(c.split('.', 1)[0], c): return
         if row['s'] != JOURNAL: c = res['tables'].setdefault(t, {'insert': 0, 'update': 0, 'delete': 0}); c[row['op']] += 1
-        if t in cols_of: res['names'][t] = cols_of[t]
+        if t in cols_of:
+            if t not in lay:
+                if cols_of[t] not in res['names']: res['names'].append(cols_of[t])
+                lay[t] = res['names'].index(cols_of[t])
+            row['n'] = lay[t]
         row['tx'] = st['tx']; row['at'] = f"{st['file']}:{st['at']}"; row['g'] = st['g']
         spool.write(json.dumps(row) + '\n')
         if re.search(a.tool, row['t']) and row['op'] == 'insert' and t in cols_of:
@@ -244,7 +250,7 @@ def scan_once(a, schemas, skips, frm, to, spool, keep, cmap, cut):
         st['g'] += 1
         g = parse_group(evs)
         g['off'] = {c for c in map(child, g['names'].values()) if not c.startswith(JOURNAL + '.') and not (c.split('.', 1)[0] in schemas and inside(c.split('.', 1)[0], c))}
-        if (inside_any() or any(c in cut and c not in g['off'] for c in map(child, g['names'].values()))) and any(child(t) not in g['off'] and (t in keep or t.startswith(JOURNAL + '.')) for t in g['names'].values()): res['groups'][st['g']] = g | {'cut': any(child(t) in cut for t in g['names'].values())}
+        if (inside_any() or any(c in cut and c not in g['off'] for c in map(child, g['names'].values()))) and any(child(t) not in g['off'] and (t in keep or t.startswith(JOURNAL + '.')) for t in g['names'].values()): res['groups'][st['g']] = g | {'cut': {c for c in map(child, g['names'].values()) if c in cut}}
     for line in p.stdout:
         line = line.rstrip(b'\r\n')
         if st['b64'] is not None:
@@ -265,7 +271,7 @@ def scan_once(a, schemas, skips, frm, to, spool, keep, cmap, cut):
         if st['tm'] and (line.startswith(b'# Columns(') or line.startswith(b'#         `')):
             n = re.match(rb'^#(?: Columns\(|\s+)`((?:[^`]|``)+)`', line)
             if n:
-                if line.startswith(b'# Columns('): cols_of[st['tm']] = []
+                if line.startswith(b'# Columns('): cols_of[st['tm']] = []; lay.pop(st['tm'], None)
                 cols_of.setdefault(st['tm'], []).append(n.group(1).decode())
             continue
         if st['q'] is not None and not line.startswith(b'#'):
@@ -282,8 +288,8 @@ def scan_once(a, schemas, skips, frm, to, spool, keep, cmap, cut):
                     res['refused'].append(f"statement-format DML at {st['file']}:{st['at']}: its rows are not in the binlog (binlog_format = ROW)"); continue
                 st['tx'] += 1   # DDL commits implicitly
                 for d in map(fold_ddl, ddl_of(sql, st['db'])):
-                    if d['kind'] in ('truncate', 'drop') or d['kind'] == 'database' and DROP_DB.match(sql):
-                        gone |= {t for t, p in cut.items() if pos() >= p and (t == f"{d['schema']}.{d.get('table')}" or d['kind'] == 'database' and t.startswith(d['schema'] + '.'))}
+                    if d['kind'] in ('truncate', 'drop', 'rename') or d['kind'] == 'database' and DROP_DB.match(sql):
+                        gone |= {t for t, p in cut.items() if pos() >= p and (t in (f"{d['schema']}.{d.get('table')}", d.get('to')) or d['kind'] == 'database' and t.startswith(d['schema'] + '.'))}
                     if d['schema'] in schemas and inside(d['schema']): res['ddl'].append(d | {'at': f"{st['file']}:{st['at']}", 'sql': sql[:300]})
             continue
         m = ROW.match(line)
@@ -380,9 +386,10 @@ def image(tm, present, b, i):
     return b[i:j], j
 
 
-def invert_rows(ev, crc, tm, keep_type=False, last=False):
-    """a rows event -> its inverse: write <-> delete, update images swapped, rows newest first; FK checks off, unique checks
-    relaxed, statement end on the last; keep_type: the same rows written again (a journal mirror's rows back into the child)"""
+def invert_rows(ev, crc, tm, keep_type=False, last=False, over=False):
+    """a rows event -> its inverse events: write <-> delete, update images swapped, rows newest first; FK checks off, unique checks
+    relaxed, statement end on the last; keep_type: the same rows written again (a journal mirror's rows back into the child); over (rows loaded from a slice):
+    an update as delete + write, right whatever row holds the key now"""
     b = ev[:-4] if crc else ev
     typ = b[4]
     if typ not in (WRITE, UPDATE, DELETE): raise ValueError(f'rows event type {typ} (partial JSON / v1 events) cannot be inverted')
@@ -397,10 +404,16 @@ def invert_rows(ev, crc, tm, keep_type=False, last=False):
         im, i = image(tm, bm1, b, i)
         if typ == UPDATE: im2, i = image(tm, bm2, b, i); im = (im, im2)
         imgs.append(im)
+    if over and typ == UPDATE:
+        if not all(bm2[k // 8] >> (k % 8) & 1 for k in range(n)): raise ValueError('the after image is not FULL (binlog_row_image)')
+        out = []
+        for new, bm, ims, end in ((DELETE, bm2, [y for _, y in imgs], False), (WRITE, bm1, [x for x, _ in imgs], last)):
+            head[4] = new; struct.pack_into('<H', head, 25, 0x2 | 0x4 | end); out.append(seal(bytes(head) + bm + b''.join(ims), crc))
+        return out
     head[4] = typ if keep_type else {WRITE: DELETE, DELETE: WRITE, UPDATE: UPDATE}[typ]
     struct.pack_into('<H', head, 25, 0x2 | 0x4 | (0x1 if last else 0))
     body = bm2 + bm1 + b''.join(after + before for before, after in imgs[::-1]) if typ == UPDATE else bm1 + b''.join(imgs[::-1])
-    return seal(bytes(head) + body, crc)
+    return [seal(bytes(head) + body, crc)]
 
 
 def parse_group(evs):
@@ -424,16 +437,16 @@ def group_tables(g, cmap):
 def invert_group(g, schemas, fb, cmap):
     """BINLOG statement undoing one statement group: its table maps (journal mirrors retargeted to their child), then its rows
     events inverted newest first; tables outside the schemas or in fb are left out; '' when nothing is left"""
-    crc, keep, tms, fb = g['crc'], {}, [], set(fb) | g.get('off', set())
+    crc, keep, tms, fb, over = g['crc'], {}, [], set(fb) | g.get('off', set()), set()
     for ev in g['tmes']:
         tm = tmap(ev, crc); n = f"{tm['db']}.{tm['table']}"
         if tm['db'] == JOURNAL:
             c = cmap.get(tm['table'])
             if c and '.'.join(c) not in fb: keep[tm['id']] = (tm, True); tms.append(retarget(ev, crc, *c))
-        elif tm['db'] in schemas and n not in fb: keep[tm['id']] = (tm, False); tms.append(ev)
+        elif tm['db'] in schemas and n not in fb: keep[tm['id']] = (tm, False); tms.append(ev); over |= {tm['id']} if n in (g.get('cut') or ()) else set()
     rows = [ev for ev in g['rows'] if int.from_bytes(ev[19:25], 'little') in keep][::-1]
     if not rows: return ''
-    inv = [invert_rows(ev, crc, *keep[int.from_bytes(ev[19:25], 'little')], last=k == len(rows) - 1) for k, ev in enumerate(rows)]
+    inv = [x for k, ev in enumerate(rows) for i in [int.from_bytes(ev[19:25], 'little')] for x in invert_rows(ev, crc, *keep[i], last=k == len(rows) - 1, over=i in over)]
     mode = 'IDEMPOTENT' if g.get('cut') or any(j for _, j in keep.values()) else 'STRICT'   # a journal row overwrites a SET NULL child; a slice may hold some of the changes already
     return f"SET SESSION rbr_exec_mode = '{mode}';\nBINLOG '\n" + '\n'.join(base64.b64encode(e).decode() for e in tms + inv) + "\n';"
 
@@ -463,18 +476,18 @@ def resolve(row, cols, names):
     for part in ('before', 'after'):
         img = row.get(part)
         if img is None: continue
-        if not names and len(img) != len(cols): return None
+        if len(img) != len(cols) if not names else len(img) < len(names): return None   # not a FULL image (binlog_row_image)
         d = {}
         for i, v in img.items():
             n = names[int(i) - 1] if names and int(i) <= len(names) else (cols[int(i) - 1]['name'] if not names and int(i) <= len(cols) else None)
             if n is None: return None
             if n in by: d[n] = v   # a column dropped after the event: the table is at the mark's structure now
-        if part == 'before' and names and len(img) < len(names): return None   # not a FULL image (binlog_row_image)
         out[part] = d
     return out
 
 
-def inverse(row, cols, names):
+def inverse(row, cols, names, over=False):
+    """the SQL that undoes one row event; over (rows loaded from a slice): an update as delete + write, right whatever row holds the key now"""
     s, t = q(row['s']), q(row['t'])
     by = {c['name']: c for c in cols}
     img = resolve(row, cols, names)
@@ -485,7 +498,9 @@ def inverse(row, cols, names):
         return ' AND '.join(f"{q(c['name'])} <=> {literal(v, c)}" for c, v in keyed)
     if row['op'] == 'insert': return f"DELETE FROM {s}.{t} WHERE {where(img['after'])} LIMIT 1;"
     ps = [(by[n], v) for n, v in img['before'].items() if not by[n]['gen']]   # generated columns are never written
-    if row['op'] == 'delete': return f"REPLACE INTO {s}.{t} ({', '.join(q(c['name']) for c, _ in ps)}) VALUES ({', '.join(literal(v, c) for c, v in ps)});"
+    back = f"REPLACE INTO {s}.{t} ({', '.join(q(c['name']) for c, _ in ps)}) VALUES ({', '.join(literal(v, c) for c, v in ps)});"
+    if row['op'] == 'delete': return back
+    if over: return f"DELETE FROM {s}.{t} WHERE {where(img['after'])} LIMIT 1; {back}"
     return f"UPDATE {s}.{t} SET {', '.join(f'{q(c['name'])} = {literal(v, c)}' for c, v in ps)} WHERE {where(img['after'])} LIMIT 1;"
 
 
@@ -602,6 +617,7 @@ def flashback(a, db, schemas, frm, to, skips):
         with open(sp, 'w', encoding='utf-8') as spool: res = scan(a, schemas, skips, frm, to, spool, frozenset(m['trig']) | {t for t, cs in m['cols'].items() if any(c['type'] == 'float' for c in cs)}, cmap, cut)
         names, groups, fde = res.pop('names'), res.pop('groups'), res.pop('fde')
         with open(sp, encoding='utf-8') as fh: rows = [json.loads(l) for l in fh]
+        for r in rows: r['names'] = names[r['n']] if 'n' in r else None   # its columns when it was written: a DDL may have moved them since
         made = {f"{d['schema']}.{d['table']}" for d in res['ddl'] if d['kind'] == 'create'}   # created after the mark: gone again, rows too
         for t in sorted(res['tables']):
             if t not in m['cols'] and t not in made: fb.setdefault(t, 'it does not exist now and no mark kept its slice')
@@ -623,14 +639,14 @@ def flashback(a, db, schemas, frm, to, skips):
             del groups[gi]
         for r in rows:   # a misfit group's journal rows: the child's before image put back by SQL
             if r['s'] == JOURNAL and r.get('g') in misfit and r['op'] == 'insert' and r['t'] in cmap:
-                r['names'] = names.get(f"{JOURNAL}.{r['t']}"); cs, ct = cmap[r['t']]
+                cs, ct = cmap[r['t']]
                 r.update(s=cs, t=ct, op='delete', before=r.pop('after'))
         for r in rows:
             t = f"{r['s']}.{r['t']}"
             if r['s'] == JOURNAL or t not in m['cols'] or t in fb: continue
             if any(v[0] == 'partial' for img in (r.get('before') or {}, r.get('after') or {}) for v in img.values()): fb[t] = 'partial JSON updates in the binlog (binlog_row_value_options = PARTIAL_JSON): no before image'; continue
-            if not (r.get('names') or names.get(t)) and t in ddl_at: fb[t] = 'its structure changed after the mark and the binlog has no column names (binlog_row_metadata = FULL)'; continue
-            r['rimg'] = {k: {n: v[1] for n, v in d.items()} for k, d in (resolve(r, m['cols'][t], r.get('names') or names.get(t)) or {}).items()}
+            if not r['names'] and t in ddl_at: fb[t] = 'its structure changed after the mark and the binlog has no column names (binlog_row_metadata = FULL)'; continue
+            r['rimg'] = {k: {n: v[1] for n, v in d.items()} for k, d in (resolve(r, m['cols'][t], r['names']) or {}).items()}
         for t in {f"{r['s']}.{r['t']}" for r in rows} & set(cut):
             if t in m['cols'] and not any(c['pk'] for c in m['cols'][t]): fb.setdefault(t, 'no primary key: rows written between the mark and its slice cannot be told apart')
         for t, why in cascade_gaps(rows, m, res['ddl']).items(): fb.setdefault(t, why)
@@ -643,7 +659,7 @@ def flashback(a, db, schemas, frm, to, skips):
                 seen.add(gi); item = ('raw', gi, {x for x in group_tables(groups[gi], cmap) if x in m['cols']})
             else:
                 if r['s'] == JOURNAL or t not in m['cols'] or t in fb: continue
-                x = inverse(r, m['cols'][t], r.get('names') or names.get(t))
+                x = inverse(r, m['cols'][t], r['names'], t in cut)
                 if x is None: fb[t] = 'its values cannot be mapped to columns (structure changed after the mark)'; continue
                 item = ('sql', x, {t})
             if cur is None or cur['tx'] != r['tx']: cur = {'tx': r['tx'], 'items': []}; txs.append(cur)
@@ -709,7 +725,7 @@ def touched_sql(sql, out):
             if not d['table'] or d['kind'] in ('database', 'unknown', 'object'): continue
             kind = {'drop': 'table', 'truncate': 'table'}.get(d['kind'], 'create')
             cols = [x.group(2).strip('`"') for x in re.finditer(r'(?i)\b(DROP|MODIFY|CHANGE|RENAME(?=\s+COLUMN\b))\s+(?:COLUMN\s+)?(?!(?:INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION)\b)([`"\w]+)', st)] if d['kind'] == 'alter' else []
-            out.append({'table': d['table'], 'kind': 'column' if cols else kind, 'columns': cols})
+            out.append({'table': d['table'], 'kind': 'column' if cols else kind, 'columns': cols, 'to': (d.get('to') or '').split('.')[-1]})
             if d.get('to'): out.append({'table': d['to'].split('.')[-1], 'kind': 'create', 'columns': []})
 
 
@@ -732,8 +748,8 @@ def _json_as_xml(text):
                 body = x.get('sql' if k == 'sql' else 'procedureBody') if isinstance(x, dict) and k in ('sql', 'createProcedure') else None
                 if isinstance(body, str):
                     out.append(f'<{k}>{body}</{k}>')
-                elif isinstance(x, dict) and (x.get('tableName') or x.get('baseTableName')):
-                    at = ' '.join(f'{n}="{x[n]}"' for n in ('tableName', 'baseTableName', 'columnName', 'oldColumnName') if isinstance(x.get(n), str))
+                elif isinstance(x, dict) and (x.get('tableName') or x.get('baseTableName') or x.get('oldTableName')):
+                    at = ' '.join(f'{n}="{x[n]}"' for n in ('tableName', 'baseTableName', 'columnName', 'oldColumnName', 'oldTableName', 'newTableName') if isinstance(x.get(n), str))
                     cols = [c.get('column', {}).get('name') for c in x.get('columns') or [] if isinstance(c, dict) and isinstance(c.get('column'), dict)]
                     out.append(f'<{k} {at}>' + ''.join(f'<column name="{c}"/>' for c in cols if c) + f'</{k}>' if k == 'dropColumn' and cols else f'<{k} {at}/>')
                     walk(x)
@@ -755,7 +771,9 @@ def touched_cmd(a):
             for m in re.finditer(r'<(\w+)\b([^>]*)>|-\s*(\w+):\s*\n((?:\s+\w+:.*\n)+)', text):
                 tag, attrs = (m.group(1), m.group(2)) if m.group(1) else (m.group(3), m.group(4))
                 at = dict(re.findall(r'(\w+)\s*[=:]\s*"?([\w.]+)"?', attrs or ''))
-                t = (at.get('tableName') or at.get('baseTableName') or '').split('.')[-1]
+                t, to = ((at.get(k) or at.get(b) or '').split('.')[-1] for k, b in (('tableName', 'baseTableName'), ('newTableName', '')))
+                if tag == 'renameTable' and to:
+                    out += [{'table': (at.get('oldTableName') or '').split('.')[-1], 'kind': 'create', 'columns': [], 'to': to}, {'table': to, 'kind': 'create', 'columns': []}]; continue
                 if not t: continue
                 if tag in ('dropColumn', 'modifyDataType', 'renameColumn'):
                     cols = [at.get('columnName') or at.get('oldColumnName')]
@@ -770,6 +788,8 @@ def touched_cmd(a):
                 elif tag not in ('insert', 'update', 'delete', 'loadData', 'loadUpdateData', 'column', 'where'): out.append({'table': t, 'kind': 'create', 'columns': []})
             for m in re.finditer(r'(?s)<(sql|createProcedure)\b[^>]*>(.*?)</\1>', text): touched_sql(re.sub(r'<!\[CDATA\[|\]\]>', '', m.group(2)), out)
         else: touched_sql(text, out)
+    for i, x in reversed(list(enumerate(out))):   # renamed away, then dropped / truncated there or its name used again: its rows go with no row event
+        if x.get('to') and any(y['table'].lower() == x['table'].lower() or y['table'].lower() == x['to'].lower() and y['kind'] == 'table' for y in out[i + 1:]): x['kind'] = 'table'
     by = {}
     for x in out:   # one item per table: table > column > create, columns merged
         y = by.setdefault(x['table'].lower(), {'table': x['table'], 'kind': 'create', 'columns': []})
@@ -892,8 +912,8 @@ def inverse_alter(sch, t, cur, old):
 def structure_cmd(a, db):
     """Revert altered/dropped/created tables back to their sliced CREATE definitions and refill preserved row slices."""
     d = a.dir; idx = json.load(open(os.path.join(d, 'index.json'), encoding='utf-8'))
-    want = {x for x in (a.tables or '').split(',') if x}
-    emptied, loads = {x for x in (a.emptied or '').split(',') if x}, set()   # truncated, or dropped and made again, after the mark
+    want = {low(x) for x in (a.tables or '').split(',') if x}
+    emptied, loads = {low(x) for x in (a.emptied or '').split(',') if x}, set()   # truncated, or dropped and made again, after the mark
     sql, fk_last, done, fb = ["SET SESSION sql_log_bin = 0; SET SESSION foreign_key_checks = 0; SET NAMES utf8mb4; SET SESSION time_zone = '+00:00';"], [], [], {}
     items = [x | {'schema': low(x['schema']), 'table': low(x['table'])} for x in idx['items']]
     items = [x for x in items if f"{x['schema']}.{x['table']}" in want]

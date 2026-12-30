@@ -436,6 +436,12 @@ def test_flashback_slices_and_inverse(tmp_path):
     part = lambda sql: [(d['schema'], d['table'], d['kind']) for d in ddl_of(sql, 's')]   # rows that go with no row event
     assert part('ALTER TABLE a TRUNCATE PARTITION p0') == part('ALTER TABLE a DROP PARTITION p0') == part('ALTER TABLE a DISCARD TABLESPACE') == [('s', 'a', 'truncate')]
     assert part('ALTER TABLE a EXCHANGE PARTITION p0 WITH TABLE x.b') == [('s', 'a', 'truncate'), ('x', 'b', 'truncate')] and part('ALTER TABLE a DROP COLUMN c')[0][2] == 'alter'
+    assert part('TRUNCATE TABLE `ten-a`.`my-t`') == [('ten-a', 'my-t', 'truncate')] and part('TRUNCATE `x` . `b`') == [('x', 'b', 'truncate')]   # quoted names whole
+    assert ddl_of('ALTER TABLE a RENAME TO `x-1`.`b 2`, ADD c int', 's')[0]['to'] == 'x-1.b 2' and part('CREATE INDEX `i 1` ON `a-b` (c)') == [('s', 'a-b', 'alter')]
+    kinds = lambda t, f: {i['table']: i['kind'] for i in [(tmp_path / f).write_text(t), touched_cmd(types.SimpleNamespace(files=str(tmp_path / f)))][1]['items']}   # rows kept of a table renamed away, then dropped or replaced
+    assert kinds('RENAME TABLE a TO a_old; CREATE TABLE a (id int); DROP TABLE a_old', 'r.sql')['a'] == 'table' and kinds('RENAME TABLE a TO b', 'r.sql')['a'] == 'create'
+    assert kinds('<renameTable oldTableName="a" newTableName="b"/><dropTable tableName="b"/>', 'r.xml')['a'] == 'table'
+    assert kinds('[{"renameTable": {"oldTableName": "a", "newTableName": "b"}}, {"dropTable": {"tableName": "b"}}]', 'r.json')['a'] == 'table'
     assert ddl_of('CREATE DATABASE x CHARACTER SET utf8mb4', '')[0]['schema'] == 'x'
     assert ddl_of('CREATE DATABASE /*!32312 IF NOT EXISTS*/ `t2` /*!40100 DEFAULT CHARACTER SET utf8mb4 */', 'cur')[0]['schema'] == 't2'
     assert ddl_of('ALTER DATABASE CHARACTER SET utf8mb4', 'cur')[0]['schema'] == 'cur'

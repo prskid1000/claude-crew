@@ -567,7 +567,7 @@ def _dump_lines(f):
                 body = ln.rstrip() != b'DELIMITER ;'
                 yield ln, cur, True
                 continue
-            body = ln.rstrip() == b'DELIMITER ;;'
+            body = bool(re.fullmatch(rb'DELIMITER ;;+', ln.rstrip()))
             m = re.match(rb'-- Table structure for table `((?:[^`]|``)+)`', ln)
             if m:
                 cur = m[1].decode('utf-8', 'surrogateescape').replace('``', '`')

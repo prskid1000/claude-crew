@@ -316,6 +316,10 @@ TRAIN_WANT = {
     'rebuild-fails': {'results': {'q1': 'rejected: web : the build fails with this branch (and passes without it): b1 breaks', 'q2': 'rejected: api : rebuild without the failed requests failed: api needs b1'},
                       'notes': ['api : rebuild without the failed requests failed, kept the running release (api needs b1)'],
                       'layers': {'web': []}},
+    'drop-build': {'results': {'q1': "failed: api does not build without it either: the layer stays (api needs b0)"}, 'layers': {'web': ['b0']}},
+    'drop-rebuild': {'results': {'q1': 'failed: api : rebuild without the failed requests failed, the layer stays: api needs b1',
+                                 'q2': 'rejected: web : the build fails with this branch (and passes without it): b1 breaks'}, 'layers': {'web': ['b0']}},
+    'drop-again': {'results': {'q1': 'live: ', 'q2': 'live: already live'}, 'layers': {}},
     'dep-down': {'results': {'q1': 'live: '},
                  'notes': ['api kept release 2 but is not up (api: dependency down: db): it starts when its dependency is up (no rollback)'],
                  'log': 'sync api b0,b1; build api; start api 2; stop api',
@@ -331,7 +335,8 @@ TRAIN_WANT = {
 }
 
 
-@pytest.mark.parametrize('case', ['none', 'same', 'inputs', 'ok', 'culprit', 'base-fails', 'killed', 'killed-late', 'other-repo', 'switch-fails', 'half-fails', 'half-drop', 'rebuild-fails', 'dep-down', 'smoke', 'mig'])
+@pytest.mark.parametrize('case', ['none', 'same', 'inputs', 'ok', 'culprit', 'base-fails', 'killed', 'killed-late', 'other-repo', 'switch-fails', 'half-fails', 'half-drop', 'rebuild-fails', 'drop-build', 'drop-rebuild', 'drop-again',
+                                  'dep-down', 'smoke', 'mig'])
 def test_run_train_outcomes(monkeypatch, tmp_path, case):
     """daemon run_train: results, notes and build / sync / start calls per case (nothing changed, inputs unchanged, a bisected culprit,
     a request failed in another repo, a failed start or smoke check rolls back, its request's other repo too, migrations mark, slice and restore the DB).
@@ -340,15 +345,16 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
     _train_restart_previous, _train_db_steps, _train_release_mark, _train_slices, _train_mig_checks, _train_switch_over, _train_smoke, _train_cascade_guard."""
     from envy.lib import daemon
     ns, log, out = types.SimpleNamespace, [], {}
-    two, mig = case in ('other-repo', 'half-fails', 'half-drop', 'rebuild-fails'), case == 'mig'
+    two, mig = case in ('other-repo', 'half-fails', 'half-drop', 'rebuild-fails') or case.startswith('drop-'), case == 'mig'
     repos = {'api': {'name': 'api', 'target': 'main', 'wt': 'w'}, **({'web': {'name': 'web', 'target': 'main', 'wt': 'w2'}} if two else {})}
     svcs = [{'name': n, 'repo': n, 'port': 1} for n in repos]
     dep = lambda q, b, s, **k: {'id': q, 'kind': 'deploy', 'branch': b, 'agent': 'ag', 'shas': {n: s for n in repos}, **k}
     two_reqs = [dep('q1', 'b1', 's1'), dep('q2', 'b2', 's2')]
     reqs = {'none': [{'id': 'q1', 'kind': 'drop', 'branch': 'bx'}], 'same': [dep('q1', 'b0', 's0')], 'culprit': two_reqs, 'killed-late': two_reqs, 'rebuild-fails': two_reqs,
-            'half-drop': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}],
+            'half-drop': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}], 'drop-build': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}],
+            'drop-rebuild': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b1', 's1')], 'drop-again': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b0', 's0')],
             'mig': [dep('q1', 'b1', 's1', migrations={'api': True})]}.get(case) or [dep('q1', 'b1', 's1')]
-    st = {'train': {'id': 't1', 'requests': [r['id'] for r in reqs]}, 'requests': reqs, 'release': {'n': 1, 'repos': {'api': {'targetSha': 't0'}}},
+    st = {'train': {'id': 't1', 'requests': [r['id'] for r in reqs]}, 'requests': reqs, 'release': {'n': 1, 'repos': {n: {'targetSha': 't0'} for n in repos}},
           'services': {n: {'status': 'up'} for n in repos}, 'leases': {}, 'holds': {}}
     synced = {}
 
@@ -362,7 +368,9 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
             fakes['code'].KILLED = 'killed: by owner'
         err = {'base-fails': 'boom', 'killed': 'killed: by owner'}.get(case) or fakes['code'].KILLED or ('b2 breaks' if case in ('culprit', 'killed-late') and 'b2' in synced[rn] else '') \
             or ('web breaks' if rn == 'web' and case == 'other-repo' else '') \
-            or (('b1 breaks' if rn == 'web' and 'b1' in synced[rn] else 'api needs b1' if synced[rn] == ['b0', 'b2'] else '') if case == 'rebuild-fails' else '')
+            or (('b1 breaks' if rn == 'web' and 'b1' in synced[rn] else 'api needs b1' if synced[rn] == ['b0', 'b2'] else '') if case == 'rebuild-fails' else '') \
+            or ('api needs b0' if case == 'drop-build' and rn == 'api' and not synced[rn] else '') \
+            or (('b1 breaks' if rn == 'web' and synced[rn] else 'api needs b1' if rn == 'api' and not synced[rn] else '') if case == 'drop-rebuild' and synced[rn] != ['b0'] else '')
         log.append(f"build {rn}{' ERR' if err else ''}")
         return err
 
@@ -378,7 +386,7 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
              'config': ns(env_repos=lambda e: repos, env_services=lambda e: svcs, repo_of=lambda e, s: s['repo'], dependents=lambda e, n: [], managed=lambda s: True,
                           svc=lambda e, n: next(s for s in svcs if s['name'] == n), closure=lambda e, n: n, get_env_cfg=lambda e: {'smoke': case == 'smoke'},
                           event=lambda e, k, d: log.append(f'event {k}'), now=lambda: 'now', log_file=lambda e, n: str(tmp_path / n)),
-             'state': ns(read_state=lambda e: st, update_state=lambda e, f: f(st), layers=lambda x, rn: [{'branch': 'b0', 'sha': 's0', 'request': 'q0'}] if rn == 'api' or case == 'half-drop' else [],
+             'state': ns(read_state=lambda e: st, update_state=lambda e, f: f(st), layers=lambda x, rn: [{'branch': 'b0', 'sha': 's0', 'request': 'q0'}] if rn == 'api' or case == 'half-drop' or case.startswith('drop-') else [],
                          wait_leases=lambda *a: None),
              'shared_builds': ns(JAVA_INC_FULL=False, join_late_requests=lambda e, t: False, get_train_pin_base=lambda *a: None, test_release_artifact=lambda s, a: True,
                                  get_same_inputs=lambda e, rn, x: ['api'] if case == 'inputs' else [], get_restore_plan=lambda e, m, sch: {'steps': []},
@@ -386,7 +394,7 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
              'procs': ns(stop_svc=lambda e, s, why: log.append(f"stop {s['name']}"), start_svc=start, ensure_db_up=lambda e, n: log.append('db up')),
              'lane_standard': ns(restart_tree_stopped=lambda e, keep=None: None, TREE_STOPPED=set()),
              'db': ns(marks_on=lambda e: mig, test_smoke=lambda e: 'GET / 500' if case == 'smoke' else '', new_mark=lambda e, n, k, c, i: n, set_mark_ran=lambda *a: None, find_mark=lambda x, m, i: {'name': m},
-                      get_mark_scopes=lambda e, m: ['app'], restore_db=lambda e, m, sch, rp: log.append('restore db'), RESTORE_FALLBACK=[]),
+                      get_mark_scopes=lambda e, m: ['app'], restore_db=lambda e, m, sch, rp: log.append('restore db'), RESTORE_FALLBACK=[], SCOPE_WARN=[]),
              'db_presets': ns(test_cascade_guard=lambda e: False), 'proc': ns(git=lambda wt, *a, timeout=0: ns(out='h1\n'))}
     for name, f in {**fakes, 'phase': lambda *a, **k: None, 'record_train': lambda t: out.update(t), 'E': 'shop', 'TRAIN': 't1'}.items():
         monkeypatch.setattr(daemon, name, f)
