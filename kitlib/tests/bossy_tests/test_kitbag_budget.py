@@ -12,7 +12,7 @@ def test_start_doc_errors_flow_blocks_skill_names_and_dup_facts():
     kit_import_path('bossy')
     real = osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))))
     same = 'Never print or copy a value from a local settings file anywhere.'
-    texts = {'AGENTS.md': f'code -> goals doc -> local loop -> review -> merge\nHeartbeat every 15 min (`supervise.heartbeatMinutes`).\n{same}\n'
+    texts = {'AGENTS.md': f'code -> goals doc -> local loop -> review -> merge\nHeartbeat every 120 min (`supervise.heartbeatMinutes`).\n{same}\n'
                           'one area\'s tasks per agent (`buildy.grouping`)\n| E7 | a run ends | the merge -> a test of it -> note it -> cleanup later |\n',
              'ROUTER.md': '<!-- when steps.dev.mr=off -->\ncode -> MR -> review -> merge\n<!-- /when -->\nonly `steps.dev.review` here\n',
              'agents/a.md': f'---\nname: a\n---\n**Kind** x\n**Load first:** y\n## Steps\n**Finish:** z\n{same}\n',
