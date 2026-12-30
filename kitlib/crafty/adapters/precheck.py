@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-362 rules · L365-554 diff checks · L557-824 context · L827-901 verb · L904-1105 selftest · L1108-1243 areas"""
+Sections: L40-362 rules · L365-556 diff checks · L559-826 context · L829-903 verb · L906-1107 selftest · L1110-1245 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -364,9 +364,10 @@ def r_id_comment(c):
 
 # ---- diff checks: SECRET (gitleaks when installed, else these patterns) and LINT (changed lines + typecheck); a repo whose own commit
 # hook runs one (repos[].ownChecks: secrets, ids, lint) skips the kit's copy (owner 2026-12-03: the repo's tooling first)
-SECRETS = (('private key', r'-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----'), *((name, rf'\b(?:{start})[\w-]{{{least},}}') for name, start, least in KEYS if least), ('JWT', r'\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}'),
+SECRETS = (('private key', r'-----BEGIN (?:[A-Z]+ )*PRIVATE KEY(?: BLOCK)?-----'), *((name, rf'\b(?:{start})[\w-]{{{least},}}') for name, start, least in KEYS if least), ('JWT', r'\beyJ[\w-]{10,}\.eyJ[\w-]{10,}\.[\w-]{10,}'),
            ('secret literal', r'''(?i)[\w.-]*(?:password|passwd|secret|token|api[_-]?key|access[_-]?key)[\w.-]*["']?\s*[:=]\s*["'](?![^"']*(?:\$\{|\{\{|%\(|<[^>]*>|example|changeme|placeholder|dummy|xxx|\*\*\*))(?!/)(?=[^"'\s]*\d)[^"'\s]{8,}["']'''))
 SECRET_RX = [(n, re.compile(x)) for n, x in SECRETS]
+KEY_NAMES = {n for n, _, least in KEYS if least}
 
 
 def added_lines(diff):
@@ -383,9 +384,9 @@ def added_lines(diff):
     return out
 
 
-def secret_hits(diff):
-    """[(file, line, kind)]: added lines that look like a secret; a test or fixture file only for real key formats (never the value)."""
-    return [(f, n, k) for f, n, t in added_lines(diff) for k, rx in SECRET_RX if rx.search(t) and not (k == 'secret literal' and TEST_FILE.search(f))][:20]
+def secret_hits(diff, only=()):
+    """[(file, line, kind)]: added lines that look like a secret; a test or fixture file only for real key formats (never the value). only: these kinds."""
+    return [(f, n, k) for f, n, t in added_lines(diff) for k, rx in SECRET_RX if (not only or k in only and 'gitleaks:allow' not in t) and rx.search(t) and not (k == 'secret literal' and TEST_FILE.search(f))][:20]
 
 
 def gitleaks(gdir, rng='', staged=False):
@@ -510,7 +511,8 @@ def diff_facts(gdir, base, head, repo='', lint=True):
             c['idErr'] = f'mr.commentIds {idrx!r} is no valid regex ({e})'
     if own.get('secrets') != []:   # [] = the hook scans every file: no kit scan
         gl, c['secretErr'] = timed('leaks', gitleaks, gdir, f'{base}..{head}', staged)
-        c['secretHits'] = [h for h in (gl if gl is not None else secret_hits(diff)) if not covered(own, 'secrets', h[0])]
+        found = secret_hits(diff) if gl is None else gl + [x for x in secret_hits(diff, KEY_NAMES) if x[:2] not in {y[:2] for y in gl}]   # gitleaks lacks some forms of fmt.KEYS
+        c['secretHits'] = [h for h in found if not covered(own, 'secrets', h[0])]
     if lint and not staged and DT.step('steps.dev.precheck.LINT', DT.CFG) != 'off':   # lint=False: a report-only scan of an older diff (finish: 179 s run, learny-9)
         c['lintHits'], c['lintErr'] = timed('lint', lint_facts, gdir, base, head, own)
     return c

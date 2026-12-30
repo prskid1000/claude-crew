@@ -100,6 +100,26 @@ for ext, body in kinds.items():
 with contextlib.redirect_stderr(io.StringIO()):
     d.redact_files(['k.' + ext for ext in kinds])
 print('KINDS', [ext for ext in kinds if 'made-up' in open('k.' + ext).read()] == [] and '<p>' in open('k.html').read() and '{"n": 1}' in open('k.jsonl').read())
+import csv, re   # a mask takes the value only: each row stays a row, each tag stays (review 2026-12-30); ~ = the made-up value (_json_line, _csv, _tag, _markup)
+Q = chr(92) + '"'
+shapes = [('jsonl', '{"password":"~","n":1}\n'), ('jsonl', '{"body":"{' + Q + 'password' + Q + ':' + Q + '~' + Q + '}","s":200}\n{"password":"~","ok":true}\n'),
+          ('csv', 'url,status,ok\nhttps://h/x?token=~,200,true\nhttps://h/y,200,true\n'), ('csv', 'n,password,status\n1,~,200\n2,~,401\n'), ('csv', 'id,body,s\n1,"{""password"":""~"",""n"":1}",200\n'),
+          ('html', '<label>Password</label><input type="password" name="password" value="~"><p>next</p>'), ('html', '<table><tr><th>password</th><td>~</td></tr></table>'), ('html', '<p>password: ~</p><p>next</p>'),
+          ('html', '<li><b>Password:</b> ~</li>'), ('html', '<a href="https://h/x?token=~">open</a>'), ('html', '<pre>{&quot;password&quot;: &quot;~&quot;, &quot;n&quot;: 1}</pre>'),
+          ('xml', '<r><password>~</password><n>bob</n></r>'), ('xml', '<property name="password" value="~"/>'), ('md', '- **Token:** ~\n'),
+          ('html', '<style>.password{color:red}</style><p>Token expired. See step 3</p>'), ('yaml', 'password:\n  type: string\n  minLength: 8\n')]
+def shape(ext, t):
+    return [sorted(json.loads(x)) for x in t.splitlines()] if ext == 'jsonl' else [len(r) for r in csv.reader(t.splitlines())] if ext == 'csv' else re.findall(r'</?[a-z]+', t)
+bad = []
+for ext, form in shapes:
+    body = form.replace('~', 'made-up-1')
+    open('s.' + ext, 'w').write(body)
+    with contextlib.redirect_stderr(io.StringIO()):
+        d.redact_files(['s.' + ext])
+    t = open('s.' + ext).read()
+    if 'made-up' in t or shape(ext, t) != shape(ext, body) or form == body and t != body:
+        bad.append((ext, body, t))
+print('KEPT', bad == [], bad)
 os.makedirs('pub'); d.kit_path = lambda n, create=False: os.path.abspath('pub'); d.time.sleep = lambda s: None
 open('pub/T1_spec.json', 'w').write('{torn')
 print('PUB', 'not readable' in ends(d._pub_read, 'T1:spec') and d._pub_read('T2:spec') == {})
@@ -138,7 +158,7 @@ def test_devtools_stores_keep_secrets_out_and_history_in(kit, tmp_path):
     two files of one name are refused; a CLI that hangs ends with its children; an unfetched base is no empty change, and stops no MR."""
     code = f'KIT = {str(kit)!r}\n' + STORES
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), env=clean_env(str(tmp_path / 'home')), timeout=60)
-    assert [x for x in r.stdout.splitlines() if x[:3] in ('RED', 'PUB', 'ROW', 'DUP', 'GDO', 'TRE', 'BAS', 'HOS', 'KIN')] == ['RED True', 'KINDS True', 'PUB True', 'ROW True', 'DUP True', 'GDOC True', 'TREE True', 'BASE True', 'HOST True'], r.stdout[-600:] + r.stderr[-900:]
+    assert [x for x in r.stdout.splitlines() if x[:3] in ('RED', 'PUB', 'ROW', 'DUP', 'GDO', 'TRE', 'BAS', 'HOS', 'KIN', 'KEP')] == ['RED True', 'KINDS True', 'KEPT True []', 'PUB True', 'ROW True', 'DUP True', 'GDOC True', 'TREE True', 'BASE True', 'HOST True'], r.stdout[-600:] + r.stderr[-900:]
 
 
 def test_prior_is_unknown_when_the_host_does_not_answer(kit_env, monkeypatch):

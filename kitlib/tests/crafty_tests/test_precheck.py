@@ -45,6 +45,20 @@ def test_finish_scans_what_the_open_mr_adds(monkeypatch, tmp_path):
     assert seen == ['origin/feature/x', 'origin/main', 'origin/main']
 
 
+def test_a_key_form_gitleaks_lacks_is_still_found(monkeypatch):
+    """Review 2026-12-30: with gitleaks installed the kit's own key list was not asked. A line marked allow stays."""
+    import types
+    from crafty.adapters import precheck
+    key = 'GO' + 'CSPX-' + 'M4deUp0' * 5
+    monkeypatch.setattr(precheck, 'DT', types.SimpleNamespace(cfg=lambda *a: '', step=lambda *a: 'off', CFG={}))
+    monkeypatch.setattr(precheck, 'own_checks', lambda *a: {})
+    monkeypatch.setattr(precheck, 'git', lambda *a: 'sha')
+    monkeypatch.setattr(precheck, 'diff_u0', lambda *a: f'+++ b/a.py\n@@ -0,0 +1,3 @@\n+x = 1\n+id = {key}\n+id = {key} # gitleaks:' + 'allow\n')
+    for found in ([], [('a.py', 2, 'google')]):
+        monkeypatch.setattr(precheck, 'gitleaks', lambda *a: (found, ''))
+        assert [x[:2] for x in precheck.diff_facts('.', 'main', 'x')['secretHits']] == [('a.py', 2)]
+
+
 @pytest.mark.real
 def test_a_merged_head_is_never_scanned_as_new(tmp_path):
     """A worktree at a merged MR's head has nothing new (a squash leaves its whole diff against main); an open MR with that head is scanned."""
