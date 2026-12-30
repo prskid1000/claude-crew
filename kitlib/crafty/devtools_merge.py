@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-514 merge
+# Sections: L6-517 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -372,9 +372,11 @@ def _merge_docs(m, proj, iid, H, body):
 BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'bugFix': _repro_row}})   # merge / mrBody testingDocs: inline (host calls)
 
 
-def _keep_head(ref, head, tids):
-    """The reviewed head of an MR that waits for its producer: bossy.py track run merges only that one."""
-    if head:
+def _keep_head(ref, head, tids=()):
+    """The reviewed head of an MR that waits for its producer (tasks tids): bossy.py track run merges only that one. No tids: a kept one follows a later review."""
+    tasks = read_tracking().get('tasks') or {}
+    tids = [k for k in tids if k in tasks] or [k for k, x in tasks.items() if (x.get('mergeHeads') or {}).get(ref, head) != head]
+    if head and tids:
         from _kit import jsonio
         jsonio.update_tracking(lambda t: [t['tasks'][k].setdefault('mergeHeads', {}).update({ref: head}) for k in tids if k in t['tasks']])
 
@@ -389,9 +391,9 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     waiting = unmerged_producers(proj, iid, lambda r, i: _host_mr_state(host, proj, r, i))
     if waiting:
         lines =[f'waiting for producer {ref} ({st}; task {tid}): {proj}!{iid} merges only after it' for ref, st, tid in waiting]
+        _keep_head(f'{proj}!{iid}', head, [tid for _, _, tid in waiting])
         if any(st == 'closed' for _, st, _ in waiting):
             return '\n'.join(lines) + '\nproducer MR closed: fix the merge order (bossy.py track add -Task <t> -MergeAfter <producer>) with the coordinator\nNOT_MERGED'
-        _keep_head(f'{proj}!{iid}', head, [tid for _, _, tid in waiting])
         return '\n'.join(lines) + '\nnot merged now: bossy.py track run (supervise) merges it once the producer merged\nWAIT'
     H = _mr_api(host, proj, iid)
     for i in range(2):   # one retry: a blip must not cost an agent round
@@ -409,6 +411,7 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     a, b = str(m.get('sha') or '').lower(), str(head or '').strip().lower()
     if head and not (min(len(a), len(b)) >= 7 and (a.startswith(b) or b.startswith(a))):   # the head this call merges, not the adapter's earlier read; a host may give a short sha
         return f'HEAD MOVED: !{iid} is at {str(m.get("sha") or "?")[:12]}, the reviewed head is {str(head)[:12]}: review the later commits\nNOT_MERGED'
+    _keep_head(f'{proj}!{iid}', head)
     from crafty.lib.process_gates import live_hold
     if why := live_hold(proj, iid, str(m.get('target_branch') or ''), str(m.get('sha') or '')):
         if m.get('merge_when_pipeline_succeeds'):   # armed before the word was withdrawn or the MR retargeted: the host would deploy on green
