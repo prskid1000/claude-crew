@@ -115,10 +115,13 @@ const isProducer = (m) => roleOf(m) === 'producer'
 let LINE = Promise.resolve()
 const isSerial = (m) => repoNames(m).some((n) => CFG.serial.includes(n))
 const toShip = (r) => { const open = uniqMr(r.mrs).filter((m) => !m.merged && !isHeld(m)); return [...open.filter(isProducer), ...open.filter((m) => !isProducer(m) && !isConsumer(m)), ...open.filter(isConsumer)] }
+const shaOf = (m) => (/^[0-9a-f]{7,40}$/i.test(m.head || '') ? m.head : '')
+const moved = (was, now) => uniqMr(now.mrs).some((m) => !shaOf(m) || !was.mrs.some((o) => nu(o.url) === nu(m.url) && o.head === m.head))   // a fix the last review did not see
 function shipPrompt(a, r) {
+ const blind = toShip(r).filter((m) => !shaOf(m)); if (blind.length) say(a, `${urls(blind)}: no reviewed head known: merged without a head pin`)
  return `STEP: schedule merge-when-green for devy ${a.id}'s reviewed MRs. Change no code (only append-only conflict resolution).${ENV(`ship-${a.id}`)}
 Authorized for this run (${SW} SHIP step, Merge results, conflicts). Merge in THIS order (producers first, consumers last):
-${toShip(r).map((m, i) => `${i + 1}. ${m.url} (${m.repo}, ${roleOf(m) || 'independent'}${((EARLY[a.id] || {}).pin || []).includes(nu(m.url) + m.head) ? `; merge --head ${m.head}` : ''})`).join('\n')}
+${toShip(r).map((m, i) => `${i + 1}. ${m.url} (${m.repo}, ${roleOf(m) || 'independent'}${shaOf(m) ? `; merge --head ${m.head}` : ''})`).join('\n')}
 Per MR: python -X utf8 ${DEV} wt lease -Repo <its repo> -Branch <its source branch> -Agent ${RID(a)} (its "worktree:" line = <wt>; last: ${r.worktrees.join(', ')}), then python -X utf8 ${DT} merge <wt> <iid>${globs(a) && ` --scope '${globs(a)}'`}${isFnd(a) ? ` --no-docs '${a.kind} ${a.id}'` : ''}; at the end python -X utf8 ${DEV} wt release -Agent ${RID(a)}. The merge order is registered (bossy.py track):
 a consumer whose producer is not merged prints WAIT "waiting for producer": report WAIT, never merge it another way. HELD (its target branch deploys to customers): report HELD, never merge it another way.
 Return the report with the same MRs and testerGuide "${new RegExp(GUIDE_RX).test(r.testerGuide || '') ? r.testerGuide : 'n/a: none reported'}".${HOLD_NOTE}`

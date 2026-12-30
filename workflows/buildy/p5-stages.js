@@ -140,7 +140,6 @@ const results = await pipeline(
   if (stepOn('steps.dev.localPerson', a)) { const pg = await personGate(a, r, 'local'); if (pg.held) return cf({ blocked: pg.held }); r = pg.rep }
   // review and CI together (owner 2026-11-25): one fix round takes both
   const E = EARLY[a.id], ev = E && (await E.p), same = ev ? r.mrs.filter((m) => E.h.includes(nu(m.url) + m.head)) : [], rest = { ...r, mrs: r.mrs.filter((m) => !same.includes(m)) }
-  if (ev) E.pin = E.h
   if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
   const [[rv0, mv], ciFails] = await Promise.all([rest.mrs.length ? reviews(a, rest) : [{}], ciGate(a, r)])
   const rv = rv0 && { findings: [...ls(rv0.findings), ...ls(ev && ev.findings).filter((f) => !rest.mrs.some((m) => has(f, m.url)))] }
@@ -162,10 +161,10 @@ const results = await pipeline(
    // re-review: blocking holds (a round, then a decision)
    const gone = [], decided = new Map()   // finding key -> 'A' | 'B' | a pending decision id
    const settle = async (rep, l) => { const k = await settleDisputes(a, rep, l, decided); gone.push(...l.filter((f) => !k.includes(f))); x = { ...x, findings: x.findings.filter((f) => !gone.includes(f)) }; return k }
-   let open = await settle(r2, findings.filter(mustFix)), soft = [...sf]
+   let open = await settle(r2, findings.filter(mustFix)), soft = [...sf], unread = moved(r, x.report)   // unread: a fix no reviewer saw, also when nothing is open
    const held = async (y, more = []) => ({ ...x, ...y, fixed: false, findings: [...x.findings, ...open], ...((soft.length || more.length) && { followUps: await followUps(a, x.report, [...soft, ...more]) }) })
-   for (let round = 1; open.length; round++) {
-    const rr = `\nRE-REVIEW after fix round ${round}: check that these findings are resolved and that the fix added no new problem:\n${open.map((f) => `- ${fkey(f)}: ${f.problem}`).join('\n')}${gone.length ? `\nSettled in a dispute, never raise again: ${gone.map(fkey).join(', ')}` : ''}`
+   for (let round = 1; open.length || unread; round++) {
+    const rr = `\nRE-REVIEW after fix round ${round}: check that these findings are resolved and that the fix added no new problem:\n${(open.length ? open : ciFails).map((f) => `- ${fkey(f)}: ${f.problem}`).join('\n')}${gone.length ? `\nSettled in a dispute, never raise again: ${gone.map(fkey).join(', ')}` : ''}`
     const [rv2, mv2] = await reviews(a, x.report, rr, {})
     const again = [rv2, mv2].flatMap((v) => v ? (v.findings || []) : [BLOCK(x.report.mrs, 'The re-review agent returned nothing: the fix round is unreviewed, not merged.', REREVIEW)])
     soft.push(...again.filter((f) => f.severity !== 'blocking')); open = again.filter((f) => f.severity === 'blocking')
@@ -176,8 +175,10 @@ const results = await pipeline(
     const ownB = [...decided].filter(([, v]) => v === 'B').map(([k]) => k)
     const r4 = await agent(fixPrompt(a, x.report, open) + (ownB.length ? `\nThe owner decided these stay: fix them, no dispute: ${ownB.join(', ')}` : ''), dvo(a, 'fix', 'Fix'))
     if (!r4) return held({ stopped: stopWhy(a, 're-review fix') })
+    const seen = x.report
     open = await settle(r4, open)
-    if ((lh = await loop2(x.report, r4, 'Fix round 2'))) return held({ blocked: lh })
+    if ((lh = await loop2(seen, r4, 'Fix round 2'))) return held({ blocked: lh })
+    unread = moved(seen, x.report)
    }
    // Follow-ups, then the pipelines: one step (steps.dev.ci off: Follow-ups alone)
    const fp = soft.length && ciOn(a) ? followUpPart(a, x.report, soft) : null
