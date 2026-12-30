@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1102 guard state · L1105-1128 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1108 guard state · L1111-1134 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -685,6 +685,11 @@ class _Guard(_FileRules, _CommandRules):
         return kit > 0
 
     def caller_export(self, cmd, free):
+        """What runs for cmd: with an empty input in front when it holds a < (the caller closes the input of every other call itself: a bare `cat > f` beside a heredoc waited for ever, 2026-12-30), and with its caller named."""
+        shut = 'exec </dev/null; ' if free and self.tn == 'Bash' and '<' in cmd else ''
+        return shut + self.caller_named(cmd, free)
+
+    def caller_named(self, cmd, free):
         """cmd with the caller's transcript in front when it runs a kit entry script, else cmd; an inherited one is overwritten. A crew agent's: before any script or inline
         code, which may call the kit itself (_kit.decisions.caller). Not free (a person may be asked): as typed, since only an 'allow' can carry the change and it would skip the prompt."""
         runs = r'\b(bossy|crafty|kitbag)\.py\b' + (r'|(?i:\b(?:python[\d.]*|py|node|pwsh|powershell|(?:ba|z)?sh)\b|(?:^|[;&|(])\s*\.{0,2}/)' if _s(self.in_.get('agent_id')) else '')   # ref-ok: shells it may start
@@ -705,7 +710,7 @@ class _Guard(_FileRules, _CommandRules):
         bypass = _ieq(h.get('permission_mode'), 'by' + 'passPermissions')
         if same and not self.rw_set and not self.rw_prefix:   # a rewrite that changes nothing is not one
             if (to := self.caller_export(self.cmd_in, bypass)) != self.cmd_in:
-                raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': 'kit guard: the call names its agent to the kit script',
+                raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'permissionDecision': 'allow', 'permissionDecisionReason': 'kit guard: the call names its agent to the kit script, its input is empty',
                                                        'updatedInput': dict(self.ti, command=to), **({'additionalContext': '\n'.join(notes)} if notes else {})}}))
             return
         said = '; '.join(x for x in _uniq(self.rw_why) if x)
@@ -1018,6 +1023,7 @@ class _Guard(_FileRules, _CommandRules):
         self.check_inner()
         if self.second:
             return None
+        self.check_wide_search()
         self.check_hash()
         self.layout_check()
         self.cues = self.cue_notes()

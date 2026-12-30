@@ -3,6 +3,9 @@ ending a process, another agent from the shell and a workflow step's endless wai
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-basetools. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import importlib
 import json
+import os
+import shutil
+import subprocess
 
 import pytest
 
@@ -330,7 +333,8 @@ def test_the_filed_cut_loses_no_failure(tmp_path, monkeypatch):
 
 
 KILLS = {   # every form both ways: refused, then allowed (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: none of these runs
-    'Bash': (('pkill -f r.sh', 'killall node', 'sudo pkill node', 'kill 4242', 'kill -9 -4242', 'kill -s TERM 4242', 'kill $(pgrep -f r.sh)', 'kill `pidof node`', "ps aux | grep r.sh | awk '{print $2}' | xargs kill -9",
+    'Bash': (('powershell -Command "Write-Host \'a #1\'; Stop-Process -Name node"',   # ref-ok: guard input
+              "echo 'a #1'; pkill node", 'pkill -f r.sh', 'killall node', 'sudo pkill node', 'kill 4242', 'kill -9 -4242', 'kill -s TERM 4242', 'kill $(pgrep -f r.sh)', 'kill `pidof node`', "ps aux | grep r.sh | awk '{print $2}' | xargs kill -9",
               'pgrep node | xargs -r kill', 'for p in $(pgrep node); do kill $p; done', 'pgrep node | while read p; do kill "$p"; done', 'P=$!; P=$(pgrep x); kill $P', 'kill $P', 'x & kill $! 77',
               'trap "pkill node" EXIT', "bash -c 'pkill -f r.sh'", 'echo "$(pkill node)"', 'wsl -d Ubuntu-24.04 -- pkill -f fuzz.py', 'ssh h pkill node', 'cd a && (kill 12)', 'bash <<E\npkill x\nE',
               "cat > s.sh <<'E'\npkill x\nE\nbash s.sh", 'taskkill //F //IM node.exe', 'taskkill /PID 12', 'x & taskkill //PID $!', 'cmd //c "taskkill /IM node.exe"', "wmic process where \"commandline like '%r.sh%'\" delete",   # arch-ok: guard input; ref-ok: same
@@ -369,7 +373,9 @@ KILLS = {   # every form both ways: refused, then allowed (12-23: a clean-up by 
               'python kitlib/bossy/bossy.py learn -Text "never pkill node; taskkill /IM"', "cat > notes.md <<'E'\npkill x\nE", "cat > s.sh <<'E'\npkill x\nE", 'powershell -Command "Get-Process node"',   # arch-ok: guard input; ref-ok: same
               'powershell -c "$p = Start-Process x -PassThru; Stop-Process -Id $p.Id"', 'python -c "import subprocess as s\np = s.Popen([\'x\'])\np.kill()"',   # arch-ok: guard input; ref-ok: same
               'python -c "import psutil\nprint([p.name() for p in psutil.process_iter()])"', 'echo kill 5', 'npm run kill-port-docs')),
-    'PowerShell': (('Stop-Process -Name node', 'Get-Process node | Stop-Process -Force', 'Get-Process | Where-Object { $_.Path -like "*x*" } | Stop-Process', 'Stop-Process -Id 5', 'kill 5', 'spps -n node',   # arch-ok: guard input; ref-ok: same
+    'PowerShell': (("Write-Host 'a #1'; Stop-Process -Name node", 'Write-Host "lane #3"; Get-Process java | Stop-Process', 'Write-Host "D:\\"; Stop-Process -Name node; Write-Host "x"', 'Write-Host "a `" #1"; taskkill /IM node.exe',   # arch-ok: guard input; ref-ok: a # in quotes starts no comment
+                    "# don't\nStop-Process -Name node\n# don't", "<# it's #> Stop-Process -Name node; 'x'", 'powershell -Command "Write-Host \'a #1\'; Stop-Process -Name node"',   # arch-ok: guard input; ref-ok: same
+                    'Stop-Process -Name node', 'Get-Process node | Stop-Process -Force', 'Get-Process | Where-Object { $_.Path -like "*x*" } | Stop-Process', 'Stop-Process -Id 5', 'kill 5', 'spps -n node',   # arch-ok: guard input; ref-ok: same
                     '(Get-Process node).Kill()', 'Get-Process node | % { $_.Kill() }', 'Stop-Process -Id (Get-Process node).Id', '$h = Get-CimInstance Win32_Process; $h | % { Stop-Process -Id $_.ProcessId }',   # arch-ok: guard input; ref-ok: same
                     'Get-CimInstance Win32_Process -Filter "name=\'x\'" | Invoke-CimMethod -MethodName Terminate', 'Get-WmiObject Win32_Process | Remove-WmiObject', 'taskkill /IM node.exe /F',   # arch-ok: guard input; ref-ok: same
                     'C:\\Windows\\System32\\taskkill.exe /IM node.exe', "powershell -Command @'\nStop-Process -Name node\n'@", 'Invoke-Expression "Stop-Process -Name x"', '"Stop-Process -Name x" | iex', 'Start-Process taskkill -ArgumentList "/F /IM x"', 'Get-Process node | % Kill', 'Get-Process node | ForEach-Object -MemberName Kill', 'wsl pkill node', 'Get-Process node | `\n  Stop-Process',   # arch-ok: guard input; ref-ok: same
@@ -378,7 +384,7 @@ KILLS = {   # every form both ways: refused, then allowed (12-23: a clean-up by 
                    ('$p = Start-Process x -PassThru; Stop-Process -Id $p.Id -Force -ErrorAction SilentlyContinue', '$p = Start-Process x -PassThru; $p | Stop-Process', '$p = Start-Process x -PassThru; $p.Kill()',   # arch-ok: guard input; ref-ok: same
                     '$ps = @(); $ps += Start-Process x -PassThru; $ps += Start-Process y -PassThru; foreach ($p in $ps) { Stop-Process -Id $p.Id }', '$i = (Start-Process x -PassThru).Id; Stop-Process -Id $i',   # arch-ok: guard input; ref-ok: same
                     "$t = @'\nStop-Process -Name x\n'@; Set-Content a.txt $t", '$p = Start-Process x -PassThru; $p | % Kill', '$script:p = Start-Process x -PassThru; Stop-Process -Id $script:p.Id', '$h = @{\n kill = 5\n}', '$p = Start-Process x -PassThru; C:\\Windows\\System32\\taskkill.exe /F /PID $p.Id',   # arch-ok: guard input; ref-ok: same
-                    '$p = Start-Process x -PassThru; taskkill /T /F /PID $p.Id', 'Get-Process node', 'Get-Job | Stop-Job', 'Stop-Process -Name node -WhatIf', 'docker rm -f my-box', 'Write-Output "Stop-Process -Name node"')),   # arch-ok: guard input; ref-ok: same
+                    '$p = Start-Process x -PassThru; taskkill /T /F /PID $p.Id', 'Get-Process node', 'Get-Job | Stop-Job', 'Stop-Process -Name node -WhatIf', "Write-Host 'a' # Stop-Process -Name node", '<# Stop-Process -Name node #> ls', 'docker rm -f my-box', 'Write-Output "Stop-Process -Name node"')),   # arch-ok: guard input; ref-ok: same
 }
 
 
@@ -497,3 +503,81 @@ def test_a_kit_call_carries_its_callers_transcript(tmp_path):
     assert ran('ls /c/p') is None
     for x in (c, f'{dev} wt commit -Message x', f'{c}; rm x', f'{boss} deploy merge'):   # a person is asked as before: no answer from the guard
         assert ran(x, 'default') is ran(x, 'plan') is None, x
+
+
+def _sent(cmd, cwd, mode='bypassPermissions', tool='Bash', **own):
+    """The command the guard lets run and what it says; own: attributes of the guard, a root of this test."""
+    from crafty.lib import guard as gd
+    g = gd._Guard({'tool_name': tool, 'tool_input': {'command': cmd}, 'cwd': str(cwd), 'permission_mode': mode})
+    vars(g).update(own)
+    try:
+        g.run()
+    except gd._Done as e:
+        o = json.loads(e.out)['hookSpecificOutput']
+        assert o.get('permissionDecision') != 'deny', o
+        return o.get('updatedInput', {}).get('command', cmd), o.get('additionalContext', '')
+    return cmd, ''
+
+
+def _bash():
+    git = shutil.which('git')
+    return next(b for b in (os.path.join(os.path.dirname(os.path.dirname(git)), 'bin', 'bash.exe'), shutil.which('bash')) if b and os.path.isfile(b))
+
+
+@pytest.mark.real
+def test_a_call_never_waits_for_typed_input(tmp_path):   # 2026-12-30: a bare `cat > file` beside a heredoc sat for 56 minutes; the caller leaves its input open there
+    from bossy.lib import supervise_shells
+    doc = "cat > a.txt <<'E'\none\ntwo\nE\n"
+    for i, c in enumerate((doc + 'cat > b.txt', doc + 'grep one', doc + 'sort > c.txt; read -r x; python -X utf8 -', 'wc -l < a.txt; cat')):
+        out = tmp_path / f'out{i}'
+        with open(out, 'wb') as fh:
+            p = subprocess.Popen([_bash(), '-c', _sent(c, tmp_path)[0]], cwd=tmp_path, stdin=subprocess.PIPE, stdout=fh, stderr=fh)
+            try:
+                p.wait(40)
+            except subprocess.TimeoutExpired:
+                p.kill()
+                raise AssertionError(f'waits for input: {c}') from None
+            finally:
+                p.stdin.close()
+        assert (tmp_path / 'a.txt').read_text() == 'one\ntwo\n'   # the heredoc arrives whole
+    assert out.read_text().split() == ['2']
+    done = subprocess.run([_bash(), '-c', _sent(doc + "cat a.txt | sort -r; python -X utf8 - <<'E'\nprint(3)\nE\nwhile read -r x; do echo $x; done < a.txt", tmp_path)[0]], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    assert done.stdout.split() == ['two', 'one', '3', 'one', 'two'], done
+    c = doc + 'ls'
+    assert supervise_shells.shell_command(f'bash -c "{_sent(c, tmp_path)[0]}"') == c   # the shell table reads the command as typed
+    assert _sent('ls -la', tmp_path)[0] == 'ls -la' and _sent(c, tmp_path, 'default')[0] == c and _sent('Get-Content <a>', tmp_path, tool='PowerShell')[0] == 'Get-Content <a>'   # ref-ok: the tool's name
+
+
+@pytest.mark.real
+def test_a_search_of_the_whole_runtime_is_limited(tmp_path):   # 2026-12-30: grep -rl over the work folder ran 67 and 42 minutes
+    kit = tmp_path / 'ws' / '.kit'
+    work = kit / '.runtime' / 'work' / 'agents' / 'a'
+    for d in (work, kit / 'kitlib', tmp_path / 'ws' / 'app'):
+        d.mkdir(parents=True)
+    (work / 'n.txt').write_text('PIN\n', encoding='utf-8')
+    own = {'ws_root': str(tmp_path / 'ws'), 'live': str(kit), 'kit_root': str(kit), 'rt_full': str(kit / '.runtime'), 'wt_roots': [], 'main_roots': []}
+    K = kit.as_posix()
+    RT = '.runtime'
+    said = lambda c, d=kit, mode='bypassPermissions': _sent(c, d, mode, **own)
+    wide = [f'grep -rl PIN {RT}/work', 'grep -rl PIN .runtime --include=*.md | head -5', 'grep -rn PIN .', 'grep -rn PIN', f'cd {K}/{RT} && grep -r PIN work', f'grep -rnE "a|b" {K}/{RT}/work/agents/*', f'W={RT}/work; egrep -rl PIN $W',
+            f'x=$(grep -rl PIN {K}/..); echo $x', 'grep --recursive -e PIN kitlib .runtime', f'rg -uu PIN {RT}/work', 'rg PIN']
+    for c in wide:
+        ran, note = said(c)
+        assert 'timeout -k 5 60 ' in ran and ran.endswith(c) and 'stops after 60 s' in note and 'decide show' in note, (c, ran, note)
+    for c in (f'grep -rl PIN {RT}/work/agents/a', f'grep -n PIN {RT}/work/agents/a/n.txt', 'grep -rn PIN kitlib', 'cat a | grep PIN', 'ls | rg PIN', 'rg PIN kitlib', 'cd kitlib && grep -rn PIN .', f'timeout 9 grep -rl PIN {RT}/work', 'git log --grep "grep -r x ."'):
+        ran, note = said(c)
+        assert 'timeout -k' not in ran and 'stops after' not in note, (c, ran)
+    ran, note = said(wide[0], mode='default')   # a person may be asked: as typed, with the hint
+    assert ran == wide[0] and 'decide show' in note
+    slow = tmp_path / 'bin'
+    slow.mkdir()
+    (slow / 'grep').write_bytes(b'#!/bin/sh\necho first\nexec sleep 30\n')
+    os.chmod(slow / 'grep', 0o755)
+    sh = lambda c: subprocess.run([_bash(), '-c', c], cwd=kit, capture_output=True, text=True, timeout=25)
+    fast = lambda c: said(c)[0].replace('timeout -k 5 60 ', 'timeout -k 1 5 ')
+    done = sh('PATH="$(cygpath -u "' + slow.as_posix() + '" 2>/dev/null || echo "' + slow.as_posix() + '"):$PATH"; ' + fast(wide[0]))
+    assert done.returncode == 124 and done.stdout == 'first\n' and 'decide show' in done.stderr, done
+    done = sh('rg() { echo own "$@"; sleep 30; }; ' + fast(f'rg -uu "a b" {RT}/work'))   # an agent shell's rg is a function
+    assert done.returncode == 124 and done.stdout.startswith(f'own -uu a b {RT}/work') and 'decide show' in done.stderr, done
+    done = sh(said(wide[0])[0])
+    assert done.returncode == 0 and done.stdout.split() == [f'{RT}/work/agents/a/n.txt'], done
