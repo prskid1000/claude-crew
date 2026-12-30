@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-780 prepush · L783-820 land · L823-954 weekly tests · L957-984 state lint · L987-1050 precommit · L1053-1319 health verb ·
-  L1322-1341 moved"""
+  L691-800 prepush · L803-840 land · L843-974 weekly tests · L977-1004 state lint · L1007-1070 precommit ·
+  L1073-1339 health verb · L1342-1361 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -718,6 +718,25 @@ def push_revs(ups, remote, root=None):
     return list(dict.fromkeys(out))
 
 
+def commit_secrets(revs, root=None):
+    """The pre-push 'SECRET' lines: a key on an added line of any of these commits (gitleaks, else precheck's key forms): file and line,
+    never the value. A scan that did not run is a line too."""
+    from crafty.adapters import precheck
+    root, out = root or _root(), []
+    for i in range(0, len(revs), 500):   # Windows caps a command line at 32,767 characters
+        part = revs[i:i + 500]
+        hits, err = precheck.gitleaks(root, ' '.join(['--no-walk', *part]))
+        if hits is None and not err:
+            r = proc.git(root, 'show', '--format=', '--unified=0', '--no-color', '--no-ext-diff', *part)
+            err = f'git show exit {r.code}' if r.code else ''
+            hits = [h for h in precheck.secret_hits(r.out) if h[2] != 'secret literal']   # that one guesses by the name beside it
+        if err:
+            return [f'SECRET SCAN the pushed commits were not scanned: {err}']
+        out += [f'SECRET      {f}:{n} ({k}) in a pushed commit: take it out of that commit (git log --oneline -- {f}; amend or rebase) and replace '
+                'the key. A made-up value: build it from parts' for f, n, k in hits]
+    return out
+
+
 def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     """Git pre-push hook verifying branch protection, lint, and impact-gate test receipts."""
     root, zero, hits = _root(), '0' * 40, []
@@ -754,6 +773,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     for u in [u for u in ups if u['rref'] == 'refs/heads/main'][-1:]:
         pbase = u['rsha'] if u['rsha'] != zero else _git1('merge-base', u['lsha'], 'origin/main')
         hits += impact_gate('push', push_blobs(pbase, u['lsha']), _git1('rev-parse', f"{u['lsha']}^{{tree}}"), u['lsha'])
+    hits += commit_secrets(revs, root)
     terms = notes.push_terms()
     if not terms:
         print('pre-push: no orgTerms (org layer kit.org.json or kit.local.json) - org-term scan skipped')

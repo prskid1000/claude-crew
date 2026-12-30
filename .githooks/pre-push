@@ -1,5 +1,5 @@
 #!/bin/sh
-# Kit pre-push gate (enabled by bossy.py setup: git config core.hooksPath .githooks): blocks a push that carries an org term or a
+# Kit pre-push gate (enabled by bossy.py setup: git config core.hooksPath .githooks): blocks a push that carries a secret, an org term or a
 # git-ignored / local-only file, and (impact gate) a kit/* push to main whose changed files lack an impact receipt or whose
 # receipt areas have no green kitlib/tests/kit_tests.py run of that tree; the agent runs them (no full suite here, owner 2026-11-19). Logic: kitlib/bossy/bossy.py prepush (python). Exit 1 = blocked.
 # The kit is this hook's own checkout.

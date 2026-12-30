@@ -70,7 +70,7 @@ Lint names the fix of each `[CODE]`.
    No live-clone pull; solo `land take` only on the coordinator's word, after
    `kit_tests.py --area <changed areas> --smoke <the same>` on the final sha (the push gate reads no smoke).
 - pre-commit regenerates staged `Sections:` maps and Character / tools lines, blocks on lint (`flow: <reason>`:
-  deliberate); pre-push: org terms, local files.
+  deliberate); pre-push: secrets, org terms, local files.
 - Impact gate (`kit/*`): each committed file in a `flow --impact[-diff]` receipt; push to main: its areas green on the tree.
 
 ## Dashboard (`kitbag_serve.py`, `lib/dash_live.py`)
