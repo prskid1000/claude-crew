@@ -5,7 +5,7 @@ The HTML cards and page assets live in supervise_cards (re-exported here); the p
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
 Sections: L24-111 helpers · L114-222 gate · L225-299 waits · L302-418 cpu · L421-1397 writes (owner 2026-11-18 ·
-  L1400-1453 flags · L1456-1581 shells · L1584-1670 parity + faults · L1673-1692 moved
+  L1400-1453 flags · L1456-1581 shells · L1584-1671 parity + faults · L1674-1693 moved
 """
 import datetime, functools, importlib, itertools, json, os, re, time
 import os.path as osp
@@ -1588,12 +1588,13 @@ def _board(sw):
 
 
 def kitty_on(board, rx):
-    """Return True if a live kitty session (beat within supervise.kittyLiveHours) matches `rx`."""
+    """Return True if a live kitty session (beat within supervise.kittyLiveHours), or an open landing of one that left, matches `rx`."""
+    from bossy.lib import land_jobs
     hrs = param('supervise.kittyLiveHours')
     now = _D.now()
     return any(b.get('status') != 'left' and dt(b.get('beat')) and (now - dt(b['beat'])).total_seconds() / 3600 < hrs and
                (b.get('type') == 'kitty' or re.match(r'(?i)^kitty', str(b.get('agent') or ''))) and re.search(rx, f"{b.get('run') or ''} {b.get('subject') or ''}", re.I)
-               for b in board if b)
+               for b in [*board, *({**j, 'subject': j.get('branch'), 'status': '', 'beat': now.isoformat()} for j in land_jobs.jobs('open'))] if b)
 
 
 def _kitbag(*args, timeout=120):

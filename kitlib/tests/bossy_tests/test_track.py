@@ -129,6 +129,18 @@ def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, mon
     t.promote(t.load('F1'), [])
     assert not sets and jsonio.read_tracking()['tasks']['F1']['done']
     monkeypatch.setattr(tracker, 'get_task', view)
+    fixes = lambda: [jsonio.read_tracking()['tasks']['F1'].get(k) for k in ('routedMrs', 'fixedMrs')]
+    assert fixes() == [[], ['w!1']]   # past promoted: its round is over, a second failure needs a new fix
+    st['F1'] = 'in test'
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=['w!1'], fixedMrs=[], holdPromotion='deferred items: X3'))
+    assert 'already past promoted' in t.held_past(t.load('F1')) and fixes() == [[], ['w!1']]
+    st['F1'] = 'failed testing'
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=['w!1'], holdPromotion=''))
+    jsonio.update_task_index('F1', lambda x: x.update(envRuns=[{'fail': 2, 'at': '2026-01-03T10:00:00Z'}]))
+    monkeypatch.setattr(track, 'proj_path', lambda r: r)
+    monkeypatch.setattr(track.host, 'invoke', lambda *a, **k: {'state': 'merged', 'merged_at': '2026-01-02T10:00:00Z'})
+    t.promote(t.load('F1'), [])   # its fix MR merged before the failing result: never promoted on it
+    assert 'no fix MR marked' in t.out[-1] and not sets
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=[]))
     st['F1'], mrs['w!3'] = 'review', 'closed'
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))

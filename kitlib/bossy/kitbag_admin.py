@@ -728,7 +728,7 @@ def config_doc_keys(kit):
         cells = row.split('|')
         if len(cells) > 3:
             heads = re.findall(r'`([A-Za-z][\w.]*)', cells[1])
-            for w in re.findall(r'\b([A-Za-z]\w*)', '|'.join(cells[2:])):   # backticked or plain (heartbeatMinutes (15))
+            for w in re.findall(r'\b([A-Za-z]\w*)', '|'.join(cells[2:])):   # backticked or plain (heartbeatMinutes (120))
                 keys.update(f'{h}.{w}' for h in heads)
     head = ''
     for row in (read(osp.join(kit, 'skills/crafty/references/settings-keys.md')) or '').split('\n'):   # the index's rows: every key + each group's text

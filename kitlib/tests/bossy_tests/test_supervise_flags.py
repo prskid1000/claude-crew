@@ -855,3 +855,21 @@ def test_qa_seats_line_counts_free_commit(kit_env, monkeypatch, free, seats):
     monkeypatch.setattr(sfl, '_mem', lambda: mem if free is None else dict(mem, CommitFreeGB=free))
     monkeypatch.setattr(sfl.gate, 'keep_free_gb', lambda *a: 10.0)
     assert f'qa seats: 0 taken of {seats}' in sfl.supervise_guard_resources()
+
+
+def test_kit_todo_rings_only_with_no_kitty_live(kit_env):
+    """A kitty on the board, or the open landing of one that left it, is live; a stopped landing is not."""
+    from bossy.lib import land_jobs, util
+    td = osp.join(paths.kit_path('agents', create=True), 'kitty')
+    os.makedirs(td, exist_ok=True)
+    with open(osp.join(td, 'kit-a.md'), 'w', encoding='utf-8') as f:
+        f.write('- [ ] one\n- [x] two\n')
+    beat = util.now().isoformat()
+    rings = lambda *b: [f['level'] for f in sfl.supervise_flags_kit_todo(board=list(b)) or []]
+    assert rings() == rings({'agent': 'kitty-a', 'type': 'kitty', 'status': 'left', 'beat': beat}) == rings({'agent': 'devy-a', 'status': 'working', 'beat': beat}) == ['ACT']
+    assert rings({'agent': 'kitty-a', 'type': 'kitty', 'status': 'working', 'beat': beat}) == []
+    os.makedirs(land_jobs.folder(), exist_ok=True)
+    for status, want in (('open', []), ('stopped', ['ACT'])):
+        with open(osp.join(land_jobs.folder(), 'kit-a.json'), 'w', encoding='utf-8') as f:
+            json.dump({'id': 'kit-a-1', 'branch': 'kit/a', 'agent': 'kitty-a', 'status': status}, f)
+        assert rings() == want, status

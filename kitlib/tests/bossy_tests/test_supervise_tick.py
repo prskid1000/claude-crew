@@ -444,7 +444,7 @@ def test_os_beat_reregisters_a_moved_tick_script(kit_env, monkeypatch):
     jsonio.write_state(ot.beat_file(), {'installed': True, 'gate': 'tick-py', 'lastTick': ot.paths.kit_stamp('stored', ot.util.now() - ot.datetime.timedelta(minutes=20))})
     monkeypatch.setattr(ot, 'adapter_name', lambda: 'windows')
     monkeypatch.setattr(ot.adapters, 'invoke', lambda *a: {'installed': True, 'state': 'Ready', 'command': ''})
-    assert 'stale' in ot.os_beat_health()   # no minutes stored: osTimerTickMinutes (5) -> stale after 12 min, not heartbeatMinutes' 32
+    assert 'stale' in ot.os_beat_health()   # no minutes stored: osTimerTickMinutes (5) -> stale after 12 min, not heartbeatMinutes' 242
     jsonio.write_state(ot.beat_file(), {'installed': True, 'gate': 'tick-py', 'minutes': 5, 'lastTick': '2026-01-01T00:00:00Z'})
     monkeypatch.setattr(ot, 'adapter_name', lambda: 'windows')
     monkeypatch.setattr(ot, '_is_worktree', lambda: False)

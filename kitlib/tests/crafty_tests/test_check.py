@@ -30,6 +30,16 @@ def test_check_tests_mixed_list_and_bare_ng_specs(module_kit, py_val, tmp_path):
     (tmp_path / '.claude-stack.json').write_text('{"stack": "angular", "commands": {"test": "ng test --include {tests}"}}')
     out = _check_show(module_kit, str(tmp_path), 'foo.component,src/a.spec.ts')
     assert '**/foo.component.spec.ts' in out and 'src/a.spec.ts' in out, out
+    # an ng target with an own include (render specs): the other specs go to the repo's test:unit
+    (tmp_path / 'angular.json').write_text('{"projects": {"a": {"root": "", "architect": {"test": {"builder": "x:unit-test", "options": {"include": ["src/**/*.render.spec.ts"]}}}}}}')
+    (tmp_path / 'package.json').write_text('{"scripts": {"test:unit": "node unit.js"}}')
+    (tmp_path / 'yarn.lock').write_text('')
+    (tmp_path / 'src').mkdir()
+    for n in ('a.spec.ts', 'b.render.spec.ts'):
+        (tmp_path / 'src' / n).write_text('')
+    show = lambda t: [ln[len('test : '):] for ln in _check_show(module_kit, str(tmp_path), t).splitlines() if ln.startswith('test : ')]
+    assert show('src/a.spec.ts,src/b.render.spec.ts') == ['yarn test:unit src/a.spec.ts', 'ng test --include src/b.render.spec.ts']
+    assert show('src/a.spec.ts') == ['yarn test:unit src/a.spec.ts'] and show('src/b.render.spec.ts') == ['ng test --include src/b.render.spec.ts']
 
 
 @pytest.mark.real   # crafty.py check -Show end to end

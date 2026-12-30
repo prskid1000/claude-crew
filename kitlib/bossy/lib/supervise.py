@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-161 context · L164-292 workflows · L295-413 board · L416-527 status · L530-701 tracker ·
-  L704-848 QA · L851-889 decisions · L892-945 retro · L948-989 anomalies · L992-1179 sweep · L1182-1219 server ·
-  L1222-1449 heartbeat
+  L704-849 QA · L852-890 decisions · L893-946 retro · L949-990 anomalies · L993-1180 sweep · L1183-1220 server ·
+  L1223-1450 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -799,6 +799,7 @@ def route_failed(sw, ids, route=None):
 
 def sec_failed_testing(sw):
     """Flag tasks that failed QA testing with no linked fix MR or route."""
+    from bossy.lib import track
     from crafty.lib import process_gates as gates
     from crafty.lib import task_items
     ft, ft_at, uw = {}, {}, []
@@ -819,7 +820,7 @@ def sec_failed_testing(sw):
     def unlinked(i):   # a route whose target brought no fix MR in 24 h is no link either; merged after it: fixed
         o = trk.get(i)
         routes = [r for r in (o or {}).get('routes') or [] if r]
-        cond = not o or o.get('done') or (routes and not [m for m in o.get('routedMrs') or [] if m] and (sw.now - epoch(routes[-1].get('at'))) / 3600 >= 24)
+        cond = not o or o.get('done') or (routes and not track.fix_mrs(i, o) and (sw.now - epoch(routes[-1].get('at'))) / 3600 >= 24)
         return cond and not (o and o.get('doneAt') and epoch(o['doneAt']) > ft_at[i])
     ids = [i for i in ft if unlinked(i)]
     ttl = max(15.0, 2 * leases.sweep_minutes())

@@ -616,13 +616,13 @@ def supervise_guard_resources(auto_fix=False, sw=None):
 
 
 def supervise_flags_kit_todo(auto_fix=False, sw=None, board=None):
-    """Supervise hook: flag open '- [ ]' items in <agents>/kitty/kit-*.md when no kitty is on the board."""
+    """Supervise hook: flag open '- [ ]' items in <agents>/kitty/kit-*.md when no kitty is live."""
     td = osp.join(paths.kit_path('agents'), 'kitty')
     board = board if board is not None else (getattr(sw, 'board_active', None) or _json_files(paths.kit_path('board')))
     if not osp.isdir(td):
         return None
-    lh = _p('supervise.kittyLiveHours')
-    if any(e.get('status') != 'left' and e.get('beat') and _min(util.now(), _dt(e['beat'])) / 60 < lh and (e.get('type') == 'kitty' or str(e.get('agent') or '').startswith('kitty')) for e in board):
+    from bossy.lib.supervise_stats import kitty_on
+    if kitty_on(board, ''):
         return None
     n = sum(1 for f in glob.glob(osp.join(glob.escape(td), 'kit-*.md')) for line in (jsonio.read_text(f) or '').splitlines() if re.match(r'^\s*[-*] \[ \]', line))
     if n:

@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-513 intest"""
+Sections: L16-515 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -19,11 +19,12 @@ def track_blocker(task_id, trk=None, status='', opn=()):
     o = ((trk if trk is not None else jsonio.read_tracking()) or {}).get('tasks', {}).get(task_id)
     if not isinstance(o, dict):
         return ' (not tracked: bossy.py track add -Task ' + task_id + ')'
+    from bossy.lib.track import fix_mrs
     mrs = [m for m in _ls(o.get('mrs')) if m]
     subs = ', '.join(f"{s.get('id')} '{s.get('status')}'" for s in opn)
     why = (f"promotion held: {o['holdPromotion']}" if o.get('holdPromotion') else f'it follows its {len(opn)} open subtask(s): {subs}' if opn
            else 'no MRs tracked (fix MRs: track add)' if not mrs
-           else f'failed testing, no fix MR marked (track add -Task {task_id} -Mrs <fix MR>)' if tracker.status_is(status, 'failedTesting') and not any(_ls(o.get('routedMrs')))
+           else f'failed testing, no fix MR marked that merged after it failed (track add -Task {task_id} -Mrs <fix MR>)' if tracker.status_is(status, 'failedTesting') and not fix_mrs(task_id, o)
            else str(o.get('lagLine') or '') or ('all MRs merged, promotion pending' if o.get('mergedSeenAt') else f"open MR(s): {', '.join(mrs)}"))
     rts = [str(x.get('to')) for x in _ls(o.get('routes')) if isinstance(x, dict) and x.get('to')]
     route = f"; routed to {', '.join(rts)}, no fix MR yet" if rts and not any(_ls(o.get('routedMrs'))) else ''
@@ -108,6 +109,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         if not quiet or s.startswith('MARKED'):
             print(s, flush=True)
 
+    from bossy.lib import track as trk
     track = jsonio.read_tracking()['tasks']
     mapped, scoped = [], bool(from_mrs)
     for m in from_mrs:
@@ -243,8 +245,9 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         elif st and not tracker.hook('tracker_status_key')(st, sc):
             from crafty.lib.task_items import unmapped_status
             unmapped_status(st, sc)
-        fix = [m for m in _ls((track.get(id_) or {}).get('routedMrs')) if m] if tracker.status_is(st, 'failedTesting') else []   # failed testing: its fix MRs decide
-        if not fix and not held and not tracker.status_is(st, src_role):
+        failed = tracker.status_is(st, 'failedTesting') or src_role == 'inProgress' and tracker.status_is(st, 'inProgress') and bool(trk.failed_at(id_))   # no failedTesting status: QA set it back to inProgress
+        fix = trk.fix_mrs(id_, track.get(id_)) if failed else []   # its fix MRs decide
+        if not fix and not held and (failed or not tracker.status_is(st, src_role)):
             add('already closed' if tracker.status_is(st, 'closed') else 'already in test' if tracker.status_is(st, 'inTest') else f"now '{st}'", id_)
             o = track.get(id_) or {}
             from crafty.lib import task_items as ti
@@ -450,7 +453,6 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             add('moved to in test', id_)
             out(f"MARKED  {id_}  in test ({'; '.join(live)}) | {short}")
             if stale:
-                from bossy.lib import track as trk
                 trk.retire_fix(id_)
         except Exception as e:
             add('blocked', f'{id_}: {e}')

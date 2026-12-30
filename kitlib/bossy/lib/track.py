@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1150 track · L1153-1197 rebuild · L1200-1214 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1177 track · L1180-1224 rebuild · L1227-1241 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -140,6 +140,30 @@ def retire_fix(task):
         if c and any(c.get('routedMrs') or []):
             c['fixedMrs'], c['routedMrs'] = _uniq(list(c.get('fixedMrs') or []) + c['routedMrs']), []
     jsonio.update_tracking(change)
+
+
+def failed_at(task):
+    """When its newest failing QA result (its own, or its parent's: a subtask fails with it) was tested; None = no result kept."""
+    ix = jsonio.read_state(paths.task_file(task)) or {}
+    up = jsonio.read_state(paths.task_file(str(ix['parent']))) or {} if ix.get('parent') else {}
+    return max((at for r in [*(ix.get('envRuns') or []), *(up.get('envRuns') or [])] if r and int(r.get('fail') or 0) > 0
+                and (at := util.parse_at(r.get('tested') or r.get('at')))), default=None)
+
+
+def fix_mrs(task, o):
+    """A failed task's fix MRs; [] unless one is open or merged after its newest failing QA result (an unread one proves nothing)."""
+    fx = [m for m in (o or {}).get('routedMrs') or [] if m]
+    since = failed_at(task) if fx else None
+    for m in reversed(fx if since else []):
+        repo, _, n = str(m).rpartition('!')
+        try:
+            r = host.invoke('mr.get', {'repo': proj_path(repo), 'n': n}) or {}
+        except Exception:
+            continue
+        at = util.parse_at(r.get('merged_at'))
+        if r.get('state') == 'opened' or at and at > since:
+            return fx
+    return [] if since else fx
 
 
 def run_track(action='show', **kw):
@@ -398,6 +422,8 @@ class _Track:
         if past:
             o['done'], o['doneAt'] = True, o['holdCheckedAt']
         self.save(o, run=True)
+        if past:
+            retire_fix(o['task'])
         return f"DONE {o['task']}: status '{hs}' already past promoted; hold dropped ({o.get('holdPromotion') or 'planned areas'})" if past else ''
 
     def done_of(self, fp):
@@ -858,7 +884,7 @@ class _Track:
             ig = self.closed_dropped(o, ig)
             ms = [self.task_mr_state(o, r) for r in o['mrs'] if not (self.task_mr_state(o, r) == 'closed' and r in ig)]
             ls = self.task_status(tk)
-            fx = [r for r in o.get('routedMrs') or [] if r] if tracker.status_is(ls, ['failedTesting', 'inProgress']) else []   # a fix round follows its fix MRs only
+            fx = fix_mrs(tk, o) if tracker.status_is(ls, ['failedTesting', 'inProgress']) else []   # a fix round follows its fix MRs only
             if fx and any(str(self.mr_state(r)).startswith('opened') for r in fx) or ls and any(str(x).startswith('opened') for x in ms) and tracker.status_is(ls, 'open'):
                 try:
                     rv = str(tracker.set_status(tk, 'review', f"failed testing, fix MR open: {', '.join(fx)}" if fx else '') or '')
@@ -1030,10 +1056,11 @@ class _Track:
         if tracker.status_is(now, ['closed', 'inTest']):
             o['done'] = True
             self.save(o, run=True)
+            retire_fix(tk)
             if not quiet:
                 self.say(f"DONE {tk}: all MRs merged; status '{now}' kept (already past promoted)")
             return
-        if tracker.status_is(now, 'failedTesting') and not any(o.get('routedMrs') or []):
+        if tracker.status_is(now, 'failedTesting') and not fix_mrs(tk, o):
             self.hold(f'HOLD {tk}: failed testing, no fix MR marked (its merged MRs predate the failure): bossy.py track add -Task {tk} -Mrs <fix MR>')
             return
         todo = list(o.get('onMerged') or [])
