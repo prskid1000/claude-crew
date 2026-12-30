@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-715 file rules · L718-1486 command rules"""
+Sections: L16-136 helpers · L139-715 file rules · L718-1488 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -1290,7 +1290,9 @@ class _CommandRules:
             return self.hint(f'kit guard: {how}')
         run = {'grep': 'grep --line-buffered "$@"', 'rg': "bash -c 'kit_wide_rg \"$@\"' rg \"$@\""}
         rg = 'declare -F rg >/dev/null && eval "kit_wide_$(declare -f rg)" || kit_wide_rg() { command rg "$@"; }; export -f kit_wide_rg; ' if 'rg' in found else ''
-        own = ''.join(f'{n}() {{ command timeout -k 5 60 {run[n]}; local r=$?; [ $r = 124 ] && echo "kit guard: {how}" >&2; return $r; }}; ' for n in sorted(found))   # param-ok: the limit the text names
+        free = {'grep': 'local x w=; for x in "$@"; do case "$x" in --) break;; --recursive|--dereference-recursive|-[rR]*|-[!-]*[rR]*) w=1;; esac; done; [ "$w" ] || { command grep "$@"; return; }; ',
+                'rg': '[ -p /dev/stdin ] && ! [ /dev/stdin -ef /proc/$$/fd/0 ] && { kit_wide_rg "$@"; return; }; '}   # one that reads a pipe waits for a command of any length
+        own = ''.join(f'{n}() {{ {free[n]}command timeout -k 5 60 {run[n]}; local r=$?; [ $r = 124 ] && echo "kit guard: {how}" >&2; return $r; }}; ' for n in sorted(found))   # param-ok: the limit the text names
         if 'grep' in found and 'function egrep' not in self.rw_prefix:
             own += 'egrep() { grep -E "$@"; }; fgrep() { grep -F "$@"; }; '
         self.rw_prefix = rg + own + self.rw_prefix   # first: skip_private's functions wrap the ones that are there

@@ -581,3 +581,6 @@ def test_a_search_of_the_whole_runtime_is_limited(tmp_path):   # 2026-12-30: gre
     assert done.returncode == 124 and done.stdout.startswith(f'own -uu a b {RT}/work') and 'decide show' in done.stderr, done
     done = sh(said(wide[0])[0])
     assert done.returncode == 0 and done.stdout.split() == [f'{RT}/work/agents/a/n.txt'], done
+    for n in ('grep', 'rg'):   # one that reads a pipe waits for a run of any length
+        done = sh('rg() { cat; }; ' * (n == 'rg') + said(f'{n} -rl PIN {RT}; (echo one; sleep 4; echo two) | {n} -v zzz')[0].replace('timeout -k 5 60 ', 'timeout -k 1 2 '))
+        assert done.stdout.split()[-2:] == ['one', 'two'], (n, done)

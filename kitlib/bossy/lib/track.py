@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1222 track · L1225-1269 rebuild · L1272-1286 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1228 track · L1231-1275 rebuild · L1278-1292 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -816,7 +816,13 @@ class _Track:
                 continue
             keep[ref] = am[ref]
             sha, was = str(h.get('sha') or ''), am[ref] if isinstance(am[ref], dict) else {}
+            if was.get('cancel') and not process_gates.mark_stands(was['cancel'], m['proj'], m['iid'], str(h.get('source_branch') or '')):
+                was = keep[ref] = {k: v for k, v in was.items() if k != 'cancel'}
+                jsonio.update_tracking(lambda t, ref=ref, was=was: t.setdefault('automerge', {}).update({ref: was}))
             if why := was.get('cancel') or process_gates.standing_no(m['proj'], m['iid'], str(h.get('source_branch') or '')):   # the owner's no, or his yes taken back
+                if why.startswith('unreadable decision record'):   # nobody said no: held, never cancelled for good
+                    self.say(f'HOLD {ref}: {why}')
+                    continue
                 left = process_gates.take_back(ref, why)
                 keep.pop(ref)   # take_back keeps what the host did not cancel
                 self.say(f"{'NEEDS CANCEL' if 'NOT confirmed' in left else 'HOLD'} {ref}: {why}; {left}")

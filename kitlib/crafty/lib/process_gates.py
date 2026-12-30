@@ -3,7 +3,7 @@ devtools.py runs process_gate and process_docs over its own config. steps.policy
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
 Sections: L18-43 steps · L46-132 merge order · L135-375 gate · L378-540 process docs · L543-557 waits · L560-614 api budget ·
-  L617-1073 deploy words
+  L617-1093 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -814,6 +814,21 @@ def standing_no(repo, iid, branch=''):
     return _no_text(no[2], no[3] if no[3] != 'yes' else 'no') if no else ''
 
 
+def mark_stands(why, repo, iid, branch=''):
+    """False once the answer behind a cancel mark (its text names the record) no longer holds: that no was withdrawn, or a newer clear yes covers the MR."""
+    from _kit import clock, decisions
+    ref, bad = f'{_checkout_name(repo)}!{iid}', []
+    recs = decisions.records(bad=bad)
+    r = next((x for x in recs if x.get('id') and re.search(rf"(?<![\w-]){re.escape(str(x['id']))}(?![\w-])", str(why))), None)
+    if bad or not r:
+        return True
+    gone = r.get('status') == 'withdrawn'
+    if gone and '(taken back)' not in str(why):   # the no itself was taken back
+        return False
+    since = clock.parse(r.get('withdrawnAt'), naive=True) or dt.datetime.max if gone else _at(r)
+    return not any(k == 'yes' and not _is_no(x, k, ref) and (x.get('id') == r.get('id') or _at(x) > since) for x, k in _merge_answers(recs, [ref, branch]))
+
+
 def take_back(ref, why):
     """A merge set to go when green (<project>!<n>) ends: marked on the kit's list first (no sweep arms it), cancelled on the host, read again
     -> what happened, '' when none was set. Not proved: the mark stays and each sweep (track run) tries again."""
@@ -873,7 +888,12 @@ def end_merges(rec, was=''):
         if not (full := repo if ref in armed else proj_path(repo)):
             continue
         hit = lambda b='': any(x.get('id') == rec.get('id') and (ends or _is_no(x, k, ref)) for x, k in _merge_answers([r], [f'{_checkout_name(repo)}!{n}', b]))
-        if hit() or ref in armed and '/' in f"{rec.get('item')}{rec.get('branches') or ''}" and hit(_branch_of(full, n)):
+        try:
+            on = hit() or ref in armed and '/' in f"{rec.get('item')}{rec.get('branches') or ''}" and hit(_branch_of(full, n))
+        except Exception as e:   # the answer is written: the agent that waits for it is still woken
+            out.append(f'{ref}: its branch could not be read ({type(e).__name__}: {str(e)[:120]}): cancel its scheduled merge on the MR if this answer covers it')
+            continue
+        if on:
             out += [x] if (x := take_back(f'{full}!{n}', f"{rec.get('id')}: {str(rec.get('answer') or '')[:60]}" + (' (taken back)' if rec.get('status') == 'withdrawn' else ''))) else []
     return out
 
