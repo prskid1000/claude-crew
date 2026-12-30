@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-800 prepush · L803-840 land · L843-974 weekly tests · L977-1004 state lint · L1007-1070 precommit ·
-  L1073-1339 health verb · L1342-1361 moved"""
+  L691-806 prepush · L809-846 land · L849-980 weekly tests · L983-1010 state lint · L1013-1076 precommit ·
+  L1079-1345 health verb · L1348-1367 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -719,21 +719,27 @@ def push_revs(ups, remote, root=None):
 
 
 def commit_secrets(revs, root=None):
-    """The pre-push 'SECRET' lines: a key on an added line of any of these commits (gitleaks, else precheck's key forms): file and line,
-    never the value. A scan that did not run is a line too."""
+    """The pre-push 'SECRET' lines: a key on an added line or in the message of any of these commits (precheck's key forms, and gitleaks where it is
+    installed: that one skips lock files, merges and what an allow comment names): file and line, never the value. A scan that did not run is a line too."""
     from crafty.adapters import precheck
     root, out = root or _root(), []
+    key_form = lambda t: next((k for k, rx in precheck.SECRET_RX if k != 'secret literal' and rx.search(t)), '')   # that one guesses by the name beside it
     for i in range(0, len(revs), 500):   # Windows caps a command line at 32,767 characters
         part = revs[i:i + 500]
         hits, err = precheck.gitleaks(root, ' '.join(['--no-walk', *part]))
-        if hits is None and not err:
-            r = proc.git(root, 'show', '--format=', '--unified=0', '--no-color', '--no-ext-diff', *part)
-            err = f'git show exit {r.code}' if r.code else ''
-            hits = [h for h in precheck.secret_hits(r.out) if h[2] != 'secret literal']   # that one guesses by the name beside it
+        r = proc.git(root, '-c', 'core.quotepath=off', 'show', '--format=', '--unified=0', '--no-color', '--no-ext-diff', '--no-textconv', '--text',
+                     '--src-prefix=a/', '--dst-prefix=b/', '--remerge-diff', *part)
+        said = proc.git(root, 'show', '-s', '--format=%x00%H%n%B', *part)
+        err = err or next((f'git show exit {x.code}' for x in (r, said) if x.code), '')
         if err:
             return [f'SECRET SCAN the pushed commits were not scanned: {err}']
+        found = {(f, n): k for f, n, k in hits or []}
+        for f, n, t in precheck.added_lines(r.out):
+            if k := key_form(t):
+                found.setdefault((f.rstrip('\t'), n), k)   # git ends a name with a blank in it with a tab
         out += [f'SECRET      {f}:{n} ({k}) in a pushed commit: take it out of that commit (git log --oneline -- {f}; amend or rebase) and replace '
-                'the key. A made-up value: build it from parts' for f, n, k in hits]
+                'the key. A made-up value: build it from parts' for (f, n), k in found.items()]
+        out += [f'SECRET      the message of {m[:8]} holds a key ({k}): reword that commit and replace the key' for m in said.out.split('\0')[1:] if (k := key_form(m))]
     return out
 
 
