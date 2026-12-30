@@ -485,7 +485,7 @@ def parse_jam_transcript(p):
 def endpoint_up(base, timeout=5):
     """Return True if local OpenAI-compatible STT HTTP server at base responds."""
     try:
-        urllib.request.urlopen(urllib.request.Request(base.rstrip('/') + '/v1/models', headers={'User-Agent': 'kit-media-evidence'}), timeout=timeout).read(200)
+        net.open_url(urllib.request.Request(base.rstrip('/') + '/v1/models', headers={'User-Agent': 'kit-media-evidence'}), timeout).read(200)
         return True
     except urllib.error.HTTPError:   # it answered (no /v1/models route): up
         return True
@@ -560,7 +560,7 @@ def transcribe(path, info, fj, out_dir):
         try:
             body, ctype = multipart({'model': c['model']}, 'file', piece)
             req = urllib.request.Request(c['baseUrl'].rstrip('/') + c['path'], body, {'Content-Type': ctype, 'User-Agent': 'kit-media-evidence'})
-            txt = json.loads(urllib.request.urlopen(req, timeout=int(c['timeoutSec'])).read()).get('text', '').strip()
+            txt = json.loads(net.open_url(req, int(c['timeoutSec'])).read()).get('text', '').strip()
         except (urllib.error.URLError, OSError, ValueError, http.client.HTTPException) as e:
             return {'source': 'stt', 'reason': f'local STT failed at {mmss(a)}: {e}', 'segments': segs, 'degraded': True, 'sec': round(time.time() - t0, 1)}
         finally:

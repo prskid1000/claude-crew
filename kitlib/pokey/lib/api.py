@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-447 call · L450-504 verb"""
+Sections: L16-103 auth · L106-454 call · L457-511 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, net, params, paths
@@ -133,6 +133,13 @@ def _hmap(pairs):
         val = '[redacted]' if re.search(sk, str(k), re.I) or re.search('(?i)cookie', str(k)) else str(v)
         m[lk] = f'{m[lk]}, {val}' if lk in m and m[lk] != '[redacted]' else val
     return m
+
+
+class HttpsCookies(http.cookiejar.DefaultCookiePolicy):
+    """A cookie an https answer set goes to https only, marked Secure or not: a redirect of the login to http takes no session along."""
+    def set_ok(self, cookie, request):
+        cookie.secure = cookie.secure or request.type == 'https'
+        return super().set_ok(cookie, request)
 
 
 def send_http(method, uri, headers, body, ctype, timeout, ctx=None, handlers=(), ua=None):
@@ -314,7 +321,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
             b = {'grant_type': 'refresh_token', 'refresh_token': st['rt'], **({'client_id': cid} if cid else {})}
         lu = fill(a.get('path') if re.match(r'^https?://', str(a.get('path') or '')) else base + str(a.get('path') or ''))
         form = a.get('contentType') == 'form' or refresh
-        jar = http.cookiejar.CookieJar()
+        jar = http.cookiejar.CookieJar(HttpsCookies())
         hd = dict(mark['headers']) if mark else {}
         data = urllib.parse.urlencode({k: '' if v is None else v for k, v in b.items()}) if form else json.dumps(b)
         code, content, _, _ = send_http('POST', lu, hd, data, 'application/x-www-form-urlencoded' if form else 'application/json', params.num('api.loginTimeoutSec'), ctx, [urllib.request.HTTPCookieProcessor(jar)],

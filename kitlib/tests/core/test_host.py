@@ -862,6 +862,20 @@ def test_a_login_stays_with_the_host_it_was_sent_to(hst, hop, monkeypatch, name)
     assert 'made-up' not in str(hop.seen['/there'])
 
 
+def test_a_new_sender_goes_through_open_url():
+    """urlopen and an opener of its own take a login along on a redirect: only these files, which send none, have one."""
+    import re
+    import os.path as osp
+    kit = osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))))
+    free = {'kitlib/_kit/net.py', 'kitlib/bossy/kitbag_faults.py', 'kitlib/bossy/lib/dash_live.py', 'kitlib/bossy/lib/setup_check.py', 'kitlib/crafty/lib/task_files.py', 'skills/reversy/scripts/lib.py'}   # faults: a pattern's text; task_files follows none by itself
+    own = set()
+    for top in ('kitlib', 'skills'):
+        for d, ds, fs in os.walk(osp.join(kit, top)):
+            ds[:] = [x for x in ds if x not in ('node_modules', '__pycache__', 'tests')]
+            own |= {osp.relpath(osp.join(d, f), kit).replace(os.sep, '/') for f in fs if f.endswith('.py') and re.search(r'request\.(?:urlopen|build_opener)\b|import[^\n]*\b(?:urlopen|build_opener)\b', open(osp.join(d, f), encoding='utf-8').read())}
+    assert own == free
+
+
 def test_same_place_is_host_port_and_no_step_down_from_https():
     same = net.same_place
     assert same('https://h/a', 'https://H:443/b') and same('http://h/a', 'https://h/a') and same('http://h:80/a', 'http://h/b')

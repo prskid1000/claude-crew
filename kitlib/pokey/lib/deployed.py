@@ -7,7 +7,7 @@ import base64, contextlib, copy, datetime, fnmatch, json, os, queue, re, subproc
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
 
-from _kit import adapters, clock, host, log, stops
+from _kit import adapters, clock, host, log, net, stops
 from _kit.config import setting, split_list, value
 from _kit.fmt import text_of as _s
 from _kit.jsonio import compact, read_json, read_jsonl, write_atomic
@@ -163,7 +163,7 @@ def http_get(u):
     pm = test_mark()   # a probe is env traffic too: it names its sender
     hd = {**pm['headers'], 'User-Agent': pm['ua']} if pm else {}
     try:
-        with urllib.request.urlopen(urllib.request.Request(u, headers=hd), timeout=30) as res:   # param-ok: hang bound
+        with net.open_url(urllib.request.Request(u, headers=hd), 30) as res:   # param-ok: hang bound
             return res.status, res.read().decode('utf-8', errors='replace')
     except urllib.error.HTTPError as e:
         return e.code, ''
