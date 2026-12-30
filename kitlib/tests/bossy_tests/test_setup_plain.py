@@ -204,22 +204,19 @@ def test_python_version_and_packages_named(monkeypatch):
     for f in ('README.md', 'SETUP.md'):
         assert set(re.findall(r'Python \d+\.\d+\+', text(f))) == {low}, f
     spec = importlib.util.spec_from_file_location('kit_old', osp.join(root, 'kitlib', '_kit', '__init__.py'))
-    with monkeypatch.context() as mp, pytest.raises(SystemExit, match=re.escape(f'the kit needs {low}, this is 3.11')):
+    with monkeypatch.context() as mp, pytest.raises(RuntimeError, match=re.escape(f'the kit needs {low}, this is 3.11')):
         mp.setattr(sys, 'version_info', (3, 11, 9))
         spec.loader.exec_module(importlib.util.module_from_spec(spec))
 
     named = {n.lower() for v in sc.PACKAGES.values() for n in v} | {'pywin32'}   # listed on Windows only
-    pip = {'PIL': 'pillow', 'yaml': 'pyyaml', 'cv2': 'opencv-python', 'win32com': 'pywin32', 'packaging': 'pytest'}   # packaging comes with pytest
+    pip = {**{v: k for k, v in sc.IMPORTS.items()}, 'packaging': 'pytest'}   # packaging comes with pytest
     files = [osp.join(d, f) for d, ds, fs in os.walk(osp.join(root, 'kitlib')) if ds.sort() is None and 'node_modules' not in d for f in fs if f.endswith('.py')]
     own = {osp.splitext(osp.basename(f))[0] for f in files} | {osp.basename(osp.dirname(f)) for f in files} | set(sys.stdlib_module_names)
     used = {m for f in files for m in re.findall(r'(?m)^ *(?:from +(?=\w[\w.]* +import )|import +(?=\w[\w.]*(?: as \w+)? *(?:$|#|,)))(\w+)', open(f, encoding='utf-8-sig').read()) if m not in own}
     assert 'psutil' in used and not {m for m in used if pip.get(m, m).lower() not in named}, used
 
-    def version(name):
-        if name in gone:
-            raise sc.importlib.metadata.PackageNotFoundError(name)
-        return '1'
-    monkeypatch.setattr(sc.importlib.metadata, 'version', version)
+    find = importlib.util.find_spec
+    monkeypatch.setattr(sc.importlib.util, 'find_spec', lambda n, *a: (None if pip.get(n, n) in gone else True) if pip.get(n, n).lower() in named else find(n, *a))
     monkeypatch.setattr(sc, 'setup_machine_info', lambda machine='': {'ramGB': 0.0, 'cores': 8, 'gpu': '', 'vramGB': 0.0, 'freeGB': 500.0})
     monkeypatch.setattr(sc, '_cfg_merged', lambda kit: {'localEnv': {'envs': {'shop': {}}}})
     monkeypatch.setattr(sc, '_root', lambda: root)
