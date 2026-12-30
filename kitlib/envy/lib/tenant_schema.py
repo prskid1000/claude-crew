@@ -1,7 +1,7 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-48 small helpers · L51-378 tenants · L381-820 tenant import"""
+Sections: L18-48 small helpers · L51-388 tenants · L391-830 tenant import"""
 import collections, contextlib, copy, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
@@ -251,15 +251,20 @@ def _busy_why(st):
     return ', '.join(list(st['leases']) + list(st['holds']) + ([f"train {st['train'].get('id')}"] if st.get('train') else []))
 
 
+_CLAIMED = {}   # env -> this process's claim: an import inside its verb's claim takes no second one
+
+
 @contextlib.contextmanager
 def _claim_env(e, what, tenants, dry_run=False):
     """Hold env e for one tenant import or drop, from its first check to its end: no train starts, a second import or drop is refused.
     Yields the check to repeat before the write: a lease or hold may have come since."""
-    k = f"{what} {', '.join(tenants)}"
+    k = _CLAIMED.get(e) or f"{what} {', '.join(tenants)}"
 
     def free(x, own=k):
         if x.get('train') or x['leases'] or [h for h in x['holds'] if h != own]:
             raise RuntimeError(f'[{e}] {what} refused: the env is in use ({_busy_why(x)}): run it with no lease, hold or train')
+        if own and own not in x['holds']:
+            raise RuntimeError(f'[{e}] {what} stopped: its claim on the env is gone: run it again')
 
     def take(x):
         state.prune(x, e)
@@ -268,10 +273,15 @@ def _claim_env(e, what, tenants, dry_run=False):
     if dry_run:
         yield lambda: None
         return
+    if e in _CLAIMED:
+        yield lambda: free(state.read_state(e))
+        return
     state.update_state(e, take)
+    _CLAIMED[e] = k
     try:
         yield lambda: free(state.read_state(e))
     finally:
+        _CLAIMED.pop(e, None)
         state.update_state(e, lambda x: x['holds'].pop(k, None))
 
 
@@ -283,6 +293,12 @@ def _delete_sql(adm, dels):
 def tenant_drop(e, names, dry_run=False):
     """Generator dropping named tenants (refused for kept tenants or active lease/hold/train) in one transaction per tenant,
     dropping the schema after commit, then recounting and running tenants.verify."""
+    with _claim_env(e, 'tenant drop', _list(names), dry_run) as busy:
+        yield from _drop_tenants(e, names, busy, dry_run)
+
+
+def _drop_tenants(e, names, busy, dry_run):
+    """tenant_drop's work inside its claim: the list, every plan, the mark, then one tenant after the other."""
     t = tenant_cfg(e)
     lst = get_tenant_list(e)
     bad, canon = [], []
@@ -297,12 +313,6 @@ def tenant_drop(e, names, dry_run=False):
     if bad:
         raise RuntimeError(f"[{e}] tenant drop refused: {'; '.join(bad)}")
     names = list(dict.fromkeys(canon))   # the listed name: a case-sensitive server drops only that spelling
-    with _claim_env(e, 'tenant drop', names, dry_run) as busy:
-        yield from _drop_tenants(e, t, lst, names, busy, dry_run)
-
-
-def _drop_tenants(e, t, lst, names, busy, dry_run):
-    """tenant_drop's work inside its claim: every plan, the mark, then one tenant after the other."""
     adm = str(t['schema'])
     stay = [r['name'] for r in lst if not kitlib.ci_in(r['name'], names)]
     plans = {n: get_tenant_plan(e, n, stay) for n in names}   # every plan before any delete: one blocked tenant stops them all
