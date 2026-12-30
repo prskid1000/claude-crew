@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-718 train worker · L721-910 restore and record · L913-1329 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-725 train worker · L728-917 restore and record · L920-1336 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -213,7 +213,8 @@ def _train_request_layers(c, r):
         for rn in c.env_repos:
             if r.get('branch') in [x.get('branch') for x in want[rn]]:
                 want[rn] = [x for x in want[rn] if x.get('branch') != r.get('branch')]
-                c.drops.setdefault(rn, []).append(r.get('id'))
+                if r.get('branch') in [x.get('branch') for x in c.cur[rn]]:   # only a live layer can stay
+                    c.drops.setdefault(rn, []).append(r.get('id'))
                 if rn not in affected:
                     affected.append(rn)
     elif kind == 'refresh':
@@ -339,11 +340,17 @@ def _train_build(c, rn, kept, is_new):
     return kept
 
 
+def _mix(base, new):
+    """The base layers with the new ones on top; a new version replaces its branch's old one."""
+    return [l for l in base if l.get('branch') not in [x.get('branch') for x in new]] + list(new)
+
+
 def _train_culprits(c, rn, is_new, bst):
     """A failed build: the target + live layers must build, then each pass drops one culprit; the layers that build, or None."""
     e, r, results, notes = c.e, c.env_repos[rn], c.results, c.notes
     base = [l for l in bst['kept'] if not is_new(l)]
     cands = [l for l in bst['kept'] if is_new(l)]
+    base += [l for l in c.cur[rn] if l.get('branch') in [x.get('branch') for x in cands]]   # the live version of a branch deployed again
 
     def try_(set_):
         code.sync_repo(e, r, list(set_), no_fetch=True)
@@ -362,7 +369,7 @@ def _train_culprits(c, rn, is_new, bst):
             results[q['id']] = {'outcome': 'failed', 'message': f"{rn} does not build without it either: the layer stays ({bst['err']})"}
         code.sync_repo(e, r, list(c.cur[rn]), no_fetch=True)   # worktree back on the live code
         return None
-    kept = base + _train_bisect(c, rn, base, cands, try_, bst)
+    kept = _mix(base, _train_bisect(c, rn, base, cands, try_, bst))
     bst['kept'] = kept
     code.sync_repo(e, r, kept, no_fetch=True)
     err = code.build_repo(e, rn)
@@ -381,12 +388,12 @@ def _train_culprits(c, rn, is_new, bst):
 def _train_bisect(c, rn, base, cands, try_, bst):
     """Bisect the new layers: each pass rejects the first one whose addition breaks the build; the candidates left."""
     for _ in range(len(cands)):   # each pass drops one culprit
-        if not cands or try_(base + cands):
+        if not cands or try_(_mix(base, cands)):
             break
         lo, hi, fail_log = 1, len(cands), bst['err']
         while lo < hi:
             mid = (lo + hi) // 2
-            if try_(base + cands[:mid]):
+            if try_(_mix(base, cands[:mid])):
                 lo = mid + 1
             else:
                 hi, fail_log = mid, bst['err']
@@ -417,7 +424,7 @@ def _train_take_out_failed(c):
         gone = [k for k in c.drops.get(rn) or [] if k in failed]   # a failed drop: its layer comes back, at its old place
         c.drops[rn] = [k for k in c.drops.get(rn) or [] if k not in gone]
         have = [l for l in repo_out[rn]['layers'] if l.get('request') not in failed]
-        br = [q.get('branch') for q in c.reqs if q['id'] in gone]
+        br = [q.get('branch') for q in c.reqs if q['id'] in gone] + [l.get('branch') for l in repo_out[rn]['layers'] if l.get('request') in failed]   # a failed new version: the live one comes back
         cur = [l.get('branch') for l in c.cur[rn]]
         keep = sorted([l for l in c.cur[rn] if l.get('branch') in br] + have, key=lambda l: cur.index(l['branch']) if l.get('branch') in cur else len(cur))
         print(f'[{e}] {rn} : taking out layers whose request failed in another repo')

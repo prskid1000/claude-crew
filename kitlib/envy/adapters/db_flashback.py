@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-312 binlog · L315-451 row events · L454-716 flashback · L719-799 touched · L802-861 slices · L864-980 structure ·
-  L983-1033 objects · L1036-1104 guard · L1107-1163 moved
+Sections: L42-312 binlog · L315-451 row events · L454-734 flashback · L737-817 touched · L820-879 slices · L882-1000 structure ·
+  L1003-1053 objects · L1056-1124 guard · L1127-1183 moved
 """
 import argparse, base64, gzip, hashlib, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -182,7 +182,7 @@ def ddl_of(sql, db):
         if kind == 'object': sch, t = split_name(m.group(2), db); return [{'schema': sch, 'table': t, 'kind': 'object', 'object': m.group(1).upper(), 'op': s.split()[0].upper()}]
         sch, t = split_name(m.group(1), db)
         r = {'schema': sch, 'table': t, 'kind': kind}
-        rn = re.search(r'(?i)\bRENAME\s+(?:(?:TO|AS)\s+)?' + NAME + r'\s*(?:,|$)', s) if kind == 'alter' else None
+        rn = next((x for x in re.finditer(r"(?i)'(?:[^'\\]|\\.)*'|\bRENAME\s+(?:(?:TO|AS)\s+)?" + NAME + r'\s*(?:,|$)|`[^`]*`', s) if x.group(1)), None) if kind == 'alter' else None   # not a word of a text or a name
         if rn: sb, tb = split_name(rn.group(1), sch); r.update(kind='rename', to=f'{sb}.{tb}')
         elif kind == 'alter' and re.search(r'(?i)\b(TRUNCATE|DROP|EXCHANGE|DISCARD)\s+(PARTITION|TABLESPACE)\b', s): 
             r['kind'] = 'truncate'   # its rows go with no row event
@@ -617,7 +617,19 @@ def flashback(a, db, schemas, frm, to, skips):
         with open(sp, 'w', encoding='utf-8') as spool: res = scan(a, schemas, skips, frm, to, spool, frozenset(m['trig']) | {t for t, cs in m['cols'].items() if any(c['type'] == 'float' for c in cs)}, cmap, cut)
         names, groups, fde = res.pop('names'), res.pop('groups'), res.pop('fde')
         with open(sp, encoding='utf-8') as fh: rows = [json.loads(l) for l in fh]
+        full = set()
+        moved = set()
         for r in rows: r['names'] = names[r['n']] if 'n' in r else None   # its columns when it was written: a DDL may have moved them since
+        ren = [(key(d['at']), f"{d['schema']}.{d['table']}", d['to']) for d in res['ddl'] if d['kind'] == 'rename']
+        for r in rows:   # rows written under a later name of a table: undone on the name it has at the mark
+            t = o = f"{r['s']}.{r['t']}"
+            for at, was, now in reversed(ren):
+                if at < key(r['at']) and now == t: t = was
+            if t == o or o in m['cols'] or t not in m['cols'] or t in cut: continue
+            r['s'], r['t'] = t.split('.', 1)
+            for x, n in ((o, -1), (t, 1)): res['tables'].setdefault(x, {'insert': 0, 'update': 0, 'delete': 0})[r['op']] += n
+            if not any(res['tables'][o].values()): del res['tables'][o]
+            moved.add(t)
         made = {f"{d['schema']}.{d['table']}" for d in res['ddl'] if d['kind'] == 'create'}   # created after the mark: gone again, rows too
         for t in sorted(res['tables']):
             if t not in m['cols'] and t not in made: fb.setdefault(t, 'it does not exist now and no mark kept its slice')
@@ -631,7 +643,7 @@ def flashback(a, db, schemas, frm, to, skips):
             if any(t in m['cols'] and any(k < first.get(gi, (0, 0)) for k in ddl_at.get(t, [])) for t in group_tables(g, cmap)): misfit.add(gi); continue
             try: invert_group(g, schemas, {}, cmap)
             except (ValueError, IndexError, struct.error): misfit.add(gi)
-        suspend = set()   # their tables' triggers are dropped while the SQL inverse runs, then created again
+        suspend = {t for t in moved if t in m['trig']}   # their tables' triggers are dropped while the SQL inverse runs, then created again
         for gi in misfit:
             suspend |= {t for t in group_tables(groups[gi], cmap) if t in m['trig']}
             for t in group_tables(groups[gi], cmap):
@@ -646,6 +658,12 @@ def flashback(a, db, schemas, frm, to, skips):
             if r['s'] == JOURNAL or t not in m['cols'] or t in fb: continue
             if any(v[0] == 'partial' for img in (r.get('before') or {}, r.get('after') or {}) for v in img.values()): fb[t] = 'partial JSON updates in the binlog (binlog_row_value_options = PARTIAL_JSON): no before image'; continue
             if not r['names'] and t in ddl_at: fb[t] = 'its structure changed after the mark and the binlog has no column names (binlog_row_metadata = FULL)'; continue
+            img = resolve(r, m['cols'][t], r['names'])
+            lost = [c['name'] for c in m['cols'][t] if not c['gen'] and c['name'] not in img['before']] if a.cmd != 'plan' and img and r['op'] != 'insert' else []
+            was, now = [(t, repr([d.get(c['name']) for c in m['cols'][t] if c['pk']])) for d in ((img or {}).get('before') or {}, (img or {}).get('after') or {})]
+            if r['op'] == 'insert': full.add(now)
+            elif not lost or was in full: full |= {was, now}   # an older row event of it has every column: its inverse, run last, puts them back
+            elif r['op'] == 'delete': fb[t] = f"a row deleted after the mark had no column {', '.join(lost)} any more: its value cannot be put back"; continue
             r['rimg'] = {k: {n: v[1] for n, v in d.items()} for k, d in (resolve(r, m['cols'][t], r['names']) or {}).items()}
         for t in {f"{r['s']}.{r['t']}" for r in rows} & set(cut):
             if t in m['cols'] and not any(c['pk'] for c in m['cols'][t]): fb.setdefault(t, 'no primary key: rows written between the mark and its slice cannot be told apart')
@@ -906,6 +924,8 @@ def inverse_alter(sch, t, cur, old):
         if n in cc and cc[n] != oc[n]: out.append(f'ALTER TABLE {tn} MODIFY COLUMN {q(n)} {oc[n]};')
         elif n not in cc: out.append(f"ALTER TABLE {tn} ADD COLUMN {q(n)} {oc[n]} {'FIRST' if i == 0 else 'AFTER ' + q(names[i - 1])};")
     out += [f'ALTER TABLE {tn} ADD {ok[n]};' for n in ok if ck.get(n) != ok[n]]
+    note = lambda c: (re.search(r" COMMENT=('(?:[^'\\]|\\.|'')*')", c[body_end(c) + 1:]) or [0, "''"])[1]
+    if note(cur) != note(old): out.append(f'ALTER TABLE {tn} COMMENT = {note(old)};')
     return out, [f'ALTER TABLE {tn} ADD {of[n]};' for n in of if cf.get(n) != of[n]], ren
 
 

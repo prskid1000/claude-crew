@@ -108,11 +108,26 @@ def test_mask_reads_every_insert_form(tmp_path):
         with pytest.raises(ValueError, match=f'mask: .*{why}') as x:
             run(sql)
         assert 'real' not in str(x.value).lower()   # the error names no value
+    one = f'INSERT INTO `u` VALUES {r1};\n'
+    for sql in ('SET x="it\'s"; ' + one, "ALTER TABLE `o'k` ENABLE KEYS; " + one, "UNLOCK TABLES /* o'k */; " + one.replace('INSERT', 'REPLACE'), "/* it's */ " + one, "/* a\nit's */ " + one,
+                f'DELIMITER ;;\n{one}DELIMITER ;\n', f'DELIMITER ;;\nCREATE TRIGGER `t` BEFORE INSERT ON `u` FOR EACH ROW BEGIN\nEND ;;\n{one}DELIMITER ;\n'):
+        with pytest.raises(ValueError, match='mask: '):   # an odd quote in a text, a name or a comment hides no insert
+            run(sql, scanEmails=False)
+    assert run("INSERT INTO `o'k` VALUES\n(1,'x@real.co');\n".replace("`o'k`", '`u` (`id`,`note`)') + one)[2].rows == 2
+    b = "CREATE TABLE `o'k` (\n  `id` int,\n  `d` blob,\n  `first_name` national varchar(90),\n  `login` nvarchar(90)\n) ENGINE=InnoDB;\nINSERT INTO `o'k` VALUES\n"
+    got = run(f"{b}(1,_binary 'ann@real.co','Realname','cy'),\n(2,0x00FF,NULL,NULL);\n")[1].split('VALUES ')[1]
+    assert got.startswith("(1,_binary 'u") and 'real' not in got.lower() and "'cy'" not in got and '(2,0x00FF,NULL,NULL);' in got
+    with pytest.raises(ValueError, match='0x value holds an e-mail address'):
+        run(f"{b}(1,0x{'ann@real.co'.encode().hex()},NULL,NULL);\n")
     assert run(f'INSERT IGNORE INTO `u` VALUES\n{r1},\n{r2};\n', skipData=['u'])[1] == '-- Dump completed\n'
     plain = 'CREATE TABLE `p` (\n  `n)o` int,\n  `m` blob\n) ENGINE=InnoDB;\n'
     with pytest.raises(ValueError, match='after row 1'):   # a second insert on the line of a table with nothing to mask
         run(f'{plain}INSERT INTO `p` VALUES (1,NULL); INSERT INTO `u` VALUES {r1};\n', scanEmails=False)
-    for code in ("DELIMITER ;;\nINSERT INTO `log` VALUES (new.id);\nDELIMITER ;\n", "DELIMITER ;;;\nINSERT INTO `log` VALUES (new.id);\nDELIMITER ;\n",
+    trig = "/*!50003 CREATE*/ /*!50017 DEFINER=`a`@`%`*/ /*!50003 TRIGGER `g` AFTER INSERT ON `u` FOR EACH ROW BEGIN\nINSERT INTO `log` VALUES (new.id);\nEND */;;\n"
+    (tmp_path / 'd.sql').write_text(f'{head}DELIMITER ;;;\n{trig}DELIMITER ;\n')
+    assert dump_tables(str(tmp_path / 'd.sql')) == {'u': False}   # the insert of a routine is no row of the table
+    trig = trig.replace('DEFINER=`a`@`%`', '')
+    for code in (f'DELIMITER ;;\n{trig}DELIMITER ;\n', f'DELIMITER ;;;\n{trig}DELIMITER ;\n',
                  "/*!50001 CREATE VIEW `v` AS select '; replace me' AS `x` */;\n", f"{plain}INSERT INTO `p` (`n)o`, `m`) VALUES (1,_binary 'a');\n"):
         assert run(code)[1].startswith(code)
 
@@ -413,7 +428,18 @@ MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL betw
     'quoted': ('', 'TRUNCATE `kt_m` . `t`', ''),
     'column-first': ("INSERT INTO t (v) VALUES ('2')", "ALTER TABLE t ADD COLUMN c int FIRST; UPDATE t SET v = 'x2' WHERE id = 1", ''),
     'column-first-truncated': ("INSERT INTO t (v) VALUES ('2')", "ALTER TABLE t ADD COLUMN c int FIRST; UPDATE t SET v = 'x2' WHERE id = 1; TRUNCATE TABLE t", ''),
-    'schema-dropped': ('', 'TRUNCATE TABLE t; DROP DATABASE kt_m; CREATE DATABASE kt_m', '')}
+    'schema-dropped': ('', 'TRUNCATE TABLE t; DROP DATABASE kt_m; CREATE DATABASE kt_m', ''),
+    'renamed-written': ('', "RENAME TABLE t TO t2; UPDATE t2 SET v = 'q' WHERE id = 1; DELETE FROM t2 WHERE id = 2; INSERT INTO t2 (v) VALUES ('n')", ''),
+    'alter-renamed-written': ('', "ALTER TABLE t RENAME TO t2; ALTER TABLE t2 ADD COLUMN c int FIRST; UPDATE t2 SET v = 'q', c = 1 WHERE id = 1; INSERT INTO t2 (c, v) VALUES (4, 'n')", ''),
+    'renamed-back': ('', "RENAME TABLE t TO t2; UPDATE t2 SET v = 'q' WHERE id = 1; RENAME TABLE t2 TO t; DELETE FROM t WHERE id = 3", ''),
+    'renamed-written-trigger': ("CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW SET NEW.v = CONCAT(NEW.v, '!')", "RENAME TABLE t TO t2; UPDATE t2 SET v = 'q' WHERE id = 1; DELETE FROM t2 WHERE id = 2", ''),
+    'comment-changed': ('', "ALTER TABLE t COMMENT = 'it''s new'; DELETE FROM t WHERE id = 1", ''),
+    'comment-says-rename': ('', "ALTER TABLE t DROP COLUMN v, COMMENT 'rename it, soon'", ''),
+    'column-dropped-row-known': ('', "UPDATE t SET v = 'q' WHERE id = 1; ALTER TABLE t DROP COLUMN v; DELETE FROM t WHERE id = 1", ''),
+    'column-dropped-new-row': ('', "INSERT INTO t (v) VALUES ('n'); ALTER TABLE t DROP COLUMN v; DELETE FROM t WHERE id = 4", ''),
+    # a value the binlog never held: the table is named, not called restored
+    'lost: column-dropped': ('', 'ALTER TABLE t DROP COLUMN v; DELETE FROM t WHERE id = 1', ''),
+    'lost: column-renamed': ('', "ALTER TABLE t CHANGE v w varchar(9); DELETE FROM t WHERE id = 1", '')}
 
 
 @pytest.mark.real
@@ -437,7 +463,7 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
             sql(f'USE kt_m; {mig}')
             err, left = back('m1', ['kt_m']), [f['table'] for f in db.RESTORE_FALLBACK if f['table'] != 'kt_m.*']
             got = sql('SELECT CONCAT(id, v) FROM kt_m.t ORDER BY id') if sql("SHOW TABLES IN kt_m LIKE 't'") else 'no table'
-            if err or left or got != ['1x', '2y', '3z']:
+            if err or (left != ['kt_m.t'] if case.startswith('lost: ') else left or got != ['1x', '2y', '3z']):
                 bad[case] = (err, left, got)
     finally:
         sql('DROP DATABASE IF EXISTS kt_m')

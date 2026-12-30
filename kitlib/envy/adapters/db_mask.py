@@ -1,7 +1,7 @@
 """db_mask.py: db_flashback.py's mask verb: one schema (mysqldump, streamed) or a dump file -> a masked SQL file (moved from
 db_flashback.py; it re-exports the names). Usage: python -X utf8 db_flashback.py mask ... (no CLI of its own).
 Exit codes: none (library).
-Sections: L13-252 mask"""
+Sections: L13-270 mask"""
 import hashlib, json, os, re, subprocess, tempfile
 try:
     from db_flashback import q   # run by db_flashback.py: the adapters folder leads sys.path
@@ -35,8 +35,16 @@ SPACE = re.compile(r'\s*')
 NAME = r'(?:`(?:[^`]|``)+`|\w+)'
 INSERT = re.compile(rf'\s*(?:INSERT|REPLACE)\b[\w\s]*?\bINTO\s+(?:{NAME}\.)?({NAME})\s*(?:\(((?:`[^`]*`|[^`)])*)\)\s*)?VALUES\s*', re.I)
 WRITES = re.compile(r'(?:^\ufeff?|;|\*/|/\*M?!\d*)\s*(?:INSERT|REPLACE|UPDATE|LOAD\s+DATA)\b(?!\s*\()', re.I)   # a line that writes rows, whatever its form
-QUOTED = re.compile(r"'(?:[^'\\]|\\.)*'", re.S)
-writes = lambda x: WRITES.search(x) and WRITES.search(QUOTED.sub("''", x))   # not a word inside a text
+QUOTED = re.compile(r"""'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|`[^`]*`|/\*(?!M?!).*?(?:\*/|\Z)""", re.S)
+
+
+def writes(x):
+    """a line that writes rows: not a word inside a text, a name or a comment; a line whose quotes do not pair counts"""
+    if not WRITES.search(x): return False
+    y = QUOTED.sub(lambda m: ('*/' if m.group(0).endswith('*/') else "'") if m.group(0).startswith('/*') else '0', x)
+    return bool(WRITES.search(y) or re.search(r"""['"`]""", y))
+
+
 unname = lambda x: x[1:-1].replace('``', '`') if x.startswith('`') else x
 SQL_UNESC = {'0': '\0', "'": "'", '"': '"', 'b': '\b', 'n': '\n', 'r': '\r', 't': '\t', 'Z': '\x1a', '\\': '\\'}
 
@@ -130,18 +138,20 @@ class Masker:
         """a CREATE TABLE block -> the columns, the rule per text column"""
         cols = []
         for l in lines[1:]:
-            m = re.match(r'\s*`((?:[^`]|``)+)`\s+(\w+)(?:\((\d+)\))?', l)
+            m = re.match(r'\s*`((?:[^`]|``)+)`\s+(?:national\s+)?(\w+)(?:\((\d+)\))?', l, re.I)
             if m: cols.append((m.group(1).replace('``', '`'), m.group(2).lower(), int(m.group(3)) if m.group(3) else None))
         s.cols[t] = cols
         s.plan[t] = {}
         for c, typ, n in cols:
-            if typ not in ('char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext'): continue
+            if typ not in ('char', 'varchar', 'nchar', 'nvarchar', 'tinytext', 'text', 'mediumtext', 'longtext'): continue
             r = next((r for k, r in s.rules if s.fn(f'{t.lower()}.{c.lower()}', k)), None)
             if r and r['kind'] != 'keep': s.plan[t][c] = (r, n)
 
     def cell(s, raw, rule, n):
         if not raw.startswith("'"):
             if rule and raw.strip().upper() != 'NULL': raise ValueError('mask: a masked column holds a value that is no quoted text (0x..., _binary, a number)')
+            if raw.startswith('_binary') and "'" in raw: i = raw.index("'"); return raw[:i] + s.cell(raw[i:], None, n)
+            if s.scan and re.match(r'0x[0-9A-Fa-f]+$', raw) and EMAIL.search(bytes.fromhex(raw[2:].zfill((len(raw) - 1) // 2 * 2)).decode('latin-1')): raise ValueError('mask: a 0x value holds an e-mail address: give its column a rule or list its table in skipData')
             return raw
         v = re.sub(r'\\(.)', lambda x: SQL_UNESC.get(x.group(1), x.group(1)), raw[1:-1], flags=re.S)
         if rule:
@@ -189,21 +199,29 @@ class Masker:
 
     def statement(s, line, src):
         """an insert's first line + the lines up to its ';' outside a value (MariaDB writes each row on its own line)"""
-        got, odd = [], 0
+        got, odd = [], False
         while line:
             got.append(line)
-            odd ^= re.sub(r'\\.', '', line, flags=re.S).count("'") & 1   # an open value goes on in the next line
+            rest = line
+            if odd:   # a value opened on an earlier line
+                end = re.match(r"[^'\\]*(?:\\.[^'\\]*)*'", line, re.S)
+                rest = line[end.end():] if end else None
+            odd = rest is None or "'" in QUOTED.sub('', rest)   # a quote inside a name or a comment opens nothing
             if not odd and line.rstrip().endswith(';'): break
             line = next(src, '')
         return ''.join(got)
 
     def run(s, src, dst):
         """src: dump lines (str); dst: a writable text file. -> True once the dump's end line was seen"""
-        block, done, body, src = None, False, False, iter(src)
+        block, done, body, src = None, False, '', iter(src)
         for line in src:
-            if body:   # a routine / trigger / event body: its INSERT INTO / CREATE TABLE lines are code, never dump data
-                if line.rstrip('\r\n') == 'DELIMITER ;': body = False
-            elif re.fullmatch(r'DELIMITER ;;+', line.rstrip('\r\n')): body = True
+            if body:   # between DELIMITER lines: the lines of a CREATE (routine, trigger, event) are code, never dump data
+                if line.rstrip('\r\n') == 'DELIMITER ;': body = ''
+                else:
+                    if body == 'open' and re.match(r'\s*(?:/\*M?!\d*\s*)?CREATE\b', line, re.I): body = 'code'
+                    elif body == 'open' and writes(line): raise ValueError('mask: cannot read an insert between DELIMITER lines, outside a routine')
+                    if body == 'code' and line.rstrip().endswith(';;'): body = 'open'
+            elif re.fullmatch(r'DELIMITER ;;+', line.rstrip('\r\n')): body = 'open'
             elif block is not None:
                 block.append(line)
                 if writes(line): raise ValueError(f'mask: rows inside the CREATE TABLE of {block[0]}')
