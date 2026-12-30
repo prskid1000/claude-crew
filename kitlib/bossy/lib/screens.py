@@ -28,7 +28,7 @@ Exit codes: 0 ok, 1 down, 2 usage error. The design (owner 2026-12-28):
   when it rests on history, a check's median of earlier runs on its screen; else "no usual time yet".
 - Not shown: a browser the kit's session script did not start (an agent's own Chrome, Firefox and WebKit engines), an iPhone.
 
-Sections: L51-169 store · L172-365 browser · L368-435 phone · L438-574 who · L577-629 finder · L632-673 answers · L676-853 process"""
+Sections: L51-169 store · L172-365 browser · L368-435 phone · L438-575 who · L578-630 finder · L633-674 answers · L677-855 process"""
 import base64, collections, contextlib, glob, hashlib, io, json, os, re, secrets, socket, struct, subprocess, sys, threading, time
 import os.path as osp
 
@@ -502,7 +502,8 @@ def usual():
     if time.time() - _USUAL['at'] > 600:
         by = {}
         for f in glob.glob(osp.join(paths.kit_path('work'), 'qa-runs', '*', '*', 'results.json')):
-            checks = {str(c.get('id')): c for c in (cached(f) or {}).get('checks') or [] if isinstance(c, dict)}
+            r = cached(f)
+            checks = {str(c.get('id')): c for c in (r.get('checks') if isinstance(r, dict) else None) or [] if isinstance(c, dict)}
             _FILES.pop(f, None)   # not kept: hundreds of old files
             for cid, a, b in took(osp.dirname(f)):
                 k = like(checks.get(cid) or {})
@@ -739,6 +740,7 @@ def down_doc():
     if living:
         say = f"updating is slow, last at {time.strftime('%H:%M:%S', time.localtime(LAST['at']))}" if old else 'updating is slow'
         return {'now': now_ms(), 'note': old.get('note') or ('' if old.get('screens') or old and not need else 'Looking for test browsers and phones'), 'slow': say if age > 10 else '', 'screens': old.get('screens', [])}
+    old = old if old.get('screens') else {}   # an empty last answer says nothing about a browser opened since
     why = '' if not need else 'The recorder does not start (kitlib/bossy/lib/screens.py run shows why)' if DOWN[0] and time.time() - DOWN[0] > 30 else 'The recorder is starting'
     return {'now': now_ms(), 'note': old.get('note', why), 'slow': why if old else '', 'screens': old.get('screens', [])}
 

@@ -129,6 +129,9 @@ def test_a_late_recorder_keeps_its_tiles_a_dead_one_says_so(sc, kitbag, monkeypa
         assert get()['note'] == ''
         tabs['a'] = 1   # a test browser opened since: not 'none is running'
         assert get()['note'] == 'Looking for test browsers and phones'
+        runs[0], sc.LAST['at'] = False, time.time()   # it ended itself, then the browser opened
+        assert get()['note'] == 'The recorder is starting'
+        runs[0] = True
         sc.LAST['body'] = json.dumps(good).encode()
         assert get()['screens'] == good['screens']
         tabs.clear()
@@ -142,6 +145,11 @@ def test_an_unreadable_file_costs_its_own_screens_words_only(sc, monkeypatch):
             json.dump(r, fh)
     monkeypatch.setattr(sc, 'who', lambda a, rows: was(a, rows) if a == 'good' else int('n/a'))
     bad, good = screen(sc, 'bad', 1), screen(sc, 'good', 1)
+    os.makedirs(osp.join(sc.paths.kit_path('work'), 'qa-runs', 'q', 't'))
+    with open(osp.join(sc.paths.kit_path('work'), 'qa-runs', 'q', 't', 'results.json'), 'w', encoding='utf-8') as fh:
+        json.dump(['no object'], fh)
+    monkeypatch.setattr(sc, '_USUAL', {'at': 0.0, 'by': {}})
+    assert sc.usual() == {} and sc._USUAL['at']
     sc.facts()
     assert good.who['run'] == 'r1' and bad.who['name'] == 'bad' and sc.MEM['fault'].startswith('bad: ValueError')
     assert len(sc.screens_doc()['screens']) == 2
