@@ -108,6 +108,27 @@ def test_guard_server_stamps_loaded_kit_modules(tmp_path, monkeypatch):
     assert guard_server._changed(seen)
 
 
+def test_a_changed_setting_ends_the_server(tmp_path, monkeypatch):
+    """Kit review 2026-12-30: settings live as long as the process, so a warm guard judged by the old ones (holdMerge, protected branches) for up to hours."""
+    from _kit import config
+    monkeypatch.setattr(guard_server, 'SKILLS', str(tmp_path / 'none'))
+    monkeypatch.setattr(config, 'config_file', lambda kit=None: str(tmp_path / 'kit.local.json'))
+    monkeypatch.setattr(config, 'org_dir', lambda kit=None: str(tmp_path / 'org'))
+    (tmp_path / 'org').mkdir()
+    seen = {}
+    guard_server._changed(seen)
+    for n, f in enumerate(('kit.local.json', 'kit.personal.local.json', 'org/kit.org.json')):
+        assert not guard_server._changed(seen)
+        (tmp_path / f).write_text('{}')   # a new file, then an edit
+        assert guard_server._changed(seen), f
+        seen.clear()
+        guard_server._changed(seen)
+        os.utime(tmp_path / f, (n + 1, n + 1))
+        assert guard_server._changed(seen), f
+        seen.clear()
+        guard_server._changed(seen)
+
+
 def test_guard_server_unloadable_marks(kit_env, monkeypatch):
     monkeypatch.setattr(guard_server, '_guard', lambda: None)
     assert guard_server.main(['-Pipe', 'kit-test-noload']) == 1

@@ -1,7 +1,7 @@
 """guard_server.py: the warm PreToolUse guard (K48): one long-lived Python keeps crafty's guard imported
 and answers guard_client.py over a local pipe (Windows named pipe, else a Unix socket under the runtime cache), so a
 tool call costs no interpreter start + kit import. The client starts it when absent and runs the plain guard for that call;
-any kit code change, guard.serverIdleMinutes (default 30) idle, a failed request, a call past LIMIT_S or memory past LIMIT_MB ends it
+any kit code or settings change, guard.serverIdleMinutes (default 30) idle, a failed request, a call past LIMIT_S or memory past LIMIT_MB ends it
 (the next call restarts it; a caller still waiting gets the plain guard's answer).
   python -X utf8 <kit>/kitlib/crafty/guard_server.py -Pipe <name>   (the client starts it: never by hand)
 Wire: multiprocessing.connection (send_bytes / recv_bytes), one UTF-8 JSON message each way:
@@ -10,8 +10,8 @@ address(name): the client's address for a pipe name (import this module, or the 
 Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs), the guard did not load, or a
 limit was passed.
 
-Sections: L25-30 address · L33-45 _changed · L48-55 _guard · L58-60 noload_ms · L63-68 _noload_mark · L71-93 _call ·
-  L96-103 used_mb · L106-181 main"""
+Sections: L25-30 address · L33-47 _changed · L50-57 _guard · L60-62 noload_ms · L65-70 _noload_mark · L73-95 _call ·
+  L98-105 used_mb · L108-183 main"""
 import contextlib, faulthandler, io, json, os, sys, threading, time
 import os.path as osp
 
@@ -31,10 +31,12 @@ def address(name):
 
 
 def _changed(seen):
-    """True: a file the answer depends on (crafty + _kit .py / .json, every loaded kit module) changed or went since seen first
-    (seen: path -> mtime; a module loaded later joins at its first sight): a change ends the server (no stale code)."""
+    """True: a file the answer depends on (crafty + _kit .py / .json, every loaded kit module, the settings files) changed, came or went since
+    seen first (seen: path -> mtime; a module loaded later joins at its first sight): a change ends the server (no stale code or setting)."""
+    from _kit.config import layer_files
     fs = [osp.join(root, n) for d in ('crafty', '_kit') for root, _, names in os.walk(osp.join(SKILLS, d)) for n in names if n.endswith(('.py', '.json'))]
     fs += [f for m in list(sys.modules.values()) if (f := getattr(m, '__file__', None) or '').startswith(SKILLS + os.sep)]   # bossy guard rules too
+    fs += layer_files()
     for f in dict.fromkeys(fs):
         try:
             t = os.stat(f).st_mtime_ns
