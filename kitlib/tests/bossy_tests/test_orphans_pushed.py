@@ -256,3 +256,58 @@ def test_a_record_with_a_live_owner_is_no_orphan(kit_env, monkeypatch):
     small = {**rec, 'path': 'D:/w/kitty-small-.claude', 'branch': 'kit/kitty-small'}   # same run, other work: a claim elsewhere, a reviewer
     assert left({**row, 'run': 'kitty-small'}, r=small) == left({**row, 'run': 'kitty-small', 'type': 'revy', 'worktrees': []}, r=small) == [rec['name']]
     assert left(r={**rec, 'branch': 'kit/boarded'}) == []
+
+
+@pytest.mark.real
+def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monkeypatch, origin_clone):
+    """A slot record leaves the flags while a live lease holds its branch, or once its MR holds every rescued file; a kit record once its branch landed after the rescue."""
+    from _kit import leases
+    from bossy.lib import land_jobs
+    org, repo = origin_clone(seed=True)
+    b, wip = 'f/CU-t2-x', 'refs/remotes/origin/wip/f/CU-t2-x'
+
+    def commit(at, **files):
+        for n, text in files.items():
+            (repo / f'{n}.txt').write_text(text, encoding='utf-8')
+        git(repo, 'add', '-A')
+        git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-qm', 'x', env={**os.environ, 'GIT_COMMITTER_DATE': at})
+        return git(repo, 'rev-parse', 'HEAD').stdout.strip()
+    git(repo, 'checkout', '-q', '-b', b, 'origin/main')
+    pushed = commit('2026-01-01T09:00:00Z', a='1')
+    git(repo, 'update-ref', wip, commit('2026-01-01T10:00:00Z', a='2', b='1\n2\n3\n'))
+    git(repo, 'reset', '-q', '--hard', pushed)
+    half = commit('2026-01-01T11:00:00Z', a='3')
+    whole = commit('2026-01-01T12:00:00Z', renamed='1\n2\n3\n')   # b.txt under another name
+    rec = {'name': 's1', 'kind': 'pool slot', 'agent': 'devy-half-web', 'path': '', 'repo': str(repo), 'branch': b, 'rescued': True, 'since': '2026-01-01T10:00:00Z', 'done': 'wip: pushed'}
+    said = {}
+    monkeypatch.setattr(orphans.host, 'host_project', lambda r, raw=False: r)
+    monkeypatch.setattr(orphans.host, 'invoke', lambda v, a: said['mrs'])
+
+    def held(sha, state='opened', **o):
+        said['mrs'] = [{'sha': sha, 'state': state}]
+        return orphans.in_mr({**rec, **o})
+    assert held(whole) and held(whole, 'merged')
+    assert not any((held(whole, 'closed'), held(half), held(pushed), held('0' * 40), held(whole, rescued=False), held(whole, since='2026-01-01T13:00:00Z')))
+    said['mrs'] = None   # the read failed
+    assert not orphans.in_mr(rec)
+    monkeypatch.setattr(orphans, 'orphan_work', lambda **k: None)
+    monkeypatch.setattr(orphans, 'orphan_records', lambda *a: [dict(rec, file='f')])
+    flag = lambda: [f['what'].split(' (')[0] for f in orphans.supervise_flags_orphans(kit=str(repo), board=[])]
+    assert flag() == ['ORPHAN: half-web: pool slot s1']   # named by its area
+    lease = {'slot': 'web·Kestrel', 'branch': b, 'repo': str(repo), 'agent': 'devy-half-web'}
+    monkeypatch.setattr(leases, 'live', lambda ls: ls.get('agent') == 'devy-half-web')
+    orphans.jsonio.write_atomic(leases.slot_file('order'), '[]')   # the folder holds a list too
+    for got, x in (([], {}), (1, {'agent': 'gone'}), (1, {'branch': 'f/other'}), (1, {'repo': str(tmp_path)})):
+        orphans.jsonio.write_atomic(leases.slot_file('kestrel-web'), orphans.json.dumps({**lease, **x}))
+        assert len(flag()) == (got or 0), x
+    kit = {'name': 'k-.claude', 'kind': 'kit worktree', 'path': str(tmp_path / 'gone'), 'repo': str(repo), 'branch': b}
+    job = lambda at, landed='abc': monkeypatch.setattr(land_jobs, 'job_of', lambda br: {'at': at, 'landed': landed})
+    kept = lambda **o: bool(orphans.unowned([{**kit, **o}], None, []))
+    job('2026-01-01T12:30:00Z')
+    pf = tmp_path / 'p.patch'
+    pf.write_text('newer', encoding='utf-8')
+    assert not kept() and kept(path=str(tmp_path)) and kept(patch=str(pf))   # its worktree still there, a patch made after the landing
+    job('2026-01-01T11:30:00Z')   # a commit after it
+    assert kept()
+    job('2026-01-01T12:30:00Z', '')
+    assert kept()

@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-439 outcomes · L442-746 summary · L749-784 retro due · L787-817 collisions · L820-912 decisions ·
-  L915-1087 run end · L1090-1671 decision loops · L1674-1781 params · L1784-1874 ci tasks · L1877-1941 planned · L1944-1989 qa ·
-  L1992-2105 step results · L2108-2130 moved
+  L915-1087 run end · L1090-1678 decision loops · L1681-1788 params · L1791-1881 ci tasks · L1884-1948 planned · L1951-1996 qa ·
+  L1999-2112 step results · L2115-2137 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1583,7 +1583,9 @@ def add_area_subtask_track(task, area, refs, bound):
 
 
 def supervise_flags_area_tasks(auto_fix=False):
-    """Supervise hook: raise ACT for any open area subtask whose parent's tracked MRs have all merged."""
+    """Supervise hook: raise ACT for any open area subtask whose parent's tracked MRs have all merged (promoted or closed by another
+    route: none; a status not read: raised)."""
+    from _kit import tracker
     tr = jsonio.read_tracking()
     tasks = tr.get('tasks') or {}
     out = []
@@ -1598,9 +1600,14 @@ def supervise_flags_area_tasks(auto_fix=False):
             mine = [m for m in area_mrs(an) if m in _list(p.get('mrs'))]   # only an area a run delivered, its own MRs
             if not mine:
                 continue
+            try:
+                if tracker.status_key(str((tracker.get_task(sid) or {}).get('status') or '')) in ('promoted', 'closed'):
+                    continue
+            except Exception:
+                pass
             out.append({'level': 'ACT', 'what': f"AREA TASK {sid} (area {an} of {p['task']}) open: its area's MRs merged, the subtask never tracked", 'kind': 'AREA TASK', 'who': 'tracker',
                         'action': f"python -X utf8 {osp.join(paths.KITLIB, 'bossy', 'bossy.py')} track add -Task {p['task']} -Area {an} -Mrs '{','.join(mine)}' (the subtask gets the MRs: Items tick, it promotes)",
-                        'problem': f'area subtask {sid} not tracked', 'next': f"track add -Task {p['task']} -Area {an}"})
+                        'problem': f'area subtask {sid} not tracked', 'next': f"track add -Task {p['task']} -Area {an} -Mrs '{','.join(mine)}'"})
     return out
 
 

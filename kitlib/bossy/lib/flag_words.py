@@ -65,7 +65,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^WAIT OVER CAP: ' + T, 'Agent {t} waits longer than allowed', 'The coordinator looks at it'),
     (r'^DUPLICATE agent ' + T, 'Agent {t} runs twice', 'The newer copy is stopped'),
     (r'^HANDOFF ' + T, 'Agent {t} handed its work over, nobody took it yet', 'The coordinator starts a fresh agent'),
-    (r'^ORPHAN: \S+ ' + T, 'Work without an agent: {t}', 'It is taken up or closed'),
+    (r'^ORPHAN: ' + T, 'Work without an agent: {t}', 'It is taken up or closed'),
     (r'^ENV-FIX ' + T, 'A fault of the local test setup waits for repair', KIT),
     (r'^step failed: run ' + T, 'A step of run {t} failed', 'The coordinator starts it again'),
     (r'^(?P<t>\S+).* finished without MRs', 'Run {t} ended without a finished change', 'The coordinator starts it again, unless it was stopped on purpose'),
