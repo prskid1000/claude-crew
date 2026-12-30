@@ -500,6 +500,22 @@ def test_wt_push_refuses_behind(module_kit, tmp_path):
         W.set_meta(str(g), 'carry', 'old.patch')
         with pytest.raises(W.WtError, match='earlier carry old.patch'):   # a carry not restored is never overwritten
             W._sync(NS(dir=str(g), agent='', mrs=''))
+        (g / 'm0.txt').write_text('of the first\n')   # edits put aside on f, then the slot is on another branch: they never land there, and their patch stays
+        git(g, 'add', '-u')
+        pf = W.P.save_wip_patch(str(g), 'f', 'wt sync')[1]
+        W.set_meta(str(g), 'carry', pf)
+        git(g, 'checkout', '-q', '-b', 'next', 'origin/main')
+        was = (g / 'm0.txt').read_text()
+        W._sync(NS(dir=str(g), agent='', mrs=''))
+        assert (g / 'm0.txt').read_text() == was and osp.exists(pf) and not W.meta(str(g), 'carry')
+        W.set_meta(str(g), 'carry', pf)
+        (g / 'm0.txt').write_text('of the next\n')   # nor do they block the next agent's own edits
+        W._sync(NS(dir=str(g), agent='', mrs=''))
+        assert (g / 'm0.txt').read_text() == 'of the next\n' and osp.exists(pf)
+        git(g, 'checkout', '-q', '-f', 'f')
+        W.set_meta(str(g), 'carry', pf)
+        W._sync(NS(dir=str(g), agent='', mrs=''))   # back on their own branch: restored
+        assert (g / 'm0.txt').read_text() == 'of the first\n' and not osp.exists(pf)
         W.P.del_meta(str(g), 'carry')   # a carry that clashed: refused while its markers remain, never re-applied
         W.set_meta(str(g), 'carry-clash', 'c.patch')
         (g / 'm0.txt').write_text('<<<<<<< a\nx\n=======\ny\n>>>>>>> b\n')

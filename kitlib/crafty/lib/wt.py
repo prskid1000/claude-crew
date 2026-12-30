@@ -271,7 +271,7 @@ def _sync(o):
     if n.isdigit() and int(n) > cap:
         raise WtError(f'wt sync refused: {n} commits of {d} are not on origin/{t} (max {cap}, sync.maxCommits): check the target (git -C {d} log --oneline origin/{t}..HEAD), fix it with wt lease -Target, or git rebase it by hand')
     if dirty:   # uncommitted edits ride along as a patch, never git stash: a WIP commit lint refuses no longer deadlocks the sync (kitty-retro-32)
-        if old := ''.join(meta(d, 'carry')).strip():
+        if old := P.own_carry(d):
             raise WtError(f'wt sync refused: an earlier carry {old} is not restored: git -C {d} apply --index --3way {old}, then wt sync again')
         if cl := ''.join(meta(d, 'carry-clash')).strip():   # the last carry clashed: its markers must not ride into a new carry
             if P._lines(git(d, 'diff', '--name-only', '--diff-filter=U')) or 'conflict marker' in _out(git(d, 'diff', 'HEAD', '--check')):
@@ -299,7 +299,7 @@ def _sync(o):
 
 def _carry_back(d):
     """Re-apply the edits wt sync saved before its rebase (claude-carry); a clash leaves conflict markers and keeps the patch."""
-    pf = ''.join(meta(d, 'carry')).strip()
+    pf = P.own_carry(d)
     if not pf:
         return None
     P.del_meta(d, 'carry')
