@@ -378,7 +378,7 @@ def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
     assert any('CI step NOT RUN' in x for x in out['logs']) and 'fix:a' not in labels and 'ship:a' in labels, labels
     out, labels = buildy({'ci:a': [{**lost, 'findings': [RED]}, ci()], 'fix:a': built(1)})   # a red job beside that text stays red
     assert 'fix:a' in labels, labels
-    out, labels = buildy({'ci:a': [ci(findings=[RED]), {'done': True, 'findings': []}], 'fix:a': built(1)})   # the CI part fails: a fix round, no release warning; the next CI step has no part
+    out, labels = buildy({'ci:a': [ci(findings=[RED]), {'done': True, 'findings': []}], 'fix:a': built(1), 'review:a': [{'findings': []}] * 2})   # the CI part fails: a fix round, no release warning; the next CI step has no part
     assert not any('WARNING release' in x for x in out['logs']) and labels.index('ci:a') < labels.index('fix:a') < labels.index('release:a') < labels.index('ship:a'), labels
     assert 'PART ' not in step(out, 'ci:a', 1)['prompt'] and 'output' not in step(out, 'ci:a', 1)['schema']['properties'], out
     src = open(osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), encoding='utf-8').read()
@@ -451,6 +451,12 @@ def test_buildy_reviews_a_pipeline_fix_and_pins_the_reviewed_head():
     bad = {'findings': [{**RED, 'file': 'x.js', 'problem': 'breaks y'}]}   # the pipeline fix is itself wrong: held, fixed, read again
     out, labels = buildy({'build:a': at(old), 'review:a': [clean, bad, clean], 'ci:a': [red, ci()], 'fix:a': [at(new), at(last)]})
     assert labels.count('review:a') == 3 and labels.count('fix:a') == 2 and f'merge --head {last}' in step(out, 'ship:a')['prompt'], labels
+    out, labels = buildy({'build:a': at(old), 'review:a': [clean, bad], 'ci:a': [red, ci()], 'fix:a': at(new), 'followups:a': STEP}, config={'steps': {'_': {'steps.dev.review': 'advisory'}, 'by': {}}})
+    assert labels.count('review:a') == 2 and labels.count('fix:a') == 1 and 'ship:a' in labels and 'breaks y' in json.dumps(out['result']), labels
+    gone = {'answers': [{'finding': 'x.js', 'verdict': 'withdrawn', 'evidence': 'e'}]}
+    for head, reviews in ((last, 3), (new, 2)):   # round 2 withdrawn in a dispute: a moved head is read, the same head is not
+        out, labels = buildy({'build:a': at(old), 'review:a': [clean, bad, clean][:reviews], 'ci:a': [red, ci()], 'fix:a': [at(new), {**at(head), 'disputes': [{'finding': 'x.js', 'evidence': 'x.js:1'}]}], 'dispute:a': gone})
+        assert labels.count('review:a') == reviews and 'ship:a' in labels, labels
     out, labels = buildy({'build:a': at(old)})   # no fix at all: the first review's head is the pin
     assert labels.count('review:a') == 1 and f'merge --head {old}' in step(out, 'ship:a')['prompt'], labels
     out, labels = buildy({'build:a': at(old), 'ci:a': [red, ci()], 'fix:a': at(new)}, config={'steps': {'_': {'steps.dev.review': 'off'}, 'by': {}}})   # review off: a pipeline fix starts none

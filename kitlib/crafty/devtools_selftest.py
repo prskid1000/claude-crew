@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-509 selftest · L512-1170 selftest helpers
+# Sections: L6-512 selftest · L515-1173 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -391,7 +391,7 @@ def selftest():
         sr0, rt0, mt0, tk0 = pg.stated_run, g['read_tracking'], g['_mr_task'], g['task']
         store = {'tasks': {'T1': {'mrs': ['g/r!7']}, 'T2': {'mrs': ['g/x-api!3']}}}
         ust = jio.update_tracking; jio.update_tracking = lambda fn: fn(store)
-        ps, live, arm = {'3': 'opened'}, fake(cfg=False), {'merge_when_pipeline_succeeds': True}
+        ps, live, arm = {'3': 'opened'}, fake(cfg=False), {'merge_when_pipeline_succeeds': True, 'sha': 'abc1234'}
         stuck = []   # non-empty: the host does not cancel
         order = lambda v, **a: {**live(v, **a), **arm} if v == 'mr.get' else (live(v, **a), arm.clear() if v == 'mr.unauto' and not stuck else None)[0]
         store['automerge'] = {'g/r!7': {'sha': 'abc'}, 'g/r!8': {}}
@@ -402,10 +402,13 @@ def selftest():
         hs0, g['_host_mr_state'] = g['_host_mr_state'], lambda h, p, r, i: ps.get(str(i), 'opened')
         kept = lambda: [x.split('>')[1].split('/')[-1] for x in store['tasks']['T1'].get('statedAfter') or []]
         try:
-            calls.clear(); g['_host'] = order; r = auto_merge('.', '7')
+            calls.clear(); g['_host'] = order; r = auto_merge('.', '7', head='abc1234')
             expect(f'merge: an area the brief merges first is still open: WAIT naming it, its schedule cancelled, no merge call, the pair kept for track run ({r})',
                    merge_word(r) == 'WAIT' and 'waiting for producer' in r and 'area pay-api, task T2' in r and 'wave.md' in r and not merged() and kept() == ['x-api!3']
-                   and [v for v, _ in calls if v == 'mr.unauto'] == ['mr.unauto'] and list(store['automerge']) == ['g/r!8'] and 'NOT confirmed' not in r)
+                   and [v for v, _ in calls if v == 'mr.unauto'] == ['mr.unauto'] and list(store['automerge']) == ['g/r!8'] and 'NOT confirmed' not in r
+                   and store['tasks']['T1'].get('mergeHeads') == {'g/r!7': 'abc1234'})
+            um, g['unmerged_producers'] = g['unmerged_producers'], lambda *a, **k: [('api!3', 'opened', 'T2')]; r = auto_merge('.', '7', head='def'); g['unmerged_producers'] = um
+            expect('merge: a registered producer is open: WAIT, the reviewed head kept for track run', merge_word(r) == 'WAIT' and store['tasks']['T2'].pop('mergeHeads', '') == {'g/r!7': 'def'})
             for bad in (None, {}, 'boom'):   # the re-read after the cancel fails
                 arm['merge_when_pipeline_succeeds'] = True; cut = []
                 g['_host'] = lambda v, **a: bad if v == 'mr.get' and cut else (order(v, **a), cut.append(1) if v == 'mr.unauto' else None)[0]
