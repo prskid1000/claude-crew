@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-501 merge
+# Sections: L6-505 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -279,6 +279,10 @@ def auto_merge(worktree, iid, max_wait=90, head=''):
     STOP_AT[0] = time.time() + max_wait   # 10 s floor per call
     try:
         return _auto_merge(worktree, iid, max_wait, head)
+    except SystemExit as e:   # decide_check's timeout: a merge word, so the caller runs it again
+        if str(e) != kproc.LOOKUP_TIMED_OUT:
+            raise
+        return f'!{iid}: {e}\nWAIT'
     finally:
         STOP_AT[0] = 0.0
 
@@ -406,7 +410,7 @@ def _auto_merge(worktree, iid, max_wait, head=''):
             now = H('mr.get')
             if not isinstance(now, dict) or not now.get('state') or now.get('merge_when_pipeline_succeeds'):
                 why += f'; its scheduled merge is NOT confirmed cancelled: cancel it on !{iid} now'
-        return f'{why}\n{"WAIT" if why.endswith(kproc.LOOKUP_TIMED_OUT) else "HELD"}'   # no answer is not a person's no
+        return f'{why}\n{"WAIT" if kproc.LOOKUP_TIMED_OUT in why else "HELD"}'   # no answer is not a person's no
     if gap := stated_wait(proj, iid, _mr_task(m, proj, iid), lambda r, i: _host_mr_state(host, proj, r, i)):
         from _kit import jsonio
         if f'{proj}!{iid}' in (read_tracking().get('automerge') or {}):   # else track run arms it again

@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-496 selftest · L499-1157 selftest helpers
+# Sections: L6-504 selftest · L507-1165 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -275,7 +275,15 @@ def selftest():
         process_gates.live_hold = lambda *a: f'r!7: {kproc.LOOKUP_TIMED_OUT}'
         calls.clear(); g['_host'] = fake(cfg=False); r = auto_merge('.', '7', max_wait=0)
         expect('a timed-out word lookup is WAIT, never HELD, and merges nothing', merge_word(r) == 'WAIT' and not merged())
+        g['_host'] = arm; r = auto_merge('.', '7', max_wait=0)
+        expect('the same on an armed MR still on: WAIT, the schedule named', merge_word(r) == 'WAIT' and 'NOT confirmed cancelled' in r)
         process_gates.live_hold = hold0
+
+        def late(*a):
+            raise SystemExit(kproc.LOOKUP_TIMED_OUT)
+        am0, g['_auto_merge'] = g['_auto_merge'], late
+        expect('a lookup that stops the merge ends in WAIT', merge_word(auto_merge('.', '7', max_wait=0)) == 'WAIT')
+        g['_auto_merge'] = am0
         def nd(body):   # a fake per case: merged state carries from mr.merge to the re-read
             f = fake(cfg=False)
             return lambda v, **a: dict(f(v, **a), description=body) if v == 'mr.get' else f(v, **a)
