@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-493 publish"""
+Sections: L16-502 publish"""
 import contextlib, datetime as dt, getpass, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -143,7 +143,7 @@ class _Publish:
 
     def sibling_hold(self, tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
         item, run, code = self.item, self.run, self.code
-        h = {'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': [], 'unproven': []}
+        h = {'pass': 0, 'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': [], 'unproven': []}
         only = [s(v) for v in L(item.get('only')) if v]
         for c in [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code]:
             fr = read_json(f'{self.run_dir}/{c}/finalize.json')
@@ -154,7 +154,7 @@ class _Publish:
             h['fail'] += int(r.get('fail') or 0) if not sup else len([f for f in L(r.get('failIds')) if s(f) not in only]) if r.get('failIds') is not None and only else 0
             if sup:
                 continue
-            for k in ('notTested', 'notTestedHold', 'pending'):
+            for k in ('pass', 'notTested', 'notTestedHold', 'pending'):
                 h[k] += int(r.get(k) or 0)
             old = [f"{r.get('notTested')} check(s), blocker not recorded: finalize -Code {c} again"] if int(r.get('notTested') or 0) else []   # a finalize.json from before ntWhy
             h['ntWhy'] += [f'{c}/{s(w)}' for w in L(r.get('ntWhy')) or old]
@@ -183,7 +183,8 @@ class _Publish:
                     h.write(dumps({'findings': done}) + '\n')
             return file_findings(st, defects, done, save, {'code': self.code, 'title': self.title, 'date': self.date, 'report': md_link(self.doc_url), 'fmt': self.format_check,
                                                            'evidence': self.evidence, 'list': self.bug_list, 'owner': s(self.tr.get('owner')), 'can_create': self.can_create,
-                                                           'bug': kind_prefix('bug'), 'try': self.try_say, 'parent': s(self.tr.get('parent'))})
+                                                           'bug': kind_prefix('bug'), 'try': self.try_say, 'parent': s(self.tr.get('parent')),
+                                                           'tested': [s(t.get('id')) for i in L(self.run.get('items')) for t in L(i.get('subtasks'))]})
         finally:
             rel()
 
@@ -310,6 +311,11 @@ class _Publish:
         if rec.get('findings'):   # its own open work now: closes after the fix wave and a retest
             rec['keptOpen'] = f"QA findings {', '.join(rec['findings'])} are open Items on it: supervise ACT -> bugbrief fix wave, then a retest"
             return
+        if not rec['pass'] + sib['pass']:   # every check failed for another bug or was out of scope: nothing is proven (2 tasks closed so, 2026-12-21)
+            new, out = ', '.join(rec['newIds']), ', '.join(rec['oosIds'])
+            why = '; '.join(rec['known'] + ([f"{new}: {rec['bug'] or 'another bug'}"] if new else []) + ([f'{out}: out of scope'] if out else []))
+            rec['keptOpen'] = f'no check passed ({why}): never closed as tested, retest after the fix'
+            return
         cs = try_say(lambda: s(tracker.set_status(st['id'], self.close_status)), f"close {st['id']}")
         if s(cs).startswith('SKIPPED'):
             rec.update(ownPassed=True, keptOpen=f'own checks passed; it closes with its last open subtask (rollup): {cs}')
@@ -374,7 +380,7 @@ class _Publish:
         nt_checks = [c for c in mine if eq(c.get('result'), 'NOT_TESTED')]
         nt, pend = len(nt_checks), _cnt(mine, 'PENDING')
         pass_, oos = _cnt(mine, 'PASS') + _cnt(mine, 'PASS_WITH_NOTE'), _cnt(mine, 'OUT_OF_SCOPE')
-        rec = {'id': st.get('id'), 'pass': pass_, 'total': len(mine), 'fail': len(own), 'newDefects': len(news),
+        rec = {'id': st.get('id'), 'pass': pass_, 'total': len(mine), 'fail': len(own), 'newDefects': len(news), 'newIds': [s(c.get('id')) for c in news], 'oosIds': [s(c.get('id')) for c in mine if eq(c.get('result'), 'OUT_OF_SCOPE')],
                'known': [f"{s(c.get('id'))} -> {s(c.get('knownBug')).strip()}" for c in known_fails], 'notTested': nt, 'outOfScope': oos, 'pending': pend,
                'bug': None, 'closed': False, 'failedTesting': False, 'notTestedHold': len([c for c in nt_checks if s(c.get('cause')) in self.nt_hold]),
                'undeployed': len([c for c in nt_checks if s(c.get('cause')) == 'undeployed']), 'unproven': [c.get('id') for c in unp], 'failIds': [c.get('id') for c in own],
@@ -405,8 +411,9 @@ class _Publish:
             return
         rec['late'] = self.late_merges(st)
         if prev_rec and not retry:   # sibling re-run: re-resolve only
+            from _kit.config import setting
             rec['bug'], rec['findings'] = prev_rec.get('bug'), prev_rec.get('findings')
-            rec['bugError'] = prev_rec.get('bugError') or ('new defects have no Item or [Bug] task' if news and not (rec['bug'] or rec['findings']) else None)
+            rec['bugError'] = prev_rec.get('bugError') or ('new defects have no Item or [Bug] task' if news and not (rec['bug'] or rec['findings']) and s(setting('process.qaResult.newDefect', 'items')) != 'none' else None)
             out['subtasks'].append(rec)
             self.resolve_outcome(rec, st, pend)
             self.save()
@@ -436,11 +443,13 @@ class _Publish:
         from _kit.markdown import format_doc
         from pokey.lib.common import task_doc_link
         news, pend, oos = c['news'], c['pend'], c['oos']
-        icon = '❌' if c['all_fails'] else '⚠️' if c['nt'] or pend else '✅'
+        icon = '❌' if c['all_fails'] else '⚠️' if c['nt'] or pend or not c['pass_'] else '✅'
         ids = lambda xs: [s(c.get('id')) for c in xs]   # formats/qa-result.json: one line; details live in the doc
         qa = {'icon': icon, 'retest': bool(self.item.get('retest')), 'env': self.target, 'date': self.date, 'pass': c['pass_'], 'total': len(c['mine']) - oos, 'fails': ids(c['own']),
               'untested': rec['ntWhy'], 'oos': oos or '', 'unproven': ids(c['unp']), 'pend': pend or '', 'late': [s(v) for v in rec['late']],
               'known': [f"{s(k.get('id'))} ({s(k.get('knownBug')).strip()})" for k in c['known_fails']]}
+        if c['all_fails'] and not (c['pass_'] or c['own'] or c['nt'] or pend or self.sibling_hold(st.get('id'))['pass']):   # the reader sees why it does not close
+            qa['noPass'] = True
         if news:
             b = self.try_say(lambda: self.add_new_defects(st, news), 'record the new defects (Items, [Bug])') or {}
             oth = [n for n in news if eq(n.get('defect'), 'other')]

@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-269 helpers · L272-319 evidence · L322-518 guards · L521-746 check · L749-872 entry · L875-884 moved"""
+Sections: L21-270 helpers · L273-320 evidence · L323-519 guards · L522-747 check · L750-878 entry · L881-890 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -127,9 +127,10 @@ def qa_items(desc, checks, done, key, code, evidence=lambda c: ''):
     return add
 
 
-def bug_parent(tid, routed=''):
+def bug_parent(tid, routed='', tested=()):
     """A new [Bug]'s parent (owner 2026-12-21): the found-on task's open parent, else the run's routed open task in its area
-    (run.json tracker.parent, from runSettings), else top-level -> (id, name, why, its list) | ('', '', '', '')."""
+    (run.json tracker.parent, from runSettings), else top-level -> (id, name, why, its list) | ('', '', '', ''). A task in tested (this run's) is never the parent: its open
+    subtask would reopen it."""
     from _kit import tracker
     def open_(i):
         try:
@@ -142,7 +143,7 @@ def bug_parent(tid, routed=''):
     except Exception:
         up = ''
     for i, why in ((up, f'the parent of {tid}'), (s(routed), 'the run routes this area there')):
-        t = open_(i) if i and i != tid else {}
+        t = open_(i) if i and i != tid and i not in tested else {}
         if t and (i == up or not tracker.hook('task_key')(t) or tracker.hook('same_area')(t, tid)):   # a routed task with no kit key: the run's word
             return i, s(t['name']), why, s(t.get('list'))
         if t:
@@ -154,7 +155,7 @@ def file_findings(st, defects, done, save, x):
     """One task's new defects (owner 2026-12-18, never a subtask): this feature -> QA<n> Items + one comment on the task (a defect whose
     signature is already one of its Items: that Item); defect other -> one [Bug] each under bug_parent (none: top-level), linked by a comment
     -> {items, bugs, missing}. x: code, title, date, report (md link), fmt (format_check), evidence, list, owner, can_create, bug (its prefix),
-    try (try_say), parent (run.json tracker.parent)."""
+    try (try_say), parent (run.json tracker.parent), tested (the run's task ids)."""
     from _kit import tracker
     from _kit.jsonio import read_state, update_task_index
     tid, code = s(st['id']), x['code']
@@ -185,7 +186,7 @@ def file_findings(st, defects, done, save, x):
     found = f"[{s(st.get('name'))}]({tl})" if tl else f"{s(st.get('name'))} ({tid})"
     cut = lambda v, n: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
     todo = [c for c in other if not done.get(sid(c))]
-    pid, pname, pwhy, plist = bug_parent(tid, x.get('parent')) if todo else ('', '', '', '')   # a subtask lives in its parent's list
+    pid, pname, pwhy, plist = bug_parent(tid, x.get('parent'), L(x.get('tested'))) if todo else ('', '', '', '')   # a subtask lives in its parent's list
 
     def move(bid, to):   # the same verb as crafty.py tracker move -Parent; a failed move stays in bugs.json ('move|<bug>') for the next finalize
         done['move|' + bid] = to
@@ -751,7 +752,7 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
 def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_names=False, expect_checks: int = -1, expect_open: int = -1, results='results.json', report='', date=''):
     """Publish one test package; -Check runs evidence/text checks only (EXIT=<n>); -FixNames also repairs names before publishing."""
     from _kit.config import conf
-    from pokey.lib.results import stale_items, stale_text, use_retry_results
+    from pokey.lib.results import RESULTS, stale_items, stale_text, unknown_results, use_retry_results
     cli.ON_ERROR = lambda e: say('EXIT=1')   # a crash exits 1, EXIT=1 first
     date = date or dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d')
     usage = lambda m: cli.stop(f'{m}\nEXIT=2')   # testy waits for the EXIT= line
@@ -794,9 +795,14 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     rows = L(res.get('checks'))
     if 0 <= expect_checks < len(rows):   # rows the workflow never saw publish only when none of them opens a verdict it did not verify
         say(f'NOTE {code}: {len(rows) - expect_checks} row(s) more than the workflow sent')
-    opened = [s(c.get('id')) for c in rows if s(c.get('result')) in ('FAIL', 'NOT_TESTED', 'PENDING')]
-    if 0 <= expect_open < len(opened):
+    opened = [s(c.get('id')) for c in rows if s(c.get('result')).upper() in ('FAIL', 'NOT_TESTED', 'PENDING')]
+    m = ''
+    if odd := unknown_results(rows):   # it counts as neither pass nor fail: the task would close
+        m = (f"{code}: {results} has result word(s) the kit does not know: {', '.join(odd)}; allowed: {', '.join(RESULTS)}. Nothing published, the task stays open: "
+             'set the right word (pokey.py results patch), then finalize again.')
+    elif expect_open >= 0 and expect_open != len(opened):   # fewer: a failure the workflow saw is not in the file
         m = f"{code}: {results} has {len(opened)} FAIL / NOT_TESTED / PENDING row(s) ({', '.join(opened)}), the workflow sent {expect_open}; nothing published."
+    if m:
         if check:
             say(m, 'EXIT=1')
             return 1

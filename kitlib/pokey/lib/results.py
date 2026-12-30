@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold|saved` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-43 rows · L46-261 results"""
+Sections: L11-49 rows · L52-269 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -12,6 +12,12 @@ from _kit.paths import kit_stamp
 RESULT_ROW_KEYS = ('id', 'subtask_id', 'case', 'screen', 'result', 'defect', 'knownBug', 'signature', 'cause', 'env_fix', 'what_was_done', 'observed',
                    'evidence', 'attempts', 'window', 'guideId', 'verify', 'flaky', 'firstAttempt', 'notAsWritten')
 RESULTS = ('PASS', 'PASS_WITH_NOTE', 'FAIL', 'NOT_TESTED', 'PENDING', 'OUT_OF_SCOPE')   # a check's result, report order; launch CONFIG results -> testy.js CHECKS_SCHEMA enum
+
+
+
+def unknown_results(rows):
+    """'<id> (<word>)' of every row whose result is none of RESULTS (any case): it would count as nothing and close the task."""
+    return [f"{c.get('id') or '?'} ({str(c.get('result') or '').strip() or 'empty'})" for c in rows if isinstance(c, dict) and str(c.get('result') or '').upper() not in RESULTS]
 
 
 def use_retry_results(d):
@@ -206,6 +212,8 @@ def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patc
     r.update(p.get('top') or {})
     from pokey.lib.report import KIT_CAUSED_FIX, kit_caused_fails, pass_says_nt
     rows = [seen[i] for i in dict.fromkeys(set_ids + [c['id'] for c in add])]
+    if odd := unknown_results(rows):
+        raise RuntimeError(f"results patch refused: result word(s) the kit does not know: {', '.join(odd)}; allowed: {', '.join(RESULTS)}; nothing written")
     said_nt = pass_says_nt(rows, d)
     if said_nt:   # else a publish counts it as passed
         raise RuntimeError(f"results patch refused: status PASS but the text says NOT_TESTED: {', '.join(said_nt)}: set result NOT_TESTED with env_fix, or reword the text; nothing written")
