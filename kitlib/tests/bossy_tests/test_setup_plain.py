@@ -71,6 +71,16 @@ def test_exclude_block(run, kit):
     assert '\nAGENTS.md\n' not in ex and '!AGENTS.md\n' in ex and '/gone399\n' in ex
 
 
+def test_a_long_exclude_list_takes_few_git_calls(monkeypatch):
+    """A landing stopped 2026-12-30: one git call per line of a 402-line list ran over the 120 s of test_exclude_block on a full machine."""
+    from bossy.lib import setup
+    calls = []
+    monkeypatch.setattr(setup.proc, 'git_out', lambda kit, *a: calls.append(a) or ' '.join(x for x in a if x in ('--exclude=AGENTS.md', '--exclude=x*')))
+    lines = [f'/gone{i}' for i in range(400)]
+    assert setup.hiding_lines('k', lines) == [] and len(calls) == 1
+    assert setup.hiding_lines('k', ['x*', *lines, 'AGENTS.md']) == ['x*', 'AGENTS.md'] and len(calls) < 40
+
+
 def test_check_reads_every_layer(tmp_path, monkeypatch):
     from _kit import config, paths
     from bossy.lib.setup_check import _cfg_merged
