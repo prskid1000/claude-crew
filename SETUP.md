@@ -201,7 +201,7 @@ junction on Windows, a symlink elsewhere, git-excluded; a folder already there w
 - **Rule text**, same order, by `{#<id>}` (router row: its first cell; `kitbag.py rules`); rule notes too (`{#<id> @<role>}`:
   their step 0, the main session's start).
 - **Never public:** secrets live only in `*.local.*` files (test logins: `skills/pokey/targets.local.json`); pre-push refuses
-  `org/`, `rules/org/`, `*.local.*` paths and `orgTerms` on every remote. Standing rules and "my tasks only" filters are keyed
+  a key in a pushed commit (gitleaks, else the kit's key forms), `org/`, `rules/org/`, `*.local.*` paths and `orgTerms` on every remote. Standing rules and "my tasks only" filters are keyed
   to the person (`tracker.owner`, else git `user.email`).
 
 ## Backup and restore of layer 0

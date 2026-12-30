@@ -718,6 +718,25 @@ def push_revs(ups, remote, root=None):
     return list(dict.fromkeys(out))
 
 
+def commit_secrets(revs, root=None):
+    """The pre-push 'SECRET' lines: a key on an added line of any of these commits (gitleaks, else precheck's key forms): file and line,
+    never the value. A scan that did not run is a line too."""
+    from crafty.adapters import precheck
+    root, out = root or _root(), []
+    for i in range(0, len(revs), 500):   # Windows caps a command line at 32,767 characters
+        part = revs[i:i + 500]
+        hits, err = precheck.gitleaks(root, ' '.join(['--no-walk', *part]))
+        if hits is None and not err:
+            r = proc.git(root, 'show', '--format=', '--unified=0', '--no-color', '--no-ext-diff', *part)
+            err = f'git show exit {r.code}' if r.code else ''
+            hits = [h for h in precheck.secret_hits(r.out) if h[2] != 'secret literal']   # that one guesses by the name beside it
+        if err:
+            return [f'SECRET SCAN the pushed commits were not scanned: {err}']
+        out += [f'SECRET      {f}:{n} ({k}) in a pushed commit: take it out of that commit (git log --oneline -- {f}; amend or rebase) and replace '
+                'the key. A made-up value: build it from parts' for f, n, k in hits]
+    return out
+
+
 def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     """Git pre-push hook verifying branch protection, lint, and impact-gate test receipts."""
     root, zero, hits = _root(), '0' * 40, []
@@ -762,6 +781,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
                 hits += [stops.refusal(s)] if s else []
             except land_train.TrainStop as x:
                 hits.append(f'STOPPED     a stop is open and git did not say whose work this is: {x}')
+    hits += commit_secrets(revs, root)
     terms = notes.push_terms()
     if not terms:
         print('pre-push: no orgTerms (org layer kit.org.json or kit.local.json) - org-term scan skipped')

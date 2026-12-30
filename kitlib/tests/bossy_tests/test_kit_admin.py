@@ -839,6 +839,36 @@ def test_prepush_scans_commits_a_stale_remote_ref_holds(kit_env, tmp_path, monke
     assert push_revs([{'lsha': new, 'rsha': head}], 'origin', root=str(d)) == [new]   # an update: only past the remote's sha
 
 
+@pytest.mark.real
+@pytest.mark.parametrize('tool', [True, False])   # gitleaks, else the kit's own key forms
+def test_a_push_with_a_secret_is_blocked(kit_env, tmp_path, monkeypatch, capsys, tool):
+    """Kit review 2026-12-30: no hook looked for a secret in what goes to GitHub. A hit names file and line, never the value; a scan that did not run blocks too."""
+    import io, shutil, sys
+    from bossy.lib import kit_admin as ka
+    which = shutil.which
+    if tool and not which('gitleaks'):
+        pytest.skip('gitleaks is not installed')
+    monkeypatch.setattr(shutil, 'which', lambda n, *a, **k: which(n, *a, **k) if tool or n != 'gitleaks' else None)
+    key = 'ghp_' + 'aZ3kQ9xT7mB2' * 3   # made up
+    d, _ = _repo(tmp_path, 'kit/x')
+    monkeypatch.setattr(ka, '_root', lambda: str(d))
+    monkeypatch.setattr(ka.notes, 'push_terms', lambda: [])
+
+    def push(sha, old='0' * 40):
+        monkeypatch.setattr(sys, 'stdin', io.StringIO(f'refs/heads/kit/x {sha} refs/heads/kit/x {old}\n'))
+        return ka.prepush('origin'), capsys.readouterr().out
+    clean = _commit(d, 'feat: a', **{'a.py': 'password = "example-pass-1"\ntoken = read(env)\n'})
+    assert push(clean)[0] == 0
+    bad = _commit(d, 'feat: b', **{'b.py': f'x = 1\nkey = "{key}"\n'})
+    gone = _commit(d, 'fix: out again', **{'b.py': 'x = 1\n'})   # taken out later: the push still carries it
+    rc, out = push(gone)
+    assert rc == 1 and 'b.py:2' in out and key not in out
+    assert push(gone, bad)[0] == 0   # only what this push publishes
+    monkeypatch.setattr('crafty.adapters.precheck.gitleaks', lambda *a, **k: (None, 'gitleaks exit 2: no'))
+    rc, out = push(clean)
+    assert rc == 1 and 'gitleaks exit 2' in out
+
+
 def test_fit_status_keeps_whole_lines_action_first():
     from bossy.lib import kit_admin
     beat, other = 'heartbeat: CronCreate ' + 'p' * 300, 'kit: ' + 'k' * 300
