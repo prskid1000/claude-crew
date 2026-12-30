@@ -1,0 +1,137 @@
+"""crafty lib/guard_localenv.py: a search (grep -r, rg, git grep) runs with the files that hold secrets left out; a cd, a commit range or a python here-doc
+in the call refuses none. Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-localenv-search. Exit codes: pytest's."""
+import os
+
+import pytest
+
+from _kit import private_files as pf
+
+
+def test_a_search_that_left_the_session_folder_is_not_judged_by_it(tmp_path):   # 886 refusals of 2026-12-28 to 30
+    from crafty.lib import guard_localenv as gl
+    S, R, Q = tmp_path / 'session', tmp_path / 'R', tmp_path / 'Q'
+    for f in (S / 'conf/.env', R / 'src/a.py', Q / 'src/b.py', tmp_path / 'far/.env'):
+        f.parent.mkdir(parents=True, exist_ok=True)
+        f.write_text('PIN=made_up\n', encoding='utf-8')
+    s, r, q = S.as_posix(), R.as_posix(), Q.as_posix()
+    look = 'timeout 9 grep -rn PIN .'
+    run = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': s, 'agent_id': 'a', 'agent_type': 'devy'}})
+    for c in (f'cd {r} && {look}; git log main..HEAD --oneline', f'cd {r} && {look}; git log $base...HEAD --oneline', f'cd {r} && {look}; cd {q} && {look}', f'cd {r}; cd src; {look}', f'cd {r}\ncd "{q}/src"\n{look}',
+              f"cd {r} && python - <<'E'\nprint('a/../b')\nE\n{look}"):
+        assert not gl.private_command(c, s), c
+    for c in (f'cd {r} && cd - && {look}', f'cd {r}; cd ..; {look}', f'cd {r}; cd ../session; {look}', f'cd {r}; cd {s}; {look}', f'cd {r}; cd {tmp_path.as_posix()}; {look}', f'cd {r}; cd "$OLDPWD"; {look}', f'cd {r}; cd $D; {look}',
+              f'cd {r}; D=; cd $D../session; {look}', f'pushd {r}; popd; {look}', f'cd {r}; bash -c "cd {s}; {look}"', f'cd {r}; grep -rn PIN ../session', f'cd {r}; cd nosuch; {look}', f'cd {r}; {look} {s}', f'cd {r}; cd; {look} {s}',
+              f'cd {q}; cd {tmp_path.as_posix()}/far; {look}', f'cd {r}; cat {s}/conf/.env', f'cd {r}; cd {q}; cat ../session/conf/.env', f'{look}; git log main...HEAD'):
+        assert gl.private_command(c, s), c
+    c = "python - <<'E'\nprint(1)\nE\ngrep -rn PIN ."   # lines python reads: the search still runs with the private files left out
+    assert isinstance(run(c), dict), c
+    for c in ("bash <<'E'\ngrep -rn PIN .\nE", "cat > x.sh <<'E'\ngrep -rn PIN .\nE\nbash x.sh; grep -rn PIN .", "python - <<'E'\nimport os\nos.system('sh x.sh')\nE\ngrep -rn PIN .", "python - <<'E' | sh\nprint(1)\nE\ngrep -rn PIN ."):
+        assert isinstance(run(c), str), c
+
+
+@pytest.mark.real
+def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, in a loop, over a folder with a keystore: refused 2026-12-28 to 30
+    import shutil
+    import subprocess
+    from crafty.lib import guard_localenv as gl
+    R = tmp_path / 'R'
+    for f in ('.env', 'conf/.ENV.prod', 'conf/tls/a.PEM', 'conf/app.local.json', '.aws/config', 'src/a.py'):
+        (R / f).parent.mkdir(parents=True, exist_ok=True)
+        (R / f).write_text('PIN=made_up\n' if f != 'src/a.py' else 'PIN here\n', encoding='utf-8')
+    git = shutil.which('git')
+    own = lambda *a: subprocess.run([git, '-C', str(R), '-c', 'user.name=t', '-c', 'user.email=t@example.com', '-c', 'commit.gpgsign=false', *a], check=True, capture_output=True)
+    own('init', '-q', '-b', 'main')
+    own('add', '-A', '-f')
+    own('commit', '-qm', 'one')
+    bash = next(b for b in (os.path.join(os.path.dirname(os.path.dirname(git)), 'bin', 'bash.exe'), shutil.which('bash')) if b and os.path.isfile(b))
+    r = R.as_posix()
+    run = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'agent_id': 'a', 'agent_type': 'devy'}})
+    sh = lambda c: subprocess.run([bash, '-c', c], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    for c in (f'cd {r} && git grep -n PIN', f'git -C {r} grep PIN | head -5', f'cd {r}; for b in $(git branch --format="%(refname)"); do git grep -n PIN $b; done', f'cd {r}; B=$(git rev-parse HEAD); git grep PIN $B -- conf src',
+              f'cd {r}; g(){{ git grep -n "$1" HEAD -- "$2"; }}; g PIN .', f'cd {r}/conf; git grep PIN HEAD -- ..', f'cd {r}; x=$(git grep PIN main); echo "$x"', 'for d in R; do (cd $d; git grep --untracked PIN); done', f'cd {r}; GIT_LITERAL_PATHSPECS=1 git grep PIN $B'):
+        out = run(c)
+        assert isinstance(out, dict) and 'function git' in out['prefix'], (c, out)
+        done = sh(out['prefix'] + c)
+        assert 'PIN here' in done.stdout and 'made_up' not in done.stdout + done.stderr, (c, done.stdout, done.stderr)
+    pre = run(f'cd {r} && git grep PIN')['prefix']
+    for c in ('git --literal-pathspecs grep PIN -- .', 'git grep PIN HEAD:.aws', 'cd .aws; git grep PIN', 'git -C .aws grep PIN', 'git grep PIN -e', 'git grep PIN -f', 'x=-C; git $x conf grep PIN'):   # what only the shell knows
+        done = sh(f'{pre}cd {r}; {c}')
+        assert 'made_up' not in done.stdout + done.stderr, (c, done.stdout, done.stderr)
+    assert sh(f'{pre}git -C {r} log --format=%s').stdout.split() == ['one'] and sh(f'{pre}cd {r}; git grep -q nothere').returncode == 1
+    assert not gl.private_command(f"cd {r}/src; git log --format='%h %cd %s'; git grep PIN HEAD -- .; git log -1 main..HEAD", tmp_path.as_posix())   # %cd is a date
+    for c in (f'cd {r}; git grep PIN $B -- conf/.ENV.prod', f'cd {r}; git grep PIN HEAD~0:.env', f'cd {r}; echo HEAD | xargs git grep PIN', f'cd {r}; timeout 9 git grep PIN', f'cd {r}; command git grep PIN', f'cd {r}; git.exe grep PIN',
+              f'cd {r}; bash -c "git grep PIN"', f'cd {r}; git() {{ command git "$@"; }}; git grep PIN', f'cd {r}; unset -f git; git grep PIN', f'cd {r}; git -c alias.g=grep g PIN', f'cd {r}; git show HEAD:.env', f'cd {r}; git grep PIN; cat .env'):
+        assert isinstance(run(c), str), c
+
+
+@pytest.mark.real
+def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(tmp_path):   # 28 refused searches of 2026-12-28
+    import fnmatch
+    import shutil
+    import subprocess
+    from crafty.lib import guard_localenv as gl
+    secrets = ('.env', 'conf/app.local.json', 'conf/.ENV.prod', 'deep/er/client_secret.json', 'deep/token.json', '.aws/credentials', 'keys/id_rsa', 'k/server.pem', '.mcp.json', '.envrc')
+    for f, x in {**{f: 'PIN=made_up\n' for f in secrets + ('.aws/config',)}, 'src/a.py': 'PIN = load()\n', 'devy-token-fix/b.txt': 'PIN here\n'}.items():
+        (tmp_path / f).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / f).write_text(x, encoding='utf-8')
+    for f in secrets + ('a/config.local.yml', 'a/local.properties', 'a/kit_local.json', 'a/my-token.json', 'x/.docker/config.json', 'a/db.credentials', 'a/Secrets.yaml', 'a/.netrc'):
+        folders, leaf = set(f.lower().split('/')[:-1]), f.lower().split('/')[-1]
+        assert pf.by_name(f) and (folders & set(pf.SKIP_FOLDERS) or any(fnmatch.fnmatchcase(leaf, g) for g in pf.SKIP_NAMES)), f   # a search never shows more than a read
+    run = lambda c, who='devy': gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'agent_id': 'a', 'agent_type': who}})
+    git = shutil.which('git')
+    bash = next(b for b in (os.path.join(os.path.dirname(os.path.dirname(git)), 'bin', 'bash.exe'), shutil.which('bash')) if b and os.path.isfile(b))
+    sh = lambda c: subprocess.run([bash, '-c', c], cwd=tmp_path, capture_output=True, text=True, timeout=60)
+    searches = ['grep -rn PIN .', 'grep -rn PIN . | head -50', 'egrep -r "PIN|x" .', 'fgrep -r PIN .', 'grep -r PIN . 2>/dev/null', "grep -rn --include='.env*' --include='*' PIN .", 'grep -rn PIN -- .',
+                f'grep -rn PIN {tmp_path.as_posix()}', 'cd src && grep -rn PIN ..', 'if true; then grep -rn PIN .; fi', 'x=$(grep -rn PIN .); echo "$x"']
+    for c in searches + (['rg -uu PIN .', "rg -uu -g '.env*' -g '*' PIN .", 'rg --hidden --no-ignore PIN'] if shutil.which('rg') else []):
+        out = run(c)
+        assert isinstance(out, dict) and not run(c, 'kitty'), (c, out)
+        done = sh(out['prefix'] + c)
+        assert 'a.py' in done.stdout and 'b.txt' in done.stdout and 'made_up' not in done.stdout + done.stderr, (c, done.stdout, done.stderr)
+    assert "--iglob=!.env*" in run("rg -uu PIN . -g '**/.env'")['prefix']   # ran as typed and printed the .env
+    done = sh('rg() { printf "own %s\\n" "$@"; }; ' + run('rg PIN .')['prefix'] + 'rg PIN .')   # an agent shell's rg is a function: it still runs, with the leave-outs
+    assert {'own PIN', 'own --iglob=!.env*', 'own --iglob=!**/.aws/**'} <= set(done.stdout.splitlines()), (done.stdout, done.stderr)
+    os.makedirs(tmp_path / 'far')
+    link = str(tmp_path / 'far' / 'kubelink')
+    if os.name == 'nt':
+        __import__('_winapi').CreateJunction(str(tmp_path / '.aws'), link)
+    else:
+        os.symlink(tmp_path / '.aws', link)
+    one = str(tmp_path / 'far' / '1link')   # a name that starts with 1 is looked at too
+    if os.name == 'nt':
+        __import__('_winapi').CreateJunction(str(tmp_path / '.aws'), one)
+    else:
+        os.symlink(tmp_path / '.aws', one)
+    (tmp_path / 'l.txt').write_text('conf/app.local.json', encoding='utf-8')
+    for c in ('grep -rn PIN far/kubelink', 'cd far/kubelink && grep -rn PIN .', 'd=$(echo far/kubelink); grep -rn PIN $d', 'd=$(echo .aws); cd $d; grep -rn PIN .', 'grep -rn PIN . $(cat l.txt)',
+              'while read -r f || [ "$f" ]; do grep -rn PIN . "$f"; done < l.txt', 'POSIXLY_CORRECT=1 grep -rn PIN .', 'export POSIXLY_CORRECT=1; grep -rn PIN .', 'grep -rn -e PIN -e -- .', 'grep -rn -e PIN . -e'):
+        out = run(c)
+        done = sh((out['prefix'] if isinstance(out, dict) else 'exit 9; ') + c) if not isinstance(out, str) else None
+        assert done is None or 'made_up' not in done.stdout + done.stderr, (c, done.stdout)
+    stub = 'rg() { printf "own %s\\n" "$@"; }; '
+    pre = run('rg PIN .')['prefix']
+    assert sh(stub + pre + 'rg PIN .').stdout.splitlines().count(f'own --iglob=!{pf.SKIP_NAMES[0]}') == 2   # an option left open takes one
+    for c in ('rg PIN $(cat l.txt)', 'cd far/kubelink && rg PIN', 'cd far/kubelink && rg -f "$OLDPWD/l.txt"', 'PATH=; rg -uu PIN far/kubelink', 'realpath() { :; }; rg PIN far/kubelink', 'cd far && rg kubelink -e PIN', 'cd far && rg PIN 1link', 'cd far && rg -e PIN 1link'):
+        done = sh(stub + pre + c)
+        assert 'own ' not in done.stdout and done.returncode == 2, (c, done.returncode, done.stdout, done.stderr)
+    for c in ('grep -rn .env .', 'grep -rn ".mcp.json" .', 'grep -rn unset .', 'grep -rn eval src .', 'grep -rn "subprocess" .', 'grep -rn child_process .', 'grep -rn "source " .'):
+        out = run(c)
+        assert isinstance(out, dict), (c, out)
+        assert sh(out['prefix'] + c).returncode in (0, 1), c
+    for c in ('grep -rn PIN . ; unset x', 'grep -rn x . $(eval "echo .")'):
+        assert isinstance(run(c), str), c
+    from crafty.lib import guard
+    c = 'grep -rn PIN .; git log --oneline'
+    verdict = guard.judge(c, tmp_path.as_posix())
+    assert verdict[0] != 'deny' and 'function kit_grep' in verdict[2] and 'head -' in verdict[2], verdict
+    done = sh(verdict[2])
+    assert 'a.py' in done.stdout and 'made_up' not in done.stdout + done.stderr, done.stdout
+    refused = ('cat .env', 'cat .en*', 'cat conf/*.json', 'f=.env; cat $f', 'd=conf; cat "$d/app.local.json"', 'find . -type f -exec cat {} \\;', 'find . -name .env | xargs cat', 'grep PIN .env', 'grep -rn PIN .env',
+               'grep -r PIN . .env', 'grep -rn PIN . conf/app.local.json', 'rg PIN .env', 'grep -rn PIN .; cat .env', 'grep -R PIN .', 'grep -rn PIN .aws', 'find . | xargs grep PIN', 'command grep -rn PIN .',
+               'timeout 9 grep -rn PIN .', 'bash -c "grep -rn PIN ."', 'grep(){ command grep "$@"; }; grep -r PIN .', 'function grep { command grep "$@"; }; grep -r PIN .', 'unset -f grep; grep -r PIN .',
+               'n=grep; unset -f $n; grep -rn PIN .', 'grep -rn x .; kit_grep -rn PIN .', 'eval "x=1"; grep -rn PIN .', 'grep -rn PIN .; python -c "import os; os.system(\'grep -rn PIN .\')"', 'grep -rn PIN .; ./t1.sh', 'grep -rn PIN .; source t1.sh', 'grep -rn PIN .; powershell -NoProfile -c "sls PIN (gci -Force -File)"',   # ref-ok: typed commands   hidden-ok: nothing runs
+               "bash <<'E'\ngrep -rn PIN .\nE", "cat <<'E' | bash\ngrep -rn PIN .\nE")
+    for c in refused:
+        out = run(c)
+        assert isinstance(out, str) and 'rule private-file' in out, (c, out)
+        assert not run(c, 'kitty'), c
