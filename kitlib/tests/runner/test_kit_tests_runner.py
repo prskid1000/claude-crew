@@ -67,8 +67,10 @@ def test_wide_runs_refused_without_kit_tests_wide(kt, monkeypatch):
     assert 'refused (rule-full-near)' in kt.refuse_wide(False, '', 0, True, env={})
     assert 'refused (rule-full-near)' in kt.refuse_wide(False, '', 99, False, env={})
     from bossy.lib import decide   # an agent's wide run passes only on a person's fresh full-suite yes
+    from _kit import decisions
+    monkeypatch.setattr(decisions, 'unlogged', lambda d, kit=None: bool(d.get('hand')))   # what counts as logged: test_decide_ask.py
     agent = {'KIT_TESTS_WIDE': '1', 'CLAUDECODE': '1', 'KIT_DECISION': 'dec-full'}
-    for rec, ok in (({'by': 'owner', 'answer': 'yes'}, True), ({'by': 'owner', 'answer': 'no'}, False), ({'by': 'kitty-1', 'answer': 'yes'}, False),
+    for rec, ok in (({'by': 'owner', 'answer': 'yes'}, True), ({'by': 'owner', 'answer': 'yes', 'hand': True}, False), ({'by': 'owner', 'answer': 'no'}, False), ({'by': 'kitty-1', 'answer': 'yes'}, False),
                     ({'by': 'owner', 'answer': 'yes', 'item': 'other'}, False), ({'by': 'owner', 'answer': 'yes', 'answeredAt': '2020-01-01T00:00:00Z'}, False)):
         monkeypatch.setattr(decide, '_get', lambda d, i, r=rec: {'item': 'full-suite', 'gate': 'other', 'status': 'answered', 'answeredAt': paths.kit_stamp(), **r} if i == 'dec-full' else None)
         assert (kt.refuse_wide(True, '', 0, False, env=agent) == '') is ok, rec

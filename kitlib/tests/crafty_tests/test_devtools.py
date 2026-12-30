@@ -25,9 +25,10 @@ def _snippet(tmp_path, code):
 @pytest.mark.real
 def test_devtools_scope_word(kit, tmp_path):
     code = (f"import sys, os, datetime; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\n"
-            "from _kit import jsonio, paths\n"
-            "jsonio.write_state(os.path.join(paths.kit_path('decisions', create=True), 'd-73.json'), {'id': 'd-73', 'gate': 'scope', 'status': 'answered', 'item': 'b7',"
-            " 'mrs': [], 'by': 'owner', 'source': 'chat', 'answeredAt': datetime.datetime.now().astimezone().isoformat()})\n"
+            "from _kit import jsonio, log, paths\n"
+            "word = {'id': 'd-73', 'gate': 'scope', 'status': 'answered', 'item': 'b7', 'mrs': [], 'by': 'owner', 'source': 'chat', 'answeredAt': datetime.datetime.now().astimezone().isoformat()}\n"
+            "jsonio.write_state(os.path.join(paths.kit_path('decisions', create=True), 'd-73.json'), word)\n"
+            "log.write_log('decisions-log', 'answered', word)\n"   # as the verb does: a file alone is no word
             "import devtools\n"
             "print(devtools.scope_refusal(['x/y.ts'], ['a/**'], 'b7', what='merge') == '' and 'refused' in devtools.scope_refusal(['x/y.ts'], ['a/**'], 'b6', what='merge'))")
     assert _snippet(tmp_path, code) == 'True'
