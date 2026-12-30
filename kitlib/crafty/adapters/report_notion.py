@@ -2,7 +2,7 @@
 """Report adapter notion: reports.type notion = a child page of reports.parent via REST (env NOTION_TOKEN; a database parent: a
 row, tags as its Tags multi-select; HTTP 429 retried once): heading, paragraph,
 bulleted, table and code blocks, 100 per call; evidence = files uploaded to one child page. Readers = the parent page's sharing.
-Sections: L12-28 rest · L31-117 blocks · L120-243 evidence
+Sections: L12-29 rest · L32-118 blocks · L121-245 evidence
 """
 import html, json, mimetypes, os, re, sys, time
 
@@ -12,10 +12,11 @@ API = 'https://api.notion.com/v1/'
 # ---- rest: JSON or multipart calls, text runs
 def _http(method, url, body=None, headers=None, again=True):
     import urllib.request, urllib.error
+    from _kit import net
     data = body if isinstance(body, bytes) else body and json.dumps(body).encode()   # bytes: a multipart upload
     q = urllib.request.Request(url, data, {'Content-Type': 'application/json', **(headers or {})}, method=method)
     try:
-        with urllib.request.urlopen(q, timeout=int((dt.CFG.get('net') or {}).get('timeoutSec') or 60)) as r:
+        with net.open_url(q, int((dt.CFG.get('net') or {}).get('timeoutSec') or 60)) as r:
             return json.loads(r.read() or b'{}')
     except urllib.error.HTTPError as e:
         if e.code == 429 and again:   # rate limited (developers.notion.com/reference/request-limits): one retry after Retry-After
@@ -209,18 +210,19 @@ def selftest(expect, tmp, md):
             auth = str(e)
         expect('notion tags: a Tags column of another type is never retyped (no tags written); a 401 on the parent read stops the publish',
                [c[0] for c in db_calls[:2]] == ['GET', 'POST'] and list(db_calls[1][2]['properties']) == ['Name'] and 'HTTP 401' in auth)
-        import io, urllib.request, urllib.error
-        tries, slept, open0, sleep0 = [], [], urllib.request.urlopen, time.sleep
+        import io, urllib.error
+        from _kit import net
+        tries, slept, open0, sleep0 = [], [], net.open_url, time.sleep
 
         class Reply(io.BytesIO):
             def __enter__(self):
                 return self
-        def fake(q, timeout=None):
+        def fake(q, timeout):
             tries.append(q.full_url)
             if len(tries) in (1, 3, 4):
                 raise urllib.error.HTTPError(q.full_url, 429, 'rate limited', {'Retry-After': '2'}, io.BytesIO(b'{"code":"rate_limited"}'))
             return Reply(b'{"id":"f1"}')
-        urllib.request.urlopen, time.sleep, _http = fake, slept.append, saved   # the retry calls _http by name
+        net.open_url, time.sleep, _http = fake, slept.append, saved   # the retry calls _http by name
         try:
             ok = saved('POST', API + 'file_uploads', {'filename': 'n1.png'}, {})
             try:
@@ -228,7 +230,7 @@ def selftest(expect, tmp, md):
             except SystemExit as e:
                 twice = str(e)
         finally:
-            urllib.request.urlopen, time.sleep = open0, sleep0
+            net.open_url, time.sleep = open0, sleep0
         expect('notion: HTTP 429 retried once after Retry-After (an upload goes through), a second 429 fails the call',
                ok == {'id': 'f1'} and slept == [2.0, 2.0] and len(tries) == 4 and 'HTTP 429' in twice)
     finally:

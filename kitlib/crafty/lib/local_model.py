@@ -6,7 +6,7 @@ Sections: L21-305 config · L308-454 checks · L457-810 verb
 import contextlib, datetime as dt, fnmatch, json, os, os.path as osp, re, shutil, subprocess, sys, time, urllib.request
 from typing import Literal
 
-from _kit import cli, clock, gate, os_, params, paths
+from _kit import cli, clock, gate, net, os_, params, paths
 from _kit.config import setting
 from _kit.fmt import num_text as _n
 from _kit.jsonio import read_json, schema_errors, write_atomic
@@ -311,7 +311,7 @@ def _get(url, token):
     if not re.match(r'(?i)^https?://[^/]', url):
         raise ValueError('models.local.baseUrl is not set')
     hd = {'User-Agent': 'kit-local', **({'Authorization': f'Bearer {token}', 'x-api-key': token} if token else {})}   # every kit call names the kit
-    with urllib.request.urlopen(urllib.request.Request(url, headers=hd), timeout=int(round(params.num('models.local.probeSec')))) as r:
+    with net.open_url(urllib.request.Request(url, headers=hd), int(round(params.num('models.local.probeSec')))) as r:
         return json.loads(r.read().decode('utf-8-sig'))
 
 

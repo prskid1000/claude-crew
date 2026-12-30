@@ -2,7 +2,7 @@
 tracker, clickup and the github / gitlab issues too). Not an adapter: registers nothing.
 Usage: imported by the tracker vendors. Exit codes: none (library).
 
-Sections: L12-15 base · L18-21 prio_name · L24-37 http · L40-63 _raw · L66-95 tag_prune_rows · L98-103 image_file"""
+Sections: L12-15 base · L18-21 prio_name · L24-37 http · L40-64 _raw · L67-96 tag_prune_rows · L99-104 image_file"""
 import json, mimetypes, os, uuid
 import os.path as osp
 
@@ -40,6 +40,7 @@ def http(method, uri, body=None, headers=None, file='', ctype=''):
 def _raw(method, uri, body, hd, file, ctype, timeout):
     """Send multipart form, raw file, or custom content-type HTTP request with urllib, raising on error."""
     import urllib.request
+    from ..net import open_url
     if file and not ctype:
         bd = uuid.uuid4().hex
         with open(file, 'rb') as fh:
@@ -55,7 +56,7 @@ def _raw(method, uri, body, hd, file, ctype, timeout):
     else:
         data = json.dumps(body, ensure_ascii=False, separators=(',', ':')).encode('utf-8')
         hd['Content-Type'] = ctype
-    with urllib.request.urlopen(urllib.request.Request(uri, data=data, headers=hd, method=method), timeout=timeout) as res:
+    with open_url(urllib.request.Request(uri, data=data, headers=hd, method=method), timeout) as res:
         txt = res.read().decode('utf-8', errors='replace')
     try:
         return json.loads(txt) if txt.strip() else None
