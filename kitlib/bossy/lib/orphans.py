@@ -20,8 +20,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L33-144 helpers · L147-277 work · L280-299 slot · L302-407 records · L410-539 flags · L542-574 status agents ·
-  L577-612 verb"""
+Sections: L33-144 helpers · L147-277 work · L280-299 slot · L302-407 records · L410-540 flags · L543-575 status agents ·
+  L578-613 verb"""
 import datetime, hashlib, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
@@ -432,7 +432,7 @@ def _taken_up(o):
 
 def in_mr(o):
     """(head, whole) of a rescued slot branch's open or merged MR. whole: it holds the work (_holds); else its head is only newer than the
-    rescue (its builder went on: reworked or left out, a person compares). ('', False): no such MR, or a failed read."""
+    rescue (reworked, left out, or only the trunk merged in: to compare). ('', False): no such MR, or a failed read."""
     b, repo = str(o.get('branch') or ''), str(o.get('repo') or '')
     if o.get('kind') != 'pool slot' or not (o.get('rescued') and b and repo):
         return '', False
@@ -448,10 +448,11 @@ def in_mr(o):
 
 
 def _handed_in(o):
-    """in_mr, its head kept in the record (handedIn; a newer rescue's save drops it): session start reads it and asks no host."""
+    """in_mr; the head that holds the whole work is kept in the record (handedIn; a newer rescue's save drops it): session start reads it and asks no host."""
     (sha, whole), f = in_mr(o), str(o.get('file') or '')
-    if sha != str(o.get('handedIn') or '') and isinstance(was := jsonio.read_json(f) if osp.isfile(f) else None, dict):
-        jsonio.write_atomic(f, json.dumps({**was, 'handedIn': sha}, ensure_ascii=False, indent=2))
+    kept = sha if whole else ''
+    if kept != str(o.get('handedIn') or '') and isinstance(was := jsonio.read_json(f) if osp.isfile(f) else None, dict):
+        jsonio.write_atomic(f, json.dumps({**was, 'handedIn': kept}, ensure_ascii=False, indent=2))
     return sha, whole
 
 
@@ -519,7 +520,7 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
         sha, whole = _handed_in(o)
         if whole:
             continue
-        lvl, do = ('WATCH', f"Its MR's head {sha[:9]} is newer but not all of origin/wip/{o.get('branch')}: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>") if sha else ('ACT', o.get('relaunch'))
+        lvl, do = ('WATCH', f"Its MR's head {sha[:9]} is newer but not all of origin/wip/{o.get('branch')}: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>; work missing there: {o.get('relaunch')}") if sha else ('ACT', o.get('relaunch'))
         age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
         out.append({'level': lvl, 'what': f"ORPHAN: {_area_of(o)}: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
                     'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{do} (record {o['file']})", 'gate': _gate(o)})

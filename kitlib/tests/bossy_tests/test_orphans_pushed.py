@@ -287,6 +287,10 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     git(repo, 'checkout', '-q', '-b', 'pulled', half)
     git(repo, '-c', 'user.name=t', '-c', 'user.email=t@t', 'merge', '-q', '--no-edit', 'trunk')   # b.txt came with the trunk
     pulled = git(repo, 'rev-parse', 'HEAD').stdout.strip()
+    git(repo, 'checkout', '-q', '-b', 'bin', pushed)
+    old_bin = commit('2026-01-01T12:35:00Z', pic='\0rescue')
+    git(repo, 'reset', '-q', '--hard', pushed)
+    new_bin = commit('2026-01-01T12:40:00Z', pic='\0head')   # a conflict whose tree is the head's own
     git(repo, 'checkout', '-q', b)
     rec = {'name': 's1', 'kind': 'pool slot', 'agent': 'devy-half-web', 'path': '', 'repo': str(repo), 'branch': b, 'rescued': True, 'since': '2026-01-01T10:00:00Z', 'done': 'wip: pushed'}
     said = {}
@@ -298,6 +302,7 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
         return orphans.in_mr({**rec, **o})
     assert held(whole) == held(whole, 'merged') == (whole, True) and held(cont) == (cont, True)
     assert [held(x) for x in (half, other, pulled)] == [(half, False), (other, False), (pulled, False)]   # newer, part of the rescue is not in it
+    assert not orphans._holds(str(repo), new_bin, old_bin)
     assert [held(x) for x in (pushed, '0' * 40)] == [('', False)] * 2 and held(whole, 'closed') == held(whole, rescued=False) == ('', False)
     said['mrs'] = None   # the read failed
     assert orphans.in_mr(rec) == ('', False)
@@ -309,8 +314,9 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     assert flag() == ['ACT ORPHAN: half-web: pool slot s1'] and 's1' in orphans.health_lines_orphans()   # named by its area
     held(whole)
     assert flag() == [] and orphans.health_lines_orphans() is None   # session start reads what the sweep proved
-    held(half)
-    assert flag() == ['WATCH ORPHAN: half-web: pool slot s1'] and orphans.health_lines_orphans() is None   # handed in, to compare
+    for x in (half, pulled):   # only newer, also when nobody but the trunk moved it: compare, and still told at session start
+        held(x)
+        assert flag() == ['WATCH ORPHAN: half-web: pool slot s1'] and 's1' in orphans.health_lines_orphans()
     held(pushed)
     assert len(flag()) == 1 and 's1' in orphans.health_lines_orphans()   # its head moved back
     lease = {'slot': 'web·Kestrel', 'branch': b, 'repo': str(repo), 'agent': 'devy-half-web'}
@@ -326,6 +332,7 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     pf = tmp_path / 'p.patch'
     pf.write_text('in no commit', encoding='utf-8')
     assert not kept() and kept(path=str(tmp_path)) and kept(patch=str(pf))   # its worktree still there, a patch no commit took
-    for landed in (half, '0' * 40, ''):   # the older checkpoint copy is not in it, not fetched, not landed
+    git(repo, 'update-ref', f'refs/heads/{b}', half)
+    for landed in (half, '0' * 40, ''):   # its own tip, the checkpoint copy is not in it; not fetched; not landed
         job(landed)
         assert kept(), landed

@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-544 helpers · L547-652 list · L655-959 merge · L962-1101 mr · L1104-1205 pick · L1208-1254 resume"""
+Sections: L19-546 helpers · L549-654 list · L657-961 merge · L964-1103 mr · L1106-1207 pick · L1210-1256 resume"""
 import collections, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -490,6 +490,8 @@ def _direct_mrs(ha, rc, mrs, tb):
 
 def _cherry_src(repo, head, upstream, tb):
     """'' when each commit of head past origin/<tb> is on upstream or has an equal patch there (git cherry; a trailer proves nothing), else why."""
+    if not (head and upstream):   # git reads an empty end as HEAD
+        return 'its head or the source commit is unknown'
     revs = util.git('rev-list', '--reverse', f'origin/{tb}..{head}', cwd=repo).out.split()
     if not revs:
         return f'adds no commit to origin/{tb}'
