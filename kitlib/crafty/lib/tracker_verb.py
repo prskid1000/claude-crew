@@ -4,7 +4,7 @@ scope extension, comment deletion, and CLI flag parsing. Spec = facts (JSON), ne
 docs: {<process.docs key>: url}, decisions: [{id, question, answer, by, at}], subtasks: [{code, desc}], waitsOn, wave, proseOk}.
 Usage: crafty.py tracker <verb> ...; publish_task_spec(spec, task='') is imported by task_items.task_group.
 Exit codes: 0 ok · 1 refused / failed · 2 usage · 4 tracker wait: the status not reached within -MaxMinutes.
-Sections: L22-101 spec · L104-241 publish · L244-291 scope · L294-729 the verb
+Sections: L22-101 spec · L104-252 publish · L255-302 scope · L305-744 the verb
 """
 import collections, copy, glob, json, os, re, sys, time
 import os.path as osp
@@ -13,7 +13,7 @@ from _kit import params, tracker
 from _kit.cli import Stop
 from _kit.config import setting, split_list
 from _kit.fmt import text_of as _s
-from _kit.jsonio import dumps, read_state, read_text, update_task_index
+from _kit.jsonio import dumps, read_state, read_text, update_task_index, write_state
 from _kit.paths import kit_path, kit_stamp, task_file
 from crafty.lib import task_items as ti
 from _kit import cli, markdown
@@ -102,6 +102,9 @@ def task_render(spec, task=''):
 
 
 # ---- publish: create, update, render (dry run)
+KIT_SECTION = r'(?s)<!-- kit:([\w-]+) -->\n(.*?)\n<!-- /kit:\1 -->'
+
+
 def _prose(text):
     from _kit.os_ import prose_check
     return [_s(f) for f in prose_check('task-description', text=text) or []]
@@ -164,15 +167,21 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
     if dry_run:
         return r
     bkp = ''
-    if task:   # kept from the live text: doc links the spec lacks, rollup sections
+    if task:   # kept from the live text: a person's lines, doc links the spec lacks, rollup sections
         tracker.clear_memo(task)
         cur, nd = _s(_d(tracker.get_task(task)).get('description')).replace('\r\n', '\n'), r['description']
         from crafty.lib.process_gates import process_docs
         lbs = [d['label'] for d in process_docs(with_off=True)]   # a hand-set link of a doc whose step is off stays too
+        base = _d(read_state(task_file(task))).get('specText') or (task_text(old) if isinstance(old, dict) else None)
+        body = '\n'.join(ln for ln in re.sub(KIT_SECTION, '', cur).split('\n') if not any(ln.startswith(f'**{b}:**') and f'{b}:' not in _s(base) for b in lbs))
+        nd, clash = tracker.merge_text(base, body, nd)
+        if clash:
+            raise RuntimeError(f"tracker spec: nothing written: somebody edited text of {task} that this update changes too: {' | '.join(clash)[:600]}. "
+                               'Put that wording into the spec (or take it out of the task), then run it again')
         docs = [ln for ln in cur.split('\n') if any(ln.startswith(f'**{b}:**') and f'{b}:' not in nd for b in lbs)]
         if docs:
             nd = '\n\n'.join(docs) + '\n\n' + nd
-        for m in reversed(list(re.finditer(r'(?s)<!-- kit:([\w-]+) -->\n(.*?)\n<!-- /kit:\1 -->', cur))):   # each lands on top: last first
+        for m in reversed(list(re.finditer(KIT_SECTION, cur))):   # each lands on top: last first
             nd = tracker.set_desc_section(nd, m.group(1), m.group(2), '')
         tracker.set_name(task, r['name'])
         tracker.set_description(task, nd, resolved=True)
@@ -187,6 +196,8 @@ def publish_task_spec(spec, task='', dry_run=False, replace_items=False, force=F
             tracker.clear_memo(tid)
             nv = _d(tracker.get_task(tid))
             r['name'], sp['key'] = _s(nv.get('name')), ti.task_key(nv)
+    if not tracker.DRY:   # as rendered: what the live text has more is a person's
+        update_task_index(tid, lambda x: x.update(specText=r['description']))
     try:
         cl = ti.set_task_checklist(tid, ti.items_label(), r['items'], prune=replace_items, keep_done=replace_items and not force) if r['items'] else None
         if r['decisions']:
@@ -687,13 +698,17 @@ def _create(sp, opt):
     ot = _d(tracker.get_task(old['id'])) if old.get('id') else {}
     if ot.get('name') and not tracker.status_is(_s(ot.get('status')), 'closed'):
         ti.update_keyed_task(kf, old, _s(ot['name']), name, key)
-        tracker.set_description(old['id'], desc)
-        _out({'id': old['id'], 'url': tracker.url(old['id']), 'reused': True})
+        text, clash = tracker.merge_text(old.get('text'), _s(ot.get('description')), desc)
+        if not clash:
+            tracker.set_description(old['id'], text)
+            write_state(kf, {**_d(read_state(kf)), 'text': desc})
+        _out({'id': old['id'], 'url': tracker.url(old['id']), 'reused': True,
+              **({'textKept': f"not updated: somebody edited lines this update changes too: {' | '.join(clash)[:600]}"} if clash else {})})
         return 0
     nt = tracker.new_task(_s(g('List')), name, desc, _s(g('Parent')), _s(g('Assignee')), _s(g('Priority')), _s(g('NewTask')),
                           split_list(_s(g('Related'))), '-'.join(a for a in (g('Product'), g('Area')) if a))
     if _d(nt).get('id'):
-        ti.save_keyed_task(kf, key, nt['id'])
+        ti.save_keyed_task(kf, key, nt['id'], desc)
     _out(nt)
     return 0
 

@@ -1,9 +1,9 @@
 """Task items (port of crafty/lib/task_items.py): naming, the kit table, kind prefixes, task branches, tags; the _kit.tracker
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
-Sections: L21-61 helpers · L64-175 kinds · L178-264 the kit table (dec-60) · L267-464 naming (owner 2026-11-24) ·
-  L467-520 branches · L523-780 tags (kitbag.py naming tags) · L783-972 items · L975-1071 move · L1074-1078 scopes ·
-  L1081-1102 moved
+Sections: L21-61 helpers · L64-175 kinds · L178-264 the kit table (dec-60) · L267-465 naming (owner 2026-11-24) ·
+  L468-521 branches · L524-781 tags (kitbag.py naming tags) · L784-973 items · L976-1073 move · L1076-1080 scopes ·
+  L1083-1104 moved
 """
 import contextlib, glob, importlib, io, os, os.path as osp, re, sys
 
@@ -432,9 +432,10 @@ def kept_name(task, spec, rendered, key=''):
     return rendered if not live or _s(_d(spec).get('title')).strip() else live
 
 
-def save_keyed_task(file, key, id):
-    """record key -> task id with the task's live name."""
-    write_state(file, {'key': key, 'id': id, 'name': _s(_d(tracker.get_task(id)).get('name'))})
+def save_keyed_task(file, key, id, text=''):
+    """record key -> task id with the task's live name and the text the kit wrote ('' = as recorded)."""
+    text = text or _d(read_state(file)).get('text')
+    write_state(file, {'key': key, 'id': id, 'name': _s(_d(tracker.get_task(id)).get('name')), **({'text': text} if text else {})})
 
 
 def update_keyed_task(file, old, live, name, key):
@@ -1005,7 +1006,7 @@ def move_task(id, parent='', list_='', top=False, dry_run=False):
 
 def task_group(parent, tasks, spec, dry_run=False):
     """Group subtasks under one parent task (moving or linking cross-list items per K54) -> output lines."""
-    from crafty.lib.tracker_verb import publish_task_spec
+    from crafty.lib.tracker_verb import publish_task_spec, task_text
     if not parent:
         if dry_run:
             return [f"would create the parent from the spec ({_d(spec).get('title')}), then group: {', '.join(tasks)}"]
@@ -1019,6 +1020,7 @@ def task_group(parent, tasks, spec, dry_run=False):
     if not isinstance(px.get('spec'), dict):
         raise RuntimeError(f'tracker group: {parent} has no kit spec: tracker update {parent} -Spec <json> (crafty.py "task spec") first')
     sp = px['spec']
+    was = px.get('specText') or task_text(sp)   # the text now live, before the new items
     its = [i for i in sp.get('items') or [] if i]
     plan = []
     for tid in dict.fromkeys(t for t in tasks if t and t != parent):
@@ -1060,7 +1062,7 @@ def task_group(parent, tasks, spec, dry_run=False):
         new_items.append(i)
     sp['items'] = new_items + [{'code': p['code'], 'desc': p['name'], 'mrs': [p['url']]} for p in lk.values()]
     sp['subtasks'] = [s for s in sp.get('subtasks') or [] if s and _s(s.get('id')) not in sub_ids] + [{'code': p['code'], 'desc': p['name'], 'id': p['id']} for p in subs]
-    update_task_index(parent, lambda x: x.update(spec=sp, parentItemsSig=''))
+    update_task_index(parent, lambda x: x.update(spec=sp, parentItemsSig='', specText=was))
     try:
         pub = {} if group_parent(pt.get('name')) else _d(publish_task_spec({}, task=parent))
     except Exception as e:

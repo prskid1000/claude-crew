@@ -87,3 +87,66 @@ def test_create_names_the_made_task_when_a_checklist_call_fails(kit_env, monkeyp
     monkeypatch.setattr(tracker, 'set_description', lambda *a, **k: None)
     with pytest.raises(RuntimeError, match='^HTTP 400'):   # an update's failure never says it was created
         tv.publish_task_spec({'title': 't'}, task='OLD1')
+
+
+@pytest.fixture
+def live_text(kit_env, monkeypatch):
+    """A made-up tracker in a dict: a text is stored as ClickUp gives it back (other bullets, escapes, a bare URL as a link)."""
+    from _kit import tracker
+    from crafty.lib import task_items as ti, tracker_verb as tv
+    store = {}
+    monkeypatch.setenv('KIT_TRACKER_TYPE', 'none')
+    monkeypatch.setattr(tv, '_prose', lambda t: [])
+    monkeypatch.setattr(ti, 'set_spec_key', lambda sp, task: None)
+    monkeypatch.setattr(ti, 'kept_name', lambda task, spec, name, key: name)
+    monkeypatch.setattr(ti, 'set_task_checklist', lambda *a, **k: None)
+    monkeypatch.setattr(ti, 'update_parent_items', lambda *a, **k: '')
+    monkeypatch.setattr(tracker, 'clear_memo', lambda i: None)
+    monkeypatch.setattr(tracker, 'status_is', lambda *a: False)
+    monkeypatch.setattr(tracker, 'set_name', lambda *a: None)
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': f'N {i}', 'description': store.get(i, '')})
+
+    def write(i, text, resolved=False):
+        store[i] = re.sub(r'(?m)(?<![(\[])(https://\S+)', r'[\1](\1)', re.sub(r'(?m)^- ', '* ', text)).replace('A_1', 'A\\_1')
+    monkeypatch.setattr(tracker, 'set_description', write)
+    monkeypatch.setattr(tracker, 'new_task', lambda ls, name, text, *a, **k: write('NEW', text) or {'id': 'NEW'})
+    return store
+
+
+def test_a_spec_update_keeps_what_a_person_wrote(live_text):
+    """A note, a corrected line and a picture outlive a spec update and a group; a line both change: nothing is written."""
+    from crafty.lib import task_items as ti, tracker_verb as tv
+    spec = {'title': 'Export', 'problem': 'The total is wrong.', 'goal': 'A right total.', 'items': [{'code': 'A_1', 'desc': 'read the file'}, {'code': 'A-2', 'desc': 'add the total'}],
+            'acceptance': ['the total has 2 decimals', 'a file without rows says so'], 'links': ['https://h/a'], 'proseOk': 'x'}
+    task = tv.publish_task_spec(spec)['id']
+    first = live_text[task]
+    tv.publish_task_spec({'items': [{'code': 'A-2', 'desc': 'add the total per day'}]}, task=task)
+    assert live_text[task] == first.replace('add the total', 'add the total per day')   # nobody edited: as rendered
+    edited = live_text[task].replace('the total has 2 decimals', 'the total has 3 decimals').replace('* a file without', '* checked with Ann\n* a file without') + '\n\n![screen](https://h/p.png)\nAsk Bob first.'
+    live_text[task] = edited
+    tv.publish_task_spec({'items': [{'code': 'A_1', 'desc': 'read the csv file'}, {'code': 'A-3', 'desc': 'log it'}]}, task=task)
+    got = live_text[task]
+    assert all(x in got for x in ('3 decimals', 'checked with Ann', '![screen](https://h/p.png)\nAsk Bob first.', 'read the csv file', 'A-3', 'total per day')) and '2 decimals' not in got, got
+    assert got.count('a file without rows says so') == got.count('https://h/a](') == 1, got
+    ti.task_group(task, ['T-9'], None)
+    grouped = live_text[task]
+    assert all(x in grouped for x in ('3 decimals', 'checked with Ann', 'Ask Bob first.', 'T-9')), grouped
+    with pytest.raises(RuntimeError, match=r'nothing written.*3 decimals.*into the spec'):
+        tv.publish_task_spec({'acceptance': ['the total has 4 decimals', 'a file without rows says so']}, task=task)
+    assert live_text[task] == grouped
+    tv.publish_task_spec({'acceptance': ['the total has 3 decimals', 'a file without rows says so']}, task=task)   # the way out: his wording in the spec
+    assert live_text[task] == grouped
+
+
+def test_a_keyed_defect_keeps_what_a_person_wrote(live_text, monkeypatch, capsys):
+    from _kit import tracker
+    from crafty.lib import tracker_verb as tv
+    say = lambda text: (tv.tracker_('create', '-Key', 'watch-dev-x', '-Name', '[Bug] x', '-Description', text), capsys.readouterr().out)[1]
+    monkeypatch.setattr(tracker, 'url', lambda i: f'https://h/{i}')
+    say('Seen 1 time.\n\nTrace: a')
+    live_text['NEW'] += '\n\nBob looks at it.'
+    say('Seen 2 times.\n\nTrace: a')
+    assert live_text['NEW'] == 'Seen 2 times.\n\nTrace: a\n\nBob looks at it.'
+    live_text['NEW'] = live_text['NEW'].replace('Seen 2 times.', 'Seen 2 times, by Ann.')
+    was = live_text['NEW']
+    assert 'by Ann' in say('Seen 3 times.\n\nTrace: a') and live_text['NEW'] == was

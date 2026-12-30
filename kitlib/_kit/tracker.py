@@ -7,10 +7,10 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1274 writes · L1277-1387 prior ·
-  L1390-1399 moved
+Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1323 writes · L1326-1436 prior ·
+  L1439-1448 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
-import contextlib, html, importlib, json, os, re, sys, time, uuid
+import contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
 from urllib.parse import quote, unquote
 
@@ -1108,6 +1108,55 @@ def set_desc_section(desc, name, body, after=''):
         elif ln.strip():
             break
     return '\n\n'.join(p for p in ('\n'.join(lines[:last]).strip(), block, '\n'.join(lines[last:]).strip()) if p)
+
+
+def line_key(line):
+    """A text line without what a tracker changes when it stores it: escapes, emphasis, bullet sign, a bare URL as a link."""
+    s = re.sub(r'[\\*_`\u200b]', '', re.sub(r'^\s*[-*•] ', '- ', line))
+    return re.sub(r'\s+', ' ', re.sub(r'\[([^][]*)\]\(\1/?\)', r'\1', s)).strip()
+
+
+def merge_text(base, live, new):
+    """(new with the lines a person wrote into live since base, []); (None, those lines) when the kit changes the same ones. base None (not known): every line of live stays."""
+    def rows(text):
+        out, gap = [], 0
+        for ln in str(text or '').replace('\r\n', '\n').split('\n'):
+            if ln.strip():
+                out.append((line_key(ln), '\n' * gap + ln))
+                gap = 0
+            else:
+                gap += 1
+        return out
+    lv, nw = rows(live), rows(new)
+    if not lv:   # an emptied text is written again
+        return str(new or ''), []
+    bs = [k for k, _ in rows(base)] if base is not None else [k for k, _ in lv if k in {k for k, _ in nw}]
+
+    def edits(rs):
+        out, same = [], {}
+        for op, i, i2, j, j2 in difflib.SequenceMatcher(None, bs, [k for k, _ in rs], autojunk=False).get_opcodes():
+            if op == 'equal':
+                same.update(zip(range(i, i2), range(j, j2)))
+            else:   # line for line: one edit each, the lines left over are added after them
+                out += [(i + n, i + n + 1, rs[j + n:min(j + n + 1, j2)]) for n in range(i2 - i)]
+                if j2 - j > i2 - i:
+                    out.append((i2, i2, rs[j + i2 - i:j2]))
+        return out, same
+    kit, same = edits(nw)
+    mine = [m for m in edits(lv)[0] if not any(m[:2] == k[:2] and [r[0] for r in m[2]] == [r[0] for r in k[2]] for k in kit)]
+    clash = [m for m in mine if any(max(m[0], k[0]) < min(m[1], k[1]) for k in kit)]
+    if clash:
+        return None, [r.strip() for m in clash for _, r in m[2]] or ['a deleted line']
+    out, i, todo = [], 0, sorted(kit + mine, key=lambda e: (e[0], e[1] > e[0]))   # at one place: the added lines, then the changed ones
+    while i < len(bs) or todo:
+        if todo and todo[0][0] <= i:
+            a, b, rs = todo.pop(0)
+            out += [r for _, r in rs]
+            i = max(i, b)
+        else:
+            out.append(nw[same[i]][1])
+            i += 1
+    return '\n'.join(out).strip('\n'), []
 
 
 def one_line(text):
