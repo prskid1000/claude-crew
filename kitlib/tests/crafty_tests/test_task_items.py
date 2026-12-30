@@ -181,14 +181,16 @@ def test_force_names_every_line_it_drops_and_a_refusal_changes_nothing(live_text
     calls.clear()
     with pytest.raises(Stop, match='nothing written.*A total per day.*Ask Bob first'):
         say('update', task, '-Spec', str(tmp_path / 's.json'), '-Assignee', 'bob')
-    assert live_text[task] == was and 'get_task' in calls and not {'set_name', 'set_assignee'} & set(calls), calls
+    assert live_text[task] == was and 'get_task' in calls and not {'set_name', 'set_assignee'} & set(calls) and calls.index('clear_memo') < calls.index('get_task'), calls
     tv.publish_task_spec({'goal': 'A total per week.'}, task=task, force=True)
     err = capsys.readouterr().err
     assert 'A total per day.' in err and 'Ask Bob first.' in err and sec in live_text[task] and 'per week' in live_text[task], (err, live_text[task])
-    assert tracker.lost_lines('', '\n'.join(f'l{i}' for i in range(11)), '', []).endswith('l7 (+3 more)')
+    lost = tracker.lost_lines
+    assert lost('', '\n'.join(f'l{i}' for i in range(11)), '', []).endswith('l7 (+3 more)') and lost('', 'x' * 201, '', []).endswith('x...')
+    assert lost('a\nb', 'a\nBob', 'c', ['x']) == lost('b', 'c\nBob', 'c', ['x']) == 'Bob' and lost('a\nb', 'a', 'a\nc', ['a deleted line']) == 'a deleted line'
 
 
-def test_text_nobody_can_place_is_never_overwritten(live_text, monkeypatch):
+def test_text_nobody_can_place_is_never_overwritten(live_text, monkeypatch, capsys):
     """An identifier he corrected, a line he took out or that both add, a text of unknown origin, his doc link: kept once, or nothing is written and it says so."""
     from _kit import tracker
     from _kit.jsonio import update_task_index
@@ -213,6 +215,9 @@ def test_text_nobody_can_place_is_never_overwritten(live_text, monkeypatch):
     task_rollup.forget_items('T', 'A-1')
     tv.publish_task_spec({'goal': 'A right sum.', 'proseOk': 'x'}, task='T')
     assert all(x in live_text['T'] for x in ('https://h/mine', 'Ann checks it Friday', 'A right sum.')) and 'A-1' not in live_text['T'], live_text['T']
+    capsys.readouterr()
+    tv.publish_task_spec({'docs': {'plan': 'https://h/kit'}, 'proseOk': 'x'}, task='T')
+    assert 'https://h/mine' in capsys.readouterr().err and 'https://h/kit' in live_text['T'] and 'https://h/mine' not in live_text['T'], live_text['T']
 
 
 def test_a_keyed_text_is_recorded_only_when_written(live_text, monkeypatch, capsys):
@@ -242,4 +247,5 @@ def test_a_keyed_text_is_recorded_only_when_written(live_text, monkeypatch, caps
     assert 'textKept' not in bug('saw two') and all(x in live_text['NEW'] for x in ('saw two', 'Bob looks')) and 'saw one' not in live_text['NEW'], live_text['NEW']
     update_task_index('NEW', lambda x: x.pop('bugText'))
     was = live_text['NEW']
-    assert 'Bob looks' in bug('saw three')['textKept'] and live_text['NEW'] == was and 'saw three' in said[0][2]
+    kept = bug('saw three')['textKept']
+    assert 'no record' in kept and 'Bob looks' in kept and live_text['NEW'] == was and 'saw three' in said[0][2]

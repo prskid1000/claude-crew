@@ -1172,7 +1172,7 @@ def lost_lines(base, live, new, clash):
     """The lines of live that new drops and base did not hold, as one text (none: the clash lines merge_text named)."""
     known = {line_key(ln) for t in (base, new) for ln in str(t or '').split('\n')}
     out = [ln.strip() for ln in live.split('\n') if ln.strip() and line_key(ln) not in known] or clash
-    return ' | '.join(ln[:200] for ln in out[:8]) + (f' (+{len(out) - 8} more)' if len(out) > 8 else '')
+    return ' | '.join(ln[:200] + ('...' if len(ln) > 200 else '') for ln in out[:8]) + (f' (+{len(out) - 8} more)' if len(out) > 8 else '')
 
 
 def one_line(text):
