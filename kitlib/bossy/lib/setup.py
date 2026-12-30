@@ -2,7 +2,7 @@
 runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-69 local settings · L72-126 allow-list · L129-180 exclude · L183-255 setup"""
+Sections: L12-77 local settings · L80-134 allow-list · L137-188 exclude · L191-263 setup"""
 import json, os, re, sys
 import os.path as osp
 
@@ -31,6 +31,14 @@ def protect_bad(kit=None):
 def hides_tracked(kit, line):
     """The tracked files one .git/info/exclude line hides (pre-push refuses them)."""
     return proc.git_lines(kit, 'ls-files', '-c', '-i', f'--exclude={line}')
+
+
+def hiding_lines(kit, lines):
+    """Those of lines that hide a tracked file, by halves: a git call per line of a long list took over 120 s on a full machine."""
+    if not lines or not proc.git_out(kit, 'ls-files', '-c', '-i', *(f'--exclude={x}' for x in lines)):
+        return []
+    half = len(lines) // 2
+    return hiding_lines(kit, lines[:half]) + hiding_lines(kit, lines[half:]) if half else lines
 
 
 def _read_local(sl):
@@ -155,14 +163,14 @@ def update_exclude(kit):
     rest = re.sub(r'(?s)\r?\n?# >>> kit localOnly[^\n]*.*?' + re.escape(_END) + r'\r?\n?', '\n', old).rstrip()
     dropped, keep = [], []
     batches = [[]]   # under the Windows command-line cap; a ! line alone hides nothing
-    for p in [f'--exclude={x.strip()}' for x in re.split(r'\r?\n', rest) if x.strip() and not x.strip().startswith(('#', '!'))]:
-        if batches[-1] and sum(len(b) + 1 for b in batches[-1]) + len(p) > 6000:
+    for p in [x.strip() for x in re.split(r'\r?\n', rest) if x.strip() and not x.strip().startswith(('#', '!'))]:
+        if batches[-1] and sum(len(b) + 11 for b in batches[-1]) + len(p) > 6000:
             batches.append([])
         batches[-1].append(p)
-    hit = any(b and proc.git_out(kit, 'ls-files', '-c', '-i', *b) for b in batches)   # per-line calls only when a batch hides a tracked file
+    hides = {x for b in batches for x in hiding_lines(kit, b)}
     for ln in re.split(r'\r?\n', rest):   # a line outside the block hiding a tracked file blocks pushes (pre-push LOCAL FILE)
         t = ln.strip()
-        if hit and t and not t.startswith('#') and hides_tracked(kit, t):
+        if t in hides:
             dropped.append(t)
         else:
             keep.append(ln)
