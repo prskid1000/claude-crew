@@ -1,7 +1,10 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L6-246 docs · L249-590 publish · L593-938 testing-doc quality (owner 2026-12-10)
+# Sections: L9-324 docs · L327-668 publish · L671-1016 testing-doc quality (owner 2026-12-10)
+
+import csv, functools, itertools   # beside devtools' own
+
 
 # ---- docs: make_doc / make_evidence -> ADAPTERS['report'][reports.type]
 _q = lambda s: subprocess.list2cmdline([str(s)]) if os.name == 'nt' else __import__('shlex').quote(str(s))
@@ -194,6 +197,80 @@ def with_tags(text, ext, tags):
     return t if not tags else t[:m.end()] + f'\n{line}\n' + t[m.end():] if m else f'{line}\n\n' + t
 
 
+def _json_line(t, ascii_=False):
+    """One JSON value cleaned and still JSON on one line; any other text by the text rules."""
+    try:
+        j = json.loads(t)
+    except ValueError:
+        return klog.redact(t)
+    return t if not isinstance(j, (dict, list)) or (m := klog.redact(j)) == j else json.dumps(m, ensure_ascii=ascii_)
+
+
+def _csv(t):
+    """Cell by cell, a column by its header: a mask never takes the next cell."""
+    head = t.split('\n', 1)[0]
+    sep = max(',;\t', key=head.count)
+    try:
+        rows = list(csv.reader(io.StringIO(t, newline=''), delimiter=sep))
+    except csv.Error:
+        return klog.redact(t)
+    names = rows[0] if rows else []
+    new = [[_json_line(c) if not i or c[:1] in '{[' else klog.redact({h.strip(): c})[h.strip()] for h, c in itertools.zip_longest(names, r[:max(len(names), len(r))], fillvalue='')][:len(r)]
+           for i, r in enumerate(rows)]
+    if new == rows:
+        return t
+    out = io.StringIO()
+    csv.writer(out, delimiter=sep, lineterminator='\r\n' if '\r\n' in t else '\n').writerows(new)
+    return out.getvalue()
+
+
+_ATTR = re.compile(r'''([\w:.-]+)(\s*=\s*)("[^"]*"|'[^']*')''')
+
+
+@functools.lru_cache(4096)
+def _tag(t):
+    """The attributes of one tag, each inside its own quotes; value= of a password field by its name, id or type."""
+    at = {m.group(1): m.group(3)[1:-1] for m in _ATTR.finditer(t)}
+    new = klog.redact(at)
+    if at.get('type', '').lower() == 'password' and at.get('value'):
+        new['value'] = '[redacted]'
+    return t if new == at else _ATTR.sub(lambda m: f'{m.group(1)}{m.group(2)}{m.group(3)[0]}{new[m.group(1)]}{m.group(3)[0]}', t)
+
+
+def _markup(t):
+    """HTML and XML piece by piece: a mask never takes a tag. A text is named by its element (<password>X) or by the label before it (Password:, <th>token</th><td>X)."""
+    out, tag, label = [], '', ''
+    for x in re.split(r'(<!--(?:.*?-->|.*)|<[A-Za-z/!?](?:[^<>"\']|"[^"]*"|\'[^\']*\')*>)', t, flags=re.S):
+        if x[:1] == '<' and x[-1:] == '>':
+            tag = (re.match(r'<([\w:.-]+)', x) or ['', ''])[1].split(':')[-1]
+            out.append(_tag(x))
+            continue
+        q = '&quot;' in x
+        s = x.replace('&quot;', '"') if q else x
+        b = s.strip()
+        name = tag if tag and tag.lower() not in ('input', 'label') else ''
+        if b and label and (label[-1] == ':' or tag.lower() in ('td', 'dd')):
+            name = label.rstrip(': ')
+        n = klog.redact(s)
+        if b and name and n == s and klog.redact({name: b})[name] != b:
+            n = s.replace(b, '[redacted]')
+        out.append(x if n == s else n.replace('"', '&quot;') if q else n)
+        if b:
+            label = b if re.fullmatch(r'[\w -]{2,40}:?', b) else ''
+    return ''.join(out)
+
+
+def clean_text(t, ext, ascii_=False):
+    """Text evidence with its secrets hidden, by its file ending: rows stay rows, tags stay tags."""
+    if ext in ('jsonl', 'ndjson'):
+        return ''.join(x if not x.strip() else _json_line(x, ascii_) for x in re.split(r'(\r?\n)', t))
+    if ext == 'csv':
+        return _csv(t)
+    if ext in ('html', 'htm', 'xml'):
+        return _markup(t)
+    return klog.redact(t)
+
+
 def redact_files(files):
     """Text evidence masked in place before upload (retro: a saved request body with a test password reached Drive)."""
     for f in [f for f in files if re.search(r'\.(jsonl?|ndjson|har|txt|log|csv|html?|md|xml|ya?ml)$', str(f), re.I) and os.path.isfile(f)]:
@@ -204,11 +281,12 @@ def redact_files(files):
             t = b.decode(enc)
         except UnicodeDecodeError:   # another code page: latin-1 keeps every byte
             enc, t = 'latin-1', b.decode('latin-1')
+        ext = os.path.splitext(str(f))[1][1:].lower()
         try:
-            j = json.loads(t)
-            n = t if (m := klog.redact(j)) == j else json.dumps(m, indent=2, ensure_ascii=enc == 'latin-1')
+            j = json.loads(t) if ext in ('json', 'har') else None
         except ValueError:
-            n = klog.redact(t)
+            j = None
+        n = clean_text(t, ext, enc == 'latin-1') if j is None else t if (m := klog.redact(j)) == j else json.dumps(m, indent=2, ensure_ascii=enc == 'latin-1')
         if n != t:
             new = n.encode('utf-8' if enc == 'utf-8-sig' else enc)
             with open(f, 'wb') as fh:

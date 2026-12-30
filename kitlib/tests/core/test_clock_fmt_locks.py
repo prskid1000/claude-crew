@@ -197,14 +197,14 @@ MADE_UP = 'M4deUp0' * 7   # the starts below stand apart from it: the kit's own 
 
 
 @pytest.mark.parametrize('start', ['gh' + 'p_', 'github' + '_pat_', 'gl' + 'pat-', 'gl' + 'ptt-', 'gl' + 'rt-', 'GR' + '1348941', 'xo' + 'xb-', 'xa' + 'pp-', 'hooks.sl' + 'ack.com/services/T0MADEUP0/B0MADEUP0/',
-                                   'AT' + 'ATT3', 'AT' + 'BB', 'AI' + 'za', 'GO' + 'CSPX-', 'ya' + '29.', 'sk' + '_live_', 'wh' + 'sec_', 'np' + 'm_', 'NR' + 'AK-', 'sk' + '-ant-'])
+                                   'AT' + 'ATT3', 'AT' + 'BB', 'AI' + 'za', 'GO' + 'CSPX-', 'ya' + '29.', 'sk' + '_live_', 'wh' + 'sec_', 'np' + 'm_', 'NR' + 'AK-', 'sk' + '-ant-', 'sk' + '-admin-', 'sk' + '-', 'SG' + '.M4deUp0M4deUp0M4deUp0.', 'pi' + '_M4deUp0M4deUp0_secret_'])
 def test_a_key_form_is_hidden_and_found_whatever_stands_beside_it(start):
     """Kit review 2026-12-30: GitLab trigger and runner, Atlassian, Google, Stripe, Slack and npm keys came back unchanged. One list (fmt.KEYS) for every reader."""
     from _kit import log, notes, private_files as pf
     from crafty.adapters import precheck
     key = start + MADE_UP
     for say in (log.mask, log.redact, lambda t: pf.SHAPES.sub('[redacted]', t)):
-        for form in ('used ~ then', '{"id":"~"}', r'a\n~\nb', 'https://h/x?id=~&b=1'):
+        for form in ('used ~ then', '{"id":"~"}', r'a\n~\nb', 'https://h/x?id=~&b=1', 'id%3D~', r'id\u003d~', '\x1b[32m~', '\x1b[0;32m~'):
             assert MADE_UP not in say(form.replace('~', key)), form
     assert pf.leaks(key) and notes.SECRET.search(key) and len(precheck.secret_hits(f'+++ b/a.txt\n@@ -0,0 +1 @@\n+id {key}\n')) == 1
 
@@ -216,6 +216,10 @@ def test_a_key_block_a_signed_link_and_a_session_cookie_are_hidden():
         assert log.mask(f'a {head}{nl}{nl.join(body)}{nl}{tail} z') == 'a [redacted] z'
         assert MADE_UP not in log.redact(f'a {head}{nl}{MADE_UP}{nl}{MADE_UP}')   # cut before its END line
     assert log.mask(f'["{head}", "next"]') == '["[redacted]", "next"]'
+    assert 'the step after' in log.mask(f'a check for {head} and the step after, up to {tail}')   # named in a sentence: no key text follows
+    assert MADE_UP not in log.mask(f'{head}\nProc-Type: 4,ENCRYPTED\n\n{MADE_UP}\n{tail}')
+    for key in ('S' + 'K' + '0a1b2c3d' * 4, 'pk' + '_12345678_' + 'M4DEUP0X' * 4):   # Twilio, ClickUp: a fixed alphabet
+        assert key not in log.mask(f'used {key} then')
     for link in ('https://b.s3.amazonaws.com/f?X-Amz-Expires=60&X-Amz-Signature=~&x=1', 'https://b.blob.core.windows.net/c/f?se=2030&sig=~', 'https://h/f?X-Goog-Signature=~', 'to=https%3A%2F%2Fh%2Ff%3FX-Amz-Signature%3D~'):
         assert log.mask(link.replace('~', MADE_UP)) == link.replace('~', '[redacted]')
     for form in ('JSESSIONID=~; Path=/', 'got PHPSESSID=~', '{"connect.sid": "~"}', 'sessionid=~', 'SESSION=~'):

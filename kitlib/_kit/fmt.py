@@ -2,7 +2,7 @@
 Floats as text, two flavours: show_text '.15g' for display (0.1+0.2 -> 0.3), exact_text repr for values read back (0.30000000000000004).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L26-81 small values · L84-134 value text · L137-209 dates and JSON"""
+Sections: L29-84 small values · L87-137 value text · L140-212 dates and JSON"""
 import datetime, re
 
 from . import clock
@@ -14,13 +14,16 @@ KEYS = (   # (name, how it starts, the fewest characters that follow in a real o
     ('Slack token', r'xox[a-z]-|xapp-', 10), ('webhook address', r'hooks\.slack\.com/(?:\w+/)+|discord(?:app)?\.com/api/webhooks/\d+/', 16),
     ('Atlassian token', r'AT(?:ATT|CTT|STT)3|ATBB(?=[A-Za-z0-9]{20})', 20), ('Google API key', r'AIza', 35), ('Google token', r'GOCSPX-|ya29\.|1//0(?=[\w-]{20})', 20),
     ('Stripe key', r'[sr]k_(?:live|test)_|whsec_', 16), ('npm token', r'npm_(?=[A-Za-z0-9]{20})', 36), ('New Relic key', r'NRAK-', 20),
-    ('AI key', r'sk-(?:ant|proj|svcacct|or-v1)-', 20), ('', r'sk-|pk_', 0))
-KEY_HINTS = ('akia', 'asia', 'gh', 'github', 'gl', 'gr1348941', 'xox', 'xapp-', 'slack', 'discord', 'atatt', 'atctt', 'atstt', 'atbb', 'aiza', 'gocspx', 'ya29', '1//0', 'k_', 'k-', 'whsec', 'npm_')   # a text without one of these, in lower case, has no key
-KEY = rf"(?:\b|(?<=\\[nrt]))(?:{'|'.join(s for _, s, _ in KEYS)})[\w-]{{8,}}(?:\.[\w-]+)*"
+    ('AI key', r'sk-(?:ant|proj|svcacct|admin|or-v1)-|sk-(?=[A-Za-z0-9]{40})', 20),
+    ('SendGrid key', r'SG\.(?=[\w-]{16,}\.[\w-]{20})', 16),
+    ('Twilio key', r'SK(?=[0-9a-f]{32}\b)', 32), ('Stripe client secret', r'(?:pi|seti)_[A-Za-z0-9]{10,40}_secret_', 16),
+    ('ClickUp token', r'pk_\d+_(?=[0-9A-Z]{20})', 20), ('', r'sk-|pk_', 0))
+KEY_HINTS = ('akia', 'asia', 'gh', 'github', 'gl', 'gr1348941', 'xox', 'xapp-', 'slack', 'discord', 'atatt', 'atctt', 'atstt', 'atbb', 'aiza', 'gocspx', 'ya29', '1//0', 'k_', 'k-', 'whsec', 'npm_', 'sg.', 'sk', '_secret_')   # a text without one of these, in lower case, has no key
+KEY = rf"(?:\b|(?<=\\[nrt])|(?<=%[0-9A-Fa-f]{{2}})|(?<=\\u[0-9a-f]{{4}})|(?<=\[\dm)|(?<=\[\d\dm)|(?<=;\d\dm))(?:{'|'.join(s for _, s, _ in KEYS)})[\w-]{{8,}}(?:\.[\w-]+)*"   # after \n, %3D, \u003d and a colour code too
 KEY_SURE = '|'.join(rf'\b(?:{s})[\w-]{{{n},}}' for _, s, n in KEYS if n)
 _BLOCK = r'[A-Z0-9 ]{0,40}PRIVATE KEY(?: BLOCK)?'
-KEY_BLOCK = (rf'-----BEGIN {_BLOCK}(?:-----(?:(?s:.{{0,16000}}?)-----END {_BLOCK}-----'   # to its END line; one cut short: as far as its lines go
-             r'''|(?:(?:\s|\\+[nr]|["',+]){0,20}[A-Za-z0-9+/=]{16,})*))?''')
+KEY_BLOCK = (rf'-----BEGIN {_BLOCK}(?:-----(?:(?=(?:\s|\\+[nr]|["\',+]){{0,20}}(?:[A-Za-z0-9+/=]{{16}}|[A-Z][\w-]{{1,30}}: ))(?s:.{{0,16000}}?)-----END {_BLOCK}-----'
+                 r'''|(?:(?:\s|\\+[nr]|["',+]){0,20}[A-Za-z0-9+/=]{16,})*))?''')   # to its END line when key text follows; one cut short: as far as its lines go
 
 
 # ---- small values: numbers, first lines, dicts, lists
