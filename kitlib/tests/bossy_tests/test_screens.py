@@ -124,6 +124,27 @@ def test_a_late_recorder_keeps_its_tiles_a_dead_one_says_so(sc, kitbag, monkeypa
     assert (get()['screens'], get()['note'], get()['slow']) == ([], '', '')   # nothing runs
     runs[0], says[0] = True, (200, 'application/json', json.dumps({**good, 'screens': []}).encode())
     assert get()['screens'] == [] and sc.LAST['at'] > time.time() - 5   # back: its own answer counts
+    for says[0] in (None, (503, 'application/json', b'{}')):   # late, or before its first look
+        sc.LAST['body'] = json.dumps({'now': 1, 'note': '', 'screens': []}).encode()
+        assert get()['note'] == ''
+        tabs['a'] = 1   # a test browser opened since: not 'none is running'
+        assert get()['note'] == 'Looking for test browsers and phones'
+        sc.LAST['body'] = json.dumps(good).encode()
+        assert get()['screens'] == good['screens']
+        tabs.clear()
+
+
+def test_an_unreadable_file_costs_its_own_screens_words_only(sc, monkeypatch):
+    d, was = osp.join(sc.paths.kit_path('work'), 'board'), sc.who
+    os.makedirs(d, exist_ok=True)
+    for name, r in (('0', ['no row']), ('1', {'agent': 'good', 'run': 'r1', 'joined': '2026-01-01T00:00:00Z'})):
+        with open(osp.join(d, name + '.json'), 'w', encoding='utf-8') as fh:
+            json.dump(r, fh)
+    monkeypatch.setattr(sc, 'who', lambda a, rows: was(a, rows) if a == 'good' else int('n/a'))
+    bad, good = screen(sc, 'bad', 1), screen(sc, 'good', 1)
+    sc.facts()
+    assert good.who['run'] == 'r1' and bad.who['name'] == 'bad' and sc.MEM['fault'].startswith('bad: ValueError')
+    assert len(sc.screens_doc()['screens']) == 2
 
 
 def test_a_request_reads_no_board_and_the_loop_reads_it_once(sc, monkeypatch):
@@ -187,12 +208,18 @@ def test_the_page_keeps_its_tiles_while_answers_are_late():
         br.close()
 
 
-def test_recorder_needs_its_key_and_writes_no_picture(sc, kit_env):
+def test_recorder_needs_its_key_and_writes_no_picture(sc, kit_env, monkeypatch):
     before = set(threading.enumerate())
+    find, go = sc.find, threading.Event()
+    monkeypatch.setattr(sc, 'find', lambda: go.wait(20) and find())
     t = threading.Thread(target=sc.run, daemon=True)
     t.start()
-    end = time.time() + 10
-    while not sc.up() and time.time() < end:   # flow: bounded, 10 s
+    end = time.time() + 20
+    while not sc.up() and time.time() < end:   # flow: bounded, 20 s
+        time.sleep(0.05)
+    assert sc.ask('/screens')[0] == 503   # before its first look: not 'nothing runs'
+    go.set()
+    while not sc.MEM.get('found') and time.time() < end:   # flow: bounded, 20 s
         time.sleep(0.05)
     s = screen(sc, 'a', 3)
     d = json.loads(sc.ask('/screens')[2])

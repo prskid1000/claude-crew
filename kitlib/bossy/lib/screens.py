@@ -28,7 +28,7 @@ Exit codes: 0 ok, 1 down, 2 usage error. The design (owner 2026-12-28):
   when it rests on history, a check's median of earlier runs on its screen; else "no usual time yet".
 - Not shown: a browser the kit's session script did not start (an agent's own Chrome, Firefox and WebKit engines), an iPhone.
 
-Sections: L51-169 store · L172-365 browser · L368-435 phone · L438-564 who · L567-619 finder · L622-663 answers · L666-840 process"""
+Sections: L51-169 store · L172-365 browser · L368-435 phone · L438-574 who · L577-629 finder · L632-673 answers · L676-853 process"""
 import base64, collections, contextlib, glob, hashlib, io, json, os, re, secrets, socket, struct, subprocess, sys, threading, time
 import os.path as osp
 
@@ -516,8 +516,8 @@ def boards():
     """{agent: its newest board row}, one pass for all screens: a pass per screen took 3 to 6 s for 77 screens and 2,320 rows."""
     out = {}
     for f in glob.glob(osp.join(paths.kit_path('work'), 'board', '*.json')):
-        r = cached(f) or {}
-        a = r.get('agent')
+        r = cached(f)
+        a = r.get('agent') if isinstance(r, dict) else None
         if a and (a not in out or str(r.get('joined') or '') > str(out[a].get('joined') or '')):
             out[a] = r
     return out
@@ -555,13 +555,23 @@ def who(agent, rows):
     return out
 
 
+def words(s, rows):
+    """One screen's words and when they were read; a file that cannot be read costs this screen's words only."""
+    try:
+        w = who(s.agent, rows)
+    except Exception as e:
+        MEM['fault'] = f'{s.agent}: {type(e).__name__}: {e}'[:200]
+        w = s.who or {'name': s.agent, 'run': '', 'task': '', 'check': '', 'since': None, 'until': None, 'steps': [], 'total': 0}
+    return {**w, 'at': time.time()}
+
+
 def facts():
     """The loop's read of every tile's words; a screen that ended: once a minute."""
     rows = None
     for s in list(SCREENS.values()):
         if time.time() - s.who.get('at', 0) > (60 if s.state == 'ended' else 3):
             rows = boards() if rows is None else rows
-            s.who = {**who(s.agent, rows), 'at': time.time()}
+            s.who = words(s, rows)
 
 
 # ---- finder: which tab or phone each agent has now
@@ -622,7 +632,7 @@ def find():
 # ---- answers: what the page asks for
 def row(s):
     """One tile's facts, as the loop last read them; only a screen it has not read yet waits for its files."""
-    s.who = s.who or {**who(s.agent, boards()), 'at': time.time()}
+    s.who = s.who or words(s, boards())
     w = s.who
     since = min(x for x in (w['since'], s.start) if x)
     return {'id': s.id, 'kind': s.kind, 'name': w['name'], 'run': w['run'], 'task': w['task'], 'check': w['check'], 'where': getattr(s, 'where', ''),
@@ -728,7 +738,7 @@ def down_doc():
     old = json.loads(LAST['body']) if LAST['body'] and (living or need and age < 30) else {}
     if living:
         say = f"updating is slow, last at {time.strftime('%H:%M:%S', time.localtime(LAST['at']))}" if old else 'updating is slow'
-        return {'now': now_ms(), 'note': old.get('note', 'Looking for test browsers and phones'), 'slow': say if age > 10 else '', 'screens': old.get('screens', [])}
+        return {'now': now_ms(), 'note': old.get('note') or ('' if old.get('screens') or old and not need else 'Looking for test browsers and phones'), 'slow': say if age > 10 else '', 'screens': old.get('screens', [])}
     why = '' if not need else 'The recorder does not start (kitlib/bossy/lib/screens.py run shows why)' if DOWN[0] and time.time() - DOWN[0] > 30 else 'The recorder is starting'
     return {'now': now_ms(), 'note': old.get('note', why), 'slow': why if old else '', 'screens': old.get('screens', [])}
 
@@ -752,6 +762,8 @@ def server(key):
             elif u.path == '/status':   # not a look: no phone records for it
                 body = {'pid': os.getpid(), 'screens': {s.id: s.state for s in SCREENS.values()}, 'pictures': sum(len(s.pics) for s in SCREENS.values()),
                         'MB': round(sum(s.size for s in SCREENS.values()) / 2 ** 20, 1), 'low': MEM['low'], 'fault': MEM.get('fault', '')}
+            elif u.path == '/screens' and not MEM.get('found'):   # before its first look it cannot say that nothing runs
+                code, body = 503, {'error': 'the first look is not done'}
             elif u.path == '/screens':
                 body = screens_doc()
             elif u.path == '/screen':
@@ -785,6 +797,7 @@ def loop(srv, over):
                 memory_look()
             if find() or any(len(s.pics) for s in SCREENS.values()):
                 busy = time.time()
+            MEM['found'] = True
             expire()
             usual()
             facts()
