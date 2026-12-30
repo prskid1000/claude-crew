@@ -199,6 +199,19 @@ def test_an_area_of_one_subtask_uses_that_subtask(kit_env, monkeypatch):   # 6 d
     assert outcomes.new_area_tasks(a, 'wave-x', '')[0] == 'AREA TASK g1 S1 (kept)' and len(made) == 4
 
 
+def test_an_area_subtask_promoted_by_another_route_is_not_flagged(kit_env, monkeypatch):
+    from _kit import paths, tracker
+    monkeypatch.setattr(outcomes.jsonio, 'read_tracking', lambda: {'tasks': {'P1': {'task': 'P1', 'done': True, 'doneAt': paths.kit_stamp(), 'mrs': ['web!7']}}})
+    outcomes.jsonio.update_task_index('P1', lambda o: o.update(areaTasks={'g1': 'S1'}))
+    monkeypatch.setattr(outcomes, 'area_mrs', lambda a: ['web!7'])
+    monkeypatch.setattr(tracker, 'status_key', lambda s: s)
+    got = []
+    for st in ('promoted', 'closed', 'inTest', '', None):
+        monkeypatch.setattr(tracker, 'get_task', lambda i, st=st: {'status': st} if st is not None else 1 / 0)   # None: not read
+        got.append([f['next'] for f in outcomes.supervise_flags_area_tasks()])
+    assert got == [[], []] + [["track add -Task P1 -Area g1 -Mrs 'web!7'"]] * 3
+
+
 def test_closed_run_rows_release_their_agents(kit_env, tmp_path, monkeypatch):
     """launch -Done leaves a closed run's board rows and releases their agents' leases."""
     from bossy.lib import outcomes, supervise_resources
