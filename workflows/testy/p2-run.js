@@ -512,7 +512,7 @@ async function runItem(it, idx, L) {
 ${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q0(why)}' -Summary '${q0(line)}'${envFix ? ` -EnvFix '${q0(JSON.stringify(envFix))}'` : ''}
 ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1: still ok=true with that output (the lead fixes it).`,
    { ...closer('hold', pick('hold')), agentType: 'steppy' }).catch(died(it, 'hold'))
-  log(`${line} (results saved; ${broken ? 'broken run: the coordinator decides' : holdLocal ? 'ENV-FIX unresolved: the coordinator decides' : 'publish left to the lead'})`)
+  log(`${line} (${hd && hd.ok ? 'results saved' : 'WARNING NOT HELD: run its patch, then pokey.py results hold'}; ${broken ? 'broken run: the coordinator decides' : holdLocal ? 'ENV-FIX unresolved: the coordinator decides' : 'publish left to the lead'})`)
   return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, pending, ...(!(hd && hd.ok) && { notHeld: why, ...(patch && { patch }) }) }
  }
  const fin0 = await agent(closeStep(it, res, written), { ...closer('close', pick('close')), agentType: 'steppy' }).catch(died(it, 'close'))
@@ -642,7 +642,7 @@ log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (${r
 // ---- learn: signals for /learny
 // LEARN 'auto': only after something eventful (a clean run: cleanup); a retro follows every run
 phase('Learn')
-const retroDue = (results) => { log('RETRO DUE: run /learny (bossy E10) once no other workflow of this session runs'); return { results, unpublished: results.filter((r) => r.unpublished || r.error).map((r) => r.code), envFixOpen: results.filter((r) => r.envFixOpen).map((r) => r.code), retroDue: true,
+const retroDue = (results) => { log('RETRO DUE: run /learny (bossy E10) once no other workflow of this session runs'); return { results, unpublished: results.filter((r) => r.unpublished || r.error).map((r) => r.code), envFixOpen: results.filter((r) => r.envFixOpen).map((r) => r.code), ...(results.some((r) => r.notHeld) && { notHeld: results.filter((r) => r.notHeld).map((r) => r.code) }), retroDue: true,
  budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(PLANJ && { plan: { wallP50: PLANJ.wallP50, wallP90: PLANJ.wallP90, budgetMin: PLANJ.budgetMin, basis: PLANJ.basis } }), ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(STOPPED.length + LATER.length ? { next: nextCall([...STOPPED, ...LATER]) } : {}) } }
 const eventful = all.some((r) => r.error || r.eventful)
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {

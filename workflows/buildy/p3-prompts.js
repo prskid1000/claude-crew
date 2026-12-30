@@ -98,11 +98,12 @@ const named = (a, l, decided = new Map()) => {
  })
 }
 // a spec rule judged not as written that no finding names and no decision allows is a finding itself; one missing in some MRs holds when another review of the area saw it as written
-const allows = (d) => /\w/.test(d || '') && !/^\W*(no|none|not|n\/?a|null|nil|unknown|missing)\b/i.test(d)
+const allows = (d, open) => String(d || '').split(/[\s,;:()]+/).some((w) => open.includes(w.replace(/\.$/, ''))) || (/\w/.test(d || '') && !/^\W*(no|none|not|n\/?a|null|nil|unknown|missing|without|undecided|tbd)\b|\bno (owner )?decision\b|\bis none\b/i.test(d))
 const ruled = (r, v) => {
+ const open = [...ls(r.deferred).map((d) => d.id), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item)]
  const rs = ls(v.rules), t = ls(v.findings).map((f) => ` ${f.problem} ${f.fix} `).join(' ')
  const named_ = (id) => t.split(id).some((x, i, l) => i && !/[\w-]$/.test(l[i - 1]) && !/^(?:[\w-]|\.\d)/.test(x))
- const bad = rs.filter((x, i) => x.id && ['missing', 'different'].includes(x.state) && !allows(x.decision) && !rs.some((y, j) => y.id === x.id && ((y.state === 'as-written' && x.state === 'missing') || (j < i && y.state === x.state && !allows(y.decision)))) && !named_(x.id))
+ const bad = rs.filter((x, i) => x.id && ['missing', 'different'].includes(x.state) && !allows(x.decision, open) && !rs.some((y, j) => y.id === x.id && ((y.state === 'as-written' && x.state === 'missing') || (j < i && y.state === x.state && !allows(y.decision, open)))) && !named_(x.id))
  return [...ls(v.findings), ...bad.map((x) => ({ mr: urls(r.mrs), file: `rule ${x.id}`, severity: 'blocking', rule: true, problem: `Spec rule ${x.id} is ${x.state === 'missing' ? 'missing' : 'built differently'} and no decision allows it.`, fix: `Build it as the spec says (read at ${x.where || '?'}), or dispute it with the decision that changed it.` }))]
 }
 const ANSWERS = obj({ answers: arr(obj({ finding: S, verdict: { enum: ['withdrawn', 'upheld'] }, evidence: S, why: S }, ['finding', 'verdict', 'evidence'])) })

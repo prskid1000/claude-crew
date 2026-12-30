@@ -198,6 +198,8 @@ const outcome = {
 const orig = (id) => A0.agents.find((g) => g.id === id)
 // parked waits (no answer within the wait, or a step that failed): one look each before the run returns; answered meanwhile -> the area continues in outcome.next
 const BACK = Object.values(KNOWN).flat()
+// a question whose wait step died gets its look too
+for (const x of out.filter((y) => y.error && !y.waitFor && y.report)) for (const d of ls(x.report.needsDecision)) if (d.decisionId && !PARKED.some((p) => p.id === d.decisionId && p.item === d.item)) PARKED.push({ agent: x.id, kind: 'decision', item: d.item, id: d.decisionId })
 await Promise.all(PARKED.filter((p) => !BACK.some((b) => b.id === p.id)).map(async (p) => {
  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${p.id} -MaxMinutes ${V2 ? 0 : 1}`, `pickup:${p.id}`, 'Fix', { ok: 'when it prints ANSWERED' }).catch(() => null)
  if (w && w.ok && !(p.kind === 'ENV-FIX' && /:\s*cannot\b/i.test(w.output))) BACK.push({ ...p, ans: String(w.output).trim() })
@@ -214,9 +216,10 @@ const leftover = [...cut.map((x) => orig(x.id)).filter(Boolean), ...backIds.map(
 const openOf = (r) => [...ls(r.deferred).filter((d) => !d.ownerDecided && d.kind !== 'people').map((d) => d.id), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item)]
 const unsaid = (id, r) => itemsOf(orig(id) || {}).filter((i) => /^[\w.#-]*\d[\w.#-]*$/.test(i) && ![...ls((RES[id] || {}).done), ...ls(r.done), ...ls(r.deferred).map((d) => d.id)].some((d) => String(d).split(/[\s,;:()]+/).includes(i)))
 const putOff = (id, r) => byId([...ls((RES[id] || {}).deferred), ...ls(r.deferred).filter((d) => d.ownerDecided)])
-// a brief's debate question nobody was asked yet: the next run asks it
-const debateDue = (id, r) => { const a = orig(id), i = debateOn(a) && a.debate.item; return (i && !decisions.some((d) => d.agent === id && d.item === i) && !ls(r.deferred).some((d) => d.id === i)) || undefined }
-const resMap = Object.fromEntries([...cut.map((x) => {
+// a brief's debate question nobody was asked yet, or whose answer nobody holds: the next run asks it
+const debateDue = (id, r) => { const a = orig(id), i = debateOn(a) && a.debate.item; return (i && !decisions.some((d) => d.agent === id && d.item === i && (!ls(r.needsDecision).some((n) => n.decisionId === d.decisionId) || BACK.some((b) => b.id === d.decisionId))) && !ls(r.deferred).some((d) => d.id === i)) || undefined }
+// an area the batch puts off keeps what the run before knew
+const resMap = Object.fromEntries([...(BATCH ? A0.agents.slice(BATCH) : []).filter((g) => RES[g.id]).map((g) => [g.id, RES[g.id]]), ...cut.map((x) => {
  const p = RES[x.id] || {}, r = x.report, answers = ansOf(x.id, r), state = dead(x) ? 'died' : 'budget stop'
  if (!r) return [x.id, { ...p, state, skip: ls(p.skip), answers, ...(debateOn(orig(x.id)) && { debateDue: true }) }]
  const open = openOf(r), again = open.length || answers.length || r.handoff || unsaid(x.id, r).length, skip = again ? ls(p.skip).filter((k) => k !== 'build') : uniq([...ls(p.skip), ...(cnt(r.mrs) && ltOf(r).status === 'PASS' ? ['build'] : [])])
