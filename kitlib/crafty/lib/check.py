@@ -2,8 +2,8 @@
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L23-71 lock · L74-165 repo · L168-225 python env · L228-326 e2e lanes · L329-518 e2e · L521-549 migrations ·
-  L552-948 steps
+Sections: L23-71 lock · L74-168 repo · L171-228 python env · L231-329 e2e lanes · L332-521 e2e · L524-552 migrations ·
+  L555-951 steps
 """
 import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -90,17 +90,20 @@ def wt_target(d):
     return ((read_text(osp.join(g, 'claude-target')) or '').splitlines() or [''])[0].strip()
 
 
-def changed_files(d):
-    """List absolute paths of existing files added/modified since merge-base plus untracked files."""
-    top = _git(d, 'rev-parse', '--show-toplevel')[1].strip()
+def merge_base(d):
+    """The commit HEAD left its target at (else the default branch, else the upstream); None: none found."""
     t = wt_target(d)
     refs = [x for x in (f'origin/{t}' if t else '', (_lines(d, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD') or [''])[0], '@{upstream}') if x]
-    base = None
     for r in refs:
         rc, o = _git(d, 'merge-base', 'HEAD', r)
         if rc == 0 and o.strip():
-            base = o.strip()
-            break
+            return o.strip()
+    return None
+
+
+def changed_files(d):
+    """List absolute paths of existing files added/modified since merge-base plus untracked files."""
+    top, base = _git(d, 'rev-parse', '--show-toplevel')[1].strip(), merge_base(d)
     ls = _lines(d, '-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=ACMR', base or 'HEAD', '--', '.') + _lines(d, '-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '--full-name', '--', '.')
     return list(dict.fromkeys(p for p in (osp.abspath(osp.join(top, x)) for x in ls) if osp.exists(p)))
 

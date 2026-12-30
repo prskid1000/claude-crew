@@ -26,7 +26,7 @@ def gate_kinds():
         'android-test': r'gradlew.*\btest|connectedAndroidTest|lintDebug',
         'gradle': r'gradle(w|w\.bat)?\b',
         'rn-bundle': r'export:embed|react-native bundle|expo export',
-        'typecheck': r'^\s*((npx|yarn|pnpm)\s+(exec\s+)?)?(vue-)?tsc\b[^&|;]*' + re.escape(tsc_no_output()),   # before e2e
+        'typecheck': r'^\s*((npx|yarn|pnpm)\s+(exec\s+)?)?(vue-)?tsc\b[^&|;]*' + re.escape(tsc_no_output()) + r'|^\s*node\s.*\bts-errors\.js\b',   # before e2e
         'cypress': r'cypress',
         'e2e': r'playwright|\b(npm|yarn|pnpm|bun)\s+(run\s+)?e2e\b',
         'docker': r'\bdocker(\.exe)?"?\s+(compose\s+(-\S+(\s+(?!-)\S+)?\s+)*)?(build|run|up|buildx\s+build)\b|\bdocker-compose(\.exe)?\s+(-\S+(\s+(?!-)\S+)?\s+)*(build|run|up)\b',
