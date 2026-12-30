@@ -650,6 +650,7 @@ def test_unjudged_text_is_refused_on_every_route(tmp_path, monkeypatch, capsys):
     from crafty.lib import task_files, tracker_verb
     from pokey.lib.finalize import finalize
     said = [f'{os_.PROSE_UNRUN}: x']
+    kitbag.plugin('prose')   # a plugin copies kitbag's names at its first load: loaded under the patch it keeps the empty standards for the whole process
     with monkeypatch.context() as mp:
         def dead(*a, **k):
             raise devtools.subprocess.TimeoutExpired('python', 30)

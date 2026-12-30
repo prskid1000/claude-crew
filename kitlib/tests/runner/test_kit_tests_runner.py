@@ -417,6 +417,7 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
     ran, built, bad, skip = [], [], ['sb'], {}
     for name, fake in {
             'area_files': lambda: have, 'pick': lambda: (['sa', 'sb'], [], 1, 'b'), 'work_tree': lambda kit=None: ('t1', True), 'head_line': lambda *a: ('kit/x', 's'),
+            'new_files': lambda *a: [],   # a stray untracked file of the real checkout: its smokes' pass would not count
             'root_line': lambda: '', 'tested_hint': lambda *a: '', 'reusable': lambda t, a: {}, 'real_smokes': lambda files, skip=(): smoke if have['sa'][0] in files else {},
             'run_temp': lambda keep=(): str(tmp_path), 'last_log': lambda *a: str(tmp_path / 'x-kit-tests-last.txt'), 'logs_dir': lambda *a: str(tmp_path), 'drive_roots': lambda: {},
             'record_history': lambda *a: '', 'rm_tree': lambda d: None, 'cov_start': lambda k, rt, out: '', 'cov_build': lambda d, t, out: built.append(d)}.items():

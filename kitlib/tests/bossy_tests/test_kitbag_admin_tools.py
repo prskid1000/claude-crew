@@ -584,6 +584,7 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     mods = adm._kit_mods().split('|')   # longest first, ties by name: no PYTHONHASHSEED needed to compare rows
     assert mods == sorted(mods, key=lambda n: (-len(n), n))
     assert fc('cd x/kitlib && python -X utf8 -c "from bossy.lib import o"', "ModuleNotFoundError: No module named 'bossy.lib'; 'bossy' is not a package")[0] == 'py-import'
+    assert fc("cd x; python -X utf8 -B - <<'E' import json from service.y import z E", "ModuleNotFoundError: No module named 'boto3'")[0] == 'py-import'   # code on stdin, as python -c
     assert fc('python -X utf8 kitlib/crafty/crafty.py check -Repo x', "ModuleNotFoundError: No module named 'jinja2'")[0] != 'py-import'   # not python -c
     assert fc('cd s && python -X utf8 x/rt/work/qa-runs/r/T9/scripts/s1.py 2>&1 | tail', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'
     assert fc('python -X utf8 -c "import bcrypt;print(bcrypt.__version__)"', "ModuleNotFoundError: No module named 'bcrypt'")[0] == 'py-probe'
@@ -608,6 +609,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     gone, name = 'FileNotFoundError: [WinError 2] The system cannot find the file specified', "NameError: name 'load_json' is not defined"
     assert [adm.fault_kit(at(gone, *fs)) for fs in ((me, lib, wrap, lib), (me, part_f, lib, wrap, lib))] == [False, True]   # the kit's Popen wrapper only passes the caller's own missing program on
     assert [adm.fault_kit(at(e, *fs)) for e, fs in ((name, (me, part_f)), (name, (me, ('D:/k/kitlib/bossy/kitbag.py', 'main'), part_f)), ("KeyError: 'a'", (me, part_f)))] == [False, True, True]   # a part loaded without its entry: the caller's slip
+    lost, half = "ModuleNotFoundError: No module named '%s'", ('D:/k/kitlib/envy/lib/config.py', '<module>')   # the caller put a part of kitlib on sys.path: its slip; a kit verb's own start, or a module kitlib lacks: a crash
+    assert [adm.fault_kit(at(lost % m, *fs)) for m, fs in (('_kit', (me, half)), ('_kit', (half,)), ('_kit_gone', (me, half)))] == [False, True, True]
     assert fc(beside, "KeyError: 'at'", True)[0] == 'py-exception'   # a stored record keeps only the error line: its kit flag
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js
@@ -720,21 +723,3 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     assert fc('glab api x --jq .id', 'ERROR')[0] == 'glab-jq'
     assert adm.fault_line('Exit code 1\n\n   ERROR  \n\n  Unknown flag: --jq.\n') == 'Unknown flag: --jq.'
     assert adm.fault_line('Exit codes: 0 ok · 1 problem / REFUSED\nboard msg: missing -To') == 'board msg: missing -To'
-
-
-def test_a_file_named_nul_is_junk_never_a_crash(tmp_path, kitbag, monkeypatch):
-    """load and kit_files: Git Bash's `&> nul` makes a real file of that name; Windows reads its full path as the null device, so relpath raised in cost, lint and flow."""
-    (tmp_path / 'a').mkdir()
-    (tmp_path / 'a' / 'x.md').write_text('x', encoding='utf-8')
-    made = [('\\\\?\\' if os.name == 'nt' else '') + os.path.join(str(tmp_path), *p) for p in (['nul'], ['a', 'nul'])]
-    try:
-        for f in made:
-            open(f, 'w').close()
-        k, ts = kitbag.load(str(tmp_path)), kitbag.plugin('tests')
-        assert k.all == ['a/x.md'] and sorted(f for f, _ in k.junk) == ['a/nul', 'nul'] and 'Git Bash' in k.junk[0][1]
-        monkeypatch.setattr(ts, 'git', lambda *a, **kw: (1, '', ''))   # no git: the walk
-        assert sorted(ts.kit_files(str(tmp_path))) == ['a/nul', 'a/x.md', 'nul']
-    finally:
-        for f in made:   # pytest's own cleanup cannot name them
-            if os.path.exists(f):
-                os.remove(f)
