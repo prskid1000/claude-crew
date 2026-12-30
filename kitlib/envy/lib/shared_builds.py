@@ -1036,7 +1036,7 @@ def _emptied_at(k, ddl, drops, pos):
         if name(d) == n and to:
             n = to
         elif n != k and (to == k or d.get('kind') == 'create' and name(d) == k):
-            return d.get('at'), '' if [x for x in ddl[i:] if x.get('kind') == 'drop' and name(x) == n] else n
+            return d.get('at'), '' if to == k or [x for x in ddl[i:] if x.get('kind') == 'drop' and name(x) == n] else n
     return '', ''
 
 

@@ -412,7 +412,8 @@ def test_flashback_slices_and_inverse(tmp_path):
     """touched slices a renamed and a nested dropColumn column (XML, YAML); a COMMENT ')' does not end the column list; a renamed
     column goes back by CHANGE, a pair no slice proves is a fallback; CREATE DATABASE .. CHARACTER SET (mysqldump form too) names
     the database."""
-    from envy.adapters.db_flashback import body_end, ddl_of, inverse_alter, parts, structure_cmd, touched_cmd
+    from envy.adapters.db_flashback import body_end, ddl_of, inverse_alter, parts, resolve, structure_cmd, touched_cmd
+    from envy.lib.shared_builds import _emptied_at
     sql, xml, yml = tmp_path / 'm.sql', tmp_path / 'c.xml', tmp_path / 'e.yaml'
     sql.write_text('ALTER TABLE a RENAME COLUMN note TO memo;\nALTER TABLE b RENAME TO b2;')
     xml.write_text('<changeSet id="1" author="t"><dropColumn tableName="c"><column name="x"/><column name="y"/></dropColumn>'
@@ -442,6 +443,11 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert kinds('RENAME TABLE a TO a_old; CREATE TABLE a (id int); DROP TABLE a_old', 'r.sql')['a'] == 'table' and kinds('RENAME TABLE a TO b', 'r.sql')['a'] == 'create'
     assert kinds('<renameTable oldTableName="a" newTableName="b"/><dropTable tableName="b"/>', 'r.xml')['a'] == 'table'
     assert kinds('[{"renameTable": {"oldTableName": "a", "newTableName": "b"}}, {"dropTable": {"tableName": "b"}}]', 'r.json')['a'] == 'table'
+    assert part("ALTER TABLE a MODIFY v int COMMENT 'used to rename files, folders'") == part('ALTER TABLE a DROP COLUMN `rename x,`') == [('s', 'a', 'alter')]
+    assert kinds('RENAME TABLE a TO a_old; CREATE TABLE a (id int)', 'k.sql')['a'] == 'table'   # replaced, the old one kept
+    assert resolve({'before': {'1': 'x'}}, [{'name': 'id'}, {'name': 'v'}], ['id', 'v']) is None   # an image shorter than its names
+    ren = lambda *p: [{'schema': 's', 'table': a, 'to': f's.{b}', 'kind': 'rename', 'at': f'b.1:{i + 5}'} for i, (a, b) in enumerate(p)]
+    assert _emptied_at('s.t', ren(('t', 'tmp'), ('u', 't'), ('tmp', 'u')), [], 'b.1:4') == ('b.1:6', '')   # two names swapped: nothing left to drop
     assert ddl_of('CREATE DATABASE x CHARACTER SET utf8mb4', '')[0]['schema'] == 'x'
     assert ddl_of('CREATE DATABASE /*!32312 IF NOT EXISTS*/ `t2` /*!40100 DEFAULT CHARACTER SET utf8mb4 */', 'cur')[0]['schema'] == 't2'
     assert ddl_of('ALTER DATABASE CHARACTER SET utf8mb4', 'cur')[0]['schema'] == 'cur'
@@ -610,24 +616,25 @@ def test_train_rollback_takes_whole_requests(monkeypatch):
     from envy.lib import daemon
     ns = types.SimpleNamespace
 
-    def run(layers, fail, mig=(), drops=None, deps=None, kept=()):
-        log = []
-        svcs = [{'name': n, 'repo': n, 'dependsOn': (deps or {}).get(n) or []} for n in sorted(layers)]
-        st = {'services': {n: {'release': 2} for n in layers}}
+    def run(layers, fail, mig=(), drops=None, deps=None, kept=(), more=None):   # more: {a second service: its repo}
+        log, own = [], {**{n: n for n in layers}, **(more or {})}
+        svcs = [{'name': n, 'repo': own[n], 'dependsOn': (deps or {}).get(n) or []} for n in sorted(own)]
+        st = {'services': {n: {'release': 2} for n in own}}
         clo = lambda e, ns_: [x for n in ns_ for x in [n, *(deps or {}).get(n, [])]]
-        for n, f in {'config': ns(repo_of=lambda e, s: s['repo'], svc=lambda e, n: {'name': n, 'repo': n}, closure=clo),
+        for n, f in {'config': ns(repo_of=lambda e, s: s['repo'], svc=lambda e, n: {'name': n, 'repo': own[n]}, closure=clo),
                      'code': ns(sync_repo=lambda *a, **k: None, build_repo=lambda e, rn: ''), 'state': ns(update_state=lambda e, f: f(st)),
                      'procs': ns(start_svc=lambda e, s, n, a: log.append(f"{s['name']}{st['services'][s['name']]['release']}")),
                      '_train_restore_mark': lambda c, rs: log.append('restore') or c.flag.update(restored=True)}.items():
             monkeypatch.setattr(daemon, n, f)
         c = ns(e='x', ok=sorted(layers), rel_mark='m', flag={'restored': False}, mig_repos=list(mig), new_layers={r: [{'request': q} for q in qs] for r, qs in layers.items()},
-               drops=drops or {}, results={}, repo_out={}, artifacts={}, kept_repos=list(kept), svcs=svcs, switch=svcs, notes=[], prev_svc={n: {'release': 1} for n in layers},
+               drops=drops or {}, results={}, repo_out={}, artifacts={}, kept_repos=list(kept), svcs=svcs, switch=svcs, notes=[], prev_svc={n: {'release': 1} for n in own},
                env_repos={r: {} for r in layers}, cur={r: [] for r in layers})
         daemon._train_rollback(c, [fail], 'why')
         return log, c.ok, sorted(c.results), c.notes + c.kept_repos
     assert run({'a': ['q1'], 'b': ['q1', 'q2'], 'c': ['q2'], 'd': ['q4']}, 'a') == (['a1', 'b1', 'c1'], ['d'], ['q1', 'q2'], [])
     assert run({'a': ['q1'], 'b': ['q1'], 'c': ['q3'], 'd': ['q4']}, 'a', mig=['b', 'c']) == (['restore', 'a1', 'b1', 'c1'], ['d'], ['q1', 'q3'], [])
     assert run({'a': [], 'b': [], 'c': ['q3']}, 'b', drops={'a': ['q1'], 'b': ['q1']}) == (['b1', 'a1'], ['c'], ['q1'], [])
+    assert run({'a': ['q1']}, 'a', deps={'a': ['b']}, more={'b': 'a'})[0] == ['b1', 'a1']   # two services of one repo
     assert run({'a': ['q1'], 'z': ['q1']}, 'a', mig=['z'], deps={'a': ['z']}, kept=['z']) == (
         ['restore', 'z1', 'a1'], [], ['q1'], ['z is rolled back after all: its request failed in another repo'])
 
