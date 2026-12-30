@@ -271,6 +271,41 @@ def test_finalize_counts_and_hash_follow_patched_results(tmp_path, monkeypatch):
     assert 'unproven X1' in result_counts(other, tasks=[task]) and 'own scope X1' in result_counts(x(defect='other', observed='MetalRate moved out of packs fails'), tasks=[task])
 
 
+def test_an_unknown_result_word_or_a_lost_open_row_is_never_published(tmp_path, capsys):
+    """A result outside RESULTS counts nowhere, so it closed the task; a file with fewer open rows than the answer hides a failure."""
+    from pokey.lib.finalize import finalize
+    rd, f = _run(tmp_path), tmp_path / 'T1' / 'results.json'
+    (tmp_path / 'run.json').write_text(json.dumps({'title': 'r', 'items': [{'code': 'T1', 'subtasks': []}]}), encoding='utf-8')
+    base = json.loads(f.read_text(encoding='utf-8'))
+    first = base['checks'][0]['id']
+
+    def said(word, **k):
+        rows = [dict(c, evidence=[], result='PASS') for c in base['checks']]
+        if word is None:
+            rows[0].pop('result')
+        else:
+            rows[0]['result'] = word
+        f.write_text(json.dumps({**base, 'checks': rows}), encoding='utf-8')
+        out = ''
+        try:
+            finalize(run_dir=rd, code='T1', no_tracker=True, **k)
+        except BaseException as e:   # later checks of this bare run are not under test
+            out = str(e)
+        return out + capsys.readouterr().out
+    for word, shown in (('FAILED', 'FAILED'), ('BLOCKED', 'BLOCKED'), ('PASSED', 'PASSED'), ('', 'empty'), (None, 'empty')):
+        for k in ({'check': True}, {}):
+            assert f'does not know: {first} ({shown})' in (out := said(word, **k)), (word, k, out[-300:])
+        assert not (tmp_path / 'T1' / 'finalize.json').exists(), word
+    for word in ('PASS', 'fail', 'OUT_OF_SCOPE'):   # any case, as a publish counts them
+        assert 'does not know' not in said(word, check=True), word
+    lost = 'the workflow sent 1'
+    assert lost in said('PASS', check=True, expect_open=1) and lost in said('PASS', expect_open=1)   # the answer had a failure, the file has none
+    assert lost not in said('fail', check=True, expect_open=1) and 'the workflow sent 0' in said('fail', check=True, expect_open=0)
+    for p in ({'set': {first: {'result': 'FAILED'}}}, {'add': [{'id': 'X9'}]}):
+        with pytest.raises(RuntimeError, match='does not know'):
+            results('patch', run_dir=rd, code='T1', patch=json.dumps(p))
+
+
 def test_finalize_refuses_only_a_shorter_results_file(tmp_path, capsys):
     """The workflow's answer may hold fewer rows than the tester saved: only a file with fewer rows than sent is a truncated copy."""
     from pokey.lib.finalize import finalize
@@ -370,6 +405,11 @@ def test_finalize_findings_join_the_task_items(monkeypatch):
     assert moved == [] and done['move|B-8'] == 'P'
     assert heads[-1] == (['QA run **run** (d) found it while testing T (t): r', '**Parent:** Epic (P), the parent of t'], 'L', 'P', 'LP')
     assert fz.file_findings({'id': 't', 'name': 'T'}, other, done, lambda: None, x)['bugs'] == ['B-8'] and moved == [('B-8', 'P')] and 'move|B-8' not in done
+    # a parent this run tests too is no umbrella: the [Bug] stays top-level, or the tested task reopens and cannot close (PODC, 2026-12-30)
+    fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, {**x, 'tested': ['t', 'P']})
+    assert len(moved) == 1 and heads[-1] == (heads[-1][0][:1], 'L', '', '')
+    fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, {**x, 'parent': 'R', 'tested': ['t', 'P', 'R']})
+    assert len(moved) == 1 and heads[-1][2] == ''   # the routed task is under test as well
     tasks['P']['status'] = 'closed'
     assert fz.bug_parent('t', 'R') == ('R', 'Area', 'the run routes this area there', '')
     tasks['R'].pop('area')
@@ -555,7 +595,7 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     os.makedirs(d / 'evidence')
     (d / 'evidence' / 'T1-C1_01.png').write_bytes(b'x')
     (d / 'results.json').write_text('{}', encoding='utf-8')
-    calls, real = [], config.setting
+    calls, texts, real = [], {}, config.setting
     over = {'qa.holdCauses': ['access'], 'process.qaResult.newDefect': 'none', 'tracker.list': 'L'}
     monkeypatch.setattr(config, 'setting', lambda k, dv=None: over.get(k, real(k, dv)))
     monkeypatch.setattr(config, 'conf', lambda: SimpleNamespace(tracker_type='none'))
@@ -564,7 +604,7 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     ev = json.dumps({'folderId': 'F1', 'folderLink': 'FL', 'label': 'Drive', 'files': {'T1-C1_01.png': {'id': 'f1', 'link': 'L1'}}})
     monkeypatch.setattr(fp, 'py_run', lambda *a: (calls.append(a[1]), (0, [ev] if a[1] == 'evidence' else ['https://doc/1'], []))[1])
     monkeypatch.setattr(tracker, 'set_status', lambda i, st, *a: calls.append(f'{i}={st}') or 'ok')
-    monkeypatch.setattr(tracker, 'set_comment', lambda i, k, t: calls.append(f'comment {i}'))
+    monkeypatch.setattr(tracker, 'set_comment', lambda i, k, t: texts.update({i: t}) or calls.append(f'comment {i}'))
     monkeypatch.setattr(tracker, 'clear_memo', lambda i: None)
     monkeypatch.setattr(tracker, 'get_task', lambda i: {'subtasks': [{'id': 'K1', 'status': 'inTest'}, {'id': 'K2', 'status': 'open'}]})
     monkeypatch.setattr(tracker, 'status_is', lambda st, ks: st in ks)
@@ -591,8 +631,8 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
         ('S1', True, False, '', None, []), ('S2', False, True, '', None, []),
         ('S3', False, False, '1 check(s) not tested, no developer can fix: C3  (access): no login. Status kept, the owner decides', 'DECISION dec-1', []),
         ('S4', False, False, 'status unchanged: g/a!1 merged after this run started (a newer fix round): retest after their deploy', None, ['g/a!1']),
-        ('S5', True, False, '', None, [])]
-    assert calls == ['evidence', 'doc', 'comment S1', 'S1=closed', 'comment S2', 'S2=failedTesting', 'K1=failedTesting', 'comment S3', 'comment S4', 'comment S5', 'S5=closed',
+        ('S5', False, False, 'no check passed (C5: another bug): never closed as tested, retest after the fix', None, [])]   # 0 passes closed two tasks (2026-12-21)
+    assert calls == ['evidence', 'doc', 'comment S1', 'S1=closed', 'comment S2', 'S2=failedTesting', 'K1=failedTesting', 'comment S3', 'comment S4', 'comment S5',
                      'index S1', 'index S2', 'index S3', 'index S4', 'index S5']
     assert json.loads((tmp_path / 'index.json').read_text(encoding='utf-8'))['items']['T1']['tasks'] == ['S1', 'S2', 'S3', 'S4', 'S5'] and json.loads((d / 'finalize.json').read_text(encoding='utf-8')) == out
     calls.clear()
@@ -604,6 +644,16 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     monkeypatch.setattr(fp, 'file_findings', lambda st, df, done, save, a: calls.append(a['fmt'](df[0], 'QA1')) or {'items': ['QA1'], 'bugs': ['B-1'], 'missing': []})
     r5 = pub(force=True)['subtasks'][4]
     assert (r5['findings'], r5['bug'], r5['keptOpen']) == (['QA1'], 'B-1', 'QA findings QA1 are open Items on it: supervise ACT -> bugbrief fix wave, then a retest')
+    monkeypatch.setattr(fp, 'file_findings', lambda *a: {'items': [], 'bugs': ['B-1'], 'missing': []})   # another feature's bug, a known bug, out of scope: none is a pass
+    checks[4]['defect'] = 'other'
+    checks += [{'id': 'C7', 'subtask_id': 'S5', 'result': 'FAIL', 'defect': 'known', 'knownBug': 'B-9'}, {'id': 'C8', 'subtask_id': 'S5', 'result': 'OUT_OF_SCOPE'}]
+    r5 = pub(force=True)['subtasks'][4]
+    assert all(x in texts['S5'] for x in ('0 of 2', 'C5', 'B-1', 'C7 (B-9)', 'the task stays in test')) and 'stays in test' not in texts['S2'], texts
+    assert not r5['closed'] and r5['keptOpen'] == 'no check passed (C7 -> B-9; C5: B-1; C8: out of scope): never closed as tested, retest after the fix', r5
+    checks.append({'id': 'C9', 'subtask_id': 'S5', 'result': 'PASS_WITH_NOTE'})   # one pass: as before
+    assert pub(force=True)['subtasks'][4]['closed']
+    checks[4]['defect'] = 'new'
+    del checks[-3:]
     checks.append({'id': 'C6', 'subtask_id': 'S9', 'result': 'FAIL', 'defect': 'own'})   # an orphan keeps a passing subtask open
     assert pub(force=True)['subtasks'][0]['keptOpen'] == '1 check(s) name no subtask of this item (S9): fix their subtask_id, finalize again'
     assert '### QA1 — \n**Steps:** check T1 C5: \n\n**Saw:** \n\n**Independent re-test:** FAIL again\n\n**Evidence:** none\n' in calls   # the finding text bugbrief parses

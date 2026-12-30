@@ -1990,6 +1990,7 @@
     "oos": "",
     "known": [],
     "icon": "❌",
+    "noPass": true,
     "kept": true,
     "defects": [
      "N1",
@@ -2014,9 +2015,9 @@
    "fail@10:markdown": "❌ Test results (local, 2026-12-01): 0 of 2 checks pass, 2 of this task's checks failed (T1, T2), 1 unproven finding(s) (U1: verify inconclusive, no request named) left to a monitoring triage, no [Bug]. Defects in another feature (N1) filed as [Bug] B-9. New defects in this feature added as Items QA1, QA2 on this task. Known defects seen again: T3 (BUG-1)",
    "fail@50:markdown": "❌ Test results (local, 2026-12-01): 0 of 2 checks pass, 2 of this task's checks failed (T1, T2), 1 unproven finding(s) (U1: verify inconclusive, no request named) left to a monitoring triage, no [Bug]. Defects in another feature (N1) filed as [Bug] B-9. New defects in this feature added as Items QA1, QA2 on this task. Known defects seen again: T3 (BUG-1)",
    "fail@90:markdown": "❌ Test results (local, 2026-12-01): 0 of 2 checks pass, 2 of this task's checks failed (T1, T2), 1 unproven finding(s) (U1: verify inconclusive, no request named) left to a monitoring triage, no [Bug]. Defects in another feature (N1) filed as [Bug] B-9. New defects in this feature added as Items QA1, QA2 on this task. Known defects seen again: T3 (BUG-1)",
-   "kept@10:markdown": "❌ Test results (local, 2026-12-01): 0 of 1 checks pass, 1 of this task's checks failed (T1). New defects (N1, N2) stay in the results report (process.qaResult.newDefect none). Screenshots and evidence: the human testing doc in the description",
-   "kept@50:markdown": "❌ Test results (local, 2026-12-01): 0 of 1 checks pass, 1 of this task's checks failed (T1). New defects (N1, N2) stay in the results report (process.qaResult.newDefect none). Screenshots and evidence: the human testing doc in the description",
-   "kept@90:markdown": "❌ Test results (local, 2026-12-01): 0 of 1 checks pass, 1 of this task's checks failed (T1). New defects (N1, N2) stay in the results report (process.qaResult.newDefect none). Screenshots and evidence: the human testing doc in the description"
+   "kept@10:markdown": "❌ Test results (local, 2026-12-01): 0 of 1 checks pass, 1 of this task's checks failed (T1). New defects (N1, N2) stay in the results report (process.qaResult.newDefect none). No check passed: the task stays in test, retest after the fix. Screenshots and evidence: the human testing doc in the description",
+   "kept@50:markdown": "❌ Test results (local, 2026-12-01): 0 of 1 checks pass, 1 of this task's checks failed (T1). New defects (N1, N2) stay in the results report (process.qaResult.newDefect none). No check passed: the task stays in test, retest after the fix. Screenshots and evidence: the human testing doc in the description",
+   "kept@90:markdown": "❌ Test results (local, 2026-12-01): 0 of 1 checks pass, 1 of this task's checks failed (T1). New defects (N1, N2) stay in the results report (process.qaResult.newDefect none). No check passed: the task stays in test, retest after the fix. Screenshots and evidence: the human testing doc in the description"
   }
  },
  "resume-brief": {

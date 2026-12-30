@@ -3037,6 +3037,9 @@
    "known": {
     "type": "list"
    },
+   "noPass": {
+    "type": "bool"
+   },
    "inDoc": {
     "type": "bool"
    },
@@ -3116,6 +3119,12 @@
     "type": "text",
     "source": "known",
     "text": ". Known defects seen again: {{known}}"
+   },
+   {
+    "id": "nopass",
+    "type": "text",
+    "needs": "noPass",
+    "text": ". No check passed: the task stays in test, retest after the fix"
    },
    {
     "id": "indoc",
