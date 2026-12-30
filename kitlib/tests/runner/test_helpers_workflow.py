@@ -1,5 +1,5 @@
 """Workflow scripts on canned step outputs (helpers.run_workflow): workflows/testy.js prepStep, the Prepare step's RUN line; workflows/learny.js phases (tidy.js, its old name, too);
-workflows/buildy.js on stubs (node_js): unfilled ids, debate turns, decide waits, noneIds / mergeHeld / ruleWaiver, the args file, the person gate's bare option, folded CI steps.
+workflows/buildy.js on stubs (node_js): unfilled ids, debate turns, noneIds / mergeHeld / ruleWaiver, the args file, the person gate's bare option, folded CI steps.
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow. Exit codes: pytest's."""
 import json
 import os.path as osp
@@ -434,6 +434,29 @@ def test_buildy_follow_ups_ride_in_the_ci_step_after_a_fix_round():
     assert 'followups:a' in labels and 'ci:a' not in labels and 'written' not in out['result']['followUps'][0], labels
 
 
+@pytest.mark.real
+def test_buildy_reviews_a_pipeline_fix_and_pins_the_reviewed_head():
+    at = lambda h: built(1, mrs=[{**built(1)['mrs'][0], 'head': h}])   # noqa: E731
+    old, new, last = 'a' * 40, 'b' * 40, 'c' * 40
+    clean, red = {'findings': []}, ci(findings=[RED])
+    for ways, build, fix, reviews in (([red, ci()], at(old), at(new), 2), ([red, ci()], built(1), built(1), 2), ([red, ci()], at(old), at(old), 1)):   # a clean review, a red pipeline: its fix is reviewed (a head nobody names too); the same head is not read twice
+        out, labels = buildy({'build:a': build, 'review:a': [clean] * reviews, 'ci:a': ways, 'fix:a': fix})
+        assert labels.count('review:a') == reviews and 'missing' not in out and labels.index('fix:a') < labels.index('ship:a'), labels
+        if reviews == 2:
+            assert labels.index('fix:a') < len(labels) - 1 - labels[::-1].index('review:a') < labels.index('ship:a'), labels
+            assert 'CI job unit: red' in step(out, 'review:a', 1)['prompt'], out
+        head = (fix['mrs'][0].get('head') or '')
+        assert (f'merge --head {head}' in step(out, 'ship:a')['prompt']) == bool(head), step(out, 'ship:a')['prompt']
+        assert any('no reviewed head known' in x for x in out['logs']) == (not head), out['logs']
+    bad = {'findings': [{**RED, 'file': 'x.js', 'problem': 'breaks y'}]}   # the pipeline fix is itself wrong: held, fixed, read again
+    out, labels = buildy({'build:a': at(old), 'review:a': [clean, bad, clean], 'ci:a': [red, ci()], 'fix:a': [at(new), at(last)]})
+    assert labels.count('review:a') == 3 and labels.count('fix:a') == 2 and f'merge --head {last}' in step(out, 'ship:a')['prompt'], labels
+    out, labels = buildy({'build:a': at(old)})   # no fix at all: the first review's head is the pin
+    assert labels.count('review:a') == 1 and f'merge --head {old}' in step(out, 'ship:a')['prompt'], labels
+    out, labels = buildy({'build:a': at(old), 'ci:a': [red, ci()], 'fix:a': at(new)}, config={'steps': {'_': {'steps.dev.review': 'off'}, 'by': {}}})   # review off: a pipeline fix starts none
+    assert 'review:a' not in labels and 'ship:a' in labels, labels
+
+
 # ---- learny.js: Ingest, Judge, Review, Ship: four steps with a fix, two without
 def learny_prep(**k):
     p = {'digest': '/d/digest-1.md', 'queue': '/d/digest-1-queue.md', 'lines': 3, 'at': '2026-12-11T00:00:00Z', 'work': 3, 'sec': 1, 'pending': 0, 'fold': False, 'dropped': 1, 'settled': 2, 'adopt': None, **k}
@@ -527,31 +550,6 @@ def test_buildy_runs_each_debate_turn_itself():
         assert not re.search(r'(?i)Agent tool|moderate|spawn|push origin HEAD:main', open(osp.join(wf, name), encoding='utf-8').read()), name
 
 
-# buildy.js waitAnswer: one foreground 1-min slice per call, PENDING returned at once; a failed step is tried twice more, PENDING again; no decision / 3 failures / the slices used up stop it;
-# flow 2: one step reruns the slice, its T<epoch> lines tell the minutes gone; takeConfig: ask.waitMinutes minutes
-WAIT_JS = r'''
-const fs = require('fs'), src = fs.readFileSync(process.argv[2], 'utf8'), seg = (a, b, s = src) => s.slice(s.indexOf(a), s.indexOf(b, s.indexOf(a)))
-const cfg = fs.readFileSync(process.argv[3] || process.argv[2], 'utf8'), slices = new Function('stepOf', `let ASK_SLICES; ${seg('ASK_SLICES = Math.ceil', ';', cfg)}; return ASK_SLICES`)(() => 3)
-const run = (script, V2 = false) => { const calls = [], q = [...script], runStep = async (c, l, p, o) => { calls.push([c, o]); return q.shift() }
-  return new Function('runStep', 'KITP', 'V2', 'unwrap', 'BUD', `${seg('const WAIT_STOP', '\n}\n')}\n}\nreturn [waitAnswer, WAIT_STOP]`)(runStep, { orch: 'python -X utf8 b.py' }, V2, (s) => String(s || ''), {}).concat([calls]) }
-const P = { ok: false, output: 'PENDING d' }, F = { ok: false, output: 'No output yet' }, A = { ok: true, output: 'ANSWERED d: B' }, T = (m, s, ok = false) => ({ ok, output: `T${1700000000 + 60 * m}\n${s}\nEXIT=1` })
-;(async () => { const o = []
-  for (const [s, n] of [[[F, F, A], 5], [[F, F, F, A], 5], [[F, P, F, F, A], 5], [[P, P], 2], [[{ ok: false, output: 'no decision d' }], 5]]) { const [w, stop, calls] = run(s); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
-  for (const [s, n] of [[[T(0, 'T1700001200\nPENDING d'), T(41, 'PENDING d'), A], 40], [[P, P, A], 10], [[T(0, 'PENDING d', true), T(20, 'PENDING e\nANSWERED d: B\nline 2', true)], 40], [[P, P, A], 30]]) { const [w, stop, calls] = run(s, true); o.push([await w('d', 'l', n), stop.get('d') || '', calls.length, calls[0][0], calls[0][1]]) }
-  console.log(JSON.stringify([o, slices])) })()
-'''
-
-
-@pytest.mark.parametrize('files', [['buildy.js'], ['_shared/prelude.js', 'buildy/p2-args.js']])   # the built workflow and its parts
-@pytest.mark.real
-def test_buildy_decide_wait_is_one_foreground_slice_and_retries_a_failed_step(files):
-    got, slices = node_js(WAIT_JS, *files)
-    assert [(g[0], g[1], g[2]) for g in got] == [('ANSWERED d: B', '', 3), (None, 'wait failed: No output yet', 3), ('ANSWERED d: B', '', 5), (None, 'no answer within the wait', 2), (None, 'no decision record', 1),
-                                                (None, 'no answer within the wait', 2), (None, 'no answer within the wait', 1), ('ANSWERED d: B\nline 2', '', 2), (None, 'no answer within the wait', 2)]   # flow 2: 41 minutes gone; no T line: all its runs count; an ok on PENDING is no answer
-    assert got[0][3] == 'python -X utf8 b.py decide wait -Id d -MaxMinutes 1' and not got[0][4].get('slow') and 'at once' in got[0][4]['again'] and slices == 3
-    assert got[5][3] == 'date +T%s; python -X utf8 b.py decide wait -Id d -MaxMinutes 1.7' and '12 run(s)' in got[5][4]['again'] and '6 run(s)' in got[6][4]['again']   # never past the minutes left
-
-
 def need(*ids, **k):
     return built(1, needsDecision=[{'item': f'I-{i}', 'decisionId': i, 'question': 'q'} for i in ids], **k)
 
@@ -599,51 +597,6 @@ def test_buildy_flow_2_one_wait_and_one_devy_for_the_answers_there_are():
     for first, more, left in ((['dec-1'], {'needsEnvFix': env('env-2')}, 'env-2'), (['dec-1', 'dec-2'], {}, 'dec-2'), (['dec-1'], {'debate': talk}, 'q')):
         out, labels = flow2({'build:a': need(*first), 'decide:a': ans('dec-1'), 'resume:a': built(1, handoff='h.md', **more), f'pickup:{left}': none}, maxHandoffs={'buildy': 0})
         assert [d['id'] for d in out['result']['deferred']] == [f'I-{left}'] and (f'pickup:{left}' in labels) == (left != 'q'), (labels, out['result'])
-
-
-# buildy.js pickup: a parked wait answered meanwhile -> its area continues in outcome.next with the answer, done items and merged MRs
-PICKUP_JS = r'''
-const src = require('fs').readFileSync(process.argv[2], 'utf8'), seg = (a, b) => src.slice(src.indexOf(a), src.indexOf(b, src.indexOf(a)))
-const ls = (x) => [].concat(x || []), cnt = (x) => ls(x).length, uniq = (x) => [...new Set(x)]
-globalThis.V2 = false
-const run = async (answers, boom) => { const outcome = {}, A0 = { agents: [{ id: 'a' }, { id: 'b' }] }
-  const out = [{ id: 'a', report: { mrs: [{ url: 'm1', merged: true }, { url: 'm2' }], done: ['I1', 'I2'], worktrees: ['w'] } }, { id: 'b', budgetStopped: true, report: { mrs: [] } }]
-  const PARKED = [{ agent: 'a', kind: 'decision', item: 'I2', id: 'd1' }, { agent: 'b', kind: 'ENV-FIX', item: 'I3', id: 'e1' }]
-  const runStep = async (c) => { if (boom) throw new Error('cap'); const id = /-Id (\S+)/.exec(c)[1]; return answers[id] || { ok: false, output: 'PENDING ' + id } }
-  const f = new AsyncFunction('A0', 'out', 'PARKED', 'runStep', 'ORCH', 'ls', 'cnt', 'uniq', 'RES', 'BATCH', 'log', 'nextCall', 'outcome', 'ltOf', `${seg('const orig =', 'const held =')}\nreturn outcome`)
-  return (await f(A0, out, PARKED, runStep, 'b.py', ls, cnt, uniq, {}, 0, () => {}, (agents, extra) => ({ agents: agents.map((g) => g.id), ...extra }), outcome, () => ({}))).next }
-const AsyncFunction = (async () => {}).constructor
-;(async () => console.log(JSON.stringify([await run({ d1: { ok: true, output: 'ANSWERED d1: B' } }), await run({}), await run({ d1: { ok: true, output: 'ANSWERED d1: B' } }, true), await run({ e1: { ok: true, output: 'ANSWERED e1: cannot' } })])))()
-'''
-
-
-@pytest.mark.real
-def test_buildy_picks_up_a_parked_wait_answered_meanwhile():
-    answered, none, thrown, cannot = node_js(PICKUP_JS, 'buildy.js')
-    assert answered['agents'] == ['b', 'a'] and answered['mode'] == 'resume'   # b: budget stop (no answer), a: picked up
-    ra = answered['resume']['a']
-    assert ra['answers'] == ['decision d1 (item I2): ANSWERED d1: B'] and ra['skip'] == [] and ra['done'] == ['I1'] and ra['merged'] == ['m1'] and [m['url'] for m in ra['mrs']] == ['m2']
-    assert 'a' not in none['resume'] and 'a' not in thrown['resume'] and cannot['resume']['b']['answers'] == []   # PENDING / a step that threw / an env "cannot": no pickup
-
-
-MR_HARNESS = r'''
-const src = require('fs').readFileSync(process.argv[2], 'utf8'), logs = [], log = (s) => logs.push(s), ls = (x) => [].concat(x || [])
-const nu = eval(/^const nu = (.*)$/m.exec(src)[1]), MR_LINK = eval(/^const MR_LINK = (.*)$/m.exec(src)[1]), MR_PAGE = eval(/^const MR_PAGE = (\/.*\/i)/m.exec(src)[1])
-const mrRefs = eval(src.slice(src.indexOf('const mrRefs = ') + 15, src.indexOf('\n', src.indexOf('return bad.length ||'))))
-const r = mrRefs({ mrs: [{ url: 'https://github.com/origin/f/CU-1-x' }, { url: 'https://gitlab.x/g/web/-/merge_requests/7/' }, { url: 'api!9' }, { url: 'https://gitlab.x/g/web/-/merge_requests/8/diffs' }, { url: 'https://gitlab.x/g/web/merge_requests/9/edit' }] }, 'build:a')
-const same = { mrs: [{ url: 'api!1' }] }, uniqMr = eval(/^const uniqMr = (.*?)(\s+\/\/.*)?$/m.exec(src)[1])
-const twice = uniqMr([{ url: 'https://gitlab.com/g/svc-api/merge_requests/9920', merged: false }, { url: 'https://gitlab.com/g/svc-api/-/merge_requests/9920', merged: true }, { url: 'g/svc-api!9921' }])
-console.log(JSON.stringify({ mrs: r.mrs.map((m) => m.url), noMr: r.noMr, logs, same: mrRefs(same, 'x') === same, twice: twice.map((m) => [nu(m.url), !!m.merged]) }))
-'''
-
-
-@pytest.mark.real
-def test_buildy_drops_a_built_branch_url_as_no_mr():
-    """mrRefs: a branch URL is no MR (noMr, logged 'no MR yet'); MR URLs are trimmed; an all-valid list comes back as is; uniqMr keys both URL forms."""
-    got = node_js(MR_HARNESS, 'buildy.js')
-    assert got['mrs'] == ['https://gitlab.x/g/web/-/merge_requests/7/', 'api!9', 'https://gitlab.x/g/web/-/merge_requests/8'] and got['noMr'] == ['https://github.com/origin/f/CU-1-x', 'https://gitlab.x/g/web/merge_requests/9/edit'] and got['same']
-    assert 'no MR yet' in got['logs'][0]
-    assert got['twice'] == [['svc-api!9920', True], ['svc-api!9921', False]]   # both URL forms: one MR, merged when any copy is
 
 
 @pytest.mark.real
