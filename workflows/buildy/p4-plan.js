@@ -33,16 +33,16 @@ Return ok=true when all are answered (else ok=false: the open ones, decide ids),
 const uniq = (x) => [...new Set(x)], fails = (lt) => (lt.failing || []).join('; ')
 // C:\a\b and c:/a/b/ = one worktree
 const uniqPath = (x) => { const seen = new Set(); return x.filter((p) => { const k = String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); return k && !seen.has(k) && seen.add(k) }) }
-const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (x) => byKey(x, 'id')
+const byKey = (x, k) => [...new Map(x.map((d) => [typeof k === 'function' ? k(d) : d[k], d])).values()], byId = (x) => byKey(x, 'id')
 const PARKED = []   // waitAnswer, WAIT_STOP: the shared section
 // LAST: an area's newest report; KNOWN: answers no devy has worked in yet; FOUND: what its review holds open. All outlive an agent that dies. ASKED: decisions it waited for
 const LAST = {}, KNOWN = {}, FOUND = {}, ASKED = {}, keep = (a, r) => { if (r && Array.isArray(r.mrs)) LAST[a.id] = r; return r }
-const know = (a, kind, l) => { KNOWN[a.id] = byKey([...ls(KNOWN[a.id]), ...l.map((d) => ({ agent: a.id, kind, item: d.item, id: d.decisionId || d.envFixId, ans: String(d.ans).trim() }))], 'id') }
+const know = (a, kind, l) => { KNOWN[a.id] = byKey([...ls(KNOWN[a.id]), ...l.map((d) => ({ agent: a.id, kind, item: d.item, id: d.decisionId || d.envFixId, ans: String(d.ans).trim() }))], (d) => `${d.id} ${d.item}`) }   // two items may wait for one answer
 function mergeReports(x, r2, note) {
  if (!r2) return x
  const mrs = [...r2.mrs, ...x.mrs.filter((m) => !r2.mrs.some((n) => nu(n.url) === nu(m.url))).map((m) => ({ ...m, head: '' }))]
  const both = (f) => [...(x[f] || []), ...(r2[f] || [])]
- const o = { needsDecision: 'decisionId', debate: 'item', needsEnvFix: 'envFixId' }
+ const o = { needsDecision: (d) => `${d.decisionId} ${d.item}`, debate: 'item', needsEnvFix: (d) => `${d.envFixId} ${d.item}` }
  for (const f in o) o[f] = byKey(both(f), o[f])
  for (const f of ['done', 'needsLiveCheck', 'seed', 'foreignHooks', 'noMr']) o[f] = uniq(both(f))
  return { ...x, ...r2, ...o, mrs, worktrees: uniqPath(both('worktrees')), deferred: byId(both('deferred')).filter((d) => !(r2.done || []).includes(d.id)),

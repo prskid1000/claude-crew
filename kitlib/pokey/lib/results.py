@@ -212,7 +212,7 @@ def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patc
     r.update(p.get('top') or {})
     from pokey.lib.report import KIT_CAUSED_FIX, kit_caused_fails, pass_says_nt
     rows = [seen[i] for i in dict.fromkeys(set_ids + [c['id'] for c in add])]
-    if odd := unknown_results([c for c in rows if c['id'] not in set_ids or 'result' in st[c['id']]]):   # a row it only adds evidence to: finalize judges its word
+    if odd := unknown_results([c for c in rows if 'result' in ((st or {}).get(c['id']) or {}) or any(x['id'] == c['id'] and (x is c or 'result' in x) for x in add)]):   # a row whose word it does not write: finalize judges it
         raise RuntimeError(f"results patch refused: result word(s) the kit does not know: {', '.join(odd)}; allowed: {', '.join(RESULTS)}; nothing written")
     said_nt = pass_says_nt(rows, d)
     if said_nt:   # else a publish counts it as passed

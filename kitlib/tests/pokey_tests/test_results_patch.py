@@ -301,11 +301,12 @@ def test_an_unknown_result_word_or_a_lost_open_row_is_never_published(tmp_path, 
     lost = 'the workflow sent 1'
     assert lost in said('PASS', check=True, expect_open=1) and lost in said('PASS', expect_open=1)   # the answer had a failure, the file has none
     assert lost not in said('fail', check=True, expect_open=1) and 'the workflow sent 0' in said('fail', check=True, expect_open=0)
-    for p in ({'set': {first: {'result': 'FAILED'}}}, {'add': [{'id': 'X9'}]}):
+    for p in ({'set': {first: {'result': 'FAILED'}}}, {'add': [{'id': 'X9'}]}, {'set': {first: {'cause': 'x'}}, 'add': [{'id': first, 'result': 'BOGUS'}]}):
         with pytest.raises(RuntimeError, match='does not know'):
             results('patch', run_dir=rd, code='T1', patch=json.dumps(p))
     said('FAILED', check=True)
-    results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {first: {'cause': 'seen'}}}))   # not its word: written, and the finish still refuses the row
+    for p in ({'set': {first: {'cause': 'seen'}}}, {'add': [{'id': first, 'cause': 'seen'}]}):   # not its word: written, and the finish still refuses the row
+        results('patch', run_dir=rd, code='T1', patch=json.dumps(p))
     with pytest.raises(RuntimeError, match='does not know'):
         finalize(run_dir=rd, code='T1', no_tracker=True)
 

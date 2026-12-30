@@ -98,7 +98,7 @@ const named = (a, l, decided = new Map()) => {
  })
 }
 // a spec rule judged not as written that no finding names and no decision allows is a finding itself; one missing in some MRs holds when another review of the area saw it as written
-const allows = (d, open) => String(d || '').split(/[\s,;:()]+/).some((w) => open.includes(w.replace(/\.$/, ''))) || (/\w/.test(d || '') && !/^\W*(no|none|not|n\/?a|null|nil|unknown|missing|without|undecided|tbd)\b|\bno (owner )?decision\b|\bis none\b/i.test(d))
+const allows = (d, open) => String(d || '').split(/[\s,;:()]+/).some((w) => open.includes(w.replace(/\.$/, ''))) || (/\w/.test(d || '') && !/^\W*(decision\W+)?(no|none|not|nothing|n\/?a|null|nil|unknown|unclear|pending|missing|without|undecided|tbd)\b|\b(cannot|could not|can't) find\b|\bno (owner )?decision\b|\bis none\b/i.test(d))
 const ruled = (r, v) => {
  const open = [...ls(r.deferred).map((d) => d.id), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item)]
  const rs = ls(v.rules), t = ls(v.findings).map((f) => ` ${f.problem} ${f.fix} `).join(' ')
