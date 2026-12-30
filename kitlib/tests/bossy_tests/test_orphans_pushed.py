@@ -292,7 +292,7 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     git(repo, 'reset', '-q', '--hard', pushed)
     new_bin = commit('2026-01-01T12:40:00Z', pic='\0head')   # a conflict whose tree is the head's own
     git(repo, 'checkout', '-q', b)
-    rec = {'name': 's1', 'kind': 'pool slot', 'agent': 'devy-half-web', 'path': '', 'repo': str(repo), 'branch': b, 'rescued': True, 'since': '2026-01-01T10:00:00Z', 'done': 'wip: pushed'}
+    rec = {'name': 's1', 'kind': 'pool slot', 'agent': 'devy-half-web', 'path': '', 'repo': str(repo), 'branch': b, 'rescued': True, 'since': '2026-01-01T10:00:00Z', 'done': 'wip: pushed', 'relaunch': 'Agent(RELAUNCH)'}
     said = {}
     monkeypatch.setattr(orphans.host, 'host_project', lambda r, raw=False: r)
     monkeypatch.setattr(orphans.host, 'invoke', lambda v, a: said['mrs'])
@@ -316,6 +316,7 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     assert flag() == [] and orphans.health_lines_orphans() is None   # session start reads what the sweep proved
     for x in (half, pulled):   # only newer, also when nobody but the trunk moved it: compare, and still told at session start
         held(x)
+        assert 'Agent(RELAUNCH)' in orphans.supervise_flags_orphans(kit=str(repo), board=[])[0]['action']
         assert flag() == ['WATCH ORPHAN: half-web: pool slot s1'] and 's1' in orphans.health_lines_orphans()
     held(pushed)
     assert len(flag()) == 1 and 's1' in orphans.health_lines_orphans()   # its head moved back

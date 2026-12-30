@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L25-100 records · L103-187 found · L190-360 ask · L363-508 derived · L511-664 answer"""
+Sections: L25-100 records · L103-187 found · L190-361 ask · L364-515 derived · L518-671 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -346,7 +346,8 @@ def refresh(seen=None):
             if ms:
                 o = _place(o, {**u, **({'old': True} if old(ms) else {})}, ms)
                 asks += [] if any(a is o for a in asks) else [o]
-        if o and all(_state(u) in ('ended', '') for u in o['units']) and not o.get('unread'):
+        over = lambda u: _state(u) in ('ended', '') or _state(u) == 'started' and u['kind'] == 'agent'   # an agent back at work: a new cut marks its row anew; a run's old mark stays, only its unit says it was answered
+        if o and all(map(over, o['units'])) and not o.get('unread'):
             o.update(**({'status': 'answered', 'answer': 'dropped', 'by': 'owner', 'source': 'askuser', 'answeredAt': paths.kit_stamp()} if any(_dropped(m) for u in o['units'] for m in u['members'])
                         else {'status': 'withdrawn', 'withdrawnWhy': 'nothing of it is left to start'}))
         elif o:
@@ -376,8 +377,14 @@ def _covers(r, m):
     return not r.get('completed') and _ts(r.get('at')) > _ts(m.get('pickedAt'))
 
 
+def _resumed(r, m):
+    """This launch record's run goes on in its own folder since the pick: a resume under the same run id writes no new record."""
+    from bossy.lib import launch, supervise_resources
+    return not r.get('completed') and bool(r.get('wfDir')) and supervise_resources.run_live(str(r['wfDir']), []) and _ts(launch.last_life({'selfFile': r['_file'], 'last': clock.MIN})) > _ts(m.get('pickedAt'))
+
+
 def _covered(u, m, recs):
-    return (u['kind'] == 'run' or bool(u.get('helper'))) and any(_covers(r, m) for r in recs.of(_runs(u), '' if m.get('by') else u['agent']))
+    return (u['kind'] == 'run' or bool(u.get('helper'))) and any(_covers(r, m) or _resumed(r, m) for r in recs.of(_runs(u), '' if m.get('by') else u['agent']))
 
 
 def _go(u, recs, state='pending'):

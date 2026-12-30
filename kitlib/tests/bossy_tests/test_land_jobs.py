@@ -469,7 +469,7 @@ def test_who_hears_and_what_the_sweep_names(w, monkeypatch):
     assert BR in w.lt.land_busy()[1]
     flags = lambda: [(f['kind'], f['level']) for f in w.lj.supervise_flags_jobs()]
     j = w.lj.job_of(BR)
-    assert flags() == []
+    assert flags() == [] and w.lj.status_lines() == [f'JOB {BR} open at tests (0 min)']   # not in the line yet, named all the same
     w.lj._put(j, since='2026-01-01T10:00:00Z')
     assert [k for k, _ in flags()] == ['JOB LATE']
     w.lj._put(j, held='the crash ask c1 is open')
@@ -482,6 +482,7 @@ def test_who_hears_and_what_the_sweep_names(w, monkeypatch):
     assert [k for k, _ in flags()] == ['JOB HELD'] and any('waits for the crash answer' in x for x in w.lt.train_lines())
     w.crash = ''
     w.lj._put(j, status='stopped', stopped='tests: x')
+    assert w.lj.status_lines()[0].startswith(f'JOB {BR} STOPPED at tests: x (')
     assert w.lj.drop(BR) == 1 and w.lj.job_of(BR)   # boarded: off the train first
     w.lt.train_state(lambda s: s.update(boarded=[]))
     assert flags() == [('JOB STOPPED', 'ACT')]

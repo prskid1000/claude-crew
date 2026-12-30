@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-605 helpers · L608-850 check · L853-930 verbs · L933-1045 handoffs"""
+Sections: L18-612 helpers · L615-857 check · L860-937 verbs · L940-1052 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -150,14 +150,20 @@ def _was_running(at):
     return not known or any(t is None or t.timestamp() <= at for t in (*known, util.parse_at(proc.holder().get('holderStart')) or known[0]))
 
 
+def _rejoined(e, every=None):
+    """A later row shares this row's transcript: this one is superseded (one that left hides no row still open)."""
+    t = str(e.get('transcript') or '')
+    return bool(t) and any(o.get('transcript') == t and o.get('session') != e.get('session') and (o.get('status') != 'left' or e.get('status') == 'left')
+                           and str(o.get('joined') or '') > str(e.get('joined') or '')
+                           for o in (rows() if every is None else every))
+
+
 def _tx_moved(e, every=None):
     """The row's transcript mtime when written within idle.beatMinutes (its agent lives on, e.g. resumed in a new session process), else 0;
-    0 too when a later row shares the transcript (a re-join: this row is superseded; one that left hides no row still open), or when every session that runs now started after that
+    0 too when a later row shares the transcript (_rejoined), or when every session that runs now started after that
     write: nobody is left who could go on with it, so it was cut, however short ago."""
     t = str(e.get('transcript') or '')
-    if not t or any(o.get('transcript') == t and o.get('session') != e.get('session') and (o.get('status') != 'left' or e.get('status') == 'left')
-                    and str(o.get('joined') or '') > str(e.get('joined') or '')
-                    for o in (rows() if every is None else every)):
+    if not t or _rejoined(e, every):
         return 0.0
     mt = osp.getmtime(t) if osp.isfile(t) else 0.0
     return mt if time.time() - mt < util.fparam('idle.beatMinutes') * 60 and _was_running(mt) else 0.0
@@ -170,14 +176,15 @@ def holder_gone(e, every=None):
 
 def set_crashed():
     """Mark board rows whose holder processes disappeared (crash/reboot) as left + crashed, returning affected rows; a row marked
-    whose transcript moved since works again (2026-12-11: resumed agents ran up to 1.7 h on rows marked crashed)."""
+    whose transcript moved since, or whose session process runs after all, works again (2026-12-11: resumed agents ran up to 1.7 h on rows marked crashed)."""
     out, every = [], rows()
     for e in every:
         if holder_gone(e, every):
             _set(e['_file'], status='left', crashed=paths.kit_stamp())
             out.append(e)
         elif e.get('crashed') and e.get('status') == 'left' and not any(e.get(k) for k in ('takenOverBy', 'handoffBrief', 'paused', 'stopped', 'finished')) \
-                and _tx_moved(e, every) > (util.parse_at(e['crashed']) or util.now()).timestamp():
+                and (_tx_moved(e, every) > (util.parse_at(e['crashed']) or util.now()).timestamp()
+                     or e.get('holderStart') and util.holder_alive(e) is True and not _rejoined(e, every)):   # no start: a reused pid
             _set(e['_file'], status='working', crashed=None, resumedAt=paths.kit_stamp())
     return out
 

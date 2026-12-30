@@ -1,6 +1,6 @@
 """Processes (run_exe, which, python_exe, holder, pid_start, pid_alive, kill_tree, spawn_hidden).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L11-35 tools · L38-81 windows · L84-180 run · L183-290 pids"""
+Sections: L11-35 tools · L38-81 windows · L84-180 run · L183-289 pids"""
 import contextlib, datetime, os, re, subprocess, sys   # shutil in which(): a hook starts on every tool call
 
 from . import clock
@@ -233,23 +233,22 @@ def pid_start(pid):
 
 
 def pid_alive(pid, start=None):
-    """Return True if pid is running and (when start given) started within 2 s of start (guards against PID reuse); no psutil: the
-    OS says whether it runs, its start unchecked."""
+    """Return True if pid is running and (when start given) started within 2 s of start (guards against PID reuse); no psutil, or a
+    read it was refused: the OS says whether it runs, its start unchecked (a failed read proves no death)."""
     try:
         import psutil
     except ImportError:
         return _pid_runs(pid)
     try:
         p = psutil.Process(int(pid))
-    except (psutil.Error, ValueError, TypeError):
-        return False
-    if not start:
-        return True
-    try:
+        if not start:
+            return True
         s0 = clock.parse(start)
         return s0 is not None and abs(p.create_time() - s0.timestamp()) < 2
-    except (ValueError, psutil.Error):
+    except (psutil.NoSuchProcess, ValueError, TypeError):
         return False
+    except (psutil.Error, OSError):
+        return _pid_runs(pid)
 
 
 def _pid_runs(pid):

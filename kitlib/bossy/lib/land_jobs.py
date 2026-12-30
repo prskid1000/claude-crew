@@ -3,7 +3,7 @@ Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <f
 Steps: tests, board, landing (the train), rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L15-91 record · L94-213 finish · L216-257 holds · L260-474 steps · L477-489 messages · L492-559 server"""
+Sections: L15-91 record · L94-213 finish · L216-257 holds · L260-474 steps · L477-489 messages · L492-564 server"""
 import contextlib, glob, json, os, re, secrets, subprocess, sys, time, types
 import os.path as osp
 
@@ -535,6 +535,11 @@ def _run_here(br):
         proc.run_exe(proc.python_exe(), _argv(j), timeout=4 * 3600, cwd=lt.main_root(), env=step_env())   # param-ok: hang bound
     print(_ring_text(j) if j else 'the job was dropped')
     return 0 if j and j['status'] == 'done' else 1
+
+
+def status_lines():
+    """land status: every job not on main yet (its tests run before it joins the line)."""
+    return [f"JOB {j['branch']} {f'STOPPED at {why[:200]}' if (why := j['stopped']) else j['held'] or 'open at ' + j['step']} ({int(util.minutes_since(j['since']) or 0)} min)" for j in jobs('open', 'stopped')]
 
 
 def supervise_flags_jobs(at=None):

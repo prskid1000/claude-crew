@@ -461,6 +461,55 @@ def test_a_picked_area_that_went_on_under_a_new_name_is_not_offered_again(desk, 
     assert crash.lines() == [] and not _went(_out(capsys, start.start, ask=i))
 
 
+def test_a_picked_area_waits_unnamed_while_its_run_goes_on_under_the_same_id(desk, capsys, monkeypatch, tmp_path):
+    """A resume by run id writes no new launch record: its folder moves. What he did not pick stays held, and a run that ends again is named again."""
+    _starts(monkeypatch)
+    _areas('a1', 'a2')
+    wd = tmp_path / 'wf_1'
+    wd.mkdir()
+    j = wd / 'journal.jsonl'
+    j.write_text('x', encoding='utf-8')
+    os.utime(j, (time.time() - 90000,) * 2)
+    util.update_entry(osp.join(paths.kit_path('launches'), 'self-wave.json'), lambda x: {**x, 'wfDir': str(wd)})
+    cut_runs(desk)
+    i = crash.refresh()['id']
+    answer(('a1', 'wave'))
+    never = lambda: [x for x in crash.lines() if 'never started' in x]
+    assert never()   # written before his word only: no sign that it went on
+    os.utime(j, (time.time() + 5,) * 2)
+    assert not never() and not _went(_out(capsys, start.start, ask=i))
+    assert crash_gate.ask_first('devy-a2', 'wave') and not crash_gate.ask_first('devy-a1', 'wave')
+    now = time.time
+    monkeypatch.setattr(time, 'time', lambda: now() + 86400)
+    assert never()
+
+
+def test_a_false_mark_heals_and_its_ask_closes_itself(desk, capsys):
+    """12-30: a living session was read as gone once; the ask about its quiet agent stayed open with nothing to start."""
+    tok = join(capsys, type_='opsy', agent='opsy-1', run='rd', items=['abc12345'])[2]
+    checkpoint.checkpoint(agent='opsy-1', run='rd', step='build', evidence='x', next='ship')
+    join(capsys, type_='kitty', agent='kitty-b', run='rb', items=['abc12346'])
+    _row(tok, holderStart=util.now().isoformat())
+    desk.dead.add(1)
+    board.set_crashed()
+    assert sorted(asked()) == ['kitty-b', 'opsy-1']
+    desk.dead.clear()
+    time.sleep(0.01)
+    board.set_crashed()
+    assert asked() == ['kitty-b'] and not crash_gate.ask_first('opsy-1', 'rd') and crash_gate.ask_first('kitty-b', 'rb')   # no start known: a pid alone may be reused
+    i = crash.refresh()['id']
+    _row(join(capsys, type_='kitty', agent='kitty-c', run='rc', items=['abc12347'])[2], status='left')
+    row = next(r for r in board.rows() if r['agent'] == 'kitty-b')
+    _row(row['session'], holderStart=util.now().isoformat())
+    board.set_crashed()
+    assert crash.refresh() is None and crash.lines() == [] and crash._asks() == []
+    rec = json.load(open(osp.join(paths.kit_path('decisions'), f'{i}.json'), encoding='utf-8'))
+    assert rec['status'] == 'withdrawn' and not rec.get('answer')   # closed, no answer of his
+    time.sleep(1.1)
+    desk.crash()
+    assert sorted(asked()) == ['kitty-b', 'opsy-1'] and crash_gate.ask_first('opsy-1', 'rd')   # a real cut asks anew
+
+
 def test_his_word_for_one_agent_starts_that_agent_only(desk, capsys, monkeypatch):
     _starts(monkeypatch)
     _qa(capsys, 'checky-1', 'checky-2')
