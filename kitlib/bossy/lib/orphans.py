@@ -20,8 +20,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L33-147 helpers · L150-283 work · L286-305 slot · L308-413 records · L416-547 flags · L550-582 status agents ·
-  L585-620 verb"""
+Sections: L33-148 helpers · L151-284 work · L287-306 slot · L309-414 records · L417-548 flags · L551-583 status agents ·
+  L586-621 verb"""
 import datetime, hashlib, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
@@ -128,7 +128,8 @@ def _live_rows(rows, now, grace):
     up = [r for r in rows if live(r)]
     own = lambda r: '' if r.get('type') == 'coordinator' or osp.splitext(osp.basename(str(r.get('transcript') or '')))[0] == r.get('callerSession') else str(r.get('transcript') or '')
     txs = {own(r) for r in up} - {''}   # an agent that joined again: its worktrees may stand on its older row only
-    return [r for r in rows if r in up or r.get('status') == 'left' and own(r) in txs]
+    run = {own(r) for r in up if not r.get('paused')}   # of a paused one only: paused with it, never live
+    return [r if r in up or own(r) in run else {**r, 'paused': True} for r in rows if r in up or r.get('status') == 'left' and own(r) in txs]
 
 
 def format_agent(type_, desc, prompt):

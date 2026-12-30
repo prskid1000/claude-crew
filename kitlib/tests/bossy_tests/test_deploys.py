@@ -198,7 +198,7 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     st['F1'] = 'failed testing'   # fails again: its old fix MR is retired, never moves it twice
     deploy_intest.mark_in_test(apply=True, task=['F1'])
     assert 'MARKED' not in capsys.readouterr().out and jsonio.read_tracking()['tasks']['F1']['fixedMrs'] == ['w!2']
-    # only a fix MR merged after the newest failing QA result (or its parent's) moves it; an unread one never
+    # only an MR merged after the newest failing QA result (or its parent's) moves it; an unread one never
     qa = lambda t, *rs: jsonio.update_task_index(t, lambda x: x.update(envRuns=[{'env': 'stage', 'fail': f, 'tested': at} for f, at in rs]))
     merged = {'2': '2026-01-02T10:00:00Z', '21': '2026-01-04T10:00:00Z'}
     rows = jsonio.read_tracking()['tasks']
@@ -213,13 +213,13 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
             mp.setattr(tracker, 'status_off', lambda r, *a, w=was: r in ('promoted', 'review') if w == 'in progress' else off(r, *a))
             for fixes, moves in ((['w!2'], False), (['w!22'], False), (['w!2', 'w!21'], True)):
                 st[id_] = was
-                put(id_, fixes, routedMrs=fixes)
+                put(id_, fixes, routedMrs=fixes[:1])
                 deploy_intest.mark_in_test(apply=True, task=[id_])
                 o = capsys.readouterr().out
                 assert (f'MARKED  {id_}' in o) == moves == (st[id_] == 'inTest') and (moves or was == 'in progress' or 'no fix MR marked' in o), o
         mp.setattr(tracker, 'status_off', off)
         for mrs, live in ((['w!2'], False), (['w!21'], True)):   # same for LIVE
-            st['F1'] = 'in progress'
+            st['F1'] = 'in review'
             put('F1', mrs, liveOn=['stage'])
             deploy_intest.mark_in_test(apply=True, task=['F1'])
             assert ('LIVE  F1' in (o := capsys.readouterr().out)) == live and (live or 'no fix MR marked' in o), o

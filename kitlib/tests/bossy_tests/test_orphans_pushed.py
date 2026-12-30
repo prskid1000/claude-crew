@@ -255,6 +255,7 @@ def test_status_agents_reads_old_pid_rows(kit_env, tmp_path):
     old = {'agent': 'n', 'status': 'left', 'callerSession': 'sid', 'transcript': str(tx)}
     assert [r['status'] for r in orphans._live_rows([again, old], now, 10)] == ['working', 'left'] and orphans._live_rows([old], now, 10) == []
     assert [r['agent'] for r in orphans._live_rows([main, dict(old, transcript=main['transcript'])], now, 10)] == ['m']
+    assert [r.get('paused') for r in orphans._live_rows([dict(sub, paused=True), old], now, 10)] == [True, True]   # paused with it: its record still shows
 
 
 def test_a_record_with_a_live_owner_is_no_orphan(kit_env, monkeypatch):

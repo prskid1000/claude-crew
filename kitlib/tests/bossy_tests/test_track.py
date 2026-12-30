@@ -145,11 +145,11 @@ def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, mon
     monkeypatch.setattr(track.host, 'invoke', lambda op, a=None, **k: {'state': 'merged', 'merged_at': at[str(a['n'])]} if op == 'mr.get' else [])
     from crafty.lib import task_status
     write = lambda was, to: task_status.status_write('F1', to, '', {'id': 'F1', 'name': 'x', 'status': was})
-    for was in ('in progress', 'failed testing'):   # its fix round runs, or it is still failed: the old MRs never promote it, nor does a direct status call
-        for refs, moves in ((['w!1'], False), (['w!1', 'w!9'], True)):
+    for was in ('in progress', 'in review', 'failed testing'):   # its fix round runs, or it is still failed: the old MRs never promote it, nor does a direct status call
+        for refs, fix, moves in ((['w!1'], [], False), (['w!1', 'w!9'], ['w!9'], True), (['w!1', 'w!9'], [], True)):   # last: linked before it was set failed
             st['F1'] = was
             sets.clear()
-            jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, mrs=refs, routedMrs=refs[1:]))
+            jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, mrs=refs, routedMrs=fix))
             t.promote(t.load('F1'), [])
             assert bool(sets) == moves and (moves or 'no fix MR marked' in t.out[-1]), (was, refs, t.out[-1])
             assert [('no fix MR marked' in write(was, to)) for to in ('promoted', 'inTest')] == [not moves] * 2, (was, refs)
@@ -158,6 +158,10 @@ def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, mon
     jsonio.update_task_index('P9', lambda x: x.update(envRuns=[{'fail': 1, 'at': '2026-01-03T10:00:00Z'}]))
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1'], routedMrs=[]))
     assert not write('in progress', 'promoted') and 'no fix MR marked' in write('failed testing', 'promoted')   # its parent's failure holds a failed subtask only
+    task_status.complete_status_write('F1', 'failedTesting', 'ok', {}, '')
+    assert 'no fix MR marked' in write('in progress', 'promoted') and 'no fix MR marked' in write('in review', 'inTest')   # and its fix round
+    task_status.complete_status_write('F1', 'inTest', 'ok', {}, '')
+    assert not write('in progress', 'promoted')
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=[]))
     st['F1'], mrs['w!3'] = 'review', 'closed'
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))

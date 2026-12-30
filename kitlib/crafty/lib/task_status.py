@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-545 status roles"""
+Sections: L16-549 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -280,11 +280,11 @@ def status_write(id, status, back, was):
         return f"SKIPPED: {id} kept '{was.get('status')}': {own} owns its code round, not {ag}"
     if not back and cur and not status_edge(cur, status):
         return f"SKIPPED: {id} kept '{was.get('status')}': {cur} -> {status} is no role transition (a new code round on it: -Back '<why>')"
-    if not back and status in ('promoted', 'inTest') and cur in ('failedTesting', 'inProgress'):
+    if not back and status in ('promoted', 'inTest') and cur in ('failedTesting', 'inProgress', 'review'):
         from _kit.jsonio import read_tracking
         from bossy.lib import track
         o = _d(read_tracking()['tasks'].get(_s(id)))
-        if track.unfixed(_s(id), o, failed=cur == 'failedTesting'):
+        if track.held_back(_s(id), o, _s(was.get('status')), sc):
             return f"SKIPPED: {id} kept '{was.get('status')}': {track.no_fix(id, o)}"
     held = parent_hold(id, was) if status == 'inTest' else ''
     if held:
@@ -388,14 +388,14 @@ def in_test_write(id, raw, status, proof, scope, say=True):
     return 'inTest'
 
 
-def send_queued_status(id, status):
-    """a queued status checked again when sent."""
+def send_queued_status(id, status, back=''):
+    """a queued status checked again when sent, with the -Back it was queued with."""
     try:
         tracker.clear_memo(id)
         w = tracker.get_task(id)
     except Exception:
         w = None
-    sk = status_write(id, status, '', w)
+    sk = status_write(id, status, back, w)
     if sk:
         return f'dropped: {sk}'
     return tracker._set_status_raw(id, status, _s(_d(w).get('list')))
@@ -417,6 +417,10 @@ def complete_status_write(id, status, r, was, back):
             update_task_index(id, lambda x: x.__setitem__('backAt', kit_stamp()))
         elif status in ('promoted', 'inTest', 'closed') and x0.get('backAt'):
             update_task_index(id, lambda x: x.pop('backAt', None))
+        if status == 'failedTesting':
+            update_task_index(id, lambda x: x.__setitem__('failedQa', True))   # track.failed_at: its fix round answers its parent's failure too
+        elif status in ('promoted', 'inTest', 'closed') and x0.get('failedQa'):
+            update_task_index(id, lambda x: x.pop('failedQa', None))
         if status in ('promoted', 'inTest', 'closed') and x0.get('statusOwner'):
             update_task_index(id, lambda x: x.pop('statusOwner', None))
         elif ag and status in ('inProgress', 'review') and (back or not x0.get('statusOwner')):

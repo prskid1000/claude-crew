@@ -562,11 +562,14 @@ def _outbox(kit_env, monkeypatch):
     monkeypatch.setitem(adapters.ADAPTERS.setdefault('tracker', {}), 'fake', {'status': status})
     kitfn('_kit.tracker', 'init')('fake')
     st = kitfn('_kit.tracker', 'set_status')
-    q = st('o/r#9', 'inTest', deployed='deploy-intest')
+    from crafty.lib import task_status
+    seen, sw = [], task_status.status_write
+    monkeypatch.setattr(task_status, 'status_write', lambda i, s, back, was: seen.append(back) or sw(i, s, back, was))
+    q = st('o/r#9', 'inTest', deployed='deploy-intest', back='the owner said so')
     res = {'queued': str(q).startswith('QUEUED') and osp.exists(kit_path('outbox'))}
     fails['v'] = ''
     s = list(kitfn('_kit.tracker', 'flush_outbox')() or [])
-    res['sent'] = bool(s) and str(s[0]).startswith('SENT status o/r#9') and not osp.exists(kit_path('outbox'))
+    res['sent'] = bool(s) and str(s[0]).startswith('SENT status o/r#9') and seen[-1] == 'the owner said so' and not osp.exists(kit_path('outbox'))
     fails['v'] = 'no issue 9 in o/r (HTTP 404)'
     try:
         st('o/r#9', 'inTest', deployed='deploy-intest')

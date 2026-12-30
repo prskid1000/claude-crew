@@ -42,7 +42,7 @@ HOOK_DEFAULTS: dict = {   # bare dict: each hook returns what its crafty functio
     'tracker_status_key': lambda name, scope='': next((k for k, v in statuses().items() if any(_word(x) == _word(name) for x in v)), '') if str(name or '').strip() else '',
     'resolve_tracker_id': lambda i, soft=False: i, 'save_tracker_key': lambda t: None, 'scope_status': lambda scope, status: '',
     'status_write': lambda i, status, back, was: '', 'in_test_write': lambda i, raw, status, proof, scope, say=True: status,
-    'complete_status_write': lambda i, status, r, was, back: None, 'send_queued_status': lambda i, status: _set_status_raw(i, status),
+    'complete_status_write': lambda i, status, r, was, back: None, 'send_queued_status': lambda i, status, back='': _set_status_raw(i, status),
     'process_gate': lambda gate, payload=None: {'ok': True, 'why': ''}, 'assert_code': lambda kind, text, ref='': None,
     'get_step': lambda key: setting(key), 'task_text_gaps': lambda name, desc, subtask=False: [],
     'resolve_task_name': lambda name, parent='', area='', no_allocate=False: name, 'name_meta': lambda: None,
@@ -644,9 +644,9 @@ def select_mine(rows, all_=False, person_=''):
 
 
 # ---- writes: status, comments, outbox, tasks, description
-def _outbox_add(op, i, arg, why):
+def _outbox_add(op, i, arg, why, back=''):
     f = kit_path('outbox', create=True)
-    line = json.dumps({'at': kit_stamp(), 'op': op, 'id': i, 'arg': arg, 'tracker': TYPE, 'tries': 0, 'why': why}, ensure_ascii=False, separators=(',', ':'))
+    line = json.dumps({'at': kit_stamp(), 'op': op, 'id': i, 'arg': arg, 'tracker': TYPE, 'tries': 0, 'why': why, **({'back': back} if back else {})}, ensure_ascii=False, separators=(',', ':'))
     with locked(f):
         with open(f, 'a', encoding='utf-8') as fh:
             fh.write(line + '\n')
@@ -654,7 +654,7 @@ def _outbox_add(op, i, arg, why):
     return f'QUEUED {op} {i} (network; outbox replays it)'
 
 
-def write(op, task_id, arg, call):
+def write(op, task_id, arg, call, back=''):
     """Execute tracker write call(), queuing to outbox on transient network failure."""
     from .net import transient
     from .stops import Stopped
@@ -665,7 +665,7 @@ def write(op, task_id, arg, call):
     except Exception as e:
         if DRY or os.environ.get('KIT_NO_OUTBOX') == '1' or not transient(str(e)):
             raise
-        return _outbox_add(op, task_id, arg, tr_short(str(e)))
+        return _outbox_add(op, task_id, arg, tr_short(str(e)), back)
 
 
 def flush_outbox(dry_run=False):
@@ -708,7 +708,7 @@ def flush_outbox(dry_run=False):
                 if e.get('op') != 'status' and _comment_there(e['id'], e['arg'], e.get('at')):
                     out.append(f"ALREADY THERE {e['op']} {e['id']} (queued {e.get('at')}): not sent again")
                     continue
-                r = hook('send_queued_status')(e['id'], e['arg']) if e.get('op') == 'status' else _add_comment_raw(e['id'], e['arg'])
+                r = hook('send_queued_status')(e['id'], e['arg'], e.get('back') or '') if e.get('op') == 'status' else _add_comment_raw(e['id'], e['arg'])
                 out.append(f"SENT {e['op']} {e['id']} (queued {e.get('at')}): {tr_short(str(r if r is not None else ''))}")
             except Stopped as x:
                 keep.append(l)
@@ -787,7 +787,7 @@ def set_status(task_id, key, back='', deployed=''):
         pg = hook('process_gate')('promote', {'task': task_id, 'status': st}) or {}
         if not pg.get('ok'):
             raise RuntimeError(f"tracker: {task_id} not set to {st}: {pg.get('why')}")
-    r = write('status', task_id, st, lambda: _set_status_raw(task_id, st, sc))
+    r = write('status', task_id, st, lambda: _set_status_raw(task_id, st, sc), back)
     hook('complete_status_write')(task_id, st, r, was, back)
     return r
 
