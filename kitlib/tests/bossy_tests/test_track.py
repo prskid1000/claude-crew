@@ -218,6 +218,39 @@ def test_parent_promotes_on_its_subtasks_docs(kit_env, monkeypatch):
     assert sets == [('P1', 'promoted')] and desc['P1'].endswith(own) and f'[S1](https://docs/a{i}) · [S2](https://docs/b{i})' in desc['P1']
 
 
+def test_a_failed_parent_follows_its_subtasks(failed_task, monkeypatch, capsys):
+    """The sweep's two routes: the fixes of a failed parent are its subtasks' MRs, so its own old MR never holds it; from failed testing it stays."""
+    from _kit import jsonio, tracker
+    from bossy.lib import deploy_intest, track
+    st, _, sets = failed_task
+    view = tracker.get_task
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {**view(i), 'subtasks': [{'id': 'K1', 'status': 'promoted'}] if i == 'F1' else []})
+    monkeypatch.setattr(track.host, 'invoke', lambda op, a=None, **k: {'state': 'merged', 'merged_at': '2026-01-02T10:00:00Z'} if op == 'mr.get' else [])
+    jsonio.update_task_index('F1', lambda x: x.update(envRuns=[{'fail': 1, 'at': '2026-01-03T10:00:00Z'}]))
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    for was, moves in (('failed testing', False), ('open', True), ('in progress', True), ('in review', True)):
+        st['F1'] = was
+        sets.clear()
+        jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False))
+        t.promote(t.load('F1'), [])
+        assert bool(sets) == moves, was
+    off, st['F1'] = tracker.status_off, 'in progress'   # a tracker with no promoted and no review status: deploy intest looks at in progress
+    monkeypatch.setattr(tracker, 'status_off', lambda r, *a: r in ('promoted', 'review') or off(r, *a))
+    monkeypatch.setattr(tracker, 'me', lambda: None)
+    asked = []
+
+    class Probe:
+        def __init__(self, skill, args):
+            asked.append(args[2])
+            self.out, self.err = [], []
+
+        def wait(self, cap):
+            return True
+    monkeypatch.setattr(deploy_intest, 'Child', Probe)
+    deploy_intest.mark_in_test(apply=True, task=['F1'])
+    assert asked and 'no fix MR marked' not in capsys.readouterr().out   # its MRs are probed, not skipped
+
+
 def test_area_mr_tracks_under_every_item_task(failed_task):
     """An area MR tracks under every task its area's items name, once."""
     from _kit import jsonio, paths

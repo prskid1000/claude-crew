@@ -280,11 +280,11 @@ def status_write(id, status, back, was):
         return f"SKIPPED: {id} kept '{was.get('status')}': {own} owns its code round, not {ag}"
     if not back and cur and not status_edge(cur, status):
         return f"SKIPPED: {id} kept '{was.get('status')}': {cur} -> {status} is no role transition (a new code round on it: -Back '<why>')"
-    if not back and status in ('promoted', 'inTest') and was.get('status') and not (cur != 'failedTesting' and open_subtasks(was)):   # a parent only follows them below
+    if not back and status in ('promoted', 'inTest') and was.get('status'):
         from _kit.jsonio import read_tracking
         from bossy.lib import track
         o = _d(read_tracking()['tasks'].get(_s(id)))
-        if track.held_back(_s(id), o, _s(was.get('status')), sc):
+        if track.held_back(_s(id), o, _s(was.get('status')), sc, was):
             return f"SKIPPED: {id} kept '{was.get('status')}': {track.no_fix(id, o)}"
     held = parent_hold(id, was) if status == 'inTest' else ''
     if held:

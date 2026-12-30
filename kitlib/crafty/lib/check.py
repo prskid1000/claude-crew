@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L23-71 lock · L74-165 repo · L168-225 python env · L228-326 e2e lanes · L329-518 e2e · L521-549 migrations ·
-  L552-947 steps
+  L552-948 steps
 """
 import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -574,7 +574,8 @@ def ng_unit(d, tests):
     from crafty.lib.stack_presets import node_pm, node_run, node_spec_cmd, node_tools
     ts = [(str(p.get('root') or ''), t.get('options') or {}) for p in ((read_json(osp.join(d, 'angular.json'), {}) or {}).get('projects') or {}).values()
           if (t := (p.get('architect') or p.get('targets') or {}).get('test'))]
-    globs = [f'{r}/{g}'.lstrip('/') for r, o in ts for g in o.get('include') or []]
+    globs = [osp.normpath(f'{r}/{g}'.lstrip('/')).replace(os.sep, '/') for r, o in ts for g in o.get('include') or []]
+    globs += [f'{g}/**/*.spec.ts' for g in globs if '*' not in g and not g.endswith('.ts')]   # a folder
     cmd = node_run(node_pm(d), 'test:unit', '{tests}') if 'test:unit' in node_tools(d)['scripts'] else node_spec_cmd()
     if not cmd or not globs or not all(o.get('include') for _, o in ts):
         return tests, [], ''

@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1209 track · L1212-1256 rebuild · L1259-1273 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1212 track · L1215-1259 rebuild · L1262-1276 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -181,10 +181,13 @@ def unfixed(task, o, failed=True):
     return bool(since) and not _after(_linked(o), since) and not _after(task_merged_mrs(task, o) or [], since)
 
 
-def held_back(task, o, status, scope=''):
-    """The one rule of promote, the LIVE line and a direct write: a task short of promoted, whatever its status, is unfixed."""
+def held_back(task, o, status, scope='', view=None):
+    """The one rule of promote, the LIVE line and a direct write: a task short of promoted, whatever its status, is unfixed.
+    A parent (view: its task, else read) follows its open subtasks instead, never from failed testing."""
+    from crafty.lib.task_status import open_subtasks
     f = tracker.status_is(status, 'failedTesting', scope)
-    return bool(status) and not tracker.status_is(status, ['promoted', 'inTest', 'closed'], scope) and unfixed(task, o, failed=f)
+    return bool(status) and not tracker.status_is(status, ['promoted', 'inTest', 'closed'], scope) and unfixed(task, o, failed=f) \
+        and (f or not open_subtasks(tracker.get_task(task) if view is None else view))
 
 
 def _linked(o):

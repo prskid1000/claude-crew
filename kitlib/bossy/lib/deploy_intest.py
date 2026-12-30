@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-515 intest"""
+Sections: L16-514 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -228,9 +228,9 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                 queue.append(sid)
                 first.append(sid)
         sc, opn = str(info.get('list') or ''), []
+        from crafty.lib import task_items as ti
         held = tracker.status_is(st, 'onHold', sc)
         if held:   # never moved on its own; to inTest once every MR and open subtask is live (owner 2026-12-21)
-            from crafty.lib import task_items as ti
             hw = ti.parent_hold(id_, info)
             if hw:   # its own record's hold: the reason, not its subtasks
                 add(KEPT_HOLD, id_)
@@ -245,14 +245,13 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         elif st and not tracker.hook('tracker_status_key')(st, sc):
             from crafty.lib.task_items import unmapped_status
             unmapped_status(st, sc)
-        failed = tracker.status_is(st, 'failedTesting') or src_role == 'inProgress' and tracker.status_is(st, 'inProgress') and bool(trk.failed_at(id_))   # no failedTesting status: QA set it back to inProgress
+        failed = tracker.status_is(st, 'failedTesting') or src_role == 'inProgress' and tracker.status_is(st, 'inProgress') and bool(trk.failed_at(id_)) and not ti.open_subtasks(info)   # no failedTesting status: QA set it back to inProgress
         fix = trk.fix_mrs(id_, track.get(id_)) if failed else []   # its fix MRs decide
         if not fix and not held and (failed or not tracker.status_is(st, src_role)):
             add('already closed' if tracker.status_is(st, 'closed') else 'already in test' if tracker.status_is(st, 'inTest') else f"now '{st}'", id_)
             o = track.get(id_) or {}
-            from crafty.lib import task_items as ti
             opn = [s for s in _ls(info.get('subtasks')) if isinstance(s, dict) and not tracker.status_is(str(s.get('status') or ''), 'closed', sc)]   # a parent follows its open subtasks
-            on = _ls(o.get('liveOn')) if o.get('done') and not o.get('holdPromotion') and not opn and not tracker.status_is(st, ['closed', 'inTest', 'failedTesting']) and not trk.held_back(id_, o, st, sc) else []
+            on = _ls(o.get('liveOn')) if o.get('done') and not o.get('holdPromotion') and not opn and not tracker.status_is(st, ['closed', 'inTest', 'failedTesting']) and not trk.held_back(id_, o, st, sc, info) else []
             out(f"LIVE  {id_}  status '{st}', every MR live on {', '.join(on)}, not {src_role}{track_blocker(id_, {'tasks': track}, st)}" if on else
                 f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_, {'tasks': track}, st, ti.open_subtasks(info)) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
             continue
