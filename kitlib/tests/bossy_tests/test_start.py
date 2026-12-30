@@ -13,6 +13,20 @@ from crafty.lib import checkpoint
 from helpers import answer, asked, cut_runs, join, key_of, launched, sweep_after
 
 
+def test_areas_read_side_by_side_ask_once_per_task(monkeypatch):
+    import concurrent.futures, time
+    monkeypatch.setattr(start, '_ONCE', {})
+    asked = []
+
+    def get(k):
+        asked.append(k)
+        time.sleep(0.05)   # the others ask while it runs
+        return None if k == 'down' else k
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:
+        got = list(pool.map(lambda k: start._once(k, lambda: get(k)), ['t1', 'down', 't2'] * 4))
+    assert got == ['t1', None, 't2'] * 4 and sorted(asked) == ['down', 't1', 't2']
+
+
 def test_area_state_merged_open_unknown_and_done(kit_env, monkeypatch):
     from _kit import host, tracker
     from bossy.lib import track

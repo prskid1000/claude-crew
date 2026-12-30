@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-504 selftest · L507-1165 selftest helpers
+# Sections: L6-509 selftest · L512-1170 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -283,6 +283,11 @@ def selftest():
             raise SystemExit(kproc.LOOKUP_TIMED_OUT)
         am0, g['_auto_merge'] = g['_auto_merge'], late
         expect('a lookup that stops the merge ends in WAIT', merge_word(auto_merge('.', '7', max_wait=0)) == 'WAIT')
+
+        def broken(*a):
+            raise SystemExit('CLI not found')
+        g['_auto_merge'] = broken
+        refused('any other stop still stops the merge', lambda: auto_merge('.', '7', max_wait=0), 'CLI not found')
         g['_auto_merge'] = am0
         def nd(body):   # a fake per case: merged state carries from mr.merge to the re-read
             f = fake(cfg=False)
