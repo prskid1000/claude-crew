@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-215 hooks · L218-489 marks · L492-627 seed"""
+Sections: L26-91 base · L94-215 hooks · L218-497 marks · L500-635 seed"""
 import json, os, re, subprocess, time
 import os.path as osp
 
@@ -310,10 +310,7 @@ def new_mark(e, name, kind, repos=None, release=-1):
             x['pendingMarks'] = [p for p in _x(x.get('pendingMarks')) if p.get('name') != name] + [{'name': name, 'kind': kind, 'repos': repos, 'release': release}]
         state.update_state(e, pend)
         return name
-    try:
-        sch = list(get_data_scopes(e))
-    except Exception:
-        sch = []
+    sch = list(get_data_scopes(e))   # raises: a mark without its schemas would restore less than it says
     if db_presets.test_cascade_guard(e):   # a scope no earlier mark had: its triggers before the position
         last = next(iter(_last([m for m in _x(state.read_state(e).get('marks')) if _x(m.get('schemas'))], 1)), None)
         if last and [x for x in sch if x not in _x(last.get('schemas'))]:
@@ -401,7 +398,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
     dc = config.get_env_cfg(e).get('db') or {}
     plan = plan or {}
     RESTORE_FALLBACK = _x(plan.get('fallback'))
-    no_rows = True   # until the row flashback runs
+    no_rows, cut = True, {}   # no_rows: until the row flashback runs; cut: table -> the mark its rows were loaded from
     schemas = list(schemas or [])
     if not schemas:
         return 'restore has no schemas'
@@ -426,8 +423,10 @@ def restore_db(e, m, schemas, plan, use_tool=False):
             except Exception:
                 pass
         for s in _x(plan.get('steps')):
-            j = db_presets.db_fb(e, 'structure', ['--dir', s.get('dir'), '--tables', ','.join(_x(s.get('tables'))), '--apply']) or {}
+            j = db_presets.db_fb(e, 'structure', ['--dir', s.get('dir'), '--tables', ','.join(_x(s.get('tables'))), '--emptied', ','.join(_x(s.get('emptied'))), '--apply']) or {}
             RESTORE_FALLBACK += _x(j.get('fallback'))
+            at = next((y.get('pos') for y in _x(st.get('marks')) if y.get('name') == s.get('mark')), None)
+            cut.update({t: at for t in _x(j.get('reloaded')) if at})   # newest step first: the oldest load wins
             if j.get('error') or not j.get('verified'):
                 return f"structure back to mark {s.get('mark')} failed: {j['error'] if j.get('error') else 'still differs: ' + ', '.join(_x(j.get('differs')))}"
         # one session, FK checks off: post-mark tables reference each other (mysql 3730)
@@ -442,7 +441,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
         ex = [f.get('table') for f in RESTORE_FALLBACK]
         pre_fb = db_presets.get_db_pos(e)
         try:
-            fb = db_presets.run_db_flashback(e, m.get('pos'), plan.get('to'), schemas, _x(st.get('undone')), ex, True) or {}
+            fb = db_presets.run_db_flashback(e, m.get('pos'), plan.get('to'), schemas, _x(st.get('undone')), ex, True, cut) or {}
         except Exception as x:
             no_rows = db_presets.get_db_pos(e) == pre_fb
             return f'row flashback failed: {first_line(x)}'
@@ -462,10 +461,19 @@ def restore_db(e, m, schemas, plan, use_tool=False):
         end = db_presets.get_db_pos(e)
         # a flashback that wrote no row: not recorded undone (the next restore would skip them)
         if not no_rows:
+            try:
+                here = [str(r[0]) for r in db_presets.db_sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')]
+            except Exception:
+                here = None
+
             def rec(x):
                 global GONE_MARKS
-                x['undone'] = _x(x.get('undone')) + [f"{m.get('pos')}~{end}"]
-                GONE_MARKS = [y.get('name') for y in _x(x.get('marks')) if db_presets.test_db_pos_before(m.get('pos'), y.get('pos'))]
+                x['undone'] = _x(x.get('undone')) + [f"{m.get('pos')}~{end}~{'|'.join(schemas)}"]
+                GONE_MARKS = []
+                for y in [y for y in _x(x.get('marks')) if db_presets.test_db_pos_before(m.get('pos'), y.get('pos'))]:
+                    y['lost'] = sorted(set(_x(y.get('lost'))) | set(schemas))   # a later mark still holds for the schemas not restored
+                    if not [s for s in _x(y.get('schemas')) if s not in y['lost'] and (here is None or s in here)]:
+                        GONE_MARKS.append(y.get('name'))
                 x['marks'] = [y for y in _x(x.get('marks')) if y.get('name') not in GONE_MARKS]
             state.update_state(e, rec)
             code.remove_mark_slices(e, GONE_MARKS)

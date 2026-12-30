@@ -1,5 +1,5 @@
 """db_flashback.py (run by envy.py): MySQL / MariaDB layered restore for envy.py marks (a mark = a binlog position).
-  plan|apply --from <file>:<pos> [--to <file>:<pos>] --schemas a,b [--skip <f>:<p>~<f>:<p>,..] [--exclude s.t,..] [--batch 1000]
+  plan|apply --from <file>:<pos> [--to <file>:<pos>] --schemas a,b [--skip <f>:<p>~<f>:<p>[~s1|s2],..] [--exclude s.t,..] [--cut s.t@<f>:<p>,..] [--batch 1000]
       [--out <file.sql>]: row flashback: the row events after --from inverted newest first across all tables (WRITE -> DELETE,
       DELETE -> REPLACE of the before image, UPDATE -> the before image), whole transactions per batch; a statement group on a
       table with triggers or with cascade journal rows: its binlog row events inverted (BINLOG, no trigger fires; a group after
@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-276 binlog · L279-408 row events · L411-665 flashback · L668-744 touched · L747-806 slices · L809-916 structure ·
-  L919-969 objects · L972-1040 guard · L1043-1095 moved
+Sections: L42-282 binlog · L285-414 row events · L417-672 flashback · L675-751 touched · L754-813 slices · L816-928 structure ·
+  L931-981 objects · L984-1052 guard · L1055-1107 moved
 """
 import argparse, base64, gzip, hashlib, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -179,19 +179,19 @@ def stmt_schemas(sql):
     return {x.replace('``', '`') for p in re.findall(r'`((?:[^`]|``)+)`\s*\.\s*[`\w]|(?<![.`\w])([A-Za-z_]\w*)\s*\.\s*[`A-Za-z_]', q) for x in p if x}
 
 
-def scan(a, schemas, skips, frm, to, spool, keep=frozenset()):
+def scan(a, schemas, skips, frm, to, spool, keep=frozenset(), cmap=None, cut=None):
     """scan_once, again (spool emptied) while mysqlbinlog exits 0 without its '# End of log file' line: output lost under load"""
     for _ in range(3):
         spool.seek(0); spool.truncate()
-        res = scan_once(a, schemas, skips, frm, to, spool, keep)
+        res = scan_once(a, schemas, skips, frm, to, spool, keep, cmap or {}, cut or {})
         if res is not None: return res
     raise RuntimeError('mysqlbinlog: no "# End of log file" line 3 times (exit 0): the binlog was not read whole')
 
 
-def scan_once(a, schemas, skips, frm, to, spool, keep=frozenset()):
+def scan_once(a, schemas, skips, frm, to, spool, keep, cmap, cut):
     """the binlog from frm: row events of the schemas -> spool (JSON lines, with their transaction and statement group); DDL +
     bookkeeping rows -> res; the raw events of a statement group that touches a table in keep (it has triggers) or the journal ->
-    res['groups'], the format description event -> res['fde']; None without the end-of-log line"""
+    res['groups'] ('off': its tables left out there); a skip counts for its schemas only, a table in cut only before its position; the format description event -> res['fde']; None without the end-of-log line"""
     res = {'tables': {}, 'ddl': [], 'toolRows': [], 'refused': [], 'warnings': [], 'names': {}, 'groups': {}, 'fde': None}
     cmd = [a.mysqlbinlog, '-R', '-h', a.host, '-P', str(a.port), '-u', a.user, '-v', '--print-table-metadata',
            '--to-last-log', f'--start-position={frm[1]}', a.start_file]
@@ -199,11 +199,16 @@ def scan_once(a, schemas, skips, frm, to, spool, keep=frozenset()):
     st = {'file': a.start_file, 'at': 0, 'db': '', 'tx': 0, 'q': None, 'row': None, 'part': None, 'tm': None, 'g': 0, 'b64': None, 'end': False}
     cols_of = {}
     def pos(): return key(f"{st['file']}:{st['at']}")
-    def inside(): k = pos(); return k >= frm and (to is None or k < to) and not any(s <= k < e for s, e in skips)
+    def inside(s=None, t=None):
+        k = pos()
+        return k >= frm and (to is None or k < to) and not any(b <= k < e and (who is None or s in who) for b, e, who in skips) and not (t in cut and k >= cut[t])
+    def child(n): s, t = n.split('.', 1); return '.'.join(cmap[t]) if s == JOURNAL and t in cmap else n   # a journal mirror counts as its child
+    def inside_any(): return any(inside(s) for s in schemas)
     def flush():
         row = st['row']; st['row'] = None
-        if not (row and inside()): return
-        t = f"{row['s']}.{row['t']}"
+        if not row: return
+        t = f"{row['s']}.{row['t']}"; c = child(t)
+        if not inside(c.split('.', 1)[0], c): return
         if row['s'] != JOURNAL: c = res['tables'].setdefault(t, {'insert': 0, 'update': 0, 'delete': 0}); c[row['op']] += 1
         if t in cols_of: res['names'][t] = cols_of[t]
         row['tx'] = st['tx']; row['at'] = f"{st['file']}:{st['at']}"; row['g'] = st['g']
@@ -216,7 +221,8 @@ def scan_once(a, schemas, skips, frm, to, spool, keep=frozenset()):
         if evs and evs[0][4] == FDE: res['fde'] = res['fde'] or evs[0]; return
         st['g'] += 1
         g = parse_group(evs)
-        if inside() and any(t in keep or t.startswith(JOURNAL + '.') for t in g['names'].values()): res['groups'][st['g']] = g
+        g['off'] = {c for c in map(child, g['names'].values()) if not c.startswith(JOURNAL + '.') and not (c.split('.', 1)[0] in schemas and inside(c.split('.', 1)[0], c))}
+        if inside_any() and any(child(t) not in g['off'] and (t in keep or t.startswith(JOURNAL + '.')) for t in g['names'].values()): res['groups'][st['g']] = g
     for line in p.stdout:
         line = line.rstrip(b'\r\n')
         if st['b64'] is not None:
@@ -250,11 +256,11 @@ def scan_once(a, schemas, skips, frm, to, spool, keep=frozenset()):
                 sql = ' '.join(st['q']).strip(); st['q'] = []
                 if re.match(r'(?i)^COMMIT$', sql): st['tx'] += 1; continue
                 if re.match(r'(?i)^(BEGIN|ROLLBACK|SAVEPOINT\b.*|XA\b.*)$', sql): continue
-                if inside() and re.match(r'(?i)^(INSERT|UPDATE|DELETE|REPLACE|LOAD)\b', sql) and {str(x).lower() for x in {st['db']} | stmt_schemas(sql)} & {x.lower() for x in schemas}:   # case-folded (lower_case_table_names)
+                if inside_any() and re.match(r'(?i)^(INSERT|UPDATE|DELETE|REPLACE|LOAD)\b', sql) and {str(x).lower() for x in {st['db']} | stmt_schemas(sql)} & {x.lower() for x in schemas if inside(x)}:   # case-folded (lower_case_table_names)
                     res['refused'].append(f"statement-format DML at {st['file']}:{st['at']}: its rows are not in the binlog (binlog_format = ROW)"); continue
                 st['tx'] += 1   # DDL commits implicitly
                 for d in ddl_of(sql, st['db']):
-                    if d['schema'] in schemas and inside(): res['ddl'].append(d | {'at': f"{st['file']}:{st['at']}", 'sql': sql[:300]})
+                    if d['schema'] in schemas and inside(d['schema']): res['ddl'].append(d | {'at': f"{st['file']}:{st['at']}", 'sql': sql[:300]})
             continue
         m = ROW.match(line)
         if m:
@@ -388,13 +394,13 @@ def group_tables(g, cmap):
         s, t = n.split('.', 1)
         if s != JOURNAL: out.add(n)
         elif t in cmap: out.add('.'.join(cmap[t]))
-    return out
+    return out - g.get('off', set())
 
 
 def invert_group(g, schemas, fb, cmap):
     """BINLOG statement undoing one statement group: its table maps (journal mirrors retargeted to their child), then its rows
     events inverted newest first; tables outside the schemas or in fb are left out; '' when nothing is left"""
-    crc, keep, tms = g['crc'], {}, []
+    crc, keep, tms, fb = g['crc'], {}, [], set(fb) | g.get('off', set())
     for ev in g['tmes']:
         tm = tmap(ev, crc); n = f"{tm['db']}.{tm['table']}"
         if tm['db'] == JOURNAL:
@@ -563,11 +569,12 @@ def flashback(a, db, schemas, frm, to, skips):
     m = meta(db, schemas)
     fb = {}   # table -> why: left out of the flashback, seed restores it (envy.py)
     for t in [x for x in (a.exclude or '').split(',') if x]: fb[t] = 'left out by the restore plan'
+    cut = {t: key(p) for t, _, p in (x.rpartition('@') for x in (a.cut or '').split(',') if x)}   # rows loaded from a slice: only what came before it is undone
+    cmap = journal_map(db)
     with tempfile.TemporaryDirectory(prefix='flashback-') as tmp:
         sp = os.path.join(tmp, 'rows.jsonl')
-        with open(sp, 'w', encoding='utf-8') as spool: res = scan(a, schemas, skips, frm, to, spool, frozenset(m['trig']) | {t for t, cs in m['cols'].items() if any(c['type'] == 'float' for c in cs)})
+        with open(sp, 'w', encoding='utf-8') as spool: res = scan(a, schemas, skips, frm, to, spool, frozenset(m['trig']) | {t for t, cs in m['cols'].items() if any(c['type'] == 'float' for c in cs)}, cmap, cut)
         names, groups, fde = res.pop('names'), res.pop('groups'), res.pop('fde')
-        cmap = journal_map(db)
         with open(sp, encoding='utf-8') as fh: rows = [json.loads(l) for l in fh]
         made = {f"{d['schema']}.{d['table']}" for d in res['ddl'] if d['kind'] == 'create'}   # created after the mark: gone again, rows too
         for t in sorted(res['tables']):
@@ -858,6 +865,7 @@ def structure_cmd(a, db):
     """Revert altered/dropped/created tables back to their sliced CREATE definitions and refill preserved row slices."""
     d = a.dir; idx = json.load(open(os.path.join(d, 'index.json'), encoding='utf-8'))
     want = {x for x in (a.tables or '').split(',') if x}
+    emptied, loads = {x for x in (a.emptied or '').split(',') if x}, set()   # truncated, or dropped and made again, after the mark
     sql, fk_last, done, fb = ["SET SESSION sql_log_bin = 0; SET SESSION foreign_key_checks = 0; SET NAMES utf8mb4; SET SESSION time_zone = '+00:00';"], [], [], {}
     items = [x for x in idx['items'] if f"{x['schema']}.{x['table']}" in want]
     for x in items:
@@ -872,7 +880,7 @@ def structure_cmd(a, db):
             body = ',\n'.join([f'  {q(n)} {v}' for n, v in cols.items()] + [f'  {v}' for v in keys.values()])
             tail = x['create'][body_end(x['create']) + 1:]
             sql.append(f'CREATE TABLE {tn} (\n{body}\n){tail};')
-            sql += [f'USE {q(sch)};', f"SOURCE {os.path.join(d, x['rows'][:-3]).replace(os.sep, '/')}"]
+            sql += [f'USE {q(sch)};', f"SOURCE {os.path.join(d, x['rows'][:-3]).replace(os.sep, '/')}"]; loads.add(f'{sch}.{t}')
             fk_last += [f'ALTER TABLE {tn} ADD {v};' for v in fks.values()]
             done.append(f'{sch}.{t}: recreated, rows from the slice')
         elif norm_create(cur) != norm_create(x['create']):
@@ -880,6 +888,10 @@ def structure_cmd(a, db):
             done.append(f'{sch}.{t}: {len(alters) + len(fadd)} inverse ALTER(s)')
             for n, was in ren:   # paired by definition only: without a slice a drop + add could pass as a rename
                 if was not in (x['columns'] or {}): fb[f'{sch}.{t}'] = f'{n} -> {was} paired by definition only: no slice proves a rename'
+        if cur is not None and f'{sch}.{t}' in emptied:
+            if x['kind'] != 'table' or not x['rows']: fb[f'{sch}.{t}'] = 'emptied after the mark and no row slice kept'; continue
+            sql += [f'TRUNCATE TABLE {tn};', f'USE {q(sch)};', f"SOURCE {os.path.join(d, x['rows'][:-3]).replace(os.sep, '/')}"]; loads.add(f'{sch}.{t}')
+            done.append(f'{sch}.{t}: emptied after the mark, rows from the slice')
         if x['noPk'] and x['kind'] == 'column': fb[f'{sch}.{t}'] = 'no primary key: its dropped / changed column values cannot be put back exactly'
         for c, f in (x['columns'] or {}).items():
             cmap = {r[0]: r[1].lower() for r in db.rows(f"SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = {inl([sch])} AND TABLE_NAME = {inl([t])}")} if cur else {}
@@ -895,11 +907,11 @@ def structure_cmd(a, db):
     fbl = [{'table': t, 'why': w} for t, w in sorted(fb.items())]
     if not a.apply: return {'refused': [], 'fallback': fbl, 'done': done, 'statements': len(sql) + len(fk_last) - 1}
     for x in items:   # dropped tables first (rows go in before FKs come back)
-        if x['kind'] == 'table' and x['rows'] and db.create(x['schema'], x['table']) is None:
+        if f"{x['schema']}.{x['table']}" in loads:
             with gzip.open(os.path.join(d, x['rows']), 'rb') as gz, open(os.path.join(d, x['rows'][:-3]), 'wb') as fh: fh.write(gz.read())
     path = a.out or os.path.join(tempfile.gettempdir(), f'structure-{os.getpid()}.sql')
     with open(path, 'w', encoding='utf-8', newline='\n') as fh: fh.write('\n'.join(sql + fk_last) + '\n')
-    saved = triggers_off(db, {f"{x['schema']}.{x['table']}" for x in items if x['columns'] and db.create(x['schema'], x['table'])})   # refills fire no app trigger
+    saved = triggers_off(db, {f"{x['schema']}.{x['table']}" for x in items if (x['columns'] or f"{x['schema']}.{x['table']}" in loads) and db.create(x['schema'], x['table'])})   # refills fire no app trigger
     try: r = db.run_file(path)
     finally:   # a run_file raise leaves no temp file or unpacked rows behind
         triggers_on(db, saved)
@@ -913,7 +925,7 @@ def structure_cmd(a, db):
     triggers_on(db, [(o['schema'], [o['name'], o['sqlMode'], o['create'], o['cs'] or 'utf8mb4']) for o in tg]); done += [f"{o['schema']}.{o['table']}: trigger {o['name']} back" for o in tg]
     diff = [f"{x['schema']}.{x['table']}" for x in items if x['create'] is not None and f"{x['schema']}.{x['table']}" not in fb and norm_create(db.create(x['schema'], x['table'])) != norm_create(x['create'])]
     diff += [f"{x['schema']}.{x['table']}" for x in items if x['create'] is None and db.create(x['schema'], x['table'])]
-    return {'refused': [], 'fallback': fbl, 'done': done, 'verified': not diff, 'differs': diff}
+    return {'refused': [], 'fallback': fbl, 'done': done, 'verified': not diff, 'differs': diff, 'reloaded': sorted(loads)}
 
 
 # ---- objects: view / procedure / function / trigger / event definitions (the guard's own triggers left out)
@@ -1060,7 +1072,7 @@ def main(argv):
     """CLI entry point for db_flashback.py commands (plan, apply, slice, structure, objects, guard, touched, mask)."""
     ap = argparse.ArgumentParser(prog='db_flashback.py', fromfile_prefix_chars='@')   # @<file>: options one per line, past the command-line limit
     ap.add_argument('cmd', choices=['plan', 'apply', 'slice', 'structure', 'objects', 'guard', 'touched', 'mask'])
-    for o in ('--from', '--to', '--schemas', '--host', '--port', '--user', '--skip', '--out', '--spec', '--dir', '--tables', '--files', '--exclude', '--objects', '--names', '--schema', '--profile', '--in'): ap.add_argument(o)
+    for o in ('--from', '--to', '--schemas', '--host', '--port', '--user', '--skip', '--out', '--spec', '--dir', '--tables', '--files', '--exclude', '--cut', '--emptied', '--objects', '--names', '--schema', '--profile', '--in'): ap.add_argument(o)
     ap.add_argument('--tool', default=TOOL); ap.add_argument('--batch', type=int, default=1000)   # param-ok: CLI default, --batch overrides
     ap.add_argument('--apply', action='store_true'); ap.add_argument('--remove', action='store_true')
     ap.add_argument('--mysqlbinlog', default='mysqlbinlog'); ap.add_argument('--mysql', default='mysql'); ap.add_argument('--mysqldump', default='mysqldump')
@@ -1082,7 +1094,7 @@ def main(argv):
         else:
             if not (a.__dict__['from'] and a.schemas): ap.print_usage(sys.stderr); return 2
             a.start_file = a.__dict__['from'].rsplit(':', 1)[0]
-            skips = [tuple(key(x) for x in r.split('~', 1)) for r in (a.skip or '').split(',') if r.strip()]
+            skips = [(key(b), key(e), frozenset(w[0].split('|')) if w else None) for b, e, *w in (r.strip().split('~') for r in (a.skip or '').split(',') if r.strip())]   # no schemas (older state): all
             schemas = {x.strip() for x in a.schemas.split(',') if x.strip()} - SYSTEM - {JOURNAL}
             res = flashback(a, db, schemas, key(a.__dict__['from']), key(a.to) if a.to else None, skips)
     except FAILS as e:

@@ -1,11 +1,12 @@
 # Local env DB (envy SKILL.md "Model" detail)
-Sections: L10-14 Migration tool · L16-32 DB marks, restore, seed · L34-37 Test data · L39-41 DB temp · L43-45 DB buffer pool ·
-  L47-62 Tenants
+Sections: L11-15 Migration tool · L17-33 DB marks, restore, seed · L35-38 Test data · L40-42 DB temp · L44-46 DB buffer pool ·
+  L48-63 Tenants
 
 Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
 - `db.engine`: a `lib/db_engines.py` adapter (a missing verb refuses). The cascade guard and schema tenants need mysql /
   mariadb (`supportsMarks`); never a whole dump. Snapshot engines revert their scopes whole.
-- Scopes: `db.schemas` + `db.schemasQuery`, else `db.name`; a restore uses the mark's scopes.
+- Scopes: `db.schemas` + `db.schemasQuery`, else `db.name`; a restore uses the mark's scopes; tenants that
+  cannot be listed refuse it. A restore of some schemas keeps the later marks for the others.
 
 ## Migration tool (kind migration)
 - `db.migrations.tool` (default none: touched tables come from changed files); `liquibase` = `crafty/lib/liquibase.py`.

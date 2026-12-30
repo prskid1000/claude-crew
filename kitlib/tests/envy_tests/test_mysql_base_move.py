@@ -429,7 +429,7 @@ def test_flashback_slices_and_inverse(tmp_path):
     cur = old.replace('`note`', '`memo`').replace('  `k` int\n', '  `k` int,\n  `z` int\n')
     assert inverse_alter('s', 'a', cur, old)[0] == ['ALTER TABLE `s`.`a` CHANGE COLUMN `memo` `note` text;', 'ALTER TABLE `s`.`a` DROP COLUMN `z`;']
     (tmp_path / 'index.json').write_text(json.dumps({'items': [{'schema': 's', 'table': 'a', 'kind': 'column', 'create': old, 'columns': {}, 'rows': '', 'pk': [], 'noPk': False}]}))
-    res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', apply=False), types.SimpleNamespace(create=lambda s, t: cur))
+    res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t: cur))
     assert res['fallback'] == [{'table': 's.a', 'why': 'memo -> note paired by definition only: no slice proves a rename'}]   # a drop + add may look the same
     assert ddl_of('CREATE DATABASE x CHARACTER SET utf8mb4', '')[0]['schema'] == 'x'
     assert ddl_of('CREATE DATABASE /*!32312 IF NOT EXISTS*/ `t2` /*!40100 DEFAULT CHARACTER SET utf8mb4 */', 'cur')[0]['schema'] == 't2'
@@ -745,3 +745,72 @@ def test_a_release_that_runs_again_keeps_its_restore_point(monkeypatch, tmp_path
     assert not db.restore_db('shop', m, ['kt_a'], {})
     m, notes = run()   # back at the mark: what is written since then stays out of the next way back
     assert m['pos'] == 'binlog.1:500' and cut[-1] == 500 and m['slices']['tables'] == ['t', 'late'] and 'kept' not in notes, (m, notes)
+
+
+def _mem_state(monkeypatch, state, st):
+    monkeypatch.setattr(state, 'read_state', lambda e: st)
+    monkeypatch.setattr(state, 'update_state', lambda e, change: change(st))
+    return st
+
+
+@pytest.mark.parametrize('model', ['schema', 'database'])
+def test_a_failed_tenant_list_stops_mark_slice_and_restore(monkeypatch, model):
+    """A failed or late query of the tenant databases raises through the scopes: no mark, slice or restore of the admin schema alone."""
+    from envy.lib import code, config, db, db_presets, state, tenant_models, tenant_schema
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: {'db': {'name': 'adm'}, 'tenants': {'model': model}})
+    monkeypatch.setattr(tenant_schema, 'tenant_cfg', lambda e: {'schema': 'adm'})
+    monkeypatch.setattr(db_presets, 'db_sql', lambda *a, **k: [['adm'], ['ten_a']])
+    monkeypatch.setattr(tenant_schema, 'get_tenant_rows', lambda e: [{'name': 'ten_a'}])
+    st = _mem_state(monkeypatch, state, {'marks': []})
+    assert db.get_data_scopes('shop') == ['adm', 'ten_a']
+
+    def late(e):
+        raise RuntimeError('mysql: no answer in 120 s')
+    monkeypatch.setattr(tenant_schema, 'get_tenant_rows', late)
+    monkeypatch.setattr(db, 'marks_on', lambda e: True)
+    monkeypatch.setattr(db, 'db_svc_down', lambda e: False)
+    monkeypatch.setattr(db, 'snap_on', lambda e: False)
+    monkeypatch.setattr(db_presets, 'test_cascade_guard', lambda e: False)
+    monkeypatch.setattr(db_presets, 'get_db_pos', lambda e: 'b.1:9')
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    for call in (lambda: db.new_mark('shop', 'm1', 'owner'), lambda: db.get_mark_scopes('shop', {'schemas': ['adm', 'ten_a']}),
+                 lambda: code.save_slices('shop', 'm1', {})):
+        with pytest.raises(RuntimeError, match='tenant databases could not be listed.*no answer'):
+            call()
+    assert st['marks'] == []
+
+
+@pytest.mark.real
+def test_restore_of_one_schema_and_of_a_truncated_table(kit_env, monkeypatch, mysqld):
+    """On the test mysqld: a table a migration truncated comes back from its slice, rows the new ones reuse the ids of too; a restore of
+    one schema leaves the other one's range and later marks usable, and refuses a later mark for the schema it no longer holds."""
+    from envy.lib import code, config, db, db_presets, shared_builds as sb, state
+    cfg = {'db': {'engine': 'mysql', 'host': '127.0.0.1', 'port': mysqld.port, 'user': 'root', 'schemas': ['kt_a', 'kt_b']}}
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: cfg)
+    monkeypatch.setattr(config, 'env_vars', lambda e, s: {'MYSQL_PWD': ''})
+    monkeypatch.setattr(config, 'env_services', lambda e: [])
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    st = _mem_state(monkeypatch, state, {'marks': [], 'undone': [], 'release': {}})
+    sql = mysqld.sql
+    rows = lambda s: sql(f"SELECT CONCAT(id, v) FROM {s}.t ORDER BY id")
+    mark = lambda n: next(m for m in st['marks'] if m['name'] == n)
+
+    def back(n, schemas):
+        plan = sb.get_restore_plan('shop', mark(n), schemas)
+        return '; '.join(plan['refused']) or db.restore_db('shop', mark(n), schemas, plan)
+    for s in ('kt_a', 'kt_b'):
+        sql(f"CREATE DATABASE {s}; CREATE TABLE {s}.t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO {s}.t (v) VALUES ('x'), ('y')")
+    db.new_mark('shop', 'm0', 'owner')
+    sql("UPDATE kt_a.t SET v = 'x2' WHERE id = 1; UPDATE kt_b.t SET v = 'b2' WHERE id = 1")
+    db.new_mark('shop', 'm1', 'release')
+    mark('m1')['slices'] = code.save_slices('shop', 'm1', {'r': {'items': [{'table': 't', 'kind': 'table', 'columns': []}]}})
+    sql("DELETE FROM kt_a.t WHERE id = 2; TRUNCATE TABLE kt_a.t; INSERT INTO kt_a.t (v) VALUES ('new'); UPDATE kt_b.t SET v = 'b3' WHERE id = 1")
+    try:
+        assert back('m0', ['kt_a']) is None and rows('kt_a') == ['1x', '2y'] and db.RESTORE_FALLBACK == []
+        assert rows('kt_b') == ['1b3', '2y'] and [m['name'] for m in st['marks']] == ['m0', 'm1']
+        assert 'no longer holds kt_a' in back('m1', ['kt_a', 'kt_b']) and rows('kt_a') == ['1x', '2y']
+        assert back('m1', ['kt_b']) is None and rows('kt_b') == ['1b2', '2y']
+        assert back('m0', ['kt_b']) is None and rows('kt_b') == ['1x', '2y'] and [m['name'] for m in st['marks']] == ['m0']
+        assert back('m0', ['kt_a', 'kt_b']) is None and rows('kt_a') == rows('kt_b') == ['1x', '2y']
+    finally:
+        sql('DROP DATABASE kt_a; DROP DATABASE kt_b')

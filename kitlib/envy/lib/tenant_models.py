@@ -1,7 +1,7 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-16 base · L19-68 models · L71-203 column · L206-221 instance · L224-324 envy.py tenant"""
+Sections: L14-16 base · L19-70 models · L73-205 column · L208-223 instance · L226-326 envy.py tenant"""
 import os.path as osp
 import re
 
@@ -49,10 +49,12 @@ def _schema_scopes(a, verb=None):
     try:
         t = tenant_schema.tenant_cfg(e)
         have = [str(r[0]) for r in db_presets.db_sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')]
+        if not kitlib.ci_in(str(t['schema']), have):
+            kitlib.warn(f"[{e}] tenant scopes: no registry schema {t['schema']} here (db.name only)")
+            return []
         return [x for x in [str(t['schema'])] + [str(r['name']) for r in tenant_schema.get_tenant_rows(e)] if kitlib.ci_in(x, have)]
     except Exception as ex:
-        kitlib.warn(f'[{e}] tenant scopes: {ex} (db.name only)')
-        return []
+        raise RuntimeError(f'[{e}] the tenant databases could not be listed, so no mark, slice or restore: {ex}') from ex   # a short list looks complete
 
 
 _SCHEMA = {

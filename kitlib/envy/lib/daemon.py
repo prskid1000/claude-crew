@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-681 train worker · L684-873 restore and record · L876-1292 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-678 train worker · L681-870 restore and record · L873-1289 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -498,9 +498,6 @@ def _train_restore_mark(c, rsvcs):
     rm = db.find_mark(state.read_state(e), rel_mark, 0)
     try:
         sch = list(db.get_mark_scopes(e, rm))
-    except Exception:
-        sch = list(db.get_data_scopes(e))
-    try:
         rp = shared_builds.get_restore_plan(e, rm, sch)
         if rp.get('refused'):
             err = f"the restore plan refuses it: {'; '.join(list(rp['refused'])[:3])}"
