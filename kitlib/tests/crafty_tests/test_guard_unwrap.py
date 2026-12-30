@@ -538,6 +538,11 @@ def test_a_crew_agent_writes_no_owner_word(cmd, no):
     for c in ('eval "unset KIT_TRANSCRIPT; python my.py"', """echo "it's"; unset KIT_TRANSCRIPT; python my.py; echo "it's\"""", "unset 'KIT_TRANSCRIPT'; python my.py"):   # quoted, still run
         assert run(c), c
     assert not run('KIT_TRANSCRIPT=/c/p/a.jsonl ' + BOSSY + 'compact find -Text x')
+    hide = 'unset KIT_TRANSCRIPT; python my.py'
+    for c in (f"grep it\\'s x; {hide}; echo it\\'s", f"grep $'it\\'s' x; {hide}; echo 'a'", f"git grep -O'sh -c \"{hide}\"' x", f"rg --pre 'sh -c \"{hide}\"' x", f'{BOSSY}board msg -Text "a"; {hide}', f'{BOSSY}board msg -Text "$({hide})"'):
+        assert run(c), c
+    for c in (f'{BOSSY}board msg -To coordinator -Text "unset KIT_TRANSCRIPT is refused now"', f'{BOSSY}decide ask -Question "may I unset KIT_TRANSCRIPT"', 'git commit -m "say \\"env -i\\" is refused"; python a.py'):   # only named
+        assert not run(c), c
     named = lambda who: run(f"export KIT_TRANSCRIPT='/c/p/s/subagents/agent-{who}.jsonl'; " + BOSSY + 'board show')
     assert not named('x1') and named('x2') and not run('grep -n "env -i" my.py')   # its own name, a text
     assert not run(f'cat > note.txt <<E\n{BOSSY}{cmd}\nE\n') and bool(run(f'bash <<E\n{BOSSY}{cmd}\nE\n')) == bool(no)   # ref-ok: a here-doc a shell reads
