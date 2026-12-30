@@ -183,6 +183,7 @@ def _train_plan(e, st, reqs):
     c.affected, c.by_branch = [], {}
     shared_builds.JAVA_INC_FULL = False
     c.marks_on = db.marks_on(e)
+    c.drops = {}   # repo -> the drop requests that took a layer out of it
     for r in reqs:
         _train_request_layers(c, r)
     c.new_n = int(_rel(st).get('n') or 0) + 1
@@ -211,6 +212,7 @@ def _train_request_layers(c, r):
         for rn in c.env_repos:
             if r.get('branch') in [x.get('branch') for x in want[rn]]:
                 want[rn] = [x for x in want[rn] if x.get('branch') != r.get('branch')]
+                c.drops.setdefault(rn, []).append(r.get('id'))
                 if rn not in affected:
                     affected.append(rn)
     elif kind == 'refresh':
@@ -398,10 +400,14 @@ def _train_bisect(c, rn, base, cands, try_, bst):
 def _train_take_out_failed(c):
     """A request that failed in one repo leaves the others too: those repos rebuild without its layers (a skipped repo only drops them)."""
     e, ok, repo_out, artifacts, new_layers = c.e, c.ok, c.repo_out, c.artifacts, c.new_layers
-    failed = [k for k, v in c.results.items() if v.get('outcome') != 'live']
-    for rn in list(ok):
-        if not [l for l in repo_out[rn]['layers'] if l.get('request') in failed]:
-            continue
+
+    def left():
+        failed = [k for k, v in c.results.items() if v.get('outcome') != 'live']
+        return failed, next((x for x in ok if [l for l in repo_out[x]['layers'] if l.get('request') in failed]), None)
+    for _ in range((len(ok) + 1) ** 2):   # a repo whose rebuild fails here fails its other requests: again, until no failed layer is left
+        failed, rn = left()
+        if not rn:
+            return
         keep = [l for l in repo_out[rn]['layers'] if l.get('request') not in failed]
         print(f'[{e}] {rn} : taking out layers whose request failed in another repo')
         code.sync_repo(e, c.env_repos[rn], keep, no_fetch=True)
@@ -416,6 +422,9 @@ def _train_take_out_failed(c):
             for s in [s for s in list(artifacts) if config.repo_of(e, config.svc(e, s)) == rn]:
                 artifacts.pop(s, None)
             c.notes.append(f'{rn} : rebuild without the failed requests failed, kept the running release ({err})')
+            for l in new_layers.pop(rn, None) or []:
+                if (c.results.get(l.get('request')) or {}).get('outcome') == 'live':
+                    c.results[l['request']] = {'outcome': 'rejected', 'message': f'{rn} : rebuild without the failed requests failed: {err}'}
             code.sync_repo(e, c.env_repos[rn], list(c.cur[rn]), no_fetch=True)
             continue
         repo_out[rn]['layers'] = keep
@@ -470,15 +479,17 @@ def _train_rollback(c, repos, why):
     for x in repos:
         if x in ok and x not in sel:
             sel.append(x)
-    reqs_of = lambda x: {l['request'] for l in c.new_layers.get(x) or [] if l.get('request')}
+    reqs_of = lambda x: {l['request'] for l in c.new_layers.get(x) or [] if l.get('request')} | set(c.drops.get(x) or [])
     for rn in sel:   # grows while it runs: a repo taken in brings its own requests
         more = [x for x in ok if reqs_of(x) & reqs_of(rn)] + (list(c.mig_repos) if restore and rn in c.mig_repos else [])
         sel += [x for x in dict.fromkeys(more) if x in ok and x not in sel]
     for rn in sel:
         print(f'[{e}] rolling back {rn} : {why}')
-        for l in c.new_layers.get(rn) or []:
-            if l.get('request'):
-                c.results[l['request']] = {'outcome': 'rolled back', 'message': why}
+        for k in reqs_of(rn):
+            c.results[k] = {'outcome': 'rolled back', 'message': why}
+        if rn in c.kept_repos:
+            c.kept_repos[:] = [x for x in c.kept_repos if x != rn]
+            c.notes.append(f'{rn} is rolled back after all: its request failed in another repo')
         c.repo_out.pop(rn, None)
         if rn in ok:
             ok.remove(rn)
@@ -487,8 +498,12 @@ def _train_rollback(c, repos, why):
     rsvcs = [s for s in c.switch if config.repo_of(e, s) in sel]
     if restore and [x for x in sel if x in c.mig_repos]:
         _train_restore_mark(c, rsvcs)
-    for rn in sel:
-        _train_restart_previous(c, rn, [s for s in rsvcs if config.repo_of(e, s) == rn])
+    names = {rn: [s['name'] for s in rsvcs if config.repo_of(e, s) == rn] for rn in sel}
+    needs = {rn: {config.repo_of(e, s) for s in c.svcs if s['name'] in config.closure(e, names[rn])} for rn in sel}
+    while sel:   # a dependency first: a dependent's start would start it on the copy that was rolled back
+        rn = next((x for x in sel if not needs[x] & set(sel) - {x}), sel[0])
+        sel.remove(rn)
+        _train_restart_previous(c, rn, [s for s in rsvcs if s['name'] in names[rn]])
 
 
 def _train_restore_mark(c, rsvcs):
@@ -517,7 +532,8 @@ def _train_restart_previous(c, rn, rs):
     e, notes, prev_svc = c.e, c.notes, c.prev_svc
     no_copy = [s for s in rs if s.get('artifact') and not ((prev_svc.get(s['name']) or {}).get('artifact') and osp.exists(prev_svc[s['name']]['artifact']))]
     prev_art = {}
-    if [s for s in rs if not s.get('artifact')] or c.env_repos[rn].get('live') or no_copy:
+    synced = [s for s in rs if not s.get('artifact')] or c.env_repos[rn].get('live') or no_copy
+    if synced:
         code.sync_repo(e, c.env_repos[rn], list(c.cur[rn]), no_fetch=True)
         berr = code.build_repo(e, rn)
         if berr:
@@ -536,15 +552,19 @@ def _train_restart_previous(c, rn, rs):
             notes.append(f"rollback of {s['name']}: no build of the previous release, left stopped")
             continue
         try:
-            if s.get('artifact'):   # a failed restart never leaves the rolled-back copy for the next lease
-                def ch(z, s=s, art=art, p=p):
-                    z['services'].setdefault(s['name'], {})
+            def ch(z, s=s, art=art, p=p):   # a failed restart never leaves the rolled-back copy or release for the next lease
+                z['services'].setdefault(s['name'], {})['release'] = int(p.get('release') or 0)
+                if art:
                     z['services'][s['name']]['artifact'] = art
-                    z['services'][s['name']]['release'] = int(p.get('release') or 0)
-                state.update_state(e, ch)
+            state.update_state(e, ch)
             procs.start_svc(e, s, int(p.get('release') or 0), art or '')
         except Exception as ex:
             notes.append(f"rollback of {s['name']} failed too: {first_line(ex)}")
+    if not synced:   # its tasks run in this tree
+        try:
+            code.sync_repo(e, c.env_repos[rn], list(c.cur[rn]), no_fetch=True)
+        except Exception as ex:
+            notes.append(f'{rn}: the env worktree still holds the rolled-back code: {first_line(ex)}')
 
 
 def _train_db_steps(c):
