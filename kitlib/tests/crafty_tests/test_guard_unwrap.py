@@ -483,6 +483,8 @@ def test_a_crew_agent_writes_no_owner_word(cmd, no):
     assert bool(run(BOSSY + cmd)) == bool(no) and run(BOSSY + cmd, '') is None
     for pre in ('KIT_TRANSCRIPT= ', 'export KIT_TRANSCRIPT=x; ', 'unset KIT_TRANSCRIPT; ', 'env -u KIT_TRANSCRIPT ', 'env -i ', '$env:KIT_TRANSCRIPT = ""; '):   # no name, no refusal by the verb
         assert run(pre + BOSSY + 'decide withdraw -Id dec-1') and run(pre + 'python my.py') and not run(pre + 'ls')
+    for c in ('eval "unset KIT_TRANSCRIPT; python my.py"', """echo "it's"; unset KIT_TRANSCRIPT; python my.py; echo "it's\"""", "unset 'KIT_TRANSCRIPT'; python my.py"):   # quoted, still run
+        assert run(c), c
     assert not run('KIT_TRANSCRIPT=/c/p/a.jsonl ' + BOSSY + 'compact find -Text x')
     named = lambda who: run(f"export KIT_TRANSCRIPT='/c/p/s/subagents/agent-{who}.jsonl'; " + BOSSY + 'board show')
     assert not named('x1') and named('x2') and not run('grep -n "env -i" my.py')   # its own name, a text

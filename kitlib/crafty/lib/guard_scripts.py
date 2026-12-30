@@ -407,20 +407,20 @@ def check_agent_id(a):
 adapters.register('guard', 'agent-id', {'check': check_agent_id})
 
 
-_NO_NAME = re.compile(r"""(?im)(?:^|[;&|({\s])(?:export\s+|\$env:)?KIT_TRANSCRIPT\s*=|\b(?:unset|export\s+-n|env\s[^;&|\n]*-u)\s*(?:-v\s+)?KIT_TRANSCRIPT\b|\benv\s+(?:-\S+\s+)*-(?:i\b|-ignore-env)|\bRemove-Item\s+(?:-\w+\s+)*env:\\?KIT_TRANSCRIPT""")
+_NO_NAME = re.compile(r"""(?im)(?:^|[;&|({\s"'])(?:export\s+|set\s+|\$env:)?["']?KIT_TRANSCRIPT\s*=|\b(?:unset|export\s+-n|env\s[^;&|\n]*-u)\s*(?:-v\s+)?["']?KIT_TRANSCRIPT\b|\benv\s+(?:-\S+\s+)*-(?:i\b|-ignore-env)|\bRemove-Item\s+(?:-\w+\s+)*env:\\?KIT_TRANSCRIPT""")
 _DECIDE = re.compile(r"""\bbossy\.py["']?(?:\s+--?\w[\w-]*)*\s+["']?decide["']?\s+(?:--?Action[=\s]+)?["']?(record|answer|withdraw|rules)\b["']?((?:"(?:[^"\\]|\\.)*"|'[^']*'|[^"';&|\n])*)""", re.I)
 
 
 def check_owner_word(a):
     """A crew agent's call that writes down a person's word (decide record / answer, rules -Text / -Approve / -Revoke / -PickRx), or that hides who
     calls from a verb which records it. The verbs refuse it too (_kit.decisions.crew_why): this one also holds where the call does not name its agent."""
-    from crafty.lib.guard import strip_docs
+    from crafty.lib.guard import split_command_segments, strip_docs
     raw = strip_docs(str(a.get('raw') or ''))   # a here-doc a shell reads stays, a note's text goes
     if not (a.get('hook') or {}).get('agent_id'):
         return None
     own = re.sub(rf"""(?i)KIT_TRANSCRIPT\s*=\s*['"]?[^\s'";]*[\\/]agent-{re.escape(str(a['hook']['agent_id']))}\.jsonl['"]?(?=\s|;|$)""", '', raw)   # its own name
-    if not re.search(r'(?i)\b(?:(?:ba|z)?sh|pwsh|powershell)\b[^;&|\n]*\s-\w*c', own):   # ref-ok: a text that only names it
-        own = re.sub(r'"[^"]*\s[^"]*"|\'[^\']*\s[^\']*\'', '""', own)
+    text = r'(?i)\s*(?:grep|rg|git\s+(?:-C\s+\S+\s+)?(?:commit|log|grep))\s'   # ref-ok: a search or a commit text that only names it
+    own = '\n'.join(re.sub(r""""(?:[^"\\`$]|\\.)*"|'[^']*'""", '""', s) if re.match(text, s) else s for s in split_command_segments(own, 'Bash'))
     if _NO_NAME.search(own) and re.search(r'\.py\b|\bpython', raw) and (re.search(r'\bdecide\b', raw) or not re.search(r'\bcompact\s+find\b', raw)):   # compact find asks for it where the guard named none
         return ('kit guard: KIT_TRANSCRIPT tells the kit which agent calls; the guard sets it, a crew agent never changes or clears it: run the command without that part (rule owner-word)')
     if not re.search(r'bossy\.py', raw):
