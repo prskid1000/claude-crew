@@ -339,6 +339,7 @@
   "steps.guard.runtimes": "Guard rule runtimes (python / node runtime fixes): on / off (mode)",
   "steps.guard.script-faults": "Guard notes after a failed kit command: on / off (mode)",
   "steps.guard.secrets": "Denies commands that print or send a secret value (tokens, passwords): always on (fixed)",
+  "steps.guard.owner-word": "Denies a crew agent the commands that write down a person's word (decide record, answer, rules): always on (fixed)",
   "steps.guard.deployed-env": "Denies writes to deployed envs outside opsy and the deploy verbs: always on (fixed)",
   "steps.guard.large-writes": "Denies bulk data, scratch schemas, full dumps and copied trees: always on (fixed)",
   "steps.test.cleanup":"The /testy run's cleanup step at the end (bossy.py cleanup): on / off (mode)",

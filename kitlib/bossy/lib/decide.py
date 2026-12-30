@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-189 helpers · L192-298 ask · L301-379 list · L382-484 answer · L487-514 wait · L517-722 record · L725-904 check ·
-  L907-962 verb"""
+Sections: L22-189 helpers · L192-298 ask · L301-379 list · L382-487 answer · L490-517 wait · L520-728 record · L731-913 check ·
+  L916-971 verb"""
 import datetime, functools, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -414,7 +414,10 @@ def _answer(d, a, crew):
     if o.get('kind') == 'envfix' and re.match(r'^\s*\w\s*[:.)]?\s*$', ans):
         print(f"REFUSED decide answer: {i} is an ENV-FIX (no options); -By <fixer> -Answer 'done: <what>'")
         return 1
-    o.update(status='answered', answer=ans, by=by, answeredAt=paths.kit_stamp())
+    if o.get('kind') != 'envfix' and (why := decisions.crew_why('decide answer')):
+        print(why)
+        return 1
+    o.update(status='answered', answer=ans, by=by, answeredAt=paths.kit_stamp(), recordedBy=decisions.caller())
     if a['source'] in ('askuser', 'chat') and a['agent'] in ('', 'coordinator'):
         o['source'] = a['source']
     elif o.get('source') in ('askuser', 'chat'):   # a new answer never inherits the last one's source
@@ -469,7 +472,7 @@ def _answer(d, a, crew):
             sc = {'id': task_items.new_name('dec', f'scope {sc_item}', d, cap=16), 'kind': 'decision', 'run': o.get('run'), 'agent': 'coordinator',
                   'item': sc_item, 'gate': 'scope', 'question': o.get('question'), 'options': [], 'blocking': False, 'status': 'answered', 'at': now,
                   'task': str(o.get('task') or ''), 'mrs': list(o.get('mrs') or []), 'branches': sc_br, 'answer': ans, 'by': by, 'source': 'chat',
-                  'answeredAt': now, 'supersedes': [], 'parentId': i, 'files': sorted(files)}
+                  'answeredAt': now, 'supersedes': [], 'parentId': i, 'files': sorted(files), 'recordedBy': decisions.caller()}
             _save(d, sc)
             o['scopeId'] = sc['id']
             _save(d, o)
@@ -586,6 +589,9 @@ def _withdraw(d, a, crew):
         print(f"REFUSED decide withdraw: a withdraw is a person's word ({a['by']}); the coordinator runs it without -Agent, -By names the person")
         return 1
     f = osp.join(d, f"{a['id']}.json")
+    if (jsonio.read_json(f) or {}).get('status') != 'pending' and (why := decisions.crew_why('decide withdraw')):   # an open question of its own: it may take that back
+        print(why)
+        return 1
     if not isinstance(jsonio.read_json(f), dict):   # aged out, or torn
         aged = [r for r in log.read_log(['decisions-log'], log.ALL) if r.get('event') == 'answered' and r.get('id') == a['id']]
         if not aged:
@@ -595,9 +601,9 @@ def _withdraw(d, a, crew):
     with locks.locked(f):
         o = jsonio.read_json(f) or {}
         was = o.get('status')
-        o.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy=a['by'], withdrawnWhy=a['rationale'], statusBefore=was)
+        o.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy=a['by'], withdrawnWhy=a['rationale'], statusBefore=was, recordedBy=decisions.caller())
         jsonio.write_state(f, o, 2)
-    log.write_log('decisions-log', 'withdrawn', {'id': a['id'], 'gate': o.get('gate'), 'item': o.get('item'), 'by': a['by'], 'was': was, 'answeredAt': o.get('answeredAt')})
+    log.write_log('decisions-log', 'withdrawn', {'id': a['id'], 'gate': o.get('gate'), 'item': o.get('item'), 'by': a['by'], 'was': was, 'answeredAt': o.get('answeredAt'), 'recordedBy': o['recordedBy']})
     print(f"WITHDRAWN {a['id']} ({o.get('gate')} {o.get('item')}), was {was}: decide check no longer counts it")
     return 0
 
@@ -646,7 +652,7 @@ def _to_list(a):
 def _record(d, a, crew):
     if not a['item'] and a['task'] and a['gate'] != 'deploy':   # -Item takes a task id: -Task alone names it, -Rule too; a deploy word names its target (faults 2026-12-18)
         a['item'] = a['task']
-    if why := _rule_fill(a) if a['rule'] else _to_list(a) if a['list'] else '':
+    if why := _rule_fill(a) if a['rule'] else decisions.crew_why('decide record') or (_to_list(a) if a['list'] else ''):   # -Rule: the owner's standing answer, any agent's to use
         print(why)
         return 1
     g, item, q, ans, src, by = a['gate'], a['item'], a['question'], a['answer'], a['source'], a['by']
@@ -678,7 +684,7 @@ def _record(d, a, crew):
     o = {'id': task_items.new_name('dec', q, d, cap=16), 'kind': 'decision', 'run': a['run'], 'agent': 'coordinator', 'item': item, 'gate': g,
          'question': q, 'options': [], 'blocking': False, 'contracts': a['contracts'], 'status': 'answered', 'at': now, 'task': task,
          'mrs': [util.mr_ref(m) for m in config.split_list(a['mrs'])], 'answer': ans, 'by': by, 'source': src, 'answeredAt': now,
-         'supersedes': a['sup_ids'], 'commit': a['commit'], **({'list': a['list']} if a['list'] else {})}
+         'supersedes': a['sup_ids'], 'commit': a['commit'], 'recordedBy': decisions.caller(), **({'list': a['list']} if a['list'] else {})}
     _save(d, o)
     if task:
         _track_decision(task, o['id'])
@@ -869,6 +875,9 @@ def _check(d, a, crew):
             continue
         if not at or at.timestamp() < since:
             why.append(f"{dd['id']} older than {a['max_hours']} h")
+            continue
+        if decisions.unlogged(dd):
+            why.append(f"{dd['id']}: its file does not match the decisions log, so no decide verb wrote this answer: the main session records the person's word again")
             continue
         if a['use']:   # under the record's lock: two agents never both use one word
             df, used_by = osp.join(d, f"{dd['id']}.json"), agent or 'unknown'

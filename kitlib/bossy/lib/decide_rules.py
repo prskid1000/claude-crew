@@ -3,7 +3,7 @@ the rules store and its auto-answers (never deploy, data, prod or customer-visib
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-610 rules
+Sections: L21-123 patterns · L126-656 rules
 """
 import getpass, json, os, re
 import os.path as osp
@@ -333,24 +333,65 @@ def find_standing_rule(rules, gate, words, min_=None):
     return sc[0][0] if sc else None
 
 
+_YES, _NO = {'yes', 'ok', 'okay', 'approve', 'approved', 'accept', 'sure', 'go', 'ahead', 'fine'}, {'no', 'not', 'reject', 'rejected', 'without', 'except', 'excluding', 'never', 'drop', 'skip', 'leave', 'out'}
+_ALL, _FILL = {'all', 'both', 'everything', 'rest', 'others', 'other'}, {'please', 'the', 'rule', 'rules', 'only', 'just', 'to', 'for', 'is', 'are', 'do', 'it', 'them', 'of', 'with'}
+
+
+def rule_verdicts(answer, ids):
+    """{id: True approved | False rejected} of an answer to the rules ask; an id left out, or {} = not clear: it is asked again. Each part (a comma, and, but)
+    gives its yes or no to the ids or the 'all' in it; ids alone (option C) approve those and reject the rest; one word it does not know: {}."""
+    t = re.sub(r"""\s*=\s*["“'][^"”']*["”']""", ' ', _s(answer)).lower()
+    for n in sorted(range(len(ids)), key=lambda n: -len(ids[n])):
+        t = re.sub(rf'(?<![\w-]){re.escape(ids[n].lower())}(?![\w-])', f' #{n} ', t)
+    t = re.sub(r'^\s*([abc])\s*(?:[:.),;]|$)', lambda m: {'a': 'yes all, ', 'b': 'no all, ', 'c': ''}[m[1]], t)
+    t = re.sub(r"\b(?:approve |accept )?(?:none|nothing)\b", 'no all', re.sub(r"\bdon['’]?t\b", 'not', t))
+    out, rest, given, carried, bare = {}, None, False, None, []
+    for part in re.split(r'[,;.\n·]+|\b(?:and|but)\b|(?=\b(?:not|except|without|excluding|reject)\b)', t):
+        ws = re.findall(r"#\d+|[\w'’-]+", part)
+        yes, no = ([i for i, w in enumerate(ws) if w in s] for s in (_YES, _NO))
+        named, all_ = [ids[int(w[1:])] for w in ws if w[0] == '#'], any(w in _ALL for w in ws)
+        if any(w[0] != '#' and w not in _YES | _NO | _ALL | _FILL for w in ws) or yes and no and yes[0] < no[0] or named and all_ or 'except' in ws and rest is False:
+            return {}
+        if not set(ws) - _FILL:
+            continue
+        v = False if no else True if yes or all_ else None
+        given = given or v is not None and not (all_ and not yes and not no)
+        if not named:
+            if v is None or rest not in (None, v):
+                return {}
+            rest = v
+        elif v is None and carried is None:
+            bare += named
+        for i in named:
+            w = carried if v is None else v
+            if w is not None and out.setdefault(i, w) != w:
+                return {}
+        if v is not None:
+            first = next(i for i, w in enumerate(ws) if w in _YES | _NO | _ALL)
+            carried = v if not named or first < next(i for i, w in enumerate(ws) if w[0] == '#') else None
+    if bare and (given or rest is not None):   # 'x, y: no': whose no?
+        return {}
+    out.update({i: True for i in bare})
+    if rest is None and out and all(out.values()):
+        rest = False
+    return out if rest is None else {**dict.fromkeys(ids, rest), **out}
+
+
 def set_standing_rule_answer(ask_id, answer, by):
-    """Apply standing rule approval ('A'/'all' approves every rule; named ids approve those and reject the rest; `<id> = "<words>"` approves
-    it with the owner's words); approved practice rules are then applied (practice.apply: a note or setting) -> its lines."""
+    """Apply an answer to the rules ask (rule_verdicts; `<id> = "<words>"` approves it with the owner's words); a rule with no clear verdict stays proposed and is asked
+    again; approved practice rules are then applied (practice.apply: a note or setting) -> its lines."""
     f = paths.kit_path('standing-rules', create=True)
     with locks.locked(f):
         rules = read_standing_rules()
         mine = [r for r in rules if r.get('askId') == ask_id and r.get('status') == 'proposed']
         if not mine:
             return
-        named = [r['id'] for r in mine if re.search(rf"(?<![\w-]){re.escape(_s(r.get('id')))}(?![\w-])", _s(answer))]
-        if re.search(r'(?i)\b(except|but not|excluding)\b', _s(answer)):   # unclear pick: the next prep asks again
-            for r in mine:
-                r['askId'] = ''
-            save_standing_rules(rules)
-            return
-        all_ = not named and re.search(r'(?i)^\s*(a\s*([:.)]|$)|approve all\b|all\b|yes\b)', _s(answer))
+        said, lines = rule_verdicts(answer, [_s(r.get('id')) for r in mine]), []
         for r in mine:
-            if all_ or r['id'] in named:
+            if r['id'] not in said:
+                r['askId'] = ''
+                lines.append(f"RULE NOT CLEAR {r['id']}: the answer gives it no plain yes or no: asked again (or: decide rules -Approve {r['id']} | -Revoke {r['id']}, on the owner's word)")
+            elif said[r['id']]:
                 ed = re.search(rf'(?<![\w-]){re.escape(r["id"])}\s*=\s*["“\']([^"”\']+)["”\']', _s(answer))
                 edit = {}
                 if ed:   # the owner's words: a practice rule's note text; a decision rule's answer (guidance until re-proposed)
@@ -361,7 +402,8 @@ def set_standing_rule_answer(ask_id, answer, by):
         save_standing_rules(rules)
     if any(r.get('gate') == 'practice' for r in mine):
         from bossy.lib import practice
-        return practice.apply()
+        lines += practice.apply() or []
+    return lines
 
 
 def env_blame_gap(text, diagnostic, d):
@@ -507,6 +549,9 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
     """Run `bossy.py decide rules`, print its lines, and return the exit code."""
     f = paths.kit_path('standing-rules', create=True)
     show = rule_words
+    if (text or rule and pick or approve or revoke) and (why := decisions.crew_why('decide rules')):
+        print(why)
+        return 1
     if text:   # owner 2026-11-30: a free-text rule (owner words): approved, guidance only (never auto-answers)
         if _crew(by):
             print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")
@@ -514,7 +559,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         with locks.locked(f):
             rules = read_standing_rules()
             tr = {'id': _new_name('rule', text, 20), 'status': 'approved', 'gate': '', 'question': '', 'answer': '', 'text': text, 'evidence': [], 'words': [], 'auto': False,
-                  'approvedAt': _stamp(), 'approvedBy': by}
+                  'approvedAt': _stamp(), 'approvedBy': by, 'recordedBy': decisions.caller()}
             rules.append(tr)
             save_standing_rules(rules)
         print(f"APPROVED {tr['id']}: {show(tr)} (revoke: decide rules -Revoke {tr['id']})")
@@ -550,6 +595,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
                     r.update(status='revoked', revokedAt=_stamp())
                 else:
                     r.update(status='approved', approvedAt=_stamp(), approvedBy=by)
+                r['recordedBy'] = decisions.caller()
             if hit:
                 save_standing_rules(rules)
         if not hit:

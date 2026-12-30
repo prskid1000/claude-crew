@@ -14,6 +14,13 @@ GATES = 'merge,scope,other,proof'
 ENV = {'USERNAME': 'owner'}   # the clean test env has no user name: decide rules needs one
 
 
+@pytest.fixture(autouse=True)
+def _files_are_words(monkeypatch):
+    """These tests write their records as files; that such a file is no word is test_decide_ask.py test_a_record_no_verb_wrote_is_no_word."""
+    from _kit import decisions
+    monkeypatch.setattr(decisions, 'unlogged', lambda d: False)
+
+
 @pytest.fixture
 def waiver(run, kit):
     """The approved rule id, set as the configured waiver rule; call(*args) runs `bossy decide ...`."""

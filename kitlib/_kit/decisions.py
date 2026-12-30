@@ -1,7 +1,7 @@
 """Decision texts and payloads: bossy decide, ask payloads, task decision rows. Texts render through the
 document engine (_kit/docs.py render, in process).
 Each def names its old function.
-Sections: L12-73 texts · L76-177 rows
+Sections: L12-73 texts · L76-101 caller · L104-205 rows
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, re
 
@@ -71,6 +71,34 @@ def decision_list_data(decisions, style=''):
         out.append({'n': n, 'state': s_(d.get('status')).upper(), **{k: s_(d.get(k)) for k in ('id', 'run', 'agent', 'item', 'task', 'question', 'recommend', 'answer', 'rationale')},
                     'options': [{'key': s_(c.get('key')), 'label': s_(c.get('label')), 'recommended': bool(c.get('recommended'))} for c in order(d)]})
     return {'style': style, 'decisions': out}
+
+
+# ---- caller: who runs a decide verb, and whether a record is a written-down answer
+def caller():
+    """{session, agent} of the tool call that runs this, read from the transcript the guard names in it (guard.caller_export): agent '' = the
+    main session, session 'unknown' = the guard named none (a person's own shell, a dashboard, a script started by a script)."""
+    import os
+    p = os.environ.get('KIT_TRANSCRIPT', '').replace('\\', '/')
+    m = re.search(r'([^/]+)/subagents/(?:[^/]+/)*(agent-[^/]+)\.jsonl$', p) or re.search(r'([^/]+)()\.jsonl$', p)
+    return {'session': m[1], 'agent': m[2]} if m else {'session': 'unknown', 'agent': ''}
+
+
+def crew_why(verb):
+    """'' or why this call may not write down a person's word: a crew agent runs it (kit review 2026-12-30: any agent could record the owner's yes)."""
+    if not (a := caller()['agent']):
+        return ''
+    return (f"REFUSED {verb}: {a} is a crew agent; a person's word is written down by the main session, which heard it. Need one: decide ask, or "
+            'board msg -To coordinator with the words and where they were said; it passes you the id')
+
+
+def unlogged(d):
+    """True: no decide verb wrote this answer (every one of them logs it), so the file was made or changed by hand."""
+    from .log import ALL, mask, read_log
+    same = ('answer', 'item', 'gate', 'by', 'mrs')
+    want = mask({k: d.get(k) for k in same})
+    at = parse(d.get('answeredAt'), naive=True)
+    return not any(l.get('event') == 'answered' and l.get('id') == d.get('id') and all((l.get(k) or None) == (want[k] or None) for k in same)
+                   for l in read_log(['decisions-log'], at - datetime.timedelta(days=1) if at else ALL))
 
 
 # ---- rows: decision records, task decisions, checklist items, ask payloads

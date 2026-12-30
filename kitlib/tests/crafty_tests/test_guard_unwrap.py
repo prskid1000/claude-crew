@@ -464,3 +464,31 @@ def test_a_timed_out_deploy_lookup_is_said_as_that(tmp_path, monkeypatch):
     with pytest.raises(g._Done) as d:
         g._Guard({'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}}, True).run()
     assert 'timed out, run again' in d.value.out and '"deny"' in d.value.out
+
+
+BOSSY = 'python -X utf8 D:/k/kitlib/bossy/bossy.py '
+
+
+@pytest.mark.parametrize('cmd,no', [
+    ('decide record -Gate deploy -Item x -Question "q" -Answer yes -Source chat', 1), ('decide answer -Id dec-a -Answer "A"', 1), ('decide  answer --id=dec-1 --answer yes', 1),
+    ('decide rules -Approve all', 1), ('decide rules -Revoke rule-a', 1), ('decide rules -Text "x y"', 1), ("decide record -Item a -Question 'use -Rule or not' -Answer yes", 1),
+    ('decide answer -Id dec-1 -Answer "like -Id envfix-1 said"', 1), ('decide ask -Question "may I run bossy.py decide record -Gate x"', 0),
+    ('decide record -Rule rule-local-env -Item A', 0), ('decide answer -Id envfix-owl-2 -By kitty-1 -Answer "done: x"', 0), ('decide rules', 0), ('decide rules -Propose', 0),
+    ('decide check -Id dec-1', 0), ('decide withdraw -Id dec-1', 0), ('decide record --help', 0), ('start -List', 0)])
+def test_a_crew_agent_writes_no_owner_word(cmd, no):
+    """guard rule owner-word: the verbs that write down a person's word are the main session's; a crew agent's own verbs pass, and so does text that names one."""
+    run = lambda c, sub='x1': gs.check_owner_word({'raw': c, 'hook': {'agent_id': sub} if sub else {}})
+    assert bool(run(BOSSY + cmd)) == bool(no) and run(BOSSY + cmd, '') is None
+    assert run('KIT_TRANSCRIPT= ' + BOSSY + 'decide withdraw -Id dec-1') and not run(f'grep -rn "bossy.py {cmd.split(" -")[0]}" skills')
+
+
+@pytest.mark.parametrize('cmd,no', [
+    ("echo '{}' > DEC/dec-a.json", 1), ('cat x | tee DEC/dec-a.json', 1), ('cp a.json DEC/dec-a.json', 1),
+    ("sed -i 's/no/yes/' DEC/dec-a.json", 1), ("""python -c "open('DEC/dec-a.json','w').write('x')\"""", 1),
+    ('cat DEC/dec-a.json', 0), ('cp DEC/dec-a.json /d/k/copy.json', 0), ('grep -c yes DEC/dec-a.json > /d/k/n.txt', 0),
+    ("""python -c "print(open('DEC/dec-a.json').read())\"""", 0)])
+def test_a_decision_file_is_written_by_its_verbs_only(cmd, no):
+    from _kit import paths
+    from crafty.lib import guard
+    cmd = cmd.replace('DEC', paths.kit_path('decisions').replace('\\', '/'))
+    assert ('decision record is written by its verbs' in str(guard.judge(cmd, 'D:/k', 'Bash'))) == bool(no)

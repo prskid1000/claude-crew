@@ -126,7 +126,7 @@ Sorted by area; in Values the default comes first.
 | `steps.learn.lessons` `steps.learn.notesFold` `steps.learn.kitFix` `steps.learn.practice` `steps.notes.inject` `steps.notes.liveInject` | kit | on / off | org | retro notes, folds, kit fixes, practice capture; notes at start, mid-run | lead | | |
 | `steps.context.protect` | kit | on / off | org | before a compaction what the summary must hold, after it task, messages and missing ids put back | lead | | |
 | `steps.context.pieces` | kit | on / alternate / off | org | role, kind and step lines before a compaction; alternate (default): every second agent, to compare in `bossy.py compact check` | lead | | |
-| `steps.guard.base-tools` `steps.guard.full-tests` `steps.guard.agent-id` `steps.guard.runtimes` `steps.guard.script-faults` `steps.guard.secrets` `steps.guard.deployed-env` `steps.guard.large-writes` | kit | on / off | org | a guard rule each; the first 3 class b, the last 3 fixed | lead | | |
+| `steps.guard.base-tools` `steps.guard.full-tests` `steps.guard.agent-id` `steps.guard.runtimes` `steps.guard.script-faults` `steps.guard.secrets` `steps.guard.deployed-env` `steps.guard.large-writes` `steps.guard.owner-word` | kit | on / off | org | a guard rule each; the first 3 class b, the last 4 fixed | lead | | |
 | `build.mavenOffline` | build | false / true | machine | Maven `-o` when `~/.m2` exists | dev, lead | | |
 | `testing.strategy.bug` | test | regression / full / scenario / smoke | org | test plan for bugs | test, lead | | |
 | `testing.strategy.feature` | test | scenario / full / regression / smoke | org | test plan for features | test, lead | | |
