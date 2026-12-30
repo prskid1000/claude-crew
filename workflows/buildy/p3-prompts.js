@@ -98,7 +98,7 @@ const named = (a, l, decided = new Map()) => {
  })
 }
 // a spec rule judged not as written that no finding names and no decision allows is a finding itself; one missing in some MRs holds when another review of the area saw it as written
-const allows = (d, open) => String(d || '').split(/[\s,;:()]+/).some((w) => open.includes(w.replace(/\.$/, ''))) || (/\w/.test(d || '') && !/^\W*(decision\W+(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)))?(no|none|not|nothing|n\/?a|null|nil|unknown|unclear|pending|missing|without|undecided|tbd)\b|\b(cannot|could not|can't) find (an? |any |the |owner )*decision\b|\bno (owner )?decision\b|\bis none\b/i.test(d))
+const allows = (d, open) => String(d || '').split(/[\s,;:()]+/).some((w) => open.includes(w.replace(/\.$/, ''))) || (/\w/.test(d || '') && !/^\W*(decision\W+)?(none|n\/?a|null|nil|unknown|unclear|pending|undecided|tbd)\b|^\W*(decision\W+(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)))?(no|not|nothing|missing|without)\b|^(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)).*\b(cannot|could not|can't) find ([\w']+ ){0,4}(decisions?|one|anything|owner word)\b|\b(cannot|could not|can't) find (an? |any |the |owner )*decision\b|\bno (owner )?decision\b|\bis none\b/i.test(d))
 const ruled = (r, v) => {
  const open = [...ls(r.deferred).map((d) => d.id), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item)]
  const rs = ls(v.rules), t = ls(v.findings).map((f) => ` ${f.problem} ${f.fix} `).join(' ')
