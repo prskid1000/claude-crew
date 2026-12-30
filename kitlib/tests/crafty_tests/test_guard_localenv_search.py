@@ -21,7 +21,8 @@ def test_a_search_that_left_the_session_folder_is_not_judged_by_it(tmp_path):   
         assert not gl.private_command(c, s), c
     for c in (f'cd {r} && cd - && {look}', f'cd {r}; cd ..; {look}', f'cd {r}; cd ../session; {look}', f'cd {r}; cd {s}; {look}', f'cd {r}; cd {tmp_path.as_posix()}; {look}', f'cd {r}; cd "$OLDPWD"; {look}', f'cd {r}; cd $D; {look}',
               f'cd {r}; D=; cd $D../session; {look}', f'pushd {r}; popd; {look}', f'cd {r}; bash -c "cd {s}; {look}"', f'cd {r}; grep -rn PIN ../session', f'cd {r}; cd nosuch; {look}', f'cd {r}; {look} {s}', f'cd {r}; cd; {look} {s}',
-              f'cd {q}; cd {tmp_path.as_posix()}/far; {look}', f'cd {r}; cat {s}/conf/.env', f'cd {r}; cd {q}; cat ../session/conf/.env', f'{look}; git log main...HEAD'):
+              f'cd {q}; cd {tmp_path.as_posix()}/far; {look}', f'cd {r}; cat {s}/conf/.env', f'cd {r}; cd {q}; cat ../session/conf/.env', f'{look}; git log main...HEAD',
+              f'cd {r}; env -C ../session cat conf/.env', f'cd {r} && cd src & cat conf/.env', f'cd {r} && git log main..HEAD & cat conf/.env'):   # the last three still run in the session's folder
         assert gl.private_command(c, s), c
     c = "python - <<'E'\nprint(1)\nE\ngrep -rn PIN ."   # lines python reads: the search still runs with the private files left out
     assert isinstance(run(c), dict), c
@@ -54,13 +55,15 @@ def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, i
         done = sh(out['prefix'] + c)
         assert 'PIN here' in done.stdout and 'made_up' not in done.stdout + done.stderr, (c, done.stdout, done.stderr)
     pre = run(f'cd {r} && git grep PIN')['prefix']
-    for c in ('git --literal-pathspecs grep PIN -- .', 'git grep PIN HEAD:.aws', 'cd .aws; git grep PIN', 'git -C .aws grep PIN', 'git grep PIN -e', 'git grep PIN -f', 'x=-C; git $x conf grep PIN'):   # what only the shell knows
+    for c in ('git --literal-pathspecs grep PIN -- .', 'git grep PIN HEAD:.aws', 'cd .aws; git grep PIN', 'git -C .aws grep PIN', 'git grep PIN -e', 'git grep PIN -f', 'x=-C; git $x conf grep PIN',
+              "for b in $(git ls-tree -r HEAD | awk '{print $3}'); do git grep PIN $b; done", 'git grep PIN $(git rev-list --objects --all | cut -c1-40)', 'git grep PIN $(git rev-parse HEAD:.aws)',
+              'for p in $(git ls-files); do git grep PIN $(git rev-parse HEAD:$p); done', 'git grep -e PIN $(git rev-parse HEAD^{tree})'):   # what only the shell knows; an object id has no path
         done = sh(f'{pre}cd {r}; {c}')
         assert 'made_up' not in done.stdout + done.stderr, (c, done.stdout, done.stderr)
     assert sh(f'{pre}git -C {r} log --format=%s').stdout.split() == ['one'] and sh(f'{pre}cd {r}; git grep -q nothere').returncode == 1
     assert not gl.private_command(f"cd {r}/src; git log --format='%h %cd %s'; git grep PIN HEAD -- .; git log -1 main..HEAD", tmp_path.as_posix())   # %cd is a date
     for c in (f'cd {r}; git grep PIN $B -- conf/.ENV.prod', f'cd {r}; git grep PIN HEAD~0:.env', f'cd {r}; echo HEAD | xargs git grep PIN', f'cd {r}; timeout 9 git grep PIN', f'cd {r}; command git grep PIN', f'cd {r}; git.exe grep PIN',
-              f'cd {r}; bash -c "git grep PIN"', f'cd {r}; git() {{ command git "$@"; }}; git grep PIN', f'cd {r}; unset -f git; git grep PIN', f'cd {r}; git -c alias.g=grep g PIN', f'cd {r}; git show HEAD:.env', f'cd {r}; git grep PIN; cat .env'):
+              f'cd {r}; bash -c "git grep PIN"', f'cd {r}; git() {{ command git "$@"; }}; git grep PIN', f'cd {r}; unset -f git; git grep PIN', f'cd {r}; git -c alias.g=grep g PIN', f'cd {r}; git show HEAD:.env', f'cd {r}; git grep PIN; cat .env', f"cd {r}; perl -e 'print `git grep PIN`'"):   # hidden-ok: nothing runs
         assert isinstance(run(c), str), c
 
 

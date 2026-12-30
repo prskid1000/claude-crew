@@ -585,6 +585,51 @@ def test_a_later_yes_and_another_mrs_no_hold_nothing(git_host, capsys):
     assert 're-armed' in said and no not in said and git_host.merged == ['7']
 
 
+def test_an_unreadable_record_holds_a_merge_and_cancels_none(git_host, capsys):
+    """Review of N496: one half-written file counted as his no, every scheduled merge was cancelled and dropped from the list."""
+    from _kit import paths
+    f = os.path.join(paths.kit_path('decisions'), 'dec-broken.json')
+    with open(f, 'w', encoding='utf-8') as h:
+        h.write('{"id": "dec-bro')
+    said = git_host.sweep()
+    assert 'HOLD' in said and 'unreadable' in said and git_host.on and list(git_host.listed()) == ['g/web!7'], said
+    os.remove(f)
+    git_host.on = False
+    assert 're-armed' in git_host.sweep() and git_host.on
+
+
+@pytest.mark.parametrize('undo', ['a newer yes', 'a newer yes on its branch', 'the no withdrawn'])
+def test_a_newer_word_ends_a_refused_cancel(git_host, capsys, undo):
+    """Review of N496: the cancel mark a refusing host left outlived his later yes, and the next sweep cancelled what he had allowed."""
+    from bossy.lib import decide
+    git_host.stuck = True
+    did = _merge_word('No, do not merge it')
+    assert git_host.on and git_host.listed()['g/web!7']['cancel'].startswith(did)
+    git_host.stuck = False
+    if undo == 'the no withdrawn':
+        decide.decide('withdraw', id_=did)
+    else:
+        _merge_word('yes', question='Merge it now, again?', **({'item': 'fix/T-7-x'} if 'branch' in undo else {}))
+    said = git_host.sweep()
+    assert git_host.on and git_host.listed() == {'g/web!7': {'sha': 'aaa', 'target': 'main'}}, said
+
+
+def test_a_host_that_raises_never_costs_the_answer(git_host, capsys, monkeypatch):
+    from _kit import jsonio, paths, wake
+    from bossy.lib import decide, track
+    did, posts = 'dec-ask-2', []
+    jsonio.write_state(os.path.join(paths.kit_path('decisions'), did + '.json'), {'id': did, 'kind': 'decision', 'status': 'pending', 'gate': 'merge', 'item': 'fix/T-7-x', 'agent': 'devy-1', 'run': 'r1',
+                                                                                 'question': 'Merge fix/T-7-x now?', 'options': [{'key': 'A', 'label': 'Yes'}, {'key': 'B', 'label': 'No, do not merge it'}]}, 2)
+    monkeypatch.setattr(wake, 'post', lambda *a, **k: posts.append(a[0]))
+
+    def down(*a, **k):
+        raise LookupError('made-up')
+    monkeypatch.setattr(track.host, 'invoke', down)
+    decide.decide('answer', id_=did, answer='B', source='askuser', no_publish=True)
+    out = capsys.readouterr().out
+    assert posts and 'web!7' in out and 'could not be read' in out, (posts, out)
+
+
 def test_a_no_to_an_ask_ends_the_merge_too(git_host, capsys):
     """The asked route (decide answer), and an answer changed from yes to No."""
     from _kit import jsonio, paths

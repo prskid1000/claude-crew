@@ -817,7 +817,13 @@ class _Track:
                 continue
             keep[ref] = am[ref]
             sha, was = str(h.get('sha') or ''), am[ref] if isinstance(am[ref], dict) else {}
+            if was.get('cancel') and not process_gates.mark_stands(was['cancel'], m['proj'], m['iid'], str(h.get('source_branch') or '')):
+                was = keep[ref] = {k: v for k, v in was.items() if k != 'cancel'}
+                jsonio.update_tracking(lambda t, ref=ref, was=was: t.setdefault('automerge', {}).update({ref: was}))
             if why := was.get('cancel') or process_gates.standing_no(m['proj'], m['iid'], str(h.get('source_branch') or '')):   # the owner's no, or his yes taken back
+                if why.startswith('unreadable decision record'):   # nobody said no: held, never cancelled for good
+                    self.say(f'HOLD {ref}: {why}')
+                    continue
                 left = process_gates.take_back(ref, why)
                 keep.pop(ref)   # take_back keeps what the host did not cancel
                 self.say(f"{'NEEDS CANCEL' if 'NOT confirmed' in left else 'HOLD'} {ref}: {why}; {left}")

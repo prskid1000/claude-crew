@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-75 deployed-env · L77-151 large-writes · L153-254 secrets · L257-294 private files ·
-  L297-430 path words · L433-1953 private reads · L1956-1991 full-tests"""
+  L297-430 path words · L433-1961 private reads · L1964-1999 full-tests"""
 import functools
 import os
 import re
@@ -841,10 +841,13 @@ def skip_private(names):
     if 'git' in names:   # git grep: the leave-outs are paths of the repo it runs in, any commit; the first twice as below
         skip = ' '.join(f"':(top,exclude,icase,glob)**/{g}'" for g in [private_files.SKIP_NAMES[0], *private_files.SKIP_NAMES, *stores, *(f'{d}/**' for d in [*private_files.SKIP_FOLDERS, *stores])])
         out.append('declare -F git >/dev/null && eval "kit_$(declare -f git)" || function kit_git { command git "$@"; }; '
-                   f'function git {{ local g=() v= b= x y k=({skip}); for x in "$@"; do if [ "$v" ]; then v=; else case "$x" in -C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source) v=1;; '
+                   f'function git {{ local g=() q=() p= v= b= x y k=({skip}); for x in "$@"; do if [ "$v" ]; then v=; else case "$x" in -C|-c|--git-dir|--work-tree|--namespace|--config-env|--attr-source) v=1;; '
                    '--lit*|--nog*) b=1;; -*) ;; grep) v=grep; break;; *) break;; esac; fi; g+=("$x"); done; [ "$v" = grep ] || { kit_git "$@"; return; }; '
                    'y=$(kit_git "${g[@]}" rev-parse --show-toplevel 2>/dev/null); [ "$y" ] || b=1; for x in "$y" "$@"; do y=${x,,}; case "/${y//:///}/" in ' + keys + ') b=1;; esac; done; '
-                   '[ "$b" ] && { echo "kit guard: git grep did not run: a folder that is no repo or that may hold secrets, or a pathspec option (rule private-file): name the repo with -C" >&2; return 2; }; '
+                   'p=1 q=(); for x in "${@:${#g[@]}+2}"; do case "$x" in -[ef]*|-[!-]*[ef]*) p=;; esac; done; '
+                   'for x in "${@:${#g[@]}+2}"; do case "$p:$x" in *:-*) ;; 1:*) p=;; *) q+=("$x" "$x^{}");; esac; done; '
+                   'while IFS= read -r x; do case "$x" in blob|tree) b=1;; esac; done < <(printf "%s\\n" "${q[@]}" | kit_git "${g[@]}" cat-file --batch-check="%(objecttype)" 2>/dev/null); '   # a blob or tree id has no path a leave-out matches
+                   '[ "$b" ] && { echo "kit guard: git grep did not run: a file or tree id (name commits, folders after --), a folder that is no repo or that may hold secrets, or a pathspec option (rule private-file): name the repo with -C" >&2; return 2; }; '
                    '(unset GIT_LITERAL_PATHSPECS GIT_GLOB_PATHSPECS GIT_NOGLOB_PATHSPECS GIT_ICASE_PATHSPECS; kit_git "$@" "${k[@]}"); }; ')
     for name in sorted({*names} - {'git'}):
         if name == 'rg':
@@ -893,7 +896,12 @@ def _stays_out(text, cwd, bases, full, left):
     moves = list(re.finditer(_PRIV_CD + r'''(?:[ \t]+("[^"$`\n]+"|'[^'$`\n]+'|[^\s;&|()"'$`*?\[{~\\-][^\s;&|()"'$`*?\[{\\]*)(?=\s*(?:[;&|)\n]|$)))?''', text, re.I))
     if any(_PARENT.search(w) and re.search(r'[$`*?\[{\\~)]', w) for w in text.split()) or re.search(r'(?i)\bpopd\b|\bpop-location\b|\bOLDPWD\b|\bCDPATH\b|~[-+]', text) or len(moves) > 8:
         return False
+    if (moves or '..' in text) and re.search(r'(?<![&>|<])&(?![&>\d])', text):   # cd a && b & c: c runs in the session's folder
+        return False
     home = os.path.normcase(os.path.abspath(cwd)) + os.sep
+    for w in {x for x in re.split(r'''[\s;&|()"'=<>`]+''', text) if '..' in x}:   # env -C ../session cat conf/.env
+        if any(home.startswith(os.path.normcase(os.path.abspath(full(w, b))).rstrip(os.sep) + os.sep) for b in bases if b != cwd):
+            return False
     for m in moves:
         found, unknown = _places(m.group(1).strip('"\''), cwd, full, left, text) if m.group(1) else ([], True)
         near = [d for b in bases for d in _places(m.group(1).strip('"\''), b, full, left, text)[0]] if m.group(1) else []
@@ -1053,7 +1061,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     for _ in range(3):   # bash -c in bash -c
         scripts += nested
         nested = [plain(m.group(0)[1:-1]) for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
-    typed = not shell and not re.search(r'(?i)\bgit\.exe|\b(?!git\b)(?i:git)\b', text)   # git is the word a shell function reaches
+    typed = not shell and not re.search(r'(?i)\bgit\.exe|\b(?!git\b)(?i:git)\b', text) and not re.search(r"'[^']*`[^']*\bgit\b[^']*'|\\`[^`\n]*\bgit\b", text)   # git is the word a shell function reaches; not from the backticks of a quoted program
     if any(_fetched(s, at, full, left) for s in dict.fromkeys([bare, *(_bare(s) for s in scripts[1:41])])):
         odd = 'a private file a fetched commit may hold (fetch in a call of its own, then search)'
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
