@@ -60,7 +60,7 @@ def check_deployed_env(a, verb=None):
     if d_id and tgt and not (a.get('hook') or {}).get('judge'):   # judged only: the check would use the decision
         r = proc.kit_cmd('bossy', 'decide', 'check', '-Id', d_id, '-Gate', 'deploy', '-Item', tgt, '-MaxHours', '12', '-Use',   # param-ok: hang bound
                          '-Agent', 'guard', timeout=60)
-        if r.timed_out:
+        if getattr(r, 'timed_out', False):
             return f'kit guard: {proc.LOOKUP_TIMED_OUT}'
         ok = bool(re.match(r'^WORD ', ' '.join(r.out.splitlines()), re.I))
     if not ok:

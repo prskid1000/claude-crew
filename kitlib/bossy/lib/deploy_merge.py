@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-535 helpers · L538-643 list · L646-950 merge · L953-1092 mr · L1095-1196 pick · L1199-1245 resume"""
+Sections: L19-541 helpers · L544-649 list · L652-956 merge · L959-1098 mr · L1101-1202 pick · L1205-1251 resume"""
 import collections, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -60,13 +60,19 @@ def deploy_word(env, decision, agent='', use=False, repo='', started=False):
     if not decision and not deploy_supervise.auto_word(env):
         return '', no
     a = ['decide', 'check'] + (['-Id', decision] if decision else []) + ['-Gate', 'deploy', '-Item', env] + (['-Agent', agent] if agent else []) + (['-Repo', repo] if repo else []) + (['-MaxHours', '24'] if started else [])
-    wd = ' '.join(util.kit_cmd('orch', a + (['-Use'] if use else [])).out.split())
+    r = util.kit_cmd('orch', a + (['-Use'] if use else []))
+    if getattr(r, 'timed_out', False):
+        return '', proc.LOOKUP_TIMED_OUT
+    wd = ' '.join(r.out.split())
     return (wd, '') if wd.startswith('WORD ') else ('', f"{no}: {wd or 'decide check printed nothing'}")
 
 
 def pin_word(env, decision, repo=''):
     """The word whose pin limits this deploy: -Decision, else the person's word the auto check picked ('yes but not !2'); '' = the auto word alone."""
-    m = None if decision else re.match(r'WORD (\S+)', deploy_word(env, '', repo=repo)[0])
+    wd, why = ('', '') if decision else deploy_word(env, '', repo=repo)
+    if why == proc.LOOKUP_TIMED_OUT:   # '' would drop the pin of a 'yes but not !2'
+        raise cli.Stop(why)
+    m = re.match(r'WORD (\S+)', wd)
     return decision or ('' if not m or m[1] == 'config' else m[1])
 
 

@@ -88,7 +88,11 @@ async function ruleWaiver(lt, a, r) {
 // NONE: a person's word on this area or run (no id: any proof word on them) -> its id, '' when none
 async function noneWordOk(a, r, id, proof) {
  const its = [a.id, a.task, AREA_TASK[a.id], a.branch, ...ls(a.branches), ...String(a.items).split(','), RUN, ...r.mrs.flatMap((x) => repoNames(x).map((n) => `${n}!${(/(\d+)\/?$/.exec(nu(x.url)) || [])[1]}`))]
- const out = String(((await runStep(`python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate ${proof ? 'proof' : "'merge,scope,other,proof'"}` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD' })) || {}).output || '').trim()
+ const cmd = `python -X utf8 ${ORCH} decide check ${id ? `-Id ${id} -Gate ${proof ? 'proof' : "'merge,scope,other,proof'"}` : '-Gate proof'} -Item '${its.filter(Boolean).map((s) => String(s).trim()).join(',').replace(/['"`$\r\n]/g, '')}' -MaxHours 720`
+ const ask = async (again) => String(((await runStep(cmd, `none-word:${a.id}`, 'Review', { ok: 'when it prints WORD', again })) || {}).output || '').trim()
+ let out = await ask('')
+ if (!/^(NO-)?WORD\b/.test(out)) out = await ask(' The first try printed no answer.')   // timed out or cut: not a "no"
+ if (!/^(NO-)?WORD\b/.test(out)) { say(a, `decide check lookup gave no answer, run again (${out.slice(0, 200)})`); return '' }
  // with or without an id: only a word decide check marks as a clear waiver (decide_rules.waives_local); proof: -Gate proof also takes a gateless ask (dec-waive-local-99)
  const okw = /^WORD \S+ \(waives local; /.test(out)
  if (!okw) say(a, `localTest ${(r.localTest || {}).status || 'NONE'}, ${id ? `decisionId ${id} is no clear local-test waiver` : 'no recorded local-test waiver'} (${out.slice(0, 200)})`)

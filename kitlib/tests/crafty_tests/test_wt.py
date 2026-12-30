@@ -568,3 +568,11 @@ def test_wt_commit_refused_or_undone_leaves_no_trace(module_kit, outer, tmp_path
     assert p.returncode and 'git commit exited 0 and HEAD is still' in p.out + p.stderr
     (hk / 'post-commit').unlink()
     assert commit().returncode == 0 and git(r, 'log', '-1', '--format=%B').stdout.strip() == 'fix: two lines\n\n- the body' and not state()
+
+
+def test_wt_a_timed_out_lookup_is_no_missing_word(monkeypatch):
+    from types import SimpleNamespace as NS
+    from crafty.lib import wt as W
+    monkeypatch.setattr(W, 'kit_cmd', lambda *a, **k: NS(code=-1, out='', err='', timed_out=True))
+    with pytest.raises(W.WtError, match='timed out, run again'):
+        W._decide('-Gate', 'scope')

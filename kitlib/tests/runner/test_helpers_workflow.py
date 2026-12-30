@@ -409,6 +409,8 @@ def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
         assert 'is not proven (resume: open)' in step(out, 'local:a')['prompt'] and 'local test: PASS on e.' in step(out, 'review:a')['prompt'], out
     out, labels = buildy({'local:a': built(1, localTest={'status': 'NONE'}), 'none-word:a': {'ok': False, 'output': 'NO-WORD'}}, **resume())   # still none: not reviewed, not merged
     assert 'local:a' in labels and not {'review:a', 'ship:a'} & set(labels), labels
+    out, labels = buildy({'local:a': built(1, localTest={'status': 'NONE'}), 'none-word:a': {'ok': False, 'output': ''}}, **resume())   # no answer: asked again, said as that
+    assert labels.count('none-word:a') >= 2 and any('lookup gave no answer, run again' in x for x in out['logs']) and 'ship:a' not in labels, (labels, out['logs'])
     out, labels = buildy({}, config={'steps': {'_': {'steps.dev.local': 'off'}, 'by': {}}}, **resume())   # the loop switched off: nothing runs, the review reads what is true
     assert 'local:a' not in labels and 'ship:a' in labels and 'local test: NONE on not proven' in step(out, 'review:a')['prompt'], labels
     out, labels = buildy({}, config={'steps': {'_': {'steps.dev.local': 'off'}, 'by': {}}}, **resume(loop={'status': 'FAIL', 'evidence': 'round 1 FAIL'}))

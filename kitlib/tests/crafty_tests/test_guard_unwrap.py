@@ -455,3 +455,12 @@ def test_agent_id_spoof_is_denied(monkeypatch, tmp_path):
     with open(tmp_path / 's1' / 'subagents' / 'agent-x1.jsonl', 'a', encoding='utf-8') as fh:
         fh.write(json.dumps({'message': {'content': [quoted]}}) + '\n')
     assert 'rule agent-id' in run('export CLAUDE_AGENT=devy-b; python -X utf8 devtools.py cases add T1 c.json')   # quoted tool output names nobody
+
+
+def test_a_timed_out_deploy_lookup_is_said_as_that(tmp_path, monkeypatch):
+    from crafty.lib import guard as g, guard_localenv as gl
+    monkeypatch.setattr(gl.proc, 'kit_cmd', lambda *a, **k: SimpleNamespace(code=-1, out='', err='', timed_out=True))
+    cmd = 'KIT_DECISION=dec-x aws elasticbeanstalk update-environment --environment-name env-a'
+    with pytest.raises(g._Done) as d:
+        g._Guard({'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': cmd}}, True).run()
+    assert 'timed out, run again' in d.value.out and '"deny"' in d.value.out

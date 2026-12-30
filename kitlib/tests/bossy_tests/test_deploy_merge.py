@@ -527,3 +527,14 @@ def test_two_picks_on_one_yes_are_refused(kit_env, monkeypatch, capsys):
     monkeypatch.setattr(dm, 'pin_refusal', lambda *a: ({}, ''))
     monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: pytest.fail('the word was used'))
     assert dm.deploy_merge(repo='/r', to='prod', mr=True, mrs=['web!8', 'web!9'], decision='d') == 1 and 'one MR to prod per deploy' in capsys.readouterr().out
+
+
+def test_a_timed_out_word_lookup_is_no_refusal_and_drops_no_pin(monkeypatch):
+    from types import SimpleNamespace as NS
+    from _kit import cli, proc
+    monkeypatch.setattr(dm.util, 'kit_cmd', lambda *a, **k: NS(out='', code=-1, timed_out=True))
+    monkeypatch.setattr(dm.config, 'setting', lambda k, d=None: d)
+    monkeypatch.setattr('bossy.lib.deploy_supervise.auto_word', lambda e: True)
+    assert dm.deploy_word('env-a', '') == ('', proc.LOOKUP_TIMED_OUT)
+    with pytest.raises(cli.Stop):
+        dm.pin_word('env-a', '')

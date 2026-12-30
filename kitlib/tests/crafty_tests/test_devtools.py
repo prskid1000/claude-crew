@@ -447,3 +447,13 @@ def test_devtools_mr_pushes_what_the_open_mr_lacks(kit, tmp_path):
             "add(); rc[0] = 1\ntry: d.push_new('w', 'fix/x'); no = ''\nexcept SystemExit as e: no = str(e)\n"
             "print(none == [] and one == [['wt', 'push']] and no.startswith('mr refused: the open MR from fix/x lacks commits') and 'lint red' in no)")
     assert _snippet(tmp_path, code) == 'True'
+
+
+def test_live_hold_says_a_lookup_timed_out(monkeypatch):
+    from types import SimpleNamespace as NS
+    from crafty.lib import process_gates as pg
+    monkeypatch.setattr(pg, 'live_targets', lambda *a, **k: ['prod'])
+    monkeypatch.setattr(pg, '_checkout_name', lambda r: 'svc')
+    monkeypatch.setattr(pg.proc, 'run_exe', lambda *a, **k: NS(code=-1, out='', err='', timed_out=True))
+    said = pg.live_hold('g/svc', '7', 'main')
+    assert said.endswith(pg.proc.LOOKUP_TIMED_OUT) and 'HELD' not in said

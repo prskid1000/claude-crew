@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-149 deps · L152-665 verb · L668-799 remove
+Sections: L25-82 helpers · L85-149 deps · L152-669 verb · L672-803 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -376,6 +376,14 @@ def kit_prep(d):
         print(f"WARNING: flow --impact-diff exit {r.code}: {' '.join((r.err or r.out or '').split())[:300]}", file=sys.stderr)
 
 
+def _decide(*a):
+    """bossy.py decide check <a> -> its ExeResult; a timed-out lookup stops the commit and says so."""
+    w = kit_cmd('bossy', 'decide', 'check', *a, timeout=120)   # param-ok: hang bound
+    if getattr(w, 'timed_out', False):
+        raise WtError(f'commit: {LOOKUP_TIMED_OUT}')
+    return w
+
+
 def _exact_pick(d, o, msg):
     """-ExactPick: the owner's word (decide check), the source commit, its message + trailer -> (source sha, message, amend)."""
     if not o.decision:
@@ -385,9 +393,7 @@ def _exact_pick(d, o, msg):
         raise WtError(f'commit -ExactPick: no commit {o.exact_pick} in {d} (git fetch first)')
     br = _out(git(d, 'rev-parse', '--abbrev-ref', 'HEAD'))
     keys = ','.join(x for x in [br, src, o.mrs, o.task] if x)   # the word names this pick: its branch, source, MR or task
-    w = kit_cmd('bossy', 'decide', 'check', '-Id', o.decision, '-Gate', 'other', '-Item', keys, '-MaxHours', str(int(params.num('decide.pickWordHours'))), timeout=120)   # param-ok: hang bound
-    if w.timed_out:
-        raise WtError(f'commit -ExactPick: {LOOKUP_TIMED_OUT}')
+    w = _decide('-Id', o.decision, '-Gate', 'other', '-Item', keys, '-MaxHours', str(int(params.num('decide.pickWordHours'))))
     if not _out(w).startswith('WORD '):
         raise WtError(f"commit -ExactPick: {o.decision} is no owner word for {keys} (decide record -Gate other -Item <branch|source sha|MR>; -Mr / -Task name the MR or task): "
                       f"{' '.join(((w.out or '') + ' ' + (w.err or '')).split())[:300]}")
@@ -545,10 +551,8 @@ def _commit_checked(o):
         fs = (P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--name-only', f'origin/{at}...HEAD')) if at else []) + P._lines(git(d, '-c', 'core.quotepath=false', 'diff', '--cached', '--name-only'))
         out = scope_outside(list(dict.fromkeys(fs)), area)
         if out:   # keyed by the branch (or the task it names) with or without -ScopeOk, as devtools.py mr / merge ask it (g-4ca86bef)
-            w = kit_cmd('bossy', 'decide', 'check', *(['-Id', o.scope_ok] if o.scope_ok else []), '-Item', br, '-Gate', 'scope', '-MaxHours', str(int(params.num('decide.scopeWordHours'))), '-Branch', br, '-Files', ','.join(out), timeout=120)   # param-ok: hang bound
-            if w.timed_out:
-                why.append(LOOKUP_TIMED_OUT)
-            elif not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
+            w = _decide(*(['-Id', o.scope_ok] if o.scope_ok else []), '-Item', br, '-Gate', 'scope', '-MaxHours', str(int(params.num('decide.scopeWordHours'))), '-Branch', br, '-Files', ','.join(out))
+            if not re.match(r'^WORD ', ' '.join((w.out or '').splitlines()).strip()):
                 no = f'{o.scope_ok} does not count for {br}: ' if o.scope_ok else ''
                 why.append(f"{no}{len(out)} file(s) outside the area ({', '.join(area)}): {', '.join(out[:12])}. Revert them (a product bug in a test-only area: pin today's behaviour, decide ask); an owner-approved exception counts only when filed on this branch or its task id (not on an area or spec item): bossy.py decide record -Gate scope -Item {br} ..., then -ScopeOk <id>; or the owner's question box, asked exactly: May {br} edit {', '.join(out)}? (decide record -Gate other -Source askuser)")
     if not is_merge and not wip and not src and osp.exists(osp.join(paths.KITLIB, 'crafty', 'adapters', 'proof.py')) and not is_kit:   # testing.md "Impact map"

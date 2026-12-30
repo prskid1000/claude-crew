@@ -406,7 +406,7 @@ def _auto_merge(worktree, iid, max_wait, head=''):
             now = H('mr.get')
             if not isinstance(now, dict) or not now.get('state') or now.get('merge_when_pipeline_succeeds'):
                 why += f'; its scheduled merge is NOT confirmed cancelled: cancel it on !{iid} now'
-        return f'{why}\nHELD'
+        return f'{why}\n{"WAIT" if why.endswith(kproc.LOOKUP_TIMED_OUT) else "HELD"}'   # no answer is not a person's no
     if gap := stated_wait(proj, iid, _mr_task(m, proj, iid), lambda r, i: _host_mr_state(host, proj, r, i)):
         from _kit import jsonio
         if f'{proj}!{iid}' in (read_tracking().get('automerge') or {}):   # else track run arms it again
