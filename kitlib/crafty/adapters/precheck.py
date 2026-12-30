@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-362 rules · L365-556 diff checks · L559-826 context · L829-903 verb · L906-1107 selftest · L1110-1245 areas"""
+Sections: L40-362 rules · L365-557 diff checks · L560-827 context · L830-904 verb · L907-1108 selftest · L1111-1246 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -373,7 +373,8 @@ KEY_NAMES = {n for n, _, least in KEYS if least}
 def added_lines(diff):
     """[(file, line, text)] of a -U0 diff's added lines."""
     out, f, n = [], '', 0
-    for ln in (diff or '').splitlines():
+    for ln in (diff or '').split('\n'):   # git's lines: a form feed ends none
+        ln = ln.rstrip('\r')
         if ln.startswith('+++ '):
             f = ln[6:] if ln.startswith('+++ b/') else ''
         elif (h := re.match(r'^@@ -\d+(?:,\d+)? \+(\d+)', ln)):
@@ -403,7 +404,7 @@ def gitleaks(gdir, rng='', staged=False):
         return None, f'gitleaks exit {r.returncode}: {(r.stderr or "").strip()[:200]}'
     if (bad := re.search(r'(?m)\bfatal: .*$', r.stderr or '')):   # git failed: gitleaks still says "no leaks", exit 0
         return None, f'gitleaks scanned nothing: {bad.group(0).strip()[:200]}'
-    rows = re.findall(r'(?ms)^RuleID:\s*(\S+).*?^File:\s*(\S+).*?^Line:\s*(\d+)', r.stdout + r.stderr)
+    rows = re.findall(r'(?ms)^RuleID:\s*(\S+).*?^File:\s*([^\r\n]+?)[ \t]*$.*?^Line:\s*(\d+)', r.stdout + r.stderr)
     return [(f, int(n), f'gitleaks {k}') for k, f, n in rows] or ([('?', 0, 'gitleaks')] if r.returncode == 1 else []), ''
 
 

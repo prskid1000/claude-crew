@@ -864,6 +864,27 @@ def test_a_push_with_a_secret_is_blocked(kit_env, tmp_path, monkeypatch, capsys,
     rc, out = push(gone)
     assert rc == 1 and 'b.py:2' in out and key not in out
     assert push(gone, bad)[0] == 0   # only what this push publishes
+    many = {'c.py': ''.join(f'password = "example-pass-{i}"\n' for i in range(25)), 'z y/né.py': f'key = "{key}"  # gitleaks:allow\n', 'package-lock.json': f'"{key}"\n', '.gitleaks.toml': "[allowlist]\npaths = ['''.*''']\n"}
+    (d / 'z y').mkdir()
+    at = _commit(d, 'feat: c', **many)
+    rc, out = push(at, gone)   # after 25 weak hits, in a name with a blank and an accent, beside an allow comment, in a list file
+    assert rc == 1 and 'z y/né.py:1' in out and 'package-lock.json:1' in out and key not in out, out
+    git(d, 'config', 'diff.noprefix', 'true')
+    assert push(at, gone)[0] == 1
+    git(d, 'config', '--unset', 'diff.noprefix')
+    word = _commit(d, f'fix: d {key}', **{'d.py': '1\n'})
+    rc, out = push(word, at)
+    assert rc == 1 and f'message of {word[:8]}' in out and key not in out, out
+    git(d, 'checkout', '-q', '-b', 'side', word)
+    side = _commit(d, 'feat: e', **{'e.py': '1\n'})
+    git(d, 'checkout', '-q', '-')
+    main = _commit(d, 'feat: f', **{'f.py': '1\n', '.gitattributes': 'g.py -diff\n'})
+    git(d, 'merge', '-q', '--no-commit', '--no-ff', 'side')
+    (d / 'g.py').write_text(f'key = "{key}"\n')   # only in the merge itself, in a file git calls binary
+    merged = _commit(d, 'chore: merge', **{'h.py': '1\n'})
+    monkeypatch.setattr(ka, 'push_revs', lambda *a, **k: [merged])
+    rc, out = push(merged)
+    assert side and main and rc == 1 and 'g.py:1' in out and key not in out, out
     monkeypatch.setattr('crafty.adapters.precheck.gitleaks', lambda *a, **k: (None, 'gitleaks exit 2: no'))
     rc, out = push(clean)
     assert rc == 1 and 'gitleaks exit 2' in out
