@@ -1,5 +1,6 @@
 """check: crafty.py check -Step test on folders, scripts, mixed lists and bare spec names (crafty check -Show). Usage: python -X utf8 kitlib/tests/kit_tests.py --area check. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import os.path as osp
+import shutil
 import subprocess
 
 import pytest
@@ -274,9 +275,54 @@ def test_a_type_error_the_merge_base_does_not_have_fails_in_any_file(kit_env, tm
 
 
 @pytest.mark.real
+def test_old_type_errors_stay_old_in_a_second_worktree_and_with_a_longer_text(kit_env, tmp_path, monkeypatch, capsys):
+    """A list is shared by the worktrees of a merge base: repo paths outside the project too; another package install lists again."""
+    from crafty.lib import check as C, ts_typecheck as ts
+    one, two, runs = tmp_path / 'one', tmp_path / 'two', []
+    (one / 'app' / 'web').mkdir(parents=True)
+    (one / 'node_modules' / '.bin').mkdir(parents=True)
+    (one / 'node_modules' / '.yarn-integrity').write_text('1')
+    for f, t in (('.gitignore', 'node_modules\n'), ('app/web/b.ts', 'b\n'), ('app/web/c.ts', 'c\n'), ('yarn.lock', 'l\n')):
+        (one / f).write_text(t)
+    save_git_repo(str(one), 'base')
+    subprocess.run(['git', '-C', str(one), 'worktree', 'add', '-q', '--detach', str(two)], check=True, capture_output=True)
+    shutil.copytree(one / 'node_modules', two / 'node_modules')   # a worktree links the same packages
+    (two / 'app' / 'web' / 'c.ts').write_text('c2\n')
+    monkeypatch.setattr(C, 'merge_base', lambda d: subprocess.run(['git', '-C', str(one), 'rev-parse', 'HEAD'], capture_output=True, text=True).stdout.strip())
+    monkeypatch.setattr(C, 'changed_files', lambda d: [])
+    old = ("../../common/x.ts(3,1): error TS2322: old", "b.ts(4,2): error TS2740: Type 'O' is missing: id, and 4 more.", "c.ts(4,2): error TS2740: Type 'O' is missing: id, and 4 more.")
+
+    def gate(cmd, **k):
+        runs.append(cmd)
+        with open(cmd.split('> "')[1].split('"')[0], 'w', encoding='utf-8') as f:
+            f.write('\n'.join(old) + '\nTS-ERRORS 3\n')
+        return 0
+    monkeypatch.setattr('crafty.lib.gate.gate', gate)
+
+    def split(w, *lines):
+        project = (str(w / 'app' / 'web' / 'tsconfig.json'), str(one / 'node_modules' / '.bin' / 'tsc'), '')
+        return ts.split_errors(list(lines), 2, '', None, {'dir': str(w / 'app' / 'web')}, str(tmp_path / 'tc.log'), project)
+    monkeypatch.setenv('KIT_PARAM_CHECK_TYPECHECKUNRUNABOVE', '2')   # many old errors are compared too
+    assert split(one, *old) == 0 and split(two, *old) == 0 and len(runs) == 1, capsys.readouterr().out
+    assert split(two, old[1].replace('4 more', '5 more')) == 0   # same place, same code: its text prints a type that grew
+    assert split(two, old[1].replace('4 more', '5 more').replace('(4,', '(7,')) == 1 == split(two, old[2].replace('4 more', '5 more'))   # another place; a file that changed
+    (one / 'node_modules' / '.yarn-integrity').write_text('2')
+    assert split(one, *old) == 0 and len(runs) == 2
+    (one / 'yarn.lock').write_text('l2\n')   # the list is made with the packages installed now: an upgrade's own errors are in it
+    capsys.readouterr()
+    assert split(one, *old) == 'unrun' and 'yarn.lock' in capsys.readouterr().out
+    assert split(one, 'd.ts(1,1): error TS2305: new') == 1
+
+
+def test_a_type_check_the_lister_cannot_repeat_is_unrun():
+    from crafty.lib import ts_typecheck as ts
+    assert [ts.project_of(c) for c in ('npx tsc --noEmit', 'tsc -p "a/tsconfig.app.json"', 'tsc --project b.json --noEmit')] == ['tsconfig.json', 'a/tsconfig.app.json', 'b.json']
+    assert [ts.project_of(c) for c in ('vue-tsc --noEmit', 'tsc -b', 'tsc --build x', 'tsc -p a && tsc -p b')] == [None] * 4
+
+
+@pytest.mark.real
 def test_ts_errors_reads_the_project_as_it_was_at_the_commit(tmp_path):
     """ts-errors.js: a changed and a deleted file come from git, an added one is absent; the tree is not touched."""
-    import shutil
     from _kit import paths
     from crafty.lib.gate import gate_kind
     tool = osp.join(osp.dirname(osp.dirname(osp.abspath(paths.__file__))), 'crafty', 'ts-errors.js')

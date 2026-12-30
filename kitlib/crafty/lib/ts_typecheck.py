@@ -2,7 +2,7 @@
 retry with a temp tsconfig (ignoreDeprecations); errors in changed files, config errors and errors the merge base does not have (ts-errors.js) fail;
 no list of the old errors, or over check.typecheckUnrunAbove of them = UNRUN.
 Usage: import from crafty.lib.check (no CLI). Exit codes: none (library); typecheck returns an exit code or 'unrun'.
-Sections: L16-99 typecheck · L102-139 known errors · L142-203 split errors · L206-233 gate sample
+Sections: L16-105 typecheck · L108-167 known errors · L170-231 split errors · L234-261 gate sample
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from collections import Counter
@@ -14,6 +14,12 @@ from _kit import clock, params
 
 
 # ---- typecheck: tsc through the gate into its own log
+def project_of(cmd):
+    """The one tsconfig a tsc command reads; None: ts-errors.js cannot repeat it (vue-tsc, a build, two projects)."""
+    ps = re.findall(r'\s(?:-p|--project)[\s=]+"?([^"\s]+)"?', cmd)
+    return None if len(ps) > 1 or re.search(r'vue-tsc|\s(-b|--build)\b', cmd) else (ps or ['tsconfig.json'])[0]
+
+
 def _log_name(repo, lg):
     try:
         from crafty.lib.task_items import new_name
@@ -36,8 +42,8 @@ def typecheck(tc_cmd, ck):
     for f in olds:
         if osp.getmtime(f) < time.time() - 3600:
             os.remove(f)
-    m = re.search(r'\s-p\s+"?([^"\s]+)"?', tc_cmd)
-    base = osp.abspath(osp.join(d, m.group(1) if m else 'tsconfig.json'))
+    one = project_of(tc_cmd)
+    base = osp.abspath(osp.join(d, one or 'tsconfig.json'))
     tsc = 'tsc.cmd' if os.name == 'nt' else 'tsc'
     binp = next((p for x in paths.walk_up(d, top or d) if osp.exists(p := osp.join(x, 'node_modules', '.bin', tsc))), None)   # no git root: d alone
     ver, ts_ver = '5.0', ''
@@ -58,7 +64,7 @@ def typecheck(tc_cmd, ck):
         n_err = len([l for l in out if re.match(r'^(.+?\(\d+,\d+\): )?error TS\d+', l)])
         if not any('error TS5103' in l for l in out):
             if rc and n_err:
-                return split_errors(out, rc, None, None, ck, log, (base, binp, None))
+                return split_errors(out, rc, None, None, ck, log, one and (base, binp, None))
             for l in out:
                 print(l)
             if rc and out:
@@ -96,30 +102,52 @@ def typecheck(tc_cmd, ck):
         return 3
     if any('error TS5103' in l for l in out2) and osp.exists(flag):
         os.remove(flag)   # no cure: next run starts over
-    return split_errors(out2, rc, fb, start, ck, log, (base, binp, ver))
+    return split_errors(out2, rc, fb, start, ck, log, one and (base, binp, ver))
 
 
 # ---- known errors: what the merge base already had, listed once per merge base
-def error_key(line, d):
-    """(file, TS code, text) of a tsc error line: no line number, so an edit above keeps an old error old; None: no error line."""
-    m = re.match(r'^(?P<f>.+?)\(\d+,\d+\): error (?P<c>TS\d+): (?P<t>.*)$', line)
+def error_row(line, d, top):
+    """(file, TS code, text, place) of a tsc error line, paths from the git top (worktrees share the list); None: no error line."""
+    m = re.match(r'^(?P<f>.+?)\((?P<at>\d+,\d+)\): error (?P<c>TS\d+): (?P<t>.*)$', line)
     if not m:
         return None
-    here = lambda s: s.replace('\\', '/').lower().replace(osp.abspath(d).replace('\\', '/').lower(), '.').strip()   # noqa: E731 - worktrees share the list
-    return here(osp.abspath(osp.join(d, m['f']))), m['c'], here(m['t'])
+    here = lambda s: s.replace('\\', '/').lower().replace(osp.abspath(top).replace('\\', '/').lower(), '.').strip()   # noqa: E731
+    return here(osp.abspath(osp.join(d, m['f']))), m['c'], here(m['t']), m['at']
 
 
-def known_errors(d, config, binp, ignore, log):
-    """Counter of error_key at the merge base; 3 = the gate did not start it; None = no list."""
+def new_errors(lines, rows, d, top, changed):
+    """The lines whose error is not in rows: by text (an edit above moves an old one), else by place in a file as it was (tsc prints types in the text)."""
+    left, rest, new = Counter(tuple(r) for r in rows), [], []
+    texts = {}
+    for r in left.elements():
+        texts.setdefault(r[:3], []).append(r)
+    for l in lines:
+        k = error_row(l, d, top)
+        same = texts.get(k[:3]) or []
+        if same:
+            left[same.pop(same.index(k) if k in same else 0)] -= 1
+        else:
+            rest.append((l, k))
+    for l, k in rest:
+        old = next((r for r, n in left.items() if n > 0 and (r[0], r[1], r[3]) == (k[0], k[1], k[3])), None) if k[0] not in changed else None
+        if old:
+            left[old] -= 1
+        else:
+            new.append(l)
+    return new
+
+
+def known_errors(d, top, config, binp, ignore, log):
+    """error_row list of the merge base; 3 = the gate did not start it; None = no list."""
     from crafty.lib.check import merge_base
     from crafty.lib.gate import gate
     sha = merge_base(d)
     if not sha or not binp:
         return None
     ts_dir = osp.join(osp.dirname(osp.dirname(binp)), 'typescript')
-    lock = osp.join(osp.dirname(osp.dirname(binp)), '.package-lock.json')
-    tool, rel = osp.join(osp.dirname(osp.dirname(osp.abspath(__file__))), 'ts-errors.js'), osp.relpath(config, cs.git_top(d) or d)
-    key = cs.hash12('|'.join(str(x) for x in (sha, rel, ignore, osp.realpath(ts_dir), osp.getmtime(lock) if osp.exists(lock) else '', osp.getmtime(tool))))
+    tool, rel = osp.join(osp.dirname(osp.dirname(osp.abspath(__file__))), 'ts-errors.js'), osp.relpath(config, top)
+    installed = [read_text(osp.join(x, 'node_modules', n)) or '' for x in paths.walk_up(d, top) for n in ('.package-lock.json', '.yarn-integrity', '.yarn-state.yml', '.modules.yaml')]
+    key = cs.hash12('|'.join(str(x) for x in ('place', sha, rel, ignore, osp.realpath(ts_dir), osp.getmtime(tool), *installed)))
     folder = paths.kit_path('tsbuild', create=True)
     kept = osp.join(folder, f'known-{key}.json')
     rows = read_json(kept)
@@ -131,18 +159,19 @@ def known_errors(d, config, binp, ignore, log):
         if rc or not lines or not lines[-1].startswith('TS-ERRORS '):
             print('\n'.join(lines[-5:]))
             return 3 if rc == 3 else None
-        rows = [k for k in (error_key(l, d) for l in lines) if k]
+        rows = [k for k in (error_row(l, d, top) for l in lines) if k]
         write_atomic(kept, json.dumps(rows))
         for f in sorted(glob.glob(osp.join(folder, 'known-*.json')), key=osp.getmtime, reverse=True)[20:]:
             with contextlib.suppress(OSError):
                 os.remove(f)
-    return Counter(tuple(r) for r in rows)
+    return rows
 
 
 # ---- split errors: a huge baseline (node_modules mismatch) is UNRUN, not a pass
 def split_errors(out2, rc, gate_cmd, since, ck, log, project=None):
     """Errors in changed files (or config) fail, and so does one elsewhere the merge base did not have; project: (tsconfig, tsc, ignoreDeprecations)."""
-    from crafty.lib.check import changed_files, wt_target
+    from crafty.lib.check import _lines, changed_files, merge_base, wt_target
+    from crafty.lib.wt_pool import DEP_LOCKS
     d = ck['dir']
     changed = {f.lower() for f in changed_files(d)}
     mine, mine_n, base_n, base_files, cur, blocks, others = [], 0, 0, set(), None, 0, []
@@ -174,29 +203,28 @@ def split_errors(out2, rc, gate_cmd, since, ck, log, project=None):
             print(l)
         return rc
     unrun_above = params.num('check.typecheckUnrunAbove')
-    if base_n > unrun_above:
-        tgt = wt_target(d) or '<target>'
-        print(f"[check] typecheck UNRUN: {base_n} baseline errors (> {unrun_above:g}): the linked node_modules do not match this branch, real errors hide there. "
-              f"Say 'typecheck unrun' in the MR; the lead sets kit.local.json linkFromByTarget.{tgt} to a checkout with matching node_modules.")
-        return 'unrun'
     if others:
-        known = known_errors(d, *project, log) if project else None
+        top = cs.git_top(d) or d
+        known = known_errors(d, top, *project, log) if project else None
         if known == 3:
             return 3
+        if known is None and base_n > unrun_above:
+            tgt = wt_target(d) or '<target>'
+            print(f"[check] typecheck UNRUN: {base_n} baseline errors (> {unrun_above:g}): the linked node_modules do not match this branch, real errors hide there. "
+                  f"Say 'typecheck unrun' in the MR; the lead sets kit.local.json linkFromByTarget.{tgt} to a checkout with matching node_modules.")
+            return 'unrun'
         if known is None:
             print(f"[check] typecheck UNRUN: no errors in your changed files, but the {base_n} errors in other files were NOT checked: the merge base's own errors could not be listed (above). Say 'typecheck unrun' in the MR.")
             return 'unrun'
-        new = []
-        for l in others:
-            k = error_key(l, d)
-            if known[k] > 0:
-                known[k] -= 1
-            else:
-                new.append(l)
+        touched = _lines(top, '-c', 'core.quotePath=false', 'diff', '--name-only', merge_base(d))
+        new = new_errors(others, known, d, top, {f'./{f}'.lower() for f in touched})
         if new:
             print('\n'.join(new))
             print(f'[check] typecheck: {len(new)} new errors in files you did not change (the merge base does not have them): your change breaks them')
             return 1
+        if locks := [f for f in touched if osp.basename(f) in DEP_LOCKS]:   # the base's list is made with the packages installed now
+            print(f"[check] typecheck UNRUN: {', '.join(locks)} changed: whether the new packages break other files was NOT checked ({base_n} errors there). Say 'typecheck unrun' in the MR.")
+            return 'unrun'
         print(f'[check] typecheck: all {base_n} errors in other files are old (the merge base has them too)')
     if rc and gate_cmd:
         gate_sample_ok(gate_cmd, since)
