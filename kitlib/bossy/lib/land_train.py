@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-177 land · L180-1024 land train"""
+Sections: L21-177 land · L180-1029 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -655,26 +655,26 @@ def _done(a, r, ok=(0, 1)):
     return r
 
 
-MADE = re.compile(r'(commit|cherry-pick|revert|am|rebase|pull .*rebase)\b')   # reflog entries that say the branch made this commit, not that it was set to it
-
-
 def carried(head, after=(), root=None):
     """The kit branches not on main whose work a head brings: named by its -After, or a commit made on them is in its history. A commit is known by its
-    author, author time and subject: a rebase or a conflict fix gives it another sha and patch id."""
-    key, name = '%ae %at %s', lambda ref: ref.split('@{')[0][ref.index('/kit/') + 1:]
+    author, author time and subject: a rebase or a conflict fix gives it another sha and patch id. One that no reflog says was made (its branch was
+    checked out again, reset or cherry-picked) counts for every branch that holds it."""
+    key, name = '%ae %at %f', lambda ref: ref.split('@{')[0][ref.index('/kit/') + 1:]   # %f: no tab, no line break
     log = lambda *a: set(_read('log', f'--format={key}', *a, '--', root=root))
     own = log(head, '^origin/main') - log('origin/main', f'^{head}')
     refs = _read('for-each-ref', '--no-merged=origin/main', '--format=%(refname)', 'refs/heads/kit', 'refs/remotes/origin/kit', root=root)
-    out, known = {name(r) for r in refs} & set(after or ()), set()
+    out, known, made = {name(r) for r in refs} & set(after or ()), set(), set()
     for x in _read('log', '-g', f'--format=%gD%x09{key}%x09%gs', *refs, '--', root=root) if refs else []:
-        ref, k, did = x.split('\t', 2)
-        if ref.startswith('refs/heads/'):
+        ref, k, did = (x.split('\t', 2) + ['', ''])[:3]   # '': the rest of a reflog line with a line break in its subject
+        if ref.startswith('refs/heads/') and name(ref) != TRAIN_BRANCH:   # the train's own reflog has a commit of every branch
             known.add(name(ref))
-            if k in own and MADE.match(did):
+            if k in own and did.startswith('commit'):
                 out.add(name(ref))
-    rest = [r for r in refs if name(r) not in known]   # no reflog says who made what: all it has over main
-    if rest and own & log(*rest, '^origin/main'):
-        out |= {name(r) for r in rest if own & log(r, '^origin/main')}
+                made.add(k)
+    rest = [r for r in refs if name(r) not in known]   # no local reflog says who made what: all it has over main
+    for some, mine in ((rest, own), (refs, own - made)):
+        if some and mine and mine & log(*some, '^origin/main'):
+            out |= {name(r) for r in some if mine & log(r, '^origin/main')}
     return out
 
 
@@ -685,37 +685,42 @@ def train_build(wt, entries):
         _say('index.lock of a killed git removed')
     _git('cherry-pick', '--abort', root=wt)
     _read('checkout', '-q', '-f', '-B', TRAIN_BRANCH, 'origin/main', root=wt)
+    _read('clean', '-qfd', root=wt)   # a file a killed run left stops the pick that adds it
     out, on = [], []
     for e in entries:
-        c, base = _git('merge-base', e['head'], 'origin/main', root=wt)
-        if c in (1, 128):   # git's own answer; any other code: it was cut
-            out.append((e, 'no history shared with origin/main, or its head is gone: rebase, land board again'))
-            continue
-        if c:
-            raise TrainStop(f"git merge-base of {e['branch']} gave no answer (code {c})", transient=True)
-        own = [f'^{base[0]}'] + [f'^{h}' for h in on] + [e['head']]   # a branch stacked on an earlier train branch (-After): only its own commits
-        if _read('rev-list', '--merges', *own, root=wt):
-            out.append((e, 'a merge commit in the branch: rebase it linear'))
-            continue
-        pre = _read('rev-parse', 'HEAD', root=wt)[0]
-        revs = _read('rev-list', '--reverse', *own, root=wt)
-        c, o = _done(('cherry-pick',), _git('cherry-pick', '--allow-empty', '--empty=drop', *revs, root=wt, timeout=300)) if revs else (0, [])   # drop: a producer's commit already on main; param-ok: hang bound
-        if c:
-            _git('cherry-pick', '--abort', root=wt)
-            _read('reset', '-q', '--hard', pre, root=wt)   # back to the train before this branch
-            c, o = train_squash(wt, e, revs)
-        elif revs:
-            _fix_maps(wt, pre)
-            if _git('diff', '--cached', '--quiet', root=wt)[0]:
-                _read('commit', '-q', '--no-verify', '--amend', '--no-edit', root=wt)
-        if c:
-            _read('reset', '-q', '--hard', pre, root=wt)   # back to the train before this branch
-            out.append((e, f"conflict applying its commits and its net diff onto origin/main + the train ({(o or [''])[-1][:160]}): rebase on origin/main, fix, land board again"))
-            continue
-        on.append(e['head'])
-        e['tip'] = _read('rev-parse', 'HEAD', root=wt)[0]
-        e['commits'] = _read('rev-list', f"{pre}..{e['tip']}", root=wt)   # its train shas: a pre-push line naming one blames this branch
-        e['files'] = _read('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', pre, e['tip'], root=wt)
+        try:
+            c, base = _git('merge-base', e['head'], 'origin/main', root=wt)
+            if c in (1, 128):   # git's own answer; any other code: it was cut
+                out.append((e, 'no history shared with origin/main, or its head is gone: rebase, land board again'))
+                continue
+            if c:
+                raise TrainStop(f"git merge-base gave no answer (code {c})", transient=True)
+            own = [f'^{base[0]}'] + [f'^{h}' for h in on] + [e['head']]   # a branch stacked on an earlier train branch (-After): only its own commits
+            if _read('rev-list', '--merges', *own, root=wt):
+                out.append((e, 'a merge commit in the branch: rebase it linear'))
+                continue
+            pre = _read('rev-parse', 'HEAD', root=wt)[0]
+            revs = _read('rev-list', '--reverse', *own, root=wt)
+            c, o = _done(('cherry-pick',), _git('cherry-pick', '--allow-empty', '--empty=drop', *revs, root=wt, timeout=300)) if revs else (0, [])   # drop: a producer's commit already on main; param-ok: hang bound
+            if c:
+                _git('cherry-pick', '--abort', root=wt)
+                _read('reset', '-q', '--hard', pre, root=wt)   # back to the train before this branch
+                c, o = train_squash(wt, e, revs)
+            elif revs:
+                _fix_maps(wt, pre)
+                if _git('diff', '--cached', '--quiet', root=wt)[0]:
+                    undone = not _git('diff', '--cached', '--quiet', 'HEAD~', root=wt)[0]   # the map fixer took back all of the last commit: git refuses to amend it empty
+                    _read(*(['reset', '-q', '--hard', 'HEAD~'] if undone else ['commit', '-q', '--no-verify', '--amend', '--no-edit']), root=wt)
+            if c:
+                _read('reset', '-q', '--hard', pre, root=wt)   # back to the train before this branch
+                out.append((e, f"conflict applying its commits and its net diff onto origin/main + the train ({(o or [''])[-1][:160]}): rebase on origin/main, fix, land board again"))
+                continue
+            on.append(e['head'])
+            e['tip'] = _read('rev-parse', 'HEAD', root=wt)[0]
+            e['commits'] = _read('rev-list', f"{pre}..{e['tip']}", root=wt)   # its train shas: a pre-push line naming one blames this branch
+            e['files'] = _read('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', pre, e['tip'], root=wt)
+        except TrainStop as x:
+            raise TrainStop(f"{x} ({e['branch']})", x.transient)
     return out
 
 

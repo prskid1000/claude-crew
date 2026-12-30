@@ -166,16 +166,6 @@ def test_land_turn_over_hold_cap_goes_to_line_end(kit_env, monkeypatch, guard):
         assert any('LAND REQUEUED' in str(a) and 'k1' in a for a in sent) and any('LAND HELD' in str(a) and 'k2' in a for a in sent)
 
 
-def test_land_take_needs_the_board_session(kit_env):
-    """board_session_refusal: land take / board -Session is the agent's live board SESSION; no live board row: no check."""
-    from _kit import paths
-    from bossy.lib import kit_admin as ka
-    with open(osp.join(paths.kit_path('board', create=True), 'k9.json'), 'w', encoding='utf-8') as fh:
-        json.dump({'agent': 'k9', 'session': 'k9-abc12345', 'status': 'working'}, fh)
-    assert ka.board_session_refusal('k9', 'k9-abc12345') == '' and ka.board_session_refusal('k8', 's1') == ''
-    assert 'pass -Session k9-abc12345' in ka.board_session_refusal('k9', 's21720')
-
-
 def test_land_log_row_without_queue_entry_is_gone(kit_env):
     """A land acquire row whose agent left the lock state (land release found nothing) is stale, not a live hold."""
     from _kit import gate, leases, paths
@@ -575,10 +565,10 @@ def test_a_stopped_branch_does_not_land_inside_the_one_built_on_it(train_desk, m
     assert land_jobs._held(job(d.ents[1]))   # not known what it brings: it waits, never "no stop"
 
 
-@pytest.mark.parametrize('how', ['rebased', 'moved on', 'amended', 'only pushed', 'fresh'])
+@pytest.mark.parametrize('how', ['rebased', 'moved on', 'amended', 'only pushed', 'from origin', 'reset', 'odd subject', 'fresh', 'picked'])
 def test_stopped_work_is_known_by_its_commits_not_by_a_tip(train_desk, monkeypatch, how):
-    """N38: b rebased as every bounce asks, or a one commit further: a's work has other shas and still never lands, by the train or by hand;
-    a stopped branch with no commit of its own holds nobody."""
+    """N38: b rebased as every bounce asks, or a one commit further: a's work never lands, by the train or by hand;
+    one with no commit of its own, or a picked copy, holds nobody."""
     import io
     from _kit import stops
     from bossy.lib import kit_admin
@@ -594,24 +584,34 @@ def test_stopped_work_is_known_by_its_commits_not_by_a_tip(train_desk, monkeypat
     elif how in ('moved on', 'amended'):
         g('checkout', '-q', 'kit/a')
         commit('a2.txt', *(['--amend'] if how == 'amended' else []))
-    elif how == 'only pushed':   # its local branch is gone, with its reflog
+    elif how in ('only pushed', 'from origin', 'reset'):   # its local branch is gone
+        a = g('rev-parse', 'kit/a')
         g('push', '-q', 'origin', 'kit/a'), g('branch', '-D', 'kit/a')
+        if how != 'only pushed':
+            g('checkout', '-q', '-b', 'kit/a', 'origin/main' if how == 'reset' else 'origin/kit/a'), g('reset', '-q', '--hard', a)
+    elif how == 'odd subject':
+        g('checkout', '-q', 'kit/a'), g('commit', '-q', '--amend', '-m', 'a\tb\u2028c')
+        g('checkout', '-q', 'kit/b'), g('rebase', '-q', '--onto', 'kit/a', 'HEAD~')
+        d.ents[1]['head'] = g('rev-parse', 'HEAD')
     else:
-        g('branch', 'kit/fresh', 'kit/c')
         stopped = 'kit/fresh'
+        g('checkout', '-q', '-b', stopped, 'kit/c' if how == 'fresh' else 'kit/d')
+        if how == 'picked':
+            g('cherry-pick', 'kit/c')
     g('checkout', '-q', '--detach', 'origin/main')
     stops.add_stop('run', 'x', branches=[stopped])
     monkeypatch.setattr(kit_admin, '_root', lambda: root)
     monkeypatch.setattr(kit_admin, 'impact_gate', lambda *a: [])
     monkeypatch.setattr(kit_admin.notes, 'push_terms', lambda: [])
     monkeypatch.chdir(root)
-    by_hand = []
+    by_hand, free = [], how in ('fresh', 'picked')
     for i in (1, 2):   # `land take`, then git push origin HEAD:main
         monkeypatch.setattr('sys.stdin', io.StringIO(f"HEAD {d.ents[i]['head']} refs/heads/main {g('rev-parse', 'origin/main')}\n"))
         by_hand.append(kit_admin.prepush('origin'))
-    assert by_hand == ([0, 0] if how == 'fresh' else [1, 0])
+    assert by_hand == ([0, 0] if free else [1, 0])
     assert d.run(1, 2) is True
-    assert sorted(d.sent) == (['LANDED kit/b', 'LANDED kit/c'] if how == 'fresh' else ['BOUNCED kit/b', 'LANDED kit/c']) and ('a.txt' in d.files()) == (how == 'fresh')
+    assert sorted(d.sent) == (['LANDED kit/b', 'LANDED kit/c'] if free else ['BOUNCED kit/b', 'LANDED kit/c'])
+    assert ('a.txt' in d.files()) == free
 
 
 def test_a_git_write_that_is_cut_never_reads_as_a_conflict(train_desk, monkeypatch):
@@ -621,6 +621,7 @@ def test_a_git_write_that_is_cut_never_reads_as_a_conflict(train_desk, monkeypat
     for i, cut in enumerate((('cherry-pick',), ('merge',), ('reset',), ('commit',))):
         monkeypatch.setattr(lt, '_git', lambda *a, **k: (-1, []) if a[0] in cut else (1, []) if a[0] == 'cherry-pick' and '--abort' not in a else real(*a, **k))
         assert d.run(0, 2) is False and d.sent == ['TRAIN STOPPED'] * (i + 1) and len(lt.train_state()['boarded']) == 4, cut
+        assert '(kit/' in lt.train_state()['stopped']['why'], cut   # whose
         assert bool(lt.train_state()['stopped'].get('transient')) == (i < 2), cut
     g('checkout', '-q', '-f', '-B', 'kit/c', 'origin/main')
     for name, text in (('c.txt', 'c'), ('f.txt', 'mine\n')):
@@ -628,12 +629,16 @@ def test_a_git_write_that_is_cut_never_reads_as_a_conflict(train_desk, monkeypat
         g('add', '.'), g('commit', '-qm', name)
     head = g('rev-parse', 'HEAD')
     g('checkout', '-q', '--detach', 'origin/main')
+    (d.w / 'a.txt').write_text('left by a killed run')
     (d.w / 'f.txt').write_text('theirs\n')
-    g('commit', '-qam', 'm'), g('push', '-q', 'origin', 'HEAD:main'), g('fetch', '-q')
+    g('commit', '-qm', 'm', 'f.txt'), g('push', '-q', 'origin', 'HEAD:main'), g('fetch', '-q')
     d.ents[2]['head'] = head
     monkeypatch.setattr(lt, '_git', lambda *a, **k: (-1, []) if a[:2] == ('cherry-pick', '--abort') else real(*a, **k))
     assert d.run(2, 0) is True and sorted(d.sent[4:]) == ['BOUNCED kit/c', 'LANDED kit/a'] and 'c.txt' not in d.files()
     assert not lt.train_state().get('gitStops')
+    monkeypatch.setattr(lt, '_fix_maps', lambda wt, pre: g('rm', '-q', 'd.txt'))   # it takes back all of d
+    before = g('rev-parse', 'origin/main')
+    assert lt.train_build(str(d.w), [e := dict(d.ents[3])]) == [] and e['commits'] == [] and g('rev-parse', 'HEAD') == before
 
 
 @pytest.mark.parametrize('call', ['checkout', 'merge-base', 'rev-list --merges', 'rev-list --reverse', 'rev-list own', 'rev-parse', 'diff', 'for-each-ref'])

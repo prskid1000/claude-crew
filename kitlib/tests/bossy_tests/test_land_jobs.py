@@ -612,3 +612,13 @@ def test_the_train_after_a_crash(w, monkeypatch):
     again = [dict(branch='kit/again', at='2026-01-01T10:00:00Z', boardedAt='2026-01-01T12:00:00Z')]   # boarded again since: it kept its place
     assert w.lt.riding(again) == again
     assert [e['branch'] for e in w.lt.riding(rows)] == ['kit/new']
+
+
+def test_land_take_needs_the_board_session(kit_env):
+    """board_session_refusal: land take / board -Session is the agent's live board SESSION; no live board row: no check."""
+    from _kit import paths
+    from bossy.lib import kit_admin as ka
+    with open(osp.join(paths.kit_path('board', create=True), 'k9.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'agent': 'k9', 'session': 'k9-abc12345', 'status': 'working'}, fh)
+    assert ka.board_session_refusal('k9', 'k9-abc12345') == '' and ka.board_session_refusal('k8', 's1') == ''
+    assert 'pass -Session k9-abc12345' in ka.board_session_refusal('k9', 's21720')
