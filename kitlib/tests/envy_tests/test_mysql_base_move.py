@@ -443,8 +443,9 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert kinds('RENAME TABLE a TO a_old; CREATE TABLE a (id int); DROP TABLE a_old', 'r.sql')['a'] == 'table' and kinds('RENAME TABLE a TO b', 'r.sql')['a'] == 'create'
     assert kinds('<renameTable oldTableName="a" newTableName="b"/><dropTable tableName="b"/>', 'r.xml')['a'] == 'table'
     assert kinds('[{"renameTable": {"oldTableName": "a", "newTableName": "b"}}, {"dropTable": {"tableName": "b"}}]', 'r.json')['a'] == 'table'
-    assert part("ALTER TABLE a MODIFY v int COMMENT 'used to rename files, folders'") == part('ALTER TABLE a DROP COLUMN `rename x,`') == [('s', 'a', 'alter')]
+    assert part("ALTER TABLE a MODIFY v int COMMENT 'used to rename files, folders'") == part('ALTER TABLE a DROP COLUMN `rename x,`') == part('ALTER TABLE a DROP COLUMN v /* rename x, */, COMMENT "rename it, soon"') == [('s', 'a', 'alter')]
     assert kinds('RENAME TABLE a TO a_old; CREATE TABLE a (id int)', 'k.sql')['a'] == 'table'   # replaced, the old one kept
+    assert kinds('RENAME TABLE a TO b; ALTER TABLE b DROP COLUMN v', 'k.sql')['a'] == kinds('ALTER TABLE a RENAME TO b, DROP COLUMN v', 'k.sql')['a'] == 'column'
     assert resolve({'before': {'1': 'x'}}, [{'name': 'id'}, {'name': 'v'}], ['id', 'v']) is None   # an image shorter than its names
     ren = lambda *p: [{'schema': 's', 'table': a, 'to': f's.{b}', 'kind': 'rename', 'at': f'b.1:{i + 5}'} for i, (a, b) in enumerate(p)]
     assert _emptied_at('s.t', ren(('t', 'tmp'), ('u', 't'), ('tmp', 'u')), [], 'b.1:4') == ('b.1:6', '')   # two names swapped: nothing left to drop

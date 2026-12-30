@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-312 binlog · L315-451 row events · L454-734 flashback · L737-817 touched · L820-879 slices · L882-1000 structure ·
-  L1003-1053 objects · L1056-1124 guard · L1127-1183 moved
+Sections: L42-312 binlog · L315-451 row events · L454-735 flashback · L738-821 touched · L824-883 slices · L886-1004 structure ·
+  L1007-1057 objects · L1060-1128 guard · L1131-1187 moved
 """
 import argparse, base64, gzip, hashlib, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -182,7 +182,7 @@ def ddl_of(sql, db):
         if kind == 'object': sch, t = split_name(m.group(2), db); return [{'schema': sch, 'table': t, 'kind': 'object', 'object': m.group(1).upper(), 'op': s.split()[0].upper()}]
         sch, t = split_name(m.group(1), db)
         r = {'schema': sch, 'table': t, 'kind': kind}
-        rn = next((x for x in re.finditer(r"(?i)'(?:[^'\\]|\\.)*'|\bRENAME\s+(?:(?:TO|AS)\s+)?" + NAME + r'\s*(?:,|$)|`[^`]*`', s) if x.group(1)), None) if kind == 'alter' else None   # not a word of a text or a name
+        rn = next((x for x in re.finditer(r"(?i)'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|/\*.*?\*/|\bRENAME\s+(?:(?:TO|AS)\s+)?" + NAME + r'\s*(?:,|$)|`[^`]*`', s) if x.group(1)), None) if kind == 'alter' else None   # not a word of a text or a name
         if rn: sb, tb = split_name(rn.group(1), sch); r.update(kind='rename', to=f'{sb}.{tb}')
         elif kind == 'alter' and re.search(r'(?i)\b(TRUNCATE|DROP|EXCHANGE|DISCARD)\s+(PARTITION|TABLESPACE)\b', s): 
             r['kind'] = 'truncate'   # its rows go with no row event
@@ -660,10 +660,11 @@ def flashback(a, db, schemas, frm, to, skips):
             if not r['names'] and t in ddl_at: fb[t] = 'its structure changed after the mark and the binlog has no column names (binlog_row_metadata = FULL)'; continue
             img = resolve(r, m['cols'][t], r['names'])
             lost = [c['name'] for c in m['cols'][t] if not c['gen'] and c['name'] not in img['before']] if a.cmd != 'plan' and img and r['op'] != 'insert' else []
-            was, now = [(t, repr([d.get(c['name']) for c in m['cols'][t] if c['pk']])) for d in ((img or {}).get('before') or {}, (img or {}).get('after') or {})]
-            if r['op'] == 'insert': full.add(now)
-            elif not lost or was in full: full |= {was, now}   # an older row event of it has every column: its inverse, run last, puts them back
-            elif r['op'] == 'delete': fb[t] = f"a row deleted after the mark had no column {', '.join(lost)} any more: its value cannot be put back"; continue
+            pks = [c['name'] for c in m['cols'][t] if c['pk']]
+            was, now = [(t, repr([d[p] for p in pks])) if pks and all(p in d for p in pks) else None for d in ((img or {}).get('before') or {}, (img or {}).get('after') or {})]   # None: no key to follow the row by
+            if r['op'] == 'insert': full |= {now} - {None}
+            elif not lost or was in full: full |= {was, now} - {None}   # an older row event of it has every column: its inverse, run last, puts them back
+            elif r['op'] == 'delete' or was != now or not was: fb[t] = f"a row deleted or given a new key after the mark had no column {', '.join(lost)} any more: its value cannot be put back"; continue
             r['rimg'] = {k: {n: v[1] for n, v in d.items()} for k, d in (resolve(r, m['cols'][t], r['names']) or {}).items()}
         for t in {f"{r['s']}.{r['t']}" for r in rows} & set(cut):
             if t in m['cols'] and not any(c['pk'] for c in m['cols'][t]): fb.setdefault(t, 'no primary key: rows written between the mark and its slice cannot be told apart')
@@ -742,7 +743,7 @@ def touched_sql(sql, out):
         for d in ddl_of(st, ''):
             if not d['table'] or d['kind'] in ('database', 'unknown', 'object'): continue
             kind = {'drop': 'table', 'truncate': 'table'}.get(d['kind'], 'create')
-            cols = [x.group(2).strip('`"') for x in re.finditer(r'(?i)\b(DROP|MODIFY|CHANGE|RENAME(?=\s+COLUMN\b))\s+(?:COLUMN\s+)?(?!(?:INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION)\b)([`"\w]+)', st)] if d['kind'] == 'alter' else []
+            cols = [x.group(2).strip('`"') for x in re.finditer(r'(?i)\b(DROP|MODIFY|CHANGE|RENAME(?=\s+COLUMN\b))\s+(?:COLUMN\s+)?(?!(?:INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION)\b)([`"\w]+)', st)] if re.match(r'(?i)ALTER', st) else []
             out.append({'table': d['table'], 'kind': 'column' if cols else kind, 'columns': cols, 'to': (d.get('to') or '').split('.')[-1]})
             if d.get('to'): out.append({'table': d['to'].split('.')[-1], 'kind': 'create', 'columns': []})
 
@@ -808,6 +809,9 @@ def touched_cmd(a):
         else: touched_sql(text, out)
     for i, x in reversed(list(enumerate(out))):   # renamed away, then dropped / truncated there or its name used again: its rows go with no row event
         if x.get('to') and any(y['table'].lower() == x['table'].lower() or y['table'].lower() == x['to'].lower() and y['kind'] == 'table' for y in out[i + 1:]): x['kind'] = 'table'
+        elif x.get('to'):   # renamed, then its columns dropped / changed under the new name: they lie in the old one now
+            x['columns'] = x['columns'] + [c for y in out[i + 1:] if y['table'].lower() == x['to'].lower() for c in y['columns']]
+            if x['columns']: x['kind'] = 'column'
     by = {}
     for x in out:   # one item per table: table > column > create, columns merged
         y = by.setdefault(x['table'].lower(), {'table': x['table'], 'kind': 'create', 'columns': []})

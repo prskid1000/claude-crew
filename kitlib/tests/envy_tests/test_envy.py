@@ -326,6 +326,12 @@ TRAIN_WANT = {
     'drop-new': {'results': {'q1': 'live: ', 'q2': 'live: '}, 'layers': {}},
     'again-killed': {'results': {'q1': 'failed: killed: by owner: not your branch, deploy again'}, 'shas': {'api': ['s0']}},   # the live version stays, in both repos
     'again-breaks': {'results': {'q1': 'rejected: web : the build fails with this branch (and passes without it): web breaks'}, 'shas': {'api': ['s0'], 'web': ['s0']}},
+    'again-conflict': {'results': {'q1': 'refused: web : conflicts'}, 'shas': {'api': ['s0']}},   # web is not released: its live s0 runs on
+    'again-repairs': {'results': {'q1': 'live: ', 'q2': 'rejected: web : the build fails with this branch (and passes without it): web breaks'}, 'shas': {'api': ['s1'], 'web': ['s1']}},
+    'again-dropped': {'results': {'q1': 'failed: its new version failed: the live layer stays',
+                                  'q2': 'rejected: web : the build fails with this branch (and passes without it): web breaks'}, 'shas': {'api': ['s0'], 'web': ['s0']}},
+    'again-dropped-one': {'results': {'q1': 'failed: its new version failed: the live layer stays',
+                                      'q2': 'rejected: api : the build fails with this branch (and passes without it): api breaks'}, 'shas': {'api': ['s0'], 'web': ['s0']}},
     'dep-down': {'results': {'q1': 'live: '},
                  'notes': ['api kept release 2 but is not up (api: dependency down: db): it starts when its dependency is up (no rollback)'],
                  'log': 'sync api b0,b1; build api; start api 2; stop api',
@@ -342,7 +348,7 @@ TRAIN_WANT = {
 
 
 @pytest.mark.parametrize('case', ['none', 'same', 'inputs', 'ok', 'culprit', 'base-fails', 'killed', 'killed-late', 'other-repo', 'switch-fails', 'half-fails', 'half-drop', 'rebuild-fails', 'drop-build', 'drop-rebuild', 'drop-again',
-                                  'drop-killed', 'drop-flaky', 'drop-order', 'drop-new', 'again-killed', 'again-breaks',
+                                  'drop-killed', 'drop-flaky', 'drop-order', 'drop-new', 'again-killed', 'again-breaks', 'again-conflict', 'again-repairs', 'again-dropped', 'again-dropped-one',
                                   'dep-down', 'smoke', 'mig'])
 def test_run_train_outcomes(monkeypatch, tmp_path, case):
     """daemon run_train: results, notes and build / sync / start calls per case (nothing changed, inputs unchanged, a bisected culprit,
@@ -363,16 +369,21 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
             'drop-rebuild': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b1', 's1')], 'drop-again': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b0', 's0')],
             'drop-killed': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}], 'drop-order': [{'id': 'q1', 'kind': 'drop', 'branch': 'bx'}], 'drop-flaky': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b1', 's1')],
             'drop-new': [dep('q1', 'b1', 's1'), {'id': 'q2', 'kind': 'drop', 'branch': 'b1'}], 'again-killed': [dep('q1', 'b0', 's1')], 'again-breaks': [dep('q1', 'b0', 's1')],
+            'again-conflict': [dep('q1', 'b0', 's1')], 'again-repairs': [dep('q1', 'b0', 's1'), dep('q2', 'b1', 's2')],
+            'again-dropped': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b0', 's1')],
+            'again-dropped-one': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b0', 's1', shas={'api': 's1'})],
             'mig': [dep('q1', 'b1', 's1', migrations={'api': True})]}.get(case) or [dep('q1', 'b1', 's1')]
     st = {'train': {'id': 't1', 'requests': [r['id'] for r in reqs]}, 'requests': reqs, 'release': {'n': 1, 'repos': {n: {'targetSha': 't0'} for n in repos}},
           'services': {n: {'status': 'up'} for n in repos}, 'leases': {}, 'holds': {}}
     synced, shas = {}, {}
 
     def sync(e, r, ls, base=None, no_fetch=False):
+        bad = [l for l in ls if case == 'again-conflict' and r['name'] == 'web' and l['sha'] == 's1']
+        ls = [l for l in ls if l not in bad]
         synced[r['name']], shas[r['name']] = [l['branch'] for l in ls], [l['sha'] for l in ls]
         assert len(set(synced[r['name']])) == len(ls)   # never two versions of one branch
         log.append(f"sync {r['name']} {','.join(synced[r['name']])}")
-        return {'kept': list(ls), 'targetSha': 't0', 'dropped': []}
+        return {'kept': list(ls), 'targetSha': 't0', 'dropped': [{'layer': l, 'why': 'conflicts'} for l in bad]}
 
     def build(e, rn):
         if kills:
@@ -384,7 +395,8 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
             or (('b1 breaks' if rn == 'web' and 'b1' in synced[rn] else 'api needs b1' if synced[rn] == ['b0', 'b2'] else '') if case == 'rebuild-fails' else '') \
             or ('api needs b0' if case == 'drop-build' and rn == 'api' and not synced[rn] else '') \
             or ('web is flaky' if rn == 'web' and case == 'drop-flaky' and sum(x.startswith('build web') for x in log) in (0, 3) else '') \
-            or ('web breaks' if rn == 'web' and (case == 'drop-order' and 'bx' not in synced[rn] or case == 'again-breaks' and 's1' in shas[rn]) else '') \
+            or ('web breaks' if rn == 'web' and (case == 'drop-order' and 'bx' not in synced[rn] or case in ('again-breaks', 'again-dropped') and 's1' in shas[rn] or case == 'again-repairs' and set(shas[rn]) & {'s0', 's2'}) else '') \
+            or ('api breaks' if rn == 'api' and case == 'again-dropped-one' and 's1' in shas[rn] else '') \
             or (('b1 breaks' if rn == 'web' and synced[rn] else 'api needs b1' if rn == 'api' and not synced[rn] else '') if case == 'drop-rebuild' and synced[rn] != ['b0'] else '')
         log.append(f"build {rn}{' ERR' if err else ''}")
         return err
