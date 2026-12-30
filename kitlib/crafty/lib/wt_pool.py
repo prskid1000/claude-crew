@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-485 lanes · L488-702 names · L705-798 helpers ·
-  L801-1274 branches · L1277-1309 sweep · L1312-1395 pool · L1398-1451 progress · L1454-1469 moved
+Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-485 lanes · L488-702 names · L705-802 helpers ·
+  L805-1278 branches · L1281-1318 sweep · L1321-1411 pool · L1414-1467 progress · L1470-1485 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -707,6 +707,10 @@ class WtError(Exception):
     """A failure inside a wt verb: crafty wt prints 'Wt FAILED: <msg>', exit 1."""
 
 
+class NoWorktreeList(WtError):
+    """git gave no worktree list for one repo (a lock, a timeout): never read as "none", never a stop for the other repos."""
+
+
 def g(d, *a, timeout=120):
     """G: git or WtError 'git <args>: <output>'."""
     r = git(d, *a, timeout=timeout)
@@ -919,7 +923,7 @@ def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
     once(ctx, 'keep', lambda: keep_branch_rx(repo))
     try:
         once(ctx, 'out', lambda: {w['branch']: w['path'] for w in worktrees(repo) if w['branch']})
-    except WtError as e:
+    except NoWorktreeList as e:
         return v(False, f'no worktree list: {e}')
     once(ctx, 'bases', bases)
     if re.search(ctx['keep'], branch, re.I):   # case ignored, as the sweep and pool checks of keep_branch_rx
@@ -1291,11 +1295,16 @@ def repo_dirs():
 
 
 def worktrees(repo):
-    """Return git worktrees for repo as [{path, branch, head}] with forward slashes; WtError when git gives no list (never read as "none")."""
-    if not osp.exists(osp.join(repo, '.git')):   # no checkout there
+    """Return git worktrees for repo as [{path, branch, head}] with forward slashes; NoWorktreeList when git gives none."""
+    if not osp.isdir(repo):
         return []
+    r = git(repo, 'worktree', 'list', '--porcelain', timeout=120)   # param-ok: hang bound
+    if r.code:
+        if 'not a git repository' in (r.err or '').lower() and not osp.exists(osp.join(repo, '.git')):
+            return []
+        raise NoWorktreeList(f"git -C {repo} worktree list: {((r.out or '') + ' ' + (r.err or '')).strip()}")
     out, cur = [], None
-    for l in g(repo, 'worktree', 'list', '--porcelain').splitlines() + ['']:
+    for l in (r.out or '').splitlines() + ['']:
         if l.startswith('worktree '):
             cur = {'path': l[9:].replace('\\', '/'), 'branch': '', 'head': ''}
         elif not l.strip():
@@ -1356,7 +1365,14 @@ def use_pool_total(repo, reserve):
         used = 0
         cos = dict.fromkeys(_full(x) for x in [str(r['checkout']) for r in _repos() if r.get('checkout') and osp.exists(str(r['checkout']))] + [repo] if x)
         for co in cos:
-            crl, cs = osp.basename(co), slots(co)
+            crl = osp.basename(co)
+            try:
+                cs = slots(co)
+            except NoWorktreeList:   # another repo: its whole size counts
+                if _same(co, _full(repo)):
+                    raise
+                used += pool_size(co)
+                continue
             have, cps = {s['n'] for s in cs}, pool_size(co)
             used += len(cs) + sum(1 for n in range(1, cps + 1) if n not in have and (lambda o: bool(o and o.get('creating') and _lease_alive(o)))(read_slot_lease(slot_file(slot_leaf(n, crl)))))
         if used < t:

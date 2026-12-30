@@ -83,6 +83,37 @@ def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
     with pytest.raises(P.WtError, match='worktree list'):
         P.wt_lease(o)
     assert held.exists()
+    o.wait_minutes, asked = 5, []   # with time left it asks again and keeps its place
+
+    def wait(sec):
+        asked.append(sec)
+        if len(asked) > 1:
+            raise KeyboardInterrupt
+    monkeypatch.setattr('_kit.net.poll_wait', wait)
+    with pytest.raises(KeyboardInterrupt):
+        P.wt_lease(o)
+    assert asked == [20, 20] and held.exists()
+    monkeypatch.setattr(P, 'git', real)   # a slot whose holder is gone changes hands: the edits put aside for its branch stay in their file
+    s, aside = tmp_path / P.slot_leaf(1, 'repo'), tmp_path / 'detached~1.patch'
+    git(r, 'worktree', 'add', '-q', '--detach', str(s), 'main')
+    P.set_meta(str(s), 'slot', 1)
+    P.set_meta(str(s), 'carry', str(aside))
+    aside.write_text('x')
+    monkeypatch.setattr('_kit.leases.update_lease', lambda lo: False)
+
+    def log(what, *a):
+        if what == 'release':
+            raise KeyboardInterrupt
+    monkeypatch.setattr('_kit.leases.write_lease_log', log)
+    capsys.readouterr()
+    with pytest.raises(KeyboardInterrupt):
+        P.wt_lease(o)
+    assert not P.meta(str(s), 'carry') and aside.exists() and f'git -C <worktree> apply --3way {aside}' in capsys.readouterr().out   # no lease lists a detached one
+    P.set_meta(str(s), 'carry', str(aside))
+    monkeypatch.setattr(L, 'git', lambda d, *a, **kw: real(d, 'no-such-verb'))
+    with pytest.raises(P.WtError, match='wt sync again'):   # an unread branch is no other branch
+        P.own_carry(str(s))
+    assert P.meta(str(s), 'carry')
 
 
 @pytest.mark.real

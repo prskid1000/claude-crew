@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-149 deps · L152-669 verb · L672-803 remove
+Sections: L25-82 helpers · L85-149 deps · L152-669 verb · L672-814 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -720,7 +720,18 @@ def _remove(o):
     full = P._full(d)
     want = full.replace('\\', '/')
     repo_dirs = ([P._full(o.repo)] if o.repo and osp.exists(o.repo) else []) + P.repo_dirs()
-    reg = next(({'repo': rp, 'wt': w} for rp in repo_dirs for w in P.worktrees(rp) if P._same(w['path'], want)), None)
+    reg, unread = None, []
+    for rp in repo_dirs:
+        try:
+            w = next((w for w in P.worktrees(rp) if P._same(w['path'], want)), None)
+        except P.NoWorktreeList as e:
+            unread.append(str(e))
+            continue
+        if w:
+            reg = {'repo': rp, 'wt': w}
+            break
+    if unread and not reg and not osp.exists(osp.join(d, '.git')):   # its record may be in the unread repo
+        raise WtError(f"wt remove: no repo that answered lists {d}, and git gave no worktree list for: {'; '.join(unread)}: run it again")
     in_root = any(x and P._same(x, osp.dirname(full)) for x in roots + [o.root])   # a root's direct child, never a folder inside a worktree
     if not osp.exists(d):   # removed already: prune + branch; unknown and outside the roots = typo
         if reg:
