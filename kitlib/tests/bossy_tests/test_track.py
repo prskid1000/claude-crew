@@ -141,6 +141,23 @@ def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, mon
     monkeypatch.setattr(track.host, 'invoke', lambda *a, **k: {'state': 'merged', 'merged_at': '2026-01-02T10:00:00Z'})
     t.promote(t.load('F1'), [])   # its fix MR merged before the failing result: never promoted on it
     assert 'no fix MR marked' in t.out[-1] and not sets
+    at = {'1': '2026-01-02T10:00:00Z', '9': '2026-01-04T10:00:00Z'}
+    monkeypatch.setattr(track.host, 'invoke', lambda op, a=None, **k: {'state': 'merged', 'merged_at': at[str(a['n'])]} if op == 'mr.get' else [])
+    from crafty.lib import task_status
+    write = lambda was, to: task_status.status_write('F1', to, '', {'id': 'F1', 'name': 'x', 'status': was})
+    for was in ('in progress', 'failed testing'):   # its fix round runs, or it is still failed: the old MRs never promote it, nor does a direct status call
+        for refs, moves in ((['w!1'], False), (['w!1', 'w!9'], True)):
+            st['F1'] = was
+            sets.clear()
+            jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, mrs=refs, routedMrs=refs[1:]))
+            t.promote(t.load('F1'), [])
+            assert bool(sets) == moves and (moves or 'no fix MR marked' in t.out[-1]), (was, refs, t.out[-1])
+            assert [('no fix MR marked' in write(was, to)) for to in ('promoted', 'inTest')] == [not moves] * 2, (was, refs)
+    assert task_status.status_write('F1', 'promoted', 'the owner says so', {'id': 'F1', 'name': 'x', 'status': 'failed testing'}) == ''
+    jsonio.update_task_index('F1', lambda x: x.update(envRuns=[], parent='P9'))
+    jsonio.update_task_index('P9', lambda x: x.update(envRuns=[{'fail': 1, 'at': '2026-01-03T10:00:00Z'}]))
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1'], routedMrs=[]))
+    assert not write('in progress', 'promoted') and 'no fix MR marked' in write('failed testing', 'promoted')   # its parent's failure holds a failed subtask only
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(done=False, routedMrs=[]))
     st['F1'], mrs['w!3'] = 'review', 'closed'
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!3']))

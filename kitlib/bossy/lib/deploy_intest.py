@@ -19,12 +19,12 @@ def track_blocker(task_id, trk=None, status='', opn=()):
     o = ((trk if trk is not None else jsonio.read_tracking()) or {}).get('tasks', {}).get(task_id)
     if not isinstance(o, dict):
         return ' (not tracked: bossy.py track add -Task ' + task_id + ')'
-    from bossy.lib.track import fix_mrs
+    from bossy.lib import track as tr
     mrs = [m for m in _ls(o.get('mrs')) if m]
     subs = ', '.join(f"{s.get('id')} '{s.get('status')}'" for s in opn)
     why = (f"promotion held: {o['holdPromotion']}" if o.get('holdPromotion') else f'it follows its {len(opn)} open subtask(s): {subs}' if opn
            else 'no MRs tracked (fix MRs: track add)' if not mrs
-           else f'failed testing, no fix MR marked that merged after it failed (track add -Task {task_id} -Mrs <fix MR>)' if tracker.status_is(status, 'failedTesting') and not fix_mrs(task_id, o)
+           else tr.no_fix(task_id, o) if tracker.status_is(status, 'failedTesting') and not tr.fix_mrs(task_id, o) or tracker.status_is(status, 'inProgress') and tr.unfixed(task_id, o, failed=False)
            else str(o.get('lagLine') or '') or ('all MRs merged, promotion pending' if o.get('mergedSeenAt') else f"open MR(s): {', '.join(mrs)}"))
     rts = [str(x.get('to')) for x in _ls(o.get('routes')) if isinstance(x, dict) and x.get('to')]
     route = f"; routed to {', '.join(rts)}, no fix MR yet" if rts and not any(_ls(o.get('routedMrs'))) else ''
@@ -252,7 +252,7 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
             o = track.get(id_) or {}
             from crafty.lib import task_items as ti
             opn = [s for s in _ls(info.get('subtasks')) if isinstance(s, dict) and not tracker.status_is(str(s.get('status') or ''), 'closed', sc)]   # a parent follows its open subtasks
-            on = _ls(o.get('liveOn')) if o.get('done') and not o.get('holdPromotion') and not opn and not tracker.status_is(st, ['closed', 'inTest', 'failedTesting']) else []
+            on = _ls(o.get('liveOn')) if o.get('done') and not o.get('holdPromotion') and not opn and not tracker.status_is(st, ['closed', 'inTest', 'failedTesting']) and not (tracker.status_is(st, 'inProgress') and trk.unfixed(id_, o, failed=False)) else []
             out(f"LIVE  {id_}  status '{st}', every MR live on {', '.join(on)}, not {src_role}{track_blocker(id_, {'tasks': track}, st)}" if on else
                 f"SKIP  {id_}  status '{st}', not {src_role}{track_blocker(id_, {'tasks': track}, st, ti.open_subtasks(info)) if not tracker.status_is(st, ['closed', 'inTest']) else ''}")
             continue

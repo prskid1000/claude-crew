@@ -20,8 +20,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L33-144 helpers · L147-277 work · L280-299 slot · L302-407 records · L410-540 flags · L543-575 status agents ·
-  L578-613 verb"""
+Sections: L33-147 helpers · L150-283 work · L286-305 slot · L308-413 records · L416-547 flags · L550-582 status agents ·
+  L585-620 verb"""
 import datetime, hashlib, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
@@ -125,7 +125,10 @@ def _live_rows(rows, now, grace):
             return True
         m = util.minutes_since(r.get('beat'), now)
         return m is not None and m < grace
-    return [r for r in rows if live(r)]
+    up = [r for r in rows if live(r)]
+    own = lambda r: '' if r.get('type') == 'coordinator' or osp.splitext(osp.basename(str(r.get('transcript') or '')))[0] == r.get('callerSession') else str(r.get('transcript') or '')
+    txs = {own(r) for r in up} - {''}   # an agent that joined again: its worktrees may stand on its older row only
+    return [r for r in rows if r in up or r.get('status') == 'left' and own(r) in txs]
 
 
 def format_agent(type_, desc, prompt):
@@ -236,7 +239,9 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         dead = [r for r in all_ if r not in rows and orphan_live(p, b, [r])]
         dead.sort(key=lambda r: (str(r.get('status')) != 'left', str(r.get('beat') or '')), reverse=True)   # a cleanly left row last
         d = dead[0] if dead else {}
-        if d.get('agent'):
+        if not dirty and content_landed(kit, b, f'origin/{base}'):
+            rl = _drop_cmd(base)
+        elif d.get('agent'):
             ag, run, ho = d['agent'], str(d.get('run') or ''), str(d.get('handoff') or '')
             of, dr, hl = (f'run {run} of ' if run else ''), (f' -Run {run}' if run else ''), (f' and its handoff {ho}' if ho else '')
             un = '' if (st := units.state(d)).get('done') else st.get('unit')
@@ -244,8 +249,6 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
                               f"Resume {of}{ag} ({d.get('subject') or ''}): it died with unlanded work ({said}). "
                               f'Read first: python -X utf8 {_dev()} checkpoint -Agent {ag}{dr} -Read{hl}; its kind and next step are there. '
                               f'Continue in its worktree {p} (branch {b}; board check -Worktree claims it), never a second one; land through bossy.py land take.')
-        elif not dirty and content_landed(kit, b, f'origin/{base}'):
-            rl = _drop_cmd(base)
         else:
             rl = format_agent('kitty', f'recover orphan {b}', f'Kind recover. Orphan {osp.basename(p)}: branch {b} ({p}), no board row: {said}. '
                               f'Compare with origin/{base}, then land, fold or drop it with the reason; remove its worktree and branch.')
@@ -272,9 +275,12 @@ def _dev():
     return osp.join(paths.KITLIB, 'crafty', 'crafty.py')
 
 
+LANDED = 'its work is on origin/'   # nothing is lost: a script drops it, no red row
+
+
 def _drop_cmd(base):
     """The relaunch of a branch whose work is already on the base: a script drops it, no agent."""
-    return f"its work is on origin/{base}: python -X utf8 {osp.join(paths.KITLIB, 'bossy', 'kitbag.py')} audit recover --fix drops it (once nothing runs)"
+    return f"{LANDED}{base}: python -X utf8 {osp.join(paths.KITLIB, 'bossy', 'kitbag.py')} audit recover --fix drops it (once nothing runs)"
 
 
 # ---- slot: a pool slot lease with no live holder past the grace (supervise -AutoFix)
@@ -520,7 +526,8 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
         sha, whole = _handed_in(o)
         if whole:
             continue
-        lvl, do = ('WATCH', f"Its MR's head {sha[:9]} is newer but not all of origin/wip/{o.get('branch')}: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>; work missing there: {o.get('relaunch')}") if sha else ('ACT', o.get('relaunch'))
+        lvl, do = ('WATCH', f"Its MR's head {sha[:9]} is newer but not all of origin/wip/{o.get('branch')}: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>; work missing there: {o.get('relaunch')}") \
+            if sha else ('WATCH' if str(o.get('relaunch')).startswith(LANDED) else 'ACT', o.get('relaunch'))
         age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
         out.append({'level': lvl, 'what': f"ORPHAN: {_area_of(o)}: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
                     'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{do} (record {o['file']})", 'gate': _gate(o)})

@@ -1,4 +1,6 @@
 """check: crafty.py check -Step test on folders, scripts, mixed lists and bare spec names (crafty check -Show). Usage: python -X utf8 kitlib/tests/kit_tests.py --area check. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import subprocess
+
 import pytest
 
 from helpers import _py
@@ -40,6 +42,10 @@ def test_check_tests_mixed_list_and_bare_ng_specs(module_kit, py_val, tmp_path):
     show = lambda t: [ln[len('test : '):] for ln in _check_show(module_kit, str(tmp_path), t).splitlines() if ln.startswith('test : ')]
     assert show('src/a.spec.ts,src/b.render.spec.ts') == ['yarn test:unit src/a.spec.ts', 'ng test --include src/b.render.spec.ts']
     assert show('src/a.spec.ts') == ['yarn test:unit src/a.spec.ts'] and show('src/b.render.spec.ts') == ['ng test --include src/b.render.spec.ts']
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
+    for t in ('./src/b.render.spec.ts', 'src\\b.render.spec.ts', str(tmp_path / 'src' / 'b.render.spec.ts'), 'b.render.spec.ts'):   # any spelling of a spec the include has stays with ng
+        assert len(got := show(t)) == 1 and got[0].startswith('ng test --include '), (t, got)
+    assert show('src') == ['yarn test:unit src/a.spec.ts', 'ng test --include src/b.render.spec.ts']   # a folder: each spec to its own runner
 
 
 @pytest.mark.real   # crafty.py check -Show end to end
@@ -184,6 +190,13 @@ def test_cmd_run_is_the_proof_only_with_a_test_count(kit_env, tmp_path, monkeypa
                 'node -pe "1" jest', 'npx jest $(x)', 'mvn -f D:/other/pom.xml test'):
         with pytest.raises(cli.Stop):
             run(bad)
+    ng = tmp_path / 'ng'   # the unit runner names a spec it cannot run and exits 0: no pass, no proof
+    (ng / 'src').mkdir(parents=True)
+    for f, t in {'.claude-stack.json': '{"stack": "angular", "commands": {"test": "ng test --include {tests}"}}', 'package.json': '{"scripts": {"test:unit": "node unit.js"}}', 'yarn.lock': '', 'src/a.spec.ts': '',
+                 'angular.json': '{"projects": {"a": {"root": "", "architect": {"test": {"options": {"include": ["src/**/*.render.spec.ts"]}}}}}}'}.items():
+        (ng / f).write_text(t)
+    for said[0], rc in (('20 passed, 0 failed, 2 not run', 5), ('20 passed, 0 failed, 0 not run', 0)):
+        assert check(dir=str(ng), step='test', tests='src/a.spec.ts') == rc
     (repo / 'dirty.py').write_text('x')
     with pytest.raises(cli.Stop):
         run('npx jest a.spec.ts')

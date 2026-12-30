@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L23-71 lock · L74-165 repo · L168-225 python env · L228-326 e2e lanes · L329-518 e2e · L521-549 migrations ·
-  L552-941 steps
+  L552-947 steps
 """
 import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -569,23 +569,26 @@ def fill_batches(cmd, key, items, sep):
 
 
 def ng_unit(d, tests):
-    """(specs the ng test targets' own `include` leaves out, the command that runs them: the test:unit script, else the fallback
-    runner): their tsconfig lacks such a spec, ng fails on it. ([], '') = no target has an include, or all specs are ng's."""
+    """(tests for ng, specs its test targets' own `include` leaves out, the command that runs those: the test:unit script, else the
+    fallback runner): their tsconfig lacks such a spec, ng fails on it. No target with an include, or all specs are ng's: (tests, [], '')."""
     from crafty.lib.stack_presets import node_pm, node_run, node_spec_cmd, node_tools
     ts = [(str(p.get('root') or ''), t.get('options') or {}) for p in ((read_json(osp.join(d, 'angular.json'), {}) or {}).get('projects') or {}).values()
           if (t := (p.get('architect') or p.get('targets') or {}).get('test'))]
     globs = [f'{r}/{g}'.lstrip('/') for r, o in ts for g in o.get('include') or []]
-    if not globs or not all(o.get('include') for _, o in ts):
-        return [], ''
-    tracked, out = None, []
-    for t in tests:
-        if '*' in t:   # a bare spec name: the files it means
-            tracked = _lines(d, 'ls-files') if tracked is None else tracked
-        fs = [f for f in tracked if test_glob(f, t)] if '*' in t else [t]
-        if fs and not any(test_glob(f, globs) for f in fs):
-            out += [(t, f) for f in fs]
     cmd = node_run(node_pm(d), 'test:unit', '{tests}') if 'test:unit' in node_tools(d)['scripts'] else node_spec_cmd()
-    return (out, cmd) if out and cmd else ([], '')
+    if not cmd or not globs or not all(o.get('include') for _, o in ts):
+        return tests, [], ''
+    tracked, ng, unit = None, [], []
+    for t in tests:
+        p = t if '*' in t else osp.relpath(osp.join(d, t), d).replace('\\', '/')
+        fs = [p]
+        if '*' in t or osp.isdir(osp.join(d, p)):   # a bare spec name or a folder: the files it means
+            tracked = _lines(d, 'ls-files', '--cached', '--others', '--exclude-standard') if tracked is None else tracked
+            fs = [f for f in tracked if (test_glob(f, t) if '*' in t else (p == '.' or f.startswith(p + '/')) and f.endswith('.spec.ts'))]
+        own = [f for f in fs if not test_glob(f, globs)]
+        unit += own
+        ng += [f for f in fs if f not in own] if own else [t]
+    return ng, list(dict.fromkeys(unit)), cmd if unit else ''
 
 
 def test_file(d, name):
@@ -779,10 +782,10 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 tl = [f'"{x}"' if ' ' in x else x for x in tl]   # quote a spaced path at fill time
             if '--include {tests}' in cmd and re.search(r'\bng\b|angular', cmd + st['stack'], re.I):   # ng matches paths: a bare spec name found nothing
                 tl = [t if re.search(r'[/\\*]', t) or osp.exists(osp.join(d, t)) else '**/' + re.sub(r'(\.spec)?(\.ts)?$', '', t) + '.spec.ts' for t in tl]
-                own, unit = ng_unit(d, tl)
+                tl, own, unit = ng_unit(d, tl)
                 if own:
                     print(f'[check] {len(own)} spec(s) outside the ng test target\'s include: run by {unit.split(" {tests}")[0]}')
-                    pre, tl = fill_batches(unit, '{tests}', [f for _, f in own], ' '), [t for t in tl if t not in {x for x, _ in own}]
+                    pre = fill_batches(unit, '{tests}', own, ' ')
             m = re.match(r'^(?P<py>.+?)\s+-m\s+(pytest|unittest)\b', cmd) if st['stack'] == 'python' else None
             py_run = m.group('py') if m else None
             if py_run:   # plain test_*.py scripts (no test cases): run below (0 tests found = exit 5); a folder with cases: the runner's
@@ -906,6 +909,9 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                     cs.save_stamp(d, slot, rc, run_log, cs.run_failures((read_text(run_log) or '').splitlines()), ck)
                 print(f"[check] {s} FAILED (exit {rc}){f'; log {run_log} (read a range, never rerun to see more)' if run_log else ''}")
                 return rc
+            if bi < len(pre) and (m := re.search(r'\b([1-9]\d*) not run\b', read_text(run_log) or '')):   # the unit runner names a spec it cannot run and still exits 0
+                print(f'[check] exit 5: {m.group(1)} spec(s) NOT RUN by the unit runner: not a pass (log {run_log})')
+                return 5
             if s == 'test' and tl and re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) and not ct.tests_ran(d, bt0.timestamp()):   # its flags let a name that matches nothing pass
                 print(f'[check] exit 5: no test ran for -Tests {tests}: no such test class (not a pass)')
                 return 5

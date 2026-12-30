@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-539 status roles"""
+Sections: L16-545 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -280,6 +280,12 @@ def status_write(id, status, back, was):
         return f"SKIPPED: {id} kept '{was.get('status')}': {own} owns its code round, not {ag}"
     if not back and cur and not status_edge(cur, status):
         return f"SKIPPED: {id} kept '{was.get('status')}': {cur} -> {status} is no role transition (a new code round on it: -Back '<why>')"
+    if not back and status in ('promoted', 'inTest') and cur in ('failedTesting', 'inProgress'):
+        from _kit.jsonio import read_tracking
+        from bossy.lib import track
+        o = _d(read_tracking()['tasks'].get(_s(id)))
+        if track.unfixed(_s(id), o, failed=cur == 'failedTesting'):
+            return f"SKIPPED: {id} kept '{was.get('status')}': {track.no_fix(id, o)}"
     held = parent_hold(id, was) if status == 'inTest' else ''
     if held:
         return f'SKIPPED: {id} not set to inTest: {held}'

@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1177 track · L1180-1224 rebuild · L1227-1241 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1200 track · L1203-1247 rebuild · L1250-1264 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -142,28 +142,51 @@ def retire_fix(task):
     jsonio.update_tracking(change)
 
 
-def failed_at(task):
-    """When its newest failing QA result (its own, or its parent's: a subtask fails with it) was tested; None = no result kept."""
+def failed_at(task, up=True):
+    """When its newest failing QA result (its own; up: or its parent's, a subtask fails with it) was tested; None = no result kept."""
     ix = jsonio.read_state(paths.task_file(task)) or {}
-    up = jsonio.read_state(paths.task_file(str(ix['parent']))) or {} if ix.get('parent') else {}
-    return max((at for r in [*(ix.get('envRuns') or []), *(up.get('envRuns') or [])] if r and int(r.get('fail') or 0) > 0
+    par = jsonio.read_state(paths.task_file(str(ix['parent']))) or {} if up and ix.get('parent') else {}
+    return max((at for r in [*(ix.get('envRuns') or []), *(par.get('envRuns') or [])] if r and int(r.get('fail') or 0) > 0
                 and (at := util.parse_at(r.get('tested') or r.get('at')))), default=None)
 
 
-def fix_mrs(task, o):
-    """A failed task's fix MRs; [] unless one is open or merged after its newest failing QA result (an unread one proves nothing)."""
-    fx = [m for m in (o or {}).get('routedMrs') or [] if m]
-    since = failed_at(task) if fx else None
-    for m in reversed(fx if since else []):
+def _after(refs, since, opened=False):
+    """One of these MRs merged after since (opened: or is open); an unread one proves nothing."""
+    for m in reversed(refs):
         repo, _, n = str(m).rpartition('!')
         try:
             r = host.invoke('mr.get', {'repo': proj_path(repo), 'n': n}) or {}
         except Exception:
             continue
         at = util.parse_at(r.get('merged_at'))
-        if r.get('state') == 'opened' or at and at > since:
-            return fx
-    return [] if since else fx
+        if opened and r.get('state') == 'opened' or at and at > since:
+            return True
+    return False
+
+
+def fix_mrs(task, o):
+    """A failed task's fix MRs; [] unless one is open or merged after its newest failing QA result."""
+    fx = [m for m in (o or {}).get('routedMrs') or [] if m]
+    since = failed_at(task) if fx else None
+    return fx if not since or _after(fx, since, opened=True) else []
+
+
+def unfixed(task, o, failed=True):
+    """Its newest QA result that failed has no MR of the task (tracked, else found by its tag) merged after it. failed=False: a task in progress, only its own result."""
+    from crafty.lib.task_items import task_merged_mrs
+    since = failed_at(task, up=failed)
+    return bool(since) and not _after(_linked(o), since) and not _after(task_merged_mrs(task, o) or [], since)
+
+
+def _linked(o):
+    return _uniq([m for k in ('mrs', 'routedMrs') for m in (o or {}).get(k) or [] if m])
+
+
+def no_fix(task, o):
+    """The one text of a hold on unfixed / fix_mrs."""
+    old = ', '.join(_linked(o))
+    return f"failed testing, no fix MR marked that merged after it failed{f' ({old}: older, or not read)' if old else ''}: " \
+           f"bossy.py track add -Task {task} -Mrs <newer fix MR>; none needed, on a person's word: crafty.py tracker status {task} promoted -Back '<why>'"
 
 
 def run_track(action='show', **kw):
@@ -1060,8 +1083,8 @@ class _Track:
             if not quiet:
                 self.say(f"DONE {tk}: all MRs merged; status '{now}' kept (already past promoted)")
             return
-        if tracker.status_is(now, 'failedTesting') and not fix_mrs(tk, o):
-            self.hold(f'HOLD {tk}: failed testing, no fix MR marked (its merged MRs predate the failure): bossy.py track add -Task {tk} -Mrs <fix MR>')
+        if tracker.status_is(now, 'failedTesting') and not fix_mrs(tk, o) or tracker.status_is(now, 'inProgress') and unfixed(tk, o, failed=False):
+            self.hold(f'HOLD {tk}: {no_fix(tk, o)}')
             return
         todo = list(o.get('onMerged') or [])
         for q in range(len(todo) - 1, -1, -1):

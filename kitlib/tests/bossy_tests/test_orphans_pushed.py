@@ -80,6 +80,17 @@ def test_the_land_train_branch_is_no_orphan(kit_env, origin_clone):
     orphans.orphan_work(kit=str(kc), board=[], grace_min=10)
     rec = orphans.jsonio.read_json(osp.join(orphans.paths.kit_path('orphans'), 'kit-picked.json'))
     assert 'audit recover --fix' in rec['relaunch'] and not orphans.content_landed(str(kc), 'origin/kit/train')
+    wt = kc.parent / 'late-.claude'   # its commits are on main as other commits and its agent is gone: dropped by the script, no agent, no red row
+    git(kc, 'worktree', 'add', '-q', '-b', 'kit/late', str(wt), 'origin/kit/picked')
+    git(kc, 'push', '-q', 'origin', ':refs/heads/kit/picked')
+    git(kc, 'fetch', '-q', '--prune', 'origin')
+    rows = lambda: {f['who']: (f['level'], 'audit recover --fix' in f['action']) for f in orphans.supervise_flags_orphans(kit=str(kc), board=[{'agent': 'k', 'run': 'late', 'status': 'left'}])}
+    assert rows()['late-.claude'] == ('WATCH', True)
+    (wt / 'h.txt').write_text('h', encoding='utf-8')
+    git(wt, 'add', 'h.txt')
+    git(wt, 'commit', '-q', '-m', 'more', env=old)
+    assert rows()['late-.claude'] == ('ACT', False)
+    git(kc, 'worktree', 'remove', '--force', str(wt))
     git(kc, 'checkout', '-q', '-b', 'kit/ren')   # a rename: main got the new file but kept the old one
     git(kc, 'mv', 'f.txt', 'g.txt')
     git(kc, 'commit', '-q', '-m', 'ren')
@@ -240,6 +251,10 @@ def test_status_agents_reads_old_pid_rows(kit_env, tmp_path):
     main = dict(sub, agent='m', transcript=str(tmp_path / 'sid.jsonl'))   # a process's own agent (its session's transcript)
     wait = dict(sub, agent='w', beat=(now - datetime.timedelta(minutes=30)).isoformat())   # in a background wait under 3 x idle.beatMinutes: held
     assert [r['agent'] for r in orphans._live_rows([sub, main, dict(sub, agent='c', type='coordinator'), dict(sub, agent='o', callerSession=''), wait], now, 10)] == ['m', 'c', 'o', 'w']
+    again = dict(wait, agent='n', beat=wait['beat'])   # it joined again and waits: its older row, with its worktrees, lives with it; a session's own transcript proves nothing
+    old = {'agent': 'n', 'status': 'left', 'callerSession': 'sid', 'transcript': str(tx)}
+    assert [r['status'] for r in orphans._live_rows([again, old], now, 10)] == ['working', 'left'] and orphans._live_rows([old], now, 10) == []
+    assert [r['agent'] for r in orphans._live_rows([main, dict(old, transcript=main['transcript'])], now, 10)] == ['m']
 
 
 def test_a_record_with_a_live_owner_is_no_orphan(kit_env, monkeypatch):

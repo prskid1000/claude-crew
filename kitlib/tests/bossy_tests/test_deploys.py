@@ -198,24 +198,31 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
     st['F1'] = 'failed testing'   # fails again: its old fix MR is retired, never moves it twice
     deploy_intest.mark_in_test(apply=True, task=['F1'])
     assert 'MARKED' not in capsys.readouterr().out and jsonio.read_tracking()['tasks']['F1']['fixedMrs'] == ['w!2']
-    # a fix MR moves a failed task only when it merged after the newest failing QA result (its own, else its parent's); an unread merge time never does
+    # only a fix MR merged after the newest failing QA result (or its parent's) moves it; an unread one never
     qa = lambda t, *rs: jsonio.update_task_index(t, lambda x: x.update(envRuns=[{'env': 'stage', 'fail': f, 'tested': at} for f, at in rs]))
-    merged = {'2': '2026-01-02T10:00:00Z', '21': '2026-01-04T10:00:00Z', '22': None}
-    rows = {i: r for i, r in jsonio.read_tracking()['tasks'].items() if i in ('F1', 'K1')}
+    merged = {'2': '2026-01-02T10:00:00Z', '21': '2026-01-04T10:00:00Z'}
+    rows = jsonio.read_tracking()['tasks']
+    put = lambda i, f, **k: jsonio.update_tracking(lambda t: t['tasks'].update({i: {'task': i, 'mrs': f, 'done': True, **k}}))
     with monkeypatch.context() as mp:
         mp.setattr('bossy.lib.track.proj_path', lambda r: r)
         mp.setattr(deploy_intest.host, 'invoke', lambda op, a=None, **k: {'state': 'merged', 'merged_at': merged[str(a['n'])]} if op == 'mr.get' else {})
         qa('F1', (1, '2026-01-03T15:30:00+05:30'), (0, '2026-01-05T10:00:00Z'))
         jsonio.update_task_index('K1', lambda x: x.update(parent='F1'))
         off = tracker.status_off
-        for id_, was in (('F1', 'failed testing'), ('K1', 'failed testing'), ('F1', 'in progress')):   # in progress: a tracker with no such status, QA set it back
+        for id_, was in (('F1', 'failed testing'), ('K1', 'failed testing'), ('F1', 'in progress')):
             mp.setattr(tracker, 'status_off', lambda r, *a, w=was: r in ('promoted', 'review') if w == 'in progress' else off(r, *a))
             for fixes, moves in ((['w!2'], False), (['w!22'], False), (['w!2', 'w!21'], True)):
                 st[id_] = was
-                jsonio.update_tracking(lambda t, i=id_, f=fixes: t['tasks'].update({i: {'task': i, 'mrs': f, 'routedMrs': f, 'done': True}}))
+                put(id_, fixes, routedMrs=fixes)
                 deploy_intest.mark_in_test(apply=True, task=[id_])
                 o = capsys.readouterr().out
-                assert (f'MARKED  {id_}' in o) == moves == (st[id_] == 'inTest') and (moves or was == 'in progress' or 'no fix MR marked' in o), (id_, fixes, o)
+                assert (f'MARKED  {id_}' in o) == moves == (st[id_] == 'inTest') and (moves or was == 'in progress' or 'no fix MR marked' in o), o
+        mp.setattr(tracker, 'status_off', off)
+        for mrs, live in ((['w!2'], False), (['w!21'], True)):   # same for LIVE
+            st['F1'] = 'in progress'
+            put('F1', mrs, liveOn=['stage'])
+            deploy_intest.mark_in_test(apply=True, task=['F1'])
+            assert ('LIVE  F1' in (o := capsys.readouterr().out)) == live and (live or 'no fix MR marked' in o), o
     st['F1'] = 'failed testing'
     qa('F1')
     jsonio.update_tracking(lambda t: t['tasks'].update(rows))
