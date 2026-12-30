@@ -306,8 +306,8 @@ def test_an_unknown_result_word_or_a_lost_open_row_is_never_published(tmp_path, 
             results('patch', run_dir=rd, code='T1', patch=json.dumps(p))
     said('FAILED', check=True)
     results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {first: {'cause': 'seen'}}}))   # not its word: written, and the finish still refuses the row
-    with pytest.raises(BaseException, match='does not know'):
-        finalize(run_dir=rd, code='T1', no_tracker=True, check=True)
+    with pytest.raises(RuntimeError, match='does not know'):
+        finalize(run_dir=rd, code='T1', no_tracker=True)
 
 
 def test_finalize_refuses_only_a_shorter_results_file(tmp_path, capsys):
