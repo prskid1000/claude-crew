@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-739 train worker · L742-931 restore and record · L934-1350 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-743 train worker · L746-935 restore and record · L938-1354 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -255,13 +255,15 @@ def _train_repo(c, rn):
     # warm lane (owner 2026-11-25): unchanged layers, no refresh -> stays on its live target commit; a target move alone rebuilds nothing
     pin_base = shared_builds.get_train_pin_base(st, rn, _keys(c.want[rn]), prev_keys, [q.get('kind') for q in c.reqs])
     res = code.sync_repo(e, r, list(c.want[rn]), base=pin_base) if pin_base else code.sync_repo(e, r, list(c.want[rn]))
-    _train_dropped(c, rn, res, is_new)
-    lost = [(d.get('layer') or {}).get('branch') for d in res.get('dropped') or [] if is_new(d.get('layer') or {})]
-    old = {l.get('branch'): l for l in c.cur[rn] if l.get('branch') in lost}
-    if old:   # a new version that does not merge: the live one stays, here as in the other repos
-        want = [old.get(l.get('branch'), l) for l in c.want[rn] if l.get('branch') in old or l.get('branch') not in lost]
-        res = code.sync_repo(e, r, want, base=pin_base) if pin_base else code.sync_repo(e, r, want)
+    want = list(c.want[rn])
+    for _ in range(len(want) + 1):   # a new version that does not merge: the live one stays, here as in the other repos; that one can push out the next new version
         _train_dropped(c, rn, res, is_new)
+        lost = [(d.get('layer') or {}).get('branch') for d in res.get('dropped') or [] if is_new(d.get('layer') or {}) and not str(d.get('why')).startswith('merged into')]
+        old = {l.get('branch'): l for l in c.cur[rn] if l.get('branch') in lost}
+        if not old:
+            break
+        want = [old.get(l.get('branch'), l) for l in want if l.get('branch') in old or l.get('branch') not in lost]
+        res = code.sync_repo(e, r, list(want), base=pin_base) if pin_base else code.sync_repo(e, r, list(want))
     kept = list(res.get('kept') or [])
     target_sha = res.get('targetSha')
     missing = [s for s in c.svcs if s.get('artifact') and config.repo_of(e, s) == rn and not shared_builds.test_release_artifact(s, _sv(st, s['name']).get('artifact'))]
@@ -367,9 +369,11 @@ def _train_culprits(c, rn, is_new, bst):
     phase(f'build failed in {rn} : finding the culprit among {len(cands)} new layer(s)', c.code_block, c.affected)
     again = [l for l in cands if l.get('branch') in [x.get('branch') for x in c.cur[rn]]]
     good = bool(cands) and try_(base)
+    base_err = bst['err']
     if cands and not good and again and try_(_mix(base, again)):   # the live version is what breaks, its new one repairs it
         good, base, cands = True, _mix(base, again), [l for l in cands if l not in again]
     if not good:
+        bst['err'] = base_err   # the live layers' own error, not the one of the new versions tried on top
         for l in cands:
             if l.get('request'):
                 results[l['request']] = {'outcome': 'rejected', 'message': f"{rn} : the target + the layers already live do not build either: {bst['err']}"}

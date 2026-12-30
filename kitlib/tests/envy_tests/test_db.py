@@ -111,14 +111,15 @@ def test_mask_reads_every_insert_form(tmp_path):
     one = f'INSERT INTO `u` VALUES {r1};\n'
     for sql in ('SET x="it\'s"; ' + one, "ALTER TABLE `o'k` ENABLE KEYS; " + one, "UNLOCK TABLES /* o'k */; " + one.replace('INSERT', 'REPLACE'), "/* it's */ " + one, "/* a\nit's */ " + one,
                 f'DELIMITER ;;\n{one}DELIMITER ;\n', f'DELIMITER ;;\nCREATE TRIGGER `t` BEFORE INSERT ON `u` FOR EACH ROW BEGIN\nEND ;;\n{one}DELIMITER ;\n',
-                f'DELIMITER ;;\nCREATE TRIGGER `t` BEFORE INSERT ON `u` FOR EACH ROW BEGIN\nEND ;; -- x\n{one}DELIMITER ;\n'):
+                f'DELIMITER ;;\nCREATE TRIGGER `t` BEFORE INSERT ON `u` FOR EACH ROW BEGIN\nEND ;; -- x\n{one}DELIMITER ;\n',
+                f'DELIMITER ;;\nCREATE TRIGGER `t` BEFORE INSERT ON `u` FOR EACH ROW BEGIN\nEND ;; /* x */\n{one}DELIMITER ;\n'):
         with pytest.raises(ValueError, match='mask: '):   # an odd quote in a text, a name or a comment hides no insert
             run(sql, scanEmails=False)
     assert run("INSERT INTO `o'k` VALUES\n(1,'x@real.co');\n".replace("`o'k`", '`u` (`id`,`note`)') + one)[2].rows == 2
     b = "CREATE TABLE `o'k` (\n  `id` int,\n  `d` blob,\n  `first_name` national varchar(90),\n  `login` nvarchar(90)\n) ENGINE=InnoDB;\nINSERT INTO `o'k` VALUES\n"
     got = run(f"{b}(1,_binary 'ann@real.co','Realname','cy'),\n(2,0x00FF,NULL,NULL);\n")[1].split('VALUES ')[1]
     assert got.startswith("(1,_binary 'u") and 'real' not in got.lower() and "'cy'" not in got and '(2,0x00FF,NULL,NULL);' in got
-    for lead, end in (('', ''), ('_binary ', ''), ('_utf8mb4 ', ''), (' ', ' ')):
+    for lead, end in (('', ''), ('_binary ', ''), ('_utf8mb4 ', ''), (' ', ' '), ('_utf8mb4 ', ' COLLATE utf8mb4_bin')):
         with pytest.raises(ValueError, match='0x value holds an e-mail address'):
             run(f"{b}(1,{lead}0x{'ann@real.co'.encode().hex()}{end},NULL,NULL);\n")
     assert run(f'INSERT IGNORE INTO `u` VALUES\n{r1},\n{r2};\n', skipData=['u'])[1] == '-- Dump completed\n'
@@ -445,6 +446,14 @@ MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL betw
     'lost: key-moved': ('', 'ALTER TABLE t DROP COLUMN v; UPDATE t SET id = 9 WHERE id = 1', ''),
     'lost: key-taken': ('', 'UPDATE t SET id = 9 WHERE id = 1; ALTER TABLE t DROP COLUMN v; UPDATE t SET id = 1 WHERE id = 2; DELETE FROM t WHERE id = 1', ''),
     'lost: key-renamed': ('ALTER TABLE t MODIFY id int', "ALTER TABLE t CHANGE id nid int; UPDATE t SET v = 'q'", ''),
+    'key-renamed-insert': ('ALTER TABLE t MODIFY id int', "ALTER TABLE t CHANGE id nid int; INSERT INTO t VALUES (7, 'n')", ''),
+    'lost: key-renamed-only': ('', 'ALTER TABLE t CHANGE id nid int', ''),
+    'key-renamed-auto-only': ('', 'ALTER TABLE t CHANGE id nid int AUTO_INCREMENT', ''),
+    'lost: key-renamed-auto': ('', "ALTER TABLE t CHANGE id nid int AUTO_INCREMENT; UPDATE t SET v = 'q' WHERE nid = 2", ''),
+    'comment-semicolon': ('', "ALTER TABLE t COMMENT 'a; b', DROP COLUMN v", ''),
+    'column-comment-semicolon': ('', "ALTER TABLE t ADD COLUMN c int COMMENT 'a; -- b', DROP COLUMN v", ''),
+    'renamed-column-dropped-back': ('', 'RENAME TABLE t TO t2; ALTER TABLE t2 DROP COLUMN v; RENAME TABLE t2 TO t', ''),
+    'renamed-twice-column-dropped-back': ('', 'RENAME TABLE t TO t2; RENAME TABLE t2 TO t3; ALTER TABLE t3 DROP COLUMN v; RENAME TABLE t3 TO t', ''),
     'comment-double-quoted': ('', 'ALTER TABLE t DROP COLUMN v, COMMENT "rename it, soon"', ''),
     'renamed-column-dropped': ('', 'RENAME TABLE t TO t2; ALTER TABLE t2 DROP COLUMN v', ''),
     'renamed-twice-column-dropped': ('', 'RENAME TABLE t TO t2; RENAME TABLE t2 TO t3; ALTER TABLE t3 DROP COLUMN v', ''),

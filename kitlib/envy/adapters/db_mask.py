@@ -151,7 +151,7 @@ class Masker:
         if not raw.startswith("'"):
             if rule and raw.strip().upper() != 'NULL': raise ValueError('mask: a masked column holds a value that is no quoted text (0x..., _binary, a number)')
             if raw.startswith('_binary') and "'" in raw: i = raw.index("'"); return raw[:i] + s.cell(raw[i:], None, n)
-            hx = re.search(r'\b0x([0-9A-Fa-f]+)\s*$', raw)
+            hx = re.search(r'\b0x([0-9A-Fa-f]+)\b', raw)
             if s.scan and hx and EMAIL.search(bytes.fromhex('0' * (len(hx.group(1)) % 2) + hx.group(1)).decode('latin-1')): raise ValueError('mask: a 0x value holds an e-mail address: give its column a rule or list its table in skipData')
             return raw
         v = re.sub(r'\\(.)', lambda x: SQL_UNESC.get(x.group(1), x.group(1)), raw[1:-1], flags=re.S)
@@ -221,7 +221,7 @@ class Masker:
                 else:
                     if body == 'open' and re.match(r'\s*(?:/\*M?!\d*\s*)?CREATE\b', line, re.I): body = 'code'
                     elif body == 'open' and writes(line): raise ValueError('mask: cannot read an insert between DELIMITER lines, outside a routine')
-                    if body == 'code' and re.search(r';;\s*(?:(?:--|#).*)?$', line.rstrip()): body = 'open'
+                    if body == 'code' and re.search(r';;\s*(?:(?:--|#).*|/\*.*\*/)?$', line.rstrip()): body = 'open'
             elif re.fullmatch(r'DELIMITER ;;+', line.rstrip('\r\n')): body = 'open'
             elif block is not None:
                 block.append(line)
