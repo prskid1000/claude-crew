@@ -360,6 +360,9 @@ function adoptRetry(res, retry, note) {
  }
 }
 
+// an agent that dies late (usage limit, API error) never costs what was decided before it: the item goes on, or its results come back with the patch results.json lacks
+const SOFAR = {}, died = (it, what) => (e) => { say(it, `${what} did not run: ${String((e && e.message) || e).slice(0, 160)}`); return null }
+const heldBack = (it) => { const { res, written } = SOFAR[it.code] || {}; if (!res) return {}; const patch = resultsPatch(written, res); if (patch) say(it, 'results.json lacks later verdicts: run its patch (outcome results[].patch) before pokey.py finalize'); return { unpublished: true, result: res, ...(patch && { patch }) } }
 async function runItem(it, idx, L) {
  const phase = 'Test'
  let retried = false
@@ -372,6 +375,7 @@ async function runItem(it, idx, L) {
  const stop = (r) => { say(it, `skipped: ${skipWhy(r)}`); return { code: it.code, skipped: true, reason: skipWhy(r) } }
  if (res && res.skipped) { if (!skipWhy(res)) return { code: it.code, error: 'skipped twice with no reason: no ALREADY line' }; return stop(res) }
  let written = res && JSON.parse(JSON.stringify(res))   // what results.json holds (scoped testers write results-retry.json)
+ const sofar = () => { SOFAR[it.code] = { res, written } }; sofar()
  for (let h = 0; res && res.handoff && h < HANDOFFS; h++) {   // budget handoff -> a fresh tester
   say(it, `HANDOFF at its budget (${res.handoff}): a fresh tester continues`)
   const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' })
@@ -397,13 +401,14 @@ async function runItem(it, idx, L) {
   retried = true
  }
  if (!res) return { code: it.code, error: 'test agent returned nothing' }
+ sofar()
  res.code = it.code
  res.checks = uniq(res.checks)   // unique ids before audit/verify (a shared id shares one verdict)
  asWritten(res.checks)
 
  // Note audit: defects hidden in notes become FAIL (own, or new X checks)
  if (AUDIT && (res.checks.some((c) => c.result === 'PASS_WITH_NOTE') || (res.findings || []).length)) {
-  const a = await agent(auditPrompt(it, res), { label: `audit:${it.code}`, phase: 'Verify', schema: AUDIT_SCHEMA, agentType: 'checky', ...pick('audit') })
+  const a = await agent(auditPrompt(it, res), { label: `audit:${it.code}`, phase: 'Verify', schema: AUDIT_SCHEMA, agentType: 'checky', ...pick('audit') }).catch(died(it, 'note audit'))
   for (const d of (a && a.reclassify) || []) {
    const c = res.checks.find((x) => x.id === d.id)
    if (c && d.defect && c.result === 'PASS_WITH_NOTE') { c.result = 'FAIL'; c.defect = d.own === false ? (d.other ? 'other' : 'new') : 'own'; c.verify = vJoin(c.verify, `Note audit: a defect, not a note: ${d.reason}`) }
@@ -464,7 +469,7 @@ async function runItem(it, idx, L) {
  const capped = fails.length && VERIFY && await late('Verify')
  if (fails.length && (!VERIFY || capped)) for (const c of fails) c.verify = vJoin(`not re-tested (${capped ? 'run time cap' : 'steps.test.verify off'})`, c.verify)
  if (fails.length && VERIFY && !capped) {
-  const v = await agent(verifyPrompt(it, fails, L), { label: `verify:${it.code}${tag(L)}`, phase: 'Verify', schema: VERIFY_SCHEMA, agentType: 'checky', ...pick('verify'), ...(it.effort ? { effort: it.effort } : {}) })
+  const v = await agent(verifyPrompt(it, fails, L), { label: `verify:${it.code}${tag(L)}`, phase: 'Verify', schema: VERIFY_SCHEMA, agentType: 'checky', ...pick('verify'), ...(it.effort ? { effort: it.effort } : {}) }).catch(died(it, 're-test'))
   const byId = Object.fromEntries(((v && v.verdicts) || []).map((x) => [x.id, x]))
   for (const c of fails) {
    const x = byId[c.id]
@@ -509,12 +514,12 @@ ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1:
   log(`${line} (results saved; ${broken ? 'broken run: the coordinator decides' : holdLocal ? 'ENV-FIX unresolved: the coordinator decides' : 'publish left to the lead'})`)
   return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, pending }
  }
- const fin0 = await agent(closeStep(it, res, written), { ...closer('close', pick('close')), agentType: 'steppy' })
+ const fin0 = await agent(closeStep(it, res, written), { ...closer('close', pick('close')), agentType: 'steppy' }).catch(died(it, 'close'))
  let fin = fin0
- if (!(fin && fin.ok)) fin = await agent(`The publish STEP failed (${String((fin0 && fin0.output) || 'no answer').slice(0, 600)}); results.json may hold its patch already.\n${closeStep(it, res, written, true)}`, { ...closer('close-retry', { model: MODELS.stepRetry }, {}), agentType: 'checky' })
+ if (!(fin && fin.ok)) fin = await agent(`The publish STEP failed (${String((fin0 && fin0.output) || 'no answer').slice(0, 600)}); results.json may hold its patch already.\n${closeStep(it, res, written, true)}`, { ...closer('close-retry', { model: MODELS.stepRetry }, {}), agentType: 'checky' }).catch(died(it, 'close-retry'))
  log(line + (fin && fin.ok ? '' : ' [NOT PUBLISHED - the coordinator runs pokey.py finalize for it (pokey L3)]'))
  const eventful = retried || n('FAIL') > 0 || n('NOT_TESTED') > 0 || res.checks.some((c) => /Note audit|not reproduce|inconclusive/.test(`${c.observed || ''} ${c.verify || ''}`)) || !(fin && fin.ok)
- return { code: it.code, summary: line, finalize: fin, eventful, envFix, unpublished: !(fin && fin.ok), result: fin && fin.ok ? undefined : res, pending }
+ return { code: it.code, summary: line, finalize: fin, eventful, envFix, unpublished: !(fin && fin.ok), ...(fin && fin.ok ? {} : heldBack(it)), pending }
 }
 
 // ---- pool: one worker per slot
@@ -525,7 +530,7 @@ async function pool(list, size, offset, deviceOf) {
   while (next < list.length) {
    const k = next++
    if (!(await gate('Test'))) { STOPPED.push(list[k].code); continue }
-   out[k] = await runItem(list[k], offset + k, deviceOf ? deviceOf(w) : null).catch((e) => ({ code: list[k].code, error: String(e) }))
+   out[k] = await runItem(list[k], offset + k, deviceOf ? deviceOf(w) : null).catch((e) => ({ code: list[k].code, error: String(e), ...heldBack(list[k]) }))
   }
   const L = deviceOf ? deviceOf(w) : null
   if (L && L.name) {
@@ -619,7 +624,7 @@ const followUps = pend.filter((p) => fuLane(p.it) && !(QL[fuLane(p.it)].devices 
 if (followUps.length) {
  await agent(`STEP: append these items to "items" of ${R.runDir}/run.json (nothing else changes), one Bash command:
 python -X utf8 -c "import json,os,sys;f,n=sys.argv[1:];j=json.load(open(f,encoding='utf-8'));o=j.get('items') or [];h={i.get('code') for i in o};j['items']=o+[x for x in json.loads(n) if x.get('code') not in h];s=json.dumps(j,indent=2,ensure_ascii=False);w=open(f+'.tmp','w',encoding='utf-8');w.write(s);w.close();os.replace(f+'.tmp',f)" '${R.runDir}/run.json' '${q0(JSON.stringify(followUps))}'
-Then return ok=true and the list of item codes now in the file.`, { label: 'add-followups', phase: 'Test', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' })
+Then return ok=true and the list of item codes now in the file.`, { label: 'add-followups', phase: 'Test', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch(() => { followUps.length = 0 })   // not in run.json: nobody could publish them
  log(`follow-ups for PENDING checks: ${followUps.map((f) => `${f.code} (${f.only.join(', ')})`).join('; ')}`)
  for (const [j, t] of [...new Set(followUps.map((f) => f.lane))].entries()) {
   const fl = followUps.filter((f) => f.lane === t)
@@ -630,7 +635,7 @@ Then return ok=true and the list of item codes now in the file.`, { label: 'add-
 await measure('Test', [...(LANES.length ? [`${PY} ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`] : []),
  `${PY} ${Q} seat cleanup -RunDir '${R.runDir}'`, `${PY} ${ORCH} plan -Record -RunDir '${R.runDir}'`])
 const made = all.flatMap((r) => (r.result && r.result.data_created) || [])
-if (made.length && stepOn('steps.test.dataCleanup', null, 'off')) log(`data cleanup: ${((await agent(`Kind cleanup: drop this run's test data (keep [Bug] evidence).${PATHS}\n${made.slice(0, 200).join('\n')}`, { label: 'data-cleanup', phase: 'Close', schema: OK_SCHEMA, agentType: 'datay' })) || {}).ok ? 'done' : 'open'}`)
+if (made.length && stepOn('steps.test.dataCleanup', null, 'off')) log(`data cleanup: ${((await agent(`Kind cleanup: drop this run's test data (keep [Bug] evidence).${PATHS}\n${made.slice(0, 200).join('\n')}`, { label: 'data-cleanup', phase: 'Close', schema: OK_SCHEMA, agentType: 'datay' }).catch(() => null)) || {}).ok ? 'done' : 'open'}`)
 log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (${r.reason || 'other worker'})` : `${r.code}: ${r.error}`)).join(' | '))
 
 // ---- learn: signals for /learny
@@ -640,12 +645,12 @@ const retroDue = (results) => { log('RETRO DUE: run /learny (bossy E10) once no 
  budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(PLANJ && { plan: { wallP50: PLANJ.wallP50, wallP90: PLANJ.wallP90, budgetMin: PLANJ.budgetMin, basis: PLANJ.basis } }), ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(STOPPED.length + LATER.length ? { next: nextCall([...STOPPED, ...LATER]) } : {}) } }
 const eventful = all.some((r) => r.error || r.eventful)
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {
- if (CLEAN) await runStep(`${PY} ${ORCH} cleanup -Quiet`, 'cleanup', 'Learn')
+ if (CLEAN) await runStep(`${PY} ${ORCH} cleanup -Quiet`, 'cleanup', 'Learn').catch(() => log('WARNING cleanup did not run: the heartbeat does it later'))
  log(`learn: skipped (${LEARN === false ? 'steps.test.learn off' : 'auto: clean run'}); cleanup ${CLEAN ? 'ran' : 'off (steps.test.cleanup)'}`)
  return retroDue(all)
 }
 const learned = await agent(`Kind retro (learn step) for this /testy run: -Skill pokey unless another skill's; ${RETRO}; notable here too: NOT_TESTED causes, audit splits, verify "not reproduced" / "inconclusive"${CLEAN ? `; then ${PY} ${ORCH} cleanup (kit leftovers only): say what it freed` : ''}.${PATHS}
 Outcome (JSON):
-${JSON.stringify(all).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' })
+${JSON.stringify(all).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' }).catch(() => null)
 if (learned) log(`learn: ${learned.signals} signal(s)`)
 return retroDue(all)
