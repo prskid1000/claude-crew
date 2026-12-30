@@ -718,13 +718,33 @@ def test_second_tenant_import_leaves_the_first_ones_schema(monkeypatch, tmp_path
     with monkeypatch.context() as mp:   # the verb: its import and the migrations after it are one claim
         mp.setattr(tm, 'tenant_model', lambda e, verb, a=None: list(ts.tenant_import(e, a['from'], a['tenant'], mask=a['mask'])) if verb == 'import' else [])
         mp.setattr(config, 'get_env_cfg', lambda e: {'db': {'migrations': {'runAt': 'cmd', 'cmd': 'x'}}})
-        mp.setattr(db, 'run_shell', lambda *a: held.append(list(state.read_state('shop')['holds'])) or 1)
+
+        def cmd(*a):
+            state.update_state('shop', lambda x: x['requests'].append({'id': 'c', 'kind': 'refresh', 'status': 'queued'}))
+            assert not daemon._loop_train('shop', state.read_state('shop')).get('train')
+            state.update_state('shop', lambda x: x['requests'].clear())
+            return held.append(list(state.read_state('shop')['holds'])) or 1
+        mp.setattr(db, 'run_shell', cmd)
         mp.setattr(config, 'log_file', lambda e, n: str(tmp_path / n))
         mp.setattr(state, 'state_file', lambda e: str(tmp_path / 'st2.json'))
         schemas.clear()
         with pytest.raises(RuntimeError, match='kt_new imported, but db.migrations.cmd failed'):
             tm._tenant_import({'from': 'src', 'tenant': 'kt_new', 'mask': 'personal'}, 'shop', False)
         assert held == [['tenant import kt_new']] and not state.read_state('shop')['holds'] and not ts._CLAIMED
+        begun = []
+
+        def migrating(*a):   # the restarted service may need a build, a train of its own: that one is not held up
+            begun.append((list(state.read_state('shop')['holds']), daemon._loop_train('shop', state.read_state('shop')).get('train')))
+            return False
+        for o, n, v in ((config, 'get_env_cfg', lambda e: {'tenants': {'import': {'restart': ['api']}}, 'db': {'migrations': {'runAt': 'start'}}}), (config, 'closure', lambda e, n: n),
+                        (config, 'env_services', lambda e: []), (verbs, 'ensure_loop', lambda e: None), (verbs, 'wait_up', migrating)):
+            mp.setattr(o, n, v)
+        state.update_state('shop', lambda x: x['requests'].append({'id': 'q', 'kind': 'refresh', 'status': 'queued'}))
+        schemas.clear()
+        with pytest.raises(RuntimeError, match='kt_new imported, but api did not come up'):
+            tm._tenant_import({'from': 'src', 'tenant': 'kt_new', 'mask': 'personal'}, 'shop', False)
+        assert 'tenant import kt_new' in begun[0][0] and begun[0][1], begun
+        state.update_state('shop', lambda x: x.update(train=None))
         with pytest.raises(RuntimeError, match='its claim on the env is gone'):
             with ts._claim_env('shop', 'tenant drop', ['kt_new']) as busy:
                 state.update_state('shop', lambda x: x['holds'].clear())
@@ -781,8 +801,13 @@ def test_a_release_that_runs_again_keeps_its_restore_point(monkeypatch, tmp_path
     run(), run()   # 600, then kept: the migration tool's tag stays where it was too
     m = db.find_mark(state.read_state('shop'), 'release-2', 0)
     assert m['pos'] == 'binlog.1:600' and len(tags) == 1
+    with monkeypatch.context() as mp:   # the registry cannot be read (no scopes, no error): the server still lists kt_b
+        mp.setattr(db, 'get_data_scopes', lambda e: [])
+        mp.setattr(db_presets, 'db_sql', lambda e, q, *a: [['kt_a'], ['kt_b']] if 'SCHEMATA' in q else [])
+        assert not db.restore_db('shop', m, ['kt_a'], {})
+    assert run()[0]['pos'] == 'binlog.1:600'
     sch.remove('kt_b')   # a tenant dropped since: the restore brings back all that is there
-    assert not db.restore_db('shop', m, ['kt_a'], {}) and run()[0]['pos'] == 'binlog.1:800'
+    assert not db.restore_db('shop', m, ['kt_a'], {}) and run()[0]['pos'] == 'binlog.1:900'
     with monkeypatch.context() as mp:   # a snapshot engine
         mp.setattr(db, 'snap_on', lambda e: True)
         for o, n, v in ((db_presets, 'db_engine', lambda *a: {}), (db_presets, 'get_db_engine', lambda e: {}), (db, 'env_schemas', lambda e: ['kt_a'])):
@@ -792,3 +817,10 @@ def test_a_release_that_runs_again_keeps_its_restore_point(monkeypatch, tmp_path
     state.update_state('shop', lambda x: x.update(pendingMarks=[{'name': 'release-3'}]))   # its DB was down: taken at the next start
     db.set_mark_ran('shop', 'release-3')
     assert state.read_state('shop')['pendingMarks'][0]['ran']
+    db.take_pending('shop', state.read_state('shop')['pendingMarks'][0])
+    st = state.read_state('shop')
+    assert not st['pendingMarks'] and db.find_mark(st, 'release-3', 0)['ran']
+    at = db.find_mark(st, 'release-3', 0)['pos']
+    pos[0] += 100
+    db.new_mark('shop', 'release-3', 'release')   # that release runs again: its way back stays
+    assert db.find_mark(state.read_state('shop'), 'release-3', 0)['pos'] == at
