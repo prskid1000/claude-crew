@@ -696,6 +696,44 @@ def test_mask_email_lists():
     assert all(m.cell(f"'ann@real.co{s}bob@real.co'", {'kind': 'email'}, 40) == f"'{one}'" for s in ',|')
 
 
+def test_mask_reads_every_insert_form(tmp_path):
+    """Each form of an insert is masked (rows on their own lines, IGNORE, REPLACE); one that cannot be read, or whose table or column the dump did
+    not define, stops the mask; code in a routine body stays."""
+    import io
+    from envy.adapters.db_mask import Masker
+    from envy.lib.tenant_schema import dump_tables
+    head = '-- Table structure for table `u`\nCREATE TABLE `u` (\n  `id` int NOT NULL,\n  `email` varchar(90),\n  `first_name` varchar(90),\n  `note` text\n) ENGINE=InnoDB;\n'
+
+    def run(sql, **prof):
+        out, m = io.StringIO(), Masker({'salt': 's', 'passwordHash': 'h', **prof})
+        return m.run(io.StringIO(head + sql + '-- Dump completed\n', newline=''), out), out.getvalue()[len(head):], m
+    r1, r2 = "(1,'ann@real.co','Realname','call; bob@real.co')", "(2,'cy@real.co','Realname',NULL)"
+    want = run(f'INSERT INTO `u` VALUES {r1},{r2};\n')[1]
+    assert 'real' not in want.lower() and want.count('@example.com') == 3
+    rows = want.split('VALUES ')[1]
+    for sql in (f'INSERT INTO `u` VALUES\n{r1},\n{r2};\n', f'INSERT INTO `u` VALUES\r\n{r1},\r\n{r2};\r\n', f'INSERT  IGNORE INTO `u` VALUES {r1},{r2};\n',
+                f'REPLACE INTO `u` VALUES {r1}, {r2} ;\n', f'insert into `app`.`u` (`id`, `email`, `first_name`, `note`)\nvalues\n{r1}\n,{r2}\n;\n'):
+        done, got, m = run(sql)
+        assert done and m.rows == 2 and got.lower().split('values ')[1].split() == rows.lower().split(), (sql, got)
+        (tmp_path / 'd.sql').write_text(head + got)
+        assert dump_tables(str(tmp_path / 'd.sql')) == {'u': True}   # the load sees its rows
+    assert run("INSERT INTO `u` VALUES (1,'ann@real.co','a\nReal;\n','x');\n")[2].rows == 1   # a raw line end and a ';' inside a value
+    for sql, why in ((f'INSERT INTO `gone` VALUES {r1};\n', 'gone'), (f'INSERT INTO u VALUES {r1};\n', None), ("INSERT INTO `u` (`id`,`mail`) VALUES (1,'ann@real.co');\n", 'mail'),
+                     ("INSERT INTO `u` VALUES (1,'a','b','c','ann@real.co');\n", '5 values'), ('INSERT INTO `u` VALUES (1,"ann@real.co","b","c");\n', 'cannot read'),
+                     ("INSERT INTO `u` SET `email`='ann@real.co';\n", 'cannot read'), (f'INSERT INTO `u` VALUES {r1} ON DUPLICATE KEY UPDATE `id`=1;\n', 'cannot read'),
+                     (f'INSERT INTO `u` VALUES {r1}; INSERT INTO `u` VALUES {r2};\n', 'cannot read'), (f'SET x=1; INSERT INTO `u` VALUES {r1};\n', 'cannot read'),
+                     (f'/*!40000 INSERT INTO `u` VALUES {r1} */;\n', 'cannot read'), (f'INSERT INTO `u` VALUES {r1},\n', 'cannot read')):
+        if why is None:   # a bare name is read too
+            assert 'real' not in run(sql)[1].lower()
+            continue
+        with pytest.raises(ValueError, match=f'mask: .*{why}') as x:
+            run(sql)
+        assert 'real' not in str(x.value).lower()   # the error names no value
+    assert run(f'INSERT IGNORE INTO `u` VALUES\n{r1},\n{r2};\n', skipData=['u'])[1] == '-- Dump completed\n'
+    code = "DELIMITER ;;\nINSERT INTO `log` VALUES (new.id);\nDELIMITER ;\n"
+    assert run(code)[1].startswith(code)
+
+
 def test_mask_names_stay_on_db_flashback():
     """The mask verb moved to db_mask.py: every moved name still resolves on db_flashback, as the same object."""
     from envy.adapters import db_flashback, db_mask
