@@ -1,7 +1,7 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L27-74 small helpers · L77-360 shared builds · L363-497 java incremental · L500-593 lane pick · L596-743 start room ·
-  L746-849 thin artifacts · L852-974 lane priority · L977-1014 static server · L1017-1123 restore plan"""
+  L746-849 thin artifacts · L852-974 lane priority · L977-1014 static server · L1017-1127 restore plan"""
 import datetime, glob, hashlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -1035,12 +1035,12 @@ def get_restore_plan(e, m, schemas):
     p['renames'] = sorted([d for d in ddl if d.get('kind') == 'rename'], key=lambda d: _pos_key(d.get('at')), reverse=True)
     p['fallback'] = [x for x in _list(p.get('fallback')) if x]
     p['warnings'] = _list(p.get('warnings'))
-    lost = [s for s in schemas if s in _list(m.get('lost'))]
+    lost = [s for s in schemas if kitlib.ci_in(s, _list(m.get('lost')))]
     if lost:
         p['refused'] = _list(p.get('refused')) + [f"mark {m.get('name')} no longer holds {', '.join(lost)}: restored to an older mark since; restore -Schemas without them, or an older mark"]
 
     def holds(l, d):
-        return d.get('schema') not in _list(l.get('lost'))
+        return not kitlib.ci_in(d.get('schema'), _list(l.get('lost')))
     later = sorted([k for k in _list(st.get('marks')) if k and k.get('slices') and not _before(k.get('pos'), m['pos'])], key=lambda k: _pos_key(k.get('pos')))
     first = {}
     for d in [d for d in ddl if d.get('table') and d.get('kind') != 'object']:
@@ -1050,9 +1050,10 @@ def get_restore_plan(e, m, schemas):
     for d in [d for d in ddl if d.get('kind') == 'object' and not _s(d.get('table')).lower().startswith('kit_cg_')]:
         obj_first.setdefault(f"{d.get('object')}:{d.get('schema')}.{d.get('table')}", d)
     # a schema dropped after the mark (then created again) changed all its tables and objects then, with no per-object DDL
-    db_at = {}
+    db_at, db_drops = {}, []
     for d in [d for d in ddl if d.get('kind') == 'database' and re.match(r'^\s*(/\*.*?\*/\s*)?DROP\s', _s(d.get('sql')), re.I)]:
         db_at.setdefault(d.get('schema'), d)
+        db_drops.append(d)
 
     def by_db(d):
         x = db_at.get(d.get('schema'))
@@ -1079,7 +1080,8 @@ def get_restore_plan(e, m, schemas):
             d = x
         mk = next((l for l in later if kitlib.ci_in(tb, _list(l['slices'].get('tables'))) and holds(l, d) and not _before(d.get('at'), l.get('pos'))), None)   # the oldest mark kept before that DDL
         if mk:
-            cover[k] = mk['name']
+            cover[k] = mk['name']   # its slice brings a dropped table back, and structure names one without rows
+            p['fallback'] = [f for f in p['fallback'] if not (f.get('table') == k and 'does not exist now' in _s(f.get('why')))]
             continue
         if d.get('kind') == 'create':
             p['drops'].append(k)
@@ -1089,6 +1091,7 @@ def get_restore_plan(e, m, schemas):
         why = [f"{l['name']}: the migrations' tables were not found" for l in later if not _before(d.get('at'), l.get('pos')) and _list(l['slices'].get('unknown'))]
         p['fallback'] = [f for f in p['fallback'] if f.get('table') != k] + [
             {'table': k, 'why': f"structure changed after the mark ({d.get('kind')} at {d.get('at')}) and no mark kept its slice" + (f" ({'; '.join(why)})" if why else '') + ': it keeps today\'s structure'}]
+    p['fallback'] += [{'table': f'{s}.*', 'why': f"its schema was dropped after the mark ({d.get('at')}): only its tables with a slice come back"} for s, d in db_at.items()]
     newer = {}   # table -> the newer step's position: a TRUNCATE / DROP after that one is that step's
     for mk in sorted(later, key=lambda l: _pos_key(l.get('pos')), reverse=True):   # newest first: each step = the structure at that mark
         tabs, emptied = [], []
@@ -1098,7 +1101,8 @@ def get_restore_plan(e, m, schemas):
             ds = [d for d in ddl if f"{d.get('schema')}.{d.get('table')}".lower() == k.lower() and not _before(d.get('at'), mk.get('pos'))]
             if ds:
                 tabs.append(k)
-                if [d for d in ds if d.get('kind') in ('truncate', 'drop') and (k not in newer or _before(d.get('at'), newer[k]))]:
+                gone = [d for d in ds if d.get('kind') in ('truncate', 'drop')] + [x for x in db_drops if x.get('schema') == k.split('.', 1)[0] and not _before(x.get('at'), mk.get('pos'))]
+                if [d for d in gone if k not in newer or _before(d.get('at'), newer[k])]:
                     emptied.append(k)   # its rows went with no row event: loaded from the slice
                 newer[k] = mk.get('pos')
         if tabs:

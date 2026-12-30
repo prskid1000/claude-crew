@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-25 base · L28-61 value formatting · L64-80 lane names in shown text · L83-97 process / lease / pool helpers ·
-  L100-386 verb helpers · L389-505 the verb · L508-756 verb bodies · L759-1202 service verb bodies · L1205-1225 entry verbs"""
+  L100-386 verb helpers · L389-505 the verb · L508-757 verb bodies · L760-1203 service verb bodies · L1206-1226 entry verbs"""
 import datetime, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -571,7 +571,8 @@ def _v_mark(p):   # -Name: a mark of the DB now (zero bytes); without: the env's
         return
     st = state.read_state(e)
     for m in [m for m in (st.get('marks') or []) if m]:
-        _say(f"  {_s(m.get('name')):<34} {_s(m.get('kind')):<8} {_hm(m.get('at'), '%Y-%m-%d %H:%M')}  release {_s(m.get('release')):<4} {_s(m.get('pos'))}")
+        _say(f"  {_s(m.get('name')):<34} {_s(m.get('kind')):<8} {_hm(m.get('at'), '%Y-%m-%d %H:%M')}  release {_s(m.get('release')):<4} {_s(m.get('pos'))}"
+             + (f" (no longer holds {', '.join(m['lost'])})" if m.get('lost') else ''))
     if st.get('expiredMarks'):
         _say(f"  expired (binlog gone): {', '.join(map(_s, st['expiredMarks']))}")
     if st.get('binlog'):
