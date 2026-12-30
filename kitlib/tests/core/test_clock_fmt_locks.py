@@ -190,3 +190,46 @@ def test_proc_git(tmp_path):
     r = proc.git(str(tmp_path), 'rev-parse', '--show-toplevel')
     assert r.code == 0 and osp.samefile(r.out, str(tmp_path))
     assert proc.git('', '--version').out.startswith('git version')
+
+
+# ---- fmt.KEYS: the key forms every reader hides or finds
+MADE_UP = 'M4deUp0' * 7   # the starts below stand apart from it: the kit's own secret scan reads this file
+
+
+@pytest.mark.parametrize('start', ['gh' + 'p_', 'github' + '_pat_', 'gl' + 'pat-', 'gl' + 'ptt-', 'gl' + 'rt-', 'GR' + '1348941', 'xo' + 'xb-', 'xa' + 'pp-', 'hooks.sl' + 'ack.com/services/T0MADEUP0/B0MADEUP0/',
+                                   'AT' + 'ATT3', 'AT' + 'BB', 'AI' + 'za', 'GO' + 'CSPX-', 'ya' + '29.', 'sk' + '_live_', 'wh' + 'sec_', 'np' + 'm_', 'NR' + 'AK-', 'sk' + '-ant-'])
+def test_a_key_form_is_hidden_and_found_whatever_stands_beside_it(start):
+    """Kit review 2026-12-30: GitLab trigger and runner, Atlassian, Google, Stripe, Slack and npm keys came back unchanged. One list (fmt.KEYS) for every reader."""
+    from _kit import log, notes, private_files as pf
+    from crafty.adapters import precheck
+    key = start + MADE_UP
+    for say in (log.mask, log.redact, lambda t: pf.SHAPES.sub('[redacted]', t)):
+        for form in ('used ~ then', '{"id":"~"}', r'a\n~\nb', 'https://h/x?id=~&b=1'):
+            assert MADE_UP not in say(form.replace('~', key)), form
+    assert pf.leaks(key) and notes.SECRET.search(key) and len(precheck.secret_hits(f'+++ b/a.txt\n@@ -0,0 +1 @@\n+id {key}\n')) == 1
+
+
+def test_a_key_block_a_signed_link_and_a_session_cookie_are_hidden():
+    from _kit import log
+    head, tail, body = '-----BEGIN RSA PRIV' + 'ATE KEY-----', '-----END RSA PRIV' + 'ATE KEY-----', [MADE_UP] * 3 + ['M4deUp==']
+    for nl in ('\n', '\r\n', '\\n', '\\r\\n'):
+        assert log.mask(f'a {head}{nl}{nl.join(body)}{nl}{tail} z') == 'a [redacted] z'
+        assert MADE_UP not in log.redact(f'a {head}{nl}{MADE_UP}{nl}{MADE_UP}')   # cut before its END line
+    assert log.mask(f'["{head}", "next"]') == '["[redacted]", "next"]'
+    for link in ('https://b.s3.amazonaws.com/f?X-Amz-Expires=60&X-Amz-Signature=~&x=1', 'https://b.blob.core.windows.net/c/f?se=2030&sig=~', 'https://h/f?X-Goog-Signature=~', 'to=https%3A%2F%2Fh%2Ff%3FX-Amz-Signature%3D~'):
+        assert log.mask(link.replace('~', MADE_UP)) == link.replace('~', '[redacted]')
+    for form in ('JSESSIONID=~; Path=/', 'got PHPSESSID=~', '{"connect.sid": "~"}', 'sessionid=~', 'SESSION=~'):
+        assert log.redact(form.replace('~', MADE_UP)) == form.replace('~', '[redacted]')
+
+
+@pytest.mark.parametrize('same', ['session=ed1174a8-bdf0-45b3-8296-cf7b47f9b9f1', 'SESSION=kitty-safety-d88a514b', 'npm_config_cache=D:/x', 'npm_lifecycle_event', 'sig=4f3a', 'glances-at', 'design=abcdefghijklmnopqrst', 'ATBB is a word',
+                                  'task-force-of-many-people', 'https://h/f?signal=abcdefghijklmnopqrstu', 'the private key block', 'see hooks.sl' + 'ack.com', 'git log 1//0'])
+def test_ordinary_text_near_a_key_form_stays(same):
+    from _kit import log
+    assert log.mask(same) == same
+
+
+def test_only_a_sure_key_form_is_a_finding():
+    """A primary key or a class name starts like a key: hidden in a log, no finding in a diff."""
+    from crafty.adapters import precheck
+    assert precheck.secret_hits('+++ b/a.sql\n@@ -0,0 +1,2 @@\n+CONSTRAINT pk_customer_orders_2024 PRIMARY KEY (id)\n+.sk-loading-spinner-wrapper2 {}\n') == []

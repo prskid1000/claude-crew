@@ -94,6 +94,12 @@ with contextlib.redirect_stderr(io.StringIO()):
     d.redact_files(['utf-8.json', 'utf-16.json', 'cp1252.json'])
 got = [open(e + '.json', encoding=e).read() for e in ('utf-8', 'utf-16', 'cp1252')]
 print('RED', all('made up' not in t and json.loads(t)['n'] == 'caf\u00e9' for t in got))
+kinds = {'jsonl': '{"password": "made-up-1"}\n{"n": 1}\n', 'ndjson': '{"password": "made-up-1"}\n', 'csv': 'name,note\nbob,password=made-up-1\n', 'html': '<p>password: made-up-1</p>', 'md': 'password: made-up-1\n', 'xml': '<a password="made-up-1"/>', 'yaml': 'password: made-up-1\n'}
+for ext, body in kinds.items():
+    open('k.' + ext, 'w').write(body)
+with contextlib.redirect_stderr(io.StringIO()):
+    d.redact_files(['k.' + ext for ext in kinds])
+print('KINDS', [ext for ext in kinds if 'made-up' in open('k.' + ext).read()] == [] and '<p>' in open('k.html').read() and '{"n": 1}' in open('k.jsonl').read())
 os.makedirs('pub'); d.kit_path = lambda n, create=False: os.path.abspath('pub'); d.time.sleep = lambda s: None
 open('pub/T1_spec.json', 'w').write('{torn')
 print('PUB', 'not readable' in ends(d._pub_read, 'T1:spec') and d._pub_read('T2:spec') == {})
@@ -132,7 +138,7 @@ def test_devtools_stores_keep_secrets_out_and_history_in(kit, tmp_path):
     two files of one name are refused; a CLI that hangs ends with its children; an unfetched base is no empty change, and stops no MR."""
     code = f'KIT = {str(kit)!r}\n' + STORES
     r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), env=clean_env(str(tmp_path / 'home')), timeout=60)
-    assert [x for x in r.stdout.splitlines() if x[:3] in ('RED', 'PUB', 'ROW', 'DUP', 'GDO', 'TRE', 'BAS', 'HOS')] == ['RED True', 'PUB True', 'ROW True', 'DUP True', 'GDOC True', 'TREE True', 'BASE True', 'HOST True'], r.stdout[-600:] + r.stderr[-900:]
+    assert [x for x in r.stdout.splitlines() if x[:3] in ('RED', 'PUB', 'ROW', 'DUP', 'GDO', 'TRE', 'BAS', 'HOS', 'KIN')] == ['RED True', 'KINDS True', 'PUB True', 'ROW True', 'DUP True', 'GDOC True', 'TREE True', 'BASE True', 'HOST True'], r.stdout[-600:] + r.stderr[-900:]
 
 
 def test_prior_is_unknown_when_the_host_does_not_answer(kit_env, monkeypatch):

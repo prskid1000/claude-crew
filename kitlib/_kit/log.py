@@ -1,12 +1,12 @@
 """kitlog (mask, log_file, who, write_log, read_log, ALL): write/read masked structured JSON lines without raising.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L12-38 patterns · L41-260 named · L263-284 mask, redact · L287-421 log lines"""
+Sections: L12-41 patterns · L44-263 named · L266-287 mask, redact · L290-424 log lines"""
 import functools, datetime, json, os, re, time
 import os.path as osp
 
 from .paths import MAP, kit_path, kit_stamp, main_clone
-from .fmt import AWS_ID
+from .fmt import KEY, KEY_BLOCK, KEY_HINTS
 
 
 # ---- patterns: the mask rules, each compiled at its first use
@@ -22,7 +22,10 @@ class _Rx:
 
 LOG = MAP['log']
 _MASKS = [(_Rx(p, re.I), re.sub(r'\$(\d)', r'\\g<\1>', r), n) for p, r, *n in LOG['mask']]   # .NET -replace: case-insensitive; n: the words a text needs for it
-_MASKS.append((_Rx(rf'\b{AWS_ID}[0-9A-Z]{{12,}}'), '[redacted]', ['akia', 'asia']))   # the key alphabet only: ASIA-PACIFIC is a word
+_MASKS[:0] = [(_Rx(KEY_BLOCK), '[redacted]', ['private key']), (_Rx(KEY), '[redacted]', KEY_HINTS),
+              (_Rx(r'((?:\b|(?<=%3F)|(?<=%26))X-(?:Amz|Goog)-(?:Signature|Credential|Security-Token)(?:=|%3D)|(?:[?&;]|\\u0026|%26)(?:sig|signature)(?:=|%3D))[\w%+/=.~-]{16,}', re.I), r'\g<1>[redacted]', ['x-amz-', 'x-goog-', 'sig']),   # a signed storage link
+              (_Rx(r'''(\b(?:JSESSIONID|PHPSESSID|ASPSESSIONID\w{0,20}|ASP\.NET_SessionId|connect\.sid|laravel_session|ci_session|_session_id)["']?\s{0,3}[=:]\s{0,3}["']?)[\w%.:+/=~!-]{16,}'''), r'\g<1>[redacted]', ['sess', 'connect.sid']),
+              (_Rx(r'(\b(?:sessionid|SESSION|sid)=)[A-Za-z0-9+/=%]{24,}'), r'\g<1>[redacted]', ['sessionid=', 'session=', 'sid='])]   # a session cookie; a kit session id has dashes: it stays
 _LATE = [(_Rx(r"""(\b(?:set-)?cookie\\{0,3}["']?\s{0,8}:\s{0,8}\\{0,3}["']?)(?=[\w.%-]{1,80}=)(?:[^"'\\\r\n]|(?<==)"[^"\\\r\n]{0,4000}"(?=[;,\s'\\)&]|$))+""", re.I), r'\g<1>[redacted]', ['cookie'])]   # a cookie header, to its end; _LATE: after the names, whose words these rules hide
 _FIELD, _TYPE = r'(?:passw(?:or)?d|pwd|(?<![a-z])(?:pass|pw)(?![a-z]))', r'(?:fill|type|press_?sequentially|send_?keys|set_?value|insert_?text)'
 _LATE.append((_Rx(rf"""(\b{_TYPE}\([^\n()]{{0,120}}?{_FIELD}[^\n(),]{{0,40}},\s{{0,8}}\\{{0,3}}["'`]|{_FIELD}[^\n()]{{0,40}}\){{1,2}}(?:\.(?:first|last|nth)\(\d{{0,3}}\))?\.{_TYPE}\(\s{{0,8}}\\{{0,3}}["'`]|"""

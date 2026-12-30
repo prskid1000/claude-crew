@@ -196,7 +196,7 @@ def with_tags(text, ext, tags):
 
 def redact_files(files):
     """Text evidence masked in place before upload (retro: a saved request body with a test password reached Drive)."""
-    for f in [f for f in files if re.search(r'\.(json|har|txt|log)$', str(f), re.I) and os.path.isfile(f)]:
+    for f in [f for f in files if re.search(r'\.(jsonl?|ndjson|har|txt|log|csv|html?|md|xml|ya?ml)$', str(f), re.I) and os.path.isfile(f)]:
         with open(f, 'rb') as fh:
             b = fh.read()
         enc = 'utf-16' if b[:2] in (b'\xff\xfe', b'\xfe\xff') else 'utf-8-sig'   # a Windows shell's > writes UTF-16
