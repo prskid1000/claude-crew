@@ -193,6 +193,19 @@ def test_a_reopened_task_says_why(pub, monkeypatch, capsys):
     pub.status['S3'] = 'closed'
     r = pub.publish(_run('r3', A=['S3']), 'A', [_row('C1', 'S3', 'FAIL')])['subtasks'][0]
     assert r['statusFallback'] == 'inProgress' and 'by hand' not in ''.join(capsys.readouterr()), r
+    monkeypatch.setattr(tracker, 'set_status', lambda i, st, back='': f'SKIPPED: {i} kept')
+    pub.status['S4'] = 'closed'
+    r = pub.publish(_run('r4', A=['S4']), 'A', [_row('C1', 'S4', 'FAIL')])['subtasks'][0]
+    assert not r['failedTesting'] and 'reopen it by hand' in ''.join(capsys.readouterr()), r
+
+    def refused(i, st, back=''):
+        if back and st == 'failedTesting':
+            raise RuntimeError('503')
+        return f'SKIPPED: {i} kept'
+    monkeypatch.setattr(tracker, 'set_status', refused)   # the fallback changed nothing either
+    pub.status['S5'] = 'closed'
+    r = pub.publish(_run('r5', A=['S5']), 'A', [_row('C1', 'S5', 'FAIL')])['subtasks'][0]
+    assert not r['failedTesting'] and 'reopen it by hand' in ''.join(capsys.readouterr()), r
 
 
 def test_another_target_or_an_empty_newer_run_holds_nothing(pub):
@@ -233,6 +246,8 @@ def test_results_keep_the_day_they_were_tested(tmp_path, monkeypatch):
     def fit(path, *a):
         rf.write_text('{"checks": [], "summary": "s"}', encoding='utf-8')
         return []
+    from pokey.lib import targets
+    monkeypatch.setattr(targets, 'seat_data', lambda leaf: [])   # the real logins stay unread
     monkeypatch.setattr(fz, 'fit_notes', fit)
     monkeypatch.setattr(fz, '_check', lambda x, *a: seen.append(x['date']) or 0)
     fz.finalize(run_dir=str(tmp_path / 'r1'), code='A', check=True, fix_names=True, report='md')

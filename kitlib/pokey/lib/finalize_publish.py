@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-572 publish"""
+Sections: L16-573 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -277,7 +277,8 @@ class _Publish:
                 if kid.get('id') and tracker.status_is(s(kid.get('status')), ['promoted', 'inTest']):
                     try_say(lambda: tracker.set_status(kid['id'], 'failedTesting') or True, f"set subtask {kid['id']} failedTesting (its parent {st['id']} failed testing)")
         else:
-            ok = try_say(lambda: tracker.set_status(st['id'], 'inProgress', 'failed testing, no failedTesting status') or True, f"set {st['id']} inProgress (fallback: no failedTesting status)")
+            fb = try_say(lambda: s(tracker.set_status(st['id'], 'inProgress', 'failed testing, no failedTesting status')), f"set {st['id']} inProgress (fallback: no failedTesting status)")
+            ok = True if fb is not None and not fb.startswith('SKIPPED') else None
             if ok is not None:
                 rec['statusFallback'] = 'inProgress'
                 try_say(lambda: tracker.add_comment(st['id'], format_doc('status-comment', {'event': 'no-failed-status'})), f"comment on {st['id']}")
