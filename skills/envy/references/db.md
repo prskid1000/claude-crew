@@ -5,7 +5,8 @@ Sections: L10-14 Migration tool · L16-32 DB marks, restore, seed · L34-37 Test
 Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
 - `db.engine`: a `lib/db_engines.py` adapter (a missing verb refuses). The cascade guard and schema tenants need mysql /
   mariadb (`supportsMarks`); never a whole dump. Snapshot engines revert their scopes whole.
-- Scopes: `db.schemas` + `db.schemasQuery`, else `db.name`; a restore uses the mark's scopes.
+- Scopes: `db.schemas` + `db.schemasQuery`, else `db.name`; a restore uses the mark's scopes; tenants that
+  cannot be listed refuse it. A restore of some schemas keeps the later marks for the others.
 
 ## Migration tool (kind migration)
 - `db.migrations.tool` (default none: touched tables come from changed files); `liquibase` = `crafty/lib/liquibase.py`.
