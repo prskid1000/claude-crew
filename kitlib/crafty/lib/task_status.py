@@ -280,7 +280,7 @@ def status_write(id, status, back, was):
         return f"SKIPPED: {id} kept '{was.get('status')}': {own} owns its code round, not {ag}"
     if not back and cur and not status_edge(cur, status):
         return f"SKIPPED: {id} kept '{was.get('status')}': {cur} -> {status} is no role transition (a new code round on it: -Back '<why>')"
-    if not back and status in ('promoted', 'inTest') and was.get('status') and not (cur == 'onHold' and open_subtasks(was)):   # a held parent follows its subtasks
+    if not back and status in ('promoted', 'inTest') and was.get('status') and not (cur != 'failedTesting' and open_subtasks(was)):   # a parent only follows them below
         from _kit.jsonio import read_tracking
         from bossy.lib import track
         o = _d(read_tracking()['tasks'].get(_s(id)))
@@ -419,7 +419,7 @@ def complete_status_write(id, status, r, was, back):
             update_task_index(id, lambda x: x.__setitem__('backAt', kit_stamp()))
         elif status in ('promoted', 'inTest', 'closed') and x0.get('backAt'):
             update_task_index(id, lambda x: x.pop('backAt', None))
-        if status == 'failedTesting' or cur == 'failedTesting' and status in ('open', 'inProgress', 'failedReview', 'review'):   # or a person set it
+        if status == 'failedTesting' or cur == 'failedTesting' and status in ('open', 'inProgress', 'failedReview', 'review', 'onHold'):   # or a person set it
             update_task_index(id, lambda x: x.__setitem__('failedQa', True))   # track.failed_at: its fix round answers its parent's failure too
         elif status in ('promoted', 'inTest', 'closed') and x0.get('failedQa'):
             update_task_index(id, lambda x: x.pop('failedQa', None))

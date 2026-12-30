@@ -159,7 +159,7 @@ def test_merged_task_promotes_past_a_closed_duplicate(failed_task, tmp_path, mon
     jsonio.update_task_index('P9', lambda x: x.update(envRuns=[{'fail': 1, 'at': '2026-01-03T10:00:00Z'}]))
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1'], routedMrs=[]))
     assert not write('in progress', 'promoted') and 'no fix MR marked' in write('failed testing', 'promoted')   # its parent's failure holds a failed subtask only
-    task_status.complete_status_write('F1', 'inProgress', 'ok', {'status': 'failed testing'}, '')   # a person had set it failed
+    task_status.complete_status_write('F1', 'onHold', 'ok', {'status': 'failed testing'}, '')   # a person had set it failed
     assert 'no fix MR marked' in write('in progress', 'promoted') and 'no fix MR marked' in write('in review', 'inTest')   # and its fix round
     task_status.complete_status_write('F1', 'inTest', 'ok', {}, '')
     assert not write('in progress', 'promoted')

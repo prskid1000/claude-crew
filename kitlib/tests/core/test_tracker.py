@@ -85,6 +85,32 @@ def test_held_parent_stays_out_of_in_test(held_parent, capsys, kids):
         assert ts.sync_tracker_parent(parent_id='HP') and wrote[1:] == [('HP', 'inTest')]
 
 
+def test_a_replayed_status_moves_or_queues_the_parent(held_parent, monkeypatch):
+    """A queued rollup of a failed parent follows its subtasks' fixes, never from failed testing; a replayed subtask whose parent
+    write fails on the network queues the parent, no wait on the outbox lock."""
+    from _kit import jsonio, paths
+    view, wrote = held_parent
+    T._ST['statuses'].update(inProgress=['in progress'], failedTesting=['failed testing'])
+    view['subtasks'] = [{'id': 'k0', 'status': 'promoted'}, {'id': 'k1', 'status': 'promoted'}]
+    jsonio.update_tracking(lambda t: t['tasks']['HP'].pop('holdPromotion'))
+    jsonio.update_task_index('HP', lambda x: x.update(envRuns=[{'fail': 1, 'at': '2026-01-03T10:00:00Z'}]))
+    for was, moved in (('failed testing', []), ('in progress', [('HP', 'promoted')])):
+        view['status'] = was
+        T._outbox_add('status', 'HP', 'promoted', 'timed out')
+        T.flush_outbox()
+        assert wrote == moved, was
+
+    def raw(i, s, scope=''):
+        if i == 'HP':
+            raise RuntimeError('timed out')
+        return 'ok'
+    monkeypatch.setattr(T, '_set_status_raw', raw)
+    monkeypatch.setattr(T, 'get_task', lambda i, fresh=False: view if i == 'HP' else {'id': i, 'name': 'k', 'status': 'in progress', 'parent': 'HP', 'subtasks': []})
+    T._outbox_add('status', 'k0', 'promoted', 'timed out')
+    assert [x.split()[:3] for x in T.flush_outbox()] == [['SENT', 'status', 'k0']]
+    assert [json.loads(x)['id'] for x in jsonio.read_text(paths.kit_path('outbox')).splitlines()] == ['HP'] and not T._REPLAY
+
+
 def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
     tr('none')
     assert T.status_key('') == '' and T.one_line('a\n\n b ') == T.one_line('a b')

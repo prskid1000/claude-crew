@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1258 writes · L1261-1371 prior ·
-  L1374-1383 moved
+Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1274 writes · L1277-1387 prior ·
+  L1390-1399 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -644,12 +644,27 @@ def select_mine(rows, all_=False, person_=''):
 
 
 # ---- writes: status, comments, outbox, tasks, description
+_REPLAY: list = []   # the rows flush_outbox keeps, while it runs: it holds the file's lock
+
+
+@contextlib.contextmanager
+def _replaying(keep):
+    _REPLAY.append(keep)
+    try:
+        yield
+    finally:
+        _REPLAY.pop()
+
+
 def _outbox_add(op, i, arg, why, back=''):
     f = kit_path('outbox', create=True)
     line = json.dumps({'at': kit_stamp(), 'op': op, 'id': i, 'arg': arg, 'tracker': TYPE, 'tries': 0, 'why': why, **({'back': back} if back else {})}, ensure_ascii=False, separators=(',', ':'))
-    with locked(f):
-        with open(f, 'a', encoding='utf-8') as fh:
-            fh.write(line + '\n')
+    if _REPLAY:   # a replayed write queued a further one (its parent's status)
+        _REPLAY[-1].append(line)
+    else:
+        with locked(f):
+            with open(f, 'a', encoding='utf-8') as fh:
+                fh.write(line + '\n')
     _warn(f'tracker ({TYPE}): {op} {i} failed on the network ({why}): queued; bossy.py supervise replays it')
     return f'QUEUED {op} {i} (network; outbox replays it)'
 
@@ -675,8 +690,9 @@ def flush_outbox(dry_run=False):
     if not osp.isfile(f):
         return out
     from .stops import Stopped
-    with locked(f):
-        keep, rows = [], [x for x in (read_text(f) or '').splitlines() if x.strip()]
+    keep = []
+    with locked(f), _replaying(keep):
+        rows = [x for x in (read_text(f) or '').splitlines() if x.strip()]
 
         def left(i):   # what the file holds once entry i is settled: a cut here repeats nothing
             if not dry_run and (keep or rows[i + 1:]):
