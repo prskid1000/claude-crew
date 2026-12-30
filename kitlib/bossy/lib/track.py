@@ -817,6 +817,11 @@ class _Track:
                 continue
             keep[ref] = am[ref]
             sha, was = str(h.get('sha') or ''), am[ref] if isinstance(am[ref], dict) else {}
+            if why := was.get('cancel') or process_gates.standing_no(m['proj'], m['iid'], str(h.get('source_branch') or '')):   # the owner's no, or his yes taken back
+                left = process_gates.take_back(ref, why)
+                keep.pop(ref)   # take_back keeps what the host did not cancel
+                self.say(f"{'NEEDS CANCEL' if 'NOT confirmed' in left else 'HOLD'} {ref}: {why}; {left}")
+                continue
             same = bool(sha) and (sha == was.get('sha') or bool(was.get('diff')) and was['diff'] == host.diff_key(host.invoke('mr.changes', {'repo': m['proj'], 'n': m['iid']}, no_memo=True), sha))
             if sha and h.get('merge_when_pipeline_succeeds') and not (same and was.get('target') == h.get('target_branch')):   # GitHub and Azure keep it armed after a push
                 host.invoke('mr.unauto', {'repo': m['proj'], 'n': m['iid']})
@@ -866,7 +871,8 @@ class _Track:
                 continue
             st = 'merged' if r.get('state') == 'merged' else 'scheduled' if r.get('merge_when_pipeline_succeeds') else 'FAILED - check the MR'
             self.say(f're-armed merge-when-green for {ref} (it was dropped, probably by a push after scheduling): {st}')
-        gone = [r for r in am if r not in keep]
+        now = jsonio.read_tracking().get('automerge') or {}
+        gone = [r for r in am if r not in keep and not (isinstance(now.get(r), dict) and now[r].get('cancel'))]
         if gone:
             def change(t):
                 for r in gone:

@@ -81,6 +81,9 @@ def _final(H, iid, put, st, proj, sha, target):
             H('mr.unauto')
             jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
             return f'{stops.refusal(s, "merge when green")}: taken back, check !{iid}\nNOT_MERGED'
+        from crafty.lib import process_gates
+        if no := process_gates.standing_no(proj, iid, str(m.get('source_branch') or '')):   # his no came while this call was under way
+            return f"HELD {proj}!{iid}: {no}; {process_gates.take_back(f'{proj}!{iid}', no)}\nHELD"
         by = f' (the kit merges it: bossy.py track run{"; " + put["auto_why"] if put.get("auto_why") else ""})' if kit else ''
         return f'scheduled: !{iid} merges automatically when the pipeline ({st}) succeeds{by}\nSCHEDULED'
     if m.get('has_conflicts') or m.get('detailed_merge_status') == 'conflict':
@@ -412,8 +415,9 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     if head and not (min(len(a), len(b)) >= 7 and (a.startswith(b) or b.startswith(a))):   # the head this call merges, not the adapter's earlier read; a host may give a short sha
         return f'HEAD MOVED: !{iid} is at {str(m.get("sha") or "?")[:12]}, the reviewed head is {str(head)[:12]}: review the later commits\nNOT_MERGED'
     _keep_head(f'{proj}!{iid}', head)
-    from crafty.lib.process_gates import live_hold
-    if why := live_hold(proj, iid, str(m.get('target_branch') or ''), str(m.get('sha') or '')):
+    from crafty.lib.process_gates import live_hold, standing_no
+    no = standing_no(proj, iid, str(m.get('source_branch') or ''))
+    if why := f'HELD {proj}!{iid}: {no}' if no else live_hold(proj, iid, str(m.get('target_branch') or ''), str(m.get('sha') or '')):
         if m.get('merge_when_pipeline_succeeds'):   # armed before the word was withdrawn or the MR retargeted: the host would deploy on green
             from _kit import jsonio
             jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
@@ -421,6 +425,7 @@ def _auto_merge(worktree, iid, max_wait, head=''):
             now = H('mr.get')
             if not isinstance(now, dict) or not now.get('state') or now.get('merge_when_pipeline_succeeds'):
                 why += f'; its scheduled merge is NOT confirmed cancelled: cancel it on !{iid} now'
+                jsonio.update_tracking(lambda t: t.setdefault('automerge', {}).update({f'{proj}!{iid}': {'cancel': why[:300]}}))   # each sweep tries again
         return f'{why}\n{"WAIT" if kproc.LOOKUP_TIMED_OUT in why else "HELD"}'   # no answer is not a person's no
     if gap := stated_wait(proj, iid, _mr_task(m, proj, iid), lambda r, i: _host_mr_state(host, proj, r, i)):
         from _kit import jsonio

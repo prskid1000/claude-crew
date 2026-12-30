@@ -485,3 +485,114 @@ def test_reopened_task_is_promoted_once_its_follow_up_mrs_merged(failed_task):
     jsonio.update_tracking(lambda x: x['tasks']['F1'].pop('lagAt', None))
     t.save(stale)   # read before the reopen, saved after it
     assert stale['done'] is False and 'lagAt' not in jsonio.read_tracking()['tasks']['F1']
+
+
+@pytest.fixture
+def git_host(kit_env, monkeypatch):
+    """A made-up git host: web!7 of task T-7 is set to merge when green, on the kit's list and on the host; .on: still set there, .stuck: the host keeps it, .merged: heads sent."""
+    import types
+    from _kit import decisions, jsonio, paths
+    from bossy.lib import track
+    from crafty.lib import pipes, process_gates
+    h = types.SimpleNamespace(on=True, stuck=False, merged=[], calls=[])
+
+    def invoke(v, a=None, no_memo=False):
+        h.calls.append(v)
+        if v == 'mr.unauto' and not h.stuck:
+            h.on = False
+        if v == 'mr.merge':
+            process_gates.assert_merge_allowed(dict(a))
+            h.merged.append(a['n'])
+            h.on = True
+        return {'state': 'opened', 'sha': 'aaa', 'target_branch': 'main', 'source_branch': 'fix/T-7-x', 'merge_when_pipeline_succeeds': h.on, 'head_pipeline': {'status': 'running'}}
+    monkeypatch.setattr(track.host, 'invoke', invoke)
+    monkeypatch.setattr(track.host, 'LAST_FAILED', False)
+    monkeypatch.setattr(pipes, 'mr_ci_off', lambda repo: False)
+    monkeypatch.setattr(pipes, 'required_open', lambda *a: [])
+    monkeypatch.setattr(process_gates, 'merge_held', lambda p: False)
+    monkeypatch.setattr(process_gates, 'any_live', lambda: False)   # main deploys nothing live here
+    monkeypatch.setattr(process_gates, 'mr_only', lambda: False)
+    paths.kit_path('decisions', create=True)
+    h.arm = lambda: jsonio.update_tracking(lambda t: t.update(tasks={'T-7': {'task': 'T-7', 'mrs': ['web!7']}}, automerge={'g/web!7': {'sha': 'aaa', 'target': 'main'}}))
+    h.listed = lambda: jsonio.read_tracking().get('automerge') or {}
+    h.arm()
+
+    def sweep():
+        t, said = object.__new__(track._Track), []
+        t.out, t.o = [], {}
+        monkeypatch.setattr(t, 'in_flight', lambda *a: '', raising=False)
+        monkeypatch.setattr(t, 'say', said.append, raising=False)
+        t.rearm()
+        return ' | '.join(said)
+    h.sweep = sweep
+    return h
+
+
+def _merge_word(answer, **k):
+    from _kit import decisions
+    from bossy.lib import decide
+    decide.decide('record', **{'gate': 'merge', 'item': 'web!7', 'question': 'Merge web!7 now?', 'answer': answer, 'source': 'chat', 'no_publish': True, **k})
+    return decisions.records()[-1]['id']
+
+
+@pytest.mark.parametrize('on_it', [{}, {'item': 'T-7', 'question': 'Merge the MR of T-7 now?'}, {'item': 'fix/T-7-x'}, {'item': 'web', 'question': 'Merge the web MRs now?'}, {'item': 'web!6', 'mrs': ['web!6', 'web!7']}])
+def test_the_owners_no_ends_a_merge_set_to_go_when_green(git_host, capsys, on_it):
+    """Kit review 2026-12-30: his No changed the record only, the host merged on green and the next sweep set it again, on every branch that deploys nothing live."""
+    from _kit import stops
+    from bossy.lib import decide
+    did = _merge_word('No, do not merge it', **on_it)
+    out = capsys.readouterr().out
+    assert not git_host.on and git_host.listed() == {} and 'g/web!7' in out and 'cancelled' in out, out
+    git_host.arm()   # set again by a call that was under way
+    assert did in git_host.sweep() and not git_host.merged and git_host.listed() == {}
+    with pytest.raises(stops.Stopped, match=did):
+        host_merge()
+    git_host.arm()
+    decide.decide('withdraw', id_=did)   # the No is taken back: nothing holds it
+    assert 're-armed' in git_host.sweep() and git_host.merged == ['7']
+
+
+def host_merge():
+    from bossy.lib import track
+    return track.host.invoke('mr.merge', {'repo': 'g/web', 'n': '7', 'sha': 'aaa', 'auto': True})
+
+
+def test_a_yes_taken_back_ends_the_merge_and_a_refusing_host_is_said(git_host, capsys):
+    from bossy.lib import decide, supervise
+    did = _merge_word('yes')
+    assert git_host.on and list(git_host.listed()) == ['g/web!7']   # a yes takes nothing back
+    capsys.readouterr()
+    git_host.stuck = True
+    decide.decide('withdraw', id_=did)
+    out = capsys.readouterr().out
+    assert 'NOT' in out and 'g/web!7' in out and git_host.listed()   # kept on the list: the next sweep tries again, and never arms it
+    said, flags = git_host.sweep(), []
+    assert 'NOT' in said and git_host.listed() and not git_host.merged
+    supervise.track_flag(types.SimpleNamespace(flag=lambda *a, **k: flags.append(a[0])), said)
+    assert flags == ['ACT'], said   # an alarm, never the quiet HOLD line
+    git_host.stuck = False
+    assert 'cancelled' in git_host.sweep() and git_host.listed() == {} and not git_host.on and not git_host.merged
+
+
+def test_a_later_yes_and_another_mrs_no_hold_nothing(git_host, capsys):
+    _merge_word('No, not web!8', item='web!8', question='Merge web!8 now?')
+    assert git_host.on and git_host.listed()
+    no = _merge_word('No')
+    assert not git_host.on
+    _merge_word('yes', question='Merge web!7 now?')
+    git_host.arm()
+    said = git_host.sweep()
+    assert 're-armed' in said and no not in said and git_host.merged == ['7']
+
+
+def test_a_no_to_an_ask_ends_the_merge_too(git_host, capsys):
+    """The asked route (decide answer), and an answer changed from yes to No."""
+    from _kit import jsonio, paths
+    from bossy.lib import decide
+    did = 'dec-ask-1'
+    jsonio.write_state(os.path.join(paths.kit_path('decisions'), did + '.json'), {'id': did, 'kind': 'decision', 'status': 'pending', 'gate': 'merge', 'item': 'web!7', 'mrs': ['web!7'], 'agent': 'devy-1', 'run': 'r1',
+                                                                                 'question': 'Merge web!7 now?', 'options': [{'key': 'A', 'label': 'Yes'}, {'key': 'B', 'label': 'No, do not merge it'}]}, 2)
+    decide.decide('answer', id_=did, answer='A', source='askuser', no_publish=True)
+    assert git_host.on
+    decide.decide('answer', id_=did, answer='B', source='askuser', no_publish=True)
+    assert not git_host.on and git_host.listed() == {} and 'cancelled' in capsys.readouterr().out

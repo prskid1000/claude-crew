@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-161 context · L164-292 workflows · L295-413 board · L416-527 status · L530-701 tracker ·
-  L704-849 QA · L852-890 decisions · L893-946 retro · L949-990 anomalies · L993-1180 sweep · L1183-1220 server ·
-  L1223-1450 heartbeat
+Sections: L27-30 helpers · L33-161 context · L164-292 workflows · L295-413 board · L416-527 status · L530-702 tracker ·
+  L705-850 QA · L853-891 decisions · L894-947 retro · L950-991 anomalies · L994-1181 sweep · L1184-1221 server ·
+  L1224-1451 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -534,6 +534,7 @@ TRACK_RULES = [
     (r'^CONFIG', 'INFO', None, 'A kit.local.json key is missing for this task; add it or register its MRs by hand.'),
     (r'^LAG', 'ACT', None, "Promote it (python -X utf8 {dev} tracker status <id> <status>) or hold it on purpose (bossy.py track add -Task <id> -HoldPromotion '<why>')."),
     (r'^HOLD \S+: .*\(stale: ', 'ACT', None, 'Its run ended with the area never started: relaunch the area, or drop the hold (the command in the line).'),
+    (r'^NEEDS CANCEL ', 'ACT', None, "The owner's no stands, but the host keeps this merge set to go when green: cancel it on the MR now (each round tries again)."),
     (r'^NEEDS REVIEW \S+: ', 'ACT', None, 'It changed after its merge was scheduled: review it as it is now, then devtools.py merge (records the new head).'),
     (r'^HOLD \S+: no MR CI', 'ACT', None, 'Nothing merges it by itself: run devtools.py merge from its worktree (it reads the local proof of the head).'),
     (r'^HOLD', 'INFO', None, 'Merge/promotion waits for the review or fix round; it resumes by itself.'),

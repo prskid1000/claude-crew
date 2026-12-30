@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L18-43 steps · L46-132 merge order · L135-373 gate · L376-538 process docs · L541-555 waits · L558-612 api budget ·
-  L615-979 deploy words
+Sections: L18-43 steps · L46-132 merge order · L135-375 gate · L378-540 process docs · L543-557 waits · L560-614 api budget ·
+  L617-1073 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -169,8 +169,10 @@ def assert_merge_allowed(a):
     """mr.merge raises on a live deploy branch with no owner's word, and under mr-only; a deploy MR (deploy merge checked its word) passes both."""
     dm = a.pop('deployMr', None)
     from _kit import host, stops
+    repo = unquote(str(a.get('repo') or ''))
+    if not dm and (why := standing_no(repo, a.get('n'), _branch_of(repo, a.get('n')))):   # each branch: his no holds where nothing goes live too
+        raise stops.Stopped(f"HELD {a.get('repo')}!{a.get('n')}: {why}")
     if not dm and any_live():
-        repo = unquote(str(a.get('repo') or ''))
         known = config.repo_row(_checkout_name(repo))
         if not known or live_targets(repo):
             q = {k: a[k] for k in ('repo', 'n', 'type') if a.get(k)}
@@ -784,18 +786,110 @@ def deploy_no(recs, bad, wants, after=None, gate='deploy'):
     return unclear
 
 
-def merge_no(recs, bad, word, asked):
-    """Why a newer no, or a newer answer neither yes nor no, beats this merge word: one on its MR, task or branch, on its repo, or on all."""
-    from bossy.lib.decide import confirm_text, item_keys, word_kind
-    if bad:
-        return f"unreadable decision record {', '.join(sorted(bad))}: it may be a no; restore it (its row in decisions-log) or delete it"
+def _merge_answers(recs, asked):
+    """[(record, word_kind)] of the merge questions on asked (MR, task, branch), its repo or all."""
+    from bossy.lib.decide import item_keys, word_kind
 
     def names(xs):
         return [x for v in xs if v for x in config.split_list([str(v)])]
-    keys = item_keys(names([*asked, *([] if asked else [word.get('item'), *(word.get('mrs') or [])])]))
+    keys = item_keys(names(asked))
     keys |= {k.split('!')[0].split('/')[-1] for k in keys if re.search(r'!\d+$', k)} | {'all', '*'}
-    rs = [(r, word_kind(r)) for r in word_answers(recs, 'merge') if str(r.get('id')) != str(word.get('id')) and _at(r) >= _at(word)
-          and item_keys(names([r.get('item'), *(r.get('mrs') or []), *(r.get('branches') or [])]), {}) & keys]
+    return [(r, word_kind(r)) for r in word_answers(recs, 'merge') if item_keys(names([r.get('item'), *(r.get('mrs') or []), *(r.get('branches') or [])]), {}) & keys]
+
+
+def _is_no(r, kind, ref=''):
+    """A clear no: the answer itself, or a yes that leaves this MR out ('all, not web!7')."""
+    return kind in ('no', 'noAll', 'wait') or bool(ref) and pin_ref(ref).lower() in [str(x).lower() for x in deploy_word_pin(r)['not']]
+
+
+def standing_no(repo, iid, branch=''):
+    """'' or why no route merges repo!iid, live target or not: the newest clear answer to a merge question on it, its task, its branch, its repo or all is a no."""
+    from _kit import decisions
+    ref, bad = f'{_checkout_name(repo)}!{iid}', []
+    rs = _merge_answers(decisions.records(bad=bad), [ref, branch])
+    if bad:
+        return f"unreadable decision record {', '.join(sorted(bad))}: it may be a no; restore it (its row in decisions-log) or delete it"
+    yes = max((_at(r) for r, k in rs if k == 'yes' and not _is_no(r, k, ref)), default=dt.datetime.min)
+    no = max(((_at(r), str(r.get('id')), r, k) for r, k in rs if _is_no(r, k, ref) and _at(r) >= yes), key=lambda x: x[:2], default=None)
+    return _no_text(no[2], no[3] if no[3] != 'yes' else 'no') if no else ''
+
+
+def take_back(ref, why):
+    """A merge set to go when green (<project>!<n>) ends: marked on the kit's list first (no sweep arms it), cancelled on the host, read again
+    -> what happened, '' when none was set. Not proved: the mark stays and each sweep (track run) tries again."""
+    from _kit import host, jsonio
+    repo, n = ref.rsplit('!', 1)
+    q = {'repo': repo, 'n': n}
+
+    def note(keep):
+        def ch(t):
+            am = t.setdefault('automerge', {})
+            am.update({ref: {**(am[ref] if isinstance(am.get(ref), dict) else {}), 'cancel': why}}) if keep else am.pop(ref, None)
+        jsonio.update_tracking(ch)
+
+    def look():
+        m = host.invoke('mr.get', q, no_memo=True)
+        return m if isinstance(m, dict) else {}
+    had, err, m = ref in (jsonio.read_tracking().get('automerge') or {}), '', {}
+    had and note(True)
+    try:
+        m = look()
+        if m.get('merge_when_pipeline_succeeds') and m.get('state') != 'merged':
+            had = True
+            host.invoke('mr.unauto', q)
+            err = host.LAST_ERROR if host.LAST_FAILED else ''
+            m = look()
+    except Exception as e:   # the answer is written: a host that is down never costs it
+        err = f'{type(e).__name__}: {e}'
+    if m.get('state') == 'merged':
+        note(False)
+        return f'{ref} is merged already: nothing is left to cancel'
+    if not m.get('state') or m.get('merge_when_pipeline_succeeds'):
+        note(True)
+        return f"{ref}: its scheduled merge is NOT confirmed cancelled ({err[:200] or ('the host still has it set' if m.get('state') else 'the MR could not be read')}): cancel it on the MR now; each sweep tries again"
+    had and note(False)
+    return f'{ref}: its scheduled merge was cancelled' if had else ''
+
+
+def end_merges(rec, was=''):
+    """decide answer / record / withdraw: every merge set to go when green that this merge question covers ends with a no, a yes taken back or a yes
+    that became unclear (was: its kind before) -> a line per MR."""
+    from _kit import jsonio
+    from bossy.lib.track import norm_ref, proj_path
+    r = {**rec, 'status': 'answered'}
+    kind = next((k for x, k in _merge_answers([r], ['*', rec.get('item'), *(rec.get('mrs') or []), *(rec.get('branches') or [])]) if x.get('id') == rec.get('id')), '')
+    if not kind or rec.get('status') == 'withdrawn' and _is_no(r, kind):   # no merge question; a no taken back frees
+        return []
+    ends = _is_no(r, kind) or rec.get('status') == 'withdrawn' or kind == 'unclear' and was == 'yes'
+    t = jsonio.read_tracking()
+    armed = list(t.get('automerge') or {})
+    short = {pin_ref(x).lower(): x for x in armed}
+    named = [x for v in [rec.get('item'), *(rec.get('mrs') or []), *deploy_word_pin(r)['not']] for x in config.split_list([str(v or '')])]
+    named += [m for x in named for m in ((t.get('tasks') or {}).get(x) or {}).get('mrs') or []]
+    refs = list(dict.fromkeys([*armed, *(short.get(pin_ref(x).lower()) or norm_ref(x) for x in named if re.search(r'!\d+$', pin_ref(x)))]))
+    out = []
+    for ref in refs:
+        repo, _, n = ref.rpartition('!')
+        if not (full := repo if ref in armed else proj_path(repo)):
+            continue
+        hit = lambda b='': any(x.get('id') == rec.get('id') and (ends or _is_no(x, k, ref)) for x, k in _merge_answers([r], [f'{_checkout_name(repo)}!{n}', b]))
+        if hit() or ref in armed and '/' in f"{rec.get('item')}{rec.get('branches') or ''}" and hit(_branch_of(full, n)):
+            out += [x] if (x := take_back(f'{full}!{n}', f"{rec.get('id')}: {str(rec.get('answer') or '')[:60]}" + (' (taken back)' if rec.get('status') == 'withdrawn' else ''))) else []
+    return out
+
+
+def _branch_of(repo, n):
+    from _kit import host
+    m = host.invoke('mr.get', {'repo': repo, 'n': n})
+    return str(m.get('source_branch') or '') if isinstance(m, dict) else ''
+
+
+def merge_no(recs, bad, word, asked):
+    """Why a newer no, or a newer answer neither yes nor no, beats this merge word: one on its MR, task or branch, on its repo, or on all."""
+    from bossy.lib.decide import confirm_text
+    if bad:
+        return f"unreadable decision record {', '.join(sorted(bad))}: it may be a no; restore it (its row in decisions-log) or delete it"
+    rs = [(r, k) for r, k in _merge_answers(recs, asked or [word.get('item'), *(word.get('mrs') or [])]) if str(r.get('id')) != str(word.get('id')) and _at(r) >= _at(word)]
     no = next(((r, k) for r, k in rs if k not in ('yes', 'unclear')), None)
     sure = [_at(r) for r, k in rs if k == 'yes']
     return _no_text(*no) if no else next((confirm_text(r) for r, k in rs if _open_unclear(r, k) and not [t for t in sure if t > _at(r)]), '')

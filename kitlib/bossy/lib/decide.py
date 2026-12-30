@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-189 helpers · L192-301 ask · L304-382 list · L385-495 answer · L498-525 wait · L528-738 record · L741-923 check ·
-  L926-981 verb"""
+Sections: L22-189 helpers · L192-301 ask · L304-382 list · L385-521 answer · L524-551 wait · L554-769 record · L772-972 check ·
+  L975-1030 verb"""
 import datetime, functools, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -401,6 +401,22 @@ def _hand_fix(o, said, ans):
         'merge into the target through the kit (devtools.py merge); no deploy.')))
 
 
+def _end_copies(d, o):
+    """A new answer or a withdraw: the scope record its earlier yes was copied into ends with it (kit review 2026-12-30: a file stayed allowed for 30 days after his No)."""
+    linked = o.pop('scopeId', None)
+    for r in decisions.records(d):
+        if r.get('parentId') == o['id'] and _is_copy(r) and r.get('status') == 'answered':
+            r.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy='decide', withdrawnWhy=f"{o['id']} was answered again or taken back", statusBefore='answered', recordedBy=decisions.caller())
+            _save(d, r)
+            print(f"SCOPE WORD {r['id']} ended with {o['id']}: decide check no longer counts it")
+    return linked
+
+
+def _is_copy(r):
+    """A scope record decide answer made from a plain yes to another question (an ask has a parentId too, but no files of its own answer)."""
+    return r.get('gate') == 'scope' and r.get('parentId') and 'files' in r and r.get('agent') == 'coordinator'
+
+
 def _answer(d, a, crew):
     i = a['id']
     o = _get(d, i)
@@ -425,6 +441,8 @@ def _answer(d, a, crew):
     if o.get('kind') != 'envfix' and not closing and (why := decisions.crew_why('decide answer')):
         print(why)
         return 1
+    was = word_kind(o) if o.get('status') == 'answered' and o.get('gate') in WORD_GATES else ''
+    _end_copies(d, o)
     o.update(status='answered', answer=ans, by=by, answeredAt=paths.kit_stamp(), recordedBy=decisions.caller())
     if a['source'] in ('askuser', 'chat') and a['agent'] in ('', 'coordinator'):
         o['source'] = a['source']
@@ -441,6 +459,7 @@ def _answer(d, a, crew):
     rn = a['rationale']
     _note(o.get('contracts'), f"DECISION {i} ANSWERED by {by}: {ans}{f' (Rationale: {rn})' if rn else ''}")
     print(f"answered {i} ({o.get('agent') or ''}, item {o.get('item') or ''}): {ans}")
+    _say_merges(o, was)
     if o.get('gate') in WORD_GATES and o.get('kind') != 'envfix' and word_kind(o) == 'unclear':
         print(f'CONFIRM {confirm_text(o)}')
     from _kit import wake
@@ -493,6 +512,13 @@ def _answer(d, a, crew):
     if o.get('kind') != 'envfix':
         _pub(str(o.get('task') or ''), False, a['no_publish'], a['link'])   # a known task only
     return 0
+
+
+def _say_merges(o, was=''):
+    if o.get('kind') != 'envfix':
+        from crafty.lib import process_gates
+        for x in process_gates.end_merges(o, was):
+            print(f'MERGE {x}')
 
 
 # ---- wait: the record's folder changes (an answer is a write there) up to -MaxMinutes; -Id a,b,c: back at the first answer, a line per id
@@ -611,10 +637,14 @@ def _withdraw(d, a, crew):
     with locks.locked(f):
         o = jsonio.read_json(f) or {}
         was = o.get('status')
+        o.pop('scopeId', None)
         o.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy=a['by'], withdrawnWhy=a['rationale'], statusBefore=was, recordedBy=decisions.caller())
         jsonio.write_state(f, o, 2)
     log.write_log('decisions-log', 'withdrawn', {'id': a['id'], 'gate': o.get('gate'), 'item': o.get('item'), 'by': a['by'], 'was': was, 'answeredAt': o.get('answeredAt'), 'recordedBy': o['recordedBy']})
     print(f"WITHDRAWN {a['id']} ({o.get('gate')} {o.get('item')}), was {was}: decide check no longer counts it")
+    if was == 'answered':
+        _end_copies(d, o)
+        _say_merges(o)
     return 0
 
 
@@ -700,6 +730,7 @@ def _record(d, a, crew):
         _track_decision(task, o['id'])
     _note(a['contracts'], f"DECISION {o['id']} RECORDED ({g} {item}) by {by} via {src}: {ans}")
     print(f'RECORDED {o["id"]} ({g} {item}): "{ans}" by {by} via {src} at {now}. Pass the id to the agent (decide check -Id)')
+    _say_merges(o)
     if neg:
         from bossy.lib import deploys
         from crafty.lib import process_gates
@@ -739,6 +770,18 @@ def _rule_id_word(d, a):
 
 
 # ---- check: a person's word for a gate (-Id, or -Gate + -Item / -Mrs); -Use spends it once
+def _later_scope_no(answered, word, files, tasks):
+    """The newer no to a scope question on the word's item (its task, branch or MR) about these files, or None."""
+    from crafty.lib import process_gates
+    want, keys = {f.replace('\\', '/') for f in files or word.get('files') or []}, item_keys(_rec_keys(word), tasks)
+    for r in answered:
+        asked = asked_files(r)[1]
+        if r is not word and (r.get('gate') == 'scope' or asked and not r.get('gate')) and process_gates._at(r) > process_gates._at(word) and _negative({**r, 'gate': 'scope'}) \
+                and keys & _rec_keys(r) and (not asked or not want or asked & want):
+            return r
+    return None
+
+
 def _check(d, a, crew):
     if a['id'] and (got := _rule_id_word(d, a)) != ('', ''):
         if not got[0]:
@@ -826,7 +869,7 @@ def _check(d, a, crew):
         return all(deploy_supervise.auto_word(t) for t in tg) if tg else deploy_supervise.auto_word(k)
     all_auto = isinstance(tgs, dict) and bool(tgs) and bool(items or rps) and not [k for k in items + rps if not auto(k)]
     held = confirmed = False
-    ask_gate = 'deploy' if 'deploy' in gates else next((g for g in gates if g in ('merge', 'premerge', 'close', 'rollback', 'secret', 'data')), None)
+    ask_gate = 'deploy' if 'deploy' in gates else next((g for g in gates if g in ('merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope')), None)
     for dd in [r if r.get('gate') or not ask_gate else {**r, 'gate': ask_gate} for r in answered if ok(r)]:   # an ask stored with no gate, named by -Id: read as the gate asked for
         judged = dd.get('gate') in WORD_GATES and not [g for g in gates if g in GATES and g not in WORD_GATES]   # -Gate merge,scope,other,proof asks for a waiver, not for a merge
         if neg := _negative(dd if judged or dd.get('gate') not in ('merge', 'premerge', 'rollback') else {**dd, 'gate': 'close'}):   # a waiver may start "don't test": NEG_RX only; a no / hold / wait is never a go (2026-12-08: "no stop (owner withdrew ...)" printed WORD)
@@ -835,6 +878,12 @@ def _check(d, a, crew):
             why.append(f"{dd['id']} answered {neg} (\"{str(dd.get('answer'))[:60]}\"): a hold, never a word; it outranks older words and deploy.triggers auto")
             held = True
             break
+        if _is_copy(dd) and (up := _get(d, dd['parentId'])) and not (up.get('status') == 'answered' and plain_yes(up.get('answer'), up.get('options'))):
+            why.append(f"{dd['id']} copied the yes to {dd['parentId']}, which is {up.get('status')} \"{str(up.get('answer') or '')[:60]}\" now: no word")
+            continue
+        if i and dd.get('gate') == 'scope' and (no := _later_scope_no(answered, dd, files, tracked())):   # without -Id the newest answer was read first
+            why.append(process_gates._no_text(no, 'no'))
+            continue
         if 'files' in dd and (not dd['files'] or any(f.replace('\\', '/') not in dd['files'] for f in files)):
             why.append(f"{dd['id']} is a word for {', '.join(dd['files']) or 'no file (no plain yes to the one question form)'} only")
             continue
