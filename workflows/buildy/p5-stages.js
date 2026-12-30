@@ -83,8 +83,9 @@ async function decideLoop(a, r, first) {
    for (const d of news) decisions.push({ agent: a.id, ...d })
    for (const f of envs) { if (!f.ans) envFixes.push({ agent: a.id, ...f }); PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId }) }
    park([...waiting, ...news], 'the Decide stage ended first')
-   // a parked item the report names again stays open
-   cur = defer(cur, ls(cur.needsDecision).filter((d) => asked.has(ak(d)) && PARKED.some((p) => p.agent === a.id && p.id === d.decisionId && p.item === d.item) && !ls(cur.deferred).some((x) => x.id === d.item)).map((d) => ({ id: d.item, reason: `needs decision ${d.decisionId} (no answer within the wait)` })))
+   // an item the report names again stays open: parked, or answered and in no done list
+   const parked = (d) => PARKED.some((p) => p.agent === a.id && p.id === d.decisionId && p.item === d.item)
+   cur = defer(cur, ls(cur.needsDecision).filter((d) => asked.has(ak(d)) && (parked(d) || !ls(cur.done).includes(d.item)) && !ls(cur.deferred).some((x) => x.id === d.item)).map((d) => ({ id: d.item, reason: `needs decision ${d.decisionId} (${parked(d) ? 'no answer within the wait' : 'answered, but its report names it open again'})` })))
    cur = { ...defer(cur, [...envs.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: the Decide stage ended first (the coordinator decides)` })),
     ...ls(cur.debate).map((q) => ({ id: q.item, reason: `open question, the Decide stage ended first: ${q.question}` }))]), debate: [] }
   }
@@ -154,7 +155,7 @@ const results = await pipeline(
   if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
   const [[rv0, mv], ciFails] = await Promise.all([rest.mrs.length ? reviews(a, rest) : [{}], ciGate(a, r)])
   const rv = rv0 && { findings: ruled(r, { findings: [...ls(rv0.findings), ...ls(ev && ev.findings).filter((f) => !rest.mrs.some((m) => has(f, m.url)))], rules: [...ls(rv0.rules), ...ls(ev && ev.rules)] }) }
-  if (!rv || (a.migrations && stepOn('steps.dev.reviewData', a, 'on') && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW), ...ls(rv && rv.findings), ...ls(mv && mv.findings), ...ciFails], reviewFailed: true })
+  if (!rv || (a.migrations && stepOn('steps.dev.reviewData', a, 'on') && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW), ...ls(rv ? rv.findings : ev && ev.findings), ...ls(mv && mv.findings), ...ciFails], reviewFailed: true })
   const adv = stepOf('steps.dev.review', a, 'blocking') === 'advisory', FR = stepOf('steps.dev.fixRounds', a, 2)   // advisory: revy's blocking -> Follow-ups (datay's stay)
   const findings = named(a, [...rv.findings.map((f) => (adv && mustFix(f) ? { ...f, severity: 'should-fix' } : f)), ...ls(mv && mv.findings)])
   const blocking = [...findings.filter(mustFix), ...ciFails], sf = findings.filter((f) => f.severity === 'should-fix')

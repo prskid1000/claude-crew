@@ -575,3 +575,78 @@ def test_an_item_nobody_could_hold_is_named_in_the_result():
     out = run_workflow('testy.js', a, RUNS[0][1])
     line = [x for x in out['logs'] if 'publish left' in x]
     assert out['result']['notHeld'] == ['F1'] and line and not any('results saved' in x for x in line), (out['result'].get('notHeld'), line)
+
+
+YES, WAITS = {'ok': True, 'output': 'ANSWERED dec-1: A'}, {'ok': False, 'output': 'PENDING'}
+SLOW = {'steps': {'_': {'steps.dev.debate': 'off', 'ask.waitMinutes': 1}, 'by': {}}}
+TWO = [{'item': i, 'decisionId': 'dec-1', 'question': 'q'} for i in ('I-1', 'I-2')]
+
+
+def test_buildy_one_answer_for_two_items_outlives_a_death():
+    for cfg in (OFF, {**OFF, 'flow': 2}):
+        r = _next_a({**CI3, 'build:a': built(1, needsDecision=TWO), 'decide:a': [YES], 'pickup:dec-1': [YES] * 2}, config=cfg)[2]   # answered, then its devy dies
+        assert sorted(x[:25] for x in r['answers']) == ['decision dec-1 (item I-1)', 'decision dec-1 (item I-2)'], (cfg, r)
+
+
+def test_buildy_two_items_under_one_decision_outlive_a_local_round():
+    red = built(1, needsDecision=TWO)
+    red['localTest'] = {**red['localTest'], 'status': 'FAIL', 'failing': ['x']}
+    out = buildy({**CI3, 'build:a': red, 'local:a': built(1), 'decide:a': [YES] * 2, 'resume:a': [built(1)] * 2}, config={**OFF, 'flow': 2})[0]
+    text = step(out, 'resume:a')['prompt']
+    assert 'item I-1' in text and 'item I-2' in text, text[-600:]
+
+
+def test_buildy_an_answered_item_named_open_again_is_deferred():
+    base = {**CI3, 'build:a': need('dec-1'), 'decide:a': [YES] * 2, 'review:a': [LEAK_V, NO_FINDING]}
+    for more, left in (({'resume:a': need('dec-1')}, ['I-dec-1']), ({'resume:a': built(1), 'fix:a': need('dec-1')}, ['I-dec-1']), ({'resume:a': built(1, done=['I-dec-1']), 'fix:a': need('dec-1')}, [])):
+        got = buildy({'fix:a': built(1), **base, **more}, config=OFF)[0]['result']
+        assert [d['id'] for d in got['deferred']] == left, (left, got['deferred'])
+
+
+def test_buildy_a_dead_review_keeps_what_the_early_one_found():
+    first, then = built(1, needsDecision=[{'item': 'T-2', 'decisionId': 'dec-1', 'question': 'q'}]), built(1)
+    first['mrs'], then['mrs'] = ([tour(1, 'T-1', 'aaaaaaa1'), tour(2, 'T-2', h)] for h in ('bbbbbbb1', 'bbbbbbb2'))
+    got = _next_a({**CI3, **mute('review:a'), 'review:a': [LEAK_V, None], 'build:a': first, 'decide:a': YES, 'resume:a': then}, config=OFF)[0]
+    assert 'tenant leak' in [f['problem'] for f in got['openFindings']], got['openFindings']
+
+
+def test_buildy_two_areas_wait_for_one_decision():
+    """a is answered and its devy dies, b's wait dies: b still gets its own look."""
+    q = lambda n: built(n, needsDecision=[{'item': 'T-1', 'decisionId': 'dec-1', 'question': 'q'}], done=[])
+    out = buildy({'ci:a': [ci()] * 2, 'ci:b': [ci()] * 2, 'build:a': q(1), 'build:b': q(2), 'decide:a': YES, 'pickup:dec-1': [YES] * 2}, 'ab', config=OFF)[0]
+    res = out['result']['next']['args']['resume']
+    assert res['a']['answers'] and res['b']['answers'], {k: v['answers'] for k, v in res.items()}
+
+
+def test_buildy_a_dead_wait_keeps_the_second_item():
+    """I-1 is parked, then the wait for I-2 under the same decision dies: both answers go on."""
+    r = _next_a({**CI3, 'build:a': built(1, needsDecision=TWO[:1]), 'decide:a': [WAITS], 'review:a': [LEAK_V], 'fix:a': built(1, needsDecision=TWO[1:]), 'pickup:dec-1': [YES] * 2}, config=SLOW)[2]
+    assert sorted(x[:25] for x in r['answers']) == ['decision dec-1 (item I-1)', 'decision dec-1 (item I-2)'], r
+
+
+def test_buildy_an_owners_deferral_keeps_his_words():
+    """An item the owner put off keeps his word when the report also names it open."""
+    late = {'id': 'I-1', 'reason': 'owner: later', 'ownerDecided': True}
+    got = buildy({**CI3, 'build:a': built(1, needsDecision=TWO[:1]), 'decide:a': [WAITS] * 6, 'review:a': [LEAK_V, NO_FINDING], 'fix:a': built(1, needsDecision=TWO[:1], deferred=[late]), 'pickup:dec-1': WAITS}, config=SLOW)[0]['result']
+    assert [d['reason'] for d in got['deferred']] == ['owner: later'], got['deferred']
+
+
+def test_buildy_more_words_that_name_no_decision():
+    wait = built(1, deferred=[{'id': 'T-8', 'reason': 'after the summer'}])
+    for d, bad in (('without decision', True), ('undecided', True), ('TBD', True), ('nothing allows it', True), ('Decision: none', True), ('I cannot find a decision', True), ('pending', True), ('unclear', True), ('Decision dec-7', False), ('Not in these MRs, open: T-8.', False)):
+        labels = buildy({**CI3, 'build:a': wait, 'review:a': [rule('missing', decision=d), rule('as-written')], 'fix:a': wait}, config=OFF)[1]
+        assert ('fix:a' in labels) == bad, (d, labels)
+
+
+def test_buildy_one_answer_for_two_items_outlives_a_silent_devy():
+    """Both answered, then the devy returns nothing: the next run gets both answers."""
+    r = _next_a({**CI3, **mute('resume:a'), 'build:a': built(1, needsDecision=TWO), 'decide:a': YES}, config={**OFF, 'flow': 2})[2]
+    assert sorted(x[:25] for x in r['answers']) == ['decision dec-1 (item I-1)', 'decision dec-1 (item I-2)'], r
+
+
+def test_buildy_two_items_wait_for_one_env_fix():
+    """A devy hands over with two items that wait for one ENV-FIX: both go on with its answer."""
+    half = built(1, handoff='h.md', needsEnvFix=[{'item': i, 'envFixId': 'dec-1', 'problem': 'p'} for i in ('I-1', 'I-2')])
+    out = buildy({**CI3, 'build:a': half, 'handoff:a': built(1), 'envfix:a': [YES] * 2, 'envfix-resume:a': [built(1)] * 2}, config=OFF)[0]
+    text = step(out, 'envfix-resume:a')['prompt']
+    assert 'item I-1' in text and 'item I-2' in text, text[-600:]

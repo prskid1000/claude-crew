@@ -199,8 +199,8 @@ const orig = (id) => A0.agents.find((g) => g.id === id)
 // parked waits (no answer within the wait, or a step that failed): one look each before the run returns; answered meanwhile -> the area continues in outcome.next
 const BACK = Object.values(KNOWN).flat()
 // a question whose wait step died gets its look too
-for (const x of out.filter((y) => y.error && !y.waitFor && y.report)) for (const d of ls(x.report.needsDecision)) if (d.decisionId && !PARKED.some((p) => p.id === d.decisionId && p.item === d.item)) PARKED.push({ agent: x.id, kind: 'decision', item: d.item, id: d.decisionId })
-await Promise.all(PARKED.filter((p) => !BACK.some((b) => b.id === p.id)).map(async (p) => {
+for (const x of out.filter((y) => y.error && !y.waitFor && y.report)) for (const d of ls(x.report.needsDecision)) if (d.decisionId && !PARKED.some((p) => p.agent === x.id && p.id === d.decisionId && p.item === d.item)) PARKED.push({ agent: x.id, kind: 'decision', item: d.item, id: d.decisionId })
+await Promise.all(PARKED.filter((p) => !BACK.some((b) => b.agent === p.agent && b.id === p.id && b.item === p.item)).map(async (p) => {
  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${p.id} -MaxMinutes ${V2 ? 0 : 1}`, `pickup:${p.id}`, 'Fix', { ok: 'when it prints ANSWERED' }).catch(() => null)
  if (w && w.ok && !(p.kind === 'ENV-FIX' && /:\s*cannot\b/i.test(w.output))) BACK.push({ ...p, ans: String(w.output).trim() })
 }))
