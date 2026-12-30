@@ -1,7 +1,7 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L27-74 small helpers · L77-360 shared builds · L363-497 java incremental · L500-593 lane pick · L596-743 start room ·
-  L746-849 thin artifacts · L852-974 lane priority · L977-1014 static server · L1017-1127 restore plan"""
+  L746-849 thin artifacts · L852-974 lane priority · L977-1014 static server · L1017-1150 restore plan"""
 import datetime, glob, hashlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -1023,6 +1023,23 @@ def _pos_key(p):
     return tuple(db_presets.db_pos_key(p))
 
 
+def _emptied_at(k, ddl, drops, pos):
+    """(position of the first DDL after pos that took table k's rows with no row event, the name they still lie under): TRUNCATE / DROP
+    of k, of the name it was renamed to or of its schema, or another table under its name after such a rename."""
+    name = lambda d: f"{d.get('schema')}.{d.get('table')}".lower()
+    k = n = k.lower()
+    ddl = [d for d in ddl if not _before(d.get('at'), pos)]
+    for i, d in enumerate(ddl):
+        to = _s(d.get('to')).lower()
+        if name(d) == n and d.get('kind') in ('truncate', 'drop') or d in drops and _s(d.get('schema')).lower() == n.split('.', 1)[0]:
+            return d.get('at'), ''
+        if name(d) == n and to:
+            n = to
+        elif n != k and (to == k or d.get('kind') == 'create' and name(d) == k):
+            return d.get('at'), '' if [x for x in ddl[i:] if x.get('kind') == 'drop' and name(x) == n] else n
+    return '', ''
+
+
 def get_restore_plan(e, m, schemas):
     """Build dry-run database restore plan (row flashback + slice structure/object steps + drops/renames + seed fallbacks)."""
     if db.snap_on(e):
@@ -1072,6 +1089,11 @@ def get_restore_plan(e, m, schemas):
         else:
             p['warnings'].append(f"{k} : changed after the mark ({d.get('op')} at {d.get('at')}) and no mark kept its definition: left as it is now")
     p['objects'] = list(obj_by.values())
+    for s, x in db_at.items():   # a dropped schema's kept tables, also those with no DDL of their own
+        for l in [l for l in later if holds(l, x) and not _before(x.get('at'), l.get('pos'))]:
+            for tb in _list(l['slices'].get('tables')):
+                if not kitlib.ci_in(f'{s}.{tb}', list(first)):
+                    first[f'{s}.{tb}'] = x
     cover = {}
     for k, d in first.items():
         tb = k.split('.', 1)[1]
@@ -1098,12 +1120,13 @@ def get_restore_plan(e, m, schemas):
         for k in sorted(cover, key=str.lower):
             if not kitlib.ci_in(k.split('.', 1)[1], _list(mk['slices'].get('tables'))) or not holds(mk, {'schema': k.split('.', 1)[0]}):
                 continue
-            ds = [d for d in ddl if f"{d.get('schema')}.{d.get('table')}".lower() == k.lower() and not _before(d.get('at'), mk.get('pos'))]
-            if ds:
+            at, left = _emptied_at(k, ddl, db_drops, mk.get('pos'))
+            if at or [d for d in ddl if f"{d.get('schema')}.{d.get('table')}".lower() == k.lower() and not _before(d.get('at'), mk.get('pos'))]:
                 tabs.append(k)
-                gone = [d for d in ds if d.get('kind') in ('truncate', 'drop')] + [x for x in db_drops if x.get('schema') == k.split('.', 1)[0] and not _before(x.get('at'), mk.get('pos'))]
-                if [d for d in gone if k not in newer or _before(d.get('at'), newer[k])]:
+                if at and (k not in newer or _before(at, newer[k])):
                     emptied.append(k)   # its rows went with no row event: loaded from the slice
+                    if left:
+                        p['warnings'].append(f"{left} : it was {k} before a rename and stays; {k} comes from the slice: drop {left} before those migrations run again")
                 newer[k] = mk.get('pos')
         if tabs:
             p['steps'].append({'mark': mk['name'], 'dir': mk['slices'].get('dir'), 'tables': tabs} | ({'emptied': emptied} if emptied else {}))

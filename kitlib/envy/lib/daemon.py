@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-699 train worker · L702-891 restore and record · L894-1310 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-718 train worker · L721-910 restore and record · L913-1329 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -204,6 +204,7 @@ def _train_request_layers(c, r):
             if l['migrations']:
                 c.mig_note[r['id']] = f"{rn} MIGRATIONS: they change the shared DB{' (the release mark keeps what their DDL destroys: restore -Release undoes them)' if c.marks_on else ''}"
             want[rn] = [x for x in want.get(rn, []) if x.get('branch') != r.get('branch')] + [l]
+            c.drops[rn] = [q['id'] for q in c.reqs if q['id'] in (c.drops.get(rn) or []) and q.get('branch') != r.get('branch')]   # dropped, then deployed again: the deploy decides
             c.cur.setdefault(rn, [])
             if rn not in affected:
                 affected.append(rn)
@@ -403,12 +404,22 @@ def _train_take_out_failed(c):
 
     def left():
         failed = [k for k, v in c.results.items() if v.get('outcome') != 'live']
-        return failed, next((x for x in ok if [l for l in repo_out[x]['layers'] if l.get('request') in failed]), None)
+        back = lambda x: [k for k in c.drops.get(x) or [] if k in failed]
+        return failed, next((x for x in ok if back(x) or [l for l in repo_out[x]['layers'] if l.get('request') in failed]), None)
+    for rn in [x for x in c.drops if x in c.affected and x not in ok]:   # it kept its running release: the dropped layer is still in it
+        for k in c.drops[rn]:
+            if c.results[k].get('outcome') == 'live':
+                c.results[k] = {'outcome': 'failed', 'message': f'{rn} kept its running release: the layer stays'}
     for _ in range((len(ok) + 1) ** 2):   # a repo whose rebuild fails here fails its other requests: again, until no failed layer is left
         failed, rn = left()
         if not rn:
             return
-        keep = [l for l in repo_out[rn]['layers'] if l.get('request') not in failed]
+        gone = [k for k in c.drops.get(rn) or [] if k in failed]   # a failed drop: its layer comes back, at its old place
+        c.drops[rn] = [k for k in c.drops.get(rn) or [] if k not in gone]
+        have = [l for l in repo_out[rn]['layers'] if l.get('request') not in failed]
+        br = [q.get('branch') for q in c.reqs if q['id'] in gone]
+        cur = [l.get('branch') for l in c.cur[rn]]
+        keep = sorted([l for l in c.cur[rn] if l.get('branch') in br] + have, key=lambda l: cur.index(l['branch']) if l.get('branch') in cur else len(cur))
         print(f'[{e}] {rn} : taking out layers whose request failed in another repo')
         code.sync_repo(e, c.env_repos[rn], keep, no_fetch=True)
         if rn in c.skipped_repos:   # skipped (inputs unchanged): fewer layers, still no build
@@ -425,6 +436,9 @@ def _train_take_out_failed(c):
             for l in new_layers.pop(rn, None) or []:
                 if (c.results.get(l.get('request')) or {}).get('outcome') == 'live':
                     c.results[l['request']] = {'outcome': 'rejected', 'message': f'{rn} : rebuild without the failed requests failed: {err}'}
+            for k in c.drops.get(rn) or []:
+                if c.results[k].get('outcome') == 'live':
+                    c.results[k] = {'outcome': 'failed', 'message': f'{rn} : rebuild without the failed requests failed, the layer stays: {err}'}
             code.sync_repo(e, c.env_repos[rn], list(c.cur[rn]), no_fetch=True)
             continue
         repo_out[rn]['layers'] = keep
@@ -495,7 +509,7 @@ def _train_rollback(c, repos, why):
             ok.remove(rn)
         for s in [s for s in list(c.artifacts) if config.repo_of(e, config.svc(e, s)) == rn]:
             c.artifacts.pop(s, None)
-    rsvcs = [s for s in c.switch if config.repo_of(e, s) in sel]
+    rsvcs = sorted([s for s in c.switch if config.repo_of(e, s) in sel], key=lambda s: len(config.closure(e, [s['name']])))   # a dependency before what needs it, in one repo too
     if restore and [x for x in sel if x in c.mig_repos]:
         _train_restore_mark(c, rsvcs)
     names = {rn: [s['name'] for s in rsvcs if config.repo_of(e, s) == rn] for rn in sel}
@@ -523,6 +537,8 @@ def _train_restore_mark(c, rsvcs):
         err = first_line(ex)
     c.notes.append(f"db restore to mark {rel_mark} FAILED, the DB keeps the migrations' changes: {err}" if err else
                    f'db restored to mark {rel_mark} (structure from its slices, rows by flashback)')
+    if not err:   # what the restore left as it is
+        c.notes += list(db.SCOPE_WARN) + [str(w) for w in rp.get('warnings') or []]
     c.flag['restored'] = True
     c.flag['fallback'] = not err and bool(list(getattr(db, 'RESTORE_FALLBACK', []) or []))
 
@@ -590,6 +606,9 @@ def _train_release_mark(c):
     except Exception as ex:
         notes.append(f'mark release-{new_n} failed (no restore point): {first_line(ex)}')
         c.rel_mark = None
+    if c.rel_mark and c.mark_ran and c.mark_ran.get('lost'):   # before the migrations run
+        notes.append(f"mark {c.rel_mark} no longer holds {', '.join(c.mark_ran['lost'])} (restored to an older mark since): no way back for it from this release; take an owner mark first")
+        kitlib.warn(f'[{e}] {notes[-1]}')
     if c.rel_mark and c.mig_repos and not c.mark_ran and code.test_mig_tool_rollback(e):   # opt-in tool rollback: its tag
         te = code.mig_tag_rollback(e, 'tag', f'release-{new_n}')
         if te:

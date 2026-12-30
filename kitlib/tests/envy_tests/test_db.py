@@ -97,7 +97,11 @@ def test_mask_reads_every_insert_form(tmp_path):
                      ("INSERT INTO `u` VALUES (1,'a','b','c','ann@real.co');\n", '5 values'), ('INSERT INTO `u` VALUES (1,"ann@real.co","b","c");\n', 'cannot read'),
                      ("INSERT INTO `u` SET `email`='ann@real.co';\n", 'cannot read'), (f'INSERT INTO `u` VALUES {r1} ON DUPLICATE KEY UPDATE `id`=1;\n', 'cannot read'),
                      (f'INSERT INTO `u` VALUES {r1}; INSERT INTO `u` VALUES {r2};\n', 'cannot read'), (f'SET x=1; INSERT INTO `u` VALUES {r1};\n', 'cannot read'),
-                     (f'/*!40000 INSERT INTO `u` VALUES {r1} */;\n', 'cannot read'), (f'INSERT INTO `u` VALUES {r1},\n', 'cannot read')):
+                     (f'/*!40000 INSERT INTO `u` VALUES {r1} */;\n', 'cannot read'), (f'INSERT INTO `u` VALUES {r1},\n', 'cannot read'),
+                     ("INSERT INTO `u` VALUES (1,0x616E6E407265616C2E636F,'b','c');\n", 'no quoted text'), (f'/* x */ INSERT INTO `u` VALUES {r1};\n', 'cannot read'),
+                     (f'CREATE TABLE `w` (`email` varchar(9));\nINSERT INTO `u` VALUES {r1};\n', 'one column per line'),
+                     (f'CREATE TABLE `w` (\n  `email` varchar(9)\n  );\nINSERT INTO `u` VALUES {r1};\n', 'rows inside'),
+                     (f'\ufeffINSERT INTO `u` VALUES {r1};\n', 'cannot read'), ("UPDATE `u` SET `email`='ann@real.co';\n", 'cannot read'), ("LOAD DATA INFILE 'ann@real.co' INTO TABLE `u`;\n", 'cannot read')):
         if why is None:   # a bare name is read too
             assert 'real' not in run(sql)[1].lower()
             continue
@@ -105,8 +109,12 @@ def test_mask_reads_every_insert_form(tmp_path):
             run(sql)
         assert 'real' not in str(x.value).lower()   # the error names no value
     assert run(f'INSERT IGNORE INTO `u` VALUES\n{r1},\n{r2};\n', skipData=['u'])[1] == '-- Dump completed\n'
-    code = "DELIMITER ;;\nINSERT INTO `log` VALUES (new.id);\nDELIMITER ;\n"
-    assert run(code)[1].startswith(code)
+    plain = 'CREATE TABLE `p` (\n  `n)o` int,\n  `m` blob\n) ENGINE=InnoDB;\n'
+    with pytest.raises(ValueError, match='after row 1'):   # a second insert on the line of a table with nothing to mask
+        run(f'{plain}INSERT INTO `p` VALUES (1,NULL); INSERT INTO `u` VALUES {r1};\n', scanEmails=False)
+    for code in ("DELIMITER ;;\nINSERT INTO `log` VALUES (new.id);\nDELIMITER ;\n", "DELIMITER ;;;\nINSERT INTO `log` VALUES (new.id);\nDELIMITER ;\n",
+                 "/*!50001 CREATE VIEW `v` AS select '; replace me' AS `x` */;\n", f"{plain}INSERT INTO `p` (`n)o`, `m`) VALUES (1,_binary 'a');\n"):
+        assert run(code)[1].startswith(code)
 
 
 def test_mask_names_stay_on_db_flashback():
@@ -393,6 +401,91 @@ def test_restore_undoes_rows_its_slice_already_held(kit_env, monkeypatch, mysqld
         assert [f['table'] for f in db.RESTORE_FALLBACK] == ['kt_c.*']
     finally:
         sql('DROP DATABASE IF EXISTS kt_c')
+
+
+MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL between the slice and the migration)
+    'swap': ('', 'RENAME TABLE t TO t_old; CREATE TABLE t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO t SELECT * FROM t_old; DROP TABLE t_old', ''),
+    'renamed-truncated': ('', 'RENAME TABLE t TO t2; TRUNCATE TABLE t2', ''),
+    'replaced-truncated': ('', "RENAME TABLE t TO t_old; CREATE TABLE t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO t (v) VALUES ('n'), ('m'); TRUNCATE TABLE t; DROP TABLE t_old", ''),
+    'key-reused': ('', 'TRUNCATE TABLE t', "UPDATE t SET id = 9 WHERE id = 1; INSERT INTO t VALUES (1, 'n')"),
+    'key-reused-trigger': ('CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW SET NEW.v = NEW.v', 'TRUNCATE TABLE t', "UPDATE t SET id = 9 WHERE id = 1; INSERT INTO t VALUES (1, 'n')"),
+    'unique-moved': ('ALTER TABLE t ADD UNIQUE KEY u (v)', 'TRUNCATE TABLE t', "UPDATE t SET v = 'q' WHERE id = 1; UPDATE t SET v = 'x' WHERE id = 2; DELETE FROM t WHERE id = 2"),
+    'quoted': ('', 'TRUNCATE `kt_m` . `t`', ''),
+    'column-first': ("INSERT INTO t (v) VALUES ('2')", "ALTER TABLE t ADD COLUMN c int FIRST; UPDATE t SET v = 'x2' WHERE id = 1", ''),
+    'column-first-truncated': ("INSERT INTO t (v) VALUES ('2')", "ALTER TABLE t ADD COLUMN c int FIRST; UPDATE t SET v = 'x2' WHERE id = 1; TRUNCATE TABLE t", ''),
+    'schema-dropped': ('', 'TRUNCATE TABLE t; DROP DATABASE kt_m; CREATE DATABASE kt_m', '')}
+
+
+@pytest.mark.real
+def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
+    """The rows of the mark come back when the migration renamed, replaced or re-laid the table, or a key moved after the slice."""
+    from envy.adapters.db_flashback import touched_cmd
+    from envy.lib import code, db
+    st, mark, back = _live_db(monkeypatch, mysqld, ['kt_m'])
+    sql, bad = mysqld.sql, {}
+    try:
+        for case, (late, mig, mid) in MOVED.items():
+            st['marks'], st['undone'] = [], []
+            sql("DROP DATABASE IF EXISTS kt_m; CREATE DATABASE kt_m; CREATE TABLE kt_m.t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO kt_m.t (v) VALUES ('x'), ('y'), ('z')")
+            ddl, late = (late, '') if late[:6] in ('CREATE', 'ALTER ') else ('', late)
+            sql(f'USE kt_m; {ddl}')
+            db.new_mark('shop', 'm1', 'release')
+            sql(f'USE kt_m; {late}')
+            (tmp_path / 'm.sql').write_text(mig)
+            mark('m1')['slices'] = code.save_slices('shop', 'm1', {'r': {'items': touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'm.sql')))['items']}})
+            sql(f'USE kt_m; {mid}')
+            sql(f'USE kt_m; {mig}')
+            err, left = back('m1', ['kt_m']), [f['table'] for f in db.RESTORE_FALLBACK if f['table'] != 'kt_m.*']
+            got = sql('SELECT CONCAT(id, v) FROM kt_m.t ORDER BY id') if sql("SHOW TABLES IN kt_m LIKE 't'") else 'no table'
+            if err or left or got != ['1x', '2y', '3z']:
+                bad[case] = (err, left, got)
+    finally:
+        sql('DROP DATABASE IF EXISTS kt_m')
+    assert not bad
+
+
+def test_restore_keeps_a_schema_its_registry_lost(monkeypatch):
+    """The migration took the registry table: a tenant schema still on the server stays in the restore; one gone from it is named."""
+    from envy.lib import code, db, db_presets
+    monkeypatch.setattr(db, 'snap_on', lambda e: False)
+    monkeypatch.setattr(db, 'get_data_scopes', lambda e: ['adm'])
+    monkeypatch.setattr(code, 'get_registry_scope', lambda e: 'adm')
+    monkeypatch.setattr(db_presets, 'db_sql', lambda e, q, *a: [['adm'], ['ten_a']])
+    assert db.get_mark_scopes('shop', {'name': 'm1', 'schemas': ['adm', 'ten_a']}) == ['adm', 'ten_a'] and db.SCOPE_WARN == []
+    assert db.get_mark_scopes('shop', {'name': 'm1', 'schemas': ['adm', 'ten_b']}) == ['adm'] and 'ten_b' in db.SCOPE_WARN[0]
+
+
+def test_release_notes_what_a_restore_left(monkeypatch):
+    """The train's restore notes the plan's warnings and the scopes gone; a kept release mark that lost a schema is named before its migrations."""
+    from envy.lib import daemon, db, procs, shared_builds, state
+    st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3', 'ran': 1, 'lost': ['kt_a']}]})
+    c = types.SimpleNamespace(e='shop', new_n=3, notes=[], st2=st, repo_out={}, mig_repos=[], rel_mark='release-3', flag={})
+    monkeypatch.setattr(db, 'new_mark', lambda *a, **k: 'release-3')
+    daemon._train_release_mark(c)
+    assert 'no longer holds kt_a' in c.notes[0]
+    monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
+    monkeypatch.setattr(db, 'SCOPE_WARN', ['scope(s) ten_b gone'])
+    monkeypatch.setattr(db, 'restore_db', lambda *a: None)
+    monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {'warnings': ['VIEW:adm.v left as it is now']})
+    daemon._train_restore_mark(c, [])
+    assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now']
+
+
+def test_restart_of_the_previous_artifact(monkeypatch, tmp_path):
+    """A rolled-back service whose old copy exists: its state row names that copy and release, though the start fails; its worktree goes back too."""
+    from envy.lib import daemon
+    log, old, st = [], tmp_path / 'old', {'services': {'a': {'release': 2, 'artifact': 'new'}}}
+    old.write_text('')
+    monkeypatch.setattr(daemon, 'code', types.SimpleNamespace(sync_repo=lambda e, r, ls, **k: log.append('sync ' + ','.join(ls))))
+    monkeypatch.setattr(daemon, 'state', types.SimpleNamespace(update_state=lambda e, f: f(st)))
+
+    def start(*a):
+        log.append('start')
+        raise RuntimeError('busy')
+    monkeypatch.setattr(daemon, 'procs', types.SimpleNamespace(start_svc=start))
+    c = types.SimpleNamespace(e='x', notes=[], prev_svc={'a': {'release': 1, 'artifact': str(old)}}, env_repos={'a': {}}, cur={'a': ['b0']}, st={})
+    daemon._train_restart_previous(c, 'a', [{'name': 'a', 'artifact': True}])
+    assert st['services']['a'] == {'release': 1, 'artifact': str(old)} and log == ['start', 'sync b0']
 
 
 def test_restore_after_runs_the_tenant_orphans(monkeypatch):
