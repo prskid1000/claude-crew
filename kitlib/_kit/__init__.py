@@ -23,6 +23,10 @@ proc.hide_console_children (Windows: no child of a console-less kit process open
 import os
 import sys
 
+PY_MIN = (3, 12)   # README.md, SETUP.md and setup -Check name it too
+if sys.version_info < PY_MIN:
+    sys.exit('the kit needs Python %d.%d+, this is %d.%d (%s): install it and put it first on PATH' % (*PY_MIN, *sys.version_info[:2], sys.executable))
+
 
 def _shared_pyc():
     """The main checkout's runtime path pyc (no paths import yet): a worktree's .git file names <main>/.git/worktrees/<name>."""

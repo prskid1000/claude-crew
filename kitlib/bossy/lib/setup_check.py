@@ -4,11 +4,11 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-264 machine+presets · L267-504 check · L507-767 services · L770-963 template · L966-1078 backup"""
-import json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
+Sections: L17-286 machine+presets · L289-533 check · L536-796 services · L799-992 template · L995-1107 backup"""
+import importlib.metadata, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
-from _kit import clock, config, host, jsonio, log, os_, params, paths, proc
+from _kit import PY_MIN, clock, config, host, jsonio, log, os_, params, paths, proc
 from _kit.config import dig as _get
 from _kit.fmt import value_text as _s
 from _kit.jsonio import read_json as _read
@@ -26,6 +26,9 @@ def _props(o):
 def _root():
     """Resolve main kit clone root where local untracked config files live (even when invoked from a worktree)."""
     return paths.main_clone(config.conf().kit)
+
+
+NO_RAM = 'the RAM of this machine is not known: python -m pip install psutil, then again'
 
 
 def setup_machine_info(machine=''):
@@ -55,6 +58,23 @@ def setup_machine_info(machine=''):
     except OSError:
         free = 0
     return dict(ramGB=ram, cores=os.cpu_count() or 1, gpu=gpu, vramGB=vram, freeGB=free)
+
+
+PACKAGES = {   # every package the kit imports, by its pip name (the test compares it with the code)
+    'needed': {'psutil': 'processes, memory gate, local envs, machine size'},
+    'optional': {'pytest': 'kit tests, Python repos', 'playwright': 'browser tests', 'cryptography': 'encrypted backup, API logins', 'Pillow': 'screenshots',
+                 'PyYAML': 'YAML checks', 'pyflakes': 'Python name check', 'pypdf': 'PDF reports', 'opencv-python': 'video evidence', 'numpy': 'video evidence',
+                 **({'pywin32': 'Android screen control'} if os.name == 'nt' else {})}}
+
+
+def missing_packages():
+    """PACKAGES this Python lacks: {needed: [...], optional: [...]}"""
+    def lacks(name):
+        try:
+            return not importlib.metadata.version(name)
+        except importlib.metadata.PackageNotFoundError:
+            return True
+    return {k: [n for n in v if lacks(n)] for k, v in PACKAGES.items()}
 
 
 def preset_name(ram):
@@ -135,6 +155,8 @@ def lane_gb(cfg, env):
 
 def size_plan(cfg, mc, preset=''):
     """Compute read-only sizing recommendations {key, current, rec, why, sec} from machine specs and config."""
+    if not mc['ramGB']:   # 0 would size for the smallest machine
+        raise ValueError(NO_RAM)
     ps = presets()
     preset = preset or preset_name(mc['ramGB'])
     pr = ps.get(preset)
@@ -340,8 +362,12 @@ def setup_items(layer=(), quick=False):
     # L1 base tools
     if on(1):
         add(1, 'L1.git', pf(has('git')), 'git', f'{inst} Git.Git')
-        add(1, 'L1.python', pf(sys.version_info >= (3, 8) and real_python(shutil.which('python'))), 'Python 3.8+ (a real python.exe first on PATH, not the Store stub or a .bat shim)',
+        add(1, 'L1.python', pf(real_python(shutil.which('python'))), f'Python {PY_MIN[0]}.{PY_MIN[1]}+ (a real python.exe first on PATH, not the Store stub or a .bat shim)',
             f'{inst} Python.Python.3.12 (pyenv-win: pyenv install 3.12, then put pyenv-win\\versions\\<v> before pyenv-win\\shims on PATH)')
+        lack = missing_packages()
+        names = [n for v in lack.values() for n in v]
+        add(1, 'L1.packages', 'MISSING' if lack['needed'] else 'WARN' if names else 'PASS',
+            'Python packages' + ''.join(f"; {k}: " + ', '.join(f'{n} ({PACKAGES[k][n]})' for n in v) for k, v in lack.items() if v), f"python -m pip install {' '.join(names)}")
         nv = '' if quick or not has('node') else re.sub(r'^v(\d+).*', r'\1', proc.run_exe('node', ['-v'], 20).out.strip())
         add(1, 'L1.node', pf(has('node') if quick else nv.isdigit() and int(nv) >= 18), 'Node 18+', f'{inst} OpenJS.NodeJS.LTS (or nvm install lts)')
         add(1, 'L1.claude', 'PASS' if has('claude') else 'WARN', 'Claude Code CLI (claude)', 'npm i -g @anthropic-ai/claude-code, or the desktop app')
@@ -412,10 +438,13 @@ def setup_items(layer=(), quick=False):
             add(5, 'L5.runtime', 'PASS' if quick or is_up else 'WARN', f'runtime {n} running (started on lease)',
                 f"MANUAL start {n}: {noc if isinstance(noc, str) else 'an owner click, e.g. UAC'}" if click else f'none: a lease starts {n} (runtimes.{n}.up, no click needed)')
         mc = setup_machine_info()
-        plan = size_plan(cfg, mc)
+        plan = size_plan(cfg, mc) if mc['ramGB'] else {'rows': []}
         over = [r for r in plan['rows'] if _num(r['current']) and _num(r['rec']) and r['current'] > r['rec'] and re.search(r'lanes|pool.size|parallel', r['key'])]
         ov = ': over: ' + ', '.join(f"{r['key']} {_s(r['current'])} > {_s(r['rec'])}" for r in over) if over else ''
-        add(5, 'L5.size', 'WARN' if over else 'PASS', f"counts fit {_s(mc['ramGB'])} GB RAM (preset {plan['preset']}){ov}", 'bossy.py setup -Size -Apply')
+        if mc['ramGB']:
+            add(5, 'L5.size', 'WARN' if over else 'PASS', f"counts fit {_s(mc['ramGB'])} GB RAM (preset {plan['preset']}){ov}", 'bossy.py setup -Size -Apply')
+        else:
+            add(5, 'L5.size', 'WARN', 'counts not checked', NO_RAM)
         pol = _get(cfg, 'browsers', 'chromePolicies')
         if os.name == 'nt' and pol:
             def reg(name):
@@ -679,7 +708,7 @@ def service_plan(cfg, found, ram_gb):
             dec, port = 'conflict', free_port(d)
             why = f":{d} is taken by another program: the lane's services[].port becomes :{_s(port)}"
             used.add(port)
-        if dec == 'docker' and ram_gb < 28:
+        if dec == 'docker' and 0 < ram_gb < 28:
             why += ' [low RAM: a native install of the right version saves the container]'
         if dec == 'docker' and found['dockerUp'] is False:
             why += ' [docker is installed but its daemon is not running: start Docker Desktop first]'
