@@ -49,11 +49,27 @@ def test_gate_pure_and_tickets(monkeypatch):
     assert gate.keep_free_gb({'TotalGB': 64}) == 3.5
 
 
-@pytest.mark.parametrize('case', ['cache', 'commit'])
-def test_gate_avail_gb(case):
+@pytest.mark.parametrize('case', ['cache', 'commit', 'free commit'])
+def test_gate_avail_gb(case, monkeypatch):
     av = gate.gate_avail_gb
     if case == 'cache':
         assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 0}) == pytest.approx(24.1)   # sys_mem() always has all four keys
+    elif case == 'free commit':   # 30 Dec: 0.7 GB commit free with 12.3 GB RAM free: a build started and ran out of memory
+        monkeypatch.delenv('CLAUDE_GATE_KEEP_FREE_GB', raising=False)
+        monkeypatch.setattr(gate, 'setting', lambda k, d=None: d)
+        m = {'AvailGB': 12.3, 'CacheGB': 2, 'TotalGB': 64, 'CommitGB': 40}
+        left = lambda free: av(dict(m, CommitFreeGB=free)) - gate.keep_free_gb(m)   # the gate starts what fits into this
+        assert (left(0.7), left(7.5), left(30)) == (pytest.approx(-5.3), pytest.approx(1.5), pytest.approx(3.3)) and gate.ram_avail_gb(m) == av(m) == 13.3
+        assert gate.commit_low(dict(m, CommitFreeGB=0.7)) == ' (free commit 0.7 GB, floor 6)' and gate.commit_low(m) == gate.commit_low(dict(m, CommitFreeGB=9)) == ''
+        assert gate.commit_low(dict(m, CommitFreeGB=9), 4) and (os.name != 'nt' or gate.sys_mem()['CommitFreeGB'] >= 0)
+        from bossy.lib import supervise as sup
+        monkeypatch.setattr(sup.hooks, 'run', lambda *a, **k: [])
+        for free, red in ((9.0, ['RAM: 40.0 GB free < floor 10 + the largest waiting build 4 GB (free commit 9 GB, floor 6)']), (12.0, [])):   # the dashboard's RAM flag
+            got = []
+            sup.sec_flags(types.SimpleNamespace(auto_fix=False, phase=lambda n: None, ram_need=4, keep_free=10, res=[], mem={'AvailGB': 40.0, 'CommitFreeGB': free}, flag=lambda lv, text, act: got.append(text)))
+            assert got == red
+        monkeypatch.setenv('CLAUDE_GATE_KEEP_FREE_GB', '-1000')
+        assert av(dict(m, CommitFreeGB=0.7)) == 13.3   # the memory check switched off: both floors
     else:   # commit over gate.commitRatio (0.95) x RAM counts as used
         assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 70.8}) == pytest.approx(14.1)
         assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 40}) == pytest.approx(24.1)

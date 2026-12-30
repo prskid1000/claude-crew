@@ -12,7 +12,7 @@ Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-410 bo
   L701-845 QA · L848-886 decisions · L889-942 retro · L945-986 anomalies · L989-1176 sweep · L1179-1216 server ·
   L1219-1446 heartbeat
 """
-import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
+import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
 
 from _kit import config, gate, jsonio, leases, locks, log, paths, proc
@@ -474,8 +474,8 @@ def sec_memory(sw):
     vm = psutil.virtual_memory()
     tot, avail = vm.total / 2 ** 30, vm.available / 2 ** 30
     sw.pct = pct = int(100 * (1 - avail / tot))
-    sw.mem = {'TotalGB': round(tot, 2), 'AvailGB': round(avail, 2)}
-    sw.line(f'memory: {pct}% used, {round(avail, 1)} GB available')
+    sw.mem = {'TotalGB': round(tot, 2), 'AvailGB': round(avail, 2), 'CommitFreeGB': gate.sys_mem().get('CommitFreeGB')}
+    sw.line(f"memory: {pct}% used, {round(avail, 1)} GB available{gate.commit_low(sw.mem)}")
     sw.state['load'] = {'at': stored(sw.now), 'availGB': round(avail, 2), 'cpu': psutil.cpu_percent(interval=None), 'agents': sw.n_act + len(sw.wf_agents)}
     sw.keep_free = gate.keep_free_gb({'TotalGB': tot})
     since = epoch(sw.state.get('settingsSeen')) or sw.now - 3600
@@ -491,7 +491,7 @@ def sec_guards(sw):
         sw.add(x)
     sw.phase('')
     if sw.pct >= int(config.setting('supervise.ramActPct', 90) or 90):
-        sw.flag('ACT', f'RAM {sw.pct}% used', 'Hold new launches; run bossy.py cleanup; check for orphaned java/node/chrome from finished agents.')
+        sw.flag('ACT', f'RAM {sw.pct}% used{gate.commit_low(sw.mem, math.inf)}', 'Hold new launches; run bossy.py cleanup; check for orphaned java/node/chrome from finished agents.')
 
 
 def sec_storage(sw):
@@ -881,9 +881,9 @@ def sec_flags(sw):
         sw.add(x)
     sw.phase('')
     avail = float(sw.mem.get('AvailGB') or 0)
-    if sw.ram_need and sw.mem and avail < sw.keep_free + sw.ram_need:
+    if sw.ram_need and sw.mem and (avail < sw.keep_free + sw.ram_need or gate.commit_low(sw.mem, sw.ram_need)):
         big = '; '.join(f"{r['name']} {round(float(r['gb']), 1)} GB" for r in sorted((r for r in sw.res if r.get('gb')), key=lambda r: -float(r['gb']))[:3])
-        sw.flag('ACT', f'RAM: {round(avail, 1)} GB free < floor {sw.keep_free} + the largest waiting build {sw.ram_need} GB', f'Free the biggest: {big}')
+        sw.flag('ACT', f'RAM: {round(avail, 1)} GB free < floor {sw.keep_free} + the largest waiting build {sw.ram_need} GB{gate.commit_low(sw.mem, math.inf)}', f'Free the biggest: {big}')
 
 
 # ---- retro: budgets, handoffs, run budgets (L1444-1459)

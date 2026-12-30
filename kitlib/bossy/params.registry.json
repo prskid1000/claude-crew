@@ -58,6 +58,7 @@
   "gate.kindGB.e2e": "peak k=1.15 tier=structural src=peak default=3.5 unit=GB",
   "gate.sampleSlackSec": "config tier=behaviour fixed=external default=2 unit=s",
   "gate.commitRatio": "config tier=behaviour fixed=safety default=0.95 unit=x",
+  "gate.keepFreeCommitGB": "config tier=behaviour fixed=safety default=6 unit=GB",
   "gate.needMaxShare": "config tier=behaviour fixed=safety default=0.6 unit=ratio",
   "gate.needMinGB": "config tier=behaviour fixed=safety default=0.75 unit=GB",
   "gate.needMargin": "config tier=behaviour fixed=safety default=1.15 unit=x",

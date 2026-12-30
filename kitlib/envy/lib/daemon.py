@@ -1062,7 +1062,7 @@ def _loop_beat(e, lp):
     if beat:
         lp.beat_at = time.time()
     if time.time() - lp.ram_at >= 60:
-        procs.add_ram_sample(gate.gate_avail_gb(gate.sys_mem()))
+        procs.add_ram_sample(gate.ram_avail_gb(gate.sys_mem()))   # the learned floor is RAM's
         lp.ram_at = time.time()
 
 

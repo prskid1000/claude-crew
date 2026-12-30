@@ -115,6 +115,7 @@
   "flow.gitTimeoutSec": "Short git reads; higher = slow repos finish",
   "flow.gitTreeSec": "WIP snapshot git steps; higher = large trees finish",
   "gate.buildsPerHour": "Gated builds per agent per hour before supervise flags it, sends batching rule; higher = more; 0 = off (builds)",
+  "gate.keepFreeCommitGB": "Commit (RAM + page file, Windows) starts must leave free, next to gate.keepFreeGB; higher = fewer starts, lower = out of memory",
   "gate.commitRatio": "Share of RAM system may commit before excess is used by build gate; higher = more builds start (x)",
   "gate.flushEveryMinutes": "Least gap between file-cache flushes gate runs once build queued 10+ min; higher = fewer flushes",
   "gate.gradleWorkers": "Gradle workers for gated builds when GRADLE_OPTS is unset; higher = more parallel work and RAM (count)",

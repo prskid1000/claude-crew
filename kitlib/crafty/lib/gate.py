@@ -353,7 +353,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
             backfills += 1 if e.get('backfill') else 0
             promised += max(0.0, float(e.get('need') or 0) - os_.tree_gb(int(e['pid']), snap))
         mem = G.sys_mem() or {}
-        return {'avail': G.gate_avail_gb(mem), 'total': float(mem.get('TotalGB') or 0), 'promised': round(promised, 1), 'running': running, 'backfills': backfills, 'snap': snap}
+        return {'avail': G.gate_avail_gb(mem), 'ram': G.ram_avail_gb(mem), 'mem': mem, 'total': float(mem.get('TotalGB') or 0), 'promised': round(promised, 1), 'running': running, 'backfills': backfills, 'snap': snap}
 
     deadline, queued_at = time.time() + wait_minutes * 60, time.time()
     learned = f' (learned from {len(peaks)} runs)' if need_gb <= 0 and len(peaks) >= 2 else ''
@@ -404,7 +404,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                 dh = G.disk_hold()
                 if not my_turn:
                     waits += 1
-                    add_mem_sample(s['avail'])
+                    add_mem_sample(s['ram'])
                     if waits % 3 == 1:
                         _say(f"[gate] queued #{pos + 1} of {len(queue)} (owner {owner}); next: {head.get('owner')} {head.get('kind')}; ~{G.gate_ahead(queue, pos)} min ahead"
                              + (f'; {G.hold_text(dh)}' if dh else ''))
@@ -440,8 +440,8 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                         leases.write_lease_log('acquire', 'build', f'{kind} {osp.basename(d)}', build_lease)
                         break
                     waits += 1
-                    add_mem_sample(s['avail'])
-                    msg = f"[gate] waiting: {s['avail']} GB available, {s['promised']} GB promised to {s['running']} running -> would leave {round(left, 1)} GB (< {keep_free_gb})"
+                    add_mem_sample(s['ram'])
+                    msg = f"[gate] waiting: {s['avail']} GB available{G.commit_low(s['mem'], need + s['promised'])}, {s['promised']} GB promised to {s['running']} running -> would leave {round(left, 1)} GB (< {keep_free_gb})"
                     if dh:
                         msg = f'[gate] waiting: {G.hold_text(dh)}'
                     if waits % 15 == 1:

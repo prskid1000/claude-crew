@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
-sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB. Each def names its old function.
-Sections: L22-209 memory · L212-376 gpu · L379-476 locks
+sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB, CommitFreeGB (Windows only). Each def names its old function.
+Sections: L22-228 memory · L231-395 gpu · L398-495 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -21,9 +21,10 @@ LAND_SWEEP = False    # $script:KitLandSweep: a land sweep checks pid-less lock 
 
 # ---- memory: RAM, CPU, the gate's arithmetic
 def sys_mem():
-    """Get-SysMem -> {TotalGB, AvailGB, FreeGB, CacheGB, CommitGB} (1 decimal; Cache / Commit 0 where the OS has none)."""
+    """Get-SysMem -> {TotalGB, AvailGB, FreeGB, CacheGB, CommitGB[, CommitFreeGB]} (1 decimal; Cache / Commit 0 where the OS has none)."""
     gb = 1 << 30
     cache = commit = 0.0
+    more = {}
     if os.name == 'nt':
         import ctypes
         from ctypes import wintypes
@@ -38,6 +39,7 @@ def sys_mem():
         ps = pi.PageSize
         total, avail = pi.PhysicalTotal * ps / gb, pi.PhysicalAvailable * ps / gb
         free, cache, commit = avail, _pdh_bytes(r'\Memory\Cache Bytes') / gb, pi.CommitTotal * ps / gb
+        more = {'CommitFreeGB': round((pi.CommitLimit - pi.CommitTotal) * ps / gb, 1)}   # what new memory can still be promised: at 0 a start fails with RAM free
     elif sys.platform == 'darwin':
         total = float(run_exe('sysctl', ['-n', 'hw.memsize'], 10).out or 0) / gb
         vm = run_exe('vm_stat', [], 10).out.splitlines()
@@ -51,7 +53,7 @@ def sys_mem():
         total, free = m['MemTotal'] / (1 << 20), m['MemFree'] / (1 << 20)
         avail = (m['MemAvailable'] if 'MemAvailable' in m else m['MemFree'] + m.get('Cached', 0) + m.get('Buffers', 0)) / (1 << 20)
         commit = m.get('Committed_AS', 0) / (1 << 20)
-    return {'TotalGB': round(total, 1), 'AvailGB': round(avail, 1), 'FreeGB': round(free, 1), 'CacheGB': round(cache, 1), 'CommitGB': round(commit, 1)}
+    return {'TotalGB': round(total, 1), 'AvailGB': round(avail, 1), 'FreeGB': round(free, 1), 'CacheGB': round(cache, 1), 'CommitGB': round(commit, 1), **more}
 
 
 def _pdh_bytes(counter):
@@ -91,7 +93,24 @@ def keep_free_gb(mem=None):
     return float(max(6, round(float((mem or sys_mem()).get('TotalGB') or 0) * 0.15)))
 
 
+def commit_low(mem, add=0.0):
+    """' (free commit 0.7 GB, floor 6)' when less commit than gate.keepFreeCommitGB (+ add) is free, else ''; add=inf: always, where the OS tells it (a flag's text must not change with it)."""
+    from .params import param
+    free, floor = (mem or {}).get('CommitFreeGB'), float(param('gate.keepFreeCommitGB'))
+    return f' (free commit {free:g} GB, floor {floor:g})' if free is not None and free < floor + add else ''
+
+
 def gate_avail_gb(mem=None):
+    """GB free for new starts over the RAM floor (keep_free_gb): the free RAM, or the free commit over its own floor (gate.keepFreeCommitGB) when that is less."""
+    from .params import param
+    m = mem or sys_mem()
+    ram, keep = ram_avail_gb(m), keep_free_gb(m)
+    if m.get('CommitFreeGB') is None or keep <= 0:   # another OS, or the memory check is switched off
+        return ram
+    return round(min(ram, float(m['CommitFreeGB']) - float(param('gate.keepFreeCommitGB')) + keep), 1)
+
+
+def ram_avail_gb(mem=None):
     """Get-GateAvailGB: RAM free for new starts: half the file cache counts; commit over gate.commitRatio x RAM counts as used."""
     from .params import param
     m = mem or sys_mem()
