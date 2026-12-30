@@ -624,6 +624,34 @@ def test_base_move_fails_when_robocopy_leaves_files_out(monkeypatch, tmp_path):
         mb._move_search(plan=[{'env': 'shop'}], config_file=str(cfg), lanes=str(tmp_path), birds=['falcon'])
 
 
+def test_train_rollback_takes_whole_requests(monkeypatch):
+    """daemon _train_rollback: it grows over shared requests, drops and migrated repos (one DB restore), a repo sharing nothing stays live;
+    a dependency restarts first, its row back on the previous release; a kept repo taken in after all says so."""
+    from envy.lib import daemon
+    ns = types.SimpleNamespace
+
+    def run(layers, fail, mig=(), drops=None, deps=None, kept=()):
+        log = []
+        svcs = [{'name': n, 'repo': n, 'dependsOn': (deps or {}).get(n) or []} for n in sorted(layers)]
+        st = {'services': {n: {'release': 2} for n in layers}}
+        clo = lambda e, ns_: [x for n in ns_ for x in [n, *(deps or {}).get(n, [])]]
+        for n, f in {'config': ns(repo_of=lambda e, s: s['repo'], svc=lambda e, n: {'name': n, 'repo': n}, closure=clo),
+                     'code': ns(sync_repo=lambda *a, **k: None, build_repo=lambda e, rn: ''), 'state': ns(update_state=lambda e, f: f(st)),
+                     'procs': ns(start_svc=lambda e, s, n, a: log.append(f"{s['name']}{st['services'][s['name']]['release']}")),
+                     '_train_restore_mark': lambda c, rs: log.append('restore') or c.flag.update(restored=True)}.items():
+            monkeypatch.setattr(daemon, n, f)
+        c = ns(e='x', ok=sorted(layers), rel_mark='m', flag={'restored': False}, mig_repos=list(mig), new_layers={r: [{'request': q} for q in qs] for r, qs in layers.items()},
+               drops=drops or {}, results={}, repo_out={}, artifacts={}, kept_repos=list(kept), svcs=svcs, switch=svcs, notes=[], prev_svc={n: {'release': 1} for n in layers},
+               env_repos={r: {} for r in layers}, cur={r: [] for r in layers})
+        daemon._train_rollback(c, [fail], 'why')
+        return log, c.ok, sorted(c.results), c.notes + c.kept_repos
+    assert run({'a': ['q1'], 'b': ['q1', 'q2'], 'c': ['q2'], 'd': ['q4']}, 'a') == (['a1', 'b1', 'c1'], ['d'], ['q1', 'q2'], [])
+    assert run({'a': ['q1'], 'b': ['q1'], 'c': ['q3'], 'd': ['q4']}, 'a', mig=['b', 'c']) == (['restore', 'a1', 'b1', 'c1'], ['d'], ['q1', 'q3'], [])
+    assert run({'a': [], 'b': [], 'c': ['q3']}, 'b', drops={'a': ['q1'], 'b': ['q1']}) == (['b1', 'a1'], ['c'], ['q1'], [])
+    assert run({'a': ['q1'], 'z': ['q1']}, 'a', mig=['z'], deps={'a': ['z']}, kept=['z']) == (
+        ['restore', 'z1', 'a1'], [], ['q1'], ['z is rolled back after all: its request failed in another repo'])
+
+
 def test_structure_compare_skips_the_system_tablespace():
     """A restored table compares equal when only the system tablespace clause or the counter differs; another tablespace or a column does not."""
     from envy.adapters.db_flashback import norm_create
