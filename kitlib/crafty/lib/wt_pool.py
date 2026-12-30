@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-485 lanes · L488-702 names · L705-798 helpers ·
-  L801-1271 branches · L1274-1304 sweep · L1307-1390 pool · L1393-1446 progress · L1449-1464 moved
+  L801-1274 branches · L1277-1309 sweep · L1312-1395 pool · L1398-1451 progress · L1454-1469 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -917,7 +917,10 @@ def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
         rows = (l.strip().partition('\t' if '\t' in l else ' ') for l in ((r.out or '').split('\n') if not r.code else []))
         return {sha: ref.strip() for sha, _, ref in rows if ref.strip()}
     once(ctx, 'keep', lambda: keep_branch_rx(repo))
-    once(ctx, 'out', lambda: {w['branch']: w['path'] for w in worktrees(repo) if w['branch']})
+    try:
+        once(ctx, 'out', lambda: {w['branch']: w['path'] for w in worktrees(repo) if w['branch']})
+    except WtError as e:
+        return v(False, f'no worktree list: {e}')
     once(ctx, 'bases', bases)
     if re.search(ctx['keep'], branch, re.I):   # case ignored, as the sweep and pool checks of keep_branch_rx
         return v(False, 'protected (default, target or deploy branch)')
@@ -1288,9 +1291,11 @@ def repo_dirs():
 
 
 def worktrees(repo):
-    """Return git worktrees for repo as [{path, branch, head}] with forward slashes."""
+    """Return git worktrees for repo as [{path, branch, head}] with forward slashes; WtError when git gives no list (never read as "none")."""
+    if not osp.exists(osp.join(repo, '.git')):   # no checkout there
+        return []
     out, cur = [], None
-    for l in (git(repo, 'worktree', 'list', '--porcelain').out or '').splitlines() + ['']:
+    for l in g(repo, 'worktree', 'list', '--porcelain').splitlines() + ['']:
         if l.startswith('worktree '):
             cur = {'path': l[9:].replace('\\', '/'), 'branch': '', 'head': ''}
         elif not l.strip():

@@ -1,5 +1,7 @@
 """wt_lease: wt lease / release (kitlib/crafty/lib/wt_lease.py): branch-name clashes, the dry run, the off-standard name hint, a shared-name release.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area wt-lease. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import json
+
 import pytest
 from crafty.lib import wt_lease as L, wt_pool as P
 from helpers import git
@@ -70,6 +72,17 @@ def test_lease_dry_run_takes_nothing(monkeypatch, tmp_path, capsys):
     o.branch = 'f/x-y'
     P.wt_lease(o)
     assert o.branch == 'f/x-y'
+    # no answer from git: the lease stops and every slot record stays (it once read as "no slot there" and freed them all)
+    real, held = P.git, kit / 'wt-slots' / f"{P.slot_leaf(1, 'repo')}.json"
+    monkeypatch.setattr(P, 'slot_file', lambda leaf: str(kit / 'wt-slots' / f'{leaf}.json'))
+    monkeypatch.setattr(L, 'slot_file', P.slot_file)
+    held.parent.mkdir(parents=True, exist_ok=True)
+    held.write_text(json.dumps({'slot': 'S', 'n': 1, 'repo': r, 'branch': 'f/other', 'agent': 'devy-other'}), encoding='utf-8')
+    monkeypatch.setattr(P, 'git', lambda d, *a, **kw: real(d, 'no-such-verb') if a[:2] == ('worktree', 'list') else real(d, *a, **kw))
+    o.dry_run = False
+    with pytest.raises(P.WtError, match='worktree list'):
+        P.wt_lease(o)
+    assert held.exists()
 
 
 @pytest.mark.real
