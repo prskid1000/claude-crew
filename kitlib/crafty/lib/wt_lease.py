@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-426 lease · L429-568 release"""
+Sections: L19-427 lease · L430-590 release"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -11,7 +11,7 @@ from _kit.locks import locked
 from _kit.proc import git
 from crafty.lib.wt_pool import (
     WtError, _conf, _full, _is_task_id, _lines, _mtime, _same, _st_path, add_wt_root, branch_line, branch_verdict, delete_branch,
-    checkout_name, g, git_dir, lease_session, meta, pool_size, pool_waiter_gone, read_slot_lease, resolve_wt_repo,
+    checkout_name, del_meta, g, git_dir, lease_session, meta, pool_size, pool_waiter_gone, read_slot_lease, resolve_wt_repo,
     eol_git, keep_branch_rx, set_index_format, set_meta, slot_leaf, slot_name, slots, use_pool_total, wt_dirty,
 )
 
@@ -287,6 +287,7 @@ def wt_lease(o):
                         git(s['path'], 'switch', '-q', '--detach')
                         set_meta(s['path'], 'lastbranch', s['branch'])
                         s['branch'] = ''
+                    drop_carry(s['path'], s['name'])
                     os.remove(s['file'])
                     ls[s['n']] = None
                     write_lease_log('release', 'slot', s['name'], lo, f"reclaim: no live holder for {lo.get('graceMin')} min")
@@ -398,7 +399,7 @@ def wt_lease(o):
         pre = re.sub(r'[^\w.-]', '_', o.branch) + '~'
         for n in sorted(os.listdir(wp)):
             if n.startswith(pre) and n.endswith('.patch'):
-                print(f'WIP patch of {o.branch}: git -C {p} apply --3way {osp.join(wp, n)}, then delete it (saved when hooks refused the WIP commit)')
+                print(f'WIP patch of {o.branch}: git -C {p} apply --3way {osp.join(wp, n)}, then delete it (saved when hooks refused the WIP commit or by wt sync)')
     except Exception as err:
         with locked(pool_lock):
             lo = read_slot_lease(got['file'])
@@ -448,6 +449,26 @@ def save_wip_patch(path, branch, refused):
         return f'{refused}; patch {pf} does not reverse-apply: files kept', ''
     git(path, 'reset', '-q', '--hard', 'HEAD')
     return '', pf
+
+
+
+def own_carry(d):
+    """The patch of the edits wt sync put aside for d's branch ('' none). Another branch's (a slot released before they came back) is let go: its file stays."""
+    pf, br = ''.join(meta(d, 'carry')).strip(), git(d, 'branch', '--show-current').out.strip() or 'detached'
+    if '~' in osp.basename(pf) and osp.basename(pf).split('~')[0] != re.sub(r'[^\w.-]', '_', br):
+        print(f'edits put aside for another branch are not applied to {br}: {pf} (wt lease of their branch lists it)')
+        del_meta(d, 'carry')
+        return ''
+    return pf
+
+
+def drop_carry(d, slot):
+    """A slot changes hands: the edits wt sync put aside stay in their patch file, never in the slot."""
+    pf = ''.join(meta(d, 'carry')).strip()
+    del_meta(d, 'carry')
+    del_meta(d, 'carry-clash')
+    if pf and osp.exists(pf):
+        print(f'{slot}: edits wt sync had put aside are in {pf}: wt lease of their branch prints how to apply them')
 
 
 def _st_target(line):
@@ -549,6 +570,7 @@ def wt_release(o):
                 print(f"PARKED {slot} ({p}): {said}; wt lease -Branch {br or '<branch>'} -Repo {osp.basename(_full(str(x.get('repo') or '')))} -Agent <id> resumes it, nobody else gets it")
                 continue
             print(f'{slot}: uncommitted work ' + (f'saved to {wpf} (hooks refused the WIP commit; wt lease -Branch {br} prints how to apply it)' if wpf else f'committed on {br} as a WIP commit'))
+        drop_carry(p, slot)
         if br:   # HEAD stays: no file written
             git(p, 'switch', '-q', '--detach')
             set_meta(p, 'lastbranch', br)

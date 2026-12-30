@@ -176,7 +176,11 @@ def test_release_keeps_an_edit_beside_a_removed_file(monkeypatch, tmp_path, hook
     monkeypatch.setattr(L, 'lease_session', lambda *a: '')
     P.paths.kit_path('wt-slots')
     (kit / 'wt-slots' / 's.json').write_text(json.dumps({'slot': 'S', 'n': 1, 'repo': str(r), 'path': str(s), 'branch': 'f/x', 'agent': 'me'}), encoding='utf-8')
+    aside = tmp_path / 'f_x~1.patch'   # edits wt sync put aside and never brought back: they leave the slot with their branch
+    aside.write_text('x')
+    P.set_meta(str(s), 'carry', str(aside))
     P.wt_release(SimpleNamespace(agent='', dir=str(s), repo='', session='', force=False, reason=''))
+    assert not P.meta(str(s), 'carry') and aside.exists()
     kept = ''.join(p.read_text(encoding='utf-8') for p in (kit / 'wip-patches').glob('*.patch')) if hook else git(r, 'show', 'f/x').stdout
     assert 'my work' in kept and 'deleted file' in kept and '+new' in kept and git(s, 'status', '--porcelain').stdout.strip() == '?? credentials.json'
     assert (s / 'credentials.json').read_text() == 'mine' and 'credentials' not in kept and not list((kit / 'wt-slots').glob('*.json'))
