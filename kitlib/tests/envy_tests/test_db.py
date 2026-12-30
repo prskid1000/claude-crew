@@ -1,0 +1,564 @@
+"""db (essential): the env database: tenant list, plan, clone, drop and import, restore.after orphans, the mask of a dump (salt, address
+lists, insert forms), release marks and restore (one schema, a truncated table, a tenant list that fails).
+Usage: python -X utf8 kitlib/tests/kit_tests.py --area db. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import contextlib
+import json
+import os
+import re
+import types
+
+import pytest
+
+
+def test_tenant_list_asks_only_envs_on_its_own_db_port(monkeypatch):
+    from envy.lib import config, tenant_schema as ts
+    port, rows = {'shop': 3306, 'same': 3306, 'far': 3406}, []
+    with monkeypatch.context() as mp:
+        for o, n, v in ((config, 'env_names', lambda: list(port)), (config, 'get_env_cfg', lambda e: {'db': {'port': port[e]}, 'tenants': {'schema': 'adm'}}),
+                        (ts, 'tenant_cfg', lambda e: {}), (ts, 'get_tenant_rows', lambda e: rows.append(e) or [{'name': f't-{e}'}]), (ts, 'get_tenant_keep', lambda e, n: {}),
+                        (ts, '_sql', lambda e, q, *a: [['t-same'], ['lost']] if 'SCHEMATA' in q else [])):
+            mp.setattr(o, n, v)
+        assert [t['name'] for t in ts.get_tenant_list('shop')] == ['t-shop', 'lost'] and rows == ['shop', 'same']
+
+
+def test_column_tenant_drop_marks_first(monkeypatch, tmp_path):
+    from envy.lib import config, db, db_presets, state, tenant_models as tm
+    did = []
+    with monkeypatch.context() as mp:
+        for o, n, v in ((config, 'get_env_cfg', lambda e: {'tenants': {'column': {'table': 'tenant', 'column': 'tenant'}}}), (db, 'new_mark', lambda *a: did.append('mark') or 'm1'),
+                        (tm, 'tenant_model', lambda *a: {'steps': [{'table': 'orders', 'where': 'x', 'rows': 2}]}), (db_presets, 'db_sql', lambda e, q, *a: did.append('delete'))):
+            mp.setattr(o, n, v)
+        mp.setattr(state, 'state_file', lambda e: str(tmp_path / 'st.json'))
+        assert 'mark m1' in list(tm._col_drop({'e': 'shop', 'names': ['t1']}))[0] and did == ['mark', 'delete']
+        state.update_state('shop', lambda x: x['holds'].update(dev={'services': ['api'], 'pid': os.getpid()}))
+        with pytest.raises(RuntimeError, match='tenant drop refused: the env is in use .dev'):
+            list(tm._col_drop({'e': 'shop', 'names': ['t1']}))
+        assert did == ['mark', 'delete']
+
+
+def test_mask_salt(tmp_path, monkeypatch):
+    """db_flashback mask: with no profile salt every run on a machine uses one random salt from the state folder; a profile salt wins."""
+    from envy.adapters import db_mask as fb
+    monkeypatch.setattr(fb, 'kit_path', lambda name, create=False: str(tmp_path))
+    a = fb.machine_salt()
+    assert len(a) == 32 and fb.machine_salt() == a and fb.Masker({}).salt == a and fb.Masker({'salt': 'org'}).salt == b'org'
+    assert not list(tmp_path.glob('*.part'))
+    (tmp_path / 'mask-salt').write_text('')   # an empty salt is refused, never used
+    with pytest.raises(RuntimeError, match='is empty'):
+        fb.machine_salt()
+    from envy.lib import tenant_schema as ts   # a saved dump masked under another salt mode (the old public one) is never reused
+    (tmp_path / 'old.sql.profile.json').write_text('{"extends":"personal"}')
+    (tmp_path / 'new.sql.profile.json').write_text('{"_salt":"machine-v1"}')
+    assert not ts.same_salt(str(tmp_path / 'old.sql'), 'machine-v1') and ts.same_salt(str(tmp_path / 'new.sql'), 'machine-v1')
+
+
+def test_mask_email_lists():
+    """An email or login value with several addresses: each one is masked on its own, whatever the last one's domain; a kept address
+    stays, a name beside an address goes, and a cut to the column's width never leaves half an address."""
+    from envy.adapters.db_mask import Masker
+    m = Masker({'salt': 's', 'passwordHash': 'h'})
+    one = m.email('ann@real.co')
+    for kind in ('email', 'login'):
+        f = lambda v: m.value({'kind': kind}, v)
+        assert f('ann@real.co') == one and f('qa@example.com') == 'qa@example.com'
+        assert f('ann@real.co, qa@example.com') == f'{one}, qa@example.com' and f('qa@example.com;ann@real.co') == f'qa@example.com;{one}'
+        assert f('Ann Real <ann@real.co>, qa@example.com') == f'x x <{one}>, qa@example.com'
+        assert f('ann@real.co\nqa@example.com') == f'{one}\nqa@example.com' and f('a@example.com,b@example.org') == 'a@example.com,b@example.org'
+        assert 'real' not in f('ann@real.co@example.com') and 'real' not in f('ann@real.co/qa@example.com')
+        for v in ('Ann Real, qa@example.com', 'ann%40real.co, qa@example.com', 'ann.real[at]real.co, qa@example.com'):
+            assert 'real' not in f(v).lower() and f(v).endswith(', qa@example.com')
+        assert f("o'brien@real.co, qa@example.com") == f"{m.email("o'brien@real.co")}, qa@example.com" and f("'ann@real.co','b@example.org'") == f"'{one}','b@example.org'"
+    assert all(m.cell(f"'ann@real.co{s}bob@real.co'", {'kind': 'email'}, 40) == f"'{one}'" for s in ',|')
+
+
+def test_mask_reads_every_insert_form(tmp_path):
+    """Each form of an insert is masked (rows on their own lines, IGNORE, REPLACE); one that cannot be read, or whose table or column the dump did
+    not define, stops the mask; code in a routine body stays."""
+    import io
+    from envy.adapters.db_mask import Masker
+    from envy.lib.tenant_schema import dump_tables
+    head = '-- Table structure for table `u`\nCREATE TABLE `u` (\n  `id` int NOT NULL,\n  `email` varchar(90),\n  `first_name` varchar(90),\n  `note` text\n) ENGINE=InnoDB;\n'
+
+    def run(sql, **prof):
+        out, m = io.StringIO(), Masker({'salt': 's', 'passwordHash': 'h', **prof})
+        return m.run(io.StringIO(head + sql + '-- Dump completed\n', newline=''), out), out.getvalue()[len(head):], m
+    r1, r2 = "(1,'ann@real.co','Realname','call; bob@real.co')", "(2,'cy@real.co','Realname',NULL)"
+    want = run(f'INSERT INTO `u` VALUES {r1},{r2};\n')[1]
+    assert 'real' not in want.lower() and want.count('@example.com') == 3
+    rows = want.split('VALUES ')[1]
+    for sql in (f'INSERT INTO `u` VALUES\n{r1},\n{r2};\n', f'INSERT INTO `u` VALUES\r\n{r1},\r\n{r2};\r\n', f'INSERT  IGNORE INTO `u` VALUES {r1},{r2};\n',
+                f'REPLACE INTO `u` VALUES {r1}, {r2} ;\n', f'insert into `app`.`u` (`id`, `email`, `first_name`, `note`)\nvalues\n{r1}\n,{r2}\n;\n'):
+        done, got, m = run(sql)
+        assert done and m.rows == 2 and got.lower().split('values ')[1].split() == rows.lower().split(), (sql, got)
+        (tmp_path / 'd.sql').write_text(head + got)
+        assert dump_tables(str(tmp_path / 'd.sql')) == {'u': True}   # the load sees its rows
+    assert run("INSERT INTO `u` VALUES (1,'ann@real.co','a\nReal;\n','x');\n")[2].rows == 1   # a raw line end and a ';' inside a value
+    for sql, why in ((f'INSERT INTO `gone` VALUES {r1};\n', 'gone'), (f'INSERT INTO u VALUES {r1};\n', None), ("INSERT INTO `u` (`id`,`mail`) VALUES (1,'ann@real.co');\n", 'mail'),
+                     ("INSERT INTO `u` VALUES (1,'a','b','c','ann@real.co');\n", '5 values'), ('INSERT INTO `u` VALUES (1,"ann@real.co","b","c");\n', 'cannot read'),
+                     ("INSERT INTO `u` SET `email`='ann@real.co';\n", 'cannot read'), (f'INSERT INTO `u` VALUES {r1} ON DUPLICATE KEY UPDATE `id`=1;\n', 'cannot read'),
+                     (f'INSERT INTO `u` VALUES {r1}; INSERT INTO `u` VALUES {r2};\n', 'cannot read'), (f'SET x=1; INSERT INTO `u` VALUES {r1};\n', 'cannot read'),
+                     (f'/*!40000 INSERT INTO `u` VALUES {r1} */;\n', 'cannot read'), (f'INSERT INTO `u` VALUES {r1},\n', 'cannot read')):
+        if why is None:   # a bare name is read too
+            assert 'real' not in run(sql)[1].lower()
+            continue
+        with pytest.raises(ValueError, match=f'mask: .*{why}') as x:
+            run(sql)
+        assert 'real' not in str(x.value).lower()   # the error names no value
+    assert run(f'INSERT IGNORE INTO `u` VALUES\n{r1},\n{r2};\n', skipData=['u'])[1] == '-- Dump completed\n'
+    code = "DELIMITER ;;\nINSERT INTO `log` VALUES (new.id);\nDELIMITER ;\n"
+    assert run(code)[1].startswith(code)
+
+
+def test_mask_names_stay_on_db_flashback():
+    """The mask verb moved to db_mask.py: every moved name still resolves on db_flashback, as the same object."""
+    from envy.adapters import db_flashback, db_mask
+    assert all(getattr(db_flashback, n) is getattr(db_mask, n) for n in db_flashback._MOVED['db_mask'])
+
+
+def test_second_tenant_import_leaves_the_first_ones_schema(monkeypatch, tmp_path):
+    """Two imports of one tenant: the second is refused while the first runs, and a CREATE that finds a schema never drops it; no train starts meanwhile."""
+    from envy.lib import code, config, daemon, db, db_engines, db_presets, procs, state, tenant_models as tm, tenant_schema as ts, verbs
+    schemas, ran, second = set(), [], []
+
+    def sql(e, q, *a):
+        ran.append(q)
+        name = (re.search(r'DATABASE (?:IF EXISTS )?`(\w+)`', q) or [None, ''])[1]
+        if q.startswith('CREATE DATABASE'):
+            if name in schemas:
+                raise RuntimeError(f"ERROR 1007 (HY000): Can't create database '{name}'; database exists")
+            schemas.add(name)
+        elif q.startswith('DROP DATABASE'):
+            schemas.discard(name)
+        elif 'SCHEMATA' in q:
+            return [['1']] if any(f"'{s}'" in q for s in schemas) else []
+        elif 'lower_case_table_names' in q:
+            return [['0']]
+        elif q.startswith('SELECT COUNT(*)'):
+            return [['1']]
+        return [['7']] if "`name` = 'kt_new'" in q else []
+
+    def run():
+        return list(ts.tenant_import('shop', 'src', 'kt_new', mask='personal'))
+
+    def exe(name, args, *a, **k):
+        if 'mask' in args:   # the dump takes minutes: a second session starts the same import, the loop looks for work
+            open(args[args.index('--out') + 1], 'w').close()
+            if during:
+                during.pop()()
+        return types.SimpleNamespace(code=0, out='{"tables": 1}', err='')
+
+    def other():
+        with monkeypatch.context() as mp, pytest.raises(RuntimeError, match='the env is in use .tenant import'):
+            mp.setattr(ts, '_CLAIMED', {})   # another process
+            run()
+        second.append(1)
+        for svc in (None, {'name': 'mysql', 'port': 3307}):   # a down of everything: the claim and the DB stay
+            with monkeypatch.context() as mp:
+                for o, n, v in ((db, 'db_svc', lambda e: svc), (config, 'env_services', lambda e: [svc] if svc else []), (config, 'managed', lambda s: True),
+                                (procs, 'healthy', lambda *a: True), (procs, 'stop_svc', lambda *a: pytest.fail('the DB of a running import was stopped'))):
+                    mp.setattr(o, n, v)
+                verbs._v_down({'e': 'shop', 'services': []})
+            assert list(state.read_state('shop')['holds']) == ['tenant import kt_new']
+        state.update_state('shop', lambda x: x['requests'].append({'id': 'q', 'kind': 'refresh', 'status': 'queued'}))
+        assert not daemon._loop_train('shop', state.read_state('shop')).get('train') and not started
+    during, started = [other], []
+    for o, n, v in ((ts, 'tenant_cfg', lambda e: {'schema': 'adm', 'table': 'tenant', 'key': 'id', 'name': 'name', 'idColumns': [], 'nameColumns': []}), (ts, '_sql', sql),
+                    (ts, 'get_import_cfg', lambda e: {'template': 'Acme'}), (ts, 'get_tenant_rows', lambda e: [{'id': '1', 'name': 'Acme'}]),
+                    (ts, 'get_import_source', lambda *a: {'cfg': {'maxMB': 9}, **dict.fromkeys(('host', 'port', 'user', 'password'), 'x')}),
+                    (ts, 'src_sql', lambda c, e, q: [['1']] if 'read_only' in q else [['1', '0.5', '1']] if 'COUNT(*)' in q else [['utf8mb4', 'c']]),
+                    (ts, 'get_tenant_clone_sql', lambda *a: {'sql': 'INSERT', 'counts': []}), (ts.paths, 'kit_path', lambda *a, **k: str(tmp_path)), (ts.proc, 'run_exe', exe),
+                    (db_engines, 'db_conn', lambda e: {}), (config, 'env_vars', lambda *a: {}), (config, 'event', lambda *a, **k: None), (config, 'get_env_cfg', lambda e: {}),
+                    (db, 'new_mark', lambda *a: None), (db, 'reset_missing_routines', lambda *a: []), (code, 'restore_after', lambda *a, **k: []),
+                    (db_presets, 'test_cascade_guard', lambda e: False), (procs, 'start_pwsh', lambda *a: started.append(1) or os.getpid())):
+        monkeypatch.setattr(o, n, v)
+    assert run()[-1].startswith('[shop] tenant kt_new imported') and second and schemas == {'kt_new'}
+    assert not state.read_state('shop')['holds'] and daemon._loop_train('shop', state.read_state('shop')).get('train') and started   # over: the queue goes on
+    state.update_state('shop', lambda x: x.update(train=None))
+    during.append(lambda: schemas.add('kt_two'))   # made by hand while the dump ran
+    with pytest.raises(RuntimeError, match='kt_two was not created.*database exists'):
+        list(ts.tenant_import('shop', 'src', 'kt_new', as_='kt_two', mask='personal', refresh=True))
+    assert schemas == {'kt_new', 'kt_two'} and not [q for q in ran if q.startswith('DROP DATABASE')] and not state.read_state('shop')['holds']
+
+    held = []
+    with monkeypatch.context() as mp:   # the verb: its import and the migrations after it are one claim
+        mp.setattr(tm, 'tenant_model', lambda e, verb, a=None: list(ts.tenant_import(e, a['from'], a['tenant'], mask=a['mask'])) if verb == 'import' else [])
+        mp.setattr(config, 'get_env_cfg', lambda e: {'db': {'migrations': {'runAt': 'cmd', 'cmd': 'x'}}})
+
+        def cmd(*a):
+            state.update_state('shop', lambda x: x['requests'].append({'id': 'c', 'kind': 'refresh', 'status': 'queued'}))
+            assert not daemon._loop_train('shop', state.read_state('shop')).get('train')
+            state.update_state('shop', lambda x: x['requests'].clear())
+            return held.append(list(state.read_state('shop')['holds'])) or 1
+        mp.setattr(db, 'run_shell', cmd)
+        mp.setattr(config, 'log_file', lambda e, n: str(tmp_path / n))
+        mp.setattr(state, 'state_file', lambda e: str(tmp_path / 'st2.json'))
+        schemas.clear()
+        with pytest.raises(RuntimeError, match='kt_new imported, but db.migrations.cmd failed'):
+            tm._tenant_import({'from': 'src', 'tenant': 'kt_new', 'mask': 'personal'}, 'shop', False)
+        assert held == [['tenant import kt_new']] and not state.read_state('shop')['holds'] and not ts._CLAIMED
+        begun = []
+
+        def migrating(*a):   # the restarted service may need a build, a train of its own: that one is not held up
+            begun.append((list(state.read_state('shop')['holds']), daemon._loop_train('shop', state.read_state('shop')).get('train')))
+            return False
+        for o, n, v in ((config, 'get_env_cfg', lambda e: {'tenants': {'import': {'restart': ['api']}}, 'db': {'migrations': {'runAt': 'start'}}}), (config, 'closure', lambda e, n: n),
+                        (config, 'env_services', lambda e: []), (verbs, 'ensure_loop', lambda e: None), (verbs, 'wait_up', migrating)):
+            mp.setattr(o, n, v)
+        state.update_state('shop', lambda x: x['requests'].append({'id': 'q', 'kind': 'refresh', 'status': 'queued'}))
+        schemas.clear()
+        with pytest.raises(RuntimeError, match='kt_new imported, but api did not come up'):
+            tm._tenant_import({'from': 'src', 'tenant': 'kt_new', 'mask': 'personal'}, 'shop', False)
+        assert 'tenant import kt_new' in begun[0][0] and begun[0][1], begun
+        state.update_state('shop', lambda x: x.update(train=None))
+        with pytest.raises(RuntimeError, match='its claim on the env is gone'):
+            with ts._claim_env('shop', 'tenant drop', ['kt_new']) as busy:
+                state.update_state('shop', lambda x: x['holds'].clear())
+                busy()
+
+    def dead(x):   # its process is gone: nothing waits for it
+        x['holds']['tenant import kt_x'] = {'services': [], 'agent': 'a', 'tenant': 'kt_x', 'pid': 999999999}
+    state.update_state('shop', dead)
+    state.update_state('shop', lambda x: state.prune(x, 'shop'))
+    assert not state.read_state('shop')['holds']
+
+
+def test_a_release_that_runs_again_keeps_its_restore_point(monkeypatch, tmp_path):
+    """A release that died or could not go back after its migrations runs again under the same number: its mark keeps the position and the table copies
+    from before them; one whose migrations never ran, or whose restore passed, gets a new mark."""
+    from envy.lib import code, config, daemon, db, db_presets, state
+    pos, cut, sch, tool, tags = [100], [], ['kt_a'], [], []
+
+    def sliced(e, args, *a, **k):
+        cut.append(pos[0])
+        return {'bytes': 1}
+    for o, n, v in ((state, 'state_file', lambda e: str(tmp_path / 'st.json')), (code, 'mig_root', lambda e: str(tmp_path)), (config, 'log_file', lambda e, n: str(tmp_path / n)),
+                    (config, 'event', lambda *a, **k: None), (config, 'get_env_cfg', lambda e: {}), (db, 'marks_on', lambda e: True), (db, 'snap_on', lambda e: False),
+                    (db, 'db_svc_down', lambda e: False), (db, 'get_data_scopes', lambda e: list(sch)), (code, 'mig_tag_rollback', lambda e, *a: tags.append(a)), (db, 'env_schemas', lambda e: ['kt_a']),
+                    (db_presets, 'get_db_pos', lambda e: f'binlog.1:{pos[0]}'), (db_presets, 'test_cascade_guard', lambda e: False), (db_presets, 'db_sql', lambda *a: []),
+                    (db_presets, 'db_fb', sliced), (db_presets, 'run_db_flashback', lambda *a: {'applied': True}), (code, 'test_mig_tool_rollback', lambda e: bool(tool)),
+                    (code, 'get_mig_touched', lambda *a: {'via': 'diff', 'items': [{'table': tb, 'kind': 'rows'} for tb in touched]}), (code, 'reset_edited_checksums', lambda *a: []),
+                    (code, 'restore_after', lambda *a, **k: []), (daemon, 'phase', lambda *a, **k: None), (daemon.proc, 'git', lambda *a, **k: types.SimpleNamespace(out='h'))):
+        monkeypatch.setattr(o, n, v)
+
+    def run(migrates=True):   # one release worker, up to its first start of the new code
+        pos[0] += 100
+        c = types.SimpleNamespace(e='shop', new_n=2, notes=[], st=state.read_state('shop'), st2=state.read_state('shop'), repo_out={'api': f'sha{pos[0]}'}, ok=['api'], mig_repos=['api'], block=[],
+                                  affected=[], env_repos={'api': {'wt': 'w', 'target': 'main'}}, new_layers={}, cur={})
+        daemon._train_release_mark(c)
+        if migrates:
+            daemon._train_mig_checks(c)
+        return db.find_mark(state.read_state('shop'), 'release-2', 0), '; '.join(c.notes)
+    touched = ['t']
+    assert run(migrates=False)[0]['pos'] == 'binlog.1:200'
+    m, _ = run()   # nothing had run on the DB: a new mark
+    assert m['pos'] == 'binlog.1:300' and cut == [200, 300]
+    touched.append('late')
+    m, notes = run()   # the first run died after its migrations
+    assert m['pos'] == 'binlog.1:300' and cut == [200, 300] and m['slices']['tables'] == ['t'], (m, cut)
+    assert m['repos'] == {'api': 'sha400'}   # restore to it deploys the code that went live, not the failed run's
+    assert 'mark release-2 kept' in notes and 'no copy of late' in notes, notes
+    assert not db.restore_db('shop', m, ['kt_a'], {})
+    m, notes = run()   # back at the mark: what is written since then stays out of the next way back
+    assert m['pos'] == 'binlog.1:500' and cut[-1] == 500 and m['slices']['tables'] == ['t', 'late'] and 'kept' not in notes, (m, notes)
+    tool.append(1)
+    sch.append('kt_b')
+    db.restore_db('shop', m, ['kt_a'], {})
+    run(), run()   # 600, then kept: the migration tool's tag stays where it was too
+    m = db.find_mark(state.read_state('shop'), 'release-2', 0)
+    assert m['pos'] == 'binlog.1:600' and len(tags) == 1
+    with monkeypatch.context() as mp:   # the registry cannot be read (no scopes, no error): the server still lists kt_b
+        mp.setattr(db, 'get_data_scopes', lambda e: [])
+        mp.setattr(db_presets, 'db_sql', lambda e, q, *a: [['kt_a'], ['kt_b']] if 'SCHEMATA' in q else [])
+        assert not db.restore_db('shop', m, ['kt_a'], {})
+    assert run()[0]['pos'] == 'binlog.1:600'
+    sch.remove('kt_b')   # a tenant dropped since: the restore brings back all that is there
+    assert not db.restore_db('shop', m, ['kt_a'], {}) and run()[0]['pos'] == 'binlog.1:900'
+    with monkeypatch.context() as mp:   # a snapshot engine
+        mp.setattr(db, 'snap_on', lambda e: True)
+        for o, n, v in ((db_presets, 'db_engine', lambda *a: {}), (db_presets, 'get_db_engine', lambda e: {}), (db, 'env_schemas', lambda e: ['kt_a'])):
+            mp.setattr(o, n, v)
+        assert not db.restore_db('shop', db.find_mark(state.read_state('shop'), 'release-2', 0), ['kt_a'], {})
+    assert not db.find_mark(state.read_state('shop'), 'release-2', 0).get('ran')
+    state.update_state('shop', lambda x: x.update(pendingMarks=[{'name': 'release-3'}]))   # its DB was down: taken at the next start
+    db.set_mark_ran('shop', 'release-3')
+    assert state.read_state('shop')['pendingMarks'][0]['ran']
+    db.take_pending('shop', state.read_state('shop')['pendingMarks'][0])
+    st = state.read_state('shop')
+    assert not st['pendingMarks'] and db.find_mark(st, 'release-3', 0)['ran']
+    at = db.find_mark(st, 'release-3', 0)['pos']
+    pos[0] += 100
+    db.new_mark('shop', 'release-3', 'release')   # that release runs again: its way back stays
+    assert db.find_mark(state.read_state('shop'), 'release-3', 0)['pos'] == at
+
+
+def _mem_state(monkeypatch, state, st):
+    monkeypatch.setattr(state, 'read_state', lambda e: st)
+    monkeypatch.setattr(state, 'update_state', lambda e, change: change(st))
+    return st
+
+
+@pytest.mark.parametrize('model', ['schema', 'database'])
+def test_a_failed_tenant_list_stops_mark_slice_and_restore(monkeypatch, model):
+    """A failed or late query of the tenant databases raises through the scopes: no mark, slice or restore of the admin schema alone."""
+    from envy.lib import code, config, db, db_presets, state, tenant_models, tenant_schema
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: {'db': {'name': 'adm'}, 'tenants': {'model': model}})
+    monkeypatch.setattr(tenant_schema, 'tenant_cfg', lambda e: {'schema': 'adm', 'table': 'tenant'})
+    monkeypatch.setattr(db_presets, 'db_sql', lambda *a, **k: [['adm'], ['ten_a']])
+    monkeypatch.setattr(tenant_schema, 'get_tenant_rows', lambda e: [{'name': 'ten_a'}])
+    st = _mem_state(monkeypatch, state, {'marks': []})
+    assert db.get_data_scopes('shop') == ['adm', 'ten_a']
+    if model == 'schema':   # a registry table that is not there yet is an empty list, not a failed one
+        monkeypatch.setattr(db_presets, 'db_sql', lambda e, q, *a, **k: [] if 'information_schema.TABLES' in q else [['adm'], ['ten_a']])
+        assert db.get_data_scopes('shop') == ['adm']
+        monkeypatch.setattr(db_presets, 'db_sql', lambda *a, **k: [['adm'], ['ten_a']])
+
+    def late(e):
+        raise RuntimeError('mysql: no answer in 120 s')
+    monkeypatch.setattr(tenant_schema, 'get_tenant_rows', late)
+    monkeypatch.setattr(db, 'marks_on', lambda e: True)
+    monkeypatch.setattr(db, 'db_svc_down', lambda e: False)
+    monkeypatch.setattr(db, 'snap_on', lambda e: False)
+    monkeypatch.setattr(db_presets, 'test_cascade_guard', lambda e: False)
+    monkeypatch.setattr(db_presets, 'get_db_pos', lambda e: 'b.1:9')
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    for call in (lambda: db.new_mark('shop', 'm1', 'owner'), lambda: db.get_mark_scopes('shop', {'schemas': ['adm', 'ten_a']}),
+                 lambda: code.save_slices('shop', 'm1', {})):
+        with pytest.raises(RuntimeError, match='(?s)tenant databases could not be listed.*db.schemasQuery.*no answer'):
+            call()
+    assert st['marks'] == []
+
+
+def _live_db(monkeypatch, mysqld, schemas):
+    """envy's marks and restores on the test mysqld with an in-memory state: (state, mark by name, restore -> its error or None)."""
+    from envy.lib import config, db, shared_builds as sb, state
+    cfg = {'db': {'engine': 'mysql', 'host': '127.0.0.1', 'port': mysqld.port, 'user': 'root', 'schemas': schemas}}
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: cfg)
+    monkeypatch.setattr(config, 'env_vars', lambda e, s: {'MYSQL_PWD': ''})
+    monkeypatch.setattr(config, 'env_services', lambda e: [])
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    st = _mem_state(monkeypatch, state, {'marks': [], 'undone': [], 'release': {}})
+    mark = lambda n: next(m for m in st['marks'] if m['name'] == n)
+
+    def back(n, schemas):
+        plan = sb.get_restore_plan('shop', mark(n), schemas)
+        return '; '.join(plan['refused']) or db.restore_db('shop', mark(n), schemas, plan)
+    return st, mark, back
+
+
+@pytest.mark.real
+def test_restore_of_one_schema_and_of_a_truncated_table(kit_env, monkeypatch, mysqld):
+    """On the test mysqld: a table a migration truncated comes back from its slice, rows the new ones reuse the ids of too; a restore of
+    one schema leaves the other one's range and later marks usable, and refuses a later mark for the schema it no longer holds."""
+    from envy.lib import code, db
+    st, mark, back = _live_db(monkeypatch, mysqld, ['kt_a', 'kt_b'])
+    sql = mysqld.sql
+    rows = lambda s: sql(f"SELECT CONCAT(id, v) FROM {s}.t ORDER BY id")
+    for s in ('kt_a', 'kt_b'):
+        sql(f"CREATE DATABASE {s}; CREATE TABLE {s}.t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO {s}.t (v) VALUES ('x'), ('y')")
+    db.new_mark('shop', 'm0', 'owner')
+    sql("UPDATE kt_a.t SET v = 'x2' WHERE id = 1; UPDATE kt_b.t SET v = 'b2' WHERE id = 1")
+    db.new_mark('shop', 'm1', 'release')
+    mark('m1')['slices'] = code.save_slices('shop', 'm1', {'r': {'items': [{'table': 't', 'kind': 'table', 'columns': []}]}})
+    sql("DELETE FROM kt_a.t WHERE id = 2; TRUNCATE TABLE kt_a.t; INSERT INTO kt_a.t (v) VALUES ('new'); UPDATE kt_b.t SET v = 'b3' WHERE id = 1")
+    try:
+        assert back('m0', ['kt_a']) is None and rows('kt_a') == ['1x', '2y'] and db.RESTORE_FALLBACK == []
+        assert rows('kt_b') == ['1b3', '2y'] and [m['name'] for m in st['marks']] == ['m0', 'm1']
+        assert 'no longer holds kt_a' in back('m1', ['kt_a', 'kt_b']) and rows('kt_a') == ['1x', '2y']
+        assert back('m1', ['kt_b']) is None and rows('kt_b') == ['1b2', '2y']
+        assert back('m0', ['kt_b']) is None and rows('kt_b') == ['1x', '2y'] and [m['name'] for m in st['marks']] == ['m0']
+        assert back('m0', ['kt_a', 'kt_b']) is None and rows('kt_a') == rows('kt_b') == ['1x', '2y']
+    finally:
+        sql('DROP DATABASE kt_a; DROP DATABASE kt_b')
+
+
+@pytest.mark.real
+def test_restore_undoes_rows_its_slice_already_held(kit_env, monkeypatch, mysqld):
+    """Rows written between the mark and its slice are in the slice: gone after a restore, also when the range was undone before. A table
+    name in another case and a schema dropped and made again count as emptied; the tables without a slice are named."""
+    from envy.lib import code, db
+    st, mark, back = _live_db(monkeypatch, mysqld, ['kt_c'])
+    sql = mysqld.sql
+    rows = lambda: sql("SELECT CONCAT(id, v) FROM kt_c.t ORDER BY id")
+    make = "CREATE TABLE kt_c.t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9));"
+    other = 'KT_C.T' if sql('SELECT @@lower_case_table_names')[0] == '1' else 'kt_c.t'
+    sql(f"CREATE DATABASE kt_c; {make} INSERT INTO kt_c.t (v) VALUES ('x'), ('y'), ('z')")
+    try:
+        db.new_mark('shop', 'm1', 'release')
+        sql("INSERT INTO kt_c.t (v) VALUES ('late'); UPDATE kt_c.t SET v = 'y2' WHERE id = 2; DELETE FROM kt_c.t WHERE id = 3")
+        mark('m1')['slices'] = code.save_slices('shop', 'm1', {'r': {'items': [{'table': 't', 'kind': 'table', 'columns': []}]}})
+        sql(f"UPDATE kt_c.t SET v = 'x2' WHERE id = 1; TRUNCATE TABLE {other}; INSERT INTO kt_c.t (v) VALUES ('new')")
+        assert back('m1', ['kt_c']) is None and rows() == ['1x', '2y', '3z'] and db.RESTORE_FALLBACK == []
+        sql(f"DROP DATABASE kt_c; CREATE DATABASE kt_c; {make} INSERT INTO kt_c.t (v) VALUES ('new')")
+        assert back('m1', ['kt_c']) is None and rows() == ['1x', '2y', '3z']
+        assert [f['table'] for f in db.RESTORE_FALLBACK] == ['kt_c.*']
+    finally:
+        sql('DROP DATABASE IF EXISTS kt_c')
+
+
+def test_restore_after_runs_the_tenant_orphans(monkeypatch):
+    """restore.after with tenants.links: the orphan rows are deleted and each line is a note; purge False only lists them."""
+    from envy.lib import code, config, tenant_schema as ts
+    cfg = {'tenants': {'model': 'schema', 'schema': 'adm', 'links': [{'table': 'site', 'tenant': 'tenant', 'column': 'site_id', 'target': 'website.id'}]}}
+    ran = []
+
+    def sql(e, q, *a):
+        ran.append(q)
+        return [['t1']] if 'SCHEMATA' in q or 'DISTINCT' in q else [['2']] if 'COUNT(*)' in q else []
+    monkeypatch.setattr(config, 'get_env_cfg', lambda e: cfg)
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    monkeypatch.setattr(ts, 'tenant_cfg', lambda e: cfg['tenants'])
+    monkeypatch.setattr(ts, '_sql', sql)
+    assert code.restore_after('shop', 'm1', purge=False)[-1].endswith('(dry run)') and not [q for q in ran if q.startswith('DELETE')]
+    out = code.restore_after('shop', 'm1')
+    assert out[-1] == '[shop] tenant orphans deleted: 2 row(s)' and ran[-1].startswith('DELETE FROM `adm`.`site`'), out
+
+
+def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
+    """tenant_schema on a stub registry (tenant <- site.tenant_id): the plan walks the FK; the clone inserts the tenant row first and
+    maps site.tenant_id to its new id; drop refuses unknown and kept names and drops the listed spelling; an FK walk past its bound refuses.
+    Import: where table names fold, a case-only pair loads its one table with rows whatever the dump's order; both with rows refuse."""
+    from envy.lib import code, config, db, db_engines, db_presets, state, tenant_schema as ts
+    cfg = {'schema': 'adm', 'table': 'tenant', 'key': 'id', 'name': 'name', 'idColumns': [], 'nameColumns': []}
+    fks = [['site', 'tenant_id', 'tenant', 'id', 'fk_site']]
+    ran, gone = [], []
+
+    def sql(e, q, *a):
+        ran.append(q)
+        if 'KEY_COLUMN_USAGE' in q:
+            return fks if 'CONSTRAINT_NAME' in q else [f[:3] for f in fks]
+        if 'COLUMNS WHERE' in q and 'TABLE_NAME =' in q:
+            return [['id', 'auto_increment', 'PRI', 'bigint'], ['site' in q and 'tenant_id' or 'name', '', '', 'site' in q and 'bigint' or 'varchar']]
+        if 'information_schema.COLUMNS' in q:
+            return [['tenant', 'id'], ['tenant', 'name'], ['site', 'id'], ['site', 'tenant_id']]
+        if 'WHERE `name` =' in q:
+            return [['1']] if "'Acme'" in q else []
+        if q.startswith(('SELECT DISTINCT', 'SELECT `id` FROM `adm`.`tenant`')):
+            return [['1']]
+        if q.startswith('SELECT `id` FROM `adm`.`site`'):
+            return [['10']]
+        if 'SUM(DATA_LENGTH' in q:
+            return [['0.5', '2']]
+        if 'SCHEMATA' in q:
+            return [] if gone else [['1']]
+        if 'COUNT(*)' in q:
+            return [['0' if gone or 'NOT (' in q else '1']]
+        if q.startswith('DROP DATABASE'):
+            gone.append(q)
+        return []
+    monkeypatch.setattr(state, 'state_file', lambda e: str(tmp_path / 'st.json'))
+    monkeypatch.setattr(db, 'db_svc', lambda e: {'name': 'mysql'})
+    monkeypatch.setattr(ts, 'tenant_cfg', lambda e: cfg)
+    monkeypatch.setattr(ts, 'get_import_cfg', lambda e: {})
+    monkeypatch.setattr(ts, '_sql', sql)
+    assert [(s['table'], s['where'], s['rows']) for s in ts.get_tenant_plan('shop', 'Acme', [])['steps']] == [('tenant', "`id` IN ('1')", 1), ('site', "`tenant_id` IN ('1')", 1)]
+    c = ts.get_tenant_clone_sql('shop', 'Acme', 'Neo', {})
+    assert c['counts'] == ['tenant 1', 'site 1'] and "SELECT 'Neo' FROM `adm`.`tenant` WHERE `id` = '1'" in c['sql'] and "WHEN '1' THEN @kit_k0" in c['sql'], c['sql']
+    cache = tmp_path / 'tenant-import'
+    cache.mkdir()
+    dump, meta, loaded, srv = cache / 'src-neo-personal-00000000.sql', cache / 'src-neo-personal-00000000.sql.meta.json', {}, {}
+
+    def section(t, row, code_=''):
+        return (f'--\n-- Table structure for table `{t}`\n--\n\nDROP TABLE IF EXISTS `{t}`;\nCREATE TABLE `{t}` (\n  `id` int\n);\n'
+                f'--\n-- Dumping data for table `{t}`\n--\n' + (f'INSERT INTO `{t}` VALUES ({row});\n' if row else '') + code_)
+
+    def load(exe, args, *a, **k):   # the server: DROP + CREATE replace a table of the same name, folded where names fold
+        if 'mask' in args:   # the dump + mask step
+            with open(args[args.index('--out') + 1], 'w', encoding='utf-8', newline='\n') as fh:
+                fh.write(srv['fresh'])
+            return types.SimpleNamespace(code=0, out='{"tables": 2}', err='')
+        body = False
+        for ln in open(args[-1][len('source '):], encoding='utf-8'):
+            body = ln.startswith('DELIMITER ;;') or (body and not ln.startswith('DELIMITER ;'))
+            m = None if body else re.match(r'(?:CREATE TABLE|INSERT INTO) `(\w+)`(?: VALUES \((\d+)\))?', ln)
+            if m:
+                loaded[m[1] if srv['fold'] == '0' else m[1].lower()] = m[2]
+        for _ in range(srv['lost']):
+            loaded.popitem()
+        return types.SimpleNamespace(code=0, out='', err='')
+
+    def import_sql(e, q, *a):
+        if 'lower_case_table_names' in q:
+            return [[srv['fold']]]
+        if q.startswith('SELECT COUNT(*) FROM information_schema.TABLES'):
+            return [[str(len(loaded))]]
+        if "`name` = 'neo'" in q:
+            return [['7']]
+        return [] if q.startswith(('CREATE DATABASE', 'DROP DATABASE')) or 'SCHEMATA' in q or 'MAX(' in q else sql(e, q, *a)
+    body = 'DELIMITER ;;\n-- Table structure for table `x`\nCREATE TABLE `INNER` (\nINSERT INTO `log` VALUES (9);\nDELIMITER ;\n'   # code, no table of the dump
+    big, small, one, end = section('LOG', 5, body), section('log', 0), section('a', 1), f"--\n-- Dumping routines for database 'neo'\n--\n{body}-- Dump completed\n"
+    kept = {'log': '5', 'a': '1'}
+    with monkeypatch.context() as mp:
+        for o, n, v in ((ts, '_sql', import_sql), (ts, 'get_import_cfg', lambda e: {'template': 'Acme'}), (ts, 'get_import_source', lambda *a: {'cfg': {'maxMB': 9}, **dict.fromkeys(('host', 'port', 'user', 'password'), '')}),
+                        (ts, 'src_sql', lambda c, e, q: [['1']] if 'read_only' in q else [['3', '0.5', '3']] if 'COUNT(*)' in q else [['utf8mb4', 'c']]),
+                        (ts, 'get_tenant_rows', lambda e: [{'id': '1', 'name': 'Acme'}]), (ts.paths, 'kit_path', lambda *a, **k: str(tmp_path)),
+                        (ts.proc, 'run_exe', load), (db_engines, 'db_conn', lambda e: {}), (config, 'env_vars', lambda *a: {}), (config, 'event', lambda *a, **k: None),
+                        (db, 'new_mark', lambda *a: None), (db, 'reset_missing_routines', lambda *a: []),
+                        (code, 'restore_after', lambda *a, **k: []), (db_presets, 'test_cascade_guard', lambda e: False)):
+            mp.setattr(o, n, v)
+        (cache / f'{dump.name}.profile.json').write_text('{"_salt":"machine-v2"}')
+        for fold, lost, parts, saved, want in (   # saved: the source's table count (None: not known yet); want: the loaded tables, or the refusal
+                ('1', 0, [big, small, one], 3, kept), ('1', 0, [small, one, big], 3, kept), ('2', 0, [one, big, small], None, kept),
+                ('1', 0, [section('LOG', 0), small, one], 3, {'log': None, 'a': '1'}), ('1', 0, [big, section('log', 6), one], 3, 'refused.*LOG / log.*skipData'),
+                ('1', 1, [big, small, one], 3, 'load incomplete: 1 of 2'), ('1', 1, [big, small, one], None, 'load incomplete: 1 of 2'),
+                ('1', 0, [big, small], 3, 'load incomplete: 1 of 3'), ('0', 0, [big, small, one], 3, {'LOG': '5', 'log': None, 'a': '1'}),
+                ('0', 1, [big, small, one], 3, 'load incomplete: 2 of 3')):
+            loaded.clear()
+            srv.update(fold=fold, lost=lost)
+            dump.write_text(''.join(parts) + end, encoding='utf-8', newline='\n')
+            meta.unlink(missing_ok=True)
+            if saved:
+                meta.write_text(f'{{"tables":{saved}}}')
+            if isinstance(want, str):
+                with pytest.raises(RuntimeError, match=want):
+                    list(ts.tenant_import('shop', 'src', 'neo', mask='personal'))
+            else:
+                out = list(ts.tenant_import('shop', 'src', 'neo', mask='personal'))
+                assert loaded == want and out[-1].startswith(f'[shop] tenant neo imported: {len(want)} table(s)'), (fold, loaded, out)
+                assert json.loads(meta.read_text())['tables'] == 3   # the dump's own count: the next target may not fold
+            assert not list(cache.glob('*.load'))
+        srv.update(fold='1', lost=0)
+        for parts, refresh, want in (([small, one], True, '2 of 3'), (None, False, '2 of 3'), ([small, one, section('b', 2)], True, None), (None, False, None)):
+            loaded.clear()   # a fresh dump saves the source's count: a rerun still refuses a short one, a refresh replaces the count
+            srv['fresh'] = parts and ''.join(parts) + end
+            with pytest.raises(RuntimeError, match=f'load incomplete: {want}') if want else contextlib.nullcontext():
+                list(ts.tenant_import('shop', 'src', 'neo', mask='personal', refresh=refresh))
+    held = []   # the claims at each read of the tenant list
+    monkeypatch.setattr(ts, 'get_tenant_list', lambda e: held.append(list(state.read_state(e)['holds'])) or [
+        {'name': 'Acme', 'registry': True, 'keep': None}, {'name': 'Kept', 'registry': True, 'keep': 'tenants.keep'}])
+    monkeypatch.setattr(db, 'new_mark', lambda *a: 'm1')
+    monkeypatch.setattr(db, 'test_smoke', lambda e: None)
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    with pytest.raises(RuntimeError, match='nope : no such tenant.*kept : kept'):
+        list(ts.tenant_drop('shop', ['ACME', 'nope', 'kept']))
+    with monkeypatch.context() as mp:   # no mark: nothing is deleted
+        mp.setattr(db, 'new_mark', lambda *a: (_ for _ in ()).throw(RuntimeError('binlog off')))
+        with pytest.raises(RuntimeError, match='nothing deleted: no mark to go back to .binlog off'):
+            list(ts.tenant_drop('shop', ['ACME']))
+        mp.setattr(ts, 'get_tenant_foreign', lambda e, *a: state.update_state(e, lambda x: x['leases'].update(a={'agent': 'a'})) or [])
+        with pytest.raises(RuntimeError, match='the env is in use'):   # a lease taken while the plans were made
+            list(ts.tenant_drop('shop', ['ACME']))
+        assert not gone and not [q for q in ran if 'DELETE FROM' in q]
+        state.update_state('shop', lambda x: x['leases'].clear())
+    out = list(ts.tenant_drop('shop', ['ACME']))
+    assert gone == ['DROP DATABASE IF EXISTS `Acme`'] and out[-1].startswith('[shop] tenant Acme dropped'), out
+    assert held[-1] == ['tenant drop ACME'], held   # claimed before the list is read
+    from envy.lib import tenant_models as tm   # the column model's live tenants skip NULL (NOT IN with a NULL matches nothing)
+    monkeypatch.setattr(tm, '_col_cfg', lambda e: {'table': 'adm.tenants', 'column': 'tenant'})
+    monkeypatch.setattr(tm, 'get_tenant_column_tables', lambda e: ['orders'])
+    monkeypatch.setattr(tm, 'clear_tenant_key_orphans', lambda e, steps, live, dry_run=False: live)
+    assert tm._col_orphans({'e': 'shop'}).endswith('WHERE tenant IS NOT NULL')
+    cfg['users'] = {'table': 'user'}   # a tenant whose schema is gone has no users of its own
+    for no, ok in (('1049', True), ('1146', True), ('1045', False)):
+        def gone_schema(e, q, *a):
+            if q.startswith('SELECT DISTINCT `login`'):
+                raise RuntimeError(f'ERROR {no} (42000) at line 1')
+            return sql(e, q, *a)
+        monkeypatch.setattr(ts, '_sql', gone_schema)
+        with contextlib.nullcontext() if ok else pytest.raises(RuntimeError, match='a kept user could go'):
+            assert 'user' not in [s['table'] for s in ts.get_tenant_plan('shop', 'Acme', ['Kept'])['steps']]
+    del cfg['users']
+    monkeypatch.setattr(ts, '_sql', sql)
+    fks[:] = [[f't{i + 1}', 'pid', f't{i}', 'id', f'fk{i}'] for i in range(600)]
+    cfg['table'] = 't0'
+    with pytest.raises(RuntimeError, match='FK walk passed 500 steps'):
+        ts.get_tenant_plan('shop', 'Acme', [])

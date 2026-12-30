@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-678 train worker · L681-870 restore and record · L873-1289 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-699 train worker · L702-891 restore and record · L894-1310 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
