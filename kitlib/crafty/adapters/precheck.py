@@ -452,7 +452,7 @@ def lint_facts(gdir, base, head, own=None):
         import zlib
         state = git(gdir, 'rev-parse', 'HEAD').strip() + '-' + str(zlib.crc32(git(gdir, 'diff', 'HEAD').encode('utf-8', 'replace')))
         for d in pk:
-            k, res = f'{os.path.normcase(d)}|{state}', None
+            k, res = f'{os.path.normcase(d)}|{state}|other files', None
             if (res := memo.get(k)) != []:   # [] = a clean run at this state
                 r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'crafty.py'), 'check', '-Step', 'typecheck', '-Dir', d], params.num('check.typecheckSec'))
                 errs = [x.strip() for x in r.stdout.splitlines() if re.search(r'error TS\d+|\[check\].*(FAIL|UNRUN)', x)] or [r.stdout.strip()[-200:]]

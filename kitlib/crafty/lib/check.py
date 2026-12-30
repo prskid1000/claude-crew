@@ -857,7 +857,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 continue
             ck.update(cmd=cmd, step=s)
             unrun, refused, run_log, run_text, bt0 = False, False, None, None, dt.datetime.now().astimezone()
-            slot = f'{s}|{cs.hash12(cmd)}' if s in ('compile', 'typecheck', 'test') else None   # build: its output may be gone
+            slot = f"{s}|{cs.hash12(cmd + ('|other files' if s == 'typecheck' else ''))}" if s in ('compile', 'typecheck', 'test') else None   # build: its output may be gone
             was = cs.test_stamp(d, slot, force, ck) if slot else -1
             if was == 0:
                 ran += 1
