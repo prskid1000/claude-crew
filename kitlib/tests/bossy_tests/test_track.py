@@ -454,6 +454,16 @@ def test_a_stated_producer_holds_until_merge_rewrites_it(kit_env, monkeypatch):
     assert not jsonio.read_tracking()['tasks']['T1'].get('statedAfter') and not t.producer_open('g/web', '7')
 
 
+def test_a_waiting_merge_keeps_its_reviewed_head(kit_env, monkeypatch):
+    from types import SimpleNamespace
+    from bossy.lib import track
+    t, calls = object.__new__(track._Track), []
+    monkeypatch.setattr(track.proc, 'run_exe', lambda exe, args, **k: calls.append(args) or SimpleNamespace(out='MERGED', err=''))
+    o = {'task': 'T1', 'mergeHeads': {'grp/web!7': 'abc1234', 'grp/web!70': 'fff'}}
+    assert t.merge_dep(o, 'web!7', '/co/web') == 'MERGED' and calls[0][-4:] == ['/co/web', '7', '--head', 'abc1234']
+    assert 'no reviewed head' in t.merge_dep(o, 'api!7', '/co/api') and calls[1][-2:] == ['/co/api', '7']
+
+
 def test_reopened_task_is_promoted_once_its_follow_up_mrs_merged(failed_task):
     """done, set back (-Back), then its follow-up MR added already merged: promoted at once, no LAG from the earlier round's clocks."""
     from _kit import jsonio

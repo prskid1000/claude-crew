@@ -47,11 +47,13 @@ python -X utf8 $O board leave -Session <token> -Status done   # 9. final report 
   MR from a new branch off the target.
 - SHIP step (prompt-authorized; never ask): before each merge and on a merge CONFLICT: `$D wt sync -Dir <wt> -Mrs <iid>`
   ("regenerated ...": it pushed repos[].regenerate files -> merge again; "rebase skipped": no push, merge on its CI run; a clean rebase: `$D check` on the touched classes, `$D wt push`,
-  merge on its CI, a pinned `--head` = the pushed head if the synced one was the pin; being behind is never a reason to hold).
+  merge on its CI; being behind is never a reason to hold).
   Conflict ONLY in append-only files (changelog includes, route/nav lists, i18n keys, barrel/DI lists): `python -X utf8 $P keepboth
   <file>`, no marker left, git add, `git -c core.editor=true rebase --continue`, `$D check -Dir <module>`, `$D wt push
   -Dir <wt>`, merge again. In real code: `git rebase --abort`, report mergeState CONFLICT, files.
   `repos[].appendOnly`: one area at a time, the next after the first merged.
+  Pinned `--head`: the MR head must be the pin before the sync (else no sync: NOT_MERGED, unreviewed commits); after a push by
+  this step (clean rebase, regenerated files, append-only conflict) `--head` = the head it pushed.
 - Merge results: the LAST line of `merge` (MERGED / SCHEDULED / WAIT / CONFLICT / PIPELINE_FAILED / NOT_MERGED / HELD) is the
   mergeState; merged=true ONLY for MERGED. WAIT: rerun ~2 min later (max 3); "waiting for producer <ref>": report WAIT, no
   rerun. HELD: the merge deploys to customers; report HELD with the MR link, no rerun, no other merge way. Others: say why.

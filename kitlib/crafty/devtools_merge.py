@@ -372,6 +372,13 @@ def _merge_docs(m, proj, iid, H, body):
 BUILTIN_GATES.update({'testingDocs': {'finish': _finish_strict}, 'reproRow': {'bugFix': _repro_row}})   # merge / mrBody testingDocs: inline (host calls)
 
 
+def _keep_head(ref, head, tids):
+    """The reviewed head of an MR that waits for its producer: bossy.py track run merges only that one."""
+    if head:
+        from _kit import jsonio
+        jsonio.update_tracking(lambda t: [t['tasks'][k].setdefault('mergeHeads', {}).update({ref: head}) for k in tids if k in t['tasks']])
+
+
 def _auto_merge(worktree, iid, max_wait, head=''):
     """Merge when green (host auto-merge), at once when green or without CI; waits <= max_wait s. Last line: a merge_word
     (MERGED SCHEDULED WAIT CONFLICT PIPELINE_FAILED NOT_MERGED HELD: a live deploy branch with no owner's word); an unmerged producer (track -MergeAfter): WAIT."""
@@ -384,6 +391,7 @@ def _auto_merge(worktree, iid, max_wait, head=''):
         lines =[f'waiting for producer {ref} ({st}; task {tid}): {proj}!{iid} merges only after it' for ref, st, tid in waiting]
         if any(st == 'closed' for _, st, _ in waiting):
             return '\n'.join(lines) + '\nproducer MR closed: fix the merge order (bossy.py track add -Task <t> -MergeAfter <producer>) with the coordinator\nNOT_MERGED'
+        _keep_head(f'{proj}!{iid}', head, [tid for _, _, tid in waiting])
         return '\n'.join(lines) + '\nnot merged now: bossy.py track run (supervise) merges it once the producer merged\nWAIT'
     H = _mr_api(host, proj, iid)
     for i in range(2):   # one retry: a blip must not cost an agent round
@@ -413,6 +421,7 @@ def _auto_merge(worktree, iid, max_wait, head=''):
         return f'{why}\n{"WAIT" if kproc.LOOKUP_TIMED_OUT in why else "HELD"}'   # no answer is not a person's no
     if gap := stated_wait(proj, iid, _mr_task(m, proj, iid), lambda r, i: _host_mr_state(host, proj, r, i)):
         from _kit import jsonio
+        _keep_head(f'{proj}!{iid}', head, [_mr_task(m, proj, iid)])
         if f'{proj}!{iid}' in (read_tracking().get('automerge') or {}):   # else track run arms it again
             jsonio.update_tracking(lambda t: (t.get('automerge') or {}).pop(f'{proj}!{iid}', None))
         if m.get('merge_when_pipeline_succeeds'):   # the order came after the schedule: the host would merge it on green

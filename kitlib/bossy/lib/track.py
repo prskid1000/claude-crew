@@ -320,10 +320,11 @@ class _Track:
                         o['routedMrs'] = rm
                     else:
                         o.pop('routedMrs', None)
-                if cur.get('statedAfter'):   # merge writes it (the brief's order as of its last call)
-                    o['statedAfter'] = cur['statedAfter']
-                else:
-                    o.pop('statedAfter', None)
+                for k in ('statedAfter', 'mergeHeads'):   # merge writes them (the brief's order and the reviewed head as of its last call)
+                    if cur.get(k):
+                        o[k] = cur[k]
+                    else:
+                        o.pop(k, None)
                 for k in ('mrs', 'mergeAfter'):
                     o[k] = _uniq(list(o.get(k) or []) + list(cur.get(k) or []))
                 if cur.get('inTestDue') and not o.get('inTestDue'):   # set by the promote's status hook mid-run
@@ -885,6 +886,13 @@ class _Track:
         cl = [r for r, v in st.items() if v == 'closed' and str(r).split('!')[0] in live]
         return _uniq(list(ig) + cl) if cl else ig
 
+    def merge_dep(self, o, dep, wt):
+        """Merge an MR whose producer merged, only at the reviewed head its waiting merge call named."""
+        last = lambda r: (norm_ref(r) or str(r)).lower().rsplit('/', 1)[-1]
+        pin = next((h for r, h in (o.get('mergeHeads') or {}).items() if last(r) == last(dep)), '')
+        r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'devtools.py'), 'merge', wt, dep.rsplit('!', 1)[-1], *(['--head', pin] if pin else [])], timeout=900)   # param-ok: hang bound
+        return '\n'.join(x for x in ('' if pin else 'no reviewed head recorded, merged as it is now', r.out, r.err) if x)
+
     def run_one(self, i, ig):
         """Evaluate MR states, holds, and routes for a single tracked task."""
         quiet = self.f['quiet']
@@ -958,8 +966,7 @@ class _Track:
                 if not osp.exists(wt):
                     res = f'no checkout at {wt} - set repos[].checkout in kit.local.json'
                 else:
-                    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'devtools.py'), 'merge', wt, dm['iid']], timeout=900)   # param-ok: hang bound
-                    res = '\n'.join(x for x in (r.out, r.err) if x)
+                    res = self.merge_dep(o, dep, wt)
                 if not quiet:
                     self.say(f'MERGE-AFTER {tk}: {on} {ons} -> {dep} : {res}')
             if dep not in o['mrs']:
