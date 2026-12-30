@@ -157,7 +157,7 @@ def live_hold(repo, iid, branch, sha=''):
         r = proc.run_exe(proc.python_exe(), args, timeout=120)   # param-ok: hang bound
         if r.code == 0:
             return ''
-        if r.timed_out:
+        if getattr(r, 'timed_out', False):
             return f'{ref}: {proc.LOOKUP_TIMED_OUT}'
     into = f"{branch} deploys {', '.join(envs)}" if branch else f"its target branch cannot be read and {_checkout_name(repo)} has deploy branches ({', '.join(envs)})"
     return (f"HELD {ref}: {into} to customers on merge, and no owner's merge word names this MR. Leave it open and report it held. The owner's yes: "
