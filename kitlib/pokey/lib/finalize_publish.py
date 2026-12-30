@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-506 publish"""
+Sections: L16-563 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -38,6 +38,7 @@ class _Publish:
         self.d, self.code, self.item, self.res, self.run, self.run_dir, self.rtype, self.title, self.date = (
             x[k] for k in ('d', 'code', 'item', 'res', 'run', 'run_dir', 'rtype', 'title', 'date'))
         self.leaf, self.run_key, self.tt = osp.basename(self.run_dir), x['run_key'], conf().tracker_type
+        self.report_key = x['run_key'] if x.get('doc_sib') else x['pub_key']   # another item on the task: a document each
         self.fin = f'{self.d}/finalize.json'
         prev = read_json(self.fin) if osp.exists(self.fin) and not force else None
         self.prev = prev if isinstance(prev, dict) else {}
@@ -113,12 +114,15 @@ class _Publish:
             return pd   # a re-run keeps the posted report
         if not step_on('steps.test.report'):   # off on every route (testy, a direct finalize): report.md stays in the run folder, nothing published
             return ''
+        subs = L(self.item.get('subtasks'))
+        if subs and all(self.newer_run(t.get('id')) for t in subs):
+            return ''   # post_subtask says so
         if self.x['h_doc']:   # human testing doc: per-row results + '<env> run'; else the report by key
             with open(f'{d}/cells.json', 'w', encoding='utf-8') as h:
                 json.dump(cells, h, indent=2, ensure_ascii=False)
             pa = [f'{d}/report.md', '--key', f"{self.x['pub_key']}:testing-doc", '--run', f'{d}/cells.json', '--run-id', self.run_key]
         else:
-            pa = [f"{d}/report.{'html' if rtype == 'gdocs' else 'md'}", '--key', f"{self.x['pub_key']}:qa-report"]
+            pa = [f"{d}/report.{'html' if rtype == 'gdocs' else 'md'}", '--key', f'{self.report_key}:qa-report']
         rc, o, oe = py_run(tool('devtools'), 'doc', f'{self.title} {self.code} - Test Results ({self.date})', pa[0], self.map['folderId'] or d, '--type', rtype, *pa[1:], '--label', self.target)
         ot = ' '.join(o + oe)
         if not rc and o and not o[-1].startswith('devtools.py doc:'):   # the not-published notice is no report
@@ -141,20 +145,57 @@ class _Publish:
         return (f"### {hid or s(c.get('id'))} — {s(c.get('screen'))}{' (flaky)' if c.get('flaky') else ''}\n**Steps:** {src}{s(c.get('what_was_done'))}\n\n**Saw:** {s(c.get('observed'))}{cause}\n\n"
                 f"**Independent re-test:** {s(c.get('verify')) if c.get('verify') else 'not re-tested'}\n\n**Evidence:** {self.evidence(c) or 'none'}\n")
 
+    def tested_at(self):
+        """When this item was tested: its results.json's time, as ISO text ('' without one)."""
+        rp = osp.join(self.d, self.x.get('results') or 'results.json')
+        return dt.datetime.fromtimestamp(osp.getmtime(rp)).astimezone().isoformat() if osp.isfile(rp) else ''
+
+    def newer_run(self, tid):
+        """'<run> (<day>)' of the newest posted run that tested this task on this target after this item was tested, else ''."""
+        from _kit.jsonio import read_state
+        mine = when(self.tested_at())
+        rows = [(t, s(e.get('run'))) for e in L((read_state(paths.task_file(s(tid))) or {}).get('envRuns')) if e and s(e.get('run')) != self.leaf and eq(e.get('env'), self.target)
+                and not e.get('noTracker') and (int(e.get('pass') or 0) + int(e.get('fail') or 0) or e.get('bug')) and (t := when(e.get('tested')))]
+        t, run = max(rows, default=(None, ''))
+        return f'{run} ({t:%Y-%m-%d %H:%M})' if t and mine and t > mine else ''
+
+    def sib_record(self, code, tid):
+        """(finalize.json of another item of this run, its posted record of the task or None: none yet, cut off before it, or -NoTracker)."""
+        fr = read_json(f'{self.run_dir}/{code}/finalize.json')
+        fr = fr if isinstance(fr, dict) else {}
+        return fr, next((t for t in L(fr.get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker')), None)
+
     def sibling_hold(self, tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
         item, run, code = self.item, self.run, self.code
-        h = {'pass': 0, 'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': [], 'unproven': []}
+        h = {'pass': 0, 'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': [], 'unproven': [],
+             'shown': [], 'shownPass': 0, 'shownTotal': 0, 'red': False, 'fails': [], 'known': [], 'defects': [], 'kept': False, 'bugs': [], 'findings': [], 'docs': [], 'outOfScope': 0}   # shown ...: for the comment
         only = [s(v) for v in L(item.get('only')) if v]
         for c in [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code]:
-            fr = read_json(f'{self.run_dir}/{c}/finalize.json')
-            r = next((t for t in L((fr or {}).get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker')), None) if isinstance(fr, dict) else None
-            if not r:
+            fr, r = self.sib_record(c, tid)
+            if not r or r.get('newerRun'):   # a newer run's result stands for it
                 continue
             sup = bool(item.get('retest')) and not any(i.get('retest') for i in L(run.get('items')) if s(i.get('code')) == c)
             h['fail'] += int(r.get('fail') or 0) if not sup else len([f for f in L(r.get('failIds')) if s(f) not in only]) if r.get('failIds') is not None and only else 0
             h['pass'] += int(r.get('pass') or 0)   # a retest repeats the FAILs only: the round it retests keeps its passes
+            fails = [s(f) for f in L(r.get('failIds')) if not sup or only and s(f) not in only] or ([f"{r.get('fail')} check(s)"] if int(r.get('fail') or 0) and not sup and r.get('failIds') is None else [])
+            if fails or not sup:
+                h['shown'].append(c)
+                h['fails'] += [f'{c}/{f}' for f in fails]
+                h['docs'] += [f'{c}: {doc}'] if re.match(r'^https?://', doc := s(fr.get('doc')), re.I) and doc != self.doc_url else []
             if sup:
+                h['shownTotal'] += len(fails)
+                h['red'] = h['red'] or bool(fails)
                 continue
+            new = [f'{c}/{s(i)}' for i in L(r.get('newIds'))]
+            h['shownPass'] += int(r.get('pass') or 0)
+            h['shownTotal'] += int(r.get('total') or 0) - int(r.get('outOfScope') or 0)
+            h['outOfScope'] += int(r.get('outOfScope') or 0)
+            h['red'] = h['red'] or bool(fails or new or L(r.get('known')) or L(r.get('unproven')))
+            h['known'] += [f"{c}/{i} ({b})" for i, _, b in (s(k).partition(' -> ') for k in L(r.get('known')))]
+            h['findings'] += [s(i) for i in L(r.get('findings'))]
+            h['bugs'] += [s(r['bug'])] if r.get('bug') else []
+            h['defects'] += new if not r.get('findings') and not r.get('bugError') else [c] if r.get('bug') else []
+            h['kept'] = h['kept'] or bool(new and not (r.get('findings') or r.get('bug') or r.get('bugError')))
             for k in ('notTested', 'notTestedHold', 'pending'):
                 h[k] += int(r.get(k) or 0)
             old = [f"{r.get('notTested')} check(s), blocker not recorded: finalize -Code {c} again"] if int(r.get('notTested') or 0) else []   # a finalize.json from before ntWhy
@@ -208,7 +249,15 @@ class _Publish:
                 rec['keptOpen'] = 'the tracker refused inProgress (see warning)'
             return
         sr = try_say(lambda: s(tracker.set_status(st['id'], 'failedTesting')), f"set {st['id']} failedTesting")
-        if s(sr).startswith('SKIPPED') and 'has no failedTesting status' not in s(sr):
+        skipped = lambda: s(sr).startswith('SKIPPED') and 'has no failedTesting status' not in s(sr)
+        if skipped() and try_say(lambda: tracker.status_is(s((tracker.get_task(st['id']) or {}).get('status')), ['closed']), f"read the status of {st['id']}"):
+            sr = try_say(lambda: s(tracker.set_status(st['id'], 'failedTesting', f'a check of {self.run_key} failed after it was closed')), f"reopen {st['id']}")
+            if not skipped():
+                rec['reopened'] = True
+                warn(f"{st['id']} was closed and a check failed: reopened")
+            else:
+                warn(f"{st['id']} is closed and a check failed, but the tracker kept it closed: reopen it by hand")
+        if skipped():
             rec['keptOpen'] = s(sr)[9:]   # not a role transition from where it is now
             return
         ok = True if sr is not None and 'has no failedTesting status' not in sr else None
@@ -260,9 +309,9 @@ class _Publish:
     def resolve_outcome(self, rec, st, pend):
         from _kit import tracker
         from pokey.lib.common import kit_cmd
-        code, run, run_dir, target, try_say = self.code, self.run, self.run_dir, self.target, self.try_say
+        code, run, target, try_say = self.code, self.run, self.target, self.try_say
         others = [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code and [t for t in L(i.get('subtasks')) if eq(t.get('id'), st['id'])]
-                  and not osp.exists(f"{run_dir}/{s(i.get('code'))}/finalize.json")]
+                  and not self.sib_record(s(i.get('code')), st['id'])[1]]
         if others:
             rec['waitingFor'] = others
             return
@@ -412,6 +461,12 @@ class _Publish:
         if prev_rec and not retry and (prev_rec.get('closed') or prev_rec.get('failedTesting')):   # keep the first run's record
             out['subtasks'].append(prev_rec)
             return
+        if newer := self.newer_run(st.get('id')):
+            rec = {**(prev_rec or rec), 'newerRun': newer, 'keptOpen': f'nothing posted: run {newer} tested it later on {target}, its result stands'}
+            lost = [s(i) for i in [*L(rec.get('failIds')), *L(rec.get('newIds'))]]
+            warn(f"{st.get('id')}: {self.run_key} was tested before run {newer} on {target}: no comment, report or status written" + (f"; its failed checks {', '.join(lost)} are only in {self.d}/report.md" if lost else ''))
+            out['subtasks'].append(rec)
+            return
         rec['late'] = self.late_merges(st)
         if prev_rec and not retry:   # sibling re-run: re-resolve only
             from _kit.config import setting
@@ -426,7 +481,7 @@ class _Publish:
             posted = rec['commentOff'] = True
         elif self.report_file:
             posted = try_say(lambda: tracker.attach_or_link(st['id'], self.report_file, text, 'qa-result', re.sub(r'^(?!https?://).*', '', s(self.map.get('folderLink'))),
-                                                         key=f"{self.x['pub_key']}:qa-report-file") or True, f"post the report on {st.get('id')}")
+                                                         key=f'{self.report_key}:qa-report-file') or True, f"post the report on {st.get('id')}")
         else:   # edits the last result comment
             posted = try_say(lambda: tracker.set_comment(st['id'], 'qa-result', text) or True, f"comment on {st.get('id')}")
         out['subtasks'].append(rec)
@@ -446,29 +501,32 @@ class _Publish:
         from _kit.markdown import format_doc
         from pokey.lib.common import task_doc_link
         news, pend, oos = c['news'], c['pend'], c['oos']
-        icon = '❌' if c['all_fails'] else '⚠️' if c['nt'] or pend or not c['pass_'] else '✅'
-        ids = lambda xs: [s(c.get('id')) for c in xs]   # formats/qa-result.json: one line; details live in the doc
-        qa = {'icon': icon, 'retest': bool(self.item.get('retest')), 'env': self.target, 'date': self.date, 'pass': c['pass_'], 'total': len(c['mine']) - oos, 'fails': ids(c['own']),
-              'untested': rec['ntWhy'], 'oos': oos or '', 'unproven': ids(c['unp']), 'pend': pend or '', 'late': [s(v) for v in rec['late']],
-              'known': [f"{s(k.get('id'))} ({s(k.get('knownBug')).strip()})" for k in c['known_fails']]}
-        sib = self.sibling_hold(st.get('id'))
+        sib = self.sibling_hold(st.get('id'))   # one comment per task: the other items' rows too
+        own = f'{self.code}/' if sib['shown'] else ''
+        icon = '❌' if c['all_fails'] or sib['red'] else '⚠️' if c['nt'] or pend or sib['notTested'] or sib['pending'] or not c['pass_'] + sib['shownPass'] else '✅'
+        n_pass, n_all, oos_all, pend_all = c['pass_'] + sib['shownPass'], len(c['mine']) - oos + sib['shownTotal'], oos + sib['outOfScope'], pend + sib['pending']
+        ids = lambda xs: [own + s(c.get('id')) for c in xs]   # formats/qa-result.json: one line; details live in the doc
+        qa = {'icon': icon, 'retest': bool(self.item.get('retest')), 'env': self.target, 'date': self.date, 'pass': n_pass, 'total': n_all, 'fails': ids(c['own']) + sib['fails'],
+              'untested': [own + s(w) for w in rec['ntWhy']] + sib['ntWhy'], 'oos': oos_all or '', 'unproven': ids(c['unp']) + sib['unproven'], 'pend': pend_all or '', 'late': [s(v) for v in rec['late']],
+              'known': [f"{own}{s(k.get('id'))} ({s(k.get('knownBug')).strip()})" for k in c['known_fails']] + sib['known']}
+        qa.update({k: v for k, v in (('findings', sib['findings']), ('bug', ', '.join(sib['bugs'])), ('defects', sib['defects']), ('kept', sib['kept'])) if v})
         if (c['all_fails'] or oos) and not (c['pass_'] or c['own'] or c['nt'] or pend or any(sib[k] for k in ('pass', 'fail', 'notTested', 'pending'))):   # the reader sees why it does not close
-            qa.update(noPass=True, oos=f"{oos} ({', '.join(rec['oosIds'])})" if oos else '')
+            qa.update(noPass=True, oos=f"{oos} ({', '.join(rec['oosIds'])})" if oos and not sib['outOfScope'] else oos_all or '')
         if news:
             b = self.try_say(lambda: self.add_new_defects(st, news), 'record the new defects (Items, [Bug])') or {}
             oth = [n for n in news if eq(n.get('defect'), 'other')]
             if b.get('none'):
-                qa.update(defects=ids(news), kept=True)
+                qa.update(defects=ids(news) + sib['defects'], kept=True)
             elif b.get('items') is None or b.get('missing'):
                 rec['bugError'] = f"new defects {', '.join(b.get('missing') or ids(news))} not recorded (see warning)"
                 warn(f"{st.get('id')}: new defects {', '.join(b.get('missing') or ids(news))} have no Item or [Bug] - task kept open")
             if b.get('items'):
                 rec['findings'] = b['items']
-                qa['findings'] = b['items']
+                qa['findings'] = list(dict.fromkeys([*b['items'], *sib['findings']]))
             if b.get('bugs'):
                 rec['bug'] = ', '.join(b['bugs'])
-                qa.update(defects=ids(oth), bug=rec['bug'])   # one link: the report
-        doc = 'the report' if self.report_file else self.doc_url   # a kept file: attach_or_link links it; its path and name are never posted
+                qa.update(defects=ids(oth) + sib['defects'], bug=', '.join(dict.fromkeys([rec['bug'], *sib['bugs']])))   # one link: the report
+        doc = ' · '.join(['the report' if self.report_file else self.doc_url, *sib['docs']])   # a kept file: attach_or_link links it; its path and name are never posted
         if self.x['h_doc'] and task_doc_link(st.get('id')) is True:   # testing doc links live only in the description
             qa['inDoc'] = True
         else:
@@ -477,18 +535,17 @@ class _Publish:
             return format_doc('qa-result', qa)
         except Exception as e:   # one bad format never stops the other subtasks
             warn(f"{st.get('id')}: qa-result format failed: {e}")
-            return f"{icon} {c['pass_']} of {len(c['mine']) - oos} checks pass. Screenshots and evidence: {doc}"
+            return f"{icon} {n_pass} of {n_all} checks pass. Screenshots and evidence: {doc}"
 
     # ---- 4. indexes (STATE.md) spare re-reading tracker / run folder; tested = results.json time (prepare compares deploys with it)
     def update_indexes(self):
         from _kit.jsonio import read_state, update_task_index, write_state
         from _kit.locks import locked
         d, code, leaf, out, target, doc_url = self.d, self.code, self.leaf, self.out, self.target, self.doc_url
-        rp = osp.join(d, self.x.get('results') or 'results.json')
-        tested_at = dt.datetime.fromtimestamp(osp.getmtime(rp)).astimezone().isoformat() if osp.isfile(rp) else ''
+        tested_at = self.tested_at()
         for r in [r for r in out['subtasks'] if r.get('id')]:
             er = {'env': target, 'run': leaf, 'code': code, 'pass': int(r.get('pass') or 0), 'fail': int(r.get('fail') or 0), 'notTested': int(r.get('notTested') or 0),
-                  'pending': int(r.get('pending') or 0), 'tested': tested_at, 'failIds': L(r.get('failIds')), 'bug': s(r.get('bug')), 'doc': doc_url, 'at': paths.kit_stamp()}
+                  'pending': int(r.get('pending') or 0), 'tested': tested_at, 'failIds': L(r.get('failIds')), 'bug': s(r.get('bug')), 'doc': doc_url, 'at': paths.kit_stamp(), **({'noTracker': True} if r.get('noTracker') else {})}
             try:
                 update_task_index(s(r['id']), lambda t, er=er: t.update(envRuns=[e for e in L(t.get('envRuns')) if not (e.get('run') == leaf and e.get('code') == code)] + [er]))
             except Exception as e:

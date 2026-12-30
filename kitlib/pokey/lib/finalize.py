@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-270 helpers · L273-320 evidence · L323-519 guards · L522-747 check · L750-878 entry · L881-890 moved"""
+Sections: L21-281 helpers · L284-331 evidence · L334-530 guards · L533-758 check · L761-890 entry · L893-902 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -229,6 +229,17 @@ def py_run(rel, *args, timeout=900):
 
 class Unfinished(RuntimeError):
     """A prose child crashed or ran out of time: nothing was judged."""
+
+
+@contextlib.contextmanager
+def keep_time(path):
+    """The kit's own rewrite of a results.json (names, note length) keeps its time: that is when the item was tested."""
+    st = os.stat(path) if osp.isfile(path) else None
+    try:
+        yield
+    finally:
+        if st and osp.isfile(path):
+            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
 
 
 def fit_notes(path, evdir, code):
@@ -593,7 +604,7 @@ def _fix_names(d, results, files, suggest, remap, renamed):
         renamed[b] = new
         say(f"  renamed {f['dir']}/{b} -> {f['dir']}/{new}")
         del suggest[b]
-    with open(rf, 'w', encoding='utf-8', newline='') as h:
+    with keep_time(rf), open(rf, 'w', encoding='utf-8', newline='') as h:
         h.write(raw)
     write_atomic(f'{d}/evidence-renames.json', json.dumps(renamed, indent=2, ensure_ascii=False))
 
@@ -754,7 +765,6 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     from _kit.config import conf
     from pokey.lib.results import RESULTS, stale_items, stale_text, unknown_results, use_retry_results
     cli.ON_ERROR = lambda e: say('EXIT=1')   # a crash exits 1, EXIT=1 first
-    date = date or dt.datetime.now(dt.timezone.utc).strftime('%Y-%m-%d')
     usage = lambda m: cli.stop(f'{m}\nEXIT=2')   # testy waits for the EXIT= line
     if results != 'results.json' and not check:
         usage('-Results works only with -Check (publishing reads results.json)')
@@ -779,10 +789,12 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
     if results == 'results.json':
         use_retry_results(d)
     if fix_names and isinstance(read_json(osp.join(d, results)), dict):   # notes over the result-note cap keep their first words, the full text becomes an evidence file (kitbag_prose.py notes_fit)
-        say(*(f'  {ln}' for ln in fit_notes(osp.join(d, results), f'{d}/evidence', code)))
+        with keep_time(osp.join(d, results)):
+            say(*(f'  {ln}' for ln in fit_notes(osp.join(d, results), f'{d}/evidence', code)))
     res = read_json(osp.join(d, results))
     if not isinstance(res, dict):
         raise RuntimeError(f'{code}: {results} is missing or not JSON in {d}')
+    date = date or dt.datetime.fromtimestamp(osp.getmtime(osp.join(d, results)), dt.timezone.utc).strftime('%Y-%m-%d')   # the day it was tested, not published
     from pokey.lib.targets import seat_data   # the run's seat logins are test data the tester need not list
     res['data_created'] = with_seats(L(res.get('data_created')), seat_data(leaf))
     if expect_checks >= 0 and len(L(res.get('checks'))) < expect_checks:   # more: the tester saved rows its answer left out, the file is complete
