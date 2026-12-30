@@ -359,6 +359,31 @@ def test_a_cookie_of_an_https_login_goes_to_https_only():
     assert sent('https://h.test/login', 'https://h.test/x') == sent('http://h.test/login', 'http://h.test/x') == 'sid=made-up'
 
 
+def test_a_saved_login_is_a_private_file(kit_env, tmp_path, monkeypatch):
+    """Kit review 2026-12-30: a login was saved as <user>.txt, which every agent's cat and wide search could print. By script the saved login still serves the next call."""
+    import fnmatch
+    import os
+    from _kit import paths, private_files as pf
+    from pokey.lib import api
+    f = tmp_path / 'targets.json'
+    f.write_text('{}')
+    t = {'api': 'http://127.0.0.1:9', 'auth': {'type': 'login', 'path': '/login', 'body': {'u': '{user}'}, 'tokenField': 'token'}, 'users': {'bob': ['bob', 'made-up']}}
+    went = []
+
+    def send(method, uri, h, *a, **k):
+        went.append((uri.rsplit('/', 1)[-1], h.get('Authorization')))
+        return (200, '{"token": "made-up-token"}', 'application/json', {})
+    monkeypatch.setattr(api, 'targets_file', lambda *a, **k: str(f))
+    monkeypatch.setattr(api, 'pokey_targets', lambda *a, **k: {'data': {'targets': {'t': t}, 'default': 't'}})
+    monkeypatch.setattr(api, 'send_http', send)
+    for _ in range(2):
+        api.call('/x', target='t', as_='bob')
+    assert [n for n, _ in went] == ['login', 'x', 'x'] and went[2][1] == 'Bearer made-up-token', went
+    d = paths.kit_path('tokens')
+    saved = os.listdir(d)
+    assert len(saved) == 1 and all(pf.by_name(os.path.join(d, n)) == 'holder' and any(fnmatch.fnmatchcase(n.lower(), g) for g in pf.SKIP_NAMES) for n in saved), saved
+
+
 def test_body_file_extension_is_safe_and_no_user_reaches_the_calls_log(monkeypatch):
     from _kit import cli, log
     from pokey.lib import api
