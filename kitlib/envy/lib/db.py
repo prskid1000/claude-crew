@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-215 hooks · L218-474 marks · L477-612 seed"""
+Sections: L26-91 base · L94-215 hooks · L218-489 marks · L492-627 seed"""
 import json, os, re, subprocess, time
 import os.path as osp
 
@@ -298,10 +298,13 @@ def db_port_down(e):
 
 
 def new_mark(e, name, kind, repos=None, release=-1):
-    """kind: release | use | owner | baseline; repos = the code it stands for (default: the live release) -> the mark's name."""
+    """kind: release | use | owner | baseline; repos = the code it stands for (default: the live release) -> the mark's name.
+    A mark whose migrations ran (`ran`) with no restore since stays as it is: the same release runs again."""
     if not marks_on(e):
         return None
     name = paths.slug(name)
+    if kind == 'release' and [m for m in _x(state.read_state(e).get('marks')) if m.get('name') == name and m.get('ran')]:
+        return name
     if db_svc_down(e):   # taken when that service starts, before anything else connects (Start-SvcOnce)
         def pend(x):
             x['pendingMarks'] = [p for p in _x(x.get('pendingMarks')) if p.get('name') != name] + [{'name': name, 'kind': kind, 'repos': repos, 'release': release}]
@@ -332,6 +335,17 @@ def new_mark(e, name, kind, repos=None, release=-1):
     state.update_state(e, put)
     config.event(e, 'mark', {'name': name, 'kind': kind, 'pos': pos})
     return name
+
+
+def set_mark_ran(e, name, back=None):
+    """Mark `name`: its release's migrations run now (`ran`); back = the schemas a restore just brought back: all of the mark's end that."""
+    def ch(x):
+        for m in _x(x.get('marks')):
+            if m.get('name') == name and back is None:
+                m['ran'] = m.get('ran') or config.now()
+            elif m.get('name') == name and not [s for s in _x(m.get('schemas')) if not kitlib.ci_in(s, back)]:
+                m.pop('ran', None)
+    state.update_state(e, ch)
 
 
 def _pos_file(p):
@@ -438,6 +452,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
         if not fb.get('applied'):
             return f"row flashback failed: {fb.get('error') if fb.get('error') is not None else ''}"
         no_rows = False   # recorded undone only now: a failed flashback recorded it and the next restore skipped the range
+        set_mark_ran(e, m.get('name'), schemas)
     finally:
         for x in ev:
             try:

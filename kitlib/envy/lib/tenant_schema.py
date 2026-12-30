@@ -1,11 +1,11 @@
 """envy schema tenant model: schema-per-tenant lifecycle and registry management (mysql / mariadb), plus tenant import.
 Line-producing verbs (tenant_drop, clear_tenant_orphans, tenant_import) are generators yielding lines as they execute.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-48 small helpers · L51-354 tenants · L357-794 tenant import"""
-import collections, copy, hashlib, json, os, re, subprocess, time
+Sections: L18-48 small helpers · L51-378 tenants · L381-820 tenant import"""
+import collections, contextlib, copy, hashlib, json, os, re, subprocess, time
 import os.path as osp
 
-from _kit import config as kc, log, params, paths, proc, jsonio
+from _kit import config as kc, leases, log, params, paths, proc, jsonio
 from _kit.config import to_list as _list
 from _kit.fmt import first_line, num_text
 from envy.lib import config, state, code, db, procs, daemon, cleanup, verbs, shared_builds, db_engines, db_presets, lane_standard, \
@@ -251,6 +251,30 @@ def _busy_why(st):
     return ', '.join(list(st['leases']) + list(st['holds']) + ([f"train {st['train'].get('id')}"] if st.get('train') else []))
 
 
+@contextlib.contextmanager
+def _claim_env(e, what, tenants, dry_run=False):
+    """Hold env e for one tenant import or drop, from its first check to its end: no train starts, a second import or drop is refused.
+    Yields the check to repeat before the write: a lease or hold may have come since."""
+    k = f"{what} {', '.join(tenants)}"
+
+    def free(x, own=k):
+        if x.get('train') or x['leases'] or [h for h in x['holds'] if h != own]:
+            raise RuntimeError(f'[{e}] {what} refused: the env is in use ({_busy_why(x)}): run it with no lease, hold or train')
+
+    def take(x):
+        state.prune(x, e)
+        free(x, None)
+        x['holds'][k] = {'services': [s for s in [(db.db_svc(e) or {}).get('name')] if s], 'tenant': list(tenants), **leases.new_lease(state.AGENT, pid=os.getpid())}
+    if dry_run:
+        yield lambda: None
+        return
+    state.update_state(e, take)
+    try:
+        yield lambda: free(state.read_state(e))
+    finally:
+        state.update_state(e, lambda x: x['holds'].pop(k, None))
+
+
 def _delete_sql(adm, dels):
     return '; '.join(['SET FOREIGN_KEY_CHECKS = 0', 'START TRANSACTION'] + [f"DELETE FROM {_id(adm)}.{_id(d['table'])} WHERE {d['where']}" for d in reversed(dels)]
                      + ['COMMIT', 'SET FOREIGN_KEY_CHECKS = 1'])
@@ -260,7 +284,6 @@ def tenant_drop(e, names, dry_run=False):
     """Generator dropping named tenants (refused for kept tenants or active lease/hold/train) in one transaction per tenant,
     dropping the schema after commit, then recounting and running tenants.verify."""
     t = tenant_cfg(e)
-    adm = str(t['schema'])
     lst = get_tenant_list(e)
     bad, canon = [], []
     for n in _list(names):
@@ -274,12 +297,13 @@ def tenant_drop(e, names, dry_run=False):
     if bad:
         raise RuntimeError(f"[{e}] tenant drop refused: {'; '.join(bad)}")
     names = list(dict.fromkeys(canon))   # the listed name: a case-sensitive server drops only that spelling
+    with _claim_env(e, 'tenant drop', names, dry_run) as busy:
+        yield from _drop_tenants(e, t, lst, names, busy, dry_run)
 
-    def busy():
-        st = state.read_state(e)
-        if not dry_run and (st.get('train') or st['leases'] or st['holds']):
-            raise RuntimeError(f'[{e}] tenant drop refused: the env is in use ({_busy_why(st)}): run it with no lease, hold or train')
-    busy()
+
+def _drop_tenants(e, t, lst, names, busy, dry_run):
+    """tenant_drop's work inside its claim: every plan, the mark, then one tenant after the other."""
+    adm = str(t['schema'])
     stay = [r['name'] for r in lst if not kitlib.ci_in(r['name'], names)]
     plans = {n: get_tenant_plan(e, n, stay) for n in names}   # every plan before any delete: one blocked tenant stops them all
     all_ = [s for n in names for s in plans[n]['steps']]
@@ -575,6 +599,12 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
     for x in (tenant, as_):
         if not re.fullmatch(r'[A-Za-z0-9_]{1,64}', str(x)):
             raise RuntimeError(f"tenant import: '{x}' is no plain schema name (letters, digits, _)")
+    with _claim_env(e, 'tenant import', [as_], dry_run) as busy:
+        yield from _import_tenant(e, frm, tenant, as_, mask, busy, dry_run, refresh)
+
+
+def _import_tenant(e, frm, tenant, as_, mask, busy, dry_run, refresh):
+    """tenant_import's work inside its claim: checks, dump + mask, the load, the registry rows."""
     t = tenant_cfg(e)
     ic = get_import_cfg(e)
     adm, key, nm = str(t['schema']), t['key'], t['name']
@@ -593,13 +623,6 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
         raise RuntimeError(f'[{e}] tenant import refused: {as_} exists here (schema or registry row): envy.py tenant drop -Env {e} -Name {as_} first, or -As <another name>')
     if not any(_ieq(r['name'], tpl) for r in reg):
         raise RuntimeError(f'[{e}] tenant import: the template tenant {tpl} has no registry row here (tenants.import.template)')
-
-    def busy():
-        st = state.read_state(e)
-        if st.get('train') or st['leases'] or st['holds']:
-            raise RuntimeError(f'[{e}] tenant import refused: the env is in use ({_busy_why(st)}): run it with no lease, hold or train')
-    if not dry_run:
-        busy()
     ro = src_sql(c, e, 'SELECT @@read_only')[0][0]
     rro = c['cfg'].get('requireReadOnly')
     if not (rro is False or _ieq(rro, 'false')) and str(ro) != '1':
@@ -721,8 +744,11 @@ def tenant_import(e, frm, tenant, as_=None, mask=None, dry_run=False, refresh=Fa
     if ai:
         for r in _sql(e, ' UNION ALL '.join(f'SELECT {_q(x[0])}, {_q(x[1])}, IFNULL(MAX({_id(x[1])}), 0) FROM {_id(adm)}.{_id(x[0])}' for x in ai)):
             top[_lc(r[0])] = {'pk': r[1], 'max': r[2]}
-    try:
+    try:   # outside the clean-up below: a schema that is there already is not this import's to drop
         _sql(e, f'CREATE DATABASE {_id(as_)} CHARACTER SET {_q(cs[0][0])} COLLATE {_q(cs[0][1])}')
+    except Exception as ex:
+        raise RuntimeError(f'[{e}] tenant import: {as_} was not created, nothing here was changed: {first_line(ex)}') from ex
+    try:
         src = f'{f}.{os.getpid()}.load' if drop else f
         try:
             if drop:

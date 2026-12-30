@@ -1,7 +1,7 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-51 value helpers · L54-84 presets · L87-167 engine dispatch · L170-277 marks · L280-368 snapshot marks ·
-  L371-471 temp · L474-595 pool"""
+Sections: L20-51 value helpers · L54-84 presets · L87-167 engine dispatch · L170-277 marks · L280-369 snapshot marks ·
+  L372-472 temp · L475-596 pool"""
 import datetime, json, math, os, re, time, uuid
 import os.path as osp
 
@@ -363,6 +363,7 @@ def snap_restore_db(e, m, schemas):
             pass
     names = [x.get('name') for x in later]
     state.update_state(e, lambda x: x.__setitem__('marks', [y for y in (x.get('marks') or []) if y and y.get('name') not in names]))
+    db.set_mark_ran(e, m.get('name'), schemas)
     config.event(e, 'restore-db', {'mark': m.get('name'), 'snapshot': True, 'fallback': [f.get('table') for f in db.RESTORE_FALLBACK if isinstance(f, dict)],
                                    'warnings': list(r.get('warnings') or [])})
     return None
