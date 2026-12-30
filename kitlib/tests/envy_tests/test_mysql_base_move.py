@@ -592,14 +592,19 @@ def test_tenant_list_asks_only_envs_on_its_own_db_port(monkeypatch):
         assert [t['name'] for t in ts.get_tenant_list('shop')] == ['t-shop', 'lost'] and rows == ['shop', 'same']
 
 
-def test_column_tenant_drop_marks_first(monkeypatch):
-    from envy.lib import config, db, db_presets, tenant_models as tm
+def test_column_tenant_drop_marks_first(monkeypatch, tmp_path):
+    from envy.lib import config, db, db_presets, state, tenant_models as tm
     did = []
     with monkeypatch.context() as mp:
         for o, n, v in ((config, 'get_env_cfg', lambda e: {'tenants': {'column': {'table': 'tenant', 'column': 'tenant'}}}), (db, 'new_mark', lambda *a: did.append('mark') or 'm1'),
                         (tm, 'tenant_model', lambda *a: {'steps': [{'table': 'orders', 'where': 'x', 'rows': 2}]}), (db_presets, 'db_sql', lambda e, q, *a: did.append('delete'))):
             mp.setattr(o, n, v)
+        mp.setattr(state, 'state_file', lambda e: str(tmp_path / 'st.json'))
         assert 'mark m1' in list(tm._col_drop({'e': 'shop', 'names': ['t1']}))[0] and did == ['mark', 'delete']
+        state.update_state('shop', lambda x: x['holds'].update(dev={'services': ['api'], 'pid': os.getpid()}))
+        with pytest.raises(RuntimeError, match='tenant drop refused: the env is in use .dev'):
+            list(tm._col_drop({'e': 'shop', 'names': ['t1']}))
+        assert did == ['mark', 'delete']
 
 
 def test_base_move_fails_when_robocopy_leaves_files_out(monkeypatch, tmp_path):
@@ -647,7 +652,7 @@ def test_mask_names_stay_on_db_flashback():
 
 def test_second_tenant_import_leaves_the_first_ones_schema(monkeypatch, tmp_path):
     """Two imports of one tenant: the second is refused while the first runs, and a CREATE that finds a schema never drops it; no train starts meanwhile."""
-    from envy.lib import code, config, daemon, db, db_engines, db_presets, procs, state, tenant_schema as ts
+    from envy.lib import code, config, daemon, db, db_engines, db_presets, procs, state, tenant_models as tm, tenant_schema as ts, verbs
     schemas, ran, second = set(), [], []
 
     def sql(e, q, *a):
@@ -678,9 +683,17 @@ def test_second_tenant_import_leaves_the_first_ones_schema(monkeypatch, tmp_path
         return types.SimpleNamespace(code=0, out='{"tables": 1}', err='')
 
     def other():
-        with pytest.raises(RuntimeError, match='the env is in use .tenant import'):
+        with monkeypatch.context() as mp, pytest.raises(RuntimeError, match='the env is in use .tenant import'):
+            mp.setattr(ts, '_CLAIMED', {})   # another process
             run()
         second.append(1)
+        for svc in (None, {'name': 'mysql', 'port': 3307}):   # a down of everything: the claim and the DB stay
+            with monkeypatch.context() as mp:
+                for o, n, v in ((db, 'db_svc', lambda e: svc), (config, 'env_services', lambda e: [svc] if svc else []), (config, 'managed', lambda s: True),
+                                (procs, 'healthy', lambda *a: True), (procs, 'stop_svc', lambda *a: pytest.fail('the DB of a running import was stopped'))):
+                    mp.setattr(o, n, v)
+                verbs._v_down({'e': 'shop', 'services': []})
+            assert list(state.read_state('shop')['holds']) == ['tenant import kt_new']
         state.update_state('shop', lambda x: x['requests'].append({'id': 'q', 'kind': 'refresh', 'status': 'queued'}))
         assert not daemon._loop_train('shop', state.read_state('shop')).get('train') and not started
     during, started = [other], []
@@ -701,6 +714,22 @@ def test_second_tenant_import_leaves_the_first_ones_schema(monkeypatch, tmp_path
         list(ts.tenant_import('shop', 'src', 'kt_new', as_='kt_two', mask='personal', refresh=True))
     assert schemas == {'kt_new', 'kt_two'} and not [q for q in ran if q.startswith('DROP DATABASE')] and not state.read_state('shop')['holds']
 
+    held = []
+    with monkeypatch.context() as mp:   # the verb: its import and the migrations after it are one claim
+        mp.setattr(tm, 'tenant_model', lambda e, verb, a=None: list(ts.tenant_import(e, a['from'], a['tenant'], mask=a['mask'])) if verb == 'import' else [])
+        mp.setattr(config, 'get_env_cfg', lambda e: {'db': {'migrations': {'runAt': 'cmd', 'cmd': 'x'}}})
+        mp.setattr(db, 'run_shell', lambda *a: held.append(list(state.read_state('shop')['holds'])) or 1)
+        mp.setattr(config, 'log_file', lambda e, n: str(tmp_path / n))
+        mp.setattr(state, 'state_file', lambda e: str(tmp_path / 'st2.json'))
+        schemas.clear()
+        with pytest.raises(RuntimeError, match='kt_new imported, but db.migrations.cmd failed'):
+            tm._tenant_import({'from': 'src', 'tenant': 'kt_new', 'mask': 'personal'}, 'shop', False)
+        assert held == [['tenant import kt_new']] and not state.read_state('shop')['holds'] and not ts._CLAIMED
+        with pytest.raises(RuntimeError, match='its claim on the env is gone'):
+            with ts._claim_env('shop', 'tenant drop', ['kt_new']) as busy:
+                state.update_state('shop', lambda x: x['holds'].clear())
+                busy()
+
     def dead(x):   # its process is gone: nothing waits for it
         x['holds']['tenant import kt_x'] = {'services': [], 'agent': 'a', 'tenant': 'kt_x', 'pid': 999999999}
     state.update_state('shop', dead)
@@ -712,23 +741,23 @@ def test_a_release_that_runs_again_keeps_its_restore_point(monkeypatch, tmp_path
     """A release that died or could not go back after its migrations runs again under the same number: its mark keeps the position and the table copies
     from before them; one whose migrations never ran, or whose restore passed, gets a new mark."""
     from envy.lib import code, config, daemon, db, db_presets, shared_builds, state
-    pos, cut = [100], []
+    pos, cut, sch, tool, tags = [100], [], ['kt_a'], [], []
 
     def sliced(e, args, *a, **k):
         cut.append(pos[0])
         return {'bytes': 1}
     for o, n, v in ((state, 'state_file', lambda e: str(tmp_path / 'st.json')), (code, 'mig_root', lambda e: str(tmp_path)), (config, 'log_file', lambda e, n: str(tmp_path / n)),
                     (config, 'event', lambda *a, **k: None), (config, 'get_env_cfg', lambda e: {}), (db, 'marks_on', lambda e: True), (db, 'snap_on', lambda e: False),
-                    (db, 'db_svc_down', lambda e: False), (db, 'get_data_scopes', lambda e: ['kt_a']), (db, 'env_schemas', lambda e: ['kt_a']),
+                    (db, 'db_svc_down', lambda e: False), (db, 'get_data_scopes', lambda e: list(sch)), (code, 'mig_tag_rollback', lambda e, *a: tags.append(a)), (db, 'env_schemas', lambda e: ['kt_a']),
                     (db_presets, 'get_db_pos', lambda e: f'binlog.1:{pos[0]}'), (db_presets, 'test_cascade_guard', lambda e: False), (db_presets, 'db_sql', lambda *a: []),
-                    (db_presets, 'db_fb', sliced), (db_presets, 'run_db_flashback', lambda *a: {'applied': True}), (code, 'test_mig_tool_rollback', lambda e: False),
+                    (db_presets, 'db_fb', sliced), (db_presets, 'run_db_flashback', lambda *a: {'applied': True}), (code, 'test_mig_tool_rollback', lambda e: bool(tool)),
                     (code, 'get_mig_touched', lambda *a: {'via': 'diff', 'items': [{'table': tb, 'kind': 'rows'} for tb in touched]}), (code, 'reset_edited_checksums', lambda *a: []),
                     (code, 'restore_after', lambda *a, **k: []), (daemon, 'phase', lambda *a, **k: None), (daemon.proc, 'git', lambda *a, **k: types.SimpleNamespace(out='h'))):
         monkeypatch.setattr(o, n, v)
 
     def run(migrates=True):   # one release worker, up to its first start of the new code
         pos[0] += 100
-        c = types.SimpleNamespace(e='shop', new_n=2, notes=[], st=state.read_state('shop'), st2=state.read_state('shop'), repo_out={}, ok=['api'], mig_repos=['api'], block=[],
+        c = types.SimpleNamespace(e='shop', new_n=2, notes=[], st=state.read_state('shop'), st2=state.read_state('shop'), repo_out={'api': f'sha{pos[0]}'}, ok=['api'], mig_repos=['api'], block=[],
                                   affected=[], env_repos={'api': {'wt': 'w', 'target': 'main'}}, new_layers={}, cur={})
         daemon._train_release_mark(c)
         if migrates:
@@ -741,7 +770,25 @@ def test_a_release_that_runs_again_keeps_its_restore_point(monkeypatch, tmp_path
     touched.append('late')
     m, notes = run()   # the first run died after its migrations
     assert m['pos'] == 'binlog.1:300' and cut == [200, 300] and m['slices']['tables'] == ['t'], (m, cut)
+    assert m['repos'] == {'api': 'sha400'}   # restore to it deploys the code that went live, not the failed run's
     assert 'mark release-2 kept' in notes and 'no copy of late' in notes, notes
     assert not db.restore_db('shop', m, ['kt_a'], {})
     m, notes = run()   # back at the mark: what is written since then stays out of the next way back
     assert m['pos'] == 'binlog.1:500' and cut[-1] == 500 and m['slices']['tables'] == ['t', 'late'] and 'kept' not in notes, (m, notes)
+    tool.append(1)
+    sch.append('kt_b')
+    db.restore_db('shop', m, ['kt_a'], {})
+    run(), run()   # 600, then kept: the migration tool's tag stays where it was too
+    m = db.find_mark(state.read_state('shop'), 'release-2', 0)
+    assert m['pos'] == 'binlog.1:600' and len(tags) == 1
+    sch.remove('kt_b')   # a tenant dropped since: the restore brings back all that is there
+    assert not db.restore_db('shop', m, ['kt_a'], {}) and run()[0]['pos'] == 'binlog.1:800'
+    with monkeypatch.context() as mp:   # a snapshot engine
+        mp.setattr(db, 'snap_on', lambda e: True)
+        for o, n, v in ((db_presets, 'db_engine', lambda *a: {}), (db_presets, 'get_db_engine', lambda e: {}), (db, 'env_schemas', lambda e: ['kt_a'])):
+            mp.setattr(o, n, v)
+        assert not db.restore_db('shop', db.find_mark(state.read_state('shop'), 'release-2', 0), ['kt_a'], {})
+    assert not db.find_mark(state.read_state('shop'), 'release-2', 0).get('ran')
+    state.update_state('shop', lambda x: x.update(pendingMarks=[{'name': 'release-3'}]))   # its DB was down: taken at the next start
+    db.set_mark_ran('shop', 'release-3')
+    assert state.read_state('shop')['pendingMarks'][0]['ran']

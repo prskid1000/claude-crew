@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-215 hooks · L218-489 marks · L492-627 seed"""
+Sections: L26-91 base · L94-215 hooks · L218-501 marks · L504-639 seed"""
 import json, os, re, subprocess, time
 import os.path as osp
 
@@ -299,11 +299,15 @@ def db_port_down(e):
 
 def new_mark(e, name, kind, repos=None, release=-1):
     """kind: release | use | owner | baseline; repos = the code it stands for (default: the live release) -> the mark's name.
-    A mark whose migrations ran (`ran`) with no restore since stays as it is: the same release runs again."""
+    A mark whose migrations ran (`ran`) with no restore since keeps its position and slices: the same release runs again, only its code is new."""
     if not marks_on(e):
         return None
     name = paths.slug(name)
     if kind == 'release' and [m for m in _x(state.read_state(e).get('marks')) if m.get('name') == name and m.get('ran')]:
+        def recode(x):
+            for m in [m for m in _x(x.get('marks')) if repos and m.get('name') == name]:
+                m['repos'] = json.loads(json.dumps(repos, default=str))
+        state.update_state(e, recode)
         return name
     if db_svc_down(e):   # taken when that service starts, before anything else connects (Start-SvcOnce)
         def pend(x):
@@ -338,12 +342,20 @@ def new_mark(e, name, kind, repos=None, release=-1):
 
 
 def set_mark_ran(e, name, back=None):
-    """Mark `name`: its release's migrations run now (`ran`); back = the schemas a restore just brought back: all of the mark's end that."""
+    """Mark `name`: its release's migrations run now (`ran`); back = the schemas a restore just brought back: all of the mark's
+    that still exist end that."""
+    now = None
+    if back is not None:
+        try:
+            now = get_data_scopes(e)
+        except Exception:   # not known: every schema of the mark counts
+            pass
+
     def ch(x):
-        for m in _x(x.get('marks')):
+        for m in _x(x.get('marks')) + (_x(x.get('pendingMarks')) if back is None else []):
             if m.get('name') == name and back is None:
                 m['ran'] = m.get('ran') or config.now()
-            elif m.get('name') == name and not [s for s in _x(m.get('schemas')) if not kitlib.ci_in(s, back)]:
+            elif m.get('name') == name and not [s for s in _x(m.get('schemas')) if (now is None or kitlib.ci_in(s, now)) and not kitlib.ci_in(s, back)]:
                 m.pop('ran', None)
     state.update_state(e, ch)
 

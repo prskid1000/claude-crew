@@ -954,7 +954,7 @@ def _v_down(p):
     o = {'lost': []}
 
     def ch(x):
-        for a in list(x['holds']):
+        for a in [a for a in x['holds'] if not x['holds'][a].get('tenant')]:   # a tenant import or drop ends its own claim
             x['holds'][a]['services'] = [s for s in (x['holds'][a].get('services') or []) if s not in names]
             if not x['holds'][a]['services']:
                 x['holds'].pop(a)

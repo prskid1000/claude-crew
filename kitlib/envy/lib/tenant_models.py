@@ -1,7 +1,7 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-16 base · L19-68 models · L71-203 column · L206-221 instance · L224-324 envy.py tenant"""
+Sections: L14-16 base · L19-68 models · L71-210 column · L213-228 instance · L231-337 envy.py tenant"""
 import os.path as osp
 import re
 
@@ -103,6 +103,12 @@ def _col_footprint(a, verb=None):
 
 def _col_drop(a, verb=None):
     # drop: those rows deleted, the registry table last, passes until foreign keys allow
+    with tenant_schema._claim_env(a['e'], 'tenant drop', _list(a.get('names')), _flag(a, 'dryRun', 'dry_run')) as busy:
+        yield from _col_drop_rows(a, busy)
+
+
+def _col_drop_rows(a, busy):
+    # _col_drop's work inside its claim
     e = a['e']
     t = config.get_env_cfg(e).get('tenants') or {}
     reg = str((t.get('column') or {}).get('table') or '').split('.')[-1].lower()
@@ -116,6 +122,7 @@ def _col_drop(a, verb=None):
             parts = ', '.join('%s row(s) from %s' % (s['rows'], s['table']) for s in todo)
             yield f'[{e}] tenant {n}: would delete {parts}'
             continue
+        busy()
         mk = db.new_mark(e, f'before-tenant-drop-{n}', 'owner', None) if todo else None
         if mk:
             yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings the rows back'
@@ -254,6 +261,12 @@ def _tenant_run(a, verb=None):
 
 
 def _tenant_import(a, e, dry):
+    # one claim round the import and its migrations: no train migrates the new schema meanwhile
+    with tenant_schema._claim_env(e, 'tenant import', _list(a.get('as') or a.get('tenant')), dry):
+        return _import_migrate(a, e, dry)
+
+
+def _import_migrate(a, e, dry):
     # then migrations for the new tenant (db.migrations.runAt: start = tenants.import.restart services, cmd = db.migrations.cmd), tenants.verify, seed -Check
     _print_all(tenant_model(e, 'import', {'from': a.get('from'), 'tenant': a.get('tenant'), 'as': a.get('as'), 'mask': a.get('mask'),
                                                  'dryRun': dry, 'refresh': _flag(a, 'refresh')}))
