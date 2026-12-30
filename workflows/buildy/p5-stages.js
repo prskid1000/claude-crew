@@ -15,7 +15,7 @@ async function decideLoop(a, r, first) {
    const r2 = await agent(continuePrompt(a, c, why), dvo(a, l, 'Decide'))
    if (!r2) return halt(defer(c, got.map((d) => ({ id: d.item, reason: `${d.decisionId || d.envFixId} is answered, ${stopWhy(a, l)}` }))))
    KNOWN[a.id] = []
-   return localLoop(a, mergeReports({ ...c, needsDecision: ls(c.needsDecision).filter((d) => !got.some((g) => g.decisionId === d.decisionId)) }, r2, note), stepOf('steps.dev.localRounds', a, 1), 'Decide')
+   return localLoop(a, mergeReports({ ...c, needsDecision: ls(c.needsDecision).filter((d) => !got.some((g) => g.decisionId === d.decisionId && g.item === d.item)) }, r2, note), stepOf('steps.dev.localRounds', a, 1), 'Decide')
   }
   const asked = (ASKED[a.id] = ASKED[a.id] || new Set()), ak = (d) => `${d.decisionId} ${d.item}`   // per item: two items may wait for one decision
   for (let round = 0; !cur.budgetStopped && (round < 8 || waiting.length); round += waiting.length ? 0 : 1) {   // a round per wait for one more answer is no new round
@@ -153,9 +153,11 @@ const results = await pipeline(
   // review and CI together (owner 2026-11-25): one fix round takes both
   const E = EARLY[a.id], ev = E && (await E.p), same = ev ? r.mrs.filter((m) => E.h.includes(nu(m.url) + m.head)) : [], rest = { ...r, mrs: r.mrs.filter((m) => !same.includes(m)) }
   if (same.length) say(a, `${urls(same)}: reviewed in the owner wait`)
+  const early = ev ? ruled(r, ev) : []
+  FOUND[a.id] = () => ({ findings: early })
   const [[rv0, mv], ciFails] = await Promise.all([rest.mrs.length ? reviews(a, rest) : [{}], ciGate(a, r)])
   const rv = rv0 && { findings: ruled(r, { findings: [...ls(rv0.findings), ...ls(ev && ev.findings).filter((f) => !rest.mrs.some((m) => has(f, m.url)))], rules: [...ls(rv0.rules), ...ls(ev && ev.rules)] }) }
-  if (!rv || (a.migrations && stepOn('steps.dev.reviewData', a, 'on') && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW), ...ls(rv ? rv.findings : ev && ev.findings), ...ls(mv && mv.findings), ...ciFails], reviewFailed: true })
+  if (!rv || (a.migrations && stepOn('steps.dev.reviewData', a, 'on') && !mv)) return cf({ findings: [BLOCK(r.mrs, `The ${rv ? 'migration review (datay)' : 'review agent'} returned nothing: unreviewed, not merged.`, rv ? 'Re-run datay kind migration, then merge.' : REREVIEW), ...(rv ? rv.findings : early), ...ls(mv && mv.findings), ...ciFails], reviewFailed: true })
   const adv = stepOf('steps.dev.review', a, 'blocking') === 'advisory', FR = stepOf('steps.dev.fixRounds', a, 2)   // advisory: revy's blocking -> Follow-ups (datay's stay)
   const findings = named(a, [...rv.findings.map((f) => (adv && mustFix(f) ? { ...f, severity: 'should-fix' } : f)), ...ls(mv && mv.findings)])
   const blocking = [...findings.filter(mustFix), ...ciFails], sf = findings.filter((f) => f.severity === 'should-fix')
