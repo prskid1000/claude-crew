@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
-Sections: L8-10 Basics · L12-23 Steps · L25-39 Interview · L41-44 Summary · L46-96 Setup groups · L98-124 Layers ·
-  L126-151 Wiring · L153-172 Presets · L174-188 Services inventory · L190-205 Org layer · L207-211 Backup and restore of layer 0
+Sections: L8-10 Basics · L12-24 Steps · L26-40 Interview · L42-45 Summary · L47-97 Setup groups · L99-126 Layers ·
+  L128-153 Wiring · L155-174 Presets · L176-190 Services inventory · L192-207 Org layer · L209-213 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
@@ -10,7 +10,8 @@ Secrets only in `*.local.*` files; layers and locks: "Org layer"; every switch: 
 "Coordination"; deploy words: `skills/opsy/references/deploys.md`.
 
 ## Steps
-1. Install git, Python 3.8+ and Claude Code (layer 1); clone the kit: `git clone <kit repo> <workspace>/.claude`.
+1. Install git, Python 3.12+ and Claude Code (layer 1); clone the kit: `git clone <kit repo> <workspace>/.claude`; then
+   `python -m pip install psutil`.
 2. A new org: `bossy.py setup -WriteLocal`, fill `kit.local.json` (repos, git host, tracker), create the org repo ("Org
    layer"). Joining one: get the owner's `kit.local.json` or an encrypted backup ("Backup and restore of layer 0"; never a
    login file), then:
@@ -104,7 +105,8 @@ one option, the kit default first.
 | | L0.rules | `rules/org/`, `rules/*.local.md` | org rules, personal rules |
 | | L0.localOnly | every `localOnly` path | org-only skills and rules |
 | | L0.state | `.state/learning.jsonl` | lessons, decisions, outcomes, params; empty on a new machine |
-| 1 base tools | L1.git, L1.python | git, Python 3.8+ (the real `python.exe` first on PATH; cryptography, playwright, Pillow, pywin32 on Windows) | the `winget` / `brew` line printed |
+| 1 base tools | L1.git, L1.python | git, Python 3.12+ (the real `python.exe` first on PATH) | the `winget` / `brew` line printed |
+| | L1.packages | Python packages: psutil needed, the others optional | the `pip` line printed |
 | | L1.claude, L1.ffmpeg, L1.jq | Claude Code CLI, ffmpeg (evidence video), jq | optional: WARN |
 | 2 CLIs, logins | L2.host, L2.hostauth, L2.trackerStatuses | the git host's CLI and login; each tracked list's statuses map to a kit role | MANUAL `<cli> auth login`; `crafty.py tracker roles` |
 | | `setup.checks` | the org's CLIs (tracker, gws, aws ...): `{layer, name, what, verify, fix, optional}` | ids `L<layer>.<name>` |

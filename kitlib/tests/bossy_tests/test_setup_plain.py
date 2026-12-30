@@ -1,8 +1,11 @@
 """bossy setup without -Check / -Size / ... (port of bossy.py Invoke-Setup, bossy/lib/setup.py) on a temp kit; no real setup, no host calls.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area setup-plain. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json
+import os
 import os.path as osp
+import re
 import subprocess
+import sys
 
 import pytest
 
@@ -187,3 +190,42 @@ def test_restore_keeps_newer_files_and_refuses_paths_outside_the_kit(tmp_path, m
     with pytest.raises(ValueError, match='unsafe path in backup: ../evil.txt'):
         setup_check.restore_local(str(src))
     assert not (tmp_path / 'evil.txt').exists() and not (tmp_path / 'open.zip').exists()
+
+
+def test_python_version_and_packages_named(monkeypatch):
+    """One lowest Python in code, README, SETUP and the check, an older one stops at once; setup -Check knows every package the kit
+    imports and names one that is not there, and RAM that is not known sizes nothing."""
+    import importlib.util
+    import _kit
+    from bossy.lib import setup_check as sc
+    root = osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))))
+    text = lambda f: open(osp.join(root, f), encoding='utf-8-sig').read()
+    low = 'Python %d.%d+' % _kit.PY_MIN
+    for f in ('README.md', 'SETUP.md'):
+        assert set(re.findall(r'Python \d+\.\d+\+', text(f))) == {low}, f
+    spec = importlib.util.spec_from_file_location('kit_old', osp.join(root, 'kitlib', '_kit', '__init__.py'))
+    with monkeypatch.context() as mp, pytest.raises(SystemExit, match=re.escape(f'the kit needs {low}, this is 3.11')):
+        mp.setattr(sys, 'version_info', (3, 11, 9))
+        spec.loader.exec_module(importlib.util.module_from_spec(spec))
+
+    named = {n.lower() for v in sc.PACKAGES.values() for n in v} | {'pywin32'}   # listed on Windows only
+    pip = {'PIL': 'pillow', 'yaml': 'pyyaml', 'cv2': 'opencv-python', 'win32com': 'pywin32', 'packaging': 'pytest'}   # packaging comes with pytest
+    files = [osp.join(d, f) for d, ds, fs in os.walk(osp.join(root, 'kitlib')) if ds.sort() is None and 'node_modules' not in d for f in fs if f.endswith('.py')]
+    own = {osp.splitext(osp.basename(f))[0] for f in files} | {osp.basename(osp.dirname(f)) for f in files} | set(sys.stdlib_module_names)
+    used = {m for f in files for m in re.findall(r'(?m)^ *(?:from +(?=\w[\w.]* +import )|import +(?=\w[\w.]*(?: as \w+)? *(?:$|#|,)))(\w+)', open(f, encoding='utf-8-sig').read()) if m not in own}
+    assert 'psutil' in used and not {m for m in used if pip.get(m, m).lower() not in named}, used
+
+    def version(name):
+        if name in gone:
+            raise sc.importlib.metadata.PackageNotFoundError(name)
+        return '1'
+    monkeypatch.setattr(sc.importlib.metadata, 'version', version)
+    monkeypatch.setattr(sc, 'setup_machine_info', lambda machine='': {'ramGB': 0.0, 'cores': 8, 'gpu': '', 'vramGB': 0.0, 'freeGB': 500.0})
+    monkeypatch.setattr(sc, '_cfg_merged', lambda kit: {'localEnv': {'envs': {'shop': {}}}})
+    monkeypatch.setattr(sc, '_root', lambda: root)
+    for gone, state in ((['psutil', 'Pillow'], 'MISSING'), (['Pillow'], 'WARN'), ([], 'PASS')):
+        rows = {i['id']: (i['status'], i['what'], i['fix']) for i in sc.setup_items((1, 5), quick=True)}
+        assert rows['L1.packages'][0] == state and all(n in ' '.join(rows['L1.packages'][1:]) for n in gone), rows['L1.packages']
+        assert rows['L5.size'][0] == 'WARN' and 'psutil' in rows['L5.size'][2]
+    with pytest.raises(ValueError, match='pip install psutil'):
+        sc.setup_size()
