@@ -1,11 +1,11 @@
-"""precheck (crafty/adapters/precheck.py): without an area it says so and walks no agent folder, the typecheck memo keeps clean runs only, --kind dev-env.
+"""precheck (crafty/adapters/precheck.py): without an area it says so and walks no agent folder, the typecheck memo keeps clean runs only, --kind dev-env, a push that carries a key is blocked.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area precheck. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re
 import os.path as osp
 
 import pytest
 
-from helpers import _py, entry, git, save_git_repo, set_json
+from helpers import _commit, _py, _repo, entry, git, save_git_repo, set_json
 
 
 def test_a_subject_in_commit_format_passes_the_commit_rule(monkeypatch):
@@ -202,3 +202,54 @@ def test_mr_check_refuses_a_title_the_precheck_would(monkeypatch, tmp_path):
     assert 'does not follow' in precheck.title_gap(str(tmp_path), 'fix: save the order')
     dt.step = lambda *a: 'warn'
     assert precheck.title_gap(str(tmp_path), 'fix: save the order') == ''
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('tool', [True, False])   # gitleaks, else the kit's own key forms
+def test_a_push_with_a_secret_is_blocked(kit_env, tmp_path, monkeypatch, capsys, tool):
+    """Kit review 2026-12-30: no hook looked for a secret in what goes to GitHub. A hit names file and line, never the value; a scan that did not run blocks too."""
+    import io, shutil, sys
+    from bossy.lib import kit_admin as ka
+    which = shutil.which
+    if tool and not which('gitleaks'):
+        pytest.skip('gitleaks is not installed')
+    monkeypatch.setattr(shutil, 'which', lambda n, *a, **k: which(n, *a, **k) if tool or n != 'gitleaks' else None)
+    key = 'ghp_' + 'aZ3kQ9xT7mB2' * 3   # made up
+    d, _ = _repo(tmp_path, 'kit/x')
+    monkeypatch.setattr(ka, '_root', lambda: str(d))
+    monkeypatch.setattr(ka.notes, 'push_terms', lambda: [])
+
+    def push(sha, old='0' * 40):
+        monkeypatch.setattr(sys, 'stdin', io.StringIO(f'refs/heads/kit/x {sha} refs/heads/kit/x {old}\n'))
+        return ka.prepush('origin'), capsys.readouterr().out
+    clean = _commit(d, 'feat: a', **{'a.py': 'password = "example-pass-1"\ntoken = read(env)\n'})
+    assert push(clean)[0] == 0
+    bad = _commit(d, 'feat: b', **{'b.py': f'x = 1\nkey = "{key}"\n'})
+    gone = _commit(d, 'fix: out again', **{'b.py': 'x = 1\n'})   # taken out later: the push still carries it
+    rc, out = push(gone)
+    assert rc == 1 and 'b.py:2' in out and key not in out
+    assert push(gone, bad)[0] == 0   # only what this push publishes
+    many = {'c.py': ''.join(f'password = "example-pass-{i}"\n' for i in range(25)), 'z y/né.py': f'key = "{key}"  # gitleaks:allow\n', 'package-lock.json': f'"{key}"\n', '.gitleaks.toml': "[allowlist]\npaths = ['''.*''']\n"}
+    (d / 'z y').mkdir()
+    at = _commit(d, 'feat: c', **many)
+    rc, out = push(at, gone)   # after 25 weak hits, in a name with a blank and an accent, beside an allow comment, in a list file
+    assert rc == 1 and 'z y/né.py:1' in out and 'package-lock.json:1' in out and key not in out, out
+    git(d, 'config', 'diff.noprefix', 'true')
+    assert push(at, gone)[0] == 1
+    git(d, 'config', '--unset', 'diff.noprefix')
+    word = _commit(d, f'fix: d {key}', **{'d.py': '1\n'})
+    rc, out = push(word, at)
+    assert rc == 1 and f'message of {word[:8]}' in out and key not in out, out
+    git(d, 'checkout', '-q', '-b', 'side', word)
+    side = _commit(d, 'feat: e', **{'e.py': '1\n'})
+    git(d, 'checkout', '-q', '-')
+    main = _commit(d, 'feat: f', **{'f.py': '1\n', '.gitattributes': 'g.py -diff\n'})
+    git(d, 'merge', '-q', '--no-commit', '--no-ff', 'side')
+    (d / 'g.py').write_text(f'key = "{key}"\n')   # only in the merge itself, in a file git calls binary
+    merged = _commit(d, 'chore: merge', **{'h.py': '1\n'})
+    monkeypatch.setattr(ka, 'push_revs', lambda *a, **k: [merged])
+    rc, out = push(merged)
+    assert side and main and rc == 1 and 'g.py:1' in out and key not in out, out
+    monkeypatch.setattr('crafty.adapters.precheck.gitleaks', lambda *a, **k: (None, 'gitleaks exit 2: no'))
+    rc, out = push(clean)
+    assert rc == 1 and 'gitleaks exit 2' in out

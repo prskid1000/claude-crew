@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-788 prepush · L791-828 land · L831-962 weekly tests · L965-992 state lint · L995-1058 precommit · L1061-1327 health verb ·
-  L1330-1349 moved"""
+  L691-814 prepush · L817-854 land · L857-988 weekly tests · L991-1018 state lint · L1021-1084 precommit ·
+  L1087-1353 health verb · L1356-1375 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
