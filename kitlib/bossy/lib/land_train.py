@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-177 land · L180-1029 land train"""
+Sections: L21-177 land · L180-1031 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -668,13 +668,14 @@ def carried(head, after=(), root=None):
         ref, k, did = (x.split('\t', 2) + ['', ''])[:3]   # '': the rest of a reflog line with a line break in its subject
         if ref.startswith('refs/heads/') and name(ref) != TRAIN_BRANCH:   # the train's own reflog has a commit of every branch
             known.add(name(ref))
-            if k in own and did.startswith('commit'):
+            if k in own and did.startswith('commit:'):   # an amend or a pick finished by hand can be another's commit
                 out.add(name(ref))
                 made.add(k)
     rest = [r for r in refs if name(r) not in known]   # no local reflog says who made what: all it has over main
     for some, mine in ((rest, own), (refs, own - made)):
-        if some and mine and mine & log(*some, '^origin/main'):
-            out |= {name(r) for r in some if mine & log(r, '^origin/main')}
+        has = [x.split(' ', 1)[0] for x in _read('log', f'--format=%H {key}', *some, '^origin/main', '--', root=root) if x.split(' ', 1)[1] in mine] if some and mine else []
+        if has:   # one git call for all branches
+            out |= {name(r) for r in _read('for-each-ref', '--format=%(refname)', *(f'--contains={h}' for h in has), *some, root=root)}
     return out
 
 
@@ -982,7 +983,8 @@ def run_train(train):
         r = train_push(wt, ok, sorted({b for e in kept for b in brings[e['branch']]}))
         if halted := [(e, s) for e in kept if (s := stops.stop_for(branch=brings[e['branch']]))] if r.code else []:   # they leave, the rest is built again
             for e, s in halted:
-                bounce(e, f'stopped by the owner: {stops.names(s)}; after bossy.py start: land board again', stop=s.get('id') or 'stop')
+                also = ', '.join(b for b in brings[e['branch']] if b != e['branch'])
+                bounce(e, f"stopped by the owner: {stops.names(s)}{also and f' (it shares commits with {also})'}; after bossy.py start: land board again", stop=s.get('id') or 'stop')
             continue
         if r.code and TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):   # the network stayed down: the train waits, nobody bounced
             return stop(f"push failed on the network after {len(PUSH_BACKOFF_SEC) + 1} tries: {((r.out or '') + (r.err or '')).strip()[-200:]}", transient=True)

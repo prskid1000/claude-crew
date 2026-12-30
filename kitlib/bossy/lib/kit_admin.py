@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-787 prepush · L790-827 land · L830-961 weekly tests · L964-991 state lint · L994-1057 precommit · L1060-1326 health verb ·
-  L1329-1348 moved"""
+  L691-788 prepush · L791-828 land · L831-962 weekly tests · L965-992 state lint · L995-1058 precommit · L1061-1327 health verb ·
+  L1330-1349 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -723,7 +723,7 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     root, zero, hits = _root(), '0' * 40, []
     raw = '' if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
     refs = [p for p in (ln.split() for ln in raw.splitlines() if ln.strip()) if len(p) >= 4]
-    ups = [dict(lsha=p[1], rref=p[2], rsha=p[3]) for p in refs if p[1] != zero]
+    ups = [dict(lref=p[0], lsha=p[1], rref=p[2], rsha=p[3]) for p in refs if p[1] != zero]
     if any(p[1] == zero and p[2] == 'refs/heads/main' for p in refs):
         print('pre-push: BLOCKED - main is never deleted')
         return 1
@@ -757,7 +757,8 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
         if stops.stops():   # a push by hand (land take) brings no stopped branch either
             from bossy.lib import land_train
             try:
-                s = stops.stop_for(branch=sorted(land_train.carried(u['lsha'], (), root)))
+                me = (u['lref'] if u['lref'].startswith('refs/heads/') else _git1('symbolic-ref', '-q', 'HEAD') or '').replace('refs/heads/', '', 1)   # its own branch, also when it only picked its commits
+                s = stops.stop_for(branch=sorted(land_train.carried(u['lsha'], (), root) | ({me} if me else set())))
                 hits += [stops.refusal(s)] if s else []
             except land_train.TrainStop as x:
                 hits.append(f'STOPPED     a stop is open and git did not say whose work this is: {x}')

@@ -622,3 +622,15 @@ def test_land_take_needs_the_board_session(kit_env):
         json.dump({'agent': 'k9', 'session': 'k9-abc12345', 'status': 'working'}, fh)
     assert ka.board_session_refusal('k9', 'k9-abc12345') == '' and ka.board_session_refusal('k8', 's1') == ''
     assert 'pass -Session k9-abc12345' in ka.board_session_refusal('k9', 's21720')
+
+
+def test_land_log_row_without_queue_entry_is_gone(kit_env):
+    """A land acquire row whose agent left the lock state (land release found nothing) is stale, not a live hold."""
+    from _kit import gate, leases, paths
+    from bossy.lib import supervise_resources as sr
+    with open(gate.lock_file(), 'w', encoding='utf-8') as fh:
+        json.dump({'held': {}, 'waiting': []}, fh)
+    leases.write_lease_log('acquire', 'land', 'kit-land', {'agent': 'k1', 'session': 's1', 'at': paths.kit_stamp()})
+    row = next(r for r in sr.resource_rows() if r['key'] == 'land|kit-land')
+    assert row['agents'] == ['k1'] and sr.land_log_gone(row, sr.land_line(sr.lock_state())) == ['k1']
+    assert sr.land_log_gone(row, [{'agent': 'k1'}]) == []

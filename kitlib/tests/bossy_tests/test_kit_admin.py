@@ -166,17 +166,6 @@ def test_land_turn_over_hold_cap_goes_to_line_end(kit_env, monkeypatch, guard):
         assert any('LAND REQUEUED' in str(a) and 'k1' in a for a in sent) and any('LAND HELD' in str(a) and 'k2' in a for a in sent)
 
 
-def test_land_log_row_without_queue_entry_is_gone(kit_env):
-    """A land acquire row whose agent left the lock state (land release found nothing) is stale, not a live hold."""
-    from _kit import gate, leases, paths
-    with open(gate.lock_file(), 'w', encoding='utf-8') as fh:
-        json.dump({'held': {}, 'waiting': []}, fh)
-    leases.write_lease_log('acquire', 'land', 'kit-land', {'agent': 'k1', 'session': 's1', 'at': paths.kit_stamp()})
-    row = next(r for r in sr.resource_rows() if r['key'] == 'land|kit-land')
-    assert row['agents'] == ['k1'] and sr.land_log_gone(row, sr.land_line(sr.lock_state())) == ['k1']
-    assert sr.land_log_gone(row, [{'agent': 'k1'}]) == []
-
-
 @pytest.mark.parametrize('err,calls,code', [('fatal: Could not resolve host: github.com', 3, 0), ('! [remote rejected] HEAD -> main (pre-receive hook declined)', 1, 1),
                                              ('error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403', 1, 1)])
 def test_train_push_retries_a_network_error_only(kit_env, monkeypatch, err, calls, code):
@@ -565,7 +554,7 @@ def test_a_stopped_branch_does_not_land_inside_the_one_built_on_it(train_desk, m
     assert land_jobs._held(job(d.ents[1]))   # not known what it brings: it waits, never "no stop"
 
 
-@pytest.mark.parametrize('how', ['rebased', 'moved on', 'amended', 'only pushed', 'from origin', 'reset', 'odd subject', 'fresh', 'picked'])
+@pytest.mark.parametrize('how', ['rebased', 'moved on', 'amended', 'only pushed', 'from origin', 'reset', 'taken over', 'odd subject', 'fresh', 'picked'])
 def test_stopped_work_is_known_by_its_commits_not_by_a_tip(train_desk, monkeypatch, how):
     """N38: b rebased as every bounce asks, or a one commit further: a's work never lands, by the train or by hand;
     one with no commit of its own, or a picked copy, holds nobody."""
@@ -584,11 +573,14 @@ def test_stopped_work_is_known_by_its_commits_not_by_a_tip(train_desk, monkeypat
     elif how in ('moved on', 'amended'):
         g('checkout', '-q', 'kit/a')
         commit('a2.txt', *(['--amend'] if how == 'amended' else []))
-    elif how in ('only pushed', 'from origin', 'reset'):   # its local branch is gone
+    elif how in ('only pushed', 'from origin', 'reset', 'taken over'):   # its local branch is gone
         a = g('rev-parse', 'kit/a')
         g('push', '-q', 'origin', 'kit/a'), g('branch', '-D', 'kit/a')
         if how != 'only pushed':
             g('checkout', '-q', '-b', 'kit/a', 'origin/main' if how == 'reset' else 'origin/kit/a'), g('reset', '-q', '--hard', a)
+        if how == 'taken over':
+            g('checkout', '-q', 'kit/b'), g('reset', '-q', '--hard', a), (d.w / 'b2.txt').write_text('b'), g('add', '.'), g('commit', '-q', '--amend', '--no-edit')
+            d.ents[1]['head'] = g('rev-parse', 'HEAD')
     elif how == 'odd subject':
         g('checkout', '-q', 'kit/a'), g('commit', '-q', '--amend', '-m', 'a\tb\u2028c')
         g('checkout', '-q', 'kit/b'), g('rebase', '-q', '--onto', 'kit/a', 'HEAD~')
@@ -609,6 +601,11 @@ def test_stopped_work_is_known_by_its_commits_not_by_a_tip(train_desk, monkeypat
         monkeypatch.setattr('sys.stdin', io.StringIO(f"HEAD {d.ents[i]['head']} refs/heads/main {g('rev-parse', 'origin/main')}\n"))
         by_hand.append(kit_admin.prepush('origin'))
     assert by_hand == ([0, 0] if free else [1, 0])
+    if free:   # itself, never
+        g('checkout', '-q', stopped)
+        monkeypatch.setattr('sys.stdin', io.StringIO(f"HEAD {g('rev-parse', 'HEAD')} refs/heads/main {g('rev-parse', 'origin/main')}\n"))
+        assert kit_admin.prepush('origin') == 1
+        g('checkout', '-q', '--detach', 'origin/main')
     assert d.run(1, 2) is True
     assert sorted(d.sent) == (['LANDED kit/b', 'LANDED kit/c'] if free else ['BOUNCED kit/b', 'LANDED kit/c'])
     assert ('a.txt' in d.files()) == free
