@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-211 area · L214-273 run · L276-502 finished · L505-517 state · L520-655 resume · L658-772 start"""
+Sections: L17-212 area · L215-274 run · L277-503 finished · L506-518 state · L521-656 resume · L659-773 start"""
 import concurrent.futures, datetime, glob, json, os, re, select, socket, threading, time, types
 import os.path as osp
 
@@ -15,14 +15,15 @@ _ONCE = {}   # per start: one call per task, comment, MR
 
 
 # ---- area: state = least done item; failed call = unknown
-_CHECK = threading.local()   # .once: the memo of a finished() thread, which may outlive its time limit
+_CHECK = threading.local()   # .once: the memo of a finished() call, whose threads may outlive its time limit
 
 
 def _once(key, get):
     memo = getattr(_CHECK, 'once', _ONCE)
-    if key not in memo:
-        memo[key] = get()
-    return memo[key]
+    with memo.setdefault(('lock', key), threading.Lock()):   # areas read side by side share a task: one asks, the others wait for its answer
+        if key not in memo:
+            memo[key] = get()
+        return memo[key]
 
 
 def _sure(fn):
@@ -292,7 +293,7 @@ def is_finished(ag, rows, since, trees, st):
 def finished(us, seconds):
     """The keys of these crash units whose work looks over, in at most `seconds`; what failed or was not reached is not in it."""
     from bossy.lib import units
-    out, jobs, end = set(), [], time.monotonic() + seconds
+    out, jobs, memo, end = set(), [], {}, time.monotonic() + seconds
 
     def jobs_of():
         board = sorted(util.read_json_files(paths.kit_path('board')), key=lambda b: str(b.get('beat') or ''))
@@ -315,7 +316,7 @@ def finished(us, seconds):
         return is_finished(ag, [b], None, trees, area_state(ag, _mrs_of(ck), trees))
 
     def one_by_one():
-        _CHECK.once = {}
+        _CHECK.once = memo
         while time.monotonic() < end:
             try:
                 key, over = jobs.pop(0)
@@ -376,7 +377,7 @@ def _run_lines(s, wf_dirs, go, only=()):
                 agents.append({'id': b.get('agent'), 'items': b.get('items')})
     want = [g.get('id') for g in agents if g.get('id') in (only or s.get('left') or [x.get('id') for x in agents])]
     got = _areas(agents, board, lin)
-    with concurrent.futures.ThreadPoolExecutor(1 if go else 8) as pool:   # param-ok: a listing reads 8 areas side by side, 18 one by one took 3 min
+    with concurrent.futures.ThreadPoolExecutor(8) as pool:   # param-ok: 8 areas side by side, a start too: 7 one by one took 49 s of its 150
         reads = list(pool.map(lambda g: g[3](), got))
     for (ag, ck, ours, _), (mine, st) in zip(got, reads):
         for w in [w for w in mine if not w['branch']]:
