@@ -118,7 +118,7 @@ class _Publish:
         if newer and all(newer):   # post_subtask says so
             if self.no_tracker:   # it returns before that
                 warn(f'{self.run_key}: run {newer[0]} tested it later on {self.target}: no report published, it is only in {d}/report.md')
-            return pd   # '' on a first publish; a re-run keeps its report
+            return pd or (s((read_json(self.fin) or {}).get('doc')) if osp.isfile(self.fin) else '')   # '' on a first publish; a re-run keeps its report, -Force too
         if self.x['h_doc']:   # human testing doc: per-row results + '<env> run'; else the report by key
             with open(f'{d}/cells.json', 'w', encoding='utf-8') as h:
                 json.dump(cells, h, indent=2, ensure_ascii=False)
@@ -157,7 +157,7 @@ class _Publish:
         from _kit.jsonio import read_state
         mine = when(self.tested_at())
         rows = [(t, s(e.get('run'))) for e in L((read_state(paths.task_file(s(tid))) or {}).get('envRuns')) if e and s(e.get('run')) != self.leaf and eq(e.get('env'), self.target)
-                and not e.get('noTracker') and not e.get('commentFailed') and (any(int(e.get(k) or 0) for k in ('pass', 'fail', 'newDefects', 'known')) or e.get('bug')) and (t := when(e.get('tested')))]
+                and not e.get('noTracker') and not e.get('commentFailed') and (any(int(e.get(k) or 0) for k in ('pass', 'fail', 'newDefects', 'known', 'unproven')) or e.get('bug')) and (t := when(e.get('tested')))]
         t, run = max(rows, default=(None, ''))
         return f'{run} ({t:%Y-%m-%d %H:%M})' if t and mine and t > mine else ''
 
@@ -255,7 +255,7 @@ class _Publish:
         if skipped() and try_say(lambda: tracker.status_is(s((tracker.get_task(st['id']) or {}).get('status')), ['closed']), f"read the status of {st['id']}"):
             why = 'failed' if rec['fail'] else 'failed or was not tested'
             sr = try_say(lambda: s(tracker.set_status(st['id'], 'failedTesting', f'a check of {self.run_key} {why} after it was closed')), f"reopen {st['id']}")
-            if not skipped():
+            if sr is not None and not skipped():
                 rec['reopened'] = True
                 warn(f"{st['id']} was closed and a check {why}: reopened")
             else:
@@ -549,7 +549,7 @@ class _Publish:
         for r in [r for r in out['subtasks'] if r.get('id')]:
             er = {'env': target, 'run': leaf, 'code': code, 'pass': int(r.get('pass') or 0), 'fail': int(r.get('fail') or 0), 'notTested': int(r.get('notTested') or 0),
                   'pending': int(r.get('pending') or 0), 'tested': tested_at, 'failIds': L(r.get('failIds')), 'bug': s(r.get('bug')), 'doc': doc_url, 'at': paths.kit_stamp(),
-                  'newDefects': int(r.get('newDefects') or 0), 'known': len(L(r.get('known'))), **{k: True for k in ('noTracker', 'commentFailed') if r.get(k)}}
+                  'newDefects': int(r.get('newDefects') or 0), 'known': len(L(r.get('known'))), 'unproven': len(L(r.get('unproven'))), **{k: True for k in ('noTracker', 'commentFailed') if r.get(k)}}
             try:
                 update_task_index(s(r['id']), lambda t, er=er: t.update(envRuns=[e for e in L(t.get('envRuns')) if not (e.get('run') == leaf and e.get('code') == code)] + [er]))
             except Exception as e:

@@ -49,7 +49,7 @@ def pub(tmp_path, monkeypatch):
     monkeypatch.setattr(jsonio, 'update_task_index', lambda t, fn: fn(w.index.setdefault(t, {'envRuns': []})))
     monkeypatch.setattr(prepare, 'deploy_records', lambda: [])
 
-    def publish(run, code, checks, tested=0, no_tracker=False):
+    def publish(run, code, checks, tested=0, no_tracker=False, force=False):
         rd = tmp_path / run['leaf']
         d = rd / code
         os.makedirs(d / 'evidence', exist_ok=True)
@@ -59,7 +59,7 @@ def pub(tmp_path, monkeypatch):
         subs, key = item['subtasks'], f"{run['leaf']}-{code}"
         x = {'d': str(d), 'code': code, 'item': item, 'res': {'checks': checks}, 'run': run, 'run_dir': str(rd), 'rtype': 'md', 'title': 'r', 'date': 'd1', 'run_key': key,
              'pub_key': subs[0]['id'] if len(subs) == 1 else key, 'h_doc': False, 'doc_sib': any(i is not item and [t for t in i['subtasks'] if t in subs] for i in run['items'])}
-        return fp._publish(x, [], [], {}, no_tracker, False)
+        return fp._publish(x, [], [], {}, no_tracker, force)
     w.publish = publish
     return w
 
@@ -134,7 +134,7 @@ def test_a_run_held_back_posts_once_its_results_are_the_newest(pub):
     assert pub.status['S1'] == 'failedTesting' and '(C1)' in pub.texts['S1'], pub.texts
 
 
-@pytest.mark.parametrize('row', [{'defect': 'new'}, {'knownBug': 'B-1'}])
+@pytest.mark.parametrize('row', [{'defect': 'new'}, {'knownBug': 'B-1'}, {'defect': 'new', 'verify': 'inconclusive'}])
 def test_a_newer_run_with_only_new_or_known_defects_stands(pub, row):
     """Such a run has no pass and no own failure in its index row, and still is a verdict."""
     pub.publish(_run('r2', A=['S1']), 'A', [_row('N1', 'S1', 'FAIL', **row)], tested=100)
@@ -167,17 +167,28 @@ def test_an_older_run_published_again_keeps_its_report(pub, monkeypatch, capsys)
     monkeypatch.setattr(tracker, 'attach_or_link', lambda *a, **k: 'ok')
     pub.publish(run, 'A', [_row('C1', 'S1', 'FAIL')])
     pub.publish(_run('r2', A=['S1']), 'A', [_row('N1', 'S1')], tested=100)
-    assert pub.publish(run, 'A', [_row('C1', 'S1', 'FAIL')])['doc'] == 'D:/kept/r.md'
+    assert [pub.publish(run, 'A', [_row('C1', 'S1', 'FAIL')], force=f)['doc'] for f in (False, True)] == ['D:/kept/r.md'] * 2
     capsys.readouterr()
     pub.publish(_run('r0', A=['S1']), 'A', [_row('C1', 'S1', 'FAIL')], no_tracker=True)
     assert 'no report published' in ''.join(capsys.readouterr())
 
 
-def test_a_reopened_task_says_why(pub, capsys):
+def test_a_reopened_task_says_why(pub, monkeypatch, capsys):
     """An untested check is not called a failed one."""
     pub.status['S1'] = 'closed'
     pub.publish(_run('r1', A=['S1']), 'A', [_row('C1', 'S1'), _row('C2', 'S1', 'NOT_TESTED', cause='tool-down', observed='browser gone')])
     assert pub.status['S1'] == 'failedTesting' and 'failed or was not tested: reopened' in ''.join(capsys.readouterr())
+    from _kit import tracker
+    set_status = tracker.set_status
+
+    def down(i, st, back=''):
+        if back:
+            raise RuntimeError('503')
+        return set_status(i, st)
+    monkeypatch.setattr(tracker, 'set_status', down)
+    pub.status['S2'] = 'closed'
+    r = pub.publish(_run('r2', A=['S2']), 'A', [_row('C1', 'S2', 'FAIL')])['subtasks'][0]
+    assert 'reopened' not in r and 'reopen it by hand' in ''.join(capsys.readouterr()), r
 
 
 def test_another_target_or_an_empty_newer_run_holds_nothing(pub):
@@ -235,4 +246,7 @@ def test_results_keep_the_day_they_were_tested(tmp_path, monkeypatch):
     (d / 'results-retry.json').write_text('{}', encoding='utf-8')
     os.utime(d / 'results-retry.json', (day + 60, day + 60))   # its rows were tested later
     results.results('patch', run_dir=str(tmp_path / 'r1'), code='A', patch=patch)
+    assert os.path.getmtime(rf) == day + 60
+    rf.unlink()
+    results.use_retry_results(str(d))   # adopted, not tested now
     assert os.path.getmtime(rf) == day + 60
