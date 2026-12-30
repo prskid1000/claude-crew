@@ -206,6 +206,12 @@ def test_a_reopened_task_says_why(pub, monkeypatch, capsys):
     pub.status['S5'] = 'closed'
     r = pub.publish(_run('r5', A=['S5']), 'A', [_row('C1', 'S5', 'FAIL')])['subtasks'][0]
     assert not r['failedTesting'] and 'reopen it by hand' in ''.join(capsys.readouterr()), r
+    from _kit import config
+    real = config.setting
+    monkeypatch.setattr(config, 'setting', lambda k, d=None: 'reopen' if k == 'process.qaResult.fail' else real(k, d))
+    monkeypatch.setattr(tracker, 'set_status', lambda i, st, back='': f'SKIPPED: {i} kept')
+    r = pub.publish(_run('r6', A=['S6']), 'A', [_row('C1', 'S6', 'FAIL')])['subtasks'][0]
+    assert not r['failedTesting'] and 'statusFallback' not in r and r['keptOpen'] == 'S6 kept', r
 
 
 def test_another_target_or_an_empty_newer_run_holds_nothing(pub):

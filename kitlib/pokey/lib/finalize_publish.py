@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-573 publish"""
+Sections: L16-575 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -244,8 +244,10 @@ class _Publish:
             rec['keptOpen'] = 'process.qaResult.fail none: status kept'
             return
         if qf == 'reopen':
-            ok = try_say(lambda: tracker.set_status(st['id'], 'inProgress', 'failed testing') or True, f"set {st['id']} inProgress (process.qaResult.fail reopen)")
-            if ok is not None:
+            sr = try_say(lambda: s(tracker.set_status(st['id'], 'inProgress', 'failed testing')), f"set {st['id']} inProgress (process.qaResult.fail reopen)")
+            if s(sr).startswith('SKIPPED'):
+                rec['keptOpen'] = s(sr)[9:]
+            elif sr is not None:
                 rec.update(failedTesting=True, statusFallback='inProgress')
             else:
                 rec['keptOpen'] = 'the tracker refused inProgress (see warning)'
