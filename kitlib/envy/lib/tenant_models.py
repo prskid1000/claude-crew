@@ -1,7 +1,7 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-16 base · L19-70 models · L73-205 column · L208-223 instance · L226-326 envy.py tenant"""
+Sections: L14-16 base · L19-73 models · L76-208 column · L211-226 instance · L229-329 envy.py tenant"""
 import os.path as osp
 import re
 
@@ -52,9 +52,12 @@ def _schema_scopes(a, verb=None):
         if not kitlib.ci_in(str(t['schema']), have):
             kitlib.warn(f"[{e}] tenant scopes: no registry schema {t['schema']} here (db.name only)")
             return []
+        if not db_presets.db_sql(e, f"SELECT 1 FROM information_schema.TABLES WHERE TABLE_SCHEMA = {db_engines.sql_q(t['schema'])} AND TABLE_NAME = {db_engines.sql_q(t['table'])}"):
+            kitlib.warn(f"[{e}] tenant scopes: no registry table {t['schema']}.{t['table']} yet (db.name only)")
+            return []
         return [x for x in [str(t['schema'])] + [str(r['name']) for r in tenant_schema.get_tenant_rows(e)] if kitlib.ci_in(x, have)]
     except Exception as ex:
-        raise RuntimeError(f'[{e}] the tenant databases could not be listed, so no mark, slice or restore: {ex}') from ex   # a short list looks complete
+        raise RuntimeError(f'[{e}] the tenant databases could not be listed, so no mark, slice or restore (or name them: db.schemas / db.schemasQuery): {ex}') from ex   # a short list looks complete
 
 
 _SCHEMA = {
