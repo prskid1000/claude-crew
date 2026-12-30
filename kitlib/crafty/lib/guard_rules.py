@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-704 file rules · L707-1446 command rules"""
+Sections: L16-136 helpers · L139-715 file rules · L718-1457 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -322,7 +322,7 @@ class _FileRules:
         if leaf in ('python', 'python3', 'py', 'node'):
             seg += self.raw if '<<' in seg else ''   # a program typed as a heredoc
             return [x[1] for x in re.findall(r"""\b(?:rmtree|rmSync|rimraf)\(\s*(?:\w+\.)?(?:Path\(\s*)?[rR]?\\?(["'])(.+?)\\?\1""", seg)] + [
-                y for n in re.findall(r'\b(?:rmtree|rmSync|rimraf)\(\s*(\w+)\s*[,)]', seg) for _, y in re.findall(rf"""\b{n}\s*=\s*[rR]?\\?(["'])(.+?)\\?\1""", seg)]
+                y for n in re.findall(r'\b(?:rmtree|rmSync|rimraf)\(\s*(\w+)\s*[,)]', seg) for _, y in re.findall(rf"""\b{n}\s*=\s*(?:\w+\.)?(?:Path\(\s*)?[rR]?\\?(["'])(.+?)\\?\1""", seg)]
         if leaf == 'find':
             at = next((i for i, x in enumerate(w) if i and re.match(r'-(?![LHP]$|O\d$)|!', x)), len(w))
             tests = re.sub(r'\s(?:!|-not)\s+-\w+\s+\S+', '', ' ' + ' '.join(w[at:]))   # all but some: still nearly all
@@ -344,9 +344,18 @@ class _FileRules:
         leaf = re.sub(r'(?i)^.*[\\/]|\.exe$', '', w[0]).lower() if w else ''
         if leaf == 'find':
             return self.wiped([*w, '-exec', 'rm', '-r', '{}'], '')
-        if leaf not in ('ls', 'dir', 'gci', 'get-childitem', 'gi', 'get-item', 'echo', 'printf') or any(re.match(r'(?i)-(?:i|fi|e)\w*$', x) for x in w[1:] if self.tn != 'Bash'):
+        if leaf not in ('ls', 'dir', 'gci', 'get-childitem', 'gi', 'get-item', 'echo', 'printf') or any(re.match(r'(?i)-(?:i|fi)\w*$', x) for x in w[1:] if self.tn != 'Bash'):
             return []
+        w = [x for i, x in enumerate(w) if self.tn == 'Bash' or not (i and re.match(r'(?i)-(?:exc\w*|ea|errora\w*|depth)$', w[i - 1]))]   # an option's value is no folder
         return [x for x in w[1:] if x[:1] != '-'] or ([] if leaf in ('echo', 'printf') else ['.'])
+
+    def passes_on(self, w, seg):
+        """A filter that hands on nearly all it reads: sort, uniq, grep -v, Where-Object -ne, Select-Object -ExpandProperty."""
+        names = [x for x in w[1:] if x[:1] != '-']
+        if self.tn == 'Bash':
+            return bool(w) and (w[0] in ('sort', 'uniq', 'tac') and not names or w[0] in ('grep', 'egrep') and len(names) < 2 and any(re.match(r'-\w*v|--invert', x) for x in w[1:]))
+        return bool(w) and bool(re.match(r'(?i)(?:where(?:-object)?|\?)$', w[0]) and re.search(r'(?i)\s-(?:ne|not\w+)\s', seg) and not re.search(r'(?i)\s-(?:and|c?eq|c?like|c?match|in|lt|le|gt|ge)\s', seg)
+                                or re.match(r'(?i)select(?:-object)?$', w[0]) and re.search(r'(?i)\s-exp\w*\s', seg) and not re.search(r'(?i)\s-(?:first|last|skip|index)\w*\s', seg))
 
     def filled(self, word):
         """What a word can be, its variables filled in: the call's own text for them, else the environment's, else nothing, since each call is a new shell. [] = not known here."""
@@ -358,7 +367,7 @@ class _FileRules:
                 return []
             if not sets and re.search(rf'(?<![\w$])(?<!\$\{{){n}\b' if self.tn == 'Bash' else rf'(?i)\${n}\s*(?:\bin\b|[,)])', text):   # read, for, a parameter
                 return []
-            vals = [x.strip('"\'') for x in sets] or [self.uh if n == 'HOME' else os.environ.get(n, '')]
+            vals = [x.strip('"\'') for x in sets] or [self.uh if n == 'HOME' else os.environ.get(n) or (self.tmp_roots[-1] if n == 'TMPDIR' and self.tmp_roots else '')]
             out = [re.sub(re.escape(v) + ('' if v[-1] == '}' else r'(?!\w)'), lambda _: y, x) for x in out for y in dict.fromkeys(vals)][:16]
         return [x for x in out if not re.search(r'[$`]', x)]
 
@@ -376,7 +385,9 @@ class _FileRules:
 
         before = []
         for w, pre, base, seg in self.shell_commands():
-            words, last, before = self.wiped(w, seg), before, w
+            if mark := re.search(r'''\bxargs\b.*?\s-I\s*["']?([^\s"'{]+)''', pre):
+                w = [x.replace(mark[1], '{}') for x in w]
+            words, last, before = self.wiped(w, seg), before, before if self.passes_on(w, seg) else w
             if words and re.fullmatch(r'\||\{\}|\$_(?:\.FullName)?', words[0], re.I):
                 words = self.piped(last) if 'xargs' in pre or self.tn != 'Bash' else []
             if last and '$true' in seg.lower() and re.search(r'(?i)directory\]::delete$', last[-1]):
@@ -1238,7 +1249,7 @@ class _CommandRules:
                 elif shells:
                     base, old, pushed = shells.pop()
                 continue
-            m = re.match(r'\s*(?:(?:then|do|else|elif|if|while|until|!|\{|command|sudo|nohup|time|exec|env|xargs(?:\s+-\S+(?:\s+(?:\d+|\{\}))?)*|\w+=\S*)\s+)*', seg)
+            m = re.match(r'\s*(?:(?:then|do|else|elif|if|while|until|!|\{|command|sudo|nohup|time|exec|env|xargs(?:\s+-\S+(?:\s+(?:\d+|\{\}|[%@]|\W\\\w\W))?)*|\w+=\S*)\s+)*', seg)
             w = [re.sub('["\']', '', x) for x in re.findall(r"""(?:"(?:\\.|[^"\\])*"|'[^']*'|[^\s"'])+""", seg[m.end():], re.S)]
             w = [x for i, x in enumerate(w) if not re.match(r'\d*[<>]', x) and not (i and re.match(r'\d*(>>?|<)$', w[i - 1]))]   # redirects
             w = [re.sub(r'\$\{PWD\}|\$PWD\b', lambda _: base or '$PWD', x) for x in w]
