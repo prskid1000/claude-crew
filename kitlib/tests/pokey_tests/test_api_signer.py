@@ -376,11 +376,15 @@ def test_a_saved_login_is_a_private_file(kit_env, tmp_path, monkeypatch):
     monkeypatch.setattr(api, 'targets_file', lambda *a, **k: str(f))
     monkeypatch.setattr(api, 'pokey_targets', lambda *a, **k: {'data': {'targets': {'t': t}, 'default': 't'}})
     monkeypatch.setattr(api, 'send_http', send)
+    old = os.path.join(paths.kit_path('tokens', create=True), 't--bob.txt')
+    with open(old, 'w', encoding='utf-8') as fh:
+        fh.write('made-up')   # saved before .key: an agent could still print it
     for _ in range(2):
         api.call('/x', target='t', as_='bob')
     assert [n for n, _ in went] == ['login', 'x', 'x'] and went[2][1] == 'Bearer made-up-token', went
     d = paths.kit_path('tokens')
     saved = os.listdir(d)
+    assert pf.by_name(os.path.join(d, 't-bob.key.123.tmp')) == 'holder' and fnmatch.fnmatchcase('t-bob.key.123.tmp', '*.key.*.tmp') and '*.key.*.tmp' in pf.SKIP_NAMES   # half written
     assert len(saved) == 1 and all(pf.by_name(os.path.join(d, n)) == 'holder' and any(fnmatch.fnmatchcase(n.lower(), g) for g in pf.SKIP_NAMES) for n in saved), saved
 
 

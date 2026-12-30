@@ -18,14 +18,14 @@ MASK = '<masked>'
 CODE = r'java|kts?|scala|[mc]?[tj]sx?|pyc?|cs|go|rs|php|rb|swift|dart|vue|sh|ps1|html|s?css|sql|log|class|xml|png|jpe?g|webp|gif|svg|ico|pdf'
 PUBLIC = re.compile(rf'(?i)^(?!\.env|(?:client[-_.]?)?(?:secrets?|credentials?)\.xml$)(?!.*\.local\.).+\.(?:{CODE}|md)$|\.(?:example|sample|template|dist)$')   # secret_store.py is code, .env.example a form
 HOLDER = re.compile(r'(?i)^\.env|\.env$|\.env\.|^\.(netrc|npmrc|pypirc|pgpass|my\.cnf|git-credentials|htpasswd|dockercfg|claude\.json)$|^environ$|'
-                    r'\.(pem|key|pfx|p12|p8|ppk|jks|keystore)$|^id_(rsa|dsa|ecdsa|ed25519)[a-z0-9_]*$|'
+                    r'\.(pem|key|pfx|p12|p8|ppk|jks|keystore)$|\.key\.\d+\.tmp$|^id_(rsa|dsa|ecdsa|ed25519)[a-z0-9_]*$|'
                     r'^(?:client[-_.]?)?(?:secrets?|credentials?)(?:\.(?:json|ya?ml|toml|ini|txt|properties|conf|cfg|csv|xml))?$')
 BY_TEXT = re.compile(r'(?i)(^|[._-])local\.\w+$|\.local\.|credential|secret|(?<!design)(?:^|[._-])tokens?\.json$|mcp[\w.-]*\.json$|^id_[a-z0-9]+$')
 FOLDER = re.compile(r'(?i)/\.(aws|kube|docker|ssh|gnupg)/.+$')
 MAX_BYTES = 2_000_000
 # HOLDER, BY_TEXT and FOLDER again as the globs a search leaves out (never narrower than by_name; a case in the guard's test keeps them so)
 SKIP_NAMES = ('.env*', '*.env', '*.env.*', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.my.cnf', '.git-credentials', '.htpasswd', '.dockercfg', '.claude.json', 'environ',
-              '*.pem', '*.key', '*.pfx', '*.p12', '*.p8', '*.ppk', '*.jks', '*.keystore', 'id_*', '*secret*', '*credential*', '*.local.*', 'local.*', '*_local.*',
+              '*.pem', '*.key', '*.key.*.tmp', '*.pfx', '*.p12', '*.p8', '*.ppk', '*.jks', '*.keystore', 'id_*', '*secret*', '*credential*', '*.local.*', 'local.*', '*_local.*',
               '*-local.*', 'token.json', 'tokens.json', '*.token.json', '*.tokens.json', '*_token.json', '*_tokens.json', '*-token.json', '*-tokens.json', '*mcp*.json')
 SKIP_FOLDERS = ('.aws', '.kube', '.docker', '.ssh', '.gnupg')
 
