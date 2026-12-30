@@ -3,7 +3,7 @@ devtools.py runs process_gate and process_docs over its own config. steps.policy
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
 Sections: L18-43 steps · L46-132 merge order · L135-375 gate · L378-540 process docs · L543-557 waits · L560-614 api budget ·
-  L617-1093 deploy words
+  L617-1098 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -820,6 +820,8 @@ def mark_stands(why, repo, iid, branch=''):
     ref, bad = f'{_checkout_name(repo)}!{iid}', []
     recs = decisions.records(bad=bad)
     r = next((x for x in recs if x.get('id') and re.search(rf"(?<![\w-]){re.escape(str(x['id']))}(?![\w-])", str(why))), None)
+    if not bad and not r and 'unreadable decision record' in str(why):   # the record reads again and nobody said no
+        return False
     if bad or not r:
         return True
     gone = r.get('status') == 'withdrawn'
@@ -846,6 +848,9 @@ def take_back(ref, why):
         m = host.invoke('mr.get', q, no_memo=True)
         return m if isinstance(m, dict) else {}
     had, err, m = ref in (jsonio.read_tracking().get('automerge') or {}), '', {}
+    was = ((jsonio.read_tracking().get('automerge') or {}).get(ref) or {}) if had else {}
+    if isinstance(was, dict) and str(was.get('cancel') or '').endswith('(taken back)'):   # a yes taken back outlives a later no: only a newer yes ends it
+        why = was['cancel']
     had and note(True)
     try:
         m = look()
