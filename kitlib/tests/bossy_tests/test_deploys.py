@@ -218,8 +218,8 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
                 o = capsys.readouterr().out
                 assert (f'MARKED  {id_}' in o) == moves == (st[id_] == 'inTest') and (moves or was == 'in progress' or 'no fix MR marked' in o), o
         mp.setattr(tracker, 'status_off', off)
-        for mrs, live in ((['w!2'], False), (['w!21'], True)):   # same for LIVE
-            st['F1'] = 'in review'
+        for mrs, live in ((['w!2'], False), (['w!21'], True)):
+            st['F1'] = 'failed review'
             put('F1', mrs, liveOn=['stage'])
             deploy_intest.mark_in_test(apply=True, task=['F1'])
             assert ('LIVE  F1' in (o := capsys.readouterr().out)) == live and (live or 'no fix MR marked' in o), o

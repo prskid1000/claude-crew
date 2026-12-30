@@ -564,6 +564,7 @@ def _outbox(kit_env, monkeypatch):
     st = kitfn('_kit.tracker', 'set_status')
     from crafty.lib import task_status
     seen, sw = [], task_status.status_write
+    monkeypatch.setitem(task_status._SCOPES, 'set', {})   # what this process wrote: per case
     monkeypatch.setattr(task_status, 'status_write', lambda i, s, back, was: seen.append(back) or sw(i, s, back, was))
     q = st('o/r#9', 'inTest', deployed='deploy-intest', back='the owner said so')
     res = {'queued': str(q).startswith('QUEUED') and osp.exists(kit_path('outbox'))}
@@ -571,6 +572,7 @@ def _outbox(kit_env, monkeypatch):
     s = list(kitfn('_kit.tracker', 'flush_outbox')() or [])
     res['sent'] = bool(s) and str(s[0]).startswith('SENT status o/r#9') and seen[-1] == 'the owner said so' and not osp.exists(kit_path('outbox'))
     fails['v'] = 'no issue 9 in o/r (HTTP 404)'
+    task_status._SCOPES['set'].clear()
     try:
         st('o/r#9', 'inTest', deployed='deploy-intest')
         res['real'] = False

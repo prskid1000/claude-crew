@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-549 status roles"""
+Sections: L16-551 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -280,7 +280,7 @@ def status_write(id, status, back, was):
         return f"SKIPPED: {id} kept '{was.get('status')}': {own} owns its code round, not {ag}"
     if not back and cur and not status_edge(cur, status):
         return f"SKIPPED: {id} kept '{was.get('status')}': {cur} -> {status} is no role transition (a new code round on it: -Back '<why>')"
-    if not back and status in ('promoted', 'inTest') and cur in ('failedTesting', 'inProgress', 'review'):
+    if not back and status in ('promoted', 'inTest') and was.get('status') and not (cur == 'onHold' and open_subtasks(was)):   # a held parent follows its subtasks
         from _kit.jsonio import read_tracking
         from bossy.lib import track
         o = _d(read_tracking()['tasks'].get(_s(id)))
@@ -398,7 +398,9 @@ def send_queued_status(id, status, back=''):
     sk = status_write(id, status, back, w)
     if sk:
         return f'dropped: {sk}'
-    return tracker._set_status_raw(id, status, _s(_d(w).get('list')))
+    r = tracker._set_status_raw(id, status, _s(_d(w).get('list')))
+    complete_status_write(id, status, r, w, back)
+    return r
 
 
 def complete_status_write(id, status, r, was, back):
@@ -417,7 +419,7 @@ def complete_status_write(id, status, r, was, back):
             update_task_index(id, lambda x: x.__setitem__('backAt', kit_stamp()))
         elif status in ('promoted', 'inTest', 'closed') and x0.get('backAt'):
             update_task_index(id, lambda x: x.pop('backAt', None))
-        if status == 'failedTesting':
+        if status == 'failedTesting' or cur == 'failedTesting' and status in ('open', 'inProgress', 'failedReview', 'review'):   # or a person set it
             update_task_index(id, lambda x: x.__setitem__('failedQa', True))   # track.failed_at: its fix round answers its parent's failure too
         elif status in ('promoted', 'inTest', 'closed') and x0.get('failedQa'):
             update_task_index(id, lambda x: x.pop('failedQa', None))

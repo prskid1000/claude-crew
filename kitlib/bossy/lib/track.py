@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1207 track · L1210-1254 rebuild · L1257-1271 verb"""
+Sections: L16-54 helpers · L57-125 refs · L128-1209 track · L1212-1256 rebuild · L1259-1273 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -140,6 +140,8 @@ def retire_fix(task):
         if c and any(c.get('routedMrs') or []):
             c['fixedMrs'], c['routedMrs'] = _uniq(list(c.get('fixedMrs') or []) + c['routedMrs']), []
     jsonio.update_tracking(change)
+    if (jsonio.read_state(paths.task_file(task)) or {}).get('failedQa'):
+        jsonio.update_task_index(task, lambda x: x.pop('failedQa', None))
 
 
 def failed_at(task, up=True):
@@ -166,23 +168,23 @@ def _after(refs, since, opened=False):
 
 
 def fix_mrs(task, o):
-    """A failed task's fix MRs: the marked ones when one is open or merged after its newest failing QA result, else each linked one merged after it."""
+    """A failed task's fix MRs: the marked ones when one is open or merged after its newest failing QA result, else each linked one that is."""
     fx = [m for m in (o or {}).get('routedMrs') or [] if m]
     since = failed_at(task)
-    return fx if not since or fx and _after(fx, since, opened=True) else [m for m in _linked(o) if _after([m], since)]
+    return fx if not since or fx and _after(fx, since, opened=True) else [m for m in _linked(o) if _after([m], since, opened=True)]
 
 
 def unfixed(task, o, failed=True):
-    """Its newest QA result that failed has no MR of the task (tracked, else found by its tag) merged after it. failed=False: a task in its fix round, see failed_at."""
+    """Its newest QA result that failed has no MR of the task (tracked, else found by its tag) merged after it. failed=False: a task in any other status, see failed_at."""
     from crafty.lib.task_items import task_merged_mrs
     since = failed_at(task, up=failed)
     return bool(since) and not _after(_linked(o), since) and not _after(task_merged_mrs(task, o) or [], since)
 
 
 def held_back(task, o, status, scope=''):
-    """The one rule of promote, the LIVE line and a direct write: a failed task, or one in its fix round, is unfixed."""
+    """The one rule of promote, the LIVE line and a direct write: a task short of promoted, whatever its status, is unfixed."""
     f = tracker.status_is(status, 'failedTesting', scope)
-    return (f or tracker.status_is(status, ['inProgress', 'review'], scope)) and unfixed(task, o, failed=f)
+    return bool(status) and not tracker.status_is(status, ['promoted', 'inTest', 'closed'], scope) and unfixed(task, o, failed=f)
 
 
 def _linked(o):
