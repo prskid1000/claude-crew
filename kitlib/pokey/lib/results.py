@@ -24,7 +24,7 @@ def use_retry_results(d):
     """Adopt scoped results-retry.json as results.json when the initial attempt left no results.json."""
     rj, rr = osp.join(d, 'results.json'), osp.join(d, 'results-retry.json')
     if not osp.exists(rj) and osp.exists(rr):
-        shutil.copyfile(rr, rj)
+        shutil.copy2(rr, rj)
         print(f'ADOPTED {rr} as results.json (the first attempt wrote none)')
         sys.stdout.flush()
 

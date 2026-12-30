@@ -764,7 +764,7 @@ def test_finalize_records_again_the_defects_a_failed_tracker_write_left_out():
         p, did = object.__new__(_Publish), []
         p.out, p.prev, p.target, p.no_tracker, p.report_file = {'subtasks': [], 'watch': []}, {'subtasks': [{'id': 'K-1', **prev}]}, 'qa', False, ''
         p.subtask_counts = lambda st, subs, dups: ({'id': st['id']}, {'news': ['X1'], 'unp': [], 'pend': 0})
-        p.late_merges, p.save = lambda st: [], lambda: None
+        p.late_merges, p.save, p.newer_run = lambda st: [], lambda: None, lambda tid: ''
         p.qa_text = lambda st, rec, c, did=did: did.append('write') or 'text'
         p.try_say = lambda fn, what, did=did: did.append('comment') or True
         p.resolve_outcome = lambda rec, st, pend, did=did: did.append('resolve')
