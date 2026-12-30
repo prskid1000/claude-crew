@@ -127,6 +127,13 @@ def test_a_changed_setting_ends_the_server(tmp_path, monkeypatch):
         assert guard_server._changed(seen), f
         seen.clear()
         guard_server._changed(seen)
+    monkeypatch.setattr(config, 'org_dir', lambda kit=None: str(tmp_path / 'own'))   # a worktree got its own org folder: other files count now
+    assert guard_server._changed(seen)
+
+    def broken(kit=None):
+        raise SyntaxError('config.py half written')
+    monkeypatch.setattr(config, 'layer_files', broken)
+    assert not guard_server._changed({})   # main marks a kit that does not load; a crash here started a server on every call
 
 
 def test_guard_server_unloadable_marks(kit_env, monkeypatch):

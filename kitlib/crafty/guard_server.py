@@ -10,8 +10,8 @@ address(name): the client's address for a pipe name (import this module, or the 
 Exit codes: 0 ended (idle, kit changed, failed request, stop) · 1 the pipe is taken (another server runs), the guard did not load, or a
 limit was passed.
 
-Sections: L25-30 address · L33-47 _changed · L50-57 _guard · L60-62 noload_ms · L65-70 _noload_mark · L73-95 _call ·
-  L98-105 used_mb · L108-183 main"""
+Sections: L25-30 address · L33-53 _changed · L56-63 _guard · L66-68 noload_ms · L71-76 _noload_mark · L79-101 _call ·
+  L104-111 used_mb · L114-189 main"""
 import contextlib, faulthandler, io, json, os, sys, threading, time
 import os.path as osp
 
@@ -33,10 +33,16 @@ def address(name):
 def _changed(seen):
     """True: a file the answer depends on (crafty + _kit .py / .json, every loaded kit module, the settings files) changed, came or went since
     seen first (seen: path -> mtime; a module loaded later joins at its first sight): a change ends the server (no stale code or setting)."""
-    from _kit.config import layer_files
+    try:
+        from _kit.config import layer_files
+        layers = layer_files()
+    except Exception:   # _kit does not load: _guard finds it too, and main leaves the .noload mark
+        layers = []
+    if seen.setdefault('layers', layers) != layers:   # a worktree got or lost its own settings file: other paths count now
+        return True
     fs = [osp.join(root, n) for d in ('crafty', '_kit') for root, _, names in os.walk(osp.join(SKILLS, d)) for n in names if n.endswith(('.py', '.json'))]
     fs += [f for m in list(sys.modules.values()) if (f := getattr(m, '__file__', None) or '').startswith(SKILLS + os.sep)]   # bossy guard rules too
-    fs += layer_files()
+    fs += layers
     for f in dict.fromkeys(fs):
         try:
             t = os.stat(f).st_mtime_ns
