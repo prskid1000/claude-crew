@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-454 call · L457-511 verb"""
+Sections: L16-103 auth · L106-457 call · L460-514 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, net, params, paths
@@ -187,11 +187,15 @@ def _safe_name(s):
     return re.sub(r'[^\w.\-]', '_', s)
 
 
+def login_file(target, tenant, as_):
+    """Where one user's login is kept between calls; .key: a private file by its name, so no agent's read or search shows it (_kit/private_files.py)."""
+    return osp.join(paths.kit_path('tokens', create=True), _safe_name(f'{target}-{tenant}-{as_}.key'))
+
+
 def clear_login_hold(target, as_, tenants):
     """Drop a login's refused marks for exactly these tenants (names hold '-': never a prefix match); pokey user reset."""
-    tok_dir = paths.kit_path('tokens', create=True)
     for tn in {str(x or '') for x in tenants}:
-        f = osp.join(tok_dir, _safe_name(f'{target}-{tn}-{as_}.txt') + '.refused')
+        f = login_file(target, tn, as_) + '.refused'
         if osp.isfile(f):
             os.remove(f)
 
@@ -301,8 +305,7 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
             fs = fs.replace('{' + fk + '}', fv)
         return fs
 
-    tok_dir = paths.kit_path('tokens', create=True)
-    cache = osp.join(tok_dir, _safe_name(f'{target}-{tenant}-{as_}.txt'))
+    cache = login_file(target, tenant, as_)
     fail_mark = cache + '.refused'
     who = f"LOGIN-FAIL target={target} tenant='{tenant}' user={as_}"
     reset_hint = '' if production_target(target, t) else (f'; store right but the server differs (a local lane DB): ENV-FIX, the fixer runs '
