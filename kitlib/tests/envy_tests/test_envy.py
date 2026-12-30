@@ -682,7 +682,7 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
                         (db, 'new_mark', lambda *a: None), (db, 'reset_missing_routines', lambda *a: []),
                         (code, 'restore_after', lambda *a, **k: []), (db_presets, 'test_cascade_guard', lambda e: False)):
             mp.setattr(o, n, v)
-        (cache / f'{dump.name}.profile.json').write_text('{"_salt":"machine-v1"}')
+        (cache / f'{dump.name}.profile.json').write_text('{"_salt":"machine-v2"}')
         for fold, lost, parts, saved, want in (   # saved: the source's table count (None: not known yet); want: the loaded tables, or the refusal
                 ('1', 0, [big, small, one], 3, kept), ('1', 0, [small, one, big], 3, kept), ('2', 0, [one, big, small], None, kept),
                 ('1', 0, [section('LOG', 0), small, one], 3, {'log': None, 'a': '1'}), ('1', 0, [big, section('log', 6), one], 3, 'refused.*LOG / log.*skipData'),
