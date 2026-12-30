@@ -1,7 +1,7 @@
 """Decision texts and payloads: bossy decide, ask payloads, task decision rows. Texts render through the
 document engine (_kit/docs.py render, in process).
 Each def names its old function.
-Sections: L12-73 texts · L76-101 caller · L104-205 rows
+Sections: L12-73 texts · L76-110 caller · L113-214 rows
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, re
 
@@ -91,14 +91,23 @@ def crew_why(verb):
             'board msg -To coordinator with the words and where they were said; it passes you the id')
 
 
-def unlogged(d):
-    """True: no decide verb wrote this answer (every one of them logs it), so the file was made or changed by hand."""
-    from .log import ALL, mask, read_log
-    same = ('answer', 'item', 'gate', 'by', 'mrs')
+def unlogged(d, kit=None):
+    """True: no decide verb wrote this answer (every one of them logs it), so the file was made or changed by hand; the newest line of its id counts,
+    so a withdrawn yes stays withdrawn. kit: the clone whose log it is (a kit worktree has its own)."""
+    from .jsonio import read_jsonl
+    from .log import mask
+    from .paths import kit_path
+    same = ('answer', 'item', 'gate', 'by', 'mrs', 'answeredAt')
     want = mask({k: d.get(k) for k in same})
     at = parse(d.get('answeredAt'), naive=True)
-    return not any(l.get('event') == 'answered' and l.get('id') == d.get('id') and all((l.get(k) or None) == (want[k] or None) for k in same)
-                   for l in read_log(['decisions-log'], at - datetime.timedelta(days=1) if at else ALL))
+    since = {'since': (at - datetime.timedelta(days=1)).astimezone()} if at else {}
+    last = next((l for l in reversed(list(read_jsonl(kit_path('decisions-log', kit=kit), **since))) if l.get('id') == d.get('id') and l.get('event') in ('answered', 'withdrawn')), {})
+    return last.get('event') != 'answered' or any((last.get(k) or None) != (want[k] or None) for k in same)
+
+
+def no_word(d, kit=None):
+    """True: this answer is no person's word, whoever its by names: a fixer's ENV-FIX note, or a file no verb wrote."""
+    return d.get('kind') == 'envfix' or unlogged(d, kit)
 
 
 # ---- rows: decision records, task decisions, checklist items, ask payloads

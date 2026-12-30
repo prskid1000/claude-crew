@@ -447,17 +447,23 @@ def test_only_the_main_session_writes_down_a_persons_word(kit_env, monkeypatch, 
         assert decide.decide('answer', id_='dec-a', answer='A', no_publish=True) == int(crew) and rec('dec-a')['status'] == ('pending' if crew else 'answered')
         assert decide.decide('answer', id_='envfix-a', answer='done: port freed', by='kitty-1', no_publish=True) == 0 and rec('envfix-a')['recordedBy'] == by
         assert decide.decide('withdraw', id_='dec-own') == 0 and rec('dec-own')['recordedBy'] == by   # still open: its own question
+        ask('dec-other', askedBy={'session': '5e55-1', 'agent': 'agent-ff'}), ask('dec-plan', gate='plan')
+        assert decide.decide('withdraw', id_='dec-other') == int(crew)   # another agent's question
+        assert decide.decide('answer', id_='dec-plan', answer='superseded by a newer summary', by='briefy-1', no_publish=True) == 0
         assert decide.decide('rules', text='Keep it short') == int(crew) and decide.decide('rules', approve='rule-x') == decide.decide('rules', revoke='rule-x') == 1
-        assert (say().count('crew agent') == 4) == crew
+        assert (say().count('crew agent') == 5) == crew
         assert not crew or start.start(ask='dec-a', pick='all') == 1 and 'crew agent' in say()
     monkeypatch.setenv('KIT_TRANSCRIPT', CREW)
     assert decide.decide('withdraw', id_='dec-a') == 1 and rec('dec-a')['status'] == 'answered'
+    ask('envfix-b', kind='envfix')
+    assert decide.decide('answer', id_='envfix-b', answer='yes', no_publish=True) == 1 and 'who fixed it' in say()   # no name: it would read as a person's
+    assert decide.decide('ask', kind='envfix', gate='merge', question='Port taken?', item='A1', no_publish=True) == 1 and 'takes no -Gate' in say()
     assert [r.get('recordedBy', {}).get('session') for r in decide_rules.read_standing_rules()] == ['5e55-1', 'unknown']
 
 
 def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys):
     """A decision file made or changed by hand has no line in the decisions log: decide check takes no yes from it, a no still holds."""
-    from _kit import paths
+    from _kit import decisions, paths
     dd = paths.kit_path('decisions', create=True)
     chk = lambda i: (decide.decide('check', id_=i, gate='deploy', item='svc-x'), capsys.readouterr().out)
     decide.decide('record', gate='deploy', item='svc-x', question='Deploy svc-x now?', answer='yes', source='chat', no_publish=True)
@@ -469,3 +475,8 @@ def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys):
     assert code == 1 and 'does not match the decisions log' in out
     jsonio.write_state(osp.join(dd, f'{i}.json'), {**real, 'item': 'svc-prod'}, 2)
     assert decide.decide('check', id_=i, gate='deploy', item='svc-prod') == 1
+    jsonio.write_state(osp.join(dd, f'{i}.json'), real, 2)
+    assert chk(i)[0] == 0 and not decisions.no_word(real) and decisions.no_word({**real, 'kind': 'envfix'})
+    decide.decide('withdraw', id_=i), capsys.readouterr()
+    jsonio.write_state(osp.join(dd, f'{i}.json'), real, 2)   # a yes taken back, its old file put back
+    assert chk(i)[0] == 1 and decisions.no_word(real)
