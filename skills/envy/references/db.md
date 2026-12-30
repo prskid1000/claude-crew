@@ -1,6 +1,6 @@
 # Local env DB (envy SKILL.md "Model" detail)
-Sections: L10-14 Migration tool · L16-32 DB marks, restore, seed · L34-37 Test data · L39-41 DB temp · L43-45 DB buffer pool ·
-  L47-63 Tenants
+Sections: L12-16 Migration tool · L18-34 DB marks, restore, seed · L36-39 Test data · L41-43 DB temp · L45-47 DB buffer pool ·
+  L49-65 Tenants
 
 Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
 - `db.engine`: a `lib/db_engines.py` adapter (a missing verb refuses). The cascade guard and schema tenants need mysql /
