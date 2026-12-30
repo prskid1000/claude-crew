@@ -496,7 +496,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
                 GONE_MARKS = []
                 for y in [y for y in _x(x.get('marks')) if db_presets.test_db_pos_before(m.get('pos'), y.get('pos'))]:
                     y['lost'] = sorted(set(_x(y.get('lost'))) | set(schemas))   # a later mark still holds for the schemas not restored
-                    if not [s for s in _x(y.get('schemas')) if s not in y['lost'] and (here is None or s in here)]:
+                    if not [s for s in _x(y.get('schemas')) if not kitlib.ci_in(s, y['lost']) and (here is None or kitlib.ci_in(s, here))]:
                         GONE_MARKS.append(y.get('name'))
                 x['marks'] = [y for y in _x(x.get('marks')) if y.get('name') not in GONE_MARKS]
             state.update_state(e, rec)
@@ -651,7 +651,11 @@ def run_seed(e, check=False, tables=None):
     if skipped:
         out.append(f"[{e}] seed could not create {len(skipped)}: {'; '.join(skipped)}")
     if not bad and not check and not tables:
-        n = new_mark(e, lane_standard.new_kit_name('baseline', e), 'baseline', None)
+        try:
+            n = new_mark(e, lane_standard.new_kit_name('baseline', e), 'baseline', None)
+        except Exception as ex:   # the seed itself is green
+            n = None
+            out.append(f'[{e}] no baseline mark: {first_line(ex)}')
         if n:
             out.append(f'[{e}] mark {n}: restore -Mark {n} brings the env back to this seed')
     if bad:
