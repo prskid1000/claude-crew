@@ -532,6 +532,7 @@ def test_two_picks_on_one_yes_are_refused(kit_env, monkeypatch, capsys):
 def test_a_timed_out_word_lookup_is_no_refusal_and_drops_no_pin(monkeypatch):
     from types import SimpleNamespace as NS
     from _kit import cli, proc
+    from bossy.lib import deploy_merge as dm
     monkeypatch.setattr(dm.util, 'kit_cmd', lambda *a, **k: NS(out='', code=-1, timed_out=True))
     monkeypatch.setattr(dm.config, 'setting', lambda k, d=None: d)
     monkeypatch.setattr('bossy.lib.deploy_supervise.auto_word', lambda e: True)
