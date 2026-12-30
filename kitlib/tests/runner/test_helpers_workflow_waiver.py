@@ -633,7 +633,7 @@ def test_buildy_an_owners_deferral_keeps_his_words():
 
 def test_buildy_more_words_that_name_no_decision():
     wait = built(1, deferred=[{'id': 'T-8', 'reason': 'after the summer'}])
-    for d, bad in (('without decision', True), ('undecided', True), ('TBD', True), ('nothing allows it', True), ('Decision: none', True), ('I cannot find a decision', True), ('pending', True), ('unclear', True), ('Decision none found', True), ('could not find any owner decision', True), ("can't find the decision", True), ('Decision dec-7', False), ('Decision not to validate here, dec-7', False), ('Decision: no retry (dec-7)', False), ('dec-7: users cannot find the old button, it moved', False), ('Not in these MRs, open: T-8.', False)):
+    for d, bad in (('without decision', True), ('undecided', True), ('TBD', True), ('nothing allows it', True), ('Decision: none', True), ('I cannot find a decision', True), ('pending', True), ('unclear', True), ('cannot find one', True), ('cannot find a matching decision', True), ('cannot find it in the decisions', True), ('could not find a recorded decision', True), ('could not find any such decision', True), ('Decision: pending (dec-7)', True), ('Decision: none, asked in dec-12', True), ('dec-7: users cannot find the old one, it moved', False), ('owner: users cannot find the old button, so it moved', False), ('Decision none found', True), ('could not find any owner decision', True), ("can't find the decision", True), ('Decision dec-7', False), ('Decision not to validate here, dec-7', False), ('Decision: no retry (dec-7)', False), ('dec-7: users cannot find the old button, it moved', False), ('Not in these MRs, open: T-8.', False)):
         labels = buildy({**CI3, 'build:a': wait, 'review:a': [rule('missing', decision=d), rule('as-written')], 'fix:a': wait}, config=OFF)[1]
         assert ('fix:a' in labels) == bad, (d, labels)
 
@@ -697,3 +697,12 @@ def test_buildy_an_answered_question_stays_answered_when_another_item_waits():
     then = built(1, done=['T-2'], needsDecision=[{'item': 'T-1', 'decisionId': 'dec-7', 'question': 'q'}])
     r = _next_a({**CI3, 'decide:a': [DEC7, {'ok': True, 'output': 'ANSWERED dec-7: A'}], 'resume:a': [then]}, agents=ASKS, config=OFF)[2]
     assert 'debateDue' not in r, r
+
+
+def test_buildy_another_items_answer_leaves_the_question_due():
+    """T-2's wait and look die; T-1 is answered under the same decision, its devy dies: T-2's question is still due."""
+    first = built(1, needsDecision=[{'item': 'I-1', 'decisionId': 'dec-1', 'question': 'q'}])
+    then = built(1, done=['I-1'], needsDecision=[{'item': 'T-1', 'decisionId': 'dec-7', 'question': 'q'}])
+    said = [DEC7, YES, *[WAITS] * 3, {'ok': True, 'output': 'ANSWERED dec-7: A'}]
+    r = _next_a({**CI3, 'build:a': first, 'decide:a': said, 'resume:a': [then]}, agents=ASKS, config=OFF)[2]
+    assert r['debateDue'] and [x[:26] for x in r['answers']] == ['decision dec-7 (item T-1):'], r
