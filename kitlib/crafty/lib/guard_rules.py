@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-617 file rules · L620-1351 command rules"""
+Sections: L16-136 helpers · L139-683 file rules · L686-1422 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -9,7 +9,7 @@ from _kit import config, host, params, paths, stops
 from _kit.log import who, write_log
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
     C_ARG, CD_WORDS, DOC_EXT, GUI_EXE, K, QUOTED_RX, SEG_RX, _DOC_RX, _HD_RX, _HS_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
-    _git, _git_left, _ps_val, _quoted_strings, _rm, _rs, _s, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, split_command_segments,
+    _git, _git_left, _ps_val, _quoted_strings, _rm, _rs, _s, _rel, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, resolve, split_command_segments,
     strip_data, strip_docs, under)
 
 
@@ -312,9 +312,75 @@ class _FileRules:
                     if why := self.main_checkout_why(f, base) or (at != x and not self.live_ok and self.live_file(f, base) and self.live_why):
                         self.deny(f'kit guard: {x} {why} (rule write-place)')
 
+    def wiped(self, w, seg):
+        """The folder words a command deletes with all they hold; [] for any other command."""
+        while w and re.match(r'(?i)(?:.*[\\/])?(?:npx|bunx|pnpx)(?:\.cmd)?$|-', w[0]):
+            w = w[1:]
+        leaf = re.sub(r'(?i)^.*[\\/]|\.(exe|cmd)$', '', w[0]).lower() if w else ''
+        if leaf in ('python', 'python3', 'py', 'node'):
+            return [x[1] for x in re.findall(r"""\b(?:rmtree|rmSync|rimraf)\(\s*(?:\w+\.)?(?:Path\(\s*)?[rR]?\\?(["'])(.+?)\\?\1""", seg)]
+        if leaf == 'find':
+            at = next((i for i, x in enumerate(w) if i and re.match(r'-(?![LHP]$|O\d$)|!', x)), len(w))
+            tests = re.sub(r'\s(?:!|-not)\s+-\w+\s+\S+', '', ' ' + ' '.join(w[at:]))   # all but some: still nearly all
+            narrow = re.search(r'\s-(?:i?name|i?path|i?wholename|i?regex|[acm]min|[acm]time|newer\w*|size|empty|user|maxdepth|perm|links|inum|samefile|lname)\b', tests)
+            return [] if narrow or not re.search(r'\s-delete\b|\s-(?:exec|execdir|ok)\s+(?:\S*/)?rm\s', tests) else [x for x in w[1:at] if x[:1] != '-'] or ['.']
+        if leaf not in ('rm', 'remove-item', 'ri', 'del', 'erase', 'rd', 'rmdir', 'rimraf'):
+            return []
+        ps, cut = leaf in ('remove-item', 'ri') or self.tn != 'Bash', w.index('--') if '--' in w else len(w)
+        opts = [x for x in w[1:cut] if re.match(r'-.|//?[sqf]$', x, re.I)]
+        if leaf != 'rimraf' and not any(re.match(r'(?i)//?s$' if x[0] == '/' else r'(?i)-r(?:e\w*)?$' if ps else r'-(?!-)\w*[rR]|--r', x) for x in opts) \
+                or ps and any(re.match(r'(?i)-(?:i|fi)\w*$', x) for x in opts):   # -Include, -Filter: some files only
+            return []
+        return [y for x in w[1:cut] if x not in opts for y in (x.split(',') if ps else [x]) if y] + w[cut + 1:]
+
+    def filled(self, word):
+        """What a word can be, its variables filled in: the call's own text for them, else the environment's, else nothing, since each call is a new shell. [] = not known here."""
+        text, out = f'{self.typed or ""}\n{self.raw}', [word]
+        for v in dict.fromkeys(re.findall(r'\$(?:env:)?\w+|\$\{\w+\}', word, re.I)):
+            n = re.sub(r'(?i)^\$(?:env:)?|[{}$]', '', v)
+            sets = re.findall(rf"""(?<![\w$-]){n}=("[^"]*"|'[^']*'|[^\s;&|"']*)""" if self.tn == 'Bash' else rf"""(?i)\$(?:env:)?{n}\s*=\s*("[^"]*"|'[^']*'|[^\s;|]+)""", text)
+            if re.match(r'\d|_$', n) or re.search(r'(?:^|[\s;&|])(?:source|\.|eval)\s', text) or any(re.search(r'[$`(]', x) for x in sets):
+                return []
+            if not sets and re.search(rf'(?<![\w$])(?<!\$\{{){n}\b' if self.tn == 'Bash' else rf'(?i)\${n}\s*(?:\bin\b|[,)])', text):   # read, for, a parameter
+                return []
+            vals = [x.strip('"\'') for x in sets] or [self.uh if n == 'HOME' else os.environ.get(n, '')]
+            out = [x.replace(v, y) for x in out for y in dict.fromkeys(vals)][:16]
+        return [x for x in out if not re.search(r'[$`]', x)]
+
+    def check_wipe(self):
+        """Deny a recursive delete that takes a drive, the home folder, the workspace, a checkout or the worktrees' folder with it, and one of the runtime's work/
+        while runs are in progress; `X/*` and `X/.` are X, {a,b} is each of them, "$X/" with no value is /. A folder inside a checkout passes, a scratch repo too."""
+        if not re.search(r'(?i)\b(?:rm|remove-item|ri|del|erase|rd|rmdir|rimraf|rmtree|rmsync)\b|\s-delete\b', self.raw):
+            return
+        from crafty.lib.guard_localenv import _glob_form
+        kept = [_full(x) for x in [self.ws_root, self.live, self.kit_root, self.conf.org_dir, self.uh, self.uh + '/.claude', *self.main_roots, *self.wt_roots] if x]
+        spare = [self.rt_full, *self.tmp_roots]   # clones there are scratch
+
+        def checkout(f):
+            return osp.exists(_jp(f, '.git')) and any(under(f, r) for r in kept) and not any(under(f, r) for r in spare)
+
+        for w, _, base, seg in self.shell_commands():
+            for word in self.wiped(w, seg):
+                for x in (y for v in self.filled(word) for y in _glob_form(v)):
+                    p = re.sub(r'(?:(?:^|(?<=[\\/]))(?:\.?\*+|\.\?\*|\.)[\\/]*)+$', '', x) or ('.' if x else '')
+                    p = re.sub(r'^~(?=[\\/]|$)', lambda _: self.uh, p)
+                    at = _full('/') if re.fullmatch(r'[\\/]+', p) else resolve(p, base, None)
+                    for f in itertools.islice(glob.iglob(at), 200) if at and re.search(r'[*?]', at) else [at] if at else []:
+                        f = f.rstrip('\\/') or f
+                        f = f + os.sep if f[-1:] == ':' else f
+                        rel = re.split(r'[\\/]', _rel(self.rt_full, f) or '..')
+                        if rel[0] != '..' and (rel == ['.'] or rel[0] == 'work' and len(rel) < 3) and os.environ.get('KIT_ALLOW_RUNTIME_DELETE') != '1' and (act := self.active_work()):
+                            self.deny(f"The runtime's work/ holds runs in progress ({', '.join(act)} written < {params.num('guard.activeWorkHours'):g} h ago): do not delete {word}. "
+                                      'Your own folder (work/agents/<id>), cache/ and logs/ may go; bossy.py cleanup prunes old work; a wipe is for the lead (coordinator).')
+                        if osp.dirname(f) == f or any(under(k, f) for k in kept) or checkout(f) or osp.basename(f) == '.git' and checkout(osp.dirname(f)):
+                            why = f' ({word}: its variable has no value in this call)' if '$' in word and x != word and not re.sub(r'\$(?:env:)?\w+|\$\{\w+\}|[\\/.*]', '', word) and not re.sub(r'[\\/.*]', '', x) else ''
+                            self.deny(f'kit guard: this deletes {f} with all it holds{why}, with no way back. What works: name the folder inside it (node_modules, a build folder, your work folder), '
+                                      f"write \"${{X:?}}/\" for a variable; a worktree: {kit_cmd('dev')} wt remove. A whole repo or root is the owner's to delete, in their own terminal (rule wipe).")
+
     def check_deletes(self):
         """Deny destructive deletes against kit dirs, dependency stores, DB dirs, or protected files."""
         self.check_in_place()
+        self.check_wipe()
         raw, end = self.raw, r'''['"]?(\s|;|\||\)|$)'''
         cd_rx = rf'^\s*({CD_WORDS})\s+(?P<to>.*?)\s*$'
         seg_base = self.here
@@ -1139,15 +1205,11 @@ class _CommandRules:
                         self.off += self.off_layout(h, cur)
         self.check_discard()
 
-    # ---- discard: uncommitted work of a main checkout, thrown away with no way back
-    def check_discard(self):
-        """Deny git reset --hard, checkout / restore of paths, -f switches and clean -f while a main checkout (repos[].checkout, the live kit, the org layer)
-        holds work they would lose; a worktree and any other repo pass. A folder the guard cannot read is skipped (deny only what surely runs there)."""
-        mains = {x.replace('\\', '/').rstrip('/').lower() for x in (_full(r) for r in [*self.main_roots, self.live, self.conf.org_dir] if r) if x}
+    def shell_commands(self):
+        """Each command of the text, a cd, pushd or ( ) followed: (its words without quotes and redirects, what stands before it, its folder, its text)."""
         base = old = self.here
         pushed, shells = [], []
         text = re.sub(r'''("(?:\\.|[^"\\])*"|'[^']*')|(?<!\\)([()])''', lambda x: x[1] or f'\nkit-shell-{"in" if x[2] == "(" else "out"}\n', re.sub(r'\d*>&\d', '', strip_docs(self.raw)))
-        added = {}
         for seg in split_command_segments(text, self.tn):
             if seg.startswith('kit-shell'):   # a cd inside ( ) ends with it
                 if seg.endswith('in'):
@@ -1168,6 +1230,15 @@ class _CommandRules:
                 to = next((x for x in w[1:] if x == '-' or not x.startswith('-')), w[1])
                 base, old = old if to == '-' else self.full_of(to, base), base
                 continue
+            yield w, m[0], base, seg
+
+    # ---- discard: uncommitted work of a main checkout, thrown away with no way back
+    def check_discard(self):
+        """Deny git reset --hard, checkout / restore of paths, -f switches and clean -f while a main checkout (repos[].checkout, the live kit, the org layer)
+        holds work they would lose; a worktree and any other repo pass. A folder the guard cannot read is skipped (deny only what surely runs there)."""
+        mains = {x.replace('\\', '/').rstrip('/').lower() for x in (_full(r) for r in [*self.main_roots, self.live, self.conf.org_dir] if r) if x}
+        added = {}
+        for w, pre, base, seg in self.shell_commands():
             if not (w and re.match(r'(?i)^\\?(?:.*[\\/])?git(?:\.exe)?$', w[0])):
                 continue
             d, i = base, 1
@@ -1189,10 +1260,10 @@ class _CommandRules:
                 continue
             if verb in ('add', 'stage'):
                 named = [self.full_of(x, d) for x in args if not x.startswith('-')]   # a path not read for sure counts as all
-                plain = named and 'xargs' not in m[0] and '--pathspec' not in seg and all(f and osp.exists(f) and under(f, _full(top)) for f in named)
+                plain = named and 'xargs' not in pre and '--pathspec' not in seg and all(f and osp.exists(f) and under(f, _full(top)) for f in named)
                 added.setdefault(top, []).extend(named if plain else [':/'])
                 continue
-            if lost := self.discards(verb, args, d, top, 'xargs' in m[0], added.get(top)):
+            if lost := self.discards(verb, args, d, top, 'xargs' in pre, added.get(top)):
                 self.deny(f'kit guard: git {verb} here would throw away {lost} in the main checkout {top}, with no way back. What works: commit it first '
                           '(crafty.py wt commit, then this in its own call), or do this in your own worktree (crafty.py wt lease; the kit: crafty.py wt new). With nothing to lose '
                           "it is not refused; the owner's own terminal is not affected.")
