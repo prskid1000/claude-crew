@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB, CommitFreeGB (Windows only). Each def names its old function.
-Sections: L22-228 memory · L231-395 gpu · L398-495 locks
+Sections: L22-239 memory · L242-406 gpu · L409-506 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -100,14 +100,25 @@ def commit_low(mem, add=0.0):
     return f' (free commit {free:g} GB, floor {floor:g})' if free is not None and free < floor + add else ''
 
 
-def gate_avail_gb(mem=None):
-    """GB free for new starts over the RAM floor (keep_free_gb): the free RAM, or the free commit over its own floor (gate.keepFreeCommitGB) when that is less."""
+def commit_room(mem, keep):
+    """GB of free commit over gate.keepFreeCommitGB; None: another OS, or the memory check is switched off (keep <= 0)."""
     from .params import param
+    free = (mem or {}).get('CommitFreeGB')
+    return None if free is None or keep <= 0 else float(free) - float(param('gate.keepFreeCommitGB'))
+
+
+def commit_ok(mem, need, keep):
+    """need GB fit into the free commit. Asked beside gate_start_ok: a long wait lowers the RAM floor, never this one (over it a start fails)."""
+    room = commit_room(mem, keep)
+    return room is None or room >= need
+
+
+def gate_avail_gb(mem=None, keep=None):
+    """GB free for new starts, to compare with keep (the caller's RAM floor; default keep_free_gb): the free RAM, or commit_room over keep when that is less."""
     m = mem or sys_mem()
-    ram, keep = ram_avail_gb(m), keep_free_gb(m)
-    if m.get('CommitFreeGB') is None or keep <= 0:   # another OS, or the memory check is switched off
-        return ram
-    return round(min(ram, float(m['CommitFreeGB']) - float(param('gate.keepFreeCommitGB')) + keep), 1)
+    keep = keep_free_gb(m) if keep is None else keep
+    ram, room = ram_avail_gb(m), commit_room(m, keep)
+    return ram if room is None else round(min(ram, room + keep), 1)
 
 
 def ram_avail_gb(mem=None):

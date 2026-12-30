@@ -457,7 +457,7 @@ def test_use_named_lane_wins_over_pick(monkeypatch):
     monkeypatch.setattr(sb, 'get_lane_load', lambda n: loads[n])
     monkeypatch.setattr(sb.gate, 'high_agents', lambda fresh=False: [])
     monkeypatch.setattr(sb, 'sys_mem', lambda: {})
-    monkeypatch.setattr(sb.gate, 'gate_avail_gb', lambda m: 64.0)
+    monkeypatch.setattr(sb.gate, 'gate_avail_gb', lambda m, keep: 64.0)
     monkeypatch.setattr(sb.procs, 'keep_free_gb', lambda: 0.0)
     monkeypatch.setattr(state, 'update_state', lambda *a, **k: None)
     assert sb.select_lane('shop-falcon', 'kitty-1', 0, 'use', '', named=True) == 'shop-falcon'

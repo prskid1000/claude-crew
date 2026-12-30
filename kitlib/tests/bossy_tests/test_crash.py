@@ -9,7 +9,7 @@ import pytest
 from _kit import paths, stops, work
 from bossy.lib import board, crash, crash_gate, start, util
 from crafty.lib import checkpoint
-from helpers import answer, asked, cut_runs, join, key_of, launched
+from helpers import answer, asked, cut_runs, join, key_of, launched, sweep_after
 
 
 # ---- the gate over time: what he left out, a cut nobody has marked, an agent resumed, who takes a task over
@@ -484,14 +484,15 @@ def test_a_picked_area_waits_unnamed_while_its_run_goes_on_under_the_same_id(des
     assert never()
 
 
-def test_a_false_mark_heals_and_its_ask_closes_itself(desk, capsys):
+@pytest.mark.parametrize('by', ['health', 'sweep'])
+def test_a_false_mark_heals_and_its_ask_closes_itself(desk, capsys, by):
     """12-30: a living session was read as gone once; the ask about its quiet agent stayed open with nothing to start."""
     tok = join(capsys, type_='opsy', agent='opsy-1', run='rd', items=['abc12345'])[2]
     checkpoint.checkpoint(agent='opsy-1', run='rd', step='build', evidence='x', next='ship')
     join(capsys, type_='kitty', agent='kitty-b', run='rb', items=['abc12346'])
     _row(tok, holderStart=util.now().isoformat())
     desk.dead.add(1)
-    board.set_crashed()
+    board.set_crashed() if by == 'health' else sweep_after(tok, 1)
     assert sorted(asked()) == ['kitty-b', 'opsy-1']
     desk.dead.clear()
     time.sleep(0.01)
@@ -508,6 +509,20 @@ def test_a_false_mark_heals_and_its_ask_closes_itself(desk, capsys):
     time.sleep(1.1)
     desk.crash()
     assert sorted(asked()) == ['kitty-b', 'opsy-1'] and crash_gate.ask_first('opsy-1', 'rd')   # a real cut asks anew
+
+
+@pytest.mark.parametrize('route', ['quiet', 'forced'])
+def test_a_mark_for_a_quiet_agent_stays_his_to_answer(desk, capsys, route):
+    """Its session process lives, so nothing but its own work or his word takes it back: only a mark that said `the process is gone` heals."""
+    tok = join(capsys, type_='kitty', agent='kitty-q', run='r1', items=['abc12345'])[2]
+    old = (util.now() - datetime.timedelta(hours=5)).isoformat()
+    _row(tok, joined=old, beat=old, transcript='', holderStart=old)
+    sweep_after(tok, 24) if route == 'quiet' else board.board('leave', agent='kitty-q', run='r1', force=True)
+    before = asked(), bool(crash_gate.ask_first('kitty-q', 'r1'))
+    time.sleep(0.01)
+    board.set_crashed()
+    row = next(r for r in board.rows() if r['agent'] == 'kitty-q')
+    assert row['status'] == 'left' and row['crashed'] and (asked(), bool(crash_gate.ask_first('kitty-q', 'r1'))) == before == (['kitty-q'], True)
 
 
 def test_his_word_for_one_agent_starts_that_agent_only(desk, capsys, monkeypatch):

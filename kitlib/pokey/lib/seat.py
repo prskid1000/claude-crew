@@ -1,12 +1,12 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again) · 5 STOP (end your turn).
-Sections: L18-83 records · L86-155 logins · L158-340 verb"""
+Sections: L18-83 records · L86-155 logins · L158-342 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
 from _kit import cli, clock, params, paths, status
 from _kit.config import dig as mem_, setting
-from _kit.gate import free_gb, keep_free_gb
+from _kit.gate import commit_low, commit_room, free_gb, keep_free_gb, sys_mem
 from _kit.jsonio import read_json, write_atomic
 from _kit.leases import update_lease
 from _kit.locks import machine_lock
@@ -201,8 +201,10 @@ def seat(action: Literal['acquire', 'release', 'status', 'capacity', 'cleanup'],
     if action == 'capacity':
         fg = free_gb()
         kf = keep_free_gb_ or keep_free_gb()
-        n = max(1, int((fg - kf) // max(0.1, need)))
-        print(f'CAPACITY {kind} {n} (free RAM {num(fg)} GB, keep {num(kf)} GB, ~{num(need)} GB a seat)')
+        mem = sys_mem()
+        room = commit_room(mem, kf)
+        n = max(1, int(min(fg - kf, fg - kf if room is None else room) // max(0.1, need)))
+        print(f'CAPACITY {kind} {n} (free RAM {num(fg)} GB, keep {num(kf)} GB, ~{num(need)} GB a seat){commit_low(mem, fg - kf)}')
         return 0
     if action == 'cleanup':
         return _cleanup(sx, bool(run or run_dir), run_name, dry_run)

@@ -353,7 +353,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
             backfills += 1 if e.get('backfill') else 0
             promised += max(0.0, float(e.get('need') or 0) - os_.tree_gb(int(e['pid']), snap))
         mem = G.sys_mem() or {}
-        return {'avail': G.gate_avail_gb(mem), 'ram': G.ram_avail_gb(mem), 'mem': mem, 'total': float(mem.get('TotalGB') or 0), 'promised': round(promised, 1), 'running': running, 'backfills': backfills, 'snap': snap}
+        return {'avail': G.gate_avail_gb(mem, keep_free_gb), 'ram': G.ram_avail_gb(mem), 'mem': mem, 'total': float(mem.get('TotalGB') or 0), 'promised': round(promised, 1), 'running': running, 'backfills': backfills, 'snap': snap}
 
     deadline, queued_at = time.time() + wait_minutes * 60, time.time()
     learned = f' (learned from {len(peaks)} runs)' if need_gb <= 0 and len(peaks) >= 2 else ''
@@ -372,9 +372,9 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
             with _mutex(G) as got:
                 if not got:
                     continue
-                s = get_state()
                 if keep_cfg:
                     keep_free_gb = G.keep_free_gb()
+                s = get_state()
                 queue = get_queue()
                 if heap_base > 0 and need_gb <= 0 and len(queue) >= 2:
                     share = math.floor((s['avail'] - s['promised'] - keep_free_gb) / len(queue) - 0.5)
@@ -417,7 +417,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                             heap = room
                             left = s['avail'] - s['promised'] - need
                     waited = (clock.now(naive=True) - since).total_seconds()
-                    if not dh and G.gate_start_ok(left, keep_free_gb, waited / 60, s['total']) and (max_parallel <= 0 or s['running'] < max_parallel):
+                    if not dh and G.commit_ok(s['mem'], need + s['promised'], keep_free_gb) and G.gate_start_ok(left, keep_free_gb, waited / 60, s['total']) and (max_parallel <= 0 or s['running'] < max_parallel):
                         if heap > 0:
                             cmd = build_heap.set_gate_heap(heap_tool, heap, cmd)
                         reserved = need   # an OOM near this = failure

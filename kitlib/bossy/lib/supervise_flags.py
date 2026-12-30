@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-838 supervise"""
+Sections: L22-839 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -509,7 +509,8 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         seat_gb = max(0.1, float(sg if isinstance(sg, (int, float, str)) and sg != '' else 1))
     except ValueError:
         seat_gb = 1.0   # a malformed setting never breaks the sweep
-    out.append(f"qa seats: {taken} taken of {taken + max(0, int((float(mem.get('AvailGB') or 0) - keep_free) // seat_gb))}")
+    fit, room = float(mem.get('AvailGB') or 0) - keep_free, gate.commit_room(mem, keep_free)
+    out.append(f"qa seats: {taken} taken of {taken + max(0, int((fit if room is None else min(fit, room)) // seat_gb))}")
     # RAM rows: browsers, phones, builds; one process snapshot, each counted once
     ps = sweep_procs()
     kids, by_id, seen = {}, {}, {}

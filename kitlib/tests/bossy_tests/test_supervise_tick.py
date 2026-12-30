@@ -295,8 +295,12 @@ def test_a_new_red_item_rings_the_box_once(kit_env, monkeypatch, capsys):
     assert beat(act('DECISION dec-1: ship?', 'DECISION'), act('JOB STOPPED kit/c at tests', 'JOB STOPPED')) == []   # their own scripts rang them
     assert beat(act('gone soon'), wait=False) == []   # no wait runs: the row waits, none is lost
     assert beat() == ['gone soon -> do it']
-    assert beat(act('fixed at once'), wait=False) == beat(minutes=70) == []   # gone an hour before a wait printed it
+    assert [beat(*f, wait=False) for f in [[act('fixed at once')]] + [[]] * 7] == [[]] * 8 and beat() == []   # gone an hour before a wait printed it
     assert beat(act('RAM 91% used')) == ['RAM 91% used -> do it']   # back after more than an hour: new
+    assert beat(act('RAM 91% used'), minutes=480) == beat(act('RAM 91% used')) == []   # the server was down for a night
+    for a, b in (('STALLED: checky-143 waits 5 min', 'STALLED: checky-150 waits 5 min'), ('JOB LATE kit/fix-2: 40 min', 'JOB LATE kit/fix-3: 40 min'),
+                 ('ATTENTION web/app!10369 opened', 'ATTENTION web/app!10365 opened'), ('HANDOFF devy-3 (wave) 5 min', 'HANDOFF devy-4 (wave) 5 min')):
+        assert len(beat(act(a))) == len(beat(act(a), act(b))) == 1 and beat(act(a.replace('5 min', '9 min')), act(b)) == []   # a numbered name is another item, a count is not
 
 
 def test_reap_guard_land_queue(kit_env):
@@ -757,7 +761,7 @@ def test_low_free_memory_of_the_machine_still_wakes(kit_env, monkeypatch, pct, w
     from bossy.lib import hooks, supervise
     monkeypatch.setattr(hooks, 'run', lambda *a, **k: [])
     flags = []
-    supervise.sec_guards(types.SimpleNamespace(pct=pct, auto_fix=False, phase=lambda t: None, add=lambda x: None, flag=lambda *a: flags.append(a[0])))
+    supervise.sec_guards(types.SimpleNamespace(pct=pct, mem={}, auto_fix=False, phase=lambda t: None, add=lambda x: None, flag=lambda *a: flags.append(a[0])))
     assert flags == (['ACT'] if wakes else [])
 
 

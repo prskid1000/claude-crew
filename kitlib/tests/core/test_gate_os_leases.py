@@ -50,7 +50,7 @@ def test_gate_pure_and_tickets(monkeypatch):
 
 
 @pytest.mark.parametrize('case', ['cache', 'commit', 'free commit'])
-def test_gate_avail_gb(case, monkeypatch):
+def test_gate_avail_gb(case, monkeypatch, capsys, kit_env, tmp_path):
     av = gate.gate_avail_gb
     if case == 'cache':
         assert av({'AvailGB': 13.6, 'CacheGB': 21, 'TotalGB': 64, 'CommitGB': 0}) == pytest.approx(24.1)   # sys_mem() always has all four keys
@@ -68,6 +68,26 @@ def test_gate_avail_gb(case, monkeypatch):
             got = []
             sup.sec_flags(types.SimpleNamespace(auto_fix=False, phase=lambda n: None, ram_need=4, keep_free=10, res=[], mem={'AvailGB': 40.0, 'CommitFreeGB': free}, flag=lambda lv, text, act: got.append(text)))
             assert got == red
+        low = dict(m, CommitFreeGB=9.0)   # 3 GB over the floor
+        assert gate.commit_ok(low, 3, 10) and not gate.commit_ok(low, 3.5, 10) and gate.commit_ok(m, 99, 10)
+        assert av(low, 3.2) - 3.2 == pytest.approx(3.0)   # a caller with a lower RAM floor of its own gets no more commit
+        from envy.lib import procs
+        monkeypatch.setattr(procs, 'need_gb', lambda e, s: 3.5)
+        monkeypatch.setattr(procs, 'keep_free_gb', lambda: 3.2)
+        for free, ok in ((9.0, False), (9.5, True)):
+            monkeypatch.setattr(gate, 'sys_mem', lambda free=free: dict(m, CommitFreeGB=free))
+            assert procs.test_room('e', {}, 0) == procs.test_room('e', {}, 99) == ok   # no long wait lowers it
+        from crafty.lib import gate as builds
+        from pokey.lib import seat
+        monkeypatch.setattr(gate, 'sys_mem', lambda: dict(low, AvailGB=40.0, FreeGB=40.0))
+        monkeypatch.setattr(gate, 'disk_hold', lambda *a, **k: None)
+        monkeypatch.setenv('KIT_GATE_SINCE', (dt.datetime.now(dt.timezone.utc) - dt.timedelta(minutes=25)).isoformat())
+        assert builds.gate('echo hi', dir=str(tmp_path), wait_minutes=0.02, need_gb=3.5, keep_free_gb=10.0) == 3   # nor in the build gate
+        monkeypatch.setattr(seat, 'sys_mem', gate.sys_mem)
+        monkeypatch.setattr(seat, 'free_gb', lambda: 40.0)
+        capsys.readouterr()
+        seat.seat('capacity', keep_free_gb_=10.0)
+        assert capsys.readouterr().out.startswith('CAPACITY web 2 ')
         monkeypatch.setenv('CLAUDE_GATE_KEEP_FREE_GB', '-1000')
         assert av(dict(m, CommitFreeGB=0.7)) == 13.3   # the memory check switched off: both floors
     else:   # commit over gate.commitRatio (0.95) x RAM counts as used

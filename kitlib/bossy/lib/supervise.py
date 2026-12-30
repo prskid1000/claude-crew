@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-410 board · L413-524 status · L527-698 tracker ·
-  L701-845 QA · L848-886 decisions · L889-942 retro · L945-986 anomalies · L989-1176 sweep · L1179-1216 server ·
-  L1219-1446 heartbeat
+Sections: L27-30 helpers · L33-161 context · L164-292 workflows · L295-413 board · L416-527 status · L530-701 tracker ·
+  L704-848 QA · L851-889 decisions · L892-945 retro · L948-989 anomalies · L992-1179 sweep · L1182-1219 server ·
+  L1222-1449 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -132,9 +132,10 @@ class Sweep:
         return list(srep.background_call(name, entry, list(a), learn, cost) or [])
 
 
-def mark_left(e, as_='crashed', guess=False):
+def mark_left(e, as_='crashed', guess=False, gone=False):
     """Update-BoardEntry: status left + <as_> stamp -> True. Never `finished` for an open work unit (guess: nor an open checkpoint): the row
-    stays, is cut (crashed) after its two silent hours or with its session, and is offered at the next start."""
+    stays, is cut (crashed) after its two silent hours or with its session, and is offered at the next start. gone: its session process is (board.set_crashed heals
+    that mark alone when the process runs after all)."""
     from _kit import work
     from bossy.lib import units
     if units.landed(e):   # evidence, no guess
@@ -147,6 +148,8 @@ def mark_left(e, as_='crashed', guess=False):
     def ch(x):
         x['status'] = 'left'
         x[as_] = stored()
+        if gone:
+            x['holderGone'] = x[as_]
         return x
     util.update_entry(f, ch)
     return True
@@ -300,7 +303,7 @@ def sec_board(sw):
     for e in entries:
         if board.holder_gone(e, entries):
             if sw.auto_fix:
-                mark_left(e)
+                mark_left(e, gone=True)
                 sw.flag('INFO', f"auto-fixed: board entry {e.get('agent')} ({e.get('run')}) marked left: its session process {e.get('holderPid')} is gone", 'Its work if unfinished: bossy.py start -List.')
             else:
                 sw.flag('WATCH', f"board entry {e.get('agent')} ({e.get('run')}): its session process {e.get('holderPid')} is gone", "the server's sweep marks it left (not under a stop of everything); bossy.py start -List lists its work.")

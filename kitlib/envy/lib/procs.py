@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-103 base · L106-328 processes · L331-459 history and RAM · L462-810 starts"""
+Sections: L21-103 base · L106-328 processes · L331-460 history and RAM · L463-811 starts"""
 import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -429,7 +429,8 @@ def keep_free_gb():
 
 def pressure():
     """Pressure: why other envs' idle services should make room (None: no pressure)."""
-    if gate.gate_avail_gb(gate.sys_mem()) < keep_free_gb():
+    keep = keep_free_gb()
+    if gate.gate_avail_gb(gate.sys_mem(), keep) < keep:
         return 'RAM below the keep-free floor'
     w = 0
     for f in glob.glob(osp.join(paths.kit_path('build-gate'), 'queue', '*.json')):
@@ -455,8 +456,8 @@ def pressure():
 
 
 def test_room(e, s, waited_min):
-    m = gate.sys_mem()
-    return _gate_start(gate.gate_avail_gb(m) - need_gb(e, s), keep_free_gb(), waited_min, float(m['TotalGB']))
+    m, need, keep = gate.sys_mem(), need_gb(e, s), keep_free_gb()
+    return gate.commit_ok(m, need, keep) and _gate_start(gate.gate_avail_gb(m, keep) - need, keep, waited_min, float(m['TotalGB']))
 
 
 # ---- starts: RAM room, service starts, dependencies, DB chores

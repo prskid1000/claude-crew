@@ -844,3 +844,14 @@ def test_faults_act_waits_while_the_clone_lags_the_fault_table(kit_env, monkeypa
     for f in (ss.supervise_flags_faults, ss.supervise_flags_parity):
         got = f(sw=object())
         assert [x['level'] for x in got] == ['WATCH'] and 'did not run' in got[0]['what']
+
+
+@pytest.mark.parametrize('free, seats', [(None, 20), (9.0, 2), (0.7, 0)])
+def test_qa_seats_line_counts_free_commit(kit_env, monkeypatch, free, seats):
+    """The sweep's seat line promises no seat the free commit cannot hold."""
+    real = sfl.util.param
+    monkeypatch.setattr(sfl.util, 'param', lambda k, *a, **kw: 1.5 if k == 'qa.seatGB' else real(k, *a, **kw))
+    mem = {'TotalGB': 64.0, 'AvailGB': 40.0, 'FreeGB': 40.0, 'CacheGB': 0.0, 'CommitGB': 0.0}
+    monkeypatch.setattr(sfl, '_mem', lambda: mem if free is None else dict(mem, CommitFreeGB=free))
+    monkeypatch.setattr(sfl.gate, 'keep_free_gb', lambda *a: 10.0)
+    assert f'qa seats: 0 taken of {seats}' in sfl.supervise_guard_resources()

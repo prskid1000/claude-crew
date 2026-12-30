@@ -4,7 +4,7 @@ owner ACT (decision, deploy ask) wakes again every supervise.ownerRecheckHours; 
 lines are the sweep's `wake` (its beat interval, its result line).
 Ring: `rings` picks the ACTs whose wake row `bossy.py wake wait` gives the coordinator, each item once while it stays open.
 Usage: imported by bossy.lib.supervise (no CLI). Exit codes: none (library).
-Sections: L17-29 keys · L32-104 acts
+Sections: L17-29 keys · L32-111 acts
 """
 import re
 
@@ -70,17 +70,24 @@ def update_acts(state, flags, now, ran, act_sec=None, owner_recheck_hours=4.0):
 RUNG = ('DECISION', 'ENV-FIX', 'JOB STOPPED', 'WAKE')   # decide.py and land_jobs.py ring these themselves; WAKE: no wait runs, so no row helps
 
 
+REF = re.compile(r'(?<![\w.!#-])[a-z][\w./]*(?:-[a-z][\w./]*)*[-!#]\d+(?:-\d+)*(?![\w.])', re.I)   # devy-3, kit/fix-2, web/app!17: a name, no count
+
+
 def ring_key(f):
-    """One item across sweeps: an orphan or a task clock by its subject (its text tells the changing state), else flag_key."""
+    """One item across sweeps: an orphan or a task clock by its subject (its text tells the changing state), else flag_key and the numbered names in it."""
     kind = str(f.get('kind') or '')
-    return f"{kind} {re.sub('^.*, task ', '', str(f['who']))}".lower() if kind in ('ORPHAN', 'TASK CLOCK') and f.get('who') else flag_key(f.get('what', ''))
+    if kind in ('ORPHAN', 'TASK CLOCK') and f.get('who'):
+        return f"{kind} {re.sub('^.*, task ', '', str(f['who']))}".lower()
+    what = str(f.get('what') or '')
+    return ' '.join([flag_key(what), *sorted({x.lower() for x in REF.findall(what)})])
 
 
 def rings(state, flags, now, busy, recheck_hours=4.0, forget_minutes=60.0):
     """[(key, line)]: the ACTs to ring now. state['rung'] = {key: {at, seen}} says each open item once (an owner item again every recheck_hours), across
-    restarts; an item gone forget_minutes is new again. busy(flag): an agent already has the fix: no ring until that ends."""
+    restarts; an item gone forget_minutes is new again (up to the last sweep: a server that was down saw nothing go). busy(flag): an agent already has the fix: no ring until that ends."""
     first, stamp, out = not isinstance(state.get('rung'), dict), stored(now), []
-    rung = {} if first else {k: o for k, o in state['rung'].items() if now - epoch(o.get('seen')) < 60 * forget_minutes}
+    last = epoch(state.get('rungAt')) or now
+    rung = {} if first else {k: o for k, o in state['rung'].items() if last - epoch(o.get('seen')) < 60 * forget_minutes}
     for f in flags:
         if f.get('level') != 'ACT':
             continue
@@ -95,7 +102,7 @@ def rings(state, flags, now, busy, recheck_hours=4.0, forget_minutes=60.0):
         rung[k] = {'at': stamp, 'seen': stamp}
         if o or not (first or kind in RUNG):   # the first sweep with this code: what is open was told before
             out.append((k, f"{str(f.get('what', ''))[:150]} -> {str(f.get('action', ''))[:140]}"))
-    state['rung'] = rung
+    state['rung'], state['rungAt'] = rung, stamp
     return out
 
 

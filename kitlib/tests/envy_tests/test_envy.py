@@ -464,7 +464,7 @@ def test_env_loop_ticks(monkeypatch, tmp_path, case):
              'procs': ns(get_loop_stamp=stamp, add_ram_sample=lambda gb: None, pressure=lambda: '', svc_pids=lambda e, s, x, snap: [], tree_gb=lambda p, snap: 1.0,
                          find_new_log_line=lambda f, p, pos: 'OutOfMemoryError' if case == 'demand' else '', stop_svc=stop, healthy=lambda e, s: False, grace_min=lambda e, s: 5,
                          start_min=lambda s: 5, start_pwsh=lambda a, d, t, f: log.append(' '.join(a)) or 123, db_chores=lambda e, x, c: []),
-             'gate': ns(gate_avail_gb=lambda m: 8.0, sys_mem=lambda: {}), 'os_': ns(proc_snap=lambda: {}), 'params': ns(add_obs=lambda k, v: log.append(f'obs {k}')),
+             'gate': ns(ram_avail_gb=lambda m: 8.0, sys_mem=lambda: {}), 'os_': ns(proc_snap=lambda: {}), 'params': ns(add_obs=lambda k, v: log.append(f'obs {k}')),
              'state': ns(update_state=lambda e, f: f(st), read_state=read, prune=lambda x, e: None, mine=lambda p: {'pid': p, 'pstart': 'x'}, client_pids=lambda port, pids, any_=False: True,
                          get_idle_block=lambda x, e: [], get_idle_services=idle, idle_why=lambda g, p: 'idle', owned=lambda x: False, leased=lambda need: True, state_file=lambda e: 'f'),
              'config': ns(env_services=lambda e: svcs, managed=lambda s: True, closure=lambda e, ns_: list(ns_), event=lambda e, k, d: log.append(f'event {k}'), now=lambda: 'now',
@@ -505,14 +505,14 @@ ROOM_WANT = {
 }
 
 
-@pytest.mark.parametrize('case', ['room', 'cpu-calms', 'cpu-queue', 'behind', 'ram'])
+@pytest.mark.parametrize('case', ['room', 'cpu-calms', 'cpu-queue', 'behind', 'ram', 'commit'])
 def test_wait_room_admits_queues_and_gives_up(monkeypatch, tmp_path, capsys, case):
     """shared_builds wait_room per case: room at once, busy CPU that calms, first in the CPU queue starts anyway, behind another start, no RAM raises.
     The cases run its helpers: _room_ticket, _room_cpu_admit, _room_mark, _room_none, _room_end."""
     import datetime
     from envy.lib import shared_builds as sb
     ns, log, st, clock = types.SimpleNamespace, [], {'services': {}}, [datetime.datetime(2026, 1, 1, 10, 0, tzinfo=datetime.timezone.utc)]
-    cpus = {'room': [10], 'cpu-calms': [95, 10], 'cpu-queue': [95], 'behind': [95, 10], 'ram': [10]}[case]
+    cpus = {'room': [10], 'cpu-calms': [95, 10], 'cpu-queue': [95], 'behind': [95, 10], 'ram': [10], 'commit': [10]}[case]
     ticks = {'n': 0}
 
     def sleep(s):
@@ -526,7 +526,7 @@ def test_wait_room_admits_queues_and_gives_up(monkeypatch, tmp_path, capsys, cas
         f(st)
         x = st['services'].get('api') or {}
         log.append(f"{x.get('status')} {x.get('waitFor')} {x.get('why', '')}".strip())
-    fakes = {'_now': lambda: clock[0], 'time': ns(sleep=sleep), 'sys_mem': lambda: {'TotalGB': 16}, 'gate': ns(gate_avail_gb=lambda m: 8.0),
+    fakes = {'_now': lambda: clock[0], 'time': ns(sleep=sleep), 'sys_mem': lambda: {'TotalGB': 16}, 'gate': ns(gate_avail_gb=lambda m, keep: 8.0, commit_ok=lambda *a: case != 'commit'),
              '_gate_start_ok': lambda room, keep, mins, total: case != 'ram', 'start_cost_sec': lambda e, s: 30.0, 'start_queue_dir': lambda: str(tmp_path),
              'get_start_queue_head': lambda: {'pid': 1, 'env': 'shop', 'service': 'other'} if case == 'behind' else None, 'test_lane_high': lambda e: False,
              'procs': ns(need_gb=lambda e, s: 2.0, keep_free_gb=lambda: 1.0, get_sys_cpu=cpu), 'params': ns(param=lambda k: 0, add_obs=lambda k, v, *a: log.append(f'obs {k} {a}')),
@@ -541,7 +541,7 @@ def test_wait_room_admits_queues_and_gives_up(monkeypatch, tmp_path, capsys, cas
         raised = str(ex)
     got = {'log': '; '.join(log), 'raised': raised, 'ticks': ticks['n'], 'files': sorted(p.name for p in tmp_path.iterdir()),
            'out': [l.split(' ', 1)[1].rsplit(' by ', 1)[0] for l in capsys.readouterr().out.splitlines()]}
-    assert got == ROOM_WANT[case], got
+    assert got == ROOM_WANT['ram' if case == 'commit' else case], got   # no free commit: held as without RAM
 
 
 def test_restore_plan_steps_drops_objects_and_fallbacks(monkeypatch):

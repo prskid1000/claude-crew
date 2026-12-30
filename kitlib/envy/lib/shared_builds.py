@@ -1,7 +1,7 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L27-74 small helpers · L77-360 shared builds · L363-497 java incremental · L500-592 lane pick · L595-742 start room ·
-  L745-848 thin artifacts · L851-973 lane priority · L976-1013 static server · L1016-1111 restore plan"""
+Sections: L27-74 small helpers · L77-360 shared builds · L363-497 java incremental · L500-593 lane pick · L596-743 start room ·
+  L746-849 thin artifacts · L852-974 lane priority · L977-1014 static server · L1017-1112 restore plan"""
 import datetime, glob, hashlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -534,7 +534,8 @@ def select_lane(e, agent, k, action, id_, pinned='', named=False):
     if action not in ('deploy', 'use', 'task') or (named and action != 'deploy'):   # use -Env rm-falcon: that lane, never a pick (kitty-envfix-8 2026-12-08)
         return pinned or e
     # owner 2026-11-17: a warm lane (services up or a train) first, even shared; a cold one only past the queue wait
-    room = gate.gate_avail_gb(sys_mem()) - procs.keep_free_gb()
+    keep = procs.keep_free_gb()
+    room = gate.gate_avail_gb(sys_mem(), keep) - keep
 
     def fits(n):
         return sum(float(procs.need_gb(n, s) or 0) for s in config.env_services(n) if config.managed(s)) <= room
@@ -627,8 +628,8 @@ def wait_room(e, s):
         while True:   # write-ok: ticket and admit once; the service mark only when the reason changes
             m = sys_mem()
             cpu = 0 if small else procs.get_sys_cpu()   # a small start (localEnv.cpuSmallStartSec) never waits for CPU
-            avail = gate.gate_avail_gb(m)
-            ram_ok = _gate_start_ok(avail - need, keep, (_now() - t0).total_seconds() / 60, m['TotalGB'])
+            avail = gate.gate_avail_gb(m, keep)
+            ram_ok = gate.commit_ok(m, need, keep) and _gate_start_ok(avail - need, keep, (_now() - t0).total_seconds() / 60, m['TotalGB'])
             cpu_ok = cpu is None or cpu < cpu_max
             if ram_ok and cpu_ok:
                 if o['cpu0']:   # a busy CPU that calmed down: how long it stayed busy

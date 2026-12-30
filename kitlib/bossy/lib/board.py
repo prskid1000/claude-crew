@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-612 helpers · L615-857 check · L860-937 verbs · L940-1052 handoffs"""
+Sections: L18-613 helpers · L616-858 check · L861-938 verbs · L941-1053 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -176,15 +176,16 @@ def holder_gone(e, every=None):
 
 def set_crashed():
     """Mark board rows whose holder processes disappeared (crash/reboot) as left + crashed, returning affected rows; a row marked
-    whose transcript moved since, or whose session process runs after all, works again (2026-12-11: resumed agents ran up to 1.7 h on rows marked crashed)."""
+    whose transcript moved since, or marked for a gone session process that runs after all, works again (2026-12-11: resumed agents ran up to 1.7 h on rows marked crashed)."""
     out, every = [], rows()
     for e in every:
         if holder_gone(e, every):
-            _set(e['_file'], status='left', crashed=paths.kit_stamp())
+            at = paths.kit_stamp()
+            _set(e['_file'], status='left', crashed=at, holderGone=at)
             out.append(e)
         elif e.get('crashed') and e.get('status') == 'left' and not any(e.get(k) for k in ('takenOverBy', 'handoffBrief', 'paused', 'stopped', 'finished')) \
                 and (_tx_moved(e, every) > (util.parse_at(e['crashed']) or util.now()).timestamp()
-                     or e.get('holderStart') and util.holder_alive(e) is True and not _rejoined(e, every)):   # no start: a reused pid
+                     or e.get('holderGone') == e['crashed'] and e.get('holderStart') and util.holder_alive(e) is True and not _rejoined(e, every)):   # only a mark that said the process is gone (a quiet or forced one stays his to answer); no start: a reused pid
             _set(e['_file'], status='working', crashed=None, resumedAt=paths.kit_stamp())
     return out
 
