@@ -236,6 +236,7 @@ def test_close_step_failed_goes_to_a_checky_that_fixes_data():   # the steppy ru
     assert 'Read (offset, limit)' in by['close:F1']['prompt']   # TOOLS from the prelude (learny-14)
     assert by['close-retry:F1']['agentType'] == 'checky' and 'FIX:' in by['close-retry:F1']['prompt'] and 'C9 no row' in by['close-retry:F1']['prompt']
     assert 'what the refusal names' in by['close-retry:F1']['prompt'] and 'however long' in by['close:F1']['prompt']   # a refused patch is fixed; a step never gives up its command
+    assert 'open rows sent: ' in by['close-retry:F1']['prompt'] and 'open rows sent: ' not in by['close:F1']['prompt']   # a lost row is named to the one who repairs the file
     assert 'whatever request was relayed before them' in by['record-args']['prompt']
     sent = [re.findall(r'-ExpectOpen (\d+)', by[k]['prompt']) for k in ('close:F1', 'close-retry:F1')]
     assert all(len(x) == 2 and len(set(x)) == 1 for x in sent), sent   # the check and the publish carry the open-row count

@@ -1,7 +1,7 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-502 publish"""
-import contextlib, datetime as dt, getpass, json, os, os.path as osp, re, sys
+Sections: L16-506 publish"""
+import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
 from _kit.clock import parse as when   # an ISO stamp (naive = local) -> aware datetime | None
@@ -152,15 +152,18 @@ class _Publish:
                 continue
             sup = bool(item.get('retest')) and not any(i.get('retest') for i in L(run.get('items')) if s(i.get('code')) == c)
             h['fail'] += int(r.get('fail') or 0) if not sup else len([f for f in L(r.get('failIds')) if s(f) not in only]) if r.get('failIds') is not None and only else 0
+            h['pass'] += int(r.get('pass') or 0)   # a retest repeats the FAILs only: the round it retests keeps its passes
             if sup:
                 continue
-            for k in ('pass', 'notTested', 'notTestedHold', 'pending'):
+            for k in ('notTested', 'notTestedHold', 'pending'):
                 h[k] += int(r.get(k) or 0)
             old = [f"{r.get('notTested')} check(s), blocker not recorded: finalize -Code {c} again"] if int(r.get('notTested') or 0) else []   # a finalize.json from before ntWhy
             h['ntWhy'] += [f'{c}/{s(w)}' for w in L(r.get('ntWhy')) or old]
             h['unproven'] += [f'{c}/{s(u)}' for u in L(r.get('unproven'))]
             if r.get('bugError'):
                 h['bugError'] = f"{c}: {r['bugError']}"
+        for f in glob.glob(f'{glob.escape(self.d)}/round-*/finalize.json') if item.get('retest') else []:   # a retest on the same code: its own earlier rounds
+            h['pass'] += sum(int(t.get('pass') or 0) for t in L((read_json(f) or {}).get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker'))
         return h
 
     def add_new_defects(self, st, defects):   # never a subtask (owner 2026-12-18): this feature -> QA<n> Items + one comment on the tested task; defect other -> one [Bug] each (bug_parent)
@@ -448,8 +451,9 @@ class _Publish:
         qa = {'icon': icon, 'retest': bool(self.item.get('retest')), 'env': self.target, 'date': self.date, 'pass': c['pass_'], 'total': len(c['mine']) - oos, 'fails': ids(c['own']),
               'untested': rec['ntWhy'], 'oos': oos or '', 'unproven': ids(c['unp']), 'pend': pend or '', 'late': [s(v) for v in rec['late']],
               'known': [f"{s(k.get('id'))} ({s(k.get('knownBug')).strip()})" for k in c['known_fails']]}
-        if c['all_fails'] and not (c['pass_'] or c['own'] or c['nt'] or pend or self.sibling_hold(st.get('id'))['pass']):   # the reader sees why it does not close
-            qa['noPass'] = True
+        sib = self.sibling_hold(st.get('id'))
+        if (c['all_fails'] or oos) and not (c['pass_'] or c['own'] or c['nt'] or pend or any(sib[k] for k in ('pass', 'fail', 'notTested', 'pending'))):   # the reader sees why it does not close
+            qa.update(noPass=True, oos=f"{oos} ({', '.join(rec['oosIds'])})" if oos else '')
         if news:
             b = self.try_say(lambda: self.add_new_defects(st, news), 'record the new defects (Items, [Bug])') or {}
             oth = [n for n in news if eq(n.get('defect'), 'other')]
