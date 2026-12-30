@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1099 guard state · L1102-1125 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1100 guard state · L1103-1126 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -685,9 +685,10 @@ class _Guard(_FileRules, _CommandRules):
         return kit > 0
 
     def caller_export(self, cmd, free):
-        """cmd with the caller's transcript in front when it runs a kit entry script, else cmd; an inherited one is overwritten. Not free (a person may be asked): as typed,
-        since only an 'allow' can carry the change and it would skip the prompt."""
-        if not free or 'transcript_path' not in self.in_ or not re.search(r'\b(bossy|crafty|kitbag)\.py\b', cmd):
+        """cmd with the caller's transcript in front when it runs a kit entry script, else cmd; an inherited one is overwritten. A crew agent's: before any script or inline
+        code, which may call the kit itself (_kit.decisions.caller). Not free (a person may be asked): as typed, since only an 'allow' can carry the change and it would skip the prompt."""
+        runs = r'\b(bossy|crafty|kitbag)\.py\b' + (r'|(?i:\b(?:python[\d.]*|py|node|pwsh|powershell|(?:ba|z)?sh)\b|(?:^|[;&|(])\s*\.{0,2}/)' if _s(self.in_.get('agent_id')) else '')   # ref-ok: shells it may start
+        if not free or 'transcript_path' not in self.in_ or not re.search(runs, cmd):
             return cmd
         from bossy.ctx_hook import transcript_of
         tx, sh = transcript_of(self.in_), self.tn == 'Bash' or _ieq(self.tool, 'Monitor')   # Monitor runs bash

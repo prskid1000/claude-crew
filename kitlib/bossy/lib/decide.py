@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-189 helpers · L192-298 ask · L301-379 list · L382-487 answer · L490-517 wait · L520-728 record · L731-913 check ·
-  L916-971 verb"""
+Sections: L22-189 helpers · L192-301 ask · L304-382 list · L385-495 answer · L498-525 wait · L528-738 record · L741-923 check ·
+  L926-981 verb"""
 import datetime, functools, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -233,6 +233,9 @@ def _ask(d, a):
         return 2
     parts = option_parts(a['options'])
     opts = decisions.choices(parts, a['recommend'])
+    if a['kind'] == 'envfix' and a['gate']:
+        print('REFUSED decide ask: an ENV-FIX is work for the fixer, no yes: it takes no -Gate. A yes: decide ask -Gate <gate> without -Kind envfix')
+        return 1
     from bossy.lib import outcomes
     gap = outcomes.ask_gap(a['kind'], a['context'], a['question'], opts, a['recommend'], ' '.join(a['options']), a['diagnostic'], d)
     if gap:
@@ -248,7 +251,7 @@ def _ask(d, a):
     o = {'id': task_items.new_name('envfix' if a['kind'] == 'envfix' else 'dec', q, d, cap=16), 'kind': a['kind'], 'run': a['run'],
          'agent': a['agent'], 'item': a['item'], 'question': q, 'options': opts, 'recommend': a['recommend'], 'blocking': not a['fyi'],
          'contracts': contracts_path(a['contracts']), 'status': 'pending', 'at': paths.kit_stamp(), 'task': task, 'mrs': [util.mr_ref(m) for m in config.split_list(a['mrs'])],
-         'commit': a['commit'], 'parentId': a['parent_id'], 'gate': a['gate'] if a['gate'] in GATES else None}
+         'commit': a['commit'], 'parentId': a['parent_id'], 'gate': a['gate'] if a['gate'] in GATES else None, 'askedBy': decisions.caller()}
     sr = outcomes.standing_rule_answer(dict(o), a['rule'], a['context'])
     if sr:
         o.update(status='answered', answer=sr[0], by=f'standing rule {sr[1]}', source='rule', answeredAt=o['at'])
@@ -414,7 +417,12 @@ def _answer(d, a, crew):
     if o.get('kind') == 'envfix' and re.match(r'^\s*\w\s*[:.)]?\s*$', ans):
         print(f"REFUSED decide answer: {i} is an ENV-FIX (no options); -By <fixer> -Answer 'done: <what>'")
         return 1
-    if o.get('kind') != 'envfix' and (why := decisions.crew_why('decide answer')):
+    mine = re.search(crew, str(by or ''))   # given in a crew agent's name: never read as a person's word
+    if o.get('kind') == 'envfix' and decisions.caller()['agent'] and not mine:
+        print(f"REFUSED decide answer: {i} is an ENV-FIX: name who fixed it: -By <fixer> -Answer 'done: <what>'")
+        return 1
+    closing = mine and o.get('gate') == 'plan' and o.get('status') == 'pending' and ans.startswith('superseded')   # briefy's launch -Check closes its older plan ask
+    if o.get('kind') != 'envfix' and not closing and (why := decisions.crew_why('decide answer')):
         print(why)
         return 1
     o.update(status='answered', answer=ans, by=by, answeredAt=paths.kit_stamp(), recordedBy=decisions.caller())
@@ -577,7 +585,7 @@ def full_suite_word(did):
     at = util.parse_at((o or {}).get('answeredAt'))
     age = util.now().timestamp() - at.timestamp() if at else -1
     return bool(o and o.get('item') == 'full-suite' and o.get('gate') == 'other' and o.get('status') == 'answered' and o.get('source') != 'rule'
-                and not re.search(_crew_rx(), str(o.get('by') or '')) and not re.match(NEG_RX, str(o.get('answer') or '')) and 0 <= age < 12 * 3600)
+                and not re.search(_crew_rx(), str(o.get('by') or '')) and not re.match(NEG_RX, str(o.get('answer') or '')) and 0 <= age < 12 * 3600 and not decisions.no_word(o, paths.main_clone()))
 
 
 def _withdraw(d, a, crew):
@@ -589,7 +597,9 @@ def _withdraw(d, a, crew):
         print(f"REFUSED decide withdraw: a withdraw is a person's word ({a['by']}); the coordinator runs it without -Agent, -By names the person")
         return 1
     f = osp.join(d, f"{a['id']}.json")
-    if (jsonio.read_json(f) or {}).get('status') != 'pending' and (why := decisions.crew_why('decide withdraw')):   # an open question of its own: it may take that back
+    was = jsonio.read_json(f) or {}
+    own = was.get('status') == 'pending' and was.get('askedBy') in (None, decisions.caller())   # its own open question: it may take that back (none: asked before 2026-12-30)
+    if not own and (why := decisions.crew_why('decide withdraw')):
         print(why)
         return 1
     if not isinstance(jsonio.read_json(f), dict):   # aged out, or torn

@@ -14,7 +14,7 @@ Sections: L24-153 helpers · L156-439 outcomes · L442-746 summary · L749-784 r
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
 
-from _kit import config, fmt, host, jsonio, locks, log, markdown, os_, params, paths, proc
+from _kit import config, decisions, fmt, host, jsonio, locks, log, markdown, os_, params, paths, proc
 from _kit.clock import stored as _stamp
 from _kit.config import uniq as _uniq
 from _kit.fmt import value_text as _s
@@ -854,7 +854,7 @@ def item_task_map():
 
 def publish_decisions(task, link=''):
     """Update a task's Decisions checklist via task_rollup without posting a comment."""
-    from _kit import decisions, tracker
+    from _kit import tracker
     rows = _list(decisions.task_rows(task))
     if not rows:
         return f'NONE {task}: no decision records for it (decide ask / record -Task)'
@@ -1158,7 +1158,7 @@ def plan_gate(a, ask=False):
     pick = lambda x, k, w: bool(re.match(rf'(?i)\s*(?:{k}\s*(?:[:.)(—-]|$)|{w}\b)', _s(x.get('answer'))))
     nogo = lambda x: re.search(PLAN_NOGO, re.sub(r"(?i)\((?:(?:standing rule|rule-|dec-|via|chat|owner \d{4}-)[^)]*|owner AskUserQuestion(?:\s+\d{4}-\d\d-\d\d)?(?:;\s*told:[^)]*)?)\)|\bowner \d{4}-\d\d-\d\d\b|\b(?:no|nothing to|without)\s+(?:more\s+)?(?:changes?|edits|notes)\b|\bowner chat \d{4}-\d\d-\d\d(?:\s+\d\d:\d\d(?:\s+[a-z]{2,4})?)?,?\s*verbatim:\s*[\"“]\s*(?:yes+|yep|yeah|ok|go|start|launch)\b[\s.!]*[\"”]",
                                                  ' ', re.sub(r'(?i)\bafter\b(?!\s+(?:I|we|you|my|our|the owner)\b)' if re.match(r'(?i)\s*A\s*[:.)]\s*(?:yes\b[\s,]*)?(?:start|launch|go)\b', _s(x.get('answer'))) else r'(?!)', ' ', _s(x.get('answer')).replace('’', "'"))))   # "A: yes, start after X" = the Start option, its words are no hold; provenance and 'no changes' are no no-word
-    yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not _crew(x.get('by')) and pick(x, 'A', 'start') and not nogo(x)
+    yes = lambda x: x.get('status') == 'answered' and x.get('source') != 'rule' and not _crew(x.get('by')) and pick(x, 'A', 'start') and not nogo(x) and not decisions.no_word(x)
     o, said = find(), ''
     from bossy.lib import decide
     ids = {util.norm_task(t) for g in _list(a.get('agents')) if isinstance(g, dict) for t in [_s(g.get('task'))] + util.item_tasks(_s(g.get('items'))) if t}
@@ -1172,7 +1172,7 @@ def plan_gate(a, ask=False):
         if x.get('gate') == 'plan' and not x.get('ask') and x.get('status') == 'answered' and mine(_s(x.get('item'))) and re.search(r'(?i)\b(start|launch)\b', _s(x.get('question'))):
             newest[util.norm_task(_s(x.get('item'))) or _s(x.get('item'))] = x
     go = lambda x: (x.get('source') != 'rule' and not _crew(x.get('by')) and not nogo(x)
-                    and (pick(x, 'A', 'start') or re.match(r'(?i)\s*(yes|go|ok|launch|do it|do all)\b', _s(x.get('answer')))))
+                    and (pick(x, 'A', 'start') or re.match(r'(?i)\s*(yes|go|ok|launch|do it|do all)\b', _s(x.get('answer')))) and not decisions.no_word(x))
     last_ask = max((_s(x.get('answeredAt') or x.get('at')) for x in _json_files('decisions') if x.get('gate') == 'plan' and x.get('status') == 'answered'
                     and _s(x.get('item')).startswith(f'{run} plan ') and not _s(x.get('answer')).startswith('superseded')), default='')
     rg = next((x for x in newest.values() if _s(x.get('item')) in wave and go(x)), None)   # a go on the run clears older holds of its tasks

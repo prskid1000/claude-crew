@@ -46,6 +46,8 @@ def test_one_ask_a_day_five_shown_items_revoke_and_decision_edit(kit_env, monkey
     *[(a, 'bc', 'a') for a in ('approve all, not rule-a', 'approve all but not rule-a', 'all except rule-a', 'yes, but not rule-a', 'approve all not rule-a', 'A, without rule-a', 'reject rule-a, approve the rest',
                                'rule-a: no, rule-b: yes, rule-c: yes', 'leave rule-a out, the others ok')],
     *[(a, 'a', 'bc') for a in ('C: rule-a', 'rule-a', 'approve rule-a', 'only rule-a', 'rule-a: yes', 'C: rule-a = "no, never waive"', 'no, only approve rule-a', 'approve rule-a, reject the rest')],
+    *[(a, 'bc', 'a') for a in ('all but rule-a', 'approve all but rule-a', 'approve all but the rule rule-a', 'approve all but not rule-a')], ('everything but rule-a and rule-b', 'c', 'ab'),
+    *[(a, '', '') for a in ('yes?', 'approve all?', 'is rule-a ok?', 'not sure', 'not all', 'not only rule-a', 'rule-a no rule-b yes', 'approve all, rule-a', 'approve all but only rule-a')],
     *[(a, 'ab', 'c') for a in ('C: rule-a, rule-b', 'approve rule-a and rule-b')],
     ('reject rule-a', '', 'a'), ('rule-a: no, rule-b: yes', 'b', 'a'), ('reject rule-a and rule-b', '', 'ab'),
     *[(a, '', '') for a in ('not now', 'later', '', 'rule-a, rule-b: no', 'rule-a: no, rule-b', 'approve rule-a, not rule-a', 'approve all if tests pass', 'why rule-a?', 'none except rule-a')]])

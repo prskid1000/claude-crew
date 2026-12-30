@@ -492,5 +492,8 @@ def test_a_kit_call_carries_its_callers_transcript(tmp_path):
     assert ran(c, tool='Monitor').startswith('export ') and ran(f'# why\n{c}', tool='PowerShell') and ran(f'#requires -Version 7\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(f'# why\nusing namespace System.IO\n{c}', tool='PowerShell') is ran(f'<# a\nb #>\nparam($a)\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
     assert ran(c, tool='PowerShell') == f"$env:KIT_TRANSCRIPT='{own}'; {c}" and ran(f'param($a)\n{c}', tool='PowerShell') is None and ran('git status') is None   # ref-ok: the tool's name
+    for x in ('python my.py', "python -c 'import bossy'", './run.sh', 'cd d && node x.mjs'):   # may call the kit itself: a crew agent's is named, the main session's runs as typed; ref-ok: any script
+        assert ran(x) == f"export KIT_TRANSCRIPT='{own}'; {x}" and ran(x, agent='') is None, x
+    assert ran('ls /c/p') is None
     for x in (c, f'{dev} wt commit -Message x', f'{c}; rm x', f'{boss} deploy merge'):   # a person is asked as before: no answer from the guard
         assert ran(x, 'default') is ran(x, 'plan') is None, x

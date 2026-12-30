@@ -3,7 +3,7 @@ the rules store and its auto-answers (never deploy, data, prod or customer-visib
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-656 rules
+Sections: L21-123 patterns · L126-660 rules
 """
 import getpass, json, os, re
 import os.path as osp
@@ -345,12 +345,16 @@ def rule_verdicts(answer, ids):
         t = re.sub(rf'(?<![\w-]){re.escape(ids[n].lower())}(?![\w-])', f' #{n} ', t)
     t = re.sub(r'^\s*([abc])\s*(?:[:.),;]|$)', lambda m: {'a': 'yes all, ', 'b': 'no all, ', 'c': ''}[m[1]], t)
     t = re.sub(r"\b(?:approve |accept )?(?:none|nothing)\b", 'no all', re.sub(r"\bdon['’]?t\b", 'not', t))
+    if '?' in t or re.search(r'\bnot\s+(?:all|both|everything|only|just)\b', t):
+        return {}
+    t = re.sub(r'\bbut\b(?=\s+(?:(?:the|rules?|for)\s+)*#\d+\s*(?:$|[,;.\n]|(?:and|or)\b))', 'except', t)   # 'all but x'; 'but x no' keeps its own no
     out, rest, given, carried, bare = {}, None, False, None, []
     for part in re.split(r'[,;.\n·]+|\b(?:and|but)\b|(?=\b(?:not|except|without|excluding|reject)\b)', t):
         ws = re.findall(r"#\d+|[\w'’-]+", part)
         yes, no = ([i for i, w in enumerate(ws) if w in s] for s in (_YES, _NO))
         named, all_ = [ids[int(w[1:])] for w in ws if w[0] == '#'], any(w in _ALL for w in ws)
-        if any(w[0] != '#' and w not in _YES | _NO | _ALL | _FILL for w in ws) or yes and no and yes[0] < no[0] or named and all_ or 'except' in ws and rest is False:
+        if any(w[0] != '#' and w not in _YES | _NO | _ALL | _FILL for w in ws) or yes and no and yes[0] < no[0] or named and all_ or 'except' in ws and rest is False \
+                or yes and no and (len(named) > 1 or not named and not all_) or named and not yes and not no and carried is not None and carried == rest:   # 'approve all, x': x too, or not x?
             return {}
         if not set(ws) - _FILL:
             continue

@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-604 file rules · L607-1338 command rules"""
+Sections: L16-136 helpers · L139-614 file rules · L617-1348 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -165,14 +165,24 @@ class _FileRules:
             self.raw = self.cmd
             self.deny(task_why)
         # rule state-edit too: a decision record and the decisions log are a person's word; decide check reads them (kit review 2026-12-30: a yes could be written by hand)
-        dec_rx = r'(?:work[\\/]decisions[\\/][^\\/\s\'"|;&]*\.json|' + sd + r'[\\/]decisions\.jsonl)\b'
-        dec_why = ("kit guard: a decision record is written by its verbs, never by hand: the main session runs bossy.py decide record | answer | withdraw; "
+        dec_rx = r'(?:work[\\/]decisions[\\/][^\\/\s\'"|;&]*\.json|' + sd + r'[\\/](?:decisions\.jsonl|standing-rules\.json))\b'
+        dec_why = ("kit guard: a decision record is written by its verbs, never by hand: the main session runs bossy.py decide record | answer | withdraw | rules; "
                    'an agent asks: bossy.py decide ask (rule state-edit)')
         if self.tool.lower() in ('edit', 'write', 'multiedit', 'notebookedit') and (e := next((x for x in edits_s if x and re.search(rf'(?i)(?:^|[\\/]){dec_rx}$', x)), '')):
             self.raw = f'{self.tool} {e}'
             self.deny(dec_why)
-        if re.search(rf'(?i){dec_rx}', self.cmd):
+        dec_dir = r'work[\\/]decisions(?=[\\/]|[\'"\s|;&]|$)'
+        if re.search(rf'(?i){dec_rx}|{dec_dir}', self.cmd):
+            inside = False
             for seg in split_command_segments(strip_docs(self.cmd), self.tn):
+                if re.match(r'\s*\(?\s*(?:cd|pushd|Set-Location)\s', seg, re.I):
+                    inside = bool(re.search(rf"""(?i){dec_dir}[\\/]?['"]?\s*$""", seg))
+                    continue
+                writes = r'(?:cp|mv|install|ln|rm|Copy-Item|Move-Item|Remove-Item)\b'
+                if re.search(rf"""(?i)^\s*(?:rm|Remove-Item)\b.*{dec_dir}|^\s*{writes}.*\s['"]?[^\s'"]*{dec_dir}[^\s'"]*['"]?\s*$|\bof=['"]?\S*{dec_dir}|\s(?:-o|--output|-t|-Destination)[=\s]*['"]?[^\s'"]*{dec_dir}""", seg, re.S) \
+                        or inside and re.search(rf"""(?i)(?<![<\d&])>>?\s*['"]?(?![&/~]|[a-z]:|\$)[\w.-]|\btee\b|^\s*{writes}|^\s*(?:sed|perl)\s+(?:-\w+\s+)*-\w*i""", seg):
+                    self.raw = self.cmd
+                    self.deny(dec_why)
                 if re.search(rf"""(?i)(?:>>?|\btee\b(?:\s+-a)?|\b(?:Set-Content|Out-File|Add-Content)\b)\s*(?:-\w+\s+)*['"]?[^\s'"|;&<>]*{dec_rx}|^\s*(?:cp|mv|Copy-Item|Move-Item)\b.*{dec_rx}['"]?\s*$|^\s*(?:sed\s+(?:-\w+\s+)*-i|perl\s+-\w*i).*{dec_rx}""", seg, re.S):
                     self.raw = self.cmd
                     self.deny(dec_why)

@@ -474,21 +474,29 @@ BOSSY = 'python -X utf8 D:/k/kitlib/bossy/bossy.py '
     ('decide rules -Approve all', 1), ('decide rules -Revoke rule-a', 1), ('decide rules -Text "x y"', 1), ("decide record -Item a -Question 'use -Rule or not' -Answer yes", 1),
     ('decide answer -Id dec-1 -Answer "like -Id envfix-1 said"', 1), ('decide ask -Question "may I run bossy.py decide record -Gate x"', 0),
     ('decide record -Rule rule-local-env -Item A', 0), ('decide answer -Id envfix-owl-2 -By kitty-1 -Answer "done: x"', 0), ('decide rules', 0), ('decide rules -Propose', 0),
-    ('decide check -Id dec-1', 0), ('decide withdraw -Id dec-1', 0), ('decide record --help', 0), ('start -List', 0)])
+    ('decide check -Id dec-1', 0), ('decide withdraw -Id dec-1', 0), ('decide record --help', 0), ('start -List', 0),
+    ('decide -Action record -Gate deploy -Item x -Answer yes', 1), ('-Json decide "record" -Item x -Answer yes', 1)])
 def test_a_crew_agent_writes_no_owner_word(cmd, no):
     """guard rule owner-word: the verbs that write down a person's word are the main session's; a crew agent's own verbs pass, and so does text that names one."""
+    from crafty.lib import guard_scripts as gs
     run = lambda c, sub='x1': gs.check_owner_word({'raw': c, 'hook': {'agent_id': sub} if sub else {}})
     assert bool(run(BOSSY + cmd)) == bool(no) and run(BOSSY + cmd, '') is None
-    assert run('KIT_TRANSCRIPT= ' + BOSSY + 'decide withdraw -Id dec-1') and not run(f'grep -rn "bossy.py {cmd.split(" -")[0]}" skills')
+    for pre in ('KIT_TRANSCRIPT= ', 'export KIT_TRANSCRIPT=x; ', 'unset KIT_TRANSCRIPT; ', 'env -u KIT_TRANSCRIPT ', 'env -i ', '$env:KIT_TRANSCRIPT = ""; '):   # no name, no refusal by the verb
+        assert run(pre + BOSSY + 'decide withdraw -Id dec-1') and run(pre + 'python my.py') and not run(pre + 'ls')
+    assert not run('KIT_TRANSCRIPT=/c/p/a.jsonl ' + BOSSY + 'compact find -Text x')
+    assert not run(f'cat > note.txt <<E\n{BOSSY}{cmd}\nE\n') and bool(run(f'bash <<E\n{BOSSY}{cmd}\nE\n')) == bool(no)   # ref-ok: a here-doc a shell reads
+    assert not run(f'grep -rn "bossy.py {cmd.split(" -")[0]}" skills')
 
 
 @pytest.mark.parametrize('cmd,no', [
     ("echo '{}' > DEC/dec-a.json", 1), ('cat x | tee DEC/dec-a.json', 1), ('cp a.json DEC/dec-a.json', 1),
+    ('cp /d/k/dec-a.json DEC/', 1), ('mv a.json "DEC"', 1), ('rm -rf DEC', 1), ('cd DEC && echo x > dec-a.json', 1), ('cd DEC; cp /d/k/a.json dec-a.json', 1), ("echo '[]' > STD", 1), ('cp a.json STD', 1),
+    ('cp -r DEC /d/k/copy', 0), ('cd DEC && grep -l yes *.json 2>/dev/null', 0), ('cd DEC && cat a.json > /d/k/n.txt', 0), ('grep -c x STD 2>&1', 0),
     ("sed -i 's/no/yes/' DEC/dec-a.json", 1), ("""python -c "open('DEC/dec-a.json','w').write('x')\"""", 1),
     ('cat DEC/dec-a.json', 0), ('cp DEC/dec-a.json /d/k/copy.json', 0), ('grep -c yes DEC/dec-a.json > /d/k/n.txt', 0),
     ("""python -c "print(open('DEC/dec-a.json').read())\"""", 0)])
 def test_a_decision_file_is_written_by_its_verbs_only(cmd, no):
     from _kit import paths
     from crafty.lib import guard
-    cmd = cmd.replace('DEC', paths.kit_path('decisions').replace('\\', '/'))
+    cmd = cmd.replace('DEC', paths.kit_path('decisions').replace('\\', '/')).replace('STD', paths.kit_path('standing-rules').replace('\\', '/'))
     assert ('decision record is written by its verbs' in str(guard.judge(cmd, 'D:/k', 'Bash'))) == bool(no)

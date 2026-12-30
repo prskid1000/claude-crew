@@ -9,7 +9,7 @@ Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org lay
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
-from _kit import clock, config, jsonio, net, notes, os_, paths, proc, stops
+from _kit import clock, config, decisions, jsonio, net, notes, os_, paths, proc, stops
 from bossy.lib import util
 
 LAND = 'kit-land'
@@ -407,7 +407,7 @@ def setup_lines_browser(undo=False, clean=False):
 def impact_ok_answered(ok):
     """KIT_IMPACT_OK=<decision id> counts only when that decision is answered by a person (not a crew agent)."""
     dk = jsonio.read_json(osp.join(main_path('decisions'), f'{ok}.json')) if re.fullmatch(r'[\w.-]+', ok or '') else None
-    return isinstance(dk, dict) and dk.get('status') == 'answered' and not re.match(crew_rx(), str(dk.get('by') or ''))
+    return isinstance(dk, dict) and dk.get('status') == 'answered' and not re.match(crew_rx(), str(dk.get('by') or '')) and not decisions.no_word(dk, paths.main_clone())
 
 
 def impact_gate(stage, blobs, tree='', sha=''):
