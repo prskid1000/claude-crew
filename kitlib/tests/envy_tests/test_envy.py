@@ -375,7 +375,7 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
                                  set_killed_build=lambda err, kept, is_new, reqs, cur, rn, res: log.append(f"killed {rn} {','.join(l['branch'] for l in kept)}")),
              'procs': ns(stop_svc=lambda e, s, why: log.append(f"stop {s['name']}"), start_svc=start, ensure_db_up=lambda e, n: log.append('db up')),
              'lane_standard': ns(restart_tree_stopped=lambda e, keep=None: None, TREE_STOPPED=set()),
-             'db': ns(marks_on=lambda e: mig, test_smoke=lambda e: 'GET / 500' if case == 'smoke' else '', new_mark=lambda e, n, k, c, i: n, find_mark=lambda x, m, i: {'name': m},
+             'db': ns(marks_on=lambda e: mig, test_smoke=lambda e: 'GET / 500' if case == 'smoke' else '', new_mark=lambda e, n, k, c, i: n, set_mark_ran=lambda *a: None, find_mark=lambda x, m, i: {'name': m},
                       get_mark_scopes=lambda e, m: ['app'], restore_db=lambda e, m, sch, rp: log.append('restore db'), RESTORE_FALLBACK=[]),
              'db_presets': ns(test_cascade_guard=lambda e: False), 'proc': ns(git=lambda wt, *a, timeout=0: ns(out='h1\n'))}
     for name, f in {**fakes, 'phase': lambda *a, **k: None, 'record_train': lambda t: out.update(t), 'E': 'shop', 'TRAIN': 't1'}.items():
@@ -619,6 +619,8 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
         if q.startswith('DROP DATABASE'):
             gone.append(q)
         return []
+    monkeypatch.setattr(state, 'state_file', lambda e: str(tmp_path / 'st.json'))
+    monkeypatch.setattr(db, 'db_svc', lambda e: {'name': 'mysql'})
     monkeypatch.setattr(ts, 'tenant_cfg', lambda e: cfg)
     monkeypatch.setattr(ts, 'get_import_cfg', lambda e: {})
     monkeypatch.setattr(ts, '_sql', sql)
@@ -664,7 +666,7 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
                         (ts, 'src_sql', lambda c, e, q: [['1']] if 'read_only' in q else [['3', '0.5', '3']] if 'COUNT(*)' in q else [['utf8mb4', 'c']]),
                         (ts, 'get_tenant_rows', lambda e: [{'id': '1', 'name': 'Acme'}]), (ts.paths, 'kit_path', lambda *a, **k: str(tmp_path)),
                         (ts.proc, 'run_exe', load), (db_engines, 'db_conn', lambda e: {}), (config, 'env_vars', lambda *a: {}), (config, 'event', lambda *a, **k: None),
-                        (state, 'read_state', lambda e: {'leases': {}, 'holds': {}}), (db, 'new_mark', lambda *a: None), (db, 'reset_missing_routines', lambda *a: []),
+                        (db, 'new_mark', lambda *a: None), (db, 'reset_missing_routines', lambda *a: []),
                         (code, 'restore_after', lambda *a, **k: []), (db_presets, 'test_cascade_guard', lambda e: False)):
             mp.setattr(o, n, v)
         (cache / f'{dump.name}.profile.json').write_text('{"_salt":"machine-v1"}')
@@ -695,7 +697,6 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
             with pytest.raises(RuntimeError, match=f'load incomplete: {want}') if want else contextlib.nullcontext():
                 list(ts.tenant_import('shop', 'src', 'neo', mask='personal', refresh=refresh))
     monkeypatch.setattr(ts, 'get_tenant_list', lambda e: [{'name': 'Acme', 'registry': True, 'keep': None}, {'name': 'Kept', 'registry': True, 'keep': 'tenants.keep'}])
-    monkeypatch.setattr(state, 'read_state', lambda e: {'leases': {}, 'holds': {}})
     monkeypatch.setattr(db, 'new_mark', lambda *a: 'm1')
     monkeypatch.setattr(db, 'test_smoke', lambda e: None)
     monkeypatch.setattr(config, 'event', lambda *a, **k: None)
@@ -705,10 +706,11 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
         mp.setattr(db, 'new_mark', lambda *a: (_ for _ in ()).throw(RuntimeError('binlog off')))
         with pytest.raises(RuntimeError, match='nothing deleted: no mark to go back to .binlog off'):
             list(ts.tenant_drop('shop', ['ACME']))
-        mp.setattr(state, 'read_state', lambda e, st=iter([{'leases': {}, 'holds': {}}, {'leases': {'a': {}}, 'holds': {}}]): next(st))
+        mp.setattr(ts, 'get_tenant_foreign', lambda e, *a: state.update_state(e, lambda x: x['leases'].update(a={'agent': 'a'})) or [])
         with pytest.raises(RuntimeError, match='the env is in use'):   # a lease taken while the plans were made
             list(ts.tenant_drop('shop', ['ACME']))
         assert not gone and not [q for q in ran if 'DELETE FROM' in q]
+        state.update_state('shop', lambda x: x['leases'].clear())
     out = list(ts.tenant_drop('shop', ['ACME']))
     assert gone == ['DROP DATABASE IF EXISTS `Acme`'] and out[-1].startswith('[shop] tenant Acme dropped'), out
     from envy.lib import tenant_models as tm   # the column model's live tenants skip NULL (NOT IN with a NULL matches nothing)

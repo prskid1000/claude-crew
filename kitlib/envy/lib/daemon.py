@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-672 train worker · L675-864 restore and record · L867-1278 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-681 train worker · L684-873 restore and record · L876-1292 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -564,6 +564,7 @@ def _train_db_steps(c):
 def _train_release_mark(c):
     """Mark release-<n>, tag it in the migration tool (opt-in) and slice the tables the migrations touch."""
     e, new_n, notes = c.e, c.new_n, c.notes
+    c.mark_ran = next((m for m in state.read_state(e).get('marks') or [] if m.get('name') == f'release-{new_n}' and m.get('ran')), None)
     code_ = dict(_rel(c.st2).get('repos') or {})
     code_.update(c.repo_out)
     try:
@@ -571,7 +572,7 @@ def _train_release_mark(c):
     except Exception as ex:
         notes.append(f'mark release-{new_n} failed (no restore point): {first_line(ex)}')
         c.rel_mark = None
-    if c.rel_mark and c.mig_repos and code.test_mig_tool_rollback(e):   # opt-in tool rollback: its tag
+    if c.rel_mark and c.mig_repos and not c.mark_ran and code.test_mig_tool_rollback(e):   # opt-in tool rollback: its tag
         te = code.mig_tag_rollback(e, 'tag', f'release-{new_n}')
         if te:
             notes.append(f'{code.get_mig_tool(e)} tag release-{new_n} failed (restore -UseToolRollback cannot use it): {te}')
@@ -589,6 +590,12 @@ def _train_slices(c):
             old = _rel_repo(c.st, rn).get('targetSha')
             head = proc.git(env_repos[rn].get('wt'), 'rev-parse', 'HEAD', timeout=60).out.strip()   # param-ok: hang bound
             by[rn] = code.get_mig_touched(e, rn, str(old) if old else f"origin/{env_repos[rn].get('target')}", head)
+        if c.mark_ran:   # the tables are past the migrations now: a copy made here would pass for the one before them
+            have = list((c.mark_ran.get('slices') or {}).get('tables') or [])
+            late = _uniq(i.get('table') for v in by.values() for i in v.get('items') or [] if i.get('table') not in have)
+            c.notes.append(f"mark {rel_mark} kept: this release ran on the DB at {c.mark_ran['ran']} and never went live; a restore goes back to before that run"
+                           + (f"; no copy of {', '.join(late)}: a restore past their DDL is not exact" if late else ''))
+            return
         sl = code.save_slices(e, rel_mark, by)
         vias = ', '.join(_uniq((v or {}).get('via') for v in by.values()))
         unk = list(sl.get('unknown') or [])
@@ -605,6 +612,8 @@ def _train_mig_checks(c):
     if not mig_live:   # a layer's changeSet above the target's newest: a "latest changeSet" marker would skip it
         return
     phase(f"migration checks before the switch-over ({', '.join(mig_live)})", c.block, c.affected)
+    if c.rel_mark:
+        db.set_mark_ran(e, c.rel_mark)
     sub = {rn: c.new_layers[rn] for rn in c.new_layers if rn in mig_live}
     try:
         reset = list(code.reset_edited_checksums(e, c.env_repos, c.cur, sub) or [])
@@ -1077,11 +1086,16 @@ def _loop_train(e, st):
     ids = [r.get('id') for r in queued]
 
     def ch(x):
+        if [h for h in x['holds'].values() if h.get('tenant')]:   # a tenant import or drop writes the DB: the queue waits for its end
+            return
         x['train'] = {'id': tid, 'pid': None, 'phase': 'starting', 'requests': ids, 'at': config.now(), 'blockServices': [], 'blockRepos': []}
         for r in x['requests']:
             if r.get('id') in ids:
                 r['status'] = 'in-train'
     state.update_state(e, ch)
+    st = state.read_state(e)
+    if (st.get('train') or {}).get('id') != tid:
+        return st
     wp = procs.start_pwsh(['_daemon', '-Env', e, '-Train', tid], ENVY_DIR, f'_daemon -Env {e} -Train {tid}', config.log_file(e, f'train-{tid}'))
 
     def ch2(x):

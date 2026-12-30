@@ -1,6 +1,6 @@
 # Local env DB (envy SKILL.md "Model" detail)
-Sections: L10-14 Migration tool · L16-31 DB marks, restore, seed · L33-36 Test data · L38-40 DB temp · L42-44 DB buffer pool ·
-  L46-60 Tenants
+Sections: L10-14 Migration tool · L16-32 DB marks, restore, seed · L34-37 Test data · L39-41 DB temp · L43-45 DB buffer pool ·
+  L47-62 Tenants
 
 Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
 - `db.engine`: a `lib/db_engines.py` adapter (a missing verb refuses). The cascade guard and schema tenants need mysql /
@@ -17,7 +17,8 @@ Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
 - A mark = a binlog position (or snapshot) plus the code live then: `mark -Name <n>`, auto `release-<n>` before each
   release and `use-<agent>` at each lease. Baselines `baseline-<nnnn>` (2 kept) are taken only when clean (no train, layer,
   lease or hold; seed and `clean` checks green). Marks need ROW binlog, FULL row image and metadata; they expire with the
-  binlog (`marks.keepDays` 30, `marks.max` 60).
+  binlog (`marks.keepDays` 30, `marks.max` 60). A release that failed after its migrations and runs again keeps its first
+  `release-<n>`, until a restore to it passes.
 - `restore -Mark <n> | -Release <n> [-DryRun]` (owner / coordinator only): pauses holders, builds the mark's code, puts
   each touched table, object definition and row back, restarts, says "restore done". Tables it cannot restore exactly fall
   back to their `seed` items, named in the summary. A running train holds the DB service: `down` leaves it up, `restart`
@@ -47,6 +48,7 @@ Readers: datay, devy (test data, migrations), coordinator (owner verbs), kitty.
 - `tenants.model`: none (default) | schema | database | column | instance; non-SQL engines: `sizes` only.
 - `tenant list | drop -Name <t,..> [-DryRun] | orphans [-DryRun]` (config `tenants.registry`: schema, table, key, name,
   tables, idColumns, users, keep, keepFrom, verify). Kept tenants come from `keep` / `keepFrom`; no keep source refuses.
+- An import or drop holds the env (`holds` in status) from its first check to its end: queued trains wait for it.
 - Drop: refused while a lease, hold or train is on; takes a mark first; one transaction per tenant, then smoke + `verify`
   per kept tenant. A row of a staying tenant pointing at a dropped one: `BLOCKED` in the dry run, whole drop refused.
 - `tenant import -From <source> -Tenant <schema> [-As <name>] -Mask <profile> [-DryRun] [-Refresh]`; config

@@ -1,7 +1,7 @@
 """envy state: per-env JSON state under file lock, process ownership, layer drops, leases, and idle services.
 Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-24 base · L27-135 state · L138-283 layer drops · L286-508 leases"""
+Sections: L22-24 base · L27-135 state · L138-283 layer drops · L286-512 leases"""
 import datetime, json, os, re, time, uuid
 import os.path as osp
 
@@ -301,6 +301,10 @@ def prune(st, e=''):
             set_notice(st, l.get('agent') or a, f"lease on {','.join(l.get('services') or [])} released: unused for {config.LEASE_IDLE_MIN:g} min (use again to re-lease)")
     for a in list(st['holds']):
         h = st['holds'][a]
+        if h.get('tenant') and not proc.pid_alive(h.get('pid'), h.get('pidStart')):   # a tenant import / drop: its process, never its session
+            ENV_LEASE_WHY[f'holds|{a}'] = 'its process ended'
+            st['holds'].pop(a)
+            continue
         if not leases.update_lease(h):
             ENV_LEASE_WHY[f'holds|{a}'] = f"reclaim: no live holder for {h.get('graceMin')} min" if h.get('graceMin') else 'owner hold ended'
             st['holds'].pop(a)
