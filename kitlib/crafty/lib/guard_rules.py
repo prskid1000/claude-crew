@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L16-136 helpers · L139-715 file rules · L718-1457 command rules"""
+Sections: L16-136 helpers · L139-715 file rules · L718-1486 command rules"""
 import os, re, time
 import os.path as osp
 
@@ -1266,6 +1266,35 @@ class _CommandRules:
                 base, old = old if to == '-' else self.full_of(to, base), base
                 continue
             yield w, m[0], base, seg
+
+    def check_wide_search(self):
+        """rule wide-search: a recursive grep / rg over the whole runtime, kit or workspace ends after 60 s with the quick ways named (2026-12-30: 67 and 42 minutes);
+        a narrow folder has no limit, `timeout <s> grep` has its own."""
+        rt = self.rt_full
+        roots, found = [x for x in (rt, _jp(rt, 'work'), _jp(rt, 'work/agents'), self.live, self.kit_root, self.ws_root, *self.wt_roots) if x], {}
+        for w, pre, base, _ in self.shell_commands():
+            name = re.match(r'(?:([ef]?grep)|rg)$', w[0]) if w and self.tn == 'Bash' and not re.search(r'\b(?:xargs|command|sudo|nohup|exec|env)\b', pre) else None
+            if not name or name[1] and not any(re.match(r'-(?!-)\w*[rR]|--(?:recursive|dereference-recursive)$', x) for x in w[1:]):
+                continue
+            given = [x for x in w[1:] if not re.match(r'-|\d+$', x)][0 if any(re.match(r'-(?!-)\w*[ef]$|--(?:regexp|file)\b', x) for x in w[1:]) else 1:]
+            if not given and not name[1] and re.search(r'\|\s*rg\b', self.raw):
+                continue   # it reads the pipe
+            at = [f for x in given or ['.'] for v in self.filled(x) if (f := self.full_of(re.sub(r'(?:[\\/]\*+)+$|^\*+$', '', v) or '.', base))]
+            if any(under(r, f) for f in at for r in roots):
+                found['grep' if name[1] else 'rg'] = True
+        if not found:
+            return
+        how = ('this search covers the whole runtime, kit or workspace: it stops after 60 s; quicker: name a narrow folder (one agent, one task), the Grep tool, '
+               'or the verb that knows (bossy.py decide show, crafty.py tracker view) (rule wide-search)')
+        if not _ieq(self.in_.get('permission_mode'), 'by' + 'passPermissions') and not self.rw_prefix:   # a changed command would ask the person
+            return self.hint(f'kit guard: {how}')
+        run = {'grep': 'grep --line-buffered "$@"', 'rg': "bash -c 'kit_wide_rg \"$@\"' rg \"$@\""}
+        rg = 'declare -F rg >/dev/null && eval "kit_wide_$(declare -f rg)" || kit_wide_rg() { command rg "$@"; }; export -f kit_wide_rg; ' if 'rg' in found else ''
+        own = ''.join(f'{n}() {{ command timeout -k 5 60 {run[n]}; local r=$?; [ $r = 124 ] && echo "kit guard: {how}" >&2; return $r; }}; ' for n in sorted(found))   # param-ok: the limit the text names
+        if 'grep' in found and 'function egrep' not in self.rw_prefix:
+            own += 'egrep() { grep -E "$@"; }; fgrep() { grep -F "$@"; }; '
+        self.rw_prefix = rg + own + self.rw_prefix   # first: skip_private's functions wrap the ones that are there
+        self.rw_why = _uniq([*self.rw_why, how])
 
     # ---- discard: uncommitted work of a main checkout, thrown away with no way back
     def check_discard(self):

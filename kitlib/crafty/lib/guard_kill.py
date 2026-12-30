@@ -1,7 +1,7 @@
 """Guard rule base-tools, class kill: a command, its inline code or the agent's own script it runs may end only a process it started itself
 (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: nothing here lists or ends a process.
 Usage: from crafty.lib.guard_kill import kill_why, KILL_HOW. Exit codes: none (library).
-Sections: L15-69 helpers · L72-685 shell"""
+Sections: L15-70 helpers · L73-686 shell"""
 import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
@@ -22,6 +22,7 @@ _BOX_LIST = re.compile(_BOX + r'(ps|ls|list)\b', re.I)
 _BOX_END = re.compile(_BOX + r'(?:rm|stop|kill|restart|pause)\b', re.I)
 _PIPE_END = re.compile(r'[;\n]|&&|\|\||(?<![>|])&(?!>)')   # 2>&1, &> and |& end nothing
 _LOOP = re.compile(r'(?:[;\n&|({]|\b(?:do|then|else)\b)\s*(do|done)\b')
+_PS_SPANS = re.compile(r'''(?s)("(?:[^"`]|`.)*"|'[^']*')|(`.)|<#.*?(?:#>|\Z)|(?<![^\s;|&(){},])#[^\n]*''')   # ref-ok: PowerShell text: 1 a quoted string (a \ is a letter there), 2 an escaped letter, else a comment
 _ARM = r'''\(?(?:"[^"]*"|'[^']*'|[^()\s;|"'])+(?:\s*\|\s*(?:"[^"]*"|'[^']*'|[^()\s;|"'])+)*\)'''   # a case arm's patterns
 _READS = re.compile(r"""(?s)[\s({]*(?:(?:then|do|else)\s+)?(?:(?:cat|tee|ls|chmod|git|rm|wc|head|tail|sed|grep|echo|printf|shellcheck|diff|stat|file)\b(?!.*\|\s*(?:\S*/)?(?:(?:ba|z|da)?sh|python\S*|node|ssh)\b)|(?:ba|z|da)?sh\s+-n\b|\S*py\S*\s.*\bpy_compile\b)""")   # a script's name here runs nothing
 _LANG = {'py': 'py', 'sh': 'sh', 'ps1': 'ps', 'js': 'js', 'mjs': 'js', 'cjs': 'js', 'bat': 'cmd', 'cmd': 'cmd'}
@@ -438,8 +439,8 @@ class _Call:
             return '""'
         text = re.sub(r'`\r?\n\s*', ' ', re.sub(r'(?i)\$(script|global|local|private):', '$', text))   # one line per command
         self.text = text = re.sub(_HS_RX, hs, text) if re.search(r'''\n['"]@''', text) else text   # none closed: nothing to scan for
-        code = re.sub(r'(?m)(^|\s)#[^\n]*', r'\1', text)
-        flat = re.sub(QUOTED_RX, '""', code)
+        code = _PS_SPANS.sub(lambda m: m[1] or m[2] or ' ', text)   # quotes and comments in one pass: a # inside quotes starts no comment (kit review 2026-12-30)
+        flat = _PS_SPANS.sub(lambda m: '""' if m[1] else m[2] or ' ', text)
         binds = {}
         for m in re.finditer(r'(?i)\$(\w+)\s*\+?=\s*([^;\n]+)|\bforeach\s*\(\s*\$(\w+)\s+in\s+([^\n{]+?)\)\s*\{', flat):
             if not re.fullmatch(r'@\(\s*\)|(?i:\$null)', (m[2] or m[4]).strip()):
