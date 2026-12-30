@@ -457,7 +457,7 @@ def test_only_the_main_session_writes_down_a_persons_word(kit_env, monkeypatch, 
     assert decide.decide('withdraw', id_='dec-a') == 1 and rec('dec-a')['status'] == 'answered'
     ask('envfix-b', kind='envfix')
     assert decide.decide('answer', id_='envfix-b', answer='yes', no_publish=True) == 1 and 'who fixed it' in say()   # no name: it would read as a person's
-    assert decide.decide('ask', kind='envfix', gate='merge', question='Port taken?', item='A1', no_publish=True) == 2 and 'takes no -Gate' in say()
+    assert decide.decide('ask', kind='envfix', gate='merge', question='Port taken?', item='A1', agent='devy-1', run='r', no_publish=True) == 1 and 'takes no -Gate' in say()
     assert [r.get('recordedBy', {}).get('session') for r in decide_rules.read_standing_rules()] == ['5e55-1', 'unknown']
 
 
