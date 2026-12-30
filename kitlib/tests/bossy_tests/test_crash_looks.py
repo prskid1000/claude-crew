@@ -86,6 +86,18 @@ def test_an_ask_of_finished_work_only_still_says_so(world, capsys):
     assert asked() == ['devy-s']   # cut again: asked until it is checked
 
 
+def test_two_areas_of_one_task_ask_the_tracker_once(world, monkeypatch):
+    from _kit import tracker
+    launched('wave', script='D:/k/workflows/buildy.js', args={'run': 'wave', 'agents': [{'id': f'a{n}', 'items': 'abc12341 x', 'area': f'part {n}'} for n in (1, 2)]})
+    world.crash()
+    seen = []
+    monkeypatch.setattr(tracker, 'get_task', lambda t, **k: (seen.append(t), time.sleep(0.2), {'status': 'in test'})[-1])   # the other area asks while it runs
+    us = [u for u in crash.refresh()['units'] if u['kind'] == 'run']
+    seen.clear()
+    start.finished(us, 30)
+    assert len(us) == 2 and seen == ['abc12341']
+
+
 def _words(line, verb='Pick'):
     return dict(zip(('ask', 'pick'), re.search(rf'-Ask (\S+) -{verb} ([\d,]+)', line).groups()))
 

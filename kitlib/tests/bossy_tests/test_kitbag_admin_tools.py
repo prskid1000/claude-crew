@@ -609,8 +609,8 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     gone, name = 'FileNotFoundError: [WinError 2] The system cannot find the file specified', "NameError: name 'load_json' is not defined"
     assert [adm.fault_kit(at(gone, *fs)) for fs in ((me, lib, wrap, lib), (me, part_f, lib, wrap, lib))] == [False, True]   # the kit's Popen wrapper only passes the caller's own missing program on
     assert [adm.fault_kit(at(e, *fs)) for e, fs in ((name, (me, part_f)), (name, (me, ('D:/k/kitlib/bossy/kitbag.py', 'main'), part_f)), ("KeyError: 'a'", (me, part_f)))] == [False, True, True]   # a part loaded without its entry: the caller's slip
-    lost, half = "ModuleNotFoundError: No module named '%s'", ('D:/k/kitlib/envy/lib/config.py', '<module>')   # the caller put a part of kitlib on sys.path: its slip; a kit verb's own start, or a module kitlib lacks: a crash
-    assert [adm.fault_kit(at(lost % m, *fs)) for m, fs in (('_kit', (me, half)), ('_kit', (half,)), ('_kit_gone', (me, half)))] == [False, True, True]
+    lost, half = (lambda m: f"ModuleNotFoundError: No module named '{m}" + "'" * (not m.endswith('package'))), ('D:/k/kitlib/envy/lib/config.py', '<module>')   # the caller put a part of kitlib on sys.path: its slip; a kit verb's own start, or a module kitlib lacks: a crash
+    assert [adm.fault_kit(at(lost(m), *fs)) for m, fs in (('_kit', (me, half)), ("_kit.log'; '_kit' is not a package", (me, half)), ('_kit', (half,)), ('_kit_gone', (me, half)), ('_kit.gone', (me, half)))] == [False, False, True, True, True]
     assert fc(beside, "KeyError: 'at'", True)[0] == 'py-exception'   # a stored record keeps only the error line: its kit flag
     assert fc('python -c "import pokey.lib;print(1)"', "ModuleNotFoundError: No module named 'pokey.lib'")[0] == 'py-import'   # a kit module: the guard's
     import datetime as dt, json as js

@@ -14,18 +14,19 @@ only on disk is rescued by the script, no model needed.
   `bossy.py orphan done -Name <record|branch> -Why <reason>` (work checked and kept out of main, e.g. pre-rewrite history) hides it
   until its branch tip moves or its worktree gets dirty. Its patch file stays; a newer patch reopens it.
 - A pool slot record whose task is in test, promoted or closed, with no work only on disk, is stale: removed, an INFO flag says so.
-- No flag, the record kept: a live lease holds the slot's branch again, its open or merged MR holds the rescued work (in_mr), or
-  the kit branch landed after the rescue (_taken_up).
+- No flag, the record kept: a live lease holds the slot's branch again, its open or merged MR holds the rescued work (in_mr; an MR
+  only newer than the rescue: WATCH, compare), or
+  the kit branch's landing holds every tip of it (_taken_up).
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L32-143 helpers · L146-276 work · L279-298 slot · L301-406 records · L409-533 flags · L536-568 status agents ·
-  L571-606 verb"""
+Sections: L33-144 helpers · L147-277 work · L280-299 slot · L302-407 records · L410-539 flags · L542-574 status agents ·
+  L577-612 verb"""
 import datetime, hashlib, json, os, re, sys, time, types
 import os.path as osp
 from typing import Literal
 
-from _kit import clock, config, host, jsonio, locks, paths, proc, stops, work
+from _kit import config, host, jsonio, locks, paths, proc, stops, work
 from bossy.lib import util
 
 
@@ -407,13 +408,14 @@ def _stored(kit):
 
 
 # ---- flags: supervise and SessionStart
-def _made(repo, ref):
-    """The time (epoch) of ref's newest commit, 0 without one."""
-    return int(_g1(repo, 'log', '-1', '--format=%ct', ref) or 0)
+def _holds(repo, sha, ref):
+    """sha has all of ref's work: a merge of ref into it changes nothing. A conflict, a later edit of the same lines or a failed read: no proof."""
+    c, tree = _g(repo, 'merge-tree', '--write-tree', sha, ref)
+    return not c and bool(tree) and tree[0].strip() == _g1(repo, 'rev-parse', f'{sha}^{{tree}}')
 
 
 def _taken_up(o):
-    """A live lease holds the record's branch again, or its landing job landed the branch, boarded after the newest commit and patch of the record."""
+    """A live lease holds the record's branch again, or its landing job's commit holds every tip of the branch (a patch file is work no commit took)."""
     from _kit import leases
     from bossy.lib import land_jobs
     b, repo = str(o.get('branch') or ''), str(o.get('repo') or '') or paths.KIT_DIR
@@ -422,35 +424,35 @@ def _taken_up(o):
     if o.get('kind') == 'pool slot':
         return any(isinstance(ls, dict) and ls.get('branch') == b and paths.same(str(ls.get('repo') or ''), repo) and not ls.get('released') and leases.live(ls) for ls in util.read_json_files(paths.kit_path('wt-slots')))
     j = land_jobs.job_of(b) or {}
-    if not j.get('landed') or (o.get('path') and osp.exists(str(o['path']))):
+    if not j.get('landed') or _patch_key(o) or (o.get('path') and osp.exists(str(o['path']))):
         return False
-    p, at = str(o.get('patch') or ''), clock.parse(j.get('at'))
-    tips = [_made(repo, r) for r in (f'refs/heads/{b}', f'refs/remotes/origin/{b}', f'refs/remotes/origin/wip/{b}')]
-    return bool(at and any(tips)) and max(*tips, osp.getmtime(p) if osp.exists(p) else 0) < at.timestamp()
+    tips = [t for r in (f'refs/heads/{b}', f'refs/remotes/origin/{b}', f'refs/remotes/origin/wip/{b}') if (t := _g1(repo, 'rev-parse', '-q', '--verify', r))]
+    return bool(tips) and all(_holds(repo, str(j['landed']), t) for t in tips)
 
 
 def in_mr(o):
-    """An open or merged MR of a rescued slot branch holds the work: its head is newer than the rescue and changes (or renames) every
-    rescued file. A failed read or a head not fetched is no proof: the record stays."""
-    b, repo, wip = str(o.get('branch') or ''), str(o.get('repo') or ''), f"refs/remotes/origin/wip/{o.get('branch')}"
-    since = clock.parse(o.get('since'))
-    if o.get('kind') != 'pool slot' or not (o.get('rescued') and b and repo and since):
-        return False
+    """(head, whole) of a rescued slot branch's open or merged MR. whole: it holds the work (_holds); else its head is only newer than the
+    rescue (its builder went on: reworked or left out, a person compares). ('', False): no such MR, or a failed read."""
+    b, repo = str(o.get('branch') or ''), str(o.get('repo') or '')
+    if o.get('kind') != 'pool slot' or not (o.get('rescued') and b and repo):
+        return '', False
     try:
         mrs = host.invoke('mr.list', {'repo': host.host_project(osp.basename(repo.rstrip('\\/')), raw=True), 'source_branch': b, 'state': 'all'}) or []
     except Exception:
-        return False
-    for sha in (str(m.get('sha') or '') for m in mrs if m.get('state') in ('opened', 'merged')):
-        mb = _g1(repo, 'merge-base', sha, wip) if sha else ''
-        if not mb or _made(repo, sha) <= max(since.timestamp(), _made(repo, wip)):
-            continue
-        work, there = (set(_g(repo, 'diff', '--no-renames', '--name-only', mb, x)[1]) for x in (wip, sha))
-        lost = work - there
-        if lost:
-            lost -= {x.split('\t')[1] for x in _g(repo, 'diff', '-M', '--diff-filter=R', '--name-status', wip, sha)[1]}
-        if work and not lost:
-            return True
-    return False
+        return '', False
+    made, wip = (lambda ref: int(_g1(repo, 'log', '-1', '--format=%ct', ref) or 0)), f'refs/remotes/origin/wip/{b}'
+    heads, at = [str(m['sha']) for m in mrs if m.get('state') in ('opened', 'merged') and m.get('sha')], made(wip)
+    if sha := next((s for s in heads if _holds(repo, s, wip)), ''):
+        return sha, True
+    return next((s for s in heads if at and made(s) > at), ''), False
+
+
+def _handed_in(o):
+    """in_mr, its head kept in the record (handedIn; a newer rescue's save drops it): session start reads it and asks no host."""
+    (sha, whole), f = in_mr(o), str(o.get('file') or '')
+    if sha != str(o.get('handedIn') or '') and isinstance(was := jsonio.read_json(f) if osp.isfile(f) else None, dict):
+        jsonio.write_atomic(f, json.dumps({**was, 'handedIn': sha}, ensure_ascii=False, indent=2))
+    return sha, whole
 
 
 def unowned(recs, now=None, board=None):
@@ -503,20 +505,24 @@ def _gate(o):
 
 
 def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=None):
-    """Emit ACT ORPHAN flags for every open orphan record during supervise sweep (an auto-fix sweep's scan runs detached)."""
+    """Emit ORPHAN flags (ACT; WATCH once handed in, in_mr) for every open orphan record during supervise sweep (an auto-fix sweep's scan runs detached)."""
     kit, at = kit or paths.KIT_DIR, at or util.now()
     if not kit:
         return []
     if not (sw is not None and auto_fix):
         orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board)
     dropped = []
-    recs = [o for o in unowned(orphan_records(kit, dropped), at, board) if not in_mr(o)]
+    recs = unowned(orphan_records(kit, dropped), at, board)
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
     from bossy.lib import crash_gate
     for o in recs:
+        sha, whole = _handed_in(o)
+        if whole:
+            continue
+        lvl, do = ('WATCH', f"Its MR's head {sha[:9]} is newer but not all of origin/wip/{o.get('branch')}: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>") if sha else ('ACT', o.get('relaunch'))
         age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
-        out.append({'level': 'ACT', 'what': f"ORPHAN: {_area_of(o)}: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
-                    'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{o.get('relaunch')} (record {o['file']})", 'gate': _gate(o)})
+        out.append({'level': lvl, 'what': f"ORPHAN: {_area_of(o)}: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
+                    'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{do} (record {o['file']})", 'gate': _gate(o)})
     return crash_gate.gate_flags(out, sw)
 
 
@@ -524,7 +530,7 @@ def health_lines_orphans(kit=None):
     """Emit SessionStart orphan reminder lines so abandoned work is noticed across sessions."""
     from bossy.lib import crash_gate
     once = types.SimpleNamespace()
-    n = [o for o in unowned(orphan_records(kit, None, True)) if not crash_gate.ask_first(**_gate(o), once=once)]
+    n = [o for o in unowned(orphan_records(kit, None, True)) if not o.get('handedIn') and not crash_gate.ask_first(**_gate(o), once=once)]
     if not n:
         return None
     names = ', '.join(f"{o.get('name')} {o.get('branch')}" for o in n[:4])
