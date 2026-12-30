@@ -110,6 +110,10 @@ def test_sweep_asks_side_by_side_and_looks_again(tmp_path, monkeypatch):
     monkeypatch.setattr(S, 'git', lambda d, *a, **kw: P.git(d, 'no-such-verb') if a[0] == 'status' else real(d, *a, **kw))
     r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
     assert sum('git status failed' in k for k in r['kept']) == 2 and not r['actions'], r   # unknown is never clean
+    (tmp_path / 'wt' / 'half-gone').mkdir()   # no worktree list of a repo: its folders are no leftovers
+    monkeypatch.setattr(P, 'git', lambda d, *a, **kw: real(d, 'no-such-verb') if a[:2] == ('worktree', 'list') else real(d, *a, **kw))
+    r = P.kit_sweep([str(tmp_path / 'wt')], idle_hours=0, dry_run=True)
+    assert sum('no worktree list' in k for k in r['kept']) == 3 and not r['actions'], r
 
 
 @pytest.mark.real

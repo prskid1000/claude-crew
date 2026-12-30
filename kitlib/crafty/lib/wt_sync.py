@@ -1,6 +1,6 @@
 """Worktree pool upkeep verbs: repo sync, `wt pool`, `wt sweep` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-267 sync · L270-383 pool verb · L386-654 sweep verb"""
+Sections: L21-273 sync · L276-389 pool verb · L392-671 sweep verb"""
 import contextlib, itertools, json, os, re, sys
 import os.path as osp
 
@@ -10,7 +10,7 @@ from _kit.leases import slot_file
 from _kit.locks import locked
 from _kit.proc import git, kit_cmd, run_exe
 from crafty.lib.wt_pool import (
-    _conf, _full, _last, _lines, _mtime, add_wt_root, branch_verdict, checkout_name, delete_branch,
+    WtError, _conf, _full, _last, _lines, _mtime, add_wt_root, branch_verdict, checkout_name, delete_branch,
     dep_link_defaults, dep_stores, eol_git, format_dep_store, keep_branch_rx, once, path_key, pool_size, read_slot_lease, repo_dirs,
     resolve_wt_repo, save_branch_backup, set_meta, slot_leaf, slot_name, slots, test_slot_dir, use_pool_total,
     worktrees, wt_dirty, wt_held_test,
@@ -95,8 +95,14 @@ def sync_repo(repo, dry_run=False):
             return r
     tgt = str(host.repo_conf(checkout_name(repo), 'target', '') or '') or re.sub(r'^origin/', '', git(repo, 'symbolic-ref', '--short', 'refs/remotes/origin/HEAD').out.strip())
     keep_rx, at, busy = keep_branch_rx(repo), {}, {}   # busy: a leased slot or a rebase in progress
-    leased = [s['path'].replace('\\', '/').lower() for s in slots(repo) if read_slot_lease(s['file'])]
-    for w in worktrees(repo):
+    try:
+        leased, trees = [s['path'].replace('\\', '/').lower() for s in slots(repo) if read_slot_lease(s['file'])], worktrees(repo)
+    except WtError as e:   # this repo waits for the next sync, the others go on
+        r['err'] = str(e)
+        if not dry_run:
+            _save_sync(r)
+        return r
+    for w in trees:
         wb = w['branch']
         if not wb:   # a rebase shows detached
             hn = git(w['path'], 'rev-parse', '--git-path', 'rebase-merge/head-name').out.strip()
@@ -492,11 +498,20 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
 
     def cat(w):   # one action group per reason
         return re.sub(r'^merged into \S+', 'merged', re.sub(r' \(.*$', '', re.sub(r'^(upstream) \S+ (gone).*', r'\1 \2, tip on the host', w)))
-    ctx, reg = {}, {}
+    ctx, reg, unread = {}, {}, {}
+
+    def listed(rp):
+        try:
+            return worktrees(rp)
+        except WtError as e:
+            unread[rp] = str(e)
 
     def add_repos(rps):
-        rps = [rp for rp in dict.fromkeys(rps) if rp and rp not in ctx]
-        for rp, wts in zip(rps, _side_by_side(worktrees, rps)):
+        rps = [rp for rp in dict.fromkeys(rps) if rp and rp not in ctx and rp not in unread]
+        for rp, wts in zip(rps, _side_by_side(listed, rps)):
+            if wts is None:
+                notes.append(f'{rp}: not swept, no worktree list: {unread[rp]}')
+                continue
             ctx[rp] = {}
             for x in wts:
                 reg[x['path'].lower()] = rp
@@ -540,6 +555,8 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
         if who:
             return {'keep': f'{d}: held by {who}'}
         rp = reg.get(reg_key(d))
+        if not rp and unread:
+            return {'keep': f"{d}: no worktree list of {', '.join(unread)}"}
         if not rp:   # no repo lists it: a remove git half did (junctions + files)
             if idle_h < idle_hours:
                 return {'keep': f'{d}: no repo lists it, changed {int(idle_h * 60)} min ago'}
@@ -648,7 +665,7 @@ def kit_sweep(roots, idle_hours=None, dry_run=False):
                 kept_n += 1
                 kept.append(f"{b} in {leaf}: {bv['why']}")
         tally[rp] = {'removable': dels if dry_run else 0, 'kept': kept_n}
-    counts = _side_by_side(lambda rp: {'repo': osp.basename(_full(rp)), 'branches': len(heads(rp)), 'worktrees': max(0, len(worktrees(rp)) - 1), **tally[rp]}, ctx)
+    counts = _side_by_side(lambda rp: {'repo': osp.basename(_full(rp)), 'branches': len(heads(rp)), 'worktrees': max(0, len(listed(rp) or ()) - 1), **tally[rp]}, ctx)
     write_atomic(paths.kit_path('repo-sweep', create=True), json.dumps({'at': paths.kit_stamp('stored', now), 'dryRun': bool(dry_run), 'repos': counts}, indent=2),
                  volatile=r'"at":\s*"[^"]*"')
     return {'actions': actions, 'kept': kept, 'notes': notes}
