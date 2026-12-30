@@ -217,7 +217,7 @@ const openOf = (r) => [...ls(r.deferred).filter((d) => !d.ownerDecided && d.kind
 const unsaid = (id, r) => itemsOf(orig(id) || {}).filter((i) => /^[\w.#-]*\d[\w.#-]*$/.test(i) && ![...ls((RES[id] || {}).done), ...ls(r.done), ...ls(r.deferred).map((d) => d.id)].some((d) => String(d).split(/[\s,;:()]+/).includes(i)))
 const putOff = (id, r) => byId([...ls((RES[id] || {}).deferred), ...ls(r.deferred).filter((d) => d.ownerDecided)])
 // a brief's debate question nobody was asked yet, or whose answer nobody holds: the next run asks it
-const debateDue = (id, r) => { const a = orig(id), i = debateOn(a) && a.debate.item; return (i && !decisions.some((d) => d.agent === id && d.item === i && (!ls(r.needsDecision).some((n) => n.decisionId === d.decisionId) || BACK.some((b) => b.id === d.decisionId))) && !ls(r.deferred).some((d) => d.id === i)) || undefined }
+const debateDue = (id, r) => { const a = orig(id), i = debateOn(a) && a.debate.item; return (i && !decisions.some((d) => d.agent === id && d.item === i && (!ls(r.needsDecision).some((n) => n.decisionId === d.decisionId && n.item === i) || BACK.some((b) => b.agent === id && b.id === d.decisionId && b.item === i))) && !ls(r.deferred).some((d) => d.id === i)) || undefined }
 // an area the batch puts off keeps what the run before knew
 const resMap = Object.fromEntries([...(BATCH ? A0.agents.slice(BATCH) : []).filter((g) => RES[g.id]).map((g) => [g.id, RES[g.id]]), ...cut.map((x) => {
  const p = RES[x.id] || {}, r = x.report, answers = ansOf(x.id, r), state = dead(x) ? 'died' : 'budget stop'

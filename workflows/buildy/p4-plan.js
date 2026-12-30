@@ -43,7 +43,7 @@ function mergeReports(x, r2, note) {
  const mrs = [...r2.mrs, ...x.mrs.filter((m) => !r2.mrs.some((n) => nu(n.url) === nu(m.url))).map((m) => ({ ...m, head: '' }))]
  const both = (f) => [...(x[f] || []), ...(r2[f] || [])]
  const o = { needsDecision: (d) => `${d.decisionId} ${d.item}`, debate: 'item', needsEnvFix: (d) => `${d.envFixId} ${d.item}` }
- for (const f in o) o[f] = byKey(both(f), o[f])
+ for (const f in o) o[f] = byKey([...ls(x[f]).filter((d) => !ls(r2.done).includes(d.item)), ...ls(r2[f])], o[f])   // what the later round finished waits no more
  for (const f of ['done', 'needsLiveCheck', 'seed', 'foreignHooks', 'noMr']) o[f] = uniq(both(f))
  return { ...x, ...r2, ...o, mrs, worktrees: uniqPath(both('worktrees')), deferred: byId(both('deferred')).filter((d) => !(r2.done || []).includes(d.id)),
   testerGuide: r2.testerGuide && !/^(none|n\/a)/i.test(r2.testerGuide) ? r2.testerGuide : x.testerGuide, summary: `${x.summary}\n\n${note}: ${r2.summary}` }
