@@ -1,5 +1,5 @@
 """Settings layers (SETUP.md "Org layer"): caller default < org < user < machine; org _locks win.
-Sections: L13-113 layers · L116-355 read
+Sections: L13-118 layers · L121-360 read
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import functools, os, re, types
 import os.path as osp
@@ -105,12 +105,17 @@ def resolve_config(org, user, machine):
     return eff
 
 
+def layer_files(kit=None):
+    """The settings files under the layers, there or not: org, user, machine."""
+    cf = config_file(kit)
+    return [osp.join(org_dir(kit), 'kit.org.json'), osp.join(osp.dirname(cf), 'kit.personal.local.json'), cf]
+
+
 def layers(kit=None):
     """[(name, values)] org < user (kit.personal.local.json) < machine; each a dict ({} when absent or invalid)."""
-    cf = config_file(kit)
+    _, user, machine = layer_files(kit)
     d = lambda v: v if isinstance(v, dict) else {}
-    return [('org', d(read_org_config(org_dir(kit)))), ('user', d(read_json(osp.join(osp.dirname(cf), 'kit.personal.local.json')))),
-            ('machine', d(read_json(cf)))]
+    return [('org', d(read_org_config(org_dir(kit)))), ('user', d(read_json(user))), ('machine', d(read_json(machine)))]
 
 
 # ---- read: effective config, settings, values, KitConf
