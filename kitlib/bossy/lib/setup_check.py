@@ -4,8 +4,8 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-286 machine+presets · L289-533 check · L536-796 services · L799-992 template · L995-1107 backup"""
-import importlib.metadata, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
+Sections: L17-283 machine+presets · L286-530 check · L533-793 services · L796-989 template · L992-1104 backup"""
+import importlib.util, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
 from _kit import PY_MIN, clock, config, host, jsonio, log, os_, params, paths, proc
@@ -66,15 +66,12 @@ PACKAGES = {   # every package the kit imports, by its pip name (the test compar
                  'PyYAML': 'YAML checks', 'pyflakes': 'Python name check', 'pypdf': 'PDF reports', 'opencv-python': 'video evidence', 'numpy': 'video evidence',
                  **({'pywin32': 'Android screen control'} if os.name == 'nt' else {})}}
 
+IMPORTS = {'Pillow': 'PIL', 'PyYAML': 'yaml', 'opencv-python': 'cv2', 'pywin32': 'win32com'}   # pip name -> import name where they differ
+
 
 def missing_packages():
     """PACKAGES this Python lacks: {needed: [...], optional: [...]}"""
-    def lacks(name):
-        try:
-            return not importlib.metadata.version(name)
-        except importlib.metadata.PackageNotFoundError:
-            return True
-    return {k: [n for n in v if lacks(n)] for k, v in PACKAGES.items()}
+    return {k: [n for n in v if not importlib.util.find_spec(IMPORTS.get(n, n))] for k, v in PACKAGES.items()}
 
 
 def preset_name(ram):
