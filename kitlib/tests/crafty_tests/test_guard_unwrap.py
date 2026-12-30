@@ -49,6 +49,49 @@ def judge(tmp_path, calls, blank=' '):
     return out
 
 
+def test_guard_refuses_a_recursive_delete_of_a_root(tmp_path, monkeypatch, kit_env):
+    """The drive, home, the workspace, the live kit, a checkout, the worktrees' folder, work/ while runs are on: typed, by variable, star or braces; a folder inside one passes (guard_rules check_wipe)."""
+    from crafty.lib import guard
+    ws, home, tmp = (tmp_path / n for n in ('ws', 'home', 'tmp'))
+    app, lone, wts, kit = ws / 'app', ws / 'lone', ws / '.wts', ws / '.kit'
+    own = kit / '.runtime' / 'work' / 'agents' / 'a'
+    for d in (app / 'node_modules' / 'x', app / 'src', app / '.git', lone / '.git', wts / 'w1' / 'dist', kit / '.git', own / 'clone' / '.git', own / 'out', home / '.claude', tmp):
+        d.mkdir(parents=True)
+    (wts / 'w1' / '.git').write_text('gitdir: x')
+    init = guard._Guard.__init__
+
+    def here(self, hook):
+        init(self, hook)
+        self.ws_root, self.live, self.kit_root, self.uh, self.rt_full = str(ws), str(kit), str(kit), str(home), str(kit / '.runtime')
+        self.main_roots, self.wt_roots, self.tmp_roots = [str(app)], [str(wts)], [str(tmp)]
+        self.active_work = lambda: ['work/board']
+    monkeypatch.setattr(guard._Guard, '__init__', here)
+    monkeypatch.setenv('SET_HERE', str(ws))
+    monkeypatch.delenv('NOT_SET', raising=False)
+    said = lambda c, d=app, tool='Bash': (lambda r: r[1] if r[0] == 'deny' else '')(guard.judge(c, d, tool))
+    W, A = ws.as_posix(), app.as_posix()
+    wipes = [f'rm -rf {A}', f'rm -r -f "{A}/"', f'rm -fR {A}/*', f'rm --recursive {A}/.', f'rm -rf {W}', f'rm -rf {W}/*', f'rm -rf {W}/{{app,x}}', f'rm -rf {W}/a*', f'rm -rf {W}/lone', f'rm -rf {W}/.kit',
+             f'rm -rf {W}/.wts/*', f'rm -rf {W}/.wts/w1', f'rm -rf {A}/.git', 'rm -rf ~', 'rm -rf ~/*', 'rm -rf "$HOME"', 'rm -rf ${HOME}/.claude', 'rm -rf /', 'rm -rf /*', 'rm -rf .', 'rm -rf *', 'rm -rf ./*', 'rm -rf ..',
+             'cd .. && rm -rf app', 'cd src; rm -rf ../../app', '(cd src && ls); rm -rf *', 'rm -rf "$NOT_SET/"', 'rm -rf ${NOT_SET}/*', f'rm -rf {W}/$NOT_SET', 'rm -rf "$SET_HERE"', f'X={W}; rm -rf "$X"', 'X=; rm -rf "$X/"',
+             f'bash -c "rm -rf {A}"', f'for f in 1; do rm -rf {A}; done', f'find {A} -delete', 'find . -type f -delete', "find . ! -name keep -delete", f'find {A} -exec rm -rf {{}} \\;', f'sudo rm -rf {A}',
+             f"""python -c "import shutil; shutil.rmtree('{A}')" """, f'npx rimraf {A}', f'cmd //c "rd /s /q {A}"']
+    assert [c for c in wipes if 'rule wipe' not in said(c)] == []
+    assert 'no value in this call' in said('rm -rf "$NOT_SET/"')
+    ps = [f'Remove-Item -Recurse -Force {A}', f'Remove-Item "{A}\\*" -Recurse', f'rm -r {A}/src,{A}', 'ri -rec -fo .', 'Remove-Item -Recurse "$env:NOT_SET/"', f'$x = "{A}"; Remove-Item $x -Recurse']
+    assert [c for c in ps if 'rule wipe' not in said(c, tool='PowerShell')] == []   # ref-ok: the tool's name
+    rt = (kit / '.runtime').as_posix()
+    work = [f'rm -rf {rt}{x}' for x in ('', '/*', '/work', '/work/', '/work/*', '/work/agents', '/work/agents/*', '/work/{agents,board}', '/{cache,work}')] + [f'cd {rt}/work && rm -rf *', f'cd {rt}/work/agents; rm -rf ./*']
+    assert [c for c in work if 'runs in progress' not in said(c)] == []
+    fine = ['rm -rf node_modules', 'rm -rf node_modules/*', 'rm -rf {dist,build,.next}', 'rm -rf ./src/__pycache__', f'rm -rf {A}/node_modules', f'rm -rf {W}/*/node_modules', f'rm -rf {W}/.wts/w1/dist', 'rm -f *', 'rm -f a.txt', 'rm -rf *.log',
+            f'rm -rf {rt}/cache/*', f'rm -rf {rt}/work/agents/a', f'rm -rf {rt}/work/agents/a/*', f'rm -rf {rt}/work/agents/a/clone', f'rm -rf {rt}/work/agents/{{a/out,a/x}}', f'cd {rt}/work/agents/a && rm -rf *', f'rm -rf {tmp.as_posix()}/x',
+            'T=$(mktemp -d); rm -rf "$T/"', 'for d in a b; do rm -rf "$d/"; done', 'ls | while read -r d; do rm -rf "$d/"; done', 'rm -rf "${NOT_SET:?}/"', 'rm -rf "$NOT_SET"', 'f() { rm -rf "$1/"; }; f x', 'X=dist; rm -rf "$X/"',
+            "find . -name '*.pyc' -delete", 'find . -type d -name __pycache__ -exec rm -rf {} +', 'find node_modules -delete', f'echo "rm -rf {A}"', f'git log --grep "rm -rf {A}"', f'git rm -r --cached {A}/src',
+            f'python -X utf8 kitlib/crafty/crafty.py wt remove -Worktree {W}/.wts/w1', "python -c \"import shutil; shutil.rmtree('dist')\"", 'npx rimraf dist', 'rmdir src']
+    assert [(c, said(c)) for c in fine if said(c)] == []
+    fine = ['Remove-Item -Recurse -Force node_modules', f'Remove-Item {A}/* -Recurse -Include *.pyc', f'Remove-Item -Force {A}/a.txt', '$x = Join-Path $PWD dist; Remove-Item "$x/" -Recurse', 'foreach ($d in $l) { Remove-Item "$d/" -Recurse }']
+    assert [(c, said(c, tool='PowerShell')) for c in fine if said(c, tool='PowerShell')] == []   # ref-ok: the tool's name
+
+
 @pytest.fixture
 def lines():
     from crafty.lib.guard_unwrap import unwrap
