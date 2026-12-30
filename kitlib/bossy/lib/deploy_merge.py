@@ -4,9 +4,9 @@ deploy/<env> pushed, reused per env; MR per deploy.mergeMethod, merged on green)
 Fixes over the ps1: the MR title comes from the commit subject on every path (the resume path crashed on an unset template, 2026-12-04:
 shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -ProseOk passes through to wt commit.
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
--Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must cherry-pick a source-line commit.
+-Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-541 helpers · L544-649 list · L652-956 merge · L959-1098 mr · L1101-1202 pick · L1205-1251 resume"""
+Sections: L19-544 helpers · L547-652 list · L655-959 merge · L962-1101 mr · L1104-1205 pick · L1208-1254 resume"""
 import collections, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -489,11 +489,14 @@ def _direct_mrs(ha, rc, mrs, tb):
 
 
 def _cherry_src(repo, head, upstream, tb):
-    """'' when each commit of head past origin/<tb> has an equal patch on upstream (git cherry; a trailer proves nothing), else why."""
+    """'' when each commit of head past origin/<tb> is on upstream or has an equal patch there (git cherry; a trailer proves nothing), else why."""
     revs = util.git('rev-list', '--reverse', f'origin/{tb}..{head}', cwd=repo).out.split()
     if not revs:
         return f'adds no commit to origin/{tb}'
     marks = {s[1]: s[0] for s in (x.split() for x in util.git('cherry', upstream, head, f'origin/{tb}', cwd=repo).out.splitlines()) if len(s) == 2}
+    new = util.git('rev-list', f'{upstream}..{head}', cwd=repo)   # git cherry leaves out what is on upstream, and every merge commit
+    if _ok(new):
+        marks.update(dict.fromkeys(set(revs) - set(new.out.split()), '-'))
     for r in [r for r in revs if marks.get(r) != '-']:   # a diverged branch changes context lines: the -U0 patch of the trailer's source commit on upstream
         x = re.findall(r'\(cherry picked from commit ([0-9a-f]{40})\)', util.git('log', '-1', '--format=%B', r, cwd=repo).out)
         if x and _ok(util.git('merge-base', '--is-ancestor', x[-1], upstream, cwd=repo)) and _pid0(repo, r) and _pid0(repo, r) == _pid0(repo, x[-1]):

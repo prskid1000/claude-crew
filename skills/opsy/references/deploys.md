@@ -42,7 +42,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
    - One fix onto a deploy branch (a critical env): `deploy pick -Repo <checkout> -To <env> -Mrs <main-line
      MR refs> -Decision <id> -Agent <you>` cherry-picks each merged MR's squash / merge commits onto the env's branch (no
      worktree), pushes `<prefix><env>-pick-<iids>`, opens the MR into the deploy branch and merges it on green like `deploy
-     merge -Mrs <pick MR>` (each commit an equal patch of the source line; a conflict: REFUSED, fix through a main-line MR).
+     merge -Mrs <pick MR>` (each commit on the source line or an equal patch of it; a conflict: REFUSED, fix through a main-line MR).
      A re-run resumes the open pick MR. Record and `deploy intest` with the main-line refs.
    - A service restart by hand only through `deploy restart -Env <target>` (busy check re-run on the host right before it;
      NOT RUN: host busy -> `decide ask`), never a bare service restart; laneApk: only phones free or leased by -Agent, never
