@@ -187,6 +187,24 @@ RUNS.append((RUNS[0][0], {**RUNS[0][1], 'record-args': recorded({'retestShare': 
 
 
 @pytest.mark.real
+def test_a_late_death_keeps_what_was_decided_before_it():
+    base = {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **RUNS[0][0]}
+    seen = {**RUNS[0][1], 'audit:F1': {'reclassify': [{'id': 'C2', 'defect': True, 'own': True, 'reason': 'r'}], 'newDefects': []}}
+    run = lambda *gone: run_workflow('testy.js', base, {k: v for k, v in seen.items() if k.split(':')[0] not in gone})  # noqa: E731
+    out = run('verify')   # the re-test dies: the audit's FAIL is published, marked not re-tested
+    close = step(out, 'close:F1')['prompt']
+    assert '"result":"FAIL"' in close and 'Note audit' in close and 'not re-tested' in close and out['result']['unpublished'] == [], close
+    out = run('audit')
+    assert 'close:F1' in labels_of(out) and any('note audit did not run' in x for x in out['logs']), out['logs']
+    out = run('close', 'learn')   # both closing steps die: the verdicts come back with the patch results.json lacks
+    r = out['result']['results'][0]
+    assert 'close-retry:F1' in labels_of(out) and out['result']['unpublished'] == ['F1'] and '<<<PATCH' in r['patch'] and 'Note audit' in r['patch'] and r['result']['checks'], out
+    out = run('retest-strong')   # any other step
+    r = out['result']['results'][0]
+    assert r['error'] and out['result']['unpublished'] == ['F1'] and 'Note audit' in r['patch'], r
+
+
+@pytest.mark.real
 def test_stale_saved_results_stop_the_run():
     """A runDir that holds another run's results starts no tester and names the folder to use."""
     saved = {'ok': True, 'output': 'SAVED {"F1":{"state":"stale","why":"F1/results.json: rows of K-9, not T-1","use":"/ws/runs/x-2"}}'}
@@ -604,33 +622,6 @@ def test_buildy_flow_2_one_wait_and_one_devy_for_the_answers_there_are():
     for first, more, left in ((['dec-1'], {'needsEnvFix': env('env-2')}, 'env-2'), (['dec-1', 'dec-2'], {}, 'dec-2'), (['dec-1'], {'debate': talk}, 'q')):
         out, labels = flow2({'build:a': need(*first), 'decide:a': ans('dec-1'), 'resume:a': built(1, handoff='h.md', **more), f'pickup:{left}': none}, maxHandoffs={'buildy': 0})
         assert [d['id'] for d in out['result']['deferred']] == [f'I-{left}'] and (f'pickup:{left}' in labels) == (left != 'q'), (labels, out['result'])
-
-
-@pytest.mark.real
-@pytest.mark.parametrize('flow', [1, 2])
-def test_buildy_an_answered_item_the_budget_stops_is_built_next_run(flow):
-    spent = {'ok': True, 'output': 'devy-a: no lease held\n{"spent": 90}'}
-    env = [{'item': 'I-env-1', 'envFixId': 'env-1', 'blockedKind': 'env'}]
-    for rep, ids, wait in ((built(1, needsEnvFix=env), ['env-1'], 'envfix:a'), (need('dec-1', 'dec-2'), ['dec-1', 'dec-2'], 'decide:a')):
-        said = {'ok': True, 'output': f'ANSWERED {ids[0]}: done'}
-        out, labels = buildy({'build:a': rep, wait: said, 'budget': [spent] * 9, f'pickup:{ids[0]}': said, 'pickup:dec-2': {'ok': False, 'output': 'PENDING dec-2'}}, config={'flow': flow}, cap=100)
-        got, nxt = out['result'], out['result']['next']['args']
-        assert [d['id'] for d in got['deferred']] == [f'I-{i}' for i in ids] and got['budget']['stopped'] and 'resume:a' not in labels and 'ship:a' not in labels, (labels, got['deferred'])
-        r = nxt['resume']['a']
-        assert nxt['mode'] == 'resume' and r['skip'] == [] and r['done'] == ['T-1'] and len(r['answers']) == 1 and f'ANSWERED {ids[0]}: done' in r['answers'][0], r
-
-
-@pytest.mark.real
-def test_buildy_an_area_whose_agent_dies_stays_in_the_result_and_goes_on_next_run():
-    out, labels = buildy({}, areas='ab', without=['build:a', 'deploy-batch', 'learn'])   # a dies in the build, the last steps too: b ships, the result is there
-    got = out['result']
-    assert [x['id'] for x in got['agents']] == ['a', 'b'] and got['agents'][0]['error'] and got['blocked'][0]['agent'] == 'a' and 'ship:b' in labels, got
-    assert [g['id'] for g in got['next']['args']['agents']] == ['a'] and got['next']['args']['resume']['a']['skip'] == [], got['next']
-    assert got['deployBatch']['raw'] and got['retroDue'], got
-    out, labels = buildy({}, without=['ship:a'])   # dies in the merge: its build is kept, the old test and heads are not
-    got = out['result']
-    r = got['next']['args']['resume']['a']
-    assert got['agents'][0]['report']['mrs'] and got['agents'][0]['error'] and r['skip'] == ['build'] and r['loop']['status'] == 'NONE' and [m.get('head') for m in r['mrs']] == [None], (got['agents'], r)
 
 
 @pytest.mark.real

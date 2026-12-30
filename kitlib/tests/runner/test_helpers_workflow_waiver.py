@@ -4,6 +4,7 @@ import json
 
 import pytest
 from helpers import node_js
+from test_helpers_workflow import RED, buildy, built, ci, merged, need, step
 
 
 # ---- workflows/buildy.js: noneIds / holdsMerge / ruleWaiver / mergeHeld run on stubs (the lines between two markers of the bundle)
@@ -66,7 +67,7 @@ def test_buildy_none_ids_in_turn():
 FIX_HARNESS = HARNESS.replace("return mergeHeld(LT, AG, { mrs: [] })`",
                               "${/^const keepLocal = .*$/m.exec(src)[0]}\\n${/^const fixLoop = .*$/m.exec(src)[0]}\\n"
                               "return [(await fixLoop(AG, { mrs: [], localTest: LT }, WORDS.fix, 'Fix round')).held, R.length]`").replace(
-    "fallbackOk = () => false", "fallbackOk = () => false, V2 = false, ltOf = (r) => r.localTest || {}, releasing = (a, p, fn) => fn(), mergeReports = (x, r2) => ({ ...x, ...r2 }), R = []\n"
+    "fallbackOk = () => false", "fallbackOk = () => false, V2 = false, ltOf = (r) => r.localTest || {}, releasing = (a, p, fn) => fn(), decideLoop = async (a, r) => r, mergeReports = (x, r2) => ({ ...x, ...r2 }), R = []\n"
     "const localLoop = async (a, r, n) => (n && ltOf(r).status === 'NONE' && await mergeHeld(ltOf(r), a, r) ? (R.push(1), { ...r, localTest: WORDS.round }) : r)")
 
 
@@ -150,8 +151,8 @@ const run = async (answers, boom) => { const outcome = {}, A0 = { agents: [{ id:
   const out = [{ id: 'a', report: { mrs: [{ url: 'm1', merged: true }, { url: 'm2' }], done: ['I1', 'I2'], worktrees: ['w'] } }, { id: 'b', budgetStopped: true, report: { mrs: [] } }]
   const PARKED = [{ agent: 'a', kind: 'decision', item: 'I2', id: 'd1' }, { agent: 'b', kind: 'ENV-FIX', item: 'I3', id: 'e1' }]
   const runStep = async (c) => { if (boom) throw new Error('cap'); const id = /-Id (\S+)/.exec(c)[1]; return answers[id] || { ok: false, output: 'PENDING ' + id } }
-  const f = new AsyncFunction('A0', 'out', 'PARKED', 'runStep', 'ORCH', 'ls', 'cnt', 'uniq', 'RES', 'BATCH', 'log', 'nextCall', 'outcome', 'ltOf', `${seg('const orig =', 'const held =')}\nreturn outcome`)
-  return (await f(A0, out, PARKED, runStep, 'b.py', ls, cnt, uniq, {}, 0, () => {}, (agents, extra) => ({ agents: agents.map((g) => g.id), ...extra }), outcome, () => ({}))).next }
+  const f = new AsyncFunction('A0', 'out', 'PARKED', 'runStep', 'ORCH', 'ls', 'cnt', 'uniq', 'RES', 'BATCH', 'log', 'nextCall', 'outcome', 'ltOf', 'KNOWN', 'itemsOf', 'byId', 'debateOn', `${seg('const orig =', 'const held =')}\nreturn outcome`)
+  return (await f(A0, out, PARKED, runStep, 'b.py', ls, cnt, uniq, {}, 0, () => {}, (agents, extra) => ({ agents: agents.map((g) => g.id), ...extra }), outcome, () => ({}), {}, () => [], (x) => x, () => false)).next }
 const AsyncFunction = (async () => {}).constructor
 ;(async () => console.log(JSON.stringify([await run({ d1: { ok: true, output: 'ANSWERED d1: B' } }), await run({}), await run({ d1: { ok: true, output: 'ANSWERED d1: B' } }, true), await run({ e1: { ok: true, output: 'ANSWERED e1: cannot' } })])))()
 '''
@@ -184,3 +185,164 @@ def test_buildy_drops_a_built_branch_url_as_no_mr():
     assert got['mrs'] == ['https://gitlab.x/g/web/-/merge_requests/7/', 'api!9', 'https://gitlab.x/g/web/-/merge_requests/8'] and got['noMr'] == ['https://github.com/origin/f/CU-1-x', 'https://gitlab.x/g/web/merge_requests/9/edit'] and got['same']
     assert 'no MR yet' in got['logs'][0]
     assert got['twice'] == [['svc-api!9920', True], ['svc-api!9921', False]]   # both URL forms: one MR, merged when any copy is
+
+
+# ---- workflows/buildy.js whole runs: what a death, a late question, a dispute or a rule verdict leaves
+@pytest.mark.real
+@pytest.mark.parametrize('flow', [1, 2])
+def test_buildy_an_answered_item_the_budget_stops_is_built_next_run(flow):
+    spent = {'ok': True, 'output': 'devy-a: no lease held\n{"spent": 90}'}
+    env = [{'item': 'I-env-1', 'envFixId': 'env-1', 'blockedKind': 'env'}]
+    for rep, ids, wait in ((built(1, needsEnvFix=env), ['env-1'], 'envfix:a'), (need('dec-1', 'dec-2'), ['dec-1', 'dec-2'], 'decide:a')):
+        said = {'ok': True, 'output': f'ANSWERED {ids[0]}: done'}
+        out, labels = buildy({'build:a': rep, wait: said, 'budget': [spent] * 9, f'pickup:{ids[0]}': said, 'pickup:dec-2': {'ok': False, 'output': 'PENDING dec-2'}}, config={'flow': flow}, cap=100)
+        got, nxt = out['result'], out['result']['next']['args']
+        assert [d['id'] for d in got['deferred']] == [f'I-{i}' for i in ids] and got['budget']['stopped'] and 'resume:a' not in labels and 'ship:a' not in labels, (labels, got['deferred'])
+        r = nxt['resume']['a']
+        assert nxt['mode'] == 'resume' and r['skip'] == [] and r['done'] == ['T-1'] and len(r['answers']) == 1 and f'ANSWERED {ids[0]}: done' in r['answers'][0], r
+
+
+@pytest.mark.real
+def test_buildy_an_area_whose_agent_dies_stays_in_the_result_and_goes_on_next_run():
+    out, labels = buildy({}, areas='ab', without=['build:a', 'deploy-batch', 'learn'])   # a dies in the build, the last steps too: b ships, the result is there
+    got = out['result']
+    assert [x['id'] for x in got['agents']] == ['a', 'b'] and got['agents'][0]['error'] and got['blocked'][0]['agent'] == 'a' and 'ship:b' in labels, got
+    assert [g['id'] for g in got['next']['args']['agents']] == ['a'] and got['next']['args']['resume']['a']['skip'] == [], got['next']
+    assert got['deployBatch']['raw'] and got['retroDue'], got
+    out, labels = buildy({}, without=['ship:a'])   # dies in the merge: its build is kept, the old test and heads are not
+    got = out['result']
+    r = got['next']['args']['resume']['a']
+    assert got['agents'][0]['report']['mrs'] and got['agents'][0]['error'] and r['skip'] == ['build'] and r['loop']['status'] == 'NONE' and [m.get('head') for m in r['mrs']] == [None], (got['agents'], r)
+
+
+def mute(label):
+    """An agent that returns nothing, asked again too."""
+    return {f'{label}{x}': None for x in ('', '@redo', '@redo2')}
+
+
+def _next_a(*a, **kw):
+    out, labels = buildy(*a, **kw)
+    got = out['result']
+    return got, labels, ((got.get('next') or {}).get('args', {}).get('resume') or {}).get('a') or {}
+
+
+@pytest.mark.real
+def test_buildy_a_death_loses_no_answer_mr_or_open_item():
+    blocking = {'findings': [{'mr': 'https://h/a/r/-/merge_requests/1', 'file': 'x', 'line': 1, 'severity': 'blocking', 'problem': 'p', 'fix': 'f'}]}
+    said = {'ok': True, 'output': 'ANSWERED dec-1: A'}
+    old = {'mode': 'resume', 'resume': {'a': {'skip': [], 'answers': ['ENV-FIX env-1 (item I-1): fixed'], 'done': ['T-0']}}}
+    r = _next_a({}, without=['build:a'], **old)[2]   # the answer of the run before waits one more run
+    assert r['answers'] == old['resume']['a']['answers'], r
+    r = _next_a({'build:a': built(1, deferred=[{'id': 'I-2', 'reason': 'later'}])}, without=['ship:a'], **old)[2]
+    assert r['answers'] == old['resume']['a']['answers'] and r['done'] == ['T-0', 'T-1'], r
+    got, _, r = _next_a({'build:a': built(1, handoff='h.md')}, without=['handoff:a'])   # the last report counts, not the stage's input
+    assert got['agents'][0]['report']['mrs'] and len(r['mrs']) == 1, (got['agents'], r)
+    r = _next_a({'review:a': [blocking], 'fix:a': built(1, done=[], deferred=[{'id': 'T-1', 'reason': 'later'}])})[2]   # its second pipeline step dies
+    assert r['skip'] == [], r
+    for flow in (1, 2):   # its devy dies with the answer in hand: kept, no second look
+        got, labels, r = _next_a({'build:a': need('dec-1'), 'decide:a': said}, without=['resume:a'], config={'flow': flow})
+        assert len(r['answers']) == 1 and 'dec-1' in r['answers'][0] and r['skip'] == [] and 'pickup:dec-1' not in labels, (flow, r, labels)
+        got, labels, r = _next_a({'build:a': need('dec-1'), 'decide:a': said, **mute('resume:a')}, config={'flow': flow})   # it returns nothing: the item stays open
+        assert len(r['answers']) == 1 and [d['id'] for d in got['deferred']] == ['I-dec-1'], (flow, r, got['deferred'])
+    spent = {'ok': True, 'output': 'devy-a: no lease held\n{"spent": 90}'}   # the budget ends in the build: the open question is in the lists
+    got, _, r = _next_a({'build:a': {**need('dec-1'), 'handoff': 'h.md'}, 'handoff:a': [{**need('dec-1'), 'handoff': 'h.md'}] * 9, 'budget': [spent] * 9, 'pickup:dec-1': said}, cap=100)
+    assert [d['id'] for d in got['deferred']] == ['I-dec-1'] and len(r['answers']) == 1 and [d['decisionId'] for d in got['decisions']] == ['dec-1'], (got, r)
+    r = _next_a({'review:a': [blocking], **mute('fix:a')})[2]   # a fix agent that returns nothing: the area goes on too
+    assert r['loop']['status'] == 'NONE' and len(r['mrs']) == 1, r
+
+
+@pytest.mark.real
+def test_buildy_half_done_work_and_a_late_question_are_never_merged_unseen():
+    blocking = {'findings': [{'mr': 'https://h/a/r/-/merge_requests/1', 'file': 'x', 'line': 1, 'severity': 'blocking', 'problem': 'p', 'fix': 'f'}]}
+    got, labels, r = _next_a({'build:a': built(1, handoff='h.md'), **mute('handoff:a')})   # the builder who takes over gives no report
+    assert 'review:a' not in labels and 'ship:a' not in labels and r['skip'] == [] and len(r['mrs']) == 1, (labels, r)
+    got, labels, r = _next_a({'build:a': need('dec-1'), 'decide:a': {'ok': True, 'output': 'ANSWERED dec-1: A'}, **mute('resume:a')})
+    assert 'ship:a' not in labels and [d['id'] for d in got['deferred']] == ['I-dec-1'] and len(r['answers']) == 1, (labels, got)
+    late = {'ci:a': [ci()] * 3, 'review:a': [blocking, {'findings': []}], 'fix:a': need('dec-9')}   # asked in the fix round after the review
+    got, labels, _ = _next_a({**late, 'decide:a': {'ok': True, 'output': 'ANSWERED dec-9: A'}, 'resume:a': built(1)})
+    assert labels.index('fix:a') < labels.index('decide:a') < labels.index('resume:a') < labels.index('ship:a') and [d['decisionId'] for d in got['decisions']] == ['dec-9'], labels
+    got, labels, _ = _next_a({**late, 'decide:a': [{'ok': False, 'output': 'PENDING dec-9'}] * 4, 'pickup:dec-9': {'ok': False, 'output': 'PENDING dec-9'}}, config={'steps': {'_': {'ask.waitMinutes': 2}, 'by': {}}})
+    assert [d['decisionId'] for d in got['decisions']] == ['dec-9'] and [d['id'] for d in got['deferred']] == ['I-dec-9'], got
+
+
+@pytest.mark.real
+def test_buildy_the_owners_own_words_on_a_dispute_are_built_and_reviewed():
+    raised = {'findings': [{'mr': 'https://h/g/api/-/merge_requests/1', 'file': 'x', 'line': 1, 'severity': 'blocking', 'problem': 'p', 'fix': 'f'}]}
+    out, labels = buildy({'ci:a': [ci()] * 3, 'review:a': [raised, {'findings': []}], 'fix:a': [built(1, disputes=[{'finding': 'x:1', 'evidence': 'e'}]), built(1)],
+                          'dispute:a': {'answers': [{'finding': 'x:1', 'verdict': 'upheld', 'evidence': 'e2'}]}, 'decide:a': {'ok': True, 'output': 'DECISION dec-7'},
+                          'dispute-wait:a': {'ok': True, 'output': 'ANSWERED dec-7: both wrong, use the blue one'}}, config={'steps': {'_': {'steps.dev.debate': 'off'}, 'by': {}}})
+    fixes, again = [c['prompt'] for c in out['calls'] if c['label'] == 'fix:a'], step(out, 'review:a', 1)['prompt']
+    assert len(fixes) == 2 and 'use the blue one' in fixes[1] and 'use the blue one' in again and 'never raise again' not in again, (labels, again[-600:])
+    assert labels.index('dispute-wait:a') < len(labels) - labels[::-1].index('fix:a') - 1 < labels.index('ship:a'), labels
+
+
+@pytest.mark.real
+def test_buildy_an_answer_to_one_finding_never_drops_another_in_the_file():
+    one, two = [{'mr': 'https://h/g/api/-/merge_requests/1', 'file': 'x.js', 'severity': 'blocking', 'problem': p, 'fix': 'f'} for p in ('amount rounded twice', 'no tenant check')]
+    off = {'steps': {'_': {'steps.dev.debate': 'off'}, 'by': {}}}
+    seen, _ = buildy({'review:a': [{'findings': [one, two]}, {'findings': []}], 'fix:a': built(1), 'ci:a': [ci()] * 3}, config=off)
+    ids = [ln.split(' ', 2)[2].split(': ')[0] for ln in step(seen, 'fix:a')['prompt'].split('\n') if ln.startswith('- https://') and 'x.js' in ln]
+    assert len(set(ids)) == 2, ids
+    for name, dropped in ((ids[0], 1), ('x.js', 0)):   # the bare file name fits both: it answers none
+        out, labels = buildy({'review:a': [{'findings': [one, two]}, {'findings': []}], 'fix:a': built(1, disputes=[{'finding': name, 'evidence': 'e'}]), 'ci:a': [ci()] * 3,
+                              'dispute:a': {'answers': [{'finding': name, 'verdict': 'withdrawn', 'evidence': 'e2'}]}}, config=off)
+        again = step(out, 'review:a', 1)['prompt'].split('RE-REVIEW')[1].split('Settled in a dispute')[0]
+        assert 'no tenant check' in again and ('amount rounded twice' in again) == (not dropped), again
+    new = {**two, 'problem': 'the log holds a password'}   # a later round: a new finding in a file whose first one was withdrawn
+    out, labels = buildy({'review:a': [{'findings': [one]}, {'findings': [new]}, {'findings': []}], 'fix:a': [built(1, disputes=[{'finding': 'x.js', 'evidence': 'e'}])] + [built(1)] * 2, 'ci:a': [ci()] * 3,
+                          'dispute:a': {'answers': [{'finding': 'x.js', 'verdict': 'withdrawn', 'evidence': 'e2'}]}, 'decide:a': {'ok': True, 'output': 'DECISION dec-1'}}, config=off)
+    assert labels.count('fix:a') == 2 or 'ship:a' not in labels, labels
+
+
+@pytest.mark.real
+def test_a_failed_last_step_never_costs_the_result():
+    calm = {'steps': {'_': {'steps.dev.learn': 'off'}, 'by': {}}}
+    out, labels = buildy({}, without=['cleanup', 'deploy-batch', 'learn'], config=calm)
+    got = out['result']
+    assert got['agents'][0]['report']['mrs'][0]['merged'] and got['deployBatch']['raw'] and got['retroDue'] and any('deploy request failed' in x for x in out['logs']), (got, out['logs'])
+    assert 'cleanup' in labels or 'learn' in labels, labels
+
+
+@pytest.mark.real
+def test_buildy_half_done_items_are_built_by_the_next_run():
+    spent = {'ok': True, 'output': 'devy-a: no lease held\n{"spent": 90}'}
+    two = [{'id': 'a', 'items': 'T-1, T-2, T-3'}]
+    late = {'id': 'T-3', 'reason': 'after the summer', 'ownerDecided': True}
+    half = built(1, handoff='h.md', deferred=[late])   # T-2 not named
+    for rep, kw in (({'build:a': half, 'handoff:a': [half] * 9}, {}), ({'build:a': built(1, deferred=[late]), 'budget': [spent] * 9, 'review:a': {'findings': [RED]}}, {'cap': 100})):
+        got, labels, r = _next_a(rep, agents=two, **kw)
+        assert 'ship:a' not in labels and r['skip'] == [] and r['done'] == ['T-1'] and [d['id'] for d in r['deferred']] == ['T-3'] and r.get('handoff', '') == rep['build:a'].get('handoff', ''), (labels, r)
+        nxt, _ = buildy({'build:a': built(1, done=['T-2'])}, agents=two, mode='resume', resume={'a': r})
+        text = step(nxt, 'build:a')['prompt']
+        assert 'never redo: T-1' in text and 'put off by the owner, leave them: T-3' in text and ('h.md' in text) == bool(r.get('handoff')), text
+    all_done = built(1, done=['T-1', 'T-2'], deferred=[late])
+    r = _next_a({'build:a': all_done, 'budget': [spent] * 9, 'review:a': {'findings': [RED]}}, agents=two, cap=100)[2]
+    assert r['skip'] == ['build'], r
+    nxt = buildy({}, agents=two, mode='resume', resume={'a': r})[0]['result']
+    assert nxt['agents'][0]['report']['done'] == ['T-1', 'T-2'] and [d['id'] for d in nxt['deferred']] == ['T-3'], nxt
+
+
+@pytest.mark.real
+def test_buildy_a_merge_stays_merged_when_the_step_after_it_dies():
+    step = {'steps': {'_': {'steps.custom': {'merge': {'post': [{'run': 'x'}]}}}, 'by': {}}}
+    out, _ = buildy({'ship:a': merged(1)}, without=['custom-merge-post:a'], config=step)
+    got = out['result']
+    assert 'custom-merge-post:a' in str(got['openFindings']) + str(out) and got['agents'][0]['report']['mrs'][0]['merged'] and not got['agents'][0].get('error') and not got.get('next'), got
+
+
+@pytest.mark.real
+def test_buildy_a_spec_rule_the_reviewer_marks_is_a_finding():
+    off = {'steps': {'_': {'steps.dev.debate': 'off'}, 'by': {}}}
+    row = lambda state, **k: {'findings': [], 'rules': [{'id': 'S-3', 'state': state, 'where': 'a.ts:4', **k}]}
+    for bad in ('missing', 'different'):
+        out, labels = buildy({'review:a': [row(bad), row('as-written')], 'fix:a': built(1), 'ci:a': [ci()] * 3}, config=off)
+        assert 'rule S-3' in step(out, 'fix:a')['prompt'] and 'a.ts:4' in step(out, 'fix:a')['prompt'] and 'ship:a' in labels, labels
+    out, labels = buildy({'review:a': [row('missing')] * 3, 'fix:a': [built(1)] * 2, 'ci:a': [ci()] * 3, 'decide:a': {'ok': True, 'output': 'DECISION dec-1'}}, config=off)
+    assert 'ship:a' not in labels, labels   # still missing after the fix rounds
+    soft = {'mr': RED['mr'], 'file': 'a.js', 'severity': 'should-fix', 'problem': 'S-3 shows cents', 'fix': 'f'}
+    for calm in (row('as-written'), row('different', decision='dec-4'), {**row('different'), 'findings': [soft]}):
+        assert 'fix:a' not in buildy({'review:a': calm, 'ci:a': [ci()] * 3}, config=off)[1], calm
+    assert 'fix:a' in buildy({'review:a': [{**row('missing'), 'findings': [{**soft, 'problem': 'S-31 and S-3.1 differ'}]}, row('as-written')], 'fix:a': built(1), 'ci:a': [ci()] * 3}, config=off)[1]
+    out, labels = buildy({'review:a': [row('different')] * 2, 'fix:a': built(1, disputes=[{'finding': 'rule S-3', 'evidence': 'dec-4'}]), 'ci:a': [ci()] * 3,
+                          'dispute:a': {'answers': [{'finding': 'rule S-3', 'verdict': 'withdrawn', 'evidence': 'e2'}]}}, config=off)
+    assert labels.count('fix:a') == 1 and 'ship:a' in labels, labels   # settled in a dispute: not raised again

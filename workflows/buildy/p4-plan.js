@@ -35,6 +35,9 @@ const uniq = (x) => [...new Set(x)], fails = (lt) => (lt.failing || []).join('; 
 const uniqPath = (x) => { const seen = new Set(); return x.filter((p) => { const k = String(p || '').replace(/\\/g, '/').replace(/\/+$/, '').toLowerCase(); return k && !seen.has(k) && seen.add(k) }) }
 const byKey = (x, k) => [...new Map(x.map((d) => [d[k], d])).values()], byId = (x) => byKey(x, 'id')
 const PARKED = []   // waitAnswer, WAIT_STOP: the shared section
+// LAST: an area's newest report; KNOWN: answers no devy has worked in yet. Both outlive an agent that dies
+const LAST = {}, KNOWN = {}, keep = (a, r) => { if (r && Array.isArray(r.mrs)) LAST[a.id] = r; return r }
+const know = (a, kind, l) => { KNOWN[a.id] = byKey([...ls(KNOWN[a.id]), ...l.map((d) => ({ agent: a.id, kind, item: d.item, id: d.decisionId || d.envFixId, ans: String(d.ans).trim() }))], 'id') }
 function mergeReports(x, r2, note) {
  if (!r2) return x
  const mrs = [...r2.mrs, ...x.mrs.filter((m) => !r2.mrs.some((n) => nu(n.url) === nu(m.url))).map((m) => ({ ...m, head: '' }))]
@@ -46,7 +49,7 @@ function mergeReports(x, r2, note) {
   testerGuide: r2.testerGuide && !/^(none|n\/a)/i.test(r2.testerGuide) ? r2.testerGuide : x.testerGuide, summary: `${x.summary}\n\n${note}: ${r2.summary}` }
 }
 // a stage that throws (usage limit): the area stays in the result with its last report and goes to outcome.next
-const settleOnThrow = async (a, fn, was) => { try { return await fn() } catch (e) { SETTLED[a.id].done(null); const why = `its agent died: ${String((e && e.message) || e).slice(0, 200)}`; say(a, `ERROR ${why}`); return { id: a.id, error: why, blocked: why, ...(was && was.mrs && { report: was }) } } }
+const settleOnThrow = async (a, fn) => { try { const o = await fn(); keep(a, o && (o.report || o)); return o } catch (e) { SETTLED[a.id].done(null); const why = `its agent died: ${String((e && e.message) || e).slice(0, 200)}`; say(a, `ERROR ${why}`); return { id: a.id, error: why, blocked: why, ...(LAST[a.id] && { report: LAST[a.id] }) } } }
 // leases are held by the board RUN-ID devy-<area> (RID): the bare area id released nothing
 const releaseCmd = (ids) => `python -X utf8 ${ORCH} release -Agent '${[...new Set([].concat(ids).flatMap((id) => [RID({ id }), ...(OTHER_RID[id] || [])]))].join(',')}' -Reason 'agent finished'`
 const releaseAll = (ids, phaseName) => runStep(releaseCmd(ids), `release:${[].concat(ids).join('-')}`, phaseName, { ok: 'when it exits 0 ("no lease held" is ok: nothing to free)' })
@@ -118,20 +121,22 @@ async function waivedBlock(a, r) {
 // a fix round's local loop; held: why the merge waits
 // a fix round with no loop keeps the NONE waiver it merged on; after a PASS one local round proves the new head (its NONE held 3 runs' MRs open)
 const keepLocal = (b, r5) => (r5 && ltOf(b || {}).status === 'NONE' && ['NONE', undefined].includes(ltOf(r5).status) ? { ...r5, localTest: { ...ltOf(r5), ...ltOf(b) } } : r5)
-const fixLoop = async (a, b, r5, n) => { const rep = await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, keepLocal(b, r5), n), 1, 'Fix')), l = ltOf(rep); return { rep, held: (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
+const fixLoop = async (a, b, r5, n) => { const rep = await decideLoop(a, await releasing(a, 'Fix', () => localLoop(a, mergeReports(b, keepLocal(b, r5), n), 1, 'Fix'))), l = ltOf(rep); return { rep, held: rep.budgetStopped ? `${n.toLowerCase()} not finished: the next run goes on` : (await mergeHeld(l, a, rep)) && `local test ${l.status} after ${n.toLowerCase()}` } }
 const LEARN_NOW = LEARN === false ? '' : ` First record its notable events (failures, rounds, blockers, decisions) as signals: python -X utf8 ${ORCH} learn -Skill <skill> -Kind <kind> -Text "<what + fix>" -Ref ${RUN} -Source workflow.`
 const LOOPED = new Set(), loopFirst = (a, x) => (LOOP_OFF(a) || NO_LOOP_KINDS.includes(a.kind) || LOOPED.has(a.id) || ltOf(x).status === 'PASS' ? '' : 'LOOP FIRST: finish the open code, then the local test loop (step 5). ')
 const spent = (a, x) => (say(a, 'handoffs used up'), halt(x))
 async function localLoop(a, r, retries, stage) {
+ keep(a, r)
  for (let h = 0; r && r.handoff && !r.budgetStopped && h < HANDOFFS; h++) {
   say(a, `HANDOFF at its budget (${r.handoff}): a fresh devy continues`)
   const r2 = await agent(continuePrompt(a, r, `${loopFirst(a, r)}HANDOFF: read the previous devy's resume brief ${r.handoff} first, continue.${LEARN_NOW}`), dvo(a, 'handoff', stage))
-  r = mergeReports({ ...r, handoff: '' }, r2, 'Handoff')
+  if (!r2) { say(a, stopWhy(a, 'handoff')); return halt(r) }   // the next run goes on from its brief: half-done work is never reviewed
+  r = keep(a, mergeReports({ ...r, handoff: '' }, r2, 'Handoff'))
  }
  if (r && r.handoff) return spent(a, r)
  r = await waivedBlock(a, normLocal(r))
  if (cnt(r.needsEnvFix)) return r
- const go = async (s, why, l, note, more) => { say(a, s); const r2 = await agent(continuePrompt(a, r, why), { ...dvo(a, l, stage), ...more }); if (r2 && Array.isArray(r2.mrs)) r = await waivedBlock(a, normLocal(mergeReports(r, r2, note))) }
+ const go = async (s, why, l, note, more) => { say(a, s); const r2 = await agent(continuePrompt(a, r, why), { ...dvo(a, l, stage), ...more }); if (r2 && Array.isArray(r2.mrs)) r = keep(a, await waivedBlock(a, normLocal(mergeReports(r, r2, note)))) }
  const failing = () => ltOf(r).status === 'FAIL' && holdsMerge(r.localTest)
  if (retries && cnt(r.mrs) && (r.localTest || { status: 'NONE' }).status === 'NONE' && await mergeHeld({ status: 'NONE', ...r.localTest }, a, r)) {
   if (!(await gate(stage))) return halt(r)

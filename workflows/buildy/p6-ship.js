@@ -61,7 +61,7 @@ async function personGate(a, r, ph) {
   const r2 = await agent(fixPrompt(a, r, [{ mr: urls(r.mrs), file: '-', severity: 'blocking', problem: `${ph}:person asked for changes: ${cl(said, 600)}`, fix: 'as the person says' }]), dvo(a, 'fix', 'Fix'))
   if (!r2) return { held: `${ph}:person: the fix agent returned nothing` }
   const f = await fixLoop(a, r, r2, `Person ${ph} round`)
-  if (f.held) return { held: f.held }
+  if (f.held) return f
   r = f.rep
  }
 }
@@ -91,7 +91,7 @@ ${ds.map((d) => `- ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('
   if (ch) decided.set(k, ch)
   else if (/ANSWERED \S+:\s*\S/i.test(w)) { decided.set(k, 'B'); said.set(k, w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()) }
  }))
- return open.filter((f) => decided.get(fkey(f)) !== 'A').map((f) => (said.has(fkey(f)) ? { ...f, fix: `${f.fix || ''} (owner: ${cl(said.get(fkey(f)), 300)})` } : f))
+ return open.filter((f) => decided.get(fkey(f)) !== 'A').map((f) => (said.has(fkey(f)) ? { ...f, owner: cl(said.get(fkey(f)), 300), fix: `${f.fix || ''} (owner: ${cl(said.get(fkey(f)), 300)})` } : f))
 }
 // the workflow runs every debate turn itself: a workflow agent cannot start agents (10 failed moderator steps to 2026-12-08)
 async function debateRun(a, f, ph) {
@@ -121,7 +121,7 @@ async function debateOrAsk(a, d, ph, plain) {
 // producers open: consumers wait
 async function waitMerged(wait, label, tries = WAIT_SLICES) {
  for (let t = 0; t < tries && wait.length; t++) {
-  const w = await runStep(`python -X utf8 ${DEV} pipes -Mrs ${urls(wait, ',')} -MaxMinutes ${PIPE_MIN} -UntilMerged`, label, 'Fix', { ok: 'when it prints JSON', slow: true, whole: true })
+  const w = await runStep(`python -X utf8 ${DEV} pipes -Mrs ${urls(wait, ',')} -MaxMinutes ${PIPE_MIN} -UntilMerged`, label, 'Fix', { ok: 'when it prints JSON', slow: true, whole: true }).catch(() => null)
   let st
   try { st = JSON.parse((w && w.output) || '').mrs || [] } catch (e) { break }
   for (const s of st) if (s.status === 'merged') MERGED_SEEN.add(nu(s.mr))
@@ -169,7 +169,7 @@ async function ship(a, x) {
  for (const m of mrs.filter((m) => !isHeld(m) && m.mergeState in NEXT)) {
   conflicts.push({ mr: m.url, file: '-', severity: 'blocking', problem: `Not merged (${m.mergeState}): ${r3.summary}`.slice(0, 1500), fix: NEXT[m.mergeState] })
  }
- const cpost = mrs.some((m) => m.merged) ? await customSteps(a, x.report, 'post') : ''
+ const cpost = mrs.some((m) => m.merged) ? await customSteps(a, x.report, 'post').catch((e) => `custom step merge.post did not run: ${String((e && e.message) || e).slice(0, 200)}`) : ''
  if (cpost) conflicts.push({ mr: urls(mrs), file: '-', severity: 'should-fix', problem: cpost, fix: 'crafty.py phase run -Phase merge -When post, by hand' })
  return { ...x, shipFindings: conflicts, report: { ...x.report, mrs, summary: `MR state (authoritative): ${mrs.map((m) => `${m.url} ${m.mergeState}`).join(', ')}\n\n${x.report.summary}` } }
 }
@@ -197,26 +197,31 @@ const outcome = {
 }
 const orig = (id) => A0.agents.find((g) => g.id === id)
 // parked waits (no answer within the wait, or a step that failed): one look each before the run returns; answered meanwhile -> the area continues in outcome.next
-const BACK = []
-await Promise.all(PARKED.map(async (p) => {
+const BACK = Object.values(KNOWN).flat()
+await Promise.all(PARKED.filter((p) => !BACK.some((b) => b.id === p.id)).map(async (p) => {
  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${p.id} -MaxMinutes ${V2 ? 0 : 1}`, `pickup:${p.id}`, 'Fix', { ok: 'when it prints ANSWERED' }).catch(() => null)
  if (w && w.ok && !(p.kind === 'ENV-FIX' && /:\s*cannot\b/i.test(w.output))) BACK.push({ ...p, ans: String(w.output).trim() })
 }))
-const ansOf = (id) => BACK.filter((p) => p.agent === id).map((p) => `${p.kind} ${p.id} (item ${p.item}): ${p.ans}`)
-const backIds = uniq(BACK.map((p) => p.agent)).filter((id) => orig(id) && out.some((x) => x.id === id && x.report && !x.budgetStopped && !x.error))
+// answers of the run before that no report finished, then this run's
+const ansOf = (id, r) => uniq([...ls((RES[id] || {}).answers).filter((s) => !ls(r && r.done).some((i) => String(s).includes(`(item ${i})`))), ...BACK.filter((p) => p.agent === id).map((p) => `${p.kind} ${p.id} (item ${p.item}): ${p.ans}`)])
+const doneOf = (id, r, open) => uniq([...ls((RES[id] || {}).done), ...ls(r.done)]).filter((i) => !open.includes(i))
+const dead = (x) => (x.error && !x.waitFor) || x.stopped, cutOff = (x) => x.budgetStopped || (x.report && x.report.budgetStopped) || dead(x)
+const backIds = uniq(BACK.map((p) => p.agent)).filter((id) => orig(id) && out.some((x) => x.id === id && x.report && !cutOff(x)))
 if (backIds.length) log(`PICKUP: answered while parked: ${BACK.map((p) => `${p.kind} ${p.id} (${p.agent})`).join(', ')}`)
-const cut = out.filter((x) => x.budgetStopped || (x.error && !x.waitFor))   // stopped by the budget or dead: they go on in the next run
+const cut = out.filter(cutOff)   // stopped by the budget or dead: they go on in the next run
 const leftover = [...cut.map((x) => orig(x.id)).filter(Boolean), ...backIds.map(orig), ...(BATCH ? A0.agents.slice(BATCH) : [])]
-// an open item is never skipped with the build
+// an open item is never skipped with the build, nor one the report does not name (free text: not decidable)
 const openOf = (r) => [...ls(r.deferred).filter((d) => !d.ownerDecided && d.kind !== 'people').map((d) => d.id), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item)]
+const unsaid = (id, r) => itemsOf(orig(id) || {}).filter((i) => /^[\w.#-]*\d[\w.#-]*$/.test(i) && ![...ls((RES[id] || {}).done), ...ls(r.done), ...ls(r.deferred).map((d) => d.id)].some((d) => String(d).split(/[\s,;:()]+/).includes(i)))
+const putOff = (id, r) => byId([...ls((RES[id] || {}).deferred), ...ls(r.deferred).filter((d) => d.ownerDecided)])
 const resMap = Object.fromEntries([...cut.map((x) => {
- const p = RES[x.id] || {}, r = x.report, answers = ansOf(x.id), state = x.error ? 'died' : 'budget stop'
- if (!r) return [x.id, { ...p, state, skip: ls(p.skip), answers }]
- const open = openOf(r), skip = open.length || answers.length ? ls(p.skip).filter((k) => k !== 'build') : uniq([...ls(p.skip), ...(cnt(r.mrs) && ltOf(r).status === 'PASS' ? ['build'] : [])])
+ const p = RES[x.id] || {}, r = x.report, answers = ansOf(x.id, r), state = dead(x) ? 'died' : 'budget stop'
+ if (!r) return [x.id, { ...p, state, skip: ls(p.skip), answers, ...(debateOn(orig(x.id)) && { debateDue: true }) }]
+ const open = openOf(r), again = open.length || answers.length || r.handoff || unsaid(x.id, r).length, skip = again ? ls(p.skip).filter((k) => k !== 'build') : uniq([...ls(p.skip), ...(cnt(r.mrs) && ltOf(r).status === 'PASS' ? ['build'] : [])])
  // dead: commits after its report are possible, so its test result and heads prove nothing
- return [x.id, { ...p, state, skip, loop: x.error ? { status: 'NONE', evidence: x.error } : { status: ltOf(r).status, evidence: ltOf(r).env }, mrs: x.error ? ls(r.mrs).map(({ head, ...m }) => m) : r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [], answers, ...(open.length && { done: ls(r.done).filter((i) => !open.includes(i)) }) }] }),
+ return [x.id, { ...p, state, skip, loop: dead(x) ? { status: 'NONE', evidence: String(dead(x)) } : { status: ltOf(r).status, evidence: ltOf(r).env }, mrs: dead(x) ? ls(r.mrs).map(({ head, ...m }) => m) : r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [], answers, handoff: r.handoff || undefined, ...(again && { done: doneOf(x.id, r, open) }), ...(cnt(putOff(x.id, r)) && { deferred: putOff(x.id, r) }) }] }),
  // the answered items are built; the others stay done (never redone), merged MRs named
- ...backIds.map((id) => { const r = out.find((x) => x.id === id).report; return [id, { ...(RES[id] || {}), state: 'answered while parked', skip: [], mrs: r.mrs.filter((m) => !m.merged), merged: r.mrs.filter((m) => m.merged).map((m) => m.url), done: ls(r.done).filter((i) => !BACK.some((p) => p.agent === id && p.item === i)), doc: r.testerGuide || '', worktrees: r.worktrees || [], answers: ansOf(id) }] })])
+ ...backIds.map((id) => { const r = out.find((x) => x.id === id).report; return [id, { ...(RES[id] || {}), handoff: undefined, ...(cnt(putOff(id, r)) && { deferred: putOff(id, r) }), state: 'answered while parked', skip: [], mrs: r.mrs.filter((m) => !m.merged), merged: r.mrs.filter((m) => m.merged).map((m) => m.url), done: doneOf(id, r, BACK.filter((p) => p.agent === id).map((p) => p.item)), doc: r.testerGuide || '', worktrees: r.worktrees || [], answers: ansOf(id, r) }] })])
 if (leftover.length) { outcome.next = nextCall(leftover, Object.keys(resMap).length ? { mode: 'resume', resume: resMap } : {}); log(`NEXT: ${leftover.length} area(s) continue in a new run: ${leftover.map((g) => g.id).join(', ')} (outcome.next)`) }
 const held = out.filter((x) => x.waitFor)
 if (held.length) outcome.afterMerge = { waitFor: uniq(held.flatMap((x) => x.waitFor)), next: nextCall(held.map((x) => orig(x.id))) }
@@ -230,6 +235,7 @@ python -X utf8 ${ORCH} deploy request -Mrs ${shipped.join(',')} -Run ${RUN} -Not
  'deploy-batch', 'Deploy', { whole: true }).catch(() => null) : null
 if (shipped.length) {
  try { outcome.deployBatch = JSON.parse(dp.output || '[]') } catch (e) { outcome.deployBatch = { raw: dp ? dp.output : 'deploy-batch agent returned nothing' } }
+ if (!Array.isArray(outcome.deployBatch)) log(`WARNING deploy request failed (${String(outcome.deployBatch.raw || '').slice(0, 200)}): bossy.py deploy request by hand for ${shipped.length} MR(s)`)
  const ask = Array.isArray(outcome.deployBatch) && outcome.deployBatch.some((p) => p && p.trigger === 'ask')
  log(ask ? `DEPLOY ASK: ${shipped.length} MR(s) merged; the coordinator asks the owner once per env (bossy.py deploy plan)`
   : `DEPLOY BATCH: ${shipped.length} MR(s) merged; they wait for a person's "deploy <env>" (nobody asks)`)
@@ -241,7 +247,7 @@ const retroDue = (o) => { log('RETRO DUE: run /learny once no other workflow of 
 const eventful = out.some((x) => x.error || x.blocked || x.fixed !== undefined || cnt(x.findings) || (x.report && x.report.deferred.length)) || outcome.openFindings.length > 0 || decisions.length > 0 || envFixes.length > 0
 const CLEAN = stepOn('steps.dev.cleanup', null, 'on')   // its own leaf; rides in the learn agent's turn only when both run
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {
- if (CLEAN) await runStep(`python -X utf8 ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn'); else log('cleanup: off (steps.dev.cleanup)')
+ if (CLEAN) await runStep(`python -X utf8 ${ORCH} cleanup -Quiet -WorktreeIdleHours 0`, 'cleanup', 'Learn').catch(() => log('WARNING cleanup did not run: the heartbeat does it later')); else log('cleanup: off (steps.dev.cleanup)')
  return retroDue(outcome)
 }
 const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other): ${RETRO}${CLEAN ? `; cleanup: python -X utf8 ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed)` : ''}.${PATHS}
