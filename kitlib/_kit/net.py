@@ -1,6 +1,6 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16-48 exe · L51-199 net · L202-330 http
+Sections: L16-48 exe · L51-199 net · L202-331 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -216,7 +216,8 @@ def same_place(a, b):
 
 
 def open_url(req, timeout, context=None, handlers=()):
-    """urlopen for a request that may carry a login: a redirect to another place takes only the headers below along, never a token or a cookie."""
+    """urlopen for a request that may carry a login: a redirect to another place takes only the headers below along, never
+    a token or a Cookie header (a cookie jar in handlers keeps its own rule: same host, any port)."""
     import urllib.request
     from .os_ import test_mark
 

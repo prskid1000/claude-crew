@@ -344,6 +344,21 @@ def test_user_create_keeps_a_secret_ref_and_login_tenant_follows_api(tmp_path, m
     assert users.ui_login('t', 'a') == 0 == users.ui_login('t', 'a', tenant='g') and typed == ['u', 'g'], typed
 
 
+def test_a_cookie_of_an_https_login_goes_to_https_only():
+    """Kit review 2026-12-30: a login that https redirects to http sent its new session cookie along in clear text. A login over http (a local app) keeps its cookie."""
+    import email, http.cookiejar, types, urllib.request
+    from pokey.lib.api import HttpsCookies
+
+    def sent(login, then):
+        jar, req = http.cookiejar.CookieJar(HttpsCookies()), urllib.request.Request(then)
+        head = email.message_from_string('Set-Cookie: sid=made-up; Path=/\n\n')
+        jar.extract_cookies(types.SimpleNamespace(info=lambda: head), urllib.request.Request(login))
+        jar.add_cookie_header(req)
+        return req.get_header('Cookie')
+    assert sent('https://h.test/login', 'http://h.test/x') is None
+    assert sent('https://h.test/login', 'https://h.test/x') == sent('http://h.test/login', 'http://h.test/x') == 'sid=made-up'
+
+
 def test_body_file_extension_is_safe_and_no_user_reaches_the_calls_log(monkeypatch):
     from _kit import cli, log
     from pokey.lib import api
