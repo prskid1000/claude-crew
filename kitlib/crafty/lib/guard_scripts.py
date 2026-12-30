@@ -4,7 +4,7 @@ known (python -c through a .bat shim, Git Bash /x arguments, bare java tools, a 
 command; else run with a note (a folder or script that is not there, halved backslashes, a write that empties its file first, /tmp in python code).
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L23-347 commands · L349-441 agent id · L444-469 typed steps · L472-483 moved"""
+Sections: L23-347 commands · L349-442 agent id · L445-470 typed steps · L473-484 moved"""
 import glob
 import importlib
 import json
@@ -419,7 +419,8 @@ def check_owner_word(a):
     if not (a.get('hook') or {}).get('agent_id'):
         return None
     own = re.sub(rf"""(?i)KIT_TRANSCRIPT\s*=\s*['"]?[^\s'";]*[\\/]agent-{re.escape(str(a['hook']['agent_id']))}\.jsonl['"]?(?=\s|;|$)""", '', raw)   # its own name
-    text = r'(?i)\s*(?:grep|rg|git\s+(?:-C\s+\S+\s+)?(?:commit|log|grep))\s'   # ref-ok: a search or a commit text that only names it
+    text = r'(?i)\s*(?:(?:grep|rg|git\s+(?:-C\s+\S+\s+)?(?:commit|log|grep))\s(?!.*(?<=\s)["\']?(?:-O|--open|--pre))|python\S*\s+(?:-X\s+utf8\s+)?\S*(?:bossy\.py["\']?\s+(?:board\s+msg|learn|decide\s+ask)|kitbag\.py["\']?\s+note\s+save)\s)'   # ref-ok: a search, a commit or a message text that only names it
+    own = re.sub(r'''(?s)"(?:[^"\\]|\\.)*"|\$'(?:[^'\\]|\\.)*'|'[^']*'|\\.''', lambda q: '_' if q[0][0] == '\\' and q[0][1] in '"\'' else q[0].replace("\\'", '_') if q[0][0] == '$' else q[0], own)   # an escaped quote opens no text
     own = '\n'.join(re.sub(r""""(?:[^"\\`$]|\\.)*"|'[^']*'""", '""', s) if re.match(text, s) else s for s in split_command_segments(own, 'Bash'))
     if _NO_NAME.search(own) and re.search(r'\.py\b|\bpython', raw) and (re.search(r'\bdecide\b', raw) or not re.search(r'\bcompact\s+find\b', raw)):   # compact find asks for it where the guard named none
         return ('kit guard: KIT_TRANSCRIPT tells the kit which agent calls; the guard sets it, a crew agent never changes or clears it: run the command without that part (rule owner-word)')
