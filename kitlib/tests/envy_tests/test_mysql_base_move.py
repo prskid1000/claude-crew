@@ -639,6 +639,22 @@ def test_mask_salt(tmp_path, monkeypatch):
     assert not ts.same_salt(str(tmp_path / 'old.sql'), 'machine-v1') and ts.same_salt(str(tmp_path / 'new.sql'), 'machine-v1')
 
 
+def test_mask_email_lists():
+    """An email or login value with several addresses: each one is masked on its own, whatever the last one's domain; a kept address
+    stays, a name beside an address goes, and a cut to the column's width never leaves half an address."""
+    from envy.adapters.db_mask import Masker
+    m = Masker({'salt': 's', 'passwordHash': 'h'})
+    one = m.email('ann@real.co')
+    for kind in ('email', 'login'):
+        f = lambda v: m.value({'kind': kind}, v)
+        assert f('ann@real.co') == one and f('qa@example.com') == 'qa@example.com'
+        assert f('ann@real.co, qa@example.com') == f'{one}, qa@example.com' and f('qa@example.com;ann@real.co') == f'qa@example.com;{one}'
+        assert f('Ann Real <ann@real.co>, qa@example.com') == f'x x <{one}>, qa@example.com'
+        assert f('ann@real.co\nqa@example.com') == f'{one}\nqa@example.com' and f('a@example.com,b@example.org') == 'a@example.com,b@example.org'
+        assert 'real' not in f('ann@real.co@example.com') and 'real' not in f('ann@real.co/qa@example.com')
+    assert m.cell("'ann@real.co,bob@real.co'", {'kind': 'email'}, 40) == f"'{one}'"
+
+
 def test_mask_names_stay_on_db_flashback():
     """The mask verb moved to db_mask.py: every moved name still resolves on db_flashback, as the same object."""
     from envy.adapters import db_flashback, db_mask
