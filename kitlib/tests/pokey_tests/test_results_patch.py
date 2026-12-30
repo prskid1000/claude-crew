@@ -654,6 +654,29 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     assert pub(force=True)['subtasks'][4]['closed']
     checks[4]['defect'] = 'new'
     del checks[-3:]
+    fake = tmp_path / 'T0' / 'finalize.json'   # S5 again in another item: its passes and open rows count, those of a retested round too
+    fake.parent.mkdir()
+    run['items'].insert(0, {'code': 'T0', 'subtasks': [{'id': 'S5'}]})
+    known = [{'id': 'C5', 'subtask_id': 'S5', 'result': 'FAIL', 'defect': 'known', 'knownBug': 'B-9'}]
+    was, checks[:] = list(checks), known
+
+    def with_other(row, retest, at=fake):
+        item.update(retest=retest, only=['C5'] if retest else [])
+        at.parent.mkdir(exist_ok=True)
+        fake.write_text(json.dumps({'subtasks': [{'id': 'S5'}]}), encoding='utf-8')   # T0 is through: S5 does not wait for it
+        at.write_text(json.dumps({'subtasks': [{'id': 'S5', **row}]}), encoding='utf-8')
+        r = pub(force=True)['subtasks'][4]
+        at.write_text('{}', encoding='utf-8')
+        return r['closed'], r['failedTesting'], 'stays in test' in texts['S5']
+    five, none = {'pass': 5, 'fail': 1, 'failIds': ['C5']}, {'pass': 0, 'fail': 1, 'failIds': ['X2']}
+    assert with_other(five, True) == (True, False, False) == with_other(five, True, d / 'round-1' / 'finalize.json')
+    assert with_other({**five, 'pass': 0}, True) == (False, False, True)
+    assert with_other(none, True) == (False, True, False) == with_other(none, False)   # failed testing: the comment never says it stays in test
+    checks[:] = [{'id': 'C8', 'subtask_id': 'S5', 'result': 'OUT_OF_SCOPE'}]
+    assert with_other({}, False) == (False, False, True) and '1 (C8) out of scope' in texts['S5'], texts['S5']
+    checks[:] = was
+    item.update(retest=False, only=[])
+    del run['items'][0]
     checks.append({'id': 'C6', 'subtask_id': 'S9', 'result': 'FAIL', 'defect': 'own'})   # an orphan keeps a passing subtask open
     assert pub(force=True)['subtasks'][0]['keptOpen'] == '1 check(s) name no subtask of this item (S9): fix their subtask_id, finalize again'
     assert '### QA1 — \n**Steps:** check T1 C5: \n\n**Saw:** \n\n**Independent re-test:** FAIL again\n\n**Evidence:** none\n' in calls   # the finding text bugbrief parses
