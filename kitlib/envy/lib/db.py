@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-215 hooks · L218-501 marks · L504-639 seed"""
+Sections: L26-91 base · L94-215 hooks · L218-513 marks · L516-651 seed"""
 import json, os, re, subprocess, time
 import os.path as osp
 
@@ -347,7 +347,7 @@ def set_mark_ran(e, name, back=None):
     now = None
     if back is not None:
         try:
-            now = get_data_scopes(e)
+            now = get_data_scopes(e) + [str(r[0]) for r in db_presets.db_sql(e, 'SELECT SCHEMA_NAME FROM information_schema.SCHEMATA')]   # an unread registry gives no scopes
         except Exception:   # not known: every schema of the mark counts
             pass
 
@@ -358,6 +358,18 @@ def set_mark_ran(e, name, back=None):
             elif m.get('name') == name and not [s for s in _x(m.get('schemas')) if (now is None or kitlib.ci_in(s, now)) and not kitlib.ci_in(s, back)]:
                 m.pop('ran', None)
     state.update_state(e, ch)
+
+
+def take_pending(e, m):
+    """A mark queued while the DB was down, taken now; it leaves the queue only once taken -> its name."""
+    name = new_mark(e, m['name'], m.get('kind'), m.get('repos'), int(m.get('release') or 0))
+    if m.get('ran'):   # its release is past its migrations step: they run at this start
+        set_mark_ran(e, m['name'])
+
+    def drop(x):
+        x['pendingMarks'] = [y for y in _x(x.get('pendingMarks')) if y.get('name') != m['name']]
+    state.update_state(e, drop)
+    return name
 
 
 def _pos_file(p):

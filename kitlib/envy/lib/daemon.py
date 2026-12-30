@@ -1086,7 +1086,7 @@ def _loop_train(e, st):
     ids = [r.get('id') for r in queued]
 
     def ch(x):
-        if [h for h in x['holds'].values() if h.get('tenant')]:   # a tenant import or drop writes the DB: the queue waits for its end
+        if [h for h in x['holds'].values() if h.get('tenant') and not h.get('migrating')]:   # a tenant import or drop writes the DB: the queue waits for its end
             return
         x['train'] = {'id': tid, 'pid': None, 'phase': 'starting', 'requests': ids, 'at': config.now(), 'blockServices': [], 'blockRepos': []}
         for r in x['requests']:

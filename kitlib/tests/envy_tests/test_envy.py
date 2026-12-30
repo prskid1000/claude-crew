@@ -696,7 +696,9 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
             srv['fresh'] = parts and ''.join(parts) + end
             with pytest.raises(RuntimeError, match=f'load incomplete: {want}') if want else contextlib.nullcontext():
                 list(ts.tenant_import('shop', 'src', 'neo', mask='personal', refresh=refresh))
-    monkeypatch.setattr(ts, 'get_tenant_list', lambda e: [{'name': 'Acme', 'registry': True, 'keep': None}, {'name': 'Kept', 'registry': True, 'keep': 'tenants.keep'}])
+    held = []   # the claims at each read of the tenant list
+    monkeypatch.setattr(ts, 'get_tenant_list', lambda e: held.append(list(state.read_state(e)['holds'])) or [
+        {'name': 'Acme', 'registry': True, 'keep': None}, {'name': 'Kept', 'registry': True, 'keep': 'tenants.keep'}])
     monkeypatch.setattr(db, 'new_mark', lambda *a: 'm1')
     monkeypatch.setattr(db, 'test_smoke', lambda e: None)
     monkeypatch.setattr(config, 'event', lambda *a, **k: None)
@@ -713,6 +715,7 @@ def test_tenant_plan_clone_and_drop(monkeypatch, tmp_path):
         state.update_state('shop', lambda x: x['leases'].clear())
     out = list(ts.tenant_drop('shop', ['ACME']))
     assert gone == ['DROP DATABASE IF EXISTS `Acme`'] and out[-1].startswith('[shop] tenant Acme dropped'), out
+    assert held[-1] == ['tenant drop ACME'], held   # claimed before the list is read
     from envy.lib import tenant_models as tm   # the column model's live tenants skip NULL (NOT IN with a NULL matches nothing)
     monkeypatch.setattr(tm, '_col_cfg', lambda e: {'table': 'adm.tenants', 'column': 'tenant'})
     monkeypatch.setattr(tm, 'get_tenant_column_tables', lambda e: ['orders'])

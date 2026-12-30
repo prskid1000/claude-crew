@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-103 base · L106-328 processes · L331-460 history and RAM · L463-813 starts"""
+Sections: L21-103 base · L106-328 processes · L331-460 history and RAM · L463-807 starts"""
 import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -736,14 +736,8 @@ def start_svc_once(e, s, release, artifact, latest=False):
         print(f'[{e}] {name} up{on_port} in {sec} s ({_num(gb)} GB)')
         if (db.db_svc(e) or {}).get('name') == name:   # marks queued while the DB was down
             for m in [m for m in (state.read_state(e).get('pendingMarks') or []) if m]:
-                try:   # each leaves the queue only once taken (a failed one waits for the next start)
-                    print(f"[{e}] mark {db.new_mark(e, m['name'], m.get('kind'), m.get('repos'), int(m.get('release') or 0))} (waited for {name})")
-                    if m.get('ran'):   # its release is past its migrations step: they run at this start
-                        db.set_mark_ran(e, m['name'])
-
-                    def drop(x, mn=m['name']):
-                        x['pendingMarks'] = [y for y in (x.get('pendingMarks') or []) if y and y.get('name') != mn]
-                    state.update_state(e, drop)
+                try:   # a failed one waits for the next start
+                    print(f"[{e}] mark {db.take_pending(e, m)} (waited for {name})")
                 except Exception as ex:
                     print(f"[{e}] mark {m['name']} still queued: {first_line(ex)}")
             db_started = True

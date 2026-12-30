@@ -1,7 +1,7 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-16 base · L19-68 models · L71-210 column · L213-228 instance · L231-337 envy.py tenant"""
+Sections: L14-16 base · L19-68 models · L71-210 column · L213-228 instance · L231-339 envy.py tenant"""
 import os.path as osp
 import re
 
@@ -299,6 +299,8 @@ def _import_migrate(a, e, dry):
                 state.clear_start_backoff((x.get('services') or {}).get(s), 'tenant import')
             x['holds'][ag] = {'services': names, **leases.new_lease(ag, a.get('session') or '')}
             x['suppress'] = None
+            for h in [h for h in x['holds'].values() if h.get('tenant')]:   # the import is done; a restarted service may wait for its build, a train
+                h['migrating'] = True
         state.update_state(e, hold)
         verbs.ensure_loop(e)
         try:
