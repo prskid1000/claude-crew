@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-215 hooks · L218-523 marks · L526-665 seed"""
+Sections: L26-91 base · L94-215 hooks · L218-533 marks · L536-675 seed"""
 import json, os, re, subprocess, time
 import os.path as osp
 
@@ -443,11 +443,21 @@ def restore_db(e, m, schemas, plan, use_tool=False):
             if err:
                 return (f'db.rollback failed part way (the DB is partly rolled back; restore again or seed): {err}' if re.search('; PARTLY: ', str(err), re.I)
                         else f'db.rollback failed, the DB is unchanged by the kit: {err}')
-        for r in _x(plan.get('renames')):
+        ren = _x(plan.get('renames'))
+        for i, r in enumerate(ren):   # newest first
+            to, was = str(r.get('to')), f"{r.get('schema')}.{r.get('table')}"
+            here = {f'{x[0]}.{x[1]}'.lower() for x in db_presets.db_sql(e, f"SELECT TABLE_SCHEMA, TABLE_NAME FROM information_schema.TABLES WHERE TABLE_SCHEMA IN ({inl})") or []}
+            if to.lower() not in here:   # dropped since: its slice brings it back
+                continue
+            free = ''
+            if was.lower() in here:   # a table made after this rename has the old name
+                if not [x for x in ren[i + 1:] if str(x.get('to')).lower() == was.lower()]:   # the name at the mark: the slice fills it
+                    continue
+                free = f'SET FOREIGN_KEY_CHECKS = 0; DROP TABLE {_qt(was)}; SET FOREIGN_KEY_CHECKS = 1; '   # a name in between: in its way
             try:
-                db_presets.db_sql(e, f"RENAME TABLE {_qt(r.get('to'))} TO `{r.get('schema')}`.`{r.get('table')}`")
-            except Exception:
-                pass
+                db_presets.db_sql(e, f'{free}RENAME TABLE {_qt(to)} TO {_qt(was)}')
+            except Exception as x:
+                return f'{to} not renamed back to {was}: {first_line(x)}'
         for s in _x(plan.get('steps')):
             j = db_presets.db_fb(e, 'structure', ['--dir', s.get('dir'), '--tables', ','.join(_x(s.get('tables'))), '--emptied', ','.join(_x(s.get('emptied'))), '--apply']) or {}
             RESTORE_FALLBACK += _x(j.get('fallback'))

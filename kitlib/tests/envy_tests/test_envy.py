@@ -328,6 +328,8 @@ TRAIN_WANT = {
     'again-breaks': {'results': {'q1': 'rejected: web : the build fails with this branch (and passes without it): web breaks'}, 'shas': {'api': ['s0'], 'web': ['s0']}},
     'again-conflict': {'results': {'q1': 'refused: web : conflicts'}, 'shas': {'api': ['s0']}},   # web is not released: its live s0 runs on
     'again-conflict-two': {'results': {'q1': 'refused: web : conflicts', 'q2': 'refused: web : conflicts'}, 'shas': {'api': ['s0', 's0']}},   # one live version back pushes out the next new one
+    'again-conflict-behind': {'results': {'q1': 'refused: web : conflicts', 'q2': 'refused: web : conflicts'}, 'shas': {'api': ['s0']}},   # the live version goes back before a new layer it conflicts with
+    'again-dropped-down': {'results': {'q1': 'rolled back: web did not come up with it: port busy', 'q2': 'rolled back: web did not come up with it: port busy'}, 'layers': {}},   # no half drop: b0 runs on in both
     'again-merged': {'results': {'q1': 'refused: web : merged into main'}, 'shas': {'api': ['s0'], 'web': []}},   # its old version does not go back on a target that holds the new one
     'again-both-break': {'results': {'q1': 'rejected: web : the target + the layers already live do not build either: live breaks'}, 'shas': {}},
     'again-repairs': {'results': {'q1': 'live: ', 'q2': 'rejected: web : the build fails with this branch (and passes without it): web breaks'}, 'shas': {'api': ['s1'], 'web': ['s1']}},
@@ -351,7 +353,7 @@ TRAIN_WANT = {
 
 
 @pytest.mark.parametrize('case', ['none', 'same', 'inputs', 'ok', 'culprit', 'base-fails', 'killed', 'killed-late', 'other-repo', 'switch-fails', 'half-fails', 'half-drop', 'rebuild-fails', 'drop-build', 'drop-rebuild', 'drop-again',
-                                  'drop-killed', 'drop-flaky', 'drop-order', 'drop-new', 'again-killed', 'again-breaks', 'again-conflict', 'again-conflict-two', 'again-merged', 'again-both-break', 'again-repairs', 'again-dropped', 'again-dropped-one',
+                                  'drop-killed', 'drop-flaky', 'drop-order', 'drop-new', 'again-killed', 'again-breaks', 'again-conflict', 'again-conflict-two', 'again-conflict-behind', 'again-dropped-down', 'again-merged', 'again-both-break', 'again-repairs', 'again-dropped', 'again-dropped-one',
                                   'dep-down', 'smoke', 'mig'])
 def test_run_train_outcomes(monkeypatch, tmp_path, case):
     """daemon run_train: results, notes and build / sync / start calls per case (nothing changed, inputs unchanged, a bisected culprit,
@@ -372,7 +374,8 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
             'drop-rebuild': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b1', 's1')], 'drop-again': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b0', 's0')],
             'drop-killed': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}], 'drop-order': [{'id': 'q1', 'kind': 'drop', 'branch': 'bx'}], 'drop-flaky': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b1', 's1')],
             'drop-new': [dep('q1', 'b1', 's1'), {'id': 'q2', 'kind': 'drop', 'branch': 'b1'}], 'again-killed': [dep('q1', 'b0', 's1')], 'again-breaks': [dep('q1', 'b0', 's1')],
-            'again-conflict': [dep('q1', 'b0', 's1')], 'again-conflict-two': [dep('q1', 'b0', 's1'), dep('q2', 'b1', 's2')], 'again-merged': [dep('q1', 'b0', 's1')], 'again-both-break': [dep('q1', 'b0', 's1')],
+            'again-conflict': [dep('q1', 'b0', 's1')], 'again-conflict-two': [dep('q1', 'b0', 's1'), dep('q2', 'b1', 's2')], 'again-conflict-behind': [dep('q1', 'b1', 's2'), dep('q2', 'b0', 's1')],
+            'again-dropped-down': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b0', 's1', shas={'web': 's1'})], 'again-merged': [dep('q1', 'b0', 's1')], 'again-both-break': [dep('q1', 'b0', 's1')],
             'again-repairs': [dep('q1', 'b0', 's1'), dep('q2', 'b1', 's2')],
             'again-dropped': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b0', 's1')],
             'again-dropped-one': [{'id': 'q1', 'kind': 'drop', 'branch': 'b0'}, dep('q2', 'b0', 's1', shas={'api': 's1'})],
@@ -382,7 +385,7 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
     synced, shas = {}, {}
 
     def sync(e, r, ls, base=None, no_fetch=False):
-        bad = [l for l in ls if r['name'] == 'web' and (case.startswith(('again-conflict', 'again-merged')) and l['sha'] == 's1' or case == 'again-conflict-two' and l['sha'] == 's2' and 's0' in [x['sha'] for x in ls])]
+        bad = [l for i, l in enumerate(ls) if r['name'] == 'web' and (case == 'again-conflict-behind' and i and {l['sha'], ls[0]['sha']} == {'s0', 's2'} or case.startswith(('again-conflict', 'again-merged')) and l['sha'] == 's1' or case == 'again-conflict-two' and l['sha'] == 's2' and 's0' in [x['sha'] for x in ls])]
         ls = [l for l in ls if l not in bad]
         synced[r['name']], shas[r['name']] = [l['branch'] for l in ls], [l['sha'] for l in ls]
         assert len(set(synced[r['name']])) == len(ls)   # never two versions of one branch
@@ -408,7 +411,7 @@ def test_run_train_outcomes(monkeypatch, tmp_path, case):
 
     def start(e, s, n, art, **k):
         log.append(f"start {s['name']} {n}")
-        if n == 2 and (case in ('switch-fails', 'mig') or case in ('half-fails', 'half-drop') and s['name'] == 'web'):
+        if n == 2 and (case in ('switch-fails', 'mig') or case in ('half-fails', 'half-drop', 'again-dropped-down') and s['name'] == 'web'):
             raise RuntimeError('port busy')
         if n == 2 and case == 'dep-down':
             raise RuntimeError('api: dependency down: db')

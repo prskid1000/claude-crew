@@ -20,10 +20,10 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-312 binlog · L315-451 row events · L454-735 flashback · L738-834 touched · L837-896 slices · L899-1021 structure ·
-  L1024-1074 objects · L1077-1145 guard · L1148-1204 moved
+Sections: L42-336 binlog · L339-475 row events · L478-776 flashback · L779-865 touched · L868-927 slices · L930-1061 structure ·
+  L1064-1114 objects · L1117-1185 guard · L1188-1244 moved
 """
-import argparse, base64, gzip, hashlib, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
+import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
 from kitbag import kit_path   # tempfile.* lands in <runtime>/tmp (kitbag sets it)
 
@@ -164,6 +164,29 @@ def split_name(n, db):
     return (p[0], p[1]) if len(p) > 1 else (db, p[0] if p else '')
 
 
+COL_OP = re.compile(r"""(?is)'(?:[^'\\]|\\.)*'|/\*.*?\*/|\b(DROP|MODIFY|CHANGE|RENAME(?=\s+COLUMN\b))\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?
+    (?!(?:COLUMN|INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION|DEFAULT)\b)(`(?:[^`]|``)+`|"[^"]+"|\w+)(?:\s+(?:TO\s+)?(`(?:[^`]|``)+`|"[^"]+"|\w+))?|"(?:[^"\\]|\\.)*"|`[^`]*`""", re.X)
+
+
+def col_op(x, s):
+    """(column, its name after ('': dropped), its new type ('': the same)) of one COL_OP match in s"""
+    op, c, to = x.group(1).upper(), *((x.group(i) or '').strip('`"') for i in (2, 3))
+    typ = re.match(r'\s*(\w+\s*(?:\([^)]*\))?)', s[x.end(2 if op == 'MODIFY' else 3):]) if op in ('MODIFY', 'CHANGE') else None
+    return c, {'DROP': '', 'MODIFY': c}.get(op, to), typ.group(1).strip().lower() if typ else ''
+
+
+FAMILY = [{'char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'character', 'nchar', 'nvarchar', 'national'}, {'binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob'},
+          {'tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint', 'bool', 'boolean'}, {'decimal', 'dec', 'numeric', 'fixed'}]
+
+
+def holds(old, new):
+    """does a column of type new still hold every value it had as old (a type the server refused to cut stays whole)"""
+    a, b = (re.match(r'\w*', x).group(0) for x in (old, new))
+    if not new or a in ('enum', 'set') or b in ('enum', 'set'): return not new or new.replace(' ', '').startswith(old.replace(' ', '')[:-1])   # the binlog has the member's number
+    size = lambda t: int((re.search(r',\s*(\d+)\)' if a == 'decimal' else r'\((\d+)\)', t) or [0, 0])[1]) if a in ('decimal', 'datetime', 'timestamp', 'time') else 0   # digits after the point are cut without a word
+    return (a == b or any(a in f and b in f for f in FAMILY)) and size(new) >= size(old)
+
+
 def ddl_of(sql, db):
     """[{schema, table, kind, to}] of one DDL statement"""
     s = re.sub(r'^/\*.*?\*/\s*', '', sql.strip(), flags=re.S)
@@ -182,6 +205,7 @@ def ddl_of(sql, db):
         if kind == 'object': sch, t = split_name(m.group(2), db); return [{'schema': sch, 'table': t, 'kind': 'object', 'object': m.group(1).upper(), 'op': s.split()[0].upper()}]
         sch, t = split_name(m.group(1), db)
         r = {'schema': sch, 'table': t, 'kind': kind}
+        if kind == 'alter': r['cols'] = [col_op(x, s) for x in COL_OP.finditer(s) if x.group(1)]
         rn = next((x for x in re.finditer(r"(?i)'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|/\*.*?\*/|\bRENAME\s+(?:(?:TO|AS)\s+)?" + NAME + r'\s*(?:,|$)|`[^`]*`', s) if x.group(1)), None) if kind == 'alter' else None   # not a word of a text or a name
         if rn: sb, tb = split_name(rn.group(1), sch); r.update(kind='rename', to=f'{sb}.{tb}')
         elif kind == 'alter' and re.search(r'(?i)\b(TRUNCATE|DROP|EXCHANGE|DISCARD)\s+(PARTITION|TABLESPACE)\b', s): 
@@ -618,19 +642,35 @@ def flashback(a, db, schemas, frm, to, skips):
         names, groups, fde = res.pop('names'), res.pop('groups'), res.pop('fde')
         with open(sp, encoding='utf-8') as fh: rows = [json.loads(l) for l in fh]
         full = set()
-        moved = set()
+        moved, late = set(), set()   # late: tables made after the mark
         for r in rows: r['names'] = names[r['n']] if 'n' in r else None   # its columns when it was written: a DDL may have moved them since
-        ren = [(key(d['at']), f"{d['schema']}.{d['table']}", d['to']) for d in res['ddl'] if d['kind'] == 'rename']
+        ren = [(key(d['at']), f"{d['schema']}.{d['table']}", d.get('to') or '', d['kind']) for d in res['ddl'] if d['kind'] in ('rename', 'create', 'drop')]
+        def was_name(t, k):   # the name table t had at the mark, t as it was at k; None: made later, under a name a rename or drop had freed
+            for i, (at, was, now, kind) in reversed(list(enumerate(ren))):
+                if at < k and kind == 'rename' and now == t: t = was
+                elif at < k and kind == 'create' and was == t and next((x[1] == t and x[3] != 'create' for x in reversed(ren[:i]) if t in x[1:3]), False): return None   # IF NOT EXISTS on a live table made none
+            return t
+        offs = {}   # table (its name at the mark) -> its columns dropped / renamed, in order
+        for d in res['ddl']:
+            if d.get('cols'): offs.setdefault(was_name(f"{d['schema']}.{d['table']}", key(d['at'])), []).append((key(d['at']), [(c.lower(), to.lower(), typ) for c, to, typ in d['cols']]))
+        for r in rows if offs else []:   # a column dropped, renamed or of another type before the row was written: its values under its name at the mark, or none
+            t = was_name('.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}", key(r['at']))
+            if not t or t not in offs: continue
+            first, real = {}, {c['name'].lower(): c for c in m['cols'].get(t) or []}   # first: column name -> its name at the mark ('': none)
+            for at, ops in offs[t]:
+                if at < key(r['at']):   # one ALTER reads all names as they were before it
+                    was = {c: first.get(c, c) for c, _, _ in ops}
+                    first = first | {c: '' for c in was} | {to: was[c] if was[c] not in real or holds(real[was[c]]['ctype'], typ) else '' for c, to, typ in ops if to}
+            if first and r['names']: r['names'] = [(real.get(first[n.lower()]) or {'name': first[n.lower()]})['name'] if n.lower() in first else n for n in r['names']]
         for r in rows:   # rows written under a later name of a table: undone on the name it has at the mark
-            t = o = f"{r['s']}.{r['t']}"
-            for at, was, now in reversed(ren):
-                if at < key(r['at']) and now == t: t = was
+            o = f"{r['s']}.{r['t']}"; t = was_name(o, key(r['at']))
+            if t is None: late.add(o)
             if t == o or o in m['cols'] or t not in m['cols'] or t in cut: continue
             r['s'], r['t'] = t.split('.', 1)
             for x, n in ((o, -1), (t, 1)): res['tables'].setdefault(x, {'insert': 0, 'update': 0, 'delete': 0})[r['op']] += n
             if not any(res['tables'][o].values()): del res['tables'][o]
             moved.add(t)
-        made = {f"{d['schema']}.{d['table']}" for d in res['ddl'] if d['kind'] == 'create'}   # created after the mark: gone again, rows too
+        made = late | {f"{d['schema']}.{d['table']}" for d in res['ddl'] if d['kind'] == 'create'}   # created after the mark: gone again, rows too
         for t in sorted(res['tables']):
             if t not in m['cols'] and t not in made: fb.setdefault(t, 'it does not exist now and no mark kept its slice')
         ddl_at = {}
@@ -662,6 +702,7 @@ def flashback(a, db, schemas, frm, to, skips):
             lost = [c['name'] for c in m['cols'][t] if not c['gen'] and c['name'] not in img['before']] if a.cmd != 'plan' and img and r['op'] != 'insert' else []
             pks = [c['name'] for c in m['cols'][t] if c['pk']]
             was, now = [(t, repr([d[p] for p in pks])) if pks and all(p in d for p in pks) else None for d in ((img or {}).get('before') or {}, (img or {}).get('after') or {})]   # None: no key to follow the row by
+            if r['op'] == 'insert' and pks and not now and img and a.cmd != 'plan': fb[t] = f"a row added after the mark had no key {', '.join(pks)}: it cannot be found again"; continue
             if r['op'] == 'insert': full |= {now} - {None}
             elif not lost or was in full: full |= {was, now} - {None}   # an older row event of it has every column: its inverse, run last, puts them back
             elif r['op'] == 'delete' or was != now or not was: fb[t] = f"a row deleted or given a new key after the mark had no column {', '.join(lost)} any more: its value cannot be put back"; continue
@@ -746,7 +787,7 @@ def touched_sql(sql, out):
         for d in ddl_of(st, ''):
             if not d['table'] or d['kind'] in ('database', 'unknown', 'object'): continue
             kind = {'drop': 'table', 'truncate': 'table'}.get(d['kind'], 'create')
-            cols = [x.group(2).strip('`"') for x in re.finditer(r'(?i)\b(DROP|MODIFY|CHANGE|RENAME(?=\s+COLUMN\b))\s+(?:COLUMN\s+)?(?!(?:INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION)\b)([`"\w]+)', st)] if re.match(r'(?i)ALTER', st) else []
+            cols = [c for c, _, _ in d.get('cols') or []]
             out.append({'table': d['table'], 'kind': 'column' if cols else kind, 'columns': cols, 'to': (d.get('to') or '').split('.')[-1]})
             if d.get('to'): out.append({'table': d['to'].split('.')[-1], 'kind': 'create', 'columns': []})
 
@@ -808,23 +849,13 @@ def touched_cmd(a):
                     out.append({'table': t, 'kind': 'column', 'columns': [c for c in cols if c]})
                 elif tag == 'dropTable': out.append({'table': t, 'kind': 'table', 'columns': []})
                 elif tag not in ('insert', 'update', 'delete', 'loadData', 'loadUpdateData', 'column', 'where'): out.append({'table': t, 'kind': 'create', 'columns': []})
-            for m in re.finditer(r'(?s)<(sql|createProcedure)\b[^>]*>(.*?)</\1>', text): touched_sql(re.sub(r'<!\[CDATA\[|\]\]>', '', m.group(2)), out)
+            for m in re.finditer(r'(?s)<(sql|createProcedure)\b[^>]*>(.*?)</\1>', text): touched_sql(html.unescape(re.sub(r'(?s)<!\[CDATA\[|\]\]>|<!--.*?-->', ' ', m.group(2))), out)   # &#39; is a quote, no '#' comment
         else: touched_sql(text, out)
-    for i, x in enumerate(out):   # renamed away and back, nothing else under either name: its rows stay, only its columns changed
-        n, seen = (x.get('to') or '').lower(), [x]
-        for y in out[i + 1:] if n else []:
-            if y['kind'] == 'table' and y['table'].lower() in (n, x['table'].lower()): break
-            if y.get('to') and y['table'].lower() == n: n = y['to'].lower(); seen.append(y)
-            elif y['table'].lower() == n: seen.append(y)
-            if n == x['table'].lower():
-                x['back'] = sorted({c for z in seen for c in z['columns']}); break
     for i, x in reversed(list(enumerate(out))):   # renamed away, then dropped / truncated there or its name used again: its rows go with no row event
         if x.get('to') and any(y['table'].lower() == x['table'].lower() or y['table'].lower() == x['to'].lower() and y['kind'] == 'table' for y in out[i + 1:]): x['kind'] = 'table'
-        elif x.get('to'):   # renamed, then its columns dropped / changed under the new name: they lie in the old one now
+        if x.get('to'):   # columns dropped / changed under a later name lie in the old one now (from the last: a chain of names, back again too)
             x['columns'] = x['columns'] + [c for y in out[i + 1:] if y['table'].lower() == x['to'].lower() for c in y['columns']]
-            if x['columns']: x['kind'] = 'column'
-    for x in out:
-        if x.get('back'): x['kind'], x['columns'] = 'column', x['back']
+            if x['columns'] and x['kind'] != 'table': x['kind'] = 'column'
     by = {}
     for x in out:   # one item per table: table > column > create, columns merged
         y = by.setdefault(x['table'].lower(), {'table': x['table'], 'kind': 'create', 'columns': []})
@@ -879,7 +910,7 @@ def slice_cmd(a, db):
                        '--skip-add-locks', '--skip-disable-keys', '--skip-set-charset', '--skip-dump-date', '--skip-extended-insert', '--set-gtid-purged=OFF', '--default-character-set=utf8mb4', sch, t],
                       f, DUMP_END, f'mysqldump {sch}.{t}')
             x['rows'] = os.path.basename(f); total += os.path.getsize(f)
-        elif kind == 'column':
+        if kind == 'column' or it.get('columns'):   # a 'table' too: when it is not emptied, only its columns go back
             x['pk'] = pk_of(db, sch, t)
             if not x['pk']: x['noPk'] = True
             have = {n.lower() for n in parts(x['create'])[0]}
@@ -937,13 +968,18 @@ def inverse_alter(sch, t, cur, old):
         was = next((o for o in names if o not in cc and oc[o] == cc[n] and prev(names, o) == prev(list(cc), n)), None)
         if was: out.append(f'ALTER TABLE {tn} CHANGE COLUMN {q(n)} {q(was)} {oc[was]};'); cc = {(was if k == n else k): v for k, v in cc.items()}; ren.append((n, was))
         else: out.append(f'ALTER TABLE {tn} DROP COLUMN {q(n)};')
+    lay = [n for n in cc if n in oc]   # the columns' order, made the old one from the left
     for i, n in enumerate(names):
-        if n in cc and cc[n] != oc[n]: out.append(f'ALTER TABLE {tn} MODIFY COLUMN {q(n)} {oc[n]};')
-        elif n not in cc: out.append(f"ALTER TABLE {tn} ADD COLUMN {q(n)} {oc[n]} {'FIRST' if i == 0 else 'AFTER ' + q(names[i - 1])};")
+        at = 'FIRST' if i == 0 else 'AFTER ' + q(names[i - 1])
+        if n not in lay: out.append(f'ALTER TABLE {tn} ADD COLUMN {q(n)} {oc[n]} {at};'); lay.insert(i, n)
+        elif lay[i] != n: out.append(f'ALTER TABLE {tn} MODIFY COLUMN {q(n)} {oc[n]} {at};'); lay.remove(n); lay.insert(i, n)
+        elif cc[n] != oc[n]: out.append(f'ALTER TABLE {tn} MODIFY COLUMN {q(n)} {oc[n]};')
     out += [f'ALTER TABLE {tn} ADD {ok[n]};' for n in ok if ck.get(n) != ok[n]]
     note = lambda c: (re.search(r" COMMENT=('(?:[^'\\]|\\.|'')*')", c[body_end(c) + 1:]) or [0, "''"])[1]
     if note(cur) != note(old): out.append(f'ALTER TABLE {tn} COMMENT = {note(old)};')
-    if ck.get('PRIMARY') != ok.get('PRIMARY'): out = [f'ALTER TABLE {tn} ' + ', '.join(x[len(f'ALTER TABLE {tn} '):-1] for x in out) + ';']   # an AUTO_INCREMENT column has to be a key at the end of each ALTER
+    if ck.get('PRIMARY') != ok.get('PRIMARY'):   # one ALTER: an AUTO_INCREMENT column has to be a key at the end of each
+        ft = [x for x in out if x.startswith(f'ALTER TABLE {tn} ADD FULLTEXT ')][1:]   # InnoDB makes one FULLTEXT index per ALTER
+        out = [f'ALTER TABLE {tn} ' + ', '.join(x[len(f'ALTER TABLE {tn} '):-1] for x in out if x not in ft) + ';', *ft]
     return out, [f'ALTER TABLE {tn} ADD {of[n]};' for n in of if cf.get(n) != of[n]], ren
 
 
@@ -980,12 +1016,16 @@ def structure_cmd(a, db):
             if gone and f'{sch}.{t}' not in emptied: fb[f'{sch}.{t}'] = f"its key column {', '.join(gone)} was dropped or renamed with another definition: the table stays as it is now"; continue
             sql += alters; fk_last += fadd
             done.append(f'{sch}.{t}: {len(alters) + len(fadd)} inverse ALTER(s)')
+            back = [w for _, w in ren] + list(parts(cur)[0]) + list(x['columns'] or {})
+            bare = [c for c, v in parts(x['create'])[0].items() if c.lower() not in {b.lower() for b in back} and ' GENERATED ALWAYS ' not in v]
+            if bare and f'{sch}.{t}' not in emptied: fb[f'{sch}.{t}'] = f"column {', '.join(bare)} was dropped after the mark and no slice kept its values"
             for n, was in ren:   # paired by definition only: without a slice a drop + add could pass as a rename
                 if was not in (x['columns'] or {}) and f'{sch}.{t}' not in emptied: fb[f'{sch}.{t}'] = f'{n} -> {was} paired by definition only: no slice proves a rename'
         if cur is not None and f'{sch}.{t}' in emptied:
             sql += [f'USE {q(sch)};', f"SOURCE {os.path.join(d, x['rows'][:-3]).replace(os.sep, '/')}"]; loads.add(f'{sch}.{t}')
             done.append(f'{sch}.{t}: emptied after the mark, rows from the slice')
-        if x['noPk'] and x['kind'] == 'column': fb[f'{sch}.{t}'] = 'no primary key: its dropped / changed column values cannot be put back exactly'
+        if f'{sch}.{t}' in loads: continue   # its rows came whole from the slice
+        if x['noPk']: fb[f'{sch}.{t}'] = 'no primary key: its dropped / changed column values cannot be put back exactly'
         for c, f in (x['columns'] or {}).items():
             cmap = {r[0]: r[1].lower() for r in db.rows(f"SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = {inl([sch])} AND TABLE_NAME = {inl([t])}")} if cur else {}
             dt = cmap.get(c) or (re.match(r'(\w+)', parts(x['create'])[0].get(c, 'x')).group(1).lower())

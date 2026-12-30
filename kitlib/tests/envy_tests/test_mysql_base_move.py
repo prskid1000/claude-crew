@@ -412,7 +412,7 @@ def test_flashback_slices_and_inverse(tmp_path):
     """touched slices a renamed and a nested dropColumn column (XML, YAML); a COMMENT ')' does not end the column list; a renamed
     column goes back by CHANGE, a pair no slice proves is a fallback; CREATE DATABASE .. CHARACTER SET (mysqldump form too) names
     the database."""
-    from envy.adapters.db_flashback import body_end, ddl_of, inverse_alter, parts, resolve, structure_cmd, touched_cmd
+    from envy.adapters.db_flashback import body_end, ddl_of, holds, inverse_alter, parts, resolve, structure_cmd, touched_cmd
     from envy.lib.shared_builds import _emptied_at
     sql, xml, yml = tmp_path / 'm.sql', tmp_path / 'c.xml', tmp_path / 'e.yaml'
     sql.write_text('ALTER TABLE a RENAME COLUMN note TO memo;\nALTER TABLE b RENAME TO b2;')
@@ -429,11 +429,17 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert list(parts(old)[0]) == ['id', 'note', 'k'] and old[body_end(old):] == ") ENGINE=InnoDB COMMENT='a (b) c'"
     cur = old.replace('`note`', '`memo`').replace('  `k` int\n', '  `k` int,\n  `z` int\n')
     assert inverse_alter('s', 'a', cur, old)[0] == ['ALTER TABLE `s`.`a` CHANGE COLUMN `memo` `note` text;', 'ALTER TABLE `s`.`a` DROP COLUMN `z`;']
+    text = 'CREATE TABLE `a` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  `v` text,\n  `w` text,\n  PRIMARY KEY (`id`){}\n) ENGINE=InnoDB'
+    bare = text.format('').replace(' AUTO_INCREMENT', '').replace(',\n  PRIMARY KEY (`id`)', '')
+    assert inverse_alter('s', 'a', bare, text.format(',\n  FULLTEXT KEY `f` (`v`),\n  FULLTEXT KEY `g` (`w`)'))[0] == [   # one ALTER for the key, one FULLTEXT in each
+        'ALTER TABLE `s`.`a` MODIFY COLUMN `id` int NOT NULL AUTO_INCREMENT, ADD PRIMARY KEY (`id`), ADD FULLTEXT KEY `f` (`v`);', 'ALTER TABLE `s`.`a` ADD FULLTEXT KEY `g` (`w`);']
     (tmp_path / 'index.json').write_text(json.dumps({'items': [{'schema': 's', 'table': 'a', 'kind': 'column', 'create': old, 'columns': {}, 'rows': '', 'pk': [], 'noPk': False}]}))
     res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t: cur))
     assert res['fallback'] == [{'table': 's.a', 'why': 'memo -> note paired by definition only: no slice proves a rename'}]   # a drop + add may look the same
     assert res['fallback'] and structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a,s.gone', emptied='', apply=False),
                                              types.SimpleNamespace(create=lambda s, t: old))['fallback'] == [{'table': 's.gone', 'why': 'its slice is not in the index of this mark'}]
+    res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t: old.replace(',\n  `k` int\n', '\n')))
+    assert res['fallback'] == [{'table': 's.a', 'why': 'column k was dropped after the mark and no slice kept its values'}]
     part = lambda sql: [(d['schema'], d['table'], d['kind']) for d in ddl_of(sql, 's')]   # rows that go with no row event
     assert part('ALTER TABLE a TRUNCATE PARTITION p0') == part('ALTER TABLE a DROP PARTITION p0') == part('ALTER TABLE a DISCARD TABLESPACE') == [('s', 'a', 'truncate')]
     assert part('ALTER TABLE a EXCHANGE PARTITION p0 WITH TABLE x.b') == [('s', 'a', 'truncate'), ('x', 'b', 'truncate')] and part('ALTER TABLE a DROP COLUMN c')[0][2] == 'alter'
@@ -445,7 +451,20 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert kinds('[{"renameTable": {"oldTableName": "a", "newTableName": "b"}}, {"dropTable": {"tableName": "b"}}]', 'r.json')['a'] == 'table'
     assert part("ALTER TABLE a MODIFY v int COMMENT 'used to rename files, folders'") == part('ALTER TABLE a DROP COLUMN `rename x,`') == part('ALTER TABLE a DROP COLUMN v /* rename x, */, COMMENT "rename it, soon"') == [('s', 'a', 'alter')]
     assert kinds('RENAME TABLE a TO a_old; CREATE TABLE a (id int)', 'k.sql')['a'] == 'table'   # replaced, the old one kept
-    assert kinds("ALTER TABLE a COMMENT 'x; y', DROP COLUMN v", 'k.sql')['a'] == kinds('RENAME TABLE a TO b; ALTER TABLE b DROP COLUMN v; RENAME TABLE b TO a', 'k.sql')['a'] == 'column'
+    assert kinds("ALTER TABLE a COMMENT 'x; y', DROP COLUMN v", 'k.sql')['a'] == 'column'
+    for x in ('a ADD c int DEFAULT &#39;x&#39;; ALTER TABLE a DROP COLUMN v;', 'a COMMENT &apos;x&apos;, DROP COLUMN v;', 'a <!-- the; old --> DROP COLUMN v;', 'a <![CDATA[DROP COLUMN v]]>'):
+        assert kinds(f'<changeSet id="1"><sql>ALTER TABLE {x}</sql></changeSet>', 'k.xml')['a'] == 'column', x
+    for x in ('RENAME TABLE a TO b; ALTER TABLE b DROP COLUMN v; RENAME TABLE b TO a', 'RENAME TABLE a TO b; RENAME TABLE b TO a; ALTER TABLE a DROP COLUMN v',   # renamed back, by any way: its columns are kept
+              'RENAME TABLE a TO b; RENAME TABLE b TO c; ALTER TABLE c DROP COLUMN v; ALTER TABLE c RENAME TO b'):
+        (tmp_path / 'k.sql').write_text(x)
+        assert touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'k.sql')))['items'][0]['columns'] == ['v'], x
+    ops = lambda sql: ddl_of(sql, 's')[0]['cols']
+    assert ops("ALTER TABLE a DROP `x`, DROP INDEX i, CHANGE COLUMN b c int, RENAME COLUMN d TO e, MODIFY f int COMMENT 'drop g', DROP PRIMARY KEY") == [('x', '', ''), ('b', 'c', 'int'), ('d', 'e', ''), ('f', 'f', 'int')]
+    for a, b, ok in (('varchar(9)', 'varchar(30)', 1), ('varchar(9)', 'text', 1), ('int', 'bigint', 1), ('int', '', 1), ('varchar(9)', 'int', 0), ('datetime', 'date', 0), ('datetime(6)', 'datetime', 0), ('decimal(10,4)', 'decimal(10, 2)', 0),
+                     ('decimal(10,2)', 'numeric(12,2)', 1), ("enum('a','b')", "enum('a', 'b', 'c')", 1), ("enum('a','b')", "enum('b','a')", 0)):
+        assert holds(a, b) == bool(ok), (a, b)
+    two = 'CREATE TABLE `a` (\n  `id` int,\n  `v` int,\n  `w` int\n) ENGINE=InnoDB'
+    assert inverse_alter('s', 'a', two.replace('  `id` int,\n  `v` int', '  `v` int,\n  `id` int'), two)[0] == ['ALTER TABLE `s`.`a` MODIFY COLUMN `id` int FIRST;']   # only its order
     assert kinds('RENAME TABLE a TO b; ALTER TABLE b DROP COLUMN v; TRUNCATE TABLE b; RENAME TABLE b TO a', 'k.sql')['a'] == 'table'
     assert kinds('RENAME TABLE a TO b; ALTER TABLE b DROP COLUMN v', 'k.sql')['a'] == kinds('ALTER TABLE a RENAME TO b, DROP COLUMN v', 'k.sql')['a'] == 'column'
     assert resolve({'before': {'1': 'x'}}, [{'name': 'id'}, {'name': 'v'}], ['id', 'v']) is None   # an image shorter than its names
@@ -631,7 +650,7 @@ def test_train_rollback_takes_whole_requests(monkeypatch):
             monkeypatch.setattr(daemon, n, f)
         c = ns(e='x', ok=sorted(layers), rel_mark='m', flag={'restored': False}, mig_repos=list(mig), new_layers={r: [{'request': q} for q in qs] for r, qs in layers.items()},
                drops=drops or {}, results={}, repo_out={}, artifacts={}, kept_repos=list(kept), svcs=svcs, switch=svcs, notes=[], prev_svc={n: {'release': 1} for n in own},
-               env_repos={r: {} for r in layers}, cur={r: [] for r in layers})
+               env_repos={r: {} for r in layers}, cur={r: [] for r in layers}, reqs=[])
         daemon._train_rollback(c, [fail], 'why')
         return log, c.ok, sorted(c.results), c.notes + c.kept_repos
     assert run({'a': ['q1'], 'b': ['q1', 'q2'], 'c': ['q2'], 'd': ['q4']}, 'a') == (['a1', 'b1', 'c1'], ['d'], ['q1', 'q2'], [])

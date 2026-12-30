@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-743 train worker · L746-935 restore and record · L938-1354 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-747 train worker · L750-939 restore and record · L942-1358 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -263,6 +263,7 @@ def _train_repo(c, rn):
         if not old:
             break
         want = [old.get(l.get('branch'), l) for l in want if l.get('branch') in old or l.get('branch') not in lost]
+        want.sort(key=lambda l: len(prev_keys) if is_new(l) else prev_keys.index(key(l)))   # the live ones first, in their live order: a new version pushes none out
         res = code.sync_repo(e, r, list(want), base=pin_base) if pin_base else code.sync_repo(e, r, list(want))
     kept = list(res.get('kept') or [])
     target_sha = res.get('targetSha')
@@ -518,7 +519,10 @@ def _train_rollback(c, repos, why):
     for x in repos:
         if x in ok and x not in sel:
             sel.append(x)
-    reqs_of = lambda x: {l['request'] for l in c.new_layers.get(x) or [] if l.get('request')} | set(c.drops.get(x) or [])
+    live = {l.get('branch') for x in c.cur.values() for l in x}
+    pair = {d['id']: q['id'] for i, q in enumerate(c.reqs) if q.get('kind') == 'drop' and q.get('branch') in live for d in c.reqs[i + 1:] if d.get('kind') == 'deploy' and d.get('branch') == q.get('branch')}
+    ids = lambda x: {l['request'] for l in c.new_layers.get(x) or [] if l.get('request')} | set(c.drops.get(x) or [])
+    reqs_of = lambda x: ids(x) | {pair[k] for k in ids(x) if k in pair}   # dropped, then deployed again: both go back, the live version runs on
     for rn in sel:   # grows while it runs: a repo taken in brings its own requests
         more = [x for x in ok if reqs_of(x) & reqs_of(rn)] + (list(c.mig_repos) if restore and rn in c.mig_repos else [])
         sel += [x for x in dict.fromkeys(more) if x in ok and x not in sel]
