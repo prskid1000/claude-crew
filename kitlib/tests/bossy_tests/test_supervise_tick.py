@@ -360,13 +360,18 @@ def test_shell_transcripts_flag_a_shared_command(kit_env, tmp_path, monkeypatch)
     assert len(killed) == 2 and [f['action'] for f in r['flags']] == ['its owner is not proven: leave it']
 
 
-def test_tick_pid_alive_checks_start():
+def test_tick_pid_alive_checks_start(monkeypatch):
     kit_import_path('bossy')
     import tick
     from _kit import proc
-    me = os.getpid()
+    me, proc_start = os.getpid(), proc.pid_start(os.getpid())
     assert tick.pid_alive(me) and tick.pid_alive(me, proc.pid_start(me))
     assert not tick.pid_alive(me, '2001-01-01T00:00:00Z')
+    import psutil
+    for bad in (psutil.AccessDenied(me), OSError('busy')):   # a refused read proves no death
+        with monkeypatch.context() as m:
+            m.setattr(psutil.Process, 'create_time', lambda self, bad=bad: (_ for _ in ()).throw(bad))
+            assert proc.pid_alive(me, proc_start) and not proc.pid_alive(2 ** 22 + 7, proc_start)
     assert tick.holder_alive({'holderPid': me, 'holderStart': '2001-01-01T00:00:00Z', 'pid': me}) is False
     import psutil, sys
     sys.modules['psutil'] = None   # a bare python: the OS answers

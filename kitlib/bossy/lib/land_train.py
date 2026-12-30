@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-176 land · L179-974 land train"""
+Sections: L21-177 land · L180-975 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -172,7 +172,8 @@ def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboa
     if action == 'release':
         print(f"LAND released by {agent}; {f'next: {fmt(line[0], 0)} (board msg sent)' if line else 'the line is empty'}")
         return 0
-    util.emit(([fmt(x, i) for i, x in enumerate(line)] or ['LAND free: nobody in line']) + train_lines())
+    from bossy.lib import land_jobs
+    util.emit(([fmt(x, i) for i, x in enumerate(line)] or ['LAND free: nobody in line']) + land_jobs.status_lines() + train_lines())
     return 0
 
 
