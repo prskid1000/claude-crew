@@ -17,12 +17,15 @@ def test_a_search_that_left_the_session_folder_is_not_judged_by_it(tmp_path):   
     look = 'timeout 9 grep -rn PIN .'
     run = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': s, 'agent_id': 'a', 'agent_type': 'devy'}})
     for c in (f'cd {r} && {look}; git log main..HEAD --oneline', f'cd {r} && {look}; git log $base...HEAD --oneline', f'cd {r} && {look}; cd {q} && {look}', f'cd {r}; cd src; {look}', f'cd {r}\ncd "{q}/src"\n{look}',
-              f"cd {r} && python - <<'E'\nprint('a/../b')\nE\n{look}"):
+              f"cd {r} && python - <<'E'\nprint('a/../b')\nE\n{look}",
+              f'cd {r} && {look} 2>&1; git -C {q} log main..HEAD', f'cd {r} && {look} -C 2; {look} -C3'):
         assert not gl.private_command(c, s), c
     for c in (f'cd {r} && cd - && {look}', f'cd {r}; cd ..; {look}', f'cd {r}; cd ../session; {look}', f'cd {r}; cd {s}; {look}', f'cd {r}; cd {tmp_path.as_posix()}; {look}', f'cd {r}; cd "$OLDPWD"; {look}', f'cd {r}; cd $D; {look}',
               f'cd {r}; D=; cd $D../session; {look}', f'pushd {r}; popd; {look}', f'cd {r}; bash -c "cd {s}; {look}"', f'cd {r}; grep -rn PIN ../session', f'cd {r}; cd nosuch; {look}', f'cd {r}; {look} {s}', f'cd {r}; cd; {look} {s}',
               f'cd {q}; cd {tmp_path.as_posix()}/far; {look}', f'cd {r}; cat {s}/conf/.env', f'cd {r}; cd {q}; cat ../session/conf/.env', f'{look}; git log main...HEAD',
-              f'cd {r}; env -C ../session cat conf/.env', f'cd {r} && cd src & cat conf/.env', f'cd {r} && git log main..HEAD & cat conf/.env'):   # the last three still run in the session's folder
+              f'cd {r}; env -C ../session cat conf/.env', f'cd {r} && cd src & cat conf/.env', f'cd {r} && git log main..HEAD & cat conf/.env',
+              *(f'cd {r}; {x} cat conf/.env' for x in ('env -C../session', 'env -vC../session', 'env "-C../session"', "env -C ../ses''sion", 'env -C .?/session', 'env -C {.,}./session', f'env -C{s}', f'env --chdir={s}', f'env --chdir={tmp_path.as_posix()}/./session')),
+              f'cd {r} && cd src &2>/dev/null cat conf/.env', f'cd {r} && cd src &1>&2 cat conf/.env', f'cd {r} && cd src && echo \\|& cat conf/.env'):   # these still run in the session's folder
         assert gl.private_command(c, s), c
     c = "python - <<'E'\nprint(1)\nE\ngrep -rn PIN ."   # lines python reads: the search still runs with the private files left out
     assert isinstance(run(c), dict), c
@@ -49,7 +52,7 @@ def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, i
     run = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'tool_name': 'Bash', 'cwd': tmp_path.as_posix(), 'agent_id': 'a', 'agent_type': 'devy'}})
     sh = lambda c: subprocess.run([bash, '-c', c], cwd=tmp_path, capture_output=True, text=True, timeout=60)
     for c in (f'cd {r} && git grep -n PIN', f'git -C {r} grep PIN | head -5', f'cd {r}; for b in $(git branch --format="%(refname)"); do git grep -n PIN $b; done', f'cd {r}; B=$(git rev-parse HEAD); git grep PIN $B -- conf src',
-              f'cd {r}; g(){{ git grep -n "$1" HEAD -- "$2"; }}; g PIN .', f'cd {r}/conf; git grep PIN HEAD -- ..', f'cd {r}; x=$(git grep PIN main); echo "$x"', 'for d in R; do (cd $d; git grep --untracked PIN); done', f'cd {r}; GIT_LITERAL_PATHSPECS=1 git grep PIN $B'):
+              f'cd {r}; g(){{ git grep -n "$1" HEAD -- "$2"; }}; g PIN .', f'cd {r}/conf; git grep PIN HEAD -- ..', f'cd {r}; x=$(git grep PIN main); echo "$x"', 'for d in R; do (cd $d; git grep --untracked PIN); done', f'cd {r}; git grep -E "\\`?PIN" HEAD; git grep PIN', f'cd {r}; GIT_LITERAL_PATHSPECS=1 git grep PIN $B'):
         out = run(c)
         assert isinstance(out, dict) and 'function git' in out['prefix'], (c, out)
         done = sh(out['prefix'] + c)
@@ -63,7 +66,7 @@ def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, i
     assert sh(f'{pre}git -C {r} log --format=%s').stdout.split() == ['one'] and sh(f'{pre}cd {r}; git grep -q nothere').returncode == 1
     assert not gl.private_command(f"cd {r}/src; git log --format='%h %cd %s'; git grep PIN HEAD -- .; git log -1 main..HEAD", tmp_path.as_posix())   # %cd is a date
     for c in (f'cd {r}; git grep PIN $B -- conf/.ENV.prod', f'cd {r}; git grep PIN HEAD~0:.env', f'cd {r}; echo HEAD | xargs git grep PIN', f'cd {r}; timeout 9 git grep PIN', f'cd {r}; command git grep PIN', f'cd {r}; git.exe grep PIN',
-              f'cd {r}; bash -c "git grep PIN"', f'cd {r}; git() {{ command git "$@"; }}; git grep PIN', f'cd {r}; unset -f git; git grep PIN', f'cd {r}; git -c alias.g=grep g PIN', f'cd {r}; git show HEAD:.env', f'cd {r}; git grep PIN; cat .env', f"cd {r}; perl -e 'print `git grep PIN`'"):   # hidden-ok: nothing runs
+              f'cd {r}; bash -c "git grep PIN"', f'cd {r}; git() {{ command git "$@"; }}; git grep PIN', f'cd {r}; unset -f git; git grep PIN', f'cd {r}; git -c alias.g=grep g PIN', f'cd {r}; git show HEAD:.env', f'cd {r}; git grep PIN; cat .env', f"cd {r}; perl -e 'print `git grep PIN`'", f'cd {r}; perl -e "print \\`git grep PIN\\`"'):   # hidden-ok: nothing runs
         assert isinstance(run(c), str), c
 
 

@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-75 deployed-env · L77-151 large-writes · L153-254 secrets · L257-294 private files ·
-  L297-430 path words · L433-1961 private reads · L1964-1999 full-tests"""
+  L297-430 path words · L433-1967 private reads · L1970-2005 full-tests"""
 import functools
 import os
 import re
@@ -896,10 +896,16 @@ def _stays_out(text, cwd, bases, full, left):
     moves = list(re.finditer(_PRIV_CD + r'''(?:[ \t]+("[^"$`\n]+"|'[^'$`\n]+'|[^\s;&|()"'$`*?\[{~\\-][^\s;&|()"'$`*?\[{\\]*)(?=\s*(?:[;&|)\n]|$)))?''', text, re.I))
     if any(_PARENT.search(w) and re.search(r'[$`*?\[{\\~)]', w) for w in text.split()) or re.search(r'(?i)\bpopd\b|\bpop-location\b|\bOLDPWD\b|\bCDPATH\b|~[-+]', text) or len(moves) > 8:
         return False
-    if (moves or '..' in text) and re.search(r'(?<![&>|<])&(?![&>\d])', text):   # cd a && b & c: c runs in the session's folder
+    bare = re.sub(r'''["'\\]''', '', text)
+    if (moves or '..' in bare) and re.search(r'(?<!(?<!\\)[&>|<])&(?![&>])', text):   # cd a && b & c: c runs in the session's folder; so does b &2>x c
         return False
     home = os.path.normcase(os.path.abspath(cwd)) + os.sep
-    for w in {x for x in re.split(r'''[\s;&|()"'=<>`]+''', text) if '..' in x}:   # env -C ../session cat conf/.env
+    for m in re.finditer(r'(?i:--?(?:ch|exec)?dir(?:ectory)?|--cwd|--prefix)\b[\s=]*(\S*)|(?<![\w-])-\w*C[\s=]*([^\s;&|)]*)', bare):   # an option that names the folder a command runs in: a plain full path elsewhere, or the session's folder stays
+        to = m.group(1) or m.group(2) or ''
+        if not to.isdigit() and (not re.match(r'(?:[A-Za-z]:)?/[\w./:+-]*$', to) or '..' in to or home.startswith(os.path.normcase(os.path.abspath(full(to, cwd))).rstrip(os.sep) + os.sep)):
+            return False
+    words = {x for t in (text, bare) for x in re.split(r'''[\s;&|()"'=<>`]+''', t) if '..' in x}
+    for w in {x[i:] for x in words for i in range(x.index('..') + 1 if x[0] == '-' else 1)}:   # env -C ../session cat conf/.env, -C../session, ../ses''sion
         if any(home.startswith(os.path.normcase(os.path.abspath(full(w, b))).rstrip(os.sep) + os.sep) for b in bases if b != cwd):
             return False
     for m in moves:
@@ -1061,7 +1067,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     for _ in range(3):   # bash -c in bash -c
         scripts += nested
         nested = [plain(m.group(0)[1:-1]) for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
-    typed = not shell and not re.search(r'(?i)\bgit\.exe|\b(?!git\b)(?i:git)\b', text) and not re.search(r"'[^']*`[^']*\bgit\b[^']*'|\\`[^`\n]*\bgit\b", text)   # git is the word a shell function reaches; not from the backticks of a quoted program
+    typed = not shell and not re.search(r'(?i)\bgit\.exe|\b(?!git\b)(?i:git)\b', text) and not re.search(r"'[^']*`[^']*\bgit\b[^']*'|\\`[^`]*\bgit\b[^`]*\\`", text)   # git is the word a shell function reaches; not from the backticks of a quoted program
     if any(_fetched(s, at, full, left) for s in dict.fromkeys([bare, *(_bare(s) for s in scripts[1:41])])):
         odd = 'a private file a fetched commit may hold (fetch in a call of its own, then search)'
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
@@ -1184,7 +1190,7 @@ def _git_grep(text, bases, full, stores, lost=False, left=None, skips=None):
     from crafty.lib.guard_basetools import split_shell_statements
     seen, asked = {}, set()
     for st in (x for s in split_shell_statements(text, 'Bash') for x in s if re.search(r'\bgit\b', x)):
-        W = _words(_no_targets(st))
+        W = [x.replace(chr(0), '') for x in _words(_no_targets(st))]   # a cut-off \` leaves one: git was handed it, the guard crashed and the call ran
         if any(re.match(r'(?is)(?:alias\.[^=]*|GIT_CONFIG_VALUE_\d+)=(?:.*[^\w-])?(?:grep|(?:diff|show)\b(?!.*\s(?:--(?:\w*stat|name-only|name-status|quiet|no-patch)|-s)\b)|log\b.*\s-p)\b', x) for x in W) or any(re.match(r'(?i)alias\.', a) and re.search(r'(?<![\w-])(?:grep|(?:diff|show)\b(?!.*\s(?:--(?:\w*stat|name-only|name-status|quiet|no-patch)|-s)\b)|log\b.*\s-p)\b', b) for a, b in zip(W, W[1:])):
             return 'a private file a git alias may print (use the git command itself)'
         if 'grep' not in W or not any(re.fullmatch(r'(?:.*[\\/])?git(?:\.exe)?', w) for w in W[:W.index('grep')]):

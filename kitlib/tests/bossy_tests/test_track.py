@@ -603,6 +603,26 @@ def test_a_newer_word_ends_a_refused_cancel(git_host, capsys, undo):
     assert git_host.on and git_host.listed() == {'g/web!7': {'sha': 'aaa', 'target': 'main'}}, said
 
 
+def test_a_yes_taken_back_outlives_a_later_no_that_is_withdrawn(git_host, capsys):
+    from bossy.lib import decide
+    yes = _merge_word('yes')
+    git_host.stuck = True
+    decide.decide('withdraw', id_=yes)
+    no = _merge_word('No, do not merge it', question='Merge web!7 after all?')
+    decide.decide('withdraw', id_=no)
+    git_host.stuck = False
+    said = git_host.sweep()
+    assert 'cancelled' in said and not git_host.on and git_host.listed() == {}, said   # no yes stands
+
+
+def test_the_mark_of_an_unreadable_record_ends_once_it_reads(git_host, capsys):
+    from _kit import jsonio
+    mark = {'sha': 'aaa', 'target': 'main', 'cancel': 'HELD g/web!7: unreadable decision record x.json: it may be a no; its scheduled merge is NOT confirmed cancelled'}   # devtools_merge.py writes it
+    jsonio.update_tracking(lambda t: t['automerge'].update({'g/web!7': mark}))
+    said = git_host.sweep()
+    assert git_host.on and 'cancel' not in git_host.listed()['g/web!7'], said
+
+
 def test_a_host_that_raises_never_costs_the_answer(git_host, capsys, monkeypatch):
     from _kit import jsonio, paths, wake
     from bossy.lib import decide, track
