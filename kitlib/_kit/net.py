@@ -1,6 +1,6 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16-48 exe · L51-199 net · L202-304 http
+Sections: L16-48 exe · L51-199 net · L202-330 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
@@ -205,6 +205,32 @@ def _fail(msg, down=False):
     host._fail(msg, down)
 
 
+def same_place(a, b):
+    """True: url b is on url a's host and port, or its http address stepped up to https."""
+    from urllib.parse import urlsplit
+    try:
+        x, y = ((p.scheme, p.hostname, p.port or {'http': 80, 'https': 443}.get(p.scheme)) for p in map(urlsplit, (a, b)))
+    except ValueError:   # no port number
+        return False
+    return x == y or x[1] == y[1] and (x[0], x[2], y[0], y[2]) == ('http', 80, 'https', 443)
+
+
+def open_url(req, timeout, context=None, handlers=()):
+    """urlopen for a request that may carry a login: a redirect to another place takes only the headers below along, never a token or a cookie."""
+    import urllib.request
+    from .os_ import test_mark
+
+    class SamePlace(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            new = super().redirect_request(req, fp, code, msg, headers, newurl)
+            if new is not None and not same_place(req.full_url, newurl):
+                keep = {'accept', 'accept-language', 'user-agent', 'referer', *(k.lower() for k in (test_mark() or {}).get('headers', ()))}
+                new.headers = {k: v for k, v in new.headers.items() if k.lower() in keep}
+            return new
+    tls = [urllib.request.HTTPSHandler(context=context)] if context else []
+    return urllib.request.build_opener(SamePlace, *tls, *handlers).open(req, timeout=timeout)
+
+
 def http(method, uri, body=None, headers=None):
     """Send HTTP request with JSON body/response handling, GET retries, and 429 backoff; sets LAST_FAILED/HTTP_CODE on error."""
     import urllib.error, urllib.request
@@ -220,7 +246,7 @@ def http(method, uri, body=None, headers=None):
     while True:
         HTTP_CODE = 0
         try:
-            with urllib.request.urlopen(urllib.request.Request(uri, data=data, headers=hd, method=method), timeout=timeout) as res:
+            with open_url(urllib.request.Request(uri, data=data, headers=hd, method=method), timeout) as res:
                 if method.upper() == 'GET' and getattr(res, 'status', 0) == 204:   # nothing there (a build not begun), no blank answer
                     return None
                 txt, ct = res.read().decode('utf-8', errors='replace'), res.headers.get('Content-Type') or ''

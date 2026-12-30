@@ -318,7 +318,7 @@ def rest(base, env, auth, method, path, body=None, probe=False, log=False):
         return checked(o, path, log) if method == 'GET' else o
     import urllib.error, urllib.request
     try:
-        with urllib.request.urlopen(urllib.request.Request(u, headers=h, method=method), timeout=net.net_timeout()) as r:
+        with net.open_url(urllib.request.Request(u, headers=h, method=method), net.net_timeout()) as r:
             return None if refused(host_json(r.read().decode('utf-8', errors='replace'))) else True
     except urllib.error.HTTPError as e:
         return False if e.code == 404 else None

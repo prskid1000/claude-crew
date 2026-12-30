@@ -5,7 +5,7 @@ Sections: L11-24 lanes · L27-41 values · L44-63 http · L66-70 output · L73-1
 import importlib, json, os, ssl, time, urllib.error, urllib.request
 import os.path as osp
 
-from _kit import config
+from _kit import config, net
 
 
 # ---- lanes: lib/wt_pool.py names, from the crafty port (one copy)
@@ -51,7 +51,7 @@ def http(method, url, body=None, timeout=30, headers=None, raise_errors=True):
     ctx = ssl.create_default_context()
     ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
     try:
-        with urllib.request.urlopen(urllib.request.Request(url, data=data, method=method.upper(), headers=h), timeout=timeout, context=ctx) as r:
+        with net.open_url(urllib.request.Request(url, data=data, method=method.upper(), headers=h), timeout, ctx) as r:
             status, text = r.status, r.read().decode('utf-8', 'replace')
     except urllib.error.HTTPError as ex:
         if raise_errors:

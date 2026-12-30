@@ -1,7 +1,7 @@
 # Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Report adapter confluence: reports.type confluence = a page via REST. Env CONFLUENCE_URL (wiki base), CONFLUENCE_TOKEN (bearer;
 + CONFLUENCE_EMAIL: basic); reports.space, reports.parent (page id). Readers = the space / parent page permissions.
-Sections: L10-33 rest · L35-44 publish · L47-77 evidence · L80-134 selftest
+Sections: L10-34 rest · L36-45 publish · L48-78 evidence · L81-135 selftest
 """
 import base64, json, os, re, sys, time
 
@@ -11,9 +11,10 @@ dt = None
 
 def _http(method, url, body=None, headers=None):
     import urllib.request, urllib.error
+    from _kit import net
     q = urllib.request.Request(url, body if isinstance(body, bytes) else body and json.dumps(body).encode(), {'Content-Type': 'application/json', **(headers or {})}, method=method)
     try:
-        with urllib.request.urlopen(q, timeout=int((dt.CFG.get('net') or {}).get('timeoutSec') or 60)) as r:
+        with net.open_url(q, int((dt.CFG.get('net') or {}).get('timeoutSec') or 60)) as r:
             return json.loads(r.read() or b'{}')
     except urllib.error.HTTPError as e:
         raise SystemExit(f'{method} {url}: HTTP {e.code} {e.read()[:300]}')

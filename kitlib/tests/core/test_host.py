@@ -257,7 +257,7 @@ def wire(exe, monkeypatch):
             raise urllib.error.HTTPError(req.full_url, code, text, {}, io.BytesIO(b''))
         return Res(text.encode('utf-8'))
     exe.answer = cli
-    monkeypatch.setattr(urllib.request, 'urlopen', opened)
+    monkeypatch.setattr(net, 'open_url', opened)
     monkeypatch.setattr(net.time, 'sleep', lambda s: None)
     monkeypatch.setenv('KIT_NET_TRIES', '1')
     return w
@@ -674,13 +674,13 @@ def test_http_get_retries_only_transient_codes(hst, monkeypatch):
             raise urllib.error.HTTPError(req.full_url, code, 'x', {}, io.BytesIO(b''))
         return fake
     monkeypatch.setattr(net.time, 'sleep', waits.append)
-    monkeypatch.setattr(urllib.request, 'urlopen', opener(404))
+    monkeypatch.setattr(net, 'open_url', opener(404))
     assert net.http('GET', 'https://h/x') is None and len(seen) == 1 and waits == [] and net.HTTP_CODE == 404 and hst.LAST_FAILED
     seen.clear()
-    monkeypatch.setattr(urllib.request, 'urlopen', opener(503))
+    monkeypatch.setattr(net, 'open_url', opener(503))
     assert net.http('GET', 'https://h/x') is None and len(seen) == 3 and len(waits) == 2 and net.HTTP_CODE == 503
     seen.clear()
-    monkeypatch.setattr(urllib.request, 'urlopen', opener(408))
+    monkeypatch.setattr(net, 'open_url', opener(408))
     assert net.http('GET', 'https://h/x') is None and len(seen) == 3
 
 
@@ -802,3 +802,67 @@ def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
     _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
     out = host.wip_snapshot(str(d))
     assert out.startswith('wip: push refused: 1 org-term hit(s)') and 'acmecorp' not in out.lower()
+
+
+SECRET = {'Authorization': 'Bearer made-up-1', 'PRIVATE-TOKEN': 'made-up-2', 'X-Api-Key': 'made-up-3', 'Cookie': 'sid=made-up-4'}
+
+
+@pytest.fixture
+def hop():
+    """Two local servers: /far of the first redirects to the second, /near to itself; .seen = {path: the headers that arrived}."""
+    import http.server, threading, types
+    seen, srv = {}, []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.rfile.read(int(self.headers.get('Content-Length') or 0))
+            to = {'/far': f'http://127.0.0.1:{srv[1].server_port}/there', '/near': '/here'}.get(self.path)
+            seen[self.path] = {k.lower(): v for k, v in self.headers.items()}
+            self.send_response(302 if to else 200)
+            for k, v in (('Location', to), ('Content-Type', 'application/json'), ('Content-Length', '0' if to else '11')):
+                if v:
+                    self.send_header(k, v)
+            self.end_headers()
+            self.wfile.write(b'' if to else b'{"ok":true}')
+        do_POST = do_GET
+
+        def log_message(self, *a):
+            pass
+    srv += [http.server.ThreadingHTTPServer(('127.0.0.1', 0), H) for _ in 'ab']
+    for s in srv:
+        threading.Thread(target=s.serve_forever, daemon=True).start()
+    yield types.SimpleNamespace(url=f'http://127.0.0.1:{srv[0].server_port}', seen=seen)
+    for s in srv:
+        s.shutdown()
+        s.server_close()
+
+
+@pytest.mark.parametrize('name', ['net', 'net-post', 'api', 'tracker', 'confluence', 'notion', 'envy', 'video', 'rest', 'model'])
+def test_a_login_stays_with_the_host_it_was_sent_to(hst, hop, monkeypatch, name):
+    """Kit review 2026-12-30: after a redirect the second host received the tokens and the cookie. Same host: they go along as before."""
+    import types
+    from _kit.vendors import tracker_rest
+    from crafty.adapters import report_confluence, report_notion
+    from crafty.lib import local_model
+    from envy.lib import kitlib
+    from pokey import video
+    from pokey.lib import api
+    monkeypatch.setenv('MADE_UP_TOKEN', 'made-up-1')
+    for m in (report_confluence, report_notion):
+        monkeypatch.setattr(m, 'dt', types.SimpleNamespace(CFG={}))
+    if name == 'rest':
+        monkeypatch.setattr(host, 'host_set', lambda k, d='': {'url': hop.url}.get(k, d))
+    send = {'net': lambda u, h: net.http('GET', u, headers=h), 'net-post': lambda u, h: net.http('POST', u, {'a': 1}, h), 'api': lambda u, h: api.send_http('GET', u, h, None, '', 5),
+            'tracker': lambda u, h: tracker_rest._raw('POST', u, {'a': 1}, dict(h), '', 'application/json', 5), 'confluence': lambda u, h: report_confluence._http('GET', u, None, h),
+            'notion': lambda u, h: report_notion._http('GET', u, None, h), 'envy': lambda u, h: kitlib.http('GET', u, None, 5, h), 'video': lambda u, h: video.http_get(u, None, h, 5),
+            'rest': lambda u, h: host.rest(hop.url, 'MADE_UP_TOKEN', 'bearer', 'GET', u.rsplit('/', 1)[1], probe=True), 'model': lambda u, h: local_model._get(u, 'made-up-1')}[name]
+    want = {'authorization'} if name in ('rest', 'model') else {k.lower() for k in SECRET}
+    assert send(f'{hop.url}/near', SECRET) and send(f'{hop.url}/far', SECRET)
+    assert want <= set(hop.seen['/far']) and want <= set(hop.seen['/here'])
+    assert 'made-up' not in str(hop.seen['/there'])
+
+
+def test_same_place_is_host_port_and_no_step_down_from_https():
+    same = net.same_place
+    assert same('https://h/a', 'https://H:443/b') and same('http://h/a', 'https://h/a') and same('http://h:80/a', 'http://h/b')
+    assert not any(same(a, b) for a, b in (('https://h/a', 'http://h/a'), ('https://h/a', 'https://x.h/a'), ('http://h:1/a', 'http://h:2/a'), ('https://h/a', 'https://h@evil/a'), ('https://h/a', 'https://h:x/a')))

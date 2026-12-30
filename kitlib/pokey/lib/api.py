@@ -1,10 +1,10 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-449 call · L452-506 verb"""
+Sections: L16-103 auth · L106-447 call · L450-504 verb"""
 import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
-from _kit import cli, log, params, paths
+from _kit import cli, log, net, params, paths
 from _kit.jsonio import read_text, write_atomic
 from _kit.net import split_command
 from _kit.os_ import test_mark
@@ -135,7 +135,7 @@ def _hmap(pairs):
     return m
 
 
-def send_http(method, uri, headers, body, ctype, timeout, ctx=None, opener=None, ua=None):
+def send_http(method, uri, headers, body, ctype, timeout, ctx=None, handlers=(), ua=None):
     """-> (status, content str | bytes, content-type, header map); no answer: (0, 'ERR <msg>', '', {})."""
     h = dict(headers)
     if ua and not any(k.lower() == 'user-agent' for k in h):
@@ -144,9 +144,8 @@ def send_http(method, uri, headers, body, ctype, timeout, ctx=None, opener=None,
     if data is not None and not any(k.lower() == 'content-type' for k in h):
         h['Content-Type'] = ctype
     req = urllib.request.Request(uri, data=data, headers=h, method=method.upper())
-    op = opener or urllib.request.build_opener(urllib.request.HTTPSHandler(context=ctx) if ctx else urllib.request.HTTPSHandler())
     try:
-        r = op.open(req, timeout=timeout)
+        r = net.open_url(req, timeout, ctx, handlers)
     except urllib.error.HTTPError as e:
         r = e
     except Exception as e:   # no answer (DNS, refused, timeout, TLS)
@@ -316,10 +315,9 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         lu = fill(a.get('path') if re.match(r'^https?://', str(a.get('path') or '')) else base + str(a.get('path') or ''))
         form = a.get('contentType') == 'form' or refresh
         jar = http.cookiejar.CookieJar()
-        op = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(jar), *([urllib.request.HTTPSHandler(context=ctx)] if ctx else []))
         hd = dict(mark['headers']) if mark else {}
         data = urllib.parse.urlencode({k: '' if v is None else v for k, v in b.items()}) if form else json.dumps(b)
-        code, content, _, _ = send_http('POST', lu, hd, data, 'application/x-www-form-urlencoded' if form else 'application/json', params.num('api.loginTimeoutSec'), opener=op,
+        code, content, _, _ = send_http('POST', lu, hd, data, 'application/x-www-form-urlencoded' if form else 'application/json', params.num('api.loginTimeoutSec'), ctx, [urllib.request.HTTPCookieProcessor(jar)],
                                    ua=mark['ua'] if mark else None)
         if code == 0 or code >= 400:
             if refresh or code not in (401, 403):

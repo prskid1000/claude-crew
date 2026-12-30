@@ -225,8 +225,8 @@ def test_deployed_rows_side_by_side_keep_the_order_and_ask_once(tmp_path, monkey
 def test_send_http_gives_code_0_when_nothing_answers():
     import urllib.request
     from pokey.lib import api
-    op = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # no proxy: stays local
-    assert api.send_http('GET', 'http://127.0.0.1:9/', {}, None, '', 2, opener=op)[0] == 0
+    no_proxy = [urllib.request.ProxyHandler({})]   # stays local
+    assert api.send_http('GET', 'http://127.0.0.1:9/', {}, None, '', 2, handlers=no_proxy)[0] == 0
 
 
 def test_seat_data_lists_one_runs_seat_logins_for_data_created(monkeypatch):

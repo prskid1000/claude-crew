@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-127 config · L129-429 fetchers · L431-452 probe · L454-460 parts · L462-586 transcribe · L588-700 vision ·
-  L702-828 index · L830-908 read · L910-1042 verbs · L1044-1193 cli
+Sections: L42-127 config · L129-420 fetchers · L422-443 probe · L445-451 parts · L453-577 transcribe · L579-691 vision ·
+  L693-819 index · L821-899 read · L901-1033 verbs · L1035-1184 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -30,7 +30,7 @@ PIPE = 4   # bump when a stage's output changes: old indexes are rebuilt
 HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
 sys.path[:0] = [p for p in (osp.join(KIT, 'kitlib'), osp.join(KIT, 'kitlib', 'bossy')) if p not in sys.path]   # a script has kitlib/pokey only; the parts import kitbag
-from _kit import locks   # noqa: E402
+from _kit import locks, net   # noqa: E402
 from _kit.os_ import agent_id   # noqa: E402
 from _kit.config import effective, merge_config as merge   # noqa: E402
 from _kit.jsonio import read_json as load_json, write_atomic   # noqa: E402
@@ -175,19 +175,10 @@ def select(link):
 def unreadable(reason):
     return {'kind': 'unreadable', 'reason': reason}
 
-class SameHostAuth(urllib.request.HTTPRedirectHandler):
-    """A redirect to another host (a signed storage URL) never carries the Authorization header."""
-    def redirect_request(self, req, fp, code, msg, headers, newurl):
-        """Strip Authorization header when HTTP redirect crosses to a different host."""
-        new = super().redirect_request(req, fp, code, msg, headers, newurl)
-        if new is not None and host_of(newurl) != host_of(req.full_url):
-            new.remove_header('Authorization')
-        return new
-
 def http_get(url, dest=None, headers=None, timeout=60):
-    """Fetch URL with SameHostAuth, writing to dest or returning (content_type, body_bytes)."""
+    """Fetch URL (a login stays with its host), writing to dest or returning (content_type, body_bytes)."""
     req = urllib.request.Request(url, headers={'User-Agent': UA, **(headers or {})})
-    with urllib.request.build_opener(SameHostAuth).open(req, timeout=timeout) as r:
+    with net.open_url(req, timeout) as r:
         ctype = r.headers.get('Content-Type', '')
         if dest:
             with open(dest, 'wb') as f:
