@@ -3,7 +3,7 @@ Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <f
 Steps: tests, board, landing (the train), rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L15-91 record · L94-213 finish · L216-257 holds · L260-474 steps · L477-489 messages · L492-564 server"""
+Sections: L15-91 record · L94-213 finish · L216-260 holds · L263-477 steps · L480-492 messages · L495-567 server"""
 import contextlib, glob, json, os, re, secrets, subprocess, sys, time, types
 import os.path as osp
 
@@ -253,7 +253,10 @@ def waiting(entries):
 
 
 def _held(j):
-    s = stops.stop_for(run=j['run'], agent=j['agent'], task=j['tasks'], branch=j['branch'])
+    try:
+        s = stops.stop_for(run=j['run'], agent=j['agent'], task=j['tasks'], branch=[j['branch'], *(lt.carried(j['sha'], j.get('after'), lt.main_root()) if stops.stops() else [])])
+    except lt.TrainStop as x:
+        return f'a stop is open and {x}: asked again'
     return f"stopped by the owner: {stops.names(s)}" if s else crash_hold(j)
 
 

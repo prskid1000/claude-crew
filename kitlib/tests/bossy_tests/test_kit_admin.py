@@ -550,6 +550,87 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     assert ka.run_train([dict(e) for e in ents]) is True and sent == ['BOUNCED kit/a', 'LANDED kit/b hbhbhbhbhbhb'] and pushed == [['kit/b']]
 
 
+@pytest.fixture
+def train_desk(kit_env, monkeypatch, origin_clone):
+    """Four boarded kit branches in a real clone: a; b built on a; c; d, whose -After names a. No area is red; sent = the messages."""
+    from types import SimpleNamespace as NS
+    from bossy.lib import land_train as lt, outcomes
+    g = lambda *a: git(w, *a).stdout.strip()
+    _, w = origin_clone()
+    g('checkout', '-q', '-b', 'main')
+    (w / 'f.txt').write_text('base\n')
+    g('add', '.'), g('commit', '-qm', 'base'), g('push', '-q', 'origin', 'main')
+    ents = []
+    for b, frm in (('kit/a', 'origin/main'), ('kit/b', 'kit/a'), ('kit/c', 'origin/main'), ('kit/d', 'origin/main')):
+        g('checkout', '-q', '-b', b, frm)
+        (w / f'{b[-1]}.txt').write_text(b)
+        g('add', '.'), g('commit', '-qm', b)
+        ents.append({'branch': b, 'head': g('rev-parse', 'HEAD'), 'agent': b[-1], 'dir': str(w / 'none'), 'after': ['kit/a'] if b == 'kit/d' else []})
+    g('checkout', '-q', '--detach', 'origin/main')
+    sent = []
+    for name, fake in (('_train_wt', lambda: str(w)), ('main_root', lambda: str(w)), ('train_areas', lambda wt: ([], {})), ('train_test', lambda *a, **k: set()), ('sync_mirrors', lambda kit=None: []),
+                       ('_notify', lambda e, t, kind='note': sent.append(' '.join(t.split(':')[0].split()[:2])))):
+        monkeypatch.setattr(lt, name, fake)
+    monkeypatch.setattr(outcomes, 'upkeep', lambda **k: None)
+    lt.train_state(lambda s: s.update(boarded=[dict(e) for e in ents]))
+    return NS(lt=lt, ents=ents, w=w, g=g, sent=sent, run=lambda *n: lt.run_train([dict(ents[i]) for i in n]), files=lambda: g('ls-tree', '--name-only', 'origin/main').split())
+
+
+def test_a_stopped_branch_does_not_land_inside_the_one_built_on_it(train_desk, monkeypatch):
+    """N38: the train took the stopped branch out, and its commits came back in the branch stacked on it."""
+    from _kit import stops
+    from bossy.lib import land_jobs
+    d, lt, root = train_desk, train_desk.lt, str(train_desk.w)
+    assert lt.carried(d.ents[1]['head'], (), root) == {'kit/a', 'kit/b'} and lt.carried(d.ents[2]['head'], (), root) == {'kit/c'}
+    job = lambda e: dict(run='r', agent=e['agent'], tasks=[], branch=e['branch'], sha=e['head'], after=e['after'], dir=root, at='2026-01-01T00:00:00Z')
+    monkeypatch.setattr(land_jobs, 'crash_hold', lambda j, once=None: '')
+    stops.add_stop('run', 'a', branches=['kit/a'])
+    assert [bool(land_jobs._held(job(e))) for e in d.ents] == [True, True, False, True]   # nor does its job board it again
+    assert d.run(0, 1, 2, 3) is True
+    assert sorted(d.sent) == ['BOUNCED kit/a', 'BOUNCED kit/b', 'BOUNCED kit/d', 'LANDED kit/c'] and d.files() == ['c.txt', 'f.txt']
+    real = lt._git
+    monkeypatch.setattr(lt, '_git', lambda *a, **k: (-1, []) if a[0] == 'for-each-ref' else real(*a, **k))
+    assert land_jobs._held(job(d.ents[1]))   # not known what it brings: it waits, never "no stop"
+
+
+@pytest.mark.parametrize('call', ['checkout', 'merge-base', 'rev-list --merges', 'rev-list --reverse', 'rev-list own', 'rev-parse', 'diff', 'for-each-ref'])
+def test_a_git_read_that_fails_never_reads_as_landed(train_desk, monkeypatch, call):
+    """N183: a listing cut at its time limit gave no commits: nothing was picked, the branch was told LANDED and its worktree reset to the train."""
+    d, lt, real, n = train_desk, train_desk.lt, train_desk.lt._git, []
+
+    def late(*a, **k):
+        if ' '.join(a).startswith(call) or call == 'rev-list own' and a[0] == 'rev-list' and '..' in a[1] or call == 'diff' and '--no-renames' in a:
+            n.append(a)
+            return -1, []
+        return real(*a, **k)
+    monkeypatch.setattr(lt, '_git', late)
+    assert d.run(2) is False and n and d.sent == ['TRAIN STOPPED']
+    s = lt.train_state()
+    assert s['stopped']['transient'] and len(s['boarded']) == 4 and not s.get('trains') and d.files() == ['f.txt']
+    monkeypatch.setattr(lt, '_git', real)
+    assert d.run(2) is True and d.sent[1:] == ['LANDED kit/c'] and d.files() == ['c.txt', 'f.txt']
+    monkeypatch.setattr(lt, '_git', lambda *a, **k: (1, []) if a[0] == 'merge-base' and a[1] == d.ents[0]['head'] else real(*a, **k))   # no history shared with main: only it leaves
+    assert d.run(0, 3) is True and sorted(d.sent[2:]) == ['BOUNCED kit/a', 'LANDED kit/d']
+
+
+def test_a_lock_of_a_killed_git_bounces_nobody(train_desk, monkeypatch):
+    """N203: one left index.lock made every branch bounce as "conflict", until a person deleted the file."""
+    from types import SimpleNamespace as NS
+    import psutil
+    from _kit import wip
+    d = train_desk
+    lock = d.w / '.git' / 'index.lock'
+    lock.write_text('')   # young: its git may still run
+    assert d.run(0, 2) is False and d.sent == ['TRAIN STOPPED'] and len(d.lt.train_state()['boarded']) == 4 and lock.exists()
+    os.utime(lock, (1, 1))
+    row = lambda name, *cmd: NS(info={'name': name, 'cmdline': list(cmd)})
+    runs = [row('git.exe', 'git', '-C', str(d.w).upper(), 'commit')]
+    monkeypatch.setattr(psutil, 'process_iter', lambda attrs: runs)
+    assert not wip.unlock(str(lock.parent), str(d.w)) and lock.exists()   # old, but a git of this folder runs
+    runs[:] = [row('git.exe', 'git', '-C', 'D:/other', 'fetch'), row('python.exe', 'python', str(d.w))]
+    assert d.run(0, 2) is True and d.sent[1:] == ['LANDED kit/a', 'LANDED kit/c'] and not lock.exists()
+
+
 def test_train_runs_the_smokes_of_its_changed_areas(kit_env, tmp_path, monkeypatch):
     """Area sa is green by a run without its folder's red smoke: the train runs the smokes of all changed areas once, beside the areas still
     to run or alone; a red one bounces the branch that changed sa, the other lands."""

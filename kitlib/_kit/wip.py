@@ -1,7 +1,7 @@
 """wip.py: a work unit's uncommitted code: local git snapshots under refs/kit/wip/<unit>/<worktree>/<time> (never pushed, gone with the unit), and the
 repair of a worktree a machine stop damaged, when the unit's next agent joins.
 Usage: import from an entry or a lib module (no CLI; ctx_hook.py takes the snapshots). Exit codes: none (library).
-Sections: L20-126 snapshots · L129-250 repair"""
+Sections: L20-126 snapshots · L129-263 repair"""
 import contextlib, datetime, os, re, shutil, time, zlib
 import os.path as osp
 
@@ -190,9 +190,8 @@ def _git_data(d, b):
     if not re.fullmatch(r'ref: refs/\S+|[0-9a-f]{40,64}', _read(osp.join(gd, 'HEAD'))):
         _write(osp.join(gd, 'HEAD'), f'ref: refs/heads/{b}')
         out.append(f'REPAIRED {d}: HEAD set to {b}')
-    lock, idx = osp.join(gd, 'index.lock'), osp.join(gd, 'index')
-    if osp.exists(lock) and time.time() - osp.getmtime(lock) > 60 and not _git_runs():
-        os.remove(lock)
+    idx = osp.join(gd, 'index')
+    if unlock(gd):
         out.append(f'REPAIRED {d}: index.lock removed, no git process runs')
     bad = proc.git(d, '--no-optional-locks', 'ls-files', '--stage')   # only an index git names as bad: a slow git is no damage
     named = bad.code > 0 and re.search(r'\bindex\b|bad signature', str(bad.err)) and 'open failed' not in str(bad.err)   # open failed: another program holds it
@@ -211,11 +210,25 @@ def _write(f, text):
     os.replace(f + '.new', f)   # a worktree's .git file is hidden: Windows refuses to open it for writing
 
 
-def _git_runs():
-    """Any git process on this machine; not known: yes."""
+def unlock(gd, d=''):
+    """True: the index.lock a killed git left in this git folder is gone: over a minute old, no git process runs (d: none that names this worktree)."""
+    lock = osp.join(gd, 'index.lock')
+    try:
+        if time.time() - osp.getmtime(lock) <= 60 or _git_runs(d):
+            return False
+        os.remove(lock)
+        return True
+    except OSError:   # none there, or a program holds it
+        return False
+
+
+def _git_runs(d=''):
+    """Any git process on this machine (d: that names this folder in its command); not known: yes."""
+    norm = lambda x: str(x).replace('\\', '/').lower()
     try:
         import psutil
-        return any(str(p.info.get('name') or '').lower() in ('git', 'git.exe') for p in psutil.process_iter(['name']))
+        return any(str(p.info.get('name') or '').lower() in ('git', 'git.exe') and (not d or p.info.get('cmdline') is None or norm(d) in norm(' '.join(p.info['cmdline'])))
+                   for p in psutil.process_iter(['name', 'cmdline'] if d else ['name']))
     except Exception:
         return True
 

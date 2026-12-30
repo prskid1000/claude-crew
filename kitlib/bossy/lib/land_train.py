@@ -5,12 +5,12 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-177 land · L180-975 land train"""
+Sections: L21-177 land · L180-1001 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, fmt, jsonio, locks, notes, paths, proc, stops, work
+from _kit import cli, fmt, jsonio, locks, notes, paths, proc, stops, wip, work
 from _kit.gate import dir_tests_running
 from bossy.lib import practice_capture, util
 from bossy.lib.kit_admin import (LAND, _blobs, _change_pick, _git, _git1, _map_blind, _red_areas, _with_main, area_recs, branch_receipts, head_passes,
@@ -643,20 +643,42 @@ def train_squash(wt, e, revs):
     return _git('commit', '-q', '--no-verify', f"--author={_git1('log', '-1', '--format=%an <%ae>', e['head'], root=wt)}", '-m', msg, root=wt)
 
 
+def _read(*a, root=None):
+    """The lines of a git call whose empty answer has a meaning; it failed or ran out of time: TrainStop, never 'nothing there'."""
+    c, o = _git(*a, root=root)
+    if c:
+        raise TrainStop(f"git {' '.join(map(str, a))[:80]} gave no answer (code {c})", transient=True)
+    return o
+
+
+def carried(head, after=(), root=None):
+    """The branches whose work a head brings: each kit branch in its history or named by its -After that main does not have yet."""
+    own = set(_read('rev-list', head, '^origin/main', root=root))
+    rows = [r.split(' ', 1) for r in _read('for-each-ref', '--no-merged=origin/main', '--format=%(objectname) %(refname)', 'refs/heads/kit', 'refs/remotes/origin/kit', root=root)]
+    return {b for h, r in rows for b in [r[r.index('/kit/') + 1:]] if h in own or b in (after or ())}
+
+
 def train_build(wt, entries):
     """Reset the train worktree to origin/main, cherry-pick each entry's commits in order, else apply its net diff (train_squash);
-    -> [(entry, why)] bounced (conflicts)."""
+    -> [(entry, why)] bounced (conflicts). An entry that adds nothing is on main or in the train already: every read is checked (_read)."""
+    if wip.unlock(_read('rev-parse', '--absolute-git-dir', root=wt)[0], wt):
+        _say('index.lock of a killed git removed')
     _git('cherry-pick', '--abort', root=wt)
-    _git('checkout', '-q', '-f', '-B', TRAIN_BRANCH, 'origin/main', root=wt)
+    _read('checkout', '-q', '-f', '-B', TRAIN_BRANCH, 'origin/main', root=wt)
     out, on = [], []
     for e in entries:
-        base = _git1('merge-base', e['head'], 'origin/main', root=wt)
-        own = [f'^{base}'] + [f'^{h}' for h in on] + [e['head']]   # a branch stacked on an earlier train branch (-After): only its own commits
-        if _git('rev-list', '--merges', *own, root=wt)[1]:
+        c, base = _git('merge-base', e['head'], 'origin/main', root=wt)
+        if c in (1, 128):   # git's own answer; any other code: it was cut
+            out.append((e, 'no history shared with origin/main, or its head is gone: rebase, land board again'))
+            continue
+        if c:
+            raise TrainStop(f"git merge-base of {e['branch']} gave no answer (code {c})", transient=True)
+        own = [f'^{base[0]}'] + [f'^{h}' for h in on] + [e['head']]   # a branch stacked on an earlier train branch (-After): only its own commits
+        if _read('rev-list', '--merges', *own, root=wt):
             out.append((e, 'a merge commit in the branch: rebase it linear'))
             continue
-        pre = _git1('rev-parse', 'HEAD', root=wt)
-        revs = _git('rev-list', '--reverse', *own, root=wt)[1]
+        pre = _read('rev-parse', 'HEAD', root=wt)[0]
+        revs = _read('rev-list', '--reverse', *own, root=wt)
         c, o = _git('cherry-pick', '--allow-empty', '--empty=drop', *revs, root=wt, timeout=300) if revs else (0, [])   # drop: a producer's commit already on main; param-ok: hang bound
         if c:
             _git('cherry-pick', '--abort', root=wt)   # back to the train before this branch
@@ -670,9 +692,9 @@ def train_build(wt, entries):
             out.append((e, f"conflict applying its commits and its net diff onto origin/main + the train ({(o or [''])[-1][:160]}): rebase on origin/main, fix, land board again"))
             continue
         on.append(e['head'])
-        e['tip'] = _git1('rev-parse', 'HEAD', root=wt)
-        e['commits'] = _git('rev-list', f"{pre}..{e['tip']}", root=wt)[1]   # its train shas: a pre-push line naming one blames this branch
-        e['files'] = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', pre, e['tip'], root=wt)[1]
+        e['tip'] = _read('rev-parse', 'HEAD', root=wt)[0]
+        e['commits'] = _read('rev-list', f"{pre}..{e['tip']}", root=wt)   # its train shas: a pre-push line naming one blames this branch
+        e['files'] = _read('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', pre, e['tip'], root=wt)
     return out
 
 
@@ -706,7 +728,7 @@ def train_areas(wt, local=False):
 
 
 class TrainStop(Exception):
-    """No test result (kit_tests queued 3 times, crashed, hung twice): the train stops, nobody is bounced; transient: it resumes by itself."""
+    """No test result (kit_tests queued 3 times, crashed, hung twice) or no answer of git: the train stops, nobody is bounced; transient: it resumes by itself."""
     def __init__(self, why, transient=False):
         super().__init__(why)
         self.transient = transient
@@ -892,8 +914,12 @@ def run_train(train):
         return set(areas) if train_build(wt, entries) else train_test(wt, areas)
     pushes, retried = 0, set()
     while kept:   # flow: every pass bounces an entry, pushes, or counts a refusal (pushes > 2 stops)
-        for e, why in train_build(wt, kept):
-            bounce(e, why)
+        try:
+            for e, why in train_build(wt, kept):
+                bounce(e, why)
+            brings = {e['branch']: sorted({e['branch']} | carried(e['head'], e.get('after'), wt)) for e in kept}   # a stopped branch must not land inside the one built on it
+        except TrainStop as x:
+            return stop(str(x), x.transient)
         if not kept:
             break
         _phase('pick areas')
@@ -925,8 +951,8 @@ def run_train(train):
             continue
         _phase('push')
         om = _git1('rev-parse', 'origin/main', root=wt)
-        r = train_push(wt, ok, [e['branch'] for e in kept])
-        if halted := [(e, s) for e in kept if (s := stops.stop_for(branch=e['branch']))] if r.code else []:   # they leave, the rest is built again
+        r = train_push(wt, ok, sorted({b for e in kept for b in brings[e['branch']]}))
+        if halted := [(e, s) for e in kept if (s := stops.stop_for(branch=brings[e['branch']]))] if r.code else []:   # they leave, the rest is built again
             for e, s in halted:
                 bounce(e, f'stopped by the owner: {stops.names(s)}; after bossy.py start: land board again', stop=s.get('id') or 'stop')
             continue
@@ -958,7 +984,7 @@ def run_train(train):
                 return stop(f"push refused: {((r.out or '') + (r.err or '')).strip()[-300:]}")
             continue
         for e in kept:
-            if _git1('rev-parse', 'HEAD', root=e['dir']) == e['head'] and not _git('status', '--porcelain', '-uno', root=e['dir'])[1]:
+            if _git1('rev-parse', 'HEAD', root=e['dir']) == e['head'] and _git('status', '--porcelain', '-uno', root=e['dir']) == (0, []):
                 _git('reset', '-q', '--keep', e['tip'], root=e['dir'])   # its branch now points at its landed commit: merged for cleanup
             record(e, result='LANDED', sha=e['tip'][:12], tip=e['tip'], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
             practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
