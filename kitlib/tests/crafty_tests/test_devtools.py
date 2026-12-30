@@ -10,9 +10,10 @@ from helpers import _py, set_json
 
 
 @pytest.mark.real
-def test_devtools_selftest_passes(kit, tmp_path):   # devtools.py's own offline selftest (merge states and _final's lines too): a change to it picks this area
-    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'crafty', 'devtools.py'), 'selftest'], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), timeout=300)
-    assert r.returncode == 0 and '0 failure(s)' in r.stdout, [x[:600] for x in r.stdout.splitlines() if x.startswith('FAIL')] or r.stdout[-600:] + r.stderr[-300:]
+@pytest.mark.parametrize('verb', [['selftest'], ['proof', 'selftest']])   # proof: adapters/proof.py's own cases
+def test_devtools_selftest_passes(kit, tmp_path, verb):   # devtools.py's own offline selftest (merge states and _final's lines too): a change to it picks this area
+    r = subprocess.run([sys.executable, '-X', 'utf8', osp.join(kit, 'kitlib', 'crafty', 'devtools.py'), *verb], capture_output=True, text=True, encoding='utf-8', cwd=str(tmp_path), timeout=300)
+    assert r.returncode == 0 and ('0 failure(s)' in r.stdout or verb[0] == 'proof'), [x[:600] for x in r.stdout.splitlines() if x.startswith('FAIL')] or r.stdout[-600:] + r.stderr[-300:]
 
 
 def _snippet(tmp_path, code):

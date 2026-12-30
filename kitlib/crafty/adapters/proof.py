@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-231 gaps · L234-345 wraps · L348-443 matrix scope · L446-672 preflight · L675-998 verb"""
+Sections: L16-238 gaps · L241-352 wraps · L355-450 matrix scope · L453-679 preflight · L682-1017 verb"""
 import json, os, re, sys
 
 DT = None
@@ -114,7 +114,7 @@ def waiver_gap(g, tid):
 
 def proof_gaps(c, tid='', me=''):
     """Every goal proven on its channel (ui: UI evidence at the testers' viewport + hit test; ai: a deterministic guard + one
-    local run), impact items resolved, a failure path run. me: another agent's checks (by) on a shared task are its own. -> [str]"""
+    local run; api, job: a passed case), no case left at FAIL, impact items resolved, a failure path run. me: another agent's checks (by) on a shared task are its own. -> [str]"""
     if not c or not c.get('checks'):
         return ['no goals doc: devtools.py cases add <task> <spec.json> with its checks (templates.md "Test cases")']
     me = me if any(not g.get('by') or g.get('by') == me for g in c['checks']) else ''   # an agent that owns no check and no unlabelled one (a reviewer) judges them all
@@ -122,10 +122,14 @@ def proof_gaps(c, tid='', me=''):
     out += [f'impact.renders {r["item"]!r}: no result (a case id + PASS, or "excluded: <why>")' for r in renders(c) if r.get('item') and not r.get('result')]
     out += preflight_gaps(c)
     out += DT.spec_rule_gaps(tid, c) if tid else []
-    words = {w: _word(w, tid, 'proof') for w in {str(x['waiver']) for x in cases if x.get('waiver') and not _ran(x)}}   # case waivers: an owner word each
+    words = {w: _word(w, tid, 'proof') for w in {str(x['waiver']) for x in cases if x.get('waiver') and not _passed(x)}}   # case waivers: an owner word each
     out += [f'case {x.get("id")}: waiver {x["waiver"]} is no owner word that clearly waives it for {tid} ({words[str(x["waiver"])][:80]})' for x in cases
-            if x.get('waiver') and not _ran(x) and not _waives(words[str(x['waiver'])])]
-    if not any(x.get('type') in ('negative', 'edge') and (_ran(x) or x.get('waiver') and _waives(words[str(x['waiver'])])) for x in cases):
+            if x.get('waiver') and not _passed(x) and not _waives(words[str(x['waiver'])])]
+    waived = lambda x: bool(x.get('waiver')) and not _passed(x) and _waives(words[str(x['waiver'])])   # noqa: E731
+    theirs = {g.get('id') for g in c['checks'] if me and g.get('by') and g['by'] != me}
+    out += [f'case {x.get("id")}: its last result is FAIL: fix it, run it again and record it (cases result <task> {x.get("id")} PASS <evidence>), or an owner\'s "waiver" on the case'
+            for x in cases if _ran(x) and not _passed(x) and x.get('check') not in theirs and not waived(x)]
+    if not any(x.get('type') in ('negative', 'edge') and (_ran(x) or waived(x)) for x in cases):
         out.append('happy path only: run negative / edge cases (invalid input, role denial, empty data, the failure path a tester tries)')
     if DT.step('testing.missingValueCase', DT.CFG) == 'on' and not re.match(r'(?i)n/a:\s*\S', str(c.get('missingValue') or '')) and not any(x.get('missing') is True and _ran(x) for x in cases):
         out.append('no missing-value case: run one case with "missing": true (an optional value left out, its fallback proven), or set the goals doc\'s missingValue "n/a: <why>"')
@@ -138,7 +142,7 @@ def proof_gaps(c, tid='', me=''):
                        ' or the goals doc\'s redFirst "n/a: <why>"')
         if ch not in CHANNELS:
             out.append(f'check {gid}: channel {ch or "unset"!r} (ui | api | job | ai: how a tester sees it)')
-        elif ch == 'ui' and (g.get('preverify') or g.get('waiver')):
+        elif ch != 'ai' and (g.get('preverify') or g.get('waiver')):
             out += [w for w in [waiver_gap(g, tid)] if w]
         elif ch == 'ui':
             want, shown = vp['mobile'] if g.get('mobile') else vp['web'], [x for x in ok if _ev_ui(x)]
@@ -155,6 +159,9 @@ def proof_gaps(c, tid='', me=''):
             elif len(rs := task_repos(tid)) > 1 and not any(rs <= set(str(x.get('repos') or '').split(',')) for x in at):   # owner 2026-11-26
                 out.append(f'check {gid} (ui): the task spans {", ".join(sorted(rs))}: run every branch together on one lane through this'
                            f' path (cases result ... repos={",".join(sorted(rs))})')
+        elif ch in ('api', 'job'):
+            if not ok and not any(x.get('check') == gid and (str(x.get('result') or '').upper().startswith('NOT_TESTED_LOCAL') or waived(x)) for x in cases) and DT.step('steps.dev.local', DT.CFG) == 'block':
+                out.append(f'check {gid} ({ch}): no case of it passed: cases result <task> <case> PASS <evidence> (not runnable locally: NOT_TESTED_LOCAL: <the stub used>)')
         elif ch == 'ai':   # owner 2026-11-26 (dec-came-back C): proof = the declared pass rate over real model runs on a lane
             out += [f'check {gid} (ai): no deterministic guard: "guard": "<unit test: code validates the AI output / plan>"'] if not g.get('guard') else []
             rate = _rate(g.get('passRate'))
@@ -713,7 +720,7 @@ def _selftest():
     res = []
     ex = lambda what, cond: res.append(print(f'{"PASS" if cond else "FAIL"} proof: {what}') or bool(cond))
     imp = {'logic': 'x is so since abc1 (test X disabled: expects login)', 'callers': ['web list', 'app sync'], 'renders': [{'item': 'list', 'result': 'A1 PASS'}], 'path': 'UI -> API -> DB -> UI'}
-    good = {'impact': imp, 'checks': [{'id': 'T1', 'channel': 'ui'}, {'id': 'T2', 'channel': 'ai', 'guard': 'PlanGuardTest', 'passRate': '4/5'}, {'id': 'T3', 'channel': 'api'}],
+    good = {'impact': imp, 'checks': [{'id': 'T1', 'channel': 'ui'}, {'id': 'T2', 'channel': 'ai', 'guard': 'PlanGuardTest', 'passRate': '4/5'}],
             'cases': [{'id': 'A1', 'check': 'T1', 'type': 'positive', 'result': 'PASS', 'evidence': ['s.png=https://h/v'], 'viewport': '1366x768', 'hit': 'PASS'},
                       {'id': 'A2', 'check': 'T2', 'type': 'negative', 'result': 'PASS', 'evidence': ['r.json'], 'runs': '4/5'}]}
     ex('a goal per channel, proven (ai: its guard + its pass rate over real runs): no gaps', proof_gaps(good) == [])
@@ -727,6 +734,18 @@ def _selftest():
     gr = lambda r, n='4/5': proof_gaps({**good, 'checks': good['checks'][:1] + [{**good['checks'][1], 'passRate': r}] + good['checks'][2:], 'cases': good['cases'][:1] + [{**good['cases'][1], 'runs': n}]})
     ex('ai pass rate (owner 2026-11-26): none declared, 3/5 under 4/5, 8/10 over 4/5 ok, 4/4 too few runs',
        any('no passRate' in g for g in gr('')) and any('pass rate 4/5 not shown' in g for g in gr('4/5', '3/5')) and not gr('4/5', '8/10') and gr('4/5', '4/4'))
+    more = lambda ch, *rs, **g: [x for x in proof_gaps({**good, 'checks': good['checks'] + [{'id': 'T3', 'channel': ch, **g}], 'cases': good['cases'] + [{'id': f'B{i}', 'check': 'T3', 'result': r} for i, r in enumerate(rs)]}) if 'T3' in x or 'FAIL' in x]
+    st0 = DT.step
+    try:
+        for lp in ('block', 'off'):   # off: no local proof is due, a recorded failure still holds
+            DT.step = lambda k, c=None, lp=lp: lp if k == 'steps.dev.local' else st0(k, c)
+            ex(f'an api / job goal needs a case that passed or names its stub (local {lp})', [bool(more(ch, *r)) for ch in ('api', 'job') for r in ((), ('',), ('PASS',), ('NOT_TESTED_LOCAL: stub',))] == [lp == 'block', lp == 'block', False, False] * 2)
+            ex(f'a case whose last result is FAIL is a gap beside a PASS, on every channel (local {lp})', all(any('B1' in x for x in more(ch, 'PASS', 'FAIL 500')) for ch in ('api', 'job', 'ui', 'ai')))
+        ex('a FAIL case no goal names is a gap; one of another agent\'s goal is not mine', any('A9' in x for x in proof_gaps({**good, 'cases': good['cases'] + [{'id': 'A9', 'result': 'FAIL'}]}))
+           and not proof_gaps({**good, 'checks': good['checks'] + [{'id': 'T3', 'channel': 'api', 'by': 'devy-b'}], 'cases': good['cases'] + [{'id': 'A9', 'check': 'T3', 'result': 'FAIL'}]}, '', 'devy-a'))
+        ex('an api goal with a preverify link needs no case', not more('api', preverify='staging https://h/r.json'))
+    finally:
+        DT.step = st0
     ex('no cases spec = no goals doc', proof_gaps({})[0].startswith('no goals doc'))
     own = {**good, 'checks': [{**good['checks'][0], 'by': 'devy-a'}] + [{**x, 'by': 'devy-b'} for x in good['checks'][1:]], 'cases': good['cases'][1:]}   # devy-a's check has no case
     ex('me judges its own checks; an agent owning none (a reviewer) judges all', not proof_gaps(own, '', 'devy-b') and proof_gaps(own, '', 'review-a') and proof_gaps(own, '', 'devy-a'))
@@ -807,8 +826,8 @@ def _selftest():
         keep2 = (DT.state_read, DT.task_index)
         DT.state_read, DT.task_index = (lambda f: None), (lambda t, fn: fn(st))
         try:
-            for res in (['FAIL', 'red.log'], ['FAIL', 'again.log'], ['PASS', 'x.png=https://h/x']):
-                wrap_cases(lambda a: 0)(['T1', 'result', 'A1'] + res)
+            for got in (['FAIL', 'red.log'], ['FAIL', 'again.log'], ['PASS', 'x.png=https://h/x']):
+                wrap_cases(lambda a: 0)(['T1', 'result', 'A1'] + got)
         finally:
             DT.state_read, DT.task_index = keep2
         ex('test-first: the first FAIL result keeps red (its log), a later FAIL or PASS never replaces it', st['cases']['cases'][0].get('red') == 'red.log')

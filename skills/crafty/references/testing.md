@@ -1,5 +1,5 @@
 # Tests (crafty Rules > Tests)
-Sections: L26-32 Test policy · L34-47 Impact map · L49-62 Preflight · L64-78 Proof · L80-91 Local loop · L93-108 Test cases
+Sections: L26-32 Test policy · L34-47 Impact map · L49-62 Preflight · L64-79 Proof · L81-92 Local loop · L94-109 Test cases
 
 Readers: devy steps 2, 4-5; revy kinds mr, kit, config.
 
@@ -73,6 +73,7 @@ Each check carries `channel`: `ui` (a person sees it on a screen) · `api` · `j
   its unit test in `guard`, plus the goal's `passRate` (`"4/5"`: k of n real model runs on a lane pass before merge;
   dec-came-back C): `cases result <task> <id> PASS runs=<passed>/<runs>` (runs >= n, share >= k/n).
   `qa.aiWaiver` (owner's decision id) waives the runs while the doc's `env` runs no `services[].aiStack` service; then due.
+- **api, job:** a PASS case, or NOT_TESTED_LOCAL naming the stub. On every channel a case whose last result is FAIL is a gap.
 - **Failure paths:** >= 1 negative or edge case (invalid input, a denial, empty data); not runnable locally: case `waiver`
   = owner's decision id (doc prints "waived by <id>"). `testing.missingValueCase: on`: one run case has
   `missing: true` (optional value left out, fallback proven), else the goals doc's `missingValue` says `n/a: <why>`.
