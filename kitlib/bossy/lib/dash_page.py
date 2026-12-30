@@ -2,12 +2,12 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-740 page · L743-943 delivery · L946-1309 page assets
+Sections: L17-49 rows · L52-739 page · L742-942 delivery · L945-1308 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
 
-from _kit import config, fmt, jsonio, paths
+from _kit import config, fmt, jsonio, leases, paths
 from _kit.config import uniq as _uniq
 from _kit.fmt import value_text as _s
 from _kit.jsonio import read_json as _read
@@ -155,8 +155,7 @@ def page_helpers(j, only=()):
         return f"<div class='ci f' title='{e(f'{name} · {sub}')}'><div class=tn>{e(name)}{tail}</div><div class=sm>{e(sub)}</div>{inner}</div>"
     nxt = re.search(r'(\d+(?:\.\d+)?)', ps(j.get('next')))
     h['next_min'] = float(nxt.group(1)) if nxt else 15.0
-    hb = ss.num(ss.param('supervise.heartbeatMinutes'))
-    h['hb_min'] = hb if hb > 0 else h['next_min']
+    h['hb_min'] = leases.sweep_minutes()
 
     def is_fin(a):   # stopped / crashed with no progress for one heartbeat: finished
         s = ps(a.get('state'))

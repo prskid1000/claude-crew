@@ -8,7 +8,7 @@ Sections: L20-448 shells · L451-678 memory"""
 import datetime, glob, json, os, re, time
 import os.path as osp
 
-from _kit import clock, jsonio, log, params, paths, proc
+from _kit import clock, jsonio, leases, log, params, paths, proc
 from _kit.clock import stored
 from _kit.clock import parse as _dt
 from bossy.lib import util
@@ -303,7 +303,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         if sample_all or not (moved or out_moved):
             trees[key] = list(tree)   # the sample pair (and its wait) only for a shell that looks quiet
     delta = supervise_stats.tree_delta(trees, sampler, gap_seconds)
-    hb = _p('supervise.heartbeatMinutes')
+    hb = leases.sweep_minutes()
     land = land_agents()
     keep = held_dirs(board)
     for r in seen:

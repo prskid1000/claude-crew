@@ -2,8 +2,9 @@
 ACT wake: a new ACT wakes the session once; a coordinator ACT still open next sweep wakes again, then turns red (no more wakes); an
 owner ACT (decision, deploy ask) wakes again every supervise.ownerRecheckHours; gone -> dropped; WATCH never wakes. The due
 lines are the sweep's `wake` (its beat interval, its result line).
+Ring: `rings` picks the ACTs whose wake row `bossy.py wake wait` gives the coordinator, each item once while it stays open.
 Usage: imported by bossy.lib.supervise (no CLI). Exit codes: none (library).
-Sections: L16-27 keys · L30-70 acts
+Sections: L17-29 keys · L32-104 acts
 """
 import re
 
@@ -19,7 +20,8 @@ def sorted_lists(t):
 
 
 def flag_key(what):
-    k = re.sub(r'\s+', ' ', re.sub(r'\b\d+\b', '#', sorted_lists(str(what).lower()))).strip()
+    t = re.sub(r'\b(?=[a-f]*\d)[0-9a-f]{7,40}\b', '#', sorted_lists(str(what).lower()))   # a commit
+    k = re.sub(r'\s+', ' ', re.sub(r'\b\d+(?:\.\d+)*(?:s|m|h|d|x|min|kb|mb|gb)?\b', '#', t)).strip()   # 7, 5m, 2h, 12.3
     return k[:160]
 
 
@@ -63,6 +65,38 @@ def update_acts(state, flags, now, ran, act_sec=None, owner_recheck_hours=4.0):
             new[k] = o
     state['wake'] = new
     return due
+
+
+RUNG = ('DECISION', 'ENV-FIX', 'JOB STOPPED', 'WAKE')   # decide.py and land_jobs.py ring these themselves; WAKE: no wait runs, so no row helps
+
+
+def ring_key(f):
+    """One item across sweeps: an orphan or a task clock by its subject (its text tells the changing state), else flag_key."""
+    kind = str(f.get('kind') or '')
+    return f"{kind} {re.sub('^.*, task ', '', str(f['who']))}".lower() if kind in ('ORPHAN', 'TASK CLOCK') and f.get('who') else flag_key(f.get('what', ''))
+
+
+def rings(state, flags, now, busy, recheck_hours=4.0, forget_minutes=60.0):
+    """[(key, line)]: the ACTs to ring now. state['rung'] = {key: {at, seen}} says each open item once (an owner item again every recheck_hours), across
+    restarts; an item gone forget_minutes is new again. busy(flag): an agent already has the fix: no ring until that ends."""
+    first, stamp, out = not isinstance(state.get('rung'), dict), stored(now), []
+    rung = {} if first else {k: o for k, o in state['rung'].items() if now - epoch(o.get('seen')) < 60 * forget_minutes}
+    for f in flags:
+        if f.get('level') != 'ACT':
+            continue
+        k, kind = ring_key(f), str(f.get('kind') or str(f.get('what') or '').split(' ', 1)[0])
+        o = rung.get(k)
+        if o:
+            o['seen'] = stamp
+            if not is_owner(f) or now - epoch(o['at']) < 3600 * float(recheck_hours or 4):
+                continue
+        elif busy(f):
+            continue
+        rung[k] = {'at': stamp, 'seen': stamp}
+        if o or not (first or kind in RUNG):   # the first sweep with this code: what is open was told before
+            out.append((k, f"{str(f.get('what', ''))[:150]} -> {str(f.get('action', ''))[:140]}"))
+    state['rung'] = rung
+    return out
 
 
 def act_line(f):

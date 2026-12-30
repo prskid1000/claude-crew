@@ -22,7 +22,7 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L30-105 core · L108-283 routes · L286-512 events · L515-765 lifecycle
+Sections: L30-105 core · L108-284 routes · L287-513 events · L516-766 lifecycle
 """
 import contextlib, json, os, re, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -200,9 +200,10 @@ def _later(a, b):
 
 def sweep_info(sw, now):
     """The newest report's header facts, the one source of the page's header (owner 2026-12-04): at, age, heartbeat limit, osNext and its
-    minutes from at, and stale = older than 2 x the longer of supervise.heartbeatMinutes and the report's own NEXT gap (or no report)."""
+    minutes from at, and stale = older than 2 x the longer of leases.sweep_minutes and the report's own NEXT gap (or no report)."""
     nx = re.search(r'(\d+(?:\.\d+)?)', str(_SWEEP_SEEN['next'] or ''))
-    hb = max(float(kit_param('supervise.heartbeatMinutes') or 0), float(nx.group(1)) if nx else 0) or 15.0
+    from _kit import leases
+    hb = max(leases.sweep_minutes(), float(nx.group(1)) if nx else 0)
     age, osn = _age_s(sw, now), _SWEEP_SEEN['os']
     return {'at': sw, 'age': age, 'hb': hb, 'nextMin': float(nx.group(1)) if nx else None, 'osNext': osn, 'stale': age is None or age > 2 * hb * 60}
 

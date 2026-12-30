@@ -6,7 +6,7 @@ Sections: L18-1934 cards · L1937-2196 page assets
 import html, json, os, re, sys
 import os.path as osp
 
-from _kit import fmt, paths
+from _kit import fmt, leases, paths
 from _kit.config import uniq as _uniq
 from bossy.lib.supervise_stats import (
     _D, _TD, drive_writes, dt, flag_hour, flag_kind, format_label, heat_num, heat_shade, holder_task, hour0, num,
@@ -133,7 +133,7 @@ def disk_day_rows(h, w, drives=(), ddays=()):
                      'tx': tx, 'dt': ['warn' if dd[i] is not None and -dd[i] >= drop_gb else '' for i in range(len(dk))], 'tips': tips})
     tot = _sum(d.get('m') for d in ds)
     tot_k = _sum(d.get('k') for d in ds)
-    stale = last and (h.at - last).total_seconds() / 60 > 2 * num(param('supervise.heartbeatMinutes'))
+    stale = last and (h.at - last).total_seconds() / 60 > 2 * leases.sweep_minutes()
     fn = ' · '.join(f"{re.sub(r'^disk ', '', ps(x.get('n')))} {fgb(x.get('fnow'))} GB" for x in drv)
     d_tot = _sum(v for lb in dw for v in dw[lb].values() if v is not None) if dw else None   # the drives' own counters: the tile's source too
     sm = ((f"{gbt(d_tot)} written by the drives in 7 days · writers traced {gbt(tot)}" if d_tot else f"{gbt(tot)} written in 7 days")
@@ -1918,7 +1918,7 @@ def runs_timeline(h, runs, agents, pages, usage_at=None, usage_agents=(), hx=Non
                      f"{head(h_d, clock=not td)}{''.join(render(n, h_d, n_d, 0) for n in roots)}</div>")
     u_old = ''
     ua = dt(usage_at) if usage_at else None
-    if ua and (at - ua).total_seconds() / 60 > 2 * num(param('supervise.heartbeatMinutes')):
+    if ua and (at - ua).total_seconds() / 60 > 2 * leases.sweep_minutes():
         u_old = (f"<div class=u-note><span class='chip warn'>Stale usage</span>"
                  f"<span><b>Tokens &amp; steps</b> as of <b>{ua.strftime('%m-%d %H:%M')}</b> · running state from this sweep</span>"
                  f"<code class='cp u-cmd' title='Click to copy'>bossy.py budget -Usage</code></div>")

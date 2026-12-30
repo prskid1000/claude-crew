@@ -354,6 +354,13 @@ def test_coordinator_lease_lives_on_coord_at_not_mtime(kit_env, monkeypatch):
         with open(f, 'w', encoding='utf-8') as fh:
             json.dump({'coordAt': at}, fh)
         assert leases.live(l) is want
+    os.remove(f)   # between two heartbeats (2 h): the session whose `wake wait` ran last keeps it, a dead one does not
+    monkeypatch.setattr(leases, 'holder_alive', lambda o: bool(o) and o.get('holderPid') == 1)
+    for pid, want in ((1, True), (2, False)):
+        with open(osp.join(paths.kit_path('wake', create=True), '.wait-coordinator.lock.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'holderPid': pid}, fh)
+        leases.LIVE_CACHE.clear()
+        assert leases.live(l) is want
 
 
 def test_leases_log_beats_pauses(kit_env, monkeypatch):

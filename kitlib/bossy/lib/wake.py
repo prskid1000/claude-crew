@@ -14,7 +14,7 @@ stop-wait blocks a stop once (stop_hook_active ends it): H1 the main session whi
 subagent whose last message says it waits while none of its background tasks runs; H3 one whose only running tasks are spawned agents. No background_tasks in the input: allowed.
 Exit codes: 0 printed (stop-wait: allowed, or a block printed as hook JSON) · 2 usage · 3 this reader's wait already runs · 4 no event within -MaxMinutes (rerun).
 
-Sections: L26-326 wait · L329-388 stop-wait"""
+Sections: L26-329 wait · L332-391 stop-wait"""
 import contextlib, functools, glob, json, os, re, sys, time
 import os.path as osp
 from typing import Literal
@@ -123,6 +123,9 @@ class _Look:
         if src == 'decide-ask':
             i = text.split(' ', 1)[0]
             return 'seen' if i in self.shown or self.dec(i).get('status') not in (None, 'pending') else 'ring'
+        if src == 'sweep':   # a red item: gone an hour before a wait printed it -> no news
+            rung = (jsonio.read_json(paths.kit_path('supervise-state')) or {}).get('rung')
+            return 'seen' if isinstance(rung, dict) and r.get('key') not in rung else 'ring'
         if src != 'board-msg':
             return 'ring'
         if r.get('key') in self.read:

@@ -1,7 +1,7 @@
 """Multi-session coordination registry: heartbeat ownership, run locks, task claims, and handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L12-83 heartbeat · L86-242 sessions · L245-424 claude processes · L427-468 handoffs"""
+Sections: L12-88 heartbeat · L91-247 sessions · L250-430 claude processes · L433-474 handoffs"""
 import os, re
 import os.path as osp
 
@@ -20,6 +20,11 @@ def _supervise_state():
     return jsonio.read_json(paths.kit_path('supervise-state')) or {}
 
 
+def beat_cron(minutes):
+    """The cron times of a timer: '*/20 * * * *', from an hour up '0 */2 * * *' (the minute field ends at 59)."""
+    return f'*/{int(minutes)} * * * *' if minutes < 60 else f'0 */{round(minutes / 60)} * * *'
+
+
 def beat_arm_line(at=None, arm=False):
     """Build coordinator beat-arm reminder line indicating whether heartbeat cron is already active."""
     at = at or util.now()
@@ -35,7 +40,7 @@ def beat_arm_line(at=None, arm=False):
     ca = util.parse_at(_supervise_state().get('coordAt'))
     if not lt and not arm and ca and (at - ca).total_seconds() / 60 <= bmin + 2:
         return f"heartbeat present (last beat {util.hhmm(ca)}): no CronCreate; CronList shows 2+ heartbeat crons -> CronDelete all but one"
-    return f"{lt_txt}CronList has no heartbeat -> CronCreate cron '*/{int(bmin)} * * * *', recurring: true, durable: true, prompt \"{beat_prompt()}\""
+    return f"{lt_txt}CronList has no heartbeat -> CronCreate cron '{beat_cron(bmin)}', recurring: true, durable: true, prompt \"{beat_prompt()}\""
 
 
 def last_activity(tx, entry, tool=''):
@@ -397,7 +402,7 @@ def format_sessions_line(s=None):
 
 
 def beat_holder(late=False):
-    """Identify active heartbeat holder session when current session is not coordinating (noting if >3 intervals late)."""
+    """Identify active heartbeat holder session when current session is not coordinating (late: two sweep gaps past its timer)."""
     ss = sessions()
     if not any(x['me'] for x in ss) or any(x['me'] and x['coordinating'] for x in ss):
         return None
@@ -405,7 +410,8 @@ def beat_holder(late=False):
     if not hs:
         return None
     h = hs[0]
-    fresh = _mins(h.get('beat')) <= 3 * util.fparam('supervise.heartbeatMinutes')
+    from _kit import leases
+    fresh = _mins(h.get('beat')) <= util.fparam('supervise.heartbeatMinutes') + 2 * leases.sweep_minutes()
     return h if fresh != bool(late) else None
 
 

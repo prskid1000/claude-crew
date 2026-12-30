@@ -118,6 +118,7 @@ def test_health_overdue_beat_is_one_line(kit_env, monkeypatch):
     monkeypatch.setattr(sys, 'stdin', io.StringIO('{"source":"compact","session_id":"s1"}'))
     assert kit_admin.health() == 0
     assert len(msgs) == 1 and msgs[0].startswith('heartbeat OVERDUE') and '1 agent(s) live' in msgs[0], msgs
+    assert "cron '0 */2 * * *'" in msgs[0] and sessions.beat_cron(20) == '*/20 * * * *'   # 120 is no minute step
 
 
 def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, capsys):

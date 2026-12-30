@@ -462,7 +462,7 @@ repos (or true = all) whose MRs a person merges (their target deploys): merge pr
 every lease: no live holder for graceMinutes -&gt; released; a board beat counts for beatMinutes
 | Key | Default | Type | Description |
 |---|---|---|---|
-| `idle.beatMinutes` | 20 | number min | Max age of agent's board heartbeat to be live; higher = quiet agents live longer; not supervise.heartbeatMinutes, the sweep gap |
+| `idle.beatMinutes` | 20 | number min | Max age of agent's board heartbeat to be live; higher = quiet agents live longer; not supervise.heartbeatMinutes, the session's timer |
 | `idle.graceMinutes` | 10 | number min | Silence before lease holder (env, tab, phone, DB pool, browser) is released; higher = held longer |
 
 ## kitAudit
@@ -1098,7 +1098,7 @@ the dashboard server's sweep: ramActPct, ramCleanupPct (85: RAM % to clean), min
 | `supervise.finishedMinutes` | 30 | number min | How long ended agents, workflows and shells stay listed in report; higher = longer |
 | `supervise.flagGapMinutes` | 60 | number min | Flag gone longer than this restarts its age when it returns; higher = age kept across longer gaps |
 | `supervise.flagKeepHours` | 2 | number h | How long flag no longer shown keeps its first-seen time; higher = remembered longer |
-| `supervise.heartbeatMinutes` | 15 | number min | Base gap between session heartbeats (new ACT 5, idle 30, busy half); also page's stale-data limit; higher = fewer beats |
+| `supervise.heartbeatMinutes` | 120 | number min | Gap between session heartbeats, the safety check (each new red item rings `bossy.py wake wait` by itself); higher = fewer beats |
 | `supervise.historySweeps` | 12 | number sweeps | Past sweeps kept in flag history; higher = longer history (sweeps) |
 | `supervise.hostUserHours` | 24 | number h | How long git host login name is cached; higher = fewer host calls |
 | `supervise.hotCpuPct` | 80 | number % | CPU use above which heatmap cell can be hot; higher = fewer hot cells |

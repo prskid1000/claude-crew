@@ -2,7 +2,7 @@
 observe, learn. State: param-state (one JSON, the learn pass is its one writer), <cache>/params-hot.json (effective values;
 kitbag.py, kit_config.py, lib/browser.py read it too), log streams params (obs, trig) and params-changes.
 Each def names its old function.
-Sections: L24-102 values · L105-212 read · L215-307 observe · L310-446 math · L449-742 learn
+Sections: L24-102 values · L105-212 read · L215-307 observe · L310-446 math · L449-712 learn
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime as dt, json, math, os, re
 import os.path as osp
@@ -700,36 +700,6 @@ def add_spend_obs(e, r='ok'):
     d = est.get(str(e.get('type') or ''))
     if e.get('type') and float(e.get('spend') or 0) > 0 and d is not None:
         add_obs('budget.estimate', float(e['spend']), e['type'], r, d)
-
-
-def add_act_obs(state_, acts, now_, sec=None, done=None):
-    """Track new supervise ACT keys since previous sweep and update supervise.heartbeatMinutes observations."""
-    from .leases import boot_time
-    sec = sec or {}
-    acts = list(acts or [])
-    was = [a for a in (state_.get('acts') or []) if a]
-    ps = state_['actSec'] if isinstance(state_.get('actSec'), dict) else {}
-
-    def is_open(k, m):
-        return done is not None and m.get(k) and m[k] not in done
-    carry = [a for a in was if a not in acts and is_open(a, ps)]
-    held = [a for a in acts if a not in was and is_open(a, sec)]   # new from an unfinished section: unseen until it finishes
-    fresh = [a for a in acts if a not in was and a not in held]
-    new = len(fresh)   # 2+ new ACTs in one sweep: the beat was too long (short)
-    now_ = _dt(now_) or now()
-    boot = _dt(boot_time())
-    rat = _dt((state_.get('report') or {}).get('at')) if isinstance(state_.get('report'), dict) else None
-    gap = bool(rat) and (now_ - rat).total_seconds() / 60 > 2 * max(5.0, float(state_.get('nextBeat') or 0))
-    la = _dt(state_.get('lastAct'))
-    if gap or not la or (boot and boot > la):   # censored: a gap over 2 beats, a reboot or no (valid) last ACT
-        state_['lastAct'] = la = None
-    if new:
-        if la:
-            add_obs('supervise.heartbeatMinutes', _days(now_, la) * 1440, '', 'short' if new >= 2 else 'ok', 15)
-        state_['lastAct'] = paths.kit_stamp('stored', now_)
-    state_['acts'] = [a for a in acts if a not in held] + carry
-    state_['actSec'] = {k: sec.get(k) or ps.get(k) for k in state_['acts'] if sec.get(k) or ps.get(k)}
-    return fresh
 
 
 def remove_learned_keys(cfg):

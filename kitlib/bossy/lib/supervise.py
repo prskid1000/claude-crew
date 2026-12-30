@@ -9,13 +9,13 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-158 context · L161-289 workflows · L292-410 board · L413-524 status · L527-698 tracker ·
-  L701-845 QA · L848-886 decisions · L889-942 retro · L945-986 anomalies · L989-1161 sweep · L1164-1201 server ·
-  L1204-1429 heartbeat
+  L701-845 QA · L848-886 decisions · L889-942 retro · L945-986 anomalies · L989-1176 sweep · L1179-1216 server ·
+  L1219-1446 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, os, re, sys, time, traceback
 import os.path as osp
 
-from _kit import config, gate, jsonio, locks, log, paths, proc
+from _kit import config, gate, jsonio, leases, locks, log, paths, proc
 from _kit.clock import epoch, stored
 from _kit.status import label_names
 from bossy.lib import hooks, util
@@ -514,7 +514,7 @@ def sec_guard_log(sw):
         who = sr.wasted_trips(blocks, sw.rows)
         top = ', '.join(f'{r} {n}' for r, n in Counter(sr.guard_rule(b.get('why')) for b in blocks).most_common(3))
         sw.flag('WATCH', f'guard blocked {len(blocks)} commands in the last hour ({top}): wasted round trips {who}', 'bossy.py audit -Since 1h -Stream guard lists them, each with its [rule]; a repeating rule: kitty fixes its hint or a script default (a lesson only when no code can).', kind='GUARD', who=who, problem=f'{len(blocks)} commands blocked in the last hour ({top})')
-    beat = 60 * max(20.0, 1.25 * param('supervise.heartbeatMinutes'))
+    beat = 60 * max(20.0, 1.25 * leases.sweep_minutes())
     recent = [r for r in rows if epoch(r.get('at')) >= sw.now - beat]
     slow, crash = [r for r in recent if r.get('event') == 'timeout'], [r for r in recent if r.get('event') == 'crash']
     if len(slow) >= 3:
@@ -819,7 +819,7 @@ def sec_failed_testing(sw):
         cond = not o or o.get('done') or (routes and not [m for m in o.get('routedMrs') or [] if m] and (sw.now - epoch(routes[-1].get('at'))) / 3600 >= 24)
         return cond and not (o and o.get('doneAt') and epoch(o['doneAt']) > ft_at[i])
     ids = [i for i in ft if unlinked(i)]
-    ttl = max(15.0, 2 * param('supervise.heartbeatMinutes'))
+    ttl = max(15.0, 2 * leases.sweep_minutes())
     from _kit import tracker
     due = [i for i in ids if not fs.get(i) or (sw.now - epoch(fs[i].get('at'))) / 60 >= (360 if tracker.status_is(fs[i].get('st'), 'closed') else ttl)]
     for l in (sw.bounded('crafty', ['tracker', 'statuses', ','.join(due)]) if due else []):
@@ -1116,9 +1116,7 @@ def _finish(sw, state, now, write):
     crash_gate.gate_flags(sw.flags, sw)   # every section's and hook's start lines, before one is stored or wakes anybody; what prints a stored one asks again
     due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours'))
     sw.wake = [tk.act_line(f) for f in due]
-    from _kit import params
-    params.add_act_obs(state, [tk.flag_key(f['what']) for f in sw.flags if f['level'] == 'ACT'], sw.dt, sw.act_sec, [s for s in sw.ran if s not in sw.skipped])
-    for k in ('heavyAt', 'tiers'):   # the tiers' marks (gone 2026-12-07)
+    for k in ('heavyAt', 'tiers', 'acts', 'actSec', 'lastAct'):   # marks no code reads any more
         state.pop(k, None)
     state['report'] = {'at': stored(now)}
     sw.n, sw.why = next_beat(sw)
@@ -1140,14 +1138,31 @@ def _finish(sw, state, now, write):
             s1 = state_to_change()
             if s1 is not None:
                 _keep_others(state, s1, time.time())
+                due = tk.rings(state, sw.flags, now, _fix_runs(), param('supervise.ownerRecheckHours'))
                 jsonio.write_atomic(state_file(), jsonio.dumps(state))
+                from _kit import wake
+                for k, line in due:   # after the save: a sweep cut here never rings twice; the safety beat lists what is open
+                    wake.post('coordinator', 'sweep', None, line, key=k)
     return sw
+
+
+def _fix_runs():
+    """(flag) -> True: a live agent or an open landing job already has the fix of this task clock or orphan."""
+    from bossy.lib import board, land_jobs
+    on = {str(e.get('agent')) for e in board.rows() if e.get('status') not in ('left', 'crashed') and leases.holder_alive(e) is not False}
+    jobs = land_jobs.jobs('open')
+    on |= {str(j.get('agent')) for j in jobs}
+    brs = {str(j.get('branch')) for j in jobs}
+
+    def busy(f):
+        g = f.get('gate') or {}
+        return f.get('kind') in ('ORPHAN', 'TASK CLOCK') and (g.get('agent') in on or g.get('branch') in brs)
+    return busy
 
 
 def next_beat(sw):
     """Return the next suggested heartbeat interval in minutes and the triggering reason."""
-    base = param('supervise.heartbeatMinutes')
-    from _kit import leases
+    base = leases.sweep_minutes()
     fresh = [f for f in sw.flags if f['level'] == 'ACT' and tk.act_line(f) in sw.wake]
     since = datetime.datetime.fromtimestamp(sw.now - 7200, datetime.timezone.utc)
     fails = 0
@@ -1287,7 +1302,9 @@ def heartbeat(brief=False, json_=False, full=False):
     at = util.parse_at(j.get('at'))
     age = f"{int((util.now() - at).total_seconds() / 60)} min ago" if at else 'never'
     head = [] if srv.startswith('UP ') else [f'SERVER {srv}: the lines below are the last sweep ({age})']
-    nb = int((st or {}).get('nextBeat') or param('supervise.heartbeatMinutes'))
+    from bossy.lib import wake
+    head += [f'ACT · LISTENER: {x}' for x in wake.health_lines_wake() or []]   # no new red item can ring
+    nb = int((st or {}).get('nextBeat') or leases.sweep_minutes())
     if json_:
         print(json.dumps({'at': j.get('at'), 'server': srv, 'flags': j.get('flags') or [], 'nextBeat': nb}, ensure_ascii=False, indent=2, default=str))
         return 0

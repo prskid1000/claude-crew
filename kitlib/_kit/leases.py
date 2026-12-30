@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L22-25 time · L28-75 holders · L78-408 leases
+Sections: L22-25 time · L28-75 holders · L78-415 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -160,19 +160,26 @@ def live(l):
         ca = _dt(s.get('coordAt')) if isinstance(s, dict) else None
         if ca and _minutes(now, ca) < max(bm, beat_minutes() + 5):
             return True   # its heartbeat's mark (the file's mtime is the server's sweep too)
+        if holder_alive(live_cached('coordinator-wait', lambda: read_json(osp.join(paths.kit_path('wake'), '.wait-coordinator.lock.json')))):
+            return True   # between two heartbeats: the session whose `bossy.py wake wait` ran last lives
     if allb and not any(e.get('status') != 'left' and fresh(e, 3 * bm) for e in allb):
         return False   # left / long quiet: the holder pid is the shared session's (a subagent)
     return holder_alive(l) is True
 
 
 def beat_minutes():
-    """Read seconds/minutes interval until next supervise heartbeat (reverting to heartbeatMinutes if coordinator is stale)."""
+    """Read seconds/minutes interval until next supervise heartbeat (sweep_minutes when the last sweep is old)."""
     s = read_json(paths.kit_path('supervise-state')) or {}
     nb, at = s.get('nextBeat') if isinstance(s, dict) else None, _dt(((s.get('report') or {}) if isinstance(s, dict) else {}).get('at'))
     if nb and at and _minutes(_now(), at) < 2 * float(nb):
         return float(nb)
+    return sweep_minutes()
+
+
+def sweep_minutes():
+    """The usual gap between two sweeps of the dashboard server, in minutes, 15 at least: what data older than two of them is judged by."""
     from .params import param
-    return float(param('supervise.heartbeatMinutes'))
+    return max(15.0, float(param('dashboard.collectSec')) / 60)
 
 
 def beat_prompt():

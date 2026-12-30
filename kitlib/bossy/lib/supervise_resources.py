@@ -472,7 +472,7 @@ def supervise_series(lines, prev):
                 h1 = round(sm[-1]['free'] - ago[-1]['free'], 1)
         disks.append({'drive': dv, 'at': stored(), 'free': float(m[2]), 'rate': float(m[3]), 'h1': h1, 'total': tot, 'series': thin(s['free'] for s in sm)})
     if not disks:
-        hb = 2 * _p('supervise.heartbeatMinutes')
+        hb = 2 * leases.sweep_minutes()
         disks = [d for d in ((prev or {}).get('disks') or []) if d and d.get('at') and _min(util.now(), _dt(d['at'])) <= hb]
     return {'disks': disks}
 
@@ -561,7 +561,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
             now_t['disks'] = [{'drive': x['drive'], 'free': x['free'], 'rate': x['rate'], 'ttf': None} for x in series['disks'] if x]
         days_keep = _p('supervise.statsDays')
         samples = [s for s in pst.get('live') or [] if s and s.get('at') and (at - _dt(s['at'])).total_seconds() / 86400 < days_keep and _dt(s['at']) < at]
-        if len(samples) >= 2 and _min(_dt(samples[-1]['at']), _dt(samples[-2]['at'])) < _p('supervise.heartbeatMinutes'):
+        if len(samples) >= 2 and _min(_dt(samples[-1]['at']), _dt(samples[-2]['at'])) < leases.sweep_minutes():
             samples = samples[:-1]
         from _kit import host
         repos = _try(None, 'repos', lambda: host.repo_sweep())

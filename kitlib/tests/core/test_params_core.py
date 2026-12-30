@@ -65,11 +65,8 @@ def test_params_resolve_order_and_learn(kit_env, monkeypatch):
     assert json.dumps(cfg).count(k.rsplit('.', 1)[-1]) == 0
 
 
-def test_params_act_obs_and_changes(kit_env, monkeypatch):
+def test_params_changes(kit_env, monkeypatch):
     monkeypatch.setenv('KIT_NOW', '2026-12-04T10:00:00Z')
     now = params.now()
-    st = {'acts': ['a'], 'actSec': {}, 'lastAct': (now - dt.timedelta(minutes=10)).isoformat(), 'report': {'at': now.isoformat()}, 'nextBeat': 15}
-    assert params.add_act_obs(st, ['a', 'b', 'c'], now, {'c': 'open'}, ['done']) == ['b']
-    assert st['acts'] == ['a', 'b'] and st['lastAct']
     params.write_change('x.y', '_', None, 5.0, 'test')
     assert params.changes(now - dt.timedelta(hours=1)) == ['SETTINGS: x.y [_] default -> 5 (test)']

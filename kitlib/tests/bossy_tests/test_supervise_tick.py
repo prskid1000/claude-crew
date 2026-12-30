@@ -61,6 +61,10 @@ def test_heartbeat_reads_the_server_sweep_and_restarts_a_late_one(kit_env, monke
     assert sv.heartbeat(brief=True) == 0
     o = capsys.readouterr()
     assert '(unchanged since ' in o.out and 'supervise -Brief -Full prints them whole' in o.out and 'HEARTBEAT_PROMPT=' not in o.err and 'HEARTBEAT_PROMPT unchanged' in o.err
+    from bossy.lib import wake
+    monkeypatch.setattr(wake, 'health_lines_wake', lambda: ['no wait runs'])   # the safety beat says what the box cannot: nobody listens
+    assert sv.heartbeat(brief=True) == 0 and 'ACT · LISTENER: no wait runs' in capsys.readouterr().out
+    monkeypatch.setattr(wake, 'health_lines_wake', lambda: None)
     sv.forget_brief()   # SessionStart (a compacted context): whole again, like -Full
     for k in ({}, {'full': True}):
         assert sv.heartbeat(brief=True, **k) == 0
@@ -254,6 +258,45 @@ def test_watch_never_wakes_and_unrun_section_keeps_act(kit_env):
 
 def test_flag_key_sorts_lists_and_numbers():
     assert tk.flag_key('DECISION b, a (12 min)') == tk.flag_key('decision a, b (7 min)')
+    assert tk.flag_key('slot wait 0.1 min, tree 7d0b40289, idle 5m') == tk.flag_key('slot wait 12.3 min, tree f0f9ac71, idle 2h')
+    assert tk.flag_key('AREA TASK 9qtestk8a1h') != tk.flag_key('AREA TASK 9qtestk8a1z')
+
+
+def test_a_new_red_item_rings_the_box_once(kit_env, monkeypatch, capsys):
+    """Owner 2026-12-30: the server's sweep puts each new ACT into the coordinator's box, whatever its text counts, across restarts; not while its fix is under way."""
+    from bossy.lib import board, land_jobs, supervise as sv, wake
+    monkeypatch.setattr(sv, '_run', lambda *a, **k: None)
+    monkeypatch.setattr(land_jobs, 'jobs', lambda *s: [{'branch': 'kit/b', 'agent': 'kitty-b'}])
+    row = osp.join(board.board_dir(), 's1.json')
+    clock = [time.time() - 86400]
+
+    def beat(*flags, wait=True, minutes=10):
+        clock[0] += 60 * minutes
+        sw = sv.Sweep(clock[0], {})
+        sw.flags = [dict(f) for f in flags]
+        sv._finish(sw, sv.jsonio.read_json(sv.state_file(), {}) or {}, clock[0], True)   # each time from the file, as after a restart
+        capsys.readouterr()
+        if wait:
+            wake.wake(max_minutes=0)
+        return [ln.replace('WAKE coordinator sweep ', '') for ln in capsys.readouterr().out.splitlines() if not ln.startswith('WAKE none')]
+    old, ram = act('old news'), act('RAM 91% used')
+    orphan = dict(act('ORPHAN: slot X (f/a), idle 5 min', 'ORPHAN'), who='slot X', gate={'agent': 'devy-a', 'branch': 'f/a'})
+    late = dict(act('TASK CLOCK t1: now build 3 min (devy-a)', 'TASK CLOCK'), who='devy-a (r), task t1', gate={'agent': 'devy-a', 'run': 'r'})
+    with open(row, 'w', encoding='utf-8') as fh:
+        json.dump({'agent': 'devy-a', 'session': 's1', 'status': 'working'}, fh)
+    assert beat(old) == []   # open before this code ran: told already
+    watch = {'level': 'WATCH', 'what': 'w', 'action': 'x'}
+    landing = dict(orphan, who='slot B', gate={'branch': 'kit/b'})
+    assert beat(old, ram, act('disk C: 3.5 GB free'), orphan, late, landing, watch) == ['RAM 91% used -> do it', 'disk C: 3.5 GB free -> do it']   # one ring; a live agent or a landing has the rest
+    assert beat(old, act('RAM 97% used'), act('disk C: 2 GB free')) == []   # a changed number is the same item
+    os.remove(row)   # the agent is gone: its items are news now, whatever their text says next
+    assert len(beat(orphan, late)) == 2
+    assert beat(dict(orphan, what='ORPHAN: slot X (f/a), idle 15 min: wip pushed'), dict(late, what='TASK CLOCK t1: now review 9 min (devy-a)')) == []
+    assert beat(act('DECISION dec-1: ship?', 'DECISION'), act('JOB STOPPED kit/c at tests', 'JOB STOPPED')) == []   # their own scripts rang them
+    assert beat(act('gone soon'), wait=False) == []   # no wait runs: the row waits, none is lost
+    assert beat() == ['gone soon -> do it']
+    assert beat(act('fixed at once'), wait=False) == beat(minutes=70) == []   # gone an hour before a wait printed it
+    assert beat(act('RAM 91% used')) == ['RAM 91% used -> do it']   # back after more than an hour: new
 
 
 def test_reap_guard_land_queue(kit_env):
