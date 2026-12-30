@@ -2,9 +2,16 @@
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow-waiver. Exit codes: pytest's."""
 import json
 
+import helpers
 import pytest
 from helpers import node_js
-from test_helpers_workflow import RED, buildy, built, ci, merged, need, step
+from test_helpers_workflow import RED, RUN_DIR, RUNS, buildy, built, check, checks, ci, labels_of, merged, need, run_workflow, step
+
+
+@pytest.fixture(autouse=True)
+def _no_back_off(monkeypatch):
+    """A relaunch waits 20 s for a real server: a stub needs none."""
+    monkeypatch.setattr(helpers, 'WORKFLOW_JS', 'globalThis.setTimeout = (ok) => setImmediate(ok)\n' + helpers.WORKFLOW_JS)
 
 
 # ---- workflows/buildy.js: noneIds / holdsMerge / ruleWaiver / mergeHeld run on stubs (the lines between two markers of the bundle)
@@ -346,3 +353,119 @@ def test_buildy_a_spec_rule_the_reviewer_marks_is_a_finding():
     out, labels = buildy({'review:a': [row('different')] * 2, 'fix:a': built(1, disputes=[{'finding': 'rule S-3', 'evidence': 'dec-4'}]), 'ci:a': [ci()] * 3,
                           'dispute:a': {'answers': [{'finding': 'rule S-3', 'verdict': 'withdrawn', 'evidence': 'e2'}]}}, config=off)
     assert labels.count('fix:a') == 1 and 'ship:a' in labels, labels   # settled in a dispute: not raised again
+
+
+OFF = {'steps': {'_': {'steps.dev.debate': 'off'}, 'by': {}}}
+U1 = 'https://h/g/api/-/merge_requests/1'
+CI3 = {'ci:a': [ci()] * 4}
+DEC7 = {'ok': True, 'output': 'DECISION dec-7'}
+
+
+def rule(state, i='S-3', **k):
+    return {'findings': [], 'rules': [{'id': i, 'state': state, 'where': 'a.ts:4', **k}]}
+
+
+def disputed(key, verdict='withdrawn'):
+    return {'dispute:a': {'answers': [{'finding': key, 'verdict': verdict, 'evidence': 'e2'}]}}
+
+
+def contest(key):
+    return built(1, disputes=[{'finding': key, 'evidence': 'e'}])
+
+
+def tour(n, item, head):
+    return {'url': f'https://h/g/api/-/merge_requests/{n}', 'repo': 'api', 'merged': False, 'head': head, 'items': [item]}
+
+
+@pytest.mark.real
+def test_buildy_no_word_and_no_other_review_clears_a_broken_rule():
+    for no in ('none', 'n/a', '-', 'No decision found'):   # says that nothing allows it
+        assert 'fix:a' in buildy({**CI3, 'review:a': [rule('missing', decision=no), rule('as-written')], 'fix:a': built(1)}, config=OFF)[1], no
+    first, then = need('dec-1'), built(1)
+    first['mrs'], then['mrs'] = ([tour(1, 'T-1', 'aaaaaaa1'), tour(2, 'I-dec-1', h)] for h in ('bbbbbbb1', 'bbbbbbb2'))
+    early = {**CI3, 'build:a': first, 'decide:a': {'ok': True, 'output': 'ANSWERED dec-1: A'}, 'resume:a': then, 'fix:a': then}
+    for a, b, bad in (('as-written', 'different', True), ('missing', 'as-written', False)):   # MR 1 judged in the owner wait, MR 2 after it
+        labels = buildy({**early, 'review:a': [rule(a), rule(b), rule('as-written')]}, config=OFF)[1]
+        assert ('fix:a' in labels) == bad, (a, b, labels)
+    out, labels = buildy({**CI3, 'review:a': [rule('missing'), rule('different'), rule('as-written')], 'fix:a': [contest('rule S-3'), built(1)], 'decide:a': DEC7, **disputed('rule S-3')}, config=OFF)
+    assert labels.count('fix:a') == 2 or 'ship:a' not in labels, labels   # settled as missing, then built another way: new
+    two = {**CI3, 'review:a': [rule('missing'), rule('different'), rule('different')], 'decide:a': DEC7}
+    out, _ = buildy({**two, 'fix:a': [built(1)] * 2}, config=OFF)
+    key = next(ln for ln in step(out, 'fix:a', 1)['prompt'].split('\n') if 'rule S-3' in ln).split(f'{U1} ')[1].split(': ')[0]
+    out, labels = buildy({**two, 'fix:a': [built(1), contest(key)], **disputed(key)}, config=OFF)
+    assert 'decide:a' not in labels and 'ship:a' in labels, (key, labels)   # its second id settled: not raised again
+
+
+@pytest.mark.real
+def test_buildy_the_review_knows_which_items_are_still_open():
+    out, _ = buildy({**CI3, 'build:a': built(1, deferred=[{'id': 'T-8', 'reason': 'after the summer'}])}, config=OFF)
+    text = step(out, 'review:a')['prompt']
+    assert 'open: T-8 (after the summer): a rule only such an item builds gets decision' in text, text
+    assert 'Not in these MRs' not in step(buildy({}, config=OFF)[0], 'review:a')['prompt']
+
+
+@pytest.mark.real
+def test_buildy_the_debate_question_is_asked_once_and_never_lost():
+    ag = [{'id': 'a', 'items': 'T-1, T-2', 'debate': {'item': 'T-2', 'question': 'which?', 'options': ['x', 'y']}}]
+    waits = 'ITEM T-2 WAITS for the owner'
+    r = _next_a({'build:a': built(1, handoff='h.md')}, agents=ag, config=OFF)[2]   # its builder reports, then dies unasked
+    out, labels = buildy({**CI3, 'build:a': built(1), 'decide:a': DEC7}, agents=ag, mode='resume', resume={'a': r}, config=OFF)
+    assert waits in step(out, 'build:a')['prompt'] and 'decide:a' in labels, (r, labels)
+    two = [{'id': 'b', 'items': 'T-1'}, *ag]
+    out, _ = buildy({}, areas='b', without=['build:b'], agents=two, batch=1, config=OFF)   # a is put off by the batch: a resume run has no entry for it
+    nxt = out['result']['next']['args']
+    out, _ = buildy({**CI3, 'decide:a': DEC7}, areas='ab', agents=nxt['agents'], mode='resume', resume=nxt['resume'], config=OFF)
+    assert 'a' not in nxt['resume'] and waits in step(out, 'build:a')['prompt'], nxt['resume']
+    slow = {'steps': {'_': {'steps.dev.debate': 'off', 'ask.waitMinutes': 1}, 'by': {}}}
+    no = {'ok': False, 'output': 'PENDING'}
+    r = _next_a({**CI3, 'decide:a': [DEC7, no, no], 'pickup:dec-7': {'ok': True, 'output': 'ANSWERED dec-7: A'}}, agents=ag, mode='resume', resume={'a': {'skip': [], 'answers': [], 'debateDue': True}}, config=slow)[2]
+    text = step(buildy({**CI3}, agents=ag, mode='resume', resume={'a': r}, config=OFF)[0], 'build:a')['prompt']
+    assert waits not in text and 'ANSWERED dec-7: A' in text, text   # answered: not asked again
+
+
+@pytest.mark.real
+def test_buildy_a_death_in_the_fix_rounds_keeps_words_and_findings():
+    leak = {'findings': [{'mr': U1, 'file': 'x', 'line': 1, 'severity': 'blocking', 'problem': 'tenant leak', 'fix': 'f'}]}
+    own = {**CI3, 'review:a': [leak, {'findings': []}], **disputed('x:1', 'upheld'), 'decide:a': DEC7, 'dispute-wait:a': {'ok': True, 'output': 'ANSWERED dec-7: both wrong, use the blue one'}}
+    for gone in ([contest('x:1')], [contest('x:1'), None]):   # the second fix agent dies, or returns nothing
+        got, _, r = _next_a({**own, **mute('fix:a'), 'fix:a': gone}, config=OFF)
+        assert any('use the blue one' in x for x in r['answers']) and r['skip'] == [], r
+    got = _next_a({**CI3, 'review:a': [leak], 'fix:a': built(1)}, config=OFF)[0]   # the re-review dies
+    assert [f['problem'] for f in got['openFindings']] == ['tenant leak'] and got['agents'][0]['error'], got['openFindings']
+    got = _next_a({**CI3, 'review:a': [leak, {'findings': []}], 'fix:a': built(1)}, without=['ship:a'], config=OFF)[0]   # the merge dies: that finding is fixed
+    assert not got['openFindings'] and got['agents'][0]['error'], got['openFindings']
+    got = _next_a({**CI3, 'review:a': leak, **mute('migration-review:a')}, agents=[{'id': 'a', 'items': 'T-1', 'migrations': True}], config=OFF)[0]
+    assert 'tenant leak' in [f['problem'] for f in got['openFindings']] and len(got['openFindings']) == 2, got['openFindings']
+    labels = buildy({**CI3, 'build:a': need('dec-1'), 'decide:a': [{'ok': True, 'output': 'ANSWERED dec-1: A'}] * 3, 'resume:a': [built(1)] * 3, 'review:a': [leak, {'findings': []}], 'fix:a': need('dec-1')}, config=OFF)[1]
+    assert labels.count('decide:a') == labels.count('resume:a') == 1, labels   # the fix round names the answered question again
+
+
+@pytest.mark.real
+def test_buildy_a_person_round_keeps_its_report_when_the_next_ask_ends():
+    person = {'steps': {'_': {'steps.dev.debate': 'off', 'steps.dev.reviewPerson': 'on', 'ask.waitMinutes': 1}, 'by': {}}}
+    got = _next_a({**CI3, 'fix:a': built(2, done=[], deferred=[{'id': 'T-1', 'reason': 'late'}]), 'decide:a': [DEC7, {'ok': True, 'output': 'DECISION dec-8'}],
+                   'person-review:a': [{'ok': True, 'output': 'ANSWERED dec-7: B change it'}, {'ok': False, 'output': 'PENDING'}]}, config=person)[0]
+    assert len(got['agents'][0]['report']['mrs']) == 2 and [d['id'] for d in got['deferred']] == ['T-1'] and got['blocked'], got
+
+
+def testy_run(i, replies, *gone):
+    args, seen = RUNS[i][:2]
+    return run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, {k: v for k, v in {**seen, **replies}.items() if k.split(':')[0] not in gone})
+
+
+@pytest.mark.real
+def test_a_death_in_the_handoff_hold_or_follow_up_step_is_never_a_silent_pass():
+    env = {'cause': 'env-data', 'env_fix': 's'}
+    first = {**checks('F1', check('C1', 'PASS'), check('C2', 'NOT_TESTED', **env)), 'handoff': 'h.md'}
+    more = {**checks('F1', check('C2', 'FAIL')), 'handoff': 'h2.md'}
+    many = checks('F1', check('C2', 'FAIL'), check('C3', 'NOT_TESTED', **env), check('C4', 'NOT_TESTED', **env))
+    for hand in ([more], [many]):   # the next handoff dies; the retest dies
+        out = testy_run(0, {'test:F1': first, 'handoff:F1': hand}, 'retest')
+        r = out['result']['results'][0]
+        assert r['error'] and out['result']['unpublished'] == ['F1'] and '"C2"' in r['patch'] and '"FAIL"' in r['patch'], r
+    out = testy_run(1, {}, 'hold')   # held, but the step that says so died: never finalized, its follow-up runs
+    r = next(x for x in out['result']['results'] if x['code'] == 'L1')
+    assert out['result']['unpublished'] == [] and out['result']['envFixOpen'] == ['L1'] and 'local env' in r['notHeld'] and any(x['code'] == 'L1W' for x in out['result']['results']), out['result']
+    assert 'notHeld' not in str(testy_run(1, {})['result'])
+    out = testy_run(1, {}, 'add-followups')
+    assert any('WARNING follow-ups not added: L1W (' in x for x in out['logs']) and not any('checks: \n' in x + '\n' for x in out['logs']), out['logs']

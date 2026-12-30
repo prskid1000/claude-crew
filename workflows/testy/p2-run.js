@@ -381,6 +381,7 @@ async function runItem(it, idx, L) {
   const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' })
   if (halted(more)) return stop(more)
   res = more && !more.skipped ? { ...res, handoff: more.handoff || '', checks: [...res.checks.filter((c) => !more.checks.some((m) => m.id === c.id)), ...more.checks], findings: mergeFindings(res, more) } : { ...res, handoff: '' }
+  sofar()
  }
  if (RETEST && (!res || ntShare(res) > RETEST_SHARE) && !(await late(phase))) {   // steps.test.retestUntested
   say(it, `${res ? Math.round(ntShare(res) * 100) + '% NOT_TESTED' : 'no result'} — re-running${res ? ' only those' : ''}`)
@@ -507,12 +508,12 @@ async function runItem(it, idx, L) {
   const why = (broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose)')) +
    res.checks.filter(retryable).map((c) => `; ${c.id} ${c.screen}: ${c.env_fix || c.observed}`).join('').replace(/\s+/g, ' ').slice(0, 900)
   const patch = resultsPatch(written, res)
-  await agent(`STEP: ${patch ? `first ${patch}\nThen ` : ''}run these in Bash, exactly as given, then return ok=true with their output.${PATHS}
+  const hd = await agent(`STEP: ${patch ? `first ${patch}\nThen ` : ''}run these in Bash, exactly as given, then return ok=true with their output.${PATHS}
 ${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q0(why)}' -Summary '${q0(line)}'${envFix ? ` -EnvFix '${q0(JSON.stringify(envFix))}'` : ''}
 ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1: still ok=true with that output (the lead fixes it).`,
-   { ...closer('hold', pick('hold')), agentType: 'steppy' })
+   { ...closer('hold', pick('hold')), agentType: 'steppy' }).catch(died(it, 'hold'))
   log(`${line} (results saved; ${broken ? 'broken run: the coordinator decides' : holdLocal ? 'ENV-FIX unresolved: the coordinator decides' : 'publish left to the lead'})`)
-  return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, pending }
+  return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, pending, ...(!(hd && hd.ok) && { notHeld: why, ...(patch && { patch }) }) }
  }
  const fin0 = await agent(closeStep(it, res, written), { ...closer('close', pick('close')), agentType: 'steppy' }).catch(died(it, 'close'))
  let fin = fin0
@@ -624,8 +625,8 @@ const followUps = pend.filter((p) => fuLane(p.it) && !(QL[fuLane(p.it)].devices 
 if (followUps.length) {
  await agent(`STEP: append these items to "items" of ${R.runDir}/run.json (nothing else changes), one Bash command:
 python -X utf8 -c "import json,os,sys;f,n=sys.argv[1:];j=json.load(open(f,encoding='utf-8'));o=j.get('items') or [];h={i.get('code') for i in o};j['items']=o+[x for x in json.loads(n) if x.get('code') not in h];s=json.dumps(j,indent=2,ensure_ascii=False);w=open(f+'.tmp','w',encoding='utf-8');w.write(s);w.close();os.replace(f+'.tmp',f)" '${R.runDir}/run.json' '${q0(JSON.stringify(followUps))}'
-Then return ok=true and the list of item codes now in the file.`, { label: 'add-followups', phase: 'Test', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch(() => { followUps.length = 0 })   // not in run.json: nobody could publish them
- log(`follow-ups for PENDING checks: ${followUps.map((f) => `${f.code} (${f.only.join(', ')})`).join('; ')}`)
+Then return ok=true and the list of item codes now in the file.`, { label: 'add-followups', phase: 'Test', schema: OK_SCHEMA, agentType: 'steppy', model: MODELS.step, effort: 'low' }).catch(() => { log(`WARNING follow-ups not added: ${followUps.map((f) => `${f.code} (${f.only.join(', ')})`).join('; ')}: pokey.py retest`); followUps.length = 0 })   // not in run.json: nobody could publish them
+ if (followUps.length) log(`follow-ups for PENDING checks: ${followUps.map((f) => `${f.code} (${f.only.join(', ')})`).join('; ')}`)
  for (const [j, t] of [...new Set(followUps.map((f) => f.lane))].entries()) {
   const fl = followUps.filter((f) => f.lane === t)
   all.push(...(await (QL[t].devices ? pool(fl, LANES.length, (LN.length + j) * 100, laneFor) : pool(fl, par({ n: t, c: QL[t] }), (LN.length + j) * 100))).filter(Boolean))
