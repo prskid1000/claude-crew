@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-780 prepush · L783-820 land · L823-954 weekly tests · L957-984 state lint · L987-1050 precommit · L1053-1319 health verb ·
-  L1322-1341 moved"""
+  L691-787 prepush · L790-827 land · L830-961 weekly tests · L964-991 state lint · L994-1057 precommit · L1060-1326 health verb ·
+  L1329-1348 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -754,6 +754,13 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     for u in [u for u in ups if u['rref'] == 'refs/heads/main'][-1:]:
         pbase = u['rsha'] if u['rsha'] != zero else _git1('merge-base', u['lsha'], 'origin/main')
         hits += impact_gate('push', push_blobs(pbase, u['lsha']), _git1('rev-parse', f"{u['lsha']}^{{tree}}"), u['lsha'])
+        if stops.stops():   # a push by hand (land take) brings no stopped branch either
+            from bossy.lib import land_train
+            try:
+                s = stops.stop_for(branch=sorted(land_train.carried(u['lsha'], (), root)))
+                hits += [stops.refusal(s)] if s else []
+            except land_train.TrainStop as x:
+                hits.append(f'STOPPED     a stop is open and git did not say whose work this is: {x}')
     terms = notes.push_terms()
     if not terms:
         print('pre-push: no orgTerms (org layer kit.org.json or kit.local.json) - org-term scan skipped')

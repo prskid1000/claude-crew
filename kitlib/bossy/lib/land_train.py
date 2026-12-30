@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-177 land · L180-1001 land train"""
+Sections: L21-177 land · L180-1024 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -631,8 +631,8 @@ def _fix_maps(wt, pre):
 def train_squash(wt, e, revs):
     """Apply the entry's net diff as one commit (LAND-NET: an edit the branch undid later never conflicts), map conflicts merged blind,
     maps regenerated; -> (code, git lines). Nothing left to apply (all on main already): no commit, code 0."""
-    pre = _git1('rev-parse', 'HEAD', root=wt)
-    c, o = _git('merge', '--squash', e['head'], root=wt, timeout=300)   # param-ok: hang bound
+    pre = _read('rev-parse', 'HEAD', root=wt)[0]
+    c, o = _done(('merge', '--squash'), _git('merge', '--squash', e['head'], root=wt, timeout=300))   # param-ok: hang bound
     if c and not _merge_maps(wt):
         return c, o
     if not _fix_maps(wt, pre) and c:   # a blind map left as L0
@@ -640,22 +640,42 @@ def train_squash(wt, e, revs):
     if not _git('diff', '--cached', '--quiet', root=wt)[0]:
         return 0, []
     msg = '\n\n'.join(dict.fromkeys(x.strip() for x in proc.git(wt, 'log', '--reverse', '--format=%B%x00', *revs[-1:], f'^{revs[0]}^').out.split('\0') if x.strip()))
-    return _git('commit', '-q', '--no-verify', f"--author={_git1('log', '-1', '--format=%an <%ae>', e['head'], root=wt)}", '-m', msg, root=wt)
+    return 0, _read('commit', '-q', '--no-verify', f"--author={_git1('log', '-1', '--format=%an <%ae>', e['head'], root=wt)}", '-m', msg, root=wt)
 
 
-def _read(*a, root=None):
-    """The lines of a git call whose empty answer has a meaning; it failed or ran out of time: TrainStop, never 'nothing there'."""
-    c, o = _git(*a, root=root)
-    if c:
-        raise TrainStop(f"git {' '.join(map(str, a))[:80]} gave no answer (code {c})", transient=True)
-    return o
+def _read(*a, root=None, ok=(0,)):
+    """The lines of a git call that must have worked (a write, or a read whose empty answer has a meaning); else TrainStop, never 'nothing there'."""
+    return _done(a, _git(*a, root=root), ok)[1]
+
+
+def _done(a, r, ok=(0, 1)):
+    """r = (code, lines) of git call a when its code is an answer (1: a conflict); any other (cut at its limit, a lock): TrainStop."""
+    if r[0] not in ok:
+        raise TrainStop(f"git {' '.join(map(str, a))[:80]} gave no answer (code {r[0]})", transient=True)
+    return r
+
+
+MADE = re.compile(r'(commit|cherry-pick|revert|am|rebase|pull .*rebase)\b')   # reflog entries that say the branch made this commit, not that it was set to it
 
 
 def carried(head, after=(), root=None):
-    """The branches whose work a head brings: each kit branch in its history or named by its -After that main does not have yet."""
-    own = set(_read('rev-list', head, '^origin/main', root=root))
-    rows = [r.split(' ', 1) for r in _read('for-each-ref', '--no-merged=origin/main', '--format=%(objectname) %(refname)', 'refs/heads/kit', 'refs/remotes/origin/kit', root=root)]
-    return {b for h, r in rows for b in [r[r.index('/kit/') + 1:]] if h in own or b in (after or ())}
+    """The kit branches not on main whose work a head brings: named by its -After, or a commit made on them is in its history. A commit is known by its
+    author, author time and subject: a rebase or a conflict fix gives it another sha and patch id."""
+    key, name = '%ae %at %s', lambda ref: ref.split('@{')[0][ref.index('/kit/') + 1:]
+    log = lambda *a: set(_read('log', f'--format={key}', *a, '--', root=root))
+    own = log(head, '^origin/main') - log('origin/main', f'^{head}')
+    refs = _read('for-each-ref', '--no-merged=origin/main', '--format=%(refname)', 'refs/heads/kit', 'refs/remotes/origin/kit', root=root)
+    out, known = {name(r) for r in refs} & set(after or ()), set()
+    for x in _read('log', '-g', f'--format=%gD%x09{key}%x09%gs', *refs, '--', root=root) if refs else []:
+        ref, k, did = x.split('\t', 2)
+        if ref.startswith('refs/heads/'):
+            known.add(name(ref))
+            if k in own and MADE.match(did):
+                out.add(name(ref))
+    rest = [r for r in refs if name(r) not in known]   # no reflog says who made what: all it has over main
+    if rest and own & log(*rest, '^origin/main'):
+        out |= {name(r) for r in rest if own & log(r, '^origin/main')}
+    return out
 
 
 def train_build(wt, entries):
@@ -679,16 +699,17 @@ def train_build(wt, entries):
             continue
         pre = _read('rev-parse', 'HEAD', root=wt)[0]
         revs = _read('rev-list', '--reverse', *own, root=wt)
-        c, o = _git('cherry-pick', '--allow-empty', '--empty=drop', *revs, root=wt, timeout=300) if revs else (0, [])   # drop: a producer's commit already on main; param-ok: hang bound
+        c, o = _done(('cherry-pick',), _git('cherry-pick', '--allow-empty', '--empty=drop', *revs, root=wt, timeout=300)) if revs else (0, [])   # drop: a producer's commit already on main; param-ok: hang bound
         if c:
-            _git('cherry-pick', '--abort', root=wt)   # back to the train before this branch
+            _git('cherry-pick', '--abort', root=wt)
+            _read('reset', '-q', '--hard', pre, root=wt)   # back to the train before this branch
             c, o = train_squash(wt, e, revs)
         elif revs:
             _fix_maps(wt, pre)
             if _git('diff', '--cached', '--quiet', root=wt)[0]:
-                _git('commit', '-q', '--no-verify', '--amend', '--no-edit', root=wt)
+                _read('commit', '-q', '--no-verify', '--amend', '--no-edit', root=wt)
         if c:
-            _git('reset', '-q', '--hard', pre, root=wt)   # back to the train before this branch
+            _read('reset', '-q', '--hard', pre, root=wt)   # back to the train before this branch
             out.append((e, f"conflict applying its commits and its net diff onto origin/main + the train ({(o or [''])[-1][:160]}): rebase on origin/main, fix, land board again"))
             continue
         on.append(e['head'])
@@ -918,8 +939,10 @@ def run_train(train):
             for e, why in train_build(wt, kept):
                 bounce(e, why)
             brings = {e['branch']: sorted({e['branch']} | carried(e['head'], e.get('after'), wt)) for e in kept}   # a stopped branch must not land inside the one built on it
-        except TrainStop as x:
-            return stop(str(x), x.transient)
+            train_state(lambda s: s.pop('gitStops', None))
+        except TrainStop as x:   # git: the third in a row is no passing fault (a damaged worktree, a full disk)
+            n = train_state(lambda s: s.update(gitStops=int(s.get('gitStops') or 0) + 1) or s['gitStops'])
+            return stop(str(x), x.transient and n < 3)
         if not kept:
             break
         _phase('pick areas')

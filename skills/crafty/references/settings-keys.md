@@ -492,7 +492,7 @@ slotRoot: the kit test slots (`_kit/test_slots.py`: kitTests.slots machine-wide,
 | `kitTests.stableDays` | 14 | number d | Days of green history kit test area needs for stable tier, and how long per-check results are kept; higher = later |
 | `kitTests.stableRuns` | 20 | number runs | Green runs in row before kit test area enters stable tier (weekly full run, or changed file it names); higher = later (runs) |
 | `kitTests.trainChunkMinutes` | 30 | number min | Most time one train kit_tests chunk may run before its tree is killed and rerun once; higher = slower hang catch |
-| `kitTests.trainNetRetryMinutes` | 10 | number min | Wait before a train stopped on a network error or a hung test resumes; higher = later retry |
+| `kitTests.trainNetRetryMinutes` | 10 | number min | Wait before a train stopped on a network error, a hung test or a git call without an answer resumes; higher = later retry |
 
 ## launch
 pullWhileLive: the live clone pulls with runs live (tracked changes or a stop still hold it); off = waits.

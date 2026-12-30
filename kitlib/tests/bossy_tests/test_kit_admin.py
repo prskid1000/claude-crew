@@ -1,4 +1,4 @@
-"""kit admin (bossy/lib/kit_admin.py, land_train.py): the land train (order, bisect, area reuse, push retries, bounces, a hung chunk, phase age, wait not step time, hold cap), the weekly full run, the pre-push scan past a stale remote ref, fit_status. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""kit admin (bossy/lib/kit_admin.py, land_train.py): the land train (order, bisect, area reuse, push retries, bounces, a hung chunk, phase age, hold cap), the weekly full run, the pre-push scan past a stale remote ref, fit_status. Usage: python -X utf8 kitlib/tests/kit_tests.py --area kit-admin. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, subprocess, sys
 import os.path as osp
 
@@ -139,24 +139,6 @@ def test_lander_red_accepts_a_reusable_area(monkeypatch):
     monkeypatch.setattr(ka, '_red_areas', lambda *a, **k: ['a', 'b'])
     monkeypatch.setattr(ka, 'reusable_areas', lambda root, areas, tree, br: ['a'])   # kit_tests.py's reuse rule keeps `a`
     assert ka.lander_red('w', 'kit/x') == (['b'], [])
-
-
-def test_land_wait_is_no_step_time(kit_env, monkeypatch):
-    from _kit import gate
-    from bossy.lib import kit_admin as ka, sessions, util
-    with open(gate.lock_file(), 'w', encoding='utf-8') as fh:
-        json.dump({'held': {'kit-land': {'lock': 'kit-land', 'agent': 'k1', 'session': 's1'}}, 'waiting': [{'lock': 'kit-land', 'agent': 'k2', 'session': 's2'}]}, fh)
-    from _kit import paths
-    now = paths.kit_stamp()
-    ka.train_state(lambda s: s.update(boarded=[{'agent': 'k3', 'session': 's3', 'branch': 'kit/k3'}],
-                                      trains=[{'id': 't', 'at': 't', 'branches': [{'agent': 'k4', 'session': 's4', 'result': 'LANDED', 'at': now}]}]))
-    assert ka.land_waiting('k2', 's2') is True and ka.land_waiting('k3', 's3') is True and not ka.land_waiting('k1', 's1')   # the solo holder works
-    assert ka.land_waiting('k4', 's4') == now   # landed: step time counts again from the train's word
-    monkeypatch.setattr(util, 'fparam', lambda k, *a, **kw: 2.0)
-    monkeypatch.setattr(util, 'checkpoint', lambda *a: {'updated': '2026-01-01T00:00:00Z'})
-    m = {'agent': 'k2', 'joined': '2026-01-01T00:00:00Z', 'run': 'r'}
-    assert sessions.step_age_handoff(m, 's2') is None and 'HANDOFF' in sessions.step_age_handoff(dict(m, agent='k1'), 's1')
-    assert sessions.step_age_handoff(dict(m, agent='k4'), 's4') is None
 
 
 @pytest.mark.parametrize('guard', ['', 'pid', 'tests', 'nocap', 'alone'])
@@ -593,6 +575,67 @@ def test_a_stopped_branch_does_not_land_inside_the_one_built_on_it(train_desk, m
     assert land_jobs._held(job(d.ents[1]))   # not known what it brings: it waits, never "no stop"
 
 
+@pytest.mark.parametrize('how', ['rebased', 'moved on', 'amended', 'only pushed', 'fresh'])
+def test_stopped_work_is_known_by_its_commits_not_by_a_tip(train_desk, monkeypatch, how):
+    """N38: b rebased as every bounce asks, or a one commit further: a's work has other shas and still never lands, by the train or by hand;
+    a stopped branch with no commit of its own holds nobody."""
+    import io
+    from _kit import stops
+    from bossy.lib import kit_admin
+    d, g, lt, root, stopped = train_desk, train_desk.g, train_desk.lt, str(train_desk.w), 'kit/a'
+
+    def commit(name, *a):
+        (d.w / name).write_text(name)
+        g('add', '.'), g('commit', '-qm', name, *a)
+    if how == 'rebased':
+        commit('m.txt'), g('push', '-q', 'origin', 'HEAD:main'), g('fetch', '-q')
+        g('checkout', '-q', 'kit/b'), g('rebase', '-q', 'origin/main')
+        d.ents[1]['head'] = g('rev-parse', 'HEAD')
+    elif how in ('moved on', 'amended'):
+        g('checkout', '-q', 'kit/a')
+        commit('a2.txt', *(['--amend'] if how == 'amended' else []))
+    elif how == 'only pushed':   # its local branch is gone, with its reflog
+        g('push', '-q', 'origin', 'kit/a'), g('branch', '-D', 'kit/a')
+    else:
+        g('branch', 'kit/fresh', 'kit/c')
+        stopped = 'kit/fresh'
+    g('checkout', '-q', '--detach', 'origin/main')
+    stops.add_stop('run', 'x', branches=[stopped])
+    monkeypatch.setattr(kit_admin, '_root', lambda: root)
+    monkeypatch.setattr(kit_admin, 'impact_gate', lambda *a: [])
+    monkeypatch.setattr(kit_admin.notes, 'push_terms', lambda: [])
+    monkeypatch.chdir(root)
+    by_hand = []
+    for i in (1, 2):   # `land take`, then git push origin HEAD:main
+        monkeypatch.setattr('sys.stdin', io.StringIO(f"HEAD {d.ents[i]['head']} refs/heads/main {g('rev-parse', 'origin/main')}\n"))
+        by_hand.append(kit_admin.prepush('origin'))
+    assert by_hand == ([0, 0] if how == 'fresh' else [1, 0])
+    assert d.run(1, 2) is True
+    assert sorted(d.sent) == (['LANDED kit/b', 'LANDED kit/c'] if how == 'fresh' else ['BOUNCED kit/b', 'LANDED kit/c']) and ('a.txt' in d.files()) == (how == 'fresh')
+
+
+def test_a_git_write_that_is_cut_never_reads_as_a_conflict(train_desk, monkeypatch):
+    """N203: a cherry-pick and a merge cut at their time limit bounced every branch as "conflict"; a failed reset left a bounced branch's commits in the train.
+    The third stop of git in a row needs a person, a plain conflict still bounces."""
+    d, lt, real, g = train_desk, train_desk.lt, train_desk.lt._git, train_desk.g
+    for i, cut in enumerate((('cherry-pick',), ('merge',), ('reset',), ('commit',))):
+        monkeypatch.setattr(lt, '_git', lambda *a, **k: (-1, []) if a[0] in cut else (1, []) if a[0] == 'cherry-pick' and '--abort' not in a else real(*a, **k))
+        assert d.run(0, 2) is False and d.sent == ['TRAIN STOPPED'] * (i + 1) and len(lt.train_state()['boarded']) == 4, cut
+        assert bool(lt.train_state()['stopped'].get('transient')) == (i < 2), cut
+    g('checkout', '-q', '-f', '-B', 'kit/c', 'origin/main')
+    for name, text in (('c.txt', 'c'), ('f.txt', 'mine\n')):
+        (d.w / name).write_text(text)
+        g('add', '.'), g('commit', '-qm', name)
+    head = g('rev-parse', 'HEAD')
+    g('checkout', '-q', '--detach', 'origin/main')
+    (d.w / 'f.txt').write_text('theirs\n')
+    g('commit', '-qam', 'm'), g('push', '-q', 'origin', 'HEAD:main'), g('fetch', '-q')
+    d.ents[2]['head'] = head
+    monkeypatch.setattr(lt, '_git', lambda *a, **k: (-1, []) if a[:2] == ('cherry-pick', '--abort') else real(*a, **k))
+    assert d.run(2, 0) is True and sorted(d.sent[4:]) == ['BOUNCED kit/c', 'LANDED kit/a'] and 'c.txt' not in d.files()
+    assert not lt.train_state().get('gitStops')
+
+
 @pytest.mark.parametrize('call', ['checkout', 'merge-base', 'rev-list --merges', 'rev-list --reverse', 'rev-list own', 'rev-parse', 'diff', 'for-each-ref'])
 def test_a_git_read_that_fails_never_reads_as_landed(train_desk, monkeypatch, call):
     """N183: a listing cut at its time limit gave no commits: nothing was picked, the branch was told LANDED and its worktree reset to the train."""
@@ -623,11 +666,20 @@ def test_a_lock_of_a_killed_git_bounces_nobody(train_desk, monkeypatch):
     lock.write_text('')   # young: its git may still run
     assert d.run(0, 2) is False and d.sent == ['TRAIN STOPPED'] and len(d.lt.train_state()['boarded']) == 4 and lock.exists()
     os.utime(lock, (1, 1))
-    row = lambda name, *cmd: NS(info={'name': name, 'cmdline': list(cmd)})
-    runs = [row('git.exe', 'git', '-C', str(d.w).upper(), 'commit')]
+
+    def row(name, *cmd, cwd='D:/other'):
+        def where():
+            if isinstance(cwd, Exception):
+                raise cwd
+            return str(cwd)
+        return NS(info={'name': name, 'cmdline': list(cmd)}, cwd=where)
+    runs = []
     monkeypatch.setattr(psutil, 'process_iter', lambda attrs: runs)
-    assert not wip.unlock(str(lock.parent), str(d.w)) and lock.exists()   # old, but a git of this folder runs
-    runs[:] = [row('git.exe', 'git', '-C', 'D:/other', 'fetch'), row('python.exe', 'python', str(d.w))]
+    for live in (row('git.exe', 'git', '-C', str(d.w).upper(), 'commit'), row('git.exe', 'git', 'commit', '-a', cwd=d.w), row('git.exe', 'git', 'add', '.', cwd=d.w / 'sub'),
+                 row('git.exe', 'git', 'gc', cwd=psutil.AccessDenied(1))):
+        runs[:] = [live]
+        assert not wip.unlock(str(lock.parent), str(d.w)) and lock.exists()   # old, but a git of this folder runs, or one nobody can ask
+    runs[:] = [row('git.exe', 'git', '-C', 'D:/other', 'fetch'), row('git.exe', 'git', 'gc', cwd=psutil.NoSuchProcess(1)), row('git.exe', 'git', 'gc', cwd=str(d.w) + '2'), row('python.exe', 'python', str(d.w))]
     assert d.run(0, 2) is True and d.sent[1:] == ['LANDED kit/a', 'LANDED kit/c'] and not lock.exists()
 
 

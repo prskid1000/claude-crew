@@ -1,7 +1,7 @@
 """wip.py: a work unit's uncommitted code: local git snapshots under refs/kit/wip/<unit>/<worktree>/<time> (never pushed, gone with the unit), and the
 repair of a worktree a machine stop damaged, when the unit's next agent joins.
 Usage: import from an entry or a lib module (no CLI; ctx_hook.py takes the snapshots). Exit codes: none (library).
-Sections: L20-126 snapshots · L129-263 repair"""
+Sections: L20-126 snapshots · L129-268 repair"""
 import contextlib, datetime, os, re, shutil, time, zlib
 import os.path as osp
 
@@ -223,12 +223,17 @@ def unlock(gd, d=''):
 
 
 def _git_runs(d=''):
-    """Any git process on this machine (d: that names this folder in its command); not known: yes."""
+    """Any git process on this machine (d: that runs in this folder or names it in its command); not known: yes."""
     norm = lambda x: str(x).replace('\\', '/').lower()
     try:
         import psutil
-        return any(str(p.info.get('name') or '').lower() in ('git', 'git.exe') and (not d or p.info.get('cmdline') is None or norm(d) in norm(' '.join(p.info['cmdline'])))
-                   for p in psutil.process_iter(['name', 'cmdline'] if d else ['name']))
+
+        def here(p):
+            try:
+                return norm(d) in norm(' '.join(p.info.get('cmdline') or [])) or f'{norm(p.cwd())}/'.startswith(f'{norm(d)}/')
+            except psutil.NoSuchProcess:   # ended since the listing
+                return False
+        return any(str(p.info.get('name') or '').lower() in ('git', 'git.exe') and (not d or here(p)) for p in psutil.process_iter(['name', 'cmdline'] if d else ['name']))
     except Exception:
         return True
 

@@ -165,3 +165,22 @@ def test_gate_wait_go_on(kit_env):
     set_json(osp.join(paths.kit_path('board'), 'w9-s.json'), {'agent': 'w9', 'session': 'w9-s', 'status': 'working', 'transcript': 'x/subagents/workflows/wf_1/agent-a0123456789abce.jsonl'})
     assert 'SendMessage a0123456789abcd (k9): time-box over' in clock_move({'task': 'T1', 'agent': 'k9', 'now': 'code'}, [])['move']
     assert clock_move({'task': 'T1', 'agent': 'w9', 'now': 'code'}, [])['move'].startswith('bossy.py board msg -To w9 ')   # a workflow agent: never SendMessage by id
+
+
+def test_land_wait_is_no_step_time(kit_env, monkeypatch):
+    import json
+    from _kit import gate
+    from bossy.lib import kit_admin as ka, sessions, util
+    with open(gate.lock_file(), 'w', encoding='utf-8') as fh:
+        json.dump({'held': {'kit-land': {'lock': 'kit-land', 'agent': 'k1', 'session': 's1'}}, 'waiting': [{'lock': 'kit-land', 'agent': 'k2', 'session': 's2'}]}, fh)
+    from _kit import paths
+    now = paths.kit_stamp()
+    ka.train_state(lambda s: s.update(boarded=[{'agent': 'k3', 'session': 's3', 'branch': 'kit/k3'}],
+                                      trains=[{'id': 't', 'at': 't', 'branches': [{'agent': 'k4', 'session': 's4', 'result': 'LANDED', 'at': now}]}]))
+    assert ka.land_waiting('k2', 's2') is True and ka.land_waiting('k3', 's3') is True and not ka.land_waiting('k1', 's1')   # the solo holder works
+    assert ka.land_waiting('k4', 's4') == now   # landed: step time counts again from the train's word
+    monkeypatch.setattr(util, 'fparam', lambda k, *a, **kw: 2.0)
+    monkeypatch.setattr(util, 'checkpoint', lambda *a: {'updated': '2026-01-01T00:00:00Z'})
+    m = {'agent': 'k2', 'joined': '2026-01-01T00:00:00Z', 'run': 'r'}
+    assert sessions.step_age_handoff(m, 's2') is None and 'HANDOFF' in sessions.step_age_handoff(dict(m, agent='k1'), 's1')
+    assert sessions.step_age_handoff(dict(m, agent='k4'), 's4') is None
