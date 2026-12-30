@@ -1,8 +1,8 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-457 call · L460-514 verb"""
-import base64, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
+Sections: L16-103 auth · L106-462 call · L465-519 verb"""
+import base64, contextlib, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, net, params, paths
 from _kit.jsonio import read_text, write_atomic
@@ -189,7 +189,12 @@ def _safe_name(s):
 
 def login_file(target, tenant, as_):
     """Where one user's login is kept between calls; .key: a private file by its name, so no agent's read or search shows it (_kit/private_files.py)."""
-    return osp.join(paths.kit_path('tokens', create=True), _safe_name(f'{target}-{tenant}-{as_}.key'))
+    d = paths.kit_path('tokens', create=True)
+    for n in os.listdir(d):
+        if n.endswith('.txt'):   # saved before .key: any agent could print it
+            with contextlib.suppress(OSError):
+                os.remove(osp.join(d, n))
+    return osp.join(d, _safe_name(f'{target}-{tenant}-{as_}.key'))
 
 
 def clear_login_hold(target, as_, tenants):
