@@ -1,6 +1,6 @@
 """pokey results: manage tester results.json, workflow delta patches by check id, and held.json markers.
 Usage: verb `results patch|hold|saved` (pokey.py VERBS). Exit codes: 0 ok · 1 refused / crash · 2 usage.
-Sections: L11-49 rows · L52-269 results"""
+Sections: L11-49 rows · L52-272 results"""
 import json, os, os.path as osp, re, shutil, sys
 from typing import Literal
 
@@ -255,12 +255,15 @@ def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patc
         raise RuntimeError(f"results patch refused: {len(own)} finding(s) over the prose limits (templates.md \"Writing standards\": {prose_caps()}): {'; '.join(named)}; nothing written; shorten the fields named above, then patch again (the same patch is the check)")
     if check:   # the same verdict as the patch, nothing written
         return '\n'.join([f'ok {code}: the patch passes the checks (nothing written)'] + kept + [f'{x} (the patch fits it)' for x in fits])
-    write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
+    from pokey.lib.finalize import fit_notes, keep_time
+    rr = osp.join(d, 'results-retry.json')
+    with keep_time(f, rr):   # tested then (or in the retry), only written now
+        write_atomic(f, json.dumps(r, indent=2, ensure_ascii=False))
     if fits:   # the verdict judged the fitted notes: write them fitted too (full text to an evidence file, as -FixNames does)
-        from pokey.lib.finalize import fit_notes
         failed = 'results patch: written, but fitting the notes failed ({}); run finalize -Check -FixNames'
         try:
-            fits = fit_notes(f, osp.join(d, 'evidence'), code)   # what was really fitted
+            with keep_time(f):
+                fits = fit_notes(f, osp.join(d, 'evidence'), code)   # what was really fitted
         except Unfinished as e:
             raise RuntimeError(failed.format(e)) from e
         if not fits:

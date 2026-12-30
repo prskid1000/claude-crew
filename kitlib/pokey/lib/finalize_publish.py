@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-563 publish"""
+Sections: L16-567 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -114,9 +114,11 @@ class _Publish:
             return pd   # a re-run keeps the posted report
         if not step_on('steps.test.report'):   # off on every route (testy, a direct finalize): report.md stays in the run folder, nothing published
             return ''
-        subs = L(self.item.get('subtasks'))
-        if subs and all(self.newer_run(t.get('id')) for t in subs):
-            return ''   # post_subtask says so
+        newer = [self.newer_run(t.get('id')) for t in L(self.item.get('subtasks'))]
+        if newer and all(newer):   # post_subtask says so
+            if self.no_tracker:   # it returns before that
+                warn(f'{self.run_key}: run {newer[0]} tested it later on {self.target}: no report published, it is only in {d}/report.md')
+            return pd   # '' on a first publish; a re-run keeps its report
         if self.x['h_doc']:   # human testing doc: per-row results + '<env> run'; else the report by key
             with open(f'{d}/cells.json', 'w', encoding='utf-8') as h:
                 json.dump(cells, h, indent=2, ensure_ascii=False)
@@ -155,15 +157,15 @@ class _Publish:
         from _kit.jsonio import read_state
         mine = when(self.tested_at())
         rows = [(t, s(e.get('run'))) for e in L((read_state(paths.task_file(s(tid))) or {}).get('envRuns')) if e and s(e.get('run')) != self.leaf and eq(e.get('env'), self.target)
-                and not e.get('noTracker') and (int(e.get('pass') or 0) + int(e.get('fail') or 0) or e.get('bug')) and (t := when(e.get('tested')))]
+                and not e.get('noTracker') and not e.get('commentFailed') and (any(int(e.get(k) or 0) for k in ('pass', 'fail', 'newDefects', 'known')) or e.get('bug')) and (t := when(e.get('tested')))]
         t, run = max(rows, default=(None, ''))
         return f'{run} ({t:%Y-%m-%d %H:%M})' if t and mine and t > mine else ''
 
     def sib_record(self, code, tid):
-        """(finalize.json of another item of this run, its posted record of the task or None: none yet, cut off before it, or -NoTracker)."""
+        """(finalize.json of another item of this run, its posted record of the task or None: none yet, cut off before it, its comment refused, or -NoTracker)."""
         fr = read_json(f'{self.run_dir}/{code}/finalize.json')
         fr = fr if isinstance(fr, dict) else {}
-        return fr, next((t for t in L(fr.get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker')), None)
+        return fr, next((t for t in L(fr.get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker') and not t.get('commentFailed')), None)
 
     def sibling_hold(self, tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
         item, run, code = self.item, self.run, self.code
@@ -251,12 +253,13 @@ class _Publish:
         sr = try_say(lambda: s(tracker.set_status(st['id'], 'failedTesting')), f"set {st['id']} failedTesting")
         skipped = lambda: s(sr).startswith('SKIPPED') and 'has no failedTesting status' not in s(sr)
         if skipped() and try_say(lambda: tracker.status_is(s((tracker.get_task(st['id']) or {}).get('status')), ['closed']), f"read the status of {st['id']}"):
-            sr = try_say(lambda: s(tracker.set_status(st['id'], 'failedTesting', f'a check of {self.run_key} failed after it was closed')), f"reopen {st['id']}")
+            why = 'failed' if rec['fail'] else 'failed or was not tested'
+            sr = try_say(lambda: s(tracker.set_status(st['id'], 'failedTesting', f'a check of {self.run_key} {why} after it was closed')), f"reopen {st['id']}")
             if not skipped():
                 rec['reopened'] = True
-                warn(f"{st['id']} was closed and a check failed: reopened")
+                warn(f"{st['id']} was closed and a check {why}: reopened")
             else:
-                warn(f"{st['id']} is closed and a check failed, but the tracker kept it closed: reopen it by hand")
+                warn(f"{st['id']} is closed and a check {why}, but the tracker kept it closed: reopen it by hand")
         if skipped():
             rec['keptOpen'] = s(sr)[9:]   # not a role transition from where it is now
             return
@@ -455,7 +458,7 @@ class _Publish:
             out['subtasks'].append(rec)
             return
         kept = {k: prev_rec[k] for k in ('failedTesting', 'statusFallback') if k in prev_rec} if prev_rec and prev_rec.get('failedTesting') else {}   # the status is set once
-        if prev_rec and (prev_rec.get('noTracker') or prev_rec.get('commentFailed')):   # failed comment: post again
+        if prev_rec and (prev_rec.get('noTracker') or prev_rec.get('commentFailed') or prev_rec.get('newerRun')):   # never posted: post it in full
             prev_rec = None
         retry = bool(news and prev_rec and prev_rec.get('bugError'))   # a tracker write failed: record the defects again (a re-run adds nothing twice)
         if prev_rec and not retry and (prev_rec.get('closed') or prev_rec.get('failedTesting')):   # keep the first run's record
@@ -545,7 +548,8 @@ class _Publish:
         tested_at = self.tested_at()
         for r in [r for r in out['subtasks'] if r.get('id')]:
             er = {'env': target, 'run': leaf, 'code': code, 'pass': int(r.get('pass') or 0), 'fail': int(r.get('fail') or 0), 'notTested': int(r.get('notTested') or 0),
-                  'pending': int(r.get('pending') or 0), 'tested': tested_at, 'failIds': L(r.get('failIds')), 'bug': s(r.get('bug')), 'doc': doc_url, 'at': paths.kit_stamp(), **({'noTracker': True} if r.get('noTracker') else {})}
+                  'pending': int(r.get('pending') or 0), 'tested': tested_at, 'failIds': L(r.get('failIds')), 'bug': s(r.get('bug')), 'doc': doc_url, 'at': paths.kit_stamp(),
+                  'newDefects': int(r.get('newDefects') or 0), 'known': len(L(r.get('known'))), **{k: True for k in ('noTracker', 'commentFailed') if r.get(k)}}
             try:
                 update_task_index(s(r['id']), lambda t, er=er: t.update(envRuns=[e for e in L(t.get('envRuns')) if not (e.get('run') == leaf and e.get('code') == code)] + [er]))
             except Exception as e:

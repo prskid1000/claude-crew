@@ -232,9 +232,9 @@ class Unfinished(RuntimeError):
 
 
 @contextlib.contextmanager
-def keep_time(path):
-    """The kit's own rewrite of a results.json (names, note length) keeps its time: that is when the item was tested."""
-    st = os.stat(path) if osp.isfile(path) else None
+def keep_time(path, *newer):
+    """The kit's own rewrite of a results.json (names, note length, a patch) keeps its time: that is when the item was tested. newer: files whose later time counts instead."""
+    st = max((os.stat(p) for p in (path, *newer) if osp.isfile(p)), key=lambda v: v.st_mtime_ns, default=None)
     try:
         yield
     finally:

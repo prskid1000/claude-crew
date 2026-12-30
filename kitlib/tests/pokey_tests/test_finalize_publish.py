@@ -1,4 +1,5 @@
-"""pokey finalize_publish.py: two items on one task, an item cut off part way, an older run published late."""
+"""pokey finalize_publish.py: two items on one task, an item cut off part way, an older run published late.
+Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area finalize-publish. Exit codes: pytest's."""
 import json, os
 from types import SimpleNamespace
 
@@ -124,6 +125,61 @@ def test_an_older_run_published_late_writes_nothing(pub, capsys, old, new):
     assert pub.status['S1'] == {'PASS': 'closed', 'FAIL': 'failedTesting'}[old]
 
 
+def test_a_run_held_back_posts_once_its_results_are_the_newest(pub):
+    """Held back, then tested again later: comment, status and report are written, not the status alone."""
+    pub.publish(_run('r2', A=['S1']), 'A', [_row('N1', 'S1')], tested=100)
+    run = _run('r1', A=['S1'])
+    pub.publish(run, 'A', [_row('C1', 'S1', 'FAIL')])
+    pub.publish(run, 'A', [_row('C1', 'S1', 'FAIL')], tested=200)
+    assert pub.status['S1'] == 'failedTesting' and '(C1)' in pub.texts['S1'], pub.texts
+
+
+@pytest.mark.parametrize('row', [{'defect': 'new'}, {'knownBug': 'B-1'}])
+def test_a_newer_run_with_only_new_or_known_defects_stands(pub, row):
+    """Such a run has no pass and no own failure in its index row, and still is a verdict."""
+    pub.publish(_run('r2', A=['S1']), 'A', [_row('N1', 'S1', 'FAIL', **row)], tested=100)
+    was = dict(pub.status), dict(pub.texts)
+    assert pub.publish(_run('r1', A=['S1']), 'A', [_row('C1', 'S1')])['subtasks'][0]['newerRun'] and (pub.status, pub.texts) == was
+
+
+def test_a_refused_comment_is_no_posted_result(pub, monkeypatch):
+    """A comment the tracker refused: a sibling waits for it, and an older run is not held back by it."""
+    from _kit import tracker
+    post, run = tracker.set_comment, _run('r2', A=['S1'], B=['S1'])
+
+    def refuse(*a):
+        raise RuntimeError('503')
+    pub.publish(run, 'A', [_row('C1', 'S1')], tested=100)
+    monkeypatch.setattr(tracker, 'set_comment', refuse)
+    pub.publish(run, 'B', [_row('D1', 'S1', 'FAIL')], tested=100)
+    pub.publish(_run('r3', A=['S2']), 'A', [_row('N1', 'S2')], tested=100)
+    monkeypatch.setattr(tracker, 'set_comment', post)
+    assert pub.publish(run, 'A', [_row('C1', 'S1')], tested=100)['subtasks'][0].get('waitingFor') == ['B'] and not pub.status
+    assert pub.publish(_run('r1', A=['S2']), 'A', [_row('C1', 'S2')])['subtasks'][0]['closed'] and 'S2' in pub.texts
+
+
+def test_an_older_run_published_again_keeps_its_report(pub, monkeypatch, capsys):
+    """The report link of a posted run stays in its record; without the tracker the skipped report is said."""
+    from _kit import tracker
+    from pokey.lib import finalize_publish as fp
+    tool, run = fp.py_run, _run('r1', A=['S1'])
+    monkeypatch.setattr(fp, 'py_run', lambda n, v, *a: tool(n, v, *a) if v == 'evidence' else (0, ['D:/kept/r.md'], []))
+    monkeypatch.setattr(tracker, 'attach_or_link', lambda *a, **k: 'ok')
+    pub.publish(run, 'A', [_row('C1', 'S1', 'FAIL')])
+    pub.publish(_run('r2', A=['S1']), 'A', [_row('N1', 'S1')], tested=100)
+    assert pub.publish(run, 'A', [_row('C1', 'S1', 'FAIL')])['doc'] == 'D:/kept/r.md'
+    capsys.readouterr()
+    pub.publish(_run('r0', A=['S1']), 'A', [_row('C1', 'S1', 'FAIL')], no_tracker=True)
+    assert 'no report published' in ''.join(capsys.readouterr())
+
+
+def test_a_reopened_task_says_why(pub, capsys):
+    """An untested check is not called a failed one."""
+    pub.status['S1'] = 'closed'
+    pub.publish(_run('r1', A=['S1']), 'A', [_row('C1', 'S1'), _row('C2', 'S1', 'NOT_TESTED', cause='tool-down', observed='browser gone')])
+    assert pub.status['S1'] == 'failedTesting' and 'failed or was not tested: reopened' in ''.join(capsys.readouterr())
+
+
 def test_another_target_or_an_empty_newer_run_holds_nothing(pub):
     """Only a posted run on the same target that has a verdict is newer."""
     pub.publish(_run('r4', A=['S1']), 'A', [_row('N1', 'S1', 'FAIL')], tested=100, no_tracker=True)
@@ -167,3 +223,16 @@ def test_results_keep_the_day_they_were_tested(tmp_path, monkeypatch):
     fz.finalize(run_dir=str(tmp_path / 'r1'), code='A', check=True, fix_names=True, report='md')
     fz._fix_names(str(d), 'results.json', [], {}, {'a': 'b'}, {})
     assert seen == ['2027-01-15'] and os.path.getmtime(rf) == day
+    from pokey.lib import report, results
+    rf.write_text(json.dumps({'checks': [_row('C1', 'S1', 'FAIL', observed='x')]}), encoding='utf-8')
+    os.utime(rf, (day, day))
+    monkeypatch.setattr(fz, 'prose_now', lambda *a: ([], ['C1 fitted']))
+    monkeypatch.setattr(fz, 'fit_notes', lambda path, *a: rf.write_text(rf.read_text(encoding='utf-8'), encoding='utf-8') and ['C1'])
+    monkeypatch.setattr(report, 'kit_caused_fails', lambda *a: [])
+    patch = json.dumps({'set': {'C1': {'verify': 'confirmed'}}})
+    results.results('patch', run_dir=str(tmp_path / 'r1'), code='A', patch=patch)
+    assert 'confirmed' in rf.read_text(encoding='utf-8') and os.path.getmtime(rf) == day
+    (d / 'results-retry.json').write_text('{}', encoding='utf-8')
+    os.utime(d / 'results-retry.json', (day + 60, day + 60))   # its rows were tested later
+    results.results('patch', run_dir=str(tmp_path / 'r1'), code='A', patch=patch)
+    assert os.path.getmtime(rf) == day + 60
