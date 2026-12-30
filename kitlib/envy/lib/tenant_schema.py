@@ -679,7 +679,7 @@ def _import_tenant(e, frm, tenant, as_, mask, busy, dry_run, refresh):
     if not (mcf or {}).get('rules'):
         kitlib.warn(f'[{e}] tenant import: no kit.local.json masking.rules: only the generic column names (password, token, email, phone, name, address ...) '
                     "are masked; add the app's own (audit columns, name columns of exact tables) there (envy db.md)")
-    pk['_salt'] = 'profile' if (prof or {}).get('salt') else 'machine-v1'   # the salt mode, never its value: old public-salt dumps get a new key
+    pk['_salt'] = 'profile-v2' if (prof or {}).get('salt') else 'machine-v2'   # the salt mode, never its value: old public-salt dumps get a new key
     pj = jsonio.compact(pk)   # the cache key: source + tenant + the profile and masking config only
     ph = hashlib.sha256(pj.encode('utf-8')).hexdigest()[:8].lower()
     pre = f'{frm}-{tenant}-{mask}-'
