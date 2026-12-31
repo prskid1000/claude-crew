@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-637 supervise"""
+Sections: L16-640 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -575,6 +575,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
                      'ask': [f"{p['target']}: {len(_ls(p.get('mrs')))} MR(s) ({', '.join(b.get('mr') for b in _ls(p.get('mrs')))})" for p in plan_ if p.get('status') == 'ASK' and p.get('target') and _ls(p.get('mrs'))],
                      'mrsOf': {p['target']: [b.get('mr') for b in _ls(p.get('mrs'))] for p in ra}, 'autoDue': auto_due(plan_, from_ or stamp(), cache), 'held': (cache or {}).get('held'), 'condAsked': (cache or {}).get('condAsked'),
                      'scopeUnchecked': sum(int(p.get('scopeUnchecked') or 0) for p in plan_),
+                     'unread': [f"{p.get('target')}: {p.get('why')}" for p in plan_ if p.get('status') == 'UNKNOWN' and _ls(p.get('mrs'))],
                      'outOfArea': _uniq([f"{b.get('mr')} ({len(_ls(b.get('outOfArea')))} file(s) outside its area)" for p in plan_ for b in _ls(p.get('mrs')) if _ls(b.get('outOfArea'))])}
         if asked and cache and plan_ is None and cache.get('asked') and not [l for l in out_ if l.startswith('WATCH ')]:
             asked = None
@@ -583,6 +584,8 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             jsonio.write_atomic(pc, json.dumps(cache, indent=2, ensure_ascii=False))
         ask_age = int(util.minutes_since(cache.get('at'), now) or 0) if cache else 0
         ask_stale = f' (plan {ask_age} min old, refresh pending: plan again before asking)' if ask_age >= util.fparam('deploy.planCacheMinutes') else ''
+        for x in _ls((cache or {}).get('unread')):
+            flag('WATCH', f'DEPLOY UNKNOWN {x}', 'No ask and no deploy of it until the running deploys can be read: supervise plans again; a repeat: check the login of that host (opsy).')
         holds = deploy_holds(cache, pc, now, fold=auto_fix)
         for a in [a for a in _ls((cache or {}).get('ask')) if str(a).strip() and config.deploy_trigger(str(a).split(':', 1)[0].strip()) == 'ask']:
             h = holds.get(str(a).split(':', 1)[0].strip()) or {}

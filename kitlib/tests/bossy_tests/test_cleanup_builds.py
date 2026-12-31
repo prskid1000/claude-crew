@@ -116,7 +116,7 @@ def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkey
     assert cleanup.cleanup(if_due=True) == 0 and not sweep
 
 
-def test_worktree_sweep_waits_for_the_other_steps_in_a_real_run(kit_env, monkeypatch, tmp_path):
+def test_worktree_sweep_waits_for_the_other_steps_in_a_real_run(kit_env, monkeypatch, tmp_path, capsys):
     """cleanup: a real run starts the worktree sweep after its hooks stopped the daemons and shares no process scan (a stopped or new process
     must show); a dry run removes nothing, so both may overlap and share."""
     import json, time, types
@@ -138,6 +138,17 @@ def test_worktree_sweep_waits_for_the_other_steps_in_a_real_run(kit_env, monkeyp
     assert cleanup.cleanup(quiet=True) == 0 and seen == [('hooks', None), ('sweep', None)]
     seen.clear()
     assert cleanup.cleanup(dry_run=True, quiet=True) == 0 and seen == [('sweep', None), ('hooks', {})] and cleanup.os_.PROC_MEMO is None
+    # a failure is one flag line with -Quiet too, its path in the log; a failed step is due again in 2 h, a folder that stays in 20
+    mark = lambda: cleanup.util.minutes_since(cleanup.jsonio.read_text(cleanup.paths.kit_path('last-cleanup')).strip()) / 60
+    assert capsys.readouterr().out == '' and mark() < 1
+    monkeypatch.setattr(cleanup.hooks, 'run', lambda *a, **k: [{'mb': 0, 'why': 'FAILED old folder', 'path': 'W:/x: in use'}])
+    cleanup.cleanup(quiet=True)
+    assert capsys.readouterr().out.strip() == 'WATCH background cleanup: 1 failed, the first: FAILED old folder: W:/x: in use' and mark() < 1
+    assert list(cleanup.log.read_log(['calls'], cleanup.log.ALL))[-1]['failed'] == ['FAILED old folder: W:/x: in use']
+    monkeypatch.setattr(cleanup.hooks, 'run', lambda *a, **k: [])
+    monkeypatch.setattr(cleanup.proc, 'run_exe', lambda exe, args=(), timeout=60, **kw: types.SimpleNamespace(code=1, out='boom'))
+    cleanup.cleanup(quiet=True)
+    assert 'purge exit 1: boom' in capsys.readouterr().out and 17 < mark() < 19
 
 
 @pytest.mark.real
