@@ -167,6 +167,8 @@ def test_full_suite_of_an_app_is_recorded_for_its_commit(kit_env, tmp_path, monk
         os.makedirs(os.path.dirname(log), exist_ok=True)
         with open(log, 'w') as f:
             f.write(said[1])
+        if said[2:]:
+            (repo / 'app' / 'new.py').write_text('x')
         return said[0] + 0
     monkeypatch.setattr(gate, 'gate', fake)
     git('init', '-q', '-b', 'main')
@@ -188,6 +190,11 @@ def test_full_suite_of_an_app_is_recorded_for_its_commit(kit_env, tmp_path, monk
     with pytest.raises(TypeError):
         full()
     assert 'cut, or still running' in lacks()[0][1]
+    said[:] = [3, '']
+    assert full() == 3 and 'did not start, was stopped or broke off' in lacks()[0][1]
+    said[:] = [0, '11 passed in 3.1s', 'dirty']
+    assert full() == 5 and 'files changed during the run' in lacks()[0][1]
+    (repo / 'app' / 'new.py').unlink()
     said[:] = [1, 'FAILED tests/test_a.py::test_a[x - y] - Error: z\nFAILED tests/test_b.py::test_b\n2 failed, 9 passed in 3.1s']
     assert full() == 1 and lacks()[0][2] == base and 'no full run of the commit it branched from' in lacks()[0][1]
     git('switch', '-q', '--detach', base)
@@ -209,7 +216,7 @@ def test_full_suite_of_an_app_is_recorded_for_its_commit(kit_env, tmp_path, monk
     assert 'another command' in pipes.full_missing(str(repo), head, 'main', [{**rows[0], 'cmd': 'other'}])[0][1]   # another suite since
     two = '== short test summary info ==\nFAILED a/test_a.py::test_a\n1 failed in 1s\n== short test summary info ==\nFAILED b/test_b.py::test_b\n1 failed in 1s'
     assert pipes.failed_tests(two) == ['a/test_a.py::test_a', 'b/test_b.py::test_b']
-    assert [pipes.failed_tests(two.replace('1s\n==', f'1s\n{x}\n==', 1)) for x in ('4 passed, 2 failed', 'FAILED 3 failed, 2 passed')] == [None, None]   # a run between them names nothing
+    assert [pipes.failed_tests(two.replace('1s\n==', f'1s\n{x}\n==', 1)) for x in ('4 passed, 2 failed', 'FAILED 3 failed, 2 passed', '1 failed, 4 passed, 5 errors in 1s', '4 passed, 1 xfailed, 5 errors in 1s')] == [None] * 4   # a run between them names nothing
     one = "== short test summary info ==\nFAILED a/test_a.py::t - assert '2 errors found' == 'ok'\n1 failed in 1s"   # a message with a count
     assert pipes.failed_tests(one) == ['a/test_a.py::t']
     assert pipes.failed_tests('  FAILED c/x.py\n3 passed, 1 failed\n' + one) == ['a/test_a.py::t', 'c/x.py'] and pipes.failed_tests('3 passed, 1 failed\n' + one) is None   # a runner without the header first

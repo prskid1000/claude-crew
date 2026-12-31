@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-Full] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L23-71 lock · L74-168 repo · L171-228 python env · L231-329 e2e lanes · L332-521 e2e · L524-552 migrations ·
-  L555-1035 steps
+  L555-1037 steps
 """
 import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -723,8 +723,10 @@ def full_run(d, st, show, asked):
     text = read_text(log) or ''
     failed = pipes.failed_tests(text) if rc == 1 else None
     if rc and failed is None:
-        no_count(f'exit {rc}, the output does not name each failed test; log {log}')
-        print(f'[check] full tests FAILED (exit {rc}): not counted, the output does not name each failed test; log {log}')
+        why = f'exit {rc}, ' + ('the output does not name each failed test' if rc == 1 else 'it did not start, was stopped or broke off')
+        why += f'; log {log}' if osp.isfile(log) else ''
+        no_count(why)
+        print(f'[check] full tests FAILED: not counted, {why}')
         return rc
     if not rc and not test_count(text):
         no_count(f'no test ran or no count in the output; log {log}')

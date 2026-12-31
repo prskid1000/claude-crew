@@ -95,7 +95,7 @@ def failed_tests(text):
         return None
     names, total, last = set(), 0, 0
     parts = text.split('short test summary info')
-    red = r'^(?:=+ |FAILED )?(?:\d+ (?:passed|skipped|deselected|warnings?), )*([1-9]\d*) (?:failed|errors?)\b'   # a run's own count line
+    red = r'^(?:=+ |FAILED )?(?:\d+ (?:passed|skipped|deselected|xfailed|xpassed|warnings?), )*([1-9]\d*) (?:failed|errors?)\b'   # a run's own count line
     plain = parts[1:] and re.search(red, parts[0], re.M)
     for part in parts if plain else parts[1:] or parts:   # one part per pytest session; before the first header: a run without one
         rows = set()   # a test that fails and errors in its teardown has two rows and counts twice
@@ -107,7 +107,7 @@ def failed_tests(text):
         if not said or said[0] > len(rows):
             return None
         names, total, last = names | {n for _, n in rows}, total + len(rows), said[-1]
-        if any(int(n) > total for n in re.findall(red, part, re.M)):   # a later run without the header, its failures not named
+        if any(sum(map(int, re.findall(r'\b(\d+) (?:failed|errors?)\b', x))) > total for x in part.splitlines() if re.match(red, x)):   # a later run without the header, its failures not named
             return None
     return sorted(names) if 0 < last <= total else None
 
