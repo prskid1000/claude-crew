@@ -98,7 +98,8 @@ def _scope_later_no(e):
     return other and _outside(e) == ['rm/api/src/Inv.java']
 
 
-def _scope_each(e):   # two files, each with its own yes: covered, as decide check says; a later No of any kind takes it back
+def _scope_each(e):   # two files, each with its own yes: covered, as decide check says; a later No of any kind takes it back, one on its task too
+    from _kit import jsonio
     e['mp'].setattr(e['sc'], '_files_of', lambda m: ['a.java', 'b.java'])
 
     def outside(n, ans, **d):
@@ -107,7 +108,9 @@ def _scope_each(e):   # two files, each with its own yes: covered, as decide che
     a, b = ({'question': f'May b5 edit {f}.java?'} for f in 'ab')
     free = {'gate': 'scope', 'item': 'b5', 'question': 'May b5 leave its area?'}
     both = ['a.java', 'b.java']
-    return [outside(1, 'Yes', **a), outside(2, 'Yes', **b), outside(3, 'No', **free), outside(4, 'Yes', **free), outside(5, 'No', **b)] == [both, [], both, [], both]
+    jsonio.update_tracking(lambda t: t['tasks'].update({'T-9': {'task': 'T-9', 'mrs': ['java!5']}}))
+    return [outside(1, 'Yes', **a), outside(2, 'Yes', **b), outside(3, 'No', **free), outside(4, 'Yes', **free), outside(5, 'No', **b),
+            outside(6, 'Yes', **free), outside(7, 'No', **{**free, 'item': 'T-8'}), outside(8, 'No', **{**free, 'item': 'T-9'})] == [both, [], both, [], both, [], [], both]
 
 
 SCOPE = {'each': _scope_each, 'later-no': _scope_later_no, 'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box}
