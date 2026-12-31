@@ -668,7 +668,7 @@ def _replaying(keep):
 
 
 def _outbox_add(op, i, arg, why, back='', **more):
-    """more: was = the live status a status write was decided on; kind = the kit comment's kind."""
+    """more: was = the live status a status write was decided on, unread = it could not be read; kind = the kit comment's kind."""
     f = kit_path('outbox', create=True)
     line = json.dumps({'at': kit_stamp(), 'op': op, 'id': i, 'arg': arg, 'tracker': TYPE, 'tries': 0, 'why': why, **({'back': back} if back else {}), **{k: v for k, v in more.items() if v}},
                       ensure_ascii=False, separators=(',', ':'))
@@ -779,7 +779,7 @@ def flush_outbox(dry_run=False):
                     if not st:
                         out.append(f"DROPPED status {e['id']} -> {e['arg']} (queued {e.get('at')}): its scope has no such status")
                         continue
-                    r = hook('send_queued_status')(e['id'], st, (e.get('back') or '') if e.get('was') or not w else '')   # decided unseen: only a usual step from where it is now
+                    r = hook('send_queued_status')(e['id'], st, '' if e.get('unread') and not e.get('was') else e.get('back') or '')   # decided unseen: only a usual step from where it is now
                     if not re.match(r'dropped|QUEUED', str(r or '')):
                         sent[e['id']] = st
                 elif e.get('op') == 'kit-comment':
@@ -910,7 +910,7 @@ def set_status(task_id, key, back='', deployed=''):
         if unread:
             raise unread
         return _set_status_raw(task_id, st, sc)
-    r = write('status', task_id, st, send, back, was=str((was or {}).get('status') or ''))
+    r = write('status', task_id, st, send, back, was=str((was or {}).get('status') or ''), unread=bool(unread))
     hook('complete_status_write')(task_id, st, r, was, back)
     return r
 

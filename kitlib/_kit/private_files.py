@@ -653,7 +653,7 @@ def _json_paths(o, at=''):
 def _line_paths(shown, leaf=''):
     """(dotted path, value) of every key line: a 'key:' without a value holds the deeper lines below it, an ini / toml [section] all lines to the next one."""
     open_ = []   # (indent, path)
-    head = '(?!)' if re.search(r'(?i)\.ya?ml$', leaf) else r'\[+([^\[\]\n]+)\]+[ \t]*(?:[#;].*)?\r?$'
+    head = '(?!)()' if re.search(r'(?i)\.ya?ml$', leaf) else r'\[+([^\[\]\n]+)\]+[ \t]*(?:[#;].*)?\r?$'
     for m in re.finditer(r'''(?m)^[ \t]*''' + head + r'''|^([ \t]*(?:-[ \t]+)*)(?:export[ \t]+)?["']?([A-Za-z_][\w.-]*)["']?[ \t]*([=:])[ \t]*(.*?)[ \t\r]*$''', shown):
         if m.group(1):
             open_ = [(-1, '.'.join(re.findall(r'[\w-]+', m.group(1))))]
