@@ -575,3 +575,46 @@ def _binds(sig, *args):
         return True
     except TypeError:
         return False
+
+
+def test_secret_store_env_file_command(kit_env, monkeypatch, tmp_path):
+    from _kit import adapters, net, proc
+    from _kit.vendors import secret_store as ss
+    monkeypatch.setattr(ss, 'store', lambda: 'env')
+    monkeypatch.setenv('KIT_SECRET_TARGETS_LOCAL_A_LOGIN', 'v1')
+    assert ss.get('targets/local/a/login') == 'v1' and 'targets/local/a/login' in ss.names('targets/')
+    with pytest.raises(adapters.Unsupported):
+        ss.set_('x', 'y')
+    with pytest.raises(LookupError):
+        ss.get('targets/none/b/login')
+    assert ss.resolve_ref('secret:targets/local/a/login') == 'v1' and ss.resolve_ref('plain') == 'plain'
+    f = tmp_path / 'targets.local.json'
+    monkeypatch.setattr(ss, 'store', lambda: 'file')
+    monkeypatch.setattr(ss, 'secret_file', lambda: str(f))
+    assert ss.set_('targets/local/bob/password', 'pw') == 'stored targets/local/bob/password (store file, value not shown)'
+    assert json.loads(f.read_text(encoding='utf-8'))['targets']['local']['users']['bob'] == ['bob', 'pw']
+    assert ss.get('targets/local/bob/password') == 'pw' and ss.names() == ['targets/local/bob/login', 'targets/local/bob/password']
+    ss.remove('targets/local/bob/login')
+    assert ss.names() == []
+    with pytest.raises(ValueError):
+        ss.get('bad/name')
+    seen = []
+    monkeypatch.setattr(ss, 'store', lambda: 'command')
+    monkeypatch.setattr(ss, 'setting', lambda k, d=None: {'set': 'vault put {name}', 'get': 'vault get {name}'} if k == 'secrets.command' else d)
+    monkeypatch.setattr(net, 'net_exe', lambda x, args=(), bucket='': seen.append((x, list(args), os.environ.get('KIT_SECRET_VALUE'))) or proc.ExeResult(0, 'sv\r\n', ''))
+    ss.set_('k', 'secret-v')
+    assert ss.get('k') == 'sv' and seen[0] == ('vault', ['put', 'k'], 'secret-v') and seen[1][2] is None and 'KIT_SECRET_VALUE' not in os.environ
+    assert ss.names() is None and 'skills/pokey/targets.local.json' in ss.secret_paths()
+    monkeypatch.setattr(ss, 'setting', lambda k, d=None: 'k/keys.json' if k == 'secrets.command.paths' else d)   # one path as a string, not a list
+    assert ss.secret_paths() == ['skills/pokey/targets.local.json', 'k/keys.json']
+
+
+def test_prior_weight_status_and_assignee(monkeypatch):   # crafty prior: only an open task of the same person stops
+    from _kit import tracker as T
+    monkeypatch.setattr(T, 'status_is', lambda s, ls, scope='': s.lower() in ('closed', 'in test') and bool({'closed', 'inTest'} & set(ls)))
+    me = ['Ann']
+    assert T.prior_weight({'status': 'Closed', 'assignees': ['Ann']}, me) == 'status Closed'
+    assert T.prior_weight({'status': 'in test', 'assignees': []}, me) == 'status in test'
+    assert T.prior_weight({'status': 'open', 'assignees': [{'id': '7', 'username': 'Bob'}]}, me) == "another person's"
+    assert T.prior_weight({'status': 'open', 'assignees': [{'id': '7', 'username': 'ann'}]}, me) == ''   # rows: {id, username}
+    assert T.prior_weight({'status': 'open', 'assignees': ['Bob']}, []) == ''   # unassigned task: any open match stops

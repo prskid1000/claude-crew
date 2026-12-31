@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L33-72 basics · L75-248 kinds · L251-572 helpers · L575-830 verbs · L833-931 refs · L934-1240 repos
+Sections: L33-72 basics · L75-248 kinds · L251-572 helpers · L575-830 verbs · L833-931 refs · L934-1245 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -1178,7 +1178,12 @@ def wip_refusal(d, sha, br, main, head):
     if not kit:
         return ''
     from . import notes
-    hits = notes.commit_org_terms(g('rev-list', sha, '--not', main).out.split(), notes.org_terms(), root=d)
+    revs = g('rev-list', sha, '--not', main)
+    if revs.code or revs.timed_out:
+        return f'the commits it would publish were not listed (git rev-list exit {revs.code}): checkpoint again'
+    hits = notes.commit_org_terms(revs.out.split(), notes.org_terms(), root=d)
+    if late := [h for h in hits if 'was not searched' in h]:
+        return f"{' '.join(late[0].split()[2:])}: git gave no answer: checkpoint again"
     return (f'{len(hits)} org-term hit(s) in the commits it would publish (first in commit {hits[0].split()[3]}): '
             f'move them to the org layer, then checkpoint again (kitbag.py lint --org-terms)') if hits else ''
 
