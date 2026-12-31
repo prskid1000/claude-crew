@@ -1,7 +1,7 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L9-335 docs · L338-679 publish · L682-1027 testing-doc quality (owner 2026-12-10)
+# Sections: L9-335 docs · L338-679 publish · L682-1031 testing-doc quality (owner 2026-12-10)
 
 import csv, functools, hashlib, itertools   # beside devtools' own
 
@@ -733,7 +733,11 @@ def ui_facts(tid):
     text readable: unchecked)}."""
     if tid in _UIF:
         return _UIF[tid]
-    git = lambda g, *a: subprocess.run(['git', '-C', g, '-c', 'core.quotepath=false', *a], capture_output=True, text=True, encoding='utf-8', errors='replace')
+    def git(g, *a):
+        try:
+            return subprocess.run(['git', '-C', g, '-c', 'core.quotepath=false', *a], capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=90)   # param-ok: hang bound
+        except subprocess.TimeoutExpired:
+            return subprocess.CompletedProcess(a, 124, '', 'timed out')   # an absent head then goes through mr.changes
     srcs, ui, text, partial = [], [], [], False
     local_pass(tid)
     last = getattr(local_pass, 'last', None) or {}
