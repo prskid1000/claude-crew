@@ -128,6 +128,21 @@ def test_every_later_tester_joins_the_item_the_same_way(second):
 
 
 @pytest.mark.real
+@pytest.mark.parametrize('second', ['retest-strong', 'envfix-retest'])
+@pytest.mark.parametrize('two', [('C2', 'NOT_TESTED', 'C2', 'PASS'), ('C2', 'PASS', 'C2', 'NOT_TESTED'), ('C2', 'PASS', 'C2b', 'NOT_TESTED'), ('C2', 'PASS', 'C2b', 'PASS_WITH_NOTE')])
+def test_no_form_of_an_open_check_is_lost(second, two):
+    """Two forms of one check from a later tester, in either order, under one id or two: both rows are in the results (the patch holds only what changed)."""
+    rs = [OPEN | {'id': i} if r == 'NOT_TESTED' else check(i, r, observed=f'seen {r}') for i, r in (two[:2], two[2:])]
+    first = checks('F1', *(check(f'P{i}', 'PASS') for i in range(9)), OPEN)
+    replies = {'test:F1': first, 'audit:F1': NONE_TOLD, 'audit-retry:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}, 'retest-strong:F1': checks('F1', OPEN)}
+    if second == 'envfix-retest':
+        replies |= {'envfix-ask:F1': [{'ok': True, 'output': 'ASKED envfix-abc'}, {'ok': False, 'output': 'off'}], 'envfix-wait:F1': {'ok': True, 'output': 'ANSWERED seeded'}}
+    _, rows, calls, _ = one_testy({**replies, f'{second}:F1': checks('F1', *rs)}, args={**RUNS[0][0], **({'localEnv': 'dev'} if second == 'envfix-retest' else {})})
+    got = [c['result'] for k, c in {'C2': OPEN, **rows}.items() if k.startswith('C2') and isinstance(c, dict)]
+    assert f'{second}:F1' in [c['label'] for c in calls] and sorted(got) == sorted((two[1], two[3])), (rows, [c['label'] for c in calls])
+
+
+@pytest.mark.real
 def test_a_handoff_nobody_finished_holds_the_item():
     """N381: the checks a tester left for the next one are tested once more, else the item is held and named, never 'pass 1/1'."""
     left = {**checks('F1', check('C1', 'PASS')), 'handoff': 'h.md'}
