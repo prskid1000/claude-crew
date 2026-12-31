@@ -264,3 +264,67 @@ def test_lease_refuses_a_passed_empty_branch():
         args, named = cli.parse(wt, tokens, 'wt')
         with pytest.raises(cli.Stop, match='empty -Branch'):
             wt(*args, **named)
+
+
+@pytest.fixture
+def slot(monkeypatch, tmp_path):
+    """A repo, its worktree s as slot S leased by me, and the release of it."""
+    from types import SimpleNamespace
+    r, s, kit = tmp_path / 'repo', tmp_path / 'slot', tmp_path / 'kit'
+    r.mkdir()
+    git(r, 'init', '-q', '-b', 'main')
+    (r / 'a.txt').write_text('a')
+    git(r, 'add', '.')
+    git(r, 'commit', '-qm', 'i')
+    git(r, 'worktree', 'add', '-q', '-b', 'f/x', str(s))
+    monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: (kit / name).mkdir(parents=True, exist_ok=True) or str(kit / name))
+    monkeypatch.setattr(L, 'lease_session', lambda *a: '')
+    P.paths.kit_path('wt-slots')
+    f = kit / 'wt-slots' / 's.json'
+
+    def release():
+        f.write_text(json.dumps({'slot': 'S', 'n': 1, 'repo': str(r), 'path': str(s), 'branch': 'f/x', 'agent': 'me'}), encoding='utf-8')
+        P.wt_release(SimpleNamespace(agent='', dir=str(s), repo='', session='', force=False, reason=''))
+        return json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
+    return SimpleNamespace(r=r, s=s, release=release)
+
+
+@pytest.mark.real
+def test_release_keeps_commits_no_branch_holds(slot, capsys):
+    """Commits made on a detached HEAD went with the slot's next switch, without a word."""
+    git(slot.s, 'switch', '-q', '--detach')
+    git(slot.s, 'commit', '-q', '--allow-empty', '-m', 'lost work')
+    sha = git(slot.s, 'rev-parse', 'HEAD').stdout.strip()
+    assert slot.release() is None and f'refs/kit/tips/S-{sha[:12]}' in capsys.readouterr().out
+    assert git(slot.r, 'rev-parse', f'refs/kit/tips/S-{sha[:12]}').stdout.strip() == sha
+    assert slot.release() is None and 'refs/kit/tips' not in capsys.readouterr().out   # held now: said once
+
+
+@pytest.mark.real
+def test_release_parks_a_stopped_rebase_under_its_branch(slot, capsys):
+    """A slot freed in a stopped rebase made each next lease fail at its switch."""
+    (slot.s / 'a.txt').write_text('mine')
+    git(slot.s, 'commit', '-qam', 'mine')
+    (slot.r / 'a.txt').write_text('main')
+    git(slot.r, 'commit', '-qam', 'main')
+    git(slot.s, 'rebase', 'main', check=False)
+    git(slot.s, 'checkout', '-q', '--theirs', 'a.txt')
+    git(slot.s, 'add', 'a.txt')
+    git(slot.s, 'commit', '-qm', 'half')   # clean, the rebase still open
+    lease = slot.release()
+    assert lease['parked'] and lease['branch'] == 'f/x' and 'wt lease -Branch f/x' in capsys.readouterr().out
+    assert P.open_op(str(slot.s)) == ('rebase', 'f/x') and P.wt_dirty(str(slot.s)) == ['!! open rebase']
+
+
+@pytest.mark.real
+def test_a_git_that_gives_no_status_frees_nothing(slot, monkeypatch, capsys):
+    from _kit.proc import ExeResult
+    real = P.git
+    monkeypatch.setattr(P, 'git', lambda d, *a, **k: ExeResult(-1, '', 'git timed out', True) if 'status' in a or 'log' in a else real(d, *a, **k))
+    assert P.wt_dirty(str(slot.s))[0].startswith('!! ' + P.NO_STATUS)
+    assert not slot.release().get('parked') and 'KEPT S' in capsys.readouterr().out
+    git(slot.r, 'branch', 'lane/x', 'f/x')
+    git(slot.s, 'commit', '-q', '--allow-empty', '-m', 'own')
+    git(slot.r, 'branch', '-f', 'lane/x', 'f/x')
+    v = P.branch_verdict(str(slot.r), 'lane/x', {}, idle_hours=0, ignore_checkout=True)
+    assert not v['delete'] and 'no commit list' in v['why'], v

@@ -1,7 +1,7 @@
 # Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Liquibase plugin: `devtools.py lbcheck <master.xml> [since]`, the Liquibase sanity check `crafty.py check -Step migrations` runs
 for a repo without its own `repos[].migrations.check`. Loaded by devtools.py from kitlib/crafty/adapters/.
-Sections: L8-103 lbcheck · L105-132 keepboth"""
+Sections: L8-107 lbcheck · L109-136 keepboth"""
 import os, re, sys
 import xml.etree.ElementTree as ET
 
@@ -40,7 +40,7 @@ def lbcheck(argv):
 of an existing table / column without <preConditions>; requireRollback: schema changeSets without <rollback> (beyond auto-rollback
 types), not-reversible ones with an empty one; tagDatabaseAlone: a <tagDatabase> changeSet with anything beside it.
 Reports files whose stampPattern stamp >= since, or whose path ends with one in env LBCHECK_CHANGED ('|', repo-relative), or all
-when since is 0; prints issues + 'ISSUES <n>', exit 1 if n."""
+when since is 0; prints an 'UNSEEN <file>' line per LBCHECK_CHANGED file this master never includes, issues + 'ISSUES <n>', exit 1 if n."""
     if not argv or argv[0] in ('-h', '--help'):
         print('python devtools.py lbcheck <master.xml> [since]   Liquibase sanity check (run by crafty.py check -Step migrations)')
         return 0 if argv else 2
@@ -53,19 +53,21 @@ when since is 0; prints issues + 'ISSUES <n>', exit 1 if n."""
     schema = {'createTable', 'addColumn', 'dropColumn', 'dropTable', 'renameColumn', 'modifyDataType', 'addForeignKeyConstraint', 'createIndex',
          'addUniqueConstraint', 'sql', 'update', 'insert', 'delete'}
     auto = {'createTable', 'addColumn', 'renameColumn', 'createIndex', 'addForeignKeyConstraint', 'addUniqueConstraint'}
-    cols, issues = {}, []   # table -> its columns, replayed
+    cols, issues, seen = {}, [], set()   # table -> its columns, replayed; seen: every file an include reaches
+    norm = lambda p: os.path.abspath(p).replace('\\', '/').lower()
 
     def resolve(f, base):
         ps = [os.path.join(base, f)] + [os.path.join(r, f.lstrip('/')) for r in roots]
         return next((p for p in ps if os.path.exists(p)), ps[1])
 
     def walk(path, fname):
+        seen.add(norm(path))
         try:
             raw = open(path, encoding='utf-8', errors='replace').read()
             root = ET.fromstring(raw.lstrip('\ufeff').encode('utf-8'))
         except Exception as e: return issues.append(f'PARSE ERROR {fname}: {e}')
         ts = re.match(rules['stampPattern'], os.path.basename(fname)) if rules['stampPattern'] else None
-        full = os.path.abspath(path).replace('\\', '/').lower()
+        full = norm(path)
         report = (bool(ts) and ts.group(1) >= since) or any(full.endswith('/' + c) for c in changed) or since == '0'   # a changed old one counts
         for mm in re.finditer(r'<changeSet\b[^>]*\bid="([^"]+)"[^>]*>(.*?)</changeSet>', raw, re.S) if report and rules['requireRollback'] else ():   # ET drops comments
             rb = re.search(r'<rollback\s*/>|<rollback\b[^>]*>(.*?)</rollback>', mm.group(2), re.S)
@@ -91,15 +93,17 @@ when since is 0; prints issues + 'ISSUES <n>', exit 1 if n."""
                 kinds = {local(k.tag) for k in kids} & schema
                 if report and rules['requireRollback'] and kinds and not any(local(k.tag) == 'rollback' for k in node) and not kinds <= auto:
                     issues.append(f'{fname} {cid}: {", ".join(sorted(kinds))} without a <rollback>')
-            elif t == 'include' and (node.get('file') or '').lower().endswith('.xml'):   # .sql / .yaml includes are valid Liquibase
-                walk(resolve(node.get('file'), os.path.dirname(path)), node.get('file'))
+            elif t == 'include' and node.get('file'):   # .sql / .yaml includes are valid Liquibase: seen, not read
+                at = resolve(node.get('file'), os.path.dirname(path))
+                walk(at, node.get('file')) if at.lower().endswith('.xml') else seen.add(norm(at))
             elif t == 'includeAll':
                 d = resolve(node.get('path') or '', os.path.dirname(path))
                 for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
                     if f.endswith('.xml'): walk(os.path.join(d, f), f)
+                    else: seen.add(norm(os.path.join(d, f)))
 
     walk(master, 'master.xml')
-    print('\n'.join(issues + [f'ISSUES {len(issues)}']))
+    print('\n'.join([f'UNSEEN {c}' for c in sorted(changed) if not any(x.endswith('/' + c) for x in seen)] + issues + [f'ISSUES {len(issues)}']))
     return 1 if issues else 0
 
 # ---- keepboth: append-only rebase conflicts (any repo; a changelog master is the common case)

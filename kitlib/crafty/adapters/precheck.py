@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-362 rules · L365-557 diff checks · L560-827 context · L830-904 verb · L907-1108 selftest · L1111-1246 areas"""
+Sections: L40-366 rules · L369-574 diff checks · L577-875 context · L878-952 verb · L955-1156 selftest · L1159-1294 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -154,7 +154,7 @@ def r_links(c):
 
 def r_commits(c):
     """Check commit message style and WIP/fixup hygiene on branch commits."""
-    out = []
+    out = [('COMMITS', f'not checked: {c["gitErr"]}', 'run it again')] if c.get('gitErr') else []
     for sha, msg, found in c.get('commits') or []:
         subj = msg.split('\n', 1)[0]
         if WIP.search(subj):
@@ -197,6 +197,8 @@ def r_empty(c):
 
 def r_scope(c):
     out = c.get('outside') or []
+    if c.get('gitErr') and c.get('globs'):
+        return [('SCOPE', f'not checked: {c["gitErr"]}', 'run it again')]
     return [('SCOPE', f'{len(out)} file(s) outside the area {c.get("globs")}: {", ".join(out[:5])}', 'revert them, or a decide record -Gate scope id (devtools.py mr --scope-ok)')] if out else []
 
 
@@ -213,6 +215,8 @@ def r_loop(c):
     from crafty.lib.checkpoint import owner_passed
     if owner_passed(c.get('loopEv')):   # any head
         return []
+    if c.get('gitErr'):
+        return [('LOOP', f'not checked: {c["gitErr"]}: the changes since the loop are unknown', 'run it again')]
     if not head and mr_head and c.get('codeFiles'):
         return [('LOOP', 'the loop PASS checkpoint has no head (written without -Dir): its code state is unknown', redo)]
     if head and mr_head and not mr_head.startswith(head[:7]) and not head.startswith(mr_head[:7]) and since:
@@ -357,7 +361,7 @@ def id_comments(diff, rx):
 def r_id_comment(c):
     """ID-COMMENT: no added comment, log message or changelog line names a task or audit id (mr.commentIds); a bad regex is named."""
     hits = c.get('idHits') or []
-    return ([('ID-COMMENT', c['idErr'], 'fix the regex in the kit config')] if c.get('idErr') else []) + \
+    return ([('ID-COMMENT', c['idErr'], 'fix the regex in the kit config' if 'regex' in c['idErr'] else 'run it again')] if c.get('idErr') else []) + \
         ([('ID-COMMENT', f'{len(hits)} added comment(s), log message(s) or changelog line(s) name a task or audit id: ' + ', '.join(f'{f} "{h}"' for f, h in hits[:5]),
            'drop the id from the code; it belongs in the commit, MR and tracker (mr.commentIds)')] if hits else [])
 
@@ -425,16 +429,22 @@ def lint_facts(gdir, base, head, own=None):
         return [], ''   # another checkout: nothing on disk to lint (revy's plain precheck)
     from _kit import params
     kit, out, why = DT.KIT_DIR, [], []
-    run = lambda a, t: subprocess.run(a, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=t)
+    run = lambda a, t, **k: subprocess.run(a, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=t, **k)
+    names = git(gdir, 'diff', '--name-only', '--diff-filter=ACMR', f'{base}...{head}')
+    if silent(names):
+        return [], silent(names)
+    changed = names.splitlines()
+    mine = [f for f in changed if not covered(own or {}, 'lint', f)]
     try:
-        changed = git(gdir, 'diff', '--name-only', '--diff-filter=ACMR', f'{base}...{head}').splitlines()
-        mine = [f for f in changed if not covered(own or {}, 'lint', f)]
-        if mine:
-            r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'lint_changed.py'), '--dir', gdir, '--base', base, *mine], params.num('check.lintSec'))
+        if mine:   # names on stdin: 345 of them overflow a Windows command line
+            r = run([sys.executable, '-X', 'utf8', os.path.join(kit, 'kitlib', 'crafty', 'lint_changed.py'), '--dir', gdir, '--base', base, '--files', '-'], params.num('check.lintSec'), input='\n'.join(mine))
             out += [ln[5:] for ln in r.stdout.splitlines() if ln.startswith('LINT ') and not ln.startswith('LINT SKIPPED')][:10] if r.returncode == 1 else []
             why += [r.stdout.strip()[-200:] or f'lint_changed.py exit {r.returncode}'] if r.returncode not in (0, 1, 4) else []
             for ln in (x for x in r.stdout.splitlines() if x.startswith('LINT SKIPPED')):
                 print(f'[precheck] {ln}', file=sys.stderr if '--json' in sys.argv else sys.stdout)   # shown, not a finding or an error: a repo with no linter would block every MR
+    except (OSError, subprocess.SubprocessError) as e:   # the typecheck below still runs
+        why.append(f'lint_changed.py: {e}')
+    try:
         ts = [f for f in changed if re.search(r'\.(ts|tsx|mts|cts)$', f)]
         pk = []
         for f in ts:
@@ -450,7 +460,10 @@ def lint_facts(gdir, base, head, own=None):
         except (OSError, ValueError):
             memo = {}
         import zlib
-        state = git(gdir, 'rev-parse', 'HEAD').strip() + '-' + str(zlib.crc32(git(gdir, 'diff', 'HEAD').encode('utf-8', 'replace')))
+        edits = git(gdir, 'diff', 'HEAD')
+        if silent(edits):   # an unknown state matches no clean run
+            return out, '; '.join([*why, silent(edits)])
+        state = git(gdir, 'rev-parse', 'HEAD').strip() + '-' + str(zlib.crc32(edits.encode('utf-8', 'replace')))
         for d in pk:
             k, res = f'{os.path.normcase(d)}|{state}|other files', None
             if (res := memo.get(k)) != []:   # [] = a clean run at this state
@@ -471,7 +484,7 @@ def lint_facts(gdir, base, head, own=None):
 def r_lint(c):
     """LINT: no lint finding on changed lines and a clean typecheck (lint_facts); a run that could not start is named."""
     hits = c.get('lintHits') or []
-    return ([('LINT', f'not run: {c["lintErr"]}', 're-run precheck when RAM is free (crafty.py gate holds it), or fix the tool')] if c.get('lintErr') else []) + \
+    return ([('LINT', f'not run: {c["lintErr"]}', 're-run precheck when RAM is free (crafty.py gate holds it)' if 'RAM' in c['lintErr'] else 'fix what it names, then run precheck again')] if c.get('lintErr') else []) + \
         ([('LINT', f'{len(hits)} finding(s) on changed lines or in the typecheck: ' + ' · '.join(hits[:5]),
            'fix them (old findings outside your lines never count); a lint suppression carries its reason')] if hits else [])
 
@@ -502,9 +515,13 @@ def diff_facts(gdir, base, head, repo='', lint=True):
     """SECRET, ID-COMMENT and LINT facts of base...head (head 'STAGED': the staged diff, no LINT); files the repo's own hook checks skip
     the kit's copy (owner 2026-12-03: the repo's tooling first, the kit's only where it has none)."""
     c, own, staged = {}, own_checks(gdir, repo), head == 'STAGED'
+    lint = lint and not staged and DT.step('steps.dev.precheck.LINT', DT.CFG) != 'off'   # lint=False: a report-only scan of an older diff (finish: 179 s run, learny-9)
+    unread = lambda why: {'secretErr': why, **({'idErr': why} if DT.cfg('mr.commentIds', '') else {}), **({'lintErr': why} if lint else {})}   # each check holds
     if not staged and not git(gdir, 'merge-base', base, head).strip():   # an unread diff is no clean diff
-        return {'secretErr': f'nothing checked: {base}...{str(head)[:12]} is not readable in {gdir}'}
+        return unread(f'nothing checked: {base}...{str(head)[:12]} is not readable in {gdir}')
     diff = git(gdir, 'diff', '--cached', '--no-ext-diff', '--no-textconv', '--src-prefix=a/', '--dst-prefix=b/', '-U0') if staged else diff_u0(gdir, f'{base}...{head}')
+    if why := silent(diff):
+        return unread(f'nothing checked: {why}')
     if (idrx := DT.cfg('mr.commentIds', '')):
         try:
             c['idHits'] = [h for h in id_comments(diff, re.compile(DT.py_rx(str(idrx)))) if not covered(own, 'ids', h[0])]
@@ -514,7 +531,7 @@ def diff_facts(gdir, base, head, repo='', lint=True):
         gl, c['secretErr'] = timed('leaks', gitleaks, gdir, f'{base}..{head}', staged)
         found = secret_hits(diff) if gl is None else gl + [x for x in secret_hits(diff, KEY_NAMES) if x[:2] not in {y[:2] for y in gl}]   # gitleaks lacks some forms of fmt.KEYS
         c['secretHits'] = [h for h in found if not covered(own, 'secrets', h[0])]
-    if lint and not staged and DT.step('steps.dev.precheck.LINT', DT.CFG) != 'off':   # lint=False: a report-only scan of an older diff (finish: 179 s run, learny-9)
+    if lint:
         c['lintHits'], c['lintErr'] = timed('lint', lint_facts, gdir, base, head, own)
     return c
 
@@ -575,11 +592,31 @@ def _std():
     return lambda kind, text: prose_check(kind, text, kinds[kind], banned) if kind in kinds else []
 
 
+class Silent(str):
+    """'' from a git that failed or was late: no answer, never "nothing changed" (.why: for the finding)."""
+    why = ''
+
+
 def git(gdir, *a):
-    """git's stdout; '' when it fails (devtools.py _run mixes stderr in: 'fatal: ...' read as file names)."""
+    """git's stdout; Silent ('') when it fails (devtools.py _run mixes stderr in: 'fatal: ...' read as file names)."""
     from _kit import proc   # on sys.path: devtools imports kitbag first
     r = proc.git(gdir, '-c', 'core.quotepath=false', *a)
-    return r.out if r.code == 0 else ''
+    if r.code == 0:
+        return r.out
+    s = Silent()
+    s.why = f"git did not answer in {gdir} (git {a[0]}: {' '.join(str(r.err or f'exit {r.code}').split())[:160]})"
+    return s
+
+
+def silent(*outs):
+    """The .why of the first git answer that failed, else ''."""
+    return next((o.why for o in outs if isinstance(o, Silent)), '')
+
+
+def has_commit(gdir, sha):
+    """True / False: gdir holds this commit; None when git could not say."""
+    out = git(gdir, 'cat-file', '-t', sha)
+    return None if silent(out) and not re.search(r'(?i)not a valid object|could not get object', out.why) else out.strip() == 'commit'
 
 
 def branch_wt(gdir, branch):
@@ -604,14 +641,15 @@ def merge_conflicts(gdir, base, head):
 
 
 def git_facts(gdir, base, head):
-    """files, commits (sha, message), eol [(path, raw, real)] between base and head in gdir."""
-    files = [ln.strip() for ln in git(gdir, 'diff', '--name-only', f'{base}...{head}').splitlines() if ln.strip()]
+    """files, commits (sha, message), eol [(path, raw, real)] between base and head in gdir, and why git gave none ('' = it did)."""
+    names = git(gdir, 'diff', '--name-only', f'{base}...{head}')
+    files = [ln.strip() for ln in names.splitlines() if ln.strip()]
     log = git(gdir, 'log', '--no-merges', '--format=%H%x1f%B%x1e', f'{base}..{head}')
     commits = [tuple(x.strip().split('\x1f', 1)) for x in log.split('\x1e') if '\x1f' in x]
     num = lambda *o: {ln.split('\t')[2]: int(ln.split('\t')[0]) + int(ln.split('\t')[1]) for ln in git(gdir, 'diff', '--numstat', *o, f'{base}...{head}').splitlines()
                       if ln.count('\t') >= 2 and ln.split('\t')[0].isdigit()}
     raw, real = num(), num('--ignore-cr-at-eol')
-    return files, commits, [(p, n, real.get(p, 0)) for p, n in raw.items()]
+    return files, commits, [(p, n, real.get(p, 0)) for p, n in raw.items()], silent(names, log)
 
 
 def loop_facts(tid):
@@ -621,13 +659,15 @@ def loop_facts(tid):
 
 def since_loop(gdir, base, loop, head):
     """Code files changed from the loop's head to head. After a clean rebase only what differs from the loop's own change put on head's base: the
-    target's commits are none (LOOP would hold each MR the merge synced, 2026-12-25). A conflict there, no base or git < 2.40: every changed file."""
+    target's commits are none (LOOP would hold each MR the merge synced, 2026-12-25). A conflict there, no base or git < 2.40: every changed file.
+    -> (files, why git gave none)."""
     from _kit import proc
     code = lambda out: [f for f in out.splitlines() if f.strip() and not DOC_ONLY.search(f)]
     bl, bh = (git(gdir, 'merge-base', base, x).strip() if base else '' for x in (loop, head))
     tree = git(gdir, 'merge-tree', '--write-tree', '--no-messages', f'--merge-base={bl}', bh, loop).strip() if bl and bh else ''
     r = proc.git(gdir, '-c', 'core.quotepath=false', 'diff', '--name-only', tree, head) if tree else None
-    return code(r.out if r and r.code == 0 else git(gdir, 'diff', '--name-only', loop, head))
+    out = r.out if r and r.code == 0 else git(gdir, 'diff', '--name-only', loop, head)
+    return code(out), silent(out)
 
 
 def code_key(code):
@@ -650,10 +690,10 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
         c['conflicts'], c['behindErr'] = timed('behind', merge_conflicts, gdir, base, head)
     if gdir and base and head:
         c.update(diff_facts(gdir, base, head, c['repo']))
-        files, commits, eol = git_facts(gdir, base, head)
+        files, commits, eol, c['gitErr'] = git_facts(gdir, base, head)
         c.update(head=head, base=base, uiFiles=[f for f in files if DT.UI_FILES.search(f)], eol=eol, commits=[(s, m, prose('commit', m)) for s, m in commits],
                  codeFiles=[f for f in files if not DOC_ONLY.search(f)],
-                 emptyDiff=not files and bool(git(gdir, 'merge-base', base, head).strip()))   # a failed diff (missing ref, no shared history) is no empty MR
+                 emptyDiff=not files and not c['gitErr'] and bool(git(gdir, 'merge-base', base, head).strip()))   # a failed diff (missing ref, no shared history) is no empty MR
         rn = ((c['repo'] or '').split('/')[-1] or os.path.basename(os.path.normpath(gdir))).lower()
         row = next((r for r in DT.CFG.get('repos') or [] if isinstance(r, dict) and rn in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
         c['marker'], c['commits'] = row.get('commitMarker') or '', repo_style(c['commits'], str(row.get('commitStyle') or ''), is_kit_tree(gdir))
@@ -664,8 +704,10 @@ def context(tid, title, body, gdir='', base='', head='', ref='', branch=''):
         c['secretErr'] = f'nothing checked: no readable checkout for {ref or "the MR"}'
     if tid:
         c['loopOk'], c['loopEv'], c['loopHead'] = loop_facts(tid)
-        if gdir and c.get('loopHead') and head and git(gdir, 'cat-file', '-t', c['loopHead']).strip() == 'commit':   # another repo's loop head: no comparison
-            c['sinceLoop'] = since_loop(gdir, base, c['loopHead'], head)
+        here = has_commit(gdir, c['loopHead']) if gdir and c.get('loopHead') and head else False
+        if here or here is None:   # another repo's loop head: no comparison
+            c['sinceLoop'], why = since_loop(gdir, base, c['loopHead'], head)
+            c['gitErr'] = c.get('gitErr') or why
         elif c.get('loopHead'):
             c['loopHead'] = ''   # not this repo's: unknown here, never a false stale-head line
             c.pop('codeFiles', None)
@@ -685,9 +727,12 @@ def loop_gap(tid, gdir, base, head):
             return [('LOOP', f'the head {head[:10]} is not in {gdir}: its changes since the loop are unknown', 'git fetch origin there')]
     c['loopOk'], c['loopEv'], c['loopHead'] = loop_facts(tid)
     if gdir and base and head:
-        c['codeFiles'] = [f for f in git(gdir, 'diff', '--name-only', f'{base}...{head}').splitlines() if f.strip() and not DOC_ONLY.search(f)]
-    if gdir and c['loopHead'] and head and git(gdir, 'cat-file', '-t', c['loopHead']).strip() == 'commit':
-        c['sinceLoop'] = since_loop(gdir, base, c['loopHead'], head)
+        names = git(gdir, 'diff', '--name-only', f'{base}...{head}')
+        c['codeFiles'], c['gitErr'] = [f for f in names.splitlines() if f.strip() and not DOC_ONLY.search(f)], silent(names)
+    here = has_commit(gdir, c['loopHead']) if gdir and c['loopHead'] and head else False
+    if here or here is None:
+        c['sinceLoop'], why = since_loop(gdir, base, c['loopHead'], head)
+        c['gitErr'] = c.get('gitErr') or why
     elif c['loopHead']:
         c['loopHead'] = ''
         c.pop('codeFiles', None)
@@ -729,7 +774,10 @@ def merged_base(wt, head, rows):
         for sha in ([str(r[5] or ''), str(r[9] or '')] if len(r) > 9 else [str(r[5] or '')]):   # a merged MR's branch is deleted: its head may be unknown here, its merge / squash commit (r[9]) is on the target
             if r[8] != 'merged' or not sha or subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', sha, head], capture_output=True).returncode:
                 continue
-            k = int(git(wt, 'rev-list', '--count', f'{sha}..{head}').strip() or 0)
+            n_ = git(wt, 'rev-list', '--count', f'{sha}..{head}')
+            if silent(n_):   # unknown: no base, the whole diff is checked
+                continue
+            k = int(n_.strip() or 0)
             if (k or not any(x[8] == 'opened' and x[5] == sha for x in rows)) and (n is None or k < n):
                 best, n = sha, k
     return best
@@ -750,8 +798,9 @@ def finish_lint_gap(tid):
     if not (wt and os.path.isdir(wt)):
         print(f'[finish] {tid}: no worktree on its loop checkpoint (-Dir) or it is gone: precheck SECRET / LINT not run here', file=sys.stderr)
         return ''
-    head = 'HEAD'
-    if hd and subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', hd, 'HEAD'], capture_output=True).returncode:
+    head, br = 'HEAD', git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
+    on = str(DT.task_of_branch(br) or '').lower()   # another task's branch, even on top of this one's merged commit: not this task's lines
+    if hd and (on and on != str(tid).lower() or subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', hd, 'HEAD'], capture_output=True).returncode):
         if not subprocess.run(['git', '-C', wt, 'cat-file', '-e', f'{hd}^{{commit}}'], capture_output=True).returncode:
             head = hd   # the worktree holds another branch now: the loop head's own diff
         elif DT.OVERRIDE:
@@ -764,7 +813,6 @@ def finish_lint_gap(tid):
         rows = mr_targets(tid, [], '', None)
     except (SystemExit, Exception):   # tracker / host unreadable: the whole diff, as before
         rows = []
-    br = git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
     gd = lambda p: os.path.normcase(git(p, 'rev-parse', '--path-format=absolute', '--git-common-dir').strip()) if p else ''   # r[3] is the main checkout
     mine = gd(wt)   # the open MR's target: the lines the MR adds, no other
     mr_base = next((r[4] for r in rows if r[8] == 'opened' and mine and gd(r[3]) == mine and (r[6] == br if head == 'HEAD' else r[5] == hd)), '')
