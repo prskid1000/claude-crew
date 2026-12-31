@@ -126,6 +126,7 @@ def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, c
     import io
     import sys
     import threading
+    import types
     from _kit import host, jsonio, notes, paths
     from bossy.lib import hooks, kit_admin, outcomes, supervise_report
     jsonio.write_atomic(os.path.join(paths.kit_path('decisions', create=True), 'dec-x.json'), json.dumps({'id': 'dec-x', 'status': 'pending'}))
@@ -133,9 +134,14 @@ def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, c
         jsonio.write_atomic(os.path.join(paths.kit_path('decisions'), f'{i}.json'), json.dumps({'id': i, 'status': 'pending', **more}))
     monkeypatch.setattr(host, 'repo_sweep', lambda: None)
     monkeypatch.setattr(outcomes, 'retro_due', lambda: None)
-    gate = threading.Event()
-    monkeypatch.setattr(kit_admin, '_STATUS_SEC', 0.5)
-    monkeypatch.setattr(kit_admin, '_health_kit_lines', lambda kit: gate.wait(30) and [])
+    gate, hung, asked, limits, within = threading.Event(), threading.Event(), [], [], kit_admin._within
+
+    def clock():   # the start, then the limit check: the time is up once the slow part runs, never by a loaded machine
+        asked.append(1)
+        return 1000.0 if len(asked) % 2 else hung.wait(60) and 1099.0
+    monkeypatch.setattr(kit_admin, 'time', types.SimpleNamespace(monotonic=clock))
+    monkeypatch.setattr(kit_admin, '_within', lambda parts, until: limits.append(until) or within(parts, until))
+    monkeypatch.setattr(kit_admin, '_health_kit_lines', lambda kit: hung.set() or gate.wait(60) and [])
     monkeypatch.setattr(hooks, 'targets', lambda point: [])
     monkeypatch.setattr(hooks, 'run', lambda *a, **k: [])
     monkeypatch.setattr(supervise_report, 'background_call', lambda *a, **k: [])
@@ -144,21 +150,23 @@ def test_health_compact_rules_never_wait_for_a_slow_part(kit_env, monkeypatch, c
 
     class Unread(io.StringIO):   # a busy machine: the hook's JSON not read in time
         def read(self, *a):
-            gate.wait(30)
+            gate.wait(60)
             return ''
 
     def run(stdin=None):
         monkeypatch.setattr(sys, 'stdin', stdin or io.StringIO('{"source":"compact"}'))
+        hung.clear()
         assert kit_admin.health() == 0
         return json.loads(capsys.readouterr().out.strip().splitlines()[-1])['hookSpecificOutput']['additionalContext']
     try:
         ctx = run()
-        assert ctx.startswith('## rules') and 'left out (not done in 0.5 s): kit repo' in ctx and 'owner asks open: 1 (dec-x)' in ctx
+        assert ctx.startswith('## rules') and 'left out (not done in 6 s): kit repo' in ctx and 'owner asks open: 1 (dec-x)' in ctx
         monkeypatch.setattr(kit_admin, '_HOOK_STDIN_SEC', 0.05)
-        assert 'left out (not done in 0.5 s): kit repo' in run(Unread())
+        assert 'left out (not done in 6 s): kit repo' in run(Unread())
         size = 2000
         ctx = run()
         assert ctx.startswith('## rules') and len(ctx) <= notes.HOOK_CAP and 'LEFT OUT at the 10000-character hook cap' in ctx
+        assert limits == [1006.0] * 3   # 6 s from health's start
     finally:
         gate.set()
 
