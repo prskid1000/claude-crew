@@ -74,6 +74,8 @@ def test_a_run_whose_records_name_no_process_lives_by_its_folder(kit_env, tmp_pa
     for live in (True, False):
         monkeypatch.setattr(supervise_resources, 'run_live', lambda *a, live=live: live)
         assert len(launch.stopped_runs_of([rec], [own], since, False)) == (not live)
+    later = {**rec, '_file': str(tmp_path / 'l2.json'), 'runId': 'wf_1'}   # the same name launched again: its record stays its own
+    assert {r['runId']: r['selfFile'] for r in launch.stopped_runs_of([rec, later], [own], since, False)} == {None: None, 'wf_1': own['_file']}
 
 
 def test_done_never_closes_the_record_of_another_live_run(kit_env, tmp_path, monkeypatch):
