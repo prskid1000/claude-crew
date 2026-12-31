@@ -339,8 +339,8 @@ UNSURE, NT = {'result': 'FAIL', 'defect': 'new', 'verify': 'inconclusive: x'}, {
 
 @pytest.mark.parametrize('steps, status', [
     # (item, its rows, time tested): A and D are first items, B and C retests, BA and CA their follow-ups
-    ((('A', {'T1': NT, 'T2': {}}, 0), ('B', {'T1': {}}, 1), ('A', {'T1': {**NT, 'cause': 'undeployed'}, 'T2': {}}, 0)), 'closed'),
-    ((('D', {'X1': {}}, 0), ('A', {'T1': FAIL, 'T2': {}}, 0), ('B', {'T1': {}}, 1), ('D', {'X1': {'cause': 'x'}}, 0)), 'closed'),
+    ((('A', {'T1': NT, 'T2': {}}, 0), ('B', {'T1': {}, 'T3': {}}, 1), ('A', {'T1': {**NT, 'cause': 'undeployed'}, 'T2': {}}, 0)), 'closed'),
+    ((('D', {'X1': {}}, 0), ('A', {'T1': FAIL, 'T2': {}}, 0), ('B', {'T1': {}, 'T3': {}}, 1), ('D', {'X1': {'cause': 'x'}}, 0)), 'closed'),
     ((('A', {'T1': UNSURE, 'T3': UNSURE}, 0), ('B', {'T1': {}, 'T3': {}}, 1), ('C', {'T3': {'result': 'PENDING'}}, 2), ('CA', {'T3': {}}, 3)), None),
     ((('A', {'T1': BUG, 'T2': {}}, 0), ('B', {'T3': {}}, 1), ('A', {'T1': {**BUG, 'cause': 'x'}, 'T2': {}}, 0)), None),
     ((('A', {'T1': UNSURE, 'T3': UNSURE}, 0), ('C', {'T1': {}, 'T3': {}}, 2), ('B', {'T3': {}}, 1)), 'closed'),
@@ -358,6 +358,18 @@ def test_the_newest_run_of_a_check_decides(pub, steps, status):
             pub.status.pop('S1', None)   # a new item is tested on a task that is back in test
         r = pub.publish(run, code, [_row(i, 'S1', **{'result': 'PASS', **v}) for i, v in rows.items()], tested=at)['subtasks'][0]
     assert pub.status.get('S1') == status, (r, pub.texts)
+
+
+@pytest.mark.parametrize('bad', [FAIL, {**NT, 'cause': 'undeployed'}], ids=['failed', 'not tested'])
+def test_a_retest_on_its_own_code_answers_no_other_item(pub, tmp_path, bad):
+    """A was retested under its own code (its first round is archived): D's check with the same id still fails the task."""
+    run, old = _run('r1', A=['S1'], D=['S1']), tmp_path / 'r1' / 'A' / 'round'
+    old.mkdir(parents=True)
+    (old / 'results.json').write_text(json.dumps({'checks': [_row('C1', 'S1', 'FAIL')]}), encoding='utf-8')
+    run['items'][0].update(retest=True, only=['C1'])
+    pub.publish(run, 'A', [_row('C1', 'S1')], tested=100)
+    r = pub.publish(run, 'D', [_row('C1', 'S1', **bad), _row('D2', 'S1')], tested=50)['subtasks'][0]
+    assert r['failedTesting'] and pub.status['S1'] == 'failedTesting', r
 
 
 def test_the_next_finalize_writes_what_the_tracker_refused(pub, monkeypatch):
@@ -378,7 +390,7 @@ def test_the_next_finalize_writes_what_the_tracker_refused(pub, monkeypatch):
     monkeypatch.setattr(fp, 'file_findings', lambda *a, **k: {'items': ['QA1'], 'bugs': [], 'missing': []})
     monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': pub.status.get(i), 'subtasks': [{'id': 'K1', 'status': 'inTest'}]})
     r = pub.publish(run, 'A', rows)['subtasks'][0]
-    assert not r['bugError'] and 'kidsLeft' not in r and pub.status['K1'] == 'failedTesting', (r, pub.status)
+    assert not r.get('bugError') and 'kidsLeft' not in r and pub.status['K1'] == 'failedTesting', (r, pub.status)
     monkeypatch.setattr(fp, 'file_findings', down)
     monkeypatch.setattr(tracker, 'get_task', up)
     run = _run('r2', A=['S2'], B=['S2'])
