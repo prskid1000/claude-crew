@@ -227,6 +227,32 @@ def test_a_changed_branch_stops_before_it_boards(w, what):
     assert w.rings()[0]['text'].startswith(f'JOB STOPPED {BR} at tests: ') and 'kitty-1' in w.rings()[0]['text']
 
 
+@pytest.mark.parametrize('call', ['rev-parse', 'status'])
+def test_one_late_git_answer_is_tried_again(w, monkeypatch, call):
+    w.finish()
+    git_, late = w.lt._git, [1]
+    monkeypatch.setattr(w.lt, '_git', lambda *a, **k: (-1, []) if a[0] == call and k.get('root') == w.wt and late and late.pop() else git_(*a, **k))
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    j = w.lj.job_of(BR)
+    assert (j['status'], j['step'], j['fails'], late) == ('open', 'tests', 1, [])
+    assert w.go()['status'] == 'done'
+
+
+def test_waiting_here_is_calm_while_another_process_has_the_job(w, monkeypatch):
+    w.finish()
+    slept, codes = [], [3, 3, 0]
+
+    def step(*a, **k):
+        code = codes.pop(0)
+        if not code:
+            w.lj._put(w.lj.job_of(BR), status='done', landed='x')
+        return type('R', (), {'code': code})
+    monkeypatch.setattr(w.lj, 'PAUSE', 60)
+    monkeypatch.setattr(w.lj.time, 'sleep', slept.append)
+    monkeypatch.setattr(w.lj.proc, 'run_exe', step)
+    assert w.lj._run_here(BR) == 0 and [s for s in slept if s >= 15] == [15, 15]
+
+
 @pytest.mark.parametrize('tests, runs, ends', [
     ([], 0, 'done'),   # green receipts
     ([(1, 'FAIL one\nFAIL two')], 1, 'stopped'),   # red: at once, with its lines
@@ -539,6 +565,8 @@ def test_who_hears_and_what_the_sweep_names(w, monkeypatch):
     assert [k for k, _ in flags()] == ['JOB LATE']
     w.lj._put(j, held='the crash ask c1 is open')
     assert flags() == [('JOB HELD', 'INFO')]
+    w.lj._put(j, held='crash gate failed (KeyError: x)')   # no question is open: nobody's word ends it
+    assert flags() == [('JOB HELD', 'ACT')]
     w.lj._put(j, held='')
     w.until('landing')
     w.crash = 'the crash ask c1 is not answered'   # boarded, and the train leaves it out

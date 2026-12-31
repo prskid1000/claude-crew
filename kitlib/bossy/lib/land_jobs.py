@@ -3,7 +3,7 @@ Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <f
 Steps: tests, board, landing (the train), rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L15-91 record · L94-213 finish · L216-260 holds · L263-477 steps · L480-492 messages · L495-567 server"""
+Sections: L15-91 record · L94-213 finish · L216-260 holds · L263-482 steps · L485-497 messages · L500-583 server"""
 import contextlib, glob, json, os, re, secrets, subprocess, sys, time, types
 import os.path as osp
 
@@ -288,9 +288,14 @@ def _moved(j):
     """Why this branch is not what was reviewed any more."""
     if not osp.isdir(j['dir']):
         return f"the worktree {j['dir']} is gone"
-    if (h := lt._git1('rev-parse', 'HEAD', root=j['dir'])) != j['sha']:
+    def git(*a):
+        code, out = lt._git(*a, root=j['dir'])
+        if code:   # a late answer is no moved branch and no clean tree: the step tries again
+            raise OSError(f'git {a[0]} exit {code}')
+        return out
+    if (h := (git('rev-parse', 'HEAD') or [''])[0]) != j['sha']:
         return f"HEAD is {h[:12]}, the job is for {j['sha'][:12]}"
-    if d := lt._git('status', '--porcelain', root=j['dir'])[1]:
+    if d := git('status', '--porcelain'):
         return f"the tree is not clean: {', '.join(d[:3])}"
     if work.row(j['session']).get('takenOverBy'):
         return 'another agent took this work over'
@@ -525,6 +530,13 @@ def _server():
     return 'the dashboard server runs it' if not code else f'the server does not start ({_lines(out)}): the job stays and the sweep names it; land finish again with -Wait runs it here'
 
 
+GATE_FIX = 'nobody was asked and it waits until the crash gate answers: bossy.py start -List names the record it cannot read; repair that'
+
+
+def _gate_broken(why):
+    return str(why).startswith('crash gate failed')
+
+
 def _run_here(br):
     """-Wait: the same step processes, one after the other, in the caller's shell."""
     was = ''
@@ -532,10 +544,12 @@ def _run_here(br):
         if was != (was := j['held'] or j['step']):
             print(f"  {j['id']}: {was}", flush=True)
         if j['held'] and j['due'] > time.time():
-            print('  held: it goes on by itself after his word (the server), or land finish again with -Wait')
+            print('  held: ' + (GATE_FIX if _gate_broken(j['held']) else 'it goes on by itself after his word (the server), or land finish again with -Wait'))
             return 3
         time.sleep(max(1, min(PAUSE, j['due'] - time.time())))
-        proc.run_exe(proc.python_exe(), _argv(j), timeout=4 * 3600, cwd=lt.main_root(), env=step_env())   # param-ok: hang bound
+        r = proc.run_exe(proc.python_exe(), _argv(j), timeout=4 * 3600, cwd=lt.main_root(), env=step_env())   # param-ok: hang bound
+        if r.code == 3 and not (job_of(br) or {}).get('held'):   # another process has this job: look again later, not each second
+            time.sleep(PAUSE / 4)
     print(_ring_text(j) if j else 'the job was dropped')
     return 0 if j and j['status'] == 'done' else 1
 
@@ -559,7 +573,9 @@ def supervise_flags_jobs(at=None):
             out.append({'level': 'ACT', 'kind': 'JOB STOPPED', 'what': f"JOB STOPPED {j['branch']} at {j['stopped'][:200]}", 'problem': 'its branch is not on main', **who,
                         'action': f"fix in {j['dir']}, then land finish again, or bossy.py land finish -Drop {j['branch']}"})
         elif why := j['held'] or m > EXPECT[j['step']] and _held(j):   # one on the train starts no step that would say it
-            out.append({'level': 'INFO', 'kind': 'JOB HELD', 'what': f"JOB HELD {j['branch']} at {j['step']}: {why}", 'problem': 'held', **who, 'action': 'Nothing to do: it goes on after his word.'})
+            broken = _gate_broken(why)
+            out.append({'level': 'ACT' if broken else 'INFO', 'kind': 'JOB HELD', 'what': f"JOB HELD {j['branch']} at {j['step']}: {why}", 'problem': 'held', **who,
+                        'action': GATE_FIX if broken else 'Nothing to do: it goes on after his word.'})
         elif m > EXPECT[j['step']]:
             stp = (lt.train_state().get('stopped') or {}).get('why') if j['step'] == 'landing' else ''
             out.append({'level': 'ACT', 'kind': 'JOB LATE', 'what': f"JOB LATE {j['branch']}: {m} min at {j['step']} (expected {EXPECT[j['step']]}){f'; the train is stopped: {stp}' if stp else ''}",
