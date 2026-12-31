@@ -362,7 +362,7 @@ function adoptRetry(res, retry, note) {
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
   const taken = res.checks.some(same), own = /^X\d+$/.test(c2.id)   // every tester numbers his new defects from X1: a second one gets the next free number
   const told = own ? res.checks.some((c) => c.result === 'FAIL' && c.screen === c2.screen && c.observed === c2.observed) : failed.has(c2.id)
-  const had = was.filter((c) => same(c) && mine(c)), dup = res.checks.some((c) => same(c) && c.result === c2.result && ['screen', 'case', 'what_was_done'].every((k) => (c[k] || '') === (c2[k] || '')) && [c2.observed, c2.observed + tail].includes(c.observed))
+  const had = was.filter((c) => same(c) && mine(c)), dup = res.checks.some((c) => (own ? /^X\d+$/.test(c.id) && !open.has(c) : same(c) && mine(c)) && c.result === c2.result && ['screen', 'case', 'what_was_done'].every((k) => (c[k] || '') === (c2[k] || '')) && [c2.observed, c2.observed + tail].includes(c.observed))
   const form = untested(c2) || c2.result === 'PASS_WITH_NOTE' || !was.some(same) || had.some(untested)   // another form of a check: a row of its own; a plain PASS says nothing new of a closed one
   if (i < 0 && c2.result !== 'FAIL' && (!taken || (form && !dup))) { res.checks.push({ ...c2, ...(own && taken && { id: `X${maxX(res.checks) + 1}` }) }); continue }
   if (i < 0 && c2.result === 'FAIL' && !told) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed}${taken && !own ? ` (${vJoin(note, `${res.checks.some((c) => same(c) && /^PASS/.test(c.result)) ? 'contradicts' : 'another form of'} ${c2.id}`)})` : tail}` }); continue }
