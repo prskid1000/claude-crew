@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-234 helpers · L237-294 shell parse · L297-523 ps parse · L526-1161 guard state · L1164-1187 entry"""
+Sections: L31-234 helpers · L237-294 shell parse · L297-523 ps parse · L526-1162 guard state · L1165-1188 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -1079,12 +1079,13 @@ class _Guard(_FileRules, _CommandRules):
         """True for a git config that sets or drops core.hooksPath, in a repo or for the whole laptop; reading it is free."""
         if not re.search(r'(?i)hookspath|(?:remove|rename)-section', self.raw):
             return False
-        if any('--get' not in m[0] for m in re.finditer(r'''(?i)\b(?:system|popen|run|call|check_call|check_output|getoutput|(?:exec|spawn|execFile)(?:Sync)?)\([^\n]*?\bgit\b[^\n]*?\bconfig\b[^\n]*?core\.hookspath['"]?[\s,]+['"]?[^\s'"\])]''', self.raw)):
+        if any('--get' not in m[0] for m in re.finditer(r'''(?i)\b(?:system|popen|run|call|check_call|check_output|getoutput|(?:exec|spawn|execFile)(?:Sync)?)\([^\n]*?\bgit\b[^\n]*?\bconfig\b[^\n]*?core\.hookspath['"]?[\s,]+(?!\d?[|&;<>])['"]?[^\s'"\])]''', self.raw)):
             return True   # inline Python or Node
         for w, *_ in self.shell_commands():
             if not (w and re.fullmatch(r'(?i)(?:.*[\\/])?git(?:\.exe)?', w[0])):
                 continue
-            if any(re.match(r'(?i)core\.hookspath(?:=|$)', y) for x, y in zip(w, w[1:]) if x in ('-c', '--config-env')) or any(re.match(r'(?i)--config-env=core\.hookspath=', x) for x in w):
+            pre = w[:next((k for k, x in enumerate(w) if k and x[:1] != '-' and w[k - 1] not in ('-c', '-C', '--config-env', '--git-dir', '--work-tree', '--namespace')), len(w))]   # git's own options: a -c after the verb is the verb's (git grep -c)
+            if any(re.match(r'(?i)core\.hookspath(?:=|$)', y) for x, y in zip(pre, pre[1:]) if x in ('-c', '--config-env')) or any(re.match(r'(?i)--config-env=core\.hookspath=', x) for x in pre):
                 return True
             if 'config' not in w:
                 continue
