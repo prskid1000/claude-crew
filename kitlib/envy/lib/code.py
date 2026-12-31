@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-19 base · L22-44 helpers · L47-90 code · L93-95 migrations · L98-433 migration tool · L436-704 shared builds"""
+Sections: L14-19 base · L22-44 helpers · L47-113 code · L116-118 migrations · L121-458 migration tool · L461-729 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -52,6 +52,29 @@ def g(d, *args):
     if r.code:
         raise RuntimeError(f"git {' '.join(map(str, args))} in {d} : {o}")
     return r.out
+
+
+def _merge_layer(d, l, sha, nh, name):
+    """Merge a layer into the env worktree -> (git's result, the files in conflict); one that fails with no file in conflict (a lock, a late
+    git) runs a second time."""
+    for last in (False, True):
+        mr = _git(d, '-c', f'core.hooksPath={nh}', '-c', 'user.name=localenv', '-c', 'user.email=localenv@localhost', 'merge', '-q', '--no-ff', '--no-edit', '-m', name, sha)
+        files = _lines(_git(d, 'diff', '--name-only', '--diff-filter=U', timeout=60).out) if mr.code else []   # param-ok: hang bound
+        if not mr.code or files or last:
+            return mr, files
+        _unmerge(d)
+
+
+def _unmerge(d):
+    _git(d, 'merge', '--abort', timeout=60)   # param-ok: hang bound
+    _git(d, 'reset', '-q', '--hard', 'HEAD', timeout=120)   # param-ok: hang bound
+
+
+def _late(e, l, no_fetch, why):
+    """git gave no clear answer about a layer: a release stops here and keeps it (run it again); a roll back goes on without it."""
+    if no_fetch:
+        return why
+    raise RuntimeError(f"[{e}] {l.get('branch')}: {why}; no layer is left out for it: run the request again")
 
 
 def no_hooks_dir():
@@ -373,7 +396,7 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
         raise RuntimeError(f'[{e}] {d} is not its own git worktree: not reset (envy.py doctor -Env {e} -Fix)')
     if not keep_running:
         lane_standard.stop_tree_holders(e, r)
-    dirty = _lines(_git(d, 'status', '--porcelain', '--untracked-files=no').out)
+    dirty = _lines(g(d, 'status', '--porcelain', '--untracked-files=no'))   # raises: no answer is not "clean"
     if dirty:
         print(f'[{e}] {d} had {len(dirty)} uncommitted edits: discarded (the env worktree is never edited by hand)')
         g(d, 'reset', '-q', '--hard', 'HEAD')
@@ -387,25 +410,27 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
     for l in layers or []:
         sha = l['sha'] if l.get('sha') and _git(d, 'cat-file', '-e', f"{l['sha']}^{{commit}}", timeout=60).code == 0 else resolve_ref(d, l.get('branch'))   # param-ok: hang bound
         if not sha:
-            dropped.append({'layer': l, 'why': 'branch and commit gone'})
+            gone = _git(d, 'ls-remote', '--exit-code', 'origin', f"refs/heads/{l.get('branch')}", timeout=60).code == 2   # param-ok: hang bound; 2: origin has no such branch
+            dropped.append({'layer': l, 'why': 'branch and commit gone' if gone else _late(e, l, no_fetch, 'git gave no commit for it')})
             continue
         mw = get_merged_why(d, l.get('branch'), sha, r['target'], tref, no_host=no_fetch)
         if mw:
             dropped.append({'layer': l, 'why': mw})
             continue
-        mr = _git(d, '-c', f'core.hooksPath={nh}', '-c', 'user.name=localenv', '-c', 'user.email=localenv@localhost', 'merge', '-q', '--no-ff', '--no-edit',
-                  '-m', f"localenv layer {l.get('branch')} ({l.get('agent')})", sha)
+        mr, files = _merge_layer(d, l, sha, nh, f"localenv layer {l.get('branch')} ({l.get('agent')})")
         if mr.code:
-            files = _lines(_git(d, 'diff', '--name-only', '--diff-filter=U', timeout=60).out)   # param-ok: hang bound
             if lane_standard.resolve_lane_keep_both(e, r, d, files, nh):
                 print(f"[{e}] {l.get('branch')}: append-only conflict in {', '.join(files)}: both sides kept")
                 l['sha'] = sha
                 kept.append(l)
                 continue
-            _git(d, 'merge', '--abort', timeout=60)   # param-ok: hang bound
-            _git(d, 'reset', '-q', '--hard', 'HEAD', timeout=120)   # param-ok: hang bound
-            out = ' '.join(_lines(mr.out) + _lines(mr.err))
-            dropped.append({'layer': l, 'why': f"conflicts with {r['target']} + earlier layers: {', '.join(files[:8])}{out if not files else ''}", 'files': files})
+            _unmerge(d)
+            why = f"conflicts with {r['target']} + earlier layers: {', '.join(files[:8])}"
+            if not files:
+                why = f"merge failed, no file in conflict: {' '.join(_lines(mr.out) + _lines(mr.err))}"
+                if mr.timed_out or re.search(r'\.lock\b|unable to (create|write)|permission denied', why, re.I):
+                    why = _late(e, l, no_fetch, why)
+            dropped.append({'layer': l, 'why': why, 'files': files})
             continue
         l['sha'] = sha
         kept.append(l)

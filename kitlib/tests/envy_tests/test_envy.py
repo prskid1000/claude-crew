@@ -8,7 +8,7 @@ import types
 import pytest
 
 from _kit import cli, paths
-from helpers import _repo, git
+from helpers import _repo, git, mem_state
 from helpers import running_step as _running_step
 
 
@@ -744,3 +744,63 @@ def test_healths_asks_every_service_side_by_side(monkeypatch):
     monkeypatch.setattr(procs, 'get_port_pids', lambda p: [])
     monkeypatch.setattr(procs, 'healthy', lambda e, s: both.wait() >= 0 and (e, s['name']) != ('b', 'db'))
     assert procs.healths(['a', 'b']) == {('a', 'api'): True, ('a', 'db'): True, ('b', 'api'): True, ('b', 'db'): False}
+
+
+def test_a_start_that_died_is_down(kit_env):
+    """prune: 'starting' with no live process for a minute is down (never idle-stopped or watched for ever); a fresh one stays."""
+    from envy.lib import state
+    st = {'leases': {}, 'holds': {}, 'requests': [], 'services': {'api': {'status': 'starting', 'pid': 0, 'startedAt': '2026-01-01T00:00:00Z'},
+                                                                  'web': {'status': 'starting', 'pid': 0, 'startedAt': paths.kit_stamp()}}}
+    state.prune(st, 'shop')
+    assert [v['status'] for v in st['services'].values()] == ['down', 'starting']
+
+
+def _verbs(monkeypatch, st, **svc_row):
+    """The verbs on an env in memory: api and web need mysql; -> (the stopped services, the notices)."""
+    from envy.lib import config, db, procs, state, verbs
+    svcs, stopped, told = [{'name': 'mysql'}, {'name': 'api', 'dependsOn': ['mysql']}, {'name': 'web', 'dependsOn': ['mysql']}], [], []
+    mem_state(monkeypatch, state, {'services': {n: dict(svc_row) for n in ('mysql', 'api', 'web')}, 'leases': {}, 'holds': {}, 'requests': [], **st})
+    for o, n, f in ((config, 'env_services', lambda e: svcs), (config, 'env_names', lambda: ['shop', 'docs']), (config, 'event', lambda *a, **k: None), (db, 'db_svc', lambda e: None),
+                    (state, 'wake_deferred', lambda *a, **k: None), (state, 'send_lease_notice', lambda e, keys, text: told.append((keys, text))), (verbs, 'ensure_loop', lambda e: None),
+                    (verbs, 'wait_up', lambda *a: True), (verbs, 'show_status', lambda *a: ''), (state, 'AGENT', 'ag'), (procs, 'healthy', lambda e, s: False),
+                    (procs, 'stop_svc', lambda e, s, why: stopped.append(s['name']))):
+        monkeypatch.setattr(o, n, f)
+    return stopped, told
+
+
+def test_down_trims_leases_and_stops_a_silent_service(kit_env, monkeypatch):
+    """down of one service: another agent's lease keeps its other services and is told; a service that runs but gives no answer is stopped."""
+    from envy.lib import state, verbs
+    st = {'leases': {'other': {'agent': 'other', 'services': ['api', 'web', 'mysql']}, 'ag': {'services': ['web']}, 'x/task': {'services': [], 'repos': ['r']}}}
+    stopped, told = _verbs(monkeypatch, st, status='up', pid=1)
+    monkeypatch.setattr(state, 'owned', lambda x, tag='': bool(x))
+    verbs._v_down({'e': 'shop', 'services': ['web']})
+    assert {a: l['services'] for a, l in state.read_state('shop')['leases'].items()} == {'other': ['api', 'mysql'], 'x/task': []}
+    assert stopped == ['web'] and [k for k, _ in told] == [['other']]
+
+
+def test_a_mistyped_service_is_refused(kit_env, monkeypatch):
+    """wait -Until up, restart and down of a name the env does not have: refused, never 'up' or a restart of nothing."""
+    from envy.lib import verbs
+    _verbs(monkeypatch, {})
+    for call in (lambda: verbs.wait_until('shop', 'up', ['apii'], 1), lambda: verbs._v_restart({'e': 'shop', 'services': ['apii']}), lambda: verbs._v_down({'e': 'shop', 'services': ['apii']})):
+        with pytest.raises(RuntimeError, match="no service 'apii'"):
+            call()
+
+
+def test_a_second_up_adds_and_release_says_what_it_did(kit_env, monkeypatch, capsys):
+    """A second up keeps the first one's services and the owner's end time; release without a lease here names where it is and fails."""
+    from envy.lib import state, verbs
+    end = '2999-01-01T00:00:00Z'
+    _verbs(monkeypatch, {'holds': {'ag': {'services': ['api', 'mysql'], 'owner': True, 'until': end}}, 'train': None})
+    verbs._v_up({'e': 'shop', 'services': ['web'], 'minutes': 0, 'owner': False, 'session': ''})
+    h = state.read_state('shop')['holds']['ag']
+    assert h['services'] == ['api', 'mysql', 'web'] and (h['owner'], h['until']) == (True, end)
+    sts = {'shop': {'leases': {}}, 'docs': {'leases': {'ag': {}}}}
+    monkeypatch.setattr(state, 'read_state', lambda e: sts[e])
+    monkeypatch.setattr(state, 'update_state', lambda e, f: f(sts[e]))
+    with pytest.raises(SystemExit):
+        verbs._v_release({'e': 'shop'})
+    assert 'still leases docs' in capsys.readouterr().out
+    verbs._v_release({'e': 'docs'})
+    assert sts['docs']['leases'] == {} and 'released' in capsys.readouterr().out

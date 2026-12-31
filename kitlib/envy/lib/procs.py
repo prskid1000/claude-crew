@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-103 base · L106-328 processes · L331-477 history and RAM · L480-824 starts"""
+Sections: L21-103 base · L106-333 processes · L336-482 history and RAM · L485-840 starts"""
 import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -281,6 +281,11 @@ def healthy(e, s):
     return state.owned(state.read_state(e)['services'].get(s['name']))
 
 
+def running(e, s):
+    """It runs: healthy, or its process lives though it gives no answer now (a busy laptop)."""
+    return healthy(e, s) or state.owned(state.read_state(e)['services'].get(s['name']))
+
+
 def healths(names):
     """{(env, service): healthy} of the envs' services, asked side by side: a busy service answers after seconds."""
     from concurrent.futures import ThreadPoolExecutor
@@ -517,8 +522,12 @@ def ensure_db_up(e, release):
         start_svc(e, d, release, '', latest=True)
 
 
-def wait_deps(e, s):
-    """Wait for dependsOn services to become healthy (claiming and starting down ones if unowned)."""
+class NotNeeded(RuntimeError):
+    """A waiting start was called off: no lease or hold needs the service any more."""
+
+
+def wait_deps(e, s, needed=None):
+    """Wait for dependsOn services to become healthy (claiming and starting down ones if unowned); needed: see start_svc."""
     for d in [x for x in (s.get('dependsOn') or []) if x]:
         try:
             ds = config.svc(e, d)
@@ -548,17 +557,21 @@ def wait_deps(e, s):
                 print(f"[{e}] {s['name']}: its dependency {d} is down: starting it first")
                 config.event(e, 'dep-start', {'service': d, 'for': s['name']})
                 try:
-                    start_svc(e, ds, c['rel'], c['art'], latest=True)
+                    start_svc(e, ds, c['rel'], c['art'], latest=True, needed=needed)
                 except Exception as ex:
                     de = str(ex).split('\n')[0]
 
                     def failed(x):
                         v = x['services'].get(d) or {}
                         if v.get('status') == 'waiting' and v.get('waitPid') == os.getpid():
-                            v.update(status='failed', why=de)
+                            v.update(status='down' if isinstance(ex, NotNeeded) else 'failed', why=de)
                     state.update_state(e, failed)
+                    if isinstance(ex, NotNeeded):
+                        raise
                     raise RuntimeError(f"[{e}] {s['name']}: dependency down: {d} did not start ({de}) - not started")
         while not healthy(e, ds):
+            if needed:
+                needed()
             now = time.time()
             if now > until:
                 if now > hard or not test_svc_start_live(e, d):
@@ -572,11 +585,12 @@ def wait_deps(e, s):
             _poll(5)
 
 
-def start_svc(e, s, release, artifact, latest=False):
-    """Start service dependencies first, retrying once if a dependency connection fails."""
-    wait_deps(e, s)
+def start_svc(e, s, release, artifact, latest=False, needed=None):
+    """Start service dependencies first, retrying once if a dependency connection fails.
+    needed: called while the start waits and before the launch; it raises NotNeeded to call the start off."""
+    wait_deps(e, s, needed)
     try:
-        start_svc_once(e, s, release, artifact, latest=latest)
+        start_svc_once(e, s, release, artifact, latest=latest, needed=needed)
     except Exception as ex:
         if not _match(ex, procs.DEP_FAIL_PATTERN):
             raise
@@ -584,11 +598,11 @@ def start_svc(e, s, release, artifact, latest=False):
         print(f"[{e}] {s['name']} failed on a dependency connection: waiting for {', '.join(deps) if deps else '30 s (no dependsOn)'}, then one retry")
         config.event(e, 'start-retry', {'service': s['name'], 'why': str(ex).split('\n')[0]})
         if deps:
-            wait_deps(e, s)
+            wait_deps(e, s, needed)
         else:
             _poll(30)
         try:
-            start_svc_once(e, s, release, artifact, latest=latest)
+            start_svc_once(e, s, release, artifact, latest=latest, needed=needed)
         except Exception as ex2:
             down = []
             for x in deps:
@@ -610,7 +624,7 @@ def _tail(f, n):
         return []
 
 
-def start_svc_once(e, s, release, artifact, latest=False):
+def start_svc_once(e, s, release, artifact, latest=False, needed=None):
     """Run one-time init, acquire RAM room + global start lock, launch service, and wait for healthy/fail marker."""
     name = s['name']
     d = lane_standard.resolve_svc_dir(e, s)
@@ -662,7 +676,7 @@ def start_svc_once(e, s, release, artifact, latest=False):
     try:
         rnd = 1
         while True:
-            shared_builds.wait_room(e, s)
+            shared_builds.wait_room(e, s, needed)
             lock_min = float(params.param('localEnv.startLockMinutes') or 0)
             t_l = time.time()
             got = mx.acquire(60 * lock_min)
@@ -678,6 +692,8 @@ def start_svc_once(e, s, release, artifact, latest=False):
                 raise RuntimeError(f'[{e}] {name}: RAM was taken while it waited for the start lock (3 rounds) - not started')
             print(f'[{e}] RAM fell while {name} waited for the start lock: waiting for room again')
             rnd += 1
+        if needed:
+            needed()
         xl = (state.read_state(e)['services'].get(name) or {}) if latest else {}
         if latest and (healthy(e, s) or (xl.get('status') == 'starting' and state.owned(xl) and xl.get('pid') != (x0 or {}).get('pid'))):
             print(f'[{e}] {name}: started by another process meanwhile')   # a worker or a dependent's start got there first

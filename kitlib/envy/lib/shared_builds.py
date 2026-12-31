@@ -1,7 +1,7 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L27-74 small helpers · L77-360 shared builds · L363-497 java incremental · L500-593 lane pick · L596-743 start room ·
-  L746-849 thin artifacts · L852-974 lane priority · L977-1014 static server · L1017-1150 restore plan"""
+Sections: L27-74 small helpers · L77-360 shared builds · L363-497 java incremental · L500-595 lane pick · L598-747 start room ·
+  L750-853 thin artifacts · L856-978 lane priority · L981-1018 static server · L1021-1154 restore plan"""
 import datetime, glob, hashlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -526,6 +526,8 @@ def select_lane(e, agent, k, action, id_, pinned='', named=False):
         for n in names:
             if [r for r in state.read_state(n)['requests'] if r.get('id') == id_]:
                 return n
+    if action == 'release':   # the lane that holds the lease, never one with only a layer or a deploy
+        return e if named else next((l['env'] for l in loads if agent in l['leased']), e)
     mine = next((l for l in loads if agent in l['agents'] and (not pinned or l['env'] == pinned)), None)
     if mine:   # a named lane: never another
         if named and action in ('use', 'task') and mine['env'] != (pinned or e):
@@ -615,8 +617,8 @@ def get_start_queue_head():
     return ts[0] if ts else None
 
 
-def wait_room(e, s):
-    """Wait for RAM keep-free room and machine-wide CPU queue below cpuMaxPct (raising after roomWaitMinutes)."""
+def wait_room(e, s, needed=None):
+    """Wait for RAM keep-free room and machine-wide CPU queue below cpuMaxPct (raising after roomWaitMinutes); needed: see procs start_svc."""
     name = s['name']
     need, keep, cost = procs.need_gb(e, s), procs.keep_free_gb(), start_cost_sec(e, s)
     small = cost <= float(params.param('localEnv.cpuSmallStartSec') or 0)
@@ -626,6 +628,8 @@ def wait_room(e, s):
     o = {'marked': False, 'room': False, 'cpu0': None, 'tk': None, 'by': 'room', 'e': e, 'name': name, 'cost': cost, 'pid': os.getpid(), 't0': t0}
     try:
         while True:   # write-ok: ticket and admit once; the service mark only when the reason changes
+            if needed:
+                needed()
             m = sys_mem()
             cpu = 0 if small else procs.get_sys_cpu()   # a small start (localEnv.cpuSmallStartSec) never waits for CPU
             avail = gate.gate_avail_gb(m, keep)
@@ -986,7 +990,7 @@ const run = (res, r, m, p) => {   // captures reach a shell: path characters onl
   exec(fill(r.cmd, m), { encoding: 'buffer', maxBuffer: 64 << 20, timeout: (r.timeoutSec || 30) * 1000, windowsHide: true }, (err, out) => { if (err) { res.writeHead(404); return res.end(); } cache.set(p, { buf: out, at: Date.now() }); reply(out); });
 };
 const types = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript', '.mjs': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.map': 'application/json', '.svg': 'image/svg+xml', '.png': 'image/png', '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg', '.gif': 'image/gif', '.webp': 'image/webp', '.ico': 'image/x-icon', '.woff': 'font/woff', '.woff2': 'font/woff2', '.ttf': 'font/ttf', '.txt': 'text/plain', '.wasm': 'application/wasm', '.webmanifest': 'application/manifest+json' };   // ref-ok: the .mjs MIME type of served apps
-const send = (res, code, f) => fs.readFile(f, (err, buf) => { if (err) { res.writeHead(404); return res.end(); } const x = path.extname(f).toLowerCase(); res.writeHead(code, { 'Content-Type': types[x] || 'application/octet-stream', 'Cache-Control': x === '.html' ? 'no-cache' : 'max-age=3600' }); res.end(buf); });
+const send = (res, code, f) => fs.readFile(f, (err, buf) => { if (err) { res.writeHead(404); return res.end(); } const x = path.extname(f).toLowerCase(); res.writeHead(code, { 'Content-Type': types[x] || 'application/octet-stream', 'Cache-Control': 'no-cache' }); res.end(buf); });
 const srv = http.createServer((req, res) => {
   let p; try { p = decodeURIComponent(new URL(req.url, 'http://x').pathname); } catch { res.writeHead(400); return res.end(); }
   if (p.includes('\0')) { res.writeHead(400); return res.end(); }
