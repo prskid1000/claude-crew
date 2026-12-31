@@ -335,7 +335,7 @@ def _drop_tenants(e, names, busy, dry_run):
         return
     busy()   # the plans can take minutes: a lease may have started since
     try:
-        mk = db.new_mark(e, f"before-tenant-drop-{'-'.join(names)}", 'owner', None)
+        mk = db.new_mark(e, db.once_mark(f"before-tenant-drop-{'-'.join(names)}"), 'owner', None)
     except Exception as ex:
         raise RuntimeError(f'[{e}] tenant drop refused, nothing deleted: no mark to go back to ({first_line(ex)})') from ex
     if mk:
@@ -738,7 +738,7 @@ def _import_tenant(e, frm, tenant, as_, mask, busy, dry_run, refresh):
     dbc = db_engines.db_conn(e)
     busy()   # the dump can take minutes: a lease may have started since
     try:
-        mk = db.new_mark(e, f'before-tenant-import-{as_}', 'owner', None)
+        mk = db.new_mark(e, db.once_mark(f'before-tenant-import-{as_}'), 'owner', None)
     except Exception as ex:   # an import only adds: tenant -Drop takes it back too
         yield f'[{e}] no mark before the import: {first_line(ex)}'
         mk = None

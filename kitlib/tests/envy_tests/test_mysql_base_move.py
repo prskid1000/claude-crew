@@ -412,7 +412,7 @@ def test_flashback_slices_and_inverse(tmp_path):
     """touched slices a renamed and a nested dropColumn column (XML, YAML); a COMMENT ')' does not end the column list; a renamed
     column goes back by CHANGE, a pair no slice proves is a fallback; CREATE DATABASE .. CHARACTER SET (mysqldump form too) names
     the database."""
-    from envy.adapters.db_flashback import body_end, ddl_of, holds, inverse_alter, parts, resolve, structure_cmd, touched_cmd
+    from envy.adapters.db_flashback import bare, body_end, ddl_of, holds, inverse_alter, parts, resolve, structure_cmd, touched_cmd
     from envy.lib.shared_builds import _emptied_at
     sql, xml, yml = tmp_path / 'm.sql', tmp_path / 'c.xml', tmp_path / 'e.yaml'
     sql.write_text('ALTER TABLE a RENAME COLUMN note TO memo;\nALTER TABLE b RENAME TO b2;')
@@ -449,6 +449,7 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert part('ALTER TABLE a EXCHANGE PARTITION p0 WITH TABLE x.b') == [('s', 'a', 'truncate'), ('x', 'b', 'truncate')] and part('ALTER TABLE a DROP COLUMN c')[0][2] == 'alter'
     assert part('TRUNCATE TABLE `ten-a`.`my-t`') == [('ten-a', 'my-t', 'truncate')] and part('TRUNCATE `x` . `b`') == [('x', 'b', 'truncate')]   # quoted names whole
     assert ddl_of('ALTER TABLE a RENAME TO `x-1`.`b 2`, ADD c int', 's')[0]['to'] == 'x-1.b 2' and part('CREATE INDEX `i 1` ON `a-b` (c)') == [('s', 'a-b', 'alter')]
+    assert bare('-- c /* x */\nDROP DATABASE `a#b` # y') == 'DROP DATABASE `a#b`' and bare('/*!50003 CREATE*/ VIEW v') == '/*!50003 CREATE*/ VIEW v'
     assert part('-- 1: names\n# x\n/* y */ ALTER TABLE t ADD c int') == [('s', 't', 'alter')] and part('DROP TABLE a, -- old\n b') == [('s', 'a', 'drop'), ('s', 'b', 'drop')]
     kinds = lambda t, f: {i['table']: i['kind'] for i in [(tmp_path / f).write_text(t), touched_cmd(types.SimpleNamespace(files=str(tmp_path / f)))][1]['items']}   # rows kept of a table renamed away, then dropped or replaced
     assert kinds('RENAME TABLE a TO a_old; CREATE TABLE a (id int); DROP TABLE a_old', 'r.sql')['a'] == 'table' and kinds('RENAME TABLE a TO b', 'r.sql')['a'] == 'create'
@@ -701,7 +702,8 @@ def test_structure_compare_skips_the_system_tablespace():
 
 
 def test_a_failed_restore_of_a_roll_back_raises_the_alarm(monkeypatch):
-    """A failed restore in a release's roll back is the half-restored alarm of status and supervise; without a mark (the DB was down) it is a note: the previous release still starts."""
+    """A failed restore in a release's roll back is the half-restored alarm of status and supervise; without a mark it is a note while the
+    DB is down (no migration ran); a good roll back leaves the alarm of an older mark."""
     from envy.lib import daemon, db, shared_builds, state
     st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3'}]})
     monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
@@ -709,10 +711,26 @@ def test_a_failed_restore_of_a_roll_back_raises_the_alarm(monkeypatch):
     monkeypatch.setattr(db, 'restore_db', lambda *a: 'structure back failed')
     c = types.SimpleNamespace(e='shop', notes=[], rel_mark='release-3', flag={})
     daemon._train_restore_mark(c, [])
-    assert st['halfRestored']['mark'] == 'release-3' and 'structure back failed' in st['halfRestored']['why']
-    st.update(marks=[], halfRestored=None)
-    daemon._train_restore_mark(c, [])
-    assert c.flag['restored'] and 'no mark release-3' in c.notes[-1] and not st['halfRestored']
+    assert st['halfRestored']['mark'] == 'release-3' and 'structure back failed' in st['halfRestored']['why'] and not st['halfRestored']['ahead']
+    monkeypatch.setattr(db, 'restore_db', lambda *a: None)
+    for old, left in (('release-3', None), ('m0', {'mark': 'm0'})):
+        st['halfRestored'] = {'mark': old}
+        daemon._train_restore_mark(c, [])
+        assert st['halfRestored'] == left
+    for down in (True, False):
+        st.update(marks=[], halfRestored=None)
+        monkeypatch.setattr(db, 'db_svc_down', lambda e, down=down: down)
+        daemon._train_restore_mark(c, [])
+        assert c.flag['restored'] and 'no mark release-3' in c.notes[-1] and bool((st['halfRestored'] or {}).get('ahead')) != down
+
+
+def test_a_live_release_clears_the_alarm_of_a_db_that_was_only_ahead(monkeypatch):
+    from envy.lib import daemon, state
+    st = _mem_state(monkeypatch, state, {})
+    for ahead, ok, restored, stays in ((True, ['api'], False, False), (False, ['api'], False, True), (True, [], False, True), (True, ['api'], True, True)):
+        st['halfRestored'] = {'mark': 'release-3', 'ahead': ahead}
+        daemon._train_clear_ahead(types.SimpleNamespace(e='shop', mig_repos=['api'], ok=ok, kept_repos=[], flag={'restored': restored}))
+        assert bool(st['halfRestored']) == stays, (ahead, ok, restored)
 
 
 def test_a_state_that_cannot_be_read_is_not_written_over(monkeypatch, tmp_path):
@@ -742,7 +760,7 @@ def test_a_second_data_fix_keeps_the_undo_of_the_first(monkeypatch):
     from envy.lib import config, db, db_presets, state
     st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-1', 'kind': 'release', 'at': '2026-01-01T00:00:00Z'}]})
     for o, n, v in ((db, 'marks_on', lambda e: True), (db, 'snap_on', lambda e: False), (db, 'db_svc_down', lambda e: False), (db, 'get_data_scopes', lambda e: ['adm']), (config, 'event', lambda *a, **k: None),
-                    (db_presets, 'get_db_pos', lambda e: 'b.1:1'), (db_presets, 'test_cascade_guard', lambda e: False), (db, 'MARK_MAX', 2)):
+                    (db_presets, 'get_db_pos', lambda e: 'b.1:1'), (db_presets, 'test_cascade_guard', lambda e: False), (db, 'MARK_MAX', 6)):
         monkeypatch.setattr(o, n, v, raising=False)
     names = [db.new_mark('shop', db.once_mark('before-sql-fix'), 'owner') for _ in range(3)]
     assert [m['name'] for m in st['marks']] == ['release-1', *names[1:]]

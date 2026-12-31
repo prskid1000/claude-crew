@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-360 binlog · L363-499 row events · L502-840 flashback · L843-930 touched · L933-1046 slices · L1049-1181 structure ·
-  L1184-1234 objects · L1237-1305 guard · L1308-1364 moved
+Sections: L42-364 binlog · L367-503 row events · L506-844 flashback · L847-934 touched · L937-1050 slices · L1053-1185 structure ·
+  L1188-1238 objects · L1241-1309 guard · L1312-1368 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -207,10 +207,14 @@ def holds(old, new, null=False, cs='', ai=True):
     return (a == b or any(a in f and b in f for f in FAMILY)) and size(new) >= size(old) and (a in ('datetime', 'timestamp', 'time') or cap(new, b) - size(new) >= cap(old, a) - size(old))
 
 
+def bare(sql):
+    """sql without its comments (/*! .. */ stays: the server runs it)"""
+    return SQL_TOKEN.sub(lambda m: m.group(0) if m.group(0)[0] in ';\'"`' or m.group(0).startswith('/*!') else ' ', sql).strip()
+
+
 def ddl_of(sql, db):
     """[{schema, table, kind, to}] of one DDL statement"""
-    s = SQL_TOKEN.sub(lambda m: m.group(0) if m.group(0)[0] in ';\'"`' or m.group(0).startswith('/*!') else ' ', sql)   # its comments: also a line before it
-    s = re.sub(r'^/\*.*?\*/\s*', '', s.strip(), flags=re.S)
+    s = re.sub(r'^/\*.*?\*/\s*', '', bare(sql), flags=re.S)
     for rx, kind in DDL:
         m = re.match(rx, s, re.S)
         if not m: continue
@@ -329,7 +333,7 @@ def scan_once(a, schemas, skips, frm, to, spool, keep, cmap, cut):
             end = s.endswith('/*!*/;'); body = s[:-6] if end else s
             if body.strip() and not re.match(r'^(SET\s|/\*!)', body, re.I): st['q'].append(body)
             if end and st['q']:
-                sql = '\n'.join(st['q']).strip(); st['q'] = []   # its lines: a -- comment ends with its own
+                sql = bare('\n'.join(st['q'])); st['q'] = []   # its lines: a -- comment ends with its own; the readers of d['sql'] match at its start
                 if re.match(r'(?i)^COMMIT$', sql): st['tx'] += 1; continue
                 if re.match(r'(?i)^(BEGIN|ROLLBACK|SAVEPOINT\b.*|XA\b.*)$', sql): continue
                 if inside_any() and re.match(r'(?i)^(INSERT|UPDATE|DELETE|REPLACE|LOAD)\b', sql) and {str(x).lower() for x in {st['db']} | stmt_schemas(sql)} & {x.lower() for x in schemas if inside(x)}:   # case-folded (lower_case_table_names)

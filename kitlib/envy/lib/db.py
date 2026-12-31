@@ -339,9 +339,9 @@ def new_mark(e, name, kind, repos=None, release=-1):
         m = {'name': name, 'kind': kind, 'at': config.now(), 'pos': pos, 'schemas': sch,
              'release': release if release >= 0 else int(rel.get('n') or 0), 'repos': json.loads(json.dumps(cd, default=str))}
         al = [y for y in _x(x.get('marks')) if y.get('name') != name] + [m]
-        before = [y for y in al if str(y.get('name')).startswith('before-')]   # the undo of a data fix: counted apart, many of them push no release out
-        x['marks'] = sorted(_last([y for y in al if y.get('kind') != 'baseline' and y not in before], db.MARK_MAX) + _last([y for y in al if y.get('kind') == 'baseline'], 2)
-                            + _last(before, db.MARK_MAX), key=_at_key)
+        before = _last([y for y in al if str(y.get('name')).startswith('before-')], max(db.MARK_MAX // 3, 1))   # the undo of a data fix: a third at most, many of them push no release out
+        x['marks'] = sorted(_last([y for y in al if y.get('kind') != 'baseline' and not str(y.get('name')).startswith('before-')], db.MARK_MAX - len(before))
+                            + _last([y for y in al if y.get('kind') == 'baseline'], 2) + before, key=_at_key)
     state.update_state(e, put)
     config.event(e, 'mark', {'name': name, 'kind': kind, 'pos': pos})
     return name
