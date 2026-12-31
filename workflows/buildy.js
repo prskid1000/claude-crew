@@ -659,7 +659,7 @@ From the evidence (logs, DB state, the reproduction): root cause, fix, redeploy,
 async function decideLoop(a, r, first) {
   if (!r || r.error || !(cnt(r.needsDecision) || cnt(r.needsEnvFix) || cnt(r.debate))) return r
   return releasing(a, 'Decide', async () => {
-  let cur = r, envCycles = 0, waiting = [], ran = false, left = [], skipped = cnt(r.needsEnvFix) > 0   // skipped: local rounds not run, an env fix was open; left: env fixes still waited for; flow 2: waiting = asked, no answer yet; ran = a devy ran since the last release
+  let cur = r, envCycles = 0, waiting = [], ran = false, left = [], skipped = r.resumed !== 'merged' && cnt(r.needsEnvFix) > 0   // skipped: local rounds not run, an env fix was open; left: env fixes still waited for; flow 2: waiting = asked, no answer yet; ran = a devy ran since the last release
   const free = async () => { if (V2 && ran) { ran = false; await releaseAll(a.id, 'Decide') } }   // no lease held in an owner wait
   const park = (ds, why) => { for (const d of ds) PARKED.push({ agent: a.id, kind: 'decision', item: d.item, id: d.decisionId }); cur = defer(cur, ds.map((d) => ({ id: d.item, reason: `needs decision ${d.decisionId} (${why})` }))) }
   // local PASS: MRs no item waits on
