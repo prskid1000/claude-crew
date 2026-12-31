@@ -158,7 +158,7 @@ def selftest(expect, tmp, md):
                u2 == 'https://docs.google.com/document/d/1AbC/edit' and len(up) == 1 and len(calls) == 1 and calls[0][1]['params']['fileId'] == '1AbC'
                and '<b>Steps</b></th>' in html_up and '>T1</td>' in html_up)
         use({}); dt.make_doc('T', tmd, url='https://docs.google.com/document/d/1AbC/edit', tags=['wave-2'], old_tags=['wave-1'])
-        expect('gdocs: task tags as Drive properties kit-tag-<tag> = 1, a tag gone since nulled', [k['body'] for a, k in calls if k.get('body')] == [{'properties': {'kit-tag-wave-1': None, 'kit-tag-wave-2': '1'}}])
+        expect('gdocs: task tags as Drive properties kit-tag-<tag> = 1, a tag gone since nulled', [k['body'] for a, k in calls if k.get('body')] == [{'name': 'T'}, {'properties': {'kit-tag-wave-1': None, 'kit-tag-wave-2': '1'}}])
         use({}, lambda a: {'raw': 'error: timed out after 120 s'} if len(calls) == 1 else FILE)
         u3 = dt.make_doc('T', tmd, url='https://docs.google.com/document/d/1AbC/edit')
         expect('gdocs: an in-place update that timed out is retried once with double the timeout, same link, no new doc',
