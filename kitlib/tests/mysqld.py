@@ -269,7 +269,7 @@ def start_kit_mysql():
         st['holders'] = sorted(set(others + [holder]))
         stray = strays(st.get('server'))
         if stray:
-            st['strays'] = (list(st.get('strays') or []) + [f'{holder} {x}' for x in stray])[-50:]
+            st['strays'] = (list(st.get('strays') or []) + [f'{holder} {proc_stamp(int(x.split()[0])) or x.split()[0]} {x.split(" ", 1)[1]}' for x in stray])[-50:]
         save_state(home, st)
         srv = Server(port=st['port'], data=data, home=home, holder=holder, _lock=lock)
         _reset_baseline(srv)
@@ -314,12 +314,10 @@ def stop_kit_mysql(srv):
         srv._lock.release()
 
 
-def started_after(pid, at):
-    """Whether process <pid> runs and began after <at>."""
-    try:
-        return psutil.Process(int(pid)).create_time() >= at
-    except (psutil.Error, ValueError):
-        return False
+def started_after(stamp, at):
+    """Whether the process of <pid>:<start ms> began after <at>; no start time: unknown, so yes."""
+    ms = str(stamp).partition(':')[2]
+    return not ms or int(ms) >= at * 1000
 
 
 def exit_holder(home, holder_pid, locked=False, wait_minutes=2.0):

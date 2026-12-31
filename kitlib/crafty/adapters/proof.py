@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-238 gaps · L241-352 wraps · L355-451 matrix scope · L454-680 preflight · L683-1018 verb"""
+Sections: L16-238 gaps · L241-352 wraps · L355-453 matrix scope · L456-682 preflight · L685-1020 verb"""
 import json, os, re, sys
 
 DT = None
@@ -425,6 +425,8 @@ def matrix_scope_cmd(argv):
 def wrap_gaps(orig):
     """case_gaps + the change-sized matrix: a "(reduced: ...)" Matrix line passes on the recorded reduced set (finish: the task must
     record it); a full line also needs each qa.matrix.locales value."""
+    from crafty.adapters.precheck import others_branch
+
     def run(ai_md, *a, **k):
         out, tid = orig(ai_md, *a, **k), (a[5] if len(a) > 5 else k.get('tid', ''))
         line = ' '.join(MX_LINE.findall(ai_md or '')).lower()
@@ -437,7 +439,7 @@ def wrap_gaps(orig):
             return out
         rec = ((DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}).get('matrixScope') if tid else None
         fs = changed_files(rec['dir']) if tid and (rec or {}).get('scope') == 'reduced' and os.path.isdir(rec.get('dir') or '') \
-            and (DT.task_of_branch(DT._run(['git', '-C', rec['dir'], 'rev-parse', '--abbrev-ref', 'HEAD'])) or tid).lower() == tid.lower() else []   # another task's branch there now: not this diff
+            and not others_branch(DT, tid, DT._run(['git', '-C', rec['dir'], 'rev-parse', '--abbrev-ref', 'HEAD'])) else []   # another task's branch there now: not this diff
         now = matrix_scope(fs) if fs else None   # gone or unreadable worktree: the record holds
         if tid and ((rec or {}).get('scope') != 'reduced' or (now or {}).get('scope') == 'full'):   # recomputed: a later CSS / layout / screen commit
             msg = (f'task {tid} now needs the full matrix ({now["reason"]})' if now and now['scope'] == 'full' else

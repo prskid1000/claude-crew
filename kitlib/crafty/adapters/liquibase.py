@@ -1,7 +1,7 @@
 # Usage: loaded by devtools.py from adapters/. Exit codes: none here (its verbs exit through devtools.py).
 """Liquibase plugin: `devtools.py lbcheck <master.xml> [since]`, the Liquibase sanity check `crafty.py check -Step migrations` runs
 for a repo without its own `repos[].migrations.check`. Loaded by devtools.py from kitlib/crafty/adapters/.
-Sections: L8-107 lbcheck · L109-136 keepboth"""
+Sections: L8-106 lbcheck · L108-135 keepboth"""
 import os, re, sys
 import xml.etree.ElementTree as ET
 
@@ -98,9 +98,8 @@ when since is 0; prints an 'UNSEEN <file>' line per LBCHECK_CHANGED file this ma
                 walk(at, node.get('file')) if at.lower().endswith('.xml') else seen.add(norm(at))
             elif t == 'includeAll':
                 d = resolve(node.get('path') or '', os.path.dirname(path))
-                for f in sorted(os.listdir(d)) if os.path.isdir(d) else []:
-                    if f.endswith('.xml'): walk(os.path.join(d, f), f)
-                    else: seen.add(norm(os.path.join(d, f)))
+                for f in sorted(os.path.join(at, n) for at, _, names in os.walk(d) for n in names):   # its sub folders too, as Liquibase does
+                    walk(f, os.path.basename(f)) if f.lower().endswith('.xml') else seen.add(norm(f))
 
     walk(master, 'master.xml')
     print('\n'.join([f'UNSEEN {c}' for c in sorted(changed) if not any(x.endswith('/' + c) for x in seen)] + issues + [f'ISSUES {len(issues)}']))

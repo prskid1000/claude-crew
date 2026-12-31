@@ -266,3 +266,22 @@ def test_client_denies_count_repeats(tmp_path, monkeypatch):
         monkeypatch.setattr(guard_client, 'HOOK', {'session_id': f's-{i // 6}', 'agent_id': 'a-1', 'transcript_path': [__file__, 'none'][i // 6], 'tool_input': {'command': f'x{i}'}})
         guard_client.deny('kit guard: x (rule r1)')
     assert [c[c.index('-Kind') + 1] for c in sent] == ['rule'] and 'session s-0' in sent[0][-1]
+
+
+def test_one_text_for_a_list_setting_is_a_list_of_one(monkeypatch):   # its letters read as patterns refused `echo hello` for everybody
+    from _kit import config
+    from crafty.lib import guard
+    for v, want in (('sbt test', ['sbt test']), (['a', None, 'b'], ['a', 'b']), ({'a': 1}, []), (None, [])):
+        monkeypatch.setattr(config, 'setting', lambda k, d=None, *a, v=v: d if v is None else v)
+        assert guard._texts('guard.heavyPatterns') == want
+
+
+def test_a_kill_behind_a_name_a_split_or_an_or(monkeypatch, tmp_path):
+    from crafty.lib import guard_basetools as gb
+    monkeypatch.setattr(gb, 'base_mode', lambda cls: 'on' if cls == 'kill' else 'off')
+    bt = lambda c: str(gb.check_base_tools({'raw': c, 'hook': {'tool_name': 'Bash', 'tool_input': {}, 'cwd': str(tmp_path)}}) or '')   # ref-ok: the tool's name
+    py = lambda code: f"python - <<'E'\n{code}\nE"
+    refused = [py("import os, subprocess, sys\npid = int(sys.argv[1]) or subprocess.Popen(['x']).pid\nos.kill(pid, 9)"), py("import subprocess\nsubprocess.run(['taskkill'] + '/F /IM node.exe'.split())"),   # arch-ok: guard input
+               py("import subprocess\nfrom shlex import split\nsubprocess.run(split('pkill node'))"), "node - <<'E'\nconst c = 'pkill'; require('child_process').spawnSync(c, ['node'])\nE", 'docker compose -f a.yml -p b down -v']
+    fine = [py('import os\ndef up(p, s):\n    os.kill(p, s)\nup(4242, 0)'), 'docker compose logs -f down -v', 'docker compose exec down ls -v', "node - <<'E'\nconst c = 'git'; require('child_process').spawnSync(c, ['status'])\nE"]
+    assert [c for c in refused if 'base-tool kill' not in bt(c)] == [] and [c for c in fine if 'base-tool kill' in bt(c)] == []

@@ -641,7 +641,7 @@ def run_chunks(areas, o, out, runner=None):
         code = runner(['--area', ','.join(chunk), '--smoke', smoke, *(['--tree', tree] if tree else []), *(['--smoke-red', ','.join(smoke_red)] if smoke_red else []), *flags], lambda s, seen=seen: (seen.append(str(s)), out(s))[1])
         smoked = smoked or not any(re.match(r'0 failure\(s\) in 0 area\(s\), \d+ reused', x) for x in seen)   # a chunk all reused meanwhile ran none: the next one does
         first = first or code
-        red += [x for x in seen if re.match(r'  \[[\w-]+\] |TEST-(MYSQLD|ROOT) |== .*(no test result|real smoke .* failed)', x)]
+        red += [x for x in seen if 'a warning only' not in x and re.match(r'  \[[\w-]+\] |TEST-(MYSQLD|ROOT) |== .*(no test result|real smoke .* failed)', x)]
         names = [m[1] for x in seen if (m := re.match(r'== ([\w-]+) real smoke .* failed', x))]
         if names:
             have = area_files()
@@ -944,7 +944,7 @@ def _run(argv, out):
         kept.append(f'mysqld not checked: {type(e).__name__}: {e}')
     if own:
         fails += own
-        state.update(dict.fromkeys(state, 'fail'))
+        state.update(dict.fromkeys(state or reused, 'fail'))
     failed = [(a, n) for a in areas for (s, r_, n) in (res.get(a) or {'checks': []})['checks'] if r_ == 'F']
     if failed:
         out('Failed checks:')
@@ -974,8 +974,8 @@ def _run(argv, out):
         out(f'full: {last_log()}')
         if tree and not moved:
             write_receipt(logs, tree, clean, branch, {**{a: 'pass' for a in reused}, **state}, reused=[a for a in reused if a not in state], sha=sha, wait=slots.wait if slots else None, pending=pending, new=new,
-                          smokes={a: 'fail' if (res.get(a) or {'fail': 1})['fail'] else 'pass' for a in smokes if a in res or not stopped})
-            saves.change(drop=state)   # the receipt holds them now
+                          smokes={a: 'fail' if own or (res.get(a) or {'fail': 1})['fail'] else 'pass' for a in smokes if a in res or not stopped})
+            saves.change(drop=[*state, *(held if own else [])])   # the receipt holds them now; a side fault proves no saved one
         rows = []
         for a in state:
             if a in saved:   # no run of its own

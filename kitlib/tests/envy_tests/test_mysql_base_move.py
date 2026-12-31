@@ -573,6 +573,22 @@ def test_lane_resync_keeps_the_built_target(monkeypatch, tmp_path):
     assert sb.get_train_pin_base(st, 'java', [], [], ['deploy']) == ''
     st['release']['repos']['java']['syncKept'] = 'conflict'
     assert sb.get_train_pin_base(st, 'java', [], [], ['deploy']) == 'built'
+    monkeypatch.setattr(code, 'sync_repo', lambda *a, **k: pytest.fail('a tree git says nothing about was reset'))
+    monkeypatch.setattr(P, 'git', lambda *a, **k: types.SimpleNamespace(out='', err='timed out', code=-1))
+    assert 'git gave no status' in P.lane_resync()[0]
+
+
+def test_a_sync_never_resets_a_tree_git_says_nothing_about(monkeypatch, tmp_path):
+    from envy.lib import code
+    from envy.lib import lane_standard as ls
+    ran = []
+    for n in ('ensure_worktree', 'stop_tree_holders', 'set_lane_sparse'):
+        monkeypatch.setattr(ls, n, lambda *a: None)
+    monkeypatch.setattr(ls, 'test_lane_worktree', lambda d: True)
+    monkeypatch.setattr(code, '_git', lambda d, *a, **k: ran.append(a) or types.SimpleNamespace(out='', err='fatal: bad index', code=128))
+    with pytest.raises(RuntimeError):
+        code.sync_repo('shop', {'wt': str(tmp_path), 'target': 'main', 'name': 'java', 'cfg': {}}, [])
+    assert ran and not any('reset' in a for a in ran)
 
 
 def test_a_failed_migration_set_is_named_and_its_files_name_the_tables(monkeypatch, tmp_path):

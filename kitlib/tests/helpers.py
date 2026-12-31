@@ -39,8 +39,8 @@ def runs_again(why):
 
 
 def named_in_kit(name, kit):
-    """Whether a kit script holds <name> as a whole word: a folder a test made has its name in the code (git unreadable: yes)."""
-    return subprocess.run(['git', '-C', kit, 'grep', '-qFw', '-e', name, '--', 'kitlib', 'workflows', 'skills'], capture_output=True).returncode != 1
+    """Whether a kit script holds <name> as a whole word: a folder a test made has its name in the code, a new file's too (git unreadable: yes; a name built at run time is not seen)."""
+    return subprocess.run(['git', '-C', kit, 'grep', '--untracked', '-qFw', '-e', name, '--', 'kitlib', 'workflows', 'skills'], capture_output=True).returncode != 1
 
 
 def file_key(path):

@@ -98,3 +98,6 @@ def test_names_come_on_stdin_and_a_silent_git_is_no_pass(tmp_path, monkeypatch, 
     assert L.main(['--dir', str(tmp_path), '--base', 'main', '--files', '-']) == 0 and got == ['a b.py', 'caf\u00e9.py']
     monkeypatch.setattr(L, 'lint', lambda root, rels, base, hook: real(str(tmp_path / 'no'), ['diff', 'x']) and [])
     assert L.main(['--dir', str(tmp_path), '--base', 'main', 'a.py']) == 3 and 'git did not answer (diff)' in capsys.readouterr().out
+    L.UNREAD.clear()
+    monkeypatch.setattr(L, 'lint', lambda root, rels, base, hook: real(str(tmp_path / 'no'), ['rev-parse', '--git-common-dir']) and [])   # the repo's own lint row unread
+    assert L.main(['--dir', str(tmp_path), '--base', 'main', 'a.py']) == 3 and 'git did not answer (rev-parse)' in capsys.readouterr().out
