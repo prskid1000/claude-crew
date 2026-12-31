@@ -101,6 +101,60 @@ def test_checks_and_recording_on_a_real_page(tmp_path, monkeypatch):
     assert [r['clipped'] for r in res] == [[{'el': '0'}]] * 2, res
 
 
+def test_browser_steps_say_what_failed_and_keep_no_secret(kit_env, monkeypatch, tmp_path):
+    """A page that did not load and a missing element raise; a typed password and a token stay out of the kept files; a login again
+    after a 401 does not trust the stored token, unless another tab logged in since."""
+    import json, time, types
+    from pokey.lib import browser as b
+    err, store, did = [''], {'tok': 'old'}, []
+
+    class Page:
+        url = 'http://app/a'
+        context = types.SimpleNamespace(clear_cookies=lambda: did.append('cookies'))
+
+        def goto(self, u, **k):
+            if 'late' in err[0]:
+                self.on_nav(types.SimpleNamespace(parent_frame=None))
+            if err[0]:
+                raise RuntimeError(err[0])
+            self.url = u
+
+        def on(self, ev, fn):
+            self.on_nav = fn
+
+        def evaluate(self, js, a=None):
+            return [store.pop(k, None) for k in a] if 'removeItem' in js else store.get('tok')
+        wait_for_timeout = lambda self, ms: None
+        query_selector = lambda self, s: None
+    page = Page()
+    for err[0], why in (('net::ERR_CONNECTION_REFUSED at http://app/b', 1), ('Timeout 90000ms exceeded.', 1), ('late: Timeout 90000ms exceeded.', 0), ('net::ERR_ABORTED at x', 0), ('', 0)):
+        assert bool(b.nav(page, 'http://app/b')) == bool(why), err
+    err[0] = 'net::ERR_CONNECTION_REFUSED'
+    with pytest.raises(RuntimeError, match='http://app/c did not load'):
+        b.go(page, 'http://app/c')
+    err[0] = ''
+    monkeypatch.setattr(b, 'unmark', lambda p: None)
+    monkeypatch.setattr(b, 'check_name', lambda f: f)
+    with pytest.raises(RuntimeError, match='"#gone" not found'):
+        b.shot(page, str(tmp_path / 'x.png'), selector='#gone')
+    word = 'made-up-' * 4
+    s = types.SimpleNamespace(page=page, target={'web': 'http://app', 'webLogin': {'tokenKeys': ['tok']}}, tenant='t', as_='u', key='', net={
+        'failed': [{'url': f'http://app/x?token={word}', 'status': 401, 'body': json.dumps({'accessToken': word})}]})
+    b.save_net(s, str(tmp_path / 'net.json'))
+    kept = (tmp_path / 'net.json').read_text(encoding='utf-8')
+    assert 'made-up' not in kept and '"status": 401' in kept
+
+    monkeypatch.setattr(b, 'login', lambda *a: did.append('login') or store.update(tok='new'))
+    monkeypatch.setattr(b, 'restore_login', lambda *a: did.append('restore') or True)
+    b.ensure_login(page, s.target, 't', 'u', 'k')
+    assert not did   # looks logged in: nothing to do
+    b.relogin(s)
+    assert did == ['login'] and store == {'tok': 'new'}
+    b._save_json(b._session_file(s.target, 't', 'u'), {'at': int(time.time() * 1000) + 5000})
+    b.relogin(s)
+    assert did == ['login', 'restore']
+
+
 def test_phone_actions_quote_text_and_raise_on_failure(monkeypatch):
     import types
     from pokey.lib import ui_android as ua

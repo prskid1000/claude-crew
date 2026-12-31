@@ -7,14 +7,14 @@ webkit (lib/engine_playwright.py; the last two only where no production host is 
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L24-59 config · L62-243 login · L246-317 browsers · L320-527 tabs · L530-665 session · L668-798 actions ·
-  L801-815 ui checks · L818-935 evidence · L938-955 cli"""
+Sections: L24-59 config · L62-261 login · L264-356 browsers · L359-567 tabs · L570-705 session · L708-839 actions ·
+  L842-856 ui checks · L859-977 evidence · L980-997 cli"""
 import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 if SKILLS not in sys.path:
     sys.path.insert(0, SKILLS)
-from _kit import locks, os_, paths as _paths   # noqa: E402
+from _kit import locks, log, os_, paths as _paths   # noqa: E402
 from _kit.jsonio import read_json as _read_json, write_atomic   # noqa: E402
 from pokey.lib import engine_playwright as ep, report, targets as ptg, ui_checks as ui, web_login as wl   # noqa: E402
 
@@ -153,7 +153,25 @@ def fill(s, user, pw, tenant):
 
 
 def nav(page, u, wait_until='domcontentloaded'):
-    _quiet_call(page.goto, u, wait_until='networkidle' if wait_until == 'networkidle2' else wait_until, timeout=90000)
+    """Open u -> '' or why it did not load. A page that opened and is never quiet, or was sent on, did load."""
+    opened, on = [], lambda f: f.parent_frame or opened.append(f)
+    page.on('framenavigated', on)
+    try:
+        page.goto(u, wait_until='networkidle' if wait_until == 'networkidle2' else wait_until, timeout=90000)
+    except Exception as e:
+        why = str(e).split('\n')[0]
+        if re.search(r'ERR_ABORTED|interrupted by another navigation', why) or 'Timeout' in why and opened:
+            return ''
+        return why
+    finally:
+        _quiet_call(page.remove_listener, 'framenavigated', on)
+    return ''
+
+
+def _must_nav(page, u, wait_until='domcontentloaded'):
+    why = nav(page, u, wait_until)
+    if why:
+        raise RuntimeError(f'{u} did not load, the page shows {page.url}: {why}')
 
 
 def login_path(t):
@@ -296,25 +314,46 @@ def session_port(key):
     return with_lock('ports', pick)
 
 
+def _forget_login(page, t, tenant, as_):
+    """The stored login goes (its tokens or, without tokenKeys, the cookies, and the saved session): the app accepts it no more."""
+    _quiet_call(os.remove, _session_file(t, tenant, as_))
+    keys = t['webLogin'].get('tokenKeys')
+    if keys:
+        page.evaluate('(ks) => ks.forEach((k) => { localStorage.removeItem(k); sessionStorage.removeItem(k) })', keys)
+    else:
+        page.context.clear_cookies()
+
+
 def logged_in(page, t):
     if on_login(page, t):
         return False
     return not (t['webLogin'].get('tokenKeys') or []) or bool(_quiet_call(token, page, t))
 
 
-def ensure_login(page, t, tenant, as_, key):
-    """Log in only if needed (rechecked under the lock)."""
-    if logged_in(page, t):
+def ensure_login(page, t, tenant, as_, key, again=False):
+    """Log in only if needed (rechecked under the lock). again: the app answered 401, so its stored login is no proof."""
+    now = lambda: int(time.time() * 1000)
+    if not again and logged_in(page, t):
+        meta(page).setdefault('loginAt', now())
         return
 
     def go_in():
         nav(page, t['web'] + '/')
         page.wait_for_timeout(1500)   # the auth guard redirects
+        if again:
+            at = (_read_json(_session_file(t, tenant, as_), {}) or {}).get('at') or 0
+            if at > max(meta(page).get('loginAt') or 0, now() - 600000) and _quiet_call(restore_login, page, t, tenant, as_):   # param-ok: 10 min; another tab logged in since
+                return
+            if not on_login(page, t):
+                _forget_login(page, t, tenant, as_)
+                nav(page, t['web'] + '/')
+                page.wait_for_timeout(1500)
         if logged_in(page, t):
             return
-        if not _quiet_call(restore_login, page, t, tenant, as_):
+        if again or not _quiet_call(restore_login, page, t, tenant, as_):
             login(page, t, tenant, as_)
     with_lock(f'login-{_key_file(key)}', go_in, wait_ms=120000)
+    meta(page)['loginAt'] = now()
 
 
 # ---- tabs: a tab per caller, holders, sweeps; registry <sessions>/tabs-<key>.json { tabId: { agent, pid, at } }
@@ -524,7 +563,8 @@ def release_on_exit(done):
 
 
 def relogin(s):
-    ensure_login(s.page, s.target, s.tenant, s.as_, s.key)
+    """After a 401: a new login, also when the stored one still looks fine."""
+    ensure_login(s.page, s.target, s.tenant, s.as_, s.key, again=True)
 
 
 # ---- session: your logged-in tab
@@ -639,12 +679,12 @@ def session(target=None, tenant=None, as_=None, path=None):
     p0 = url(path, t['web']) if path else t['web'] + '/'   # path: one app load, not root + go
     if t.get('webLogin') or path:
         try:
-            nav(page, p0)
+            _must_nav(page, p0)
             u0 = page.url
             if t.get('webLogin'):
                 ensure_login(page, t, tenant, as_, key)
             if path and page.url != u0:
-                nav(page, p0)
+                _must_nav(page, p0)
             if path:
                 settle(page)
         except BaseException as e:
@@ -689,10 +729,10 @@ def go(page, path):
     """Navigate page to path, re-authenticating once if redirected to the login screen, and settle."""
     q, u = qa_of(page), _page_url(page, path)
     act(page, 'navigate', u)
-    nav(page, u, 'networkidle')
+    _must_nav(page, u, 'networkidle')
     if q and q['t'].get('webLogin') and u.startswith(q['t']['web']) and on_login(page, q['t']) and login_path(q['t']) not in str(path):
         ensure_login(page, q['t'], q['tenant'], q['as'], q['key'])   # expired: once, then retry
-        nav(page, u, 'networkidle')
+        _must_nav(page, u, 'networkidle')
     settle(page)
 
 
@@ -786,7 +826,8 @@ def hover_sel(page, selector, nth=0):
 def set_input(page, selector, value, nth=0, enter=True):
     """Replace an input's value (date pickers too): select all, type, Enter."""
     el, b = pick(page, selector, nth, 'setInput')
-    act(page, 'type', selector, b, value)
+    hide = el.evaluate("(e) => e.type === 'password' || /password|one-time-code/.test(e.autocomplete || '')")
+    act(page, 'type', selector, b, '[hidden]' if hide else value)   # the events file goes up as evidence
     el.click(click_count=3)
     mod = 'Meta' if sys.platform == 'darwin' else 'Control'   # Cmd+A on macOS
     page.keyboard.press(f'{mod}+KeyA')
@@ -857,7 +898,7 @@ def save_net(s, file, calls=None, meta_=None):
             'calls': [{'request': {'method': c.get('method') or '', 'url': c.get('url')}, 'response': {'status': c.get('status'), 'body': c.get('body') or ''}}
                       for c in (calls if calls is not None else s.net['failed'])]}
     with open(file, 'w', encoding='utf-8') as h:
-        json.dump(body, h, indent=2, ensure_ascii=False)
+        json.dump(log.redact(body), h, indent=2, ensure_ascii=False)
     return file
 
 
@@ -869,9 +910,10 @@ def shot(page, file, full=False, selector=None):
     try:
         if selector:
             el = page.query_selector(selector)
-            if el:
-                el.screenshot(**opts)
-                return file
+            if not el:
+                raise RuntimeError(f'shot: "{selector}" not found on {page.url}: no picture taken')
+            el.screenshot(**opts)
+            return file
         page.screenshot(full_page=full, **opts)
         if not full:
             ui.view_copy(page, file, (cfg().get('browser') or {}).get('viewScale', DEFAULTS['viewScale']))
