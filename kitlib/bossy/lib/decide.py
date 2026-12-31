@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-189 helpers · L192-301 ask · L304-382 list · L385-521 answer · L524-551 wait · L554-788 record · L791-991 check ·
-  L994-1049 verb"""
+Sections: L22-193 helpers · L196-315 ask · L318-396 list · L399-535 answer · L538-568 wait · L571-808 record · L811-1014 check ·
+  L1017-1072 verb"""
 import datetime, functools, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -140,7 +140,11 @@ def asked_files(rec):
 def plain_yes(ans, opts):
     """An answer that is a plain yes: the picked option's label when the ask had options, its description with no condition."""
     ans, opts = str(ans or '').strip(), [o for o in opts or [] if isinstance(o, dict)]
-    pick = next((o for o in opts if ans.rstrip('.):').lower() in (str(o.get('key') or '').lower(), str(o.get('label') or '').lower())), None)
+    bare = lambda s: re.sub(r'(?i)\s*\(recommended\)$', '', str(s or '').strip().rstrip('.:')).lower()
+    said = bare(ans)
+    pick = next((o for o in opts if said.rstrip(')') in (bare(o.get('key')), bare(o.get('label'))) or said == bare(o.get('label'))), None)
+    if not pick and (m := re.fullmatch(r'(\w+)\s*:\s*(.+)', said)):   # the question box's own text '<key>: <label> (Recommended)', or 'A: yes'
+        pick = next((o for o in opts if bare(o.get('key')) == m[1] and (m[2] == bare(o.get('label')) or re.fullmatch(PLAIN_YES, m[2]))), None)
     if (opts and not pick) or (pick and re.search(NOT_PLAIN, str(pick.get('description') or ''))):
         return False
     return bool(re.fullmatch(PLAIN_YES, str(pick.get('label') or '') if pick else ans))
@@ -194,9 +198,19 @@ REPEAT_NEVER = ('deploy', 'merge', 'premerge', 'close', 'rollback', 'secret', 'd
 _bare = lambda s: re.sub(r'\s+', ' ', str(s or '')).strip().lower()
 
 
+def _rule_ended(rec):
+    """The standing rule that gave this answer when the owner took it back or rejected it since, else ''."""
+    if rec.get('source') != 'rule':
+        return ''
+    from bossy.lib import outcomes
+    rid = str(rec.get('by') or '').removeprefix('standing rule ')
+    return next((rid for r in outcomes.read_standing_rules() if r.get('id') == rid and r.get('status') in ('revoked', 'rejected')), '')
+
+
 def _repeat(d, q, task, item, gate, run=''):
-    """An earlier ask of the same run on the same item: the same question answered (its answer stands) or pending, or a pending
-    scope ask (one per area, the files joined); None = ask anew. A resumed run re-asked answered questions (33 NO-WORD waits).
+    """An earlier ask of the same run on the same item: the same question answered (its answer stands; a rule's only while the rule is in force) or pending, or a
+    pending scope ask in free words (one per area, the files joined); None = ask anew. A question of the form scope_form stays its own: joined, his plain yes
+    would name no file, or one he was not shown. A resumed run re-asked answered questions (33 NO-WORD waits).
     Item ids (agent ids such as A) recur across runs and tasks: the run and, when both have one, the task must match too."""
     if gate in REPEAT_NEVER:
         return None
@@ -204,9 +218,9 @@ def _repeat(d, q, task, item, gate, run=''):
     for o in reversed(decisions.records(d)):
         if o.get('kind') == 'envfix' or o.get('gate') in REPEAT_NEVER or not same(o):
             continue
-        if _bare(o.get('ask') or o.get('question')) == _bare(q) and o.get('status') in ('answered', 'pending'):
+        if _bare(o.get('ask') or o.get('question')) == _bare(q) and o.get('status') in ('answered', 'pending') and not _rule_ended(o):
             return o
-        if gate == 'scope' and o.get('gate') == 'scope' and o.get('status') == 'pending':
+        if gate == 'scope' and o.get('gate') == 'scope' and o.get('status') == 'pending' and not (asked_files({'ask': q})[1] or asked_files(o)[1]):
             return o
     return None
 
@@ -529,20 +543,23 @@ def _wait(d, a):
     ids = a.get('ids') or {a['id']: a['id']}   # {the id as asked (printed): the record's}
     file = lambda i: osp.join(d, f'{ids[i]}.json')
 
-    def look(i):   # ('gone' | 'unreadable' | 'answered', record), None: open
+    def look(i):   # ('gone' | 'unreadable' | 'answered' | 'withdrawn', record), None: open
         x = _get(d, ids[i])   # read at the write's moment: a file mid-replace reads as None, gone only when it is not there
         if not x:   # unreadable over 5 s: corrupt, not mid-replace
             try:
                 return ('unreadable', x) if time.time() - osp.getmtime(file(i)) > 5 else None
             except OSError:
                 return ('gone', x)
-        return ('answered', x) if x.get('status') == 'answered' else None
+        return (x['status'], x) if x.get('status') in ('answered', 'withdrawn') else None
 
-    def done():   # one answer, or none left to wait for
+    def done():   # one answer or withdrawn question, or none left to wait for
         got = {i: look(i) for i in ids}
-        return got if all(got.values()) or any(g and g[0] == 'answered' for g in got.values()) else None
+        return got if all(got.values()) or any(g and g[0] in ('answered', 'withdrawn') for g in got.values()) else None
     got = wait_change(done, [d], a['max_minutes'] * 60, 3) or {i: look(i) for i in ids}
     for i, g in got.items():
+        if g and g[0] == 'withdrawn':
+            print(f"WITHDRAWN {i} by {g[1].get('withdrawnBy') or '?'}: {g[1].get('withdrawnWhy') or 'no reason given'}. No answer comes: stop waiting for it; still needed: decide ask anew")
+            continue
         if not g or g[0] != 'answered':
             print(f"PENDING {i} (no answer within {a['max_minutes']:g} min; wait again)" if not g else f'no decision {i}' + (f': {file(i)} does not parse' if g[0] == 'unreadable' else ''))
             continue
@@ -645,6 +662,9 @@ def _withdraw(d, a, crew):
     if was == 'answered':
         _end_copies(d, o)
         _say_merges(o)
+    elif was == 'pending' and not decisions.caller()['agent']:   # its asker may be waiting; who takes back its own question knows
+        from _kit import wake
+        wake.post(str(o.get('agent') or 'coordinator'), 'decide-answer', None, f"{a['id']}: withdrawn{f' ({why})' if (why := a['rationale']) else ''}")
     return 0
 
 
@@ -897,6 +917,9 @@ def _check(d, a, crew):
             why.append(f"{dd['id']} answered {neg} (\"{str(dd.get('answer'))[:60]}\"): a hold, never a word; it outranks older words and deploy.triggers auto")
             held = True
             break
+        if rid := _rule_ended(dd):
+            why.append(f"{dd['id']}: the owner took back standing rule {rid}: no word; ask him (decide ask)")
+            continue
         if _is_copy(dd) and (up := _get(d, dd['parentId'])) and not (up.get('status') == 'answered' and plain_yes(up.get('answer'), up.get('options'))):
             why.append(f"{dd['id']} copied the yes to {dd['parentId']}, which is {up.get('status')} \"{str(up.get('answer') or '')[:60]}\" now: no word")
             continue

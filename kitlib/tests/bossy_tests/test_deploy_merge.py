@@ -255,7 +255,12 @@ def test_cherry_pick_mr_on_the_deploy_branch_merges_as_is(kit_env, monkeypatch, 
     monkeypatch.setattr(pg, 'deploy_row', lambda *a: '')
     go = lambda **k: dm.deploy_merge(repo='/repo', to='prod', from_='main', mr=True, mrs=['java!9'], decision='d', **k)
     assert go() == 0 and st['merged'] == ['h1']
-    assert dm._direct_mrs({'repo': 'g/java'}, {'name': 'java'}, ['web!9'], 'prod') == ({}, False)   # another repo's ref is no MR of this checkout
+    target = {'1': 'main', '2': 'prod'}
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, no_memo=False: {'target_branch': target[a['n']]} if a['n'] in target else None)
+    read = lambda *m: dm._direct_mrs({'repo': 'g/java'}, {'name': 'java'}, list(m), 'prod')
+    assert all('mixes' in read(*m)[1] for m in (('java!1', 'java!2'), ('java!2', 'java!1'), ('web!9', 'java!2'))) and read('java!1') == ({}, '') and 'java!3' in read('java!1', 'java!3')[1]
+    monkeypatch.setattr(dm.khost, 'invoke', invoke)
+    assert dm._direct_mrs({'repo': 'g/java'}, {'name': 'java'}, ['web!9'], 'prod') == ({}, '')   # another repo's ref is no MR of this checkout
     assert go(check='x') == 1 and st['merged'] == ['h1']   # -Check has no worktree on this route
     monkeypatch.setattr(dm, 'decision_pin', lambda i: {'pinned': True, 'mrs': ['java!9'], 'commit': 'p1'})
     st['cherry']['aaaaaaa1'] = '+ h1'   # a pick not at or before the word's commit
@@ -668,7 +673,7 @@ def test_two_picks_on_one_yes_are_refused(kit_env, monkeypatch, capsys):
     monkeypatch.setattr(util, 'git', lambda *a, **k: ExeResult(0, 'abc1234', ''))
     monkeypatch.setattr(dm, '_target', lambda *a: ({'name': 'web'}, {'target': 'prod', 'branch': 'prod'}, 'main'))
     monkeypatch.setattr(dm, '_host_ha', lambda *a: {})
-    monkeypatch.setattr(dm, '_direct_mrs', lambda *a: ({'8': {'sha': 'h8'}, '9': {'sha': 'h9'}}, False))
+    monkeypatch.setattr(dm, '_direct_mrs', lambda *a: ({'8': {'sha': 'h8'}, '9': {'sha': 'h9'}}, ''))
     monkeypatch.setattr(dm, '_cherry_src', lambda *a: '')
     monkeypatch.setattr(dm, 'pin_refusal', lambda *a: ({}, ''))
     monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: pytest.fail('the word was used'))
@@ -685,3 +690,17 @@ def test_a_timed_out_word_lookup_is_no_refusal_and_drops_no_pin(monkeypatch):
     assert dm.deploy_word('env-a', '') == ('', proc.LOOKUP_TIMED_OUT)
     with pytest.raises(cli.Stop):
         dm.pin_word('env-a', '')
+
+
+@pytest.mark.real   # real bash: the exit codes of a pipeline are what is tested
+def test_a_busy_check_that_failed_is_not_idle():
+    """N606: a missing program or a typing mistake in ssh.busy gave no output, which counted as 'nothing runs' and the restart cut live work."""
+    import os, shutil, subprocess
+    from bossy.lib import deploys
+    git = shutil.which('git') or ''
+    bash = next(b for b in (os.path.join(os.path.dirname(os.path.dirname(git)), 'bin', 'bash.exe'), shutil.which('bash')) if b and os.path.isfile(b))
+    for busy, want in (("echo 'a b' | grep -E '[a] b'", 'BUSY=1\nLIVE=a b'), ("echo x | grep '[y]'", 'RESTART'), ("echo x | grep y | grep -v z", 'RESTART'), ('false', 'RESTART'), ('true', 'RESTART'),
+                       ('nosuchprog -eo args | grep y', 'CHECKFAIL=127 1'), ('false | grep y', 'CHECKFAIL=1 1'), ('nosuchprog', 'CHECKFAIL=127'), ("echo x | grep -E '('", 'CHECKFAIL=0 2'),
+                       ("echo 'x", 'CHECKFAIL='), ('exit 0', 'RESTART'), ('exit 3', 'CHECKFAIL=3')):
+        r = subprocess.run([bash, '-c', deploys.busy_check(busy) + '\necho RESTART'], capture_output=True, text=True, timeout=60)
+        assert r.stdout.strip().startswith(want) and ('RESTART' in r.stdout) == (want == 'RESTART'), (busy, r.stdout, r.stderr)
