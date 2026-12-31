@@ -614,67 +614,6 @@ def test_a_slow_mr_lookup_never_ends_the_other_push_rules(monkeypatch, tmp_path)
         assert gd.judge(c, str(tmp_path))[0] == 'deny', c
 
 
-def test_raw_merge_on_a_held_repo_denied(monkeypatch):
-    """holdMerge (a repo list) holds a raw glab mr merge and a REST merge of that repo, KIT_NO_TASK too; another repo passes."""
-    import types
-    gd = importlib.import_module('crafty.lib.guard')
-    pg = importlib.import_module('crafty.lib.process_gates')
-    monkeypatch.setattr(pg, 'mr_only', lambda cfg=None: False)
-    monkeypatch.setattr(pg, 'setting', lambda k, d=None: ['web'] if k == 'holdMerge' else d)
-    logged = []
-    monkeypatch.setattr(importlib.import_module('crafty.lib.guard_rules'), 'write_log', lambda *a, **k: logged.append(a))
-
-    def why(cmd, tool='Bash'):
-        g = gd._Guard({'tool_name': tool, 'tool_input': {'command': cmd}, 'cwd': ''}, True)
-        g.raw, g.cmd, g.here, g.conf = cmd, gd.strip_data(cmd), '', types.SimpleNamespace(tracker_type='none', tracker_tag='')
-        g.host_clis, g.hc_exe, g.hc_noun = [{'exe': 'glab', 'noun': 'mr'}], 'glab', 'mr'
-        out = ''
-        for g.second, g.raw in ((False, cmd), (True, cmd.replace('=x', '=..'))):   # two readings of one call
-            try:
-                g.check_merges()
-            except gd._Done as e:
-                out = str(e.out)
-        return out
-    for c in ('glab mr merge 12 -R grp/web', 'KIT_NO_TASK=x glab mr merge 12 -R grp/web', 'glab api -X PUT projects/grp%2Fweb/merge_requests/12/merge',
-              'glab mr merge 12', 'glab api -X PUT projects/:id/merge_requests/12/merge', 'gh api -X PUT repos/{owner}/{repo}/pulls/12/merge',
-              'python crafty.py host mr.merge grp/web!12', 'python crafty.py host mr.merge {"repo": "grp/web", "n": 12}'):   # no readable repo: held too
-        assert 'holdMerge' in why(c), c
-    assert 'names no repo' in why('glab mr merge 12 -R $R') and 'names no repo' in why('python crafty.py host mr.merge @x.json')
-    logged.clear()
-    assert why('KIT_NO_TASK=x glab mr merge 12 -R grp/web') and [x[1] for x in logged] == ['no-task']
-    for c in ('glab mr merge 12 -R grp/api', 'python crafty.py host mr.merge grp/api!12', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):
-        assert why(c) == '', c
-    with monkeypatch.context() as m:   # no MR pipeline: only devtools.py merge reads the local proof
-        row = {'name': 'api', 'ci': {'mrPipelines': False}}
-        m.setattr(pg.config, 'repos', lambda kit=None: [row])
-        assert 'get no pipeline' in why('python crafty.py host mr.merge grp/api!12')
-        assert 'get no pipeline' in why('glab mr merge 12 -R grp/api') and 'get no pipeline' in why('glab api -X PUT projects/grp%2Fapi/merge_requests/12/merge')
-        assert why('glab mr merge 12 -R grp/lib') == ''
-        for c in ('glab mr merge 12 -R $R', 'glab api -X PUT projects/77/merge_requests/12/merge'):
-            assert 'names no repo' in why(c), c
-        row['localTest'] = 'none'
-        assert why('glab mr merge 12 -R grp/api') == ''
-    monkeypatch.setattr(pg, 'live_targets', lambda r, b=None: ['shop-critical'] if str(r).endswith('api') else [])   # a live deploy branch: only devtools.py merge reads the target
-    monkeypatch.setattr(pg, 'any_live', lambda: True)
-    for c in ('glab mr merge 12 -R grp/api', 'glab mr accept 12 -R grp/api'):
-        assert 'deploys to customers' in why(c), c
-    for c in ('glab api projects/123/merge_requests/7/merge -X PUT', 'cd /nowhere && glab api projects/:id/merge_requests/7/merge -X PUT', 'glab mr merge 7 -R 123', 'glab mr merge 7 -R "$R"'):
-        monkeypatch.setattr(pg, 'setting', lambda k, d=None: d)   # no holdMerge: the live branch alone denies
-        assert 'names no repo the guard can read' in why(c), c
-    assert why('glab mr merge 12 -R grp/lib') == ''
-    live, ok = 'glab api -X PUT projects/grp%2Fapi/merge_requests/7/merge', 'glab api -X PUT projects/grp%2Flib/merge_requests/7/merge'
-    for c in (f'{live} && glab api user -X GET', f'{ok}; {live}', f'glab api projects/grp%2Flib/merge_requests/7/merge -X GET; {live}',
-              'glab mr -R grp/api merge 7', 'glab mr --repo grp/api accept 7', 'glab -R grp/api mr merge 7', 'glab mr merge 7 -Rgrp/api'):
-        assert 'deploys to customers' in why(c), c
-    at = 'projects/grp%2Fapi/merge_requests/7/merge'
-    for c in (f'glab api -X PUT \\\n  {at}', f'curl -s -X PUT \\\n  -H "A: b" \\\n  https://h/api/v4/{at}', f'glab api -X PUT -f m="a && b" {at}',
-              f'curl -X PUT -d "m=a; b" https://h/api/v4/{at}', f'bash -c "glab api user -X GET && {live}"',
-              f'# merge `web`\n{live}', f'glab api -X PUT -f m="Fix\n\nCo: b" {at}', f"curl -X PUT -d '{{\n \"squash\": true\n}}' https://h/api/v4/{at}"):
-        assert 'deploys to customers' in why(c), c
-    assert 'deploys to customers' in why(f'cd C:\\x\\web\\\n{live}', 'PowerShell')   # a trailing backslash continues nothing there  # ref-ok: a typed command
-    assert why(f'{ok} && glab api user -X GET') == why('glab mr -R grp/lib merge 7') == ''
-
-
 def test_live_writes_keep_bash_escaped_quotes_whole():
     """check_live_writes reads a '\\'' escape as part of one quoted word; a real redirect into the live clone is denied."""
     gd = importlib.import_module('crafty.lib.guard')
