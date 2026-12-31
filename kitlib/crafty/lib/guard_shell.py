@@ -1,7 +1,7 @@
 """Guard rule helpers: guard scope, Windows paths, bash words and shell variables, the python shim, Git Bash, parsers (moved from
 guard_scripts.py; the rule modules import them from here, guard_scripts re-exports them).
 Usage: imported by the guard rule modules (no CLI). Exit codes: none (library).
-Sections: L17-409 helpers"""
+Sections: L17-410 helpers"""
 import base64, json, os, re, time
 
 from _kit import paths
@@ -168,8 +168,9 @@ def py_code(words, args=False):
     j = at + 1
     while j < len(words):
         w = words[j]
-        if w == '-c':
-            return words[j + 2:] if args else words[j + 1] if j + 1 < len(words) else None
+        if m := re.match(r'(?s)-[bBdEiIOPqsSuvx]*c(.*)$', w):   # -uc too, and the code joined to it
+            at = j if m[1] else j + 1
+            return words[at + 1:] if args else m[1] or (words[at] if at < len(words) else None)
         if w == '-m':
             return None
         if re.match(r'^-[XW]$', w):
