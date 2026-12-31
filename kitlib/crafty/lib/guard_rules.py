@@ -116,7 +116,7 @@ _ENV_AT = [a + b for a in ('^', r'(?:[;&|({\n]|\$\()') for b in (r'\s*&\s*', r'\
 
 _TOK = re.compile(r'''(?s)(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'<>\\])+|>>?|<+|["'\\]''')   # shell words and redirect signs
 _DOC = re.compile(r'''(?ms)^([^\n]*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$''')
-_MATH = re.compile(r'\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]')   # a > in them compares
+_MATH = re.compile(r'''("(?:\\.|[^"\\])*"|'[^']*')|\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]''')   # a > in them compares; a quoted text (group 1) stays
 
 
 def _runs_text(t):
@@ -343,17 +343,17 @@ class _FileRules:
         docs = []
 
         def opener(m):   # a heredoc's body goes, the rest of its first line stays
-            if re.search(r'\b(ba|z|da)?sh\b|pwsh|powershell', m[1], re.I):   # ref-ok: a shell's name
+            if re.search(r'(?:^|[\s/\\])(?:(?:ba|z|da)?sh|pwsh|powershell)(?:\.exe)?(?=\s|$)', re.split(r'[;&|]', m[1])[-1], re.I):   # ref-ok: a shell's name
                 return m[0]
             docs.append(m[5])
             return f'{m[1]} <<kitdoc{len(docs) - 1} {m[4]}'
-        for w, _, base, seg in self.shell_commands(_MATH.sub('0', _DOC.sub(opener, self.raw)) if self.tn == 'Bash' else None):
-            if self.tn != 'Bash' and not (w and re.search(r'(?i)(?:^|[\\/])(?:git|python[\d.]*|py|node)(?:\.exe)?$', w[0])):
+        for w, _, base, seg in self.shell_commands(_MATH.sub(lambda m: m[1] or '0', _DOC.sub(opener, self.raw)) if self.tn == 'Bash' else None):
+            if self.tn != 'Bash' and not (w and re.search(r'(?i)(?:^|[\\/])(?:git|python[\d.]*|py|node|curl|wget|patch)(?:\.exe)?$', w[0])):
                 continue   # check_live_writes reads the cmdlets
             raw = _TOK.findall(seg)
             for op, to in zip(raw, raw[1:]):
                 if re.fullmatch(r'\d*>>?', op) and to[0] not in '<>' and w[:1] != ['[[']:
-                    yield 'to', ''.join(bash_words(to)), base
+                    yield 'to', ''.join(bash_words(to)) if self.tn == 'Bash' else re.sub('["\']', '', to), base
             if not w:
                 continue
             leaf, a = re.sub(r'(?i)^.*[\\/]|\.exe$', '', w[0]).lower(), w[1:]
@@ -1300,7 +1300,7 @@ class _CommandRules:
             if not w and len(tk) > 1:
                 tk = tk[1:]
                 w = tk[0]
-            pa = [x for x in tk[1:] if not x.startswith('-')]
+            pa = [x for k, x in enumerate(tk) if k and not x.startswith('-') and not re.match(r'(?i)-(?:Value|InputObject|ItemType|Encoding)$', tk[k - 1])]
             if re.match(rf'^({CD_WORDS})$', w, re.I):
                 cur = (pa[0] if is_rooted(pa[0]) else (_jp(cur, pa[0]) if cur and '$' not in pa[0] else None)) if pa else None
                 continue
