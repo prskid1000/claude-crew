@@ -121,10 +121,10 @@ def test_every_later_tester_joins_the_item_the_same_way(second):
         assert '500 at times' in said and any(c.get('result') == 'NOT_TESTED' for c in rows.values() if isinstance(c, dict)), rows
         assert 'form a' in rows['C4']['observed'] and 'form b' in rows['C4']['observed'], rows
         forms = [OPEN | {'id': 'C5'}, check('C5', 'PASS')]
-        for two in (forms, forms[::-1], [OPEN | {'id': 'C5', 'observed': o} for o in 'ab']):   # two forms of one check from one tester: the untested one stays
+        for two in (forms, forms[::-1], [OPEN | {'id': 'C5', 'screen': o} for o in ('List', 'Edit')]):   # two forms of one check from one tester: the untested one stays
             _, rows, calls, _ = one_testy({'test:F1': {**checks('F1', *pad, check('C3', 'PASS_WITH_NOTE', observed='label odd')), 'handoff': 'h.md'}, 'handoff:F1': checks('F1', *two, check('C3', 'PASS_WITH_NOTE', observed='500 at times')),
                                            'audit:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}, 'retest-strong:F1': checks('F1', OPEN | {'id': 'C5'})})
-            assert 'NOT_TESTED' in json.dumps(rows) and all(n in next(c['prompt'] for c in calls if c['label'] == 'audit:F1') for n in ('label odd', '500 at times')), rows
+            assert 'NOT_TESTED' in json.dumps(rows) and ('screen' not in two[0] or two[0]['screen'] == two[1]['screen'] or {'List', 'Edit'} <= {c['screen'] for c in rows.values() if isinstance(c, dict) and 'screen' in c}) and all(n in next(c['prompt'] for c in calls if c['label'] == 'audit:F1') for n in ('label odd', '500 at times')), rows
 
 
 @pytest.mark.real
@@ -140,6 +140,15 @@ def test_no_form_of_an_open_check_is_lost(second, two):
     _, rows, calls, _ = one_testy({**replies, f'{second}:F1': checks('F1', *rs)}, args={**RUNS[0][0], **({'localEnv': 'dev'} if second == 'envfix-retest' else {})})
     got = [c['result'] for k, c in {'C2': OPEN, **rows}.items() if k.startswith('C2') and isinstance(c, dict)]
     assert f'{second}:F1' in [c['label'] for c in calls] and sorted(got) == sorted((two[1], two[3])), (rows, [c['label'] for c in calls])
+
+
+@pytest.mark.real
+def test_each_form_is_answered_under_its_own_number():
+    """C2 passed, its other form C2b open: answers for both close C2b once; a second X1 that is no FAIL gets the next number."""
+    first = {**checks('F1', *(check(f'P{i}', 'PASS') for i in range(9)), check('C2', 'PASS'), OPEN | {'id': 'C2b', 'guideId': 'C2'}, check('X1', 'FAIL', defect='new', observed='wrong total')), 'handoff': 'h.md'}
+    more = checks('F1', check('C2', 'PASS'), check('C2b', 'PASS', observed='edit works'), check('X1', 'PASS_WITH_NOTE', observed='slow at times'))
+    _, rows, _, _ = one_testy({'test:F1': first, 'handoff:F1': more, 'audit:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}})
+    assert rows['C2b']['result'] == 'PASS' and rows['C2b']['observed'] == 'edit works' and rows['X2']['observed'] == 'slow at times' and not [k for k in rows if k in ('C2bb', 'C2c')], rows
 
 
 @pytest.mark.real

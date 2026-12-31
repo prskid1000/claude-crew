@@ -356,14 +356,15 @@ function adoptRetry(res, retry, note) {
  const tail = note ? ` (${note})` : '', failed = new Set(res.checks.filter((c) => c.result === 'FAIL').map((c) => c.id))
  const was = [...res.checks], untested = (c) => /^(NOT_TESTED|PENDING)$/.test(c.result), open = new Set(was.filter(untested))   // each open row takes one answer; two forms from one tester never take each other's row
  for (const c2 of retry.checks || []) {
-  const same = (c) => c.id === c2.id || c.guideId === c2.id, i = res.checks.findIndex((c) => same(c) && open.has(c))
+  const same = (c) => c.id === c2.id || c.guideId === c2.id, mine = (c) => c.id === c2.id || !retry.checks.some((r) => r.id === c.id)   // a form he answers under its own id is not this row's
+  const i = res.checks.findIndex((c) => same(c) && mine(c) && open.has(c))
   if (i >= 0) open.delete(res.checks[i])
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
   const taken = res.checks.some(same), own = /^X\d+$/.test(c2.id)   // every tester numbers his new defects from X1: a second one gets the next free number
   const told = own ? res.checks.some((c) => c.result === 'FAIL' && c.screen === c2.screen && c.observed === c2.observed) : failed.has(c2.id)
-  const had = was.filter(same), dup = res.checks.some((c) => same(c) && c.result === c2.result && [c2.observed, c2.observed + tail].includes(c.observed))
-  const form = untested(c2) || c2.result === 'PASS_WITH_NOTE' || !had.length || had.some(untested)   // another form of a check: a row of its own; a plain PASS says nothing new of a closed one
-  if (i < 0 && c2.result !== 'FAIL' && (!taken || (!own && form && !dup))) { res.checks.push({ ...c2 }); continue }
+  const had = was.filter((c) => same(c) && mine(c)), dup = res.checks.some((c) => same(c) && c.result === c2.result && ['screen', 'case', 'what_was_done'].every((k) => (c[k] || '') === (c2[k] || '')) && [c2.observed, c2.observed + tail].includes(c.observed))
+  const form = untested(c2) || c2.result === 'PASS_WITH_NOTE' || !was.some(same) || had.some(untested)   // another form of a check: a row of its own; a plain PASS says nothing new of a closed one
+  if (i < 0 && c2.result !== 'FAIL' && (!taken || (form && !dup))) { res.checks.push({ ...c2, ...(own && taken && { id: `X${maxX(res.checks) + 1}` }) }); continue }
   if (i < 0 && c2.result === 'FAIL' && !told) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed}${taken && !own ? ` (${vJoin(note, `${res.checks.some((c) => same(c) && /^PASS/.test(c.result)) ? 'contradicts' : 'another form of'} ${c2.id}`)})` : tail}` }); continue }
   const old = i < 0 && c2.result === 'FAIL' && !own && res.checks.find((c) => c.id === c2.id && c.result === 'FAIL')   // failed before: what he saw joins that row
   if (old && !String(old.observed).includes(c2.observed)) Object.assign(old, { observed: `${ends(old.observed)} A later tester: ${c2.observed}`, evidence: [...new Set([...(old.evidence || []), ...(c2.evidence || [])])] })
