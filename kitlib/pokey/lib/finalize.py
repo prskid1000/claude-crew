@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-245 helpers · L248-295 evidence · L298-494 guards · L497-722 check · L725-854 entry · L857-866 moved"""
+Sections: L21-245 helpers · L248-295 evidence · L298-494 guards · L497-727 check · L730-862 entry · L865-874 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -179,7 +179,7 @@ def file_findings(st, defects, done, save, x):
 
 
 def results_hash(checks):
-    """What decides a publish (result, class, known bug, cause, unproven): changed since the publish = a correction -Force publishes."""
+    """What decides a publish (result, class, known bug, cause, unproven): changed since the publish = a correction, published again in full."""
     return paths.hash_text(json.dumps([[*(s(c.get(k)) for k in ('id', 'result', 'defect', 'knownBug', 'subtask_id', 'cause')), is_unproven(c)]
                                        for c in L(checks)]))[:16]
 
@@ -278,7 +278,7 @@ def _gather(d, run_dir, code, res, check, results):
                 remap[leaf], leaf = nw, nw
             if not have(leaf):
                 src = e if osp.isabs(e) and osp.exists(e) else osp.join(d, e) if osp.exists(osp.join(d, e)) else next(
-                    (osp.join(r, f) for r, _, fs in os_.walk(run_dir) for f in fs if f.lower() == leaf.lower()), None)
+                    (osp.join(r, f) for r, _, fs in os_.walk(run_dir) if not re.search(r'[\\/]round(-\d+)?([\\/]|$)', r[len(run_dir):]) for f in fs if f.lower() == leaf.lower()), None)   # an earlier round proves nothing now
                 if not src:
                     lost.append((c, leaf))
                 elif not check:
@@ -661,7 +661,7 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     fj = f'{d}/finalize.json'
     pf = read_json(fj) if osp.exists(fj) else None
     if isinstance(pf, dict) and (s(pf.get('resultsHash')) != results_hash(checks) if pf.get('resultsHash') else osp.getmtime(osp.join(d, results)) > osp.getmtime(fj)):
-        say(f'{code}: changed since the last publish (a correction): finalize -Force publishes the report and task records again')
+        say(f'{code}: changed since the last publish (a correction): finalize publishes the comment, the report and the task records again')
     fail = False
     if lost_list:
         fail = True
@@ -683,6 +683,11 @@ def _check(x, a, files, v_text, renamed, remap, bad_names, bad_types, lost_list)
     if dups:
         fail = True
         say(f"{code} evidence check: duplicate check id(s) in results.json (merge or renumber them): {', '.join(dups)}")
+    ran = {s(c.get('id')).lower() for c in checks}
+    gone = [s(v) for v in L(x['item'].get('only')) if v and s(v).lower() not in ran] if x['item'].get('retest') and results == 'results.json' else []
+    if gone:
+        fail = True
+        say(f"{code} retest check: no row for {', '.join(gone)}, which this retest was asked to run again: run them, or add each as NOT_TESTED with env_fix")
     if x['twice']:
         fail = True
         say(f"{code} evidence check: {x['twice']}")
@@ -850,6 +855,9 @@ def finalize(*, run_dir, code, no_tracker=False, force=False, check=False, fix_n
                  else f"open (waiting for {', '.join(map(s, L(r.get('waitingFor'))))})" if r.get('waitingFor') else f"open ({s(r.get('keptOpen'))})")
         say(f"  {s(r.get('id'))}: {s(r.get('pass'))}/{s(r.get('total'))} pass, failed {s(r.get('fail'))}, new defects {int(r.get('newDefects') or 0)}, unproven {len(L(r.get('unproven')))}, known {len(L(r.get('known')))}, "
             f"not tested {s(r.get('notTested'))}, out of scope {int(r.get('outOfScope') or 0)}, pending {s(r.get('pending'))}, bug {s(r.get('bug'))}, {state}")
+    if lost := [s(r.get('id')) for r in out['subtasks'] if r.get('commentFailed')]:   # no comment, no status: not published
+        say(f"{code}: the results comment was not posted on {', '.join(lost)}, no status set: run the same finalize again", 'EXIT=1')
+        return 1
     say('EXIT=0')
     return 0
 

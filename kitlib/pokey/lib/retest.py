@@ -1,6 +1,6 @@
 """pokey retest: create a RETEST QA item for a live fix (same -Code replaces it).
 Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L12-84 retest"""
+Sections: L12-91 retest"""
 import json, os, os.path as osp, re, shutil
 
 from _kit.cli import aliases
@@ -64,19 +64,26 @@ def retest(*, run_dir, task, code, title='', mrs='', only: list = None, lane='')
 
 
 def archive_round(run_dir, code):
-    """Move an item's earlier round (finalize.json, held.json, results.json, results-retry.json) into <code>/round-<n>/ so the code tests afresh; -> its line."""
+    """Move an item's earlier round (finalize.json, held.json, results.json, results-retry.json) and its pictures (shots/, evidence/,
+    evidence-renames.json) into <code>/round[-<n>]/ so the code tests afresh; -> its line."""
     from pokey.lib.common import naming_next
     old = [p for p in (osp.join(f'{run_dir}/{code}', n) for n in ('finalize.json', 'held.json', 'results.json', 'results-retry.json')) if osp.exists(p)]
     if not old:
         return []
     arc = osp.join(f'{run_dir}/{code}', naming_next('round', '', f'{run_dir}/{code}'))
     os.makedirs(arc, exist_ok=True)
+    moved = 0
     for f in old:
         if osp.exists(f):   # another worker's results saved may have moved it first
             try:
                 shutil.move(f, arc)
+                moved += 1
             except FileNotFoundError:
                 pass
+    for n in ('shots', 'evidence', 'evidence-renames.json') if moved else ():   # old pictures are no proof of the new build
+        if osp.exists(p := osp.join(f'{run_dir}/{code}', n)):
+            os.replace(p, osp.join(arc, n))
+            old.append(p)
     return [f"archived the earlier round of {code} ({', '.join(osp.basename(f) for f in old)}) to {arc}"]
 
 
