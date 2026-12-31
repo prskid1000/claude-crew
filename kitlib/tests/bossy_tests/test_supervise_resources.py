@@ -1,6 +1,7 @@
 """supervise resources (bossy/lib/supervise_resources.py): the untracked-MR WATCH (CI-only MRs need no task, failed changes re-asked, answers kept), the prior's foreign tag, no_mrs, the split modules' re-exports.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-resources. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime as dt, re
+import datetime as dt, json, os, re
+import os.path as osp
 
 import pytest
 
@@ -477,3 +478,41 @@ def test_a_quiet_shell_is_named_after_half_an_hour_whatever_ran_before(kit_env, 
     now = datetime.datetime.now(datetime.timezone.utc)
     shells.shell_sweep({'shells': {'1@x': {'listed': True, 'age': 900}}}, now, procs=[], sampler=lambda pids: {}, gap_seconds=0)
     assert shells._p('supervise.shellStuckMinutes') == 30 and not [o for o in log.read_log(['params'], now) if o.get('key') == 'supervise.shellStuckMinutes']
+
+
+def test_local_env_queued_agent_waits_and_idle_log_spikes(kit_env):
+    """status_waits hook: an env-queued agent is WAITING while the controller beats; an idle log keeps its size, so its first errors flag."""
+    import time
+    from _kit import jsonio, paths, proc
+    from bossy.lib import hooks, localenv_supervise as le
+    me, d = os.getpid(), paths.kit_path('localenv', create=True)
+    st = {'loop': {'beat': paths.kit_stamp(), 'pid': me, 'pstart': proc.pid_start(me)}, 'train': {'id': 't1', 'phase': 'waiting for build'},
+          'requests': [{'agent': 'devy-1', 'kind': 'deploy', 'id': 'q1', 'status': 'queued'}, {'agent': 'devy-2', 'kind': 'deploy', 'id': 'q2', 'status': 'done'}]}
+    jsonio.write_atomic(osp.join(d, 'rm.json'), json.dumps(st))
+    w = hooks.run('status_waits')
+    assert [x['agent'] for x in w] == ['devy-1'] and w[0]['why'] == 'rm deploy q1 queued, train t1 waits for build', w
+    jsonio.write_atomic(osp.join(d, 'rm.json'), json.dumps({**st, 'loop': {**st['loop'], 'beat': '2020-01-01T00:00:00Z'}}))
+    assert hooks.run('status_waits') == []   # no controller beat: STUCK rules again
+    lg = osp.join(paths.kit_path('localenv-logs', create=True), 'rm-api.log')
+    with open(lg, 'w', encoding='utf-8') as fh:
+        fh.write('started\n')
+    os.utime(lg, (time.time() - 30 * 86400,) * 2)
+    assert le.log_spikes([]) == []   # idle past localEnv.logWindowHours: its size kept
+    with open(lg, 'a', encoding='utf-8') as fh:
+        fh.write('ERROR boom\n')
+    assert [f['what'] for f in le.log_spikes([])] == [f'ERROR SPIKE: 1 new error line(s) in {osp.abspath(lg)}']
+
+
+def test_local_env_flag_once_past_an_unread_status(kit_env, monkeypatch):
+    """A dead train and expired marks flag once: a status that could not be read between two sweeps does not bring them back."""
+    from _kit import jsonio, paths, proc
+    from bossy.lib import localenv_supervise as le
+    jsonio.write_atomic(osp.join(paths.kit_path('localenv', create=True), 'rm.json'), '{}')
+    for n, v in (('_has_local', lambda: True), ('_background', lambda *a: []), ('log_spikes', lambda *a: []), ('dep_source_flags', lambda: [])):
+        monkeypatch.setattr(le, n, v)
+    good = json.dumps([{'env': 'rm', 'services': [], 'trainDead': {'id': 't1', 'phase': 'build', 'why': 'x'}, 'marks': {'expired': ['m1'], 'baseline': 'b', 'binlogDays': 30}}])
+    seen = []
+    for out, code in ((good, 0), ('', -1), (good, 0)):
+        monkeypatch.setattr(le, 'read_env_status', lambda sw, out=out, code=code: proc.ExeResult(code, out, '', code < 0))
+        seen.append([f['what'].split(':')[0] for f in le.supervise_flags_local_env() if 'what' in f])
+    assert seen == [['TRAIN STALLED', 'MARKS EXPIRED'], ['LOCAL ENV STATUS unread this sweep'], []]

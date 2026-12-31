@@ -98,7 +98,6 @@
   "deploy.planCacheMinutes": "config tier=behaviour fixed=onesided default=60 unit=min",
   "deploy.wordsDays": "config tier=behaviour default=30 unit=d board=hidden",
   "deploy.waitRetryMinutes": "config tier=behaviour fixed=onesided default=20 unit=min",
-  "deploy.waitWordHours": "config tier=behaviour default=12 unit=h board=hidden",
   "deploy.autoDueMinutes": "config tier=behaviour default=30 unit=min board=hidden",
   "deploy.doneLookbackDays": "config tier=behaviour fixed=onesided default=3 unit=d",
   "deploy.inTestDueHours": "quantile tier=timing src=elapsed default=24 unit=h",

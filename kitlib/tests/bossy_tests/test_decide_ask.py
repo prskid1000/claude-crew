@@ -84,6 +84,8 @@ def test_the_owners_question_box_yes_is_a_scope_word_for_what_its_question_names
     assert check() == 1   # not answered yet
     assert answer('A', source='askuser') == 0 and check() == 0 and check(files=f + ',web/app/Token.ts') == 1 and check(files='') == 1
     assert answer('B', source='askuser') == 0 and check() == 1
+    for a, rc in (('A: Yes (Recommended)', 0), ('A: yes', 0), ('A: yes, but only the tests', 1), ('B: yes', 1), ('C: yes', 1), ('B: No', 1)):   # the box's own text, or a key and a yes
+        assert answer(a, source='askuser') == 0 and check() == rc, a
     assert answer('A') == 0 and check() == 1   # a re-answer never inherits the source
     assert answer('A', source='askuser', agent='devy-1') == 0 and check() == 1
     jsonio.write_state(osp.join(d, 'dec-old.json'), {**rec, 'id': 'dec-old', 'status': 'answered', 'answeredAt': '2026-01-01T00:00:00Z'})
@@ -103,8 +105,12 @@ def test_ask_and_answer_write_wake_rows(kit_env, capsys):   # the coordinator's 
     assert decide.decide('ask', kind='envfix', agent='devy-1', item='i1', question='The local DB is down: start it?') == 0
     did = capsys.readouterr().out.split()[1]
     assert decide.decide('answer', id_=did, answer='done: started', by='coordinator') == 0
+    d = decide.paths.kit_path('decisions', create=True)
+    jsonio.write_state(osp.join(d, 'dec-w1.json'), {'id': 'dec-w1', 'status': 'pending', 'kind': 'decision', 'agent': 'devy-1', 'item': 'i2', 'question': 'Blue?'})
+    assert decide.decide('withdraw', id_='dec-w1', by='owner', rationale='not needed') == 0
     rows = [json.loads(ln) for f in sorted(glob.glob(f'{wake.wake_dir()}/*.jsonl')) for ln in open(f, encoding='utf-8')]
-    assert [(r['agent'], r['source']) for r in rows] == [('coordinator', 'decide-ask'), ('devy-1', 'decide-answer')]
+    assert [(r['agent'], r['source']) for r in rows] == [('coordinator', 'decide-ask'), ('devy-1', 'decide-answer'), ('devy-1', 'decide-answer')]
+    assert rows[-1]['text'] == 'dec-w1: withdrawn (not needed)'
 
 
 def test_a_hold_answer_prints_the_agent_that_fixes_the_mrs(kit_env, capsys, monkeypatch):   # dec-still, dec-still-2: held for hours with no agent on them
@@ -182,6 +188,14 @@ def test_repeat_ask_reuses_the_earlier_record(kit_env, monkeypatch, capsys):
     decide._repeat_say('d', s, 'Allow b.java outside the area?', ['web!2'])
     assert s['id'] == 'dec-s1' and 'Also: Allow b.java' in recs[-1]['ask'] and recs[-1]['mrs'] == ['web!1', 'web!2'] and 'dec-s1 pending' in capsys.readouterr().out
     assert decide._repeat('d', 'Merge T1?', '', 'T1', 'merge', 'r1') is None
+    may = 'May f/T1 edit {}?'.format
+    assert decide._repeat('d', may('c.java'), 'T1', 'A', 'scope', 'r1') is None   # the one question form stays its own: a plain yes to it names its files
+    recs[:] = [{'id': 'dec-s2', 'run': 'r1', 'item': 'A', 'task': 'T1', 'ask': may('c.java'), 'gate': 'scope', 'status': 'pending'}]
+    assert decide._repeat('d', may('d.java'), 'T1', 'A', 'scope', 'r1') is None and decide._repeat('d', may('c.java'), 'T1', 'A', 'scope', 'r1')['id'] == 'dec-s2'
+    recs[:] = [{'id': 'dec-r1', 'run': 'r1', 'item': 'T1', 'ask': 'Skip it?', 'status': 'answered', 'answer': 'A', 'by': 'standing rule rule-x', 'source': 'rule'}]
+    for st, again in (('approved', True), ('revoked', False)):   # a rule the owner took back answers no more
+        outcomes.save_standing_rules([{'id': 'rule-x', 'status': st}])
+        assert bool(decide._repeat('d', 'Skip it?', '', 'T1', None, 'r1')) == again
 
 
 # ---- plan gate (owner 2026-12-07): briefy's summary is confirmed by the owner before /buildy starts
@@ -408,6 +422,9 @@ def test_wait_on_several_ids_returns_at_the_first_answer(tmp_path, capsys):
     wait = lambda *i: (decide._wait(str(tmp_path), {'id': '', 'ids': {x: {'b': 'dec-b'}.get(x, x) for x in i}, 'max_minutes': 0}), capsys.readouterr().out.splitlines())   # noqa: E731
     assert wait('dec-a', 'dec-b', 'dec-x') == (0, ['PENDING dec-a (no answer within 0 min; wait again)', 'ANSWERED dec-b: B', 'no decision dec-x'])
     assert wait('b') == (0, ['ANSWERED b: B'])   # printed as asked, not as the record names it
+    (tmp_path / 'dec-w.json').write_text(json.dumps({'id': 'dec-w', 'status': 'withdrawn', 'withdrawnBy': 'owner', 'withdrawnWhy': 'not needed'}), encoding='utf-8')
+    rc, out = wait('dec-w')
+    assert rc == 1 and out[0].startswith('WITHDRAWN dec-w by owner: not needed. No answer comes')
     assert wait('dec-a', 'dec-x')[0] == 1 and wait('dec-x') == (1, ['no decision dec-x'])
 
 

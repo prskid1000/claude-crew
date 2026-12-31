@@ -28,9 +28,9 @@ Exit codes: 0 ok · 1 problems found (lint, ACT/ASK audit findings) · 2 usage e
 a non-kit dir).
 
 Sections: L46-63 coverage · L65-80 paths · L82-153 state · L155-230 kitlog · L232-941 load · L943-1138 lint ·
-  L1140-1618 lint areas · L1620-1648 report · L1650-1949 lint command · L1951-2081 audit · L2083-2118 registry ·
-  L2120-2175 runOn · L2177-2263 tools · L2265-2679 registries · L2681-2982 arch lint · L2984-2989 words · L2993-3074 budget ·
-  L3077-3201 plugins · L3203-3443 state lint · L3445-3523 main"""
+  L1140-1618 lint areas · L1620-1648 report · L1650-1951 lint command · L1953-2083 audit · L2085-2120 registry ·
+  L2122-2177 runOn · L2179-2265 tools · L2267-2681 registries · L2683-2984 arch lint · L2986-2991 words · L2995-3076 budget ·
+  L3079-3203 plugins · L3205-3445 state lint · L3447-3525 main"""
 import ast, contextlib, datetime, fnmatch, functools, gc, html, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, time
 import os.path as osp
 from collections import Counter, defaultdict, deque
@@ -1678,11 +1678,13 @@ def org_terms_of(value):
 LINT_REUSE_MIN = 30   # pre-commit right after the agent's own clean lint: one full lint, not two (33 s a kit commit)
 
 def lint_key(k, flags):
-    """Hash of everything lint reads: tracked file list + texts, local-only list, the org-terms input."""
+    """Hash of everything lint reads: tracked file list + texts, the repo-only files (notes, CI), local-only list, the org-terms input."""
     import hashlib
     h = hashlib.sha1()
     for f in sorted(k.files):
         h.update(f.encode('utf-8') + b'\0' + (k.texts.get(f) or '').encode('utf-8', 'replace') + b'\0')
+    for f in k.repo_files:
+        h.update(f.encode('utf-8') + b'\0' + (read(osp.join(k.dir, f)) or '').encode('utf-8', 'replace') + b'\0')
     ot = flags.get('--org-terms') or ''
     h.update(json.dumps([k.local_only, ot, read(ot) if ot and osp.isfile(ot) else '']).encode('utf-8', 'replace'))
     return h.hexdigest()
