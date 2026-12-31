@@ -139,6 +139,19 @@ def test_a_spec_update_keeps_what_a_person_wrote(live_text):
     assert live_text[task] == grouped
 
 
+def test_a_spec_update_keeps_work_added_later(live_text):
+    """tracker scope -Add: an item with an id and a free-text scope both outlive every later spec update, a new item at the end too."""
+    from crafty.lib import tracker_verb as tv
+    task = tv.publish_task_spec({'title': 'Export', 'problem': 'The total is wrong.', 'goal': 'A right total.', 'items': [{'code': 'A-1', 'desc': 'read the file'}, {'code': 'A-2', 'desc': 'add the total'}],
+                                 'acceptance': ['two decimals'], 'proseOk': 'x'})['id']
+    tv.add_scope(task, ['QA1 the export is broken'])
+    tv.add_scope(task, 'also cover the PDF export')
+    for upd in ({'items': [{'code': 'A-1', 'desc': 'read the csv'}]}, {'items': [{'code': 'A-2', 'desc': 'add the day total'}]}, {'items': [{'code': 'A-3', 'desc': 'log it'}]}, {'acceptance': ['three decimals']}):
+        tv.publish_task_spec(upd, task=task)
+        assert all(live_text[task].count(x) == 1 for x in ('QA1 the export is broken', 'also cover the PDF export')), (upd, live_text[task])
+    assert all(x in live_text[task] for x in ('read the csv', 'add the day total', 'log it', 'three decimals')), live_text[task]
+
+
 def test_a_keyed_defect_keeps_what_a_person_wrote(live_text, monkeypatch, capsys):
     from _kit import tracker
     from crafty.lib import tracker_verb as tv
