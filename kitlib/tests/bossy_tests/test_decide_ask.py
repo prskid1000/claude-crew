@@ -4,6 +4,7 @@ Usage: python -X utf8 kitlib/tests/kit_tests.py --area decide-ask. Exit codes: p
 
 import json
 import os.path as osp
+import re
 
 import pytest
 
@@ -196,6 +197,25 @@ def test_repeat_ask_reuses_the_earlier_record(kit_env, monkeypatch, capsys):
     for st, again in (('approved', True), ('revoked', False)):   # a rule the owner took back answers no more
         outcomes.save_standing_rules([{'id': 'rule-x', 'status': st}])
         assert bool(decide._repeat('d', 'Skip it?', '', 'T1', None, 'r1')) == again
+
+
+def test_a_second_scope_question_names_the_files_of_the_first(kit_env, monkeypatch, capsys):
+    """One word must cover all files of a commit: two questions with a file each never did."""
+    monkeypatch.setattr(decide.decisions, 'caller', lambda *a: {'agent': '', 'session': 'x'})
+    opts = ['A: Yes — the file is edited', 'B: No — the file stays as it is']
+
+    def ask(files, run='r1'):
+        assert decide.decide('ask', run=run, agent='devy-1', item='fix/b1', gate='scope', context='today: the area ends there', question=f'May fix/b1 edit {files}?', options=opts, recommend='A', no_publish=True) == 0
+        i = re.findall(r'^DECISION (\S+)', capsys.readouterr().out, re.M)[-1]
+        return i, decide.asked_files(decide._get(decide.paths.kit_path('decisions'), i))[1]
+    answer = lambda i, a: decide.decide('answer', id_=i, answer=a, source='askuser', no_publish=True)
+    check = lambda files: decide.decide('check', gate='scope', item='fix/b1', branch='fix/b1', files=files)
+    (c, _), (cd, files) = ask('c.java'), ask('d.java')
+    assert files == {'c.java', 'd.java'} and decide._get(decide.paths.kit_path('decisions'), c)['status'] == 'withdrawn'
+    assert ask('c.java')[0] == cd and ask('e.java', 'r2')[1] == {'e.java'}   # the same ask again; another run's files stay out
+    assert answer(cd, 'A: Yes (Recommended)') == 0 and check('c.java,d.java') == 0 and check('c.java,f.java') == 1
+    (g, files) = ask('g.java')
+    assert files == {'c.java', 'd.java', 'g.java'} and answer(g, 'B') == 0 and ask('h.java')[1] == {'h.java'}   # refused files are not named again
 
 
 # ---- plan gate (owner 2026-12-07): briefy's summary is confirmed by the owner before /buildy starts

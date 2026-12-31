@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-193 helpers · L196-315 ask · L318-396 list · L399-535 answer · L538-568 wait · L571-808 record · L811-1014 check ·
-  L1017-1072 verb"""
+Sections: L22-193 helpers · L196-355 ask · L358-436 list · L439-575 answer · L578-608 wait · L611-848 record · L851-1054 check ·
+  L1057-1112 verb"""
 import datetime, functools, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -225,6 +225,42 @@ def _repeat(d, q, task, item, gate, run=''):
     return None
 
 
+def _all_files(d, q, run):
+    """A question of the form scope_form, with each file already asked for on that branch in this run (open, or answered with a plain yes): a check of several files
+    counts one word only. A file whose last answer was anything else is left out. Any other question: as it is."""
+    branch, new = asked_files({'ask': q})
+    if not new:
+        return q
+    have = set()
+    for o in sorted(decisions.records(d), key=lambda r: str(r.get('answeredAt') or r.get('at') or '')):
+        b, files = asked_files(o)
+        if o.get('kind') == 'envfix' or o.get('run') != run or b.lower() != branch.lower():
+            continue
+        if o.get('status') == 'pending' or o.get('status') == 'answered' and plain_yes(o.get('answer'), o.get('options')):
+            have |= files
+        elif o.get('status') == 'answered':
+            have -= files
+    return scope_form(branch, sorted(have | new))
+
+
+def _join_older(d, o):
+    """The open questions of the run whose files o names too: withdrawn, so the owner sees one."""
+    branch, files = asked_files(o)
+    for r in decisions.records(d) if files else []:
+        b, fs = asked_files(r)
+        if not fs or not fs <= files or r['id'] == o['id'] or r.get('kind') == 'envfix' or r.get('run') != o.get('run') or b.lower() != branch.lower():
+            continue
+        f = osp.join(d, f"{r['id']}.json")
+        with locks.locked(f):
+            r = jsonio.read_json(f) or {}
+            if r.get('status') != 'pending':   # answered meanwhile: his word stays
+                continue
+            r.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy='decide', withdrawnWhy=f"its files are now in {o['id']}: wait for that one", statusBefore='pending', recordedBy=decisions.caller())
+            jsonio.write_state(f, r, 2)
+        log.write_log('decisions-log', 'withdrawn', {k: r.get(k) for k in ('id', 'gate', 'item', 'withdrawnBy', 'withdrawnWhy', 'recordedBy')})
+        print(f"WITHDRAWN {r['id']}: {r['withdrawnWhy']}")
+
+
 def _repeat_say(d, o, q, mrs=(), no_publish=False):
     """Print the earlier ask's state; a new scope question joins the pending one (record, contracts note, tracker list), so the
     owner's one answer covers only files the owner was shown."""
@@ -255,6 +291,8 @@ def _ask(d, a):
     if gap:
         util.emit(gap)
         return 1
+    if a['kind'] != 'envfix' and a['gate'] not in REPEAT_NEVER:
+        a = {**a, 'question': _all_files(d, a['question'], a['run'])}
     q = a['question'] + (f" (checked: {a['diagnostic']})" if a['diagnostic'] else '')
     ctx = re.sub(r'^today\s*:\s*', '', a['context'].strip(), flags=re.I).rstrip('.') if a['context'] else ''
     shown = (f'Today: {ctx}. ' if a['context'] else '') + q.strip() + (f" Not sure? The default is {a['recommend']}." if a['kind'] == 'decision' and a['recommend'] and not a['fyi'] else '')
@@ -271,6 +309,8 @@ def _ask(d, a):
         o.update(status='answered', answer=sr[0], by=f'standing rule {sr[1]}', source='rule', answeredAt=o['at'])
     o['question'], o['ask'] = shown, q   # standing rules match the bare ask
     _save(d, o)
+    if a['kind'] != 'envfix' and a['gate'] not in REPEAT_NEVER:
+        _join_older(d, o)
     if task:
         _track_decision(task, o['id'])
     if not sr:   # the coordinator's wake wait brings the ask (bossy SKILL E1, E4)
