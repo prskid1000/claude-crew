@@ -1,15 +1,16 @@
 """crafty check: gated stack steps (step runners, Use-Lock coordination, and E2E lane helpers); a kit checkout: -Step test runs pytest on -Tests.
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
-  [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-Full] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
+  [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-Full] [-KnownBugs] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
-Sections: L23-71 lock · L74-168 repo · L171-228 python env · L231-329 e2e lanes · L332-521 e2e · L524-552 migrations ·
-  L555-1037 steps
+Sections: L24-72 lock · L75-194 repo · L197-254 python env · L257-355 e2e lanes · L358-547 e2e · L550-578 migrations ·
+  L581-1069 steps
 """
 import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
 
 from _kit import cli, paths
 from _kit.os_ import agent_id
+from _kit.paths import walk_up
 from _kit.config import setting, value
 from _kit.jsonio import read_json, read_text, write_atomic
 from _kit.proc import python_exe
@@ -80,31 +81,56 @@ def _lines(d, *a):
     return [l for l in o.splitlines() if l] if rc == 0 else []
 
 
+EMPTY_TREE = '4b825dc642cb6eb9a060e54bf8d69288fbee4904'   # git's own name of a tree without files
+
+
 def wt_target(d):
     """Return tracked target branch stored in worktree's claude-target metadata file."""
     rc, g = _git(d, 'rev-parse', '--git-dir')
     g = g.strip()
     if rc or not g:
-        return ''
+        _silent(d, 'rev-parse')
     g = g if osp.isabs(g) else osp.join(d, g)
     return ((read_text(osp.join(g, 'claude-target')) or '').splitlines() or [''])[0].strip()
 
 
 def merge_base(d):
-    """The commit HEAD left its target at (else the default branch, else the upstream); None: none found."""
+    """The commit HEAD left its target at (else the default branch, the repo's configured target, main, master, else the upstream: a pushed branch's own copy hides its commits); None: none found."""
     t = wt_target(d)
-    refs = [x for x in (f'origin/{t}' if t else '', (_lines(d, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD') or [''])[0], '@{upstream}') if x]
+    rc, top = _git(d, 'symbolic-ref', '-q', '--short', 'refs/remotes/origin/HEAD')
+    if rc not in (0, 1):   # 1: not set
+        _silent(d, 'symbolic-ref')
+    own = (check_repo(d).get('conf') or {}).get('target')
+    refs = [x for x in (f'origin/{t}' if t else '', top.strip(), f'origin/{own}' if own else '', 'origin/main', 'origin/master', '@{upstream}') if x]
     for r in refs:
         rc, o = _git(d, 'merge-base', 'HEAD', r)
+        if rc < 0:
+            _silent(d, 'merge-base')
         if rc == 0 and o.strip():
             return o.strip()
     return None
 
 
+def _silent(d, verb):
+    print(f'[check] exit 5: git {verb} gave no answer in {d}: what changed is unknown, not a pass')
+    raise SystemExit(5)
+
+
+def _must(d, verb, *a, none=()):
+    """git's lines; no answer ends the check with 5 (none: the exit codes that mean no match)."""
+    rc, o = _git(d, '-c', 'core.quotePath=false', verb, *a)
+    return [x for x in o.splitlines() if x] if rc == 0 or rc in none else _silent(d, verb)
+
+
 def changed_files(d):
-    """List absolute paths of existing files added/modified since merge-base plus untracked files."""
-    top, base = _git(d, 'rev-parse', '--show-toplevel')[1].strip(), merge_base(d)
-    ls = _lines(d, '-c', 'core.quotePath=false', 'diff', '--name-only', '--diff-filter=ACMR', base or 'HEAD', '--', '.') + _lines(d, '-c', 'core.quotePath=false', 'ls-files', '--others', '--exclude-standard', '--full-name', '--', '.')
+    """List absolute paths of existing files added/modified since merge-base plus untracked files. A git that fails ends the check with 5; a folder
+    in no repo has none."""
+    rc, top = _git(d, 'rev-parse', '--show-toplevel')
+    if rc and not any(osp.exists(osp.join(x, '.git')) for x in walk_up(d)):
+        return []
+    top = top.strip() if rc == 0 else _silent(d, 'rev-parse')
+    base = merge_base(d) or (EMPTY_TREE if _git(d, 'rev-parse', '-q', '--verify', 'HEAD')[0] == 1 else 'HEAD')   # no commit yet: every file
+    ls = _must(d, 'diff', '--name-only', '--diff-filter=ACMR', base, '--', '.') + _must(d, 'ls-files', '--others', '--exclude-standard', '--full-name', '--', '.')
     return list(dict.fromkeys(p for p in (osp.abspath(osp.join(top, x)) for x in ls) if osp.exists(p)))
 
 
@@ -674,7 +700,7 @@ TOUCHED_MAX = 20   # param-ok: half the suite may name one class (a base entity)
 def naming_tests(d, names, have):
     """Tests of d that mention a changed class by its whole name, most mentions first, at most TOUCHED_MAX -> (paths, how many more)."""
     names, hits = [n for n in dict.fromkeys(names) if re.fullmatch(r'\w+', n)], {}
-    for ln in _lines(d, '-c', 'core.quotePath=false', 'grep', '-Fwc', *(x for n in names for x in ('-e', n)), '--', '.') if names else []:
+    for ln in _must(d, 'grep', '-Fwc', *(x for n in names for x in ('-e', n)), '--', '.', none=(1,)) if names else []:
         f, _, n = ln.rpartition(':')
         if re.search(r'(?:Test|Tests|IT)\.\w+$', f) and osp.abspath(osp.join(d, f)) not in have:
             hits[osp.abspath(osp.join(d, f))] = int(n)
@@ -747,9 +773,10 @@ def full_run(d, st, show, asked):
 
 def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'test', 'e2e', 'build', 'format', 'migrations'] = 'quick', tests='',
           files='', all_tests: bool = False, since='', show: bool = False, touched: bool = False, real_angular: bool = False, force: bool = False,
-          lane='', agent='', cmd='', full: bool = False):
+          lane='', agent='', cmd='', full: bool = False, known_bugs: bool = False):
     """Run the `crafty check` verb across detected project stack steps. -Agent: names the build's owner when the session has none.
-    -Cmd (test step): a targeted test run the step cannot start itself, run by the kit on a clean head and recorded with its test count."""
+    -Cmd (test step): a targeted test run the step cannot start itself, run by the kit on a clean head and recorded with its test count.
+    -KnownBugs: runs the tests of repos[].ci.knownBugGroups too."""
     if agent:
         os.environ.setdefault('KIT_AGENT', agent)
     given = cmd
@@ -837,7 +864,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 pat = ['{name}_test']
             else:
                 pat = ['{name}.spec', '{name}.test']
-            tracked = _lines(d, 'ls-files')
+            tracked = _must(d, 'ls-files') if chg else []
             found = []
             for cf in chg:
                 n = re.sub(r'(?i)\.(spec|test)$', '', osp.splitext(osp.basename(cf))[0])
@@ -911,6 +938,11 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 return rc
         if s != 'lint' and not given:
             cmd = ct.add_reactor_test_flags(cmd, ck)   # compile too
+        left = ''
+        if s == 'test' and not given and not known_bugs:
+            cmd, left = ct.leave_known_bugs(cmd, d, ((ck['repo']().get('conf') or {}).get('ci') or {}).get('knownBugGroups'), tl)
+            if left:
+                print(f'[check] test: {left}')
         if '{files}' in cmd and not files and step == 'quick' and (s == 'lint' or (s == 'compile' and st['stack'] == 'python')):
             ext = r'(?i)\.(py|pyi)$' if st['stack'] == 'python' else r'(?i)\.(ts|tsx|mts|cts|js|jsx|mjs|cjs)$'
             rel = [osp.relpath(f, d) for f in changed_files(d) if re.search(ext, f)]   # relative: absolute paths overflow cmd.exe's 8191 chars
@@ -993,7 +1025,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             if inc and run_log and RECREATE_RX.search(read_text(run_log) or ''):   # stale incremental javac output: one full rerun
                 print(f"[check] {s}: javac 'Attempt to recreate' (stale incremental output): rerunning once with -Force")
                 return check(dir=dir, step=step, tests=tests, files=files, all_tests=all_tests, since=since, show=show, touched=touched,
-                             real_angular=real_angular, force=True, lane=lane)
+                             real_angular=real_angular, force=True, lane=lane, known_bugs=known_bugs)
             if rc:   # a code failure (not gate / unrun / kill) is kept
                 if slot and run_log and not refused and rc > 0 and rc not in FREE_RC:
                     cs.save_stamp(d, slot, rc, run_log, cs.run_failures((read_text(run_log) or '').splitlines()), ck)
@@ -1003,7 +1035,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 print(f'[check] exit 5: {m.group(1)} spec(s) NOT RUN by the unit runner: not a pass (log {run_log})')
                 return 5
             if s == 'test' and tl and re.search(r'\b(mvn|mvnw|mvnd)\b', cmd) and not ct.tests_ran(d, bt0.timestamp()):   # its flags let a name that matches nothing pass
-                print(f'[check] exit 5: no test ran for -Tests {tests}: no such test class (not a pass)')
+                print(f'[check] exit 5: no test ran for -Tests {tests}: no such test class (not a pass){"; " + left if left else ""}')
                 return 5
             if s == 'test' and tl and re.search(r'\bdotnet\b.*\btest\b', cmd):
                 log = read_text(run_log) or ''
@@ -1013,7 +1045,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
             if s == 'test' and not unrun:
                 count = test_count(read_text(run_log) or '')
                 if count == 0 or given and count is None:
-                    print(f'[check] exit 5: {"no test ran" if count == 0 else "no test count in the output"}: not a pass, no merge proof (log {run_log})')
+                    print(f'[check] exit 5: {"no test ran" if count == 0 else "no test count in the output"}: not a pass, no merge proof (log {run_log}){"; " + left if left else ""}')
                     return 5
             if s == 'build' and not unrun:
                 cs.save_check_build(d, cmd, bt0, ck)
@@ -1026,7 +1058,7 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 print(f'[check] {s}: files changed during the run (git status): no merge proof recorded')
             else:
                 record_proof(d, tree, s, any((st['commands'] or {}).get(x) for x in PROOF_STEPS[:-1]),
-                             **({'cmd': given, 'exit': 0, 'tests': count} if given else {}))
+                             **({'cmd': given, 'exit': 0, 'tests': count} if given else {'left_out': left} if left else {}))
                 if tree != _git(d, 'rev-parse', 'HEAD^{tree}')[1].strip():
                     print('[check] merge proof is for the working tree, not HEAD: commit, ignore or remove what git status lists')
     if not show and not ran:

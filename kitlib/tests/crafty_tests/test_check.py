@@ -300,7 +300,8 @@ def test_cmd_run_is_the_proof_only_with_a_test_count(kit_env, tmp_path, monkeypa
         assert run('npx jest a.spec.ts') == 5 and 'targeted tests' in lacks()
     said[0] = 'Tests:       13 passed, 13 total'
     assert run('npx jest a.spec.ts') == 0 and 'targeted tests' not in lacks()
-    rec = json.loads(open(pipes._proof_file(git('rev-parse', 'HEAD^{tree}'))).read())['test']
+    row = lambda d: json.loads(open(pipes._proof_file(pipes.work_tree(str(d)))).read())['modules']['.']['test']
+    rec = row(repo)
     assert (rec['cmd'], rec['exit'], rec['tests']) == ('npx jest a.spec.ts', 0, 13)
     assert run('mvn test') == 0 and run('npx jest -c D:/w/jest.config.js a') == 0
     for bad in ('echo 13 passed', 'python -c "print(1)" pytest', 'npx jest a && echo 1 passed', 'python D:/x/fake.py pytest', 'node D:/x/fake.js --test', 'npx cowsay "13 passing" jest',
@@ -314,6 +315,9 @@ def test_cmd_run_is_the_proof_only_with_a_test_count(kit_env, tmp_path, monkeypa
         (ng / f).write_text(t)
     for said[0], rc in (('20 passed, 0 failed, 2 not run', 5), ('20 passed, 0 failed, 0 not run', 0)):
         assert check(dir=str(ng), step='test', tests='src/a.spec.ts') == rc
+    subprocess.run(['git', 'init', '-q', str(ng)], check=True)   # the proof says what was left out
+    monkeypatch.setattr(importlib.import_module('crafty.lib.container_tests'), 'leave_known_bugs', lambda cmd, *a: (cmd, '3 left out'))
+    assert check(dir=str(ng), step='test', tests='src/a.spec.ts') == 0 and row(ng)['left_out'] == '3 left out'
     (repo / 'dirty.py').write_text('x')
     with pytest.raises(cli.Stop):
         run('npx jest a.spec.ts')
@@ -462,3 +466,78 @@ module.exports = { DiagnosticCategory: { Error: 1 }, flattenDiagnosticMessageTex
     r = subprocess.run([shutil.which('node'), tool, str(ts), 'tsconfig.json', 'HEAD', '5.0'], cwd=str(app), capture_output=True, text=True, encoding='utf-8')
     assert r.returncode == 0 and r.stdout.split('\n') == ['changed.ts=changed old', 'deleted.ts=deleted old', 'same.ts=same old', 'TS-ERRORS 3', ''], r.stdout + r.stderr
     assert not (app / 'deleted.ts').exists()
+
+
+@pytest.mark.real
+def test_a_git_that_fails_is_not_nothing_changed(monkeypatch, tmp_path):
+    """changed_files ends the check with 5 when git gives no answer; a folder in no repo has no change, a repo without a commit has all."""
+    import os
+    import subprocess
+    ck = __import__('importlib').import_module('crafty.lib.check')
+    (tmp_path / 'a.py').write_text('1')
+    outside = subprocess.run(['git', '-C', str(tmp_path), 'rev-parse'], capture_output=True).returncode
+    with monkeypatch.context() as mp:   # the runner's temp folder stands below the kit's own .git
+        mp.setattr(ck, 'walk_up', lambda d: [d])
+        assert not outside or ck.changed_files(str(tmp_path)) == []
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
+    assert [os.path.basename(f) for f in ck.changed_files(str(tmp_path))] == ['a.py']
+    real = ck._git
+    for verb, code in (('diff', 128), ('ls-files', -1), ('merge-base', -1), ('rev-parse', -1), ('symbolic-ref', -1), ('--git-dir', -1)):
+        monkeypatch.setattr(ck, '_git', lambda d, *a, verb=verb, code=code: (code, '') if verb in a else real(d, *a))
+        with pytest.raises(SystemExit) as e:
+            ck.changed_files(str(tmp_path))
+        assert e.value.code == 5, verb
+    monkeypatch.setattr(ck, '_git', lambda d, *a: (-1, '') if 'grep' in a else real(d, *a))
+    with pytest.raises(SystemExit):
+        ck.naming_tests(str(tmp_path), ['A'], set())
+    monkeypatch.setattr(ck, '_git', real)
+    assert ck.naming_tests(str(tmp_path), ['A'], set()) == ([], 0)   # no match is an answer
+    # a pushed branch is not compared with its own copy
+    git = lambda *a: subprocess.run(['git', '-C', str(tmp_path), '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True)
+    git('add', '-A'), git('commit', '-qm', 'one'), git('update-ref', 'refs/remotes/origin/main', 'HEAD'), git('switch', '-qc', 'f')
+    (tmp_path / 'b.py').write_text('1')
+    git('add', '-A'), git('commit', '-qm', 'two'), git('update-ref', 'refs/remotes/origin/f', 'HEAD')
+    git('config', 'remote.origin.url', 'x'), git('config', 'remote.origin.fetch', '+refs/heads/*:refs/remotes/origin/*'), git('config', 'branch.f.remote', 'origin'), git('config', 'branch.f.merge', 'refs/heads/f')
+    assert [os.path.basename(f) for f in ck.changed_files(str(tmp_path))] == ['b.py']
+    git('symbolic-ref', 'refs/remotes/origin/HEAD', 'refs/remotes/origin/master')   # a default branch that is gone
+    assert [os.path.basename(f) for f in ck.changed_files(str(tmp_path))] == ['b.py']
+    with monkeypatch.context() as mp:   # no main at all: the repo's configured target
+        git('update-ref', 'refs/remotes/origin/develop', 'refs/remotes/origin/main'), git('update-ref', '-d', 'refs/remotes/origin/main')
+        mp.setattr(ck, 'check_repo', lambda d: {'conf': {'target': 'develop'}})
+        assert [os.path.basename(f) for f in ck.changed_files(str(tmp_path))] == ['b.py']
+        git('update-ref', 'refs/remotes/origin/main', 'refs/remotes/origin/develop')
+    (tmp_path / 'requirements.txt').write_text('x')
+    monkeypatch.setattr(ck, '_git', lambda d, *a: (-1, '') if 'ls-files' in a and '--others' not in a else real(d, *a))
+    with pytest.raises(SystemExit) as e:   # -Touched: the test files are unknown
+        ck.check(dir=str(tmp_path), step='test', touched=True, show=True)
+    assert e.value.code == 5
+
+
+@pytest.mark.real
+def test_known_bug_tests_are_left_out_and_counted(tmp_path, monkeypatch):
+    """repos[].ci.knownBugGroups: the check leaves them out as the project's CI does, and says how many."""
+    import subprocess
+    from crafty.lib.container_tests import leave_known_bugs as leave
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
+    java = {'ATest': '@Tag("container") class ATest {\n @Test @Tag("open-bug") void a() {}\n @Test void b() {}\n}',
+            'BTest': '@Tag("open-bug")\nclass BTest {\n @Test void a() {}\n @ParameterizedTest void b() {}\n}', 'CTest': 'class CTest { @Test void a() {} }'}
+    for n, t in java.items():
+        (tmp_path / f'{n}.java').write_text(t)
+    d, g = str(tmp_path), ['open-bug']
+    cmd, said = leave('mvn -B test', d, g)
+    assert cmd.split() == ['mvn', '-DexcludedGroups=open-bug', '-B', 'test'] and said.startswith('3 test(s)') and '-KnownBugs' in said
+    assert leave('mvn test', d, g, ['a.b.ATest#a'])[1].startswith('1 test(s)') and leave('mvn test', d, g, ['CTest'])[1] == ''
+    assert leave('mvn -DexcludedGroups=slow test', d, g)[0] == 'mvn -DexcludedGroups=open-bug,slow test'
+    assert leave('mvn test', d, None) == ('mvn test', '') and leave('npx jest', d, g) == ('npx jest', '')
+    (tmp_path / 'pom.xml').write_text('<project><properties><excludedGroups>slow,open-bug</excludedGroups></properties></project>')   # the flag replaces it
+    sub = tmp_path / 'sub'
+    sub.mkdir()
+    for pom, more in (('', ',slow'), ('<properties><excludedGroups/></properties>', ''), ('<properties><excludedGroups>db</excludedGroups></properties>', ',db'),
+                      ('<!-- <excludedGroups>x</excludedGroups> --><profiles><profile><properties><excludedGroups>x</excludedGroups></properties></profile></profiles>', ',slow')):
+        (sub / 'pom.xml').write_text(f'<project xmlns="http://maven.apache.org/POM/4.0.0">{pom}</project>')   # the nearest property counts, a profile's or a comment's does not
+        assert leave('mvn test', str(sub), g)[0] == f'mvn -DexcludedGroups=open-bug{more} test', pom
+    (tmp_path / 'DTest.java').write_text('@Tag(Tags.OPEN_BUG) class DTest { @Test void a() {} }')
+    assert leave('mvn test', d, g)[1].startswith('at least 3 test(s)') and 'a tag is a constant' in leave('mvn test', d, g, ['DTest'])[1]
+    from _kit import proc
+    monkeypatch.setattr(proc, 'git', lambda *a, **k: proc.ExeResult(-1, '', ''))
+    assert 'no answer' in leave('mvn test', d, g)[1]
