@@ -3,6 +3,8 @@ Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow-au
 import json
 
 import pytest
+from bossy.lib.launch import args_canon
+from crafty.lib import process_gates
 from helpers import run_workflow
 from runner.test_helpers_workflow import RED, RUNS, RUN_DIR, STEP, TAIL, buildy, built, check, checks, ci, labels_of, learny_prep, need, recorded, step, verdicts
 
@@ -241,6 +243,9 @@ def test_buildy_a_silent_merge_or_ship_step_is_said():
     assert ['Merge state unknown' in f['problem'] for f in got['openFindings']] == [True], got['openFindings']
     got = buildy({'build:a': built(1, mrs=[])}, config=OFF)[0]['result']   # done items, no merge request
     assert 'no merge request for 1 done item(s)' in got['blocked'][0]['why'] and '/w1' in got['blocked'][0]['why'], got['blocked']
+    assert 'no merge request' in buildy({'build:a': built(0, mrs=[])}, config=OFF)[0]['result']['blocked'][0]['why']
+    no_mr = {'steps': {**OFF['steps'], '_': {**OFF['steps']['_'], 'steps.dev.mr': 'off'}}}
+    assert not buildy({'build:a': built(1, mrs=[])}, config={**OFF, **no_mr})[0]['result']['blocked']
 
 
 @pytest.mark.real
@@ -251,6 +256,11 @@ def test_buildy_the_next_call_stands_alone():
     nxt = out['result']['next']['args']
     assert 'build:a' in labels and 'argsFile' not in nxt and [g['id'] for g in nxt['agents']] == ['b'], (labels, nxt)
     assert nxt['agents'][0]['dependsOn'] == [] and 'Depends on a, not in this run' in nxt['agents'][0]['note'], nxt
+    assert process_gates.stated_order(['a', 'b'], {'b': []}, {'b': nxt['agents'][0]['note']})['b'] == ['a']   # the merge gate reads the order
+    canon = args_canon({'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'phases': False, 'agents': ag, 'batch': 1})
+    assert step(out, 'record-args')['prompt'].split('-Canon ')[1].startswith(canon)   # of the list order as launched, else launch -Self prints MISMATCH
+    out, _ = buildy({'spike': {'ok': False, 'output': 'Q1 open'}}, config=OFF, agents=ag, batch=1, openQuestions=['q'])
+    assert len(out['result']['next']['args']['agents']) == 2, out['result']
 
 
 @pytest.mark.real
@@ -265,6 +275,14 @@ def test_buildy_waits_once_for_every_open_answer():
     order = [x for x in labels if x in ('envfix-resume:a', 'resume:a', 'ship:a')]
     assert order == ['envfix-resume:a', 'resume:a', 'envfix-resume:a', 'ship:a'] and not out['result']['deferred'], (labels, out['result']['deferred'])
     assert 'Not fixed yet, leave them: I-2 (env-2)' in step(out, 'envfix-resume:a')['prompt'] and len(out['result']['envFixes']) == 2
+    more = lambda n: built(1, needsEnvFix=[{'item': f'I-{i}', 'envFixId': f'env-{i}', 'need': 'p'} for i in (2, n)])
+    out, labels = buildy({'build:a': built(1, needsEnvFix=env), 'envfix:a': [said('env-1'), said('env-3'), said('env-2')], 'envfix-resume:a': [more(3), more(4), built(1)],
+                          'release:a': [{'ok': True, 'output': 'ok'}] * 9}, config={**OFF, 'flow': 2})
+    assert [d['id'] for d in out['result']['deferred']] == ['I-4'], (labels, out['result']['deferred'])   # the cap ends the new request, not the one still waited for
+    red = built(1, localTest={'status': 'FAIL', 'env': 'e', 'rounds': 1, 'failing': ['G1'], 'goalsDoc': 'g'})
+    out, labels = buildy({'build:a': built(1, needsEnvFix=env), 'envfix:a': [said('env-1')] + [{'ok': True, 'output': 'no decision env-2'}] * 4, 'envfix-resume:a': red, 'local:a': built(1),
+                          'pickup:env-2': {'ok': False, 'output': 'PENDING'}, 'release:a': [{'ok': True, 'output': 'ok'}] * 9}, config={**OFF, 'flow': 2})
+    assert 'local:a' in labels and 'ship:a' in labels and [f['envFixId'] for f in out['result']['envFixes']] == ['env-1', 'env-2'], (labels, out['result'])   # the fix rounds run once no env fix is open
 
 
 @pytest.mark.real
@@ -282,9 +300,10 @@ def test_buildy_a_dispute_is_heard_by_number_or_place(name, heard):
 
 
 @pytest.mark.real
-def test_buildy_a_follow_up_with_the_short_name_goes_to_its_own_mr():
+@pytest.mark.parametrize('name', ['api!12', 'api!12:', 'web!3;api!12', f'[api!12]({U % 12})', f'{U % 12}.'])
+def test_buildy_a_follow_up_with_the_short_name_goes_to_its_own_mr(name):
     two = built(1, mrs=[{'url': U % n, 'repo': 'api', 'merged': False} for n in (1, 12)])
-    out, _ = buildy({'build:a': two, 'review:a': {'findings': [finding('api!12', sev='should-fix'), finding('g/api!1', line=2, sev='nit')]}, 'followups:a': {'ok': True, 'output': 'ok'}}, config=OFF)
+    out, _ = buildy({'build:a': two, 'review:a': {'findings': [finding(name, sev='should-fix'), finding('g/api!1', line=2, sev='nit')]}, 'followups:a': {'ok': True, 'output': 'ok'}}, config=OFF)
     text = step(out, 'followups:a')['prompt']
     assert [f['mr'] for f in json.loads(text.split('<<<JSON\n')[1].split('\nJSON>>>')[0])] == [U % 12], text
     assert any(f'{U % 1}: no finding(s)' in x for x in out['logs']) and any(f'{U % 12}: should-fix' in x for x in out['logs']), out['logs']
