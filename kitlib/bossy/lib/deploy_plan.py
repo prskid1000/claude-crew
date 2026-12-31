@@ -185,7 +185,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                     rec, left = q.get('recorded') or {}, []
                     for m in _ls(q.get('mrs')):
                         srv, k = need.get(_repo_of(m), set()), _c(m)
-                        srv = srv & feeds.get(m, srv)
+                        srv = srv & (feeds.get(m) or srv)   # none yet (a feature branch): it may reach every one later
                         if k in done or not done and srv & set(envs):
                             rec[k] = sorted({*rec.get(k, []), *envs})
                         if k not in rec or srv - set(rec[k]):
@@ -303,14 +303,14 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
 
     def read_row(d, ka):
         """[isRunning, lastDeploy, error, isRunning unread] of one deploy row: in order, so lastDeploy finds isRunning's CI reads in the memo."""
-        got = []
+        got, k = [], deployed.deploy_kind(d)
+        tells = k in ('ci-job', 'branch-mr', 'ssh', 'awsStack') or k == 'command' and bool((d.get('command') or {}).get('isRunning'))   # a kind that can tell
         try:
             for v in ('isRunning', 'lastDeploy'):
                 got.append(deployed.run_deploy_kind(d, v, ka))
         except Exception as e:
-            return [*got, None, None][:2] + [str(e) or type(e).__name__, not got]
-        k = deployed.deploy_kind(d)   # a read that failed is None, never an exception; a kind that cannot tell is None too
-        dark = got[0] is None and (k in ('ci-job', 'branch-mr', 'ssh', 'awsStack') or k == 'command' and bool((d.get('command') or {}).get('isRunning')))
+            return [*got, None, None][:2] + [str(e) or type(e).__name__, not got or got[0] is None and tells]
+        dark = got[0] is None and tells   # a read that failed is None, never an exception; a kind that cannot tell is None too
         return [*got, 'no answer' if dark else None, dark]
     if not fx:   # what the loop below reads from the host, ssh and the cloud, side by side: one by one it was 50 s of a 148 s plan
         mr_tb_memo()
