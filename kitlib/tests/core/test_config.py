@@ -1,6 +1,6 @@
 """kitlib/_kit shared core: config layers, paths, state io, kitlog, the CLI flag parser.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area config. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os, time
+import json, os, re, time
 import os.path as osp
 from typing import Literal
 
@@ -395,7 +395,7 @@ def test_entry_runs_ported_and_pending(run, kit, capsys):
     assert rc == 2 and 'porter area bossy' in capsys.readouterr().err
 
 
-def test_skeleton_config_jsonio_paths(kit_env, kitbag):
+def test_skeleton_config_jsonio_paths(monkeypatch, kit_env, kitbag):
     assert paths.fnv('abc é') == 'e7f29488' and paths.hash_text('x') == '2D711642B726B04401627CA9FBAC32F5C8530FB1903CC4DB02258717921A4881'
     assert paths.task_id_ok('CU-1') and not paths.task_id_ok('--help') and not paths.task_id_ok(' x')
     o = {}
@@ -411,6 +411,13 @@ def test_skeleton_config_jsonio_paths(kit_env, kitbag):
     assert dict(config.layers())['machine']['tracker']['type'] == 'local' and config.setting('tracker.type') == 'local'
     assert isinstance(config.vocab(osp.dirname(osp.dirname(osp.dirname(osp.abspath(config.__file__))))), dict)
     assert 'kubectl apply' in jsonio.env_change_rx()
+    one = {'guard': {'envChangeCommands': 'mytool apply'}}   # one text: one command, not its letters
+    prose = kitbag.plugin('prose')
+    with monkeypatch.context() as m:
+        m.setattr(config, 'setting', lambda k, d=None: config.cfg_at(one, k))
+        m.setattr(prose, 'local_config', lambda *a: one)
+        for rx in (jsonio.env_change_rx(), prose.env_change_rx()):
+            assert re.search(rx, 'mytool apply prod') and not re.search(rx, 'ls -la')
     f = osp.join(kit_env, 'x.json')
     open(f, 'w').close()
     assert jsonio.bak_name(f) == f + '.bak'

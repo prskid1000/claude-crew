@@ -7,6 +7,13 @@ const MR = (repo, n) => ({ url: `https://git.example.com/acme/${repo}/-/merge_re
 const report = (id) => ({ mrs: [MR('api', id === 'X2' ? 2 : 1)], worktrees: [`${id.toLowerCase()}-api`], done: ['A1'], deferred: [], needsLiveCheck: ['open the form and save'], seed: [], foreignHooks: [], summary: 'implemented, checks green', needsDecision: [], localTest: { status: 'PASS', env: 'shop r1', rounds: 1, failing: [], goalsDoc: 'goals.md' }, testerGuide: 'doc',
  changedLines: id === 'X2' ? 12 : 30, changedFiles: id === 'X2' ? ['src/auth/LoginService.java'] : ['web/src/order-form.ts'] })
 
+// launch -Self's lines + their SUM (FNV-1a, as the workflows check it)
+function launched() {
+ const ln = 'BUDGET {"cap":0,"estimate":0,"stopAt":0.8}\nCONFIG {"roles":{"api":"producer","app":"consumer"},"qaLanes":{"web":{"kind":"web","parallel":5,"followUp":"app"},"api":{"kind":"api","parallel":5,"followUp":"app"},"app":{"kind":"app","devices":"android"}},"results":' + (process.argv[3] || '[]') + '}'   // results: pokey RESULTS, as launch.workflow_config (testy refuses a CONFIG without them)
+ let h = 0x811c9dc5; for (let i = 0; i < ln.length; i++) { h ^= ln.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
+ return `RECORDED\n${ln}\nSUM ${h.toString(16).padStart(8, '0')}`
+}
+
 function mock(label) {
  const [kind, rest = ''] = label.split(':'); const id = rest.split('@')[0]
  switch (kind) {
@@ -24,13 +31,10 @@ function mock(label) {
   case 'close': case 'hold': case 'add-followups': return { ok: true, output: 'published' }
   case 'prepare': return { ok: true, output: 'RUN ' + JSON.stringify({ ...SAMPLE['testy'], left: [{ id: 't3', reason: 'not live' }] }) }
   case 'load-run': return { ok: true, output: 'RUN ' + JSON.stringify(SAMPLE['testy']) }
-  case 'prep': case 'prep-retry': return { ok: true, record: 'ok', run: 'learny-1', prep: JSON.stringify({ digest: '/ws/.claude/<runtime>/logs/retros/digest.md', queue: '/ws/.claude/<runtime>/logs/retros/digest-queue.md', lines: 3, at: '2026-01-01T00:00:00', minutes: 3, sec: 20, pending: 1, fold: false, dropped: 0, settled: 0, adopt: null }) }
+  case 'prep': case 'prep-retry': return { ok: true, record: launched(), run: 'learny-1', prep: JSON.stringify({ digest: '/ws/.claude/<runtime>/logs/retros/digest.md', queue: '/ws/.claude/<runtime>/logs/retros/digest-queue.md', lines: 3, at: '2026-01-01T00:00:00', minutes: 3, sec: 20, pending: 1, fold: false, dropped: 0, settled: 0, adopt: null }) }
   case 'analyse': return { proposals: [{ file: `${shown}/skills/crafty/LESSONS.md`, change: 'add-lesson', text: 'x', evidence: '2 signals', occurrences: 2, confidence: 'high' }] }
   case 'judge': return { applied: ['x'], proposedForApproval: ['fix y [g-00000001]'], rejected: [], report: 'r.md', sha: 'abc1234' }
-  case 'record-args': case 'record-args-retry': case 'record-args-verify': {   // launch -Self's lines + their SUM (FNV-1a, as the workflows check it)
-   const ln = 'BUDGET {"cap":0,"estimate":0,"stopAt":0.8}\nCONFIG {"roles":{"api":"producer","app":"consumer"},"qaLanes":{"web":{"kind":"web","parallel":5,"followUp":"app"},"api":{"kind":"api","parallel":5,"followUp":"app"},"app":{"kind":"app","devices":"android"}},"results":' + (process.argv[3] || '[]') + '}'   // results: pokey RESULTS, as launch.workflow_config (testy refuses a CONFIG without them)
-   let h = 0x811c9dc5; for (let i = 0; i < ln.length; i++) { h ^= ln.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0 }
-   return { ok: true, output: `RECORDED\n${ln}\nSUM ${h.toString(16).padStart(8, '0')}` } }
+  case 'record-args': case 'record-args-retry': case 'record-args-verify': return { ok: true, output: launched() }
   default: return 'ok'
  }
 }
