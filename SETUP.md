@@ -113,7 +113,7 @@ one option, the kit default first.
 | 3 wiring | L3.hooks, L3.settings, L3.allow | `core.hooksPath`, `settings.json` hooks ("Wiring"), `settings.local.json` | `bossy.py setup` |
 | | L3.mcp | `setup.mcp` server names in `.mcp.json` / `~/.claude.json` | `claude mcp add <name> ...` |
 | | L3.ideIgnore | VS Code in use: `<workspace>/.vscode/settings.json` `python.analysis.ignore` holds the runtime and worktree folders (IDE diagnostics on agent files reach the session) | MANUAL: WARN names the missing globs |
-| 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone (no path set: the check prints the clone command into `reposRoot` and the `kit.local.json` line); `kitlib/pokey` packages current | `git clone`, `npm install --prefix kitlib/pokey`; JDK, Maven, Expo, venvs: `setup.checks`; shared installs: configuration.md "Dependency stores" |
+| 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `kitlib/pokey` packages current | `git clone`, `npm install --prefix kitlib/pokey`; JDK, Maven, Expo, venvs: `setup.checks`; shared installs: configuration.md "Dependency stores" |
 | 5 local env | L5.runtime | `runtimes.*.isUp` (container engine, WSL) | WARN: a lease starts it; MANUAL only while `needsOwnerClickIf` answers |
 | | L5.size, L5.browser, L5.cacheTask | counts fit RAM, browser policies, the cache-flush task | `setup -Size -Apply`, `setup -BrowserPolicy` |
 | | L5.service, L5.services | "Services inventory", re-detected every run | `setup -Services -Apply` |

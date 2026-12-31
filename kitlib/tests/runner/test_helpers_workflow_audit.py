@@ -80,6 +80,8 @@ def test_what_a_retry_adds_is_audited_too():
                         'audit-retry:F1': {'reclassify': [{'id': 'C2', 'defect': True, 'own': True, 'reason': 'a 500'}, {'id': 'F1', 'defect': True, 'own': True, 'reason': 'r'}], 'newDefects': []},
                         'verify:F1': {'verdicts': []}, 'close:F1': STEP})
     by = {c['label']: c['prompt'] for c in out['calls']}
+    lost = testy1({'test:F1': first, 'retest-strong:F1': again, 'audit-retry:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}})[2]   # the first audit never answered
+    assert 'old note' in next(c['prompt'] for c in lost if c['label'] == 'audit-retry:F1')
     assert 'answers 500' in by['audit-retry:F1'] and 'F1: new finding' in by['audit-retry:F1'] and 'old note' not in by['audit-retry:F1'] and 'old finding' not in by['audit-retry:F1'], by['audit-retry:F1']
     patch = json.loads(by['close:F1'].split('<<<PATCH\n')[1].split('\nPATCH>>>')[0])
     assert patch['set']['C2']['result'] == 'FAIL' and 'new finding' in patch['add'][0]['observed'], patch
@@ -111,13 +113,20 @@ def test_every_later_tester_joins_the_item_the_same_way(second):
     assert fails == ['no menu', 'second form', 'wrong total'] and rows['C2']['result'] == 'PASS', rows
     assert rows['data_created'] == ['order 1', 'order 2'] and rows['setup_changes'] == ['flag a on', 'flag b on'] and rows['findings'] == ['slow'], rows
     assert res['held'] == [] and res['results'][0]['made'] == ['order 1', 'order 2'], res
+    if second == 'handoff':   # what he says of a check already closed or failed is kept too
+        first['checks'] += [check('C1', 'PASS'), check('C3', 'PASS'), check('C4', 'FAIL', defect='own', observed='form a')]
+        more['checks'] = [OPEN | {'id': 'C1'}, check('C3', 'PASS_WITH_NOTE', observed='500 at times'), check('C4', 'FAIL', defect='own', observed='form b')]
+        _, rows, calls, _ = testy1({'test:F1': first, 'handoff:F1': more, 'audit:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}, 'retest-strong:F1': None})
+        said = [c['prompt'] for c in calls if c['label'] == 'audit:F1'][0]
+        assert '500 at times' in said and any(c.get('result') == 'NOT_TESTED' for c in rows.values() if isinstance(c, dict)), rows
+        assert 'form a' in rows['C4']['observed'] and 'form b' in rows['C4']['observed'], rows
 
 
 @pytest.mark.real
 def test_a_handoff_nobody_finished_holds_the_item():
     """N381: the checks a tester left for the next one are tested once more, else the item is held and named, never 'pass 1/1'."""
     left = {**checks('F1', check('C1', 'PASS')), 'handoff': 'h.md'}
-    for hand, conf, tries in ([None, None], {}, 2), ([left, left], {'maxHandoffs': {'testy': 1}}, 2):
+    for hand, conf, tries in ([None, None], {}, 2), ([], {}, 2), ([left, left], {'maxHandoffs': {'testy': 1}}, 2):
         res, _, calls, logs = testy1({'test:F1': left, 'handoff:F1': hand}, config=conf)
         got = [c['label'] for c in calls]
         assert got.count('handoff:F1') == tries and 'hold:F1' in got and 'close:F1' not in got, got
