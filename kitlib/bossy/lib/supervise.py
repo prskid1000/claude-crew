@@ -632,6 +632,8 @@ def sec_tracker_checks(sw):
             sw.flag('WATCH', f'RAM {sw.pct}%: bossy.py cleanup timed out', 'Run bossy.py cleanup by hand; a repeat: the calls log "cleanup" lines.')
         for l in r.out.splitlines()[:1]:
             sw.flag('INFO', f'auto-fixed: RAM {sw.pct}% -> bossy.py cleanup: {l}', 'Re-check memory next round.')
+        for l in [l for l in r.out.splitlines()[1:] if l.startswith('FAILED ')][:3]:
+            sw.flag('WATCH', f'cleanup: {l}', 'Run bossy.py cleanup by hand and read its error.')
     elif sw.within('cleanup'):
         background_flags(sw, sw.bounded('bossy', ['cleanup', '-IfDue', '-Quiet']))
     if sw.within('repo sync'):

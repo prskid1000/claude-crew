@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-532 plan"""
+Sections: L18-537 plan"""
 import concurrent.futures, contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -128,7 +128,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         new = []
 
         def once(p):   # a run asked again (a resumed one): only its MRs not pending yet
-            have = [_c(m) for q in _ls(p.get('requests')) if q.get('run') == run for m in _ls(q.get('mrs'))]
+            have = [_c(m) for q in _ls(p.get('requests')) if q.get('run') == run for m in _ls(q.get('mrs')) if _c(m) not in (q.get('recorded') or {})]   # on one server already: asked again
             new.extend(m for m in mrs if _c(m) not in have)
             if not new:
                 return False
@@ -178,11 +178,14 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         done = [_c(m) for m in mrs]
         need = {str(r.get('name')): {d.get('target') for d in _ls(r.get('deploys')) if d.get('target') and not d.get('laneApk') and not _nt(d['target'])} for r in config.repos()}
         if osp.exists(pf):
-            def ch(p):   # a request ends when every server of the repo is recorded
+            feeds = {m: set(mr_deploy_targets(m, config.repos())) for q in _ls((jsonio.read_json(pf) or {}).get('requests')) for m in _ls(q.get('mrs'))}   # before the lock: it may ask the host
+
+            def ch(p):   # a request ends when every server its MR feeds is recorded
                 for q in _ls(p.get('requests')):
                     rec, left = q.get('recorded') or {}, []
                     for m in _ls(q.get('mrs')):
                         srv, k = need.get(_repo_of(m), set()), _c(m)
+                        srv = srv & feeds.get(m, srv)
                         if k in done or not done and srv & set(envs):
                             rec[k] = sorted({*rec.get(k, []), *envs})
                         if k not in rec or srv - set(rec[k]):
@@ -306,7 +309,9 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                 got.append(deployed.run_deploy_kind(d, v, ka))
         except Exception as e:
             return [*got, None, None][:2] + [str(e) or type(e).__name__, not got]
-        return [*got, None, False]
+        k = deployed.deploy_kind(d)   # a read that failed is None, never an exception; a kind that cannot tell is None too
+        dark = got[0] is None and (k in ('ci-job', 'branch-mr', 'ssh', 'awsStack') or k == 'command' and bool((d.get('command') or {}).get('isRunning')))
+        return [*got, 'no answer' if dark else None, dark]
     if not fx:   # what the loop below reads from the host, ssh and the cloud, side by side: one by one it was 50 s of a 148 s plan
         mr_tb_memo()
         with concurrent.futures.ThreadPoolExecutor(8) as pool:   # param-ok: network waits

@@ -242,7 +242,8 @@ def test_recover_worktree_push_state_and_slow_status(kit_env, tmp_path, mods, mo
     pt.cmd_recover(kit, True)
     assert [('claimed by devy-1' in r[3], '-D' in r[4] or '--delete' in r[4]) for r in rows if r[1] == 'RECOVER-LANDED' and r[2] == 'X:/a'] == [(True, False)] and 'push' not in calls, rows
     monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: (0, '', ''))
-    # --fix: an untracked root file identical to its kitty work-dir copy is removed; a different one stays and is reported
+    monkeypatch.setattr(pt, 'kit_run', lambda *a, **kw: (0, 'WATCH background cleanup: x', ''))
+    # --fix: an untracked root file equal to its work-dir copy is removed; a different one stays, reported
     wd = tmp_path / 'kit' / '.runtime' / 'work' / 'agents' / 'kitty'
     wd.mkdir(parents=True)
     for n, root_txt in (('same.md', 'a'), ('diff.md', 'b')):
@@ -252,6 +253,7 @@ def test_recover_worktree_push_state_and_slow_status(kit_env, tmp_path, mods, mo
     for fix in (False, True):
         rows[:] = []
         pt.cmd_recover(kit, fix)
+    assert [r[0] for r in rows if r[1] == 'RECOVER-CLEANUP'] == ['WARN']
     assert not (tmp_path / 'kit' / 'same.md').exists() and (tmp_path / 'kit' / 'diff.md').exists()
     assert [r[1] for r in rows if r[1] in ('RECOVER-STRAY', 'RECOVER-DIRTY')] == ['RECOVER-STRAY', 'RECOVER-DIRTY'] and '1 uncommitted' in [r for r in rows if r[1] == 'RECOVER-DIRTY'][0][3]
     bd = tmp_path / 'none' / 'board'   # a stale board entry is marked left; its .json.cx context sidecar is no entry: never listed or rewritten

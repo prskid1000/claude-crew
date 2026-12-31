@@ -357,7 +357,17 @@ def test_a_request_waits_until_every_server_of_its_repo_is_recorded(two_servers,
     rec('s1')
     got = e.plan()
     assert [len(got[t]['mrs']) for t in ('s1', 's2')] == [0, 1]
+    e.dp.plan('request', [], ['w!5'], 'r', '', '', False, '', 14, True, 60)   # asked again after one server: planned, not 'already requested'
+    assert [len(p['mrs']) for p in e.plan().values()] == [1, 1]
+    rec('s1')
     rec('s2')
+    assert e.pending() == []
+
+
+def test_a_request_waits_only_for_the_servers_its_mr_feeds(two_servers, monkeypatch):
+    e = two_servers
+    monkeypatch.setattr(e.dp, 'mr_deploy_targets', lambda *a, **k: ['s1'])
+    e.dp.plan('record', ['s1'], ['w!5'], '', '', 'me', False, '', 14, True, 60)
     assert e.pending() == []
 
 
@@ -368,7 +378,7 @@ def test_a_running_state_that_cannot_be_read_is_unknown_never_an_ask(two_servers
     def kind(d, v, ka):
         if v == 'isRunning' and d['target'] == 's1' or v == 'lastDeploy' and d['target'] == 's2':
             raise OSError('login refused')
-    rows = [{'target': t, 'state': 'NOT-DEPLOYED'} for t in ('s1', 's2')]
+    rows, read = [{'target': t, 'state': 'NOT-DEPLOYED'} for t in ('s1', 's2')], deployed.run_deploy_kind
     monkeypatch.setattr(deployed, 'run_deploy_kind', kind)
     monkeypatch.setattr(e.dp, '_probe_plan', lambda cand, repos, targets, t_of, days, sec, j, out, fail: out.update({m: rows for m in cand}) or {})
     monkeypatch.setattr(e.dp, 'mr_deploy_targets', lambda *a, **k: ['s1', 's2'])
@@ -377,3 +387,8 @@ def test_a_running_state_that_cannot_be_read_is_unknown_never_an_ask(two_servers
     monkeypatch.setattr(e.dp, 'plan_riding', lambda *a: None)
     got = e.plan(fx=False)
     assert got['s1']['status'] == 'UNKNOWN' and 'login refused' in got['s1']['why'] and got['s2']['status'] == 'ASK'
+    monkeypatch.setattr(deployed, 'run_deploy_kind', read)   # the real handlers: a failed read gives None; a kind with no such check is no failure
+    monkeypatch.setattr(deployed.host, 'invoke', lambda *a, **k: None)
+    monkeypatch.setattr(e.dp.config, 'repos', lambda kit=None: [{'name': 'w', 'target': 'main', 'deploys': [{'target': 's1', 'branch': 'stage', 'job': 'd'}, {'target': 's2', 'manual': 'ring ops'}]}])
+    got = e.plan(fx=False)
+    assert got['s1']['status'] == 'UNKNOWN' and 'no answer' in got['s1']['why'] and got['s2']['status'] == 'ASK'
