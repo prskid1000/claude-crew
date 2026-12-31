@@ -1,13 +1,13 @@
 """lint_changed.py: the repo's own linters, findings on changed lines only (reviewdog-style: old findings in a touched file never count).
 Port of lint_changed.py.
 Usage: python -X utf8 <kit>/kitlib/crafty/lint_changed.py < PostToolUse hook input (settings.json, Edit|Write|MultiEdit: the edited file vs HEAD)
-       python -X utf8 <kit>/kitlib/crafty/lint_changed.py --dir <worktree> --base <ref> [file ...]   (precheck LINT: the branch since its merge-base)
+       python -X utf8 <kit>/kitlib/crafty/lint_changed.py --dir <worktree> --base <ref> [file ... | --files -]   (precheck LINT: the branch since its merge-base; --files -: names on stdin, a line each)
 Tools: eslint from the repo's node_modules (JSON, warnings count; no eslint.config.*: ESLINT_USE_FLAT_CONFIG=false; 40 files a call); hook only: prettier parse errors (exit 2; unformatted is the commit
 hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo paths; output lines <path>:<line>[:col] <message>).
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L21-116 context · L119-143 changed · L146-274 tools · L277-348 main
+Sections: L21-123 context · L126-150 changed · L153-281 tools · L284-360 main
 """
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -43,16 +43,23 @@ def key(p):
     return (p.lower() if WIN else p).replace('\\', '/')
 
 
+UNREAD = []   # the diff / ls-files calls that failed: --dir never reads them as "nothing changed"
+
+
 def git(d, args):
     """Run git -C d <args> cleanly and return stdout on exit 0, else ''."""
+    code = -1
     try:
         t = cap_sec(60)   # param-ok: hang bound
-        if not t:
-            return ''
-        r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=t)
+        if t:
+            r = subprocess.run(['git', '-C', d, '-c', 'core.quotepath=false', *args], capture_output=True, timeout=t)
+            code = r.returncode
     except (OSError, subprocess.TimeoutExpired):
+        pass
+    if code:
+        UNREAD.extend([args[0]] if args[0] in ('diff', 'ls-files') else [])
         return ''
-    return r.stdout.decode('utf-8', 'replace') if r.returncode == 0 else ''
+    return r.stdout.decode('utf-8', 'replace')
 
 
 def top_of(d):
@@ -300,9 +307,14 @@ def main(argv):
             time.sleep(10)   # param-ok: local poll step
             i += 1
         mb = git(top['root'], ['merge-base', opt('--base'), 'HEAD']).strip() or opt('--base')
-        named = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--dir', '--base'))]
+        named = [a for i, a in enumerate(argv) if not a.startswith('--') and (i == 0 or argv[i - 1] not in ('--dir', '--base', '--files'))]
+        if opt('--files') == '-':
+            named += [x for x in sys.stdin.buffer.read().decode('utf-8').splitlines() if x.strip()]
         rels = named or [x for x in git(top['root'], ['diff', '--name-only', '--diff-filter=ACMR', mb]).split('\n') + git(top['root'], ['ls-files', '-o', '--exclude-standard']).split('\n') if x]
         found = lint(top['root'], rels, mb, False) if rels else []
+        if UNREAD:
+            print(f'LINT not run: git did not answer ({", ".join(sorted(set(UNREAD)))})')
+            return 3
         for f in found:
             print(f"LINT {f['file']}:{f['line']} {f['msg']}")
         bare = unlinted(top['root'], rels, repo_row(top['root']))

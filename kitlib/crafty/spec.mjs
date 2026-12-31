@@ -10,8 +10,8 @@
 // project's jsdom (no layout: sizes 0); no jsdom -> NOT RUN.
 // <spec>: paths (relative to --dir, default cwd; space/comma-separated) or a path part ("price-calc"); none = all (slow).
 // Exit codes: 0 all passed · 1 a failure / bundle error / NOT RUN spec · 2 no esbuild, no spec found or usage error.
-// Sections: L22-26 kit paths · L28-167 spec shim · L169-230 registry · L232-296 runner · L297-360 angular · L361-402 jsdom ·
-//   L403-460 main
+// Sections: L22-26 kit paths · L28-170 spec shim · L172-233 registry · L235-303 runner · L304-367 angular · L368-409 jsdom ·
+//   L410-467 main
 import Module, { createRequire } from 'node:module'
 import { existsSync, readFileSync, readdirSync, statSync } from 'node:fs'
 import { basename, dirname, join, resolve, relative } from 'node:path'
@@ -36,7 +36,7 @@ const objectContaining = (o) => asym(`objectContaining(${inspect(o)})`, (v) => v
 const arrayContaining = (a) => asym(`arrayContaining(${inspect(a)})`, (v) => Array.isArray(v) && a.every((x) => v.some((y) => equals(y, x))))
 const stringMatching = (r) => asym(`stringMatching(${r})`, (v) => typeof v === 'string' && new RegExp(r).test(v))
 
-// deep equality: ignores undefined keys and class identity; Dates/RegExps/Maps/Sets by value
+// deep equality: ignores undefined keys and class identity (two values without keys: the same class); Dates/RegExps/Maps/Sets/URLs by value, errors by name + message
 export function equals(a, b, seen = new WeakMap()) {
  if (b && b[ASYM]) return b.test(a)
  if (a && a[ASYM]) return a.test(b)
@@ -46,11 +46,14 @@ export function equals(a, b, seen = new WeakMap()) {
  seen.set(a, b)
  if (a instanceof Date || b instanceof Date) return a instanceof Date && b instanceof Date && a.getTime() === b.getTime()
  if (a instanceof RegExp || b instanceof RegExp) return String(a) === String(b)
+ if (a instanceof Error || b instanceof Error) return a instanceof Error && b instanceof Error && a.name === b.name && a.message === b.message
+ for (const C of [URL, URLSearchParams]) if (a instanceof C || b instanceof C) return a instanceof C && b instanceof C && String(a) === String(b)
  if (Array.isArray(a) !== Array.isArray(b)) return false
  if (Array.isArray(a)) return a.length === b.length && a.every((x, i) => equals(x, b[i], seen))
  if (a instanceof Map || b instanceof Map) return a instanceof Map && b instanceof Map && a.size === b.size && [...a].every(([k, v]) => b.has(k) && equals(v, b.get(k), seen))
  if (a instanceof Set || b instanceof Set) return a instanceof Set && b instanceof Set && a.size === b.size && [...a].every((x) => [...b].some((y) => equals(x, y, seen)))
  const ka = Object.keys(a).filter((k) => a[k] !== undefined), kb = Object.keys(b).filter((k) => b[k] !== undefined)
+ if (!ka.length && !kb.length) return (a.constructor ?? Object) === (b.constructor ?? Object)
  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && equals(a[k], b[k], seen))
 }
 
@@ -254,6 +257,10 @@ if (selfCheck) {
   it('passes on the type with the text', () => expect(boom(TypeError, 'xy')).toThrowError(TypeError, 'x'))
   it('fails on another type with the text', () => expect(() => expect(boom(RangeError, 'x')).toThrowError(TypeError, 'x')).toThrow())
   it('fails on the type without the text', () => expect(() => expect(boom(TypeError, 'y')).toThrowError(TypeError, 'x')).toThrow())
+  it('equals: errors by name and message, URLs by href, no keys: the same class', () => {
+   for (const [a, b] of [[new Error('a'), new Error('b')], [new Error('a'), new TypeError('a')], [new URL('http://a/'), new URL('http://b/')], [new URL('http://a/'), {}], [new Error('a'), {}], [new (class A {})(), new (class B {})()]]) expect(a).not.toEqual(b)
+   for (const [a, b] of [[new Error('a'), new Error('a')], [new URL('http://a/'), new URL('http://a/')], [{}, Object.create(null)], [{ x: undefined }, {}]]) expect(a).toEqual(b)
+  })
   it('.not passes on another type', () => expect(boom(RangeError, 'x')).not.toThrowError(TypeError, 'x'))
  })
  const r = await run()

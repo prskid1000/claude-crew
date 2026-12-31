@@ -95,7 +95,7 @@ def test_lbcheck_changed_scope(lb, tmp_path):
 
     def changed(repo):
         code = (f"import sys, os; sys.path[:0] = [r'{lb[0]}/kitlib', r'{lb[0]}/kitlib/crafty']\nfrom lib import liquibase as L\n"
-                f"print('CH=' + '|'.join(L.changed_xml(r'{repo}', '20200101')))")
+                f"print('CH=' + '|'.join(L.changed_logs(r'{repo}', '20200101')))")
         r = subprocess.run([sys.executable, '-X', 'utf8', '-c', code], capture_output=True, text=True, encoding='utf-8', env=clean_env(str(tmp_path / 'home')), timeout=60)
         return next((l[3:].split('|') for l in r.stdout.splitlines() if l.startswith('CH=')), [r.stderr[-300:]])
     repo = tmp_path / 'scope-repo'
@@ -232,3 +232,30 @@ def test_check_unrun_other_tools(lb, files, n, tmp_path_factory):
     assert r.returncode == 5 and f'UNRUN: {n} migration file(s) of another tool' in r.out
     if n == 2:
         assert '000000_x.php' in r.out and 'CHANGELOG' not in r.out
+
+
+@pytest.mark.real
+def test_a_change_file_no_master_includes_is_an_issue(lb, capsys, monkeypatch):
+    """A forgotten include was green: the migration never ran. A changed .sql file is named as not checked."""
+    from crafty.lib import liquibase as L
+    k, repo, m, _ = lb
+    new = ['config/liquibase/changelog/20240103000000_c.xml', 'config/liquibase/changelog/20240104000000_d.sql']
+    for f in new:
+        (repo / f).write_text(A.replace('orders', 'items').replace('a1', 'c1') if f.endswith('xml') else '--liquibase formatted sql\n')
+    (repo / 'pom.xml').write_text('<project/>')
+    try:
+        assert not L._is_changelog(str(repo), 'pom.xml') and all(L._is_changelog(str(repo), f) for f in new)
+        monkeypatch.setattr(L, 'changed_logs', lambda *a: new)
+        rc = L.lb_check(str(repo), ['config/liquibase/master.xml'], '20250101000000')
+        out = capsys.readouterr().out
+        assert rc == 1 and all(f'{f}: not included by any master' in out for f in new) and 'UNSEEN' not in out
+        keep = (repo / 'config/liquibase/master.xml').read_text()
+        inc = ''.join(f' <include file="changelog/{f.rpartition("/")[2]}" relativeToChangelogFile="true"/>\n' for f in new)
+        (repo / 'config/liquibase/master.xml').write_text(keep.replace('</databaseChangeLog>', inc + '</databaseChangeLog>'))
+        rc = L.lb_check(str(repo), ['config/liquibase/master.xml'], '20250101000000')
+        out = capsys.readouterr().out
+        assert rc == 0 and 'not included' not in out and f'{new[1]}: changed, not checked' in out
+        (repo / 'config/liquibase/master.xml').write_text(keep)
+    finally:
+        for f in [*new, 'pom.xml']:
+            (repo / f).unlink()
