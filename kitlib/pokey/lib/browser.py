@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py; the last two only where no production host is 
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L24-59 config · L62-262 login · L265-359 browsers · L362-570 tabs · L573-708 session · L711-842 actions ·
-  L845-859 ui checks · L862-980 evidence · L983-1000 cli"""
+Sections: L24-59 config · L62-262 login · L265-360 browsers · L363-571 tabs · L574-709 session · L712-843 actions ·
+  L846-860 ui checks · L863-981 evidence · L984-1001 cli"""
 import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -316,13 +316,14 @@ def session_port(key):
 
 
 def _forget_login(page, t, tenant, as_):
-    """The stored login goes (its tokens or, without tokenKeys, the cookies, and the saved session): the app accepts it no more."""
+    """The stored login goes (its tokens or, without tokenKeys, the cookies and all web storage, and the saved session): the app accepts it no more."""
     _quiet_call(os.remove, _session_file(t, tenant, as_))
     keys = t['webLogin'].get('tokenKeys')
     if keys:
         page.evaluate('(ks) => ks.forEach((k) => { localStorage.removeItem(k); sessionStorage.removeItem(k) })', keys)
     else:
         page.context.clear_cookies()
+        page.evaluate('() => { localStorage.clear(); sessionStorage.clear() }')
 
 
 def logged_in(page, t):
