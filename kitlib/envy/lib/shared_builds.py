@@ -464,10 +464,12 @@ def step_java_inc(e, s, p, bc, logf):
         except OSError:
             pass
         src = _list(p.get('src'))
-        dirty = _uniq([x for x in _git(p['wt'], '-c', 'core.quotepath=off', 'diff', '--name-only', 'HEAD', '--', *src)
-                       + _git(p['wt'], '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard', '--', *src) if re.search(r'\.java$', x, re.I)])   # untracked too: deleted later, its class must go
-        rec = {'sha': p.get('head'), 'n': (int(p.get('n') or 0) + 1) if p.get('mode') == 'incremental' else 0, 'at': config.now(), 'dirty': dirty,
-               'sums': ct.java_inc_record_sums(p['wt'], dirty), 'deps': get_java_deps_print(e, s, p['wt'], save=True)}
+        try:
+            dirty = ct.java_inc_dirty(p['wt'], src)   # untracked too: deleted later, its class must go
+            rec = {'sha': p.get('head'), 'n': (int(p.get('n') or 0) + 1) if p.get('mode') == 'incremental' else 0, 'at': config.now(), 'dirty': dirty,
+                   'sums': ct.java_inc_record_sums(p['wt'], dirty), 'deps': get_java_deps_print(e, s, p['wt'], save=True)}
+        except ct.GitFailed:
+            rec = {}   # what this build compiled is unknown: no baseline, the next one is full
         name = s['name']
 
         def ch(x):

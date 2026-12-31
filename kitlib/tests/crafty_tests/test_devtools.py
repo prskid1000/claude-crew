@@ -327,7 +327,14 @@ d.read_tracking = lambda: {'tasks': {'T4': {'mrs': ['g/other!8', 'g/other!9']}}}
 lp.last, d._host = {'dir': api, 'head': 'HEAD', 'at': '2026-12-11T10:00:00Z'}, (lambda v, **k: {'sha': 'abc', 'target_branch': 'main', 'merged_at': f"2026-12-1{1 if str(k['n']) == '9' else 0}T11:00:00Z"}
                                                                                 if v == 'mr.get' else {'changes': [{'new_path': f"m{k['n']}.vue", 'diff': ''}]})
 f4 = d.ui_facts('T4')
-print('UIF', f1['ui'] == ['list.html'] and f1['has']('Save draft') and f1['has']('Ghost') is False and not f2['ui'] and f2['has']('Orders')
+d.read_tracking, d.checkout_of = (lambda: {'tasks': {'T5': {'mrs': ['g/web!9']}}}), (lambda r: web)
+lp.last, d._host = None, (lambda v, **k: {'sha': 'abc', 'target_branch': 'main'} if v == 'mr.get' else {'changes': [{'new_path': 'late.vue', 'diff': ''}]})
+def slow(cmd, *a, run=subprocess.run, **k):   # a fetch that hangs: its limit ends it, the host's change list is read
+    if 'fetch' in cmd: raise subprocess.TimeoutExpired(cmd, k['timeout'])
+    return run(cmd, *a, **k)
+keep_run, subprocess.run = subprocess.run, slow
+f5 = d.ui_facts('T5'); subprocess.run = keep_run
+print('UIF', f5['ui'] == ['late.vue'] and f1['ui'] == ['list.html'] and f1['has']('Save draft') and f1['has']('Ghost') is False and not f2['ui'] and f2['has']('Orders')
       and f2['has']('Ghost') is False and f2['has']('Backend only') is False and f2['has']('Lang only') and f3['ui'] == ['x.vue'] and f3['has']('New') and f3['has']('Ghost') is None
       and f4['ui'] == ['m9.vue'])
 H = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | a list, status: Delivered |\n## Before you start\n'
