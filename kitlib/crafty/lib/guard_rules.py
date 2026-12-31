@@ -116,7 +116,7 @@ _ENV_AT = [a + b for a in ('^', r'(?:[;&|({\n]|\$\()') for b in (r'\s*&\s*', r'\
 
 _TOK = re.compile(r'''(?s)(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'<>\\])+|>>?|<+|["'\\]''')   # shell words and redirect signs
 _DOC = re.compile(r'''(?ms)^([^\n]*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$''')
-_MATH = re.compile(r'''("(?:\\.|[^"\\])*"|'[^']*'|\\.|(?<!\S)(?<!\\\s)#[^\n]*)|\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]''')   # a > in them compares; a quoted text (group 1) stays
+_MATH = re.compile(r'''("(?:\\.|[^"\\])*"|'[^']*'|\\(?:[ \t]#|.)|(?<![^\s;&|()])#[^\n]*)|\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]''')   # a > in them compares; a quoted text (group 1) stays
 
 
 def _runs_text(t):
