@@ -73,6 +73,9 @@ def test_merge_into_a_live_deploy_branch_needs_the_owners_word(kit_conf, monkeyp
     with pytest.raises(stops.Stopped, match='repo cannot be read'):
         merge(repo='123')
     merge(repo='grp/other')   # readable and not configured
+    monkeypatch.setattr(pg, 'repo_mr_only', lambda repo, cfg=None: repo == 'grp/other')
+    with pytest.raises(RuntimeError, match='MR only'):
+        merge(repo='grp/other')
 
 
 CONTRACTS = """| Field | Producer | Consumers | Merge / deploy order |

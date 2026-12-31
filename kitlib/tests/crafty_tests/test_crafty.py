@@ -609,7 +609,10 @@ def test_a_red_test_in_a_reactor_keeps_its_modules_compile(tmp_path, monkeypatch
     for name, res in (('reactor_poms', {'root': str(tmp_path), 'all': {}}), ('pom_info', {'a': 'api', 'dir': str(tmp_path)}), ('reactor_needs', dep), ('reactor_stale', dep), ('reactor_between', ['core'])):
         monkeypatch.setattr(ct, name, lambda *a, res=res: res)
     monkeypatch.setattr(cs, 'java_inc_check', lambda d, cmd, force, ck: ck['state'].update(java_inc={'dir': d, 'srcKey': 'k'}) or cmd)
-    assert '-pl :api -am' in ct.add_reactor_test_flags('mvn test', ck)
+    (tmp_path / 'target').mkdir()
+    for x in ('stamp', 'key'):
+        (tmp_path / f'target/kit-main.{x}').write_text('k')
+    assert '-pl :api -am' in ct.add_reactor_test_flags('mvn test', ck) and not list((tmp_path / 'target').glob('kit-main.*'))
     cs.save_main_key(ck, 1, str(log))
     assert kept == [good]
 

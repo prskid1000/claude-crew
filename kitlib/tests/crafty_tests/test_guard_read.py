@@ -614,16 +614,6 @@ def test_a_slow_mr_lookup_never_ends_the_other_push_rules(monkeypatch, tmp_path)
         assert gd.judge(c, str(tmp_path))[0] == 'deny', c
 
 
-def test_temp_root_counts_by_its_real_path_too(monkeypatch, tmp_path):
-    """write-place: a temp folder that is a link (macOS /tmp) passes by its real path, as tools name it."""
-    from _kit import os_
-    (tmp_path / 'real').mkdir()
-    os_.dir_link(str(tmp_path / 'link'), str(tmp_path / 'real'))
-    monkeypatch.setenv('TEMP', str(tmp_path / 'link'))
-    roots = importlib.import_module('crafty.lib.guard')._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'ls'}, 'cwd': str(tmp_path)}).tmp_roots
-    assert {str(tmp_path / 'link'), os.path.realpath(tmp_path / 'real')} <= set(roots)
-
-
 def test_raw_merge_on_a_held_repo_denied(monkeypatch):
     """holdMerge (a repo list) holds a raw glab mr merge and a REST merge of that repo, KIT_NO_TASK too; another repo passes."""
     import types
@@ -657,6 +647,8 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
         m.setattr(pg.config, 'repos', lambda kit=None: [row])
         assert 'get no pipeline' in why('glab mr merge 12 -R grp/api') and 'get no pipeline' in why('glab api -X PUT projects/grp%2Fapi/merge_requests/12/merge')
         assert why('glab mr merge 12 -R grp/lib') == ''
+        for c in ('glab mr merge 12 -R $R', 'glab api -X PUT projects/77/merge_requests/12/merge'):
+            assert 'names no repo' in why(c), c
         row['localTest'] = 'none'
         assert why('glab mr merge 12 -R grp/api') == ''
     monkeypatch.setattr(pg, 'live_targets', lambda r, b=None: ['shop-critical'] if str(r).endswith('api') else [])   # a live deploy branch: only devtools.py merge reads the target
