@@ -43,7 +43,7 @@ def key(p):
     return (p.lower() if WIN else p).replace('\\', '/')
 
 
-UNREAD = []   # the diff / ls-files calls that failed: --dir never reads them as "nothing changed"
+UNREAD = []   # the diff / ls-files / common-dir calls that failed: --dir never reads them as "nothing changed"
 
 
 def git(d, args):
@@ -57,7 +57,7 @@ def git(d, args):
     except (OSError, subprocess.TimeoutExpired):
         pass
     if code:
-        UNREAD.extend([args[0]] if args[0] in ('diff', 'ls-files') else [])
+        UNREAD.extend([args[0]] if args[0] in ('diff', 'ls-files') or '--git-common-dir' in args else [])
         return ''
     return r.stdout.decode('utf-8', 'replace')
 

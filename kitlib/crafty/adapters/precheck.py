@@ -24,7 +24,7 @@ Dev-env change, the steps (a new key or an env override whose unset path is toda
   crafty.py tracker status <task> review
   devtools.py precheck <task> --dir <wt> --kind dev-env
   devtools.py merge <wt> <iid> --no-docs 'dev-env <what>'   (runs DEFAULTS again: a changed default = NOT_MERGED, no override)
-Sections: L40-366 rules · L369-574 diff checks · L577-875 context · L878-952 verb · L955-1156 selftest · L1159-1294 areas"""
+Sections: L40-366 rules · L369-577 diff checks · L580-883 context · L886-960 verb · L963-1164 selftest · L1167-1302 areas"""
 import contextlib, io, json, os, re, subprocess, sys, time
 
 from _kit.os_ import PROSE_UNRUN, prose_unrun
@@ -80,8 +80,8 @@ def title_gap(worktree, title):
 
 
 def counted(body, footer, doc_rx):
-    """The body as devtools.py mr counted it: no footer, doc link lines, Tags line or Follow-ups section (added after the gate)."""
-    b = re.sub(r'(?ms)^## Follow-ups[ \t]*\n.*?(?=^## |\Z)', '', body.replace('\r\n', '\n'))
+    """The body as devtools.py mr counted it: no footer, doc link lines, Tags line Follow-ups or Notes section (added after the gate)."""
+    b = re.sub(r'(?ms)^## (?:Follow-ups|Notes)[ \t]*\n.*?(?=^## |\Z)', '', body.replace('\r\n', '\n'))
     b = b.replace(footer, '') if footer else b
     return '\n'.join(ln for ln in b.split('\n') if not ln.startswith('Tags: ') and not any(r.match(ln) for r in doc_rx))
 
@@ -423,7 +423,10 @@ def r_secret(c):
 def lint_facts(gdir, base, head, own=None):
     """(findings, why not run): changed-line lint (lint_changed.py; files the repo's own hook lints skipped) and the typecheck (crafty.py
     check -Step typecheck, memory-gated) of a worktree at head; the package folder of each changed .ts file is one typecheck."""
-    if not gdir or git(gdir, 'rev-parse', 'HEAD').strip() != git(gdir, 'rev-parse', head).strip():
+    at, want = (git(gdir, 'rev-parse', 'HEAD'), git(gdir, 'rev-parse', head)) if gdir else ('', '')
+    if silent(at, want):
+        return [], silent(at, want)
+    if not gdir or at.strip() != want.strip():
         print(f'LINT not run: {gdir or "no checkout"} is not at the checked head {str(head)[:10]}; to lint: crafty.py wt lease -Repo <repo> -Branch <source branch>, '
               'then devtools.py precheck <task> --dir <that worktree>', file=sys.stderr)
         return [], ''   # another checkout: nothing on disk to lint (revy's plain precheck)
@@ -646,10 +649,16 @@ def git_facts(gdir, base, head):
     files = [ln.strip() for ln in names.splitlines() if ln.strip()]
     log = git(gdir, 'log', '--no-merges', '--format=%H%x1f%B%x1e', f'{base}..{head}')
     commits = [tuple(x.strip().split('\x1f', 1)) for x in log.split('\x1e') if '\x1f' in x]
-    num = lambda *o: {ln.split('\t')[2]: int(ln.split('\t')[0]) + int(ln.split('\t')[1]) for ln in git(gdir, 'diff', '--numstat', *o, f'{base}...{head}').splitlines()
-                      if ln.count('\t') >= 2 and ln.split('\t')[0].isdigit()}
-    raw, real = num(), num('--ignore-cr-at-eol')
-    return files, commits, [(p, n, real.get(p, 0)) for p, n in raw.items()], silent(names, log)
+    outs = [git(gdir, 'diff', '--numstat', *o, f'{base}...{head}') for o in ((), ('--ignore-cr-at-eol',))]
+    raw, real = ({ln.split('\t')[2]: int(ln.split('\t')[0]) + int(ln.split('\t')[1]) for ln in o.splitlines() if ln.count('\t') >= 2 and ln.split('\t')[0].isdigit()} for o in outs)
+    return files, commits, [] if silent(*outs) else [(p, n, real.get(p, 0)) for p, n in raw.items()], silent(names, log, *outs)
+
+
+def others_branch(dt, tid, br):
+    """True when br is another task's branch and the two share no MR: its lines are not tid's."""
+    on, tasks = str(dt.task_of_branch(br) or ''), dt.read_tracking().get('tasks') or {}
+    mrs = lambda t: {dt._norm_ref(r) for r in (tasks.get(t) or {}).get('mrs') or []} - {None}
+    return bool(on) and on.lower() != str(tid).lower() and not mrs(on) & mrs(tid)
 
 
 def loop_facts(tid):
@@ -799,8 +808,7 @@ def finish_lint_gap(tid):
         print(f'[finish] {tid}: no worktree on its loop checkpoint (-Dir) or it is gone: precheck SECRET / LINT not run here', file=sys.stderr)
         return ''
     head, br = 'HEAD', git(wt, 'rev-parse', '--abbrev-ref', 'HEAD').strip()
-    on = str(DT.task_of_branch(br) or '').lower()   # another task's branch, even on top of this one's merged commit: not this task's lines
-    if hd and (on and on != str(tid).lower() or subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', hd, 'HEAD'], capture_output=True).returncode):
+    if hd and (others_branch(DT, tid, br) or subprocess.run(['git', '-C', wt, 'merge-base', '--is-ancestor', hd, 'HEAD'], capture_output=True).returncode):
         if not subprocess.run(['git', '-C', wt, 'cat-file', '-e', f'{hd}^{{commit}}'], capture_output=True).returncode:
             head = hd   # the worktree holds another branch now: the loop head's own diff
         elif DT.OVERRIDE:
@@ -976,7 +984,7 @@ def selftest():
        area_hits([('web/a.ts', 3, 'AWS key'), ('cypress/env.json', 1, 'AWS key'), ('?', 0, 'gitleaks')], ['web/**']) == [('web/a.ts', 3, 'AWS key'), ('?', 0, 'gitleaks')])
     ex('SECTIONS: a missing Risks section', 'SECTIONS' in codes({**good, 'body': body.replace('## Risks\n- none known: one field\n', '')}))
     ex('PROSE: findings of the prose check', 'PROSE' in codes({**good, 'prose': {'mr-body': ['300 words (max 260)']}}))
-    ex('PROSE: footer, doc lines, Tags and Follow-ups are uncounted', counted('a\n- Testing doc: https://d\nTags: x\n## Follow-ups\n- y\nFOOT', 'FOOT', [re.compile(r'(?i)^[ \t>*_|-]*Testing doc:')]).split() == ['a'])
+    ex('PROSE: footer, doc lines, Tags, Follow-ups and Notes are uncounted', counted('a\n- Testing doc: https://d\nTags: x\n## Follow-ups\n- y\n## Notes\n- z\nFOOT', 'FOOT', [re.compile(r'(?i)^[ \t>*_|-]*Testing doc:')]).split() == ['a'])
     ex('HOW-TESTED: no table, no Not run line', len([x for x in run_rules({**good, 'body': body.replace('| Check | Result |\n|---|---|\n| tests | PASS |\nNot run: nothing\n', 'tests passed\n')}) if x[0] == 'HOW-TESTED']) == 2)
     ex('HOW-TESTED: a red cross next to PASS', 'HOW-TESTED' in codes({**good, 'body': body.replace('| tests | PASS |', '| tests | ❌ PASS 48/48 |')}))
     ex('UI: UI files and no UI line', 'UI' in codes({**good, 'uiFiles': ['src/a.html']}))

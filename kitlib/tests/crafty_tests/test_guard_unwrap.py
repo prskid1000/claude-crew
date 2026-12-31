@@ -127,19 +127,25 @@ def test_a_shared_file_is_written_by_no_agent(tmp_path, monkeypatch, kit_env):
     A, K, H = app.as_posix(), f'{kit.as_posix()}/a.py', home.as_posix()
     ways = ['echo x > {}', 'echo x >> "{}"', 'truncate -s 0 {}', 'dd if=/dev/null of={}', 'install x.py {}', 'ln -sf x.py {}', 'cp x.py {} 2>/dev/null', 'mv x.py {}', 'tee {} < x', 'curl -so {} http://h/x', 'F={}; truncate -s 0 $F',
             'bash -c "truncate -s 0 {}"', 'for i in 1; do echo $i > {}; done', "python -c \"open('{}', 'w').write('')\"", "python - <<'E'\nfrom pathlib import Path\np = Path('{}')\np.write_text('')\nE", "python - <<'E'\nimport shutil\nshutil.copy('x', '{}')\nE",
-            "node -e \"require('fs').writeFileSync('{}', '')\""]
+            "node -e \"require('fs').writeFileSync('{}', '')\"", "cat <<'E' > {}\nx\nE", "cat <<'E' | tee {}\nx\nE", "python - <<'E'\nopen('{}', encoding='utf-8', mode='w')\nE", 'patch {} x.patch']
+    ps = ["'x' > {}", "'x' | Set-Content {}", 'Copy-Item x.py {}', 'New-Item -Force {}', "[IO.File]::WriteAllText('{}', 'x')", 'iwr http://h/x -OutFile {}', "python -c \"open('{}', 'w').write('')\""]   # ref-ok: guard input
     for f, why in ((K, 'live kit'), (f'{A}/a.py', 'main checkout'), (f'{A}/.git/hooks/pre-push', 'rule rule-file'), (f'{H}/.gitconfig', 'rule rule-file')):
-        assert [w for w in ways if why not in said(w.format(f))] == [], f
+        assert [w for w in ways if why not in said(w.format(f))] + [(w, r) for w in ps if why not in (r := said(w.format(f), 'PowerShell'))] == [], f   # ref-ok: the tool's name
     assert 'live kit' in said(f'cp -t {kit.as_posix()} x/a.py') and 'main checkout' in said('git apply x.patch') and 'main checkout' in said('patch -p1 < x.patch')
     for f in (f'{A}/new.txt', f'"{A}/a new.txt"'):   # a new file at the top
         assert [w for w in ('cp x {}', 'cp x {} 2>/dev/null', 'echo x > {}') if 'main checkout' not in said(w.format(f))] == [], f
-    assert 'main checkout' in said(f'cp -t {A} x/new.txt')
+    assert [c for c in (f'cp -t {A} x/new.txt', f'cp -vt {A} x/a.py', f'cp -t{A} x/a.py') if 'main checkout' not in said(c)] == []
+    assert 'main checkout' in said(f'patch -d {A} -p1 < x.patch', d=wt)
+    doc = "cd {} && python - <<'E'\nopen('a.py', 'w')\nE"   # judged in the folder the cd names
+    assert 'main checkout' in said(doc.format(A), d=wt) and not said(doc.format(wt.as_posix()))
     for f in (f'{A}/.git/config', f'{H}/.claude/settings.json', f'{kit.as_posix()}/kit.local.json', f'{kit.as_posix()}/.git/hooks/pre-push'):
         with pytest.raises(guard._Done, match='rule rule-file'):
             guard._Guard({'tool_name': 'Write', 'cwd': A, 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'file_path': f, 'content': 'x'}}).run()
     assert 'rule rule-file' in said(f'rm {kit.as_posix()}/.git/hooks/pre-push') and 'rule rule-file' in said(f"'x' | Set-Content {kit.as_posix()}/.git/hooks/pre-push", 'PowerShell')   # ref-ok: the tool's name
     fine = [f'cat {K}', f'cp {K} {rt.as_posix()}/x.py', "awk '$3 > 100 {print $1}' a.py", "git grep -n '\"a > b.txt\"'", 'echo x > b.log', 'git diff > /dev/null', f'git -C {wt.as_posix()} apply x.patch', f'cd {wt.as_posix()} && patch -p1 < x', 'git apply --check x.patch',
-            'if [[ a > a.py ]]; then ls; fi', f'echo x > {wt.as_posix()}/a.py', f"grep -n \"open('{K}', 'w')\" x", f"python -c \"print(open('{K}').read().replace('b', '{K}'))\"", 'ls 2>&1', f'cat {H}/.gitconfig']
+            'if [[ a > a.py ]]; then ls; fi', f'echo x > {wt.as_posix()}/a.py', f"grep -n \"open('{K}', 'w')\" x", f"python -c \"print(open('{K}').read().replace('b', '{K}'))\"", 'ls 2>&1', f'cat {H}/.gitconfig',
+            f'patch -d {wt.as_posix()} -p1 < x.patch', f"python - <<'E'\nf = 'a.py'; d = open(f).read(); f = '{wt.as_posix()}/o.txt'; open(f, 'w')\nE", "echo s; awk '$3 > 100' a.py; bash x.sh", 'echo $((3>2))', '[[ $a == 1 && $b > 2 ]]',
+            'curl -Hfoo a.py']
     assert [(c, said(c)) for c in fine if said(c)] == []
 
 
@@ -148,7 +154,8 @@ def test_git_by_its_full_path_and_its_hook_setting(tmp_path):
     """A quoted program path hides no git rule, and git's hooks folder is set by the kit's setup only."""
     git = '"C:/Program Files/Git/cmd/git.exe"'   # hidden-ok: guard input
     bad = [f'{git} push --force origin x', f'{git} stash', f'cd a; {git} stash', f'if true; then {git} stash; fi', f"bash -c '{git} stash'", f'A=1 {git} stash', 'git config core.hooksPath /tmp/x', 'git config --global core.hooksPath x', 'git config --unset core.hooksPath',   # arch-ok: guard input
-           "git config 'core.hooksPath' x", 'git -C a config set core.hookspath x', 'git config --remove-section core', 'git -c core.hooksPath=/x commit -m a']
+           "git config 'core.hooksPath' x", 'git -C a config set core.hookspath x', 'git config --remove-section core', 'git -c core.hooksPath=/x commit -m a',
+           "git -c 'core.hooksPath=/x' commit -m a", 'git --config-env=core.hooksPath=X commit -m a', 'GIT_CONFIG_KEY_0=core.hooksPath git commit -m a', "python -c \"import os; os.system('git config core.hooksPath x')\""]   # hidden-ok: guard input
     fine = [f'{git} status', 'git config --get core.hooksPath', 'git config core.hooksPath', 'git config get core.hooksPath', 'git config user.name x', 'git grep -n core.hooksPath', f"echo '{git} stash'"]
     got = judge(tmp_path, [('Bash', c) for c in bad + fine])   # ref-ok: the tool's name
     assert [c for c, r in zip(bad + fine, got) if (r[0] == 'deny') != (c in bad)] == []

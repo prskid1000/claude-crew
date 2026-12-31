@@ -1033,14 +1033,14 @@ def _publish_selftest(expect, refused):
                'MR web!5 (opened): tester guide MISSING' in fe.getvalue() and 'MR web!6 (merged): tester guide linked' in fe.getvalue() and not [a for a in calls if a[0] == 'status'])
         hc = []
         cf0, pn0 = g['changed_files'], g['push_new']; g['push_new'] = lambda w, s: hc.append('push')
-        seen_b, was = [], {'title': 't', 'description': '## Summary\nold words\n\n## Follow-ups\n- nit: `a.ts:3`: rename x\n\n## Notes\n- see https://x/n\n\n' + FOOTER + '\n'}
+        seen_b, was = [], {'title': 't', 'description': '## Summary\nold words\n\n## Follow-ups\n- nit: `a.ts:3`: rename x\n  more of x\n* star\nplain words\n\n## Notes\n- see https://x/n\n\n' + FOOTER + '\n'}
         g.update(remote=lambda w: ('gitlab', 'g/r'), changed_files=lambda w, b: [], _run=lambda *a, **k: 'f/x', _host=lambda v, **a: hc.append(v) or seen_b.append(a.get('body')) or (
             [{'iid': 5, 'web_url': 'https://h/g/r/5'}] if v == 'mr.list' else was if v == 'mr.get' else {'web_url': 'https://h/g/r/5'}))
         u = mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main')
         expect('mr: an open MR from the branch gets its new commits, then is edited (mr.update), never a second one', u == 'https://h/g/r/5' and hc == ['mr.list', 'push', 'mr.get', 'mr.update'])
         nb = seen_b[-1]
         expect('mr again: the open MR keeps its follow-ups and notes, above the footer, once; the rest is the new render',
-               nb.count('- nit: `a.ts:3`: rename x') == 1 and nb.count('- see https://x/n') == 1 and 'old words' not in nb and (not FOOTER or nb.index('## Notes') < nb.index(FOOTER)) and keep_sections(nb, {'description': nb}) == nb)
+               nb.count('- nit: `a.ts:3`: rename x\n  more of x\n* star\nplain words\n') == 1 and nb.count('- see https://x/n') == 1 and 'old words' not in nb and (not FOOTER or nb.index('## Notes') < nb.index(FOOTER)) and keep_sections(nb, {'description': nb}) == nb)
         was.pop('title'); hc.clear()
         refused('mr again: an open MR whose body cannot be read is not rewritten', lambda: mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main'), 'its body was not read')
         expect('... and gets no mr.update', 'mr.update' not in hc); g['push_new'] = pn0

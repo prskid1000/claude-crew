@@ -255,7 +255,16 @@ def test_a_change_file_no_master_includes_is_an_issue(lb, capsys, monkeypatch):
         rc = L.lb_check(str(repo), ['config/liquibase/master.xml'], '20250101000000')
         out = capsys.readouterr().out
         assert rc == 0 and 'not included' not in out and f'{new[1]}: changed, not checked' in out
+        sub = 'config/liquibase/changelog/v2/20240105000000_e.XML'   # includeAll reads its sub folders
+        (repo / sub).parent.mkdir()
+        (repo / sub).write_text(A.replace('orders', 'parts').replace('a1', 'e1'))
+        new.append(sub)
+        (repo / 'config/liquibase/master.xml').write_text(keep.replace('</databaseChangeLog>', ' <includeAll path="changelog/v2" relativeToChangelogFile="true"/>\n</databaseChangeLog>'))
+        L.lb_check(str(repo), ['config/liquibase/master.xml'], '20250101000000')
+        assert f'{sub}: not included' not in capsys.readouterr().out
         (repo / 'config/liquibase/master.xml').write_text(keep)
+        monkeypatch.setattr(L, 'masters', lambda top, other=False: ['db/changelog/master.yaml'] if other else [])   # a YAML master may include it: said, no red
+        assert L.lb_check(str(repo), ['config/liquibase/master.xml'], '20250101000000') == 0 and 'or db/changelog/master.yaml includes it: not read' in capsys.readouterr().out
     finally:
         for f in [*new, 'pom.xml']:
             (repo / f).unlink()

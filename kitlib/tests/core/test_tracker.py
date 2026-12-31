@@ -226,6 +226,11 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
         mp.setattr(T, 'get_task', lambda *a, **k: {'id': 'P1', 'name': '', 'status': ''})
         with pytest.raises(RuntimeError, match='timed out'):
             ts.send_queued_status('P1', 'review')
+        def refused(*a, **k):
+            raise RuntimeError('tracker: HTTP 401: Unauthorized')
+        mp.setattr(T, 'get_task', refused)
+        with pytest.raises(RuntimeError, match='timed out'):   # no 'gave up' at the first try
+            ts.send_queued_status('P1', 'review')
         mp.setattr(T, 'get_task', lambda *a, **k: {'id': 'P1', 'name': 'n', 'status': 'closed'})
         assert ts.send_queued_status('P1', 'review').startswith('dropped: SKIPPED') and not sent
     with monkeypatch.context() as mp:   # retag writes into the text as it is at the write: a person's edit since the plan stays
@@ -240,6 +245,10 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
         mp.setattr(ti, '_naming_lines', lambda argv: [json.dumps(plan)])
         ti._retag('P1', str(tmp_path / 'retag-live.md'), False)
         assert len(wrote) == 1 and wrote[0].startswith('edited by hand') and '**Old title:** A-1 Title' in wrote[0], wrote
+        views[:] = [{'id': 'P1', 'name': 'A-1 Title', 'status': 'open', 'description': 'old'}, {'id': 'P1', 'name': 'A-1 Renamed', 'status': 'open', 'description': 'old'}]
+        with pytest.raises(SystemExit):   # renamed since the plan: its new name stays
+            ti._retag('P1', str(tmp_path / 'retag-named.md'), False)
+        assert len(wrote) == 1
     with monkeypatch.context() as mp:   # retag -DryRun whose naming plan is no JSON: the error, and the tracker stays dry
         mp.setattr(T, 'DRY', True)
         mp.setattr(T, 'get_task', lambda *a, **k: {})
