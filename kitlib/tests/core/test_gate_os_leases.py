@@ -841,6 +841,20 @@ def test_a_run_leaves_test_slots_for_the_next_ones(held, waiting, want):   # own
     assert len(test_slots._grant(runs[0], live, runs, 12, cap=True)) == want
 
 
+def test_a_landing_run_takes_the_first_free_slot_not_all(tmp_path, monkeypatch):
+    from _kit import test_slots
+    runs = [W(1, 'a'), W(2, 'b'), {**W(3, 'c'), 'landing': True}]
+    assert [len(test_slots._grant(r, {}, runs, 4)) for r in runs] == [1, 1, 1] and [len(test_slots._grant(r, {}, runs, 2)) for r in runs] == [0, 0, 1]
+    seen = []
+    monkeypatch.setattr(test_slots, '_grant', lambda me, *a, **k: seen.append(me['landing']) or [1])
+    monkeypatch.setattr(test_slots, 'fixed', lambda: 3)
+    monkeypatch.setattr(test_slots, '_ledger', lambda *a, **k: None)
+    for mark in ('1', ''):
+        monkeypatch.setenv('KIT_TESTS_LANDING', mark)
+        test_slots.acquire('agent', 1, rt=str(tmp_path / f's{mark}'))
+    assert seen == [True, False]
+
+
 def test_a_waiting_run_follows_a_changed_slot_setting(tmp_path, monkeypatch):
     """Queued under auto on a busy machine, the file then says 12: capped, no more samples. Back on auto: uncapped."""
     from _kit import config, proc, test_slots

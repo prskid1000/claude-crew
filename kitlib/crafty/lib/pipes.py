@@ -4,7 +4,7 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-152 local proof · L155-261 state · L264-346 pipes
+Sections: L18-162 local proof · L165-271 state · L274-356 pipes
 """
 import contextlib, json, os, os.path as osp, re, shutil, sys, time
 
@@ -89,14 +89,24 @@ def proof_missing(worktree, sha):
 
 def failed_tests(text):
     """The failed tests a Python runner names (pytest's FAILED / ERROR rows, a script runner's FAILED rows), sorted; None when its rows do not
-    account for its last count, or it stopped early: nobody can compare them then."""
+    account for its counts, or it stopped early: nobody can compare them then."""
     text = re.sub(r'\x1b\[[0-9;]*m', '', text or '')
-    rows = set()   # a test that fails and errors in its teardown has two rows and counts twice
-    for kind, row in re.findall(r'^\s*(FAILED|ERROR) (\S*\.py\b.*?)\s*$', text.rsplit('short test summary info', 1)[-1], re.M):
-        cuts = [row[:m.start()] for m in re.finditer(' - ', row)] + [row]
-        rows.add((kind, next((n for n in cuts if n.count('[') == n.count(']')), row).strip()))   # a parameter may hold ' - ' too
-    said = [sum(map(int, re.findall(r'\b(\d+) (?:failed|errors?)\b', x))) for x in text.splitlines() if re.search(r'\b\d+ (?:passed|failed|errors?)\b', x)]
-    return sorted({n for _, n in rows}) if said and 0 < said[-1] <= len(rows) and not re.search(r'stopping after \d+ failures|^!+ .*(?:Interrupted|KeyboardInterrupt)', text, re.M) else None
+    if re.search(r'stopping after \d+ failures|^!+ .*(?:Interrupted|KeyboardInterrupt)', text, re.M):
+        return None
+    names, total, last = set(), 0, 0
+    parts = text.split('short test summary info')
+    plain = parts[1:] and re.search(r'^(?:=+ )?(?:\d+ (?:passed|skipped|deselected|warnings?), )*[1-9]\d* (?:failed|errors?)\b', parts[0], re.M)
+    for part in parts if plain else parts[1:] or parts:   # one part per pytest session; before the first header: a run without one
+        rows = set()   # a test that fails and errors in its teardown has two rows and counts twice
+        for kind, row in re.findall(r'^\s*(FAILED|ERROR) (\S*\.py\b.*?)\s*$', part, re.M):
+            cuts = [row[:m.start()] for m in re.finditer(' - ', row)] + [row]
+            rows.add((kind, next((n for n in cuts if n.count('[') == n.count(']')), row).strip()))   # a parameter may hold ' - ' too
+        said = [sum(map(int, re.findall(r'\b(\d+) (?:failed|errors?)\b', x))) for x in part.splitlines()
+                if not re.match(r'\s*(?:FAILED|ERROR|SKIPPED|XFAIL|XPASS) ', x) and re.search(r'\b\d+ (?:passed|failed|errors?)\b', x)]
+        if not said or said[0] > len(rows):
+            return None
+        names, total, last = names | {n for _, n in rows}, total + len(rows), said[-1]
+    return sorted(names) if 0 < last <= total else None
 
 
 def record_full(app, tree, cmd, failed):
@@ -136,8 +146,8 @@ def full_missing(worktree, sha, target, rows):
 
 def full_asked(repo):
     """repos[].ci.fullTests is set for this repo (its name or an alias)."""
-    n = str(repo).split('/')[-1].lower()
-    return any(full_rows(r) for r in config.value('repos', []) or [] if isinstance(r, dict) and n in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]])
+    p = '/' + str(repo).lower().strip('/')
+    return any(full_rows(r) for r in config.value('repos', []) or [] if isinstance(r, dict) and any(p.endswith('/' + str(x).lower().strip('/')) for x in [r.get('name'), *(r.get('aliases') or [])] if x))
 
 
 def main_lines(row):

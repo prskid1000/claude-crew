@@ -149,6 +149,14 @@ def test_mr_ci_off(monkeypatch):
     assert [pipes.mr_ci_off(r) for r in ('g/shop-web', 'Web', 'g/x', 'y', 'z')] == [True, True, False, False, False]
 
 
+def test_full_asked_knows_a_repo_by_name_alias_and_path(monkeypatch):
+    from crafty.lib import pipes
+    full = {'ci': {'fullTests': [{'dir': 'a', 'cmd': 'x'}]}}
+    rows = [{'name': 'shop-web', 'aliases': ['web'], **full}, {'name': 'team/api', **full}, {'name': 'x'}]
+    monkeypatch.setattr(pipes.config, 'value', lambda k, d=None: rows if k == 'repos' else d)
+    assert [pipes.full_asked(r) for r in ('g/shop-web', 'Web', 'g/team/api', 'g/myweb', 'g/x')] == [True, True, True, False, False]
+
+
 def test_test_count_reads_each_runner():
     from crafty.lib.pipes import test_count as count
     seen = {'Tests:       13 passed, 13 total': 13, 'Tests:       1 skipped, 1 total': 0, ' Tests  4 passed (4)': 4, '[node-spec] 963 passed, 0 failed, 0 skipped': 963,

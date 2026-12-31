@@ -679,6 +679,15 @@ def test_the_train_after_a_crash(w, monkeypatch):
     assert [e['branch'] for e in w.lt.riding(rows)] == ['kit/new']
 
 
+def test_the_tests_of_a_landing_go_first_in_the_slot_queue(tmp_path, monkeypatch):
+    from bossy.lib import land_jobs as lj
+    seen = []
+    monkeypatch.setattr(lj.proc, 'run_exe', lambda *a, **k: seen.append(k['env'].get('KIT_TESTS_LANDING')) or types.SimpleNamespace(out='', err='', code=0, rc=0))
+    monkeypatch.setattr(lj, 'tests_log', lambda b: str(tmp_path / 'log'))
+    lj._kit_tests({'dir': 'x', 'branch': 'b'})
+    assert seen == ['1'] and 'KIT_TESTS_LANDING' not in os.environ
+
+
 def test_land_take_needs_the_board_session(kit_env):
     """board_session_refusal: land take / board -Session is the agent's live board SESSION; no live board row: no check."""
     from _kit import paths
