@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-352 binlog · L355-491 row events · L494-793 flashback · L796-883 touched · L886-945 slices · L948-1079 structure ·
-  L1082-1132 objects · L1135-1203 guard · L1206-1262 moved
+Sections: L42-358 binlog · L361-497 row events · L500-799 flashback · L802-889 touched · L892-951 slices · L954-1085 structure ·
+  L1088-1138 objects · L1141-1209 guard · L1212-1268 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -121,7 +121,7 @@ class Db:
         if r.returncode: raise RuntimeError(f'mysql: {r.stderr.decode(errors="replace").strip()[-300:]}')
         return r.stdout.decode('utf-8', errors='replace').replace(ROWS_END, '').rstrip('\r\n')
     def create(s, sch, t):
-        try: return s.rows(f'SHOW CREATE TABLE {q(sch)}.{q(t)}')[0][1]
+        try: return s.rows(f"SET SESSION time_zone = '+00:00'; SHOW CREATE TABLE {q(sch)}.{q(t)}")[0][1]   # a TIMESTAMP default is shown in the session's zone; it is written back as UTC
         except RuntimeError as e:
             if GONE.search(str(e)): return None
             raise   # a failed query is no proof that the table is not there
@@ -133,9 +133,9 @@ def inl(xs): return ','.join("'" + x.replace('\\', '\\\\').replace("'", "''") + 
 def meta(db, schemas):
     """columns, primary keys, unique keys, FKs (child -> parent, rules), triggers of the schemas"""
     m = {'cols': {}, 'uniq': {}, 'fks': [], 'trig': {}}
-    for sch, t, name, dt, ct, extra, ck, nul in db.rows('SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, EXTRA, COLUMN_KEY, IS_NULLABLE FROM information_schema.COLUMNS '
+    for sch, t, name, dt, ct, extra, ck, nul, cs in db.rows('SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, EXTRA, COLUMN_KEY, IS_NULLABLE, CHARACTER_SET_NAME FROM information_schema.COLUMNS '
                                                    f'WHERE TABLE_SCHEMA IN ({inl(schemas)}) ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION'):
-        m['cols'].setdefault(f'{sch}.{t}', []).append({'name': name, 'type': dt.lower(), 'ctype': ct.lower(), 'gen': bool(re.search(r'(?i)\b(VIRTUAL|STORED) GENERATED', extra)), 'pk': ck == 'PRI', 'ai': 'auto_increment' in extra.lower(), 'upd': 'on update' in extra.lower(), 'null': nul == 'YES'})
+        m['cols'].setdefault(f'{sch}.{t}', []).append({'name': name, 'type': dt.lower(), 'ctype': ct.lower(), 'gen': bool(re.search(r'(?i)\b(VIRTUAL|STORED) GENERATED', extra)), 'pk': ck == 'PRI', 'ai': 'auto_increment' in extra.lower(), 'upd': 'on update' in extra.lower(), 'null': nul == 'YES', 'cs': cs})
     for sch, t, ix, cols in db.rows("SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',') FROM information_schema.STATISTICS "
                                     f"WHERE TABLE_SCHEMA IN ({inl(schemas)}) AND NON_UNIQUE = 0 AND INDEX_NAME <> 'PRIMARY' GROUP BY 1, 2, 3"):
         m['uniq'].setdefault(f'{sch}.{t}', []).append((ix, cols.split(',')))
@@ -164,13 +164,13 @@ def split_name(n, db):
     return (p[0], p[1]) if len(p) > 1 else (db, p[0] if p else '')
 
 
-COL_OP = re.compile(r"""(?is)'(?:[^'\\]|\\.)*'|/\*.*?\*/|\b(DROP|MODIFY|CHANGE|RENAME(?=\s+COLUMN\b))\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?
-    (?!(?:COLUMN|INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION|DEFAULT)\b)(`(?:[^`]|``)+`|"[^"]+"|[\w$]+)(?:\s+(?:TO\s+)?(`(?:[^`]|``)+`|"[^"]+"|[\w$]+))?|"(?:[^"\\]|\\.)*"|`[^`]*`""", re.X)
+COL_OP = re.compile(r"""(?is)'(?:[^'\\]|\\.)*'|/\*.*?\*/|\b(DROP|MODIFY|CHANGE|RENAME(?=\s+COLUMN\b))(?:\s+|(?=`))(?:COLUMN(?:\s+|(?=`)))?(?:IF\s+EXISTS\s+)?
+    (?!(?:COLUMN|INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION|DEFAULT)\b)(`(?:[^`]|``)+`|"[^"]+"|[\w$]+)(?:\s*(?:TO\s+)?(`(?:[^`]|``)+`|"[^"]+"|[\w$]+))?|"(?:[^"\\]|\\.)*"|`[^`]*`""", re.X)
 
 
-PLAIN = re.compile(r"""(?is)(?:\s+|/\*(?!!).*?\*/|(?:NOT\s+)?NULL\b|(?:UN)?SIGNED\b|AUTO_INCREMENT\b|FIRST\b|(?:IN)?VISIBLE\b|(?:UNIQUE|PRIMARY)\b|KEY\b|AFTER\s+(?:`(?:[^`]|``)+`|[\w$]+)
+PLAIN = re.compile(r"""(?is)(?:\s|/\*(?!!).*?\*/|(?:NOT\s+)?NULL\b|(?:UN)?SIGNED\b|AUTO_INCREMENT\b|FIRST\b|(?:IN)?VISIBLE\b|(?:UNIQUE|PRIMARY)\b|KEY\b|AFTER\s+(?:`(?:[^`]|``)+`|[\w$]+)
     |COMMENT\s*(?:(?:'(?:[^'\\]|\\.)*')+|(?:"(?:[^"\\]|\\.)*")+)|DEFAULT\s*(?:(?:'(?:[^'\\]|\\.)*')+|(?:"(?:[^"\\]|\\.)*")+|[\w.+-]+(?:\(\d*\))?)|ON\s+UPDATE\s+\w+(?:\(\d*\))?
-    |(?:CHAR(?:ACTER)?\s+SET|CHARSET)\s*=?\s*utf8mb4\b|COLLATE\s*=?\s*utf8mb4\w*)*""", re.X)   # what may follow a type and cuts no value
+    |(?:CHAR(?:ACTER)?\s+SET|CHARSET)\s*=?\s*utf8mb4\b|COLLATE\s*=?\s*utf8mb4\w*)*+""", re.X)   # what may follow a type and cuts no value; *+: no second reading, it runs long and lets a comment swallow the words behind it
 
 
 def col_op(x, s):
@@ -179,8 +179,9 @@ def col_op(x, s):
     to = {'DROP': '', 'MODIFY': c}.get(op, to)
     typ = re.match(r"""(?s)\s*(\w+(?:\s*\((?:'(?:[^'\\]|\\.)*'|[^)'])*\))?)((?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|/\*.*?\*/|\([^()]*\)|[^,'"(])*)(.?)""", s[x.end(2 if op == 'MODIFY' else 3):]) if op in ('MODIFY', 'CHANGE') else None
     if not typ: return c, to, '?' if op in ('MODIFY', 'CHANGE') else ''
-    said = re.sub(r"""(?s)'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|/\*.*?\*/""", ' ', typ.group(2))
-    has = ''.join(f' {w}' for w, rx in (('unsigned', r'(?i)\bUNSIGNED\b'), ('not null', r'(?i)\bNOT\s+NULL\b|\bPRIMARY\b')) if re.search(rx, said))
+    said = re.sub(r"""(?s)'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|/\*.*?\*/|\b(?i:UNIQUE\s+KEY)\b""", ' ', typ.group(2))
+    has = ''.join(f' {w}' for w, rx in (('unsigned', r'(?i)\bUNSIGNED\b'), ('not null', r'(?i)\bNOT\s+NULL\b|\bPRIMARY\b|\bKEY\b|\bAUTO_INCREMENT\b'), ('auto_increment', r'(?i)\bAUTO_INCREMENT\b')) if re.search(rx, said))
+    if typ.group(1).lower().startswith('timestamp') and not re.search(r'(?i)\bNULL\b', said): has += ' not null'   # without explicit_defaults_for_timestamp
     return c, to, typ.group(1).strip().lower() + has + ('' if PLAIN.fullmatch(typ.group(2)) and typ.group(3) in ('', ',') else ' ?')
 
 
@@ -191,10 +192,12 @@ CAP = {'tinytext': 255, 'text': 65535, 'mediumtext': 1 << 24, 'longtext': 1 << 3
        'tinyint': 1, 'bool': 1, 'boolean': 1, 'smallint': 2, 'mediumint': 3, 'int': 4, 'integer': 4, 'bigint': 8}
 
 
-def holds(old, new, null=False):
-    """does a column of type new still hold every value it had as old (null: it may hold NULL; a server that is not strict cuts without an error; char and binary pad or trim)"""
+def holds(old, new, null=False, cs='', ai=True):
+    """does a column of type new still hold every value it had as old (null: it may hold NULL; cs: its charset; ai: it was AUTO_INCREMENT, else 0 gets a new number; a server that is not strict cuts without an error; char and binary pad or trim)"""
     a, b = (re.match(r'\w*', x).group(0) for x in (old, new))
-    if new.endswith('?') or null and ' not null' in new: return False
+    if new.endswith('?') or null and ' not null' in new or not ai and ' auto_increment' in new: return False
+    if new == ' not null': return True   # only a new primary key
+    if new and cs not in ('', 'NULL', 'utf8mb4', 'utf8mb3', 'utf8', 'ascii'): return False   # its bytes in the log are of the new charset
     if not new or a in ('enum', 'set') or b in ('enum', 'set'): return not new or new.replace(' ', '').startswith(old.replace(' ', '')[:-1])   # the binlog has the member's number
     size = lambda t: int((re.search(r',\s*(\d+)\)' if a == 'decimal' else r'\((\d+)\)', t) or [0, 0])[1]) if a in ('decimal', 'datetime', 'timestamp', 'time') else 0   # digits after the point are cut without a word
     text = lambda n: n.endswith(('text', 'blob'))
@@ -221,7 +224,10 @@ def ddl_of(sql, db):
         if kind == 'object': sch, t = split_name(m.group(2), db); return [{'schema': sch, 'table': t, 'kind': 'object', 'object': m.group(1).upper(), 'op': s.split()[0].upper()}]
         sch, t = split_name(m.group(1), db)
         r = {'schema': sch, 'table': t, 'kind': kind}
-        if kind == 'alter': r['cols'] = [col_op(x, s) for x in COL_OP.finditer(s) if x.group(1)]
+        if kind == 'alter':
+            r['cols'] = [col_op(x, s) for x in COL_OP.finditer(s) if x.group(1)]
+            pk = [c.strip(' `').lower() for x in re.findall(r'(?i)\bADD\s+(?:CONSTRAINT\s+(?:`[^`]*`\s*|\w+\s+)?)?PRIMARY\s+KEY\s*(?:USING\s+\w+\s*)?\(([^)]*)\)', s) for c in x.split(',')]   # makes them NOT NULL
+            r['cols'] = [(c, to, typ if to.lower() not in pk or typ.endswith('?') else typ + ' not null') for c, to, typ in r['cols']] + [(c, c, ' not null') for c in pk if c not in [x[1].lower() for x in r['cols']]]
         rn = next((x for x in re.finditer(r"(?i)'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|/\*.*?\*/|\bRENAME\s+(?:(?:TO|AS)\s+)?" + NAME + r'\s*(?:,|$)|`[^`]*`', s) if x.group(1)), None) if kind == 'alter' else None   # not a word of a text or a name
         if rn: sb, tb = split_name(rn.group(1), sch); r.update(kind='rename', to=f'{sb}.{tb}')
         elif kind == 'alter' and re.search(r'(?i)\b(TRUNCATE|DROP|EXCHANGE|DISCARD)\s+(PARTITION|TABLESPACE)\b', s): 
@@ -677,7 +683,7 @@ def flashback(a, db, schemas, frm, to, skips):
             for at, ops in offs[t]:
                 if at < key(r['at']):   # one ALTER reads all names as they were before it
                     was = {c: first.get(c, c) for c, _, _ in ops}
-                    first = first | {c: '' for c in was} | {to: was[c] if was[c] not in real or holds(real[was[c]]['ctype'], typ, real[was[c]]['null']) else '' for c, to, typ in ops if to}
+                    first = first | {c: '' for c in was} | {to: was[c] if was[c] not in real or holds(real[was[c]]['ctype'], typ, *(real[was[c]][k] for k in ('null', 'cs', 'ai'))) else '' for c, to, typ in ops if to}
             if first and r['names']: r['names'] = [(real.get(first[n.lower()]) or {'name': first[n.lower()]})['name'] if n.lower() in first else n for n in r['names']]
         for r in rows:   # rows written under a later name of a table: undone on the name it has at the mark
             o = f"{r['s']}.{r['t']}"; t = was_name(o, key(r['at']))
@@ -935,7 +941,7 @@ def slice_cmd(a, db):
             for c in [] if x['noPk'] else [c for c in it.get('columns') or [] if c.lower() in have]:   # a column not there yet holds nothing
                 f = os.path.join(a.out, f'{base}.{hashlib.sha1(c.encode()).hexdigest()[:8]}.tsv.gz')
                 sel = ', '.join(f'HEX(CAST({q(k)} AS BINARY))' for k in x['pk']) + f', HEX(CAST({q(c)} AS BINARY)), {q(c)} IS NULL'
-                stream_gz(db.base(a.mysql) + ['-N', '-B', '--unbuffered', '-e', f"SELECT {sel} FROM {q(sch)}.{q(t)}; SELECT '{ROWS_END}'"], f, ROWS_END.encode(), f'slice {sch}.{t}.{c}')
+                stream_gz(db.base(a.mysql) + ['-N', '-B', '--unbuffered', '-e', f"SET SESSION time_zone = '+00:00'; SELECT {sel} FROM {q(sch)}.{q(t)}; SELECT '{ROWS_END}'"], f, ROWS_END.encode(), f'slice {sch}.{t}.{c}')
                 x['columns'][c] = os.path.basename(f); total += os.path.getsize(f)
         items.append(x)
     objs = objects_of(db, [x for x in (a.objects or '').split(',') if x]) if a.objects else []

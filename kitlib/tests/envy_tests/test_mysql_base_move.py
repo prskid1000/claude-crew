@@ -454,7 +454,7 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert kinds("ALTER TABLE a COMMENT 'x; y', DROP COLUMN v", 'k.sql')['a'] == 'column'
     for x in ('a ADD c int DEFAULT &#39;x&#39;; ALTER TABLE a DROP COLUMN v;', 'a COMMENT &apos;x&apos;, DROP COLUMN v;', 'a <!-- the; old --> DROP COLUMN v;', 'a <![CDATA[DROP COLUMN v]]>'):
         assert kinds(f'<changeSet id="1"><sql>ALTER TABLE {x}</sql></changeSet>', 'k.xml')['a'] == 'column', x
-    cd = "<![CDATA[UPDATE a SET w = 'i&#39;s' WHERE id = 1; ALTER TABLE a DROP COLUMN v; ALTER TABLE a ADD COLUMN v varchar(9) DEFAULT 'a';]]>"   # XML decodes nothing in there, nor in a JSON text
+    cd = "<![CDATA[ALTER TABLE a COMMENT 'i&#39;s', DROP COLUMN v; ALTER TABLE a COMMENT 'a';]]>"   # XML decodes nothing in there, nor in a JSON text
     assert kinds(f'<changeSet id="1"><sql>{cd}</sql></changeSet>', 'k.xml')['a'] == kinds(json.dumps([{'sql': {'sql': cd[9:-3]}}]), 'k.json')['a'] == 'column'
     assert kinds('<changeSet id="1"><sql><!-- old: <![CDATA[x]]> --> ALTER TABLE a DROP COLUMN v;</sql></changeSet>', 'k.xml')['a'] == 'column'
     assert kinds('CREATE PROCEDURE p() BEGIN ALTER TABLE a DROP COLUMN v; ALTER TABLE a ADD COLUMN v int; END; CALL p()', 'k.sql')['a'] == 'column'
@@ -464,12 +464,17 @@ def test_flashback_slices_and_inverse(tmp_path):
         assert touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'k.sql')))['items'][0]['columns'] == ['v'], x
     ops = lambda sql: ddl_of(sql, 's')[0]['cols']
     assert ops('ALTER TABLE a DROP COLUMN a$b, MODIFY f int UNSIGNED, MODIFY g varchar(9) CHARSET latin1') == [('a$b', '', ''), ('f', 'f', 'int unsigned'), ('g', 'g', 'varchar(9) ?')]
-    for x in ('COLLATE latin1_bin', "CHAR SET 'latin1'", 'ASCII', 'BINARY', 'ZEROFILL', '/*!40101 CHARSET latin1 */', "DEFAULT 'a' CHARSET utf8", 'DEFAULT (concat(1, 2)) ASCII'):   # no word that may cut a value is passed over
+    for x in ('COLLATE latin1_bin', "CHAR SET 'latin1'", 'ASCII', 'BINARY', 'ZEROFILL', '/*!40101 CHARSET latin1 */', "DEFAULT 'a' CHARSET utf8", 'DEFAULT (concat(1, 2)) ASCII', '/* a */ CHARSET latin1 /* b */', ' ' * 60 + 'ASCII'):   # no word that may cut a value is passed over
         assert ops(f'ALTER TABLE a MODIFY f varchar(9) {x}')[0][2][-1] == '?', x
     for x in ("COLLATE utf8mb4_bin COMMENT 'a, charset x'", "CHARACTER SET utf8mb4 COLLATE utf8mb4_bin NULL DEFAULT 'it''s' AFTER `b c`", 'DEFAULT NULL FIRST, ALGORITHM=INPLACE', '/* ascii, */ COMMENT "x, y"'):
         assert ops(f'ALTER TABLE a MODIFY f varchar(9) {x}')[0][2] == 'varchar(9)', x
     assert ops('ALTER TABLE a MODIFY f datetime(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)')[0][2] == 'datetime(3) not null'
     assert ops("ALTER TABLE a MODIFY f enum('a)','b') NOT NULL COMMENT 'not null'")[0][2] == "enum('a)','b') not null" and holds('int', 'int not null') and not holds('int', 'int not null', True)
+    assert [o[2] for o in ops('ALTER TABLE a MODIFY f int KEY, MODIFY g int PRIMARY KEY, MODIFY h int UNIQUE KEY, MODIFY i int AUTO_INCREMENT')] == ['int not null', 'int not null', 'int', 'int not null auto_increment']
+    assert ops('ALTER TABLE a MODIFY`v`int, MODIFY s timestamp, ADD PRIMARY KEY (`v`, w)') == [('v', 'v', 'int not null'), ('s', 's', 'timestamp not null'), ('w', 'w', ' not null')]
+    assert holds('varchar(9)', ' not null') and not holds('varchar(9)', ' not null', True)
+    assert not holds('int', 'int not null auto_increment', False, '', False) and holds('int', 'bigint not null auto_increment', False, '', True)   # a 0 gets a new number
+    assert not holds('varchar(9)', 'varchar(9)', False, 'latin1') and holds('varchar(9)', 'varchar(9)', False, 'utf8mb3') and holds('varchar(9)', '', False, 'latin1')
     assert ops("ALTER TABLE a DROP `x`, DROP INDEX i, CHANGE COLUMN b c int, RENAME COLUMN d TO e, MODIFY f int COMMENT 'drop g', DROP PRIMARY KEY") == [('x', '', ''), ('b', 'c', 'int'), ('d', 'e', ''), ('f', 'f', 'int')]
     for a, b, ok in (('varchar(9)', 'varchar(30)', 1), ('varchar(9)', 'text', 1), ('int', 'bigint', 1), ('int', '', 1), ('varchar(9)', 'int', 0), ('datetime', 'date', 0), ('datetime(6)', 'datetime', 0), ('decimal(10,4)', 'decimal(10, 2)', 0),
                      ('decimal(10,2)', 'numeric(12,2)', 1), ("enum('a','b')", "enum('a', 'b', 'c')", 1), ("enum('a','b')", "enum('b','a')", 0),

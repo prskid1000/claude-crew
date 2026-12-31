@@ -471,6 +471,8 @@ MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL betw
     'renamed-twice-column-dropped': ('', 'RENAME TABLE t TO t2; RENAME TABLE t2 TO t3; ALTER TABLE t3 DROP COLUMN v', ''),
     'renamed-with-column-dropped': ('', 'ALTER TABLE t RENAME TO t2, DROP COLUMN v', ''),
     'lost: null-refused': ('ALTER TABLE t ADD COLUMN w varchar(9)', "SET sql_mode = ''; ALTER TABLE t MODIFY w varchar(9) NOT NULL; DELETE FROM t WHERE id = 1", ''),
+    'lost: charset-changed': ('ALTER TABLE t ADD COLUMN w varchar(9) CHARSET latin1', 'ALTER TABLE t MODIFY w varchar(9) CHARSET utf8mb4; DELETE FROM t WHERE id = 1', ''),
+    'timestamp-dropped': ("ALTER TABLE t ADD COLUMN s timestamp NULL DEFAULT '2020-01-01 10:00:00'", 'ALTER TABLE t DROP COLUMN s', ''),
     'on-update-beside': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", 'ALTER TABLE t DROP COLUMN v', ''),
     'on-update-dropped': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", "ALTER TABLE t DROP COLUMN u; UPDATE t SET v = 'q' WHERE id = 1", ''),
     'column-with-dollar': ("ALTER TABLE t ADD COLUMN a$b varchar(9) DEFAULT 'k'", 'ALTER TABLE t DROP COLUMN a$b; ALTER TABLE t ADD COLUMN a$b varchar(9)', '')}
