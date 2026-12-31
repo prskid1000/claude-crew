@@ -97,7 +97,7 @@ def unlogged(d, kit=None):
     from .jsonio import read_jsonl
     from .log import mask
     from .paths import kit_path
-    same = ('answer', 'item', 'gate', 'by', 'mrs', 'answeredAt', 'ask', 'question', 'options', 'files', 'source', 'branches', 'task')   # what was asked too: a yes for one file is none for another
+    same = ('answer', 'item', 'gate', 'by', 'mrs', 'answeredAt', 'ask', 'question', 'options', 'files', 'source', 'branches', 'task', 'kind', 'list', 'commit', 'supersedes', 'noGate')   # what was asked too: a yes for one file is none for another
     want = mask({k: d.get(k) for k in same})
     at = parse(d.get('answeredAt'), naive=True)
     since = {'since': (at - datetime.timedelta(days=1)).astimezone()} if at else {}
