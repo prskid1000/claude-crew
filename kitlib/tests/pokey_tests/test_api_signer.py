@@ -168,6 +168,36 @@ def test_deployed_rows_cache_adds_lines_and_survives_a_cut_one(tmp_path, monkeyp
     assert lines() == 1 and len(dp.cached_rows(f)) == 84
 
 
+def test_a_rollback_ends_a_kept_deployed_answer(tmp_path, monkeypatch):
+    """The deploy job of an older run ran again after the answer was kept, or the branch went back: the next beat looks again."""
+    from pokey.lib import deployed as dp
+    new, old, day, head = 'a' * 40, 'b' * 40, '2026-12-10T%s:00Z', ['a' * 40]
+    monkeypatch.setattr(dp, 'kit_path', lambda *a, **k: str(tmp_path))
+    monkeypatch.setattr(dp, 'value', lambda k, d=None: [{'name': 'w', 'deploys': [{'target': 'st', 'branch': 'rel', 'job': 'deploy*'}]}] if k == 'repos' else d)
+    monkeypatch.setattr(dp.host, 'host_project', lambda r, raw=False: f'g/{r}')
+    monkeypatch.setattr(dp.host, 'on_line', lambda n, p, mr: mr)
+    ends = {9: '10:05', 8: '08:05'}
+    runs = lambda: [{'id': i, 'sha': c, 'status': 'success', 'created_at': day % m, 'updated_at': day % ends[i]} for i, c, m in ((9, new, '10:00'), (8, old, '08:00'))]
+    answers = {'mr.get': lambda a: {'iid': a['n'], 'state': 'merged', 'merge_commit_sha': new, 'merged_at': day % '09:50', 'target_branch': 'main'}, 'ci.runs': lambda a: runs(),
+               'ci.jobs': lambda a: [{'name': 'deploy-st', 'status': 'success', 'finished_at': day % ends[a['id']]}],
+               'repo.commit': lambda a: {'id': head[0] if a['ref'] == 'rel' else a['ref'], 'committed_date': day % '07:00'},
+               'repo.base': lambda a: {'id': old if old in (a['a'], a['b'], head[0] if a['b'] == 'rel' else '') else a['a']}}
+    monkeypatch.setattr(dp.host, 'invoke', lambda v, a, **k: answers[v](a) if v in answers else None)
+
+    def ask(beat):
+        monkeypatch.setenv('KIT_API_BEAT', beat)
+        return dp.deployed_rows(['w!1'], 'st')[0]
+    kept = ask('b1')
+    assert kept['state'] == 'DEPLOYED' and ask('b2') == kept
+    ends[8] = '11:00'
+    back = ask('b3')
+    assert back['state'] == 'NOT-DEPLOYED' and 'rolled back' in back['detail'], back
+    ends[8] = '08:05'
+    assert ask('b4')['state'] == 'DEPLOYED'
+    head[0] = old
+    assert ask('b5')['state'] == 'NOT-DEPLOYED'
+
+
 def test_deployed_rows_side_by_side_keep_the_order_and_ask_once(tmp_path, monkeypatch):
     """MRs are checked side by side: rows in the MRs' order, each with its own merge, a shared question, ssh host and stack
     asked once, a row out before the MR's next target answers; an unread commit is no 'no'."""
@@ -396,12 +426,19 @@ def test_a_saved_login_is_a_private_file(kit_env, tmp_path, monkeypatch):
     for _ in range(2):
         api.call('/x', target='t', as_='bob')
     assert [n for n, _ in went] == ['login', 'x', 'x'] and went[2][1] == 'Bearer made-up-token', went
-    t['web'] = 'https://{tenant}.app.test/home'
+    t.update(web='https://{tenant}.app.test/home', api='https://api.app.test')
     went.clear()
-    for path in ('http://other.test/x', 'http://127.0.0.1:9@other.test/x', 'https://two.app.test.other.test/x'):   # another host never gets the login
+    for path in ('http://other.test/x', 'http://api.app.test@other.test/x', 'https://two.app.test.other.test/x', '@other.test/x', '.other.test/x', 'http://api.app.test/x'):   # another host, or no TLS: never the login
         with pytest.raises(api.ApiError, match='is not an address of target'):
             api.call(path, target='t', as_='bob', tenant='two')
+    from _kit import adapters
+    with monkeypatch.context() as mp:   # an adapter's login neither
+        mp.setattr(adapters, 'load', lambda *a: went.append(a))
+        mp.setitem(t, 'auth', {'type': 'signed'})
+        with pytest.raises(api.ApiError, match='is not an address of target'):
+            api.call('https://other.test/x', target='t', as_='bob')
     assert not went
+    t['api'] = 'http://127.0.0.1:9'
     api.call('http://127.0.0.1:9/y', target='t', as_='bob')
     api.call('https://TWO.app.test/z', target='t', as_='bob', tenant='two', tenant_given=True)
     api.call('http://other.test/open', target='t', anonymous=True)

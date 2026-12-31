@@ -1,7 +1,7 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L30-283 base"""
+Sections: L30-285 base"""
 import contextlib, datetime, glob, hashlib, os, re, shutil, time
 import os.path as osp
 
@@ -190,6 +190,8 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
 
     branch = git_out(app_dir, 'rev-parse', '--abbrev-ref', 'HEAD')
     dirty = len([x for x in git(app_dir, 'status', '--porcelain', '--', '.').out.splitlines() if x])
+    if shared and dirty and not local:
+        raise Throw(f'{app_dir} has {dirty} uncommitted change(s): -Shared publishes only committed code; commit or move them away, then build again')
     # app.apk feeds every lane: refuse a stale or other branch
     publishes = not local and (not app_dir_given or shared)
     if publishes and not any_branch and branch != 'HEAD':

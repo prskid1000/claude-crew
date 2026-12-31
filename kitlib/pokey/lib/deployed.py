@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L21-84 helpers · L87-251 probe · L254-757 kinds · L760-1198 deployed"""
+Sections: L21-84 helpers · L87-251 probe · L254-760 kinds · L763-1202 deployed"""
 import base64, contextlib, copy, datetime, fnmatch, json, os, queue, re, subprocess, threading, time
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -439,20 +439,21 @@ adapters.register('deploy-kind', 'command', {   # adapter:deploy-kind/command
 def _ci_later(runs, hit, end, job_of):
     """(run, end) of the deploy job that finished last after the one of run hit (end), or None: an older pipeline's job run again is a rollback.
     job_of(run) -> (state, finished_at); a run not changed since end is not asked."""
-    last, end = None, _dt(end)
+    last, end = None, clock.parse(end)
     for pl in runs if end else ():
-        if pl is hit or (moved := _dt(_g(pl, 'updated_at'))) and moved <= end:
+        if pl is hit or (moved := clock.parse(_g(pl, 'updated_at'))) and moved <= end:
             continue
         js, fin = job_of(pl)
-        if js == 'success' and (fin := _dt(fin)) and fin > end:
+        if js == 'success' and (fin := clock.parse(fin)) and fin > end:
             last, end = (pl, fin), fin
     return last
 
 
 def _ci_moved(c, d, at):
-    """A run of the deploy branch older than the kept answer (at) changed after it: its deploy job may have run again."""
-    at = _dt(at)
-    return bool([pl for pl in _list(c.hv('ci.runs', {'ref': _g(d, 'branch'), 'per_page': 10})) if (made := _dt(_g(pl, 'created_at'))) and made < at < (_dt(_g(pl, 'updated_at')) or at)])
+    """A run of the deploy branch made up to the kept answer (at) changed after it: its deploy job may have run again."""
+    at = clock.parse(at)
+    return bool([pl for pl in _list(c.hv('ci.runs', {'ref': _g(d, 'branch'), 'per_page': 10}))
+                 if at and (made := clock.parse(_g(pl, 'created_at'))) and made <= at < (clock.parse(_g(pl, 'updated_at')) or at)])
 
 
 def _ci_is_deployed(a, v):
@@ -481,6 +482,8 @@ def _ci_is_deployed(a, v):
         back = _ci_later(_list(runs), held, _g(hit, 'finished_at'), lambda pl: host.deploy_job(_list(c.hv('ci.jobs', {'id': _g(pl, 'id')})), _s(_g(d, 'job'))))
         if back and _g(back[0], 'sha') != c.sha and not c.on_ref(c.sha, _g(back[0], 'sha'), br):
             return c.not_live_row(d, f"rolled back: {_s(_g(d, 'job'))} of {_s(_g(back[0], 'sha'))[:8]}, which lacks it, ran later ({_local(back[1].isoformat())})")
+        if any(c.hv_key('ci.jobs', {'id': _g(pl, 'id')}) in c.lost and _g(pl, 'sha') != c.sha and not c.on_ref(c.sha, _g(pl, 'sha'), br) for pl in _list(runs)):
+            return c.row(d, 'UNKNOWN', f'the CI jobs of a later run of {br} could not be read, it may be a rollback: try again')
         return c.row(d, 'DEPLOYED', f"{_s(_g(d, 'job'))} finished {_s(_g(hit, 'finished_at'))}")
     if lost:
         return c.row(d, 'UNKNOWN', f'the CI jobs of {br} could not be read: try again')
@@ -1098,7 +1101,7 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
                 fresh = bool(cr) and (datetime.datetime.now(datetime.timezone.utc) - _dt(cr['at'])).total_seconds() / 3600 < keep
             except (ValueError, TypeError, KeyError):
                 fresh = False
-            if fresh and _g(cr['row'], 'state') == 'DEPLOYED' and not (deploy_kind(d) == 'ci-job' and _ci_moved(c, d, cr['at'])):
+            if fresh and _g(cr['row'], 'state') == 'DEPLOYED' and not (deploy_kind(d) == 'ci-job' and (_ci_moved(c, d, cr.get('seen') or cr['at']) or not c.on_ref(c.sha, _g(d, 'branch')))):
                 emit(dict(cr['row']))
                 continue
             hd = c.ref_sha(d['branch']) if _g(d, 'branch') else None
@@ -1115,7 +1118,8 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
                               'no deploy kind: set deploys[].kind or branch + job, ssh, probe, tag, awsStack, manual, command')
             # NOT-DEPLOYED only while the merge is not on the branch: on it, a deploy job or host install finishes with the head unchanged
             if k_row['state'] == 'DEPLOYED' or (k_row['state'] == 'NOT-DEPLOYED' and fnmatch.fnmatch(_s(k_row['detail']).lower(), 'not on * yet')):
-                c.remember(ck, {'head': hd, 'row': k_row})
+                seen = [x for pl in _list(c.hv('ci.runs', {'ref': _g(d, 'branch'), 'per_page': 10})) if (x := clock.parse(_g(pl, 'updated_at')))] if kd == 'ci-job' else []
+                c.remember(ck, {'head': hd, 'row': k_row, **({'seen': max(seen).isoformat()} if seen else {})})   # seen: the host's clock and the list judged
             emit(k_row)
     todo = split_list(_list(mrs))
     qs = [queue.SimpleQueue() for _ in todo]

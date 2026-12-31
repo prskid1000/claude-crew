@@ -126,6 +126,11 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
         real = ds.host.invoke
         mp.setattr(ds.host, 'invoke', lambda v, a, **k: runs if v == 'ci.runs' else jobs(a) if v == 'ci.jobs' else real(v, a))
         assert (back := deployed.commit_live('mc', 'env-c', 'abc123'))[0] == 'NOT-DEPLOYED' and 'rolled back' in back[1]
+        assert deployed._ci_last({**row, 'd': {'branch': 'main-c', 'job': 'deploy*'}}, None)['at'] == datetime.datetime.fromisoformat(day % '11:00')
+        both = ds.host.invoke
+        mp.setattr(ds.host, 'invoke', lambda v, a, **k: ds.host._fail('x', True) if v == 'ci.jobs' and a['id'] == 8 else both(v, a))
+        assert deployed.commit_live('mc', 'env-c', 'abc123')[0] == 'UNKNOWN'   # its jobs lost on the network: maybe a rollback
+        mp.setattr(ds.host, 'invoke', both)
         runs[1]['updated_at'] = day % '09:00'
         assert deployed.commit_live('mc', 'env-c', 'abc123')[0] == 'DEPLOYED'
     with monkeypatch.context() as mp:   # a lost list is not "none"; a refused one or a CI without a job list says as before

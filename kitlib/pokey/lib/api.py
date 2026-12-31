@@ -285,6 +285,17 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         a = resolve_auth({**a, **{k: v for k, v in ua.items() if k not in ('tenant', 'webLogin') and v is not None}})
         kind = str(a.get('type') or '') or 'login'
     tenant = login_tenant(t, as_, tenant if tenant_given else '')   # the one chain ui login uses too
+    base = str(t.get('api') or '').replace('{tenant}', tenant).rstrip('/')
+    for fk, fv in pf_fields.items():
+        base = base.replace('{' + fk + '}', fv)
+    uri = path if re.match(r'^https?://', path, re.I) else base + path
+    if kind != 'none' and re.match(r'^https?://', uri, re.I):   # its login goes only to an address the target names, on every auth kind
+        def fold(x):
+            for fk, fv in {'tenant': tenant, **pf_fields}.items():
+                x = x.replace('{' + fk + '}', fv)
+            return x.lower()
+        if not any(net.same_place(fold(h), uri) for h in re.findall(r'https?://[^/"\\\s?#]+', json.dumps(t), re.I)):
+            raise ApiError(f"{urllib.parse.urlsplit(uri).netloc} is not an address of target '{target}': the login of {as_} is not sent there (a path of its api, or a target of its own)")
     core_kinds = ('login', 'none', 'token', 'query')
     if kind not in core_kinds and kind not in ('basic', 'cookie', 'command'):
         from _kit import adapters
@@ -294,19 +305,8 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
             r = adapters.invoke('api-auth', kind, 'invoke', bp)
             return ([str(x) for x in r] if isinstance(r, list) else [str(r)] if r is not None else []), 0
         raise ApiError(f"target '{target}' auth.type '{kind}' unknown: {', '.join(core_kinds)}, basic, cookie, command")
-    if not t.get('api') and not re.match(r'^https?://', path):
+    if not t.get('api') and not re.match(r'^https?://', path, re.I):
         raise ApiError(f"target '{target}' has no api URL (web-only: use browser.py)")
-    if kind != 'none' and re.match(r'^https?://', path, re.I):   # its login goes only to an address the target names
-        def fold(x):
-            for fk, fv in {'tenant': tenant, **pf_fields}.items():
-                x = x.replace('{' + fk + '}', fv)
-            return x.lower()
-        if fold(urllib.parse.urlsplit(path).netloc) not in {fold(h) for h in re.findall(r'https?://([^/"\\\s?#]+)', json.dumps(t), re.I)}:
-            raise ApiError(f"{urllib.parse.urlsplit(path).netloc} is not an address of target '{target}': the login of {as_} is not sent there (a path of its api, or a target of its own)")
-    base = str(t.get('api') or '').replace('{tenant}', tenant).rstrip('/')
-    for fk, fv in pf_fields.items():
-        base = base.replace('{' + fk + '}', fv)
-    uri = path if re.match(r'^https?://', path) else base + path
     if kind == 'query':
         uri += ('&' if '?' in uri else '?') + f"{a.get('param')}={urllib.parse.quote(str(u[1] or ''), safe='')}"
     ctx = _tls(a)
