@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-706 tracker ·
-  L709-866 QA · L869-907 decisions · L910-963 retro · L966-1007 anomalies · L1010-1200 sweep · L1203-1240 server ·
-  L1243-1470 heartbeat
+  L709-871 QA · L874-912 decisions · L915-968 retro · L971-1012 anomalies · L1015-1205 sweep · L1208-1245 server ·
+  L1248-1475 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -747,9 +747,14 @@ def sec_qa_bugs(sw):
     open_runs = {}
     for qr in recent:
         rd, rj = qr.get('dir'), qr.get('j') or {}
+        has = lambda c, n, rd=rd: osp.exists(osp.join(rd, c, n))   # noqa: E731
+        codes = [str(i.get('code')) for i in rj.get('items') or []]
+        if held := [c for c in codes if has(c, 'held.json') and not has(c, 'finalize.json')]:
+            sw.flag('WATCH', f"HELD test items of {osp.basename(rd)} never published: {', '.join(held)}",
+                    f"Why: {rd}/<code>/held.json. Decide: python -X utf8 {sr.kit_cmd_text('pokey')} retest, or finalize -RunDir '{rd}' -Code <code>.")
         if (sw.now - osp.getmtime(rd)) / 3600 >= 3:
             continue
-        left = sum(1 for i in rj.get('items') or [] if not osp.exists(osp.join(rd, str(i.get('code')), 'finalize.json')) and not osp.exists(osp.join(rd, str(i.get('code')), 'held.json')))
+        left = sum(1 for c in codes if not has(c, 'finalize.json') and not has(c, 'held.json'))
         par = (rj.get('tracker') or {}).get('parent')
         if left and par:
             open_runs[par] = f'{osp.basename(rd)} ({left} item(s) left)'

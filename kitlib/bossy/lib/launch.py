@@ -4,9 +4,9 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-91 budget · L94-221 names · L224-413 stopped · L416-456 run id · L459-708 launch ·
-  L711-838 workflow config"""
-import datetime, glob, json, re, struct
+Sections: L17-30 helpers · L33-104 budget · L107-234 names · L237-426 stopped · L429-469 run id · L472-721 launch ·
+  L724-851 workflow config"""
+import contextlib, datetime, glob, json, re, struct
 import os.path as osp
 
 from _kit import cli, clock, config, jsonio, paths, status, stops
@@ -70,9 +70,10 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
             t = supervise_report.find_transcript(f"-Run '{run}' ", 'agent-*.jsonl')
             wf = osp.dirname(t) if t else None
         from _kit import os_
-        sp = [(os_.spend(f) or {}).get('spend') or 0 for f in sorted(glob.glob(osp.join(glob.escape(wf), 'agent-*.jsonl')))] if wf else []
+        files = sorted(glob.glob(osp.join(glob.escape(wf), 'agent-*.jsonl'))) if wf else []
+        sp = [(os_.spend(f) or {}).get('spend') or 0 for f in files]
         o = {'run': run, 'spent': int(sum(sp)), 'agents': len(sp), 'cap': int(sf.get('cap') or 0), 'estimate': int(sf.get('estimate') or 0),
-             'stopAt': float(sf.get('stopAt') or 0), 'minutes': round((util.now() - (_at(sf) or util.now())).total_seconds() / 60)}
+             'stopAt': float(sf.get('stopAt') or 0), 'minutes': round(worked_minutes(files))}
         util.update_entry(sf['_file'], lambda j: {**j, 'wfDir': wf, 'spent': o['spent']})
         print(jsonio.compact(o) if json_ else f"run {run}: spent {o['spent']} of the cap {o['cap']} ({o['agents']} agents; stop at {round(o['stopAt'] * 100)}%)")
         return 0
@@ -89,6 +90,18 @@ def budget(*, tool='', model='', window: int = 0, plan='', run='', json_=False, 
         stop = b['cap'] * float(b.get('runStopAt') or 0)
         print(f"plan cap {b['cap']}, estimate {b['estimate']}: new items stop at {round(stop)}{' - OVER: split the run (batch)' if b['estimate'] > stop else ''}")
     return 0
+
+
+def worked_minutes(files, now=None):
+    """Minutes in which an agent of the run was at work: its transcripts' spans (first line to last write), overlaps counted once. A pause has no agent."""
+    now, spans, total, end = now or util.now(), [], 0.0, 0.0
+    for f in files:
+        with contextlib.suppress(OSError, ValueError, AttributeError), open(f, encoding='utf-8', errors='replace') as fh:
+            if at := util.parse_at(json.loads(fh.readline()).get('timestamp')):
+                spans.append((at.timestamp(), min(osp.getmtime(f), now.timestamp())))
+    for a, b in sorted(spans):
+        total, end = total + max(0.0, b - max(a, end)), max(end, b)
+    return total / 60
 
 
 # ---- names: args canon, run names, resume keys

@@ -133,3 +133,16 @@ def test_a_progress_look_reads_a_commit_without_git(kit_env, monkeypatch, tmp_pa
     (wt / '.git').write_text('')   # git gives no git dir: never the current folder's own log
     monkeypatch.chdir(gd)
     assert wt_pool.agent_progress_at({'agent': 'devy-q', 'run': 'r', 'worktrees': [str(wt)]}, None) is None
+
+
+def test_a_held_test_item_is_flagged_until_it_is_published(tmp_path, monkeypatch):   # N566
+    from bossy.lib import supervise as sv
+    from crafty.lib import process_gates as pg
+    for c, name in (('T1', 'held.json'), ('T2', 'held.json'), ('T2', 'finalize.json')):
+        (tmp_path / 'qa-9' / c).mkdir(parents=True, exist_ok=True)
+        (tmp_path / 'qa-9' / c / name).write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(pg, 'QA_BUGS', {'on': 1, 'recent': [{'dir': str(tmp_path / 'qa-9'), 'j': {'items': [{'code': c} for c in ('T1', 'T2', 'T3')]}}]})
+    sw = sv.Sweep(0, {})
+    sw.within = lambda name: False
+    sv.sec_qa_bugs(sw)
+    assert [f['what'] for f in sw.flags if 'HELD' in f['what']] == ['HELD test items of qa-9 never published: T1']

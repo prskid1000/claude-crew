@@ -273,8 +273,10 @@ def test_a_stopped_engine_run_is_never_the_cached_answer(rv, tmp_path, monkeypat
     subj, out = {'sha256': 'cd' * 32, 'size': 9, 'path': 'x', 'name': 'x'}, rv.lib.Out(cap=900)
     cache = rv.lib.cache_dir(subj['sha256'])
 
-    def ghidra(code):
+    def ghidra(code, late=False):
         def run(*a, **k):
+            if late:   # exit 0, the analysis timed out: the export script leaves this mark
+                open(osp.join(cache, 'index.timeout'), 'w').close()
             with open(osp.join(cache, 'functions.jsonl'), 'w') as fh:
                 fh.write('{"kind": "function", "name": "main", "addr": "0x1", "ncallers": 0}\n')
             return code, '', False
@@ -284,11 +286,11 @@ def test_a_stopped_engine_run_is_never_the_cached_answer(rv, tmp_path, monkeypat
     rv.lib.CUT.clear()
     assert rv.lib.run([sys.executable, '-c', 'import time; time.sleep(30)'], timeout=1)[0] == 124 and rv.lib.CUT == [sys.executable]
     rv.lib.CUT.clear()
-    for code, want in ((124, 'rizin'), (1, 'rizin'), (0, 'ghidra')):
-        monkeypatch.setattr(rv.lib, 'run', ghidra(code))
+    for code, late, want in ((124, False, 'rizin'), (1, False, 'rizin'), (0, True, 'rizin'), (0, False, 'ghidra')):
+        monkeypatch.setattr(rv.lib, 'run', ghidra(code, late))
         assert rv.binary.index_functions(types.SimpleNamespace(timeout=1), subj, out)[1] == want
         assert osp.exists(osp.join(cache, 'index-ghidra.jsonl')) == (want == 'ghidra')
-    assert len(rv.lib.CUT) == 2
+    assert len(rv.lib.CUT) == 3 and 'analysisTimeoutOccurred()' in rv.binary.EXPORT_JAVA
     f = tmp_path / 'a.dll'
     f.write_bytes(pe64())
     calls = []

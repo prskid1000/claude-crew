@@ -10,7 +10,7 @@ export const meta = {
  ],
 }
 
-// Sections: L14-143 shared · L144-154 args · L155-185 ingest · L187-233 judge · L235-243 review · L245-273 ship
+// Sections: L14-143 shared · L144-154 args · L155-186 ingest · L188-234 judge · L236-244 review · L246-274 ship
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -174,11 +174,12 @@ ARGS>>>
  It returns within 90 s; while it prints WAIT, run the same command again (up to 8 times).
  prep = its last output line (one line of JSON), verbatim.
 Return ok=true when step 3 printed the JSON line.`, { label, phase: 'Ingest', schema: STEP, agentType: 'steppy', ...(label !== 'prep' && { agentType: 'kitty' }), model, effort: 'low' }).catch((e) => log(`${label}: ${String(e.message || e).slice(0, 200)}`))   // a throw (no steppy here): the kitty retry runs
- const lv = /^LIVE .*/m.exec(String((r && r.record) || ''))   // launch -Self: the live clone lags (or a pull changed workflows/): relaunch
+ const rec = unwrap(r && r.record), ok = recOk(rec), lv = !ok && /^(LIVE|STOPPED|REFUSED)\b.*/m.exec(rec)   // launch -Self: the live clone lags (or a pull changed workflows/): relaunch; a person's stop: only his start
  if (lv) return none(lv[0])
- try { P = JSON.parse((r && r.prep) || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; takeCommon(jl('CONFIG', r.record) || {}, PIN); break } catch (e) { P = null }
+ if (!ok) { log(`${label}: launch record unusable: ${rec.slice(0, 160)}`); continue }   // no CONFIG = every switch 'on'
+ try { P = JSON.parse((r && r.prep) || ''); RUN = /^(?:learny|tidy)(?:-[a-z0-9]+)*$/.test(r.run) ? r.run : 'learny'; takeCommon(jl('CONFIG', rec), PIN); break } catch (e) { P = null }
 }
-if (!P) return none('learny prep failed twice: run bossy.py learny prep by hand')
+if (!P) return none('learny prep or its launch record failed twice: run bossy.py learny prep by hand')
 const AD = P.adopt, FIX = stepOn('steps.learn.kitFix', null, 'on'), FOLD = stepOn('steps.learn.notesFold', null, 'on') && (P.pending || 0) > 0
 log(`learny prep: ${P.lines} line(s) to judge; closed by script: ${P.settled} signal(s), ${P.dropped} group(s); ${P.faults || 0} fault step(s) to SCRIPT-FAULTS; ledger ${P.ledger}, ${P.sec} s${AD ? `; goes on with ${AD.branch} of ${AD.run}` : ''}${P.ask ? `; ${P.ask}` : ''}${(P.failed || []).length ? `; FAILED ${P.failed.join(', ')}` : ''}${P.behind ? `; live clone ${P.behind}` : ''}`)
 const PN = [].concat(P.parity || []).map((c) => `parity next: ${c}`)   // script-ranked (kitbag.py parity next); a parity kitty closes them
