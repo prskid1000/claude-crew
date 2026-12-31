@@ -131,7 +131,7 @@ def test_stated_order_reads_args_contracts_and_the_brief():
 def test_stated_run_follows_the_runs_own_record(kit_env, monkeypatch, tmp_path):
     """The areas, their tasks and the order come from the run's records: its brief and contracts file, resumed areas included, a spike left out;
     each area's own task counts, the subtask a run made for it (areaTasks, whichever record has it) beats that."""
-    import json
+    import json, os
     from bossy.lib import outcomes
     from crafty.lib import process_gates as pg
     monkeypatch.setattr(outcomes, 'tracked_ids', lambda: [])
@@ -154,6 +154,13 @@ def test_stated_run_follows_the_runs_own_record(kit_env, monkeypatch, tmp_path):
     assert order == {'cart': ['pay-api', 'logo'], 'pay-api': [], 'logo': []}
     assert pg.stated_run('S1')[1:] == ({'web': ['S1'], 'api': ['S2']}, {'web': ['api'], 'api': []})
     assert pg.stated_run('T9') == pg.stated_run('') == ('', {}, {})
+    # `bossy.py start` with the consumer alone: its resume brief (a resume of a resume too) belongs to the original's wave
+    for i, was in enumerate((str(brief), str(tmp_path / 'z0.resume.md'))):
+        (tmp_path / f'z{i}.resume.md').write_text(f'**Result:** mode resume; the original brief `{was}` wins where this differs.', encoding='utf-8')
+        (rec / f'z{i}.json').write_text(json.dumps({'args': {'brief': str(tmp_path / f'z{i}.resume.md'), 'agents': [{'id': 'cart', 'task': 'T1', 'note': 'this area merges after pay-api'}]}}), encoding='utf-8')
+        os.utime(rec / f'z{i}.json', (4e9 + i, 4e9 + i))
+        b, _, order = pg.stated_run('T1')
+        assert b == str(brief) and 'pay-api' in order['cart'], (b, order)
 
 
 def test_raw_merge_on_a_held_repo_denied(monkeypatch):

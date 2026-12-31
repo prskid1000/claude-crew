@@ -3,7 +3,7 @@
 async function decideLoop(a, r, first) {
   if (!r || r.error || !(cnt(r.needsDecision) || cnt(r.needsEnvFix) || cnt(r.debate))) return r
   return releasing(a, 'Decide', async () => {
-  let cur = r, envCycles = 0, waiting = [], ran = false, left = []   // left: env fixes still waited for; flow 2: waiting = asked, no answer yet; ran = a devy ran since the last release
+  let cur = r, envCycles = 0, waiting = [], ran = false, left = [], skipped = false   // skipped: local rounds not run, an env fix was open; left: env fixes still waited for; flow 2: waiting = asked, no answer yet; ran = a devy ran since the last release
   const free = async () => { if (V2 && ran) { ran = false; await releaseAll(a.id, 'Decide') } }   // no lease held in an owner wait
   const park = (ds, why) => { for (const d of ds) PARKED.push({ agent: a.id, kind: 'decision', item: d.item, id: d.decisionId }); cur = defer(cur, ds.map((d) => ({ id: d.item, reason: `needs decision ${d.decisionId} (${why})` }))) }
   // local PASS: MRs no item waits on
@@ -15,19 +15,22 @@ async function decideLoop(a, r, first) {
    const r2 = await agent(continuePrompt(a, c, why), dvo(a, l, 'Decide'))
    if (!r2) return halt(defer(c, got.map((d) => ({ id: d.item, reason: `${d.decisionId || d.envFixId} is answered, ${stopWhy(a, l)}` }))))
    KNOWN[a.id] = []
-   return localLoop(a, mergeReports({ ...c, needsDecision: ls(c.needsDecision).filter((d) => !got.some((g) => g.decisionId === d.decisionId && g.item === d.item)) }, r2, note), stepOf('steps.dev.localRounds', a, 1), 'Decide')
+   const o = await localLoop(a, mergeReports({ ...c, needsDecision: ls(c.needsDecision).filter((d) => !got.some((g) => g.decisionId === d.decisionId && g.item === d.item)) }, r2, note), stepOf('steps.dev.localRounds', a, 1), 'Decide')
+   skipped = cnt(o.needsEnvFix) > 0
+   return o
   }
   const asked = (ASKED[a.id] = ASKED[a.id] || new Set()), ak = (d) => `${d.decisionId} ${d.item}`   // per item: two items may wait for one decision
-  for (let round = 0; !cur.budgetStopped && (round < 8 || waiting.length); round += waiting.length ? 0 : 1) {   // a round per wait for one more answer is no new round
+  for (let round = 0; !cur.budgetStopped && (round < 8 || waiting.length || left.length); round += waiting.length || left.length ? 0 : 1) {   // a round per wait for one more answer is no new round
    for (const q of cur.debate || []) {
     cur = debated(cur, q.item, await debateOrAsk(a, { ...q, trigger: 'low confidence' }, 'Decide'), q.question)
    }
    cur = { ...cur, debate: [] }
+   if (skipped && !cnt(cur.needsEnvFix)) { skipped = false; ran = true; cur = await localLoop(a, cur, stepOf('steps.dev.localRounds', a, 1), 'Decide'); if (cur.budgetStopped) break }
    const fixes = ls(cur.needsEnvFix).filter((f, i, l) => l.findIndex((g) => g.envFixId === f.envFixId && g.item === f.item) === i)
    const decs = (cur.needsDecision || []).filter((d) => !asked.has(ak(d)))
    if (!fixes.length && !decs.length && !waiting.length) break
    if (fixes.length) {
-    const fresh = fixes.filter((f) => !left.includes(f.envFixId)), was = left.length
+    const fresh = fixes.filter((f) => !left.includes(f.envFixId))
     if (fresh.length && envCycles++ >= ENV_FIX_CYCLES) {   // to go on waiting is no new cycle
      cur = defer({ ...cur, needsEnvFix: fixes.filter((f) => !fresh.includes(f)) }, fresh.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId} unresolved after ${ENV_FIX_CYCLES} cycle(s): the coordinator decides` })))
      say(a, `ENV-FIX unresolved after ${ENV_FIX_CYCLES} cycle(s) for ${fresh.map((f) => f.item).join(', ')} - deferred`)
@@ -39,14 +42,13 @@ async function decideLoop(a, r, first) {
     const asks = [...waiting, ...decs], ids = uniq([...fixes.map((f) => f.envFixId), ...asks.map((d) => d.decisionId)]).join(','), said = V2 ? (await waitAnswer(ids, `envfix:${a.id}`, ASK_SLICES)) || '' : ''
     const part = (id) => said.split(/^(?=ANSWERED \S+:)/m).find((x) => x.startsWith(`ANSWERED ${id}:`)), done = []
     for (const f of fixes) done.push({ ...f, ans: V2 ? part(f.envFixId) : await waitAnswer(f.envFixId, `envfix:${a.id}`, ASK_SLICES) })
-    const still = said ? done.filter((f) => !f.ans) : []
+    const still = done.some((f) => f.ans) || asks.some((d) => part(d.decisionId)) ? done.filter((f) => V2 && !f.ans) : []   // an answer for no asked id: no new wait
     left = still.map((f) => f.envFixId)
     const answered = done.filter((f) => f.ans && !/:\s*cannot\b/i.test(f.ans))
     const failed = done.filter((f) => !answered.includes(f) && !still.includes(f))
     for (const f of failed) if (!f.ans) PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId })   // picked up again before the run returns
     if (failed.length) cur = defer(cur, failed.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: ${f.ans || WAIT_STOP.get(V2 ? ids : f.envFixId) || 'no fix within the wait'} (the coordinator decides)` })))
     cur = { ...cur, needsEnvFix: still }
-    if (was && !still.length && !answered.length) { ran = true; cur = await localLoop(a, cur, stepOf('steps.dev.localRounds', a, 1), 'Decide') }   // the rounds skipped while a fix was open
     if (!answered.length && !asks.some((d) => part(d.decisionId))) continue
     if (answered.length) {
     know(a, 'ENV-FIX', answered)
