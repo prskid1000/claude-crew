@@ -7,7 +7,7 @@ import sys
 
 import pytest
 
-from _kit import private_files as pf
+from _kit import log, private_files as pf   # noqa: F401 log takes kit_path at its first import: before a test patches it
 
 ENV = """# local settings
 DB_HOST=127.0.0.1
