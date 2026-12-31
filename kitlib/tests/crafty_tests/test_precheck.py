@@ -327,6 +327,7 @@ def test_finish_reads_the_tasks_own_commit_when_the_worktree_moved_on(monkeypatc
     tracked['tasks'] = {'A1': {'mrs': ['app!1']}, 'B2': {'mrs': ['app!1']}}   # one MR for both: the branch is A1's too
     precheck.finish_lint_gap('A1')
     assert seen[2:] == ['HEAD'] and 'full matrix (a style)' in gaps()[0]
+    assert not precheck.others_branch(dt, 'a1', 'fix/b2')   # names count without their case, in the tracking too
 
 
 def test_a_git_that_does_not_answer_is_no_clean_lint(monkeypatch, tmp_path):

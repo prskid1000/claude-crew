@@ -656,8 +656,8 @@ def git_facts(gdir, base, head):
 
 def others_branch(dt, tid, br):
     """True when br is another task's branch and the two share no MR: its lines are not tid's."""
-    on, tasks = str(dt.task_of_branch(br) or ''), dt.read_tracking().get('tasks') or {}
-    mrs = lambda t: {dt._norm_ref(r) for r in (tasks.get(t) or {}).get('mrs') or []} - {None}
+    on, tasks = str(dt.task_of_branch(br) or ''), {str(k).lower(): v for k, v in (dt.read_tracking().get('tasks') or {}).items()}
+    mrs = lambda t: {dt._norm_ref(r) for r in (tasks.get(str(t).lower()) or {}).get('mrs') or []} - {None}
     return bool(on) and on.lower() != str(tid).lower() and not mrs(on) & mrs(tid)
 
 
