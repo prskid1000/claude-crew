@@ -39,9 +39,10 @@ def test_cap_takes_the_oldest_of_the_biggest_and_keeps_each_newest(sc):
     assert [len(s.pics) for s in (big, small)] == [1, 1]
 
 
-def test_an_hour_is_kept_then_the_screen_goes(sc):
+def test_an_hour_is_kept_then_the_screen_goes(sc, monkeypatch):
     now = sc.now_ms()
     s = screen(sc, 'a', 3, start=now - 3601_000)
+    monkeypatch.setattr(sc, 'now_ms', lambda: now + 5)   # the clock goes on while it works
     sc.expire(now)
     assert len(s.pics) == 2 and s.spans[0][0] == s.pics[0][0]
     sc.expire(now + 3700_000)

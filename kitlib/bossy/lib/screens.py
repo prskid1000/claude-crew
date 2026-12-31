@@ -28,7 +28,7 @@ Exit codes: 0 ok, 1 down, 2 usage error. The design (owner 2026-12-28):
   when it rests on history, a check's median of earlier runs on its screen; else "no usual time yet".
 - Not shown: a browser the kit's session script did not start (an agent's own Chrome, Firefox and WebKit engines), an iPhone.
 
-Sections: L51-169 store · L172-365 browser · L368-435 phone · L438-575 who · L578-630 finder · L633-674 answers · L677-855 process"""
+Sections: L51-170 store · L173-366 browser · L369-436 phone · L439-576 who · L579-631 finder · L634-675 answers · L678-856 process"""
 import base64, collections, contextlib, glob, hashlib, io, json, os, re, secrets, socket, struct, subprocess, sys, threading, time
 import os.path as osp
 
@@ -133,19 +133,20 @@ def fit(cap=None):
         total -= n - big.size
 
 
-def oldest(s):
-    """The first moment of s that can be played: its first kept picture, at most KEEP ago (ms), else its start."""
-    return max(s.pics[0][0], now_ms() - int(KEEP * 1000)) if s.pics else s.end
+def oldest(s, now=None):
+    """The first moment of s that can be played: its first kept picture, at most KEEP before now (ms), else its start."""
+    return max(s.pics[0][0], (now or now_ms()) - int(KEEP * 1000)) if s.pics else s.end
 
 
 def expire(t=None):
     """Drop what is older than KEEP, and a screen that ended that long ago."""
-    t = (t or now_ms()) - int(KEEP * 1000)
+    now = t or now_ms()
+    t = now - int(KEEP * 1000)
     with LOCK:
         for s in list(SCREENS.values()):
             while len(s.pics) > 1 and s.pics[1][0] <= t:   # flow: bounded by the pictures kept; the last one before t still shows at t
                 s.drop()
-            first = max(t, oldest(s))
+            first = max(t, oldest(s, now))   # one clock reading: a second one cut the first kept picture off
             s.spans = [[max(a, first), b] for a, b in s.spans if b > first]
             s.marks = [m for m in s.marks if m['t'] >= first]
             if s.end < t and (s.state == 'ended' or not s.thread):   # one still leased has a thread: it stays
