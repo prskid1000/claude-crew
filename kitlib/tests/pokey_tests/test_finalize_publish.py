@@ -333,6 +333,61 @@ def test_a_check_a_retest_left_out_keeps_the_task_open(pub):
     assert not r['closed'] and 'no row for T1' in r['keptOpen'], r
 
 
+FAIL, BUG = {'result': 'FAIL'}, {'result': 'FAIL', 'defect': 'new', 'knownBug': 'B1'}
+UNSURE, NT = {'result': 'FAIL', 'defect': 'new', 'verify': 'inconclusive: x'}, {'result': 'NOT_TESTED', 'cause': 'access'}
+
+
+@pytest.mark.parametrize('steps, status', [
+    # (item, its rows, time tested): A and D are first items, B and C retests, BA and CA their follow-ups
+    ((('A', {'T1': NT, 'T2': {}}, 0), ('B', {'T1': {}}, 1), ('A', {'T1': {**NT, 'cause': 'undeployed'}, 'T2': {}}, 0)), 'closed'),
+    ((('D', {'X1': {}}, 0), ('A', {'T1': FAIL, 'T2': {}}, 0), ('B', {'T1': {}}, 1), ('D', {'X1': {'cause': 'x'}}, 0)), 'closed'),
+    ((('A', {'T1': UNSURE, 'T3': UNSURE}, 0), ('B', {'T1': {}, 'T3': {}}, 1), ('C', {'T3': {'result': 'PENDING'}}, 2), ('CA', {'T3': {}}, 3)), None),
+    ((('A', {'T1': BUG, 'T2': {}}, 0), ('B', {'T3': {}}, 1), ('A', {'T1': {**BUG, 'cause': 'x'}, 'T2': {}}, 0)), None),
+    ((('A', {'T1': UNSURE, 'T3': UNSURE}, 0), ('C', {'T1': {}, 'T3': {}}, 2), ('B', {'T3': {}}, 1)), 'closed'),
+    ((('A', {'T1': {}, 'T2': {}}, 0), ('D', {'T1': BUG, 'D2': {}}, 0), ('B', {'T1': {}, 'T3': {}}, 1), ('A', {'T1': FAIL, 'T2': {}}, 0)), 'failedTesting'),
+    ((('A', {'T1': FAIL, 'T3': FAIL}, 0), ('B', {'T1': {}, 'T3': {'result': 'PENDING'}}, 1), ('BA', {'T3': {}}, 2)), 'closed'),
+    ((('A', {'T1': FAIL, 'T3': FAIL}, 0), ('B', {'T1': FAIL, 'T3': {}}, 1), ('C', {'T1': {}, 'T3': {}}, 2)), 'closed'),
+], ids=['not tested, then retested', 'another item corrected', 'an older retest answers nothing', 'the first item answers nothing for its retest', 'a later retest ran it',
+        'two items with one check id', 'retest and its follow-up', 'second retest'])
+def test_the_newest_run_of_a_check_decides(pub, steps, status):
+    """Whatever the order of the publishes, each check counts as its newest run left it; a check the newest retest never ran keeps the task open."""
+    run = _run('r1', A=['S1'])
+    for code, rows, at in steps:
+        if code not in [i['code'] for i in run['items']]:
+            run['items'].append({'code': code, 'subtasks': [{'id': 'S1'}], **({'retest': True, 'only': ['T3'] if code[1:] else ['T1', 'T3']} if code[0] in 'BC' else {})})
+            pub.status.pop('S1', None)   # a new item is tested on a task that is back in test
+        r = pub.publish(run, code, [_row(i, 'S1', **{'result': 'PASS', **v}) for i, v in rows.items()], tested=at)['subtasks'][0]
+    assert pub.status.get('S1') == status, (r, pub.texts)
+
+
+def test_the_next_finalize_writes_what_the_tracker_refused(pub, monkeypatch):
+    """A defect and the subtasks were both not written: the next finalize does both; a defect a later retest passed is asked for no more."""
+    from _kit import config, tracker
+    from pokey.lib import finalize_publish as fp
+    real = config.setting
+    monkeypatch.setattr(config, 'setting', lambda k, dv=None: 'items' if k == 'process.qaResult.newDefect' else real(k, dv))
+
+    def down(*a, **k):
+        raise RuntimeError('503')
+    up = tracker.get_task
+    monkeypatch.setattr(fp, 'file_findings', down)
+    monkeypatch.setattr(tracker, 'get_task', down)
+    run, rows = _run('r1', A=['S1']), [_row('T1', 'S1', 'FAIL'), _row('T9', 'S1', 'FAIL', defect='new', verify='seen again')]
+    r = pub.publish(run, 'A', rows)['subtasks'][0]
+    assert r['bugError'] and r['kidsLeft'], r
+    monkeypatch.setattr(fp, 'file_findings', lambda *a, **k: {'items': ['QA1'], 'bugs': [], 'missing': []})
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': pub.status.get(i), 'subtasks': [{'id': 'K1', 'status': 'inTest'}]})
+    r = pub.publish(run, 'A', rows)['subtasks'][0]
+    assert not r['bugError'] and 'kidsLeft' not in r and pub.status['K1'] == 'failedTesting', (r, pub.status)
+    monkeypatch.setattr(fp, 'file_findings', down)
+    monkeypatch.setattr(tracker, 'get_task', up)
+    run = _run('r2', A=['S2'], B=['S2'])
+    run['items'][1].update(retest=True, only=['T9'])
+    assert pub.publish(run, 'A', rows2 := [_row('T1', 'S2'), _row('T9', 'S2', 'FAIL', defect='new', verify='seen again')])['subtasks'][0]['bugError']
+    pub.publish(run, 'B', [_row('T9', 'S2')], tested=1)
+    assert not pub.publish(run, 'A', rows2)['subtasks'][0]['bugError']
+
+
 @pytest.mark.parametrize('old, new', [('FAIL', 'PASS'), ('PASS', 'FAIL')])
 def test_corrected_results_are_published_in_full(pub, old, new):
     """Changed rows without -Force: comment, report and status follow; the same rows again write nothing."""
