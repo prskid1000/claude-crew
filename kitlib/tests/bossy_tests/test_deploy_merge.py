@@ -331,7 +331,7 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
         return g('rev-parse', 'HEAD')
     base = put('a.txt', 'l1\nl2\nl3\nl4\nl5\n', 'base')
     g('push', '-q', 'origin', 'HEAD:main', 'HEAD:crit')
-    put('b.txt', 'other\n', 'feat: not picked')
+    more = put('b.txt', 'other\n', 'feat: not picked')
     fix = put('a.txt', 'l1\nl2\nl3\nl4\nfix\n', 'fix: the one fix')
     g('push', '-q', 'origin', 'HEAD:main')
     kit_conf({'repos': [{'name': 'svc', 'checkout': str(co), 'target': 'main', 'deploys': [{'target': 'crit', 'branch': 'crit', 'production': True}]}]})
@@ -359,9 +359,9 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'does not show' in capsys.readouterr().out and len(handed) == n
     new = g('ls-remote', 'origin', 'refs/heads/deploy/crit-pick-9').split()[0]
     assert new != old and g('rev-parse', f'{new}^') == g('rev-parse', 'origin/crit')
-    g('checkout', '-q', '-b', 'typed', new), put('hand.txt', 'typed', 'by hand'), g('push', '-q', 'origin', 'HEAD:deploy/crit-pick-9')   # a commit typed on the pick branch stays
-    hand = g('rev-parse', 'HEAD')
-    assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'holds other work' in capsys.readouterr().out and g('ls-remote', 'origin', 'refs/heads/deploy/crit-pick-9').split()[0] == hand
+    for add in (lambda: put('hand.txt', 'typed', 'by hand'), lambda: g('cherry-pick', '-x', more)):   # a commit typed or picked by hand on the pick branch stays
+        g('checkout', '-q', '-B', 'typed', new), add(), g('push', '-q', 'origin', '-f', 'HEAD:deploy/crit-pick-9')
+        assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'holds other work' in capsys.readouterr().out and g('ls-remote', 'origin', 'refs/heads/deploy/crit-pick-9').split()[0] == g('rev-parse', 'HEAD')
     g('push', '-q', 'origin', '-f', f'{new}:refs/heads/deploy/crit-pick-9')
     reply['mr.get'] = {**reply['mr.get'], 'sha': new}
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0 and len(handed) == n + 1 and len(made) == 2
