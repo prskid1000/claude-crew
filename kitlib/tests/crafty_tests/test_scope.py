@@ -56,11 +56,24 @@ def _scope_plan(e):
     return f"{a['mr']} {a['files']} {' '.join(a['source'])} {a['test']} {' '.join(a['outside'])}" == 'java!5 2 rm/api/src/Inv.java 1 rm/api/src/Inv.java' and not pj[1]['outside']
 
 
-def _scope_word(e):
-    from _kit import jsonio
+def _put(i, logged=True, **d):   # an answered decision; the verb that writes one logs it
+    from _kit import jsonio, log
     from _kit.paths import kit_path
-    jsonio.write_state(osp.join(kit_path('decisions', create=True), 'd-1.json'), {'id': 'd-1', 'gate': 'scope', 'status': 'answered', 'item': 'b5', 'mrs': []})
-    return 'WATCH' not in e['run']() and not json.loads(e['run'](mrs='java!5', json_=True))[0]['outside']
+    d = {'id': i, 'status': 'answered', **d}
+    jsonio.write_state(osp.join(kit_path('decisions', create=True), f'{i}.json'), d)
+    if logged:
+        log.write_log('decisions-log', 'answered', d)
+
+
+def _outside(e):
+    return json.loads(e['run'](mrs='java!5', json_=True))[0]['outside']
+
+
+def _scope_word(e):
+    _put('d-1', False, gate='scope', item='b5', mrs=[])
+    hand = _outside(e)   # a file no verb wrote is no word
+    _put('d-1', gate='scope', item='b5', mrs=[])
+    return hand and 'WATCH' not in e['run']() and not _outside(e)
 
 
 def _scope_globs(e):
@@ -70,37 +83,31 @@ def _scope_globs(e):
         ' '.join(so(['a/x.ts', 'a/b/x.ts', 'A/x.ts'], ['a/*.ts'])) == 'a/b/x.ts A/x.ts' and ' '.join(so(['s/a.ts', 's/b/c.html', 's/d.css'], ['s/**/*.{ts,html}'])) == 's/d.css'
 
 
-def _scope_box(e):
-    from _kit import jsonio
-    from _kit.paths import kit_path
-    q = 'May b5 edit rm/api/src/Inv.java?'   # the owner's question-box yes counts after the merge too
-    jsonio.write_state(osp.join(kit_path('decisions', create=True), 'd-2.json'), {'id': 'd-2', 'gate': 'other', 'status': 'answered', 'question': q, 'answer': 'Yes', 'by': 'owner', 'source': 'askuser'})
-    return 'WATCH' not in e['run']() and not json.loads(e['run'](mrs='java!5', json_=True))[0]['outside']
+def _scope_box(e):   # the owner's question-box yes counts after the merge too
+    _put('d-2', gate='other', question='May b5 edit rm/api/src/Inv.java?', answer='Yes', by='owner', source='askuser')
+    return 'WATCH' not in e['run']() and not _outside(e)
 
 
 def _scope_later_no(e):
-    from _kit import jsonio
-    from _kit.paths import kit_path
     def put(i, ans, f, at):
-        jsonio.write_state(osp.join(kit_path('decisions', create=True), f'{i}.json'), {'id': i, 'gate': 'scope', 'status': 'answered', 'item': 'b5', 'question': f'May b5 edit {f}?', 'answer': ans, 'answeredAt': at})
+        _put(i, gate='scope', item='b5', question=f'May b5 edit {f}?', answer=ans, answeredAt=at)
     put('d-3', 'yes', 'rm/api/src/Inv.java', '2026-01-01T10:00:00Z')
     put('d-4', 'No', 'rm/api/src/Other.java', '2026-01-02T10:00:00Z')
     other = 'WATCH' not in e['run']()   # a No about another file takes nothing back
     put('d-5', 'No', 'rm/api/src/Inv.java', '2026-01-03T10:00:00Z')
-    return other and json.loads(e['run'](mrs='java!5', json_=True))[0]['outside'] == ['rm/api/src/Inv.java']
+    return other and _outside(e) == ['rm/api/src/Inv.java']
 
 
-def _scope_each(e):   # two files, each with its own yes: covered, as decide check says; one without, or a later No: not
-    from _kit import jsonio
-    from _kit.paths import kit_path
+def _scope_each(e):   # two files, each with its own yes: covered, as decide check says; a later No of any kind takes it back
     e['mp'].setattr(e['sc'], '_files_of', lambda m: ['a.java', 'b.java'])
 
-    def outside(i, f, ans):
-        jsonio.write_state(osp.join(kit_path('decisions', create=True), f'd-{i}.json'), {'id': f'd-{i}', 'gate': 'other', 'status': 'answered', 'question': f'May b5 edit {f}?', 'answer': ans,
-                                                                                         'by': 'owner', 'source': 'askuser', 'answeredAt': f'2026-01-0{i}T10:00:00Z'})
-        return json.loads(e['run'](mrs='java!5', json_=True))[0]['outside']
+    def outside(n, ans, **d):
+        _put(f'd-{n}', **{'gate': 'other', 'by': 'owner', 'source': 'askuser', **d}, answer=ans, answeredAt=f'2026-01-0{n}T10:00:00Z')
+        return _outside(e)
+    a, b = ({'question': f'May b5 edit {f}.java?'} for f in 'ab')
+    free = {'gate': 'scope', 'item': 'b5', 'question': 'May b5 leave its area?'}
     both = ['a.java', 'b.java']
-    return (outside(1, 'a.java', 'Yes'), outside(2, 'b.java', 'Yes'), outside(3, 'b.java', 'No')) == (both, [], both)
+    return [outside(1, 'Yes', **a), outside(2, 'Yes', **b), outside(3, 'No', **free), outside(4, 'Yes', **free), outside(5, 'No', **b)] == [both, [], both, [], both]
 
 
 SCOPE = {'each': _scope_each, 'later-no': _scope_later_no, 'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box}
