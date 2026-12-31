@@ -812,6 +812,8 @@ W = lambda pid, agent: {'kind': 'agent', 'pid': pid, 'agent': agent, 'at': f'202
     ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [W(1, 'a')], [1, 2]),   # alone: every free slot but the train's
     ({'kind': 'agent', 'pid': 1, 'want': 1}, {}, [{**W(1, 'a'), 'want': 1}], [1]),   # no more than it asks for (high RAM, KIT_TESTS_WORKERS)
     ({'kind': 'agent', 'pid': 1, 'want': 5}, {}, [W(1, 'a'), W(2, 'b')], [1]),   # another waits: shared
+    ({'kind': 'agent', 'pid': 2, 'want': 1}, {4: {'agent': 'b'}}, [W(1, 'a'), {**W(2, 'b'), 'want': 1, 'landing': True}], [1]),   # a landing job's run first, even the youngest
+    ({'kind': 'agent', 'pid': 1, 'want': 5}, {4: {'agent': 'b'}}, [W(1, 'a'), {**W(2, 'b'), 'want': 1, 'landing': True}], []),
     ({'kind': 'agent', 'pid': 1, 'want': 5}, {4: {'agent': 'a'}}, [W(1, 'a'), W(2, 'b')], []),   # the agent holding the fewest, not the oldest run
     ({'kind': 'agent', 'pid': 2, 'want': 5}, {4: {'agent': 'a'}}, [W(1, 'a'), W(2, 'b')], [1]),
     ({'kind': 'agent', 'pid': 2, 'want': 5}, {1: {'agent': 'c'}}, [{**W(1, 'w'), 'kind': 'wide'}, W(2, 'b')], []),   # nobody passes a wide run whose turn it is
