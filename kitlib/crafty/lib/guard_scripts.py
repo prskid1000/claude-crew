@@ -4,7 +4,7 @@ known (python -c through a .bat shim, Git Bash /x arguments, bare java tools, a 
 command; else run with a note (a folder or script that is not there, halved backslashes, a write that empties its file first, /tmp in python code).
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L23-363 commands · L365-458 agent id · L461-486 typed steps · L489-500 moved"""
+Sections: L23-364 commands · L366-459 agent id · L462-487 typed steps · L490-501 moved"""
 import glob
 import importlib
 import json
@@ -325,8 +325,9 @@ def check_script_faults(a, verb=None):
             if bad:
                 mount = len([x for x in after if re.search(_MS_AT + r'(tmp|dev|proc|usr|bin|etc|mingw64|cmd)(/|$)', x, re.I) and not re.search(r'\s', x)])
                 ms_part = re.sub(r'^(?:[^=]*=|.*")(?=/)', '', bad[0], count=1, flags=re.I)
-                if s_at >= 0 and not mount:
-                    ms_ins.append(s_at)
+                kw = next(k for k, w in enumerate(words) if w not in ('do', 'then'))   # the prefix goes after the shell's own word
+                if s_at >= 0 and not mount and (cw := cmd_word_at(seg, kw, s_at, st) if kw else (s_at,)):
+                    ms_ins.append(cw[0])
                     if not ms_why:
                         ms_why = f'Git Bash would turn {bad[0]} for {leaf} into C:/Program Files/Git{ms_part}: MSYS_NO_PATHCONV=1 keeps it (rule msys-path)'
                     continue
