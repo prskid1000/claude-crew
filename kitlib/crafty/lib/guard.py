@@ -277,7 +277,7 @@ def split_command_segments(text, tool):
             sb.append(ch)
             i += 1
             continue
-        if ch == '#' and tool == 'Bash' and (not sb or sb[-1].isspace()):   # a shell comment runs nothing
+        if ch == '#' and tool == 'Bash' and (not sb or sb[-1].isspace() and text[i - 2:i - 1] != '\\'):   # a shell comment runs nothing
             nl = text.find('\n', i)
             i = n if nl < 0 else nl
             continue

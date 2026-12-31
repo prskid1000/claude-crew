@@ -296,3 +296,9 @@ def test_temp_root_counts_by_its_real_path_too(monkeypatch, tmp_path):
     monkeypatch.setenv('TEMP', str(tmp_path / 'link'))
     roots = guard._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'ls'}, 'cwd': str(tmp_path)}).tmp_roots
     assert {str(tmp_path / 'link'), os.path.realpath(tmp_path / 'real')} <= set(roots)
+
+
+def test_a_hash_after_an_escaped_space_is_no_comment():
+    from crafty.lib import guard, guard_basetools
+    assert [guard_basetools.split_shell_statements(c, 'Bash') for c in ('echo \\ #a > b; ls', 'echo x #a > b; ls')] == [[['echo \\ #a > b'], ['ls']], [['echo x']]]
+    assert [len(guard.split_command_segments(c, 'Bash')) for c in ('echo \\ #a > b; ls', 'echo x #a > b; ls')] == [2, 1]
