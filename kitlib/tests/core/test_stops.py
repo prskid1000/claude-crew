@@ -200,6 +200,8 @@ def test_a_stopped_agent_leaves_with_its_place_and_no_launch_starts(crew, capsys
     f = tmp_path / 'args.json'
     f.write_text(json.dumps({'run': 'r2', 'agents': [{'items': 'abc12345 login'}]}), encoding='utf-8')
     assert launch._launch_self('buildy.js', 'r2', str(f), '', '', '', '', False, False) == 1 and 'STOPPED: launch of r2' in capsys.readouterr().out
+    f.write_text(json.dumps({'run': 'r2', 'agents': [{'id': 'A', 'items': 'abc12345 login'}, {'id': 'B', 'items': 'abc67890 menu'}]}), encoding='utf-8')
+    assert launch._launch_self('buildy.js', 'r2', str(f), '', '', '', '', False, False) == 1 and 'Only A is stopped: launch the other areas without it' in capsys.readouterr().out
 
 
 def test_a_stop_holds_deploys_docs_and_pushes_of_its_work(crew, monkeypatch):

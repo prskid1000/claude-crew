@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py settings dash --json   # the verb lives in kitbag_settings.py; this part builds its payload
 Exit codes: none of its own (kitbag_settings.py cmd_settings).
-Sections: L7-13 names · L15-178 edits
+Sections: L7-13 names · L15-179 edits
 """
 # ---- names: the settings names this part reads (kitbag_settings.py); live_path late, so a patch reaches it
 globals().update({n: getattr(plugin('settings'), n) for n in (
@@ -110,8 +110,9 @@ def apply_doc_edits(doc, edits, keys, seen):
                                      str(e.get('why') or 'dashboard edit'), 'ui', e.get('reset') is True)
         except Exception as x:   # one broken layer file never blocks the rest
             rc, msg = 1, f'{e["key"]}: {type(x).__name__}: {x}'[:300]
-        keys[e['key']] = {'status': 'applied' if rc == 0 else 'refused', 'at': kit_stamp(), 'why': '' if rc == 0 else msg, 'id': doc['id']}
-        out.append(('INFO' if rc == 0 else 'WATCH', f'settings edit {"applied" if rc == 0 else "refused"}: {msg}'))
+        m = re.search(r'; (\w+ \([^)]*\) still sets it and wins.*|committed in the org repo, push failed.*)$', msg, re.S) if rc == 0 else None   # saved, but it does not hold everywhere
+        keys[e['key']] = {'status': 'applied' if rc == 0 else 'refused', 'at': kit_stamp(), 'why': '' if rc == 0 else msg, 'id': doc['id'], **({'warn': m[1]} if m else {})}
+        out.append(('INFO' if rc == 0 and not m else 'WATCH', f'settings edit {"applied" if rc == 0 else "refused"}: {msg}'))
     return out
 
 
