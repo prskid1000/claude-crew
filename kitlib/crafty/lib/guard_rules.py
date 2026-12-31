@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L17-158 helpers · L161-820 file rules · L823-1611 command rules"""
+Sections: L17-158 helpers · L161-820 file rules · L823-1612 command rules"""
 import glob, itertools, os, re, time
 import os.path as osp
 
@@ -116,7 +116,7 @@ _ENV_AT = [a + b for a in ('^', r'(?:[;&|({\n]|\$\()') for b in (r'\s*&\s*', r'\
 
 _TOK = re.compile(r'''(?s)(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'<>\\])+|>>?|<+|["'\\]''')   # shell words and redirect signs
 _DOC = re.compile(r'''(?ms)^([^\n]*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$''')
-_PS_DOC = re.compile(r'''(?ms)@(['"])[ \t]*\r?\n((?:(?!^\1@|@\1[ \t]*\r?$).)*)^\1@[ \t]*\|\s*(?:&[ \t]*)?(?:"(?:[^"\n]*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?"|'(?:[^'\n]*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?'|(?:[^\s;|&"']*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?)(?:[ \t]+(?:-[XW][ \t]+[\w:=]+|-[\w-][\w.:=-]*))*[ \t]*(?:-(?=\s|$)|(?=[\r\n;|]|\d?>|\Z))''')
+_PS_DOC = re.compile(r'''(?ms)@(['"])[ \t]*\r?\n((?:(?!^\1@|@\1[ \t]*\r?$).)*)^\1@[ \t]*\|\s*(?:&[ \t]*)?(?:"(?:[^"\n]*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?"|'(?:[^'\n]*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?'|(?:[^\s;|&"']*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?)(?:[ \t]+(?:-[XW][ \t]+[\w:=]+|-[\w-][\w.:=-]*))*[ \t]*(?:-(?=[\s;|&)]|$)|(?=[\r\n;|]|\d?>|\Z))''')
 _MATH = re.compile(r'''("(?:\\.|[^"\\])*"|'[^']*'|\\(?:[ \t]#|.)|(?<![^\s;&|()])#[^\n]*)|\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]''')   # a > in them compares; a quoted text (group 1) stays
 
 
@@ -883,10 +883,11 @@ class _CommandRules:
             if k is None or [x.lower() for x in w[k + 1:k + 3]] != ['host', 'mr.merge']:
                 continue
             x = unquote(' '.join(w[k + 3:]).replace('\\', ''))
-            m = re.search(r'[{,]\s*repo\s*:\s*([^\s,}]+)', x) if x[:1] == '{' else re.match(r'([A-Za-z][\w./-]*)(?:!|\s+)\d+\b', x)
-            u = host.mr_url_parts(x)
-            if why := hold_why(u['repo'] if u else m[1] if m else '' if re.match(r'!?\d+\b', x) else '$', base):   # @file: no repo the guard can read
-                self.deny(why)
+            u, m = host.mr_url_parts(x), re.match(r'([A-Za-z][\w./-]*)(?:!|\s+)\d+\b', x)
+            named = re.findall(r'(?i)[{,]\s*`?repo`?\s*:\s*`?([^\s,}`]+)', x) if x[:1] == '{' else [u['repo'] if u else m[1] if m else '' if re.match(r'!?\d+\b', x) else '$']
+            for repo in named or ['$']:   # each one: a text value may hold ", repo: x" too; @file: no repo the guard can read
+                if why := hold_why(repo, base):
+                    self.deny(why)
         if not self.hc_exe:
             return
         # raw MR create / merge skips track add (KIT_NO_TASK=<reason>)

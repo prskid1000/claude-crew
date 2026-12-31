@@ -529,6 +529,9 @@ def test_known_bug_tests_are_left_out_and_counted(tmp_path, monkeypatch):
     assert leave('mvn test', d, g, ['a.b.ATest#a'])[1].startswith('1 test(s)') and leave('mvn test', d, g, ['CTest'])[1] == ''
     assert leave('mvn -DexcludedGroups=slow test', d, g)[0] == 'mvn -DexcludedGroups=open-bug,slow test'
     assert leave('mvn test', d, None) == ('mvn test', '') and leave('npx jest', d, g) == ('npx jest', '')
+    (tmp_path / 'NTest.java').write_text('class NTest {\n @Nested @Tag("open-bug") class In { @Test void a() {}\n @Test void b() {} }\n}')
+    assert leave('mvn test', d, g, ['NTest'])[1].startswith('at least 1 test(s)')
+    (tmp_path / 'NTest.java').unlink()
     (tmp_path / 'pom.xml').write_text('<project><properties><excludedGroups>slow,open-bug</excludedGroups></properties></project>')   # the flag replaces it
     sub = tmp_path / 'sub'
     sub.mkdir()
@@ -538,6 +541,16 @@ def test_known_bug_tests_are_left_out_and_counted(tmp_path, monkeypatch):
         assert leave('mvn test', str(sub), g)[0] == f'mvn -DexcludedGroups=open-bug{more} test', pom
     (tmp_path / 'DTest.java').write_text('@Tag(Tags.OPEN_BUG) class DTest { @Test void a() {} }')
     assert leave('mvn test', d, g)[1].startswith('at least 3 test(s)') and 'a tag is a constant' in leave('mvn test', d, g, ['DTest'])[1]
+    import contextlib, importlib, io   # the check itself: -KnownBugs keeps them, -Full runs its command as written
+    ck = importlib.import_module('crafty.lib.check')
+    monkeypatch.setattr(ck, 'check_repo', lambda _: {'top': d, 'conf': {'ci': {'knownBugGroups': g, 'fullTests': [{'dir': '.', 'cmd': 'mvn -B test'}]}}})
+
+    def shown(**k):
+        with contextlib.redirect_stdout(io.StringIO()) as b:
+            assert ck.check(dir=d, step='test', show=True, **k) == 0
+        return b.getvalue().strip().splitlines()[-1]
+    assert '-DexcludedGroups=open-bug,slow' in shown(tests='ATest') and 'excludedGroups' not in shown(tests='ATest', known_bugs=True)
+    assert shown(full=True) == 'test : mvn -B test'
     from _kit import proc
     monkeypatch.setattr(proc, 'git', lambda *a, **k: proc.ExeResult(-1, '', ''))
     assert 'no answer' in leave('mvn test', d, g)[1]
