@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-75 deployed-env · L77-151 large-writes · L153-254 secrets · L257-294 private files ·
-  L297-430 path words · L433-2068 private reads · L2071-2106 full-tests"""
+  L297-430 path words · L433-2071 private reads · L2074-2109 full-tests"""
 import functools
 import os
 import re
@@ -1122,7 +1122,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
         s = _bare(s if isinstance(s, str) else ''.join(s))
         for x in (s, _git_fed(s, text)):
-            if hit := x and (_git_grep(x, at, full, stores, odd or not cwd, left, skips if typed else None) or _git_patch(x, at, full, stores, odd or not cwd, left)):
+            if hit := x and (_git_grep(x.replace('{}', '$_x') if x != bare and re.search(r'\bxargs\b', text) else x, at, full, stores, odd or not cwd, left, skips if typed else None) or _git_patch(x, at, full, stores, odd or not cwd, left)):
                 return hit
     return ''
 
@@ -1257,7 +1257,9 @@ def _git_fed(script, text):
         held = [w[2:] or n for w, n in zip(W[:g], W[1:g + 1]) if fed and re.match(r'-[Ii]', w)]   # xargs -I% git % x
         if g >= len(W) or not (fed if k >= len(W) else W[k][:1] in ('$', '`', '@') or any(h in W[k] for h in held)):
             continue
-        plain = re.sub(r'\\[nt0]', ' ', text)   # printf 'grep\nx'
+        plain = re.sub(r'(?<=\s)\d+(?=[<>])|(?<=\s)#[^\n"\']*$', ' ', re.sub(r'\\[nt0]', ' ', text), flags=re.M)   # printf 'grep\nx'; the 2 of 2>&1 and a comment are no words of git's
+        plain = re.sub(r'=\(([^()]*)\)', lambda m: f"=({' '.join(m.group(1).split())})", plain)   # a=( show <newline> HEAD )
+        plain += ' `' + '`'.join(x[1:-1] for x in re.findall(r'"[^"]*"|\'[^\']*\'', plain)) + '`'   # for c in "show x" "status": each quoted text by itself too
         rest = [w for w in W[k + 1:] if not re.search(r'[$`]', w) and w not in ('\\', ';', '\\;', '+', '{}')]
         for m in _GIT_PRINTS.finditer(re.sub(r"""["']""", '', plain.replace(',', ' ') if W[k:k + 1] and W[k][:1] == '@' else plain)):
             if re.search(r'(?:^|[|;&(){\n]|\b(?:do|then|else|if|while|until|xargs|git|time|command|timeout \S+))\s*$', m.string[:m.start()]) and m.string[max(0, m.start() - 2):m.start()] != '=(':
@@ -1487,9 +1489,10 @@ def _git_patch(text, bases, full, stores, lost=False, left=None):
         if k >= len(W):
             continue
         A = W[k + 1:] + (['-p'] if shows and W[k:k + 2] == ['stash', 'show'] else [])
-        fed = fed or any('{}' in x for x in A) or W[k] == 'fast-export' or W[k] == 'cat-file' and '--batch' in A or W[k] == 'archive' and not any(re.match(r'-o|--ou', x) for x in A)
+        whole_blobs = W[k] == 'cat-file' and (any(re.match(r'--batch(?!-check|-all)', x) for x in A) or fed and any(x in ('-p', 'blob') for x in A))   # objects by hash: no path to judge
+        fed = fed or any('{}' in x for x in A) or W[k] == 'fast-export' or whole_blobs or W[k] == 'archive' and not any(re.match(r'-o|--ou', x) for x in A)
         tree = W[k] == 'archive'
-        query = (['log'], A[A.index('--') + 1:] if '--' in A else [x for x in A if x[:1] != '-'][1:] if tree else []) if W[k] in ('fast-export', 'archive') and fed or W[k] == 'cat-file' and '--batch' in A else _patch_query(W[k], A)
+        query = (['log'], A[A.index('--') + 1:] if '--' in A else [x for x in A if x[:1] != '-'][1:] if tree else []) if W[k] in ('fast-export', 'archive') and fed or whole_blobs else _patch_query(W[k], A)
         if not query:
             if change := _moved(W[k], A):
                 moved.append(change)
