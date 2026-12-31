@@ -800,3 +800,17 @@ def test_a_restore_that_stops_before_its_first_change_says_so(monkeypatch, case)
                     (db_presets, 'get_db_pos', lambda e: 'b.1:9')):
         monkeypatch.setattr(o, n, v)
     assert 'the DB is unchanged' in db.restore_db('shop', {'name': 'm1'}, [] if case == 'no-schemas' else ['adm'], {}) and set(ran) <= ({'SELECT', 'ALTER'} if case == 'pause' else {'SELECT'})
+
+
+@pytest.mark.parametrize('plan, dc, tool', [*(({k: v}, {}, False) for k, v in (
+    ('renames', [{'to': 'adm.b', 'schema': 'adm', 'table': 'a'}]), ('steps', [{'dir': 'd', 'tables': ['adm.t'], 'mark': 'm1'}]), ('drops', ['adm.t']),
+    ('objectDrops', ['VIEW:adm.v']), ('objects', [{'dir': 'd', 'names': ['adm.v']}]))), ({}, {'restoreVia': 'tool-then-kit', 'rollback': 'x'}, False), ({}, {'rollback': 'x'}, True)])
+def test_a_refused_flashback_after_a_change_never_says_unchanged(monkeypatch, plan, dc, tool):
+    from envy.lib import code, config, db, db_presets, state
+    _mem_state(monkeypatch, state, {})
+    for o, n, v in ((db, 'snap_on', lambda e: False), (config, 'get_env_cfg', lambda e: {'db': dc}), (config, 'event', lambda *a, **k: None), (db, 'run_hook', lambda *a: None),
+                    (code, 'test_mig_tool_rollback', lambda e: False), (db_presets, 'get_db_pos', lambda e: 'b.1:9'), (db_presets, 'db_fb', lambda *a: {'verified': True}),
+                    (db_presets, 'db_sql', lambda e, q: [['adm', 'b']] if '.TABLES' in q else []), (db_presets, 'run_db_flashback', lambda *a: {'refused': ['x']})):
+        monkeypatch.setattr(o, n, v)
+    err = db.restore_db('shop', {'name': 'm1', 'release': 1}, ['adm'], plan, tool)
+    assert 'flashback refused' in err and 'unchanged' not in err, err
