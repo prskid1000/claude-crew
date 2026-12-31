@@ -128,6 +128,8 @@ def test_browser_steps_say_what_failed_and_keep_no_secret(kit_env, monkeypatch, 
             self.on_nav = fn
 
         def evaluate(self, js, a=None):
+            if 'Storage.clear()' in js:
+                return store.clear()
             return [store.pop(k, None) for k in a] if 'removeItem' in js else store.get('tok')
         wait_for_timeout = lambda self, ms: None
         remove_listener = lambda self, ev, fn: None
@@ -170,9 +172,10 @@ def test_browser_steps_say_what_failed_and_keep_no_secret(kit_env, monkeypatch, 
     with pytest.raises(RuntimeError, match='no new token'):   # an app that shows no login page
         b.relogin(s)
     assert not osp.exists(b._session_file(s.target, 't', 'u'))
-    s.target['webLogin'] = {}   # no tokenKeys: the login is a cookie
+    s.target['webLogin'] = {}   # no tokenKeys: the login is a cookie or any stored key
+    store['any'] = 'old'
     b.relogin(s)
-    assert did[2:] == ['no-op', 'cookies', 'no-op']
+    assert did[2:] == ['no-op', 'cookies', 'no-op'] and not store
     s.target['webLogin'] = {'path': '/login'}
     b.set_qa(page, {'t': s.target, 'tenant': 't', 'as': 'u', 'key': 'k'})
     page.goto = lambda u, **k: setattr(page, 'url', 'http://app/login')
