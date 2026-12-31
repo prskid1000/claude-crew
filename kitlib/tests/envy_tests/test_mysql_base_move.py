@@ -721,7 +721,8 @@ def test_a_state_that_cannot_be_read_is_not_written_over(monkeypatch, tmp_path):
     f, h = tmp_path / 'st.json', tmp_path / 'hist.json'
     f.write_text('{"leases": {"a": {"agent": "a"}}}'), h.write_text('{"shop/api": [2]}')
     monkeypatch.setattr(state, 'state_file', lambda e: str(f))
-    monkeypatch.setattr(procs.paths, 'kit_path', lambda *a, **k: str(h))
+    real = procs.paths.kit_path
+    monkeypatch.setattr(procs.paths, 'kit_path', lambda n, *a, **k: str(h) if n == 'localenv-history' else real(n, *a, **k))
     with monkeypatch.context() as mp:
         def held(*a, **k):
             raise PermissionError('held')
