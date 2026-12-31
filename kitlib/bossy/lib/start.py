@@ -2,8 +2,8 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-212 area · L215-274 run · L277-503 finished · L506-518 state · L521-656 resume · L659-777 start"""
-import concurrent.futures, datetime, glob, json, os, re, select, socket, threading, time, types
+Sections: L17-212 area · L215-274 run · L277-508 finished · L511-523 state · L526-662 resume · L665-789 start"""
+import concurrent.futures, datetime, glob, json, os, re, select, socket, sys, threading, time, types
 import os.path as osp
 
 from _kit import cli, config, jsonio, log, paths, proc, steps as kit_steps, stops, work
@@ -375,7 +375,8 @@ def _run_lines(s, wf_dirs, go, only=()):
             if b.get('agent') not in seen:
                 seen[b.get('agent')] = True
                 agents.append({'id': b.get('agent'), 'items': b.get('items')})
-    want = [g.get('id') for g in agents if g.get('id') in (only or s.get('left') or [x.get('id') for x in agents])]
+    off = {g.get('id'): x for g in agents if (x := next((x for x in stops.stops() if x.get('scope') == 'task' and stops.covers(x, stops.unit_of(own=False, tasks=util.item_tasks(g.get('items'))))), None))}
+    want = [g.get('id') for g in agents if g.get('id') in (only or s.get('left') or [x.get('id') for x in agents]) and g.get('id') not in off]
     got = _areas(agents, board, lin)
     with concurrent.futures.ThreadPoolExecutor(8) as pool:   # param-ok: 8 areas side by side, a start too: 7 one by one took 49 s of its 150
         reads = list(pool.map(lambda g: g[3](), got))
@@ -417,6 +418,10 @@ def _run_lines(s, wf_dirs, go, only=()):
         fin = [i for i, v in resume.items() if v['state'] == 'done']
         out(f"  {len(fin)} of {len(agents)} area(s) done{': ' + ', '.join(map(str, fin)) if fin else ''}; start: bossy.py start -Run {s['run']}")
         return
+    for i, x in off.items():   # launch refuses a run with a stopped task in it
+        out(f'  {i} left out: {stops.names(x)}; its own start: {stops.start_words(x)}')
+    if off and not want:
+        return False
     if s['leaf'] == 'testy.js' and a.get('runDir'):
         out(f"  QA run folder: {a['runDir']} (unpublished items: below)")
     rf = ''
@@ -431,7 +436,7 @@ def _run_lines(s, wf_dirs, go, only=()):
     aj = lch.add_resume_config(aj, s['leaf'])   # today's tiers / models; the recorded args stay a byte-exact prefix
     sp = str(s.get('script') or '').replace('\\', '/')
     split = False
-    live = s.get('runId') and not only and not s.get('left') and util.holder_alive(s.get('record') or lr) is True   # its session runs on: the journal's results count
+    live = s.get('runId') and not only and not off and not s.get('left') and util.holder_alive(s.get('record') or lr) is True   # its session runs on: the journal's results count
     if live:
         out(f"  RESUME: Workflow({{ scriptPath: '{sp}', resumeFromRunId: '{s['runId']}', args: {aj} }})")
     if s['leaf'] == 'buildy.js' and agents:
@@ -565,8 +570,6 @@ def _agent_briefs(s, only=()):
     """One stopped / cut run: its agents' resume briefs."""
     from _kit import markdown, status
     board = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('run') == s['run']]
-    set_launch_field([s.get('file'), s.get('selfFile')], 'paused', None)
-    set_launch_field([s.get('file'), s.get('selfFile')], 'learned', None)   # next stop learns again
     lr = jsonio.read_json(s.get('selfFile') or s['file']) or {}
     wf = next((d for d in status.workflow_dirs() if s.get('runId') and lch._leaf(d) == s['runId']), None)
     jl = []
@@ -644,7 +647,10 @@ def start_runs(run='', all_=False, picks=None, wait: float = 0, hours: int = 168
         only = next((v for k, v in (picks or {}).items() if k.lower() == str(s['run']).lower()), None) or []
         if go:
             _agent_briefs(s, only)
-        _run_lines(s, wf_dirs, go, only)
+        if _run_lines(s, wf_dirs, go, only) is not False and go:   # the mark goes last: a start cut short finds the run again
+            sys.stdout.flush()
+            for k in ('paused', 'learned'):   # learned: the next stop learns again
+                set_launch_field([s.get('file'), s.get('selfFile')], k, None)
     for p in pauses:   # '*' pause resumed for one run: others stay paused
         def upd(j):
             if all_ or j.get('run') != '*':
@@ -661,15 +667,19 @@ def no_deploy(b):
     return ' Start or repeat no deploy: read what its target runs and report it.' if b.get('type') == 'opsy' else ''
 
 
-def _agent_lines(rows, mine, goal='', takeover=''):
-    """One Agent call per agent of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself (takeover: the caller ended it)."""
+def _agent_lines(rows, mine, goal='', takeover='', waiting=()):
+    """One Agent call per agent of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself (takeover: the caller ended it).
+    waiting: sessions whose handover nobody took: its successor's line."""
     from bossy.lib import board, orphans, units
     out, last = [], {}
     for b in sorted(rows, key=lambda b: str(b.get('beat') or '')):
         last[b.get('agent')] = b
     for a, b in last.items():
         ck = units.state(b)
-        if b.get('type') == 'coordinator' or any(b.get(k) for k in ('handoffBrief', 'takenOverBy', 'finished')) or ck.get('done') or not (ck or goal):
+        if b.get('session') in waiting and not (ck.get('unit') and not ck.get('done')):
+            out.append(orphans.format_agent(b.get('type') or 'devy', f'go on with {goal}', f"Continue from {b['handoffBrief']}: board join -Agent {a} -Run '{b.get('run') or ''}' -Resume; never redo a finished step." + no_deploy(b)))
+            continue
+        if b.get('type') == 'coordinator' or any(b.get(k) for k in ('handoffBrief', 'takenOverBy', 'finished') if not (k == 'handoffBrief' and b.get('session') in waiting)) or ck.get('done') or not (ck or goal):
             continue
         by = [s for s in mine if stops.covers(s, stops.unit_of(own=False, agent=a, run=b.get('run')))]
         covered, beat = bool(by), util.minutes_since(b.get('beat'), None, 1e9)
@@ -692,7 +702,7 @@ def _agent_lines(rows, mine, goal='', takeover=''):
 @cli.aliases(all_=['All'], list_=['List'], ask=['Ask'], pick=['Pick'], drop=['Drop'], takeover=['Takeover'])
 def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick='', drop='', word='', takeover='', wait: float = 0, hours: int = 168, max_seconds: int = 150):
     """Start stopped or crashed work on the owner's word (`bossy.py start`), or list it (-List). It never starts a deploy."""
-    from bossy.lib import board, crash, crash_gate, launch, units
+    from bossy.lib import board, crash, crash_gate, launch, stop, units
     seen = stops.stops()
     if list_:
         for s in seen:
@@ -712,7 +722,8 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
     if bool(run) + bool(task) + bool(all_) != 1 or agent and not run:
         print('usage: bossy.py start -Task <id> | -Run <run> [-Agent <its one agent>] | -All [-Word "<the owner\'s words>"] [-Takeover <agent you ended>] [-Wait <min> for the network] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2]')
         return 2
-    mine = [s for s in seen if not agent and (all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', run.lower()) if run else ('task', task.lower())))]   # one agent's word lifts no stop of its run
+    named = (stop.run_of(run) or run) if run else ''   # a workflow id: its stop is kept under the run's name
+    mine = [s for s in seen if not agent and (all_ or (s.get('scope'), str(s.get('name')).lower()) == (('run', named.lower()) if run else ('task', task.lower())))]   # one agent's word lifts no stop of its run
     hours = max(hours, crash.AGE) if run else hours   # a run he names, however old
     board.set_crashed()   # cut a moment ago: asked too
     launch.mark_cut()
@@ -721,7 +732,7 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
         print(n)
         return 1
     rows = [b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if agent and b.get('agent') == agent and str(b.get('run') or '').lower() == run.lower()]
-    unit = {'run': run, 'agent': agent, 'tasks': [t for b in rows for t in util.item_tasks(b.get('items'))]} if agent else {'run': run} if run else {'task': task} if task else {'run': 'kit-start'}
+    unit = {'run': run, 'agent': agent, 'tasks': [t for b in rows for t in util.item_tasks(b.get('items'))]} if agent else {'run': named} if run else {'task': task} if task else {'run': 'kit-start'}
     held = next((s for s in seen if s not in mine and stops.covers(s, stops.unit_of(own=False, **unit))), None)   # a wider stop holds: its own stop stays too, with what it took back
     if not held:
         stops.clear_stops([s['id'] for s in mine])   # only what was read above: a stop written since holds
@@ -752,8 +763,9 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
     if task:
         ids = stops.both_ids([task])
         rows = sorted((b for b in units.rows(util.read_json_files(paths.kit_path('board'))) if ids & {x.lower() for x in util.item_tasks(b.get('items'))}), key=lambda b: str(b.get('beat') or ''))
-        going = [b for b in rows if not (c := units.state(b)).get('done') and (c or b.get('status') != 'left')]   # no checkpoint yet: open until it leaves
-        util.emit(_agent_lines(going, mine, task, takeover) or _agent_lines(rows[-1:], mine, task, takeover) or f'no agent has open work on {task}: start it as new work')
+        waiting = {b.get('session') for b in board.handoffs(hours) or []}
+        going = [b for b in rows if b.get('session') in waiting or not (c := units.state(b)).get('done') and (c or b.get('status') != 'left')]   # no checkpoint yet: open until it leaves
+        util.emit(_agent_lines(going, mine, task, takeover, waiting) or _agent_lines(rows[-1:], mine, task, takeover) or f'no agent has open work on {task}: start it as new work')
         return 0
 
     def recent(b):   # beat within `hours`, counted back from a cleared stop: a stop over a weekend loses nobody

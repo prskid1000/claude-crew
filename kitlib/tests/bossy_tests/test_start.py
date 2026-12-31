@@ -654,3 +654,52 @@ def test_every_flag_that_starts_work_says_whose(tmp_path):
     assert loose(root) == set(NEW_WORK)
     (tmp_path / 'new.py').write_text("def bad(sw):\n    sw.flag('ACT', 'x', 'Respawn devy')\n\n\ndef good(sw):\n    sw.flag('ACT', 'x', 'Respawn devy', gate={'agent': 'devy-1'})\n", encoding='utf-8')
     assert loose(str(tmp_path)) == {'new.py:bad'}
+
+
+def test_a_start_cut_short_still_finds_its_run(cut, capsys, monkeypatch):
+    """The pause mark went first: a call cut before its last line lost the run."""
+    from _kit import stops
+    f = osp.join(paths.kit_path('launches'), 'self-wave.json')
+    jsonio.write_state(f, {**{k: v for k, v in jsonio.read_json(f).items() if k not in ('crashed', 'holderStart')}, 'holderPid': os.getpid()})   # its session lives
+    stops.add_stop('run', 'wave')
+    start.set_launch_field([f], 'paused', paths.kit_stamp())
+    run_lines = start._run_lines
+
+    def dies(*a):
+        raise KeyboardInterrupt
+    monkeypatch.setattr(start, '_run_lines', dies)
+    with pytest.raises(KeyboardInterrupt):
+        start.start_runs('wave')
+    capsys.readouterr()
+    monkeypatch.setattr(start, '_run_lines', run_lines)
+    start.start_runs('wave')
+    assert 'RELAUNCH' in capsys.readouterr().out and not jsonio.read_json(f).get('paused')
+
+
+@pytest.mark.parametrize('held', [('aaaa0002',), tuple(f'aaaa000{i}' for i in range(1, 8))])
+def test_a_stopped_task_holds_its_area_not_the_run(cut, capsys, held):
+    from _kit import stops
+    f = osp.join(paths.kit_path('launches'), 'self-wave.json')
+    start.set_launch_field([f], 'paused', paths.kit_stamp())
+    for t in held:
+        stops.add_stop('task', t)
+    start.start_runs('wave')
+    out = capsys.readouterr().out
+    assert 'a2 left out: stop-' in out
+    if len(held) == 1:
+        got = _calls(out)[0]
+        assert [g['id'] for g in got['agents']] == ['a1', 'a3', 'a4', 'a5', 'a6', 'a7'] and 'a2' not in got['resume'] and got['run'] != 'wave'
+    else:
+        assert not _calls(out) and jsonio.read_json(f).get('paused')   # nothing went on: it waits for his start
+
+
+def test_start_of_a_task_names_its_waiting_handover(desk, capsys):
+    row = {'agent': 'devy-1', 'type': 'devy', 'session': 'h1', 'run': 'r1', 'status': 'left', 'items': 'abc12345 login', 'beat': paths.kit_stamp(), 'handoffBrief': 'D:/b/handoff.md'}
+    f = osp.join(paths.kit_path('board', create=True), 'h1.json')
+    jsonio.write_state(f, row)
+    assert start.start(task='abc12345') == 0
+    out = capsys.readouterr().out
+    assert 'D:/b/handoff.md' in out and '-Agent devy-1' in out and 'as new work' not in out
+    jsonio.write_state(f, {**row, 'continuedBy': 'h2'})
+    start.start(task='abc12345')
+    assert 'D:/b/handoff.md' not in capsys.readouterr().out

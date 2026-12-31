@@ -264,7 +264,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
         if not dirty and content_landed(kit, b, f'origin/{base}'):
             rl = _drop_cmd(base)
         elif d.get('agent'):
-            ag, run, ho = d['agent'], str(d.get('run') or ''), str(d.get('handoff') or '')
+            ag, run, ho = d['agent'], str(d.get('run') or ''), str(d.get('handoffBrief') or '')
             of, dr, hl = (f'run {run} of ' if run else ''), (f' -Run {run}' if run else ''), (f' and its handoff {ho}' if ho else '')
             un = '' if (st := units.state(d)).get('done') else st.get('unit')
             rl = format_agent(d['type'], f'go on with {run or ag}', f'Work unit {un}. First call: bossy.py board join -Unit {un}; it prints your order, place and next step.') if un else format_agent(d.get('type') or 'kitty', f'resume {run or ag}',
