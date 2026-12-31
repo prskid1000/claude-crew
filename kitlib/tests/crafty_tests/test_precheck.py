@@ -34,7 +34,7 @@ def test_finish_scans_what_the_open_mr_adds(monkeypatch, tmp_path):
     git(main, 'worktree', 'add', '-q', '-b', 'fix/y', wt)
     local = lambda t: (True, '')
     local.last = {'dir': str(wt), 'head': ''}
-    monkeypatch.setattr(precheck, 'DT', types.SimpleNamespace(local_pass=local, target_of=lambda w: 'main', scope_of=lambda *a: [], SCOPE='', OVERRIDE='', task_of_branch=lambda b: '',
+    monkeypatch.setattr(precheck, 'DT', types.SimpleNamespace(local_pass=local, target_of=lambda w: 'main', scope_of=lambda *a: [], SCOPE='', OVERRIDE='', task_of_branch=lambda b: '', read_tracking=lambda: {},
                                                               step=lambda *a: 'off', CFG={}))
     monkeypatch.setattr(precheck, 'merged_base', lambda *a: '')
     monkeypatch.setattr(precheck, 'diff_facts', lambda w, base, head, **k: seen.append(base) or {})
@@ -308,12 +308,35 @@ def test_finish_reads_the_tasks_own_commit_when_the_worktree_moved_on(monkeypatc
     a = git(tmp_path, 'rev-parse', 'HEAD').stdout.strip()
     git(tmp_path, 'checkout', '-q', '-b', 'fix/B2')
     git(tmp_path, 'commit', '-q', '--allow-empty', '-m', 'fix: b')
-    seen, local = [], lambda t: (True, '')
+    seen, tracked, local = [], {}, lambda t: (True, '')
     local.last = {'dir': str(tmp_path), 'head': a}
-    dt = types.SimpleNamespace(local_pass=local, target_of=lambda w: 'main', scope_of=lambda *a: [], SCOPE='', OVERRIDE='', step=lambda *a: 'off', CFG={}, task_of_branch=lambda b: b.rpartition('/')[2])
+    dt = types.SimpleNamespace(local_pass=local, target_of=lambda w: 'main', scope_of=lambda *a: [], SCOPE='', OVERRIDE='', step=lambda *a: 'off', CFG={}, task_of_branch=lambda b: b.rpartition('/')[2],
+                               read_tracking=lambda: tracked, _norm_ref=lambda r: r)
     monkeypatch.setattr(precheck, 'DT', dt)
     monkeypatch.setattr(precheck, 'mr_targets', lambda *a: [])
     monkeypatch.setattr(precheck, 'diff_facts', lambda w, base, head, **k: seen.append(head) or {})
     precheck.finish_lint_gap('A1')
     precheck.finish_lint_gap('B2')
     assert seen == [a, 'HEAD']
+    monkeypatch.setattr(proof, 'DT', types.SimpleNamespace(**vars(dt), cfg=lambda *a: None, task_file=lambda t: t, _run=lambda a: 'fix/B2',
+                                                           state_read=lambda f: {'cases': {'matrixScope': {'scope': 'reduced', 'dir': str(tmp_path), 'matrix': {}}}}))
+    monkeypatch.setattr(proof, 'changed_files', lambda w: ['a.css'])
+    monkeypatch.setattr(proof, 'matrix_scope', lambda fs: {'scope': 'full', 'reason': 'a style', 'matrix': {}})
+    gaps = lambda: proof.wrap_gaps(lambda *a, **k: [])('Matrix: 375 (reduced: one label)', tid='A1')
+    assert gaps() == []   # B2's diff widens no matrix of A1
+    tracked['tasks'] = {'A1': {'mrs': ['app!1']}, 'B2': {'mrs': ['app!1']}}   # one MR for both: the branch is A1's too
+    precheck.finish_lint_gap('A1')
+    assert seen[2:] == ['HEAD'] and 'full matrix (a style)' in gaps()[0]
+
+
+def test_a_git_that_does_not_answer_is_no_clean_lint(monkeypatch, tmp_path):
+    from types import SimpleNamespace as NS
+    from _kit import proc
+    from crafty.adapters import precheck
+    late = []
+    monkeypatch.setattr(proc, 'git', lambda d, *a, **k: NS(code=-1, out='', err='git timed out') if any(x in a for x in late) else NS(code=0, out='sha\n', err=''))
+    late[:] = ['HEAD']
+    assert 'timed out' in precheck.lint_facts(str(tmp_path), 'b', 'h')[1]
+    for late[:] in (['--numstat'], ['--ignore-cr-at-eol']):   # one of the two counts alone made each file an EOL finding
+        got = precheck.git_facts(str(tmp_path), 'b', 'h')
+        assert got[2] == [] and 'timed out' in got[3], late

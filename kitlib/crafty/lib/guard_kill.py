@@ -1,7 +1,7 @@
 """Guard rule base-tools, class kill: a command, its inline code or the agent's own script it runs may end only a process it started itself
 (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: nothing here lists or ends a process.
 Usage: from crafty.lib.guard_kill import kill_why, KILL_HOW. Exit codes: none (library).
-Sections: L15-70 helpers · L73-725 shell"""
+Sections: L15-70 helpers · L73-733 shell"""
 import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
@@ -375,7 +375,9 @@ class _Call:
         while k < len(av) and av[k].startswith('-'):
             k += 2 if av[k] in ('-H', '--host', '-c', '--context', '-l', '--log-level') else 1
         at = 0 if lf == 'docker-compose' else k + 1 if av[k:k + 1] == ['compose'] else None
-        if at is not None and 'down' in av[at:] and any(re.match(r'--volumes(?!=false)|-(?!-)\w*v', a) for a in av[av.index('down', at):]):
+        while at is not None and at < len(av) and av[at].startswith('-'):
+            at += 2 if av[at] in ('-f', '--file', '-p', '--project-name', '--profile', '--env-file', '--project-directory', '--ansi', '--progress', '--parallel') else 1
+        if at is not None and av[at:at + 1] == ['down'] and any(re.match(r'--volumes(?!=false)|-(?!-)\w*v', a) for a in av[at:]):
             raise _Foreign('compose down with its volumes removes data every session on this machine uses')
         if at is None and av[k + 1:k + 2] == ['prune'] and av[k] in ('system', 'volume', 'container') and not {'-h', '--help'} & set(av):
             raise _Foreign(f'{lf} {av[k]} prune removes containers or data of other sessions')
@@ -537,6 +539,7 @@ class _Call:
         for m in re.finditer(r'''\bexec(?:Sync)?\(\s*([A-Za-z_$][\w$]*)\s*[,)]''', text):   # a command held in a name
             for v in re.finditer(rf'''(?<![\w$.]){re.escape(m[1])}\s*=\s*(["'`])(.*?)(?<!\\)\1''', text, re.S):
                 self.child('sh', re.sub(r'\$\{([^}]*)\}', lambda x: pid(x[1]), v[2]))
+        text = re.sub(r'\b((?:spawn|execFile)(?:Sync)?\(\s*)([A-Za-z_$][\w$]*)(?=\s*,)', lambda m: m[1] + next((v[1] for v in re.finditer(rf'''(?<![\w$.]){re.escape(m[2])}\s*=\s*("[^"]*"|'[^']*'|`[^`]*`)''', text)), m[2]), text)
         for m in ran.finditer(text):
             if m[0].startswith('exec') and not m[0].startswith('execFile'):
                 self.child('sh', re.sub(r'\$\{([^}]*)\}', lambda x: pid(x[1]), m[2]) + (pid(m[3]) if m[3] else ''))
@@ -656,6 +659,8 @@ class _Py:
             return self.typed(e.args[0], hops, seen)
         if isinstance(e, ast.Call) and _leaf(e.func) == 'OpenProcess' and len(e.args) > 2:
             return self.typed(e.args[2], hops, seen)
+        if isinstance(e, (ast.BoolOp, ast.IfExp)):
+            return any(self.typed(x, hops, seen) for x in (e.values if isinstance(e, ast.BoolOp) else (e.body, e.orelse)))
         if any(isinstance(n, ast.Call) and _leaf(n.func) == 'Popen' for n in ast.walk(e)):
             return False   # its own child, whatever its arguments
         if any(isinstance(n, ast.Attribute) and n.attr == 'argv' for n in ast.walk(e)):
@@ -689,6 +694,9 @@ class _Py:
         if isinstance(a, ast.BinOp) and isinstance(a.op, ast.Add):
             sides = [self.parts(self.one(x)) for x in (a.left, a.right)]
             return None if None in sides else sides[0] + sides[1]
+        if isinstance(a, ast.Call) and _leaf(a.func) == 'split':
+            text = self.one(a.func.value if isinstance(a.func, ast.Attribute) and not (isinstance(a.func.value, ast.Name) and a.func.value.id == 'shlex') else a.args[0] if a.args else a)
+            return [ast.Constant(x) for x in text.value.split()] if isinstance(text, ast.Constant) and isinstance(text.value, str) else None
         return None
 
     def one(self, a):
@@ -703,7 +711,7 @@ class _Py:
             leaf = _leaf(n.func)
             on_os = isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id in self.os
             if leaf in ('killpg', 'stop_process', 'kill_tree', 'TerminateProcess') or leaf == 'kill' and on_os or isinstance(n.func, ast.Name) and leaf in self.kills:
-                probe = len(n.args) > 1 and isinstance(n.args[1], ast.Constant) and n.args[1].value == 0
+                probe = len(n.args) > 1 and isinstance(sig := self.one(n.args[1]), ast.Constant) and sig.value == 0
                 if n.args and not probe and self.foreign(n.args[0]):
                     raise _Foreign(f'python {leaf}({ast.unparse(n.args[0])[:60]}) ends a pid this program did not start')
             elif leaf.lower() in ('kill', 'terminate', 'send_signal') and isinstance(n.func, ast.Attribute):
