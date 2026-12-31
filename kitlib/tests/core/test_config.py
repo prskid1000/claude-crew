@@ -412,12 +412,12 @@ def test_skeleton_config_jsonio_paths(monkeypatch, kit_env, kitbag):
     assert isinstance(config.vocab(osp.dirname(osp.dirname(osp.dirname(osp.abspath(config.__file__))))), dict)
     assert 'kubectl apply' in jsonio.env_change_rx()
     prose = kitbag.plugin('prose')
-    for own, hit in (('mytool apply', True), (['mytool apply', False], True), (False, False)):   # one text: one command, not its letters; false: none
+    for own, hit in (('mytool apply', True), (['mytool apply', False], True), (False, False), (True, False), ({'mytool apply': True}, False)):   # one text: one command, not its letters; no text: none
         with monkeypatch.context() as m:
             m.setattr(config, 'setting', lambda k, d=None, own=own: own)
             m.setattr(prose, 'local_config', lambda *a, own=own: {'guard': {'envChangeCommands': own}})
             for rx in (jsonio.env_change_rx(), prose.env_change_rx()):
-                assert bool(re.search(rx, 'mytool apply prod')) == hit and not re.search(rx, 'ls -la') and not re.search(rx, 'False')
+                assert bool(re.search(rx, 'mytool apply prod')) == hit and not re.search(rx, 'ls -la') and not re.search(rx, 'False True')
     f = osp.join(kit_env, 'x.json')
     open(f, 'w').close()
     assert jsonio.bak_name(f) == f + '.bak'
@@ -451,3 +451,13 @@ def test_skeleton_config_jsonio_paths(monkeypatch, kit_env, kitbag):
         fh.write('{broken')
     with pytest.raises(ValueError):   # the merge gate (devtools unmerged_producers) reads a raise as 'wait', an empty answer as 'no producers'
         kitbag.read_tracking()
+
+
+def test_a_probe_of_a_kit_copy_is_the_callers_own_slip(kitbag):
+    """An agent's script that loads another kit version from its work folder: its slip, not a kit crash; a kit verb that lacks a module stays one."""
+    ad = kitbag.plugin('faults')
+    tb = lambda f, m: f'Traceback (most recent call last):\n  File "{f}", line 13, in <module>\n    x\nModuleNotFoundError: No module named \'{m}\''
+    own, copy, kit = 'cd $W; for v in a b; do python -X utf8 g2.py $v; done', 'D:/k/r/work/agents/revy-1/main/kitlib/crafty/crafty.py', 'D:/k/kitlib/crafty/crafty.py'
+    assert ad.fault_kit(tb(kit, '_kit')) and not ad.fault_kit(tb(copy, '_kit'))
+    assert ad.fault_class(own, tb(copy, '_kit'))[0] == 'py-import' and ad.fault_class(own, tb(kit, '_kit'))[0] != 'py-import'
+    assert ad.fault_class('python -X utf8 kitlib/crafty/crafty.py check', tb(kit, 'jinja2'))[0] != 'py-import'
