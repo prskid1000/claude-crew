@@ -165,7 +165,7 @@ def test_intest_sweep_views_only_what_may_move(failed_task, kit_conf, monkeypatc
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: viewed.append(i) or view(i))
     monkeypatch.setattr(tracker, 'tr_can', lambda c: c == 'updated')
     monkeypatch.setattr(tracker, 'tr_a', bulk)
-    monkeypatch.setattr(tracker, 'get_tasks', lambda *a: [])
+    monkeypatch.setattr(tracker, 'get_tasks', lambda *a, **k: [])
     monkeypatch.setattr(deploy_intest.host, 'invoke', lambda *a, **k: {})
     deploy_intest.mark_in_test()
     o = capsys.readouterr()
