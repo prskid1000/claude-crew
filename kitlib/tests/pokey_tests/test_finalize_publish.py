@@ -400,6 +400,44 @@ def test_a_damaged_archived_round_answers_no_other_item(pub, tmp_path, text):
     assert r['failedTesting'] and pub.status['S1'] == 'failedTesting', r
 
 
+@pytest.mark.parametrize('cut', ['no results', 'pictures only'])
+def test_an_archive_cut_short_keeps_another_retests_answer(pub, tmp_path, cut):
+    """A's archive was cut short: a round without results.json, or a round of pictures only before the full one. B's later pass still answers D's T1."""
+    from pokey.lib.retest import archive_round
+    run, a = _run('r1', A=['S1'], D=['S1']), tmp_path / 'r1' / 'A'
+    pub.publish(run, 'A', [_row('X1', 'S1', **FAIL)])
+    pub.publish(run, 'D', [_row('T1', 'S1', **FAIL), _row('D2', 'S1')], tested=5)
+    (tmp_path / 'r1' / 'run.json').write_text(json.dumps(run), encoding='utf-8')
+    if cut == 'no results':
+        (a / 'results.json').unlink()
+    else:
+        (a / 'round' / 'shots').mkdir(parents=True)
+        (a / 'results.json').write_text(json.dumps({'checks': [_row('X1', 'S1', **FAIL)]}), encoding='utf-8')
+    archive_round(str(tmp_path / 'r1'), 'A')
+    run['items'][0].update(retest=True, only=['X1'])
+    pub.publish(run, 'A', [_row('X1', 'S1')], tested=100)
+    run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': ['T1']})
+    pub.publish(run, 'B', [_row('T1', 'S1')], tested=200)
+    r = pub.publish(run, 'D', [_row('T1', 'S1', **{**FAIL, 'cause': 'x'}), _row('D2', 'S1')], tested=5)['subtasks'][0]
+    assert r['closed'] and pub.status['S1'] == 'closed', r
+
+
+def test_a_follow_up_retested_on_its_own_code_still_answers_the_first_item(pub, tmp_path):
+    """AA ran A's PENDING T1, failed, and passed under its own code: A's T1 written as FAIL later keeps the task closed."""
+    from pokey.lib.retest import archive_round
+    run = _run('r1', A=['S1'], AA=['S1'])
+    run['items'][1]['only'] = ['T1']
+    pub.publish(run, 'A', [_row('T1', 'S1', 'PENDING'), _row('T2', 'S1')])
+    pub.publish(run, 'AA', [_row('T1', 'S1', **FAIL)], tested=10)
+    (tmp_path / 'r1' / 'run.json').write_text(json.dumps(run), encoding='utf-8')
+    (tmp_path / 'r1' / 'AA' / 'results.json').write_text(json.dumps({'checks': [_row('T1', 'S1', **FAIL)]}), encoding='utf-8')
+    archive_round(str(tmp_path / 'r1'), 'AA')
+    run['items'][1]['retest'] = True
+    pub.publish(run, 'AA', [_row('T1', 'S1')], tested=100)
+    r = pub.publish(run, 'A', [_row('T1', 'S1', **FAIL), _row('T2', 'S1')])['subtasks'][0]
+    assert r['closed'] and pub.status['S1'] == 'closed', r
+
+
 def test_the_next_finalize_writes_what_the_tracker_refused(pub, monkeypatch):
     """A defect and the subtasks were both not written: the next finalize does both; a defect a later retest passed is asked for no more."""
     from _kit import config, tracker
