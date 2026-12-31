@@ -161,7 +161,7 @@ def split_shell_statements(text, tool):
             if nx not in '\n\r':
                 sb += [ch, nx]
             i += 1
-        elif ch == '#' and (not sb or sb[-1].isspace()):
+        elif ch == '#' and (not sb or sb[-1].isspace() and sb[-2:-1] != [esc]):
             while i + 1 < n and text[i + 1] != '\n':
                 i += 1
         else:
