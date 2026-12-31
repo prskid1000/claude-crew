@@ -50,21 +50,21 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
         elif x.get('event') == 'checked':
             seen[str(x.get('mr'))] = x
     from bossy.lib.kit_admin import crew_rx   # the one crew list
-    from bossy.lib.decide import SCOPE_ASK_GATES, _later_scope_no, _negative, asked_files, askuser_word, scope_asked
+    from bossy.lib.decide import SCOPE_ASK_GATES, _later_scope_no, _negative, _rec_keys, asked_files, askuser_word, item_keys, scope_asked
     answered = [d for d in status.read_json_files(kit_path('decisions')) if d.get('status') == 'answered']
     words = [d for d in answered if d.get('gate') == 'scope' and not re.match(crew_rx(), str(d.get('by') or ''))]
 
     def covered(c):   # a person's scope word, or the owner's question-box yes naming those files; a later no of either kind beats both
         br, out, at = str(c.get('branch') or ''), c.get('outside') or [], lambda d: str(d.get('answeredAt') or '')
-        hit = [d for d in words if ((d.get('item') and d['item'] in (str(c.get('branch') or ''), str(c.get('mr') or ''))) or str(c.get('mr') or '') in (d.get('mrs') or []))
+        tasks = read_tracking()['tasks']
+        keys = item_keys([br, c.get('mr')], tasks)   # its branch, MR and task, as decide check counts them
+        hit = [d for d in words if keys & _rec_keys(d)
                and ((not (n := asked_files(d)[1]) or n & set(c.get('outside') or [])) if _negative(d) else ('files' not in d or bool(d['files']) and set(c.get('outside') or []) <= set(d['files'])))]   # a No about other files is none
-        new = max(hit, key=at, default=None)
-        yes = new if new is not None and not _negative(new) else askuser_word(answered, br, out)
+        yes = max((d for d in (*(d for d in hit if not _negative(d)), askuser_word(answered, br, out)) if d), key=at, default=None)   # the newest yes of either kind: a later no is judged below
         if yes is None or decisions.unlogged(yes):   # a file no verb wrote, as decide check says
             return False
         late = [d for d in answered if at(d) > at(yes) and _negative({**d, 'gate': 'scope'})]
-        tasks = read_tracking()['tasks'] if late else {}
-        word = {'item': br, 'mrs': [c.get('mr')], 'answeredAt': at(yes)}   # this branch, its MR and its task, as decide check counts them
+        word = {'item': br, 'mrs': [c.get('mr')], 'answeredAt': at(yes)}
         return not _later_scope_no(late, word, out, tasks) and not any(
             str(d.get('gate') or '') in SCOPE_ASK_GATES and scope_asked(d, br, out, tasks) for d in late)
 
