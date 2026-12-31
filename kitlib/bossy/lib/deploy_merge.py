@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1143 mr · L1146-1247 pick · L1250-1300 resume"""
+Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1143 mr · L1146-1261 pick · L1264-1327 resume"""
 import collections, contextlib, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -1155,6 +1155,15 @@ def _pick_commits(repo, g):
     return util.git('rev-list', '--reverse', '--no-merges', f'{base}..{tip}', cwd=repo).out.split() if base and tip else []
 
 
+def _shows(ha, iid, head):
+    """The code host shows head as this MR's commit, asked again for a short while after a push."""
+    for i in range(10):
+        time.sleep(util.fparam('deploy.mergePollSec') if i else 0)
+        if str((khost.invoke('mr.get', {**ha, 'n': iid}, no_memo=True) or {}).get('sha') or '') == head:
+            return True
+    return False
+
+
 @stops.carries_mrs('deploy pick')
 def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wait_minutes: int = None):
     """deploy pick: main-line MRs cherry-picked onto the env's deploy branch (merge-tree + commit-tree: no worktree), pushed as
@@ -1229,11 +1238,16 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     if open_:
         iid = str(open_[0].get('iid'))
         print(f'pick MR: !{iid} ({br} -> {tb}; resumed: open from an earlier run)')
-    else:
-        old = (util.git('ls-remote', '--heads', 'origin', f'refs/heads/{br}', cwd=repo).out.split() or [''])[0]
-        if not _ok(util.git('push', '-q', f'--force-with-lease=refs/heads/{br}:{old}', 'origin', f'{head}:refs/heads/{br}', cwd=repo)):
-            print(f'push of {br} FAILED: no pick MR')
+    old = (util.git('ls-remote', '--heads', 'origin', f'refs/heads/{br}', cwd=repo).out.split() or [''])[0]
+    if old != head and not _ok(util.git('push', '-q', f'--force-with-lease=refs/heads/{br}:{old}', 'origin', f'{head}:refs/heads/{br}', cwd=repo)):
+        print(f"push of {br} FAILED: {f'!{iid} still holds its older pick' if open_ else 'no pick MR'}")
+        return 1
+    if open_ and old != head:   # {tb} moved while the MR was open: the MR takes this pick, the one the person's list showed
+        print(f'pick MR: !{iid} now holds the pick on the current {tb} ({head[:8]}, before {old[:8]})')
+        if not _shows(ha, iid, head):
+            print(f'deploy pick: the code host does not show {head[:8]} on !{iid} yet; not merged: run it again')
             return 1
+    if not open_:
         mw = _mr_word()
         body = (f"Pick {mw}: {', '.join(refs)} cherry-picked from {from_} onto {tb} (bossy.py deploy pick).\n\n- Env: {env_name}\n- Commits: {', '.join(c[:8] for c in todo)}"
                 f"\n- Tasks: {', '.join(_tasks_of(refs)) or 'none tracked'}\n- Deploy decision: {decision or 'none given (deploy.trigger rule)'}")
@@ -1265,7 +1279,7 @@ def deploy_reusable(repo, br, to):
     p = _branch_wt(repo, br)
     if not p or util.git('status', '--porcelain', cwd=p).out.strip():
         return ''
-    return p if util.git('rev-list', '--count', f'origin/{to}..HEAD', cwd=p).out.strip() == '0' or _pushed(p, br) else ''
+    return p if util.git('rev-list', '--count', f'origin/{to}..HEAD', cwd=p).out.strip() == '0' or _pushed(p, br) or _no_typing(p) else ''
 
 
 def _pushed(p, br):
@@ -1273,6 +1287,19 @@ def _pushed(p, br):
     if not _ok(util.git('fetch', '-q', 'origin', br, cwd=p)):
         return False
     return util.git('rev-list', '--count', f'origin/{br}..HEAD', cwd=p).out.strip() == '0'
+
+
+def _no_typing(p):
+    """Every commit of HEAD that no remote branch has is a merge git makes again from its two parents without a conflict: the kit's own, nothing a person typed."""
+    own = util.git('rev-list', '--parents', 'HEAD', '--not', '--remotes', cwd=p)
+    rows = [x.split() for x in own.out.splitlines() if x.strip()]
+    if not _ok(own) or not rows or any(len(r) != 3 for r in rows):
+        return False
+    for c, a, b in rows:
+        made, has = util.git('merge-tree', '--write-tree', '--no-messages', a, b, cwd=p), util.git('rev-parse', f'{c}^{{tree}}', cwd=p)
+        if not _ok(made) or not _ok(has) or made.out.strip() != has.out.strip():
+            return False
+    return True
 
 
 def deploy_resolved(repo, br, src, to):
@@ -1289,7 +1316,7 @@ def deploy_resolved(repo, br, src, to):
     has_to = _ok(util.git('merge-base', '--is-ancestor', f'origin/{to}', 'HEAD', cwd=p))
     has_src = _ok(util.git('merge-base', '--is-ancestor', src, 'HEAD', cwd=p))
     if not has_to or not has_src:
-        if _pushed(p, br):   # an earlier pushed merge, not a person's resolution: deploy_reusable resets it
+        if _pushed(p, br) or _no_typing(p):   # an earlier pushed merge or the kit's own one, not a person's resolution: deploy_reusable resets it
             return ''
         why = f'origin/{to} (it moved: merge it in there)' if not has_to else f'{src} (the source moved: re-run with -Commit <the source commit it merged>)'
         return f'REFUSED deploy merge: {p} ({br}) holds {own} resolved commit(s) without {why}, or remove the worktree to start over; nothing merged'
