@@ -1,6 +1,6 @@
 """phoney install + launch: APK installation, ABI fallback rebuilds, permission grants, and app launching.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-78 install · L81-100 launch"""
+Sections: L18-79 install · L82-103 launch"""
 import os.path as osp
 import re
 
@@ -43,6 +43,7 @@ def install(*, apk='', serials: list = None, launch: bool = False):
         # an uninstall wipes the app's data and login: only for a signature or version clash
         if re.search(_CLASH, r):
             exe(adb, ['-s', s, 'uninstall', pkg])
+            say(f"{s} : the app had to be removed first ({r}): its data and login are wiped, log in again")
             r = _last(adb, ['-s', s, 'install', '-g', apk])
         # a lane-ABI build lacks this phone's ABI: the shared APK is rebuilt once for every ABI
         lapk = osp.join(c['apkDir'], 'app-local.apk')
@@ -89,7 +90,9 @@ def launch(*, serial, no_force_stop: bool = False, clear: bool = False, stop: bo
         say(f'{serial} : app closed')
         return
     if clear:
-        exe(adb, ['-s', serial, 'shell', 'pm', 'clear', pkg])
+        out, code = exe_all(adb, ['-s', serial, 'shell', 'pm', 'clear', pkg])
+        if code or 'Success' not in [x.strip() for x in out]:
+            raise Throw(f"{serial} : {pkg} was not cleared, its old login and data are still there: {' | '.join(out[-3:]) or f'adb exit {code}'}")
         for p in as_list(c['app'].get('permissions')):
             say(*exe(adb, ['-s', serial, 'shell', 'pm', 'grant', pkg, f'android.permission.{p}']))
     if not no_force_stop:

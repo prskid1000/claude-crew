@@ -1,6 +1,6 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again) · 5 STOP (end your turn).
-Sections: L18-83 records · L86-155 logins · L158-342 verb"""
+Sections: L18-84 records · L87-156 logins · L159-343 verb"""
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re
 from typing import Literal
 
@@ -64,8 +64,9 @@ class Seats:
                 return False
         v = {'agent': str(o.get('lease') or ''), 'holderPid': o.get('holderPid'), 'holderStart': o.get('holderStart'), 'seen': o.get('seen')}
         live = update_lease(v)
-        o['seen'] = v.get('seen')
-        write_atomic(f, _dump(o))
+        if o.get('seen') != v.get('seen') and osp.exists(f):   # a released seat never comes back
+            o['seen'] = v.get('seen')
+            write_atomic(f, _dump(o))
         return live
 
     def list(self):
@@ -193,7 +194,7 @@ def seat(action: Literal['acquire', 'release', 'status', 'capacity', 'cleanup'],
             os.makedirs(sx.marks, exist_ok=True)
             with open(osp.join(sx.marks, f"{_safe(held.get('target'))}__{_safe(held['user'])}"), 'w', encoding='utf-8') as fh:
                 fh.write(paths.kit_stamp() + '\n')
-        with contextlib.suppress(OSError):
+        with sx.locked(), contextlib.suppress(OSError):   # a look at the seats writes them back under the same lock
             os.remove(rf)
         extra = f" (login {held['user']} free for this run; seat cleanup deactivates it)" if held.get('user') else ''
         print(f'seat released: {agent}{extra}')

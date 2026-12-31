@@ -2,7 +2,7 @@
 # published through reports.type and linked on the item (tracker task, MR / PR) per media.vidy.docTarget / media.vidy.attach.
 # Usage: video.py runs it in its own namespace (_part('doc')): video's names are its names; never imported or run alone.
 # Its verb stays in video.py: doc. Exit codes: none (video.py's).
-# Sections: L8-196 doc
+# Sections: L8-205 doc
 from pathlib import Path
 import kitbag   # already loaded by video.py's CFG
 # ---- doc: render (any recording: bug report, demo, walkthrough, test run, how-to, meeting), screenshots, publish, link
@@ -144,9 +144,13 @@ def publish_doc(key, md, imgs, title, item='', mr=''):
                 files = json.loads(last(o)).get('files') or {} if rc == 0 else {}
             except (ValueError, AttributeError):
                 files = {}
+            lost = []
             for p in imgs:
                 src = (files.get(osp.basename(p)) or {}).get('src') or (files.get(osp.basename(p)) or {}).get('link')
+                lost += [] if src else [osp.basename(p)]
                 text = text.replace(f'({Path(p).as_posix()})', f'({src})') if src else text
+            if lost:
+                res['pictures'] = f"not uploaded (exit {rc}), nobody else can open them: {', '.join(lost)}; run the same doc command again"
             with open(md, 'w', encoding='utf-8') as fh:
                 fh.write(text)
         rc, o, e = _kit_cmd('devtools.py', 'doc', title, md, '--key', scope)
@@ -155,16 +159,21 @@ def publish_doc(key, md, imgs, title, item='', mr=''):
         else:
             res['doc'] = last(o)
     if attach == 'none':
-        return res
+        return dict(res, failed='pictures') if res.get('pictures') else res
     url = re.match(r'https?://', res['doc']) is not None
     line = f"Video analysis: {res['doc'] if url else osp.basename(md)}"   # templates.md comment-video; the doc's title names the video
+    bad = [k for k in ('error', 'pictures') if res.get(k)]
     if item:
         rc, o, e = _kit_cmd('crafty.py', 'tracker', 'comment', item, '-Kind', 'comment-video', line) if url else \
             _kit_cmd('crafty.py', 'tracker', 'attach', item, res['doc'], '-Text', 'Video analysis')   # attach: a Drive link, else the attachment (tracker.attach_or_link)
         res['tracker'] = f"{item}: {'linked' if url else 'attached'}" if rc == 0 else f'{item}: not linked (exit {rc}): {clip(e or o, 200)}'
+        bad += ['tracker'] if rc else []
     if mr:   # a note on the MR / PR (git-host mr.note, else a body line); a local file is no link its readers can open
         rc, o, e = _kit_cmd('devtools.py', 'note', mr, line) if url else (1, '', 'the doc is a local file (media.vidy.docTarget file)')
         res['mr'] = f'{mr}: linked' if rc == 0 else f'{mr}: not linked: {clip(e or o, 200)}'
+        bad += ['mr'] if rc and url else []
+    if bad:
+        res['failed'] = ', '.join(bad)
     return res
 
 def v_doc(key):
@@ -193,4 +202,4 @@ def v_doc(key):
     save_json(osp.join(out, 'published.json'), dict(res, at=time.strftime('%Y-%m-%d %H:%M')))
     build(key)   # the index head names the doc
     print('\n'.join(f'{k}: {v}' for k, v in res.items()))
-    return 1 if res.get('error') else 0
+    return 1 if res.get('error') or res.get('failed') else 0

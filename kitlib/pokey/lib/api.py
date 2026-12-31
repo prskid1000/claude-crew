@@ -1,7 +1,7 @@
 """pokey api: call a target API as a test user (users, login + refresh, auth kinds login/none/token/query/basic/cookie/command +
 local api-auth adapters, client certs, test traffic mark, evidence JSON). Usage: verb `api` (pokey.py VERBS); call() runs in process.
 Exit codes: 0 ok · 1 HTTP >= 400 / no answer / crash · 2 NO-USER, usage.
-Sections: L16-103 auth · L106-462 call · L465-519 verb"""
+Sections: L16-103 auth · L106-469 call · L472-526 verb"""
 import base64, contextlib, datetime as dt, http.cookiejar, json, os, os.path as osp, re, ssl, sys, time, urllib.error, urllib.parse, urllib.request
 
 from _kit import cli, log, net, params, paths
@@ -296,6 +296,13 @@ def call(path, method='GET', body=None, target=None, as_='', tenant=None, save=N
         raise ApiError(f"target '{target}' auth.type '{kind}' unknown: {', '.join(core_kinds)}, basic, cookie, command")
     if not t.get('api') and not re.match(r'^https?://', path):
         raise ApiError(f"target '{target}' has no api URL (web-only: use browser.py)")
+    if kind != 'none' and re.match(r'^https?://', path, re.I):   # its login goes only to an address the target names
+        def fold(x):
+            for fk, fv in {'tenant': tenant, **pf_fields}.items():
+                x = x.replace('{' + fk + '}', fv)
+            return x.lower()
+        if fold(urllib.parse.urlsplit(path).netloc) not in {fold(h) for h in re.findall(r'https?://([^/"\\\s?#]+)', json.dumps(t), re.I)}:
+            raise ApiError(f"{urllib.parse.urlsplit(path).netloc} is not an address of target '{target}': the login of {as_} is not sent there (a path of its api, or a target of its own)")
     base = str(t.get('api') or '').replace('{tenant}', tenant).rstrip('/')
     for fk, fv in pf_fields.items():
         base = base.replace('{' + fk + '}', fv)

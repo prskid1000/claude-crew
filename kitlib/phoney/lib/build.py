@@ -1,8 +1,8 @@
 """phoney build: build the lane APK (-Local: the local-env APK) through the memory gate and stamp apk/app.json.
 Gradle kinds: JDK 17/21 picked, apk/<name>.apk + apk/<name>-<commit>.apk; a buildCmd kind (app-kinds presets; ios: a .app folder): its app.artifact.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L30-279 base"""
-import datetime, glob, hashlib, os, re, shutil, time
+Sections: L30-283 base"""
+import contextlib, datetime, glob, hashlib, os, re, shutil, time
 import os.path as osp
 
 from _kit import cli
@@ -206,7 +206,11 @@ def build(*, app_dir: str = None, task='', build_args: str = None, java_home='',
     commit = git_out(app_dir, 'rev-parse', '--short', 'HEAD')
     say(f"Building {app.get('kind') if cmd else task} from {branch} @ {commit}{f' (+{dirty} uncommitted changes)' if dirty else ''} ...")
 
-    log = osp.join(c['out'], 'build.log')
+    log = osp.join(c['out'], f'build-{time.strftime("%Y%m%d-%H%M%S")}-{os.getpid()}.log')   # one per run: two builds at once
+    for old in glob.glob(osp.join(c['out'], 'build*.log')):
+        with contextlib.suppress(OSError):
+            if time.time() - osp.getmtime(old) > 7 * 86400:
+                os.remove(old)
     t0, t0d = time.time() - 1, datetime.datetime.now()   # 1 s slack: file times round down on some file systems
     if cmd:
         # -Local: the cleartext overlay is a Gradle init script; a non-Gradle build gets app.localBuildCmd or is refused
@@ -266,11 +270,11 @@ def _publish(c, apk, app_dir, task, branch, commit, dirty, local, shared, t0d):
     name = 'app' if task == c['app'].get('buildTask') else 'app-' + re.sub('^assemble', '', task, flags=re.I).lower()
     # only the configured checkout replaces app.apk
     norm = lambda p: osp.realpath(p).rstrip('\\/').lower()   # -ne in the old script: case-insensitive
-    if norm(app_dir) != norm(str(c['app'].get('appDir') or '')) and not shared:
-        own = f'{name}-{safe}-{commit}{x}'
+    if dirty or norm(app_dir) != norm(str(c['app'].get('appDir') or '')) and not shared:
+        own = f"{name}-{safe}-{commit}{'-changed' if dirty else ''}{x}"
         put(own)
-        say(f'{took} apk\\{own} ({mb} MB, {branch} @ {commit})',
-            'Side build, NOT published: install it on YOUR phone only (phoney.py install -Apk <it> -Serials <serial>; -Shared publishes)')
+        say(f'{took} apk\\{own} ({mb} MB, {branch} @ {commit})', *([f'{name}{x} kept: {dirty} uncommitted change(s) in {app_dir}, no commit names this code; commit or move them away, then build again'] if dirty else []),
+            f'Side build, NOT published: install it on YOUR phone only (phoney.py install -Apk <it> -Serials <serial>{'' if dirty else '; -Shared publishes'})')
         return
     put(f'{name}{x}')
     put(f'{name}-{commit}{x}')
