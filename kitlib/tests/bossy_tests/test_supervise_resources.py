@@ -97,6 +97,15 @@ def test_untracked_tracked_mr_not_asked(untracked, kit_conf, monkeypatch):
     assert dt.datetime.fromisoformat(s['untrackedMrs']['repos']['b']['at'].replace('Z', '+00:00')) > n + dt.timedelta(minutes=50)
 
 
+def test_flag_hours_add_the_current_hour_bucket():
+    """A flag goes into a new bucket for this hour; older buckets are kept."""
+    from bossy.lib import supervise_stats as ss
+    at = dt.datetime.now().astimezone()
+    old = {'h': (ss.dt(at) - dt.timedelta(hours=2)).strftime('%Y%m%d%H'), 'f': []}
+    out = ss.update_flag_hours([old], at, [{'level': 'WATCH', 'what': 'DEMO thing broke'}])
+    assert [b['h'] for b in out] == [old['h'], ss.dt(at).strftime('%Y%m%d%H')] and out[-1]['f'][0]['l'] == 'WATCH'
+
+
 @pytest.mark.parametrize('bad, cut, hangs, seen', [
     ('a', 99, False, ['b', 'bcd', 'bcd', 'bcd']), ('d', 99, False, ['ab', 'abc', 'abc', 'abc']), ('ab', 99, False, ['', 'cd', 'cd', 'cd']),
     ('abcd', 99, False, ['', '', '', '']), ('a', 2, True, ['', 'b', 'bc', 'bcd']), ('a', 2, False, ['', 'b', 'bc', 'bcd'])])

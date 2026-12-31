@@ -1,9 +1,10 @@
-"""envy starts and releases: a start called off, the lane a release ends, a late git, a silent service in the smoke check, the build
-before a dead switch-over. Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy-starts. Exit codes: pytest's (0 pass, 1 a test failed)."""
+"""envy starts and releases: a start called off, the lane a release ends, a late git, a silent service in the smoke check, a start
+that died, healths side by side, the build before a dead switch-over. Usage: python -X utf8 kitlib/tests/kit_tests.py --area envy-starts. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import types
 
 import pytest
 
+from _kit import paths
 from helpers import mem_state as _mem_state
 
 
@@ -16,6 +17,26 @@ def test_a_silent_service_is_smoke_tested(monkeypatch):
     for row, bad in (({'status': 'up', 'pid': 1}, True), ({'status': 'down'}, False)):
         _mem_state(monkeypatch, state, {'services': {'api': row}})
         assert bool(db.test_smoke('shop')) == bad, row
+
+
+def test_healths_asks_every_service_side_by_side(monkeypatch):
+    """The services of several envs are asked together, each answer under its own (env, service)."""
+    import threading
+    from envy.lib import config, procs
+    both = threading.Barrier(4, timeout=20)   # all four must be under way together
+    monkeypatch.setattr(config, 'env_services', lambda e: [{'name': 'api'}, {'name': 'db'}])
+    monkeypatch.setattr(procs, 'get_port_pids', lambda p: [])
+    monkeypatch.setattr(procs, 'healthy', lambda e, s: both.wait() >= 0 and (e, s['name']) != ('b', 'db'))
+    assert procs.healths(['a', 'b']) == {('a', 'api'): True, ('a', 'db'): True, ('b', 'api'): True, ('b', 'db'): False}
+
+
+def test_a_start_that_died_is_down(kit_env):
+    """prune: 'starting' with no live process for a minute is down (never idle-stopped or watched for ever); a fresh one stays."""
+    from envy.lib import state
+    st = {'leases': {}, 'holds': {}, 'requests': [], 'services': {'api': {'status': 'starting', 'pid': 0, 'startedAt': '2026-01-01T00:00:00Z'},
+                                                                  'web': {'status': 'starting', 'pid': 0, 'startedAt': paths.kit_stamp()}}}
+    state.prune(st, 'shop')
+    assert [v['status'] for v in st['services'].values()] == ['down', 'starting']
 
 
 @pytest.mark.parametrize('late', ['branch', 'merge', 'slow', 'file', ''])

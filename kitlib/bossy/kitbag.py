@@ -3390,7 +3390,7 @@ def state_lint(since_min=0):
         for f in sorted(str(x) for x in Path(p).glob(pat)) if form == 'dir' else [p]:
             if not osp.isfile(f) or (since_min and now - osp.getmtime(f) > since_min * 60) or form == 'text' or (form == 'dir' and osp.normcase(f) in own):
                 continue
-            rel = osp.relpath(f, KIT_DIR)
+            rel = osp.relpath(f, KIT_DIR) if osp.splitdrive(f)[0].lower() == osp.splitdrive(KIT_DIR)[0].lower() else f   # a runtime on another drive
             try:
                 o = json.loads(last_line(f)) if form == 'jsonl' else None
             except ValueError:
