@@ -541,6 +541,11 @@ def test_a_service_restarts_when_its_database_is_back_and_never_while_it_runs(ki
     look(bad)
     db['up'], envs[0]['services'][0]['state'] = True, 'up'   # it came up by itself, then a line that only looks like a failed start
     assert look() == [] and look(bad) == [('ACT', 'ERROR SPIKE')] and len(did) == 1
+    db['up'], envs[0]['services'][0]['state'] = False, 'down'
+    os.remove(osp.join(paths.kit_path('cache'), 'localenv-retries.json'))   # the next window
+    look(bad)
+    db['up'] = True   # back, with one more line of the failed start: one restart, not one for the line and one for the wait
+    assert look(bad) == [('INFO', 'auto-fixed:')] and len(did) == 2
 
 
 def test_a_real_error_behind_200_known_ones_is_seen(kit_env, monkeypatch):
