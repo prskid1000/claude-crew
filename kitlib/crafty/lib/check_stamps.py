@@ -1,9 +1,9 @@
 """Check builds, stamps, Maven main skip, Java incremental, CI runs, run digest (port of crafty/lib/check_stamps.py).
 Per-run state lives in the check context `ck` (crafty.lib.container_tests): ck['state'] = {src_key, main_skip, java_inc}, ck['cmd'] =
 the command the step runs, ck['step'] = the step name ($s); the check's shared variables.
-Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0).
-Sections: L15-45 check builds · L48-131 check stamps · L134-217 main skip · L220-307 java incremental · L310-325 ci runs ·
-  L328-375 run digest
+Usage: import from crafty.lib.check / gate (no CLI). Exit codes: none (library); exit_ci_runs raises SystemExit(0), 5 where no pipeline runs it.
+Sections: L15-45 check builds · L48-132 check stamps · L135-220 main skip · L223-313 java incremental · L316-336 ci runs ·
+  L339-386 run digest
 """
 import contextlib, json, os, os.path as osp, re
 
@@ -50,11 +50,12 @@ DOC_RX = r'^(?!(.*/)?(src|resources|assets|tests?|fixtures)/).*\.(md|adoc|rst)$'
 
 
 def source_key(d, skip=''):
-    """Get-CheckSourceKey: index blobs + changed / untracked content (docs and skip aside); None on a dirty submodule or git failure."""
+    """Get-CheckSourceKey: index blobs + changed / untracked content (skip and, outside a kit checkout, docs aside); None on a dirty submodule or git failure."""
     top = git_top(d)
     if not top:
         return None
-    doc = f'{DOC_RX}|{skip}' if skip else DOC_RX
+    kit = osp.isfile(osp.join(top, 'kitlib/crafty/crafty.py'))   # skill and agent texts are what a kit test reads
+    doc = '|'.join(x for x in ('' if kit else DOC_RX, skip) if x) or r'(?!)'
     rc, o = git_rc(top, 'ls-files', '-s')
     if rc:
         return None
@@ -145,7 +146,7 @@ def main_mark(d):
 
 
 def main_skip(d, cmd, force=False, ck=None):
-    """Return '-Dmaven.main.skip=true' when main sources are unchanged, else clear kit-main.key and return ''."""
+    """Return '-Dmaven.main.skip=true' when main sources are unchanged, else clear kit-main.stamp and return ''."""
     ck = ck if ck is not None else {}
     st = ck.setdefault('state', {})
     st['main_skip'] = None
@@ -153,7 +154,9 @@ def main_skip(d, cmd, force=False, ck=None):
         return ''
     if not re.search(rf'(^|\s)({MVN_GOALS}|clean)(\s|$)', cmd):
         return ''
-    f = osp.join(d, 'target/kit-main.key')
+    f = osp.join(d, 'target/kit-main.stamp')
+    with contextlib.suppress(OSError):   # its old name: a *.key file counts as a private key
+        os.replace(osp.join(d, 'target/kit-main.key'), f)
 
     def drop():
         with contextlib.suppress(OSError):
@@ -299,18 +302,22 @@ def save_java_inc(p, rc, log, good):
         os.remove(osp.join(p['dir'], 'target/javainc-full.pending'))
     roots = ct.java_inc_scope(p['wt'], p['dir']) or ['.']
     roots = roots if isinstance(roots, list) else [roots]
-    a = git_rc(p['wt'], '-c', 'core.quotepath=off', 'diff', '--name-only', 'HEAD', '--', *roots)[1].splitlines()
-    b = git_rc(p['wt'], '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard', '--', *roots)[1].splitlines()
-    dirty = list(dict.fromkeys(x for x in a + b if x.endswith('.java')))
-    sums = ct.java_inc_record_sums(p['wt'], dirty)
+    try:
+        dirty = ct.java_inc_dirty(p['wt'], roots)
+        sums = ct.java_inc_record_sums(p['wt'], dirty)
+    except ct.GitFailed:   # what this build compiled is unknown: no baseline, the next one is full
+        with contextlib.suppress(OSError):
+            os.remove(p['file'])
+        return
     write_atomic(p['file'], json.dumps({'sha': p.get('head'), 'n': int(p.get('n') or 0) + 1 if p.get('mode') == 'incremental' else 0, 'at': paths.kit_stamp(),
                                         'dirty': dirty, 'sums': sums, 'deps': p.get('deps')}, indent=2))
 
 
 # ---- ci runs: tests.ciRuns = "<repo>/<module>" globs whose MR pipeline runs the full build + suite
 def exit_ci_runs(ck, step, touched=False):
-    """the step left to CI -> SystemExit(0)."""
+    """the step left to CI -> SystemExit(0); 5 (not run) in a repo whose merge requests get no pipeline: nobody runs it."""
     from _kit.config import setting
+    from crafty.lib.pipes import mr_ci_off
     if ck.get('force') or ck.get('show') or not (step == 'build' or (step == 'test' and ck.get('all_tests') and not ck.get('tests') and not touched)):
         return
     repo = ck['repo']() if callable(ck.get('repo')) else (ck.get('repo') or {})
@@ -321,6 +328,10 @@ def exit_ci_runs(ck, step, touched=False):
     key = f"{name}/{osp.relpath(ck['dir'], top).replace(chr(92), '/')}".rstrip('/.')
     for g in [x for x in setting('tests.ciRuns', []) or [] if x]:
         if re.search(paths.glob_rx(g), key):
+            if mr_ci_off(name):
+                print(f"[check] NOT RUN: {step} of {key}: tests.ciRuns '{g}' leaves it to CI, but this repo's merge requests get no pipeline (repos[].ci.mrPipelines false). "
+                      'Not a pass: check + -Step test -Tests <names> -Touched prove the change; -Force runs it here')
+                raise SystemExit(5)
             print(f"[check] {step} left to CI: {key} matches tests.ciRuns '{g}'; before a push: check + -Step test -Tests <names> -Touched; -Force runs it here")
             raise SystemExit(0)
 

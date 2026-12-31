@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L17-157 helpers · L160-817 file rules · L820-1597 command rules"""
+Sections: L17-157 helpers · L160-817 file rules · L820-1599 command rules"""
 import glob, itertools, os, re, time
 import os.path as osp
 
@@ -833,7 +833,7 @@ class _CommandRules:
                 cx = drive_path((cm.group(1) or '') + (cm.group(2) or '') + (cm.group(3) or ''))
                 gd = cx if is_rooted(cx) else (_jp(gd, cx) if gd else None)
             return gd
-        hold_set = held or live or bool(process_gates.setting('holdMerge', None))   # holdMerge: true, a repo or a list (merge_held decides per repo)
+        hold_set = held or live or process_gates.some_repo_mr_only() or process_gates.no_pipeline_repo() or bool(process_gates.setting('holdMerge', None))   # holdMerge: true, a repo or a list (merge_held decides per repo)
         mr_only = ('kit guard: MR only (kit.local.json steps.dev.merge: mr-only): agents raise MRs and never merge them (CLI, REST or KIT_NO_TASK); leave the task '
                    'at review with the MR link commented, a person reviews and merges it (bossy.py track run then promotes the task).')
 
@@ -855,8 +855,10 @@ class _CommandRules:
                     return ('kit guard: this merge names no repo the guard can read while some branches deploy to customers on merge: name it '
                             f"(-R <group/repo>) or merge through python -X utf8 {kit_cmd('devtools')} merge <wt> <iid>.")
                 return (f"kit guard: {_s(repo)} has branches whose merge deploys to customers ({', '.join(envs)}): merge through python -X utf8 "
-                        f"{kit_cmd('devtools')} merge <wt> <iid>, which reads the target and asks for the owner's word.") if envs else None
-            return (f"kit guard: {_s(repo) or 'this repo'} is held (holdMerge): its merges need a person's yes (CLI, REST or KIT_NO_TASK); leave the MR "
+                        f"{kit_cmd('devtools')} merge <wt> <iid>, which reads the target and asks for the owner's word.") if envs else (
+                    f"kit guard: merge requests of {_s(repo)} get no pipeline (repos[].ci.mrPipelines false), its local build and test are the gate: merge through "
+                    f"python -X utf8 {kit_cmd('devtools')} merge <wt> <iid>, which reads them.") if repo and process_gates.no_pipeline_repo(repo) else None
+            return (f"kit guard: {_s(repo) or 'this repo'} is held (holdMerge, or steps.dev.merge mr-only for this repo): its merges need a person's yes (CLI, REST or KIT_NO_TASK); leave the MR "
                     'open with its link on the task and ask through bossy.py decide ask.')
         # a REST merge (glab / gh api, curl) is a merge too; other HTTP clients are a known gap
         join = r'\\\r?\n' if self.tn == 'Bash' or _ieq(self.tool, 'Monitor') else r'`\r?\n'   # the shell's own continuation

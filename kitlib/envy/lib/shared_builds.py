@@ -1,7 +1,7 @@
 """envy shared builds: shared build cache, java incremental builds, lane selection, start room, thin artifacts, lane priority, static server, and restore planning.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L27-74 small helpers · L77-360 shared builds · L363-497 java incremental · L500-593 lane pick · L596-743 start room ·
-  L746-849 thin artifacts · L852-974 lane priority · L977-1014 static server · L1017-1150 restore plan"""
+Sections: L27-74 small helpers · L77-360 shared builds · L363-499 java incremental · L502-595 lane pick · L598-745 start room ·
+  L748-851 thin artifacts · L854-976 lane priority · L979-1016 static server · L1019-1152 restore plan"""
 import datetime, glob, hashlib, os, re, shutil, sys, time
 import os.path as osp
 import xml.etree.ElementTree as ET
@@ -464,10 +464,12 @@ def step_java_inc(e, s, p, bc, logf):
         except OSError:
             pass
         src = _list(p.get('src'))
-        dirty = _uniq([x for x in _git(p['wt'], '-c', 'core.quotepath=off', 'diff', '--name-only', 'HEAD', '--', *src)
-                       + _git(p['wt'], '-c', 'core.quotepath=off', 'ls-files', '--others', '--exclude-standard', '--', *src) if re.search(r'\.java$', x, re.I)])   # untracked too: deleted later, its class must go
-        rec = {'sha': p.get('head'), 'n': (int(p.get('n') or 0) + 1) if p.get('mode') == 'incremental' else 0, 'at': config.now(), 'dirty': dirty,
-               'sums': ct.java_inc_record_sums(p['wt'], dirty), 'deps': get_java_deps_print(e, s, p['wt'], save=True)}
+        try:
+            dirty = ct.java_inc_dirty(p['wt'], src)   # untracked too: deleted later, its class must go
+            rec = {'sha': p.get('head'), 'n': (int(p.get('n') or 0) + 1) if p.get('mode') == 'incremental' else 0, 'at': config.now(), 'dirty': dirty,
+                   'sums': ct.java_inc_record_sums(p['wt'], dirty), 'deps': get_java_deps_print(e, s, p['wt'], save=True)}
+        except ct.GitFailed:
+            rec = {}   # what this build compiled is unknown: no baseline, the next one is full
         name = s['name']
 
         def ch(x):

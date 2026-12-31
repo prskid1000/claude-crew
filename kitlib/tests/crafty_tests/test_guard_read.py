@@ -652,6 +652,13 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
     assert why('KIT_NO_TASK=x glab mr merge 12 -R grp/web') and [x[1] for x in logged] == ['no-task']
     for c in ('glab mr merge 12 -R grp/api', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):
         assert why(c) == '', c
+    with monkeypatch.context() as m:   # no MR pipeline: only devtools.py merge reads the local proof
+        row = {'name': 'api', 'ci': {'mrPipelines': False}}
+        m.setattr(pg.config, 'repos', lambda kit=None: [row])
+        assert 'get no pipeline' in why('glab mr merge 12 -R grp/api') and 'get no pipeline' in why('glab api -X PUT projects/grp%2Fapi/merge_requests/12/merge')
+        assert why('glab mr merge 12 -R grp/lib') == ''
+        row['localTest'] = 'none'
+        assert why('glab mr merge 12 -R grp/api') == ''
     monkeypatch.setattr(pg, 'live_targets', lambda r, b=None: ['shop-critical'] if str(r).endswith('api') else [])   # a live deploy branch: only devtools.py merge reads the target
     monkeypatch.setattr(pg, 'any_live', lambda: True)
     for c in ('glab mr merge 12 -R grp/api', 'glab mr accept 12 -R grp/api'):
