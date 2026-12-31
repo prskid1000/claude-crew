@@ -5,7 +5,7 @@ import json
 import helpers
 import pytest
 from helpers import node_js
-from test_helpers_workflow import RED, RUN_DIR, RUNS, buildy, built, check, checks, ci, labels_of, merged, need, run_workflow, step
+from runner.test_helpers_workflow import RED, RUN_DIR, RUNS, buildy, built, check, checks, ci, labels_of, merged, need, run_workflow, step
 
 
 @pytest.fixture(autouse=True)
