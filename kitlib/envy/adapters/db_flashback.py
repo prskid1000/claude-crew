@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-837 flashback · L840-927 touched · L930-1040 slices · L1043-1175 structure ·
-  L1178-1228 objects · L1231-1299 guard · L1302-1358 moved
+Sections: L42-358 binlog · L361-497 row events · L500-838 flashback · L841-928 touched · L931-1044 slices · L1047-1179 structure ·
+  L1182-1232 objects · L1235-1303 guard · L1306-1362 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -702,7 +702,8 @@ def flashback(a, db, schemas, frm, to, skips):
             src = {c['name'].lower(): c['name'].lower() for c in m['cols'].get(t) or []}   # column name -> its name at the mark; not there: a column added since
             for _, ops in offs[t]: src = {c: s for c, s in src.items() if c not in {x[0] for x in ops}} | {to: src[c] for c, to, _ in ops if to and c in src}
             for was in [c['name'].lower() for c in m['cols'].get(t) or [] if c['pk'] and src.get(c['name'].lower(), c['name'].lower()) != c['name'].lower()]:   # the pairs (1, 2), (2, 1) then look whole to not_back; a copy of the key made after the mark is left to it
-                if src[was] and same_key(a, t, was, src[was], [r for r in rows if was_name(f"{r['s']}.{r['t']}", key(r['at'])) == t], m['cols'][t]): twin.add((t, was)); continue
+                took = max((at for at, ops in offs[t] if was in [to for c, to, _ in ops if c != was]), default=(0, 0))   # when it took the name: later writes prove nothing
+                if src[was] and same_key(a, t, was, src[was], [r for r in rows if key(r['at']) < took and was_name(f"{r['s']}.{r['t']}", key(r['at'])) == t], m['cols'][t]): twin.add((t, was)); continue
                 fb.setdefault(t, f'another column took the name of its key column {was} after the mark: its rows cannot be told apart')
         for r in rows if offs else []:   # a column dropped, renamed or of another type before the row was written: its values under its name at the mark, or none
             t = was_name('.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}", key(r['at']))
@@ -727,7 +728,7 @@ def flashback(a, db, schemas, frm, to, skips):
         for d in [d for d in res['ddl'] if d['kind'] not in ('create', 'object')]: moved_at.setdefault(was_name(f"{d['schema']}.{d.get('table')}", key(d['at'])), key(d['at']))
         for r in rows:
             t = '.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}"
-            if t not in moved_at or key(r['at']) < moved_at[t]: k = slice_keys(r, m['cols'].get(t) or []); late_rows.setdefault(t, []).append([k[1], set()] if k and r['s'] == JOURNAL else k)   # a journal insert holds the child's row before the cascade
+            if t not in moved_at or key(r['at']) < moved_at[t]: k = slice_keys(r, m['cols'].get(t) or []); late_rows.setdefault(t, []).append(k if r['s'] != JOURNAL else (1, 1) if isinstance(k, tuple) else [k[1], set()])   # a journal insert holds the child's row before the cascade
         made = late | {f"{d['schema']}.{d['table']}" for d in res['ddl'] if d['kind'] == 'create'}   # created after the mark: gone again, rows too
         for t in sorted(res['tables']):
             if t not in m['cols'] and t not in made: fb.setdefault(t, 'it does not exist now and no mark kept its slice')
@@ -962,9 +963,11 @@ def read_col(db, a, sch, t, pk, c, tz, f):
 
 
 def slice_keys(r, cols):
-    """The key of a row event as a slice line starts with it, (before, after), each in both number readings; None: a key type whose text may differ."""
+    """The key of a row event as a slice line starts with it, (before, after), each in both number readings. A key type whose text may differ: a tuple, the rows it can explain (missing, too many)."""
     pks, img = [c for c in cols if c['pk']], resolve(r, cols, r['names'])
-    if not img or not all(re.search(r'int$|char$', c['type']) and 'zerofill' not in c['ctype'] and c['name'] in d for c in pks for d in img.values()): return None
+    if not img or not all(re.search(r'int$|char$', c['type']) and 'zerofill' not in c['ctype'] and c['name'] in d for c in pks for d in img.values()):
+        ks = [[d.get(c['name'], [None])[:2] for c in pks] for d in (img or {}).values()]
+        return (1, 1) if not ks or [None] in sum(ks, []) else (int(r['op'] != 'delete'), int(r['op'] == 'delete' or ks[0] != ks[-1]))
     def text(v, u): return v[1].upper() if v[0] == 'str' else (u and v[2:] and v[2] or v[1]).encode().hex().upper()
     return [{'\t'.join(text(img[k][c['name']], u) for c in pks).encode() for u in (0, 1)} if k in img else set() for k in ('before', 'after')]
 
@@ -977,8 +980,9 @@ def not_back(a, db, tables, late, tmp):
         tz = idx.get('tz') or db.rows('SELECT @@GLOBAL.time_zone')[0][0]
         for x in idx['items']:
             t = f"{low(x['schema'])}.{low(x['table'])}"
+            gone, extra = [sum(k[i] for k in late.get(t, []) if isinstance(k, tuple)) for i in (0, 1)]   # what late rows of unknown key explain
             own, must, born = set(), [], set()   # late rows: every key they had; the keys the mark had; the keys made since
-            for was, now in [k for k in late.get(t, []) if k]:
+            for was, now in [k for k in late.get(t, []) if isinstance(k, list)]:
                 if was and not was & (own | born): must.append(was)
                 own |= was | now; born |= now
             for c, f in ({} if t in seen or t not in tables else x['columns'] or ({x['pk'][0]: x['keys']} if x.get('keys') else {})).items():
@@ -994,8 +998,8 @@ def not_back(a, db, tables, late, tmp):
                 n = sum(not k & keys for k in must)
                 with gzip.open(os.path.join(d, f), 'rb') as fh:
                     for l in fh: k = l.rsplit(b'\t', 2)[0]; n += hash(l) not in have and k not in own; more.discard(hash(k))
-                n = max(n, len(more) + len((keys & born) - set().union(*must)))   # a late row of unknown key can be one of each: missing and too many
-                if n > late.get(t, []).count(None): out[t] = f'{n} row(s) differ from the mark in their key or in {c}'
+                many = len(more) + len((keys & born) - set().union(*must))
+                if n > gone or many > extra: out[t] = f'{max(n, many)} row(s) differ from the mark in their key or in {c}'
             seen.add(t)
     return out
 
