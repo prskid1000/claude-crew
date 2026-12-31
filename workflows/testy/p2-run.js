@@ -359,11 +359,15 @@ function adoptRetry(res, retry, note, all = false) {
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
   const taken = res.checks.some((c) => c.id === c2.id || c.guideId === c2.id), own = /^X\d+$/.test(c2.id)   // every tester numbers his new defects from X1: a second one gets the next free number
   const told = own ? res.checks.some((c) => c.screen === c2.screen && c.observed === c2.observed) : failed.has(c2.id)
-  if (i < 0 && !taken && all) { res.checks.push({ ...c2 }); continue }
+  const more = taken && !own && /^(NOT_TESTED|PENDING|PASS_WITH_NOTE)$/.test(c2.result) && !res.checks.some((c) => (c.id === c2.id || c.guideId === c2.id) && c.result === c2.result)   // another form of a closed check: a row of its own
+  if (i < 0 && ((!taken && all) || more)) { res.checks.push({ ...c2 }); continue }
   if (i < 0 && c2.result === 'FAIL' && !told) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed}${taken && !own ? ` (${vJoin(note, `contradicts ${c2.id}`)})` : tail}` }); continue }
+  const old = i < 0 && c2.result === 'FAIL' && !own && res.checks.find((c) => c.id === c2.id && c.result === 'FAIL')   // failed before: what he saw joins that row
+  if (old && !String(old.observed).includes(c2.observed)) Object.assign(old, { observed: `${ends(old.observed)} A later tester: ${c2.observed}`, evidence: [...new Set([...(old.evidence || []), ...(c2.evidence || [])])] })
   if (i < 0 || c2.result === 'NOT_TESTED') continue
   res.checks[i] = { notAsWritten: '', ...c2, id: res.checks[i].id, observed: `${c2.observed}${tail}`, firstAttempt: res.checks[i].observed }
  }
+ res.checks = uniq(res.checks)
 }
 
 // an agent that dies late (usage limit, API error) never costs what was decided before it: the item goes on, or its results come back with the patch results.json lacks
@@ -384,7 +388,7 @@ async function runItem(it, idx, L) {
  const sofar = () => { SOFAR[it.code] = { res, written } }; sofar()
  for (let h = 0, dead = 0; res && res.handoff && h <= HANDOFFS && dead < 2; h++) {   // budget handoff -> a fresh tester; one more after the last, or for one that gave no answer
   say(it, `HANDOFF at its budget (${res.handoff}): a fresh tester continues`)
-  const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' })
+  const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' }).catch(died(it, 'handoff'))
   if (halted(more)) return stop(more)
   if (!more || more.skipped) { dead++; continue }
   adoptRetry(res, more, '', true)
@@ -416,6 +420,7 @@ async function runItem(it, idx, L) {
   const notes = res.checks.filter((c) => c.result === 'PASS_WITH_NOTE' && isNew(`${c.id}: ${c.observed}`)), finds = (res.findings || []).filter(isNew)
   if (!AUDIT || !(notes.length || finds.length)) return
   const a = await agent(auditPrompt(it, { checks: notes, findings: finds }), { label: `${lb}:${it.code}`, phase: 'Verify', schema: AUDIT_SCHEMA, agentType: 'checky', ...pick('audit') }).catch(died(it, 'note audit'))
+  if (!a) for (const k of [...notes.map((c) => `${c.id}: ${c.observed}`), ...finds]) heard.delete(k)   // no answer: the next audit asks again
   const did = { bad: 0, skipped: 0 }, lost = [], odd = []
   const subs = it.subtasks || [], sub = (id) => subs.find((s) => s.id === id), at = (id) => sub((res.checks.find((x) => x.id === id) || {}).subtask_id), holds = (d, own) => d.own === false || own
   const aboutOf = (id) => String((/^F\d+$/.test(id || '') && finds[id.slice(1) - 1]) || '')

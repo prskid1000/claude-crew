@@ -441,7 +441,7 @@ def setup_items(layer=(), quick=False):
     stale = osp.exists(pl) and osp.exists(pi) and osp.getmtime(pl) > osp.getmtime(pi)
     add(4, 'L4.pokey', pf(osp.exists(nm) and not stale), 'kitlib/pokey node_modules (browser tests; package-lock.json newer = packages added since the install)',
         'kitbag.py migrate (moves skills/pokey/node_modules)' if osp.isdir(osp.join(kit, 'skills', 'pokey', 'node_modules')) and not osp.exists(nm)
-        else 'npm install --prefix kitlib/pokey')   # no `npm ci`: its lock file is not in git
+        else 'npm install --prefix kitlib/pokey')   # no lock file in git: npm ci fails
     # L5 local env: runtimes up, sizing, browser policy, cache flush task
     if _get(cfg, 'localEnv', 'envs') and on(5):
         for n, rt in _props(_get(cfg, 'runtimes')):
