@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-813 flashback · L816-903 touched · L906-1011 slices · L1014-1146 structure ·
-  L1149-1199 objects · L1202-1270 guard · L1273-1329 moved
+Sections: L42-358 binlog · L361-497 row events · L500-812 flashback · L815-902 touched · L905-1010 slices · L1013-1145 structure ·
+  L1148-1198 objects · L1201-1269 guard · L1272-1328 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -676,12 +676,11 @@ def flashback(a, db, schemas, frm, to, skips):
         offs = {}   # table (its name at the mark) -> its columns dropped / renamed, in order
         for d in res['ddl']:
             if d.get('cols'): offs.setdefault(was_name(f"{d['schema']}.{d['table']}", key(d['at'])), []).append((key(d['at']), [(c.lower(), to.lower(), typ) for c, to, typ in d['cols']]))
-        for t, was in [(t, c['name'].lower()) for t in offs if t not in cut and a.cmd == 'apply' for c in m['cols'].get(t) or [] if c['pk']]:
-            name, taken = was, False   # taken: another column was renamed to the key column's name: the pairs (1, 2), (2, 1) then look whole to not_back
-            for _, ops in offs[t]:
-                taken = taken or any(x[1] == was and x[0] not in (was, name) for x in ops)
-                name = next((x[1] for x in ops if x[0] == name), name)
-            if name != was and taken: fb.setdefault(t, f'another column took the name of its key column {was} after the mark: its rows cannot be told apart')
+        for t in [t for t in offs if t not in cut and a.cmd == 'apply']:
+            src = {c['name'].lower(): c['name'].lower() for c in m['cols'].get(t) or []}   # column name -> its name at the mark; not there: a column added since
+            for _, ops in offs[t]: src = {c: s for c, s in src.items() if c not in {x[0] for x in ops}} | {to: src[c] for c, to, _ in ops if to and c in src}
+            for was in [c['name'].lower() for c in m['cols'].get(t) or [] if c['pk'] and src.get(c['name'].lower(), c['name'].lower()) != c['name'].lower()]:   # the pairs (1, 2), (2, 1) then look whole to not_back; a copy of the key made after the mark is left to it
+                fb.setdefault(t, f'another column took the name of its key column {was} after the mark: its rows cannot be told apart')
         for r in rows if offs else []:   # a column dropped, renamed or of another type before the row was written: its values under its name at the mark, or none
             t = was_name('.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}", key(r['at']))
             if not t or t not in offs: continue
