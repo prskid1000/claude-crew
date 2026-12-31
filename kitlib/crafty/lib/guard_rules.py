@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L17-157 helpers · L160-817 file rules · L820-1599 command rules"""
+Sections: L17-158 helpers · L161-820 file rules · L823-1611 command rules"""
 import glob, itertools, os, re, time
 import os.path as osp
 
@@ -116,6 +116,7 @@ _ENV_AT = [a + b for a in ('^', r'(?:[;&|({\n]|\$\()') for b in (r'\s*&\s*', r'\
 
 _TOK = re.compile(r'''(?s)(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'<>\\])+|>>?|<+|["'\\]''')   # shell words and redirect signs
 _DOC = re.compile(r'''(?ms)^([^\n]*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$''')
+_PS_DOC = re.compile(r'''(?ms)@(['"])[ \t]*\r?\n((?:(?!^\1@|@\1[ \t]*\r?$).)*)^\1@[ \t]*\|[ \t]*(?:&[ \t]*)?(?:[^\s;|&]*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?(?:[ \t]+-X[ \t]+\w+)*[ \t]*(?:-(?=\s|$)|$|;)''')
 _MATH = re.compile(r'''("(?:\\.|[^"\\])*"|'[^']*'|\\(?:[ \t]#|.)|(?<![^\s;&|()])#[^\n]*)|\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]''')   # a > in them compares; a quoted text (group 1) stays
 
 
@@ -129,7 +130,7 @@ def _code_writes(code):
     path = r'''(?:(?:\b\w+\.)?Path\(\s*)?(?:[rRfF]{0,2}(["'])(?P<p>[^"'\n]+)\1|(?<!\w)(?P<n>[A-Za-z_]\w*))\s*\)?'''
     out = []
     for m in (x for rx in (r'\bopen\(\s*' + path + r'''\s*,(?:[^()\n]*,)?\s*(?:mode\s*=\s*)?["'][rbt]*[wax+]''', path + r'''\.(?:write_(?:text|bytes)|open\(\s*["'][wax])''', r'\b(?:writeFile|appendFile|truncate)(?:Sync)?\(\s*' + path,
-                           r'\b(?:shutil|os|fs)\.(?:copy|copy2|copyfile|copyFileSync|move|replace|rename|renameSync)\([^,()\n]+,\s*(?:dst\s*=\s*)?' + path) for x in re.finditer(rx, code)):
+                           r'''(?:\b(?:shutil|os|fs)|\brequire\(\s*["'](?:node:)?fs["']\s*\))(?:\.promises)?\.(?:copy|copy2|copyfile|copyFile|copyFileSync|cp|cpSync|move|replace|rename|renameSync)\(''' r'[^,()\n]+,\s*(?:dst\s*=\s*)?' + path) for x in re.finditer(rx, code)):
         out += [m['p']] if m['p'] else [x[1] for x in re.findall(rf'''\b{m['n']}\s*=\s*(?:(?:\w+\.)?Path\(\s*)?[rR]?(["'])([^"'\n]+)\1''', code[:m.start()])[-1:]]
     return [x for x in out if is_rooted(x)] if re.search(r'\bchdir\(', code) else out
 
@@ -347,6 +348,8 @@ class _FileRules:
                 return m[0]
             docs.append(m[5])
             return f'{m[1]} <<kitdoc{len(docs) - 1} {m[4]}'
+        for m in _PS_DOC.finditer(self.raw) if self.tn != 'Bash' else ():   # a here-string piped into Python or Node is its program
+            yield from (('code', x, self.here) for x in _code_writes(m[2]))
         for w, _, base, seg in self.shell_commands(_MATH.sub(lambda m: re.sub(r'[()[\]>]', ' ', m[1]) if (m[1] or '')[:1] == '#' else m[1] or '0', _DOC.sub(opener, self.raw)) if self.tn == 'Bash' else None):
             if self.tn != 'Bash' and not (w and re.search(r'(?i)(?:^|[\\/])(?:git|python[\d.]*|py|node|curl|wget|patch)(?:\.exe)?$', w[0])):
                 continue   # check_live_writes reads the cmdlets
@@ -875,6 +878,15 @@ class _CommandRules:
             why = hold_why(unquote(rm.group('p') or '') or (f"{rm.group('o')}/{rm.group('r')}" if rm.group('o') else ''), cwd_at(rm.string, rm.start()))
             if why:
                 self.deny(why)
+        for w, _, base, _ in self.shell_commands() if hold_set else ():   # the kit's own raw merge verb: devtools merge reads the holds and the local proof, this one does not
+            k = next((k for k, x in enumerate(w) if re.search(r'(?i)(?:^|[\\/])(?:crafty|devtools)\.py$', x)), None)
+            if k is None or [x.lower() for x in w[k + 1:k + 3]] != ['host', 'mr.merge']:
+                continue
+            x = ' '.join(w[k + 3:])
+            m = re.search(r'\brepo\W+([\w./-]+)', x) if x[:1] == '{' else re.match(r'([A-Za-z][\w./-]*)(?:!|\s+)\d+\b', x)
+            u = host.mr_url_parts(x)
+            if why := hold_why(u['repo'] if u else m[1] if m else '' if re.match(r'!?\d+\b', x) else '$', base):   # @file: no repo the guard can read
+                self.deny(why)
         if not self.hc_exe:
             return
         # raw MR create / merge skips track add (KIT_NO_TASK=<reason>)
@@ -1334,7 +1346,7 @@ class _CommandRules:
                           r'New-Item|ni|tee|Tee-Object|touch)$', w, re.I) or (w.lower() == 'sed' and re.search(r'\s(-i|--in-place)', seg, re.I)):
                 hits += pa[(1 if w.lower() == 'sed' else 0):]
             if self.tn != 'Bash':
-                hits += [m[1] or m[2] for m in re.finditer(r'''(?i)\bIO\.File\]::(?:Write|Append)\w*\(\s*["']?([^"',)]+)|\s-OutFile[\s:]+["']?([^\s"']+)''', seg)]
+                hits += [m[1] or m[2] for m in re.finditer(r'''(?i)\bIO\.File\]::(?:(?:Write|Append)\w*\(|(?:Copy|Move)\([^,()\n]+,)\s*["']?([^"',)]+)|\s-OutFile[\s:]+["']?([^\s"']+)''', seg)]
             for h in hits:
                 if re.search(r'[\\/]|\.\w{1,8}$', h, re.I):
                     if not self.live_ok and self.live_file(h, cur):
