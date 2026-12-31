@@ -8,7 +8,7 @@ A WebFetch page or MCP row result over usage.context.bigResultTokens comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L24-71 context · L74-257 events · L260-314 search · L317-383 spill · L386-520 main
+Sections: L27-103 context · L106-289 events · L292-346 search · L349-415 spill · L418-553 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -17,8 +17,11 @@ HERE = osp.dirname(osp.abspath(__file__))
 KIT = osp.dirname(osp.dirname(HERE))
 GONE = []   # this transcript's rows another agent took over
 WIP_SEC = 600   # between two looks at a unit's uncommitted code
+COMPACT_EARLY = 33000   # compaction starts this far below the window
+COMPACT_ASK = 0.75   # the first check at this share of the point where the role is compacted
 CUE_CHARS = 40000   # one call's text searched for task words
-TASK_TEXT = re.compile(r'[\\/]\.(?:runtime|state)[\\/][^"\s]*\.(?:md|json|txt)\b|clickup|crafty\.py[\\"\']*\s+(?:tracker|prior)|devtools\.py[\\"\']*\s+doc|board inbox')   # calls whose output is searched too
+TASK_FILE = re.compile(r'[\\/]\.(?:runtime|state)[\\/][^"\s]*?([^"\s\\/]+\.(?:md|json|txt))\b')   # a work file: the task only as a brief, or named in the agent's prompt
+TASK_TEXT = re.compile(r'clickup|crafty\.py[\\"\']*\s+(?:tracker|prior)|devtools\.py[\\"\']*\s+doc|board inbox')   # calls whose output is searched too
 
 
 # ---- context: helpers, a transcript and its last call's context
@@ -54,6 +57,35 @@ def _chunk(file, tail):
         n = min(size, 512 * 1024)
         h.seek(size - n if tail else 0)
         return h.read(n).decode('utf-8', 'replace')
+
+
+def is_task(text, tf):
+    """Does this call read what the agent's task is: the tracker, a doc, the board inbox, a brief or a work file its own prompt names (another list or log names other tasks)."""
+    if TASK_TEXT.search(text):
+        return True
+    names = set(TASK_FILE.findall(text))
+    return any(re.search(r'(?i)brief|^resume-', n) for n in names) or bool(names) and any(n in x for x in _prompt(tf) for n in names)
+
+
+def _prompt(tf):
+    """The rows before the agent's first answer that hold its prompt (a workflow agent's task is its second user row)."""
+    out = []
+    for x in _chunk(tf, False).split('\n'):
+        if '"type":"assistant"' in x:
+            break
+        out += [x] if '"type":"user"' in x and '"isMeta":true' not in x else []
+    return out
+
+
+def compact_at(tf):
+    """Where this agent's context is compacted: autoCompactWindow of its role (agents/<role>.md) less COMPACT_EARLY; 0 = its role sets none."""
+    role = str((_json(re.sub(r'\.jsonl$', '.meta.json', tf)) or {}).get('agentType') or '')
+    try:
+        with open(osp.join(KIT, 'agents', re.sub(r'[^\w-]', '', role) + '.md'), encoding='utf-8') as h:
+            m = re.search(r'(?m)^autoCompactWindow: *(\d+)', h.read(4000))
+    except OSError:
+        return 0
+    return max(0, int(m[1]) - COMPACT_EARLY) if m else 0
 
 
 def context_of(file):
@@ -416,14 +448,11 @@ def check(j, out):
         from _kit import notes
         who = f"{j['session_id']}-{j.get('agent_id') or 'main'}"
         text = json.dumps(j.get('tool_input'), ensure_ascii=False)
-        if TASK_TEXT.search(text):   # code and logs name every task word: only a brief or the tracker says what the task is
+        if is_task(text, tf):   # code and logs name every task word: only a brief or the tracker says what the task is
             text += json.dumps(j.get('tool_response'), ensure_ascii=False)
         text = text[:CUE_CHARS]
         if j.get('agent_id') and notes.task_due(who, KIT):
-            for x in _chunk(tf, False).split('\n'):   # a workflow agent's task is its second user row
-                if '"type":"assistant"' in x:
-                    break
-                text += x if '"type":"user"' in x and '"isMeta":true' not in x else ''
+            text += ''.join(_prompt(tf))
         text += '\n'.join([*out, str(j.get('cwd') or '')])   # a pushed board message or the folder can name the task
         out += [x for x in [notes.inject_cue(text, who, str(j.get('agent_type') or ''), KIT, task=True)[0]] if x]
     except Exception:
@@ -453,9 +482,13 @@ def check(j, out):
 
 
 def ask_line(tf, ctx, first, every, cache):
-    """The CONTEXT-CHECK line at first tokens, then every `every`: one per threshold and transcript (a lock: parallel calls ask
+    """The CONTEXT-CHECK line at first tokens (a role with its own compaction point: at COMPACT_ASK of it, if sooner), then every `every`: one per threshold and transcript (a lock: parallel calls ask
     once); None when not due. Also bossy.py board beat's (usage_context.ctx_check_line: tools without this hook)."""
-    if first <= 0 or every <= 0 or ctx < first:
+    if first <= 0 or every <= 0:
+        return None
+    end = compact_at(tf)
+    first = min(first, int(end * COMPACT_ASK)) if end else first
+    if ctx < first:
         return None
     th = first + every * ((ctx - first) // every)
     key = re.sub(r'(?i)\.jsonl?$', '', osp.basename(tf))
@@ -481,7 +514,7 @@ def ask_line(tf, ctx, first, every, cache):
         return None
     orch = osp.join(HERE, 'bossy.py').replace('\\', '/')
     k = lambda n: f'{int(n / 1000 + 0.5)}k'
-    return (f"CONTEXT-CHECK: context {k(ctx)} (next check at {k(th + every)}): continue if the rest of this phase fits (ranged reads, "
+    return (f"CONTEXT-CHECK: context {k(ctx)} ({f'compacted at about {k(end)}, no check before' if end and ctx < end <= th + every else f'next check at {k(th + every)}'}): continue if the rest of this phase fits (ranged reads, "
             f"no new phase), else hand off at its end (crafty.py checkpoint -Brief, board leave -Handoff, a fresh agent); "
             f"record it: python -X utf8 '{orch}' board check -Decision continue|handoff -Reason '<why>' -Ctx {key}")
 
