@@ -1087,7 +1087,7 @@ free GB/drive per sampleSec (keepDays). ACT+rescue: 10 min fill, full in actHour
 | `storage.watchFreeGB` | 50 | number | Free space under which kit drive shows WATCH and anomalous fill starts rescue; higher = earlier warnings |
 
 ## supervise
-the dashboard server's sweep: ramActPct, ramCleanupPct (85: RAM % to clean), minDiskFreeGB; stuckMinutes / shellStuckMinutes: an idle agent = STUCK / a shell with no CPU, IO, output = STALLED; output, historySweeps: kit-admin.md "Dashboard"; the rest: `kitbag.py settings explain supervise.<key>`; osTimer: OS heartbeat scheduler (unset = offered, true = installed, false = off, or a scheduler name)
+the dashboard server's sweep: ramActPct, ramCleanupPct (85: RAM % to clean), minDiskFreeGB; stuckMinutes / shellStuckMinutes: an idle agent = STUCK / a shell with no CPU, IO, output = STALLED; output, historySweeps: kit-admin.md "Dashboard"; the rest: `kitbag.py settings explain supervise.<key>`; osTimer: OS heartbeat scheduler (unset = setup installs it, true = installed, false = off, or a scheduler name)
 | Key | Default | Type | Description |
 |---|---|---|---|
 | `supervise.ackHideHours` | 24 | number h | How long acknowledged flag stays hidden from report; higher = hidden longer |
@@ -1109,7 +1109,7 @@ the dashboard server's sweep: ramActPct, ramCleanupPct (85: RAM % to clean), min
 | `supervise.longWaitMinutes` | 30 | number min | Gate or lease wait marked on the wait tile and heatmap; higher = fewer marks |
 | `supervise.manyAgents` | 8 | number agents | Live agents at or above which heartbeat runs at half pace and machine reads busy; higher = calmer pace (agents) |
 | `supervise.minDiskFreeGB` | 30 | number | Free space under which kit drive raises ACT; higher = alarms earlier |
-| `supervise.osTimer` |  | any | OS heartbeat scheduler: unset = offered, true = installed, false = off, or scheduler name (mode) |
+| `supervise.osTimer` |  | any | OS heartbeat scheduler: unset = setup installs it, true = installed, false = off, or scheduler name (mode) |
 | `supervise.osTimerTickMinutes` | 5 | number min | Gap between OS-task runs of tick.py (idle: stop dashboard server; live: start it if down or late); higher = fewer wake-ups |
 | `supervise.output` |  | any | Supervise -Brief result target: html link, chat tables, or both |
 | `supervise.ownerRecheckHours` | 4 | number h | Gap before unanswered owner ACT (decision, deploy ask) wakes coordinator again; higher = fewer repeats |

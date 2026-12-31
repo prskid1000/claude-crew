@@ -100,8 +100,9 @@ Skills: `bossy` (coordinate), `crafty` (build and ship), `crew` (every crew agen
 - **Events:** the coordinator handles runs, flags, decisions, deploys and failures by `skills/bossy/SKILL.md` "Events".
 - **Hooks:** Claude Code hooks (guard, health, context check) and git hooks (lint, pre-push org-term checks): SETUP.md
   "Wiring".
-- **Polling:** while a run is live a session cron runs `bossy.py supervise -Brief`; opt-in OS timer: `bossy.py heartbeat
-  install`.
+- **Polling:** while a run is live a session cron runs `bossy.py supervise -Brief`; the OS task `claude-crew-heartbeat`
+  is a background check every 5 minutes that keeps the dashboard server on while work runs. `bossy.py setup` installs it; see
+  it: `bossy.py heartbeat status` (or the OS task list); remove it: `bossy.py heartbeat uninstall`.
 - **Dashboard:** `http://127.0.0.1:<dashboard.port>/`; without a browser: `bossy.py status -Watch`.
 
 ## Contributing

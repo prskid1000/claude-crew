@@ -1,6 +1,6 @@
 # Setup: from cloned repos to a working kit
 Sections: L8-10 Basics · L12-24 Steps · L26-40 Interview · L42-45 Summary · L47-97 Setup groups · L99-126 Layers ·
-  L128-153 Wiring · L155-174 Presets · L176-190 Services inventory · L192-207 Org layer · L209-213 Backup and restore of layer 0
+  L128-153 Wiring · L155-180 Presets · L182-196 Services inventory · L198-213 Org layer · L215-219 Backup and restore of layer 0
 
 Two parts: the machine (`bossy.py setup -Check`: PASS / MISSING / WARN / MANUAL per layer, each with its fix; it never
 installs or logs in) and the way of working ("Interview"). Every check id in "Layers (checks)" has a test.
@@ -120,7 +120,7 @@ one option, the kit default first.
 | | L5.env | lane services, tenant restore, masking | MANUAL `envy.py up`, `doctor`, `restore` |
 | 6 phones | L6.sdk, L6.swarm, L6.avd | `adb`, `swarm.config.json`, AVDs from `devices.avd` | `phoney.py avd create` |
 | 7 optional | L7.service | `media.stt`, `models.local` servers answer | optional; off on small machines |
-| 8 verify | L8.tests, L8.heartbeat | tests, lint, parity; the session cron | MANUAL, commands printed |
+| 8 verify | L8.tests, L8.heartbeat, L8.timer | tests, lint, parity; the session cron; the OS task `claude-crew-heartbeat` | MANUAL, commands printed; L8.timer: `bossy.py setup` |
 
 **Container engine** (`runtimes.<docker|podman|colima>`, leased by `crafty.py runtime`): `isUp` = `<engine> info`. Docker
 Desktop on Windows starts without a prompt once `com.docker.service` runs (a UAC click; `needsOwnerClickIf` until then).
@@ -170,8 +170,14 @@ difference on the next `-Size`. Lanes are also capped by RAM (`laneShare`).
 | `cleanup.maxBrowserProfiles`, `idle.graceMinutes` | 2, 5 | 3, 8 | 4, 10 | 4, 10 | frees resources sooner; kit-tuned: `kitbag.py settings explain idle.graceMinutes` |
 | `supervise.minDiskFreeGB` | 40 | 35 | 30 | 30 | earlier disk alarm on small drives |
 
-The OS task (`supervise.osTimer`; `heartbeat install|uninstall`; health re-registers an old one) runs `tick.py`: when nothing runs it
-stops the dashboard server; while a run is live it runs `kitbag.py serve ensure`.
+The OS task `claude-crew-heartbeat` (`supervise.osTimer`; Windows Task Scheduler, cron or launchd) is a background check every 5
+minutes (`supervise.osTimerTickMinutes`). It runs `tick.py`: when nothing runs it stops the dashboard server; while a run is live
+it runs `kitbag.py serve ensure`.
+- Install: `bossy.py setup` (a second run changes nothing) or `bossy.py heartbeat install`, only from the live clone;
+  health puts back a missing or moved one.
+- See: `bossy.py heartbeat status`, `bossy.py setup -Check` (L8.timer), or the OS task list.
+- Remove: `bossy.py heartbeat uninstall`; setup and health then leave it off.
+- An old task `claude-crew-heartbeat-<code>` is replaced by setup or the next session start, once the new one ran well.
 
 ## Services inventory (`setup -Services [-Apply] [-Detect <json>]`)
 Matches each `localEnv.envs.*.services[]` entry (database, search, cache, queue, mail sandbox) against what runs here:

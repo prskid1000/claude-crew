@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-283 machine+presets · L286-533 check · L536-796 services · L799-992 template · L995-1107 backup"""
+Sections: L17-283 machine+presets · L286-536 check · L539-799 services · L802-995 template · L998-1110 backup"""
 import importlib.util, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -497,6 +497,9 @@ def setup_items(layer=(), quick=False):
     add(8, 'L8.tests', 'MANUAL', 'kit tests, lint, parity', "the dashboard server's sweep while idle (runs the essential kit tests once); "
         'python -X utf8 kitlib/bossy/kitbag.py lint; python -X utf8 kitlib/bossy/kitbag.py parity')
     add(8, 'L8.heartbeat', 'MANUAL', 'heartbeat: one recurring durable session cron (bossy E1)', 'bossy.py health prints the CronCreate call')
+    if on(8):
+        from bossy.lib import os_timer
+        add(8, 'L8.timer', *os_timer.check_row())
     return items
 
 

@@ -1,8 +1,8 @@
 """Plain bossy setup: git hooks path, origin protection, .git/info/exclude, memory flags, allow-list,
-runtime folders, missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
+runtime folders, the OS task claude-crew-heartbeat (os_timer.py), missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-77 local settings · L80-134 allow-list · L137-188 exclude · L191-263 setup"""
+Sections: L12-77 local settings · L80-134 allow-list · L137-188 exclude · L191-265 setup"""
 import json, os, re, sys
 import os.path as osp
 
@@ -243,6 +243,8 @@ def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browse
             say(x)
     say(set_memory(kit))
     say(set_allow_list(kit))
+    from bossy.lib import os_timer
+    say(os_timer.setup_line())
     for n in ('work', 'cache', 'logs'):
         paths.kit_path(n, create=True)
     say(f"runtime: {paths.kit_path('runtime')} (work/ cache/ logs/; disposable)")

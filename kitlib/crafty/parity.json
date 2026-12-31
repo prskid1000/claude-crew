@@ -219,7 +219,7 @@
     "scheduler": {
       "config": "supervise.osTimer",
       "file": "kitlib/bossy/lib/os_timer.py",
-      "verbs": "install uninstall status",
+      "verbs": "install uninstall status run names",
       "names": "windows cron launchd none"
     },
     "guard": {

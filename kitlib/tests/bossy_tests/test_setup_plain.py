@@ -226,3 +226,163 @@ def test_python_version_and_packages_named(monkeypatch):
         assert rows['L5.size'][0] == 'WARN' and 'psutil' in rows['L5.size'][2]
     with pytest.raises(ValueError, match='pip install psutil'):
         sc.setup_size()
+
+
+@pytest.fixture
+def fake_tasks(kit_env, monkeypatch):
+    """A made-up OS scheduler in a live clone: tasks {name: command}, calls [(verb, name)], bad = what a run answers."""
+    from types import SimpleNamespace
+    from bossy.lib import os_timer as ot
+    os.makedirs(osp.join(ot.paths.KIT_DIR, '.git'))
+    f = SimpleNamespace(ot=ot, tasks={}, calls=[], bad='')
+
+    def invoke(kind, ad, verb, a):
+        if verb == 'names':
+            return ['another task', *f.tasks]
+        if verb == 'status':
+            return {'installed': a['name'] in f.tasks, 'state': 'Ready', 'every': 5, 'command': f.tasks.get(a['name'], '')}
+        f.calls.append((verb, a['name']))
+        if verb == 'install':
+            f.tasks[a['name']] = a['command']
+        elif verb == 'uninstall':
+            f.tasks.pop(a['name'], None)
+        return f.bad if verb == 'run' else None
+    monkeypatch.setattr(ot, 'adapter_name', lambda: 'windows')
+    monkeypatch.setattr(ot.adapters, 'invoke', invoke)
+    return f
+
+
+def test_os_beat_plain_name_and_change_over(fake_tasks, monkeypatch):
+    from _kit import jsonio
+    ot, new = fake_tasks.ot, 'claude-crew-heartbeat'
+    assert ot.beat_args(5)['name'] == new
+    coded, stored = f'{new}-0a1b2c3d', f'{new}-ffff0000'
+    before = {'installed': True, 'gate': 'tick-py', 'minutes': 5, 'name': stored, 'lastTick': ot.paths.kit_stamp()}
+    jsonio.write_state(ot.beat_file(), before)
+    fake_tasks.tasks.update({coded: 'x', stored: 'x'})
+    assert ot.check_row()[0] == 'WARN' and coded in ot.check_row()[1]
+    fake_tasks.bad = 'last result 1'
+    assert 'UNKNOWN' in ot.change_over() and set(fake_tasks.tasks) == {coded, stored} and ot.read_beat()['name'] == before['name']   # a bad new task goes, the old ones stay
+    fake_tasks.tasks[new] = 'x'   # a change-over cut in the middle: the plain task was there
+    assert 'did not run well' in ot.set_beat(True, 5) and set(fake_tasks.tasks) == {new, coded, stored}
+    del fake_tasks.tasks[new]
+    fake_tasks.bad = ''
+    fake_tasks.calls.clear()
+    for st in ({**before, 'gate': ''}, before):   # from before tick.py too
+        jsonio.write_state(ot.beat_file(), st)
+        assert stored in ot.os_beat_health() and not fake_tasks.calls   # the session start only says it: it has 6 s
+    from bossy.lib import kit_admin
+    for name in ('mark_shells', 'set_bash_python'):
+        monkeypatch.setattr(kit_admin, name, lambda: None)
+    monkeypatch.setattr(kit_admin, '_git', lambda *x, **k: None)
+    kit_admin.health(fetch=True)   # the async start hook does it
+    assert fake_tasks.calls == [('install', new), ('run', new)] + [('uninstall', n) for n in (coded, stored)] and set(fake_tasks.tasks) == {new}
+    assert ot.read_beat()['name'] == new and ot.os_beat_health() is None and ot.change_over() == '' and ot.check_row()[0] == 'PASS' and new in ot.check_row()[1]
+
+
+def test_os_beat_setup_twice_and_removed_on_purpose(fake_tasks, monkeypatch):
+    ot = fake_tasks.ot
+    assert 'installed' in ot.setup_line() and fake_tasks.calls == [('install', 'claude-crew-heartbeat')]
+    state = open(ot.beat_file(), encoding='utf-8').read()
+    assert 'unchanged' in ot.setup_line() and len(fake_tasks.calls) == 1 and open(ot.beat_file(), encoding='utf-8').read() == state
+    assert 'every 10 min' in ot.set_beat(True, 10)   # another interval is a change
+    fake_tasks.tasks['claude-crew-heartbeat-0a1b2c3d'] = 'x'
+    monkeypatch.setattr(ot, 'adapter_name', lambda: 'none')   # switched off in the settings, the task still there
+    assert ot.check_row()[0] == 'WARN' and 'uninstall' in ot.check_row()[2]
+    assert 'removed' in ot.set_beat(False) and not fake_tasks.tasks
+    assert ot.setup_line() == '' and not fake_tasks.tasks and ot.check_row()[0] == 'PASS'
+
+
+def test_os_beat_only_the_live_clone_changes_the_task(fake_tasks, tmp_path, monkeypatch):
+    ot = fake_tasks.ot
+    git = osp.join(ot.paths.KIT_DIR, '.git')
+    live = tmp_path / 'live' / 'kitlib' / 'bossy' / 'tick.py'
+    live.parent.mkdir(parents=True)
+    (tmp_path / 'live' / '.git').mkdir()
+    live.write_text('', encoding='utf-8')
+    for name in ('claude-crew-heartbeat-0a1b2c3d', 'claude-crew-heartbeat'):   # a second full clone, before and after the live one's change-over
+        fake_tasks.tasks.clear()
+        fake_tasks.tasks[name] = f'conhost --headless "py" -X utf8 "{live}"'
+        assert all('another kit copy' in ot.set_beat(on) for on in (True, False)) and not fake_tasks.calls and ot.check_row()[0] == 'WARN'
+    os.link(live, tmp_path / 'tick.py')
+    assert not ot.other_kit(f'"py" -X utf8 "{live}"', str(tmp_path / 'tick.py'))   # this kit by a link
+    (tmp_path / 'live' / '.git').rmdir()
+    assert not ot.other_kit(f'"py" -X utf8 "{live}"', ot.beat_args(5)['script'])   # a copy without git cannot change it itself: this clone takes it
+    os.rmdir(git)
+    for worktree in (False, True):   # no git at all, then a worktree's .git file
+        if worktree:
+            open(git, 'w').close()
+        assert all(ot.set_beat(on).startswith('UNKNOWN') for on in (True, False)) and ot.setup_line() == '' and not fake_tasks.calls
+    os.remove(git)
+    os.mkdir(git)
+    live.unlink()
+    assert not ot.other_kit(fake_tasks.tasks['claude-crew-heartbeat'], ot.beat_args(5)['script'])
+    assert 'installed' in ot.set_beat(True)   # the script moved: this kit's own task again
+    monkeypatch.setattr(ot.proc, 'run_exe', lambda *a, **k: pytest.fail('a test reached the real scheduler'))
+    assert ot.sched_cmd('schtasks', ['/Query'])['code'] == 1
+
+
+def test_os_beat_windows_run_waits_for_result_0(kit_env, monkeypatch):
+    from bossy.lib import os_timer as ot, scheduler_windows as sw
+    rows = [{'lastRunText': '01/02/2027 16:25:17', 'lastResult': '0'}, {'lastRunText': '01/02/2027 16:25:17', 'lastResult': '0'},
+            {'lastRunText': '01/02/2027 16:30:17', 'lastResult': '267009'}, {'lastRunText': '01/02/2027 16:30:17', 'lastResult': '0'}]
+    monkeypatch.setattr(sw, '_cmd', lambda args: {'code': 0, 'out': ''})
+    tick = {'lastTick': ot.paths.kit_stamp('stored', ot.util.now() + ot.datetime.timedelta(minutes=1)), 'result': 'UP x'}
+    monkeypatch.setattr(ot, 'read_beat', lambda: tick)
+    monkeypatch.setattr(sw, 'status', lambda a: rows.pop(0))
+    monkeypatch.setattr(sw.time, 'sleep', lambda s: None)
+    assert sw.run({'name': 'x'}) == '' and not rows   # an older run and a running one do not count, whatever the date's order
+    n = []
+    monkeypatch.setattr(sw.time, 'time', lambda: n.append(0) or 15 * len(n))
+    for bad in ({**tick, 'result': 'exit 1: serve ensure failed'}, {**tick, 'lastTick': '2026-01-01T00:00:00Z'}):   # conhost says 0 for a tick.py that failed or never ran
+        runs = []
+        monkeypatch.setattr(ot, 'read_beat', lambda b=bad: b)
+        monkeypatch.setattr(sw, 'status', lambda a, runs=runs: runs.append(0) or {'lastRunText': str(len(runs)), 'lastResult': '0'})
+        assert 'last tick' in sw.run({'name': 'x'})
+    monkeypatch.setattr(sw, 'status', lambda a: {})
+    monkeypatch.setattr(sw, '_cmd', lambda args: {'code': 5, 'out': 'no'})
+    assert 'exit 5' in sw.run({'name': 'x'})
+    with pytest.raises(RuntimeError, match='exit 5'):
+        sw.names({})
+    monkeypatch.setattr(sw, '_cmd', lambda args: {'code': 0, 'out': '"\\claude-crew-heartbeat","x","Ready"\n"\\A\\b","x","Ready"'})
+    assert sw.names({}) == ['claude-crew-heartbeat', 'A\\b']
+
+
+def test_os_beat_cron_and_launchd_change_over(kit_env, monkeypatch, tmp_path):
+    from _kit import jsonio
+    from bossy.lib import os_timer as ot
+    os.makedirs(osp.join(ot.paths.KIT_DIR, '.git'))
+    new, old = 'claude-crew-heartbeat', 'claude-crew-heartbeat-0a1b2c3d'
+    tab, calls, broken = ['0 1 * * * backup', f'*/5 * * * * "py" x # {old}'], [], []
+
+    def crontab(exe, args=(), stdin=None):
+        if args == ['-l']:
+            return {'code': 1, 'out': 'permission denied'} if broken else {'code': 0, 'out': '\n'.join(tab)}
+        tab[:] = stdin.splitlines()
+        return {'code': 0, 'out': ''}
+    monkeypatch.setattr(ot, 'adapter_name', lambda: 'cron')
+    monkeypatch.setattr(ot, 'sched_cmd', crontab)
+    monkeypatch.setattr(ot, 'tick', lambda: calls.append(len(tab)) or 'UP')
+    broken.append(1)
+    before = list(tab)
+    assert 'permission denied' in ot.set_beat(True, 5) and tab == before   # an unreadable crontab is never written
+    broken.clear()
+    assert 'installed' in ot.set_beat(True, 5) and calls == [3]   # both lines there while the new one is tried
+    assert tab[0] == '0 1 * * * backup' and len(tab) == 2 and tab[1].endswith(f'# {new}')
+    monkeypatch.setattr(ot, 'launch_agent_dir', lambda: str(tmp_path / 'agents'))
+    monkeypatch.setattr(ot, 'adapter_name', lambda: 'launchd')
+    (tmp_path / 'agents').mkdir()
+    (tmp_path / 'agents' / f'{old}.plist').write_text('<plist/>', encoding='utf-8')
+    exit_code, clock = ['1'], [0]
+
+    def launchctl(exe, args=(), stdin=None):
+        if args[0] == 'start':
+            jsonio.write_state(ot.beat_file(), {'lastTick': ot.paths.kit_stamp()})
+        return {'code': 0, 'out': f'"LastExitStatus" = {exit_code[0]};'}
+    monkeypatch.setattr(ot, 'sched_cmd', launchctl)
+    monkeypatch.setattr(ot.time, 'time', lambda: clock.append(0) or 30 * len(clock))
+    monkeypatch.setattr(ot.time, 'sleep', lambda s: None)
+    plists = lambda: sorted(f.name for f in (tmp_path / 'agents').iterdir())   # noqa: E731
+    assert 'did not run well' in ot._ld_run({'name': new}) + ot.set_beat(True, 5) and plists() == [f'{old}.plist']   # launchd itself must run it well
+    exit_code[0] = '0'
+    assert 'installed' in ot.set_beat(True, 5) and plists() == [f'{new}.plist']

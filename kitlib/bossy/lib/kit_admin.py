@@ -5,7 +5,7 @@ Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
   L691-814 prepush · L817-854 land · L857-988 weekly tests · L991-1019 state lint · L1022-1085 precommit ·
-  L1088-1354 health verb · L1357-1376 moved"""
+  L1088-1358 health verb · L1361-1380 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1215,6 +1215,10 @@ def health(*, flow=False, fetch=False, checks=False):
             util.emit(_kitbag('tools', '--deploy').out.splitlines())
         return 0
     if flow or fetch:
+        if fetch:
+            from bossy.lib import os_timer
+            if done := os_timer.change_over():
+                print(done)
         if fetch and osp.exists(osp.join(kit, '.git')):
             fh = osp.join(kit, '.git', 'FETCH_HEAD')   # one fetch per kitTests.fetchEveryMinutes across sessions
             if not osp.exists(fh) or (util.now().timestamp() - osp.getmtime(fh)) / 60 >= util.fparam('kitTests.fetchEveryMinutes'):
