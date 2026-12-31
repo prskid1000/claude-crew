@@ -348,22 +348,23 @@ const ends = (t) => (t = String(t || '').trim(), !t || /[.!?]$/.test(t) ? t : `$
 const maxX = (cs) => Math.max(0, ...cs.map((c) => +((/^X(\d+)$/.exec(c.id) || [])[1] || 0)))
 const asWritten = (cs) => { for (const c of cs || []) if (c.notAsWritten && /^PASS/.test(c.result)) Object.assign(c, { result: 'NOT_TESTED', cause: 'env-data', env_fix: `ran differently from its row (${c.notAsWritten}): a retest runs it as written` }) }   // unproven, never PASS (owner 2026-12-14)
 // a later tester's answer (handoff, retest, stronger retry, ENV-FIX) joins the item: its results replace the open checks it ran (still blocked: its env_fix), a FAIL is never dropped,
-// its findings, data and settings are added; all: rows the item lacks are taken whatever their result
-function adoptRetry(res, retry, note, all = false) {
+// its findings, data and settings are added, and every row the item lacks
+function adoptRetry(res, retry, note) {
  if (!retry || retry.skipped) return
  asWritten(retry.checks)
  for (const k of ['findings', 'setup_changes', 'data_created']) res[k] = [...new Set([...(res[k] || []), ...(retry[k] || [])])]
  const tail = note ? ` (${note})` : '', failed = new Set(res.checks.filter((c) => c.result === 'FAIL').map((c) => c.id))
- const was = [...res.checks], open = new Set(was.filter((c) => /^(NOT_TESTED|PENDING)$/.test(c.result)))   // each open row takes one answer; two forms from one tester never take each other's row
+ const was = [...res.checks], untested = (c) => /^(NOT_TESTED|PENDING)$/.test(c.result), open = new Set(was.filter(untested))   // each open row takes one answer; two forms from one tester never take each other's row
  for (const c2 of retry.checks || []) {
   const same = (c) => c.id === c2.id || c.guideId === c2.id, i = res.checks.findIndex((c) => same(c) && open.has(c))
   if (i >= 0) open.delete(res.checks[i])
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
   const taken = res.checks.some(same), own = /^X\d+$/.test(c2.id)   // every tester numbers his new defects from X1: a second one gets the next free number
   const told = own ? res.checks.some((c) => c.result === 'FAIL' && c.screen === c2.screen && c.observed === c2.observed) : failed.has(c2.id)
-  const more = taken && !own && /^(NOT_TESTED|PENDING|PASS_WITH_NOTE)$/.test(c2.result) && !res.checks.some((c) => same(c) && c.result === c2.result && c.observed === c2.observed)   // another form of a closed check: a row of its own
-  if (i < 0 && ((all && (!taken || (!own && c2.result !== 'FAIL' && !was.some(same)))) || more)) { res.checks.push({ ...c2 }); continue }
-  if (i < 0 && c2.result === 'FAIL' && !told) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed}${taken && !own ? ` (${vJoin(note, `contradicts ${c2.id}`)})` : tail}` }); continue }
+  const had = was.filter(same), dup = res.checks.some((c) => same(c) && c.result === c2.result && [c2.observed, c2.observed + tail].includes(c.observed))
+  const form = untested(c2) || c2.result === 'PASS_WITH_NOTE' || !had.length || had.some(untested)   // another form of a check: a row of its own; a plain PASS says nothing new of a closed one
+  if (i < 0 && c2.result !== 'FAIL' && (!taken || (!own && form && !dup))) { res.checks.push({ ...c2 }); continue }
+  if (i < 0 && c2.result === 'FAIL' && !told) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed}${taken && !own ? ` (${vJoin(note, `${res.checks.some((c) => same(c) && /^PASS/.test(c.result)) ? 'contradicts' : 'another form of'} ${c2.id}`)})` : tail}` }); continue }
   const old = i < 0 && c2.result === 'FAIL' && !own && res.checks.find((c) => c.id === c2.id && c.result === 'FAIL')   // failed before: what he saw joins that row
   if (old && !String(old.observed).includes(c2.observed)) Object.assign(old, { observed: `${ends(old.observed)} A later tester: ${c2.observed}`, evidence: [...new Set([...(old.evidence || []), ...(c2.evidence || [])])] })
   if (i < 0 || c2.result === 'NOT_TESTED') continue
@@ -393,7 +394,7 @@ async function runItem(it, idx, L) {
   const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' }).catch(died(it, 'handoff'))
   if (halted(more)) return stop(more)
   if (!more || more.skipped) { dead++; continue }
-  adoptRetry(res, more, '', true)
+  adoptRetry(res, more, '')
   res.handoff = more.handoff || ''
   sofar()
  }
@@ -405,7 +406,7 @@ async function runItem(it, idx, L) {
   const again = await agent(testPrompt(full ? it : { ...it, only: open, scoped: true }, L) + prior, { ...tester('retest'), agentType: 'checky' })
   if (halted(again)) return stop(again)
   if (again && !again.skipped && full) { written = JSON.parse(JSON.stringify(again)); adoptRetry(again, res && { ...res, checks: [] }); res = again }   // an unscoped tester wrote results.json anew
-  else if (res) adoptRetry(res, again, 'retest', true)
+  else if (res) adoptRetry(res, again, 'retest')
   retried = true
  }
  if (!res) return { code: it.code, error: 'test agent returned nothing' }
