@@ -364,11 +364,12 @@ def test_a_request_waits_until_every_server_of_its_repo_is_recorded(two_servers,
     assert e.pending() == []
 
 
-def test_a_request_waits_only_for_the_servers_its_mr_feeds(two_servers, monkeypatch):
+@pytest.mark.parametrize('feeds, left', [(['s1'], 0), ([], 1)])   # none yet: its branch may reach the other server later
+def test_a_request_waits_only_for_the_servers_its_mr_feeds(two_servers, monkeypatch, feeds, left):
     e = two_servers
-    monkeypatch.setattr(e.dp, 'mr_deploy_targets', lambda *a, **k: ['s1'])
+    monkeypatch.setattr(e.dp, 'mr_deploy_targets', lambda *a, **k: feeds)
     e.dp.plan('record', ['s1'], ['w!5'], '', '', 'me', False, '', 14, True, 60)
-    assert e.pending() == []
+    assert len(e.pending()) == left
 
 
 def test_a_running_state_that_cannot_be_read_is_unknown_never_an_ask(two_servers, monkeypatch):
@@ -392,3 +393,10 @@ def test_a_running_state_that_cannot_be_read_is_unknown_never_an_ask(two_servers
     monkeypatch.setattr(e.dp.config, 'repos', lambda kit=None: [{'name': 'w', 'target': 'main', 'deploys': [{'target': 's1', 'branch': 'stage', 'job': 'd'}, {'target': 's2', 'manual': 'ring ops'}]}])
     got = e.plan(fx=False)
     assert got['s1']['status'] == 'UNKNOWN' and 'no answer' in got['s1']['why'] and got['s2']['status'] == 'ASK'
+
+    def late(d, v, ka):   # the first read gave none, the second raised
+        if v == 'lastDeploy':
+            raise OSError('spawn failed')
+    monkeypatch.setattr(deployed, 'run_deploy_kind', late)
+    got = e.plan(fx=False)
+    assert [got[t]['status'] for t in ('s1', 's2')] == ['UNKNOWN', 'ASK']
