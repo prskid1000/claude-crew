@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-712 publish"""
+Sections: L16-725 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -195,7 +195,7 @@ class _Publish:
             if len(c) == len(code) + 1 and c.startswith(code) and i.get('only'):
                 own = c == self.code
                 r = {} if own else self.sib_record(c, tid)[1] or {}
-                done |= {s(v.get('id')).lower() for v in L(self.res.get('checks')) if not eq(v.get('result'), 'PENDING')} if own else {s(v).lower() for v in L(r.get('ranIds'))}
+                done |= {s(v.get('id')).lower() for v in self.own_rows(tid) if not eq(v.get('result'), 'PENDING')} if own else {s(v).lower() for v in L(r.get('ranIds'))}
         return [v for v in ids if s(v).lower() not in done]
 
     def tested_ts(self, code):
@@ -208,8 +208,20 @@ class _Publish:
             return {s(c.get('id')).lower() for c in self.own_rows(tid) if not eq(c.get('result'), 'PENDING')}
         return {s(v).lower() for v in L((self.sib_record(code, tid)[1] or {}).get('ranIds'))}
 
+    @staticmethod
+    def not_passed(rows):
+        """The check ids (lower case) of the FAIL and NOT_TESTED rows; a row without a result counts too."""
+        return {s(c.get('id')).lower() for c in rows if s(c.get('result')).upper() in ('', 'FAIL', 'NOT_TESTED')}
+
+    def first_open(self, code, tid):
+        """The check ids first item code did not pass on this task, answered since or not (a record from before openIds: all it ran)."""
+        if code == self.code:
+            return self.not_passed(self.own_rows(tid))
+        r = self.sib_record(code, tid)[1] or {}
+        return {s(v).lower() for v in L(r.get('openIds', r.get('ranIds')))}
+
     def first_round_ids(self, code, later, tid):
-        """The check ids (lower case) of item code's archived rounds as a first item on task tid, PENDING left out (as rows_run); no readable rows: its posted ranIds, else all of later."""
+        """The check ids (lower case) of item code's archived rounds as a first item on task tid that did not pass (as first_open); no readable rows: its posted openIds or ranIds, else all of later."""
         out = set()
         for d in glob.glob(f'{glob.escape(self.run_dir)}/{glob.escape(code)}/round*/'):
             item = read_json(osp.join(d, 'item.json'))   # retest.archive_round
@@ -223,18 +235,19 @@ class _Publish:
             if not isinstance(rows, list) or not all(isinstance(v, dict) for v in rows):
                 fin = read_json(osp.join(d, 'finalize.json'))
                 rec = next((v for v in L(fin.get('subtasks') if isinstance(fin, dict) else None) if isinstance(v, dict) and eq(v.get('id'), tid)), {})
-                if not isinstance(rec.get('ranIds'), list):
+                ids = rec.get('openIds', rec.get('ranIds'))
+                if not isinstance(ids, list):
                     return set(later)
-                rows = [{'id': v} for v in rec['ranIds']]
+                rows = [{'id': v} for v in ids]
             mine = [v for v in rows if eq(v.get('subtask_id'), tid)] if len(ts) > 1 else []
-            out |= {s(v.get('id')).lower() for v in mine or rows if not eq(v.get('result'), 'PENDING')}
+            out |= self.not_passed(mine or rows)
         return out
 
     def ran_after(self, code, tid):
-        """The ids of item code that a retest tested later answers; an id two first items share names neither: it stays."""
+        """The ids of item code that a retest tested later answers; an id two first items did not pass names neither: it stays."""
         items, t = L(self.run.get('items')), self.tested_ts(code)
         later = set().union(*(self.rows_run(c, tid) for i in items if t and i.get('retest') and (c := s(i.get('code'))) != code and self.tested_ts(c) > t))
-        first = [v for i in items if later and not i.get('retest') and not i.get('only') for v in self.rows_run(s(i.get('code')), tid)]
+        first = [v for i in items if later and not i.get('retest') and not i.get('only') for v in self.first_open(s(i.get('code')), tid)]
         for c in [s(i.get('code')) for i in items if later and i.get('retest')]:   # a retest on a first item's own code: its archived round had these ids
             first += self.first_round_ids(c, later, tid)
         return {v for v in later if first.count(v) < 2}
@@ -560,7 +573,7 @@ class _Publish:
         dup_of = s(mem(dups, s(st.get('id'))))   # run.json dups share the primary's checks
         if not mine and dup_of:
             mine = [c for c in checks if eq(c.get('subtask_id'), dup_of)]
-        rows, mine = len(mine), [c for c in mine if not self.ran_later(c, st.get('id'))]
+        rows, mine = mine, [c for c in mine if not self.ran_later(c, st.get('id'))]
         all_fails = [c for c in mine if eq(c.get('result'), 'FAIL')]
         known_fails = [c for c in all_fails if _known_bug(c)]
         scoped = [(c, own_scope(c, mine, st)) for c in all_fails if new_defect(c)]
@@ -577,7 +590,7 @@ class _Publish:
         pass_, oos = _cnt(mine, 'PASS') + _cnt(mine, 'PASS_WITH_NOTE'), _cnt(mine, 'OUT_OF_SCOPE')
         rec = {'id': st.get('id'), 'pass': pass_, 'total': len(mine), 'fail': len(own), 'newDefects': len(news), 'newIds': [s(c.get('id')) for c in news], 'oosIds': [s(c.get('id')) for c in mine if eq(c.get('result'), 'OUT_OF_SCOPE')],
                'known': [f"{s(c.get('id'))} -> {s(c.get('knownBug')).strip()}" for c in known_fails], 'notTested': nt, 'outOfScope': oos, 'pending': pend,
-               'pendingIds': pend_ids, 'ranLater': rows - len(mine), 'notRerun': self.not_rerun(), 'ranIds': [s(c.get('id')) for c in mine if not eq(c.get('result'), 'PENDING')],
+               'pendingIds': pend_ids, 'ranLater': len(rows) - len(mine), 'openIds': sorted(self.not_passed(rows)), 'notRerun': self.not_rerun(), 'ranIds': [s(c.get('id')) for c in mine if not eq(c.get('result'), 'PENDING')],
                'bug': None, 'closed': False, 'failedTesting': False, 'notTestedHold': len([c for c in nt_checks if s(c.get('cause')) in self.nt_hold]),
                'undeployed': len([c for c in nt_checks if s(c.get('cause')) == 'undeployed']), 'unproven': [c.get('id') for c in unp], 'failIds': [c.get('id') for c in own],
                'ntWhy': nt_reasons(nt_checks), 'ntRows': nt_checks}   # the exact blockers: owner ask, keptOpen, comment (owner 2026-12-07)
