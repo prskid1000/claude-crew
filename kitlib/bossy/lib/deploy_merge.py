@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1143 mr · L1146-1261 pick · L1264-1327 resume"""
+Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1143 mr · L1146-1266 pick · L1269-1332 resume"""
 import collections, contextlib, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -1239,6 +1239,11 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
         iid = str(open_[0].get('iid'))
         print(f'pick MR: !{iid} ({br} -> {tb}; resumed: open from an earlier run)')
     old = (util.git('ls-remote', '--heads', 'origin', f'refs/heads/{br}', cwd=repo).out.split() or [''])[0]
+    if old and old != head:   # only the kit's own older pick is replaced, never a commit typed on its branch
+        got = _ok(util.git('fetch', '-q', 'origin', f'refs/heads/{br}', cwd=repo)) and _rev(repo, old)
+        if not got or not _ok(util.git('merge-base', '--is-ancestor', old, f'origin/{tb}', cwd=repo)) and (why := _cherry_src(repo, old, f'origin/{from_}', tb)):
+            print(f"REFUSED deploy pick: {br} on origin holds other work ({why if got else 'its head cannot be read'}): move it to another branch; nothing pushed")
+            return 1
     if old != head and not _ok(util.git('push', '-q', f'--force-with-lease=refs/heads/{br}:{old}', 'origin', f'{head}:refs/heads/{br}', cwd=repo)):
         print(f"push of {br} FAILED: {f'!{iid} still holds its older pick' if open_ else 'no pick MR'}")
         return 1
