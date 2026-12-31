@@ -390,46 +390,15 @@ def test_finalize_findings_join_the_task_items(monkeypatch):
     assert again['items'] == ['QA2'] and len(scoped) == 1   # the retest's defect is still QA2
     with pytest.raises(RuntimeError, match='no tracker list'):
         fz.file_findings({'id': 't'}, defects, {}, lambda: None, {**x, 'can_create': False})
-    # bug_parent (owner 2026-12-21): a new [Bug] goes under the found-on task's open parent, else the run's routed open task in its
-    # area (no kit key: the run's word), else top-level; created in the parent's list; the description names it; a failed move is
-    # retried by the next finalize; an appended collector is never moved
-    tasks = {'t': {'name': 'T', 'parent': 'P'}, 'P': {'name': 'Epic', 'status': 'open', 'list': 'LP'}, 'R': {'name': 'Area', 'status': 'open', 'area': 'A', 'key': 'K'}}
-    heads, moved, fails = [], [], ['ClickUp 500']
-    real_hook = tracker.hook
+    # another feature's [Bug] is never a subtask, also not under the tested task's open umbrella parent (owner 2026-12-31): no ask, no move
+    tasks = {'t': {'name': 'T', 'parent': 'P'}, 'P': {'name': 'Epic', 'status': 'open', 'list': 'LP'}}
+    calls = []
     monkeypatch.setattr(tracker, 'get_task', lambda i: tasks.get(i) or {})
-    monkeypatch.setattr(tracker, 'status_is', lambda st, k: st == 'closed')
-    monkeypatch.setattr(tracker, 'hook', lambda n: {'same_area': lambda t, a: t.get('area') == 'A', 'task_key': lambda t: (t if isinstance(t, dict) else {}).get('key', '')}.get(n) or real_hook(n))
-    monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: heads.append((a[2], k.get('list_id'), k.get('home'), k.get('home_list'))) or {'id': 'B-8', 'action': 'created'})
-    def mv(i, parent=''):
-        if fails:
-            raise RuntimeError(fails.pop())
-        moved.append((i, parent))
-    monkeypatch.setattr(tracker, 'move_task', mv)
-    other, done = [{'id': 'X3', 'defect': 'other'}], {}
-    assert fz.file_findings({'id': 't', 'name': 'T'}, other, done, lambda: None, {**x, 'parent': 'R'})['bugs'] == ['B-8']
-    assert moved == [] and done['move|B-8'] == 'P'
-    assert heads[-1] == (['QA run **run** (d) found it while testing T (t): r', '**Parent:** Epic (P), the parent of t'], 'L', 'P', 'LP')
-    assert fz.file_findings({'id': 't', 'name': 'T'}, other, done, lambda: None, x)['bugs'] == ['B-8'] and moved == [('B-8', 'P')] and 'move|B-8' not in done
-    # a parent this run tests too is no umbrella: the [Bug] stays top-level, or the tested task reopens and cannot close (PODC, 2026-12-30)
-    fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, {**x, 'tested': ['t', 'P']})
-    assert len(moved) == 1 and heads[-1] == (heads[-1][0][:1], 'L', '', '')
-    fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, {**x, 'parent': 'R', 'tested': ['t', 'P', 'R']})
-    assert len(moved) == 1 and heads[-1][2] == ''   # the routed task is under test as well
-    tasks['P']['status'] = 'closed'
-    assert fz.bug_parent('t', 'R') == ('R', 'Area', 'the run routes this area there', '')
-    tasks['R'].pop('area')
-    assert fz.bug_parent('t', 'R') == ('', '', '', '')   # another area's routed task: top-level
-    tasks['R'].pop('key')
-    assert fz.bug_parent('t', 'R')[0] == 'R'
-    tasks['P'] = {'name': '[Category] X', 'status': 'open', 'list': 'LP'}   # a group is no bug's parent
-    assert fz.bug_parent('t', 'R')[0] == 'R'
-    tasks['P'] = {'name': 'Epic', 'status': 'closed', 'list': 'LP'}
-    fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, x)
-    assert len(moved) == 1 and heads[-1] == (heads[-1][0][:1], 'L', '', '')
-    monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: {'id': 'B-9', 'action': 'appended'})
-    tasks['P']['status'] = 'open'
-    fz.file_findings({'id': 't', 'name': 'T'}, other, {}, lambda: None, x)
-    assert len(moved) == 1
+    monkeypatch.setattr(tracker, 'move_task', lambda *a, **k: calls.append('move'))
+    monkeypatch.setattr(tracker, 'add_ask_bug', lambda ask, *a, **k: calls.append((ask, k.get('top'), k.get('list_id'), a[2])) or {'id': 'B-8', 'action': 'created'})
+    left = {'move|B-1': 'P'}   # a move an older finalize left open is not done either
+    assert fz.file_findings({'id': 't', 'name': 'T'}, defects[2:], left, lambda: None, x)['bugs'] == ['B-8']
+    assert calls == [('', True, 'L', ['QA run **run** (d) found it while testing T (t): r'])]
 
 
 def test_prepare_refuses_unknown_target_group(tmp_path, monkeypatch, capsys):

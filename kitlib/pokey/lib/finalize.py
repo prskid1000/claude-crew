@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-281 helpers · L284-331 evidence · L334-530 guards · L533-758 check · L761-890 entry · L893-902 moved"""
+Sections: L21-245 helpers · L248-295 evidence · L298-494 guards · L497-722 check · L725-854 entry · L857-866 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -15,7 +15,7 @@ from pokey.lib.report import (EVIDENCE_EXT, EVIDENCE_NAME, KIT_CAUSED_FIX, NT_MI
 
 POKEY_PY = osp.join(paths.KITLIB, 'pokey', 'pokey.py')
 CODE_EXT = r'\.(mjs|cjs|js|jsx|ts|tsx|java|kt|ps1|py|sh)$|\s'
-NEW = ('new', 'other')   # defect classes outside the task's own behaviour: new = this feature (a QA<n> Item on the task), other = another feature (a [Bug], bug_parent)
+NEW = ('new', 'other')   # defect classes outside the task's own behaviour: new = this feature (a QA<n> Item on the task), other = another feature (a top-level [Bug])
 
 
 # ---- helpers: former-shell-shaped values, warnings, kit commands, named locks
@@ -127,35 +127,12 @@ def qa_items(desc, checks, done, key, code, evidence=lambda c: ''):
     return add
 
 
-def bug_parent(tid, routed='', tested=()):
-    """A new [Bug]'s parent (owner 2026-12-21): the found-on task's open parent, else the run's routed open task in its area
-    (run.json tracker.parent, from runSettings), else top-level -> (id, name, why, its list) | ('', '', '', ''). A task in tested (this run's) is never the parent: its open
-    subtask would reopen it."""
-    from _kit import tracker
-    def open_(i):
-        try:
-            t = tracker.get_task(i) or {}
-        except Exception:
-            return {}
-        return t if t.get('name') and not tracker.status_is(s(t.get('status')), 'closed') and not tracker.hook('group_parent')(t['name']) else {}
-    try:
-        up = s((tracker.get_task(tid) or {}).get('parent'))
-    except Exception:
-        up = ''
-    for i, why in ((up, f'the parent of {tid}'), (s(routed), 'the run routes this area there')):
-        t = open_(i) if i and i != tid and i not in tested else {}
-        if t and (i == up or not tracker.hook('task_key')(t) or tracker.hook('same_area')(t, tid)):   # a routed task with no kit key: the run's word
-            return i, s(t['name']), why, s(t.get('list'))
-        if t:
-            warn(f'bug_parent: routed {i} is outside the area of {tid}: a top-level [Bug]')
-    return '', '', '', ''
-
-
 def file_findings(st, defects, done, save, x):
     """One task's new defects (owner 2026-12-18, never a subtask): this feature -> QA<n> Items + one comment on the task (a defect whose
-    signature is already one of its Items: that Item); defect other -> one [Bug] each under bug_parent (none: top-level), linked by a comment
+    signature is already one of its Items: that Item); defect other -> one top-level [Bug] each, never under a parent
+    (its open subtask reopens a finished one; owner 2026-12-31), linked by a comment
     -> {items, bugs, missing}. x: code, title, date, report (md link), fmt (format_check), evidence, list, owner, can_create, bug (its prefix),
-    try (try_say), parent (run.json tracker.parent), tested (the run's task ids)."""
+    try (try_say)."""
     from _kit import tracker
     from _kit.jsonio import read_state, update_task_index
     tid, code = s(st['id']), x['code']
@@ -186,28 +163,15 @@ def file_findings(st, defects, done, save, x):
     found = f"[{s(st.get('name'))}]({tl})" if tl else f"{s(st.get('name'))} ({tid})"
     cut = lambda v, n: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
     todo = [c for c in other if not done.get(sid(c))]
-    pid, pname, pwhy, plist = bug_parent(tid, x.get('parent'), L(x.get('tested'))) if todo else ('', '', '', '')   # a subtask lives in its parent's list
-
-    def move(bid, to):   # the same verb as crafty.py tracker move -Parent; a failed move stays in bugs.json ('move|<bug>') for the next finalize
-        done['move|' + bid] = to
-        save()
-        if x['try'](lambda: tracker.move_task(bid, parent=to) or True, f'put {bid} under {to}'):
-            done.pop('move|' + bid)
-            save()
-    for k in [k for k in done if k.startswith('move|')]:
-        move(k[5:], done[k])
     for c in todo:
         sg, md = tracker.defect_sigs(c), x['fmt'](c)
         r = tracker.add_ask_bug('', 'qa-' + paths.hash_text(sg[0] if sg else md)[:12], f"{x['bug']} {cut(c.get('screen'), 80)}",
-                                [f"QA run **{x['title']}** ({x['date']}) found it while testing {found}: {x['report']}"]
-                                + ([f"**Parent:** {pname} ({pid}), {pwhy}"] if pid else []),
+                                [f"QA run **{x['title']}** ({x['date']}) found it while testing {found}: {x['report']}"],
                                 [{'label': f"{code} {s(c.get('id'))}", 'sig': sg, 'md': md, 'group': ''}], list_id=x['list'], assignee=x['owner'],
-                                area=key_area([tid]), top=True, home=pid, home_list=plist) or {}
+                                area=key_area([tid]), top=True) or {}
         if r.get('id'):
             done[sid(c)] = s(r['id'])
             save()
-            if pid and r.get('action') == 'created':   # an appended collector stays where it is
-                move(s(r['id']), pid)
             x['try'](lambda: tracker.add_comment(tid, f"QA run {x['title']} ({x['date']}): {code} {s(c.get('id'))} is in another feature: {r.get('url') or r['id']}"),
                      f"link {r['id']} on {tid}")
     return {'items': list(dict.fromkeys(done[sid(c)] for c in same)), 'bugs': list(dict.fromkeys(done[sid(c)] for c in other if done.get(sid(c)))),

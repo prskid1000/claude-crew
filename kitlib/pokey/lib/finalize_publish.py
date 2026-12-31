@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-575 publish"""
+Sections: L16-574 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -209,7 +209,7 @@ class _Publish:
             h['pass'] += sum(int(t.get('pass') or 0) for t in L((read_json(f) or {}).get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker'))
         return h
 
-    def add_new_defects(self, st, defects):   # never a subtask (owner 2026-12-18): this feature -> QA<n> Items + one comment on the tested task; defect other -> one [Bug] each (bug_parent)
+    def add_new_defects(self, st, defects):   # never a subtask (owner 2026-12-18): this feature -> QA<n> Items + one comment on the tested task; defect other -> one top-level [Bug] each
         from _kit.config import setting
         from _kit.markdown import md_link
         from pokey.lib.common import kind_prefix
@@ -229,8 +229,7 @@ class _Publish:
                     h.write(dumps({'findings': done}) + '\n')
             return file_findings(st, defects, done, save, {'code': self.code, 'title': self.title, 'date': self.date, 'report': md_link(self.doc_url), 'fmt': self.format_check,
                                                            'evidence': self.evidence, 'list': self.bug_list, 'owner': s(self.tr.get('owner')), 'can_create': self.can_create,
-                                                           'bug': kind_prefix('bug'), 'try': self.try_say, 'parent': s(self.tr.get('parent')),
-                                                           'tested': [s(t.get('id')) for i in L(self.run.get('items')) for t in L(i.get('subtasks'))]})
+                                                           'bug': kind_prefix('bug'), 'try': self.try_say})
         finally:
             rel()
 

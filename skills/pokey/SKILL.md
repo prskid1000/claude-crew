@@ -90,7 +90,7 @@ tasks, QA Items, new [Bug]s -> bugfix wave), the person testing by hand (H1-H3).
 all pass -> **closed** · own check FAILED or not all tested -> `process.qaResult.fail` (default failedTesting, a closed
 task too), one QA comment (no doc link) names failed / untested checks; NO new task · a later run stands · `new` -> per
 `process.qaResult.newDefect` (default a `QA<n>` Item on that task + one `QA findings` comment, kept open) ·
-`other` -> ONE `[Bug] <screen>` (finalize `bug_parent`) · no subtask · verify `inconclusive` + no request named: WATCH,
+`other` -> ONE top-level `[Bug] <screen>`, linked, never a subtask · verify `inconclusive` + no request named: WATCH,
 no [Bug] · `knownBug` FAIL: not own, no task, named in the comment · PENDING: open.
 
 **Shared environment:**

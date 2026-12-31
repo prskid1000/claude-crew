@@ -142,7 +142,7 @@ Sorted by area; in Values the default comes first.
 | `process.humanDocUiOnly` | test | true / false | org | human testing docs: screen clicks only | test, lead | | |
 | `testTraffic.mark` | test | true / false | org | kit requests name their sender | test, lead | | |
 | `process.qaResult.fail` | test | role / reopen / none | org | status after failed QA: failedTesting, inProgress or unchanged | test, lead | | |
-| `process.qaResult.newDefect` | test | items / none | org | new defects: same feature: QA<n> Items on the tested task, another feature: a [Bug] under the tested task's open parent (none, or tested in the same run: top-level); or none | test, lead | | |
+| `process.qaResult.newDefect` | test | items / none | org | new defects: same feature: QA<n> Items on the tested task, another feature: its own top-level [Bug], linked to the tested task; or none | test, lead | | |
 | `deploy.trigger` | deploy | owner / ask | org | who starts a deploy | ops, lead | | |
 | `deploy.triggers` | deploy | {} / {env or repo: auto} | org | a standing deploy word | ops, lead | | |
 | `deploy.hold` | deploy | unset / [envs] | org | envs never asked or deployed | ops, lead | | |

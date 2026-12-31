@@ -1,7 +1,7 @@
 """Ask bugs: ONE open QA collector [Bug] per ask, failed-check rows of QA docs (moved from tracker.py; tracker re-exports the names).
 Reads and writes the tracker through `tracker.<name>`, so its vendor state (tracker.TYPE) and test patches hold.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-195 ask bugs"""
+Sections: L15-186 ask bugs"""
 import os.path as osp
 import re
 
@@ -54,11 +54,9 @@ def qa_bug(task):
     return bug_collector(task) and '[kit:bug:qa-' in str((task or {}).get('description') or '').replace('\\', '')
 
 
-def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area='', top=False,
-                home='', home_list=''):
+def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area='', top=False):
     """Merge source defects into ask's open collector [Bug] under `[kit:bug:<key>]` (or create one) -> {id, url, action, duplicates};
-    area: the naming key's <P>-<A> for a new bug (the tested task's); home: the parent a top-level one moves under (its key's
-    collector there is found too), home_list: that parent's list, where a new one is created."""
+    area: the naming key's <P>-<A> for a new bug (the tested task's)."""
     from .os_ import temp_dir
     ask = str(ask or '').strip('- ')
     if not ask and not top:   # owner 2026-12-09: a QA collector sits under the task it came from; top=True (tracker bug without -Parent, owner 2026-12-15): a top-level [Bug] in list_id / tracker.list
@@ -135,17 +133,10 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                     if v and f'[kit:bug:{key}]' in str(v.get('description') or '').replace('\\', ''):
                         bug = v
                         break
-        if not bug and top and not ask and home:   # the list read shows no subtasks: this key's collector under home
-            tracker.clear_memo(home)
-            for sb in (tracker.get_task(home) or {}).get('subtasks') or []:
-                v = open_(sb.get('id')) if tracker.hook('bug_task')(sb) else None
-                if v and f'[kit:bug:{key}]' in str(v.get('description') or '').replace('\\', ''):
-                    bug = v
-                    break
         if bug:
             return put(bug)
         s0 = put({'id': None, 'description': ''})
-        mk = lambda why='': tracker.new_task(home_list or list_id, name, s0['section'], ask, assignee, priority, why, area=area)
+        mk = lambda why='': tracker.new_task(list_id, name, s0['section'], ask, assignee, priority, why, area=area)
         try:
             t = mk()
         except Exception as e:

@@ -856,7 +856,7 @@ size = worktree slots per repo (repos[].poolSize; 0 = no pool: wt new), permanen
 | `proc.startSlackSec` | 5 | number s | Gap allowed between build's recorded start and its process start before pid is reused; higher = more tolerant |
 
 ## process
-docs[] {key, label, linkRx, headerRx, required, columns} (unset: vocab.json pair, [] = none); humanDocUiOnly (default true); bugFixRx; qaResult {fail: role (default) / reopen / none, newDefect: items (default: same feature -> QA<n> Items on the task, another feature -> a [Bug] under the tested task's open parent, else run.json tracker.parent, else (or that one is tested in the same run) top-level) / none}
+docs[] {key, label, linkRx, headerRx, required, columns} (unset: vocab.json pair, [] = none); humanDocUiOnly (default true); bugFixRx; qaResult {fail: role (default) / reopen / none, newDefect: items (default: same feature -> QA<n> Items on the task, another feature -> its own top-level [Bug], linked to the tested task) / none}
 | Key | Default | Type | Description |
 |---|---|---|---|
 | `process.bugFixRx` |  | any | Regex marking branch, MR title or task as bug fix; unset = built from naming.branchTypes.fix |
