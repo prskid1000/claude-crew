@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-177 land · L180-1064 land train"""
+Sections: L21-177 land · L180-1069 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -349,7 +349,12 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
     print(land_wait_line(br), flush=True)
     mb = _git1('merge-base', 'HEAD', 'origin/main', root=dir_)
     terms = notes.push_terms()
-    org = notes.commit_org_terms(_git('rev-list', f'{mb}..HEAD', root=dir_)[1] if mb else [], terms, root=dir_)
+    code, revs = _git('rev-list', f'{mb}..HEAD', root=dir_) if mb else (1, [])
+    org = notes.commit_org_terms(revs, terms, root=dir_)
+    late = ['git gave no commit list'] if code else [h for h in org if 'was not searched' in h]
+    if late:   # a failed or hung git is no clean commit, and none to reword
+        print(f'LAND NOT READY {br}: git did not answer, land board again:', *late[:6], sep='\n  ')
+        return 1
     if org:   # the train's push would refuse it (pre-push ORG TERM): refused here, before it boards
         print(f'LAND NOT READY {br}: {len(org)} org term(s) in its commits (the pre-push gate refuses them):', *org[:6], sep='\n  ')
         print('Remove them (reword or squash the commits), then land board again')

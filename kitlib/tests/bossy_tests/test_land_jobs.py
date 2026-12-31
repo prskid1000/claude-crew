@@ -716,3 +716,22 @@ def test_a_push_is_blocked_when_git_does_not_list_it(kit_env, monkeypatch, capsy
     assert push() == 1 and f'git {call} exit -1' in capsys.readouterr().out
     call = 'none'
     assert push() == 0
+
+
+@pytest.mark.parametrize('call', ['--abbrev-ref', 'for-each-ref'])
+def test_the_impact_gate_of_a_push_needs_the_branch(monkeypatch, call):
+    from bossy.lib import kit_admin as ka
+    monkeypatch.setattr(ka, '_git', lambda *a, **k: (-1, []) if call in a else (1, []) if a[0] == 'merge-base' else (0, ['HEAD']))
+    with pytest.raises(ka.GitUnread):
+        ka.impact_gate('push', {'a.py': 'b1'}, 'tree', 'c1')
+
+
+@pytest.mark.parametrize('code, hits', [(-1, []), (0, ['ORG TERM    commit c1 was not searched for org terms (git show exit -1): push again'])])
+def test_a_branch_git_did_not_list_does_not_board(kit_env, monkeypatch, capsys, code, hits):
+    from bossy.lib import land_train as lt
+    monkeypatch.setattr(lt, '_git', lambda *a, **k: (code, []) if a[0] == 'rev-list' else (0, []))
+    monkeypatch.setattr(lt, '_git1', lambda *a, **k: 'c0')
+    monkeypatch.setattr(lt.notes, 'commit_org_terms', lambda *a, **k: hits)
+    assert lt.land_board('k', 's', 'd', 'kit/a', [], False) == 1
+    out = capsys.readouterr().out
+    assert 'git did not answer' in out and 'reword' not in out
