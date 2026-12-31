@@ -54,6 +54,11 @@ def test_audit_answer_on_a_finding_becomes_its_own_check():
     add, _, _ = run(['DELETE of T-10 gives 500'], [bug('F1')], [{**new, 'from': 'F1'}])
     assert [c['subtask_id'] for c in add.values()] == ['T-10', 'T-1'], add
     for row in (check('9', 'FAIL', defect='other'), check('9', 'FAIL', defect='own', subtask_id='T-10')):
-        assert len(run(['the total is wrong'], [{**bug('F1'), 'sameAs': '9'}], base=(check('C1', 'PASS'), row))[0]) == 1, row
+        assert len(run(['the total of T-1 is wrong'], [{**bug('F1'), 'sameAs': '9'}], base=(check('C1', 'PASS'), row))[0]) == 1, row
+    seen = (check('C1', 'PASS'), check('K1', 'FAIL', defect='own', subtask_id='T-10'))   # no task named: that of the check it names, not the first one
+    assert not run(['the total is wrong'], [{**bug('F1'), 'sameAs': 'K1'}], base=seen)[0]
+    assert run(['the total is wrong'], [bug('F1', 'part of K1')], base=seen)[0]['X1']['subtask_id'] == 'T-10'
+    add, set_, logs = run(['x'], [bug('C2'), bug('C2', 'again')])
+    assert not add and set_['C2']['result'] == 'FAIL' and 'not applied: C2 (FAIL already)' in logs, (add, set_, logs)
     _, set_, _ = run([], [bug('C1')], base=(check('C1', 'NOT_TESTED', cause='tool-down'), check('C2', 'PASS_WITH_NOTE'), check('C3', 'PASS'), check('C4', 'PASS')), strong=[check('C1', 'PASS')])
     assert set_['C1']['result'] == 'FAIL' and set_['C1']['observed'].startswith('wrong total.') and not set_['C1']['cause'], set_   # the retry never turns the audit's defect into a pass
