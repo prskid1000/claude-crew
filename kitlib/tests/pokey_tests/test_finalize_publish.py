@@ -522,6 +522,29 @@ def test_an_answered_check_still_counts_as_shared(pub):
     assert not r['closed'] and pub.status['S1'] == 'failedTesting', r
 
 
+@pytest.mark.parametrize('archived', [False, True])
+def test_a_record_without_open_ids_counts_all_it_ran(pub, tmp_path, archived):
+    """D's record is from before openIds: it counts all D ran. X1 among them (not archived): B's pass answers neither; not among them: A's is answered."""
+    from pokey.lib.retest import archive_round
+    run, a = _run('r1', A=['S1'], D=['S1']), [_row('X1', 'S1', **FAIL), _row('A2', 'S1')]
+    pub.publish(run, 'A', a)
+    pub.publish(run, 'D', [_row('D1' if archived else 'X1', 'S1', **FAIL), _row('D2', 'S1')], tested=5)
+    f = tmp_path / 'r1' / 'D' / 'finalize.json'
+    fin = json.loads(f.read_text(encoding='utf-8'))
+    del fin['subtasks'][0]['openIds']
+    f.write_text(json.dumps(fin), encoding='utf-8')
+    if archived:
+        (tmp_path / 'r1' / 'run.json').write_text(json.dumps(run), encoding='utf-8')
+        (tmp_path / 'r1' / 'D' / 'results.json').unlink()
+        archive_round(str(tmp_path / 'r1'), 'D')
+        run['items'][1].update(retest=True, only=['D1'])
+        pub.publish(run, 'D', [_row('D1', 'S1')], tested=50)
+    run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': ['X1']})
+    pub.publish(run, 'B', [_row('X1', 'S1')], tested=100)
+    r = pub.publish(run, 'A', [{**a[0], 'cause': 'x'}, a[1]])['subtasks'][0]
+    assert r['ranLater'] == archived and r['closed'] == archived, r
+
+
 @pytest.mark.parametrize('who', ['A', 'D', 'A, D archived', 'A, D archived without results'])
 def test_a_check_only_one_item_failed_is_answered(pub, tmp_path, who):
     """A failed X1, D passed its own X1: B's pass is A's, so A or D corrected later keeps the task closed."""
