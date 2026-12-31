@@ -1,7 +1,7 @@
 """Supervise flags: QA QUESTION only for a held run; the server sweep's
 auto-fixes (left-out MR links, failed-testing routes, memory restarts, parked rows) (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-flags. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, glob, json, os, time
+import datetime, glob, json, os, time, types
 import os.path as osp
 
 import pytest
@@ -534,19 +534,23 @@ def test_qa_parent_views_run_a_few_at_a_time(monkeypatch, tmp_path):
     started.clear()
     pg._fill_views()
     sw = sv.Sweep(0, {})
-    sw.within = lambda name: next(left)   # the budget ends after the top-level ones and the first parent
+    sw.within = lambda name: next(left)   # the budget ends after T0
     sv.sec_qa_bugs(sw)
     assert started == ['T0', 'T1', 'T2', 'T3'] and killed == [7] * 4   # no second prefetch, no view outlives the section
     assert [k for k, o in idx.items() if o.get('seen')] == ['T0']   # only the parent read is stamped
     assert [f['what'] for f in sw.flags if 'QA findings' in f['what']] == ['QA findings on A not being fixed: QA2']   # B's only Item was briefed
-    assert [f['what'] for f in sw.flags if 'QA bug task' in f['what']] == ['1 new QA bug task(s) not being fixed: B-1 [Bug] x']   # top-level and under T0: told once; B-2 is closed
-    asked = []
-    monkeypatch.setattr(tracker, 'get_task', lambda i: asked.append(i) or {})
-    monkeypatch.setattr(pg, 'QA_BUGS', {'recent': [], 'parents': [], 'pending': [], 'views': {}, 'on': 1})
-    sw = sv.Sweep(0, {}, budget=0)
-    sw.within = lambda name: True
-    sv.sec_qa_bugs(sw)
-    assert asked == ['B-1']   # the deadline has passed: B-2 is not read
+    assert [f['what'] for f in sw.flags if 'QA bug task' in f['what']] == ['1 new QA bug task(s) not being fixed: B-1 [Bug] x']   # told once
+    clock, asked = [0.0], []
+    monkeypatch.setattr(sv, 'time', types.SimpleNamespace(time=lambda: clock[0]))
+    monkeypatch.setattr(tracker, 'get_task', lambda i: asked.append(i) or clock.__setitem__(0, clock[0] + min(budget, 20)) or {})
+    monkeypatch.setattr(pg, 'QA_BUGS', {'on': 1})
+    for budget in (10, 300):   # the deadline, the 20 s cap
+        clock[0] = 0
+        asked.clear()
+        sw = sv.Sweep(0, {}, budget=budget)
+        sw.within = lambda name: True
+        sv.sec_qa_bugs(sw)
+        assert asked == ['B-1']
 
 
 def test_write_budget_names_only_kit_writers(monkeypatch):
