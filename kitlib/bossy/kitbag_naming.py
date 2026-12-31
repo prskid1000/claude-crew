@@ -26,7 +26,7 @@ DUP-WORDS: a name never repeats what its key or tags say (product, a leading are
 rename strip them. TAGS (owner 2026-11-24): the facts a title no longer says, one vocabulary (TAG_GROUPS, naming.tags);
 one kind, one broad area (naming.tags.areaMap) and one product tag first (scan, WATCH TAGS; fix: tracker retag); no wave or kit state tag (env, decision, origin).
 Exit codes: 0 ok · 1 names off the standard · 2 usage error.
-Sections: L34-160 the one name normaliser (owner 2026-11-25) · L162-253 model · L256-364 no repeats · L367-752 tags
+Sections: L34-160 the one name normaliser (owner 2026-11-25) · L162-253 model · L256-364 no repeats · L367-756 tags
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -549,8 +549,9 @@ def tag_scan(cfg):
 def plan_rows(plan, cfg):
     """A rename plan: {product, area (default), products?, areas? (codes proposed for kit.local.json naming), start? {"SHOP-CAT": 3},
     items: [{code, id, title, area?, type?, outcome?}]} -> rows old code -> new key / title (dry). A title already keyed keeps its key
-    (a re-run over renamed tasks); its words repeated from the key are a problem."""
+    (a re-run over renamed tasks) and no new number takes it; its words repeated from the key, or a key two items hold, are a problem."""
     rows, seq = [], {}
+    held = [m[0] for it in plan.get('items') or [] if (m := re.match(r'[A-Z]{2,6}-[A-Z]{2,6}-\d+(?=\s)', str(it.get('title') or '')))]
     cfg = {**cfg, **{k: {**cfg[k], **{str(c).upper(): v for c, v in (plan.get(k) or {}).items()}} for k in ('products', 'areas')}}
     for it in plan.get('items') or []:
         old, code = str(it.get('title') or ''), str(it.get('code') or '')
@@ -565,8 +566,11 @@ def plan_rows(plan, cfg):
             rest = tail if sep and head.strip().lower() == cfg['areas'].get(area, '').lower() else rest
         else:
             base = int(plan.get('start', {}).get(f'{prod}-{area}', 0)) if isinstance(plan.get('start'), dict) else 0
-            seq[(prod, area)] = seq.get((prod, area), base) + 1
-            key, rest = f'{prod}-{area}-{seq[(prod, area)]:0{cfg["digits"]}d}', old.split(f' {code} ', 1)[-1] if code else old
+            n = seq.get((prod, area), base) + 1
+            while (key := f'{prod}-{area}-{n:0{cfg["digits"]}d}') in held:
+                n += 1
+            seq[(prod, area)], rest = n, old.split(f' {code} ', 1)[-1] if code else old
+        bad += [f'key {key} is on {held.count(key)} items'] if held.count(key) > 1 else []
         was = re.search(r'\s*(\(was [^)]*\))\s*$', rest)   # an earlier rename's old code stays searchable
         rest = rest[:was.start()] if was else rest
         outcome = it.get('outcome') or re.sub(r'^\s*v\d+\s+', '', re.sub(REPO_LIST, '', rest)).strip()

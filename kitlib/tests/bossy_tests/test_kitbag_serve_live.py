@@ -295,3 +295,13 @@ def test_dash_live_keeps_board_keys_and_the_usage_window(monkeypatch):
     dl = dash_live.dash_live()
     assert dl['boardLive'] == [{'agent': 'a-1', 'type': None, 'run': 'r', 'area': None, 'transcript': None, 'joined': None, 'beat': 'b', 'spend': None, 'tool': None, 'session': None}]
     assert dl['usage'] == {'from': {'days': [1, 2]}, 'cut': 'cut'}
+
+
+def test_a_saved_setting_that_does_not_hold_everywhere_says_so(kitbag, monkeypatch):
+    se = kitbag.plugin('settings_edits')
+    push = 'committed in the org repo, push failed (no route; retry): git -C x push origin HEAD'
+    for tail, want in (('', None), ('; machine (kit.local.json) still sets it and wins', 'machine (kit.local.json) still sets it and wins'), (f'; {push}', push)):
+        monkeypatch.setattr(se, 'set_setting', lambda *a, tail=tail: (0, f'k: 1 -> 2 in kit.org.json{tail}', 1))
+        keys = {}
+        (level, _), = se.apply_doc_edits({'id': 'e1', 'exp': 1}, [{'key': 'k', 'value': 2}], keys, {})
+        assert (keys['k']['status'], keys['k'].get('warn'), level) == ('applied', want, 'WATCH' if want else 'INFO')

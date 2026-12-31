@@ -20,3 +20,11 @@ def test_naming_tags_dev_env(module_kit):
         os.remove(cfg)
     assert ','.join(json.loads(ok.stdout)['tags']) == 'chore,dev-env,website'
     assert "flow tag 'staging': not in the vocabulary" in bad.stdout + bad.stderr
+
+
+def test_a_rename_plan_gives_no_key_twice(kitbag):
+    nm = kitbag.plugin('naming')
+    cfg = {**nm.naming_cfg(), 'products': {'SHOP': 'Shop'}, 'areas': {'CAT': 'Catalogue'}}
+    keys = lambda *titles: nm.plan_rows({'product': 'SHOP', 'area': 'CAT', 'items': [{'title': t} for t in titles]}, cfg)
+    assert [r['key'][-1] for r in keys('Menu list opens', 'SHOP-CAT-001 [Bug] Cart opens', 'Search opens')] == ['2', '1', '3']
+    assert all(any('is on 2 items' in p for p in r['problems']) for r in keys('SHOP-CAT-001 [Bug] Cart opens', 'SHOP-CAT-001 [Bug] Menu opens'))

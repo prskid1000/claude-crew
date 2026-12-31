@@ -4,8 +4,8 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-91 budget · L94-221 names · L224-413 stopped · L416-456 run id · L459-706 launch ·
-  L709-836 workflow config"""
+Sections: L17-30 helpers · L33-91 budget · L94-221 names · L224-413 stopped · L416-456 run id · L459-708 launch ·
+  L711-838 workflow config"""
 import datetime, glob, json, re, struct
 import os.path as osp
 
@@ -556,7 +556,9 @@ def _launch_self(script, run, args_file, fnv, canon, plan, run_dir, verify, no_t
            'fnv': got, 'at': paths.kit_stamp(), **(proc.holder() or {})}
     from bossy.lib import budget as budget_lib, outcomes, testplan
     if s := stops.stop_for(run=run, tasks=[t for x in ad.get('agents') or [] if isinstance(x, dict) for t in util.item_tasks(x.get('items'))]):   # a stopped run or task starts no agent
-        print(stops.refusal(s, f'launch of {run}'))
+        ag = [x for x in ad.get('agents') or [] if isinstance(x, dict)]
+        held = [str(x.get('id')) for x in ag if stops.stop_for(run=run, tasks=util.item_tasks(x.get('items')))]
+        print(stops.refusal(s, f'launch of {run}') + (f". Only {', '.join(held)} {'is' if len(held) == 1 else 'are'} stopped: launch the other areas without {'it' if len(held) == 1 else 'them'}" if 0 < len(held) < len(ag) else ''))
         return 1
     if leaf.lower().startswith('buildy'):   # the owner's yes on briefy's plan summary (outcomes.plan_gate); supervise flags a run without
         rec['planDecision'] = outcomes.plan_gate(ad).get('id')
