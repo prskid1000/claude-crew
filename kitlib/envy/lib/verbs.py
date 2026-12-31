@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-25 base · L28-61 value formatting · L64-80 lane names in shown text · L83-97 process / lease / pool helpers ·
-  L100-386 verb helpers · L389-505 the verb · L508-757 verb bodies · L760-1203 service verb bodies · L1206-1226 entry verbs"""
+  L100-391 verb helpers · L394-510 the verb · L513-762 verb bodies · L765-1233 service verb bodies · L1236-1256 entry verbs"""
 import datetime, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -143,7 +143,9 @@ def exit_request(r):
 def wait_until(e, st_want, names, sec):
     """Poll status until all named services reach st_want, raising SystemExit(1) on failure or timeout."""
     from _kit.os_ import wait_change
-    want = list(names) if names else [s['name'] for s in config.env_services(e) if config.managed(s)]
+    want = list(names) if names else all_managed(e)
+    for n in want:
+        config.svc(e, n)   # raises for a name the env does not have: never 'up'
     why = ['']
 
     def step():   # a service's start / stop writes the state file: its folder's change wakes it; port and process states: the backstop
@@ -238,7 +240,8 @@ def show_status(env1, json_=None, up=None):
     for s in config.env_services(env1):
         x = st['services'].get(s['name']) or {}
         h = up[env1, s['name']]
-        ids = procs.svc_pids(env1, s, st, snap) if h else []
+        silent = not h and x.get('status') == 'up' and state.owned(x)
+        ids = procs.svc_pids(env1, s, st, snap) if h or silent else []
         listens = None
         if h and ids and os.name == 'nt':
             procs.get_port_pids(0)
@@ -250,6 +253,8 @@ def show_status(env1, json_=None, up=None):
         waiting = x.get('status') == 'waiting' and proc.pid_alive(x.get('waitPid'), x.get('waitStart')) if x.get('waitPid') else False
         if h:
             sta = 'up (external)' if not config.managed(s) else 'up' if state.owned(x) else 'up (adopted)'
+        elif silent:
+            sta = 'not answering'
         elif x.get('status') in ('starting', 'failed'):
             sta = x['status']
         elif waiting:
@@ -795,6 +800,13 @@ def _qa_refusal(e, ag):
     return None
 
 
+def _keep_end(l, p, old):
+    """The new lease l of a use / up: -Owner sets the end time, a plain repeat keeps a running one."""
+    if not p['owner'] and (old or {}).get('owner') and (clock.minutes_since(old.get('until')) or 0) < 0:
+        l.update(owner=True, until=old['until'])
+    return l
+
+
 def _v_use(p):
     e, ag, services = p['e'], state.AGENT, p['services']
     # a lease starts only what it names (+ deps): owner 2026-11-20 "a lane might not need all resources"
@@ -828,7 +840,7 @@ def _v_use(p):
                 x['leases'][ag] = {'services': list(dict.fromkeys(s for s in list((old or {}).get('services') or []) + names if s)),
                                    'repos': [r for r in ((old or {}).get('repos') or []) if r], 'release': config._int(x['release'].get('n')),
                                    'note': p['note'] or _s((old or {}).get('note')), 'lastUse': config.now(),
-                                   **leases.new_lease(ag, p['session'], mn if p['owner'] else 0)}   # no live holder: Prune frees it
+                                   **_keep_end(leases.new_lease(ag, p['session'], mn if p['owner'] else 0), p, old)}   # no live holder: Prune frees it
                 o.update(ok=True, rel=x['release'].get('n'))
             else:
                 o['why'] = f"train {_s(x['train'].get('id'))} is switching {', '.join(blocked)} ({_s(x['train'].get('phase'))})"
@@ -861,7 +873,14 @@ def _v_use(p):
 
 def _v_release(p):
     e, ag = p['e'], state.AGENT
-    state.update_state(e, lambda x: x['leases'].pop(ag, None))
+    o = {}
+    state.update_state(e, lambda x: o.update(had=x['leases'].pop(ag, None)))
+    if not o['had']:
+        held = [n for n in config.env_names() if ag in state.read_state(n)['leases']]
+        _say(f"[{e}] nothing released: {ag} has no lease here" + (f"; it still leases {', '.join(held)} (envy.py release -Env <env>)" if held else ' or on another env'))
+        if held:
+            raise SystemExit(1)
+        return
     config.event(e, 'release-lease', {'agent': ag})
     _say(f'[{e}] lease of {ag} released')
 
@@ -878,7 +897,9 @@ def _v_up(p):   # -Owner: the owner's hold for -Minutes (localEnv.ownerHoldMinut
     state.wake_deferred(e, until_done=True)
 
     def ch(x):
-        x['holds'][ag] = {'services': names, **leases.new_lease(ag, p['session'], mn if p['owner'] else 0)}
+        old = x['holds'].get(ag) or {}   # a second up adds its services
+        x['holds'][ag] = {'services': list(dict.fromkeys([*(old.get('services') or []), *names])),
+                          **_keep_end(leases.new_lease(ag, p['session'], mn if p['owner'] else 0), p, old)}
         x['suppress'] = None
     state.update_state(e, ch)
     _say(f"[{e}] holding {', '.join(names)} for {ag} {f'(owner) for {mn} min: unhold when done' if p['owner'] else 'while it is live (board beat / step / pid): unhold when done'}")
@@ -909,6 +930,8 @@ def _v_restart(p):   # down ends leases and stops dependents: this stops -Servic
     e = p['e']
     if not p['services']:
         raise RuntimeError('restart needs -Services <svc,..>')
+    for n in p['services']:
+        config.svc(e, n)
     order = [s for s in config.env_services(e) if s['name'] in p['services'] and config.managed(s)][::-1]
     def free(sv):
         for why in [w for w in (state.db_hold(e, s['name']) for s in sv) if w]:
@@ -916,7 +939,7 @@ def _v_restart(p):   # down ends leases and stops dependents: this stops -Servic
     free(order)   # a refusal comes before the first stop
     for s in order:
         free([s])   # a train may have started since
-        if procs.healthy(e, s):
+        if procs.running(e, s):
             procs.stop_svc(e, s, 'restarted')
         art = (state.read_state(e)['services'].get(s['name']) or {}).get('artifact')
         _say(f"[{e}] {s['name']} restarting{' from ' + _s(art) if art else ''}")
@@ -948,6 +971,8 @@ def _v_restart(p):   # down ends leases and stops dependents: this stops -Servic
 
 def _v_down(p):
     e = p['e']
+    for n in p['services']:
+        config.svc(e, n)
     names = list(dict.fromkeys(p['services'] + config.dependents(e, p['services']))) if p['services'] else all_managed(e)
     for why in [w for w in (state.db_hold(e, n) for n in names) if w]:   # the rest still stops (-All, a pause)
         _say(why)
@@ -955,20 +980,25 @@ def _v_down(p):
     o = {'lost': []}
 
     def ch(x):
-        for a in [a for a in x['holds'] if not x['holds'][a].get('tenant')]:   # a tenant import or drop ends its own claim
-            x['holds'][a]['services'] = [s for s in (x['holds'][a].get('services') or []) if s not in names]
-            if not x['holds'][a]['services']:
-                x['holds'].pop(a)
-        for a in list(x['leases']):
-            if [s for s in (x['leases'][a].get('services') or []) if s in names]:
+        for kind in ('holds', 'leases'):
+            for a, l in list(x[kind].items()):
+                left = [s for s in (l.get('services') or []) if s not in names]
+                if l.get('tenant') or len(left) == len(l.get('services') or []):   # a tenant import or drop ends its own claim; a task leases no service
+                    continue
+                l['services'] = left
                 o['lost'].append(a)
-                x['leases'].pop(a)
+                if not left:
+                    x[kind].pop(a)
         x['suppress'] = {'services': names, 'until': paths.kit_stamp('stored', _now_add(params.num('localEnv.downQuietMinutes')))}
     state.update_state(e, ch)
     if o['lost']:
-        _say(f"[{e}] ended the leases of {', '.join(o['lost'])}")
+        lost = list(dict.fromkeys(o['lost']))
+        _say(f"[{e}] taken out of the leases and holds of {', '.join(lost)}: {', '.join(names)}")
+        told = [a for a in lost if a.split('/')[0] != state.AGENT]
+        if told:
+            state.send_lease_notice(e, told, f"{state.AGENT} stopped {', '.join(names)}: your lease no longer holds them (use them again when you need them)")
     for s in [s for s in config.env_services(e) if s['name'] in names][::-1]:   # dependents first
-        if config.managed(s) and procs.healthy(e, s):
+        if config.managed(s) and procs.running(e, s):
             why = state.db_hold(e, s['name'])   # a train may have started while the dependents stopped
             if why:
                 _say(why)

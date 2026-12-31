@@ -1,7 +1,7 @@
 """envy state: per-env JSON state under file lock, process ownership, layer drops, leases, and idle services.
 Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-24 base · L27-147 state · L150-295 layer drops · L298-526 leases"""
+Sections: L22-24 base · L27-147 state · L150-295 layer drops · L298-529 leases"""
 import contextlib, datetime, json, os, re, shutil, time, uuid
 import os.path as osp
 
@@ -198,7 +198,7 @@ def write_layer_log(e, rn, was, kept, reqs, drop_why):
         sw = str((drop_why or {}).get(f"{rn}|{l.get('branch')}") or '')
         b = l.get('branch')
         why = (q.get('why') if q and q.get('why') else f'merged: {b} {sw}' if sw.startswith('merged') else f'orphan: {b} {sw}' if sw == 'branch and commit gone'
-               else f'conflict: {b} {sw}' if sw else f"drop: {b} by {q.get('agent')}" if q else f'left: {b}')
+               else f"{'conflict' if sw.startswith('conflicts') else 'left'}: {b} {sw}" if sw else f"drop: {b} by {q.get('agent')}" if q else f'left: {b}')
         leases.write_lease_log('release', 'env-layer', f'{e}/{rn}', {'agent': l.get('agent'), 'since': l.get('at')}, why)
 
 
@@ -320,6 +320,9 @@ def prune(st, e=''):
         if not leases.update_lease(h):
             ENV_LEASE_WHY[f'holds|{a}'] = f"reclaim: no live holder for {h.get('graceMin')} min" if h.get('graceMin') else 'owner hold ended'
             st['holds'].pop(a)
+    for v in [v for v in (st.get('services') or {}).values() if v and v.get('status') == 'starting']:   # its worker writes up / failed within seconds
+        if not owned(v) and (clock.minutes_since(v.get('startedAt')) or 0) >= 1:
+            v.update(status='down', why='its start died without a result')
     if not isinstance(st.get('notices'), dict):
         st['notices'] = {}
     for a in list(st['notices']):

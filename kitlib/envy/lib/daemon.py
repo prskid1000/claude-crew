@@ -490,7 +490,11 @@ def _train_switch_plan(c):
     if switch:
         phase('waiting for leases (switch-over)', c.block, c.affected)
         state.wait_leases(e, c.block, [], c.own)
-    c.prev_svc = {s['name']: _sv(st2, s['name']) for s in switch}
+    kept = st2.get('prevSvc') or {}   # a run that died in its switch-over: the row already names its unchecked build
+    c.prev_svc = {s['name']: {**_sv(st2, s['name']), **(kept.get(s['name']) or {})} for s in switch}
+    was = {n: {'release': p.get('release'), 'artifact': p.get('artifact')} for n, p in c.prev_svc.items()}
+    if was:
+        state.update_state(e, lambda x: x.update(prevSvc={**kept, **was}))   # until the release is recorded or rolled back
     c.flag = {'restored': False, 'reverted': [], 'fallback': False}
     c.kept_repos, c.rel_mark = [], None
 
@@ -618,6 +622,7 @@ def _train_restart_previous(c, rn, rs):
             continue
         try:
             def ch(z, s=s, art=art, p=p):   # a failed restart never leaves the rolled-back copy or release for the next lease
+                (z.get('prevSvc') or {}).pop(s['name'], None)
                 z['services'].setdefault(s['name'], {})['release'] = int(p.get('release') or 0)
                 if art:
                     z['services'][s['name']]['artifact'] = art
@@ -838,7 +843,7 @@ def run_restore(st, req, reqs=None):
             return
         artifacts.update(code.stage_artifacts(e, rn, tag) or {})
     ts = _tree_stopped()
-    stop = [s for s in config.env_services(e) if s.get('repo') and config.managed(s) and (procs.healthy(e, s) or s['name'] in ts)]
+    stop = [s for s in config.env_services(e) if s.get('repo') and config.managed(s) and (procs.running(e, s) or s['name'] in ts)]
     stop.reverse()   # dependents first
     phase(f"restore to {m.get('name')}: stopping {', '.join(s['name'] for s in stop)}", all_, list(env_repos))
     for s in stop:
@@ -919,6 +924,8 @@ def record_train(t):
                     pass   # never fails a release
                 x['release'].setdefault('repos', {})[rn] = repo_out[rn]
             x['release']['n'], x['release']['at'], x['release']['train'] = new_n, config.now(), TRAIN
+            for s in [s for s in config.env_services(e) if config.repo_of(e, s) in changed]:   # recorded: its build is the one to go back to
+                (x.get('prevSvc') or {}).pop(s['name'], None)
             for sn in artifacts:
                 if not x['services'].get(sn):
                     x['services'][sn] = {'status': 'down'}
@@ -1014,6 +1021,13 @@ def run_daemon(env, train='', start='', aot='', release=0, artifact=''):
     _loop(e)
 
 
+def _still_needed(e, name):
+    """Raises NotNeeded when no lease or hold asks for the service, or for one that depends on it, any more (a down, an unhold, a release)."""
+    st = state.read_state(e)
+    if not [l for l in [*st['leases'].values(), *st['holds'].values()] if name in config.closure(e, [x for x in (l or {}).get('services') or [] if x])]:
+        raise procs.NotNeeded(f'[{e}] {name}: no lease or hold needs it any more, not started')
+
+
 def _start_worker(e, name, release, artifact):
     s = config.svc(e, name)
     try:
@@ -1033,17 +1047,19 @@ def _start_worker(e, name, release, artifact):
             sink, out, errs = _SaySink(), sys.stdout, sys.stderr
             sys.stdout = sys.stderr = sink
             try:
-                procs.start_svc(e, s, int(release or 0), artifact or '', latest=True)
+                procs.start_svc(e, s, int(release or 0), artifact or '', latest=True, needed=lambda: _still_needed(e, name))
             finally:
                 sys.stdout, sys.stderr = out, errs
                 sink.close()
     except Exception as ex:
-        why = first_line(ex)
-        say(f'start of {name} failed: {why}')
+        why, off = first_line(ex), isinstance(ex, procs.NotNeeded)
+        say(f"start of {name} {'called off' if off else 'failed'}: {why}")
 
         def ch(z):
             z['services'].setdefault(name, {})
-            z['services'][name]['status'], z['services'][name]['why'] = 'failed', why
+            z['services'][name]['status'], z['services'][name]['why'] = 'down' if off else 'failed', why
+            if off:   # no try of the service
+                z['services'][name]['restarts'] = list(z['services'][name].get('restarts') or [])[:-1]
         state.update_state(e, ch)
 
 

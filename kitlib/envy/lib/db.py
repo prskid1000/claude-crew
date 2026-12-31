@@ -169,7 +169,9 @@ def test_smoke(e):
     """The env's smoke checks (url / login / cmd), each retried every 5 s until its timeoutSec -> None or '<name>: <why>'."""
     for c in _x(config.get_env_cfg(e).get('smoke')):
         if c.get('service') and not procs.healthy(e, config.svc(e, c['service'])):
-            continue   # skip while its service is idle
+            x = state.read_state(e)['services'].get(c['service']) or {}
+            if not (x.get('status') == 'up' and state.owned(x)):
+                continue   # skip while its service is idle; one that runs and gives no answer is checked
         until = time.monotonic() + float(c.get('timeoutSec') or 60)
         why, final = 'not run', False
         while True:
