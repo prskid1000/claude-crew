@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN; 5 where no pipeline runs them).
-Sections: L18-173 poms · L176-233 reactor · L236-336 engine · L339-715 java incremental
+Sections: L18-173 poms · L176-234 reactor · L237-337 engine · L340-716 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, json, os, re, time
 import os.path as osp
@@ -210,8 +210,9 @@ def add_reactor_test_flags(cmd, ck):
     stale = reactor_stale(need)
     if not stale:
         return plain()
-    with contextlib.suppress(OSError):
-        os.remove(osp.join(d, 'target', 'kit-main.stamp'))   # this run compiles main: check-stamps main skip
+    for old in ('kit-main.stamp', 'kit-main.key'):   # this run compiles main: check-stamps main skip (.key: its old name, main_skip takes it over)
+        with contextlib.suppress(OSError):
+            os.remove(osp.join(d, 'target', old))
     stale_rel = ', '.join(sorted(osp.relpath(p['dir'], root).replace('\\', '/') for p in stale.values()))
     if re.search(r'(^|\s)(-pl|--projects|-f|--file)(\s|=|$)', cmd):
         print(f'[check] reactor module(s) newer than their local-repo artefact: {stale_rel}; the test command has its own -pl / -f, '

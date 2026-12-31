@@ -285,3 +285,14 @@ def test_a_kill_behind_a_name_a_split_or_an_or(monkeypatch, tmp_path):
                py("import subprocess\nfrom shlex import split\nsubprocess.run(split('pkill node'))"), "node - <<'E'\nconst c = 'pkill'; require('child_process').spawnSync(c, ['node'])\nE", 'docker compose -f a.yml -p b down -v']
     fine = [py('import os\ndef up(p, s):\n    os.kill(p, s)\nup(4242, 0)'), 'docker compose logs -f down -v', 'docker compose exec down ls -v', "node - <<'E'\nconst c = 'git'; require('child_process').spawnSync(c, ['status'])\nE"]
     assert [c for c in refused if 'base-tool kill' not in bt(c)] == [] and [c for c in fine if 'base-tool kill' in bt(c)] == []
+
+
+def test_temp_root_counts_by_its_real_path_too(monkeypatch, tmp_path):
+    """write-place: a temp folder that is a link (macOS /tmp) passes by its real path, as tools name it."""
+    from _kit import os_
+    from crafty.lib import guard
+    (tmp_path / 'real').mkdir()
+    os_.dir_link(str(tmp_path / 'link'), str(tmp_path / 'real'))
+    monkeypatch.setenv('TEMP', str(tmp_path / 'link'))
+    roots = guard._Guard({'tool_name': 'Bash', 'tool_input': {'command': 'ls'}, 'cwd': str(tmp_path)}).tmp_roots
+    assert {str(tmp_path / 'link'), os.path.realpath(tmp_path / 'real')} <= set(roots)

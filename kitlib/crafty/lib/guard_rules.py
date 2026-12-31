@@ -851,8 +851,8 @@ class _CommandRules:
                         'through bossy.py decide ask.')
             if not process_gates.merge_held(repo):
                 envs = process_gates.live_targets(repo) if repo else []
-                if live and not envs and (unread or not repo):
-                    return ('kit guard: this merge names no repo the guard can read while some branches deploy to customers on merge: name it '
+                if (live or process_gates.some_repo_mr_only() or process_gates.no_pipeline_repo()) and not envs and (unread or not repo):
+                    return ('kit guard: this merge names no repo the guard can read while some repos hold merges, get no MR pipeline or deploy to customers on merge: name it '
                             f"(-R <group/repo>) or merge through python -X utf8 {kit_cmd('devtools')} merge <wt> <iid>.")
                 return (f"kit guard: {_s(repo)} has branches whose merge deploys to customers ({', '.join(envs)}): merge through python -X utf8 "
                         f"{kit_cmd('devtools')} merge <wt> <iid>, which reads the target and asks for the owner's word.") if envs else (
