@@ -151,7 +151,7 @@ def run(o, out):
         if r.returncode not in (0, 1, 5):
             out((r.stdout + r.stderr).strip()[-1500:])
         got = {i: [v for n, v in res.items() if n == i or n.startswith(i + '::')] for i in ids}
-        silent = list(dict.fromkeys([*(i for i, vs in got.items() if not vs or 'skip' in vs or {*vs} == {'never'}), *slow]))
+        silent = list(dict.fromkeys([*(i for i, vs in got.items() if not vs or {'skip', 'off'} & {*vs} or {*vs} == {'never'}), *slow]))
         if off := kt.param_overrides():
             out(f'{", ".join(off)} set: it proves nothing for the defaults, no test leaves the red list')
         for i in silent:

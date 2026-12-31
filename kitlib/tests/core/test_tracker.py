@@ -244,7 +244,7 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
         mp.setattr(ti, 'task_tags', lambda *a: [])
         mp.setattr(ti, '_naming_lines', lambda argv: [json.dumps(plan)])
         ti._retag('P1', str(tmp_path / 'retag-live.md'), False)
-        assert len(wrote) == 1 and wrote[0].startswith('edited by hand') and '**Old title:** A-1 Title' in wrote[0], wrote
+        assert len(wrote) == 1 and wrote[0].endswith('edited by hand') and '**Old title:** A-1 Title' in wrote[0], wrote
         views[:] = [{'id': 'P1', 'name': 'A-1 Title', 'status': 'open', 'description': 'old'}, {'id': 'P1', 'name': 'A-1 Renamed', 'status': 'open', 'description': 'old'}]
         with pytest.raises(SystemExit):   # renamed since the plan: its new name stays
             ti._retag('P1', str(tmp_path / 'retag-named.md'), False)
