@@ -73,7 +73,7 @@ def is_task(text, tf):
     if TASK_TEXT.search(text):
         return True
     names = _work_files(text)
-    return any(re.search(r'(?i)brief|^resume-', n) for n in names) or bool(names) and any(re.search(r'(?<![\w.-])' + re.escape(n), x) for x in _prompt(tf) for n in names)
+    return any(re.search(r'(?i)brief|^resume-', n) for n in names) or bool(names) and any(n in x and re.search(r'(?:(?<![\w.-])|(?<=(?<!\\)\\[nrt]))' + re.escape(n), x) for x in _prompt(tf) for n in names)   # raw JSON: a line break is \n
 
 
 def _prompt(tf):
