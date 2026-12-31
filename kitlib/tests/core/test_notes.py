@@ -646,6 +646,8 @@ def test_task_cue_reads_the_prompt_then_each_call(kit_env, tmp_path, monkeypatch
         assert '[topic]' in call(f'c{i}', 'Build it', tool_input={'command': cmd}, tool_response='abc-77'), cmd
     row = {'tool_input': {'file_path': 'D:/k/.state/todo.md'}, 'tool_response': 'abc-77'}
     assert '[topic]' not in call('l', 'Build it', **row) and '[topic]' in call('m', 'Build it, see D:/k/.state/todo.md', **row)   # another list names other tasks
+    assert '[topic]' not in call('n', 'Build it, see D:/k/.state/mytodo.md', **row)
+    assert ctx_hook._work_files(json.dumps({'c': 'x "D:\\k\\.state\\a\\b.md" /k/.state/c.json:3 /k/d.md ' + '/.state/a' * 4000})) == {'b.md', 'c.json'}
     notes.reset_seen('s8-a')   # a compaction: the prompt counts again
     assert '[topic]' in call('a', 'Build ABC-77', tool_input={'command': 'ls'})
     assert '[topic]' in call('e', 'Build it', tool_input={'command': 'ls'}, cwd='D:/r/x-abc-77')   # only the folder names the task
