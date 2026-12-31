@@ -116,7 +116,7 @@ _ENV_AT = [a + b for a in ('^', r'(?:[;&|({\n]|\$\()') for b in (r'\s*&\s*', r'\
 
 _TOK = re.compile(r'''(?s)(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'<>\\])+|>>?|<+|["'\\]''')   # shell words and redirect signs
 _DOC = re.compile(r'''(?ms)^([^\n]*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$''')
-_PS_DOC = re.compile(r'''(?ms)@(['"])[ \t]*\r?\n((?:(?!^\1@|@\1[ \t]*\r?$).)*)^\1@[ \t]*\|[ \t]*(?:&[ \t]*)?(?:[^\s;|&]*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?(?:[ \t]+-X[ \t]+\w+)*[ \t]*(?:-(?=\s|$)|$|;)''')
+_PS_DOC = re.compile(r'''(?ms)@(['"])[ \t]*\r?\n((?:(?!^\1@|@\1[ \t]*\r?$).)*)^\1@[ \t]*\|\s*(?:&[ \t]*)?(?:"(?:[^"\n]*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?"|'(?:[^'\n]*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?'|(?:[^\s;|&"']*[\\/])?(?:python[\d.]*|py|node)(?:\.exe)?)(?:[ \t]+(?:-[XW][ \t]+[\w:=]+|-[\w-][\w.:=-]*))*[ \t]*(?:-(?=\s|$)|(?=[\r\n;|]|\d?>|\Z))''')
 _MATH = re.compile(r'''("(?:\\.|[^"\\])*"|'[^']*'|\\(?:[ \t]#|.)|(?<![^\s;&|()])#[^\n]*)|\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]''')   # a > in them compares; a quoted text (group 1) stays
 
 
@@ -870,20 +870,20 @@ class _CommandRules:
         masked = re.sub(QUOTED_RX, lambda m: re.sub(r'[|;&\r\n]', '_', m.group(0)), docless)
         rx = (r'''(?im)(?:^|[;&|({]|\$\()\s*(?:&\s*)?(?:\w+=\S*\s+)*(?:\S*[\\/])?(?:glab|gh|curl)(?:\.exe)?\s(?:(?!&&)[^|;\n])*?(?:projects/(?P<p>[^/\s'"]+)/merge_requests|'''
                        r'''repos/(?P<o>[^/\s'"]+)/(?P<r>[^/\s'"]+)/pulls|merge_requests|pulls)/[^/\s'"]+/merge(?![\w-])(?:(?!&&)[^|;\n])*''')
+        from urllib.parse import unquote
         rms = [m for t in dict.fromkeys((docless, masked)) for m in re.finditer(rx, t)] if hold_set else ()
         for rm in rms:   # every call of the line: another's GET waives nothing
             if re.search(r'''(?i)(?:-X\s*|--method[\s=]+|--request[\s=]+)['"]?GET\b''', rm.group(0)):
                 continue
-            from urllib.parse import unquote
             why = hold_why(unquote(rm.group('p') or '') or (f"{rm.group('o')}/{rm.group('r')}" if rm.group('o') else ''), cwd_at(rm.string, rm.start()))
             if why:
                 self.deny(why)
-        for w, _, base, _ in self.shell_commands() if hold_set else ():   # the kit's own raw merge verb: devtools merge reads the holds and the local proof, this one does not
+        for w, _, base, _ in self.shell_commands(re.sub(join, ' ', raw)) if hold_set else ():   # the kit's own raw merge verb: devtools merge reads the holds and the local proof, this one does not
             k = next((k for k, x in enumerate(w) if re.search(r'(?i)(?:^|[\\/])(?:crafty|devtools)\.py$', x)), None)
             if k is None or [x.lower() for x in w[k + 1:k + 3]] != ['host', 'mr.merge']:
                 continue
-            x = ' '.join(w[k + 3:])
-            m = re.search(r'\brepo\W+([\w./-]+)', x) if x[:1] == '{' else re.match(r'([A-Za-z][\w./-]*)(?:!|\s+)\d+\b', x)
+            x = unquote(' '.join(w[k + 3:]).replace('\\', ''))
+            m = re.search(r'[{,]\s*repo\s*:\s*([^\s,}]+)', x) if x[:1] == '{' else re.match(r'([A-Za-z][\w./-]*)(?:!|\s+)\d+\b', x)
             u = host.mr_url_parts(x)
             if why := hold_why(u['repo'] if u else m[1] if m else '' if re.match(r'!?\d+\b', x) else '$', base):   # @file: no repo the guard can read
                 self.deny(why)
