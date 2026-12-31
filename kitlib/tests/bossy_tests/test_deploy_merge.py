@@ -466,10 +466,12 @@ def test_a_yes_to_a_list_takes_its_mrs_back_in(listed, capsys):
 
 
 @pytest.mark.real   # real git: what would ship is read from it
-def test_a_plain_yes_leaves_an_auto_target_no_worse_than_no_answer(listed, kit_conf, monkeypatch, capsys):
+def test_a_plain_yes_leaves_an_auto_target_no_worse_than_no_answer(listed, kit_conf, monkeypatch, capsys, tmp_path):
     """A target deploy.triggers deploys with no ask needs no list for a plain yes: the auto word covers it, the yes itself no commit; a limit or a no still stops."""
     import contextlib
     import io
+    import json
+    import os
     import re
     from types import SimpleNamespace
     from bossy.lib import deploys
@@ -482,8 +484,8 @@ def test_a_plain_yes_leaves_an_auto_target_no_worse_than_no_answer(listed, kit_c
         return SimpleNamespace(code=code, out=f.getvalue())
     monkeypatch.setattr(deploys.util, 'kit_cmd', check)
 
-    def say(answer, question='Deploy svc-prod now?', **kw):
-        assert decide('record', gate='deploy', item='svc-prod', question=question, answer=answer, source='askuser', **kw) == 0
+    def say(answer, question='Deploy svc-prod now?', item='svc-prod', **kw):
+        assert decide('record', gate='deploy', item=item, question=question, answer=answer, source='askuser', **kw) == 0
         out = capsys.readouterr().out
         return re.search(r'RECORDED (\S+)', out)[1], out
     did, out = say('Yes, deploy (Recommended)')
@@ -491,10 +493,26 @@ def test_a_plain_yes_leaves_an_auto_target_no_worse_than_no_answer(listed, kit_c
     kit_conf({'deploy': {'triggers': {'svc-prod': 'auto'}}, 'repos': [{'name': 'svc', 'checkout': str(k.co), 'target': 'main', 'deploys': [k.row]}]})
     did, out = say('Yes, deploy (Recommended)')
     assert k.ask(did=did) == '' and 'deploy.triggers' in k.out and 'refuse this yes' not in out
-    for a, q, kw in (('yes, only the login fix', 'Deploy svc-prod now?', {}), ('yes', 'Deploy svc-prod now: only the login fix?', {}), ('yes', 'Deploy svc-prod now?', {'mrs': ['svc!5']}), ('yes, tonight', 'Deploy svc-prod now?', {})):
-        assert 'given without one' in k.ask(did=say(a, q, **kw)[0]), (a, q, kw)
+    for a, q, kw in (('yes, only the login fix', 'Deploy svc-prod now?', {}), ('yes', 'Deploy svc-prod now: only the login fix?', {}), ('yes', 'Deploy svc-prod now?', {'mrs': ['svc!5']}), ('yes, tonight', 'Deploy svc-prod now?', {}),
+                     *((a, 'Deploy svc-prod now?', {}) for a in ('yes, deploy this MR', 'yes, deploy the MR', 'yes, both', 'yes, deploy them', 'yes, cherry-pick')),
+                     ('yes, deploy', 'Deploy svc-prod now?', {'item': 'svc-prod,svc!5'}), ('yes, deploy', 'Deploy TK-12 now?', {'item': 'svc-prod,TK-12'})):
+        did, out = say(a, q, **kw)
+        assert 'given without one' in k.ask(did=did) and ('no list' in out or a == 'yes, tonight' or 'only' in a + q), (a, q, kw, out)
     did, _ = say('yes')
     assert k.ask(did=did) == ''
+    # a run cut under the auto word: its child may still run, so neither no answer nor a yes to no list starts it again; a yes to its list does
+    from pokey.lib import deployed
+    row, rf, sha = {'target': 'svc-prod', 'branch': 'prod', 'ssh': {'deployCmd': 'x'}}, tmp_path / 'running.json', k.g('rev-parse', 'origin/prod')
+    k.ask()
+    listed_yes = k.yes('yes')
+
+    def start(word):
+        rf.write_text(json.dumps({'word': 'config', 'at': '2026-12-31T10:00:00', 'agent': 'a', 'commit': sha, 'pid': 0}), encoding='utf-8')
+        me = {'word': word or 'config', 'agent': 'opsy-1', 'repo': 'svc', 'target': 'svc-prod', 'mrs': [], 'commit': sha, 'at': '2026-12-31T11:00:00', 'pid': os.getpid()}
+        return deploys._claim_run(str(rf), row, me, word)
+    with monkeypatch.context() as m:
+        m.setattr(deployed, 'run_deploy_kind', lambda d, verb, a=None: False if verb == 'isRunning' else {})
+        assert 'was cut' in start('') and 'was cut' in start(did) and 'was cut' not in start(listed_yes)
     say('no')
     assert 'given without one' in k.ask(did=did)   # with no answer to point at, that no stops it too
 

@@ -6,11 +6,11 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-313 helpers · L316-373 deploy · L376-533 run · L536-550 health · L553-655 restart · L658-680 moved"""
+Sections: L20-293 helpers · L296-353 deploy · L356-514 run · L517-531 health · L534-636 restart · L639-661 moved"""
 import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
-from _kit import adapters, cli, config, host, jsonio, locks, log, paths, proc, stops
+from _kit import adapters, cli, config, decisions, host, jsonio, locks, log, paths, proc, stops
 from _kit.config import uniq as _uniq
 from bossy.lib import util
 
@@ -410,15 +410,16 @@ def _claim_run(rf, d, me, decision=''):
             return None
     was, why, ship = _read_run(rf), '', {}
     live = run_alive(was)
+    listed = next((r.get('list') for r in decisions.records() if str(r.get('id')) == me['word']), None)   # a yes given to no list goes on as the auto word does, no further
     if not live and not deployed.repeatable(d):
         if ask('isRunning'):
             why = "its deploy kind says one is in flight on this target (maybe another repo's): wait for it; this repo's: deploy record it, else run this again"
-        elif was and (me['word'] == 'config' or was.get('word') in ('', me['word'])):   # never restarted by itself or by the standing auto word: the cut run's child (ssh, a script) may still run
+        elif was and (me['word'] == 'config' or was.get('word') in ('', me['word']) or not listed):   # never restarted by itself or by the standing auto word: the cut run's child (ssh, a script) may still run
             ld = ask('lastDeploy')
             last = util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
             why = (f"the run of {_hhmm_s(util.parse_at(was.get('at'))) or f'an unreadable intent file {rf}'} (agent {was.get('agent') or '?'}, commit {str(was.get('commit') or '?')[:10]}) was cut or ended without a result; "
                    f"the target's last deploy: {_hhmm_s(last) if last else 'it cannot say'}. Check it there; it went out: deploy record -Env {me['target']} -Mrs <refs>; "
-                   f"it did not: {'a new word from a person' if was.get('word') not in ('', 'config') else f'delete {rf}'}")   # config: an auto target has no other word
+                   f"it did not: {'a new word from a person, given to its deploy list' if was.get('word') not in ('', 'config') else f'delete {rf}'}")   # config: an auto target has no other word
     if not why and not by_merge(d):   # a no, a withdraw or another use while the target was asked
         from bossy.lib.deploy_merge import carries_left_out, deploy_word, pin_refusal, unlisted
         word, rp = '' if me['word'] == 'config' else me['word'], config.repo_row(me['repo']) or {'name': me['repo']}

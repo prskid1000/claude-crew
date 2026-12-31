@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-637 supervise"""
+Sections: L16-638 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -183,12 +183,13 @@ def is_go(answer, gate='deploy', item=''):
 
 
 def auto_covers(rec, env):
-    """True when the standing auto word of env needs no yes and this one limits nothing (no MR, commit, list of a part, 'only'): with it the target is no worse off than with no answer."""
+    """True when the standing auto word of env needs no yes and this one limits nothing (all of its item asked, targets only; no MR, commit, 'only', 'this', 'both'): with it the target is no worse off than with no answer."""
     from crafty.lib import process_gates
     q = re.fullmatch(r'\W*(?:re-?)?deploy\s+(.+?)(?:\s+now)?\W*', str(rec.get('question') or '').lower())
-    its = {x.strip() for x in str(rec.get('item') or '').lower().split(',')}
-    return bool(auto_word(env) and q and set(re.split(r'[\s,]+', q[1])) <= its | {'and', ''} and is_go(rec_answer(rec), 'deploy', str(rec.get('item') or ''))
-                and not re.search(r'(?i)\b(?:only|just)\b', rec_answer(rec)) and not process_gates.deploy_word_pin(rec)['pinned'])
+    its = {x.strip() for x in str(rec.get('item') or '').lower().split(',')} - {''}
+    tgs = [d.get('target') for r in config.repos() for d in _ls(r.get('deploys')) if isinstance(d, dict) and d.get('target')]
+    return bool(auto_word(env) and q and set(re.split(r'[\s,]+', q[1])) - {'and', ''} == its and all(any(process_gates.deploy_covers(x, t) for t in tgs) for x in its) and is_go(rec_answer(rec), 'deploy', str(rec.get('item') or ''))
+                and not re.search(r'(?i)\b(?:only|just|mrs?|this|these|them|both|include|cherry[ -]?pick)\b', rec_answer(rec)) and not process_gates.deploy_word_pin(rec)['pinned'])
 
 
 def deploy_word_kind(answer, question='', gate='deploy', item=''):

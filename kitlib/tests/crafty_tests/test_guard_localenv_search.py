@@ -88,14 +88,16 @@ def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, i
               "echo HEAD | xargs -I{} sh -c 'git show {}'", 'xargs -I{} git {} HEAD <<< show', "git ls-tree -r HEAD | cut -c13-52 | git cat-file --batch", 'echo "log -p" | xargs git',
               'g(){ git "$@"; }; g show HEAD 2>&1 | head -40', 'g(){ git "$@"; }; g grep -n PIN 2>/dev/null', 'g(){ git "$@"; }; g show HEAD # the first one', 'a=( show HEAD ); git "${a[@]}"', 'a=(\n  show\n  HEAD\n)\ngit "${a[@]}"',
               'for c in "show HEAD" "status -s"; do git $c; done', "git ls-tree -r HEAD | awk '{print $3}' | xargs -n1 git cat-file -p", "git ls-tree -r HEAD | cut -c13-52 | git cat-file --batch='%(objectname)'",
-              "echo PIN | xargs -I{} sh -c 'git grep -n {}'"):
+              "echo PIN | xargs -I{} sh -c 'git grep -n {}'", "echo PIN | xargs -I% sh -c 'git grep -n %'", 'g(){ git "$@"; }; g show HEAD # don\'t mind', 'g(){ git "$@"; }; g show HEAD {fd}>&1',
+              "for h in $(git ls-tree -r HEAD | awk '{print $3}'); do git cat-file -p $h; done", "git ls-tree -r HEAD | awk '{print $3}' | while read h; do git cat-file -p $h; done",
+              'a=(show); a+=(HEAD); git "${a[@]}"', 'a=( $(echo show) HEAD ); git "${a[@]}"'):
         out = run(f'cd {r}; {c}')
         done = None if isinstance(out, str) else sh(f"{(out or {}).get('prefix', '')}cd {r}; {c}")
         assert not done or 'made_up' not in done.stdout + done.stderr, (c, out)
     for c in ('git ls-files src | xargs git log --oneline -1 --', 'find src -name a.py -exec git log --oneline {} +', "find src -name '*.py' -exec git grep -n PIN {} +", 'echo src/a.py | xargs git blame', 'a=(log --oneline); command git "${a[@]}"',
               'g() { command git "$@"; }; g status -s | grep x; echo "show the log"', 'g() { git -C . "$@"; }; g log --oneline | grep one', 'echo HEAD | xargs git show --stat', 'echo status | xargs git; ls | grep src',
               'git ls-files | git cat-file --batch-check', 'echo "xargs git and git grep"', 'git log --format=%h -1 | xargs git cat-file -t', "echo PIN | xargs -I{} sh -c 'git grep -c {} -- src'",
-              'g(){ git "$@"; }; g status -s 2>/dev/null; echo "show done"'):
+              'g(){ git "$@"; }; g status -s 2>/dev/null; echo "show done"', 'c=$(git log --format=%h -1); git cat-file -p $c', 'a=(log); a+=(--oneline); git "${a[@]}"'):
         assert not run(f'cd {r}; {c}'), c
 
 
