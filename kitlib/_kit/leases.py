@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L22-25 time · L28-75 holders · L78-436 leases
+Sections: L22-25 time · L28-75 holders · L78-437 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -261,6 +261,7 @@ def update_lease(l):
     if l.get('owner') or (l.get('until') and not l.get('agent') and not l.get('holderPid')):
         return False
     if not _dt(l.get('seen')):
+        _dead_since(l, now, alive=True)   # an earlier holder of the same name: its time is not this one's
         l['seen'] = paths.kit_stamp('stored', now)   # never seen live, or a malformed stamp
     if l.get('graceMin') is None:
         l['graceMin'] = float(param('idle.graceMinutes'))   # read once: a running grace keeps its value

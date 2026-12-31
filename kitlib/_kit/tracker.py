@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-438 helpers · L441-652 reads · L655-1428 writes · L1431-1541 prior ·
-  L1544-1553 moved
+Sections: L35-84 hooks · L87-177 setup · L180-438 helpers · L441-654 reads · L657-1461 writes · L1464-1574 prior ·
+  L1577-1586 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import collections, contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -525,7 +525,7 @@ def _plain_markers(v):
         v['description'], v['descriptionRaw'] = pl, raw
 
 
-_NO_STATUS = r'(?i)\b(no|unknown|invalid) (matching )?status\b|\bstatus(es)?\b[^.\n]{0,40}\b(not found|(does|do) not exist|invalid)\b'
+_NO_STATUS = r'(?i)\b(no|unknown|invalid) (matching )?status\b|\bstatus(es)?\b[^.\n]{0,40}\b(not found|(does|do) not exist|invalid)\b|\bdoes not exist for the field .?status\b|\binvalid value\b[^.\n]{0,20}\bstatus\b'
 
 
 def get_tasks(list_id='', status='', mine=None, strict=False):
@@ -576,9 +576,11 @@ def get_tasks(list_id='', status='', mine=None, strict=False):
     return out
 
 
-def get_comments(task_id):
-    """Get-TrackerComments: sorted by date."""
+def get_comments(task_id, strict=False):
+    """Get-TrackerComments: sorted by date. strict: no list raises (unread is not "none there")."""
     cs = tr_a('comments', {'id': task_id})
+    if strict and not isinstance(cs, list):
+        raise RuntimeError(f'tracker: timed out or no answer reading the comments of {task_id}')   # transient: tried again
     return sorted([c for c in (cs if isinstance(cs, list) else []) if isinstance(c, dict)], key=lambda c: str(c.get('date') or ''))
 
 
@@ -680,10 +682,12 @@ def _outbox_add(op, i, arg, why, back='', **more):
     return f'QUEUED {op} {i} (network; outbox replays it)'
 
 
-def _outbox_drop(i, kind):
-    """The queued older texts of a kit comment go: a newer one is written now."""
+@contextlib.contextmanager
+def _replacing(i, kind):
+    """The queued older texts of a kit comment go while a newer one is written; a write that fails puts them back."""
     f = kit_path('outbox')
-    if _REPLAY or f'"kind":{json.dumps(kind)}' not in (read_text(f) or ''):
+    if DRY or _REPLAY or f'"kind":{json.dumps(kind)}' not in (read_text(f) or ''):
+        yield
         return
 
     def old(l):
@@ -694,11 +698,18 @@ def _outbox_drop(i, kind):
         return isinstance(e, dict) and e.get('kind') == kind and str(e.get('id')) == str(i)
     with locked(f):
         rows = [x for x in (read_text(f) or '').splitlines() if x.strip()]
-        left = [x for x in rows if not old(x)]
+        gone, left = [x for x in rows if old(x)], [x for x in rows if not old(x)]
         if left:
             write_atomic(f, '\n'.join(left) + '\n')
         elif rows:
             os.remove(f)
+    try:
+        yield
+    except BaseException:
+        if gone:
+            with locked(f):
+                write_atomic(f, '\n'.join(gone + [x for x in (read_text(f) or '').splitlines() if x.strip()]) + '\n')
+        raise
 
 
 def write(op, task_id, arg, call, back='', **more):
@@ -759,13 +770,18 @@ def flush_outbox(dry_run=False):
                 if e.get('op') == 'status':
                     if e['id'] in sent:   # the kit's own earlier row moved it, not a person
                         e['was'] = sent[e['id']]
-                    now = _moved_since(e)
+                    w = _live_task(e['id']) if tr_can('view') else None
+                    now = _moved_since(e, w)
                     if now:
                         out.append(f"DROPPED status {e['id']} -> {e['arg']} (queued {e.get('at')}): the task moved from '{e['was']}' to '{now}' since")
                         continue
-                    r = hook('send_queued_status')(e['id'], e['arg'], e.get('back') or '')
+                    st = _scope_role(e['arg'], str((w or {}).get('list') or ''))
+                    if not st:
+                        out.append(f"DROPPED status {e['id']} -> {e['arg']} (queued {e.get('at')}): its scope has no such status")
+                        continue
+                    r = hook('send_queued_status')(e['id'], st, (e.get('back') or '') if e.get('was') or not w else '')   # decided unseen: only a usual step from where it is now
                     if not re.match(r'dropped|QUEUED', str(r or '')):
-                        sent[e['id']] = e['arg']
+                        sent[e['id']] = st
                 elif e.get('op') == 'kit-comment':
                     r = _set_kit_comment(e['id'], e['kind'], e['arg'])
                 else:
@@ -794,12 +810,29 @@ def flush_outbox(dry_run=False):
     return out
 
 
-def _moved_since(e):
-    """The live status of a queued status write's task when it is no longer the one the write was decided on, else ''. A failed read raises."""
-    if not e.get('was') or not tr_can('view'):
+def _live_task(i):
+    """The task as it is now; an empty answer raises as a lost network does."""
+    clear_memo(i)
+    t = get_task(i)
+    if not any((t or {}).get(k) for k in ('name', 'status', 'list')):
+        raise RuntimeError(f'tracker: timed out or no answer reading {i}')
+    return t
+
+
+def _scope_role(st, sc):
+    """The role to set in a scope: failedReview falls back to inProgress; '' when the scope has no such status."""
+    from . import steps
+    has = lambda s: not sc or s not in statuses() or bool(list(hook('role_names')(s, sc)))
+    if st == 'failedReview' and not has(st) and not status_off('inProgress') and steps.step('steps.tracker.failedReview') != 'off':
+        st = 'inProgress'
+    return st if has(st) else ''
+
+
+def _moved_since(e, w):
+    """The live status of a queued status write's task (w) when it is no longer the one the write was decided on, else ''."""
+    now = str((w or {}).get('status') or '')
+    if not e.get('was'):
         return ''
-    clear_memo(e['id'])
-    now = str((get_task(e['id']) or {}).get('status') or '')
     same = now.lower() == str(e['was']).lower() or status_is(now, str(e['was'])) or status_is(now, str(e['arg']))
     return '' if not now or same else now
 
@@ -818,9 +851,7 @@ def _comment_there(i, text, at=None):
     A read that fails raises: unknown is not "not there"."""
     from .markdown import letters
     clear_memo(i)
-    want, cs = letters(tr_text(text)), tr_a('comments', {'id': i})
-    if not isinstance(cs, list):
-        raise RuntimeError(f'tracker: timed out or no answer reading the comments of {i}')   # transient: tried again
+    want, cs = letters(tr_text(text)), get_comments(i, strict=True)
     age = minutes_since(at) if at else None
     utc = lambda d: f'{d}Z' if re.fullmatch(r'\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d', str(d or '')) else d   # tr_date: UTC without a zone
     since = lambda c: age is None or (a := minutes_since(utc(c.get('date')))) is None or a <= age + 5   # param-ok: clock slack
@@ -851,19 +882,15 @@ def set_status(task_id, key, back='', deployed=''):
     if not DRY and tr_can('view'):
         from .net import transient
         try:
-            clear_memo(task_id)
-            was = get_task(task_id)
-            if not any((was or {}).get(k) for k in ('name', 'status', 'list')):
-                raise RuntimeError(f'tracker: timed out or no answer reading {task_id}')
+            was = _live_task(task_id)
         except Exception as e:   # never set unseen: a lost read waits in the outbox (after the gates below), any other error is the answer
             if not transient(str(e)):
                 raise
             was, unread = None, e
     sc = str((was or {}).get('list') or '')
-    if fix and sc and not list(hook('role_names')(st, sc)) and not status_off('inProgress'):
-        st = 'inProgress'
+    st = _scope_role(st, sc) or st
     st = hook('in_test_write')(task_id, raw, st, deployed, sc, True)
-    if sc and st in statuses() and not list(hook('role_names')(st, sc)):
+    if _scope_role(st, sc) != st:
         skip = f"SKIPPED: {task_id} kept '{(was or {}).get('status')}': scope {sc} has no {st} status (step skipped; crafty.py tracker roles {sc})"
         print(f'tracker: {skip}')
         return skip
@@ -911,10 +938,10 @@ def comment_sig(text):
     return letters(re.sub(r'(?i)\\?\[kit:[^\]\\]*\\?\]', '', str(text or '')))[:60]
 
 
-def head_comments(task_id, heading, match=None):
+def head_comments(task_id, heading, match=None, strict=False):
     """Get-TrackerHeadComments: comments whose first line is the heading."""
     from .markdown import head_text
-    return [c for c in get_comments(task_id) if c.get('id') and head_text(c.get('text'), heading) and (not match or match(c))]
+    return [c for c in get_comments(task_id, strict) if c.get('id') and head_text(c.get('text'), heading) and (not match or match(c))]
 
 
 def _empty_kind(task_id, kind):
@@ -935,8 +962,8 @@ def set_comment(task_id, kind, text, heading='', match=None):
     if not body.strip():
         raise _empty_kind(task_id, kind)
     hook('assert_code')(kind, body, task_id)
-    _outbox_drop(task_id, kind)
-    return write('kit-comment', task_id, body, lambda: _set_kit_comment(task_id, kind, body), kind=kind)
+    with _replacing(task_id, kind):
+        return write('kit-comment', task_id, body, lambda: _set_kit_comment(task_id, kind, body), kind=kind)
 
 
 def _set_kit_comment(task_id, kind, body):
@@ -967,7 +994,7 @@ def _set_kit_comment(task_id, kind, body):
             if transient(str(e)):
                 raise
             write_log('calls', 'comment-index-stale', {'task': task_id, 'kind': kind, 'error': str(e)})
-    cs = get_comments(task_id) if tr_can('comments') else []
+    cs = get_comments(task_id, strict=True) if tr_can('comments') else []
     olds = [c for c in cs if c.get('id') and (re.search(r'(?i)\\?\[kit:' + re.escape(kind) + r'\\?\]\s*$', str(c.get('text') or '')) or (last and comment_sig(c.get('text')) == last))]
     old = olds[-1] if olds else None
     if old and edit:
@@ -994,7 +1021,6 @@ def _set_kit_comment(task_id, kind, body):
 
 def set_head_comment(task_id, kind, text, heading='', match=None):
     """Set-TrackerHeadComment: the comment found by heading edited (extras deleted); text may be a callable run under the lock."""
-    from .markdown import letters, md_to_plain
     if callable(text):
         text = text()
     if not str(text or '').strip():
@@ -1005,7 +1031,14 @@ def set_head_comment(task_id, kind, text, heading='', match=None):
     hook('assert_code')(kind, body, task_id)
     if not adapters.ADAPTERS.get('tracker', {}).get(_ensure()) and not adapters.load('tracker', TYPE):
         raise RuntimeError(f"tracker: no adapter for type '{TYPE}'")
-    al = head_comments(task_id, heading, match)
+    with _replacing(task_id, kind):
+        return _set_head_comment(task_id, kind, body, heading, match)
+
+
+def _set_head_comment(task_id, kind, body, heading, match):
+    """set_head_comment's write."""
+    from .markdown import letters, md_to_plain
+    al = head_comments(task_id, heading, match, strict=tr_can('comments'))
     first, extra, cid, r = (al[0] if al else None), al[1:], None, None
     if first and tr_can('commentEdit'):
         clear_memo(task_id)
@@ -1014,7 +1047,7 @@ def set_head_comment(task_id, kind, text, heading='', match=None):
     elif al and not tr_can('commentDelete') and letters(al[-1].get('text')) == letters(md_to_plain(body)):
         return None
     else:
-        r = add_comment(task_id, body, kind)
+        r = add_comment(task_id, body, kind, keyed=True)
         if str(r).startswith('QUEUED'):
             return r
         ids = {c['id'] for c in al}

@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-31 once · L34-294 io · L297-342 state · L345-454 tracking
+Sections: L10-31 once · L34-302 io · L305-350 state · L353-462 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -137,8 +137,16 @@ def write_atomic(path, text, volatile=None):
                 return
     os.makedirs(osp.dirname(p), exist_ok=True)
     tmp = f'{p}.{os.getpid()}.tmp'
-    with open(tmp, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(text)
+    try:
+        with open(tmp, 'w', encoding='utf-8', newline='') as fh:
+            if os.name != 'nt' and osp.isfile(p):   # a file of logins stays its owner's
+                with contextlib.suppress(OSError):
+                    os.fchmod(fh.fileno(), os.stat(p).st_mode & 0o777)
+            fh.write(text)
+    except BaseException:   # a half file never stays: its text may be a login
+        with contextlib.suppress(OSError):
+            os.remove(tmp)
+        raise
     for i in range(41):
         try:
             os.replace(tmp, p)

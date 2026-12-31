@@ -7,7 +7,7 @@ Hooks: guard_client.py (Read) and guard.py (Edit / Write) inject_path, ctx_hook.
 Outputs: note files, use.json, one 'retired' signals row per retired note (a save of its text again: a 'regression' row), <cache>/notes-index.json, <cache>/guard-reads/<session>-<agent>.notes*
 (seen once per agent), <kit>/rules/notes/ (the harness view: role-less always notes and path rules, git-ignored); render: a product repo's CLAUDE.md and area files.
 Exit codes: 0 ok · 1 refused, similar or not found · 2 usage.
-Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1118 write · L1121-1335 tidy · L1338-1349 moved"""
+Sections: L16-180 model · L183-450 select · L453-737 hook · L740-1122 write · L1125-1339 tidy · L1342-1353 moved"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -787,7 +787,11 @@ def commit_org_terms(revs, terms, root=None):
         stem = t.rstrip('*')
         rx.append((t, re.compile(r'(?<![\w-])' + re.escape(stem) + ('' if t.endswith('*') else r'(?![\w-])'), 0 if stem != stem.lower() else re.I)))
     for r0 in revs if rx else []:
-        for line in str(proc.git(root or paths.KIT_DIR, 'show', '--format=', '--unified=0', '--no-color', r0).out or '').splitlines():
+        r = proc.git(root or paths.KIT_DIR, 'show', '--format=', '--unified=0', '--no-color', r0)
+        if r.code or r.timed_out:   # unread is not clean
+            hits.append(f"ORG TERM    commit {r0[:8]} was not searched for org terms (git show {'timed out' if r.timed_out else f'exit {r.code}'}): push again")
+            continue
+        for line in str(r.out or '').splitlines():
             if not line.startswith('+') or line.startswith('+++'):
                 continue
             hit = next((t for t, x in rx if x.search(line)), None)

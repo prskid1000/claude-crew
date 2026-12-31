@@ -466,6 +466,9 @@ def test_the_grace_starts_at_the_first_dead_look(kit_env, monkeypatch):
     assert look(12) is True
     alive['v'] = False
     assert [look(13), look(22), look(24)] == [True, True, False]   # a live look in between: a new grace
+    old = {'agent': 'e'}
+    leases._dead_since(old, dt.datetime(2026, 1, 1, tzinfo=dt.timezone.utc))
+    assert leases.update_lease({'agent': 'e'}) is True   # a later holder of the same name has its own
 
 
 def test_slot_kept_while_its_board_row_beats(kit_env, monkeypatch):
