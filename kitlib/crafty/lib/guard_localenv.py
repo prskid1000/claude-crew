@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-75 deployed-env · L77-151 large-writes · L153-254 secrets · L257-294 private files ·
-  L297-430 path words · L433-2023 private reads · L2026-2061 full-tests"""
+  L297-430 path words · L433-2068 private reads · L2071-2106 full-tests"""
 import functools
 import os
 import re
@@ -1121,8 +1121,9 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
         odd = 'a private file a fetched commit may hold (fetch in a call of its own, then search)'
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
         s = _bare(s if isinstance(s, str) else ''.join(s))
-        if hit := _git_grep(s, at, full, stores, odd or not cwd, left, skips if typed else None) or _git_patch(s, at, full, stores, odd or not cwd, left):
-            return hit
+        for x in (s, _git_fed(s, text)):
+            if hit := x and (_git_grep(x, at, full, stores, odd or not cwd, left, skips if typed else None) or _git_patch(x, at, full, stores, odd or not cwd, left)):
+                return hit
     return ''
 
 
@@ -1233,6 +1234,41 @@ def _loop_revs(text, ops):
     return out
 
 
+def _no_redirects(st):
+    """A statement without its redirects, in and out."""
+    return re.sub(r"""("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|\d*[<>]+&?\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s<>|;&"'()]+)""", lambda m: m.group(1) or ' ', _no_targets(st))
+
+
+_GIT_PRINTS = re.compile(r'(?<![\w./-])(?:grep|show|diff|difftool|log|whatchanged|stash|format-patch|range-diff|diff-(?:tree|index|files))(?![\w./=-])[^|;&()<>`\n]*')
+
+
+def _git_fed(script, text):
+    """The git commands a script runs whose own command word comes from elsewhere (echo grep x | xargs git, a=(show HEAD); git "${a[@]}", sh -c 'git "$@"' _ grep x):
+    git with each grep, show, diff .. that stands as data in the call, a line each; '' when git's word is known or nothing in the call can be it."""
+    from crafty.lib.guard_basetools import split_shell_statements
+    out = []
+    for st in (x for s in split_shell_statements(script, 'Bash') for x in s if re.search(r'\bgit\b', x)):
+        W = _words(_no_redirects(st))
+        g = next((k for k, w in enumerate(W) if re.fullmatch(r'(?:.*[\\/])?git(?:\.exe)?', w.lstrip('({'))), len(W))
+        k = g + 1
+        while k < len(W) and W[k][:1] == '-':
+            k += 2 if W[k] in ('-C', '-c', '--git-dir', '--work-tree', '--namespace', '--config-env') else 1
+        fed = any(re.fullmatch(r'(?:.*/)?(?:xargs|parallel)', w) for w in W[:g])
+        held = [w[2:] or n for w, n in zip(W[:g], W[1:g + 1]) if fed and re.match(r'-[Ii]', w)]   # xargs -I% git % x
+        if g >= len(W) or not (fed if k >= len(W) else W[k][:1] in ('$', '`', '@') or any(h in W[k] for h in held)):
+            continue
+        plain = re.sub(r'\\[nt0]', ' ', text)   # printf 'grep\nx'
+        rest = [w for w in W[k + 1:] if not re.search(r'[$`]', w) and w not in ('\\', ';', '\\;', '+', '{}')]
+        for m in _GIT_PRINTS.finditer(re.sub(r"""["']""", '', plain.replace(',', ' ') if W[k:k + 1] and W[k][:1] == '@' else plain)):
+            if re.search(r'(?:^|[|;&(){\n]|\b(?:do|then|else|if|while|until|xargs|git|time|command|timeout \S+))\s*$', m.string[:m.start()]) and m.string[max(0, m.start() - 2):m.start()] != '=(':
+                continue   # a command of its own, or git's word already
+            tail = [w for w in _words(m.group(0)) if w != '\\']   # find .. \;
+            for args in ([*tail, *rest], [tail[0], *rest]) if rest else (tail,):
+                line = ' '.join(shlex.quote(w) for w in [*W[g + 1:k], *args])
+                out.append(('command ' if [w for w in W[:g] if not re.match(r'\w+=', w)] else '') + f'git {line}')
+    return '\n'.join(dict.fromkeys(out[:12]))
+
+
 def _git_grep(text, bases, full, stores, lost=False, left=None, skips=None):
     """The tracked private file a git grep of the text would print a line of: git itself is asked; an option or commit it does not know counts as a match.
     skips: takes a search that can run through skip_private's git."""
@@ -1258,6 +1294,14 @@ def _git_grep_one(text, W, k, bases, full, stores, lost, left, seen, asked):
     """One git grep of _git_grep: its words, where grep stands in them."""
     git = _g('_git')
     end = W.index('--', k) if '--' in W[k:] else len(W)
+    find = any(re.match(r'-(?:exec|ok)', w) for w in W[:k])
+    if find:   # find's own words are none of git's; {} is any file but where find names only code files
+        ends = [w for w in W[k:] if w not in ('\\', ';', '\\;', '+')]
+        names = [b for a, b in zip(W, W[1:k]) if a in ('-name', '-iname')]
+        some = names if '-o' not in W[:k] and names and all(_PRIV_CODE_GLOB.search(x) for x in names) else []
+        if '{}' in ends:
+            ends = [w for w in ends if w not in ('{}', '--')] + ['--', *(f':(top,glob)**/{x}' for x in some)]
+        W, end = [*W[:k], *ends], ends.index('--') + k if '--' in ends else k + len(ends)
     A, spec, pats, ops, odd = W[k + 1:end], W[end + 1:], [], [], any(x.lower().startswith('grep.') for x in W[:k])
     while A:
         x = A.pop(0)
@@ -1279,7 +1323,8 @@ def _git_grep_one(text, W, k, bases, full, stores, lost, left, seen, asked):
         pats, ops = ops[:1], ops[1:]
     odd = odd or not pats or any(re.search(r'\$[\w{(]|`', p) for p in pats)
     typed, ops = ops, _loop_revs(text, ops)
-    if 'xargs' in W[:k] or any(re.search(r'[$`]', x) for x in ops):
+    spec = [x for x in spec if '{}' not in x]
+    if 'xargs' in W[:k] or any('{}' in x for x in ops) or any(re.search(r'[$`]', x) for x in ops):
         return ('a private file an old commit may hold (name the commits as words, no $ and no loop: list them in a call of its own, git log --format=%h or git branch -r, '
                 'then git grep <pattern> <hash> <hash> -- <folder>, or for c in <hash> <hash>; do git grep <pattern> $c -- <folder>; done)')
     given, at = spec, [W[i + 1] for i, x in enumerate(W[:k]) if x == '-C']
@@ -1425,7 +1470,7 @@ def _git_patch(text, bases, full, stores, lost=False, left=None):
     for st in (x for t in (_with_vars(f'{loops}\n{text}') if loops else [text]) for s in split_shell_statements(t, 'Bash') for x in s if re.search(r'\bgit\b', x)):
         while st.count(')') > st.count('(') and st.rstrip()[-1:] == ')':   # (cd x && git diff)
             st = st.rstrip()[:-1]
-        W = _words(re.sub(r"""("(?:[^"\\]|\\.)*"|'[^']*'|\\.)|\d*[<>]+&?\s*(?:"[^"\n]*"|'[^'\n]*'|[^\s<>|;&"'()]+)""", lambda m: m.group(1) or ' ', _no_targets(st)))
+        W = _words(_no_redirects(st))
         k = next((k for k, w in enumerate(W) if re.fullmatch(r'(?:.*[\\/])?git(?:\.exe)?', w.lstrip('({'))), len(W))
         first = next((w.lower() for w in W[:k] if not re.match(r'\w+=', w)), 'xargs')
         if first.lstrip('({') and first not in _CL_SKIP | {'find', 'fd', 'watch', 'winpty', 'parallel', 'setsid'}:
@@ -1442,9 +1487,9 @@ def _git_patch(text, bases, full, stores, lost=False, left=None):
         if k >= len(W):
             continue
         A = W[k + 1:] + (['-p'] if shows and W[k:k + 2] == ['stash', 'show'] else [])
-        fed = fed or W[k] == 'fast-export' or W[k] == 'archive' and not any(re.match(r'-o|--ou', x) for x in A)
+        fed = fed or any('{}' in x for x in A) or W[k] == 'fast-export' or W[k] == 'cat-file' and '--batch' in A or W[k] == 'archive' and not any(re.match(r'-o|--ou', x) for x in A)
         tree = W[k] == 'archive'
-        query = (['log'], A[A.index('--') + 1:] if '--' in A else [x for x in A if x[:1] != '-'][1:] if tree else []) if W[k] in ('fast-export', 'archive') and fed else _patch_query(W[k], A)
+        query = (['log'], A[A.index('--') + 1:] if '--' in A else [x for x in A if x[:1] != '-'][1:] if tree else []) if W[k] in ('fast-export', 'archive') and fed or W[k] == 'cat-file' and '--batch' in A else _patch_query(W[k], A)
         if not query:
             if change := _moved(W[k], A):
                 moved.append(change)

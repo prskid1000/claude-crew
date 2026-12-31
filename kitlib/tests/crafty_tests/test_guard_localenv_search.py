@@ -80,6 +80,19 @@ def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, i
               *(f'cd {r}; git grep PIN; {x} grep PIN' for x in ('timeout 9 git', 'nohup git', 'command git', 'env git', 'exec git', '/mingw64/bin/git')),   # the same search twice, the second past the shell function
               f'cd {r}; bash -c "git grep PIN"', f'cd {r}; git() {{ command git "$@"; }}; git grep PIN', f'cd {r}; unset -f git; git grep PIN', f'cd {r}; git -c alias.g=grep g PIN', f'cd {r}; git show HEAD:.env', f'cd {r}; git grep PIN; cat .env', f"cd {r}; perl -e 'print `git grep PIN`'", f"cd {r}; perl -e 'print `g\"\"it grep PIN`'", f'cd {r}; perl -e "print \\`g""it grep PIN\\`"; git grep PIN src', f'cd {r}; perl -e "print \\`git grep PIN\\`"', f'cd {r}; perl -e "print \\`git grep P`echo IN`\\`"'):   # hidden-ok: nothing runs
         assert isinstance(run(c), str), c
+    # git started by another program, or its command word from elsewhere (N633): refused, or it runs and prints no private line
+    for c in ('find . -maxdepth 1 -name src -exec git grep PIN \\;', 'find . -type f -exec git grep PIN -- {} \\;', 'find . -type d -exec git grep PIN {} +', "find . -name a.py -exec sh -c 'git \"$@\"' _ grep PIN \\;",
+              'echo grep PIN | xargs git', 'echo grep PIN | xargs -n2 git -C .', 'echo grep PIN | xargs env git', 'echo grep | xargs -I% git % PIN', "printf 'grep\\nPIN\\n' | xargs git", 'xargs git <<< "grep PIN"',
+              'a=(grep PIN); command git "${a[@]}"', 'a=(grep PIN); git "${a[@]}"', 'set -- grep PIN; command git "$@"', 'g() { git "$@"; }; g grep PIN', "sh -c 'git \"$@\"' x grep PIN", "bash -c 'git $0 PIN' grep",
+              'command git $(echo grep) PIN', 'git grep PIN; echo grep PIN | xargs git', 'echo show HEAD | xargs git', 'a=(show HEAD); command git "${a[@]}"', 'g() { git "$@"; }; g show HEAD', 'for v in status show; do git $v HEAD; done',
+              "echo HEAD | xargs -I{} sh -c 'git show {}'", 'xargs -I{} git {} HEAD <<< show', "git ls-tree -r HEAD | cut -c13-52 | git cat-file --batch", 'echo "log -p" | xargs git'):
+        out = run(f'cd {r}; {c}')
+        done = None if isinstance(out, str) else sh(f"{(out or {}).get('prefix', '')}cd {r}; {c}")
+        assert not done or 'made_up' not in done.stdout + done.stderr, (c, out)
+    for c in ('git ls-files src | xargs git log --oneline -1 --', 'find src -name a.py -exec git log --oneline {} +', "find src -name '*.py' -exec git grep -n PIN {} +", 'echo src/a.py | xargs git blame', 'a=(log --oneline); command git "${a[@]}"',
+              'g() { command git "$@"; }; g status -s | grep x; echo "show the log"', 'g() { git -C . "$@"; }; g log --oneline | grep one', 'echo HEAD | xargs git show --stat', 'echo status | xargs git; ls | grep src',
+              'git ls-files | git cat-file --batch-check', 'echo "xargs git and git grep"'):
+        assert not run(f'cd {r}; {c}'), c
 
 
 @pytest.mark.real
