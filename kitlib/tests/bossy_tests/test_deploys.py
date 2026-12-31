@@ -535,7 +535,7 @@ def test_deploy_starts_and_requests_once(kit_env, kit_conf, monkeypatch, capsys)
         n = len(starts)
         wf = osp.join(paths.kit_path('decisions', create=True), f'{word[0]}.json')
         if new or not osp.exists(wf):
-            jsonio.write_atomic(wf, json.dumps({'id': word[0], 'status': 'answered', 'gate': 'deploy', 'item': 'env-x', 'answer': 'yes', 'list': 'list-1'}))   # a yes to its list: without one it restarts no cut run
+            jsonio.write_atomic(wf, json.dumps({'id': word[0], 'status': 'answered', 'gate': 'deploy', 'item': 'env-x', 'answer': 'yes', 'list': {'id': 'list-1', 'env': 'env-x', 'rows': {}}}))   # a yes to its list: without one it restarts no cut run
         return deploys.deploy_run('env-x', repo, [f'{repo}!4'], word[0], 'opsy-1'), len(starts) - n, capsys.readouterr().out
     assert go()[:2] == (0, 1) and uses == [True] and not osp.exists(rf)   # the word is used while the intent still stands
     assert {k: starts[0][k] for k in ('word', 'target', 'repo', 'commit', 'mrs', 'agent')} == {'word': 'dec-1', 'target': 'env-x', 'repo': 'svc', 'commit': 'c0ffee1234', 'mrs': ['svc!4'], 'agent': 'opsy-1'}

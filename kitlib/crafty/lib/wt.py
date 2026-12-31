@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-149 deps · L152-669 verb · L672-814 remove
+Sections: L25-82 helpers · L85-149 deps · L152-673 verb · L676-818 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -236,9 +236,13 @@ def _new(o):
     print(f'branch:   {o.branch} (from origin/{o.target})')
     for x in dep_out:
         print(x)
+    from bossy.lib import board, units
+    if not o.session and (tx := units.caller_tx()):   # no -Session: the calling agent's own row
+        from bossy import ctx_hook
+        o.session = str((ctx_hook.row_of(tx, paths.kit_path('board')) or {}).get('session') or '')
     if o.session:   # claimed at once: a cut before `board check` left a tree nobody owns
-        from bossy.lib import board
         return board.claim_worktree(o.session, path)
+    print(f'NO OWNER: no board row claims it, a sweep may take it for an orphan: bossy.py board check -Session <yours> -Worktree {path}')
 
 
 def _sync(o):

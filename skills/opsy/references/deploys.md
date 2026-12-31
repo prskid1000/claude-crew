@@ -53,7 +53,8 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      `deploy` verb (branch-mr / ci-job / tag: deploy merge; command, or any row's `command.deploy`; ssh: `ssh.deployCmd`;
      awsStack: `template` (repo path) at the deploy head; laneApk: phoney.py build; manual: prints `manual`, a person
      deploys); while it runs the plan says DEPLOYING; UNSUPPORTED / FAILED rows: by hand, then record. `REFUSED ... nothing
-     started`: one runs, or a cut run on this word went out or may have: do what the line says, never start it another way.
+     started`: one runs, or a cut run on this word went out or may have: do what the line says, never start it another way. A yes given to no
+     list never restarts a cut run, with or without `-Decision`; a yes to its list does.
    - Several targets or repos: `deploy schedule -Env <env> -Mrs <refs>` first. Its shape comes from each row's p50 / p90 to
      the deploy job (`deploys[].job`) done, never the whole pipeline; edges (`repos[].role`, `deploys[].after`, `-After` /
      `-Strict`) and limits (`deploy.schedule` maxParallel, `deploys[].lock`); a consumer finishes at or just after its

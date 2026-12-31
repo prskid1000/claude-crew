@@ -1,7 +1,7 @@
 """orphans (port of lib/orphans.py): ORPHAN WORK in bossy supervise and health (owner 2026-12-03): work a gone agent left
 only on disk is rescued by the script, no model needed.
 - A kit worktree (never the main clone) with dirty files or unpushed commits (commits on no origin branch: a wip/* branch pushed
-  to origin/wip/kit/... is pushed), no live board row claiming it, untouched idle.graceMinutes: recorded in <state>/orphans/<name>.json;
+  to origin/wip/kit/... is pushed), no live board row claiming it, no live shell or script in it, untouched idle.graceMinutes: recorded in <state>/orphans/<name>.json;
   untouched supervise.stuckMinutes too: `orphan rescue`, which an auto-fix sweep starts detached, commits it as WIP (refused: a
   patch in <state>/wip-patches) and pushes it to its own origin branch (never the kit branch).
 - A pool slot lease with no live holder past the grace (orphan_slot): its work to origin wip/<branch>, a record, then wt release.
@@ -20,8 +20,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L33-155 helpers · L158-291 work · L294-313 slot · L316-428 records · L431-563 flags · L566-598 status agents ·
-  L601-636 verb"""
+Sections: L33-168 helpers · L171-304 work · L307-326 slot · L329-441 records · L444-576 flags · L579-611 status agents ·
+  L614-649 verb"""
 import datetime, hashlib, json, os, re, sys, threading, time, types
 import os.path as osp
 from typing import Literal
@@ -145,14 +145,27 @@ def format_agent(type_, desc, prompt):
 
 
 def save(rec):
-    """Save-KitOrphan: one record per orphan ('since' kept); returns the file."""
+    """Save-KitOrphan: one record per orphan ('since' = its last write); returns the file."""
     f = osp.join(paths.kit_path('orphans', create=True), re.sub(r'[^\w.-]', '_', rec['name']) + '.json')
     old = jsonio.read_json(f) if osp.exists(f) else None
-    rec['since'] = str((old or {}).get('since') or '') or paths.kit_stamp()
+    if rec.pop('dated', True) or not (old or {}).get('since'):   # from the last write on: a tree worked on again starts anew
+        rec['since'] = paths.kit_stamp('stored', util.now() - datetime.timedelta(minutes=float(rec.get('idleMin') or 0)))
+    else:   # only deleted files: no time on disk says when
+        rec['since'] = old['since']
     if isinstance((old or {}).get('retired'), dict) and 'retired' not in rec:
         rec['retired'] = old['retired']   # orphan done survives a sweep; orphan_records reopens it on a moved tip
     jsonio.write_atomic(f, json.dumps(rec, ensure_ascii=False, indent=2))
     return f
+
+
+def _worked_in(path):
+    """True while a live shell or script stands in the tree or names it on its command line: an agent whose row does not claim it, or a test run."""
+    from _kit import os_
+    from bossy.lib import sessions
+    flat = lambda x: str(x or '').replace('\\', '/').lower()   # noqa: E731
+    tree = re.compile(re.escape(flat(_full(path))) + r'(?![\w.-])')
+    return any(tree.search(flat(r.get('CommandLine'))) or tree.match(flat(sessions._proc_cwd(r['Id'])))
+               for r in os_.sys_procs(r'^(\w*sh(ell)?|cmd|python[\d.]*|py|node)(\.exe)?$') if r['Id'] != os.getpid())
 
 
 # ---- work: kit worktrees and origin kit/* branches
@@ -198,7 +211,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             ts += [t] if t else []
         ts += [datetime.datetime.fromtimestamp(osp.getmtime(fp), datetime.timezone.utc) for fp in (osp.join(p, _path_of(x)) for x in dirty) if osp.exists(fp)]
         mins = int((now - max(ts)).total_seconds() // 60) if ts else int(grace)
-        if mins < grace:
+        if mins < grace or _worked_in(p):
             continue
         said = f'{len(dirty)} uncommitted file(s), {ahead} unpushed commit(s)'
         held = any(_own_holder(r) is True for r in all_ if orphan_live(p, b, [r]))   # a claiming row's own session process lives (a sweep may have marked it left): never touched
@@ -211,7 +224,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
                 t_dirs, t_brs = land_train.land_busy()
             except Exception:
                 pass
-            if orphan_live(p, b, rows) or b in t_brs or osp.normcase(osp.abspath(p)) in t_dirs:
+            if orphan_live(p, b, rows) or b in t_brs or osp.normcase(osp.abspath(p)) in t_dirs or _worked_in(p):
                 continue
             fix = not (any(_own_holder(r) is True for r in all_ if orphan_live(p, b, [r])) or util.active_pause('') or util.active_pause('kit-sweep'))
         sec = [x for x in dirty if x.startswith('??') and host.secret_named(osp.basename(x[3:].strip('"')))]
@@ -261,7 +274,7 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
             rl = format_agent('kitty', f'recover orphan {b}', f'Kind recover. Orphan {osp.basename(p)}: branch {b} ({p}), no board row: {said}. '
                               f'Compare with origin/{base}, then land, fold or drop it with the reason; remove its worktree and branch.')
         save({'name': osp.basename(p), 'kind': 'kit worktree', 'path': p, 'branch': b, 'agent': str(d.get('agent') or ''),
-              'files': [x[3:] for x in dirty], 'idleMin': mins, 'done': said, 'rescued': fix, 'patch': pf, 'relaunch': rl})
+              'files': [x[3:] for x in dirty], 'idleMin': mins, 'done': said, 'rescued': fix, 'patch': pf, 'relaunch': rl, 'dated': bool(ts)})
     me = _g1(kit, 'config', 'user.email')   # a shared kit origin: only this person's branches
     for ln in _g(kit, 'for-each-ref', '--format=%(refname:short) %(committerdate:iso-strict) %(authoremail)', 'refs/remotes/origin/kit/')[1]:
         rb, rt, ra = (ln.split(' ', 2) + ['', ''])[:3]
@@ -544,7 +557,7 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
             continue
         lvl, do = ('WATCH', f"Its MR's head {sha[:9]} is newer but not all of origin/wip/{o.get('branch')}: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>; work missing there: {o.get('relaunch')}") \
             if sha else ('WATCH' if str(o.get('relaunch')).startswith(LANDED) else 'ACT', o.get('relaunch'))
-        age = int(util.minutes_since(o.get('since'), at) or 0) + int(o.get('idleMin') or 0)
+        age = int(util.minutes_since(o.get('since'), at) or 0)
         out.append({'level': lvl, 'what': f"ORPHAN: {_area_of(o)}: {o.get('kind')} {o.get('name')} ({o.get('branch')}), idle {age} min: {o.get('done')}", 'kind': 'ORPHAN',
                     'who': str(o.get('name')), 'age': f'{age} min', 'problem': str(o.get('done')), 'action': f"{do} (record {o['file']})", 'gate': _gate(o)})
     return crash_gate.gate_flags(out, sw)

@@ -1,7 +1,7 @@
 """orphans (bossy/lib/orphans.py): a clean worktree pushed under another name is no orphan and its old record closes; work only in
 its checkpoint copy origin/wip/<branch> is rescued to origin/<branch>, its record open (main 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area orphans-pushed. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, os
+import datetime, os, subprocess, sys, types
 import os.path as osp
 
 import pytest
@@ -226,6 +226,59 @@ def test_a_rescue_reads_claims_and_pauses_before_each_worktree(kit_env, tmp_path
     monkeypatch.setattr(orphans.util, 'active_pause', lambda run, agent='': bool(paused))
     orphans.orphan_work(auto_fix=True, kit=str(kc), grace_min=10, rescue_min=10)
     assert pushed == ['kit/aa'] and git(tmp_path / 'bb-.claude', 'status', '--porcelain').stdout.strip() == '?? n.txt'
+
+
+@pytest.mark.real
+def test_a_tree_in_use_is_no_orphan_and_its_idle_time_starts_at_the_last_write(kit_env, tmp_path, monkeypatch, origin_clone):
+    """No row claims the tree but a script stands in it: not recorded, not rescued; the script gone: recorded. Written again: its idle time starts anew."""
+    org, kc = origin_clone(seed=True)
+    tree = tmp_path / 'used-.claude'
+    git(kc, 'worktree', 'add', '-q', '-b', 'kit/used', str(tree), 'origin/main')
+
+    def wrote(hours):
+        t = (datetime.datetime.now() - datetime.timedelta(hours=hours)).timestamp()
+        (tree / 'n.txt').write_text('x', encoding='utf-8')
+        os.utime(tree / 'n.txt', (t, t))
+    wrote(9)
+    pushed, sweep = [], lambda fix=False: orphans.orphan_work(auto_fix=fix, kit=str(kc), grace_min=10, rescue_min=10)
+    monkeypatch.setattr(orphans.stops, 'push', lambda p, *a, **k: pushed.append(p) or type('R', (), {'code': 0, 'out': '', 'err': ''})())
+    p = subprocess.Popen([sys.executable, '-c', 'import sys; print(1, flush=True); sys.stdin.read()'], cwd=str(tree), stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+    try:
+        p.stdout.readline()
+        sweep(True)
+        assert pushed == [] and orphans.orphan_records(str(kc)) == [] and git(tree, 'status', '--porcelain').stdout.strip() == '?? n.txt'
+    finally:
+        p.communicate()
+    idle = lambda: orphans.util.minutes_since(orphans.orphan_records(str(kc))[0]['since']) // 60   # noqa: E731
+    sweep()
+    assert idle() == 9
+    wrote(2)
+    sweep()
+    assert idle() == 2
+    git(tree, 'add', 'n.txt')
+    (tree / 'n.txt').unlink()   # nothing on disk has a time: the known one stays
+    sweep()
+    assert idle() == 2
+    sweep(True)
+    assert not pushed
+
+
+@pytest.mark.real
+def test_a_new_tree_is_claimed_for_the_caller(kit_env, tmp_path, monkeypatch, origin_clone, capsys):
+    """wt new without -Session claims the tree for the calling agent's own row; no row known: it says that nobody owns the tree."""
+    from bossy import ctx_hook
+    from bossy.lib import units
+    from crafty.lib import wt
+    org, kc = origin_clone(seed=True)
+    row = osp.join(orphans.paths.kit_path('board', create=True), 'k-s.json')
+    orphans.jsonio.write_atomic(row, orphans.json.dumps({'agent': 'k', 'session': 'k-s', 'run': 'r', 'status': 'working', 'beat': orphans.paths.kit_stamp(), 'worktrees': []}))
+    monkeypatch.setattr(ctx_hook, 'row_of', lambda tx, board: orphans.jsonio.read_json(row) if tx == 'mine' else None)
+    for tx, name in (('mine', 'one'), ('', 'two')):
+        monkeypatch.setattr(units, 'caller_tx', lambda tx=tx: tx)
+        wt._new(types.SimpleNamespace(repo=str(kc), branch=f'kit/{name}', target='main', name=name, task='', paths=[], root=str(tmp_path / 'trees'),
+                                      override='', link_from='', scope='', session='', agent='', dry_run=False))
+        assert ('NO OWNER' in capsys.readouterr().out) == (not tx)
+    assert [osp.basename(x).split('-')[0] for x in orphans.jsonio.read_json(row)['worktrees']] == ['one']
 
 
 def test_one_rescue_at_a_time(kit_env, monkeypatch, capsys):
