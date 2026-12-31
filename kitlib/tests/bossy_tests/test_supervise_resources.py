@@ -563,4 +563,7 @@ def test_a_real_error_behind_200_known_ones_is_seen(kit_env, monkeypatch):
     with monkeypatch.context() as mp:   # the size file is held for a moment: nothing is forgotten
         mp.setattr(le.jsonio, 'read_text', lambda p: None if str(p) == sizes else text(p))
         assert le.log_spikes([]) == []
+        held = [None]   # held for the first read only: held, not empty
+        mp.setattr(le.jsonio, 'read_text', lambda p: held.pop() if held and str(p) == sizes else text(p))
+        assert le._kept(sizes) == ({}, False)
     assert ['failed to start' in f['what'] and '1 new error' in f['problem'] for f in le.log_spikes([])] == [True]
