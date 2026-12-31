@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L15-101 timing · L104-200 shape · L203-257 migrations · L260-315 pattern · L318-461 schedule · L464-699 watch"""
+Sections: L15-106 timing · L109-205 shape · L208-268 migrations · L271-326 pattern · L329-472 schedule · L475-712 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
 from _kit import cli, clock, config, host, jsonio, locks, log, params, paths
@@ -36,14 +36,18 @@ def run_split(project, run, row):
     except Exception:
         jobs, ok = [], False
     st, end = host.deploy_job(jobs, row.get('job'))
-    tot = minutes(run.get('created_at'), end) if st == 'success' and end else None
-    tot = pipe if tot is None else tot
+    late = [] if host.host_type() == 'github' else [j for j in jobs if (minutes(run.get('created_at'), j.get('created_at')) or 0) > 1 and (not end or str(j.get('created_at')) < str(end))]   # GitLab makes a run's jobs with the run
+    again = int(run.get('run_attempt') or 1) > 1 or bool(late)   # a job played again: its hours since the first try are no deploy time
+    t0 = min([str(j['created_at']) for j in late] or [str(run.get('run_started_at') or run.get('created_at') or '')]) if again else run.get('created_at')
+    tot = minutes(t0, end) if st == 'success' and end else None
+    tot = (minutes(t0, run.get('updated_at')) if again else pipe) if tot is None else tot
     stop = offset(end) if st == 'success' and end else None
     ends = sorted(t for t in (offset(j.get('finished_at')) for j in jobs if j.get('finished_at')
                               and (not host.job_like(j.get('name'), row.get('job')) if row.get('job') else not re.search(rx, f"{j.get('name')} {j.get('stage')}"))) if t and (not stop or t <= stop))
-    b = minutes(run.get('created_at'), ends[-1]) if ends and len(jobs) > 1 else None
+    b = minutes(run.get('created_at'), ends[-1]) if ends and len(jobs) > 1 and not again else None
     return {'at': _iso(run.get('created_at')), 'sha': str(run.get('sha') or ''), 'total': tot, 'live': st, 'pipeline': pipe, 'build': b, 'deploy': round(tot - b, 1) if b is not None and tot is not None else None,
-            **({'v': 2} if ok and (st == 'success' or host.ci_state(str(run.get('status'))) in ('success', 'failed', 'canceled')) else {})}   # v 2: total = live moment (cached v 1 rows were pipeline ends: recomputed)
+            **({'again': True} if again else {}),
+            **({'v': 3} if ok and (st == 'success' or host.ci_state(str(run.get('status'))) in ('success', 'failed', 'canceled')) else {})}   # v 3: total = live moment, a repeat marked (older cached rows: recomputed)
 
 
 def history(repo, row, runs=None):
@@ -63,11 +67,12 @@ def history(repo, row, runs=None):
             rs = []
         for r in rs:
             key = f"{repo}|{row['branch']}|{row.get('job')}|{r.get('id')}"
-            if (cache.get(key) or {}).get('v') != 2:
+            if (cache.get(key) or {}).get('v') != 3:
                 cache[key] = run_split(p, r, row)
             x = cache[key]
             if x.get('total') is not None and (not row.get('job') or x.get('live') == 'success'):
-                out.append({**x, 'at': _iso(x.get('at')), 'src': 'host'})
+                if not x.get('again'):
+                    out.append({**x, 'at': _iso(x.get('at')), 'src': 'host'})
                 seen.add(str(x.get('sha')))
         if cache != was:
             keep = dict(sorted(cache.items(), key=lambda kv: offset(kv[1].get('at')) or clock.MIN, reverse=True)[:500])
@@ -221,7 +226,10 @@ def migration_kind(checkout, branch, src):
     r = util.git('-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=AM', *rng, cwd=checkout)
     if r.code:
         return res('', [], '', f"git diff {' '.join(rng)} failed")
-    src1 = util.git('-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=AM', f'origin/{branch}...{src}', cwd=checkout).out.splitlines()
+    r1 = util.git('-c', 'core.quotepath=off', 'diff', '--no-renames', '--name-only', '--diff-filter=AM', f'origin/{branch}...{src}', cwd=checkout)
+    if r1.code:
+        return res('', [], '', f'git diff origin/{branch}...{src} failed')
+    src1 = r1.out.splitlines()
     fs = [f for f in r.out.splitlines() if re.search(path_rx, f) and not re.search(r'(^|/)U\d+[_.]', f) and f in src1]
     if not fs:
         return res('', [], '', '')
@@ -230,7 +238,8 @@ def migration_kind(checkout, branch, src):
         return res('breaking', fs, f'{unk[0]} (not read: code)', '')
     brk = str(config.setting('deploy.schedule.breakingMigrationRx', _BRK))
     in_rb, rb_ind, hit = False, -1, ''
-    for l in util.git('-c', 'core.quotepath=off', 'diff', '--no-renames', '-U0', *rng, '--', *fs, cwd=checkout).out.splitlines():
+    got = [util.git('-c', 'core.quotepath=off', 'diff', '--no-renames', '-U0', *rng, '--', *fs[i:i + 100], cwd=checkout) for i in range(0, len(fs), 100)]   # Windows caps a command line
+    for l in '\n'.join(g.out for g in got).splitlines():
         if l.startswith('+++ '):
             in_rb, rb_ind = False, -1
             continue
@@ -254,6 +263,8 @@ def migration_kind(checkout, branch, src):
             continue
         if not hit and re.search(brk, t):
             hit = t.strip()
+    if not hit and any(g.code for g in got):
+        return res('', fs, '', f'git diff of {len(fs)} migration file(s) failed')
     return res('breaking' if hit else 'additive', fs, hit, '')
 
 
@@ -553,6 +564,8 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             log.write_log('deploy-log', 'skip', {'target': i['target'], 'repo': i['repo'], 'reason': note})
         else:   # a hand mark: its clock is when someone typed it, never a timing sample
             i.update(status=v, finishedAt=paths.kit_stamp(), recorded=False, measured=False)
+        if not run_ and v != 'failed':   # repaired by hand or left out: what its failure held waits again
+            again.update(release(doc['items'], i['name']))
     out, end, bk, pz = [], time.time() + wait_minutes * 60, {}, ''
 
     def held(bad):
@@ -615,7 +628,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         for i in [i for i in doc['items'] if i.get('status') in ('success', 'failed') and i.get('recorded') is False]:
             sp = run_split(host.host_project(i['repo'], raw=True), i['run'], {'job': i.get('job')}) if i.get('run') else {'total': minutes(i.get('startedAt'), i.get('finishedAt'))}
             tot = sp['total'] if i.get('run') and sp.get('total') is not None else minutes(i.get('startedAt'), i.get('finishedAt'))
-            ms = bool(i.get('run')) or i.get('measured') is not False
+            ms = not sp.get('again') and (bool(i.get('run')) or i.get('measured') is not False)
             log.write_log('deploy-log', 'timing', {'target': i['target'], 'repo': i['repo'], 'sha': i.get('sha'), 'status': i['status'], 'startedAt': i.get('startedAt'),
                                                    'totalMin': tot, 'live': 'job' if not i.get('run') or sp.get('live') == 'success' else 'pipeline', 'buildMin': sp.get('build'), 'deployMin': sp.get('deploy'), 'predictedMin': i.get('p50'), 'p90Min': i.get('p90'), 'measured': ms})
             i['recorded'], i['actual'] = True, tot
@@ -695,5 +708,5 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
         return 1 if open_ else 0
     for l in out:
         print(l)
-    print(f"watch: {', '.join(f'{v} {k}' for k, v in cnt.items())}{' · Next: act on the lines above, then deploy watch again (same -Env)' if open_ else ' · all finished'}")
+    print(f"watch: {', '.join(f'{v} {k}' for k, v in cnt.items())}{' · Next: act on the lines above, then deploy watch again (same -Env)' if open_ else ' · held: deploy the failed one again (-Started <name>=<sha>) or mark it -Finished <name>=success|skipped' if cnt.get('held') else ' · all finished'}")
     return 1 if open_ else 0

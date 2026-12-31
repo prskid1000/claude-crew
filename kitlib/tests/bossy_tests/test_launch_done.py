@@ -64,6 +64,18 @@ def test_a_run_record_pairs_with_its_own_self_record_never_a_nearer_other_run(ki
     assert launch.agent_keys({'agents': ['plain-string-agent', {'id': 'D', 'items': 'A1, A2 (retry)'}]}) == ['d|a1', 'd|a2']   # a resume launch's string agents: skipped, never a crash
 
 
+def test_a_run_whose_records_name_no_process_lives_by_its_folder(kit_env, tmp_path, monkeypatch):
+    from bossy.lib import launch, supervise_resources
+    at = launch.paths.kit_stamp()
+    rec = {'_file': str(tmp_path / 'l.json'), 'script': 'workflows/buildy.js', 'at': at, 'args': {'run': 'a'}}
+    own = {'_file': str(tmp_path / 'self.json'), 'script': 'x/buildy.js', 'run': 'a', 'at': at, 'wfDir': 'C:/w/wf_1'}
+    (tmp_path / 'self.json').write_text(json.dumps(own), encoding='utf-8')
+    since = launch.util.now() - launch.datetime.timedelta(hours=1)
+    for live in (True, False):
+        monkeypatch.setattr(supervise_resources, 'run_live', lambda *a, live=live: live)
+        assert len(launch.stopped_runs_of([rec], [own], since, False)) == (not live)
+
+
 def test_done_never_closes_the_record_of_another_live_run(kit_env, tmp_path, monkeypatch):
     """launch -Done -RunId A leaves a self record of live run B alone, bound by wfDir or found by its transcript."""
     from bossy.lib import launch, supervise_resources

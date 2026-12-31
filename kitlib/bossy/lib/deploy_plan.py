@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-516 plan"""
+Sections: L18-532 plan"""
 import concurrent.futures, contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -153,9 +153,9 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             print(f"deploy record: unknown target(s) {', '.join(odd)}: use the repos[].deploys names ({', '.join(known) if known else 'none configured'}); nothing recorded")
             return 2
         t_of = {str(r.get('name')): [d.get('target') for d in _ls(r.get('deploys'))] for r in config.repos()}
-        pend_mrs = [] if mrs or not osp.exists(pf) else _uniq([m for q in _ls((jsonio.read_json(pf) or {}).get('requests')) for m in _ls(q.get('mrs'))])
+        pend_mrs = [] if mrs or not osp.exists(pf) else [(m, (q.get('recorded') or {}).get(_c(m), [])) for q in _ls((jsonio.read_json(pf) or {}).get('requests')) for m in _ls(q.get('mrs'))]
         for e in envs:   # no -Mrs: the env's batch = the pending requests this record clears, so intest -Env checks those tasks (opsy 2026-12-10); a guess, never proof of a deploy (mrs)
-            em = mrs or [m for m in pend_mrs if e in t_of.get(_repo_of(m), [])]
+            em = mrs or _uniq([m for m, was in pend_mrs if e not in was and e in t_of.get(_repo_of(m), [])])
             log.write_log('deploy-log', 'record', {'target': e, 'mrs': mrs, 'batch': [] if mrs else em, 'by': by, 'note': note})
             for f in [f for n in {_repo_of(_c(m)) for m in mrs} if n for f in run_files(e, n)] if mrs else run_files(e):   # a cut deploy run of a recorded row is settled
                 with locks.locked(f):
@@ -176,11 +176,20 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                 with contextlib.suppress(OSError):
                     os.remove(bg + x)
         done = [_c(m) for m in mrs]
-        hit = [str(r.get('name')) for r in config.repos() if any(d.get('target') in envs for d in _ls(r.get('deploys')))]
+        need = {str(r.get('name')): {d.get('target') for d in _ls(r.get('deploys')) if d.get('target') and not d.get('laneApk') and not _nt(d['target'])} for r in config.repos()}
         if osp.exists(pf):
-            def ch(p):
+            def ch(p):   # a request ends when every server of the repo is recorded
                 for q in _ls(p.get('requests')):
-                    q['mrs'] = [m for m in _ls(q.get('mrs')) if (_c(m) not in done if done else _repo_of(m) not in hit)]
+                    rec, left = q.get('recorded') or {}, []
+                    for m in _ls(q.get('mrs')):
+                        srv, k = need.get(_repo_of(m), set()), _c(m)
+                        if k in done or not done and srv & set(envs):
+                            rec[k] = sorted({*rec.get(k, []), *envs})
+                        if k not in rec or srv - set(rec[k]):
+                            left.append(m)
+                    q['mrs'] = left
+                    if rec := {k: v for k, v in rec.items() if k in map(_c, left)}:
+                        q['recorded'] = rec
                 p['requests'] = [q for q in _ls(p.get('requests')) if _ls(q.get('mrs'))]
             _pend_edit(pf, ch)
         print(f"recorded the deploy of {', '.join(envs)}{f' ({chr(44).join(mrs)})' if mrs else ''}. Next: once pokey.py deployed shows them live, bossy.py deploy intest -Apply")
@@ -225,9 +234,12 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         if any(stale(q) for q in pend):
             _pend_edit(pf, lambda p: p.__setitem__('requests', [q for q in _ls(p.get('requests')) if not stale(q)]))
             pend = [q for q in pend if not stale(q)]
+    recorded = {}
     for q in pend:
         for m in _ls(q.get('mrs')):
             cand[m] = f"requested by {q.get('run')}"
+            got = set((q.get('recorded') or {}).get(_c(m), []))
+            recorded[m] = recorded[m] & got if m in recorded else got
     for m in mrs:
         cand[m] = f'requested by {run}'
     rows, fail_of = {}, {}
@@ -287,14 +299,14 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
     asked = {}
 
     def read_row(d, ka):
-        """[isRunning, lastDeploy, error] of one deploy row: in order, so lastDeploy finds isRunning's CI reads in the memo."""
+        """[isRunning, lastDeploy, error, isRunning unread] of one deploy row: in order, so lastDeploy finds isRunning's CI reads in the memo."""
         got = []
         try:
             for v in ('isRunning', 'lastDeploy'):
                 got.append(deployed.run_deploy_kind(d, v, ka))
         except Exception as e:
-            return [*got, None, None][:2] + [str(e)]
-        return [*got, None]
+            return [*got, None, None][:2] + [str(e) or type(e).__name__, not got]
+        return [*got, None, False]
     if not fx:   # what the loop below reads from the host, ssh and the cloud, side by side: one by one it was 50 s of a 148 s plan
         mr_tb_memo()
         with concurrent.futures.ThreadPoolExecutor(8) as pool:   # param-ok: network waits
@@ -307,7 +319,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         batch = []
         for m in list(cand):
             for r in [r for r in rows_of(m) if r.get('target') == t and (r.get('state') == 'NOT-DEPLOYED' or (r.get('state') == 'MANUAL' and not rec_of.get(f'{canon_mr(m)}|{t}')))]:
-                if t not in feeds_of(m):
+                if t not in feeds_of(m) or m not in task_of and t in recorded.get(m, ()):   # untracked and recorded there: only the repo's other servers wait
                     continue
                 if off := off_of(m, t):   # a feature-branch MR: no deploy carries it until that branch merges
                     off_line.setdefault(m, off)
@@ -328,7 +340,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
             for lr in of:
                 if not last_by.get(lr) or la > last_by[lr]:
                     last_by[lr] = la
-        running = deploy_running(t)
+        running, unread = deploy_running(t), ''
         if fx:
             ci = util.parse_at(_mem(fx.get('lastCi'), t))
             if ci:
@@ -337,8 +349,10 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                     last, src = ci, 'CI'
         else:
             for rn, got in asked.get(t, []):
-                going, ld, err = got.result()
+                going, ld, err, dark = got.result()
                 running, host_err = running or bool(going), host_err or err
+                if dark:
+                    unread = unread or f'cannot read whether a deploy of {rn} runs: {err}'
                 la = util.parse_at(ld.get('at')) if isinstance(ld, dict) else None
                 if la and (not last or la > last):
                     last, src = la, str(ld.get('source') or '')
@@ -359,8 +373,10 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         mine = [m for m in cand if t in t_of.get(_repo_of(m), [])]
         unk = [f"{m}: {r.get('detail')}" for m in mine for r in rows_of(m) if r and r.get('target') == t and r.get('state') == 'UNKNOWN' and t in feeds_of(m)]
         why = '; '.join(unk) if unk else (fail_of.get(t) if fail_of.get(t) and mine and not any(r and r.get('target') == t for m in mine for r in rows_of(m)) else None)
+        if unread and batch and not running:
+            why = unread
         trigger = config.deploy_trigger(t)
-        status = ('UNKNOWN' if why and not batch else 'NOTHING' if not batch else 'DEPLOYING' if running else 'READY' if trigger != 'ask'
+        status = ('UNKNOWN' if why and not batch else 'NOTHING' if not batch else 'DEPLOYING' if running else 'UNKNOWN' if unread else 'READY' if trigger != 'ask'
                   else 'WAIT' if nxt and util.now() < nxt else 'ASK')
         out_plan.append({'target': t, 'status': status, 'trigger': trigger, 'last': _hhmm_s(last), 'lastSource': src, 'windowHours': h, 'windowScope': win_scope,
                          'nextAllowed': _hhmm_s(nxt), 'mrs': batch, 'why': why, 'pending': [f"{q.get('run')} {_hhmm_s(util.parse_at(q.get('at')))}" for q in pend]})

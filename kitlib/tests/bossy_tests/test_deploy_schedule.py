@@ -1,5 +1,6 @@
 """deploy schedule (bossy/lib/deploy_schedule.py): manual targets, gates, watch, parallel mode, start pattern, an ssh run's own clock. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-schedule. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os
+import json, os, types
+import os.path as osp
 
 import pytest
 
@@ -201,7 +202,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     tf = osp.join(paths.kit_path('cache', create=True), 'deploy-timings.json')
     jsonio.write_atomic(tf, json.dumps({'web|stage|deploy*|5': {'at': '2026-12-16T10:00:00+05:30'}}))   # an old-format row: read again once, then kept
     assert ds.history('web', {'target': 'env-s', 'branch': 'stage', 'kind': 'ci-job', 'job': 'deploy*'})[0]['total'] == 13.0
-    assert jsonio.read_json(tf)['web|stage|deploy*|5']['v'] == 2
+    assert jsonio.read_json(tf)['web|stage|deploy*|5']['v'] == 3
     monkeypatch.setattr(deployed, 'commit_live', lambda *a: ('DEPLOYED', ''))
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full, 'p50': 15.0, 'p90': 20.0}]}))
     got.clear()
@@ -220,7 +221,7 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
     assert ds.run_split('grp/mc', run, {})['total'] == 90.0   # no deploy job named: the whole pipeline, as before
     done = {**run, 'status': 'success'}
-    assert ds.run_split('grp/mc', done, {'job': 'deploy*'}).get('v') == 2
+    assert ds.run_split('grp/mc', done, {'job': 'deploy*'}).get('v') == 3
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: None)   # its jobs could not be read: never cached as final
     assert 'v' not in ds.run_split('grp/mc', done, {'job': 'deploy*'})
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: jobs if verb == 'ci.jobs' else [run])
@@ -272,3 +273,107 @@ def test_only_a_deploy_of_its_own_repo_makes_a_repo_wait(kit_env, monkeypatch, c
     capsys.readouterr()
     deploy_plan.plan('plan', ['stage'], ['w!5'], '', '', '', True, fx, 14, True, 60)
     assert json.loads(capsys.readouterr().out)[0]['status'] == status
+
+
+def test_a_migration_git_cannot_show_is_unknown_never_harmless(monkeypatch, tmp_path):
+    from bossy.lib import deploy_schedule as ds
+    fs = [f'db/changelog/{n}.xml' for n in range(150)]
+    drop, bad = 120, None
+
+    def git(*a, cwd=None, **k):
+        three, names = [x for x in a if '...' in x], [x for x in a if x.endswith('.xml')]
+        if '--name-only' in a:
+            return types.SimpleNamespace(code=int(bad == ('three' if three else 'two')), out='\n'.join(fs))
+        assert len(names) <= 100
+        return types.SimpleNamespace(code=int(bad == 'text'), out='' if bad == 'text' else '\n'.join('+<dropTable/>' if n == fs[drop] else '+<createTable/>' for n in names))
+    monkeypatch.setattr(ds.util, 'git', git)
+    monkeypatch.setattr(ds.host, 'git_fetch', lambda *a: None)
+    kind = lambda: ds.migration_kind(str(tmp_path), 'stage', 'origin/main')
+    assert kind()['kind'] == 'breaking'   # in the second group of 100
+    for bad in ('two', 'three', 'text'):
+        assert (r := kind())['kind'] == '' and 'failed' in r['note'], bad
+    bad, drop = None, -1000
+    fs = fs[:3]
+    monkeypatch.setattr(ds.util, 'git', lambda *a, **k: types.SimpleNamespace(code=0, out='\n'.join(fs) if '--name-only' in a else '+<createTable/>'))
+    assert kind()['kind'] == 'additive'
+
+
+def test_a_deploy_repaired_by_hand_frees_what_it_held(kit_env, capsys):
+    from _kit import jsonio, paths
+    from bossy.lib import deploy_schedule as ds
+    f = osp.join(paths.kit_path('deploys', create=True), 'schedule-env-r.json')
+    row = {'target': 'env-r', 'kind': 'ci-job', 'branch': 'stage', 'checkout': '', 'mrs': [], 'gates': []}
+    items = [{**row, 'name': 'java', 'repo': 'java', 'status': 'failed', 'recorded': True}, {**row, 'name': 'web', 'repo': 'web', 'status': 'held', 'gates': [{'on': 'java', 'kind': 'live'}]}]
+    for v, note in (('success', ''), ('skipped', 'not needed')):
+        jsonio.write_atomic(f, json.dumps({'envs': ['env-r'], 'items': items}))
+        assert ds.watch(['env-r'], [], [f'java={v}'], 0, note=note) == 1
+        assert 'START web -> env-r now' in (o := capsys.readouterr().out) and 'all finished' not in o, v
+    jsonio.write_atomic(f, json.dumps({'envs': ['env-r'], 'items': items}))
+    ds.watch(['env-r'], [], [], 0)
+    assert 'all finished' not in (o := capsys.readouterr().out) and '-Finished <name>=success' in o   # held: not finished
+
+
+def test_a_deploy_job_played_again_counts_from_its_own_start_and_teaches_nothing(kit_env, monkeypatch):
+    from bossy.lib import deploy_schedule as ds
+    run = {'id': 5, 'sha': 'a' * 40, 'status': 'success', 'created_at': '2026-12-16T10:00:00Z', 'updated_at': '2026-12-16T13:00:00Z'}
+    job = {'name': 'deploy-stg', 'status': 'success', 'created_at': '2026-12-16T10:00:00Z', 'finished_at': '2026-12-16T12:58:00Z'}
+    kind = 'gitlab'
+    monkeypatch.setattr(ds.host, 'host_type', lambda: kind)
+    monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [job] if verb == 'ci.jobs' else [run])
+    row = {'target': 'env-s', 'branch': 'stage', 'kind': 'ci-job', 'job': 'deploy*'}
+    assert ds.run_split('g/w', run, row)['total'] == 178.0 and 'again' not in ds.run_split('g/w', run, row)
+    job['created_at'] = '2026-12-16T12:50:00Z'
+    assert (s := ds.run_split('g/w', run, row))['total'] == 8.0 and s['again']
+    assert ds.history('web', row) == []
+    kind = 'github'   # its jobs are made one after another: only a new attempt is a repeat
+    assert 'again' not in ds.run_split('g/w', run, row)
+    run.update(run_attempt=2, run_started_at='2026-12-16T12:48:00Z')
+    assert ds.run_split('g/w', run, row)['total'] == 10.0
+
+
+@pytest.fixture
+def two_servers(kit_env, monkeypatch, capsys):
+    """plan(): the states of a repo with two servers; a request for one MR of no tracked task."""
+    from _kit import jsonio, paths
+    from bossy.lib import deploy_plan as dp
+    monkeypatch.setattr(dp.config, 'deploy_trigger', lambda t: 'ask')
+    monkeypatch.setattr(dp.config, 'repos', lambda kit=None: [{'name': 'w', 'target': 'main', 'deploys': [{'target': t} for t in ('s1', 's2')]}])
+    d = paths.kit_path('deploys', create=True)
+    jsonio.write_atomic(d + '/fx.json', json.dumps({'mrs': {'w!5': {'rows': [{'target': t, 'state': 'NOT-DEPLOYED'} for t in ('s1', 's2')]}}}))
+    jsonio.write_atomic(d + '/pending.json', json.dumps({'requests': [{'at': paths.kit_stamp(), 'run': 'r', 'mrs': ['w!5']}]}))
+
+    def plan(fx=True):
+        capsys.readouterr()
+        dp.plan('plan', [], [], '', '', '', True, d + '/fx.json' if fx else '', 14, True, 60)
+        return {p['target']: p for p in json.loads(capsys.readouterr().out)}
+    return types.SimpleNamespace(plan=plan, dp=dp, pending=lambda: jsonio.read_json(d + '/pending.json')['requests'])
+
+
+@pytest.mark.parametrize('mrs', [['w!5'], []])
+def test_a_request_waits_until_every_server_of_its_repo_is_recorded(two_servers, mrs):
+    e = two_servers
+    rec = lambda t: e.dp.plan('record', [t], mrs, '', '', 'me', False, '', 14, True, 60)
+    assert [p['status'] for p in e.plan().values()] == ['ASK', 'ASK']
+    rec('s1')
+    got = e.plan()
+    assert [len(got[t]['mrs']) for t in ('s1', 's2')] == [0, 1]
+    rec('s2')
+    assert e.pending() == []
+
+
+def test_a_running_state_that_cannot_be_read_is_unknown_never_an_ask(two_servers, monkeypatch):
+    from pokey.lib import deployed
+    e = two_servers
+
+    def kind(d, v, ka):
+        if v == 'isRunning' and d['target'] == 's1' or v == 'lastDeploy' and d['target'] == 's2':
+            raise OSError('login refused')
+    rows = [{'target': t, 'state': 'NOT-DEPLOYED'} for t in ('s1', 's2')]
+    monkeypatch.setattr(deployed, 'run_deploy_kind', kind)
+    monkeypatch.setattr(e.dp, '_probe_plan', lambda cand, repos, targets, t_of, days, sec, j, out, fail: out.update({m: rows for m in cand}) or {})
+    monkeypatch.setattr(e.dp, 'mr_deploy_targets', lambda *a, **k: ['s1', 's2'])
+    monkeypatch.setattr(e.dp, 'mr_tb_memo', dict)
+    monkeypatch.setattr(e.dp, 'mr_target_branch', lambda *a: 'main')
+    monkeypatch.setattr(e.dp, 'plan_riding', lambda *a: None)
+    got = e.plan(fx=False)
+    assert got['s1']['status'] == 'UNKNOWN' and 'login refused' in got['s1']['why'] and got['s2']['status'] == 'ASK'
