@@ -167,7 +167,7 @@ def test_full_suite_of_an_app_is_recorded_for_its_commit(kit_env, tmp_path, monk
         os.makedirs(os.path.dirname(log), exist_ok=True)
         with open(log, 'w') as f:
             f.write(said[1])
-        return said[0]
+        return said[0] + 0
     monkeypatch.setattr(gate, 'gate', fake)
     git('init', '-q', '-b', 'main')
     for n in ('app/requirements.txt', 'requirements.txt'):
@@ -183,7 +183,11 @@ def test_full_suite_of_an_app_is_recorded_for_its_commit(kit_env, tmp_path, monk
     for said[:] in ([0, 'ran'], [1, 'boom'], [1, 'FAILED tests/test_a.py::test_a - x\n2 failed in 1s'], [2, 'ERROR tests/test_a.py\n1 error in 1s'],
                     [1, '== short test summary info ==\n2 failed in 1s\n== short test summary info ==\nFAILED tests/test_a.py::test_a\n1 failed in 1s'],   # two sessions, the first names nothing
                     [1, 'ERROR app.py:12 boom\n== short test summary info ==\n1 failed in 1s']):   # no count, no names, fewer names than failures, a broken run
-        assert full() and lacks()[0][1] == 'no full test run', said
+        assert full() and ' does not count: ' in lacks()[0][1] and ('no test ran' if not said[0] else f'exit {said[0]}, ') in lacks()[0][1], said
+    said[:] = [None, '']   # cut: the kit's process dies in the run
+    with pytest.raises(TypeError):
+        full()
+    assert 'cut, or still running' in lacks()[0][1]
     said[:] = [1, 'FAILED tests/test_a.py::test_a[x - y] - Error: z\nFAILED tests/test_b.py::test_b\n2 failed, 9 passed in 3.1s']
     assert full() == 1 and lacks()[0][2] == base and 'no full run of the commit it branched from' in lacks()[0][1]
     git('switch', '-q', '--detach', base)
@@ -198,10 +202,14 @@ def test_full_suite_of_an_app_is_recorded_for_its_commit(kit_env, tmp_path, monk
     assert full() == 1 and lacks() == [] and pipes.proof_missing(str(repo), head) != []
     said[:] = [0, '11 passed in 3.1s']
     assert full() == 0 and lacks() == [] and 'targeted tests' not in pipes.proof_missing(str(repo), head)
+    said[:] = [1, 'boom']
+    assert full() == 1 and lacks() == []   # one that does not count hides none that does
+    said[:] = [0, '11 passed in 3.1s']
     assert ran[-1][0].endswith('-m pytest tests -q') and '{' not in ran[-1][0] and ran[-1][1].endswith('/stub') and 'KIT_T_STUB' not in os.environ
-    assert pipes.full_missing(str(repo), head, 'main', [{**rows[0], 'cmd': 'other'}])   # another suite since
+    assert 'another command' in pipes.full_missing(str(repo), head, 'main', [{**rows[0], 'cmd': 'other'}])[0][1]   # another suite since
     two = '== short test summary info ==\nFAILED a/test_a.py::test_a\n1 failed in 1s\n== short test summary info ==\nFAILED b/test_b.py::test_b\n1 failed in 1s'
     assert pipes.failed_tests(two) == ['a/test_a.py::test_a', 'b/test_b.py::test_b']
+    assert [pipes.failed_tests(two.replace('1s\n==', f'1s\n{x}\n==', 1)) for x in ('4 passed, 2 failed', 'FAILED 3 failed, 2 passed')] == [None, None]   # a run between them names nothing
     one = "== short test summary info ==\nFAILED a/test_a.py::t - assert '2 errors found' == 'ok'\n1 failed in 1s"   # a message with a count
     assert pipes.failed_tests(one) == ['a/test_a.py::t']
     assert pipes.failed_tests('  FAILED c/x.py\n3 passed, 1 failed\n' + one) == ['a/test_a.py::t', 'c/x.py'] and pipes.failed_tests('3 passed, 1 failed\n' + one) is None   # a runner without the header first
@@ -209,6 +217,7 @@ def test_full_suite_of_an_app_is_recorded_for_its_commit(kit_env, tmp_path, monk
     git('commit', '-qam', 'two')
     rows[0]['dir'] = './app/'
     assert full() == 0 and pipes.full_missing(str(repo), git('rev-parse', 'HEAD'), 'main', pipes.full_rows({'ci': {'fullTests': rows}})) == []
+    rows[0]['dir'] = 'app'
     (repo / 'app' / 'a.py').write_text('A = 2')
     n = len(ran)
     with pytest.raises(cli.Stop):   # not the commit

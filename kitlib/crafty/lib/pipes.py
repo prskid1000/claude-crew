@@ -4,7 +4,7 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-162 local proof · L165-271 state · L274-356 pipes
+Sections: L18-174 local proof · L177-283 state · L286-368 pipes
 """
 import contextlib, json, os, os.path as osp, re, shutil, sys, time
 
@@ -95,24 +95,31 @@ def failed_tests(text):
         return None
     names, total, last = set(), 0, 0
     parts = text.split('short test summary info')
-    plain = parts[1:] and re.search(r'^(?:=+ )?(?:\d+ (?:passed|skipped|deselected|warnings?), )*[1-9]\d* (?:failed|errors?)\b', parts[0], re.M)
+    red = r'^(?:=+ |FAILED )?(?:\d+ (?:passed|skipped|deselected|warnings?), )*([1-9]\d*) (?:failed|errors?)\b'   # a run's own count line
+    plain = parts[1:] and re.search(red, parts[0], re.M)
     for part in parts if plain else parts[1:] or parts:   # one part per pytest session; before the first header: a run without one
         rows = set()   # a test that fails and errors in its teardown has two rows and counts twice
         for kind, row in re.findall(r'^\s*(FAILED|ERROR) (\S*\.py\b.*?)\s*$', part, re.M):
             cuts = [row[:m.start()] for m in re.finditer(' - ', row)] + [row]
             rows.add((kind, next((n for n in cuts if n.count('[') == n.count(']')), row).strip()))   # a parameter may hold ' - ' too
         said = [sum(map(int, re.findall(r'\b(\d+) (?:failed|errors?)\b', x))) for x in part.splitlines()
-                if not re.match(r'\s*(?:FAILED|ERROR|SKIPPED|XFAIL|XPASS) ', x) and re.search(r'\b\d+ (?:passed|failed|errors?)\b', x)]
+                if not re.match(r'\s*(?:(?:FAILED|ERROR|XFAIL|XPASS) \S*\.py\b|SKIPPED \[)', x) and re.search(r'\b\d+ (?:passed|failed|errors?)\b', x)]
         if not said or said[0] > len(rows):
             return None
         names, total, last = names | {n for _, n in rows}, total + len(rows), said[-1]
+        if any(int(n) > total for n in re.findall(red, part, re.M)):   # a later run without the header, its failures not named
+            return None
     return sorted(names) if 0 < last <= total else None
 
 
-def record_full(app, tree, cmd, failed):
-    """A finished full suite of one app (repos[].ci.fullTests dir) on this tree, red too: failed names what fails."""
+def record_full(app, tree, cmd, failed, why=''):
+    """A finished full suite of one app (repos[].ci.fullTests dir) on this tree, red too: failed names what fails. None: a run that does not count
+    and why, for merge to say; never over one that does."""
     h = jsonio.read_json(_proof_file(tree), None) or {}
-    h.setdefault('full', {})[app] = {'at': paths.kit_stamp(), 'cmd': cmd, 'failed': failed}
+    was = h.setdefault('full', {}).get(app) or {}
+    if failed is None and was.get('cmd') == cmd and isinstance(was.get('failed'), list):
+        return
+    h['full'][app] = {'at': paths.kit_stamp(), 'cmd': cmd, 'failed': failed, **({'why': why} if why else {})}
     jsonio.write_atomic(_proof_file(tree), json.dumps(h, indent=2))
 
 
@@ -130,16 +137,21 @@ def full_missing(worktree, sha, target, rows):
         tree = proc.git_out(worktree, 'rev-parse', f'{c}^{{tree}}') if c else ''
         return ((jsonio.read_json(_proof_file(tree), None) or {}) if tree else {}).get('full') or {}
     base, out = proc.git_out(worktree, 'merge-base', sha, f'origin/{target}') if sha and target else '', []
+
+    def got(c, x):   # the failed tests, None without a run that counts; why it does not
+        r = runs(c).get(x['dir']) or {}
+        if r.get('cmd') == x['cmd'] and isinstance(r.get('failed'), list):
+            return r['failed'], ''
+        return None, f"the full test run of {r.get('at')} does not count: {r.get('why') or 'the config names another command now'}" if r else ''
     for x in rows:
         app = x['dir']
-        got = lambda c, app=app, cmd=x['cmd']: r if (r := runs(c).get(app)) and r.get('cmd') == cmd and isinstance(r.get('failed'), list) else None
-        mine = got(sha)
-        old = got(base) if mine and mine['failed'] else None
+        mine, why = got(sha, x)
+        old, base_why = got(base, x) if mine else (None, '')
         if mine is None:
-            out.append((app, 'no full test run', sha))
-        elif mine['failed'] and old is None:
-            out.append((app, f"{len(mine['failed'])} failed test(s) ({', '.join(mine['failed'][:3])}) and no full run of the commit it branched from to compare", base))
-        elif new := [n for n in mine['failed'] if n not in old['failed']]:
+            out.append((app, why or 'no full test run', sha))
+        elif mine and old is None:
+            out.append((app, f"{len(mine)} failed test(s) ({', '.join(mine[:3])}) and no full run of the commit it branched from to compare" + (f' ({base_why})' if base_why else ''), base))
+        elif new := [n for n in mine if n not in old]:
             out.append((app, f"{len(new)} test(s) fail that pass without this change: {', '.join(new[:10])}", ''))
     return out
 

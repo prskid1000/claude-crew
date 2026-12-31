@@ -3,7 +3,7 @@ Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|bui
   [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-Full] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L23-71 lock · L74-168 repo · L171-228 python env · L231-329 e2e lanes · L332-521 e2e · L524-552 migrations ·
-  L555-1030 steps
+  L555-1035 steps
 """
 import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -710,6 +710,8 @@ def full_run(d, st, show, asked):
         return 1
     log = cs.check_log(d, 'full')
     print(f'[check] full tests of {app}: output goes to {log}; its digest prints when the run ends')
+    no_count = lambda why: pipes.record_full(app, tree, row['cmd'], None, why)   # noqa: E731
+    no_count('it began and its end is not recorded: cut, or still running')
     env = {'PYTHONUTF8': '1', **{k: fill(v) for k, v in (row.get('env') or {}).items()}}
     was = {k: os.environ.get(k) for k in env}
     os.environ.update(env)
@@ -721,13 +723,16 @@ def full_run(d, st, show, asked):
     text = read_text(log) or ''
     failed = pipes.failed_tests(text) if rc == 1 else None
     if rc and failed is None:
-        print(f'[check] full tests FAILED (exit {rc}): nothing recorded, the output does not name each failed test; log {log}')
+        no_count(f'exit {rc}, the output does not name each failed test; log {log}')
+        print(f'[check] full tests FAILED (exit {rc}): not counted, the output does not name each failed test; log {log}')
         return rc
     if not rc and not test_count(text):
-        print(f'[check] exit 5: no test ran or no count in the output: nothing recorded (log {log})')
+        no_count(f'no test ran or no count in the output; log {log}')
+        print(f'[check] exit 5: no test ran or no count in the output: not counted (log {log})')
         return 5
     if work_tree(d) != tree:
-        print('[check] full tests: files changed during the run (git status): nothing recorded')
+        no_count('files changed during the run')
+        print('[check] full tests: files changed during the run (git status): not counted')
         return rc or 5
     pipes.record_full(app, tree, row['cmd'], failed or [])
     if not rc:
