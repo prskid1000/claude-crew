@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L159-163 _n · L166-185 _fill · L188-193 tidy · L196-210 plain"""
+Sections: L171-175 _n · L178-197 _fill · L200-205 tidy · L208-222 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'
@@ -41,12 +41,24 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^untracked-MR watch', 'Merged changes without a task could not be checked', SELF),
     (r'^MR-SPREAD ' + T, 'The parts of task {t} were finished far apart', 'Nothing to do now: the next plan starts them together'),
     (r'^HOLD \S+: .*\(stale: ', 'A task is on hold for work that never started: {id}', 'The coordinator starts it or ends the hold'),
+    (r'^HOLD (?P<t>\S+): its checks are green, the host did not merge it', '{t} is ready, but the host did not merge it', 'The coordinator looks at the reason'),
+    (r'^HOLD (?P<t>\S+): its change was taken out by ', 'The merged change of task {t} was taken out again', 'It is built again, or the task is closed'),
     (r'^HOLD ' + T, 'Task {t} waits for its review or fix', SELF),
     (r'^LAG ' + T, 'Task {t} is behind its merged work in the tracker', 'The coordinator moves it on'),
     (r'^LAG', 'A task is behind its merged work in the tracker', 'The coordinator moves it on'),
     (r'^NEEDS REVIEW ' + T, '{t} changed after its review', 'It is reviewed again'),
     (r'^CONFIG', 'The kit does not know where a task belongs', KIT),
     (r'^ATTENTION .*no testing-doc link', 'A task has no link to its test guide: {id}', 'The link is added'),
+    (r'^DANGLING ' + T, 'The fix for task {t} was sent to work that no longer exists', 'The coordinator sends it again'),
+    (r'^BADREF ' + T, 'A change of task {t} is noted wrongly, so the task stands still', 'The coordinator puts it right'),
+    (r'^re-armed .* for (?P<t>\S+) .*: FAILED', '{t} could not be set to merge by itself again', 'The coordinator merges it'),
+    (r'^track: ', 'A step of the task tracking did not work', 'It is tried again; if it repeats, the coordinator looks at it'),
+    (r'\bfailed part way\b', 'A regular check stopped before its end', 'It is started again by itself'),
+    (r'^Answered, not yet carried out: area (?P<t>\S+)', 'You answered; {t} has not gone on with it yet', 'The coordinator starts it again with your answer'),
+    (r'^area (?P<t>\S+) of run .* ended on decision', '{t} stopped at a question that is still open', 'The coordinator asks you, or passes your answer on'),
+    (r'^run \S+: the plan summary .* has no owner yes', 'A plan is being built that you have not said yes to', 'The coordinator shows you the plan'),
+    (r'^UNMAPPED STATUS ', 'The task tracker has a status the kit does not know', KIT),
+    (r'^MISSING ROLE ', 'The task tracker has no status for a step the kit needs', KIT),
     (r'^ATTENTION ' + T, 'The task tracker did not take a change for {t}', 'The coordinator puts it right'),
     (r'^\S+!\d+ - being handled by', 'A change with a problem is being repaired', NONE),
     (r'^\S+ .*being handled by ', 'A change with a problem is being repaired', NONE),

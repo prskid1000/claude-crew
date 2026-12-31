@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-439 outcomes · L442-746 summary · L749-784 retro due · L787-817 collisions · L820-912 decisions ·
-  L915-1087 run end · L1090-1678 decision loops · L1681-1788 params · L1791-1881 ci tasks · L1884-1948 planned · L1951-1996 qa ·
-  L1999-2112 step results · L2115-2137 moved
+  L915-1087 run end · L1090-1683 decision loops · L1686-1793 params · L1796-1886 ci tasks · L1889-1953 planned · L1956-2001 qa ·
+  L2004-2117 step results · L2120-2142 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1104,7 +1104,7 @@ def decision_loops(events, d):
         l = lab.get(r.get('agentId'))
         if not re.match(r'^(?!ship:)[\w-]+:.', _s(l)) or (r.get('result') or {}).get('needsDecision') is None:
             continue
-        by.setdefault(area_key(l), []).append({'label': l, 'result': r.get('result') or {}})
+        by.setdefault(area_key(l), []).append({'label': l, 'id': _s(r.get('agentId')), 'result': r.get('result') or {}})
     live = [area_key(lab.get(x.get('agentId'))) for x in _list(srep.running_now(st, [r.get('agentId') for r in res]))]   # a step still runs
     created = datetime.datetime.fromtimestamp(osp.getctime(d)).astimezone()
     name = osp.basename(d.rstrip('\\/'))
@@ -1119,7 +1119,12 @@ def decision_loops(events, d):
             continue
         ids = _uniq([_s(x.get('decisionId')) for x in again])
         q = _cut(_s(again[0].get('question')).strip(), 300)
-        if len([x for x in _json_files('decisions') if _s(x.get('id')) in ids and x.get('answeredAt') and (_at(x['answeredAt']) or MIN) > lw]) >= len(ids):
+        af = osp.join(d, f"agent-{rep[-1]['id']}.jsonl")   # this area's own last word: the other areas of the run write on
+        said = datetime.datetime.fromtimestamp(osp.getmtime(af)).astimezone() if osp.isfile(af) else lw
+        if len({_s(x.get('id')) for x in _json_files('decisions') if _s(x.get('id')) in ids and x.get('answeredAt') and (_at(x['answeredAt']) or MIN) > said}) >= len(ids):
+            out.append({'label': rep[-1]['label'], 'created': created, 'answered': True, 'what': f"Answered, not yet carried out: area {ak} of run {name} ({', '.join(ids)})",
+                        'action': 'Relaunch the area (buildy mode resume) with the answer in its resume brief, unless another run has it already.',
+                        'cols': {'kind': 'ANSWERED', 'who': f'{ak} ({name})', 'problem': f"decision {', '.join(ids)} answered, not yet carried out"}})
             continue
         n = 1 + len([r for r in rep[:-1] if ids[0] in [_s(x.get('decisionId')) for x in nd(r)]])
         out.append({'label': rep[-1]['label'], 'created': created,

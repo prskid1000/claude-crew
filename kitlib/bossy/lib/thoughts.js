@@ -42,7 +42,7 @@
     if (g.last.textContent !== t) { fresh(g.last, 'thx'); put(g.last, t); g.last.title = t }
   }
   // the theme's state chips: the word always stands beside the colour
-  var LOOK = { run: ['ok', 'working'], quiet: ['', 'quiet'], wait: ['warn', 'waiting'], done: ['ok', 'Done', '✓'], failed: ['bad', 'Failed', '✕'], blocked: ['warn', 'Blocked', '!'], stopped: ['bad', 'Stopped', '■'] }
+  var LOOK = { run: ['ok', 'working'], quiet: ['', 'quiet'], wait: ['warn', 'waiting'], done: ['ok', 'Done', '✓'], found: ['warn', 'Found problems', '!'], failed: ['bad', 'Failed', '✕'], blocked: ['warn', 'Blocked', '!'], stopped: ['bad', 'Stopped', '■'] }
   function count(e, as, asks) {   // asks: the run's open questions to the owner
     var xs = ['run', 'quiet', 'wait'].map(function (s) { return [as.filter(function (a) { return a.state === s }).length, s] }).filter(function (x) { return x[0] }), k = xs.join() + '|' + (asks || '')
     if (e.dataset.k === k) return

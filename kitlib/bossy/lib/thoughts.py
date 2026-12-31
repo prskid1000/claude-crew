@@ -11,7 +11,7 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
 - Cells (heat): the feed counts each agent's steps per SLOT as it reads, no extra read; what it did not read is marked, not shown as idle. An ended agent is a
   cell by its outcome.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L32-95 words · L98-169 agents · L172-277 groups · L280-328 cells · L331-456 answers
+Sections: L32-95 words · L98-169 agents · L172-277 groups · L280-329 cells · L332-473 answers
 """
 import datetime, functools, os, re, threading, time
 import os.path as osp
@@ -313,8 +313,8 @@ def heat(groups, now):
 END = r'(?=\s*(?:[·:,.*(–—]|-\s|$))'   # the word stands alone: "Failed tests are fixed" is no failure
 
 
-def outcome(state, text):
-    """How an ended agent ended: done | failed | blocked | stopped; judged on its raw answer, only this word leaves."""
+def outcome(state, text, kind=''):
+    """How an ended agent ended: done | failed | blocked | stopped, a review whose verdict is fail: found (it did its work); judged on its raw answer, only this word leaves."""
     if state == 'stopped':
         return 'stopped'
     b = re.sub(r'^```\w*|```$', '', str(text or '').strip()).strip()
@@ -325,7 +325,8 @@ def outcome(state, text):
     else:
         m = re.match(r'[\W_]*(?:verdict[\W_]+(fail|block)(?:ed)?\b|(?:result|status)[\W_]+(fail|block)(?:ed)?' + END + ')', b, re.I) \
             or re.match(r'[\W_]*(?:(?i:result|status)[\W_]+)?((?:FAIL|BLOCK)(?=(?:ED)?\b)|(?:Fail|Block)(?=ed' + END + r')|Fail(?=' + END + r'|\s+at\s+[`*]*[0-9a-f]{7,40}\b))', b)
-    return 'done' if not m else 'blocked' if m.group(m.lastindex).lower() == 'block' else 'failed'
+    out = 'done' if not m else 'blocked' if m.group(m.lastindex).lower() == 'block' else 'failed'
+    return 'found' if out == 'failed' and kind == 'Review' and m.group(m.lastindex).lower() == 'fail' else out
 
 
 # ---- answers: the list, one agent's panel
@@ -367,15 +368,31 @@ def _item(f, a, now):
          'run': str(row.get('run') or ''), 'since': int((_epoch(row.get('joined')) or a['born']) * 1000), 'state': state, 'at': int(at * 1000)}
     if state in ('done', 'stopped'):
         d['since'] = int(min(d['since'], d['at']))
+        d['out'] = outcome(state, (st.get('end') or {}).get('text'), d['kind'])
         d['result'] = result((st.get('end') or {}).get('text'))
+        if d['out'] == 'found':
+            d['result'] = re.sub(r'^Failed\b', 'Found problems', d['result'])
         d['who'] = _short(', '.join(dict.fromkeys(x for x in (d['agent'], d['run']) if x)))
-        d['out'] = outcome(state, (st.get('end') or {}).get('text'))
     elif state == 'wait':
         w = re.sub(r'^\W*WAITING:\s*', '', st['end']['text'])
         d['waits'] = clean(w.split('\n')[0]) if clean(w) else ''
     elif st['tools']:   # a long step runs: the row says how long
         d['busy'] = int(min(_epoch(x) or now for x in st['tools'].values()) * 1000)
     return d
+
+
+def at_work(board, now=None):
+    """The names of the agents at work: the live board rows, and each agent of the running list with none (the sweep's count: transcript tails only, cached)."""
+    from _kit import status
+    now, names = now or time.time(), [str(b.get('agent')) for b in board]
+    seen = {osp.normcase(osp.normpath(b['transcript'])) for b in board if b.get('transcript')}
+    for f, s in _files():
+        if osp.normcase(f) in seen or now - s.st_mtime >= GONE_MIN * 60:
+            continue
+        meta, last = jsonio.read_json(f[:-6] + '.meta.json'), status.tail_cached('claude', f) or {}
+        if isinstance(meta, dict) and meta.get('agentType') and not last.get('ended') and not last.get('killed'):
+            names.append(str(meta['agentType']))
+    return sorted(names)
 
 
 def _fresh(now):
@@ -412,7 +429,7 @@ def running(now=None):
         ended, done = {}, sorted(done, key=lambda d: -d['at'])
         for d in done:
             ended[d['out']] = ended.get(d['out'], 0) + 1
-        first = sorted(done[NEW:], key=lambda d: d['out'] == 'done')   # many ended: the ones that went wrong keep their cell
+        first = sorted(done[NEW:], key=lambda d: d['out'] in ('done', 'found'))   # many ended: the ones that went wrong keep their cell
         _AT.update(saidAt=now, said={'now': int(now * 1000), 'on': adapters.invoke('transcript', 'claude', 'thinks'), 'agents': [d for _, _, d in live], 'tree': groups, 'slot': SLOT * 1000, 'slots': HOURS * 3600 // SLOT, 'ended': ended,
                                      'done': sorted(done[:NEW] + first[:DONE - NEW], key=lambda d: -d['at']), 'last': int(_AT['last'] * 1000)})
         return _AT['said']

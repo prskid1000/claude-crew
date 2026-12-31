@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-704 tracker ·
-  L707-864 QA · L867-905 decisions · L908-961 retro · L964-1005 anomalies · L1008-1198 sweep · L1201-1238 server ·
-  L1241-1468 heartbeat
+Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-712 tracker ·
+  L715-872 QA · L875-913 decisions · L916-969 retro · L972-1015 anomalies · L1018-1208 sweep · L1211-1248 server ·
+  L1251-1478 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -278,7 +278,7 @@ def sec_workflows(sw):
         sw.flag('ACT', f"{c['label']} in {c['run']} reported a collision/halt", 'Read its result; resume it alone with RESUME_BRIEF after making sure no other writer is active (bossy.py board check).',
                 gate=c.get('gate'), kind='COLLISION', who=f"{c['label']} ({c['run']})", problem='reported a collision/halt')
     for c in sel(dec_loops, sw.shipped_at):
-        sw.flag('ACT', c['what'], c['action'], **(c.get('cols') or {}))
+        sw.flag('WATCH' if c.get('answered') else 'ACT', c['what'], c['action'], **(c.get('cols') or {}))
 
 
 def finished_runs():
@@ -540,12 +540,18 @@ TRACK_RULES = [
     (r'^NEEDS CANCEL ', 'ACT', None, "The owner's no stands, but the host keeps this merge set to go when green: cancel it on the MR now (each round tries again)."),
     (r'^NEEDS REVIEW \S+: ', 'ACT', None, 'It changed after its merge was scheduled: review it as it is now, then devtools.py merge (records the new head).'),
     (r'^HOLD \S+: no MR CI', 'ACT', None, 'Nothing merges it by itself: run devtools.py merge from its worktree (it reads the local proof of the head).'),
+    (r'^HOLD \S+: its checks are green, the host did not merge it', 'ACT', None, 'Its checks are green and the host said no: read the reason in the line, put it right, then run devtools.py merge from its worktree.'),
+    (r'^HOLD \S+: its change was taken out by ', 'ACT', None, 'Its merged change was reverted: build it again as a new MR of this task, or close the task; it goes on once a newer MR of it merged.'),
     (r'^HOLD \S+: its (MRs were|status was) not read', 'WATCH', None, 'One lost read mends itself. It repeats: check the host or tracker login and trackerRepos (kit.local.json).'),
     (r'^HOLD', 'INFO', None, 'Merge/promotion waits for the review or fix round; it resumes by itself.'),
+    (r'^DANGLING ', 'ACT', None, 'Its fix was sent to a run that is gone: nobody works on it. Send it again (the command in the line).'),
+    (r'^BADREF ', 'ACT', None, 'This task cannot move until the reference is right: the commands are in the line.'),
+    (r'^re-armed .*: FAILED', 'ACT', None, 'Nothing merges it now: look at the MR, then run devtools.py merge from its worktree.'),
     (r'^ATTENTION \S+: could not set status', 'ACT', None, 'MRs merged, the tracker refused the status (track retries each round): check auth and tracker.statuses (python -X utf8 {dev} tracker view <id>), or set it by hand.'),
     (r'^ATTENTION \S+: MRs merged, task id not readable', 'ACT', None, 'Re-track its MRs under the native id: track add -Task <id> -Mrs <refs>; track remove -Task <key> -Mrs <refs>.'),
     (r'^ATTENTION .*no testing-doc link', 'ACT', None, 'Add the testing doc links to the task: python -X utf8 <kit>/kitlib/crafty/devtools.py finish <id> <testing doc> --ai <ai doc> (the description\'s links block).'),
 ]
+TRACK_TROUBLE = r'\bWARNING\b|\bFAILED\b|(?<!\d )\bfailed[:,]|\bcould (?:not|NOT)\b'   # a line no rule knows that still tells of something not done
 
 
 def _owner_of(sw, repo, iid):
@@ -581,6 +587,8 @@ def track_flag(sw, l):
         sw.flag('INFO', f'{l} - being handled by {owner}', 'An active agent has that MR branch checked out; re-check next round.')
     elif l.startswith('ATTENTION'):
         sw.flag('ACT', l, 'A tracked MR failed its pipeline, was closed or conflicts (a sibling changed the same lines): get it fixed or rebased (resume its agent with RESUME_BRIEF).', **whose)
+    elif re.search(TRACK_TROUBLE, l):
+        sw.flag('WATCH', f'track: {l}', 'The next round tries again. It repeats: do what the line names, or read bossy.py track run -Detail.', **whose)
 
 
 def tracking():
@@ -966,7 +974,9 @@ def sec_anomalies(sw):
     """Detect sudden rises in tool errors or outbox depth compared to the previous sweep."""
     from bossy.lib import supervise_report as srep
     ob = paths.kit_path('outbox')
-    cur = {'toolErrors': sw.tool_err, 'errorRun': sw.err_run, 'outbox': len((jsonio.read_text(ob) or '').splitlines()) if osp.exists(ob) else 0}
+    waits = [x for x in jsonio.read_jsonl(ob) if isinstance(x, dict)] if osp.exists(ob) else []
+    old = min((x for x in waits if x.get('at')), key=lambda x: epoch(x['at']), default={})
+    cur = {'toolErrors': sw.tool_err, 'errorRun': sw.err_run, 'outbox': len(waits), 'outboxAge': (sw.now - epoch(old['at'])) / 60 if old else 0, 'outboxWhy': f"{old.get('op')} {old.get('id')}: {old.get('why')}" if old else ''}
     an = srep.anomalies(cur, sw.state.get('anom')) or {}
     for x in an.get('flags') or []:
         sw.flag(x['level'], x['what'], x['action'])

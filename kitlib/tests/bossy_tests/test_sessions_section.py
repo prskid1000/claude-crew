@@ -75,7 +75,7 @@ def test_perf_and_settings_sections(kit_env):
     assert '<b>Gate</b><span>20 values changed in 7 days' in gate and gate.count('<tr><td>') == 16 and '>+4 more<' in gate
     assert '>20 changed<' in s and '>1 changed<' in s and '24 values of 6 keys changed in 7 days' in s
     marked, week = re.findall(r"<tr class='f c7[^>]*>", s), [x for x in re.findall(r"<tr class='f[^>]*>", s) if 's:week' in x]
-    assert len(marked) == 24 and marked == week and re.search(r"data-sf='s:week'.*?<small>(\d+)", s).group(1) == '3'   # the filter keeps the marked rows; its chip counts the known keys
+    assert len(marked) == 24 and marked == week and re.search(r"data-sf='s:week'.*?<small>(\d+)", s).group(1) == '24'   # the filter keeps the marked rows; its chip counts them
     assert sum("data-k='gate.needGB.web'" in x for x in marked) == 1 and 'def456' not in s and 'block→\u200bwarn' in tips['steps']
     assert re.search(r"data-k='pool.size'.*?</i>(\w+)", s).group(1) == 'Local'   # a repo scope is set by a person
     assert '71k→\u200b81k' in gate and 'data-d=up' in gate and 'keepFreeGB' in s and '8 → default' in s
