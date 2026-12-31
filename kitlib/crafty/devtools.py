@@ -1156,9 +1156,9 @@ def keep_sections(body, mr):
     old, dk = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n'), docs()
     for name in ('Follow-ups', 'Notes'):
         sec, have = body_section(old, name), body.split('\n')
-        lost = [x for x in (sec.group(1).split('\n') if sec else []) if x.startswith('- ') and x not in have
+        lost = [x for x in (sec.group(1).strip('\n').split('\n') if sec else []) if not x.strip() or x not in have and not x.startswith('Tags: ')
                 and not any(doc_label_rx(d).match(x) and any(doc_label_rx(d).match(h) for h in have) for d in dk)]
-        body = add_to_section(body, name, lost) if lost else body
+        body = add_to_section(body, name, '\n'.join(lost).strip('\n').split('\n')) if any(x.strip() for x in lost) else body
     return body
 
 

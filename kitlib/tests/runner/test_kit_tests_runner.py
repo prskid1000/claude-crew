@@ -217,7 +217,7 @@ def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):
 def test_whose_side_fault_it_is(kt):
     import mysqld
     assert kt.named_in_kit('kit_tests', kt.KIT) and not kt.named_in_kit('zq' + 'x7' * 9, kt.KIT)
-    assert mysqld.started_after(os.getpid(), 0) and not mysqld.started_after(os.getpid(), time.time() + 9) and not mysqld.started_after('gone', 0)
+    assert mysqld.started_after('7:2000', 1) and not mysqld.started_after('7:2000', 9) and mysqld.started_after('7', 9)   # ended before it was asked: still its start time
 
 
 def test_junit_tables_and_pending(kt, tmp_path):
@@ -537,6 +537,12 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
             (tmp_path / 'root' / 'repo').mkdir(parents=True, exist_ok=True)
             assert kt.run(['--area', 'sb', '--no-reuse'], out=(lines := []).append) == int(mine) and receipt() == {'sb': want}, lines
             assert any(x.startswith('TEST-ROOT') and ('a warning only' in x) != mine for x in lines), lines
+        m.setattr(kt, 'named_in_kit', lambda name, kit: True)   # only its smokes ran: the fault still leaves nothing green
+        m.delitem(have, 'sm', raising=False)
+        m.setattr(kt, 'real_smokes', lambda files, skip=(): smoke if have['sa'][0] in files else {})
+        m.setattr(kt, 'reusable', lambda t, a: dict.fromkeys(a, 's'))
+        (tmp_path / 'kit-tests-areas.jsonl').unlink()
+        assert kt.run(['--area', 'sa', '--smoke', 'sa'], out=(lines := []).append) == 1 and receipt() == {'sa': 'fail'}, lines
     for n, why, want in (('sb', 'gh is not logged in', {'sb': 'fail'}), ('sb', 'never here: no cv2', {'sb': 'pass'}), ('sb', 'not reachable now: github: x', {'sb': 'pass'}), ('sm', 'gh is not logged in', {'sa': 'fail'})):
         skip.clear()
         skip[n] = why

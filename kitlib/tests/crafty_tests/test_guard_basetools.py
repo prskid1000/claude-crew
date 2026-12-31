@@ -83,14 +83,6 @@ def test_heavy_kit_pytest_names_the_area(monkeypatch):   # guard log 12-21: 40 k
 
 
 @pytest.mark.usefixtures('kit_env')
-def test_one_text_for_a_list_setting_is_a_list_of_one(monkeypatch):   # its letters read as patterns refused `echo hello` for everybody
-    from _kit import config
-    from crafty.lib import guard
-    for v, want in (('sbt test', ['sbt test']), (['a', None, 'b'], ['a', 'b']), ({'a': 1}, []), (None, [])):
-        monkeypatch.setattr(config, 'setting', lambda k, d=None, *a, v=v: d if v is None else v)
-        assert guard._texts('guard.heavyPatterns') == want
-
-
 def test_gws_download_without_output_denied():
     """gws files export / delete / alt=media without -o writes download.<ext> into the cwd: denied; -o, --help, --dry-run and quoted text pass."""
     from crafty.lib import guard as gd

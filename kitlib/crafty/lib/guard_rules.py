@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L17-156 helpers · L159-802 file rules · L805-1577 command rules"""
+Sections: L17-157 helpers · L160-817 file rules · L820-1597 command rules"""
 import glob, itertools, os, re, time
 import os.path as osp
 
@@ -115,7 +115,8 @@ _ENV_AT = [a + b for a in ('^', r'(?:[;&|({\n]|\$\()') for b in (r'\s*&\s*', r'\
 
 
 _TOK = re.compile(r'''(?s)(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'<>\\])+|>>?|<+|["'\\]''')   # shell words and redirect signs
-_CODE_DOC = re.compile(r'''(?ms)\b(?:python[\d.]*|py|node)(?:\.exe)?\b[^\n|;&<]*<<-?\s*(['"]?)\w+\1[^\n]*\n(.*?)^\s*\w+\s*$''')
+_DOC = re.compile(r'''(?ms)^([^\n]*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$''')
+_MATH = re.compile(r'\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]')   # a > in them compares
 
 
 def _runs_text(t):
@@ -127,10 +128,10 @@ def _code_writes(code):
     """The paths a Python or Node text writes to: written in the call, or a name bound to a text."""
     path = r'''(?:(?:\b\w+\.)?Path\(\s*)?(?:[rRfF]{0,2}(["'])(?P<p>[^"'\n]+)\1|(?<!\w)(?P<n>[A-Za-z_]\w*))\s*\)?'''
     out = []
-    for m in (x for rx in (r'\bopen\(\s*' + path + r'''\s*,\s*(?:mode\s*=\s*)?["'][rbt]*[wax+]''', path + r'''\.(?:write_(?:text|bytes)|open\(\s*["'][wax])''', r'\b(?:writeFile|appendFile|truncate)(?:Sync)?\(\s*' + path,
-                           r'\b(?:shutil|os|fs)\.(?:copy|copy2|copyfile|copyFileSync|move|replace|rename|renameSync)\([^,()\n]+,\s*' + path) for x in re.finditer(rx, code)):
-        out += [m['p']] if m['p'] else [x[1] for x in re.findall(rf'''\b{m['n']}\s*=\s*(?:(?:\w+\.)?Path\(\s*)?[rR]?(["'])([^"'\n]+)\1''', code)]
-    return out
+    for m in (x for rx in (r'\bopen\(\s*' + path + r'''\s*,(?:[^()\n]*,)?\s*(?:mode\s*=\s*)?["'][rbt]*[wax+]''', path + r'''\.(?:write_(?:text|bytes)|open\(\s*["'][wax])''', r'\b(?:writeFile|appendFile|truncate)(?:Sync)?\(\s*' + path,
+                           r'\b(?:shutil|os|fs)\.(?:copy|copy2|copyfile|copyFileSync|move|replace|rename|renameSync)\([^,()\n]+,\s*(?:dst\s*=\s*)?' + path) for x in re.finditer(rx, code)):
+        out += [m['p']] if m['p'] else [x[1] for x in re.findall(rf'''\b{m['n']}\s*=\s*(?:(?:\w+\.)?Path\(\s*)?[rR]?(["'])([^"'\n]+)\1''', code[:m.start()])[-1:]]
+    return [x for x in out if is_rooted(x)] if re.search(r'\bchdir\(', code) else out
 
 
 _WORD = r"""(?:"(?:[^"\\$`]|\\.)*"|'[^']*'|[^\s;&|"'<>$`(){}]+)"""
@@ -301,11 +302,12 @@ class _FileRules:
     @staticmethod
     def delete_segments(t):
         """Strip quoted arguments from shell text so delete-command scanning inspects command targets."""
-        cut = r'[;|&\r\n]' if _runs_text(t) else r'[;|&<>\r\n]'   # a > in quotes writes nothing
+        runs = _runs_text(t)   # a > in quotes writes nothing, but in a printed text that may run
         def q(m):
             v = (m.group(1) or '') + (m.group(2) or '')
             if re.match(r'^\s*([A-Za-z]:[\\/]|[\\/~$]|\.{1,2}[\\/])', v, re.I) or re.search(r'\brmtree\b|Directory\]::Delete|Remove-Item|rimraf', v, re.I):
-                return ' ' + re.sub(cut, ' ', v) + ' '
+                printed = runs and re.search(r'\b(?:printf|echo)\b[^;|&\n]*$', m.string[:m.start()])
+                return ' ' + re.sub(r'[;|&\r\n]' if printed else r'[;|&<>\r\n]', ' ', v) + ' '
             return '""'
         t = re.sub(r'''"((?:[^"\\]|\\.)*)"|'([^']*)\'''', q, strip_docs(t))
         return [x for x in re.split(r'\r?\n|;|&&|\|\||\|', t) if x.strip()]
@@ -338,9 +340,16 @@ class _FileRules:
 
     def write_targets(self):
         """Each file a Bash command of the text writes: (how, the word, its folder); how: to (a redirect, tee), copy, over (an existing file), code (inline Python or Node), tree (a patch)."""
-        if self.tn != 'Bash':
-            return
-        for w, _, base, seg in self.shell_commands():
+        docs = []
+
+        def opener(m):   # a heredoc's body goes, the rest of its first line stays
+            if re.search(r'\b(ba|z|da)?sh\b|pwsh|powershell', m[1], re.I):   # ref-ok: a shell's name
+                return m[0]
+            docs.append(m[5])
+            return f'{m[1]} <<kitdoc{len(docs) - 1} {m[4]}'
+        for w, _, base, seg in self.shell_commands(_MATH.sub('0', _DOC.sub(opener, self.raw)) if self.tn == 'Bash' else None):
+            if self.tn != 'Bash' and not (w and re.search(r'(?i)(?:^|[\\/])(?:git|python[\d.]*|py|node)(?:\.exe)?$', w[0])):
+                continue   # check_live_writes reads the cmdlets
             raw = _TOK.findall(seg)
             for op, to in zip(raw, raw[1:]):
                 if re.fullmatch(r'\d*>>?', op) and to[0] not in '<>' and w[:1] != ['[[']:
@@ -348,6 +357,10 @@ class _FileRules:
             if not w:
                 continue
             leaf, a = re.sub(r'(?i)^.*[\\/]|\.exe$', '', w[0]).lower(), w[1:]
+            if re.fullmatch(r'python[\d.]*|py|node', leaf):
+                yield from (('code', x, base) for n in re.findall(r'<<kitdoc(\d+)', seg) for x in _code_writes(docs[int(n)]))
+            if leaf in ('cp', 'mv', 'install', 'ln'):   # -tDIR, -vt DIR
+                a = [y for x in a for y in (re.sub(r'^-([abdfHilLnpPrRsuvxZ]*)t(.*)$', r'-\1\n-t\n\2', x).strip('\n').split('\n') if x[:2] != '--' else [x]) if y != '-']
             if leaf == 'tee':
                 yield from (('to', x, base) for x in a if x[:1] != '-')
             elif leaf in ('cp', 'mv', 'install', 'ln') and not {'-d', '--directory', '--help'} & set(a if leaf == 'install' else ()):
@@ -367,10 +380,14 @@ class _FileRules:
                 yield from (('over', x, base) for k, x in enumerate(a) if x[:1] != '-' and (not k or a[k - 1] not in ('-s', '--size', '-r', '--reference')))
             elif leaf in ('curl', 'wget', 'sort'):
                 for k, x in enumerate(a):
-                    if m := re.match(r'(?:--output(?:-document)?=|-[a-zA-Z]*' + ('O' if leaf == 'wget' else 'o') + r'|--output(?:-document)?$)(.*)', x) if x[:2] != '--' or x.startswith('--output') else None:
+                    if m := re.match(r'(?:--output(?:-document)?=|-' + {'curl': '[aBfgGiIjJkLnNpqsSvZ#0-6]*o', 'wget': '[bcdFHmNqrSvx]*O', 'sort': '[bcCdfghiMmnRrsuVz]*o'}[leaf] + r'|--output(?:-document)?$)(.*)', x) if x[:2] != '--' or x.startswith('--output') else None:
                         yield 'over', m[1] or (a[k + 1] if k + 1 < len(a) else '-'), base
             elif leaf == 'patch' and not {'--dry-run', '--help', '--version'} & set(a):
-                yield 'tree', '_', base
+                took = {k + 1 for k, x in enumerate(a) if x in ('-d', '--directory', '-i', '--input', '-o', '--output', '-p', '--strip', '-r', '-F', '-B', '-z', '-D', '-V', '-Y')}
+                to = next((a[k] for k in took if k < len(a) and a[k - 1] in ('-d', '--directory')), None) or next((m[1] for x in a if (m := re.match(r'(?:--directory=|-d)(.+)', x))), None)
+                base = self.full_of(to, base) if to else base
+                out = next((a[k] for k in took if k < len(a) and a[k - 1] in ('-o', '--output')), None) or next((x for k, x in enumerate(a) if x[:1] != '-' and k not in took), None)
+                yield ('over', out, base) if out else ('tree', '_', base)
             elif leaf == 'git' and 'apply' in a and not {'--check', '--stat', '--numstat', '--summary', '--cached', '-h'} & set(a[a.index('apply'):]):
                 pre = a[:a.index('apply')]
                 if all(x[:1] == '-' or k and pre[k - 1] in ('-C', '-c') for k, x in enumerate(pre)):
@@ -381,8 +398,6 @@ class _FileRules:
                 yield from (('code', x, base) for x in _code_writes(code))
             elif leaf == 'node' and re.search(r'\s(?:-e|--eval|-p|--print)\s', seg):
                 yield from (('code', x, base) for x in _code_writes(seg))
-        for m in _CODE_DOC.finditer(self.raw):
-            yield from (('code', x, self.here) for x in _code_writes(m[2]))
 
     def check_writes(self):
         """A Bash command that writes over a live kit file, a file that holds the rules, or a file of a shared main checkout (its text may be another's, uncommitted)."""
@@ -1316,21 +1331,26 @@ class _CommandRules:
             elif re.match(r'^(Set-Content|sc|Add-Content|ac|Out-File|Clear-Content|clc|Remove-Item|ri|rm|del|erase|rmdir|rd|Move-Item|mi|mv|move|Rename-Item|rni|ren|'
                           r'New-Item|ni|tee|Tee-Object|touch)$', w, re.I) or (w.lower() == 'sed' and re.search(r'\s(-i|--in-place)', seg, re.I)):
                 hits += pa[(1 if w.lower() == 'sed' else 0):]
+            if self.tn != 'Bash':
+                hits += [m[1] or m[2] for m in re.finditer(r'''(?i)\bIO\.File\]::(?:Write|Append)\w*\(\s*["']?([^"',)]+)|\s-OutFile[\s:]+["']?([^\s"']+)''', seg)]
             for h in hits:
                 if re.search(r'[\\/]|\.\w{1,8}$', h, re.I):
                     if not self.live_ok and self.live_file(h, cur):
                         self.deny(self.live_why)
                     if why := self.rule_file_why(h, cur):
                         self.deny(f'kit guard: {h} {why}')
+                    f = self.full_of(h, cur) if self.tn != 'Bash' and not re.match(rm_rx, w, re.I) else None
+                    if f and osp.isfile(f) and (why := self.main_checkout_why(h, cur)) and _git('-C', osp.dirname(f), 'check-ignore', '-q', '--', f).code == 1:
+                        self.deny(f'kit guard: {h} {why} (rule write-place)')
                     if not re.match(rm_rx, w, re.I):
                         self.off += self.off_layout(h, cur)
         self.check_discard()
 
-    def shell_commands(self):
+    def shell_commands(self, raw=None):
         """Each command of the text, a cd, pushd or ( ) followed: (its words without quotes and redirects, what stands before it, its folder, its text)."""
         base = old = self.here
         pushed, shells = [], []
-        text = re.sub(r'''("(?:\\.|[^"\\])*"|'[^']*')|(?<!\\)([()])''', lambda x: x[1] or f'\nkit-shell-{"in" if x[2] == "(" else "out"}\n', re.sub(r'\d*>&\d', '', strip_docs(self.raw)))
+        text = re.sub(r'''("(?:\\.|[^"\\])*"|'[^']*')|(?<!\\)([()])''', lambda x: x[1] or f'\nkit-shell-{"in" if x[2] == "(" else "out"}\n', re.sub(r'\d*>&\d', '', strip_docs(self.raw if raw is None else raw)))
         for seg in split_command_segments(text, self.tn):
             if seg.startswith('kit-shell'):   # a cd inside ( ) ends with it
                 if seg.endswith('in'):

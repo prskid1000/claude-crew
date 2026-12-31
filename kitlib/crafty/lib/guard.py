@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-234 helpers · L237-294 shell parse · L297-523 ps parse · L526-1155 guard state · L1158-1181 entry"""
+Sections: L31-234 helpers · L237-294 shell parse · L297-523 ps parse · L526-1161 guard state · L1164-1187 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -1071,7 +1071,7 @@ class _Guard(_FileRules, _CommandRules):
 
     def check_hooks(self):
         """No commit or push past the hooks."""
-        if re.search(r'--no-verify|core\.hooksPath=|kit-no-hooks|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or self.sets_hooks_path() or \
+        if re.search(r'--no-verify|core\.hooksPath=|GIT_CONFIG_KEY_\d+=.?core\.hooksPath|kit-no-hooks|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or self.sets_hooks_path() or \
                 re.search(r'\bgit\b[^|;&\r\n]*\bcommit\b[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
             self.deny(f"Hooks must run: commit with {kit_cmd('dev')} wt commit; fix what the hook reports. A pick a formatter hook rewraps, with the owner's word: wt commit -ExactPick <source sha> -Decision <id>.")
 
@@ -1079,8 +1079,14 @@ class _Guard(_FileRules, _CommandRules):
         """True for a git config that sets or drops core.hooksPath, in a repo or for the whole laptop; reading it is free."""
         if not re.search(r'(?i)hookspath|(?:remove|rename)-section', self.raw):
             return False
+        if any('--get' not in m[0] for m in re.finditer(r'''(?i)\b(?:system|popen|run|call|check_call|check_output|getoutput|(?:exec|spawn|execFile)(?:Sync)?)\([^\n]*?\bgit\b[^\n]*?\bconfig\b[^\n]*?core\.hookspath['"]?[\s,]+['"]?[^\s'"\])]''', self.raw)):
+            return True   # inline Python or Node
         for w, *_ in self.shell_commands():
-            if not (w and re.fullmatch(r'(?i)(?:.*[\\/])?git(?:\.exe)?', w[0]) and 'config' in w):
+            if not (w and re.fullmatch(r'(?i)(?:.*[\\/])?git(?:\.exe)?', w[0])):
+                continue
+            if any(re.match(r'(?i)core\.hookspath(?:=|$)', y) for x, y in zip(w, w[1:]) if x in ('-c', '--config-env')) or any(re.match(r'(?i)--config-env=core\.hookspath=', x) for x in w):
+                return True
+            if 'config' not in w:
                 continue
             a = w[w.index('config') + 1:]
             if {'--remove-section', '--rename-section', 'remove-section', 'rename-section'} & set(a) and 'core' in a:
