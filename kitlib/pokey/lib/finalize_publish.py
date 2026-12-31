@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-680 publish"""
+Sections: L16-682 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -205,6 +205,8 @@ class _Publish:
         items, t = L(self.run.get('items')), self.tested_ts(code)
         later = set().union(*(self.rows_run(c, tid) for i in items if t and i.get('retest') and (c := s(i.get('code'))) != code and self.tested_ts(c) > t))
         first = [v for i in items if later and not i.get('retest') and not i.get('only') for v in self.rows_run(s(i.get('code')), tid)]
+        for c in [s(i.get('code')) for i in items if later and i.get('retest')]:   # a retest on a first item's own code: its archived round had these ids
+            first += {s(v.get('id')).lower() for f in glob.glob(f'{glob.escape(self.run_dir)}/{glob.escape(c)}/round*/results.json') for v in L((read_json(f) or {}).get('checks'))}
         return {v for v in later if first.count(v) < 2}
 
     def ran_later(self, c, tid):
