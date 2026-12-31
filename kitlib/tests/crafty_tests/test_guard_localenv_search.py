@@ -81,7 +81,10 @@ def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, i
               f'cd {r}; bash -c "git grep PIN"', f'cd {r}; git() {{ command git "$@"; }}; git grep PIN', f'cd {r}; unset -f git; git grep PIN', f'cd {r}; git -c alias.g=grep g PIN', f'cd {r}; git show HEAD:.env', f'cd {r}; git grep PIN; cat .env', f"cd {r}; perl -e 'print `git grep PIN`'", f"cd {r}; perl -e 'print `g\"\"it grep PIN`'", f'cd {r}; perl -e "print \\`g""it grep PIN\\`"; git grep PIN src', f'cd {r}; perl -e "print \\`git grep PIN\\`"', f'cd {r}; perl -e "print \\`git grep P`echo IN`\\`"'):   # hidden-ok: nothing runs
         assert isinstance(run(c), str), c
     # git started by another program, or its command word from elsewhere (N633): refused, or it runs and prints no private line
-    for c in ('find . -maxdepth 1 -name src -exec git grep PIN \\;', 'find . -type f -exec git grep PIN -- {} \\;', 'find . -type d -exec git grep PIN {} +', "find . -name a.py -exec sh -c 'git \"$@\"' _ grep PIN \\;",
+    for c in ('S=$(git rev-parse HEAD); git show --stat --format= $S; git ls-tree -r --name-only $S | grep a.py', 'git ls-tree HEAD src; c=$(git rev-parse HEAD); git show --stat $c'):   # names or a listing on the screen: no blob is read
+        assert not isinstance(run(f'cd {r}; {c}'), str), c
+    for c in ("git ls-tree --name-only HEAD; for h in $(git ls-tree -r HEAD | awk '{print $3}'); do git show $h; done",
+              'find . -maxdepth 1 -name src -exec git grep PIN \\;', 'find . -type f -exec git grep PIN -- {} \\;', 'find . -type d -exec git grep PIN {} +', "find . -name a.py -exec sh -c 'git \"$@\"' _ grep PIN \\;",
               'echo grep PIN | xargs git', 'echo grep PIN | xargs -n2 git -C .', 'echo grep PIN | xargs env git', 'echo grep | xargs -I% git % PIN', "printf 'grep\\nPIN\\n' | xargs git", 'xargs git <<< "grep PIN"',
               'a=(grep PIN); command git "${a[@]}"', 'a=(grep PIN); git "${a[@]}"', 'set -- grep PIN; command git "$@"', 'g() { git "$@"; }; g grep PIN', "sh -c 'git \"$@\"' x grep PIN", "bash -c 'git $0 PIN' grep",
               'command git $(echo grep) PIN', 'git grep PIN; echo grep PIN | xargs git', 'echo show HEAD | xargs git', 'a=(show HEAD); command git "${a[@]}"', 'g() { git "$@"; }; g show HEAD', 'for v in status show; do git $v HEAD; done',
