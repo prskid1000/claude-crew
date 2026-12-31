@@ -3,7 +3,7 @@
 async function decideLoop(a, r, first) {
   if (!r || r.error || !(cnt(r.needsDecision) || cnt(r.needsEnvFix) || cnt(r.debate))) return r
   return releasing(a, 'Decide', async () => {
-  let cur = r, envCycles = 0, waiting = [], ran = false   // flow 2: waiting = asked, no answer yet; ran = a devy ran since the last release
+  let cur = r, envCycles = 0, waiting = [], ran = false, left = []   // left: env fixes still waited for; flow 2: waiting = asked, no answer yet; ran = a devy ran since the last release
   const free = async () => { if (V2 && ran) { ran = false; await releaseAll(a.id, 'Decide') } }   // no lease held in an owner wait
   const park = (ds, why) => { for (const d of ds) PARKED.push({ agent: a.id, kind: 'decision', item: d.item, id: d.decisionId }); cur = defer(cur, ds.map((d) => ({ id: d.item, reason: `needs decision ${d.decisionId} (${why})` }))) }
   // local PASS: MRs no item waits on
@@ -23,32 +23,35 @@ async function decideLoop(a, r, first) {
     cur = debated(cur, q.item, await debateOrAsk(a, { ...q, trigger: 'low confidence' }, 'Decide'), q.question)
    }
    cur = { ...cur, debate: [] }
-   const fixes = cur.needsEnvFix || []
+   const fixes = ls(cur.needsEnvFix).filter((f, i, l) => l.findIndex((g) => g.envFixId === f.envFixId && g.item === f.item) === i)
    const decs = (cur.needsDecision || []).filter((d) => !asked.has(ak(d)))
    if (!fixes.length && !decs.length && !waiting.length) break
    if (fixes.length) {
-    if (envCycles++ >= ENV_FIX_CYCLES) {
+    if (!fixes.every((f) => left.includes(f.envFixId)) && envCycles++ >= ENV_FIX_CYCLES) {   // to go on waiting is no new cycle
      cur = defer({ ...cur, needsEnvFix: [] }, fixes.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId} unresolved after ${ENV_FIX_CYCLES} cycle(s): the coordinator decides` })))
      say(a, `ENV-FIX unresolved after ${ENV_FIX_CYCLES} cycle(s) for ${fixes.map((f) => f.item).join(', ')} - deferred`)
      continue
     }
-    const done = []
     await free()
-    for (const f of fixes) {
-     envFixes.push({ agent: a.id, ...f })
-     say(a, `item ${f.item} waits for ENV-FIX ${f.envFixId} (coordinator: bossy.py decide answer)`)
-     done.push({ ...f, ans: await waitAnswer(f.envFixId, `envfix:${a.id}`, ASK_SLICES) })
-    }
+    for (const f of fixes) if (!left.includes(f.envFixId)) { envFixes.push({ agent: a.id, ...f }); say(a, `item ${f.item} waits for ENV-FIX ${f.envFixId} (coordinator: bossy.py decide answer)`) }
+    // flow 2: one wait for every open id, the owner's too; what is answered goes on, the rest is waited for again
+    const asks = [...waiting, ...decs], ids = uniq([...fixes.map((f) => f.envFixId), ...asks.map((d) => d.decisionId)]).join(','), said = V2 ? (await waitAnswer(ids, `envfix:${a.id}`, ASK_SLICES)) || '' : ''
+    const part = (id) => said.split(/^(?=ANSWERED \S+:)/m).find((x) => x.startsWith(`ANSWERED ${id}:`)), done = []
+    for (const f of fixes) done.push({ ...f, ans: V2 ? part(f.envFixId) : await waitAnswer(f.envFixId, `envfix:${a.id}`, ASK_SLICES) })
+    const still = said ? done.filter((f) => !f.ans) : []
+    left = still.map((f) => f.envFixId)
     const answered = done.filter((f) => f.ans && !/:\s*cannot\b/i.test(f.ans))
-    const failed = done.filter((f) => !answered.includes(f))
+    const failed = done.filter((f) => !answered.includes(f) && !still.includes(f))
     for (const f of failed) if (!f.ans) PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId })   // picked up again before the run returns
-    if (failed.length) cur = defer(cur, failed.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: ${f.ans || WAIT_STOP.get(f.envFixId) || 'no fix within the wait'} (the coordinator decides)` })))
-    cur = { ...cur, needsEnvFix: [] }
-    if (!answered.length) continue
+    if (failed.length) cur = defer(cur, failed.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: ${f.ans || WAIT_STOP.get(V2 ? ids : f.envFixId) || 'no fix within the wait'} (the coordinator decides)` })))
+    cur = { ...cur, needsEnvFix: still }
+    if (!answered.length && !asks.some((d) => part(d.decisionId))) continue
+    if (answered.length) {
     know(a, 'ENV-FIX', answered)
-    if (!(await gate('Decide'))) { cur = { ...halt(cur), needsEnvFix: answered }; break }
-    cur = await goOn(cur, answered, `The coordinator fixed the local env:\n${answered.map((f) => `- item ${f.item} (${f.envFixId}): ${f.ans}`).join('\n')}\nContinue those items (local test loop, MR, testing doc).`, 'envfix-resume', 'After ENV-FIX')
+    if (!(await gate('Decide'))) { cur = { ...halt(cur), needsEnvFix: [...answered, ...still] }; break }
+    cur = await goOn(cur, answered, `The coordinator fixed the local env:\n${answered.map((f) => `- item ${f.item} (${f.envFixId}): ${f.ans}`).join('\n')}\nContinue those items (local test loop, MR, testing doc).${still.length ? ` Not fixed yet, leave them: ${still.map((f) => `${f.item} (${f.envFixId})`).join(', ')}.` : ''}`, 'envfix-resume', 'After ENV-FIX')
     continue
+    }
    }
    if (V2) {   // one wait for all open answers; every answer there is goes to one devy
     for (const d of decs) { asked.add(ak(d)); decisions.push({ agent: a.id, ...d }); say(a, `item ${d.item} waits for decision ${d.decisionId} (coordinator: bossy.py decide answer)`) }
@@ -138,7 +141,7 @@ const results = await pipeline(
    say(a, `local test ${lt.status} - not reviewed, not merged (${why})${['FAIL', 'NONE'].includes(lt.status) || lt.blockedKind === 'remote' ? ': the coordinator decides' : ''}`)
    return cf({ blocked: `local test ${lt.status}${lt.status === 'FAIL' && stepOn('steps.dev.localStrong', a, 'on') ? ' after the stronger fix round' : ''}: ${why}` })
   }
-  if (!r.mrs.length) return cf()
+  if (!r.mrs.length) return cf(cnt(r.done) && !NO_LOOP_KINDS.includes(a.kind) && { blocked: `no merge request for ${cnt(r.done)} done item(s): the code is on its branch (${ls(r.worktrees).join(', ') || 'no worktree named'}); open the MR from there` })
   await reloadSteps()
   if (OWED.has(a.id) && !ridesCi(a, r)) { OWED.delete(a.id); await releaseAll(a.id, 'Review') }   // the reloaded steps took the CI step away or put a person before it
   // steps.dev.ci before-review: a CI fix round + local loop first, revy reviews green code
