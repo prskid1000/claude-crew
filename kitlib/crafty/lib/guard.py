@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1108 guard state · L1111-1134 entry"""
+Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1149 guard state · L1152-1175 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -829,6 +829,22 @@ class _Guard(_FileRules, _CommandRules):
         if mf and not any(under(mf, w) for w in self.wt_roots) and (mr := next((r for r in self.main_roots if under(mf, r)), None)):
             return f'is in the main checkout {mr}: lease a worktree first (crafty.py wt lease) and edit there'
 
+    def rule_file_why(self, p, base):
+        """The refusal of an agent's write of a file that holds the safety rules (git hooks and config, the user's Claude settings, the kit's settings layers), else None."""
+        if not _s(self.in_.get('agent_id')) or not re.search(r'(?i)hooks|config|settings|\.json', _s(p)):
+            return None
+        f = self.full_of(re.sub(r'^~(?=[\\/])', lambda m: self.uh, p), base)
+        if not f or any(under(f, x) for x in [self.rt_full, *self.tmp_roots] if x):
+            return None
+        n, home = f.replace('\\', '/').lower(), _full(self.uh).replace('\\', '/').lower()
+        from crafty import guard_client
+        layer = any(_ieq(f, _full(x)) for x in config.layer_files(self.live or None))
+        if re.search(r'/\.git/(?:hooks/|config$)', n) or n.startswith(home) and re.fullmatch(r'/(?:\.claude/settings[\w.-]*\.json|\.gitconfig|\.config/git/config)', n[len(home):]) \
+                or self.live and _ieq(f, _jp(self.live, 'settings.local.json')):
+            return "holds rules every session runs under: only the owner changes it; needed: bossy.py board msg -To coordinator -Kind question (rule rule-file)"
+        if layer and not guard_client.private_reader(self.in_):   # a kitty sets up a kit: not every value has a verb
+            return 'holds the kit settings: they change through kitbag.py settings set <key> <value>, or ask the coordinator (rule rule-file)'
+
     def write_place_why(self, p, base, bare=False):
         """The refusal of a write in a main checkout or outside the workspace, else None; an odd place inside the workspace: a hint (owner 2026-12-27).
         bare: a shell's bare word (no / or .): no drive-root check."""
@@ -987,6 +1003,8 @@ class _Guard(_FileRules, _CommandRules):
         self.hc_exe = '|'.join(_uniq([re.escape(_s(c.get('exe'))) for c in self.host_clis if c.get('exe')]))
         self.hc_noun = '|'.join(_uniq([re.escape(_s(c.get('noun'))) for c in self.host_clis if c.get('noun')]))
         self.hl = "GUI windows on the owner's screen are not allowed (headless rule)."
+        self.raw = self.bare_git(self.raw)
+        self.cmd = strip_data(self.raw)
         self.check_deletes()
         self.check_git()
         self.check_msys()
@@ -1033,6 +1051,13 @@ class _Guard(_FileRules, _CommandRules):
             raise _Done(_j({'hookSpecificOutput': {'hookEventName': 'PreToolUse', 'additionalContext': '\n'.join(notes)}}))
         return None
 
+    def bare_git(self, text):
+        """text with a quoted full path of git or a git-host CLI at a command's start cut to its name: a rule reads quoted text as data."""
+        if not re.search(r'''(?i)[\\/](?:git|''' + (self.hc_exe or 'git') + r''')(?:\.exe)?["']''', text):
+            return text
+        return re.sub(r'''(?im)((?:^|[;&|({!]|\b(?:do|then|else|if|elif|while|until|time|env|command|exec|nohup|sudo)\b|\s\w+=\S*|^\w+=\S*)\s*)(["'])[^"'\n]*[\\/]((?:git|'''
+                      + (self.hc_exe or 'git') + r''')(?:\.exe)?)\2(?=\s|$)''', r'\1\3', text)
+
     def check_adb(self):
         """No adb kill-server."""
         if re.search(r'\badb(\.exe)?\b[^|;&]*\bkill-server\b', self.cmd, re.I):
@@ -1040,9 +1065,24 @@ class _Guard(_FileRules, _CommandRules):
 
     def check_hooks(self):
         """No commit or push past the hooks."""
-        if re.search(r'--no-verify|core\.hooksPath=(/dev/null|nul\b|\s|$)|kit-no-hooks|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or \
+        if re.search(r'--no-verify|core\.hooksPath=|kit-no-hooks|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or self.sets_hooks_path() or \
                 re.search(r'\bgit\b[^|;&\r\n]*\bcommit\b[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
             self.deny(f"Hooks must run: commit with {kit_cmd('dev')} wt commit; fix what the hook reports. A pick a formatter hook rewraps, with the owner's word: wt commit -ExactPick <source sha> -Decision <id>.")
+
+    def sets_hooks_path(self):
+        """True for a git config that sets or drops core.hooksPath, in a repo or for the whole laptop; reading it is free."""
+        if not re.search(r'(?i)hookspath|(?:remove|rename)-section', self.raw):
+            return False
+        for w, *_ in self.shell_commands():
+            if not (w and re.fullmatch(r'(?i)(?:.*[\\/])?git(?:\.exe)?', w[0]) and 'config' in w):
+                continue
+            a = w[w.index('config') + 1:]
+            if {'--remove-section', '--rename-section', 'remove-section', 'rename-section'} & set(a) and 'core' in a:
+                return True
+            at = next((k for k, x in enumerate(a) if x.lower() == 'core.hookspath'), None)
+            if at is not None and not {'get', '--get', '--get-all', '--get-regexp'} & set(a) and ({'unset', '--unset', '--unset-all'} & set(a) or [x for x in a[at + 1:] if x[:1] != '-']):
+                return True
+        return False
 
     def check_inner(self):
         """The delete, git, merge, push, hook, live-write, kill, deploy and SQL rules once more, over the commands inside loops, blocks,
@@ -1058,6 +1098,7 @@ class _Guard(_FileRules, _CommandRules):
         """check_inner's rules over one reading's lines; what the pass before left is put back."""
         was, sent = (self.raw, self.cmd, self.off, self.layout_note), self.typed
         self.judged = [*self.judged, self.raw]
+        flat = self.bare_git(flat)
         self.typed, self.raw, self.cmd, self.off = sent or self.raw, flat, strip_data(flat), []
         _git_left[:] = [60, time.monotonic() + 5]
         try:
