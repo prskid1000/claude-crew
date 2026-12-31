@@ -76,6 +76,11 @@ def test_merge_into_a_live_deploy_branch_needs_the_owners_word(kit_conf, monkeyp
     monkeypatch.setattr(pg, 'repo_mr_only', lambda repo, cfg=None: repo == 'grp/other')
     with pytest.raises(RuntimeError, match='MR only'):
         merge(repo='grp/other')
+    monkeypatch.setattr(pg, 'any_live', lambda *a: False)   # no live branch: a numeric id still names the held repo
+    monkeypatch.setattr(pg, 'some_repo_mr_only', lambda *a: True)
+    url[0] = 'https://h/grp/other/-/merge_requests/7'
+    with pytest.raises(RuntimeError, match='MR only'):
+        merge(repo='123')
 
 
 CONTRACTS = """| Field | Producer | Consumers | Merge / deploy order |
