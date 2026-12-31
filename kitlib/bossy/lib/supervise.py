@@ -757,11 +757,11 @@ def sec_qa_bugs(sw):
         sw.flag('ACT', f"QA findings on {tid} not being fixed{note}: {', '.join(f)}",
                 f"ONE wave: python -X utf8 {orch} bugbrief -Task {tid} -Only {','.join(f)} -Agent B-<code> -Repos <repos> -Mandate '<owner words>' (several tasks: -Tasks); "
                 f"fixed in a running wave instead: python -X utf8 {orch} track route -From {tid} -To <task | run> -Items {','.join(f)}.", ackNeeds='ref', gate={'task': tid})
-    read, told = [], set()
+    read, told, end = [], set(), min(sw.deadline, time.time() + 20)   # sw.left() never says 0
     for par in ['', *parents]:   # '': the top-level ones
         if not sw.within('QA bug tasks'):
             break
-        subs = subs_of(par, min(20.0, sw.left())) if par else list(itertools.takewhile(lambda _: sw.left() > 0, qa_filed_bugs(tracked)))
+        subs = subs_of(par, min(20.0, sw.left())) if par else list(itertools.takewhile(lambda _: time.time() < end, qa_filed_bugs(tracked)))
         if par and subs is not None:
             read.append(par)
         new = [s for s in subs or [] if is_bug(s) and tracker.status_is(s.get('status'), 'open') and s.get('id') not in tracked | told]

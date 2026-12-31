@@ -540,6 +540,13 @@ def test_qa_parent_views_run_a_few_at_a_time(monkeypatch, tmp_path):
     assert [k for k, o in idx.items() if o.get('seen')] == ['T0']   # only the parent read is stamped
     assert [f['what'] for f in sw.flags if 'QA findings' in f['what']] == ['QA findings on A not being fixed: QA2']   # B's only Item was briefed
     assert [f['what'] for f in sw.flags if 'QA bug task' in f['what']] == ['1 new QA bug task(s) not being fixed: B-1 [Bug] x']   # top-level and under T0: told once; B-2 is closed
+    asked = []
+    monkeypatch.setattr(tracker, 'get_task', lambda i: asked.append(i) or {})
+    monkeypatch.setattr(pg, 'QA_BUGS', {'recent': [], 'parents': [], 'pending': [], 'views': {}, 'on': 1})
+    sw = sv.Sweep(0, {}, budget=0)
+    sw.within = lambda name: True
+    sv.sec_qa_bugs(sw)
+    assert asked == ['B-1']   # the deadline has passed: B-2 is not read
 
 
 def test_write_budget_names_only_kit_writers(monkeypatch):
