@@ -220,6 +220,17 @@ def test_failed_sweep_keeps_its_stderr_a_runs_skip_not(sv, monkeypatch):
         assert fh.read() == first
 
 
+def test_two_failed_sweeps_in_a_row_ring_the_coordinator_once(sv, monkeypatch):
+    from _kit import wake
+    rang = []
+    monkeypatch.setattr(wake, 'post', lambda *a, **k: rang.append(a))
+    monkeypatch.setattr(sv, 'full_due', lambda now: 0)
+    for code, n in ((1, 0), (0, 0), (1, 0), (3, 0), (1, 0), (1, 1), (1, 1)):
+        sv.collect_tick(run=lambda a, t, code=code: code)
+        assert len(rang) == n, code
+    assert rang[0][0] == 'coordinator' and 'CHECK DEAD' in rang[0][3]
+
+
 def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch, kitbag):
     import time
     did = []
@@ -241,6 +252,13 @@ def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch, kitb
     assert sv.ensure().startswith('RESTART FAILED: ')   # a refused stop is said, never a RESTARTED
     monkeypatch.setattr(sv, '_sweep_end', lambda: time.time() - lim + 30)   # a sweep running its whole limit: on time
     assert sv.ensure() == 'UP http://x/'
+    late, err = time.time() - lim - 30, osp.join(sv.kit_path('cache', create=True), 'dash-sweep.err')   # a new server hides no dead check
+    monkeypatch.setattr(sv, '_sweep_end', lambda: late)
+    monkeypatch.setattr(sv, '_state', lambda: {'started': kitbag.kit_stamp()})
+    assert sv.ensure() == 'UP http://x/'   # no failure since: a night off
+    with open(err, 'w', encoding='utf-8') as fh:
+        fh.write('x full exit 1\nKeyError: boom\n')
+    assert sv.ensure().startswith('CHECK DEAD: last good one ') and sv.ensure().endswith('KeyError: boom')
     monkeypatch.setattr(sv, '_sweep_end', lambda: None)
     monkeypatch.setattr(sv, '_state', lambda: {'started': kitbag.kit_stamp()})
     assert sv.sweep_late(time.time()) == ''   # a fresh server sweeps first

@@ -3,8 +3,8 @@ Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeR
        bossy.py cleanup -Stray <file> -Run <run that made it> [-DryRun]   # an untracked file in the kit root, moved to the runtime
        bossy.py cleanup -Server <pid> [-DryRun]                          # a finished agent's own server on a local port, stopped
 Exit codes: 0 (a failed removal is listed as 'FAILED <why>') · 1 -Stray / -Server REFUSED.
-Sections: L16-132 context · L135-391 leftovers"""
-import contextlib, json, os, re, shutil, tempfile, types
+Sections: L16-132 context · L135-397 leftovers"""
+import contextlib, datetime, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
 from typing import Optional
@@ -249,7 +249,7 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
             return 0
     ctx = _ctx(dry_run)
     gone, old, actions = ctx.gone, ctx.old, ctx.actions
-    notes, kept = [], []
+    notes, kept, broke = [], [], []
     pm = paths.MAP
     idle = util.param('cleanup.worktreeIdleHours', 2) if worktree_idle_hours is None else worktree_idle_hours
     ask = lambda: util.kit_cmd('dev', ['wt', 'sweep', '-Root', ','.join(roots), '-IdleHours', str(idle), '-Json'] + (['-DryRun'] if dry_run else []))
@@ -349,7 +349,7 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
         kept = list(sw.get('kept') or [])
         notes += list(sw.get('notes') or [])
     except Exception as e:
-        notes.append(f'worktree sweep failed: {e}')
+        broke.append(f'worktree sweep failed: {e}')
     from bossy.lib import storage
     if not worktrees_only:
         ln, fr = storage.log_caps(actions, dry_run, gone, os_.tree_size)   # size and age caps of logs, history and audit
@@ -361,6 +361,8 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
             notes.append(f'{nu} code snapshot(s) of ended or old work units removed')
         gone(paths.kit_path('tracking') + '.migrated', 'tracking.json.migrated: its tasks live in tasks/')
         r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'kitbag.py'), 'forget', '--purge'] + (['--dry-run'] if dry_run else []), timeout=300)   # param-ok: hang bound
+        if r.code:
+            broke.append(f"kitbag.py forget --purge exit {r.code}: {((r.out or '').strip().splitlines() or [''])[-1][:200]}")
         for pl in (x for x in (r.out or '').splitlines() if re.match(r'(would delete|deleted) ', x)):   # forgotten items past their kind's retention
             actions.append({'mb': 0, 'why': 'forgotten items past retention', 'path': re.sub(r'^(would delete|deleted) ', '', pl)})
     summary = f"{'[dry run] would free' if dry_run else 'freed'} {round(ctx.freed / 2 ** 20, 1)} MB in {len(actions)} action(s)"
@@ -371,13 +373,17 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
         g['n'] += 1
         g['mb'] += float(a.get('mb') or 0)
     groups = sorted(groups.values(), key=lambda g: -g['mb'])
+    bad = broke + [f"{a['why']}: {a.get('path')}" for a in actions if str(a.get('why')).startswith('FAILED ')]
     if not dry_run:
-        if not worktrees_only:
-            jsonio.write_atomic(mark, paths.kit_stamp('stored', ctx.now))
+        if not worktrees_only:   # a step that failed: due again in 2 h, not in 20 (never each round: a run takes minutes)
+            jsonio.write_atomic(mark, paths.kit_stamp('stored', ctx.now - datetime.timedelta(hours=18 if broke else 0)))
         log.write_log('calls', 'cleanup', {'freedMB': round(ctx.freed / 2 ** 20, 1), 'actions': len(actions),
-                                           'byWhy': [f"{g['why']}: {g['n']}, {round(g['mb'], 1)} MB" for g in groups]})
+                                           'byWhy': [f"{g['why']}: {g['n']}, {round(g['mb'], 1)} MB" for g in groups], **({'failed': bad[:20]} if bad else {})})
+    if bad and quiet:   # supervise makes this start a flag
+        print(f'WATCH background cleanup: {len(bad)} failed, the first: {bad[0]}')
     if not quiet:
         print(summary)
+        util.emit([f'FAILED {b}' if b in broke else b for b in bad])
         for g in groups:
             print(f"{g['mb']:9,.1f} MB {g['n']:5} x  {g['why']}  (e.g. {g['first']})")
         util.emit(notes)

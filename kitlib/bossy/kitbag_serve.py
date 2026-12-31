@@ -23,7 +23,7 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L31-120 core · L123-293 routes · L296-522 events · L525-775 lifecycle
+Sections: L31-120 core · L123-293 routes · L296-527 events · L530-804 lifecycle
 """
 import contextlib, json, os, re, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -407,6 +407,11 @@ def collect_tick(now=None, run=None, dirty=True):
             stamp = kit_stamp()
             _COLL['checked'].update({n: stamp for n in (SECTIONS if kind == 'full' else LIVE)})
         _COLL['last'] = f'{kind} exit {code}'
+        if kind == 'full':
+            _COLL['bad'] = 0 if code in (0, 3) else _COLL.get('bad', 0) + 1   # 3: another sweep runs
+            if _COLL['bad'] == 2:
+                from _kit import wake
+                wake.post('coordinator', 'sweep', None, f"CHECK DEAD: the kit's regular check failed twice in a row: {last_sweep_error()}")
         return kind
     finally:
         _GATHER.release()
@@ -698,6 +703,28 @@ def sweep_late(now=None):
     return f'its last sweep ended {int((now - at) / 60)} min ago' if at else 'no sweep yet'
 
 
+def last_sweep_error():
+    """The last line of the last failed sweep's stderr, '' when none."""
+    try:
+        with open(osp.join(kit_path('cache', create=True), 'dash-sweep.err'), encoding='utf-8', errors='replace') as fh:
+            return (fh.read().strip().splitlines() or [''])[-1][:200]
+    except OSError:
+        return ''
+
+
+def sweep_dead(now=None):
+    """The heartbeat's line when the last good sweep is older than an interval plus its limit and one failed since ('' = fine): a new server
+    or a night off is no dead check."""
+    at = _sweep_end()
+    try:
+        bad = os.stat(osp.join(kit_path('cache', create=True), 'dash-sweep.err')).st_mtime
+    except OSError:
+        return ''
+    if not at or bad < at or (now or time.time()) - at <= _intervals()[0] + SWEEP_LIMIT + 60:
+        return ''
+    return f"CHECK DEAD: last good one {time.strftime('%m-%d %H:%M', time.localtime(at))}, {last_sweep_error()}"
+
+
 def ensure(wait_stop=10.0):
     """tick.py and the session heartbeat: 'UP <url>'; down -> 'STARTED'; up with a late sweep -> stopped, started again, 'RESTARTED: <why>'
     ('RESTART FAILED: ...' when it refuses the stop or still answers wait_stop s after it)."""
@@ -705,8 +732,10 @@ def ensure(wait_stop=10.0):
         start(wait=False)
         return 'STARTED: it was down'
     why = sweep_late()
+    dead = sweep_dead()
     if not why:
-        return f'UP {server_url()}'
+        return dead or f'UP {server_url()}'
+    why += dead and f'; {dead}'
     if not stop():
         return f'RESTART FAILED: {why}; the server refused the stop (kitbag.py serve status)'
     end = time.time() + wait_stop
