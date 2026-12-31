@@ -856,13 +856,13 @@ class _Track:
 
     def rearm(self):
         """A later push cancels merge-when-green: re-armed unless held, conflicting, red or waiting for its producer; only for the head it was
-        set for or a rebase with the same diff, any other head was not reviewed."""
+        set for or a rebase with the same diff, any other head was not reviewed (repos[].ci.fullTests: nor fully tested, a rebase too)."""
         am = jsonio.read_tracking().get('automerge') or {}
         if not am:
             return
         keep = {}
         from crafty.lib import process_gates
-        from crafty.lib.pipes import mr_ci_off, required_open
+        from crafty.lib.pipes import full_asked, mr_ci_off, required_open
         for ref in list(am):
             m = re.fullmatch(r'(?P<proj>.+)!(?P<iid>\d+)', ref)
             if not m:
@@ -886,7 +886,7 @@ class _Track:
                 keep.pop(ref)   # take_back keeps what the host did not cancel
                 self.say(f"{'NEEDS CANCEL' if 'NOT confirmed' in left else 'HOLD'} {ref}: {why}; {left}")
                 continue
-            same = bool(sha) and (sha == was.get('sha') or bool(was.get('diff')) and was['diff'] == host.diff_key(host.invoke('mr.changes', {'repo': m['proj'], 'n': m['iid']}, no_memo=True), sha))
+            same = bool(sha) and (sha == was.get('sha') or not full_asked(m['proj']) and bool(was.get('diff')) and was['diff'] == host.diff_key(host.invoke('mr.changes', {'repo': m['proj'], 'n': m['iid']}, no_memo=True), sha))
             if sha and h.get('merge_when_pipeline_succeeds') and not (same and was.get('target') == h.get('target_branch')):   # GitHub and Azure keep it armed after a push
                 host.invoke('mr.unauto', {'repo': m['proj'], 'n': m['iid']})
                 self.say(f"NEEDS REVIEW {ref}: head {sha[:8]} into {h.get('target_branch')} is not what was set to merge ({str(was.get('sha') or 'not recorded')[:8]} into {was.get('target') or 'not recorded'}): "

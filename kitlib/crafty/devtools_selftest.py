@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-519 selftest · L522-1180 selftest helpers
+# Sections: L6-534 selftest · L537-1195 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -381,6 +381,21 @@ def selftest():
             g['_host'] = readme_only(True); rc = auto_merge('.', '7', max_wait=0)
             expect('no proof asked for localTest none or a docs-only change; a cut change list is asked',
                    [merge_word(x) for x in (r, rd, rc)] == ['MERGED', 'MERGED', 'NOT_MERGED'])
+            fm0, asked, pp.full_missing = pp.full_missing, [], lambda w, sha, tgt, rows: asked.append([x['dir'] for x in rows]) or [('api', 'no full test run', sha)]
+            pp.proof_missing = lambda *a: []
+            CFG['repos'] = [{'name': 'r', 'target': 'main', 'ci': {'mrPipelines': False, 'fullTests': [{'dir': 'api', 'cmd': 'x', 'paths': ['shared/**']}, {'dir': 'web', 'cmd': 'y'}]}}]
+            diff = lambda *fs, over=False: (lambda f: lambda v, **a: {'changes': [{'new_path': x} for x in fs], 'overflow': over} if v == 'mr.changes' else f(v, **a))(fake())
+            full = []
+            for fs, over in ((('shared/a.py', 'docs/x.py'), False), (('api/a.py',), True), ((), False), (('docs/x.py',), False), (('api/README.md',), False)):
+                calls.clear(); asked.clear(); g['_host'] = diff(*fs, over=over)
+                full.append((merge_word(auto_merge('.', '7', max_wait=0)), asked[0] if asked else None, bool(merged())))
+            pp.full_missing = lambda w, sha, tgt, rows: []
+            calls.clear(); g['_host'] = diff('api/a.py'); ok = merge_word(auto_merge('.', '7', max_wait=0))
+            pp.full_missing = lambda w, sha, tgt, rows: asked.append(rows) or [('api', 'no full test run', sha)]
+            CFG['repos'][0]['target'] = 'release'; asked.clear(); calls.clear(); g['_host'] = diff('api/a.py'); side = (merge_word(auto_merge('.', '7', max_wait=0)), asked[:])
+            pp.full_missing = fm0
+            expect(f'repos[].ci.fullTests: no merge before the full tests of each changed app are green on this commit; a cut or empty change list asks for all, an app not changed, docs only or another target for none ({full}, {ok}, {side})',
+                   full[:3] == [('NOT_MERGED', ['api'], False), ('NOT_MERGED', ['api', 'web'], False), ('NOT_MERGED', ['api', 'web'], False)] and full[3:] == [('MERGED', None, True)] * 2 and ok == 'MERGED' and side == ('MERGED', []))
             CFG['repos'] = [{'name': 'r', 'ci': {'mrPipelines': True}}]; calls.clear(); g['_host'] = fake(cfg=False)
             expect('repos[].ci.mrPipelines true (an external CI): no result yet is never "no CI": no merge call', merge_word(auto_merge('.', '7', max_wait=0)) != 'MERGED' and not merged())
         finally:
