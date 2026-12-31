@@ -113,7 +113,9 @@ def test_cost_run_sums_each_steps_own_always(monkeypatch, capsys, kitbag):
     ad = kitbag.plugin('cost')
     if shutil.which('node'):   # ref-ok: kitbag_cost.mjs stays JS; the real render: the mock launch CONFIG carries pokey RESULTS, or testy refuses to start (cost --steps had no testy rows)
         kit = str(pathlib.Path(__file__).resolve().parents[3])
-        assert any(c['wf'] == 'testy' and c['label'].startswith('test:') for c in ad.workflow_calls(kit))
+        first = ad.workflow_calls(kit)
+        assert any(c['wf'] == 'testy' and c['label'].startswith('test:') for c in first)
+        assert any(c['wf'] == 'learny' and c['label'] == 'judge' for c in first)   # its launch record is refused: the sample run ends at the start
         sums = []
         for live in ('D:/k', 'D:/' + 'k' * 40):   # a worktree renders with the main clone's path: the prompts carry it, not the worktree's
             monkeypatch.setattr(ad, 'main_clone', lambda d, live=live: live)
