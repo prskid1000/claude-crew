@@ -433,13 +433,17 @@ def test_flashback_slices_and_inverse(tmp_path):
     bare = text.format('').replace(' AUTO_INCREMENT', '').replace(',\n  PRIMARY KEY (`id`)', '')
     assert inverse_alter('s', 'a', bare, text.format(',\n  FULLTEXT KEY `f` (`v`),\n  FULLTEXT KEY `g` (`w`)'))[0] == [   # one ALTER for the key, one FULLTEXT in each
         'ALTER TABLE `s`.`a` MODIFY COLUMN `id` int NOT NULL AUTO_INCREMENT, ADD PRIMARY KEY (`id`), ADD FULLTEXT KEY `f` (`v`);', 'ALTER TABLE `s`.`a` ADD FULLTEXT KEY `g` (`w`);']
-    (tmp_path / 'index.json').write_text(json.dumps({'items': [{'schema': 's', 'table': 'a', 'kind': 'column', 'create': old, 'columns': {}, 'rows': '', 'pk': [], 'noPk': False}]}))
-    res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t: cur))
+    (tmp_path / 'index.json').write_text(json.dumps({'items': [{'schema': 's', 'table': 'a', 'kind': 'column', 'create': old, 'columns': {}, 'rows': '', 'pk': [], 'noPk': False}], 'tz': '+00:00'}))
+    res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t, tz: cur))
     assert res['fallback'] == [{'table': 's.a', 'why': 'memo -> note paired by definition only: no slice proves a rename'}]   # a drop + add may look the same
     assert res['fallback'] and structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a,s.gone', emptied='', apply=False),
-                                             types.SimpleNamespace(create=lambda s, t: old))['fallback'] == [{'table': 's.gone', 'why': 'its slice is not in the index of this mark'}]
-    res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t: old.replace(',\n  `k` int\n', '\n')))
+                                             types.SimpleNamespace(create=lambda s, t, tz: old))['fallback'] == [{'table': 's.gone', 'why': 'its slice is not in the index of this mark'}]
+    res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t, tz: old.replace(',\n  `k` int\n', '\n')))
     assert res['fallback'] == [{'table': 's.a', 'why': 'column k was dropped after the mark and no slice kept its values'}]
+    idx, zones = json.loads((tmp_path / 'index.json').read_text()), []
+    (tmp_path / 'index.json').write_text(json.dumps({'items': idx['items']}))   # made before the slices were read as UTC: back in the server's zone
+    structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t, tz: zones.append(tz) or old, rows=lambda q: [['SYSTEM']]))
+    assert zones == ['SYSTEM']
     part = lambda sql: [(d['schema'], d['table'], d['kind']) for d in ddl_of(sql, 's')]   # rows that go with no row event
     assert part('ALTER TABLE a TRUNCATE PARTITION p0') == part('ALTER TABLE a DROP PARTITION p0') == part('ALTER TABLE a DISCARD TABLESPACE') == [('s', 'a', 'truncate')]
     assert part('ALTER TABLE a EXCHANGE PARTITION p0 WITH TABLE x.b') == [('s', 'a', 'truncate'), ('x', 'b', 'truncate')] and part('ALTER TABLE a DROP COLUMN c')[0][2] == 'alter'
@@ -463,6 +467,7 @@ def test_flashback_slices_and_inverse(tmp_path):
         (tmp_path / 'k.sql').write_text(x)
         assert touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'k.sql')))['items'][0]['columns'] == ['v'], x
     ops = lambda sql: ddl_of(sql, 's')[0]['cols']
+    (tmp_path / 'pk.sql').write_text('ALTER TABLE a ADD PRIMARY KEY (id)')
     assert ops('ALTER TABLE a DROP COLUMN a$b, MODIFY f int UNSIGNED, MODIFY g varchar(9) CHARSET latin1') == [('a$b', '', ''), ('f', 'f', 'int unsigned'), ('g', 'g', 'varchar(9) ?')]
     for x in ('COLLATE latin1_bin', "CHAR SET 'latin1'", 'ASCII', 'BINARY', 'ZEROFILL', '/*!40101 CHARSET latin1 */', "DEFAULT 'a' CHARSET utf8", 'DEFAULT (concat(1, 2)) ASCII', '/* a */ CHARSET latin1 /* b */', ' ' * 60 + 'ASCII'):   # no word that may cut a value is passed over
         assert ops(f'ALTER TABLE a MODIFY f varchar(9) {x}')[0][2][-1] == '?', x
@@ -472,6 +477,9 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert ops("ALTER TABLE a MODIFY f enum('a)','b') NOT NULL COMMENT 'not null'")[0][2] == "enum('a)','b') not null" and holds('int', 'int not null') and not holds('int', 'int not null', True)
     assert [o[2] for o in ops('ALTER TABLE a MODIFY f int KEY, MODIFY g int PRIMARY KEY, MODIFY h int UNIQUE KEY, MODIFY i int AUTO_INCREMENT')] == ['int not null', 'int not null', 'int', 'int not null auto_increment']
     assert ops('ALTER TABLE a MODIFY`v`int, MODIFY s timestamp, ADD PRIMARY KEY (`v`, w)') == [('v', 'v', 'int not null'), ('s', 's', 'timestamp not null'), ('w', 'w', ' not null')]
+    assert ops('ALTER TABLE a DROP COLUMN v, CHANGE x y int, ADD COLUMN v int, ADD COLUMN x int, ADD PRIMARY KEY (v, x)') == [('v', '', ''), ('x', 'y', 'int')]   # the key is on the new ones
+    assert [i['columns'] for i in touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'pk.sql')))['items']] == [['id key']]
+    assert ops('ALTER TABLE a ADD PRIMARY KEY (`v`(5), w DESC)') == [('v', 'v', ' not null'), ('w', 'w', ' not null')]
     assert holds('varchar(9)', ' not null') and not holds('varchar(9)', ' not null', True)
     assert not holds('int', 'int not null auto_increment', False, '', False) and holds('int', 'bigint not null auto_increment', False, '', True)   # a 0 gets a new number
     assert not holds('varchar(9)', 'varchar(9)', False, 'latin1') and holds('varchar(9)', 'varchar(9)', False, 'utf8mb3') and holds('varchar(9)', '', False, 'latin1')

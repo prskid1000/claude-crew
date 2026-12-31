@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-799 flashback · L802-889 touched · L892-951 slices · L954-1085 structure ·
-  L1088-1138 objects · L1141-1209 guard · L1212-1268 moved
+Sections: L42-358 binlog · L361-497 row events · L500-799 flashback · L802-889 touched · L892-953 slices · L956-1088 structure ·
+  L1091-1141 objects · L1144-1212 guard · L1215-1271 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -120,8 +120,8 @@ class Db:
         finally: os.remove(path)
         if r.returncode: raise RuntimeError(f'mysql: {r.stderr.decode(errors="replace").strip()[-300:]}')
         return r.stdout.decode('utf-8', errors='replace').replace(ROWS_END, '').rstrip('\r\n')
-    def create(s, sch, t):
-        try: return s.rows(f"SET SESSION time_zone = '+00:00'; SHOW CREATE TABLE {q(sch)}.{q(t)}")[0][1]   # a TIMESTAMP default is shown in the session's zone; it is written back as UTC
+    def create(s, sch, t, tz='+00:00'):
+        try: return s.rows(f"SET SESSION time_zone = '{tz}'; SHOW CREATE TABLE {q(sch)}.{q(t)}")[0][1]   # a TIMESTAMP default is shown in the session's zone; it is written back as UTC
         except RuntimeError as e:
             if GONE.search(str(e)): return None
             raise   # a failed query is no proof that the table is not there
@@ -226,8 +226,8 @@ def ddl_of(sql, db):
         r = {'schema': sch, 'table': t, 'kind': kind}
         if kind == 'alter':
             r['cols'] = [col_op(x, s) for x in COL_OP.finditer(s) if x.group(1)]
-            pk = [c.strip(' `').lower() for x in re.findall(r'(?i)\bADD\s+(?:CONSTRAINT\s+(?:`[^`]*`\s*|\w+\s+)?)?PRIMARY\s+KEY\s*(?:USING\s+\w+\s*)?\(([^)]*)\)', s) for c in x.split(',')]   # makes them NOT NULL
-            r['cols'] = [(c, to, typ if to.lower() not in pk or typ.endswith('?') else typ + ' not null') for c, to, typ in r['cols']] + [(c, c, ' not null') for c in pk if c not in [x[1].lower() for x in r['cols']]]
+            pk = [re.sub(r'(?i)\s*\(\s*\d+\s*\)|\s+(?:ASC|DESC)\s*$', '', c).strip(' `').lower() for x in re.findall(r'(?i)\bADD\s+(?:CONSTRAINT\s+(?:`[^`]*`\s*|\w+\s+)?)?PRIMARY\s+KEY\s*(?:USING\s+\w+\s*)?\(((?:[^()]|\(\s*\d+\s*\))*)\)', s) for c in x.split(',')]   # makes them NOT NULL
+            r['cols'] = [(c, to, typ if to.lower() not in pk or typ.endswith('?') else typ + ' not null') for c, to, typ in r['cols']] + [(c, c, ' not null') for c in pk if c not in {n.lower() for x in r['cols'] for n in x[:2]}]   # one dropped or renamed here is a new column under that name
         rn = next((x for x in re.finditer(r"(?i)'(?:[^'\\]|\\.)*'|\"(?:[^\"\\]|\\.)*\"|/\*.*?\*/|\bRENAME\s+(?:(?:TO|AS)\s+)?" + NAME + r'\s*(?:,|$)|`[^`]*`', s) if x.group(1)), None) if kind == 'alter' else None   # not a word of a text or a name
         if rn: sb, tb = split_name(rn.group(1), sch); r.update(kind='rename', to=f'{sb}.{tb}')
         elif kind == 'alter' and re.search(r'(?i)\b(TRUNCATE|DROP|EXCHANGE|DISCARD)\s+(PARTITION|TABLESPACE)\b', s): 
@@ -811,7 +811,7 @@ def touched_sql(sql, out):
         for d in ddl_of(st, '') + (ddl_of(inner.group(0), '') if inner else []):
             if not d['table'] or d['kind'] in ('database', 'unknown', 'object'): continue
             kind = {'drop': 'table', 'truncate': 'table'}.get(d['kind'], 'create')
-            cols = [c for c, _, _ in d.get('cols') or []]
+            cols = [c + (' key' if typ == ' not null' else '') for c, _, typ in d.get('cols') or []]   # 'c key': only a new key, sliced where it may hold NULL
             out.append({'table': d['table'], 'kind': 'column' if cols else kind, 'columns': cols, 'to': (d.get('to') or '').split('.')[-1]})
             if d.get('to'): out.append({'table': d['to'].split('.')[-1], 'kind': 'create', 'columns': []})
 
@@ -935,10 +935,12 @@ def slice_cmd(a, db):
                       f, DUMP_END, f'mysqldump {sch}.{t}')
             x['rows'] = os.path.basename(f); total += os.path.getsize(f)
         if kind == 'column' or it.get('columns'):   # a 'table' too: when it is not emptied, only its columns go back
-            x['pk'] = pk_of(db, sch, t)
-            if not x['pk']: x['noPk'] = True
+            x['pk'], asked = pk_of(db, sch, t), it.get('columns') or []
+            nul = {n.lower() for n, v in parts(x['create'])[0].items() if ' NOT NULL' not in v.split(" COMMENT '")[0]}
+            cols = sorted({c.removesuffix(' key') for c in asked if not c.endswith(' key') or c[:-4].lower() in nul})
+            if not x['pk'] and (cols or not asked): x['noPk'] = True
             have = {n.lower() for n in parts(x['create'])[0]}
-            for c in [] if x['noPk'] else [c for c in it.get('columns') or [] if c.lower() in have]:   # a column not there yet holds nothing
+            for c in [] if x['noPk'] else [c for c in cols if c.lower() in have]:   # a column not there yet holds nothing
                 f = os.path.join(a.out, f'{base}.{hashlib.sha1(c.encode()).hexdigest()[:8]}.tsv.gz')
                 sel = ', '.join(f'HEX(CAST({q(k)} AS BINARY))' for k in x['pk']) + f', HEX(CAST({q(c)} AS BINARY)), {q(c)} IS NULL'
                 stream_gz(db.base(a.mysql) + ['-N', '-B', '--unbuffered', '-e', f"SET SESSION time_zone = '+00:00'; SELECT {sel} FROM {q(sch)}.{q(t)}; SELECT '{ROWS_END}'"], f, ROWS_END.encode(), f'slice {sch}.{t}.{c}')
@@ -946,7 +948,7 @@ def slice_cmd(a, db):
         items.append(x)
     objs = objects_of(db, [x for x in (a.objects or '').split(',') if x]) if a.objects else []
     total += sum(len(o['create']) for o in objs)
-    idx = {'items': items, 'bytes': total, 'objects': objs}
+    idx = {'items': items, 'bytes': total, 'objects': objs, 'tz': '+00:00'}
     with open(os.path.join(a.out, 'index.json'), 'w', encoding='utf-8') as fh: json.dump(idx, fh)
     return {'bytes': total, 'items': len(items), 'objects': len(objs), 'noPk': [f"{x['schema']}.{x['table']}" for x in items if x['noPk']], 'dir': os.path.abspath(a.out)}
 
@@ -1012,13 +1014,14 @@ def structure_cmd(a, db):
     d = a.dir; idx = json.load(open(os.path.join(d, 'index.json'), encoding='utf-8'))
     want = {low(x) for x in (a.tables or '').split(',') if x}
     emptied, loads = {low(x) for x in (a.emptied or '').split(',') if x}, set()   # truncated, or dropped and made again, after the mark
-    sql, fk_last, done, fb = ["SET SESSION sql_log_bin = 0; SET SESSION foreign_key_checks = 0; SET NAMES utf8mb4; SET SESSION time_zone = '+00:00';"], [], [], {}
+    tz = idx.get('tz') or db.rows('SELECT @@GLOBAL.time_zone')[0][0]   # an index without it was read in the server's zone: back in the same one
+    sql, fk_last, done, fb = [f"SET SESSION sql_log_bin = 0; SET SESSION foreign_key_checks = 0; SET NAMES utf8mb4; SET SESSION time_zone = '{tz}';"], [], [], {}
     items = [x | {'schema': low(x['schema']), 'table': low(x['table'])} for x in idx['items']]
     items = [x for x in items if f"{x['schema']}.{x['table']}" in want]
     for k in want - {f"{x['schema']}.{x['table']}" for x in items}: fb[k] = 'its slice is not in the index of this mark'
     for x in items:
         sch, t, tn = x['schema'], x['table'], f"{q(x['schema'])}.{q(x['table'])}"
-        cur = db.create(sch, t)
+        cur = db.create(sch, t, tz)
         if x['create'] is None:
             if cur: sql.append(f'DROP TABLE {tn};'); done.append(f'{sch}.{t}: dropped (created after the mark)')
             continue
@@ -1080,7 +1083,7 @@ def structure_cmd(a, db):
     have = {(r[0], r[1]) for r in db.rows('SELECT TRIGGER_SCHEMA, TRIGGER_NAME FROM information_schema.TRIGGERS')} if made else set()
     tg = [o for o in idx.get('objects') or [] if o['type'] == 'TRIGGER' and (o['schema'], o.get('table')) in made and (o['schema'], o['name']) not in have]
     triggers_on(db, [(o['schema'], [o['name'], o['sqlMode'], o['create'], o['cs'] or 'utf8mb4']) for o in tg]); done += [f"{o['schema']}.{o['table']}: trigger {o['name']} back" for o in tg]
-    diff = [f"{x['schema']}.{x['table']}" for x in items if x['create'] is not None and f"{x['schema']}.{x['table']}" not in fb and norm_create(db.create(x['schema'], x['table'])) != norm_create(x['create'])]
+    diff = [f"{x['schema']}.{x['table']}" for x in items if x['create'] is not None and f"{x['schema']}.{x['table']}" not in fb and norm_create(db.create(x['schema'], x['table'], tz)) != norm_create(x['create'])]
     diff += [f"{x['schema']}.{x['table']}" for x in items if x['create'] is None and db.create(x['schema'], x['table'])]
     return {'refused': [], 'fallback': fbl, 'done': done, 'verified': not diff, 'differs': diff, 'reloaded': sorted(loads)}
 
