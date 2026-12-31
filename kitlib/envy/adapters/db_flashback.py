@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-799 flashback · L802-889 touched · L892-954 slices · L957-1089 structure ·
-  L1092-1142 objects · L1145-1213 guard · L1216-1272 moved
+Sections: L42-358 binlog · L361-497 row events · L500-804 flashback · L807-894 touched · L897-958 slices · L961-1093 structure ·
+  L1096-1146 objects · L1149-1217 guard · L1220-1276 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -676,6 +676,11 @@ def flashback(a, db, schemas, frm, to, skips):
         offs = {}   # table (its name at the mark) -> its columns dropped / renamed, in order
         for d in res['ddl']:
             if d.get('cols'): offs.setdefault(was_name(f"{d['schema']}.{d['table']}", key(d['at'])), []).append((key(d['at']), [(c.lower(), to.lower(), typ) for c, to, typ in d['cols']]))
+        for t, c in [(t, c) for t in offs if t not in cut and a.cmd == 'apply' for c in m['cols'].get(t) or [] if c['pk']]:   # slices go back by the key's old values
+            name = c['name'].lower()
+            for _, ops in offs[t]:
+                name, typ = next((x[1:] for x in ops if x[0] == name), (name, ''))
+                if not name or not holds(c['ctype'], typ): fb.setdefault(t, f"its key column {c['name']} was dropped or may have been cut after the mark: its rows cannot be told apart"); break
         for r in rows if offs else []:   # a column dropped, renamed or of another type before the row was written: its values under its name at the mark, or none
             t = was_name('.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}", key(r['at']))
             if not t or t not in offs: continue
@@ -937,9 +942,8 @@ def slice_cmd(a, db):
         if kind == 'column' or it.get('columns'):   # a 'table' too: when it is not emptied, only its columns go back
             x['pk'], asked = pk_of(db, sch, t), it.get('columns') or []
             nul = {n.lower() for n, v in parts(x['create'])[0].items() if ' NOT NULL' not in v.split(" COMMENT '")[0]}
-            if not x['pk']: nul = {n for n in nul & {c[:-5].lower() for c in asked if c.endswith(' key ')} if db.rows(f'SELECT 1 FROM {q(sch)}.{q(t)} WHERE {q(n)} IS NULL LIMIT 1')}   # no NULL: a new key changes no value
             cols = sorted({c.removesuffix(' key ') for c in asked if not c.endswith(' key ') or c[:-5].lower() in nul})
-            if not x['pk'] and (cols or not asked): x['noPk'] = True
+            if not x['pk'] and (cols or not asked): x['noPk'] = True   # a new key on a column that may hold NULL: the migration may write one first, its row is not found again
             have = {n.lower() for n in parts(x['create'])[0]}
             for c in [] if x['noPk'] else [c for c in cols if c.lower() in have]:   # a column not there yet holds nothing
                 f = os.path.join(a.out, f'{base}.{hashlib.sha1(c.encode()).hexdigest()[:8]}.tsv.gz')
