@@ -103,14 +103,16 @@ def _scope_each(e):   # two files, each with its own yes: covered, as decide che
     e['mp'].setattr(e['sc'], '_files_of', lambda m: ['a.java', 'b.java'])
 
     def outside(n, ans, **d):
-        _put(f'd-{n}', **{'gate': 'other', 'by': 'owner', 'source': 'askuser', **d}, answer=ans, answeredAt=f'2026-01-0{n}T10:00:00Z')
+        _put(f'd-{n}', **{'gate': 'other', 'by': 'owner', 'source': 'askuser', **d}, answer=ans, answeredAt=f'2026-01-{n:02}T10:00:00Z')
         return _outside(e)
     a, b = ({'question': f'May b5 edit {f}.java?'} for f in 'ab')
     free = {'gate': 'scope', 'item': 'b5', 'question': 'May b5 leave its area?'}
     both = ['a.java', 'b.java']
     jsonio.update_tracking(lambda t: t['tasks'].update({'T-9': {'task': 'T-9', 'mrs': ['java!5']}}))
     return [outside(1, 'Yes', **a), outside(2, 'Yes', **b), outside(3, 'No', **free), outside(4, 'Yes', **free), outside(5, 'No', **b),
-            outside(6, 'Yes', **free), outside(7, 'No', **{**free, 'item': 'T-8'}), outside(8, 'No', **{**free, 'item': 'T-9'})] == [both, [], both, [], both, [], [], both]
+            outside(6, 'Yes', **free), outside(7, 'No', **{**free, 'item': 'T-8'}), outside(8, 'No', **{**free, 'item': 'T-9'}),
+            outside(9, 'Yes', **a), outside(10, 'Yes', **b), outside(11, 'No', **{**free, 'item': 'T-9'}), outside(12, 'Yes', **{**free, 'item': 'T-9'})] == [
+        both, [], both, [], both, [], [], both, both, [], both, []]   # the newest word wins, whichever form it has
 
 
 SCOPE = {'each': _scope_each, 'later-no': _scope_later_no, 'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box}
