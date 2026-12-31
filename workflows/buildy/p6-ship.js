@@ -60,6 +60,7 @@ async function personGate(a, r, ph) {
   const said = w.replace(/^[\s\S]*?ANSWERED \S+:\s*/i, '').trim()
   const r2 = await agent(fixPrompt(a, r, [{ mr: urls(r.mrs), file: '-', severity: 'blocking', problem: `${ph}:person asked for changes: ${cl(said, 600)}`, fix: 'as the person says' }]), dvo(a, 'fix', 'Fix'))
   if (!r2) return { rep: r, held: `${ph}:person: the fix agent returned nothing` }
+  contested(a, r2)
   const f = await fixLoop(a, r, r2, `Person ${ph} round`)
   if (f.held) return f
   r = f.rep

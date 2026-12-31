@@ -27,9 +27,10 @@ async function decideLoop(a, r, first) {
    const decs = (cur.needsDecision || []).filter((d) => !asked.has(ak(d)))
    if (!fixes.length && !decs.length && !waiting.length) break
    if (fixes.length) {
-    if (!fixes.every((f) => left.includes(f.envFixId)) && envCycles++ >= ENV_FIX_CYCLES) {   // to go on waiting is no new cycle
-     cur = defer({ ...cur, needsEnvFix: [] }, fixes.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId} unresolved after ${ENV_FIX_CYCLES} cycle(s): the coordinator decides` })))
-     say(a, `ENV-FIX unresolved after ${ENV_FIX_CYCLES} cycle(s) for ${fixes.map((f) => f.item).join(', ')} - deferred`)
+    const fresh = fixes.filter((f) => !left.includes(f.envFixId)), was = left.length
+    if (fresh.length && envCycles++ >= ENV_FIX_CYCLES) {   // to go on waiting is no new cycle
+     cur = defer({ ...cur, needsEnvFix: fixes.filter((f) => !fresh.includes(f)) }, fresh.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId} unresolved after ${ENV_FIX_CYCLES} cycle(s): the coordinator decides` })))
+     say(a, `ENV-FIX unresolved after ${ENV_FIX_CYCLES} cycle(s) for ${fresh.map((f) => f.item).join(', ')} - deferred`)
      continue
     }
     await free()
@@ -45,6 +46,7 @@ async function decideLoop(a, r, first) {
     for (const f of failed) if (!f.ans) PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId })   // picked up again before the run returns
     if (failed.length) cur = defer(cur, failed.map((f) => ({ id: f.item, reason: `ENV-FIX ${f.envFixId}: ${f.ans || WAIT_STOP.get(V2 ? ids : f.envFixId) || 'no fix within the wait'} (the coordinator decides)` })))
     cur = { ...cur, needsEnvFix: still }
+    if (was && !still.length && !answered.length) { ran = true; cur = await localLoop(a, cur, stepOf('steps.dev.localRounds', a, 1), 'Decide') }   // the rounds skipped while a fix was open
     if (!answered.length && !asks.some((d) => part(d.decisionId))) continue
     if (answered.length) {
     know(a, 'ENV-FIX', answered)
@@ -84,7 +86,7 @@ async function decideLoop(a, r, first) {
   {   // the loop ended with open items: none is dropped; an answered one gets its answer in the pickup
    const news = ls(cur.needsDecision).filter((d) => !asked.has(ak(d))), envs = ls(cur.needsEnvFix)
    for (const d of news) decisions.push({ agent: a.id, ...d })
-   for (const f of envs) { if (!f.ans) envFixes.push({ agent: a.id, ...f }); PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId }) }
+   for (const f of envs) { if (!f.ans && !left.includes(f.envFixId)) envFixes.push({ agent: a.id, ...f }); PARKED.push({ agent: a.id, kind: 'ENV-FIX', item: f.item, id: f.envFixId }) }
    park([...waiting, ...news], 'the Decide stage ended first')
    // an item the report names again stays open: parked, or answered and in no done list
    const parked = (d) => PARKED.some((p) => p.agent === a.id && p.id === d.decisionId && p.item === d.item)
@@ -141,7 +143,7 @@ const results = await pipeline(
    say(a, `local test ${lt.status} - not reviewed, not merged (${why})${['FAIL', 'NONE'].includes(lt.status) || lt.blockedKind === 'remote' ? ': the coordinator decides' : ''}`)
    return cf({ blocked: `local test ${lt.status}${lt.status === 'FAIL' && stepOn('steps.dev.localStrong', a, 'on') ? ' after the stronger fix round' : ''}: ${why}` })
   }
-  if (!r.mrs.length) return cf(cnt(r.done) && !NO_LOOP_KINDS.includes(a.kind) && { blocked: `no merge request for ${cnt(r.done)} done item(s): the code is on its branch (${ls(r.worktrees).join(', ') || 'no worktree named'}); open the MR from there` })
+  if (!r.mrs.length) return cf((cnt(r.done) || !cnt(r.deferred)) && stepOn('steps.dev.mr', a, 'on') && !NO_LOOP_KINDS.includes(a.kind) && { blocked: `no merge request for ${cnt(r.done)} done item(s): the code is on its branch (${ls(r.worktrees).join(', ') || 'no worktree named'}); open the MR from there` })
   await reloadSteps()
   if (OWED.has(a.id) && !ridesCi(a, r)) { OWED.delete(a.id); await releaseAll(a.id, 'Review') }   // the reloaded steps took the CI step away or put a person before it
   // steps.dev.ci before-review: a CI fix round + local loop first, revy reviews green code
@@ -149,6 +151,7 @@ const results = await pipeline(
    if (!(await gate('Fix'))) return halt(cf())
    say(a, `${c0.length} failed pipeline(s) before review -> fix round`); const rc = await agent(fixPrompt(a, r, c0), dvo(a, 'fix', 'Fix'))
    if (!rc) return cf({ stopped: stopWhy(a, 'pipeline fix') })
+   contested(a, rc)
    const f = await fixLoop(a, r, rc, 'Pipeline fix round'); r = f.rep; if (f.held) return cf({ blocked: f.held })
   }
   // steps.dev.localPerson: a person tests the branch before the agent review

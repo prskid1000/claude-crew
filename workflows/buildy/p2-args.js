@@ -16,13 +16,15 @@ const ls = (x) => [].concat(x || [])
 // a batch takes the first areas: one that waits for another comes after it
 const inOrder = (gs) => { const o = []; for (let n = -1; n !== o.length;) { n = o.length; for (const g of gs) if (!o.includes(g) && ls(g.dependsOn).every((p) => !gs.some((b) => b.id === p) || o.some((b) => b.id === p))) o.push(g) } return [...o, ...gs.filter((g) => !o.includes(g))] }
 const A00 = ARG0.argsFile && !ARG0.brief && !ARG0.agents ? await fileArgs(ARG0) : ARG0, A0 = A00.batch > 0 && Array.isArray(A00.agents) ? { ...A00, agents: inOrder(A00.agents) } : A00
+// fix rounds no reviewer answers: the devy's evidence against a finding is said, the finding stays
+const contested = (a, r) => { for (const d of ls(r && r.disputes)) say(a, `WARNING the devy contests '${cl(d.finding, 120)}' in a round no reviewer answers: ${cl(d.evidence, 200)}`) }
 const cnt = (x) => (x || []).length, ltOf = (r) => r.localTest || {}, say = (a, s) => log(`${a.id}: ${s}`), halt = (x) => ({ ...x, budgetStopped: true }), urls = (l, s = ', ') => l.map((m) => m.url).join(s)
 const BATCH = A0.batch > 0 && Array.isArray(A0.agents) && A0.agents.length > A0.batch ? A0.batch : 0
 const IN = BATCH ? A0.agents.slice(0, BATCH) : A0.agents || []
 // a producer outside these areas becomes a note (as bossy.py start): the area looks itself whether it is merged
 const own = (gs) => gs.map((a) => {
  const [here, gone] = [true, false].map((w) => ls(a.dependsOn).filter((p) => gs.some((b) => b.id === p) === w))
- return { ...a, dependsOn: here, ...(gone.length && { note: `${a.note || ''} Depends on ${gone.join(', ')}, not in this run: check that its MR is merged first; not merged: stop and report.`.trim() }) } })
+ return { ...a, dependsOn: here, ...(gone.length && { note: `${a.note || ''} Depends on ${gone.join(', ')}, not in this run: this area merges after ${gone.join(', ')}; check that its MR is merged first; not merged: stop and report.`.trim() }) } })
 const A = BATCH ? { ...A0, agents: own(IN) } : A0
 const { kit: KIT, paths: PATHS } = kitPaths(A.kitDir, A.runtimeDir)
 const K = `${KIT}/skills/crafty`
@@ -64,7 +66,7 @@ let WAIT_SLICES = 34, ASK_SLICES = 300, ENV_FIX_CYCLES = 2, HANDOFFS = 8   // HA
 let HOLD = [], HOLD_NOTE = ''
 const hold = (h) => { HOLD = [...HOLD, ...(h === true ? ['*'] : [].concat(h || []).map((x) => String(x).toLowerCase().replace(/\/+$/, '').split('/').pop()))]
  HOLD_NOTE = HOLD.length ? `\nMERGE HOLD: never merge or schedule MRs in ${HOLD.includes('*') ? 'ANY repo' : HOLD.join(', ')} (a person merges): open, merged=false, "held for approval".` : '' }; hold(A.holdMerge)
-const has = (f, u) => String(f.mr || '').split(/[\s,]+/).some((x) => x && nu(x) === nu(u))   // the full address or repo!iid
+const has = (f, u) => (String(f.mr || '').match(/[^\s,;()[\]]+/g) || []).some((x) => nu(x.replace(/[.:]+$/, '')) === nu(u))   // the full address or repo!iid
 // one MR key <repo>!<iid> for every form (.../-/merge_requests/<n>, .../merge_requests/<n>, a sub-page, group/repo!n): one MR stored twice stays one
 const nu = (u) => { const s = String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase(), m = /\/([^/]+)\/(?:-\/)?(?:merge_requests|pulls?|pull-requests|pullrequest)\/(\d+)(?:\/|$)/.exec(s) || /([^/\s!]+)!(\d+)$/.exec(s); return m ? `${m[1]}!${m[2]}` : s }
 const uniqMr = (l) => l.filter((m, i) => l.findIndex((n) => nu(n.url) === nu(m.url)) === i).map((m) => ({ ...m, merged: l.some((n) => nu(n.url) === nu(m.url) && n.merged) }))   // merged is final: any copy
@@ -92,7 +94,7 @@ const REPORT = {
   deferred: arr(obj({ id: S, reason: S, ownerDecided: B, kind: { enum: ['code', 'people'], description: 'people: no code' } }, ['id', 'reason'])),
   needsDecision: arr(obj({ item: S, decisionId: dsc('decide ask id'), question: S }), 'items waiting on the owner'),
   debate: arr(obj({ item: S, question: S, options: SA, recommend: { ...S, enum: ['A', 'B'], description: 'the default when the owner is not sure' } }, ['item', 'question', 'options', 'recommend']), '2 paths no test settles: "A: <label> — <effect>"'),
-  disputes: arr(obj({ finding: dsc('its number in the list (F2)'), evidence: S }), 'contested findings; evidence: file:line, test or measurement'),
+  disputes: arr(obj({ finding: dsc('its number in the list (F2); one entry per finding'), evidence: S }), 'contested findings; evidence: file:line, test or measurement'),
   needsEnvFix: arr(obj({ item: S, envFixId: dsc('decide ask -Kind envfix id'), need: S }), 'items waiting on a coordinator env fix'),
   localTest: { type: 'object', properties: {
    status: { ...S, enum: ['PASS', 'FAIL', 'BLOCKED', 'NONE'], description: 'PASS goals met, clean logs · FAIL · BLOCKED owner / remote-only · NONE no local env' },

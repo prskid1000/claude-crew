@@ -448,7 +448,7 @@ def _run_lines(s, wf_dirs, go, only=()):
             deps = [g['dependsOn']] if isinstance(g.get('dependsOn'), str) else list(g.get('dependsOn') or [])
             if gone := [p for p in deps if p not in want]:   # buildy refuses an area it does not get
                 na['agents'][i] = {**g, 'dependsOn': [p for p in deps if p in want],
-                                   'note': f"{g.get('note') or ''} Depends on {', '.join(gone)}, not in this run: check that its MR is merged first; not merged: stop and report.".strip()}
+                                   'note': f"{g.get('note') or ''} Depends on {', '.join(gone)}, not in this run: this area merges after {', '.join(gone)}; check that its MR is merged first; not merged: stop and report.".strip()}
         split = bool(set(s.get('left') or resume) - set(want))
         if split:   # the areas not picked stay with the old run: another name, or it would count as relaunched
             na['run'] = _free_name(s['run'])
