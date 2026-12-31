@@ -168,8 +168,9 @@ def py_code(words, args=False):
     j = at + 1
     while j < len(words):
         w = words[j]
-        if w == '-c':
-            return words[j + 2:] if args else words[j + 1] if j + 1 < len(words) else None
+        if m := re.match(r'(?s)-[bBdEiIOPqsSuvx]*c(.*)$', w):   # -uc too, and the code joined to it
+            at = j if m[1] else j + 1
+            return words[at + 1:] if args else m[1] or (words[at] if at < len(words) else None)
         if w == '-m':
             return None
         if re.match(r'^-[XW]$', w):

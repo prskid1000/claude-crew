@@ -14,7 +14,7 @@ KILL_HOW = ('TaskStop task_id <your background shell id>; in the call that start
 
 # ---- helpers: what counts as own, the refusal
 OWN = '@own@'   # stands for a pid the code itself started
-_HINT = re.compile(r'(?i)kill|\bfuser\b|terminate|stop-process|\bspps\b|\bwmic\b|(cim|wmi)(instance|object|method)\b|\br(cim|wmi)\b|\b(docker|podman|nerdctl)\b|\.(py|sh|ps1|[cm]?js|bat|cmd)\b|\b(ba|z|da)?sh\s')
+_HINT = re.compile(r'(?i)kill|\bfuser\b|terminate|stop-process|\bspps\b|\bwmic\b|(cim|wmi)(instance|object|method)\b|\br(cim|wmi)\b|\b(docker|podman|nerdctl|wsl)\b|\.(py|sh|ps1|[cm]?js|bat|cmd)\b|\b(ba|z|da)?sh\s')
 _HEREDOC = re.compile(r'(?ms)^([^\n]*?)<<-?\s*([\'"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$')
 _RED = re.compile(r'(\d*|&)(?:>>?|<)\s*(?:&\d+|[^\s;|&]+)')
 _BOX = r'(docker|podman|nerdctl)(?:\.exe)?\s+(?:container\s+)?'
@@ -283,7 +283,7 @@ class _Call:
         elif lf == 'wmic':   # arch-ok: matches agents' commands, runs none
             if re.search(r'(?i)\bprocess\b.*\b(delete|terminate)\b', ' '.join(av)):
                 raise _Foreign('wmic ends processes by a filter')   # arch-ok: a message
-        elif lf in ('docker', 'podman', 'nerdctl'):
+        elif lf in ('docker', 'podman', 'nerdctl', 'docker-compose'):
             self.container(lf, av)
         elif re.fullmatch(CD_WORDS, lf, re.I) and av:
             self.cwd = self.full(next((a for a in av if not a.startswith('-')), '.'))
@@ -294,6 +294,8 @@ class _Call:
             if at is not None:
                 self.child('cmd', ' '.join(av[at + 1:]))
         elif lf == 'wsl':
+            if av[:1] and av[0] in ('--shutdown', '--terminate', '-t', '--unregister'):
+                raise _Foreign(f'wsl {av[0]} ends the containers of every session')
             k = 0
             while k < len(av) and av[k].startswith('-'):
                 k += 2 if re.fullmatch(r'-d|-u|--(distribution|user|cd|shell-type)', av[k]) else 1
@@ -372,6 +374,11 @@ class _Call:
         k = 0
         while k < len(av) and av[k].startswith('-'):
             k += 2 if av[k] in ('-H', '--host', '-c', '--context', '-l', '--log-level') else 1
+        at = 0 if lf == 'docker-compose' else k + 1 if av[k:k + 1] == ['compose'] else None
+        if at is not None and 'down' in av[at:] and any(re.match(r'--volumes(?!=false)|-(?!-)\w*v', a) for a in av[av.index('down', at):]):
+            raise _Foreign('compose down with its volumes removes data every session on this machine uses')
+        if at is None and av[k + 1:k + 2] == ['prune'] and av[k] in ('system', 'volume', 'container') and not {'-h', '--help'} & set(av):
+            raise _Foreign(f'{lf} {av[k]} prune removes containers or data of other sessions')
         if av[k:k + 1] == ['container']:
             k += 1
         if av[k:k + 1] and av[k] in ('rm', 'stop', 'kill', 'restart', 'pause') and any(self.listed(a) for a in av[k + 1:]):
@@ -527,6 +534,9 @@ class _Call:
         for m in re.finditer(r'\bprocess\.kill\(\s*(?:-\s*)?(\d+|[^,()\s]+)\s*(,\s*0\s*\))?', text):
             if not m[2] and (m[1].isdigit() or pid(m[1]) != OWN):
                 raise _Foreign(f'process.kill({m[1][:40]}) ends a pid this program did not start')
+        for m in re.finditer(r'''\bexec(?:Sync)?\(\s*([A-Za-z_$][\w$]*)\s*[,)]''', text):   # a command held in a name
+            for v in re.finditer(rf'''(?<![\w$.]){re.escape(m[1])}\s*=\s*(["'`])(.*?)(?<!\\)\1''', text, re.S):
+                self.child('sh', re.sub(r'\$\{([^}]*)\}', lambda x: pid(x[1]), v[2]))
         for m in ran.finditer(text):
             if m[0].startswith('exec') and not m[0].startswith('execFile'):
                 self.child('sh', re.sub(r'\$\{([^}]*)\}', lambda x: pid(x[1]), m[2]) + (pid(m[3]) if m[3] else ''))
@@ -549,6 +559,7 @@ class _Py:
     def __init__(self, call, tree):
         self.call, self.tree, self.busy = call, tree, set()
         self.up = {kid: n for n in ast.walk(tree) for kid in ast.iter_child_nodes(n)}
+        self.calls = {}   # function name -> its calls
         self.binds = {}   # (scope node, name) -> the values bound to it
         self.funcs = {n.name: n for n in ast.walk(tree) if isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef))}
         self.os = {'os'} | {a.asname for n in ast.walk(tree) if isinstance(n, ast.Import) for a in n.names if a.name == 'os' and a.asname}
@@ -593,7 +604,17 @@ class _Py:
                     return hit
             elif isinstance(n, (ast.For, ast.AsyncFor)) and any(isinstance(t, ast.Name) and t.id == name.id for t in ast.walk(n.target)):
                 return [n.iter]
-        return next((self.binds[n, name.id] for n in self.above(name) if (n, name.id) in self.binds), [])
+            elif (n, name.id) in self.binds:
+                return self.binds[n, name.id]
+            elif isinstance(n, (ast.FunctionDef, ast.AsyncFunctionDef)) and name.id in (args := [a.arg for a in (*n.args.posonlyargs, *n.args.args, *n.args.kwonlyargs)]):
+                return self.given(n, name.id, args.index(name.id))   # a parameter: what its callers give
+        return []
+
+    def given(self, fn, arg, at):
+        """The values the program's calls of fn give one parameter."""
+        if fn.name not in self.calls:
+            self.calls[fn.name] = [c for c in ast.walk(self.tree) if isinstance(c, ast.Call) and isinstance(c.func, ast.Name) and c.func.id == fn.name]
+        return [v for c in self.calls[fn.name] for v in ([k.value for k in c.keywords if k.arg == arg] or c.args[at:at + 1])]
 
     def listed(self, e):
         """True when an expression comes from a list of the machine's processes."""
@@ -633,6 +654,10 @@ class _Py:
             return any(self.typed(x, hops, seen) for x in e.elts)
         if isinstance(e, ast.Call) and _leaf(e.func) in ('int', 'str') and e.args:
             return self.typed(e.args[0], hops, seen)
+        if isinstance(e, ast.Call) and _leaf(e.func) == 'OpenProcess' and len(e.args) > 2:
+            return self.typed(e.args[2], hops, seen)
+        if any(isinstance(n, ast.Call) and _leaf(n.func) == 'Popen' for n in ast.walk(e)):
+            return False   # its own child, whatever its arguments
         if any(isinstance(n, ast.Attribute) and n.attr == 'argv' for n in ast.walk(e)):
             return True
         return isinstance(e, ast.Name) and hops > 0 and any(self.typed(v, hops - 1, seen) for v in self.values(e))
@@ -657,6 +682,19 @@ class _Py:
             return self.words(e.args[0])
         return '$_foreign' if self.foreign(e) else OWN
 
+    def parts(self, a):
+        """A command's word expressions, or a text to split into them: [..], (..), [..] + [..], 'text'.split(), shlex.split('text'); None for another form."""
+        if isinstance(a, (ast.List, ast.Tuple)):
+            return [x for x in a.elts if not isinstance(x, ast.Starred)]
+        if isinstance(a, ast.BinOp) and isinstance(a.op, ast.Add):
+            sides = [self.parts(self.one(x)) for x in (a.left, a.right)]
+            return None if None in sides else sides[0] + sides[1]
+        return None
+
+    def one(self, a):
+        """The value of a name that has one, else the expression."""
+        return v[0] if isinstance(a, ast.Name) and len(v := self.values(a)) == 1 else a
+
     def check(self):
         """Raise on the first call that ends a foreign process."""
         for n in ast.walk(self.tree):
@@ -664,7 +702,7 @@ class _Py:
                 continue
             leaf = _leaf(n.func)
             on_os = isinstance(n.func, ast.Attribute) and isinstance(n.func.value, ast.Name) and n.func.value.id in self.os
-            if leaf in ('killpg', 'stop_process', 'kill_tree') or leaf == 'kill' and on_os or isinstance(n.func, ast.Name) and leaf in self.kills:
+            if leaf in ('killpg', 'stop_process', 'kill_tree', 'TerminateProcess') or leaf == 'kill' and on_os or isinstance(n.func, ast.Name) and leaf in self.kills:
                 probe = len(n.args) > 1 and isinstance(n.args[1], ast.Constant) and n.args[1].value == 0
                 if n.args and not probe and self.foreign(n.args[0]):
                     raise _Foreign(f'python {leaf}({ast.unparse(n.args[0])[:60]}) ends a pid this program did not start')
@@ -672,11 +710,12 @@ class _Py:
                 if self.listed(n.func.value):
                     raise _Foreign(f'python {ast.unparse(n.func)[:60]}() ends processes from a list, other sessions\' too')
             elif leaf in _SHELL_CALLS and (args := n.args or [k.value for k in n.keywords if k.arg == 'args']):
-                a = args[0]
-                if isinstance(a, ast.Name) and len(v := self.values(a)) == 1:
-                    a = v[0]
-                if isinstance(a, (ast.List, ast.Tuple)) or leaf == 'create_subprocess_exec':
-                    self.call.command([self.words(x) for x in (a.elts if isinstance(a, (ast.List, ast.Tuple)) else args) if not isinstance(x, ast.Starred)])
+                a = self.one(args[0])
+                if isinstance(a, ast.Call) and _leaf(a.func) == 'split' and isinstance(a.func, ast.Attribute):
+                    own = isinstance(a.func.value, ast.Name) and a.func.value.id == 'shlex'
+                    a = self.one(a.args[0] if own and a.args else a.func.value)
+                if (parts := self.parts(a)) is not None or leaf == 'create_subprocess_exec':
+                    self.call.command([self.words(x) for x in (args if parts is None else parts) if not isinstance(x, ast.Starred)])
                 elif isinstance(a, (ast.Constant, ast.JoinedStr, ast.BinOp)):
                     self.call.child('sh', self.words(a))
 
