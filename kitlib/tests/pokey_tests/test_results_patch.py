@@ -603,7 +603,7 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     monkeypatch.setattr(jsonio, 'update_task_index', lambda t, fn: calls.append(f'index {t}'))
     monkeypatch.setattr(prepare, 'deploy_records', lambda: [])
     monkeypatch.setattr(host, 'host_project', lambda rp, raw=False: rp)
-    monkeypatch.setattr(host, 'invoke', lambda verb, a: {'merged_at': '2999-01-01T00:00:00+00:00'})
+    monkeypatch.setattr(host, 'invoke', lambda verb, a, **k: {'merged_at': '2999-01-01T00:00:00+00:00'})
     checks = [{'id': 'C1', 'subtask_id': 'S1', 'result': 'PASS', 'evidence': ['T1-C1_01.png']}, {'id': 'C2', 'subtask_id': 'S2', 'result': 'FAIL', 'defect': 'own'},
               {'id': 'C3', 'subtask_id': 'S3', 'result': 'NOT_TESTED', 'cause': 'access', 'observed': 'no login'}, {'id': 'C4', 'subtask_id': 'S4', 'result': 'PASS'},
               {'id': 'C5', 'subtask_id': 'S5', 'result': 'FAIL', 'defect': 'new', 'signature': 'a.ts:1', 'verify': 'FAIL again'}]
