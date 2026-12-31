@@ -34,7 +34,7 @@
   "fixed": ["ask.*", "audit.*", "board.*", "budget.*", "check.*", "cleanup.*", "dashboard.*", "data.*", "decide.*", "deploy.autoDueMinutes", "deploy.doneLookbackDays",
    "deploy.inTestRetryMinutes", "deploy.inTestSweepMinutes", "deploy.keepHours", "deploy.mergePollSec", "deploy.mergeWaitMinutes", "deploy.minIntervalHours", "deploy.opsyBeatMinutes",
    "deploy.planCacheMinutes", "deploy.restartRecheckSec", "deploy.restartWaitMinutes", "deploy.sessionHours", "deploy.schedule.historyDays", "deploy.schedule.historyRuns", "deploy.schedule.pairWindowMinutes", "deploy.schedule.togetherMinutes",
-   "deploy.waitRetryMinutes", "deploy.waitWordHours", "deploy.wordsDays",
+   "deploy.waitRetryMinutes", "deploy.wordsDays",
    "docs.*", "formats.*", "gate.*", "guard.*", "idle.*", "kitAudit.*", "kitTests.*", "launch.*", "learn.maxTextChars", "learny.*", "lint.*", "merge.*", "migrations.changedSinceDays",
    "net.*", "notes.*", "outcomes.*", "params.*", "phone.*", "plan.*", "pool.parkedWatchHours", "prior.*", "proc.*", "qa.bugsOlderHours", "qa.bugsRecentDays", "qa.matrixRun.parallel", "qa.matrixRun.variantSec",
    "qa.parentsKeepDays", "qa.questionWatchMinutes", "qa.untestedHours", "runtimeProbe.*", "scope.*", "scriptFaults.*", "setup.*", "similarity.*", "storage.*", "supervise.*", "sync.*",

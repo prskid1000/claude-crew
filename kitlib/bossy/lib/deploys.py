@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-313 helpers · L316-373 deploy · L376-534 run · L537-551 health · L554-656 restart · L659-681 moved"""
+Sections: L20-313 helpers · L316-373 deploy · L376-534 run · L537-551 health · L554-670 restart · L673-695 moved"""
 import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -589,6 +589,17 @@ def deploy_restart(targets, service='', wait_minutes=None, recheck_seconds=None,
         print(deploy_restart_ssh(t, d, service, wait_minutes, recheck_seconds, ungated))
 
 
+def busy_check(busy):
+    """The host's shell lines (bash) of one busy check: output = BUSY=1 and LIVE= rows; none = idle only when each part of the pipeline ran (the first of several: 0; the
+    others 0, or 1 as a search that finds nothing), else CHECKFAIL=<exit codes>. Both end the script before a restart."""
+    from pokey.lib import deployed
+    return (f"O=$(bash -c {deployed.sq(busy + chr(10) + 'S=${PIPESTATUS[*]}; echo; echo KITRC=$S')} </dev/null 2>/dev/null); E=$?\n"
+            "RC=$(printf '%s\\n' \"$O\" | sed -n 's/^KITRC=//p' | tail -n 1); B=$(printf '%s\\n' \"$O\" | sed '/^KITRC=/d;/^[[:space:]]*$/d')\n"
+            "if [ -n \"$B\" ]; then echo BUSY=1; printf '%s\\n' \"$B\" | head -n 5 | sed 's/^/LIVE=/'; exit 0; fi\n"
+            "set -- ${RC:-$E}; F=; [ $# -gt 1 ] && [ \"$1\" != 0 ] && F=1; for c in \"$@\"; do [ \"$c\" -gt 1 ] && F=1; done\n"
+            "if [ -n \"$F\" ]; then echo \"CHECKFAIL=$*\"; exit 0; fi")
+
+
 def deploy_restart_ssh(t, d, service='', wait_minutes=None, recheck_seconds=None, ungated=False):
     """Restart target service over SSH returning serialized output lines (exit 1 refused / failed, 2 usage, 3 host busy)."""
     wait_minutes = util.fparam('deploy.restartWaitMinutes') if wait_minutes is None else wait_minutes
@@ -618,7 +629,7 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=None, recheck_seconds=None
         sh = [f'SU={su}']
         for v in left:
             if s.get('busy'):
-                sh.append(f"B=$(sh -c {sq(s['busy'])} </dev/null 2>/dev/null); if [ -n \"$B\" ]; then echo BUSY=1; printf '%s\\n' \"$B\" | head -n 5 | sed 's/^/LIVE=/'; exit 0; fi")
+                sh.append(busy_check(s['busy']))
             st = cmd(s, 'status', v)
             sh.append(f"$SU {cmd(s, 'restart', v)}; R=$?; echo \"DONE={v} $R\"; echo \"ACTIVE={v} {f'$({st} 2>/dev/null)' if st else ''}\"; [ $R -eq 0 ] || exit 0")
         sh.append('echo END=1')
@@ -641,6 +652,9 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=None, recheck_seconds=None
             log.write_log('deploy-log', 'restart', {'target': t, 'services': svcs, 'gated': not ungated})
             lines.append(f"RESTARTED {t}: {', '.join(svcs)} on {s.get('host')} ({'; '.join(act)}){' (ungated)' if ungated else ''}")
             return '\n'.join(lines)
+        if bad := next((l[10:] for l in got if l.startswith('CHECKFAIL=')), ''):
+            end(f"REFUSED deploy restart {t}: the busy check itself failed on {s.get('host')} (exit {bad} of its parts), so running work is unknown{f'; restarted before: {chr(44).join(done)}' if done else ''}: "
+                "correct deploys[].ssh.busy or its rights there, then restart again", 1)
         if 'BUSY=1' not in got:
             end(f"UNKNOWN deploy restart {t}: no answer from {s.get('host')} (ssh failed or timed out){f'; restarted: {chr(44).join(done)}' if done else ''}; restart state unknown: check the services on the host before a retry", 1)
         live = ' | '.join(l[5:] for l in got if l.startswith('LIVE='))

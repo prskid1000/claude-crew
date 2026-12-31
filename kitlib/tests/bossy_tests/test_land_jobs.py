@@ -708,3 +708,20 @@ def test_land_log_row_without_queue_entry_is_gone(kit_env):
     row = next(r for r in sr.resource_rows() if r['key'] == 'land|kit-land')
     assert row['agents'] == ['k1'] and sr.land_log_gone(row, sr.land_line(sr.lock_state())) == ['k1']
     assert sr.land_log_gone(row, [{'agent': 'k1'}]) == []
+
+
+@pytest.mark.parametrize('call', ['rev-parse', 'rev-list', 'diff-tree', 'check-ignore', 'diff', 'ls-tree'])
+def test_a_push_is_blocked_when_git_does_not_list_it(kit_env, monkeypatch, capsys, call):
+    """N605: a failed or hung git gave an empty list, so the push gate had nothing to check and passed."""
+    import io, sys
+    from bossy.lib import kit_admin as ka
+    said = {'rev-parse': 'main', 'rev-list': 'c1', 'diff-tree': 'a.py', 'diff': 'a.py'}
+    monkeypatch.setattr(ka, '_git', lambda *a, **k: (-1, []) if call in a else (0, [v for n, v in said.items() if n in a][:1]))
+    monkeypatch.setattr(ka, 'impact_gate', lambda *a: [])
+    monkeypatch.setattr(ka, 'commit_secrets', lambda *a: [])
+    monkeypatch.setattr(ka.notes, 'push_terms', lambda: [])
+    monkeypatch.setattr(ka.stops, 'stops', lambda *a: [])
+    push = lambda: monkeypatch.setattr(sys, 'stdin', io.StringIO(f"refs/heads/main {'1' * 40} refs/heads/main {'2' * 40}\n")) or ka.prepush('origin')
+    assert push() == 1 and f'git {call} exit -1' in capsys.readouterr().out
+    call = 'none'
+    assert push() == 0
