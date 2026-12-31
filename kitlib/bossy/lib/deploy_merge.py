@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-546 helpers · L549-683 list · L686-990 merge · L993-1132 mr · L1135-1236 pick · L1239-1285 resume"""
+Sections: L19-546 helpers · L549-683 list · L686-995 merge · L998-1137 mr · L1140-1241 pick · L1244-1294 resume"""
 import collections, contextlib, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops

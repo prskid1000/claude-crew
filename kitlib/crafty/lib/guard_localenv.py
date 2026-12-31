@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-75 deployed-env · L77-151 large-writes · L153-254 secrets · L257-294 private files ·
-  L297-430 path words · L433-2073 private reads · L2076-2111 full-tests"""
+  L297-430 path words · L433-2076 private reads · L2079-2114 full-tests"""
 import functools
 import os
 import re
@@ -1122,7 +1122,9 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
         s = _bare(s if isinstance(s, str) else ''.join(s))
         for x in (s, _git_fed(s, text)):
-            if hit := x and (_git_grep(re.sub('|'.join(map(re.escape, {'{}', *re.findall(r'\s-I\s*([^\s"\']+)', text)})), '$_x', x) if x != bare and re.search(r'\bxargs\b', text) else x, at, full, stores, odd or not cwd, left, skips if typed else None) or _git_patch(x, at, full, stores, odd or not cwd, left)):
+            if x and x != bare and re.search(r'\bxargs\b', text):   # xargs' own -I% only: git grep -Ii has one too
+                x = re.sub('|'.join(map(re.escape, {'{}', *re.findall(r'\bxargs\b(?:\s+-(?!I)\S+(?:\s+\d+)?)*\s+(?:-I\s*|--replace=)["\']?([^\s"\']+)', text)})), '{}', x)
+            if hit := x and (_git_grep(x.replace('{}', '$_x') if x != bare and re.search(r'\bxargs\b', text) else x, at, full, stores, odd or not cwd, left, skips if typed else None) or _git_patch(x, at, full, stores, odd or not cwd, left)):
                 return hit
     return ''
 
@@ -1259,7 +1261,8 @@ def _git_fed(script, text):
             continue
         plain = re.sub(r'(?<=\s)(?:\d+|\{\w+\})(?=[<>])|(?<=\s)#[^\n"\']*$', ' ', re.sub(r'\\[nt0]', ' ', text), flags=re.M)   # printf 'grep\nx'; the 2 of 2>&1 and a comment are no words of git's
         plain += '\n' + re.sub(r'(?<=\s)#[^\n]*$', ' ', plain, flags=re.M)   # .. # don't mind: once more without each comment
-        plain = re.sub(r'\)\s*(?:;|&&|\n)\s*\w+\+=\(', ' ', re.sub(r'\$\(\s*echo\s([^()$`]*)\)', r'\1', plain))   # a=(show); a+=(HEAD), a=( $(echo show) HEAD )
+        plain = re.sub(r'\$\(\s*echo\s([^()$`]*)\)', r'\1', plain)
+        plain += '\n' + re.sub(r'\)\s*(?:;|&&|\n)\s*\w+\+=\(', ' ', plain) if '+=(' in plain else ''   # a=(show); a+=(HEAD), a=( $(echo show) HEAD )
         plain = re.sub(r'=\(([^()]*)\)', lambda m: f"=({' '.join(m.group(1).split())})", plain)   # a=( show <newline> HEAD )
         plain += ' `' + '`'.join(x[1:-1] for x in re.findall(r'"[^"]*"|\'[^\']*\'', plain)) + '`'   # for c in "show x" "status": each quoted text by itself too
         rest = [w for w in W[k + 1:] if not re.search(r'[$`]', w) and w not in ('\\', ';', '\\;', '+', '{}')]
@@ -1491,7 +1494,7 @@ def _git_patch(text, bases, full, stores, lost=False, left=None):
         if k >= len(W):
             continue
         A = W[k + 1:] + (['-p'] if shows and W[k:k + 2] == ['stash', 'show'] else [])
-        whole_blobs = W[k] == 'cat-file' and (any(re.match(r'--batch(?!-check|-all)', x) for x in A) or any(x in ('-p', 'blob') for x in A) and (fed or re.search(r'\bls-tree\b|--objects\b', text) and any(re.fullmatch(r'\$\{?\w+\}?', x) for x in A)))   # objects by hash: no path to judge
+        whole_blobs = W[k] == 'show' and bool(re.search(r'\bls-tree\b', text)) and any(re.fullmatch(r'\$\{?\w+\}?', x) for x in A) or W[k] == 'cat-file' and (any(re.match(r'--batch(?!-check|-all)', x) for x in A) or any(x in ('-p', 'blob') for x in A) and (fed or re.search(r'\bls-tree\b|--objects\b', text) and any(re.fullmatch(r'\$\{?\w+\}?', x) for x in A)))   # objects by hash: no path to judge
         fed = fed or any('{}' in x for x in A) or W[k] == 'fast-export' or whole_blobs or W[k] == 'archive' and not any(re.match(r'-o|--ou', x) for x in A)
         tree = W[k] == 'archive'
         query = (['log'], A[A.index('--') + 1:] if '--' in A else [x for x in A if x[:1] != '-'][1:] if tree else []) if W[k] in ('fast-export', 'archive') and fed or whole_blobs else _patch_query(W[k], A)
