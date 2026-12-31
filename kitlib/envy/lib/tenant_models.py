@@ -1,7 +1,7 @@
 """envy tenant models: tenant-model adapter registrations (none / schema / database / column / instance) and `tenant` helpers.
 Line-producing verbs (drop, orphans, import) are generators yielding lines sequentially so prior output survives errors.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-16 base · L19-73 models · L76-215 column · L218-233 instance · L236-344 envy.py tenant"""
+Sections: L14-16 base · L19-73 models · L76-216 column · L219-234 instance · L237-345 envy.py tenant"""
 import os.path as osp
 import re
 
@@ -116,7 +116,7 @@ def _col_drop_rows(a, busy):
     # _col_drop's work inside its claim
     e = a['e']
     t = config.get_env_cfg(e).get('tenants') or {}
-    reg = str((t.get('column') or {}).get('table') or '').split('.')[-1].lower()
+    reg, mk = str((t.get('column') or {}).get('table') or '').split('.')[-1].lower(), None
     for n in _list(a.get('names')):
         if kitlib.ci_in(n, _list(t.get('keep'))):
             yield f'[{e}] tenant {n} kept (tenants.keep): not dropped'
@@ -128,9 +128,10 @@ def _col_drop_rows(a, busy):
             yield f'[{e}] tenant {n}: would delete {parts}'
             continue
         busy()
-        mk = db.new_mark(e, db.once_mark(f'before-tenant-drop-{n}'), 'owner', None) if todo else None
-        if mk:
-            yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings the rows back'
+        if todo and not mk:   # one undo for the run
+            mk = db.new_mark(e, db.once_mark('before-tenant-drop'), 'owner', None)
+            if mk:
+                yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings the rows of every tenant of this run back'
         p = 0
         while todo and p < 5:
             left = []

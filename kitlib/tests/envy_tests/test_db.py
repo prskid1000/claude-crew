@@ -574,7 +574,7 @@ def test_release_notes_what_a_restore_left(monkeypatch):
     monkeypatch.setattr(db, 'restore_db', lambda *a: None)
     monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {'warnings': ['VIEW:adm.v left as it is now']})
     daemon._train_restore_mark(c, [])
-    assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now'] and not st['halfRestored']
+    assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now'] and not st.get('halfRestored')
 
 
 def test_restart_of_the_previous_artifact(monkeypatch, tmp_path):
