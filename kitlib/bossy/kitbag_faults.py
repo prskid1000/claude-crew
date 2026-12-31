@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-344 faults · L346-469 popups
+Sections: L16-346 faults · L348-471 popups
 Exit codes: 0 ok (faults next: open items too) · 1 shape: no JSON, a --get path missed or past the output cap · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -78,11 +78,13 @@ def fault_kit(text):
     """True when the last traceback's deepest frame outside python's own library is kit code: a kit crash, whatever the call ran beside it.
     Not one: the Popen wrapper's frame (_kit/proc.py hidden_init), a NameError in a part (kitbag_x, devtools_x) loaded without its entry,
     a kit module not found from the caller's own code (it put only a part of kitlib on sys.path; a kit verb's own start stays a crash, so does a module its found
-    package lacks), a copy of the kit in an agent's own work folder (a probe of another version)."""
-    kit, tb = re.compile(r'(?:^|^(?!.*[\\/]work[\\/]agents[\\/]).*[\\/])kitlib[\\/]'), str(text).rpartition('Traceback (most recent call last)')[2]
+    package lacks), or from a copy of the kit in an agent's work folder (a probe of another version)."""
+    kit, tb = re.compile(r'(?:^|[\\/])kitlib[\\/]'), str(text).rpartition('Traceback (most recent call last)')[2]
     fs = [f for f, fn in FAULT_FRAME.findall(tb) if fn != 'hidden_init' and (kit.search(f) or not re.search(r'(?i)^<frozen|[\\/]lib[\\/]', f))]
     part = re.search(r'[\\/](kitbag|devtools)_\w+\.py$', fs[-1]) if fs and re.search(r'^NameError: ', tb, re.M) else None
     if fs and not kit.search(fs[0]) and re.search(rf"^ModuleNotFoundError: No module named '(?:{_kit_mods()})(?:'\s*$|(?:\.\w+)+'; '[\w.]+' is not a package)", tb, re.M):
+        return False
+    if fs and re.search(r'[\\/]work[\\/]agents[\\/]', fs[-1]) and re.search(r'^ModuleNotFoundError: ', tb, re.M):
         return False
     return bool(fs) and bool(kit.search(fs[-1])) and not (part and not any(re.search(rf'[\\/]{part[1]}\.py$', f) for f in fs))
 
