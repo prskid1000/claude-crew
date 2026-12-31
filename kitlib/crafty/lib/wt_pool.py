@@ -1287,7 +1287,7 @@ def open_op(d):
 def keep_tip(d, name):
     """A detached HEAD whose commits no branch, tag or remote ref holds: kept as refs/kit/tips/<name>-<sha> -> the line to print ('' = nothing lost).
     WtError when git cannot say."""
-    if git(d, 'rev-parse', '-q', '--verify', 'HEAD^{commit}').code == 1:   # no commit yet
+    if not git(d, 'symbolic-ref', '-q', 'HEAD').code:   # on a branch, born or not: no loose commit
         return ''
     n = g(d, 'rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags', '--glob=refs/kit/tips/*').strip()
     if n == '0':
