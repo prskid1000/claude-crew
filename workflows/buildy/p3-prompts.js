@@ -85,6 +85,12 @@ blocking = data loss, no rollback, rows touched outside the change's filter.`
 const reviews = (a, r, more = '', none = null) => Promise.all([stepOf('steps.dev.review', a, 'blocking') === 'off' ? { findings: [] } : agent(reviewPrompt(a, r) + more, { label: `review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'revy', ...pick('review') }),
  a.migrations && stepOn('steps.dev.reviewData', a, 'on') ? agent(migrationPrompt(a, r) + more, { label: `migration-review:${a.id}`, phase: 'Review', schema: REVIEW_SCHEMA, agentType: 'datay', ...pick('review') }) : none])
 const cl = (s, n) => String(s || '').replace(/["'`$\r\n]+/g, ' ').replace(/,/g, ';').slice(0, n)
+// the finding of the list l that a text names: its key, its number, else the one key it holds
+const hit = (l, t) => {
+ const s = String(t || '').trim(), n = /^\W*F(\d+)\b/.exec(s), at = (k) => new RegExp('(^|[^\\w/.-])' + k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?![\\w-]|:\\d)').test(s)
+ const c = l.filter((f) => at(fkey(f))).sort((x, y) => fkey(y).length - fkey(x).length)
+ return l.find((f) => fkey(f) === s) || (n && l[n[1] - 1]) || (c.every((f) => fkey(c[0]).includes(fkey(f))) ? c[0] : undefined)
+}
 const fplace = (f) => `${f.file}${f.line ? ':' + f.line : ''}`, fkey = (f) => f.id || fplace(f)
 // two findings at one place, or a new text where no line says it is the same or the first was dropped (decided A): each its own id, so an answer to one never drops the other
 const SAID = {}
@@ -106,7 +112,7 @@ const ruled = (r, v) => {
  const bad = rs.filter((x, i) => x.id && ['missing', 'different'].includes(x.state) && !allows(x.decision, open) && !rs.some((y, j) => y.id === x.id && ((y.state === 'as-written' && x.state === 'missing') || (j < i && y.state === x.state && !allows(y.decision, open)))) && !named_(x.id))
  return [...ls(v.findings), ...bad.map((x) => ({ mr: urls(r.mrs), file: `rule ${x.id}`, severity: 'blocking', rule: true, problem: `Spec rule ${x.id} is ${x.state === 'missing' ? 'missing' : 'built differently'} and no decision allows it.`, fix: `Build it as the spec says (read at ${x.where || '?'}), or dispute it with the decision that changed it.` }))]
 }
-const ANSWERS = obj({ answers: arr(obj({ finding: S, verdict: { enum: ['withdrawn', 'upheld'] }, evidence: S, why: S }, ['finding', 'verdict', 'evidence'])) })
+const ANSWERS = obj({ answers: arr(obj({ finding: dsc('its number in the list (F2)'), verdict: { enum: ['withdrawn', 'upheld'] }, evidence: S, why: S }, ['finding', 'verdict', 'evidence'])) })
 const DEB = { used: 0 }, DM = ls(A.debateModels)
 const debated = (o, item, id, question) => id ? { ...o, needsDecision: [...(o.needsDecision || []), { item, decisionId: id, question }] } : { ...o, deferred: [...(o.deferred || []), { id: item, reason: 'debate and ask failed: the coordinator decides' }] }
 const defer = (o, l) => ({ ...o, deferred: byId([...(o.deferred || []), ...l]) })
@@ -115,7 +121,7 @@ function fixPrompt(a, r, findings) {
  return continuePrompt(a, r, `First, in each worktree: python -X utf8 ${DEV} wt sync -Dir <wt> (a conflict: resolve it before any fix).
 Review or CI found these blocking problems in your MRs: fix each, or CONTEST one you can
 disprove in disputes[] (evidence: file:line, a test, a measurement; revy answers once, then the owner); never skip one silently:
-${findings.map((f) => `- ${f.mr} ${fkey(f)}: ${f.problem} -> ${f.fix}`).join('\n')}
+${findings.map((f, i) => `- F${i + 1} ${f.mr} ${fkey(f)}: ${f.problem} -> ${f.fix}`).join('\n')}
 Then ${SW} FIX round; devtools.py precheck <task> --dir <wt> = 0 problems before you report.`)
 }
 // pre { name, cmd, lead? }: the item's mechanical part just before the wait, same step; its PART line names it and its exit; a rerun is a no-op

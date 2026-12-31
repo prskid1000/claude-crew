@@ -21,7 +21,7 @@ function followUpPart(a, r, soft) {
  const p = { name: 'followups', out: un(), cmd: `python -X utf8 ${DT} followups ${file} ${urls(mrs, ' ')}`,
   lead: `Write the line between the markers to ${file} with the Write tool, byte for byte (one line of JSON; no markers); read it back: it parses:
 <<<JSON
-${JSON.stringify(soft)}
+${JSON.stringify(soft.map((f) => ({ ...f, mr: urls(mrs.filter((m) => has(f, m.url))) || f.mr })))}
 JSON>>>`,
   ok: () => { p.out = soft },
   solo: async () => { const st = await agent(`STEP: put review follow-ups into the MR descriptions. Do exactly this, nothing else:${PATHS}
@@ -74,14 +74,17 @@ async function customSteps(a, r, w) {
 }
 // ---- debate: one revy answer per dispute; still split -> a debate or an A/B ask
 async function settleDisputes(a, rep, open, decided) {
- const of = (d) => open.find((f) => fkey(f) === d.finding), ds = ((rep && rep.disputes) || []).filter((d) => d && d.evidence && of(d) && !decided.has(d.finding))
+ const of = (d) => open.find((f) => fkey(f) === d.finding), all = ls(rep && rep.disputes).filter((d) => d && d.evidence && !decided.has(d.finding))
+ for (const d of all) { const f = hit(open, d.finding); if (f) d.finding = fkey(f); else say(a, `WARNING the devy contests '${cl(d.finding, 120)}', no open blocking finding: ${cl(d.evidence, 200)}`) }
+ const ds = all.filter((d) => of(d) && !decided.has(d.finding))
  if (!ds.length || !stepOn('steps.dev.disputes', a, 'on')) return open   // steps.dev.disputes off: a contested finding stays open (fix round, then an ask)
  const said = new Map()   // finding key -> the owner's free-text answer
  say(a, `devy contests ${ds.length} finding(s) -> one revy answer`)
  const v = await agent(`Kind dispute: devy ${a.id} contests your findings on ${urls(rep.mrs)}; answer as your agent definition says.${PATHS}
-${ds.map((d) => `- ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('\n')}`, { label: `dispute:${a.id}`, phase: 'Review', schema: ANSWERS, agentType: 'revy', ...pick('review') })
+${ds.map((d, i) => `- F${i + 1} ${d.finding}: ${of(d).problem} | devy: ${d.evidence}`).join('\n')}`, { label: `dispute:${a.id}`, phase: 'Review', schema: ANSWERS, agentType: 'revy', ...pick('review') })
+ for (const x of ls(v && v.answers)) if (!hit(ds.map(of), x.finding)) say(a, `WARNING the reviewer answers '${cl(x.finding, 120)}', no contested finding`)
  for (const d of ds) {
-  const ans = ((v && v.answers) || []).find((x) => x.finding === d.finding) || {}, q = `Dispute on ${d.finding}: ${cl(of(d).problem, 200)} (revy: ${cl(ans.why, 150)})`
+  const ans = ls(v && v.answers).find((x) => hit(ds.map(of), x.finding) === of(d)) || {}, q = `Dispute on ${d.finding}: ${cl(of(d).problem, 200)} (revy: ${cl(ans.why, 150)})`
   if (ans.verdict === 'withdrawn') { decided.set(d.finding, 'A'); continue }
   const id = await debateOrAsk(a, { item: d.finding, question: q, trigger: 'dispute', recommend: 'B', options: [`A: devy - no fix: ${d.evidence}`, `B: revy - fix it: ${ans.evidence || of(d).fix}`] }, 'Review')
   if (id) { decisions.push({ agent: a.id, item: d.finding, decisionId: id, question: q }); decided.set(d.finding, id) }
@@ -157,7 +160,7 @@ async function ship(a, x) {
   if (s) await waitMerged(s.mrs.filter((m) => m.mergeState === 'SCHEDULED' && isSerial(m)), `merge-wait:${a.id}`, MERGE_SLICES)
   return s }
  const r3 = await (open.some(isSerial) ? (LINE = LINE.then(go, go)) : go())
- if (!r3) { say(a, `WARNING ship agent returned nothing - MRs not scheduled`); return x }
+ if (!r3) { say(a, `WARNING ship agent returned nothing`); return { ...x, shipFindings: [BLOCK(open, 'Merge state unknown: the merge step returned nothing.', 'Read each MR: merged or scheduled is fine, else devtools.py merge again.')] } }
  const state = new Map(r3.mrs.map((m) => [nu(m.url), m.mergeState || (m.merged ? 'MERGED' : 'OPEN')]))
  const mrs = uniqMr(x.report.mrs).map((m) => { const s = m.merged ? 'MERGED' : (state.get(nu(m.url)) || m.mergeState || 'OPEN'); return { ...m, mergeState: s, merged: s === 'MERGED' } })
  const live = mrs.filter((m) => m.mergeState === 'HELD')

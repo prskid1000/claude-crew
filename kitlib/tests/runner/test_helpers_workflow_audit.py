@@ -1,10 +1,10 @@
-"""workflows/testy.js: every answer of the note audit becomes a row, every later tester joins; learny.js: its launch record (helpers.run_workflow, the canned run of test_helpers_workflow.py).
+"""workflows/testy.js: every answer of the note audit becomes a row, every later tester joins; learny.js: its launch record; buildy.js: waits, disputes, merge answers (helpers.run_workflow, the canned run of test_helpers_workflow.py).
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow-audit. Exit codes: pytest's."""
 import json
 
 import pytest
 from helpers import run_workflow
-from runner.test_helpers_workflow import RUN_DIR, RUNS, STEP, TAIL, check, checks, labels_of, learny_prep, recorded, verdicts
+from runner.test_helpers_workflow import RED, RUNS, RUN_DIR, STEP, TAIL, buildy, built, check, checks, ci, labels_of, learny_prep, need, recorded, step, verdicts
 
 
 @pytest.mark.real
@@ -207,3 +207,85 @@ def test_learny_starts_only_on_a_whole_launch_record():
         assert labels_of(go(bad, learny_prep())) == ['prep', 'prep-retry', 'judge'], bad
         out = go(bad, {**learny_prep(), 'record': bad})
         assert labels_of(out) == ['prep', 'prep-retry'] and 'failed twice' in out['result']['report'], (bad, out)
+
+
+# ---- workflows/buildy.js: what a wait, a dispute or a silent step leaves
+OFF = {'steps': {'_': {'steps.dev.debate': 'off'}, 'by': {}}}
+U = 'https://h/g/api/-/merge_requests/%d'
+DEC9 = {'decide:a': [{'ok': True, 'output': 'DECISION dec-9'}] * 2}
+
+
+def finding(mr=U % 1, line=1, sev='blocking', **k):
+    return {'mr': mr, 'file': 'src/a.ts', 'line': line, 'severity': sev, 'problem': f'p{line}', 'fix': 'f', **k}
+
+
+def silent(label):
+    return {x: [None] * 3 for x in (label, label + '@redo', label + '@redo2')}
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('replies,agent', [
+    (silent('review:a'), {}),
+    ({**silent('review:a'), 'review:a': [{'findings': [finding()]}, None], 'fix:a': built(1)}, {}),
+    (silent('migration-review:a'), {'migrations': True}),
+    ({'review:a': [{'findings': [finding()]}] * 4, 'fix:a': [built(1)] * 3, **DEC9}, {}),
+], ids=['reviewer', 'second-review', 'migration-reviewer', 'open-after-the-last-round'])
+def test_buildy_never_ships_what_no_reviewer_passed(replies, agent):
+    out, labels = buildy({'ci:a': [ci()] * 4, **replies}, config=OFF, agents=[{'id': 'a', 'items': 'T-1', **agent}])
+    assert 'ship:a' not in labels and out['result']['openFindings'], (labels, out.get('error'))
+
+
+@pytest.mark.real
+def test_buildy_a_silent_merge_or_ship_step_is_said():
+    got = buildy({**silent('ship:a')}, config=OFF)[0]['result']
+    assert ['Merge state unknown' in f['problem'] for f in got['openFindings']] == [True], got['openFindings']
+    got = buildy({'build:a': built(1, mrs=[])}, config=OFF)[0]['result']   # done items, no merge request
+    assert 'no merge request for 1 done item(s)' in got['blocked'][0]['why'] and '/w1' in got['blocked'][0]['why'], got['blocked']
+
+
+@pytest.mark.real
+def test_buildy_the_next_call_stands_alone():
+    """A batch: the producer first; the area put off gets a note for it, and no old args file."""
+    ag = [{'id': 'b', 'items': 'T-2', 'dependsOn': ['a']}, {'id': 'a', 'items': 'T-1'}]
+    out, labels = buildy({}, agents=ag, batch=1, argsFile='old.args.json')
+    nxt = out['result']['next']['args']
+    assert 'build:a' in labels and 'argsFile' not in nxt and [g['id'] for g in nxt['agents']] == ['b'], (labels, nxt)
+    assert nxt['agents'][0]['dependsOn'] == [] and 'Depends on a, not in this run' in nxt['agents'][0]['note'], nxt
+
+
+@pytest.mark.real
+def test_buildy_waits_once_for_every_open_answer():
+    """Two env fixes and a decision: one wait names all; each answer goes on when it is there, none waits for another."""
+    env = [{'item': f'I-{i}', 'envFixId': f'env-{i}', 'need': 'p'} for i in (1, 2)]
+    said = lambda *ids: {'ok': True, 'output': '\n'.join(f'ANSWERED {i}: done' for i in ids)}
+    out, labels = buildy({'build:a': need('dec-1', needsEnvFix=env), 'envfix:a': [said('env-1'), said('dec-1'), said('env-2')], 'decide:a': said('dec-1'),
+                          'envfix-resume:a': [built(1), built(1)], 'resume:a': built(1), 'release:a': [{'ok': True, 'output': 'ok'}] * 9}, config={**OFF, 'flow': 2})
+    waits = [c['prompt'] for c in out['calls'] if c['label'] == 'envfix:a']
+    assert ['-Id env-1,env-2,dec-1 ' in waits[0], '-Id env-2,dec-1 ' in waits[1], '-Id env-2 ' in waits[2]] == [True] * 3, (labels, waits)
+    order = [x for x in labels if x in ('envfix-resume:a', 'resume:a', 'ship:a')]
+    assert order == ['envfix-resume:a', 'resume:a', 'envfix-resume:a', 'ship:a'] and not out['result']['deferred'], (labels, out['result']['deferred'])
+    assert 'Not fixed yet, leave them: I-2 (env-2)' in step(out, 'envfix-resume:a')['prompt'] and len(out['result']['envFixes']) == 2
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('name,heard', [('F2', 2), ('api!1 src/a.ts:12', 12), ('src/a.ts:12: null not handled', 12), ('src/a.ts:1', 0), ('the null check', 0)])
+def test_buildy_a_dispute_is_heard_by_number_or_place(name, heard):
+    line = heard or 12
+    rows = [finding(line=7), finding(line=line)]
+    out, labels = buildy({'review:a': [{'findings': rows}, {'findings': []}], 'fix:a': built(1, disputes=[{'finding': name, 'evidence': 'e'}]), 'ci:a': [ci()] * 3,
+                          'dispute:a': {'answers': [{'finding': 'F1', 'verdict': 'withdrawn', 'evidence': 'e2'}]}}, config=OFF)
+    assert f'- F2 {U % 1} src/a.ts:{line}: p{line}' in step(out, 'fix:a')['prompt']
+    assert ('dispute:a' in labels) == bool(heard) and any('contests' in x and 'WARNING' in x for x in out['logs']) == (not heard), (labels, out['logs'])
+    if heard:
+        again = step(out, 'review:a', 1)['prompt'].split('RE-REVIEW')[1]
+        assert f'src/a.ts:{line}' in again.split('Settled in a dispute')[1] and f'src/a.ts:{line}:' not in again.split('Settled in a dispute')[0], again
+
+
+@pytest.mark.real
+def test_buildy_a_follow_up_with_the_short_name_goes_to_its_own_mr():
+    two = built(1, mrs=[{'url': U % n, 'repo': 'api', 'merged': False} for n in (1, 12)])
+    out, _ = buildy({'build:a': two, 'review:a': {'findings': [finding('api!12', sev='should-fix'), finding('g/api!1', line=2, sev='nit')]}, 'followups:a': {'ok': True, 'output': 'ok'}}, config=OFF)
+    text = step(out, 'followups:a')['prompt']
+    assert [f['mr'] for f in json.loads(text.split('<<<JSON\n')[1].split('\nJSON>>>')[0])] == [U % 12], text
+    assert any(f'{U % 1}: no finding(s)' in x for x in out['logs']) and any(f'{U % 12}: should-fix' in x for x in out['logs']), out['logs']
+

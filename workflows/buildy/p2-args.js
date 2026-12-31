@@ -12,11 +12,17 @@ const fileArgs = async (a) => { const r = await agent1(`STEP: Read ${a.argsFile}
  let j; try { j = JSON.parse(unwrap(r && r.output)) } catch { }
  if (!r || !r.ok || !j || typeof j !== 'object' || Array.isArray(j)) throw new Error(`args.argsFile ${a.argsFile}: not read (${String((r && r.output) || 'no answer').slice(0, 120)}); pass its content as args`)
  return { ...j, ...a } }
-const A0 = ARG0.argsFile && !ARG0.brief && !ARG0.agents ? await fileArgs(ARG0) : ARG0
-const cnt = (x) => (x || []).length, ltOf = (r) => r.localTest || {}, ls = (x) => [].concat(x || []), say = (a, s) => log(`${a.id}: ${s}`), halt = (x) => ({ ...x, budgetStopped: true }), urls = (l, s = ', ') => l.map((m) => m.url).join(s)
+const ls = (x) => [].concat(x || [])
+// a batch takes the first areas: one that waits for another comes after it
+const inOrder = (gs) => { const o = []; for (let n = -1; n !== o.length;) { n = o.length; for (const g of gs) if (!o.includes(g) && ls(g.dependsOn).every((p) => !gs.some((b) => b.id === p) || o.some((b) => b.id === p))) o.push(g) } return [...o, ...gs.filter((g) => !o.includes(g))] }
+const A00 = ARG0.argsFile && !ARG0.brief && !ARG0.agents ? await fileArgs(ARG0) : ARG0, A0 = A00.batch > 0 && Array.isArray(A00.agents) ? { ...A00, agents: inOrder(A00.agents) } : A00
+const cnt = (x) => (x || []).length, ltOf = (r) => r.localTest || {}, say = (a, s) => log(`${a.id}: ${s}`), halt = (x) => ({ ...x, budgetStopped: true }), urls = (l, s = ', ') => l.map((m) => m.url).join(s)
 const BATCH = A0.batch > 0 && Array.isArray(A0.agents) && A0.agents.length > A0.batch ? A0.batch : 0
 const IN = BATCH ? A0.agents.slice(0, BATCH) : A0.agents || []
-const own = (gs) => gs.map((a) => ({ ...a, dependsOn: ls(a.dependsOn).filter((p) => gs.some((b) => b.id === p)) }))
+// a producer outside these areas becomes a note (as bossy.py start): the area looks itself whether it is merged
+const own = (gs) => gs.map((a) => {
+ const [here, gone] = [true, false].map((w) => ls(a.dependsOn).filter((p) => gs.some((b) => b.id === p) === w))
+ return { ...a, dependsOn: here, ...(gone.length && { note: `${a.note || ''} Depends on ${gone.join(', ')}, not in this run: check that its MR is merged first; not merged: stop and report.`.trim() }) } })
 const A = BATCH ? { ...A0, agents: own(IN) } : A0
 const { kit: KIT, paths: PATHS } = kitPaths(A.kitDir, A.runtimeDir)
 const K = `${KIT}/skills/crafty`
@@ -58,7 +64,7 @@ let WAIT_SLICES = 34, ASK_SLICES = 300, ENV_FIX_CYCLES = 2, HANDOFFS = 8   // HA
 let HOLD = [], HOLD_NOTE = ''
 const hold = (h) => { HOLD = [...HOLD, ...(h === true ? ['*'] : [].concat(h || []).map((x) => String(x).toLowerCase().replace(/\/+$/, '').split('/').pop()))]
  HOLD_NOTE = HOLD.length ? `\nMERGE HOLD: never merge or schedule MRs in ${HOLD.includes('*') ? 'ANY repo' : HOLD.join(', ')} (a person merges): open, merged=false, "held for approval".` : '' }; hold(A.holdMerge)
-const has = (f, u) => new RegExp(u.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '(?!\\d)').test(String(f.mr || ''))
+const has = (f, u) => String(f.mr || '').split(/[\s,]+/).some((x) => x && nu(x) === nu(u))   // the full address or repo!iid
 // one MR key <repo>!<iid> for every form (.../-/merge_requests/<n>, .../merge_requests/<n>, a sub-page, group/repo!n): one MR stored twice stays one
 const nu = (u) => { const s = String(u || '').replace(/[?#].*$/, '').replace(/\/+$/, '').toLowerCase(), m = /\/([^/]+)\/(?:-\/)?(?:merge_requests|pulls?|pull-requests|pullrequest)\/(\d+)(?:\/|$)/.exec(s) || /([^/\s!]+)!(\d+)$/.exec(s); return m ? `${m[1]}!${m[2]}` : s }
 const uniqMr = (l) => l.filter((m, i) => l.findIndex((n) => nu(n.url) === nu(m.url)) === i).map((m) => ({ ...m, merged: l.some((n) => nu(n.url) === nu(m.url) && n.merged) }))   // merged is final: any copy
@@ -86,7 +92,7 @@ const REPORT = {
   deferred: arr(obj({ id: S, reason: S, ownerDecided: B, kind: { enum: ['code', 'people'], description: 'people: no code' } }, ['id', 'reason'])),
   needsDecision: arr(obj({ item: S, decisionId: dsc('decide ask id'), question: S }), 'items waiting on the owner'),
   debate: arr(obj({ item: S, question: S, options: SA, recommend: { ...S, enum: ['A', 'B'], description: 'the default when the owner is not sure' } }, ['item', 'question', 'options', 'recommend']), '2 paths no test settles: "A: <label> — <effect>"'),
-  disputes: arr(obj({ finding: S, evidence: S }), 'contested findings; evidence: file:line, test or measurement'),
+  disputes: arr(obj({ finding: dsc('its number in the list (F2)'), evidence: S }), 'contested findings; evidence: file:line, test or measurement'),
   needsEnvFix: arr(obj({ item: S, envFixId: dsc('decide ask -Kind envfix id'), need: S }), 'items waiting on a coordinator env fix'),
   localTest: { type: 'object', properties: {
    status: { ...S, enum: ['PASS', 'FAIL', 'BLOCKED', 'NONE'], description: 'PASS goals met, clean logs · FAIL · BLOCKED owner / remote-only · NONE no local env' },
@@ -113,7 +119,7 @@ const REPORT = {
  },
  required: ['mrs', 'worktrees', 'done', 'deferred', 'needsDecision', 'localTest', 'needsLiveCheck', 'seed', 'foreignHooks', 'summary', 'testerGuide', 'specRules', 'assumptions'],
 }
-const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: S, file: S, line: N, severity: { ...S, enum: ['blocking', 'should-fix', 'nit'] }, problem: S, fix: S }, ['mr', 'file', 'severity', 'problem', 'fix'])),
+const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: dsc('the full address'), file: S, line: N, severity: { ...S, enum: ['blocking', 'should-fix', 'nit'] }, problem: S, fix: S }, ['mr', 'file', 'severity', 'problem', 'fix'])),
  rules: arr(obj({ id: S, state: { ...S, enum: ['as-written', 'different', 'missing'] }, where: dsc('file:line you read'), decision: dsc('the decision id or owner word that allows a rule not as written; leave it out when there is none') }), 'kind mr: each rule of the area judged from the code; other kinds: []'), assumptions: ASSUMPTIONS })
 const mustFix = (f) => f.severity === 'blocking'   // should-fix -> MR Follow-ups (owner 2026-11-26)
 const CI_SCHEMA = obj({ done: B, findings: REVIEW_SCHEMA.properties.findings }), CI_PRE = obj({ ...CI_SCHEMA.properties, output: S })   // CI_PRE: output = the part run before the wait
