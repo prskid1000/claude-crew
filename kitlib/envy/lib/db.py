@@ -434,7 +434,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
     no_rows, cut = True, {}   # no_rows: until the row flashback runs; cut: table -> the mark its rows were loaded from
     schemas = list(schemas or [])
     if not schemas:
-        return 'restore has no schemas'
+        return 'restore has no schemas, the DB is unchanged by the kit'
     inl = ', '.join("'" + str(s).replace("'", "''") + "'" for s in schemas)
     try:
         ev = list(db_presets.db_sql(e, f"SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS WHERE STATUS = 'ENABLED' AND EVENT_SCHEMA IN ({inl})") or [])
@@ -445,7 +445,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
             db_presets.db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` DISABLE')
         if use_tool or str(dc.get('restoreVia') or '') == 'tool-then-kit':
             if not dc.get('rollback'):
-                return 'restoreVia tool-then-kit needs db.rollback'
+                return 'restoreVia tool-then-kit needs db.rollback, the DB is unchanged by the kit'
             if code.test_mig_tool_rollback(e):
                 err = code.mig_tag_rollback(e, 'rollback', f"release-{m.get('release')}")
             else:

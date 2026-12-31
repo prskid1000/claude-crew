@@ -709,9 +709,13 @@ def test_a_failed_restore_of_a_roll_back_raises_the_alarm(monkeypatch):
     monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
     monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {})
     failed = 'structure back failed'
-    monkeypatch.setattr(db, 'restore_db', lambda *a: failed)
-    c = types.SimpleNamespace(e='shop', notes=[], rel_mark='release-3', flag={})
+    monkeypatch.setattr(daemon, 'E', 'shop')
+    at = []
+    monkeypatch.setattr(db, 'restore_db', lambda *a: at.append(st['train']['phase']) or failed)
+    st['train'] = {'phase': 'switching over'}
+    c = types.SimpleNamespace(e='shop', notes=[], rel_mark='release-3', flag={}, block=[], affected=[])
     daemon._train_restore_mark(c, [])
+    assert re.match(r'^restore to release-3: \d+ structure', at[0]) and not st['train']['phase'].startswith('restore to')   # state.prune: a worker that dies in it raises the alarm
     assert st['halfRestored']['mark'] == 'release-3' and 'structure back failed' in st['halfRestored']['why']
     old = {'mark': 'm0'}
     for failed, had, left in ((None, {'mark': 'release-3'}, None), (None, old, old), ('structure back failed', old, old), ('events: the DB is unchanged by the kit', None, None)):

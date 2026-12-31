@@ -31,11 +31,28 @@ def test_column_tenant_drop_marks_first(monkeypatch, tmp_path):
                         (tm, 'tenant_model', lambda *a: {'steps': [{'table': 'orders', 'where': 'x', 'rows': 2}]}), (db_presets, 'db_sql', lambda e, q, *a: did.append('delete'))):
             mp.setattr(o, n, v)
         mp.setattr(state, 'state_file', lambda e: str(tmp_path / 'st.json'))
-        assert 'mark m1' in list(tm._col_drop({'e': 'shop', 'names': ['t1']}))[0] and did == ['mark', 'delete']
+        assert 'mark m1' in list(tm._col_drop({'e': 'shop', 'names': ['t1', 't2']}))[0] and did == ['mark', 'delete', 'delete']   # one undo for the run
         state.update_state('shop', lambda x: x['holds'].update(dev={'services': ['api'], 'pid': os.getpid()}))
         with pytest.raises(RuntimeError, match='tenant drop refused: the env is in use .dev'):
             list(tm._col_drop({'e': 'shop', 'names': ['t1']}))
-        assert did == ['mark', 'delete']
+        assert did == ['mark', 'delete', 'delete']
+
+
+@pytest.mark.parametrize('case', ['events', 'no-schemas', 'no-hook'])
+def test_a_restore_that_stops_before_its_first_change_says_so(monkeypatch, case):
+    from envy.lib import config, db, db_presets, state
+    ran = []
+
+    def sql(e, q, *a):
+        ran.append(q.split()[0])
+        if case == 'events':
+            raise RuntimeError('gone away')
+        return []
+    _mem_state(monkeypatch, state, {})
+    for o, n, v in ((db, 'snap_on', lambda e: False), (config, 'get_env_cfg', lambda e: {'db': {'restoreVia': 'tool-then-kit'}}), (db_presets, 'db_sql', sql),
+                    (db_presets, 'get_db_pos', lambda e: 'b.1:9')):
+        monkeypatch.setattr(o, n, v)
+    assert 'the DB is unchanged' in db.restore_db('shop', {'name': 'm1'}, [] if case == 'no-schemas' else ['adm'], {}) and set(ran) <= {'SELECT'}
 
 
 def test_mask_salt(tmp_path, monkeypatch):
@@ -565,7 +582,7 @@ def test_release_notes_what_a_restore_left(monkeypatch):
     """The train's restore notes the plan's warnings and the scopes gone; a kept release mark that lost a schema is named before its migrations."""
     from envy.lib import daemon, db, procs, shared_builds, state
     st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3', 'ran': 1, 'lost': ['kt_a']}]})
-    c = types.SimpleNamespace(e='shop', new_n=3, notes=[], st2=st, repo_out={}, mig_repos=[], rel_mark='release-3', flag={})
+    c = types.SimpleNamespace(e='shop', new_n=3, notes=[], st2=st, repo_out={}, mig_repos=[], rel_mark='release-3', flag={}, block=[], affected=[])
     monkeypatch.setattr(db, 'new_mark', lambda *a, **k: 'release-3')
     daemon._train_release_mark(c)
     assert 'no longer holds kt_a' in c.notes[0]

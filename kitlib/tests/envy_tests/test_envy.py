@@ -257,7 +257,7 @@ def test_down_and_restart_keep_the_db_of_a_train(monkeypatch):
 def test_run_restore_order_and_failures(monkeypatch, case):
     """The DB is up again before the final plan, its error is in the result, and restore.after runs only after a good restore (no deletes when the registry is left out)."""
     from envy.lib import daemon, db, state
-    log, plans, out = [], [], {}
+    log, plans, out, st = [], [], {}, {'halfRestored': {'mark': 'm0'}}
 
     def plan(*a):
         log.append('plan')
@@ -268,7 +268,7 @@ def test_run_restore_order_and_failures(monkeypatch, case):
     for mod, name, f in ((daemon, 'phase', lambda *a, **k: None), (daemon, '_tree_stopped', lambda: []), (daemon, 'record_train', lambda t: out.update(t['results'])),
                          (daemon.config, 'env_repos', lambda e: {}), (daemon.config, 'env_services', lambda e: []), (daemon.config, 'get_env_cfg', lambda e: {}),
                          (daemon.procs, 'ensure_db_up', lambda e, n: log.append('up')), (daemon.shared_builds, 'get_restore_plan', plan),
-                         (db, 'find_mark', lambda *a: {'name': 'm1'}), (db, 'restore_fallback', lambda e: None), (state, 'update_state', lambda e, f: f({})),
+                         (db, 'find_mark', lambda *a: {'name': 'm1'}), (db, 'restore_fallback', lambda e: None), (state, 'update_state', lambda e, f: f(st)),
                          (db, 'restore_db', lambda *a, **k: log.append('restore') or ('row flashback failed: x' if case == 'restore-fails' else None)),
                          (daemon.code, 'get_registry_scope', lambda e: 'adm'), (daemon.code, 'restore_after', lambda e, m, purge: log.append(f'after purge={purge}') or [])):
         monkeypatch.setattr(mod, name, f)
@@ -277,6 +277,7 @@ def test_run_restore_order_and_failures(monkeypatch, case):
     assert log == ['up', 'plan', 'up', 'plan'] + tail, log
     want = {'plan': ('failed', 'no db; the DB is unchanged'), 'restore-fails': ('failed', 'row flashback failed: x')}.get(case, ('live', 'DB and code at mark m1'))
     assert out['r1']['outcome'] == want[0] and want[1] in out['r1']['message'], out
+    assert (st['halfRestored'] or {}).get('mark') == {'plan': 'm0', 'restore-fails': 'm1'}.get(case), st   # refused: nothing repaired, the older alarm stays
 
 
 TRAIN_WANT = {

@@ -562,6 +562,7 @@ def _train_restore_mark(c, rsvcs):
         if rp.get('refused'):
             err = f"the restore plan refuses it: {'; '.join(list(rp['refused'])[:3])}"
         else:
+            phase(f"restore to {rel_mark}: {len(rp.get('steps') or [])} structure step(s), roll back of the release", c.block, c.affected)   # state.prune: a worker that dies here raises the alarm
             began = True
             err = db.restore_db(e, rm, sch, rp)
     except Exception as ex:
@@ -578,6 +579,8 @@ def _train_restore_mark(c, rsvcs):
     try:
         if not err or began and 'the DB is unchanged' not in str(err):   # a restore that never began left a whole DB: the note says so
             state.update_state(e, alarm)
+        if began:
+            phase('switching over: back to the previous release', c.block, c.affected)
     except Exception as ex:   # the previous release still starts
         c.notes.append(f'the half-restored alarm was not saved: {first_line(ex)}')
     if not err:   # what the restore left as it is
