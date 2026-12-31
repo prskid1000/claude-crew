@@ -199,23 +199,32 @@ def test_repeat_ask_reuses_the_earlier_record(kit_env, monkeypatch, capsys):
         assert bool(decide._repeat('d', 'Skip it?', '', 'T1', None, 'r1')) == again
 
 
-def test_a_second_scope_question_names_the_files_of_the_first(kit_env, monkeypatch, capsys):
-    """One word must cover all files of a commit: two questions with a file each never did."""
+def test_each_file_outside_the_area_counts_by_its_own_yes(kit_env, monkeypatch, capsys):
+    """One commit with two files, each asked alone and answered yes: no single word names both, so it was refused."""
     monkeypatch.setattr(decide.decisions, 'caller', lambda *a: {'agent': '', 'session': 'x'})
-    opts = ['A: Yes — the file is edited', 'B: No — the file stays as it is']
 
-    def ask(files, run='r1'):
-        assert decide.decide('ask', run=run, agent='devy-1', item='fix/b1', gate='scope', context='today: the area ends there', question=f'May fix/b1 edit {files}?', options=opts, recommend='A', no_publish=True) == 0
+    def ask(file, a, gate='scope'):
+        assert decide.decide('ask', run='r1', agent='devy-1', item='fix/b1', gate=gate, context='today: the area ends there', question=f'May fix/b1 edit {file}?',
+                             options=['A: Yes \u2014 the file is edited', 'B: No \u2014 the file stays as it is'], recommend='A', no_publish=True) == 0
         i = re.findall(r'^DECISION (\S+)', capsys.readouterr().out, re.M)[-1]
-        return i, decide.asked_files(decide._get(decide.paths.kit_path('decisions'), i))[1]
-    answer = lambda i, a: decide.decide('answer', id_=i, answer=a, source='askuser', no_publish=True)
-    check = lambda files: decide.decide('check', gate='scope', item='fix/b1', branch='fix/b1', files=files)
-    (c, _), (cd, files) = ask('c.java'), ask('d.java')
-    assert files == {'c.java', 'd.java'} and decide._get(decide.paths.kit_path('decisions'), c)['status'] == 'withdrawn'
-    assert ask('c.java')[0] == cd and ask('e.java', 'r2')[1] == {'e.java'}   # the same ask again; another run's files stay out
-    assert answer(cd, 'A: Yes (Recommended)') == 0 and check('c.java,d.java') == 0 and check('c.java,f.java') == 1
-    (g, files) = ask('g.java')
-    assert files == {'c.java', 'd.java', 'g.java'} and answer(g, 'B') == 0 and ask('h.java')[1] == {'h.java'}   # refused files are not named again
+        assert decide.decide('answer', id_=i, answer=a, source='askuser', no_publish=True) == 0
+        capsys.readouterr()
+        return i
+
+    def check(files, **kw):
+        code = decide.decide('check', gate='scope', item='fix/b1', branch='fix/b1', files=files, **kw)
+        return code, capsys.readouterr().out
+    c, d = ask('c.java', 'A'), ask('d.java', 'A: Yes (Recommended)')
+    code, out = check('c.java,d.java')
+    assert code == 0 and out.startswith('WORD ') and c in out and d in out and 'NO-WORD' not in out
+    code, out = check('c.java,e.java')
+    assert code == 1 and out.startswith('NO-WORD') and len(out.splitlines()) == 1   # one file nobody was asked about
+    assert check('c.java,d.java', id_=c)[0] == 1
+    ask('e.java', 'B')
+    assert check('c.java,e.java')[0] == 1 and check('c.java,d.java')[0] == 0
+    ask('c.java and f.java', 'B')
+    assert check('c.java,d.java')[0] == 1 and check('d.java')[0] == 0   # the newer no takes c.java back
+    assert check('g.java', id_=ask('g.java', 'A', gate=''))[0] == 0   # asked with no -Gate: read as the gate checked, still the logged answer
 
 
 # ---- plan gate (owner 2026-12-07): briefy's summary is confirmed by the owner before /buildy starts
