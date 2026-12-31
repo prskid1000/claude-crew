@@ -425,11 +425,11 @@ def impact_ok_answered(ok):
 def impact_gate(stage, blobs, tree='', sha=''):
     """Evaluate pre-commit/pre-push impact and coverage gates on kit/* branches; returns list of block reasons."""
     root = _root()
-    br = _git1('rev-parse', '--abbrev-ref', 'HEAD')
+    br = ''.join(_git_read('rev-parse', '--abbrev-ref', 'HEAD')[:1]).strip() if sha else _git1('rev-parse', '--abbrev-ref', 'HEAD')   # a push: a failed git blocks (GitUnread)
     if sha and _git('merge-base', '--is-ancestor', sha, 'refs/remotes/origin/main')[0] == 0:   # already on origin/main: a mirror push
         return []
     if sha and not br.startswith('kit/'):   # a push of a kit branch from elsewhere
-        br = (_git('for-each-ref', '--points-at', sha, '--format=%(refname:short)', 'refs/heads/kit/*')[1] or [''])[0].strip()
+        br = ''.join(_git_read('for-each-ref', '--points-at', sha, '--format=%(refname:short)', 'refs/heads/kit/*')[:1]).strip()
     if not br.startswith('kit/') or not blobs:
         return []
     mb = _git1('merge-base', sha or 'HEAD', 'refs/remotes/origin/main')

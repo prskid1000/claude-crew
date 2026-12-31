@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-313 helpers · L316-373 deploy · L376-534 run · L537-551 health · L554-670 restart · L673-695 moved"""
+Sections: L20-313 helpers · L316-373 deploy · L376-534 run · L537-551 health · L554-672 restart · L675-697 moved"""
 import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -591,12 +591,14 @@ def deploy_restart(targets, service='', wait_minutes=None, recheck_seconds=None,
 
 def busy_check(busy):
     """The host's shell lines (bash) of one busy check: output = BUSY=1 and LIVE= rows; none = idle only when each part of the pipeline ran (the first of several: 0; the
-    others 0, or 1 as a search that finds nothing), else CHECKFAIL=<exit codes>. Both end the script before a restart."""
+    others 0, or 1 as a search that finds nothing, with no error text), else CHECKFAIL=<exit codes>. Both end the script before a restart. The check must be one pipeline
+    (after a ';' or '||' only the last part is judged). Its text goes by the environment: on a command line, pgrep -f would find the check itself."""
     from pokey.lib import deployed
-    return (f"O=$(bash -c {deployed.sq(busy + chr(10) + 'S=${PIPESTATUS[*]}; echo; echo KITRC=$S')} </dev/null 2>/dev/null); E=$?\n"
+    return ("X=$(mktemp) || { echo CHECKFAIL=mktemp; exit 0; }\n"
+            f"O=$(LC_ALL=C KITB={deployed.sq(busy + chr(10) + 'S=${PIPESTATUS[*]}; echo; echo KITRC=$S')} bash -c 'eval \"$KITB\"' </dev/null 2>\"$X\"); E=$?; W=$(head -c 200 \"$X\"); rm -f \"$X\"\n"
             "RC=$(printf '%s\\n' \"$O\" | sed -n 's/^KITRC=//p' | tail -n 1); B=$(printf '%s\\n' \"$O\" | sed '/^KITRC=/d;/^[[:space:]]*$/d')\n"
             "if [ -n \"$B\" ]; then echo BUSY=1; printf '%s\\n' \"$B\" | head -n 5 | sed 's/^/LIVE=/'; exit 0; fi\n"
-            "set -- ${RC:-$E}; F=; [ $# -gt 1 ] && [ \"$1\" != 0 ] && F=1; for c in \"$@\"; do [ \"$c\" -gt 1 ] && F=1; done\n"
+            "set -- ${RC:-$E}; F=; [ $# -gt 1 ] && [ \"$1\" != 0 ] && F=1; for c in \"$@\"; do [ \"$c\" -gt 1 ] && F=1; [ \"$c\" = 1 ] && [ -n \"$W\" ] && F=1; done\n"
             "if [ -n \"$F\" ]; then echo \"CHECKFAIL=$*\"; exit 0; fi")
 
 
@@ -618,7 +620,7 @@ def deploy_restart_ssh(t, d, service='', wait_minutes=None, recheck_seconds=None
     if not cmd(s, 'restart', 'x'):
         end(f'REFUSED deploy restart {t}: deploys[].ssh has no manager (systemd | docker | pm2) or restartCmd: set one; nothing restarted', 1)
     if not s.get('busy') and not ungated:
-        end(f"REFUSED deploy restart {t}: no deploys[].ssh.busy (a shell command that prints live work on the host, e.g. running agent turns): set it, or -Ungated when nothing on {s.get('host')} can be cut; nothing restarted", 1)
+        end(f"REFUSED deploy restart {t}: no deploys[].ssh.busy (one shell pipeline that prints live work on the host, e.g. running agent turns): set it, or -Ungated when nothing on {s.get('host')} can be cut; nothing restarted", 1)
     end_at = time.time() + wait_minutes * 60
     done, busy_said = [], None
     sec, key = int(util.fparam('deploy.sshTimeoutSec') or 30), deployed.ssh_key(s)
