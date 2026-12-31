@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-700 publish"""
+Sections: L16-704 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -201,12 +201,15 @@ class _Publish:
         return {s(v).lower() for v in L((self.sib_record(code, tid)[1] or {}).get('ranIds'))}
 
     def first_round_ids(self, code, later, tid):
-        """The check ids (lower case) of item code's archived rounds as a first item; a round with no readable rows: its posted ranIds, else all of later."""
+        """The check ids (lower case) of item code's archived rounds as a first item on task tid, PENDING left out (as rows_run); no readable rows: its posted ranIds, else all of later."""
         out = set()
         for d in glob.glob(f'{glob.escape(self.run_dir)}/{glob.escape(code)}/round*/'):
             item = read_json(osp.join(d, 'item.json'))   # retest.archive_round
             if isinstance(item, dict) and (item.get('retest') or item.get('only')) or not any(osp.exists(osp.join(d, n)) for n in ('results.json', 'finalize.json')):
                 continue   # a retest's or follow-up's own earlier round, or pictures only (an archive cut short)
+            ts = [s(v.get('id')) for v in L(item.get('subtasks')) if isinstance(v, dict)] if isinstance(item, dict) else []
+            if ts and not any(eq(v, tid) for v in ts):
+                continue   # it tested another task: its ids are not this task's
             res = read_json(osp.join(d, 'results.json'))
             rows = res.get('checks') if isinstance(res, dict) else None
             if not isinstance(rows, list) or not all(isinstance(v, dict) for v in rows):
@@ -215,7 +218,8 @@ class _Publish:
                 if not isinstance(rec.get('ranIds'), list):
                     return set(later)
                 rows = [{'id': v} for v in rec['ranIds']]
-            out |= {s(v.get('id')).lower() for v in rows}
+            mine = [v for v in rows if eq(v.get('subtask_id'), tid)] if len(ts) > 1 else []
+            out |= {s(v.get('id')).lower() for v in mine or rows if not eq(v.get('result'), 'PENDING')}
         return out
 
     def ran_after(self, code, tid):

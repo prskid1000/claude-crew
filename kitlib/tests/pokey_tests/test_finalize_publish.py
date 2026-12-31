@@ -372,12 +372,13 @@ def test_a_retest_on_its_own_code_answers_no_other_item(pub, tmp_path, bad):
     assert r['failedTesting'] and pub.status['S1'] == 'failedTesting', r
 
 
-def test_a_second_retest_on_its_own_code_still_answers_the_first_item(pub, tmp_path):
+@pytest.mark.parametrize('only', [['T1'], []], ids=['only', 'no only'])
+def test_a_second_retest_on_its_own_code_still_answers_the_first_item(pub, tmp_path, only):
     """B retested A's T1, failed, and ran again under its own code: A corrected later keeps the task closed."""
     from pokey.lib.retest import archive_round
     run = _run('r1', A=['S1'])
     pub.publish(run, 'A', [_row('T1', 'S1', **FAIL), _row('T2', 'S1')], tested=0)
-    run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': ['T1']})
+    run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': only})
     pub.publish(run, 'B', [_row('T1', 'S1', **FAIL)], tested=100)
     (tmp_path / 'r1' / 'run.json').write_text(json.dumps(run), encoding='utf-8')
     (tmp_path / 'r1' / 'B' / 'results.json').write_text(json.dumps({'checks': [_row('T1', 'S1', **FAIL)]}), encoding='utf-8')
@@ -419,6 +420,28 @@ def test_an_archive_cut_short_keeps_another_retests_answer(pub, tmp_path, cut):
     run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': ['T1']})
     pub.publish(run, 'B', [_row('T1', 'S1')], tested=200)
     r = pub.publish(run, 'D', [_row('T1', 'S1', **{**FAIL, 'cause': 'x'}), _row('D2', 'S1')], tested=5)['subtasks'][0]
+    assert r['closed'] and pub.status['S1'] == 'closed', r
+
+
+@pytest.mark.parametrize('case', ['another task', 'another subtask', 'another subtask, no results', 'pending'])
+def test_an_archived_round_counts_only_its_rows_on_the_task(pub, tmp_path, case):
+    """A's archived round has X1 for another task, for another of its subtasks, or PENDING: B's later pass still answers D's X1."""
+    from pokey.lib.retest import archive_round
+    ts = {'another task': ['S9'], 'pending': ['S1']}.get(case, ['S9', 'S1'])
+    run, a = _run('r1', A=ts, D=['S1']), tmp_path / 'r1' / 'A'
+    rows = [_row('X1', ts[0], **({'result': 'PENDING'} if case == 'pending' else FAIL))] + [_row('A2', t) for t in ts]
+    pub.publish(run, 'A', rows)
+    pub.publish(run, 'D', [_row('X1', 'S1', **FAIL), _row('D2', 'S1')], tested=5)
+    (tmp_path / 'r1' / 'run.json').write_text(json.dumps(run), encoding='utf-8')
+    (a / 'results.json').write_text(json.dumps({'checks': rows}), encoding='utf-8')
+    if 'no results' in case:
+        (a / 'results.json').unlink()   # its finalize.json has the ids per task
+    archive_round(str(tmp_path / 'r1'), 'A')
+    run['items'][0].update(retest=True, only=['A2'], subtasks=[{'id': ts[0]}])
+    pub.publish(run, 'A', [_row('A2', ts[0])], tested=100)
+    run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': ['X1']})
+    pub.publish(run, 'B', [_row('X1', 'S1')], tested=200)
+    r = pub.publish(run, 'D', [_row('X1', 'S1', **{**FAIL, 'cause': 'x'}), _row('D2', 'S1')], tested=5)['subtasks'][0]
     assert r['closed'] and pub.status['S1'] == 'closed', r
 
 
