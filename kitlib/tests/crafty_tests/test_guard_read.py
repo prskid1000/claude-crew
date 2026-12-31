@@ -638,6 +638,7 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
     for c in ('glab mr merge 12 -R grp/web', 'KIT_NO_TASK=x glab mr merge 12 -R grp/web', 'glab api -X PUT projects/grp%2Fweb/merge_requests/12/merge',
               'glab mr merge 12', 'glab api -X PUT projects/:id/merge_requests/12/merge', 'gh api -X PUT repos/{owner}/{repo}/pulls/12/merge'):   # no readable repo: held too
         assert 'holdMerge' in why(c), c
+    assert 'names no repo' in why('glab mr merge 12 -R $R')
     logged.clear()
     assert why('KIT_NO_TASK=x glab mr merge 12 -R grp/web') and [x[1] for x in logged] == ['no-task']
     for c in ('glab mr merge 12 -R grp/api', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):

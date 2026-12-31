@@ -31,8 +31,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L54-93 config · L95-187 run · L190-401 tracker · L404-699 process · L702-767 git host · L770-894 scope · L897-1221 MR ·
-  L1224-1325 republish · L1328-1663 artefact verbs · L1666-1681 plugins · L1684-1835 CLI
+Sections: L54-93 config · L95-187 run · L190-401 tracker · L404-699 process · L702-767 git host · L770-894 scope · L897-1223 MR ·
+  L1226-1327 republish · L1330-1665 artefact verbs · L1668-1683 plugins · L1686-1837 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -1156,10 +1156,12 @@ def keep_sections(body, mr):
     old, dk = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n'), docs()
     for name in ('Follow-ups', 'Notes'):
         sec, own, have = body_section(old, name), body_section(body, name), body.split('\n')
-        here = own.group(1).split('\n') if own else []
-        lost = [x for x in (sec.group(1).strip('\n').split('\n') if sec else []) if not x.strip() or x not in here and not x.startswith('Tags: ')
+        rows = lambda s: re.sub(r'(?m)^(\|.*)\n(?=\|)', '\\1\0', s).split('\n')   # a table counts whole
+        here = rows(own.group(1)) if own else []
+        lost = [x for x in (rows(sec.group(1).strip('\n')) if sec else []) if not x.strip() or x not in here and not x.startswith('Tags: ')
                 and not any(doc_label_rx(d).match(x) and any(doc_label_rx(d).match(h) for h in have) for d in dk)]
-        body = add_to_section(body, name, '\n'.join(lost).strip('\n').split('\n')) if any(x.strip() for x in lost) else body
+        add = '\n'.join(lost).strip('\n').replace('\0', '\n').split('\n')
+        body = add_to_section(body, name, ['', *add] if add[0][:1] == '|' else add) if any(x.strip() for x in lost) else body
     return body
 
 
