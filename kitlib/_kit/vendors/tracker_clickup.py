@@ -235,7 +235,7 @@ def statuses(a, v=''):
 def comments(a, v=''):
     out = _cli('comment', 'list', a['id'], '--json')
     cs = T.tr_json(out)
-    if cs is None and not re.search(r'(?i)^\s*null\s*$|\bno comments\b', str(out or '')):
+    if cs is None and not T.DRY and not re.search(r'(?i)^\s*null\s*$|\bno comments\b', str(out or '')):
         raise RuntimeError(f"tracker: timed out or no answer reading the comments of {a['id']}")   # unread is not "none there"
     return [T.tr_comment((c.get('user') or {}).get('username'), c.get('date'), c.get('comment_text'), c.get('id')) for c in cs or [] if c]
 

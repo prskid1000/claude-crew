@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-438 helpers · L441-654 reads · L657-1461 writes · L1464-1574 prior ·
-  L1577-1586 moved
+Sections: L35-84 hooks · L87-177 setup · L180-438 helpers · L441-654 reads · L657-1465 writes · L1468-1578 prior ·
+  L1581-1590 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import collections, contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -683,8 +683,9 @@ def _outbox_add(op, i, arg, why, back='', **more):
 
 
 @contextlib.contextmanager
-def _replacing(i, kind):
-    """The queued older texts of a kit comment go while a newer one is written; a write that fails puts them back."""
+def _replacing(i, kind, heading='', match=None):
+    """The queued older texts of a kit comment (under a heading: that one's) go while a newer one is written; a write that fails puts them back."""
+    from .markdown import head_text
     f = kit_path('outbox')
     if DRY or _REPLAY or f'"kind":{json.dumps(kind)}' not in (read_text(f) or ''):
         yield
@@ -695,7 +696,7 @@ def _replacing(i, kind):
             e = json.loads(l)
         except ValueError:
             return False
-        return isinstance(e, dict) and e.get('kind') == kind and str(e.get('id')) == str(i)
+        return isinstance(e, dict) and e.get('kind') == kind and str(e.get('id')) == str(i) and (not heading or head_text(e.get('arg'), heading) and (not match or match({'text': e.get('arg')})))
     with locked(f):
         rows = [x for x in (read_text(f) or '').splitlines() if x.strip()]
         gone, left = [x for x in rows if old(x)], [x for x in rows if not old(x)]
@@ -1031,7 +1032,7 @@ def set_head_comment(task_id, kind, text, heading='', match=None):
     hook('assert_code')(kind, body, task_id)
     if not adapters.ADAPTERS.get('tracker', {}).get(_ensure()) and not adapters.load('tracker', TYPE):
         raise RuntimeError(f"tracker: no adapter for type '{TYPE}'")
-    with _replacing(task_id, kind):
+    with _replacing(task_id, kind, heading, match):
         return _set_head_comment(task_id, kind, body, heading, match)
 
 
@@ -1051,7 +1052,10 @@ def _set_head_comment(task_id, kind, body, heading, match):
         if str(r).startswith('QUEUED'):
             return r
         ids = {c['id'] for c in al}
-        new = [c for c in head_comments(task_id, heading, match) if c['id'] not in ids]
+        try:   # posted: a lost read here is no failed write
+            new = [c for c in head_comments(task_id, heading, match) if c['id'] not in ids]
+        except Exception:
+            new = []
         cid, extra = (new[-1]['id'] if new else None), al
     if extra and not tr_can('commentDelete'):
         _warn(f"tracker ({TYPE}): earlier '{heading}' comment(s) {', '.join(str(x['id']) for x in extra)} on {task_id} (the adapter cannot delete): remove by hand")

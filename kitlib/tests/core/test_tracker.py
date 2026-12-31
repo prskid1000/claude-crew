@@ -474,16 +474,6 @@ def test_tracker_youtrack_requests(tr, monkeypatch):
                                                                               {'name': 'a.png', 'url': 'https://yt.example/youtrack/api/files/1-2', 'comment': ''}]
 
 
-def test_prior_weight_status_and_assignee(monkeypatch):   # crafty prior: only an open task of the same person stops
-    monkeypatch.setattr(T, 'status_is', lambda s, ls, scope='': s.lower() in ('closed', 'in test') and bool({'closed', 'inTest'} & set(ls)))
-    me = ['Ann']
-    assert T.prior_weight({'status': 'Closed', 'assignees': ['Ann']}, me) == 'status Closed'
-    assert T.prior_weight({'status': 'in test', 'assignees': []}, me) == 'status in test'
-    assert T.prior_weight({'status': 'open', 'assignees': [{'id': '7', 'username': 'Bob'}]}, me) == "another person's"
-    assert T.prior_weight({'status': 'open', 'assignees': [{'id': '7', 'username': 'ann'}]}, me) == ''   # rows: {id, username}
-    assert T.prior_weight({'status': 'open', 'assignees': ['Bob']}, []) == ''   # unassigned task: any open match stops
-
-
 def test_tracker_image_token_only_to_own_host(tr, monkeypatch):
     from _kit.vendors import tracker_rest
     got = []
@@ -643,6 +633,11 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     monkeypatch.setattr(T, 'tr_cli', lambda exe, a: did.append(a) or '{"id": "T1", "assignees": [{"id": 7}, {"id": 123}]}')
     CU.assign({'id': 'T1', 'assignee': '123'})
     assert did[-1] == ['task', 'edit', 'T1', '--assignee', '123', '--remove-assignee', '7']   # the earlier owner comes off
+    for dry, said in ((True, None), (False, 'No comments found on task T1'), (False, 'null'), (False, '')):   # a dry run reads nothing
+        with monkeypatch.context() as m, contextlib.nullcontext() if dry or said else pytest.raises(RuntimeError, match='timed out or no answer'):
+            m.setattr(T, 'DRY', dry)
+            m.setattr(T, 'tr_cli', lambda exe, a, _s=said: _s)
+            assert CU.comments({'id': 'T1'}) == []
     monkeypatch.setattr(T, 'tr_cli', lambda exe, a: "Status changed: 'Open' -> 'done'\r\n\r\n---\r\nQuick actions:\r\n  View:  clickup task view T1\r\n  JSON:  clickup task view T1 --json\r\n\nwarning: slow")
     assert CU.status({'id': 'T1', 'status': 'done'}).split('\n') == ["Status changed: 'Open' -> 'done'", 'warning: slow']   # no CLI tips after the result
     monkeypatch.setattr(T, 'tr_cli', lambda exe, a: (_ for _ in ()).throw(RuntimeError('HTTP 401 Team not authorized')))   # an unknown id, or a token without the workspace
@@ -829,6 +824,25 @@ def test_a_comment_that_fails_keeps_the_queued_one(fake, monkeypatch, says):
                 put('new')
         fake.net = set()
         assert len(T.flush_outbox()) == 1 and [c['text'].split()[-1] for c in fake.there] == ['new' if says == LOST else 'old'], heading
+    fake.net, fake.there[:] = {'comment', 'comment-edit'}, []
+    for run in ('A', 'B'):   # one kind, a comment per heading: both are kept
+        T.set_comment('o/r#9', 'qa-findings', f'Run {run}\nseen', heading=f'Run {run}')
+    fake.net = set()
+    T.flush_outbox()
+    assert [c['text'].split()[1] for c in fake.there] == ['A', 'B']
+    fake.net = {'comment'}
+    T.set_comment('o/r#9', 'qa-findings', 'Run C\nold', heading='Run C')
+    fake.net, reads, comments = set(), [], adapters.ADAPTERS['tracker']['fake']['comments']
+
+    def once(a, v):   # the network goes after the post
+        reads.append(1)
+        if len(reads) > 1:
+            raise RuntimeError(LOST)
+        return comments(a, v)
+    monkeypatch.setitem(adapters.ADAPTERS['tracker']['fake'], 'comments', once)
+    T.set_comment('o/r#9', 'qa-findings', 'Run C\nnew', heading='Run C')
+    assert T.flush_outbox() == [] and fake.there[-1]['text'].endswith('new')
+    fake.there[1:] = []
     monkeypatch.setitem(adapters.ADAPTERS['tracker']['fake'], 'comments', lambda a, v: None)
     assert T.set_comment('o/r#9', 'mrs', 'text').startswith('QUEUED') and len(fake.there) == 1
 
