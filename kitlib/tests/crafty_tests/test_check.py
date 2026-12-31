@@ -148,6 +148,95 @@ def test_check_records_merge_proof(kit_env, tmp_path, monkeypatch):
     assert proof_missing(str(repo), head()) == ['build', 'targeted tests']
 
 
+@pytest.mark.real
+def test_full_suite_of_an_app_is_recorded_for_its_commit(kit_env, tmp_path, monkeypatch, capsys):
+    """-Full: only an app of repos[].ci.fullTests, on a clean head; green, or red with the failed names, counts for that commit alone and against the commit it branched from."""
+    import importlib, os, subprocess
+    gate, ck = importlib.import_module('crafty.lib.gate'), importlib.import_module('crafty.lib.check')
+    from _kit import cli
+    from crafty.lib import pipes
+    repo = tmp_path / 'repo'
+    (repo / 'app').mkdir(parents=True)
+    git = lambda *a: subprocess.run(['git', '-C', str(repo), '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True, text=True).stdout.strip()
+    rows = [{'dir': 'app', 'cmd': '{python} -m pytest tests -q', 'env': {'KIT_T_STUB': '{top}/stub'}}]
+    monkeypatch.setattr(ck, 'check_repo', lambda d: {'top': str(repo), 'conf': {'ci': {'fullTests': rows}}})
+    said, ran = [0, ''], []
+
+    def fake(cmd='', dir='', log='', **k):
+        ran.append((cmd, os.environ.get('KIT_T_STUB')))
+        os.makedirs(os.path.dirname(log), exist_ok=True)
+        with open(log, 'w') as f:
+            f.write(said[1])
+        return said[0]
+    monkeypatch.setattr(gate, 'gate', fake)
+    git('init', '-q', '-b', 'main')
+    for n in ('app/requirements.txt', 'requirements.txt'):
+        (repo / n).write_text('x')
+    git('add', '-A'), git('commit', '-qm', 'base'), git('update-ref', 'refs/remotes/origin/main', 'HEAD'), git('checkout', '-qb', 'f/x')
+    base = git('rev-parse', 'HEAD')
+    (repo / 'app' / 'a.py').write_text('A = 1')
+    git('add', '-A'), git('commit', '-qm', 'one')
+    head = git('rev-parse', 'HEAD')
+    full = lambda: ck.check(dir=str(repo / 'app'), step='test', full=True)
+    lacks = lambda c=head: pipes.full_missing(str(repo), c, 'main', rows)
+    assert lacks() == [('app', 'no full test run', head)]
+    for said[:] in ([0, 'ran'], [1, 'boom'], [1, 'FAILED tests/test_a.py::test_a - x\n2 failed in 1s'], [2, 'ERROR tests/test_a.py\n1 error in 1s'],
+                    [1, 'ERROR app.py:12 boom\n== short test summary info ==\n1 failed in 1s']):   # no count, no names, fewer names than failures, a broken run
+        assert full() and lacks()[0][1] == 'no full test run', said
+    said[:] = [1, 'FAILED tests/test_a.py::test_a[x - y] - Error: z\nFAILED tests/test_b.py::test_b\n2 failed, 9 passed in 3.1s']
+    assert full() == 1 and lacks()[0][2] == base and 'no full run of the commit it branched from' in lacks()[0][1]
+    git('switch', '-q', '--detach', base)
+    said[1] = 'FAILED tests/test_b.py::test_b\n1 failed, 9 passed in 3.1s'
+    assert full() == 1 and lacks()[0][1:] == ('1 test(s) fail that pass without this change: tests/test_a.py::test_a[x - y]', '')
+    said[1] = 'FAILED tests/test_b.py::test_b\nFAILED tests/test_a.py::test_a[x - q] - Error: z\n2 failed, 9 passed in 3.1s'
+    assert full() == 1 and lacks()   # another parameter is another test
+    said[1] = 'FAILED tests/test_b.py::test_b\nERROR tests/test_b.py::test_b - teardown\n1 failed, 10 passed, 1 error in 3.1s'   # one test, counted twice
+    assert full() == 1
+    git('switch', '-q', 'f/x')
+    said[1] = 'FAILED tests/test_b.py::test_b\n1 failed, 10 passed in 3.1s'
+    assert full() == 1 and lacks() == [] and pipes.proof_missing(str(repo), head) != []
+    said[:] = [0, '11 passed in 3.1s']
+    assert full() == 0 and lacks() == [] and 'targeted tests' not in pipes.proof_missing(str(repo), head)
+    assert ran[-1][0].endswith('-m pytest tests -q') and '{' not in ran[-1][0] and ran[-1][1].endswith('/stub') and 'KIT_T_STUB' not in os.environ
+    assert pipes.full_missing(str(repo), head, 'main', [{**rows[0], 'cmd': 'other'}])   # another suite since
+    (repo / 'app' / 'requirements.txt').unlink()   # the app's stack lies at the top, its row is written another way
+    git('commit', '-qam', 'two')
+    rows[0]['dir'] = './app/'
+    assert full() == 0 and pipes.full_missing(str(repo), git('rev-parse', 'HEAD'), 'main', pipes.full_rows({'ci': {'fullTests': rows}})) == []
+    (repo / 'app' / 'a.py').write_text('A = 2')
+    n = len(ran)
+    with pytest.raises(cli.Stop):   # not the commit
+        full()
+    git('commit', '-qam', 'two')
+    assert lacks(git('rev-parse', 'HEAD')) and not lacks()
+    with pytest.raises(cli.Stop):   # no app of the list
+        ck.check(dir=str(repo), step='test', full=True)
+    assert len(ran) == n
+
+
+@pytest.mark.real
+def test_touched_picks_the_tests_that_name_a_changed_class(tmp_path, monkeypatch):
+    import contextlib, io, os, subprocess
+    from crafty.lib import check as ck
+    git = lambda *a: subprocess.run(['git', '-C', str(tmp_path), *a], check=True, capture_output=True, text=True)
+    git('init', '-q')
+    for n, text in {'CreateByTextTest': 'new Maker(); Maker x;', 'OtherTest': 'new MakerFactory()', 'MakerTest': 'Maker', 'FlowIT': 'Maker', 'Helper': 'Maker'}.items():
+        (tmp_path / f'{n}.java').write_text(text)
+    git('add', '-A')
+    names = lambda r: ([os.path.basename(f) for f in r[0]], r[1])
+    have = {os.path.abspath(tmp_path / 'MakerTest.java')}
+    assert names(ck.naming_tests(str(tmp_path), ['Maker'], have)) == (['CreateByTextTest.java', 'FlowIT.java'], 0)
+    monkeypatch.setattr(ck, 'TOUCHED_MAX', 1)
+    assert len(ck.naming_tests(str(tmp_path), ['Maker'], have)[0]) == 1 and ck.naming_tests(str(tmp_path), ['Maker'], have)[1] == 1
+    assert ck.naming_tests(str(tmp_path), [], have) == ([], 0)
+    (tmp_path / 'pom.xml').write_text('<project/>')
+    monkeypatch.setattr(ck, 'TOUCHED_MAX', 20)
+    monkeypatch.setattr(ck, 'changed_files', lambda d: [str(tmp_path / 'Maker.java')])
+    with contextlib.redirect_stdout(io.StringIO()) as out:
+        ck.check(dir=str(tmp_path), step='test', touched=True, show=True)
+    assert all(n in out.getvalue() for n in ('MakerTest', 'CreateByTextTest', 'FlowIT')) and 'OtherTest' not in out.getvalue()
+
+
 def test_angular_with_jest_runs_jest_and_a_path_is_no_jest(tmp_path):
     from crafty.lib.gate import rewrite_cmd
     from crafty.lib.stack import find_stack

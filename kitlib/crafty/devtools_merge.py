@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-522 merge
+# Sections: L6-544 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -231,6 +231,28 @@ def required_gap(H, m, proj, iid):
     if any(g['status'] in ('manual', 'missing', 'skipped') for g in gaps):
         return f'required CI job not run on !{iid}: {say} (repos[].ci.requiredJobs): start it on the head pipeline (missing: run a new pipeline), then run merge again\nNOT_MERGED'
     return f'required CI job on !{iid}: {say}: crafty.py pipes -Mrs {proj}!{iid}, then run merge again\nWAIT'
+
+
+def full_gap(H, m, proj, iid, worktree):
+    """Refusal text while an app this MR changes (repos[].ci.fullTests, an MR into a main line) has no full green test run on exactly this head ('' otherwise);
+    a test that fails on the commit it branched from too does not count. Not asked: a docs-only change."""
+    from crafty.lib import pipes
+    from crafty.lib.check_stamps import DOC_RX
+    row = next((r for r in CFG.get('repos') or [] if isinstance(r, dict) and any(_same_repo(str(n), proj) for n in [r.get('name') or ''] + list(r.get('aliases') or []) if n)), {})
+    if not pipes.full_rows(row) or (lines := pipes.main_lines(row)) and m.get('target_branch') not in lines:
+        return ''
+    ch = H('mr.changes')
+    ch = ch if isinstance(ch, dict) else {}
+    files = [] if ch.get('overflow') else sorted({p for c in ch.get('changes') or [] for p in (c.get('new_path'), c.get('old_path')) if p})   # none or a cut list: every app
+    rows = [] if files and all(re.search(DOC_RX, f) for f in files) else pipes.full_rows(row, files)
+    gaps = pipes.full_missing(worktree, str(m.get('sha') or ''), str(m.get('target_branch') or ''), rows) if rows else []
+    if not gaps:
+        return ''
+    crafty = f'python -X utf8 "{KIT_DIR}/kitlib/crafty/crafty.py" check -Dir'.replace('\\', '/')
+    out = [f'!{iid}: the full tests of each changed app must be green on exactly this commit (repos[].ci.fullTests):']
+    for app, why, at in gaps:
+        out.append(f'{app}: {why}' + (f'; with {at[:12]} checked out (git switch --detach {at[:12]}, back: git switch -) run {crafty} "{worktree}/{app}" -Step test -Full'.replace('\\', '/') if at else ': fix them'))
+    return '\n'.join(out) + '\nNOT_MERGED'
 
 
 def local_gap(H, m, proj, iid, worktree):
@@ -465,7 +487,7 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     st = (m.get('head_pipeline') or {}).get('status')
     if st in ('failed', 'canceled'):
         return _failed(H, m.get('head_pipeline'), iid)
-    if gap := local_gap(H, m, proj, iid, worktree):
+    if gap := full_gap(H, m, proj, iid, worktree) or local_gap(H, m, proj, iid, worktree):
         return gap
     # no CI config: merge now; no pipeline 5 min after an update: NOT_MERGED
     no_ci = False

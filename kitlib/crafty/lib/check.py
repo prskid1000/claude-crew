@@ -1,9 +1,9 @@
 """crafty check: gated stack steps (step runners, Use-Lock coordination, and E2E lane helpers); a kit checkout: -Step test runs pytest on -Tests.
 Usage: crafty.py check [-Dir d] [-Step quick|compile|typecheck|lint|test|e2e|build|format|migrations] [-Tests t] [-Files f] [-AllTests]
-  [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
+  [-Since yyyyMMddHHmmss] [-Show] [-Touched] [-Full] [-RealAngular] [-Force] [-Lane <env>] [-Cmd "<runner command>"] [-Agent <id>]
 Exit codes: 0 ok · the failing step's code · 1 refused · 2 usage / no such step · 3 gate or test lock · 4 no container engine · 5 UNRUN / NOT_TESTED.
 Sections: L23-71 lock · L74-168 repo · L171-228 python env · L231-329 e2e lanes · L332-521 e2e · L524-552 migrations ·
-  L555-951 steps
+  L555-1030 steps
 """
 import datetime as dt, fnmatch, glob, importlib.util, json, os, os.path as osp, re, sys, time
 from typing import Literal
@@ -668,9 +668,79 @@ def kit_stack(d):
     return {'stack': 'kit', 'dir': x, 'deps': [], 'commands': {'test': f'"{sys.executable}" -X utf8 -m pytest -q -p no:randomly -c "{ini}" --rootdir "{osp.dirname(ini)}" {{tests}}'}}
 
 
+TOUCHED_MAX = 20   # param-ok: half the suite may name one class (a base entity)
+
+
+def naming_tests(d, names, have):
+    """Tests of d that mention a changed class by its whole name, most mentions first, at most TOUCHED_MAX -> (paths, how many more)."""
+    names, hits = [n for n in dict.fromkeys(names) if re.fullmatch(r'\w+', n)], {}
+    for ln in _lines(d, '-c', 'core.quotePath=false', 'grep', '-Fwc', *(x for n in names for x in ('-e', n)), '--', '.') if names else []:
+        f, _, n = ln.rpartition(':')
+        if re.search(r'(?:Test|Tests|IT)\.\w+$', f) and osp.abspath(osp.join(d, f)) not in have:
+            hits[osp.abspath(osp.join(d, f))] = int(n)
+    found = sorted(hits, key=lambda f: (-hits[f], f))
+    return found[:TOUCHED_MAX], max(0, len(found) - TOUCHED_MAX)
+
+
+def full_run(d, st, show, asked):
+    """-Full: the whole suite of an app that repos[].ci.fullTests names, on the committed head (asked: the folder given, its stack may lie
+    above it). The result is recorded, a red one with its failed tests: merge asks for it (devtools_merge full_gap)."""
+    from crafty.lib import pipes
+    from crafty.lib.gate import gate
+    repo = check_repo(d)
+    top = repo.get('top') or d
+    apps, rows = [osp.relpath(x, top).replace('\\', '/') for x in (asked, d)], pipes.full_rows(repo.get('conf'))
+    row = next((x for a in apps for x in rows if x['dir'] == a), None)
+    if not row:
+        cli.fail('Check', f'-Full: repos[].ci.fullTests names no app {apps[0]}: -Step test -Tests <names> -Touched')
+        return 1
+    app = row['dir']
+    m = re.match(r'^"?(.+?)"?\s+-m\s', (st['commands'] or {}).get('test') or '')
+    exe = m.group(1) if m else python_exe()
+    exe = osp.join(d, exe) if osp.exists(osp.join(d, exe)) else exe
+    d = osp.join(top, app)
+    fill = lambda s: str(s).replace('{python}', f'"{exe}"').replace('{top}', top.replace('\\', '/'))
+    cmd = fill(row['cmd'])
+    if show:
+        print(f'test : {cmd}')
+        return 0
+    tree = work_tree(d)
+    if not tree or tree != _git(d, 'rev-parse', 'HEAD^{tree}')[1].strip():
+        cli.fail('Check', '-Full records the head: commit, ignore or remove what git status lists first')
+        return 1
+    log = cs.check_log(d, 'full')
+    print(f'[check] full tests of {app}: output goes to {log}; its digest prints when the run ends')
+    env = {'PYTHONUTF8': '1', **{k: fill(v) for k, v in (row.get('env') or {}).items()}}
+    was = {k: os.environ.get(k) for k in env}
+    os.environ.update(env)
+    try:
+        rc = gate(cmd=cmd, dir=d, log=log)
+    finally:
+        for k, v in was.items():
+            os.environ.pop(k, None) if v is None else os.environ.update({k: v})
+    text = read_text(log) or ''
+    failed = pipes.failed_tests(text) if rc == 1 else None
+    if rc and failed is None:
+        print(f'[check] full tests FAILED (exit {rc}): nothing recorded, the output does not name each failed test; log {log}')
+        return rc
+    if not rc and not test_count(text):
+        print(f'[check] exit 5: no test ran or no count in the output: nothing recorded (log {log})')
+        return 5
+    if work_tree(d) != tree:
+        print('[check] full tests: files changed during the run (git status): nothing recorded')
+        return rc or 5
+    pipes.record_full(app, tree, row['cmd'], failed or [])
+    if not rc:
+        record_proof(d, tree, 'test', any((st['commands'] or {}).get(x) for x in PROOF_STEPS[:-1]))
+        print(f'[check] full tests of {app} ok, recorded for this commit')
+        return 0
+    print(f'[check] full tests of {app}: {len(failed)} failed, recorded for this commit; merge accepts only those that fail on the commit it branched from too:\n  ' + '\n  '.join(failed))
+    return rc
+
+
 def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'test', 'e2e', 'build', 'format', 'migrations'] = 'quick', tests='',
           files='', all_tests: bool = False, since='', show: bool = False, touched: bool = False, real_angular: bool = False, force: bool = False,
-          lane='', agent='', cmd=''):
+          lane='', agent='', cmd='', full: bool = False):
     """Run the `crafty check` verb across detected project stack steps. -Agent: names the build's owner when the session has none.
     -Cmd (test step): a targeted test run the step cannot start itself, run by the kit on a clean head and recorded with its test count."""
     if agent:
@@ -707,6 +777,10 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
         raise SystemExit(1)   # fail exits; keeps st non-None below
     d = st['dir']
     print(f"[check] {st['stack']} in {d}")
+    if full:
+        if step != 'test' or tests or cmd or all_tests:
+            cli.fail('Check', '-Full goes with -Step test alone')
+        return full_run(d, st, show, dd)
     if step == 'migrations':
         return _migrations(st, since, show)
     if step == 'e2e':
@@ -766,9 +840,14 @@ def check(*, dir='', step: Literal['quick', 'compile', 'typecheck', 'lint', 'tes
                 for p in pat:
                     w = p.replace('{name}', n).lower()
                     found += [osp.join(d, x) for x in tracked if osp.basename(x).lower().startswith(w + '.')]
-            by_name = re.search(JVM_STACK + '|dotnet|msbuild', st['stack'], re.I)
+            by_name, more_n = re.search(JVM_STACK + '|dotnet|msbuild', st['stack'], re.I), 0
+            if by_name:
+                src = [osp.splitext(osp.basename(f))[0] for f in chg if re.search(r'\.(java|kt|scala|groovy|cs|vb|fs)$', f) and f not in found]
+                also, more_n = naming_tests(d, src, set(map(osp.abspath, found)))
+                found += also
             sel = list(dict.fromkeys(osp.splitext(osp.basename(f))[0] if by_name else osp.relpath(f, d).replace('\\', '/') for f in found if f))
-            print(f"[check] -Touched: {len(sel)} test(s) for {len(chg)} changed file(s){': ' + cs.cut_line(', '.join(sel)) if sel else ''}")
+            print(f"[check] -Touched: {len(sel)} test(s) for {len(chg)} changed file(s){': ' + cs.cut_line(', '.join(sel)) if sel else ''}"
+                  + (f'; {more_n} more name a changed class and do NOT run (at most {TOUCHED_MAX}): add those that matter to -Tests' if more_n else ''))
             if sel:
                 tests = ','.join(dict.fromkeys([x for x in re.split(r'[,\s]+', tests) if x] + sel))
                 ck['tests'] = tests

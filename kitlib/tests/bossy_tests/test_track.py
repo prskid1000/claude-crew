@@ -506,7 +506,8 @@ def test_track_dead_hold(tmp_path, monkeypatch):
 
 
 def test_rearm_merges_only_the_reviewed_head(monkeypatch):
-    """A dropped merge-when-green is armed again for the head it was set for or a rebase with the same diff, always by sha; a new commit,
+    """A dropped merge-when-green is armed again for the head it was set for or a rebase with the same diff
+    (not where a merge needs the full tests of its head), always by sha; a new commit,
     another function, another target, an unreadable diff or an entry without a head goes back to review, as an ACT of the sweep."""
     from _kit import host
     from bossy.lib import supervise, track
@@ -519,10 +520,12 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
     from crafty.lib import pipes
     monkeypatch.setattr(pipes, 'mr_ci_off', lambda repo: False)   # hermetic: the org's repos[] 'web' has no MR CI
     no_target = {k: v for k, v in was.items() if k != 'target'}
-    for entry, head, now, armed in ((no_target, 'old', None, False), (was, 'old', None, True), (was, 'new', ch('new', 'y', '@@ -9 +9 @@ f()'), True), (was, 'new', ch('new', 'z'), False), (was, 'new', ch('new', 'y', '@@ -1 +1 @@ g()'), False), ({**was, 'target': 'dev'}, 'old', None, False),
+    full = {**was, 'full': True}
+    for entry, head, now, armed in ((full, 'old', None, True), (full, 'new', ch('new', 'y'), False), (no_target, 'old', None, False), (was, 'old', None, True), (was, 'new', ch('new', 'y', '@@ -9 +9 @@ f()'), True), (was, 'new', ch('new', 'z'), False), (was, 'new', ch('new', 'y', '@@ -1 +1 @@ g()'), False), ({**was, 'target': 'dev'}, 'old', None, False),
                                     (was, 'new', cut, False), ({'at': 't', 'sha': 'old', 'diff': ''}, 'new', ch('new', 'y'), False), ('2026-12-01 10:00', 'old', None, False)):
         merges, t = [], object.__new__(track._Track)
         t.out, t.o = [], {}
+        monkeypatch.setattr(pipes, 'full_asked', lambda repo, e=entry: 'full' in e)
         monkeypatch.setattr(track.jsonio, 'read_tracking', lambda e=entry: {'automerge': {'g/web!7': e}})
         monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False, head=head, now=now: {'mr.get': {'state': 'opened', 'sha': head, 'target_branch': 'main', 'head_pipeline': {'status': 'running'}},
                                                                                                  'mr.changes': now}.get(v) or merges.append(a['sha']) or {'merge_when_pipeline_succeeds': True})

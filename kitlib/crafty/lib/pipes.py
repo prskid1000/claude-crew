@@ -4,7 +4,7 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-94 local proof · L97-203 state · L206-288 pipes
+Sections: L18-152 local proof · L155-261 state · L264-346 pipes
 """
 import contextlib, json, os, os.path as osp, re, shutil, sys, time
 
@@ -87,6 +87,64 @@ def proof_missing(worktree, sha):
     return [w for w, ok in (('build', h.get('build') or h.get('needs_build') is False), ('targeted tests', h.get('test'))) if not ok]
 
 
+def failed_tests(text):
+    """The failed tests a Python runner names (pytest's FAILED / ERROR rows, a script runner's FAILED rows), sorted; None when its rows do not
+    account for its last count, or it stopped early: nobody can compare them then."""
+    text = re.sub(r'\x1b\[[0-9;]*m', '', text or '')
+    rows = set()   # a test that fails and errors in its teardown has two rows and counts twice
+    for kind, row in re.findall(r'^\s*(FAILED|ERROR) (\S*\.py\b.*?)\s*$', text.rsplit('short test summary info', 1)[-1], re.M):
+        cuts = [row[:m.start()] for m in re.finditer(' - ', row)] + [row]
+        rows.add((kind, next((n for n in cuts if n.count('[') == n.count(']')), row).strip()))   # a parameter may hold ' - ' too
+    said = [sum(map(int, re.findall(r'\b(\d+) (?:failed|errors?)\b', x))) for x in text.splitlines() if re.search(r'\b\d+ (?:passed|failed|errors?)\b', x)]
+    return sorted({n for _, n in rows}) if said and 0 < said[-1] <= len(rows) and not re.search(r'stopping after \d+ failures|^!+ .*(?:Interrupted|KeyboardInterrupt)', text, re.M) else None
+
+
+def record_full(app, tree, cmd, failed):
+    """A finished full suite of one app (repos[].ci.fullTests dir) on this tree, red too: failed names what fails."""
+    h = jsonio.read_json(_proof_file(tree), None) or {}
+    h.setdefault('full', {})[app] = {'at': paths.kit_stamp(), 'cmd': cmd, 'failed': failed}
+    jsonio.write_atomic(_proof_file(tree), json.dumps(h, indent=2))
+
+
+def full_rows(row, files=None):
+    """The repos[] row's ci.fullTests [{dir, cmd, paths?, env?}] whose app these files change (none given: all)."""
+    from crafty.lib.scope import scope_outside
+    rows = [{**x, 'dir': osp.normpath(str(x['dir']).strip('/')).replace('\\', '/')} for x in ((row or {}).get('ci') or {}).get('fullTests') or [] if isinstance(x, dict) and x.get('dir') and x.get('cmd')]
+    return [x for x in rows if not files or x['dir'] == '.' or len(scope_outside(files, [f"{x['dir']}/**", *(x.get('paths') or [])])) < len(files)]
+
+
+def full_missing(worktree, sha, target, rows):
+    """[(app, what is missing, commit to run it on)] for these ci.fullTests rows on exactly this commit: no full run of it, or a test that fails there
+    and not in the full run of the commit it branched from. Nothing known is never a pass."""
+    def runs(c):
+        tree = proc.git_out(worktree, 'rev-parse', f'{c}^{{tree}}') if c else ''
+        return ((jsonio.read_json(_proof_file(tree), None) or {}) if tree else {}).get('full') or {}
+    base, out = proc.git_out(worktree, 'merge-base', sha, f'origin/{target}') if sha and target else '', []
+    for x in rows:
+        app = x['dir']
+        got = lambda c, app=app, cmd=x['cmd']: r if (r := runs(c).get(app)) and r.get('cmd') == cmd and isinstance(r.get('failed'), list) else None
+        mine = got(sha)
+        old = got(base) if mine and mine['failed'] else None
+        if mine is None:
+            out.append((app, 'no full test run', sha))
+        elif mine['failed'] and old is None:
+            out.append((app, f"{len(mine['failed'])} failed test(s) ({', '.join(mine['failed'][:3])}) and no full run of the commit it branched from to compare", base))
+        elif new := [n for n in mine['failed'] if n not in old['failed']]:
+            out.append((app, f"{len(new)} test(s) fail that pass without this change: {', '.join(new[:10])}", ''))
+    return out
+
+
+def full_asked(repo):
+    """repos[].ci.fullTests is set for this repo (its name or an alias)."""
+    n = str(repo).split('/')[-1].lower()
+    return any(full_rows(r) for r in config.value('repos', []) or [] if isinstance(r, dict) and n in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]])
+
+
+def main_lines(row):
+    """The main lines of a repos[] row: target and targets[].branch."""
+    return [x for x in [(row or {}).get('target'), *(t.get('branch') for t in (row or {}).get('targets') or [] if isinstance(t, dict))] if x]
+
+
 def mr_ci_off(repo):
     """repos[].ci.mrPipelines false for this repo (its name or an alias)."""
     n = str(repo).split('/')[-1].lower()
@@ -107,7 +165,7 @@ def required_jobs(row, mr, ask):
     (an unread or cut diff: all). A manual unit test job is started (startable), any other stays manual. ask(verb, **args): the host call. The host calls a pipeline green while such a job never ran."""
     from crafty.lib.scope import scope_outside
     rows = [x for x in ((row or {}).get('ci') or {}).get('requiredJobs') or [] if isinstance(x, dict) and x.get('job')]
-    lines = [x for x in [row.get('target'), *(t.get('branch') for t in row.get('targets') or [] if isinstance(t, dict))] if x] if rows else []
+    lines = main_lines(row)
     if not rows or lines and mr.get('target_branch') not in lines:
         return []
     ch = ask('mr.changes')
