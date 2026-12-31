@@ -219,12 +219,18 @@ def test_each_file_outside_the_area_counts_by_its_own_yes(kit_env, monkeypatch, 
     assert code == 0 and out.startswith('WORD ') and c in out and d in out and 'NO-WORD' not in out
     code, out = check('c.java,e.java')
     assert code == 1 and out.startswith('NO-WORD') and len(out.splitlines()) == 1   # one file nobody was asked about
-    assert check('c.java,d.java', id_=c)[0] == 1
+    assert check('c.java,d.java', id_=c)[0] == 1 and check('c.java,d.java', use=True, agent='devy-1')[0] == 1   # one word each
     ask('e.java', 'B')
     assert check('c.java,e.java')[0] == 1 and check('c.java,d.java')[0] == 0
     ask('c.java and f.java', 'B')
     assert check('c.java,d.java')[0] == 1 and check('d.java')[0] == 0   # the newer no takes c.java back
-    assert check('g.java', id_=ask('g.java', 'A', gate=''))[0] == 0   # asked with no -Gate: read as the gate checked, still the logged answer
+    g = ask('g.java', 'A', gate='')
+    assert check('g.java', id_=g)[0] == 0   # asked with no -Gate: read as the gate checked, still the logged answer
+    folder = decide.paths.kit_path('decisions')
+    jsonio.write_state(osp.join(folder, 'copy.json'), {**decide._get(folder, g), 'gate': 'scope', 'item': 'fix/b2', 'ask': 'May fix/b2 edit z.java?', 'answeredAt': (decide.util.now() - decide.datetime.timedelta(hours=1)).isoformat()})
+    capsys.readouterr()
+    assert decide.decide('check', gate='scope', item='fix/b2', branch='fix/b2', files='z.java') == 1   # a hand-made file with a logged id is no word
+    assert 'does not match the decisions log' in capsys.readouterr().out
 
 
 # ---- plan gate (owner 2026-12-07): briefy's summary is confirmed by the owner before /buildy starts
