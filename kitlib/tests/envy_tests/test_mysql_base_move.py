@@ -454,14 +454,20 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert kinds("ALTER TABLE a COMMENT 'x; y', DROP COLUMN v", 'k.sql')['a'] == 'column'
     for x in ('a ADD c int DEFAULT &#39;x&#39;; ALTER TABLE a DROP COLUMN v;', 'a COMMENT &apos;x&apos;, DROP COLUMN v;', 'a <!-- the; old --> DROP COLUMN v;', 'a <![CDATA[DROP COLUMN v]]>'):
         assert kinds(f'<changeSet id="1"><sql>ALTER TABLE {x}</sql></changeSet>', 'k.xml')['a'] == 'column', x
+    cd = "<![CDATA[UPDATE a SET w = 'i&#39;s' WHERE id = 1; ALTER TABLE a DROP COLUMN v;]]>"   # XML decodes nothing in there, nor in a JSON text
+    assert kinds(f'<changeSet id="1"><sql>{cd}</sql></changeSet>', 'k.xml')['a'] == kinds(json.dumps([{'sql': {'sql': cd[9:-3]}}]), 'k.json')['a'] == 'column'
+    assert kinds('CREATE PROCEDURE p() BEGIN ALTER TABLE a DROP COLUMN v; ALTER TABLE a ADD COLUMN v int; END; CALL p()', 'k.sql')['a'] == 'column'
     for x in ('RENAME TABLE a TO b; ALTER TABLE b DROP COLUMN v; RENAME TABLE b TO a', 'RENAME TABLE a TO b; RENAME TABLE b TO a; ALTER TABLE a DROP COLUMN v',   # renamed back, by any way: its columns are kept
               'RENAME TABLE a TO b; RENAME TABLE b TO c; ALTER TABLE c DROP COLUMN v; ALTER TABLE c RENAME TO b'):
         (tmp_path / 'k.sql').write_text(x)
         assert touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'k.sql')))['items'][0]['columns'] == ['v'], x
     ops = lambda sql: ddl_of(sql, 's')[0]['cols']
+    assert ops('ALTER TABLE a DROP COLUMN a$b, MODIFY f int UNSIGNED, MODIFY g varchar(9) CHARSET latin1') == [('a$b', '', ''), ('f', 'f', 'int unsigned'), ('g', 'g', 'varchar(9) charset latin1')]
     assert ops("ALTER TABLE a DROP `x`, DROP INDEX i, CHANGE COLUMN b c int, RENAME COLUMN d TO e, MODIFY f int COMMENT 'drop g', DROP PRIMARY KEY") == [('x', '', ''), ('b', 'c', 'int'), ('d', 'e', ''), ('f', 'f', 'int')]
     for a, b, ok in (('varchar(9)', 'varchar(30)', 1), ('varchar(9)', 'text', 1), ('int', 'bigint', 1), ('int', '', 1), ('varchar(9)', 'int', 0), ('datetime', 'date', 0), ('datetime(6)', 'datetime', 0), ('decimal(10,4)', 'decimal(10, 2)', 0),
-                     ('decimal(10,2)', 'numeric(12,2)', 1), ("enum('a','b')", "enum('a', 'b', 'c')", 1), ("enum('a','b')", "enum('b','a')", 0)):
+                     ('decimal(10,2)', 'numeric(12,2)', 1), ("enum('a','b')", "enum('a', 'b', 'c')", 1), ("enum('a','b')", "enum('b','a')", 0),
+                     ('varchar(9)', 'varchar(2)', 0), ('int', 'int unsigned', 0), ('int unsigned', 'bigint unsigned', 1), ('bigint', 'int', 0), ('varchar(9)', 'char(9)', 0), ('text', 'varchar(99)', 0),   # a server that is not strict cuts
+                     ('varchar(9)', 'varchar(9) character set latin1', 0), ('decimal(10,2)', 'decimal(8,2)', 0), ('decimal(10,2)', 'decimal(11,3)', 1)):
         assert holds(a, b) == bool(ok), (a, b)
     two = 'CREATE TABLE `a` (\n  `id` int,\n  `v` int,\n  `w` int\n) ENGINE=InnoDB'
     assert inverse_alter('s', 'a', two.replace('  `id` int,\n  `v` int', '  `v` int,\n  `id` int'), two)[0] == ['ALTER TABLE `s`.`a` MODIFY COLUMN `id` int FIRST;']   # only its order

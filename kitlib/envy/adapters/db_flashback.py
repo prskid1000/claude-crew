@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-336 binlog · L339-475 row events · L478-776 flashback · L779-865 touched · L868-927 slices · L930-1061 structure ·
-  L1064-1114 objects · L1117-1185 guard · L1188-1244 moved
+Sections: L42-341 binlog · L344-480 row events · L483-782 flashback · L785-872 touched · L875-934 slices · L937-1068 structure ·
+  L1071-1121 objects · L1124-1192 guard · L1195-1251 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -135,7 +135,7 @@ def meta(db, schemas):
     m = {'cols': {}, 'uniq': {}, 'fks': [], 'trig': {}}
     for sch, t, name, dt, ct, extra, ck in db.rows('SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, EXTRA, COLUMN_KEY FROM information_schema.COLUMNS '
                                                    f'WHERE TABLE_SCHEMA IN ({inl(schemas)}) ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION'):
-        m['cols'].setdefault(f'{sch}.{t}', []).append({'name': name, 'type': dt.lower(), 'ctype': ct.lower(), 'gen': bool(re.search(r'(?i)\b(VIRTUAL|STORED) GENERATED', extra)), 'pk': ck == 'PRI', 'ai': 'auto_increment' in extra.lower()})
+        m['cols'].setdefault(f'{sch}.{t}', []).append({'name': name, 'type': dt.lower(), 'ctype': ct.lower(), 'gen': bool(re.search(r'(?i)\b(VIRTUAL|STORED) GENERATED', extra)), 'pk': ck == 'PRI', 'ai': 'auto_increment' in extra.lower(), 'upd': 'on update' in extra.lower()})
     for sch, t, ix, cols in db.rows("SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',') FROM information_schema.STATISTICS "
                                     f"WHERE TABLE_SCHEMA IN ({inl(schemas)}) AND NON_UNIQUE = 0 AND INDEX_NAME <> 'PRIMARY' GROUP BY 1, 2, 3"):
         m['uniq'].setdefault(f'{sch}.{t}', []).append((ix, cols.split(',')))
@@ -165,26 +165,31 @@ def split_name(n, db):
 
 
 COL_OP = re.compile(r"""(?is)'(?:[^'\\]|\\.)*'|/\*.*?\*/|\b(DROP|MODIFY|CHANGE|RENAME(?=\s+COLUMN\b))\s+(?:COLUMN\s+)?(?:IF\s+EXISTS\s+)?
-    (?!(?:COLUMN|INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION|DEFAULT)\b)(`(?:[^`]|``)+`|"[^"]+"|\w+)(?:\s+(?:TO\s+)?(`(?:[^`]|``)+`|"[^"]+"|\w+))?|"(?:[^"\\]|\\.)*"|`[^`]*`""", re.X)
+    (?!(?:COLUMN|INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION|DEFAULT)\b)(`(?:[^`]|``)+`|"[^"]+"|[\w$]+)(?:\s+(?:TO\s+)?(`(?:[^`]|``)+`|"[^"]+"|[\w$]+))?|"(?:[^"\\]|\\.)*"|`[^`]*`""", re.X)
 
 
 def col_op(x, s):
     """(column, its name after ('': dropped), its new type ('': the same)) of one COL_OP match in s"""
     op, c, to = x.group(1).upper(), *((x.group(i) or '').strip('`"') for i in (2, 3))
-    typ = re.match(r'\s*(\w+\s*(?:\([^)]*\))?)', s[x.end(2 if op == 'MODIFY' else 3):]) if op in ('MODIFY', 'CHANGE') else None
+    typ = re.match(r'(?i)\s*(\w+(?:\s*\([^)]*\))?(?:\s+unsigned)?(?:\s+(?:character\s+set|charset)\s+(?!utf8mb4)\w+)?)', s[x.end(2 if op == 'MODIFY' else 3):]) if op in ('MODIFY', 'CHANGE') else None
     return c, {'DROP': '', 'MODIFY': c}.get(op, to), typ.group(1).strip().lower() if typ else ''
 
 
 FAMILY = [{'char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'character', 'nchar', 'nvarchar', 'national'}, {'binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob'},
           {'tinyint', 'smallint', 'mediumint', 'int', 'integer', 'bigint', 'bool', 'boolean'}, {'decimal', 'dec', 'numeric', 'fixed'}]
 
+CAP = {'tinytext': 255, 'text': 65535, 'mediumtext': 1 << 24, 'longtext': 1 << 32, 'tinyblob': 255, 'blob': 65535, 'mediumblob': 1 << 24, 'longblob': 1 << 32,
+       'tinyint': 1, 'bool': 1, 'boolean': 1, 'smallint': 2, 'mediumint': 3, 'int': 4, 'integer': 4, 'bigint': 8}
+
 
 def holds(old, new):
-    """does a column of type new still hold every value it had as old (a type the server refused to cut stays whole)"""
+    """does a column of type new still hold every value it had as old (a server that is not strict cuts without an error; char and binary pad or trim)"""
     a, b = (re.match(r'\w*', x).group(0) for x in (old, new))
     if not new or a in ('enum', 'set') or b in ('enum', 'set'): return not new or new.replace(' ', '').startswith(old.replace(' ', '')[:-1])   # the binlog has the member's number
     size = lambda t: int((re.search(r',\s*(\d+)\)' if a == 'decimal' else r'\((\d+)\)', t) or [0, 0])[1]) if a in ('decimal', 'datetime', 'timestamp', 'time') else 0   # digits after the point are cut without a word
-    return (a == b or any(a in f and b in f for f in FAMILY)) and size(new) >= size(old)
+    cap = lambda t, n: CAP.get(n) or int((re.search(r'\((\d+)', t) or [0, 1])[1])
+    if ('unsigned' in old) != ('unsigned' in new) or re.search(r'\s(character\s+set|charset)\s', new) or b != a and b in ('char', 'character', 'nchar', 'national', 'binary'): return False
+    return (a == b or any(a in f and b in f for f in FAMILY)) and size(new) >= size(old) and (a in ('datetime', 'timestamp', 'time') or cap(new, b) - size(new) >= cap(old, a) - size(old))
 
 
 def ddl_of(sql, db):
@@ -525,7 +530,8 @@ def inverse(row, cols, names, over=False):
     back = f"REPLACE INTO {s}.{t} ({', '.join(q(c['name']) for c, _ in ps)}) VALUES ({', '.join(literal(v, c) for c, v in ps)});"
     if row['op'] == 'delete': return back
     if over: return f"DELETE FROM {s}.{t} WHERE {where(img['after'])} LIMIT 1; {back}"
-    return f"UPDATE {s}.{t} SET {', '.join(f'{q(c['name'])} = {literal(v, c)}' for c, v in ps)} WHERE {where(img['after'])} LIMIT 1;"
+    keep = ''.join(f", {q(c['name'])} = {q(c['name'])}" for c in cols if c['upd'] and c['name'] not in img['before'])   # ON UPDATE CURRENT_TIMESTAMP must not fire
+    return f"UPDATE {s}.{t} SET {', '.join(f'{q(c['name'])} = {literal(v, c)}' for c, v in ps)}{keep} WHERE {where(img['after'])} LIMIT 1;"
 
 
 def checks(m, touched, fb=()):
@@ -784,7 +790,8 @@ def touched_sql(sql, out):
     """Parse DDL statements in SQL text and append touched table/column slice descriptors to out."""
     sql = SQL_TOKEN.sub(lambda m: '\0' if m.group(0) == ';' else m.group(0) if m.group(0)[0] in '\'"`' else ' ', sql)   # a ';' or a comment mark inside a text or a name splits nothing
     for st in (' '.join(x.split()) for x in sql.split('\0')):
-        for d in ddl_of(st, ''):
+        inner = re.search(r'(?i)(?<=\W)(?:ALTER|DROP|TRUNCATE|RENAME)\s+TABLE\b.*', st)   # in a procedure body or an IF .. THEN
+        for d in ddl_of(st, '') + (ddl_of(inner.group(0), '') if inner else []):
             if not d['table'] or d['kind'] in ('database', 'unknown', 'object'): continue
             kind = {'drop': 'table', 'truncate': 'table'}.get(d['kind'], 'create')
             cols = [c for c, _, _ in d.get('cols') or []]
@@ -810,7 +817,7 @@ def _json_as_xml(text):
                     continue   # never runs forward
                 body = x.get('sql' if k == 'sql' else 'procedureBody') if isinstance(x, dict) and k in ('sql', 'createProcedure') else None
                 if isinstance(body, str):
-                    out.append(f'<{k}>{body}</{k}>')
+                    out.append(f'<{k}>{html.escape(body, False)}</{k}>')
                 elif isinstance(x, dict) and (x.get('tableName') or x.get('baseTableName') or x.get('oldTableName')):
                     at = ' '.join(f'{n}="{x[n]}"' for n in ('tableName', 'baseTableName', 'columnName', 'oldColumnName', 'oldTableName', 'newTableName') if isinstance(x.get(n), str))
                     cols = [c.get('column', {}).get('name') for c in x.get('columns') or [] if isinstance(c, dict) and isinstance(c.get('column'), dict)]
@@ -849,7 +856,7 @@ def touched_cmd(a):
                     out.append({'table': t, 'kind': 'column', 'columns': [c for c in cols if c]})
                 elif tag == 'dropTable': out.append({'table': t, 'kind': 'table', 'columns': []})
                 elif tag not in ('insert', 'update', 'delete', 'loadData', 'loadUpdateData', 'column', 'where'): out.append({'table': t, 'kind': 'create', 'columns': []})
-            for m in re.finditer(r'(?s)<(sql|createProcedure)\b[^>]*>(.*?)</\1>', text): touched_sql(html.unescape(re.sub(r'(?s)<!\[CDATA\[|\]\]>|<!--.*?-->', ' ', m.group(2))), out)   # &#39; is a quote, no '#' comment
+            for m in re.finditer(r'(?s)<(sql|createProcedure)\b[^>]*>(.*?)</\1>', text): touched_sql(''.join(x if i % 2 else html.unescape(re.sub(r'(?s)<!--.*?-->', ' ', x)) for i, x in enumerate(re.split(r'(?s)<!\[CDATA\[(.*?)\]\]>', m.group(2)))), out)   # &#39; is a quote, no '#' comment; CDATA is read as it is
         else: touched_sql(text, out)
     for i, x in reversed(list(enumerate(out))):   # renamed away, then dropped / truncated there or its name used again: its rows go with no row event
         if x.get('to') and any(y['table'].lower() == x['table'].lower() or y['table'].lower() == x['to'].lower() and y['kind'] == 'table' for y in out[i + 1:]): x['kind'] = 'table'
@@ -1030,12 +1037,12 @@ def structure_cmd(a, db):
             cmap = {r[0]: r[1].lower() for r in db.rows(f"SELECT COLUMN_NAME, DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = {inl([sch])} AND TABLE_NAME = {inl([t])}")} if cur else {}
             dt = cmap.get(c) or (re.match(r'(\w+)', parts(x['create'])[0].get(c, 'x')).group(1).lower())
             pkt = {p: (cmap.get(p) or re.match(r'(\w+)', parts(x['create'])[0].get(p, 'x')).group(1).lower()) for p in x['pk']}
-            n = 0
+            n, keep = 0, ''.join(f', {q(k)} = {q(k)}' for k, z in parts(x['create'])[0].items() if ' ON UPDATE CURRENT_TIMESTAMP' in z and k.lower() != c.lower())   # it must not fire
             with gzip.open(os.path.join(d, f), 'rt', encoding='utf-8') as fh:
                 for line in fh:
                     v = line.rstrip('\n').split('\t'); k = len(x['pk'])
                     val = 'NULL' if v[k + 1] == '1' else hexlit(v[k], dt)
-                    sql.append(f"UPDATE {tn} SET {q(c)} = {val} WHERE {' AND '.join(f'{q(p)} = {hexlit(h, pkt.get(p, ""))}' for p, h in zip(x['pk'], v[:k]))};"); n += 1
+                    sql.append(f"UPDATE {tn} SET {q(c)} = {val}{keep} WHERE {' AND '.join(f'{q(p)} = {hexlit(h, pkt.get(p, ""))}' for p, h in zip(x['pk'], v[:k]))};"); n += 1
             done.append(f'{sch}.{t}.{c}: {n} value(s) refilled')
     fbl = [{'table': t, 'why': w} for t, w in sorted(fb.items())]
     if not a.apply: return {'refused': [], 'fallback': fbl, 'done': done, 'statements': len(sql) + len(fk_last) - 1}

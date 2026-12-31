@@ -469,7 +469,10 @@ MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL betw
     'comment-double-quoted': ('', 'ALTER TABLE t DROP COLUMN v, COMMENT "rename it, soon"', ''),
     'renamed-column-dropped': ('', 'RENAME TABLE t TO t2; ALTER TABLE t2 DROP COLUMN v', ''),
     'renamed-twice-column-dropped': ('', 'RENAME TABLE t TO t2; RENAME TABLE t2 TO t3; ALTER TABLE t3 DROP COLUMN v', ''),
-    'renamed-with-column-dropped': ('', 'ALTER TABLE t RENAME TO t2, DROP COLUMN v', '')}
+    'renamed-with-column-dropped': ('', 'ALTER TABLE t RENAME TO t2, DROP COLUMN v', ''),
+    'on-update-beside': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", 'ALTER TABLE t DROP COLUMN v', ''),
+    'on-update-dropped': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", "ALTER TABLE t DROP COLUMN u; UPDATE t SET v = 'q' WHERE id = 1", ''),
+    'column-with-dollar': ("ALTER TABLE t ADD COLUMN a$b varchar(9) DEFAULT 'k'", 'ALTER TABLE t DROP COLUMN a$b; ALTER TABLE t ADD COLUMN a$b varchar(9)', '')}
 
 
 @pytest.mark.real
@@ -485,6 +488,7 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
             sql("DROP DATABASE IF EXISTS kt_m; CREATE DATABASE kt_m; CREATE TABLE kt_m.t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO kt_m.t (v) VALUES ('x'), ('y'), ('z')")
             ddl, late = (late, '') if late[:6] in ('CREATE', 'ALTER ') else ('', late)
             sql(f'USE kt_m; {ddl}')
+            was = sql('SELECT * FROM kt_m.t ORDER BY id')
             db.new_mark('shop', 'm1', 'release')
             sql(f'USE kt_m; {late}')
             (tmp_path / 'm.sql').write_text(mig)
@@ -492,8 +496,8 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
             sql(f'USE kt_m; {mid}')
             sql(f'USE kt_m; {mig}')
             err, left = back('m1', ['kt_m']), [f['table'] for f in db.RESTORE_FALLBACK if f['table'] != 'kt_m.*']
-            got = 'not read' if case.startswith('lost: ') else sql('SELECT CONCAT(id, v) FROM kt_m.t ORDER BY id') if sql("SHOW TABLES IN kt_m LIKE 't'") else 'no table'
-            if err or (left != ['kt_m.t'] if case.startswith('lost: ') else left or got != ['1x', '2y', '3z']):
+            got = 'not read' if case.startswith('lost: ') else sql('SELECT * FROM kt_m.t ORDER BY id') if sql("SHOW TABLES IN kt_m LIKE 't'") else 'no table'
+            if err or (left != ['kt_m.t'] if case.startswith('lost: ') else left or got != was):
                 bad[case] = (err, left, got)
     finally:
         sql('DROP DATABASE IF EXISTS kt_m')
