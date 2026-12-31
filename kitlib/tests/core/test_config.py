@@ -456,8 +456,11 @@ def test_skeleton_config_jsonio_paths(monkeypatch, kit_env, kitbag):
 def test_a_probe_of_a_kit_copy_is_the_callers_own_slip(kitbag):
     """An agent's script that loads another kit version from its work folder: its slip, not a kit crash; a kit verb that lacks a module stays one."""
     ad = kitbag.plugin('faults')
-    tb = lambda f, m: f'Traceback (most recent call last):\n  File "{f}", line 13, in <module>\n    x\nModuleNotFoundError: No module named \'{m}\''
+    at = lambda f, err: f'Traceback (most recent call last):\n  File "{f}", line 13, in <module>\n    x\n{err}'
+    tb = lambda f, m: at(f, f"ModuleNotFoundError: No module named '{m}'")
     own, copy, kit = 'cd $W; for v in a b; do python -X utf8 g2.py $v; done', 'D:/k/r/work/agents/revy-1/main/kitlib/crafty/crafty.py', 'D:/k/kitlib/crafty/crafty.py'
     assert ad.fault_kit(tb(kit, '_kit')) and not ad.fault_kit(tb(copy, '_kit'))
     assert ad.fault_class(own, tb(copy, '_kit'))[0] == 'py-import' and ad.fault_class(own, tb(kit, '_kit'))[0] != 'py-import'
     assert ad.fault_class('python -X utf8 kitlib/crafty/crafty.py check', tb(kit, 'jinja2'))[0] != 'py-import'
+    assert [ad.fault_class(f'python -X utf8 {f} check', tb(f, '_kit'))[0] for f in (copy, kit)] == ['py-import', 'kit-part']   # the copy run by itself
+    assert ad.fault_kit(at(copy, "KeyError: 'a'")) and ad.fault_class('python own.py', at(copy, "KeyError: 'a'"))[0] == 'py-exception'   # any other crash in the copy is the kit's
