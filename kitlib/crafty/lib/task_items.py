@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L21-61 helpers · L64-175 kinds · L178-264 the kit table (dec-60) · L267-467 naming (owner 2026-11-24) ·
-  L470-523 branches · L526-783 tags (kitbag.py naming tags) · L786-975 items · L978-1075 move · L1078-1082 scopes ·
-  L1085-1106 moved
+  L470-523 branches · L526-786 tags (kitbag.py naming tags) · L789-978 items · L981-1078 move · L1081-1085 scopes ·
+  L1088-1109 moved
 """
 import contextlib, glob, importlib, io, os, os.path as osp, re, sys
 
@@ -692,13 +692,13 @@ def _retag(id, out_f, dry):
     write_atomic(out_f, '\n'.join(md) + '\n')
     ok = [r for r in rows if not r.get('problems')]
     rt_n = len([r for r in ok if r['title'] != _s(seen[r['id']].get('name'))])
-    nds = {}
-    for r in ok:
-        tk = seen[r['id']]
+
+    def text_after(r, tk):
         nd = set_task_meta(_s(tk.get('description')).replace('\r\n', '\n').rstrip(), shape_meta(tk, _s(r.get('key'))))
         if r['title'] != _s(tk.get('name')) and '<!-- kit:was -->' not in nd:
             nd = tracker.set_desc_section(nd, 'was', f"**Old title:** {tk.get('name')}", '')
-        nds[r['id']] = nd
+        return nd
+    nds = {r['id']: text_after(r, seen[r['id']]) for r in ok}
     rm_n = len([r for r in ok if nds[r['id']] != _s(seen[r['id']].get('description')).replace('\r\n', '\n').rstrip()])
     rg_n = len([r for r in ok if len(r.get('add') or []) + len(r.get('remove') or [])])
     lines = [f'retag: {len(rows)} keyed task(s): {rt_n} title(s) to strip · {rm_n} description(s) to set (kit table) · {rg_n} tag fix(es) · {len(rows) - len(ok)} skipped (problems)']
@@ -726,10 +726,13 @@ def _retag(id, out_f, dry):
             lines.append(f"DONE {r['id']}: an earlier apply")
             continue
         try:
-            tk = seen[r['id']]
-            od = _s(tk.get('description')).replace('\r\n', '\n').rstrip()
-            if nds[r['id']] != od:
-                tracker.set_description(r['id'], nds[r['id']], resolved=True)
+            tracker.clear_memo(r['id'])
+            tk = _d(tracker.get_task(r['id']))   # as it is now: a person's edit since the plan stays
+            if not tk.get('name'):
+                raise RuntimeError('not readable')
+            nd, od = text_after(r, tk), _s(tk.get('description')).replace('\r\n', '\n').rstrip()
+            if nd != od:
+                tracker.set_description(r['id'], nd, resolved=True)
             if r['title'] != _s(tk.get('name')):
                 tracker.set_name(r['id'], r['title'])   # the kit table first: the rename finds it
             tracker.clear_memo(r['id'])

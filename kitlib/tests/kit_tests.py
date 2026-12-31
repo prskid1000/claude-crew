@@ -26,7 +26,7 @@ KIT = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
 PYTESTS = osp.join(KIT, 'kitlib', 'tests')
 sys.path[:0] = [osp.join(KIT, 'kitlib'), PYTESTS]   # _kit, and kitlib/tests/mysqld.py
 from _kit import fmt  # noqa: E402
-from helpers import AREA_PRINT_LINES, area_print, file_key, last_on, real_smokes, reused_lines, rm_tree, runs_again, smoke_areas, write_fail_log  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
+from helpers import AREA_PRINT_LINES, area_print, file_key, last_on, named_in_kit, real_smokes, reused_lines, rm_tree, runs_again, smoke_areas, write_fail_log  # noqa: E402  (a run temp: ignore_errors alone left 1.5 GB behind)
 # Every area sits in one set, by choice (test_kit_tests_runner.py checks it); lint NAME-TESTPREFIX refuses a stale name in either.
 EXTENDED = ('compact', 'crash-events', 'crash-looks', 'devtools', 'host-generic', 'host-github', 'kitbag-admin-tools', 'kitbag-lint', 'kitbag-naming', 'kitbag-scaffold', 'liquibase', 'mysql-base-move',
             'params', 'pipes', 'precheck', 'scope', 'storage', 'supervise-flags', 'supervise-report', 'supervise-resources', 'task-clock',
@@ -236,7 +236,7 @@ def ram_used_pct():
 # ---- run and junit
 def parse_junit(xml_path):
     """junit xml -> {area: {'s': seconds, 'pass': n, 'fail': n, 'unrun': n, 'pending': n, 'checks': [(seconds, 'P'|'F'|'S', name)], 'out': failure text, 'waits': [(name, why it did not run)]}}.
-    The check name is the test name; a skip or xfail is pending only when its reason says "never here: " (helpers.runs_again), else a failure (unrun: how many of them)."""
+    The check name is the test name; a skip or xfail is pending only when its reason says "never here: " or "not reachable now: " (runs_again), else a failure (unrun: how many of them)."""
     areas = {}
     try:
         root = ET.parse(xml_path).getroot()
@@ -787,7 +787,7 @@ def _run(argv, out):
     if hint:
         out(hint)
     narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end; its essential set skips exact repeats only
-    reused = {} if o.no_reuse or param_overrides() else reusable(tree, areas) if narrow else {a: f'tree {tree[:9]}' for a in same_tree_passes(tree, areas)} if kind == 'set' else {}
+    reused = {} if o.no_reuse or o.slow or param_overrides() else reusable(tree, areas) if narrow else {a: f'tree {tree[:9]}' for a in same_tree_passes(tree, areas)} if kind == 'set' else {}
     for x in reused_lines(reused):
         kept.append(x)
         out(x)
@@ -843,7 +843,7 @@ def _run(argv, out):
     if not os.environ.get('KIT_TESTS_RUNNER_OUTER'):
         slots = Slots(tree, wide=wide_ok())
         slots.take(out, keep, o.agent)
-    roots0, ram0 = drive_roots(), ram_used_pct()
+    roots0, ram0, t_run = drive_roots(), ram_used_pct(), time.time()
     rt = run_temp(keep=[osp.basename(osp.dirname(d)) for d in covs])
     junit = osp.join(rt, 'junit.xml')
     cov = cov_start(kind, rt, out)
@@ -922,23 +922,29 @@ def _run(argv, out):
         out((proc.stdout + proc.stderr).strip()[-1500:])
         if stopped or proc.returncode not in (0, 1):
             fails += 1
+    own = 0   # the run's own side faults: which area made them is not known, so none counts as green
     for dr, before in roots0.items():
         for nw in sorted(set(os.listdir(dr)) - before):
             if not re.match(r'^\$|.*\.sys$', nw):
-                out(f'TEST-ROOT {osp.join(dr, nw)}: new at a drive root during this run (a test or another process; a test\'s "<empty>/<name>": build it under tmp_path)')
-                fails += 1
+                mine = named_in_kit(nw, KIT)
+                out(f'TEST-ROOT {osp.join(dr, nw)}: new at a drive root during this run ' + ('(a test\'s "<empty>/<name>": build it under tmp_path)' if mine else '(no kit file names it: another program; a warning only)'))
+                own += mine
     try:
-        from mysqld import exit_holder, mysql_home
+        from mysqld import exit_holder, mysql_home, started_after
         if osp.isfile(osp.join(mysql_home(), 'server.json')):
             my = exit_holder(mysql_home(), os.getpid())
             if my['starts'] > 1:
                 out(f'TEST-MYSQLD this run started the test mysqld {my["starts"]} times (at most 1: kitlib/tests/mysqld.py)')
-                fails += 1
+                own += 1
             for sy in my['strays']:
-                out(f'TEST-MYSQLD a second kit-test mysqld ran during this run (one at a time machine-wide): {sy.split(" ", 1)[-1]}')
-                fails += 1
+                mine = started_after(sy.split(' ')[1], t_run)
+                out(f'TEST-MYSQLD a second kit-test mysqld ran during this run (one at a time machine-wide){"" if mine else ", not started by it: a warning only"}: {sy.split(" ", 1)[-1]}')
+                own += mine
     except Exception as e:   # no mysql in a run: nothing to stop
         kept.append(f'mysqld not checked: {type(e).__name__}: {e}')
+    if own:
+        fails += own
+        state.update(dict.fromkeys(state, 'fail'))
     failed = [(a, n) for a in areas for (s, r_, n) in (res.get(a) or {'checks': []})['checks'] if r_ == 'F']
     if failed:
         out('Failed checks:')

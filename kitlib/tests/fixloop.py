@@ -22,8 +22,8 @@ def read_red(log):
 
 
 def results(junit, have):
-    """{node id of a test function: 'fail' | 'skip' | 'pass' | 'never' (all its cases: this machine never runs them)}: the worst of its cases."""
-    from helpers import runs_again
+    """{node id of a test function: 'fail' | 'skip' | 'pass' | 'off' (a service did not answer: no news of it) | 'never' (all its cases: this machine never runs them)}: the worst of its cases."""
+    from helpers import OFFLINE, runs_again
     try:
         cases = list(ET.parse(junit).getroot().iter('testcase'))
     except (OSError, ET.ParseError):
@@ -33,8 +33,8 @@ def results(junit, have):
         mod, name = tc.get('classname', ''), tc.get('name', '')
         if file := files.get(tuple((mod or name).split('.')[-2:])):
             node = f"{file}::{name.split('[')[0]}" if mod else file   # no class name: the file did not load
-            got = 'fail' if tc.find('failure') is not None or tc.find('error') is not None else 'pass' if (s := tc.find('skipped')) is None else 'skip' if runs_again(f"{s.get('message')} {s.text}") else 'never'
-            out[node] = min(got, out.get(node, got), key=('fail', 'skip', 'pass', 'never').index)
+            got = 'fail' if tc.find('failure') is not None or tc.find('error') is not None else 'pass' if (s := tc.find('skipped')) is None else 'skip' if runs_again(why := f"{s.get('message')} {s.text}") else 'off' if OFFLINE in why else 'never'
+            out[node] = min(got, out.get(node, got), key=('fail', 'skip', 'off', 'pass', 'never').index)
     return out
 
 
@@ -57,7 +57,7 @@ def note(log, junit, have, lost=(), done=(), gone=(), slow=False, out=print):
     import kit_tests as kt
     from _kit import jsonio, locks
     res, left = results(junit, have), {i.split('::')[0] for i in slow_in([] if slow else [x for x in done if '::' not in x])}
-    ran = {n.split('::')[0] for n in res if '::' in n} - {n.split('::')[0] for n, r in res.items() if r == 'skip'} - left
+    ran = {n.split('::')[0] for n in res if '::' in n} - {n.split('::')[0] for n, r in res.items() if r in ('skip', 'off')} - left
     new = [n for n, r in res.items() if r in ('fail', 'skip')] + [f for a in lost for f in have.get(a, [])]
 
     def over(n):

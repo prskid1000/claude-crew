@@ -213,6 +213,13 @@ def test_root_line_warns_when_run_from_another_kit_checkout(kt, tmp_path):
     assert 'WARN your folder is the kit checkout' in kt.root_line(str(live), str(wt)) and kt.root_line(str(live), str(tmp_path)) == f'root: {live}'   # a product repo: no warn
 
 
+@pytest.mark.real
+def test_whose_side_fault_it_is(kt):
+    import mysqld
+    assert kt.named_in_kit('kit_tests', kt.KIT) and not kt.named_in_kit('zq' + 'x7' * 9, kt.KIT)
+    assert mysqld.started_after(os.getpid(), 0) and not mysqld.started_after(os.getpid(), time.time() + 9) and not mysqld.started_after('gone', 0)
+
+
 def test_junit_tables_and_pending(kt, tmp_path):
     x = tmp_path / 'j.xml'
     x.write_text('<testsuites><testsuite>'
@@ -518,7 +525,19 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         for more, told in (([], True), (['--slow'], False)):
             kt.run(['--area', 'sb', *more], out=(lines := []).append)
             assert ('1 slow test(s) not run (--slow): test_sb.py::t_slow' in lines) == told, lines
-    for n, why, want in (('sb', 'gh is not logged in', {'sb': 'fail'}), ('sb', 'never here: no cv2', {'sb': 'pass'}), ('sm', 'gh is not logged in', {'sa': 'fail'})):
+    with monkeypatch.context() as m:   # a green receipt of a run without its slow tests is no answer to --slow
+        m.setattr(kt, 'reusable', lambda t, a: dict.fromkeys(a, 's'))
+        for more, again in ([], 0), (['--slow'], 1):
+            n = len(ran)
+            assert kt.run(['--area', 'sb', *more], out=seen.append) == 0 and len(ran) == n + again, more
+    with monkeypatch.context() as m:   # the run's own side fault leaves no area green; another program's folder is a warning
+        for mine, want in ((True, 'fail'), (False, 'pass')):
+            m.setattr(kt, 'drive_roots', lambda: {str(tmp_path / 'root'): set()})
+            m.setattr(kt, 'named_in_kit', lambda name, kit, mine=mine: mine)
+            (tmp_path / 'root' / 'repo').mkdir(parents=True, exist_ok=True)
+            assert kt.run(['--area', 'sb', '--no-reuse'], out=(lines := []).append) == int(mine) and receipt() == {'sb': want}, lines
+            assert any(x.startswith('TEST-ROOT') and ('a warning only' in x) != mine for x in lines), lines
+    for n, why, want in (('sb', 'gh is not logged in', {'sb': 'fail'}), ('sb', 'never here: no cv2', {'sb': 'pass'}), ('sb', 'not reachable now: github: x', {'sb': 'pass'}), ('sm', 'gh is not logged in', {'sa': 'fail'})):
         skip.clear()
         skip[n] = why
         assert kt.run(['--area', 'sb'] if n == 'sb' else [], out=seen.append) == int('fail' in want.values()) and {a: receipt()[a] for a in want} == want, (n, why, seen)
