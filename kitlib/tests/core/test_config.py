@@ -115,6 +115,8 @@ def test_step_leaf_keys_read_old_names_locks_and_pins(kit_env, monkeypatch, tmp_
     assert [merge_held('grp/web', c) for c in ({'holdMerge': ['web']}, {'holdMerge': 'api'}, {'holdMerge': True}, {'steps': {'buildy': {'merge': 'mr-only'}}}, {})] == [True, False, True, True, False]
     one = lambda v, **k: {'repos': [{'name': 'web', 'aliases': ['w']}], 'steps': {'byRepo': {'w': {'steps.dev.merge': v}}, **k}}
     assert merge_held('grp/web', one('mr-only')) and not merge_held('grp/api', one('mr-only'))   # one repo's own value, by its alias
+    for k in ('Web', 'site'):   # as typed: another case, a repoAliases name
+        assert merge_held('grp/web', {'repos': [{'name': 'web'}], 'repoAliases': {'site': 'web'}, 'steps': {'byRepo': {k: {'steps.dev.merge': 'mr-only'}}}}), k
     assert merge_held('grp/web', one('auto', dev={'merge': 'mr-only'}))   # a repo's 'auto' never lifts the general hold
     (tmp_path / 'org').mkdir(exist_ok=True)   # an org lock on the old name holds a passed config's new key too (devtools merge route)
     (tmp_path / 'org' / 'kit.org.json').write_text(json.dumps({'steps': {'buildy': {'merge': 'mr-only'}}, '_locks': {'steps.buildy.merge': 'org'}}), encoding='utf-8')

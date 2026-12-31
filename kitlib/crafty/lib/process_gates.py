@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L18-64 steps · L67-153 merge order · L156-396 gate · L399-561 process docs · L564-578 waits · L581-635 api budget ·
-  L638-1125 deploy words
+Sections: L18-67 steps · L70-156 merge order · L159-399 gate · L402-564 process docs · L567-581 waits · L584-638 api budget ·
+  L641-1128 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -31,8 +31,11 @@ def repo_mr_only(repo, cfg=None):
     n = _checkout_name(repo)
     rows = config.repos() if cfg is None else cfg.get('repos') or []
     row = next((r for r in rows if isinstance(r, dict) and n.lower() in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
-    names = dict.fromkeys(str(x) for x in [repo, n, row.get('name'), *(row.get('aliases') or [])] if x)
-    return any(steps.step('steps.dev.merge', repos=[x], cfg=cfg) == 'mr-only' for x in names)
+    names = {str(x).lower() for x in [repo, n, row.get('name'), *(row.get('aliases') or [])] if x}
+    al = (config.value('repoAliases', None) if cfg is None else cfg.get('repoAliases')) or {}
+    names |= {str(a).lower() for a, v in al.items() if str(v).lower() in names}
+    keys = dict.fromkeys(k for c in ([c for _, c in config.layers()] if cfg is None else [cfg]) for k in (c.get('steps') or {}).get('byRepo') or {})
+    return any(steps.step('steps.dev.merge', repos=[k], cfg=cfg) == 'mr-only' for k in keys if str(k).lower() in names)
 
 
 def some_repo_mr_only():
