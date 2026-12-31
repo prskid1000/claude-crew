@@ -736,7 +736,7 @@ def test_spec_shim_self_check(tmp_path):
         pytest.skip('never here: node is not on PATH')
     mjs = osp.join(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))), 'crafty', 'spec.mjs')   # ref-ok: node runs the .mjs
     r = subprocess.run([shutil.which('node'), mjs, '--self-check'], capture_output=True, text=True, encoding='utf-8', timeout=60)   # param-ok: hang bound
-    assert r.returncode == 0 and 'self-check: 4 passed, 0 failed' in r.stdout, r.stdout + r.stderr
+    assert r.returncode == 0 and 'self-check: 5 passed, 0 failed' in r.stdout, r.stdout + r.stderr
     (tmp_path / 'node_modules' / 'esbuild').mkdir(parents=True)   # a bundler that hands the source back
     (tmp_path / 'node_modules' / 'esbuild' / 'index.js').write_text("exports.build = async (o) => ({ outputFiles: [{ text: require('fs').readFileSync(o.entryPoints[0], 'utf8') }] })")
     (tmp_path / 'a.spec.js').write_text("describe('a', () => it('b', () => expect(1).toBe(1)))")

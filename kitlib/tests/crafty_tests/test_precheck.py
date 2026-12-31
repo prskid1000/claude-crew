@@ -34,7 +34,7 @@ def test_finish_scans_what_the_open_mr_adds(monkeypatch, tmp_path):
     git(main, 'worktree', 'add', '-q', '-b', 'fix/y', wt)
     local = lambda t: (True, '')
     local.last = {'dir': str(wt), 'head': ''}
-    monkeypatch.setattr(precheck, 'DT', types.SimpleNamespace(local_pass=local, target_of=lambda w: 'main', scope_of=lambda *a: [], SCOPE='', OVERRIDE='',
+    monkeypatch.setattr(precheck, 'DT', types.SimpleNamespace(local_pass=local, target_of=lambda w: 'main', scope_of=lambda *a: [], SCOPE='', OVERRIDE='', task_of_branch=lambda b: '',
                                                               step=lambda *a: 'off', CFG={}))
     monkeypatch.setattr(precheck, 'merged_base', lambda *a: '')
     monkeypatch.setattr(precheck, 'diff_facts', lambda w, base, head, **k: seen.append(base) or {})
@@ -128,8 +128,8 @@ def test_a_clean_rebase_keeps_the_loop_pass(kit, tmp_path):   # the merge syncs 
     git(tmp_path, 'checkout', '-q', 'feat')
     git(tmp_path, 'rebase', '-q', 'main')
     head = sha()
-    assert head != loop and pc.since_loop(str(tmp_path), 'main', loop, head) == []
-    assert pc.since_loop(str(tmp_path), 'gone', loop, head) == ['a.py', 'b.py']   # no base to compare with: every changed file
+    assert head != loop and pc.since_loop(str(tmp_path), 'main', loop, head)[0] == []
+    assert pc.since_loop(str(tmp_path), 'gone', loop, head)[0] == ['a.py', 'b.py']   # no base to compare with: every changed file
     from types import SimpleNamespace as NS
     pc.DT = NS(cfg=lambda k, d=None: d, step=lambda *a: 'off', CFG={})   # a diff that cannot be read, or a head that is not here, is no pass
     pc.DT.__dict__.update(GITLAB_HOST='', host_kind=lambda h: 'gitlab', remote=lambda d: ('gitlab', 'g/web'), checkout_of=lambda r: str(tmp_path / 'a'), _run=lambda *a: 'feat', _norm_ref=lambda r: r.split('!'), _ref_path=lambda h, r: r,
@@ -140,13 +140,13 @@ def test_a_clean_rebase_keeps_the_loop_pass(kit, tmp_path):   # the merge syncs 
     unread = [pc.diff_facts(str(tmp_path), b, h).get('secretErr') or '' for b, h in (('main', head), ('gone', head), ('main', 'f' * 40))]
     assert not unread[0] and all('not readable' in x for x in unread[1:]), unread
     assert 'is not in' in pc.loop_gap('T1', str(tmp_path), 'main', 'e' * 40)[0][1]
-    assert pc.since_loop(str(tmp_path), 'main', loop, put('a.py', ['top\n', *lines[:9], *lines[10:-1], 'mine, edited\n'], 'feat: y')) == ['a.py']
+    assert pc.since_loop(str(tmp_path), 'main', loop, put('a.py', ['top\n', *lines[:9], *lines[10:-1], 'mine, edited\n'], 'feat: y'))[0] == ['a.py']
     lines[4] = lines[14] = 'check(u)\n'   # the same line taken out at another place
     git(tmp_path, 'checkout', '-q', '-b', 'moved', 'main')
     put('a.py', lines, 'main: two calls')
     git(tmp_path, 'branch', '-f', 'main', 'HEAD')
     loop = put('a.py', [*lines[:4], *lines[5:]], 'feat: one out')
-    assert pc.since_loop(str(tmp_path), 'main', loop, put('a.py', [*lines[:14], *lines[15:]], 'feat: the other out')) == ['a.py']
+    assert pc.since_loop(str(tmp_path), 'main', loop, put('a.py', [*lines[:14], *lines[15:]], 'feat: the other out'))[0] == ['a.py']
 
 
 @pytest.mark.real
@@ -253,3 +253,67 @@ def test_a_push_with_a_secret_is_blocked(kit_env, tmp_path, monkeypatch, capsys,
     monkeypatch.setattr('crafty.adapters.precheck.gitleaks', lambda *a, **k: (None, 'gitleaks exit 2: no'))
     rc, out = push(clean)
     assert rc == 1 and 'gitleaks exit 2' in out
+
+
+def test_a_git_that_does_not_answer_holds_every_check(monkeypatch, tmp_path):
+    """A failed or late git read as "nothing changed": LOOP, SECRET, ID-COMMENT and LINT passed."""
+    import types
+    from crafty.adapters import precheck as pc
+    from _kit import proc
+    monkeypatch.setattr(pc, 'DT', types.SimpleNamespace(cfg=lambda k, d=None: r'T\d+', step=lambda *a: 'block', CFG={}, KIT_DIR='', py_rx=lambda r: r))
+    monkeypatch.setattr(pc, 'own_checks', lambda *a: {})
+    monkeypatch.setattr(pc, 'gitleaks', lambda *a: (None, ''))
+    monkeypatch.setattr(pc, 'loop_facts', lambda t: (True, 'round 1 PASS', 'b' * 40))
+    late = lambda d, *a, **k: proc.ExeResult(-1, '', 'git timed out', True) if 'diff' in a else proc.ExeResult(0, 'commit' if 'cat-file' in a else 'sha', '')
+    monkeypatch.setattr(proc, 'git', late)
+    c = pc.diff_facts(str(tmp_path), 'main', 'h')
+    assert all('timed out' in c[k] for k in ('secretErr', 'idErr', 'lintErr')) and pc.r_secret(c) and pc.r_id_comment(c) and pc.r_lint(c)
+    assert 'not checked' in pc.loop_gap('T1', str(tmp_path), 'main', 'a' * 40)[0][1]
+    monkeypatch.setattr(proc, 'git', lambda d, *a, **k: proc.ExeResult(-1, '', 'git timed out', True) if 'cat-file' in a and a[-1][0] == 'b' else late(d, *a) if 'diff' not in a else proc.ExeResult(0, '', ''))
+    assert pc.has_commit('.', 'b' * 40) is None and pc.has_commit('.', 'a' * 40) is True
+    monkeypatch.setattr(proc, 'git', lambda d, *a, **k: proc.ExeResult(128, '', 'fatal: Not a valid object name bbb'))
+    assert pc.has_commit('.', 'b' * 40) is False   # another repo's loop head: no comparison, as before
+    c = {'gitErr': 'git did not answer', 'globs': ['a/**'], 'task': 'T1', 'loopOk': True, 'loopHead': 'b', 'head': 'a'}
+    assert pc.r_scope(c) and pc.r_loop(c) and pc.r_commits(c)
+
+
+def test_lint_takes_any_number_of_files_and_the_typecheck_still_runs(monkeypatch, tmp_path):
+    """345 names on one Windows command line: the start failed and the typecheck was skipped with it."""
+    from types import SimpleNamespace as NS
+    from crafty.adapters import precheck as pc
+    (tmp_path / 'tsconfig.json').write_text('{}', encoding='utf-8')
+    monkeypatch.setattr(pc, 'DT', NS(KIT_DIR='', kit_path=lambda n: str(tmp_path / 'c')))
+    names = '\n'.join(f'{"d" * 90}{i}.ts' for i in range(900))
+    monkeypatch.setattr(pc, 'git', lambda d, *a: names if '--name-only' in a else 'h')
+    calls = []
+
+    def run(a, **k):
+        calls.append((a, k.get('input')))
+        if any('lint_changed' in x for x in a):
+            raise OSError('WinError 206')
+        return NS(returncode=0, stdout='')
+    monkeypatch.setattr(pc, 'subprocess', NS(run=run, SubprocessError=RuntimeError))
+    out, why = pc.lint_facts(str(tmp_path), 'b', 'h')
+    assert sum(map(len, calls[0][0])) < 2000 and calls[0][1] == names and any('typecheck' in a for a, _ in calls) and 'WinError 206' in why
+    assert 'RAM' not in pc.r_lint({'lintErr': why})[0][2]
+
+
+@pytest.mark.real
+def test_finish_reads_the_tasks_own_commit_when_the_worktree_moved_on(monkeypatch, tmp_path):
+    """Task A merged, its worktree now on B's branch on top of it: A's finish judged B's lines."""
+    import types
+    from crafty.adapters import precheck, proof
+    git(tmp_path, 'init', '-q', '-b', 'main')
+    git(tmp_path, 'commit', '-q', '--allow-empty', '-m', 'chore: base')
+    a = git(tmp_path, 'rev-parse', 'HEAD').stdout.strip()
+    git(tmp_path, 'checkout', '-q', '-b', 'fix/B2')
+    git(tmp_path, 'commit', '-q', '--allow-empty', '-m', 'fix: b')
+    seen, local = [], lambda t: (True, '')
+    local.last = {'dir': str(tmp_path), 'head': a}
+    dt = types.SimpleNamespace(local_pass=local, target_of=lambda w: 'main', scope_of=lambda *a: [], SCOPE='', OVERRIDE='', step=lambda *a: 'off', CFG={}, task_of_branch=lambda b: b.rpartition('/')[2])
+    monkeypatch.setattr(precheck, 'DT', dt)
+    monkeypatch.setattr(precheck, 'mr_targets', lambda *a: [])
+    monkeypatch.setattr(precheck, 'diff_facts', lambda w, base, head, **k: seen.append(head) or {})
+    precheck.finish_lint_gap('A1')
+    precheck.finish_lint_gap('B2')
+    assert seen == [a, 'HEAD']

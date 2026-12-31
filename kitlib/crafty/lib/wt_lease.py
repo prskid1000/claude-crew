@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-433 lease · L436-605 release"""
+Sections: L19-437 lease · L440-628 release"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -12,7 +12,7 @@ from _kit.proc import git
 from crafty.lib.wt_pool import (
     NoWorktreeList, WtError, _conf, _full, _is_task_id, _lines, _mtime, _same, _st_path, add_wt_root, branch_line, branch_verdict, delete_branch,
     checkout_name, del_meta, g, git_dir, lease_session, meta, pool_size, pool_waiter_gone, read_slot_lease, resolve_wt_repo,
-    eol_git, keep_branch_rx, set_index_format, set_meta, slot_leaf, slot_name, slots, use_pool_total, wt_dirty,
+    NO_STATUS, eol_git, keep_branch_rx, keep_tip, open_op, set_index_format, set_meta, slot_leaf, slot_name, slots, use_pool_total, wt_dirty,
 )
 
 
@@ -264,7 +264,7 @@ def wt_lease(o):
                     write_atomic(mine['file'], _dump(mo))
                     write_lease_log('acquire', 'slot', str(mo.get('slot')), mo)
                 return mine
-            pick = next((s for s in ss if s['branch'] == o.branch), None)   # a resume, handoff or fix round
+            pick = next((s for s in ss if s['branch'] == o.branch or not s['branch'] and open_op(s['path'])[1] == o.branch), None)   # a resume, handoff or fix round
             if pick:
                 lo = ls[pick['n']]
                 if lo and not lo.get('parked') and update_lease(lo):
@@ -361,6 +361,10 @@ def wt_lease(o):
             print(f"new slot {got['name']} (pool size {size}): {p}")
         else:
             cur, h0 = git(p, 'branch', '--show-current').out.strip(), git(p, 'rev-parse', 'HEAD').out.strip()
+            if not cur and (cur := open_op(p)[1]):
+                print(f'{cur}: its rebase is still open: git -C {p} rebase --continue (or --abort)')
+            elif not cur and (tip := keep_tip(p, got['name'])):
+                print(tip)
         if cur != o.branch:
             if cur:
                 git(p, 'switch', '-q', '--detach')
@@ -556,12 +560,23 @@ def wt_release(o):
             git(p, 'checkout', '-q', 'HEAD', '--', _st_target(d))
         if gen:
             dirty = wt_dirty(p)
-        dirty = [y for d in dirty for y in ([f'?? {u}' for u in _lines(git(p, '-c', 'core.quotepath=off', 'ls-files', '-o', '--exclude-standard', '--', _st_path(d)))]
+        state = next((d[3:] for d in dirty if d.startswith('!!')), '')
+        if NO_STATUS in state:
+            print(f'KEPT {slot} ({p}): {state}: run wt release again')
+            continue
+        dirty = [y for d in dirty if not d.startswith('!!') for y in ([f'?? {u}' for u in _lines(git(p, '-c', 'core.quotepath=off', 'ls-files', '-o', '--exclude-standard', '--', _st_path(d)))]
                                             if d.startswith('??') and d.rstrip('"').endswith('/') else [d])]   # an untracked folder: its files
         secret = [d for d in dirty if d.startswith('??') and _secret_named(osp.basename(_st_path(d)), sk)]
         if secret:
             print(f"{slot}: kept untracked {', '.join(_st_path(d) for d in secret)} (secret-named, never committed): move it out of {p}")
             dirty = [d for d in dirty if d not in secret]
+        op = open_op(p)[1] if state else ''
+        if state and not (dirty and br):   # the next lease could not switch it: parked, the branch resumes it
+            x.update(parked=True, parkedAt=paths.kit_stamp(), parkedWhy=state, **({'branch': op} if op else {}))
+            write_atomic(lf, _dump(x))
+            write_lease_log('release', 'slot', slot, x, f'{why} (parked)')
+            print(f"PARKED {slot} ({p}): {state}; wt lease -Branch {op or br or '<branch>'} -Repo {osp.basename(_full(str(x.get('repo') or '')))} -Agent <id> resumes it, nobody else gets it")
+            continue
         if dirty:   # never lost: a WIP commit on its branch (hooks run), else a patch file, else parked for that branch
             said, wpf = 'uncommitted files on a detached HEAD', ''
             if br:
@@ -585,6 +600,14 @@ def wt_release(o):
                 print(f"PARKED {slot} ({p}): {said}; wt lease -Branch {br or '<branch>'} -Repo {osp.basename(_full(str(x.get('repo') or '')))} -Agent <id> resumes it, nobody else gets it")
                 continue
             print(f'{slot}: uncommitted work ' + (f'saved to {wpf} (hooks refused the WIP commit; wt lease -Branch {br} prints how to apply it)' if wpf else f'committed on {br} as a WIP commit'))
+        if not br:
+            try:
+                tip = keep_tip(p, slot)
+            except WtError as e:
+                print(f'KEPT {slot} ({p}): {e}: run wt release again')
+                continue
+            if tip:
+                print(tip)
         drop_carry(p, slot)
         if br:   # HEAD stays: no file written
             git(p, 'switch', '-q', '--detach')
