@@ -815,3 +815,35 @@ def test_grep_answer_grouped_and_whole(tmp_path):   # ctx_hook.grep_out: each pa
     assert './001-a.sql' in grouped('m/001-a.sql:1:xx', 'm/001-a.sql:2:xx', 'm/002-b.sql:1:xx', 'm/002-b.sql:2:xx')   # never read as line 1
     got = grouped(*[f'm/f.py{s}{n}{s}x' for n, s in ((1, '-'), (2, ':'), (3, '-'), (4, '-'), (5, '-'), (6, ':'))])
     assert got.index('@b 5..6') < got.index('5-x')   # a context line under its own function
+
+
+def test_a_revived_row_names_the_session_process_that_owns_its_transcript(kit_env, tmp_path, monkeypatch):
+    import os, time
+    from _kit import jsonio, paths
+    from bossy.lib import board, util
+    monkeypatch.setattr(util, 'holder_alive', lambda e: e.get('holderPid') == 9)
+    monkeypatch.setattr(board, '_was_running', lambda at: True)
+    tx = tmp_path / 'sess-1' / 'subagents' / 'agent-a.jsonl'
+    tx.parent.mkdir(parents=True)
+    tx.write_text('{}', encoding='utf-8')
+    for s, pid in (('sess-1', 9), ('sess-2', 8)):
+        jsonio.write_state(f"{paths.kit_path('live-sessions', create=True)}/{s}.json", {'session': s, 'holderPid': pid, 'holderStart': 'now'})
+    jsonio.write_state(f'{board.board_dir()}/s1.json', {'agent': 'a', 'session': 's1', 'status': 'left', 'crashed': '2026-12-11T10:00:00.000Z', 'holderPid': 1, 'transcript': str(tx), 'joined': '1'})
+    assert board.set_crashed() == []
+    row = next(r for r in board.rows() if r['session'] == 's1')
+    assert (row['status'], row['holderPid'], row['holderStart']) == ('working', 9, 'now')
+    os.utime(tx, (time.time() - 3600,) * 2)   # one long build, no beat yet
+    assert board.set_crashed() == []
+
+
+def test_the_context_check_comes_before_the_compaction_of_the_role(kit_env, tmp_path, monkeypatch):
+    import json
+    from bossy import ctx_hook
+    (tmp_path / 'agents').mkdir()
+    (tmp_path / 'agents' / 'devy.md').write_text('---\nname: devy\nautoCompactWindow: 230000\n---\n', encoding='utf-8')
+    monkeypatch.setattr(ctx_hook, 'KIT', str(tmp_path))
+    for role, ctx, want in (('devy', 140000, None), ('devy', 150000, 'compacted at about 197k'), ('revy', 150000, None), ('revy', 185000, 'next check at 380k')):
+        tf = tmp_path / f'agent-{role}{ctx}.jsonl'
+        tf.with_suffix('.meta.json').write_text(json.dumps({'agentType': role}), encoding='utf-8')
+        got = ctx_hook.ask_line(str(tf), ctx, 180000, 200000, str(tmp_path / 'c'))
+        assert (want in got if want else got is None), (role, ctx, got)
