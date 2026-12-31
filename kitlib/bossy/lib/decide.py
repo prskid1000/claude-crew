@@ -815,7 +815,7 @@ def _later_scope_no(answered, word, files, tasks):
     want, keys = {f.replace('\\', '/') for f in files or word.get('files') or []}, item_keys(_rec_keys(word), tasks)
     for r in answered:
         asked = asked_files(r)[1]
-        if r is not word and (r.get('gate') == 'scope' or asked and not r.get('gate')) and process_gates._at(r) > process_gates._at(word) and _negative({**r, 'gate': 'scope'}) \
+        if r is not word and (r.get('gate') == 'scope' or asked and str(r.get('gate') or '') in SCOPE_ASK_GATES) and process_gates._at(r) > process_gates._at(word) and _negative({**r, 'gate': 'scope'}) \
                 and keys & _rec_keys(r) and (not asked or not want or asked & want):
             return r
     return None
@@ -931,7 +931,7 @@ def _check(d, a, crew):
         if _is_copy(dd) and (up := _get(d, dd['parentId'])) and not (up.get('status') == 'answered' and plain_yes(up.get('answer'), up.get('options'))):
             why.append(f"{dd['id']} copied the yes to {dd['parentId']}, which is {up.get('status')} \"{str(up.get('answer') or '')[:60]}\" now: no word")
             continue
-        if i and dd.get('gate') == 'scope' and (no := _later_scope_no(answered, dd, files, tracked())):   # without -Id the newest answer was read first
+        if dd.get('gate') == 'scope' and (no := _later_scope_no(answered, dd, files, tracked())):   # without -Id too: a no to a question asked under another gate is not among the answers read
             why.append(process_gates._no_text(no, 'no'))
             continue
         if 'files' in dd and (not dd['files'] or any(f.replace('\\', '/') not in dd['files'] for f in files)):
