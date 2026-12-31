@@ -98,6 +98,27 @@ def test_a_conflict_counts_as_solved_only_with_the_source_file_staged(kit_env, m
     assert ('UNRESOLVED' in out, bool(kit), 'auto: a.py' in out) == ((True, False, False) if broken else (False, True, True)), out
 
 
+@pytest.mark.real   # real git: is a merge commit the one git makes itself
+def test_the_kits_own_merge_is_started_over_and_a_typed_one_kept(kit_env, origin_clone):
+    """N570: an automatic merge whose deploy branch moved since was refused as a person's resolution, until somebody removed the worktree."""
+    from bossy.lib import deploy_merge as dm
+    from helpers import git
+    _, co = origin_clone()
+    g = lambda *a: git(co, *a).stdout.strip()   # noqa: E731
+
+    def put(name, text):
+        (co / name).write_text(text, encoding='utf-8')
+        g('add', name), g('commit', '-q', '-m', f'{name}')
+    put('a.txt', 'base'), g('push', '-q', 'origin', 'HEAD:main', 'HEAD:staging')
+    put('b.txt', 'main work'), g('push', '-q', 'origin', 'HEAD:main'), g('fetch', '-q', 'origin')
+    g('checkout', '-q', '-b', 'deploy/staging', 'origin/staging'), g('merge', '-q', '--no-ff', '-m', 'chore(deploy): main into staging', 'origin/main')
+    g('checkout', '-q', '-b', 's', 'origin/staging'), put('c.txt', 'moved'), g('push', '-q', 'origin', 'HEAD:staging'), g('checkout', '-q', 'deploy/staging')
+    assert dm.deploy_resolved(str(co), 'deploy/staging', 'origin/main', 'staging') == '' and dm.deploy_reusable(str(co), 'deploy/staging', 'staging')
+    (co / 'b.txt').write_text('typed by a person', encoding='utf-8')
+    g('add', 'b.txt'), g('commit', '-q', '--amend', '--no-edit')
+    assert dm.deploy_resolved(str(co), 'deploy/staging', 'origin/main', 'staging').startswith('REFUSED') and dm.deploy_reusable(str(co), 'deploy/staging', 'staging') == ''
+
+
 def test_pushed_merge_is_reused_not_refused(kit_env, monkeypatch, tmp_path):
     """A squash-merged deploy (its commit on origin/<br>, not in origin/<to>) is reset, never REFUSED; an unpushed resolution still is."""
     from bossy.lib import deploy_merge as dm, util
@@ -332,6 +353,14 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0 and len(made) == 2   # a diverged context line: a clean pick still passes
     put('a.txt', 'l1\nl2\ncrit\nl4\nown\n', 'crit own'), g('push', '-q', 'origin', '-f', 'HEAD:crit')
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'does not apply cleanly' in capsys.readouterr().out and len(made) == 2
+    put('a.txt', 'l1\nl2\nl3\nl4\nl5\n', 'back'), g('push', '-q', 'origin', '-f', 'HEAD:crit')   # the deploy branch moved while the pick MR is open: the MR takes the new pick
+    old, reply['mr.list'], n = g('rev-parse', 'origin/deploy/crit-pick-9'), [{'iid': 50, 'source_branch': 'deploy/crit-pick-9'}], len(handed)
+    monkeypatch.setattr(dm.time, 'sleep', lambda s: None)
+    assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'does not show' in capsys.readouterr().out and len(handed) == n
+    new = g('ls-remote', 'origin', 'refs/heads/deploy/crit-pick-9').split()[0]
+    assert new != old and g('rev-parse', f'{new}^') == g('rev-parse', 'origin/crit')
+    reply['mr.get'] = {**reply['mr.get'], 'sha': new}
+    assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0 and len(handed) == n + 1 and len(made) == 2
     g('push', '-q', 'origin', f'{base}:refs/heads/other')
     monkeypatch.setattr(dm, 'unlisted', lambda did, env, rc, dep, *a, **k: f'asked for {dep}')
     assert dm.deploy_pick(repo=str(co), to='other', mrs=['svc!9']) == 1 and "asked for {'branch': 'other'}" in capsys.readouterr().out   # no row names it: the list still says what joins it

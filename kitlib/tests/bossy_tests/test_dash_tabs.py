@@ -503,6 +503,52 @@ def test_the_tree_folds_filters_and_keeps_its_rows(tmp_path):
         br.close()
 
 
+@pytest.mark.real
+def test_a_refresh_keeps_the_filters_and_a_slash_stays_in_its_box():
+    """dash_page.PAGE_JS in a real Chrome: Settings chips, column sort and the Performance row filter outlive a reload; '/' typed in a text box stays there."""
+    from bossy.lib import dash_page as dp
+    from pokey.lib import browser as b, engine_playwright as ep
+    if not b.CHROME:
+        pytest.skip('never here: no Chrome')
+    row = lambda k, n: f"<tr data-k={k} data-f='s:{k}'><td>{k}</td><td>{n}</td></tr>"
+    page = (f"<!doctype html><meta charset=utf-8><style>[hidden],.sx,.fo{{display:none}}</style><header class=top></header><span id=age data-at=2026-12-31T10:00:00Z></span><span id=nx data-dn=1 data-due=x data-tail='' data-tz=''></span>"
+            f"<button id=tt>t</button><button id=ar>a</button><input id=q><p id=nm hidden></p><i data-ft='#perf' data-fv=x role=button tabindex=0>only x</i>"
+            f"<div id=perf><p class=fclr hidden><b></b><button>clear</button></p><p data-fk=x>row x</p><p data-fk=y>row y</p></div>"
+            f"<button data-sf='s:aa' aria-pressed=false>A</button><button data-sf='s:bb' aria-pressed=false>B</button><button data-sfx hidden>clear all</button>"
+            f"<div class=tgs><input id=tgq><textarea></textarea><button class=tgb id=t1 aria-controls=p1>T</button><div class=tgp id=p1 data-t=t1><table><thead><tr><th aria-sort=none><button class=tks>K</button></th>"
+            f"<th aria-sort=none><button class=tks>N</button></th></tr></thead><tbody>{row('aa', 3)}{row('bb', 1)}{row('cc', 2)}</tbody></table></div></div><script>window.KC_TAB='x';{dp.PAGE_JS}</script>")
+    br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)
+    try:
+        p, errs = br.new_page(), []
+        p.on('pageerror', lambda e: errs.append(str(e)))
+        p.route('**/*', lambda r: r.fulfill(body=page, content_type='text/html'))
+        p.goto('http://keep.test/')
+        rows = lambda: p.eval_on_selector_all('tbody tr', "xs => xs.filter(x => x.getClientRects().length).map(x => x.dataset.k)")
+        p.click('.tks >> nth=1')
+        p.click('.tks >> nth=1')   # largest first
+        p.click("[data-sf='s:aa']")
+        p.click("[data-sf='s:bb']")
+        p.click('text=only x')
+        want = lambda: (rows(), p.get_attribute('th >> nth=1', 'aria-sort'), p.locator('[data-sfx]').is_visible(), p.get_attribute("[data-sf='s:bb']", 'aria-pressed'), p.locator('text=row y').is_visible())
+        assert want() == (['aa', 'bb'], 'descending', True, 'true', False)
+        p.reload()
+        assert want() == (['aa', 'bb'], 'descending', True, 'true', False)
+        p.click('[data-sfx]')
+        p.click('.fclr button')
+        p.reload()
+        assert want() == (['aa', 'cc', 'bb'], 'descending', False, 'false', True)
+        for box in ('#tgq', 'textarea', '#q'):
+            p.focus(box)
+            p.keyboard.type('a/b')
+            assert p.input_value(box) == 'a/b', box
+            p.fill(box, '')
+        p.evaluate('document.activeElement.blur()')
+        p.keyboard.press('/')
+        assert p.evaluate('document.activeElement.id') == 'q' and p.input_value('#q') == '' and not errs, errs
+    finally:
+        br.close()
+
+
 def test_time_line_and_finished():
     h = sr.page_helpers(_j())
     assert 'Nothing ran' in dt.time_line(h, _j()) and 'Nothing finished yet' in dt.finished(h, _j())

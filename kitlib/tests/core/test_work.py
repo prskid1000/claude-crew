@@ -161,6 +161,22 @@ def test_claims_roles_and_replaced_agents(units, monkeypatch):
             work.join_unit('T1.web', 'c3', 's', step=step, attempt=attempt)
 
 
+@pytest.mark.parametrize('closed', [None, 'closed: kit/x landed'])
+def test_a_closed_handover_ends_its_unit(units, monkeypatch, closed):
+    from bossy.lib import board
+    k = work.join_unit(work.reserve_unit('T1.web'), 'a1', 's')[1]
+    ho = {'agent': 'kitty-1', 'session': 's1', 'unit': k, 'status': 'left', 'handoffBrief': 'x.md', 'beat': board.paths.kit_stamp(), 'continuedBy': closed}
+    monkeypatch.setattr(board, 'read_json_files', lambda *a: [ho])
+    monkeypatch.setattr(board, 'handoff_done', lambda *a: 'kit/x landed')
+    board.handoffs(close=False)
+    assert not work.read('T1.web').get('done')   # a look only
+    if not closed:
+        ho['_file'] = osp.join(kit_path('board', create=True), 's1.json')
+        jsonio.write_state(ho['_file'], ho)
+    assert board.handoffs(close=True) == [] and work.read('T1.web')['done']
+    assert work.reserve_unit('T1.api').startswith('T1.api#1-')
+
+
 def test_restored_record_and_old_number(units):
     """The newest write is damaged: the copy is used, its open effect is unknown, and the same number with another token is refused."""
     k = work.join_unit(work.reserve_unit('T1.web'), 'a1', 's')[1]
