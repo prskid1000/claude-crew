@@ -504,6 +504,7 @@ def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', batch=['g/a!1, b!2'])]) == runs[0]
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T11:00:00+00:00', mrs=['a!1'])]) is None   # deployed again since
     assert prepare.tested_on_deploy('t', ['a!1'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['b!2'])]) is None   # its deploy unproven
+    assert prepare.tested_on_deploy('t', ['a!1', 'b!2'], 'hm-st', [rec('2026-12-20T09:00:00+00:00', mrs=['a!1'])]) is None   # a newer fix without a record
     from pokey.lib.finalize import deployed_before, when   # finalize's late merges: the same records, a batch deploy covers too
     t0 = when('2026-12-20T10:00:00+00:00')
     assert deployed_before('g/a!1', 'hm-st', t0, [rec('2026-12-20T09:00:00+00:00', batch=['b!2, g/a!1'])])
@@ -521,7 +522,12 @@ def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):
         mp.setattr(common, '_hook', lambda n: lambda tid, tk: {'waitsOn': ['p1'], 'wave': ''})
         mp.setattr(prepare, 'read_state', lambda f: {'track': {'mrs': ['b!2']}})
         assert prepare.waits_on_not_live('t1', {}, 'hm-st', lambda mrs, t: [{'mr': 'b!2', 'state': 'NOT-DEPLOYED'}]) == ['p1']
-    from _kit import tracker
+        from _kit import tracker
+        mp.setattr(prepare, 'read_state', lambda f: None)   # no known MR: its status decides
+        mp.setattr(tracker, 'status_is', lambda st, ks: st in ks)
+        for st, held in (('inProgress', ['p1']), ('', ['p1']), ('closed', []), ('inTest', [])):
+            mp.setattr(tracker, 'get_task', lambda t, st=st: {'status': st})
+            assert prepare.waits_on_not_live('t1', {}, 'hm-st', None) == held, st
     from pokey.lib import targets
     monkeypatch.setattr(tracker, 'get_task', lambda t: {'name': 'one', 'description': 'x'})
     monkeypatch.setattr(targets, 'resolve_target', lambda tl, t: {'name': t})
@@ -652,7 +658,7 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
         at.write_text('{}', encoding='utf-8')
         return r['closed'], r['failedTesting'], 'stays in test' in texts['S5']
     five, none = {'pass': 5, 'fail': 1, 'failIds': ['C5']}, {'pass': 0, 'fail': 1, 'failIds': ['X2']}
-    assert with_other(five, True) == (True, False, False) == with_other(five, True, d / 'round-1' / 'finalize.json')
+    assert with_other(five, True) == (True, False, False) == with_other(five, True, d / 'round' / 'finalize.json')
     assert with_other({**five, 'pass': 0}, True) == (False, False, True)
     assert with_other(none, True) == (False, True, False) == with_other(none, False)   # failed testing: the comment never says it stays in test
     checks[:] = [{'id': 'C8', 'subtask_id': 'S5', 'result': 'OUT_OF_SCOPE'}]

@@ -275,3 +275,117 @@ def test_results_keep_the_day_they_were_tested(tmp_path, monkeypatch):
     rf.unlink()
     results.use_retry_results(str(d))   # adopted, not tested now
     assert os.path.getmtime(rf) == day + 60
+
+
+def test_one_task_owns_every_row(pub):
+    """A failure with a wrong or missing task id still fails the item's only task."""
+    for k, bad in enumerate(('OTHER', '')):
+        r = pub.publish(_run(f'r{k}', A=['S1']), 'A', [_row('C1', 'S1'), _row('C2', bad, 'FAIL')], tested=k)['subtasks'][0]
+        assert r['failedTesting'] and r['total'] == 2 and '(C2)' in pub.texts['S1'], r
+
+
+def test_a_retest_drops_only_the_failures_it_ran_again(pub):
+    """Asked for two checks, one left out: the other item's old failure stands; its own earlier round's keeps the task open."""
+    run = _run('r1', A=['S1'], B=['S1'])
+    run['items'][1].update(retest=True, only=['T1', 'T3'])
+    pub.publish(run, 'A', [_row('T1', 'S1', 'FAIL'), _row('T3', 'S1', 'FAIL')])
+    r = pub.publish(run, 'B', [_row('T3', 'S1')])['subtasks'][0]
+    assert r['failedTesting'] and '(A/T1)' in pub.texts['S1'], (r, pub.texts)
+    alone = _run('r2', A=['S2'])
+    alone['items'][0].update(retest=True, only=['T1', 'T3'])
+    r = pub.publish(alone, 'A', [_row('T3', 'S2')])['subtasks'][0]
+    assert not r['closed'] and 'no row for T1' in r['keptOpen'], r
+    assert pub.publish(alone, 'A', [_row('T3', 'S2'), _row('t1', 'S2')])['subtasks'][0]['closed']
+
+
+def test_a_follow_up_takes_off_the_checks_left_for_it(pub):
+    """A leaves C2 for the phone lane; its follow-up AA closes the task by passing it, not by passing another one."""
+    run = _run('r1', A=['S1'])
+    pub.publish(run, 'A', [_row('C1', 'S1'), _row('C2', 'S1', 'PENDING')])
+    run['items'].append({'code': 'AA', 'subtasks': [{'id': 'S1'}], 'only': ['C2']})
+    assert not pub.publish(run, 'AA', [_row('C9', 'S1')])['subtasks'][0]['closed']
+    r = pub.publish(run, 'AA', [_row('C2', 'S1')])['subtasks'][0]
+    assert r['closed'] and '2 of 2 checks pass' in pub.texts['S1'], (r, pub.texts)
+
+
+@pytest.mark.parametrize('old, new', [('FAIL', 'PASS'), ('PASS', 'FAIL')])
+def test_corrected_results_are_published_in_full(pub, old, new):
+    """Changed rows without -Force: comment, report and status follow; the same rows again write nothing."""
+    run = _run('r1', A=['S1'])
+    pub.publish(run, 'A', [_row('C1', 'S1', old)])
+    pub.publish(run, 'A', [_row('C1', 'S1', new)])
+    assert pub.status['S1'] == {'PASS': 'closed', 'FAIL': 'failedTesting'}[new] and f"{int(new == 'PASS')} of 1 checks pass" in pub.texts['S1'], pub.texts
+    pub.texts.clear()
+    pub.publish(run, 'A', [_row('C1', 'S1', new)])
+    assert not pub.texts
+
+
+def test_subtasks_of_a_failed_parent_follow_later(pub, monkeypatch, capsys):
+    """Subtasks that could not be read are set by the next finalize."""
+    from _kit import tracker
+    run, rows = _run('r1', A=['S1']), [_row('C1', 'S1', 'FAIL')]
+
+    def down(i):
+        raise RuntimeError('503')
+    monkeypatch.setattr(tracker, 'get_task', down)
+    assert pub.publish(run, 'A', rows)['subtasks'][0]['kidsLeft'] and 'run finalize -Code A again' in ''.join(capsys.readouterr())
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': 'inTest', 'subtasks': [{'id': 'K1', 'status': 'inTest'}, {'id': 'K2', 'status': 'open'}]})
+    r = pub.publish(run, 'A', rows)['subtasks'][0]
+    assert 'kidsLeft' not in r and pub.status == {'S1': 'failedTesting', 'K1': 'failedTesting'}, (r, pub.status)
+
+
+def test_a_fix_merged_during_the_test_or_not_readable_keeps_the_task_open(pub, monkeypatch, tmp_path):
+    """The test starts with its first picture, not with a file written at the publish; an MR the host does not answer for is no 'nothing newer'."""
+    from _kit import host
+    shot = tmp_path / 'r1' / 'A' / 'shots' / 'A-C1_01_x.png'
+    shot.parent.mkdir(parents=True)
+    shot.write_text('x', encoding='utf-8')
+    late = tmp_path / 'r1' / 'A' / 'evidence' / 'A-C1_02_x.txt'
+    late.parent.mkdir()
+    late.write_text('x', encoding='utf-8')
+    os.utime(shot, (1.8e9, 1.8e9))
+    os.utime(late, (1.8e9 + 3600, 1.8e9 + 3600))
+    run = _run('r1', A=['S1'])
+    run['items'][0]['subtasks'][0]['mrs'] = 'g/a!1'
+    monkeypatch.setattr(host, 'host_project', lambda r, raw=False: r)
+    monkeypatch.setattr(host, 'invoke', lambda *a: {'merged_at': '2027-01-15T08:30:00+00:00'})   # 30 min after the first picture
+    r = pub.publish(run, 'A', [_row('C1', 'S1')])['subtasks'][0]
+    assert r['late'] == ['g/a!1'] and not r['closed'], r
+    for answer in (None, {}):
+        monkeypatch.setattr(host, 'invoke', lambda *a, v=answer: v)
+        r = pub.publish(run, 'A', [_row('C1', 'S1')])['subtasks'][0]
+        assert not r['closed'] and 'g/a!1 could not be read' in r['keptOpen'], r
+    monkeypatch.setattr(host, 'invoke', lambda *a: {'merged_at': '2027-01-15T07:00:00+00:00'})
+    assert pub.publish(run, 'A', [_row('C1', 'S1')])['subtasks'][0]['closed']
+
+
+def test_a_refused_comment_ends_the_publish_red(tmp_path, monkeypatch, capsys):
+    """No comment and no status written: EXIT=1, so the caller's repeat runs."""
+    from pokey.lib import finalize as fz, finalize_publish as fp, targets
+    d = tmp_path / 'r1' / 'A'
+    d.mkdir(parents=True)
+    (tmp_path / 'r1' / 'run.json').write_text(json.dumps({'title': 'r', 'target': 'stage', 'items': [{'code': 'A', 'subtasks': [{'id': 'S1'}]}]}), encoding='utf-8')
+    (d / 'results.json').write_text(json.dumps({'checks': [_row('C1', 'S1')]}), encoding='utf-8')
+    monkeypatch.setattr(targets, 'seat_data', lambda leaf: [])
+    monkeypatch.setattr(fz, '_prose', lambda *a: [])
+    monkeypatch.setattr(fz, 'kit_caused_fails', lambda *a: [])
+    rec = {'id': 'S1', 'commentFailed': True}
+    monkeypatch.setattr(fp, '_publish', lambda *a: {'doc': 'd', 'subtasks': [rec]})
+    assert fz.finalize(run_dir=str(tmp_path / 'r1'), code='A', report='md') == 1 and 'EXIT=1' in capsys.readouterr().out
+    del rec['commentFailed']
+    assert fz.finalize(run_dir=str(tmp_path / 'r1'), code='A', report='md') == 0
+
+
+def test_a_new_round_starts_without_the_old_pictures(tmp_path):
+    """The archived round takes its pictures with it; a round that never had a result keeps them."""
+    from pokey.lib.finalize import _gather
+    from pokey.lib.retest import archive_round
+    d = tmp_path / 'A'
+    (d / 'shots').mkdir(parents=True)
+    (d / 'shots' / 'A-C1_01_x.png').write_text('old', encoding='utf-8')
+    assert not archive_round(str(tmp_path), 'A') and (d / 'shots').is_dir()
+    (d / 'results.json').write_text('{}', encoding='utf-8')
+    archive_round(str(tmp_path), 'A')
+    assert not (d / 'shots').exists() and [p.read_text(encoding='utf-8') for p in d.glob('round*/shots/*.png')] == ['old']
+    lost = _gather(str(d), str(tmp_path), 'A', {'checks': [{'id': 'C1', 'evidence': ['A-C1_01_x.png']}]}, True, 'results.json')[2]
+    assert [n for _, n in lost] == ['A-C1_01_x.png']   # cited by the new round, not taken from the old one

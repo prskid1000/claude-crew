@@ -1,7 +1,7 @@
 """pokey prepare: create a test-only run directory from a job (run.json, lead-notes.md skeleton, Left out); -RunDir: name it;
 -Wait: detached once per job text. Usage: verb `prepare` (pokey.py VERBS). Last line RUN <summary JSON: runDir, file, counts>.
 Exit codes: 0 ok · 1 crash · 2 usage · 4 WAITING (-Wait: run it again).
-Sections: L15-130 guide doc · L133-496 deploy rows · L499-536 wait"""
+Sections: L15-130 guide doc · L133-508 deploy rows · L511-548 wait"""
 import json, os, os.path as osp, re, shutil, subprocess, sys, time
 
 from _kit import cli, paths
@@ -154,14 +154,23 @@ def split_live_parts(dep):
 
 
 def waits_on_not_live(tid, tk, target, dep_fn=deployed_rows):
-    """Return prerequisite task IDs whose MRs are not yet live on target (keeps task untested, never failedTesting)."""
+    """Return prerequisite task IDs whose MRs are not yet live on target, or with no known MR and no closed or live status (keeps task untested, never failedTesting)."""
+    from _kit import tracker
     from pokey.lib.common import task_waits_on
     out = []
     for w in task_waits_on(tid, tk):
         wm = [x for x in (((read_state(paths.task_file(w)) or {}).get('track') or {}).get('mrs') or []) if x]
-        if wm and split_live_parts(dep_fn(wm, target))['notLive']:
+        if split_live_parts(dep_fn(wm, target))['notLive'] if wm else not _live_status(tracker, w):
             out.append(w)
     return out
+
+
+def _live_status(tracker, tid):
+    """The task is closed or already deployed by its status; not read: False."""
+    try:
+        return tracker.status_is(str((tracker.get_task(tid) or {}).get('status') or ''), ['promoted', 'inTest', 'closed'])
+    except Exception:
+        return False
 
 
 def deploy_records():
@@ -185,9 +194,10 @@ def last_deploy(mrs, target, records):
 
 def tested_on_deploy(tid, mrs, target, records):
     """The task's newest complete published result on target (task index envRuns: no NOT_TESTED, no PENDING) after last_deploy of its
-    MRs there; no record (deploy unproven) or none newer: None. A rerun selection leaves it out (dec-stopped)."""
+    MRs there; an MR without a record (its deploy unproven, maybe a newer fix) or none newer: None. A rerun selection leaves it out (dec-stopped)."""
     from _kit.clock import parse as parse_time
-    dep = last_deploy(mrs, target, records)
+    deps = [last_deploy(m, target, records) for m in mrs]
+    dep = max(deps) if deps and all(deps) else None
     runs = [(t, e) for e in (read_state(paths.task_file(tid)) or {}).get('envRuns') or [] if isinstance(e, dict) and str(e.get('env') or '') == target
             and not int(e.get('notTested') or 0) and not int(e.get('pending') or 0) and (t := parse_time(e.get('tested') or e.get('at')))]   # tested: before a later publish
     t, e = max(runs, key=lambda x: x[0], default=(None, None))
@@ -463,8 +473,10 @@ def _item_for(tid, tk, nm, in_list, job_t, g_spec):
     if lp['notLive']:
         return None, '', f"not live on {it['target']}: " + ', '.join(f"{r.get('mr')} {r.get('state')}" for r in lp['notLive'])
     if wo := waits_on_not_live(tid, tk, it['target']):
-        return None, '', f"waits on {', '.join(wo)}: not deployed on {it['target']} yet (untested, not failedTesting)"
-    if done := tested_on_deploy(tid, mrs, it['target'], deploy_records()):
+        return None, '', f"waits on {', '.join(wo)}: not deployed on {it['target']} yet, or no known MR (untested, not failedTesting)"
+    leaf = lambda v: str(v or '').split('/')[-1]
+    away = {leaf(r.get('mr')) for r in dep if str(r.get('state') or '').upper() == 'N/A'}   # never deployed here: no record to ask for
+    if done := tested_on_deploy(tid, [m for m in mrs if leaf(m) not in away], it['target'], deploy_records()):
         return None, '', (f"tested on this deploy: {done.get('run')} {done.get('code')}, pass {done.get('pass')} fail {done.get('fail')} ({done.get('at')}); "
                           'to test again: pokey.py retest')
     return it, doc, ''
