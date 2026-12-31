@@ -263,7 +263,7 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
     assert seen[0] == 'LX' and seen[1] != 'LX' and seen[2] != 'LX' and seen[3:] == ['LS', 'LL']
     with pytest.MonkeyPatch.context() as mp:   # duplicate score counts both titles: a short title inside a long one is no match, a near copy is
         mp.setattr(T, 'statuses', lambda: {'todo': ['to do']})
-        mp.setattr(T, 'get_tasks', lambda lid, st='': [{'id': 'g1', 'name': 'Traffic sheet HE and HM'}, {'id': 'g2', 'name': '[Bug] Traffic sheet slow on subcontracted legs'}])
+        mp.setattr(T, 'get_tasks', lambda lid, st='', strict=False: [{'id': 'g1', 'name': 'Traffic sheet HE and HM'}, {'id': 'g2', 'name': '[Bug] Traffic sheet slow on subcontracted legs'}])
         hits = T.similar_tasks('[Bug] Traffic sheet runs one extra query per subcontracted leg (Nicholls 20-30 s loads)', 'L1')
         assert [h['id'] for h in hits] == [] and [h['id'] for h in T.similar_tasks('Traffic sheet slow on subcontracted legs', 'L1')] == ['g2']
     with pytest.raises(ValueError, match='ask'):   # tracker bug without -Parent is top=True only
@@ -274,7 +274,7 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
     assert b1['id'] and b2['id'] == b1['id'] and b2['action'] == 'appended'
     with pytest.MonkeyPatch.context() as mp:   # no -List and no default: refused before any list is read; tracker.bugList is the default; other titles are never read
         reads, gets = [], []
-        mp.setattr(T, 'get_tasks', lambda lid, st='': reads.append(lid) or [{'id': 'o1', 'name': '[Bug] Other thing'}, {'id': 'o2', 'name': '[Bug] Watch y'}])
+        mp.setattr(T, 'get_tasks', lambda lid, st='', strict=False: reads.append(lid) or [{'id': 'o1', 'name': '[Bug] Other thing'}, {'id': 'o2', 'name': '[Bug] Watch y'}])
         mp.setattr(T, 'get_task', lambda i, fresh=False: gets.append(i) or {})
         mp.setattr(T, 'new_task', lambda lid, *a, **k: {'id': f'new-in-{lid}'})
         mp.setattr(T, 'value', lambda k, d=None: ['LX', 'LY'] if k == 'trackerLists' else d)
@@ -581,7 +581,7 @@ def test_report_is_a_summary_and_a_drive_link_on_every_tracker(tr, tmp_path, mon
     def upload(exe, a, **k):
         p = next(x for x in a if x.endswith('.html'))
         sent.append((osp.basename(p), osp.isfile(p), p))
-        return SimpleNamespace(out=json.dumps({'files': {osp.basename(p): {'link': 'https://d/1'}}}), err='')
+        return SimpleNamespace(out=json.dumps({'files': {osp.basename(p): {'link': 'https://d/1'}}}), err='[evidence] app.log: secrets redacted before upload')   # a note is no failure
     monkeypatch.setattr(proc, 'run_exe', upload)
     assert T.attach_or_link('T1', str(f), '')['how'] == 'drive' and posts[-1] == 'Report (html): 1 section(s), 2 line(s) [Report](https://d/1)'
     assert re.fullmatch(r'report-[0-9A-F]{8}\.html', sent[0][0]) and sent[0][1] and not osp.exists(sent[0][2])   # the temp copy is gone
@@ -639,6 +639,10 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
     assert R.prio_name('3', 'A B C D') == 'C' and R.prio_name('x', 'A') == 'x' and R.base('NOPE_ENV') == '<NOPE_ENV>'
     rows = R.tag_prune_rows('s', ['a', 'b', 'kit-x'], [], lambda t: 0 if t == 'a' else 1, lambda t: None, keep='kit-')
     assert [r['result'] for r in rows] == ['would delete', 'skipped (in use)', 'skipped (status label)']
+    did = []
+    monkeypatch.setattr(T, 'tr_cli', lambda exe, a: did.append(a) or '{"id": "T1", "assignees": [{"id": 7}, {"id": 123}]}')
+    CU.assign({'id': 'T1', 'assignee': '123'})
+    assert did[-1] == ['task', 'edit', 'T1', '--assignee', '123', '--remove-assignee', '7']   # the earlier owner comes off
     monkeypatch.setattr(T, 'tr_cli', lambda exe, a: "Status changed: 'Open' -> 'done'\r\n\r\n---\r\nQuick actions:\r\n  View:  clickup task view T1\r\n  JSON:  clickup task view T1 --json\r\n\nwarning: slow")
     assert CU.status({'id': 'T1', 'status': 'done'}).split('\n') == ["Status changed: 'Open' -> 'done'", 'warning: slow']   # no CLI tips after the result
     monkeypatch.setattr(T, 'tr_cli', lambda exe, a: (_ for _ in ()).throw(RuntimeError('HTTP 401 Team not authorized')))   # an unknown id, or a token without the workspace
@@ -716,6 +720,120 @@ def test_outbox_cut_or_stopped_sends_each_comment_once(kit_env, monkeypatch):
 @pytest.mark.parametrize('check', ['queued', 'sent', 'real'])
 def test_outbox_case_holds(kit_env, monkeypatch, check):
     assert _outbox(kit_env, monkeypatch)[check]
+
+
+LOST = 'dial tcp: lookup api.example: i/o timeout'
+
+
+@pytest.fixture
+def fake(kit_env, monkeypatch):
+    """A tracker of one task and its comments; net: the verbs that fail with `says`."""
+    import types
+    f = types.SimpleNamespace(net=set(), says=LOST, sent=[], there=[], task={'id': 'o/r#9', 'name': 'n', 'status': 'review', 'list': '', 'subtasks': []})
+
+    def verb(name, do):
+        def run(a, v):
+            if name in f.net:
+                raise RuntimeError(f.says)
+            if name not in ('view', 'comments', 'url'):
+                f.sent.append(name)
+            return do(a)
+        return run
+    acts = {'view': lambda a: dict(f.task), 'status': lambda a: f.task.update(status=a['logical']) or 'ok', 'comments': lambda a: [dict(c) for c in f.there], 'url': lambda a: 'u',
+            'comment': lambda a: f.there.append({'id': str(len(f.there) + 1), 'text': a['text']}) or {'id': str(len(f.there))},
+            'comment-edit': lambda a: next(c for c in f.there if c['id'] == a['comment']).update(text=a['text']) or 'ok'}
+    monkeypatch.setitem(adapters.ADAPTERS.setdefault('tracker', {}), 'fake', {k: verb(k, v) for k, v in acts.items()})
+    T._MEMO.clear()
+    T._ST.update(owner=None, me=None, statuses=None, init=False)
+    kitfn('_kit.tracker', 'init')('fake')
+    from crafty.lib import task_status
+    monkeypatch.setitem(task_status._SCOPES, 'set', {})
+    yield f
+    T._ST.update(statuses=None, init=False)
+
+
+def test_a_kit_comment_is_changed_later_never_posted_twice(fake):
+    """Kit review N59: an edit or a list lost on the network ended in a second comment; the newest text wins, whenever it is sent."""
+    T.set_comment('o/r#9', 'qa-result', 'first')
+    for lost in ({'comment-edit'}, {'comment-edit', 'comments'}):
+        fake.net = lost
+        assert T.set_comment('o/r#9', 'qa-result', f'second {len(lost)}').startswith('QUEUED kit-comment')
+    fake.net = set()
+    assert [x.split()[0] for x in T.flush_outbox()] == ['SENT'] and [c['text'] for c in fake.there] == ['second 2']
+    fake.net = {'comment-edit'}
+    T.set_comment('o/r#9', 'qa-result', 'old')
+    fake.net = set()
+    T.set_comment('o/r#9', 'qa-result', 'new')
+    assert T.flush_outbox() == [] and [c['text'] for c in fake.there] == ['new']
+
+
+def test_a_status_is_not_written_unseen(fake):
+    """N592, N413: an unread task waits in the outbox, any other read error is raised; a queued status never goes over a newer one."""
+    fake.net = {'view'}
+    assert T.set_status('o/r#9', 'inProgress', 'again').startswith('QUEUED') and not fake.sent
+    with pytest.raises(RuntimeError, match='only after a deploy'):   # the gates are asked before it is queued
+        T.set_status('o/r#9', 'inTest')
+    fake.says = 'boom'
+    with pytest.raises(RuntimeError, match='boom'):
+        T.set_status('o/r#9', 'inProgress', 'again')
+    fake.net, fake.says = set(), LOST
+    assert T.flush_outbox()[0].startswith('SENT') and fake.task['status'] == 'inProgress'
+    fake.net = {'status'}
+    T.set_status('o/r#9', 'failedTesting', 'it fails')
+    fake.net, fake.task['status'] = set(), 'closed'
+    assert T.flush_outbox()[0].startswith('DROPPED status o/r#9 -> failedTesting') and fake.task['status'] == 'closed'
+    fake.task['status'] = 'inProgress'
+    fake.net = {'status'}
+    for s in ('review', 'failedReview'):
+        T.set_status('o/r#9', s, 'why')
+    fake.net = set()
+    assert [x.split()[0] for x in T.flush_outbox()] == ['SENT', 'SENT'] and fake.task['status'] == 'failedReview'   # the kit's own moves, in order
+
+
+def test_a_queued_comment_is_never_lost(fake):
+    """N237: a refused login keeps the row; one given up keeps its text beside the queue and says where."""
+    from _kit import jsonio, paths
+    fake.net = {'comment'}
+    T.add_comment('o/r#9', 'three words here')
+    fake.says = 'HTTP 401 token expired'
+    assert T.flush_outbox()[0].startswith('QUEUED comment o/r#9') and osp.exists(paths.kit_path('outbox'))
+    fake.says = 'HTTP 422 refused'
+    said = T.flush_outbox()[0]
+    kept = paths.kit_path('outbox') + '.gaveup'
+    assert said.startswith('GAVE UP comment') and kept in said and 'three words here' in said and not osp.exists(paths.kit_path('outbox'))
+    assert json.loads(jsonio.read_text(kept))['arg'] == 'three words here'
+
+
+def test_an_unread_part_is_no_answer_to_the_duplicate_check(tr, monkeypatch):
+    """N594: one list of two that cannot be read: the create says UNKNOWN; a status name a list does not have is no lost part."""
+    tr('none')
+    monkeypatch.setattr(T, 'value', lambda k, d=None: ['L1', 'L2'] if k == 'trackerLists' else d)
+    said = {'L2': LOST}
+
+    def rows(verb, a):
+        if verb == 'list' and a['list'] in said:
+            raise RuntimeError(said[a['list']])
+        return []
+    monkeypatch.setattr(T, 'tr_a', rows)
+    monkeypatch.setattr(T, 'hook', lambda n, h=T.hook: (lambda st, sc: [st]) if n == 'role_names' else h(n))
+    with pytest.raises(RuntimeError, match='i/o timeout'):
+        T.similar_tasks('Export orders weekly')
+    assert T.get_tasks('', 'review') == []   # other readers: a warning
+    said['L2'] = 'Status does not exist'
+    assert T.similar_tasks('Export orders weekly') == []
+
+
+def test_a_write_is_sent_once_after_a_timeout(monkeypatch):
+    """N593: a checklist write and an API write with 'status' in its address counted as reads and were sent up to three times."""
+    from _kit import net, proc
+    monkeypatch.setattr(T, 'DRY', False)
+    monkeypatch.setattr(proc, 'which', lambda x: x)
+    seen = {}
+    monkeypatch.setattr(net, 'retry', lambda call, tries=None, connect=False: seen.update(once=connect) or proc.ExeResult(0, '{}', ''))
+    for args, once in ((['task', 'checklist', 'item', 'add', 'c1', 'x'], True), (['task', 'checklist', 'add', 't', 'n'], True), (['api', '-X', 'POST', 'x/statuses/9'], True),
+                       (['status', 'set', 'done', 't'], False), (['task', 'view', 't'], False), (['api', 'x/status'], False)):
+        T.tr_cli('cli', args)
+        assert seen['once'] is once, args
 
 
 def test_failed_review_falls_back_to_in_progress(tr, monkeypatch):

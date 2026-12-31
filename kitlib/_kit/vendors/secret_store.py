@@ -86,8 +86,8 @@ def _read(f):
 
 
 def _write(f, d):
-    with open(f, 'w', encoding='utf-8', newline='') as fh:
-        fh.write(json.dumps(d, indent=2, ensure_ascii=False))
+    from ..jsonio import write_atomic
+    write_atomic(osp.realpath(f), json.dumps(d, indent=2, ensure_ascii=False))   # every login at once or none; a link stays one
 
 
 def _file_get(a, v):

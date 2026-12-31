@@ -6,7 +6,7 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env drop -File <f> -Lines <a-b> -Agent <id> [-Seen <stamp>]: comment lines of an env file in your own worktree: shown masked, then deleted
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L16-79 names · L82-180 values · L183-388 view · L391-651 verbs"""
+Sections: L16-79 names · L82-180 values · L183-388 view · L391-679 verbs"""
 import json
 import os
 import re
@@ -637,13 +637,41 @@ def env_(do='', *, file='', key='', value=None, from_store='', from_file='', lin
 env_.__kit_secret__ = ('value',)   # never in a log (cli.safe_tokens)
 
 
-def _show_key(text, leaf, key):
-    """One key's state: absent (exit 1), empty, set (its plain value or masked): read from the view, so it shows no more than that."""
-    shown, last = view(text, leaf), key.rsplit('.', 1)[-1]
-    if leaf.lower().endswith('.json') or not leaf and text.lstrip()[:1] in ('{', '['):
-        hit = [(k, v) for k, v, _ in _walk(json.loads(shown)) if k in (key, last)] if not shown.startswith(MASK) else []
+def _json_paths(o, at=''):
+    """(dotted path, value) of every leaf; a list adds no step; {name: X, value: Y} rows count as X = Y."""
+    if isinstance(o, dict):
+        named = _row_name(o)
+        for k, v in o.items():
+            yield from _json_paths(v, '.'.join(x for x in (at, str(named) if named and k.lower() in ('value', 'val') else str(k)) if x))
+    elif isinstance(o, list):
+        for v in o:
+            yield from _json_paths(v, at)
     else:
-        hit = [(m.group(1), m.group(2)) for m in re.finditer(r'(?m)^[ \t-]*(?:export\s+)?([A-Za-z_][\w.-]*)[ \t]*[=:][ \t]*(.*)$', shown) if m.group(1) in (key, last)]
+        yield at, o
+
+
+def _line_paths(shown):
+    """(dotted path, value) of every key line: a 'key:' without a value holds the deeper lines below it."""
+    open_ = []   # (indent, path)
+    for m in re.finditer(r'''(?m)^([ \t]*(?:-[ \t]+)*)(?:export[ \t]+)?["']?([A-Za-z_][\w.-]*)["']?[ \t]*([=:])[ \t]*(.*?)[ \t\r]*$''', shown):
+        at = len(m.group(1))
+        while open_ and open_[-1][0] >= at:
+            open_.pop()
+        path = (open_[-1][1] + '.' if open_ else '') + m.group(2)
+        yield path, m.group(4)
+        if m.group(3) == ':' and re.fullmatch(r'(?:[&!]\S+[ \t]*)*(?:#.*)?', m.group(4)):
+            open_.append((at, path))
+
+
+def _show_key(text, leaf, key):
+    """One key's state: absent (exit 1), empty, set (its plain value or masked): read from the view, so it shows no more than that.
+    A dotted key is the whole path; a bare one is found at the end of any path, each shown whole."""
+    shown = view(text, leaf)
+    if leaf.lower().endswith('.json') or not leaf and text.lstrip()[:1] in ('{', '['):
+        rows = list(_json_paths(json.loads(shown))) if not shown.startswith(MASK) else []
+    else:
+        rows = list(_line_paths(shown))
+    hit = [(k, v) for k, v in rows if k == key or '.' not in key and k.endswith('.' + key)]
     for k, v in hit:
         print(f"{k}: {'empty' if v in (None, '') else f'set ({v})'}")
     if not hit:

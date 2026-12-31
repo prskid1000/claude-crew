@@ -83,6 +83,20 @@ def test_the_text_decides_for_local_files(tmp_path, name, text, want):
     assert pf.tier(str(f), [f.as_posix().lower()]) == 'store'
 
 
+@pytest.mark.parametrize('name, text', [('a.yml', 'spring:\n  redis:\n    apiKey: hunter\n  datasource:\n    url: here\n'), ('a.json', '{"spring": {"redis": {"apiKey": "hunter"}, "datasource": {"url": "here"}}}'),
+                                        ('a.properties', 'spring.redis.apiKey=hunter\nspring.datasource.url=here\n')])
+def test_env_show_takes_a_dotted_key_whole(tmp_path, capsys, name, text):
+    """Kit review N517: asked for a.b.key it answered for any other block's key of that name."""
+    f = tmp_path / name
+    f.write_text(text, encoding='utf-8')
+    show = lambda k: (pf.env_('show', file=str(f), key=k), capsys.readouterr().out)   # noqa: E731
+    assert show('spring.datasource.apiKey') == (1, 'spring.datasource.apiKey: not there\n')
+    assert show('spring.datasource.url') == (0, 'spring.datasource.url: set (here)\n')
+    for k in ('apiKey', 'spring.redis.apiKey'):   # a bare key: each place, by its whole path
+        rc, out = show(k)
+        assert rc == 0 and out.startswith('spring.redis.apiKey: set (') and 'hunter' not in out
+
+
 def test_env_set_shows_no_value(tmp_path, monkeypatch, capsys):
     from _kit.vendors import secret_store
     monkeypatch.setattr(pf, '_stores', lambda: [(tmp_path / 'store.json').as_posix().lower()])

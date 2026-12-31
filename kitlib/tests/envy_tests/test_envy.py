@@ -14,6 +14,9 @@ from helpers import running_step as _running_step
 
 def test_env_lease_of_a_running_step_survives_prune(kit_env, monkeypatch):
     """envy/lib/state.py prune: a quiet env lease past its grace stays while its agent's workflow step runs."""
+    import datetime
+
+    from _kit import leases
     from envy.lib import state
     _running_step(monkeypatch, 'step:env-agent@L1')
     old = {'agent': 'env-agent', 'lane': 'L1', 'session': '', 'holderPid': 0, 'seen': '2026-01-01T00:00:00Z', 'graceMin': 1}
@@ -22,6 +25,9 @@ def test_env_lease_of_a_running_step_survives_prune(kit_env, monkeypatch):
     assert 'env-agent' in st['leases'] and 'env-agent' in st['holds']
     _running_step(monkeypatch, 'step:other@L2')
     st = {'leases': {'env-agent': dict(old)}, 'holds': {'env-agent': dict(old)}, 'notices': {}, 'requests': []}
+    state.prune(st, 'shop')
+    assert st['leases'] and st['holds']   # the first dead look starts the grace
+    monkeypatch.setattr(leases, '_dead_since', lambda l, now, alive=False: now - datetime.timedelta(minutes=2))
     state.prune(st, 'shop')
     assert st['leases'] == {} and st['holds'] == {}
 

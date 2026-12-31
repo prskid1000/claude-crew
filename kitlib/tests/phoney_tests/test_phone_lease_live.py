@@ -1,6 +1,8 @@
 """phone leases use the full _kit.leases (a running workflow step keeps its lease live); envy and phoney keep no copy of the
 _kit params / leases / gate helpers (envy's own cases: envy_tests/test_envy.py).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area phone-lease-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime
+
 from _kit import leases
 from helpers import running_step as _running_step
 
@@ -15,6 +17,8 @@ def test_phone_lease_of_a_running_step_is_live(kit_env, monkeypatch):
     _running_step(monkeypatch, 'step:other@L2')
     monkeypatch.setenv('KIT_PARAM_IDLE_GRACEMINUTES', '2')
     l = {'agent': 'ph', 'lane': 'L9', 'session': '', 'holderPid': 0, 'seen': '2026-01-01T00:00:00Z'}
+    assert phone.update_lease(l) is True   # the first dead look starts the grace
+    monkeypatch.setattr(leases, '_dead_since', lambda l, now, alive=False: now - datetime.timedelta(minutes=3))
     assert phone.update_lease(l) is False and l['graceMin'] == 2.0 and l['released'] is True
     assert 'ph' in (params.read_params().get('released') or {})
 
