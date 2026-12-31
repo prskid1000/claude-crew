@@ -51,6 +51,15 @@ def test_lint_reads_once(kitbag, tmp_path, monkeypatch):
     assert len(reads) == 3 and kitbag.py_tree(src) is not tree and kitbag.py_nodes(tree) == list(ast.walk(tree))
 
 
+def test_a_changed_note_is_linted_again(kitbag, tmp_path):
+    """N114: the key of the reused clean lint left out notes/, so a note changed in the 30 minutes after it reached main unchecked."""
+    from types import SimpleNamespace
+    (tmp_path / 'notes').mkdir()
+    k = SimpleNamespace(dir=str(tmp_path), files=[], texts={}, repo_files=['notes/a.md'], local_only=[])
+    keys = {(tmp_path / 'notes' / 'a.md').write_text(t, encoding='utf-8') and kitbag.lint_key(k, {}) for t in ('one', 'two', 'one')}
+    assert len(keys) == 2
+
+
 def test_lint_parts_side_by_side(kitbag, monkeypatch, capsys):
     """A child's rows count only when it read the same files; one that failed or saw others is named and its steps run here."""
     limits = []
@@ -551,3 +560,8 @@ def test_agent_spawn_wants_a_short_listing_and_a_router_need(kitbag):
     row = '| R9 | x | `opsy` agent; needs the env |\n| R3 | y | `kitty` agent |\n'
     assert kitbag.agent_spawn_gaps('opsy', 'Deploys. Not for: code (devy).', row) == []
     assert len(kitbag.agent_spawn_gaps('kitty', 'Spawned by the coordinator. Not for: x.', row)) == 2
+
+
+def test_agent_window_is_100k_or_more(kitbag):
+    bad = lambda v: kitbag.schema_errors(kitbag.frontmatter(f'---\nname: da\ndescription: "A. Not for: b."\nautoCompactWindow: {v}\n---\n'), kitbag.SCHEMAS['agent'], 'fm')
+    assert bad('100000') == bad('230000') == [] and all(bad(v) for v in ('99999', '230k', '0230000'))

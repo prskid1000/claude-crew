@@ -42,6 +42,9 @@ def test_rule_record_is_a_word_for_its_area(waiver):
     did = re.search(r'RECORDED (\S+) ', _text(rec)).group(1)
     ok = call('check', '-Id', did, '-Gate', GATES, '-Item', 'area-a')
     assert rec.returncode == 0 and ok.returncode == 0 and _text(ok).startswith('WORD ') and f'standing rule {rid}' in _text(ok)
+    call('rules', '-Revoke', rid)
+    no = call('check', '-Id', did, '-Gate', GATES, '-Item', 'area-a')
+    assert no.returncode == 1 and f'took back standing rule {rid}' in _text(no), _text(no)
 
 
 @pytest.mark.parametrize('check', [('-Gate', GATES, '-Item', 'area-b'), ('-Gate', 'merge', '-Item', 'area-a'), ('-Gate', 'deploy', '-Item', 'area-a'),
@@ -606,6 +609,9 @@ def test_deploy_holds_register_a_wait_and_a_hold_word(kit_env, kit_conf, capsys)
     capsys.readouterr()
     got = deploy_holds({'ask': ['env-a: svc!1', 'env-b: svc!2']})
     assert got['env-a']['state'] in ('waiting', 'due') and got['env-b']['state'] == 'held'
+    decide('record', gate='deploy', item='env-a', question='Deploy env-a?', answer='yes, deploy now', source='chat', by='owner', no_publish=True)
+    capsys.readouterr()
+    assert deploy_holds({'ask': ['env-a: svc!1']})['env-a']['state'] == 'go'   # a yes after a wait ends it
 
 
 def test_deploy_word_on_a_target_stem_is_refused(kit_env, kit_conf, capsys):

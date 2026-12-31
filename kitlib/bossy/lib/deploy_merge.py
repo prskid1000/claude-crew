@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-546 helpers · L549-683 list · L686-995 merge · L998-1137 mr · L1140-1241 pick · L1244-1294 resume"""
+Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1143 mr · L1146-1247 pick · L1250-1300 resume"""
 import collections, contextlib, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -471,21 +471,27 @@ def _host_ha(repo, rc):
 
 
 def _direct_mrs(ha, rc, mrs, tb):
-    """({n: MR}, mixed): every -Mrs MR of this repo is open and targets the deploy branch tb itself (a cherry-pick MR) -> the map; else ({}, some MR targets tb)."""
-    out, hit = {}, False
+    """({n: MR}, why): every -Mrs MR of this repo is open and targets the deploy branch tb itself (a cherry-pick MR) -> the map; else ({}, '' or why this list is refused:
+    only some target tb, or one was not read). Every MR is read first: the order of the list decides nothing."""
+    out, other, unread = {}, [], []
     for m in mrs:
         n = re.fullmatch(r'(?:([\w.-]+))?!(\d+)', util.mr_ref(m))
         if not n or (n.group(1) and n.group(1) not in (str(rc.get('name') or ''), str(ha.get('repo') or '').split('/')[-1])):
-            return {}, False
+            other.append(m)
+            continue
         try:
             g = khost.invoke('mr.get', {**ha, 'n': n.group(2)}, no_memo=True)
-        except Exception:   # noqa: BLE001 (an unreadable MR: not a direct merge; the deploy-MR path decides)
-            return {}, False
-        if not g or str(g.get('target_branch')) != tb:
-            return {}, hit
-        hit = True
-        out[n.group(2)] = g
-    return out, False
+        except Exception:   # noqa: BLE001 (any host error: its target is unknown)
+            g = None
+        if not g:
+            unread.append(m)
+        elif str(g.get('target_branch')) != tb:
+            other.append(m)
+        else:
+            out[n.group(2)] = g
+    if unread:
+        return {}, f"the code host did not show {', '.join(map(str, unread))}, so its target is unknown: run it again"
+    return ({}, f'-Mrs mixes MRs to {tb} with other MRs: run them separately') if out and other else (out, '')
 
 
 def _cherry_src(repo, head, upstream, tb):
@@ -744,7 +750,7 @@ def deploy_merge(*, repo, to, from_='', commit='', branch='', check='', push=Fal
         direct_ha = _host_ha(repo, rc)
         direct, mixed = _direct_mrs(direct_ha, rc, mrs, tb)
         if mixed:
-            print(f'REFUSED deploy merge: -Mrs mixes MRs to {tb} with other MRs: run them separately; nothing merged')
+            print(f'REFUSED deploy merge: {mixed}; nothing merged')
             return 1
     if direct:   # every commit must have an equal patch on the source line; -Commit = an MR head or a source-line commit
         if check:
