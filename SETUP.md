@@ -17,7 +17,7 @@ Secrets only in `*.local.*` files; layers and locks: "Org layer"; every switch: 
    login file), then:
    `bossy.py setup -Onboard -Template <file> [-Preset machine16|24|32|64] [-Root <repos dir>]` (org config kept, paths and
    counts for this machine, owner-only items and secrets dropped, a login stub with names only).
-3. By hand: `<host CLI> auth login`, `skills/pokey/targets.local.json`, `npm ci --prefix kitlib/pokey`, the repo clones, a UAC
+3. By hand: `<host CLI> auth login`, `skills/pokey/targets.local.json`, `npm install --prefix kitlib/pokey`, the repo clones, a UAC
    click if the container engine is stopped, `setup -Services -Apply`, the tenant restore (`skills/envy/references/db.md`).
 4. `setup -Check` until MISSING is 0 (`kitty` kinds setup / recover work the missing layers and ask only for MANUAL rows).
 5. Open Claude Code and say "set me up": the coordinator runs "Interview". The first idle sweep runs the essential kit
@@ -113,7 +113,7 @@ one option, the kit default first.
 | 3 wiring | L3.hooks, L3.settings, L3.allow | `core.hooksPath`, `settings.json` hooks ("Wiring"), `settings.local.json` | `bossy.py setup` |
 | | L3.mcp | `setup.mcp` server names in `.mcp.json` / `~/.claude.json` | `claude mcp add <name> ...` |
 | | L3.ideIgnore | VS Code in use: `<workspace>/.vscode/settings.json` `python.analysis.ignore` holds the runtime and worktree folders (IDE diagnostics on agent files reach the session) | MANUAL: WARN names the missing globs |
-| 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `kitlib/pokey` packages current | `git clone`, `npm ci --prefix kitlib/pokey`; JDK, Maven, Expo, venvs: `setup.checks`; shared installs: configuration.md "Dependency stores" |
+| 4 repos, toolchains | L4.repo, L4.pokey | each `repos[].checkout` is a clone; `kitlib/pokey` packages current | `git clone`, `npm install --prefix kitlib/pokey`; JDK, Maven, Expo, venvs: `setup.checks`; shared installs: configuration.md "Dependency stores" |
 | 5 local env | L5.runtime | `runtimes.*.isUp` (container engine, WSL) | WARN: a lease starts it; MANUAL only while `needsOwnerClickIf` answers |
 | | L5.size, L5.browser, L5.cacheTask | counts fit RAM, browser policies, the cache-flush task | `setup -Size -Apply`, `setup -BrowserPolicy` |
 | | L5.service, L5.services | "Services inventory", re-detected every run | `setup -Services -Apply` |

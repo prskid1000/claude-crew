@@ -5,7 +5,7 @@ import json
 import helpers
 import pytest
 from helpers import node_js
-from runner.test_helpers_workflow import RED, RUN_DIR, RUNS, buildy, built, check, checks, ci, labels_of, merged, need, run_workflow, step   # test_helpers_workflow.py: a change there runs this area too
+from runner.test_helpers_workflow import RED, RUNS, RUN_DIR, STEP, buildy, built, check, checks, ci, labels_of, merged, need, run_workflow, step   # test_helpers_workflow.py: a change there runs this area too
 
 
 @pytest.fixture(autouse=True)
@@ -459,10 +459,12 @@ def test_a_death_in_the_handoff_hold_or_follow_up_step_is_never_a_silent_pass():
     first = {**checks('F1', check('C1', 'PASS'), check('C2', 'NOT_TESTED', **env)), 'handoff': 'h.md'}
     more = {**checks('F1', check('C2', 'FAIL')), 'handoff': 'h2.md'}
     many = checks('F1', check('C2', 'FAIL'), check('C3', 'NOT_TESTED', **env), check('C4', 'NOT_TESTED', **env))
-    for hand in ([more], [many]):   # the next handoff dies; the retest dies
-        out = run_testy(0, {'test:F1': first, 'handoff:F1': hand}, 'retest')
-        r = out['result']['results'][0]
-        assert r['error'] and out['result']['unpublished'] == ['F1'] and '"C2"' in r['patch'] and '"FAIL"' in r['patch'], r
+    out = run_testy(0, {'test:F1': first, 'handoff:F1': [more], 'hold:F1': STEP})   # the next handoff dies (N381): held, with what was found
+    said = next(c['prompt'] for c in out['calls'] if c['label'] == 'hold:F1')
+    assert [h['code'] for h in out['result']['held']] == ['F1'] and '"C2"' in said and '"FAIL"' in said, out['result']
+    out = run_testy(0, {'test:F1': first, 'handoff:F1': [many]}, 'retest')   # the retest dies
+    r = out['result']['results'][0]
+    assert r['error'] and out['result']['unpublished'] == ['F1'] and '"C2"' in r['patch'] and '"FAIL"' in r['patch'], r
     out = run_testy(1, {}, 'hold')   # held, but the step that says so died: never finalized, its follow-up runs
     r = next(x for x in out['result']['results'] if x['code'] == 'L1')
     assert out['result']['unpublished'] == [] and out['result']['envFixOpen'] == ['L1'] and 'local env' in r['notHeld'] and any(x['code'] == 'L1W' for x in out['result']['results']), out['result']
