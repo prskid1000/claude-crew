@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-638 supervise"""
+Sections: L16-637 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -349,7 +349,6 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
             if kind == 'unclear':   # decide check hands it back too
                 hold[t] = {'target': t, 'state': 'unclear', 'sid': sid, 'item': d.get('item'), 'text': f"{t} waits for one confirmation: {sid} answered \"{str(d.get('answer'))[:60]}\""}
                 continue
-            w = [x for x in ws if deploy_word_kind(x.get('answer'), x.get('question'), item=x.get('item')) == 'wait' and (now - at_of(x)).total_seconds() / 3600 < util.fparam('deploy.waitWordHours')]
             pin = process_gates.deploy_word_pin(d) or {}
             covers = covers or process_gates.deploy_pin_covers
             mrs = _ls(_mem(cache.get('mrsOf'), t))
@@ -357,7 +356,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
             out_ = [m for m in mrs if str(m) not in cov]
             if pin.get('pinned') and mrs and not cov:
                 continue
-            hold[t] = wait_of(t, w[-1]) if w else {'target': t, 'state': 'go', 'sid': sid, 'by': d.get('by'), 'pin': pin, 'cov': cov, 'out': out_, 'text': f'{t} approved: {sid}'}
+            hold[t] = {'target': t, 'state': 'go', 'sid': sid, 'by': d.get('by'), 'pin': pin, 'cov': cov, 'out': out_, 'text': f'{t} approved: {sid}'}
         elif kind in ('no', 'noAll'):
             by = d.get('by') or 'owner'
             if kind == 'noAll':

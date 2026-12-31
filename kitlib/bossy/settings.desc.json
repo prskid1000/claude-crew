@@ -103,7 +103,6 @@
   "deploy.sshTimeoutSec": "Limit for one ssh call to host (deployed checks, ssh deploys); higher = slow hosts can answer",
   "deploy.waitRetryMinutes": "After owner's 'wait' answer with no time, deploy ask returns after this; higher = longer hold",
   "deploy.autoDueMinutes": "How long merged work on trigger-auto target may wait undeployed before supervise raises AUTO DEPLOY DUE; lower = sooner",
-  "deploy.waitWordHours": "How long owner's 'wait' answer keeps holding deploy; higher = longer hold",
   "deploy.wordsDays": "How far back decisions log is read for owner's deploy answers; higher = older answers count",
   "devices.acquireWaitMinutes": "How long phoney acquire / ensure waits for free phone or memory turn (-WaitMinutes wins); higher = longer queues",
   "devices.bootMinutes": "How long booting emulator may take before it is killed (leftover younger than this + 2 counts as booting); higher = slow boots live",

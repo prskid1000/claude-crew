@@ -3,9 +3,9 @@ the land line's pre-push gate, health and setup lines (weekly audit, mirrors, or
 state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
-Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-814 prepush · L817-854 land · L857-988 weekly tests · L991-1019 state lint · L1022-1085 precommit ·
-  L1088-1358 health verb · L1361-1380 moved"""
+Sections: L18-63 helpers · L66-83 health · L86-154 mirrors · L157-323 org layer · L326-415 browser policy · L418-700 impact gate ·
+  L703-836 prepush · L839-876 land · L879-1010 weekly tests · L1013-1041 state lint · L1044-1107 precommit ·
+  L1110-1380 health verb · L1383-1402 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -27,6 +27,18 @@ def _git(*a, root=None, timeout=60):
     """git -C <root> ...: (code, stdout lines)."""
     r = proc.git(root or _root(), *a, timeout=timeout)
     return r.code, [x for x in str(r.out or '').splitlines() if x.strip()]
+
+
+class GitUnread(Exception):
+    """git did not answer a question of the push gate: what it would have named is unknown."""
+
+
+def _git_read(*a, root=None, ok=(0,)):
+    """_git's lines; an exit not in ok (a failed or hung git) raises GitUnread, never an empty answer."""
+    c, o = _git(*a, root=root)
+    if c not in ok:
+        raise GitUnread(f"git {next((x for x in a if not x.startswith(('-', 'core.'))), '')} exit {c}")
+    return o
 
 
 def _git1(*a, root=None):
@@ -689,10 +701,11 @@ def _red_areas(root, need, f_area, tree, recs=None, diff=None, strict=False, pic
 
 
 # ---- prepush: local files, org paths, org terms, impact gate (the kit's .githooks/pre-push)
-def push_blobs(base, head, root=None):
-    """{path: blob sha ('' = deleted)} of the files head changes over base: the impact gate's input (prepush, the land train)."""
-    pf = _git('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', base, head, root=root)[1] if base else []
-    return {f: '' for f in pf} | _blobs(head, pf, root)
+def push_blobs(base, head, root=None, read=None):
+    """{path: blob sha ('' = deleted)} of the files head changes over base: the impact gate's input (prepush, the land train). read: _git_read stops on a failed git."""
+    read = read or (lambda *a, root=None: _git(*a, root=root)[1])
+    pf = read('-c', 'core.quotepath=off', 'diff', '--name-only', '--no-renames', base, head, root=root) if base else []
+    return {f: '' for f in pf} | _blobs(head, pf, root, read)
 
 
 def _blob_rows(rows):
@@ -700,21 +713,22 @@ def _blob_rows(rows):
     return {m.group(2): m.group(1) for ln in rows if (m := re.match(r'^\S+ blob (\w+)\t(.+)$', ln))}
 
 
-def _blobs(rev, files, root=None):
+def _blobs(rev, files, root=None, read=None):
     """{path: blob sha} of files at rev (git ls-tree); none listed: {}."""
-    rows = _git('-c', 'core.quotepath=off', 'ls-tree', '-r', rev, '--', *files, root=root)[1] if files else []
+    read = read or (lambda *a, root=None: _git(*a, root=root)[1])
+    rows = read('-c', 'core.quotepath=off', 'ls-tree', '-r', rev, '--', *files, root=root) if files else []
     return _blob_rows(rows)
 
 
 def push_revs(ups, remote, root=None):
     """The commits a push publishes: each pushed sha over <remote>/main (else origin/main) and its old remote sha, never `--not --remotes`
-    (2026-12-09: stale remote-tracking refs of a rewritten history hid org-term commits from the scan)."""
-    main = next((m for m in (f'refs/remotes/{remote}/main', 'refs/remotes/origin/main') if _git1('rev-parse', '-q', '--verify', m, root=root)), '')
+    (2026-12-09: stale remote-tracking refs of a rewritten history hid org-term commits from the scan). A failed git: GitUnread."""
+    main = next((m for m in (f'refs/remotes/{remote}/main', 'refs/remotes/origin/main') if _git_read('rev-parse', '-q', '--verify', m, root=root, ok=(0, 1))), '')
     out = []
     for u in ups:
         rs = u.get('rsha') or ''
         old = [rs] if rs.strip('0') and _git1('cat-file', '-t', rs, root=root) == 'commit' else []   # git's rsha is the live remote value
-        out += _git('rev-list', u['lsha'], '--not', *([main] if main else ['--remotes']), *old, root=root)[1]
+        out += _git_read('rev-list', u['lsha'], '--not', *([main] if main else ['--remotes']), *old, root=root)
     return list(dict.fromkeys(out))
 
 
@@ -744,7 +758,15 @@ def commit_secrets(revs, root=None):
 
 
 def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
-    """Git pre-push hook verifying branch protection, lint, and impact-gate test receipts."""
+    """Git pre-push hook verifying branch protection, lint, and impact-gate test receipts; what git did not list blocks the push."""
+    try:
+        return _prepush(*_git_args)
+    except GitUnread as x:
+        print(f'pre-push: BLOCKED - the pushed commits or files could not be read ({x}), so the check is not complete: git fetch, then push again')
+        return 1
+
+
+def _prepush(*_git_args):
     root, zero, hits = _root(), '0' * 40, []
     raw = '' if sys.stdin is None or sys.stdin.isatty() else sys.stdin.read()
     refs = [p for p in (ln.split() for ln in raw.splitlines() if ln.strip()) if len(p) >= 4]
@@ -758,11 +780,11 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
     if revs:
         files = []
         for r in revs:
-            files += [f for f in _git('diff-tree', '--no-commit-id', '--name-only', '--diff-filter=ACMR', '-r', r)[1] if f not in files]
+            files += [f for f in _git_read('diff-tree', '--no-commit-id', '--name-only', '--diff-filter=ACMR', '-r', r) if f not in files]
         if files:
             ign = []
             for i in range(0, len(files), 100):
-                ign += _git('check-ignore', '--no-index', '--', *files[i:i + 100])[1]
+                ign += _git_read('check-ignore', '--no-index', '--', *files[i:i + 100], ok=(0, 1))   # 1: none is ignored
             xb, xn = [], ''   # old `# kitbag <kind> <name>` exclude blocks list files the kit now tracks
             exf = _git1('rev-parse', '--path-format=absolute', '--git-path', 'info/exclude')
             for ln in (jsonio.read_text(exf) or '').splitlines() if exf and osp.exists(exf) else []:
@@ -777,8 +799,8 @@ def prepush(*_git_args):   # git passes <remote> <url>; the refs come on stdin
             hits += [f'ORG PATH    {f} is org-layer content: it belongs in the org repo (git -C <kit>/org), never in the kit'
                      for f in files if re.match(r'^(org|rules/org|rules/notes)/', f) or re.search(r'(^|/)kit\.(org|personal\.local)\.json$', f)]
     for u in [u for u in ups if u['rref'] == 'refs/heads/main'][-1:]:
-        pbase = u['rsha'] if u['rsha'] != zero else _git1('merge-base', u['lsha'], 'origin/main')
-        hits += impact_gate('push', push_blobs(pbase, u['lsha']), _git1('rev-parse', f"{u['lsha']}^{{tree}}"), u['lsha'])
+        pbase = u['rsha'] if u['rsha'] != zero else ''.join(_git_read('merge-base', u['lsha'], 'origin/main', ok=(0, 1, 128))[:1])   # 1, 128: no common commit, no origin/main
+        hits += impact_gate('push', push_blobs(pbase, u['lsha'], read=_git_read), _git1('rev-parse', f"{u['lsha']}^{{tree}}"), u['lsha'])
         if stops.stops():   # a push by hand (land take) brings no stopped branch either
             from bossy.lib import land_train
             try:

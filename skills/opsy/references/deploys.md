@@ -3,7 +3,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 - The env's newest deploy word a no or a wait (`decide record -Gate deploy -Item <env> -Answer "no ..." | "wait: retry HH:mm"`):
   one muted held / waiting line, no ask, until a later yes or an MR the no did not cover (an env-wide no, "all / never /
   keep ... held", or kit.local.json `deploy.hold: [<env>]` covers new MRs too).
-- A wait past its time, or a yes after it: DEPLOY RETRY. A no / wait `until run <run> done` / `until tasks <ids> merged` (or
+- A wait past its time: DEPLOY RETRY; a yes after it: DEPLOY GO at once. A no / wait `until run <run> done` / `until tasks <ids> merged` (or
   `until all of <run name> is merged`): muted until it holds, then one DEPLOY ASK.
 - A yes: DEPLOY GO, once (a `used` event ends it). A pin (`-Commit` / `-Mrs`, or a commit / MR ref in the answer) covers only
   those: `decide check`, `deploy merge | run | schedule` refuse the rest; a commit pin every other repo too.
