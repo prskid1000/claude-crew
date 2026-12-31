@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L18-43 steps · L46-132 merge order · L135-375 gate · L378-540 process docs · L543-557 waits · L560-614 api budget ·
-  L617-1104 deploy words
+Sections: L18-64 steps · L67-153 merge order · L156-396 gate · L399-561 process docs · L564-578 waits · L581-635 api budget ·
+  L638-1125 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -26,9 +26,30 @@ def mr_only(cfg=None):
     return str(steps.step('steps.dev.merge', cfg=cfg)) == 'mr-only'
 
 
+def repo_mr_only(repo, cfg=None):
+    """'mr-only' set for this repo alone (steps.byRepo.<name or alias>); it adds the hold, an 'auto' there never lifts the general one."""
+    n = _checkout_name(repo)
+    rows = config.repos() if cfg is None else cfg.get('repos') or []
+    row = next((r for r in rows if isinstance(r, dict) and n.lower() in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
+    names = dict.fromkeys(str(x) for x in [repo, n, row.get('name'), *(row.get('aliases') or [])] if x)
+    return any(steps.step('steps.dev.merge', repos=[x], cfg=cfg) == 'mr-only' for x in names)
+
+
+def some_repo_mr_only():
+    """Some repo has its own 'mr-only'."""
+    return any('mr-only' in str((c.get('steps') or {}).get('byRepo') or '') for _, c in config.layers())
+
+
+def no_pipeline_repo(repo=''):
+    """A repos[] row (repo: this one, else any) whose merge requests get no pipeline (ci.mrPipelines false) and whose local tests are the gate instead."""
+    n = _checkout_name(repo).lower()
+    return any((r.get('ci') or {}).get('mrPipelines') is False and 'none' not in (r.get('localTest'), r.get('checks'))
+               and (not repo or n in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]) for r in config.repos())
+
+
 def merge_held(repo, cfg=None):
-    """The one merge-hold check (devtools merge, host mr.merge, /buildy CONFIG held): mr-only, or holdMerge true / a repo / a list."""
-    if mr_only(cfg):
+    """The one merge-hold check (devtools merge, host mr.merge, /buildy CONFIG held): mr-only, for the repo too, or holdMerge true / a repo / a list."""
+    if mr_only(cfg) or repo_mr_only(repo, cfg):
         return True
     h = setting('holdMerge', None) if cfg is None else cfg.get('holdMerge')
     if isinstance(h, bool):
@@ -184,7 +205,7 @@ def assert_merge_allowed(a):
                 repo = u['repo'] if u else repo
             if why := live_hold(repo, a.get('n'), str(m.get('target_branch') or ''), str(a.get('sha') or '')):
                 raise stops.Stopped(why)
-    if not mr_only():
+    if not mr_only() and not repo_mr_only(repo):
         return
     g = None
     if dm:
