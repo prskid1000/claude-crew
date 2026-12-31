@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN; 5 where no pipeline runs them).
-Sections: L18-208 poms · L211-269 reactor · L272-372 engine · L375-751 java incremental
+Sections: L18-209 poms · L212-270 reactor · L273-373 engine · L376-752 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, json, os, re, time
 import os.path as osp
@@ -191,6 +191,7 @@ def leave_known_bugs(cmd, d, groups, names=()):
         hits, cls = list(re.finditer(rx, text)), re.search(r'(?m)^[^\n*/"]*\bclass\s+\w', text)
         whole = cls and any(m.start() < cls.start() for m in hits)   # a tag on the class: each of its tests
         unsure = unsure or bool(re.search(r'@(?:[\w.]+\.)?Tag\s*\(\s*(?:value\s*=\s*)?[^\s"v)]', text))   # a constant: its value is not read
+        unsure = unsure or bool(hits and not whole and re.search(r'@Nested\b', text))   # a tag on an inner class: its tests are not counted
         n += len(re.findall(r'@(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b', text)) if whole else len(hits)
     more = f"-DexcludedGroups={','.join(groups)}"
     if '-DexcludedGroups=' in cmd:
