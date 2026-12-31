@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-615 helpers · L618-860 check · L863-940 verbs · L943-1052 handoffs"""
+Sections: L18-615 helpers · L618-860 check · L863-940 verbs · L943-1065 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -965,6 +965,16 @@ def worktree_heir(ho, row):
     return row.get('agent') != ho.get('agent') and row.get('type') == ho.get('type') and bool(kit(ho) & kit(row))
 
 
+def _end_closed(ho):
+    """A closed handover's unit is finished: an open record keeps its worktree and branch from the next unit."""
+    try:
+        rec = work.read(work.parse_key(ho['unit'])[0]) if ho.get('unit') else None
+    except (work.Lost, OSError, KeyError, ValueError):
+        return
+    if rec and not rec.get('done'):
+        work.end(ho, done=True)
+
+
 def handoffs(hours=48, except_='', close=False):
     """Collect open handoffs and close completed ones (`continuedBy: 'closed: <why>'`)."""
     rows, tr = read_json_files(paths.kit_path('board')), None
@@ -972,6 +982,8 @@ def handoffs(hours=48, except_='', close=False):
     out = []
     for ho in rows:
         bt = parse_at(ho.get('beat'))
+        if close and str(ho.get('continuedBy') or '').startswith('closed: '):   # closed before its unit ended with it
+            _end_closed(ho)
         if not ho.get('handoffBrief') or ho.get('continuedBy') or not bt or (n - bt).total_seconds() / 3600 >= hours:
             continue
         if joined is None:
@@ -985,6 +997,7 @@ def handoffs(hours=48, except_='', close=False):
         why = handoff_done(ho, rows, tr, except_)
         if why and close and ho.get('_file'):
             util.update_entry(ho['_file'], lambda x, w=why: dict(x, continuedBy=f'closed: {w}'))
+            _end_closed(ho)
         if not why:
             out.append(ho)
     return out
