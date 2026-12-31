@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-63 helpers · L66-83 health · L86-154 mirrors · L157-323 org layer · L326-415 browser policy · L418-700 impact gate ·
-  L703-836 prepush · L839-876 land · L879-1010 weekly tests · L1013-1041 state lint · L1044-1107 precommit ·
-  L1110-1380 health verb · L1383-1402 moved"""
+  L703-838 prepush · L841-878 land · L881-1012 weekly tests · L1015-1043 state lint · L1046-1109 precommit ·
+  L1112-1382 health verb · L1385-1404 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -722,7 +722,9 @@ def _blobs(rev, files, root=None, read=None):
 
 def push_revs(ups, remote, root=None):
     """The commits a push publishes: each pushed sha over <remote>/main (else origin/main) and its old remote sha, never `--not --remotes`
-    (2026-12-09: stale remote-tracking refs of a rewritten history hid org-term commits from the scan). A failed git: GitUnread."""
+    (2026-12-09: stale remote-tracking refs of a rewritten history hid org-term commits from the scan). A failed git: GitUnread; nothing pushed: no question."""
+    if not ups:
+        return []
     main = next((m for m in (f'refs/remotes/{remote}/main', 'refs/remotes/origin/main') if _git_read('rev-parse', '-q', '--verify', m, root=root, ok=(0, 1))), '')
     out = []
     for u in ups:

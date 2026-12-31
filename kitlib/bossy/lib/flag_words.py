@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L177-181 _n · L184-203 _fill · L206-211 tidy · L214-228 plain"""
+Sections: L161-165 _n · L168-187 _fill · L190-195 tidy · L198-212 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'
@@ -69,6 +69,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     # deploys
     (r'^AUTO DEPLOY DUE ' + T, 'The automatic deploy of {t} is late', 'The coordinator starts it'),
     (r'^deploy (?P<t>\S+) held', 'The deploy of {t} is on hold', 'It goes on when the hold ends'),
+    (r'^DEPLOY UNKNOWN ' + T, 'It is not known whether a deploy to {t} runs now, so nothing is deployed there', 'It is checked again; the sign-in to that server is looked at'),
     (r'^DEPLOY RETRY ' + T, 'The deploy of {t} must be tried again', 'The coordinator starts it'),
     (r'^DEPLOY FAILED: (?P<t>[^>]*?->\s*\S+)', 'A deploy failed: {t}', 'The coordinator has it tried again or taken back'),
     (r'^DEPLOY IDLE: (?P<t>[^>]*?->\s*\S+)', 'A deploy is ready but nobody finished it: {t}', 'The coordinator finishes it'),
@@ -128,6 +129,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^RAM: ' + N + r' GB free', 'Memory is short: {n} GB free', 'New work waits; the biggest is closed first'),
     (r'^RAM ' + N + r'%? ?->', 'Memory was {n} % full and was cleaned up', NONE),
     (r'^RAM ' + N, 'Memory is {n} % full', 'New work waits; leftovers are closed'),
+    (r'^cleanup: ', 'A leftover could not be cleaned up', 'The coordinator looks at the error'),
     (r'^RAM FLOOR', 'The kit changed how much memory it keeps free', NONE),
     (r'^MEMORY PRESSURE', 'Test servers were stopped because memory was short', 'Fewer agents run at once'),
     (r'^WRITE BUDGET: the kit wrote (?P<n>\S+) GB today \(budget \S+ (?P<b>\S+) GB', 'The kit wrote {n} GB to disk today, the limit is {b} GB', 'Find what writes and stop it'),
