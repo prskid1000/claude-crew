@@ -198,7 +198,7 @@ def results(action: Literal['patch', 'hold', 'saved'], *, run_dir, code='', patc
             merged.add(i)
     cut = [f'{i}.{k}' for i, row in [(i, st[i]) for i in set_ids] + [(c['id'], c) for c in add if c['id'] in seen] if 'firstAttempt' not in row   # an adopted retry replaces its row
            for k, v in row.items() if (isinstance(o := seen[i].get(k), list) and isinstance(v, list) and set(map(str, o)) - set(map(str, v)) and not (k == 'evidence' and i in merged))
-           or (k in ('observed', 'what_was_done', 'cause', 'defect') and isinstance(o, str) and isinstance(v, str) and len(v) < len(o) and o.startswith(v.rstrip('. ')))]   # a re-run cut the [basis] and Note
+           or (k in ('observed', 'what_was_done', 'cause', 'defect') and not (k == 'cause' and not v and row.get('result') not in (None, 'NOT_TESTED')) and isinstance(o, str) and isinstance(v, str) and len(v) < len(o) and o.startswith(v.rstrip('. ')))]   # a re-run cut the [basis] and Note
     if cut and not p.get('force'):
         raise RuntimeError(f"results patch refused: {', '.join(cut)} would drop evidence or cut text: keep the given items and text ({{\"force\": true}} for a deliberate removal); nothing written")
     for i in set_ids:

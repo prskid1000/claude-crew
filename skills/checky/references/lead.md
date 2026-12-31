@@ -1,6 +1,6 @@
 # Lead steps (pokey; checky lead, a test-only run; bossy T1-T4)
-Sections: L35-49 Lead notes file and human testing · L51-66 Note audit · L68-79 Verify verdicts · L81-91 Stronger retry ·
-  L93-110 testy.js args
+Sections: L35-49 Lead notes file and human testing · L51-68 Note audit · L70-81 Verify verdicts · L83-93 Stronger retry ·
+  L95-112 testy.js args
 
 Readers: the `checky` lead, the coordinator (L1 Selection, "testy.js args") and a person testing by hand (H0-H3). Testers
 read only the sections their prompt names.
@@ -59,10 +59,12 @@ an answer; decision and ENV-FIX notes append below.
   (unless that is the defect).
 - NOT EXERCISED (neither defect nor pass): a part of Expected that never ran (path not triggered, API-only because the UI was
   not reached). Return defect=false, notExercised=true, the part, and unreachable=true when the needed screen or endpoint is
-  missing. It becomes its own check `<id>n`: NOT_TESTED, or FAIL when unreachable. Never leave it inside a note.
-- Return per note check `{id, defect, reason, own}` (own = true: this task's expected behaviour) plus
-  notExercised / part / unreachable. Defects go only in findings as newDefects: screen, what_was_done, observed with the
-  failing call, and evidence names in the package's shots|evidence folders.
+  missing. It becomes its own check `<id>n` (a finding's id too, F1): NOT_TESTED, or FAIL when unreachable. Never leave it
+  inside a note.
+- Return per note check `{id, defect, reason, own}` (own = true: this task's expected behaviour) plus notExercised / part
+  / unreachable, and sameAs (a FAIL check holds this defect). Defects go only in findings as newDefects: from (the id it
+  answers), screen, what_was_done, observed with the failing call, and evidence names in the package's shots|evidence
+  folders.
 - Read evidence and code; API calls are GET only; change nothing.
 
 ## Verify verdicts (checky verify, testy.js)
