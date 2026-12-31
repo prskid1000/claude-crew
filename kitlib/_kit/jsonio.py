@@ -454,8 +454,8 @@ def set_task_fields(task, fields):
 
 def env_change_rx():
     """Build combined regex of deployed-env mutation commands from vocab and guard config ('' if none)."""
-    from .config import setting, vocab
-    alts = [a for a in list(vocab().get('envChangeCommands') or []) + list(setting('guard.envChangeCommands', []) or []) if a]
+    from .config import setting, to_list, vocab
+    alts = to_list(vocab().get('envChangeCommands')) + to_list(setting('guard.envChangeCommands', None), True)   # one text = one command, not its letters
     if not alts:
         return ''
     return (r'(?m)(?:^|[;&|(\n{]|\$\(|\b(?:sudo|env|time|exec|xargs|nohup|call|start)\s)\s*(?:[\w:]+=\S*\s+)*(?:[^\s;&|]*[\\/])?'
