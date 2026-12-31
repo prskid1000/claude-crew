@@ -384,6 +384,8 @@ def test_cli_missing_mandatory_and_exit_codes(kit_env, capsys):
 def test_entry_runs_ported_and_pending(run, kit, capsys):
     r = run('crafty', 'dir', '-Agent', 'A 1', '-Name', 'n.md')
     assert r.returncode == 0 and r.stdout.strip() == osp.join(kit, '.runtime', 'work', 'agents', 'a-1', 'n.md')
+    r = run('crafty', 'dir')
+    assert r.returncode == 2 and not r.stdout and r.stderr.startswith('usage: crafty.py dir')   # $(crafty.py dir) made a folder named after the usage line
     rc = cli.dispatch('x.py', {'board': 'pending:bossy'}, ['board', 'show'], 'usage')   # every shipped verb is ported: a stub entry
     assert rc == 2 and 'porter area bossy' in capsys.readouterr().err
 

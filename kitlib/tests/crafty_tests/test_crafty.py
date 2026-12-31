@@ -166,6 +166,14 @@ def test_guard_wt_new_of_the_kit_skips_the_pool_rule():
     assert guard._is_kit_repo('.claude', '/w/.claude') and guard._is_kit_repo('C:\\w\\.claude\\', '/w/.claude') and not guard._is_kit_repo('app', '/w/.claude')
 
 
+def test_guard_timeout_keeps_prints(tmp_path):
+    """timeout <n> python, or a bash file that may start one, runs unbuffered: what it printed before the stop is not lost."""
+    from crafty.lib import guard
+    ran = lambda c: guard.judge(c, tmp_path)[2]
+    assert [ran(c) for c in ('timeout 9 python a.py', 'cd w && timeout 9 bash run.sh a.py 60')] == ['PYTHONUNBUFFERED=1 timeout 9 python a.py', 'cd w && PYTHONUNBUFFERED=1 timeout 9 bash run.sh a.py 60']
+    assert [ran(c) for c in ("timeout 9 bash -c 'echo a'", 'timeout 9 node a.js', 'timeout 9 python -u a.py')] == [''] * 3
+
+
 @pytest.mark.real
 def test_guard_reviewer_impact_no_receipt(module_kit):
     """The guard appends --no-receipt to every flow --impact a revy agent runs, never to other agents' calls."""

@@ -189,8 +189,8 @@ def check_script_faults(a, verb=None):
             if s_at < 0 or not re.match(r'^python3?$', words[wi], re.I) or not (cw := cmd_word_at(seg, wi, s_at, st)):
                 return shim_deny
             jv_ed.append((cw[0], cw[1], f'"{py_r}"', f'python here is a .bat shim that breaks python -c code: "{py_r}" runs it (script-fault py-shim-quote)'))
-        # timeout <n> python: a killed python loses its buffered output (faults 2026-12-08: 'Bash returned no output')
-        if (is_bash and s_at >= 0 and re.match(r'^(python[\d.]*|py)$', leaf) and 'timeout' in [w.lower() for w in words[:wi]]
+        # timeout <n> python | bash <file>: a killed python loses its buffered output (faults 2026-12-08: 'Bash returned no output')
+        if (is_bash and s_at >= 0 and re.match(r'^((python[\d.]*|py)( |$)|(ba)?sh [^-])', ' '.join([leaf, *words[wi + 1:]])) and 'timeout' in [w.lower() for w in words[:wi]]
                 and 'time' not in [w.lower() for w in words[:wi]]   # VAR=1 time ...: bash no longer reads time as its keyword
                 and '-u' not in words[wi + 1:] and not any(w.startswith('PYTHONUNBUFFERED=1') for w in words[:wi])
                 and not re.search(r'\bexport\b[^;\n]*\bPYTHONUNBUFFERED=1', raw) and ((kw := next(k for k, w in enumerate(words) if w not in ('do', 'then'))) == 0 or (ub_at := cmd_word_at(seg, kw, s_at, st)))):   # this segment's own or an exported one; past a do / then (before them no command: script-fault sh-quote)

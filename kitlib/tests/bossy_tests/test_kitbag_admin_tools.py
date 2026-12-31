@@ -708,12 +708,13 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
     unsaved = "python -X utf8 pokey.py api -Path /x -Save T2-x -OutDir e >/dev/null; python -X utf8 -c \"import json;json.load(open('e/T2-x.json'))\""
     assert [fc(c, nf)[0] for c in (unsaved, unsaved.replace('/x -Save ', "'/x?a=0&b=5' -Save:"))] == ['api-not-saved'] * 2   # a later step opened the file a refused call never wrote
     assert [fc(c, nf)[0] for c in ('python -X utf8 pokey.py api -Path /x -Save T2-x', unsaved.replace('e/T2-x.json', 'cfg/other.json'))] == ['kit-verb'] * 2   # no open, another file
-    for wait in ("timeout 90 bash -c 'until grep -q EXIT= f; do sleep 2; done'", "cd w; timeout 90 bash -c 'F=f; until [ -s \"$F\" ]; do sleep 2; done'",
-                 'PYTHONUNBUFFERED=1 timeout 80 python -X utf8 -c "import time; while 1: time.sleep(2)"'):
-        assert fc(wait, '(Bash returned no output. A program that `timeout` stops ...')[0] == 'wait-expired', wait
-    assert fc('PYTHONUNBUFFERED=1 timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'
-    assert fc('timeout 100 python -X utf8 a.py', '(Bash returned no output. A program that `timeout` stops ...')[0] == 'timeout-silent'
-    assert fc('timeout 60 node b.js', '(Bash returned no output. A program that `timeout` stops ...')[0] != 'timeout-silent'
+    silent, shot = '(Bash returned no output.', 'playwright._impl._errors.'
+    for cmd, cls in (("timeout 9 bash -c 'until grep -q E f; do :; done'", 'wait-expired'), ("cd w; timeout 9 bash -c 'F=f; until [ -s \"$F\" ]; do :; done'", 'wait-expired'),
+                     ('PYTHONUNBUFFERED=1 timeout 80 python -c "while 1: time.sleep(2)"', 'wait-expired'), ('PYTHONUNBUFFERED=1 timeout 9 python a.py', 'timeout-silent'),
+                     ("cat > a.py <<'E'\nx\nE\ntimeout 9 python a.py", 'timeout-silent'), ("cat > a.py <<'E' x E timeout 9 python a.py", 'timeout-silent'), ('timeout 9 bash r.sh', 'timeout-silent'), ('timeout 60 node b.js', 'exit')):
+        assert fc(cmd, silent)[0] == cls, cmd
+    assert [fc(c, t)[0] for c, t in (('timeout 9 python a.py', shot + 'Error: Page crashed'), ('python a.py', shot + 'Error: Page crashed'), ('ls', '[Tool call skipped: x'), ('ls', 'usage: crafty.py dir -Agent'),
+                                     ('python a.py', shot + 'Error: x: TypeError: Cannot read properties of null'))] == ['ui-killed', 'py-exception', 'turn-paused', 'dir-usage', 'ui-null']
     assert fc('python -c "import importlib.util as u; u.spec_from_file_location(\'dt\', \'devtools.py\')"', "KeyError: 'dt'")[0] == 'spec-load'
     assert [fc(c, 'usage: bossy.py land finish -Agent <RUN-ID>')[0] for c in ('cd w; python -X utf8 kitlib/bossy/bossy.py land finish', 'python bossy.py land finish -Sha abc')] == ['kit-help', 'kit-usage']
     assert [fc(c, 'SyntaxError: unterminated string literal (detected at line 9)')[0] for c in ('cd w && python -X utf8 fix.py', 'python -c "x"', "cat > f.py <<E\nE\npython f.py")] == ['own-syntax', 'py-shell-source', 'py-shell-source']
