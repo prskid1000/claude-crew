@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1143 mr · L1146-1266 pick · L1269-1332 resume"""
+Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1143 mr · L1146-1268 pick · L1271-1334 resume"""
 import collections, contextlib, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -1241,7 +1241,9 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     old = (util.git('ls-remote', '--heads', 'origin', f'refs/heads/{br}', cwd=repo).out.split() or [''])[0]
     if old and old != head:   # only the kit's own older pick is replaced, never a commit typed on its branch
         got = _ok(util.git('fetch', '-q', 'origin', f'refs/heads/{br}', cwd=repo)) and _rev(repo, old)
-        if not got or not _ok(util.git('merge-base', '--is-ancestor', old, f'origin/{tb}', cwd=repo)) and (why := _cherry_src(repo, old, f'origin/{from_}', tb)):
+        own = lambda r: (re.findall(r'\(cherry picked from commit ([0-9a-f]{40})\)', util.git('log', '-1', '--format=%B', r, cwd=repo).out) or [''])[-1] in picks
+        if not got or not _ok(util.git('merge-base', '--is-ancestor', old, f'origin/{tb}', cwd=repo)) and (why := _cherry_src(repo, old, f'origin/{from_}', tb) or next(
+                (f'its commit {r[:8]} is no pick of these MRs' for r in util.git('rev-list', f'origin/{tb}..{old}', cwd=repo).out.split() if not own(r)), '')):
             print(f"REFUSED deploy pick: {br} on origin holds other work ({why if got else 'its head cannot be read'}): move it to another branch; nothing pushed")
             return 1
     if old != head and not _ok(util.git('push', '-q', f'--force-with-lease=refs/heads/{br}:{old}', 'origin', f'{head}:refs/heads/{br}', cwd=repo)):
