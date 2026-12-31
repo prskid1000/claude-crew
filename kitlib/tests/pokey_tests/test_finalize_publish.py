@@ -445,6 +445,72 @@ def test_an_archived_round_counts_only_its_rows_on_the_task(pub, tmp_path, case)
     assert r['closed'] and pub.status['S1'] == 'closed', r
 
 
+def test_a_corrected_item_counts_only_its_rows_on_the_task(pub):
+    """B passed A's X1 on S1; D has X1 on its other task S9: D corrected later keeps S1 closed."""
+    run = _run('r1', A=['S1'], D=['S9', 'S1'])
+    pub.publish(run, 'A', [_row('X1', 'S1', **FAIL)])
+    pub.publish(run, 'D', [_row('X1', 'S9'), _row('D2', 'S1')], tested=5)
+    run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': ['X1']})
+    pub.publish(run, 'B', [_row('X1', 'S1')], tested=100)
+    r = pub.publish(run, 'D', [_row('X1', 'S9', cause='x'), _row('D2', 'S1')], tested=5)['subtasks'][1]
+    assert r['closed'] and pub.status['S1'] == 'closed', r
+
+
+def test_a_retest_of_two_tasks_answers_a_check_only_on_its_task(pub):
+    """R passes X1 on S9 and X2 on S1: D's failed X1 on S1 was never run again, S1 stays open."""
+    run = _run('r1', A=['S9', 'S1'], D=['S1'])
+    pub.publish(run, 'A', [_row('X1', 'S9', **FAIL), _row('X2', 'S1', **FAIL)])
+    pub.publish(run, 'D', [_row('X1', 'S1', **FAIL), _row('D2', 'S1')], tested=5)
+    run['items'].append({**_run('r1', R=['S9', 'S1'])['items'][0], 'retest': True, 'only': ['X1', 'X2']})
+    s9, s1 = pub.publish(run, 'R', [_row('X1', 'S9'), _row('X2', 'S1')], tested=100)['subtasks']
+    assert s9['closed'] and pub.status['S9'] == 'closed', s9
+    assert not s1['closed'] and pub.status['S1'] == 'failedTesting', s1
+
+
+def test_a_check_left_out_and_run_later_on_its_task_closes_both(pub):
+    """R left X1 (S9) out, which holds S9 and S1; Q runs both checks: both tasks close."""
+    run = _run('r1', A=['S9', 'S1'])
+    pub.publish(run, 'A', [_row('X1', 'S9', **FAIL), _row('X2', 'S1', **FAIL)])
+    for c, rows, t in (('R', [_row('X2', 'S1')], 100), ('Q', [_row('X1', 'S9'), _row('X2', 'S1')], 200)):
+        run['items'].append({**_run('r1', **{c: ['S9', 'S1']})['items'][0], 'retest': True, 'only': ['X1', 'X2']})
+        out = pub.publish(run, c, rows, tested=t)['subtasks']
+        assert [v['closed'] for v in out] == [c == 'Q'] * 2, out
+
+
+@pytest.mark.parametrize('case', ['two tasks, no results', 'one task, no task id'])
+def test_an_archived_rounds_shared_id_answers_neither(pub, tmp_path, case):
+    """A's archived round and D both have X1 on S1; B passes X1: it may be either's, so D corrected keeps the task open."""
+    from pokey.lib.retest import archive_round
+    ts = ['S9', 'S1'] if 'two' in case else ['S1']
+    run, a = _run('r1', A=ts, D=['S1']), tmp_path / 'r1' / 'A'
+    rows = [_row('X1', 'S1' if 'two' in case else '', **FAIL), _row('A2', ts[0])]
+    pub.publish(run, 'A', rows)
+    pub.publish(run, 'D', [_row('X1', 'S1', **FAIL), _row('D2', 'S1')], tested=5)
+    (tmp_path / 'r1' / 'run.json').write_text(json.dumps(run), encoding='utf-8')
+    (a / 'results.json').write_text(json.dumps({'checks': rows}), encoding='utf-8')
+    if 'no results' in case:
+        (a / 'results.json').unlink()
+    archive_round(str(tmp_path / 'r1'), 'A')
+    run['items'][0].update(retest=True, only=['A2'], subtasks=[{'id': ts[0]}])
+    pub.publish(run, 'A', [_row('A2', ts[0])], tested=100)
+    run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': ['X1']})
+    pub.publish(run, 'B', [_row('X1', 'S1')], tested=200)
+    r = pub.publish(run, 'D', [_row('X1', 'S1', **{**FAIL, 'cause': 'x'}), _row('D2', 'S1')], tested=5)['subtasks'][0]
+    assert not r['closed'] and pub.status['S1'] == 'failedTesting', r
+
+
+def test_a_dup_task_counts_its_primarys_rows(pub):
+    """D tests S9, whose dup is S1 (same rows); A and D share X1 on S1: B's pass answers neither, S1 stays open."""
+    run = _run('r1', A=['S1'], D=['S9', 'S1'])
+    run['items'][1]['dups'] = {'S1': 'S9'}
+    pub.publish(run, 'A', [_row('X1', 'S1', **FAIL)])
+    pub.publish(run, 'D', [_row('X1', 'S9'), _row('D2', 'S9')], tested=5)
+    run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': ['X1']})
+    pub.publish(run, 'B', [_row('X1', 'S1')], tested=100)
+    r = pub.publish(run, 'D', [_row('X1', 'S9', cause='x'), _row('D2', 'S9')], tested=5)['subtasks'][1]
+    assert not r['closed'], r
+
+
 def test_a_follow_up_retested_on_its_own_code_still_answers_the_first_item(pub, tmp_path):
     """AA ran A's PENDING T1, failed, and passed under its own code: A's T1 written as FAIL later keeps the task closed."""
     from pokey.lib.retest import archive_round
