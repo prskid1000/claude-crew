@@ -5,7 +5,7 @@ import json
 import helpers
 import pytest
 from helpers import node_js
-from runner.test_helpers_workflow import RED, RUN_DIR, RUNS, buildy, built, check, checks, ci, labels_of, merged, need, run_workflow, step
+from runner.test_helpers_workflow import RED, RUN_DIR, RUNS, buildy, built, check, checks, ci, labels_of, merged, need, run_workflow, step   # test_helpers_workflow.py: a change there runs this area too
 
 
 @pytest.fixture(autouse=True)
@@ -448,7 +448,7 @@ def test_buildy_a_person_round_keeps_its_report_when_the_next_ask_ends():
     assert len(got['agents'][0]['report']['mrs']) == 2 and [d['id'] for d in got['deferred']] == ['T-1'] and got['blocked'], got
 
 
-def testy_run(i, replies, *gone):
+def run_testy(i, replies, *gone):
     args, seen = RUNS[i][:2]
     return run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, {k: v for k, v in {**seen, **replies}.items() if k.split(':')[0] not in gone})
 
@@ -460,14 +460,14 @@ def test_a_death_in_the_handoff_hold_or_follow_up_step_is_never_a_silent_pass():
     more = {**checks('F1', check('C2', 'FAIL')), 'handoff': 'h2.md'}
     many = checks('F1', check('C2', 'FAIL'), check('C3', 'NOT_TESTED', **env), check('C4', 'NOT_TESTED', **env))
     for hand in ([more], [many]):   # the next handoff dies; the retest dies
-        out = testy_run(0, {'test:F1': first, 'handoff:F1': hand}, 'retest')
+        out = run_testy(0, {'test:F1': first, 'handoff:F1': hand}, 'retest')
         r = out['result']['results'][0]
         assert r['error'] and out['result']['unpublished'] == ['F1'] and '"C2"' in r['patch'] and '"FAIL"' in r['patch'], r
-    out = testy_run(1, {}, 'hold')   # held, but the step that says so died: never finalized, its follow-up runs
+    out = run_testy(1, {}, 'hold')   # held, but the step that says so died: never finalized, its follow-up runs
     r = next(x for x in out['result']['results'] if x['code'] == 'L1')
     assert out['result']['unpublished'] == [] and out['result']['envFixOpen'] == ['L1'] and 'local env' in r['notHeld'] and any(x['code'] == 'L1W' for x in out['result']['results']), out['result']
-    assert 'notHeld' not in str(testy_run(1, {})['result'])
-    out = testy_run(1, {}, 'add-followups')
+    assert 'notHeld' not in str(run_testy(1, {})['result'])
+    out = run_testy(1, {}, 'add-followups')
     assert any('WARNING follow-ups not added: L1W (' in x for x in out['logs']) and not any('checks: \n' in x + '\n' for x in out['logs']), out['logs']
 
 
@@ -633,7 +633,7 @@ def test_buildy_an_owners_deferral_keeps_his_words():
 
 def test_buildy_more_words_that_name_no_decision():
     wait = built(1, deferred=[{'id': 'T-8', 'reason': 'after the summer'}])
-    for d, bad in (('without decision', True), ('undecided', True), ('TBD', True), ('nothing allows it', True), ('Decision: none', True), ('I cannot find a decision', True), ('pending', True), ('unclear', True), ('cannot find one', True), ('cannot find a matching decision', True), ('cannot find it in the decisions', True), ('could not find a recorded decision', True), ('could not find any such decision', True), ('Decision: pending (dec-7)', True), ('Decision: none, asked in dec-12', True), ('dec-7: users cannot find the old one, it moved', False), ('owner: users cannot find the old button, so it moved', False), ('Decision none found', True), ('could not find any owner decision', True), ("can't find the decision", True), ('Decision dec-7', False), ('Decision not to validate here, dec-7', False), ('Decision: no retry (dec-7)', False), ('dec-7: users cannot find the old button, it moved', False), ('Not in these MRs, open: T-8.', False)):
+    for d, bad in (('without decision', True), ('undecided', True), ('TBD', True), ('nothing allows it', True), ('Decision: none', True), ('I cannot find a decision', True), ('pending', True), ('unclear', True), ('cannot find one', True), ('cannot find anything', True), ('cannot find an owner word', True), ('cannot find a decision (dec-7)', True), ('cannot find a matching decision', True), ('cannot find it in the decisions', True), ('could not find a recorded decision', True), ('could not find any such decision', True), ('Decision: pending (dec-7)', True), ('Decision: none, asked in dec-12', True), ('dec-7: users cannot find the old one, it moved', False), ('owner: users cannot find the old button, so it moved', False), ('Decision none found', True), ('could not find any owner decision', True), ("can't find the decision", True), ('Decision dec-7', False), ('Decision not to validate here, dec-7', False), ('Decision: no retry (dec-7)', False), ('dec-7: users cannot find the old button, it moved', False), ('Not in these MRs, open: T-8.', False)):
         labels = buildy({**CI3, 'build:a': wait, 'review:a': [rule('missing', decision=d), rule('as-written')], 'fix:a': wait}, config=OFF)[1]
         assert ('fix:a' in labels) == bad, (d, labels)
 
