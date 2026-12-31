@@ -1,9 +1,9 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L9-324 docs · L327-668 publish · L671-1016 testing-doc quality (owner 2026-12-10)
+# Sections: L9-334 docs · L337-678 publish · L681-1026 testing-doc quality (owner 2026-12-10)
 
-import csv, functools, itertools   # beside devtools' own
+import csv, functools, hashlib, itertools   # beside devtools' own
 
 
 # ---- docs: make_doc / make_evidence -> ADAPTERS['report'][reports.type]
@@ -315,11 +315,21 @@ def make_evidence(name, files, folder=None, parent=None, key=None, dry=False):
         return {'dryRun': True, 'store': st, 'type': REPORT_TYPE, 'label': name, 'folderId': folder or (_pub_read(key) if key else {}).get('folderId'),
                 'files': {os.path.basename(f): {'link': f'dry-run:{f}'} for f in files}}
     redact_files(files)
-    rec = _pub_read(key) if key else {}
+    rec, sums, kept = _pub_read(key) if key else {}, {}, {}
+    if key and st == 'report':   # a repeat after one failed upload: only what is new or changed
+        for f in files:
+            with open(f, 'rb') as fh:
+                sums[os.path.basename(f)] = hashlib.file_digest(fh, 'sha256').hexdigest()
+        there = rec.get('files') or {} if (folder or rec.get('folderId')) == rec.get('folderId') else {}
+        kept = {n: there[n]['file'] for n, x in sums.items() if (there.get(n) or {}).get('sha') == x}
+    left = [f for f in files if os.path.basename(f) not in kept]
     with _going(f'evidence {name}', (key or '').rpartition(':')[0]):
-        out = fn({'name': name, 'files': files, 'folder': folder or rec.get('folderId'), 'parent': parent})
+        out = fn({'name': name, 'files': left, 'folder': folder or rec.get('folderId'), 'parent': parent})
     if key and out.get('folderId'):
-        _pub_update(key, folderId=out['folderId'], folderLink=out.get('folderLink') or rec.get('folderLink'))
+        new = {n: {'sha': sums[n], 'file': v} for n, v in (out.get('files') or {}).items() if n in sums and v.get('id')}   # an id: a hosted file, not a local copy
+        out['files'] = {**kept, **(out.get('files') or {})}
+        _pub_update(key, folderId=out['folderId'], folderLink=out.get('folderLink') or rec.get('folderLink'),
+                    **({'files': {**(rec.get('files') or {}), **new}} if new else {}))
         out['folderLink'] = out.get('folderLink') or rec.get('folderLink')
     return out
 
