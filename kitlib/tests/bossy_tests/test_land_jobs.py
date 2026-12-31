@@ -682,6 +682,7 @@ def test_the_train_after_a_crash(w, monkeypatch):
 def test_the_tests_of_a_landing_go_first_in_the_slot_queue(tmp_path, monkeypatch):
     from bossy.lib import land_jobs as lj
     seen = []
+    monkeypatch.delenv('KIT_TESTS_LANDING', raising=False)   # a landing job's own test run has it
     monkeypatch.setattr(lj.proc, 'run_exe', lambda *a, **k: seen.append(k['env'].get('KIT_TESTS_LANDING')) or types.SimpleNamespace(out='', err='', code=0, rc=0))
     monkeypatch.setattr(lj, 'tests_log', lambda b: str(tmp_path / 'log'))
     lj._kit_tests({'dir': 'x', 'branch': 'b'})
