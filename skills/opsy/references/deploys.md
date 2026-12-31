@@ -81,7 +81,8 @@ tag, manual, laneApk, command (`{ isDeployed, lastDeploy, isRunning, restart, de
 `deploys[].production`, else `deploy.productionPattern` (no default); a production target moves no task to inTest unless a
 row of it has `deploys[].inTest: true` (a critical env testers check: live there is enough).
 Health: `deploys[].health` = a page URL (2xx) | `{url, status}` (an API: 2xx and its JSON `status`, e.g. UP) | `none: <why>`;
-`deploy health -Env <target>` asks each row once, redirects followed; a row without one: `audit config` ASK.
+`deploy health -Env <target>` asks each row once, redirects followed; a row without one: `audit config` ASK;
+production without one: browser checks reach own and test hosts only (local: this machine).
 
 ## Full
 `deploy <env> full` or "full deployment" (the recorded answer keeps `full`; `decide check` WORD:

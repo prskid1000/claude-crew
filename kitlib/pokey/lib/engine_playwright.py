@@ -5,7 +5,7 @@ browser server per login reused across calls: `playwright launch-server`, exits 
 touching <used>, within 5 s once <used> is gone). quiet_profile: the Local State every kit Chrome profile starts with; no caching
 service worker unless browser.diskCache; spawn_hidden: a background process with no console window. Headless always.
 Exit codes: none (a module) · serve: 0 idle end · 1 the port is taken or the browser did not start (<used>.err names the fix).
-Sections: L19-37 profile · L40-118 engine · L121-256 server"""
+Sections: L19-37 profile · L40-129 engine · L132-267 server"""
 import json, os, os.path as osp, secrets, socket, subprocess, sys, time
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -82,6 +82,17 @@ def block_service_workers(page_or_ctx, bo):
             pass
 
 
+def net_args(net, eng='chromium'):
+    """Chrome / Chromium flags of targets.browser_net: a refused host has no address in that browser, for any page, frame, worker, redirect or
+    socket. firefox and webkit have no such flag, and a route sees neither a redirect's next hop nor a worker: refused."""
+    if not net or not net['block']:
+        return []
+    if eng not in ('chrome', 'chromium'):
+        raise RuntimeError(f'browser.engine {eng}: it cannot be kept away from the production hosts ({", ".join(net["block"][:3])}): use chrome or chromium')
+    rules = [f'MAP {x} ~NOTFOUND' for g in net['block'] for x in ((g,) if g == '*' else (g, g + '.'))] + [f'EXCLUDE {g}' for g in net['allow']]
+    return ['--host-resolver-rules=' + ', '.join(rules), '--no-proxy-server']   # a proxy would look the name up itself
+
+
 _UA = {}
 
 
@@ -105,11 +116,11 @@ def marked_ua(browser):
     return _UA[id(browser)] + m['ua'] if _UA[id(browser)] else None
 
 
-def pw_page(eng, bo, view, quiet=(), ws=''):
+def pw_page(eng, bo, view, quiet=(), ws='', net=None):
     """A context page of a browser of its own, or of the browser server at ws -> (browser, page)."""
-    bt = pw_type(eng)
+    bt, no = pw_type(eng), net_args(net, eng)
     try:
-        browser = bt.connect(ws) if ws else bt.launch(headless=True, args=list(quiet) if eng == 'chromium' else [])
+        browser = bt.connect(ws) if ws else bt.launch(headless=True, args=[*quiet, *no] if eng == 'chromium' else [])
     except Exception as e:
         raise RuntimeError(f"browser.engine {eng}: {str(e).splitlines()[0] if str(e) else type(e).__name__} - python -m playwright install {eng}") from e
     kw = {'viewport': view, 'locale': bo.get('lang') or None, 'timezone_id': bo.get('timezone') or None, 'user_agent': marked_ua(browser)}
@@ -147,15 +158,15 @@ def _read_text(f):
         return ''
 
 
-def pw_served(eng, bo, view, quiet, port, d):
+def pw_served(eng, bo, view, quiet, port, d, net=None):
     """The browser server of this login's port (its random ws path in pw-<port>.token, owner-only), started hidden when absent."""
-    used, tok_f = osp.join(d, f'pw-{port}.used'), osp.join(d, f'pw-{port}.token')
+    used, tok_f, no = osp.join(d, f'pw-{port}.used'), osp.join(d, f'pw-{port}.token'), net_args(net, eng)
 
     def go(t):
         if not t:
             return None
         try:
-            return pw_page(eng, bo, view, quiet, f'ws://127.0.0.1:{port}/{t}')
+            return pw_page(eng, bo, view, quiet, f'ws://127.0.0.1:{port}/{t}', net)
         except Exception:
             return None
     s, err = go(_read_text(tok_f)), ''
@@ -165,7 +176,7 @@ def pw_served(eng, bo, view, quiet, port, d):
         if osp.exists(used + '.err'):
             os.remove(used + '.err')
         tok = secrets.token_hex(24)   # env, not argv: the process list shows argv
-        spawn_hidden(sys.executable, ['-X', 'utf8', osp.abspath(__file__), 'serve', eng, str(port), used, json.dumps(list(quiet) if eng == 'chromium' else [])],
+        spawn_hidden(sys.executable, ['-X', 'utf8', osp.abspath(__file__), 'serve', eng, str(port), used, json.dumps([*quiet, *no] if eng == 'chromium' else [])],
                      {**os.environ, 'KIT_PW_TOKEN': tok})
         for _ in range(60):   # a racing caller's server may win the port: its token file then names the live one
             time.sleep(0.5)

@@ -1,7 +1,9 @@
 """pokey targets: QA lanes, targets.local.json, local-env lane targets, user recipes and templates, and login pairs.
 Usage: import from pokey.lib modules (no CLI). Exit codes: none (library).
-Sections: L12-30 lanes · L33-71 targets file · L74-194 lane targets · L197-248 recipes · L251-304 login pairs (parity.json login)"""
-import copy, json, os, os.path as osp, re, secrets
+Sections: L14-32 lanes · L35-139 targets file · L142-262 lane targets · L265-316 recipes ·
+  L319-372 login pairs (parity.json login)"""
+import copy, fnmatch, json, os, os.path as osp, re, secrets
+from urllib.parse import urlsplit
 
 from _kit import paths
 from _kit.config import conf, setting
@@ -59,6 +61,72 @@ def production_target(target, t):
         return bool(t['production'])
     rx = str(setting('deploy.productionPattern', '') or '')
     return bool(rx and re.search(rx, target, re.I))
+
+
+TEST_WORDS = ('staging', 'stage', 'test', 'dev', 'demo', 'qa', 'uat', 'localhost')   # a host's name says: no production
+HOSTING = ('amazonaws.com', 'on.aws', 'cloudfront.net', 'azurewebsites.net', 'web.app', 'firebaseapp.com', 'netlify.app', 'vercel.app', 'github.io', 'gitlab.io')   # shared by strangers: the host alone
+LOOPBACK = ('localhost', '*.localhost', '127.0.0.1', '[::1]')
+
+
+def host_of(url):
+    """The host name of a URL as a browser spells it (lower case, no final dot, xn--), '' without one or when Python spells it otherwise."""
+    h = (urlsplit(str(url or '')).hostname or '').lower().rstrip('.')
+    try:
+        a = h if h.isascii() else h.encode('idna').decode()
+        return a if h.isascii() or a.encode().decode('idna') == h else ''
+    except UnicodeError:
+        return ''
+
+
+def browser_net(t, targets):
+    """What a browser check of target t may not reach: {block, allow} host globs, allow wins. A build carries the API address it was
+    made for, so a production build on a lane would call production. Blocked: the whole domain of each production host (repos[].deploys[].health,
+    a production target's web and api), but t's own hosts and those known or named as test hosts. A local target reaches this machine only
+    while no production host is known, or a production one cannot be read (a deploy's health empty; 'none: <why>' = it has none);
+    a remote one of its own domain only its own and test hosts then."""
+    own = {h for h in (host_of(t.get('web')), host_of(t.get('api'))) if h}
+    prod, test, unknown = set(), set(), False
+    for n, x in (targets or {}).items():
+        if isinstance(x, dict):
+            (prod if production_target(n, x) else test).update(host_of(x.get(k)) for k in ('web', 'api'))
+            unknown |= production_target(n, x) and any(x.get(k) and not host_of(x.get(k)) for k in ('web', 'api'))
+    for r in setting('repos') or []:
+        for d in r.get('deploys') or []:
+            u = d.get('health')
+            u = u.get('url') if isinstance(u, dict) else u
+            live = production_target(str(d.get('target') or ''), d)
+            (prod if live else test).add(host_of(u))
+            unknown |= live and not host_of(u) and not re.match(r'none\b', str(u or ''))
+    near = {h for h in own if not is_loopback(h) and (unknown or h in prod - test and any(production_target(w, None) for w in h.split('.')[0].split('-')))}   # the real production of its own domain may not be known
+    prod -= test | own | {''}   # one address for both: a test env uses it today
+    domains, block = set(), set()
+    for h in prod | near:
+        d = '.'.join(h.split('.')[-3 if re.search(r'\.(com?|org|net|gov|ac)\.\w\w$', h) else -2:])   # the registered domain, however deep the host
+        if re.fullmatch(r'[\d.]+', h) or any(h.endswith('.' + x) for x in HOSTING):
+            block.add(h)
+        else:
+            domains.add(d)
+    block |= domains | {f'*.{d}' for d in domains}
+    seg = lambda hs: {w for h in hs for w in h.split('.')[0].split('-')}   # noqa: E731
+    live = any(isinstance(x, dict) and production_target(n, x) and own & {host_of(x.get('web')), host_of(x.get('api'))} for n, x in (targets or {}).items())
+    words = set(TEST_WORDS) | {w for w in seg(own) - seg(prod) if live and production_target(w, None)}   # a production-like target's own other hosts
+    allow = {g for d in domains for w in words for g in (f'{w}.{d}', f'{w}-*.{d}', f'*-{w}.{d}', f'*-{w}-*.{d}', f'*.{w}.{d}')} | test - {''}
+    allow = {g for g in allow if not any(fnmatch.fnmatchcase(h, g) for h in prod)}
+    if own and all(is_loopback(h) for h in own):
+        block = block | {'*'} if unknown or not block else block
+        allow |= set(LOOPBACK)
+    return {'block': sorted(block), 'allow': sorted(allow | own) if block else []}
+
+
+def is_loopback(host):
+    return host == '::1' or any(fnmatch.fnmatchcase(host, g) for g in LOOPBACK)
+
+
+def net_refused(net, url):
+    """browser_net's answer for one URL: True = never requested."""
+    h = host_of(url).rstrip('.')
+    hit = lambda globs: any(fnmatch.fnmatchcase(h, g) for g in globs)   # noqa: E731
+    return bool(h and hit(net['block']) and not hit(net['allow']))
 
 
 def seat_data(run):

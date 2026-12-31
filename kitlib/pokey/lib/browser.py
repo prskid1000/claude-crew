@@ -1,14 +1,14 @@
 """browser.py: headless browser library for any web app (port of lib/browser.py; Playwright for Python, sync API). Headless always.
 targets.local.json: web, webLogin, users, browser: one Chrome per target+tenant+user (a CDP port, shared with every caller), a tab
 each; logins: one locked session file, never log out. webLogin types: lib/web_login.py; browser.engine chrome | chromium | firefox |
-webkit (lib/engine_playwright.py).
+webkit (lib/engine_playwright.py; the last two only where no production host is to be blocked: targets.browser_net).
   import sys; sys.path.insert(0, '<kit>/kitlib'); from pokey.lib import browser as b
   s = b.session(target=..., as_=..., path='/x'); b.wait_for(s.page, 'Saved'); b.shot(s.page, f); b.sheet(s, [f, g], out)
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L24-59 config · L62-235 login · L238-308 browsers · L311-518 tabs · L521-652 session · L655-785 actions ·
-  L788-802 ui checks · L805-922 evidence · L925-942 cli"""
+Sections: L24-59 config · L62-243 login · L246-317 browsers · L320-527 tabs · L530-665 session · L668-798 actions ·
+  L801-815 ui checks · L818-935 evidence · L938-955 cli"""
 import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -96,7 +96,10 @@ def _page_url(page, p):   # against the tab's own target
     return url(p, q['t']['web'] if q else BASE[0])
 
 
-def watch(page, api_pattern=None, bo=None):
+PROD_BUILD = 'stopped by the kit before it left: this build calls a production address; build or serve it with the target\'s own API address; a host that is not production: fill the empty production repos[].deploys[].health (none: <why> = it has none) and give each production target a full https:// web and api'
+
+
+def watch(page, api_pattern=None, bo=None, rules=None):
     """Attach response/error/console/dialog listeners to page -> the live log dict; console: error lines, kitCaused = the kit's own
     service-worker block (ep.kit_caused), kept out of failed and jsErrors."""
     net = {'failed': [], 'calls': [], 'jsErrors': 0, 'console': []}
@@ -125,6 +128,11 @@ def watch(page, api_pattern=None, bo=None):
         net['jsErrors'] += 1
         if net['jsErrors'] <= 50:
             net['failed'].append({'status': 'JS', 'url': page.url, 'body': str(err)[:400]})
+
+    def on_request(r):
+        if rules and r.resource_type in ('xhr', 'fetch', 'document') and ptg.net_refused(rules, r.url) and len([f for f in net['failed'] if f['status'] == 'BLOCKED']) < 50:
+            net['failed'].append({'status': 'BLOCKED', 'method': r.method, 'url': r.url, 'body': PROD_BUILD})
+    page.on('request', on_request)
     page.on('response', on_response)
     page.on('pageerror', on_error)
     page.on('console', on_console)
@@ -241,8 +249,10 @@ MAX_TABS, TAB_WAIT_MS = 8, 300000   # per shared browser; a 9th caller waits <= 
 PORT_SLOTS = 2000
 
 
-def session_key(target, tenant, as_):
-    return re.sub(r'[^\w.|-]', '_', f"{target}|{tenant or ''}|{as_}")
+def session_key(target, tenant, as_, net=None):
+    """One browser per login; net (targets.browser_net) is in the key: a browser started with other rules is never reused."""
+    rules = '|net-' + _paths.fnv(json.dumps(net, sort_keys=True)) if net and net['block'] else ''
+    return re.sub(r'[^\w.|-]', '_', f"{target}|{tenant or ''}|{as_}{rules}")
 
 
 def _key_file(key):
@@ -267,9 +277,8 @@ def with_lock(name, fn, wait_ms=240000):
         return fn()
 
 
-def session_port(target, tenant, as_):
+def session_port(key):
     """The key's port: stable hash, collision-checked in the durable registry."""
-    key = session_key(target, tenant, as_)
     base = int(os.environ.get('KIT_BROWSER_PORT_BASE') or (cfg().get('browser') or {}).get('portBase') or DEFAULTS['portBase'])
 
     def pick():
@@ -542,7 +551,7 @@ class Session:
         self.__dict__.update(kw)
 
 
-def _chrome_browser(key, port, view, bo):
+def _chrome_browser(key, port, view, bo, net=None):
     try:
         return _cdp_connect(port)
     except Exception:
@@ -554,7 +563,7 @@ def _chrome_browser(key, port, view, bo):
             return b
         d = ep.quiet_profile(osp.join(kit_path('chrome-profiles'), _key_file(key)), bo)
         ep.spawn_hidden(CHROME, ['--headless=new', f'--remote-debugging-port={port}', f'--user-data-dir={d}', f"--window-size={view['width']},{view['height']}",
-                                 f"--lang={bo['lang']}", *QUIET_ARGS, *([] if bo.get('diskCache') else ['--disk-cache-size=1']), 'about:blank'])
+                                 f"--lang={bo['lang']}", *QUIET_ARGS, *ep.net_args(net), *([] if bo.get('diskCache') else ['--disk-cache-size=1']), 'about:blank'])
         for _ in range(40):
             time.sleep(0.5)
             b = _quiet_call(_cdp_connect, port)
@@ -576,16 +585,17 @@ def session(target=None, tenant=None, as_=None, path=None):
     t = {**t0, 'web': fill(t0.get('web') or '', '', '', tenant), 'webLogin': wl.web_login_of(t0, as_)}
     bo = browser_opts(t0)
     eng = os.environ.get('KIT_BROWSER_ENGINE') or bo['engine']
-    key, view = session_key(tn, tenant, as_), {'width': int(bo['width']), 'height': int(bo['height'])}
+    rules = ptg.browser_net(t, {**cfg()['targets'], tn: t})   # before any browser: no rules, no session
+    key, view = session_key(tn, tenant, as_, rules), {'width': int(bo['width']), 'height': int(bo['height'])}
     BASE[0] = t['web']
     agent_id = os_.agent_id(f'pid-{os.getpid()}')
     busy = '' if agent_id.startswith('pid-') else osp.join(kit_path('agents'), agent_id, f'busy-{os.getpid()}.json')
     eg = ep.engine(eng)
-    port = session_port(tn, tenant, as_)
+    port = session_port(key)
     served = callable(eg['reuse'])
     if served:
         sd = kit_path('sessions', create=True)
-        browser, page = eg['reuse'](eng, bo, view, QUIET_ARGS, port, sd)
+        browser, page = eg['reuse'](eng, bo, view, QUIET_ARGS, port, sd, rules)
 
         def connect():
             with open(osp.join(sd, f'pw-{port}.token'), encoding='utf-8') as h:
@@ -593,7 +603,7 @@ def session(target=None, tenant=None, as_=None, path=None):
     else:
         if not CHROME:
             raise RuntimeError('no Chrome/Edge found; set CHROME_PATH')
-        browser = _chrome_browser(key, port, view, bo)
+        browser = _chrome_browser(key, port, view, bo, rules)
         ctx0 = browser.contexts[0] if browser.contexts else browser.new_context()
         _quiet_call(ctx0.grant_permissions, ['notifications', 'geolocation', 'clipboard-read', 'clipboard-write'], origin=t['web'])   # a prompt eats header clicks
         page = open_tab(browser, key, agent=agent_id, ctx=ctx0, own_window=True)
@@ -625,7 +635,7 @@ def session(target=None, tenant=None, as_=None, path=None):
     set_qa(page, {'t': t, 'tenant': tenant, 'as': as_, 'key': key, 'agent': agent_id})
     page.set_default_timeout(20000)
     page.set_default_navigation_timeout(90000)
-    net = watch(page, t.get('apiPattern'), bo)
+    net = watch(page, t.get('apiPattern'), bo, rules)
     p0 = url(path, t['web']) if path else t['web'] + '/'   # path: one app load, not root + go
     if t.get('webLogin') or path:
         try:
@@ -637,8 +647,11 @@ def session(target=None, tenant=None, as_=None, path=None):
                 nav(page, p0)
             if path:
                 settle(page)
-        except BaseException:
+        except BaseException as e:
             done()
+            hit = next((f['url'] for f in net['failed'] if f['status'] == 'BLOCKED'), '')
+            if hit and isinstance(e, Exception):
+                raise RuntimeError(f'{hit}: {PROD_BUILD}') from e
             raise
     return Session(browser=browser, page=page, net=net, target=t, tenant=tenant, as_=as_, key=key, port=port, engine=eng, done=done, connect=connect)
 
