@@ -364,10 +364,10 @@ def test_a_request_waits_until_every_server_of_its_repo_is_recorded(two_servers,
     assert e.pending() == []
 
 
-@pytest.mark.parametrize('feeds, left', [(['s1'], 0), ([], 1)])   # none yet: its branch may reach the other server later
-def test_a_request_waits_only_for_the_servers_its_mr_feeds(two_servers, monkeypatch, feeds, left):
+@pytest.mark.parametrize('feeds, by_branch, left', [(['s1'], ['s1', 's2'], 0), ([], [], 1), ([], ['s1', 's2'], 0)])   # a feature branch may reach the other server later, docs never
+def test_a_request_waits_only_for_the_servers_its_mr_feeds(two_servers, monkeypatch, feeds, by_branch, left):
     e = two_servers
-    monkeypatch.setattr(e.dp, 'mr_deploy_targets', lambda *a, **k: feeds)
+    monkeypatch.setattr(e.dp, 'mr_deploy_targets', lambda *a, no_paths=False, **k: by_branch if no_paths else feeds)
     e.dp.plan('record', ['s1'], ['w!5'], '', '', 'me', False, '', 14, True, 60)
     assert len(e.pending()) == left
 
