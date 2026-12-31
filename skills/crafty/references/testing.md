@@ -17,10 +17,10 @@ Readers: devy steps 2, 4-5; revy kinds mr, kit, config.
 - **Place:** next to the repo's existing tests (its convention wins; runner: `crafty.py stack`). Web project
   without a unit-test target: `kitlib/crafty/spec.py` when `tests.fallbackRunner` is `spec`. `-Touched`
   maps a source name to its tests by `tests.<stack>.testFor` (kit.local.json); Java / .NET: also tests that name a changed class (20). node-spec cannot bundle code needing
-  framework DI or a linker (forms, router, store, DI services): move the logic into a pure helper the component
-  calls, spec that helper (never a local copy), list the wiring as a live check.
+  framework DI or a linker (forms, router, store, DI services): move the logic into a pure helper it calls,
+  spec that (no copy), list the wiring as a live check.
 - **Run:** `check -Step test -Tests <new tests> -Touched` once, after all code, before the push; never `-AllTests` (people run
-  suites); an app in `repos[].ci.fullTests`: `-Step test -Full` on the final commit: merge asks for it (red: on its base too). Each testing goal names its test or manual check. E2E: only `check -Step
+  suites); an app in `repos[].ci.fullTests`: `-Step test -Full` on the final commit: merge asks for it (red: on its base too). `-KnownBugs` runs the known bugs it left out. Each testing goal names its test or manual check. E2E: only `check -Step
   e2e` (the diff's specs with reasons, for the goals doc; none = NOT_TESTED).
 
 ## Test policy (`tests.policy.<project>`; `kitbag.py tests policy|audit`)

@@ -3,13 +3,13 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN; 5 where no pipeline runs them).
-Sections: L18-173 poms · L176-234 reactor · L237-337 engine · L340-716 java incremental
+Sections: L18-208 poms · L211-269 reactor · L272-372 engine · L375-751 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, json, os, re, time
 import os.path as osp
 import xml.etree.ElementTree as ET
 
-from _kit import params, paths
+from _kit import params, paths, proc
 from _kit.jsonio import read_json, write_atomic
 from _kit.os_ import agent_id
 from _kit.proc import run_exe, which
@@ -171,6 +171,41 @@ TOOL_RX = re.compile(r'((?:^|&&|\|\||;|\||\()\s*(?:call\s+)?(?:cmd(?:\.exe)?\s+/
 def add_tool_flags(cmd, flags):
     """Insert flags right after each mvn/mvnw/mvnd/gradle(w) invocation starting a command segment."""
     return TOOL_RX.sub(lambda m: f'{m.group(0)} {flags}', cmd)
+
+
+def leave_known_bugs(cmd, d, groups, names=()):
+    """(Maven test cmd without the tests tagged as known bugs (repos[].ci.knownBugGroups), the line that says how many): the project's CI leaves them out
+    too, with the groups its pom.xml already leaves out. names: the classes that run. Another tool: unchanged, ''."""
+    groups = [str(g) for g in (groups if isinstance(groups, list) else [groups]) if g]
+    if not groups or not re.search(r'\bmvn[wd]?\b', cmd):
+        return cmd, ''
+    rx = r'@(?:[\w.]+\.)?Tag\s*\(\s*(?:value\s*=\s*)?"(?:%s)"\s*\)' % '|'.join(map(re.escape, groups))
+    stems = [re.sub(r'(?i)\.(java|kt)$', '', re.split(r'[/\\]', str(x).split('#')[0])[-1]).rsplit('.', 1)[-1] for x in names]
+    n = 0
+    r = proc.git(d, 'grep', '-l', '--untracked', '-F', '-e', 'Tag', '--', '*Test*.java', '*IT.java', '*Test*.kt', '*IT.kt')
+    unsure = r.code not in (0, 1)   # 1: no match
+    for f in r.out.splitlines() if r.code == 0 else []:
+        if stems and not any(fnmatch.fnmatch(osp.splitext(osp.basename(f))[0], s) for s in stems):
+            continue
+        text = _read(osp.join(d, f)) or ''
+        hits, cls = list(re.finditer(rx, text)), re.search(r'(?m)^[^\n*/"]*\bclass\s+\w', text)
+        whole = cls and any(m.start() < cls.start() for m in hits)   # a tag on the class: each of its tests
+        unsure = unsure or bool(re.search(r'@(?:[\w.]+\.)?Tag\s*\(\s*(?:value\s*=\s*)?[^\s"v)]', text))   # a constant: its value is not read
+        n += len(re.findall(r'@(?:Test|ParameterizedTest|RepeatedTest|TestFactory)\b', text)) if whole else len(hits)
+    more = f"-DexcludedGroups={','.join(groups)}"
+    if '-DexcludedGroups=' in cmd:
+        cmd = re.sub(r'-DexcludedGroups=([^\s"]+)', lambda m: f"{more},{m[1]}", cmd)
+    else:   # the flag replaces the nearest pom's own property: keep its groups
+        own = []
+        for p in paths.walk_up(d, proc.git_out(d, 'rev-parse', '--show-toplevel') or d):
+            with contextlib.suppress(OSError, ET.ParseError):
+                x = ET.parse(osp.join(p, 'pom.xml')).getroot().find('{*}properties/{*}excludedGroups')
+                if x is not None:
+                    own = [y.strip() for y in (x.text or '').split(',')]
+                    break
+        cmd = add_tool_flags(cmd, ','.join(dict.fromkeys([more, *(x for x in own if re.fullmatch(r'[\w.-]+', x) and x not in groups)])))
+    many = f'{"at least " if unsure else ""}{n} test(s)' if n else 'tests (how many: a tag is a constant or git grep gave no answer)' if unsure else ''
+    return cmd, f"{many} tagged as known bugs ({', '.join(groups)}: repos[].ci.knownBugGroups) left out; -KnownBugs runs them" if many else ''
 
 
 # ---- reactor: a Maven test step's cmd + '-f <aggregator> -pl :<module> -am' over the stale reactor deps and those between

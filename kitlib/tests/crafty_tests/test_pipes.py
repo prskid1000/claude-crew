@@ -1,6 +1,8 @@
 """pipes (crafty/lib/pipes.py): -Repo -Branch reads the branch's newest pipeline and names its failed job; -Branch alone = usage.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area pipes. Exit codes: pytest's (0 pass, 1 a test failed)."""
 
+import os
+
 import pytest
 
 from helpers import _patch_all, kitfn
@@ -119,7 +121,7 @@ def test_a_required_job_nobody_started_is_no_green(kit_env, monkeypatch, capsys)
 
 # ---- local proof: a passed build + test of the head's tree stands in for the MR pipeline
 @pytest.mark.real
-def test_local_proof_is_by_tree(kit_env, tmp_path):
+def test_local_proof_is_by_tree(kit_env, tmp_path, monkeypatch):
     """A record made on the working tree counts for the commit of the same content, and for no other commit."""
     import subprocess
     tmp_path = tmp_path / 'repo'   # kit_env keeps its state under tmp_path
@@ -140,6 +142,85 @@ def test_local_proof_is_by_tree(kit_env, tmp_path):
     record_proof(str(tmp_path), tree, 'compile', True)
     assert proof_missing(str(tmp_path), head) == []
     assert proof_missing(str(tmp_path), git('rev-parse', 'HEAD~1')) == ['build', 'targeted tests']
+    # one module's pass clears no other one; a record of a folder above counts
+    from crafty.lib.pipes import changed_modules
+    for m in ('api', 'web'):
+        (tmp_path / m / 'src').mkdir(parents=True)
+        (tmp_path / m / 'requirements.txt').write_text('x')
+        (tmp_path / m / 'src/a.py').write_text('1')
+    (tmp_path / 'requirements.txt').write_text('x')
+    git('add', '-A'), git('commit', '-qm', 'modules')
+    head, tree = git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}')
+    assert changed_modules(str(tmp_path), ['api/src/a.py', 'web/gone/b.py', 'web/README.md']) == ['api', 'web'] and changed_modules(str(tmp_path), ['notes.txt', 'api/README.md']) == ['.']
+    record_proof(str(tmp_path / 'api'), tree, 'compile', True)
+    record_proof(str(tmp_path / 'web'), tree, 'test', True)
+    lacks = lambda *m: proof_missing(str(tmp_path), head, *m)
+    assert (lacks('api'), lacks('web'), lacks()) == (['targeted tests'], ['build'], [])
+    record_proof(str(tmp_path), tree, 'compile', True), record_proof(str(tmp_path), tree, 'test', True)
+    assert lacks('api') == lacks('web') == []
+    # a root of another stack ran nothing in a module; a module only the MR has is asked for from an older checkout too; no answer from git records nothing
+    from _kit import proc
+    git('switch', '-qc', 'more')
+    (tmp_path / 'requirements.txt').unlink()
+    (tmp_path / 'package.json').write_text('{"name": "x", "scripts": {"test": "jest"}}')
+    (tmp_path / 'lib').mkdir()
+    (tmp_path / 'lib/requirements.txt').write_text('x')
+    git('add', '-A'), git('commit', '-qm', 'lib')
+    head, tree = git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}')
+    record_proof(str(tmp_path), tree, 'test', False)
+    assert lacks('.') == [] and lacks('api') == ['build', 'targeted tests']
+    git('switch', '-q', '-')
+    assert changed_modules(str(tmp_path), ['api/src/a.py', 'lib/requirements.txt'], head) == ['api', 'lib'] and lacks('lib') == ['build', 'targeted tests']
+    # the older checkout: folders and stacks are the commit's (a new one below a module, no stack, another stack in a folder it has)
+    git('switch', '-q', 'more')
+    (tmp_path / 'package.json').unlink()
+    (tmp_path / 'requirements.txt').write_text('x')
+    (tmp_path / 'Dockerfile').write_text('x')
+    (tmp_path / 'web/package.json').write_text('{"name": "x", "scripts": {"test": "jest"}}')
+    (tmp_path / 'web/requirements.txt').unlink()
+    for f in ('api/pkg/c.py', 'lib/src/a.py'):
+        (tmp_path / f).parent.mkdir()
+        (tmp_path / f).write_text('1')
+    git('add', '-A'), git('commit', '-qm', 'more')
+    head, tree = git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}')
+    for m in ('', 'api', 'lib'):
+        record_proof(str(tmp_path / m), tree, 'compile', True), record_proof(str(tmp_path / m), tree, 'test', True)
+    files = ['api/pkg/c.py', 'Dockerfile', 'lib/src/a.py', 'web/package.json']
+    at_head = {m: lacks(m) for m in changed_modules(str(tmp_path), files, head)}
+    git('switch', '-q', '-')
+    assert {m: lacks(m) for m in changed_modules(str(tmp_path), files, head)} == at_head == {'.': [], 'api': [], 'lib': [], 'web': ['build', 'targeted tests']}
+    real = proc.git
+    trees = []
+    monkeypatch.setattr(proc, 'git', lambda d, *a, **k: trees.append(a) or real(d, *a, **k) if 'ls-tree' in a else real(d, *a, **k))
+    assert changed_modules(str(tmp_path), [*files, 'api/src/a.py', 'web/src/a.py'], head) == ['.', 'api', 'lib', 'web'] and len(trees) == 1   # one listing for all folders
+    monkeypatch.setattr(proc, 'git', lambda d, *a, **k: proc.ExeResult(-1, '', '') if 'ls-tree' in a else real(d, *a, **k))
+    assert changed_modules(str(tmp_path), ['web/package.json'], head) == ['web'] and lacks('web') == ['build', 'targeted tests']   # a silent git clears nothing
+    monkeypatch.setattr(proc, 'git', real)
+    # an Android root proof: the manifest stands below the module folder
+    git('switch', '-q', 'more')
+    (tmp_path / 'app/src/main').mkdir(parents=True)
+    for f in ('build.gradle', 'app/build.gradle', 'app/src/main/AndroidManifest.xml', 'app/src/main/A.java'):
+        (tmp_path / f).write_text('')
+    (tmp_path / 'requirements.txt').unlink()
+    git('add', '-A'), git('commit', '-qm', 'app')
+    head, tree = git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}')
+    record_proof(str(tmp_path), tree, 'compile', True), record_proof(str(tmp_path), tree, 'test', True)
+    assert lacks('app') == []
+    git('switch', '-q', '-')
+    assert changed_modules(str(tmp_path), ['app/src/main/A.java'], head) == ['app'] and lacks('app') == []
+    # a broken stack file ends the walk, at the head and from the older checkout
+    git('switch', '-q', 'more')
+    (tmp_path / 'web/.claude-stack.json').write_text('[1]')
+    git('add', '-A'), git('commit', '-qm', 'broken')
+    head = git('rev-parse', 'HEAD')
+    assert changed_modules(str(tmp_path), ['web/a.js'], head) == []
+    git('switch', '-q', '-')
+    assert changed_modules(str(tmp_path), ['web/a.js'], head) == []
+    monkeypatch.setattr(proc, 'git', lambda d, *a, **k: proc.ExeResult(-1, '', '') if '--show-prefix' in a else real(d, *a, **k))
+    record_proof(str(tmp_path / 'api'), 'f' * 40, 'test', True)
+    monkeypatch.setattr(proc, 'git', real)
+    from crafty.lib import pipes
+    assert not os.path.exists(pipes._proof_file('f' * 40))
 
 
 def test_mr_ci_off(monkeypatch):
