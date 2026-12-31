@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-25 base · L28-61 value formatting · L64-80 lane names in shown text · L83-97 process / lease / pool helpers ·
-  L100-391 verb helpers · L394-510 the verb · L513-762 verb bodies · L765-1233 service verb bodies · L1236-1256 entry verbs"""
+  L100-391 verb helpers · L394-510 the verb · L513-762 verb bodies · L765-1236 service verb bodies · L1239-1259 entry verbs"""
 import datetime, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -897,6 +897,7 @@ def _v_up(p):   # -Owner: the owner's hold for -Minutes (localEnv.ownerHoldMinut
     state.wake_deferred(e, until_done=True)
 
     def ch(x):
+        state.prune(x, e)   # an ended hold gives nothing to the new one
         old = x['holds'].get(ag) or {}   # a second up adds its services
         x['holds'][ag] = {'services': list(dict.fromkeys([*(old.get('services') or []), *names])),
                           **_keep_end(leases.new_lease(ag, p['session'], mn if p['owner'] else 0), p, old)}
@@ -912,6 +913,8 @@ def _v_up(p):   # -Owner: the owner's hold for -Minutes (localEnv.ownerHoldMinut
 
 def _v_unhold(p):   # ends a hold (-Services: only those); services stop when idle, never at once
     e, ag, sv = p['e'], state.AGENT, p['services']
+    for n in sv:
+        config.svc(e, n)   # an unknown name is refused
 
     def ch(x):
         if x['holds'].get(ag):

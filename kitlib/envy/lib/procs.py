@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-103 base · L106-333 processes · L336-482 history and RAM · L485-840 starts"""
+Sections: L21-103 base · L106-333 processes · L336-482 history and RAM · L485-842 starts"""
 import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -744,6 +744,8 @@ def start_svc_once(e, s, release, artifact, latest=False, needed=None):
                 if not hit and not s.get('startMinutes') and time.time() > limit:
                     params.add_obs('localEnv.startMinutes', (time.time() - t0) / 60, '', 'timeout')
                 stop_svc(e, s, why)
+                if needed:
+                    needed()   # stopped by a down: called off, not a failed start
 
                 def fl(x):
                     x['services'][name]['status'] = 'failed'

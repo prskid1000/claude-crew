@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-19 base · L22-44 helpers · L47-113 code · L116-118 migrations · L121-458 migration tool · L461-729 shared builds"""
+Sections: L14-19 base · L22-44 helpers · L47-113 code · L116-118 migrations · L121-459 migration tool · L462-730 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -70,9 +70,9 @@ def _unmerge(d):
     _git(d, 'reset', '-q', '--hard', 'HEAD', timeout=120)   # param-ok: hang bound
 
 
-def _late(e, l, no_fetch, why):
-    """git gave no clear answer about a layer: a release stops here and keeps it (run it again); a roll back goes on without it."""
-    if no_fetch:
+def _late(e, l, go_on, why):
+    """git gave no clear answer about a layer: a release or a lane resync stops here and keeps it (run it again); a roll back goes on without it."""
+    if go_on:
         return why
     raise RuntimeError(f"[{e}] {l.get('branch')}: {why}; no layer is left out for it: run the request again")
 
@@ -407,11 +407,12 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
     g(d, 'reset', '-q', '--hard', tref)
     base_sha = _git(d, 'rev-parse', 'HEAD', timeout=60).out.strip()   # param-ok: hang bound
     kept, dropped, pf, nh = [], [], [], no_hooks_dir()
+    go_on = no_fetch and not keep_running   # a roll back
     for l in layers or []:
         sha = l['sha'] if l.get('sha') and _git(d, 'cat-file', '-e', f"{l['sha']}^{{commit}}", timeout=60).code == 0 else resolve_ref(d, l.get('branch'))   # param-ok: hang bound
         if not sha:
             gone = _git(d, 'ls-remote', '--exit-code', 'origin', f"refs/heads/{l.get('branch')}", timeout=60).code == 2   # param-ok: hang bound; 2: origin has no such branch
-            dropped.append({'layer': l, 'why': 'branch and commit gone' if gone else _late(e, l, no_fetch, 'git gave no commit for it')})
+            dropped.append({'layer': l, 'why': 'branch and commit gone' if gone else _late(e, l, go_on, 'git gave no commit for it')})
             continue
         mw = get_merged_why(d, l.get('branch'), sha, r['target'], tref, no_host=no_fetch)
         if mw:
@@ -428,8 +429,8 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
             why = f"conflicts with {r['target']} + earlier layers: {', '.join(files[:8])}"
             if not files:
                 why = f"merge failed, no file in conflict: {' '.join(_lines(mr.out) + _lines(mr.err))}"
-                if mr.timed_out or re.search(r'\.lock\b|unable to (create|write)|permission denied', why, re.I):
-                    why = _late(e, l, no_fetch, why)
+                if keep_running or mr.timed_out or re.search(r"\.lock': File exists|another git process", ' '.join(_lines(mr.err)), re.I):   # git's own lock; a file it cannot write is the layer's fault
+                    why = _late(e, l, go_on, why)
             dropped.append({'layer': l, 'why': why, 'files': files})
             continue
         l['sha'] = sha

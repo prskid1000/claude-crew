@@ -33,7 +33,7 @@ EXTENDED = ('compact', 'crash-events', 'crash-looks', 'devtools', 'host-generic'
             'task-items', 'usage')   # --set extended
 ESSENTIAL = ('adapters', 'api-signer', 'board-inbox', 'bugbrief', 'check', 'checkpoint-wip', 'cleanup-builds', 'cli', 'clock-fmt-locks', 'config',
              'config-lanes', 'conftest', 'container-tests', 'contracts', 'crafty', 'crash', 'dash-tabs', 'db', 'decide-ask', 'decide-rule-word', 'decide-rules', 'deploy-compare', 'deploy-merge',
-             'deploy-schedule', 'deploys', 'envy', 'events', 'finalize-publish', 'fixloop', 'gate-os-leases', 'guard-basetools', 'guard-localenv-search', 'guard-read', 'guard-server', 'guard-unwrap',
+             'deploy-schedule', 'deploys', 'envy', 'envy-starts', 'events', 'finalize-publish', 'fixloop', 'gate-os-leases', 'guard-basetools', 'guard-localenv-search', 'guard-read', 'guard-server', 'guard-unwrap',
              'helpers-workflow', 'helpers-workflow-audit', 'helpers-workflow-waiver', 'host', 'kit-admin', 'kit-tests-runner', 'kitbag-budget', 'kitbag-flow', 'kitbag-modes', 'kitbag-serve-live',
              'kitbag-settings-check', 'kitbag-tests', 'land-jobs', 'launch-done', 'learn-signals', 'learny', 'lint-changed', 'local-model', 'mutants', 'mysqld', 'notes', 'notes-push',
              'orphans-pushed', 'outcomes-agent-perf', 'outcomes-step-failures', 'params-core', 'phase-steps', 'phone-ios-engine', 'phone-lease-live', 'private-files',

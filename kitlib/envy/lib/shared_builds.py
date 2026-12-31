@@ -527,7 +527,7 @@ def select_lane(e, agent, k, action, id_, pinned='', named=False):
             if [r for r in state.read_state(n)['requests'] if r.get('id') == id_]:
                 return n
     if action == 'release':   # the lane that holds the lease, never one with only a layer or a deploy
-        return e if named else next((l['env'] for l in loads if agent in l['leased']), e)
+        return e if named else next((n for n in names if agent in state.read_state(n)['leases']), e)
     mine = next((l for l in loads if agent in l['agents'] and (not pinned or l['env'] == pinned)), None)
     if mine:   # a named lane: never another
         if named and action in ('use', 'task') and mine['env'] != (pinned or e):

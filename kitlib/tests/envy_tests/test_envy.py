@@ -787,10 +787,11 @@ def test_down_trims_leases_and_stops_a_silent_service(kit_env, monkeypatch):
 
 
 def test_a_mistyped_service_is_refused(kit_env, monkeypatch):
-    """wait -Until up, restart and down of a name the env does not have: refused, never 'up' or a restart of nothing."""
+    """wait -Until up, restart, down and unhold of a name the env does not have: refused, never 'up' or a restart of nothing."""
     from envy.lib import verbs
     _verbs(monkeypatch, {})
-    for call in (lambda: verbs.wait_until('shop', 'up', ['apii'], 1), lambda: verbs._v_restart({'e': 'shop', 'services': ['apii']}), lambda: verbs._v_down({'e': 'shop', 'services': ['apii']})):
+    for call in (lambda: verbs.wait_until('shop', 'up', ['apii'], 1), lambda: verbs._v_restart({'e': 'shop', 'services': ['apii']}), lambda: verbs._v_down({'e': 'shop', 'services': ['apii']}),
+                 lambda: verbs._v_unhold({'e': 'shop', 'services': ['apii']})):
         with pytest.raises(RuntimeError, match="no service 'apii'"):
             call()
 
@@ -803,11 +804,15 @@ def test_a_second_up_adds_and_release_says_what_it_did(kit_env, monkeypatch, cap
     verbs._v_up({'e': 'shop', 'services': ['web'], 'minutes': 0, 'owner': False, 'session': ''})
     h = state.read_state('shop')['holds']['ag']
     assert h['services'] == ['api', 'mysql', 'web'] and (h['owner'], h['until']) == (True, end)
-    sts = {'shop': {'leases': {}}, 'docs': {'leases': {'ag': {}}}}
+    state.read_state('shop')['holds']['ag'].update(until='2026-01-01T00:00:00Z', services=['api', 'mysql'])   # ended: gives nothing to the new one
+    verbs._v_up({'e': 'shop', 'services': ['web'], 'minutes': 0, 'owner': False, 'session': ''})
+    h = state.read_state('shop')['holds']['ag']
+    assert 'api' not in h['services'] and not h.get('owner')
+    sts = {'shop': {'leases': {}}, 'docs': {'leases': {'ag': {'agent': 'ag'}}}}
     monkeypatch.setattr(state, 'read_state', lambda e: sts[e])
     monkeypatch.setattr(state, 'update_state', lambda e, f: f(sts[e]))
     with pytest.raises(SystemExit):
         verbs._v_release({'e': 'shop'})
     assert 'still leases docs' in capsys.readouterr().out
     verbs._v_release({'e': 'docs'})
-    assert sts['docs']['leases'] == {} and 'released' in capsys.readouterr().out
+    assert sts['docs']['leases'] == {} and 'lease of ag released' in capsys.readouterr().out

@@ -833,7 +833,12 @@ def run_restore(st, req, reqs=None):
         live = _rel_repo(st, rn)
         if not mr or (live and str(live.get('targetSha')) == str(mr.get('targetSha')) and '|'.join(_keys(live.get('layers'))) == '|'.join(_keys(mr.get('layers')))):
             continue   # not deployed then, or the same code
-        res = code.sync_repo(e, env_repos[rn], [x for x in mr.get('layers') or [] if x], base=str(mr.get('targetSha')))
+        try:
+            res = code.sync_repo(e, env_repos[rn], [x for x in mr.get('layers') or [] if x], base=str(mr.get('targetSha')))
+        except Exception as ex:
+            repo_out[rn] = {}   # back() puts it on the live code again
+            refuse(f'the code of the mark was not merged in {rn}: {first_line(ex)}')
+            return
         for d in res.get('dropped') or []:
             notes.append(f"{rn} : layer {(d.get('layer') or {}).get('branch')} of the mark left out: {d.get('why')}")
         repo_out[rn] = {'target': env_repos[rn].get('target'), 'targetSha': res.get('targetSha'), 'layers': list(res.get('kept') or [])}
@@ -1022,10 +1027,13 @@ def run_daemon(env, train='', start='', aot='', release=0, artifact=''):
 
 
 def _still_needed(e, name):
-    """Raises NotNeeded when no lease or hold asks for the service, or for one that depends on it, any more (a down, an unhold, a release)."""
+    """Raises NotNeeded when no lease or hold asks for the service, or for one that depends on it, any more (a down, an unhold, a release), or while a restore runs."""
     st = state.read_state(e)
     if not [l for l in [*st['leases'].values(), *st['holds'].values()] if name in config.closure(e, [x for x in (l or {}).get('services') or [] if x])]:
         raise procs.NotNeeded(f'[{e}] {name}: no lease or hold needs it any more, not started')
+    t = st.get('train') or {}
+    if str(t.get('phase') or '').startswith('restore to ') and name in (t.get('blockServices') or []):   # it would write into the DB being restored
+        raise procs.NotNeeded(f'[{e}] {name}: a restore runs, not started (the loop starts it after)')
 
 
 def _start_worker(e, name, release, artifact):
@@ -1056,10 +1064,12 @@ def _start_worker(e, name, release, artifact):
         say(f"start of {name} {'called off' if off else 'failed'}: {why}")
 
         def ch(z):
-            z['services'].setdefault(name, {})
-            z['services'][name]['status'], z['services'][name]['why'] = 'down' if off else 'failed', why
+            v = z['services'].setdefault(name, {})
             if off:   # no try of the service
-                z['services'][name]['restarts'] = list(z['services'][name].get('restarts') or [])[:-1]
+                v['restarts'] = list(v.get('restarts') or [])[:-1]
+                if v.get('status') in ('up', 'starting') and state.owned(v):   # another start brought it up: its idle grace ends it
+                    return
+            v['status'], v['why'] = 'down' if off else 'failed', why
         state.update_state(e, ch)
 
 
