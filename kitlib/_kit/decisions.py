@@ -97,12 +97,12 @@ def unlogged(d, kit=None):
     from .jsonio import read_jsonl
     from .log import mask
     from .paths import kit_path
-    same = ('answer', 'item', 'gate', 'by', 'mrs', 'answeredAt')
+    same = ('answer', 'item', 'gate', 'by', 'mrs', 'answeredAt', 'ask', 'question', 'options', 'files', 'source', 'branches', 'task')   # what was asked too: a yes for one file is none for another
     want = mask({k: d.get(k) for k in same})
     at = parse(d.get('answeredAt'), naive=True)
     since = {'since': (at - datetime.timedelta(days=1)).astimezone()} if at else {}
     last = next((l for l in reversed(list(read_jsonl(kit_path('decisions-log', kit=kit), contains=s_(d.get('id')) or None, **since))) if l.get('id') == d.get('id') and l.get('event') in ('answered', 'withdrawn')), {})
-    return last.get('event') != 'answered' or any((last.get(k) or None) != (want[k] or None) for k in same)
+    return last.get('event') != 'answered' or any((last.get(k) or None) not in (want[k] or None, d.get(k) or None) for k in same)   # an older line was masked by older rules
 
 
 def no_word(d, kit=None):
