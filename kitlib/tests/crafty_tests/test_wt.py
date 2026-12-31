@@ -367,6 +367,21 @@ def test_wt_remove_corrupt_index(module_kit, worktrees):
 
 
 @pytest.mark.real
+def test_wt_remove_keeps_a_loose_commit(module_kit, worktrees):
+    r, d = worktrees, worktrees / 'wt' / 'loose'
+    git(r / 'outer', 'worktree', 'add', '-q', '--detach', str(d), 'HEAD')
+    git(d, 'commit', '-q', '--allow-empty', '-m', 'loose')
+    sha = git(d, 'rev-parse', 'HEAD').stdout.strip()
+    p = wt(module_kit, r, 'remove', '-Dir', d, '-Force')
+    assert p.returncode == 0 and not d.exists() and f'refs/kit/tips/loose-{sha[:12]}' in p.out
+    assert git(r / 'outer', 'rev-parse', f'refs/kit/tips/loose-{sha[:12]}').stdout.strip() == sha
+    from crafty.lib import wt_pool as P
+    new = r / 'unborn'
+    git(r, 'init', '-q', str(new))
+    assert P.keep_tip(str(new), 'x') == ''   # no commit yet: nothing to keep, nothing to refuse
+
+
+@pytest.mark.real
 def test_wt_remove_why_sync(module_kit, worktrees):
     r = worktrees
     w = r / 'wt' / 'ab-outer'

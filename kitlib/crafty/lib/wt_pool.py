@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-488 lanes · L491-705 names · L708-805 helpers ·
-  L808-1311 branches · L1314-1351 sweep · L1354-1444 pool · L1447-1501 progress · L1504-1519 moved
+  L808-1313 branches · L1316-1353 sweep · L1356-1446 pool · L1449-1503 progress · L1506-1521 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -1273,11 +1273,11 @@ def _st_path(line):
 
 
 NO_STATUS = 'git gave no status'
-OPEN_OPS = (('rebase-merge', 'rebase'), ('rebase-apply', 'rebase'), ('BISECT_LOG', 'bisect'), ('MERGE_HEAD', 'merge'), ('CHERRY_PICK_HEAD', 'cherry-pick'), ('REVERT_HEAD', 'revert'))
+OPEN_OPS = (('rebase-merge', 'rebase'), ('rebase-apply', 'rebase'), ('MERGE_HEAD', 'merge'), ('CHERRY_PICK_HEAD', 'cherry-pick'), ('REVERT_HEAD', 'revert'))
 
 
 def open_op(d):
-    """(what, branch) of a rebase, bisect, merge, cherry-pick or revert stopped half-way in d ('' = none; branch: a rebase's own)."""
+    """(what, branch) of a rebase, merge, cherry-pick or revert stopped half-way in d ('' = none; branch: a rebase's own)."""
     gd = git_dir(d)
     x, what = next(((x, w) for x, w in OPEN_OPS if gd and osp.exists(osp.join(gd, x))), ('', ''))
     br = (read_text(osp.join(gd, x, 'head-name')) or '').strip() if what == 'rebase' else ''
@@ -1287,6 +1287,8 @@ def open_op(d):
 def keep_tip(d, name):
     """A detached HEAD whose commits no branch, tag or remote ref holds: kept as refs/kit/tips/<name>-<sha> -> the line to print ('' = nothing lost).
     WtError when git cannot say."""
+    if git(d, 'rev-parse', '-q', '--verify', 'HEAD^{commit}').code == 1:   # no commit yet
+        return ''
     n = g(d, 'rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags', '--glob=refs/kit/tips/*').strip()
     if n == '0':
         return ''

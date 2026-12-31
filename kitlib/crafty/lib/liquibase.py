@@ -5,7 +5,7 @@ _kit.adapters (crafty check -Step migrations; envy imports crafty.lib.<tool> on 
   missingRoutines {e, schema} · rerunRoutines {e, schema} -> notes · unmerged {e} · historyScopes {e} · appendOnly {file} -> bool
 A set: {name, tool, repo, base, changelog, dir, searchPath, schemas, registry, ambiguous}. envy helpers come from envy.lib on use.
 Usage: import (no CLI). Exit codes: none (library).
-Sections: L17-114 check · L117-277 local env (envy) · L280-396 routines · L399-431 unmerged · L434-447 register
+Sections: L17-115 check · L118-278 local env (envy) · L281-397 routines · L400-432 unmerged · L435-448 register
 """
 import datetime as dt, hashlib, inspect, json, os, os.path as osp, re
 
@@ -83,10 +83,11 @@ def lb_check(top, ms, since, d='', show=False):
         rc, unseen = r.code or rc, unseen & no
     if show:
         return out
+    unread = masters(top, True)   # YAML / SQL masters: may hold the include
     for f in logs:
         if f.lower() in unseen and re.search(r'(?i)\.xml$', f) or f.lower() in unseen and re.match(r'(?i)\ufeff?\s*--\s*liquibase formatted', read_text(osp.join(top, f)) or ''):
-            print(f'[check] {f}: not included by any master ({", ".join(ms)}): its changes never run: add its include')
-            rc = rc or 1
+            print(f'[check] {f}: not included by any master ({", ".join(ms)}): its changes never run: add its include' + (f' (or {unread[0]} includes it: not read)' if unread else ''))
+            rc = rc or (0 if unread else 1)
         elif not re.search(r'(?i)\.xml$', f):
             print(f'[check] {f}: changed, not checked (lbcheck reads XML only): read it by hand')
     return rc

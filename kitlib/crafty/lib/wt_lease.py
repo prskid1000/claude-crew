@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-437 lease · L440-628 release"""
+Sections: L19-437 lease · L440-629 release"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -575,7 +575,8 @@ def wt_release(o):
             x.update(parked=True, parkedAt=paths.kit_stamp(), parkedWhy=state, **({'branch': op} if op else {}))
             write_atomic(lf, _dump(x))
             write_lease_log('release', 'slot', slot, x, f'{why} (parked)')
-            print(f"PARKED {slot} ({p}): {state}; wt lease -Branch {op or br or '<branch>'} -Repo {osp.basename(_full(str(x.get('repo') or '')))} -Agent <id> resumes it, nobody else gets it")
+            print(f'PARKED {slot} ({p}): {state}; ' + (f"wt lease -Branch {op or br} -Repo {osp.basename(_full(str(x.get('repo') or '')))} -Agent <id> resumes it, nobody else gets it" if op or br else
+                                                        f'finish or abort it there (git -C {p} status names the command), then wt release -Dir {p}'))
             continue
         if dirty:   # never lost: a WIP commit on its branch (hooks run), else a patch file, else parked for that branch
             said, wpf = 'uncommitted files on a detached HEAD', ''
