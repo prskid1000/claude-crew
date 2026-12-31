@@ -5,7 +5,7 @@ per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR 
 blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-162 clock · L165-213 flags · L216-245 page"""
+Sections: L19-162 clock · L165-215 flags · L218-247 page"""
 import datetime, html, re
 import os.path as osp
 
@@ -188,14 +188,16 @@ def clock_move(c, pending):
     return {'wait': str(n), 'move': f"Read {who}'s transcript tail; unblock that phase"}
 
 
-def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None):
-    """Supervise hook: raise budget/stall flags from the task clock."""
+def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None, sw=None):
+    """Supervise hook: raise budget/stall flags from the task clock; none for the agents the usage limit stopped at once (one flag names them)."""
+    from bossy.lib.supervise_flags import cut_together
+    lim = {re.sub(r' \([^)]*\)$', '', str(r.get('name'))) for r in cut_together(getattr(sw, 'rows', None))}
     cap_t, cap_m, cap_i = util.fparam('budget.taskMinutes'), util.fparam('budget.taskMrMinutes'), util.fparam('budget.investigateMinutes')
     cs = sorted((c for c in (clock if clock is not None else task_clock(at)) if not c['done'] and not c['idle']), key=lambda c: -c['min'])
     grace = util.fparam('budget.mergeGraceMinutes')
     for c in cs:
-        if c['now'] == 'merge' and c['nowMin'] < grace:
-            continue   # merged, its tracker task not registered yet
+        if c['agent'] and c['agent'] in lim or c['now'] == 'merge' and c['nowMin'] < grace:
+            continue   # merge: merged, its tracker task not registered yet
         tid = f"task_{c['task']}" if re.fullmatch(r'\d+', str(c['task'])) else c['task']
         over = (f"not merged at {int(c['min'])} min (budget {_n(cap_t)})" if cap_t > 0 and c['min'] >= cap_t else
                 f"no MR at {int(c['min'])} min (budget {_n(cap_m)})" if cap_m > 0 and c['min'] >= cap_m and not c['mrAt'] else '')

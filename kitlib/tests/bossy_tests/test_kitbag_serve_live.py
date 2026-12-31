@@ -52,6 +52,9 @@ def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch):
     monkeypatch.setitem(sys.modules, 'bossy.lib.testplan', None)
     d = {'at': None, 'flags': []}
     assert sr.write_supervise_html(d, [], '') == '' and d['flags'][-1]['what'].startswith('supervise page failed: ')
+    from bossy.lib import dash_live
+    with open(dash_live.dash_shell(), encoding='utf-8') as fh:
+        assert '<meta http-equiv=refresh content=30>' in fh.read()   # N528: an open page swapped to it stayed dead until a reload by hand
 
 
 def test_events_stream_sends_live_on_section_write(sv, monkeypatch):

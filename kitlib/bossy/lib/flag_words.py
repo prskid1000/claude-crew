@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L171-175 _n · L178-197 _fill · L200-205 tidy · L208-222 plain"""
+Sections: L172-176 _n · L179-198 _fill · L201-206 tidy · L209-223 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'
@@ -72,6 +72,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^ON HOLD ' + T, 'Task {t} is on hold in the tracker', 'A person moves it'),
     (r'^(?:deployed check|deploy intest|deploy plan): ', 'A check of the deployed work did not finish', SELF),
     # agents
+    (r'^USAGE LIMIT ', 'The usage limit stopped all agents at once', 'They start again once the limit is reset'),
     (r'^STUCK ' + T, 'Agent {t} made no progress for a while', 'The coordinator wakes or replaces it'),
     (r'^STALLED: ' + T, 'Agent {t} waits and nothing will wake it', 'The coordinator wakes it'),
     (r'^HUNG CALL ' + T, 'Agents wait for {t}, it does not answer', 'The coordinator connects it again'),

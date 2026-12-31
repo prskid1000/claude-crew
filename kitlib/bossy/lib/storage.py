@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-36 helpers · L39-659 storage · L662-708 verb · L711-865 orphans · L868-921 starts · L924-1098 logs
+Sections: L22-36 helpers · L39-661 storage · L664-710 verb · L713-867 orphans · L870-923 starts · L926-1100 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -571,13 +571,15 @@ def folder_growth(drive, top=3):
     if len(s) < 2:
         return []
     a, b = s[-2], s[-1]
-    days, span = max(0.01, (b['t'] - a['t']) / 86400), max(0.01, (b['t'] - s[0]['t']) / 86400)
+    days = max(0.01, (b['t'] - a['t']) / 86400)
+    size = lambda x, k: x.get('unexplained') if k == '<unexplained>' else (x.get('sizes') or {}).get(k)
     out = []
     for k in list(b.get('sizes') or {}) + ['<unexplained>']:
-        u = k == '<unexplained>'
-        now_, was, first = (b['unexplained'], a['unexplained'], s[0]['unexplained']) if u else ((b['sizes'] or {}).get(k), (a.get('sizes') or {}).get(k), (s[0].get('sizes') or {}).get(k))
-        now_, was, first = float(now_ or 0), float(was or 0), float(first or 0)
-        out.append({'path': k, 'gb': now_, 'grew': round(now_ - was, 2), 'perDay': round((now_ - was) / days, 2), 'normal': round(abs(now_ - first) / span, 2)})
+        if size(b, k) is None or size(a, k) is None:   # new in the scan list: its whole size is no growth
+            continue
+        f = next(x for x in s if size(x, k) is not None)
+        now_, was, span = float(size(b, k)), float(size(a, k)), max(0.01, (b['t'] - f['t']) / 86400)
+        out.append({'path': k, 'gb': now_, 'grew': round(now_ - was, 2), 'perDay': round((now_ - was) / days, 2), 'normal': round(abs(now_ - float(size(f, k))) / span, 2)})
     return sorted((g for g in out if g['grew'] > 0), key=lambda g: -g['grew'])[:top]
 
 

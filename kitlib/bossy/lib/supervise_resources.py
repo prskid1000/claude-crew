@@ -645,7 +645,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
             import html
             ep = dash_live.dash_shell()
             os.makedirs(osp.dirname(ep), exist_ok=True)
-            jsonio.write_atomic(ep, f"<!doctype html><meta charset=utf-8><title>Supervisor</title><body style='font:14px system-ui;padding:20px'><h1>Supervisor page failed</h1><p>{html.escape(datetime.datetime.now().strftime('%Y-%m-%d %H:%M') + ': ' + str(e))}</p><p>The sweep's flags and report still ran; the next sweep rebuilds this page.</p>")
+            jsonio.write_atomic(ep, f"<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=30><title>Supervisor</title><body style='font:14px system-ui;padding:20px'><h1>Supervisor page failed</h1><p>{html.escape(datetime.datetime.now().strftime('%Y-%m-%d %H:%M') + ': ' + str(e))}</p><p>The sweep's flags and report still ran; the next sweep rebuilds this page, which looks for it every 30 s.</p>")
         except Exception:
             pass
         return ''

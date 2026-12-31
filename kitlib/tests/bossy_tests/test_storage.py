@@ -119,3 +119,15 @@ def test_process_cleanups_end_orphans_only(monkeypatch):
         assert storage.stop_scratch_orphans() == storage.stop_suspended_orphans() == [], w
         procs.pop()
     assert storage.stop_scratch_orphans() and storage.stop_suspended_orphans()   # the last window gone
+
+
+def test_a_folder_new_in_the_scan_list_did_not_grow(monkeypatch):
+    """N533: a folder first scanned today was reported as grown by its whole size."""
+    from bossy.lib import storage
+    day = 86400
+    scans = [{'t': 0, 'unexplained': 10.0, 'sizes': {'C:/a': 1.0}}, {'t': day, 'unexplained': 10.0, 'sizes': {'C:/a': 2.0, 'C:/b': 5.0}},
+             {'t': 2 * day, 'unexplained': 12.0, 'sizes': {'C:/a': 6.0, 'C:/b': 8.0, 'C:/new': 75.0}}]
+    monkeypatch.setattr(storage, 'storage_file', lambda *a: 'x')
+    monkeypatch.setattr(storage.jsonio, 'read_json', lambda f, *a: {'scans': scans})
+    got = {g['path']: (g['grew'], g['perDay'], g['normal']) for g in storage.folder_growth('C:')}
+    assert got == {'C:/a': (4.0, 4.0, 2.5), 'C:/b': (3.0, 3.0, 3.0), '<unexplained>': (2.0, 2.0, 1.0)}   # normal of b: from the first scan that has it

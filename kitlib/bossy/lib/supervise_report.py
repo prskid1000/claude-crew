@@ -984,7 +984,7 @@ def status_rows(now=None, session=''):
             'task': ' · '.join(x for x in (st['label'] if on else '', s_(e.get('items')), s_(run)) if x), 'stopped': stopped, 'done': done,
             'wait': w.get('why'), 'waitAt': w.get('at'), 'waitNext': w.get('next'), 'last': latest([seen, prog]),
             'doing': format_doing(t, ' · '.join(x for x in (ph, (ck or {}).get('step')) if x)), 'started': e.get('joined'), 'ended': crash or e.get('beat'),
-            'budget': budget, 'next': nxt, 'calls': t.get('calls')}, now, stuck))
+            'budget': budget, 'next': nxt, 'calls': t.get('calls'), 'cut': t.get('cut')}, now, stuck))
         by_tx[dup_key] = rows[-1]
     for st in [x for x in run_steps if not x['covered']]:
         w = step_wait(st) or {}
@@ -993,6 +993,6 @@ def status_rows(now=None, session=''):
             'name': f"{st['label'].split(':', 1)[-1].split('@')[0]} ({ty or 'step'})", 'run': st['run'], 'task': f"{st['label']} · {s_(st['run'])}",
             'wait': w.get('why'), 'waitAt': w.get('at'), 'waitNext': w.get('next'), 'last': st['tx']['at'] if st['tx'] else st['jt'],
             'doing': format_doing(st['tx'], st['phase']), 'started': _ctime(st['tf']), 'next': f'next: {np}' if np else '',
-            'calls': (st['tx'] or {}).get('calls')}, now, stuck))
+            'calls': (st['tx'] or {}).get('calls'), 'cut': (st['tx'] or {}).get('cut')}, now, stuck))
     kst.save_tail_cache()
     return rows

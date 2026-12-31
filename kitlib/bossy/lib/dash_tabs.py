@@ -3,8 +3,8 @@ line, Just finished) and the tabs' CSS / JS. The page loads and draws the open t
 - Address: #now, #runs, #machine, #performance, #settings; #sec-<section> opens its tab. Keys 1 to 5. The last tab is remembered.
 - Times count in the page (.ago, bars with data-a / data-b): a part's file changes only when its facts do.
 Usage: imported by dash_page (format_supervise_html); no CLI of its own. Exit codes: none (library).
-Sections: L23-24 _wf · L27-30 _split · L33-40 _agents · L43-74 needs · L77-79 _span · L82-123 time_line · L126-138 finished ·
-  L142-144 nav · L147-149 panels · L152-153 files · L156-161 pick_js
+Sections: L23-24 _wf · L27-30 _split · L33-40 _agents · L43-75 needs · L78-80 _span · L83-124 time_line · L127-139 finished ·
+  L143-145 nav · L148-150 panels · L153-154 files · L157-162 pick_js
 """
 import datetime, os, re
 import os.path as osp
@@ -60,7 +60,8 @@ def needs(h, flags, fixed, notes, history):
         ask = bool(re.match(r'^DECISION (?!.*FYI)', str(f0.get('what') or '')))
         do = '' if ask else f"<p class=m>{e(c.get('action'))}</p>"   # a question's own action text is the coordinator's
         age = h.min_ago(c.get('age')) if str(c.get('age') or '').strip() else ''
-        return (ask, lv, f"<details class='nf f {lv}'{' open' if ask else ''}><summary><span class='chip lv {lv}'>{'Needs action' if lv == 'ACT' else 'To know'}</span><span class=w>{e(s)}{n}</span>"
+        key = f"{c.get('kind')}|{noun or c.get('who')}"   # its fold is kept by what it is about, not by a count or an age
+        return (ask, lv, f"<details class='nf f {lv}' data-k='{e(key)}'{' open' if ask else ''}><summary><span class='chip lv {lv}'>{'Needs action' if lv == 'ACT' else 'To know'}</span><span class=w>{e(s)}{n}</span>"
                 f"<span class=hp>{e(nxt)}</span><span class=ag>{age}</span></summary><div class=nfx><ul>{raw}</ul><p class=m><b>{e(c.get('kind'))}</b>{f' · {e(who)}' if who else ''}</p>{do}</div></details>")
     rows = [row(g) for g in sr.flag_groups(flags)]
     act = [r for r in rows if r[1] == 'ACT']

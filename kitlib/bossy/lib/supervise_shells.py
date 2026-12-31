@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it (none for one proven outside the w
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-451 shells · L454-681 memory"""
+Sections: L20-470 shells · L473-700 memory"""
 import datetime, glob, json, os, re, time
 import os.path as osp
 
@@ -215,14 +215,55 @@ def _iso(t):
 
 
 def _kill_shell(pid, tree):
-    if IS_WIN:
-        proc.kill_tree(pid)
-    else:
-        for t in tree:
+    """End a shell and the tree found for it ({pid: created}: Git Bash cuts parent links, so by pid) -> the pids that still run."""
+    t0 = tree.get(pid)
+    mine = {t: c for t, c in tree.items() if (t == pid or c and (not t0 or c >= t0)) and proc.pid_alive(t, c)}   # never an older or a reused pid
+    for t in mine:
+        if IS_WIN:
+            proc.kill_tree(int(t))
+        else:
             try:
                 os.kill(int(t), 15)
             except OSError:
                 pass
+    end = time.time() + 3   # param-ok: a killed process is gone within the second
+    while (left := [t for t, c in mine.items() if proc.pid_alive(t, c)]) and time.time() < end:
+        time.sleep(0.1)
+    return left
+
+
+def _shell_kids(procs, shells):
+    """{pid: [child rows]} of the snapshot. Git Bash exec kills a command's Windows parent: an orphan joins the shell whose command holds its arguments."""
+    kids = {}
+    for p in procs:
+        kids.setdefault(p['ppid'], []).append(p)
+    alive = {p['pid'] for p in procs}
+    sh_cmd = {p['pid']: re.sub(r'\s+', ' ', shell_command(p['cmd'])) for p in shells}
+    for q in procs if sh_cmd else []:
+        if q['ppid'] in alive or q['pid'] in sh_cmd:
+            continue
+        tail = re.sub(r'\s+', ' ', re.sub(r'^\s*("[^"]*"|\S+)\s*', '', str(q['cmd'] or ''))).strip()
+        if len(tail) < 12:
+            continue
+        hit = [s for s in shells if tail in sh_cmd[s['pid']]]
+        if not hit and re.search(r'(?i)\b(pre-?push|pre-?commit|commit-msg|prepare-commit-msg|post-(checkout|merge|rewrite))\b', tail):   # a git hook's run
+            hit = [s for s in shells if re.search(r'\bgit(\.exe)?\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*(push|commit|merge|pull|rebase|checkout|switch|cherry-pick|am)\b', sh_cmd[s['pid']])]
+        if len(hit) > 1 and q.get('created'):
+            hit = sorted((s for s in hit if s.get('created') and s['created'] <= q['created']), key=lambda s: s['created'])[-1:]
+        if len(hit) == 1:
+            kids.setdefault(hit[0]['pid'], []).append(q)
+    return kids
+
+
+def _shell_tree(p, kids):
+    """{pid: row} of a shell and all below it."""
+    tree, st = {}, [p]
+    while st:
+        q = st.pop()
+        if q['pid'] not in tree:
+            tree[q['pid']] = q
+            st.extend(kids.get(q['pid'], []))
+    return tree
 
 
 def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_seconds=2.0, read_only=False, sample_all=False, kill=None):
@@ -234,30 +275,11 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
     grace, stuck_min = _p('idle.graceMinutes'), _p('supervise.shellStuckMinutes')
     old = state.get('shells') if isinstance(state.get('shells'), dict) else {}
     new, rows, flags = {}, [], []
-    kids = {}
-    for p in procs:
-        kids.setdefault(p['ppid'], []).append(p)
     gated = {str(t.get('pid')) for t in _json_files(gate_ledger()) if proc.pid_alive(t.get('pid'), t.get('start') or None)}
     board = _json_files(paths.kit_path('board'))
     shells = agent_shells(procs)
     made0 = lambda p: p.get('created') or now
-    # Git Bash exec kills a command's Windows parent: an orphan joins the shell whose command holds its arguments
-    alive = {p['pid'] for p in procs}
-    sh_cmd = {p['pid']: re.sub(r'\s+', ' ', shell_command(p['cmd'])) for p in shells}
-    if sh_cmd:
-        for q in procs:
-            if q['ppid'] in alive or q['pid'] in sh_cmd:
-                continue
-            tail = re.sub(r'\s+', ' ', re.sub(r'^\s*("[^"]*"|\S+)\s*', '', str(q['cmd'] or ''))).strip()
-            if len(tail) < 12:
-                continue
-            hit = [s for s in shells if tail in sh_cmd[s['pid']]]
-            if not hit and re.search(r'(?i)\b(pre-?push|pre-?commit|commit-msg|prepare-commit-msg|post-(checkout|merge|rewrite))\b', tail):   # a git hook's run
-                hit = [s for s in shells if re.search(r'\bgit(\.exe)?\s+(?:-\S+\s+(?:[^-\s]\S*\s+)?)*(push|commit|merge|pull|rebase|checkout|switch|cherry-pick|am)\b', sh_cmd[s['pid']])]
-            if len(hit) > 1 and q.get('created'):
-                hit = sorted((s for s in hit if s.get('created') and s['created'] <= q['created']), key=lambda s: s['created'])[-1:]
-            if len(hit) == 1:
-                kids.setdefault(hit[0]['pid'], []).append(q)
+    kids = _shell_kids(procs, shells)
     want = {}
     for p in shells:
         k0 = f"{p['pid']}@{_iso(made0(p))}"
@@ -283,16 +305,9 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         if s.get('bg') and not s.get('out') and s.get('tuid') and int(s.get('outTries') or 0) < 5:   # its tool_result is written after the shell starts
             s['outTries'] = int(s.get('outTries') or 0) + 1
             s['out'] = out_path(tail(s['tx'], 16 * 2 ** 20), s['tuid'])
-        tree, cpu, kc, st = {}, 0.0, {}, [p]
-        while st:
-            q = st.pop()
-            if q['pid'] in tree:
-                continue
-            tree[q['pid']] = 1
-            cpu += float(q.get('cpu') or 0)
-            if q is not p:
-                kc[f"{q['pid']}@{q.get('created')}"] = float(q.get('cpu') or 0)
-            st.extend(kids.get(q['pid'], []))
+        tree = _shell_tree(p, kids)
+        cpu = sum(float(q.get('cpu') or 0) for q in tree.values())
+        kc = {f"{q['pid']}@{q.get('created')}": float(q.get('cpu') or 0) for q in tree.values() if q is not p}
         flat = p.get('cpu') is not None and s.get('cpu') is not None and abs(cpu - float(s['cpu'])) < 0.02
         moved = 'activeTicks' not in s or (p.get('cpu') is not None and not flat)
         base = s.get('kids') if isinstance(s.get('kids'), dict) else None
@@ -341,16 +356,20 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         short = f"{'monitor: ' if s.get('mon') else ''}{shell_short(cmd)}"
         one = re.sub(r'\s+', ' ', cmd).strip()
         s['owner'], s['short'] = o['name'], short
+        left = []
         may = owner_gone and reap_ok(o, land, p['pid'], made.isoformat(), cmd, keep)
         if may and (s['gone'] >= 2 or (not poll and idle >= 20)) and auto_fix and not read_only:
-            kill(p['pid'], list(tree))
-            s['killed'] = True
-            log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': o['name'], 'why': why, 'dir': d, 'what': f"killed shell {p['pid']} ({why}): {one[:300]}"})
-            flags.append(flag('INFO', f"auto-fixed: killed shell {p['pid']} of {o['name']} ({why}): {short}", 'Nothing to do.'))
-            continue
+            left = kill(p['pid'], {q['pid']: q.get('created') for q in tree.values()})
+            log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': o['name'], 'why': why, 'dir': d, 'what': f"killed shell {p['pid']} ({why}): {one[:300]}", **({'left': left} if left else {})})
+            if not left:
+                s['killed'] = True
+                flags.append(flag('INFO', f"auto-fixed: killed shell {p['pid']} of {o['name']} ({why}): {short}", 'Nothing to do.'))
+                continue
         sstate = ', '.join(x for x in ('ORPHAN' if owner_gone or gone else '', 'STALLED' if stuck else '') if x) or 'running'
         in_land = str(o.get('name')) in land or (o.get('session') and str(o['session']) in land)
-        if sstate == 'running':
+        if left:
+            nxt = f"ending it failed, still running: pid {', '.join(map(str, left))}; the server's next sweep tries again"
+        elif sstate == 'running':
             nxt = ''
         elif o.get('coordinator'):
             nxt = 'yours: TaskStop it'
@@ -412,13 +431,13 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_s
     keep = held_dirs(others, land_state)   # land entries' dirs (its own too: a handoff's successor lands there) + live rows' worktrees
     joined, hp = _dt(entry.get('joined')), str(entry.get('holderPid') or '')
     procs = sweep_procs() if procs is None else procs
-    kill = kill or (lambda pid: _kill_shell(pid, [pid]))
+    kill = kill or _kill_shell
     hp = hp if any(str(q['pid']) == hp and agent_cli(q) for q in procs) else ''   # a holder that is no agent CLI proves nothing
     sh = agent_shells(procs)
     want = {str(p['pid']): {'cmd': shell_command(p['cmd']), 'created': p.get('created') or util.now()} for p in sh}
     if hits is None:
         hits = find_shell_transcripts(want) if want else {}
-    out = []
+    out, kids = [], _shell_kids(procs, sh)
     for p in sh:
         h = hits.get(str(p['pid']))
         w = want[str(p['pid'])]
@@ -430,9 +449,9 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_s
             continue   # older than this session's join: another holder's
         if not reap_ok(me, set(), p['pid'], w['created'].isoformat() if p.get('created') else None, w['cmd'], keep):
             continue
-        kill(p['pid'])
-        log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': str(entry.get('agent')), 'why': 'its agent left the board'})
-        out.append(f"killed {'monitor' if h.get('mon') else 'shell'} {p['pid']} of {entry.get('agent')}: {shell_short(want[str(p['pid'])]['cmd'])}")
+        left = kill(p['pid'], {q['pid']: q.get('created') for q in _shell_tree(p, kids).values()})
+        log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': str(entry.get('agent')), 'why': 'its agent left the board', **({'left': left} if left else {})})
+        out.append(f"{'could not end' if left else 'killed'} {'monitor' if h.get('mon') else 'shell'} {p['pid']} of {entry.get('agent')}: {shell_short(want[str(p['pid'])]['cmd'])}")
     return out
 
 

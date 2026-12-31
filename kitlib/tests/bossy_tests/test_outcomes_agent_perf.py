@@ -60,3 +60,19 @@ def test_perf_day_rows_merged_into_per_day(monkeypatch, tmp_path):
     two = [dict(tasks[0], at='2026-12-04T06:00:00Z')] + [dict(tasks[0], firstPass=not i, spend=100, hStart=1.0) for i in range(9)]
     rows = {r['n']: r['t'] for g in outcomes.perf_day_rows(two, dk, now=now).values() for r in g}
     assert (rows['first-pass rate'], rows['start to promoted p50'], rows['tokens per finished task']) == ('20%', '1 h', '180')
+
+
+def test_a_ci_task_waits_when_a_newer_run_cannot_be_read(monkeypatch):
+    """N603: with the newest run unread, an older green run closed the task of a red pipeline job."""
+    from bossy.lib import outcomes
+    ci = {'jobName': 'build', 'job': '7', 'run': '1', 'branch': 'main', 'url': ''}
+    ans = {'mr.get': lambda a: {'merge_commit_sha': 'fix'}, 'ci.runs': lambda a: [{'id': i, 'sha': f's{i}'} for i in ('1', '2', '3')],
+           'repo.base': lambda a: {'id': 'fix'}, 'ci.jobs': lambda a: [{'id': '7', 'name': 'build', 'status': 'failed' if a['id'] == '3' else 'success'}]}
+    lost = {}
+    monkeypatch.setattr(outcomes.host, 'invoke',
+                        lambda v, a=None, **k: None if v in lost and lost[v] in (a.get('b'), a.get('id'), '*') else ans[v](a))
+    say = lambda **k: (lost.clear(), lost.update({x.replace('_', '.'): y for x, y in k.items()}), outcomes.ci_task_job(dict(ci, jobName='' if k.get('ci_jobs') == '1' else 'build'), ['g/web!5'])['state'])[2]   # noqa: E731
+    assert say() == 'fail'
+    assert [say(ci_jobs='3'), say(repo_base='s3'), say(ci_runs='*'), say(ci_jobs='1')] == ['wait'] * 4
+    ans['ci.jobs'] = lambda a: [] if a['id'] == '3' else [{'id': '7', 'name': 'build', 'status': 'success'}]
+    assert say() == 'pass'   # read, and the job is not in the newest run: the older one decides

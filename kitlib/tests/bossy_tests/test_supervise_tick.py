@@ -406,17 +406,17 @@ def test_leave_stops_only_own_shells(kit_env, tmp_path, monkeypatch):
     land = {'held': {'kit-land': {'agent': 'kitty-1', 'session': 's1', 'dir': 'D:\\wt\\land-1'}}}
     monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
     killed = []
-    sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board, land_state=land)
+    sr.stop_left_shells(me, procs=procs, hits=hits, kill=lambda pid, tree: killed.append(pid), board=board, land_state=land)
     assert killed == [11]   # land holder's dir, another row's worktree, older than the join, another transcript: kept
     killed.clear()
     board.append({'agent': 'kitty-10', 'session': 's10', 'status': 'working', 'transcript': tx})   # a shared transcript
-    sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board, land_state=land)
-    assert killed == [] and sr.stop_left_shells(dict(me, session=''), procs=procs, hits=hits, kill=killed.append, board=[]) == []
+    sr.stop_left_shells(me, procs=procs, hits=hits, kill=lambda pid, tree: killed.append(pid), board=board, land_state=land)
+    assert killed == [] and sr.stop_left_shells(dict(me, session=''), procs=procs, hits=hits, kill=lambda pid, tree: killed.append(pid), board=[]) == []
     monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: made is None)   # pid 11 reused since its start
-    assert sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board[:2], land_state=land) == [] and killed == []
+    assert sr.stop_left_shells(me, procs=procs, hits=hits, kill=lambda pid, tree: killed.append(pid), board=board[:2], land_state=land) == [] and killed == []
     monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
     monkeypatch.setattr(shells, '_transcript_root', lambda kind: {'dir': str(tmp_path / 'p')})   # tx is the coordinator's transcript
-    assert sr.stop_left_shells(me, procs=procs, hits=hits, kill=killed.append, board=board[:2], land_state=land) == [] and killed == []
+    assert sr.stop_left_shells(me, procs=procs, hits=hits, kill=lambda pid, tree: killed.append(pid), board=board[:2], land_state=land) == [] and killed == []
 
 
 def test_a_live_row_owns_its_transcripts_shells(kit_env, tmp_path):
@@ -438,7 +438,7 @@ def test_leave_shell_by_holder_process_and_unshared_command(kit_env, monkeypatch
     me = {'agent': 'kitty-9', 'session': 's9', 'transcript': tx, 'joined': (now - datetime.timedelta(minutes=5)).isoformat()}
     monkeypatch.setattr(sr.proc, 'pid_alive', lambda pid, made=None: True)
     monkeypatch.setattr(shells, '_transcript_root', lambda kind: {'dir': 'D:/p'})
-    go = lambda e, h: (lambda k: (sr.stop_left_shells(e, procs=procs, hits={'11': h}, kill=k.append, board=[]), k)[1])([])  # noqa: E731
+    go = lambda e, h: (lambda k: (sr.stop_left_shells(e, procs=procs, hits={'11': h}, kill=lambda pid, tree: k.append(pid), board=[]), k)[1])([])  # noqa: E731
     assert go(dict(me, holderPid=1), {'file': tx, 'bg': True}) == [11]   # child of its holder: stopped
     assert go(dict(me, holderPid=2), {'file': tx, 'bg': True}) == []     # another agent process's shell
     assert go(dict(me, holderPid=1), {'file': tx, 'bg': True, 'shared': True}) == []   # same command in another transcript

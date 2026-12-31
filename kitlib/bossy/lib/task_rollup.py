@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-503 rollup · L506-629 items · L632-723 mrlinks ·
-  L726-765 markers · L768-961 close
+Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-508 rollup · L511-634 items · L637-728 mrlinks ·
+  L731-770 markers · L773-966 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -277,6 +277,18 @@ def _rollup(x):
     return x['rollup']
 
 
+def write_sections(task, parts):
+    """Set the kit's sections {kind: text} in the task's text as it reads now: an edit a person made while the rollup ran stays."""
+    tracker.clear_memo(task)
+    t = tracker.get_task(task) or {}
+    if not t.get('name'):
+        raise RuntimeError('its text cannot be read, nothing written')
+    nd = str(t.get('description') or '').replace('\r\n', '\n')
+    for k, v in parts.items():
+        nd = tracker.set_desc_section(nd, k, v, 'delivery' if k == 'triage' else '')
+    tracker.set_description(task, nd)
+
+
 def update_parent_rollup(parent, force=False, trk=None):
     """Update parent task rollup status and return `'ROLLUP <id>: ...'` or None. trk: the tracked tasks a caller of many parents read once."""
     ix = jsonio.read_state(paths.task_file(parent)) or {}
@@ -453,19 +465,12 @@ def update_parent_rollup(parent, force=False, trk=None):
         else:
             want[j['kind']] = tx[i]
     sec = dict(ro['sections']) if isinstance(ro.get('sections'), dict) else {}
-    if leaf and any(d.startswith('items ') for d in did):   # its own Items checklist was just written into it
-        tracker.clear_memo(parent)
-        pt = tracker.get_task(parent)
-    nd, changed = str(pt.get('description') or '').replace('\r\n', '\n'), []
-    for k, v in want.items():
-        h = rollup_hash(v)
-        if sec.get(k) != h or f'<!-- kit:{k} -->' not in nd:
-            nd = tracker.set_desc_section(nd, k, v, 'delivery' if k == 'triage' else '')
-            sec[k] = h
-            changed.append(k)
+    nd = str(pt.get('description') or '')
+    changed = [k for k, v in want.items() if sec.get(k) != rollup_hash(v) or f'<!-- kit:{k} -->' not in nd]
     if changed:
+        sec.update({k: rollup_hash(want[k]) for k in changed})
         try:
-            tracker.set_description(parent, nd)
+            write_sections(parent, {k: want[k] for k in changed})
             did.append(f"description ({', '.join(changed)})")
         except Exception as e:
             did.append(f'description FAILED: {first_line(e)}')

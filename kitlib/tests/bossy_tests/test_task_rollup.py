@@ -188,6 +188,29 @@ def test_a_category_group_parent_is_never_the_feature(kit_env, monkeypatch):
     assert '**Feature:** Feature u/F\n\nd' in sent[0] and sent[0][-1] == 'G'
 
 
+def test_an_edit_made_during_the_rollup_stays(kit_env, monkeypatch):
+    """N438: the parent's text was read before many slow calls and written back whole: a person's edit in between was undone."""
+    from bossy.lib import task_rollup as tr
+    from crafty.lib import task_items
+    text = {'P': 'Old words'}
+    monkeypatch.setattr(tr.tracker, 'get_task', lambda i, **k: {'id': 'P', 'name': 'p', 'status': 'open', 'description': text['P'], 'subtasks': [{'id': 'A', 'name': 'A', 'url': 'u', 'status': 'open'}]}
+                        if i == 'P' else {'id': 'A', 'name': 'A', 'status': 'open'})
+    monkeypatch.setattr(tr.tracker, 'set_description', lambda p, d: text.update({p: d}))
+    monkeypatch.setattr(tr.tracker, 'add_comment', lambda *a: None)
+    monkeypatch.setattr(task_items, 'sync_tracker_parent', lambda **k: None)
+    monkeypatch.setattr(task_items, 'update_parent_items', lambda *a: '')
+
+    def slow(many):   # a person writes while the kit asks host and tracker
+        text['P'] = text['P'].replace('Old words', 'New words of a person')
+        return ['DELIVERY' for _ in many]
+    monkeypatch.setattr(tr.markdown, 'format_doc', slow)
+    assert 'description (delivery)' in tr.update_parent_rollup('P', force=True)
+    assert text['P'].startswith('New words of a person') and '<!-- kit:delivery -->' in text['P'] and 'DELIVERY' in text['P']
+    text['P'], real = 'x', tr.tracker.get_task
+    monkeypatch.setattr(tr.markdown, 'format_doc', lambda many: (monkeypatch.setattr(tr.tracker, 'get_task', lambda i, **k: {}), ['D2'])[1])
+    assert 'description FAILED' in tr.update_parent_rollup('P', force=True) and text['P'] == 'x' and real
+
+
 def test_live_work_is_not_called_undeployed(kit_env, monkeypatch):
     """N289: the task's own liveOn counts as deployed, a row in test or closed is never 'not deployed'; a parent written before gets no late milestone post."""
     from bossy.lib import task_rollup as tr

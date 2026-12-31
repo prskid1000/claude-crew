@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-439 outcomes · L442-746 summary · L749-784 retro due · L787-817 collisions · L820-912 decisions ·
-  L915-1087 run end · L1090-1683 decision loops · L1686-1793 params · L1796-1886 ci tasks · L1889-1953 planned · L1956-2001 qa ·
-  L2004-2117 step results · L2120-2142 moved
+  L915-1087 run end · L1090-1683 decision loops · L1686-1793 params · L1796-1901 ci tasks · L1904-1968 planned · L1971-2016 qa ·
+  L2019-2132 step results · L2135-2157 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1833,7 +1833,13 @@ def ci_task_job(ci, mrs):
     repo = next((r['repo'] for r in refs if f"/{r['repo']}/" in ci.get('url', '')), None) or (refs[0]['repo'] if refs else None)
     if not repo:
         return {'state': 'bad', 'why': 'no MR ref to find its repo'}
-    name = _s(ci.get('jobName')) or next((_s(j.get('name')) for j in _list(host.invoke('ci.jobs', {'repo': repo, 'id': ci['run']})) if _s(j.get('id')) == ci['job']), '')
+    unread = lambda run: {'state': 'wait', 'why': f'CI run {run} of {repo} not read, asked again next time'}
+    name = _s(ci.get('jobName'))
+    if not name:
+        js = host.invoke('ci.jobs', {'repo': repo, 'id': ci['run']})
+        if js is None:
+            return unread(ci['run'])
+        name = next((_s(j.get('name')) for j in _list(js) if _s(j.get('id')) == ci['job']), '')
     if not name:
         return {'state': 'bad', 'why': f"job {ci['job']} not found in run {ci['run']} of {repo}"}
     mine = [r for r in refs if r['repo'] == repo]
@@ -1843,7 +1849,10 @@ def ci_task_job(ci, mrs):
         shas.append(next((v for v in (m.get('merge_commit_sha'), m.get('squash_commit_sha'), m.get('sha')) if v), None))
     if any(not s for s in shas) or len(shas) != len(mine):
         return {'state': 'bad', 'why': f'an MR of {repo} unreadable (no merge commit)'}
-    runs = _list(host.invoke('ci.runs', {'repo': repo, 'ref': ci['branch']}))
+    runs = host.invoke('ci.runs', {'repo': repo, 'ref': ci['branch']})
+    if runs is None:
+        return unread('list')
+    runs = _list(runs)
     t0 = next((r for r in runs if _s(r.get('id')) == _s(ci['run'])), {})
     num = re.match(r'^\d+$', _s(ci['run'])) and not any(not re.match(r'^\d+$', _s(r.get('id'))) for r in runs)   # else uuids, <branch>#<n>: by created_at
     if num:
@@ -1852,9 +1861,15 @@ def ci_task_job(ci, mrs):
         cand = sorted([r for r in runs if _s(r.get('id')) != _s(ci['run']) and (not t0.get('created_at') or (_at(r.get('created_at')) or MIN) > _at(t0['created_at']))],
                       key=lambda r: _s(r.get('created_at')), reverse=True)
     for run in cand:
-        if any(_s((host.invoke('repo.base', {'repo': repo, 'a': s, 'b': run.get('sha')}) or {}).get('id')) != s for s in shas):   # the fix not in this commit yet
+        bases = [host.invoke('repo.base', {'repo': repo, 'a': s, 'b': run.get('sha')}) for s in shas]
+        if None in bases:   # an older run never decides for one that could not be read
+            return unread(run.get('id'))
+        if any(_s(b.get('id')) != s for b, s in zip(bases, shas)):   # the fix not in this commit yet
             continue
-        jb = next((j for j in _list(host.invoke('ci.jobs', {'repo': repo, 'id': run.get('id')})) if j.get('name') == name), None)
+        js = host.invoke('ci.jobs', {'repo': repo, 'id': run.get('id')})
+        if js is None:
+            return unread(run.get('id'))
+        jb = next((j for j in _list(js) if j.get('name') == name), None)
         if not jb or ci_word(_s(jb.get('status'))) in ('skipped', 'manual'):   # not run there: an older run decides
             continue
         url = _s(jb.get('web_url')) or _s(jb.get('url')) or _s(ci.get('url'))

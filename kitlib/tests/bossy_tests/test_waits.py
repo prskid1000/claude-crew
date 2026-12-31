@@ -140,3 +140,58 @@ def test_a_hung_tool_call_is_named_once_per_server(tmp_path, monkeypatch):
     from bossy.lib import supervise_tick as tk
     later = next(iter(sr.stuck_flags(rows[1:], now + dt.timedelta(minutes=9), 20)))
     assert tk.ring_key(later) == tk.ring_key(got[0]) and tk.flag_key(later['what']) == tk.flag_key(got[0]['what'])   # one alarm, however long and for whom
+
+
+def test_a_usage_limit_is_one_line_for_all_it_stopped():
+    """N412: at the usage limit every agent stops at once; the sweep named each as stuck and its task as over time."""
+    from bossy.lib import supervise_flags as sf, task_clock
+    row = lambda n, m, **k: {'name': f'{n} (devy)', 'task': 'T', 'state': 'STUCK', 'last': ago(m), 'cut': True, 'calls': [['WebFetch', ago(m)]], **k}   # noqa: E731
+    both = [row('devy-1', 40), row('devy-2', 35)]
+    alone = [row('devy-3', 200), row('devy-4', 38, cut=False), row('devy-5', 39, state='WAITING'), row('devy-6', 37, left=5)]
+    got = list(sf.stuck_flags(both + alone, NOW, 30))
+    assert got[0]['kind'] == 'USAGE LIMIT' and sum(f['kind'] == 'USAGE LIMIT' for f in got) == 1
+    assert 'stopped 2 agents at once' in got[0]['what'] and all(n in got[0]['action'] for n in ('devy-1', 'devy-2')) and got[0]['level'] == 'WATCH'
+    assert not any('devy-1' in str(f) or 'devy-2' in str(f) for f in got[1:]) and any('devy-3' in str(f) for f in got[1:]) and any('devy-4' in str(f) for f in got[1:])
+    assert next(iter(sf.stuck_flags(both, NOW + dt.timedelta(minutes=60), 30)))['level'] == 'ACT'
+    assert not [f for f in sf.stuck_flags(both[:1], NOW, 30) if f['kind'] == 'USAGE LIMIT']   # one API error alone: that agent's own trouble
+    c = lambda a: {'task': f'T-{a}', 'agent': a, 'run': 'r', 'done': False, 'idle': False, 'min': 9999, 'mrAt': None, 'now': 'code', 'nowMin': 60, 'spent': {}}   # noqa: E731
+    sw = type('S', (), {'rows': both + alone})
+    assert [f['who'].split(' ')[0] for f in task_clock.supervise_flags_task_clock(clock=[c('devy-1'), c('devy-3')], sw=sw)] == ['devy-3']
+
+
+def test_the_report_rows_say_when_an_api_error_cut_the_agent(tmp_path):
+    from _kit import status
+    f = tmp_path / 'a.jsonl'
+    f.write_text(json.dumps({'type': 'assistant', 'isApiErrorMessage': True, 'message': {'role': 'assistant', 'content': [{'type': 'text', 'text': 'limit'}]}}, separators=(',', ':')) + '\n', encoding='utf-8')
+    assert status.tail_cached('claude', str(f))['cut'] is True
+    src = open(osp.join(paths.KIT_DIR, 'kitlib', 'bossy', 'lib', 'supervise_report.py'), encoding='utf-8').read()
+    assert src.count("'cut': t.get('cut')") == 1 and src.count("'cut': (st['tx'] or {}).get('cut')") == 1   # agents and workflow steps
+
+
+def test_a_shell_is_ended_with_the_children_git_bash_cut_off(monkeypatch):
+    """N536: on Windows the tree the sweep found was not used, and a kill that failed was still told as done and never tried again."""
+    from bossy.lib import supervise_shells as sh
+    t = lambda m: NOW - dt.timedelta(minutes=m)   # noqa: E731
+    live, ended = {11: t(60), 12: t(50), 13: t(50), 14: t(90)}, []
+    monkeypatch.setattr(sh.proc, 'pid_alive', lambda pid, made=None: pid in live and (made is None or live[pid] == made))
+    end = lambda pid, *a: (ended.append(pid), live.pop(pid) if pid != 13 or stuck else None)   # noqa: E731
+    stuck = True
+    monkeypatch.setattr(sh.proc, 'kill_tree', end)
+    monkeypatch.setattr(sh.os, 'kill', end)
+    monkeypatch.setattr(sh.time, 'sleep', lambda s: None)
+    tree = {11: t(60), 12: t(50), 13: t(40), 14: t(90), 15: None}   # 13: a reused pid; 14: older than the shell; 15: start unknown
+    assert sh._kill_shell(11, tree) == [] and ended == [11, 12]
+    live[11], live[13], stuck = t(60), t(50), False
+    clock = iter(range(0, 99, 2))
+    monkeypatch.setattr(sh.time, 'time', lambda: next(clock))
+    assert sh._kill_shell(11, {11: t(60), 13: t(50)}) == [13]
+    # the leaving agent's shells take the same way: the cut-off child is handed over, a failure is said
+    procs = [{'pid': 1, 'ppid': 0, 'name': 'claude.exe', 'cmd': 'claude', 'created': t(99)}, {'pid': 11, 'ppid': 1, 'name': 'bash.exe', 'cmd': "bash -c eval 'python long_job.py --all'", 'created': t(60)},
+             {'pid': 12, 'ppid': 777, 'name': 'python.exe', 'cmd': 'python long_job.py --all', 'created': t(50)}]
+    monkeypatch.setattr(sh, 'agent_shells', lambda ps: [procs[1]])
+    monkeypatch.setattr(sh, 'reap_ok', lambda *a: True)
+    monkeypatch.setattr(sh, '_transcript_root', lambda k: {'dir': 'D:/t'})
+    given = []
+    go = lambda left: sh.stop_left_shells({'agent': 'devy-1', 'session': 's', 'transcript': 'D:/t/x/a.jsonl', 'joined': None}, procs=procs, board=[], land_state={},   # noqa: E731
+                                          hits={'11': {'file': 'D:/t/x/a.jsonl', 'bg': True}}, kill=lambda pid, tree: given.append(tree) or left)
+    assert go([])[0].startswith('killed shell 11') and go([12])[0].startswith('could not end shell 11') and given == [{11: t(60), 12: t(50)}] * 2
