@@ -4,9 +4,9 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-174 local proof · L177-283 state · L286-368 pipes
+Sections: L18-263 local proof · L266-372 state · L375-457 pipes
 """
-import contextlib, json, os, os.path as osp, re, shutil, sys, time
+import contextlib, json, os, os.path as osp, re, shutil, sys, tempfile, time
 
 from _kit import cli, config, host, jsonio, paths, proc, stops
 from _kit import params
@@ -73,18 +73,107 @@ def test_count(text):
     return max(found) - skipped
 
 
+def stack_family(d):
+    """The first word of the stack `check` runs for d ('' when none): a proof of a folder above counts only for the same one."""
+    from crafty.lib.stack import find_stack
+    with contextlib.suppress(LookupError, FileNotFoundError):
+        return re.split(r'\W', str((find_stack(d)[0] or {}).get('stack') or ''))[0]
+    return ''
+
+
 def record_proof(d, tree, step, needs_build, **run):
-    """A passed check step (compile / typecheck / build, or test) of module dir d on this tree; run: what -Cmd ran."""
+    """A passed check step (compile / typecheck / build, or test) of module dir d on this tree, a row per module; run: what -Cmd ran, what was left out."""
+    at = proc.git(d, 'rev-parse', '--show-prefix')
+    if at.code:
+        print(f'[check] git rev-parse gave no answer in {d}: no merge proof recorded, run it again')
+        return
     h = jsonio.read_json(_proof_file(tree), None) or {}
-    h.update({'test' if step == 'test' else 'build': {'dir': d, 'step': step, 'at': paths.kit_stamp(), **run}, 'needs_build': needs_build or bool(h.get('needs_build'))})
+    row = h.setdefault('modules', {}).setdefault(at.out.strip().strip('/') or '.', {})
+    row.update({'stack': stack_family(d), 'test' if step == 'test' else 'build': {'dir': d, 'step': step, 'at': paths.kit_stamp(), **run}, 'needs_build': needs_build or bool(row.get('needs_build'))})
     jsonio.write_atomic(_proof_file(tree), json.dumps(h, indent=2))
 
 
-def proof_missing(worktree, sha):
-    """What the commit sha still lacks: [] = a passed test and, where the stack has one, a passed build recorded for its tree."""
+# what get_stack reads in a folder
+MARKER_RX = (r'(?i)^(?:pom\.xml|package\.json|angular\.json|tsconfig[\w.]*\.json|requirements[\w.-]*\.txt|pyproject\.toml|setup\.(?:py|cfg)|tox\.ini|pytest\.ini|manage\.py|Pipfile'
+             r'|(?:build|settings)\.gradle(?:\.kts)?|.*\.(?:sln|\w+proj)|go\.mod|Cargo\.toml|CMakeLists\.txt|Makefile|\.claude-stack\.json)$')
+
+
+def _tree_files(worktree, sha):
+    """{folder: [(blob, name)]} of the commit's files (one git call); None: git gave no answer."""
+    r, out = proc.git(worktree, '-c', 'core.quotePath=false', 'ls-tree', '-r', '--full-tree', sha), {}
+    if r.code:
+        return None
+    for ln in r.out.splitlines():
+        meta, _, f = ln.partition('\t')
+        if ' blob ' in meta:
+            out.setdefault(osp.dirname(f), []).append((meta.split()[2], osp.basename(f)))
+    return out
+
+
+def module_at(worktree, sha, d, tree=None):
+    """(folder, stack family) `check` finds for the folder d with sha checked out, read from git: ('', '') no stack above it, (d, '') git gave no answer."""
+    from crafty.lib.stack import get_stack
+    parts = [x for x in d.split('/') if x != '.' and x]
+    tree = tree if tree is not None else _tree_files(worktree, sha)
+    if tree is None:
+        return '/'.join(parts) or '.', ''
+    for n in range(len(parts), -1, -1):
+        d = '/'.join(parts[:n])
+        marks = [(b, f) for b, f in tree.get(d, []) if re.search(MARKER_RX, f)]
+        if not marks:
+            continue
+        with tempfile.TemporaryDirectory(dir=paths.kit_path('tmp', create=True)) as tmp:   # arch-ok: inside the kit's own tmp
+            for blob, f in marks:
+                b = proc.git(worktree, 'cat-file', 'blob', blob)
+                if b.code:
+                    return d or '.', ''
+                with open(osp.join(tmp, f), 'w', encoding='utf-8') as h:
+                    h.write(b.out)
+            pre = f'{d}/' if d else ''   # the Android preset looks for a manifest below the folder
+            for x in [x for x, fs in tree.items() if f'{x}/'.startswith(pre) and x != d and any(f.lower() == 'androidmanifest.xml' for _, f in fs)]:
+                os.makedirs(osp.join(tmp, x[len(pre):]), exist_ok=True)
+                open(osp.join(tmp, x[len(pre):], 'AndroidManifest.xml'), 'w').close()
+            try:
+                hit = get_stack(tmp)
+            except LookupError:   # find_stack stops here too
+                return '', ''
+            if hit:
+                return d or '.', re.split(r'\W', str(hit['stack'] or ''))[0]
+    return '', ''
+
+
+def _other_tree(worktree, sha):
+    """The checkout does not hold the commit's files: its folders say nothing about the commit's modules."""
+    return bool(sha) and proc.git_out(worktree, 'rev-parse', 'HEAD^{tree}') != proc.git_out(worktree, 'rev-parse', f'{sha}^{{tree}}')
+
+
+def changed_modules(worktree, files, sha=''):
+    """The folders (from the repo's top) whose stack `check` runs for these files, docs aside; read from the commit sha when the checkout holds another one."""
+    from crafty.lib.check_stamps import DOC_RX
+    from crafty.lib.stack import find_stack
+    dirs, out = {osp.dirname(f) for f in files if not re.search(DOC_RX, f)}, set()
+    if _other_tree(worktree, sha):
+        tree = _tree_files(worktree, sha)   # once: a folder each took 20 s for 60 folders
+        return sorted({m for d in dirs if (m := module_at(worktree, sha, d, tree)[0])})
+    for d in dirs:
+        while d and not osp.isdir(osp.join(worktree, d)):   # deleted with its files
+            d = osp.dirname(d)
+        with contextlib.suppress(LookupError, FileNotFoundError):   # no stack above it: nothing to run
+            hit = find_stack(osp.join(worktree, d))[0]
+            out |= {osp.relpath(hit['dir'], osp.abspath(worktree)).replace('\\', '/')} if hit else set()
+    return sorted(x for x in out if not x.startswith('..'))
+
+
+def proof_missing(worktree, sha, module=''):
+    """What the commit sha still lacks: [] = a passed test and, where the stack has one, a passed build recorded for its tree, of this
+    module or a folder above it with the same stack (none named: of any)."""
     tree = proc.git_out(worktree, 'rev-parse', f'{sha}^{{tree}}') if sha else ''
     h = (jsonio.read_json(_proof_file(tree), None) or {}) if tree else {}
-    return [w for w, ok in (('build', h.get('build') or h.get('needs_build') is False), ('targeted tests', h.get('test'))) if not ok]
+    mine = '' if not module else module_at(worktree, sha, module)[1] if _other_tree(worktree, sha) else stack_family(osp.join(worktree, module))
+    want = module.lower()
+    rows = [r for k, r in (h.get('modules') or {}).items() if not module or k.lower() == want
+            or mine and r.get('stack') == mine and (k == '.' or want.startswith(f'{k}/'.lower()))]
+    return [w for w, ok in (('build', any(r.get('build') or r.get('needs_build') is False for r in rows)), ('targeted tests', any(r.get('test') for r in rows))) if not ok]
 
 
 def failed_tests(text):

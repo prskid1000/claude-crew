@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-534 selftest · L537-1195 selftest helpers
+# Sections: L6-561 selftest · L564-1239 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -363,9 +363,25 @@ def selftest():
         hd = auto_merge('.', '7', head='abd'); hdm = not merged()
         expect('merge --head names another head than the MR has: NOT_MERGED, no merge call', hd.startswith('HEAD MOVED') and merge_word(hd) == 'NOT_MERGED' and hdm)
         expect('no CI config: merged at once, not merge-when-green', merge_word(auto_merge('.', '7')) == 'MERGED' and merged() and not merged()[0]['auto'])
+        kg0, seen_c = kproc.git, []
+        g['_host'] = (lambda f: lambda v, **a: dict(f(v, **a), sha='abc', target_branch='main', has_conflicts=True) if v == 'mr.get' else f(v, **a))(fake(cfg=False))
+        try:
+            for code in (1, 0):   # the trial merge conflicts, then does not
+                kproc.git = lambda d, *a, code=code, **k: kproc.ExeResult(code if a[0] == 'merge-tree' else 0, '', '')
+                calls.clear(); seen_c.append((merge_word(auto_merge('.', '7')), bool(merged())))
+            for hps in ('failed', 'running', 'success'):   # after the merge call: an old flag hides no pipeline
+                mr = {'state': 'opened', 'sha': 'abc', 'target_branch': 'main', 'has_conflicts': True, 'head_pipeline': {'id': 1, 'status': hps}}
+                seen_c.append(merge_word(_final(lambda v, **a: mr if v == 'mr.get' else {}, '7', {}, 'success', 'g/r', 'abc', 'main', '.')))
+            asked_c = []
+            kproc.git = lambda d, *a, **k: asked_c.append(a) or kproc.ExeResult(0 if a[0] == 'merge-tree' else 1, '', '')
+            seen_c += [really_conflicts(mr, '.'), '+refs/heads/main:refs/remotes/origin/main' in asked_c[0]]   # a failed fetch: the flag stands
+        finally:
+            kproc.git = kg0
+        expect(f'merge: the host\'s conflict flag is proved by a trial merge here; an old flag stops no merge ({seen_c})', seen_c == [('CONFLICT', False), ('MERGED', True), 'PIPELINE_FAILED', 'WAIT', 'WAIT', True, True])
         repos0 = CFG.get('repos'); CFG['repos'] = [{'name': 'r', 'ci': {'mrPipelines': False}}]
         from crafty.lib import pipes as pp
         pm0, pp.proof_missing = pp.proof_missing, lambda *a: []   # the record itself: test_pipes.py
+        gl0, kproc.git_lines = kproc.git_lines, lambda *a, **k: ['api/a.py', 'web/a.py']   # git's own change list
         try:
             calls.clear(); g['_host'] = fake()
             expect('repos[].ci.mrPipelines false: no pipeline wait, merged at once', merge_word(auto_merge('.', '7', max_wait=0)) == 'MERGED'
@@ -374,6 +390,17 @@ def selftest():
             r = auto_merge('.', '7', max_wait=0)
             expect('repos[].ci.mrPipelines false, no local test recorded for the head: NOT_MERGED with the check command, no merge call',
                    merge_word(r) == 'NOT_MERGED' and '-Step test -Touched' in r and not merged())
+            cm0, pp.changed_modules = pp.changed_modules, lambda w, files, sha='': sorted({f.split('/')[0] for f in files})
+            pp.proof_missing = lambda w, sha, d='': ['build'] if d == 'web' else []; calls.clear(); r = auto_merge('.', '7', max_wait=0)
+            expect('a passed check of one module clears no other changed one: only that one is asked', merge_word(r) == 'NOT_MERGED' and 'no local build of web' in r and '/api"' not in r and not merged())
+            lists = lambda ch: (lambda f: lambda v, **a: ch if v == 'mr.changes' else f(v, **a))(fake())
+            cut = []
+            for ch in (None, {'changes': []}, {'changes': [{'new_path': 'api/a.py'}], 'overflow': True}):
+                calls.clear(); g['_host'] = lists(ch); r = auto_merge('.', '7', max_wait=0); cut.append('no local build of web' in r and not merged())
+            kproc.git_lines = lambda *a, **k: []; r = auto_merge('.', '7', max_wait=0); cut.append('could not be read' in r and not merged())
+            kproc.git_lines = lambda *a, **k: ['api/a.py', 'web/a.py']
+            expect(f'a change list that is cut, empty or not read: git names the changed modules, else no merge ({cut})', cut == [True] * 4)
+            pp.changed_modules, pp.proof_missing = cm0, lambda *a: ['targeted tests']
             CFG['repos'][0]['localTest'] = 'none'; calls.clear(); g['_host'] = fake()
             r = auto_merge('.', '7', max_wait=0); del CFG['repos'][0]['localTest']
             readme_only = lambda over: (lambda f: lambda v, **a: {'changes': [{'new_path': 'README.md'}], 'overflow': over} if v == 'mr.changes' else f(v, **a))(fake())
@@ -399,7 +426,7 @@ def selftest():
             CFG['repos'] = [{'name': 'r', 'ci': {'mrPipelines': True}}]; calls.clear(); g['_host'] = fake(cfg=False)
             expect('repos[].ci.mrPipelines true (an external CI): no result yet is never "no CI": no merge call', merge_word(auto_merge('.', '7', max_wait=0)) != 'MERGED' and not merged())
         finally:
-            pp.proof_missing = pm0
+            pp.proof_missing, kproc.git_lines = pm0, gl0
             CFG.pop('repos') if repos0 is None else CFG.update(repos=repos0)
         from _kit import jsonio as jio
         from crafty.lib import process_gates as pg   # a merge order only the run's brief states
