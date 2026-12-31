@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-562 status roles"""
+Sections: L16-561 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -389,12 +389,11 @@ def in_test_write(id, raw, status, proof, scope, say=True):
 
 
 def send_queued_status(id, status, back=''):
-    """a queued status checked again when sent, with the -Back it was queued with."""
-    try:
-        tracker.clear_memo(id)
-        w = tracker.get_task(id)
-    except Exception:
-        w = None
+    """a queued status checked again when sent, with the -Back it was queued with; a task that cannot be read raises: the outbox keeps the entry."""
+    tracker.clear_memo(id)
+    w = tracker.get_task(id)
+    if not _d(w).get('status') and tracker.tr_can('view'):   # no view: get_task's empty stub
+        raise RuntimeError(f'tracker view {id}: no answer (timed out or no such task): its status is not checked, nothing sent')
     sk = status_write(id, status, back, w)
     if sk:
         return f'dropped: {sk}'

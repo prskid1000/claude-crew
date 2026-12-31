@@ -219,6 +219,27 @@ def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
         assert ts.sync_tracker_parent(parent_id='P') is None
     monkeypatch.setattr(ts, 'scope_roles', lambda sc, refresh=False: {'L9': m, 'L2': {'scope': 'L2', 'live': False, 'unmapped': []}}.get(sc))
     assert ti.scopes_check(['L9', 'L2']) == ([('L9', ['odd'])], ['L2'])   # the setup -Check row: unmapped names, lists not read
+    with monkeypatch.context() as mp:   # a queued status whose task cannot be read: nothing sent, the outbox keeps it
+        sent = []
+        mp.setattr(T, '_set_status_raw', lambda *a: sent.append(a) or 'ok')
+        mp.setattr(T, 'tr_can', lambda c: True)
+        mp.setattr(T, 'get_task', lambda *a, **k: {'id': 'P1', 'name': '', 'status': ''})
+        with pytest.raises(RuntimeError, match='timed out'):
+            ts.send_queued_status('P1', 'review')
+        mp.setattr(T, 'get_task', lambda *a, **k: {'id': 'P1', 'name': 'n', 'status': 'closed'})
+        assert ts.send_queued_status('P1', 'review').startswith('dropped: SKIPPED') and not sent
+    with monkeypatch.context() as mp:   # retag writes into the text as it is at the write: a person's edit since the plan stays
+        views, wrote = [{'id': 'P1', 'name': 'A-1 Title', 'status': 'open', 'description': 'old'}, {'id': 'P1', 'name': 'A-1 Title', 'status': 'open', 'description': 'edited by hand'}], []
+        plan = [{'id': 'P1', 'title': 'Title', 'key': 'A-1', 'tags': [], 'add': [], 'remove': []}]
+        mp.setattr(T, 'get_task', lambda *a, **k: views.pop(0) if len(views) > 1 else views[0])
+        mp.setattr(T, 'set_description', lambda i, d, **k: wrote.append(d))
+        mp.setattr(T, 'set_name', lambda *a: None)
+        mp.setattr(ti, 'write_task_tags', lambda *a: None)
+        mp.setattr(ti, 'task_key', lambda t: 'A-1')
+        mp.setattr(ti, 'task_tags', lambda *a: [])
+        mp.setattr(ti, '_naming_lines', lambda argv: [json.dumps(plan)])
+        ti._retag('P1', str(tmp_path / 'retag-live.md'), False)
+        assert len(wrote) == 1 and wrote[0].startswith('edited by hand') and '**Old title:** A-1 Title' in wrote[0], wrote
     with monkeypatch.context() as mp:   # retag -DryRun whose naming plan is no JSON: the error, and the tracker stays dry
         mp.setattr(T, 'DRY', True)
         mp.setattr(T, 'get_task', lambda *a, **k: {})

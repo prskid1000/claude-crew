@@ -31,8 +31,8 @@ project: the worktree's `origin`; MR target: its crafty.py wt record. Tracker re
  keepboth <file> [...]   rebase conflicts: keep OURS then THEIRS
  selftest   offline self-test (and each plugin's)
 Exit codes: 0 ok · 1 problem (refused, conflict) · 2 usage error · 3 reports.type names no report adapter.
-Sections: L54-93 config · L95-187 run · L190-401 tracker · L404-699 process · L702-767 git host · L770-894 scope · L897-1193 MR ·
-  L1196-1297 republish · L1300-1635 artefact verbs · L1638-1653 plugins · L1656-1807 CLI
+Sections: L54-93 config · L95-187 run · L190-401 tracker · L404-699 process · L702-767 git host · L770-894 scope · L897-1220 MR ·
+  L1223-1324 republish · L1327-1662 artefact verbs · L1665-1680 plugins · L1683-1834 CLI
 Config (..\\kit.local.json): "tracker" (crafty.py tracker, default none), "reports" + "driveParent" (doc / evidence:
 kit.example.json reports._readme), "gitHost" / "githubHost".
 """
@@ -1075,6 +1075,10 @@ def mr_create(worktree, title, body_md, tgt=None, check=False):
     body_md = with_siblings(body_md, task_of_branch(src), f"{proj}!{old.get('iid') or old.get('number')}" if old else '')
     if old:
         push_new(worktree, src)
+        now = _host('mr.get', type=host, repo=proj, n=old.get('iid') or old.get('number'))
+        if not (isinstance(now, dict) and now.get('title')):   # a rewrite blind to the old body drops its follow-ups
+            raise SystemExit(f'mr: {old["web_url"]} is open from {src}, its body was not read ({str(now)[:200]}): the commits are pushed, the body is as it was; run mr again')
+        body_md = keep_sections(body_md, now)
         up = _host('mr.update', type=host, repo=proj, n=old.get('iid') or old.get('number'), title=title, body=body_md)
         if not (isinstance(up, dict) and up.get('web_url')):
             print(f'[mr] {old["web_url"]} is open from {src}; its body was not updated (git host has no mr.update: {str(up)[:200]}) - edit it by hand', file=sys.stderr)
@@ -1121,12 +1125,41 @@ def findings_list(doc):
 
 
 def of_mr(items, url, urls):
-    """The findings for one MR: those naming it (/5 is not /55; as buildy.js followUps), and those naming none of urls."""
-    hit = lambda f, u: re.search(re.escape(u) + r'(?!\d)', str(f.get('mr') or ''))
+    """The findings for one MR: those naming it (its URL or <repo>!<n>; /5 is not /55; as buildy.js followUps), and those naming none of urls."""
+    def hit(f, u):
+        s, own = str(f.get('mr') or ''), _norm_ref(u)
+        same = lambda r: r and r[1] == own[1] and ('/' + r[0].lower()).endswith('/' + own[0].lower().rsplit('/', 1)[-1])
+        return re.search(re.escape(u) + r'(?!\d)', s) or own and any(same(_norm_ref(x)) for x in re.findall(r'\w+://[^\s,)]+|[\w./-]+!\d+', s))
     return [f for f in items if hit(f, url) or not any(hit(f, u) for u in urls)]
 
 
 CUT = ' [cut: the rest is in the review]'
+
+
+def body_section(body, name):
+    """The match of an MR body's "## <name>" section (group 1: its text), up to the next heading, the footer or the end."""
+    return re.search(rf'(?ms)^## {re.escape(name)}[ \t]*\n(.*?)(?=^## |' + (f'^{re.escape(FOOTER)}|' if FOOTER else '') + r'\Z)', body)
+
+
+def add_to_section(body, name, lines):
+    """The body with <lines> at the end of its "## <name>" section (a new one: above the footer)."""
+    add = ''.join(f'{x}\n' for x in lines)
+    if sec := body_section(body, name):
+        return body[:sec.end(1)].rstrip('\n') + '\n' + add + '\n' + body[sec.end(1):].lstrip('\n')
+    cut = body.rfind(FOOTER) if FOOTER and FOOTER in body else len(body)
+    return body[:cut].rstrip() + f'\n\n## {name}\n' + add + ('\n' + body[cut:] if cut < len(body) else '')
+
+
+def keep_sections(body, mr):
+    """A newly rendered body plus what others wrote into the open MR's one: the bullets of "## Follow-ups" and "## Notes" (mr_note); a doc line only
+    when the new body has none of that doc."""
+    old, dk = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n'), docs()
+    for name in ('Follow-ups', 'Notes'):
+        sec, have = body_section(old, name), body.split('\n')
+        lost = [x for x in (sec.group(1).split('\n') if sec else []) if x.startswith('- ') and x not in have
+                and not any(doc_label_rx(d).match(x) and any(doc_label_rx(d).match(h) for h in have) for d in dk)]
+        body = add_to_section(body, name, lost) if lost else body
+    return body
 
 
 def followups(findings, url):
@@ -1134,7 +1167,7 @@ def followups(findings, url):
     bullets added"""
     host, proj, iid, mr = _mr_read(url, 'followups')
     body, key = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n'), lambda s: re.sub(r'\W+', ' ', s.split(': ', 1)[-1].replace(CUT, '')).strip().lower()
-    sec = re.search(r'(?ms)^## Follow-ups[ \t]*\n(.*?)(?=^## |' + (f'^{re.escape(FOOTER)}|' if FOOTER else '') + r'\Z)', body)
+    sec = body_section(body, 'Follow-ups')
     seen, new = {key(b) for b in re.findall(r'(?m)^- (.+)$', sec.group(1) if sec else '')}, []
     for f in findings:   # revy keys too (retro tidy-14)
         loc = f"{f['file']}{':' + str(f['line']) if f.get('line') else ''}" if f.get('file') else str(f.get('where') or '-')
@@ -1144,15 +1177,9 @@ def followups(findings, url):
             seen.add(key(b)); new.append(b)
     if not new:
         return []
-    add = ''.join(f'- {b}\n' for b in new)
-    if sec:
-        body = body[:sec.end(1)].rstrip('\n') + '\n' + add + '\n' + body[sec.end(1):].lstrip('\n')
-    else:
-        cut = body.rfind(FOOTER) if FOOTER and FOOTER in body else len(body)
-        body = body[:cut].rstrip() + '\n\n## Follow-ups\n' + add + ('\n' + body[cut:] if cut < len(body) else '')
-    up = _host('mr.update', type=host, repo=proj, n=iid, title=mr['title'], body=body)
+    up = _host('mr.update', type=host, repo=proj, n=iid, title=mr['title'], body=add_to_section(body, 'Follow-ups', [f'- {b}' for b in new]))
     if not (isinstance(up, dict) and up.get('web_url')):
-        raise SystemExit(f'followups: {url} not updated ({str(up)[:200]}): add these by hand under "## Follow-ups":\n{add}')
+        raise SystemExit(f'followups: {url} not updated ({str(up)[:200]}): add these by hand under "## Follow-ups":\n' + '\n'.join(f'- {b}' for b in new))
     return new
 
 
@@ -1173,7 +1200,7 @@ def _mr_read(url, verb):
 
 
 def mr_note(url, text):
-    """One line on an MR / PR (a doc link, never code): git-host mr.note (a comment), else a body line above the footer (parity fallback)."""
+    """One line on an MR / PR (a doc link, never code): git-host mr.note (a comment), else a bullet under the body's "## Notes" (parity fallback; mr --spec keeps it)."""
     host, proj, iid, mr = _mr_read(url, 'note')
     r = _host('mr.note', type=host, repo=proj, n=iid, body=text)
     if isinstance(r, dict) and r.get('note'):
@@ -1181,7 +1208,7 @@ def mr_note(url, text):
     b = str(mr.get('description') or mr.get('body') or '').replace('\r\n', '\n').rstrip()
     if text in b:
         return f'note {url}: already in the body'
-    up = _host('mr.update', type=host, repo=proj, n=iid, title=mr['title'], body=b.replace(FOOTER, f'{text}\n\n{FOOTER}') if FOOTER and FOOTER in b else f'{b}\n\n{text}\n')
+    up = _host('mr.update', type=host, repo=proj, n=iid, title=mr['title'], body=add_to_section(b, 'Notes', [f'- {text}']))
     if not (isinstance(up, dict) and up.get('web_url')):
         raise SystemExit(f'note: {url} not updated ({str(up)[:200]}): add this line by hand: {text}')
     return f'note {url}: body line (no mr.note on {host})'
