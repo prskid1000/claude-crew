@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-831 flashback · L834-921 touched · L924-1034 slices · L1037-1169 structure ·
-  L1172-1222 objects · L1225-1293 guard · L1296-1352 moved
+Sections: L42-358 binlog · L361-497 row events · L500-837 flashback · L840-927 touched · L930-1040 slices · L1043-1175 structure ·
+  L1178-1228 objects · L1231-1299 guard · L1302-1358 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -653,17 +653,23 @@ def journal_map(db):
 
 
 def same_key(a, t, was, c, rows, cols):
-    """did column c hold the key column was's value in every row of the mark (its first slice) and in every row event since (rows: those of t)"""
+    """did column c hold the key column was's value in every row when it took the name: the mark's first slice, then the row events since (rows: those of t, binlog order)"""
+    def text(v): return 'NULL' if v[0] == 'null' else v[1].upper() if v[0] == 'str' else v[1].encode().hex().upper()
     for d in [x for x in (a.slices or '').split(',') if x]:
         with open(os.path.join(d, 'index.json'), encoding='utf-8') as fh: x = next((x for x in json.load(fh)['items'] if f"{low(x['schema'])}.{low(x['table'])}" == t), None)
         if not x: continue
         f, pk = {n.lower(): f for n, f in (x['columns'] or {}).items()}.get(c), [p.lower() for p in x['pk']]
         if not f or was not in pk: return False
-        with gzip.open(os.path.join(d, f), 'rt', encoding='utf-8') as fh:
-            if any(v[pk.index(was)] != v[len(pk)] for v in (l.rstrip('\n').split('\t') for l in fh)): return False
-        for i in [{n.lower(): v[:2] for n, v in i.items()} for r in rows for i in (resolve(r, cols, r['names']) or {}).values()]:
-            if was in i and c in i and i[was] != i[c]: return False
-        return True
+        with gzip.open(os.path.join(d, f), 'rt', encoding='utf-8') as fh: off = {tuple(v[:len(pk)]) for v in (l.rstrip('\n').split('\t') for l in fh) if v[pk.index(was)] != v[len(pk)]}   # keys of the rows where they differ
+        for r in rows:
+            for part, i in (resolve(r, cols, r['names']) or {}).items():
+                i = {n.lower(): v[:2] for n, v in i.items()}
+                if was not in i or c not in i: continue   # written after the change of names
+                k = tuple(text(i[p]) for p in pk if p in i)
+                if part == 'before' or i[was] == i[c]: off.discard(k)
+                elif len(k) < len(pk): return False   # the row cannot be followed
+                else: off.add(k)
+        return not off
     return False
 
 
@@ -721,7 +727,7 @@ def flashback(a, db, schemas, frm, to, skips):
         for d in [d for d in res['ddl'] if d['kind'] not in ('create', 'object')]: moved_at.setdefault(was_name(f"{d['schema']}.{d.get('table')}", key(d['at'])), key(d['at']))
         for r in rows:
             t = '.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}"
-            if t not in moved_at or key(r['at']) < moved_at[t]: late_rows.setdefault(t, []).append(slice_keys(r, m['cols'].get(t) or []))
+            if t not in moved_at or key(r['at']) < moved_at[t]: k = slice_keys(r, m['cols'].get(t) or []); late_rows.setdefault(t, []).append([k[1], set()] if k and r['s'] == JOURNAL else k)   # a journal insert holds the child's row before the cascade
         made = late | {f"{d['schema']}.{d['table']}" for d in res['ddl'] if d['kind'] == 'create'}   # created after the mark: gone again, rows too
         for t in sorted(res['tables']):
             if t not in m['cols'] and t not in made: fb.setdefault(t, 'it does not exist now and no mark kept its slice')
@@ -985,10 +991,10 @@ def not_back(a, db, tables, late, tmp):
                         k = l.rsplit(b'\t', 2)[0]; have.add(hash(l))
                         if k in own: keys.add(k)
                         else: more.add(hash(k))
-                n = sum(not k & keys for k in must) + len((keys & born) - set().union(*must))
+                n = sum(not k & keys for k in must)
                 with gzip.open(os.path.join(d, f), 'rb') as fh:
                     for l in fh: k = l.rsplit(b'\t', 2)[0]; n += hash(l) not in have and k not in own; more.discard(hash(k))
-                n += len(more)
+                n = max(n, len(more) + len((keys & born) - set().union(*must)))   # a late row of unknown key can be one of each: missing and too many
                 if n > late.get(t, []).count(None): out[t] = f'{n} row(s) differ from the mark in their key or in {c}'
             seen.add(t)
     return out

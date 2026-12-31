@@ -482,6 +482,9 @@ MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL betw
     'key-copied-to-a-wider-column': ('', 'ALTER TABLE t ADD COLUMN new_id bigint FIRST; UPDATE t SET new_id = id; ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', ''),
     'key-copied-old-one-kept-then-insert': ('', "ALTER TABLE t ADD COLUMN new_id bigint FIRST; UPDATE t SET new_id = id; ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t CHANGE id old_id int NULL, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id); INSERT INTO t (id, v) VALUES (50, 'n')", ''),
     'key-copied-before-the-mark': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = id', "ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id); UPDATE t SET v = 'q' WHERE id = 1", ''),
+    'key-copied-then-filled': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = id WHERE id < 3', 'UPDATE t SET new_id = id WHERE new_id IS NULL; ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', "INSERT INTO t (v) VALUES ('n')"),
+    'lost: key-filled-with-other-values': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = 2 WHERE id = 1', 'UPDATE t SET new_id = 1 WHERE id = 2; UPDATE t SET new_id = 3 WHERE id = 3; ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', ''),
+    'date-key-moved-late': ("ALTER TABLE t ADD COLUMN d date NOT NULL DEFAULT '2026-01-01'; ALTER TABLE t DROP PRIMARY KEY, ADD PRIMARY KEY (id, d) | UPDATE t SET d = '2026-02-02' WHERE id = 2", 'ALTER TABLE t MODIFY v varchar(30)', ''),   # after the |: once the mark is set
     'lost: key-taken-by-another-column': ('ALTER TABLE t ADD COLUMN new_id bigint; UPDATE t SET new_id = 4 - id', 'ALTER TABLE t MODIFY id int NOT NULL, DROP PRIMARY KEY; ALTER TABLE t DROP COLUMN id, CHANGE new_id id bigint NOT NULL, ADD PRIMARY KEY (id)', ''),
     'key-column-unsigned': ('', 'ALTER TABLE t MODIFY id int unsigned NOT NULL AUTO_INCREMENT', ''),
     'key-column-unsigned-after-writes': ("UPDATE t SET v = 'l' WHERE id = 1; UPDATE t SET id = 9 WHERE id = 2; INSERT INTO t (v) VALUES ('n')", 'ALTER TABLE t MODIFY id int unsigned NOT NULL AUTO_INCREMENT, MODIFY v varchar(30)', 'DELETE FROM t WHERE id = 3'),
@@ -506,7 +509,7 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
         for case, (late, mig, mid) in MOVED.items():
             st['marks'], st['undone'] = [], []
             sql("DROP DATABASE IF EXISTS kt_m; CREATE DATABASE kt_m; CREATE TABLE kt_m.t (id int AUTO_INCREMENT PRIMARY KEY, v varchar(9)); INSERT INTO kt_m.t (v) VALUES ('x'), ('y'), ('z')")
-            ddl, late = (late, '') if late[:6] in ('CREATE', 'ALTER ') else ('', late)
+            ddl, late = (late.split(' | ') + [''])[:2] if late[:6] in ('CREATE', 'ALTER ') else ('', late)
             sql(f'USE kt_m; {ddl}')
             was = sql('SELECT * FROM kt_m.t ORDER BY id')
             db.new_mark('shop', 'm1', 'release')
