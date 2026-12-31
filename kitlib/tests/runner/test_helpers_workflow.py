@@ -485,7 +485,7 @@ def test_buildy_reviews_a_pipeline_fix_and_pins_the_reviewed_head():
 # ---- learny.js: Ingest, Judge, Review, Ship: four steps with a fix, two without
 def learny_prep(**k):
     p = {'digest': '/d/digest-1.md', 'queue': '/d/digest-1-queue.md', 'lines': 3, 'at': '2026-12-11T00:00:00Z', 'work': 3, 'sec': 1, 'pending': 0, 'fold': False, 'dropped': 1, 'settled': 2, 'adopt': None, **k}
-    return {'ok': True, 'record': 'RECORDED learny.js learny-3\nCONFIG {}', 'prep': json.dumps(p), 'run': 'learny-3'}
+    return {'ok': True, 'record': recorded(budget='{}')['output'], 'prep': json.dumps(p), 'run': 'learny-3'}
 
 
 def verdicts(applied=(), proposed=(), rejected=(), report='/r/x.md', sha=''):
