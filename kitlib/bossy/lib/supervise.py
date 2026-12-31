@@ -545,7 +545,7 @@ TRACK_RULES = [
     (r'^HOLD \S+: (?:its (?:MRs were|status was) not read|.* could not be read, so)', 'WATCH', None, 'One lost read mends itself. It repeats: check the host or tracker login and trackerRepos (kit.local.json).'),
     (r'^HOLD \S+: it is in conflict with ', 'ACT', None, 'Nothing merges it until it is rebased: resume its agent (or start one) to bring the branch up to date, then devtools.py merge.'),
     (r'^HOLD \S+: its only MRs are closed and ignored', 'WATCH', None, 'Nothing moves this task: add its new MR (bossy.py track add), or remove the closed one (the command in the line).'),
-    (r'^MERGE-AFTER .*(?: : no checkout at |\btimed out after\b|\b(?:NOT_MERGED|CONFLICT|PIPELINE_FAILED|HELD)\b)', 'ACT', None, 'The MR that waited for this merge was not merged: read the reason in the line, put it right, then run devtools.py merge from its worktree.'),
+    (r'^MERGE-AFTER (?!.*(?: : | · )(?:MERGED|SCHEDULED|WAIT)(?: · |$)).*(?: : no checkout at |\btimed out after\b|\b(?:NOT_MERGED|CONFLICT|PIPELINE_FAILED|HELD)\b)', 'ACT', None, 'The MR that waited for this merge was not merged: read the reason in the line, put it right, then run devtools.py merge from its worktree.'),
     (r'^HOLD', 'INFO', None, 'Merge/promotion waits for the review or fix round; it resumes by itself.'),
     (r'^DANGLING ', 'ACT', None, 'Its fix was sent to a run that is gone: nobody works on it. Send it again (the command in the line).'),
     (r'^BADREF ', 'ACT', None, 'This task cannot move until the reference is right: the commands are in the line.'),

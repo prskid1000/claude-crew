@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L21-47 helpers · L50-121 report · L124-282 flags · L285-386 board messages · L389-398 inbox · L401-476 supervise out ·
-  L479-590 transcripts · L593-635 doing · L638-696 sweep · L699-1011 status rows
+  L479-590 transcripts · L593-635 doing · L638-697 sweep · L700-1012 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -649,7 +649,8 @@ def _cut_why(er):
     """The crash a background check's error lines tell of (cli.main's line, its message over more lines, or a raw traceback), '' = none."""
     for i, x in enumerate(er):
         if re.match(r'\S.* FAILED: \w+: ', x) and (n := next((k for k in range(i, len(er)) if re.search(r'\(at [\w.<> -]+:\d+\)$', er[k])), None)) is not None:
-            return ' '.join(er[i:n + 1])
+            t = ' '.join(er[i:n + 1])
+            return t if len(t) <= 1000 else f'{t[:700]} ... {t[-290:]}'   # one flag line
         if x.startswith('Traceback (') and not (i and er[i - 1].startswith(('Exception ignored', 'Exception in thread'))):
             return er[-1]
     return er[-1] if er and re.match(r'[\w-]+(?: [\w-]+)? FAILED: ', er[-1]) else ''   # cli.Stop
