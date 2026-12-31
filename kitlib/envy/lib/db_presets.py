@@ -140,7 +140,7 @@ def db_sql_fix(e, q, who):
         why = f'[{e}] db.engine {_s(_db(e).get("engine"))} has no affected-row count here (mysql / mariadb only)'
     if why:
         raise RuntimeError(f'sql -Fix refused: {why}')
-    mk = db.new_mark(e, 'before-sql-fix', 'owner')
+    mk = db.new_mark(e, db.once_mark('before-sql-fix'), 'owner')
     if not mk:
         raise RuntimeError(f'sql -Fix refused: [{e}] no DB mark possible (an engine with marks): nothing to restore from')
     rows = list(db_sql(e, f'{body}; SELECT ROW_COUNT()', 600) or [])

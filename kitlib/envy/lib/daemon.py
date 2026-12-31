@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-747 train worker · L750-939 restore and record · L942-1358 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-751 train worker · L754-943 restore and record · L946-1362 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -554,8 +554,9 @@ def _train_restore_mark(c, rsvcs):
     e, rel_mark = c.e, c.rel_mark
     for s in rsvcs:
         procs.stop_svc(e, s, 'rollback: DB restore')
-    rm = db.find_mark(state.read_state(e), rel_mark, 0)
+    rm = None
     try:
+        rm = db.find_mark(state.read_state(e), rel_mark, 0)   # raises for one never taken (its DB was down)
         sch = list(db.get_mark_scopes(e, rm))
         rp = shared_builds.get_restore_plan(e, rm, sch)
         if rp.get('refused'):
@@ -566,6 +567,9 @@ def _train_restore_mark(c, rsvcs):
         err = first_line(ex)
     c.notes.append(f"db restore to mark {rel_mark} FAILED, the DB keeps the migrations' changes: {err}" if err else
                    f'db restored to mark {rel_mark} (structure from its slices, rows by flashback)')
+    if rm:   # no mark: its DB was down, no migration ran
+        why = err and f'roll back of the release, the DB keeps the migrations\' changes: {err}'
+        state.update_state(e, lambda x: x.update(halfRestored={'mark': rel_mark, 'at': config.now(), 'why': why} if err else None))
     if not err:   # what the restore left as it is
         c.notes += list(db.SCOPE_WARN) + [str(w) for w in rp.get('warnings') or []]
     c.flag['restored'] = True

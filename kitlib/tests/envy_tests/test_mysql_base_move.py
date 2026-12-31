@@ -7,7 +7,7 @@ import pytest
 
 from _kit import cli
 from conftest import SRC
-from helpers import entry, get_json, set_json
+from helpers import entry, get_json, mem_state as _mem_state, set_json
 
 TPL = ['[client]', 'port=3317', '[mysqld]', 'sync_binlog=0', 'innodb_doublewrite=OFF', 'port=3317', 'datadir=D:/x/mysql-docs2', 'innodb_buffer_pool_size=1G',
        'log-bin=binlog', 'slow-query-log=1', 'innodb_flush_log_at_trx_commit=1', 'innodb_file_per_table=1', 'innodb_io_capacity=2000', 'innodb-io-capacity-max=4000',
@@ -449,6 +449,7 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert part('ALTER TABLE a EXCHANGE PARTITION p0 WITH TABLE x.b') == [('s', 'a', 'truncate'), ('x', 'b', 'truncate')] and part('ALTER TABLE a DROP COLUMN c')[0][2] == 'alter'
     assert part('TRUNCATE TABLE `ten-a`.`my-t`') == [('ten-a', 'my-t', 'truncate')] and part('TRUNCATE `x` . `b`') == [('x', 'b', 'truncate')]   # quoted names whole
     assert ddl_of('ALTER TABLE a RENAME TO `x-1`.`b 2`, ADD c int', 's')[0]['to'] == 'x-1.b 2' and part('CREATE INDEX `i 1` ON `a-b` (c)') == [('s', 'a-b', 'alter')]
+    assert part('-- 1: names\n# x\n/* y */ ALTER TABLE t ADD c int') == [('s', 't', 'alter')] and part('DROP TABLE a, -- old\n b') == [('s', 'a', 'drop'), ('s', 'b', 'drop')]
     kinds = lambda t, f: {i['table']: i['kind'] for i in [(tmp_path / f).write_text(t), touched_cmd(types.SimpleNamespace(files=str(tmp_path / f)))][1]['items']}   # rows kept of a table renamed away, then dropped or replaced
     assert kinds('RENAME TABLE a TO a_old; CREATE TABLE a (id int); DROP TABLE a_old', 'r.sql')['a'] == 'table' and kinds('RENAME TABLE a TO b', 'r.sql')['a'] == 'create'
     assert kinds('<renameTable oldTableName="a" newTableName="b"/><dropTable tableName="b"/>', 'r.xml')['a'] == 'table'
@@ -697,3 +698,50 @@ def test_structure_compare_skips_the_system_tablespace():
     old = norm_create(t.format(''))
     assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_system` */').replace('=7', '=9')) == old
     assert norm_create(t.format(' /*!50100 TABLESPACE `innodb_file_per_table` */')) != old and norm_create(t.format('').replace(' NOT NULL', '')) != old
+
+
+def test_a_failed_restore_of_a_roll_back_raises_the_alarm(monkeypatch):
+    """A failed restore in a release's roll back is the half-restored alarm of status and supervise; without a mark (the DB was down) it is a note: the previous release still starts."""
+    from envy.lib import daemon, db, shared_builds, state
+    st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3'}]})
+    monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
+    monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {})
+    monkeypatch.setattr(db, 'restore_db', lambda *a: 'structure back failed')
+    c = types.SimpleNamespace(e='shop', notes=[], rel_mark='release-3', flag={})
+    daemon._train_restore_mark(c, [])
+    assert st['halfRestored']['mark'] == 'release-3' and 'structure back failed' in st['halfRestored']['why']
+    st.update(marks=[], halfRestored=None)
+    daemon._train_restore_mark(c, [])
+    assert c.flag['restored'] and 'no mark release-3' in c.notes[-1] and not st['halfRestored']
+
+
+def test_a_state_that_cannot_be_read_is_not_written_over(monkeypatch, tmp_path):
+    """A state or history file another process holds stops its writer; broken JSON starts afresh with a copy kept."""
+    from envy.lib import procs, state
+    f, h = tmp_path / 'st.json', tmp_path / 'hist.json'
+    f.write_text('{"leases": {"a": {"agent": "a"}}}'), h.write_text('{"shop/api": [2]}')
+    monkeypatch.setattr(state, 'state_file', lambda e: str(f))
+    monkeypatch.setattr(procs.paths, 'kit_path', lambda *a, **k: str(h))
+    with monkeypatch.context() as mp:
+        def held(*a, **k):
+            raise PermissionError('held')
+        mp.setattr(state.jsonio, '_unheld', held)
+        mp.setattr(state.jsonio, 'read_text', lambda p: None)
+        with pytest.raises(PermissionError):
+            state.update_state('shop', lambda x: x.update(n=1))
+        procs.save_local_env_history('shop/api', 3)
+    assert 'agent' in f.read_text() and json.loads(h.read_text()) == {'shop/api': [2]}
+    f.write_text('{"leases": {')
+    state.update_state('shop', lambda x: x.update(n=1))
+    assert json.loads(f.read_text())['n'] == 1 and (tmp_path / 'st.json.broken').read_text() == '{"leases": {'
+
+
+def test_a_second_data_fix_keeps_the_undo_of_the_first(monkeypatch):
+    """Each run's mark has its own name, and many of them push no release mark out."""
+    from envy.lib import config, db, db_presets, state
+    st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-1', 'kind': 'release', 'at': '2026-01-01T00:00:00Z'}]})
+    for o, n, v in ((db, 'marks_on', lambda e: True), (db, 'snap_on', lambda e: False), (db, 'db_svc_down', lambda e: False), (db, 'get_data_scopes', lambda e: ['adm']), (config, 'event', lambda *a, **k: None),
+                    (db_presets, 'get_db_pos', lambda e: 'b.1:1'), (db_presets, 'test_cascade_guard', lambda e: False), (db, 'MARK_MAX', 2)):
+        monkeypatch.setattr(o, n, v, raising=False)
+    names = [db.new_mark('shop', db.once_mark('before-sql-fix'), 'owner') for _ in range(3)]
+    assert [m['name'] for m in st['marks']] == ['release-1', *names[1:]]

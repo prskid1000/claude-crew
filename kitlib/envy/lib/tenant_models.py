@@ -193,7 +193,7 @@ def apply_orphan_plan(e, plan, dry_run, no_mark, run=None):
     if dry_run:
         return
     if not no_mark:
-        mk = db.new_mark(e, 'before-tenant-orphans', 'owner', None)
+        mk = db.new_mark(e, db.once_mark('before-tenant-orphans'), 'owner', None)
         if mk:
             yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings them back'
     for p in plan:

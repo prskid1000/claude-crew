@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-838 flashback · L841-928 touched · L931-1044 slices · L1047-1179 structure ·
-  L1182-1232 objects · L1235-1303 guard · L1306-1362 moved
+Sections: L42-360 binlog · L363-499 row events · L502-840 flashback · L843-930 touched · L933-1046 slices · L1049-1181 structure ·
+  L1184-1234 objects · L1237-1305 guard · L1308-1364 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -97,7 +97,8 @@ class Db:
         for _ in range(3):
             r = subprocess.run(s.base(s.a.mysql) + ['--default-character-set=utf8mb4', '-N', '-B', '--unbuffered'], input=f"{sql.rstrip().rstrip(';')};\nSELECT '{ROWS_END}';\n".encode(), capture_output=True, timeout=600)   # stdin: no command-line cap; param-ok: hang bound
             if r.returncode: raise RuntimeError(f'mysql: {r.stderr.decode(errors="replace").strip()[-300:]}')
-            out = [l for l in r.stdout.decode('utf-8', errors='replace').splitlines() if l]
+            txt = r.stdout.decode('utf-8', errors='replace')   # only the client's own line end splits: -B leaves a carriage return of a value (a trigger's text) as it is
+            out = [l for l in txt.split('\r\n' if txt.endswith('\r\n') else '\n') if l]
             if out and out[-1] == ROWS_END: break
         else: raise RuntimeError(f'mysql: no output 3 times (exit 0, no end marker): {sql[:80]}')
         bs = {'n': '\n', 't': '\t', '0': '\0', '\\': '\\'}   # -B escapes these in each field
@@ -208,7 +209,8 @@ def holds(old, new, null=False, cs='', ai=True):
 
 def ddl_of(sql, db):
     """[{schema, table, kind, to}] of one DDL statement"""
-    s = re.sub(r'^/\*.*?\*/\s*', '', sql.strip(), flags=re.S)
+    s = SQL_TOKEN.sub(lambda m: m.group(0) if m.group(0)[0] in ';\'"`' or m.group(0).startswith('/*!') else ' ', sql)   # its comments: also a line before it
+    s = re.sub(r'^/\*.*?\*/\s*', '', s.strip(), flags=re.S)
     for rx, kind in DDL:
         m = re.match(rx, s, re.S)
         if not m: continue
@@ -327,7 +329,7 @@ def scan_once(a, schemas, skips, frm, to, spool, keep, cmap, cut):
             end = s.endswith('/*!*/;'); body = s[:-6] if end else s
             if body.strip() and not re.match(r'^(SET\s|/\*!)', body, re.I): st['q'].append(body)
             if end and st['q']:
-                sql = ' '.join(st['q']).strip(); st['q'] = []
+                sql = '\n'.join(st['q']).strip(); st['q'] = []   # its lines: a -- comment ends with its own
                 if re.match(r'(?i)^COMMIT$', sql): st['tx'] += 1; continue
                 if re.match(r'(?i)^(BEGIN|ROLLBACK|SAVEPOINT\b.*|XA\b.*)$', sql): continue
                 if inside_any() and re.match(r'(?i)^(INSERT|UPDATE|DELETE|REPLACE|LOAD)\b', sql) and {str(x).lower() for x in {st['db']} | stmt_schemas(sql)} & {x.lower() for x in schemas if inside(x)}:   # case-folded (lower_case_table_names)
