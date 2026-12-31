@@ -21,6 +21,15 @@ def _run(tmp_path):
     return str(tmp_path)
 
 
+def test_a_check_tested_after_all_loses_its_cause(tmp_path):
+    """The cause of an untested check goes with a verdict, never on its own."""
+    rd = _run(tmp_path)
+    results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'NOT_TESTED', 'cause': 'env-data', 'env_fix': 'the seed order was missing'}}}))
+    with pytest.raises(RuntimeError, match='X3.cause would'):
+        results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'cause': ''}}}))
+    assert 'patched T1' in results('patch', run_dir=rd, code='T1', patch=json.dumps({'set': {'X3': {'result': 'FAIL', 'defect': 'own', 'cause': ''}}}))   # tested after all
+
+
 def test_patch_guards_text_and_evidence(tmp_path):
     """A patch that cuts text is refused; evidence files on disk are kept, missing ones drop; force drops all."""
     rd = _run(tmp_path)
