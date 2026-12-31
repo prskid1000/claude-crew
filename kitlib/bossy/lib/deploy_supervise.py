@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-622 supervise"""
+Sections: L16-627 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -149,10 +149,15 @@ def asks_now(question, gate, item=''):
     return False
 
 
+LIFTS = r"(?i)\b(?:lift|end|release)(?:ed|s)? (?:it|(?:the|that|this|your|my) (?:hold|freeze|stop|block))\b"   # 'yes, lift the hold and deploy all'
+
+
 def bare_go(rec):
-    """True for a plain yes to a deploy question that leaves nothing out, whatever else keeps it from being a go (a time, an unknown wording): asked again, it takes no MR out (deploy_left_out)."""
-    q = str(rec.get('question') or '')
-    return bool(is_go(rec_answer(rec), 'deploy', str(rec.get('item') or '')) and re.match(rf"{ASK_PRE}(?:{ASK_Q['deploy']})\b", q) and not re.search(
+    """True for a plain yes to a deploy question that leaves nothing out, whatever else keeps it from being a go (a time, an unknown wording): asked again, it takes no MR out (deploy_left_out).
+    'yes, lift it and deploy all' is one here, still no go: only words on the lists, each other word may be an exception."""
+    q, a = str(rec.get('question') or ''), rec_answer(rec)
+    a = a if re.search(rf'(?i){REF}|\b(?:only|just)\b', a) else re.sub(LIFTS, 'it', a)   # 'lift the hold on !6 only': the others stay out
+    return bool(is_go(a, 'deploy', str(rec.get('item') or '')) and re.match(rf"{ASK_PRE}(?:{ASK_Q['deploy']})\b", q) and not re.search(
         r"(?i)\b(no|not|never|don['’]?t|hold\w*|held|skip\w*|without|exclud\w*|except|but|leav\w*|keep\w*|drop\w*|minus|instead|apart from|other than)\b", q))
 
 

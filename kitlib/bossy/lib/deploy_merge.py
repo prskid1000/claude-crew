@@ -6,8 +6,8 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-546 helpers · L549-654 list · L657-966 merge · L969-1108 mr · L1111-1212 pick · L1215-1265 resume"""
-import collections, glob, itertools, json, os, os.path as osp, re, time
+Sections: L19-546 helpers · L549-664 list · L667-971 merge · L974-1113 mr · L1116-1217 pick · L1220-1266 resume"""
+import collections, contextlib, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
 from bossy.lib import util
@@ -594,18 +594,28 @@ def _list_row(env, rc, dep, repo, src):
 
 def say_list(env, rows, mrs=()):
     """Print the lists [(repos[] row, checkout, list row)] and keep them in one file; its id goes on the person's yes (decide record -List)."""
+    from crafty.lib import process_gates
+    held = process_gates.deploy_left_out('', [env])
     for rc, repo, row in rows:
         me, tied, every, ha = str(rc.get('name') or ''), collections.defaultdict(set), row['new'], _host_ha(repo, rc)
+
+        def old(n, ha=ha):   # an MR a person left out, older than the host's newest 100: unreadable, it stays out
+            with contextlib.suppress(Exception):
+                return khost.invoke('mr.get', {**ha, 'n': n}) or {}
+            return {}
         mine = {m.split('!')[1] for m in map(util.mr_ref, mrs) if '!' in m and m.split('!')[0] in ('', me)}
-        for g in [*(khost.invoke('mr.list', {**ha, 'state': 'merged', 'per_page': 100}) or []), *(khost.invoke('mr.get', {**ha, 'n': n}) or {} for n in mine)] if every else []:
+        for g in [*(khost.invoke('mr.list', {**ha, 'state': 'merged', 'per_page': 100}) or []), *(khost.invoke('mr.get', {**ha, 'n': n}) or {} for n in mine), *map(old, {str(x).split('!')[-1] for _, x in held if process_gates.left_repo(x) in ('', me.lower())} - mine)] if every else []:
             for s in {str(g.get(k) or '') for k in ('merge_commit_sha', 'squash_commit_sha', 'sha')}:   # what the host ties to an exact sha: information, nothing is left out by it
                 for c in [x[0] for x in every if len(s) >= 12 and x[0].startswith(s)]:
                     tied[c].add(str(g.get('iid')))
+        row['mrs'] = sorted({f'{me}!{n}' for v in tied.values() for n in v})   # a yes to this list takes each of them back in (process_gates.deploy_left_out)
         cli.put([f"LIST {row['key']}: would run {' + '.join(h[:8] for h in row['heads']) or '?'}\nlist not checked: {row['why']}"])
         if len(row['heads']) == 2:
             cli.put([f'known: {len(every)} commits join the deploy branch; more goes out, or away, when something else runs there than its head'])
         for c, title, dirs in every:
-            cli.put([f"  {c[:8]} {title} | {', '.join(f'{me}!{n}' for n in sorted(tied[c])) or 'MR unknown'} | {dirs}" + (' | NOT NAMED' if mrs and not (tied[c] and tied[c] <= mine) else '')])
+            no = next((str(r.get('id')) for r, x in held for n in sorted(tied[c]) if not process_gates.deploy_pin_covers({'not': [x]}, f'{me}!{n}')), '')
+            cli.put([f"  {c[:8]} {title} | {', '.join(f'{me}!{n}' for n in sorted(tied[c])) or 'MR unknown'} | {dirs}" + (' | NOT NAMED' if mrs and not (tied[c] and tied[c] <= mine) else '')
+                     + (f' | LEFT OUT by {no} until a yes to this list' if no else '')])
     if not all(row['heads'] for _, _, row in rows):
         cli.put(['no yes can cover this: what would ship is unknown; run it again once that is readable'])
         return

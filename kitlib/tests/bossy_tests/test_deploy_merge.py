@@ -419,6 +419,34 @@ def test_a_yes_covers_only_the_list_it_was_shown_with(listed):
     assert [_head({'checkout': str(k.co)}, {'branch': 'prod', **d}) for d in ({}, {'laneApk': True})] == [k.g('rev-parse', 'origin/prod'), k.g('rev-parse', 'HEAD')]
 
 
+@pytest.mark.real
+def test_a_yes_to_a_list_takes_its_mrs_back_in(listed, capsys):
+    """One record is enough: the yes to a list covers each MR on it, one a person left out before is marked there; a later no, or an MR off the list, stays out."""
+    import re
+    from bossy.lib.decide import decide
+    from crafty.lib import process_gates as pg
+    k = listed
+
+    def say(answer, item='svc-prod', **kw):
+        assert decide('record', gate='deploy', item=item, question='Deploy svc-prod now?', answer=answer, source='chat', **kw) == 0
+        out = capsys.readouterr().out
+        return re.search(r'RECORDED (\S+)', out)[1], out
+    left = lambda: sorted(x for _, x in pg.deploy_left_out('', ['svc-prod']))   # noqa: E731
+    no, out = say('yes but not svc!5, svc!9')
+    assert left() == ['svc!5', 'svc!9'] and 'STOPS LATER: 2 MR(s) stay left out of svc-prod: svc!' in out
+    plain, out = say('yes')
+    assert left() == ['svc!5', 'svc!9'] and 'STOPS LATER: 2 MR(s)' in out and 'bossy.py deploy list -Env svc-prod' in out   # said at once, not at deploy merge
+    k.ask()
+    assert f'{k.five[:8]} fix: five | svc!5 | . | LEFT OUT by {no}' in k.out and 'by hand | MR unknown | .\n' in k.out
+    did = k.yes('Yes, deploy')
+    assert left() == ['svc!9'] and k.ask(did=did) == ''   # not on the list: still out
+    say('no', item='svc!5')
+    assert left() == ['svc!5', 'svc!9']
+    k.ask()
+    k.yes('yes')
+    assert left() == ['svc!9']
+
+
 @pytest.mark.real   # real git: a shallow or stale checkout
 def test_a_list_that_cannot_be_read_says_so_and_stops(listed):
     k = listed

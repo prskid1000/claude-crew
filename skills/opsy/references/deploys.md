@@ -14,7 +14,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 - Inside `deploy.minIntervalHours`, per repo and env (`minIntervalScope: env` = per env): say when. A `deploy.triggers` auto
   target has no interval: it deploys on every merge.
 - **The list first:** a person's `deploy <env>` -> `bossy.py deploy list -Env <env> [-Commit <sha>] [-Mrs <the MRs they named>]`:
-  every commit that would join the deploy branch, none left out (`NOT NAMED`: not an MR they named). It is never checked against
+  every commit that would join the deploy branch, none left out (`NOT NAMED`: not an MR they named; `LEFT OUT by <id>`: an earlier answer holds it back, their yes to this list ends that). It is never checked against
   what runs: nothing the kit can read proves that (a retried job, a hand deploy, a failed app build), so each row says
   `list not checked: compare by hand`; say so. Show the person the count, the file and every line;
   their yes to it: `decide record -Gate deploy -Item <env> -Source chat|askuser -Answer yes -List <id>`. Never `-List` for a list
