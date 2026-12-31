@@ -917,7 +917,7 @@ def _check(d, a, crew):
     all_auto = isinstance(tgs, dict) and bool(tgs) and bool(items or rps) and not [k for k in items + rps if not auto(k)]
     held = confirmed = False
     ask_gate = 'deploy' if 'deploy' in gates else next((g for g in gates if g in ('merge', 'premerge', 'close', 'rollback', 'secret', 'data', 'scope')), None)
-    for dd in [r if r.get('gate') or not ask_gate else {**r, 'gate': ask_gate} for r in answered if ok(r)]:   # an ask stored with no gate, named by -Id: read as the gate asked for
+    for dd, stored in [(r if r.get('gate') or not ask_gate else {**r, 'gate': ask_gate}, r) for r in answered if ok(r)]:   # an ask stored with no gate, named by -Id: read as the gate asked for
         judged = dd.get('gate') in WORD_GATES and not [g for g in gates if g in GATES and g not in WORD_GATES]   # -Gate merge,scope,other,proof asks for a waiver, not for a merge
         if neg := _negative(dd if judged or dd.get('gate') not in ('merge', 'premerge', 'rollback') else {**dd, 'gate': 'close'}):   # a waiver may start "don't test": NEG_RX only; a no / hold / wait is never a go (2026-12-08: "no stop (owner withdrew ...)" printed WORD)
             if dd.get('gate') == 'scope' and files and asked_files(dd)[1] and not asked_files(dd)[1] & {f.replace('\\', '/') for f in files}:
@@ -985,7 +985,7 @@ def _check(d, a, crew):
         if not at or at.timestamp() < since:
             why.append(f"{dd['id']} older than {a['max_hours']} h")
             continue
-        if decisions.unlogged(next(r for r in answered if r.get('id') == dd['id'])):   # as stored: dd may carry the gate asked for
+        if decisions.unlogged(stored):
             why.append(f"{dd['id']}: its file does not match the decisions log, so no decide verb wrote this answer: the main session records the person's word again")
             continue
         if a['use']:   # under the record's lock: two agents never both use one word
@@ -1017,8 +1017,8 @@ def _check(d, a, crew):
         print(f"WORD config (deploy {','.join(items + rps)}): auto, the owner's standing word in kit.local.json deploy.triggers")
         return 0
     if gates == ['scope'] and len(files) > 1:
-        if i:
-            why.append('one id covers the files of its own question: without -Id each file counts by its own yes')
+        if i or a['use']:
+            why.append('-Id and -Use take one word, for the files of its own question: without them each file counts by its own yes')
         elif each := _check_each(d, a, crew):
             print(each, end='')
             return 0
