@@ -116,7 +116,7 @@ _ENV_AT = [a + b for a in ('^', r'(?:[;&|({\n]|\$\()') for b in (r'\s*&\s*', r'\
 
 _TOK = re.compile(r'''(?s)(?:"(?:\\.|[^"\\])*"|'[^']*'|\\.|[^\s"'<>\\])+|>>?|<+|["'\\]''')   # shell words and redirect signs
 _DOC = re.compile(r'''(?ms)^([^\n]*?)<<-?\s*(['"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$''')
-_MATH = re.compile(r'''("(?:\\.|[^"\\])*"|'[^']*')|\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]''')   # a > in them compares; a quoted text (group 1) stays
+_MATH = re.compile(r'''("(?:\\.|[^"\\])*"|'[^']*'|\\.|(?<!\S)#[^\n]*)|\(\((?:[^()]|\([^()]*\))*\)\)|\[\[\s[^\n]*?\s\]\]''')   # a > in them compares; a quoted text (group 1) stays
 
 
 def _runs_text(t):
@@ -851,7 +851,7 @@ class _CommandRules:
                         'through bossy.py decide ask.')
             if not process_gates.merge_held(repo):
                 envs = process_gates.live_targets(repo) if repo else []
-                if (live or process_gates.some_repo_mr_only() or process_gates.no_pipeline_repo()) and not envs and (unread or not repo):
+                if (live or process_gates.setting('holdMerge', None) or process_gates.some_repo_mr_only() or process_gates.no_pipeline_repo()) and not envs and (unread or not repo):
                     return ('kit guard: this merge names no repo the guard can read while some repos hold merges, get no MR pipeline or deploy to customers on merge: name it '
                             f"(-R <group/repo>) or merge through python -X utf8 {kit_cmd('devtools')} merge <wt> <iid>.")
                 return (f"kit guard: {_s(repo)} has branches whose merge deploys to customers ({', '.join(envs)}): merge through python -X utf8 "
@@ -1292,7 +1292,7 @@ class _CommandRules:
         """Block shell commands writing directly inside the live kit checkout outside runtime dirs."""
         cur = self.here
         raw_joined = re.sub(r"(?<!\\)'\\''", '', self.raw)   # Bash 'it'\''s': one quoted word (2026-12-08: a results patch note read as shell words); $'a\'\'' stays
-        text = strip_data(re.sub(r'''"([^"\s;|&>]*)"|'([^'\s;|&>]*)\'''', lambda m: (m.group(1) or '') + (m.group(2) or ''), strip_docs(raw_joined)))
+        text = strip_data(re.sub(r'''"([^"\s;|&>]*)"|'([^'\s;|&>]*)\'''', lambda m: (m.group(1) or '') + (m.group(2) or ''), re.sub(r'''(?i)(\s-(?:Value|InputObject))[ \t]+(?:\'\'|"")(?=\s|$)''', r'\1:_', strip_docs(raw_joined))))
         rm_rx = r'^(Remove-Item|ri|rm|del|erase|rmdir|rd)$'
         for seg in re.split(r'\r?\n|;|&&|\|\||\|', text):
             tk = seg.split()
