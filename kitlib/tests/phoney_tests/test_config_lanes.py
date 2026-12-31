@@ -187,3 +187,22 @@ def test_a_failed_package_install_stops_the_build(monkeypatch, tmp_path, capsys)
     assert len(set(logs[-2:])) == 2 and not old.exists()
     monkeypatch.setattr(build, 'git', lambda *a, **k: type('R', (), {'code': 0, 'out': ' M a.js'})())
     assert '-Shared publishes only committed code' in run(shared=True)   # stopped before the build
+
+
+def test_a_phone_without_the_lane_abi_gets_an_all_abi_build(cfg, monkeypatch, tmp_path):
+    """The shared app is built again as shared, with or without a stamp (else the old one is installed again); app-local as local."""
+    from phoney.lib import install
+    cfg.update(adb='adb', app={'package': 'p.app', 'kind': 'react-native'}, appFile=str(tmp_path / 'app.apk'), apkDir=str(tmp_path))
+    ran, built = [], []
+    monkeypatch.setattr(install, 'exe', lambda *a, **k: [])
+    monkeypatch.setattr(install, 'exe_all', lambda p, a, **k: ran.append(a) or (['Success' if built else 'INSTALL_FAILED_NO_MATCHING_ABIS'], 0))
+    monkeypatch.setattr(install, 'swarm', lambda *a: built.append(a) or type('R', (), {'code': 0, 'out': ''})())
+    monkeypatch.setattr(install, '_show', lambda r: None)
+    for name, stamp, want in (('app', None, ['-Shared']), ('app', '{"appDir": "wt"}', ['-AppDir', 'wt', '-Shared']), ('app-local', None, ['-Local'])):
+        monkeypatch.setattr(install, '_ALL_ABIS', [])
+        built.clear()
+        (tmp_path / f'{name}.apk').write_text('x')
+        if stamp:
+            (tmp_path / f'{name}.json').write_text(stamp)
+        install.install(apk=str(tmp_path / f'{name}.apk'), serials=['s1'])
+        assert len(built) == 1 and list(built[0][built[0].index('-NoUpdate') + 1:]) == want, built

@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L21-84 helpers · L87-251 probe · L254-772 kinds · L775-1216 deployed"""
+Sections: L21-84 helpers · L87-251 probe · L254-772 kinds · L775-1220 deployed"""
 import base64, contextlib, copy, datetime, fnmatch, json, os, queue, re, subprocess, threading, time
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -786,6 +786,7 @@ class Probe:
         self.rcf = osp.join(kit_path('cache', create=True), 'deployed-rows.json')
         self.rcache = cached_rows(self.rcf) if self.beat else {}
         self.r = self.mr = None
+        self.gone = set()   # the lost keys this row asked: another MR's lost call says nothing about it
         self.p = self.ref = self.sha = self.s8 = ''
 
     def remember(self, k, v):
@@ -815,6 +816,8 @@ class Probe:
                 gone = isinstance(v, dict) and v.get('_lost') is True
                 (self.lost.add if gone else self.lost.discard)(k)
                 self.memo[k] = None if gone else v
+            if k in self.lost and not verb.startswith('ci.'):
+                self.gone.add(k)
             return self.memo[k]
 
     def ref_sha(self, ref):
@@ -876,7 +879,7 @@ class Probe:
         """NOT-DEPLOYED only if the host answers, else UNKNOWN."""
         if self.hv('repo.commit', {'ref': _g(d, 'branch')}) is None:
             return self.row(d, 'UNKNOWN', f"the git host did not answer for {_s(_g(d, 'branch'))}: try again")
-        if any(f'repo={self.p}' in k and not k.startswith('ci.') for k in list(self.lost)):   # a lost compare is no 'no'
+        if self.gone:   # a lost compare is no 'no'
             return self.row(d, 'UNKNOWN', f"the git host did not say whether {_s(_g(d, 'branch'))} holds it: try again")
         return self.row(d, 'NOT-DEPLOYED', detail)
 
@@ -1097,6 +1100,7 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
                 else f"every deploys[] entry of {r['name']} matches -Exclude {exclude}")})
             return
         for d in deps:
+            c.gone = set()
             tb, fr = _s(mr.get('target_branch')), [_s(x) for x in _list(_g(d, 'from'))]
             if fr and tb and tb.lower() not in [x.lower() for x in fr] and tb.lower() != _s(_g(d, 'branch')).lower():   # before any probe
                 emit(c.row(d, 'N/A', f"n/a for {_s(_g(d, 'target'))}: merged into {tb}, not {' / '.join(fr)}"))

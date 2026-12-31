@@ -200,8 +200,13 @@ def test_a_rollback_ends_a_kept_deployed_answer(tmp_path, monkeypatch):
     assert back['state'] == 'NOT-DEPLOYED' and 'rolled back' in back['detail'], back
     ends[8] = '08:05'
     assert ask('b4')['state'] == 'DEPLOYED'
-    head[0] = old
+    head[0], answers['ci.runs'] = old, lambda a: dp.host._fail('x', True)   # a lost CI list does not hide the branch set back
     assert ask('b5')['state'] == 'NOT-DEPLOYED'
+    for at, local, base, back in ((None, None, 'x', False), ('h', None, 'x', False), ('n', False, 'h', True), ('n', True, 'x', False), ('n', None, 'H', False), ('n', None, 'x', True), ('n', None, None, False)):
+        monkeypatch.setattr(dp, 'local_ancestor', lambda *a: local)
+        c = type('C', (), {'r': {}, 'ref_sha': lambda s, r: at, 'hv': lambda s, v, a: base and {'id': base}})()
+        assert dp._ci_reset(c, {'branch': 'rel'}, 'h') is back, (at, local, base)
+        assert dp._ci_reset(c, {'branch': 'rel'}, None) is False
 
 
 def test_deployed_rows_side_by_side_keep_the_order_and_ask_once(tmp_path, monkeypatch):
@@ -230,6 +235,9 @@ def test_deployed_rows_side_by_side_keep_the_order_and_ask_once(tmp_path, monkey
     assert seen == [r['mr'] for r in rows]
     assert [(r['mr'], r['state']) for r in rows] == [('a!1', 'DEPLOYED'), ('a!2', 'NOT-DEPLOYED'), ('nope', 'BAD-REF'), ('a!3', 'DEPLOYED')]
     assert asked.count(('repo.commit', 'rel')) == 1
+    p = dp.Probe()
+    monkeypatch.setattr(dp.host, 'invoke', lambda v, a: dp.host._fail('x', True) if v == 'repo.base' and a['a'][0] == '3' else invoke(v, a))
+    assert [r['state'] for m in (['a!3'], ['a!1', 'a!2']) for r in dp.deployed_rows(m, probe=p)] == ['UNKNOWN', 'DEPLOYED', 'NOT-DEPLOYED']   # a!3's lost compare is a!3's alone
     deploys = [{'target': 'h', 'ssh': {'host': 'h1', 'repoDir': '/r', 'appDir': '/a'}}, {'target': 's', 'awsStack': 'st'}]
     first, calls, ancestor = threading.Event(), [], dp.local_ancestor
     monkeypatch.setattr(dp, 'value', lambda k, d=None: [{'name': 'a', 'deploys': deploys}] if k == 'repos' else d)
