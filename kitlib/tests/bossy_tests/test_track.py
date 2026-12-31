@@ -4,6 +4,14 @@ import json, os, types
 import pytest
 
 
+@pytest.fixture(autouse=True)
+def _titles_read(request, monkeypatch):
+    """The host stand-ins of failed_task answer no MR title; the hold for a title that is not read: test_task_rollup.py."""
+    from bossy.lib import track
+    if 'failed_task' in request.fixturenames:
+        monkeypatch.setattr(track, 'mr_named', lambda ref: True)
+
+
 def _put(d, name, body):
     os.makedirs(d, exist_ok=True)
     with open(os.path.join(d, name), 'w', encoding='utf-8') as fh:

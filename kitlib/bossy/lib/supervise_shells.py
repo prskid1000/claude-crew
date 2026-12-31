@@ -388,7 +388,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         may = owner_gone and reap_ok(o, land, p['pid'], made.isoformat(), cmd, keep)
         if may and (s['gone'] >= 2 or (not poll and idle >= 20)) and auto_fix and not read_only:
             mine = _kill_set(p, kids, procs, s.get('tx'))
-            left = kill(p['pid'], mine)
+            left = kill(p['pid'], mine) or []
             if kept := {str(x): stored(mine[x]) for x in left if x != p['pid'] and mine.get(x)}:   # once the shell is gone no sweep has a row for them
                 state['shellLeft'] = again = {**again, **kept}
             log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': o['name'], 'why': why, 'dir': d, 'what': f"{'could not end' if left else 'killed'} shell {p['pid']} ({why}): {one[:300]}", **({'left': left} if left else {})})
