@@ -90,7 +90,20 @@ def _scope_later_no(e):
     return other and json.loads(e['run'](mrs='java!5', json_=True))[0]['outside'] == ['rm/api/src/Inv.java']
 
 
-SCOPE = {'later-no': _scope_later_no, 'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box}
+def _scope_each(e):   # two files, each with its own yes: covered, as decide check says; one without, or a later No: not
+    from _kit import jsonio
+    from _kit.paths import kit_path
+    e['mp'].setattr(e['sc'], '_files_of', lambda m: ['a.java', 'b.java'])
+
+    def outside(i, f, ans):
+        jsonio.write_state(osp.join(kit_path('decisions', create=True), f'd-{i}.json'), {'id': f'd-{i}', 'gate': 'other', 'status': 'answered', 'question': f'May b5 edit {f}?', 'answer': ans,
+                                                                                         'by': 'owner', 'source': 'askuser', 'answeredAt': f'2026-01-0{i}T10:00:00Z'})
+        return json.loads(e['run'](mrs='java!5', json_=True))[0]['outside']
+    both = ['a.java', 'b.java']
+    return (outside(1, 'a.java', 'Yes'), outside(2, 'b.java', 'Yes'), outside(3, 'b.java', 'No')) == (both, [], both)
+
+
+SCOPE = {'each': _scope_each, 'later-no': _scope_later_no, 'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box}
 
 
 @pytest.mark.parametrize('check', list(SCOPE))
