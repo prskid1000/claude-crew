@@ -498,20 +498,6 @@ def test_shape_get_paths(mods, capsys, monkeypatch):
     assert jg(e, 'a.b') == (1, '') and jg(e, 'fs.p=x/y.py.n') == (2, '') and jg(e, 'fs.done=true') == ({'done': True}, '') and jg(e, 'fs.p=None')[0] is None
 
 
-def test_lint_org_terms_absent_local_json_uses_the_prepush_list(mods, tmp_path, monkeypatch):
-    """org_terms_of: an absent kit.local.json uses KIT_ORG_TERMS; with no list anywhere it exits 2."""
-    from _kit import notes
-    kt, _ = mods
-    absent = str(tmp_path / 'skills' / 'crafty' / 'kit.local.json')
-    monkeypatch.setenv('KIT_ORG_TERMS', 'acme,beta')
-    assert kt.org_terms_of(absent) == ['acme', 'beta']
-    monkeypatch.delenv('KIT_ORG_TERMS')
-    monkeypatch.setattr(notes, 'org_terms', lambda: [])
-    with pytest.raises(SystemExit) as e:
-        kt.org_terms_of(absent)
-    assert e.value.code == 2   # no list anywhere: a mistyped path never passes every file
-
-
 def test_a_prevented_fault_class_reopens_on_the_hits_after_it(tmp_path, monkeypatch, capsys):
     """Hits before a prevention's since never reopen it: minHits from minAgents (or 2+ days) after it do, or one kit crash; held shut: its late hits show."""
     import datetime as dt, json as js

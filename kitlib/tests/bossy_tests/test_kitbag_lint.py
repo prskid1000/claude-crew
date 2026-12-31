@@ -320,6 +320,20 @@ def test_org_repo_names_are_org_terms(mods):
     assert not hit('shop-apps') and not hit('myshop-app2') and not hit('warehouses')
 
 
+def test_lint_org_terms_absent_local_json_uses_the_prepush_list(mods, tmp_path, monkeypatch):
+    """org_terms_of: an absent kit.local.json uses KIT_ORG_TERMS; with no list anywhere it exits 2."""
+    from _kit import notes
+    kt, _ = mods
+    absent = str(tmp_path / 'skills' / 'crafty' / 'kit.local.json')
+    monkeypatch.setenv('KIT_ORG_TERMS', 'acme,beta')
+    assert kt.org_terms_of(absent) == ['acme', 'beta']
+    monkeypatch.delenv('KIT_ORG_TERMS')
+    monkeypatch.setattr(notes, 'org_terms', lambda: [])
+    with pytest.raises(SystemExit) as e:
+        kt.org_terms_of(absent)
+    assert e.value.code == 2   # no list anywhere: a mistyped path never passes every file
+
+
 def test_refused_shape_hits(mods):
     """REFUSED-SHAPE: a bare 'REFUSED:' or lower-case 'refused:' message hits; REFUSED <verb>:, a regex and a comment miss."""
     ls = ["print(f'REFUSED: no x')", "print('refused: y')", "print(f'REFUSED user create: z')", "rx = r'refused: \\d+'", "# 'REFUSED: old'",
@@ -452,9 +466,20 @@ def test_ref_dangling_resolves_kit_paths_and_agents_parts(kitbag):
     assert kitbag.agents_ref_misses(agents, text) == [(4, 'Parity'), (7, 'Agen')]   # whole heading, bold label, escaped quote pass; placeholder, ref-ok skipped
 
 
-def test_state_lint_names_a_file_with_no_finding(capsys, kitbag):
+def test_state_lint_names_a_file_with_no_finding(tmp_path, monkeypatch, capsys, kitbag):
+    monkeypatch.setenv('CLAUDE_RUNTIME', str(tmp_path))   # its own: the worker's holds what earlier test files left
     assert kitbag.cmd_state(['lint', 'no-such-dir/none.json']) == 0
     assert 'no finding' in capsys.readouterr().err
+
+
+def test_state_lint_reads_a_runtime_on_another_drive(tmp_path, monkeypatch, capsys, kitbag):
+    monkeypatch.setenv('CLAUDE_RUNTIME', str(tmp_path))
+    write_tree(tmp_path / 'work' / 'decisions', {'dec-x.json': '{}'})
+    docs = kitbag.state_schemas(), kitbag.artefacts()
+    monkeypatch.setattr(kitbag, 'state_schemas', lambda: docs[0])
+    monkeypatch.setattr(kitbag, 'artefacts', lambda: docs[1])
+    monkeypatch.setattr(kitbag, 'KIT_DIR', 'Q:/kit' if os.name == 'nt' else '/kit')
+    assert kitbag.cmd_state(['lint', str(tmp_path / 'work' / 'decisions' / 'dec-x.json')]) == 1 and 'dec-x.json: missing id' in capsys.readouterr().out
 
 
 def test_state_lint_finds_a_retired_notes_file_but_not_in_git_folders(tmp_path, monkeypatch, kitbag):

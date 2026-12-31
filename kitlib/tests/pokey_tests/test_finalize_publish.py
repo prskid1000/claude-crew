@@ -43,6 +43,7 @@ def pub(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': w.status.get(i, 'inTest')})
     monkeypatch.setattr(tracker, 'status_is', lambda st, ks: st in ks)
     monkeypatch.setattr(common, 'task_doc_link', lambda t: False)
+    monkeypatch.setattr(common, 'kit_cmd', lambda *a: (0, ['asked']))   # the real `decide ask` left its file in the worker's shared runtime
     read = jsonio.read_state
     monkeypatch.setattr(jsonio, 'read_tracking', lambda: {})
     monkeypatch.setattr(jsonio, 'read_state', lambda f: w.index.get(os.path.basename(str(f))[:-5]) or read(f))

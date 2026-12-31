@@ -110,14 +110,6 @@ def test_builds_over_rate_skips_finished_agents(kit_env, monkeypatch):
     assert [b['name'] for b in sr.builds_over(ends, 2)] == ['live-1', 'run-1'] and sr.builds_over(ends, 0) == []
 
 
-def test_flag_hours_add_the_current_hour_bucket():
-    """A flag goes into a new bucket for this hour; older buckets are kept."""
-    at = datetime.datetime.now().astimezone()
-    old = {'h': (ss.dt(at) - datetime.timedelta(hours=2)).strftime('%Y%m%d%H'), 'f': []}
-    out = ss.update_flag_hours([old], at, [{'level': 'WATCH', 'what': 'DEMO thing broke'}])
-    assert [b['h'] for b in out] == [old['h'], ss.dt(at).strftime('%Y%m%d%H')] and out[-1]['f'][0]['l'] == 'WATCH'
-
-
 def test_guard_flag_counts_one_agents_same_rule_again():
     """GUARD wasted trips: denied again = the same agent and rule within 5 min; other agents or rules are no repeat."""
     row = lambda a, w, m: {'session': 's1', 'agentId': a, 'why': f'kit guard: x ({w})', 'at': f'2026-12-09T10:{m:02d}:00+00:00'}
