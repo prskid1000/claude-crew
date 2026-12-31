@@ -1,7 +1,7 @@
 # devtools_selftest.py: devtools.py selftest's helpers (process gates, publish rounds, report adapters).
 # Usage: devtools.py runs it in its own namespace (_part('selftest')): devtools' names are its names; never imported or run alone.
 # The verb: python -X utf8 devtools.py selftest. Exit codes: none (devtools.py's).
-# Sections: L6-519 selftest · L522-1194 selftest helpers
+# Sections: L6-519 selftest · L522-1197 selftest helpers
 
 # ---- selftest: offline checks
 def selftest():
@@ -1041,6 +1041,9 @@ def _publish_selftest(expect, refused):
         nb = seen_b[-1]
         expect('mr again: the open MR keeps its follow-ups and notes, above the footer, once; the rest is the new render',
                nb.count('- nit: `a.ts:3`: rename x\n  more of x\n* star\nplain words\n') == 1 and nb.count('- see https://x/n\n\n| a | b |\n|---|---|\n| 1 | 2 |\n') == 1 and 'old words' not in nb and (not FOOTER or nb.index('## Notes') < nb.index(FOOTER)) and keep_sections(nb, {'description': nb}) == nb)
+        ta, tb = '| a |\n|---|\n| 1 |\n', '| b |\n|---|\n| 2 |\n'
+        two = keep_sections('## Notes\n' + ta, {'description': f'## Notes\n{ta}\n{tb}'})
+        expect('mr again: another table in the notes keeps its rows and stays its own table', f'{ta}\n{tb}' in two and two.count('|---|') == 2 and keep_sections(two, {'description': two}) == two)
         was.pop('title'); hc.clear()
         refused('mr again: an open MR whose body cannot be read is not rewritten', lambda: mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main'), 'its body was not read')
         expect('... and gets no mr.update', 'mr.update' not in hc); g['push_new'] = pn0

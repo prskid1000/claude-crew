@@ -330,10 +330,11 @@ f4 = d.ui_facts('T4')
 d.read_tracking, d.checkout_of = (lambda: {'tasks': {'T5': {'mrs': ['g/web!9']}}}), (lambda r: web)
 lp.last, d._host = None, (lambda v, **k: {'sha': 'abc', 'target_branch': 'main'} if v == 'mr.get' else {'changes': [{'new_path': 'late.vue', 'diff': ''}]})
 import time
-real_git = d.kproc.git   # a fetch whose child hangs: the limit ends the whole tree, the host's change list is read
-d.kproc.git = lambda g, *a, **k: real_git(g, '-c', 'alias.hang=!sleep 40', 'hang', timeout=min(2, k['timeout'])) if 'fetch' in a else real_git(g, *a, **k)
+gx(web, 'remote', 'add', 'origin', 'https://h/g/web.git')
+real_git, hung = d.kproc.git, []   # a fetch whose child hangs: the limit ends the whole tree, the host's change list is read
+d.kproc.git = lambda g, *a, **k: hung.append(1) or real_git(g, '-c', 'alias.hang=!sleep 40', 'hang', timeout=min(2, k['timeout'])) if 'fetch' in a else real_git(g, *a, **k)
 t0 = time.time(); f5 = d.ui_facts('T5'); took = time.time() - t0; d.kproc.git = real_git
-print('UIF', f5['ui'] == ['late.vue'] and took < 30 and f1['ui'] == ['list.html'] and f1['has']('Save draft') and f1['has']('Ghost') is False and not f2['ui'] and f2['has']('Orders')
+print('UIF', hung == [1] and f5['ui'] == ['late.vue'] and took < 30 and f1['ui'] == ['list.html'] and f1['has']('Save draft') and f1['has']('Ghost') is False and not f2['ui'] and f2['has']('Orders')
       and f2['has']('Ghost') is False and f2['has']('Backend only') is False and f2['has']('Lang only') and f3['ui'] == ['x.vue'] and f3['has']('New') and f3['has']('Ghost') is None
       and f4['ui'] == ['m9.vue'])
 H = ('# Testing: X\n|  |  |\n|---|---|\n| Environment | staging |\n| Logins | planner role |\n| Test data | a list, status: Delivered |\n## Before you start\n'
