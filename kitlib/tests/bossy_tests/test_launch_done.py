@@ -119,6 +119,23 @@ def test_plan_cap_is_agents_times_handoff_not_the_model_window(kit_env, monkeypa
     assert launch.budget(run='no-such-run') == 1   # -Run with no launch record or board agent: the board path's exit code
 
 
+def test_run_minutes_leave_out_a_pause(tmp_path):
+    """N483: a run taken up again next morning is not over its time limit; agents side by side count once."""
+    import datetime as dt
+    import os
+
+    from bossy.lib import launch
+    t0, files = dt.datetime(2026, 1, 1, 18, tzinfo=dt.timezone.utc), []
+    for a, b in ((0, 30), (10, 40), (840, 850)):
+        f = tmp_path / f'agent-{a}.jsonl'
+        f.write_text(json.dumps({'timestamp': (t0 + dt.timedelta(minutes=a)).isoformat()}) + '\n', encoding='utf-8')
+        end = (t0 + dt.timedelta(minutes=b)).timestamp()
+        os.utime(f, (end, end))
+        files.append(str(f))
+    (tmp_path / 'agent-x.jsonl').write_text('', encoding='utf-8')   # just started: nothing written yet
+    assert round(launch.worked_minutes([*files, str(tmp_path / 'agent-x.jsonl')], now=t0 + dt.timedelta(minutes=850))) == 50 and launch.worked_minutes([]) == 0
+
+
 def test_self_record_takes_reencoded_args_by_canon(kit_env, tmp_path, capsys, monkeypatch):
     """launch -Self with -Canon records args with the same values in other bytes; -Fnv alone is byte for byte; other values are refused."""
     from bossy.lib import launch

@@ -61,8 +61,8 @@ tracker create -Spec`, never free text.
   lists?, tasks?, exclude? }, target, kitDir, mandate }` (Prepare: lead.md L1; `target`: env or `qa.targets`
   group) or `{ runDir, kitDir }` (lead.md "testy.js args") -> `launch` -> E1. Its log lists the tasks left out.
 - Results: pokey SKILL.md "Result rule" (failedTesting, [Bug]: E6); a local-env item still NOT_TESTED -> ENV-FIX (E4), then
-  held, never failedTesting; unpublished -> its `results[]` `patch`, if any, then `pokey.py
-  finalize` (`bossy.py start -List`); `notHeld`: `results hold` instead.
+  held, never failedTesting; unpublished -> any `patch`, `pokey.py
+  finalize` (`bossy.py start -List`); `notHeld`: `results hold`; `held`: retest or finalize.
 
 ## Events (check this table whenever something happens)
 | # | Event | Action |
