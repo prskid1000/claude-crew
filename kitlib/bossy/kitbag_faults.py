@@ -6,7 +6,7 @@ behind a console window that pops up.
   python -X utf8 kitlib/bossy/kitbag.py popups [--minutes 30]   # Windows: the program behind each console window that pops up
 
 kitbag.py loads it and shares its own names (out, run, log_file, kit_path).
-Sections: L16-342 faults · L344-467 popups
+Sections: L16-344 faults · L346-469 popups
 Exit codes: 0 ok (faults next: open items too) · 1 shape: no JSON, a --get path missed or past the output cap · 2 usage error.
 """
 import datetime, glob, json, os, re, sys, time
@@ -86,8 +86,8 @@ def fault_kit(text):
         return False
     return bool(fs) and bool(kit.search(fs[-1])) and not (part and not any(re.search(rf'[\\/]{part[1]}\.py$', f) for f in fs))
 
-def fault_class(cmd, text, kit=False):
-    """(class, prevention, since) of one failed command; a kit crash (kit, or its traceback says so) never gets an accepted class."""
+def fault_class(cmd, text, kit=False, rc=None):
+    """(class, prevention, since) of one failed command (rc: its exit code, when known); a kit crash (kit, or its traceback says so) never gets an accepted class."""
     for m in re.finditer(r'[^\s\'";|&]+\.ps1\b', cmd or ''):   # ref-ok: an agent's own old script in a past command
         p = re.sub(r'^/([A-Za-z])/', r'\1:/', m.group(0).replace('\\', '/'))
         if '/work/agents/' in p and osp.isfile(p) and ps_case(read(p)):
@@ -95,6 +95,8 @@ def fault_class(cmd, text, kit=False):
     text = ANSI.sub('', text)
     kit = kit or fault_kit(text)
     for cls, orx, crx, prev, since in FAULT_CLASSES[1:]:
+        if cls == 'ui-killed' and rc not in (None, 124, 137, 143):   # the browser ended by itself, not by the timeout
+            continue
         if re.search(orx, text, re.M) and (not crx or re.search(crx, cmd or '')) and not (kit and prev.startswith('accepted')):
             return cls, prev, since
     return 'exit', '', ''
@@ -155,7 +157,7 @@ def fault_scan(days=1):
                     first = fault_line(text)
                     if not first or FAULT_SKIP.search(text[:400]):
                         continue
-                    cls, prev, _ = fault_class(cmd, text)
+                    cls, prev, _ = fault_class(cmd, text, rc=rc)
                     rec = {'at': at or kit_stamp(), 'harness': h, 'agent': agent, 'tool': tool, 'rc': rc, 'cls': cls, 'sig': f'{cls} {fault_norm(first)}',
                            'line': fault_mask(first), 'cmd': fault_mask(re.sub(r'\s+', ' ', cmd), 200, 300), 'prevent': prev, 'kit': fault_kit(ANSI.sub('', text))}   # the tail: a class shipped later relabels on it
                     day = datetime.date.fromisoformat(rec['at'][:10]) if re.match(r'\d{4}-\d\d-\d\d', rec['at']) else None
@@ -185,7 +187,7 @@ def fault_items(days=7):
                 continue
     prev = {c[0]: (c[3], max(x[4] for x in FAULT_CLASSES if x[0] == c[0])) for c in FAULT_CLASSES}   # its rows' newest since: for a record whose line alone matches no row
     for r in sorted(recs, key=lambda x: str(x.get('at', ''))):
-        c2, _, row_since = fault_class(r.get('cmd', ''), r.get('line', ''), r.get('kit'))   # a class shipped after the scan relabels older records (their first error line)
+        c2, _, row_since = fault_class(r.get('cmd', ''), r.get('line', ''), r.get('kit'), r.get('rc'))   # a class shipped after the scan relabels older records (their first error line)
         if known.get(c2) and (not known.get(r['cls']) or order.get(c2, 99) < order.get(r['cls'], 99)):   # over no prevention, or a class listed after it
             r.update(cls=c2, sig=f"{c2} {fault_norm(r.get('line', ''))}", prevent=known[c2])
         p, since = prev.get(r['cls'], ('', ''))

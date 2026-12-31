@@ -9,8 +9,8 @@ Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Br
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
 Sections: L27-30 helpers · L33-161 context · L164-292 workflows · L295-413 board · L416-527 status · L530-702 tracker ·
-  L705-850 QA · L853-891 decisions · L894-947 retro · L950-991 anomalies · L994-1181 sweep · L1184-1221 server ·
-  L1224-1451 heartbeat
+  L705-862 QA · L865-903 decisions · L906-959 retro · L962-1003 anomalies · L1006-1193 sweep · L1196-1233 server ·
+  L1236-1463 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -715,6 +715,17 @@ def qa_findings():
     return {t: v for t, v in ((t, [x for x in dict.fromkeys(v) if x not in took(t)]) for t, v in out.items()) if v}
 
 
+def qa_filed_bugs(skip=()):
+    """Tasks of the [Bug] ids that recent finalize.json records name (another feature's defect: top-level, under no QA parent)."""
+    from _kit import tracker
+    from crafty.lib import process_gates as gates
+    ids = (b.strip() for fin in gates.qa_run_files('finalize.json', param('qa.bugsRecentDays')) for r in (jsonio.read_json(fin) or {}).get('subtasks') or []
+           if isinstance(r, dict) for b in str(r.get('bug') or '').split(','))
+    for i in dict.fromkeys(i for i in ids if i and i not in skip):
+        with contextlib.suppress(Exception):   # one not read is asked again next sweep
+            yield tracker.get_task(i) or {}
+
+
 def sec_qa_bugs(sw):
     """Flag newly filed QA [Bug] tasks not yet assigned to a dev fix wave."""
     from crafty.lib import process_gates as gates
@@ -746,14 +757,15 @@ def sec_qa_bugs(sw):
         sw.flag('ACT', f"QA findings on {tid} not being fixed{note}: {', '.join(f)}",
                 f"ONE wave: python -X utf8 {orch} bugbrief -Task {tid} -Only {','.join(f)} -Agent B-<code> -Repos <repos> -Mandate '<owner words>' (several tasks: -Tasks); "
                 f"fixed in a running wave instead: python -X utf8 {orch} track route -From {tid} -To <task | run> -Items {','.join(f)}.", ackNeeds='ref', gate={'task': tid})
-    read = []
-    for par in parents:
+    read, told = [], set()
+    for par in ['', *parents]:   # '': the top-level ones
         if not sw.within('QA bug tasks'):
             break
-        subs = subs_of(par, min(20.0, sw.left()))
-        if subs is not None:
+        subs = subs_of(par, min(20.0, sw.left())) if par else list(itertools.takewhile(lambda _: sw.left() > 0, qa_filed_bugs(tracked)))
+        if par and subs is not None:
             read.append(par)
-        new = [s for s in subs or [] if is_bug(s) and tracker.status_is(s.get('status'), 'open') and s.get('id') not in tracked]
+        new = [s for s in subs or [] if is_bug(s) and tracker.status_is(s.get('status'), 'open') and s.get('id') not in tracked | told]
+        told.update(s.get('id') for s in new)
         from bossy.lib import crash_gate
         waits = {str(s.get('id')): why for s in new if (why := crash_gate.ask_first(task=str(s.get('id')), once=sw))}
         if waits:
@@ -764,7 +776,7 @@ def sec_qa_bugs(sw):
         lst = '; '.join(f"{s.get('id')} {str(s.get('name'))[:70]}" for s in new)
         note = f' (run {open_runs[par]} is still testing: later bugs go into the next wave)' if open_runs.get(par) else ''
         sw.flag('ACT', f'{len(new)} new QA bug task(s) not being fixed{note}: {lst}',
-                f"ONE wave now: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' [-Hints ...] per task (brief, tracking, /buildy args), the briefs in one file (a section per agent), one /buildy; fixed in a running wave instead: python -X utf8 {orch} track route -From <id> -To <task | run>.", ackNeeds='ref', gate={'task': par})
+                f"ONE wave now: python -X utf8 {orch} bugbrief -Task <id> -Agent B-<code> -Repos <repos> -Mandate '<owner words>' [-Hints ...] per task (brief, tracking, /buildy args), the briefs in one file (a section per agent), one /buildy; fixed in a running wave instead: python -X utf8 {orch} track route -From <id> -To <task | run>.", ackNeeds='ref', gate={'task': par or new[0].get('id')})
     for v in (qb.get('views') or {}).values():   # cut short: no view outlives the sweep
         if v and v['p'].poll() is None:
             proc.kill_tree(v['p'].pid)

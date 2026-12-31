@@ -517,25 +517,29 @@ def test_qa_parent_views_run_a_few_at_a_time(monkeypatch, tmp_path):
     assert started[-1] == 'T7' and 'T7' not in pg.QA_BUGS['pending']
     from _kit import proc
     from bossy.lib import supervise as sv
-    idx, killed, left = {f'T{i}': {'at': 'x'} for i in range(9)}, [], iter([True, False])
-    monkeypatch.setattr(net, 'receive_exe', lambda h, t: net.ExeResult(0, '{"subtasks": []}', '', False))
+    idx, killed, left = {f'T{i}': {'at': 'x'} for i in range(9)}, [], iter([True, True, False])
+    monkeypatch.setattr(net, 'receive_exe', lambda h, t: net.ExeResult(0, '{"subtasks": [{"id": "B-1", "name": "[Bug] x", "status": "open"}]}', '', False))
     monkeypatch.setattr(proc, 'kill_tree', killed.append)
     monkeypatch.setattr(pg, 'update_qa_parents', lambda change: change(idx))
     monkeypatch.setattr(sv, 'tracking', lambda: {})
     monkeypatch.setattr(pg, 'QA_BUGS', {'recent': [], 'parents': list(idx), 'pending': list(idx), 'views': {}})
     fin = tmp_path / 'finalize.json'
-    fin.write_text(json.dumps({'subtasks': [{'id': 'A', 'findings': ['QA1', 'QA2']}, {'id': 'B', 'findings': ['QA1']}, {'id': 'C', 'bug': 'B-1'}]}), encoding='utf-8')
+    fin.write_text(json.dumps({'subtasks': [{'id': 'A', 'findings': ['QA1', 'QA2']}, {'id': 'B', 'findings': ['QA1']}, {'id': 'C', 'bug': 'B-1, B-2'}]}), encoding='utf-8')
     monkeypatch.setattr(pg, 'qa_run_files', lambda name, days=0: [str(fin)])
     from _kit import jsonio
     monkeypatch.setattr(jsonio, 'read_state', lambda f: {'qaBriefed': ['QA1']} if str(f).endswith(('A.json', 'B.json')) else {})
+    from _kit import tracker
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'id': i, 'name': '[Bug] x', 'status': 'open' if i == 'B-1' else 'closed'})
+    monkeypatch.setattr(tracker, 'status_is', lambda st, k: st == k)
     started.clear()
     pg._fill_views()
     sw = sv.Sweep(0, {})
-    sw.within = lambda name: next(left)   # the budget ends after the first parent
+    sw.within = lambda name: next(left)   # the budget ends after the top-level ones and the first parent
     sv.sec_qa_bugs(sw)
     assert started == ['T0', 'T1', 'T2', 'T3'] and killed == [7] * 4   # no second prefetch, no view outlives the section
     assert [k for k, o in idx.items() if o.get('seen')] == ['T0']   # only the parent read is stamped
     assert [f['what'] for f in sw.flags if 'QA findings' in f['what']] == ['QA findings on A not being fixed: QA2']   # B's only Item was briefed
+    assert [f['what'] for f in sw.flags if 'QA bug task' in f['what']] == ['1 new QA bug task(s) not being fixed: B-1 [Bug] x']   # top-level and under T0: told once; B-2 is closed
 
 
 def test_write_budget_names_only_kit_writers(monkeypatch):

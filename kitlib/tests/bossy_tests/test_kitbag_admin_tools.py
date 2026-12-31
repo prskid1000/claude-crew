@@ -713,8 +713,9 @@ def test_fault_classes_name_the_guards(tmp_path, monkeypatch, capsys):
                      ('PYTHONUNBUFFERED=1 timeout 80 python -c "while 1: time.sleep(2)"', 'wait-expired'), ('PYTHONUNBUFFERED=1 timeout 9 python a.py', 'timeout-silent'),
                      ("cat > a.py <<'E'\nx\nE\ntimeout 9 python a.py", 'timeout-silent'), ("cat > a.py <<'E' x E timeout 9 python a.py", 'timeout-silent'), ('timeout 9 bash r.sh', 'timeout-silent'), ('timeout 60 node b.js', 'exit')):
         assert fc(cmd, silent)[0] == cls, cmd
-    assert [fc(c, t)[0] for c, t in (('timeout 9 python a.py', shot + 'Error: Page crashed'), ('python a.py', shot + 'Error: Page crashed'), ('ls', '[Tool call skipped: x'), ('ls', 'usage: crafty.py dir -Agent'),
-                                     ('python a.py', shot + 'Error: x: TypeError: Cannot read properties of null'))] == ['ui-killed', 'py-exception', 'turn-paused', 'dir-usage', 'ui-null']
+    assert [fc('timeout 9 python a.py', shot + 'Error: Page crashed', rc=n)[0] for n in (124, 1)] == ['ui-killed', 'py-exception']
+    assert [fc(c, t)[0] for c, t in (('ls', '[Tool call skipped: x'), ('ls', 'usage: crafty.py dir -Agent'),
+                                     ('python a.py', shot + 'Error: x: TypeError: Cannot read properties of null'))] == ['turn-paused', 'dir-usage', 'ui-null']
     assert fc('python -c "import importlib.util as u; u.spec_from_file_location(\'dt\', \'devtools.py\')"', "KeyError: 'dt'")[0] == 'spec-load'
     assert [fc(c, 'usage: bossy.py land finish -Agent <RUN-ID>')[0] for c in ('cd w; python -X utf8 kitlib/bossy/bossy.py land finish', 'python bossy.py land finish -Sha abc')] == ['kit-help', 'kit-usage']
     assert [fc(c, 'SyntaxError: unterminated string literal (detected at line 9)')[0] for c in ('cd w && python -X utf8 fix.py', 'python -c "x"', "cat > f.py <<E\nE\npython f.py")] == ['own-syntax', 'py-shell-source', 'py-shell-source']

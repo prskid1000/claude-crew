@@ -862,7 +862,7 @@ docs[] {key, label, linkRx, headerRx, required, columns} (unset: vocab.json pair
 | `process.bugFixRx` |  | any | Regex marking branch, MR title or task as bug fix; unset = built from naming.branchTypes.fix |
 | `process.docs` |  | any | Testing docs a task needs; unset = vocab.json pair, [] = none (list) |
 | `process.qaResult.fail` |  | any | Status after failed QA: role (default) = failedTesting, reopen = inProgress, none = unchanged (mode) |
-| `process.qaResult.newDefect` |  | any | items (default) = same feature: QA<n> Items on the task, other: a [Bug] under its open parent; none |
+| `process.qaResult.newDefect` |  | any | items (default) = same feature: QA<n> Items on the task, other: its own top-level [Bug]; none |
 
 ## Process
 | Key | Default | Type | Description |

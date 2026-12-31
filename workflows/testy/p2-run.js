@@ -273,7 +273,7 @@ function auditPrompt(it, res) {
  const finds = (res.findings || []).map((f, i) => `- F${i + 1}: ${f}`).join('\n')
  return `You are checky (role verify: the note audit): catch real defects hidden in notes. Package ${it.code} (${it.title}).${PATHS}
 Rules: ${KIT}/skills/checky/references/lead.md "Note audit" (read it first; evidence in ${outDir(it)}/shots|evidence).
-${R.tracker && R.tracker.parent ? `- Skip issues already tracked by a [Bug] task under ${R.tracker.parent} (${PY} '${KIT}/kitlib/crafty/crafty.py' tracker view ${R.tracker.parent}).` : ''}
+- Skip issues a [Bug] already tracks: one a comment on the tested task links${R.tracker && R.tracker.parent ? `, or one under ${R.tracker.parent} (${PY} '${KIT}/kitlib/crafty/crafty.py' tracker view ${R.tracker.parent})` : ''}.
 PASS_WITH_NOTE checks:
 ${notes || '(none)'}
 
