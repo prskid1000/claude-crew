@@ -185,3 +185,5 @@ def test_a_failed_package_install_stops_the_build(monkeypatch, tmp_path, capsys)
     monkeypatch.setattr(build.os, 'getpid', lambda: 77)   # a second build at the same time writes its own log
     run()
     assert len(set(logs[-2:])) == 2 and not old.exists()
+    monkeypatch.setattr(build, 'git', lambda *a, **k: type('R', (), {'code': 0, 'out': ' M a.js'})())
+    assert '-Shared publishes only committed code' in run(shared=True)   # stopped before the build

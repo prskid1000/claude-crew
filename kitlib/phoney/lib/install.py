@@ -57,7 +57,7 @@ def install(*, apk='', serials: list = None, launch: bool = False):
                 ba += ['-AppDir', str(st['appDir'])]
             if apk == lapk:
                 ba.append('-Local')
-            elif st.get('appDir'):
+            else:
                 ba.append('-Shared')
             br = swarm('build', *ba)
             _show(br)

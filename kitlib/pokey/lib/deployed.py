@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L21-84 helpers · L87-251 probe · L254-760 kinds · L763-1202 deployed"""
+Sections: L21-84 helpers · L87-251 probe · L254-772 kinds · L775-1216 deployed"""
 import base64, contextlib, copy, datetime, fnmatch, json, os, queue, re, subprocess, threading, time
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -456,6 +456,18 @@ def _ci_moved(c, d, at):
                  if at and (made := clock.parse(_g(pl, 'created_at'))) and made <= at < (clock.parse(_g(pl, 'updated_at')) or at)])
 
 
+def _ci_reset(c, d, head):
+    """The deploy branch no longer holds the commit it had at the kept answer (head): it was set back. Not read: no."""
+    at = c.ref_sha(_g(d, 'branch'))
+    if not head or not at or at == head:
+        return False
+    on = local_ancestor(_g(c.r, 'checkout'), head, at)
+    if on is None:
+        b = c.hv('repo.base', {'a': head, 'b': at})
+        on = b is None or _s(_g(b, 'id')).lower() == _s(head).lower()
+    return not on
+
+
 def _ci_is_deployed(a, v):
     """CI deploy job on deploys[].branch (deploys[].job, a -like pattern): the MR on the branch, a green job run holding it and no later deploy job of a run without it."""
     c, d = a['ctx'], a['d']
@@ -864,6 +876,8 @@ class Probe:
         """NOT-DEPLOYED only if the host answers, else UNKNOWN."""
         if self.hv('repo.commit', {'ref': _g(d, 'branch')}) is None:
             return self.row(d, 'UNKNOWN', f"the git host did not answer for {_s(_g(d, 'branch'))}: try again")
+        if any(f'repo={self.p}' in k and not k.startswith('ci.') for k in list(self.lost)):   # a lost compare is no 'no'
+            return self.row(d, 'UNKNOWN', f"the git host did not say whether {_s(_g(d, 'branch'))} holds it: try again")
         return self.row(d, 'NOT-DEPLOYED', detail)
 
     def on_ref(self, sha, ref, branch=None):
@@ -1101,7 +1115,7 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
                 fresh = bool(cr) and (datetime.datetime.now(datetime.timezone.utc) - _dt(cr['at'])).total_seconds() / 3600 < keep
             except (ValueError, TypeError, KeyError):
                 fresh = False
-            if fresh and _g(cr['row'], 'state') == 'DEPLOYED' and not (deploy_kind(d) == 'ci-job' and (_ci_moved(c, d, cr.get('seen') or cr['at']) or not c.on_ref(c.sha, _g(d, 'branch')))):
+            if fresh and _g(cr['row'], 'state') == 'DEPLOYED' and not (deploy_kind(d) == 'ci-job' and (_ci_moved(c, d, cr.get('seen') or cr['at']) or _ci_reset(c, d, cr.get('head')))):
                 emit(dict(cr['row']))
                 continue
             hd = c.ref_sha(d['branch']) if _g(d, 'branch') else None

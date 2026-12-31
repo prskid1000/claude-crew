@@ -189,6 +189,12 @@ def test_a_rollback_ends_a_kept_deployed_answer(tmp_path, monkeypatch):
         return dp.deployed_rows(['w!1'], 'st')[0]
     kept = ask('b1')
     assert kept['state'] == 'DEPLOYED' and ask('b2') == kept
+    head[0], base = 'c' * 40, answers['repo.base']   # the branch moved on and the compare is lost on the network: no 'no'
+    answers['repo.base'] = lambda a: dp.host._fail('x', True)
+    assert ask('b2a') == kept
+    monkeypatch.delenv('KIT_API_BEAT')
+    assert dp.deployed_rows(['w!1'], 'st')[0]['state'] == 'UNKNOWN'
+    head[0], answers['repo.base'] = new, base
     ends[8] = '11:00'
     back = ask('b3')
     assert back['state'] == 'NOT-DEPLOYED' and 'rolled back' in back['detail'], back
