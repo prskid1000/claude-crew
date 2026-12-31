@@ -908,6 +908,6 @@ def test_a_new_sender_goes_through_open_url():
     own = set()
     for top in ('kitlib', 'skills'):
         for d, ds, fs in os.walk(osp.join(kit, top)):
-            ds[:] = [x for x in ds if x not in ('node_modules', '__pycache__', 'tests')]
+            ds[:] = [x for x in ds if x not in ('node_modules', '__pycache__', 'tests') and not osp.isjunction(osp.join(d, x))]   # not org
             own |= {osp.relpath(osp.join(d, f), kit).replace(os.sep, '/') for f in fs if f.endswith('.py') and re.search(r'request\.(?:urlopen|build_opener)\b|import[^\n]*\b(?:urlopen|build_opener)\b', open(osp.join(d, f), encoding='utf-8').read())}
     assert own == free

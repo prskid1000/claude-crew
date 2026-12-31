@@ -7,8 +7,8 @@ crafty.lib.process_gates once area crafty ports it; until then a neutral default
 Vendors init() loads: kitlib/_kit/vendors/tracker_local.py (command, none; always), kitlib/_kit/vendors/tracker_clickup.py,
 kitlib/_kit/vendors/tracker_jira.py (jira, jira-server), kitlib/_kit/vendors/tracker_azure.py, kitlib/_kit/vendors/tracker_linear.py,
 kitlib/_kit/vendors/tracker_youtrack.py (the last four share kitlib/_kit/vendors/tracker_rest.py), github / gitlab: host_<kind>.py
-Sections: L35-84 hooks · L87-177 setup · L180-437 helpers · L440-643 reads · L646-1339 writes · L1342-1452 prior ·
-  L1455-1464 moved
+Sections: L35-84 hooks · L87-177 setup · L180-438 helpers · L441-652 reads · L655-1428 writes · L1431-1541 prior ·
+  L1544-1553 moved
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import collections, contextlib, difflib, html, importlib, json, os, re, sys, time, uuid
 import os.path as osp
@@ -217,8 +217,9 @@ def tr_cli(exe, args):
     if not proc.which(exe):
         raise RuntimeError(f"tracker ({TYPE}): the '{exe}' CLI is not on PATH")
     h2, al = ' '.join(args[:2]), ' '.join(args)
-    write = (re.search(r'(?i)\b(comment|create|add|edit|attach|upload|new)\b', h2) and not re.search(r'(?i)status', h2)) or (
-        re.search(r'(?i)(^|\s)(-X|--method)\s+(POST|PUT|PATCH|DELETE)\b', al) and not re.search(r'(?i)status', al))
+    verb = ' '.join(args[:4 if args[1:2] == ['checklist'] else 2])   # 'task checklist item add'
+    write = (re.search(r'(?i)\b(comment|create|add|edit|attach|upload|new)\b', verb) and not re.search(r'(?i)status', h2)) or \
+        re.search(r'(?i)(^|\s)(-X|--method)\s+(POST|PUT|PATCH|DELETE)\b', al)
     r = net.retry(lambda: net.net_exe(exe, args), connect=bool(write))
     out = '\n'.join(x for x in (r.out, r.err) if x)
     if r.code and not re.search(r'(?i)no matching status', out):
@@ -524,9 +525,13 @@ def _plain_markers(v):
         v['description'], v['descriptionRaw'] = pl, raw
 
 
-def get_tasks(list_id='', status='', mine=None):
+_NO_STATUS = r'(?i)\b(no|unknown|invalid) (matching )?status\b|\bstatus(es)?\b[^.\n]{0,40}\b(not found|(does|do) not exist|invalid)\b'
+
+
+def get_tasks(list_id='', status='', mine=None, strict=False):
     """Get-TrackerTasks: rows of a list in a status (every name of the role in the scope); no list: every trackerLists container.
-    mine: kept for callers; the mine-only selection is select_mine()."""
+    mine: kept for callers; the mine-only selection is select_mine(). A part that cannot be read is a warning; strict: it raises
+    (a status name the list does not have is no lost part)."""
     _ensure()
     if not list_id:
         list_id = tracker_repo() if TYPE in ('github', 'gitlab') else str(setting('tracker.list', ''))
@@ -536,13 +541,15 @@ def get_tasks(list_id='', status='', mine=None):
             seen, err, ok, out = set(), None, 0, []
             for tl in tl_all:
                 try:
-                    for t in get_tasks(str(tl), status):
+                    for t in get_tasks(str(tl), status, strict=strict):
                         tk = str(t.get('id')) if t.get('id') else uuid.uuid4().hex
                         if tk not in seen:
                             seen.add(tk)
                             out.append(t)
                     ok += 1
                 except Exception as e:
+                    if strict:
+                        raise
                     err = err or e
                     _warn(f'tracker list {tl} failed: {e}')
             if not ok and err:
@@ -560,9 +567,11 @@ def get_tasks(list_id='', status='', mine=None):
                     out.append(t)
             ok += 1
         except Exception as e:
+            if strict and not re.search(_NO_STATUS, str(e)):
+                raise
             err = err or e
             _warn(f"tracker list {list_id} '{n}' failed: {e}")
-    if not ok and err:
+    if not ok and err and not strict:   # strict: only names the list does not have are left here
         raise err
     return out
 
@@ -656,9 +665,11 @@ def _replaying(keep):
         _REPLAY.pop()
 
 
-def _outbox_add(op, i, arg, why, back=''):
+def _outbox_add(op, i, arg, why, back='', **more):
+    """more: was = the live status a status write was decided on; kind = the kit comment's kind."""
     f = kit_path('outbox', create=True)
-    line = json.dumps({'at': kit_stamp(), 'op': op, 'id': i, 'arg': arg, 'tracker': TYPE, 'tries': 0, 'why': why, **({'back': back} if back else {})}, ensure_ascii=False, separators=(',', ':'))
+    line = json.dumps({'at': kit_stamp(), 'op': op, 'id': i, 'arg': arg, 'tracker': TYPE, 'tries': 0, 'why': why, **({'back': back} if back else {}), **{k: v for k, v in more.items() if v}},
+                      ensure_ascii=False, separators=(',', ':'))
     if _REPLAY:   # a replayed write queued a further one (its parent's status)
         _REPLAY[-1].append(line)
     else:
@@ -669,7 +680,28 @@ def _outbox_add(op, i, arg, why, back=''):
     return f'QUEUED {op} {i} (network; outbox replays it)'
 
 
-def write(op, task_id, arg, call, back=''):
+def _outbox_drop(i, kind):
+    """The queued older texts of a kit comment go: a newer one is written now."""
+    f = kit_path('outbox')
+    if _REPLAY or f'"kind":{json.dumps(kind)}' not in (read_text(f) or ''):
+        return
+
+    def old(l):
+        try:
+            e = json.loads(l)
+        except ValueError:
+            return False
+        return isinstance(e, dict) and e.get('kind') == kind and str(e.get('id')) == str(i)
+    with locked(f):
+        rows = [x for x in (read_text(f) or '').splitlines() if x.strip()]
+        left = [x for x in rows if not old(x)]
+        if left:
+            write_atomic(f, '\n'.join(left) + '\n')
+        elif rows:
+            os.remove(f)
+
+
+def write(op, task_id, arg, call, back='', **more):
     """Execute tracker write call(), queuing to outbox on transient network failure."""
     from .net import transient
     from .stops import Stopped
@@ -680,7 +712,7 @@ def write(op, task_id, arg, call, back=''):
     except Exception as e:
         if DRY or os.environ.get('KIT_NO_OUTBOX') == '1' or not transient(str(e)):
             raise
-        return _outbox_add(op, task_id, arg, tr_short(str(e)), back)
+        return _outbox_add(op, task_id, arg, tr_short(str(e)), back, **more)
 
 
 def flush_outbox(dry_run=False):
@@ -690,7 +722,7 @@ def flush_outbox(dry_run=False):
     if not osp.isfile(f):
         return out
     from .stops import Stopped
-    keep = []
+    keep, sent = [], {}   # sent: id -> the status this replay wrote
     with locked(f), _replaying(keep):
         rows = [x for x in (read_text(f) or '').splitlines() if x.strip()]
 
@@ -721,10 +753,26 @@ def flush_outbox(dry_run=False):
                 out.append(f"GAVE UP {e['op']} {e.get('id')} -> {e.get('arg')}: queued > 24 h ago (a person may have moved it)")
                 continue
             try:
-                if e.get('op') != 'status' and _comment_there(e['id'], e['arg'], e.get('at')):
+                if e.get('op') == 'comment' and _comment_there(e['id'], e['arg'], e.get('at')):
                     out.append(f"ALREADY THERE {e['op']} {e['id']} (queued {e.get('at')}): not sent again")
                     continue
-                r = hook('send_queued_status')(e['id'], e['arg'], e.get('back') or '') if e.get('op') == 'status' else _add_comment_raw(e['id'], e['arg'])
+                if e.get('op') == 'status':
+                    if e['id'] in sent:   # the kit's own earlier row moved it, not a person
+                        e['was'] = sent[e['id']]
+                    now = _moved_since(e)
+                    if now:
+                        out.append(f"DROPPED status {e['id']} -> {e['arg']} (queued {e.get('at')}): the task moved from '{e['was']}' to '{now}' since")
+                        continue
+                    r = hook('send_queued_status')(e['id'], e['arg'], e.get('back') or '')
+                    if not re.match(r'dropped|QUEUED', str(r or '')):
+                        sent[e['id']] = e['arg']
+                elif e.get('op') == 'kit-comment':
+                    r = _set_kit_comment(e['id'], e['kind'], e['arg'])
+                else:
+                    r = _add_comment_raw(e['id'], e['arg'])
+                if str(r).startswith('QUEUED'):   # its post failed again: kept as a row of its own
+                    out.append(str(r))
+                    continue
                 out.append(f"SENT {e['op']} {e['id']} (queued {e.get('at')}): {tr_short(str(r if r is not None else ''))}")
             except Stopped as x:
                 keep.append(l)
@@ -732,15 +780,37 @@ def flush_outbox(dry_run=False):
             except Exception as x:
                 e['tries'] = int(e.get('tries') or 0) + 1
                 e['why'] = tr_short(str(x))
-                if transient(str(x)) and e['tries'] < 20:
+                login = bool(re.search(AUTH_RX, str(x))) and not task_gone(x) and age <= 7 * 24   # param-ok: a login is mended by a person
+                if login or transient(str(x)) and e['tries'] < 20:
                     keep.append(json.dumps(e, ensure_ascii=False, separators=(',', ':')))
+                    if login:
+                        out.append(f"QUEUED {e['op']} {e['id']} since {e.get('at')}: the tracker refused the login ({e['why']}): kept, sent once the login works")
                 else:
-                    out.append(f"GAVE UP {e['op']} {e['id']} after {e['tries']} tries: {e['why']}")
+                    out.append(f"GAVE UP {e['op']} {e['id']} after {e['tries']} tries: {e['why']}{_given_up(f, e)}")
         if keep:
             write_atomic(f, '\n'.join(keep) + '\n')
         else:
             os.remove(f)
     return out
+
+
+def _moved_since(e):
+    """The live status of a queued status write's task when it is no longer the one the write was decided on, else ''. A failed read raises."""
+    if not e.get('was') or not tr_can('view'):
+        return ''
+    clear_memo(e['id'])
+    now = str((get_task(e['id']) or {}).get('status') or '')
+    same = now.lower() == str(e['was']).lower() or status_is(now, str(e['was'])) or status_is(now, str(e['arg']))
+    return '' if not now or same else now
+
+
+def _given_up(f, e):
+    """A comment nobody will send again is kept beside the queue -> the words that name it."""
+    if e.get('op') == 'status':
+        return ''
+    with open(f + '.gaveup', 'a', encoding='utf-8') as fh:
+        fh.write(json.dumps(e, ensure_ascii=False, separators=(',', ':')) + '\n')
+    return f"; its text is kept in {f}.gaveup: '{' '.join(str(e.get('arg') or '').split())[:80]}'"
 
 
 def _comment_there(i, text, at=None):
@@ -777,13 +847,18 @@ def set_status(task_id, key, back='', deployed=''):
         skip = f'SKIPPED: {task_id} kept: the org has no {st} status'
         print(f'tracker: {skip}')
         return skip
-    was = None
-    try:
-        if not DRY:
+    was, unread = None, None
+    if not DRY and tr_can('view'):
+        from .net import transient
+        try:
             clear_memo(task_id)
             was = get_task(task_id)
-    except Exception:
-        was = None
+            if not any((was or {}).get(k) for k in ('name', 'status', 'list')):
+                raise RuntimeError(f'tracker: timed out or no answer reading {task_id}')
+        except Exception as e:   # never set unseen: a lost read waits in the outbox (after the gates below), any other error is the answer
+            if not transient(str(e)):
+                raise
+            was, unread = None, e
     sc = str((was or {}).get('list') or '')
     if fix and sc and not list(hook('role_names')(st, sc)) and not status_off('inProgress'):
         st = 'inProgress'
@@ -803,7 +878,12 @@ def set_status(task_id, key, back='', deployed=''):
         pg = hook('process_gate')('promote', {'task': task_id, 'status': st}) or {}
         if not pg.get('ok'):
             raise RuntimeError(f"tracker: {task_id} not set to {st}: {pg.get('why')}")
-    r = write('status', task_id, st, lambda: _set_status_raw(task_id, st, sc), back)
+
+    def send():
+        if unread:
+            raise unread
+        return _set_status_raw(task_id, st, sc)
+    r = write('status', task_id, st, send, back, was=str((was or {}).get('status') or ''))
     hook('complete_status_write')(task_id, st, r, was, back)
     return r
 
@@ -814,15 +894,15 @@ def _add_comment_raw(i, text):
     return tr_a('comment', {'id': i, 'text': tr_text(text)})
 
 
-def add_comment(task_id, text, kind='comment'):
-    """Add-TrackerComment: no id / empty text refused; code check per kind; queued on a network failure."""
+def add_comment(task_id, text, kind='comment', keyed=False):
+    """Add-TrackerComment: no id / empty text refused; code check per kind; queued on a network failure (keyed: a newer text of its kind drops it there)."""
     if not str(task_id or '').strip():
         raise ValueError('tracker comment: no task id (a tracker CLI would guess it from the branch name)')
     t = tr_text(text)
     if not str(t or '').strip():
         raise ValueError(f'tracker comment: empty text for {task_id} (a tracker CLI would open an editor): pass the text or -File')
     hook('assert_code')(kind, t, task_id)
-    return write('comment', task_id, t, lambda: _add_comment_raw(task_id, t))
+    return write('comment', task_id, t, lambda: _add_comment_raw(task_id, t), kind=kind if keyed else '')
 
 
 def comment_sig(text):
@@ -848,7 +928,6 @@ def _cid(r):
 def set_comment(task_id, kind, text, heading='', match=None):
     """Set-TrackerKitComment: ONE kit comment per kind: edit it, else post + delete the old, else post; heading: by heading."""
     from .os_ import temp_dir
-    from .paths import task_file
     if heading:
         with locked(osp.join(temp_dir(), 'claude-kit-comment-' + re.sub(r'[^\w.-]', '_', f'{task_id}-{kind}'))):
             return set_head_comment(task_id, kind, text, heading, match)
@@ -856,6 +935,14 @@ def set_comment(task_id, kind, text, heading='', match=None):
     if not body.strip():
         raise _empty_kind(task_id, kind)
     hook('assert_code')(kind, body, task_id)
+    _outbox_drop(task_id, kind)
+    return write('kit-comment', task_id, body, lambda: _set_kit_comment(task_id, kind, body), kind=kind)
+
+
+def _set_kit_comment(task_id, kind, body):
+    """set_comment's write: a network error raises (queued whole by the caller), so an unread comment is never taken for none."""
+    from .net import transient
+    from .paths import task_file
     edit, sig = tr_can('commentEdit'), comment_sig(body)
 
     def keep(cid):
@@ -877,11 +964,10 @@ def set_comment(task_id, kind, text, heading='', match=None):
             clear_memo(task_id)
             return tr_a('comment-edit', {'id': task_id, 'comment': known, 'text': body})
         except Exception as e:
+            if transient(str(e)):
+                raise
             write_log('calls', 'comment-index-stale', {'task': task_id, 'kind': kind, 'error': str(e)})
-    try:
-        cs = get_comments(task_id)
-    except Exception:
-        cs = []
+    cs = get_comments(task_id) if tr_can('comments') else []
     olds = [c for c in cs if c.get('id') and (re.search(r'(?i)\\?\[kit:' + re.escape(kind) + r'\\?\]\s*$', str(c.get('text') or '')) or (last and comment_sig(c.get('text')) == last))]
     old = olds[-1] if olds else None
     if old and edit:
@@ -889,7 +975,7 @@ def set_comment(task_id, kind, text, heading='', match=None):
         r = tr_a('comment-edit', {'id': task_id, 'comment': old['id'], 'text': body})
         keep(old['id'])
         return r
-    r = add_comment(task_id, body, kind)
+    r = add_comment(task_id, body, kind, keyed=True)
     cid, queued = _cid(r), str(r).startswith('QUEUED')
     if not cid and not queued:
         try:
@@ -1290,8 +1376,11 @@ def _drive_link(task_id, path, kind, key='', name=''):
             path = shutil.copyfile(path, osp.join(td, name))
         r = run_exe(python_exe(), ['-X', 'utf8', osp.join(KITLIB, 'crafty', 'devtools.py'), 'evidence', f'{kind} {task_id}', osp.abspath(path), '--type', 'gdocs',   # param-ok: hang bound
                                    '--key', key or f'{task_id}:{kind}'] + (['--dry-run'] if DRY else []), timeout=300)
-        dv = (str(r.out or '') + str(r.err or '')).strip()
-        url = str((((json.loads(dv.splitlines()[-1]).get('files') or {}).get(leaf)) or {}).get('link') or '')
+        said, dv = str(r.err or '').strip(), (str(r.out or '') + str(r.err or '')).strip()
+        ans = next((l for l in reversed(str(r.out or '').splitlines()) if l.lstrip().startswith('{')), '')   # the answer is its output's last JSON line; notes go to stderr
+        url = str(((((json.loads(ans) if ans else {}).get('files') or {}).get(leaf)) or {}).get('link') or '')
+        if url and said:
+            _warn(f'{leaf} is on Drive, with a note: {tr_short(said)}')
     except Exception as e:
         return '', f'Drive upload failed: {tr_short(str(e))}'
     finally:
@@ -1358,7 +1447,7 @@ def similar_tasks(name, list_id='', parent='', related=(), skip=()):
     c = {}
     if not parent or parent == '-' or hook('group_parent')((get_task(parent) or {}).get('name')):   # a group is no wave: its list is searched
         for st in [k for k in statuses() if k != 'closed']:   # onHold too: a held task is open work a new one may duplicate
-            for x in get_tasks(list_id, st):
+            for x in get_tasks(list_id, st, strict=True):   # an unread part may hold the double
                 c[str(x.get('id'))] = x
     for i in [x for x in [parent, *(related or [])] if x and x != '-']:
         v = get_task(i) or {}

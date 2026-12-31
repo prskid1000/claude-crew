@@ -461,7 +461,7 @@ def setup_items(layer=(), quick=False):
         if os.name == 'nt' and m:
             ok = proc.run_exe('schtasks', ['/Query', '/TN', m.group(1)], 20).code == 0
             add(5, 'L5.cacheTask', 'PASS' if ok else 'WARN', f'scheduled task {m.group(1)} (gate.cacheFlush)', 'register it from the org setup note (needs admin)')
-        sf = osp.join(kit, '.state', 'setup-services.json')
+        sf = osp.join(paths.state_dir(kit), 'setup-services.json')
         if osp.exists(sf):
             rec, lp = _read(sf), [] if quick else service_found('')['ports']
             for r in [x for x in (_get(rec, 'rows') or []) if _get(x, 'decision') in ('reuse', 'running')]:
@@ -768,7 +768,7 @@ def setup_services(apply=False, detect='', json_=False):
     if not apply:
         print('dry run: add -Apply to write the chosen ports into the lane config (backup next to it) and check them with envy.py doctor')
         return 0
-    f = osp.join(_root(), '.state', 'setup-services.json')
+    f = osp.join(paths.state_dir(_root()), 'setup-services.json')
     jsonio.write_atomic(f, json.dumps({'at': clock.now().strftime('%Y-%m-%dT%H:%M:%S'), 'rows': rows}, indent=2).replace('\n', os.linesep))   # os.linesep: the bytes text mode wrote
     print(f'recorded: {f} (setup -Check flags a reused service that moved or went)')
     out = set_service_cfg(cfg, rows)

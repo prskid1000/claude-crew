@@ -213,7 +213,7 @@ def test_os_files_links_memo_procs(kit_env, tmp_path, monkeypatch):
     (tmp_path / 'tgt' / 'f').write_text('x', encoding='utf-8')
     (tmp_path / 'tree').mkdir()
     ln = str(tmp_path / 'tree' / 'ln')
-    os_.dir_link(ln, str(tmp_path / 'tgt'))
+    os_.dir_link(ln.replace(os.sep, '/'), str(tmp_path / 'tgt').replace(os.sep, '/'))
     assert osp.isfile(osp.join(ln, 'f')) and os_.dir_links(str(tmp_path / 'tree')) == [ln]
     (tmp_path / 'tree' / 'sub').mkdir()
     (tmp_path / 'tree' / 'sub' / 'g').write_bytes(b'x' * 7)
@@ -230,6 +230,14 @@ def test_os_files_links_memo_procs(kit_env, tmp_path, monkeypatch):
         assert list(os_.walk('x')) == [('x', [], ['me'])]   # a link to itself never hides the folder's other files
     os_.remove_dir_link(ln)
     assert not osp.lexists(ln) and (tmp_path / 'tgt' / 'f').exists()   # the target's content stays
+    odd = tmp_path / 'R&D 100%TEMP%'
+    odd.mkdir()
+    os_.dir_link(str(odd / 'l'), str(tmp_path / 'tgt'))
+    assert (odd / 'l' / 'f').exists()
+    os_.remove_dir_link(str(odd / 'l').replace(os.sep, '/'))
+    assert not osp.lexists(odd / 'l')
+    with pytest.raises(OSError):   # what cannot be taken away is said
+        os_.remove_dir_link(str(tmp_path / 'tgt'))
     cache, calls = {}, []
     get = lambda: calls.append(1) or 5   # noqa: E731
     assert os_.memo(cache, 'k', 60, get) == 5 and os_.memo(cache, 'k', 60, get) == 5 and len(calls) == 1
@@ -444,12 +452,29 @@ def test_next_beat_pace_and_live_cache(kit_env):
     assert leases.live_cached('n', lambda: None) is None and leases.live_cached('n', lambda: 2) is None   # a None answer is cached too
 
 
-def test_slot_kept_while_its_board_row_beats(kit_env):
+def test_the_grace_starts_at_the_first_dead_look(kit_env, monkeypatch):
+    """Kit review N206: looks are 10-15 min apart, so a grace counted from the last live look was over at the first dead one."""
+    alive = {'v': False}
+    monkeypatch.setattr(leases, 'live', lambda l: alive['v'])
+    monkeypatch.setenv('KIT_PARAM_IDLE_GRACEMINUTES', '10')
+
+    def look(minute):   # a caller that saves nothing at a dead look
+        monkeypatch.setattr(leases, '_now', lambda: dt.datetime(2026, 1, 1, 3, minute, tzinfo=dt.timezone.utc))
+        return leases.update_lease({'agent': 'devy-a', 'holderPid': DEAD, 'at': '2026-01-01T00:00:00Z', 'seen': '2026-01-01T00:00:00Z'})
+    assert [look(0), look(9), look(11)] == [True, True, False]
+    alive['v'] = True
+    assert look(12) is True
+    alive['v'] = False
+    assert [look(13), look(22), look(24)] == [True, True, False]   # a live look in between: a new grace
+
+
+def test_slot_kept_while_its_board_row_beats(kit_env, monkeypatch):
     now = dt.datetime.now(dt.timezone.utc)
     ago = lambda m: paths.kit_stamp('stored', now - dt.timedelta(minutes=m))   # noqa: E731
     row = {'agent': 'devy-a', 'session': 'sA', 'status': 'working', 'holderPid': os.getpid(), 'beat': ago(40), 'joined': ago(90)}
     rf = osp.join(paths.kit_path('board', create=True), 'sA.json')
     slot = lambda: {'slot': 'repo·Osprey', 'path': 'D:/wt/repo-osprey', 'agent': 'devy-a', 'session': 'sA', 'holderPid': DEAD, 'seen': ago(30), 'graceMin': 10}  # noqa: E731
+    monkeypatch.setattr(leases, '_dead_since', lambda l, now, alive=False: now - dt.timedelta(minutes=30))
     jsonio.write_atomic(rf, json.dumps(row))
     assert leases.update_lease(slot()) is True   # quiet past the grace, its row not left: never re-leased
     jsonio.write_atomic(rf, json.dumps(dict(row, beat=ago(26 * 60))))

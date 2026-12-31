@@ -119,7 +119,7 @@ def assign(a):
     uid = who if re.match(r'^\d+$', who) else member_id(who)
     if not uid:
         raise RuntimeError(f"tracker (clickup) assign: no member '{who}'")
-    old = [str(x.get('id')) for x in (T.get_task(a['id']) or {}).get('assignees') or [] if isinstance(x, dict) and str(x.get('id')) != str(uid)]
+    old = [str(x['id']) for x in _view_json(a['id']).get('assignees') or [] if isinstance(x, dict) and x.get('id') and str(x['id']) != str(uid)]   # the raw answer: the view keeps names only
     return _cli('task', 'edit', a['id'], '--assignee', uid, *(['--remove-assignee', ','.join(old)] if old else []))
 
 

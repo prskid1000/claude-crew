@@ -2,8 +2,8 @@
 dir links, node_modules, tools, prose, detached starts, auth. Processes by pid: proc.py (pid_start, pid_alive, kill_tree, holder).
 Process rows keep the old keys (Id, ParentId, Name, CommandLine, Path, WorkingSet, Created, Private, Cpu) so callers read
 the same names. Each def names its old function.
-Sections: L20-115 files · L118-199 watch · L202-369 processes · L372-437 spend · L440-595 links · L598-672 tools · L675-716 env ·
-  L719-786 flagged
+Sections: L20-115 files · L118-199 watch · L202-369 processes · L372-437 spend · L440-596 links · L599-673 tools · L676-717 env ·
+  L720-787 flagged
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, subprocess, sys, time   # base64, hashlib, shutil, uuid: where used, the hooks load this file
 import os.path as osp
@@ -439,21 +439,22 @@ def memo(cache, key, ttl_sec, getter, keep_none=False):
 
 # ---- links: dir links, node_modules link farms
 def dir_link(path, target):
-    """New-DirLink: a junction on Windows (mklink /J), else a symlink."""
+    """New-DirLink: a junction on Windows, else a symlink. Made without cmd, which misreads a '/', '&' or '%' in a path; a missing target raises."""
     if os.name == 'nt':
-        r = subprocess.run(['cmd', '/c', 'mklink', '/J', path, target], capture_output=True, text=True)
-        if r.returncode:
-            raise OSError(f'New-DirLink: mklink /J {path} -> {target} failed ({r.returncode})')
+        import _winapi
+        try:
+            _winapi.CreateJunction(osp.abspath(target), osp.abspath(path))
+        except OSError as e:
+            raise OSError(f'New-DirLink: {path} -> {target} failed: {e}') from e
     else:
         os.symlink(target, path, target_is_directory=True)
 
 
 def remove_dir_link(path):
-    """Remove-DirLink: the link only, never its target's content."""
-    if IS_WINDOWS:
-        subprocess.run(['cmd', '/c', 'rmdir', path], capture_output=True)
-    else:
-        subprocess.run(['/bin/rm', '-f', '--', path.rstrip('/')], capture_output=True)
+    """Remove-DirLink: the link only, never its target's content; none there: nothing to do; one that stays raises."""
+    path = osp.abspath(path)
+    if osp.lexists(path):
+        (os.rmdir if IS_WINDOWS else os.unlink)(path)
 
 
 def _is_link(p):

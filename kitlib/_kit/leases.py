@@ -1,7 +1,7 @@
 """Leases, holders, pauses, beats (config idle). Gate, GPU and lock state: gate.py; status
 rows: status.py; params: params.py; markdown: markdown.py; decisions: decisions.py; net + exe: net.py; OS: os_.py; time: clock.py; value text: fmt.py.
 holder = {agent, session, pid, pidStart, holderPid, holderStart}. Each def names its old function.
-Sections: L22-25 time · L28-75 holders · L78-415 leases
+Sections: L22-25 time · L28-75 holders · L78-436 leases
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -224,12 +224,33 @@ def _fmt(x):
     return str(int(x)) if float(x).is_integer() else str(x)
 
 
+def _dead_since(l, now, alive=False):
+    """When a look first found this holder dead: kept in one cache file, as most callers save a lease only when `seen` moves. alive: forgotten."""
+    f = osp.join(paths.kit_path('cache'), 'lease-dead.json')
+    k = '|'.join(str(l.get(x) or '') for x in ('agent', 'session', 'run', 'holderPid', 'pid', 'slot', 'lane', 'lock', 'dir', 'at', 'since'))
+    with contextlib.suppress(OSError, ValueError):
+        s = read_json(f) if osp.exists(f) else {}
+        first = _dt((s if isinstance(s, dict) else {}).get(k))
+        if bool(first) != alive:
+            return first
+        os.makedirs(osp.dirname(f), exist_ok=True)
+        with locked(f):
+            s = read_json(f) if osp.exists(f) else {}
+            s = {x: t for x, t in (s if isinstance(s, dict) else {}).items() if _minutes(now, _dt(t)) < 7 * 24 * 60 and x != k}   # param-ok: old rows go
+            if not alive:
+                s[k] = paths.kit_stamp('stored', now)
+            write_atomic(f, json.dumps(s))
+        return None if alive else now
+    return None if alive else _dt(l.get('seen')) or now
+
+
 def update_lease(l):
     """live -> seen refreshed (once a minute), grace cleared, True; dead -> grace counts down from the first
     dead sighting; past it the agent's lease is released by grace (params released.<agent>) -> False."""
     from .params import add_obs, now as kit_now, param
     now = _now()
     if live(l):
+        _dead_since(l, now, alive=True)
         if l.get('graceLeft') is not None and _dt(l.get('seen')):
             add_obs('idle.graceMinutes', _minutes(now, _dt(l['seen'])), default=10)   # how long a live holder went silent
         if _minutes(now, _dt(l.get('seen'))) >= 1:
@@ -240,10 +261,10 @@ def update_lease(l):
     if l.get('owner') or (l.get('until') and not l.get('agent') and not l.get('holderPid')):
         return False
     if not _dt(l.get('seen')):
-        l['seen'] = paths.kit_stamp('stored', now)   # first seen dead (or a malformed stamp): the grace starts now
+        l['seen'] = paths.kit_stamp('stored', now)   # never seen live, or a malformed stamp
     if l.get('graceMin') is None:
         l['graceMin'] = float(param('idle.graceMinutes'))   # read once: a running grace keeps its value
-    left = float(l['graceMin']) - _minutes(now, _dt(l['seen']))
+    left = float(l['graceMin']) - _minutes(now, _dead_since(l, now))   # not from `seen`: looks are 10-15 min apart
     if left <= 0 and l.get('slot'):   # past the grace: a live successor's board row lists the slot (crafty wt pool)
         if move_slot_lease(l) or slot_board_holder(l):   # moved to a successor, or its session's board row still beats: never re-leased
             return True
