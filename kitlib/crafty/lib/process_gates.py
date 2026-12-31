@@ -196,7 +196,7 @@ def assert_merge_allowed(a):
     repo = unquote(str(a.get('repo') or ''))
     if not dm and (why := standing_no(repo, a.get('n'), _branch_of(repo, a.get('n')))):   # each branch: his no holds where nothing goes live too
         raise stops.Stopped(f"HELD {a.get('repo')}!{a.get('n')}: {why}")
-    if not dm and any_live():
+    if not dm and (any_live() or some_repo_mr_only()):   # a numeric id hides a held repo too
         known = config.repo_row(_checkout_name(repo))
         if not known or live_targets(repo):
             q = {k: a[k] for k in ('repo', 'n', 'type') if a.get(k)}
@@ -204,7 +204,7 @@ def assert_merge_allowed(a):
             if not known:   # a numeric id or another spelling: the MR's URL names the repo
                 u = host.mr_url_parts(str(m.get('web_url') or ''))
                 if not u and re.fullmatch(r'\d*|[:{].*|.*\$.*', repo):
-                    raise stops.Stopped(f"HELD {repo}!{a.get('n')}: its repo cannot be read while some branches deploy to customers on merge: name it <group>/<repo>")
+                    raise stops.Stopped(f"HELD {repo}!{a.get('n')}: its repo cannot be read while some branches deploy to customers on merge or some repos hold merges: name it <group>/<repo>")
                 repo = u['repo'] if u else repo
             if why := live_hold(repo, a.get('n'), str(m.get('target_branch') or ''), str(a.get('sha') or '')):
                 raise stops.Stopped(why)

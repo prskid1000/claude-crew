@@ -129,7 +129,7 @@ def test_a_shared_file_is_written_by_no_agent(tmp_path, monkeypatch, kit_env):
             'bash -c "truncate -s 0 {}"', 'for i in 1; do echo $i > {}; done', "python -c \"open('{}', 'w').write('')\"", "python - <<'E'\nfrom pathlib import Path\np = Path('{}')\np.write_text('')\nE", "python - <<'E'\nimport shutil\nshutil.copy('x', '{}')\nE",
             "node -e \"require('fs').writeFileSync('{}', '')\"", "cat <<'E' > {}\nx\nE", "cat <<'E' | tee {}\nx\nE", "python - <<'E'\nopen('{}', encoding='utf-8', mode='w')\nE", 'patch {} x.patch',
             "bash x.sh; python - <<'E'\nopen('{}', 'w')\nE", "python -c \"print((open('{}','w').write('')))\""]
-    ps = ["'x' > {}", "'x' | Set-Content {}", 'Copy-Item x.py {}', 'New-Item -Force {}', "[IO.File]::WriteAllText('{}', 'x')", 'iwr http://h/x -OutFile {}', 'curl.exe -o {} http://h', "python -c \"open('{}', 'w').write('')\""]   # ref-ok: guard input
+    ps = ["'x' > {}", "Set-Content -Value '' {}", "'x' | Set-Content {}", 'Copy-Item x.py {}', 'New-Item -Force {}', "[IO.File]::WriteAllText('{}', 'x')", 'iwr http://h/x -OutFile {}', 'curl.exe -o {} http://h', "python -c \"open('{}', 'w').write('')\""]   # ref-ok: guard input
     for f, why in ((K, 'live kit'), (f'{A}/a.py', 'main checkout'), (f'{A}/.git/hooks/pre-push', 'rule rule-file'), (f'{H}/.gitconfig', 'rule rule-file')):
         assert [w for w in ways if why not in said(w.format(f))] + [(w, r) for w in ps if why not in (r := said(w.format(f), 'PowerShell'))] == [], f   # ref-ok: the tool's name
     assert 'live kit' in said(f'cp -t {kit.as_posix()} x/a.py') and 'main checkout' in said('git apply x.patch') and 'main checkout' in said('patch -p1 < x.patch')
@@ -146,7 +146,7 @@ def test_a_shared_file_is_written_by_no_agent(tmp_path, monkeypatch, kit_env):
     fine = [f'cat {K}', f'cp {K} {rt.as_posix()}/x.py', "awk '$3 > 100 {print $1}' a.py", "git grep -n '\"a > b.txt\"'", 'echo x > b.log', 'git diff > /dev/null', f'git -C {wt.as_posix()} apply x.patch', f'cd {wt.as_posix()} && patch -p1 < x', 'git apply --check x.patch',
             'if [[ a > a.py ]]; then ls; fi', f'echo x > {wt.as_posix()}/a.py', f"grep -n \"open('{K}', 'w')\" x", f"python -c \"print(open('{K}').read().replace('b', '{K}'))\"", 'ls 2>&1', f'cat {H}/.gitconfig',
             f'patch -d {wt.as_posix()} -p1 < x.patch', f"python - <<'E'\nf = 'a.py'; d = open(f).read(); f = '{wt.as_posix()}/o.txt'; open(f, 'w')\nE", "echo s; awk '$3 > 100' a.py; bash x.sh", 'echo $((3>2))', '[[ $a == 1 && $b > 2 ]]',
-            'curl -Hfoo a.py', f"cat > {wt.as_posix()}/y.sh <<'E'\necho a > a.py\nE"]
+            "# don't\nif (( 3 > 2 )); then ls; fi # it's", 'curl -Hfoo a.py', f"cat > {wt.as_posix()}/y.sh <<'E'\necho a > a.py\nE"]
     assert [(c, said(c)) for c in fine if said(c)] == []
     fine = [f'python x.py > {rt.name}\\x.txt', f'python x.py > {rt}\\o.txt', f'Set-Content -Path {wt.as_posix()}/o.txt -Value a.py', f'Tee-Object -FilePath {wt.as_posix()}/o.txt -InputObject a.py']   # ref-ok: guard input
     assert [(c, r) for c in fine if (r := said(c, 'PowerShell'))] == []   # ref-ok: the tool's name
