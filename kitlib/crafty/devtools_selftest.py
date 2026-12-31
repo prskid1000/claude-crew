@@ -1048,14 +1048,14 @@ def _publish_selftest(expect, refused):
                'MR web!5 (opened): tester guide MISSING' in fe.getvalue() and 'MR web!6 (merged): tester guide linked' in fe.getvalue() and not [a for a in calls if a[0] == 'status'])
         hc = []
         cf0, pn0 = g['changed_files'], g['push_new']; g['push_new'] = lambda w, s: hc.append('push')
-        seen_b, was = [], {'title': 't', 'description': '## Summary\nold words\n\n## Follow-ups\n- nit: `a.ts:3`: rename x\n  more of x\n* star\nplain words\n\n## Notes\n- see https://x/n\n\n' + FOOTER + '\n'}
+        seen_b, was = [], {'title': 't', 'description': '## Summary\nold words\n\n## Follow-ups\n- nit: `a.ts:3`: rename x\n  more of x\n* star\nplain words\n\n## Notes\n- see https://x/n\n\n| a | b |\n|---|---|\n| 1 | 2 |\n\n' + FOOTER + '\n'}
         g.update(remote=lambda w: ('gitlab', 'g/r'), changed_files=lambda w, b: [], _run=lambda *a, **k: 'f/x', _host=lambda v, **a: hc.append(v) or seen_b.append(a.get('body')) or (
             [{'iid': 5, 'web_url': 'https://h/g/r/5'}] if v == 'mr.list' else was if v == 'mr.get' else {'web_url': 'https://h/g/r/5'}))
-        u = mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main')
+        u = mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Host | State |\n|---|---|\n| Not run | nothing |\n## Risks\n## Links\n', 'main')
         expect('mr: an open MR from the branch gets its new commits, then is edited (mr.update), never a second one', u == 'https://h/g/r/5' and hc == ['mr.list', 'push', 'mr.get', 'mr.update'])
         nb = seen_b[-1]
         expect('mr again: the open MR keeps its follow-ups and notes, above the footer, once; the rest is the new render',
-               nb.count('- nit: `a.ts:3`: rename x\n  more of x\n* star\nplain words\n') == 1 and nb.count('- see https://x/n') == 1 and 'old words' not in nb and (not FOOTER or nb.index('## Notes') < nb.index(FOOTER)) and keep_sections(nb, {'description': nb}) == nb)
+               nb.count('- nit: `a.ts:3`: rename x\n  more of x\n* star\nplain words\n') == 1 and nb.count('- see https://x/n\n\n| a | b |\n|---|---|\n| 1 | 2 |\n') == 1 and 'old words' not in nb and (not FOOTER or nb.index('## Notes') < nb.index(FOOTER)) and keep_sections(nb, {'description': nb}) == nb)
         was.pop('title'); hc.clear()
         refused('mr again: an open MR whose body cannot be read is not rewritten', lambda: mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main'), 'its body was not read')
         expect('... and gets no mr.update', 'mr.update' not in hc); g['push_new'] = pn0
@@ -1100,6 +1100,12 @@ def _publish_selftest(expect, refused):
         ADAPTERS['report']['markdown']['evidence'] = lambda a: seen.append(a['folder']) or {'folderId': a['folder'] or 'F1', 'folderLink': 'https://f/F1', 'files': {}}
         make_evidence('e', [], key='T9:evidence'); ev = make_evidence('e', [], key='T9:evidence')
         expect('evidence by key: the second run reuses the task folder', seen == [None, 'F1'] and ev['folderLink'] == 'https://f/F1')
+        ev0 = ADAPTERS['report']['markdown']['evidence']
+        ADAPTERS['report']['markdown']['evidence'] = lambda a: {'folderId': a['folder'], 'folderLink': 'https://f/F2', 'files': {os.path.basename(f): {'id': '1'} for f in a['files']}}
+        _pub_update('T9:evidence', files={'gone.png': {'sha': '0', 'file': {'id': '0'}}})
+        make_evidence('e', [w(os.path.join(tmp, 'shot.txt'), 's')], key='T9:evidence', folder='F2')
+        ADAPTERS['report']['markdown']['evidence'] = ev0
+        expect('evidence by key: another folder starts its own file list', list(_pub_read('T9:evidence')['files']) == ['shot.txt'])
         rk = {k: g[k] for k in ('REPORT_TYPE', 'RCFG', '_evidence_command')}
         try:   # report command: evidence = reports.evidenceCommand, else the run folder (said)
             g.update(REPORT_TYPE='command', RCFG={})

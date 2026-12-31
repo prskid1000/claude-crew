@@ -185,6 +185,7 @@ def test_pick_over_cap_runs_in_area_chunks(kt, tmp_path, monkeypatch):
         out(f'  [{argv[1][0]}] test_x')
         if len(calls) == 1:
             out('== s real smoke (1 s): 0 passed, 1 failed')
+            out('TEST-ROOT D:/x: new (no kit file names it: another program; a warning only)')
         return 1
     said = []
     assert kt.run_chunks(list('abcde'), o, said.append, red) == 1 and len(calls) == 3   # every chunk runs, all failures at the end
@@ -543,6 +544,7 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         m.setattr(kt, 'reusable', lambda t, a: dict.fromkeys(a, 's'))
         (tmp_path / 'kit-tests-areas.jsonl').unlink()
         assert kt.run(['--area', 'sa', '--smoke', 'sa'], out=(lines := []).append) == 1 and receipt() == {'sa': 'fail'}, lines
+        assert set(json.loads((tmp_path / 'kit-tests-areas.jsonl').read_text(encoding='utf-8').splitlines()[-1])['smokes'].values()) == {'fail'}
     for n, why, want in (('sb', 'gh is not logged in', {'sb': 'fail'}), ('sb', 'never here: no cv2', {'sb': 'pass'}), ('sb', 'not reachable now: github: x', {'sb': 'pass'}), ('sm', 'gh is not logged in', {'sa': 'fail'})):
         skip.clear()
         skip[n] = why

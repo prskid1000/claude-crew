@@ -379,6 +379,9 @@ def test_wt_remove_keeps_a_loose_commit(module_kit, worktrees):
     new = r / 'unborn'
     git(r, 'init', '-q', str(new))
     assert P.keep_tip(str(new), 'x') == ''   # no commit yet: nothing to keep, nothing to refuse
+    (new / '.git' / 'HEAD').write_text('a' * 40 + '\n')
+    with pytest.raises(P.WtError):   # a loose commit git cannot read is not "nothing lost"
+        P.keep_tip(str(new), 'x')
 
 
 @pytest.mark.real
