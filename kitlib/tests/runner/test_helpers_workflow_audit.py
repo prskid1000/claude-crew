@@ -293,6 +293,14 @@ def test_buildy_waits_once_for_every_open_answer():
     out, labels = buildy({'build:a': built(1, needsEnvFix=nine), 'envfix:a': [said(f'env-{i}') for i in range(1, 10)], 'envfix-resume:a': [red] * 9, 'local:a': built(1),
                           'release:a': [{'ok': True, 'output': 'ok'}] * 12}, config={**OFF, 'flow': 2})
     assert 'local:a' in labels and not out['result']['deferred'], (labels, out['result']['deferred'])
+    none = [{'ok': True, 'output': 'no decision env-1'}] * 4
+    out, labels = buildy({'build:a': {**red, 'needsEnvFix': env[:1]}, 'envfix:a': [said('env-9')] * 3 + none, 'local:a': built(1),
+                          'pickup:env-1': {'ok': False, 'output': 'PENDING'}, 'release:a': [{'ok': True, 'output': 'ok'}] * 9}, config={**OFF, 'flow': 2})
+    assert labels.count('envfix:a') == 1 and 'local:a' in labels and [d['id'] for d in out['result']['deferred']] == ['I-1'], (labels, out['result']['deferred'])   # an answer for no asked id: no new wait
+    ask = [need(f'dec-{i}') for i in range(12)]   # I-2 done without its fix: the cap of 8 rounds counts again
+    out, labels = buildy({'build:a': built(1, needsEnvFix=env), 'envfix:a': [said('env-1')] + none, 'envfix-resume:a': {**ask[0], 'done': ['T-1', 'I-2'], 'needsEnvFix': []}, 'decide:a': [said(f'dec-{i}') for i in range(12)],
+                          'resume:a': ask[1:], 'release:a': [{'ok': True, 'output': 'ok'}] * 30}, config={**OFF, 'flow': 2})
+    assert labels.count('resume:a') < 9 and out['result']['deferred'], labels
 
 
 @pytest.mark.real

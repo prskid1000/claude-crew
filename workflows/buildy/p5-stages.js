@@ -3,7 +3,7 @@
 async function decideLoop(a, r, first) {
   if (!r || r.error || !(cnt(r.needsDecision) || cnt(r.needsEnvFix) || cnt(r.debate))) return r
   return releasing(a, 'Decide', async () => {
-  let cur = r, envCycles = 0, waiting = [], ran = false, left = [], skipped = false   // skipped: local rounds not run, an env fix was open; left: env fixes still waited for; flow 2: waiting = asked, no answer yet; ran = a devy ran since the last release
+  let cur = r, envCycles = 0, waiting = [], ran = false, left = [], skipped = cnt(r.needsEnvFix) > 0   // skipped: local rounds not run, an env fix was open; left: env fixes still waited for; flow 2: waiting = asked, no answer yet; ran = a devy ran since the last release
   const free = async () => { if (V2 && ran) { ran = false; await releaseAll(a.id, 'Decide') } }   // no lease held in an owner wait
   const park = (ds, why) => { for (const d of ds) PARKED.push({ agent: a.id, kind: 'decision', item: d.item, id: d.decisionId }); cur = defer(cur, ds.map((d) => ({ id: d.item, reason: `needs decision ${d.decisionId} (${why})` }))) }
   // local PASS: MRs no item waits on
@@ -27,6 +27,7 @@ async function decideLoop(a, r, first) {
    cur = { ...cur, debate: [] }
    if (skipped && !cnt(cur.needsEnvFix)) { skipped = false; ran = true; cur = await localLoop(a, cur, stepOf('steps.dev.localRounds', a, 1), 'Decide'); if (cur.budgetStopped) break }
    const fixes = ls(cur.needsEnvFix).filter((f, i, l) => l.findIndex((g) => g.envFixId === f.envFixId && g.item === f.item) === i)
+   left = left.filter((id) => fixes.some((f) => f.envFixId === id))   // done meanwhile: no longer waited for
    const decs = (cur.needsDecision || []).filter((d) => !asked.has(ak(d)))
    if (!fixes.length && !decs.length && !waiting.length) break
    if (fixes.length) {
