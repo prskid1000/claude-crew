@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-341 binlog · L344-480 row events · L483-782 flashback · L785-872 touched · L875-934 slices · L937-1068 structure ·
-  L1071-1121 objects · L1124-1192 guard · L1195-1251 moved
+Sections: L42-352 binlog · L355-491 row events · L494-793 flashback · L796-883 touched · L886-945 slices · L948-1079 structure ·
+  L1082-1132 objects · L1135-1203 guard · L1206-1262 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -133,9 +133,9 @@ def inl(xs): return ','.join("'" + x.replace('\\', '\\\\').replace("'", "''") + 
 def meta(db, schemas):
     """columns, primary keys, unique keys, FKs (child -> parent, rules), triggers of the schemas"""
     m = {'cols': {}, 'uniq': {}, 'fks': [], 'trig': {}}
-    for sch, t, name, dt, ct, extra, ck in db.rows('SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, EXTRA, COLUMN_KEY FROM information_schema.COLUMNS '
+    for sch, t, name, dt, ct, extra, ck, nul in db.rows('SELECT TABLE_SCHEMA, TABLE_NAME, COLUMN_NAME, DATA_TYPE, COLUMN_TYPE, EXTRA, COLUMN_KEY, IS_NULLABLE FROM information_schema.COLUMNS '
                                                    f'WHERE TABLE_SCHEMA IN ({inl(schemas)}) ORDER BY TABLE_SCHEMA, TABLE_NAME, ORDINAL_POSITION'):
-        m['cols'].setdefault(f'{sch}.{t}', []).append({'name': name, 'type': dt.lower(), 'ctype': ct.lower(), 'gen': bool(re.search(r'(?i)\b(VIRTUAL|STORED) GENERATED', extra)), 'pk': ck == 'PRI', 'ai': 'auto_increment' in extra.lower(), 'upd': 'on update' in extra.lower()})
+        m['cols'].setdefault(f'{sch}.{t}', []).append({'name': name, 'type': dt.lower(), 'ctype': ct.lower(), 'gen': bool(re.search(r'(?i)\b(VIRTUAL|STORED) GENERATED', extra)), 'pk': ck == 'PRI', 'ai': 'auto_increment' in extra.lower(), 'upd': 'on update' in extra.lower(), 'null': nul == 'YES'})
     for sch, t, ix, cols in db.rows("SELECT TABLE_SCHEMA, TABLE_NAME, INDEX_NAME, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX SEPARATOR ',') FROM information_schema.STATISTICS "
                                     f"WHERE TABLE_SCHEMA IN ({inl(schemas)}) AND NON_UNIQUE = 0 AND INDEX_NAME <> 'PRIMARY' GROUP BY 1, 2, 3"):
         m['uniq'].setdefault(f'{sch}.{t}', []).append((ix, cols.split(',')))
@@ -168,11 +168,20 @@ COL_OP = re.compile(r"""(?is)'(?:[^'\\]|\\.)*'|/\*.*?\*/|\b(DROP|MODIFY|CHANGE|R
     (?!(?:COLUMN|INDEX|KEY|FOREIGN|PRIMARY|CONSTRAINT|CHECK|UNIQUE|PARTITION|DEFAULT)\b)(`(?:[^`]|``)+`|"[^"]+"|[\w$]+)(?:\s+(?:TO\s+)?(`(?:[^`]|``)+`|"[^"]+"|[\w$]+))?|"(?:[^"\\]|\\.)*"|`[^`]*`""", re.X)
 
 
+PLAIN = re.compile(r"""(?is)(?:\s+|/\*(?!!).*?\*/|(?:NOT\s+)?NULL\b|(?:UN)?SIGNED\b|AUTO_INCREMENT\b|FIRST\b|(?:IN)?VISIBLE\b|(?:UNIQUE|PRIMARY)\b|KEY\b|AFTER\s+(?:`(?:[^`]|``)+`|[\w$]+)
+    |COMMENT\s*(?:(?:'(?:[^'\\]|\\.)*')+|(?:"(?:[^"\\]|\\.)*")+)|DEFAULT\s*(?:(?:'(?:[^'\\]|\\.)*')+|(?:"(?:[^"\\]|\\.)*")+|[\w.+-]+(?:\(\d*\))?)|ON\s+UPDATE\s+\w+(?:\(\d*\))?
+    |(?:CHAR(?:ACTER)?\s+SET|CHARSET)\s*=?\s*utf8mb4\b|COLLATE\s*=?\s*utf8mb4\w*)*""", re.X)   # what may follow a type and cuts no value
+
+
 def col_op(x, s):
-    """(column, its name after ('': dropped), its new type ('': the same)) of one COL_OP match in s"""
+    """(column, its name after ('': dropped), its new type ('': the same; ' ?' behind it: a word that is not in PLAIN)) of one COL_OP match in s"""
     op, c, to = x.group(1).upper(), *((x.group(i) or '').strip('`"') for i in (2, 3))
-    typ = re.match(r'(?i)\s*(\w+(?:\s*\([^)]*\))?(?:\s+unsigned)?(?:\s+(?:character\s+set|charset)\s+(?!utf8mb4)\w+)?)', s[x.end(2 if op == 'MODIFY' else 3):]) if op in ('MODIFY', 'CHANGE') else None
-    return c, {'DROP': '', 'MODIFY': c}.get(op, to), typ.group(1).strip().lower() if typ else ''
+    to = {'DROP': '', 'MODIFY': c}.get(op, to)
+    typ = re.match(r"""(?s)\s*(\w+(?:\s*\((?:'(?:[^'\\]|\\.)*'|[^)'])*\))?)((?:'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|/\*.*?\*/|\([^()]*\)|[^,'"(])*)(.?)""", s[x.end(2 if op == 'MODIFY' else 3):]) if op in ('MODIFY', 'CHANGE') else None
+    if not typ: return c, to, '?' if op in ('MODIFY', 'CHANGE') else ''
+    said = re.sub(r"""(?s)'(?:[^'\\]|\\.)*'|"(?:[^"\\]|\\.)*"|/\*.*?\*/""", ' ', typ.group(2))
+    has = ''.join(f' {w}' for w, rx in (('unsigned', r'(?i)\bUNSIGNED\b'), ('not null', r'(?i)\bNOT\s+NULL\b|\bPRIMARY\b')) if re.search(rx, said))
+    return c, to, typ.group(1).strip().lower() + has + ('' if PLAIN.fullmatch(typ.group(2)) and typ.group(3) in ('', ',') else ' ?')
 
 
 FAMILY = [{'char', 'varchar', 'tinytext', 'text', 'mediumtext', 'longtext', 'character', 'nchar', 'nvarchar', 'national'}, {'binary', 'varbinary', 'tinyblob', 'blob', 'mediumblob', 'longblob'},
@@ -182,13 +191,15 @@ CAP = {'tinytext': 255, 'text': 65535, 'mediumtext': 1 << 24, 'longtext': 1 << 3
        'tinyint': 1, 'bool': 1, 'boolean': 1, 'smallint': 2, 'mediumint': 3, 'int': 4, 'integer': 4, 'bigint': 8}
 
 
-def holds(old, new):
-    """does a column of type new still hold every value it had as old (a server that is not strict cuts without an error; char and binary pad or trim)"""
+def holds(old, new, null=False):
+    """does a column of type new still hold every value it had as old (null: it may hold NULL; a server that is not strict cuts without an error; char and binary pad or trim)"""
     a, b = (re.match(r'\w*', x).group(0) for x in (old, new))
+    if new.endswith('?') or null and ' not null' in new: return False
     if not new or a in ('enum', 'set') or b in ('enum', 'set'): return not new or new.replace(' ', '').startswith(old.replace(' ', '')[:-1])   # the binlog has the member's number
     size = lambda t: int((re.search(r',\s*(\d+)\)' if a == 'decimal' else r'\((\d+)\)', t) or [0, 0])[1]) if a in ('decimal', 'datetime', 'timestamp', 'time') else 0   # digits after the point are cut without a word
-    cap = lambda t, n: CAP.get(n) or int((re.search(r'\((\d+)', t) or [0, 1])[1])
-    if ('unsigned' in old) != ('unsigned' in new) or re.search(r'\s(character\s+set|charset)\s', new) or b != a and b in ('char', 'character', 'nchar', 'national', 'binary'): return False
+    text = lambda n: n.endswith(('text', 'blob'))
+    cap = lambda t, n: CAP[n] if n in FAMILY[2] else int((re.search(r'\((\d+)', t) or [0, 0])[1]) * (4 if text(b) and not text(n) and 'binary' not in n else 1) or CAP.get(n, 1)   # a text type counts bytes, up to 4 for a character; text(50) is a tinytext
+    if ('unsigned' in old) != ('unsigned' in new) or b != a and b in ('char', 'character', 'nchar', 'nvarchar', 'national', 'binary'): return False
     return (a == b or any(a in f and b in f for f in FAMILY)) and size(new) >= size(old) and (a in ('datetime', 'timestamp', 'time') or cap(new, b) - size(new) >= cap(old, a) - size(old))
 
 
@@ -666,7 +677,7 @@ def flashback(a, db, schemas, frm, to, skips):
             for at, ops in offs[t]:
                 if at < key(r['at']):   # one ALTER reads all names as they were before it
                     was = {c: first.get(c, c) for c, _, _ in ops}
-                    first = first | {c: '' for c in was} | {to: was[c] if was[c] not in real or holds(real[was[c]]['ctype'], typ) else '' for c, to, typ in ops if to}
+                    first = first | {c: '' for c in was} | {to: was[c] if was[c] not in real or holds(real[was[c]]['ctype'], typ, real[was[c]]['null']) else '' for c, to, typ in ops if to}
             if first and r['names']: r['names'] = [(real.get(first[n.lower()]) or {'name': first[n.lower()]})['name'] if n.lower() in first else n for n in r['names']]
         for r in rows:   # rows written under a later name of a table: undone on the name it has at the mark
             o = f"{r['s']}.{r['t']}"; t = was_name(o, key(r['at']))
@@ -856,7 +867,7 @@ def touched_cmd(a):
                     out.append({'table': t, 'kind': 'column', 'columns': [c for c in cols if c]})
                 elif tag == 'dropTable': out.append({'table': t, 'kind': 'table', 'columns': []})
                 elif tag not in ('insert', 'update', 'delete', 'loadData', 'loadUpdateData', 'column', 'where'): out.append({'table': t, 'kind': 'create', 'columns': []})
-            for m in re.finditer(r'(?s)<(sql|createProcedure)\b[^>]*>(.*?)</\1>', text): touched_sql(''.join(x if i % 2 else html.unescape(re.sub(r'(?s)<!--.*?-->', ' ', x)) for i, x in enumerate(re.split(r'(?s)<!\[CDATA\[(.*?)\]\]>', m.group(2)))), out)   # &#39; is a quote, no '#' comment; CDATA is read as it is
+            for m in re.finditer(r'(?s)<(sql|createProcedure)\b[^>]*>(.*?)</\1>', text): touched_sql(re.sub(r'(?s)<!--.*?-->|<!\[CDATA\[(.*?)\]\]>|([^<]+|<)', lambda y: html.unescape(y.group(2)) if y.group(2) else y.group(1) or ' ', m.group(2)), out)   # &#39; is a quote, no '#' comment; CDATA is read as it is
         else: touched_sql(text, out)
     for i, x in reversed(list(enumerate(out))):   # renamed away, then dropped / truncated there or its name used again: its rows go with no row event
         if x.get('to') and any(y['table'].lower() == x['table'].lower() or y['table'].lower() == x['to'].lower() and y['kind'] == 'table' for y in out[i + 1:]): x['kind'] = 'table'
