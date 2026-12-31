@@ -701,6 +701,8 @@ def test_a_busy_check_that_failed_is_not_idle():
     bash = next(b for b in (os.path.join(os.path.dirname(os.path.dirname(git)), 'bin', 'bash.exe'), shutil.which('bash')) if b and os.path.isfile(b))
     for busy, want in (("echo 'a b' | grep -E '[a] b'", 'BUSY=1\nLIVE=a b'), ("echo x | grep '[y]'", 'RESTART'), ("echo x | grep y | grep -v z", 'RESTART'), ('false', 'RESTART'), ('true', 'RESTART'),
                        ('nosuchprog -eo args | grep y', 'CHECKFAIL=127 1'), ('false | grep y', 'CHECKFAIL=1 1'), ('nosuchprog', 'CHECKFAIL=127'), ("echo x | grep -E '('", 'CHECKFAIL=0 2'),
-                       ("echo 'x", 'CHECKFAIL='), ('exit 0', 'RESTART'), ('exit 3', 'CHECKFAIL=3')):
-        r = subprocess.run([bash, '-c', deploys.busy_check(busy) + '\necho RESTART'], capture_output=True, text=True, timeout=60)
+                       ("echo 'x", 'CHECKFAIL='), ('exit 0', 'RESTART'), ('exit 3', 'CHECKFAIL=3'),
+                       ("sh -c 'echo denied >&2; exit 1'", 'CHECKFAIL=1'), ("tr '\\0' ' ' </proc/$PPID/cmdline | grep nothing", 'RESTART')):
+        r = subprocess.run([bash], input=(deploys.busy_check(busy) + '\necho RESTART\n').encode(), capture_output=True, timeout=60)   # on stdin, as deploy_restart_ssh sends it
+        r.stdout = r.stdout.decode()
         assert r.stdout.strip().startswith(want) and ('RESTART' in r.stdout) == (want == 'RESTART'), (busy, r.stdout, r.stderr)
