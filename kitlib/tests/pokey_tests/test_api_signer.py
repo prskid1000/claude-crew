@@ -238,6 +238,9 @@ def test_deployed_rows_side_by_side_keep_the_order_and_ask_once(tmp_path, monkey
     p = dp.Probe()
     monkeypatch.setattr(dp.host, 'invoke', lambda v, a: dp.host._fail('x', True) if v == 'repo.base' and a['a'][0] == '3' else invoke(v, a))
     assert [r['state'] for m in (['a!3'], ['a!1', 'a!2']) for r in dp.deployed_rows(m, probe=p)] == ['UNKNOWN', 'DEPLOYED', 'NOT-DEPLOYED']   # a!3's lost compare is a!3's alone
+    monkeypatch.setattr(dp, 'value', lambda k, d=None: [{'name': 'a', 'deploys': [{'target': t, 'branch': t, 'kind': 'branch-mr'} for t in ('rel', 'rel2')]}] if k == 'repos' else d)
+    monkeypatch.setattr(dp.host, 'invoke', lambda v, a: dp.host._fail('x', True) if v == 'repo.base' and a['b'] == 'rel' else {'iid': a['n'], 'state': 'merged', 'merge_commit_sha': '2' * 40, 'target_branch': 'main'} if v == 'mr.get' else invoke(v, a))
+    assert [r['state'] for r in dp.deployed_rows(['a!2'])] == ['UNKNOWN', 'NOT-DEPLOYED']   # nor does one target's lost compare count for the next
     deploys = [{'target': 'h', 'ssh': {'host': 'h1', 'repoDir': '/r', 'appDir': '/a'}}, {'target': 's', 'awsStack': 'st'}]
     first, calls, ancestor = threading.Event(), [], dp.local_ancestor
     monkeypatch.setattr(dp, 'value', lambda k, d=None: [{'name': 'a', 'deploys': deploys}] if k == 'repos' else d)
