@@ -2,7 +2,7 @@
 -Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
 
-Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-132 scope"""
+Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-133 scope"""
 import datetime as dt, json, re, time
 import os.path as osp
 
@@ -50,7 +50,7 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
         elif x.get('event') == 'checked':
             seen[str(x.get('mr'))] = x
     from bossy.lib.kit_admin import crew_rx   # the one crew list
-    from bossy.lib.decide import SCOPE_ASK_GATES, _negative, asked_files, askuser_word, scope_asked
+    from bossy.lib.decide import SCOPE_ASK_GATES, _later_scope_no, _negative, asked_files, askuser_word, scope_asked
     answered = [d for d in status.read_json_files(kit_path('decisions')) if d.get('status') == 'answered']
     words = [d for d in answered if d.get('gate') == 'scope' and not re.match(crew_rx(), str(d.get('by') or ''))]
 
@@ -63,9 +63,10 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
         if yes is None or decisions.unlogged(yes):   # a file no verb wrote, as decide check says
             return False
         late = [d for d in answered if at(d) > at(yes) and _negative({**d, 'gate': 'scope'})]
-        asked = [d for d in late if str(d.get('gate') or '') in SCOPE_ASK_GATES and asked_files(d)[1] & set(out)]
-        tasks = read_tracking()['tasks'] if asked else {}
-        return not any(d in hit for d in late) and not any(scope_asked(d, br, out, tasks) for d in asked)
+        tasks = read_tracking()['tasks'] if late else {}
+        word = {'item': br, 'mrs': [c.get('mr')], 'answeredAt': at(yes)}   # this branch, its MR and its task, as decide check counts them
+        return not _later_scope_no(late, word, out, tasks) and not any(
+            str(d.get('gate') or '') in SCOPE_ASK_GATES and scope_asked(d, br, out, tasks) for d in late)
 
     def lifted(c):   # one word for all its files, or each file by its own (decide check)
         fs = c.get('outside') or []
