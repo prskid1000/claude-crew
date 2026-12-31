@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L161-165 _n · L168-187 _fill · L190-195 tidy · L198-212 plain"""
+Sections: L162-166 _n · L169-188 _fill · L191-196 tidy · L199-213 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'
@@ -35,6 +35,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^TASK CLOCK ' + T, 'Task {t} takes longer than planned', 'The coordinator tells the builder to move on'),
     (r'^TEST OVER P90: ' + T, 'A test takes much longer than usual: {t}', 'The coordinator looks at it'),
     (r'^QA SLOW: ' + T, 'Tester {t} takes longer than usual', 'The coordinator looks at it'),
+    (r'^HELD test items of ' + T, 'Test run {t} has results that were held back and never published', 'The coordinator has them tested again or published'),
     (r'^AREA TASK ' + T, 'Subtask {t} is still open though its work is merged', 'The task tracker is put right'),
     (r'^(?P<n>\S+) kit task\(s\) off the tag rule', '{n} {n:task|tasks} in the tracker {n:has a wrong tag|have wrong tags}', KIT),
     (r'^(?P<n>\S+) MR\(s\) of .*tracked by no task', '{n} merged {n:change belongs|changes belong} to no task', 'The coordinator links them'),
