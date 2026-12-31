@@ -3,7 +3,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
 - The env's newest deploy word a no or a wait (`decide record -Gate deploy -Item <env> -Answer "no ..." | "wait: retry HH:mm"`):
   one muted held / waiting line, no ask, until a later yes or an MR the no did not cover (an env-wide no, "all / never /
   keep ... held", or kit.local.json `deploy.hold: [<env>]` covers new MRs too).
-- A wait past its time: DEPLOY RETRY; a yes after it: DEPLOY GO at once. A no / wait `until run <run> done` / `until tasks <ids> merged` (or
+- A wait past its time: DEPLOY RETRY; a yes after it: DEPLOY GO. A no / wait `until run <run> done` / `until tasks <ids> merged` (or
   `until all of <run name> is merged`): muted until it holds, then one DEPLOY ASK.
 - A yes: DEPLOY GO, once (a `used` event ends it). A pin (`-Commit` / `-Mrs`, or a commit / MR ref in the answer) covers only
   those: `decide check`, `deploy merge | run | schedule` refuse the rest; a commit pin every other repo too.
@@ -20,7 +20,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
   their yes to it: `decide record -Gate deploy -Item <env> -Source chat|askuser -Answer yes -List <id>`. Never `-List` for a list
   they did not see, nor for a yes that limits it (`-Commit`, or `deploy pick`: its refusal prints the pick's own list).
   Each start with a `-Decision` compares again: another head, another deploy branch, or a yes without a list = REFUSED with
-  the new list: show it, ask for a yes to it. The auto word (no `-Decision`) has no list: a yes on an auto target
+  the new list: show it for a new yes. The auto word (no `-Decision`) has no list: a yes on an auto target
   holds to its list only when its id is given.
   `deploy run` ships the commit it was checked at; a deploy command must take `{sha}` and deploy that: one that pulls the
   branch itself can ship what came later. `NOT IN THE LIST` after a merge: a push joined during it, tell the person at once. With a `-Decision` a lane APK
