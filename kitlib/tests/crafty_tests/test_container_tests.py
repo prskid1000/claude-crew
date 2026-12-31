@@ -210,6 +210,15 @@ def test_java_inc_a_run_stopped_after_its_compile_is_the_baseline(tmp_path, monk
         put('target/classes/A.class')
         p = ct.java_inc_plan(w, w, 'mvn test', o, {'sha': head, 'sums': {}}, '', with_tests=True)
         assert p['mode'] == 'full' and p['why'] == 'git diff: index.lock'
+        from crafty.lib import check_stamps
+        from envy.lib import shared_builds as sb   # what a build compiled is unknown: no baseline is kept, here and in the env lane
+        put('target/kit-javainc.json', '{"sha": "old"}')
+        check_stamps.save_java_inc({'wt': w, 'dir': w, 'file': at('target/kit-javainc.json'), 'mode': 'full', 'head': head, 'deps': ''}, 0, '', True)
+        assert not osp.exists(at('target/kit-javainc.json'))
+        lane = {'javaInc': {'api': {'sha': 'old'}}}
+        no_git.setattr(sb.state, 'update_state', lambda e, ch: ch(lane))
+        sb.step_java_inc('a', {'name': 'api'}, {'dir': w, 'wt': w, 'src': 'src/main/java', 'mode': 'full', 'phase': 1, 'head': head}, 0, '')
+        assert lane == {'javaInc': {'api': {}}}
     put('target/javainc-full.pending', json.dumps(ct.java_inc_pending_record(w, w, head, '')))
     for f in ('A', 'B'):
         put(f'target/classes/{f}.class')
