@@ -6,7 +6,7 @@ import pytest
 from bossy.lib.launch import args_canon
 from crafty.lib import process_gates
 from helpers import run_workflow
-from runner.test_helpers_workflow import RED, RUNS, RUN_DIR, STEP, TAIL, buildy, built, check, checks, ci, labels_of, learny_prep, need, recorded, step, verdicts
+from runner.test_helpers_workflow import RED, RUNS, RUN_DIR, STEP, TAIL, buildy, built, check, checks, ci, fnv, labels_of, learny_prep, need, recorded, step, verdicts
 
 
 @pytest.mark.real
@@ -252,7 +252,8 @@ def test_buildy_a_silent_merge_or_ship_step_is_said():
 def test_buildy_the_next_call_stands_alone():
     """A batch: the producer first; the area put off gets a note for it, and no old args file."""
     ag = [{'id': 'b', 'items': 'T-2', 'dependsOn': ['a']}, {'id': 'a', 'items': 'T-1'}]
-    out, labels = buildy({}, agents=ag, batch=1, argsFile='old.args.json')
+    tasks = {'ok': True, 'output': f"TASKS DONE\nSUM {fnv('TASKS DONE')}"}
+    out, labels = buildy({'record-tasks': tasks}, agents=ag, batch=1, argsFile='old.args.json')
     nxt = out['result']['next']['args']
     assert 'build:a' in labels and 'argsFile' not in nxt and [g['id'] for g in nxt['agents']] == ['b'], (labels, nxt)
     assert nxt['agents'][0]['dependsOn'] == [] and 'Depends on a, not in this run' in nxt['agents'][0]['note'], nxt

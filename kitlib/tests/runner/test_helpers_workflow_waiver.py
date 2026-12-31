@@ -288,7 +288,7 @@ def test_buildy_an_answer_to_one_finding_never_drops_another_in_the_file():
     one, two = [{'mr': 'https://h/g/api/-/merge_requests/1', 'file': 'x.js', 'severity': 'blocking', 'problem': p, 'fix': 'f'} for p in ('amount rounded twice', 'no tenant check')]
     off = {'steps': {'_': {'steps.dev.debate': 'off'}, 'by': {}}}
     seen, _ = buildy({'review:a': [{'findings': [one, two]}, {'findings': []}], 'fix:a': built(1), 'ci:a': [ci()] * 3}, config=off)
-    ids = [ln.split(' ', 2)[2].split(': ')[0] for ln in step(seen, 'fix:a')['prompt'].split('\n') if ln.startswith('- https://') and 'x.js' in ln]
+    ids = [ln.split(' ', 3)[3].split(': ')[0] for ln in step(seen, 'fix:a')['prompt'].split('\n') if ln.startswith('- F') and 'x.js' in ln]
     assert len(set(ids)) == 2, ids
     for name, dropped in ((ids[0], 1), ('x.js', 0)):   # the bare file name fits both: it answers none
         out, labels = buildy({'review:a': [{'findings': [one, two]}, {'findings': []}], 'fix:a': built(1, disputes=[{'finding': name, 'evidence': 'e'}]), 'ci:a': [ci()] * 3,
