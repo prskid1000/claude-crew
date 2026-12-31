@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-228 helpers · L231-288 shell parse · L291-517 ps parse · L520-1149 guard state · L1152-1175 entry"""
+Sections: L31-234 helpers · L237-294 shell parse · L297-523 ps parse · L526-1155 guard state · L1158-1181 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -63,6 +63,12 @@ def load_guard_adapters():
 def net_rx(rx):
     """.NET named groups and backreferences -> Python."""
     return re.sub(r'\\k<(\w+)>', r'(?P=\1)', re.sub(r'\(\?<([A-Za-z_]\w*)>', r'(?P<\1>', str(rx or '')))
+
+
+def _texts(key):
+    """A setting's list of texts; one text is a list of one (its letters read as patterns refused every command)."""
+    v = config.setting(key, []) or []
+    return [_s(x) for x in ([v] if isinstance(v, str) else v if isinstance(v, list) else []) if x]
 
 
 def _rs(p, s, flags=re.I):
@@ -612,7 +618,7 @@ class _Guard(_FileRules, _CommandRules):
         self.tmp_roots = _uniq([y.rstrip('\\/') for x in tmp0 if x for y in (x, osp.realpath(x) if osp.isdir(x) else x)])   # real paths too (macOS /tmp = /private/tmp)
         wr = [self.ws_root, self.kit_root, rt, osp.dirname(paths.kit_path('tracking')), self.conf.repos_root] + list(self.conf.worktree_roots or []) \
             + self.main_roots + self.tmp_roots \
-            + [re.sub(r'^~(?=[\\/]|$)', lambda m: self.uh, _s(x)) for x in (config.setting('guard.writeRoots', []) or [])] \
+            + [re.sub(r'^~(?=[\\/]|$)', lambda m: self.uh, _s(x)) for x in _texts('guard.writeRoots')] \
             + [self.uh + '/.claude', self.uh + '/Downloads']
         self.write_roots = _uniq([f for f in ((_full(_s(x)) or '').rstrip('\\/') for x in wr if x) if f])
         self.wt_roots = [(_full(_s(x)) or '').rstrip('\\/') for x in (self.conf.worktree_roots or []) if x]

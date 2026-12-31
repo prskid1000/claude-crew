@@ -5,12 +5,12 @@ Sections: L17-156 helpers · L159-802 file rules · L805-1577 command rules"""
 import glob, itertools, os, re, time
 import os.path as osp
 
-from _kit import config, host, params, paths, stops
+from _kit import host, params, paths, stops
 from _kit.log import who, write_log
 from crafty.lib.guard_shell import bash_words, py_code
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
     C_ARG, CD_WORDS, DOC_EXT, GUI_EXE, K, QUOTED_RX, SEG_RX, _DOC_RX, _HD_RX, _HS_RX, _SHELL_C, _full, _git_out, _ieq, _is_kit_repo, _jp, _parent, _pool_size, _ps_const, _ps_param, _ps_parse,
-    _git, _git_left, _ps_val, _quoted_strings, _rm, _rs, _s, _rel, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, resolve, split_command_segments,
+    _git, _git_left, _ps_val, _quoted_strings, _rm, _rs, _s, _rel, _texts, _uniq, drive_path, git_common, is_rooted, kit_cmd, net_rx, ps_commands, resolve, split_command_segments,
     strip_data, strip_docs, under)
 
 
@@ -1536,10 +1536,10 @@ class _CommandRules:
              and not re.search(r'pytest[^|;&\n]*\s(--version|--help|-h|--collect-only|--co)\b', hv, re.I)) or \
             (re.search(at + r'(docker(\.exe)?\s+(--?\w[\w-]*(\s+(?!-)[^\s;&|]+)?\s+)*(compose\s+(-\S+(\s+(?!-)[^\s;&|]+)?\s+)*(build|run|up)|build|run|(buildx|image|container)\s+(build|run))|'
                        r'docker-compose(\.exe)?\s+(-\S+(\s+(?!-)[^\s;&|]+)?\s+)*(build|run|up))\b', hv, re.I) and not re.search(r'docker[^|;&\n]*\s(--help|-h)\b', hv, re.I)) or \
-            [p for p in (config.setting('guard.heavyPatterns', []) or []) if p and _rs(net_rx(p), cmd)]   # a stack's own heavy commands (bazel build, sbt test, ...)
+            [p for p in _texts('guard.heavyPatterns') if _rs(net_rx(p), cmd)]   # a stack's own heavy commands (bazel build, sbt test, ...)
         # e2e only via check -Step e2e (else the whole suite); guard.e2ePatterns: more e2e runners
         e2e = (r'\b(cypress\s+run|playwright\s+test)\b|\b(npm|yarn|pnpm|bun)\s+(run\s+)?(e2e|cypress|playwright)\b(?![:-](open|verify|install|lint)\b)'
-               r'(?!\s+(install|verify|info|cache|open|codegen|show-report)\b)') + ''.join(f'|(?:{net_rx(p)})' for p in (config.setting('guard.e2ePatterns', []) or []) if p)
+               r'(?!\s+(install|verify|info|cache|open|codegen|show-report)\b)') + ''.join(f'|(?:{net_rx(p)})' for p in _texts('guard.e2ePatterns'))
         if not (self.typed and gated) and [x for x in re.split(r'\r?\n|;|&&|\|\||\|', cmd) if _rs(e2e, x) and not re.search(r'''crafty\.py["']?\s+check\b''', x, re.I)]:
             self.deny(f"e2e runs go through python -X utf8 {dev} check -Dir <module> -Step e2e: only the specs related to the change (the whole suite: -AllTests, on the owner's word).")
         # gate + build tool, no -Log: whole log in context (11k-token reads)
