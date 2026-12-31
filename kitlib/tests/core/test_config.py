@@ -411,13 +411,13 @@ def test_skeleton_config_jsonio_paths(monkeypatch, kit_env, kitbag):
     assert dict(config.layers())['machine']['tracker']['type'] == 'local' and config.setting('tracker.type') == 'local'
     assert isinstance(config.vocab(osp.dirname(osp.dirname(osp.dirname(osp.abspath(config.__file__))))), dict)
     assert 'kubectl apply' in jsonio.env_change_rx()
-    one = {'guard': {'envChangeCommands': 'mytool apply'}}   # one text: one command, not its letters
     prose = kitbag.plugin('prose')
-    with monkeypatch.context() as m:
-        m.setattr(config, 'setting', lambda k, d=None: config.cfg_at(one, k))
-        m.setattr(prose, 'local_config', lambda *a: one)
-        for rx in (jsonio.env_change_rx(), prose.env_change_rx()):
-            assert re.search(rx, 'mytool apply prod') and not re.search(rx, 'ls -la')
+    for own, hit in (('mytool apply', True), (['mytool apply', False], True), (False, False)):   # one text: one command, not its letters; false: none
+        with monkeypatch.context() as m:
+            m.setattr(config, 'setting', lambda k, d=None, own=own: own)
+            m.setattr(prose, 'local_config', lambda *a, own=own: {'guard': {'envChangeCommands': own}})
+            for rx in (jsonio.env_change_rx(), prose.env_change_rx()):
+                assert bool(re.search(rx, 'mytool apply prod')) == hit and not re.search(rx, 'ls -la') and not re.search(rx, 'False')
     f = osp.join(kit_env, 'x.json')
     open(f, 'w').close()
     assert jsonio.bak_name(f) == f + '.bak'
