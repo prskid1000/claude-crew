@@ -6,7 +6,7 @@ import pytest
 from bossy.lib.launch import args_canon
 from crafty.lib import process_gates
 from helpers import run_workflow
-from runner.test_helpers_workflow import RED, RUNS, RUN_DIR, STEP, TAIL, buildy, built, check, checks, ci, fnv, labels_of, learny_prep, need, recorded, step, verdicts
+from runner.test_helpers_workflow import RED, RUNS, RUN_DIR, STEP, TAIL, buildy, built, check, checks, ci, fnv, labels_of, learny_prep, merged, need, recorded, step, verdicts
 
 
 @pytest.mark.real
@@ -301,6 +301,10 @@ def test_buildy_waits_once_for_every_open_answer():
     out, labels = buildy({'build:a': built(1, needsEnvFix=env), 'envfix:a': [said('env-1')] + none, 'envfix-resume:a': {**ask[0], 'done': ['T-1', 'I-2'], 'needsEnvFix': []}, 'decide:a': [said(f'dec-{i}') for i in range(12)],
                           'resume:a': ask[1:], 'release:a': [{'ok': True, 'output': 'ok'}] * 30}, config={**OFF, 'flow': 2})
     assert labels.count('resume:a') < 9 and out['result']['deferred'], labels
+    past = {'skip': ['build', 'review', 'ci', 'merge'], 'mrs': [{**merged(1)['mrs'][0], 'merged': True}], 'loop': {'status': 'FAIL', 'rounds': 1, 'failing': ['G1']}, 'answers': []}   # all merged: only its document was left
+    out, labels = buildy({'postmerge:a': built(1, needsEnvFix=env[:1]), 'envfix:a': none, 'local:a': built(1), 'pickup:env-1': {'ok': False, 'output': 'PENDING'}, 'release:a': [{'ok': True, 'output': 'ok'}] * 9},
+                         mode='resume', resume={'a': past}, config={'steps': {'_': {'steps.dev.debate': 'off', 'steps.dev.local': 'block'}, 'by': {}}, 'flow': 2})
+    assert 'postmerge:a' in labels and 'envfix:a' in labels and 'local:a' not in labels, (labels, out['logs'])
 
 
 @pytest.mark.real
