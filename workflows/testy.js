@@ -505,7 +505,7 @@ function adoptRetry(res, retry, note, all = false) {
   const i = res.checks.findIndex((c) => (c.id === c2.id || c.guideId === c2.id) && /^(NOT_TESTED|PENDING)$/.test(c.result))
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
   const taken = res.checks.some((c) => c.id === c2.id || c.guideId === c2.id), own = /^X\d+$/.test(c2.id)   // every tester numbers his new defects from X1: a second one gets the next free number
-  const told = own ? res.checks.some((c) => c.screen === c2.screen && c.observed === c2.observed) : failed.has(c2.id)
+  const told = own ? res.checks.some((c) => c.result === 'FAIL' && c.screen === c2.screen && c.observed === c2.observed) : failed.has(c2.id)
   const more = taken && !own && /^(NOT_TESTED|PENDING|PASS_WITH_NOTE)$/.test(c2.result) && !res.checks.some((c) => (c.id === c2.id || c.guideId === c2.id) && c.result === c2.result)   // another form of a closed check: a row of its own
   if (i < 0 && ((!taken && all) || more)) { res.checks.push({ ...c2 }); continue }
   if (i < 0 && c2.result === 'FAIL' && !told) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed}${taken && !own ? ` (${vJoin(note, `contradicts ${c2.id}`)})` : tail}` }); continue }

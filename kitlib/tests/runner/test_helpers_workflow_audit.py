@@ -80,14 +80,14 @@ def test_what_a_retry_adds_is_audited_too():
                         'audit-retry:F1': {'reclassify': [{'id': 'C2', 'defect': True, 'own': True, 'reason': 'a 500'}, {'id': 'F1', 'defect': True, 'own': True, 'reason': 'r'}], 'newDefects': []},
                         'verify:F1': {'verdicts': []}, 'close:F1': STEP})
     by = {c['label']: c['prompt'] for c in out['calls']}
-    lost = testy1({'test:F1': first, 'retest-strong:F1': again, 'audit-retry:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}})[2]   # the first audit never answered
+    lost = one_testy({'test:F1': first, 'retest-strong:F1': again, 'audit-retry:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}})[2]   # the first audit never answered
     assert 'old note' in next(c['prompt'] for c in lost if c['label'] == 'audit-retry:F1')
     assert 'answers 500' in by['audit-retry:F1'] and 'F1: new finding' in by['audit-retry:F1'] and 'old note' not in by['audit-retry:F1'] and 'old finding' not in by['audit-retry:F1'], by['audit-retry:F1']
     patch = json.loads(by['close:F1'].split('<<<PATCH\n')[1].split('\nPATCH>>>')[0])
     assert patch['set']['C2']['result'] == 'FAIL' and 'new finding' in patch['add'][0]['observed'], patch
 
 
-def testy1(replies, args=RUNS[0][0], config=None, **k):
+def one_testy(replies, args=RUNS[0][0], config=None, **k):
     """One item F1 on canned replies -> (result, rows by id of the published patch, all calls, logs)."""
     out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args, **k}, {**TAIL, 'record-args': recorded(config, '{}'), 'close:F1': STEP, 'hold:F1': STEP, **replies})
     send = next((c['prompt'] for c in out['calls'] if c['label'] in ('close:F1', 'hold:F1') and '<<<PATCH' in c['prompt']), '')
@@ -108,7 +108,7 @@ def test_every_later_tester_joins_the_item_the_same_way(second):
     if second == 'handoff':
         first['handoff'] = 'h.md'
     more = {**checks('F1', check('C2', 'PASS'), check('C2', 'FAIL', defect='own', observed='second form'), check('X1', 'FAIL', defect='new', observed='no menu')), 'data_created': ['order 2'], 'setup_changes': ['flag b on'], 'findings': ['slow']}
-    res, rows, calls, _ = testy1({'test:F1': first, f'{second}:F1': more, 'audit:F1': NONE_TOLD, 'audit-retry:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}})
+    res, rows, calls, _ = one_testy({'test:F1': first, f'{second}:F1': more, 'audit:F1': NONE_TOLD, 'audit-retry:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}})
     fails = sorted(c['observed'].split(' (')[0] for c in [*rows.values(), {'result': 'FAIL', 'observed': 'wrong total'}] if isinstance(c, dict) and c.get('result') == 'FAIL')
     assert fails == ['no menu', 'second form', 'wrong total'] and rows['C2']['result'] == 'PASS', rows
     assert rows['data_created'] == ['order 1', 'order 2'] and rows['setup_changes'] == ['flag a on', 'flag b on'] and rows['findings'] == ['slow'], rows
@@ -116,7 +116,7 @@ def test_every_later_tester_joins_the_item_the_same_way(second):
     if second == 'handoff':   # what he says of a check already closed or failed is kept too
         first['checks'] += [check('C1', 'PASS'), check('C3', 'PASS'), check('C4', 'FAIL', defect='own', observed='form a')]
         more['checks'] = [OPEN | {'id': 'C1'}, check('C3', 'PASS_WITH_NOTE', observed='500 at times'), check('C4', 'FAIL', defect='own', observed='form b')]
-        _, rows, calls, _ = testy1({'test:F1': first, 'handoff:F1': more, 'audit:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}, 'retest-strong:F1': None})
+        _, rows, calls, _ = one_testy({'test:F1': first, 'handoff:F1': more, 'audit:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}, 'retest-strong:F1': checks('F1', OPEN | {'id': 'C1b'})})
         said = [c['prompt'] for c in calls if c['label'] == 'audit:F1'][0]
         assert '500 at times' in said and any(c.get('result') == 'NOT_TESTED' for c in rows.values() if isinstance(c, dict)), rows
         assert 'form a' in rows['C4']['observed'] and 'form b' in rows['C4']['observed'], rows
@@ -127,11 +127,11 @@ def test_a_handoff_nobody_finished_holds_the_item():
     """N381: the checks a tester left for the next one are tested once more, else the item is held and named, never 'pass 1/1'."""
     left = {**checks('F1', check('C1', 'PASS')), 'handoff': 'h.md'}
     for hand, conf, tries in ([None, None], {}, 2), ([], {}, 2), ([left, left], {'maxHandoffs': {'testy': 1}}, 2):
-        res, _, calls, logs = testy1({'test:F1': left, 'handoff:F1': hand}, config=conf)
+        res, _, calls, logs = one_testy({'test:F1': left, 'handoff:F1': hand}, config=conf)
         got = [c['label'] for c in calls]
         assert got.count('handoff:F1') == tries and 'hold:F1' in got and 'close:F1' not in got, got
         assert [h['code'] for h in res['held']] == ['F1'] and 'handoff not finished' in res['held'][0]['why'] and 'h.md' in res['held'][0]['why'], res
-    res, _, calls, _ = testy1({'test:F1': left, 'handoff:F1': [None, checks('F1', check('C2', 'PASS'))]})   # the second one answers
+    res, _, calls, _ = one_testy({'test:F1': left, 'handoff:F1': [None, checks('F1', check('C2', 'PASS'))]})   # the second one answers
     assert res['held'] == [] and 'close:F1' in [c['label'] for c in calls]
 
 
@@ -144,7 +144,7 @@ def test_a_stop_ends_the_item_at_every_later_tester(at):
     args = {**RUNS[0][0], **({'localEnv': 'dev'} if at == 'envfix-retest' else {})}
     replies = {'test:F1': checks('F1', *(check(f'P{i}', 'PASS') for i in range(5)), row), 'retest-strong:F1': checks('F1', OPEN), 'envfix-ask:F1': {'ok': True, 'output': 'ASKED envfix-abc'},
                'envfix-wait:F1': {'ok': True, 'output': 'ANSWERED seeded'}}
-    res, _, calls, _ = testy1({**replies, f'{at}:F1': halt}, args)
+    res, _, calls, _ = one_testy({**replies, f'{at}:F1': halt}, args)
     got = [c['label'] for c in calls]
     assert f'{at}:F1' in got and not {'close:F1', 'hold:F1'} & set(got) and res['results'][0]['skipped'] and res['held'] == [], got
 
@@ -155,7 +155,7 @@ def test_a_broken_run_is_named_and_only_published_items_data_is_dropped():
     items = [{'code': c, 'title': c, 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]} for c in ('F1', 'F2')]
     dead = {**checks('F1', OPEN), 'data_created': ['order held']}
     config = {'steps': {'_': {'steps.test.dataCleanup': 'on'}, 'by': {}}}
-    res, _, calls, _ = testy1({'test:F1': dead, 'retest:F1': dead, 'retest-strong:F1': dead, 'test:F2': {**checks('F2', check('C1', 'PASS')), 'data_created': ['order done']}, 'close:F2': STEP, 'data-cleanup': STEP},
+    res, _, calls, _ = one_testy({'test:F1': dead, 'retest:F1': dead, 'retest-strong:F1': dead, 'test:F2': {**checks('F2', check('C1', 'PASS')), 'data_created': ['order done']}, 'close:F2': STEP, 'data-cleanup': STEP},
                               {'items': items}, config)
     assert [h['code'] for h in res['held']] == ['F1'] and 'broken run' in res['held'][0]['why'] and res['unpublished'] == [], res
     clean = next(c['prompt'] for c in calls if c['label'] == 'data-cleanup')
