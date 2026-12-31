@@ -430,8 +430,8 @@ def test_flashback_slices_and_inverse(tmp_path):
     cur = old.replace('`note`', '`memo`').replace('  `k` int\n', '  `k` int,\n  `z` int\n')
     assert inverse_alter('s', 'a', cur, old)[0] == ['ALTER TABLE `s`.`a` CHANGE COLUMN `memo` `note` text;', 'ALTER TABLE `s`.`a` DROP COLUMN `z`;']
     text = 'CREATE TABLE `a` (\n  `id` int NOT NULL AUTO_INCREMENT,\n  `v` text,\n  `w` text,\n  PRIMARY KEY (`id`){}\n) ENGINE=InnoDB'
-    bare = text.format('').replace(' AUTO_INCREMENT', '').replace(',\n  PRIMARY KEY (`id`)', '')
-    assert inverse_alter('s', 'a', bare, text.format(',\n  FULLTEXT KEY `f` (`v`),\n  FULLTEXT KEY `g` (`w`)'))[0] == [   # one ALTER for the key, one FULLTEXT in each
+    plain = text.format('').replace(' AUTO_INCREMENT', '').replace(',\n  PRIMARY KEY (`id`)', '')
+    assert inverse_alter('s', 'a', plain, text.format(',\n  FULLTEXT KEY `f` (`v`),\n  FULLTEXT KEY `g` (`w`)'))[0] == [   # one ALTER for the key, one FULLTEXT in each
         'ALTER TABLE `s`.`a` MODIFY COLUMN `id` int NOT NULL AUTO_INCREMENT, ADD PRIMARY KEY (`id`), ADD FULLTEXT KEY `f` (`v`);', 'ALTER TABLE `s`.`a` ADD FULLTEXT KEY `g` (`w`);']
     (tmp_path / 'index.json').write_text(json.dumps({'items': [{'schema': 's', 'table': 'a', 'kind': 'column', 'create': old, 'columns': {}, 'rows': '', 'pk': [], 'noPk': False}], 'tz': '+00:00'}))
     res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t, tz: cur))

@@ -84,6 +84,6 @@ def test_an_unread_deploy_state_never_fails_a_task(monkeypatch, state, kept):
     monkeypatch.setattr(prepare, 'deployed_rows', lambda mrs, target: [{'mr': 'w!5', 'target': target, 'state': state, 'detail': 'n/a for st'}])
     failed, none = [], dict(pending=0, fail=0, notTested=0, notTestedHold=0, ntWhy=[])
     me = NS(code='A', run={}, run_dir='', target='st', try_say=None, is_local='', sibling_hold=lambda i: none, set_failed_testing=lambda *a: failed.append(1))
-    rec = {**none, 'total': 1, 'notTested': 1, 'undeployed': 1}
+    rec = {**none, 'total': 1, 'ranLater': 0, 'notTested': 1, 'undeployed': 1}
     fp._Publish.resolve_outcome(me, rec, {'id': 'T1', 'mrs': 'w!5'}, 0)
     assert kept in rec.get('keptOpen', '') and bool(failed) == (not kept)
