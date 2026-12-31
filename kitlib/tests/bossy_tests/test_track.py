@@ -894,13 +894,21 @@ def test_wave_report_keeps_a_finding_raised_after_the_fix(kit_env, monkeypatch):
     assert [f['problem'] for f in got['openFindings']] == ['new', 'drop'] and [f['problem'] for f in got['_addressed']] == ['first', 'drop']
 
 
-def test_a_removed_mr_leaves_every_list_of_its_task(failed_task):
+def test_a_removed_mr_leaves_every_list_of_its_task(failed_task, monkeypatch):
     from _kit import jsonio
     from bossy.lib import track
-    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!2'], fixedMrs=['w!2'], mergedMrs=['w!1', 'w!2']))
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!2'], routedMrs=['w!2'], fixedMrs=['w!2'], mergedMrs=['w!1', 'w!2']))
+    seen = []
+    keep = track._Track.save
+    monkeypatch.setattr(track._Track, 'save', lambda self, o, **k: seen.append(self) or keep(self, o, **k))
+    old = jsonio.read_tracking()['tasks']['F1']   # a run read it before the removal and writes after it
     track.run_track('remove', task='F1', mrs=['w!2'], reason='wrong MR')
-    rec = jsonio.read_tracking()['tasks']['F1']
-    assert rec['mrs'] == ['w!1'] and rec['mergedMrs'] == ['w!1'] and not rec['fixedMrs']
+    lists = lambda: {k: jsonio.read_tracking()['tasks']['F1'].get(k) or [] for k in ('mrs', 'routedMrs', 'fixedMrs', 'mergedMrs')}
+    want = {'mrs': ['w!1'], 'routedMrs': [], 'fixedMrs': [], 'mergedMrs': ['w!1']}
+    assert lists() == want
+    track.run_track('run', task='F1')
+    keep(seen[-1], old, run=True)
+    assert lists() == want
 
 
 @pytest.mark.parametrize('done', [False, True])
@@ -921,29 +929,3 @@ def test_a_forced_rebuild_only_adds_the_mrs_it_found(failed_task, monkeypatch, d
     track.run_track('rebuild', force=True)
     rec = jsonio.read_tracking()['tasks']['F1']
     assert rec['mrs'] == ['w!1', 'w!4'] and rec['holdPromotion'] == 'the owner waits' and rec['wave'] == 'r1' and not rec['done']
-
-
-@pytest.mark.parametrize('later, moved', [(None, False), ({'iid': 3, 'title': '#F1 again', 'merged_at': '2026-12-03T10:00:00Z'}, True), ({'iid': 3, 'title': 'Revert "Revert "#F1 a""', 'merged_at': '2026-12-03T10:00:00Z'}, True)])
-def test_a_revert_is_no_fix_and_holds_its_task(failed_task, monkeypatch, later, moved):
-    from _kit import jsonio
-    from bossy.lib import track
-    st, mrs, sets = failed_task
-    st['F1'] = 'in review'
-    c = track.config.conf()
-    monkeypatch.setattr(c, 'tracker_type', 'clickup', raising=False)
-    monkeypatch.setattr(c, 'tracker_tag', '#', raising=False)
-    monkeypatch.setattr(c, 'tracker_repos', ['w'], raising=False)
-    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
-    rows = [{'iid': 1, 'title': '#F1 a', 'merged_at': '2026-12-01T10:00:00Z'}, {'iid': 2, 'title': 'Revert "#F1 a"', 'merged_at': '2026-12-02T10:00:00Z'}] + ([later] if later else [])
-    rows = [{**r, 'state': 'merged', 'source_branch': 'x'} for r in rows]
-    mrs.update({f"w!{r['iid']}": 'merged' for r in rows})
-    monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: rows if v == 'mr.list' else next((r for r in rows if str(r['iid']) == str(a.get('n'))), None) if v == 'mr.get' else None)
-    monkeypatch.setattr(track.tracker, 'status_is', lambda s, want, scope='': s == 'in review' and 'review' in ([want] if isinstance(want, str) else want))
-    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(discover=True))
-    out = '\n'.join(track.run_track('run', task='F1', detail=True))
-    assert bool(sets) is moved, out
-    assert ('its change was taken out by w!2' in out) is not moved
-    assert 'w!2' not in jsonio.read_tracking()['tasks']['F1']['mrs']
-    since = track.util.parse_at('2026-12-01T12:00:00Z')
-    assert not track._after(['w!2'], since) and track._after(['w!3'], since) is moved
-    assert track.taken_out({'reverts': ['w!9'], 'mrs': ['w!1']}) == 'w!9' and not track.taken_out({'mrs': ['w!1']})   # an unread revert holds

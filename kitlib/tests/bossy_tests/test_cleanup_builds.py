@@ -222,7 +222,7 @@ def test_leftovers_go_only_when_every_check_passes(tmp_path, monkeypatch):
             p.kill()
 
 
-@pytest.mark.parametrize('case', ['fresh big file', 'old big file', 'kept folder'])
+@pytest.mark.parametrize('case', ['fresh big file', 'old big file', 'kept folder', 'small cap'])
 def test_an_agent_folder_over_its_cap_keeps_the_way_back(kit_env, monkeypatch, case):
     """Fresh big files alone over the cap cost the folder every small entry, checkpoints too."""
     from bossy.lib import crash, release_cleanup
@@ -237,9 +237,9 @@ def test_an_agent_folder_over_its_cap_keeps_the_way_back(kit_env, monkeypatch, c
             os.utime(f, (1, 1))
     os.utime(cleanup.paths.osp.join(d, 'old-dir'), (1, 1))
     monkeypatch.setattr(crash, 'kept', lambda: {os.path.normcase(os.path.abspath(d))} if case == 'kept folder' else set())
-    monkeypatch.setattr(release_cleanup, '_p', lambda k: 110 / 2 ** 20)
+    monkeypatch.setattr(release_cleanup, '_p', lambda k: (65 if case == 'small cap' else 110) / 2 ** 20)
     ctx = cleanup._ctx(False)
     release_cleanup.cleanup_agent_dirs(ctx)
-    gone = {'old big file': {'big.log'}}.get(case, set())   # largest first, and only when the cap can be reached
+    gone = {'old big file': {'big.log'}, 'small cap': {'big.log', 'mid.log'}}.get(case, set())   # largest first, only when the cap can be reached, a checkpoint in a folder never
     assert {n for n in size if not os.path.exists(os.path.join(d, n))} == gone
     assert any(a['why'].startswith('OVER CAP') for a in ctx.actions) is not bool(gone)

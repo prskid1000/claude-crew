@@ -703,3 +703,37 @@ def test_start_of_a_task_names_its_waiting_handover(desk, capsys):
     jsonio.write_state(f, {**row, 'continuedBy': 'h2'})
     start.start(task='abc12345')
     assert 'D:/b/handoff.md' not in capsys.readouterr().out
+    jsonio.write_state(f, row)
+    for route in ({'run': 'r1'}, {'run': 'r1', 'agent': 'devy-1'}, {'all_': True}):
+        start.start(**route)
+        out = capsys.readouterr().out
+        assert out.count('D:/b/handoff.md') == 1 and 'go on with run r1' in out, (route, out)
+
+
+def test_an_old_stop_kept_under_a_run_id_goes_too(desk, capsys):
+    from _kit import stops
+    jsonio.write_state(osp.join(paths.kit_path('launches', create=True), 'wf_1.json'), {'runId': 'wf_1', 'script': 'buildy.js', 'args': {'run': 'wave-1'}, 'at': paths.kit_stamp()})
+    stops.add_stop('run', 'wf_1')
+    start.start(run='wf_1')
+    assert not stops.stops()
+
+
+@pytest.mark.parametrize('two', [False, True])
+def test_a_stopped_task_leaves_nobody_out_of_a_qa_run(cut, capsys, two):
+    """Only buildy can start without an area; a tester was said to be left out and started, or the whole run was dropped without a word."""
+    from _kit import stops
+    start.set_launch_field([osp.join(paths.kit_path('launches'), 'self-qa-1.json')], 'paused', paths.kit_stamp())
+    for n, items in ((1, 'aaaa0001 a, aaaa0002 b'), (2, 'aaaa0003 c'))[:1 + two]:
+        jsonio.write_state(osp.join(paths.kit_path('board', create=True), f'q{n}.json'), {'agent': f'checky-{n}', 'type': 'checky', 'session': f'q{n}', 'run': 'qa-1', 'status': 'left', 'beat': paths.kit_stamp(), 'items': items})
+    stops.add_stop('task', 'aaaa0002')
+    start.start_runs('qa-1')
+    out = capsys.readouterr().out
+    assert 'left out' not in out and 'this run starts whole or not at all, so first: bossy.py start -Task aaaa0002' in out and len(_calls(out)) == 1
+
+
+def test_a_start_learns_a_cut_run_once(cut, monkeypatch):
+    from bossy.lib import supervise_resources
+    f = osp.join(paths.kit_path('launches'), 'self-wave.json')
+    monkeypatch.setattr(supervise_resources, 'stop_learn', lambda s, by: start.set_launch_field([s.get('selfFile')], 'learned', by) or [])
+    start.start_runs('wave')
+    assert jsonio.read_json(f)['learned'] == 'start'   # launch -Done reads it: not a second time

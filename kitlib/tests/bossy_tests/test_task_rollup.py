@@ -221,3 +221,72 @@ def test_live_work_is_not_called_undeployed(kit_env, monkeypatch):
         st[t] = 'inTest'
     tr.update_parent_rollup('P', force=True)
     assert 'QA: 2 in test' in desc['P'], desc['P']
+
+
+@pytest.mark.parametrize('later, moved', [(None, False), ({'iid': 3, 'title': '#F1 again', 'merged_at': '2026-12-03T10:00:00Z'}, True), ({'iid': 3, 'title': 'Revert "Revert "#F1 a""', 'merged_at': '2026-12-03T10:00:00Z'}, True)])
+def test_a_revert_is_no_fix_and_holds_its_task(failed_task, monkeypatch, later, moved):
+    from _kit import jsonio
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    st['F1'] = 'in review'
+    c = track.config.conf()
+    monkeypatch.setattr(c, 'tracker_type', 'clickup', raising=False)
+    monkeypatch.setattr(c, 'tracker_tag', '#', raising=False)
+    monkeypatch.setattr(c, 'tracker_repos', ['w'], raising=False)
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    rows = [{'iid': 1, 'title': '#F1 a', 'merged_at': '2026-12-01T10:00:00Z'}, {'iid': 2, 'title': 'Revert "#F1 a"', 'merged_at': '2026-12-02T10:00:00Z'}] + ([later] if later else [])
+    rows = [{**r, 'state': 'merged', 'source_branch': 'x'} for r in rows]
+    mrs.update({f"w!{r['iid']}": 'merged' for r in rows})
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: rows if v == 'mr.list' else next((r for r in rows if str(r['iid']) == str(a.get('n'))), None) if v == 'mr.get' else None)
+    monkeypatch.setattr(track.tracker, 'status_is', lambda s, want, scope='': s == 'in review' and 'review' in ([want] if isinstance(want, str) else want))
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(discover=True))
+    out = '\n'.join(track.run_track('run', task='F1', detail=True))
+    assert bool(sets) is moved, out
+    assert ('its change was taken out by w!2' in out) is not moved
+    assert 'w!2' not in jsonio.read_tracking()['tasks']['F1']['mrs']
+    since = track.util.parse_at('2026-12-01T12:00:00Z')
+    assert not track._after(['w!2'], since) and track._after(['w!3'], since) is moved
+    assert track.taken_out({'reverts': ['w!9'], 'mrs': ['w!1']}) == 'w!9' and not track.taken_out({'mrs': ['w!1']})   # an unread revert holds
+
+
+@pytest.mark.parametrize('case', ['add -Discover', 'add -Mrs', 'route -Mrs', 'closed', 'removed', 'ignored', 'work of another task'])
+def test_a_revert_holds_its_task_on_every_route_and_can_be_lifted(failed_task, monkeypatch, case):
+    from _kit import jsonio
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    st['F1'] = 'closed' if case == 'closed' else 'in review'
+    c = track.config.conf()
+    for k, v in (('tracker_type', 'clickup'), ('tracker_tag', '#'), ('tracker_repos', ['w'])):
+        monkeypatch.setattr(c, k, v, raising=False)
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    title = 'Revert "#T9 b"' if case == 'work of another task' else 'Revert "#F1 a"'
+    rows = [{'iid': i, 'title': t, 'merged_at': f'2026-12-0{i}T10:00:00Z', 'state': 'merged', 'source_branch': b} for i, t, b in ((1, '#F1 a', 'x'), (2, title, 'feat/#F1'))]
+    mrs.update({'w!1': 'merged', 'w!2': 'merged'})
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: rows if v == 'mr.list' else next((r for r in rows if str(r['iid']) == str(a.get('n'))), None) if v == 'mr.get' else None)
+    monkeypatch.setattr(track.tracker, 'status_is', lambda s, want, scope='': {'in review': 'review', 'closed': 'closed'}.get(s) in ([want] if isinstance(want, str) else want))
+    rec = lambda: jsonio.read_tracking()['tasks']['F1']
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1']))
+    if case in ('add -Discover', 'work of another task'):
+        out = track.run_track('add', task='F1', discover=True)
+    elif case == 'add -Mrs':
+        out = track.run_track('add', task='F1', mrs=['w!2'])
+    elif case == 'route -Mrs':
+        track.run_track('add', task='T9', mrs=['w!1'])
+        monkeypatch.setattr(track, 'route_target_live', lambda *a: True)
+        out = track.run_track('route', **{'from': 'F1', 'to': 'T9', 'mrs': ['w!2']})
+    else:
+        jsonio.update_tracking(lambda t: t['tasks']['F1'].update(discover=True, reverts=['w!2'], reopenedAt='x'))
+        if case == 'removed':
+            assert any('its change was taken out by w!2' in x and 'track remove -Task F1 -Mrs w!2' in x for x in track.run_track('run', task='F1', detail=True))
+            track.run_track('remove', task='F1', mrs=['w!2'], reason='on purpose')
+            assert not rec().get('reverts')
+        elif case == 'ignored':
+            track.run_track('ignore', mrs=['w!2'], reason='on purpose')
+        out = track.run_track('run', task='F1', detail=True)
+    held = case.startswith(('add', 'route'))
+    if case == 'work of another task':
+        assert rec()['mrs'] == ['w!1', 'w!2'] and not rec().get('reverts')
+    elif held:
+        assert rec()['reverts'] == ['w!2'] and 'w!2' not in rec()['mrs'] + (rec().get('routedMrs') or [])
+    assert not (held and sets), (out, sets)
+    assert any('taken out by' in x for x in out) is (held and not case.startswith('route')), out   # a routed task waits for its fix first

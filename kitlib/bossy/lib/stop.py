@@ -3,7 +3,7 @@ Usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<words>"]; the rest 
 (supervise_resources _MOVED, bossy.lib.hooks, launch).
 Exit codes: 0 ok · 1 a merge could not be taken back, or no run is known by that name (nothing stopped) · 2 usage.
 
-Sections: L17-174 launch · L177-277 stop"""
+Sections: L17-174 launch · L177-287 stop"""
 import contextlib, datetime, glob, re, time
 import os.path as osp
 
@@ -175,42 +175,50 @@ def close_finished_runs(hours=168):
 
 
 # ---- stop: the owner's stop word: the flag first, then what is under way, merges taken back, builds ended
+def _main(name):
+    """The records of the main clone's folder: a stop typed in a kit worktree means the same runs (stops.rows_of)."""
+    return util.read_json_files(paths.kit_path(name, kit=paths.main_clone()))
+
+
 def run_of(run):
     """The name of the run that a typed name or workflow id means; '' = no board row, launch record, landing job or work unit knows it."""
     from _kit import work
     from bossy.lib import land_jobs, launch
     low, names = str(run).lower(), []
-    for r in util.read_json_files(paths.kit_path('launches')):
+    for r in _main('launches'):
         name = str(r.get('run') or launch.launch_run_name(r.get('args') or {}) or launch.launch_run_name(launch._file_args(r)) or '')
         if name and low in (str(r.get('runId') or '').lower(), osp.basename(str(r.get('wfDir') or '').rstrip('\\/')).lower()):
             return name
         names.append(name)
-    names += [str(b.get('run') or '') for b in util.read_json_files(paths.kit_path('board'))] + [str(j['run']) for j in land_jobs.jobs('open')]
+    names += [str(b.get('run') or '') for b in _main('board')] + [str(j['run']) for j in land_jobs.jobs('open')]
     return next((n for n in names if n.lower() == low), '') or next((str(u['run']) for u in work.open_units(skip_lost=True) if str(u.get('run') or '').lower() == low), '')
 
 
-def _passed_on(w, row, rows):
-    """This worktree of an agent that left was taken by another run since: the branch in it now is not this run's."""
-    run = lambda r: str(r.get('run') or '').lower()
-    return row.get('status') == 'left' and any(run(x) != run(row) and str(x.get('beat') or '') > str(row.get('beat') or '') and _norm_path(str(w)) in [_norm_path(str(y)) for y in x.get('worktrees') or []] for x in rows)
+def _passed_on(w, row, rows, task=''):
+    """This worktree of an agent that left was taken for other work since (a run's stop: by another run, a task's: for other tasks): the branch in it now is not this one's."""
+    run, its = (lambda r: str(r.get('run') or '').lower()), (lambda r: {t.lower() for t in util.item_tasks(r.get('items'))})
+    other = (lambda x: its(x) and not its(x) & its(row)) if task else (lambda x: run(x) != run(row))
+    return row.get('status') == 'left' and any(other(x) and str(x.get('beat') or '') > str(row.get('beat') or '') and _norm_path(str(w)) in [_norm_path(str(y)) for y in x.get('worktrees') or []] for x in rows)
 
 
 def _holds(run, task):
     """The runs, tasks, agents, branches and MRs a stop of this run or task covers, as they stand now."""
     from bossy.lib import launch, start
-    ids, board = stops.both_ids([task]), util.read_json_files(paths.kit_path('board'))
+    ids, board = stops.both_ids([task]), _main('board')
     rows = [r for r in stops.rows_of(run=run)] if run else [r for r in board if (its := {x.lower() for x in util.item_tasks(r.get('items'))}) and its <= ids]
     items = [r.get('items') for r in rows]
     if run:
-        recs = [r for r in util.read_json_files(paths.kit_path('launches')) if str(r.get('run') or launch.launch_run_name(r.get('args') or {}) or '').lower() == run.lower()]
+        recs = [r for r in _main('launches') if str(r.get('run') or launch.launch_run_name(r.get('args') or {}) or '').lower() == run.lower()]
         items += [a.get('items') for r in recs for a in (r.get('args') if isinstance(r.get('args'), dict) else {}).get('agents') or [] if isinstance(a, dict)]
     tasks = {t for i in items for t in util.item_tasks(i)} | ({task} if task else set())
     low = stops.both_ids(tasks)
     from bossy.lib import land_jobs
     js = [j for j in land_jobs.jobs('open') if (run and j['run'].lower() == run.lower()) or low & {str(t).lower() for t in j['tasks']}]   # their agents left the board
-    others = {b.get('agent') for b in board if run and str(b.get('run') or '').lower() not in ('', run.lower()) and b.get('status') != 'left' and util.holder_alive(b) is not False}   # the same name at work in another run: here its run says whose it is
+    who = lambda r: (r.get('agent'), str(r.get('run') or '').lower())
+    ours = {who(r) for r in rows}
+    others = {b.get('agent') for b in board if b.get('run') and who(b) not in ours and b.get('status') != 'left' and util.holder_alive(b) is not False}   # the same name at work in another run: its run, tasks and branches say whose a call is
     return {'tasks': tasks, 'agents': {r.get('agent') for r in rows} - others | {j['agent'] for j in js}, 'runs': {run} if run else {r.get('run') for r in rows if r.get('run') and r.get('run') == r.get('agent')},
-            'branches': {start.wt_state(w).get('branch') for r in rows for w in r.get('worktrees') or [] if osp.isdir(str(w)) and not _passed_on(w, r, board)} | {j['branch'] for j in js},
+            'branches': {start.wt_state(w).get('branch') for r in rows for w in r.get('worktrees') or [] if osp.isdir(str(w)) and not _passed_on(w, r, board, task)} | {j['branch'] for j in js},
             'mrs': {m for t, x in (jsonio.read_tracking().get('tasks') or {}).items() if str(t).lower() in low for m in (x or {}).get('mrs') or []}}
 
 
@@ -237,7 +245,7 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
         print('usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<the owner\'s words>"] [-Wait <min> for calls under way]')
         return 2
     if run and not (known := run_of(run)):   # a stop of nothing would read as one of the real run
-        live = sorted({str(b['run']) for b in util.read_json_files(paths.kit_path('board')) if b.get('run') and b.get('status') != 'left' and util.holder_alive(b) is not False})
+        live = sorted({str(b['run']) for b in _main('board') if b.get('run') and b.get('status') != 'left' and util.holder_alive(b) is not False})
         print(f"NOT STOPPED: nothing is known by the name {run}, no stop was written. Runs at work: {', '.join(live) or 'none'}. One of these: bossy.py stop -Run <it>; everything: bossy.py stop -All")
         return 1
     run = known if run else ''
@@ -256,7 +264,9 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
     if ok or bad:
         stops.note_stop(s['id'], disarmed=ok + bad)
     why = f"STOP ({word or 'the owner'})"
-    rows = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and util.holder_alive(b) is not False and stops.covers(s, stops.unit_of(own=False, agent=b.get('agent'), run=b.get('run')))
+    ids = stops.both_ids([task])
+    of_task = lambda b: bool(its := {t.lower() for t in util.item_tasks(b.get('items'))}) and its <= ids
+    rows = [b for b in _main('board') if b.get('status') != 'left' and util.holder_alive(b) is not False and (of_task(b) or stops.covers(s, stops.unit_of(own=False, agent=b.get('agent'), run=b.get('run'))))
             and (not run or str(b.get('run') or '').lower() in ('', run.lower()))]   # an agent of that name in another run works on
     builds = stop_agent_builds('*', why) if all_ else [x for b in rows for x in stop_agent_builds(b['agent'], why, list(b.get('worktrees') or []))]
     marked = [r for r in launch.stopped_runs(hours=24, all_=True) if all_ or str(r.get('run')).lower() == run.lower()]   # param-ok: what `start` finds without a mark
