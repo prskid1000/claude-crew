@@ -226,6 +226,11 @@ def test_each_file_outside_the_area_counts_by_its_own_yes(kit_env, monkeypatch, 
     assert check('c.java,d.java')[0] == 1 and check('d.java')[0] == 0   # the newer no takes c.java back
     g = ask('g.java', 'A', gate='')
     assert check('g.java', id_=g)[0] == 0   # asked with no -Gate: read as the gate checked, still the logged answer
+    assert decide.decide('record', gate='scope', item='fix/b1', question='May fix/b1 leave its area?', answer='yes', source='chat', no_publish=True) == 0
+    capsys.readouterr()
+    word = check('h.java')[0]
+    ask('h.java', 'B', gate='other')
+    assert (word, check('h.java')[0], check('i.java')[0]) == (0, 1, 0)   # a later no asked under another gate takes that file back
     folder = decide.paths.kit_path('decisions')
     jsonio.write_state(osp.join(folder, 'copy.json'), {**decide._get(folder, g), 'gate': 'scope', 'item': 'fix/b2', 'ask': 'May fix/b2 edit z.java?', 'answeredAt': (decide.util.now() - decide.datetime.timedelta(hours=1)).isoformat()})
     capsys.readouterr()

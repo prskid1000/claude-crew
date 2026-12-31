@@ -2,13 +2,13 @@
 -Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
 
-Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-125 scope"""
+Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-132 scope"""
 import datetime as dt, json, re, time
 import os.path as osp
 
-from _kit import cli, clock, host as khost, params, status
+from _kit import cli, clock, decisions, host as khost, params, status
 from _kit.config import split_list
-from _kit.jsonio import read_json, write_atomic
+from _kit.jsonio import read_json, read_tracking, write_atomic
 from _kit.log import read_log, write_log
 from _kit.paths import glob_rx, kit_path, kit_stamp
 
@@ -50,15 +50,22 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
         elif x.get('event') == 'checked':
             seen[str(x.get('mr'))] = x
     from bossy.lib.kit_admin import crew_rx   # the one crew list
-    from bossy.lib.decide import _negative, asked_files, askuser_word
+    from bossy.lib.decide import SCOPE_ASK_GATES, _negative, asked_files, askuser_word, scope_asked
     answered = [d for d in status.read_json_files(kit_path('decisions')) if d.get('status') == 'answered']
     words = [d for d in answered if d.get('gate') == 'scope' and not re.match(crew_rx(), str(d.get('by') or ''))]
 
-    def covered(c):   # a person's scope word, or the owner's question-box yes naming those files
+    def covered(c):   # a person's scope word, or the owner's question-box yes naming those files; a later no of either kind beats both
+        br, out, at = str(c.get('branch') or ''), c.get('outside') or [], lambda d: str(d.get('answeredAt') or '')
         hit = [d for d in words if ((d.get('item') and d['item'] in (str(c.get('branch') or ''), str(c.get('mr') or ''))) or str(c.get('mr') or '') in (d.get('mrs') or []))
                and ((not (n := asked_files(d)[1]) or n & set(c.get('outside') or [])) if _negative(d) else ('files' not in d or bool(d['files']) and set(c.get('outside') or []) <= set(d['files'])))]   # a No about other files is none
-        new = max(hit, key=lambda d: str(d.get('answeredAt') or ''), default=None)   # a later No beats an older yes
-        return (new is not None and not _negative(new)) or askuser_word(answered, str(c.get('branch') or ''), c.get('outside') or []) is not None
+        new = max(hit, key=at, default=None)
+        yes = new if new is not None and not _negative(new) else askuser_word(answered, br, out)
+        if yes is None or decisions.unlogged(yes):   # a file no verb wrote, as decide check says
+            return False
+        late = [d for d in answered if at(d) > at(yes) and _negative({**d, 'gate': 'scope'})]
+        asked = [d for d in late if str(d.get('gate') or '') in SCOPE_ASK_GATES and asked_files(d)[1] & set(out)]
+        tasks = read_tracking()['tasks'] if asked else {}
+        return not any(d in hit for d in late) and not any(scope_asked(d, br, out, tasks) for d in asked)
 
     def lifted(c):   # one word for all its files, or each file by its own (decide check)
         fs = c.get('outside') or []
