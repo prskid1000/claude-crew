@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-266 spike · L269-582 status · L585-604 waits · L607-620 cpu
+Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-277 spike · L280-612 status · L615-634 waits · L637-650 cpu
 """
 import contextlib, datetime, json, os, re, socket, subprocess, time
 import os.path as osp
@@ -113,7 +113,7 @@ def log_errors(files, sizes):
         hits = [h for h in re.split(r'\r?\n', new) if ERR_RX.search(h)]
         other = _rx(f"{c['startup']}|{c['connection']}|{c['5xx']}")
         real = [h for h in hits if not _rx(c['expected']).search(h) or other.search(h)]
-        yield {'path': full, 'size': ln, 'expected': len(hits) - len(real), 'lines': real[:200], **log_class(real, hits)}
+        yield {'path': full, 'size': ln, 'expected': len(hits) - len(real), 'lines': real, **log_class(real, hits)}
 
 
 def log_class(real, hits=()):
@@ -212,6 +212,25 @@ def retry_due(key):
     return True
 
 
+def _answers(dep):
+    h, p = dep.split(':')
+    try:
+        with socket.create_connection((h, int(p)), timeout=1):
+            return True
+    except OSError:
+        return False
+
+
+def _is_up(ev, svc):
+    return any(s.get('service') == svc and str(s.get('state') or '').startswith('up') for s in ev.get('services') or [])
+
+
+def _restart(ev, svc, dep, sw=None):
+    r = proc.kit_cmd('envy', 'restart', '-Env', ev['env'], '-Services', svc, '-Agent', 'supervise', timeout=min(120.0, _left(sw)))
+    return {'level': 'ACT' if r.code else 'INFO', 'what': f"{'ERROR SPIKE' if r.code else 'auto-fixed'}: {ev['env']} {svc} (release r{ev.get('release')}) failed to start while {dep} was down; it is up now: restarted once"
+            + (f' - FAILED: {str(r.out).strip()}' if r.code else ''), 'action': f"python -X utf8 {_local()} logs -Env {ev['env']} -Service {svc}"}
+
+
 def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
     """Classify new log error spike into None, ACT (startup/connection/5xx), or WATCH (restarts recovered dependencies under auto_fix)."""
     base = osp.splitext(osp.basename(lg['path']))[0]
@@ -244,23 +263,15 @@ def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
     who = f"{ev['env']} {svc}" if ev else base
     first = re.sub(r'\s+', ' ', str(lg['first'])).strip()
     cells = {'kind': 'ERROR SPIKE', 'who': who, 'problem': f"{cnt} new error line{'s' if cnt != 1 else ''} in {who} log", 'next': f"{lg['cls']}: {first[:60]}",
-             'refs': list(dict.fromkeys(sig(x) for x in lg.get('lines') or []))}
+             'refs': list(dict.fromkeys(sig(x) for x in (lg.get('lines') or [])[:200]))}
     if lg['cls'] == 'error':
         return {'level': 'WATCH', 'what': f"ERROR SPIKE: {cnt} new error line(s) in {lg['path']}", 'action': f"first: {lg['first']}", **cells}
     if lg['cls'] == 'startup' and lg.get('dep') and ev:
-        h, p = lg['dep'].split(':')
-        try:
-            with socket.create_connection((h, int(p)), timeout=1):
-                up = True
-        except OSError:
-            up = False
-        if up and auto_fix and retry_due(lg['path']):   # once per log per window
-            r = proc.kit_cmd('envy', 'restart', '-Env', ev['env'], '-Services', svc, '-Agent', 'supervise', timeout=min(120.0, _left(sw)))
-            return {'level': 'ACT' if r.code else 'INFO',
-                    'what': f"{'ERROR SPIKE' if r.code else 'auto-fixed'}: {where} failed to start while {lg['dep']} was down; it is up now: restarted once" + (f' - FAILED: {str(r.out).strip()}' if r.code else ''),
-                    'action': f"python -X utf8 {_local()} logs -Env {ev['env']} -Service {svc}"}
+        up = _answers(lg['dep'])
+        if up and auto_fix and not _is_up(ev, svc) and retry_due(lg['path']):   # once per log per window; a service that runs is somebody's
+            return _restart(ev, svc, lg['dep'], sw)
         if not up:
-            return {'level': 'ACT', 'what': f"ERROR SPIKE: {where} failed to start: {lg['dep']} is down: {lg['first']}", 'action': f"Bring {lg['dep']} up; the server's next sweep restarts {svc} once.",
+            return {'level': 'ACT', 'pending': f"{ev['env']}/{svc}", 'dep': lg['dep'], 'what': f"ERROR SPIKE: {where} failed to start: {lg['dep']} is down: {lg['first']}", 'action': f"Bring {lg['dep']} up; the server's next sweep restarts {svc} once.",
                     'kind': cells['kind'], 'who': cells['who'], 'problem': f"{svc} failed to start: {lg['dep']} is down", 'next': f"bring {lg['dep']} up"}
     return {'level': 'ACT', 'what': f"ERROR SPIKE: {where}, {cnt} new error line(s), {lg['cls']}: {lg['first']}",
             'action': f"python -X utf8 {_local()} logs -Env {ev['env'] if ev else '<env>'} -Service {svc}; a branch layer in that release caused it -> its agent (board msg), else kitty kind env", **cells}
@@ -462,8 +473,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
     mr = mem_restarts(envs, sw, auto_fix)
     out += drop_restarted(er['flags'], mr) + [{'info': o} for o in er['owner']] + mr
     cf = osp.join(paths.kit_path('cache', create=True), 'localenv-supervise.json')
-    last = jsonio.read_json(cf)
-    last = last if isinstance(last, dict) else {}
+    last, whole = _kept(cf)
     seen = dict(last) if se else {}   # status unread: what was flagged stays flagged
     wait_min, stuck_min = fparam('localEnv.trainWaitFlagMinutes'), fparam('supervise.stuckMinutes')
     for ev in envs:   # all from status -Json: never the env's state files
@@ -546,19 +556,27 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
                                   'no large writes (AGENTS.md): find who loaded it (board, envy.py status), drop the synthetic data; performance -> EXPLAIN / plans / the read-only replica'))
             new[ds] = ({'rows': dn['rows'], 'mb': dn['mb'], 'at': dc_at} if not db or dfl or dr < 0 or dm < 0 or (now - _at(db['at'])).total_seconds() / 3600 >= dc_base_h else db)
         seen[key] = new
-    jsonio.write_atomic(cf, json.dumps(seen, indent=2, ensure_ascii=False))
+    if whole:
+        jsonio.write_atomic(cf, json.dumps(seen, indent=2, ensure_ascii=False))
     for ev in envs:
         for s in (s for s in ev.get('services') or [] if s.get('state') == 'up (adopted)'):
             out.append(_watch(f"UNKNOWN: {ev['env']} {s['service']} port {s.get('port')} is served by a process the kit did not start", f"stop it or change the port (envy.py status -Env {ev['env']})"))
     return out + log_spikes(envs, auto_fix, sw)
 
 
+def _kept(f):
+    """(the dict a cache file holds, whether it may be written over): a file that is there and gives no text is held by somebody, never empty."""
+    d = jsonio.read_json(f)
+    return (d if isinstance(d, dict) else {}), isinstance(d, dict) or not osp.exists(f) or jsonio.read_text(f) is not None
+
+
 def log_spikes(envs, auto_fix=False, sw=None):
     """ERROR SPIKE flags of the service logs written within localEnv.logWindowHours; every log's size is kept, so an idle log's
-    first errors count."""
+    first errors count; beside them 'pending <env>/<service>': the address whose return restarts it, with or without a new line."""
     sizes_file = osp.join(paths.kit_path('cache', create=True), 'localenv-log-sizes.json')
-    sizes = jsonio.read_json(sizes_file)
-    sizes = sizes if isinstance(sizes, dict) else {}
+    sizes, whole = _kept(sizes_file)
+    if not whole:   # the next sweep reads on from the kept sizes
+        return []
     ld, logs, seen_sz, out = paths.kit_path('localenv-logs'), [], {}, []
     cut = time.time() - fparam('localEnv.logWindowHours', 2) * 3600
     for f in os.listdir(ld) if osp.isdir(ld) else []:
@@ -577,7 +595,19 @@ def log_spikes(envs, auto_fix=False, sw=None):
         seen_sz[lg['path']] = lg['size']
         x = spike_flag(lg, envs, auto_fix, known, sw)
         if x:
+            if 'pending' in x:
+                sizes[f"pending {x.pop('pending')}"] = x.pop('dep')
             out.append(x)
+    for k, dep in ((k, v) for k, v in sizes.items() if k.startswith('pending ')):
+        en, _, svc = k[8:].partition('/')
+        ev = next((e for e in envs if e.get('env') == en), None)
+        if ev and _is_up(ev, svc):
+            continue
+        if ev and auto_fix and _answers(dep) and retry_due(k):
+            out.append(r := _restart(ev, svc, dep, sw))
+            if r['level'] == 'INFO':   # a new failure writes a new line
+                continue
+        seen_sz[k] = dep
     jsonio.write_atomic(sizes_file, json.dumps(seen_sz, indent=2, ensure_ascii=False))
     return out
 

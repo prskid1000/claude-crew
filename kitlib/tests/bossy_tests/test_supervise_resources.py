@@ -516,3 +516,46 @@ def test_local_env_flag_once_past_an_unread_status(kit_env, monkeypatch):
         monkeypatch.setattr(le, 'read_env_status', lambda sw, out=out, code=code: proc.ExeResult(code, out, '', code < 0))
         seen.append([f['what'].split(':')[0] for f in le.supervise_flags_local_env() if 'what' in f])
     assert seen == [['TRAIN STALLED', 'MARKS EXPIRED'], ['LOCAL ENV STATUS unread this sweep'], []]
+
+
+def test_a_service_restarts_when_its_database_is_back_and_never_while_it_runs(kit_env, monkeypatch):
+    import types
+    from _kit import paths
+    from bossy.lib import localenv_supervise as le
+    import os.path as osp
+    lg, db, did = osp.join(paths.kit_path('localenv-logs', create=True), 'rm-api.log'), {'up': False}, []
+    monkeypatch.setattr(le, '_answers', lambda dep: db['up'])
+    monkeypatch.setattr(le.proc, 'kit_cmd', lambda *a, **k: did.append(a) or types.SimpleNamespace(code=0, out=''))
+    envs = [{'env': 'rm', 'release': 1, 'services': [{'service': 'api', 'state': 'down'}]}]
+
+    def look(*lines):
+        with open(lg, 'a', encoding='utf-8') as fh:
+            fh.writelines(x + '\n' for x in lines)
+        return [(f['level'], f['what'][:11]) for f in le.log_spikes(envs, auto_fix=True)]
+    bad = 'ERROR failed to start: connection refused: localhost:3306'
+    look('started')
+    assert look(bad) == [('ACT', 'ERROR SPIKE')] and look() == [] and not did
+    db['up'] = True   # no new line: the restart waits in the size file
+    assert look() == [('INFO', 'auto-fixed:')] and len(did) == 1 and look() == []
+    db['up'] = False
+    look(bad)
+    db['up'], envs[0]['services'][0]['state'] = True, 'up'   # it came up by itself, then a line that only looks like a failed start
+    assert look() == [] and look(bad) == [('ACT', 'ERROR SPIKE')] and len(did) == 1
+
+
+def test_a_real_error_behind_200_known_ones_is_seen(kit_env, monkeypatch):
+    from _kit import paths
+    from bossy.lib import localenv_supervise as le
+    import os.path as osp
+    lg = osp.join(paths.kit_path('localenv-logs', create=True), 'rm-api.log')
+    monkeypatch.setattr(le.config, 'setting', lambda k, d=None: ['known noise'] if k == 'localEnv.expectedErrors' else d)
+    open(lg, 'w', encoding='utf-8').close()
+    le.log_spikes([])
+    with open(lg, 'a', encoding='utf-8') as fh:
+        fh.write('ERROR known noise\n' * 200 + 'ERROR application failed to start\n')
+    text = le.jsonio.read_text
+    sizes = osp.join(paths.kit_path('cache'), 'localenv-log-sizes.json')
+    with monkeypatch.context() as mp:   # the size file is held for a moment: nothing is forgotten
+        mp.setattr(le.jsonio, 'read_text', lambda p: None if str(p) == sizes else text(p))
+        assert le.log_spikes([]) == []
+    assert ['failed to start' in f['what'] and '1 new error' in f['problem'] for f in le.log_spikes([])] == [True]
