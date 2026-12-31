@@ -30,9 +30,17 @@ def kit_import_path(*parts):
 NEVER = 'never here: '   # starts the reason of a skip this machine never lifts (another OS, a missing tool)
 
 
+OFFLINE = 'not reachable now: '   # starts the reason of a live test whose service gave no answer: pending, never a failed area; no pass either
+
+
 def runs_again(why):
     """Whether a skipped test may run next time (a login that is gone for now, an unknown reason): its area is not green."""
-    return NEVER not in why
+    return NEVER not in why and OFFLINE not in why
+
+
+def named_in_kit(name, kit):
+    """Whether a kit script holds <name> as a whole word: a folder a test made has its name in the code (git unreadable: yes)."""
+    return subprocess.run(['git', '-C', kit, 'grep', '-qFw', '-e', name, '--', 'kitlib', 'workflows', 'skills'], capture_output=True).returncode != 1
 
 
 def file_key(path):
