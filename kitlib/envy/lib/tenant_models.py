@@ -128,7 +128,7 @@ def _col_drop_rows(a, busy):
             yield f'[{e}] tenant {n}: would delete {parts}'
             continue
         busy()
-        mk = db.new_mark(e, f'before-tenant-drop-{n}', 'owner', None) if todo else None
+        mk = db.new_mark(e, db.once_mark(f'before-tenant-drop-{n}'), 'owner', None) if todo else None
         if mk:
             yield f'[{e}] mark {mk}: envy.py restore -Env {e} -Mark {mk} brings the rows back'
         p = 0

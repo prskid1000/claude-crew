@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-103 base · L106-328 processes · L331-474 history and RAM · L477-821 starts"""
+Sections: L21-103 base · L106-328 processes · L331-477 history and RAM · L480-824 starts"""
 import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -460,7 +460,10 @@ def pressure():
     # a CPU wait or a dependent's start claim is no pressure (a stop frees no CPU)
     ws = []
     for n in config.env_names():
-        st = state.read_state(n)
+        try:
+            st = state.read_state(n)
+        except OSError:   # TimeoutError too: another env's held state never stops this env's loop
+            continue
         for k, v in list(st['services'].items()):
             if v and v.get('status') == 'waiting' and str(v.get('waitFor') or '').lower() in ('', 'ram') and proc.pid_alive(v.get('waitPid'), v.get('waitStart')):
                 ws.append(f'{n}/{k}')
