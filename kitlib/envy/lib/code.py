@@ -373,7 +373,7 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
         raise RuntimeError(f'[{e}] {d} is not its own git worktree: not reset (envy.py doctor -Env {e} -Fix)')
     if not keep_running:
         lane_standard.stop_tree_holders(e, r)
-    dirty = _lines(_git(d, 'status', '--porcelain', '--untracked-files=no').out)
+    dirty = _lines(g(d, 'status', '--porcelain', '--untracked-files=no'))   # no status: stop before the hard reset
     if dirty:
         print(f'[{e}] {d} had {len(dirty)} uncommitted edits: discarded (the env worktree is never edited by hand)')
         g(d, 'reset', '-q', '--hard', 'HEAD')
