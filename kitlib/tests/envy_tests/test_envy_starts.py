@@ -18,7 +18,7 @@ def test_a_silent_service_is_smoke_tested(monkeypatch):
         assert bool(db.test_smoke('shop')) == bad, row
 
 
-@pytest.mark.parametrize('late', ['branch', 'merge', 'file', ''])
+@pytest.mark.parametrize('late', ['branch', 'merge', 'slow', 'file', ''])
 def test_a_late_git_answer_keeps_the_layer(monkeypatch, late):
     """sync_repo: a lookup or a merge without a clear answer stops the release (a roll back goes on); 'gone' needs origin's word, 'conflicts' a file."""
     from envy.lib import code
@@ -28,10 +28,12 @@ def test_a_late_git_answer_keeps_the_layer(monkeypatch, late):
         ran.append(a[0])
         out = lambda c, o='', err='': types.SimpleNamespace(code=c, out=o, err=err, timed_out=False)
         if a[0] == 'cat-file':
-            return out(0 if late in ('merge', 'file') else 1)
+            return out(0 if late in ('merge', 'slow', 'file') else 1)
         if a[0] == 'ls-remote':
             return out(128 if late else 2)
         if 'merge' in a and '--no-ff' in a:
+            if late == 'slow':
+                return types.SimpleNamespace(code=-1, out='', err='', timed_out=True)
             return out(128, err="Unable to create 'x/index.lock': File exists" if late == 'merge' else 'untracked working tree files would be overwritten by merge: yarn.lock')
         return out(0)
     monkeypatch.setattr(code, '_git', git)
@@ -44,7 +46,9 @@ def test_a_late_git_answer_keeps_the_layer(monkeypatch, late):
         monkeypatch.setattr(code.lane_standard, n, lambda *a, **k: None)
     monkeypatch.setattr(code.lane_standard, 'test_lane_worktree', lambda d: True)
     args = ('shop', {'name': 'web', 'wt': 'w', 'target': 'main'}, [{'branch': 'b1', 'sha': 's1'}])
-    if late:   # a lane resync keeps every layer it could not merge
+    if late == 'file':   # a lane resync: wt_pool keeps the lane for 'conflicts'
+        assert code.sync_repo(*args, no_fetch=True, keep_running=True)['dropped'][0]['why'].startswith('conflicts')
+    elif late:
         with pytest.raises(RuntimeError, match='b1: .*no layer is left out'):
             code.sync_repo(*args, no_fetch=True, keep_running=True)
     if late == 'file':   # the branch's own fault: only that layer is left out
@@ -57,6 +61,13 @@ def test_a_late_git_answer_keeps_the_layer(monkeypatch, late):
         assert 'gone' not in code.sync_repo(*args, no_fetch=True)['dropped'][0]['why']
     else:
         assert code.sync_repo(*args)['dropped'][0]['why'] == 'branch and commit gone'
+
+        def no_answer(d, *a):
+            if a[0] == 'status':
+                raise RuntimeError('git status: no answer')
+        monkeypatch.setattr(code, 'g', no_answer)
+        with pytest.raises(RuntimeError, match='no answer'):   # never read as a clean worktree
+            code.sync_repo(*args)
 
 
 def test_the_build_before_a_dead_switch_over_is_kept(monkeypatch):
@@ -119,3 +130,147 @@ def test_release_finds_the_lane_of_the_lease(monkeypatch):
     monkeypatch.setattr(sb.gate, 'high_agents', lambda fresh=False: [])
     assert sb.select_lane('shop-falcon', 'ag', 0, 'release', '') == 'shop-kestrel'
     assert sb.select_lane('shop-falcon', 'ag', 0, 'release', '', named=True) == 'shop-falcon'
+
+
+class _Stopped(Exception):
+    """A service was asked to stop."""
+
+
+@pytest.mark.parametrize('route', ['restart', 'restore', 'import'])
+def test_a_silent_service_is_stopped_first(monkeypatch, route):
+    """restart, a restore and a tenant import stop a service that runs but gives no answer, never go on beside it."""
+    from envy.lib import config, daemon, procs, state, tenant_models as tm, verbs
+    st = _mem_state(monkeypatch, state, {'services': {'api': {'status': 'up', 'pid': 1}}, 'leases': {}, 'holds': {}, 'release': {'n': 1, 'repos': {}}, 'requests': []})
+
+    def stop(e, s, why):
+        raise _Stopped(s['name'])
+
+    def beside(e):
+        raise AssertionError('went on beside the running service')
+    for o, n, f in ((config, 'env_services', lambda e: [{'name': 'api', 'repo': 'r'}]), (config, 'managed', lambda s: True), (config, 'closure', lambda e, n: n), (config, 'env_repos', lambda e: {}),
+                    (config, 'get_env_cfg', lambda e: {'tenants': {'import': {'restart': ['api']}}}), (state, 'owned', lambda x, tag='': bool((x or {}).get('pid'))), (state, 'db_hold', lambda e, n: None),
+                    (procs, 'healthy', lambda e, s: False), (procs, 'stop_svc', stop), (procs, 'ensure_db_up', lambda *a: None), (daemon, 'phase', lambda *a: None),
+                    (daemon, '_tree_stopped', lambda: []), (daemon.db, 'find_mark', lambda *a: {'name': 'm1'}), (daemon.db, 'restore_db', lambda *a, **k: beside('shop')),
+                    (daemon.shared_builds, 'get_restore_plan', lambda *a: {}), (config, 'event', lambda *a: beside('shop')), (tm, 'tenant_model', lambda *a: []), (verbs, 'ensure_loop', beside)):
+        monkeypatch.setattr(o, n, f)
+    call = {'restart': lambda: verbs._v_restart({'e': 'shop', 'services': ['api']}), 'restore': lambda: daemon.run_restore(st, {'id': 'r1', 'schemas': ['t1']}),
+            'import': lambda: tm._import_migrate({'as': 't1'}, 'shop', False)}[route]
+    monkeypatch.setattr(daemon, 'E', 'shop', raising=False)
+    monkeypatch.setattr(daemon, 'TRAIN', 't1', raising=False)
+    with pytest.raises(_Stopped, match='api'):
+        call()
+
+
+def test_a_restore_whose_code_does_not_merge_goes_back(monkeypatch):
+    """run_restore: a git error on the mark's code refuses the restore and puts the worktree on the live commit again."""
+    from envy.lib import daemon
+    synced, out = [], {}
+
+    def sync(e, r, layers, no_fetch=False, base=None):
+        synced.append(base)
+        if base == 'marksha':
+            raise RuntimeError('index.lock')
+    for o, n, f in ((daemon, 'phase', lambda *a: None), (daemon, 'record_train', lambda t: out.update(t['results'], changed=list(t['repo_out']))), (daemon.code, 'sync_repo', sync),
+                    (daemon.config, 'env_repos', lambda e: {'web': {}}), (daemon.config, 'env_services', lambda e: []), (daemon.procs, 'ensure_db_up', lambda *a: None),
+                    (daemon.shared_builds, 'get_restore_plan', lambda *a: {}), (daemon.db, 'find_mark', lambda *a: {'name': 'm1', 'repos': {'web': {'targetSha': 'marksha'}}})):
+        monkeypatch.setattr(o, n, f)
+    monkeypatch.setattr(daemon, 'E', 'shop', raising=False)
+    monkeypatch.setattr(daemon, 'TRAIN', 't1', raising=False)
+    daemon.run_restore({'leases': {}, 'release': {'n': 1, 'repos': {'web': {'targetSha': 'livesha', 'layers': []}}}}, {'id': 'r1', 'schemas': ['t1']})
+    assert synced == ['marksha', 'livesha'] and out['changed'] == []
+    assert out['r1']['outcome'] == 'refused' and 'not merged in web: index.lock' in out['r1']['message']
+
+
+@pytest.mark.parametrize('case', ['before-launch', 'down-while-starting', 'crash'])
+def test_a_start_is_called_off_until_it_is_up(monkeypatch, tmp_path, case):
+    """start_svc_once: nobody needs it before the launch -> no launch; a down stops it while it starts -> called off; a crash alone is a failed start."""
+    from envy.lib import config, lane_standard, procs, shared_builds as sb, state
+    st = _mem_state(monkeypatch, state, {'services': {'api': {'status': 'down'}}, 'leases': {'a': 1}})
+    launched, events = [], []
+
+    def needed():
+        if not st['leases']:
+            raise procs.NotNeeded('off')
+
+    def stop(e, s, why):
+        st['services']['api'] = {'status': 'down'}
+
+    def launch(*a):
+        launched.append(1)
+        if case == 'down-while-starting':
+            st['leases'].clear()
+        return 0
+    lock = types.SimpleNamespace(acquire=lambda sec: True, release=lambda: None, close=lambda: None)
+    for o, n, f in ((lane_standard, 'resolve_svc_dir', lambda e, s: str(tmp_path)), (config, 'start_cmd', lambda *a: 'run'), (config, 'log_file', lambda e, n: str(tmp_path / n)),
+                    (config, 'event', lambda e, kind, *a: events.append(kind)), (config, 'save_fail_log', lambda *a: ''), (procs.kitlib, 'NamedLock', lambda *a: lock),
+                    (sb, 'wait_room', lambda *a: st['leases'].clear() if case == 'before-launch' else None), (procs, 'test_room', lambda *a: True), (procs, 'healthy', lambda e, s: False),
+                    (procs, 'start_pwsh', launch), (procs, 'stop_svc', stop), (state, 'alive', lambda p: False), (state, 'p_start', lambda p: '')):
+        monkeypatch.setattr(o, n, f)
+    with pytest.raises(RuntimeError) as ex:
+        procs.start_svc_once('shop', {'name': 'api', 'startMinutes': 1}, 1, '', needed=needed)
+    assert isinstance(ex.value, procs.NotNeeded) == (case != 'crash') and bool(launched) == (case != 'before-launch')
+    assert (st['services']['api']['status'], events) == (('failed', ['start-failed']) if case == 'crash' else ('down', []))
+
+
+@pytest.mark.parametrize('held', [False, True])
+def test_a_wait_for_a_dependency_is_called_off(monkeypatch, held):
+    """wait_deps: the dependency it starts itself is down, not failed, when the start is called off; the wait for another worker's start ends too."""
+    from envy.lib import config, procs, state
+    st = _mem_state(monkeypatch, state, {'services': {'mysql': {'status': 'starting' if held else 'down'}}, 'release': {'n': 1}, 'leases': {'a': 1}})
+
+    def needed():
+        if not st['leases']:
+            raise procs.NotNeeded('off')
+
+    def once(e, s, *a, latest, needed):
+        st['leases'].clear()
+        needed()
+
+    def poll(sec):
+        assert st['leases'], 'still waits for a service nobody needs'
+        st['leases'].clear()
+    for o, n, f in ((config, 'svc', lambda e, n: {'name': n}), (config, 'managed', lambda s: True), (config, 'event', lambda *a: None), (procs, 'healthy', lambda e, s: False),
+                    (state, 'owned', lambda x, tag='': held), (procs, 'start_svc_once', once), (procs, '_poll', poll)):
+        monkeypatch.setattr(o, n, f)
+    with pytest.raises(procs.NotNeeded):
+        procs.wait_deps('shop', {'name': 'api', 'dependsOn': ['mysql']}, needed)
+    assert st['services']['mysql']['status'] == ('starting' if held else 'down')
+
+
+def test_status_and_layer_log_name_what_happened(monkeypatch):
+    """A service that runs without an answer is 'not answering', never 'down'; only files in conflict log a layer's end as a conflict."""
+    from envy.lib import config, db_presets, procs, shared_builds as sb, state, verbs
+    _mem_state(monkeypatch, state, {'services': {'api': {'status': 'up', 'pid': 1}, 'web': {'status': 'down'}}, 'leases': {}, 'holds': {}, 'release': {'n': 1, 'repos': {}}, 'releases': [], 'requests': [],
+                                    'notices': {}})
+    for o, n, f in ((config, 'env_services', lambda e: [{'name': 'api'}, {'name': 'web'}]), (config, 'managed', lambda s: True), (config, 'get_env_cfg', lambda e: {}),
+                    (state, 'state_file', lambda e: ''), (state, 'owned', lambda x, tag='': bool((x or {}).get('pid'))), (state, 'get_layer_drops', lambda e: []), (verbs.os_, 'proc_snap', lambda: {'procs': {}}),
+                    (verbs.leases, 'lease_last', lambda: {}), (procs, 'healths', lambda names: {('shop', 'api'): False, ('shop', 'web'): False}), (procs, 'svc_pids', lambda *a: [1]),
+                    (procs, 'grace_min', lambda *a: 1), (procs, 'get_keep_free', lambda: {}), (db_presets, 'get_db_engine', lambda e: {}), (sb, 'get_lanes_open', lambda e: None)):
+        monkeypatch.setattr(o, n, f)
+    assert [s['state'] for s in verbs.show_status('shop', True)['services']] == ['not answering', 'down']
+    logged = []
+    monkeypatch.setattr(state.leases, 'write_lease_log', lambda *a: logged.append(a[-1]))
+    state.write_layer_log('shop', 'web', [{'branch': 'b1'}, {'branch': 'b2'}], [], [], {'web|b1': 'conflicts with main: a.txt', 'web|b2': 'merge failed, no file in conflict: x'})
+    assert [w.split(':')[0] for w in logged] == ['conflict', 'left']
+
+
+def test_a_second_use_keeps_the_owners_end(monkeypatch):
+    from envy.lib import config, state, verbs
+    end = '2999-01-01T00:00:00Z'
+    st = _mem_state(monkeypatch, state, {'services': {}, 'leases': {'ag': {'agent': 'ag', 'services': ['api'], 'owner': True, 'until': end}}, 'holds': {}, 'release': {'n': 1}, 'requests': []})
+    for o, n, f in ((state, 'AGENT', 'ag'), (state, 'wake_deferred', lambda *a, **k: None), (config, 'closure', lambda e, n: n), (config, 'svc', lambda e, n: {'name': n}), (config, 'event', lambda *a: None),
+                    (verbs, '_qa_refusal', lambda *a: None), (verbs, 'ensure_loop', lambda e: None), (verbs, 'wait_up', lambda *a: True), (verbs, 'show_status', lambda *a: '')):
+        monkeypatch.setattr(o, n, f)
+    verbs._v_use({'e': 'shop', 'services': ['web'], 'all_services': False, 'minutes': 0, 'owner': False, 'session': '', 'note': ''})
+    assert (st['leases']['ag'].get('owner'), st['leases']['ag'].get('until')) == (True, end) and st['leases']['ag']['services'] == ['api', 'web']
+
+
+def test_a_roll_back_forgets_the_kept_build(monkeypatch):
+    from envy.lib import daemon, state
+    st = _mem_state(monkeypatch, state, {'services': {}, 'prevSvc': {'api': {'release': 1}, 'web': {'release': 1}}})
+    monkeypatch.setattr(daemon.code, 'sync_repo', lambda *a, **k: None)
+    monkeypatch.setattr(daemon.code, 'build_repo', lambda *a: '')
+    monkeypatch.setattr(daemon.procs, 'start_svc', lambda *a: None)
+    c = types.SimpleNamespace(e='shop', notes=[], prev_svc={'api': {'release': 1}}, env_repos={'api': {}}, cur={'api': []}, st={})
+    daemon._train_restart_previous(c, 'api', [{'name': 'api'}])
+    assert st['prevSvc'] == {'web': {'release': 1}} and not c.notes

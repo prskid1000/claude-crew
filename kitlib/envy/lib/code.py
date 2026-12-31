@@ -1,6 +1,6 @@
 """envy code: env worktrees and layers, migration sets and tools, slices, builds, shared builds staging, releases, and AOT.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L14-19 base · L22-44 helpers · L47-113 code · L116-118 migrations · L121-459 migration tool · L462-730 shared builds"""
+Sections: L14-19 base · L22-44 helpers · L47-113 code · L116-118 migrations · L121-461 migration tool · L464-732 shared builds"""
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
 
@@ -429,8 +429,10 @@ def sync_repo(e, r, layers, no_fetch=False, base=None, keep_running=False):
             why = f"conflicts with {r['target']} + earlier layers: {', '.join(files[:8])}"
             if not files:
                 why = f"merge failed, no file in conflict: {' '.join(_lines(mr.out) + _lines(mr.err))}"
-                if keep_running or mr.timed_out or re.search(r"\.lock': File exists|another git process", ' '.join(_lines(mr.err)), re.I):   # git's own lock; a file it cannot write is the layer's fault
+                if mr.timed_out or re.search(r"\.lock': File exists|another git process", ' '.join(_lines(mr.err)), re.I):   # git's own lock; a file it cannot write is the layer's fault
                     why = _late(e, l, go_on, why)
+                elif keep_running:   # wt_pool keeps the lane for 'conflicts' and waits for a change
+                    why = f'conflicts with the worktree: {why}'
             dropped.append({'layer': l, 'why': why, 'files': files})
             continue
         l['sha'] = sha
