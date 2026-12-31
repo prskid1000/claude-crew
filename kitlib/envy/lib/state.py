@@ -343,7 +343,7 @@ def prune(st, e=''):
                     r['status'] = 'queued'
         st['trainDead'] = {'id': t.get('id'), 'phase': t.get('phase'), 'why': why, 'at': config.now(), 'requests': list(t.get('requests') or []), 'failed': failed}
         m = re.match(r'^restore to (\S+): \d+ structure', str(t.get('phase') or ''))
-        if m:
+        if m and not (str(t['phase']).endswith('roll back of the release') and st.get('halfRestored')):   # a roll back repairs no older one
             st['halfRestored'] = {'mark': m.group(1), 'at': config.now(), 'why': f"train {t.get('id')} died in '{t.get('phase')}': {why}"}
         config.event(e, 'train-dead', {'id': t.get('id'), 'pid': t.get('pid'), 'phase': t.get('phase'), 'why': why, 'failed': failed})
         st['train'] = None

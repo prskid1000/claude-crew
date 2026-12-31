@@ -709,9 +709,13 @@ def test_a_failed_restore_of_a_roll_back_raises_the_alarm(monkeypatch):
     monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
     monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {})
     failed = 'structure back failed'
-    monkeypatch.setattr(db, 'restore_db', lambda *a: failed)
-    c = types.SimpleNamespace(e='shop', notes=[], rel_mark='release-3', flag={})
+    monkeypatch.setattr(daemon, 'E', 'shop')
+    at = []
+    monkeypatch.setattr(db, 'restore_db', lambda *a: at.append(st['train']['phase']) or failed)
+    st['train'] = {'phase': 'switching over'}
+    c = types.SimpleNamespace(e='shop', notes=[], rel_mark='release-3', flag={}, block=[], affected=[])
     daemon._train_restore_mark(c, [])
+    assert re.match(r'^restore to release-3: \d+ structure', at[0]) and not st['train']['phase'].startswith('restore to')   # state.prune: a worker that dies in it raises the alarm
     assert st['halfRestored']['mark'] == 'release-3' and 'structure back failed' in st['halfRestored']['why']
     old = {'mark': 'm0'}
     for failed, had, left in ((None, {'mark': 'release-3'}, None), (None, old, old), ('structure back failed', old, old), ('events: the DB is unchanged by the kit', None, None)):
@@ -756,3 +760,20 @@ def test_a_second_data_fix_keeps_the_undo_of_the_first(monkeypatch):
         monkeypatch.setattr(o, n, v, raising=False)
     names = [db.new_mark('shop', db.once_mark('before-sql-fix'), 'owner') for _ in range(3)]
     assert [m['name'] for m in st['marks']] == ['release-1', *names[1:]]
+
+
+@pytest.mark.parametrize('case', ['events', 'no-schemas', 'no-hook'])
+def test_a_restore_that_stops_before_its_first_change_says_so(monkeypatch, case):
+    from envy.lib import config, db, db_presets, state
+    ran = []
+
+    def sql(e, q, *a):
+        ran.append(q.split()[0])
+        if case == 'events':
+            raise RuntimeError('gone away')
+        return []
+    _mem_state(monkeypatch, state, {})
+    for o, n, v in ((db, 'snap_on', lambda e: False), (config, 'get_env_cfg', lambda e: {'db': {'restoreVia': 'tool-then-kit'}}), (db_presets, 'db_sql', sql),
+                    (db_presets, 'get_db_pos', lambda e: 'b.1:9')):
+        monkeypatch.setattr(o, n, v)
+    assert 'the DB is unchanged' in db.restore_db('shop', {'name': 'm1'}, [] if case == 'no-schemas' else ['adm'], {}) and set(ran) <= {'SELECT'}

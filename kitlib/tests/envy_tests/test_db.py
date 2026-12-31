@@ -31,11 +31,11 @@ def test_column_tenant_drop_marks_first(monkeypatch, tmp_path):
                         (tm, 'tenant_model', lambda *a: {'steps': [{'table': 'orders', 'where': 'x', 'rows': 2}]}), (db_presets, 'db_sql', lambda e, q, *a: did.append('delete'))):
             mp.setattr(o, n, v)
         mp.setattr(state, 'state_file', lambda e: str(tmp_path / 'st.json'))
-        assert 'mark m1' in list(tm._col_drop({'e': 'shop', 'names': ['t1']}))[0] and did == ['mark', 'delete']
+        assert 'mark m1' in list(tm._col_drop({'e': 'shop', 'names': ['t1', 't2']}))[0] and did == ['mark', 'delete', 'delete']   # one undo for the run
         state.update_state('shop', lambda x: x['holds'].update(dev={'services': ['api'], 'pid': os.getpid()}))
         with pytest.raises(RuntimeError, match='tenant drop refused: the env is in use .dev'):
             list(tm._col_drop({'e': 'shop', 'names': ['t1']}))
-        assert did == ['mark', 'delete']
+        assert did == ['mark', 'delete', 'delete']
 
 
 def test_mask_salt(tmp_path, monkeypatch):
@@ -565,7 +565,7 @@ def test_release_notes_what_a_restore_left(monkeypatch):
     """The train's restore notes the plan's warnings and the scopes gone; a kept release mark that lost a schema is named before its migrations."""
     from envy.lib import daemon, db, procs, shared_builds, state
     st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3', 'ran': 1, 'lost': ['kt_a']}]})
-    c = types.SimpleNamespace(e='shop', new_n=3, notes=[], st2=st, repo_out={}, mig_repos=[], rel_mark='release-3', flag={})
+    c = types.SimpleNamespace(e='shop', new_n=3, notes=[], st2=st, repo_out={}, mig_repos=[], rel_mark='release-3', flag={}, block=[], affected=[])
     monkeypatch.setattr(db, 'new_mark', lambda *a, **k: 'release-3')
     daemon._train_release_mark(c)
     assert 'no longer holds kt_a' in c.notes[0]
