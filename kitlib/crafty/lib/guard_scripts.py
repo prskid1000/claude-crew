@@ -4,7 +4,7 @@ known (python -c through a .bat shim, Git Bash /x arguments, bare java tools, a 
 command; else run with a note (a folder or script that is not there, halved backslashes, a write that empties its file first, /tmp in python code).
 The shim, MSYS, JDK and /tmp rules run on Windows only (guard is_win). ref-ok: PowerShell tool commands are parsed by pwsh (stdin, 10 s; missing = no error).
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L23-347 commands · L349-442 agent id · L445-470 typed steps · L473-484 moved"""
+Sections: L23-363 commands · L365-458 agent id · L461-486 typed steps · L489-500 moved"""
 import glob
 import importlib
 import json
@@ -70,6 +70,18 @@ def _msg_sender(ses, hook):
         row = {}
     me = str(row.get('agent') or '') if row.get('transcript') else ''
     return f'-Agent {me}' if re.fullmatch(r'[\w.@:-]+', me) else ''
+
+
+def kit_part(path):
+    """'' or the note for a kit part run as a script: <kit>/kitlib/<e>/lib/<x>.py has no start of its own, <e>.py runs its verbs."""
+    m = re.match(r'(.*/kitlib/(\w+))/lib/\w+\.py$', os.path.abspath(path).replace('\\', '/'))
+    entry = m and f'{m[1]}/{m[2]}.py'
+    if not m or not os.path.isfile(path) or not os.path.isfile(entry):
+        return ''
+    with open(path, encoding='utf-8', errors='replace') as fh:
+        if '__main__' in fh.read():
+            return ''
+    return f'{path} is a part of {entry} and does not start by itself: python -X utf8 {entry} --help lists the verbs'
 
 
 def check_script_faults(a, verb=None):
@@ -280,6 +292,8 @@ def check_script_faults(a, verb=None):
                     and not any(re.match(r'-(?:$|[bBdEiIOqsSuvx]*[mc])', w) for w in words[wi + 1:words.index(py_arg) if py_arg in words else len(words)])):
                 py_abs = py_f if re.match(r'^[A-Za-z]:|^/', py_f) else (_join_path(cwd, py_f) if cwd and not is_rooted(py_f) else '')
                 py_up = _split_path(py_abs) if py_abs else ''
+                if py_abs and (part := kit_part(py_abs)):
+                    notes.append(f'kit guard: {part} (script-fault kit-part).')
                 if py_abs and py_up and os.path.isdir(py_up) and not os.path.isfile(py_abs):
                     near = [x for x in _ls(py_up, False) if x.lower().endswith('.py')][:10]
                     py_leaf = _leaf_name(py_f)   # one folder down: kitlib/kitbag.py -> kitlib/bossy/kitbag.py (retro tidy-20: 88 repeated denials)
@@ -287,7 +301,9 @@ def check_script_faults(a, verb=None):
                     if (sk := re.match(r'^(.*)/skills/([^/]+)$', py_up.replace('\\', '/'))) and os.path.isfile(kl := f'{sk[1]}/kitlib/{sk[2]}/{py_leaf}'):
                         deeper.append(kl)   # skills/<s>/x.py -> kitlib/<s>/x.py (tidy-27: skills/crafty/crafty.py named no hint)
                     where = f"it is at {' or '.join(deeper)}" if deeper else f"{py_up} holds: {', '.join(near)}"
-                    if len(deeper) == 1 and '/' in py_f and ' ' not in deeper[0] and s_at >= 0 and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
+                    if len(deeper) == 1 and (part := kit_part(os.path.join(cwd or '', deeper[0]))):
+                        notes.append(f'kit guard: python script {py_arg} does not exist: {part} (script-fault kit-part).')
+                    elif len(deeper) == 1 and '/' in py_f and ' ' not in deeper[0] and s_at >= 0 and (cw := cmd_word_at(seg, words.index(py_arg), s_at, st)):
                         jv_ed.append((cw[0], cw[1], deeper[0], f'python script {py_arg} does not exist: {deeper[0]} runs (script-fault path-missing)'))   # one real script: run it, no round trip (38 denials 2026-12-18)
                     else:
                         notes.append(f"kit guard: python script {py_arg} does not exist ({where}) (script-fault path-missing).")

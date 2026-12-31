@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-51 helpers · L54-71 health · L74-142 mirrors · L145-311 org layer · L314-403 browser policy · L406-688 impact gate ·
-  L691-814 prepush · L817-854 land · L857-988 weekly tests · L991-1018 state lint · L1021-1084 precommit ·
-  L1087-1353 health verb · L1356-1375 moved"""
+  L691-814 prepush · L817-854 land · L857-988 weekly tests · L991-1019 state lint · L1022-1085 precommit ·
+  L1088-1354 health verb · L1357-1376 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1014,7 +1014,8 @@ def supervise_flags_state_lint(auto_fix=False):
         rows = json.loads(sl.out or '[]')
     except ValueError:
         rows = []
-    return [dict(level='WATCH', what=f"state file {b.get('file')}: {b.get('problem')}", action='Readers skip it: fix or move it aside, then kitbag.py state lint')
+    return [dict(level='WATCH', what=f"state file {b.get('file')}: {b.get('problem')}", action='Readers still take it: add the key to state.md or fix the writer' if str(b.get('problem')).startswith('drift:')
+                 else 'Readers skip it: fix or move it aside, then kitbag.py state lint')
             for b in rows if isinstance(b, dict) and b.get('level') == 'BAD']
 
 
