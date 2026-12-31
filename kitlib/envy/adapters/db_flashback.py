@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-812 flashback · L815-902 touched · L905-1010 slices · L1013-1145 structure ·
-  L1148-1198 objects · L1201-1269 guard · L1272-1328 moved
+Sections: L42-358 binlog · L361-497 row events · L500-831 flashback · L834-921 touched · L924-1034 slices · L1037-1169 structure ·
+  L1172-1222 objects · L1225-1293 guard · L1296-1352 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -652,6 +652,21 @@ def journal_map(db):
         raise
 
 
+def same_key(a, t, was, c, rows, cols):
+    """did column c hold the key column was's value in every row of the mark (its first slice) and in every row event since (rows: those of t)"""
+    for d in [x for x in (a.slices or '').split(',') if x]:
+        with open(os.path.join(d, 'index.json'), encoding='utf-8') as fh: x = next((x for x in json.load(fh)['items'] if f"{low(x['schema'])}.{low(x['table'])}" == t), None)
+        if not x: continue
+        f, pk = {n.lower(): f for n, f in (x['columns'] or {}).items()}.get(c), [p.lower() for p in x['pk']]
+        if not f or was not in pk: return False
+        with gzip.open(os.path.join(d, f), 'rt', encoding='utf-8') as fh:
+            if any(v[pk.index(was)] != v[len(pk)] for v in (l.rstrip('\n').split('\t') for l in fh)): return False
+        for i in [{n.lower(): v[:2] for n, v in i.items()} for r in rows for i in (resolve(r, cols, r['names']) or {}).values()]:
+            if was in i and c in i and i[was] != i[c]: return False
+        return True
+    return False
+
+
 def flashback(a, db, schemas, frm, to, skips):
     """Plan or apply reverse SQL/BINLOG flashback over binlog events from --from to --to, verifying FK and unique invariants."""
     m = meta(db, schemas)
@@ -676,10 +691,12 @@ def flashback(a, db, schemas, frm, to, skips):
         offs = {}   # table (its name at the mark) -> its columns dropped / renamed, in order
         for d in res['ddl']:
             if d.get('cols'): offs.setdefault(was_name(f"{d['schema']}.{d['table']}", key(d['at'])), []).append((key(d['at']), [(c.lower(), to.lower(), typ) for c, to, typ in d['cols']]))
+        twin = set()   # (table, key column) whose name went to a column of the mark with the same values
         for t in [t for t in offs if t not in cut and a.cmd == 'apply']:
             src = {c['name'].lower(): c['name'].lower() for c in m['cols'].get(t) or []}   # column name -> its name at the mark; not there: a column added since
             for _, ops in offs[t]: src = {c: s for c, s in src.items() if c not in {x[0] for x in ops}} | {to: src[c] for c, to, _ in ops if to and c in src}
             for was in [c['name'].lower() for c in m['cols'].get(t) or [] if c['pk'] and src.get(c['name'].lower(), c['name'].lower()) != c['name'].lower()]:   # the pairs (1, 2), (2, 1) then look whole to not_back; a copy of the key made after the mark is left to it
+                if src[was] and same_key(a, t, was, src[was], [r for r in rows if was_name(f"{r['s']}.{r['t']}", key(r['at'])) == t], m['cols'][t]): twin.add((t, was)); continue
                 fb.setdefault(t, f'another column took the name of its key column {was} after the mark: its rows cannot be told apart')
         for r in rows if offs else []:   # a column dropped, renamed or of another type before the row was written: its values under its name at the mark, or none
             t = was_name('.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}", key(r['at']))
@@ -689,6 +706,8 @@ def flashback(a, db, schemas, frm, to, skips):
                 if at < key(r['at']):   # one ALTER reads all names as they were before it
                     was = {c: first.get(c, c) for c, _, _ in ops}
                     first = first | {c: '' for c in was} | {to: was[c] if was[c] not in real or holds(real[was[c]]['ctype'], typ, *(real[was[c]][k] for k in ('null', 'cs', 'ai'))) else '' for c, to, typ in ops if to}
+            took = {k for k in {n.lower() for n in r['names'] or []} & set(real) if real[k]['pk'] and ((t, k) in twin or first.get(k, k) and first.get(k) not in real)}   # the key's name is on a copy of it: the restored table has the copy's values
+            if first: first = {n: '' if s in took else s for n, s in first.items()} | {k: k for k in took}
             if first and r['names']: r['names'] = [(real.get(first[n.lower()]) or {'name': first[n.lower()]})['name'] if n.lower() in first else n for n in r['names']]
         for r in rows:   # rows written under a later name of a table: undone on the name it has at the mark
             o = f"{r['s']}.{r['t']}"; t = was_name(o, key(r['at']))
@@ -960,12 +979,17 @@ def not_back(a, db, tables, late, tmp):
                 got = os.path.join(tmp, 'now.gz')
                 try: read_col(db, a, *t.split('.', 1), x['pk'], c, tz, got)
                 except RuntimeError as e: out[t] = f'its column {c} cannot be read again: {str(e)[-160:]}'; continue
-                have, keys = set(), set()
+                have, keys, more = set(), set(), set()   # more: keys of rows that no late write explains
                 with gzip.open(got, 'rb') as fh:
-                    for l in fh: have.add(hash(l)); keys |= {l.rsplit(b'\t', 2)[0]} & own
-                with gzip.open(os.path.join(d, f), 'rb') as fh: n = sum(hash(l) not in have and l.rsplit(b'\t', 2)[0] not in own for l in fh)
-                n += sum(not k & keys for k in must)
-                if n > late.get(t, []).count(None): out[t] = f'{n} row(s) do not have the key and the {c} of the mark again'
+                    for l in fh:
+                        k = l.rsplit(b'\t', 2)[0]; have.add(hash(l))
+                        if k in own: keys.add(k)
+                        else: more.add(hash(k))
+                n = sum(not k & keys for k in must) + len((keys & born) - set().union(*must))
+                with gzip.open(os.path.join(d, f), 'rb') as fh:
+                    for l in fh: k = l.rsplit(b'\t', 2)[0]; n += hash(l) not in have and k not in own; more.discard(hash(k))
+                n += len(more)
+                if n > late.get(t, []).count(None): out[t] = f'{n} row(s) differ from the mark in their key or in {c}'
             seen.add(t)
     return out
 
