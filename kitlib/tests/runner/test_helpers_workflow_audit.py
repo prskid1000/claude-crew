@@ -80,8 +80,8 @@ def test_what_a_retry_adds_is_audited_too():
                         'audit-retry:F1': {'reclassify': [{'id': 'C2', 'defect': True, 'own': True, 'reason': 'a 500'}, {'id': 'F1', 'defect': True, 'own': True, 'reason': 'r'}], 'newDefects': []},
                         'verify:F1': {'verdicts': []}, 'close:F1': STEP})
     by = {c['label']: c['prompt'] for c in out['calls']}
-    lost = one_testy({'test:F1': first, 'retest-strong:F1': again, 'audit-retry:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}})[2]   # the first audit never answered
-    assert 'old note' in next(c['prompt'] for c in lost if c['label'] == 'audit-retry:F1')
+    lost = one_testy({'test:F1': first, 'retest-strong:F1': again, 'audit-retry:F1': [None, NONE_TOLD], 'verify:F1': {'verdicts': []}})[2]   # the first audit never answered, the second one once
+    assert 'old note' in next(c['prompt'] for c in lost if c['label'] == 'audit-retry:F1') and any(c['label'] == 'audit-retry:F1~retry1' for c in lost)
     assert 'answers 500' in by['audit-retry:F1'] and 'F1: new finding' in by['audit-retry:F1'] and 'old note' not in by['audit-retry:F1'] and 'old finding' not in by['audit-retry:F1'], by['audit-retry:F1']
     patch = json.loads(by['close:F1'].split('<<<PATCH\n')[1].split('\nPATCH>>>')[0])
     assert patch['set']['C2']['result'] == 'FAIL' and 'new finding' in patch['add'][0]['observed'], patch
@@ -103,7 +103,7 @@ NONE_TOLD = {'reclassify': [], 'newDefects': []}
 @pytest.mark.parametrize('second', ['handoff', 'retest', 'retest-strong'])
 def test_every_later_tester_joins_the_item_the_same_way(second):
     """N145, N379, N485: his own X1, the data he made, the settings he changed and both forms of one check stay, whoever he is."""
-    pad = [check(f'P{i}', 'PASS') for i in range(9 if second == 'retest-strong' else 1)]
+    pad = [check(f'P{i}', 'PASS') for i in range(9 if second != 'retest' else 1)]
     first = {**checks('F1', *pad, check('X1', 'FAIL', defect='new', observed='wrong total'), *([] if second == 'handoff' else [OPEN])), 'data_created': ['order 1'], 'setup_changes': ['flag a on']}
     if second == 'handoff':
         first['handoff'] = 'h.md'
@@ -120,6 +120,11 @@ def test_every_later_tester_joins_the_item_the_same_way(second):
         said = [c['prompt'] for c in calls if c['label'] == 'audit:F1'][0]
         assert '500 at times' in said and any(c.get('result') == 'NOT_TESTED' for c in rows.values() if isinstance(c, dict)), rows
         assert 'form a' in rows['C4']['observed'] and 'form b' in rows['C4']['observed'], rows
+        forms = [OPEN | {'id': 'C5'}, check('C5', 'PASS')]
+        for two in (forms, forms[::-1], [OPEN | {'id': 'C5', 'observed': o} for o in 'ab']):   # two forms of one check from one tester: the untested one stays
+            _, rows, calls, _ = one_testy({'test:F1': {**checks('F1', *pad, check('C3', 'PASS_WITH_NOTE', observed='label odd')), 'handoff': 'h.md'}, 'handoff:F1': checks('F1', *two, check('C3', 'PASS_WITH_NOTE', observed='500 at times')),
+                                           'audit:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}, 'retest-strong:F1': checks('F1', OPEN | {'id': 'C5'})})
+            assert 'NOT_TESTED' in json.dumps(rows) and all(n in next(c['prompt'] for c in calls if c['label'] == 'audit:F1') for n in ('label odd', '500 at times')), rows
 
 
 @pytest.mark.real
