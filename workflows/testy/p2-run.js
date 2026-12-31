@@ -419,7 +419,8 @@ async function runItem(it, idx, L) {
    const open = c && d.defect && (d.own === false ? /^(NOT_TESTED|PENDING)$/.test(c.result) : c.result === 'FAIL' && ['new', 'other'].includes(c.defect)) ? c : null   // the check keeps its own state: a row beside it
    if ((!c || open) && (d.defect || d.notExercised)) {   // it names a finding (F<n>) or nothing we know: a row of its own, on the task its text names
     const about = String((/^F\d+$/.test(d.id) && (res.findings || [])[d.id.slice(1) - 1]) || ''), said = `${about} ${d.part || ''} ${d.reason}`
-    const t = (open && { id: open.subtask_id }) || (it.subtasks || []).find((s) => said.split(/[^\w-]+/).includes(s.id)) || (it.subtasks || [])[0] || {}
+    const words = said.split(/[^\w-]+/), sub = (id) => (it.subtasks || []).find((s) => s.id === id), at = (id) => sub((res.checks.find((x) => x.id === id) || {}).subtask_id)
+    const t = (open && { id: open.subtask_id }) || words.map(sub).find(Boolean) || at(d.sameAs) || words.filter((w) => /[a-z]/i.test(w) && /\d/.test(w)).map(at).find(Boolean) || (it.subtasks || [])[0] || {}   // the task named, else that of a check named
     if (d.defect && told(d, t.id || '')) { lost.push(`${d.id} (its defect is a new defect or a failed check)`); continue }
     c = { id: d.id, subtask_id: t.id || '', screen: (about || d.part || d.reason).slice(0, 80) }
     if (!about && !open) odd.push(d.id)
