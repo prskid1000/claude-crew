@@ -359,6 +359,10 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'does not show' in capsys.readouterr().out and len(handed) == n
     new = g('ls-remote', 'origin', 'refs/heads/deploy/crit-pick-9').split()[0]
     assert new != old and g('rev-parse', f'{new}^') == g('rev-parse', 'origin/crit')
+    g('checkout', '-q', '-b', 'typed', new), put('hand.txt', 'typed', 'by hand'), g('push', '-q', 'origin', 'HEAD:deploy/crit-pick-9')   # a commit typed on the pick branch stays
+    hand = g('rev-parse', 'HEAD')
+    assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'holds other work' in capsys.readouterr().out and g('ls-remote', 'origin', 'refs/heads/deploy/crit-pick-9').split()[0] == hand
+    g('push', '-q', 'origin', '-f', f'{new}:refs/heads/deploy/crit-pick-9')
     reply['mr.get'] = {**reply['mr.get'], 'sha': new}
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0 and len(handed) == n + 1 and len(made) == 2
     g('push', '-q', 'origin', f'{base}:refs/heads/other')

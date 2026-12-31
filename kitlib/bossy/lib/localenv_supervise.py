@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-277 spike · L280-612 status · L615-634 waits · L637-650 cpu
+Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-277 spike · L280-615 status · L618-637 waits · L640-653 cpu
 """
 import contextlib, datetime, json, os, re, socket, subprocess, time
 import os.path as osp
@@ -268,8 +268,8 @@ def spike_flag(lg, envs, auto_fix=False, known=(), sw=None):
         return {'level': 'WATCH', 'what': f"ERROR SPIKE: {cnt} new error line(s) in {lg['path']}", 'action': f"first: {lg['first']}", **cells}
     if lg['cls'] == 'startup' and lg.get('dep') and ev:
         up = _answers(lg['dep'])
-        if up and auto_fix and not _is_up(ev, svc) and retry_due(lg['path']):   # once per log per window; a service that runs is somebody's
-            return _restart(ev, svc, lg['dep'], sw)
+        if up and auto_fix and not _is_up(ev, svc) and retry_due(key := f"pending {ev['env']}/{svc}"):   # once per service per window; a service that runs is somebody's
+            return {**_restart(ev, svc, lg['dep'], sw), 'restarted': key}
         if not up:
             return {'level': 'ACT', 'pending': f"{ev['env']}/{svc}", 'dep': lg['dep'], 'what': f"ERROR SPIKE: {where} failed to start: {lg['dep']} is down: {lg['first']}", 'action': f"Bring {lg['dep']} up; the server's next sweep restarts {svc} once.",
                     'kind': cells['kind'], 'who': cells['who'], 'problem': f"{svc} failed to start: {lg['dep']} is down", 'next': f"bring {lg['dep']} up"}
@@ -568,8 +568,9 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
 
 def _kept(f):
     """(the dict a cache file holds, whether it may be written over): a file that is there and gives no text is held by somebody, never empty."""
-    d = jsonio.read_json(f)
-    return (d if isinstance(d, dict) else {}), isinstance(d, dict) or not osp.exists(f) or jsonio.read_text(f) is not None
+    t = jsonio.read_text(f)   # one read: held now and free a moment later must not read as empty
+    d = jsonio.loads_or_text(t) if t is not None else None
+    return (d if isinstance(d, dict) else {}), t is not None or not osp.exists(f)
 
 
 def log_spikes(envs, auto_fix=False, sw=None):
@@ -599,6 +600,8 @@ def log_spikes(envs, auto_fix=False, sw=None):
         if x:
             if 'pending' in x:
                 sizes[f"pending {x.pop('pending')}"] = x.pop('dep')
+            if (key := x.pop('restarted', '')) and x['level'] == 'INFO':   # done here: not once more below
+                sizes.pop(key, None)
             out.append(x)
     for k, dep in ((k, v) for k, v in sizes.items() if k.startswith('pending ')):
         en, _, svc = k[8:].partition('/')
