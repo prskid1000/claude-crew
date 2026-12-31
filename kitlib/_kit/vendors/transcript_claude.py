@@ -2,8 +2,8 @@
 when adapters.load('transcript', 'claude') imports it. The tail reader is _kit/status.py transcript_tail.
 Usage: imported by _kit.adapters.load (no CLI). Exit codes: none (library).
 
-Sections: L15-37 _tool_what · L40-42 _root · L45-94 _last · L97-100 _text · L103-109 _first · L118-125 _slot · L128-133 _through ·
-  L136-181 _feed_line · L184-217 _feed · L220-226 _thinks · L229-232 _meta"""
+Sections: L15-37 _tool_what · L40-42 _root · L45-60 _open_calls · L63-113 _last · L116-119 _text · L122-128 _first ·
+  L137-144 _slot · L147-152 _through · L155-200 _feed_line · L203-236 _feed · L239-245 _thinks · L248-251 _meta"""
 import contextlib, glob, itertools, os, re
 import os.path as osp
 
@@ -40,6 +40,24 @@ def _tool_what(u):
 def _root(a, verb):
     from ..config import conf
     return {'dir': os.environ.get('KIT_TRANSCRIPTS') or conf().claude_project_dir, 'filter': '*.jsonl'}
+
+
+def _open_calls(raw):
+    """[[tool, start time]] of the newest assistant message's calls that no result answers yet."""
+    done, out, mid = set(), [], None
+    for ln in reversed(raw.split('\n')):
+        if '"tool_result"' in ln:
+            done |= set(re.findall(r'"tool_use_id":\s*"([^"]+)"', ln))
+            continue
+        o = jsonio.loads_or_text(ln) if '"assistant"' in ln else None
+        m = o.get('message') if isinstance(o, dict) and o.get('type') == 'assistant' else None
+        if not isinstance(m, dict):
+            continue
+        if mid is not None and m.get('id') != mid:
+            break
+        mid = m.get('id') or ''
+        out += [[s_(x.get('name')), s_(o.get('timestamp'))] for x in m.get('content') or [] if isinstance(x, dict) and x.get('type') == 'tool_use' and x.get('id') not in done]
+    return out
 
 
 def _last(a, verb):
@@ -83,6 +101,7 @@ def _last(a, verb):
     s['killed'], s['waits'] = fin.startswith('[Request interrupted by user'), fin.startswith('WAITING:')   # stopped on purpose (TaskStop, Esc); its turn ended on a wait
     s['cut'] = '"isApiErrorMessage":true' in end   # died on a usage limit or an API error
     raw, outs = s['raw'], []
+    s['calls'] = _open_calls(raw)
     for m in re.finditer(r'tasks(?:\\\\|/)\w+\.output', raw):   # scan back to the quote: a forward regex backtracks for seconds
         i = max(raw.rfind(ch, 0, m.start()) for ch in '"<> ') + 1
         outs.append(raw[i:m.end()].replace('\\\\', '\\'))

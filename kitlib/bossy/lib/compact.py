@@ -7,8 +7,8 @@ Usage: python -X utf8 <kit>/kitlib/bossy/lib/compact.py before | after < hook in
        compact find -Text "<word>" [-Max 8] | -At <n>: your own transcript, newest first, secrets masked; compact check [-Since 24h]: each compaction: did
        before and after run, sizes, ids missing, what the next CALLS calls did; compact sections [-Fix]: the generated Compact instructions.
 Exit codes: hooks 0 always (a fault goes to the kit fault log, never stops a compaction); find, check, sections: 0 ok · 1 none found, stale · 2 usage.
-Sections: L21-91 state and conditions · L94-266 transcript · L269-365 put back · L368-495 ids · L498-654 hooks · L657-704 record ·
-  L707-901 verb"""
+Sections: L21-91 state and conditions · L94-285 transcript · L288-384 put back · L387-514 ids · L517-673 hooks · L676-723 record ·
+  L726-920 verb"""
 import contextlib, glob, hashlib, json, mmap, os, re, sys, textwrap, time
 import os.path as osp
 from typing import Literal
@@ -92,8 +92,25 @@ def rules(P, k, group, stage=''):
 
 
 # ---- transcript: its lines, the messages of a run, the calls of a stretch
+CHOSEN = b'"toolUseResult":{"questions":['
+
+
+def chosen(d):
+    """The owner's answers to choice questions, each with its question, '' = this row is none: the fields Claude Code itself writes beside the result, no text a tool returned."""
+    r, c = d.get('toolUseResult'), (d.get('message') or {}).get('content')
+    said = str(c[0].get('content') or '') if isinstance(c, list) and len(c) == 1 and isinstance(c[0], dict) else ''
+    if d.get('type') != 'user' or not isinstance(r, dict) or not isinstance(r.get('answers'), dict) or not re.match(r'(?:Your|The user) ', said):
+        return ''
+    notes = r.get('annotations') if isinstance(r.get('annotations'), dict) else {}
+    note = lambda q: f" (note: {n})" if isinstance(notes.get(q), dict) and (n := notes[q].get('notes')) else ''
+    return '\n'.join(f'Asked: {q}\nAnswer: {a}{note(q)}' for q, a in r['answers'].items())
+
+
 def _may_hold(b):
-    """A raw transcript line that can hold a message or a boundary; a tool's result (most of a file's bytes) never: anyone can write a MESSAGE line there."""
+    """A raw transcript line that can hold a message or a boundary; a tool's result (most of a file's bytes) never: anyone can write a MESSAGE line there.
+    But the owner's answers to a choice question are one (chosen)."""
+    if CHOSEN in b:
+        return True
     if b'"type":"tool_result"' in b[:2000] or len(b) > 1200 and b'"type":"assistant"' in b[:400] + b[-800:] or b'"type":"tool_result"' in b:   # the head first: a result can be megabytes
         return False
     return b'"type":"user"' in b or b'"queued_command"' in b or b'"compact_boundary"' in b or b'MESSAGE for ' in b
@@ -199,6 +216,8 @@ def messages(lines, main=False, boss='whoever started you', workflow=False, bad=
 
     def row(n, s):
         user = '"type":"user"' in s and '"type":"tool_result"' not in s and '"isCompactSummary":true' not in s
+        if CHOSEN.decode() in s and (t := chosen(d := _load(s))):
+            return add(n, str(d.get('timestamp') or ''), 'whoever started this session' if str(d.get('entrypoint') or '').startswith('sdk') else 'owner', t)
         if not user and '"queued_command"' not in s and not ('MESSAGE for ' in s and '"hook_additional_context"' in s):
             return
         d = _load(s)

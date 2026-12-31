@@ -149,3 +149,49 @@ def test_host_failure_says_why_on_stderr(kit, run, tmp_path):
     hl1 = run('crafty', 'host', 'mr.list', '{"repo":"shop","state":"opened"}').stdout.strip()
     out = r.stdout + r.stderr
     assert re.search(r'(?m)^null', out) and re.search(r'host mr\.create failed: mr\.create exit 3: .*409 branch already has an MR', out) and hl1 == '[{"iid":1}]'
+
+
+def test_same_place_is_host_port_and_no_step_down_from_https():
+    from _kit import net
+    same = net.same_place
+    assert same('https://h/a', 'https://H:443/b') and same('http://h/a', 'https://h/a') and same('http://h:80/a', 'http://h/b')
+    assert not any(same(a, b) for a, b in (('https://h/a', 'http://h/a'), ('https://h/a', 'https://x.h/a'), ('http://h:1/a', 'http://h:2/a'), ('https://h/a', 'https://h@evil/a'), ('https://h/a', 'https://h:x/a')))
+
+
+STACK = {'state': 'merged', 'iid': 4, 'target_branch': 'feat/base', 'merged_at': '2026-01-02T10:00:00Z', 'merge_commit_sha': 'a' * 40}
+UP = {'iid': 7, 'source_branch': 'feat/base', 'target_branch': 'main', 'merged_at': '2026-01-03T10:00:00Z', 'merge_commit_sha': 'c' * 40}
+TO_ST = {**UP, 'target_branch': 'staging'}
+
+
+@pytest.mark.parametrize('mr, ups, base, want', [
+    ({**STACK, 'target_branch': 'main'}, {}, None, ('main', 'a')),                                       # on the line itself: nothing asked
+    ({**STACK, 'target_branch': 'staging'}, {}, None, ('staging', 'a')),                                  # a deploy branch
+    (STACK, {'feat/base': []}, 'b', {}),                                                                  # not merged on: waits
+    (STACK, {'feat/base': [UP]}, 'b', ('main', 'c')),
+    (STACK, {'feat/base': [{**UP, 'merged_at': '2026-01-01T10:00:00Z'}]}, 'b', {}),                       # that merge came before it
+    (STACK, {'feat/base': [{**UP, 'target_branch': 'feat/top'}], 'feat/top': [{**UP, 'source_branch': 'feat/top', 'merge_commit_sha': 'd' * 40, 'merged_at': '2026-01-04T10:00:00Z'}]}, 'b', ('main', 'd')),
+    (STACK, {'feat/base': [{**UP, 'target_branch': 'feat/top'}], 'feat/top': []}, 'b', {}),
+    (STACK, {'feat/base': [TO_ST]}, 'b', {}), (STACK, {'feat/base': [TO_ST], 'staging': [{**UP, 'source_branch': 'staging'}]}, 'b', {}),   # a deploy branch carries nothing
+    (STACK, {'feat/base': [TO_ST, UP]}, 'b', ('main', 'c')), (STACK, {'feat/base': [{**UP, 'target_branch': 'rel'}, UP]}, 'b', ('main', 'c')),   # from: rel, a main line first
+    (STACK, {'feat/base': []}, 'a', ('main', 'a')),                                                       # brought there with no merge request
+    (STACK, {}, 'b', None), (STACK, {'feat/base': []}, None, None)])                                      # the host did not answer
+def test_a_merge_into_another_branch_counts_from_when_that_branch_is_on_the_line(kit_conf, monkeypatch, mr, ups, base, want):
+    """N287: merged into a feature branch is on no line: on_line says waits ({}), unknown (None), or the line and the commit that carried it."""
+    from _kit import host as hst
+    for k, v in (('FAILED', {}), ('LAST_FAILED', False), ('LAST_ERROR', '')):
+        monkeypatch.setattr(hst, k, v)
+    kit_conf({'repos': [{'name': 'web', 'target': 'main', 'deploys': [{'target': 'st', 'branch': 'staging', 'from': ['rel']}]}]})
+    asked = []
+
+    def invoke(verb, a=None, no_memo=False):
+        asked.append(verb)
+        v = ups.get(a['source_branch']) if verb == 'mr.list' else {'id': base * 40} if base else None
+        if v is None:
+            hst._fail('host down')
+        return v
+    monkeypatch.setattr(hst, 'invoke', invoke)
+    got = hst.on_line('web', 'g/web', mr)
+    assert (got if not got else (got['target_branch'], got['merge_commit_sha'][0])) == want
+    assert bool(asked) == (mr['target_branch'] == 'feat/base')
+    kit_conf({'repos': [{'name': 'web'}]})
+    assert hst.on_line('web', 'g/web', mr) == mr   # no line configured: nothing to hold against

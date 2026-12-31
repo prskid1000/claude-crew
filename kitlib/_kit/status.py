@@ -2,13 +2,13 @@
 supervise / board. Transcript adapters: vendors/transcript_claude.py, vendors/transcript_none.py (adapters.load imports them;
 transcript_tail here is their reader). Times are naive local datetimes.
 Workflow folders are path strings. Each def names its old function.
-Sections: L19-51 times · L54-168 workflows · L171-273 files · L276-414 transcripts · L417-519 cells
+Sections: L19-51 times · L54-168 workflows · L171-272 files · L275-413 transcripts · L416-518 cells
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, fnmatch, glob, json, os, re, time
 import os.path as osp
 
 from . import adapters, clock, paths
-from .jsonio import read_json, write_atomic
+from .jsonio import read_json, read_text, write_atomic
 from .markdown import s_
 from .os_ import memo
 
@@ -197,9 +197,8 @@ def read_json_files(d, filter_='*.json', max_age_hours=0):
         m = was.get(f) if was else None
         if not (m and m['t'] == st.st_mtime_ns and m['n'] == st.st_size):
             try:
-                with open(f, encoding='utf-8-sig', errors='replace') as fh:
-                    o = json.loads(fh.read().strip() or 'null')
-            except (OSError, ValueError):
+                o = json.loads((read_text(f) or '').strip() or 'null')
+            except ValueError:
                 continue
             if not o and not isinstance(o, dict):
                 continue
@@ -330,9 +329,9 @@ def tail_cached(kind, f):
     st = os.stat(full)
     sig = f'{st.st_size}|{int(st.st_mtime * 10 ** 7) + 621355968000000000}'
     c = _TAILS['cache'].get(full)
-    if c and str(c.get('sig')) == sig and 'cut' in c:   # a copy from before the key: read again
+    if c and str(c.get('sig')) == sig and 'calls' in c:   # a copy from before the key: read again
         s = {'file': full, 'at': datetime.datetime.fromtimestamp(st.st_mtime), 'tool': str(c.get('tool') or ''), 'what': str(c.get('what') or ''),
-             'say': str(c.get('say') or ''), 'ended': bool(c.get('ended')), 'killed': bool(c.get('killed')), 'waits': bool(c.get('waits')), 'cut': bool(c['cut']), 'version': str(c.get('version') or ''), 'outs': list(c.get('outs') or [])}
+             'say': str(c.get('say') or ''), 'ended': bool(c.get('ended')), 'killed': bool(c.get('killed')), 'waits': bool(c.get('waits')), 'cut': bool(c.get('cut')), 'calls': list(c['calls'] or []), 'version': str(c.get('version') or ''), 'outs': list(c.get('outs') or [])}
         for o in s['outs']:
             if osp.exists(o) and datetime.datetime.fromtimestamp(osp.getmtime(o)) > s['at']:
                 s['at'] = datetime.datetime.fromtimestamp(osp.getmtime(o))
@@ -340,7 +339,7 @@ def tail_cached(kind, f):
     s = adapters.invoke('transcript', 'claude', 'last', {'file': f})
     if not s:
         return None
-    _TAILS['cache'][full] = {'sig': sig, 'tool': s.get('tool'), 'what': s.get('what'), 'say': s.get('say'), 'ended': bool(s.get('ended')), 'killed': bool(s.get('killed')), 'waits': bool(s.get('waits')), 'cut': bool(s.get('cut')),
+    _TAILS['cache'][full] = {'sig': sig, 'tool': s.get('tool'), 'what': s.get('what'), 'say': s.get('say'), 'ended': bool(s.get('ended')), 'killed': bool(s.get('killed')), 'waits': bool(s.get('waits')), 'cut': bool(s.get('cut')), 'calls': s.get('calls') or [],
                              'version': s.get('version'), 'outs': list(s.get('outs') or []), 'seen': paths.kit_stamp()}
     _TAILS['dirty'] = True
     return s

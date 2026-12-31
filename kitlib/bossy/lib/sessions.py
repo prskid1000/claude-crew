@@ -1,7 +1,7 @@
 """Multi-session coordination registry: heartbeat ownership, run locks, task claims, and handoffs.
 Usage: from bossy.lib import sessions; health runs hooks 'register_session' and 'sessions_line'.
 Exit codes: none (library).
-Sections: L12-88 heartbeat · L91-247 sessions · L250-430 claude processes · L433-474 handoffs"""
+Sections: L12-88 heartbeat · L91-247 sessions · L250-431 claude processes · L434-475 handoffs"""
 import os, re
 import os.path as osp
 
@@ -417,9 +417,10 @@ def beat_holder(late=False):
 
 def task_claims(run):
     """Map tasks actively worked by builders in other runs -> {task: 'run <r> (agent <a>, beat HH:mm)'}."""
-    bm, c = util.fparam('idle.beatMinutes'), {}
-    act = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type') or '') in ('devy', '') and b.get('run')
-           and b['run'] != run and _mins(b.get('beat')) < bm and util.holder_alive(b) is not False]
+    from bossy.lib import board
+    bm, c, every = util.fparam('idle.beatMinutes'), {}, board.rows()
+    act = [b for b in every if b.get('status') != 'left' and str(b.get('type') or '') in ('devy', '') and b.get('run')
+           and b['run'] != run and util.holder_alive(b) is not False and (_mins(b.get('beat')) < bm or board._tx_moved(b, every))]
     runs = {b['run'] for b in act}
     selfs = [x for x in util.read_json_files(paths.kit_path('launches'), 'self-*.json') if not x.get('completed') and x.get('run') in runs]
     for b in act:

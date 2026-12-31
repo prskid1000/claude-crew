@@ -2,7 +2,7 @@
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
 Sections: L21-47 helpers · L50-118 report · L121-279 flags · L282-383 board messages · L386-395 inbox · L398-473 supervise out ·
-  L476-587 transcripts · L590-632 doing · L635-678 sweep · L681-990 status rows
+  L476-587 transcripts · L590-632 doing · L635-678 sweep · L681-993 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -15,7 +15,7 @@ from _kit.leases import msg_key
 from _kit.markdown import format_doc, md_cell, s_
 from _kit.params import add_obs as param_obs, num as pnum
 from _kit.status import _ctime, _dt, _mtime, _now, cell, limit_cell
-from bossy.lib.supervise_tick import flag_key, sorted_lists   # one home: Get-KitFlagKey / Get-KitSortedLists
+from bossy.lib.supervise_tick import counts_out, flag_key, sorted_lists   # one home: Get-KitFlagKey / Get-KitSortedLists
 
 
 # ---- helpers: number text, lists, minutes, optional imports
@@ -158,10 +158,10 @@ def group_problem(g, c):
 
 
 def ack_text(text, no_sort=False, counts=True):
-    """ConvertTo-KitAckText: -Ack text pasted from the -Brief table, normalised (wraps, escapes, counts unless counts=False, shown lane names)."""
+    """ConvertTo-KitAckText: -Ack text pasted from the -Brief table, normalised (wraps, escapes, counts_out unless counts=False, shown lane names)."""
     t = s_(lane_text(s_(text))).lower()
     t = t if no_sort else sorted_lists(t)
-    return re.sub('[\\s\\\\|…·\'"`]', '', re.sub(r'\b\d+\b', '#', t) if counts else t)
+    return re.sub('[\\s\\\\|…·\'"`]', '', counts_out(t) if counts else t)
 
 
 _ALIKE = re.compile(r'^(.*?)\s*\(x\d+ alike, also: (.*)\)\s*$')
@@ -971,13 +971,15 @@ def status_rows(now=None, session=''):
             nxt = f"next: {ck['next']}"
         else:
             nxt = f'next: {np_on}' if np_on else None
-        prog = progress_at(e, st) if progress_at else (st or {}).get('created')
+        seen = latest([e.get('beat'), t.get('at')])
+        quiet = not seen or _mins(now, seen) >= min(stuck, pnum('idle.beatMinutes'))   # only then its files are asked: a git status per worktree was 27 of the 30 s of these rows (12-30)
+        prog = progress_at(e, st) if progress_at and quiet else (st or {}).get('created')
         rows.append(kst.set_status_state({
             'name': f"{agent} ({s_(e.get('type'))})", 'area': e.get('area'), 'run': run, 'session': e.get('session'), 'tx': t.get('file'),
             'task': ' · '.join(x for x in (st['label'] if on else '', s_(e.get('items')), s_(run)) if x), 'stopped': stopped, 'done': done,
-            'wait': w.get('why'), 'waitAt': w.get('at'), 'waitNext': w.get('next'), 'last': latest([e.get('beat'), t.get('at'), prog]),
+            'wait': w.get('why'), 'waitAt': w.get('at'), 'waitNext': w.get('next'), 'last': latest([seen, prog]),
             'doing': format_doing(t, ' · '.join(x for x in (ph, (ck or {}).get('step')) if x)), 'started': e.get('joined'), 'ended': crash or e.get('beat'),
-            'budget': budget, 'next': nxt}, now, stuck))
+            'budget': budget, 'next': nxt, 'calls': t.get('calls')}, now, stuck))
         by_tx[dup_key] = rows[-1]
     for st in [x for x in run_steps if not x['covered']]:
         w = step_wait(st) or {}
@@ -985,6 +987,7 @@ def status_rows(now=None, session=''):
         rows.append(kst.set_status_state({
             'name': f"{st['label'].split(':', 1)[-1].split('@')[0]} ({ty or 'step'})", 'run': st['run'], 'task': f"{st['label']} · {s_(st['run'])}",
             'wait': w.get('why'), 'waitAt': w.get('at'), 'waitNext': w.get('next'), 'last': st['tx']['at'] if st['tx'] else st['jt'],
-            'doing': format_doing(st['tx'], st['phase']), 'started': _ctime(st['tf']), 'next': f'next: {np}' if np else ''}, now, stuck))
+            'doing': format_doing(st['tx'], st['phase']), 'started': _ctime(st['tf']), 'next': f'next: {np}' if np else '',
+            'calls': (st['tx'] or {}).get('calls')}, now, stuck))
     kst.save_tail_cache()
     return rows

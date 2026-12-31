@@ -994,7 +994,7 @@ def leave_miss(session, agent, run, force, rows, stale_min):
     own = sorted([r for r in rows if agent and not session and r.get('agent') == agent and (not run or r.get('run') == run)], key=lambda r: _s(r.get('beat')))
     opn = [r for r in own if r.get('status') != 'left']
     if opn:
-        return {'code': 1, 'text': f"board leave -Force: {agent} ({opn[-1].get('session')}) beat {int(util.minutes_since(opn[-1].get('beat')) or 0)} min ago in a live session: kept (-Force leaves a row quiet for {_s(stale_min)} min or whose session process is gone; a stopped run: bossy.py launch -Done -RunId <id> leaves its rows)"}
+        return {'code': 1, 'text': f"board leave -Force: {agent} ({opn[-1].get('session')}) beat {int(util.minutes_since(opn[-1].get('beat')) or 0)} min ago in a live session: kept (-Force leaves a row whose beat and transcript are quiet for {_s(stale_min)} min or whose session process is gone; a stopped run: bossy.py launch -Done -RunId <id> leaves its rows)"}
     if own:
         r = own[-1]
         why = next((w for w in ('crashed', 'finished', 'takenOverAt', 'paused', 'stopped') if r.get(w)), '')

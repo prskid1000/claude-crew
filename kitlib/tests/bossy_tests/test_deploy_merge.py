@@ -74,14 +74,40 @@ def test_merge_reuses_its_clean_worktree(kit_env, monkeypatch, tmp_path):
     assert dm.deploy_reusable('/repo', 'deploy/staging', 'staging') == ''
 
 
+@pytest.mark.parametrize('broken, code', [('', 0), ('checkout', 1), ('add', 1), ('blob', 1)])
+def test_a_conflict_counts_as_solved_only_with_the_source_file_staged(kit_env, monkeypatch, tmp_path, capsys, broken, code):
+    """N185: a checkout --theirs or add that fails, or leaves another content staged, is UNRESOLVED: never committed with its conflict marks."""
+    from bossy.lib import deploy_merge as dm, util
+    kit = []
+
+    def git(*a, cwd=None, **k):
+        a = tuple(str(x) for x in a)
+        if a[0] == broken:
+            return ExeResult(128, '', 'fatal: index.lock exists')
+        if a[0] == 'merge':
+            return ExeResult(1, 'CONFLICT (content): a.py', '')
+        if a[0] == 'rev-parse':
+            return ExeResult(0, {'origin/staging:a.py': 'old', 'c1:a.py': 'old', 'origin/main:a.py': 'new', ':a.py': 'marks' if broken == 'blob' else 'new'}.get(a[-1], ''), '')
+        out = {'worktree': f'worktree {tmp_path}\nbranch refs/heads/deploy/staging', 'diff': 'a.py' if '--diff-filter=U' in a else '',
+               'rev-list': 'c1' if '-n' in a else '0' if 'HEAD' in a[-1] else '3'}.get(a[0], '')
+        return ExeResult(0, out, '')
+    monkeypatch.setattr(util, 'git', git)
+    monkeypatch.setattr(util, 'kit_cmd', lambda *a, **k: kit.append(a[1]) or ExeResult(0, '', ''))
+    assert dm._branch(_ctx(mr=False)) == code
+    out = capsys.readouterr().out
+    assert ('UNRESOLVED' in out, bool(kit), 'auto: a.py' in out) == ((True, False, False) if broken else (False, True, True)), out
+
+
 def test_pushed_merge_is_reused_not_refused(kit_env, monkeypatch, tmp_path):
     """A squash-merged deploy (its commit on origin/<br>, not in origin/<to>) is reset, never REFUSED; an unpushed resolution still is."""
     from bossy.lib import deploy_merge as dm, util
-    pushed = {'v': '0'}
+    pushed, held, marked = {'v': '0'}, 1, ['origin/staging']
 
     def git(*a, cwd=None, **k):
         if a[0] == 'merge-base':
-            return ExeResult(1, '', '')
+            return ExeResult(held, '', '')
+        if a[0] == 'diff':
+            return ExeResult(2, 'a.py:3: leftover conflict marker' if a[2] in marked else '', '')
         out = {'worktree': f'worktree {tmp_path}\nbranch refs/heads/deploy/staging', 'rev-list': pushed['v'] if 'origin/deploy/staging..HEAD' in a else '1'}.get(a[0], '')
         return ExeResult(0, out, '')
     monkeypatch.setattr(util, 'git', git)
@@ -90,6 +116,10 @@ def test_pushed_merge_is_reused_not_refused(kit_env, monkeypatch, tmp_path):
     pushed['v'] = '1'
     assert dm.deploy_resolved('/repo', 'deploy/staging', 'origin/main', 'staging').startswith('REFUSED')
     assert dm.deploy_reusable('/repo', 'deploy/staging', 'staging') == ''
+    held = 0   # the resolution holds both sides now
+    assert dm.deploy_resolved('/repo', 'deploy/staging', 'origin/main', 'staging') == str(tmp_path)   # the source has such a line itself
+    marked.append('origin/main')   # its own marks (N185)
+    assert 'conflict marks left' in dm.deploy_resolved('/repo', 'deploy/staging', 'origin/main', 'staging')
 
 
 def test_config_refusals_exit_1(kit_env, kit_conf, capsys, tmp_path, monkeypatch):

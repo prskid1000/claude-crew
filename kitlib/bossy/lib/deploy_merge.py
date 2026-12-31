@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-546 helpers · L549-654 list · L657-961 merge · L964-1103 mr · L1106-1207 pick · L1210-1256 resume"""
+Sections: L19-546 helpers · L549-654 list · L657-966 merge · L969-1108 mr · L1111-1212 pick · L1215-1265 resume"""
 import collections, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -935,9 +935,14 @@ def _branch(c):
                     if util.git('rev-parse', f'{cm}:{f}', cwd=wt).out.strip() == theirs:
                         known = True
                         break
+            if known and _ok(util.git('checkout', '--theirs', '--', f, cwd=wt)) and _ok(util.git('add', '--', f, cwd=wt)):
+                now, want = (util.git('rev-parse', x, cwd=wt) for x in (f':{f}', f'{src}:{f}'))
+                known = _ok(now) and _ok(want) and now.out.strip() == want.out.strip()   # what is staged, not what the calls say
+                if not known:
+                    util.git('checkout', '-m', '--', f, cwd=wt)   # its conflict back: `git add` had marked it solved
+            else:
+                known = False
             if known:
-                util.git('checkout', '--theirs', '--', f, cwd=wt)
-                util.git('add', '--', f, cwd=wt)
                 print(f'auto: {f} (deploy copy = an older {from_} version -> took {from_})')
             else:
                 left.append(f)
@@ -1253,4 +1258,8 @@ def deploy_resolved(repo, br, src, to):
             return ''
         why = f'origin/{to} (it moved: merge it in there)' if not has_to else f'{src} (the source moved: re-run with -Commit <the source commit it merged>)'
         return f'REFUSED deploy merge: {p} ({br}) holds {own} resolved commit(s) without {why}, or remove the worktree to start over; nothing merged'
+    marks = lambda base: [x for x in util.git('diff', '--check', base, 'HEAD', cwd=p).out.splitlines() if 'leftover conflict marker' in x]
+    theirs = marks(src)
+    if bad := [x for x in marks(f'origin/{to}') if x in theirs]:   # in neither side: the resolution left it
+        return f"REFUSED deploy merge: conflict marks left in {p} ({br}): {'; '.join(bad[:5])}: fix and commit them (crafty.py wt commit -Dir {p}); nothing merged"
     return p

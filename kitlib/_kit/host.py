@@ -2,20 +2,21 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L32-71 basics · L74-211 kinds · L214-535 helpers · L538-783 verbs · L786-884 refs · L887-1193 repos
+Sections: L33-72 basics · L75-248 kinds · L251-572 helpers · L575-830 verbs · L833-931 refs · L934-1240 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
 import urllib.parse
 
 from . import adapters, paths
+from .clock import epoch
 from .config import conf, setting, split_list, value
 from .fmt import as_list
 
 _TL = threading.local()   # .n: this thread's failed calls, .down: those the network lost
 LAST_FAILED = False   # $global:KitHostFailed: the last invoke() failed (crafty host prints null + 'host <verb> failed: <err>')
 LAST_ERROR = ''       # $global:KitHostError
-FAILED = {}           # a read that failed on the network, by verb + args -> (at, error): asked again after 60 s, never an answer
+FAILED = {}           # a read that failed on the network, by verb + args -> (at, error): asked again after 60 s, never an answer; by host: (at, error, the one read that hung in a supervise beat, '' = two did, no answer between)
 MEMO = {}             # $global:KitHostMemo: 90 s per verb + args
 FETCHED = {}          # $global:KitFetched: git fetch memo (10 min)
 _ST = {'ctx': None, 'warned': False, 'names': None}
@@ -170,6 +171,42 @@ def main_lines(repo):
     t = repo_conf(repo, 'targets', []) or []
     out = [repo_conf(repo, 'target', '')] + [x.get('branch') for x in (t if isinstance(t, list) else [t]) if isinstance(x, dict)]
     return list(dict.fromkeys(str(x) for x in out if x))
+
+
+def on_line(repo, project, mr, depth=4):
+    """A merged MR as its main line sees it: itself when its target is a main line, a deploys[].from or deploy branch of <repo> (or none is configured).
+    Merged into another branch: with the main line (or from) and the commit that carried that branch there, a deploy branch carries nothing; {}: that branch waits; None: the host did not say."""
+    mains, tb = main_lines(repo), _s(mr.get('target_branch'))
+    deploys = [d for d in repo_conf(repo, 'deploys', []) or [] if isinstance(d, dict)]
+    lines, own = [*mains, *(str(b) for d in deploys for b in split_list(d.get('from') or []))], {str(d.get('branch') or '') for d in deploys}
+    if not mains or not tb or tb in lines or tb in own:
+        return mr
+    sha_of = lambda m: _s(m.get('squash_commit_sha') or m.get('merge_commit_sha') or m.get('sha'))
+    here = lambda line, sha: {**mr, 'target_branch': line, 'squash_commit_sha': sha, 'merge_commit_sha': sha}
+    look, seen = [(tb, epoch(mr.get('merged_at')))], {tb}
+    for _ in range(depth):   # a branch on a branch: each merged after the one it carries
+        up = []
+        for branch, at in look:
+            ms = invoke('mr.list', {'repo': project, 'source_branch': branch, 'state': 'merged', 'per_page': 20})
+            if not isinstance(ms, list):
+                return None
+            for m in sorted((x for x in ms if isinstance(x, dict)), key=lambda x: _s(x.get('target_branch')) not in mains):   # a main line first
+                if m.get('source_branch') != branch or m.get('fork') or epoch(m.get('merged_at')) < at:
+                    continue
+                to = _s(m.get('target_branch'))
+                if to in lines and sha_of(m):
+                    return here(to, sha_of(m))
+                if to not in seen and to not in own:
+                    seen.add(to)
+                    up.append((to, epoch(m.get('merged_at'))))
+        look = up
+    for line in mains:   # brought there with no merge request
+        b = invoke('repo.base', {'repo': project, 'a': sha_of(mr), 'b': line})
+        if not isinstance(b, dict) or not b.get('id'):
+            return None
+        if _s(b['id']) == sha_of(mr):
+            return here(line, sha_of(mr))
+    return {}
 
 
 def resolve_target(repo, paths_=()):
@@ -598,6 +635,7 @@ def invoke(verb, a=None, no_memo=False):
     failed is None (_answer), never [] (none there), and never kept as an answer."""
     global LAST_FAILED, LAST_ERROR
     LAST_FAILED, LAST_ERROR, n, down = False, '', fails(), _downs()
+    from .net import net_timeout
     a = a if a is not None else {}
     t = _s(a.get('type') or host_type()).lower()
     ci = ci_type(a.get('repo'), t) if t else str(setting('ci.type', '')).lower()
@@ -617,7 +655,8 @@ def invoke(verb, a=None, no_memo=False):
         a['method'] = _s(repo_conf(a.get('repo'), 'mergeMethod', 'squash'))
     kind, name, v2 = ('ci', ci, verb[3:]) if verb.lower().startswith('ci.') else ('git-host', t, verb)
     mk = f"{name}|{verb}|{'&'.join(f'{k}={_s(a[k])}' for k in sorted(a, key=str.lower))}"
-    bf, t0 = _beat_memo(mk) if verb in BEAT_SHARED and not no_memo else '', time.time()
+    bf, t0, beat = _beat_memo(mk) if verb in BEAT_SHARED and not no_memo else '', time.time(), os.environ.get('KIT_API_BEAT') or 'plan-'   # a deploy plan: a person waits for its answers
+    hung = lambda: x[2] if (x := FAILED.get(name)) and time.time() - x[0] < 300 else None   # param-ok: the next beat asks again
     if verb in _WRITES:
         MEMO.clear()
         FAILED.clear()
@@ -637,6 +676,9 @@ def invoke(verb, a=None, no_memo=False):
         if (x := FAILED.get(mk)) and time.time() - x[0] < 60:   # param-ok: a host that is down is not asked again by each caller of a sweep; a kept answer goes first
             _fail(x[1], True)
             return None
+        if not beat.startswith('plan-') and verb not in _LOCAL and hung() in ('', mk):   # 5 hung reads of 42 s filled a 240 s beat (12-30)
+            _fail((FAILED.get(name) or (0, 'the host hangs'))[1], True)   # .get: another thread's answer lifts it
+            return None
     ad = vendor(kind, name)
     if verb == 'ci.failure' and ad and 'failure' not in ad:
         v = ci_failure(a)
@@ -648,6 +690,10 @@ def invoke(verb, a=None, no_memo=False):
         v = _answer(verb, v, n)
         if v is None and verb in _SWEPT and not no_memo and _downs() != down:
             FAILED[mk] = (time.time(), LAST_ERROR)
+        if v is None and not beat.startswith('plan-') and _downs() != down and time.time() - t0 >= net_timeout():
+            FAILED[name] = (time.time(), LAST_ERROR, mk if hung() in (None, mk) else '')
+        elif v is not None and fails() == n and verb not in _LOCAL:
+            FAILED.pop(name, None)   # it answers
     if verb == 'mr.get' and isinstance(v, dict) and v.get('state') == 'opened' and (t != 'gitlab' or ci != 'gitlab'):
         k = fails()
         v['head_pipeline'] = invoke('ci.status', {'type': t, 'repo': a.get('repo'), 'sha': v.get('sha'), 'ref': v.get('source_branch'), 'n': a.get('n')}, no_memo)
@@ -681,6 +727,7 @@ def invoke(verb, a=None, no_memo=False):
 
 
 _SWEPT = ('mr.list', 'mr.changes', 'ci.runs', 'ci.jobs')   # asked by many callers in a row
+_LOCAL = ('mr.url', 'mr.parseRef', 'ci.parseUrl')   # they read text (ci.parseUrl on some hosts asks for an id too): a refused one reads as 'names none', so never refused
 BEAT_SHARED = ('mr.list', 'ci.runs')   # a supervise beat asks the same from several sections and children (17 mr.list, 12-21; the plan's runs twice, 12-28)
 _FINAL = ('mr.get', 'mr.changes')   # a merged MR's answer never changes: kept across beats (12-22: flags mr.changes 60 a beat)
 

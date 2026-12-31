@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-31 once · L34-288 io · L291-336 state · L339-448 tracking
+Sections: L10-31 once · L34-294 io · L297-342 state · L345-454 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -35,12 +35,13 @@ def once(key, make):
 
 def read_text(path):
     """the text, None when missing; a file that is not UTF-8 is read with replacement chars (never raises)."""
+    def read(errors='strict'):
+        with open(path, encoding='utf-8-sig', errors=errors) as fh:
+            return fh.read()
     try:
-        with open(path, encoding='utf-8-sig') as fh:
-            return fh.read()
+        return unheld(read, path)
     except UnicodeDecodeError:
-        with open(path, encoding='utf-8-sig', errors='replace') as fh:
-            return fh.read()
+        return unheld(lambda: read('replace'), path)
     except (OSError, TypeError):
         return None
 
@@ -159,15 +160,20 @@ def write_atomic(path, text, volatile=None):
             time.sleep(0.05)
 
 
-def _unheld(do):
+def unheld(do, path):
+    """do() reads path, tried again for 0.1 s while its replacement is under way (Windows refuses the open for some ms, 73 at most measured); a missing file raises at once."""
+    return _unheld(do, 20, 0.005) if not osp.isdir(path) else do()
+
+
+def _unheld(do, tries=40, gap=0.05):
     """do(), tried again for 2 s while another process holds the file (Windows: a reader, a scanner); a missing file raises at once."""
-    for i in range(41):
+    for i in range(tries + 1):
         try:
             return do()
         except PermissionError:
-            if i == 40:
+            if i == tries:
                 raise
-            time.sleep(0.05)
+            time.sleep(gap)
 
 
 def _sync(path, how):

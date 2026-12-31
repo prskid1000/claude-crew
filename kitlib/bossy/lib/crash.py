@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L25-100 records · L103-187 found · L190-361 ask · L364-515 derived · L518-671 answer"""
+Sections: L25-100 records · L103-186 found · L189-376 ask · L379-542 derived · L545-698 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -33,7 +33,7 @@ class _Recs:
     def __init__(self):
         from bossy.lib import board, launch
         self.rows = sorted(wu.rows(util.read_json_files(paths.kit_path('board'))), key=lambda b: str(b.get('beat') or ''))
-        self.launches = [{**r, 'name': _low(r.get('run') or launch.launch_run_name(r.get('args'))), 'parent': launch.parent_key(r.get('args')), 'ids': {_low(x) for x in (r.get('runId'), _leaf(r.get('wfDir'))) if x},
+        self.launches = [{**r, 'name': _low(r.get('run') or launch.launch_run_name(r.get('args')) or launch.launch_run_name(launch._file_args(r))), 'parent': launch.parent_key(r.get('args')), 'ids': {_low(x) for x in (r.get('runId'), _leaf(r.get('wfDir'))) if x},
                           'areas': [g for g in (r.get('args') if isinstance(r.get('args'), dict) else {}).get('agents') or [] if isinstance(g, dict) and g.get('id')]}
                          for r in util.read_json_files(paths.kit_path('launches')) if r.get('script')]
         self.held, self.stopped = stops.stops(), launch.stopped_runs(hours=AGE)
@@ -110,7 +110,7 @@ def _cut(b, recs):
     if not b.get('crashed') or b.get('status') != 'left' or b.get('paused') or b.get('stopped'):   # before its checkpoint is read: each join asks this of every row
         return False
     ck = wu.state(b)
-    return not _over(ck, b.get('joined')) and bool(ck or b.get('type') not in NO_ASK_TYPES)
+    return not _over(ck, b.get('joined')) and bool(ck or b.get('type') not in NO_ASK_TYPES) and not wu.landed(b)
 
 
 def _cut_at(r):
@@ -140,17 +140,16 @@ def _unit(run, area, kind, what, tasks, members, **k):
 
 def found(recs, asks=()):
     """Every unit a crash cut, with its members, as today's marks show it. A run another live session owns, or that a stop paused, is not cut."""
-    from bossy.lib import sessions
+    from bossy.lib import launch, sessions
     out, did = [], set()
     worker = lambda b: b.get('type') != 'coordinator' and (b.get('type') not in NO_ASK_TYPES or bool(wu.state(b)))
     alone = lambda b, **k: _unit(b.get('run'), str(b.get('agent') or ''), 'agent', (m := _member(b, recs))['what'], m['tasks'], [m], **k)
     for s in recs.stopped:
         run, marks = _low(s['run']), [r for f in (s.get('selfFile'), s.get('file')) if f and (r := jsonio.read_json(f)) and r.get('crashed')]
-        if s.get('paused') or not marks or sessions.run_owner(s):
+        if s.get('paused') or not marks or launch.failed(s) or sessions.run_owner(s):
             continue
         did.add(run)
         cut, seen = max(map(_cut_at, marks), key=_ts), max((str(r.get('noticed') or _cut_at(r)) for r in marks), key=_ts)
-        from bossy.lib import launch
         every, rows = _areas(run, recs, asks), [b for (_, r), b in recs.newest.items() if r == run and worker(b)]
         gs = [g for g in (launch.run_args(s) or {}).get('agents') or [] if isinstance(g, dict) and g.get('id')]
         for g in gs:
@@ -225,6 +224,18 @@ def _to(m, state, why, at=''):
     return True
 
 
+AT_WORK = 'its run is at work'   # ended so, no answer: stopped later, it is asked about again
+
+
+def _uncut(u, m, mine, recs):
+    """Why this marked run was no crash after all: it ended with its own error, or it is at work since the mark; '' = it is cut."""
+    from bossy.lib import launch
+    if off := [s for s in recs.stopped if _low(s['run']) in _runs(u)]:
+        return 'it ended with its own error' if all(map(launch.failed, off)) else ''
+    on = any(not (r.get('completed') or r.get('paused')) and (util.holder_alive(r) is True or _resumed(r, {'pickedAt': m['noticed']})) for r in mine)
+    return AT_WORK if on else ''
+
+
 def _event(u, m, recs):
     """What happened to this member since its last event: back at work, finished, or another agent has its work -> True when its state moved."""
     if m['state'] == 'ended':
@@ -233,6 +244,8 @@ def _event(u, m, recs):
     new = [r for r in mine if _ts(r.get('at')) > (_ts(m['pickedAt']) if m['state'] == 'picked' else _ts(m['cut']))]
     if m['state'] == 'picked' and new and all(r.get('completed') for r in new):
         return _to(m, 'ended', f"its new run {new[-1]['name']} was closed")
+    if m['state'] == 'pending' and mine and not new and (why := _uncut(u, m, mine, recs)):
+        return _to(m, 'ended', why)
     if u.get('built') or not m['name']:   # the area's or run's own record speaks for it, no agent's end
         if mine and all(r.get('completed') for r in mine):
             return _to(m, 'ended', 'its run was closed')
@@ -250,6 +263,8 @@ def _event(u, m, recs):
     if b.get('_file') and m['state'] != 'started' and _ts(b.get('joined'), b.get('resumedAt')) > since:
         _to(m, 'started', 'it is back on the board', max(str(b.get('joined') or ''), str(b.get('resumedAt') or '')))
         by = 'back'
+    if m['state'] != 'started' and b.get('crashed') and wu.landed(b):
+        return _to(m, 'ended', 'it landed, only its leave is missing')
     if b.get('handoffBrief') and b.get('session') not in recs.handed and _ts(b.get('beat')) >= _ts(m['cut']):
         return _to(m, 'ended', 'its handoff was taken or closed')
     st = wu.state(b or {'agent': m['name'], 'run': m['run']}) if m['name'] else {}
@@ -339,7 +354,7 @@ def refresh(seen=None):
                 hit = next(((a, v, x) for a in reversed(asks) for v in a['units'] for x in v['members'] if _same_run(x, m, u, v)), None)
                 if not hit:
                     ms.append(m)
-                elif _again(m, hit[2]) or hit[1].get('built') and not u.get('built') and hit[2]['state'] != 'ended':
+                elif _again(m, hit[2]) or hit[2]['why'] == AT_WORK and any(_low(s['run']) in _runs(u) for s in recs.stopped) or hit[1].get('built') and not u.get('built') and hit[2]['state'] == 'pending':   # his None on it holds when its row is cleaned
                     hit[1]['members'].remove(hit[2])
                     u['runs'] = sorted(_runs(u) | _runs(hit[1]))
                     ms.append(m)
@@ -393,7 +408,12 @@ def _go(u, recs, state='pending'):
 
 
 def _askable(o, asks, recs):
-    return [u for u in o['units'] if not (u.get('old') or u.get('built') or _waits(u, asks, recs)) and _go(u, recs)]
+    return _beside([u for u in o['units'] if not (u.get('old') or _waits(u, asks, recs)) and _go(u, recs)])
+
+
+def _beside(us):
+    """An area whose build ended is asked beside other work, so one answer covers it; it makes no question of its own."""
+    return us if any(not u.get('built') for u in us) else []
 
 
 def _rank(o, asks, recs):
@@ -404,7 +424,7 @@ def _rank(o, asks, recs):
 
 def options(o, asks, recs):
     """The units the question shows."""
-    return [u for u in _askable(o, asks, recs) if not u.get('looks')]
+    return _beside([u for u in _askable(o, asks, recs) if not u.get('looks')])
 
 
 def _looks(o, asks, recs):
@@ -447,7 +467,7 @@ def _cmd(a, us, verb='Pick'):
 def questions(o, us):
     """AskUserQuestion calls of at most 4 questions with 2-4 options each: All first, every task pickable."""
     opts = [{'label': 'All (Recommended)', 'description': 'Every task listed here goes on'}, {'label': 'None', 'description': 'Nothing starts; each stays listed: bossy.py start -List'}] \
-        + [{'label': f"{u['n']}: {u['what'].split(' · ')[-1][:60]}", 'description': f"{' '.join(x for x in (u['run'], u['agent']) if x)}: {u['what']}"[:200]} for u in us]
+        + [{'label': f"{u['n']}: {u['what'].split(' · ')[-1][:60]}", 'description': f"{'build ended, review / merge open: ' if u.get('built') else ''}{' '.join(x for x in (u['run'], u['agent']) if x)}: {u['what']}"[:200]} for u in us]
     pages = [opts[i:i + 4] for i in range(0, len(opts), 4)]
     if len(pages[-1]) == 1:
         pages[-1].append({'label': 'None of these', 'description': 'This one stays listed'})
@@ -501,7 +521,7 @@ def left_lines():
 
 
 def kept():
-    """The files no cleanup removes by age: launch records and board rows of what is pending or picked, checkpoints of that and of what he left out, untaken handoffs, each ask with a member still open."""
+    """The files no cleanup removes by age: launch records and board rows of what is pending or picked, checkpoints of that and of what he left out, untaken handoffs, all of what a stop holds, each ask with a member still open."""
     recs, out = _Recs(), set()
     for a in _asks():
         if a.get('unread') or any(m['state'] != 'ended' or _dropped(m) for u in a['units'] for m in u['members']):
@@ -510,6 +530,13 @@ def kept():
             out |= {osp.dirname(paths.checkpoint_file(m['name'], m['run']))} if m['name'] else set()
             if m['state'] in OPEN:
                 out |= {b['_file'] for b in recs.rows if b.get('_file') and _low(b.get('agent')) == _low(m['name']) and _low(b.get('run')) in _runs(u)} | {r['_file'] for r in recs.launches if u['kind'] == 'run' and r['name'] in _runs(u)}
+    off = lambda r: bool(r.get('paused')) and not r.get('completed')   # what the owner stopped waits for his start, however long
+    out |= {r['_file'] for r in recs.launches if off(r)}
+    runs = {r['name'] for r in recs.launches if off(r)}
+    for b in recs.rows:
+        u = {'runs': {_low(b.get('run'))}, 'agents': {_low(b.get('agent'))}, 'tasks': {_low(t) for t in util.item_tasks(b.get('items'))}, 'branches': set(), 'mrs': set()}
+        if u['runs'] & runs or any(stops.covers(s, u) for s in recs.held):
+            out |= {b['_file'], osp.dirname(paths.checkpoint_file(str(b.get('agent')), str(b.get('run') or '')))}
     for b in (b for b in recs.rows if b.get('session') in recs.handed):   # not cut while its session lives, however old: its row is all that names it
         out |= {b['_file'], osp.dirname(paths.checkpoint_file(str(b.get('agent')), str(b.get('run') or '')))}
     return {osp.normcase(osp.abspath(x)) for x in out}

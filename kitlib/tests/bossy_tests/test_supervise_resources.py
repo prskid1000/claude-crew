@@ -467,3 +467,13 @@ def test_split_modules_reexport():   # KA8-73b R9 move: old supervise_resources 
         assert all(getattr(sr, n) is getattr(m, n) for n in sr._MOVED[mod]), mod
     from bossy.lib.supervise_resources import close_finished_runs, release_agent   # from-import reaches them too
     assert release_agent.__module__ == 'bossy.lib.release_cleanup' and close_finished_runs.__module__ == 'bossy.lib.stop'
+
+
+def test_a_quiet_shell_is_named_after_half_an_hour_whatever_ran_before(kit_env, monkeypatch):
+    """N40: the limit was learned from how long shells live: 30 became 60 min."""
+    import datetime
+    from _kit import log
+    from bossy.lib import supervise_shells as shells
+    now = datetime.datetime.now(datetime.timezone.utc)
+    shells.shell_sweep({'shells': {'1@x': {'listed': True, 'age': 900}}}, now, procs=[], sampler=lambda pids: {}, gap_seconds=0)
+    assert shells._p('supervise.shellStuckMinutes') == 30 and not [o for o in log.read_log(['params'], now) if o.get('key') == 'supervise.shellStuckMinutes']

@@ -13,7 +13,7 @@ def test_land_kept_while_dir_tests_run(tmp_path):
     from bossy.lib import land_train
     (tmp_path / 'kitlib' / 'tests').mkdir(parents=True)
     assert not land_train.dir_tests_running(str(tmp_path))
-    p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)', str(tmp_path / 'kitlib' / 'tests' / 'kit_tests.py')])   # hidden-ok: the runner's console
+    p = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(20)', str(tmp_path / 'kitlib' / 'tests' / 'kit_tests.py')])   # hidden-ok: runner's console
     try:
         h = {'graceLeft': 3, 'graceMin': 10}
         assert land_train.dir_tests_running(str(tmp_path), h) and h['graceLeft'] is None
@@ -24,7 +24,7 @@ def test_land_kept_while_dir_tests_run(tmp_path):
 
 def test_train_order_alone_and_after():
     from bossy.lib import kit_admin as ka, land_train
-    assert ka.train_areas is land_train.train_areas and ka.TRAIN_BRANCH == 'kit/train'   # re-exported: the train tree's subprocess reads kit_admin
+    assert ka.train_areas is land_train.train_areas and ka.TRAIN_BRANCH == 'kit/train'   # the train tree's subprocess reads kit_admin
     e = [{'branch': 'kit/a', 'at': '1', 'after': ['kit/c']}, {'branch': 'kit/b', 'at': '2'}, {'branch': 'kit/c', 'at': '3'}, {'branch': 'kit/d', 'at': '0', 'after': ['kit/gone']}]
     assert [x['branch'] for x in ka.train_order(e)] == ['kit/d', 'kit/b', 'kit/c', 'kit/a']   # an unboarded dep is ignored
     assert [x['branch'] for x in ka.next_train(e + [{'branch': 'kit/split', 'at': '9', 'alone': True}])] == ['kit/split']
@@ -299,7 +299,7 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
     g(w, 'checkout', '-q', '-B', 'redo', 'origin/main')
     (w / 'f.txt').write_text('b, redone\n')
     g(w, 'commit', '-qam', 'kit/b'), g(w, 'push', '-q', 'origin', 'redo:main'), g(w, 'fetch', '-q')
-    assert ka.on_main(ents[1], str(w))   # re-made on a moved main (other patch): same subject and files
+    assert not ka.on_main(ents[1], str(w))   # same subject and files, other text: an older version
     s0 = '"""m\nSections: L3 one · L5 two"""\n# ---- one: a\nA = 1\n# ---- two: b\nB = 2\n'
     (w / 's.py').write_text(s0, encoding='utf-8'), g(w, 'add', '.'), g(w, 'commit', '-qm', 's'), g(w, 'push', '-q', 'origin', 'redo:main')
     for b, steps in (('kit/m1', [('f.txt', 'm\n'), ('s.py', s0.replace('L5 two', 'L6 two').replace('A = 1\n', 'A = 1\nA2 = 1\n'))]),   # each moves a map line
@@ -805,6 +805,7 @@ def test_a_red_idle_run_is_flagged_until_green_a_moved_one_is_void(kit_env, monk
     end_run(end)
     full = ka.weekly_tests(False)
     assert len(full) == 1 and '(full)' in full[0] and osp.isfile(full[0].split('check(s): ')[1].split(' (fixed')[0])   # an essential green proves no full one
+    assert 'red areas with kit_tests.py --area' in full[0] and 'only a green full run ends it: --ask-full' in full[0]
     end_run(end + moved, 'full', ask='x')   # an asked void run: told once, the full red untouched
     told = ka.weekly_tests(False)
     assert len(told) == 2 and 'ask again' in told[0] and told[1:] == full == ka.weekly_tests(False)

@@ -932,7 +932,7 @@ def weekly_tests(idle):
             keep = osp.join(osp.dirname(lf), f'kit-tests-{kind}-red.txt')   # the next run starts a new log
             with contextlib.suppress(OSError):
                 shutil.copyfile(lf, keep)
-            reds = {**(reds if ess else {}), kind: f"kit tests ({kind}): {tail or 'no total (crashed)'}, {len([x for x in log if x.startswith('  [')])} failed check(s): {keep}{'' if ess else ' (fixed: kit_tests.py --ask-full clears it)'}"}
+            reds = {**(reds if ess else {}), kind: f"kit tests ({kind}): {tail or 'no total (crashed)'}, {len([x for x in log if x.startswith('  [')])} failed check(s): {keep}{'' if ess else ' (fixed: run its red areas with kit_tests.py --area, then supervise -Ack hides this row for a day; only a green full run ends it: --ask-full starts a full run, only when the owner asks for it)'}"}
         s['reds'] = reds
         jsonio.write_atomic(sf, json.dumps(s, separators=(',', ':')))
     s = s if isinstance(s, dict) else {}

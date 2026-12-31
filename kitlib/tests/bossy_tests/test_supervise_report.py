@@ -1,5 +1,8 @@
-"""supervise report (bossy/lib/supervise_report.py): the brief names every group, per-task flags as one watch group, merged items finish a quiet row, the crafty path's re-exports. Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-report. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime
+"""supervise report (bossy/lib/supervise_report.py): the brief names every group, per-task flags as one watch group, merged items finish a quiet row, tick.py pid reuse, the crafty path's re-exports. Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-report. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import datetime, json, os
+import os.path as osp
+
+from helpers import kit_import_path
 
 
 def test_brief_names_every_group_to_account_for():   # bossy/lib/supervise_report.py format_supervise_out: the heartbeat reply covers each group
@@ -69,3 +72,64 @@ def test_crafty_path_reexports():   # KA8-73b move: crafty callers (checkpoint, 
     assert inbox_file.__module__ == send_board_msg.__module__ == 'bossy.lib.supervise_report'
     with pytest.raises(AttributeError):
         old.no_such_name
+
+
+def test_old_autofix_cron_names_the_new_prompt(kit_env, capsys):
+    from bossy.lib import supervise as sv, sessions
+    assert sv.supervise(auto_fix=True, brief=True) == 2
+    o = capsys.readouterr().out.strip()
+    assert '\n' not in o and o.startswith('WATCH · heartbeat cron prompt is old') and sessions.beat_prompt() in o and '-AutoFix -Brief' not in sessions.beat_prompt()
+
+
+def test_tick_pid_alive_checks_start(monkeypatch):
+    kit_import_path('bossy')
+    import tick
+    from _kit import proc
+    me, proc_start = os.getpid(), proc.pid_start(os.getpid())
+    assert tick.pid_alive(me) and tick.pid_alive(me, proc.pid_start(me))
+    assert not tick.pid_alive(me, '2001-01-01T00:00:00Z')
+    import psutil
+    for bad in (psutil.AccessDenied(me), OSError('busy')):   # a refused read proves no death
+        with monkeypatch.context() as m:
+            m.setattr(psutil.Process, 'create_time', lambda self, bad=bad: (_ for _ in ()).throw(bad))
+            assert proc.pid_alive(me, proc_start) and not proc.pid_alive(2 ** 22 + 7, proc_start)
+    assert tick.holder_alive({'holderPid': me, 'holderStart': '2001-01-01T00:00:00Z', 'pid': me}) is False
+    import psutil, sys
+    sys.modules['psutil'] = None   # a bare python: the OS answers
+    try:
+        assert proc.pid_alive(me) and not proc.pid_alive('x')
+    finally:
+        sys.modules['psutil'] = psutil
+
+
+def test_only_a_quiet_agent_has_its_files_asked(kit_env, monkeypatch):
+    """Each sweep ran git in every agent's worktree, also for agents that had just written; a quiet one's newer file still counts."""
+    from _kit import paths
+    from bossy.lib import supervise_report as srep
+    from crafty.lib import wt_pool
+    now = datetime.datetime.now().astimezone()
+    ago, asked = lambda m: (now - datetime.timedelta(minutes=m)).isoformat(), []
+    for a, m in (('devy-between', 25), ('devy-busy', 1), ('devy-quiet', 200)):
+        with open(osp.join(paths.kit_path('board', create=True), f'{a}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'agent': a, 'type': 'devy', 'session': a, 'run': 'r', 'status': 'working', 'beat': ago(m), 'joined': ago(300)}, fh)
+    monkeypatch.setattr(wt_pool, 'agent_progress_at', lambda e, st: asked.append(e['agent']) or ago(2))
+    num = srep.pnum
+    monkeypatch.setattr(srep, 'pnum', lambda k, *a: 30 if k == 'supervise.stuckMinutes' else num(k, *a))   # over idle.beatMinutes: at 20 a silent row can be marked left
+    rows = {r['name'].split()[0]: r['state'] for r in srep.status_rows()}
+    assert sorted(asked) == ['devy-between', 'devy-quiet'] and set(rows) == {'devy-between', 'devy-busy', 'devy-quiet'} and not any('STUCK' in s for s in rows.values()), rows
+
+
+def test_a_progress_look_reads_a_commit_without_git(kit_env, monkeypatch, tmp_path):
+    """A commit in a linked worktree is progress; its log is found by the worktree's .git file."""
+    from crafty.lib import wt_pool
+    wt, gd = tmp_path / 'wt', tmp_path / 'gd'
+    (gd / 'logs').mkdir(parents=True), wt.mkdir()
+    (wt / '.git').write_text(f'gitdir: {gd}')
+    (gd / 'logs' / 'HEAD').write_text('x')
+    calls = []
+    monkeypatch.setattr(wt_pool, 'git', lambda *a, **k: calls.append(a) or type('R', (), {'out': ''}))
+    at = wt_pool.agent_progress_at({'agent': 'devy-p', 'run': 'r', 'worktrees': [str(wt)]}, None)
+    assert at and abs(at.timestamp() - (gd / 'logs' / 'HEAD').stat().st_mtime) < 1 and len(calls) == 1
+    (wt / '.git').write_text('')   # git gives no git dir: never the current folder's own log
+    monkeypatch.chdir(gd)
+    assert wt_pool.agent_progress_at({'agent': 'devy-q', 'run': 'r', 'worktrees': [str(wt)]}, None) is None

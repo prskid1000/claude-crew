@@ -1,7 +1,7 @@
 """A parent task's delivery status, triage and subtask Items checklists, all script-built (port of bossy/lib/task_rollup.py).
   bossy.py track rollup -Task <parent> [-From <brief dir | item table .md>[;<another>]]   -From stores the run's triage (item table +
     agents) in the parent's task state; then rebuilds and writes what changed; a task without subtasks: its Items only
-  track run calls track_rollup_hook: every parent with a not-done tracked subtask or a stored triage
+  track run calls track_rollup_hook: every parent with a not-done tracked subtask or a stored triage; run -Task: only that task and its parent
   bossy.py track rollup -Status (-Task <parent> | -All) [-Apply]   parent status = its least advanced open subtask (dry run unless -Apply)
   bossy.py track forget-item -Task <id> -Item <code>[,<code>]   items deleted on the tracker stay deleted (task state itemsDropped)
   bossy.py track links [-Task <id> | -Since 7d] [-Apply]   a task's tracked MRs as one line of its description's links block (dry run unless -Apply)
@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-497 rollup · L500-623 items · L626-717 mrlinks ·
-  L720-759 markers · L762-955 close
+Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-503 rollup · L506-629 items · L632-723 mrlinks ·
+  L726-765 markers · L768-961 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -212,7 +212,7 @@ def delivery_data(rows, note, own=False):
     unit = 'task' if own else 'subtask'
     nn, m = len(rows), sum(1 for r in rows if r['merged'])
     t, c = sum(1 for r in rows if r['inTest']), sum(1 for r in rows if r['closed'])
-    undeployed = sum(1 for r in rows if r['merged'] and not r['envs'])
+    undeployed = sum(1 for r in rows if r['merged'] and not r['envs'] and not r['inTest'] and not r['closed'])
     to_test = sum(1 for r in rows if r['envs'] and not r['inTest'] and not r['closed'])
     envc = {}
     for r in rows:
@@ -259,7 +259,7 @@ def rollup_local_sig(ro, subs, tracking):
     for s in sorted(subs):
         tr = tracking.get(s) or {}
         pl = ','.join(outcomes.planned_areas(s, tr.get('planReleased')) or []) if tr else ''   # holds and undelivered areas untick items
-        parts.append(f"{s}={','.join(tr.get('mrs') or [])}/{_ps(tr.get('done'))}/{_ps(tr.get('holdPromotion'))}/{pl}")
+        parts.append(f"{s}={','.join(tr.get('mrs') or [])}/{_ps(tr.get('done'))}/{_ps(tr.get('holdPromotion'))}/{pl}/{','.join(tr.get('liveOn') or [])}")
     parts.append(str(osp.getsize(lf)) if osp.exists(lf) else '')
     parts.append(json.dumps(ro.get('triage'), separators=(',', ':')) if ro.get('triage') is not None else '')
     return rollup_hash('|'.join(parts))
@@ -340,7 +340,10 @@ def update_parent_rollup(parent, force=False, trk=None):
         refs = track_refs((trk.get(sb['id']) or {}).get('mrs'))
         if not refs and ag.get('repo'):
             try:
-                refs = list(track.find_task_mrs(sb['id'], [ag['repo']]))
+                refs = track.find_task_mrs(sb['id'], [ag['repo']])
+                if refs is None:
+                    stamp_read()
+                    return f"ROLLUP {parent}: the MRs of {sb['id']} were not read, nothing written"
             except NotImplementedError:
                 pass
         mrs = []
@@ -368,6 +371,7 @@ def update_parent_rollup(parent, force=False, trk=None):
         mrs = sorted((x for x in mrs if x['state'] == 'merged'), key=lambda x: when(x['mergedAt']) or low) + sorted((x for x in mrs if x['state'] != 'merged'), key=lambda x: int(x['iid']))
         merged = bool(mrs) and all(x['state'] == 'merged' for x in mrs)
         envs = [e for e in mrs[0]['envs'] if all(e in x['envs'] for x in mrs)] if merged else []
+        envs = list(dict.fromkeys(envs + [str(e) for e in (trk.get(sb['id']) or {}).get('liveOn') or []])) if merged else []   # seen live, with or without a deploy record
         sx = sx or {}
         if tri['rows'] and (force or 'itemDesc' not in sx):   # its own Items words: read once (-Force: again)
             try:
@@ -433,6 +437,8 @@ def update_parent_rollup(parent, force=False, trk=None):
             due.pop('closed', None)
             if 'parent-closed' not in ms:
                 due['parent-closed'] = pc['comment']
+        if ro.get('sections') and not ro.get('liveSeen'):   # written before liveOn counted: what is live already is no news
+            ms += [k for k in due if k.startswith('deployed:') and k not in ms]
         new = [k for k in due if k not in ms]
         dk = [k for k in new if isinstance(due[k], dict)]
     jobs = [{'kind': 'delivery', 'data': delivery_data(rows, pc.get('note', ''), leaf)}]
@@ -486,7 +492,7 @@ def update_parent_rollup(parent, force=False, trk=None):
 
     def fin(x):
         r = _rollup(x)
-        r.update(subtasks=sub_ids, mrs=mc, sections=sec, milestones=list(ms), readAt=paths.kit_stamp())
+        r.update(subtasks=sub_ids, mrs=mc, sections=sec, milestones=list(ms), liveSeen=True, readAt=paths.kit_stamp())
         for ok in ('closeAsk', 'closeActed'):
             r.pop(ok, None)
         r['closedByRollup'] = bool(pc.get('byRollup'))
@@ -829,12 +835,12 @@ def task_rollup(task='', frm='', quiet=False, status=False, all_=False, apply=Fa
     return out
 
 
-def find_parents(apply, cap=0, open_only=False, with_qa=False):
+def find_parents(apply, cap=0, open_only=False, with_qa=False, only=None):
     """{parent: 1} of tracked tasks: the stored `parent`, else the tracker's; a QA [Bug] child's parent (`parentQa`) gets no
     delivery / triage (owner 2026-12-18), only with_qa (the status sweep) names it. apply stores what it read; cap > 0 bounds
-    tracker reads; open_only skips done tasks. A `parent` stored without `parentQa` predates the QA check: read again."""
+    tracker reads; open_only skips done tasks; only: these tasks. A `parent` stored without `parentQa` predates the QA check: read again."""
     parents, look = {}, 0
-    for t in (t for t in jsonio.read_tracking()['tasks'].values() if t.get('task') and not (open_only and t.get('done'))):
+    for t in (t for t in jsonio.read_tracking()['tasks'].values() if t.get('task') and not (open_only and t.get('done')) and (only is None or t['task'] in only)):
         x = jsonio.read_state(paths.task_file(t['task']))
         if x and 'parentQa' in x:
             for k in ('parent', 'parentQa') if with_qa else ('parent',):
@@ -926,11 +932,11 @@ def forget_items(task, item):
     return f"track forget-item {task}: {', '.join(codes)} dropped; the next rollup (track rollup -Task <parent>) writes its Items without them"
 
 
-def track_rollup_hook(quiet=False):
-    """Hook syncing parent rollups and task Items during `track run`."""
+def track_rollup_hook(quiet=False, only=None):
+    """Hook syncing parent rollups and task Items during `track run`. only: these tasks and their parents (run -Task: an agent waits); None: all (the sweep)."""
     parents, out, trk = {}, [], jsonio.read_tracking()['tasks']   # once per loop, not per task: 36 of a run's 95 s
     td = paths.kit_path('tasks')
-    for f in sorted(os.listdir(td)) if osp.isdir(td) else []:
+    for f in [osp.basename(paths.task_file(t)) for t in only] if only is not None else sorted(os.listdir(td)) if osp.isdir(td) else []:
         if not f.endswith('.json'):
             continue
         x = jsonio.read_state(osp.join(td, f)) or {}
@@ -943,7 +949,7 @@ def track_rollup_hook(quiet=False):
                 o = f"ITEMS {x['task']} failed: {first_line(e)}"
             if o and not quiet:
                 out.append(o)
-    parents.update(find_parents(True, cap=int(util.fparam('track.parentLookups')), open_only=True))
+    parents.update(find_parents(True, cap=int(util.fparam('track.parentLookups')), open_only=only is None, only=only))
     trk = jsonio.read_tracking()['tasks']
     for p in list(parents):
         try:

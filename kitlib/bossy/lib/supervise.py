@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-161 context · L164-292 workflows · L295-413 board · L416-527 status · L530-702 tracker ·
-  L705-862 QA · L865-903 decisions · L906-959 retro · L962-1003 anomalies · L1006-1193 sweep · L1196-1233 server ·
-  L1236-1463 heartbeat
+Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-702 tracker ·
+  L705-862 QA · L865-903 decisions · L906-959 retro · L962-1003 anomalies · L1006-1196 sweep · L1199-1236 server ·
+  L1239-1466 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -49,6 +49,7 @@ class Sweep:
         self.cost = dict(sv.get('cost') or {}) if sv.get('v') == 2 else {}   # seconds per section and call (EWMA 0.3)
         self.starved = [x for x in sv.get('starved') or [] if isinstance(x, str) and x]   # skipped last round
         self.write = False   # sweep(write=True) keeps the state file
+        self.failed = set()   # sections that crashed or left out a check: what they had open is unknown, not settled
         self.went, self.hook_secs = set(), {}   # names within() let run; seconds per guard and flags hook
 
     def within(self, name):
@@ -64,6 +65,8 @@ class Sweep:
             go = left > 0 and left >= float(self.cost.get(name) or 0) + min(0.5 * left, hold)
         if not go and name not in self.skipped:
             self.skipped.append(name)
+            if self.cur:   # a check inside this section: what it had open is unknown
+                self.failed.add(self.cur)
         elif go:
             self.went.add(name)
         return go
@@ -537,6 +540,7 @@ TRACK_RULES = [
     (r'^NEEDS CANCEL ', 'ACT', None, "The owner's no stands, but the host keeps this merge set to go when green: cancel it on the MR now (each round tries again)."),
     (r'^NEEDS REVIEW \S+: ', 'ACT', None, 'It changed after its merge was scheduled: review it as it is now, then devtools.py merge (records the new head).'),
     (r'^HOLD \S+: no MR CI', 'ACT', None, 'Nothing merges it by itself: run devtools.py merge from its worktree (it reads the local proof of the head).'),
+    (r'^HOLD \S+: its (MRs were|status was) not read', 'WATCH', None, 'One lost read mends itself. It repeats: check the host or tracker login and trackerRepos (kit.local.json).'),
     (r'^HOLD', 'INFO', None, 'Merge/promotion waits for the review or fix round; it resumes by itself.'),
     (r'^ATTENTION \S+: could not set status', 'ACT', None, 'MRs merged, the tracker refused the status (track retries each round): check auth and tracker.statuses (python -X utf8 {dev} tracker view <id>), or set it by hand.'),
     (r'^ATTENTION \S+: MRs merged, task id not readable', 'ACT', None, 'Re-track its MRs under the native id: track add -Task <id> -Mrs <refs>; track remove -Task <key> -Mrs <refs>.'),
@@ -620,10 +624,6 @@ def sec_tracker_checks(sw):
         outbox = []
     for l in outbox:
         sw.flag('ACT' if l.startswith('GAVE UP') else 'INFO', f'auto-fixed: outbox {l}' if l.startswith('SENT') else f'outbox: {l}', 'A tracker write lost to the network: do it by hand (crafty.py tracker).')
-    live_n = getattr(sw, 'live_names', set())
-    for g in sw.stale:   # a long workflow step beats nothing
-        if (sw.now - epoch(g.get('beat'))) / 3600 >= 2 and g.get('agent') not in live_n:
-            mark_left(g)
     if sw.pct >= int(param('supervise.ramCleanupPct')):
         r = proc.kit_cmd('bossy', 'cleanup', timeout=max(60, min(120, sw.left())))   # a fixed 120 s past the deadline made a 359 s sweep
         if r.timed_out:
@@ -636,7 +636,7 @@ def sec_tracker_checks(sw):
         background_flags(sw, sw.bounded('crafty', ['wt', 'pool', '-Sync', '-Json']))
     if sw.within('kit tests'):
         weekly = kit_admin.weekly_tests
-        for l in weekly(not sw.active and not live_n) or []:
+        for l in weekly(not sw.active and not getattr(sw, 'live_names', None)) or []:
             sw.flag('ACT', l, 'Spawn kitty (kind fix) on the failed checks the log lists.')
 
 
@@ -1040,6 +1040,7 @@ def _run(sw, name, f, force=False):
         sw.pending.append(f'{name} ({e})')
     except Exception as e:   # one section never takes the sweep down
         log.write_log('calls', 'section-failed', {'section': name, 'error': f'{type(e).__name__}: {e}', 'stack': traceback.format_exc()[-3000:]})
+        sw.failed.add(name)
         sw.flag('WATCH', f'{name} section failed: {type(e).__name__}: {e}', "Fix kitlib/bossy/lib/supervise.py (the calls log's section-failed line has the stack).")
     os.environ.pop('KIT_API_WHO', None)
     sw.ran[name] = round(time.time() - t0, 2)
@@ -1117,8 +1118,9 @@ def _beat(sw, auto_fix):
         except Exception as e:
             sw.flag('WATCH', f'param learn failed: {e}', 'Look at .state/params.json (bossy.py param show).')
     for name, f in due_sections(sw.starved):
-        _run(sw, name, f)
+        _run(sw, name, f, force=name == 'decisions')   # local files, 0.03 s: what waits for the owner is never left out
     late = [s for s in sw.skipped if s not in sw.ran]
+    sw.flags += list(tk.kept_acts(sw.state, {*late, *sw.failed}, sw.flags))
     if late:
         slow = ', '.join(f'{k} {v:.0f} s' for k, v in sorted(sw.ran.items(), key=lambda kv: -kv[1])[:3])
         sw.flag('WATCH', f"sweep hit its {sw.budget} s budget: skipped {', '.join(late)}; slowest: {slow}",
@@ -1131,7 +1133,8 @@ def _finish(sw, state, now, write):
     """ACT wake lines, next beat, the page, state and log."""
     from bossy.lib import crash_gate
     crash_gate.gate_flags(sw.flags, sw)   # every section's and hook's start lines, before one is stored or wakes anybody; what prints a stored one asks again
-    due = tk.update_acts(state, sw.flags, now, set(sw.ran), sw.act_sec, param('supervise.ownerRecheckHours'))
+    gone = {o.get('section') for o in (state.get('wake') or {}).values()} - {n for n, _ in SECTIONS}   # no such section any more: settled
+    due = tk.update_acts(state, sw.flags, now, set(sw.ran) - sw.failed | gone, sw.act_sec, param('supervise.ownerRecheckHours'))
     sw.wake = [tk.act_line(f) for f in due]
     for k in ('heavyAt', 'tiers', 'acts', 'actSec', 'lastAct'):   # marks no code reads any more
         state.pop(k, None)

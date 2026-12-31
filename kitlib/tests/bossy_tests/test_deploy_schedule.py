@@ -1,6 +1,8 @@
 """deploy schedule (bossy/lib/deploy_schedule.py): manual targets, gates, watch, parallel mode, start pattern, an ssh run's own clock. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-schedule. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os
 
+import pytest
+
 
 def test_schedule_manual_target_gates_nothing(kit_env, kit_conf, capsys):
     """deploy schedule: a target only a person deploys (awsStack, no template; ssh, no command or branch) is left out on a MANUAL line and never gates its consumer."""
@@ -236,3 +238,23 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     jobs[2]['status'] = 'success'
     # plan: not DEPLOYING once the deploy job is green; last deploy = that job's end
     assert deployed._ci_running(ra, None) is False and (deployed._ci_last(ra, None)['at'] - datetime.datetime.fromisoformat('2026-12-16T10:13:00+05:30')).total_seconds() == 0
+
+
+@pytest.mark.parametrize('rows, status', [
+    ([{'event': 'record', 'mrs': ['w!1']}], 'WAIT'), ([{'event': 'timing', 'repo': 'w', 'status': 'success'}], 'WAIT'), ([{'event': 'record', 'mrs': []}], 'WAIT'),
+    ([{'event': 'timing', 'repo': 'w', 'status': 'failed'}], 'ASK'), ([{'event': 'skip', 'repo': 'w'}], 'ASK'), ([{'event': 'restart'}], 'ASK'),
+    ([{'event': 'record', 'mrs': ['v!1']}, {'event': 'timing', 'repo': 'v', 'status': 'success'}], 'ASK')])
+def test_only_a_deploy_of_its_own_repo_makes_a_repo_wait(kit_env, monkeypatch, capsys, rows, status):
+    """N39: a failed, skipped or restarted deploy, or another repo's, counted as the last deploy: up to 4 hours of silent waiting."""
+    from _kit import jsonio, log, paths
+    from bossy.lib import deploy_plan
+    monkeypatch.setenv('KIT_PARAM_DEPLOY_MININTERVALHOURS', '4')
+    monkeypatch.setattr(deploy_plan.config, 'deploy_trigger', lambda t: 'ask')
+    monkeypatch.setattr(deploy_plan.config, 'repos', lambda kit=None: [{'name': n, 'target': 'main', 'deploys': [{'target': 'stage'}]} for n in 'wv'])
+    fx = paths.kit_path('deploys', create=True) + '/fx.json'
+    jsonio.write_atomic(fx, json.dumps({'mrs': {'w!5': {'rows': [{'target': 'stage', 'state': 'NOT-DEPLOYED'}]}}}))
+    for r in rows:
+        log.write_log('deploy-log', r['event'], {'target': 'stage', **{k: v for k, v in r.items() if k != 'event'}})
+    capsys.readouterr()
+    deploy_plan.plan('plan', ['stage'], ['w!5'], '', '', '', True, fx, 14, True, 60)
+    assert json.loads(capsys.readouterr().out)[0]['status'] == status

@@ -332,11 +332,76 @@ def test_an_older_version_on_main_is_not_this_sha(w):
     assert w.finish() == 0 and not w.lt.train_state()['boarded']
     w.g('cherry-pick', old), w.g('push', '-q', 'origin', 'main')   # a train that had read its list before
     w.until('landing')
-    assert w.lt.on_main(dict(head=w.sha), w.main) and not w.lt.drop_landed()
+    assert not w.lt.on_main(dict(head=w.sha), w.main) and not w.lt.drop_landed()
     w.lt.train_state(lambda s: s.update(boarded=[]))
     w.lj.jobstep(w.lj.job_of(BR)['id'])
     j = w.lj.job_of(BR)
     assert (j['landed'], w.rows['T1'], osp.isdir(w.wt), w.rings()) == ('', '- [ ]', True, [])
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('one, two, landed', [
+    (('two', 'TWO'), ('two', 'TWO'), True),
+    (('two', 'TWO'), ('two', 'TWO FIXED'), False),
+    (('two', 'TWO'), ('two\n', ''), False),
+    (('two', 'TWO'), ('two\n', 'TWO\r\n'), False),
+    (('two', 'TWO'), ('two\nthree\nfour\n', 'TWO\nthree\nfour'), False),
+    (('two', 'check\ntwo'), ('four', 'check\nfour'), False),   # the same line at its right place
+    (('two', 'TWO'), 'mode', False),
+    (('two', 'TWO'), 'also', True)])   # a binary file and a moved one beside it
+def test_a_hand_boarded_version_two_is_not_landed_by_version_one(w, one, two, landed):
+    """Version one is on main, made again beside a moved line and a renumbered map (no equal patch): the same change is dropped as landed, a corrected one stays boarded."""
+    def put(d, text, title, extra=''):
+        with open(osp.join(d, 'm.txt'), 'w', encoding='utf-8', newline='') as fh:
+            fh.write(text)
+        if extra == 'also':
+            with open(osp.join(d, 'i.bin'), 'wb') as fh:
+                fh.write(bytes(range(256)))
+            git(d, 'mv', 'old.txt', 'new.txt')
+        git(d, '-c', 'core.autocrlf=false', 'add', 'm.txt', *(['i.bin'] if extra == 'also' else []))   # no other file: its checkout may hold CRLF
+        if extra == 'mode':
+            git(d, 'update-index', '--chmod=+x', 'm.txt')
+        git(d, 'commit', '-qm', title)
+        return w.g('rev-parse', 'HEAD', d=d)
+    text = lambda n, one='one': f'Sections: L1-{n} a ·\n  L{n + 1}-{n + 9} b\n{one}\nmid\ntwo\nthree\nfour\n'
+    w.write(w.main, 'old.txt', 'old')
+    git(w.main, 'add', 'old.txt')
+    put(w.main, text(5), 'base')
+    w.g('push', '-q', 'origin', 'main')
+    git(w.wt, 'reset', '-q', '--hard', 'main')
+    extra = two if isinstance(two, str) else ''
+    head = put(w.wt, text(6).replace(*(one if extra else two)), 'fix: two', extra)
+    put(w.main, text(7, 'one moved'), 'other')
+    on = put(w.main, text(8, 'one moved').replace(*one), 'fix: two', 'also' if extra == 'also' else '')
+    w.g('push', '-q', 'origin', 'main')
+    w.lt.train_state(lambda s: s.update(boarded=[dict(branch=BR, head=head, agent='kitty-h', session='h', dir=w.wt, at=w.lt.paths.kit_stamp())]))
+    assert [e['head'] for e in w.lt.drop_landed()] == ([head] if landed else [])
+    rows = [x for t in w.lt.train_state().get('trains') or [] for x in t['branches']]
+    assert [x['why'] for x in rows] == ([f'already on origin/main as {on[:12]}'] if landed else [])
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('two', ['if a:\n        b()\nc()\n', 'if a:\n    b()\r\nc()\n', 'merge', ''])
+def test_a_fix_git_cherry_does_not_see_is_not_landed(w, two):
+    """git cherry finds each commit on main: it ignores whitespace, line ends and what a merge commit changes. '' = the same work: landed."""
+    def put(d, text, *how):
+        with open(osp.join(d, 'm.txt'), 'w', encoding='utf-8', newline='') as fh:
+            fh.write(text)
+        git(d, '-c', 'core.autocrlf=false', 'add', 'm.txt')
+        git(d, 'commit', '-q', *how)
+    one = 'if a:\n    b()\nc()\n'
+    put(w.main, 'if a:\nb()\nc()\n', '-m', 'base')
+    w.g('push', '-q', 'origin', 'main')
+    git(w.wt, 'reset', '-q', '--hard', 'main')
+    put(w.wt, one if two in ('merge', '') else two, '-m', 'fix: two')
+    if two == 'merge':
+        git(w.wt, 'merge', '-q', '--no-ff', '--no-commit', w.g('commit-tree', '-p', 'main', '-m', 'side', 'HEAD^{tree}', d=w.wt))
+        put(w.wt, one.replace('c()', 'd()'), '-m', 'Merge side')
+    put(w.main, one, '-m', 'fix: two, reworded')
+    w.g('push', '-q', 'origin', 'main')
+    e = {'head': w.g('rev-parse', 'HEAD', d=w.wt)}
+    assert {x[0] for x in w.g('cherry', 'origin/main', e['head']).splitlines()} == {'-'}
+    assert [bool(w.lt.on_main(e, w.main, exact=x)) for x in (False, True)] == [not two] * 2
 
 
 @pytest.mark.parametrize('read', [True, False])   # False: the train landed it, the job has not looked yet

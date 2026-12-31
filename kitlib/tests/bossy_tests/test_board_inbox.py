@@ -150,6 +150,36 @@ def test_wake_wait_relays_idle_agents_only(kit_env, tmp_path, monkeypatch, capsy
         board.board('check', session='s1')
 
 
+@pytest.mark.parametrize('beat, wrote, row, there', [(25, 1, {}, True), (300, 1, {}, True), (10, 60, {}, True), (25, 25, {}, False), (25, 1, {'status': 'left'}, False),
+                                                      (25, 1, {'holderPid': 2 ** 22 + 7, 'holderStart': 'x'}, False), (25, None, {}, False)])
+def test_an_agent_that_works_without_a_beat_is_there(kit_env, tmp_path, monkeypatch, capsys, beat, wrote, row, there):
+    """N556: a beat over 20 minutes old hid a working agent: a second one could write in its worktree, and a message said it is not there."""
+    import datetime, json, os, time
+    from bossy.lib import board, sessions, start, units
+    at = lambda m: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=m)).strftime('%Y-%m-%dT%H:%M:%SZ')
+    tx, f, wt = tmp_path / 'agent-a1.jsonl', os.path.join(board.board_dir(), 's1.json'), str(tmp_path / 'wt-1')
+    if wrote is not None:
+        tx.write_text(json.dumps({'type': 'assistant', 'timestamp': at(wrote), 'message': {'content': [{'type': 'text', 'text': 'x'}]}}) + '\n', encoding='utf-8')
+        os.utime(tx, (time.time() - wrote * 60,) * 2)
+    with open(f, 'w', encoding='utf-8') as fh:
+        me = {'agent': 'devy-1', 'session': 's1', 'run': 'r1', 'type': 'devy', 'status': 'working', 'beat': at(beat), 'joined': at(400), 'items': '86ab12cd3', 'worktrees': [wt], 'transcript': str(tx), **row}
+        json.dump(me, fh)
+    os.utime(f, (time.time() - beat * 60,) * 2)
+    monkeypatch.setattr(board.proc, 'git_out', lambda d, *a: '')
+    monkeypatch.setattr(board, '_was_running', lambda t: True)
+    monkeypatch.setattr(units, 'state', lambda b: {'step': 'x', 'next': 'y'})
+    assert any('still runs' in x for x in start._agent_lines([me], [])) is there   # no second start line
+    assert bool(sessions.task_claims('r2')) is there
+    assert board.board('check', worktree=wt, session='s2') == (1 if there else 0)
+    assert ('OTHER WRITER' in capsys.readouterr().out) is there
+    assert board.board('msg', to='devy-1', text='hi', agent='devy-2') == 0 and ('not on the board now' in capsys.readouterr().out) is not there
+    assert board.board('show') == 0 and ('devy-1' in capsys.readouterr().out) is there
+    with open(os.path.join(board.board_dir(), 's2.json'), 'w', encoding='utf-8') as fh:   # the same agent joined again: its older row is no other writer
+        json.dump({**me, 'session': 's2', 'status': 'working', 'beat': at(0), 'joined': at(1), 'holderPid': None}, fh)
+    if beat > 20:
+        assert board.board('check', worktree=wt, session='s2') == 0
+
+
 def test_what_rings_and_when(kit_env, tmp_path, monkeypatch, capsys):   # board msg -Kind progress waits for the next ring; another agent's row is relayed after 90 s
     import json, os, time
     from _kit import wake as wk
@@ -736,7 +766,7 @@ def test_a_second_tester_of_the_same_checks(kit_env, tmp_path, monkeypatch, caps
     agent(1, text('shop-a'), stopped)
     os.utime(old, (1.0, 1.0))
     status.tail_cached('claude', str(old))
-    for k in ('killed', 'waits', 'cut'):   # a copy an older kit cached
+    for k in ('killed', 'waits', 'cut', 'calls'):   # a copy an older kit cached
         status._TAILS['cache'][os.path.abspath(old)].pop(k)
     assert status.tail_cached('claude', str(old))['killed']
     wk.post(row()['agent'], 'board-msg', None, 'from devy-9 [question]: x')

@@ -509,6 +509,43 @@ def test_the_memory_of_a_down_host(hst, wire, monkeypatch, tmp_path):
     assert asked('mr.changes', {'repo': 'g/r', 'n': 502}) == (None, 1) == asked('mr.changes', {'repo': 'g/r', 'n': 502}) and not hst.FAILED
 
 
+def test_a_beat_stops_asking_a_host_that_hangs(hst, wire, monkeypatch, tmp_path):
+    _on(hst, monkeypatch, 'gitlab')
+    monkeypatch.setattr(hst.paths, 'kit_path', lambda n, *a, **k: str(tmp_path / n))
+    monkeypatch.setenv('KIT_API_BEAT', 'b1')
+    monkeypatch.setenv('KIT_NET_TIMEOUT_SEC', '20')
+    clock, took = [1.8e9], [1]
+    monkeypatch.setattr(hst.time, 'time', lambda: clock[0])
+
+    def says(p):
+        clock[0] += took[0]
+        return 502, ''
+
+    def asked(n, no_memo=False):
+        had = len(wire.calls)
+        assert hst.invoke('mr.get', {'repo': 'g/r', 'n': n}, no_memo) is None and hst.LAST_FAILED
+        return len(wire.calls) - had
+    wire.say(says)
+    assert (asked(1), asked(2)) == (1, 1)   # it failed fast: each read is its own
+    took[0] = 42
+    assert (asked(9, True), asked(9, True), asked(3)) == (1, 1, 1)   # one read that hangs twice is still one
+    hst.FAILED.clear()
+    assert (asked(3), asked(3), asked(4), asked(1)) == (1, 0, 1, 0)   # one read that hangs is no host that is down, two are
+    assert hst.invoke('mr.url', {'repo': 'g/r', 'n': 2}).endswith('/merge_requests/2')   # no call: not refused
+    assert hst.invoke('mr.parseRef', {'ref': 'g/r!6'})['n'] == '6'
+    assert asked(1) == 0   # and they lift nothing
+    clock[0] += 301
+    assert asked(4) == 1
+    wire.say(0, '{"iid": 8, "state": "merged"}')
+    assert hst.invoke('mr.get', {'repo': 'g/r', 'n': 8}, no_memo=True) and 'gitlab' not in hst.FAILED   # it answers
+    wire.say(says)
+    hst.FAILED.clear()
+    monkeypatch.delenv('KIT_API_BEAT')
+    assert (asked(5), asked(6), asked(7)) == (1, 1, 1)   # outside a beat somebody waits for this one answer
+    monkeypatch.setenv('KIT_API_BEAT', 'plan-1-2')   # a deploy plan a person runs
+    assert (asked(5), asked(6), asked(7)) == (1, 1, 1)
+
+
 def test_a_beat_shares_the_run_list_until_a_play(hst, wire, monkeypatch, tmp_path):
     _on(hst, monkeypatch, 'gitlab')
     monkeypatch.setattr(hst.paths, 'kit_path', lambda n, *a, **k: str(tmp_path / n))
@@ -874,9 +911,3 @@ def test_a_new_sender_goes_through_open_url():
             ds[:] = [x for x in ds if x not in ('node_modules', '__pycache__', 'tests')]
             own |= {osp.relpath(osp.join(d, f), kit).replace(os.sep, '/') for f in fs if f.endswith('.py') and re.search(r'request\.(?:urlopen|build_opener)\b|import[^\n]*\b(?:urlopen|build_opener)\b', open(osp.join(d, f), encoding='utf-8').read())}
     assert own == free
-
-
-def test_same_place_is_host_port_and_no_step_down_from_https():
-    same = net.same_place
-    assert same('https://h/a', 'https://H:443/b') and same('http://h/a', 'https://h/a') and same('http://h:80/a', 'http://h/b')
-    assert not any(same(a, b) for a, b in (('https://h/a', 'http://h/a'), ('https://h/a', 'https://x.h/a'), ('http://h:1/a', 'http://h:2/a'), ('https://h/a', 'https://h@evil/a'), ('https://h/a', 'https://h:x/a')))

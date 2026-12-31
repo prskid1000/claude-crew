@@ -92,7 +92,7 @@ def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
     assert kt.tools_named('Monitoring the env') == [] and kt.tools_named('tools: WebFetch') == []
     home = tmp_path / 'home'
     (home / '.claude' / 'plugins' / 'cache' / 'p1' / '.claude-plugin').mkdir(parents=True)
-    (home / '.claude.json').write_text(json.dumps({'mcpServers': {'db': {}, 'heavy': {}, 'quiet': {}}, 'projects': {str(tk.parent).replace('\\', '/'): {
+    (home / '.claude.json').write_text(json.dumps({'mcpServers': {'db': {}, 'heavy': {}, 'quiet': {'timeout': 120000}}, 'projects': {str(tk.parent).replace('\\', '/'): {
         'mcpServers': {'local1': {}}, 'disabledMcpServers': ['heavy', 'plugin:off:srv']}}}), encoding='utf-8')
     (home / '.claude' / 'plugins' / 'cache' / 'p1' / '.claude-plugin' / 'plugin.json').write_text(json.dumps({'mcpServers': {'devtools': {}}}), encoding='utf-8')
     (home / 'p2' / '.claude-plugin').mkdir(parents=True)
@@ -106,6 +106,7 @@ def test_crew_tool_allowlists(tmp_path, mods, role_kit, monkeypatch):
     monkeypatch.setattr(pt, 'local_config', kt.local_config)
     line = pt.mcp_line(home, tk.parent)
     assert pt.mcp_servers(home, tk.parent) == ['db', 'local1', 'plugin_browse_devtools', 'quiet', 'shared']
+    assert pt.mcp_servers(home, tk.parent, untimed=True) == ['db', 'local1', 'plugin_browse_devtools', 'shared']   # N35: a call that hangs there holds its agent 30 min
     assert all(s in line for s in ('local1', 'plugin_browse_devtools', 'shared')) and 'quiet' not in line and ' db' not in line
     ml = 'Checking MCP server health…\n\nplugin:dev-mcp:devtools: npx dev-mcp@1 - ✗ Failed to connect\ndb: py db.py - ✔ Connected\n'
     fl = pt.mcp_failed(lambda: ml)   # a server that fails to connect is named; connected ones and no CLI output: no line

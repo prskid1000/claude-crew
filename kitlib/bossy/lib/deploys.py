@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-293 helpers · L296-353 deploy · L356-513 run · L516-530 health · L533-635 restart · L638-660 moved"""
+Sections: L20-313 helpers · L316-373 deploy · L376-533 run · L536-550 health · L553-655 restart · L658-680 moved"""
 import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -106,14 +106,34 @@ def mr_target_branch(mr, fx=None):
     memo = mr_tb_memo()
     if c in memo:
         return memo[c]
+    m, on = _on_line(c)
+    if on:
+        memo[c] = on.get('target_branch')   # one that waits is asked again: its line may come
+    return None if on is None else (on or m).get('target_branch')   # None: not read
+
+
+def _on_line(c):
+    """(the MR, host.on_line of it) of <repo>!<iid>; ({}, None): not read."""
     rn, _, iid = c.partition('!')
+    rp, pj = rn.split('/')[-1], host.host_project(rn.split('/')[-1], raw=True)
     try:
-        v = (host.invoke('mr.get', {'repo': host.host_project(rn.split('/')[-1], raw=True), 'n': iid}) or {}).get('target_branch')
+        m = host.invoke('mr.get', {'repo': pj, 'n': iid}) or {}
+        return m, (m if m.get('state') != 'merged' else host.on_line(rp, pj, m)) if m.get('target_branch') else None
     except Exception:
-        v = None
-    if v:
-        memo[c] = v
-    return v
+        return {}, None
+
+
+def waits_line(mr):
+    """'' when a merged MR is on a main line or deploy branch, else why not: it is on no server yet."""
+    c = _c(mr)
+    if not host.main_lines(c.split('!')[0].split('/')[-1]):
+        return ''
+    m, on = _on_line(c)
+    tb = m.get('target_branch')
+    if on:
+        return ''
+    lines = ' / '.join(host.main_lines(c.split('!')[0].split('/')[-1]))
+    return f'{c}: could not check that {tb or "its target branch"} is on {lines}' if on is None else f'{c} is merged into {tb}, waits for {tb} to reach {lines}'
 
 
 def mr_changes(c):

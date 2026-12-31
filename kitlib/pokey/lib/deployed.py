@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L21-84 helpers · L87-251 probe · L254-733 kinds · L736-1169 deployed"""
+Sections: L21-84 helpers · L87-251 probe · L254-733 kinds · L736-1174 deployed"""
 import base64, contextlib, copy, datetime, fnmatch, json, os, queue, re, subprocess, threading, time
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -1029,7 +1029,12 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
         ref = c.ref
         cm = c.rcache.get(f'mr|{ref}')
         c.mr = mr = cm['mr'] if _g(cm, 'mr') else c.hv('mr.get', {'n': iid})
-        if _g(mr, 'state') == 'merged' and not cm:   # a merged MR never changes
+        on = host.on_line(r['name'], c.p, mr) if _g(mr, 'state') == 'merged' else None   # merged into a feature branch: as that branch's own merge shows it
+        if on is None and _g(mr, 'state') == 'merged':   # not read is not n/a
+            emit({'mr': ref, 'target': target, 'state': 'UNKNOWN', 'detail': f"git host did not say whether {_s(mr.get('target_branch'))} reached the main line"})
+            return
+        c.mr = mr = on or mr
+        if on:   # a merged MR never changes, one whose branch still waits does
             c.remember(f'mr|{ref}', {'mr': {k: _g(mr, k) for k in ('iid', 'state', 'merged_at', 'target_branch', 'source_branch',
                                                                    'squash_commit_sha', 'merge_commit_sha', 'sha')}})
         if not _g(mr, 'iid'):   # a failed call is not 'not merged'

@@ -3,7 +3,7 @@ Usage: deploy plan [-Env t] [-Json] [-Offline <fixture>] [-TimeoutSec n] · requ
  (the deploy verb in deploys.py calls plan(); deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed / REFUSED · 2 usage.
 
-Sections: L18-514 plan"""
+Sections: L18-516 plan"""
 import concurrent.futures, contextlib, datetime, json, os, re, sys, threading, time
 import os.path as osp
 
@@ -315,15 +315,17 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                 ma = r.get('mergedAt')
                 batch.append({'mr': m, 'task': task_of.get(m), 'state': r.get('state'), 'detail': r.get('detail'), 'why': cand[m], 'mrState': str(r.get('mrState') or ''), 'mergedAt': str(ma or '')})
         last, src, last_by, env_at = None, '', {}, None
-        for l in [l for l in logged if l.get('target') == t]:
+        ran = lambda l: l.get('event') == 'record' or l.get('event') == 'timing' and l.get('status') == 'success'   # a failed, skipped or restart row put nothing new there
+        for l in [l for l in logged if l.get('target') == t and ran(l)]:
             la = util.parse_at(l.get('at'))
             if not la:
                 continue
             if not last or la > last:
                 last, src = la, f"kit log ({l.get('by')})"
-            if not _ls(l.get('mrs')) and (not env_at or la > env_at):
+            of = [l['repo']] if l.get('repo') else _uniq([_repo_of(m) for m in _ls(l.get('mrs'))])
+            if not of and (not env_at or la > env_at):
                 env_at = la
-            for lr in _uniq([_repo_of(m) for m in _ls(l.get('mrs'))]):
+            for lr in of:
                 if not last_by.get(lr) or la > last_by[lr]:
                     last_by[lr] = la
         running = deploy_running(t)

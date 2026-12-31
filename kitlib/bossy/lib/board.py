@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-613 helpers · L616-858 check · L861-938 verbs · L941-1053 handoffs"""
+Sections: L18-615 helpers · L618-860 check · L863-940 verbs · L943-1052 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -34,8 +34,10 @@ def rows():
 
 
 def active(stale=None):
+    """Rows not left that beat within stale minutes, or whose session lives and whose transcript moves (_tx_moved): long work beats seldom."""
     stale = util.fparam('idle.beatMinutes') if stale is None else stale
-    return [e for e in util.read_json_files(board_dir(), '*.json', (stale + 1) / 60) if e.get('status') != 'left' and _age(e) < stale]   # a beat writes its file: an older file is not opened
+    every = util.read_json_files(board_dir(), '*.json', max(24, (stale + 1) / 60))   # a row not written for a day is not opened
+    return [e for e in every if e.get('status') != 'left' and (_age(e) < stale or util.holder_alive(e) is not False and _tx_moved(e, every))]
 
 
 def send_to(agent, transcript='', rows_=None):
@@ -1032,18 +1034,15 @@ def handoff_done(ho, rows, tr, except_=''):
 
 def handoff_by_workflow(hh):
     """Return True while a workflow run managing this handoff is still live."""
+    from bossy.lib import launch
     t = str(hh.get('transcript') or '')
-    m = re.search(r'[\\/]workflows[\\/](wf_[^\\/]+)[\\/]agent-[^\\/]+\.jsonl$', t)
-    if not m:
+    wd = osp.dirname(t)
+    if not re.search(r'[\\/]workflows[\\/]wf_[^\\/]+[\\/]agent-[^\\/]+\.jsonl$', t):
         return False
-    wid, wd = m.group(1), osp.dirname(t)
     if not osp.exists(wd):
         return False
-    sf = osp.join(osp.dirname(osp.dirname(osp.dirname(wd))), 'workflows', f'{wid}.json')
-    if osp.exists(sf):
-        st = str((jsonio.read_json(sf) or {}).get('status') or '')
-        if st and st != 'running':
-            return False
+    if launch.run_end(wd):
+        return False
     sm = 3 * fparam('supervise.stuckMinutes')
     bt = parse_at(hh.get('beat'))
     if not bt or (util.now() - bt).total_seconds() / 60 >= sm:

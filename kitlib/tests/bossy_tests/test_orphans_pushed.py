@@ -118,7 +118,9 @@ def test_orphan_done_retires_until_the_tip_moves(kit_env, tmp_path, monkeypatch,
     assert orphans.orphan_records(str(kc)) == []
     orphans.save({'name': 'old-.claude', 'kind': 'kit worktree', 'path': str(ow), 'branch': 'kit/old', 'files': [], 'idleMin': 300,
                   'done': 'x', 'rescued': False, 'patch': '', 'relaunch': ''})   # a supervise sweep re-saves it: still retired
-    assert orphans.orphan_records(str(kc)) == [] and orphans.health_lines_orphans(str(kc)) is None
+    with monkeypatch.context() as mp:
+        mp.setattr(orphans, '_count', lambda *a: pytest.fail('a retired record had its commits counted'))
+        assert orphans.orphan_records(str(kc)) == [] and orphans.health_lines_orphans(str(kc)) is None
     (ow / 'wip.txt').write_text('x', encoding='utf-8')
     assert 'old-.claude' in orphans.health_lines_orphans(str(kc))   # work on disk
     assert orphans.orphan('done', name='kit/old', why='again', kit=str(kc)) == 1   # work on disk: refused, never hidden
@@ -330,6 +332,8 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     assert flag() == ['ACT ORPHAN: half-web: pool slot s1'] and 's1' in orphans.health_lines_orphans()   # named by its area
     held(whole)
     assert flag() == [] and orphans.health_lines_orphans() is None   # session start reads what the sweep proved
+    said['mrs'] = None
+    assert flag() == [] and orphans.health_lines_orphans() is None   # a failed read takes nothing back
     for x in (half, pulled):   # only newer, also when nobody but the trunk moved it: compare, and still told at session start
         held(x)
         assert 'Agent(RELAUNCH)' in orphans.supervise_flags_orphans(kit=str(repo), board=[])[0]['action']
@@ -353,3 +357,21 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     for landed in (half, '0' * 40, ''):   # its own tip, the checkpoint copy is not in it; not fetched; not landed
         job(landed)
         assert kept(), landed
+
+
+def test_records_are_checked_side_by_side(kit_env, tmp_path, monkeypatch):
+    """One by one, each waiting on the tracker and the git host, they took up to 74 s of a sweep; the order stays."""
+    import threading
+    met = [threading.Barrier(3, timeout=20), threading.Barrier(3, timeout=20)]
+    for t in 'abc':
+        orphans.save({'name': f'slot-{t}', 'kind': 'pool slot', 'path': '', 'repo': str(tmp_path), 'branch': f'f/{t}', 'idleMin': 40, 'done': 'wip: pushed', 'rescued': True, 'relaunch': 'r'})
+    monkeypatch.setattr(orphans, '_g', lambda d, *a, **k: (0, [f'refs/heads/f/{t} sha' for t in 'abc']) if a[0] == 'for-each-ref' else (1, []))
+    monkeypatch.setattr(orphans, '_count', lambda d, *a: 1)
+    monkeypatch.setattr(orphans, 'orphan_work', lambda **k: None)
+    monkeypatch.setattr(orphans, 'task_done', lambda b: met[0].wait() and None)
+    monkeypatch.setattr(orphans, 'in_mr', lambda o: met[1].wait() and ('', False) or ('', False))
+    assert [f['who'] for f in orphans.supervise_flags_orphans(kit=str(tmp_path), board=[])] == ['slot-a', 'slot-b', 'slot-c']
+    import time
+    monkeypatch.setattr(orphans, '_count', lambda d, *x: 0)
+    monkeypatch.setattr(orphans, 'task_done', lambda b: time.sleep(0.6 - 0.2 * 'abc'.index(b[-1])) or ('T1', 'closed'))
+    assert [f['what'].split(':')[1].strip() for f in orphans.supervise_flags_orphans(kit=str(tmp_path), board=[])] == ['slot-a', 'slot-b', 'slot-c']   # retired rows too, whichever read ends first

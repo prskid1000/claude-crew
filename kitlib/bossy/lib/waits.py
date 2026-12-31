@@ -1,8 +1,8 @@
 """waits: waits past their cap in bossy supervise (lib/waits.py; owner 2026-11-19 "too much waiting"): WAIT OVER CAP (a test lock or
 phone lane wait past supervise.stuckMinutes, with its holder), QA SLOW (a QA package past qa.packageMinutes, learned per lane), DEPLOY IDLE,
-STALLED (a turn ended on a wait nothing wakes), WAKE UNREAD (rows no `wake wait` printed). The build gate, env starts and trains flag on their own.
+DEPLOY FAILED, STALLED (a turn ended on a wait nothing wakes), WAKE UNREAD (rows no `wake wait` printed). The build gate, env starts and trains flag on their own.
 Usage: hook point supervise-flags (bossy.lib.hooks) calls supervise_flags_waits. Exit codes: none (functions only).
-Sections: L13-139 waits · L142-175 flags"""
+Sections: L13-160 waits · L163-201 flags"""
 import glob, json, os, os.path as osp, re
 from math import inf
 
@@ -63,25 +63,30 @@ def deploy_idle(now, min_):
     ops = [b for b in util.read_json_files(paths.kit_path('board')) if b.get('status') != 'left' and str(b.get('type')) == 'opsy'
            and not (status.tail_cached('claude', str(b.get('transcript') or '')) or {}).get('killed')]   # one stopped on purpose watches nothing
     cut = max((b for b in util.read_json_files(paths.kit_path('board')) if str(b.get('type')) == 'opsy'), key=lambda b: str(b.get('beat') or ''), default={})
-    who, to = [b.get('agent') for b in ops], '; '.join(board.send_to(b.get('agent'), str(b.get('transcript') or '')) for b in ops)
+    to = lambda bs: '; '.join(board.send_to(b.get('agent'), str(b.get('transcript') or '')) for b in bs) or 'SendMessage no live opsy'
     calls, out = 0, []
-    for f in glob.glob(osp.join(glob.escape(paths.kit_path('deploys')), 'schedule-*.json')):
+
+    def ran(i):
+        try:
+            return khost.invoke('ci.runs', {'repo': khost.host_project(i.get('repo'), raw=True), 'ref': i['branch'], 'per_page': 10}, no_memo=True) or []
+        except Exception:   # noqa: BLE001 (an unreadable host: unknown, skipped)
+            return []
+    plans = glob.glob(osp.join(glob.escape(paths.kit_path('deploys')), 'schedule-*.json'))
+    every = [x for f in plans if isinstance(p := jsonio.read_json(f), dict) for x in p.get('items') or []]
+    for f in plans:
         if (now.timestamp() - osp.getmtime(f)) / 3600 >= 24:
             continue
         doc = jsonio.read_json(f)
         if not isinstance(doc, dict):
             continue
         for i in [i for i in doc.get('items') or [] if i.get('status') in ('running', 'success', 'failed')]:
-            fin, st = None, ''
+            fin, st, got = None, '', None
             if i['status'] != 'running':
                 fin = util.parse_at(i.get('finishedAt'))
             elif i.get('sha') and i.get('branch') and (i.get('kind') in ('ci-job', 'branch-mr') or i.get('notLive')) and calls < 4:   # notLive: watch saw it green, not deployed
                 calls += 1
-                try:
-                    runs = khost.invoke('ci.runs', {'repo': khost.host_project(i.get('repo'), raw=True), 'ref': i['branch'], 'per_page': 10}, no_memo=True) or []
-                except Exception:   # noqa: BLE001 (an unreadable host: unknown, skipped)
-                    runs = []
-                r = next((r for r in runs if r and str(r.get('sha') or '').startswith(str(i['sha']))), None)
+                got = ran(i)
+                r = next((r for r in got if r and str(r.get('sha') or '').startswith(str(i['sha']))), None)
                 st = khost.ci_state(str(r.get('status'))) if r else ''
                 if st in ('success', 'failed', 'canceled'):
                     fin = util.parse_at(r.get('updated_at'))
@@ -90,8 +95,24 @@ def deploy_idle(now, min_):
             m = int((now - fin).total_seconds() / 60)
             if m < min_ or (m >= 1440 and not (i['status'] == 'running' and i.get('notLive'))) or any(str(r.get('target')) == str(i.get('target')) and (util.parse_at(r.get('at')) or fin) >= fin for r in recs):
                 continue   # m >= 1440: a day-old finish is an earlier batch's (12-12: a touched old plan flagged hm-staging)
-            out.append({'agent': ', '.join(who) if who else 'no live opsy', 'to': to or 'SendMessage no live opsy', 'name': str(i.get('name')), 'target': str(i.get('target')), 'min': m, 'gate': {'agent': cut.get('agent'), 'run': cut.get('run')},
-                        'notLive': str(i.get('notLive') or '') if st == 'success' else ''})   # a retry failed since: the plain row
+            if (st or i['status']) in ('failed', 'canceled'):   # retried since, by another item or on the host?
+                if any(x.get('target') == i.get('target') and x.get('repo') == i.get('repo') and x.get('status') in ('running', 'success') and (util.parse_at(x.get('startedAt')) or fin) > fin for x in every):
+                    continue
+                if got is None and i.get('branch') and i.get('kind') in ('ci-job', 'branch-mr') and calls < 4:
+                    calls += 1
+                    got = ran(i)
+                new = sorted(((at, khost.ci_state(str(r.get('status')))) for r in got or [] if r and khost.ci_word(str(r.get('status'))) != 'manual'
+                              and (at := util.parse_at(r.get('updated_at'))) and at > fin), reverse=True)
+                if any(s in ('running', 'pending') for _, s in new):
+                    continue
+                if new and new[0][1] == 'success':   # the newest one decides
+                    st, m = 'success', int((now - new[0][0]).total_seconds() / 60)
+                    if m < min_:
+                        continue
+            bad = (st or i['status']) if (st or i['status']) in ('failed', 'canceled') else ''
+            mine = [b for b in ops if not bad or (util.parse_at(b.get('joined')) or fin) <= fin]   # one that came after the failure did not run it
+            out.append({'agent': ', '.join(str(b.get('agent')) for b in mine) or 'no live opsy', 'to': to(mine), 'name': str(i.get('name')), 'target': str(i.get('target')), 'min': m, 'gate': {'agent': cut.get('agent'), 'run': cut.get('run')},
+                        'notLive': str(i.get('notLive') or '') if st == 'success' else '', 'failed': bad, 'since': util.hhmm(fin)})
     return out
 
 
@@ -151,6 +172,11 @@ def supervise_flags_waits(auto_fix=False, at=None):
             out.append({'level': 'ACT', 'what': f"DEPLOY IDLE: {d['name']} -> {d['target']} pipeline green {d['min']} min ago, not live: {d['notLive']} (agent: {d['agent']})",
                         'kind': 'DEPLOY IDLE', 'who': d['agent'], 'age': f"{d['min']} min", 'problem': 'pipeline green, the commit is not on the target',
                         'action': f"{d['to']}: bossy.py deploy watch -Env {d['target']} (as one background command); still NOT LIVE: read the deploy job's log or the host, no deploy record until live"})
+            continue
+        if d.get('failed'):
+            out.append({'level': 'ACT', 'what': f"DEPLOY FAILED: {d['name']} -> {d['target']} {d['failed']} since {d['since']}, no deploy record since (agent: {d['agent']})",
+                        'kind': 'DEPLOY FAILED', 'who': d['agent'], 'age': f"{d['min']} min", 'problem': f"the deploy {d['failed']}, no retry seen",
+                        'action': f"{d['to']}: read the deploy's job log, then retry it or roll back on its deploy word; no deploy record before it is live{'; no live opsy: respawn opsy (kind deploy, resume)' if d['agent'] == 'no live opsy' else ''}", 'gate': d.get('gate') or {}})
             continue
         out.append({'level': 'ACT', 'what': f"DEPLOY IDLE: {d['name']} -> {d['target']} finished {d['min']} min ago, no deploy record (agent: {d['agent']})",
                     'kind': 'DEPLOY IDLE', 'who': d['agent'], 'age': f"{d['min']} min", 'problem': 'verify / record / intest not run',

@@ -4,7 +4,7 @@ the modules of its own hook point. Append-only table: each porter adds its own t
 A broken hook never takes the verb down: its error goes to stderr as 'hook <target>: <error>', in a sweep to a WATCH too.
 Usage: from bossy.lib import hooks; for x in hooks.run('supervise_flags', auto_fix=True, pending=pd): ...
 Exit codes: none (library).
-Sections: L10-96 table · L99-147 run"""
+Sections: L10-96 table · L99-150 run"""
 import contextlib, functools, importlib, sys
 
 # ---- table: point (ps1 prefix) -> targets in call order (ps1: Get-Command order = function name order)
@@ -130,8 +130,11 @@ def run(point, sweep=None, **kw):
             ps = inspect.signature(fn).parameters
             a = kw if any(p.kind == p.VAR_KEYWORD for p in ps.values()) else {k: v for k, v in kw.items() if k in ps}
             r = fn(**a)
+            r = list(r) if inspect.isgenerator(r) else r   # its body runs here: its crash is caught too
         except Exception as e:   # a broken hook must not take every verb down
             _broken(t, e)
+            if getattr(sweep, 'cur', ''):   # what its section had open is unknown
+                sweep.failed.add(sweep.cur)
             if sweep is not None:   # 12-26: the deploy check died every sweep, its flags just stayed away
                 sweep.flag('WATCH', f'sweep check {t} failed, its flags are missing: {type(e).__name__}: {e}', 'kitty kind fix.')
             continue

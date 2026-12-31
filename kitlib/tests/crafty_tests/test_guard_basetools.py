@@ -493,6 +493,12 @@ def test_a_kit_call_carries_its_callers_transcript(tmp_path):
     c = f'{boss} wake wait'
     for q in ("'\"'\"'", "'\\''"):   # a Claude Code shell's own form
         assert supervise_shells.shell_command('bash -c "shopt -u extglob || true && eval \'' + ran(c).replace("'", q) + '\' < /dev/null && pwd -P >| x"') == c, q
+    from crafty.lib import guard_localenv
+    for names in (['grep'], ['rg'], ['git'], ['git', 'grep', 'rg']):   # N41: the guard's own search wrapper is no part of the command: its owner is found again
+        for q in ("'\"'\"'", "'\\''"):
+            c = 'cd d && grep -rn "a b" lib | head -9'
+            whole = (f"exec </dev/null; export KIT_TRANSCRIPT='{own}'; " + guard_localenv.skip_private(names) + c).replace("'", q)
+            assert supervise_shells.shell_command('bash -c "shopt -u extglob || true && eval \'' + whole + '\' < /dev/null && pwd -P >| x"') == c, (names, q)
     c = f'{boss} board join -Type kitty'
     assert ran(c, agent='') == f"export KIT_TRANSCRIPT='{main}'; {c}" and ran(c, agent='x9') == f"export KIT_TRANSCRIPT='{main[:-6]}/subagents/agent-x9.jsonl'; {c}"   # its own not found: never its parent's
     assert ran(c, tool='Monitor').startswith('export ') and ran(f'# why\n{c}', tool='PowerShell') and ran(f'#requires -Version 7\n{c}', tool='PowerShell') is None   # ref-ok: the tool's name
@@ -555,6 +561,7 @@ def test_a_search_of_the_whole_runtime_is_limited(tmp_path):   # 2026-12-30: gre
     for d in (work, kit / 'kitlib', tmp_path / 'ws' / 'app'):
         d.mkdir(parents=True)
     (work / 'n.txt').write_text('PIN\n', encoding='utf-8')
+    from bossy.lib import supervise_shells
     own = {'ws_root': str(tmp_path / 'ws'), 'live': str(kit), 'kit_root': str(kit), 'rt_full': str(kit / '.runtime'), 'wt_roots': [], 'main_roots': []}
     K = kit.as_posix()
     RT = '.runtime'
@@ -564,6 +571,8 @@ def test_a_search_of_the_whole_runtime_is_limited(tmp_path):   # 2026-12-30: gre
     for c in wide:
         ran, note = said(c)
         assert 'timeout -k 5 60 ' in ran and ran.endswith(c) and 'stops after 60 s' in note and 'decide show' in note, (c, ran, note)
+        for q in ("'\"'\"'", "'\\''"):   # the shell table finds the owner by the command as typed
+            assert supervise_shells.shell_command("bash -c \"shopt -u extglob || true && eval '" + ran.replace("'", q) + "' < /dev/null && pwd -P >| x\"") == c, (c, q)
     for c in (f'grep -rl PIN {RT}/work/agents/a', f'grep -n PIN {RT}/work/agents/a/n.txt', 'grep -rn PIN kitlib', 'cat a | grep PIN', 'ls | rg PIN', 'rg PIN kitlib', 'cd kitlib && grep -rn PIN .', f'timeout 9 grep -rl PIN {RT}/work', 'git log --grep "grep -r x ."'):
         ran, note = said(c)
         assert 'timeout -k' not in ran and 'stops after' not in note, (c, ran)

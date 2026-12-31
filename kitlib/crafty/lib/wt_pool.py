@@ -2,7 +2,7 @@
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
 Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-485 lanes · L488-702 names · L705-802 helpers ·
-  L805-1278 branches · L1281-1318 sweep · L1321-1411 pool · L1414-1467 progress · L1470-1485 moved
+  L805-1278 branches · L1281-1318 sweep · L1321-1411 pool · L1414-1468 progress · L1471-1486 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -1451,7 +1451,8 @@ def agent_progress_at(entry, step, now=None):
                 p = osp.join(w, f[3:])
                 if osp.isfile(p):
                     at.append(ft(p))
-            hl = git(w, 'rev-parse', '--path-format=absolute', '--git-path', 'logs/HEAD').out.strip()
+            gd = git_dir(w)
+            hl = osp.join(gd, 'logs', 'HEAD') if gd else ''   # git gave no answer
             if hl and osp.isfile(hl):   # a commit or checkout
                 at.append(ft(hl))
         rd = osp.join(paths.kit_path('qa-runs'), str(entry['run'])) if entry.get('run') else ''

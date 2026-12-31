@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-551 status roles"""
+Sections: L16-562 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -292,7 +292,7 @@ def status_write(id, status, back, was):
     opn = open_subtasks(was)
     if status == 'failedTesting' or back_reopen(status, cur, back) or not opn:   # a QA reopen of a parent: its open subtasks never block it
         return ''
-    sy = sync_tracker_parent(parent_id=id)
+    sy = sync_tracker_parent(parent_id=id, back=back, asked=status)
     if _s(sy).endswith(f'-> {tracker.resolve_status(status)} (follows its open subtasks)'):
         return f'MOVED: {id} set to {status} by its open subtasks ({sy})'   # not SKIPPED: the caller sees it moved
     return f"SKIPPED: {id} not set to {status}: it follows its {len(opn)} open subtask(s){f' ({sy})' if sy else ''}"
@@ -415,7 +415,7 @@ def complete_status_write(id, status, r, was, back):
         tf = task_file(id)
         x0 = _d(read_state(tf))
         cur = tracker_status_key(_s(was.get('status')), _s(was.get('list'))) if was.get('status') else ''
-        if back_reopen(status, cur, back) and open_subtasks(was):   # the rollup never lifts a QA reopen; a subtask's move does
+        if (status == 'failedTesting' or back_reopen(status, cur, back)) and open_subtasks(was):   # the rollup never lifts a QA reopen; a subtask's move does; out of failed testing its fix
             update_task_index(id, lambda x: x.__setitem__('backAt', kit_stamp()))
         elif status in ('promoted', 'inTest', 'closed') and x0.get('backAt'):
             update_task_index(id, lambda x: x.pop('backAt', None))
@@ -493,8 +493,8 @@ def tracker_key(id):
     return re.sub('^' + re.escape(tag), '', v, flags=re.I) if tag else v
 
 
-def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=False, reopen=False, dry_run=False, depth=0):
-    """Sync-TrackerParent: the parent follows its open subtasks; dry_run returns the plan; never raises."""
+def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=False, reopen=False, dry_run=False, depth=0, back='', asked=''):
+    """Sync-TrackerParent: the parent follows its open subtasks, out of failed testing only with a fix (track.answered) or on a person's word (back, for the role asked); dry_run returns the plan; never raises."""
     from _kit.log import write_log
     if tracker.DRY or depth > 3:
         return None
@@ -529,7 +529,16 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         t = parent_status_target(frm, keys, new_child, reopen)
         if not t or tracker.status_off(t) or (_s(p.get('list')) and not role_names(t, _s(p.get('list')))):
             return None
-        if _d(read_state(task_file(parent_id))).get('backAt'):   # a QA reopen (-Back): held until one of its subtasks moves
+        back = back if asked in ('promoted', 'inTest') or t == asked else ''   # a word for review lifts it to review only
+        at = _s(_d(read_state(task_file(parent_id))).get('backAt'))
+        failed = frm == 'failedTesting'   # any move: open is no way round
+        if failed and not back:
+            from _kit.jsonio import read_tracking
+            from bossy.lib import track
+            if not track.answered(parent_id, [_s(_d(s).get('id')) for s in p.get('subtasks') or []] + [child_id], at):
+                print(f"tracker: parent {parent_id} kept '{p.get('status')}': {track.no_fix(parent_id, _d(read_tracking()['tasks'].get(_s(parent_id))))}")
+                return None
+        if at and not failed and not back:   # a QA reopen (-Back): held until one of its subtasks moves
             if not child_id or dry_run:
                 return None
             update_task_index(parent_id, lambda x: x.pop('backAt', None))
@@ -540,7 +549,9 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         plan = f"parent {parent_id}: {p.get('status')} -> {tracker.resolve_status(t)} (follows its open subtasks)"
         if dry_run:
             return plan
-        tracker.write('status', parent_id, t, lambda: tracker._set_status_raw(parent_id, t, _s(p.get('list'))))
+        r = tracker.write('status', parent_id, asked if back else t, lambda: tracker._set_status_raw(parent_id, t, _s(p.get('list'))), back)   # queued: the role he asked
+        if at and (failed or back) and not _s(r).startswith('QUEUED'):   # queued: its replay asks again
+            update_task_index(parent_id, lambda x: x.pop('backAt', None))
         write_log('calls', 'parent-status', {'task': parent_id, 'from': _s(p.get('status')), 'to': t})
         print(f'tracker: {plan}')
         if p.get('parent'):

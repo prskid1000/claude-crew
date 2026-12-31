@@ -1,5 +1,5 @@
 """deploy compare (bossy/lib/deploy_compare.py): two branches' own commits (cherry-picks present), merges, MRs and tasks; an env branch's pushes and
-reached MRs; deploy intest -Env takes them, skips name the blocker, supervise retries due tasks. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-compare. Exit codes: pytest's (0 pass, 1 a test failed)."""
+reached MRs; deploy intest -Env takes them, skips name the blocker, supervise retries due tasks; an MR merged into a feature branch; deploy health. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-compare. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import datetime, json
 
 import pytest
@@ -154,3 +154,39 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     assert tk['T1'].get('inTestDue') and tk['T2'].get('inTestDue')   # T1 waits on its deploy; T2's error makes it due again
     deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside both intervals: nothing runs
     assert len(calls) == 2
+
+
+def test_the_deployed_check_and_plan_follow_the_branch_that_carried_an_mr(kit_env, kit_conf, monkeypatch):
+    """N287: an MR merged into a feature branch is n/a while that branch waits; once it is on the line, the commit that carried it is looked for on each target."""
+    from bossy.lib import deploys
+    from pokey.lib import deployed
+    kit_conf({'gitHostGroup': 'g', 'repos': [{'name': 'w', 'target': 'main', 'deploys': [{'target': 'stage', 'branch': 'stage', 'from': ['main'], 'job': 'dep'}]}]})
+    ups, looked = [], []
+    mr = {'iid': 5, 'state': 'merged', 'target_branch': 'feat/base', 'source_branch': 'x', 'merged_at': '2026-01-02T10:00:00Z', 'merge_commit_sha': 'a' * 40}
+    monkeypatch.setattr(deployed.host, 'invoke', lambda v, a=None, **k: {'mr.get': mr, 'mr.list': ups, 'repo.base': {'id': 'b' * 40}, 'repo.commit': {'id': 'e' * 40}}.get(v))
+    monkeypatch.setattr(deployed, 'run_deploy_kind', lambda d, v, ka: looked.append(ka['ctx'].sha) or ka['ctx'].row(d, 'NOT-DEPLOYED', 'not on stage yet'))
+    assert [r['state'] for r in deployed.deployed_rows(['w!5'])] == ['N/A'] and not looked
+    monkeypatch.setattr(deployed.host, 'on_line', lambda *a, read=deployed.host.on_line, **k: down[0] if down else read(*a, **k))
+    down = [None]   # the host did not say: no answer, never n/a
+    assert [r['state'] for r in deployed.deployed_rows(['w!5'])] == ['UNKNOWN'] and deploys.mr_target_branch('w!5') is None
+    down.clear()
+    assert deploys.mr_target_branch('w!5') == 'feat/base' and deploys.waits_line('w!5').endswith('waits for feat/base to reach main')
+    ups.append({'iid': 7, 'source_branch': 'feat/base', 'target_branch': 'main', 'merged_at': '2026-01-03T10:00:00Z', 'merge_commit_sha': 'c' * 40})
+    rows = deployed.deployed_rows(['w!5'])
+    assert [(r['state'], r['branch'], r['mergedAt'][:10]) for r in rows] == [('NOT-DEPLOYED', 'main', '2026-01-02')] and looked == ['c' * 40]
+    assert deploys.mr_target_branch('w!5') == 'main' and deploys.waits_line('w!5') == ''
+
+
+def test_deploy_health_needs_the_api_status(kit_env, kit_conf, monkeypatch, capsys):   # deploy health: a page 2xx, an API its status, none: n/a, no row or URL fails
+    from bossy.lib import deploys
+    from pokey.lib import deployed
+    api = {'url': 'https://api.example/health', 'status': 'UP'}
+    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'a', 'branch': 'b', 'health': api}, {'target': 'c', 'branch': 'b'}]},
+                        {'name': 'web', 'deploys': [{'target': 'a', 'branch': 'b', 'health': 'https://web.example/'}, {'target': 'n', 'branch': 'b', 'health': 'none: no server'},
+                                                    {'target': 'p', 'laneApk': True}, {'target': 'q', 'kind': 'laneApk'}]}]})
+    for answer, code, word in (((200, '{"status": "UP"}'), 0, 'OK a svc'), ((200, '{"status": "DOWN"}'), 1, 'FAIL a svc'), ((200, '<html>'), 1, 'FAIL a svc'),
+                               ((503, ''), 1, 'FAIL a web'), ((0, 'timed out'), 1, 'FAIL a web')):
+        monkeypatch.setattr(deployed, 'http_get', lambda u, answer=answer: answer)
+        assert deploys.deploy_health(['a']) == code and f'HEALTH {word}' in capsys.readouterr().out, answer
+    assert [deploys.deploy_health([t]) for t in 'npq'] == [0, 0, 0]
+    assert [deploys.deploy_health([t]) for t in ('c', 'zz')] == [1, 1] and capsys.readouterr().out.count('never a rollback') == 2

@@ -106,7 +106,7 @@ def area_state(ag, stored=(), wts=(), since=None, others=(), reported=()):
             for x in [x for x in rows or [] if x]:
                 add(p, x.get('iid'), 'branch')
         for t in tasks:
-            refs, bad = _once(f'{t}#mrs', lambda: _sure(lambda: list(track.find_task_mrs(t) or [])))
+            refs, bad = _once(f'{t}#mrs', lambda: _sure(lambda: track.find_task_mrs(t, partial=True)))
             fail = fail or bad
             for r in refs:
                 m = re.match(r'^(?P<r>.+)!(?P<n>\d+)$', str(r))
@@ -663,7 +663,7 @@ def no_deploy(b):
 
 def _agent_lines(rows, mine, goal='', takeover=''):
     """One Agent call per agent of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself (takeover: the caller ended it)."""
-    from bossy.lib import orphans, units
+    from bossy.lib import board, orphans, units
     out, last = [], {}
     for b in sorted(rows, key=lambda b: str(b.get('beat') or '')):
         last[b.get('agent')] = b
@@ -673,7 +673,7 @@ def _agent_lines(rows, mine, goal='', takeover=''):
             continue
         by = [s for s in mine if stops.covers(s, stops.unit_of(own=False, agent=a, run=b.get('run')))]
         covered, beat = bool(by), util.minutes_since(b.get('beat'), None, 1e9)
-        if not covered and a != takeover and b.get('status') != 'left' and util.holder_alive(b) is not False and beat < util.fparam('idle.beatMinutes'):
+        if not covered and a != takeover and b.get('status') != 'left' and util.holder_alive(b) is not False and (beat < util.fparam('idle.beatMinutes') or board._tx_moved(b)):
             out.append(f'{a} still runs: nothing to start. You ended it (TaskStop): the same call with -Takeover {a}')
             continue
         if covered and b.get('status') != 'left' and util.holder_alive(b) is True and beat < max(util.fparam('idle.beatMinutes'), *(util.minutes_since(s.get('at'), None, 1e9) for s in by)):   # it may not have seen the stop

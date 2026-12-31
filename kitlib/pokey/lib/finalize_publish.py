@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-574 publish"""
+Sections: L16-578 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -344,7 +344,11 @@ class _Publish:
         if not (rec['fail'] + sib['fail'] + sib['notTested']) and rec['undeployed'] and rec['undeployed'] == rec['notTested']:   # every MR N/A here: another product
             from pokey.lib.prepare import deployed_rows, other_target
             st_mrs = [v for v in re.split(r'[,\s]+', s(st.get('mrs'))) if re.match(r'^[\w./-]+!\d+$', v)]
-            if st_mrs and other_target(deployed_rows(st_mrs, target)):
+            dep = deployed_rows(st_mrs, target) if st_mrs else []
+            if unread := [r for r in dep if r.get('state') == 'UNKNOWN']:   # not read is no result
+                rec['keptOpen'] = f"deploy state of {unread[0].get('mr')} on {target} not read ({unread[0].get('detail')}): run finalize again"
+                return
+            if other_target(dep):
                 rec['keptOpen'] = f"other product / target: {', '.join(st_mrs)} N/A on {target} (not undeployed): test it on its own target"
                 return
         hold = int(rec['notTestedHold']) + int(sib['notTestedHold'])   # owner decides (close / retest)

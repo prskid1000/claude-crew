@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-177 land · L180-1031 land train"""
+Sections: L21-177 land · L180-1064 land train"""
 import json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -397,31 +397,64 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
     return 0
 
 
+def _holds(on, sha, files, root):
+    """True: picking commit sha on commit `on` would change none of these files, Sections map line numbers aside. Not read, or a conflict: False."""
+    def tree(ref):
+        c, out = _git('-c', 'core.quotepath=off', 'ls-tree', '-r', ref, root=root)
+        return None if c else {f: a.split() for a, f in (x.split(chr(9), 1) for x in out)}   # file -> [mode, kind, blob]
+
+    def raw(*a, put=None):   # bytes: a text read hides CR and the end of the file
+        r = subprocess.run(['git', '-C', root, *a], input=put, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, timeout=60)   # param-ok: hang bound
+        return None if r.returncode else r.stdout
+
+    def blind(i):
+        b = raw('cat-file', 'blob', i)
+        b = None if b is None else raw('hash-object', '-w', '--stdin', put=_map_blind(b.decode('utf-8', 'surrogateescape')).encode('utf-8', 'surrogateescape'))
+        return (b or b'').decode().strip()   # '': not read, the merge fails
+
+    def same(ids):   # the merge of base -> theirs into ours is ours, byte for byte
+        r = proc.git(root, 'merge-file', '-q', '--object-id', *ids)
+        return not r.code and r.out.strip() == ids[0] != ''
+    trees = [tree(x) for x in (on, f'{sha}^', sha)]
+    if None in trees:
+        return False
+    for ours, base, theirs in ([t.get(f) for t in trees] for f in files):
+        if ours == theirs:
+            continue
+        if not (ours and base and theirs) or ours[0] != theirs[0]:   # added, deleted, another file mode
+            return False
+        ids = [x[2] for x in (ours, base, theirs)]
+        if not same(ids) and not same([blind(x) for x in ids]):
+            return False
+    return True
+
+
 def on_main(e, root, exact=False):
-    """True: every commit of the boarded entry is on origin/main already: same patch, or (re-made by a rebase onto a moved main; not exact)
-    a main commit since the merge-base with the same subject and files. exact: a job's sha, which an older version of it never proves."""
+    """True: every commit of the boarded entry is on origin/main already: same patch; or, not exact, its main sha: re-made by a rebase onto a moved main,
+    a commit since the merge-base with the same subject and files that holds all of it (an older version does not). exact: a job's sha."""
     h = e.get('head')
     if not h or _git('cat-file', '-e', f'{h}^{{commit}}', root=root)[0]:
         return False
     if not _git('merge-base', '--is-ancestor', h, 'origin/main', root=root)[0]:
         return True
     c, out = _git('cherry', 'origin/main', h, root=root)
-    if not c and out and all(x.startswith('-') for x in out):
-        return True
-    if exact:
+    patch = not c and bool(out) and all(x.startswith('-') for x in out)   # git cherry ignores whitespace and merge commits: only a hint
+    if exact and not patch or _git('rev-list', '--merges', f'origin/main..{h}', root=root) != (0, []):
         return False
     base = _git1('merge-base', h, 'origin/main', root=root)
 
     def commits(ref):
-        rows = []
-        for ln in _git('-c', 'core.quotepath=off', 'log', '--no-merges', '--format=@@%s', '--name-only', f'{base}..{ref}', root=root)[1] if base else []:
+        rows = []   # newest first
+        for ln in _git('-c', 'core.quotepath=off', 'log', '--no-merges', '--format=@@%H %s', '--name-only', '--no-renames', f'{base}..{ref}', root=root)[1] if base else []:
             if ln.startswith('@@'):
                 rows.append([ln[2:], set()])
             elif rows:
                 rows[-1][1].add(ln.strip())
-        return {(s, frozenset(f)) for s, f in rows}
-    mine = commits(h)
-    return bool(mine) and mine <= commits('origin/main')
+        return [(*s.partition(' ')[::2], f) for s, f in rows]
+
+    mine, main = commits(h), commits('origin/main')
+    same = [next((m for m, *key in main if (key == [s, f] or patch and key[1] == f) and _holds(m, sha, f, root)), '') for sha, s, f in mine]
+    return bool(same) and all(same) and (patch or same[0])
 
 
 def drop_landed():
@@ -429,11 +462,11 @@ def drop_landed():
     from bossy.lib import land_jobs
     root = main_root()
     _git('fetch', '-q', 'origin', root=root, timeout=180)   # param-ok: hang bound
-    gone = [e for e in train_state().get('boarded') or [] if on_main(e, root, exact=land_jobs.owns(e))]
+    gone = [(e, at) for e in train_state().get('boarded') or [] if (at := on_main(e, root, exact=land_jobs.owns(e)))]
     tid = paths.kit_stamp()
-    for e in gone:   # a LANDED row: a land wait on it ends LANDED, never NOT BOARDED
-        train_record(tid, util.now(), e, result='LANDED', sha=str(e.get('head') or '')[:12], why='already on origin/main')
-    return gone
+    for e, at in gone:   # a LANDED row: a land wait on it ends LANDED, never NOT BOARDED
+        train_record(tid, util.now(), e, result='LANDED', sha=str(e.get('head') or '')[:12], why='already on origin/main' + (f' as {at[:12]}' if at is not True else ''))
+    return [e for e, _ in gone]
 
 
 def land_unboard(agent='', why=''):

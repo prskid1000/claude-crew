@@ -4,12 +4,12 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-91 budget · L94-214 names · L217-369 stopped · L372-412 run id · L415-663 launch ·
-  L666-793 workflow config"""
+Sections: L17-30 helpers · L33-91 budget · L94-221 names · L224-412 stopped · L415-455 run id · L458-705 launch ·
+  L708-835 workflow config"""
 import datetime, glob, json, re, struct
 import os.path as osp
 
-from _kit import cli, clock, config, jsonio, paths, stops
+from _kit import cli, clock, config, jsonio, paths, status, stops
 from bossy.lib import util
 from bossy.lib.util import fparam, param
 
@@ -140,10 +140,11 @@ def launch_run_name(a):
     if a.get('brief'):
         bw = re.findall(r'[a-z0-9]+', re.sub(r'\.md$', '', _leaf(a['brief']).lower()))[:3]
         return f"buildy-{'-'.join(bw) if bw else 'wave'}"
+    worker = f"-{a['instance']}" if a.get('instance') else ''
     if a.get('runDir'):
-        return _leaf(str(a['runDir']).rstrip('\\/'))
+        return _leaf(str(a['runDir']).rstrip('\\/')) + worker
     if a.get('select'):
-        return re.sub(r'^(?!testy-)', 'testy-', str(a.get('name') or a.get('target') or 'run'))
+        return re.sub(r'^(?!testy-)', 'testy-', str(a.get('name') or a.get('target') or 'run')) + worker
     return ''
 
 
@@ -156,6 +157,12 @@ def parent_key(a):
     """Extract normalized lowercase parent brief key referenced by a relaunch's args."""
     lf = re.split(r'[\\/]', str((a or {}).get('brief') or '') if isinstance(a, dict) else '')[-1]
     return lf.lower() if re.search(r'\.resume\.md$', lf) else None
+
+
+def _file_args(r):
+    """The args of a launch that names only their file ({argsFile}); {} = none readable."""
+    f = (r.get('args') or {}).get('argsFile') if isinstance(r.get('args'), dict) else ''
+    return jsonio.read_json(f) or {} if f else {}
 
 
 _ARGS = {}
@@ -259,22 +266,48 @@ def stopped_runs(hours=24, all_=False, raw=False):
     return [s for s in runs if keep(s)]
 
 
+def _wf_dir(s):
+    """The workflow folder of a stopped run: from its self record, else the one named by its run id; '' = none."""
+    wd = str((jsonio.read_json(s['selfFile']) or {}).get('wfDir') or '') if s.get('selfFile') else ''
+    return wd or next((str(d) for d in status.workflow_dirs() if _leaf(d) == s['runId']), '') if wd or s.get('runId') else ''
+
+
+def _writes(wd):
+    return [osp.getmtime(x) for x in glob.glob(osp.join(glob.escape(wd), '*.jsonl'))] if wd else []
+
+
 def last_life(s):
     """When a cut run last did something: its workflow folder's last write, else its launch (stored form)."""
-    wd = str((jsonio.read_json(s['selfFile']) or {}).get('wfDir') or '') if s.get('selfFile') else ''
-    mt = [osp.getmtime(x) for x in glob.glob(osp.join(glob.escape(wd), '*.jsonl'))] if wd else []
-    return clock.stored(max([datetime.datetime.fromtimestamp(m, datetime.timezone.utc) for m in mt] + [s['last']]))
+    return clock.stored(max([datetime.datetime.fromtimestamp(m, datetime.timezone.utc) for m in _writes(_wf_dir(s))] + [s['last']]))
+
+
+def _end_file(wd):
+    wd = str(wd or '').replace('\\', '/').rstrip('/')
+    return osp.join(osp.dirname(osp.dirname(osp.dirname(wd))), 'workflows', f'{_leaf(wd)}.json') if wd else ''
+
+
+def run_end(wd):
+    """The end Claude Code wrote for the run of this workflow folder: completed, failed (its own error), killed; '' = none, or it went on since."""
+    f = _end_file(wd)
+    end = str((jsonio.read_json(f) or {}).get('status') or '') if f and osp.isfile(f) else ''
+    return '' if end == 'running' or end and max(_writes(wd), default=0) > osp.getmtime(f) + 60 else end   # param-ok: its last agent's file is flushed after it
+
+
+def failed(s):
+    """This stopped run ended with its own error: no crash cut it."""
+    return run_end(_wf_dir(s)) == 'failed'
 
 
 def mark_cut(hours=24 * 400):   # as crash.AGE: what the gate reads gets its mark
     """Stamp `crashed` on the records of every run a crash cut (its last life, not when somebody noticed): from then on the ask names it."""
     from bossy.lib import stop
     stop.close_finished_runs(hours)   # finished, never closed: not cut
-    for s in [s for s in stopped_runs(hours=hours) if not s.get('paused')]:
+    for s in [s for s in stopped_runs(hours=hours) if not (s.get('paused') or failed(s))]:
         at = last_life(s)
+        told = lambda j, at=at: j.get('crashed') and util.parse_at(at) <= util.parse_at(j.get('noticed') or j['crashed'])   # it went on after its mark: cut again
         for x in [f for f in (s.get('file'), s.get('selfFile')) if f]:
             try:
-                util.update_entry(x, lambda j, at=at: None if j.get('crashed') else {**j, 'crashed': at, 'noticed': paths.kit_stamp()})
+                util.update_entry(x, lambda j, at=at, told=told: None if told(j) else {**j, 'crashed': at, 'noticed': paths.kit_stamp()})
             except Exception:   # noqa: BLE001 (one bad record never keeps the others unmarked)
                 pass
 
@@ -307,9 +340,13 @@ def stopped_runs_of(records, selfs, since, all_):
             for so in [x for x in selfs if x.get('wfDir') and wf_of(x) == r.get('runId')]:
                 used[so['_file']] = True
             continue
-        leaf, run = _leaf(r.get('script')), launch_run_name(r.get('args'))
+        leaf, run = _leaf(r.get('script')), launch_run_name(r.get('args')) or launch_run_name(_file_args(r))
         free = [x for x in selfs if not used.get(x['_file']) and _leaf(x.get('script')) == leaf and wf_of(x) in ('', r.get('runId'))]   # a self record bound to another run is never this one's
         own = [x for x in free if r.get('runId') and wf_of(x) == r['runId']]   # its own, bound by wfDir: before any nearest in time, any gap
+        if not own and free:   # a self record written after this run's end is of the same name launched again
+            wd = _wf_dir({'runId': r.get('runId')})
+            end = osp.getmtime(_end_file(wd)) if run_end(wd) else None
+            free = [x for x in free if not (end and _at(x) and _at(x).timestamp() > end)]
         free = own or free
         gap = lambda x: abs(((_at(x) or at) - at).total_seconds()) / 60
         sf = min(own, key=gap)['_file'] if own else next((x['_file'] for x in sorted([x for x in free if run and x.get('run') == run], key=gap)), None)
@@ -317,7 +354,7 @@ def stopped_runs_of(records, selfs, since, all_):
         bp = lambda x: str(x or '').replace('\\', '/').split('/')[-1].lower()   # typed args: brief file name only
         rb = (r.get('args') or {}).get('brief') if isinstance(r.get('args'), dict) else None
         if not sf:
-            pick = [x for x in near if rb and bp((x.get('args') or {}).get('brief')) == bp(rb)] + near
+            pick = [x for x in near if rb and bp((x.get('args') or {}).get('brief')) == bp(rb)] + ([] if run else near)   # a known name: never another run's record
             sf = pick[0]['_file'] if pick else None
         last = at
         if sf:
@@ -325,7 +362,13 @@ def stopped_runs_of(records, selfs, since, all_):
             so = jsonio.read_json(sf) or {}
             if so.get('completed'):   # owner-stopped ends the launch
                 continue
-            run = so.get('run')
+            if not (all_ or r.get('paused') or so.get('paused')) and alive(so) is True:   # the launch record may name no process
+                if not own and run and so.get('run') != run:
+                    del used[sf]   # another run's, only near in time: this one was cut before it wrote its own
+                    sf, so = None, {}
+                elif not run_end(_wf_dir({'selfFile': sf, 'runId': r.get('runId')})):
+                    continue
+            run = so.get('run') or run
             if _at(so) and _at(so) > last:
                 last = _at(so)
         out.append({'runId': r.get('runId'), 'leaf': leaf, 'script': r.get('script'), 'run': run, 'at': at, 'last': last, 'file': r['_file'],
@@ -596,7 +639,6 @@ def _launch_done(run_id, run, d, safe):
     if not run_id and not run:
         print('usage: launch -Done -RunId <id> | -Run <run> (a self record: the workflow wrote it)')
         return 2
-    from _kit import status
     raw = stopped_runs(hours=720, raw=True)   # param-ok: 30 d: any record -Done may close
     wf_dirs = status.workflow_dirs() if run_id else []
     if run_id and not run and not [x for x in raw if x['runId'] == run_id] and not [w for w in wf_dirs if _leaf(w) == run_id] and [x for x in raw if x['run'] == run_id]:

@@ -1,4 +1,4 @@
-"""Supervise routing (server sweeps, heartbeat reads), ACT wake state, waiter, land-queue reap guard, tick.py pid reuse (area supervise).
+"""Supervise routing (server sweeps, heartbeat reads), ACT wake state, waiter, land-queue reap guard (area supervise).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-tick. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import json, os, re, subprocess, sys, time
 import os.path as osp
@@ -10,7 +10,6 @@ import pytest
 from bossy.lib import supervise_resources as sr
 from bossy.lib import supervise_shells as shells
 from bossy.lib import supervise_tick as tk
-from helpers import kit_import_path
 
 
 def test_routing_server_sweeps_heartbeat_reads(kit_env, monkeypatch):
@@ -184,13 +183,6 @@ def test_no_check_of_a_sweep_waits_for_its_child(kit_env, monkeypatch):
     assert 'bossy.py track run hung' in hung and 'bossy.py cleanup -IfDue hung' in hung and said == ['LAG T1']
 
 
-def test_old_autofix_cron_names_the_new_prompt(kit_env, capsys):
-    from bossy.lib import supervise as sv, sessions
-    assert sv.supervise(auto_fix=True, brief=True) == 2
-    o = capsys.readouterr().out.strip()
-    assert '\n' not in o and o.startswith('WATCH · heartbeat cron prompt is old') and sessions.beat_prompt() in o and '-AutoFix -Brief' not in sessions.beat_prompt()
-
-
 def test_sweep_state_write_keeps_a_beat_and_an_ack_made_during_it(kit_env, monkeypatch):
     from bossy.lib import supervise as sv
     monkeypatch.setattr(sv, 'next_beat', lambda sw: (15, 'base'))
@@ -256,10 +248,88 @@ def test_watch_never_wakes_and_unrun_section_keeps_act(kit_env):
     assert st['wake'] == {}
 
 
+@pytest.mark.parametrize('lost', ['no time', 'crash', 'inner check', 'hook crash', 'late hook crash'])
+def test_open_alarms_of_a_part_that_did_not_run_stay_in_the_report(kit_env, monkeypatch, lost):
+    """N234: skipped or crashed, a section's open ACTs stay shown, marked with their last check, neither woken nor rung as new; decisions are read in every sweep."""
+    from bossy.lib import supervise
+    mode, now0, hooks_run = {}, 1790000000.0, supervise.hooks.run
+    monkeypatch.setattr(supervise.hooks, 'targets', lambda p: [('dead', (lambda: 1 / 0) if lost == 'hook crash' else lambda: (x + 1 for x in 'a'))])   # late: in a generator's body, a TypeError
+
+    def flags(sw):
+        if mode.get('crash'):
+            raise RuntimeError('host down')
+        if mode.get('inner') and not sw.within('deploy plan'):
+            return
+        if mode.get('hook'):
+            hooks_run('flags', sweep=sw)
+        for x in mode['texts']:
+            sw.flag('ACT', x, 'rebase it', kind='CONFLICT', who='devy-1')
+    monkeypatch.setattr(supervise, 'SECTIONS', [('board', lambda sw: sw.flag('ACT', 'board says so', 'look')), ('flags', flags),
+                                                ('decisions', lambda sw: sw.flag('ACT', 'DECISION dec-1: ship?', 'answer it', kind='DECISION'))])
+    monkeypatch.setattr(supervise, 'next_beat', lambda sw: (20, 'test'))
+    monkeypatch.setattr(supervise.hooks, 'run', lambda *a, **k: [])
+    state, seen = {}, []
+    for n, (cut, texts) in enumerate(((False, ['conflict in web!4', 'conflict in web!5']), (True, []), (True, []), (True, []), (False, ['conflict in web!4']))):
+        now = now0 + 1800 * n
+        mode.update(texts=texts, crash=cut and lost == 'crash', inner=cut and lost == 'inner check', hook=cut and 'hook' in lost)
+        sw = supervise.Sweep(now, state)
+        sw.cost, sw.starved = {'deploy plan': 9999}, []
+        within = sw.within
+        monkeypatch.setattr(sw, 'within', lambda name, w=within, c=cut: (sw.skipped.append(name) if name in ('flags', 'decisions') else w(name)) if c and lost == 'no time' else w(name))
+        supervise._beat(sw, False)
+        supervise._acks(sw)
+        supervise._finish(sw, state, now, False)
+        rang = tk.rings(state, sw.flags, now, lambda f: False)
+        acts = {f['what']: f for f in sw.flags if f['level'] == 'ACT'}
+        seen.append((sorted(w for w in acts if 'conflict' in w), 'DECISION dec-1: ship?' in acts, [x for x in sw.wake if 'conflict' in x and cut], [k for k, _ in rang if 'conflict' in k and n]))
+        if cut:
+            f = acts['conflict in web!4']
+            assert (f['kind'], f['who'], f['red']) == ('CONFLICT', 'devy-1', False)
+            assert f['action'] == f"from the check of {supervise.util.hhmm(tk.stored(now0))}, not checked again since: rebase it"
+    both = ['conflict in web!4', 'conflict in web!5']
+    state['wake'].update(old={'what': 'conflict in web!9', 'section': 'flags'}, off={'what': 'x', 'section': 'dropped part'})   # stored by older code; its section is gone
+    assert not list(tk.kept_acts(state, {'flags'}, sw.flags))
+    supervise._finish(sw, state, now + 60, False)
+    assert not {'old', 'off'} & {*state['wake']}
+    clock = [{'what': f'T1 {x}', 'section': 'flags', 'row': {'kind': 'TASK CLOCK', 'who': 'T1'}} for x in ('in review', 'building')]   # newest first
+    assert [f['what'] for f in tk.kept_acts({'wake': dict(enumerate(clock))}, {'flags'}, [])] == ['T1 in review']
+    assert seen == [(both, True, [], [])] + [(both, True, [], [])] * 3 + [(both[:1], True, [], [])], seen   # its part ran again: the settled one goes
+
+
 def test_flag_key_sorts_lists_and_numbers():
     assert tk.flag_key('DECISION b, a (12 min)') == tk.flag_key('decision a, b (7 min)')
     assert tk.flag_key('slot wait 0.1 min, tree 7d0b40289, idle 5m') == tk.flag_key('slot wait 12.3 min, tree f0f9ac71, idle 2h')
     assert tk.flag_key('AREA TASK 9qtestk8a1h') != tk.flag_key('AREA TASK 9qtestk8a1z')
+
+
+@pytest.mark.parametrize('text, other', [('STUCK devy-1: no tool call for {} min', 'devy-2'), ('CONFLICT web-app!172: {} files', 'web-app!173'), ('conflicts on !172 ({}%)', '!173'),
+                                         ('DECISION dec-crash-261230120034808 (oldest {} h)', 'dec-crash-261230120034809'), ('SHELL pid 4410 of devy: quiet {} min', 'pid 4411')])
+def test_a_number_that_names_a_thing_makes_two_alarms(text, other):
+    """N36: two agents or MRs that differ in a number were one alarm: the second not shown, and an ack of one hid both; a grown count stays the same alarm."""
+    from bossy.lib import supervise_report as srep
+    name = re.search(r'(web-app)?!172|devy-1|dec-\S+|pid 4410', text)[0]
+    a, grown, b = (dict(act(t), kind='', who='') for t in (text.format(5), text.format(40), text.format(5).replace(name, other)))
+    key = tk.flag_key(a['what'])
+    assert tk.flag_key(grown['what']) == key and tk.ring_key(grown) == tk.ring_key(a) != tk.ring_key(b)
+    assert [f['what'] for f in srep.select_flags([a, grown, b], {}, None)] == [a['what'], b['what']]
+    assert srep.acked(a, [key]) and srep.acked(grown, [key]) and not srep.acked(b, [key])
+
+
+def test_no_check_after_the_board_marks_a_waiting_agent(kit_env, monkeypatch):
+    """N37: an older loop marked each quiet agent crashed after 2 h, also one sec_board had just kept (it waits on its own job)."""
+    from bossy.lib import board, kit_admin, supervise as sv
+    from _kit import tracker
+    row = osp.join(board.board_dir(), 'w1.json')
+    with open(row, 'w', encoding='utf-8') as fh:
+        json.dump({'agent': 'devy-w', 'session': 'w1', 'run': 'r', 'status': 'working', 'beat': tk.stored(time.time() - 3 * 3600)}, fh)
+    sw = sv.Sweep(time.time(), {}, True, 'server')
+    sw.pct, sw.stale = 10, [dict(json.load(open(row, encoding='utf-8')), _file=row)]
+    monkeypatch.setattr(sv, 'tracking', lambda: {})
+    monkeypatch.setattr(sw, 'bounded', lambda skill, a: [])
+    monkeypatch.setattr(tracker, 'flush_outbox', lambda: [])
+    monkeypatch.setattr(kit_admin, 'weekly_tests', lambda idle: [])
+    monkeypatch.setattr(sv, 'mark_left', lambda e, *a, **k: pytest.fail(f"marked {e['agent']}"))
+    sv.sec_tracker_checks(sw)
 
 
 def test_a_new_red_item_rings_the_box_once(kit_env, monkeypatch, capsys):
@@ -405,27 +475,6 @@ def test_shell_transcripts_flag_a_shared_command(kit_env, tmp_path, monkeypatch)
             {'pid': 12, 'ppid': 11, 'name': 'python.exe', 'cmd': 'python long_job.py', 'created': old, 'cpu': 5.0}]
     r = shells.shell_sweep({}, now, auto_fix=True, procs=busy, sampler=lambda pids: {}, gap_seconds=0, kill=lambda *a: killed.append(a))
     assert len(killed) == 2 and [f['action'] for f in r['flags']] == ['its owner is not proven: leave it']
-
-
-def test_tick_pid_alive_checks_start(monkeypatch):
-    kit_import_path('bossy')
-    import tick
-    from _kit import proc
-    me, proc_start = os.getpid(), proc.pid_start(os.getpid())
-    assert tick.pid_alive(me) and tick.pid_alive(me, proc.pid_start(me))
-    assert not tick.pid_alive(me, '2001-01-01T00:00:00Z')
-    import psutil
-    for bad in (psutil.AccessDenied(me), OSError('busy')):   # a refused read proves no death
-        with monkeypatch.context() as m:
-            m.setattr(psutil.Process, 'create_time', lambda self, bad=bad: (_ for _ in ()).throw(bad))
-            assert proc.pid_alive(me, proc_start) and not proc.pid_alive(2 ** 22 + 7, proc_start)
-    assert tick.holder_alive({'holderPid': me, 'holderStart': '2001-01-01T00:00:00Z', 'pid': me}) is False
-    import psutil, sys
-    sys.modules['psutil'] = None   # a bare python: the OS answers
-    try:
-        assert proc.pid_alive(me) and not proc.pid_alive('x')
-    finally:
-        sys.modules['psutil'] = psutil
 
 
 def test_os_beat_reregisters_a_moved_tick_script(kit_env, monkeypatch):

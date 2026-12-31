@@ -686,6 +686,11 @@ def test_af_leftout_links_found_mrs_once_a_day(kit_env, monkeypatch):
     assert sr.left_out_link('B2') == []   # asked an hour later, not a day
     real = sfl.time.time
     monkeypatch.setattr(sfl.time, 'time', lambda: real() + 3700)
+    with monkeypatch.context() as mp:   # a list not read is no "no MRs": asked again in an hour, not a day
+        mp.setattr(track, 'find_task_mrs', lambda t: None)
+        assert sr.left_out_link('B3') == []
+        seen = json.loads(open(osp.join(paths.kit_path('cache'), 'left-out-links.json'), encoding='utf-8').read())
+        assert sfl.time.time() - seen['B3'] > 80000
     calls = []
     monkeypatch.setattr(proc, 'run_exe', lambda exe, a, timeout=None: calls.append(a[a.index('track'):]) or proc.ExeResult(0, 'ok', ''))
     fl = list(sr.qa_left_out_flags(cleared=lambda i, r: False, room=lambda: 5, link=sr.left_out_link))

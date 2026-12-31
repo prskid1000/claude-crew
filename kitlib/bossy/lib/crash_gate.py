@@ -2,7 +2,7 @@
 tells someone to start, resume or relaunch work. Reads the asks crash.py keeps, changes none but by its refresh.
 Usage: from bossy.lib import crash_gate: ask_first, gate_flags (every start line); held, unanswered, unseen, whose, launched (start.py).
 Exit codes: library.
-Sections: L15-176 whose · L179-192 hold · L195-288 gate"""
+Sections: L15-177 whose · L180-193 hold · L196-289 gate"""
 import datetime, json, re, types
 import os.path as osp
 
@@ -34,9 +34,10 @@ class _Now:
 
     def run_state(self, names):
         """A launched run's own state, '' when no launch record names it."""
+        from bossy.lib import launch
         if s := next((s for s in self.recs.stopped if crash._low(s['run']) in names), None):
             recs = [r for f in (s.get('selfFile'), s.get('file')) if f and (r := jsonio.read_json(f))]
-            return 'unseen' if not s.get('paused') and not any(r.get('crashed') for r in recs) and any(util.holder_alive(r) is False for r in recs) else 'ended'
+            return 'unseen' if not (s.get('paused') or launch.failed(s)) and not any(r.get('crashed') for r in recs) and any(util.holder_alive(r) is False for r in recs) else 'ended'
         hit = [r for r in self.recs.launches if r['name'] in names]
         return '' if not hit else 'living' if any(not r.get('completed') and util.holder_alive(r) is not False for r in hit) else 'ended'
 

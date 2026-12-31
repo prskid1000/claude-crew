@@ -3,13 +3,13 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-514 intest"""
+Sections: L16-516 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
 from _kit import clock, config, host, jsonio, log, params, paths, tracker
 from _kit.config import uniq as _uniq
-from bossy.lib import util
+from bossy.lib import deploys, util
 from bossy.lib.deploys import Child, _c, _cursor_hash, _ls, _rows, intest_targets, mr_changes, mr_deploy_targets, mr_target_branch, no_test_rx
 
 
@@ -375,6 +375,8 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
                                                                   for pt in product_targets for p in pts))
             pts = pts or []
             if not fed and not ok and tst and not [r for r in tst if r.get('state') != 'N/A'] and not prod:
+                if why := deploys.waits_line(mr):   # n/a there because it is on no line yet
+                    break
                 live.append(f'{mr} n/a on every test target')
                 continue
             if fed:

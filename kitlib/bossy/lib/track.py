@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-54 helpers · L57-125 refs · L128-1235 track · L1238-1282 rebuild · L1285-1299 verb"""
+Sections: L16-61 helpers · L64-132 refs · L135-1320 track · L1323-1367 rebuild · L1370-1384 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -22,26 +22,33 @@ def proj_path(repo):
     return f'{g}/{repo}' if g else None
 
 
-def find_task_mrs(task, repos=None, recent=False):
+def find_task_mrs(task, repos=None, recent=False, partial=False):
     """Find open or merged MRs whose title or source branch contains the tagged task id (`-> ['repo!n', ..]`);
-    recent: only the repo's newest 100 (one memoised list for every task: a rediscovery finds new MRs there, no search per task)."""
+    recent: only the repo's newest 100 (one memoised list for every task: a rediscovery finds new MRs there, no search per task).
+    None: a list was not read, so an MR may be missing (partial: what was read)."""
     c = config.conf()
     tagged = f'{c.tracker_tag}{task}'
     rx = re.compile(f'(?i){re.escape(tagged)}(?![A-Za-z0-9])')
-    out = []
-    for r in (c.tracker_repos if repos is None else repos) or []:
+    out, lists = [], []
+    for r in (c.tracker_repos if repos is None else repos) or []:   # the shared lists first: one lost ends it before any search per task
         pp = proj_path(r)
-        if not pp:
-            continue
-        rows = [] if recent else list(host.invoke('mr.list', {'repo': pp, 'search': tagged, 'searchIn': 'title', 'state': 'all', 'per_page': 50}) or [])
-        rows += [m for m in host.invoke('mr.list', {'repo': pp, 'state': 'all', 'per_page': 100}) or [] if m and rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]
+        newest = host.invoke('mr.list', {'repo': pp, 'state': 'all', 'per_page': 100}) if pp else []
+        if newest is None and not partial:
+            return None
+        if pp:
+            lists.append((r, pp, newest or []))
+    for r, pp, newest in lists:
+        rows = [] if recent else host.invoke('mr.list', {'repo': pp, 'search': tagged, 'searchIn': 'title', 'state': 'all', 'per_page': 50})
+        if rows is None and not partial:
+            return None
+        rows = list(rows or []) + [m for m in newest if m and rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]
         out += [f"{r}!{m['iid']}" for m in rows if m and m.get('iid') and m.get('state') != 'closed']
     return list(dict.fromkeys(out))
 
 
 def task_mr_branches(tasks):
     """Collect target branches for prior MRs matching `tasks` (`-> [{ref, repo, branch}]`)."""
-    refs = list(dict.fromkeys(x for t in dict.fromkeys(t for t in tasks if t) for x in find_task_mrs(t)))
+    refs = list(dict.fromkeys(x for t in dict.fromkeys(t for t in tasks if t) for x in find_task_mrs(t, partial=True)))
     out = []
     for ref in refs:
         m = re.fullmatch(r'(?P<r>[^!]+)!(?P<i>\d+)', str(ref))
@@ -194,6 +201,22 @@ def held_back(task, o, status, scope='', view=None):
         return True
 
 
+def answered(parent, subs, back=''):
+    """A failed parent's fix is there: an MR of it or of a subtask (tracked, else found by its tag) merged after its newest failing QA result and after back (set to failed since); neither time known: a marked fix MR."""
+    from crafty.lib.task_items import task_merged_mrs
+    ids, todo = [str(parent)], [str(s) for s in subs if s]
+    while todo:   # a subtask's own subtasks too
+        if (i := todo.pop(0)) not in ids:
+            ids.append(i)
+            todo += [str(s['id']) for s in (tracker.get_task(i) or {}).get('subtasks') or [] if s.get('id')]
+    ts = jsonio.read_tracking()['tasks']
+    os_ = [ts.get(i) or {} for i in ids]
+    since = max((x for x in (failed_at(parent), util.parse_at(back)) if x), default=None)
+    if not since:
+        return any(any(o.get('routedMrs') or []) for o in os_)
+    return _after(_uniq([m for o in os_ for m in [*(o.get('fixedMrs') or []), *_linked(o)]]), since) or any(_after(task_merged_mrs(i, o) or [], since) for i, o in zip(ids, os_))
+
+
 def _linked(o):
     return _uniq([m for k in ('mrs', 'routedMrs') for m in (o or {}).get(k) or [] if m])
 
@@ -229,7 +252,7 @@ def run_track(action='show', **kw):
 class _Track:
     def __init__(self, f, bound, out):
         self.f, self.bound, self.out = f, bound, out
-        self.holds, self.gone, self.readd, self.memo, self.merged = 0, {}, [], {}, False
+        self.holds, self.gone, self.readd, self.memo, self.merged, self.judged = 0, {}, [], {}, False, None
         self.waves = paths.kit_path('waves')
 
     def say(self, *lines):
@@ -253,6 +276,21 @@ class _Track:
             if jsonio.remove_gone_task(i, e):
                 self.gone[i] = True
             return ''
+
+    def unread(self, status):
+        """The tracker was asked and gave no status (a failed read)."""
+        return not status and config.conf().tracker_type != 'none'
+
+    def judge(self, o):
+        """MRs added by hand (o['unjudged']) are the fix of a task that failed testing, or of a done one in progress again (a launched fix round).
+        False: its status was not read, the next run asks."""
+        st = self.task_status(o['task'])
+        if self.unread(st) and not self.gone.get(o['task']):
+            return False
+        self.judged = u = o.pop('unjudged')
+        if tracker.status_is(st, ['failedTesting'] + (['inProgress'] if u.get('done') else [])):
+            o['routedMrs'] = _uniq([*(o.get('routedMrs') or []), *u['mrs']])
+        return True
 
     def mr_state(self, ref):
         if ref not in self.memo:
@@ -315,11 +353,16 @@ class _Track:
                             o[k] = cur[k]
                         else:
                             o.pop(k, None)
-                    rm = _uniq(list(o.get('routedMrs') or []) + list(cur.get('routedMrs') or []))
+                    off = [str(x.get('mr')) for x in cur.get('removed') or [] if isinstance(x, dict)]
+                    rm = [r for r in _uniq(list(o.get('routedMrs') or []) + list(cur.get('routedMrs') or [])) if norm_ref(r) not in off]
                     if rm:
                         o['routedMrs'] = rm
                     else:
                         o.pop('routedMrs', None)
+                    if cur.get('unjudged') and cur['unjudged'] != self.judged:   # added while this run went on
+                        o['unjudged'] = cur['unjudged']
+                    elif not cur.get('unjudged'):   # removed while this run went on
+                        o.pop('unjudged', None)
                 for k in ('statedAfter', 'mergeHeads'):   # merge writes them (the brief's order and the reviewed head as of its last call)
                     if cur.get(k):
                         o[k] = cur[k]
@@ -611,13 +654,19 @@ class _Track:
         before = len(o['mrs'])
         self.readd = list(refs)
         if f['discover'] and config.conf().tracker_repos:
-            refs = _uniq(refs + find_task_mrs(task))
-            o['discoveredAt'] = _stamp()
+            got = find_task_mrs(task)
+            refs = _uniq(refs + (got or []))
+            if got is not None:
+                o['discoveredAt'] = _stamp()
         prior = list(o['mrs'])
         o['mrs'] = _uniq(list(o['mrs']) + refs)
         given = [r for r in self.readd if r and r not in prior]   # a re-added MR (the one that failed) is no fix
-        if given and (any(o.get('routes') or []) or tracker.status_is(self.task_status(task), ['failedTesting'] + (['inProgress'] if o.get('done') else []))):   # done + in progress: a launched fix round
+        if given and any(o.get('routes') or []):
             o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + given)   # its fix MRs: they promote it, deploy intest moves it
+        elif given:
+            u = o.get('unjudged') or {}
+            o['unjudged'] = {'mrs': _uniq([*(u.get('mrs') or []), *given]), 'done': bool(o.get('done') or u.get('done'))}
+            self.judge(o)
         if 'OnMerged' in b:
             o['onMerged'] = on_merged
         if f['discover']:
@@ -641,10 +690,13 @@ class _Track:
                 pp = proj_path(m['repo']) if m else None
                 if not m or not pp or self.mr_state(norm_ref(p[1])) == 'merged':
                     continue
-                h = host.invoke('mr.get', {'repo': pp, 'n': m['iid']}) or {}
-                if isinstance(h, dict) and h.get('merge_when_pipeline_succeeds'):
+                h, ends = host.invoke('mr.get', {'repo': pp, 'n': m['iid']}, no_memo=True), f'it merges after {norm_ref(p[1])}'
+                if not isinstance(h, dict) or not h:
+                    self.say(f'NOTE: {norm_ref(p[0])}: could not check for a scheduled merge ({ends}): cancel one on the MR now')
+                elif h.get('merge_when_pipeline_succeeds'):
                     host.invoke('mr.unauto', {'repo': pp, 'n': m['iid']})
-                    self.say(f'NOTE: cancelled the scheduled merge of {norm_ref(p[0])}: it merges after {norm_ref(p[1])}')
+                    self.say(f'NOTE: {norm_ref(p[0])}: its scheduled merge could NOT be cancelled ({ends}): cancel it on the MR now' if host.LAST_FAILED else
+                             f'NOTE: cancelled the scheduled merge of {norm_ref(p[0])}: {ends}')
         if o.get('done') and len(o['mrs']) > before:
             o['done'], o['reopenedAt'] = False, _stamp()
             for k in ROUND_FIELDS:
@@ -689,6 +741,12 @@ class _Track:
             c['mrs'] = [r for r in (norm_ref(x) for x in c.get('mrs') or []) if r and r not in refs]
             for k in ('mergeAfter', 'statedAfter'):
                 c[k] = [x for x in c.get(k) or [] if not any(norm_ref(y) in refs for y in str(x).split('>', 1))]
+            late = c.get('unjudged') or {}
+            for d, k in ((c, 'routedMrs'), (late, 'mrs')):   # a wrong MR is no fix
+                if d.get(k):
+                    d[k] = [r for r in d[k] if norm_ref(r) not in refs]
+            if late and not late.get('mrs'):
+                c.pop('unjudged')
             c['removed'] = [x for x in c.get('removed') or [] if x and str(x.get('mr')) not in refs] + [{'mr': r, 'at': at, 'reason': f['reason']} for r in refs]
             for k in ('allMergedAt', 'mergedSeenAt', 'lagLine', 'lagAt'):
                 c.pop(k, None)
@@ -770,7 +828,7 @@ class _Track:
                                                    '-WorktreeIdleHours', str(util.param('cleanup.worktreeIdleHours', 2)), '-Quiet'])
         from bossy.lib import hooks
         try:
-            self.say(*_lines(hooks.run('track_rollup', quiet=quiet)))
+            self.say(*_lines(hooks.run('track_rollup', quiet=quiet, only={*(t['task'] for t in todo_ids), ft} if f['task'] else None)))
         except Exception as e:
             self.say(f"ROLLUP hook failed: {str(e).splitlines()[0] if str(e) else e}")
 
@@ -932,6 +990,8 @@ class _Track:
         self.save(o, run=True)
         o['mrs'] = _uniq(norm_ref(r) for r in o.get('mrs') or [])
         tk = o['task']
+        if o.get('unjudged') and self.judge(o):
+            self.save(o, run=True)
         plan_held = bool(o['mrs']) and bool(self.planned(o))
         lag_min = util.fparam('track.lagRecheckMinutes', 30)
         if o.get('lagLine') and not o.get('holdPromotion') and not plan_held and o.get('lagAt') and _mins(o['lagAt']) < lag_min and not quiet and self.lag_live(o, fresh=False):   # a repeat of a line <= lagRecheckMinutes old: no fresh view per beat (API-1)
@@ -1016,21 +1076,32 @@ class _Track:
         if bad:
             self.hold(f"BADREF {tk}: {', '.join(bad)} is no <repo>!<iid> ref: bossy.py track remove -Task {tk} -Mrs <it>, then track add -Task {tk} -Mrs <repo>!<iid>")
             return
+        unlisted = ''
         if o.get('discover'):
             if not config.conf().tracker_repos and not o['mrs'] and not quiet:
                 self.say(f'CONFIG {tk}: -Discover needs "trackerRepos" in kit.local.json (or register MRs: bossy.py track add -Task {tk} -Mrs <repo>!<iid>)')
             if not o['mrs'] or not o.get('discoveredAt') or _mins(o['discoveredAt']) >= 30:
-                found = [r for r in find_task_mrs(tk, recent=bool(o.get('discoveredAt'))) if r not in o['mrs']]   # API budget: one search per task, then the shared newest list
-                if found and tracker.status_is(self.task_status(tk), 'failedTesting'):
+                got = find_task_mrs(tk, recent=bool(o.get('discoveredAt')))   # API budget: one search per task, then the shared newest list
+                found = [r for r in got or [] if r not in o['mrs']]
+                now = self.task_status(tk) if found else ''
+                if got is None:   # no time written: the same search again; what is known is still checked and reported
+                    unlisted = f'HOLD {tk}: its MRs were not read ({" ".join(host.LAST_ERROR.split())[:120]}), asked again next run'
+                elif found and self.unread(now) and not self.gone.get(tk):   # a new MR of a failed task is marked as its fix below: found again next run
+                    unlisted, found = f'HOLD {tk}: its status was not read, asked again next run', []
+                if tracker.status_is(now, 'failedTesting'):
                     o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + found)
                 o['mrs'] = _uniq(o['mrs'] + found)
-                o['discoveredAt'] = _stamp()
-                self.save(o, run=True)
-            if not o['mrs']:
+                if not unlisted:
+                    o['discoveredAt'] = _stamp()
+                    self.save(o, run=True)
+            if not o['mrs'] and not unlisted:
                 return
             cur = self.task_status(tk)
             if self.gone.get(tk):
                 self.say(f'DROPPED {tk}: deleted in the tracker, no longer tracked')
+                return
+            if not o['mrs'] or self.unread(cur) and not o.get('reopenedAt'):   # reopened: its MRs are still checked, promote holds it
+                self.hold(unlisted or f'HOLD {tk}: its status was not read, asked again next run')
                 return
             if not tracker.status_is(cur, 'review') and not o.get('reopenedAt'):   # a follow-up round was given its MRs: no 20 min wait
                 ig = self.closed_dropped(o, ig)
@@ -1062,6 +1133,14 @@ class _Track:
                 self.say(f"ATTENTION {tk}: {', '.join(failed)}")
             return
         if any(v != 'merged' for v in states.values()):
+            return
+        from bossy.lib import deploys
+        off = {m: w for m in states if m not in (o.get('onLine') or []) and (w := deploys.waits_line(m))}
+        if on := [m for m in states if m not in off and m not in (o.get('onLine') or [])]:   # there for good: later beats skip the host call
+            o['onLine'] = _uniq([*(o.get('onLine') or []), *on])
+            self.save(o, run=True)
+        if off:   # merged into another feature branch: on no main line, on no server
+            self.hold(f"HOLD {tk}: {'; '.join(off.values())}")
             return
         planned = self.planned(o)
         from bossy.lib import outcomes
@@ -1100,6 +1179,9 @@ class _Track:
         if busy:
             self.hold(f"HOLD {tk}: MRs merged but {', '.join(busy)} still in review/fix")
             return
+        if unlisted:
+            self.hold(unlisted)
+            return
         self.promote(o, ig)
 
     def promote(self, o, ig):
@@ -1110,6 +1192,9 @@ class _Track:
             now = self.task_status(tk, fresh=True)
         if self.gone.get(tk):
             self.say(f'DROPPED {tk}: deleted in the tracker, no longer tracked')
+            return
+        if self.unread(now):   # it may be failed testing with no fix
+            self.hold(f'HOLD {tk}: its status was not read, asked again next run')
             return
         if tracker.status_is(now, ['closed', 'inTest']):
             o['done'] = True
@@ -1157,7 +1242,7 @@ class _Track:
                 if not quiet:
                     self.say(f"ATTENTION {tk}: could not set status '{s}' (retried next run): {e}")
                 return
-            if sr.startswith('SKIPPED') and ' owns its code round' in sr:   # not kept for good: retried once that agent is gone
+            if sr.startswith('SKIPPED') and re.search(' owns its code round|, no fix MR marked ', sr):   # not kept for good: retried once that agent is gone, or a fix is there
                 self.hold(f'HOLD {tk}: {sr[9:]}')
                 return
             if sr.startswith('SKIPPED') and not re.search(r'has no \w+ status', sr):

@@ -163,7 +163,7 @@ def test_what_is_listed_only_is_never_a_question(world, capsys):
     assert join(capsys, type_='devy', agent='devy-n', run='late', items=['abc12344'])[0] == 0
     checkpoint.checkpoint(agent='devy-n', run='late', step='build', evidence='x', next='ship')
     world.crash()
-    assert asked() == ['devy-n'] and ask()['status'] == 'pending'   # something to choose: the same record asks
+    assert asked() == ['kitty-6', 'devy-n'] and ask()['status'] == 'pending'   # something to choose: the same record asks, the built one beside it, the old one not
     left, = [x for x in crash.left_lines() if x.startswith('older: ')]
     capsys.readouterr()
     assert start.start(**_words(left)) == 0 and '-Agent kitty-5' in capsys.readouterr().out

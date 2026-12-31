@@ -1,7 +1,7 @@
 """crash (bossy/lib/crash.py, crash_gate.py): the one ask after a crash: what the gate holds over time, whose work each asked unit is, what starts on his answer,
 and that no unit is lost with its records or between two saves. Usage: python -X utf8 kitlib/tests/kit_tests.py --area crash.
 Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os, time, types
+import datetime, json, os, shutil, time, types
 import os.path as osp
 
 import pytest
@@ -780,6 +780,25 @@ def test_a_pick_without_records_starts_its_devy_or_says_why_not(desk, capsys, mo
     assert '-Agent devy-a3' in out and 'NOT STARTED qa-1' in out and out.count('Agent(') == 1
 
 
+@pytest.mark.parametrize('stop', [('run', 'wave'), ('task', 'abc12340'), ('all', '')])
+def test_what_the_owner_stopped_is_kept_until_he_starts_it(desk, capsys, stop):
+    """N22: cleanup removed a stopped run's launch record after 72 h and its rows after 168 h: after a long weekend there was nothing to start."""
+    _areas('a1')
+    _worker(capsys, 'devy-a1', 'abc12340')
+    checkpoint.checkpoint(agent='devy-a1', run='wave', step='build', evidence='x', next='ship')
+    row, = [b for b in util.read_json_files(board.board_dir()) if b['agent'] == 'devy-a1']
+    rec = next(r for r in util.read_json_files(paths.kit_path('launches')) if r.get('script'))
+    want = {osp.normcase(osp.abspath(x)) for x in (row['_file'], osp.dirname(paths.checkpoint_file('devy-a1', 'wave')))}
+    assert not want & crash.kept()
+    s = stops.add_stop(*stop)
+    assert want <= crash.kept()   # however old: no age is asked
+    stops.clear_stops([s['id']])
+    util.update_entry(rec['_file'], lambda x: {**x, 'paused': '2026-01-01T00:00:00Z'})
+    assert want | {osp.normcase(osp.abspath(rec['_file']))} <= crash.kept()
+    util.update_entry(rec['_file'], lambda x: {**x, 'completed': '2026-01-02T00:00:00Z'})
+    assert not want & crash.kept()
+
+
 def test_a_helpers_command_starts_the_helper_alone(desk, capsys, monkeypatch):
     """It is on the tasks of two areas: asked about once none of them is open, its row kept till then; one agent's word starts that agent, a stop of its task or run holds it."""
     _starts(monkeypatch)
@@ -925,7 +944,7 @@ def test_a_lost_row_of_a_later_life_finishes_nothing(desk, capsys):
 
 
 def test_a_built_area_is_named_and_an_agent_cut_in_it_is_asked(desk, capsys):
-    """Its devy finished: named as built, never an option; its shippy joins after that and is cut: an option, of the shippy alone."""
+    """Its devy finished: named as built, no question of its own; its shippy joins after that and is cut: an option, of the shippy alone."""
     _areas('a1')
     board.board('leave', session=_worker(capsys, 'devy-a1', 'abc12340'))
     cut_runs(desk)
@@ -934,6 +953,33 @@ def test_a_built_area_is_named_and_an_agent_cut_in_it_is_asked(desk, capsys):
     desk.crash()
     assert asked() == ['a1'] and not [x for x in crash.lines() if 'build ended' in x]
     assert [m['name'] for u in crash.refresh()['units'] for m in u['members']] == ['shippy-a1']
+
+
+@pytest.mark.parametrize('word', ['all', 'none'])
+def test_one_answer_covers_the_built_areas_of_a_cut_run(desk, capsys, monkeypatch, word):
+    """Beside other work a built area is an option, marked; listing it starts nothing, an older one stays out of the question."""
+    _areas('a1', 'a2')
+    _starts(monkeypatch)
+    board.board('leave', session=_worker(capsys, 'devy-a1', 'abc12340'))
+    _worker(capsys, 'devy-a2', 'abc12341')
+    cut_runs(desk)
+    held = lambda: [bool(crash_gate.ask_first(a, 'wave')) for a in ('devy-a1', 'devy-a2')]
+    assert asked() == ['a1', 'a2'] and held() == [True, True]
+    o = crash.refresh()
+    said = _out(capsys, crash.answer, o['id'])
+    assert said.count('build ended, review / merge open: wave a1') == 1 and said.count('build ended') == 1 and held() == [True, True]
+    f = osp.join(paths.kit_path('decisions'), f"{o['id']}.json")
+    mark = lambda **k: util.update_entry(f, lambda x: {**x, 'units': [{**u, **k} if u['agent'] == 'a1' else u for u in x['units']]})
+    mark(old=True)
+    assert asked() == ['a2'] and [x for x in crash.left_lines() if 'wave a1' in x] and held() == [True, True]
+    mark(old=False)
+    _says(capsys, word)
+    assert asked() == [] and held() == [word == 'none'] * 2
+    for b in util.read_json_files(board.board_dir()):   # cleaned: only this row said that its build had ended
+        if b.get('agent') == 'devy-a1' and word == 'none':
+            os.remove(b['_file'])
+            shutil.rmtree(osp.dirname(paths.checkpoint_file('devy-a1', 'wave')), ignore_errors=True)
+    assert asked() == [] and held()[0] == (word == 'none')
 
 
 def test_a_unit_that_cannot_be_read_is_kept_and_named_and_its_work_asked_again(desk, capsys):

@@ -20,9 +20,9 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L33-148 helpers · L151-284 work · L287-306 slot · L309-414 records · L417-548 flags · L551-583 status agents ·
-  L586-621 verb"""
-import datetime, hashlib, json, os, re, sys, time, types
+Sections: L33-155 helpers · L158-291 work · L294-313 slot · L316-428 records · L431-563 flags · L566-598 status agents ·
+  L601-636 verb"""
+import datetime, hashlib, json, os, re, sys, threading, time, types
 import os.path as osp
 from typing import Literal
 
@@ -77,6 +77,13 @@ def _full(x):
 def _train():
     from bossy.lib import land_train
     return land_train.TRAIN_BRANCH
+
+
+def _side_by_side(fn, recs):
+    """fn of each record, in their order: each waits on git, the tracker or the git host, not on this machine."""
+    from concurrent.futures import ThreadPoolExecutor
+    with ThreadPoolExecutor(8) as pool:   # param-ok: one by one 28 s of each sweep, up to 74 (12-30)
+        return list(pool.map(fn, recs))
 
 
 def orphan_base(kit):
@@ -341,36 +348,40 @@ def orphan_records(kit=None, dropped=None, stored=False):
     kit = kit or paths.KIT_DIR
     if stored:
         return _stored(kit)
-    base, out, recs = orphan_base(kit), [], list(util.read_json_files(paths.kit_path('orphans')))
+    base, recs, once = orphan_base(kit), list(util.read_json_files(paths.kit_path('orphans'))), threading.Lock()
     retired = {str(o.get('branch') or ''): str(o['retired'].get('head') or '') for o in recs if isinstance(o.get('retired'), dict)}
     on_origin, refs = {}, {}   # repo -> _remote_heads of all its remote-only records; its local refs in one listing (12-26: 260 rev-parse calls a sweep)
 
     def gone(repo, b):
-        if repo not in on_origin:
-            on_origin[repo] = _remote_heads(repo, sorted({str(x.get('branch') or '') for x in recs if (str(x.get('repo') or '') or kit) == repo and not x.get('path')}))
+        with once:
+            if repo not in on_origin:
+                on_origin[repo] = _remote_heads(repo, sorted({str(x.get('branch') or '') for x in recs if (str(x.get('repo') or '') or kit) == repo and not x.get('path')}))
         return on_origin[repo] is not None and not on_origin[repo] & {f'refs/heads/{b}', f'refs/heads/wip/{b}'}
-    for o in recs:
+    for repo in {str(o.get('repo') or '') or kit for o in recs}:
+        c, rows = _g(repo, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/remotes/origin')
+        refs[repo] = None if c and osp.isdir(repo) else dict(x.split(' ') for x in rows)
+
+    def check(o):
         was = {k: v for k, v in o.items() if k not in ('_file', 'file')}   # as its file holds it
         f, repo, b = o.pop('_file'), str(o.get('repo') or '') or kit, str(o.get('branch') or '')
         if b == _train():   # the land train's own branch is never orphan work
             os.remove(f)
-            continue
-        if repo not in refs:
-            c, rows = _g(repo, 'for-each-ref', '--format=%(refname) %(objectname)', 'refs/heads', 'refs/remotes/origin')
-            refs[repo] = None if c and osp.isdir(repo) else dict(x.split(' ') for x in rows)
+            return None
         have = refs[repo]
         if have is None:   # not listed now: no proof that a branch is gone
-            out.append({**o, 'file': f})
-            continue
+            return {**o, 'file': f}
         heads = [x for x in (f'refs/heads/{b}',) if x in have]
         remotes = [x for x in (f'refs/remotes/origin/{b}', f'refs/remotes/origin/wip/{b}') if x in have]
         left = (o.get('path') and osp.exists(str(o['path'])) and bool(_g(str(o['path']), 'status', '--porcelain')[1])) or _patch_key(o) not in ('', (o.get('retired') or {}).get('patch'))
+        tip = have.get(f'refs/heads/{b}') or have.get(f'refs/remotes/origin/{b}') or ''
+        if not left and tip and retired.get(b) == tip:   # out whatever its commits say: no count and no tracker read for it (12-30: 42 of 56 records); its record file stays until the branch is gone
+            return None
         if dropped is not None and o.get('kind') == 'pool slot' and (td := task_done(b)):
             if not left and not any(_count(repo, x, '--not', '--remotes=origin') for x in heads):   # nothing only on disk: safe to drop
                 os.remove(f)
                 wip = f', its WIP (origin/wip/{b}) is stale' if f'refs/remotes/origin/wip/{b}' in remotes else ''
                 dropped.append(f"ORPHAN retired: {o.get('name')}: task {td[0]} is {td[1]}{wip}")
-                continue
+                return None
             o['done'] = f"{o.get('done')}; task {td[0]} is {td[1]} but local work is on no origin branch"
         if remotes and not heads and not o.get('path') and gone(repo, b):
             remotes = []   # deleted on origin, the fetch has not pruned it yet
@@ -386,11 +397,14 @@ def orphan_records(kit=None, dropped=None, stored=False):
         if not left and not open_:
             if jsonio.read_json(f) == was:   # a rescue running now may have saved a newer one
                 os.remove(f)
-            continue
-        if not left and b in retired and retired[b] == (have.get(f'refs/heads/{b}') or have.get(f'refs/remotes/origin/{b}') or ''):   # '' = retired with the branch gone (only its wip copy left): stays retired
-            continue
+            return None
+        if not left and not tip and retired.get(b) == '':   # retired with the branch gone (only its wip copy left): stays retired
+            return None
         o['file'] = f
-        out.append(o)
+        return o
+    out = [o for o in _side_by_side(check, recs) if o]
+    if dropped:
+        dropped.sort()   # threads append as they finish
     return out
 
 
@@ -439,14 +453,16 @@ def _taken_up(o):
 
 def in_mr(o):
     """(head, whole) of a rescued slot branch's open or merged MR. whole: it holds the work (_holds); else its head is only newer than the
-    rescue (reworked, left out, or only the trunk merged in: to compare). ('', False): no such MR, or a failed read."""
+    rescue (reworked, left out, or only the trunk merged in: to compare). ('', False): no such MR; a failed read: as last proved (handedIn)."""
     b, repo = str(o.get('branch') or ''), str(o.get('repo') or '')
     if o.get('kind') != 'pool slot' or not (o.get('rescued') and b and repo):
         return '', False
     try:
-        mrs = host.invoke('mr.list', {'repo': host.host_project(osp.basename(repo.rstrip('\\/')), raw=True), 'source_branch': b, 'state': 'all'}) or []
+        mrs = host.invoke('mr.list', {'repo': host.host_project(osp.basename(repo.rstrip('\\/')), raw=True), 'source_branch': b, 'state': 'all'})
     except Exception:
-        return '', False
+        mrs = None
+    if mrs is None:
+        return str(o.get('handedIn') or ''), bool(o.get('handedIn'))
     made, wip = (lambda ref: int(_g1(repo, 'log', '-1', '--format=%ct', ref) or 0)), f'refs/remotes/origin/wip/{b}'
     heads, at = [str(m['sha']) for m in mrs if m.get('state') in ('opened', 'merged') and m.get('sha')], made(wip)
     if sha := next((s for s in heads if _holds(repo, s, wip)), ''):
@@ -523,8 +539,7 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
     recs = unowned(orphan_records(kit, dropped), at, board)
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
     from bossy.lib import crash_gate
-    for o in recs:
-        sha, whole = _handed_in(o)
+    for o, (sha, whole) in zip(recs, _side_by_side(_handed_in, recs)):
         if whole:
             continue
         lvl, do = ('WATCH', f"Its MR's head {sha[:9]} is newer but not all of origin/wip/{o.get('branch')}: compare them, then bossy.py orphan done -Name {o.get('name')} -Why <reason>; work missing there: {o.get('relaunch')}") \

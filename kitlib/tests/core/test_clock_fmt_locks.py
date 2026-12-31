@@ -184,6 +184,29 @@ def test_locks_try_and_hold(tmp_path, monkeypatch):
         pass
 
 
+def test_a_file_being_replaced_does_not_read_as_missing(tmp_path, monkeypatch):
+    """N58: Windows refuses the open for some ms while a file is replaced; the readers took that as 'not there': a live agent fell out of one board read."""
+    import builtins
+    from _kit import jsonio, status
+    f, left, real = tmp_path / 'a.json', [], builtins.open
+    f.write_text('{"agent": "a"}', encoding='utf-8')
+
+    def held(p, *a, **k):
+        if left and str(p) == str(f):
+            left.pop()
+            raise PermissionError(13, 'in use', str(p))
+        return real(p, *a, **k)
+    monkeypatch.setattr(builtins, 'open', held)
+    for read in (lambda: jsonio.read_json(f), lambda: status.read_json_files(str(tmp_path))[0]):
+        left[:] = [1] * 15
+        assert read()['agent'] == 'a' and not left
+    left[:] = [1] * 9999   # held for good: given up after 0.1 s
+    assert jsonio.read_text(f) is None and len(left) == 9999 - 21
+    slept = []
+    monkeypatch.setattr(jsonio.time, 'sleep', slept.append)
+    assert jsonio.read_text(tmp_path / 'none') is jsonio.read_text(tmp_path) is None and not slept   # missing, or a folder: at once
+
+
 @pytest.mark.real   # the git wiring itself
 def test_proc_git(tmp_path):
     assert proc.git(str(tmp_path), 'init', '-q').code == 0

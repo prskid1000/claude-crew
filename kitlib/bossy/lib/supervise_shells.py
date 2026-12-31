@@ -4,11 +4,11 @@ process over supervise.procMaxGB: named to it (none for one proven outside the w
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-448 shells · L451-678 memory"""
+Sections: L20-451 shells · L454-681 memory"""
 import datetime, glob, json, os, re, time
 import os.path as osp
 
-from _kit import clock, jsonio, leases, log, params, paths, proc
+from _kit import clock, jsonio, leases, log, paths, proc
 from _kit.clock import stored
 from _kit.clock import parse as _dt
 from bossy.lib import util
@@ -18,9 +18,14 @@ from bossy.lib.supervise_resources import (
 
 
 # ---- shells: agents' background shells (Shells table, ORPHAN / STALLED, -AutoFix kills)
+_GUARDED = re.compile(r'(?s)declare -F rg >/dev/null && eval "kit_wide_.*?export -f kit_wide_rg; |(?:grep|rg)\(\) \{ .*?command timeout -k 5 60 .*?return \$r; \}; |egrep\(\) \{ grep -E "\$@"; \}; fgrep\(\) \{ grep -F "\$@"; \}; |'
+                      r'declare -F (git|grep|rg) >/dev/null && eval "kit_.*?\(unset [A-Z_ ]+; kit_\1 [^;]*\); \}; |function egrep \{ grep -E "\$@"; \}; function fgrep \{ grep -F "\$@"; \}; ')
+
+
 def shell_command(cl):
-    """Extract the inner command body from an eval or -Command / -c shell invocation, without the guard's caller export: no transcript holds that."""
-    return re.sub(r"""^(?:exec </dev/null; )?(?:(?:export |\$env:)KIT_TRANSCRIPT=('"'"'|')[^'"]*\1; )?""", '', _shell_body(cl))
+    """Extract the inner command body from an eval or -Command / -c shell invocation, without what the guard put before it (its empty input, the
+    caller export, its search wrapper guard_localenv.skip_private): no transcript holds that."""
+    return _GUARDED.sub('', re.sub(r"""^(?:exec </dev/null; )?(?:(?:export |\$env:)KIT_TRANSCRIPT=('"'"'|')[^'"]*\1; )?""", '', _shell_body(cl)))
 
 
 def _shell_body(cl):
@@ -378,8 +383,6 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
             if (now.timestamp() - float(g.get('endedAt') or 0)) / 60 < fin_min:
                 new[k] = g
             continue
-        if not g.get('killed') and not read_only:
-            params.add_obs('supervise.shellStuckMinutes', float(g.get('age') or 0), default=30)   # it ended on its own
         ot = out_of(g.get('out'))
         if ot:
             g['last'], g['outBytes'] = ot.get('last'), ot['bytes']

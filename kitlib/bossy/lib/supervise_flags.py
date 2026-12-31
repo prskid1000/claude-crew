@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-839 supervise"""
+Sections: L22-863 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -28,11 +28,33 @@ def run_live(d, records):
     return bool(d) and any(osp.getmtime(f) > q for f in glob.glob(osp.join(glob.escape(str(d)), '*.jsonl')))
 
 
-def stuck_flags(rows, now, stuck_min):
-    """Collect STUCK flags (agents and steps): WATCH at threshold, ACT from 3x the threshold."""
-    big = sys.maxsize
+HUNG_MIN = 5   # param-ok: a SQL, file or web call answers in seconds
+MAY_WAIT = re.compile(r'Bash|PowerShell|Agent|Task\w*|Workflow|Monitor|AskUserQuestion|ExitPlanMode')   # these run or wait as long as their work takes
+
+
+def hung_flags(rows, now):
+    """([one ACT per server or tool whose calls have no answer], the rows it names): a call without a time limit stops its agent for good."""
+    by, held = {}, []
     for r in rows or []:
-        if r.get('state') != 'STUCK' or r.get('left'):
+        if r.get('state') not in ('ACTIVE', 'STUCK') or r.get('left'):   # WAITING: also what the owner stopped
+            continue
+        for tool, at in r.get('calls') or []:
+            m = _min(now, _dt(at)) if at else 0
+            if m >= HUNG_MIN and not MAY_WAIT.fullmatch(tool):
+                srv = re.match(r'mcp__(.+?)__(.+)', tool)
+                by.setdefault(srv[1] if srv else tool, []).append((int(m), f"{r.get('name')} ({srv[2] if srv else tool}, {int(m)} min)"))
+                held.append(r)
+    return [flag('ACT', f'HUNG CALL {s}: no answer for {max(m for m, _ in xs)} min', f"Waiting on it: {', '.join(dict.fromkeys(n for _, n in xs))}. Reconnect the server first (/mcp). TaskStop an agent only when its call "
+                 'is open over 60 min (most end by themselves at 30 to 35, one answered at 52), then bossy.py start -List.', kind='HUNG CALL', who=s, problem=f'no answer to {len(xs)} call(s)') for s, xs in by.items()], held
+
+
+def stuck_flags(rows, now, stuck_min):
+    """Collect HUNG CALL flags (hung_flags), then STUCK flags (agents and steps) of the rest: WATCH at threshold, ACT from 3x the threshold."""
+    big = sys.maxsize
+    hung, held = hung_flags(rows, now)
+    yield from hung
+    for r in rows or []:
+        if r.get('state') != 'STUCK' or r.get('left') or r in held:
             continue
         m = int(_min(now, _dt(r.get('last')))) if r.get('last') else big
         age = f'{m} min' if m < big else None
@@ -102,7 +124,9 @@ def left_out_link(tid):
     mark = lambda at: jsonio.write_atomic(f, json.dumps(seen | {tid: at}))
     mark(now - 82800)   # no answer yet (a host error raises): asked again in an hour
     from bossy.lib import track
-    mrs = list(track.find_task_mrs(tid) or [])
+    mrs = track.find_task_mrs(tid)
+    if mrs is None:
+        return []
     if not mrs:
         mark(now)
         return []

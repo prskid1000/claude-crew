@@ -37,7 +37,7 @@ def test_area_state_merged_open_unknown_and_done(kit_env, monkeypatch):
     monkeypatch.setattr(start, 'online', lambda *a, **k: up['v'])
     monkeypatch.setattr(start.kit_steps, 'off_under', lambda family, **ctx: [])
     monkeypatch.setattr(start.jsonio, 'read_tracking', lambda strict=False: {'tasks': {'abc12345': {'mrs': ['web!1']}}})
-    monkeypatch.setattr(track, 'find_task_mrs', lambda task, repos=None, recent=False: {'abc12345': ['web!1'], 'def67890': ['api!2']}[task])
+    monkeypatch.setattr(track, 'find_task_mrs', lambda task, repos=None, recent=False, partial=False: {'abc12345': ['web!1'], 'def67890': ['api!2']}[task])
     monkeypatch.setattr(host, 'host_project', lambda r, raw=False: f'g/{r}')
     monkeypatch.setattr(host, 'invoke', lambda verb, a=None, no_memo=False: mrs[f"{a['repo']}!{a['n']}"])
     monkeypatch.setattr(host, 'LAST_FAILED', None, raising=False)
@@ -221,7 +221,7 @@ def test_an_area_is_one_unit_by_its_devys_name(cut, capsys):
     for n, k in ((3, {'next': 'tests', 'steps': [{'step': 'code', 'evidence': 'x'}]}), (4, {'done': True, 'steps': [{'step': 'done', 'at': paths.kit_stamp()}]})):
         jsonio.write_state(paths.checkpoint_file(f'devy-a{n}', 'wave', write=True), {'agent': f'devy-a{n}', 'run': 'wave', **k})
     i, out = _ask(capsys)
-    assert 'handed over' not in out and 'aaaa0004' not in out   # area 4 is finished
+    assert 'handed over' not in out and out.count('build ended') == 1 and 'open: wave a4: aaaa0004' in out   # area 4 is finished: marked
     for o in ({'agent': 'devy-a3'}, {'relaunch': 'Resume (checkpoint -Agent devy-a3 -Read)'}, {'agent': 'kitty-1'}):
         assert crash_gate.held(orphans._agent_of(o)), o
     n = next(u['n'] for u in crash.refresh()['units'] if u['agent'] == 'a3')
@@ -584,7 +584,7 @@ def test_a_finished_area_does_not_speak_for_the_one_never_started(desk, capsys, 
     cut_runs(desk)
     sw = supervise.Sweep(datetime.datetime.now().timestamp(), {}, True, 'server')
     supervise.track_flag(sw, 'HOLD abc12345: MRs merged, planned area(s) a1 not delivered yet (stale: its run ended)')
-    assert asked() == ['a1'] and [f['level'] for f in crash_gate.gate_flags(sw.flags)] == ['WATCH']
+    assert asked() == ['a1', 'a2'] and [f['level'] for f in crash_gate.gate_flags(sw.flags)] == ['WATCH']
 
 
 def test_live_work_keeps_its_flags_while_an_ask_is_open(desk, capsys, monkeypatch):

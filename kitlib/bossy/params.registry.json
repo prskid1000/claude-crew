@@ -138,7 +138,7 @@
   "budget.taskMrMinutes": "config tier=behaviour fixed=target default=20 unit=min board=hidden",
   "budget.investigateMinutes": "config tier=behaviour fixed=target default=8 unit=min board=hidden",
   "supervise.briefLines": "quantile q=.9 k=1.2 tier=counter src=count default=25 cap=25 unit=lines",
-  "supervise.shellStuckMinutes": "quantile k=2 tier=timing src=elapsed default=30 floor=10 ceil=240 unit=min",
+  "supervise.shellStuckMinutes": "config tier=behaviour fixed=target default=30 unit=min",
   "supervise.manyAgents": "peak k=1.15 tier=structural src=count default=8 unit=agents",
   "supervise.ramCleanupPct": "config tier=behaviour fixed=target default=85 unit=%",
   "supervise.apiCallsPerBeat": "quantile q=.9 k=1.2 tier=counter src=count default=150 cap=150 unit=calls",

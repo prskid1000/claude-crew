@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L157-161 _n · L164-183 _fill · L186-191 tidy · L194-208 plain"""
+Sections: L159-163 _n · L166-185 _fill · L188-193 tidy · L196-210 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'
@@ -54,6 +54,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^AUTO DEPLOY DUE ' + T, 'The automatic deploy of {t} is late', 'The coordinator starts it'),
     (r'^deploy (?P<t>\S+) held', 'The deploy of {t} is on hold', 'It goes on when the hold ends'),
     (r'^DEPLOY RETRY ' + T, 'The deploy of {t} must be tried again', 'The coordinator starts it'),
+    (r'^DEPLOY FAILED: (?P<t>[^>]*?->\s*\S+)', 'A deploy failed: {t}', 'The coordinator has it tried again or taken back'),
     (r'^DEPLOY IDLE: (?P<t>[^>]*?->\s*\S+)', 'A deploy is ready but nobody finished it: {t}', 'The coordinator finishes it'),
     (r'^(?:FIX DEPLOYED, STATUS STALE|LIVE NOT IN TEST|STATUS) ' + T, 'Task {t} is live but the tracker does not say so', 'The tracker is put right'),
     (r'^ON HOLD ' + T, 'Task {t} is on hold in the tracker', 'A person moves it'),
@@ -61,6 +62,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     # agents
     (r'^STUCK ' + T, 'Agent {t} made no progress for a while', 'The coordinator wakes or replaces it'),
     (r'^STALLED: ' + T, 'Agent {t} waits and nothing will wake it', 'The coordinator wakes it'),
+    (r'^HUNG CALL ' + T, 'Agents wait for {t}, it does not answer', 'The coordinator connects it again'),
     (r'^WAKE UNREAD: ' + N, '{n} {n:message|messages} to the coordinator not read yet', CO),
     (r'^WAIT OVER CAP: ' + T, 'Agent {t} waits longer than allowed', 'The coordinator looks at it'),
     (r'^DUPLICATE agent ' + T, 'Agent {t} runs twice', 'The newer copy is stopped'),

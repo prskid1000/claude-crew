@@ -1,7 +1,7 @@
 """task rollup (bossy/lib/task_rollup.py): find_parents skips QA [Bug] parents for delivery, a missing -From is refused, track links -Task writes only with -Apply. Usage: python -X utf8 kitlib/tests/kit_tests.py --area task-rollup. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import pytest
 
-from _kit import cli, jsonio
+from _kit import cli, jsonio, paths
 
 
 def test_rollup_parent_discovery_and_from(kit_env, monkeypatch, tmp_path):
@@ -52,6 +52,25 @@ def test_the_hook_reads_the_tracked_tasks_once_per_loop(kit_env, monkeypatch):
     assert tr.update_task_items('T0', trk={'T0': {'mrs': ['web!1']}}) is None and seen == []
 
 
+@pytest.mark.parametrize('task, want', [('T1', ['P1']), ('86T1', ['P1']), ('P2', ['P2', 'P9']), ('T4', ['P4']), ('', ['P1', 'P2', 'P3', 'P5', 'P9'])])
+def test_a_run_for_one_task_refreshes_only_its_parent(kit_env, monkeypatch, task, want):
+    """N428: `track run -Task` (after each merge and finish) refreshed every parent and was cut at 180 s with its answer; the sweep's run still does all."""
+    from bossy.lib import task_rollup as tr, track
+    for t, p in (('T1', 'P1'), ('T3', 'P3'), ('P2', 'P9')):
+        tr.jsonio.update_task_index(t, lambda x, t=t, p=p: x.update(track={'task': t, 'mrs': ['web!1'], 'done': False}, parent=p, parentQa='', **({'rollup': {}} if t == 'P2' else {})))
+    tr.jsonio.update_task_index('T4', lambda x: x.update(track={'task': 'T4', 'mrs': ['web!1'], 'done': True}, parent='P4', parentQa=''))   # done before: only its own run refreshes P4
+    tr.jsonio.update_task_index('P5', lambda x: x.update(rollup={}))   # a stored triage, not tracked: only the full run refreshes it
+    monkeypatch.setattr(track.util, 'norm_task', lambda t: t.replace('86', ''))
+    done = lambda self, i, ig: tr.jsonio.update_task_index(i, lambda x: x['track'].update(done=True)) if task else None   # promoted in this run: its parent is due
+    monkeypatch.setattr(track._Track, 'run_one', done)
+    for n in ('rearm', 'share_area_mrs'):
+        monkeypatch.setattr(track._Track, n, lambda self: [])
+    seen = []
+    monkeypatch.setattr(tr, 'update_parent_rollup', lambda p, trk=None: seen.append(p))
+    track.run_track('run', task=task)
+    assert sorted(seen) == want
+
+
 def test_rollup_triage_table_agents_and_status_sweep(kit_env, monkeypatch, tmp_path):
     """read_triage: the first .md table with ID + area columns (sev, decision, ports, title), agents from the .json files (one
     per id, the one naming a task wins; a repo alias in the note); ';' merges sources. status_sweep: a dry run unless -Apply."""
@@ -70,6 +89,12 @@ def test_rollup_triage_table_agents_and_status_sweep(kit_env, monkeypatch, tmp_p
     (tmp_path / 'more.md').write_text('| ID | Agent | Summary |\n|---|---|---|\n| M1 | devy-x | Other |\n', encoding='utf-8')
     both = task_rollup.read_triage(f"{b / 'a.md'}; {tmp_path / 'more.md'}")
     assert both['source'] == 'a.md + more.md' and [r['id'] for r in both['rows']] == ['K1', 'K2', 'M1']
+    from bossy.lib import track
+    with monkeypatch.context() as mp:   # a list of MRs not read: no table says "not merged"
+        mp.setattr(task_rollup.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': i, 'status': 'open', 'description': '', 'subtasks': [{'id': 'T9', 'name': 'x', 'status': 'open'}] if i == 'P9' else []})
+        mp.setattr(track, 'find_task_mrs', lambda t, repos=None: None)
+        assert 'the MRs of T9 were not read, nothing written' in str(task_rollup.task_rollup(task='P9', frm=str(b)))
+        assert task_rollup._rollup(jsonio.read_state(paths.task_file('P9')))['readAt']   # a lost read waits its normal time too
     from crafty.lib import task_items
     synced = []
     monkeypatch.setattr(task_items, 'sync_tracker_parent', lambda parent_id='', reopen=False, dry_run=False, **kw: synced.append((parent_id, dry_run)) or (f'{parent_id} -> in progress' if parent_id == 'P1' else ''))
@@ -161,3 +186,38 @@ def test_a_category_group_parent_is_never_the_feature(kit_env, monkeypatch):
     monkeypatch.setattr(tracker, 'DRY', False)
     CU.create({'list': 'L', 'name': 'n', 'description': 'd', 'parent': 'F'})
     assert '**Feature:** Feature u/F\n\nd' in sent[0] and sent[0][-1] == 'G'
+
+
+def test_live_work_is_not_called_undeployed(kit_env, monkeypatch):
+    """N289: the task's own liveOn counts as deployed, a row in test or closed is never 'not deployed'; a parent written before gets no late milestone post."""
+    from bossy.lib import task_rollup as tr
+    st, posted, desc = {'A': 'promoted', 'B': 'promoted'}, [], {'P': ''}
+    task = lambda i: {'id': 'P', 'name': 'p', 'status': 'in progress', 'description': desc['P'], 'subtasks': [{'id': k, 'name': k, 'url': 'u', 'status': v} for k, v in st.items()]} if i == 'P' else {
+        'id': i, 'name': i, 'status': st[i]}
+    monkeypatch.setattr(tr.tracker, 'get_task', lambda i, **k: task(i))
+    monkeypatch.setattr(tr.tracker, 'status_is', lambda s, w: str(s) in (w if isinstance(w, (list, tuple)) else [w]))
+    monkeypatch.setattr(tr.tracker, 'set_description', lambda p, d: desc.update({p: d}))
+    monkeypatch.setattr(tr.tracker, 'add_comment', lambda p, t: posted.append(t))
+    monkeypatch.setattr(tr, '_mr_get', lambda ref: ({'state': 'merged', 'merged_at': '2026-01-02T10:00:00Z'}, 'g/web', 1))
+    from crafty.lib import task_items
+    monkeypatch.setattr(task_items, 'sync_tracker_parent', lambda **k: None)
+    monkeypatch.setattr(task_items, 'update_parent_items', lambda *a: '')
+    monkeypatch.setattr(tr.markdown, 'format_doc', lambda many: [str(j['data'].get('next') or f"{j['data'].get('event')} {j['data'].get('env', '')}") for j in many])
+    for t in st:
+        tr.jsonio.update_task_index(t, lambda x, t=t: x.update(track={'task': t, 'mrs': [f'web!{ord(t)}']}))
+    tr.update_parent_rollup('P', force=True)
+    assert '2 merged, not deployed' in desc['P'] and posted == ['merged ']
+    tr.jsonio.update_task_index('P', lambda x: x['rollup'].pop('liveSeen', None))   # as an older version left it
+    for t in st:
+        tr.jsonio.update_task_index(t, lambda x: x['track'].update(liveOn=['stage']))
+    tr.update_parent_rollup('P')   # liveOn alone is a change: no force
+    assert 'move to in test: 2' in desc['P'] and posted == ['merged '] and 'deployed:stage' in tr.jsonio.read_state(tr.paths.task_file('P'))['rollup']['milestones']
+    for t in st:
+        tr.jsonio.update_task_index(t, lambda x: x['track'].update(liveOn=['stage', 'crit']))
+    tr.update_parent_rollup('P')
+    assert posted == ['merged ', 'deployed crit']   # a later one is posted as ever
+    for t in st:
+        tr.jsonio.update_task_index(t, lambda x: x['track'].pop('liveOn'))
+        st[t] = 'inTest'
+    tr.update_parent_rollup('P', force=True)
+    assert 'QA: 2 in test' in desc['P'], desc['P']

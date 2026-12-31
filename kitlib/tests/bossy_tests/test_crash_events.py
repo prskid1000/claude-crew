@@ -364,3 +364,220 @@ def test_a_named_order(world, order):
     for e in events.split():
         assert w.do(e) is not False, e
         w.check()
+
+
+@pytest.fixture
+def qa(desk, tmp_path):
+    """A QA run as the coordinator starts it: its launch record names no process, its self record does; end(status) writes the end Claude Code writes."""
+    from _kit import proc
+    wd = tmp_path / 's' / 'subagents' / 'workflows' / 'wf_q'
+    wd.mkdir(parents=True)
+    (wd / 'agent-1.jsonl').write_text('{}', encoding='utf-8')
+    old = util.now().timestamp() - 7200
+    os.utime(wd / 'agent-1.jsonl', (old, old))
+    d, at = paths.kit_path('launches', create=True), (util.now() - datetime.timedelta(hours=3)).isoformat()
+    base = {'script': 'D:/k/workflows/testy.js', 'at': at, 'args': {'name': 'qa-1'}}
+    jsonio.write_state(osp.join(d, 'wf_q.json'), {**base, 'runId': 'wf_q', 'holderPid': None})
+    jsonio.write_state(osp.join(d, 'self-testy-qa-1.json'), {**base, 'run': 'qa-1', 'wfDir': str(wd), **proc.holder()})
+    launch._ARGS.clear()
+
+    def end(status):
+        (tmp_path / 's' / 'workflows').mkdir(exist_ok=True)
+        (tmp_path / 's' / 'workflows' / 'wf_q.json').write_text(f'{{"status": "{status}", "error": "x"}}', encoding='utf-8')
+    return type('Qa', (), {'end': staticmethod(end), 'file': wd / 'agent-1.jsonl', 'marks': staticmethod(lambda: [bool(r.get('crashed')) for r in util.read_json_files(d)])})
+
+
+def _asked():
+    launch.mark_cut()
+    o = crash.refresh()
+    return [u['run'] for u in o['units']] if o else []
+
+
+@pytest.mark.parametrize('how, asked', [('works', []), ('failed', []), ('failed, session gone', []), ('failed, session gone, no folder in its record', []), ('went on after its error', ['qa-1']), ('killed, session gone', ['qa-1']), ('session gone', ['qa-1'])])
+def test_only_a_run_a_crash_cut_is_asked_about(desk, qa, monkeypatch, how, asked):
+    if how != 'works' and how != 'session gone':
+        qa.end('killed' if 'killed' in how else 'failed')
+    if how.startswith('went on'):   # resumed after its error, then cut: that end is an old one
+        os.utime(osp.join(osp.dirname(qa.file), '..', '..', '..', 'workflows', 'wf_q.json'), (1, 1))
+    if 'no folder' in how:
+        from _kit import status
+        f = osp.join(paths.kit_path('launches'), 'self-testy-qa-1.json')
+        jsonio.write_state(f, {k: v for k, v in jsonio.read_json(f).items() if k != 'wfDir'})
+        monkeypatch.setattr(status, 'workflow_dirs', lambda *a, **k: [osp.dirname(qa.file)])
+    if how not in ('works', 'failed'):
+        desk.crash()
+    assert _asked() == asked and qa.marks() == [bool(asked)] * 2
+    assert how == 'works' or bool(crash_gate.ask_first('checky-1', 'qa-1')) == bool(asked)   # what nobody asks about holds nobody
+
+
+@pytest.mark.parametrize('how', ['at work', 'its own error'])
+def test_a_false_mark_closes_its_ask_and_a_later_crash_asks_again(desk, qa, monkeypatch, how):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    clock_ = lambda minutes: monkeypatch.setenv('KIT_NOW', (now - datetime.timedelta(minutes=minutes)).isoformat())
+    clock_(100)
+    desk.crash()
+    assert _asked() == ['qa-1']
+    i = crash.refresh()['id']
+    if how == 'at work':
+        desk.dead.clear()
+    else:
+        qa.end('failed')
+    clock_(70)
+    assert _asked() == [] and jsonio.read_json(osp.join(paths.kit_path('decisions'), f'{i}.json'))['status'] == 'withdrawn'
+    if how == 'at work':   # it wrote on, then its session died
+        t = now.timestamp() - 3600
+        os.utime(qa.file, (t, t))
+        clock_(0)
+        desk.dead.add(1)
+        assert _asked() == ['qa-1']
+
+
+@pytest.mark.parametrize('did, asked', [(('LANDED', 'done', 'worktree removed'), False), (('LANDED',), True), (('done',), True), ((), True)])
+def test_a_cut_kitty_is_not_asked_about_once_its_unit_landed_and_is_done(desk, did, asked):
+    """A missing worktree, or no branch of its name, proves no landing."""
+    from _kit import work
+    with contextlib.redirect_stdout(io.StringIO()):
+        board.board('join', type_='kitty', agent='kitty-k', run='rk', items=['abc12340'], worktrees=['D:/gone/wt'])
+    row = next(b for b in util.read_json_files(paths.kit_path('board')) if b.get('agent') == 'kitty-k')
+    for p in did:
+        work.note(row, p, 'x', next_='none')
+    desk.crash()
+    assert [bool(_asked()), bool(_asked())] == [asked] * 2 and bool(crash_gate.ask_first('kitty-k', 'rk')) == asked
+
+
+def test_a_kitty_that_landed_after_it_was_asked_about_closes_its_ask(desk):
+    from _kit import work
+    with contextlib.redirect_stdout(io.StringIO()):
+        board.board('join', type_='kitty', agent='kitty-k', run='rk', items=['abc12340'], worktrees=['D:/gone/wt'])
+    row = next(b for b in util.read_json_files(paths.kit_path('board')) if b.get('agent') == 'kitty-k')
+    desk.crash()
+    assert _asked()
+    for p in ('LANDED', 'done'):
+        work.note(row, p, 'x', next_='none')
+    assert not _asked()
+
+
+@pytest.mark.parametrize('args, asked', [({'run': 'qa-1'}, ['qa-1']), ({}, [])])
+def test_a_run_cut_beside_a_living_other_run_is_asked_about(desk, qa, args, asked):
+    """qa-1 was cut before it wrote its self record; qa-2, near it in time, lives. A launch record without a run name is read as the living run's."""
+    from _kit import proc
+    d = paths.kit_path('launches')
+    os.remove(osp.join(d, 'self-testy-qa-1.json'))
+    r = {**jsonio.read_json(osp.join(d, 'wf_q.json')), 'args': args}
+    jsonio.write_state(osp.join(d, 'wf_q.json'), r)
+    jsonio.write_state(osp.join(d, 'self-testy-qa-2.json'), {**r, 'runId': None, 'args': {'run': 'qa-2'}, 'run': 'qa-2', **proc.holder()})
+    launch._ARGS.clear()
+    assert _asked() == asked and [s['run'] for s in launch.stopped_runs(hours=100)] == asked
+
+
+@pytest.fixture
+def pair(desk, tmp_path, monkeypatch):
+    """Two test runs near in time: put(name, minutes ago, args) writes a record; ended(run id, status) the end Claude Code writes."""
+    from _kit import status
+    wd = lambda i: tmp_path / 's' / 'subagents' / 'workflows' / i
+    file = lambda n: osp.join(paths.kit_path('launches', create=True), f'{n}.json')
+    monkeypatch.setattr(status, 'workflow_dirs', lambda *a, **k: [str(x) for x in wd('').glob('*')])
+
+    def ended(i, st):
+        wd(i).mkdir(parents=True)
+        (tmp_path / 's' / 'workflows').mkdir(exist_ok=True)
+        (tmp_path / 's' / 'workflows' / f'{i}.json').write_text(f'{{"status": "{st}"}}', encoding='utf-8')
+
+    def put(name, ago, args, **k):
+        jsonio.write_state(file(name), {'script': 'D:/k/workflows/testy.js', 'at': (util.now() - datetime.timedelta(minutes=ago)).isoformat(), 'args': args, **k})
+        launch._ARGS.clear()
+    return type('Pair', (), {'ended': staticmethod(ended), 'put': staticmethod(put), 'cut': staticmethod(lambda n: bool(jsonio.read_json(file(n)).get('crashed')))})
+
+
+@pytest.mark.parametrize('pid', [None, 1])
+def test_a_living_extra_worker_is_not_asked_about(desk, pair, pid):
+    """Its run is named after its folder and its instance."""
+    from _kit import proc
+    a = {'runDir': 'D:/r/2026-qa', 'instance': 'w2'}
+    pair.put('wf_a', 20, a, runId='wf_a', holderPid=pid)
+    desk.crash()
+    pair.put('self-testy-2026-qa-w2', 19, a, run='2026-qa-w2', **proc.holder())
+    assert _asked() == []
+
+
+@pytest.mark.parametrize('end', ['killed', 'completed', 'failed'])
+def test_a_living_run_beside_an_ended_one_is_not_asked_about(desk, pair, end):
+    from _kit import proc
+    pair.ended('wf_a', end)
+    pair.put('wf_a', 30, {'run': 'qa-1'}, runId='wf_a', holderPid=None)
+    desk.crash()
+    pair.put('self-testy-qa-2', 20, {'run': 'qa-2'}, run='qa-2', **proc.holder())
+    assert 'qa-2' not in _asked() and not pair.cut('self-testy-qa-2')
+
+
+@pytest.mark.parametrize('own', [True, False])   # False: its launch record is gone
+def test_a_run_cut_beside_a_failed_one_is_asked_about(desk, pair, own):
+    from _kit import proc
+    pair.ended('wf_a', 'failed')
+    pair.put('wf_a', 30, {'run': 'qa-1'}, runId='wf_a', holderPid=None)
+    if own:
+        pair.put('wf_b', 21, {'run': 'qa-2'}, runId='wf_b', holderPid=1)
+    pair.put('self-testy-qa-2', 20, {'run': 'qa-2'}, run='qa-2', **proc.holder())
+    desk.crash()
+    assert _asked() == ['qa-2'] and crash_gate.ask_first('', 'qa-2')
+
+
+@pytest.mark.parametrize('pid', [1, None])
+def test_a_cut_run_named_only_in_its_args_file_is_asked_about(desk, pair, tmp_path, pid):
+    from _kit import proc
+    (tmp_path / 'a.json').write_text('{"run": "qa-1"}', encoding='utf-8')
+    pair.put('wf_a', 30, {'argsFile': str(tmp_path / 'a.json')}, runId='wf_a', holderPid=pid)
+    desk.crash()
+    pair.put('self-testy-qa-2', 20, {'run': 'qa-2'}, run='qa-2', **proc.holder())
+    assert _asked() == ['qa-1'] and pair.cut('wf_a') and not pair.cut('self-testy-qa-2')
+
+
+def test_a_second_crash_is_asked_about_while_another_run_keeps_the_ask_open(desk, qa, monkeypatch):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    clock_ = lambda minutes: monkeypatch.setenv('KIT_NOW', (now - datetime.timedelta(minutes=minutes)).isoformat())
+    d = paths.kit_path('launches')
+    f = osp.join(d, 'self-testy-qa-1.json')
+    jsonio.write_state(f, {**jsonio.read_json(f), 'holderPid': 50})
+    jsonio.write_state(osp.join(d, 'self-testy-qa-9.json'), {'script': 'D:/k/workflows/testy.js', 'at': (now - datetime.timedelta(minutes=140)).isoformat(), 'args': {'name': 'qa-9'}, 'run': 'qa-9', 'holderPid': 60})
+    launch._ARGS.clear()
+    clock_(100)
+    desk.dead.update({50, 60})
+    assert sorted(_asked()) == ['qa-1', 'qa-9']
+    desk.dead.discard(50)
+    clock_(95)
+    _asked()
+    assert not crash_gate.ask_first('', 'qa-1') and crash_gate.ask_first('', 'qa-9')
+    clock_(80)
+    desk.dead.add(50)   # it wrote nothing in between
+    _asked()
+    assert crash_gate.ask_first('', 'qa-1')
+
+
+@pytest.mark.parametrize('rec', [True, False])   # False: the relaunch has no launch record
+@pytest.mark.parametrize('end, cut, bound', [('failed', True, False), ('failed', True, True), ('failed', False, False), ('killed', False, False), ('completed', False, False)])
+def test_a_relaunch_under_the_name_of_an_ended_run_is_its_own_run(desk, pair, tmp_path, end, cut, bound, rec):
+    """bound: its self record already names its folder."""
+    from _kit import proc
+    pair.ended('wf_a', end)
+    t = util.now().timestamp() - 2100   # it ended before the relaunch
+    os.utime(tmp_path / 's' / 'workflows' / 'wf_a.json', (t, t))
+    pair.put('wf_a', 40, {'run': 'qa-1'}, runId='wf_a', holderPid=None)
+    if rec:
+        pair.put('wf_b', 21, {'run': 'qa-1'}, runId='wf_b', holderPid=None)
+    wd = tmp_path / 's' / 'subagents' / 'workflows' / 'wf_b'
+    wd.mkdir(parents=True)
+    pair.put('self-testy-qa-1', 20, {'run': 'qa-1'}, run='qa-1', **({'wfDir': str(wd)} if bound else {}), **proc.holder())
+    if cut:
+        desk.crash()
+    assert (_asked(), pair.cut('self-testy-qa-1'), bool(crash_gate.ask_first('', 'qa-1'))) == (['qa-1'] if cut else [], cut, cut)
+
+
+@pytest.mark.parametrize('named', [True, False])   # False: only its args file names it
+def test_a_closed_run_closes_its_ask(desk, pair, tmp_path, named):
+    (tmp_path / 'a.json').write_text('{"run": "qa-1"}', encoding='utf-8')
+    a = {'run': 'qa-1'} if named else {'argsFile': str(tmp_path / 'a.json')}
+    pair.put('wf_a', 30, a, runId='wf_a', holderPid=1)
+    desk.crash()
+    assert _asked() == ['qa-1']
+    pair.put('wf_a', 30, a, runId='wf_a', holderPid=1, completed=util.now().isoformat())
+    assert _asked() == []

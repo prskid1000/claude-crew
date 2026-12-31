@@ -1,4 +1,6 @@
 """pokey not-tested reasons: each NOT_TESTED check's exact blocker reaches the owner ask, keptOpen and the task comment; a vague one fails finalize -Check; Notes merge same-text note audits and an over-cap report names its largest parts. Usage: python -X utf8 kitlib/tests/kit_tests.py --area report-nt-reasons. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import pytest
+
 from pokey.lib.report import PALETTE, RESULTS, nt_question, nt_reason, nt_reasons, nt_vague, pass_says_nt, report_data, report_html
 
 J1 = {'id': 'J1', 'screen': 'holds / purge job', 'result': 'NOT_TESTED', 'cause': 'env-data',
@@ -72,3 +74,16 @@ def test_over_cap_report_names_its_largest_parts():
     out = _prose_where(mp, ['(prose): 1051 words (max 900)', 'Notes: 19 bullets (max 15)'], top=2)
     assert out == ['largest: H4 what_was_done 3 + observed 6 + verify 1 (10 words); Notes K1, K2 verify (8 words)',
                    'Notes bullets (2): K1, K2 verify, findings[0]']
+
+
+@pytest.mark.parametrize('state, kept', [('UNKNOWN', 'run finalize again'), ('N/A', 'test it on its own target'), ('NOT-DEPLOYED', '')])
+def test_an_unread_deploy_state_never_fails_a_task(monkeypatch, state, kept):
+    """N287: a host that did not answer is no result: the task stays open, only a task that really is not deployed fails testing."""
+    from types import SimpleNamespace as NS
+    from pokey.lib import finalize_publish as fp, prepare
+    monkeypatch.setattr(prepare, 'deployed_rows', lambda mrs, target: [{'mr': 'w!5', 'target': target, 'state': state, 'detail': 'n/a for st'}])
+    failed, none = [], dict(pending=0, fail=0, notTested=0, notTestedHold=0, ntWhy=[])
+    me = NS(code='A', run={}, run_dir='', target='st', try_say=None, is_local='', sibling_hold=lambda i: none, set_failed_testing=lambda *a: failed.append(1))
+    rec = {**none, 'total': 1, 'notTested': 1, 'undeployed': 1}
+    fp._Publish.resolve_outcome(me, rec, {'id': 'T1', 'mrs': 'w!5'}, 0)
+    assert kept in rec.get('keptOpen', '') and bool(failed) == (not kept)

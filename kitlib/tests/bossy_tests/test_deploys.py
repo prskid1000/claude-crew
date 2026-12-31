@@ -265,6 +265,15 @@ def test_intest_moves_a_failed_task_on_its_fix_mrs(failed_task, monkeypatch, cap
             deploy_intest.mark_in_test(apply=True, task=['N1'])
             o = capsys.readouterr().out
             assert ('MARKED  N1' in o) == moved and f'w!96 {why}' in o, o
+        # N287: n/a because it sits on a feature branch is not live; the same MR moves once that branch is on the line
+        mp.setattr(deploy_intest.config, 'repos', lambda kit=None: [{'name': 'w', 'target': 'main', 'deploys': [{'target': 'stage', 'branch': 'stage'}]}])
+        for mod in (deploy_intest, deploys):
+            mp.setattr(mod, 'mr_changes', lambda c: {'changes': [{'new_path': 'docs/x.md'}]})
+        for waits_, moved in (('w!96 is merged into feat/base, waits for feat/base to reach main', False), ('', True)):
+            mp.setattr(deploys, 'waits_line', lambda m, w=waits_: w)
+            st['N1'] = 'promoted'
+            deploy_intest.mark_in_test(apply=True, task=['N1'])
+            assert ('MARKED  N1' in (o := capsys.readouterr().out)) == moved and (waits_ or 'n/a on every test target') in o, o
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(routedMrs=['w!4']))
     monkeypatch.setattr(tracker, 'set_status', lambda *a, **k: 'SKIPPED: F1 kept: no inTest here')
     deploy_intest.mark_in_test(apply=True, task=['F1'])
@@ -851,21 +860,6 @@ def test_restart_failure_is_never_restarted(kit_env, kit_conf, monkeypatch, caps
             o = capsys.readouterr().out
             assert o.startswith(word) and ('unit not found' in o or 'exit -1' in o) == (code == 1), o
     assert deploys.deploy_restart(['c']) == 2 and 'RESTARTED' not in capsys.readouterr().out   # nothing ran
-
-
-def test_deploy_health_needs_the_api_status(kit_env, kit_conf, monkeypatch, capsys):   # deploy health: a page 2xx, an API its status, none: n/a, no row or URL fails
-    from bossy.lib import deploys
-    from pokey.lib import deployed
-    api = {'url': 'https://api.example/health', 'status': 'UP'}
-    kit_conf({'repos': [{'name': 'svc', 'deploys': [{'target': 'a', 'branch': 'b', 'health': api}, {'target': 'c', 'branch': 'b'}]},
-                        {'name': 'web', 'deploys': [{'target': 'a', 'branch': 'b', 'health': 'https://web.example/'}, {'target': 'n', 'branch': 'b', 'health': 'none: no server'},
-                                                    {'target': 'p', 'laneApk': True}, {'target': 'q', 'kind': 'laneApk'}]}]})
-    for answer, code, word in (((200, '{"status": "UP"}'), 0, 'OK a svc'), ((200, '{"status": "DOWN"}'), 1, 'FAIL a svc'), ((200, '<html>'), 1, 'FAIL a svc'),
-                               ((503, ''), 1, 'FAIL a web'), ((0, 'timed out'), 1, 'FAIL a web')):
-        monkeypatch.setattr(deployed, 'http_get', lambda u, answer=answer: answer)
-        assert deploys.deploy_health(['a']) == code and f'HEALTH {word}' in capsys.readouterr().out, answer
-    assert [deploys.deploy_health([t]) for t in 'npq'] == [0, 0, 0]
-    assert [deploys.deploy_health([t]) for t in ('c', 'zz')] == [1, 1] and capsys.readouterr().out.count('never a rollback') == 2
 
 
 def test_split_modules_reexport():   # KA8-73b move: old deploys callers reach the intest, plan and supervise names

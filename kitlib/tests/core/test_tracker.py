@@ -111,6 +111,83 @@ def test_a_replayed_status_moves_or_queues_the_parent(held_parent, monkeypatch):
     assert [json.loads(x)['id'] for x in jsonio.read_text(paths.kit_path('outbox')).splitlines()] == ['HP'] and not T._REPLAY
 
 
+def test_a_parent_failed_by_hand_waits_for_a_fix_or_a_word(held_parent, monkeypatch):
+    """No route lifts it through its subtasks: their moves, the rollup, a direct or a replayed status. A fix merged since does, or -Back, sent late too."""
+    from _kit import host, jsonio, paths
+    from crafty.lib import task_items, task_status as ts
+    view, wrote = held_parent
+    kid = {'id': 'k0', 'name': 'k', 'status': 'promoted', 'parent': 'HP', 'subtasks': []}
+    T._ST['statuses'].update(open=['to do'], inProgress=['in progress'], review=['in review'], failedTesting=['failed testing'])
+    monkeypatch.setattr(T, 'get_task', lambda i, fresh=False: view if i == 'HP' else kid)
+    merged, net = {'at': '2026-01-02T10:00:00Z'}, []
+
+    def raw(i, s, scope=''):
+        if i == 'HP' and net:
+            raise RuntimeError(net.pop())
+        wrote.append((i, s))
+        return 'ok'
+    monkeypatch.setattr(T, '_set_status_raw', raw)
+    monkeypatch.setattr(host, 'invoke', lambda op, a=None, **k: {'state': 'merged', 'merged_at': merged['at']} if op == 'mr.get' else [])
+    jsonio.update_tracking(lambda t: t['tasks']['HP'].pop('holdPromotion'))
+    moves = lambda: [s for i, s in wrote if i == 'HP']
+
+    def fail(kids='promoted', by='kit', cur='in test'):
+        wrote.clear()
+        view.update(status=cur if by == 'kit' else 'failed testing', subtasks=[{'id': 'k0', 'status': kids}, {'id': 'k1', 'status': 'in test'}])
+        jsonio.update_task_index('HP', lambda x: x.pop('backAt', None))
+        if by == 'kit':
+            T.set_status('HP', 'failedTesting', 'seen by hand')
+            view['status'] = 'failed testing'
+            wrote.clear()
+
+    def replayed():
+        T._outbox_add('status', 'HP', 'promoted', 'timed out')
+        T.flush_outbox()
+    routes = {'subtask': lambda: T.set_status('k0', 'inTest', '', 'deploy-intest'), 'rollup': lambda: ts.sync_tracker_parent(parent_id='HP'), 'replay': replayed,
+              **{s: lambda s=s: T.set_status('HP', s) for s in ('inProgress', 'review', 'promoted')}}
+    for by in ('kit', 'tracker'):
+        for kids in ('promoted', 'in review', 'to do'):   # to do: open is no way round
+            for name, go in routes.items():
+                fail(kids, by)
+                go()
+                assert moves() == [], (by, kids, name)
+    for by, kids, to in (('kit', 'promoted', 'promoted'), ('tracker', 'promoted', 'promoted'), ('kit', 'in review', 'review')):
+        fail(kids, by)
+        T.set_status('HP', 'promoted', 'works as asked')
+        assert moves() == [to], by
+        fail(kids, by)
+        net.append('timed out')
+        T.set_status('HP', 'promoted', 'works as asked')
+        assert moves() == []
+        T.flush_outbox()
+        assert moves() == [to], by
+    fail('in review')
+    net.append('timed out')
+    T.set_status('HP', 'promoted', 'works as asked')
+    view['subtasks'][0]['status'] = 'promoted'   # moved before the replay
+    T.flush_outbox()
+    assert moves() == ['promoted']
+    for kids, to in (('promoted', []), ('in test', []), ('in review', ['review'])):   # his word lifts it to the role it names only
+        fail(kids)
+        T.set_status('HP', 'review', 'new code round')
+        assert moves() == to, kids
+    jsonio.update_task_index('HP', lambda x: x.update(envRuns=[{'fail': 1, 'at': '2026-01-01T10:00:00Z'}]))   # an MR between that result and today's word is no fix
+    fail(cur='in progress')
+    ts.sync_tracker_parent(parent_id='HP')
+    assert moves() == []
+    merged['at'] = '2999-01-01T10:00:00Z'   # its subtask's fix
+    for where in ('found by its tag', 'on a subtask of it', 'tracked'):
+        fail(cur='in progress')
+        jsonio.update_tracking(lambda t: (t['tasks'].pop('HP', None), t['tasks'].pop('k0', None), t['tasks'].update({} if where == 'found by its tag' else {'k9' if 'of it' in where else 'k0': {'mrs': ['w!2']}})))
+        kid['subtasks'] = [{'id': 'k9', 'status': 'promoted'}] if 'of it' in where else []
+        monkeypatch.setattr(ts, 'task_merged_mrs', lambda i, record=None: ['w!3'] if where == 'found by its tag' and i == 'k0' else [])
+        monkeypatch.setattr(task_items, 'task_merged_mrs', ts.task_merged_mrs)
+        ts.sync_tracker_parent(parent_id='HP')
+        assert moves() == ['promoted'], where
+        kid['subtasks'] = []
+    assert moves() == ['promoted'] and not jsonio.read_state(paths.task_file('HP')).get('backAt')
+
+
 def test_tracker_pure_and_local_flow(tr, monkeypatch, tmp_path):
     tr('none')
     assert T.status_key('') == '' and T.one_line('a\n\n b ') == T.one_line('a b')

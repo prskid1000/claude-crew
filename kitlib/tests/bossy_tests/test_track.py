@@ -33,10 +33,10 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
     monkeypatch.setattr(track.host, 'invoke', lambda v, a: calls.append(a.get('search', '')) or ([] if a.get('search') else newest))
     monkeypatch.setattr(track.config.conf(), 'tracker_tag', '#', raising=False)
     assert track.find_task_mrs('T7', ['w'], recent=True) == ['w!4', 'w!5'] and calls == ['']   # a rediscovery: the shared newest list, no per-task search
-    assert track.find_task_mrs('T7', ['w']) == ['w!4', 'w!5'] and calls[1:] == ['#T7', '']
+    assert track.find_task_mrs('T7', ['w']) == ['w!4', 'w!5'] and calls[1:] == ['', '#T7']
 
     titles = {'4': 'chore: no tag'}
-    monkeypatch.setattr(track.host, 'invoke', lambda v, a: {'title': titles[a['n']]} if a['n'] in titles else None)
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: {'title': titles[a['n']]} if a['n'] in titles else None)
     assert track.run_track('add', mrs=['w!4'], discover=True)[0].startswith('NO-TASK w!4:')   # an item with no tracker task: nothing to track, no failure
     for kw in ({'mrs': ['w!4']}, {'mrs': ['w!5'], 'discover': True}):   # typed by hand, or an MR that was not read: still refused
         with pytest.raises(Exception, match='needs a real -Task'):
@@ -52,6 +52,29 @@ def test_track_refs_and_dangling_routes(kit_env, monkeypatch, tmp_path):
         raise RuntimeError('timed out')
     monkeypatch.setattr(track.tracker, 'get_task', slow)   # another read error passes
     assert 'merge-after: w!4>w!5' in str(track.run_track('add', task='F1', mrs=['w!4'], merge_after=['w!4>w!5']))
+
+
+@pytest.mark.parametrize('mr, refused, says', [
+    ({'merge_when_pipeline_succeeds': True}, False, 'NOTE: cancelled the scheduled merge of w!4: it merges after w!5'),
+    ({'merge_when_pipeline_succeeds': True}, True, 'could NOT be cancelled'),
+    (None, True, 'could not check'),
+    ({'merge_when_pipeline_succeeds': False}, False, '')])
+def test_merge_after_says_whether_the_scheduled_merge_really_stopped(kit_env, monkeypatch, mr, refused, says):
+    """N184: a refused cancel and a failed read are said, never 'cancelled' or silence: that MR would merge before the one it waits for."""
+    from bossy.lib import track
+    asked = []
+
+    def invoke(verb, a=None, **k):
+        asked.append(verb)
+        monkeypatch.setattr(track.host, 'LAST_FAILED', refused)
+        return mr if verb == 'mr.get' else None
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    monkeypatch.setattr(track.host, 'invoke', invoke)
+    monkeypatch.setattr(track._Track, 'mr_state', lambda *a, **k: 'opened')
+    monkeypatch.setattr(track.tracker, 'get_task', lambda *a, **k: {'id': 'F1', 'status': 'for review'})
+    out = '\n'.join(str(x) for x in track.run_track('add', task='F1', mrs=['w!4'], merge_after=['w!4>w!5']))
+    said = [x for x in out.splitlines() if 'scheduled merge' in x]
+    assert (says in said[0] if says else not said) and ('mr.unauto' in asked) == bool((mr or {}).get('merge_when_pipeline_succeeds')), out
 
 
 def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
@@ -85,6 +108,103 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     assert 'LAG F3: all MRs merged at 10:00' in track.run_track('run', task='F3', detail=True) and seen and True not in seen
 
 
+def test_a_task_merged_into_a_feature_branch_waits_for_the_line(failed_task, kit_conf, monkeypatch):
+    """N287: all MRs merged, one into another feature branch: held with its reason until that branch is on the main line; an unread one is held too."""
+    from _kit import jsonio
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    kit_conf({'gitHostGroup': 'g', 'repos': [{'name': 'w', 'target': 'main'}]})
+    st['F1'], ups = 'for review', []
+    mr = {'state': 'merged', 'iid': 1, 'target_branch': 'feat/base', 'merged_at': '2026-01-02T10:00:00Z', 'merge_commit_sha': 'a' * 40}
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a=None, **k: {'mr.get': mr, 'mr.list': ups, 'repo.base': {'id': 'b' * 40}}.get(v))
+    out = track.run_track('run', task='F1', detail=True)
+    assert not sets and any('HOLD F1' in x and 'w!1 is merged into feat/base, waits for feat/base to reach main' in x for x in out), out
+    good, mr = mr, {}
+    out = track.run_track('run', task='F1', detail=True)
+    assert not sets and any('HOLD F1' in x and 'could not check' in x for x in out), out
+    mr = good
+    ups.append({'iid': 7, 'source_branch': 'feat/base', 'target_branch': 'main', 'merged_at': '2026-01-03T10:00:00Z', 'merge_commit_sha': 'c' * 40})
+    track.run_track('run', task='F1', detail=True)
+    assert sets[-1][:2] == ('F1', 'promoted') and jsonio.read_tracking()['tasks']['F1']['onLine'] == ['w!1']
+
+
+def test_a_fix_mark_waits_for_the_status_past_other_adds(failed_task, monkeypatch):
+    """The kept mark (unjudged): a second add, an add while a run goes on, a done task's launched fix round, a deleted task."""
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    read, rec = tracker.get_task, lambda: jsonio.read_tracking()['tasks']['F1']
+    monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {})
+    mrs['w!2'] = mrs['w!3'] = 'opened'
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(done=True, doneAt=track._stamp()))
+    track.run_track('add', task='F1', mrs=['w!2'])
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    o = t.load('F1')   # a run read the record, then the second add comes
+    track.run_track('add', task='F1', mrs=['w!3'])
+    assert rec()['unjudged'] == {'mrs': ['w!2', 'w!3'], 'done': True}
+    monkeypatch.setattr(tracker, 'get_task', read)
+    st['F1'] = 'in progress'
+    assert t.judge(o)
+    t.save(o, run=True)
+    assert rec()['routedMrs'] == ['w!2'] and rec()['unjudged']['mrs'] == ['w!2', 'w!3']
+    o = t.load('F1')
+    assert t.judge(o)
+    t.save(o, run=True)
+    assert rec()['routedMrs'] == ['w!2', 'w!3'] and 'unjudged' not in rec()
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: (_ for _ in ()).throw(tracker.TaskGone('gone')))
+    assert t.judge({'task': 'F1', 'unjudged': {'mrs': ['w!2'], 'done': False}})   # deleted: nothing to wait for
+
+
+@pytest.mark.parametrize('read_', [True, False])
+def test_a_removed_mr_is_no_fix(failed_task, monkeypatch, read_):
+    """A wrong MR added and removed again promoted the failed task as fixed by it."""
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    read = tracker.get_task
+    monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
+    monkeypatch.setattr(tracker, 'get_task', read if read_ else lambda i, fresh=False: {})
+    mrs['w!2'] = 'opened'
+    track.run_track('add', task='F1', mrs=['w!2'])
+    track.run_track('remove', task='F1', mrs=['w!2'], reason='wrong MR')
+    mrs['w!2'] = 'merged'
+    monkeypatch.setattr(tracker, 'get_task', read)
+    track.run_track('run', task='F1', detail=True)
+    rec = jsonio.read_tracking()['tasks']['F1']
+    assert not sets and not rec.get('routedMrs') and 'unjudged' not in rec
+
+
+@pytest.mark.parametrize('mark', ['routedMrs', 'unjudged'])
+def test_a_remove_while_a_run_goes_on_leaves_no_fix_mark(failed_task, monkeypatch, mark):
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    _, mrs, _ = failed_task
+    if mark == 'unjudged':
+        monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
+        monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {})
+    mrs['w!2'] = 'opened'
+    track.run_track('add', task='F1', mrs=['w!2'])
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    o = t.load('F1')
+    assert o.get(mark)
+    track.run_track('remove', task='F1', mrs=['w!2'], reason='wrong MR')
+    t.save(o, run=True)
+    rec = jsonio.read_tracking()['tasks']['F1']
+    assert not rec.get('routedMrs') and 'unjudged' not in rec
+
+
+def test_a_reopened_task_with_an_unread_status_still_names_its_failed_pipeline(failed_task, monkeypatch):
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {})
+    mrs['w!1'] = 'opened (pipeline failed)'
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(discover=True, discoveredAt=track._stamp(), reopenedAt=track._stamp(), mergedMrs=[]))
+    assert 'ATTENTION F1: w!1' in str(track.run_track('run', task='F1', detail=True)) and not sets
+
+
 def test_a_move_another_agent_owns_is_retried_not_kept(failed_task, monkeypatch):
     from _kit import jsonio, tracker
     from bossy.lib import track
@@ -97,6 +217,103 @@ def test_a_move_another_agent_owns_is_retried_not_kept(failed_task, monkeypatch)
     monkeypatch.setattr(tracker, 'set_status', move)
     t.promote(t.load('F1'), [])
     assert jsonio.read_tracking()['tasks']['F1']['done']
+
+
+def test_a_status_not_read_moves_and_finishes_no_task(failed_task, monkeypatch):
+    """N602: one lost read of a failed task promoted it with no fix, or marked it done, so its later fix was not followed."""
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    st, sets, rec = failed_task[0], failed_task[2], lambda: jsonio.read_tracking()['tasks']['F1']
+    read, move = tracker.get_task, tracker.set_status
+    monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)   # 'none' never has a status
+
+    def lost(i, fresh=False):
+        raise RuntimeError('timed out')
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    monkeypatch.setattr(tracker, 'get_task', lost)
+    t.promote(t.load('F1'), [])
+    assert not sets and not rec().get('done') and 'status was not read' in t.out[-1]
+    monkeypatch.setattr(tracker, 'get_task', read)
+    st['F1'] = 'in progress'   # read now, set back to failed before the move
+    monkeypatch.setattr(tracker, 'set_status', lambda i, s, back='': f"SKIPPED: {i} kept 'failed testing': {track.no_fix(i, t.load(i))}")
+    t.promote(t.load('F1'), [])
+    assert not rec().get('done') and 'no fix MR marked' in t.out[-1]
+    monkeypatch.setattr(tracker, 'set_status', move)
+    t.promote(t.load('F1'), [])
+    assert sets[-1][:2] == ('F1', 'promoted') and rec()['done']
+    monkeypatch.setattr(track.config.conf(), 'tracker_type', 'none', raising=False)   # no tracker: no status to wait for
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {})
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(done=False))
+    t.promote(t.load('F1'), [])
+    assert rec()['done']
+
+
+def test_a_fix_added_while_the_status_is_unread_is_still_the_fix(failed_task, monkeypatch):
+    """N602: its mark was lost, and every later run said 'no fix MR marked'."""
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    read, state = tracker.get_task, {'lost': True}
+    monkeypatch.setattr(track.config.conf(), 'tracker_type', 'clickup', raising=False)
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {} if state['lost'] else read(i))
+    mrs['w!2'] = 'merged'
+    track.run_track('add', task='F1', mrs=['w!2'])
+    assert 'status was not read' in str(track.run_track('run', task='F1', detail=True)) and not sets
+    state['lost'] = False
+    track.run_track('run', task='F1', detail=True)
+    rec = jsonio.read_tracking()['tasks']['F1']
+    assert sets[-1][:2] == ('F1', 'promoted') and 'fixed by w!2' in sets[-1][2] and 'unjudged' not in rec
+
+
+@pytest.mark.parametrize('lost', ['the search', 'the newest', 'the status'])
+def test_a_list_not_read_is_no_answer(failed_task, monkeypatch, lost):
+    """N604: a failed list call read as "no MR in that repo": the task was promoted and finished while the other repo's MR was open."""
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    conf, read = track.config.conf(), tracker.get_task
+    monkeypatch.setattr(conf, 'tracker_type', 'clickup', raising=False)
+    monkeypatch.setattr(conf, 'tracker_tag', '#', raising=False)
+    monkeypatch.setattr(conf, 'tracker_repos', ['w', 'v'], raising=False)
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    mrs['v!2'], st['F1'] = 'opened', 'failed testing' if lost == 'the status' else 'in review'
+    state = {'lost': lost}
+
+    def lists(verb, a):
+        if a['repo'] == 'g/v' and state['lost'] == ('the search' if a.get('search') else 'the newest'):
+            return None
+        if verb == 'mr.get':
+            return {'target_branch': 'critical/b'}
+        return [{'iid': 1 if a['repo'] == 'g/w' else 2, 'title': '#F1 x', 'state': 'merged' if a['repo'] == 'g/w' else 'opened'}]
+    monkeypatch.setattr(track.host, 'invoke', lists)
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {} if state['lost'] == 'the status' else read(i))
+    jsonio.update_tracking(lambda x: x['tasks']['F1'].update(discover=True, lagAt=track._stamp()))
+    if lost != 'the status':
+        track.run_track('add', task='F1', mrs=['w!1'], discover=True)
+    monkeypatch.setattr(track.host, 'LAST_ERROR', 'glab: 502' + chr(10) + 'ATTENTION x')   # raw output of the host's CLI: one line of ours
+    held = [x for x in track.run_track('run', task='F1', detail=True) if 'not read' in x]
+    assert len(held) == 1 and ('its status was' if lost == 'the status' else 'its MRs were') in held[0] and chr(10) not in held[0]
+    from bossy.lib import supervise
+    levels = []
+    supervise.track_flag(types.SimpleNamespace(flag=lambda lvl, *a, **k: levels.append(lvl)), held[0])
+    assert levels == ['WATCH']
+    rec = jsonio.read_tracking()['tasks']['F1']
+    assert not sets and not rec.get('done') and not rec.get('discoveredAt')
+    if lost != 'the status':   # what is known is still used and reported
+        assert {'ref': 'w!1', 'repo': 'w', 'branch': 'critical/b'} in track.task_mr_branches(['F1'])
+        jsonio.update_tracking(lambda x: x['tasks']['F1'].pop('mergedMrs', None))
+        mrs['w!1'] = 'opened (pipeline failed)'
+        assert 'ATTENTION F1: w!1 opened (pipeline failed)' in track.run_track('run', task='F1', detail=True)
+        mrs['w!1'] = 'merged'
+        with monkeypatch.context() as mp:
+            mp.setattr(tracker, 'get_task', lambda i, fresh=False: (_ for _ in ()).throw(tracker.TaskGone('gone')))
+            jsonio.update_tracking(lambda x: x['tasks'].update(F9={'task': 'F9', 'mrs': [], 'onMerged': ['promoted'], 'done': False, 'discover': True}))
+            assert 'DROPPED F9' in str(track.run_track('run', task='F9', detail=True))
+    state['lost'] = ''
+    track.run_track('run', task='F1', detail=True)
+    rec = jsonio.read_tracking()['tasks']['F1']
+    assert rec['mrs'] == ['w!1', 'v!2'] and rec['discoveredAt'] and not rec.get('done') and not sets
+    assert rec.get('routedMrs') == (['v!2'] if lost == 'the status' else None)
 
 
 def test_a_closed_task_with_a_closed_mr_never_flags(failed_task):

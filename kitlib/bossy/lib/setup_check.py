@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-283 machine+presets · L286-530 check · L533-793 services · L796-989 template · L992-1104 backup"""
+Sections: L17-283 machine+presets · L286-533 check · L536-796 services · L799-992 template · L995-1107 backup"""
 import importlib.util, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -404,6 +404,9 @@ def setup_items(layer=(), quick=False):
         have = config.mcp_servers(home, osp.dirname(paths.main_clone(kit)))   # the servers Claude Code starts here
         for mn in cfg_list(cfg, 'setup.mcp'):
             add(3, 'L3.mcp', pf(_s(mn) in have), f'MCP server {mn}', f"claude mcp add {mn} ... (the org's setup note); its config file is local")
+        granted = {m[1] for v in (_get(cfg, 'tools', 'roles') or {}).values() for t in (v if isinstance(v, list) else [v]) if (m := re.match(r'mcp__(.+?)(?:__|$)', _s(t)))}
+        for mn in sorted(granted & set(config.mcp_servers(home, osp.dirname(paths.main_clone(kit)), untimed=True))):   # a call that hangs holds its agent 30 min
+            add(3, 'L3.mcpTimeout', 'WARN', f'MCP server {mn} has no time limit: a hung call stops its agent for 30 min', f'MANUAL "timeout": 120000 (ms) in the entry of {mn} under mcpServers (~/.claude.json), then restart Claude Code')
         vs = osp.join(osp.dirname(kit), '.vscode', 'settings.json')   # IDE diagnostics on agent-written files reach the session as context (ctxcut 12-22: ~520M token-calls a day)
         if osp.exists(vs) or has('code') or osp.isdir(osp.join(home, '.claude', 'ide')):   # VS Code in use; the workspace file may not exist yet
             miss = ide_ignore_missing(jsonio.read_text(vs), osp.basename(kit))
