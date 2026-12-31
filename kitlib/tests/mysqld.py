@@ -314,6 +314,14 @@ def stop_kit_mysql(srv):
         srv._lock.release()
 
 
+def started_after(pid, at):
+    """Whether process <pid> runs and began after <at>."""
+    try:
+        return psutil.Process(int(pid)).create_time() >= at
+    except (psutil.Error, ValueError):
+        return False
+
+
 def exit_holder(home, holder_pid, locked=False, wait_minutes=2.0):
     """Exit-TestMySqlHolder: a run holding the server ends: its stamp goes, the server stays for the next run; {starts, strays} of this holder."""
     none = {'starts': 0, 'strays': []}

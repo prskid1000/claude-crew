@@ -25,7 +25,7 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
     def pytest_run(args, out, **kw):
         shell.append(os.environ.get('KIT_PARAM_X'))
         ran.append([a.replace('\\', '/').split(tmp_path.name + '/')[-1] for a in args if 'test_' in a and '.py' in a])
-        tags = {'F': '<failure>why</failure>', 'S': '<skipped message="m"/>', 'N': '<skipped message="never here: no cv2"/>', 'P': ''}
+        tags = {'F': '<failure>why</failure>', 'S': '<skipped message="m"/>', 'N': '<skipped message="never here: no cv2"/>', 'O': '<skipped message="not reachable now: github"/>', 'P': ''}
         rows = ''.join(f'<testcase classname="kitlib.tests.core.test_{m}" name="{n}" time="1">{tags[r]}</testcase>' for m, n, r in cases)
         write_tree(tmp_path, {'rt/junit.xml': f'<testsuite>{rows}</testsuite>'})
         return types.SimpleNamespace(returncode=int(any(r == 'F' for *_, r in cases)) if cases else 5, stdout='', stderr='')
@@ -63,6 +63,8 @@ def test_the_fix_loop_runs_only_the_named_or_red_tests_and_records_no_area(tmp_p
             (['--failed'], [C], 0, 0, ok_c, 1, [C], [C], C + '::test_slow'),   # C did not load: its slow test is still unknown
             (['--failed'], [A + '::test_old'], 0, 0, [('a', 'test_f', 'P'), ('a', 'test_same', 'S')], 1, [A], [A + '::test_old', A + '::test_same'], 'did not run'),   # its new name may be the skipped one
             (['--failed'], [A + '::test_f'], 0, 0, [('a', 'test_f', 'N')], 1, [A + '::test_f'], [], 'did not run'),   # this machine never runs it: off the list, no pass
+            (['--failed'], [A + '::test_f'], 0, 0, [('a', 'test_f', 'O')], 1, [A + '::test_f'], [A + '::test_f'], 'did not run'),   # its service gave no answer: still red
+            (['--test', 'test_a.py'], [], 0, 0, [('a', 'test_f', 'O'), ('a', 'test_same', 'P')], 1, [A], [], 'did not run'),   # ... and never red because of it
             (['--failed'], [gone], 0, 0, [], 2, None, [], gone),   # its file is gone too: said once
             (['--failed'], [gone, B], 0, 0, ok_b, 1, [B], [], gone)):
         said, n = [], len(ran)

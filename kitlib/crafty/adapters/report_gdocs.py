@@ -2,8 +2,8 @@
 """Report adapter gdocs: reports.type gdocs = a Google Doc through the gws CLI (Markdown converted to HTML first), shared per
 reports.share (anyone (default) | domain:<domain> | none); evidence = a Drive folder (reports.driveParent / driveParent), one
 image src per file. Loaded by devtools.py from kitlib/crafty/adapters/."""
-import json, os, re, sys, time
-# Sections: L11-58 drive · L61-99 publish · L102-165 selftest
+import hashlib, json, os, re, sys, time
+# Sections: L11-58 drive · L61-114 publish · L117-196 selftest
 
 dt = None   # devtools.py, set by register
 
@@ -39,14 +39,14 @@ def _share(fid, what, warn=False):
         print('warning: ' + m, file=sys.stderr)
 
 
-def _create(name, mime, parent, upload=None):
+def _create(name, mime, parent, upload=None, sec=None):
     b = {'name': name, **({'mimeType': mime} if mime else {}), **({'parents': [parent]} if parent else {})}
-    return gws('drive', 'files', 'create', params={'supportsAllDrives': True, 'fields': 'id,webViewLink'}, body=b, upload=upload)
+    return gws('drive', 'files', 'create', params={'supportsAllDrives': True, 'fields': 'id,webViewLink'}, body=b, upload=upload, sec=sec)
 
 
-def _update(fid, path, sec=None):
-    """Replace a Google Doc's content in place (Drive files.update + media; HTML tables and images convert as on create)."""
-    return gws('drive', 'files', 'update', params={'fileId': fid, 'supportsAllDrives': True, 'fields': 'id'}, upload=path, sec=sec)
+def _update(fid, path, title, sec=None):
+    """Replace a Google Doc's content and title (its v<n>, a renamed task) in place (Drive files.update + media; HTML tables and images convert as on create)."""
+    return gws('drive', 'files', 'update', params={'fileId': fid, 'supportsAllDrives': True, 'fields': 'id'}, body={'name': title}, upload=path, sec=sec)
 
 
 def _tag_props(fid, a):
@@ -64,10 +64,10 @@ def publish(a):
     m = re.search(r'docs\.google\.com/document/d/([\w-]+)', a.get('url') or '')
     if m:   # an earlier publish of this key: the same doc and link
         html = dt._html_of(a)
-        r = _update(m.group(1), html)
+        r = _update(m.group(1), html, a['title'])
         if 'timed out' in str(r) and hasattr(dt, 'net_sec'):   # a slow upload, not a lost doc: once more with double the time (same content)
             print(f'warning: gws timed out updating {a["url"]}: retrying once with {2 * dt.net_sec()} s', file=sys.stderr)
-            r = _update(m.group(1), html, sec=2 * dt.net_sec())
+            r = _update(m.group(1), html, a['title'], sec=2 * dt.net_sec())
         if isinstance(r, dict) and r.get('id') == m.group(1):
             _tag_props(m.group(1), a)
             return f'https://docs.google.com/document/d/{m.group(1)}/edit'
@@ -83,6 +83,18 @@ def publish(a):
     return url
 
 
+def _again(path, folder):
+    """A second try for a file whose upload gave no id: the copy a timed-out call left in the folder (same name and content), else one more upload."""
+    name = os.path.basename(path)
+    q = lambda s: s.replace('\\', '\\\\').replace("'", "\\'")
+    with open(path, 'rb') as fh:
+        md5 = hashlib.md5(fh.read()).hexdigest()   # Drive's own checksum field, no secret
+    r = gws('drive', 'files', 'list', params={'q': f"'{q(folder)}' in parents and name = '{q(name)}' and trashed = false", 'fields': 'files(id,webViewLink,md5Checksum)',
+                                              'supportsAllDrives': True, 'includeItemsFromAllDrives': True})
+    there = next((f for f in (r.get('files') if isinstance(r, dict) else None) or [] if f.get('md5Checksum') == md5 and f.get('id')), None)
+    return there or _create(name, None, folder, path, sec=2 * dt.net_sec())
+
+
 def evidence(a):
     """Upload QA evidence files to a Google Drive folder via gws CLI."""
     fid, link, out = a.get('folder'), None, {}
@@ -93,7 +105,10 @@ def evidence(a):
     from concurrent.futures import ThreadPoolExecutor
     with ThreadPoolExecutor(5) as pool:   # one by one: 103 s median a call
         done = list(pool.map(lambda p: _create(os.path.basename(p), None, fid, p), a['files']))
-    for p, r in zip(a['files'], done):   # a failed upload is left out (the caller warns)
+    for p, r in zip(a['files'], done):   # one that fails twice is left out (the caller warns)
+        if not r.get('id'):
+            print(f'warning: {os.path.basename(p)} did not upload ({str(r)[:200]}): once more with {2 * dt.net_sec()} s', file=sys.stderr)
+            r = _again(p, fid)
         if r.get('id'):
             out[os.path.basename(p)] = {'id': r['id'], 'link': r.get('webViewLink'), 'src': 'https://drive.google.com/uc?export=view&id=' + r['id']}
     return {'folderId': fid, 'folderLink': link, 'label': 'Drive folder', 'files': out}
@@ -137,6 +152,7 @@ def selftest(expect, tmp, md):
             fh.write('# T\n| # | Steps | Expected |\n|---|---|---|\n| T1 | open | shown |\n')
         use({}); u2 = dt.make_doc('T', tmd, url='https://docs.google.com/document/d/1AbC/edit')
         up = [a for a, k in calls if 'update' in a]
+        expect('gdocs: an update in place sends the new title too', calls[0][1]['body'] == {'name': 'T'})
         html_up = open(calls[0][1]['upload'], encoding='utf-8').read()
         expect('gdocs: an earlier link is updated in place (files.update, same id and link, no create / share); tables upload as HTML tables',
                u2 == 'https://docs.google.com/document/d/1AbC/edit' and len(up) == 1 and len(calls) == 1 and calls[0][1]['params']['fileId'] == '1AbC'
@@ -155,6 +171,21 @@ def selftest(expect, tmp, md):
                          r'>T2</td>.*PASS \(stg V3\) · local: not tested \(T2\) — read-only</td>', rh, re.S) is not None)
         use({}); ev = dt.make_evidence('ev', [png])
         expect('gdocs evidence: a Drive folder, an image src per file', calls[0][1]['body']['mimeType'].endswith('folder') and ev['files']['g.png']['src'].endswith('id=1AbC'))
+        for left, tries in (([{'id': 'OLD', 'md5Checksum': 'x'}], 2), ([{'id': 'GOT', 'webViewLink': 'https://d/GOT', 'md5Checksum': hashlib.md5(b'').hexdigest()}], 1)):
+            ups = []
+            use({}, lambda a: {'files': left} if a[2] == 'list' else ups.append(1) or ({'raw': 'error: timed out after 120 s'} if len(ups) == 1 else {'id': 'NEW'}))
+            ev = dt.make_evidence('ev', [png], folder='F1')
+            expect(f'gdocs evidence: an upload that failed is looked for in the folder by content, else sent once more with double the time ({tries})',
+                   len(ups) == tries and ev['files']['g.png']['id'] == ('GOT' if tries == 1 else 'NEW') and (tries == 1 or calls[-1][1].get('sec') == 2 * dt.net_sec()))
+        ups = []
+        use({}, lambda a: ups.append(1) or {'id': f'U{len(ups)}', 'webViewLink': 'https://d/u'})
+        dt.RCFG = {'share': 'none'}
+        one = [dt.make_evidence('ev', [png], key='T9:gd-ev')['files']['g.png']['id'] for _ in range(2)]
+        n0 = len(ups)
+        with open(png, 'wb') as fh:
+            fh.write(b'2')
+        two = dt.make_evidence('ev', [png], key='T9:gd-ev')['files']['g.png']['id']
+        expect('gdocs evidence by key: an unchanged file is not uploaded again, a changed one is', one[0] == one[1] and n0 == 2 and len(ups) == 3 and two != one[0])
     finally:
         dt.GWS, gws = real, gws0
 

@@ -1048,10 +1048,17 @@ def _publish_selftest(expect, refused):
                'MR web!5 (opened): tester guide MISSING' in fe.getvalue() and 'MR web!6 (merged): tester guide linked' in fe.getvalue() and not [a for a in calls if a[0] == 'status'])
         hc = []
         cf0, pn0 = g['changed_files'], g['push_new']; g['push_new'] = lambda w, s: hc.append('push')
-        g.update(remote=lambda w: ('gitlab', 'g/r'), changed_files=lambda w, b: [], _run=lambda *a, **k: 'f/x', _host=lambda v, **a: hc.append(v) or (
-            [{'iid': 5, 'web_url': 'https://h/g/r/5'}] if v == 'mr.list' else {'web_url': 'https://h/g/r/5'}))
+        seen_b, was = [], {'title': 't', 'description': '## Summary\nold words\n\n## Follow-ups\n- nit: `a.ts:3`: rename x\n\n## Notes\n- see https://x/n\n\n' + FOOTER + '\n'}
+        g.update(remote=lambda w: ('gitlab', 'g/r'), changed_files=lambda w, b: [], _run=lambda *a, **k: 'f/x', _host=lambda v, **a: hc.append(v) or seen_b.append(a.get('body')) or (
+            [{'iid': 5, 'web_url': 'https://h/g/r/5'}] if v == 'mr.list' else was if v == 'mr.get' else {'web_url': 'https://h/g/r/5'}))
         u = mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main')
-        expect('mr: an open MR from the branch gets its new commits, then is edited (mr.update), never a second one', u == 'https://h/g/r/5' and hc == ['mr.list', 'push', 'mr.update']); g['push_new'] = pn0
+        expect('mr: an open MR from the branch gets its new commits, then is edited (mr.update), never a second one', u == 'https://h/g/r/5' and hc == ['mr.list', 'push', 'mr.get', 'mr.update'])
+        nb = seen_b[-1]
+        expect('mr again: the open MR keeps its follow-ups and notes, above the footer, once; the rest is the new render',
+               nb.count('- nit: `a.ts:3`: rename x') == 1 and nb.count('- see https://x/n') == 1 and 'old words' not in nb and (not FOOTER or nb.index('## Notes') < nb.index(FOOTER)) and keep_sections(nb, {'description': nb}) == nb)
+        was.pop('title'); hc.clear()
+        refused('mr again: an open MR whose body cannot be read is not rewritten', lambda: mr_create('.', 'fix(x): y (T9)', '## Summary\n## Changes\n## How tested\n| Not run | nothing |\n## Risks\n## Links\n', 'main'), 'its body was not read')
+        expect('... and gets no mr.update', 'mr.update' not in hc); g['push_new'] = pn0
         made, rt1, h1 = [], g['read_tracking'], g['_host']
         g['read_tracking'] = lambda *a: {'tasks': {'T9': {'mrs': ['web!8', 'app!9']}}}
         g['_host'] = lambda v, **a: [] if v == 'mr.list' else made.append(a.get('body', '')) or {'web_url': 'https://h/g/r/6'}
@@ -1084,6 +1091,7 @@ def _publish_selftest(expect, refused):
         expect('followups: a review report ({"findings": [...]}), a bare list and a string finding all read as finding objects; other shapes drop',
                [len(findings_list(x)) for x in ({'findings': [{'mr': u5}, 'rename x', 3]}, [{'mr': u5}], {'mr': u5, 'problem': 'p'}, 'x', None)] == [2, 1, 1, 0, 0] and len(of_mr(findings_list({'findings': ['rename x']}), u5, [u5])) == 1)
         expect('followups: per MR, a finding naming /55 is not /5; one naming no MR goes to each', [len(of_mr([{'mr': u55}, {'mr': '-'}], u, [u5, u55])) for u in (u5, u55)] == [1, 2])
+        expect('followups: the short form (<repo>!<n>, with or without its group) names its MR only', [[len(of_mr([{'mr': x}], u, [u5, u55])) for u in (u5, u55)] for x in ('r!55', 'g/r!5', 'MR r!5', 'q!5')] == [[0, 1], [1, 0], [1, 0], [1, 1]])
         expect('followups: "## Follow-ups" above the footer, a bullet per finding, a repeat (file + problem) once, CRLF too',
                len(n1) == 2 and len(n2) == 1 and n3 == ['nit: `a.ts:3`: z'] and mb['b'].count('## Follow-ups') == 1 and mb['b'].count('- ') == 4 and mb['b'].index('trim y') < mb['b'].index(FOOTER))
         expect('followups: revy keys where / evidence / change; no text, no bullet', followups([{'where': 'b:9', 'evidence': 'e  f', 'change': 'c'}, {'where': 'c:1'}], u5) == ['should-fix: `b:9`: e f -> c'])
