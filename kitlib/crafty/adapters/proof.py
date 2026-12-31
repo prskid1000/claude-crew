@@ -8,7 +8,7 @@ qa.aiWaiver (owner decision id: an ai goal's local run waived while its env runs
 qa.preflight {env, tool, tenantSql, roles, maxScanRows} (unset: off): `proof <task> --preflight` lists the read-only checks of the spec's
 `preflight` (EXPLAIN + row count per query, NULL / value scans per field, env keys, each call x role); the agent runs them and saves
 the results; `--preflight <results.json>` checks the file and records the run; a gap refuses finish, a non-Draft mr and merge.
-Sections: L16-238 gaps · L241-352 wraps · L355-450 matrix scope · L453-679 preflight · L682-1017 verb"""
+Sections: L16-238 gaps · L241-352 wraps · L355-451 matrix scope · L454-680 preflight · L683-1018 verb"""
 import json, os, re, sys
 
 DT = None
@@ -436,7 +436,8 @@ def wrap_gaps(orig):
                 out.append(f'UI cases miss qa.matrix locale(s) {", ".join(locs)}: run each per variant (pokey lib/matrix.py), then add them to the "Matrix:" line')
             return out
         rec = ((DT.state_read(DT.task_file(tid)) or {}).get('cases') or {}).get('matrixScope') if tid else None
-        fs = changed_files(rec['dir']) if tid and (rec or {}).get('scope') == 'reduced' and os.path.isdir(rec.get('dir') or '') else []
+        fs = changed_files(rec['dir']) if tid and (rec or {}).get('scope') == 'reduced' and os.path.isdir(rec.get('dir') or '') \
+            and (DT.task_of_branch(DT._run(['git', '-C', rec['dir'], 'rev-parse', '--abbrev-ref', 'HEAD'])) or tid).lower() == tid.lower() else []   # another task's branch there now: not this diff
         now = matrix_scope(fs) if fs else None   # gone or unreadable worktree: the record holds
         if tid and ((rec or {}).get('scope') != 'reduced' or (now or {}).get('scope') == 'full'):   # recomputed: a later CSS / layout / screen commit
             msg = (f'task {tid} now needs the full matrix ({now["reason"]})' if now and now['scope'] == 'full' else

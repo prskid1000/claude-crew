@@ -1,8 +1,8 @@
 """Worktree slots per repo and lane branch upkeep (port of crafty/lib/wt_pool.py, in progress: slots + lanes first).
 Lane functions run inside envy (envy.py lanes -Migrate / -Sync: its env names, repos, state file and Sync-Repo via envy.lib).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); assert_slot_own raises SystemExit(1) on a foreign slot.
-Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-485 lanes · L488-702 names · L705-802 helpers ·
-  L805-1278 branches · L1281-1318 sweep · L1321-1411 pool · L1414-1468 progress · L1471-1486 moved
+Sections: L18-25 git · L28-72 slots · L75-157 worktrees · L160-488 lanes · L491-705 names · L708-805 helpers ·
+  L808-1311 branches · L1314-1351 sweep · L1354-1444 pool · L1447-1501 progress · L1504-1519 moved
 """
 import contextlib, importlib, json, os, re, sys, threading
 import os.path as osp
@@ -434,7 +434,10 @@ def lane_resync(dry_run=False):
                 if busy:
                     out.append(f'kept [{e}] {rl}: in use ({busy})')
                     row['kept'] = busy
-                elif _lines(git(d, 'status', '--porcelain', '--untracked-files=no')):
+                elif (st := git(d, 'status', '--porcelain', '--untracked-files=no')).code:
+                    out.append(f'kept [{e}] {rl}: git gave no status of {d}: run it again')
+                    row['kept'] = NO_STATUS
+                elif _lines(st):
                     out.append(f'kept [{e}] {rl}: uncommitted edits in {d} (a sync never discards them)')
                     row['kept'] = 'uncommitted edits'
                 elif dry_run:
@@ -951,7 +954,10 @@ def branch_verdict(repo, branch, ctx, idle_hours=None, ignore_checkout=False):
     mi = re.match(r'^(?:mr|pr)[-_]?(\d+)$', branch)
     iid = mi.group(1) if mi else ''
     if not on and re.match(r'^(lane|localenv)/', branch):
-        own = [x for x in _lines(git(repo, 'log', '--format=%s', tip, '--not', '--remotes=origin')) if not re.match(r'^localenv (layer|prepare) ', x)]
+        lg = git(repo, 'log', '--format=%s', tip, '--not', '--remotes=origin')
+        if lg.code:
+            return v(False, 'git gave no commit list')
+        own = [x for x in _lines(lg) if not re.match(r'^localenv (layer|prepare) ', x)]
         return v(not own, f'dead lane, {len(own)} commit(s) beyond its test merges' if own else 'dead lane: only local test merges')
     if not on:   # squash-merged: the tip inside a merged MR's head, or a rebased copy of it
         for mm in (merged_mrs(repo, '', '', 'merged', iid) if iid else merged_mrs(repo, branch)) or []:
@@ -1266,16 +1272,43 @@ def _st_path(line):
     return line[3:].strip('"')
 
 
+NO_STATUS = 'git gave no status'
+OPEN_OPS = (('rebase-merge', 'rebase'), ('rebase-apply', 'rebase'), ('BISECT_LOG', 'bisect'), ('MERGE_HEAD', 'merge'), ('CHERRY_PICK_HEAD', 'cherry-pick'), ('REVERT_HEAD', 'revert'))
+
+
+def open_op(d):
+    """(what, branch) of a rebase, bisect, merge, cherry-pick or revert stopped half-way in d ('' = none; branch: a rebase's own)."""
+    gd = git_dir(d)
+    x, what = next(((x, w) for x, w in OPEN_OPS if gd and osp.exists(osp.join(gd, x))), ('', ''))
+    br = (read_text(osp.join(gd, x, 'head-name')) or '').strip() if what == 'rebase' else ''
+    return what, br.removeprefix('refs/heads/') if br.startswith('refs/heads/') else ''
+
+
+def keep_tip(d, name):
+    """A detached HEAD whose commits no branch, tag or remote ref holds: kept as refs/kit/tips/<name>-<sha> -> the line to print ('' = nothing lost).
+    WtError when git cannot say."""
+    n = g(d, 'rev-list', '--count', 'HEAD', '--not', '--branches', '--remotes', '--tags', '--glob=refs/kit/tips/*').strip()
+    if n == '0':
+        return ''
+    sha = g(d, 'rev-parse', 'HEAD').strip()
+    ref = f"refs/kit/tips/{re.sub(r'[^A-Za-z0-9-]', '-', name)}-{sha[:12]}"
+    g(d, 'update-ref', ref, sha)
+    return f'{name}: {n} commit(s) on no branch kept as {ref}: git branch <name> {ref}'
+
+
 def wt_dirty(d):
-    """Get-WtDirty: porcelain status minus the worktree's own links and untracked test-run output."""
+    """Get-WtDirty: porcelain status minus the worktree's own links and untracked test-run output. A line '!! <why>' = not free either:
+    git gave no status, or an open rebase / merge."""
     from crafty.lib.stack_presets import test_runners
     mine = [osp.relpath(x, d).replace('\\', '/') for x in meta(d, 'links') if x]
     ig = config.setting('commit.ignore', None)
     ig = ig if ig is not None else [r.get('ignore') for r in test_runners() or [] if isinstance(r, dict)]
     spec = [f':(glob){x}' for y in (ig if isinstance(ig, list) else [ig]) for x in (y if isinstance(y, list) else [y]) if x]
     out_u = _lines(git(d, '-c', 'core.quotepath=false', 'ls-files', '-o', '--exclude-standard', '--', *spec)) if spec else []
-    st = _lines(git(d, '-c', 'core.quotepath=false', 'status', '--porcelain', *(['--untracked-files=all'] if out_u else [])))
-    return [x for x in st if _st_path(x).rstrip('/') not in mine and not (x.startswith('??') and _st_path(x) in out_u)]
+    r, (op, _) = git(d, '-c', 'core.quotepath=false', 'status', '--porcelain', *(['--untracked-files=all'] if out_u else [])), open_op(d)
+    if r.code:
+        return [f"!! {NO_STATUS} ({' '.join((r.err or r.out or '').split())[:160]})"]
+    return ([f'!! open {op}'] if op else []) + [x for x in _lines(r) if _st_path(x).rstrip('/') not in mine and not (x.startswith('??') and _st_path(x) in out_u)]
 
 
 # ---- sweep: repos and their worktrees (the rest of the sweep: see the handoff)

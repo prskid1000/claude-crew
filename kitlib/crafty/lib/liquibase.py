@@ -5,7 +5,7 @@ _kit.adapters (crafty check -Step migrations; envy imports crafty.lib.<tool> on 
   missingRoutines {e, schema} · rerunRoutines {e, schema} -> notes · unmerged {e} · historyScopes {e} · appendOnly {file} -> bool
 A set: {name, tool, repo, base, changelog, dir, searchPath, schemas, registry, ambiguous}. envy helpers come from envy.lib on use.
 Usage: import (no CLI). Exit codes: none (library).
-Sections: L17-91 check · L94-254 local env (envy) · L257-373 routines · L376-408 unmerged · L411-424 register
+Sections: L17-114 check · L117-277 local env (envy) · L280-396 routines · L399-431 unmerged · L434-447 register
 """
 import datetime as dt, hashlib, inspect, json, os, os.path as osp, re
 
@@ -28,7 +28,18 @@ def masters(top, other=False):
     return [f for f in _git_lines(top, 'ls-files', *MASTERS) if re.search(r'(?i)liquibase|changelog', f) and bool(re.search(r'(?i)\.xml$', f)) != other]
 
 
-def changed_xml(top, since):
+CHANGELOGS = ('*.xml', '*.sql', '*.yaml', '*.yml', '*.json')
+
+
+def _is_changelog(top, f):
+    """A change file on disk: XML with a databaseChangeLog root, formatted SQL, or YAML / JSON / SQL under a liquibase or changelog path."""
+    head = (read_text(osp.join(top, f)) or '')[:4000] if osp.isfile(osp.join(top, f)) else None
+    if head is None:   # deleted
+        return False
+    return '<databaseChangeLog' in head if f.lower().endswith('.xml') else bool(re.search(r'(?i)liquibase|changelog', f) or re.match(r'(?i)\ufeff?\s*--\s*liquibase formatted sql', head))
+
+
+def changed_logs(top, since):
     """The changelogs lbcheck reports: a branch's own past its merge-base with the MR target, else the date window's."""
     try:
         sd = dt.datetime.strptime(since[:8], '%Y%m%d').strftime('%Y-%m-%d')
@@ -42,20 +53,23 @@ def changed_xml(top, since):
     refs = [f'origin/{t}' for t in (tl[:1] or [conf] if conf else tl[:1])] + ['origin/HEAD']
     mb = next((x[0] for t in refs if (x := _git_lines(top, 'merge-base', 'HEAD', t))), '')
     # a branch: only the changesets it adds (main's recent ones are another MR's); no target ref: files since the date
-    ch = _git_lines(top, 'diff', '--name-only', mb, '--', '*.xml') if mb else _git_lines(top, 'log', f'--since={sd}', '--name-only', '--pretty=format:', '--', '*.xml') + _git_lines(top, 'diff', '--name-only', 'HEAD', '--', '*.xml')
-    ch += _git_lines(top, 'ls-files', '--others', '--exclude-standard', '--', '*.xml')   # a new changelog not added yet
-    return list(dict.fromkeys(ch))
+    ch = _git_lines(top, 'diff', '--name-only', mb, '--', *CHANGELOGS) if mb else _git_lines(top, 'log', f'--since={sd}', '--name-only', '--pretty=format:', '--', *CHANGELOGS) + _git_lines(top, 'diff', '--name-only', 'HEAD', '--', *CHANGELOGS)
+    ch += _git_lines(top, 'ls-files', '--others', '--exclude-standard', '--', *CHANGELOGS)   # a new changelog not added yet
+    return [f for f in dict.fromkeys(ch) if _is_changelog(top, f)]
 
 
 def lb_check(top, ms, since, d='', show=False):
     """Run `devtools.py lbcheck` across changelog masters (respecting subdir d and optional show-only mode)."""
     from _kit.proc import python_exe, run_exe
-    env = {**os.environ, 'LBCHECK_CHANGED': '|'.join(changed_xml(top, since))}
+    logs = changed_logs(top, since)
+    env = {**os.environ, 'LBCHECK_CHANGED': '|'.join(logs)}
     mine = [osp.abspath(osp.join(top, m)) for m in ms]
     if d:
         pre = osp.abspath(d).rstrip('\\/').lower() + os.sep
         mine = [m for m in mine if m.lower().startswith(pre)] or mine
-    rc, out = 0, []
+        if len(mine) < len(ms):   # another folder's master is not asked here
+            logs = [f for f in logs if osp.abspath(osp.join(top, f)).lower().startswith(pre)]
+    rc, out, unseen = 0, [], {f.lower() for f in logs}
     dev = osp.join(paths.KIT_DIR, 'kitlib', 'crafty', 'devtools.py')
     for full in mine:
         a = ['-X', 'utf8', dev, 'lbcheck', full, since]
@@ -64,9 +78,18 @@ def lb_check(top, ms, since, d='', show=False):
             continue
         print(f'[check] liquibase: {full} (files since {since})', flush=True)
         r = run_exe(python_exe(), a, timeout=1800, env=env)   # param-ok: hang bound
-        print('\n'.join(x for x in (r.out, r.err) if x), flush=True)
-        rc = r.code or rc
-    return out if show else rc
+        no = {l[7:] for l in (r.out or '').splitlines() if l.startswith('UNSEEN ')}
+        print('\n'.join(x for x in ('\n'.join(l for l in (r.out or '').splitlines() if not l.startswith('UNSEEN ')), r.err) if x), flush=True)
+        rc, unseen = r.code or rc, unseen & no
+    if show:
+        return out
+    for f in logs:
+        if f.lower() in unseen and re.search(r'(?i)\.xml$', f) or f.lower() in unseen and re.match(r'(?i)\ufeff?\s*--\s*liquibase formatted', read_text(osp.join(top, f)) or ''):
+            print(f'[check] {f}: not included by any master ({", ".join(ms)}): its changes never run: add its include')
+            rc = rc or 1
+        elif not re.search(r'(?i)\.xml$', f):
+            print(f'[check] {f}: changed, not checked (lbcheck reads XML only): read it by hand')
+    return rc
 
 
 def repo_check(a, _verb=None):
