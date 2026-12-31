@@ -139,7 +139,7 @@ def test_a_category_group_parent_is_never_the_feature(kit_env, monkeypatch):
     with pytest.raises(RuntimeError, match='spec refused'):   # not 'reused': no work is tracked on a group
         tracker_verb.publish_task_spec({'parent': 'G', 'title': 'x'})
     searched = []
-    monkeypatch.setattr(tracker, 'get_tasks', lambda lid, st: searched.append(st) or [])
+    monkeypatch.setattr(tracker, 'get_tasks', lambda lid, st, **k: searched.append(st) or [])
     tracker.similar_tasks('Haulage rates screen', 'L', 'G')
     assert searched
     table = '<!-- kit:meta -->\n| Kit | |\n|---|---|\n| Code | RM-API-001 |\n| Children | 9 |\n<!-- /kit:meta -->'

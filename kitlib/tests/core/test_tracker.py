@@ -824,7 +824,7 @@ def test_a_comment_that_fails_keeps_the_queued_one(fake, monkeypatch, says):
                 put('new')
         fake.net = set()
         assert len(T.flush_outbox()) == 1 and [c['text'].split()[-1] for c in fake.there] == ['new' if says == LOST else 'old'], heading
-    fake.net, fake.there[:] = {'comment', 'comment-edit'}, []
+    fake.net, fake.there[:], fake.says = {'comment', 'comment-edit'}, [], LOST
     for run in ('A', 'B'):   # one kind, a comment per heading: both are kept
         T.set_comment('o/r#9', 'qa-findings', f'Run {run}\nseen', heading=f'Run {run}')
     fake.net = set()

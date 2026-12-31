@@ -1182,7 +1182,7 @@ def wip_refusal(d, sha, br, main, head):
     if revs.code or revs.timed_out:
         return f'the commits it would publish were not listed (git rev-list exit {revs.code}): checkpoint again'
     hits = notes.commit_org_terms(revs.out.split(), notes.org_terms(), root=d)
-    if late := [h for h in hits if 'was not searched' in h]:
+    if late := [h for h in hits if re.match(r'ORG TERM\s+commit \S+ was not searched', h)]:
         return f"{' '.join(late[0].split()[2:])}: git gave no answer: checkpoint again"
     return (f'{len(hits)} org-term hit(s) in the commits it would publish (first in commit {hits[0].split()[3]}): '
             f'move them to the org layer, then checkpoint again (kitbag.py lint --org-terms)') if hits else ''
