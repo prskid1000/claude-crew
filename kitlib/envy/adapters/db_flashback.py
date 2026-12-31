@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-799 flashback · L802-889 touched · L892-953 slices · L956-1088 structure ·
-  L1091-1141 objects · L1144-1212 guard · L1215-1271 moved
+Sections: L42-358 binlog · L361-497 row events · L500-799 flashback · L802-889 touched · L892-954 slices · L957-1089 structure ·
+  L1092-1142 objects · L1145-1213 guard · L1216-1272 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -811,7 +811,7 @@ def touched_sql(sql, out):
         for d in ddl_of(st, '') + (ddl_of(inner.group(0), '') if inner else []):
             if not d['table'] or d['kind'] in ('database', 'unknown', 'object'): continue
             kind = {'drop': 'table', 'truncate': 'table'}.get(d['kind'], 'create')
-            cols = [c + (' key' if typ == ' not null' else '') for c, _, typ in d.get('cols') or []]   # 'c key': only a new key, sliced where it may hold NULL
+            cols = [c + (' key ' if typ == ' not null' and c == to else '') for c, to, typ in d.get('cols') or []]   # 'c key ': only a new key, sliced where it may hold NULL (no real name ends in a blank)
             out.append({'table': d['table'], 'kind': 'column' if cols else kind, 'columns': cols, 'to': (d.get('to') or '').split('.')[-1]})
             if d.get('to'): out.append({'table': d['to'].split('.')[-1], 'kind': 'create', 'columns': []})
 
@@ -937,7 +937,8 @@ def slice_cmd(a, db):
         if kind == 'column' or it.get('columns'):   # a 'table' too: when it is not emptied, only its columns go back
             x['pk'], asked = pk_of(db, sch, t), it.get('columns') or []
             nul = {n.lower() for n, v in parts(x['create'])[0].items() if ' NOT NULL' not in v.split(" COMMENT '")[0]}
-            cols = sorted({c.removesuffix(' key') for c in asked if not c.endswith(' key') or c[:-4].lower() in nul})
+            if not x['pk']: nul = {n for n in nul & {c[:-5].lower() for c in asked if c.endswith(' key ')} if db.rows(f'SELECT 1 FROM {q(sch)}.{q(t)} WHERE {q(n)} IS NULL LIMIT 1')}   # no NULL: a new key changes no value
+            cols = sorted({c.removesuffix(' key ') for c in asked if not c.endswith(' key ') or c[:-5].lower() in nul})
             if not x['pk'] and (cols or not asked): x['noPk'] = True
             have = {n.lower() for n in parts(x['create'])[0]}
             for c in [] if x['noPk'] else [c for c in cols if c.lower() in have]:   # a column not there yet holds nothing

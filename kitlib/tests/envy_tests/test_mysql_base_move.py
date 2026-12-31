@@ -478,7 +478,9 @@ def test_flashback_slices_and_inverse(tmp_path):
     assert [o[2] for o in ops('ALTER TABLE a MODIFY f int KEY, MODIFY g int PRIMARY KEY, MODIFY h int UNIQUE KEY, MODIFY i int AUTO_INCREMENT')] == ['int not null', 'int not null', 'int', 'int not null auto_increment']
     assert ops('ALTER TABLE a MODIFY`v`int, MODIFY s timestamp, ADD PRIMARY KEY (`v`, w)') == [('v', 'v', 'int not null'), ('s', 's', 'timestamp not null'), ('w', 'w', ' not null')]
     assert ops('ALTER TABLE a DROP COLUMN v, CHANGE x y int, ADD COLUMN v int, ADD COLUMN x int, ADD PRIMARY KEY (v, x)') == [('v', '', ''), ('x', 'y', 'int')]   # the key is on the new ones
-    assert [i['columns'] for i in touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'pk.sql')))['items']] == [['id key']]
+    assert [i['columns'] for i in touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'pk.sql')))['items']] == [['id key ']]
+    (tmp_path / 'pk.sql').write_text('ALTER TABLE a RENAME COLUMN v TO w, DROP COLUMN `api key`, ADD PRIMARY KEY (id, w)')
+    assert [i['columns'] for i in touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'pk.sql')))['items']] == [['api key', 'id key ', 'v']]   # a rename needs its slice, a real name is no mark
     assert ops('ALTER TABLE a ADD PRIMARY KEY (`v`(5), w DESC)') == [('v', 'v', ' not null'), ('w', 'w', ' not null')]
     assert holds('varchar(9)', ' not null') and not holds('varchar(9)', ' not null', True)
     assert not holds('int', 'int not null auto_increment', False, '', False) and holds('int', 'bigint not null auto_increment', False, '', True)   # a 0 gets a new number
