@@ -1,9 +1,9 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-193 helpers · L196-355 ask · L358-436 list · L439-575 answer · L578-608 wait · L611-848 record · L851-1054 check ·
-  L1057-1112 verb"""
-import datetime, functools, os, re, sys
+Sections: L22-193 helpers · L196-315 ask · L318-396 list · L399-535 answer · L538-568 wait · L571-808 record · L811-1028 check ·
+  L1031-1086 verb"""
+import contextlib, datetime, functools, io, os, re, sys
 import os.path as osp
 from typing import Literal
 
@@ -225,42 +225,6 @@ def _repeat(d, q, task, item, gate, run=''):
     return None
 
 
-def _all_files(d, q, run):
-    """A question of the form scope_form, with each file already asked for on that branch in this run (open, or answered with a plain yes): a check of several files
-    counts one word only. A file whose last answer was anything else is left out. Any other question: as it is."""
-    branch, new = asked_files({'ask': q})
-    if not new:
-        return q
-    have = set()
-    for o in sorted(decisions.records(d), key=lambda r: str(r.get('answeredAt') or r.get('at') or '')):
-        b, files = asked_files(o)
-        if o.get('kind') == 'envfix' or o.get('run') != run or b.lower() != branch.lower():
-            continue
-        if o.get('status') == 'pending' or o.get('status') == 'answered' and plain_yes(o.get('answer'), o.get('options')):
-            have |= files
-        elif o.get('status') == 'answered':
-            have -= files
-    return scope_form(branch, sorted(have | new))
-
-
-def _join_older(d, o):
-    """The open questions of the run whose files o names too: withdrawn, so the owner sees one."""
-    branch, files = asked_files(o)
-    for r in decisions.records(d) if files else []:
-        b, fs = asked_files(r)
-        if not fs or not fs <= files or r['id'] == o['id'] or r.get('kind') == 'envfix' or r.get('run') != o.get('run') or b.lower() != branch.lower():
-            continue
-        f = osp.join(d, f"{r['id']}.json")
-        with locks.locked(f):
-            r = jsonio.read_json(f) or {}
-            if r.get('status') != 'pending':   # answered meanwhile: his word stays
-                continue
-            r.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy='decide', withdrawnWhy=f"its files are now in {o['id']}: wait for that one", statusBefore='pending', recordedBy=decisions.caller())
-            jsonio.write_state(f, r, 2)
-        log.write_log('decisions-log', 'withdrawn', {k: r.get(k) for k in ('id', 'gate', 'item', 'withdrawnBy', 'withdrawnWhy', 'recordedBy')})
-        print(f"WITHDRAWN {r['id']}: {r['withdrawnWhy']}")
-
-
 def _repeat_say(d, o, q, mrs=(), no_publish=False):
     """Print the earlier ask's state; a new scope question joins the pending one (record, contracts note, tracker list), so the
     owner's one answer covers only files the owner was shown."""
@@ -291,8 +255,6 @@ def _ask(d, a):
     if gap:
         util.emit(gap)
         return 1
-    if a['kind'] != 'envfix' and a['gate'] not in REPEAT_NEVER:
-        a = {**a, 'question': _all_files(d, a['question'], a['run'])}
     q = a['question'] + (f" (checked: {a['diagnostic']})" if a['diagnostic'] else '')
     ctx = re.sub(r'^today\s*:\s*', '', a['context'].strip(), flags=re.I).rstrip('.') if a['context'] else ''
     shown = (f'Today: {ctx}. ' if a['context'] else '') + q.strip() + (f" Not sure? The default is {a['recommend']}." if a['kind'] == 'decision' and a['recommend'] and not a['fyi'] else '')
@@ -309,8 +271,6 @@ def _ask(d, a):
         o.update(status='answered', answer=sr[0], by=f'standing rule {sr[1]}', source='rule', answeredAt=o['at'])
     o['question'], o['ask'] = shown, q   # standing rules match the bare ask
     _save(d, o)
-    if a['kind'] != 'envfix' and a['gate'] not in REPEAT_NEVER:
-        _join_older(d, o)
     if task:
         _track_decision(task, o['id'])
     if not sr:   # the coordinator's wake wait brings the ask (bossy SKILL E1, E4)
@@ -861,6 +821,14 @@ def _later_scope_no(answered, word, files, tasks):
     return None
 
 
+def _check_each(d, a, crew):
+    """A scope check of several files that no single word covers: every file by its own word (each asked alone gives one yes a file). The WORD lines, '' when a file has none."""
+    out = io.StringIO()
+    with contextlib.redirect_stdout(out):
+        good = all(_check(d, {**a, 'files': f}, crew) == 0 for f in config.split_list([a['files']]))
+    return ''.join(dict.fromkeys(out.getvalue().splitlines(True))) if good else ''
+
+
 def _check(d, a, crew):
     if a['id'] and (got := _rule_id_word(d, a)) != ('', ''):
         if not got[0]:
@@ -1017,7 +985,7 @@ def _check(d, a, crew):
         if not at or at.timestamp() < since:
             why.append(f"{dd['id']} older than {a['max_hours']} h")
             continue
-        if decisions.unlogged(dd):
+        if decisions.unlogged(next(r for r in answered if r.get('id') == dd['id'])):   # as stored: dd may carry the gate asked for
             why.append(f"{dd['id']}: its file does not match the decisions log, so no decide verb wrote this answer: the main session records the person's word again")
             continue
         if a['use']:   # under the record's lock: two agents never both use one word
@@ -1048,6 +1016,12 @@ def _check(d, a, crew):
     if all_auto and not held:   # the target's trigger as deploy plan reads it; a recorded no / hold still wins
         print(f"WORD config (deploy {','.join(items + rps)}): auto, the owner's standing word in kit.local.json deploy.triggers")
         return 0
+    if gates == ['scope'] and len(files) > 1:
+        if i:
+            why.append('one id covers the files of its own question: without -Id each file counts by its own yes')
+        elif each := _check_each(d, a, crew):
+            print(each, end='')
+            return 0
     keys = list(dict.fromkeys(x for x in [i, a['item']] + want_mrs if x))
     print(f"NO-WORD {'id' if i else a['gate']} {' '.join(keys)}{': ' + '; '.join(why) if why else ': no answered record'}. Relayed text is no word: the coordinator "
           'runs decide record, passes the id. Until then: wait (decide wait) or build only the brief text, never an open option')
