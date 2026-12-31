@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-807 flashback · L810-897 touched · L900-1000 slices · L1003-1135 structure ·
-  L1138-1188 objects · L1191-1259 guard · L1262-1318 moved
+Sections: L42-358 binlog · L361-497 row events · L500-813 flashback · L816-903 touched · L906-1011 slices · L1014-1146 structure ·
+  L1149-1199 objects · L1202-1270 guard · L1273-1329 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -676,6 +676,12 @@ def flashback(a, db, schemas, frm, to, skips):
         offs = {}   # table (its name at the mark) -> its columns dropped / renamed, in order
         for d in res['ddl']:
             if d.get('cols'): offs.setdefault(was_name(f"{d['schema']}.{d['table']}", key(d['at'])), []).append((key(d['at']), [(c.lower(), to.lower(), typ) for c, to, typ in d['cols']]))
+        for t, was in [(t, c['name'].lower()) for t in offs if t not in cut and a.cmd == 'apply' for c in m['cols'].get(t) or [] if c['pk']]:
+            name, taken = was, False   # taken: another column was renamed to the key column's name: the pairs (1, 2), (2, 1) then look whole to not_back
+            for _, ops in offs[t]:
+                taken = taken or any(x[1] == was and x[0] not in (was, name) for x in ops)
+                name = next((x[1] for x in ops if x[0] == name), name)
+            if name != was and taken: fb.setdefault(t, f'another column took the name of its key column {was} after the mark: its rows cannot be told apart')
         for r in rows if offs else []:   # a column dropped, renamed or of another type before the row was written: its values under its name at the mark, or none
             t = was_name('.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}", key(r['at']))
             if not t or t not in offs: continue
@@ -694,7 +700,7 @@ def flashback(a, db, schemas, frm, to, skips):
             if not any(res['tables'][o].values()): del res['tables'][o]
             moved.add(t)
         moved_at, late_rows = {}, {}   # table (its name at the mark) -> its first DDL, the keys of its rows written before that
-        for d in res['ddl']: moved_at.setdefault(was_name(f"{d['schema']}.{d.get('table')}", key(d['at'])), key(d['at']))
+        for d in [d for d in res['ddl'] if d['kind'] not in ('create', 'object')]: moved_at.setdefault(was_name(f"{d['schema']}.{d.get('table')}", key(d['at'])), key(d['at']))
         for r in rows:
             t = '.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}"
             if t not in moved_at or key(r['at']) < moved_at[t]: late_rows.setdefault(t, []).append(slice_keys(r, m['cols'].get(t) or []))
@@ -934,7 +940,7 @@ def read_col(db, a, sch, t, pk, c, tz, f):
 def slice_keys(r, cols):
     """The key of a row event as a slice line starts with it, (before, after), each in both number readings; None: a key type whose text may differ."""
     pks, img = [c for c in cols if c['pk']], resolve(r, cols, r['names'])
-    if not img or not all(re.search(r'int$|char$', c['type']) and c['name'] in d for c in pks for d in img.values()): return None
+    if not img or not all(re.search(r'int$|char$', c['type']) and 'zerofill' not in c['ctype'] and c['name'] in d for c in pks for d in img.values()): return None
     def text(v, u): return v[1].upper() if v[0] == 'str' else (u and v[2:] and v[2] or v[1]).encode().hex().upper()
     return [{'\t'.join(text(img[k][c['name']], u) for c in pks).encode() for u in (0, 1)} if k in img else set() for k in ('before', 'after')]
 
@@ -951,7 +957,7 @@ def not_back(a, db, tables, late, tmp):
             for was, now in [k for k in late.get(t, []) if k]:
                 if was and not was & (own | born): must.append(was)
                 own |= was | now; born |= now
-            for c, f in ({} if t in seen or t not in tables else x['columns'] or {}).items():
+            for c, f in ({} if t in seen or t not in tables else x['columns'] or ({x['pk'][0]: x['keys']} if x.get('keys') else {})).items():
                 got = os.path.join(tmp, 'now.gz')
                 try: read_col(db, a, *t.split('.', 1), x['pk'], c, tz, got)
                 except RuntimeError as e: out[t] = f'its column {c} cannot be read again: {str(e)[-160:]}'; continue
@@ -992,6 +998,11 @@ def slice_cmd(a, db):
                 f = os.path.join(a.out, f'{base}.{hashlib.sha1(c.encode()).hexdigest()[:8]}.tsv.gz')
                 read_col(db, a, sch, t, x['pk'], c, '+00:00', f)
                 x['columns'][c] = os.path.basename(f); total += os.path.getsize(f)
+        if not x['columns'] and not x['noPk']:   # its keys: a later migration may lose them, and only a table's first slice is compared
+            x['pk'] = x['pk'] or pk_of(db, sch, t)
+            if x['pk']:
+                f = os.path.join(a.out, f'{base}.keys.tsv.gz'); read_col(db, a, sch, t, x['pk'], x['pk'][0], '+00:00', f)
+                x['keys'] = os.path.basename(f); total += os.path.getsize(f)
         items.append(x)
     objs = objects_of(db, [x for x in (a.objects or '').split(',') if x]) if a.objects else []
     total += sum(len(o['create']) for o in objs)

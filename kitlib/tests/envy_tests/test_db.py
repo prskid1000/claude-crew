@@ -520,6 +520,30 @@ def test_restore_of_rows_that_moved(kit_env, monkeypatch, mysqld, tmp_path):
     assert not bad
 
 
+@pytest.mark.real
+def test_restore_over_two_marks_names_lost_keys(kit_env, monkeypatch, mysqld, tmp_path):
+    """The first mark's migration adds a column, the second one's takes the keys: the tables that lost rows are named, the others are whole."""
+    from envy.adapters.db_flashback import touched_cmd
+    from envy.lib import code, db
+    st, mark, back = _live_db(monkeypatch, mysqld, ['kt_m'])
+    sql, tabs = mysqld.sql, ('swap', 'made', 'again', 'mirror', 'whole')
+    second = {'swap': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'made': 'DROP PRIMARY KEY, CHANGE a old_a int NOT NULL, ADD COLUMN a int NOT NULL AUTO_INCREMENT PRIMARY KEY',
+              'again': 'DROP PRIMARY KEY, DROP COLUMN a, ADD COLUMN a int NOT NULL DEFAULT 7, ADD PRIMARY KEY (a, b)', 'mirror': 'RENAME COLUMN a TO b, RENAME COLUMN b TO a', 'whole': 'MODIFY a bigint NOT NULL'}
+    try:
+        sql('DROP DATABASE IF EXISTS kt_m; CREATE DATABASE kt_m; USE kt_m; ' + ' '.join(
+            f"CREATE TABLE {t} (a int NOT NULL, b int NOT NULL, v varchar(9), PRIMARY KEY (a, b)); INSERT INTO {t} VALUES {"(1, 2, 'x'), (2, 1, 'y')" if t == 'mirror' else "(11, 5, 'x'), (12, 6, 'y')"};" for t in tabs))
+        was = sql('SELECT * FROM kt_m.whole ORDER BY a')
+        for n, mig in (('m1', ' '.join(f'ALTER TABLE {t} ADD COLUMN w int;' for t in tabs)), ('m2', ' '.join(f'ALTER TABLE {t} {x};' for t, x in second.items()))):
+            db.new_mark('shop', n, 'release')
+            (tmp_path / 'm.sql').write_text(mig)
+            mark(n)['slices'] = code.save_slices('shop', n, {'r': {'items': touched_cmd(types.SimpleNamespace(files=str(tmp_path / 'm.sql')))['items']}})
+            sql(f"USE kt_m; UPDATE whole SET v = 'q' WHERE a = 11; {mig}")
+        assert not back('m1', ['kt_m'])
+        assert sorted(f['table'] for f in db.RESTORE_FALLBACK) == ['kt_m.again', 'kt_m.made', 'kt_m.mirror', 'kt_m.swap'] and sql('SELECT * FROM kt_m.whole ORDER BY a') == was
+    finally:
+        sql('DROP DATABASE IF EXISTS kt_m')
+
+
 def test_restore_keeps_a_schema_its_registry_lost(monkeypatch):
     """The migration took the registry table: a tenant schema still on the server stays in the restore; one gone from it is named."""
     from envy.lib import code, db, db_presets
