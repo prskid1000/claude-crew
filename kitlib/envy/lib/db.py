@@ -477,7 +477,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
         ex = [f.get('table') for f in RESTORE_FALLBACK]
         pre_fb = db_presets.get_db_pos(e)
         try:
-            fb = db_presets.run_db_flashback(e, m.get('pos'), plan.get('to'), schemas, _x(st.get('undone')), ex, True, cut) or {}
+            fb = db_presets.run_db_flashback(e, m.get('pos'), plan.get('to'), schemas, _x(st.get('undone')), ex, True, cut, [s.get('dir') for s in reversed(_x(plan.get('steps')))]) or {}
         except Exception as x:
             no_rows = db_presets.get_db_pos(e) == pre_fb
             return f'row flashback failed: {first_line(x)}'

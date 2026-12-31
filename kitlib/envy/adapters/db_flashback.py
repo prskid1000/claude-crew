@@ -20,8 +20,8 @@
       skipData, passwordHash, salt, keepValues, keepDomains, scanEmails); routines, triggers, events kept (bodies unmasked); DEFINER clauses dropped
 Common: --host --port --user (password: MYSQL_PWD) [--mysql <exe>] [--mysqlbinlog <exe>] [--mysqldump <exe>]. Out: JSON.
 Exit codes: 0 ok · 1 refused or failed · 2 usage.
-Sections: L42-358 binlog · L361-497 row events · L500-804 flashback · L807-894 touched · L897-958 slices · L961-1093 structure ·
-  L1096-1146 objects · L1149-1217 guard · L1220-1276 moved
+Sections: L42-358 binlog · L361-497 row events · L500-807 flashback · L810-897 touched · L900-1000 slices · L1003-1135 structure ·
+  L1138-1188 objects · L1191-1259 guard · L1262-1318 moved
 """
 import argparse, base64, gzip, hashlib, html, importlib, json, os, re, struct, subprocess, sys, tempfile, zlib
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), 'bossy'))
@@ -676,11 +676,6 @@ def flashback(a, db, schemas, frm, to, skips):
         offs = {}   # table (its name at the mark) -> its columns dropped / renamed, in order
         for d in res['ddl']:
             if d.get('cols'): offs.setdefault(was_name(f"{d['schema']}.{d['table']}", key(d['at'])), []).append((key(d['at']), [(c.lower(), to.lower(), typ) for c, to, typ in d['cols']]))
-        for t, c in [(t, c) for t in offs if t not in cut and a.cmd == 'apply' for c in m['cols'].get(t) or [] if c['pk']]:   # slices go back by the key's old values
-            name = c['name'].lower()
-            for _, ops in offs[t]:
-                name, typ = next((x[1:] for x in ops if x[0] == name), (name, ''))
-                if not name or not holds(c['ctype'], typ): fb.setdefault(t, f"its key column {c['name']} was dropped or may have been cut after the mark: its rows cannot be told apart"); break
         for r in rows if offs else []:   # a column dropped, renamed or of another type before the row was written: its values under its name at the mark, or none
             t = was_name('.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}", key(r['at']))
             if not t or t not in offs: continue
@@ -698,6 +693,11 @@ def flashback(a, db, schemas, frm, to, skips):
             for x, n in ((o, -1), (t, 1)): res['tables'].setdefault(x, {'insert': 0, 'update': 0, 'delete': 0})[r['op']] += n
             if not any(res['tables'][o].values()): del res['tables'][o]
             moved.add(t)
+        moved_at, late_rows = {}, {}   # table (its name at the mark) -> its first DDL, the keys of its rows written before that
+        for d in res['ddl']: moved_at.setdefault(was_name(f"{d['schema']}.{d.get('table')}", key(d['at'])), key(d['at']))
+        for r in rows:
+            t = '.'.join(cmap[r['t']]) if r['s'] == JOURNAL and r['t'] in cmap else f"{r['s']}.{r['t']}"
+            if t not in moved_at or key(r['at']) < moved_at[t]: late_rows.setdefault(t, []).append(slice_keys(r, m['cols'].get(t) or []))
         made = late | {f"{d['schema']}.{d['table']}" for d in res['ddl'] if d['kind'] == 'create'}   # created after the mark: gone again, rows too
         for t in sorted(res['tables']):
             if t not in m['cols'] and t not in made: fb.setdefault(t, 'it does not exist now and no mark kept its slice')
@@ -801,6 +801,9 @@ def flashback(a, db, schemas, frm, to, skips):
                 start, rounds = batches[nb - 1][0], rounds + 1
         finally: triggers_on(db, saved)   # the suspended triggers back, unlogged: the same definitions as before
         res['statements'] = sum(c['insert'] + c['update'] + c['delete'] for c in live().values())
+        if a.slices and res['applied']:   # a value whose row was not found again went without an error
+            for t, w in not_back(a, db, {t for t in m['cols'] if t.split('.', 1)[0] in schemas} - set(fb) - set(cut), late_rows, tmp).items(): fb[t] = w
+            res['fallback'] = [{'table': t, 'why': w} for t, w in sorted(fb.items())]
         return res
 
 
@@ -922,6 +925,46 @@ def stream_gz(cmd, f, end, what):
     raise RuntimeError(f'{what}: exit 0 without its end line 3 times: the slice was not read whole, none kept')
 
 
+def read_col(db, a, sch, t, pk, c, tz, f):
+    """One column of a table with its key, a line per row, into the gzip file f."""
+    sel = ', '.join(f'HEX(CAST({q(k)} AS BINARY))' for k in pk) + f', HEX(CAST({q(c)} AS BINARY)), {q(c)} IS NULL'
+    stream_gz(db.base(a.mysql) + ['-N', '-B', '--unbuffered', '-e', f"SET SESSION time_zone = '{tz}'; SELECT {sel} FROM {q(sch)}.{q(t)}; SELECT '{ROWS_END}'"], f, ROWS_END.encode(), f'slice {sch}.{t}.{c}')
+
+
+def slice_keys(r, cols):
+    """The key of a row event as a slice line starts with it, (before, after), each in both number readings; None: a key type whose text may differ."""
+    pks, img = [c for c in cols if c['pk']], resolve(r, cols, r['names'])
+    if not img or not all(re.search(r'int$|char$', c['type']) and c['name'] in d for c in pks for d in img.values()): return None
+    def text(v, u): return v[1].upper() if v[0] == 'str' else (u and v[2:] and v[2] or v[1]).encode().hex().upper()
+    return [{'\t'.join(text(img[k][c['name']], u) for c in pks).encode() for u in (0, 1)} if k in img else set() for k in ('before', 'after')]
+
+
+def not_back(a, db, tables, late, tmp):
+    """After a restore: table -> why, for each one whose sliced columns are not again what the slices hold (late: the slice_keys of its rows written before its first DDL)."""
+    out, seen = {}, set()
+    for d in [x for x in (a.slices or '').split(',') if x]:   # oldest first: only a table's first slice is of the mark
+        with open(os.path.join(d, 'index.json'), encoding='utf-8') as fh: idx = json.load(fh)
+        tz = idx.get('tz') or db.rows('SELECT @@GLOBAL.time_zone')[0][0]
+        for x in idx['items']:
+            t = f"{low(x['schema'])}.{low(x['table'])}"
+            own, must, born = set(), [], set()   # late rows: every key they had; the keys the mark had; the keys made since
+            for was, now in [k for k in late.get(t, []) if k]:
+                if was and not was & (own | born): must.append(was)
+                own |= was | now; born |= now
+            for c, f in ({} if t in seen or t not in tables else x['columns'] or {}).items():
+                got = os.path.join(tmp, 'now.gz')
+                try: read_col(db, a, *t.split('.', 1), x['pk'], c, tz, got)
+                except RuntimeError as e: out[t] = f'its column {c} cannot be read again: {str(e)[-160:]}'; continue
+                have, keys = set(), set()
+                with gzip.open(got, 'rb') as fh:
+                    for l in fh: have.add(hash(l)); keys |= {l.rsplit(b'\t', 2)[0]} & own
+                with gzip.open(os.path.join(d, f), 'rb') as fh: n = sum(hash(l) not in have and l.rsplit(b'\t', 2)[0] not in own for l in fh)
+                n += sum(not k & keys for k in must)
+                if n > late.get(t, []).count(None): out[t] = f'{n} row(s) do not have the key and the {c} of the mark again'
+            seen.add(t)
+    return out
+
+
 def slice_cmd(a, db):
     """Capture pre-migration CREATE TABLE DDL, table dumps, altered-column slices, and routines/triggers into --out/index.json."""
     spec = json.load(open(a.spec, encoding='utf-8'))
@@ -947,8 +990,7 @@ def slice_cmd(a, db):
             have = {n.lower() for n in parts(x['create'])[0]}
             for c in [] if x['noPk'] else [c for c in cols if c.lower() in have]:   # a column not there yet holds nothing
                 f = os.path.join(a.out, f'{base}.{hashlib.sha1(c.encode()).hexdigest()[:8]}.tsv.gz')
-                sel = ', '.join(f'HEX(CAST({q(k)} AS BINARY))' for k in x['pk']) + f', HEX(CAST({q(c)} AS BINARY)), {q(c)} IS NULL'
-                stream_gz(db.base(a.mysql) + ['-N', '-B', '--unbuffered', '-e', f"SET SESSION time_zone = '+00:00'; SELECT {sel} FROM {q(sch)}.{q(t)}; SELECT '{ROWS_END}'"], f, ROWS_END.encode(), f'slice {sch}.{t}.{c}')
+                read_col(db, a, sch, t, x['pk'], c, '+00:00', f)
                 x['columns'][c] = os.path.basename(f); total += os.path.getsize(f)
         items.append(x)
     objs = objects_of(db, [x for x in (a.objects or '').split(',') if x]) if a.objects else []
@@ -1237,7 +1279,7 @@ def main(argv):
     """CLI entry point for db_flashback.py commands (plan, apply, slice, structure, objects, guard, touched, mask)."""
     ap = argparse.ArgumentParser(prog='db_flashback.py', fromfile_prefix_chars='@')   # @<file>: options one per line, past the command-line limit
     ap.add_argument('cmd', choices=['plan', 'apply', 'slice', 'structure', 'objects', 'guard', 'touched', 'mask'])
-    for o in ('--from', '--to', '--schemas', '--host', '--port', '--user', '--skip', '--out', '--spec', '--dir', '--tables', '--files', '--exclude', '--cut', '--emptied', '--objects', '--names', '--schema', '--profile', '--in'): ap.add_argument(o)
+    for o in ('--from', '--to', '--schemas', '--host', '--port', '--user', '--skip', '--out', '--spec', '--dir', '--tables', '--files', '--exclude', '--cut', '--slices', '--emptied', '--objects', '--names', '--schema', '--profile', '--in'): ap.add_argument(o)
     ap.add_argument('--tool', default=TOOL); ap.add_argument('--batch', type=int, default=1000)   # param-ok: CLI default, --batch overrides
     ap.add_argument('--apply', action='store_true'); ap.add_argument('--remove', action='store_true')
     ap.add_argument('--mysqlbinlog', default='mysqlbinlog'); ap.add_argument('--mysql', default='mysql'); ap.add_argument('--mysqldump', default='mysqldump')

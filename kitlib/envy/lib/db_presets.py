@@ -1,7 +1,7 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-51 value helpers · L54-84 presets · L87-167 engine dispatch · L170-279 marks · L282-371 snapshot marks ·
-  L374-474 temp · L477-598 pool"""
+Sections: L20-51 value helpers · L54-84 presets · L87-167 engine dispatch · L170-281 marks · L284-373 snapshot marks ·
+  L376-476 temp · L479-600 pool"""
 import datetime, json, math, os, re, time, uuid
 import os.path as osp
 
@@ -222,7 +222,7 @@ def db_fb(e, verb, rest, fail=False):
     return j
 
 
-def run_db_flashback(e, from_, to, schemas, skip=None, exclude=None, apply=False, cut=None):
+def run_db_flashback(e, from_, to, schemas, skip=None, exclude=None, apply=False, cut=None, slices=None):
     a = ['--from', from_, '--schemas', ','.join(schemas or [])]
     if to:
         a += ['--to', to]
@@ -233,6 +233,8 @@ def run_db_flashback(e, from_, to, schemas, skip=None, exclude=None, apply=False
         a += ['--exclude', ','.join(ex)]
     if cut:
         a += ['--cut', ','.join(f'{t}@{p}' for t, p in cut.items())]
+    if slices:   # their dirs, oldest first: the restored columns are compared with them
+        a += ['--slices', ','.join(slices)]
     return db_fb(e, 'apply' if apply else 'plan', a)
 
 
