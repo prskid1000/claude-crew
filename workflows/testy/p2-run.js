@@ -4,7 +4,7 @@ const PY = 'python -X utf8'
 const say = (it, s) => log(`${it.code}: ${s}`)
 const _S = { type: 'string' }, _B = { type: 'boolean' }, _I = { type: 'integer' }, _SA = { type: 'array', items: _S }, dsc = (d, t = _S) => ({ ...t, description: d })
 // relaunch: <label>~retry<n>; close/hold never; dead: no result/checks, a throw (owner 2026-12-03)
-const TRY2 = /^([\w-]*test|retest-strong|handoff|verify|audit):/
+const TRY2 = /^([\w-]*test|retest-strong|handoff|verify|audit|audit-retry):/
 const dead = (r, o) => r == null || (/^([\w-]*test|handoff):/.test(o.label) && !r.skipped && !r.handoff && !(r.checks || []).length)
 try { agent = async (p, o = {}) => { let r = null; const t = TRY2.test(o.label) ? RELAUNCH : 0; for (let n = 0; n <= t && dead(r, o); n++) { if (n) log(`RETRY ${o.label} (${n}/${t})`)
  r = await agentUp(n ? `RELAUNCH ${n} of ${t}: the last try died or had no checks: ${PY} ${K0}/kitlib/crafty/crafty.py checkpoint -Agent <your RUN-ID> -Read first; wait in the foreground.\n${p}` : p, n ? { ...o, label: `${o.label}~retry${n}` } : o).catch((e) => { if (n === t || LIMIT.test(String(e.message || e))) throw e; return null }) } return dead(r, o) ? null : r } } catch { log('WARNING: no retry') }
@@ -354,13 +354,15 @@ function adoptRetry(res, retry, note, all = false) {
  asWritten(retry.checks)
  for (const k of ['findings', 'setup_changes', 'data_created']) res[k] = [...new Set([...(res[k] || []), ...(retry[k] || [])])]
  const tail = note ? ` (${note})` : '', failed = new Set(res.checks.filter((c) => c.result === 'FAIL').map((c) => c.id))
+ const was = [...res.checks], open = new Set(was.filter((c) => /^(NOT_TESTED|PENDING)$/.test(c.result)))   // each open row takes one answer; two forms from one tester never take each other's row
  for (const c2 of retry.checks || []) {
-  const i = res.checks.findIndex((c) => (c.id === c2.id || c.guideId === c2.id) && /^(NOT_TESTED|PENDING)$/.test(c.result))
+  const same = (c) => c.id === c2.id || c.guideId === c2.id, i = res.checks.findIndex((c) => same(c) && open.has(c))
+  if (i >= 0) open.delete(res.checks[i])
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
-  const taken = res.checks.some((c) => c.id === c2.id || c.guideId === c2.id), own = /^X\d+$/.test(c2.id)   // every tester numbers his new defects from X1: a second one gets the next free number
+  const taken = res.checks.some(same), own = /^X\d+$/.test(c2.id)   // every tester numbers his new defects from X1: a second one gets the next free number
   const told = own ? res.checks.some((c) => c.result === 'FAIL' && c.screen === c2.screen && c.observed === c2.observed) : failed.has(c2.id)
-  const more = taken && !own && /^(NOT_TESTED|PENDING|PASS_WITH_NOTE)$/.test(c2.result) && !res.checks.some((c) => (c.id === c2.id || c.guideId === c2.id) && c.result === c2.result)   // another form of a closed check: a row of its own
-  if (i < 0 && ((!taken && all) || more)) { res.checks.push({ ...c2 }); continue }
+  const more = taken && !own && /^(NOT_TESTED|PENDING|PASS_WITH_NOTE)$/.test(c2.result) && !res.checks.some((c) => same(c) && c.result === c2.result && c.observed === c2.observed)   // another form of a closed check: a row of its own
+  if (i < 0 && ((all && (!taken || (!own && c2.result !== 'FAIL' && !was.some(same)))) || more)) { res.checks.push({ ...c2 }); continue }
   if (i < 0 && c2.result === 'FAIL' && !told) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed}${taken && !own ? ` (${vJoin(note, `contradicts ${c2.id}`)})` : tail}` }); continue }
   const old = i < 0 && c2.result === 'FAIL' && !own && res.checks.find((c) => c.id === c2.id && c.result === 'FAIL')   // failed before: what he saw joins that row
   if (old && !String(old.observed).includes(c2.observed)) Object.assign(old, { observed: `${ends(old.observed)} A later tester: ${c2.observed}`, evidence: [...new Set([...(old.evidence || []), ...(c2.evidence || [])])] })
