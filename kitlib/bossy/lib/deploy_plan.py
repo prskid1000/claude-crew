@@ -178,14 +178,14 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
         done = [_c(m) for m in mrs]
         need = {str(r.get('name')): {d.get('target') for d in _ls(r.get('deploys')) if d.get('target') and not d.get('laneApk') and not _nt(d['target'])} for r in config.repos()}
         if osp.exists(pf):
-            feeds = {m: set(mr_deploy_targets(m, config.repos())) for q in _ls((jsonio.read_json(pf) or {}).get('requests')) for m in _ls(q.get('mrs'))}   # before the lock: it may ask the host
+            feeds = {m: set(got) if (got := mr_deploy_targets(m, config.repos())) or mr_deploy_targets(m, config.repos(), no_paths=True) else None for q in _ls((jsonio.read_json(pf) or {}).get('requests')) for m in _ls(q.get('mrs'))}   # before the lock: it may ask the host
 
             def ch(p):   # a request ends when every server its MR feeds is recorded
                 for q in _ls(p.get('requests')):
                     rec, left = q.get('recorded') or {}, []
                     for m in _ls(q.get('mrs')):
                         srv, k = need.get(_repo_of(m), set()), _c(m)
-                        srv = srv & (feeds.get(m) or srv)   # none yet (a feature branch): it may reach every one later
+                        srv = srv if feeds.get(m) is None else srv & feeds[m]   # None: a feature branch, it may reach every one later; empty: its files feed none
                         if k in done or not done and srv & set(envs):
                             rec[k] = sorted({*rec.get(k, []), *envs})
                         if k not in rec or srv - set(rec[k]):
