@@ -37,8 +37,51 @@ def test_container_gate_runs_container_tests_only_on_a_persistence_change(kit_co
     assert 'container tests run here: -Tests names them (OrderIT)' in capsys.readouterr().out
     with pytest.raises(SystemExit):
         ct.exit_container_local(True, _ck(tmp_path, tests='OrderIT', named=''))
+    kit_conf({'repos': [{'name': 'shop', 'ci': {'mrPipelines': False}}], 'tests': {'containerWhen': {'shop/svc': ['**/repo/**']}}})
+    with pytest.raises(SystemExit) as ex:   # nobody would run them: not run, never a pass
+        ct.exit_container_local(True, _ck(tmp_path, changed=['svc/src/main/java/web/W.java']))
+    assert ex.value.code == 5 and 'no pipeline runs them' in capsys.readouterr().out
     kit_conf({})
     assert ct.exit_container_local(True, _ck(tmp_path)) is None
+
+
+@pytest.mark.parametrize('repo, code', [({'name': 'shop'}, 0), ({'name': 'shop', 'ci': {'mrPipelines': False}}, 5)])
+def test_a_step_left_to_ci_is_no_pass_where_no_pipeline_runs(kit_conf, tmp_path, capsys, repo, code):
+    from crafty.lib import check_stamps as cs
+    kit_conf({'repos': [repo], 'tests': {'ciRuns': ['shop/**']}})
+    with pytest.raises(SystemExit) as ex:
+        cs.exit_ci_runs(_ck(tmp_path), 'build')
+    assert ex.value.code == code and ('NOT RUN: build of shop/svc' in capsys.readouterr().out) == bool(code)
+    assert cs.exit_ci_runs(_ck(tmp_path, force=True), 'build') is None
+
+
+@pytest.mark.real
+def test_the_kits_own_texts_are_test_sources(tmp_path):
+    """A changed skill text makes an old kit test result stale; a product repo's docs do not."""
+    from crafty.lib import check_stamps as cs
+    for name, kit in (('shop', False), ('kit', True)):
+        w = tmp_path / name
+        (w / 'kitlib/crafty').mkdir(parents=True)
+        (w / 'AGENTS.md').write_text('a', encoding='utf-8')
+        (w / ('kitlib/crafty/crafty.py' if kit else 'a.py')).write_text('', encoding='utf-8')
+        for c in (['init', '-q'], ['add', '-A'], ['commit', '-q', '-m', 'x']):
+            git(str(w), *c)
+        was = cs.source_key(str(w))
+        (w / 'AGENTS.md').write_text('b', encoding='utf-8')
+        assert was and (cs.source_key(str(w)) != was) == kit, name
+
+
+def test_the_main_build_stamp_is_no_key_file(tmp_path, monkeypatch):
+    """A *.key file counts as a private key: the guard refused reads by name beside it. An old stamp keeps its content under the new name."""
+    from crafty.lib import check_stamps as cs
+    monkeypatch.setattr(cs, 'source_key', lambda *a: 'k')
+    monkeypatch.setattr(cs, 'main_mark', lambda d: 'm')
+    monkeypatch.delenv('JAVA_HOME', raising=False)
+    (tmp_path / 'target/classes').mkdir(parents=True)
+    (tmp_path / 'pom.xml').write_text('<project/>', encoding='utf-8')
+    (tmp_path / 'target/kit-main.key').write_text('k\nm\n', encoding='utf-8')
+    assert cs.main_skip(str(tmp_path), 'mvn test') == '-Dmaven.main.skip=true'
+    assert [x.name for x in (tmp_path / 'target').glob('kit-main.*')] == ['kit-main.stamp']
 
 
 def test_container_engine_check_needs_an_engine_only_for_container_tests(kit_conf, tmp_path, monkeypatch, capsys):
@@ -159,8 +202,17 @@ def test_java_inc_a_run_stopped_after_its_compile_is_the_baseline(tmp_path, monk
     put('target/surefire-reports/TEST-a.xml')
     os.utime(at('target/surefire-reports/TEST-a.xml'), (time.time() + 2,) * 2)
     with monkeypatch.context() as no_git:
-        no_git.setattr(ct, '_git_lines', lambda *a: [])
+        real = ct.run_exe
+        no_git.setattr(ct, 'run_exe', lambda x, a, *r, **k: NS(code=128, out='', err='index.lock') if {'ls-files', 'diff', 'grep'} & set(a) else real(x, a, *r, **k))
         assert ct.java_inc_resume(w, w) is None   # git failed: unknown is not "nothing edited"
+        assert ct.java_inc_pending_record(w, w, head, '') == {}
+        os.remove(at('target/javainc-full.pending'))
+        put('target/classes/A.class')
+        p = ct.java_inc_plan(w, w, 'mvn test', o, {'sha': head, 'sums': {}}, '', with_tests=True)
+        assert p['mode'] == 'full' and p['why'] == 'git diff: index.lock'
+    put('target/javainc-full.pending', json.dumps(ct.java_inc_pending_record(w, w, head, '')))
+    for f in ('A', 'B'):
+        put(f'target/classes/{f}.class')
     assert ct.java_inc_resume(w, w)
     from crafty.lib import check_stamps as cs
     monkeypatch.setattr(cs, 'java_inc_conf', lambda d, ck=None: {'fullEvery': 9})

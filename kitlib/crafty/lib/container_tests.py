@@ -2,8 +2,8 @@
 Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_inc_*) and crafty check steps.
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
-Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN).
-Sections: L18-173 poms · L176-233 reactor · L236-333 engine · L336-685 java incremental
+Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN; 5 where no pipeline runs them).
+Sections: L18-173 poms · L176-233 reactor · L236-336 engine · L339-715 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, json, os, re, time
 import os.path as osp
@@ -211,7 +211,7 @@ def add_reactor_test_flags(cmd, ck):
     if not stale:
         return plain()
     with contextlib.suppress(OSError):
-        os.remove(osp.join(d, 'target', 'kit-main.key'))   # this run compiles main: check-stamps main skip
+        os.remove(osp.join(d, 'target', 'kit-main.stamp'))   # this run compiles main: check-stamps main skip
     stale_rel = ', '.join(sorted(osp.relpath(p['dir'], root).replace('\\', '/') for p in stale.values()))
     if re.search(r'(^|\s)(-pl|--projects|-f|--file)(\s|=|$)', cmd):
         print(f'[check] reactor module(s) newer than their local-repo artefact: {stale_rel}; the test command has its own -pl / -f, '
@@ -235,9 +235,10 @@ def add_reactor_test_flags(cmd, ck):
 
 # ---- engine: a container engine answers before Testcontainers tests (a configured runtime is leased)
 def exit_container_local(only_container, ck):
-    """Skip container-dependent module step with exit 0 when changed files match no tests.containerWhen globs."""
+    """Skip a container-dependent module step when changed files match no tests.containerWhen globs: exit 0 (CI runs it), 5 in a repo whose merge requests get no pipeline."""
     from _kit.config import setting
     from _kit.paths import glob_rx
+    from crafty.lib.pipes import mr_ci_off
     cw = setting('tests.containerWhen', None)
     if ck.get('force') or ck.get('show') or not cw:
         return
@@ -259,15 +260,17 @@ def exit_container_local(only_container, ck):
     if hit:
         print(f'[check] container tests run here: the diff touches persistence ({hit[0]})')
         return
+    no_ci = mr_ci_off(name)
     if not only_container:
-        print(f"[check] container tests named with unit tests: no persistence change (tests.containerWhen '{key}'): name the unit tests alone, CI runs the rest")
+        print(f"[check] container tests named with unit tests: no persistence change (tests.containerWhen '{key}'): name the unit tests alone"
+              + ('' if no_ci else ', CI runs the rest'))
         return
     if ck.get('named'):   # the call names them (a brief, a failing test); -Touched's own picks stay with CI
         print(f"[check] container tests run here: -Tests names them ({ck['named']})")
         return
-    print(f"[check] NOT RUN: container / integration tests left to CI: the diff touches no persistence path (tests.containerWhen '{key}'). "
+    print(f"[check] NOT RUN: container / integration tests {'and no pipeline runs them (repos[].ci.mrPipelines false)' if no_ci else 'left to CI'}: the diff touches no persistence path (tests.containerWhen '{key}'). "
           'Not a pass: a brief, decision or failing test that names them -> -Tests <them> runs them here (the engine is leased and started)')
-    raise SystemExit(0)
+    raise SystemExit(5 if no_ci else 0)
 
 
 def _src_named(roots, n):
@@ -379,9 +382,21 @@ def merge_java_index(p):
                 os.remove(f)
 
 
+class GitFailed(Exception):
+    """git gave no answer: unknown is not "nothing changed"."""
+
+
 def _git_lines(wt, *a):
     r = run_exe('git', ['-C', wt, '-c', 'core.quotepath=off', *a], 120)
-    return [x for x in r.out.splitlines() if x] if r.code == 0 else []
+    if r.code and not (r.code == 1 and a[0] == 'grep'):   # grep's 1: no match
+        raise GitFailed(f"git {a[0]}: {(r.err or '').strip()[:200] or 'no answer'}")
+    return [x for x in r.out.splitlines() if x]
+
+
+def java_inc_dirty(wt, roots):
+    """The uncommitted Java sources under roots."""
+    return list(dict.fromkeys(x for x in _git_lines(wt, 'diff', '--name-only', 'HEAD', '--', *roots) + _git_lines(wt, 'ls-files', '--others', '--exclude-standard', '--', *roots)
+                              if x.endswith('.java')))
 
 
 def _leaf(f):
@@ -505,7 +520,7 @@ BUILD_IN_RX = re.compile(r'(^|/)(pom\.xml|lombok\.config|\.mvn/.+|src/main/(?!re
 def java_inc_record_sums(wt, dirty):
     """A good build's record `sums`: blob hash (or '-' when deleted) of its uncommitted sources and of every uncommitted build input
     in the repo (root pom, .mvn too), so the next plan counts only a real change (crafty check and envy lane builds both)."""
-    g = lambda *a: run_exe('git', ['-C', wt, '-c', 'core.quotepath=off', *a]).out.splitlines()
+    g = lambda *a: _git_lines(wt, *a)
     ins = [x for x in dict.fromkeys(g('diff', '--name-only', 'HEAD') + g('ls-files', '--others', '--exclude-standard')) if BUILD_IN_RX.search(x)]
     every = list(dict.fromkeys(list(dirty) + ins))
     live = [x for x in every if osp.exists(osp.join(wt, x))]
@@ -519,9 +534,11 @@ def java_inc_record_sums(wt, dirty):
 def java_inc_pending_record(wt, d, head, deps):
     """The baseline a full compile of today's sources will leave, kept in the pending mark while the run is on."""
     at, roots = time.time(), java_inc_scope(wt, d) or ['.']
-    dirty = list(dict.fromkeys(x for x in _git_lines(wt, 'diff', '--name-only', 'HEAD', '--', *roots) + _git_lines(wt, 'ls-files', '--others', '--exclude-standard', '--', *roots)
-                               if x.endswith('.java')))
-    return {'sha': head, 'n': 0, 'at': at, 'dirty': dirty, 'sums': java_inc_record_sums(wt, dirty), 'deps': deps}
+    try:
+        dirty = java_inc_dirty(wt, roots)
+        return {'sha': head, 'n': 0, 'at': at, 'dirty': dirty, 'sums': java_inc_record_sums(wt, dirty), 'deps': deps}
+    except GitFailed:
+        return {}   # no sha: a stopped run resumes from nothing
 
 
 def java_inc_resume(wt, d):
@@ -535,8 +552,11 @@ def java_inc_resume(wt, d):
         with contextlib.suppress(OSError):
             return osp.getmtime(f) >= since
         return False
-    files = _git_lines(wt, 'ls-files', '--cached', '--others', '--exclude-standard')
-    if not files:   # git failed: unknown is not "nothing edited"
+    try:
+        files = _git_lines(wt, 'ls-files', '--cached', '--others', '--exclude-standard')
+    except GitFailed:
+        return None
+    if not files:
         return None
     edited = [f for f in files if (f.endswith('.java') or BUILD_IN_RX.search(f)) and newer(osp.join(wt, f))]
     if any(BUILD_IN_RX.search(f) for f in edited):
@@ -556,6 +576,16 @@ def java_inc_resume(wt, d):
 
 
 def java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
+    """_java_inc_plan; git gave no answer: a full build."""
+    try:
+        return _java_inc_plan(wt, d, cmd, o, rec, deps, with_tests)
+    except GitFailed as e:
+        p = _java_inc_plan(wt, d, cmd, o, None, deps, with_tests)   # no baseline: full before any question to git
+        p.update(why=str(e) if p['mode'] == 'full' else p['why'])
+        return p
+
+
+def _java_inc_plan(wt, d, cmd, o, rec, deps, with_tests=False):
     """{mode incremental | verify | full, cmd, base, why, head, n, touched, ...} of module d in worktree wt."""
     rec = rec or {}
     rel = osp.relpath(d, wt).replace('\\', '/')
