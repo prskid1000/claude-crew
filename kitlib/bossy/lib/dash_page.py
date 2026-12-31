@@ -778,7 +778,7 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
                f"came back · {_s(g('backOf')).replace('/', ' of ')} {'started since reset' if since else 'tasks'}"),
           tile('median fix rounds', g('rounds'), '', f"over {_s(g('roundsOf'))} tasks with recorded rounds (a wave report, or the goals doc's Rounds table for an agent outside a workflow)", _int(g('roundsOf'))),
           tile('agent start to promoted, p50', g('start'), ' h', f"over {_s(g('startOf'))} promoted tasks (start: the first build run naming the task, else its first MR)", _int(g('startOf'))),
-          tile('first MR to promoted, p50', g('hours'), ' h', f"over {_s(g('hoursOf'))} promoted tasks (first MR: the task's first track add)", _int(g('hoursOf'))),
+          tile('first MR to promoted, p50', g('hours'), ' h', f"over {_s(g('hoursOf'))} promoted tasks (from the opening of its first MR at the git host; a task whose opening time is not known is left out)", _int(g('hoursOf'))),
           tile('tasks with 1 MR to promoted, p50', g('one'), ' h', f"first MR to promoted over {_s(g('oneOf'))} tasks with one MR", _int(g('oneOf'))),
           tile('tasks with 2+ MRs to promoted, p50', g('multi'), ' h', f"first MR to promoted over {_s(g('multiOf'))} tasks with 2+ MRs", _int(g('multiOf')))]
     tiles_html = re.sub(r'^<div class=tls>|</div>$', '', h.tiles(kt))
@@ -788,13 +788,13 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
     def day_of(iso):
         t = _at(iso) if iso else None
         return t.astimezone().strftime('%Y-%m-%d') if t else ''
+    back_days = lambda t: _uniq([day_of(x) for x in t.get('backs') or [t.get('backAt')] if x])   # every day it came back, not only the first
     closed, back = {}, {}
     for t in stasks:
         c = day_of(t.get('closedAt'))
         if c:
             closed.setdefault(c, []).append(t['id'])
-        b = day_of(t.get('backAt'))
-        if b:
+        for b in back_days(t):
             back.setdefault(b, []).append(t['id'])
     no_mr = len([t for t in stasks if not t.get('repos')])
     flight = {'open': ('in progress', ''), 'review': ('review', ''), 'promoted': ('promoted', 'ws'), 'intest': ('in test', 'fh l-watch'), 'failedTesting': ('failed testing', 'fh l-act')}
@@ -826,7 +826,7 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
         for rn in names:
             per = [[m for m in mrs if repo_of(m['ref']) == rn and _s(m.get('day')) == d] for d in dk]
             tot = sum(len(p) for p in per)
-            bk_r = [{'d': day_of(t['backAt']), 'id': t['id']} for t in stasks if rn in t.get('repos', []) and t.get('backAt')]
+            bk_r = [{'d': d, 'id': t['id']} for t in stasks if rn in t.get('repos', []) for d in back_days(t)]
             lr = fmt.lower_median([float(m['lead']) for m in mrs if repo_of(m['ref']) == rn and m.get('lead') is not None])
             tips = []
             for i in range(nd):
@@ -851,14 +851,14 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
         sum_rows = [sum_row('tasks closed', '', 'closed', [closed.get(d, []) for d in dk], '#oc-tasks', fv_of('dc')),
                     sum_row('came back', 'fh l-act', 'came back', [back.get(d, []) for d in dk], '#oc-tasks', fv_of('db')),
                     sum_row('runs started', 'fh l-fixed', 'run(s) started', [runs_of(d) for d in dk], '#sec-runs', fv_of('d'))]
-        # tasks by outcome (owner 2026-11-24): a row per bucket, a cell = its tasks whose last change (came back: that day) fell on the day
-        t_day = lambda t: day_of(t['backAt'] if t['bucket'] == 'back' and t.get('backAt') else t.get('at'))
+        # tasks by outcome (owner 2026-11-24): a row per bucket, a cell = its tasks whose last change fell on the day (came back: every day it did)
+        t_days = lambda t: t['bucket'] == 'back' and back_days(t) or [day_of(t.get('at'))]
         ob_cls = {'back': 'fh l-act', 'wait': ''}
         repo_tx = lambda t: ', '.join(t['repos']) if t.get('repos') else 'no MR'
         ob_rows = []
         for kk in bk:
             ts = [t for t in stasks if t['bucket'] == kk]
-            per = [[t for t in ts if t_day(t) == d] for d in dk]
+            per = [[t for t in ts if d in t_days(t)] for d in dk]
             cnt = {}
             for t in ts:
                 for x in (t['repos'] or ['no MR']):
@@ -929,8 +929,8 @@ def format_delivery_html(s, up, more=(), blocks='', clock=None, h=None):
         return tcm.format_cell(c0, True) if c0 else ''
     rows = []
     for t in stasks:
-        fk = _uniq([x for x in [f'dc{day_of(t.get("closedAt"))}' if day_of(t.get('closedAt')) else '', f'db{day_of(t.get("backAt"))}' if day_of(t.get('backAt')) else '',
-                                (lambda od: f"o{t['bucket']}{od}" if od else '')(day_of(t['backAt'] if t['bucket'] == 'back' and t.get('backAt') else t.get('at'))),
+        fk = _uniq([x for x in [f'dc{day_of(t.get("closedAt"))}' if day_of(t.get('closedAt')) else '', *[f'db{d}' for d in back_days(t)],
+                                *[f"o{t['bucket']}{d}" for d in (t['bucket'] == 'back' and back_days(t) or [day_of(t.get('at'))]) if d],
                                 f"st:{st_of(t.get('stage'))}" if st_of(t.get('stage')) else ''] if x])
         if fk:
             why = ''

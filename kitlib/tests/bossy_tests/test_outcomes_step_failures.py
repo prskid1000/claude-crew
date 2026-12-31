@@ -72,23 +72,29 @@ def test_mr_refs_read_github_and_gitlab_forms(kit_env, fake_host, monkeypatch):
 
 def test_a_runs_spend_goes_to_the_tasks_it_names_by_their_whole_id(kit_env, monkeypatch):
     """An id inside a longer id, a commit or a line range names no task; a branch slug after the id does."""
-    rows = {'tasks': [{'task': t} for t in ('245', 'T-1', 'T-12')], 'board': [{'items': 'T-12', 'joined': '2026-12-02T10:00:00Z', 'spend': 40, 'type': 'devy'}],
-            'launches': [{'at': '2026-12-01T10:00:00Z', 'script': 'buildy', 'spent': 100, 'args': 'b/T-1-fix-login at a245f, lines 245-250'}]}
+    rows = {'tasks': [{'task': t} for t in ('245', 'T-1', 'T-12')], 'board': [{'items': 'T-12', 'joined': '2026-12-02T10:00:00Z', 'spend': 40, 'type': 'devy', 'status': 'left', 'transcript': 'D:/t/a.jsonl'}],
+            'launches': [{'at': '2026-12-01T10:00:00Z', 'script': 'buildy', 'spent': 7, 'wfDir': 'D:/w/wf_1/', 'args': 'b/T-1-fix-login at a245f, lines 245-250'}]}
     monkeypatch.setattr(outcomes, '_json_files', lambda n, *a, **k: rows.get(n, []))
     monkeypatch.setattr(outcomes, '_args_raw', lambda l: l['args'])
+    use = {'runs': [{'id': 'wf_1', 'tok': 100, 'status': 'ended'}], 'agentSteps': [{'tf': 'D:\\t\\a.jsonl', 'tok': 40}]}
+    monkeypatch.setattr(usage, 'read_usage_result', lambda: use)
     c = outcomes.outcome_context()
-    assert c['spend'] == {'T-1': 100, 'T-12': 40} and set(c['startAt']) == {'T-1', 'T-12'}
+    assert c['tokens'] == {'T-1': 100, 'T-12': 40} and set(c['startAt']) == {'T-1', 'T-12'}
     for text in ('b/T-1-2fa-login', r'{"brief": "fix\nT-1: login"}'):   # a slug that starts with a digit; a line start in JSON args
         rows['launches'][0]['args'] = text
-        assert outcomes.outcome_context()['spend'].get('T-1') == 100, text
+        assert outcomes.outcome_context()['tokens'].get('T-1') == 100, text   # N475: the sum of all calls, not the last call's size (spent)
+    rows['launches'].append(dict(rows['launches'][0]))   # started again: one run, two records
+    assert outcomes.outcome_context()['tokens']['T-1'] == 100
+    use['runs'][0]['status'], rows['board'][0]['status'] = 'running', 'active'   # still growing: counted once it ends
+    assert outcomes.outcome_context()['tokens'] == {}
 
 
 def test_outcome_rows_stage_came_back_and_monotonic_sweep(kit_env, monkeypatch):
     """task_outcome: stage from the last QA run, else live / done / MRs; came back = own QA fails, else reopened.
     update_outcomes: a row is written only when its signature changes; counters never drop; a quiet stamp skips the read."""
-    ctx = {k: {} for k in ('bugs', 'startAt', 'agents', 'local', 'goals', 'review', 'decisions', 'spend')}
+    ctx = {k: {} for k in ('bugs', 'startAt', 'agents', 'local', 'goals', 'review', 'decisions', 'tokens')}
     runs = [{'fail': 1, 'failIds': ['C1'], 'bug': 'B9', 'at': '2026-12-02T10:00:00Z'}, {'fail': 0, 'pass': 3, 'notTested': 0, 'at': '2026-12-03T10:00:00Z'}]
-    row = outcomes.task_outcome({'task': 'T1', 'envRuns': runs, 'track': {'created': '2026-12-01T10:00:00Z', 'done': True, 'doneAt': '2026-12-01T14:00:00Z'}}, ctx)
+    row = outcomes.task_outcome({'task': 'T1', 'envRuns': runs, 'track': {'created': '2026-12-01T13:00:00Z', 'openedAt': '2026-12-01T10:00:00Z', 'done': True, 'doneAt': '2026-12-01T14:00:00Z'}}, ctx)
     assert (row['stage'], row['qaRuns'], row['qaFirstPass'], row['qaFails'], row['bugs'], row['backWhy'], row['backChecks'], row['hPromoted']) == (
         'passed', 2, False, 1, 1, 'qa', 'C1', 4.0)
     stage = lambda tr, runs=(): outcomes.task_outcome({'task': 'T', 'envRuns': list(runs), 'track': tr}, ctx)
@@ -96,13 +102,13 @@ def test_outcome_rows_stage_came_back_and_monotonic_sweep(kit_env, monkeypatch):
     assert stage({}, [{'pass': 0, 'at': '2026-12-02T10:00:00Z'}])['stage'] == 'untested' and stage({'reopenedAt': '2026-12-02T10:00:00Z'})['backWhy'] == 'reopened'
     ix = {'T1': {'task': 'T1', 'track': {'mrs': ['web!1']}}}
     monkeypatch.setattr(outcomes, 'outcome_context', lambda: dict(ctx, ix=ix))
-    ctx['spend']['T1'] = 900
+    ctx['tokens']['T1'] = 900
     assert outcomes.update_outcomes(all_=True) == 1 and outcomes.update_outcomes(all_=True) == 0
-    ctx['spend']['T1'] = 100   # a shorter read of the same task: spend stays 900, nothing new
+    ctx['tokens']['T1'] = 100   # a shorter read of the same task: tokens stay 900, nothing new
     assert outcomes.update_outcomes(all_=True) == 0
     ix['T1']['track']['done'] = True
     assert outcomes.update_outcomes(all_=True) == 1
-    assert [(r['stage'], r['spend']) for r in outcomes.read_outcome_rows()] == [('review', 900), ('promoted', 900)]
+    assert [(r['stage'], r['tokens']) for r in outcomes.read_outcome_rows()] == [('review', 900), ('promoted', 900)]
     monkeypatch.setattr(outcomes, 'outcome_context', lambda: 1 / 0)   # nothing changed since the stamp: no read at all
     assert outcomes.update_outcomes() == 0
 
@@ -126,3 +132,21 @@ def test_area_items_reach_every_task(kit_env, monkeypatch):
     monkeypatch.setattr(tracker, 'get_task', lambda i: (_ for _ in ()).throw(RuntimeError('HTTP 401 ' + 'x' * 300)))   # unreadable tasks: one line
     out = outcomes.start_failed_tasks({'agents': [{'id': 'a', 'task': 'T-1', 'tasks': ['xyzw6d9r']}]}, 'run-1')
     assert len(out) == 1 and out[0].startswith('FIX ROUND T-1, xyzw6d9r: status not set: HTTP 401') and out[0].endswith('...')
+
+
+def test_hours_start_at_the_opening_and_every_return_counts(kit_env, monkeypatch):
+    """N474: the clock started when the kit first noted the MR, often just before the merge. N476: only the first day a task came back counted."""
+    ctx = {k: {} for k in ('bugs', 'startAt', 'agents', 'local', 'goals', 'review', 'decisions', 'tokens')}
+    of = lambda runs=(), **tr: outcomes.task_outcome({'task': 'T1', 'envRuns': list(runs), 'track': {'created': '2026-12-01T13:00:00Z', 'done': True, 'doneAt': '2026-12-01T14:00:00Z', **tr}}, ctx)   # noqa: E731
+    assert [of(openedAt=x)['hPromoted'] for x in ('2026-12-01T02:12:00+00:00', '2026-12-01T13:30:00Z', None)] == [11.8, 1.0, None]
+    assert of(openedAt='2026-12-01T02:00:00Z')['hStart'] == 12.0 and of()['hStart'] == 1.0
+    fail = lambda d: {'fail': 1, 'at': f'2026-12-{d}T10:00:00Z'}   # noqa: E731
+    row = of([fail('30'), {'fail': 0, 'pass': 1, 'at': '2026-12-29T10:00:00Z'}, fail('28')], reopenedAt='2026-12-31T10:00:00Z')
+    assert row['backAt'][:10] == '2026-12-28' and [x[8:10] for x in row['backMore']] == ['30', '31']
+    monkeypatch.setattr(outcomes, 'read_outcome_rows', lambda: [{**row, 'at': '2026-12-31T10:00:00Z', 'area': 'web'}])
+    monkeypatch.setattr(outcomes.util, 'now', lambda: outcomes._at('2026-12-31T12:00:00Z'))
+    t = outcomes.outcome_stats(7)['tasks'][0]
+    assert [x[8:10] for x in t['backs']] == ['28', '30', '31']
+    kt = outcomes.perf_day_rows([dict(t, tokens=30_000_000), dict(t, tokens=0)], ['2026-12-31'], now=outcomes._at('2026-12-31T12:00:00Z'))
+    cost = next(r for r in kt['usage'] if r['n'] == 'tokens per finished task')
+    assert (cost['sub'], cost['t']) == ('1 of 2 tasks', '30.0M')

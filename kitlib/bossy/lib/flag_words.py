@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L172-176 _n · L179-198 _fill · L201-206 tidy · L209-223 plain"""
+Sections: L173-177 _n · L180-199 _fill · L202-207 tidy · L210-224 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'
@@ -42,6 +42,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^MR-SPREAD ' + T, 'The parts of task {t} were finished far apart', 'Nothing to do now: the next plan starts them together'),
     (r'^HOLD \S+: .*\(stale: ', 'A task is on hold for work that never started: {id}', 'The coordinator starts it or ends the hold'),
     (r'^HOLD (?P<t>\S+): its checks are green, the host did not merge it', '{t} is ready, but the host did not merge it', 'The coordinator looks at the reason'),
+    (r'^HOLD (?P<t>\S+): it is in conflict with ', '{t} conflicts with newer work and is not merged', 'An agent brings it up to date'),
     (r'^HOLD (?P<t>\S+): its change was taken out by ', 'The merged change of task {t} was taken out again', 'It is built again, or the task is closed'),
     (r'^HOLD ' + T, 'Task {t} waits for its review or fix', SELF),
     (r'^LAG ' + T, 'Task {t} is behind its merged work in the tracker', 'The coordinator moves it on'),

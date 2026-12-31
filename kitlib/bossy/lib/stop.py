@@ -3,7 +3,7 @@ Usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<words>"]; the rest 
 (supervise_resources _MOVED, bossy.lib.hooks, launch).
 Exit codes: 0 ok · 1 a merge could not be taken back, or no run is known by that name (nothing stopped) · 2 usage.
 
-Sections: L17-174 launch · L177-287 stop"""
+Sections: L17-174 launch · L177-288 stop"""
 import contextlib, datetime, glob, re, time
 import os.path as osp
 
@@ -182,7 +182,6 @@ def _main(name):
 
 def run_of(run):
     """The name of the run that a typed name or workflow id means; '' = no board row, launch record, landing job or work unit knows it."""
-    from _kit import work
     from bossy.lib import land_jobs, launch
     low, names = str(run).lower(), []
     for r in _main('launches'):
@@ -191,7 +190,7 @@ def run_of(run):
             return name
         names.append(name)
     names += [str(b.get('run') or '') for b in _main('board')] + [str(j['run']) for j in land_jobs.jobs('open')]
-    return next((n for n in names if n.lower() == low), '') or next((str(u['run']) for u in work.open_units(skip_lost=True) if str(u.get('run') or '').lower() == low), '')
+    return next((n for n in names if n.lower() == low), '') or next((str(u['run']) for u in _main('work-units') if not u.get('done') and str(u.get('run') or '').lower() == low), '')
 
 
 def _passed_on(w, row, rows, task=''):
@@ -268,7 +267,9 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
     of_task = lambda b: bool(its := {t.lower() for t in util.item_tasks(b.get('items'))}) and its <= ids
     rows = [b for b in _main('board') if b.get('status') != 'left' and util.holder_alive(b) is not False and (of_task(b) or stops.covers(s, stops.unit_of(own=False, agent=b.get('agent'), run=b.get('run'))))
             and (not run or str(b.get('run') or '').lower() in ('', run.lower()))]   # an agent of that name in another run works on
-    builds = stop_agent_builds('*', why) if all_ else [x for b in rows for x in stop_agent_builds(b['agent'], why, list(b.get('worktrees') or []))]
+    mine = {b.get('session') for b in rows}
+    but = lambda b: [w for x in _main('board') if x.get('agent') == b['agent'] and x.get('session') not in mine and x.get('status') != 'left' for w in x.get('worktrees') or []]   # the same name at work in another run
+    builds = stop_agent_builds('*', why) if all_ else [x for b in rows for x in stop_agent_builds(b['agent'], why, list(b.get('worktrees') or []), but(b))]
     marked = [r for r in launch.stopped_runs(hours=24, all_=True) if all_ or str(r.get('run')).lower() == run.lower()]   # param-ok: what `start` finds without a mark
     for r in marked:   # however long the stop holds, `start` finds the run
         start.set_launch_field([r.get('file'), r.get('selfFile')], 'paused', s['at'])

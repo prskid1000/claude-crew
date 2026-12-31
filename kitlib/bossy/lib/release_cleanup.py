@@ -16,18 +16,18 @@ from bossy.lib.supervise_resources import (
 
 
 # ---- release: every lease of an agent (release, board leave, workflows after each stage); idempotent
-def agent_builds(agent, dirs=(), queue=False):
-    """Find live gated builds (queue: the builds waiting at the gate) for `agent` ('*' matches all) via gate holder or worktree path."""
-    def inside(p):
+def agent_builds(agent, dirs=(), queue=False, but=()):
+    """Find live gated builds (queue: the builds waiting at the gate) for `agent` ('*' matches all) via gate holder or worktree path; but: worktrees of the same name in another run."""
+    def inside(p, dirs=dirs):
         p = _norm_path(p) if p else ''
         return bool(p) and any(w and (p == _norm_path(w) or p.startswith(_norm_path(w) + '/')) for w in dirs)   # kitty-1 never matches kitty-10
-    return [t for t in _ledger_entries(queue) if agent == '*' or t.get('owner') == agent or inside(t.get('dir'))]
+    return [t for t in _ledger_entries(queue) if agent == '*' or inside(t.get('dir')) or t.get('owner') == agent and not inside(t.get('dir'), but)]
 
 
-def stop_agent_builds(agent, reason, dirs=()):
+def stop_agent_builds(agent, reason, dirs=(), but=()):
     """Kill live gated builds and gate waiters matching `agent` and annotate each with `reason`."""
     out = []
-    for t in agent_builds(agent, dirs, queue=True) + agent_builds(agent, dirs):   # the queue first: a waiter that starts meanwhile is in the second list
+    for t in agent_builds(agent, dirs, True, but) + agent_builds(agent, dirs, but=but):   # the queue first: a waiter that starts meanwhile is in the second list
         if not proc.pid_alive(int(t['pid'])):
             continue
         f = t.pop('_file')

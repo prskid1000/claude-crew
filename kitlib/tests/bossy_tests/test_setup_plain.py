@@ -411,3 +411,18 @@ def test_the_printed_steps_need_no_lock_file():
     for rel in ('SETUP.md', 'README.md', 'kitlib/bossy/lib/setup_check.py'):
         text = open(osp.join(root, rel), encoding='utf-8').read()
         assert 'npm ci --prefix kitlib/pokey' not in text, rel   # package-lock.json is not in git
+
+
+def test_a_repo_without_a_path_says_how_to_tell_the_kit(tmp_path):
+    """N246: a new colleague saw 'repo web at' with nothing behind it and a clone command without a target."""
+    from bossy.lib import setup_check as sc
+    root = tmp_path / 'src'
+    cfg = {'repos': [{'name': 'web'}, {'name': 'api', 'checkout': str(root / 'api')}], 'gitHost': 'gitlab.com', 'gitHostGroup': 'g', 'reposRoot': str(root)}
+    rows = lambda: {r['what'].split(' at ')[0]: r for r in sc.repo_rows(cfg, str(tmp_path / '.claude'))}   # noqa: E731
+    one = rows()['repo web']
+    assert not one['ok'] and one['what'].endswith('src/web (no path set)') and one['fix'].startswith('git clone https://gitlab.com/g/web.git "') and 'kit.local.json' in one['fix']
+    assert 'kit.local.json' not in rows()['repo api']['fix']
+    for n in ('web', 'api'):
+        (root / n / '.git').mkdir(parents=True)
+    got = rows()
+    assert got['repo api']['ok'] and not got['repo web']['ok'] and 'git clone' not in got['repo web']['fix']   # cloned already: only its path is missing

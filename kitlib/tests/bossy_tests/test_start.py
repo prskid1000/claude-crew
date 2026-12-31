@@ -689,12 +689,19 @@ def test_a_stopped_task_holds_its_area_not_the_run(cut, capsys, held):
     if len(held) == 1:
         got = _calls(out)[0]
         assert [g['id'] for g in got['agents']] == ['a1', 'a3', 'a4', 'a5', 'a6', 'a7'] and 'a2' not in got['resume'] and got['run'] != 'wave'
+        assert jsonio.read_json(f).get('paused') and 'start -Task aaaa0002; then bossy.py start -Run wave' in out   # a2 waits: the run stays on the list
+        cut[1]('buildy.js', got['run'], got, crashed=None)
+        launch._ARGS.clear()
+        stops.clear_stops([s['id'] for s in stops.stops()])
+        start.start_runs('wave')
+        assert [g['id'] for g in _calls(capsys.readouterr().out)[0]['agents']] == ['a2'] and not jsonio.read_json(f).get('paused')
     else:
         assert not _calls(out) and jsonio.read_json(f).get('paused')   # nothing went on: it waits for his start
 
 
-def test_start_of_a_task_names_its_waiting_handover(desk, capsys):
-    row = {'agent': 'devy-1', 'type': 'devy', 'session': 'h1', 'run': 'r1', 'status': 'left', 'items': 'abc12345 login', 'beat': paths.kit_stamp(), 'handoffBrief': 'D:/b/handoff.md'}
+@pytest.mark.parametrize('days', [0, 2])
+def test_start_of_a_task_names_its_waiting_handover(desk, capsys, days):
+    row = {'agent': 'devy-1', 'type': 'devy', 'session': 'h1', 'run': 'r1', 'status': 'left', 'items': 'abc12345 login', 'beat': (util.now() - datetime.timedelta(days=days)).isoformat(), 'handoffBrief': 'D:/b/handoff.md'}
     f = osp.join(paths.kit_path('board', create=True), 'h1.json')
     jsonio.write_state(f, row)
     assert start.start(task='abc12345') == 0
@@ -728,7 +735,12 @@ def test_a_stopped_task_leaves_nobody_out_of_a_qa_run(cut, capsys, two):
     stops.add_stop('task', 'aaaa0002')
     start.start_runs('qa-1')
     out = capsys.readouterr().out
-    assert 'left out' not in out and 'this run starts whole or not at all, so first: bossy.py start -Task aaaa0002' in out and len(_calls(out)) == 1
+    assert 'left out' not in out and 'this run starts whole or not at all, so first: bossy.py start -Task aaaa0002; then bossy.py start -Run qa-1' in out and len(_calls(out)) == 1
+    f = osp.join(paths.kit_path('launches'), 'self-qa-1.json')
+    assert jsonio.read_json(f).get('paused')
+    stops.clear_stops([s['id'] for s in stops.stops()])
+    start.start_runs('qa-1')
+    assert len(_calls(capsys.readouterr().out)) == 1 and not jsonio.read_json(f).get('paused')
 
 
 def test_a_start_learns_a_cut_run_once(cut, monkeypatch):

@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-71 helpers · L74-142 refs · L145-1373 track · L1376-1430 rebuild · L1433-1447 verb"""
+Sections: L16-93 helpers · L96-164 refs · L167-1402 track · L1405-1459 rebuild · L1462-1476 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -20,6 +20,28 @@ def proj_path(repo):
         return repo
     g = config.conf().git_host_group
     return f'{g}/{repo}' if g else None
+
+
+def conflicts(h, proj):
+    """The host's conflict flag, proven in the clone: the host keeps an old answer until a merge asks again. No clone, or git cannot say: the flag counts."""
+    if not (h.get('has_conflicts') or h.get('detailed_merge_status') == 'conflict'):
+        return False
+    d, src, to = str((config.repo_row(proj.split('/')[-1]) or {}).get('checkout') or ''), h.get('sha'), h.get('target_branch')
+    if not (src and to and osp.isdir(d)) or util.git('fetch', '-q', 'origin', to, *[x for x in [h.get('source_branch')] if x], cwd=d).code:
+        return True
+    return util.git('merge-tree', '--write-tree', '--no-messages', f'origin/{to}', src, cwd=d).code != 0
+
+
+def opened_at(refs):
+    """When the first of these MRs was opened at the host; None: one of them was not read."""
+    at = []
+    for ref in refs:
+        repo, _, n = str(ref).rpartition('!')
+        try:
+            at.append(util.parse_at((host.invoke('mr.get', {'repo': proj_path(repo), 'n': n}) or {}).get('created_at')))
+        except Exception:
+            return None
+    return min(at).astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ') if at and all(at) else None
 
 
 def is_revert(title, task=''):
@@ -187,7 +209,7 @@ def _after(refs, since, opened=False, task=''):
 
 
 def taken_out(o, off=()):
-    """The merged revert of this task with no MR of it merged since, '' = none. One that cannot be read holds too. off: ignored MRs."""
+    """The merged revert of this task with no MR of it merged in that repo since, '' = none. One that cannot be read holds too. off: ignored MRs."""
     off = {*off, *(str(x.get('mr')) for x in (o or {}).get('removed') or [] if isinstance(x, dict))}
     for ref in (o or {}).get('reverts') or []:
         if ref in off:
@@ -198,7 +220,7 @@ def taken_out(o, off=()):
         except Exception:
             r = {}
         at = util.parse_at(r.get('merged_at'))
-        if not r or at and not _after(_linked(o), at, task=o.get('task')):
+        if not r or at and not _after([m for m in _linked(o) if str(m).rpartition('!')[0] == repo], at, task=o.get('task')):   # another repo's part does not bring it back
             return ref
     return ''
 
@@ -351,7 +373,7 @@ class _Track:
             ps = host.ci_state(str((h['head_pipeline'] or {}).get('status') or ''))
             if ps in ('failed', 'canceled'):
                 return f'opened (pipeline {ps})'
-        if h.get('state') == 'opened' and (h.get('has_conflicts') or h.get('detailed_merge_status') == 'conflict'):
+        if h.get('state') == 'opened' and conflicts(h, proj):
             return 'opened (conflict)'
         return h.get('state')
 
@@ -402,6 +424,8 @@ class _Track:
                         o.pop(k, None)
                 for k in ('mrs', 'mergeAfter'):
                     o[k] = _uniq(list(o.get(k) or []) + list(cur.get(k) or []))
+                if both := _uniq([*(o.get('reverts') or []), *(cur.get('reverts') or [])]):   # one noted while this run went on
+                    o['reverts'] = both   # one taken off is in `removed`: taken_out passes over it
                 if cur.get('inTestDue') and not o.get('inTestDue'):   # set by the promote's status hook mid-run
                     o['inTestDue'] = cur['inTestDue']
                 if cur.get('discover'):
@@ -943,8 +967,10 @@ class _Track:
             hp = host.ci_state(str((h.get('head_pipeline') or {}).get('status') or '')) if h.get('head_pipeline') else ''
             if not h.get('merge_when_pipeline_succeeds') and (hp == 'unknown' or not h.get('head_pipeline')):   # a wait nobody can judge is said
                 self.say(f'HOLD {ref}: ' + (f"its checks could not be read ({str(h['head_pipeline'].get('why') or '')[:200]})" if hp == 'unknown' else 'no check result on its head yet') + ': not merged')
-            if h.get('merge_when_pipeline_succeeds') or h.get('draft') or h.get('has_conflicts') or h.get('detailed_merge_status') == 'conflict' \
-                    or hp in ('failed', 'canceled', 'unknown') or not h.get('head_pipeline'):
+            if h.get('merge_when_pipeline_succeeds') or h.get('draft') or hp in ('failed', 'canceled', 'unknown') or not h.get('head_pipeline'):
+                continue
+            if conflicts(h, m['proj']):
+                self.say(f"HOLD {ref}: it is in conflict with {h.get('target_branch')}: rebase it; not merged")
                 continue
             if self.producer_open(m['proj'], m['iid']) or self.in_flight(f"{m['proj'].split('/')[-1]}!{m['iid']}"):
                 continue
@@ -1191,8 +1217,11 @@ class _Track:
         if off:   # merged into another feature branch: on no main line, on no server
             self.hold(f"HOLD {tk}: {'; '.join(off.values())}")
             return
+        if und := self.no_reverts(tk, [m for m in o['mrs'] if m not in (o.get('reverts') or [])])[1]:   # noted as a normal MR: its title could not be read then
+            o['reverts'] = _uniq([*(o.get('reverts') or []), *und])
+            self.save(o, run=True)
         if o.get('reverts') and not tracker.status_is(self.task_status(tk), 'closed') and (out_by := taken_out(o, ig)):
-            self.hold(f"HOLD {tk}: its change was taken out by {out_by} (or that MR was not read): it goes on once a newer MR of it merged; "
+            self.hold(f"HOLD {tk}: its change was taken out by {out_by} (or that MR was not read): it goes on once a newer MR of it merged in that repo; "
                       f"no revert of this task: bossy.py track remove -Task {tk} -Mrs {out_by}")
             return
         planned = self.planned(o)
@@ -1302,7 +1331,7 @@ class _Track:
                 kept = sr[9:]
                 break
         if kept:
-            o['done'], o['doneAt'], o['kept'] = True, o.get('doneAt') or _stamp(), kept   # no doneAt: no live check, no in-test sweep
+            o['done'], o['doneAt'], o['kept'], o['openedAt'] = True, o.get('doneAt') or _stamp(), kept, opened_at(o['mrs'])   # no doneAt: no live check, no in-test sweep
             self.save(o, run=True)
             self.say(f'KEPT {tk}: {kept}')
             return
@@ -1335,7 +1364,7 @@ class _Track:
                 else:
                     self.say(f'ATTENTION {tk}: merged, but no testing-doc link and no how-to-test steps from its agent - add the testing doc '
                              '(devtools.py finish <id> <testing doc> --ai <ai doc>)')
-        o['done'], o['doneAt'] = True, _stamp()
+        o['done'], o['doneAt'], o['openedAt'] = True, _stamp(), opened_at(o['mrs'])
         self.save(o, run=True)
         retire_fix(tk)
         self.set_items(tk)

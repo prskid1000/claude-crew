@@ -313,3 +313,65 @@ def test_a_revert_holds_its_task_on_every_route_and_can_be_lifted(failed_task, m
         assert rec()['reverts'] == ['w!2'] and 'w!2' not in rec()['mrs'] + (rec().get('routedMrs') or [])
     assert not (held and sets), (out, sets)
     assert any('taken out by' in x for x in out) is (held and not case.startswith('route')), out   # a routed task waits for its fix first
+
+
+@pytest.mark.parametrize('case', ['another repo', 'its repo', 'noted as a normal MR', 'noted while a run went on'])
+def test_a_reverted_change_is_not_released_by_the_way(failed_task, monkeypatch, case):
+    from _kit import jsonio
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    st['F1'] = 'in review'
+    monkeypatch.setattr(track.config.conf(), 'tracker_tag', '#', raising=False)
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    monkeypatch.setattr(track.tracker, 'status_is', lambda s, want, scope='': {'in review': 'review'}.get(s) in ([want] if isinstance(want, str) else want))
+    rows = {('g/w', 1): '#F1 a', ('g/w', 2): 'Revert "#F1 a"', ('g/w', 3): '#F1 a again', ('g/api', 5): '#F1 api part'}
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: {'title': rows[k2], 'merged_at': f'2026-12-0{k2[1]}T10:00:00Z', 'state': 'merged'} if v == 'mr.get' and (k2 := (a['repo'], int(a['n']))) in rows else None)
+    mrs.update({r: 'merged' for r in ('w!1', 'w!2', 'w!3', 'api!5')})
+    rec = {'another repo': {'mrs': ['w!1', 'api!5'], 'reverts': ['w!2']}, 'its repo': {'mrs': ['w!1', 'w!3'], 'reverts': ['w!2']}, 'noted as a normal MR': {'mrs': ['w!1', 'w!2']}}.get(case, {'mrs': ['w!1']})
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(rec))
+    if case == 'noted while a run went on':
+        seen, keep = [], track._Track.save
+        monkeypatch.setattr(track._Track, 'save', lambda self, o, **k: seen.append(self) or keep(self, o, **k))
+        old = jsonio.read_tracking()['tasks']['F1']
+        track.run_track('add', task='F1', mrs=['w!2'])
+        keep(seen[-1], old, run=True)
+        assert jsonio.read_tracking()['tasks']['F1']['reverts'] == ['w!2']
+    out = track.run_track('run', task='F1', detail=True)
+    held = case != 'its repo'
+    assert any('taken out by w!2' in x for x in out) is held and bool(sets) is not held, (out, sets)
+
+
+@pytest.mark.real
+def test_a_conflict_is_proven_in_the_clone(kit_env, monkeypatch, tmp_path):
+    """N42: the host keeps an old conflict answer until a merge asks again: a false alarm, and a waiting MR skipped without a word."""
+    import subprocess
+    from bossy.lib import track
+    from _kit import config, host
+    d, far = str(tmp_path / 'web'), str(tmp_path / 'web.git')
+    git = lambda *a: subprocess.run(['git', '-C', d, '-c', 'user.name=t', '-c', 'user.email=t@t', *a], check=True, capture_output=True, text=True).stdout.strip()   # noqa: E731
+    subprocess.run(['git', 'init', '-q', '--bare', far], check=True)
+    subprocess.run(['git', 'init', '-q', '-b', 'main', d], check=True)
+
+    def put(branch, name, text):
+        git('checkout', '-q', '-B', branch, *(['base'] if branch != 'main' else []))
+        (tmp_path / 'web' / name).write_text(text)
+        git('add', name)
+        git('commit', '-q', '-m', name)
+        git('push', '-q', '-f', 'origin', branch)
+        return git('rev-parse', 'HEAD')
+    git('remote', 'add', 'origin', far)
+    put('main', 'f.txt', 'a')
+    git('branch', 'base')
+    clean, bad = put('ok', 'g.txt', 'x'), put('bad', 'f.txt', 'mine')
+    git('checkout', '-q', 'main')
+    put('main', 'f.txt', 'theirs')
+    monkeypatch.setattr(config, 'repo_row', lambda k, *a: {'name': 'web', 'checkout': d} if k == 'web' else None)
+    mr = lambda sha, br, **k: {'state': 'opened', 'sha': sha, 'source_branch': br, 'target_branch': 'main', 'has_conflicts': True, **k}   # noqa: E731
+    assert [track.conflicts(h, p) for h, p in ((mr(clean, 'ok'), 'g/web'), (mr(bad, 'bad'), 'g/web'), (mr(clean, 'gone'), 'g/web'), (mr(clean, 'ok'), 'g/api'),
+                                               (mr(bad, 'bad', has_conflicts=False), 'g/web'))] == [False, True, True, True, False]
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    now = {}
+    monkeypatch.setattr(host, 'invoke', lambda v, a=None, **k: now.get(str(a.get('n'))) if v == 'mr.get' else None)
+    now.update({'1': mr(clean, 'ok', created_at='2026-12-02T10:00:00+02:00'), '2': mr(bad, 'bad', created_at='2026-12-01T10:00:00Z')})
+    assert [track.Track._mr_state(f'web!{n}') for n in '12'] == ['opened', 'opened (conflict)']
+    assert track.opened_at(['web!1', 'web!2']) == '2026-12-01T10:00:00Z' and track.opened_at(['web!1']) == '2026-12-02T08:00:00Z' and track.opened_at(['web!1', 'web!3']) is track.opened_at([]) is None

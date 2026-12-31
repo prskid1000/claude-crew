@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-291 machine+presets · L294-544 check · L547-807 services · L810-1005 template · L1008-1120 backup"""
+Sections: L17-291 machine+presets · L294-555 check · L558-818 services · L821-1016 template · L1019-1131 backup"""
 import importlib.util, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -331,6 +331,19 @@ def ide_ignore_missing(text, kit_name):
     return [g for g in want if not m or f'"{g}"' not in m.group(1)]
 
 
+def repo_rows(cfg, kit):
+    """[{ok, what, fix}] per repos[] row; no checkout path set: <reposRoot>/<name>, and the line that tells the kit (an org file knows no person's folders)."""
+    root, out = _s(_get(cfg, 'reposRoot') or osp.dirname(kit)).replace(os.sep, '/').rstrip('/'), []
+    for r in [x for x in (_get(cfg, 'repos') or []) if _get(x, 'name')]:
+        co = _s(r.get('checkout')) or f"{root}/{r['name']}"
+        there, own = osp.exists(osp.join(co, '.git')), bool(r.get('checkout'))
+        fix = [] if there else [f"git clone https://{_get(cfg, 'gitHost') or '<host>'}/{_get(cfg, 'gitHostGroup') or '<group>'}/{r['name']}.git \"{co}\""]
+        if not own:
+            fix.append(f'add to "repos" in kit.local.json: {json.dumps({"name": _s(r["name"]), "checkout": co})} (cloned elsewhere: that path)')
+        out.append({'ok': there and own, 'what': f"repo {r['name']} at {co}{'' if own else ' (no path set)'}", 'fix': '; then '.join(fix)})
+    return out
+
+
 def setup_items(layer=(), quick=False):
     """Collect layered readiness check items {layer, id, status, what, fix} across config, tools, host, and services."""
     items, kit = [], _root()
@@ -421,10 +434,8 @@ def setup_items(layer=(), quick=False):
             add(3, 'L3.ideIgnore', 'WARN' if miss else 'PASS', f".vscode/settings.json python.analysis.ignore{f' lacks {len(miss)} agent folders' if miss else ''}",
                 f"MANUAL add {', '.join(miss)} to python.analysis.ignore in {vs} (created if missing)")
     # L4 repos and toolchains
-    for r in [x for x in (_get(cfg, 'repos') or []) if _get(x, 'name')]:
-        ok = bool(r.get('checkout')) and osp.exists(osp.join(_s(r['checkout']), '.git'))
-        add(4, 'L4.repo', pf(ok), f"repo {r['name']} at {_s(r.get('checkout'))}",
-            f"git clone <{_get(cfg, 'gitHost') or 'host'}>/{_get(cfg, 'gitHostGroup') or '<group>'}/{r['name']} {_s(r.get('checkout'))}")
+    for r in repo_rows(cfg, kit):
+        add(4, 'L4.repo', pf(r['ok']), r['what'], r['fix'])
     pk = osp.join(kit, 'kitlib', 'pokey')
     nm, pl, pi = osp.join(pk, 'node_modules'), osp.join(pk, 'package-lock.json'), osp.join(pk, 'node_modules', '.package-lock.json')
     stale = osp.exists(pl) and osp.exists(pi) and osp.getmtime(pl) > osp.getmtime(pi)

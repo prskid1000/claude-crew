@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-212 area · L215-274 run · L277-509 finished · L512-524 state · L527-663 resume · L666-789 start"""
+Sections: L17-212 area · L215-274 run · L277-510 finished · L513-525 state · L528-664 resume · L667-790 start"""
 import concurrent.futures, datetime, glob, json, os, re, select, socket, sys, threading, time, types
 import os.path as osp
 
@@ -420,7 +420,7 @@ def _run_lines(s, wf_dirs, go, only=()):
         out(f"  {len(fin)} of {len(agents)} area(s) done{': ' + ', '.join(map(str, fin)) if fin else ''}; start: bossy.py start -Run {s['run']}")
         return
     for i, x in held.items():   # launch refuses a run with a stopped task in it
-        out(f'  {i} left out: {stops.names(x)}; its own start: {stops.start_words(x)}' if off else f'  {i}: {stops.names(x)}; this run starts whole or not at all, so first: {stops.start_words(x)}')
+        out(f'  {i} left out: {stops.names(x)}; its own start: {stops.start_words(x)}; then bossy.py start -Run {s['run']}' if off else f'  {i}: {stops.names(x)}; this run starts whole or not at all, so first: {stops.start_words(x)}; then bossy.py start -Run {s['run']}')
     if off and not want:
         return False
     if s['leaf'] == 'testy.js' and a.get('runDir'):
@@ -465,6 +465,7 @@ def _run_lines(s, wf_dirs, go, only=()):
         na = {**rec, 'kitDir': paths.KIT_DIR.replace('\\', '/')}
     out(f"  {'only if that call is refused, ' if live else ''}RELAUNCH ({why}): Workflow({{ scriptPath: '{sp}', args: {json.dumps(na, ensure_ascii=False, separators=(',', ':')) if na else aj} }})")
     out('  then: bossy.py launch -RunId <new id> ...' + ('; the old run keeps the areas left out: no -Done for it' if split else f"; the old one: bossy.py launch -Done -RunId {s.get('runId') or '<id>'}"))
+    return False if held else None   # an area or the whole run still waits for its start: the pause mark stays
 
 
 def _free_name(run):
@@ -771,7 +772,7 @@ def start(*, run='', task='', agent='', all_=False, list_=False, ask='', pick=''
     def recent(b):   # beat within `hours`, counted back from a cleared stop: a stop over a weekend loses nobody
         age, own = util.minutes_since(b.get('beat'), None, 1e9), stops.unit_of(own=False, agent=b.get('agent'), run=b.get('run'))
         old = 24 * 60 if all_ else hours * 60   # param-ok: -All means today's work, not every old checkpoint
-        return age < old or any(age < old + util.minutes_since(s.get('at'), None, 0) if s.get('scope') == 'all' else stops.covers(s, own) for s in mine)
+        return b.get('session') in waiting or age < old or any(age < old + util.minutes_since(s.get('at'), None, 0) if s.get('scope') == 'all' else stops.covers(s, own) for s in mine)
     launched = {str(r.get('run')).lower() for r in launch.stopped_runs(hours=hours, all_=True)}
     solo = [x for x in took if not mine or x[1]['run'].lower() not in launched]   # its own stop lifted: start_runs brings the whole run back
     mates = {(m['name'], m['run']) for _, _, ms in solo for m in ms}

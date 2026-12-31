@@ -598,13 +598,35 @@ def test_a_stop_of_a_task_holds_its_own_work_only(crew, monkeypatch, case):
     paths.os.makedirs(wt, exist_ok=True)
     monkeypatch.setattr(start, 'wt_state', lambda w: {'branch': 'feat/other-now'})
     ended = []
-    monkeypatch.setattr(release_cleanup, 'stop_agent_builds', lambda a, why, w: ended.append((a, len(w))) or [])
+    monkeypatch.setattr(release_cleanup, 'stop_agent_builds', lambda a, why, w, but: ended.append((a, len(w))) or [])
     row('o1', agent='devy-7', run='old', items='aaa11111 x', **({} if case == 'both live' else {'status': 'left', 'beat': '2026-12-01T10:00:00Z', 'worktrees': [wt]}))
     row('n1', agent='devy-9' if case == 'the same run' else 'devy-7', run='old' if case == 'the same run' else 'new', items='bbb22222 y', worktrees=[wt])
     assert stop.stop(task='aaa11111', wait=0) == 0
     s = stops.stops()[0]
     assert not s['branches'] and ended == ([('devy-7', 0)] if case == 'both live' else [])
     assert stops.stop_for(task='aaa11111') and not stops.stop_for(run='new', agent='devy-7')
+
+
+@pytest.fixture
+def end_builds():
+    from bossy.lib import release_cleanup
+    return release_cleanup.stop_agent_builds   # before crew puts its stub there
+
+
+@pytest.mark.parametrize('by', ['run', 'task'])
+def test_a_stop_ends_no_build_of_the_same_name_in_another_run(end_builds, crew, monkeypatch, by):
+    from bossy.lib import release_cleanup, stop
+    row = lambda f, **k: jsonio.write_state(paths.osp.join(paths.kit_path('board', create=True), f'{f}.json'), {'type': 'devy', 'agent': 'devy-7', 'session': f, 'status': 'working', 'beat': paths.kit_stamp(), **k})
+    row('o1', run='old', items='aaa11111 x', worktrees=['D:/x/old-wt'])
+    row('n1', run='new', items='bbb22222 y', worktrees=['D:/x/new-wt'])
+    dirs = {1: 'D:/x/old-wt/api', 2: 'D:/x/new-wt/api', 3: None}
+    monkeypatch.setattr(release_cleanup, '_ledger_entries', lambda queue=False: [] if queue else [{'pid': n, 'owner': 'devy-7', 'kind': 'build', 'dir': d, '_file': paths.osp.join(paths.kit_path('tmp', create=True), f'{n}.json')} for n, d in dirs.items()])
+    monkeypatch.setattr(release_cleanup.proc, 'pid_alive', lambda *a: True)
+    monkeypatch.setattr(release_cleanup, 'stop_agent_builds', end_builds)
+    killed = []
+    monkeypatch.setattr(release_cleanup.proc, 'kill_tree', killed.append)
+    assert stop.stop(**({'run': 'old'} if by == 'run' else {'task': 'aaa11111'}), wait=0) == 0
+    assert killed == [1, 3]   # 3 names no folder: whose it is, nobody can say, so a stop ends it
 
 
 def test_a_stop_typed_in_a_kit_worktree_knows_the_runs_of_the_main_clone(crew, monkeypatch, tmp_path):
@@ -614,4 +636,7 @@ def test_a_stop_typed_in_a_kit_worktree_knows_the_runs_of_the_main_clone(crew, m
     monkeypatch.setattr(paths, 'kit_path', lambda n, kit=None, **k: str(tmp_path / n) if kit == str(tmp_path) else real(n, kit=kit, **k))
     (tmp_path / 'board').mkdir()
     jsonio.write_state(str(tmp_path / 'board' / 'f1.json'), {'agent': 'devy-3', 'session': 'f1', 'run': 'far', 'status': 'working', 'beat': paths.kit_stamp()})
-    assert stop.run_of('FAR') == 'far' and not stop.run_of('nowhere')
+    (tmp_path / 'work-units').mkdir()
+    for n, done in (('u-open', None), ('u-done', 'x')):
+        jsonio.write_state(str(tmp_path / 'work-units' / f'{n}.json'), {'key': n, 'run': n, 'done': done})
+    assert stop.run_of('FAR') == 'far' and not stop.run_of('nowhere') and stop.run_of('u-open') == 'u-open' and not stop.run_of('u-done')

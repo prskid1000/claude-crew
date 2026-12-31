@@ -7,9 +7,9 @@ Usage: library of bossy.py verbs: param (param_verb), launch -Done / -Self / -Ta
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L24-153 helpers · L156-439 outcomes · L442-746 summary · L749-784 retro due · L787-817 collisions · L820-912 decisions ·
-  L915-1087 run end · L1090-1683 decision loops · L1686-1793 params · L1796-1901 ci tasks · L1904-1968 planned · L1971-2016 qa ·
-  L2019-2132 step results · L2135-2157 moved
+Sections: L24-153 helpers · L156-448 outcomes · L451-759 summary · L762-797 retro due · L800-830 collisions · L833-925 decisions ·
+  L928-1100 run end · L1103-1696 decision loops · L1699-1806 params · L1809-1914 ci tasks · L1917-1981 planned · L1984-2029 qa ·
+  L2032-2145 step results · L2148-2170 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -155,7 +155,7 @@ def _crew(by):
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
 OUTCOME_KEYS = ['kind', 'parent', 'area', 'agents', 'stage', 'mrs', 'qaRuns', 'qaFirstPass', 'qaFails', 'bugs', 'cameBack', 'backWhy', 'backChecks',
-                'localRounds', 'reviewFix', 'decisions', 'hPromoted', 'hStart', 'hClosed', 'spend', 'doneAt', 'closedAt', 'backAt', 'startAt']
+                'localRounds', 'reviewFix', 'decisions', 'hPromoted', 'hStart', 'hClosed', 'tokens', 'doneAt', 'closedAt', 'backAt', 'backMore', 'startAt']
 
 
 def outcome_iso(at):
@@ -214,7 +214,7 @@ def workflow_run_names(u=None):
 
 def outcome_context():
     """Assemble outcome context: task index, [Bug] children, goals-doc rounds, wave reports, owner answers, launches, and board spend."""
-    c = {'ix': {}, 'agents': {}, 'local': {}, 'review': {}, 'bugs': {}, 'decisions': {}, 'spend': {}, 'startAt': {}, 'goals': {}}
+    c = {'ix': {}, 'agents': {}, 'local': {}, 'review': {}, 'bugs': {}, 'decisions': {}, 'tokens': {}, 'startAt': {}, 'goals': {}}
     for x in _json_files('tasks'):
         if x.get('task'):
             c['ix'][str(x['task'])] = x
@@ -257,11 +257,17 @@ def outcome_context():
         for t in named(raw):
             if not c['startAt'].get(t) or (la and la < c['startAt'][t]):
                 c['startAt'][t] = la
-    for l in (l for l in selfs if _fl(l.get('spent')) > 0):   # a run's spend split over the tasks its args name
-        hit = named(_args_raw(l))
+    from bossy.lib import usage
+    u, path = usage.read_usage_result() or {}, lambda p: osp.normcase(osp.normpath(_s(p)))
+    tok, of = {_s(r.get('id')): _fl(r.get('tok')) for r in _list(u.get('runs')) if r.get('status') != 'running'}, {}
+    for l in selfs:   # all calls of an ended run, split over the tasks its args name; a resumed run has more than one launch record
+        if tok.get(w := osp.basename(_s(l.get('wfDir')).rstrip('\\/'))):
+            of[w] = _uniq(of.get(w, []) + named(_args_raw(l)))
+    for w, hit in of.items():
         for t in hit:
-            c['spend'][t] = c['spend'].get(t, 0.0) + _fl(l.get('spent')) / len(hit)
-    # agents outside a workflow (owner 2026-11-27): a devy's join = the task's agent start, each row's spend split over its items' tasks
+            c['tokens'][t] = c['tokens'].get(t, 0.0) + tok[w] / len(hit)
+    by_file = {path(s.get('tf')): _fl(s.get('tok')) for s in _list(u.get('agentSteps')) if s.get('tf')}
+    # agents outside a workflow (owner 2026-11-27): a devy's join = the task's agent start, the tokens of one that left split over its items' tasks
     wf_run = workflow_run_names()
     for b in _json_files('board'):
         if not (b.get('items') and b.get('joined') and _s(b.get('run')) not in wf_run and not re.search(r'[\\/]workflows[\\/]', _s(b.get('transcript')))):
@@ -269,7 +275,8 @@ def outcome_context():
         hit = named(_s(b.get('items')))
         bj = outcome_iso(b.get('joined'))
         for t in hit:
-            c['spend'][t] = c['spend'].get(t, 0.0) + _fl(b.get('spend')) / len(hit)
+            if b.get('status') == 'left' and (n := by_file.get(path(b.get('transcript')))):
+                c['tokens'][t] = c['tokens'].get(t, 0.0) + n / len(hit)
             if _s(b.get('type')) == 'devy' and (not c['startAt'].get(t) or (bj and bj < c['startAt'][t])):
                 c['startAt'][t] = bj
     return c
@@ -301,8 +308,10 @@ def task_outcome(ix, ctx):
         stage = 'review'
     else:
         stage = 'open'
-    created = outcome_iso(tr.get('created'))
-    starts = sorted(x for x in [ctx['startAt'].get(t), created] if x)
+    created, opened = outcome_iso(tr.get('created')), outcome_iso(tr.get('openedAt'))
+    starts = sorted(x for x in [ctx['startAt'].get(t), created, opened] if x)
+    first = min(created or opened, opened) if opened else None   # the kit notes an MR late: no opening time from the host, no hours
+    backs = sorted(x for x in [outcome_iso(tr.get('reopenedAt'))] + [outcome_iso(r.get('at')) for r in own] if x)
     return {
         'task': t, 'kind': _s((ix.get('spec') or {}).get('kind')), 'parent': _s(ix.get('parent')),
         'area': ','.join(sorted(set(_mr_repo(m) for m in mrs))),
@@ -310,12 +319,12 @@ def task_outcome(ix, ctx):
         'qaFirstPass': _clean(runs[0]) if runs else None, 'qaFails': fails, 'bugs': bugs,
         'cameBack': bool(why), 'backWhy': why, 'backChecks': ','.join(_uniq([str(i) for r in own for i in _list(r.get('failIds'))])),
         'localRounds': max(_int(ctx['local'].get(t)), _int(ctx['goals'].get(t))), 'reviewFix': _int(ctx['review'].get(t)),
-        'decisions': _int(ctx['decisions'].get(t)), 'hPromoted': outcome_hours(tr.get('created'), tr.get('doneAt')) if tr.get('done') else None,
+        'decisions': _int(ctx['decisions'].get(t)), 'hPromoted': outcome_hours(first, tr.get('doneAt')) if tr.get('done') else None,
         'hStart': outcome_hours(starts[0] if starts else None, tr.get('doneAt')) if tr.get('done') else None,   # agent start -> promoted
-        'hClosed': outcome_hours(tr.get('created'), last.get('at')) if stage == 'passed' else None, 'spend': int(round(_fl(ctx['spend'].get(t)))),
+        'hClosed': outcome_hours(first, last.get('at')) if stage == 'passed' else None, 'tokens': int(round(_fl(ctx['tokens'].get(t)))),
         'doneAt': outcome_iso(tr.get('doneAt')) if tr.get('done') else None, 'closedAt': outcome_iso(last.get('at')) if stage == 'passed' else None,
-        'backAt': (sorted(x for x in [outcome_iso(tr.get('reopenedAt'))] + [outcome_iso(r.get('at')) for r in runs if _int(r.get('fail')) > 0] if x) or [None])[0],
-        'startAt': (sorted(x for x in [ctx['startAt'].get(t), created] + [outcome_iso(r.get('at')) for r in runs] if x) or [None])[0],
+        'backAt': (backs or [None])[0], 'backMore': backs[1:],
+        'startAt': (sorted(x for x in starts + [outcome_iso(r.get('at')) for r in runs] if x) or [None])[0],
         'seen': _stamp(_at(ix.get('updated'))) if ix.get('updated') and _at(ix.get('updated')) else None,   # the task's last change; not in the signature
     }
 
@@ -363,7 +372,7 @@ def update_outcomes(all_=False):
             row = task_outcome(ix, ctx)
             p = prev.get(row['task'])
             if p:
-                for k in ('localRounds', 'reviewFix', 'decisions', 'spend'):
+                for k in ('localRounds', 'reviewFix', 'decisions', 'tokens'):
                     row[k] = max(_int(row[k]), _int(p.get(k)))
                 row['agents'] = _uniq([a for a in _list(p.get('agents')) + _list(row['agents']) if a])
                 ps = outcome_iso(p.get('startAt'))
@@ -525,7 +534,7 @@ def perf_rollup(samples, today, days=14):
 
 
 def perf_samples(tasks, signals, today, days=14):
-    """The stored records -> perf_rollup samples: outcome tasks (first pass, rounds, came back, run tokens per task, start to
+    """The stored records -> perf_rollup samples: outcome tasks (first pass, rounds, came back, tokens per task, start to
     promoted; rows carry area agents, not roles: 'all agents' only) and learn signals (owner corrections = rule-violation naming
     the owner, per skill). Steps and guard blocks: not recorded per role yet ('—')."""
     sm = {}
@@ -545,8 +554,8 @@ def perf_samples(tasks, signals, today, days=14):
             add(None, 'back', d, bool(t.get('back')))
         if t.get('rounds') is not None:
             add(None, 'rounds', d, t['rounds'])
-        if t.get('done') and t.get('spend'):
-            add(None, 'cost', d, t['spend'])
+        if t.get('done') and t.get('tokens'):
+            add(None, 'cost', d, t['tokens'])
         if t.get('hStart') is not None:
             add(None, 'promo', d, t['hStart'])
     for s in signals:
@@ -596,16 +605,20 @@ def perf_day_rows(tasks, dk, now=None):
                 't': tot, 'title': title or f'{name} ({role}); right column: {"sum" if kind == "count" else "over all 7 days' tasks"}', 'tips': tips}
 
     by_grp = {'out': [], 'mr': [], 'usage': [], 'kit': []}
+    fin = [t for t in tasks if t.get('done') and (a := _at(t.get('at'))) and a.astimezone().date().isoformat() in dk]
+    known = f"{len([t for t in fin if t.get('tokens')])} of {len(fin)} tasks"   # the others: their tokens are not recorded
     for spec in (
         ('out', 'first-pass rate', 'first', 'all agents', 'pct', '%', 'ws', 'QA first pass rate % per day; 7 d: of all tasks whose last change fell in the 7 days (the tile: all since the stats reset)'),
         ('out', 'fix rounds (median)', 'rounds', 'all agents', 'median', '', 'fh l-watch', 'Median fix rounds per task per day; 7 d: the median of all its tasks'),
         ('mr', 'start to promoted p50', 'promo', 'all agents', 'median', ' h', '', 'Median hours from start to promoted per day; 7 d: the median of all its tasks (the tile: all since the stats reset)'),
-        ('usage', 'tokens per finished task', 'cost', 'all agents', 'mean', '', '', 'Mean tokens per finished task per day; 7 d: the mean of all its tasks'),
+        ('usage', 'tokens per finished task', 'cost', 'all agents', 'mean', '', '', f'Tokens of all calls per finished task, mean per day; 7 d: the mean of all its tasks; counted for {known}'),
         ('kit', 'failed / stopped steps', 'failed', 'all agents', 'pct', '%', 'fh l-act', 'Failed / stopped step rate % per day'),
         ('kit', 'guard blocks / h', 'guard', 'all agents', 'ratio', '', 'fh l-act', 'Guard blocks per agent-hour per day'),
     ):
         r = mk(*spec)
         if r:
+            if spec[2] == 'cost':
+                r['sub'] = known
             by_grp[r.pop('grp')].append(r)
     owner_roles = [r for r in p['roles'] if (r, 'owner') in ro and any(c['v'] for c in ro[(r, 'owner')]['cells'] if c['day'] in dk)]
     if owner_roles:
@@ -665,7 +678,7 @@ def outcome_stats(days=None, stats_from=None):
     for a, g in groups.items():
         gq = [r for r in g if _int(r.get('qaRuns')) > 0]
         x = {'area': a, 'n': len(g), 'qaN': len(gq), 'firstPass': len([r for r in gq if r.get('qaFirstPass')]), 'cameBack': len([r for r in g if r.get('cameBack')]),
-             'rounds': sum(_rounds(r) for r in g), 'spend': sum(_int(r.get('spend')) for r in g)}
+             'rounds': sum(_rounds(r) for r in g), 'tokens': sum(_int(r.get('tokens')) for r in g)}
         x['score'] = 2 * x['cameBack'] + (x['qaN'] - x['firstPass']) + x['rounds']
         areas.append(x)
     areas.sort(key=lambda x: (-x['score'], x['area'].lower()))
@@ -690,10 +703,10 @@ def outcome_stats(days=None, stats_from=None):
                                                                     if r.get('doneAt') and r.get('hStart') is not None and _at(r['doneAt']) else None)   # a row from before the field
         tasks.append({'id': _s(r.get('task')), 'repos': [a for a in _s(r.get('area')).split(',') if a], 'bucket': outcome_bucket(r),
                       'rounds': _rounds(r) if outcome_rounds(r) else None, 'week': int(math.floor((now - (_at(w0) or now)).total_seconds() / 86400 / 7)),
-                      'at': outcome_iso(w0), 'closedAt': outcome_iso(r.get('closedAt')), 'backAt': outcome_iso(r.get('backAt')), 'firstPass': bool(r.get('qaFirstPass')),
+                      'at': outcome_iso(w0), 'closedAt': outcome_iso(r.get('closedAt')), 'backAt': outcome_iso(r.get('backAt')), 'backs': [x for x in map(outcome_iso, [r.get('backAt'), *_list(r.get('backMore'))]) if x], 'firstPass': bool(r.get('qaFirstPass')),
                       'qa': _int(r.get('qaRuns')) > 0, 'back': bool(r.get('cameBack')), 'why': _s(r.get('backWhy')), 'backChecks': _s(r.get('backChecks')),
                       'hPromoted': r.get('hPromoted'), 'hStart': r.get('hStart'), 'nMr': _int(r.get('mrs')), 'stage': _s(r.get('stage')), 'startAt': sa,
-                      'spend': _int(r.get('spend')), 'done': bool(r.get('doneAt'))})
+                      'tokens': _int(r.get('tokens')), 'done': bool(r.get('doneAt'))})
     rg = {}
     for t in tasks:
         for rp in t['repos']:
