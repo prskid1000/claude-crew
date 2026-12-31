@@ -70,7 +70,7 @@ def test_matrix_names_a_failed_connect():
 @pytest.mark.real
 def test_checks_and_recording_on_a_real_page(tmp_path, monkeypatch):
     """contrast reads any CSS colour, hit_test takes the shown one of two same texts, page_check starts each state with empty storage in
-    one load, a recording lasts as long as its last screen stood."""
+    one load, a recording lasts as long as its last screen stood and its events hold no typed password and no token."""
     import shutil
     import subprocess
     from pokey.lib import browser as b, engine_playwright as ep
@@ -79,7 +79,7 @@ def test_checks_and_recording_on_a_real_page(tmp_path, monkeypatch):
     monkeypatch.setenv('CLAUDE_RUNTIME', str(tmp_path))   # the recording goes to a runtime: from the live clone tmp_path is inside the kit
     html = tmp_path / 'p.html'
     html.write_text("""<p id=a style="color:oklch(0.55 0 0);background:oklch(0.5 0 0)">text</p><p id=b style="color:rgb(0,0,0)">text</p>
-<b style="display:none">Save</b><button>Save</button>
+<b style="display:none">Save</b><button>Save</button><input id=pw type=password><input id=code autocomplete=one-time-code><input id=name>
 <script>document.title = String(localStorage.length); localStorage.setItem('x', '1')</script>""", encoding='utf-8')
     br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)
     try:
@@ -90,9 +90,14 @@ def test_checks_and_recording_on_a_real_page(tmp_path, monkeypatch):
         assert uc.hit_test(page, [{'text': 'Save'}])['pass']
         s = type('S', (), {'page': page, 'engine': 'chrome'})()
         stop = b.record(s, str(tmp_path / 'r.mp4'))
+        for sel in ('#pw', '#code', '#name'):
+            b.set_input(page, sel, 'made-up', enter=False)
+        b.act(page, 'navigate', 'http://app/x?token=' + 'made-up-' * 4)
         page.wait_for_timeout(1500)
         d = subprocess.run(['ffprobe', '-v', 'error', '-show_entries', 'format=duration', '-of', 'csv=p=0', stop()], capture_output=True, text=True)
         assert float(d.stdout) > 1, d
+        ev = json.loads((tmp_path / 'r.mp4.events.json').read_text(encoding='utf-8'))['events']
+        assert [e.get('text') for e in ev] == ['[hidden]', '[hidden]', 'made-up', None] and 'made-up' not in ev[3]['target'], ev
     finally:
         br.close()
     fns = "window.__uic = { settle: () => '', openAll: () => 0, scan: () => [{ el: document.title }], fit: () => [] };" \
@@ -125,9 +130,11 @@ def test_browser_steps_say_what_failed_and_keep_no_secret(kit_env, monkeypatch, 
         def evaluate(self, js, a=None):
             return [store.pop(k, None) for k in a] if 'removeItem' in js else store.get('tok')
         wait_for_timeout = lambda self, ms: None
+        remove_listener = lambda self, ev, fn: None
         query_selector = lambda self, s: None
     page = Page()
-    for err[0], why in (('net::ERR_CONNECTION_REFUSED at http://app/b', 1), ('Timeout 90000ms exceeded.', 1), ('late: Timeout 90000ms exceeded.', 0), ('net::ERR_ABORTED at x', 0), ('', 0)):
+    for err[0], why in (('net::ERR_CONNECTION_REFUSED at http://app/b', 1), ('Timeout 90000ms exceeded.', 1), ('late: Timeout 90000ms exceeded.', 0), ('net::ERR_ABORTED at x', 0), ('NS_BINDING_ABORTED', 0),
+                        ('Page.goto: Download is starting', 0), ('', 0)):
         assert bool(b.nav(page, 'http://app/b')) == bool(why), err
     err[0] = 'net::ERR_CONNECTION_REFUSED'
     with pytest.raises(RuntimeError, match='http://app/c did not load'):
@@ -153,6 +160,65 @@ def test_browser_steps_say_what_failed_and_keep_no_secret(kit_env, monkeypatch, 
     b._save_json(b._session_file(s.target, 't', 'u'), {'at': int(time.time() * 1000) + 5000})
     b.relogin(s)
     assert did == ['login', 'restore']
+    for ago, seen in ((1000, time.time() * 1000), (700000, 0)):   # stored before this tab's own login, or over 10 min ago: no proof
+        b._save_json(b._session_file(s.target, 't', 'u'), {'at': int(time.time() * 1000) - ago})
+        b.meta(page)['loginAt'] = seen
+        b.relogin(s)
+        assert did.pop() == 'login' and len(did) == 2, ago
+    b._save_json(b._session_file(s.target, 't', 'u'), {'at': 1})
+    monkeypatch.setattr(b, 'login', lambda *a: did.append('no-op'))
+    with pytest.raises(RuntimeError, match='no new token'):   # an app that shows no login page
+        b.relogin(s)
+    assert not osp.exists(b._session_file(s.target, 't', 'u'))
+    s.target['webLogin'] = {}   # no tokenKeys: the login is a cookie
+    b.relogin(s)
+    assert did[2:] == ['no-op', 'cookies', 'no-op']
+    s.target['webLogin'] = {'path': '/login'}
+    b.set_qa(page, {'t': s.target, 'tenant': 't', 'as': 'u', 'key': 'k'})
+    page.goto = lambda u, **k: setattr(page, 'url', 'http://app/login')
+    monkeypatch.setattr(b, 'ensure_login', lambda *a: delattr(page, 'goto') or err.__setitem__(0, 'net::ERR_CONNECTION_REFUSED'))
+    with pytest.raises(RuntimeError, match='http://app/d did not load'):   # sent to the login, then the page itself fails
+        b.go(page, 'http://app/d')
+
+
+def test_a_session_opens_only_on_a_page_that_loaded(kit_conf, monkeypatch):
+    """The first page did not load: the session raises and its tab goes; an empty 401 before the login is no failure, after it it is."""
+    import types
+    from pokey.lib import browser as b
+    kit_conf({'repos': []})
+    err, did = [], []
+
+    class Page:
+        url = 'about:blank'
+        on = remove_listener = set_default_timeout = set_default_navigation_timeout = lambda self, *a: None
+
+        def goto(self, u, **k):
+            why = err.pop(0) if err else ''
+            if why:
+                raise RuntimeError(why)
+            self.url = u
+    monkeypatch.setattr(b.ep, 'engine', lambda e: {'reuse': lambda *a: (types.SimpleNamespace(close=lambda: did.append('closed')), Page())})
+    monkeypatch.setattr(b, 'cfg', lambda: {'default': 'x', 'targets': {'x': {'web': 'http://localhost:1', 'webLogin': {'path': '/login'}, 'users': {'u': ['a', 'b']}}, 'open': {'web': 'http://localhost:1'}}})
+
+    def logged(page, *a):
+        did.append('login')
+        page.url = 'http://localhost:1/home'
+    monkeypatch.setattr(b, 'ensure_login', logged)
+    monkeypatch.setattr(b, 'settle', lambda p: None)
+    monkeypatch.delenv('KIT_QA_TARGETS', raising=False)
+    empty = 'net::ERR_HTTP_RESPONSE_CODE_FAILURE at x'
+    for errs, path, want in ((['net::ERR_CONNECTION_REFUSED'], None, ['closed']), ([empty], None, ['login']), ([empty, empty], '/x', ['login', 'closed'])):
+        err[:], did[:] = errs, []
+        if 'closed' in want:
+            with pytest.raises(RuntimeError, match='did not load'):
+                b.session('x', path=path)
+        else:
+            b.session('x', path=path).done()
+            did.remove('closed')
+        assert did == want, errs
+    err[:] = [empty]
+    with pytest.raises(RuntimeError, match='did not load'):   # no login follows
+        b.session('open', path='/x')
 
 
 def test_phone_actions_quote_text_and_raise_on_failure(monkeypatch):
