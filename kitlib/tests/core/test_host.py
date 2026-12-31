@@ -805,7 +805,7 @@ def test_wip_snapshot_kit_org_terms(kit_env, tmp_path, monkeypatch):
     (d / 'kitlib' / 'bossy').mkdir(parents=True)
     _commit(d, 'feat: generic', **{'kitlib/bossy/kitbag.py': 'print(1)'})
     assert host.wip_snapshot(str(d)).startswith('wip: pushed origin/wip/kit/x')
-    _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only'})
+    _commit(d, 'feat: org', **{'c.txt': 'for AcmeCorp only, it was not searched'})
     out = host.wip_snapshot(str(d))
     assert out.startswith('wip: push refused: 1 org-term hit(s)') and 'acmecorp' not in out.lower()
     monkeypatch.setattr(notes, 'commit_org_terms', lambda *a, **k: ['ORG TERM    commit 12345678 was not searched for org terms (git show exit 1): push again'])
