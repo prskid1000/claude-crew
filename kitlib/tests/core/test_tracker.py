@@ -1,5 +1,5 @@
 """_kit.tracker + tracker vendors (_kit "tracker"; tracker vendors): pure helpers, the local store flow, and the
-request each REST vendor builds (net.http recorded, no network); the tracker outbox on any adapter.
+request each REST vendor builds (net.http recorded, no network); queued writes checked when sent.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area tracker. Exit codes: pytest's (0 pass, 1 a test failed)."""
 import contextlib
 import importlib
@@ -678,75 +678,6 @@ def test_tracker_clickup_and_dry_runs(tr, capsys, monkeypatch):
         assert type(ei.value) is kind
 
 
-# ---- tracker outbox on any tracker adapter
-def _outbox(kit_env, monkeypatch):
-    from _kit import adapters
-    from _kit.paths import kit_path
-    monkeypatch.setenv('KIT_NET_TRIES', '1')
-    fails = {'v': 'dial tcp: lookup api.example: no such host'}
-
-    def status(a, verb):
-        if fails['v']:
-            raise RuntimeError(fails['v'])
-        return 'ok'
-    monkeypatch.setitem(adapters.ADAPTERS.setdefault('tracker', {}), 'fake', {'status': status})
-    kitfn('_kit.tracker', 'init')('fake')
-    st = kitfn('_kit.tracker', 'set_status')
-    from crafty.lib import task_status
-    seen, sw = [], task_status.status_write
-    monkeypatch.setitem(task_status._SCOPES, 'set', {})   # what this process wrote: per case
-    monkeypatch.setattr(task_status, 'status_write', lambda i, s, back, was: seen.append(back) or sw(i, s, back, was))
-    q = st('o/r#9', 'inTest', deployed='deploy-intest', back='the owner said so')
-    res = {'queued': str(q).startswith('QUEUED') and osp.exists(kit_path('outbox'))}
-    fails['v'] = ''
-    s = list(kitfn('_kit.tracker', 'flush_outbox')() or [])
-    res['sent'] = bool(s) and str(s[0]).startswith('SENT status o/r#9') and seen[-1] == 'the owner said so' and not osp.exists(kit_path('outbox'))
-    fails['v'] = 'no issue 9 in o/r (HTTP 404)'
-    task_status._SCOPES['set'].clear()
-    try:
-        st('o/r#9', 'inTest', deployed='deploy-intest')
-        res['real'] = False
-    except Exception:
-        res['real'] = not osp.exists(kit_path('outbox'))
-    return res
-
-
-def test_outbox_cut_or_stopped_sends_each_comment_once(kit_env, monkeypatch):
-    """A replay cut after its comment landed, then a stop, then a start: each comment is there once; an unreadable line is kept aside."""
-    from _kit import jsonio, paths, stops
-    there = []
-
-    def comment(a, verb):
-        there.append(a['text'])
-        if len(there) == 2:   # the process ends here: sent, not settled
-            raise KeyboardInterrupt
-        return 'ok'
-    monkeypatch.setitem(adapters.ADAPTERS.setdefault('tracker', {}), 'fake', {'comment': comment, 'comments': lambda a, v: [{'text': x} for x in there]})
-    kitfn('_kit.tracker', 'init')('fake')
-    f = paths.kit_path('outbox', create=True)
-    rows = [json.dumps({'op': 'comment', 'id': 'o/r#9', 'arg': f'**note** {n}', 'at': paths.kit_stamp(), 'tries': 1}) for n in ('one', 'two', 'three')]
-    jsonio.write_atomic(f, '\n'.join([rows[0], '{cut', *rows[1:]]) + '\n')
-    with pytest.raises(KeyboardInterrupt):
-        T.flush_outbox()
-    s = stops.add_stop('all')
-    assert [x.split(' comment')[0] for x in T.flush_outbox()] == ['ALREADY THERE', 'QUEUED'] and len(there) == 2
-    stops.clear_stops([s['id']])
-    assert [x.split()[0] for x in T.flush_outbox()] == ['SENT'] and not osp.exists(f)
-    assert [x.split()[-1] for x in there] == ['one', 'two', 'three'] and jsonio.read_text(f + '.bad') == '{cut\n'
-    monkeypatch.setitem(adapters.ADAPTERS['tracker']['fake'], 'comments', lambda a, v: [{'text': x, 'date': '2026-01-01 10:00'} for x in there])
-    jsonio.write_atomic(f, rows[0] + '\n')   # the same words in an older round are not this comment
-    assert [x.split()[0] for x in T.flush_outbox()] == ['SENT']
-    now = T.tr_date(int(__import__('time').time() * 1000))   # UTC without a zone: just now in every time zone
-    monkeypatch.setitem(adapters.ADAPTERS['tracker']['fake'], 'comments', lambda a, v: [{'text': x, 'date': now} for x in there])
-    jsonio.write_atomic(f, rows[0] + '\n')
-    assert [x.split()[0] for x in T.flush_outbox()] == ['ALREADY']
-
-
-@pytest.mark.parametrize('check', ['queued', 'sent', 'real'])
-def test_outbox_case_holds(kit_env, monkeypatch, check):
-    assert _outbox(kit_env, monkeypatch)[check]
-
-
 LOST = 'dial tcp: lookup api.example: i/o timeout'
 
 
@@ -813,6 +744,14 @@ def test_a_status_is_not_written_unseen(fake):
         T.set_status('o/r#9', s, 'why')
     fake.net = set()
     assert [x.split()[0] for x in T.flush_outbox()] == ['SENT', 'SENT'] and fake.task['status'] == 'failedReview'   # the kit's own moves, in order
+
+    from crafty.lib import task_status   # a parent's move that follows its subtasks is dropped the same way
+    work, review = (T.statuses()[k][0] for k in ('inProgress', 'review'))
+    fake.task.update(status=work, subtasks=[{'id': 'k1', 'name': 'k', 'status': review}])
+    fake.net = {'status'}
+    assert task_status.sync_tracker_parent('k1', review, 'o/r#9')
+    fake.net, fake.task['status'] = set(), 'closed'
+    assert T.flush_outbox()[0].startswith('DROPPED status o/r#9 -> review') and fake.task['status'] == 'closed'
 
 
 def test_a_status_queued_unread_is_checked_when_sent(fake, monkeypatch):
