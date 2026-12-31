@@ -81,3 +81,20 @@ def test_hook_warn_mode_sends_context_not_a_block(tmp_path, monkeypatch, capsys)
     assert L.main([]) == 0
     out = json.loads(capsys.readouterr().out)
     assert 'decision' not in out and 'a.ts:1 error x' in out['hookSpecificOutput']['additionalContext']
+
+
+def test_names_come_on_stdin_and_a_silent_git_is_no_pass(tmp_path, monkeypatch, capsys):
+    import io
+    from types import SimpleNamespace as NS
+    monkeypatch.setattr(L, 'top_of', lambda d: {'root': str(tmp_path), 'linked': True})
+    monkeypatch.setattr(L, 'roomy', lambda: True)
+    monkeypatch.setattr(L, 'UNREAD', [])
+    monkeypatch.setattr(L.sys, 'stdin', NS(buffer=io.BytesIO('a b.py\ncaf\u00e9.py\n'.encode('utf-8'))))
+    monkeypatch.setattr(L, 'unlinted', lambda *a: [])
+    got = []
+    monkeypatch.setattr(L, 'lint', lambda root, rels, base, hook: got.extend(rels) or [])
+    real = L.git
+    monkeypatch.setattr(L, 'git', lambda d, a: 'sha')
+    assert L.main(['--dir', str(tmp_path), '--base', 'main', '--files', '-']) == 0 and got == ['a b.py', 'caf\u00e9.py']
+    monkeypatch.setattr(L, 'lint', lambda root, rels, base, hook: real(str(tmp_path / 'no'), ['diff', 'x']) and [])
+    assert L.main(['--dir', str(tmp_path), '--base', 'main', 'a.py']) == 3 and 'git did not answer (diff)' in capsys.readouterr().out

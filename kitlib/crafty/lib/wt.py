@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-149 deps · L152-675 verb · L678-820 remove
+Sections: L25-82 helpers · L85-149 deps · L152-675 verb · L678-822 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -783,6 +783,8 @@ def _remove(o):
         dirty = [x for x in P._lines(git(d, 'status', '--porcelain')) if x[3:].strip('"').rstrip('/') not in mine]
         if dirty:
             raise WtError(f'uncommitted or untracked files in {d} - commit/push or delete them, or pass -Force:\n' + '\n'.join(dirty[:10]))
+    if not br and (tip := P.keep_tip(d, osp.basename(full))):   # -Force too: a commit is not a dirty file
+        print(tip)
     undo = [(x, _link_target(x) if _is_link(x) else '') for x in links if x not in farms]
     farm_undo = []
     for f in farms:
