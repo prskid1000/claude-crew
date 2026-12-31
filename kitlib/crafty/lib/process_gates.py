@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L18-67 steps · L70-156 merge order · L159-401 gate · L404-566 process docs · L569-583 waits · L586-640 api budget ·
-  L643-1130 deploy words
+Sections: L18-67 steps · L70-163 merge order · L166-408 gate · L411-573 process docs · L576-590 waits · L593-647 api budget ·
+  L650-1137 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -136,6 +136,20 @@ def stated_run(task):
     made = lambda r: {a: [t] for a, x in (r['areaTasks'] if isinstance(r.get('areaTasks'), dict) else {}).items() if (t := norm_task(x))}
     recs = [r for f in sorted(glob.glob(osp.join(paths.kit_path('launches'), '*.json')), key=osp.getmtime, reverse=True)
             if isinstance(r := read_json(f), dict) and isinstance(r.get('args'), dict) and r['args'].get('brief')]
+    def text(f):
+        try:
+            with open(f, encoding='utf-8-sig') as h:
+                return h.read()
+        except OSError:
+            return ''
+    for r in recs:   # the resume brief of `bossy.py start` names the original: one wave, one order
+        b = str(r['args']['brief'])
+        for _ in range(20):   # a resume of a resume
+            m = re.search(r'the original brief `([^`]+)`', text(b)) if b.endswith('.resume.md') else None
+            if not m:
+                break
+            b = m[1]
+        r['args']['brief'] = b
     brief = next((str(r['args']['brief']) for r in recs if task and any(task in ts for x in (own(r), made(r)) for ts in x.values())), '')
     tasks, sub, deps, notes, idle = {}, {}, {}, {}, set()
     for r in reversed([r for r in recs if str(r['args']['brief']) == brief]):
@@ -146,13 +160,6 @@ def stated_run(task):
                 deps[a['id']], notes[a['id']] = a.get('dependsOn') or [], a.get('note')
                 (idle.add if a.get('kind') in ('spike', 'repro') else idle.discard)(a['id'])   # no code: no MR to wait for
     tasks.update(sub)
-
-    def text(f):
-        try:
-            with open(f, encoding='utf-8-sig') as h:
-                return h.read()
-        except OSError:
-            return ''
     return (brief, tasks, stated_order([i for i in tasks if i not in idle], deps, notes, text(brief), text(osp.splitext(brief)[0] + '.contracts.md'))) if brief else ('', {}, {})
 
 

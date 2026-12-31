@@ -284,6 +284,15 @@ def test_buildy_waits_once_for_every_open_answer():
     out, labels = buildy({'build:a': built(1, needsEnvFix=env), 'envfix:a': [said('env-1')] + [{'ok': True, 'output': 'no decision env-2'}] * 4, 'envfix-resume:a': red, 'local:a': built(1),
                           'pickup:env-2': {'ok': False, 'output': 'PENDING'}, 'release:a': [{'ok': True, 'output': 'ok'}] * 9}, config={**OFF, 'flow': 2})
     assert 'local:a' in labels and 'ship:a' in labels and [f['envFixId'] for f in out['result']['envFixes']] == ['env-1', 'env-2'], (labels, out['result'])   # the fix rounds run once no env fix is open
+    late = {**red, 'needsEnvFix': [{'item': 'I-3', 'envFixId': 'env-3', 'need': 'p'}]}   # a new one nobody answers: the rounds still run, in both flows
+    for flow in (1, 2):
+        _, labels = buildy({'build:a': built(1, needsEnvFix=env[:1]), 'envfix:a': [said('env-1')] + [{'ok': False, 'output': 'no decision env-3'}] * 4, 'envfix-resume:a': late, 'local:a': built(1),
+                            'pickup:env-3': {'ok': False, 'output': 'PENDING'}, 'release:a': [{'ok': True, 'output': 'ok'}] * 9}, config={**OFF, 'flow': flow})
+        assert 'local:a' in labels, (flow, labels)
+    nine = [{'item': f'I-{i}', 'envFixId': f'env-{i}', 'need': 'p'} for i in range(1, 10)]   # one by one: a wait for the rest is no new round
+    out, labels = buildy({'build:a': built(1, needsEnvFix=nine), 'envfix:a': [said(f'env-{i}') for i in range(1, 10)], 'envfix-resume:a': [red] * 9, 'local:a': built(1),
+                          'release:a': [{'ok': True, 'output': 'ok'}] * 12}, config={**OFF, 'flow': 2})
+    assert 'local:a' in labels and not out['result']['deferred'], (labels, out['result']['deferred'])
 
 
 @pytest.mark.real
@@ -301,7 +310,7 @@ def test_buildy_a_dispute_is_heard_by_number_or_place(name, heard):
 
 
 @pytest.mark.real
-@pytest.mark.parametrize('name', ['api!12', 'api!12:', 'web!3;api!12', f'[api!12]({U % 12})', f'{U % 12}.'])
+@pytest.mark.parametrize('name', ['api!12', 'api!12:', 'web!3;api!12', f'[api!12]({U % 12})', f'{U % 12}.', f'`{U % 12}`', f'<{U % 12}>', f'{U % 12}:src/a.ts'])
 def test_buildy_a_follow_up_with_the_short_name_goes_to_its_own_mr(name):
     two = built(1, mrs=[{'url': U % n, 'repo': 'api', 'merged': False} for n in (1, 12)])
     out, _ = buildy({'build:a': two, 'review:a': {'findings': [finding(name, sev='should-fix'), finding('g/api!1', line=2, sev='nit')]}, 'followups:a': {'ok': True, 'output': 'ok'}}, config=OFF)
