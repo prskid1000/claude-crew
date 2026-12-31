@@ -330,6 +330,10 @@ def test_no_check_after_the_board_marks_a_waiting_agent(kit_env, monkeypatch):
     monkeypatch.setattr(kit_admin, 'weekly_tests', lambda idle: [])
     monkeypatch.setattr(sv, 'mark_left', lambda e, *a, **k: pytest.fail(f"marked {e['agent']}"))
     sv.sec_tracker_checks(sw)
+    sw.pct = 99   # the clean-up at high memory names what it could not remove
+    monkeypatch.setattr(sv.proc, 'kit_cmd', lambda *a, **k: sv.proc.ExeResult(0, 'freed 1 MB\nFAILED old folder: W:/x: in use\n', ''))
+    sv.sec_tracker_checks(sw)
+    assert [f['level'] for f in sw.flags if 'cleanup: ' in f['what']] == ['INFO', 'WATCH']
 
 
 def test_a_new_red_item_rings_the_box_once(kit_env, monkeypatch, capsys):
