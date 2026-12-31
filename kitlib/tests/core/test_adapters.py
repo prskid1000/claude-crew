@@ -478,8 +478,8 @@ def test_served_browser(engines, monkeypatch):   # a real headless chromium: one
     tok, held = osp.join(d, f'pw-{port}.token'), []
     try:
         a = ep.pw_served('chromium', {}, {'width': 9, 'height': 9}, [], port, d)
-        held = [c.pid for c in psutil.net_connections('tcp') if c.pid and c.laddr and c.laddr.port == port and c.status == 'LISTEN']
-        held += [k.pid for x in held for k in psutil.Process(x).children(recursive=True)]   # chrome children too: the leak was theirs
+        held = [psutil.Process(c.pid) for c in psutil.net_connections('tcp') if c.pid and c.laddr and c.laddr.port == port and c.status == 'LISTEN']
+        held += [k for x in held for k in x.children(recursive=True)]   # chrome children too: the leak was theirs
         for _ in range(20):   # the server writes its token just after the port opens: a client can connect first
             if osp.exists(tok):
                 break
@@ -493,11 +493,14 @@ def test_served_browser(engines, monkeypatch):   # a real headless chromium: one
     finally:
         browser.kill_session(port)
     for _ in range(30):   # the server polls its .used every 5 s
-        if not osp.exists(tok) and not [x for x in held if psutil.pid_exists(x)]:
+        if not osp.exists(tok):
             break
         time.sleep(0.5)
+    end = time.time() + 15   # the token goes once the tree is killed: a killed browser process needs a moment more on a loaded machine
+    while (left := [p for p in held if p.is_running()]) and time.time() < end:   # pid and start time: a pid given to another program is none of ours
+        time.sleep(0.25)
     assert re.match(r'^[0-9a-f]{48}$', t1) and same and not osp.exists(tok) and not osp.exists(osp.join(d, f'pw-{port}.used'))
-    assert held and not [x for x in held if psutil.pid_exists(x)]   # the browser server's process tree ends with it
+    assert held and not left   # the browser server's process tree ends with it
 
 
 # ---- login surfaces (parity.json login): api, app and web share the login pair: a secret:<name> ref, a profile's login + store secret + tenant
