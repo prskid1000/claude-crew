@@ -475,7 +475,7 @@ def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys, monkeypatch):
     assert code == 1 and 'does not match the decisions log' in out
     jsonio.write_state(osp.join(dd, f'{i}.json'), {**real, 'item': 'svc-prod'}, 2)
     assert decide.decide('check', id_=i, gate='deploy', item='svc-prod') == 1
-    for k, v in (('ask', 'Deploy svc-y now?'), ('question', 'Deploy svc-y now?'), ('files', ['z.java']), ('options', [{'key': 'A', 'label': 'z'}]), ('source', 'rule'), ('branches', ['b']), ('task', 'T-9'), ('list', ['svc-z']), ('commit', 'f' * 40), ('supersedes', 'dec-z'), ('noGate', True)):
+    for k, v in (('ask', 'Deploy svc-y now?'), ('question', 'Deploy svc-y now?'), ('files', ['z.java']), ('options', [{'key': 'A', 'label': 'z'}]), ('source', 'rule'), ('branches', ['b']), ('task', 'T-9'), ('list', ['svc-z']), ('commit', 'f' * 40), ('supersedes', 'dec-z'), ('noGate', True), ('kind', 'scope')):
         assert decisions.no_word({**real, k: v}), k   # the words he answered were changed
     jsonio.write_state(osp.join(dd, f'{i}.json'), real, 2)
     assert chk(i)[0] == 0 and not decisions.no_word(real) and decisions.no_word({**real, 'kind': 'envfix'})
