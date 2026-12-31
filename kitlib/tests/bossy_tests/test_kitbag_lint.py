@@ -87,7 +87,7 @@ def test_lint_hook_completes_earlier_rows(kitbag, tmp_path, monkeypatch, capsys)
     import types
     def hook(k, rows, flags):
         rows[:] = [(c, w, m + ' + hint') for c, w, m in rows]
-    k = types.SimpleNamespace(dir=str(tmp_path), files=[], texts={}, local_only=[])
+    k = types.SimpleNamespace(dir=str(tmp_path), files=[], texts={}, repo_files=[], local_only=[])
     for name, v in {'load': lambda kit: k, 'graph': lambda k: None, 'lint': lambda *a: [('BUDGET', 'f.md', 'too big')], 'lint_side': lambda *a: {}, 'LINT_HOOKS': [hook]}.items():
         monkeypatch.setattr(kitbag, name, v)
     assert kitbag.cmd_lint([str(tmp_path), '--summary', '--json', str(tmp_path / 'p.json')]) == 1
