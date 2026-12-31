@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L18-67 steps · L70-156 merge order · L159-399 gate · L402-564 process docs · L567-581 waits · L584-638 api budget ·
-  L641-1128 deploy words
+Sections: L18-67 steps · L70-156 merge order · L159-401 gate · L404-566 process docs · L569-583 waits · L586-640 api budget ·
+  L643-1130 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -196,7 +196,7 @@ def assert_merge_allowed(a):
     repo = unquote(str(a.get('repo') or ''))
     if not dm and (why := standing_no(repo, a.get('n'), _branch_of(repo, a.get('n')))):   # each branch: his no holds where nothing goes live too
         raise stops.Stopped(f"HELD {a.get('repo')}!{a.get('n')}: {why}")
-    if not dm and (any_live() or some_repo_mr_only()):   # a numeric id hides a held repo too
+    if not dm and (any_live() or some_repo_mr_only() or setting('holdMerge', None)):   # a numeric id hides a held repo too
         known = config.repo_row(_checkout_name(repo))
         if not known or live_targets(repo):
             q = {k: a[k] for k in ('repo', 'n', 'type') if a.get(k)}
@@ -208,6 +208,8 @@ def assert_merge_allowed(a):
                 repo = u['repo'] if u else repo
             if why := live_hold(repo, a.get('n'), str(m.get('target_branch') or ''), str(a.get('sha') or '')):
                 raise stops.Stopped(why)
+    if not dm and not mr_only() and not repo_mr_only(repo) and merge_held(repo):
+        raise stops.Stopped(f"HELD {repo}!{a.get('n')}: held (holdMerge): a person merges it")
     if not mr_only() and not repo_mr_only(repo):
         return
     g = None
