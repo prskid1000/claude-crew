@@ -6,8 +6,8 @@ it started lives (runner_children), then freed at the next look of a waiting run
 A run's leases also stand in the gate ledger (crafty.py check counts them, SLOT_GB each).
 Order (one pool.lock holder decides): 1. the train (kind train; a land conductor's train_hold) is served first, from every free slot;
 2. agent and idle runs wait while a train runs or waits; together they hold at most slots - 1 (one slot stays free for the train, so it
-never waits behind them; a train waits only for its own earlier run). Each free slot goes to the waiting agent holding the fewest, then
-the oldest. A set number: an agent run takes at most RUN_SLOTS; auto: one that waits alone takes all it wants. A wide run (idle) also waits for no other agent lease. Queued past wait_minutes -> None (kit_tests.py QUEUED-SKIP).
+never waits behind them; a train waits only for its own earlier run). Each free slot goes to a waiting landing job (KIT_TESTS_LANDING), then the
+agent holding the fewest, then the oldest. A set number: an agent run takes at most RUN_SLOTS; auto: one that waits alone takes all it wants. A wide run (idle) also waits for no other agent lease. Queued past wait_minutes -> None (kit_tests.py QUEUED-SKIP).
 auto (_auto): <root>/auto.json = {n: the count now, grow: open, at: the last new slot or grant, seen, cpu, freeGB}, changed by waiting runs only:
 each averages the CPU over SAMPLE_S s outside pool.lock before it may take a slot. An empty pool offers all that fits the free CPU and
 memory; a pool in use one more slot, then none until that one's load shows (SETTLE_S). Closed at CPU_STOP or near the build gate's
@@ -205,7 +205,7 @@ def _grant(me, live, waiting, n, cap=False):
     if runs and 'agent' not in runs[0]:   # an older checkout's run: it goes by age under its fixed 5; nobody passes it
         return []
     hold, got = collections.Counter(o.get('agent') for o in live.values()), collections.Counter()
-    turn = lambda w: (hold[w.get('agent')], str(w.get('at')), w['pid'])
+    turn = lambda w: (not w.get('landing'), hold[w.get('agent')], str(w.get('at')), w['pid'])
     order = sorted((w for w in runs if 'agent' in w), key=turn)   # an older checkout's run further back: no slot waits for it
     wide = next((i for i, w in enumerate(order) if w['kind'] == 'wide'), len(order))
     if order and wide == 0:   # its turn: it runs alone, nobody passes it
@@ -229,7 +229,7 @@ def acquire(kind, want, tree='', kit='', wait_minutes=60.0, say=print, rt=None, 
         from .proc import git
         branch = (git(kit, 'rev-parse', '--abbrev-ref', 'HEAD').out or '').strip() if kit else ''
     rt, who = rt or root(), agent or os.environ.get('KIT_AGENT', '') or branch or 'kit-tests'
-    me = {'kind': kind, 'pid': os.getpid(), 'pidStart': pid_start(os.getpid()), 'at': paths.kit_stamp(), 'want': max(1, int(want)), 'agent': who}
+    me = {'kind': kind, 'pid': os.getpid(), 'pidStart': pid_start(os.getpid()), 'at': paths.kit_stamp(), 'want': max(1, int(want)), 'agent': who, 'landing': bool(os.environ.get('KIT_TESTS_LANDING'))}
     qf = osp.join(rt, 'queue', f'{me["pid"]}.json')
     os.makedirs(osp.dirname(qf), exist_ok=True)
     write_atomic(qf, json.dumps(me))

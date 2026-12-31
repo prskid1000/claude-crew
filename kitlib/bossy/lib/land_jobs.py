@@ -3,7 +3,7 @@ Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <f
 Steps: tests, board, landing (the train), rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L15-91 record · L94-213 finish · L216-260 holds · L263-477 steps · L480-492 messages · L495-567 server"""
+Sections: L15-91 record · L94-213 finish · L216-260 holds · L263-478 steps · L481-493 messages · L496-568 server"""
 import contextlib, glob, json, os, re, secrets, subprocess, sys, time, types
 import os.path as osp
 
@@ -277,7 +277,8 @@ def tests_log(branch):
 
 
 def _kit_tests(j):
-    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(j['dir'], 'kitlib', 'tests', 'kit_tests.py')], timeout=3 * 3600, cwd=j['dir'])   # param-ok: hang bound
+    r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(j['dir'], 'kitlib', 'tests', 'kit_tests.py')], timeout=3 * 3600, cwd=j['dir'],   # param-ok: hang bound
+                      env={**os.environ, 'KIT_TESTS_LANDING': '1'})   # its runs go first in the test slot queue
     out = (r.out or '') + (r.err or '')
     with contextlib.suppress(OSError), open(tests_log(j['branch']), 'w', encoding='utf-8') as fh:
         fh.write(out)
