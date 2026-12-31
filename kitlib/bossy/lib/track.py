@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-61 helpers · L64-132 refs · L135-1320 track · L1323-1367 rebuild · L1370-1384 verb"""
+Sections: L16-69 helpers · L72-140 refs · L143-1353 track · L1356-1410 rebuild · L1413-1427 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -22,10 +22,16 @@ def proj_path(repo):
     return f'{g}/{repo}' if g else None
 
 
-def find_task_mrs(task, repos=None, recent=False, partial=False):
+def is_revert(title):
+    """An MR that takes a change out (the host's Revert button); the revert of a revert brings it back."""
+    m = re.match(r'(?i)(?:draft:\s*)?((?:revert\s+")+)', str(title or '').strip())
+    return bool(m) and len(re.findall(r'(?i)revert', m[1])) % 2 == 1
+
+
+def find_task_mrs(task, repos=None, recent=False, partial=False, undone=None):
     """Find open or merged MRs whose title or source branch contains the tagged task id (`-> ['repo!n', ..]`);
     recent: only the repo's newest 100 (one memoised list for every task: a rediscovery finds new MRs there, no search per task).
-    None: a list was not read, so an MR may be missing (partial: what was read)."""
+    None: a list was not read, so an MR may be missing (partial: what was read). A revert is none of them: it goes to the list undone."""
     c = config.conf()
     tagged = f'{c.tracker_tag}{task}'
     rx = re.compile(f'(?i){re.escape(tagged)}(?![A-Za-z0-9])')
@@ -42,7 +48,9 @@ def find_task_mrs(task, repos=None, recent=False, partial=False):
         if rows is None and not partial:
             return None
         rows = list(rows or []) + [m for m in newest if m and rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]
-        out += [f"{r}!{m['iid']}" for m in rows if m and m.get('iid') and m.get('state') != 'closed']
+        for m in rows:
+            if m and m.get('iid') and m.get('state') != 'closed':
+                (([] if undone is None else undone) if is_revert(m.get('title')) else out).append(f"{r}!{m['iid']}")
     return list(dict.fromkeys(out))
 
 
@@ -161,7 +169,7 @@ def failed_at(task, up=True):
 
 
 def _after(refs, since, opened=False):
-    """One of these MRs merged after since (opened: or is open); an unread one proves nothing."""
+    """One of these MRs merged after since (opened: or is open); an unread one proves nothing, a revert is no fix."""
     for m in reversed(refs):
         repo, _, n = str(m).rpartition('!')
         try:
@@ -169,9 +177,25 @@ def _after(refs, since, opened=False):
         except Exception:
             continue
         at = util.parse_at(r.get('merged_at'))
+        if is_revert(r.get('title')):
+            continue
         if opened and r.get('state') == 'opened' or at and at > since:
             return True
     return False
+
+
+def taken_out(o):
+    """The merged revert of this task with no MR of it merged since, '' = none. One that cannot be read holds too."""
+    for ref in (o or {}).get('reverts') or []:
+        repo, _, n = str(ref).rpartition('!')
+        try:
+            r = host.invoke('mr.get', {'repo': proj_path(repo), 'n': n}) or {}
+        except Exception:
+            r = {}
+        at = util.parse_at(r.get('merged_at'))
+        if not r or at and not _after(_linked(o), at):
+            return ref
+    return ''
 
 
 def fix_mrs(task, o):
@@ -355,6 +379,9 @@ class _Track:
                             o.pop(k, None)
                     off = [str(x.get('mr')) for x in cur.get('removed') or [] if isinstance(x, dict)]
                     rm = [r for r in _uniq(list(o.get('routedMrs') or []) + list(cur.get('routedMrs') or [])) if norm_ref(r) not in off]
+                    for k in ('fixedMrs', 'mergedMrs'):
+                        if o.get(k):
+                            o[k] = [r for r in o[k] if norm_ref(r) not in off]
                     if rm:
                         o['routedMrs'] = rm
                     else:
@@ -742,7 +769,7 @@ class _Track:
             for k in ('mergeAfter', 'statedAfter'):
                 c[k] = [x for x in c.get(k) or [] if not any(norm_ref(y) in refs for y in str(x).split('>', 1))]
             late = c.get('unjudged') or {}
-            for d, k in ((c, 'routedMrs'), (late, 'mrs')):   # a wrong MR is no fix
+            for d, k in ((c, 'routedMrs'), (c, 'fixedMrs'), (c, 'mergedMrs'), (late, 'mrs')):   # a wrong MR is no fix
                 if d.get(k):
                     d[k] = [r for r in d[k] if norm_ref(r) not in refs]
             if late and not late.get('mrs'):
@@ -1081,8 +1108,11 @@ class _Track:
             if not config.conf().tracker_repos and not o['mrs'] and not quiet:
                 self.say(f'CONFIG {tk}: -Discover needs "trackerRepos" in kit.local.json (or register MRs: bossy.py track add -Task {tk} -Mrs <repo>!<iid>)')
             if not o['mrs'] or not o.get('discoveredAt') or _mins(o['discoveredAt']) >= 30:
-                got = find_task_mrs(tk, recent=bool(o.get('discoveredAt')))   # API budget: one search per task, then the shared newest list
+                und = []
+                got = find_task_mrs(tk, recent=bool(o.get('discoveredAt')), undone=und)   # API budget: one search per task, then the shared newest list
                 found = [r for r in got or [] if r not in o['mrs']]
+                if und:
+                    o['reverts'] = _uniq([*(o.get('reverts') or []), *und])
                 now = self.task_status(tk) if found else ''
                 if got is None:   # no time written: the same search again; what is known is still checked and reported
                     unlisted = f'HOLD {tk}: its MRs were not read ({" ".join(host.LAST_ERROR.split())[:120]}), asked again next run'
@@ -1141,6 +1171,9 @@ class _Track:
             self.save(o, run=True)
         if off:   # merged into another feature branch: on no main line, on no server
             self.hold(f"HOLD {tk}: {'; '.join(off.values())}")
+            return
+        if out_by := taken_out(o):
+            self.hold(f"HOLD {tk}: its change was taken out by {out_by} (or that MR was not read): it goes on once a newer MR of it merged")
             return
         planned = self.planned(o)
         from bossy.lib import outcomes
@@ -1343,7 +1376,7 @@ def rebuild(t):
             t.say(f'skip {r} : use <group/repo> or set "gitHostGroup"')
             continue
         for m in host.invoke('mr.list', {'repo': pp, 'search': tag, 'searchIn': 'title,source_branch', 'state': 'all', 'updated_after': since, 'per_page': 100}) or []:
-            if not m or m.get('state') == 'closed':
+            if not m or m.get('state') == 'closed' or is_revert(m.get('title')):
                 continue
             hit = re.search(rf'(?i){re.escape(tag)}(?P<id>[A-Za-z0-9]+)', f"{m.get('source_branch')} {m.get('title')}")
             if hit:
@@ -1352,10 +1385,20 @@ def rebuild(t):
                 e['states'].append(m.get('state'))
     n = n_done = 0
     for i, e in found.items():
-        if t.load(i) and not f['force']:
-            continue
-        o = {'task': i, 'mrs': e['mrs'], 'onMerged': ['promoted'], 'discover': True, 'done': False, 'created': _stamp(), 'rebuilt': True}
-        if all(s == 'merged' for s in e['states']) and tracker.status_is(t.task_status(i), ['promoted', 'inTest', 'closed']):
+        old = t.load(i)
+        if old:   # merged into: its hold, routes, wave and dates stay
+            off = [x.get('mr') for x in old.get('removed') or [] if isinstance(x, dict)]
+            new = [r for r in e['mrs'] if r not in [*(old.get('mrs') or []), *off]]
+            if not f['force'] or not new:
+                continue
+            o = {**old, 'mrs': [*(old.get('mrs') or []), *new]}
+            if o.get('done'):
+                o['done'], o['reopenedAt'] = False, _stamp()
+                for k in ROUND_FIELDS:
+                    o.pop(k, None)
+        else:
+            o = {'task': i, 'mrs': e['mrs'], 'onMerged': ['promoted'], 'discover': True, 'done': False, 'created': _stamp(), 'rebuilt': True}
+        if not old and all(s == 'merged' for s in e['states']) and tracker.status_is(t.task_status(i), ['promoted', 'inTest', 'closed']):
             o['done'], o['doneAt'] = True, _stamp()
             n_done += 1
         t.save(o)

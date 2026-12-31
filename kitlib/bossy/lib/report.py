@@ -2,7 +2,7 @@
 Usage: bossy.py report -Run <id> [-Detail] [-Stopped] [-Json] [-Session] · audit [-Run <run | wf id>] [-Agent] [-Task] [-Since 2h|3d|<time>] [-Last N] [-All] [-Json]
 Library: wave_report(run, session='', stopped=False) -> the wave dict (written to waves/<run>.json) or None (track reads it).
 Exit codes: 0 ok · 1 workflow not found · 2 usage (bad -Since).
-Sections: L13-187 report · L190-312 audit"""
+Sections: L13-190 report · L193-315 audit"""
 import re
 import os.path as osp
 
@@ -43,11 +43,14 @@ def wave_report(run, session='', stopped=False):
     if stopped:
         running = []
     agents, findings, qa, learn = {}, [], {}, None
-    for e in (e for e in ev if e.get('type') == 'result'):
+    fixed_at = {}   # agent -> its last fix result: what a review said before it is addressed
+    for n, e in enumerate(e for e in ev if e.get('type') == 'result'):
         kind, _, rest = str(label.get(e.get('agentId')) or '').partition(':')
         i, r = rest.split('@')[0], e.get('result')
         if kind in ('build', 'fix'):
             p = agents.get(i)
+            if kind == 'fix' and isinstance(r, dict):
+                fixed_at[i] = n
             if isinstance(r, dict):
                 rm = [m for m in _mrs(r.get('mrs'))]
                 urls = [_nu(m.get('url')) for m in rm]
@@ -72,8 +75,8 @@ def wave_report(run, session='', stopped=False):
                     if _nu(m.get('url')) == _nu(sm.get('url')) and sm.get('mergeState'):
                         m['mergeState'] = str(sm['mergeState'])
                         m['merged'] = sm['mergeState'] == 'MERGED'
-        elif kind == 'review' and isinstance(r, dict):
-            findings += [{'agent': i, **{k: f.get(k) for k in ('severity', 'file', 'line', 'problem', 'fix', 'mr')}} for f in r.get('findings') or [] if isinstance(f, dict)]
+        elif kind in ('review', 'migration-review') and isinstance(r, dict):
+            findings += [{'agent': i, '_n': n, **{k: f.get(k) for k in ('severity', 'file', 'line', 'problem', 'fix', 'mr')}} for f in r.get('findings') or [] if isinstance(f, dict)]
         elif kind in ('test', 'retest') and isinstance(r, dict) and r.get('checks'):
             c = [x for x in r['checks'] if isinstance(x, dict)]
             qa[i] = {'checks': len(c), 'pass': sum(x.get('result') in ('PASS', 'PASS_WITH_NOTE') for x in c), 'fail': sum(x.get('result') == 'FAIL' for x in c),
@@ -82,9 +85,9 @@ def wave_report(run, session='', stopped=False):
             qa[i]['published'] = bool((r or {}).get('ok')) if isinstance(r, dict) else False
         elif kind == 'learn':
             learn = r
-    fixed = lambda f: (agents.get(f['agent']) or {}).get('fixedRound')
-    addressed = [f for f in findings if f.get('severity') != 'nit' and fixed(f)]
-    open_ = [f for f in findings if f.get('severity') != 'nit' and not fixed(f)]
+    addressed, open_ = [], []
+    for f in (f for f in findings if f.get('severity') != 'nit'):
+        (addressed if f.pop('_n') < fixed_at.get(f['agent'], -1) else open_).append(f)
     try:
         armed = jsonio.read_tracking().get('automerge') or {}   # the kit's own merge-when-green list
     except Exception:   # an unreadable tracking file never costs the report

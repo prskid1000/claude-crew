@@ -3,11 +3,11 @@ idle-resource cleanup hooks (leases, locks, agent dirs, task files, scratch tree
 actions list, gone(path, why), old(path, hours)). Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED), bossy.lib.hooks and bossy.py release; no CLI of its own. Exit codes: none (library).
 
-Sections: L18-117 release · L120-274 cleanup"""
+Sections: L18-117 release · L120-288 cleanup"""
 import datetime, glob, json, os, re
 import os.path as osp
 
-from _kit import config, gate, jsonio, leases, locks, os_, params, paths, proc
+from _kit import config, gate, jsonio, leases, locks, log, os_, params, paths, proc
 from _kit.clock import parse as _dt
 from bossy.lib import util
 from bossy.lib.supervise_resources import (
@@ -231,9 +231,18 @@ def scratch_trees(p, depth=3):
     return [s for x in subs for s in scratch_trees(x, depth - 1)] if depth > 0 else []
 
 
+_WAY_BACK = re.compile(r'(?i)^resume.*\.json$|-brief\.md$')   # checkpoints and briefs: what a start after a stop or crash reads
+
+
 def cleanup_agent_dirs(ctx):
     """work/agents/<id>: kit tree copies and pytest temps idle 24+ h go (agents' compares and test runs, rule-minimal-disk); then a
-    folder over cleanup.agentDirMaxMB loses its entries idle 24+ h, oldest first."""
+    folder over cleanup.agentDirMaxMB loses entries idle 24+ h, largest first: never the way back of its work, and none when that cannot reach the cap."""
+    from bossy.lib import crash
+    full, kept = lambda p: osp.normcase(osp.abspath(p)), None
+
+    def stays(p):
+        q = full(p)
+        return any(k == q or k.startswith(q + os.sep) for k in kept) or any(_WAY_BACK.search(f) for f in ([osp.basename(p)] if osp.isfile(p) else [f for _, _, fs in os_.walk(p) for f in fs]))
     cap = _p('cleanup.agentDirMaxMB') * 2 ** 20
     peak = 0
     for ad in (x for x in glob.glob(osp.join(glob.escape(paths.kit_path('agents')), '*')) if osp.isdir(x)):
@@ -248,14 +257,19 @@ def cleanup_agent_dirs(ctx):
         peak = max(peak, total)   # the run's largest folder, before pruning
         if total <= cap:
             continue
-        for pt, sz in sorted(parts, key=lambda x: osp.getmtime(x[0])):
+        kept = crash.kept() if kept is None else kept
+        may = [] if full(ad) in kept else [(pt, sz) for pt, sz in parts if ctx.old(pt, 24) and not stays(pt)]
+        went = []
+        for pt, sz in sorted(may, key=lambda x: -x[1]) if total - sum(s for _, s in may) <= cap else []:
             if total <= cap:
                 break
-            if ctx.old(pt, 24):
-                ctx.gone(pt, f'agent folder over {int(cap / 2 ** 20)} MB')
-                total -= sz
+            ctx.gone(pt, f'agent folder over {int(cap / 2 ** 20)} MB')
+            total -= sz
+            went.append(osp.basename(pt))
+        if went and not ctx.dry_run:
+            log.write_log('calls', 'cleanup-agent-dir', {'path': ad, 'gone': went})
         if not ctx.dry_run and total > cap:
-            ctx.actions.append({'mb': 0, 'why': f'OVER CAP agent folder {int(total / 2 ** 20)} MB > {int(cap / 2 ** 20)} MB, all of it written in the last 24 h', 'path': ad})
+            ctx.actions.append({'mb': 0, 'why': f'OVER CAP agent folder {int(total / 2 ** 20)} MB > {int(cap / 2 ** 20)} MB: what is idle and not needed to go on is too little, nothing removed', 'path': ad})
     if not ctx.dry_run and peak:
         params.add_obs('cleanup.agentDirMaxMB', peak / 2 ** 20)
 

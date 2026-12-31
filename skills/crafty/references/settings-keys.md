@@ -132,7 +132,7 @@ type host (default: the git host's pipelines) / a CI adapter name / command (com
 maxBrowserProfiles: profiles kept; worktreeDays (7): idle days before a clean worktree with a gone upstream goes; idleDaemons: idle build daemons to stop [{process, match, label, busyKinds}]
 | Key | Default | Type | Description |
 |---|---|---|---|
-| `cleanup.agentDirMaxMB` | 1024 | number MB | Size cap per agent work folder; above it oldest entries idle 24 h+ are deleted; higher = more kept |
+| `cleanup.agentDirMaxMB` | 1024 | number MB | Size cap per agent work folder; above it the largest entries idle 24 h+ are deleted, never checkpoints and briefs; higher = more kept |
 | `cleanup.idleDaemonMinutes` | 10 | number min | Age at which configured build daemon stops while no build of its kind runs; higher = warm longer |
 | `cleanup.idleDaemons` |  | any | Build daemons stopped when idle past cleanup.idleDaemonMinutes; items {match, process, busyKinds, label} |
 | `cleanup.maxBrowserProfiles` | 4 | number | Test browser profiles cleanup keeps; older unused ones are deleted; higher = more disk used (count) |

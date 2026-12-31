@@ -129,6 +129,7 @@ def test_stop_and_start_verbs_of_one_task(crew, capsys, monkeypatch):
     from _kit import log
     from bossy.lib import start, stop, util
     monkeypatch.setitem(log.CALL, 'who', {'run': 'other-run', 'agent': '', 'task': ''})   # the command line's own names are not the MRs'
+    jsonio.write_state(paths.osp.join(paths.kit_path('launches', create=True), 'o.json'), {'runId': 'o', 'script': 'buildy.js', 'args': {'run': 'other-run'}, 'at': paths.kit_stamp()})
     assert stop.stop(run='other-run', wait=0) == 0 and crew == [] and len(jsonio.read_tracking()['automerge']) == 2
     stops.clear_stops(['stop-1'])
     monkeypatch.setitem(log.CALL, 'who', {'run': '', 'agent': '', 'task': 'abc12345'})
@@ -558,3 +559,32 @@ def test_a_broken_stop_file_stops_everything_until_start_all(fake, damage):
     assert stops.stop_for(run='other')['id'] == stops.BROKEN
     stops.clear_stops([s['id'] for s in stops.stops()])
     assert stops.stops() == []
+
+
+def test_a_stop_of_a_run_holds_its_own_work_only(crew, capsys, monkeypatch):
+    from bossy.lib import release_cleanup, start, stop
+    row = lambda f, **k: jsonio.write_state(paths.osp.join(paths.kit_path('board', create=True), f'{f}.json'), {'type': 'devy', 'session': f, 'status': 'working', 'beat': paths.kit_stamp(), **k})
+    wt = [paths.osp.join(paths.kit_path('tmp', create=True), n) for n in ('one', 'two')]
+    for w in wt:
+        paths.os.makedirs(w, exist_ok=True)
+    monkeypatch.setattr(start, 'wt_state', lambda w: {'branch': f'feat/{paths.osp.basename(str(w))}'})
+    row('o1', agent='devy-7', run='old', status='left', beat='2026-12-01T10:00:00Z', worktrees=wt)
+    row('o2', agent='devy-8', run='old')
+    row('n1', agent='devy-7', run='new', worktrees=[wt[0]])   # its name and its worktree, used again by another run
+    ended = []
+    monkeypatch.setattr(release_cleanup, 'stop_agent_builds', lambda a, *x: ended.append(a) or [])
+    assert stop.stop(run='old', wait=0) == 0
+    s = stops.stops()[0]
+    assert s['branches'] == ['feat/two'] and s['agents'] == ['devy-8'] and ended == ['devy-8']
+    assert stops.stop_for(agent='devy-8') and not stops.stop_for(agent='devy-7')
+
+
+def test_a_stop_takes_a_run_id_and_refuses_an_unknown_name(crew, capsys):
+    from bossy.lib import start, stop
+    jsonio.write_state(paths.osp.join(paths.kit_path('launches', create=True), 'wf_1.json'), {'runId': 'wf_1', 'script': 'buildy.js', 'args': {'run': 'wave-1'}, 'at': paths.kit_stamp()})
+    assert stop.stop(run='wave-l', wait=0) == 1 and not stops.stops()
+    out = capsys.readouterr().out
+    assert 'nothing is known by the name wave-l' in out and 'r1' in out and not out.startswith('STOPPED')
+    assert stop.stop(run='wf_1', wait=0) == 0 and stops.stops()[0]['name'] == 'wave-1' and stops.stop_for(run='wave-1')
+    start.start(run='wf_1')
+    assert not stops.stops()

@@ -91,6 +91,10 @@ def test_the_land_train_branch_is_no_orphan(kit_env, origin_clone):
     git(wt, 'add', 'h.txt')
     git(wt, 'commit', '-q', '-m', 'more', env=old)
     assert rows()['late-.claude'] == ('ACT', False)
+    for brief in ('', 'D:/b/handoff.md'):   # handoff is the row's token budget, handoffBrief the file
+        orphans.orphan_work(kit=str(kc), board=[{'agent': 'k', 'run': 'late', 'status': 'left', 'handoff': 400000, 'handoffBrief': brief}], grace_min=0)
+        said = next(r for r in orphans.orphan_records(str(kc)) if r['branch'] == 'kit/late')['relaunch']
+        assert '400000' not in said and ('its handoff D:/b/handoff.md' in said) is bool(brief)
     git(kc, 'worktree', 'remove', '--force', str(wt))
     git(kc, 'checkout', '-q', '-b', 'kit/ren')   # a rename: main got the new file but kept the old one
     git(kc, 'mv', 'f.txt', 'g.txt')

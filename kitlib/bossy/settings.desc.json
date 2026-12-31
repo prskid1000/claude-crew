@@ -63,7 +63,7 @@
   "check.typecheckSec": "Limit for precheck's typecheck of each changed TypeScript package; higher = slow typechecks finish",
   "check.customStepSec": "Limit for one steps.custom run command at phase boundary; past it step FAILs; higher = longer custom steps",
   "ci.waitMinutes": "How long pipes waits for MR pipelines when no -MaxMinutes is given; higher = slower pipelines awaited",
-  "cleanup.agentDirMaxMB": "Size cap per agent work folder; above it oldest entries idle 24 h+ are deleted; higher = more kept",
+  "cleanup.agentDirMaxMB": "Size cap per agent work folder; above it the largest entries idle 24 h+ are deleted, never checkpoints and briefs; higher = more kept",
   "cleanup.idleDaemonMinutes": "Age at which configured build daemon stops while no build of its kind runs; higher = warm longer",
   "cleanup.qaRunsMaxMB": "Size cap of the QA run folders; above it the oldest idle runs lose their media; 0 = no cap",
   "cleanup.worktreeDays": "Idle days before sweep removes worktree whose upstream branch is gone; higher = kept longer",
