@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L21-61 helpers · L64-175 kinds · L178-264 the kit table (dec-60) · L267-467 naming (owner 2026-11-24) ·
-  L470-523 branches · L526-786 tags (kitbag.py naming tags) · L789-978 items · L981-1078 move · L1081-1085 scopes ·
-  L1088-1109 moved
+  L470-523 branches · L526-788 tags (kitbag.py naming tags) · L791-980 items · L983-1080 move · L1083-1087 scopes ·
+  L1090-1111 moved
 """
 import contextlib, glob, importlib, io, os, os.path as osp, re, sys
 
@@ -730,6 +730,8 @@ def _retag(id, out_f, dry):
             tk = _d(tracker.get_task(r['id']))   # as it is now: a person's edit since the plan stays
             if not tk.get('name'):
                 raise RuntimeError('not readable')
+            if _s(tk.get('name')) != _s(seen[r['id']].get('name')):
+                raise RuntimeError('renamed since the plan')   # the rerun plans its new name
             nd, od = text_after(r, tk), _s(tk.get('description')).replace('\r\n', '\n').rstrip()
             if nd != od:
                 tracker.set_description(r['id'], nd, resolved=True)

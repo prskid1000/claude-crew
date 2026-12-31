@@ -280,13 +280,13 @@ def slot(monkeypatch, tmp_path):
     monkeypatch.setattr(P.paths, 'kit_path', lambda name, *a, **kw: (kit / name).mkdir(parents=True, exist_ok=True) or str(kit / name))
     monkeypatch.setattr(L, 'lease_session', lambda *a: '')
     P.paths.kit_path('wt-slots')
-    f = kit / 'wt-slots' / 's.json'
+    f = kit / 'wt-slots' / 'slot.json'
 
     def release():
         f.write_text(json.dumps({'slot': 'S', 'n': 1, 'repo': str(r), 'path': str(s), 'branch': 'f/x', 'agent': 'me'}), encoding='utf-8')
         P.wt_release(SimpleNamespace(agent='', dir=str(s), repo='', session='', force=False, reason=''))
         return json.loads(f.read_text(encoding='utf-8')) if f.exists() else None
-    return SimpleNamespace(r=r, s=s, release=release)
+    return SimpleNamespace(r=r, s=s, release=release, row=f)
 
 
 @pytest.mark.real
@@ -314,6 +314,47 @@ def test_release_parks_a_stopped_rebase_under_its_branch(slot, capsys):
     lease = slot.release()
     assert lease['parked'] and lease['branch'] == 'f/x' and 'wt lease -Branch f/x' in capsys.readouterr().out
     assert P.open_op(str(slot.s)) == ('rebase', 'f/x') and P.wt_dirty(str(slot.s)) == ['!! open rebase']
+
+
+@pytest.mark.real
+def test_a_lease_resumes_a_stopped_rebase_and_keeps_a_loose_commit(slot, monkeypatch, capsys):
+    from types import SimpleNamespace
+    git(slot.r, 'remote', 'add', 'origin', str(slot.r))
+    git(slot.r, 'fetch', '-q', 'origin')
+    P.set_meta(str(slot.s), 'slot', 1)
+    for k, v in (('resolve_wt_repo', lambda x: x), ('pool_size', lambda x: 1), ('_task_items', lambda: SimpleNamespace(naming_on=lambda: False)), ('_prior_gate', lambda *a, **k: None)):
+        monkeypatch.setattr(L, k, v)
+    lease = lambda br: P.wt_lease(SimpleNamespace(agent='me', repo=str(slot.r), branch=br, dir='', task='', session='s1', target='main', paths=[], override='', root='',
+                                                  wait_minutes=0, scope='', link_from='', dry_run=False))
+    row = lambda: json.loads(slot.row.read_text(encoding='utf-8'))
+    git(slot.s, 'commit', '-q', '--allow-empty', '-m', 'mine')
+    git(slot.s, 'rebase', '-q', '--exec', 'false', 'HEAD~1', check=False)   # stopped, clean
+    assert slot.release()['parked']
+    lease('f/x')
+    assert 'f/x: its rebase is still open' in capsys.readouterr().out and P.open_op(str(slot.s)) == ('rebase', 'f/x')
+    assert not row().get('parked') and row()['branch'] == 'f/x'
+    git(slot.s, 'rebase', '--abort')
+    git(slot.s, 'switch', '-q', '--detach')
+    git(slot.s, 'commit', '-q', '--allow-empty', '-m', 'loose')
+    sha = git(slot.s, 'rev-parse', 'HEAD').stdout.strip()
+    slot.row.unlink()   # a free slot
+    lease('f/y')
+    assert sha in git(slot.r, 'for-each-ref', '--format=%(objectname)', 'refs/kit/tips').stdout and git(slot.s, 'branch', '--show-current').stdout.strip() == 'f/y'
+
+
+@pytest.mark.real
+def test_release_in_a_bisect_or_a_loose_merge(slot, capsys):
+    """A bisect stops no switch: the slot is free. A merge on no branch names the way out: no lease could resume it."""
+    git(slot.s, 'commit', '-q', '--allow-empty', '-m', 'two')
+    git(slot.s, 'bisect', 'start', 'HEAD', 'main')
+    assert slot.release() is None
+    git(slot.s, 'bisect', 'reset')
+    git(slot.s, 'switch', '-q', '--detach')
+    git(slot.r, 'commit', '-q', '--allow-empty', '-m', 'main')
+    git(slot.s, 'merge', '-q', '--no-commit', '--no-ff', 'main')
+    assert slot.release()['parked']
+    out = capsys.readouterr().out
+    assert f'then wt release -Dir {slot.s}' in out and '<branch>' not in out
 
 
 @pytest.mark.real

@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-561 status roles"""
+Sections: L17-567 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -10,6 +10,7 @@ from _kit.config import conf, setting
 from _kit.fmt import text_of as _s
 from _kit.jsonio import read_state, update_task_index
 from _kit.paths import KITLIB, kit_path, task_file
+from _kit.stops import Stopped
 from crafty.lib.task_items import _d, _warn, tracked_scopes
 
 
@@ -391,7 +392,12 @@ def in_test_write(id, raw, status, proof, scope, say=True):
 def send_queued_status(id, status, back=''):
     """a queued status checked again when sent, with the -Back it was queued with; a task that cannot be read raises: the outbox keeps the entry."""
     tracker.clear_memo(id)
-    w = tracker.get_task(id)
+    try:
+        w = tracker.get_task(id)
+    except Stopped:
+        raise
+    except Exception as e:   # 'timed out': the outbox's word for try again
+        raise RuntimeError(f'tracker view {id}: timed out or no answer ({e}): its status is not checked, nothing sent') from e
     if not _d(w).get('status') and tracker.tr_can('view'):   # no view: get_task's empty stub
         raise RuntimeError(f'tracker view {id}: no answer (timed out or no such task): its status is not checked, nothing sent')
     sk = status_write(id, status, back, w)
