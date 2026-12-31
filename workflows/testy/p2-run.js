@@ -161,7 +161,7 @@ const CHECKS_SCHEMA = {
  },
  required: ['code', 'checks', 'findings', 'setup_changes', 'data_created', 'assumptions'],
 }
-const VERIFY_SCHEMA = { type: 'object', properties: { verdicts: { type: 'array', items: { type: 'object', properties: { id: _S,
+const VERIFY_SCHEMA = { type: 'object', properties: { skipped: dsc('true ONLY when seat acquire ended it (verdicts [])', _B), reason: dsc('skipped only: that seat line'), verdicts: { type: 'array', items: { type: 'object', properties: { id: _S,
  outcome: { type: 'string', enum: ['confirmed', 'refuted', 'inconclusive'], description: 'lead.md "Verify verdicts"' },
  attempts: dsc('how many times you ran the check', _I), observed: _S, evidence: _SA,
  basis: dsc('_verify evidence files, the log window read (UTC), or the code path (file:line); none'),
@@ -176,7 +176,7 @@ const AUDIT_SCHEMA = { type: 'object', properties: {
   part: dsc('with notExercised: that part of Expected'),
   sameAs: dsc('with defect: id of the FAIL check that already records this same defect'),
   reason: _S }, required: ['id', 'defect', 'reason'] } },
- newDefects: { type: 'array', items: { type: 'object', properties: { own: dsc('on the task\'s own changed screen/endpoint', _B), other: _B, screen: _S, what_was_done: dsc('sentences of 25 words at most, facts only'), observed: dsc('<= 40 words, sentences of 25 words at most: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA, from: dsc('the reclassify id (F1) this same defect answers') }, required: ['screen', 'what_was_done', 'observed', 'evidence'] } } },
+ newDefects: { type: 'array', items: { type: 'object', properties: { own: dsc('on the task\'s own changed screen/endpoint', _B), other: _B, screen: _S, what_was_done: dsc('sentences of 25 words at most, facts only'), observed: dsc('<= 40 words, sentences of 25 words at most: <observed> vs <expected>; <evidence>'), detail: dsc('the rest, no cap'), evidence: _SA, from: dsc('the reclassify id (F1) this same defect answers'), source: dsc('the note check or finding (F1) it was seen in') }, required: ['screen', 'what_was_done', 'observed', 'evidence', 'source'] } } },
  required: ['reclassify', 'newDefects'] }
 
 // ---- local: env and web / API blocks
@@ -338,26 +338,31 @@ Return ok=true when finalize exits 0 (published), else ok=false; output = its la
 // ---- run-item: one guide end to end
 // NOT_TESTED: stronger retry, then ENV-FIX (local) or failedTesting (shared env)
 const retryable = (c) => c.result === 'NOT_TESTED'
-const mergeFindings = (r1, r2) => [...new Set([...(r1.findings || []), ...(r2.findings || [])])]
 const ntShare = (r) => (r && r.checks.length ? r.checks.filter(retryable).length / r.checks.length : 1)
 const retryIds = (r) => [...new Set(r.checks.filter(retryable).map((c) => c.guideId || c.id))]
 const tag = (L) => (L ? '@' + L.name : '')
 const tally = (code, m = {}) => { const n = (k) => m[k] || 0; return `${code}: pass ${n('PASS') + n('PASS_WITH_NOTE')}/${Object.values(m).reduce((a, b) => a + b, 0) - n('OUT_OF_SCOPE')}, fail ${n('FAIL')}, not tested ${n('NOT_TESTED')}, out of scope ${n('OUT_OF_SCOPE')}, pending ${n('PENDING')}` }
-// a retry's results replace the NOT_TESTED checks it ran (still blocked: its env_fix)
 // verify: '<status> | <re-test> | <note audit>' (pokey.py VerifyStatus reads the status)
 const vJoin = (...parts) => parts.filter(Boolean).join(' | ')
 const ends = (t) => (t = String(t || '').trim(), !t || /[.!?]$/.test(t) ? t : `${t}.`)   // added text starts its own sentence (prose cap per sentence)
 const maxX = (cs) => Math.max(0, ...cs.map((c) => +((/^X(\d+)$/.exec(c.id) || [])[1] || 0)))
 const asWritten = (cs) => { for (const c of cs || []) if (c.notAsWritten && /^PASS/.test(c.result)) Object.assign(c, { result: 'NOT_TESTED', cause: 'env-data', env_fix: `ran differently from its row (${c.notAsWritten}): a retest runs it as written` }) }   // unproven, never PASS (owner 2026-12-14)
-function adoptRetry(res, retry, note) {
- asWritten(retry && retry.checks)
- for (const c2 of (retry && !retry.skipped && retry.checks) || []) {
-  const i = res.checks.findIndex((c) => (c.id === c2.id || c.guideId === c2.id) && c.result === 'NOT_TESTED')
+// a later tester's answer (handoff, retest, stronger retry, ENV-FIX) joins the item: its results replace the open checks it ran (still blocked: its env_fix), a FAIL is never dropped,
+// its findings, data and settings are added; all: rows the item lacks are taken whatever their result
+function adoptRetry(res, retry, note, all = false) {
+ if (!retry || retry.skipped) return
+ asWritten(retry.checks)
+ for (const k of ['findings', 'setup_changes', 'data_created']) res[k] = [...new Set([...(res[k] || []), ...(retry[k] || [])])]
+ const tail = note ? ` (${note})` : '', failed = new Set(res.checks.filter((c) => c.result === 'FAIL').map((c) => c.id))
+ for (const c2 of retry.checks || []) {
+  const i = res.checks.findIndex((c) => (c.id === c2.id || c.guideId === c2.id) && /^(NOT_TESTED|PENDING)$/.test(c.result))
   if (i >= 0 && c2.result === 'NOT_TESTED' && c2.env_fix) res.checks[i].env_fix = c2.env_fix
-  const taken = res.checks.some((c) => c.id === c2.id || c.guideId === c2.id)   // a retry's own new defect stays (T3 X1/X2 lost 2026-12-09)
-  if (i < 0 && c2.result === 'FAIL') { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed} (${note}${taken && !/^X\d+$/.test(c2.id) ? `; contradicts ${c2.id}` : ''})` }); continue }
+  const taken = res.checks.some((c) => c.id === c2.id || c.guideId === c2.id), own = /^X\d+$/.test(c2.id)   // every tester numbers his new defects from X1: a second one gets the next free number
+  const told = own ? res.checks.some((c) => c.screen === c2.screen && c.observed === c2.observed) : failed.has(c2.id)
+  if (i < 0 && !taken && all) { res.checks.push({ ...c2 }); continue }
+  if (i < 0 && c2.result === 'FAIL' && !told) { res.checks.push({ ...c2, id: taken ? `X${maxX(res.checks) + 1}` : c2.id, observed: `${c2.observed}${taken && !own ? ` (${vJoin(note, `contradicts ${c2.id}`)})` : tail}` }); continue }
   if (i < 0 || c2.result === 'NOT_TESTED') continue
-  res.checks[i] = { notAsWritten: '', ...c2, id: res.checks[i].id, observed: `${c2.observed} (${note})`, firstAttempt: res.checks[i].observed }
+  res.checks[i] = { notAsWritten: '', ...c2, id: res.checks[i].id, observed: `${c2.observed}${tail}`, firstAttempt: res.checks[i].observed }
  }
 }
 
@@ -377,11 +382,13 @@ async function runItem(it, idx, L) {
  if (res && res.skipped) { if (!skipWhy(res)) return { code: it.code, error: 'skipped twice with no reason: no ALREADY line' }; return stop(res) }
  let written = res && JSON.parse(JSON.stringify(res))   // what results.json holds (scoped testers write results-retry.json)
  const sofar = () => { SOFAR[it.code] = { res, written } }; sofar()
- for (let h = 0; res && res.handoff && h < HANDOFFS; h++) {   // budget handoff -> a fresh tester
+ for (let h = 0, dead = 0; res && res.handoff && h <= HANDOFFS && dead < 2; h++) {   // budget handoff -> a fresh tester; one more after the last, or for one that gave no answer
   say(it, `HANDOFF at its budget (${res.handoff}): a fresh tester continues`)
   const more = await agent(testPrompt({ ...it, scoped: true }, L) + `\nHANDOFF: the last tester hit its budget; read its resume brief ${res.handoff} first, test only the checks it lists as left.`, { ...tester('handoff'), agentType: 'checky' })
   if (halted(more)) return stop(more)
-  res = more && !more.skipped ? { ...res, handoff: more.handoff || '', checks: [...res.checks.filter((c) => !more.checks.some((m) => m.id === c.id)), ...more.checks], findings: mergeFindings(res, more) } : { ...res, handoff: '' }
+  if (!more || more.skipped) { dead++; continue }
+  adoptRetry(res, more, '', true)
+  res.handoff = more.handoff || ''
   sofar()
  }
  if (RETEST && (!res || ntShare(res) > RETEST_SHARE) && !(await late(phase))) {   // steps.test.retestUntested
@@ -391,36 +398,35 @@ async function runItem(it, idx, L) {
   const prior = full ? '' : `\nA previous attempt left these NOT_TESTED — they MUST now be executed: ${open.join(', ')}. Reuse its valid evidence.`
   const again = await agent(testPrompt(full ? it : { ...it, only: open, scoped: true }, L) + prior, { ...tester('retest'), agentType: 'checky' })
   if (halted(again)) return stop(again)
-  if (again && !again.skipped && full) { written = JSON.parse(JSON.stringify(again)); res = again }   // an unscoped tester wrote results.json anew
-  else if (again && !again.skipped && res) {
-   for (const c2 of again.checks || []) {
-    const i = res.checks.findIndex((c) => c.id === c2.id)
-    if (i < 0) res.checks.push(c2)
-    else if (res.checks[i].result === 'NOT_TESTED' && c2.result !== 'NOT_TESTED') res.checks[i] = c2
-   }
-   res.findings = mergeFindings(res, again)
-  }
+  if (again && !again.skipped && full) { written = JSON.parse(JSON.stringify(again)); adoptRetry(again, res && { ...res, checks: [] }); res = again }   // an unscoped tester wrote results.json anew
+  else if (res) adoptRetry(res, again, 'retest', true)
   retried = true
  }
  if (!res) return { code: it.code, error: 'test agent returned nothing' }
  sofar()
+ const unfinished = res.handoff ? `handoff not finished: the checks its brief ${res.handoff} lists as left were never tested` : ''   // held below
+ if (unfinished) say(it, unfinished)
  res.code = it.code
  res.checks = uniq(res.checks)   // unique ids before audit/verify (a shared id shares one verdict)
  asWritten(res.checks)
 
- // Note audit: defects hidden in notes become FAIL (own, or new X checks)
- if (AUDIT && (res.checks.some((c) => c.result === 'PASS_WITH_NOTE') || (res.findings || []).length)) {
-  const a = await agent(auditPrompt(it, res), { label: `audit:${it.code}`, phase: 'Verify', schema: AUDIT_SCHEMA, agentType: 'checky', ...pick('audit') }).catch(died(it, 'note audit'))
+ // Note audit: defects hidden in notes become FAIL (own, or new X checks); each note and finding once
+ const heard = new Set(), isNew = (k) => !heard.has(k) && !!heard.add(k)
+ const noteAudit = async (lb) => {
+  const notes = res.checks.filter((c) => c.result === 'PASS_WITH_NOTE' && isNew(`${c.id}: ${c.observed}`)), finds = (res.findings || []).filter(isNew)
+  if (!AUDIT || !(notes.length || finds.length)) return
+  const a = await agent(auditPrompt(it, { checks: notes, findings: finds }), { label: `${lb}:${it.code}`, phase: 'Verify', schema: AUDIT_SCHEMA, agentType: 'checky', ...pick('audit') }).catch(died(it, 'note audit'))
   const did = { bad: 0, skipped: 0 }, lost = [], odd = []
-  const first = ((it.subtasks || [])[0] || {}).id || '', holds = (d, own) => d.own === false || own
-  const told = (d, tid) => res.checks.some((c) => c.id === d.sameAs && c.result === 'FAIL' && c.subtask_id === tid && holds(d, !['new', 'other'].includes(c.defect))) || (tid === first && a.newDefects.some((x) => x.from === d.id && holds(d, x.own)))   // only a named link: a second row is seen, a lost one is not
+  const subs = it.subtasks || [], sub = (id) => subs.find((s) => s.id === id), at = (id) => sub((res.checks.find((x) => x.id === id) || {}).subtask_id), holds = (d, own) => d.own === false || own
+  const aboutOf = (id) => String((/^F\d+$/.test(id || '') && finds[id.slice(1) - 1]) || '')
+  const taskOf = (said, id) => { const words = said.split(/[^\w-]+/); return words.map(sub).find(Boolean) || at(id) || words.filter((w) => /[a-z]/i.test(w) && /\d/.test(w)).map(at).find(Boolean) || subs[0] || {} }   // the task named, else that of a check named
+  const newTask = (d) => (at(d.source) || taskOf(`${aboutOf(d.source || d.from)} ${d.observed} ${d.detail || ''}`, d.from)).id || ''
+  const told = (d, tid) => res.checks.some((c) => c.id === d.sameAs && c.result === 'FAIL' && c.subtask_id === tid && holds(d, !['new', 'other'].includes(c.defect))) || a.newDefects.some((x) => x.from === d.id && newTask(x) === tid && holds(d, x.own))   // only a named link: a second row is seen, a lost one is not
   for (const d of ((a && a.reclassify) || []).flatMap((x) => (x.defect && x.notExercised ? [{ ...x, notExercised: false }, { ...x, defect: false }] : [x]))) {
    let c = res.checks.find((x) => x.id === d.id)
    const open = c && d.defect && (d.own === false ? /^(NOT_TESTED|PENDING)$/.test(c.result) : c.result === 'FAIL' && ['new', 'other'].includes(c.defect)) ? c : null   // the check keeps its own state: a row beside it
    if ((!c || open) && (d.defect || d.notExercised)) {   // it names a finding (F<n>) or nothing we know: a row of its own, on the task its text names
-    const about = String((/^F\d+$/.test(d.id) && (res.findings || [])[d.id.slice(1) - 1]) || ''), said = `${about} ${d.part || ''} ${d.reason}`
-    const words = said.split(/[^\w-]+/), sub = (id) => (it.subtasks || []).find((s) => s.id === id), at = (id) => sub((res.checks.find((x) => x.id === id) || {}).subtask_id)
-    const t = (open && { id: open.subtask_id }) || words.map(sub).find(Boolean) || at(d.sameAs) || words.filter((w) => /[a-z]/i.test(w) && /\d/.test(w)).map(at).find(Boolean) || (it.subtasks || [])[0] || {}   // the task named, else that of a check named
+    const about = aboutOf(d.id), t = (open && { id: open.subtask_id }) || taskOf(`${about} ${d.part || ''} ${d.reason}`, d.sameAs)
     if (d.defect && told(d, t.id || '')) { lost.push(`${d.id} (its defect is a new defect or a failed check)`); continue }
     c = { id: d.id, subtask_id: t.id || '', screen: (about || d.part || d.reason).slice(0, 80) }
     if (!about && !open) odd.push(d.id)
@@ -440,10 +446,11 @@ async function runItem(it, idx, L) {
   }
   let n = maxX(res.checks)
   for (const d of (a && a.newDefects) || []) {
-   res.checks.push({ id: `X${++n}`, subtask_id: ((it.subtasks || [])[0] || {}).id || '', screen: d.screen, result: 'FAIL', defect: d.own ? 'own' : d.other ? 'other' : 'new', what_was_done: d.what_was_done, observed: d.observed, verify: vJoin('Note audit: raised this new defect', d.detail), evidence: d.evidence || [] })
+   res.checks.push({ id: `X${++n}`, subtask_id: newTask(d), screen: d.screen, result: 'FAIL', defect: d.own ? 'own' : d.other ? 'other' : 'new', what_was_done: d.what_was_done, observed: d.observed, verify: vJoin('Note audit: raised this new defect', d.detail), evidence: d.evidence || [] })
   }
-  if (a) say(it, `audit -> ${did.bad} reclassified, ${did.skipped} not exercised, ${(a.newDefects || []).length} new defect(s)${lost.length ? `; not applied: ${lost.join(', ')}` : ''}${odd.length ? `; no check or finding has the id, kept as a row: ${odd.join(', ')}` : ''}`)
+  if (a) say(it, `${lb} -> ${did.bad} reclassified, ${did.skipped} not exercised, ${(a.newDefects || []).length} new defect(s)${lost.length ? `; not applied: ${lost.join(', ')}` : ''}${odd.length ? `; no check or finding has the id, kept as a row: ${odd.join(', ')}` : ''}`)
  }
+ await noteAudit('audit')
 
  // Stronger retry (owner rule): ONE scoped MODELS.retest attempt before the result rule
  const blocked = res.checks.filter(retryable)
@@ -453,6 +460,7 @@ async function runItem(it, idx, L) {
   const r2 = await agent(testPrompt({ ...it, only: retryIds(res), scoped: true }, L) +
    `\nSTRONGER RETRY: a first tester could not complete these checks. What blocked it:\n${why}\nWork around each blocker (${KIT}/skills/checky/references/lead.md "Stronger retry") and execute the check.`,
    { ...tester('retest-strong', 'Verify', strong()), agentType: 'checky' })
+  if (halted(r2)) return stop(r2)
   adoptRetry(res, r2, 'stronger retry')
   retried = true
  }
@@ -473,9 +481,11 @@ async function runItem(it, idx, L) {
   const r3 = await agent(testPrompt({ ...it, only: retryIds(res), scoped: true }, L) +
    `\nENV FIX DONE: the coordinator fixed the local env for these checks (${id}): ${ans}\nExecute each check now.`,
    { ...tester('envfix-retest', 'Verify', strong()), agentType: 'checky' })
+  if (halted(r3)) return stop(r3)
   adoptRetry(res, r3, `after ENV-FIX ${id}`)
   retried = true
  }
+ if (retried) await noteAudit('audit-retry')   // the notes and findings the later testers added
  if ((!V2 || res.checks.some(retryable)) && await late('Verify')) for (const c of res.checks.filter(retryable)) c.observed = `${c.observed} (run time cap: not retried)`
  const broken = ntShare(res) > BROKEN_SHARE && !LOCALENV(it) ? `${Math.round(ntShare(res) * 100)}% NOT_TESTED after the stronger retry on a shared env: a broken run, not a verdict - results held, the coordinator decides (retest or close)` : ''
  if (broken) say(it, broken)   // held below
@@ -486,6 +496,7 @@ async function runItem(it, idx, L) {
  if (fails.length && (!VERIFY || capped)) for (const c of fails) c.verify = vJoin(`not re-tested (${capped ? 'run time cap' : 'steps.test.verify off'})`, c.verify)
  if (fails.length && VERIFY && !capped) {
   const v = await agent(verifyPrompt(it, fails, L), { label: `verify:${it.code}${tag(L)}`, phase: 'Verify', schema: VERIFY_SCHEMA, agentType: 'checky', ...pick('verify'), ...(it.effort ? { effort: it.effort } : {}) }).catch(died(it, 're-test'))
+  if (halted(v)) return stop(v)
   const byId = Object.fromEntries(((v && v.verdicts) || []).map((x) => [x.id, x]))
   for (const c of fails) {
    const x = byId[c.id]
@@ -518,24 +529,24 @@ async function runItem(it, idx, L) {
  const n = (k) => res.checks.filter((c) => c.result === k).length
  const line = tally(it.code, res.checks.reduce((m, c) => (m[c.result] = n(c.result), m), {}))
  const pending = res.checks.filter((c) => c.result === 'PENDING').map((c) => c.id), holdLocal = envFixOpen &&!res.checks.some((c) => c.result === 'FAIL' && !['new', 'other'].includes(c.defect) && !c.knownBug)
- if (it.skipClose || holdLocal || broken) {
+ if (it.skipClose || holdLocal || broken || unfinished) {
   // verdicts stay on disk for the lead (finalize -Code); held.json tells supervise + workers
-  const why = (broken || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose)')) +
+  const why = (vJoin(broken, unfinished) || (holdLocal ? `local env: checks still NOT_TESTED after ENV-FIX (${envFix ? `${envFix.id || '-'} ${envFix.state}` : 'none raised'}): the coordinator fixes the env + pokey.py retest (never failedTesting)` : 'publish left to the lead (skipClose)')) +
    res.checks.filter(retryable).map((c) => `; ${c.id} ${c.screen}: ${c.env_fix || c.observed}`).join('').replace(/\s+/g, ' ').slice(0, 900)
   const patch = resultsPatch(written, res)
   const hd = await agent(`STEP: ${patch ? `first ${patch}\nThen ` : ''}run these in Bash, exactly as given, then return ok=true with their output.${PATHS}
 ${PY} '${Q}' results hold -RunDir '${R.runDir}' -Code ${it.code} -Why '${q0(why)}' -Summary '${q0(line)}'${envFix ? ` -EnvFix '${q0(JSON.stringify(envFix))}'` : ''}
 ${CHECK(it, ` -ExpectChecks ${res.checks.length}`)} (publishes nothing). Exit 1: still ok=true with that output (the lead fixes it).`,
    { ...closer('hold', pick('hold')), agentType: 'steppy' }).catch(died(it, 'hold'))
-  log(`${line} (${hd && hd.ok ? 'results saved' : 'WARNING NOT HELD: run its patch, then pokey.py results hold'}; ${broken ? 'broken run: the coordinator decides' : holdLocal ? 'ENV-FIX unresolved: the coordinator decides' : 'publish left to the lead'})`)
-  return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, pending, ...(!(hd && hd.ok) && { notHeld: why, ...(patch && { patch }) }) }
+  log(`${line} (${hd && hd.ok ? 'results saved' : 'WARNING NOT HELD: run its patch, then pokey.py results hold'}; ${broken ? 'broken run: the coordinator decides' : unfinished ? 'handoff not finished: the coordinator decides' : holdLocal ? 'ENV-FIX unresolved: the coordinator decides' : 'publish left to the lead'})`)
+  return { code: it.code, summary: line, result: res, eventful: true, envFix, envFixOpen: holdLocal, held: why, pending, ...(!(hd && hd.ok) && { notHeld: why, ...(patch && { patch }) }) }
  }
  const fin0 = await agent(closeStep(it, res, written), { ...closer('close', pick('close')), agentType: 'steppy' }).catch(died(it, 'close'))
  let fin = fin0
  if (!(fin && fin.ok)) fin = await agent(`The publish STEP failed (${String((fin0 && fin0.output) || 'no answer').slice(0, 600)}); results.json may hold its patch already.\n${closeStep(it, res, written, true)}`, { ...closer('close-retry', { model: MODELS.stepRetry }, {}), agentType: 'checky' }).catch(died(it, 'close-retry'))
  log(line + (fin && fin.ok ? '' : ' [NOT PUBLISHED - the coordinator runs pokey.py finalize for it (pokey L3)]'))
  const eventful = retried || n('FAIL') > 0 || n('NOT_TESTED') > 0 || res.checks.some((c) => /Note audit|not reproduce|inconclusive/.test(`${c.observed || ''} ${c.verify || ''}`)) || !(fin && fin.ok)
- return { code: it.code, summary: line, finalize: fin, eventful, envFix, unpublished: !(fin && fin.ok), ...(fin && fin.ok ? {} : heldBack(it)), pending }
+ return { code: it.code, summary: line, finalize: fin, eventful, envFix, unpublished: !(fin && fin.ok), ...(fin && fin.ok ? { made: res.data_created || [] } : heldBack(it)), pending }
 }
 
 // ---- pool: one worker per slot
@@ -563,7 +574,7 @@ async function pool(list, size, offset, deviceOf) {
 const sv = R.prepared ? 'SAVED {}' : unwrap(((await runStep(`${PY} ${Q} results saved -RunDir '${q0(R.runDir)}'`, 'saved', 'Test').catch(() => null)) || {}).output), SAVED = jl('SAVED', sv) || (log(`WARNING: no SAVED line, all run (${sv.slice(0, 80)})`), {})
 const STALE = R.items.filter((it) => (SAVED[it.code] || {}).state === 'stale').map((it) => SAVED[it.code])   // another run's files (results.stale_items)
 if (STALE.length) throw new Error(`testy.js: STALE RESULTS, not started: ${STALE.map((s) => s.why).join('; ')}. Use a new folder: ${STALE[0].use} (copy run.json and guides/ only)`)
-const kept = R.items.filter((it) => SAVED[it.code]).map(({ code: c }) => ({ ...SAVED[c], code: c, summary: `${tally(c, SAVED[c].n)} (saved: ${SAVED[c].state})`, unpublished: SAVED[c].state === 'partial' || !!SAVED[c].bugError }))
+const kept = R.items.filter((it) => SAVED[it.code]).map(({ code: c }) => ({ ...SAVED[c], code: c, summary: `${tally(c, SAVED[c].n)} (saved: ${SAVED[c].state})`, unpublished: SAVED[c].state === 'partial' || !!SAVED[c].bugError, ...(SAVED[c].state === 'held' && { held: `held by an earlier start: ${R.runDir}/${c}/held.json` }) }))
 const TODO = R.items.filter((it) => !SAVED[it.code])
 // BUDGET: over the cap -> refused + split; at stopAt no new item, rest -> next
 const BATCH = R.batch > 0 && TODO.length > R.batch ? R.batch : 0
@@ -650,14 +661,14 @@ Then return ok=true and the list of item codes now in the file.`, { label: 'add-
 // end: lanes (backstop), seat logins (crash: bossy.py cleanup), plan record, spend
 await measure('Test', [...(LANES.length ? [`${PY} ${ORCH} release -Agent '${LANES.map(LEASE).join(',')}' -Reason 'agent finished'`] : []),
  `${PY} ${Q} seat cleanup -RunDir '${R.runDir}'`, `${PY} ${ORCH} plan -Record -RunDir '${R.runDir}'`])
-const made = all.flatMap((r) => (r.result && r.result.data_created) || [])
+const made = all.flatMap((r) => r.made || [])   // published items only: a held or unpublished one is tested again on its data
 if (made.length && stepOn('steps.test.dataCleanup', null, 'off')) log(`data cleanup: ${((await agent(`Kind cleanup: drop this run's test data (keep [Bug] evidence).${PATHS}\n${made.slice(0, 200).join('\n')}`, { label: 'data-cleanup', phase: 'Close', schema: OK_SCHEMA, agentType: 'datay' }).catch(() => null)) || {}).ok ? 'done' : 'open'}`)
 log('DONE: ' + all.map((r) => r.summary || (r.skipped ? `${r.code}: skipped (${r.reason || 'other worker'})` : `${r.code}: ${r.error}`)).join(' | '))
 
 // ---- learn: signals for /learny
 // LEARN 'auto': only after something eventful (a clean run: cleanup); a retro follows every run
 phase('Learn')
-const retroDue = (results) => { log('RETRO DUE: run /learny (bossy E10) once no other workflow of this session runs'); return { results, unpublished: results.filter((r) => r.unpublished || r.error).map((r) => r.code), envFixOpen: results.filter((r) => r.envFixOpen).map((r) => r.code), ...(results.some((r) => r.notHeld) && { notHeld: results.filter((r) => r.notHeld).map((r) => r.code) }), retroDue: true,
+const retroDue = (results) => { log('RETRO DUE: run /learny (bossy E10) once no other workflow of this session runs'); return { results, unpublished: results.filter((r) => r.unpublished || r.error).map((r) => r.code), envFixOpen: results.filter((r) => r.envFixOpen).map((r) => r.code), held: results.filter((r) => r.held).map((r) => ({ code: r.code, why: r.held.slice(0, 300) })), ...(results.some((r) => r.notHeld) && { notHeld: results.filter((r) => r.notHeld).map((r) => r.code) }), retroDue: true,
  budget: { cap: BUD.cap, estimate: BUD.estimate, spent: BUD.spent, stopped: BUD.stop, ...(PLANJ && { plan: { wallP50: PLANJ.wallP50, wallP90: PLANJ.wallP90, budgetMin: PLANJ.budgetMin, basis: PLANJ.basis } }), ...(CAPMIN && { minutes: BUD.min, capMinutes: CAPMIN, timeCapped: !!BUD.late }) }, ...(STOPPED.length + LATER.length ? { next: nextCall([...STOPPED, ...LATER]) } : {}) } }
 const eventful = all.some((r) => r.error || r.eventful)
 if (LEARN === false || (LEARN === 'auto' && !eventful)) {

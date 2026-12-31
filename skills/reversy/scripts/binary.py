@@ -2,7 +2,7 @@
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py binary <file> [--quick] [--timeout s] (then find / show).
 Engines: Ghidra analyzeHeadless + the ReversyExport post-script below (one pass: functions.jsonl, strings.jsonl; show
   decompiles one function on the kept project); fallback rizin (aflj) with lib caps. Exit codes: as reversy.py.
-Sections: L16-22 args · L24-72 elf · L74-125 build-facts · L127-220 pe-tables · L222-288 run · L290-475 ghidra · L477-515 show
+Sections: L16-22 args · L24-72 elf · L74-125 build-facts · L127-220 pe-tables · L222-288 run · L290-480 ghidra · L482-520 show
 """
 import json
 import os
@@ -289,7 +289,7 @@ def run(a, out):
 
 # ---- ghidra: the post-script (our own), one index pass, per-function decompile on the kept project
 EXPORT_JAVA = r'''// ReversyExport.java: reversy's Ghidra post-script. index <out>: functions.jsonl + strings.jsonl; decompile <out> <addr,..>: fn/<addr>.c
-import ghidra.app.script.GhidraScript;
+import ghidra.app.util.headless.HeadlessScript;
 import ghidra.app.decompiler.DecompInterface;
 import ghidra.app.decompiler.DecompileResults;
 import ghidra.program.model.address.Address;
@@ -299,7 +299,7 @@ import java.io.*;
 import java.nio.charset.StandardCharsets;
 import java.util.*;
 
-public class ReversyExport extends GhidraScript {
+public class ReversyExport extends HeadlessScript {
   static String q(String s) {
     StringBuilder b = new StringBuilder("\"");
     for (char c : s.toCharArray()) {
@@ -320,7 +320,9 @@ public class ReversyExport extends GhidraScript {
     String[] a = getScriptArgs();
     File out = new File(a[1]);
     out.mkdirs();
-    if (a[0].equals("index")) index(out); else decompile(out, a[2].split(","));
+    if (!a[0].equals("index")) { decompile(out, a[2].split(",")); return; }
+    if (analysisTimeoutOccurred()) new File(out, "index.timeout").createNewFile();   // Ghidra runs the script on after it: half a list
+    index(out);
   }
   void index(File out) throws Exception {
     Listing lst = currentProgram.getListing();
@@ -413,10 +415,10 @@ def index_functions(a, subj, out):
     """(functions, engine, limitation or ''): cached Ghidra index, else a Ghidra pass, else rizin."""
     cache = lib.cache_dir(subj['sha256'])
     fj, sj = osp.join(cache, 'functions.jsonl'), osp.join(cache, 'strings.jsonl')
-    ix = osp.join(cache, 'index-ghidra.jsonl')
+    ix, late = osp.join(cache, 'index-ghidra.jsonl'), osp.join(cache, 'index.timeout')
     if not osp.exists(ix):
         why = ''
-        for p in (fj, sj):   # what a stopped run left
+        for p in (fj, sj, late):   # what a stopped run left
             if osp.exists(p):
                 os.remove(p)
         try:
@@ -426,6 +428,9 @@ def index_functions(a, subj, out):
             if code or not osp.exists(fj):   # a run that failed may have written half of it
                 lib.CUT.append(fj)
                 why = f'Ghidra exit {code}: ' + ' | '.join(l for l in txt.splitlines() if re.search(r'ERROR|Exception|timeout', l))[:400]
+            elif osp.exists(late):
+                lib.CUT.append(fj)
+                why = f'Ghidra analysis stopped at its limit of {a.timeout} s: its half list is not used, a longer --timeout may finish it'
         except lib.ToolMissing as e:
             why = str(e)
         if not why:

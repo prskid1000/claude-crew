@@ -1,10 +1,10 @@
-"""workflows/testy.js: every answer of the note audit becomes a row (helpers.run_workflow, the canned run of test_helpers_workflow.py).
+"""workflows/testy.js: every answer of the note audit becomes a row, every later tester joins; learny.js: its launch record (helpers.run_workflow, the canned run of test_helpers_workflow.py).
 Usage: python -X utf8 <kit>/kitlib/tests/kit_tests.py --area helpers-workflow-audit. Exit codes: pytest's."""
 import json
 
 import pytest
 from helpers import run_workflow
-from runner.test_helpers_workflow import RUN_DIR, RUNS, STEP, TAIL, check, checks, recorded
+from runner.test_helpers_workflow import RUN_DIR, RUNS, STEP, TAIL, check, checks, labels_of, learny_prep, recorded, verdicts
 
 
 @pytest.mark.real
@@ -50,8 +50,14 @@ def test_audit_answer_on_a_finding_becomes_its_own_check():
     assert (set_['C2']['defect'], add['X1']['defect']) == ('other', 'own') and set_['C2']['observed'].startswith('wrong total.'), (add, set_)
     add, _, _ = run(['the total is wrong'], [bug('F1')], [{**new, 'own': False, 'from': 'F1'}])
     assert sorted(c['defect'] for c in add.values()) == ['new', 'own'], add
-    # a link counts only for the same class on the same task
+    # N131: a new defect goes to the task of the check or finding it was seen in, else the task its text names, else the first
     add, _, _ = run(['DELETE of T-10 gives 500'], [bug('F1')], [{**new, 'from': 'F1'}])
+    assert [c['subtask_id'] for c in add.values()] == ['T-10'], add   # the same defect on the same task: one row
+    two = (check('C1', 'PASS'), check('C2', 'PASS_WITH_NOTE', subtask_id='T-10'))
+    for x, want in (({'source': 'C2'}, 'T-10'), ({'source': 'F1'}, 'T-10'), ({'observed': 'T-10 lists nothing'}, 'T-10'), ({}, 'T-1')):
+        assert run(['T-10 is slow'], [], [{**new, **x}], base=two)[0]['X1']['subtask_id'] == want, x
+    # a link counts only for the same class on the same task
+    add, _, _ = run(['the total is wrong'], [bug('F1', 'T-10 shows 0')], [{**new, 'from': 'F1'}])
     assert [c['subtask_id'] for c in add.values()] == ['T-10', 'T-1'], add
     for row in (check('9', 'FAIL', defect='other'), check('9', 'FAIL', defect='own', subtask_id='T-10')):
         assert len(run(['the total of T-1 is wrong'], [{**bug('F1'), 'sameAs': '9'}], base=(check('C1', 'PASS'), row))[0]) == 1, row
@@ -62,3 +68,100 @@ def test_audit_answer_on_a_finding_becomes_its_own_check():
     assert not add and set_['C2']['result'] == 'FAIL' and 'not applied: C2 (FAIL already)' in logs, (add, set_, logs)
     _, set_, _ = run([], [bug('C1')], base=(check('C1', 'NOT_TESTED', cause='tool-down'), check('C2', 'PASS_WITH_NOTE'), check('C3', 'PASS'), check('C4', 'PASS')), strong=[check('C1', 'PASS')])
     assert set_['C1']['result'] == 'FAIL' and set_['C1']['observed'].startswith('wrong total.') and not set_['C1']['cause'], set_   # the retry never turns the audit's defect into a pass
+
+
+@pytest.mark.real
+def test_what_a_retry_adds_is_audited_too():
+    """N565: a defect hidden in the stronger try's note is found; what the first audit heard is not asked again."""
+    first = {**checks('F1', check('C1', 'PASS_WITH_NOTE', observed='old note'), check('C2', 'NOT_TESTED', cause='env-data'), *(check(f'P{i}', 'PASS') for i in range(5))), 'findings': ['old finding']}
+    again = {**checks('F1', check('C2', 'PASS_WITH_NOTE', observed='answers 500 at times')), 'findings': ['new finding']}
+    out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **RUNS[0][0]},
+                       {**TAIL, 'record-args': recorded(budget='{}'), 'test:F1': first, 'audit:F1': {'reclassify': [], 'newDefects': []}, 'retest-strong:F1': again,
+                        'audit-retry:F1': {'reclassify': [{'id': 'C2', 'defect': True, 'own': True, 'reason': 'a 500'}, {'id': 'F1', 'defect': True, 'own': True, 'reason': 'r'}], 'newDefects': []},
+                        'verify:F1': {'verdicts': []}, 'close:F1': STEP})
+    by = {c['label']: c['prompt'] for c in out['calls']}
+    assert 'answers 500' in by['audit-retry:F1'] and 'F1: new finding' in by['audit-retry:F1'] and 'old note' not in by['audit-retry:F1'] and 'old finding' not in by['audit-retry:F1'], by['audit-retry:F1']
+    patch = json.loads(by['close:F1'].split('<<<PATCH\n')[1].split('\nPATCH>>>')[0])
+    assert patch['set']['C2']['result'] == 'FAIL' and 'new finding' in patch['add'][0]['observed'], patch
+
+
+def testy1(replies, args=RUNS[0][0], config=None, **k):
+    """One item F1 on canned replies -> (result, rows by id of the published patch, all calls, logs)."""
+    out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args, **k}, {**TAIL, 'record-args': recorded(config, '{}'), 'close:F1': STEP, 'hold:F1': STEP, **replies})
+    send = next((c['prompt'] for c in out['calls'] if c['label'] in ('close:F1', 'hold:F1') and '<<<PATCH' in c['prompt']), '')
+    patch = json.loads(send.split('<<<PATCH\n')[1].split('\nPATCH>>>')[0]) if send else {}
+    return out['result'], {**{c['id']: c for c in patch.get('add', [])}, **patch.get('set', {}), **patch.get('top', {})}, out['calls'], out['logs']
+
+
+OPEN = check('C2', 'NOT_TESTED', cause='env-data', env_fix='seed')
+NONE_TOLD = {'reclassify': [], 'newDefects': []}
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('second', ['handoff', 'retest', 'retest-strong'])
+def test_every_later_tester_joins_the_item_the_same_way(second):
+    """N145, N379, N485: his own X1, the data he made, the settings he changed and both forms of one check stay, whoever he is."""
+    pad = [check(f'P{i}', 'PASS') for i in range(9 if second == 'retest-strong' else 1)]
+    first = {**checks('F1', *pad, check('X1', 'FAIL', defect='new', observed='wrong total'), *([] if second == 'handoff' else [OPEN])), 'data_created': ['order 1'], 'setup_changes': ['flag a on']}
+    if second == 'handoff':
+        first['handoff'] = 'h.md'
+    more = {**checks('F1', check('C2', 'PASS'), check('C2', 'FAIL', defect='own', observed='second form'), check('X1', 'FAIL', defect='new', observed='no menu')), 'data_created': ['order 2'], 'setup_changes': ['flag b on'], 'findings': ['slow']}
+    res, rows, calls, _ = testy1({'test:F1': first, f'{second}:F1': more, 'audit:F1': NONE_TOLD, 'audit-retry:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}})
+    fails = sorted(c['observed'].split(' (')[0] for c in [*rows.values(), {'result': 'FAIL', 'observed': 'wrong total'}] if isinstance(c, dict) and c.get('result') == 'FAIL')
+    assert fails == ['no menu', 'second form', 'wrong total'] and rows['C2']['result'] == 'PASS', rows
+    assert rows['data_created'] == ['order 1', 'order 2'] and rows['setup_changes'] == ['flag a on', 'flag b on'] and rows['findings'] == ['slow'], rows
+    assert res['held'] == [] and res['results'][0]['made'] == ['order 1', 'order 2'], res
+
+
+@pytest.mark.real
+def test_a_handoff_nobody_finished_holds_the_item():
+    """N381: the checks a tester left for the next one are tested once more, else the item is held and named, never 'pass 1/1'."""
+    left = {**checks('F1', check('C1', 'PASS')), 'handoff': 'h.md'}
+    for hand, conf, tries in ([None, None], {}, 2), ([left, left], {'maxHandoffs': {'testy': 1}}, 2):
+        res, _, calls, logs = testy1({'test:F1': left, 'handoff:F1': hand}, config=conf)
+        got = [c['label'] for c in calls]
+        assert got.count('handoff:F1') == tries and 'hold:F1' in got and 'close:F1' not in got, got
+        assert [h['code'] for h in res['held']] == ['F1'] and 'handoff not finished' in res['held'][0]['why'] and 'h.md' in res['held'][0]['why'], res
+    res, _, calls, _ = testy1({'test:F1': left, 'handoff:F1': [None, checks('F1', check('C2', 'PASS'))]})   # the second one answers
+    assert res['held'] == [] and 'close:F1' in [c['label'] for c in calls]
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('at', ['retest-strong', 'envfix-retest', 'verify'])
+def test_a_stop_ends_the_item_at_every_later_tester(at):
+    """N482: a stopped item is neither published, held nor asked an env fix for, so the owner's start tests it again."""
+    halt = {'code': 'F1', 'skipped': True, 'reason': 'seat: STOP (owner)', 'checks': [], 'verdicts': []}
+    row = check('C3', 'FAIL', defect='own') if at == 'verify' else OPEN
+    args = {**RUNS[0][0], **({'localEnv': 'dev'} if at == 'envfix-retest' else {})}
+    replies = {'test:F1': checks('F1', *(check(f'P{i}', 'PASS') for i in range(5)), row), 'retest-strong:F1': checks('F1', OPEN), 'envfix-ask:F1': {'ok': True, 'output': 'ASKED envfix-abc'},
+               'envfix-wait:F1': {'ok': True, 'output': 'ANSWERED seeded'}}
+    res, _, calls, _ = testy1({**replies, f'{at}:F1': halt}, args)
+    got = [c['label'] for c in calls]
+    assert f'{at}:F1' in got and not {'close:F1', 'hold:F1'} & set(got) and res['results'][0]['skipped'] and res['held'] == [], got
+
+
+@pytest.mark.real
+def test_a_broken_run_is_named_and_only_published_items_data_is_dropped():
+    """N566: a held item stands in the result with its why. N144: test data goes when its item is published, not while a retest needs it."""
+    items = [{'code': c, 'title': c, 'guideFile': 'g.md', 'subtasks': [{'id': 'T-1', 'name': 'n'}]} for c in ('F1', 'F2')]
+    dead = {**checks('F1', OPEN), 'data_created': ['order held']}
+    config = {'steps': {'_': {'steps.test.dataCleanup': 'on'}, 'by': {}}}
+    res, _, calls, _ = testy1({'test:F1': dead, 'retest:F1': dead, 'retest-strong:F1': dead, 'test:F2': {**checks('F2', check('C1', 'PASS')), 'data_created': ['order done']}, 'close:F2': STEP, 'data-cleanup': STEP},
+                              {'items': items}, config)
+    assert [h['code'] for h in res['held']] == ['F1'] and 'broken run' in res['held'][0]['why'] and res['unpublished'] == [], res
+    clean = next(c['prompt'] for c in calls if c['label'] == 'data-cleanup')
+    assert 'order done' in clean and 'order held' not in clean, clean
+
+
+@pytest.mark.real
+def test_learny_starts_only_on_a_whole_launch_record():
+    """N481: a stop, or a settings line that is cut or missing, never runs on with every switch on."""
+    go = lambda first, again=None: run_workflow('learny.js', {'kitDir': '/ws/.claude'}, {'prep': {**learny_prep(), 'record': first}, **({'prep-retry': again} if again else {}), 'judge': verdicts(rejected=['no'])})  # noqa: E731
+    stop = 'STOPPED: launch of learny-3 not done: all work. Only the owner\'s word starts it again: "start"'
+    out = go(stop)
+    assert labels_of(out) == ['prep'] and out['result']['report'] == stop, out
+    whole = learny_prep()['record']
+    for bad in ('', 'RECORDED learny.js learny-3', whole.rsplit('\n', 1)[0], whole.replace('CONFIG {', 'CONFIG {"x":1,')):
+        assert labels_of(go(bad, learny_prep())) == ['prep', 'prep-retry', 'judge'], bad
+        out = go(bad, {**learny_prep(), 'record': bad})
+        assert labels_of(out) == ['prep', 'prep-retry'] and 'failed twice' in out['result']['report'], (bad, out)

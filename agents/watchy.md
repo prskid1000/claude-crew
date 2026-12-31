@@ -26,9 +26,9 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>-<window>`.
    A failed or timed-out query = UNKNOWN for that source, never "no errors".
 3. **Group** each error into a signature: error class + normalised message (ids, numbers, timestamps, emails stripped) +
    top in-app frame or endpoint. Per signature: count now vs baseline, first seen, users or tenants hit, one sample.
-4. **Judge** each signature: `new` (absent in the baseline) · `rising` (≥ 3x the baseline and ≥ 10 hits) · `known` (an open
-   tracker task holds it: `crafty.py tracker list <list> open`) · `noise` (below both bars, or the org's ignore list). A
-   triage screenshot maps to its signature or to `unmatched` (its evidence, no task).
+4. **Judge** each signature: `new` (not in the baseline) · `rising` (≥ 3x the baseline and ≥ 10 hits) · `known` (a task
+   holds it: `crafty.py tracker list <list> <status>`, each status of `tracker roles <list>` but closed) · `noise`
+   (neither, or the org's ignore list). A triage screenshot: its signature or `unmatched` (no task).
 5. **Act** (each entry: the query link, counts now vs baseline, sample, time range, suspect MR):
    - `new` / `rising` with a suspect MR (the deploy's MRs touch its frame or endpoint): `crafty.py tracker bug [-Parent <the MR
      task's top-level parent, none: the task>] -Key watch-<env>-<signature> -Name '<product> — <first defect> (+n more)' -File
