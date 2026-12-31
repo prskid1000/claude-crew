@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-702 tracker ·
-  L705-862 QA · L865-903 decisions · L906-959 retro · L962-1003 anomalies · L1006-1196 sweep · L1199-1236 server ·
-  L1239-1466 heartbeat
+Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-704 tracker ·
+  L707-864 QA · L867-905 decisions · L908-961 retro · L964-1005 anomalies · L1008-1198 sweep · L1201-1238 server ·
+  L1241-1468 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -623,7 +623,9 @@ def sec_tracker_checks(sw):
     except NotImplementedError:
         outbox = []
     for l in outbox:
-        sw.flag('ACT' if l.startswith('GAVE UP') else 'INFO', f'auto-fixed: outbox {l}' if l.startswith('SENT') else f'outbox: {l}', 'A tracker write lost to the network: do it by hand (crafty.py tracker).')
+        login = 'refused the login' in l
+        sw.flag('ACT' if login or l.startswith('GAVE UP') else 'INFO', f'auto-fixed: outbox {l}' if l.startswith('SENT') else f'outbox: {l}',
+                'Log in to the tracker again: the queued writes are sent at the next sweep.' if login else 'A tracker write lost to the network: do it by hand (crafty.py tracker).')
     if sw.pct >= int(param('supervise.ramCleanupPct')):
         r = proc.kit_cmd('bossy', 'cleanup', timeout=max(60, min(120, sw.left())))   # a fixed 120 s past the deadline made a 359 s sweep
         if r.timed_out:

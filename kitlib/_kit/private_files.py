@@ -6,7 +6,7 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env drop -File <f> -Lines <a-b> -Agent <id> [-Seen <stamp>]: comment lines of an env file in your own worktree: shown masked, then deleted
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L16-79 names · L82-180 values · L183-388 view · L391-679 verbs"""
+Sections: L16-79 names · L82-180 values · L183-388 view · L391-683 verbs"""
 import json
 import os
 import re
@@ -26,13 +26,13 @@ MAX_BYTES = 2_000_000
 # HOLDER, BY_TEXT and FOLDER again as the globs a search leaves out (never narrower than by_name; a case in the guard's test keeps them so)
 SKIP_NAMES = ('.env*', '*.env', '*.env.*', '.netrc', '.npmrc', '.pypirc', '.pgpass', '.my.cnf', '.git-credentials', '.htpasswd', '.dockercfg', '.claude.json', 'environ',
               '*.pem', '*.key', '*.key.*.tmp', '*.pfx', '*.p12', '*.p8', '*.ppk', '*.jks', '*.keystore', 'id_*', '*secret*', '*credential*', '*.local.*', 'local.*', '*_local.*',
-              '*-local.*', 'token.json', 'tokens.json', '*.token.json', '*.tokens.json', '*_token.json', '*_tokens.json', '*-token.json', '*-tokens.json', '*mcp*.json')
+              '*-local.*', 'token.json', 'tokens.json', '*.token.json', '*.tokens.json', '*_token.json', '*_tokens.json', '*-token.json', '*-tokens.json', '*mcp*.json', '*.*.tmp')
 SKIP_FOLDERS = ('.aws', '.kube', '.docker', '.ssh', '.gnupg')
 
 
 def leaf_of(f):
-    """The last name of a path; Windows: a stream or a trailing dot opens the same file."""
-    return re.sub(r'(::?\$\w+|[. ]+)$', '', str(f).replace('\\', '/').rsplit('/', 1)[-1])
+    """The last name of a path; Windows: a stream or a trailing dot opens the same file; jsonio.write_atomic's temp file: the file it is for."""
+    return re.sub(r'(?i)\.\d+\.tmp$', '', re.sub(r'(::?\$\w+|[. ]+)$', '', str(f).replace('\\', '/').rsplit('/', 1)[-1]))
 
 
 def by_name(f):
@@ -650,16 +650,20 @@ def _json_paths(o, at=''):
         yield at, o
 
 
-def _line_paths(shown):
-    """(dotted path, value) of every key line: a 'key:' without a value holds the deeper lines below it."""
+def _line_paths(shown, leaf=''):
+    """(dotted path, value) of every key line: a 'key:' without a value holds the deeper lines below it, an ini / toml [section] all lines to the next one."""
     open_ = []   # (indent, path)
-    for m in re.finditer(r'''(?m)^([ \t]*(?:-[ \t]+)*)(?:export[ \t]+)?["']?([A-Za-z_][\w.-]*)["']?[ \t]*([=:])[ \t]*(.*?)[ \t\r]*$''', shown):
-        at = len(m.group(1))
+    head = '(?!)' if re.search(r'(?i)\.ya?ml$', leaf) else r'\[+([^\[\]\n]+)\]+[ \t]*(?:[#;].*)?\r?$'
+    for m in re.finditer(r'''(?m)^[ \t]*''' + head + r'''|^([ \t]*(?:-[ \t]+)*)(?:export[ \t]+)?["']?([A-Za-z_][\w.-]*)["']?[ \t]*([=:])[ \t]*(.*?)[ \t\r]*$''', shown):
+        if m.group(1):
+            open_ = [(-1, '.'.join(re.findall(r'[\w-]+', m.group(1))))]
+            continue
+        at = len(m.group(2))
         while open_ and open_[-1][0] >= at:
             open_.pop()
-        path = (open_[-1][1] + '.' if open_ else '') + m.group(2)
-        yield path, m.group(4)
-        if m.group(3) == ':' and re.fullmatch(r'(?:[&!]\S+[ \t]*)*(?:#.*)?', m.group(4)):
+        path = (open_[-1][1] + '.' if open_ else '') + m.group(3)
+        yield path, m.group(5)
+        if m.group(4) == ':' and re.fullmatch(r'(?:[&!]\S+(?:[ \t]+|$))*(?:#.*)?', m.group(5)):
             open_.append((at, path))
 
 
@@ -670,7 +674,7 @@ def _show_key(text, leaf, key):
     if leaf.lower().endswith('.json') or not leaf and text.lstrip()[:1] in ('{', '['):
         rows = list(_json_paths(json.loads(shown))) if not shown.startswith(MASK) else []
     else:
-        rows = list(_line_paths(shown))
+        rows = list(_line_paths(shown, leaf))
     hit = [(k, v) for k, v in rows if k == key or '.' not in key and k.endswith('.' + key)]
     for k, v in hit:
         print(f"{k}: {'empty' if v in (None, '') else f'set ({v})'}")

@@ -168,7 +168,7 @@ def test_no_check_of_a_sweep_waits_for_its_child(kit_env, monkeypatch):
     monkeypatch.setattr(proc, 'spawn_hidden', spawn)
     monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: pytest.fail(f'the sweep waited for {a}'))
     monkeypatch.setattr(sv, 'tracking', lambda: {})
-    monkeypatch.setattr(tracker, 'flush_outbox', lambda: [])
+    monkeypatch.setattr(tracker, 'flush_outbox', lambda: ['QUEUED comment T1 since 10:00: the tracker refused the login (HTTP 401): kept'])
     monkeypatch.setattr(kit_admin, 'weekly_tests', lambda idle: [])
     said = []
     monkeypatch.setattr(sv, 'track_flag', lambda sw, l: said.append(l))
@@ -176,6 +176,7 @@ def test_no_check_of_a_sweep_waits_for_its_child(kit_env, monkeypatch):
         sw = sv.Sweep(time.time(), {'sweep': {'v': 2, 'cost': {'bossy.py track run': 1, 'bossy.py cleanup -IfDue': 1}}}, True, 'server')
         sv.sec_tracker_checks(sw)
         assert said == ['LAG T1'] * n
+        assert [f['level'] for f in sw.flags if 'refused the login' in f['what']] == ['ACT']   # a person logs in: never only an INFO line
     assert started.count('track run') == started.count('cleanup -IfDue') == 2
     monkeypatch.setattr(supervise_report, 'background_call', lambda name, *a, **k: [f'WATCH background {name} hung 31 min: stopped, started again'])
     sv.sec_tracker_checks(sw)   # a hung job is said, not dropped

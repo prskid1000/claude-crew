@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-152 helpers · L155-487 tracker
+Sections: L18-152 helpers · L155-491 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -233,7 +233,11 @@ def statuses(a, v=''):
 
 
 def comments(a, v=''):
-    return [T.tr_comment((c.get('user') or {}).get('username'), c.get('date'), c.get('comment_text'), c.get('id')) for c in (T.tr_json(_cli('comment', 'list', a['id'], '--json')) or []) if c]
+    out = _cli('comment', 'list', a['id'], '--json')
+    cs = T.tr_json(out)
+    if cs is None and not re.search(r'(?i)^\s*null\s*$|\bno comments\b', str(out or '')):
+        raise RuntimeError(f"tracker: timed out or no answer reading the comments of {a['id']}")   # unread is not "none there"
+    return [T.tr_comment((c.get('user') or {}).get('username'), c.get('date'), c.get('comment_text'), c.get('id')) for c in cs or [] if c]
 
 
 def files(a, v=''):

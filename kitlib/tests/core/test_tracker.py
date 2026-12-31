@@ -790,6 +790,49 @@ def test_a_status_is_not_written_unseen(fake):
     assert [x.split()[0] for x in T.flush_outbox()] == ['SENT', 'SENT'] and fake.task['status'] == 'failedReview'   # the kit's own moves, in order
 
 
+def test_a_status_queued_unread_is_checked_when_sent(fake, monkeypatch):
+    """N413, N592: no status was seen when it was queued: the replay reads first, and takes only a usual step from there."""
+    def queue(st, now, back='it fails'):
+        fake.net = {'view', 'status'}
+        assert T.set_status('o/r#9', st, back).startswith('QUEUED')
+        assert T.flush_outbox() == [] and 'status' not in fake.sent   # still down: kept, nothing written
+        fake.net, fake.task['status'] = set(), now
+        out = T.flush_outbox()
+        fake.sent.clear()
+        return out[0]
+    assert 'dropped' in queue('failedTesting', 'closed') and fake.task['status'] == 'closed'
+    assert queue('failedTesting', 'inTest').startswith('SENT') and fake.task['status'] == 'failedTesting'
+    hook, has = T.hook, {'review', 'inProgress'}
+    monkeypatch.setattr(T, 'hook', lambda n: (lambda st, sc: [st] if st in has else []) if n == 'role_names' else hook(n))
+    fake.task['list'] = 'L'
+    assert queue('failedReview', 'review').startswith('SENT') and fake.task['status'] == 'inProgress'   # as a direct write does
+    has.clear()
+    assert queue('failedReview', 'review').startswith('DROPPED') and fake.task['status'] == 'review'
+
+
+@pytest.mark.parametrize('says', ['HTTP 401 token expired', LOST])
+def test_a_comment_that_fails_keeps_the_queued_one(fake, monkeypatch, says):
+    """The older queued text goes only when the newer one is written or queued; a dry run touches nothing; an unread list is no empty one."""
+    for heading in ('', 'Results'):
+        put = lambda t: T.set_comment('o/r#9', 'qa-result', f'Results\n{t}', heading=heading)   # noqa: E731
+        fake.net, fake.says, fake.there[:] = {'comment', 'comment-edit'}, LOST, []
+        put('old')
+        monkeypatch.setattr(T, 'DRY', True)
+        with contextlib.suppress(RuntimeError):
+            put('new')
+        monkeypatch.setattr(T, 'DRY', False)
+        fake.says = says
+        if says == LOST:
+            put('new')
+        else:
+            with pytest.raises(RuntimeError, match='401'):
+                put('new')
+        fake.net = set()
+        assert len(T.flush_outbox()) == 1 and [c['text'].split()[-1] for c in fake.there] == ['new' if says == LOST else 'old'], heading
+    monkeypatch.setitem(adapters.ADAPTERS['tracker']['fake'], 'comments', lambda a, v: None)
+    assert T.set_comment('o/r#9', 'mrs', 'text').startswith('QUEUED') and len(fake.there) == 1
+
+
 def test_a_queued_comment_is_never_lost(fake):
     """N237: a refused login keeps the row; one given up keeps its text beside the queue and says where."""
     from _kit import jsonio, paths
@@ -819,8 +862,9 @@ def test_an_unread_part_is_no_answer_to_the_duplicate_check(tr, monkeypatch):
     with pytest.raises(RuntimeError, match='i/o timeout'):
         T.similar_tasks('Export orders weekly')
     assert T.get_tasks('', 'review') == []   # other readers: a warning
-    said['L2'] = 'Status does not exist'
-    assert T.similar_tasks('Export orders weekly') == []
+    for says in ('Status does not exist', "The value 'in test' does not exist for the field 'status'.", 'invalid value for status', 'no matching status found', 'unknown status: x'):
+        said['L2'] = says
+        assert T.similar_tasks('Export orders weekly') == [], says
 
 
 def test_a_write_is_sent_once_after_a_timeout(monkeypatch):

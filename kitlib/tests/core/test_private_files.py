@@ -84,7 +84,8 @@ def test_the_text_decides_for_local_files(tmp_path, name, text, want):
 
 
 @pytest.mark.parametrize('name, text', [('a.yml', 'spring:\n  redis:\n    apiKey: hunter\n  datasource:\n    url: here\n'), ('a.json', '{"spring": {"redis": {"apiKey": "hunter"}, "datasource": {"url": "here"}}}'),
-                                        ('a.properties', 'spring.redis.apiKey=hunter\nspring.datasource.url=here\n')])
+                                        ('a.properties', 'spring.redis.apiKey=hunter\nspring.datasource.url=here\n'),
+                                        ('a.ini', '[spring.redis]\napiKey=hunter\n[spring.datasource]\nurl=here\n'), ('a.toml', '[spring.redis]  # n\napiKey = "hunter"\n[[spring.datasource]]\nurl = "here"\n')])
 def test_env_show_takes_a_dotted_key_whole(tmp_path, capsys, name, text):
     """Kit review N517: asked for a.b.key it answered for any other block's key of that name."""
     f = tmp_path / name
@@ -95,6 +96,16 @@ def test_env_show_takes_a_dotted_key_whole(tmp_path, capsys, name, text):
     for k in ('apiKey', 'spring.redis.apiKey'):   # a bare key: each place, by its whole path
         rc, out = show(k)
         assert rc == 0 and out.startswith('spring.redis.apiKey: set (') and 'hunter' not in out
+
+
+def test_a_login_file_left_half_written_is_as_private(tmp_path):
+    """The temp file of an atomic write holds the same logins: as private as its file, and gone when the write fails."""
+    from _kit import jsonio
+    f = tmp_path / 'targets.local.json'
+    assert pf.tier(f'{f}.123.tmp', [f.as_posix().lower()]) == 'store' and pf.by_name('.netrc.7.tmp') == 'holder'
+    with pytest.raises(UnicodeEncodeError):
+        jsonio.write_atomic(str(f), 'hunter \ud800')
+    assert not list(tmp_path.iterdir())
 
 
 def test_env_set_shows_no_value(tmp_path, monkeypatch, capsys):

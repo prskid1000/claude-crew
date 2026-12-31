@@ -7,6 +7,16 @@ import pytest
 from _kit import paths, stops
 
 
+@pytest.mark.parametrize('r, said', [({'code': 128}, 'exit 128'), ({'code': 0, 'timed_out': True}, 'timed out'), ({'code': 0, 'out': '+clean'}, '')])
+def test_a_commit_git_cannot_show_is_no_clean_commit(monkeypatch, r, said):
+    """Kit review N605: a failed or late 'git show' gave no line to search, so the push went out unsearched."""
+    from types import SimpleNamespace
+    from _kit import notes
+    monkeypatch.setattr(notes.proc, 'git', lambda *a, **k: SimpleNamespace(**{'out': '', 'timed_out': False, **r}))
+    hits = notes.commit_org_terms(['0' * 40], ['acmecorp'])
+    assert [said in h and h.split()[3] == '00000000' for h in hits] == [True] * bool(said)
+
+
 @pytest.mark.real
 def test_push_opens_an_mr_with_notes_and_migrated_rule_deletions_only(kitbag, kit_env, monkeypatch, tmp_path):
     """note push --task: notes + a migrated rule's deletion on a task branch with an MR; the live checkout back to HEAD."""
