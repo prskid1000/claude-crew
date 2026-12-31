@@ -54,7 +54,7 @@ def _flags_in_code():
                     what = kw['what']
             elif isinstance(n, ast.Dict):
                 k = {getattr(a, 'value', None): b for a, b in zip(n.keys, n.values)}
-                what = k['what'] if {'level', 'what'} <= set(k) else None
+                what = k['what'] if 'what' in k and k.keys() & {'level', 'action'} else None   # no level yet: its caller adds it
             for t in _text(what) if what is not None else []:
                 out[t] = f'{f.name}:{n.lineno}'
     return out
@@ -512,3 +512,40 @@ def test_time_line_and_finished():
 
 def test_section_files_have_no_double_ids():
     assert dl.section_dupes(sr.format_supervise_html(_j(agents=[_agent('devy-a (devy)', 9, run='r')]), parts=True)['secs']) == []
+
+
+def test_a_review_that_found_problems_did_not_fail(crew):
+    for n, kind in (('r', 'revy'), ('d', 'devy')):
+        crew(n, {'type': 'text', 'text': '{"verdict": "fail", "summary": "Two holes."}'}, stop='end_turn', ago=5, kind=kind)
+    crew('b', {'type': 'text', 'text': '{"verdict": "blocked"}'}, stop='end_turn', ago=5, kind='revy')
+    r = th.running(crew.now)
+    by = {d['id']: d for d in r['done']}
+    assert r['ended'] == {'found': 1, 'failed': 1, 'blocked': 1} and by['agent-r']['result'] == 'Found problems · Two holes.' and by['agent-d']['result'].startswith('Failed')
+    assert "found: ['warn'" in (KITLIB / 'bossy' / 'lib' / 'thoughts.js').read_text(encoding='utf-8')
+
+
+def test_the_live_count_holds_the_agents_without_a_board_row(crew):
+    step = {'type': 'tool_use', 'id': 't', 'name': 'Bash', 'input': {'command': 'x', 'description': 'Run'}}
+    a = crew('a', step, ago=5)
+    crew('b', step, ago=1800, kind='revy')   # a long step
+    crew('c', {'type': 'text', 'text': 'Done.'}, stop='end_turn', ago=5)
+    crew('d', step, ago=2 * 3600)
+    names = th.at_work([{'agent': 'devy-a', 'transcript': str(a)}, {'agent': 'opsy-1'}], crew.now)
+    assert names == ['devy-a', 'opsy-1', 'revy']
+    html = sr.format_supervise_html(_j(boardLive=[{'agent': 'devy-a'}], agentsLive=names), parts=True, only=('machine',))['secs']['machine']
+    assert re.search(r'>3 / \d+<', html), html[:2000]
+
+
+def test_performance_says_no_data_when_there_is_none(crew):
+    say = lambda days: sr.format_supervise_html(_j(stats={'days': days}), parts=True, only=('trends',))['secs']['trends']
+    day = AT.strftime('%Y-%m-%d')
+    assert 'all green' not in say([]) and 'no data on failed agents' in say([])
+    assert 'no agent failed or crashed' in say([{'day': day, 'failed': 0, 'left': 4}]) and '2 agents failed or crashed' in say([{'day': day, 'failed': 2, 'left': 4}])
+
+
+def test_each_settings_button_counts_the_rows_it_leaves():
+    from bossy.lib import settings_edit as se
+    rows = {'a': {'k': 'a', 'a': 'dev', 'c': 'a'}}
+    drawn = [{'key': 'a', 'f': 'a:dev kd: c:a ly:machine'}, {'key': 'a', 'ctx': 'web', 'f': 'a:dev kd: c:a'}, {'key': 'gone', 'f': ''}]
+    got = dict(re.findall(r"data-sf='([^']+)'.*?<small>(\d+)</small>", se.filter_chips(drawn, rows)))
+    assert got == {'a:dev': '2', 'c:a': '2', 'ly:machine': '1'} and se.filter_chips([], {}) is None

@@ -2,7 +2,7 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-739 page · L742-942 delivery · L945-1308 page assets
+Sections: L17-49 rows · L52-740 page · L743-943 delivery · L946-1309 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
@@ -377,7 +377,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         p7 = lambda vs: ss.compact_num(max(nn(vs))) if nn(vs) else '—'
         h_rows = [{'n': 'Sweep time (s)', 'mk': 'sweep-day', 'sub': f"now {fmt(nw.get('secs'))} s" if nw.get('secs') else None,
                    'title': "seconds per sweep, the day's average; 7 d: over all its sweeps" + (f" · slowest step now: {ps(nw.get('slow'))}" if nw.get('slow') else ''), 'v': sw, 't': a7([num(x['secs']) for x in lv if x.get('secs') is not None and d_of(x.get('at')) in d7]), 'keep': True},
-                  {'n': 'agents failed', 'mk': 'agents-failed-day', 'title': 'agents that left the board failed, blocked or in error; 7 d: sum', 'v': fd, 't': s7(fd), 'cls': 'fh l-act'},
+                  {'n': 'agents failed', 'mk': 'agents-failed-day', 'title': 'agents that crashed, or left the board failed, blocked or in error; 7 d: sum', 'v': fd, 't': s7(fd), 'cls': 'fh l-act'},
                   {'n': 'agents finished', 'mk': 'agents-left-day', 'title': 'agents that left the board (any status); 7 d: sum', 'v': lf, 't': s7(lf)}]
         kt = st.get('tests') or {}
         if kt and kt.get('byDay'):   # kit tests: short rows, numbers in the cell, detail in its tooltip (kitbag.py tests stats byDay)
@@ -416,9 +416,10 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         for dr in h_rows + r_tot:
             dr['d'] = d7   # Trends aligns the rows by date
         fd_w = sorted([{'d': d7[i], 'n': ii} for i in range(7) for ii in [rnd(num(fd[i]))] if ii], key=lambda x: -x['n'])[:1]
-        kh_ex = f"{s7(fd)} agents failed, most on {fd_w[0]['d']} ({fd_w[0]['n']})" if fd_w else 'all green: no agent failed'
+        sg = signals_per_day(d7)
+        kh_ex = (f"{s7(fd)} agents failed or crashed, most on {fd_w[0]['d']} ({fd_w[0]['n']})" if fd_w else 'no agent failed or crashed' if nn(fd) else 'no data on failed agents') + (f' · {s7(sg)} new signals' if nn(sg or []) else '')
         day_more = (list(ss.qa_day_rows(h, st.get('qa')) or []) + list(testplan.plan_day_rows(st.get('plan')) or []) + list(up.get('dayRows') or []) + coord_day_row(j.get('sessionHistory'), d7)
-                    + [{'hd': 'Kit health', 'g': 'kit', 'ex': e(kh_ex), 'pick': [{'l': 'agents failed', 'mk': ['agents-failed-day']}, {'l': 'new signals', 'd': d7, 'v': signals_per_day(d7)}]}] + h_rows + list(ss.disk_day_rows(h, st.get('writes'), disk_w, d_days) or [])
+                    + [{'hd': 'Kit health', 'g': 'kit', 'ex': e(kh_ex), 'pick': [{'l': 'agents failed', 'mk': ['agents-failed-day']}, {'l': 'new signals', 'd': d7, 'v': sg}]}] + h_rows + list(ss.disk_day_rows(h, st.get('writes'), disk_w, d_days) or [])
                     + list(ss.repo_day_rows(h, st.get('repos'), st.get('sync'), lv, d7, r_tot) or []))
 
     sess_l = [s for s in _l(j.get('sessions')) if s]
@@ -701,7 +702,7 @@ def _settings_html(h, st):
                    'again or Esc closes · Expand all = every group as a list · tap a table header to sort · chips filter')
     t_tsv = "key\twhat it does\thow it's learned\tscope\tpath\tvalue\tdefault\tsource\tchanged · from → to\twhy"   # header only: the page JS reads the rows from the tables
     t_copy = f"<button type=button class='chip tsv' data-tsv='{e(t_tsv)}' title='the {len(tun)} rows as tab-separated text'>copy as TSV</button>"
-    t_set = fold('set-keys', 'Keys', '' if tun else 0, f"{tg_bar}{ps(sx_p.get('chips'))}{ps(sx_p.get('note'))}<div class=tgs data-mk=params-now>{''.join(tun_g)}</div>{tip_head}{t_leg}", cls='sub')
+    t_set = fold('set-keys', 'Keys', '' if tun else 0, f"{tg_bar}{ps(settings_edit.filter_chips(tun, sx_r, ps((st.get('setx') or {}).get('mode')), e))}{ps(sx_p.get('note'))}<div class=tgs data-mk=params-now>{''.join(tun_g)}</div>{tip_head}{t_leg}", cls='sub')
     return t_set, t_copy, sx_p, n_keys
 
 
@@ -1172,7 +1173,7 @@ THOUGHTS_CSS = (
     '.thl,.thd{margin:0 -8px;padding:0 8px}.old :is(.thl,.thd){opacity:.45}.thn{margin:0 0 6px}.thn.warn{color:var(--watch)}.thd>.m{margin:6px 0 0}.thf{display:grid;grid-template-columns:82px minmax(200px,300px) minmax(0,1fr) 128px;align-items:center;gap:20px;padding:5px 8px;margin:0 -8px;border-top:1px solid var(--ln);font-size:13px;cursor:pointer;border-radius:6px}'
     '.thf:hover{background:color-mix(in srgb,var(--sf2) 45%,transparent)}.thf b{font-weight:600}.thf>*{min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.thf>.chip{justify-self:start}.thf>:nth-child(3){color:var(--mt)}.thf>:last-child{text-align:right;color:var(--mt);font-variant-numeric:tabular-nums}'
     '.thh{flex:none;width:220px;height:14px;align-self:center;grid-template-columns:repeat(var(--n),minmax(0,1fr))}.thh i{background:color-mix(in srgb,var(--sage) var(--a),var(--sf2))}.thh i.na{background:none;box-shadow:inset 0 0 0 1px var(--ln)}'
-    '.the{grid-template-columns:repeat(auto-fill,18px);height:auto;margin:2px 0 8px;gap:3px}.the i{height:18px;line-height:18px;font-size:11px;background:color-mix(in srgb,var(--sage) 45%,var(--sf))}.the i:is(.failed,.stopped){background:color-mix(in srgb,var(--act) 45%,var(--sf))}.the i.blocked{background:color-mix(in srgb,var(--watch) 45%,var(--sf))}'
+    '.the{grid-template-columns:repeat(auto-fill,18px);height:auto;margin:2px 0 8px;gap:3px}.the i{height:18px;line-height:18px;font-size:11px;background:color-mix(in srgb,var(--sage) 45%,var(--sf))}.the i.found{background:color-mix(in srgb,var(--watch) 45%,var(--sf))}.the i:is(.failed,.stopped){background:color-mix(in srgb,var(--act) 45%,var(--sf))}.the i.blocked{background:color-mix(in srgb,var(--watch) 45%,var(--sf))}'
     '.thl .chip.ths{margin:0 6px 0 0}.thl .rgh>.thh+.tht{min-width:92px}.tht>.chip{margin:0 0 3px}:is(.thh,.the):focus-visible{outline:2px solid var(--sage);outline-offset:2px}:is(.thh,.the) i.tp-kf{box-shadow:inset 0 0 0 1.5px var(--fg)}'
     '.flq .thx{display:none}.the i.dm{opacity:.28}.thh i.dm{opacity:.3}.thh i.mt{box-shadow:inset 0 -3px 0 var(--fg)}.thq{display:flex;flex-wrap:wrap;align-items:center;gap:4px 12px;font-size:12.5px;color:var(--mt);overflow-wrap:anywhere}.thq>span{min-width:0}.tho2{display:none}:root:has(.tabs1 .nh:not([hidden])) .thq.empty>.tho2{display:inline}'
     '.thq.empty{justify-content:center}.thq .ga{margin:0;min-height:28px}div.thq:has(>.ga:not([hidden])){margin:8px 0 10px}p.thq{margin:0 0 8px}[data-tab=now] #nm{display:none!important}'

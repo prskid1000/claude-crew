@@ -8,8 +8,8 @@ They return lines and flag dicts. Re-exported here (_MOVED): the resource flags 
 write_supervise_html hands the data to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library).
-Sections: L25-144 helpers · L147-178 land · L181-193 reap · L196-285 builds · L288-354 shared · L357-664 page · L667-706 lines ·
-  L709-748 origin · L751-781 moved
+Sections: L25-144 helpers · L147-178 land · L181-193 reap · L196-285 builds · L288-354 shared · L357-670 page · L673-712 lines ·
+  L715-754 origin · L757-787 moved
 """
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
@@ -406,11 +406,15 @@ def supervise_flags_dash(auto_fix=False):
 
 
 def supervise_days(prev, now, days=7, stats_from=None):
-    """Count daily failed/blocked/error agent leaves from the calls log."""
+    """Agents that went wrong a day: crashed ones (their board rows' mark), and leaves with status failed, blocked or error (the calls log)."""
     today = now.astimezone().strftime('%Y-%m-%d')
     cut = stats_from.astimezone().strftime('%Y-%m-%d') if stats_from and stats_from.year > 1970 else '0000-00-00'   # no reset: datetime.min (astimezone: Errno 22)
-    kept = {str(p['day']): {'day': str(p['day']), 'final': True, 'failed': p['failed'], 'left': p['left'], 'v': 2}
-            for p in prev or [] if p and p.get('final') and p.get('failed') is not None and p.get('left') is not None and int(p.get('v') or 0) >= 2}
+    kept = {str(p['day']): {'day': str(p['day']), 'final': True, 'failed': p['failed'], 'left': p['left'], 'v': 3}
+            for p in prev or [] if p and p.get('final') and p.get('failed') is not None and p.get('left') is not None and int(p.get('v') or 0) >= 3}
+    cut_on = {}   # day -> its crashed agents
+    for b in util.read_json_files(paths.kit_path('board')):
+        if (t := util.parse_at(b.get('crashed'))) and b.get('type') != 'coordinator':
+            cut_on.setdefault(t.astimezone().strftime('%Y-%m-%d'), set()).add(f"{b['run']}|{b['agent']}" if b.get('agent') and b.get('run') else str(b.get('session')))
     out = []
     for i in range(days):
         day = (now.astimezone() - datetime.timedelta(days=i)).strftime('%Y-%m-%d')
@@ -420,7 +424,7 @@ def supervise_days(prev, now, days=7, stats_from=None):
         if day in kept:
             out.append(kept[day])
             continue
-        rec = {'day': day, 'final': day != today, 'failed': None, 'left': None, 'v': 2}
+        rec = {'day': day, 'final': day != today, 'failed': None, 'left': None, 'v': 3}
         cf = osp.join(paths.kit_path('audit'), day, 'calls.jsonl')
         if osp.isfile(cf):
             rec['failed'] = rec['left'] = 0
@@ -440,6 +444,7 @@ def supervise_days(prev, now, days=7, stats_from=None):
                     rec['left'] += 1
                 if bad or wk not in who:
                     who[wk] = 'bad' if bad else 'ok'
+            rec['failed'] += len({w for w in cut_on.get(day) or () if who.get(w) != 'bad'})
         out.append(rec)
     return out
 
@@ -543,7 +548,7 @@ def _try(errs, name, fn, default=None):
 def write_supervise_html(d, sweep_lines, nxt, flags=None):
     """Render and write `supervise-report.json` and changed section files on the heavy tier; return page path or '' with WATCH on error."""
     try:
-        from bossy.lib import dash_live, os_timer, outcomes, session_history, settings_edit, supervise_stats, testplan, usage as usage_mod
+        from bossy.lib import dash_live, os_timer, outcomes, session_history, settings_edit, supervise_stats, testplan, thoughts, usage as usage_mod
         from crafty.lib import wt_pool
         rk ={'ACT': 0, 'WATCH': 1, 'INFO': 2}
         at = d['at']
@@ -621,6 +626,7 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         os_next = _try(None, 'os next', lambda: stored(os_timer.next_sweep(at)))
         sx = _try(None, 'sessions', lambda: claude_sessions(sweep_procs()), {}) or {}   # the sweep's one snapshot: the live sessions (Runs map rows, the supervising line)
         j = {'at': stored(at), 'next': nxt, 'osNext': os_next, 'flags': fl, 'agents': list(d.get('rows') or []), 'boardLive': dlive.get('boardLive'), 'mem': d.get('mem'),
+             'agentsLive': _try(None, 'live agents', lambda: thoughts.at_work(dlive.get('boardLive') or [])),
              'keepFree': d.get('keepFree'), 'info': list(d.get('info') or []),
              'resources': list(d.get('resources') or []), 'sessions': list(sx.get('sessions') or []), 'shells': list(d.get('shells') or []), 'claude_other': list(sx.get('other') or []),
              'sessionHistory': _try(None, 'session history', lambda: session_history.history(at)), 'history': hist, 'stats': st}

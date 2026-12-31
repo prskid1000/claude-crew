@@ -1,8 +1,8 @@
 """supervise_report: supervise report helpers (lib/supervise_report.py; crafty/lib/supervise_report.py re-exports it): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L21-47 helpers · L50-118 report · L121-279 flags · L282-383 board messages · L386-395 inbox · L398-473 supervise out ·
-  L476-587 transcripts · L590-632 doing · L635-678 sweep · L681-993 status rows
+Sections: L21-47 helpers · L50-121 report · L124-282 flags · L285-386 board messages · L389-398 inbox · L401-476 supervise out ·
+  L479-590 transcripts · L593-635 doing · L638-683 sweep · L686-998 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -107,6 +107,9 @@ def anomalies(c, p):
     f, p = [], p or {}
     if p.get('outbox') is not None and (c.get('outbox') or 0) > int(p['outbox']):
         f.append({'level': 'WATCH', 'what': f"SILENT FAILURE: tracker outbox grew to {c.get('outbox')} write(s)", 'action': 'evidence .state/outbox.jsonl: tracker auth / network'})
+    elif (c.get('outboxAge') or 0) > 30:   # param-ok: every sweep sends them again, so half an hour is no blip; said as long as it is true
+        f.append({'level': 'WATCH', 'what': f"SILENT FAILURE: tracker outbox: {c.get('outbox')} write(s) not sent, the oldest waits {int(c['outboxAge'])} min: {c.get('outboxWhy') or 'no reason kept'}",
+                  'action': 'evidence .state/outbox.jsonl: tracker auth / network'})
     if p.get('toolErrors') is not None and (c.get('toolErrors') or 0) > int(p['toolErrors']):
         f.append({'level': 'WATCH', 'what': f"SILENT FAILURE: {c['toolErrors'] - int(p['toolErrors'])} new agent result error(s)", 'action': f"evidence {s_(c.get('errorRun'))} journal"})
     return {'flags': f, 'state': {'outbox': c.get('outbox'), 'toolErrors': c.get('toolErrors')}}
@@ -662,6 +665,8 @@ def background_call(name, script, a, on_seconds=None, cost=0.0):
             out, er = rd(base + '.out'), rd(base + '.err')
             if not out and er:
                 out = [f'WATCH background {name} failed: {er[-1]}']   # a traceback's last line says why
+            elif cut := next((x for i, x in enumerate(er) if re.search(r'^\S.* FAILED: \w+: .*\(at [\w.-]+:\d+\)$', x) or x.startswith('Traceback (') and not er[max(0, i - 1)].startswith('Exception ignored')), ''):
+                out.append(f"WATCH background {name} failed part way, what it checks after that was not checked: {er[-1] if cut.startswith('Traceback') else cut}")   # cli.main's crash line, or a raw one
             if not run.get('read') and on_seconds:
                 on_seconds((dt.datetime.fromtimestamp(osp.getmtime(base + '.out')) - _dt(run.get('at'))).total_seconds())
             run['read'] = True

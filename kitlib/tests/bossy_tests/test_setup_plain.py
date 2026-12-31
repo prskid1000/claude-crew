@@ -386,3 +386,28 @@ def test_os_beat_cron_and_launchd_change_over(kit_env, monkeypatch, tmp_path):
     assert 'did not run well' in ot._ld_run({'name': new}) + ot.set_beat(True, 5) and plists() == [f'{old}.plist']   # launchd itself must run it well
     exit_code[0] = '0'
     assert 'installed' in ot.set_beat(True, 5) and plists() == [f'{new}.plist']
+
+
+def test_a_typing_error_in_the_config_is_never_written_over(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from bossy.lib import setup_check as sc
+    f = tmp_path / 'kit.local.json'
+    f.write_text('{"a": 1,}', encoding='utf-8')
+    monkeypatch.setattr(sc.config, 'conf', lambda: SimpleNamespace(kit=str(tmp_path), config_file=str(f)))
+    monkeypatch.setattr(sc, 'setup_machine_info', lambda m='': {'ramGB': 16, 'cores': 8, 'gpu': '', 'vramGB': 0.0, 'freeGB': 500.0})
+    for call in (lambda: sc.setup_size(apply=True), lambda: sc.setup_services(apply=True), lambda: sc.setup_template(str(f), apply=True)):
+        with pytest.raises(ValueError, match='nothing written'):
+            call()
+    assert f.read_text(encoding='utf-8') == '{"a": 1,}' and os.listdir(tmp_path) == ['kit.local.json']
+    f.write_text('[]', encoding='utf-8')
+    with pytest.raises(ValueError):
+        sc.own_cfg(str(f))
+    os.remove(f)
+    assert sc.own_cfg(str(f)) == {}
+
+
+def test_the_printed_steps_need_no_lock_file():
+    root = osp.dirname(osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__)))))
+    for rel in ('SETUP.md', 'README.md', 'kitlib/bossy/lib/setup_check.py'):
+        text = open(osp.join(root, rel), encoding='utf-8').read()
+        assert 'npm ci --prefix kitlib/pokey' not in text, rel   # package-lock.json is not in git

@@ -1,7 +1,7 @@
 """settings_edit (core): the dashboard Settings section's edit in place (lib/settings_edit.py; owner 2026-12-01, local server 2026-12-02):
 edit_js (the page JS in settings-edit.js: a control per type under the row; a Save is a signed POST to kitbag_serve.py) and the section's rows.
 Usage: from bossy.lib import settings_edit (the dashboard renderer). Exit codes: none (functions only).
-Sections: L11-15 page js · L18-112 rows"""
+Sections: L11-15 page js · L18-115 rows"""
 import html, json, os.path as osp, re
 
 from _kit import config, jsonio, paths
@@ -41,11 +41,23 @@ def edit_parts(setx, e=html.escape, prm=()):
         if r:
             rows[str(r.get('k'))] = r
     prm_k = {str(p.get('key')): 1 for p in prm or [] if str(p.get('ctx') or '') in ('', '_') and not int((rows.get(str(p.get('key'))) or {}).get('n') or 0) > 0}
+    # the page token (new each sweep) apart from the rows: the rows' section file stays unchanged, unwritten (rule-minimal-disk)
+    sx_k = json.dumps({'build': str(setx.get('build') or ''), 'exp': setx.get('exp'), 'tok': str(setx.get('tok') or '')}, separators=(',', ':')) if rows else None
+    sx_j = None
+    if rows:
+        keep = ('k', 'v', 'd', 'ly', 't', 'ct', 'b', 'm', 'mn', 'mx', 'u', 'rule')
+        sel = [{k: r.get(k) for k in keep if k in ('k', 'v', 'd') or r.get(k) is not None} for r in rows.values() if not r.get('lk') and not r.get('n')]   # nulls: the editor reads them loosely
+        sx_j = json.dumps({'org': str(setx.get('org') or ''), 'edits': setx.get('edits'), 'rows': sel}, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
+    return {'rows': rows, 'f': facets, 'ly': layer, 'prmK': prm_k, 'note': f'<script type=application/json id=setx>{sx_j}</script>' if sx_j else None,
+            'json': sx_j, 'keys': f'<script type=application/json id=setxk>{sx_k}</script>' if sx_k else None}
+
+
+def filter_chips(drawn, rows, md='', e=html.escape):
+    """The filter buttons over the key table: each number is the count of drawn rows a click leaves; a value no drawn row has gets no button. md: the work mode last used (kitbag.py settings mode)."""
     cnt = {}
-    for r in [r for r in rows.values() if not r.get('p')]:   # a chip counts keys: a map's entry rows are not keys
-        for tk in [t for t in facets(r).split(' ') if t and not t.endswith(':')]:
+    for r in drawn:
+        for tk in {t for t in str(r.get('f') or '').split() if not t.endswith(':')}:
             cnt[tk] = cnt.get(tk, 0) + 1
-    md = str((setx or {}).get('mode') or '')   # the work mode last used (kitbag.py settings mode)
     out_rows = [f"<div class=sfr data-g=mode><b class=sfl>Work mode</b><span class=sfv><span class=chip title='kitbag.py settings mode list | use &lt;name&gt; | use previous'>"
                 f"{e(md) if md else 'none: keys set one by one'}</span></span></div>"] if rows else []
     for fk, label in FACETS.items():   # owner 2026-12-02: one row per facet, chips in the facet's own order, the count a muted badge
@@ -58,17 +70,8 @@ def edit_parts(setx, e=html.escape, prm=()):
             bs = ''.join(f"<button type=button class=tgk data-sf='{e(t)}' aria-pressed=false translate=no{(' title=' + chr(39) + e(NAMES[t][1]) + chr(39)) if t in NAMES else ''}>"
                          f"{e(NAMES[t][0] if t in NAMES else t[len(fk) + 1:])}<small>{cnt[t]}</small></button>" for t in vs)
             out_rows.append(f'<div class=sfr data-g={fk}><b class=sfl>{label}</b><span class=sfv>{bs}</span></div>')
-    chips = (f"<div class=sfc role=group aria-label='Filter settings'>{''.join(out_rows)}<div class=sfr><span class=sfl></span><span class=sfv>"
+    return (f"<div class=sfc role=group aria-label='Filter settings'>{''.join(out_rows)}<div class=sfr><span class=sfl></span><span class=sfv>"
              "<button type=button class='tgk sfx' data-sfx hidden>× Clear filters</button></span></div></div>") if out_rows else None
-    # the page token (new each sweep) apart from the rows: the rows' section file stays unchanged, unwritten (rule-minimal-disk)
-    sx_k = json.dumps({'build': str(setx.get('build') or ''), 'exp': setx.get('exp'), 'tok': str(setx.get('tok') or '')}, separators=(',', ':')) if rows else None
-    sx_j = None
-    if rows:
-        keep = ('k', 'v', 'd', 'ly', 't', 'ct', 'b', 'm', 'mn', 'mx', 'u', 'rule')
-        sel = [{k: r.get(k) for k in keep if k in ('k', 'v', 'd') or r.get(k) is not None} for r in rows.values() if not r.get('lk') and not r.get('n')]   # nulls: the editor reads them loosely
-        sx_j = json.dumps({'org': str(setx.get('org') or ''), 'edits': setx.get('edits'), 'rows': sel}, separators=(',', ':'), ensure_ascii=False).replace('<', '\\u003c')
-    return {'rows': rows, 'f': facets, 'ly': layer, 'prmK': prm_k, 'chips': chips, 'note': f'<script type=application/json id=setx>{sx_j}</script>' if sx_j else None,
-            'json': sx_j, 'keys': f'<script type=application/json id=setxk>{sx_k}</script>' if sx_k else None}
 
 
 def key_rows(p, skip, tv, hm):

@@ -425,7 +425,7 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
     ts += [{'v': f"{ps(gs.get('leased'))} / {ps(gs.get('lanes'))}", 'l': 'phone lanes leased'} if gs.get('lanes') else None,
            {'v': gs.get('emulators'), 'l': 'emulators running'} if gs.get('emulators') else None,
            {'v': gs.get('browsers'), 'l': f"test browsers · {n1(gs.get('browserGB'))} GB"} if gs.get('browsers') else None]
-    ag_b = [ps(b.get('agent')) for b in j.get('boardLive') or [] if b] if j.get('boardLive') is not None else None   # an empty board: 0
+    ag_b = j['agentsLive'] if j.get('agentsLive') is not None else [ps(b.get('agent')) for b in j.get('boardLive') or [] if b] if j.get('boardLive') is not None else None   # an empty board: 0
     ag_n = len(ag_b) if ag_b is not None else len([a for a in j.get('agents') or [] if a and not re.search(r'\(workflow\)$', ps(a.get('name'))) and not re.match(r'^(FINISHED|STOPPED|CRASHED)', ps(a.get('state')))])
     ag_cap = round(num(param('supervise.manyAgents')))
     cpu = st.get('cpu') or {}
@@ -444,7 +444,7 @@ def machine_top(h, gs, nw, mem_pct, mem_free, total_gb, floor):
     wt = wt[0] if wt else None
     src = "writes.drives: the drives' own counters" if wm and wm.get('src') == 'drives' else f"disk-write monitor, {ps(wr.get('src'))}"
     ts += [{'v': f'{ag_n} / {ag_cap}', 'l': 'agents live', 't': 'watch' if ag_n >= ag_cap else None,
-            'tip': f"agents live: {ag_n} now ({(f'working on the board (board show)' + (': ' + ', '.join(ag_b) if ag_b else '')) if ag_b is not None else 'the status rows'}) of supervise.manyAgents {ag_cap} (the heartbeat speeds up at it; lane stops under memory pressure: localEnv.pressureStopsPerHour)"},
+            'tip': f"agents live: {ag_n} now ({(f'at work, on the board or by their transcript' + (': ' + ', '.join(ag_b) if ag_b else '')) if ag_b is not None else 'the status rows'}) of supervise.manyAgents {ag_cap} (the heartbeat speeds up at it; lane stops under memory pressure: localEnv.pressureStopsPerHour)"},
            {'v': f"{len([s for s in svc if s in up])} / {len(svc)}", 'l': 'lane services up', 'tip': f"lane services up: running now (Resources rows) of the configured ones (CPU stats svc): {' · '.join(lanes)}"} if svc else None,
            {'v': rnd(cpu0), 'u': '%', 'l': f'CPU now · 24 h peak {rnd(cpu_pk)}%', 't': tone(cpu0),
             'tip': f"CPU now / 24 h peak: the machine's CPU % per sweep sample (CPU stats, {len(cs)} samples in 24 h)"} if cs else None,

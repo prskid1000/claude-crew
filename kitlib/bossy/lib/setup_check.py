@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-283 machine+presets · L286-536 check · L539-799 services · L802-995 template · L998-1110 backup"""
+Sections: L17-291 machine+presets · L294-544 check · L547-807 services · L810-1005 template · L1008-1120 backup"""
 import importlib.util, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -205,6 +205,14 @@ def _live():
     return n
 
 
+def own_cfg(file):
+    """kit.local.json to change and write back: {} when it is not there; there but unreadable is refused, else the write wipes it."""
+    cfg = _read(file) if osp.exists(file) else {}
+    if not isinstance(cfg, dict):
+        raise ValueError(f'{file} is no readable JSON object: nothing written. Put the typing error right (python -m json.tool names its line), then run this again')
+    return cfg
+
+
 def write_cfg_file(file, cfg):
     """Back up the existing config file to <file>.bak and write the new JSON."""
     if osp.exists(file):
@@ -242,7 +250,7 @@ def _row(a, b, c, d):
 def setup_size(apply=False, preset='', machine='', json_=False):
     """Generate and optionally apply machine-sized kit configuration (`bossy.py setup -Size`)."""
     mc, file = setup_machine_info(machine), config.conf().config_file
-    cfg = (_read(file) if osp.exists(file) else {}) or {}
+    cfg = own_cfg(file)
     plan = size_plan(cfg, mc, preset)
     if json_:
         print(json.dumps(plan, indent=2, ensure_ascii=False))
@@ -422,7 +430,7 @@ def setup_items(layer=(), quick=False):
     stale = osp.exists(pl) and osp.exists(pi) and osp.getmtime(pl) > osp.getmtime(pi)
     add(4, 'L4.pokey', pf(osp.exists(nm) and not stale), 'kitlib/pokey node_modules (browser tests; package-lock.json newer = packages added since the install)',
         'kitbag.py migrate (moves skills/pokey/node_modules)' if osp.isdir(osp.join(kit, 'skills', 'pokey', 'node_modules')) and not osp.exists(nm)
-        else 'npm ci --prefix kitlib/pokey')
+        else 'npm install --prefix kitlib/pokey')   # no `npm ci`: its lock file is not in git
     # L5 local env: runtimes up, sizing, browser policy, cache flush task
     if _get(cfg, 'localEnv', 'envs') and on(5):
         for n, rt in _props(_get(cfg, 'runtimes')):
@@ -751,7 +759,7 @@ def set_service_cfg(cfg, rows):
 def setup_services(apply=False, detect='', json_=False):
     """Compute and optionally apply local service reuse/port mapping plan (`bossy.py setup -Services`)."""
     cf = config.conf().config_file
-    cfg = _read(cf)
+    cfg = own_cfg(cf)
     want = service_want(cfg)
     rows = service_plan(cfg, service_found(detect, want), setup_machine_info()['ramGB']) if want else []
     if json_:
@@ -930,7 +938,9 @@ def setup_template(from_template, root='', preset='', machine='', apply=False):
         finally:
             os.remove(tz)
         t = json.loads(j or 'null')
-    t = (t[0] if isinstance(t, list) and t else t) or {}
+    t = t[0] if isinstance(t, list) and t else t
+    if not t or not isinstance(t, dict):
+        raise ValueError(f'{from_template} holds no readable kit.local.json: nothing written')
     root = root or osp.dirname(config.conf().kit)
     lg = convert_template(t, root, osp.expanduser('~'))
     mc = setup_machine_info(machine)

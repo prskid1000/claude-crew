@@ -1,6 +1,8 @@
 """supervise report (bossy/lib/supervise_report.py): the brief names every group, per-task flags as one watch group, merged items finish a quiet row, tick.py pid reuse, the crafty path's re-exports. Usage: python -X utf8 kitlib/tests/kit_tests.py --area supervise-report. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import datetime, json, os
+import datetime, json, os, time, types
 import os.path as osp
+
+import pytest
 
 from helpers import kit_import_path
 
@@ -133,3 +135,91 @@ def test_a_progress_look_reads_a_commit_without_git(kit_env, monkeypatch, tmp_pa
     (wt / '.git').write_text('')   # git gives no git dir: never the current folder's own log
     monkeypatch.chdir(gd)
     assert wt_pool.agent_progress_at({'agent': 'devy-q', 'run': 'r', 'worktrees': [str(wt)]}, None) is None
+
+
+def _sweep():
+    from bossy.lib import supervise as sv
+    return sv, sv.Sweep(time.time(), {}, True, 'server')
+
+
+def test_waiting_tracker_writes_are_told_as_long_as_they_wait(kit_env, monkeypatch):
+    from _kit import clock, paths
+    sv, sw = _sweep()
+    monkeypatch.setattr(sv.paths, 'kit_path', lambda n, create=False, real=paths.kit_path: str(kit_env / 'outbox.jsonl') if n == 'outbox' else real(n, create=create))
+    row = lambda m, i: json.dumps({'at': clock.stored(sw.now - m * 60), 'op': 'status', 'id': i, 'arg': 'done', 'tries': 3, 'why': 'HTTP 401'}) + '\n'
+    (kit_env / 'outbox.jsonl').write_text(row(5, 'T2') + row(50, 'T1'), encoding='utf-8')
+    for _ in range(2):   # the second sweep finds as many as the first
+        sw.flags, sw.tool_err, sw.err_run = [], 0, ''
+        sv.sec_anomalies(sw)
+        said = [f['what'] for f in sw.flags]
+        assert len(said) == 1 and '2 write(s) not sent' in said[0] and '50 min' in said[0] and 'status T1: HTTP 401' in said[0], said
+    (kit_env / 'outbox.jsonl').write_text(row(5, 'T2'), encoding='utf-8')
+    sw.flags = []
+    sv.sec_anomalies(sw)
+    assert not sw.flags
+
+
+@pytest.mark.parametrize('err, cut', [('track FAILED: KeyError: x (at track.py:12)', True), ('Traceback (most recent call last):\n  File "a.py"\nValueError: y', True), ('NOTE 3 rows FAILED: see the log', False),
+                                      ('Exception ignored in: <x>\nTraceback (most recent call last):\nOSError: z', False), ('', False)])
+def test_a_background_check_that_crashed_half_way_is_told(kit_env, monkeypatch, err, cut):
+    from _kit import paths, proc
+    from bossy.lib import supervise_report as srep
+    base = os.path.join(paths.kit_path('background', create=True), paths.slug('job'))
+    for ext, text in (('.json', json.dumps({'pid': 999999999, 'at': paths.kit_stamp()})), ('.out', 'DONE T1\n'), ('.err', err)):
+        with open(base + ext, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    monkeypatch.setattr(proc, 'spawn_hidden', lambda *a, **k: types.SimpleNamespace(pid=999999999))
+    out = srep.background_call('job', 'x.py', [])
+    assert out[0] == 'DONE T1' and [x.startswith('WATCH background job failed part way') for x in out[1:]] == [True] * cut, out
+
+
+def test_no_line_of_a_track_run_that_tells_of_trouble_is_dropped(kit_env):
+    from bossy.lib import flag_words, supervise as sv
+    def said(line):
+        got = []
+        sv.track_flag(types.SimpleNamespace(flag=lambda lvl, what, *a, **k: got.append((lvl, flag_words.plain({'what': what})[2])), entries=[], now=time.time()), line)
+        return got
+    for line in ('DANGLING T1: routed to r9, which no run or task holds: re-route', 'BADREF T1: web is no <repo>!<iid> ref', 're-armed merge-when-green for web!7 (it was dropped): FAILED - check the MR',
+                 "HOLD web!7: its checks are green, the host did not merge it (403)", 'HOLD T1: its change was taken out by web!9 (or that MR was not read)'):
+        assert said(line) == [('ACT', True)], line
+    for line in ('WARNING SHARED T1: x', 'ROLLUP hook failed: x', 'ROLLUP T1: tracker read failed, nothing written', 'ITEMS T1 failed: x', 'DOCLINKS T1: FAILED x', 'NOTE: web!7: its scheduled merge could NOT be cancelled (x)'):
+        assert said(line) == [('WATCH', True)], line
+    for line in ('merged web!7: its checks are green', 're-armed merge-when-green for web!7 (it was dropped): scheduled', 'ROLLUP T1: 3 failed, 2 passed', 'tracking T1 : web!7'):
+        assert said(line) == [], line
+
+
+def test_an_answered_decision_loop_is_no_open_question(kit_env, monkeypatch):
+    from bossy.lib import flag_words, outcomes, supervise_report
+    wf = kit_env / 'wf_1'
+    wf.mkdir()
+    now, ev = time.time(), []
+    for n, i, lab in ((1, 'a1', 'build:web'), (2, 'a2', 'fix:web'), (3, 'a3', 'build:api')):
+        (wf / f'agent-{i}.jsonl').write_text('{}\n', encoding='utf-8')
+        os.utime(wf / f'agent-{i}.jsonl', (now - 3600, now - 3600) if n < 3 else (now, now))   # another area writes on
+        ev += [{'type': 'started', 'agentId': i, 'label': lab}, {'type': 'result', 'agentId': i, 'result': {'needsDecision': [] if n > 2 else [{'decisionId': 'dec-x', 'item': 'web', 'question': 'May I?'}]}}]
+    rows = [{'id': 'dec-x', 'status': 'asked'}]
+    monkeypatch.setattr(outcomes, '_json_files', lambda n: rows)
+    monkeypatch.setattr(supervise_report, 'running_now', lambda st, done: [])
+    one = outcomes.decision_loops(ev, str(wf))
+    assert len(one) == 1 and 'May I?' in one[0]['what'] and not one[0].get('answered') and flag_words.plain(one[0])[2]
+    rows[0]['answeredAt'] = outcomes.paths.kit_stamp('stored', outcomes.datetime.datetime.fromtimestamp(now - 1800).astimezone())
+    one = outcomes.decision_loops(ev, str(wf))
+    assert len(one) == 1 and one[0]['answered'] and one[0]['what'].startswith('Answered, not yet carried out: area web') and 'May I?' not in one[0]['what'] and flag_words.plain(one[0])[2]
+
+
+def test_a_crashed_agent_counts_as_failed(kit_env):
+    import datetime
+    from _kit import paths
+    from bossy.lib import supervise_resources as sr
+    now = datetime.datetime.now().astimezone()
+    day = now.strftime('%Y-%m-%d')
+    os.makedirs(os.path.join(paths.kit_path('audit'), day), exist_ok=True)
+    with open(os.path.join(paths.kit_path('audit'), day, 'calls.jsonl'), 'w', encoding='utf-8') as fh:
+        for pid, ag, st in ((1, 'devy-a', 'done'), (2, 'devy-b', 'failed')):
+            for x in ({'event': 'start', 'args': f'-Status {st}'}, {'event': 'end', 'rc': 0, 'run': 'r', 'agent': ag}):
+                fh.write(json.dumps({'verb': 'board leave', 'pid': pid, **x}, separators=(',', ':')) + '\n')
+    os.makedirs(paths.kit_path('board'), exist_ok=True)
+    for ag in ('devy-b', 'devy-c'):   # b is counted by its leave already
+        with open(os.path.join(paths.kit_path('board'), f'{ag}.json'), 'w', encoding='utf-8') as fh:
+            json.dump({'agent': ag, 'run': 'r', 'type': 'devy', 'session': ag, 'status': 'left', 'crashed': paths.kit_stamp()}, fh)
+    assert [(d['failed'], d['left']) for d in sr.supervise_days([], now, days=1)] == [(2, 2)]
