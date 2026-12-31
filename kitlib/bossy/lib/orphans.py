@@ -20,8 +20,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L33-168 helpers · L171-304 work · L307-326 slot · L329-441 records · L444-576 flags · L579-611 status agents ·
-  L614-649 verb"""
+Sections: L33-169 helpers · L172-305 work · L308-327 slot · L330-442 records · L445-577 flags · L580-612 status agents ·
+  L615-650 verb"""
 import datetime, hashlib, json, os, re, sys, threading, time, types
 import os.path as osp
 from typing import Literal
@@ -164,8 +164,9 @@ def _worked_in(path):
     from bossy.lib import sessions
     flat = lambda x: str(x or '').replace('\\', '/').lower()   # noqa: E731
     tree = re.compile(re.escape(flat(_full(path))) + r'(?![\w.-])')
+    since = datetime.datetime.now() - datetime.timedelta(hours=util.fparam('cleanup.worktreeIdleHours', 2))   # a forgotten shell hides no dead tree
     return any(tree.search(flat(r.get('CommandLine'))) or tree.match(flat(sessions._proc_cwd(r['Id'])))
-               for r in os_.sys_procs(r'^(\w*sh(ell)?|cmd|python[\d.]*|py|node)(\.exe)?$') if r['Id'] != os.getpid())
+               for r in os_.sys_procs(r'^(\w*sh(ell)?|cmd|python[\d.]*|py|node)(\.exe)?$') if r['Id'] != os.getpid() and not (r.get('Created') and r['Created'] < since))
 
 
 # ---- work: kit worktrees and origin kit/* branches
@@ -549,7 +550,7 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
     if not (sw is not None and auto_fix):
         orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board)
     dropped = []
-    recs = unowned(orphan_records(kit, dropped), at, board)
+    recs = [o for o in unowned(orphan_records(kit, dropped), at, board) if not (o.get('path') and osp.isdir(str(o['path'])) and _worked_in(o['path']))]
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
     from bossy.lib import crash_gate
     for o, (sha, whole) in zip(recs, _side_by_side(_handed_in, recs)):

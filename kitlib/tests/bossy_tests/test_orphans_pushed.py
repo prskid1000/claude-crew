@@ -6,6 +6,7 @@ import os.path as osp
 
 import pytest
 
+from _kit import os_
 from bossy.lib import orphans
 from helpers import git
 
@@ -252,6 +253,12 @@ def test_a_tree_in_use_is_no_orphan_and_its_idle_time_starts_at_the_last_write(k
     idle = lambda: orphans.util.minutes_since(orphans.orphan_records(str(kc))[0]['since']) // 60   # noqa: E731
     sweep()
     assert idle() == 9
+    red = lambda: any('ORPHAN' in str(f) for f in orphans.supervise_flags_orphans(kit=str(kc)))   # noqa: E731
+    row = {'Id': 2 ** 22 + 7, 'CommandLine': f'bash {tree}/x.sh', 'Created': datetime.datetime.now()}
+    monkeypatch.setattr(os_, 'sys_procs', lambda *a, **k: [row])
+    assert not red()   # recorded while nothing ran, a script works in it now
+    row['Created'] -= datetime.timedelta(hours=3)
+    assert red()   # a forgotten shell hides no dead tree
     wrote(2)
     sweep()
     assert idle() == 2
@@ -265,7 +272,7 @@ def test_a_tree_in_use_is_no_orphan_and_its_idle_time_starts_at_the_last_write(k
 
 @pytest.mark.real
 def test_a_new_tree_is_claimed_for_the_caller(kit_env, tmp_path, monkeypatch, origin_clone, capsys):
-    """wt new without -Session claims the tree for the calling agent's own row; no row known: it says that nobody owns the tree."""
+    """wt new of a kit tree without -Session claims it for the calling agent's own row; no row known: it says that nobody owns it. A product tree (a lane's): neither."""
     from bossy import ctx_hook
     from bossy.lib import units
     from crafty.lib import wt
@@ -273,11 +280,17 @@ def test_a_new_tree_is_claimed_for_the_caller(kit_env, tmp_path, monkeypatch, or
     row = osp.join(orphans.paths.kit_path('board', create=True), 'k-s.json')
     orphans.jsonio.write_atomic(row, orphans.json.dumps({'agent': 'k', 'session': 'k-s', 'run': 'r', 'status': 'working', 'beat': orphans.paths.kit_stamp(), 'worktrees': []}))
     monkeypatch.setattr(ctx_hook, 'row_of', lambda tx, board: orphans.jsonio.read_json(row) if tx == 'mine' else None)
-    for tx, name in (('mine', 'one'), ('', 'two')):
+    for tx, name in (('mine', 'lane'), ('', 'free'), ('mine', 'one'), ('', 'two')):
+        if name == 'one':   # from here on a kit repo
+            (kc / 'kitlib' / 'bossy').mkdir(parents=True)
+            (kc / 'kitlib' / 'bossy' / 'kitbag.py').write_text('x', encoding='utf-8')
+            git(kc, 'add', '.')
+            git(kc, 'commit', '-q', '-m', 'kit')
+            git(kc, 'push', '-q', 'origin', 'main')
         monkeypatch.setattr(units, 'caller_tx', lambda tx=tx: tx)
         wt._new(types.SimpleNamespace(repo=str(kc), branch=f'kit/{name}', target='main', name=name, task='', paths=[], root=str(tmp_path / 'trees'),
                                       override='', link_from='', scope='', session='', agent='', dry_run=False))
-        assert ('NO OWNER' in capsys.readouterr().out) == (not tx)
+        assert ('NO OWNER' in capsys.readouterr().out) == (name == 'two')
     assert [osp.basename(x).split('-')[0] for x in orphans.jsonio.read_json(row)['worktrees']] == ['one']
 
 

@@ -83,7 +83,8 @@ def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, i
     # git started by another program, or its command word from elsewhere (N633): refused, or it runs and prints no private line
     for c in ('S=$(git rev-parse HEAD); git show --stat --format= $S; git ls-tree -r --name-only $S | grep a.py', 'git ls-tree HEAD src; c=$(git rev-parse HEAD); git show --stat $c'):   # names or a listing on the screen: no blob is read
         assert not isinstance(run(f'cd {r}; {c}'), str), c
-    for c in ("""for h in $(git ls-tree -r HEAD -- 'a --name-only b' src | awk '{print $3}'); do git show $h; done""", "git ls-tree --name-only HEAD; for h in $(git ls-tree -r HEAD | awk '{print $3}'); do git show $h; done",
+    for c in ("""for h in $(git ls-tree -r HEAD -- 'a --name-only b' src | awk '{print $3}'); do git show $h; done""", *(f"{s} -c {q}git ls-tree -r HEAD{q} | while read m t h p; do git show $h; done; {s} -c {q}git ls-tree --name-only HEAD{q}" for s, q in (('bash', '"'), ('sh', "'"))),
+              "git ls-tree --name-only HEAD; for h in $(git ls-tree -r HEAD | awk '{print $3}'); do git show $h; done",
               'find . -maxdepth 1 -name src -exec git grep PIN \\;', 'find . -type f -exec git grep PIN -- {} \\;', 'find . -type d -exec git grep PIN {} +', "find . -name a.py -exec sh -c 'git \"$@\"' _ grep PIN \\;",
               'echo grep PIN | xargs git', 'echo grep PIN | xargs -n2 git -C .', 'echo grep PIN | xargs env git', 'echo grep | xargs -I% git % PIN', "printf 'grep\\nPIN\\n' | xargs git", 'xargs git <<< "grep PIN"',
               'a=(grep PIN); command git "${a[@]}"', 'a=(grep PIN); git "${a[@]}"', 'set -- grep PIN; command git "$@"', 'g() { git "$@"; }; g grep PIN', "sh -c 'git \"$@\"' x grep PIN", "bash -c 'git $0 PIN' grep",
