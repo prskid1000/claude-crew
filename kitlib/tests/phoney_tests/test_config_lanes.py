@@ -67,6 +67,57 @@ def test_side_app_loses_the_shared_stamp_and_a_failed_launch_fails(cfg, monkeypa
             install.launch(serial='emulator-5554')
 
 
+def test_a_clear_that_failed_starts_nothing_and_a_wipe_is_said(cfg, monkeypatch, tmp_path, capsys):
+    from _kit import cli
+    from phoney.lib import install
+    apk = tmp_path / 'app.apk'
+    apk.write_text('x')
+    cfg.update(adb='adb', app={'package': 'p.app'}, appFile=str(apk), apkDir=str(tmp_path))
+    ran, clear = [], ['Failed']
+    monkeypatch.setattr(install, 'exe', lambda p, a, **k: ran.append(a) or [])
+    monkeypatch.setattr(install, 'exe_all', lambda p, a, **k: ran.append(a) or (clear if 'clear' in a else ['INSTALL_FAILED_UPDATE_INCOMPATIBLE'] if '-r' in a else ['Success'], 0))
+    with pytest.raises(cli.Stop, match='not cleared'):
+        install.launch(serial='s1', clear=True)
+    assert not [a for a in ran if 'monkey' in a]
+    clear[:] = ['Success']
+    install.launch(serial='s1', clear=True)
+    install.install(serials=['s1'])
+    assert 'data and login are wiped' in capsys.readouterr().out
+
+
+def test_no_answer_from_adb_is_not_a_phone_that_is_down(cfg, kit_env, monkeypatch, capsys):
+    from _kit import cli
+    from phoney.lib import phone, up
+    cfg.update(adb='adb', app={}, avd={'gpu': 'off'})
+    ran, answers = [], iter([[], ['List of devices attached', 'emulator-5554\tdevice']])
+    monkeypatch.setattr(config, 'which', lambda p: p)
+    monkeypatch.setattr(config, 'exe', lambda p, a, **k: ran.append(a[0]) or (next(answers, []) if a == ['devices'] else []))
+    assert config.lane_up(cfg['lanes'][0]) and ran == ['devices', 'kill-server', 'start-server', 'devices']
+    gone = []
+    monkeypatch.setattr(up, 'swarm_config', lambda: cfg)
+    monkeypatch.setattr(up, 'emu_procs', lambda port: [{'Id': 7, 'Name': 'qemu-system-x86_64', 'Created': None}])
+    monkeypatch.setattr(up, 'created', lambda p: __import__('datetime').datetime(2020, 1, 1))
+    monkeypatch.setattr(up, 'stop_process', gone.append)
+    with pytest.raises(cli.Stop, match='adb gives no answer'):
+        up.up(lanes=['L1'])
+    assert not gone
+    d, _ = phone._dirs()   # a lease ends all the same
+    phone._save({'agent': 'a', 'lane': 'L1'}, phone._lf(d, 'L1'))
+    monkeypatch.setattr(phone, 'emu_procs', lambda port: [])
+    assert phone.release(agent='a') == 0 and not os.path.exists(phone._lf(d, 'L1'))
+
+
+@pytest.mark.parametrize('dirty, there', [(0, ['app-abc.apk', 'app.apk', 'app.json']), (2, ['app-main-abc-changed.apk'])])
+def test_uncommitted_code_never_becomes_the_shared_app(monkeypatch, tmp_path, dirty, there):
+    import datetime
+    from phoney.lib import build
+    (tmp_path / 'new.bin').write_text('x')
+    (tmp_path / 'apk').mkdir()
+    c = {'apkDir': str(tmp_path / 'apk'), 'appFile': 'app.apk', 'app': {'appDir': str(tmp_path), 'buildTask': 't'}}
+    build._publish(c, str(tmp_path / 'new.bin'), str(tmp_path), 't', 'main', 'abc', dirty, False, True, datetime.datetime.now())
+    assert sorted(os.listdir(c['apkDir'])) == there
+
+
 def test_down_stops_a_hung_emulator(cfg, kit_env, monkeypatch, capsys):
     from phoney.lib import down
     cfg['adb'] = 'adb'
@@ -109,7 +160,8 @@ def test_a_failed_package_install_stops_the_build(monkeypatch, tmp_path, capsys)
     os.makedirs(c['out'])
     monkeypatch.setattr(build, 'exe_all', lambda *a, **k: n.append(1) or (['ERR_PNPM_OUTDATED_LOCKFILE'], code[0]))
     monkeypatch.setattr(build, 'swarm_config', lambda: c)
-    monkeypatch.setattr(build, '_gate_run', lambda *a: 1)   # the build itself is not under test
+    logs = []
+    monkeypatch.setattr(build, '_gate_run', lambda d, line: logs.append(line.split('"')[1]) or 1)   # the build itself is not under test
     monkeypatch.setattr(build, '_fetch', lambda *a: seen.append('fetch'))
     monkeypatch.setattr(build, 'git_out', lambda *a: 'abc')
     monkeypatch.setattr(build, 'behind', lambda *a: 0 if n else 1)   # the first build moves the checkout
@@ -127,3 +179,9 @@ def test_a_failed_package_install_stops_the_build(monkeypatch, tmp_path, capsys)
         got = run()
         assert 'build failed (exit 1)' in got, got
     assert (len(n), len(seen), os.listdir(c['out'])) == (4, 4, [])
+    old = tmp_path / 'out' / 'build-1.log'
+    old.write_text('')
+    os.utime(old, (1e9, 1e9))
+    monkeypatch.setattr(build.os, 'getpid', lambda: 77)   # a second build at the same time writes its own log
+    run()
+    assert len(set(logs[-2:])) == 2 and not old.exists()

@@ -1,7 +1,7 @@
 # video_detect.py: video.py's detect stage (keyframes from pixels, coverage choice, delta pictures, sidecar actions, grabs).
 # Usage: video.py runs it in its own namespace (_part('detect')): video's names are its names; never imported or run alone.
 # The verb: python -X utf8 video.py detect <key> (pokey.py evidence detect). Exit codes: none (video.py's).
-# Sections: L6-66 detect · L68-715 keyframes · L717-1104 choose · L1106-1272 detect stage
+# Sections: L6-70 detect · L72-719 keyframes · L721-1108 choose · L1110-1278 detect stage
 import kitbag   # already loaded by video.py's CFG: its _kit hidden-window default covers this part's ffmpeg spawns
 # ---- detect: keyframes from pixels (block change map vs a reference frame -> episodes -> greedy coverage), sidecar actions first
 KP = dict(B=16, settle=0.3, tau0=12, tau_min=5, tau_max=30, mu_min=1.5, mu_max=6, blk_px=2, cur_px=24, thin=3, anim_win=4.0, anim_hits=4,
@@ -16,6 +16,10 @@ def need_cv():
     if cv2 is None:
         import cv2 as c_, numpy as n_
         cv2, np = c_, n_
+
+def drop(xs, x):
+    """Take the entry x itself out of xs (list.remove compares entries, and those here hold arrays)."""
+    xs[:] = [y for y in xs if y is not x]
 
 def scaled_size(W, H):
     c, B = CFG['detect'], KP['B']
@@ -374,7 +378,7 @@ def keyframes(path, W, H, dur=0.0, anchors=(), params=None):
             busy = bool(inside.any())
             o['q'] = 0 if busy else o['q'] + 1
             if t - o['t0'] > p['toast_max'] + 1.0:
-                toasts.remove(o)
+                drop(toasts, o)
                 continue
             if o['q'] != S:
                 continue
@@ -382,14 +386,14 @@ def keyframes(path, W, H, dur=0.0, anchors=(), params=None):
             if o['on'] is None:   # settled after appearing: an opaque panel with text (icons changing or a fill alone are no toast)
                 pm = cv2.absdiff(now, pre) >= thr   # its own pixels
                 if crop_blocks(now, pre, thr).mean() < 0.25 or pm.mean() < 0.4 or abs(float(now[pm].mean()) - float(pre[pm].mean())) < 16:
-                    toasts.remove(o)
+                    drop(toasts, o)
                     continue
                 o.update(on=now.copy(), pm=pm, ton=t, peak=(t, g, mu))
                 continue
             off = float((cv2.absdiff(now, o['on'])[o['pm']] >= thr).mean())
             if off <= 0.25:   # still shown (what is under it may change)
                 continue
-            toasts.remove(o)
+            drop(toasts, o)
             t_off = t - S / fps
             if off < 0.75 or t_off - o['ton'] < 0.5 or not (float((cv2.absdiff(now, pre)[o['pm']] >= thr).mean()) <= 0.1
                                                             or float(now[o['pm']].std()) <= 0.5 * float(o['on'][o['pm']].std())):
@@ -599,12 +603,12 @@ def keyframes(path, W, H, dur=0.0, anchors=(), params=None):
                     a0['cur'] |= a['cur']
                     a0['since'], a0['samples'] = min(a0['since'], a['since']), sorted(set(a0['samples'] + a['samples']))
                     a0['box'] = [min(a0['box'][0], a['box'][0]), min(a0['box'][1], a['box'][1]), max(a0['box'][2], a['box'][2]), max(a0['box'][3], a['box'][3])]
-                    aev.remove(a)
+                    drop(aev, a)
                 a0['box'] = [min(a0['box'][0], bx_[0]), min(a0['box'][1], bx_[1]), max(a0['box'][2], bx_[2]), max(a0['box'][3], bx_[3])]
                 a0['last'] = max(a0['last'], la)
         for a in [a for a in aev if t - a['last'] >= p['anim_gap']]:   # one animated event per region; gaps < anim_gap s bridged
             anim_close(a)
-            aev.remove(a)
+            drop(aev, a)
         Aeff = A & ~anim
         if not (is_scroll or is_photo):
             toast_step(t, g, mu, Aeff)
@@ -1114,7 +1118,9 @@ def detect(path, info, out_dir, fj=None):
     r = keyframes(path, W, H, dur, [e['t'] for e in side])
     if r is None:
         return {'fps': float(CFG['detect']['fps']), 'duration': dur, 'events': [], 'keyframes': [], 'counts': {}, 'degraded': True, 'reason': 'no frames decoded'}   # degraded: the next index tries again
-    dur = dur or r['frames_analysed'] / r['fps']
+    got = r['frames_analysed'] / r['fps']
+    short = f'read only to {mmss(got)} of {mmss(dur)}: what follows is not known (a damaged file, or no later picture)' if dur - got > max(1.0, 0.05 * dur) else ''
+    dur = dur or got
     kept, cands = r['kept'], r['cands']
     kref = lambda n: f'k{n:03d}' if n is not None else None
     kf = []
@@ -1210,7 +1216,7 @@ def detect(path, info, out_dir, fj=None):
         if m and (row['kind'] == 'page-change' or (b and b[0] - 0.05 <= m['to'][0] <= b[2] + 0.05 and b[1] - 0.05 <= m['to'][1] <= b[3] + 0.05)):
             row['click'], row['cursor'] = 'guess', m['to']
     rows += moves
-    marks = sorted([0.0, dur] + [x['t'] for x in rows] + [x['t_end'] for x in rows])
+    marks = sorted([0.0, got if short else dur] + [x['t'] for x in rows] + [x['t_end'] for x in rows])   # past the last picture nothing is known: no idle
     for a, b in zip(marks, marks[1:]):
         if b - a >= float(CFG['detect']['idleSec']) and not any(x['t'] < b and x['t_end'] > a for x in rows):
             rows.append({'t': round(a, 2), 't_end': round(b, 2), 'kind': 'idle', 'source': 'detect'})
@@ -1220,7 +1226,7 @@ def detect(path, info, out_dir, fj=None):
     for x in r['revisits']:
         x['same_as'] = kref(x['same_as'])
     imgs = [{'kind': im['kind'], 'refs': [kref(n) for n in im['frames']], 'base': kref(im.get('base')), 'tokens': im['tokens']} for im in r['images']]
-    return {'fps': r['fps'], 'scaled': r['analysis'], 'duration': dur, 'events': rows, 'keyframes': kf, 'revisits': r['revisits'], 'budget': r['budget'],
+    return {**({'reason': short} if short else {}), 'fps': r['fps'], 'scaled': r['analysis'], 'duration': dur, 'events': rows, 'keyframes': kf, 'revisits': r['revisits'], 'budget': r['budget'],
             'images': len(imgs), 'imageTokens': sum(x['tokens'] for x in imgs), 'deltas': sum(1 for x in kf if x.get('base')),
             'noise': {'tau': r['tau'], 'tauMu': r['tau_mu'], 'pulse': r['pulse']}, 'msPerFrame': r['ms_per_frame'], 'fills': len(r['fills']), 'sidecar': src,
             'counts': {k: sum(1 for x in rows if x['kind'] == k) for k in sorted({x['kind'] for x in rows})}}

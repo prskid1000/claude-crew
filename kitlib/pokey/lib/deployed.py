@@ -2,7 +2,7 @@
 Usage: verb `deployed -Mrs <repo!iid,...> [-Target t] [-Json|-Detail|-Lines] [-Exclude rx] [-TimeoutSec n]` (pokey.py VERBS);
 bossy deploys imports deploy_kind, run_deploy_kind, deploy_paths, deploy_touched, ssh_service_cmd, ssh_sudo, ssh_key, sq,
 bounded_ssh; prepare / finalize call deployed_rows. Exit codes: 0 every MR x target DEPLOYED or N/A (-Json: always 0) · 1 not.
-Sections: L21-84 helpers · L87-251 probe · L254-733 kinds · L736-1174 deployed"""
+Sections: L21-84 helpers · L87-251 probe · L254-757 kinds · L760-1198 deployed"""
 import base64, contextlib, copy, datetime, fnmatch, json, os, queue, re, subprocess, threading, time
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -436,13 +436,32 @@ adapters.register('deploy-kind', 'command', {   # adapter:deploy-kind/command
     'plan': lambda a, v: f"deploys[].command.deploy runs (bossy.py deploy run -To {_s(_g(a['d'], 'target'))})"})
 
 
+def _ci_later(runs, hit, end, job_of):
+    """(run, end) of the deploy job that finished last after the one of run hit (end), or None: an older pipeline's job run again is a rollback.
+    job_of(run) -> (state, finished_at); a run not changed since end is not asked."""
+    last, end = None, _dt(end)
+    for pl in runs if end else ():
+        if pl is hit or (moved := _dt(_g(pl, 'updated_at'))) and moved <= end:
+            continue
+        js, fin = job_of(pl)
+        if js == 'success' and (fin := _dt(fin)) and fin > end:
+            last, end = (pl, fin), fin
+    return last
+
+
+def _ci_moved(c, d, at):
+    """A run of the deploy branch older than the kept answer (at) changed after it: its deploy job may have run again."""
+    at = _dt(at)
+    return bool([pl for pl in _list(c.hv('ci.runs', {'ref': _g(d, 'branch'), 'per_page': 10})) if (made := _dt(_g(pl, 'created_at'))) and made < at < (_dt(_g(pl, 'updated_at')) or at)])
+
+
 def _ci_is_deployed(a, v):
-    """CI deploy job on deploys[].branch (deploys[].job, a -like pattern): the MR on the branch and a green job run holding it."""
+    """CI deploy job on deploys[].branch (deploys[].job, a -like pattern): the MR on the branch, a green job run holding it and no later deploy job of a run without it."""
     c, d = a['ctx'], a['d']
     br = _g(d, 'branch')
     if not c.on_ref(c.sha, br):
         return c.not_live_row(d, f'not on {br} yet')
-    hit, ma, lost = None, _g(c.mr, 'merged_at'), False
+    hit, ma, lost, held = None, _g(c.mr, 'merged_at'), False, None
     ra = {'ref': br, 'per_page': 10}
     runs = c.hv('ci.runs', ra)
     if c.hv_key('ci.runs', ra) in c.lost:   # refused for good: not deployed, as before, so supervise goes on asking
@@ -455,10 +474,13 @@ def _ci_is_deployed(a, v):
         ja = {'id': _g(pl, 'id')}
         job = next((j for j in _list(c.hv('ci.jobs', ja)) if fnmatch.fnmatch(_s(_g(j, 'name')).lower(), _s(_g(d, 'job')).lower())), None)
         if host.ci_state(_s(_g(job, 'status'))) == 'success':
-            hit = job
+            hit, held = job, pl
             break
         lost = lost or c.hv_key('ci.jobs', ja) in c.lost
     if hit:
+        back = _ci_later(_list(runs), held, _g(hit, 'finished_at'), lambda pl: host.deploy_job(_list(c.hv('ci.jobs', {'id': _g(pl, 'id')})), _s(_g(d, 'job'))))
+        if back and _g(back[0], 'sha') != c.sha and not c.on_ref(c.sha, _g(back[0], 'sha'), br):
+            return c.not_live_row(d, f"rolled back: {_s(_g(d, 'job'))} of {_s(_g(back[0], 'sha'))[:8]}, which lacks it, ran later ({_local(back[1].isoformat())})")
         return c.row(d, 'DEPLOYED', f"{_s(_g(d, 'job'))} finished {_s(_g(hit, 'finished_at'))}")
     if lost:
         return c.row(d, 'UNKNOWN', f'the CI jobs of {br} could not be read: try again')
@@ -476,10 +498,12 @@ def _ci_job(a, pl):
 
 
 def _ci_last(a, v):
-    for pl in _list(host.invoke('ci.runs', {'repo': a.get('repo'), 'ref': _g(a['d'], 'branch'), 'per_page': 10}))[:5]:   # 10: the plan's ancestry read, shared by the beat
+    runs = _list(host.invoke('ci.runs', {'repo': a.get('repo'), 'ref': _g(a['d'], 'branch'), 'per_page': 10}))   # 10: the plan's ancestry read, shared by the beat
+    for pl in runs[:5]:
         js, end = _ci_job(a, pl)
         if js == 'success' and end:
-            return {'at': _local(end), 'source': f"CI {_s(a.get('name'))} {_s(_g(a['d'], 'branch'))}"}
+            later = _ci_later(runs, pl, end, lambda x: _ci_job(a, x))
+            return {'at': _local(later[1].isoformat() if later else end), 'source': f"CI {_s(a.get('name'))} {_s(_g(a['d'], 'branch'))}"}
         if js == 'none' and host.ci_state(_s(_g(pl, 'status'))) == 'success':
             return {'at': _run_at(pl), 'source': f"CI {_s(a.get('name'))} {_s(_g(a['d'], 'branch'))}"}
     return None
@@ -1074,7 +1098,7 @@ def deployed_rows(mrs, target='', exclude='', timeout_sec=None, on_row=None, pro
                 fresh = bool(cr) and (datetime.datetime.now(datetime.timezone.utc) - _dt(cr['at'])).total_seconds() / 3600 < keep
             except (ValueError, TypeError, KeyError):
                 fresh = False
-            if fresh and _g(cr['row'], 'state') == 'DEPLOYED':
+            if fresh and _g(cr['row'], 'state') == 'DEPLOYED' and not (deploy_kind(d) == 'ci-job' and _ci_moved(c, d, cr['at'])):
                 emit(dict(cr['row']))
                 continue
             hd = c.ref_sha(d['branch']) if _g(d, 'branch') else None

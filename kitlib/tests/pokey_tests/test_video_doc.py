@@ -252,5 +252,45 @@ v.run = lambda *a, **k: types.SimpleNamespace(stdout=json.dumps({'streams': [{'c
 i = v.probe('x'); o['size'] = [i['width'], i['height']]
 p = os.path.join(TMP, 'b\u00e9.png'); cv2.imencode('.png', np.zeros((4, 6, 3), np.uint8))[1].tofile(p); o['img'] = list(v.imread(p).shape); o['none'] = v.imread('nope') is None
 v.keyframes = lambda *a: None; o['again'] = v.detect('x', i, TMP).get('degraded')
+v.run = lambda *a, **k: types.SimpleNamespace(stdout='', stderr='held', returncode=1)
+try: v.probe('x'); o['probe'] = 'length 0'
+except RuntimeError as e: o['probe'] = 'held' in str(e)
+v.detect, v.probe, os.environ['X'] = (lambda *a: 1 / 0), (lambda p: {}), ''
+for st in ('detect', 'vision'):
+    os.path.exists(v.osp.join(ix, st + '.json')) and os.remove(v.osp.join(ix, st + '.json'))
+o['crash'] = v.stage(key, 'vision')['degraded'] and not v.stage(key, 'vision').get('cached')   # the frame finder died: looked at again
 print(json.dumps(o))"""
-    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True, 'copy': True, 'side': True, 'onekey': True, 'oneindex': True, 'own': True, 'log': True}
+    assert _run(kit, tmp_path, body) == {'cut': '10 of 1000 bytes came', 'refresh': 'unreadable', 'kept': True, 'killed': 0, 'held': True, 'back': 0, 'nothing': 'nothing checked', 'read': 'video', 'whole': 0, 'full': True, 'tmp': False, 'conv': [0, 0], 'skips': ['nothing checked: corpus e: media e', 'nothing checked: corpus n: media o'], 'size': [1080, 1920], 'img': [4, 6, 3], 'none': True, 'again': True, 'copy': True, 'side': True, 'onekey': True, 'oneindex': True, 'own': True, 'log': True, 'probe': True, 'crash': True}
+
+
+@pytest.mark.real
+def test_video_parts_say_what_they_do_not_know(kit, tmp_path):
+    """A video that ends early has no idle after its last picture and says so; a part shows the speech and the screen that began before it; the tuning applies nothing while a clip was not looked at."""
+    body = """
+o = {}
+v.save_json(os.path.join(ix, 'transcribe.json'), {'segments': [{'t': 10, 't_end': 30, 'text': 'long talk'}, {'t': 1, 't_end': 5, 'text': 'over'}]})
+v.save_json(os.path.join(ix, 'index.json'), {'duration': 61, 'chunks': []}); v.grab = lambda *a: None
+o['read'] = [x for x in v.read(key, 20, 25) if x[:3] in ('say', 'scr')]
+base = dict(events=[], kept=[], cands=[], cursor=[], revisits=[], budget=1, tau=1, tau_mu=1, pulse=0, ms_per_frame=1, fills=[], analysis=[1, 1], fps=2, shown=[], images=[], anchors=[], cover=lambda *a: (None, 0))
+v.keyframes = lambda *a, **k: dict(base, frames_analysed=20)
+for n, dur in (('cut', 60.0), ('whole', 10.4)):
+    d = v.detect('x', {'width': 4, 'height': 4, 'duration': dur}, TMP); o[n] = [d.get('reason', '')[:25], [(e['t'], e['t_end']) for e in d['events'] if e['kind'] == 'idle']]
+a, b = {'z': np.ones(3)}, {'z': np.ones(3)}; xs = [a, b]; v.drop(xs, b); o['drop'] = len(xs) == 1 and xs[0] is a
+v.log, v.run, v.media_state = (lambda *x: None), (lambda *x, **k: None), (lambda n: os.path.join(TMP, n))
+for n, c in (('one', {'a': {'recall': 1.0}}), ('skip', {'a': {'recall': 1.0}, 'b': {'skipped': 'x'}}), ('none', {})):
+    v.bench = lambda *x: {'fails': [], 'corpus': c}
+    v.tune(1); o[n] = v.load_json(os.path.join(TMP, 'params.json'))['active']
+print(json.dumps(o))"""
+    assert _run(kit, tmp_path, body) == {'read': ['say 0:10: long talk', 'screen 0:12 (the last one read before this part): Step k001'], 'cut': ['read only to 0:10 of 1:00', [[0.0, 10.0]]],
+                                         'whole': ['', [[0.0, 10.4]]], 'drop': True, 'one': True, 'skip': False, 'none': False}
+
+
+@pytest.mark.real
+def test_video_doc_failed_upload_or_link_is_no_success(kit, tmp_path):
+    body = ("""o, ok = [], v.CALL
+sf = os.path.join(TMP, 'spec.json'); v.save_json(sf, how_to); sys.argv = ['video.py', 'doc', key, '--file', sf, '--item', 'T-1', '--prose-ok', 'x']
+for bad in ('', 'evidence', 'tracker'):
+    v.CALL = lambda cmd, timeout=600, **kw: types.SimpleNamespace(returncode=1, stdout='', stderr='down') if cmd[4] == bad else ok(cmd)
+    o.append([v.v_doc(key), v.load_json(os.path.join(v.doc_dir(key), 'published.json')).get('failed')])
+print(json.dumps({'o': o}))""")
+    assert _run(kit, tmp_path, body)['o'] == [[0, None], [1, 'pictures'], [1, 'tracker']]

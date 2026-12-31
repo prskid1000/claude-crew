@@ -20,8 +20,8 @@
 In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, python -X utf8 (lib/media_grab.py: headless grabs), gws,
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
-Sections: L42-127 config · L129-420 fetchers · L422-443 probe · L445-451 parts · L453-577 transcribe · L579-691 vision ·
-  L693-819 index · L821-899 read · L901-1033 verbs · L1035-1184 cli
+Sections: L42-127 config · L129-420 fetchers · L422-445 probe · L447-453 parts · L455-579 transcribe · L581-693 vision ·
+  L695-821 index · L823-903 read · L905-1037 verbs · L1039-1191 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -426,7 +426,9 @@ def probe(path):
     if not exe:
         raise RuntimeError('ffprobe is not on PATH')
     r = run([exe, '-v', 'error', '-show_entries', 'format=duration:stream=codec_type,width,height,avg_frame_rate:stream_tags=rotate:stream_side_data=rotation', '-of', 'json', path], timeout=60)   # param-ok: hang bound
-    j = json.loads(r.stdout or '{}')
+    j = json.loads(r.stdout or '{}') if not r.returncode else {}
+    if not any(s.get('codec_type') in ('video', 'audio') for s in j.get('streams', [])):   # nothing is saved: the next look asks again
+        raise RuntimeError(f"ffprobe found no picture and no sound (exit {r.returncode}): {(r.stderr or '').strip()[-200:]}")
     v = next((s for s in j.get('streams', []) if s.get('codec_type') == 'video'), {})
     info = {'duration': float(j.get('format', {}).get('duration') or 0), 'width': int(v.get('width') or 0), 'height': int(v.get('height') or 0),
             'audio': any(s.get('codec_type') == 'audio' for s in j.get('streams', []))}
@@ -768,7 +770,7 @@ def build(key):
     mtxt = ' · '.join(f'{k} {meta[k]}' for k in ('type', 'browser', 'os', 'screen', 'date', 'capturedOn', 'name') if meta.get(k))
     head = [f"# media {key} · {fj.get('fetcher', '?')} · {fj.get('kind', '?')}" + (f" · {mmss(dur)}" if dur else '') + (f" · {info.get('width')}x{info.get('height')}" if info.get('width') else ''),
             f"link: {fj.get('link', '')}" + (f' · {mtxt}' if mtxt else ''),
-            f"events: {', '.join(f'{k} {v}' for k, v in (det.get('counts') or {}).items()) or 'none'}{' · ignored: ' + str(len(det['tickers'])) + ' ticking cells (a clock)' if det.get('tickers') else ''} (click? = guessed from the pointer; boxes and points are fractions of the frame)",
+            f"events: {'PICTURES ' + det['reason'] + ' · ' if det.get('reason') else ''}{', '.join(f'{k} {v}' for k, v in (det.get('counts') or {}).items()) or 'none'}{' · ignored: ' + str(len(det['tickers'])) + ' ticking cells (a clock)' if det.get('tickers') else ''} (click? = guessed from the pointer; boxes and points are fractions of the frame)",
             f"speech: {tr.get('source')}{' (' + tr['reason'] + ')' if tr.get('reason') else ''} · screen text: {len(vi.get('items', []))} frames" +
             (f" (vidy {vi.get('model')})" if vi.get('by') == 'vidy' else '') + (f" · {len(pend)} keyframes unread: run vidy (pokey.py evidence frames {key}; paths under {ix})" if pend else
             (f" ({vi['reason']})" if vi.get('reason') and not vi.get('items') else '')),
@@ -871,8 +873,10 @@ def read(key, start=None, end=None, at=None, win=None, around_error=False, frame
     for s, e in wins:
         lines.append(f'# {key} {mmss(s)}-{mmss(e)}')
         lines += [f"chunk {c['id']} {mmss(c['start'])}-{mmss(c['end'])}{' [error]' if c.get('error') else ''}" for c in ixj['chunks'] if c['start'] < e and c['end'] > s or c['start'] == s]
-        lines += [f"say {mmss(x['t'])}: {x['text']}" for x in tr.get('segments', []) if s <= x['t'] <= e]
-        lines += [f'- {ev_line(r)}' for r in det.get('events', []) if s <= r['t'] <= e]
+        lines += [f"say {mmss(x['t'])}: {x['text']}" for x in tr.get('segments', []) if x['t'] <= e and (x['t'] >= s or (x.get('t_end') or x['t']) > s)]   # also what began before it and goes on
+        lines += [f'- {ev_line(r)}' for r in det.get('events', []) if r['t'] <= e and (r['t'] >= s or (r.get('t_end') or r['t']) > s)]
+        seen = max((x for x in vi.get('items', []) if x['t'] < s), key=lambda x: x['t'], default=None)
+        lines += [f"screen {mmss(seen['t'])} (the last one read before this part): {clip(seen['text'], 500)}"] if seen else []
         lines += [f"screen {mmss(x['t'])}: {clip(x['text'], 500)}" for x in vi.get('items', []) if s <= x['t'] <= e]
         lines += [f"unread {x['ref']} {mmss(x['t'])}: {x['file']} (run vidy)" for x in vi.get('pending') or [] if s <= x['t'] <= e]
         ts = [s] + [k['t'] for k in det.get('keyframes') or [] if s < k['t'] < e] + [max(s, e - 0.1)]   # the detector's keyframes in the window
@@ -1058,7 +1062,10 @@ def stage(key, name):
     elif name == 'transcribe':
         res = transcribe(fj['file'], info, fj, ix) if fj['kind'] == 'video' else {'source': 'none', 'segments': []}
     else:
-        res = vision(load_json(osp.join(ix, 'detect.json')) or {'events': []}, fj, ix)
+        det = load_json(osp.join(ix, 'detect.json'))
+        res = vision(det or {'events': []}, fj, ix)
+        if (det is None or det.get('degraded')) and not res.get('pending') and not res.get('items'):   # the frame finder failed: not looked at is not "no pictures"
+            res.update(degraded=True, reason='no frames: the detect stage failed, the next index tries again')
     res['stageSec'] = round(time.time() - t0, 1)
     save_json(target, res)
     return {'stage': name, 'sec': res['stageSec'], 'reason': res.get('reason', ''), 'degraded': bool(res.get('degraded')),

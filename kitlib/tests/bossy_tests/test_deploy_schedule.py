@@ -119,6 +119,15 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     assert not [r for r in waits.supervise_flags_waits(at=datetime.datetime.fromisoformat('2026-12-12T10:35:00+05:30')) if r['kind'] == 'DEPLOY IDLE']   # a finish over a day old is an earlier batch's: no nag
     assert [deployed.commit_live('mc', t, 'abc123')[0] for t in ('env-c', 'env-m', 'env-x')] == ['DEPLOYED', 'CANNOT', 'UNKNOWN']   # ci-job: a green deploy job holds it
     row = {'repo': 'grp/mc', 'd': {'branch': 'main-c'}}
+    with monkeypatch.context() as mp:   # the deploy job of an older run without the commit ran again later: a rollback, not live
+        day = '2026-12-10T%s:00+05:30'
+        runs = [{'sha': full, 'id': 9, 'status': 'success', 'updated_at': day % '10:05'}, {'sha': old, 'id': 8, 'status': 'success', 'updated_at': day % '11:01'}]
+        jobs = lambda a: [{'name': 'deploy-stg', 'status': 'success', 'finished_at': day % ('10:04' if a['id'] == 9 else '11:00')}]
+        real = ds.host.invoke
+        mp.setattr(ds.host, 'invoke', lambda v, a, **k: runs if v == 'ci.runs' else jobs(a) if v == 'ci.jobs' else real(v, a))
+        assert (back := deployed.commit_live('mc', 'env-c', 'abc123'))[0] == 'NOT-DEPLOYED' and 'rolled back' in back[1]
+        runs[1]['updated_at'] = day % '09:00'
+        assert deployed.commit_live('mc', 'env-c', 'abc123')[0] == 'DEPLOYED'
     with monkeypatch.context() as mp:   # a lost list is not "none"; a refused one or a CI without a job list says as before
         for verb, down, word in (('ci.jobs', True, 'UNKNOWN'), ('ci.jobs', False, 'NOT-DEPLOYED'), ('ci.runs', True, 'UNKNOWN'), ('ci.runs', False, 'NOT-DEPLOYED')):
             real = ds.host.invoke

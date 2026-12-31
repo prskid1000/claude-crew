@@ -229,6 +229,20 @@ def test_send_http_gives_code_0_when_nothing_answers():
     assert api.send_http('GET', 'http://127.0.0.1:9/', {}, None, '', 2, handlers=no_proxy)[0] == 0
 
 
+def test_a_released_seat_never_comes_back(tmp_path, monkeypatch):
+    """A look at the seats read the file before the release: its write brings nothing back; a seat still held gets its new 'seen'."""
+    import os
+    from pokey.lib import seat
+    monkeypatch.setattr(seat.paths, 'kit_path', lambda *a, **k: str(tmp_path.joinpath(*a)))
+    monkeypatch.setattr(seat, 'update_lease', lambda v: v.update(seen='12:00') or True)
+    sx, o = seat.Seats(), {'agent': 'checky:T1', 'holderPid': 1, 'since': seat.clock.now(naive=True).isoformat()}
+    f = os.path.join(sx.seats, 'a.json')
+    assert sx.lease_live(dict(o), f) and not os.path.exists(f)
+    with open(f, 'w', encoding='utf-8') as fh:
+        json.dump(o, fh)
+    assert sx.lease_live(dict(o), f) and seat._read(f)['seen'] == '12:00'
+
+
 def test_seat_data_lists_one_runs_seat_logins_for_data_created(monkeypatch):
     from pokey.lib import targets
     made = {'qa-r-s1': {'seat': True, 'run': 'r', 'tenant': 'jr', 'role': 'admin'}, 'qa-x-s1': {'seat': True, 'run': 'x'}}
@@ -382,6 +396,18 @@ def test_a_saved_login_is_a_private_file(kit_env, tmp_path, monkeypatch):
     for _ in range(2):
         api.call('/x', target='t', as_='bob')
     assert [n for n, _ in went] == ['login', 'x', 'x'] and went[2][1] == 'Bearer made-up-token', went
+    t['web'] = 'https://{tenant}.app.test/home'
+    went.clear()
+    for path in ('http://other.test/x', 'http://127.0.0.1:9@other.test/x', 'https://two.app.test.other.test/x'):   # another host never gets the login
+        with pytest.raises(api.ApiError, match='is not an address of target'):
+            api.call(path, target='t', as_='bob', tenant='two')
+    assert not went
+    api.call('http://127.0.0.1:9/y', target='t', as_='bob')
+    api.call('https://TWO.app.test/z', target='t', as_='bob', tenant='two', tenant_given=True)
+    api.call('http://other.test/open', target='t', anonymous=True)
+    assert [(n, bool(a)) for n, a in went if n != 'login'] == [('y', True), ('z', True), ('open', False)], went
+    for n in os.listdir(paths.kit_path('tokens')):
+        'two' in n and os.remove(os.path.join(paths.kit_path('tokens'), n))
     d = paths.kit_path('tokens')
     saved = os.listdir(d)
     assert pf.by_name(os.path.join(d, 't-bob.key.123.tmp')) == 'holder' and fnmatch.fnmatchcase('t-bob.key.123.tmp', '*.key.*.tmp') and '*.key.*.tmp' in pf.SKIP_NAMES   # half written

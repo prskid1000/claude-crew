@@ -1,7 +1,7 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L23-172 helpers · L175-201 status · L204-392 acquire · L395-472 ensure / release · L475-489 verbs"""
+Sections: L23-172 helpers · L175-201 status · L204-392 acquire · L395-476 ensure / release · L479-493 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
@@ -422,7 +422,11 @@ def _release(c, d, wait_dir, agent, keep):
         name, serial = str(l.get('name')), lane_serial(l)
         write_lease_log('release', 'lane', name, _lease(d, name))
         pkg = str(c['app'].get('package') or '')
-        if not lane_up(l):
+        try:
+            up = lane_up(l)
+        except Throw as e:   # the lease ends all the same; its emulator process says whether there is one to stop
+            up = warn(f'{name}: {e}')
+        if not up:
             pass
         elif c['kind'] == 'ios':
             say(*simctl('terminate', serial, pkg, timeout=60).out.splitlines())   # param-ok: hang bound
@@ -432,7 +436,7 @@ def _release(c, d, wait_dir, agent, keep):
         lf = _lf(d, name)
         with phone_mutex():
             n = len([w for w in _waiters(wait_dir) if lane_waiter(w, [name])])
-            if keep or n or not (lane_up(l) or emu_procs(l.get('port'))):   # a hung emulator holds its memory: stopped too
+            if keep or n or not (emu_procs(l.get('port')) or up):   # a hung emulator holds its memory: stopped too
                 _rm(lf)
             else:
                 _save({'agent': '__stopping__', 'lane': name, 'serial': serial, 'since': now_s(), **kit_holder()}, lf)

@@ -1,8 +1,9 @@
 """phoney config: swarm.config.json loading with defaults, lane resolution helpers, and the lane AVD template.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L63-196 base"""
+Sections: L64-205 base"""
 import os, platform, re
 import os.path as osp
+from shutil import which
 
 from _kit.config import bird_name, setting
 from _kit.jsonio import read_json
@@ -13,7 +14,7 @@ from _kit.proc import run_exe
 from crafty.lib.android_sdk import android_sdk
 
 from . import app_kinds
-from .common import IS_WIN, Throw, as_list, exe, props
+from .common import IS_WIN, Throw, as_list, exe, props, warn
 
 HERE = osp.join(SKILLS, 'phoney')   # skills/phoney: the machine file swarm.config.json stays there (code: kitlib/phoney)
 _CFG = None
@@ -193,4 +194,12 @@ def lane_up(l):
     if c['kind'] == 'ios':
         u = str(l.get('udid') or '')   # no udid: no Simulator yet, down ('' is in every string)
         return bool(u) and u in ' '.join(simctl('list', 'devices', 'booted', timeout=60).out.splitlines())   # param-ok: hang bound
-    return any(re.match(rf"^emulator-{l.get('port')}\s+device", x) for x in exe(c['adb'], ['devices']))
+    rows = exe(c['adb'], ['devices'])
+    if not rows and which(c['adb']):   # a hung adb server: no answer is not "down" (a healthy phone was killed for it)
+        warn('adb gives no answer: its server is started again')
+        for a in ('kill-server', 'start-server'):
+            exe(c['adb'], [a], timeout=30)   # param-ok: hang bound
+        rows = exe(c['adb'], ['devices'])
+        if not rows:
+            raise Throw(f"adb gives no answer ({c['adb']} devices), {l.get('name')} may be up: nothing was changed; end the hung adb process, then run this again")
+    return any(re.match(rf"^emulator-{l.get('port')}\s+device", x) for x in rows)
