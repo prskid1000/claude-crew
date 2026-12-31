@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-517 merge
+# Sections: L6-522 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):

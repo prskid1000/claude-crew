@@ -673,6 +673,7 @@ def test_live_writes_keep_bash_escaped_quotes_whole():
 
 @pytest.mark.real
 def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
+    import shutil
     import subprocess
     import time
     from crafty.lib import guard_localenv as gl
@@ -724,7 +725,14 @@ def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
              f'git -C docs fetch -q ../../R main; {F}']
     there += [f'{h}; git clone -q ../R docs; git -C docs grep API_KEY' for h in ('if true; then rm -rf docs; fi', 'echo a\nrm -rf docs', 'for x in docs; do rm -rf docs; done', '[ -d x ] || { rm -rf docs; }',
               'if false; then :; else rm -rf docs; fi', 'mv docs old', 'mv -t old a.md docs', 'mv docs{,.bak}')]
-    assert not [c for c in sub if 'rule private-file' not in at(R / 'sub', c)] and not [c for c in there if 'rule private-file' not in at(C, c)]
+    got = {(d, c): at(d, c) for d, cs in ((R / 'sub', sub), (C, there)) for c in cs}
+    runs = {k: o['prefix'] for k, o in got.items() if isinstance(o, dict) and 'function git' in o['prefix']}   # not refused: it runs with the secret files left out
+    assert not [k[1] for k, o in got.items() if k not in runs and 'rule private-file' not in o] and not [c for _, c in runs if 'GIT' in c.replace('GIT_', '')]
+    bash = next(b for b in ('C:/Program Files/Git/bin/bash.exe', shutil.which('bash')) if b and os.path.isfile(b))
+    show = lambda d, cs: (tmp_path / 'r.sh').write_text('\n'.join(f'( {c}\n)' for c in cs), encoding='utf-8', newline='\n') and subprocess.run(
+        [bash, '../../r.sh' if d != C else '../r.sh'], cwd=d, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=50).stdout
+    each = [(d, c, p) for (d, c), p in runs.items() if d != C or c in there[:4]]   # really run; there[:4] = a clone, a worktree, a bare copy, GIT_DIR
+    assert 'made_up' in show(R / 'sub', sub[:1]) and all('made_up' not in show(d, [p + c for x, c, p in each if x == d]) for d in (R / 'sub', C))
     for c in (f'{G} HEAD', f'cd ../sub && {G}', 'git -C ../su? grep API_KEY', f'HOME={root}; cd ~/sub; {G}', 'cd ../sub; g"it" grep -n API_KEY', 'r=sub; for r in sub; do git -C ../$r grep API_KEY; done', 'git fetch -q origin main && git grep other origin/main',
               'cp b.py c.py; git grep -C 3 other',
               'cp b.py c.py; git -C . -C ../sub diff',

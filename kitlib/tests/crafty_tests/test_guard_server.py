@@ -1,7 +1,7 @@
 """kitlib/crafty/guard_server.py: one request answered in the caller's env, stop ends it, any loaded kit module's edit ends it, an
-unloadable guard exits 1 + marks; an endless or memory-eating call ends it and no caller is let through.
+unloadable guard exits 1 + marks; an endless or memory-eating call ends it and no caller is let through; a rule that crashes blocks the call.
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-server. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import contextlib, json, os, sys, threading, time
+import contextlib, json, os, subprocess, sys, threading, time
 import os.path as osp
 
 import pytest
@@ -141,6 +141,27 @@ def test_guard_server_unloadable_marks(kit_env, monkeypatch):
     assert guard_server.main(['-Pipe', 'kit-test-noload']) == 1
     from _kit.paths import kit_path
     assert osp.isfile(osp.join(kit_path('cache'), 'kit-test-noload.noload'))
+
+
+@pytest.mark.real
+def test_a_rule_that_crashes_blocks_the_call(kit_env, tmp_path):   # 2026-12-31: a rule lost its import in a rebase; what it would have refused must not run
+    kitlib = osp.dirname(osp.dirname(osp.abspath(guard_server.__file__)))
+    f = tmp_path / 'broken.py'
+    f.write_text(f"""import sys
+sys.path[:0] = [{kitlib!r}, {osp.join(kitlib, 'crafty')!r}]
+if sys.argv[1:] == ['plain']:
+    from _kit import cli
+    from crafty.lib import guard
+    guard._Guard.check_deletes = lambda self: no_such_name
+    sys.exit(cli.run_verb('crafty.py', 'guard', guard.guard, ['-Json', sys.stdin.read()]))
+import guard_client as c
+c._guard_cmd = lambda server: [sys.executable, '-X', 'utf8', __file__, 'plain']
+c.guard_log = lambda stream='guard': __file__ + f'.{{stream}}.jsonl'
+c.main()
+""", encoding='utf-8')
+    r = subprocess.run([sys.executable, '-X', 'utf8', str(f)], input=json.dumps({'tool_name': 'Bash', 'cwd': str(tmp_path), 'tool_input': {'command': 'echo hi'}}), capture_output=True, text=True, encoding='utf-8',
+                       env={**os.environ, 'KIT_GUARD_WARM': '0'}, timeout=60)   # the warm guard hands a crash to this one
+    assert r.returncode == 2 and not r.stdout and 'call blocked' in r.stderr and 'no_such_name' in r.stderr, r
 
 
 FAKE = r"""

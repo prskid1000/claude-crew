@@ -1116,7 +1116,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     for _ in range(3):   # bash -c in bash -c
         scripts += nested
         nested = [plain(m.group(0)[1:-1]) for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
-    typed = not shell and not re.search(r'(?i)\bgit\.exe|\b(?!git\b)(?i:git)\b', text) and not any(re.search(r"'[^']*`[^']*\bgit\b[^']*'", t) for t in (text, re.sub(r'["\\]', '', text))) and not re.search(r'\bgit\b', re.sub(r"""["'\\]""", '', ''.join(re.findall(r'(?s)\\`(.*)\\`', text))))   # git is the word a shell function reaches; not from the backticks of a quoted program
+    typed = not shell and not re.search(r'(?s)(?i:\bgit\.exe)|\b(?!git\b)(?i:git)\b.*\bgrep\b', re.sub(r'''["'\\]''', '', text)) and not any(re.search(r"'[^']*`[^']*\bgit\b[^']*'", t) for t in (text, re.sub(r'["\\]', '', text))) and not re.search(r'\bgit\b', re.sub(r"""["'\\]""", '', ''.join(re.findall(r'(?s)\\`(.*)\\`', text))))   # git is the word a shell function reaches; not from the backticks of a quoted program
     if any(_fetched(s, at, full, left) for s in dict.fromkeys([bare, *(_bare(s) for s in scripts[1:41])])):
         odd = 'a private file a fetched commit may hold (fetch in a call of its own, then search)'
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):

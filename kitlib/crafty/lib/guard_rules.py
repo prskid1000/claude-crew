@@ -2,7 +2,7 @@
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
 Sections: L16-136 helpers · L139-715 file rules · L718-1488 command rules"""
-import os, re, time
+import glob, itertools, os, re, time
 import os.path as osp
 
 from _kit import config, host, params, paths, stops

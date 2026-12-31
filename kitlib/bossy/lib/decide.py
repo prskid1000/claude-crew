@@ -110,7 +110,7 @@ def item_keys(xs, tasks=None):
         m = re.search(rx, x) if rx else None
         if m:
             keys.add(str(m.groupdict().get('id') or m.group(0)).lower())
-    tasks = jsonio.read_tracking()['tasks'] if tasks is None else tasks
+    tasks = (jsonio.read_tracking().get('tasks') or {}) if tasks is None else tasks
     owners = {}   # an MR leads to its task only when one task tracks it (182 MRs sit under 2 tasks: never a hop to the other)
     for t, tr in tasks.items():
         for mr in ((tr or {}).get('mrs') or []):

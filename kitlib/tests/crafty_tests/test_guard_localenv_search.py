@@ -76,7 +76,7 @@ def test_a_git_grep_leaves_the_private_files_out(tmp_path):   # git grep $rev, i
         assert 'made_up' not in done.stdout + done.stderr, (c, done.stdout, done.stderr)
     assert sh(f'{pre}git -C {r} log --format=%s').stdout.split() == ['one'] and sh(f'{pre}cd {r}; git grep -q nothere').returncode == 1
     assert not gl.private_command(f"cd {r}/src; git log --format='%h %cd %s'; git grep PIN HEAD -- .; git log -1 main..HEAD", tmp_path.as_posix())   # %cd is a date
-    for c in (f'cd {r}; git grep PIN $B -- conf/.ENV.prod', f'cd {r}; git grep PIN HEAD~0:.env', f'cd {r}; echo HEAD | xargs git grep PIN', f'cd {r}; timeout 9 git grep PIN', f'cd {r}; command git grep PIN', f'cd {r}; git.exe grep PIN',
+    for c in (f'cd {r}; git grep PIN $B -- conf/.ENV.prod', f'cd {r}; git grep PIN HEAD~0:.env', f'cd {r}; echo HEAD | xargs git grep PIN', f'cd {r}; timeout 9 git grep PIN', f'cd {r}; command git grep PIN', f'cd {r}; git.exe grep PIN', *([f'cd {r}; GIT grep PIN', f'Git -C {r} grep PIN', f'cd {r}; G"IT" grep PIN'] if os.name == 'nt' else []),
               f'cd {r}; bash -c "git grep PIN"', f'cd {r}; git() {{ command git "$@"; }}; git grep PIN', f'cd {r}; unset -f git; git grep PIN', f'cd {r}; git -c alias.g=grep g PIN', f'cd {r}; git show HEAD:.env', f'cd {r}; git grep PIN; cat .env', f"cd {r}; perl -e 'print `git grep PIN`'", f"cd {r}; perl -e 'print `g\"\"it grep PIN`'", f'cd {r}; perl -e "print \\`g""it grep PIN\\`"; git grep PIN src', f'cd {r}; perl -e "print \\`git grep PIN\\`"', f'cd {r}; perl -e "print \\`git grep P`echo IN`\\`"'):   # hidden-ok: nothing runs
         assert isinstance(run(c), str), c
 
