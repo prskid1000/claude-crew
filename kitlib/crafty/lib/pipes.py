@@ -4,7 +4,7 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-162 local proof · L165-271 state · L274-356 pipes
+Sections: L18-183 local proof · L186-292 state · L295-377 pipes
 """
 import contextlib, json, os, os.path as osp, re, shutil, sys, time
 
@@ -74,17 +74,38 @@ def test_count(text):
 
 
 def record_proof(d, tree, step, needs_build, **run):
-    """A passed check step (compile / typecheck / build, or test) of module dir d on this tree; run: what -Cmd ran."""
+    """A passed check step (compile / typecheck / build, or test) of module dir d on this tree, a row per module; run: what -Cmd ran."""
     h = jsonio.read_json(_proof_file(tree), None) or {}
-    h.update({'test' if step == 'test' else 'build': {'dir': d, 'step': step, 'at': paths.kit_stamp(), **run}, 'needs_build': needs_build or bool(h.get('needs_build'))})
+    row = h.setdefault('modules', {}).setdefault(proc.git_out(d, 'rev-parse', '--show-prefix').strip('/') or '.', {})
+    row.update({'test' if step == 'test' else 'build': {'dir': d, 'step': step, 'at': paths.kit_stamp(), **run}, 'needs_build': needs_build or bool(row.get('needs_build'))})
     jsonio.write_atomic(_proof_file(tree), json.dumps(h, indent=2))
 
 
-def proof_missing(worktree, sha):
-    """What the commit sha still lacks: [] = a passed test and, where the stack has one, a passed build recorded for its tree."""
+def changed_modules(worktree, files):
+    """The folders (from the repo's top) whose stack `check` runs for these files, docs aside."""
+    from crafty.lib.check_stamps import DOC_RX
+    from crafty.lib.stack import find_stack
+    dirs = set()
+    for f in files:
+        d = osp.dirname(f) if not re.search(DOC_RX, f) else None
+        while d and not osp.isdir(osp.join(worktree, d)):   # deleted with its files
+            d = osp.dirname(d)
+        dirs |= {d} - {None}
+    out = set()
+    for d in dirs:
+        with contextlib.suppress(LookupError, FileNotFoundError):   # no stack above it: nothing to run
+            hit = find_stack(osp.join(worktree, d))[0]
+            out |= {osp.relpath(hit['dir'], osp.abspath(worktree)).replace('\\', '/')} if hit else set()
+    return sorted(x for x in out if not x.startswith('..'))
+
+
+def proof_missing(worktree, sha, module=''):
+    """What the commit sha still lacks: [] = a passed test and, where the stack has one, a passed build recorded for its tree, of this
+    module or a folder above it (none named: of any)."""
     tree = proc.git_out(worktree, 'rev-parse', f'{sha}^{{tree}}') if sha else ''
     h = (jsonio.read_json(_proof_file(tree), None) or {}) if tree else {}
-    return [w for w, ok in (('build', h.get('build') or h.get('needs_build') is False), ('targeted tests', h.get('test'))) if not ok]
+    rows = [r for k, r in (h.get('modules') or {}).items() if not module or k == '.' or f'{module}/'.lower().startswith(f'{k}/'.lower())]
+    return [w for w, ok in (('build', any(r.get('build') or r.get('needs_build') is False for r in rows)), ('targeted tests', any(r.get('test') for r in rows))) if not ok]
 
 
 def failed_tests(text):

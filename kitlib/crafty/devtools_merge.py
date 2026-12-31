@@ -1,7 +1,7 @@
 # devtools_merge.py: devtools.py merge section (merge now or arm merge-when-green; producers first).
 # Usage: devtools.py runs it in its own namespace (_part('merge')): devtools' names are its names; never imported or run alone.
 # The verb: devtools.py merge. Exit codes: none (devtools.py's).
-# Sections: L6-544 merge
+# Sections: L6-549 merge
 
 # ---- merge: merge now or arm merge-when-green; producers first
 def _remember_automerge(ref, sha='', diff='', target=''):
@@ -53,7 +53,15 @@ def _failed(H, hp, iid):
     return f'pipeline {hp.get("status")} on !{iid}: fix it, do not merge\nPIPELINE_FAILED'
 
 
-def _final(H, iid, put, st, proj, sha, target):
+def really_conflicts(m, worktree):
+    """The host's stored conflict flag, proved by a trial merge of the MR's head into its target here; git cannot say: the flag stands."""
+    sha, tgt = str(m.get('sha') or ''), str(m.get('target_branch') or '')
+    if not (sha and tgt and worktree) or kproc.git(worktree, 'fetch', '-q', 'origin', tgt, str(m.get('source_branch') or 'HEAD'), timeout=90).code:   # param-ok: hang bound
+        return True
+    return kproc.git(worktree, 'merge-tree', '--write-tree', f'origin/{tgt}', sha).code != 0
+
+
+def _final(H, iid, put, st, proj, sha, target, worktree=''):
     """Re-read the MR after the merge call for head sha into target -> result text + status word."""
     from _kit.host import NO_AUTO, diff_key
     m, t0, put = {}, time.monotonic(), put if isinstance(put, dict) else {}
@@ -87,6 +95,8 @@ def _final(H, iid, put, st, proj, sha, target):
         by = f' (the kit merges it: bossy.py track run{"; " + put["auto_why"] if put.get("auto_why") else ""})' if kit else ''
         return f'scheduled: !{iid} merges automatically when the pipeline ({st}) succeeds{by}\nSCHEDULED'
     if m.get('has_conflicts') or m.get('detailed_merge_status') == 'conflict':
+        if not really_conflicts(m, worktree):
+            return f'!{iid}: the host still says conflict, git merges it without one: its flag is old; run merge again in a minute\nNOT_MERGED'
         return f'conflict on !{iid}: {RESOLVE}\nCONFLICT'
     if hp in ('failed', 'canceled'):
         return _failed(H, m.get('head_pipeline'), iid)
@@ -264,24 +274,19 @@ def local_gap(H, m, proj, iid, worktree):
     if row.get('localTest') == 'none' or row.get('checks') == 'none':   # checks none: check records nothing
         return ''
     from crafty.lib.check_stamps import DOC_RX
-    from crafty.lib.pipes import proof_missing
-    miss, sha = proof_missing(worktree, m.get('sha') or ''), str(m.get('sha') or '')
-    if not miss:
-        return ''
-    ch = H('mr.changes')
+    from crafty.lib.pipes import changed_modules, proof_missing
+    sha, ch = str(m.get('sha') or ''), H('mr.changes')
     ch = ch if isinstance(ch, dict) else {}
-    files = [c.get('new_path') or c.get('old_path') or '' for c in ch.get('changes') or []]
+    files = sorted({p for c in ch.get('changes') or [] for p in (c.get('new_path'), c.get('old_path')) if p})
     if files and not ch.get('overflow') and all(re.search(DOC_RX, f) for f in files):
         return ''
-    mods = []
-    for f in files:   # the nearest dir with a build file
-        d = os.path.dirname(f)
-        while d and not any(os.path.isfile(os.path.join(worktree, d, n)) for n in ('pom.xml', 'package.json', 'build.gradle', 'pyproject.toml', 'requirements.txt')):
-            d = os.path.dirname(d)
-        mods.append(os.path.abspath(os.path.join(worktree, d)).replace('\\', '/'))
+    gaps = {d: miss for d in changed_modules(worktree, files) or [''] if (miss := proof_missing(worktree, sha, d))}   # each changed module has its own proof
+    if not gaps:
+        return ''
     check = f'python -X utf8 "{KIT_DIR}/kitlib/crafty/crafty.py" check -Dir'.replace('\\', '/')
-    cmds = [f'{check} "{d}" -Step {s}' for d in list(dict.fromkeys(mods or [worktree]))[:3] for s in ('quick', 'test -Touched')]
-    return (f'!{iid}: no local {" or ".join(miss)} recorded for head {sha[:12]} (repos[].ci.mrPipelines false: no pipeline judges it). '
+    cmds = [f'{check} "{os.path.abspath(os.path.join(worktree, d))}" -Step {s}'.replace('\\', '/') for d in gaps for s in ('quick', 'test -Touched')]
+    miss = '; '.join(f'{" or ".join(x)}{f" of {d}" if d.strip(".") else ""}' for d, x in gaps.items())
+    return (f'!{iid}: no local {miss} recorded for head {sha[:12]} (repos[].ci.mrPipelines false: no pipeline judges it). '
             f'With that head checked out run, then merge again:\n' + '\n'.join(cmds) + '\nNo test named after a changed file (-Touched exits 1): -Step test -Tests "<the test that covers the change>" instead; a test the step cannot start: -Step test -Cmd "<runner command>".\nNOT_MERGED')
 
 
@@ -482,7 +487,7 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     if gap := _repro_gap(m, proj, iid):
         return gap
     if gap := globals().get('merge_loop_gap', lambda *a: '')(m, proj, iid, worktree): return gap
-    if m.get('has_conflicts') or m.get('detailed_merge_status') == 'conflict':
+    if (m.get('has_conflicts') or m.get('detailed_merge_status') == 'conflict') and really_conflicts(m, worktree):
         return f'CONFLICT: {RESOLVE}\nCONFLICT'
     st = (m.get('head_pipeline') or {}).get('status')
     if st in ('failed', 'canceled'):
@@ -541,4 +546,4 @@ def _auto_merge(worktree, iid, max_wait, head=''):
     if st == 'scheduled':
         return f'pipeline scheduled (delayed job) on !{iid}: run merge again once it runs\nWAIT'
     put = H('mr.merge', sha=m.get('sha') or '', auto=st != 'success' and not no_ci)   # sha: a later push refuses it
-    return _final(H, iid, put, st, proj, m.get('sha') or '', m.get('target_branch') or '')
+    return _final(H, iid, put, st, proj, m.get('sha') or '', m.get('target_branch') or '', worktree)

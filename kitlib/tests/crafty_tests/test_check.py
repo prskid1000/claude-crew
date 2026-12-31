@@ -284,7 +284,7 @@ def test_cmd_run_is_the_proof_only_with_a_test_count(kit_env, tmp_path, monkeypa
         assert run('npx jest a.spec.ts') == 5 and 'targeted tests' in lacks()
     said[0] = 'Tests:       13 passed, 13 total'
     assert run('npx jest a.spec.ts') == 0 and 'targeted tests' not in lacks()
-    rec = json.loads(open(pipes._proof_file(git('rev-parse', 'HEAD^{tree}'))).read())['test']
+    rec = json.loads(open(pipes._proof_file(git('rev-parse', 'HEAD^{tree}'))).read())['modules']['.']['test']
     assert (rec['cmd'], rec['exit'], rec['tests']) == ('npx jest a.spec.ts', 0, 13)
     assert run('mvn test') == 0 and run('npx jest -c D:/w/jest.config.js a') == 0
     for bad in ('echo 13 passed', 'python -c "print(1)" pytest', 'npx jest a && echo 1 passed', 'python D:/x/fake.py pytest', 'node D:/x/fake.js --test', 'npx cowsay "13 passing" jest',
@@ -446,3 +446,40 @@ module.exports = { DiagnosticCategory: { Error: 1 }, flattenDiagnosticMessageTex
     r = subprocess.run([shutil.which('node'), tool, str(ts), 'tsconfig.json', 'HEAD', '5.0'], cwd=str(app), capture_output=True, text=True, encoding='utf-8')
     assert r.returncode == 0 and r.stdout.split('\n') == ['changed.ts=changed old', 'deleted.ts=deleted old', 'same.ts=same old', 'TS-ERRORS 3', ''], r.stdout + r.stderr
     assert not (app / 'deleted.ts').exists()
+
+
+@pytest.mark.real
+def test_a_git_that_fails_is_not_nothing_changed(monkeypatch, tmp_path):
+    """changed_files ends the check with 5 when git gives no answer; a folder in no repo has no change, a repo without a commit has all."""
+    import subprocess
+    ck = __import__('importlib').import_module('crafty.lib.check')
+    (tmp_path / 'a.py').write_text('1')
+    outside = subprocess.run(['git', '-C', str(tmp_path), 'rev-parse'], capture_output=True).returncode
+    assert not outside or ck.changed_files(str(tmp_path)) == []
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
+    assert [os.path.basename(f) for f in ck.changed_files(str(tmp_path))] == ['a.py']
+    real = ck._git
+    for verb, code in (('diff', 128), ('ls-files', -1), ('merge-base', -1), ('rev-parse', -1)):
+        monkeypatch.setattr(ck, 'wt_target', lambda d: 'main')
+        monkeypatch.setattr(ck, '_git', lambda d, *a, verb=verb, code=code: (code, '') if verb in a else real(d, *a))
+        with pytest.raises(SystemExit) as e:
+            ck.changed_files(str(tmp_path))
+        assert e.value.code == 5, verb
+
+
+@pytest.mark.real
+def test_known_bug_tests_are_left_out_and_counted(tmp_path):
+    """repos[].ci.knownBugGroups: the check leaves them out as the project's CI does, and says how many."""
+    import subprocess
+    from crafty.lib.container_tests import leave_known_bugs as leave
+    subprocess.run(['git', 'init', '-q', str(tmp_path)], check=True)
+    java = {'ATest': '@Tag("container") class ATest {\n @Test @Tag("open-bug") void a() {}\n @Test void b() {}\n}',
+            'BTest': '@Tag("open-bug")\nclass BTest {\n @Test void a() {}\n @ParameterizedTest void b() {}\n}', 'CTest': 'class CTest { @Test void a() {} }'}
+    for n, t in java.items():
+        (tmp_path / f'{n}.java').write_text(t)
+    d, g = str(tmp_path), ['open-bug']
+    cmd, said = leave('mvn -B test', d, g)
+    assert cmd.split() == ['mvn', '-DexcludedGroups=open-bug', '-B', 'test'] and said.startswith('3 test(s)') and '-KnownBugs' in said
+    assert leave('mvn test', d, g, ['a.b.ATest#a'])[1].startswith('1 test(s)') and leave('mvn test', d, g, ['CTest'])[1] == ''
+    assert leave('mvn -DexcludedGroups=slow test', d, g)[0] == 'mvn -DexcludedGroups=open-bug,slow test'
+    assert leave('mvn test', d, None) == ('mvn test', '') and leave('npx jest', d, g) == ('npx jest', '')

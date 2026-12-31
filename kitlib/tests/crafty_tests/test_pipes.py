@@ -140,6 +140,21 @@ def test_local_proof_is_by_tree(kit_env, tmp_path):
     record_proof(str(tmp_path), tree, 'compile', True)
     assert proof_missing(str(tmp_path), head) == []
     assert proof_missing(str(tmp_path), git('rev-parse', 'HEAD~1')) == ['build', 'targeted tests']
+    # one module's pass clears no other one; a record of a folder above counts
+    from crafty.lib.pipes import changed_modules
+    for m in ('api', 'web'):
+        (tmp_path / m / 'src').mkdir(parents=True)
+        (tmp_path / m / 'requirements.txt').write_text('x')
+        (tmp_path / m / 'src/a.py').write_text('1')
+    git('add', '-A'), git('commit', '-qm', 'modules')
+    head, tree = git('rev-parse', 'HEAD'), git('rev-parse', 'HEAD^{tree}')
+    assert changed_modules(str(tmp_path), ['api/src/a.py', 'web/gone/b.py', 'web/README.md']) == ['api', 'web'] and changed_modules(str(tmp_path), ['notes.txt', 'api/README.md']) == []
+    record_proof(str(tmp_path / 'api'), tree, 'compile', True)
+    record_proof(str(tmp_path / 'web'), tree, 'test', True)
+    lacks = lambda *m: proof_missing(str(tmp_path), head, *m)
+    assert (lacks('api'), lacks('web'), lacks()) == (['targeted tests'], ['build'], [])
+    record_proof(str(tmp_path), tree, 'compile', True), record_proof(str(tmp_path), tree, 'test', True)
+    assert lacks('api') == lacks('web') == []
 
 
 def test_mr_ci_off(monkeypatch):
