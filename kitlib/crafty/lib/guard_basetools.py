@@ -159,9 +159,9 @@ def split_shell_statements(text, tool):
             sb.append(ch)
         elif ch == esc:   # an escape, or a line continuation
             if nx not in '\n\r':
-                sb += [ch, nx]
+                sb.append(ch + nx)
             i += 1
-        elif ch == '#' and (not sb or sb[-1].isspace() and sb[-2:-1] != [esc]):
+        elif ch == '#' and (not sb or sb[-1].isspace()):
             while i + 1 < n and text[i + 1] != '\n':
                 i += 1
         else:
