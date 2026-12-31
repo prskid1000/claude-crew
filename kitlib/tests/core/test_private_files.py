@@ -320,7 +320,7 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
         for x in (a, ['-c', 'user.name=t', '-c', 'user.email=t@x.io', 'commit', '-qm', 'x', '--no-gpg-sign']):
             subprocess.run(['git', '-C', str(tmp_path), *x], check=True)
     (tmp_path / 'free.env').write_text('zz_un=made_up\n', encoding='utf-8')
-    run = lambda c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': tmp_path.as_posix()}})
+    run = lambda c: gl.private_command(c, tmp_path.as_posix())   # what a search would show; that it may run without those files: test_guard_localenv_search.py
     for c in ('git grep API_KEY', 'git grep -n -i api_key', 'git grep -e API_KEY HEAD', 'git grep -v zzz', f'cd / && git -C {tmp_path.as_posix()} grep made_up', f'cd / && cat {tmp_path.as_posix()}/.env', 'echo $(git grep API_KEY)', 'git grep zz_old HEAD~1', 'git grep zz_old HEAD~1:', 'git grep API_KEY HEAD:', 'git grep --untracked zz_un', 'git grep --no-ind zz_un', 'git grep --extended-regexp "API_KEY=|qqq"',
               'git grep --perl-regexp "API\\w+"', 'git -c grep.extendedRegexp=true grep "API_KEY=|qqq"', 'git rev-list --all | xargs git grep zz_old', 'git -C sub -C .. grep API_KEY', 'git grep zz_old $(git rev-list --all)', "bash -c 'git grep API_KEY'"):
         assert 'rule private-file' in (run(c) or ''), c
@@ -345,7 +345,7 @@ def test_git_grep_is_refused_when_a_private_file_matches(tmp_path, monkeypatch):
     for r in (top, many):
         for a in (['init', '-q'], ['add', '-A', '-f'], ['-c', 'user.name=t', '-c', 'user.email=t@x.io', 'commit', '-qm', 'x', '--no-gpg-sign']):
             subprocess.run(['git', '-C', str(r), *a], check=True)
-    at = lambda d, c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': d.as_posix()}})
+    at = lambda d, c: gl.private_command(c, d.as_posix())
     R, none = top.as_posix(), tmp_path / 'far'
     for d, c in ((none, f'git -C {R} grep API_KEY conf'), (none, f'ls; cd {R}; git grep API_KEY conf'), (none, f'git -C {R} grep API_KEY HEAD conf'), (none, f'git -C {R} grep API_KEY HEAD -- conf'), (none, f'git --git-dir={R}/.git --work-tree={R} grep API_KEY'),
                  *((top / 'plain', f'{x} ..; git grep API_KEY') for x in ('cd', 'Set-Location', 'chdir', 'sl', 'Push-Location', 'pushd')), (top / 'plain', 'env --chdir=.. git grep API_KEY'), (top / 'plain', 'Set-Location -Path:..; git grep API_KEY'), (top / 'plain', 'cd..; git grep API_KEY'), (top / 'plain', 'cd "$(git rev-parse --show-toplevel)"; git grep API_KEY'), (top, 'git "grep" API_KEY'), (top / 'plain', "git -C .. 'grep' API_KEY"), (top, 'git -c alias.g=grep g API_KEY'), (top / 'plain', "git -C .. -c alias.g='-p grep' g API_KEY"), (top / 'plain', 'git config alias.g grep; git -C .. g API_KEY'), (top / 'plain', 'GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=alias.g GIT_CONFIG_VALUE_0=grep git -C .. g API_KEY'), (top / 'plain', 'bash -c "bash -c \\"cd .. && git grep API_KEY\\""'), (top / 'plain', 'mkdir x; cd x; cd ../..; git grep API_KEY'), (top / 'plain', 'install -d x; cd x; cd ../..; git grep API_KEY'), (top / 'plain', '''bash -c "cd .. && bash -c 'git grep API_KEY'"'''), (none, 'cd "$NOT_KNOWN"; git grep API_KEY'), (none, 'git -C "$NOT_KNOWN" grep API_KEY'), (none, 'git clone -q x new; cd new; git grep API_KEY'),

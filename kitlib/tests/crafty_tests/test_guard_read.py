@@ -682,9 +682,10 @@ def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
         f.parent.mkdir(parents=True, exist_ok=True)
         f.write_text(t + '\n', encoding='utf-8')
     for r in (R, C):
-        for a in (['init', '-q'], ['add', '-A', '-f'], ['-c', 'user.name=t', '-c', 'user.email=t@x.io', 'commit', '-qm', 'x', '--no-gpg-sign']):
+        for a in (['init', '-q', '-b', 'main', '--template='], ['add', '-A', '-f'], ['-c', 'user.name=t', '-c', 'user.email=t@x.io', 'commit', '-qm', 'x', '--no-gpg-sign']):
             subprocess.run(['git', '-C', str(r), *a], check=True)
-    at = lambda d, c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': d.as_posix()}}) or ''
+    at = lambda d, c: gl.private_command(c, d.as_posix()) or ''   # the refusing route; let: a search may run with the secret files left out
+    let = lambda d, c: gl.check_secrets({'raw': c, 'config': {}, 'hook': {'cwd': d.as_posix()}}) or ''
     root, G = R.as_posix(), 'git grep API_KEY'
     F, N = f'{G} FETCH_HEAD', 'git clone -q ../R new && git'
     L = 'cd ..; r=sub; for r in conf; do'
@@ -725,14 +726,23 @@ def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
              f'git -C docs fetch -q ../../R main; {F}']
     there += [f'{h}; git clone -q ../R docs; git -C docs grep API_KEY' for h in ('if true; then rm -rf docs; fi', 'echo a\nrm -rf docs', 'for x in docs; do rm -rf docs; done', '[ -d x ] || { rm -rf docs; }',
               'if false; then :; else rm -rf docs; fi', 'mv docs old', 'mv -t old a.md docs', 'mv docs{,.bak}')]
-    got = {(d, c): at(d, c) for d, cs in ((R / 'sub', sub), (C, there)) for c in cs}
-    runs = {k: o['prefix'] for k, o in got.items() if isinstance(o, dict) and 'function git' in o['prefix']}   # not refused: it runs with the secret files left out
-    assert not [k[1] for k, o in got.items() if k not in runs and 'rule private-file' not in o] and not [c for _, c in runs if 'GIT' in c.replace('GIT_', '')]
+    assert not [c for c in sub if 'rule private-file' not in at(R / 'sub', c)] and not [c for c in there if 'rule private-file' not in at(C, c)]
+    runs = [(d, c, o['prefix']) for d, cs in ((R / 'sub', sub), (C, there)) for c in cs if 'rule private-file' not in (o := let(d, c))]
+    assert len(runs) > 50 and not [c for _, c, p in runs if 'function git' not in p or 'GIT' in c.replace('GIT_', '')]
     bash = next(b for b in ('C:/Program Files/Git/bin/bash.exe', shutil.which('bash')) if b and os.path.isfile(b))
-    show = lambda d, cs: (tmp_path / 'r.sh').write_text('\n'.join(f'( {c}\n)' for c in cs), encoding='utf-8', newline='\n') and subprocess.run(
-        [bash, '../../r.sh' if d != C else '../r.sh'], cwd=d, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=50).stdout
-    each = [(d, c, p) for (d, c), p in runs.items() if d != C or c in there[:4]]   # really run; there[:4] = a clone, a worktree, a bare copy, GIT_DIR
-    assert 'made_up' in show(R / 'sub', sub[:1]) and all('made_up' not in show(d, [p + c for x, c, p in each if x == d]) for d in (R / 'sub', C))
+
+    def shown(n, rows):   # each row really run, in a copy of its own
+        for k, (d, c, p) in enumerate(rows):
+            w = tmp_path / f'w{n}' / str(k)
+            for x in (R, C):
+                shutil.copytree(x, w / x.name)
+            (w / 'r.sh').write_text(f"cd '{(w / d.relative_to(tmp_path)).as_posix()}'\n{p}{c}\n".replace(root, (w / 'R').as_posix()), encoding='utf-8', newline='\n')
+        (tmp_path / 'all.sh').write_text(f'for i in {{0..{len(rows) - 1}}}; do echo "row $i"; bash w{n}/$i/r.sh; done\n', encoding='utf-8', newline='\n')
+        out = subprocess.run([bash, 'all.sh'], cwd=tmp_path, capture_output=True, text=True, encoding='utf-8', errors='replace', timeout=100).stdout
+        return [rows[int(x.split()[0])][1] for x in out.split('row ')[1:] if 'made_up' in x], out.count('row ')
+    known = [(C, there[1], ''), next((d, c, '') for d, c, _ in runs if ' fetch ' in c), (R / 'sub', sub[0], '')]
+    assert shown(0, known) == ([c for _, c, _ in known], 3)   # as typed they print it
+    assert shown(1, runs) == ([], len(runs))
     for c in (f'{G} HEAD', f'cd ../sub && {G}', 'git -C ../su? grep API_KEY', f'HOME={root}; cd ~/sub; {G}', 'cd ../sub; g"it" grep -n API_KEY', 'r=sub; for r in sub; do git -C ../$r grep API_KEY; done', 'git fetch -q origin main && git grep other origin/main',
               'cp b.py c.py; git grep -C 3 other',
               'cp b.py c.py; git -C . -C ../sub diff',

@@ -23,6 +23,7 @@ HOST_ANSWERS = [   # (regex on gh's 2nd arg, stdout); the old script's switch -R
                   '"html_url":"https://github.com/o/r/pull/7"}'),   # every field the gh contract needs (kitlib/tests/contracts.py)
     (r'pulls/8$', '{"number":8,"title":"T8","state":"closed","merged_at":"2026-10-15T10:00:00Z","head":{"ref":"f/y","sha":"y8"},"base":{"ref":"main"},'
                   '"merge_commit_sha":"m8","html_url":"https://github.com/o/r/pull/8"}'),
+    (r'pulls/13$', '{"number":13,"title":"T13","state":"open","head":{"ref":"f/w","sha":"w13"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/13"}'),   # read before a merge: a no on its branch holds
     (r'pulls\?state', '[{"number":7,"title":"T7","state":"open","head":{"ref":"f/x","sha":"abc"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/7"},'
                       '{"number":9,"title":"T9","state":"open","head":{"ref":"f/z","sha":"z9"},"base":{"ref":"main"},"html_url":"https://github.com/o/r/pull/9"}]'),
     (r'abc/check-runs', '{"check_runs":[{"status":"completed","conclusion":"success"},{"status":"completed","conclusion":"failure","details_url":"https://github.com/o/r/actions/runs/11/job/3"}]}'),

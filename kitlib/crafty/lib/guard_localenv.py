@@ -4,7 +4,7 @@ synthetic data, scratch schema on a shared DB, big import, full dump or copied d
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
 Sections: L21-30 helpers · L33-75 deployed-env · L77-151 large-writes · L153-254 secrets · L257-294 private files ·
-  L297-430 path words · L433-2016 private reads · L2019-2054 full-tests"""
+  L297-430 path words · L433-2023 private reads · L2026-2061 full-tests"""
 import functools
 import os
 import re
@@ -1116,7 +1116,7 @@ def _private_in(text, cwd, stores, left, mixed, most, wide, skips=None):
     for _ in range(3):   # bash -c in bash -c
         scripts += nested
         nested = [plain(m.group(0)[1:-1]) for s in nested[:40] for m in re.finditer(_g('QUOTED_RX'), s)]
-    typed = not shell and not re.search(r'(?s)(?i:\bgit\.exe)|\b(?!git\b)(?i:git)\b.*\bgrep\b', re.sub(r'''["'\\]''', '', text)) and not any(re.search(r"'[^']*`[^']*\bgit\b[^']*'", t) for t in (text, re.sub(r'["\\]', '', text))) and not re.search(r'\bgit\b', re.sub(r"""["'\\]""", '', ''.join(re.findall(r'(?s)\\`(.*)\\`', text))))   # git is the word a shell function reaches; not from the backticks of a quoted program
+    typed = not shell and not re.search(r'(?s)(?i:\bgit\.exe)|\b(?!git\b)(?i:git)\b.*\bgrep\b|(?:^|[;&|(\n{!=]|\bxargs\b[^;&|\n]*\s)\s*(?!git\b)(?i:git)\b', re.sub(r'''["'\\]''', '', text)) and not any(re.search(r"'[^']*`[^']*\bgit\b[^']*'", t) for t in (text, re.sub(r'["\\]', '', text))) and not re.search(r'\bgit\b', re.sub(r"""["'\\]""", '', ''.join(re.findall(r'(?s)\\`(.*)\\`', text))))   # git is the word a shell function reaches; not from the backticks of a quoted program
     if any(_fetched(s, at, full, left) for s in dict.fromkeys([bare, *(_bare(s) for s in scripts[1:41])])):
         odd = 'a private file a fetched commit may hold (fetch in a call of its own, then search)'
     for s in dict.fromkeys([*scripts, *re.findall(r'\$\(([^()]*)\)|`([^`]*)`', text)]):
@@ -1237,7 +1237,7 @@ def _git_grep(text, bases, full, stores, lost=False, left=None, skips=None):
     """The tracked private file a git grep of the text would print a line of: git itself is asked; an option or commit it does not know counts as a match.
     skips: takes a search that can run through skip_private's git."""
     from crafty.lib.guard_basetools import split_shell_statements
-    seen, asked = {}, set()
+    seen, asked = {}, {}
     for st in (x for s in split_shell_statements(text, 'Bash') for x in s if re.search(r'\bgit\b', x)):
         W = [x.replace(chr(0), '') for x in _words(_no_targets(st))]   # a cut-off \` leaves one: git was handed it, the guard crashed and the call ran
         if any(re.match(r'(?is)(?:alias\.[^=]*|GIT_CONFIG_VALUE_\d+)=(?:.*[^\w-])?(?:grep|(?:diff|show)\b(?!.*\s(?:--(?:\w*stat|name-only|name-status|quiet|no-patch)|-s)\b)|log\b.*\s-p)\b', x) for x in W) or any(re.match(r'(?i)alias\.', a) and re.search(r'(?<![\w-])(?:grep|(?:diff|show)\b(?!.*\s(?:--(?:\w*stat|name-only|name-status|quiet|no-patch)|-s)\b)|log\b.*\s-p)\b', b) for a, b in zip(W, W[1:])):
@@ -1289,30 +1289,37 @@ def _git_grep_one(text, W, k, bases, full, stores, lost, left, seen, asked):
     for b in folders:
         revs = ops if end < len(W) else [x for x in ops if re.fullmatch(r'[^:*?\s][^*?\s]*', x) and not os.path.exists(full(x, b))]   # looked up where git runs
         spec = [] if any('$' in x for x in given) else given + [x for x in ops if x not in revs]
-        if (key := (b, tuple(W[k + 1:]), tuple(pats), tuple(revs), tuple(spec), odd)) in asked:   # the same question of the same folder
+        if (key := (b, tuple(W[k + 1:]), tuple(pats), tuple(revs), tuple(spec), odd)) in asked:   # the same question of the same folder: the same answer, this git may stand behind another program
+            if asked[key]:
+                return asked[key]
             continue
-        asked.add(key)
+        asked[key] = ''
         if loose := [x for x in W[k + 1:end] if re.match(r'--(?:no-in|unt)', x)]:   # files git does not track
             every = any(x[:7] == '--no-in' for x in loose) or any(x[:7] == '--no-ex' for x in W[k + 1:end])
             if hit := _tree_private([b], [], stores, [_PRIV_NODES], skip=None if every else _ignored):
+                asked[key] = hit
                 return hit
         query = ['grep', '-l', '-z', '--full-name', *flags, *(y for p in pats for y in ('-e', p))]
         if revs:   # an old commit may hold one that is gone here
             asks = [[x] for x in revs] if ops != typed else [revs]
             gots = [git('-C', b, *(['grep', '-l', '-z', '--full-name', '-e', ''] if odd else query), *x, '--', *spec) for x in asks]
             if any(x.code < 0 for x in gots):
+                asked[key] = _PRIV_SLOW
                 return _PRIV_SLOW
             hits = [f for f in '\0'.join(x.out or '' for x in gots).split('\0') if f and _private_leaf(f.rsplit(':', 1)[-1], stores)]
             for n, f in enumerate(hits):
                 leaf = private_files.leaf_of(f)
                 if n > 20 or leaf.lower() in stores or private_files.by_name(f.rsplit(':', 1)[-1]) != 'text' or (old := git('-C', b, 'show', f)).code or private_files.text_secret(old.out or '', leaf):
+                    asked[key] = f
                     return f
             continue
         top, held = _tracked(git, b, spec, stores)
         if held is None:
+            asked[key] = _PRIV_SLOW
             return _PRIV_SLOW
         if held and (odd or git('-C', top, *query, '--', *held[:200]).code != 1 or len(held) > 200):   # 1: no match; an error counts as one
-            return f'{top}/{held[0]}'
+            asked[key] = f'{top}/{held[0]}'
+            return asked[key]
     return ''
 
 

@@ -20,7 +20,7 @@ Paths: `kit.example.json` `_paths`; schemas: Inventory (`kitbag.py state lint`).
   - `docs.<kind>` (url, key, type: `devtools.py doc --key <id>:<kind>`); `comments.<kind>` (`comment -Kind`).
   - `envRuns[]` (env, run, code, pass, fail, notTested, pending, doc: `pokey.py finalize`); `cases`.
   - `rollup` (`lib/task_rollup.py`; a parent: sections, milestones, `parentClosed`, `closedByRollup`, `closeHold`).
-  - Items: `itemIds` / `itemsFrom` / `itemsSig` / `itemsFinal`; `itemsDropped` (`track forget-item`); `itemsOpenMrs`; `heldNote`; `specText`; `bugText`.
+  - Items: `itemIds`, `itemsFrom`, `itemsSig`, `itemsFinal`; `itemsDropped` (`track forget-item`); `itemsOpenMrs`; `heldNote`; `specText`; `bugText`.
 - `<qa run>/index.json`: `items.<code>` -> tasks, doc, pubKey, pass, fail (`pokey.py finalize`); build: `waves`.
 
 ## Inventory
