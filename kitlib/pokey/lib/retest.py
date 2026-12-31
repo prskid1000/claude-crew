@@ -1,6 +1,6 @@
 """pokey retest: create a RETEST QA item for a live fix (same -Code replaces it).
 Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L12-89 retest"""
+Sections: L12-93 retest"""
 import contextlib, json, os, os.path as osp, re, shutil
 
 from _kit.cli import aliases
@@ -72,6 +72,10 @@ def archive_round(run_dir, code):
         return []
     arc = osp.join(f'{run_dir}/{code}', naming_next('round', '', f'{run_dir}/{code}'))
     os.makedirs(arc, exist_ok=True)
+    run = read_json(f'{run_dir}/run.json')
+    item = next((i for i in (run.get('items') if isinstance(run, dict) else None) or [] if isinstance(i, dict) and i.get('code') == code), None)
+    if item:   # what this round was (a first item or a retest): finalize_publish first_round_ids
+        write_atomic(osp.join(arc, 'item.json'), json.dumps(item, indent=2, ensure_ascii=False))
     pics = [p for n in ('shots', 'evidence', 'evidence-renames.json') if osp.exists(p := osp.join(f'{run_dir}/{code}', n))]   # no proof of the new build
     for f in pics:   # first: a locked picture stops it while the round's files are still there, the next try archives again
         with contextlib.suppress(FileNotFoundError):

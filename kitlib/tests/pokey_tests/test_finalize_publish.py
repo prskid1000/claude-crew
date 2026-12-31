@@ -372,6 +372,34 @@ def test_a_retest_on_its_own_code_answers_no_other_item(pub, tmp_path, bad):
     assert r['failedTesting'] and pub.status['S1'] == 'failedTesting', r
 
 
+def test_a_second_retest_on_its_own_code_still_answers_the_first_item(pub, tmp_path):
+    """B retested A's T1, failed, and ran again under its own code: A corrected later keeps the task closed."""
+    from pokey.lib.retest import archive_round
+    run = _run('r1', A=['S1'])
+    pub.publish(run, 'A', [_row('T1', 'S1', **FAIL), _row('T2', 'S1')], tested=0)
+    run['items'].append({**_run('r1', B=['S1'])['items'][0], 'retest': True, 'only': ['T1']})
+    pub.publish(run, 'B', [_row('T1', 'S1', **FAIL)], tested=100)
+    (tmp_path / 'r1' / 'run.json').write_text(json.dumps(run), encoding='utf-8')
+    (tmp_path / 'r1' / 'B' / 'results.json').write_text(json.dumps({'checks': [_row('T1', 'S1', **FAIL)]}), encoding='utf-8')
+    archive_round(str(tmp_path / 'r1'), 'B')
+    pub.publish(run, 'B', [_row('T1', 'S1')], tested=200)
+    r = pub.publish(run, 'A', [_row('T1', 'S1', **{**FAIL, 'cause': 'x'}), _row('T2', 'S1')], tested=0)['subtasks'][0]
+    assert r['closed'] and not r['failedTesting'] and pub.status['S1'] == 'closed', r
+
+
+@pytest.mark.parametrize('text', [None, '', '{"checks": [{"id"', '[]', '{}', '{"checks": [null]}'], ids=['missing', 'empty', 'torn', 'list', 'no checks', 'null row'])
+def test_a_damaged_archived_round_answers_no_other_item(pub, tmp_path, text):
+    run, old = _run('r1', A=['S1'], D=['S1']), tmp_path / 'r1' / 'A' / 'round'
+    old.mkdir(parents=True)
+    (old / 'finalize.json').write_text('{}', encoding='utf-8')
+    if text is not None:
+        (old / 'results.json').write_text(text, encoding='utf-8')
+    run['items'][0].update(retest=True, only=['C1'])
+    pub.publish(run, 'A', [_row('C1', 'S1')], tested=100)
+    r = pub.publish(run, 'D', [_row('C1', 'S1', **FAIL), _row('D2', 'S1')], tested=50)['subtasks'][0]
+    assert r['failedTesting'] and pub.status['S1'] == 'failedTesting', r
+
+
 def test_the_next_finalize_writes_what_the_tracker_refused(pub, monkeypatch):
     """A defect and the subtasks were both not written: the next finalize does both; a defect a later retest passed is asked for no more."""
     from _kit import config, tracker
