@@ -3,7 +3,7 @@ devtools.py runs process_gate and process_docs over its own config. steps.policy
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
 Sections: L18-43 steps · L46-132 merge order · L135-375 gate · L378-540 process docs · L543-557 waits · L560-614 api budget ·
-  L617-1100 deploy words
+  L617-1104 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -922,7 +922,7 @@ def merge_no(recs, bad, word, asked):
 
 def deploy_left_out(decision, envs):
     """[(record, MR ref)] a person leaves out of envs: each MR that an answer other than a plain yes names (its item, its -Mrs or its text: 'no' on svc!5,
-    'yes but not svc!5'), on the env or on no target, until a later yes names that MR or was given to a deploy list that shows it. A plain yes for the env
+    'yes but not svc!5'), on the env or on no target, until a later yes names that MR or was given to a deploy list that marks it. A plain yes for the env
     does not take it back in: asked again."""
     from _kit import decisions
     from bossy.lib.decide import word_kind
@@ -938,19 +938,23 @@ def deploy_left_out(decision, envs):
 
     def named(r):
         pin = deploy_word_pin(r)   # its text and -Mrs
-        rows = r['list'].get('rows') if isinstance(r.get('list'), dict) else None
-        refs = [*rec_list(r)['refs'], *pin['mrs'], *pin['not'], *(x for row in (rows or {}).values() for x in row.get('mrs') or [])]
+        refs = [*rec_list(r)['refs'], *pin['mrs'], *pin['not']]
         repos = {left_repo(x) for x in refs} - {''}
         return list(dict.fromkeys(x if left_repo(x) or len(repos) != 1 else f"{min(repos)}!{str(x).split('!')[-1]}" for x in refs))   # 'release!4 and !6': its one repo
+
+    def shown(r):   # the MRs of the deploy list a yes was given to, and the answers that list marked LEFT OUT: it ends only those, never a no said after the list
+        rows = r['list'].get('rows') if isinstance(r.get('list'), dict) else None
+        rows = [x for x in rows.values() if isinstance(x, dict)] if isinstance(rows, dict) else []
+        return [str(x) for w in rows for x in w.get('mrs') or []], {x for w in rows for x in w.get('held') or []}
     out = []
     for e in envs:
         cur = []
         for r in sorted(recs, key=_at):
-            k, refs = word_kind(r), named(r)
-            if not refs or not on(r, e):
+            k, refs, (listed, held) = word_kind(r), named(r), shown(r)
+            if not (refs or listed) or not on(r, e):
                 continue
             if k == 'yes':
-                cur = [c for c in cur if not deploy_pin_covers({'mrs': refs}, c[1])]
+                cur = [c for c in cur if not (refs and deploy_pin_covers({'mrs': refs}, c[1]) or str(c[0].get('id')) in held and not all(deploy_pin_covers({'not': [c[1]]}, x) for x in listed))]
             elif k != 'unclear' or not bare_go(r):
                 cur += [(r, x) for x in refs if not left_repo(x) or deploy_covers(left_repo(x), e)]   # another product's MR is no news here
         out += [c for c in cur if c not in out]

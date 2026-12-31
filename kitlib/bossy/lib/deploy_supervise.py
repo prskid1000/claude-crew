@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-627 supervise"""
+Sections: L16-637 supervise"""
 import datetime, json, re, subprocess
 import os.path as osp
 
@@ -149,14 +149,15 @@ def asks_now(question, gate, item=''):
     return False
 
 
-LIFTS = r"(?i)\b(?:lift|end|release)(?:ed|s)? (?:it|(?:the|that|this|your|my) (?:hold|freeze|stop|block))\b"   # 'yes, lift the hold and deploy all'
+LIFTS = r"(?i)\b(?:lift(?:ed|s)? it|(?:lift|end|release)(?:ed|s)? (?:the|that|this|your|my) (?:hold|freeze|stop|block))\b"   # 'yes, lift the hold and deploy all'
 
 
 def bare_go(rec):
     """True for a plain yes to a deploy question that leaves nothing out, whatever else keeps it from being a go (a time, an unknown wording): asked again, it takes no MR out (deploy_left_out).
     'yes, lift it and deploy all' is one here, still no go: only words on the lists, each other word may be an exception."""
     q, a = str(rec.get('question') or ''), rec_answer(rec)
-    a = a if re.search(rf'(?i){REF}|\b(?:only|just)\b', a) else re.sub(LIFTS, 'it', a)   # 'lift the hold on !6 only': the others stay out
+    b = re.sub(LIFTS, 'it', a)
+    a = a if b != a and re.search(rf'(?i){REF}|\b(?:only|just|mrs?|this|these|them|both)\b', b) else b   # 'lift the hold on !6 only', '.. and deploy this MR': the others stay out
     return bool(is_go(a, 'deploy', str(rec.get('item') or '')) and re.match(rf"{ASK_PRE}(?:{ASK_Q['deploy']})\b", q) and not re.search(
         r"(?i)\b(no|not|never|don['’]?t|hold\w*|held|skip\w*|without|exclud\w*|except|but|leav\w*|keep\w*|drop\w*|minus|instead|apart from|other than)\b", q))
 
@@ -179,6 +180,15 @@ def is_go(answer, gate='deploy', item=''):
     left = [w for w in re.split(r"[\s,.;:!&+()\"'‘’“”*_–—-]+", a) if w and w not in mine and not (len(w) > 4 and [t for t in mine if t.startswith(w)])]   # 'orders' for ordersapi
     verb = GO_VERBS[gate]
     return all(re.fullmatch(f"{GO}|{verb}|{FILLER}{'|merge' if gate == 'deploy' and re.search(r'\b(deploy|deployment|ship)\b', a) else ''}", w) for w in left) and any(re.fullmatch(f'{GO}|{verb}', w) for w in left)
+
+
+def auto_covers(rec, env):
+    """True when the standing auto word of env needs no yes and this one limits nothing (no MR, commit, list of a part, 'only'): with it the target is no worse off than with no answer."""
+    from crafty.lib import process_gates
+    q = re.fullmatch(r'\W*(?:re-?)?deploy\s+(.+?)(?:\s+now)?\W*', str(rec.get('question') or '').lower())
+    its = {x.strip() for x in str(rec.get('item') or '').lower().split(',')}
+    return bool(auto_word(env) and q and set(re.split(r'[\s,]+', q[1])) <= its | {'and', ''} and is_go(rec_answer(rec), 'deploy', str(rec.get('item') or ''))
+                and not re.search(r'(?i)\b(?:only|just)\b', rec_answer(rec)) and not process_gates.deploy_word_pin(rec)['pinned'])
 
 
 def deploy_word_kind(answer, question='', gate='deploy', item=''):

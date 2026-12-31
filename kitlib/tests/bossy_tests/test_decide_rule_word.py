@@ -311,7 +311,7 @@ def test_a_no_on_one_mr_is_seen_on_every_route(words, capsys):
     w.drop()
     w.put('dec-y', 'svc-prod', 'yes', 1)
     for a, out in (('Yes, lift it and deploy all (Recommended)', False), ('yes, lift the hold and deploy everything', False), ('yes, lift it and deploy all but svc!5', True), ('yes, lift it, not svc!5', True), ('yes, lift it and deploy the small ones', True),
-                   ('yes, keep the hold', True), ('no, do not lift it', True), ('yes, lift the hold on svc!6 only', True)):   # one yes needed four records on 2026-12-31: a yes with no exception leaves nothing out
+                   ('yes, keep the hold', True), ('no, do not lift it', True), ('yes, lift the hold on svc!6 only', True), ('yes, lift it and deploy this MR', True), ('yes, lift the hold and deploy both', True), ('yes, end it', True)):   # one yes needed four records on 2026-12-31: a yes with no exception leaves nothing out
         w.put('dec-n', 'svc-prod', a, 2, question='Deploy svc-prod now, all of main: the 2 named changes and 1 more?', mrs=['svc!5', 'svc!6'])
         assert ('svc!5' in left('dec-y', 'svc-prod')) is out, a
     w.put('dec-n', 'svc-prod', 'yes, lift it and deploy all', 2, question='Hold svc!5 on svc-prod?', mrs=['svc!5'])

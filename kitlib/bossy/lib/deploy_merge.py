@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-546 helpers · L549-664 list · L667-971 merge · L974-1113 mr · L1116-1217 pick · L1220-1266 resume"""
+Sections: L19-546 helpers · L549-683 list · L686-990 merge · L993-1132 mr · L1135-1236 pick · L1239-1285 resume"""
 import collections, contextlib, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -599,16 +599,20 @@ def say_list(env, rows, mrs=()):
     for rc, repo, row in rows:
         me, tied, every, ha = str(rc.get('name') or ''), collections.defaultdict(set), row['new'], _host_ha(repo, rc)
 
-        def old(n, ha=ha):   # an MR a person left out, older than the host's newest 100: unreadable, it stays out
+        def read(verb, ha=ha, **kw):   # unreadable: its commits print 'MR unknown' and an MR a person left out stays out
             with contextlib.suppress(Exception):
-                return khost.invoke('mr.get', {**ha, 'n': n}) or {}
-            return {}
+                got = khost.invoke(verb, {**ha, **kw})
+                return [g for g in (got if verb == 'mr.list' and isinstance(got, list) else [got]) if isinstance(g, dict)]
+            return []
         mine = {m.split('!')[1] for m in map(util.mr_ref, mrs) if '!' in m and m.split('!')[0] in ('', me)}
-        for g in [*(khost.invoke('mr.list', {**ha, 'state': 'merged', 'per_page': 100}) or []), *(khost.invoke('mr.get', {**ha, 'n': n}) or {} for n in mine), *map(old, {str(x).split('!')[-1] for _, x in held if process_gates.left_repo(x) in ('', me.lower())} - mine)] if every else []:
+        got = read('mr.list', state='merged', per_page=100) if every else []
+        asked = mine | {str(x).split('!')[-1] for _, x in held if process_gates.left_repo(x) in ('', me.lower())} if every else set()
+        for g in [*got, *(g for n in sorted(asked - {str(g.get('iid')) for g in got}) for g in read('mr.get', n=n))]:   # older than the host's newest 100
             for s in {str(g.get(k) or '') for k in ('merge_commit_sha', 'squash_commit_sha', 'sha')}:   # what the host ties to an exact sha: information, nothing is left out by it
                 for c in [x[0] for x in every if len(s) >= 12 and x[0].startswith(s)]:
                     tied[c].add(str(g.get('iid')))
-        row['mrs'] = sorted({f'{me}!{n}' for v in tied.values() for n in v})   # a yes to this list takes each of them back in (process_gates.deploy_left_out)
+        row['mrs'] = sorted({f'{me}!{n}' for v in tied.values() for n in v})
+        row['held'] = sorted({str(r.get('id')) for r, x in held for m in row['mrs'] if not process_gates.deploy_pin_covers({'not': [x]}, m)})   # marked LEFT OUT below: a yes to this list ends these answers for its MRs, none given later (process_gates.deploy_left_out)
         cli.put([f"LIST {row['key']}: would run {' + '.join(h[:8] for h in row['heads']) or '?'}\nlist not checked: {row['why']}"])
         if len(row['heads']) == 2:
             cli.put([f'known: {len(every)} commits join the deploy branch; more goes out, or away, when something else runs there than its head'])
@@ -627,7 +631,7 @@ def say_list(env, rows, mrs=()):
 
 
 def unlisted(decision, env, rc, dep, repo, src, early=False, mrs=()):
-    """'' when the person's yes was given to exactly this list (decide record -List), else why not, the list printed. No decision: the standing auto word covers every merge.
+    """'' when the person's yes was given to exactly this list (decide record -List), else why not, the list printed. No decision, or a plain yes on an auto target: the standing auto word covers every merge.
     early: a merge is still to be made or resumed; what it really ships is asked again right before the write."""
     if not decision:
         return ''
@@ -641,8 +645,23 @@ def unlisted(decision, env, rc, dep, repo, src, early=False, mrs=()):
         up = util.git('rev-parse', f'{heads[0]}^@', f'{heads[0]}^{{tree}}', cwd=repo).out.split()   # the deploy merge itself: its parents were listed, nothing typed into it
         if up[:-1] == seen['heads'][::-1] and util.git('merge-tree', '--write-tree', '--no-messages', *up[:-1], cwd=repo).out.split() == up[-1:]:
             return ''
+    if _auto_stands(decision, env, str(rc.get('name') or '')):
+        cli.put([f'{env}: deploy.triggers auto covers what ships; {decision} is a yes to no list of it'])
+        return ''
     say_list(env, [(rc, repo, row)], [*mrs, *(osp.isfile(osp.join(paths.kit_path('decisions'), f'{decision}.json')) and decision_pin(decision) or {}).get('mrs', [])])
     return f"{decision} is no yes to the list above ({'the list it was given to differs' if seen else 'it was given without one'}): show it to the person and ask for a yes to it"
+
+
+def _auto_stands(decision, env, repo):
+    """True when env would deploy now with no answer at all and this plain yes takes nothing from that: a recorded no or a later word with a pin still wins."""
+    from _kit import decisions
+    from bossy.lib import deploy_supervise
+    rec = next((r for r in decisions.records() if str(r.get('id')) == decision), {})
+    if not deploy_supervise.auto_covers(rec, env):
+        return False
+    wd, why = deploy_word(env, '', repo=repo)
+    word = (re.match(r'WORD (\S+)', wd) or ['', ''])[1]
+    return not why and (word in ('config', decision) or not pin_refusal(word, [])[0].get('pinned'))
 
 
 def deploy_list(envs, repos=(), commit='', mrs=()):

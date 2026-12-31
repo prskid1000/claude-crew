@@ -438,13 +438,65 @@ def test_a_yes_to_a_list_takes_its_mrs_back_in(listed, capsys):
     assert left() == ['svc!5', 'svc!9'] and 'STOPS LATER: 2 MR(s)' in out and 'bossy.py deploy list -Env svc-prod' in out   # said at once, not at deploy merge
     k.ask()
     assert f'{k.five[:8]} fix: five | svc!5 | . | LEFT OUT by {no}' in k.out and 'by hand | MR unknown | .\n' in k.out
+    shown = k.out
     did = k.yes('Yes, deploy')
     assert left() == ['svc!9'] and k.ask(did=did) == ''   # not on the list: still out
     say('no', item='svc!5')
     assert left() == ['svc!5', 'svc!9']
+    k.out = shown
+    k.yes('yes')   # to the list printed before that no: it never showed svc!5 as left out
+    assert left() == ['svc!5', 'svc!9']
     k.ask()
     k.yes('yes')
     assert left() == ['svc!9']
+    say('yes but not !5')   # a bare number: the list marks it and one yes ends it too
+    k.ask()
+    assert 'LEFT OUT by' in k.out and k.yes('yes') and left() == ['svc!9']
+    say('no', item='svc!5')
+    from bossy.lib import deploy_merge as dm
+    with pytest.MonkeyPatch.context() as m:
+        for bad in ('no access', {'error': 'x'}, ['x', None], None):   # the host answers with something else, or not at all
+            m.setattr(dm.khost, 'invoke', (lambda verb, a=None, bad=bad, **kw: bad) if bad else lambda *a, **kw: 1 / 0)
+            k.ask()
+            assert f'{k.five[:8]} fix: five | MR unknown' in k.out and k.yes('yes') and left() == ['svc!5', 'svc!9'], bad
+        asked = []
+        m.setattr(dm.khost, 'invoke', lambda verb, a=None, **kw: asked.append((verb, a.get('n'))) or ([{'iid': 5, 'merge_commit_sha': k.five}] if verb == 'mr.list' else {}))
+        k.ask()
+        assert asked == [('mr.list', None), ('mr.get', '9')]   # svc!5 is in the first answer: not asked again
+
+
+@pytest.mark.real   # real git: what would ship is read from it
+def test_a_plain_yes_leaves_an_auto_target_no_worse_than_no_answer(listed, kit_conf, monkeypatch, capsys):
+    """A target deploy.triggers deploys with no ask needs no list for a plain yes: the auto word covers it, the yes itself no commit; a limit or a no still stops."""
+    import contextlib
+    import io
+    import re
+    from types import SimpleNamespace
+    from bossy.lib import deploys
+    from bossy.lib.decide import decide
+    k = listed
+
+    def check(script, a, **kw):   # decide check on this test's records, not in a child
+        with contextlib.redirect_stdout(io.StringIO()) as f:
+            code = decide('check', gate='deploy', **{x[1:].lower(): y for x, y in zip(a[2::2], a[3::2]) if x in ('-Item', '-Repo')})
+        return SimpleNamespace(code=code, out=f.getvalue())
+    monkeypatch.setattr(deploys.util, 'kit_cmd', check)
+
+    def say(answer, question='Deploy svc-prod now?', **kw):
+        assert decide('record', gate='deploy', item='svc-prod', question=question, answer=answer, source='askuser', **kw) == 0
+        out = capsys.readouterr().out
+        return re.search(r'RECORDED (\S+)', out)[1], out
+    did, out = say('Yes, deploy (Recommended)')
+    assert 'given without one' in k.ask(did=did) and 'refuse this yes' in out and 'bossy.py deploy list -Env svc-prod' in out
+    kit_conf({'deploy': {'triggers': {'svc-prod': 'auto'}}, 'repos': [{'name': 'svc', 'checkout': str(k.co), 'target': 'main', 'deploys': [k.row]}]})
+    did, out = say('Yes, deploy (Recommended)')
+    assert k.ask(did=did) == '' and 'deploy.triggers' in k.out and 'refuse this yes' not in out
+    for a, q, kw in (('yes, only the login fix', 'Deploy svc-prod now?', {}), ('yes', 'Deploy svc-prod now: only the login fix?', {}), ('yes', 'Deploy svc-prod now?', {'mrs': ['svc!5']}), ('yes, tonight', 'Deploy svc-prod now?', {})):
+        assert 'given without one' in k.ask(did=say(a, q, **kw)[0]), (a, q, kw)
+    did, _ = say('yes')
+    assert k.ask(did=did) == ''
+    say('no')
+    assert 'given without one' in k.ask(did=did)   # with no answer to point at, that no stops it too
 
 
 @pytest.mark.real   # real git: a shallow or stale checkout

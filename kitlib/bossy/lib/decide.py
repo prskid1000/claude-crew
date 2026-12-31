@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-189 helpers · L192-301 ask · L304-382 list · L385-521 answer · L524-551 wait · L554-787 record · L790-990 check ·
-  L993-1048 verb"""
+Sections: L22-189 helpers · L192-301 ask · L304-382 list · L385-521 answer · L524-551 wait · L554-788 record · L791-991 check ·
+  L994-1049 verb"""
 import datetime, functools, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -692,7 +692,7 @@ def _to_list(a):
 def _say_stops(o):
     """After a deploy yes is recorded: each later step that would still refuse it, said now and not one refusal at a time (one yes needed four records, 2026-12-31)."""
     from bossy.lib import deploys
-    from bossy.lib.deploy_supervise import option_item
+    from bossy.lib.deploy_supervise import auto_covers, option_item
     from crafty.lib import process_gates
     if option_item(o.get('item')):
         return
@@ -700,8 +700,9 @@ def _say_stops(o):
     left = process_gates.deploy_left_out(o['id'], envs)
     if left:
         print(f"STOPS LATER: {len(left)} MR(s) stay left out of {', '.join(envs)}: " + ', '.join(f"{x} ({r.get('id')})" for r, x in left[:5]) + (' ..' if len(left) > 5 else ''))
-    if not o.get('list') and (left or word_kind(o) == 'yes'):
-        print('STOPS LATER: deploy merge, tag and run refuse this yes, it was given to no list. Now: ' + '; '.join(f'bossy.py deploy list -Env {e}' for e in envs or ['<env>'])
+    ask = [e for e in envs if left or not auto_covers(o, e)]
+    if not o.get('list') and (ask or not envs) and (left or word_kind(o) == 'yes'):
+        print('STOPS LATER: deploy merge, tag and run refuse this yes, it was given to no list. Now: ' + '; '.join(f'bossy.py deploy list -Env {e}' for e in ask or ['<env>'])
               + ", show it; their plain yes to it: decide record -Gate deploy -Item <env> -Source askuser|chat -Answer yes -List <id>. That one record covers every MR on the list")
 
 
