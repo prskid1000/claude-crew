@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-633 publish"""
+Sections: L16-652 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -190,17 +190,34 @@ class _Publish:
                 done |= {s(v.get('id')).lower() for v in L(self.res.get('checks')) if not eq(v.get('result'), 'PENDING')} if own else {s(v).lower() for v in L(r.get('ranIds'))}
         return [v for v in ids if s(v).lower() not in done]
 
+    def ran_later(self, c, tid):
+        """A row another item of this run answered: a PENDING its follow-up ran, a FAIL a later retest ran again."""
+        i = s(c.get('id'))
+        if eq(c.get('result'), 'PENDING'):
+            return not self.left_pending(self.code, [i], tid)
+        mine = when(self.tested_at()) if eq(c.get('result'), 'FAIL') and not self.item.get('retest') else None
+        for o in [s(o.get('code')) for o in L(self.run.get('items')) if o.get('retest')] if mine else []:
+            f = f'{self.run_dir}/{o}/results.json'
+            if osp.isfile(f) and osp.getmtime(f) > mine.timestamp() and i.lower() in {s(v).lower() for v in L((self.sib_record(o, tid)[1] or {}).get('ranIds'))}:
+                return True
+        return False
+
     def sibling_hold(self, tid):   # last item on a shared task decides; a retest supersedes the FAILs its only list names (K68r)
         item, run, code = self.item, self.run, self.code
         h = {'pass': 0, 'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': [], 'unproven': [],
-             'shown': [], 'shownPass': 0, 'shownTotal': 0, 'red': False, 'fails': [], 'known': [], 'defects': [], 'kept': False, 'bugs': [], 'findings': [], 'docs': [], 'outOfScope': 0}   # shown ...: for the comment
+             'shown': [], 'shownPass': 0, 'shownTotal': 0, 'red': False, 'fails': [], 'known': [], 'defects': [], 'kept': False, 'bugs': [], 'findings': [], 'docs': [], 'outOfScope': 0, 'notRerun': []}   # shown ...: for the comment
         only, ran = [s(v) for v in L(item.get('only')) if v], self.ran_ids()
+        redone = set(ran)
         again = [v for v in only if v.lower() in ran]   # asked again and run: an earlier FAIL this retest has no row for stands
         for c in [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code]:
             fr, r = self.sib_record(c, tid)
             if not r or r.get('newerRun'):   # a newer run's result stands for it
                 continue
-            sup = bool(item.get('retest')) and not any(i.get('retest') for i in L(run.get('items')) if s(i.get('code')) == c)
+            other = any(i.get('retest') for i in L(run.get('items')) if s(i.get('code')) == c)
+            if other:   # what a retest never ran stays open until some item runs it
+                redone |= {s(v).lower() for v in L(r.get('ranIds'))}
+                h['notRerun'] += [s(v) for v in L(r.get('notRerun'))]
+            sup = bool(item.get('retest')) and not other
             h['fail'] += int(r.get('fail') or 0) if not sup else len([f for f in L(r.get('failIds')) if s(f) not in again]) if r.get('failIds') is not None and only else 0
             h['pass'] += int(r.get('pass') or 0)   # a retest repeats the FAILs only: the round it retests keeps its passes
             fails = [s(f) for f in L(r.get('failIds')) if not sup or only and s(f) not in again] or ([f"{r.get('fail')} check(s)"] if int(r.get('fail') or 0) and not sup and r.get('failIds') is None else [])
@@ -232,6 +249,7 @@ class _Publish:
             h['unproven'] += [f'{c}/{s(u)}' for u in L(r.get('unproven'))]
             if r.get('bugError'):
                 h['bugError'] = f"{c}: {r['bugError']}"
+        h['notRerun'] = [v for v in h['notRerun'] if v.lower() not in redone]
         for f in glob.glob(f'{glob.escape(self.d)}/round*/finalize.json') if item.get('retest') else []:   # a retest on the same code: its own earlier rounds
             h['pass'] += sum(int(t.get('pass') or 0) for t in L((read_json(f) or {}).get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker'))
         return h
@@ -310,7 +328,7 @@ class _Publish:
                 warn(stuck)
             rec['keptOpen'] = 'the tracker refused the failedTesting status (see warning)'
 
-    def fail_kids(self, rec, st):
+    def fail_kids(self, rec, st, again=False):
         """A parent and its subtasks follow one result (owner, 2026-11-19); not read or not set: rec.kidsLeft, the next finalize tries again."""
         from _kit import tracker
 
@@ -319,7 +337,7 @@ class _Publish:
             t = tracker.get_task(st['id'])
             if not t:
                 raise RuntimeError('no answer')
-            return L(t.get('subtasks'))
+            return [] if again and not tracker.status_is(s(t.get('status')), ['failedTesting']) else L(t.get('subtasks'))   # the parent moved on
         kids, what = self.try_say(read, f"read the subtasks of {st['id']}"), 'its subtasks could not be read'
         left = kids is None
         for kid in kids or []:
@@ -351,10 +369,10 @@ class _Publish:
         late, records = [], deploy_records()
         for ref in [r for r in refs if not deployed_before(r, self.target, t0, records)]:
             rp, iid = ref.split('!', 1)
-            try:
-                mr = host.invoke('mr.get', {'repo': host.host_project(rp, raw=True), 'n': iid})
-            except Exception:
-                mr = None
+            mr = None
+            for _ in range(2):   # one lost answer never holds a good result
+                with contextlib.suppress(Exception):
+                    mr = mr or host.invoke('mr.get', {'repo': host.host_project(rp, raw=True), 'n': iid}, no_memo=True)
             if not isinstance(mr, dict) or not mr:   # not read is not "no newer fix"
                 self.mr_unread.append(ref)
                 continue
@@ -378,7 +396,7 @@ class _Publish:
         if pend and not rec['fail']:   # an own FAIL decides now
             rec['keptOpen'] = f'{pend} check(s) pending in another lane'
             return
-        if not rec['total']:   # 0 of 0 is not a pass
+        if not rec['total'] + rec['ranLater']:   # 0 of 0 is not a pass
             rec['keptOpen'] = 'no check carries this task id (subtask_id)'
             return
         sib = self.sibling_hold(st['id'])
@@ -427,7 +445,7 @@ class _Publish:
         if self.mr_unread:
             rec['keptOpen'] = f"{', '.join(self.mr_unread)} could not be read: a fix merged after this test may be untested: run finalize again"
             return
-        if gone := self.not_rerun():
+        if gone := list(dict.fromkeys(self.not_rerun() + sib['notRerun'])):
             rec['keptOpen'] = f"the retest has no row for {', '.join(gone)}: run them, or add them as NOT_TESTED, then finalize again"
             return
         if not rec['pass'] + sib['pass']:   # every check failed for another bug or was out of scope: nothing is proven (2 tasks closed so, 2026-12-21)
@@ -484,6 +502,7 @@ class _Publish:
         dup_of = s(mem(dups, s(st.get('id'))))   # run.json dups share the primary's checks
         if not mine and dup_of:
             mine = [c for c in checks if eq(c.get('subtask_id'), dup_of)]
+        rows, mine = len(mine), [c for c in mine if not self.ran_later(c, st.get('id'))]
         all_fails = [c for c in mine if eq(c.get('result'), 'FAIL')]
         known_fails = [c for c in all_fails if _known_bug(c)]
         scoped = [(c, own_scope(c, mine, st)) for c in all_fails if new_defect(c)]
@@ -500,7 +519,7 @@ class _Publish:
         pass_, oos = _cnt(mine, 'PASS') + _cnt(mine, 'PASS_WITH_NOTE'), _cnt(mine, 'OUT_OF_SCOPE')
         rec = {'id': st.get('id'), 'pass': pass_, 'total': len(mine), 'fail': len(own), 'newDefects': len(news), 'newIds': [s(c.get('id')) for c in news], 'oosIds': [s(c.get('id')) for c in mine if eq(c.get('result'), 'OUT_OF_SCOPE')],
                'known': [f"{s(c.get('id'))} -> {s(c.get('knownBug')).strip()}" for c in known_fails], 'notTested': nt, 'outOfScope': oos, 'pending': pend,
-               'pendingIds': pend_ids, 'ranIds': [s(c.get('id')) for c in mine if not eq(c.get('result'), 'PENDING')],
+               'pendingIds': pend_ids, 'ranLater': rows - len(mine), 'notRerun': self.not_rerun(), 'ranIds': [s(c.get('id')) for c in mine if not eq(c.get('result'), 'PENDING')],
                'bug': None, 'closed': False, 'failedTesting': False, 'notTestedHold': len([c for c in nt_checks if s(c.get('cause')) in self.nt_hold]),
                'undeployed': len([c for c in nt_checks if s(c.get('cause')) == 'undeployed']), 'unproven': [c.get('id') for c in unp], 'failIds': [c.get('id') for c in own],
                'ntWhy': nt_reasons(nt_checks)}   # the exact blockers: owner ask, keptOpen, comment (owner 2026-12-07)
@@ -527,7 +546,7 @@ class _Publish:
         retry = bool(news and prev_rec and prev_rec.get('bugError'))   # a tracker write failed: record the defects again (a re-run adds nothing twice)
         if prev_rec and not retry and (prev_rec.get('closed') or prev_rec.get('failedTesting')):   # keep the first run's record
             if prev_rec.get('kidsLeft'):
-                self.fail_kids(prev_rec, st)
+                self.fail_kids(prev_rec, st, again=True)
             out['subtasks'].append(prev_rec)
             return
         if newer := self.newer_run(st.get('id')):

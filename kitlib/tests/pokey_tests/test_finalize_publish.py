@@ -306,6 +306,31 @@ def test_a_follow_up_takes_off_the_checks_left_for_it(pub):
     assert not pub.publish(run, 'AA', [_row('C9', 'S1')])['subtasks'][0]['closed']
     r = pub.publish(run, 'AA', [_row('C2', 'S1')])['subtasks'][0]
     assert r['closed'] and '2 of 2 checks pass' in pub.texts['S1'], (r, pub.texts)
+    pub.publish(run, 'A', [_row('C1', 'S1', cause='x'), _row('C2', 'S1', 'PENDING')])   # the first item after its follow-up: still two checks
+    assert pub.status['S1'] == 'closed' and '2 of 2 checks pass' in pub.texts['S1'], pub.texts
+
+
+def test_an_old_item_corrected_after_its_retest_reopens_nothing(pub):
+    """The retest passed T1 later: a corrected A/T1 row changes no status; a failure the retest never ran reopens the task."""
+    run = _run('r1', A=['S1'], B=['S1'])
+    run['items'][1].update(retest=True, only=['T1'])
+    pub.publish(run, 'A', [_row('T1', 'S1', 'FAIL'), _row('T2', 'S1')])
+    assert pub.publish(run, 'B', [_row('T1', 'S1')], tested=1)['subtasks'][0]['closed']
+    pub.publish(run, 'A', [_row('T1', 'S1', 'FAIL', cause='x'), _row('T2', 'S1')])
+    assert pub.status['S1'] == 'closed'
+    pub.publish(run, 'A', [_row('T1', 'S1', 'FAIL', cause='x'), _row('T2', 'S1', 'FAIL')])
+    assert pub.status['S1'] == 'failedTesting'
+
+
+def test_a_check_a_retest_left_out_keeps_the_task_open(pub):
+    """The retest has no row for T1, its follow-up passes the rest: open until some item runs T1."""
+    run = _run('r1', A=['S1'], B=['S1'], BA=['S1'])
+    run['items'][1].update(retest=True, only=['T1', 'T3'])
+    run['items'][2].update(retest=True, only=['T3'])
+    pub.publish(run, 'A', [_row('T1', 'S1', 'FAIL', defect='new', verify='inconclusive: x'), _row('T3', 'S1', 'FAIL')])
+    pub.publish(run, 'B', [_row('T3', 'S1', 'PENDING')], tested=1)
+    r = pub.publish(run, 'BA', [_row('T3', 'S1')], tested=2)['subtasks'][0]
+    assert not r['closed'] and 'no row for T1' in r['keptOpen'], r
 
 
 @pytest.mark.parametrize('old, new', [('FAIL', 'PASS'), ('PASS', 'FAIL')])
@@ -329,9 +354,16 @@ def test_subtasks_of_a_failed_parent_follow_later(pub, monkeypatch, capsys):
         raise RuntimeError('503')
     monkeypatch.setattr(tracker, 'get_task', down)
     assert pub.publish(run, 'A', rows)['subtasks'][0]['kidsLeft'] and 'run finalize -Code A again' in ''.join(capsys.readouterr())
-    monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': 'inTest', 'subtasks': [{'id': 'K1', 'status': 'inTest'}, {'id': 'K2', 'status': 'open'}]})
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': pub.status[i], 'subtasks': [{'id': 'K1', 'status': 'inTest'}, {'id': 'K2', 'status': 'open'}]})
     r = pub.publish(run, 'A', rows)['subtasks'][0]
     assert 'kidsLeft' not in r and pub.status == {'S1': 'failedTesting', 'K1': 'failedTesting'}, (r, pub.status)
+    pub.status.clear()
+    monkeypatch.setattr(tracker, 'get_task', down)
+    pub.publish(run, 'A', rows, force=True)
+    pub.status['S1'] = 'closed'   # the parent moved on: its subtasks stay
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': pub.status[i], 'subtasks': [{'id': 'K1', 'status': 'inTest'}]})
+    pub.publish(run, 'A', rows)
+    assert pub.status == {'S1': 'closed'}
 
 
 def test_a_fix_merged_during_the_test_or_not_readable_keeps_the_task_open(pub, monkeypatch, tmp_path):
@@ -348,14 +380,15 @@ def test_a_fix_merged_during_the_test_or_not_readable_keeps_the_task_open(pub, m
     run = _run('r1', A=['S1'])
     run['items'][0]['subtasks'][0]['mrs'] = 'g/a!1'
     monkeypatch.setattr(host, 'host_project', lambda r, raw=False: r)
-    monkeypatch.setattr(host, 'invoke', lambda *a: {'merged_at': '2027-01-15T08:30:00+00:00'})   # 30 min after the first picture
+    monkeypatch.setattr(host, 'invoke', lambda *a, **k: {'merged_at': '2027-01-15T08:30:00+00:00'})   # 30 min after the first picture
     r = pub.publish(run, 'A', [_row('C1', 'S1')])['subtasks'][0]
     assert r['late'] == ['g/a!1'] and not r['closed'], r
     for answer in (None, {}):
-        monkeypatch.setattr(host, 'invoke', lambda *a, v=answer: v)
+        monkeypatch.setattr(host, 'invoke', lambda *a, v=answer, **k: v)
         r = pub.publish(run, 'A', [_row('C1', 'S1')])['subtasks'][0]
         assert not r['closed'] and 'g/a!1 could not be read' in r['keptOpen'], r
-    monkeypatch.setattr(host, 'invoke', lambda *a: {'merged_at': '2027-01-15T07:00:00+00:00'})
+    answers = iter([None, {'merged_at': '2027-01-15T07:00:00+00:00'}])
+    monkeypatch.setattr(host, 'invoke', lambda *a, **k: next(answers))   # one lost read holds nothing
     assert pub.publish(run, 'A', [_row('C1', 'S1')])['subtasks'][0]['closed']
 
 
@@ -376,7 +409,7 @@ def test_a_refused_comment_ends_the_publish_red(tmp_path, monkeypatch, capsys):
     assert fz.finalize(run_dir=str(tmp_path / 'r1'), code='A', report='md') == 0
 
 
-def test_a_new_round_starts_without_the_old_pictures(tmp_path):
+def test_a_new_round_starts_without_the_old_pictures(tmp_path, monkeypatch):
     """The archived round takes its pictures with it; a round that never had a result keeps them."""
     from pokey.lib.finalize import _gather
     from pokey.lib.retest import archive_round
@@ -385,6 +418,15 @@ def test_a_new_round_starts_without_the_old_pictures(tmp_path):
     (d / 'shots' / 'A-C1_01_x.png').write_text('old', encoding='utf-8')
     assert not archive_round(str(tmp_path), 'A') and (d / 'shots').is_dir()
     (d / 'results.json').write_text('{}', encoding='utf-8')
+    move = os.replace
+
+    def locked(a, b):
+        raise PermissionError(a)
+    monkeypatch.setattr(os, 'replace', locked)
+    with pytest.raises(PermissionError):
+        archive_round(str(tmp_path), 'A')
+    assert (d / 'results.json').exists()   # the next try archives the round again
+    monkeypatch.setattr(os, 'replace', move)
     archive_round(str(tmp_path), 'A')
     assert not (d / 'shots').exists() and [p.read_text(encoding='utf-8') for p in d.glob('round*/shots/*.png')] == ['old']
     lost = _gather(str(d), str(tmp_path), 'A', {'checks': [{'id': 'C1', 'evidence': ['A-C1_01_x.png']}]}, True, 'results.json')[2]

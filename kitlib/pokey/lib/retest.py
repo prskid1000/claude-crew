@@ -1,7 +1,7 @@
 """pokey retest: create a RETEST QA item for a live fix (same -Code replaces it).
 Usage: verb `retest` (pokey.py VERBS). Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L12-91 retest"""
-import json, os, os.path as osp, re, shutil
+Sections: L12-89 retest"""
+import contextlib, json, os, os.path as osp, re, shutil
 
 from _kit.cli import aliases
 from _kit.config import split_list
@@ -72,19 +72,17 @@ def archive_round(run_dir, code):
         return []
     arc = osp.join(f'{run_dir}/{code}', naming_next('round', '', f'{run_dir}/{code}'))
     os.makedirs(arc, exist_ok=True)
-    moved = 0
+    pics = [p for n in ('shots', 'evidence', 'evidence-renames.json') if osp.exists(p := osp.join(f'{run_dir}/{code}', n))]   # no proof of the new build
+    for f in pics:   # first: a locked picture stops it while the round's files are still there, the next try archives again
+        with contextlib.suppress(FileNotFoundError):
+            os.replace(f, osp.join(arc, osp.basename(f)))
     for f in old:
         if osp.exists(f):   # another worker's results saved may have moved it first
             try:
                 shutil.move(f, arc)
-                moved += 1
             except FileNotFoundError:
                 pass
-    for n in ('shots', 'evidence', 'evidence-renames.json') if moved else ():   # old pictures are no proof of the new build
-        if osp.exists(p := osp.join(f'{run_dir}/{code}', n)):
-            os.replace(p, osp.join(arc, n))
-            old.append(p)
-    return [f"archived the earlier round of {code} ({', '.join(osp.basename(f) for f in old)}) to {arc}"]
+    return [f"archived the earlier round of {code} ({', '.join(osp.basename(f) for f in old + pics)}) to {arc}"]
 
 
 def mem_name(lane):
