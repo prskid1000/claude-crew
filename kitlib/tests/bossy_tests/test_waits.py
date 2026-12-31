@@ -241,3 +241,9 @@ def test_a_shell_takes_only_its_own_down_with_it(monkeypatch, capsys):
     assert [f['what'] for f in go(rest)['flags']] == ['SHELL CHILD pid 32: ending it failed again'] and [g[0] for g in given] == [32]
     left.clear()
     assert go(rest)['flags'] == [] and state['shellLeft'] == {}
+    state.clear()
+    left[:] = [11, 32]   # both outlive the wait, then the shell ends by itself
+    given.clear()
+    for m in (0, 30, 60):
+        go(procs, m)
+    assert given and state['shellLeft'] == {'32': paths.kit_stamp('stored', t(30))}

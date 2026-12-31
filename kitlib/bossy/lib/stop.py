@@ -269,7 +269,7 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
             and (not run or str(b.get('run') or '').lower() in ('', run.lower()))]   # an agent of that name in another run works on
     mine = {b.get('session') for b in rows}
     but = lambda b: [w for x in _main('board') if x.get('agent') == b['agent'] and x.get('session') not in mine and x.get('status') != 'left' and util.holder_alive(x) is not False
-                     and str(x.get('run') or '').lower() != str(b.get('run') or '').lower() for w in x.get('worktrees') or []]   # the same name at work in another run
+                     for w in x.get('worktrees') or []]   # the same name at work on something else
     builds = stop_agent_builds('*', why) if all_ else [x for b in rows for x in stop_agent_builds(b['agent'], why, list(b.get('worktrees') or []), but(b))]
     marked = [r for r in launch.stopped_runs(hours=24, all_=True) if all_ or str(r.get('run')).lower() == run.lower()]   # param-ok: what `start` finds without a mark
     for r in marked:   # however long the stop holds, `start` finds the run

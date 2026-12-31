@@ -162,7 +162,7 @@ def test_waiting_tracker_writes_are_told_as_long_as_they_wait(kit_env, monkeypat
 
 @pytest.mark.parametrize('err, cut', [('track FAILED: KeyError: x (at track.py:12)', True), ('Traceback (most recent call last):\n  File "a.py"\nValueError: y', True), ('NOTE 3 rows FAILED: see the log', False),
                                       ('Exception ignored in: <x>\nTraceback (most recent call last):\nOSError: z', False), ('', False),
-                                      ('track FAILED: RuntimeError: git said:\nfatal: bad object (at track.py:12)', True), ('track FAILED: host login expired', True),
+                                      ('track FAILED: RuntimeError: git said:\nfatal: bad object (at track.py:12)', True), ('track FAILED: X: y' + 60 * '\n z' + ' (at track.py:12)', True), ('track FAILED: host login expired', True),
                                       ('Exception in thread Thread-1 (_readerthread):\nTraceback (most recent call last):\nOSError: z', False)])
 def test_a_background_check_that_crashed_half_way_is_told(kit_env, monkeypatch, err, cut):
     from _kit import paths, proc
@@ -194,10 +194,12 @@ def test_no_line_of_a_track_run_that_tells_of_trouble_is_dropped(kit_env):
         return got
     for line in ('DANGLING T1: routed to r9, which no run or task holds: re-route', 'BADREF T1: web is no <repo>!<iid> ref', 're-armed merge-when-green for web!7 (it was dropped): FAILED - check the MR',
                  "HOLD web!7: its checks are green, the host did not merge it (403)", 'HOLD T1: its change was taken out by web!9: it goes on',
+                 'HOLD web!7: it is in conflict with main: rebase it; not merged', 'MERGE-AFTER T1: web!1 merged -> web!2 : timed out after 900 s',
                  'MERGE-AFTER T1: web!1 merged -> web!2 : no checkout at D:/x - set repos[].checkout in kit.local.json', 'MERGE-AFTER T1: web!1 merged -> web!2 : HEAD MOVED: x · NOT_MERGED'):
         assert said(line) == [('ACT', True)], line
     for line in ('WARNING SHARED T1: x', 'ROLLUP hook failed: x', 'ROLLUP T1: tracker read failed, nothing written', 'ITEMS T1 failed: x', 'DOCLINKS T1: FAILED x', 'NOTE: web!7: its scheduled merge could NOT be cancelled (x)',
-                 'HOLD T1: its only MRs are closed and ignored (bossy.py track remove x)', 'HOLD T1: its status was not read (web!9, which takes its change out): it goes on once it is read'):
+                 'HOLD T1: its only MRs are closed and ignored (bossy.py track remove x)', 'HOLD T1: its status was not read (web!9, which takes its change out): it goes on once it is read',
+                 'HOLD T1: web!4 could not be read, so it may be a revert: asked again next run'):
         assert said(line) == [('WATCH', True)], line
     for line in ('merged web!7: its checks are green', 're-armed merge-when-green for web!7 (it was dropped): scheduled', 'ROLLUP T1: 3 failed, 2 passed', 'tracking T1 : web!7', 'MERGE-AFTER T1: web!1 merged -> web!2 : MERGED'):
         assert said(line) == [], line

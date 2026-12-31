@@ -648,7 +648,7 @@ BACK_AGAIN = 'Started again by itself; a repeat: run that command by hand and re
 def _cut_why(er):
     """The crash a background check's error lines tell of (cli.main's line, its message over more lines, or a raw traceback), '' = none."""
     for i, x in enumerate(er):
-        if re.match(r'\S.* FAILED: \w+: ', x) and (n := next((k for k in range(i, min(i + 40, len(er))) if re.search(r'\(at [\w.<> -]+:\d+\)$', er[k])), None)) is not None:
+        if re.match(r'\S.* FAILED: \w+: ', x) and (n := next((k for k in range(i, len(er)) if re.search(r'\(at [\w.<> -]+:\d+\)$', er[k])), None)) is not None:
             return ' '.join(er[i:n + 1])
         if x.startswith('Traceback (') and not (i and er[i - 1].startswith(('Exception ignored', 'Exception in thread'))):
             return er[-1]

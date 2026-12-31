@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-715 tracker ·
-  L718-875 QA · L878-916 decisions · L919-972 retro · L975-1018 anomalies · L1021-1211 sweep · L1214-1251 server ·
-  L1254-1481 heartbeat
+Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-716 tracker ·
+  L719-876 QA · L879-917 decisions · L920-973 retro · L976-1019 anomalies · L1022-1212 sweep · L1215-1252 server ·
+  L1255-1482 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -542,9 +542,10 @@ TRACK_RULES = [
     (r'^HOLD \S+: no MR CI', 'ACT', None, 'Nothing merges it by itself: run devtools.py merge from its worktree (it reads the local proof of the head).'),
     (r'^HOLD \S+: its checks are green, the host did not merge it', 'ACT', None, 'Its checks are green and the host said no: read the reason in the line, put it right, then run devtools.py merge from its worktree.'),
     (r'^HOLD \S+: its change was taken out by ', 'ACT', None, 'Its merged change was reverted: build it again as a new MR of this task, or close the task; it goes on once a newer MR of it merged.'),
-    (r'^HOLD \S+: its (MRs were|status was) not read', 'WATCH', None, 'One lost read mends itself. It repeats: check the host or tracker login and trackerRepos (kit.local.json).'),
+    (r'^HOLD \S+: (?:its (?:MRs were|status was) not read|.* could not be read, so)', 'WATCH', None, 'One lost read mends itself. It repeats: check the host or tracker login and trackerRepos (kit.local.json).'),
+    (r'^HOLD \S+: it is in conflict with ', 'ACT', None, 'Nothing merges it until it is rebased: resume its agent (or start one) to bring the branch up to date, then devtools.py merge.'),
     (r'^HOLD \S+: its only MRs are closed and ignored', 'WATCH', None, 'Nothing moves this task: add its new MR (bossy.py track add), or remove the closed one (the command in the line).'),
-    (r'^MERGE-AFTER .*(?: : no checkout at |\b(?:NOT_MERGED|CONFLICT|PIPELINE_FAILED|HELD)\b)', 'ACT', None, 'The MR that waited for this merge was not merged: read the reason in the line, put it right, then run devtools.py merge from its worktree.'),
+    (r'^MERGE-AFTER .*(?: : no checkout at |\btimed out after\b|\b(?:NOT_MERGED|CONFLICT|PIPELINE_FAILED|HELD)\b)', 'ACT', None, 'The MR that waited for this merge was not merged: read the reason in the line, put it right, then run devtools.py merge from its worktree.'),
     (r'^HOLD', 'INFO', None, 'Merge/promotion waits for the review or fix round; it resumes by itself.'),
     (r'^DANGLING ', 'ACT', None, 'Its fix was sent to a run that is gone: nobody works on it. Send it again (the command in the line).'),
     (r'^BADREF ', 'ACT', None, 'This task cannot move until the reference is right: the commands are in the line.'),
