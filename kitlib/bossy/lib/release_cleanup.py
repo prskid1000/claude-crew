@@ -3,7 +3,7 @@ idle-resource cleanup hooks (leases, locks, agent dirs, task files, scratch tree
 actions list, gone(path, why), old(path, hours)). Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED), bossy.lib.hooks and bossy.py release; no CLI of its own. Exit codes: none (library).
 
-Sections: L18-117 release · L120-288 cleanup"""
+Sections: L18-119 release · L122-290 cleanup"""
 import datetime, glob, json, os, re
 import os.path as osp
 
@@ -89,7 +89,9 @@ def release_agent(agents, reason='agent finished', session='', keep=()):
             if any(s.get('agent') == a for s in _json_files(osp.join(paths.kit_path('qa-seats'), 'seats'))):
                 out.append(f"{a} seat: {sub('qa', ['seat', 'release', '-Agent', a])}")
                 n += 1
-            for x in stop_agent_builds(a, reason):
+            but = [w for b in _json_files(paths.kit_path('board')) if isinstance(b, dict) and session and b.get('agent') == a and b.get('session') != session
+                   and b.get('status') != 'left' and util.holder_alive(b) is not False for w in b.get('worktrees') or []]   # the same name at work in another run
+            for x in stop_agent_builds(a, reason, but=but):
                 out.append(x)
                 n += 1
             if any(e.get('agent') == a and (not session or e.get('session') == session) for e in land_line(lock_state())):

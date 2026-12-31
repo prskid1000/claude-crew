@@ -8,8 +8,8 @@ They return lines and flag dicts. Re-exported here (_MOVED): the resource flags 
 write_supervise_html hands the data to dash_live.write_dash_files.
 Usage: imported by bossy.lib.supervise, bossy.lib.hooks and bossy.py verbs (release, pause) (no CLI).
 Exit codes: none (library).
-Sections: L25-144 helpers · L147-178 land · L181-193 reap · L196-285 builds · L288-354 shared · L357-670 page · L673-712 lines ·
-  L715-754 origin · L757-787 moved
+Sections: L25-144 helpers · L147-178 land · L181-193 reap · L196-285 builds · L288-354 shared · L357-671 page · L674-713 lines ·
+  L716-755 origin · L758-788 moved
 """
 import datetime, glob, importlib, json, os, re, shutil, subprocess, time
 import os.path as osp
@@ -641,11 +641,12 @@ def write_supervise_html(d, sweep_lines, nxt, flags=None):
         d['flags'] = list(d.get('flags') or []) + [w]
         if isinstance(flags, list):
             flags.append(w)
-        try:   # a failed build never leaves the last good page passing for this sweep
+        try:   # a failed build never leaves the last good page passing for this sweep; the script: at an address with a #tab the meta tag only jumps
             import html
+            from bossy.lib import dash_live   # a library before it in the list may be the one that failed
             ep = dash_live.dash_shell()
             os.makedirs(osp.dirname(ep), exist_ok=True)
-            jsonio.write_atomic(ep, f"<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=30><title>Supervisor</title><body style='font:14px system-ui;padding:20px'><h1>Supervisor page failed</h1><p>{html.escape(datetime.datetime.now().strftime('%Y-%m-%d %H:%M') + ': ' + str(e))}</p><p>The sweep's flags and report still ran; the next sweep rebuilds this page, which looks for it every 30 s.</p>")
+            jsonio.write_atomic(ep, f"<!doctype html><meta charset=utf-8><meta http-equiv=refresh content=30><script>setTimeout(function(){{location.reload()}},30000)</script><title>Supervisor</title><body style='font:14px system-ui;padding:20px'><h1>Supervisor page failed</h1><p>{html.escape(datetime.datetime.now().strftime('%Y-%m-%d %H:%M') + ': ' + str(e))}</p><p>The sweep's flags and report still ran; the next sweep rebuilds this page, which looks for it every 30 s.</p>")
         except Exception:
             pass
         return ''

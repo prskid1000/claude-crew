@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-266 spike · L269-582 status · L585-604 waits · L607-620 cpu
+Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-266 spike · L269-584 status · L587-606 waits · L609-622 cpu
 """
 import contextlib, datetime, json, os, re, socket, subprocess, time
 import os.path as osp
@@ -383,10 +383,12 @@ def dep_source_flags():
     return out
 
 
-def _background(name, skill, a):
-    """the last finished run's lines, a fresh run behind; [] while a run is still going."""
+def _background(name, skill, a, out):
+    """the last finished run's lines, a fresh run behind; [] while a run is still going. The launcher's own WATCH lines (hung, failed) go to out."""
     from bossy.lib import supervise_report
-    return [str(x) for x in (supervise_report.background_call(name, proc.kit_entry(skill), a) or [])]
+    ls = [str(x) for x in (supervise_report.background_call(name, proc.kit_entry(skill), a) or [])]
+    out += [_watch(x[6:], supervise_report.BACK_AGAIN) for x in ls if x.startswith('WATCH background ')]
+    return [x for x in ls if not x.startswith('WATCH background ')]
 
 
 def _known(sw):
@@ -438,13 +440,13 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
     # layers merged into the target, gone from origin or with no live holder past the grace: -AutoFix drops them, else WATCH
     if has_env and _within(sw, 'stale layers'):
         da = ['drop', '-Stale'] + ([] if auto_fix else ['-DryRun'])
-        for ln in _background(f"envy.py {' '.join(da)}", 'envy', da):
+        for ln in _background(f"envy.py {' '.join(da)}", 'envy', da, out):
             if re.match(r'^\[[^\]]+\] (drop|stale) ', ln):
                 out.append({'level': 'INFO', 'what': f'auto-fixed: {ln}', 'action': 'Nothing to do.'} if auto_fix else _watch(f'STALE LAYER: {ln}', "The server's sweep drops it (envy.py drop -Stale)."))
     # old lane names (localenv-<lane>-<repo> worktrees): moved once their lane is idle (envy lanes -Migrate -LanesOnly, background)
     wr0 = (list(config.conf().worktree_roots or []) or [None])[0]
     if wr0 and osp.isdir(wr0) and any(e.is_dir() and e.name.startswith('localenv-') for e in os.scandir(wr0)) and _within(sw, 'lane names'):
-        for ln in _background('envy.py lanes -Migrate -LanesOnly', 'envy', ['lanes', '-Migrate', '-LanesOnly']):
+        for ln in _background('envy.py lanes -Migrate -LanesOnly', 'envy', ['lanes', '-Migrate', '-LanesOnly'], out):
             if re.match(r'^(moved|renamed|deleted|kept) ', ln):
                 out.append({'info': f'LANE NAMES: {ln}'} if ln.startswith('kept ') else {'level': 'INFO', 'what': f'auto-fixed: {ln}', 'action': 'Nothing to do.'})
     early = _STATUS is not None   # the guard hook read status this round: its rows are out
@@ -528,7 +530,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
         seen[dk] = last[dk]   # a beat with no sizes (busy, DB down) keeps baselines
     for ev in (e for e in envs if e.get('schemaSizes') and not ((e.get('marks') or {}).get('dbDown'))):
         e, dc_now = ev['env'], {}
-        for dl in _background(f'envy.py sql data {e}', 'envy', ['sql', '-Env', e, '-Query', 'schemaSizes']):
+        for dl in _background(f'envy.py sql data {e}', 'envy', ['sql', '-Env', e, '-Query', 'schemaSizes'], out):
             dc = dl.split('\t')
             if len(dc) >= 3 and re.fullmatch(r'\d+', dc[1]):
                 dc_now[dc[0]] = {'rows': int(dc[1]), 'mb': float(dc[2])}

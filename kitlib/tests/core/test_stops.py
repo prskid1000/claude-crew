@@ -604,7 +604,7 @@ def test_a_stop_of_a_task_holds_its_own_work_only(crew, monkeypatch, case):
     assert stop.stop(task='aaa11111', wait=0) == 0
     s = stops.stops()[0]
     assert not s['branches'] and ended == ([('devy-7', 0)] if case == 'both live' else [])
-    assert stops.stop_for(task='aaa11111') and not stops.stop_for(run='new', agent='devy-7')
+    assert stops.stop_for(task='aaa11111') and not (stops.stop_for(run='old', agent='devy-9') if case == 'the same run' else stops.stop_for(run='new', agent='devy-7'))
 
 
 @pytest.fixture
@@ -627,6 +627,19 @@ def test_a_stop_ends_no_build_of_the_same_name_in_another_run(end_builds, crew, 
     monkeypatch.setattr(release_cleanup.proc, 'kill_tree', killed.append)
     assert stop.stop(**({'run': 'old'} if by == 'run' else {'task': 'aaa11111'}), wait=0) == 0
     assert killed == [1, 3]   # 3 names no folder: whose it is, nobody can say, so a stop ends it
+    # the run's own old row, its session dead without a leave: it spares nothing
+    row('o0', run='old', items='aaa11111 x', worktrees=['D:/x/old-wt'])
+    row('o1', run='old', items='aaa11111 x', worktrees=[])
+    monkeypatch.setattr(stop.util, 'holder_alive', lambda b, *a: b.get('session') != 'o0')
+    killed.clear()
+    stop.stop(**({'run': 'old'} if by == 'run' else {'task': 'aaa11111'}), wait=0)
+    assert killed == [1, 3]
+    # the other way out: the board leave of one of the two
+    monkeypatch.setattr(release_cleanup, 'local_env_status', lambda: [])
+    monkeypatch.setattr(release_cleanup, '_has_playwright', lambda: False)
+    killed.clear()
+    release_cleanup.release_agent(['devy-7'], 'left', 'o1')
+    assert killed == [1, 3]
 
 
 def test_a_stop_typed_in_a_kit_worktree_knows_the_runs_of_the_main_clone(crew, monkeypatch, tmp_path):

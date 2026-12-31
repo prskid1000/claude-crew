@@ -3,7 +3,7 @@ Usage: bossy.py stop -Task <id> | -Run <run> | -All [-Word "<words>"]; the rest 
 (supervise_resources _MOVED, bossy.lib.hooks, launch).
 Exit codes: 0 ok · 1 a merge could not be taken back, or no run is known by that name (nothing stopped) · 2 usage.
 
-Sections: L17-174 launch · L177-288 stop"""
+Sections: L17-174 launch · L177-289 stop"""
 import contextlib, datetime, glob, re, time
 import os.path as osp
 
@@ -268,7 +268,8 @@ def stop(*, run='', task='', all_=False, word='', wait: float = 1):
     rows = [b for b in _main('board') if b.get('status') != 'left' and util.holder_alive(b) is not False and (of_task(b) or stops.covers(s, stops.unit_of(own=False, agent=b.get('agent'), run=b.get('run'))))
             and (not run or str(b.get('run') or '').lower() in ('', run.lower()))]   # an agent of that name in another run works on
     mine = {b.get('session') for b in rows}
-    but = lambda b: [w for x in _main('board') if x.get('agent') == b['agent'] and x.get('session') not in mine and x.get('status') != 'left' for w in x.get('worktrees') or []]   # the same name at work in another run
+    but = lambda b: [w for x in _main('board') if x.get('agent') == b['agent'] and x.get('session') not in mine and x.get('status') != 'left' and util.holder_alive(x) is not False
+                     and str(x.get('run') or '').lower() != str(b.get('run') or '').lower() for w in x.get('worktrees') or []]   # the same name at work in another run
     builds = stop_agent_builds('*', why) if all_ else [x for b in rows for x in stop_agent_builds(b['agent'], why, list(b.get('worktrees') or []), but(b))]
     marked = [r for r in launch.stopped_runs(hours=24, all_=True) if all_ or str(r.get('run')).lower() == run.lower()]   # param-ok: what `start` finds without a mark
     for r in marked:   # however long the stop holds, `start` finds the run

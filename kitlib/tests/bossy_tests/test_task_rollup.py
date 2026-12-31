@@ -205,7 +205,7 @@ def test_an_edit_made_during_the_rollup_stays(kit_env, monkeypatch):
         return ['DELIVERY' for _ in many]
     monkeypatch.setattr(tr.markdown, 'format_doc', slow)
     assert 'description (delivery)' in tr.update_parent_rollup('P', force=True)
-    assert text['P'].startswith('New words of a person') and '<!-- kit:delivery -->' in text['P'] and 'DELIVERY' in text['P']
+    assert 'New words of a person' in text['P'] and 'Old words' not in text['P'] and '<!-- kit:delivery -->' in text['P'] and 'DELIVERY' in text['P']
     text['P'], real = 'x', tr.tracker.get_task
     monkeypatch.setattr(tr.markdown, 'format_doc', lambda many: (monkeypatch.setattr(tr.tracker, 'get_task', lambda i, **k: {}), ['D2'])[1])
     assert 'description FAILED' in tr.update_parent_rollup('P', force=True) and text['P'] == 'x' and real
@@ -269,7 +269,11 @@ def test_a_revert_is_no_fix_and_holds_its_task(failed_task, monkeypatch, later, 
     assert 'w!2' not in jsonio.read_tracking()['tasks']['F1']['mrs']
     since = track.util.parse_at('2026-12-01T12:00:00Z')
     assert not track._after(['w!2'], since) and track._after(['w!3'], since) is moved
-    assert track.taken_out({'reverts': ['w!9'], 'mrs': ['w!1']}) == 'w!9' and not track.taken_out({'mrs': ['w!1']})   # an unread revert holds
+    assert track.taken_out({'reverts': ['w!9'], 'mrs': ['w!1']}) == ('w!9', False) and not track.taken_out({'mrs': ['w!1']})[0]   # an unread revert holds
+    if not moved:   # one lost read is no order to build it again
+        jsonio.update_tracking(lambda t: t['tasks']['F1'].update(reverts=['w!9']))
+        out = '\n'.join(track.run_track('run', task='F1', detail=True))
+        assert 'HOLD F1: its status was not read (w!9' in out and 'taken out by' not in out and not sets, out
 
 
 @pytest.mark.parametrize('case', ['add -Discover', 'add -Mrs', 'route -Mrs', 'closed', 'removed', 'ignored', 'work of another task'])
@@ -295,6 +299,7 @@ def test_a_revert_holds_its_task_on_every_route_and_can_be_lifted(failed_task, m
         out = track.run_track('add', task='F1', mrs=['w!2'])
     elif case == 'route -Mrs':
         track.run_track('add', task='T9', mrs=['w!1'])
+        sets.clear()   # its own status
         monkeypatch.setattr(track, 'route_target_live', lambda *a: True)
         out = track.run_track('route', **{'from': 'F1', 'to': 'T9', 'mrs': ['w!2']})
     else:
@@ -315,7 +320,7 @@ def test_a_revert_holds_its_task_on_every_route_and_can_be_lifted(failed_task, m
     assert any('taken out by' in x for x in out) is (held and not case.startswith('route')), out   # a routed task waits for its fix first
 
 
-@pytest.mark.parametrize('case', ['another repo', 'its repo', 'noted as a normal MR', 'noted while a run went on'])
+@pytest.mark.parametrize('case', ['another repo', 'its repo', 'noted as a normal MR', 'noted while a run went on', 'its title is not read'])
 def test_a_reverted_change_is_not_released_by_the_way(failed_task, monkeypatch, case):
     from _kit import jsonio
     from bossy.lib import track
@@ -327,7 +332,8 @@ def test_a_reverted_change_is_not_released_by_the_way(failed_task, monkeypatch, 
     rows = {('g/w', 1): '#F1 a', ('g/w', 2): 'Revert "#F1 a"', ('g/w', 3): '#F1 a again', ('g/api', 5): '#F1 api part'}
     monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: {'title': rows[k2], 'merged_at': f'2026-12-0{k2[1]}T10:00:00Z', 'state': 'merged'} if v == 'mr.get' and (k2 := (a['repo'], int(a['n']))) in rows else None)
     mrs.update({r: 'merged' for r in ('w!1', 'w!2', 'w!3', 'api!5')})
-    rec = {'another repo': {'mrs': ['w!1', 'api!5'], 'reverts': ['w!2']}, 'its repo': {'mrs': ['w!1', 'w!3'], 'reverts': ['w!2']}, 'noted as a normal MR': {'mrs': ['w!1', 'w!2']}}.get(case, {'mrs': ['w!1']})
+    rec = {'another repo': {'mrs': ['w!1', 'api!5'], 'reverts': ['w!2']}, 'its repo': {'mrs': ['w!1', 'w!3'], 'reverts': ['w!2']}, 'noted as a normal MR': {'mrs': ['w!1', 'w!2']}, 'its title is not read': {'mrs': ['w!1', 'w!4'], 'mergedMrs': ['w!1', 'w!4']}}.get(case, {'mrs': ['w!1']})
+    mrs['w!4'] = 'merged'
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(rec))
     if case == 'noted while a run went on':
         seen, keep = [], track._Track.save
@@ -338,7 +344,7 @@ def test_a_reverted_change_is_not_released_by_the_way(failed_task, monkeypatch, 
         assert jsonio.read_tracking()['tasks']['F1']['reverts'] == ['w!2']
     out = track.run_track('run', task='F1', detail=True)
     held = case != 'its repo'
-    assert any('taken out by w!2' in x for x in out) is held and bool(sets) is not held, (out, sets)
+    assert any(('w!4 could not be read' if 'title' in case else 'taken out by w!2') in x for x in out) is held and bool(sets) is not held, (out, sets)
 
 
 @pytest.mark.real
@@ -373,5 +379,11 @@ def test_a_conflict_is_proven_in_the_clone(kit_env, monkeypatch, tmp_path):
     now = {}
     monkeypatch.setattr(host, 'invoke', lambda v, a=None, **k: now.get(str(a.get('n'))) if v == 'mr.get' else None)
     now.update({'1': mr(clean, 'ok', created_at='2026-12-02T10:00:00+02:00'), '2': mr(bad, 'bad', created_at='2026-12-01T10:00:00Z')})
-    assert [track.Track._mr_state(f'web!{n}') for n in '12'] == ['opened', 'opened (conflict)']
+    asked, real = [], track.util.git
+    monkeypatch.setattr(track.util, 'git', lambda *a, **k: asked.append(a[0]) or real(*a, **k))
+    track._PROVEN.clear()
+    assert [track._Track._mr_state(f'web!{n}') for n in '1212'] == ['opened', 'opened (conflict)'] * 2
+    assert asked == ['fetch', 'merge-tree'] * 2   # one proof a run for the automerge list and the task's own line
+    from _kit.vendors import host_azure, host_bitbucket
+    assert host_azure.az_mr({'pullRequestId': 9, 'creationDate': 'c'})['created_at'] == host_bitbucket.bb_mr({'id': 1, 'created_on': 'c'})['created_at'] == 'c'   # N474: no opening time, no hours
     assert track.opened_at(['web!1', 'web!2']) == '2026-12-01T10:00:00Z' and track.opened_at(['web!1']) == '2026-12-02T08:00:00Z' and track.opened_at(['web!1', 'web!3']) is track.opened_at([]) is None

@@ -4,7 +4,7 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-877 supervise"""
+Sections: L22-879 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
@@ -49,8 +49,9 @@ def hung_flags(rows, now):
 
 
 def cut_together(rows, within=15):   # param-ok: at the usage limit all agents end within some minutes
-    """The rows a usage limit (or a dead API) stopped at once: no progress, the transcript ends on an API error, another one's too within minutes."""
-    cut = [(r, _dt(r['last'])) for r in rows or [] if r.get('cut') and r.get('state') == 'STUCK' and not r.get('left') and r.get('last')]
+    """The rows a usage limit (or a dead API) stopped at once: the transcript ends on an API error, another one's too within minutes. An ACTIVE one
+    too: it has stopped, only not yet for long enough to be STUCK."""
+    cut = [(r, _dt(r['last'])) for r in rows or [] if r.get('cut') and r.get('state') in ('ACTIVE', 'STUCK') and not r.get('left') and r.get('last')]
     return [r for r, at in cut if any(o is not r and abs(_min(at, b)) <= within for o, b in cut)]
 
 
@@ -62,8 +63,9 @@ def stuck_flags(rows, now, stuck_min):
     if lim:
         m = max(int(_min(now, _dt(r['last']))) for r in lim)
         yield flag('ACT' if m >= 3 * stuck_min else 'WATCH', f'USAGE LIMIT stopped {len(lim)} agents at once, {m} min ago',
-                   f"They end on an API error, none hangs: {', '.join(str(r.get('name')) for r in lim)}. Once the limit is reset: bossy.py start -List, then start them again.",
-                   kind='USAGE LIMIT', who='every agent', age=f'{m} min', problem='all stopped by the usage limit')
+                   f"They end on an API error, none hangs: {', '.join(str(r.get('name')) for r in lim)}. Read the last line of one transcript. A usage limit: once it is reset, bossy.py start -List, then start them again. "
+                   'Another API error: start them again now.',
+                   kind='USAGE LIMIT', who=f'{len(lim)} agents', age=f'{m} min', problem='stopped together by an API error, most likely the usage limit')
     hung, held = hung_flags([r for r in rows or [] if r not in lim], now)
     held = held + lim
     yield from hung

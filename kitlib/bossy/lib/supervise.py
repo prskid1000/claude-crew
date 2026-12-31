@@ -8,9 +8,9 @@ pause covers product or kit runs), the report, page and ACT wake lines (supervis
 Outputs: plain: '=== supervise HH:mm ===', the server line, the brief lines; -Brief: the ACT / WATCH lines (a repeat of the last
 beat: its head; -Full: whole) + stderr NEXT= / HEARTBEAT_PROMPT= (when new); -Collect -Json: {at, seconds, summary, flags, report, wake, nextBeat}.
 Exit codes: 0 ok · 1 -Ack REFUSED · 2 usage, an old -AutoFix call · 3 -Collect not run (another sweep runs; -Sections: skipped).
-Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-712 tracker ·
-  L715-872 QA · L875-913 decisions · L916-969 retro · L972-1015 anomalies · L1018-1208 sweep · L1211-1248 server ·
-  L1251-1478 heartbeat
+Sections: L27-30 helpers · L33-164 context · L167-295 workflows · L298-416 board · L419-530 status · L533-715 tracker ·
+  L718-875 QA · L878-916 decisions · L919-972 retro · L975-1018 anomalies · L1021-1211 sweep · L1214-1251 server ·
+  L1254-1481 heartbeat
 """
 import contextlib, datetime, hashlib, importlib, itertools, json, math, os, re, sys, time, traceback
 import os.path as osp
@@ -253,7 +253,7 @@ def sec_workflows(sw):
             sw.err_run = name
         sw.line(f"workflow {name}: {len(label_of)} agents, {len(res)} finished, {len(running)} running{' (complete)' if done else ''}")
         if sw.auto_fix and running and any(re.match(r'^(build|review|fix):', str(s.get('label') or '')) for s in started) and sw.within('wave reports'):
-            sw.bounded('bossy', ['report', '-Run', name])
+            background_flags(sw, sw.bounded('bossy', ['report', '-Run', name]))
         for a in running:
             act = last_activity(osp.join(w, f"agent-{a.get('agentId')}.jsonl"))
             idle = int((sw.now - act) / 60) if act else -1
@@ -278,7 +278,7 @@ def sec_workflows(sw):
         sw.flag('ACT', f"{c['label']} in {c['run']} reported a collision/halt", 'Read its result; resume it alone with RESUME_BRIEF after making sure no other writer is active (bossy.py board check).',
                 gate=c.get('gate'), kind='COLLISION', who=f"{c['label']} ({c['run']})", problem='reported a collision/halt')
     for c in sel(dec_loops, sw.shipped_at):
-        sw.flag('WATCH' if c.get('answered') else 'ACT', c['what'], c['action'], **(c.get('cols') or {}))
+        sw.flag('WATCH' if c.get('answered') and not c.get('again') else 'ACT', c['what'], c['action'], **(c.get('cols') or {}))
 
 
 def finished_runs():
@@ -543,6 +543,8 @@ TRACK_RULES = [
     (r'^HOLD \S+: its checks are green, the host did not merge it', 'ACT', None, 'Its checks are green and the host said no: read the reason in the line, put it right, then run devtools.py merge from its worktree.'),
     (r'^HOLD \S+: its change was taken out by ', 'ACT', None, 'Its merged change was reverted: build it again as a new MR of this task, or close the task; it goes on once a newer MR of it merged.'),
     (r'^HOLD \S+: its (MRs were|status was) not read', 'WATCH', None, 'One lost read mends itself. It repeats: check the host or tracker login and trackerRepos (kit.local.json).'),
+    (r'^HOLD \S+: its only MRs are closed and ignored', 'WATCH', None, 'Nothing moves this task: add its new MR (bossy.py track add), or remove the closed one (the command in the line).'),
+    (r'^MERGE-AFTER .*(?: : no checkout at |\b(?:NOT_MERGED|CONFLICT|PIPELINE_FAILED|HELD)\b)', 'ACT', None, 'The MR that waited for this merge was not merged: read the reason in the line, put it right, then run devtools.py merge from its worktree.'),
     (r'^HOLD', 'INFO', None, 'Merge/promotion waits for the review or fix round; it resumes by itself.'),
     (r'^DANGLING ', 'ACT', None, 'Its fix was sent to a run that is gone: nobody works on it. Send it again (the command in the line).'),
     (r'^BADREF ', 'ACT', None, 'This task cannot move until the reference is right: the commands are in the line.'),
@@ -551,7 +553,7 @@ TRACK_RULES = [
     (r'^ATTENTION \S+: MRs merged, task id not readable', 'ACT', None, 'Re-track its MRs under the native id: track add -Task <id> -Mrs <refs>; track remove -Task <key> -Mrs <refs>.'),
     (r'^ATTENTION .*no testing-doc link', 'ACT', None, 'Add the testing doc links to the task: python -X utf8 <kit>/kitlib/crafty/devtools.py finish <id> <testing doc> --ai <ai doc> (the description\'s links block).'),
 ]
-TRACK_TROUBLE = r'\bWARNING\b|\bFAILED\b|(?<!\d )\bfailed[:,]|\bcould (?:not|NOT)\b'   # a line no rule knows that still tells of something not done
+TRACK_TROUBLE = r'\bWARNING\b|\bFAILED\b|\bfailed:|(?<!\d )\bfailed,|\bcould (?:not|NOT)\b'   # a line no rule knows that still tells of something not done
 
 
 def _owner_of(sw, repo, iid):
@@ -607,9 +609,10 @@ def track_skip(tasks):
 
 def background_flags(sw, lines):
     """A background check's lines; the launcher's own WATCH lines (hung, failed, no output) become flags."""
+    from bossy.lib.supervise_report import BACK_AGAIN
     own = [l for l in lines if l.startswith('WATCH background ')]
     for l in own:
-        sw.flag('WATCH', l[6:], 'Started again by itself; a repeat: run that command by hand and read its error.')
+        sw.flag('WATCH', l[6:], BACK_AGAIN)
     return [l for l in lines if l not in own]
 
 
@@ -1121,7 +1124,7 @@ def _beat(sw, auto_fix):
     hooks.run('supervise_prefetch', sweep=sw, sw=sw)   # slow children start now, their sections read them
     sw.phase('')
     if sw.within('budget usage'):
-        _run(sw, 'budget usage', lambda s: s.bounded('bossy', ['budget', '-Usage']))
+        _run(sw, 'budget usage', lambda s: background_flags(s, s.bounded('bossy', ['budget', '-Usage'])))
     if auto_fix and sw.within('param learn'):
         try:
             from _kit import params

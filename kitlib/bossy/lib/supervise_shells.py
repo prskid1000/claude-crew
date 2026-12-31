@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it (none for one proven outside the w
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-470 shells · L473-700 memory"""
+Sections: L20-503 shells · L506-733 memory"""
 import datetime, glob, json, os, re, time
 import os.path as osp
 
@@ -266,6 +266,28 @@ def _shell_tree(p, kids):
     return tree
 
 
+def _kill_set(p, kids, procs, tx):
+    """{pid: created} of a shell and what is proven below it: no child older than its parent; a cut-off one (_shell_kids goes by its arguments,
+    which another owner's process can share) only when its environment names the shell's transcript."""
+    import psutil
+    seen, out, st = {q['pid'] for q in procs}, {p['pid']: p.get('created')}, [p]
+    while st:
+        q = st.pop()
+        for c in kids.get(q['pid'], []):
+            if c['pid'] in out or not (c.get('created') and q.get('created') and c['created'] >= q['created']):
+                continue
+            if c['ppid'] not in seen:
+                try:
+                    of = psutil.Process(c['pid']).environ().get('KIT_TRANSCRIPT')
+                except (psutil.Error, OSError):
+                    of = ''
+                if not tx or not of or _norm_path(of) != _norm_path(tx):
+                    continue
+            out[c['pid']] = c['created']
+            st.append(c)
+    return out
+
+
 def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_seconds=2.0, read_only=False, sample_all=False, kill=None):
     """Audit agent background shells for ORPHAN and STALLED states; -AutoFix reaps safe shells not held in the land queue."""
     procs = sweep_procs() if procs is None else procs
@@ -275,6 +297,12 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
     grace, stuck_min = _p('idle.graceMinutes'), _p('supervise.shellStuckMinutes')
     old = state.get('shells') if isinstance(state.get('shells'), dict) else {}
     new, rows, flags = {}, [], []
+    again = state.get('shellLeft') if isinstance(state.get('shellLeft'), dict) else {}   # {pid: created}: outlived the shell they belong to
+    for x, at in list(again.items()) if auto_fix and not read_only else []:
+        if kill(int(x), {int(x): _dt(at)}):
+            flags.append(flag('WATCH', f'SHELL CHILD pid {x}: ending it failed again', 'End it by hand.', kind='SHELL CHILD', who=f'pid {x}'))
+        else:
+            again.pop(x)
     gated = {str(t.get('pid')) for t in _json_files(gate_ledger()) if proc.pid_alive(t.get('pid'), t.get('start') or None)}
     board = _json_files(paths.kit_path('board'))
     shells = agent_shells(procs)
@@ -359,8 +387,11 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
         left = []
         may = owner_gone and reap_ok(o, land, p['pid'], made.isoformat(), cmd, keep)
         if may and (s['gone'] >= 2 or (not poll and idle >= 20)) and auto_fix and not read_only:
-            left = kill(p['pid'], {q['pid']: q.get('created') for q in tree.values()})
-            log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': o['name'], 'why': why, 'dir': d, 'what': f"killed shell {p['pid']} ({why}): {one[:300]}", **({'left': left} if left else {})})
+            mine = _kill_set(p, kids, procs, s.get('tx'))
+            left = kill(p['pid'], mine)
+            if left and p['pid'] not in left:   # the shell is gone, so the next sweep has no row for them
+                state['shellLeft'] = again = {**again, **{str(x): stored(mine[x]) for x in left}}
+            log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': o['name'], 'why': why, 'dir': d, 'what': f"{'could not end' if left else 'killed'} shell {p['pid']} ({why}): {one[:300]}", **({'left': left} if left else {})})
             if not left:
                 s['killed'] = True
                 flags.append(flag('INFO', f"auto-fixed: killed shell {p['pid']} of {o['name']} ({why}): {short}", 'Nothing to do.'))
@@ -449,9 +480,11 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_s
             continue   # older than this session's join: another holder's
         if not reap_ok(me, set(), p['pid'], w['created'].isoformat() if p.get('created') else None, w['cmd'], keep):
             continue
-        left = kill(p['pid'], {q['pid']: q.get('created') for q in _shell_tree(p, kids).values()})
+        left = kill(p['pid'], _kill_set(p, kids, procs, tx))
         log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': str(entry.get('agent')), 'why': 'its agent left the board', **({'left': left} if left else {})})
         out.append(f"{'could not end' if left else 'killed'} {'monitor' if h.get('mon') else 'shell'} {p['pid']} of {entry.get('agent')}: {shell_short(want[str(p['pid'])]['cmd'])}")
+        if left:   # its callers go on without a word: said here
+            print(f"{out[-1]}; still running: pid {', '.join(map(str, left))}, end it by hand")
     return out
 
 

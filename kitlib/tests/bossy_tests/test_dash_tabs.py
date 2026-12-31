@@ -98,12 +98,18 @@ def test_needs_action():
     q = {'level': 'ACT', 'what': 'DECISION d-1: Deploy it? A yes, B no', 'action': 'ONE AskUserQuestion call'}
     html = dt.needs(h, [{'level': 'ACT', 'what': 'kit tests (full): 2 failure(s)', 'action': 'repair <it>'}, q], [], ['a <note>'], '')
     assert html.index('for your answer') < html.index('2 failed checks')   # the owner's question first, open
-    assert html.count('<details class=\'nf f ACT\' open') == 1 and 'AskUserQuestion' not in html and 'repair &lt;it&gt;' in html and '<note>' not in html
+    assert len(re.findall(r"<details class='nf f ACT'[^>]* open>", html)) == 1 and 'AskUserQuestion' not in html and 'repair &lt;it&gt;' in html and '<note>' not in html
     assert 'Nothing needs action' in dt.needs(h, [], [], [], '')
     html = dt.needs(h, [{'level': 'WATCH', 'what': f'ODD {X}', 'action': X, 'who': X}], [{'level': 'INFO', 'what': f'auto-fixed: {X}'}], ['n1'], '')
     assert X not in html and '1 to know' in html and '2 notes' in html
     many = [{'level': 'WATCH', 'what': f'IN TEST UNTESTED t{i}: 5 h', 'group': 'tasks with no test run'} for i in (1, 2)]
     assert '2 tasks with no test run' in dt.needs(h, many, [], [], '')
+    keys = lambda *fs: re.findall(r"data-k='([^']*)'", dt.needs(h, [{'level': 'WATCH', 'action': 'x', **f} for f in fs], [], [], ''))   # noqa: E731  N529: its fold, one key per item
+    disk = lambda d, gb: {'what': f'DISK {d}: {gb} GB free', 'kind': 'DISK', 'who': 'coordinator'}   # noqa: E731
+    orphan = lambda pid, m: {'what': f'SHELL ORPHAN pid {pid} of devy-1 (python x{pid}.py): owner finished, idle {m} min', 'kind': 'SHELL ORPHAN', 'who': 'devy-1', 'age': f'{m} min'}   # noqa: E731
+    for a, b in ((disk('C', 5), disk('D', 5)), (orphan(4711, 9), orphan(4712, 9)), ({'what': 'SILENT FAILURE: tracker outbox grew to 3 write(s)'}, {'what': 'SILENT FAILURE: 4 new agent result error(s)'})):
+        assert len(set(keys(a, b))) == 2, keys(a, b)
+    assert keys(orphan(4711, 9)) == keys(orphan(4711, 14)) != []
 
 
 def test_every_value_is_escaped(kit_env):
@@ -528,7 +534,8 @@ def test_the_live_count_holds_the_agents_without_a_board_row(crew):
     step = {'type': 'tool_use', 'id': 't', 'name': 'Bash', 'input': {'command': 'x', 'description': 'Run'}}
     a = crew('a', step, ago=5)
     crew('b', step, ago=1800, kind='revy')   # a long step
-    crew('c', {'type': 'text', 'text': 'Done.'}, stop='end_turn', ago=5)
+    c = crew('c', step, ago=5)
+    c.write_text(json.dumps({'type': 'assistant', 'message': {'role': 'assistant', 'stop_reason': 'end_turn', 'content': [{'type': 'text', 'text': 'Done.'}]}}, separators=(',', ':')) + '\n', encoding='utf-8')   # ended, as the harness writes it
     crew('d', step, ago=2 * 3600)
     names = th.at_work([{'agent': 'devy-a', 'transcript': str(a)}, {'agent': 'opsy-1'}], crew.now)
     assert names == ['devy-a', 'opsy-1', 'revy']

@@ -3,8 +3,8 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-93 helpers · L96-164 refs · L167-1402 track · L1405-1459 rebuild · L1462-1476 verb"""
-import contextlib, datetime, glob, io, os, re
+Sections: L16-103 helpers · L106-174 refs · L177-1422 track · L1425-1479 rebuild · L1482-1496 verb"""
+import contextlib, datetime, glob, io, os, re, time
 import os.path as osp
 from typing import Literal, Optional
 
@@ -22,12 +22,22 @@ def proj_path(repo):
     return f'{g}/{repo}' if g else None
 
 
+_PROVEN = {}   # (project, head, its branch, target) -> (when, conflict)
+
+
 def conflicts(h, proj):
     """The host's conflict flag, proven in the clone: the host keeps an old answer until a merge asks again. No clone, or git cannot say: the flag counts."""
     if not (h.get('has_conflicts') or h.get('detailed_merge_status') == 'conflict'):
         return False
+    k = (proj, h.get('sha'), h.get('source_branch'), h.get('target_branch'))
+    if k not in _PROVEN or time.time() - _PROVEN[k][0] > 90:   # param-ok: one proof a run, as host.invoke's memo
+        _PROVEN[k] = (time.time(), _conflicts(h, proj))
+    return _PROVEN[k][1]
+
+
+def _conflicts(h, proj):
     d, src, to = str((config.repo_row(proj.split('/')[-1]) or {}).get('checkout') or ''), h.get('sha'), h.get('target_branch')
-    if not (src and to and osp.isdir(d)) or util.git('fetch', '-q', 'origin', to, *[x for x in [h.get('source_branch')] if x], cwd=d).code:
+    if not (src and to and osp.isdir(d)) or util.git('fetch', '-q', 'origin', to, *[x for x in [h.get('source_branch')] if x], cwd=d, timeout=60).code:
         return True
     return util.git('merge-tree', '--write-tree', '--no-messages', f'origin/{to}', src, cwd=d).code != 0
 
@@ -209,7 +219,7 @@ def _after(refs, since, opened=False, task=''):
 
 
 def taken_out(o, off=()):
-    """The merged revert of this task with no MR of it merged in that repo since, '' = none. One that cannot be read holds too. off: ignored MRs."""
+    """The merged revert of this task with no MR of it merged in that repo since -> (it, True), ('', True) = none; (it, False): it could not be read, which holds too. off: ignored MRs."""
     off = {*off, *(str(x.get('mr')) for x in (o or {}).get('removed') or [] if isinstance(x, dict))}
     for ref in (o or {}).get('reverts') or []:
         if ref in off:
@@ -220,9 +230,11 @@ def taken_out(o, off=()):
         except Exception:
             r = {}
         at = util.parse_at(r.get('merged_at'))
-        if not r or at and not _after([m for m in _linked(o) if str(m).rpartition('!')[0] == repo], at, task=o.get('task')):   # another repo's part does not bring it back
-            return ref
-    return ''
+        if not r:
+            return ref, False
+        if at and not _after([m for m in _linked(o) if str(m).rpartition('!')[0] == repo], at, task=o.get('task')):   # another repo's part does not bring it back
+            return ref, True
+    return '', True
 
 
 def fix_mrs(task, o):
@@ -305,6 +317,7 @@ class _Track:
         self.f, self.bound, self.out = f, bound, out
         self.holds, self.gone, self.readd, self.memo, self.merged, self.judged = 0, {}, [], {}, False, None
         self.waves = paths.kit_path('waves')
+        self.read_now = set()   # merged MRs the host answered for in this run
 
     def say(self, *lines):
         self.out.extend(x for x in lines if x)
@@ -354,6 +367,7 @@ class _Track:
             return 'merged'
         s = self.mr_state(ref)
         if s == 'merged':
+            self.read_now.add(ref)
             o['mergedMrs'] = _uniq(list(o.get('mergedMrs') or []) + [ref])
             self.save(o, run=True)
         return s
@@ -397,7 +411,7 @@ class _Track:
                     for k in ROUND_FIELDS:
                         o.pop(k, None)
                 elif cur.get('done') and not o.get('done') and str(cur.get('reopenedAt') or '') == str(o.get('reopenedAt') or '') and not new:
-                    o['done'], o['doneAt'] = True, cur.get('doneAt')
+                    o['done'], o['doneAt'], o['openedAt'] = True, cur.get('doneAt'), cur.get('openedAt')
                 if run:
                     for k in ('holdPromotion', 'onMerged', 'wave', 'planReleased', 'removed', 'routes'):
                         if k in cur:
@@ -559,7 +573,7 @@ class _Track:
         o['holdCheckedAt'] = _stamp()
         past = tracker.status_is(hs, ['closed', 'inTest'])
         if past:
-            o['done'], o['doneAt'] = True, o['holdCheckedAt']
+            o['done'], o['doneAt'], o['openedAt'] = True, o['holdCheckedAt'], opened_at(o.get('mrs') or [])
         self.save(o, run=True)
         if past:
             retire_fix(o['task'])
@@ -1112,7 +1126,9 @@ class _Track:
                 else:
                     res = self.merge_dep(o, dep, wt)
                 if not quiet:
-                    self.say(f'MERGE-AFTER {tk}: {on} {ons} -> {dep} : {res}')
+                    self.say(f"MERGE-AFTER {tk}: {on} {ons} -> {dep} : " + ' · '.join(x.strip() for x in str(res).splitlines() if x.strip()))
+            elif ons == 'merged' and o.get('holdPromotion') and not quiet and self.mr_state(dep) == 'opened (conflict)':   # no hold: ATTENTION names it below
+                self.say(f'HOLD {dep}: it is in conflict with its target: rebase it; {on} is merged, this one is not')
             if dep not in o['mrs']:
                 o['mrs'].append(dep)
         if o.get('holdPromotion'):
@@ -1220,9 +1236,13 @@ class _Track:
         if und := self.no_reverts(tk, [m for m in o['mrs'] if m not in (o.get('reverts') or [])])[1]:   # noted as a normal MR: its title could not be read then
             o['reverts'] = _uniq([*(o.get('reverts') or []), *und])
             self.save(o, run=True)
-        if o.get('reverts') and not tracker.status_is(self.task_status(tk), 'closed') and (out_by := taken_out(o, ig)):
-            self.hold(f"HOLD {tk}: its change was taken out by {out_by} (or that MR was not read): it goes on once a newer MR of it merged in that repo; "
-                      f"no revert of this task: bossy.py track remove -Task {tk} -Mrs {out_by}")
+        if blind := [m for m in states if m not in self.read_now and m not in (o.get('reverts') or []) and not mr_named(m)]:   # merged is noted, its title is not read: it may be a revert
+            self.hold(f"HOLD {tk}: {', '.join(blind)} could not be read, so it may be a revert: asked again next run")
+            return
+        if o.get('reverts') and not tracker.status_is(self.task_status(tk), 'closed') and (rv := taken_out(o, ig))[0]:
+            out_by, read = rv
+            self.hold(f"HOLD {tk}: its change was taken out by {out_by}: it goes on once a newer MR of it merged in that repo; "
+                      f"no revert of this task: bossy.py track remove -Task {tk} -Mrs {out_by}" if read else f'HOLD {tk}: its status was not read ({out_by}, which takes its change out): it goes on once it is read')
             return
         planned = self.planned(o)
         from bossy.lib import outcomes
@@ -1344,7 +1364,7 @@ class _Track:
                 if not quiet:
                     self.say(f"ATTENTION {tk}: {cj.get('why')}")
             else:
-                o['done'], o['doneAt'] = True, _stamp()
+                o['done'], o['doneAt'], o['openedAt'] = True, _stamp(), opened_at(o['mrs'])
                 self.save(o, run=True)
                 self.say(f"DONE {tk}: {cj.get('why')}")
                 self.merged = True
@@ -1448,7 +1468,7 @@ def rebuild(t):
         else:
             o = {'task': i, 'mrs': e['mrs'], 'onMerged': ['promoted'], 'discover': True, 'done': False, 'created': _stamp(), 'rebuilt': True}
         if not old and all(s == 'merged' for s in e['states']) and tracker.status_is(t.task_status(i), ['promoted', 'inTest', 'closed']):
-            o['done'], o['doneAt'] = True, _stamp()
+            o['done'], o['doneAt'], o['openedAt'] = True, _stamp(), opened_at(o['mrs'])
             n_done += 1
         t.save(o)
         n += 1

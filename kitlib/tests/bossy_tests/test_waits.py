@@ -150,6 +150,7 @@ def test_a_usage_limit_is_one_line_for_all_it_stopped():
     alone = [row('devy-3', 200), row('devy-4', 38, cut=False), row('devy-5', 39, state='WAITING'), row('devy-6', 37, left=5)]
     got = list(sf.stuck_flags(both + alone, NOW, 30))
     assert got[0]['kind'] == 'USAGE LIMIT' and sum(f['kind'] == 'USAGE LIMIT' for f in got) == 1
+    assert got[0]['who'] == '2 agents' and 'Another API error: start them again now' in got[0]['action']   # any API error cuts so
     assert 'stopped 2 agents at once' in got[0]['what'] and all(n in got[0]['action'] for n in ('devy-1', 'devy-2')) and got[0]['level'] == 'WATCH'
     assert not any('devy-1' in str(f) or 'devy-2' in str(f) for f in got[1:]) and any('devy-3' in str(f) for f in got[1:]) and any('devy-4' in str(f) for f in got[1:])
     assert next(iter(sf.stuck_flags(both, NOW + dt.timedelta(minutes=60), 30)))['level'] == 'ACT'
@@ -157,6 +158,10 @@ def test_a_usage_limit_is_one_line_for_all_it_stopped():
     c = lambda a: {'task': f'T-{a}', 'agent': a, 'run': 'r', 'done': False, 'idle': False, 'min': 9999, 'mrAt': None, 'now': 'code', 'nowMin': 60, 'spent': {}}   # noqa: E731
     sw = type('S', (), {'rows': both + alone})
     assert [f['who'].split(' ')[0] for f in task_clock.supervise_flags_task_clock(clock=[c('devy-1'), c('devy-3')], sw=sw)] == ['devy-3']
+    from _kit import status   # as the sweep makes them, 5 min after: not yet STUCK, and the clock still counts them as working
+    fresh = [status.set_status_state({**row(f'devy-{i}', 5), 'state': None}, NOW, 20) for i in (1, 2)]
+    assert [f['kind'] for f in sf.stuck_flags(fresh, NOW, 20)] == ['USAGE LIMIT'] and {r['state'] for r in fresh} == {'ACTIVE'}
+    assert not list(task_clock.supervise_flags_task_clock(clock=[c('devy-1'), c('devy-2')], sw=type('S', (), {'rows': fresh})))
 
 
 def test_the_report_rows_say_when_an_api_error_cut_the_agent(tmp_path):
@@ -188,6 +193,8 @@ def test_a_shell_is_ended_with_the_children_git_bash_cut_off(monkeypatch):
     # the leaving agent's shells take the same way: the cut-off child is handed over, a failure is said
     procs = [{'pid': 1, 'ppid': 0, 'name': 'claude.exe', 'cmd': 'claude', 'created': t(99)}, {'pid': 11, 'ppid': 1, 'name': 'bash.exe', 'cmd': "bash -c eval 'python long_job.py --all'", 'created': t(60)},
              {'pid': 12, 'ppid': 777, 'name': 'python.exe', 'cmd': 'python long_job.py --all', 'created': t(50)}]
+    env = {12: {'KIT_TRANSCRIPT': 'D:/t/x/a.jsonl'}}
+    monkeypatch.setattr('psutil.Process', lambda pid=None: type('P', (), {'environ': lambda s: env.get(pid, {})})())
     monkeypatch.setattr(sh, 'agent_shells', lambda ps: [procs[1]])
     monkeypatch.setattr(sh, 'reap_ok', lambda *a: True)
     monkeypatch.setattr(sh, '_transcript_root', lambda k: {'dir': 'D:/t'})
@@ -195,3 +202,42 @@ def test_a_shell_is_ended_with_the_children_git_bash_cut_off(monkeypatch):
     go = lambda left: sh.stop_left_shells({'agent': 'devy-1', 'session': 's', 'transcript': 'D:/t/x/a.jsonl', 'joined': None}, procs=procs, board=[], land_state={},   # noqa: E731
                                           hits={'11': {'file': 'D:/t/x/a.jsonl', 'bg': True}}, kill=lambda pid, tree: given.append(tree) or left)
     assert go([])[0].startswith('killed shell 11') and go([12])[0].startswith('could not end shell 11') and given == [{11: t(60), 12: t(50)}] * 2
+    env[12] = {'KIT_TRANSCRIPT': 'D:/t/x/other.jsonl'}   # the same arguments, another owner's
+    assert go([]) and given[-1] == {11: t(60)}
+
+
+def test_a_shell_takes_only_its_own_down_with_it(monkeypatch, capsys):
+    """N536: an orphan joins a shell by its arguments, a child by its parent's pid: neither proves that it is this shell's."""
+    from bossy.lib import supervise_shells as sh
+    t = lambda m: NOW - dt.timedelta(minutes=m)   # noqa: E731
+    p = lambda pid, ppid, cmd, m, name='python.exe': {'pid': pid, 'ppid': ppid, 'name': name, 'cmd': cmd, 'created': t(m), 'cpu': 0.0}   # noqa: E731
+    shell = p(11, 1, "bash -c eval 'while true; do git commit -m x; node run dev --port 3000; done'", 60, 'bash.exe')
+    procs = [p(1, 0, 'claude', 99, 'claude.exe'), shell, p(20, 11, 'python child.py', 50), p(21, 20, 'app.exe', 75), p(22, 20, 'python grandchild.py', 40),   # 21: started before 20, the pid of its dead parent came back
+             p(30, 700, 'python D:/other-repo/hooks/run.py pre-commit origin', 30), p(31, 701, 'node run dev --port 3000', 30), p(32, 702, 'node.exe run dev --port 3000', 30)]
+    env = {31: {'KIT_TRANSCRIPT': 'D:/t/x/b.jsonl'}, 32: {'KIT_TRANSCRIPT': 'D:/t/x/a.jsonl'}}
+    monkeypatch.setattr('psutil.Process', lambda pid=None: type('P', (), {'environ': lambda s: env.get(pid, {})})())
+    own = {11: t(60), 20: t(50), 22: t(40), 32: t(30)}
+    monkeypatch.setattr(sh, 'agent_shells', lambda ps: [q for q in ps if q['pid'] == 11])
+    monkeypatch.setattr(sh, 'reap_ok', lambda *a: True)
+    monkeypatch.setattr(sh, '_transcript_root', lambda k: {'dir': 'D:/t'})
+    given = []
+    sh.stop_left_shells({'agent': 'devy-1', 'session': 's', 'transcript': 'D:/t/x/a.jsonl', 'joined': None}, procs=procs, board=[], land_state={},
+                        hits={'11': {'file': 'D:/t/x/a.jsonl', 'bg': True}}, kill=lambda pid, tree: given.append(tree) or [32])
+    assert given == [own] and 'still running: pid 32' in capsys.readouterr().out   # board leave drops the lines it gets back
+    # the sweep: the same set; what outlives its shell is tried again when the shell is gone
+    monkeypatch.setattr(sh, 'shell_owner', lambda tx, board: {'name': 'devy-1', 'live': False, 'finished': True, 'idle': 99, 'coordinator': False})
+    monkeypatch.setattr(sh, 'find_shell_transcripts', lambda want: {k: {'file': 'D:/t/x/a.jsonl', 'bg': True} for k in want})
+    monkeypatch.setattr(sh, '_json_files', lambda d: [])
+    left, state = [32], {}
+    go = lambda ps, m=0: sh.shell_sweep(state, NOW + dt.timedelta(minutes=m), auto_fix=True, procs=ps, sampler=lambda *a, **k: {}, gap_seconds=0, kill=lambda pid, tree: given.append((pid, tree)) or list(left))   # noqa: E731
+    given.clear()
+    for m in (0, 30, 60):   # a poll loop: gone in two sweeps half a heartbeat apart
+        go(procs, m)
+        if given:
+            break
+    assert given == [(11, own)] and state['shellLeft'] == {'32': paths.kit_stamp('stored', t(30))}
+    given.clear()
+    rest = [q for q in procs if q['pid'] != 11]
+    assert [f['what'] for f in go(rest)['flags']] == ['SHELL CHILD pid 32: ending it failed again'] and [g[0] for g in given] == [32]
+    left.clear()
+    assert go(rest)['flags'] == [] and state['shellLeft'] == {}

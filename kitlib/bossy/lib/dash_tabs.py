@@ -42,7 +42,7 @@ def _agents(j):
 
 def needs(h, flags, fixed, notes, history):
     """Needs action: a plain sentence and the next step per flag, the flag's own text unfolded; the watched ones and the notes folded."""
-    from bossy.lib import flag_words, supervise_report as sr
+    from bossy.lib import flag_words, supervise_report as sr, supervise_tick
     e = h.e
     text = lambda f: str(sr.flag_cells(f, True).get('problem') or f.get('what') or '')
 
@@ -60,7 +60,7 @@ def needs(h, flags, fixed, notes, history):
         ask = bool(re.match(r'^DECISION (?!.*FYI)', str(f0.get('what') or '')))
         do = '' if ask else f"<p class=m>{e(c.get('action'))}</p>"   # a question's own action text is the coordinator's
         age = h.min_ago(c.get('age')) if str(c.get('age') or '').strip() else ''
-        key = f"{c.get('kind')}|{noun or c.get('who')}"   # its fold is kept by what it is about, not by a count or an age
+        key = f"{c.get('kind')}|{noun}" if noun else supervise_tick.ring_key(f0)   # its fold is kept by what it is about, not by a count or an age
         return (ask, lv, f"<details class='nf f {lv}' data-k='{e(key)}'{' open' if ask else ''}><summary><span class='chip lv {lv}'>{'Needs action' if lv == 'ACT' else 'To know'}</span><span class=w>{e(s)}{n}</span>"
                 f"<span class=hp>{e(nxt)}</span><span class=ag>{age}</span></summary><div class=nfx><ul>{raw}</ul><p class=m><b>{e(c.get('kind'))}</b>{f' · {e(who)}' if who else ''}</p>{do}</div></details>")
     rows = [row(g) for g in sr.flag_groups(flags)]

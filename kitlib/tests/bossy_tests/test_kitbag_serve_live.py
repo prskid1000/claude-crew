@@ -43,6 +43,32 @@ def test_dash_files_take_a_datetime_as_iso(tmp_path):
     assert json.loads(compact({'x': type('Odd', (), {'__str__': lambda s: 'odd'})()})) == {'x': 'odd'}   # any other value: its text
 
 
+@pytest.mark.real
+@pytest.mark.usefixtures('kitbag')
+def test_a_failed_page_comes_back_at_a_tab_address(kit_env, monkeypatch):
+    """N528: every tab click sets a #tab, and there a meta refresh only jumps to it: the page stayed dead."""
+    import bossy.lib
+    from bossy.lib import dash_live, supervise_resources as sr
+    from pokey.lib import browser as b, engine_playwright as ep
+    if not b.CHROME:
+        pytest.skip('never here: no Chrome')
+    monkeypatch.delattr(bossy.lib, 'testplan', raising=False)
+    monkeypatch.setitem(sys.modules, 'bossy.lib.testplan', None)
+    sr.write_supervise_html({'at': None, 'flags': []}, [], '')
+    with open(dash_live.dash_shell(), encoding='utf-8') as fh:
+        body = fh.read()
+    assert body.count('30000') == 1
+    asked = []
+    br = ep.playwright().chromium.launch(executable_path=b.CHROME, headless=True)
+    try:
+        p = br.new_page()
+        p.route('**/*', lambda r: (asked.append(1), r.fulfill(body='<title>good</title>' if len(asked) > 1 else body.replace('30000', '300'), content_type='text/html')))
+        p.goto('http://localhost/#now')
+        p.wait_for_function("document.title == 'good'", timeout=10000)
+    finally:
+        br.close()
+
+
 @pytest.mark.usefixtures('kitbag')
 def test_page_lib_import_failure_is_a_watch(kit_env, monkeypatch):
     """write_supervise_html: a page library that fails to import becomes a flag, never a crash."""

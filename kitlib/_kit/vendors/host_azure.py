@@ -39,7 +39,7 @@ def az_mr(p):
     return host.mr_obj({'iid': p['pullRequestId'], 'title': p.get('title'), 'state': {'active': 'opened', 'completed': 'merged'}.get(p.get('status'), 'closed'),
                         'source_branch': re.sub('^refs/heads/', '', _s(p.get('sourceRefName'))), 'target_branch': re.sub('^refs/heads/', '', _s(p.get('targetRefName'))),
                         'sha': _g(p, 'lastMergeSourceCommit', 'commitId'), 'merge_commit_sha': _g(p, 'lastMergeCommit', 'commitId'),
-                        'merged_at': p.get('closedDate') if p.get('status') == 'completed' else None, 'updated_at': p.get('closedDate') or p.get('creationDate'),
+                        'merged_at': p.get('closedDate') if p.get('status') == 'completed' else None, 'updated_at': p.get('closedDate') or p.get('creationDate'), 'created_at': p.get('creationDate'),
                         'draft': bool(p.get('isDraft')), 'has_conflicts': ms == 'conflicts', 'detailed_merge_status': 'conflict' if ms == 'conflicts' else _s(ms),
                         'merge_when_pipeline_succeeds': bool(p.get('autoCompleteSetBy')), 'web_url': f"{_g(p, 'repository', 'webUrl')}/pullrequest/{p['pullRequestId']}",
                         'author': _s(_g(p, 'createdBy', 'uniqueName')), 'description': _s(p.get('description'))})

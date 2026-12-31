@@ -7,9 +7,9 @@ Usage: library of bossy.py verbs: param (param_verb), launch -Done / -Self / -Ta
 launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), track (track_add_per_task, add_area_subtask_track,
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
-Sections: L24-153 helpers · L156-448 outcomes · L451-759 summary · L762-797 retro due · L800-830 collisions · L833-925 decisions ·
-  L928-1100 run end · L1103-1696 decision loops · L1699-1806 params · L1809-1914 ci tasks · L1917-1981 planned · L1984-2029 qa ·
-  L2032-2145 step results · L2148-2170 moved
+Sections: L24-153 helpers · L156-454 outcomes · L457-765 summary · L768-803 retro due · L806-836 collisions · L839-931 decisions ·
+  L934-1106 run end · L1109-1704 decision loops · L1707-1814 params · L1817-1922 ci tasks · L1925-1989 planned · L1992-2037 qa ·
+  L2040-2153 step results · L2156-2178 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -155,7 +155,7 @@ def _crew(by):
 
 # ---- outcomes: one row per task state change; tracker-generic (task index, wave reports, launches, decisions)
 OUTCOME_KEYS = ['kind', 'parent', 'area', 'agents', 'stage', 'mrs', 'qaRuns', 'qaFirstPass', 'qaFails', 'bugs', 'cameBack', 'backWhy', 'backChecks',
-                'localRounds', 'reviewFix', 'decisions', 'hPromoted', 'hStart', 'hClosed', 'tokens', 'doneAt', 'closedAt', 'backAt', 'backMore', 'startAt']
+                'localRounds', 'reviewFix', 'decisions', 'hPromoted', 'hStart', 'hClosed', 'tok', 'doneAt', 'closedAt', 'backAt', 'backMore', 'startAt']
 
 
 def outcome_iso(at):
@@ -214,7 +214,7 @@ def workflow_run_names(u=None):
 
 def outcome_context():
     """Assemble outcome context: task index, [Bug] children, goals-doc rounds, wave reports, owner answers, launches, and board spend."""
-    c = {'ix': {}, 'agents': {}, 'local': {}, 'review': {}, 'bugs': {}, 'decisions': {}, 'tokens': {}, 'startAt': {}, 'goals': {}}
+    c = {'ix': {}, 'agents': {}, 'local': {}, 'review': {}, 'bugs': {}, 'decisions': {}, 'tokBy': {}, 'startAt': {}, 'goals': {}}
     for x in _json_files('tasks'):
         if x.get('task'):
             c['ix'][str(x['task'])] = x
@@ -265,7 +265,7 @@ def outcome_context():
             of[w] = _uniq(of.get(w, []) + named(_args_raw(l)))
     for w, hit in of.items():
         for t in hit:
-            c['tokens'][t] = c['tokens'].get(t, 0.0) + tok[w] / len(hit)
+            c['tokBy'].setdefault(t, {})[w] = tok[w] / len(hit)
     by_file = {path(s.get('tf')): _fl(s.get('tok')) for s in _list(u.get('agentSteps')) if s.get('tf')}
     # agents outside a workflow (owner 2026-11-27): a devy's join = the task's agent start, the tokens of one that left split over its items' tasks
     wf_run = workflow_run_names()
@@ -276,7 +276,8 @@ def outcome_context():
         bj = outcome_iso(b.get('joined'))
         for t in hit:
             if b.get('status') == 'left' and (n := by_file.get(path(b.get('transcript')))):
-                c['tokens'][t] = c['tokens'].get(t, 0.0) + n / len(hit)
+                by, k = c['tokBy'].setdefault(t, {}), osp.basename(path(b.get('transcript')))
+                by[k] = max(by.get(k, 0.0), n / len(hit))   # joined again: one transcript, two rows
             if _s(b.get('type')) == 'devy' and (not c['startAt'].get(t) or (bj and bj < c['startAt'][t])):
                 c['startAt'][t] = bj
     return c
@@ -312,6 +313,7 @@ def task_outcome(ix, ctx):
     starts = sorted(x for x in [ctx['startAt'].get(t), created, opened] if x)
     first = min(created or opened, opened) if opened else None   # the kit notes an MR late: no opening time from the host, no hours
     backs = sorted(x for x in [outcome_iso(tr.get('reopenedAt'))] + [outcome_iso(r.get('at')) for r in own] if x)
+    by = {k: int(round(v)) for k, v in (ctx['tokBy'].get(t) or {}).items()}   # no key named after its unit: the log's secret mask blanks it
     return {
         'task': t, 'kind': _s((ix.get('spec') or {}).get('kind')), 'parent': _s(ix.get('parent')),
         'area': ','.join(sorted(set(_mr_repo(m) for m in mrs))),
@@ -321,7 +323,7 @@ def task_outcome(ix, ctx):
         'localRounds': max(_int(ctx['local'].get(t)), _int(ctx['goals'].get(t))), 'reviewFix': _int(ctx['review'].get(t)),
         'decisions': _int(ctx['decisions'].get(t)), 'hPromoted': outcome_hours(first, tr.get('doneAt')) if tr.get('done') else None,
         'hStart': outcome_hours(starts[0] if starts else None, tr.get('doneAt')) if tr.get('done') else None,   # agent start -> promoted
-        'hClosed': outcome_hours(first, last.get('at')) if stage == 'passed' else None, 'tokens': int(round(_fl(ctx['tokens'].get(t)))),
+        'hClosed': outcome_hours(first, last.get('at')) if stage == 'passed' else None, 'tok': sum(by.values()), 'tokBy': by,
         'doneAt': outcome_iso(tr.get('doneAt')) if tr.get('done') else None, 'closedAt': outcome_iso(last.get('at')) if stage == 'passed' else None,
         'backAt': (backs or [None])[0], 'backMore': backs[1:],
         'startAt': (sorted(x for x in starts + [outcome_iso(r.get('at')) for r in runs] if x) or [None])[0],
@@ -360,7 +362,8 @@ def update_outcomes(all_=False):
         fresh = lambda n, pat: sum(1 for f in glob.glob(osp.join(glob.escape(paths.kit_path(n)), pat)) if osp.isfile(f) and osp.getmtime(f) > st)
         left = sum(1 for f in glob.glob(osp.join(glob.escape(paths.kit_path('board')), '*.json')) if osp.getmtime(f) > st and re.search(r'"status":\s*"left"', jsonio.read_text(f) or ''))
         dl = paths.kit_path('decisions-log')   # owner answers and goals docs feed outcome_context too
-        answers = int(osp.isfile(dl) and osp.getmtime(dl) > st)
+        uf = re.sub(r'\.json$', '.result.json', paths.kit_path('usage-cache'))   # a run that ended after its task's last change
+        answers = sum(1 for f in (dl, uf) if osp.isfile(f) and osp.getmtime(f) > st)
         if not (fresh('tasks', '*.json') + fresh('waves', '*.json') + fresh('launches', 'self-*.json') + fresh('published', '*_testing-ai.json') + answers + left):
             jsonio.write_atomic(stamp_file, _stamp(t0) + '\n')
             return 0
@@ -372,8 +375,11 @@ def update_outcomes(all_=False):
             row = task_outcome(ix, ctx)
             p = prev.get(row['task'])
             if p:
-                for k in ('localRounds', 'reviewFix', 'decisions', 'tokens'):
+                for k in ('localRounds', 'reviewFix', 'decisions'):
                     row[k] = max(_int(row[k]), _int(p.get(k)))
+                was = p['tokBy'] if isinstance(p.get('tokBy'), dict) else {}
+                row['tokBy'] = {**was, **{k: max(v, _int(was.get(k))) for k, v in row['tokBy'].items()}}   # a run older than the usage result's days keeps its part
+                row['tok'] = sum(row['tokBy'].values())
                 row['agents'] = _uniq([a for a in _list(p.get('agents')) + _list(row['agents']) if a])
                 ps = outcome_iso(p.get('startAt'))
                 if ps and (not row['startAt'] or ps < row['startAt']):   # a start never moves later (its launch file ages out)
@@ -554,8 +560,8 @@ def perf_samples(tasks, signals, today, days=14):
             add(None, 'back', d, bool(t.get('back')))
         if t.get('rounds') is not None:
             add(None, 'rounds', d, t['rounds'])
-        if t.get('done') and t.get('tokens'):
-            add(None, 'cost', d, t['tokens'])
+        if t.get('done') and t.get('tok'):
+            add(None, 'cost', d, t['tok'])
         if t.get('hStart') is not None:
             add(None, 'promo', d, t['hStart'])
     for s in signals:
@@ -606,7 +612,7 @@ def perf_day_rows(tasks, dk, now=None):
 
     by_grp = {'out': [], 'mr': [], 'usage': [], 'kit': []}
     fin = [t for t in tasks if t.get('done') and (a := _at(t.get('at'))) and a.astimezone().date().isoformat() in dk]
-    known = f"{len([t for t in fin if t.get('tokens')])} of {len(fin)} tasks"   # the others: their tokens are not recorded
+    known = f"{len([t for t in fin if t.get('tok')])} of {len(fin)} tasks"   # the others: their tokens are not recorded
     for spec in (
         ('out', 'first-pass rate', 'first', 'all agents', 'pct', '%', 'ws', 'QA first pass rate % per day; 7 d: of all tasks whose last change fell in the 7 days (the tile: all since the stats reset)'),
         ('out', 'fix rounds (median)', 'rounds', 'all agents', 'median', '', 'fh l-watch', 'Median fix rounds per task per day; 7 d: the median of all its tasks'),
@@ -678,7 +684,7 @@ def outcome_stats(days=None, stats_from=None):
     for a, g in groups.items():
         gq = [r for r in g if _int(r.get('qaRuns')) > 0]
         x = {'area': a, 'n': len(g), 'qaN': len(gq), 'firstPass': len([r for r in gq if r.get('qaFirstPass')]), 'cameBack': len([r for r in g if r.get('cameBack')]),
-             'rounds': sum(_rounds(r) for r in g), 'tokens': sum(_int(r.get('tokens')) for r in g)}
+             'rounds': sum(_rounds(r) for r in g), 'tok': sum(_int(r.get('tok')) for r in g)}
         x['score'] = 2 * x['cameBack'] + (x['qaN'] - x['firstPass']) + x['rounds']
         areas.append(x)
     areas.sort(key=lambda x: (-x['score'], x['area'].lower()))
@@ -706,7 +712,7 @@ def outcome_stats(days=None, stats_from=None):
                       'at': outcome_iso(w0), 'closedAt': outcome_iso(r.get('closedAt')), 'backAt': outcome_iso(r.get('backAt')), 'backs': [x for x in map(outcome_iso, [r.get('backAt'), *_list(r.get('backMore'))]) if x], 'firstPass': bool(r.get('qaFirstPass')),
                       'qa': _int(r.get('qaRuns')) > 0, 'back': bool(r.get('cameBack')), 'why': _s(r.get('backWhy')), 'backChecks': _s(r.get('backChecks')),
                       'hPromoted': r.get('hPromoted'), 'hStart': r.get('hStart'), 'nMr': _int(r.get('mrs')), 'stage': _s(r.get('stage')), 'startAt': sa,
-                      'tokens': _int(r.get('tokens')), 'done': bool(r.get('doneAt'))})
+                      'tok': _int(r.get('tok')), 'done': bool(r.get('doneAt'))})
     rg = {}
     for t in tasks:
         for rp in t['repos']:
@@ -1134,15 +1140,17 @@ def decision_loops(events, d):
         q = _cut(_s(again[0].get('question')).strip(), 300)
         af = osp.join(d, f"agent-{rep[-1]['id']}.jsonl")   # this area's own last word: the other areas of the run write on
         said = datetime.datetime.fromtimestamp(osp.getmtime(af)).astimezone() if osp.isfile(af) else lw
-        if len({_s(x.get('id')) for x in _json_files('decisions') if _s(x.get('id')) in ids and x.get('answeredAt') and (_at(x['answeredAt']) or MIN) > said}) >= len(ids):
-            out.append({'label': rep[-1]['label'], 'created': created, 'answered': True, 'what': f"Answered, not yet carried out: area {ak} of run {name} ({', '.join(ids)})",
-                        'action': 'Relaunch the area (buildy mode resume) with the answer in its resume brief, unless another run has it already.',
+        ans = {_s(x.get('id')): _at(x['answeredAt']) or MIN for x in _json_files('decisions') if _s(x.get('id')) in ids and x.get('answeredAt')}
+        if len(ans) >= len(ids):
+            late = any(t <= said for t in ans.values())   # its last word came after the answer
+            out.append({'label': rep[-1]['label'], 'created': created, 'answered': True, 'again': late, 'what': f"Answered, not yet carried out: area {ak} of run {name} ({', '.join(ids)})",
+                        'action': ('The area asked again after the answer: it never reached the agent. ' if late else '') + 'Relaunch the area (buildy mode resume) with the answer in its resume brief, unless another run has it already.',
                         'cols': {'kind': 'ANSWERED', 'who': f'{ak} ({name})', 'problem': f"decision {', '.join(ids)} answered, not yet carried out"}})
             continue
         n = 1 + len([r for r in rep[:-1] if ids[0] in [_s(x.get('decisionId')) for x in nd(r)]])
         out.append({'label': rep[-1]['label'], 'created': created,
                     'what': f"area {ak} of run {name} ended on decision {', '.join(ids)}, reported {n} times ({', '.join(_uniq([_s(x.get('item')) for x in again]))}): {q}",
-                    'action': f'bossy.py decide list: answer {ids[0]} with the option named (decide answer -Id {ids[0]}); answered already: the answer never reached the agent. Then relaunch the area (buildy mode resume) with the answer in its resume brief.',
+                    'action': f'bossy.py decide list: answer {ids[0]} with the option named (decide answer -Id {ids[0]}). Then relaunch the area (buildy mode resume) with the answer in its resume brief.',
                     'cols': {'kind': 'DECISION LOOP', 'who': f'{ak} ({name})', 'problem': f"ended on decision {', '.join(ids)} it reported {n} times"}})
     return out
 

@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L173-177 _n · L180-199 _fill · L202-207 tidy · L210-224 plain"""
+Sections: L177-181 _n · L184-203 _fill · L206-211 tidy · L214-228 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'
@@ -44,6 +44,9 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^HOLD (?P<t>\S+): its checks are green, the host did not merge it', '{t} is ready, but the host did not merge it', 'The coordinator looks at the reason'),
     (r'^HOLD (?P<t>\S+): it is in conflict with ', '{t} conflicts with newer work and is not merged', 'An agent brings it up to date'),
     (r'^HOLD (?P<t>\S+): its change was taken out by ', 'The merged change of task {t} was taken out again', 'It is built again, or the task is closed'),
+    (r'^HOLD (?P<t>\S+): its only MRs are closed and ignored', 'Task {t} has no open change left', 'The coordinator adds the new one or ends the task'),
+    (r'^HOLD (?P<t>\S+): (?:its (?:MRs were|status was) not read|.* could not be read, so)', 'The state of task {t} could not be read', SELF),
+    (r'^MERGE-AFTER ' + T, 'A change of task {t} that waited for another one was not merged', 'The coordinator looks at the reason'),
     (r'^HOLD ' + T, 'Task {t} waits for its review or fix', SELF),
     (r'^LAG ' + T, 'Task {t} is behind its merged work in the tracker', 'The coordinator moves it on'),
     (r'^LAG', 'A task is behind its merged work in the tracker', 'The coordinator moves it on'),
@@ -73,7 +76,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^ON HOLD ' + T, 'Task {t} is on hold in the tracker', 'A person moves it'),
     (r'^(?:deployed check|deploy intest|deploy plan): ', 'A check of the deployed work did not finish', SELF),
     # agents
-    (r'^USAGE LIMIT ', 'The usage limit stopped all agents at once', 'They start again once the limit is reset'),
+    (r'^USAGE LIMIT ', 'Several agents stopped at once, most likely at the usage limit', 'The coordinator starts them again'),
     (r'^STUCK ' + T, 'Agent {t} made no progress for a while', 'The coordinator wakes or replaces it'),
     (r'^STALLED: ' + T, 'Agent {t} waits and nothing will wake it', 'The coordinator wakes it'),
     (r'^HUNG CALL ' + T, 'Agents wait for {t}, it does not answer', 'The coordinator connects it again'),
@@ -117,6 +120,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^phone ', 'A test phone is held by an agent that is gone', 'It is set free'),
     (r'^slot \S+ parked', 'A work folder is kept for unfinished work', 'It is taken up or set free'),
     (r'^slot |^.* held by .*: no live holder', 'Something is held by an agent that is gone', 'It is set free'),
+    (r'^SHELL CHILD pid ' + N, 'A left-over process (pid {n}) cannot be stopped', 'It is ended by hand'),
     (r'^SHELL ', 'A command runs longer than it should', 'It is ended'),
     (r'^shell sweep failed', 'Running commands could not be checked', KIT),
     (r'^waiting for local AI|^local model', 'The AI model on this PC is slow or did not answer', SELF),

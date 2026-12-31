@@ -31,7 +31,7 @@ def bb_mr(p):
     st = {'OPEN': 'opened', 'MERGED': 'merged'}.get(p.get('state'), 'closed')
     return host.mr_obj({'iid': p['id'], 'title': p.get('title'), 'state': st, 'source_branch': _g(p, 'source', 'branch', 'name'),
                         'target_branch': _g(p, 'destination', 'branch', 'name'), 'sha': _g(p, 'source', 'commit', 'hash'), 'merge_commit_sha': _g(p, 'merge_commit', 'hash'),
-                        'merged_at': p.get('updated_on') if p.get('state') == 'MERGED' else None, 'updated_at': p.get('updated_on'), 'draft': bool(p.get('draft')),
+                        'merged_at': p.get('updated_on') if p.get('state') == 'MERGED' else None, 'updated_at': p.get('updated_on'), 'created_at': p.get('created_on'), 'draft': bool(p.get('draft')),
                         'web_url': _g(p, 'links', 'html', 'href'), 'author': _s(_g(p, 'author', 'nickname')), 'description': _s(p.get('description'))})
 
 
