@@ -475,3 +475,10 @@ def answer(*picked):
             crash.answer(o['id'], ','.join(ns) or 'none')
     finally:
         crash.start_units = was
+
+
+def mem_state(monkeypatch, state, st):
+    """envy state in memory: read_state gives st, update_state changes it."""
+    monkeypatch.setattr(state, 'read_state', lambda e: st)
+    monkeypatch.setattr(state, 'update_state', lambda e, change: change(st))
+    return st

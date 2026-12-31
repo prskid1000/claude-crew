@@ -9,6 +9,8 @@ import types
 
 import pytest
 
+from helpers import mem_state as _mem_state
+
 
 def test_tenant_list_asks_only_envs_on_its_own_db_port(monkeypatch):
     from envy.lib import config, tenant_schema as ts
@@ -317,12 +319,6 @@ def test_a_release_that_runs_again_keeps_its_restore_point(monkeypatch, tmp_path
     assert db.find_mark(state.read_state('shop'), 'release-3', 0)['pos'] == at
 
 
-def _mem_state(monkeypatch, state, st):
-    monkeypatch.setattr(state, 'read_state', lambda e: st)
-    monkeypatch.setattr(state, 'update_state', lambda e, change: change(st))
-    return st
-
-
 @pytest.mark.parametrize('model', ['schema', 'database'])
 def test_a_failed_tenant_list_stops_mark_slice_and_restore(monkeypatch, model):
     """A failed or late query of the tenant databases raises through the scopes: no mark, slice or restore of the admin schema alone."""
@@ -497,6 +493,7 @@ MOVED = {   # case: (SQL between the mark and its slice, the migration, SQL betw
     'timestamp-dropped': ("ALTER TABLE t ADD COLUMN s timestamp NULL DEFAULT '2020-01-01 10:00:00'", 'ALTER TABLE t DROP COLUMN s', ''),
     'on-update-beside': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", 'ALTER TABLE t DROP COLUMN v', ''),
     'on-update-dropped': ("ALTER TABLE t ADD COLUMN u datetime DEFAULT '2020-01-01 10:00:00' ON UPDATE CURRENT_TIMESTAMP", "ALTER TABLE t DROP COLUMN u; UPDATE t SET v = 'q' WHERE id = 1", ''),
+    'trigger-with-windows-lines': ("CREATE TRIGGER tr BEFORE INSERT ON t FOR EACH ROW\r\nSET NEW.v =\r\nNEW.v", 'ALTER TABLE t DROP COLUMN v', ''),
     'column-with-dollar': ("ALTER TABLE t ADD COLUMN a$b varchar(9) DEFAULT 'k'", 'ALTER TABLE t DROP COLUMN a$b; ALTER TABLE t ADD COLUMN a$b varchar(9)', '')}
 
 
@@ -577,7 +574,7 @@ def test_release_notes_what_a_restore_left(monkeypatch):
     monkeypatch.setattr(db, 'restore_db', lambda *a: None)
     monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {'warnings': ['VIEW:adm.v left as it is now']})
     daemon._train_restore_mark(c, [])
-    assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now']
+    assert c.notes[-2:] == ['scope(s) ten_b gone', 'VIEW:adm.v left as it is now'] and not st['halfRestored']
 
 
 def test_restart_of_the_previous_artifact(monkeypatch, tmp_path):

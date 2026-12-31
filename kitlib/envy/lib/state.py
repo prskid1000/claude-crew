@@ -1,8 +1,8 @@
 """envy state: per-env JSON state under file lock, process ownership, layer drops, leases, and idle services.
 Module globals hold runtime state (ENV_LEASE_WHY, PREEMPTED, LEASE_WAIT0).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L22-24 base · L27-135 state · L138-283 layer drops · L286-514 leases"""
-import datetime, json, os, re, time, uuid
+Sections: L22-24 base · L27-147 state · L150-295 layer drops · L298-526 leases"""
+import contextlib, datetime, json, os, re, shutil, time, uuid
 import os.path as osp
 
 from _kit import clock, jsonio, leases, locks, log, params, paths, proc, status
@@ -29,18 +29,30 @@ def state_file(e):
     return osp.join(paths.kit_path('localenv', create=True), f'{e}.json')
 
 
+def read_kept(f):
+    """JSON file f that its reader writes back: None when missing or no JSON (a copy stays as <f>.broken); a file that cannot be
+    read raises after 2 s: empty in its place, the next write would lose it."""
+    def text():
+        with open(f, encoding='utf-8-sig', errors='replace') as fh:
+            return fh.read()
+    try:
+        t = jsonio._unheld(text)
+    except FileNotFoundError:
+        return None
+    try:
+        return json.loads(t)
+    except ValueError as ex:
+        shutil.copyfile(f, f + '.broken')
+        kitlib.warn(f'localenv: {f} is no JSON, starting afresh (copy: {f}.broken): {ex}')
+        return None
+
+
 def read_state(e):
-    """Read env e's JSON state ensuring required sections (unreadable JSON falls back to a fresh state with a warning)."""
+    """Read env e's JSON state ensuring required sections (broken JSON: a fresh state, see read_kept; a file that cannot be read raises)."""
     f, st = state_file(e), None
     if osp.exists(f):
-        try:
-            if _STATE_LOCKED:
-                st = json.loads(jsonio.read_text(f) or 'null')
-            else:
-                with locks.locked(f):
-                    st = json.loads(jsonio.read_text(f) or 'null')
-        except (ValueError, OSError, TimeoutError) as ex:
-            kitlib.warn(f'localenv: {f} unreadable, starting a fresh state ({ex})')
+        with contextlib.nullcontext() if _STATE_LOCKED else locks.locked(f):
+            st = read_kept(f)
     if not isinstance(st, dict):
         st = {}
     st.pop('sandboxes', None)   # retired

@@ -3,8 +3,8 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-215 hooks · L218-533 marks · L536-675 seed"""
-import json, os, re, subprocess, time
+Sections: L26-91 base · L94-215 hooks · L218-540 marks · L543-682 seed"""
+import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
 from _kit import adapters, clock, params, paths, proc
@@ -299,6 +299,11 @@ def db_port_down(e):
     return f"[{e}] nothing listens on the env DB port {_num(dc['port'])} (db.port). Fix: envy.py up -Env {e} -Services {ds['name'] if ds else '<db service>'} (owner), or fix db.port"
 
 
+def once_mark(name):
+    """A mark name of its own per run: a second run leaves the undo of the first (new_mark replaces a mark of the same name)."""
+    return f'{name}-{datetime.datetime.now():%m%d-%H%M%S}-{uuid.uuid4().hex[:4]}'
+
+
 def new_mark(e, name, kind, repos=None, release=-1):
     """kind: release | use | owner | baseline; repos = the code it stands for (default: the live release) -> the mark's name.
     A mark whose migrations ran (`ran`) with no restore since keeps its position and slices: the same release runs again, only its code is new."""
@@ -334,7 +339,9 @@ def new_mark(e, name, kind, repos=None, release=-1):
         m = {'name': name, 'kind': kind, 'at': config.now(), 'pos': pos, 'schemas': sch,
              'release': release if release >= 0 else int(rel.get('n') or 0), 'repos': json.loads(json.dumps(cd, default=str))}
         al = [y for y in _x(x.get('marks')) if y.get('name') != name] + [m]
-        x['marks'] = sorted(_last([y for y in al if y.get('kind') != 'baseline'], db.MARK_MAX) + _last([y for y in al if y.get('kind') == 'baseline'], 2), key=_at_key)
+        before = [y for y in al if str(y.get('name')).startswith('before-')]   # the undo of a data fix: counted apart, many of them push no release out
+        x['marks'] = sorted(_last([y for y in al if y.get('kind') != 'baseline' and y not in before], db.MARK_MAX) + _last([y for y in al if y.get('kind') == 'baseline'], 2)
+                            + _last(before, db.MARK_MAX), key=_at_key)
     state.update_state(e, put)
     config.event(e, 'mark', {'name': name, 'kind': kind, 'pos': pos})
     return name

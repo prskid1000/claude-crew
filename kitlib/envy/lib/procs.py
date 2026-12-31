@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-103 base · L106-328 processes · L331-460 history and RAM · L463-807 starts"""
+Sections: L21-103 base · L106-328 processes · L331-474 history and RAM · L477-821 starts"""
 import datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -338,6 +338,16 @@ def get_local_env_history():
     return h if isinstance(h, dict) else {}
 
 
+def _kept_history(f):
+    """The history to add to; None: it cannot be read now, so this sample is left out (a write would lose the others)."""
+    try:
+        h = state.read_kept(f)
+    except OSError as ex:
+        kitlib.warn(f'localenv: {f} cannot be read, this sample is left out ({ex})')
+        return None
+    return h if isinstance(h, dict) else {}
+
+
 def _write_history(f, h):
     jsonio.write_atomic(f, json.dumps(h, indent=2, ensure_ascii=False))   # temp + replace: an unlocked reader never sees half a file
 
@@ -348,7 +358,9 @@ def save_local_env_history(key, v):
         return
     f = paths.kit_path('localenv-history', create=True)
     with locks.locked(f):
-        h = get_local_env_history()
+        h = _kept_history(f)
+        if h is None:
+            return
         h[key] = ([x for x in (h.get(key) or []) if x] + [v])[-5:]
         _write_history(f, h)
 
@@ -386,7 +398,9 @@ def add_ram_sample(gb):
     """Record a free-RAM sample (throttled to ~1/min, 24 h retention) in localenv-history."""
     f = paths.kit_path('localenv-history', create=True)
     with locks.locked(f):
-        h = get_local_env_history()
+        h = _kept_history(f)
+        if h is None:
+            return
         now = int(time.time())
         xs = [x for x in (h.get('ram') or []) if x and now - int(x[0]) < 86400]
         if xs and now - int(xs[-1][0]) < 55:   # another env's controller sampled
