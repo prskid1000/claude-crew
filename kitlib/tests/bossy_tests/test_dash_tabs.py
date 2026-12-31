@@ -90,6 +90,8 @@ def test_a_tab_loads_only_its_files():
     assert 'window.KC_THOUGHTS = {' in whole   # thoughts.js draws Running now
     assert all(f'data-tabp={k}' in whole for k, _, _ in dt.TABS)
     assert 'id=sec-ended' in whole
+    none = sr.format_supervise_html(_j(stats={'days': [{'day': AT.strftime('%Y-%m-%d'), 'failed': 0}]}))
+    assert 'agents failed: no data' in whole and 'no agent signed off as failed' in none and 'agents failed: no data' not in none   # nothing read is not none failed
     assert dt.files('now') == ['flags'] and '"machine":["machine"]' in dt.pick_js().replace(' ', '')
 
 

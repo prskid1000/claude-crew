@@ -847,3 +847,5 @@ def test_the_context_check_comes_before_the_compaction_of_the_role(kit_env, tmp_
         tf.with_suffix('.meta.json').write_text(json.dumps({'agentType': role}), encoding='utf-8')
         got = ctx_hook.ask_line(str(tf), ctx, 180000, 200000, str(tmp_path / 'c'))
         assert (want in got if want else got is None), (role, ctx, got)
+    tf = str(tmp_path / 'agent-devy150000.jsonl')   # asked above; after the compaction the next cycle asks once more
+    assert [bool(ctx_hook.ask_line(tf, ctx, 180000, 200000, str(tmp_path / 'c'))) for ctx in (160000, 40000, 50000, 150000, 160000)] == [False, False, False, True, False]

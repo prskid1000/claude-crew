@@ -40,7 +40,7 @@ function check(r,v){if(r.m&&!r.m.some(function(m){return J(m)===J(v)}))return 'o
  if(r.ct==='url'&&v&&!/^https?:\/\/\S+$/.test(v))return 'an http(s) URL';return ''}
 function mark(tr){var k=tr.dataset.k,s=X.edits[k],td=tr.querySelector('td.tv'),h='';if(!td)return;
  if(s&&s.status==='refused')h='<span class="sst sr" title="'+E(s.why)+'">refused: '+E(s.why)+'</span>';
- else if(s&&s.warn)h='<span class="sst sw" title="'+E(s.warn)+'">saved '+E(String(s.at).slice(11,16))+(s.nv?' → '+E(s.nv):'')+', but '+E(s.warn)+'</span>';
+ else if(s&&s.warn&&Date.now()-new Date(s.at)<864e5)h='<span class="sst sw" title="'+E(s.warn)+'">saved '+E(String(s.at).slice(11,16))+(s.nv?' → '+E(s.nv):'')+', but '+E(s.warn)+'</span>';
  else if(s&&s.status==='applied'&&Date.now()-new Date(s.at)<864e5)h='<span class="sst sa">applied '+E(String(s.at).slice(11,16))+(s.nv?' → '+E(s.nv):'')+'</span>';
  var o=td.querySelector('.sst');if(o)o.remove();if(h)td.insertAdjacentHTML('beforeend',h)}
 function drafts(){try{return JSON.parse(sessionStorage.getItem('kc-set-drafts'))||{}}catch(e){return {}}}

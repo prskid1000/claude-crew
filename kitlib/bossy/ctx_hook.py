@@ -8,7 +8,7 @@ A WebFetch page or MCP row result over usage.context.bigResultTokens comes back 
 Runs after every tool call: stdlib + _kit (paths; the steps.notes.liveInject switch reads the settings layers; _kit.notes one index
 read; _kit.leases for a joined row); kit_config params only once a check may be due.
 Usage: python -X utf8 <kit>/kitlib/bossy/ctx_hook.py < hook input | --snapshot <unit> <worktree> (its own detached call: _kit/wip.py). Exit codes: 0 always (a check never blocks a call).
-Sections: L27-103 context · L106-289 events · L292-346 search · L349-415 spill · L418-553 main
+Sections: L26-112 context · L115-298 events · L301-355 search · L358-424 spill · L427-566 main
 """
 import json, os, re, sys, time
 import os.path as osp
@@ -20,7 +20,6 @@ WIP_SEC = 600   # between two looks at a unit's uncommitted code
 COMPACT_EARLY = 33000   # compaction starts this far below the window
 COMPACT_ASK = 0.75   # the first check at this share of the point where the role is compacted
 CUE_CHARS = 40000   # one call's text searched for task words
-TASK_FILE = re.compile(r'[\\/]\.(?:runtime|state)[\\/][^"\s]*?([^"\s\\/]+\.(?:md|json|txt))\b')   # a work file: the task only as a brief, or named in the agent's prompt
 TASK_TEXT = re.compile(r'clickup|crafty\.py[\\"\']*\s+(?:tracker|prior)|devtools\.py[\\"\']*\s+doc|board inbox')   # calls whose output is searched too
 
 
@@ -59,12 +58,22 @@ def _chunk(file, tail):
         return h.read(n).decode('utf-8', 'replace')
 
 
+def _work_files(text):
+    """The file names under a .runtime or .state folder in a call's input. Split, not one pattern: a long path must not cost seconds."""
+    out = set()
+    for word in re.split(r'["\s]+', text):
+        parts = re.split(r'[\\/]+', word)
+        at = next((i for i, p in enumerate(parts) if p in ('.runtime', '.state')), len(parts))
+        out |= {m[0] for m in (re.match(r'.+\.(?:md|json|txt)\b', p) for p in parts[at + 1:]) if m}
+    return out
+
+
 def is_task(text, tf):
     """Does this call read what the agent's task is: the tracker, a doc, the board inbox, a brief or a work file its own prompt names (another list or log names other tasks)."""
     if TASK_TEXT.search(text):
         return True
-    names = set(TASK_FILE.findall(text))
-    return any(re.search(r'(?i)brief|^resume-', n) for n in names) or bool(names) and any(n in x for x in _prompt(tf) for n in names)
+    names = _work_files(text)
+    return any(re.search(r'(?i)brief|^resume-', n) for n in names) or bool(names) and any(re.search(r'(?<![\w.-])' + re.escape(n), x) for x in _prompt(tf) for n in names)
 
 
 def _prompt(tf):
@@ -448,7 +457,7 @@ def check(j, out):
         from _kit import notes
         who = f"{j['session_id']}-{j.get('agent_id') or 'main'}"
         text = json.dumps(j.get('tool_input'), ensure_ascii=False)
-        if is_task(text, tf):   # code and logs name every task word: only a brief or the tracker says what the task is
+        if is_task(text[:CUE_CHARS], tf):   # code and logs name every task word: only a brief or the tracker says what the task is
             text += json.dumps(j.get('tool_response'), ensure_ascii=False)
         text = text[:CUE_CHARS]
         if j.get('agent_id') and notes.task_due(who, KIT):
@@ -488,11 +497,12 @@ def ask_line(tf, ctx, first, every, cache):
         return None
     end = compact_at(tf)
     first = min(first, int(end * COMPACT_ASK)) if end else first
-    if ctx < first:
-        return None
-    th = first + every * ((ctx - first) // every)
     key = re.sub(r'(?i)\.jsonl?$', '', osp.basename(tf))
     cf = osp.join(cache, re.sub(r'[^\w.-]', '_', key) + '.json')
+    small = ctx < first / 2 and osp.exists(cf)   # asked before and small now: compacted, so the next cycle asks again
+    if ctx < first and not small:
+        return None
+    th = first + every * ((ctx - first) // every)
     os.makedirs(cache, exist_ok=True)
     lock = cf + '.lock'
     if not _take_lock(lock):   # parallel tool calls: one hook asks
@@ -500,9 +510,12 @@ def ask_line(tf, ctx, first, every, cache):
     ask = False
     try:
         rec = _json(cf) or {}
-        if float(rec.get('asked') or 0) < th:
-            ask = True
+        ask = not small and (bool(rec.pop('again', None)) or float(rec.get('asked') or 0) < th)
+        if ask:
             rec.update(transcript=tf, asked=th, askedAt=time.strftime('%Y-%m-%dT%H:%M:%S.000Z', time.gmtime()))
+        if ask or small and rec.get('asked') and not rec.get('again'):
+            if small:
+                rec['again'] = True
             with open(cf, 'w', encoding='utf-8') as h:
                 h.write(json.dumps(rec, separators=(',', ':'), ensure_ascii=False))
     finally:
