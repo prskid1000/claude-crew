@@ -636,16 +636,18 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
                 out = str(e.out)
         return out
     for c in ('glab mr merge 12 -R grp/web', 'KIT_NO_TASK=x glab mr merge 12 -R grp/web', 'glab api -X PUT projects/grp%2Fweb/merge_requests/12/merge',
-              'glab mr merge 12', 'glab api -X PUT projects/:id/merge_requests/12/merge', 'gh api -X PUT repos/{owner}/{repo}/pulls/12/merge'):   # no readable repo: held too
+              'glab mr merge 12', 'glab api -X PUT projects/:id/merge_requests/12/merge', 'gh api -X PUT repos/{owner}/{repo}/pulls/12/merge',
+              'python crafty.py host mr.merge grp/web!12', 'python crafty.py host mr.merge {"repo": "grp/web", "n": 12}'):   # no readable repo: held too
         assert 'holdMerge' in why(c), c
-    assert 'names no repo' in why('glab mr merge 12 -R $R')
+    assert 'names no repo' in why('glab mr merge 12 -R $R') and 'names no repo' in why('python crafty.py host mr.merge @x.json')
     logged.clear()
     assert why('KIT_NO_TASK=x glab mr merge 12 -R grp/web') and [x[1] for x in logged] == ['no-task']
-    for c in ('glab mr merge 12 -R grp/api', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):
+    for c in ('glab mr merge 12 -R grp/api', 'python crafty.py host mr.merge grp/api!12', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):
         assert why(c) == '', c
     with monkeypatch.context() as m:   # no MR pipeline: only devtools.py merge reads the local proof
         row = {'name': 'api', 'ci': {'mrPipelines': False}}
         m.setattr(pg.config, 'repos', lambda kit=None: [row])
+        assert 'get no pipeline' in why('python crafty.py host mr.merge grp/api!12')
         assert 'get no pipeline' in why('glab mr merge 12 -R grp/api') and 'get no pipeline' in why('glab api -X PUT projects/grp%2Fapi/merge_requests/12/merge')
         assert why('glab mr merge 12 -R grp/lib') == ''
         for c in ('glab mr merge 12 -R $R', 'glab api -X PUT projects/77/merge_requests/12/merge'):

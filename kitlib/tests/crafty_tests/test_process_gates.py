@@ -81,6 +81,13 @@ def test_merge_into_a_live_deploy_branch_needs_the_owners_word(kit_conf, monkeyp
     url[0] = 'https://h/grp/other/-/merge_requests/7'
     with pytest.raises(RuntimeError, match='MR only'):
         merge(repo='123')
+    monkeypatch.setattr(pg, 'some_repo_mr_only', lambda *a: False)
+    kit_conf({'holdMerge': ['web'], 'repos': [{'name': 'web'}, {'name': 'lib'}]})   # holdMerge alone
+    url[0] = 'https://h/grp/web/-/merge_requests/7'
+    for repo in ('grp/web', '123'):
+        with pytest.raises(stops.Stopped, match='holdMerge'):
+            merge(repo=repo)
+    merge(repo='grp/lib'), merge(repo='grp/web', deployMr=True)
 
 
 CONTRACTS = """| Field | Producer | Consumers | Merge / deploy order |
