@@ -184,9 +184,10 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
         assert 'holdMerge' in why(c), c
     assert 'names no repo' in why('glab mr merge 12 -R $R') and 'names no repo' in why('python crafty.py host mr.merge @x.json')
     raw = 'python crafty.py host mr.merge '
-    for c in (raw + '"{\\"repo\\":\\"$R\\",\\"n\\":12}"', raw.replace('host ', 'host \\\n') + 'grp/web!12', raw + '{"title": "x, repo api", "repo": "grp\\/web", "n": 12}'):
+    for c in (raw + '"{\\"repo\\":\\"$R\\",\\"n\\":12}"', raw.replace('host ', 'host \\\n') + 'grp/web!12', raw + '{"title": "x, repo api", "repo": "grp\\/web", "n": 12}',
+              raw + '{"title": "x, repo: grp/lib", "repo": "grp/web", "n": 12}'):
         assert why(c), c
-    assert why(raw + '{"repo": "grp/api", "n": 12, "title": "x, repo web"}') == ''
+    assert why(raw + '{"repo": "grp/api", "n": 12, "title": "x, repo web"}') == why(raw + '{"Repo": "grp/api", "n": 12}') == ''
     logged.clear()
     assert why('KIT_NO_TASK=x glab mr merge 12 -R grp/web') and [x[1] for x in logged] == ['no-task']
     for c in ('glab mr merge 12 -R grp/api', 'python crafty.py host mr.merge grp/api!12', 'glab api projects/grp%2Fweb/merge_requests/12/merge -X GET'):
