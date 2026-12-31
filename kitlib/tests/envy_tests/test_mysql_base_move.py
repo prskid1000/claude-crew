@@ -702,35 +702,27 @@ def test_structure_compare_skips_the_system_tablespace():
 
 
 def test_a_failed_restore_of_a_roll_back_raises_the_alarm(monkeypatch):
-    """A failed restore in a release's roll back is the half-restored alarm of status and supervise; without a mark it is a note while the
-    DB is down (no migration ran); a good roll back leaves the alarm of an older mark."""
+    """A restore that failed part way in a release's roll back is the half-restored alarm of status and supervise; one that never began is a
+    note; a later roll back, good or not, leaves the alarm of an older mark."""
     from envy.lib import daemon, db, shared_builds, state
     st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3'}]})
     monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
     monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {})
-    monkeypatch.setattr(db, 'restore_db', lambda *a: 'structure back failed')
+    failed = 'structure back failed'
+    monkeypatch.setattr(db, 'restore_db', lambda *a: failed)
     c = types.SimpleNamespace(e='shop', notes=[], rel_mark='release-3', flag={})
     daemon._train_restore_mark(c, [])
-    assert st['halfRestored']['mark'] == 'release-3' and 'structure back failed' in st['halfRestored']['why'] and not st['halfRestored']['ahead']
-    monkeypatch.setattr(db, 'restore_db', lambda *a: None)
-    for old, left in (('release-3', None), ('m0', {'mark': 'm0'})):
-        st['halfRestored'] = {'mark': old}
+    assert st['halfRestored']['mark'] == 'release-3' and 'structure back failed' in st['halfRestored']['why']
+    old = {'mark': 'm0'}
+    for failed, had, left in ((None, {'mark': 'release-3'}, None), (None, old, old), ('structure back failed', old, old), ('events: the DB is unchanged by the kit', None, None)):
+        st['halfRestored'] = had
         daemon._train_restore_mark(c, [])
-        assert st['halfRestored'] == left
-    for down in (True, False):
-        st.update(marks=[], halfRestored=None)
-        monkeypatch.setattr(db, 'db_svc_down', lambda e, down=down: down)
+        assert st['halfRestored'] == left, (failed, had)
+    monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {'refused': ['x']})
+    for marks, why in (([{'name': 'release-3'}], 'refuses it: x'), ([], 'no mark release-3')):
+        st['marks'] = marks
         daemon._train_restore_mark(c, [])
-        assert c.flag['restored'] and 'no mark release-3' in c.notes[-1] and bool((st['halfRestored'] or {}).get('ahead')) != down
-
-
-def test_a_live_release_clears_the_alarm_of_a_db_that_was_only_ahead(monkeypatch):
-    from envy.lib import daemon, state
-    st = _mem_state(monkeypatch, state, {})
-    for ahead, ok, restored, stays in ((True, ['api'], False, False), (False, ['api'], False, True), (True, [], False, True), (True, ['api'], True, True)):
-        st['halfRestored'] = {'mark': 'release-3', 'ahead': ahead}
-        daemon._train_clear_ahead(types.SimpleNamespace(e='shop', mig_repos=['api'], ok=ok, kept_repos=[], flag={'restored': restored}))
-        assert bool(st['halfRestored']) == stays, (ahead, ok, restored)
+        assert c.flag['restored'] and why in c.notes[-1] and not st['halfRestored']
 
 
 def test_a_state_that_cannot_be_read_is_not_written_over(monkeypatch, tmp_path):

@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-215 hooks · L218-540 marks · L543-682 seed"""
+Sections: L26-91 base · L94-215 hooks · L218-543 marks · L546-685 seed"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -436,7 +436,10 @@ def restore_db(e, m, schemas, plan, use_tool=False):
     if not schemas:
         return 'restore has no schemas'
     inl = ', '.join("'" + str(s).replace("'", "''") + "'" for s in schemas)
-    ev = list(db_presets.db_sql(e, f"SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS WHERE STATUS = 'ENABLED' AND EVENT_SCHEMA IN ({inl})") or [])
+    try:
+        ev = list(db_presets.db_sql(e, f"SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS WHERE STATUS = 'ENABLED' AND EVENT_SCHEMA IN ({inl})") or [])
+    except Exception as ex:
+        return f'its events cannot be read, the DB is unchanged by the kit: {first_line(ex)}'
     try:
         for x in ev:   # no writer while it runs; a failed one: the finally enables them all again
             db_presets.db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` DISABLE')

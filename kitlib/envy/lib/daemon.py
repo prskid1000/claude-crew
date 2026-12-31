@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-767 train worker · L770-959 restore and record · L962-1378 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-761 train worker · L764-952 restore and record · L955-1371 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -168,7 +168,6 @@ def run_train():
         fbn = db.restore_fallback(e)
         if fbn:
             c.notes.append(fbn)
-    _train_clear_ahead(c)
     record_train(t)
 
 
@@ -550,18 +549,12 @@ def _train_rollback(c, repos, why):
         _train_restart_previous(c, rn, [s for s in rsvcs if s['name'] in names[rn]])
 
 
-def _train_clear_ahead(c):
-    """The migrating repos are live: a DB that was only ahead of its code (a roll back that restored nothing) is right again."""
-    if c.mig_repos and set(c.mig_repos) <= set(c.ok) - set(c.kept_repos) and not c.flag['restored']:
-        state.update_state(c.e, lambda x: x.update(halfRestored=None) if (x.get('halfRestored') or {}).get('ahead') else None)
-
-
 def _train_restore_mark(c, rsvcs):
     """Stop the rolled-back services and restore the DB to the release mark (its slices and row flashback)."""
     e, rel_mark = c.e, c.rel_mark
     for s in rsvcs:
         procs.stop_svc(e, s, 'rollback: DB restore')
-    rm, began = None, False
+    began = False
     try:
         rm = db.find_mark(state.read_state(e), rel_mark, 0)   # raises for one never taken (its DB was down)
         sch = list(db.get_mark_scopes(e, rm))
@@ -577,12 +570,13 @@ def _train_restore_mark(c, rsvcs):
                    f'db restored to mark {rel_mark} (structure from its slices, rows by flashback)')
 
     def alarm(x):
-        if x.get('halfRestored') and x['halfRestored'].get('mark') != rel_mark:
-            return   # an older one stands: nothing has repaired its DB
-        x['halfRestored'] = {'mark': rel_mark, 'at': config.now(), 'ahead': not began or 'the DB is unchanged' in str(err),   # ahead: whole, with the migrations of code that is not live
-                             'why': f"roll back of the release, the DB keeps the migrations' changes: {err}"} if err else None
+        old = x.get('halfRestored') or {}
+        if not err and old.get('mark') == rel_mark:
+            x['halfRestored'] = None
+        elif err and not old:   # an older one stands: nothing has repaired its DB
+            x['halfRestored'] = {'mark': rel_mark, 'at': config.now(), 'why': f'roll back of the release: {err}'}
     try:
-        if rm or not db.db_svc_down(e):   # no mark and its DB still down: no migration ran
+        if not err or began and 'the DB is unchanged' not in str(err):   # a restore that never began left a whole DB: the note says so
             state.update_state(e, alarm)
     except Exception as ex:   # the previous release still starts
         c.notes.append(f'the half-restored alarm was not saved: {first_line(ex)}')
@@ -862,9 +856,8 @@ def run_restore(st, req, reqs=None):
     if err and 'the DB is unchanged' in str(err):
         back()   # the live code runs on the unchanged DB again
 
-    def ch(x):   # status + supervise ACT until a restore passes
-        x['halfRestored'] = {'mark': m.get('name'), 'at': config.now(), 'why': err} if err and 'the DB is unchanged' not in str(err) else None
-    state.update_state(e, ch)
+    if 'the DB is unchanged' not in str(err):   # else it repaired nothing: a standing alarm stays
+        state.update_state(e, lambda x: x.update(halfRestored={'mark': m.get('name'), 'at': config.now(), 'why': err} if err else None))   # status + supervise ACT until a restore passes
     stop.reverse()
     for s in stop:
         art = artifacts.get(s['name']) or _sv(state.read_state(e), s['name']).get('artifact')
