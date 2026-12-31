@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-704 publish"""
+Sections: L16-712 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -171,9 +171,17 @@ class _Publish:
         fr = fr if isinstance(fr, dict) else {}
         return fr, next((t for t in L(fr.get('subtasks')) if eq(t.get('id'), tid) and not t.get('noTracker') and not t.get('commentFailed')), None)
 
-    def ran_ids(self):
-        """The check ids (lower case) this item's results have a row for."""
-        return {s(c.get('id')).lower() for c in L(self.res.get('checks'))}
+    def ran_ids(self, tid=None):
+        """The check ids (lower case) this item's results have a row for; tid: on this task only."""
+        return {s(c.get('id')).lower() for c in self.own_rows(tid)}
+
+    def own_rows(self, tid=None):
+        """This item's result rows; tid: only this task's, as subtask_counts picks them (one task: every row; a dup: its primary's)."""
+        rows, dups = L(self.res.get('checks')), self.item.get('dups')
+        if tid is None or len(L(self.item.get('subtasks'))) <= 1:
+            return rows
+        dup_of = next((v for k, v in dups.items() if eq(k, tid)), None) if isinstance(dups, dict) else None
+        return [c for c in rows if eq(c.get('subtask_id'), tid)] or [c for c in rows if dup_of and eq(c.get('subtask_id'), dup_of)]
 
     def not_rerun(self):
         """The checks a retest was asked to run again (only) and has no row for."""
@@ -195,9 +203,9 @@ class _Publish:
         return osp.getmtime(f) if osp.isfile(f) else 0
 
     def rows_run(self, code, tid):
-        """The check ids (lower case) item code has a result for on this task; PENDING is none."""
+        """The check ids (lower case) item code has a result for on this task (tid None, own code: on any); PENDING is none."""
         if code == self.code:
-            return {s(c.get('id')).lower() for c in L(self.res.get('checks')) if not eq(c.get('result'), 'PENDING')}
+            return {s(c.get('id')).lower() for c in self.own_rows(tid) if not eq(c.get('result'), 'PENDING')}
         return {s(v).lower() for v in L((self.sib_record(code, tid)[1] or {}).get('ranIds'))}
 
     def first_round_ids(self, code, later, tid):
@@ -255,8 +263,8 @@ class _Publish:
         item, run, code = self.item, self.run, self.code
         h = {'pass': 0, 'fail': 0, 'notTested': 0, 'notTestedHold': 0, 'bugError': None, 'pending': 0, 'ntWhy': [], 'unproven': [],
              'shown': [], 'shownPass': 0, 'shownTotal': 0, 'red': False, 'fails': [], 'known': [], 'defects': [], 'kept': False, 'bugs': [], 'findings': [], 'docs': [], 'outOfScope': 0, 'notRerun': []}   # shown ...: for the comment
-        only, ran = [s(v) for v in L(item.get('only')) if v], self.ran_ids()
-        redone, asked = dict.fromkeys(self.rows_run(code, tid), self.tested_ts(code)), [(v, self.tested_ts(code)) for v in self.not_rerun()]
+        only, ran = [s(v) for v in L(item.get('only')) if v], self.ran_ids(tid)
+        redone, asked = dict.fromkeys(self.rows_run(code, None), self.tested_ts(code)), [(v, self.tested_ts(code)) for v in self.not_rerun()]
         again = [v for v in only if v.lower() in ran]   # asked again and run: an earlier FAIL this retest has no row for stands
         for c in [s(i.get('code')) for i in L(run.get('items')) if s(i.get('code')) != code]:
             fr, r = self.sib_record(c, tid)
