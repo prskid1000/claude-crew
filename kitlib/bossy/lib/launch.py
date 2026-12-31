@@ -4,8 +4,8 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-91 budget · L94-221 names · L224-412 stopped · L415-455 run id · L458-705 launch ·
-  L708-835 workflow config"""
+Sections: L17-30 helpers · L33-91 budget · L94-221 names · L224-413 stopped · L416-456 run id · L459-706 launch ·
+  L709-836 workflow config"""
 import datetime, glob, json, re, struct
 import os.path as osp
 
@@ -332,6 +332,7 @@ def stopped_runs_of(records, selfs, since, all_):
         if not live_ids.get(sid) and supervise_resources.run_live(str(s['wfDir']), []):
             live_ids[sid] = True
     wf_of = lambda x: _leaf(str(x.get('wfDir') or '').rstrip('\\/'))
+    named = {r['runId'] for r in records if r.get('runId')}
     for r in [r for r in records if not r.get('completed')]:
         at = _at(r) or datetime.datetime.fromtimestamp(osp.getmtime(r['_file']), datetime.timezone.utc)
         if at < since and not r.get('paused') and not (all_ and alive(r) is True):   # paused: waits however long; -All: a live one, any age
@@ -341,7 +342,7 @@ def stopped_runs_of(records, selfs, since, all_):
                 used[so['_file']] = True
             continue
         leaf, run = _leaf(r.get('script')), launch_run_name(r.get('args')) or launch_run_name(_file_args(r))
-        free = [x for x in selfs if not used.get(x['_file']) and _leaf(x.get('script')) == leaf and (wf_of(x) in ('', r.get('runId')) or run and not r.get('runId') and x.get('run') == run)]   # a self record bound to another run is never this one's; a launch that names no id: by its run name
+        free = [x for x in selfs if not used.get(x['_file']) and _leaf(x.get('script')) == leaf and (wf_of(x) in ('', r.get('runId')) or run and not r.get('runId') and x.get('run') == run and wf_of(x) not in named)]   # a self record bound to another run is never this one's; a launch that names no id: by its run name, never one another launch names
         own = [x for x in free if r.get('runId') and wf_of(x) == r['runId']]   # its own, bound by wfDir: before any nearest in time, any gap
         if not own and free:   # a self record written after this run's end is of the same name launched again
             wd = _wf_dir({'runId': r.get('runId')})
