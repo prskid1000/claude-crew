@@ -186,7 +186,7 @@ def plan(action, envs, mrs, run, note, by, json_, offline, days, quiet, timeout_
                     for m in _ls(q.get('mrs')):
                         srv, k = need.get(_repo_of(m), set()), _c(m)
                         srv = srv if feeds.get(m) is None else srv & feeds[m]   # None: a feature branch, it may reach every one later; empty: its files feed none
-                        if k in done or not done and srv & set(envs):
+                        if k in done or not done and (srv or need.get(_repo_of(m), set())) & set(envs):   # it feeds none: any server of its repo
                             rec[k] = sorted({*rec.get(k, []), *envs})
                         if k not in rec or srv - set(rec[k]):
                             left.append(m)
