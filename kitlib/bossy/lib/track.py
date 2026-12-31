@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-69 helpers · L72-140 refs · L143-1353 track · L1356-1410 rebuild · L1413-1427 verb"""
+Sections: L16-71 helpers · L74-142 refs · L145-1373 track · L1376-1430 rebuild · L1433-1447 verb"""
 import contextlib, datetime, glob, io, os, re
 import os.path as osp
 from typing import Literal, Optional
@@ -22,8 +22,10 @@ def proj_path(repo):
     return f'{g}/{repo}' if g else None
 
 
-def is_revert(title):
-    """An MR that takes a change out (the host's Revert button); the revert of a revert brings it back."""
+def is_revert(title, task=''):
+    """An MR that takes a change out (the host's Revert button), of this task when one is named; the revert of a revert brings it back."""
+    if task and not re.search(f"(?i){re.escape(f'{config.conf().tracker_tag}{task}')}(?![A-Za-z0-9])", str(title or '')):
+        return False   # another task's change taken out: this task's own work
     m = re.match(r'(?i)(?:draft:\s*)?((?:revert\s+")+)', str(title or '').strip())
     return bool(m) and len(re.findall(r'(?i)revert', m[1])) % 2 == 1
 
@@ -50,7 +52,7 @@ def find_task_mrs(task, repos=None, recent=False, partial=False, undone=None):
         rows = list(rows or []) + [m for m in newest if m and rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]
         for m in rows:
             if m and m.get('iid') and m.get('state') != 'closed':
-                (([] if undone is None else undone) if is_revert(m.get('title')) else out).append(f"{r}!{m['iid']}")
+                (([] if undone is None else undone) if is_revert(m.get('title'), task) else out).append(f"{r}!{m['iid']}")
     return list(dict.fromkeys(out))
 
 
@@ -168,8 +170,8 @@ def failed_at(task, up=True):
                 and (at := util.parse_at(r.get('tested') or r.get('at')))), default=None)
 
 
-def _after(refs, since, opened=False):
-    """One of these MRs merged after since (opened: or is open); an unread one proves nothing, a revert is no fix."""
+def _after(refs, since, opened=False, task=''):
+    """One of these MRs merged after since (opened: or is open); an unread one proves nothing, a revert of this task is no fix."""
     for m in reversed(refs):
         repo, _, n = str(m).rpartition('!')
         try:
@@ -177,23 +179,26 @@ def _after(refs, since, opened=False):
         except Exception:
             continue
         at = util.parse_at(r.get('merged_at'))
-        if is_revert(r.get('title')):
+        if is_revert(r.get('title'), task):
             continue
         if opened and r.get('state') == 'opened' or at and at > since:
             return True
     return False
 
 
-def taken_out(o):
-    """The merged revert of this task with no MR of it merged since, '' = none. One that cannot be read holds too."""
+def taken_out(o, off=()):
+    """The merged revert of this task with no MR of it merged since, '' = none. One that cannot be read holds too. off: ignored MRs."""
+    off = {*off, *(str(x.get('mr')) for x in (o or {}).get('removed') or [] if isinstance(x, dict))}
     for ref in (o or {}).get('reverts') or []:
+        if ref in off:
+            continue
         repo, _, n = str(ref).rpartition('!')
         try:
             r = host.invoke('mr.get', {'repo': proj_path(repo), 'n': n}) or {}
         except Exception:
             r = {}
         at = util.parse_at(r.get('merged_at'))
-        if not r or at and not _after(_linked(o), at):
+        if not r or at and not _after(_linked(o), at, task=o.get('task')):
             return ref
     return ''
 
@@ -202,14 +207,14 @@ def fix_mrs(task, o):
     """A failed task's fix MRs: the marked ones when one is open or merged after its newest failing QA result, else each linked one that is."""
     fx = [m for m in (o or {}).get('routedMrs') or [] if m]
     since = failed_at(task)
-    return fx if not since or fx and _after(fx, since, opened=True) else [m for m in _linked(o) if _after([m], since, opened=True)]
+    return fx if not since or fx and _after(fx, since, True, task) else [m for m in _linked(o) if _after([m], since, True, task)]
 
 
 def unfixed(task, o, failed=True):
     """Its newest QA result that failed has no MR of the task (tracked, else found by its tag) merged after it. failed=False: a task in any other status, see failed_at."""
     from crafty.lib.task_items import task_merged_mrs
     since = failed_at(task, up=failed)
-    return bool(since) and not _after(_linked(o), since) and not _after(task_merged_mrs(task, o) or [], since)
+    return bool(since) and not _after(_linked(o), since, task=task) and not _after(task_merged_mrs(task, o) or [], since, task=task)
 
 
 def held_back(task, o, status, scope='', view=None):
@@ -238,7 +243,7 @@ def answered(parent, subs, back=''):
     since = max((x for x in (failed_at(parent), util.parse_at(back)) if x), default=None)
     if not since:
         return any(any(o.get('routedMrs') or []) for o in os_)
-    return _after(_uniq([m for o in os_ for m in [*(o.get('fixedMrs') or []), *_linked(o)]]), since) or any(_after(task_merged_mrs(i, o) or [], since) for i, o in zip(ids, os_))
+    return _after(_uniq([m for o in os_ for m in [*(o.get('fixedMrs') or []), *_linked(o)]]), since) or any(_after(task_merged_mrs(i, o) or [], since, task=i) for i, o in zip(ids, os_))
 
 
 def _linked(o):
@@ -678,16 +683,19 @@ class _Track:
                     raise _Fail(f'add: {task} is no tracker task: the merge order would be dropped; give its real id') from None
         on_merged = re.split(r'\s*,\s*', str(f['onmerged'] or 'promoted'))
         o = self.load(task) or {'task': task, 'mrs': [], 'onMerged': on_merged, 'done': False, 'created': _stamp()}
+        refs, und = self.no_reverts(task, refs)
         before = len(o['mrs'])
-        self.readd = list(refs)
+        self.readd = [*refs, *und]
         if f['discover'] and config.conf().tracker_repos:
-            got = find_task_mrs(task)
+            got = find_task_mrs(task, undone=und)
             refs = _uniq(refs + (got or []))
             if got is not None:
                 o['discoveredAt'] = _stamp()
+        if und:
+            o['reverts'] = _uniq([*(o.get('reverts') or []), *und])
         prior = list(o['mrs'])
         o['mrs'] = _uniq(list(o['mrs']) + refs)
-        given = [r for r in self.readd if r and r not in prior]   # a re-added MR (the one that failed) is no fix
+        given = [r for r in self.readd if r and r not in prior and r not in und]   # a re-added MR (the one that failed) is no fix
         if given and any(o.get('routes') or []):
             o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + given)   # its fix MRs: they promote it, deploy intest moves it
         elif given:
@@ -744,6 +752,14 @@ class _Track:
             with contextlib.suppress(NotImplementedError):
                 self.say(*_lines(outcomes.add_area_subtask_track(task, f['area'], refs, b)))
 
+    def no_reverts(self, task, refs):
+        """These MRs without the ones that take a change of this task out -> (its MRs, the reverts): a revert is no fix and promotes nothing."""
+        title = lambda repo, n: ((host.invoke('mr.get', {'repo': p, 'n': n}) if (p := proj_path(repo)) else None) or {}).get('title')
+        und = [r for r in refs if MR_REF.fullmatch(str(r)) and is_revert(title(*str(r).rsplit('!', 1)), task)]
+        for r in und:
+            self.say(f'NOTE: {r} takes a change of {task} out: kept as its revert, not as a fix')
+        return [r for r in refs if r not in und], und
+
     def do_remove(self):
         """Remove tracked MR refs from a task or drop its tracking entry."""
         f = self.f
@@ -758,7 +774,7 @@ class _Track:
         o = self.load(task)
         if not o:
             raise _Fail(f'remove: {task} is not tracked')
-        miss = [r for r in refs if r not in o['mrs']]
+        miss = [r for r in refs if r not in o['mrs'] and r not in (o.get('reverts') or [])]
         if miss:
             raise _Fail(f"remove: {', '.join(miss)} not on {task} (its MRs: {', '.join(o['mrs'])})")
         at = _stamp()
@@ -769,7 +785,7 @@ class _Track:
             for k in ('mergeAfter', 'statedAfter'):
                 c[k] = [x for x in c.get(k) or [] if not any(norm_ref(y) in refs for y in str(x).split('>', 1))]
             late = c.get('unjudged') or {}
-            for d, k in ((c, 'routedMrs'), (c, 'fixedMrs'), (c, 'mergedMrs'), (late, 'mrs')):   # a wrong MR is no fix
+            for d, k in ((c, 'routedMrs'), (c, 'fixedMrs'), (c, 'mergedMrs'), (c, 'reverts'), (late, 'mrs')):   # a wrong MR is no fix
                 if d.get(k):
                     d[k] = [r for r in d[k] if norm_ref(r) not in refs]
             if late and not late.get('mrs'):
@@ -797,7 +813,10 @@ class _Track:
             if not route_target_live(self.waves, {'to': to, 'kind': kind}):   # an ended run's name stored as a task held its source forever
                 raise _Fail(f"route: -To {to}: no run (waves/{to}.json) and no tracker task by that id: nothing routed (a live run or task id)")
         given = _uniq(norm_ref(x) for x in config.split_list(f['mrs']))
+        given, und = self.no_reverts(frm, given)
         o = self.load(frm) or {'task': frm, 'mrs': [], 'onMerged': ['promoted'], 'done': False, 'created': _stamp()}
+        if und:
+            o['reverts'] = _uniq([*(o.get('reverts') or []), *und])
         if o.get('done'):
             o['routes'], o['routedMrs'] = [], []
         at = _stamp()
@@ -813,7 +832,7 @@ class _Track:
         if given:
             o['mrs'] = _uniq(list(o.get('mrs') or []) + given)
             o['routedMrs'] = _uniq(list(o.get('routedMrs') or []) + given)
-            self.readd = given
+            self.readd = [*given, *und]
         if kind == 'run':
             o['wave'] = to
         o['done'] = False
@@ -1172,8 +1191,9 @@ class _Track:
         if off:   # merged into another feature branch: on no main line, on no server
             self.hold(f"HOLD {tk}: {'; '.join(off.values())}")
             return
-        if out_by := taken_out(o):
-            self.hold(f"HOLD {tk}: its change was taken out by {out_by} (or that MR was not read): it goes on once a newer MR of it merged")
+        if o.get('reverts') and not tracker.status_is(self.task_status(tk), 'closed') and (out_by := taken_out(o, ig)):
+            self.hold(f"HOLD {tk}: its change was taken out by {out_by} (or that MR was not read): it goes on once a newer MR of it merged; "
+                      f"no revert of this task: bossy.py track remove -Task {tk} -Mrs {out_by}")
             return
         planned = self.planned(o)
         from bossy.lib import outcomes

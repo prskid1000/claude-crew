@@ -588,3 +588,30 @@ def test_a_stop_takes_a_run_id_and_refuses_an_unknown_name(crew, capsys):
     assert stop.stop(run='wf_1', wait=0) == 0 and stops.stops()[0]['name'] == 'wave-1' and stops.stop_for(run='wave-1')
     start.start(run='wf_1')
     assert not stops.stops()
+
+
+@pytest.mark.parametrize('case', ['another run', 'the same run', 'both live'])
+def test_a_stop_of_a_task_holds_its_own_work_only(crew, monkeypatch, case):
+    from bossy.lib import release_cleanup, start, stop
+    row = lambda f, **k: jsonio.write_state(paths.osp.join(paths.kit_path('board', create=True), f'{f}.json'), {'type': 'devy', 'session': f, 'status': 'working', 'beat': paths.kit_stamp(), **k})
+    wt = paths.osp.join(paths.kit_path('tmp', create=True), 'one')
+    paths.os.makedirs(wt, exist_ok=True)
+    monkeypatch.setattr(start, 'wt_state', lambda w: {'branch': 'feat/other-now'})
+    ended = []
+    monkeypatch.setattr(release_cleanup, 'stop_agent_builds', lambda a, why, w: ended.append((a, len(w))) or [])
+    row('o1', agent='devy-7', run='old', items='aaa11111 x', **({} if case == 'both live' else {'status': 'left', 'beat': '2026-12-01T10:00:00Z', 'worktrees': [wt]}))
+    row('n1', agent='devy-9' if case == 'the same run' else 'devy-7', run='old' if case == 'the same run' else 'new', items='bbb22222 y', worktrees=[wt])
+    assert stop.stop(task='aaa11111', wait=0) == 0
+    s = stops.stops()[0]
+    assert not s['branches'] and ended == ([('devy-7', 0)] if case == 'both live' else [])
+    assert stops.stop_for(task='aaa11111') and not stops.stop_for(run='new', agent='devy-7')
+
+
+def test_a_stop_typed_in_a_kit_worktree_knows_the_runs_of_the_main_clone(crew, monkeypatch, tmp_path):
+    from bossy.lib import stop
+    real = paths.kit_path
+    monkeypatch.setattr(paths, 'main_clone', lambda kit=None: str(tmp_path))
+    monkeypatch.setattr(paths, 'kit_path', lambda n, kit=None, **k: str(tmp_path / n) if kit == str(tmp_path) else real(n, kit=kit, **k))
+    (tmp_path / 'board').mkdir()
+    jsonio.write_state(str(tmp_path / 'board' / 'f1.json'), {'agent': 'devy-3', 'session': 'f1', 'run': 'far', 'status': 'working', 'beat': paths.kit_stamp()})
+    assert stop.run_of('FAR') == 'far' and not stop.run_of('nowhere')
