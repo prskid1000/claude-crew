@@ -554,7 +554,7 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         plan = f"parent {parent_id}: {p.get('status')} -> {tracker.resolve_status(t)} (follows its open subtasks)"
         if dry_run:
             return plan
-        r = tracker.write('status', parent_id, asked if back else t, lambda: tracker._set_status_raw(parent_id, t, _s(p.get('list'))), back)   # queued: the role he asked
+        r = tracker.write('status', parent_id, asked if back else t, lambda: tracker._set_status_raw(parent_id, t, _s(p.get('list'))), back, was=_s(p.get('status')))   # queued: the role he asked, dropped when somebody moved it since
         if at and (failed or back) and not _s(r).startswith('QUEUED'):   # queued: its replay asks again
             update_task_index(parent_id, lambda x: x.pop('backAt', None))
         write_log('calls', 'parent-status', {'task': parent_id, 'from': _s(p.get('status')), 'to': t})
