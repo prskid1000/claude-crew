@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-215 hooks · L218-543 marks · L546-685 seed"""
+Sections: L26-91 base · L94-215 hooks · L218-547 marks · L550-689 seed"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -441,8 +441,11 @@ def restore_db(e, m, schemas, plan, use_tool=False):
     except Exception as ex:
         return f'its events cannot be read, the DB is unchanged by the kit: {first_line(ex)}'
     try:
-        for x in ev:   # no writer while it runs; a failed one: the finally enables them all again
-            db_presets.db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` DISABLE')
+        try:
+            for x in ev:   # no writer while it runs; a failed one: the finally enables them all again
+                db_presets.db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` DISABLE')
+        except Exception as ex:
+            return f'its events cannot be paused, the DB is unchanged by the kit: {first_line(ex)}'
         if use_tool or str(dc.get('restoreVia') or '') == 'tool-then-kit':
             if not dc.get('rollback'):
                 return 'restoreVia tool-then-kit needs db.rollback, the DB is unchanged by the kit'
@@ -493,7 +496,8 @@ def restore_db(e, m, schemas, plan, use_tool=False):
             return f'row flashback failed: {first_line(x)}'
         RESTORE_FALLBACK += [f for f in _x(fb.get('fallback')) if f.get('table') not in ex]
         if _x(fb.get('refused')):
-            return f"row flashback refused: {'; '.join(str(r) for r in _x(fb.get('refused'))[:3])}"
+            wrote = use_tool or dc.get('restoreVia') == 'tool-then-kit' or any(plan.get(k) for k in ('renames', 'steps', 'drops', 'objectDrops', 'objects'))
+            return f"row flashback refused{'' if wrote else ', the DB is unchanged by the kit'}: {'; '.join(str(r) for r in _x(fb.get('refused'))[:3])}"
         if not fb.get('applied'):
             return f"row flashback failed: {fb.get('error') if fb.get('error') is not None else ''}"
         no_rows = False   # recorded undone only now: a failed flashback recorded it and the next restore skipped the range

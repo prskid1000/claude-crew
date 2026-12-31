@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-764 train worker · L767-955 restore and record · L958-1374 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-767 train worker · L770-958 restore and record · L961-1377 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -562,7 +562,10 @@ def _train_restore_mark(c, rsvcs):
         if rp.get('refused'):
             err = f"the restore plan refuses it: {'; '.join(list(rp['refused'])[:3])}"
         else:
-            phase(f"restore to {rel_mark}: {len(rp.get('steps') or [])} structure step(s), roll back of the release", c.block, c.affected)   # state.prune: a worker that dies here raises the alarm
+            try:   # state.prune: a worker that dies here raises the alarm
+                phase(f"restore to {rel_mark}: {len(rp.get('steps') or [])} structure step(s), roll back of the release", c.block, c.affected)
+            except Exception as ex:   # the restore still runs
+                c.notes.append(f'the restore phase was not saved: {first_line(ex)}')
             began = True
             err = db.restore_db(e, rm, sch, rp)
     except Exception as ex:

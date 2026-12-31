@@ -704,7 +704,7 @@ def test_structure_compare_skips_the_system_tablespace():
 def test_a_failed_restore_of_a_roll_back_raises_the_alarm(monkeypatch):
     """A restore that failed part way in a release's roll back is the half-restored alarm of status and supervise; one that never began is a
     note; a later roll back, good or not, leaves the alarm of an older mark."""
-    from envy.lib import daemon, db, shared_builds, state
+    from envy.lib import config, daemon, db, shared_builds, state
     st = _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3'}]})
     monkeypatch.setattr(db, 'get_mark_scopes', lambda e, m: ['adm'])
     monkeypatch.setattr(shared_builds, 'get_restore_plan', lambda *a: {})
@@ -727,6 +727,25 @@ def test_a_failed_restore_of_a_roll_back_raises_the_alarm(monkeypatch):
         st['marks'] = marks
         daemon._train_restore_mark(c, [])
         assert c.flag['restored'] and why in c.notes[-1] and not st['halfRestored']
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    for p, had, left in ((at[0], None, 'release-3'), (at[0], old, 'm0'), ('restore to m2: 1 structure step(s), 2 row change(s)', old, 'm2')):   # its worker died in it
+        s = {'leases': {}, 'holds': {}, 'notices': {}, 'requests': [], 'train': {'id': 't1', 'phase': p, 'at': '2026-01-01T00:00:00Z'}, 'halfRestored': had}
+        state.prune(s, 'shop')
+        assert not s['train'] and s['halfRestored']['mark'] == left, (p, had)
+
+
+def test_a_roll_back_restores_when_its_phase_is_not_saved(monkeypatch):
+    from envy.lib import daemon, db, shared_builds, state
+    _mem_state(monkeypatch, state, {'marks': [{'name': 'release-3'}]})
+
+    def no_lock(*a):
+        raise TimeoutError('could not lock')
+    ran = []
+    for o, n, v in ((db, 'get_mark_scopes', lambda e, m: ['adm']), (shared_builds, 'get_restore_plan', lambda *a: {}), (db, 'restore_db', lambda *a: ran.append(1)), (daemon, 'phase', no_lock)):
+        monkeypatch.setattr(o, n, v)
+    c = types.SimpleNamespace(e='shop', notes=[], rel_mark='release-3', flag={}, block=[], affected=[])
+    daemon._train_restore_mark(c, [])
+    assert ran and any('db restored to mark release-3' in n for n in c.notes), c.notes
 
 
 def test_a_state_that_cannot_be_read_is_not_written_over(monkeypatch, tmp_path):
@@ -762,7 +781,7 @@ def test_a_second_data_fix_keeps_the_undo_of_the_first(monkeypatch):
     assert [m['name'] for m in st['marks']] == ['release-1', *names[1:]]
 
 
-@pytest.mark.parametrize('case', ['events', 'no-schemas', 'no-hook'])
+@pytest.mark.parametrize('case', ['events', 'pause', 'refused', 'no-schemas', 'no-hook'])
 def test_a_restore_that_stops_before_its_first_change_says_so(monkeypatch, case):
     from envy.lib import config, db, db_presets, state
     ran = []
@@ -771,9 +790,13 @@ def test_a_restore_that_stops_before_its_first_change_says_so(monkeypatch, case)
         ran.append(q.split()[0])
         if case == 'events':
             raise RuntimeError('gone away')
-        return []
+        if case == 'pause' and 'DISABLE' in q:
+            raise RuntimeError('Access denied')
+        return [['adm', 'ev1']] if case == 'pause' and 'EVENTS' in q else []
     _mem_state(monkeypatch, state, {})
-    for o, n, v in ((db, 'snap_on', lambda e: False), (config, 'get_env_cfg', lambda e: {'db': {'restoreVia': 'tool-then-kit'}}), (db_presets, 'db_sql', sql),
+    monkeypatch.setattr(config, 'event', lambda *a, **k: None)
+    monkeypatch.setattr(db_presets, 'run_db_flashback', lambda *a: {'refused': ['x']})
+    for o, n, v in ((db, 'snap_on', lambda e: False), (config, 'get_env_cfg', lambda e: {'db': {} if case == 'refused' else {'restoreVia': 'tool-then-kit'}}), (db_presets, 'db_sql', sql),
                     (db_presets, 'get_db_pos', lambda e: 'b.1:9')):
         monkeypatch.setattr(o, n, v)
-    assert 'the DB is unchanged' in db.restore_db('shop', {'name': 'm1'}, [] if case == 'no-schemas' else ['adm'], {}) and set(ran) <= {'SELECT'}
+    assert 'the DB is unchanged' in db.restore_db('shop', {'name': 'm1'}, [] if case == 'no-schemas' else ['adm'], {}) and set(ran) <= ({'SELECT', 'ALTER'} if case == 'pause' else {'SELECT'})
