@@ -1123,7 +1123,7 @@ def _merge_on_green(c, iid, url, made, ahead):
         except Exception:   # noqa: BLE001 (a learned value never fails the merge)
             pass
     if done.get('state') != 'merged' and khost._downs() > down:
-        print(f"deploy MR {url} merge UNKNOWN: the host did not answer ({khost.LAST_ERROR}); it may have merged: run the same command again")
+        print(f"deploy MR {url} merge UNKNOWN: the host did not answer ({khost.LAST_ERROR or err}); it may have merged: run the same command again")
         return 1
     if done.get('state') != 'merged':
         print(f"deploy MR {url} merge FAILED (state {done.get('state')}): merge it by hand ({c['dmm_text']})")

@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-673 supervise"""
+Sections: L16-676 supervise"""
 import contextlib, datetime, json, re, subprocess
 import os.path as osp
 
@@ -326,11 +326,14 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     cfg_hold = config.split_list(_ls(config.setting('deploy.hold', [])))
 
     def wait_of(t, d):
-        at = at_of(d)   # only the note of where it was said is cut (a time up to then): it is no time of the wait
+        at = at_of(d)   # the note of where it was said is no time of the wait, unless the answer names no other and the note's is still to come
         note = r'(?i)[\s.,;(]*\bowner(?:\s+(?:said|says|chat|via|askuser\w*|in|at))*\s+(\d{4}-\d\d-\d\d)\b(?:[ T,]+(?:at\s+)?(\d\d?:\d\d(?::\d\d)?(?:\s*[ap]\.?m\b)?))?(?:\s*(?:ist|utc|z)\b)?\)?'
         la = at.astimezone()
         said = lambda n: (n[1], wait_clock(n[2]) or (0, 0)) <= (la.date().isoformat(), (la.hour, la.minute))
-        ans = re.sub(note, lambda n: ' ' if said(n) else n[0], answer_text(d.get('answer'))).strip()
+        full = re.sub(r'(\d{4}-\d\d-\d\d)T(?=\d)', r'\1 ', answer_text(d.get('answer')))
+        ans = re.sub(note, ' ', full).strip()
+        if not (wait_clock(ans) or wait_day(ans, la.date())):
+            ans = re.sub(note, lambda n: ' ' if said(n) else n[0], full).strip()
         m = wait_clock(ans)
         day = wait_day(ans, la.date())
         if m or day:

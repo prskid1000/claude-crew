@@ -745,6 +745,7 @@ def test_a_busy_check_that_failed_is_not_idle():
 
 
 @pytest.mark.parametrize('down,said,code,then', [(False, 'merge REFUSED by the host: 405', 1, 'opened'), (True, 'merge UNKNOWN', 1, 'opened'),
+                                                 ('merge', 'merge UNKNOWN: the host did not answer (405)', 1, 'opened'),   # the reads after it work
                                                  (False, 'merge commit abc', 0, 'merged')])
 def test_a_merge_call_that_failed_is_named(kit_env, monkeypatch, capsys, down, said, code, then):
     """N55: a refusal stops at once; a lost network says nothing about the merge."""
@@ -754,9 +755,10 @@ def test_a_merge_call_that_failed_is_named(kit_env, monkeypatch, capsys, down, s
 
     def invoke(verb, a=None, no_memo=False):
         calls.append(verb)
-        if verb == 'mr.merge' or down and 'mr.merge' in calls:
+        if verb == 'mr.merge' or down is True and 'mr.merge' in calls:
             dm.khost._fail('405', down)
             return None
+        dm.khost.LAST_ERROR = ''
         return {'state': then if 'mr.merge' in calls else 'opened', 'sha': 's', 'merge_commit_sha': 'abc', 'detailed_merge_status': 'mergeable'}
     monkeypatch.setattr(dm.khost, 'invoke', invoke)
     monkeypatch.setattr(pg, 'wait_backoff', lambda *a: None)

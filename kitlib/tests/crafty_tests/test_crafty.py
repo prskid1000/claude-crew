@@ -558,7 +558,7 @@ def test_tracker_flags(kit_env, capsys):
         assert tracker_verb._tracker(['comments', 'T1']) == 0
         top, *body, end = capsys.readouterr().out.strip().splitlines()
         c = json.loads('\n'.join(body))[0]
-        assert top.startswith(end[7:]) and end[7:16] == 'UNTRUSTED'
+        assert end == f'end of {top[:21]}' and top[:9] == 'UNTRUSTED'
         assert c['chars'] == 700 and len(c['head']) < 300 and 'comments T1 -Full' in c['full']
         assert tracker_verb._tracker(['comments', 'T1', '-Full']) == 0
         assert json.loads(capsys.readouterr().out)[0]['text'] == 'y' * 700
