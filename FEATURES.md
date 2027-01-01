@@ -1,7 +1,7 @@
 # Features and switches
 Sections: L10-17 How to set a switch · L19-26 Coordination · L28-30 Build, test and deploy · L32-57 Guard ·
-  L59-70 Notes, resources, dashboard and adapters · L72-78 Roles · L80-88 Modes · L90-187 Switches ·
-  L189-207 Switches outside the settings catalog
+  L59-70 Notes, resources, dashboard and adapters · L72-78 Roles · L80-88 Modes · L90-188 Switches ·
+  L190-208 Switches outside the settings catalog
 
 Every on / off, mode and adapter switch, by area; numbers live in `skills/crafty/references/configuration.md` and
 `bossy.py param show`. The setup interview reads "Roles", "Modes" and "Switches" at run time, so editing a row changes its
@@ -185,6 +185,7 @@ Sorted by area; in Values the default comes first.
 | `devices.snapshotSave` | phones | false / true | machine | emulator rewrites its snapshot on close | test, lead | `devices.type!=none` | |
 | `steps.dev.localOnFail` | local env | hold / ask | org | after failed local rounds: Draft MRs or an owner ask | dev, lead | `localEnv.envs` | manual: ask · semi-auto: ask |
 | `steps.dev.localStrong` | local env | on / off | org | one more round on a stronger model | dev, lead | `localEnv.envs` | |
+| `localEnv.idle.enabled` | local env | true / false | org | stop a service nobody holds after its idle time | lead | `localEnv.envs` | |
 
 ## Switches outside the settings catalog
 | Switch | Values | Where | Effect |
