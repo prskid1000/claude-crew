@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-652 helpers · L655-907 check · L910-987 verbs · L990-1114 handoffs"""
+Sections: L18-652 helpers · L655-906 check · L909-986 verbs · L989-1113 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -806,8 +806,7 @@ def _leave(a, d, stale):
     if not a['force'] and not paused:
         ck = outcomes.leave_check(f)
         if ck:
-            util.emit(ck)
-            return 1
+            return _refused(1, ck)
     left, cut = {}, bool(a['force'] and not a['session'] and not handoff and not paused and units.is_open(mine))   # forced for a quiet or gone agent: its open unit is cut, not done
 
     def ch(x):
