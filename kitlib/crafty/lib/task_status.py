@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-567 status roles"""
+Sections: L17-568 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -419,6 +419,7 @@ def complete_status_write(id, status, r, was, back):
     try:
         tf = task_file(id)
         x0 = _d(read_state(tf))
+        update_task_index(id, lambda x: x.__setitem__('kitStatus', status))   # finalize: the kit's own write is no person's move
         cur = tracker_status_key(_s(was.get('status')), _s(was.get('list'))) if was.get('status') else ''
         if (status == 'failedTesting' or back_reopen(status, cur, back)) and open_subtasks(was):   # the rollup never lifts a QA reopen; a subtask's move does; out of failed testing its fix
             update_task_index(id, lambda x: x.__setitem__('backAt', kit_stamp()))

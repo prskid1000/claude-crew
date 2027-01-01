@@ -1,6 +1,6 @@
 """Task text gaps, track lines, kit key ids, task order and linked files (moved from task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-253 order · L256-404 files"""
+Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-256 order · L259-407 files"""
 import contextlib, io, os, re
 import os.path as osp
 
@@ -144,10 +144,12 @@ def set_task_order(task, waits_on, wave='', off=()):
     """Persist task dependencies/wave via native tracker order or `<!-- kit:order -->` section. off: ids it no longer waits on
     (the other links and the wave stay)."""
     off = [x for x in (_s(w).strip() for w in off or []) if x]
-    nat, wave, left = [], _s(wave).strip(), []
+    nat, wave, left, odd, had = [], _s(wave).strip(), [], [], []
     if off:
         tracker.clear_memo(task)
         now = task_waits_on(task)
+        had = now['waitsOn']
+        odd = [x for x in off if x not in had]
         waits_on, wave = [*now['waitsOn'], *(waits_on or [])], wave or now['wave']
     waits_on = list(dict.fromkeys(x for x in (_s(w).strip() for w in waits_on or []) if x and x != task and x not in off))
     if off and tracker.tr_can('dependencies'):
@@ -190,6 +192,7 @@ def set_task_order(task, waits_on, wave='', off=()):
         update_task_index(task, lambda x: x.__setitem__('order', {'waitsOn': waits_on, 'wave': wave}))
     how = ' + '.join(([f"native {', '.join(nat)}"] if nat else []) + (['description'] if ln else []))
     still = f"; still linked, remove by hand in the tracker: {', '.join(left)}" if left else ''
+    still += f"; not linked: {', '.join(odd)} (it waits on: {', '.join(had) or 'nothing'})" if odd else ''
     return f"order of {task}: waits on {', '.join(waits_on) if waits_on else 'nothing'}{f' · {wave}' if wave else ''} ({how}){still}"
 
 

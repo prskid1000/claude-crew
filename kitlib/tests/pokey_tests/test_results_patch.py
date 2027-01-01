@@ -478,6 +478,12 @@ def test_an_unread_change_list_proves_no_path_absent(monkeypatch):
         monkeypatch.setattr(host, 'invoke', lambda v, a, **k: ch)
         it, _, left = prepare._item_for('t', {}, 'n', '', {'target': 'test', 'rules': [{'pathRegex': '^api/', 'target': 'hm'}], 'by_deploy': [], 'local': ''}, None)
         assert it is None and why in left, left
+    from _kit import tracker
+    monkeypatch.setattr(host, 'invoke', lambda v, a, **k: {'changes': [{'new_path': 'api/x'}]})
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {})
+    monkeypatch.setattr(tracker, 'tr_can', lambda c: False)
+    it, _, left = prepare._item_for('t', {'status': 'in test'}, 'n', '', {'target': 'test', 'rules': [{'pathRegex': '^api/', 'target': 'test'}], 'by_deploy': [], 'local': ''}, None)
+    assert it and it['subtasks'][0]['status'] == 'in test', left   # finalize compares it with the status at publish
 
 
 def test_prepare_group_resolves_by_deployment(monkeypatch, tmp_path):

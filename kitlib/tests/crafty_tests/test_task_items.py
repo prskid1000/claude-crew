@@ -345,3 +345,23 @@ def test_a_waits_on_link_can_be_taken_off(kit_env, monkeypatch):
     out = tf.set_task_order('T1', [], '', ['B', 'S'])
     assert links == ['A', 'S'] and tf.task_waits_on('T1')['waitsOn'] == ['A', 'S'] and 'Waits on' not in desc[-1] and desc[-1].startswith('Text')
     assert out.endswith('remove by hand in the tracker: S'), out
+    assert "not linked: #9 (it waits on: A, S)" in tf.set_task_order('T1', [], '', ['#9'])
+
+
+def test_clickup_takes_a_dependency_off(monkeypatch):
+    from _kit.vendors import tracker_clickup as CU
+    sent = []
+    monkeypatch.setattr(CU.T, 'DRY', False)
+    monkeypatch.setattr(CU, '_view_json', lambda i: {'dependencies': [{'task_id': 'T1', 'depends_on': 'A'}, {'task_id': 'T1', 'depends_on': 'B'}]})
+    monkeypatch.setattr(CU, 'rest', lambda m, u, b, w: sent.append((m, u.split('/task/')[1])))
+    assert CU.dependencies({'id': 'T1', 'on': [], 'off': ['B', 'X']}) == ['A'] and sent == [('DELETE', 'T1/dependency?depends_on=B')], sent
+
+
+def test_order_apply_passes_the_links_to_take_off(monkeypatch, tmp_path):
+    from crafty.lib import task_items as ti, tracker_verb
+    got, f = [], tmp_path / 'o.json'
+    f.write_text('{"tasks": [{"task": "T1", "off": ["B"]}]}', encoding='utf-8')
+    monkeypatch.setattr(ti, 'set_task_order', lambda *a: got.append(a) or '')
+    monkeypatch.setattr(ti, 'task_order', lambda p: {})
+    tracker_verb.tracker_('order', 'P', '-Apply', str(f), '-Json')
+    assert got == [('T1', [], '', ['B'])], got

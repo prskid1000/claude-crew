@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-749 publish"""
+Sections: L16-757 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -358,7 +358,7 @@ class _Publish:
         if qf == 'none':
             rec['keptOpen'] = 'process.qaResult.fail none: status kept'
             return
-        if held := self.moved(st):
+        if held := self.moved(st):   # not read: a failure is still written
             rec['keptOpen'] = held
             return
         if qf == 'reopen':
@@ -403,17 +403,25 @@ class _Publish:
             rec['keptOpen'] = 'the tracker refused the failedTesting status (see warning)'
 
     def moved(self, st):
-        """Why the status stays: a person moved the task since the test (on hold; else neither the status it was tested in, st['status'],
-        nor a later step of the flow); '' = not moved."""
+        """Why the status stays: a person moved the task since the test. No move: the status it was tested in (st['status']), the kit's own
+        last write (tracking kitStatus), a later step of the flow, closed (a later FAIL reopens it); on hold always stays; '' = not moved, None = status not read."""
         from _kit import tracker
+        from _kit.jsonio import read_tracking
 
         def read():
             tracker.clear_memo(st['id'])
-            now = s((tracker.get_task(st['id']) or {}).get('status'))
-            if not now or not tracker.status_is(now, ['onHold']) and (now.lower() == s(st.get('status')).lower() or tracker.status_is(now, ['promoted', 'inTest', 'failedTesting', 'closed'])):
+            t = tracker.get_task(st['id'])
+            if not t:
+                return None
+            now, tested = s(t.get('status')), s(st.get('status'))
+            if not now:
                 return ''
-            return f"moved to {now} since the test: status kept"
-        return self.try_say(read, f"read the status of {st['id']}") or ''
+            wrote = s(((read_tracking().get('tasks') or {}).get(s(st['id'])) or {}).get('kitStatus'))
+            later = ['closed', *(['inTest'] if not tracker.status_is(tested, ['closed']) else []), *(['promoted'] if not tracker.status_is(tested, ['inTest', 'closed']) else [])]
+            if not tracker.status_is(now, ['onHold']) and (now.lower() in (tested.lower(), wrote.lower()) or tracker.status_is(now, [*later, *([wrote] if wrote else [])])):
+                return ''
+            return f"moved to {now} since the test: status kept" if tested or tracker.status_is(now, ['onHold']) else f'its status at the test is not recorded (now {now}): status kept'
+        return self.try_say(read, f"read the status of {st['id']}")
 
     def fail_kids(self, rec, st, again=False):
         """A parent and its subtasks follow one result (owner, 2026-11-19); not read or not set: rec.kidsLeft, the next finalize tries again."""
@@ -540,8 +548,8 @@ class _Publish:
             why = '; '.join(rec['known'] + ([f"{new}: {rec['bug'] or 'another bug'}"] if new else []) + ([f'{out}: out of scope'] if out else []))
             rec['keptOpen'] = f'no check passed ({why}): never closed as tested, retest after the fix'
             return
-        if held := self.moved(st):
-            rec['keptOpen'] = held
+        if (held := self.moved(st)) != '':   # never closed unseen
+            rec['keptOpen'] = held or 'its status could not be read: status kept, run finalize again'
             return
         cs = try_say(lambda: s(tracker.set_status(st['id'], self.close_status)), f"close {st['id']}")
         if s(cs).startswith('SKIPPED'):

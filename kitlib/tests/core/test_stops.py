@@ -39,6 +39,8 @@ def test_stop_all_lets_reads_through_and_refuses_every_write(fake):
     assert stops.push('.', 'origin', 'x', branch='x').code == 1
     with pytest.raises(stops.Stopped):   # `dependencies` reads, but sets the links it is given
         adapters.invoke('tracker', 'fk', 'dependencies', {'id': 'T1', 'on': ['T2']})
+    with pytest.raises(stops.Stopped):   # and removes the ones in off
+        adapters.invoke('tracker', 'fk', 'dependencies', {'id': 'T1', 'off': ['T2']})
     stops.clear_stops([s['id']])
     assert adapters.invoke('tracker', 'fk', 'comment', {'id': 'T1'}) == 'comment'
 

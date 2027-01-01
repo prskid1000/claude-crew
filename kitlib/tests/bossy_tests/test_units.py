@@ -745,3 +745,14 @@ def test_a_passed_ci_job_never_closes_a_task_on_hold(monkeypatch):
     monkeypatch.setattr(tracker, 'status_is', lambda st, ks: st in ks)
     monkeypatch.setattr(tracker, 'set_status', lambda *a: done.append(a))
     assert oc.close_ci_task('T1', {'branch': 'main'}, [])['state'] == 'wait' and not done
+
+
+def test_a_ci_task_on_hold_is_neither_promoted_nor_closed(failed_task, monkeypatch):
+    """N512: the onMerged moves ran before close_ci_task's own look, so a held CI task was promoted, then closed."""
+    from bossy.lib import outcomes, track
+    st, sets = failed_task[0], failed_task[2]
+    st['F1'] = 'on hold'
+    monkeypatch.setattr(outcomes, 'ci_task', lambda t: {'branch': 'main', 'job': 'unit'})
+    t = track._Track({**track._FLAGS, 'detail': True}, {}, [])
+    t.promote(t.load('F1'), [])
+    assert not sets and 'on hold' in t.out[-1], t.out
