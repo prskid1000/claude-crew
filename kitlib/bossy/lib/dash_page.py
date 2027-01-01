@@ -2,7 +2,7 @@
 band, the Performance band (format_delivery_html), their day rows and the page CSS / JS (byte-equal pages).
 Moved from supervise_resources.py (data: write_supervise_html) and outcomes.py; both re-export the names.
 Usage: imported by dash_live (write_dash_files); no CLI of its own. Exit codes: none (library).
-Sections: L17-49 rows · L52-739 page · L742-942 delivery · L945-1313 page assets
+Sections: L17-49 rows · L52-740 page · L743-943 delivery · L946-1314 page assets
 """
 import datetime, glob, json, os, re
 import os.path as osp
@@ -377,7 +377,7 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         p7 = lambda vs: ss.compact_num(max(nn(vs))) if nn(vs) else '—'
         h_rows = [{'n': 'Sweep time (s)', 'mk': 'sweep-day', 'sub': f"now {fmt(nw.get('secs'))} s" if nw.get('secs') else None,
                    'title': "seconds per sweep, the day's average; 7 d: over all its sweeps" + (f" · slowest step now: {ps(nw.get('slow'))}" if nw.get('slow') else ''), 'v': sw, 't': a7([num(x['secs']) for x in lv if x.get('secs') is not None and d_of(x.get('at')) in d7]), 'keep': True},
-                  {'n': 'agents failed', 'mk': 'agents-failed-day', 'title': 'agents that signed off as failed, blocked or in error (a crashed agent signs off nothing); 7 d: sum', 'v': fd, 't': s7(fd), 'cls': 'fh l-act'},
+                  {'n': 'agents failed', 'mk': 'agents-failed-day', 'title': 'agents that crashed, or left the board failed, blocked or in error; 7 d: sum', 'v': fd, 't': s7(fd), 'cls': 'fh l-act'},
                   {'n': 'agents finished', 'mk': 'agents-left-day', 'title': 'agents that left the board (any status); 7 d: sum', 'v': lf, 't': s7(lf)}]
         kt = st.get('tests') or {}
         if kt and kt.get('byDay'):   # kit tests: short rows, numbers in the cell, detail in its tooltip (kitbag.py tests stats byDay)
@@ -416,7 +416,8 @@ def format_supervise_html(j, pages=None, parts=False, only=()):
         for dr in h_rows + r_tot:
             dr['d'] = d7   # Trends aligns the rows by date
         fd_w = sorted([{'d': d7[i], 'n': ii} for i in range(7) for ii in [rnd(num(fd[i]))] if ii], key=lambda x: -x['n'])[:1]
-        kh_ex = f"{s7(fd)} agents failed, most on {fd_w[0]['d']} ({fd_w[0]['n']})" if fd_w else 'no agent signed off as failed (crashes are not counted here)' if nn(fd) else 'agents failed: no data'
+        sg = signals_per_day(d7)
+        kh_ex = (f"{s7(fd)} agents failed or crashed, most on {fd_w[0]['d']} ({fd_w[0]['n']})" if fd_w else 'no agent failed or crashed' if nn(fd) else 'no data on failed agents') + (f' · {s7(sg)} new signals' if nn(sg or []) else '')
         day_more = (list(ss.qa_day_rows(h, st.get('qa')) or []) + list(testplan.plan_day_rows(st.get('plan')) or []) + list(up.get('dayRows') or []) + coord_day_row(j.get('sessionHistory'), d7)
                     + [{'hd': 'Kit health', 'g': 'kit', 'ex': e(kh_ex), 'pick': [{'l': 'agents failed', 'mk': ['agents-failed-day']}, {'l': 'new signals', 'd': d7, 'v': sg}]}] + h_rows + list(ss.disk_day_rows(h, st.get('writes'), disk_w, d_days) or [])
                     + list(ss.repo_day_rows(h, st.get('repos'), st.get('sync'), lv, d7, r_tot) or []))

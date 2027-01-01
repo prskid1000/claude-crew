@@ -4,7 +4,7 @@ status -Json (never the env's state files) except the controller beat (status wa
 Hooks (bossy.lib.hooks): supervise_prefetch_local_env, supervise_guard_local_env, supervise_flags_local_env (sw = the Sweep: now,
 state, within, deadline), cpu_groups_local_env, status_wait_local_env (status rows).
 Usage: imported by the hooks, no CLI. Exit codes: none (library).
-Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-277 spike · L280-615 status · L618-637 waits · L640-653 cpu
+Sections: L20-63 helpers · L66-142 logs · L145-198 rows · L201-277 spike · L280-617 status · L620-639 waits · L642-655 cpu
 """
 import contextlib, datetime, json, os, re, socket, subprocess, time
 import os.path as osp
