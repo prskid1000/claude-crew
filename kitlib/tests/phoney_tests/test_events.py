@@ -97,8 +97,13 @@ def test_stop_ends_only_adb_processes_and_keeps_the_state_until_the_sidecar_is_w
     monkeypatch.setattr(ev, 'swarm_config', lambda: {'adb': 'adb', 'events': True, 'out': str(tmp_path)})
     monkeypatch.setattr(ev, 'exe', lambda path, args=(), timeout=120, cwd=None: [])
     monkeypatch.setattr(ev, 'stop_process', stopped.append)
-    monkeypatch.setattr(ev, 'start_detached', lambda *a, **k: 11)
+    pids = iter([11, 12])
+    monkeypatch.setattr(ev, 'start_detached', lambda *a, **k: next(pids))
+    st = tmp_path / 'events-emulator_5554'   # a capture left over: one adb, one other program, one dead
+    st.mkdir()
+    (st / 'state.json').write_text('{"touch": "0", "pids": [11, 12, 13]}', encoding='utf-8')
     ev.events('start', serial='emulator-5554')
+    assert stopped == [11]
     out = str(tmp_path / 'r.mp4')
 
     def full(*a):
@@ -109,7 +114,7 @@ def test_stop_ends_only_adb_processes_and_keeps_the_state_until_the_sidecar_is_w
     monkeypatch.setattr(ev, 'write_atomic', real)
     ev.events('stop', serial='emulator-5554', out=out)   # the retry still has the capture's times
     wrote = (tmp_path / 'r.mp4.events.json').read_bytes()
-    assert stopped == [11] * 4   # both pids, by the failed stop and by the retry
+    assert stopped == [11] * 3   # the adb one of the two, by the failed stop and by the retry
     with pytest.raises(Exception, match='no capture is running'):
         ev.events('stop', serial='emulator-5554', out=out)
     assert (tmp_path / 'r.mp4.events.json').read_bytes() == wrote
