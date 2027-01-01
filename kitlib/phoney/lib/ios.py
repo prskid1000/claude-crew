@@ -108,7 +108,7 @@ def up(*, count: int = 0, lanes: list = None, cold_boot: bool = False, mode: Lit
 @cli.aliases(lanes=['Lane'])
 @throws('Down')
 def down(*, lanes: list = None, keep_browsers: bool = False):
-    """Shut down Simulator lanes (-Lanes, default all) and kill headless browsers unless -KeepBrowsers."""
+    """Shut down Simulator lanes (-Lanes, default all not leased). Headless test browsers are killed only by a down of all, unless -KeepBrowsers."""
     lanes, failed = [resolve_lane(x) for x in split_list(as_list(lanes)) if x], []
     for l in [x for x in swarm_config()['lanes'] if not lanes or x.get('name') in lanes]:
         name, serial = l.get('name'), lane_serial(l)
