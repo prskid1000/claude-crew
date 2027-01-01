@@ -368,3 +368,15 @@ def test_a_repos_own_stricter_mode_holds_every_gate(monkeypatch):
     assert [proof.proof_cmd(['U', '--repo', f'grp/{r}']) for r in ('web', 'api')] == [1, 0]   # a task with no tracked MR yet
     goal = {'checks': [{'id': 'T1', 'channel': 'api'}]}
     assert ['no case of it passed' in str(proof.proof_gaps(goal, t)) for t in ('W', 'A')] == [True, False]
+    monkeypatch.setattr(dp, 'local_pass', lambda t: (None, '')), monkeypatch.setattr(dp, 'need_docs', set)
+    assert 'local test loop' in dp._finish_strict({'task': 'W', 't': {}, 'ts': {}})[1]   # the callers name the task
+    head = dp.human_head()
+    with pytest.raises(SystemExit, match='its local test loop'):
+        dp._check_doc('testing-doc', 'W', 'x.md', f'| {" | ".join(head)} |\n|{"---|" * len(head)}\n')
+    class Any(NS):
+        def __getattr__(self, name):
+            return lambda *a, **k: ''
+    seen = []
+    monkeypatch.setattr(pc, 'DT', Any(CFG=cfg, step=step, VERBS={'proof': seen.append}, docs=list, doc_section_gaps=lambda *a: [], MR_SECTIONS=[], FOOTER='', TAG='', KIT_DIR=dp.KIT_DIR, local_pass=dp.local_pass, cfg=lambda k, d=None: d))
+    pc.context('U', 't', 'b', ref='grp/web!1')
+    assert seen == [['U', '--repo', 'grp/web']]
