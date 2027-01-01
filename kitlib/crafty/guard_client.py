@@ -6,7 +6,7 @@ Exit codes: the guard's (0 its answer · 2 blocked); a guard crash (any other ex
 logged as guard event crash; no answer before the hook timeout = blocked (retry the call), logged as event timeout (path warm | plain).
 KIT_GUARD_WARM=0: always the plain path. KIT_GUARD_BYPASS=1 (owner only, while the guard is fixed): a crash lets the call through.
 KIT_GUARD_TIMEOUT_MS, KIT_GUARD_SCAN_MB: tests only. Starts on every tool call: stdlib only at the top, the settings layers on use.
-Sections: L27-144 crash · L147-274 plain · L277-371 warm · L374-512 context · L515-614 waits
+Sections: L27-144 crash · L147-280 plain · L283-377 warm · L380-518 context · L521-620 waits
 """
 import json, os, re, sys, time, zlib
 import os.path as osp
@@ -227,9 +227,15 @@ def _late(t, res, first):
     t.join()
     r = warm_answer(res)
     if r and first.acquire(blocking=False):   # never released: the other side stands still until the process ends
-        for p in COLD:
-            p.kill()
-        _exit(*r)
+        try:
+            for p in COLD:
+                try:
+                    p.kill()
+                except OSError:
+                    pass
+            _exit(*r)
+        finally:
+            os._exit(2)   # the answer did not go out: blocked, and the other side never waits on a dead thread
 
 
 def plain(start, late=None):

@@ -44,7 +44,7 @@ Evidence to `crafty.py dir -Agent <id> -Kind evidence -Item <env>`; `board check
    - Start each `start now` target (`-Agent <you>`), then `bossy.py deploy watch -Env <env> -Started <name>=<merge sha>` as ONE
      background command (no Monitor); a target added: stop the old watch, start one with every target.
    - START -> start it, watch again. DONE -> step 5 for that target while the rest run (no CI run: `deploy run` marks it;
-     else `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`). HOST BUSY: watch again.
+     else `-Finished <name>=success|failed`; nothing to deploy: `=skipped -Note <why>`). HOST BUSY: as it says.
      FAILED -> step 6 for it (dependents HELD). `UNRESOLVED`: stop it, report its worktree and files.
 5. **Verify** (every deploy): test env: `pokey.py deployed -Mrs <refs> -Detail` = DEPLOYED or N/A (MANUAL resolved);
    production: the org rules' version check, services active; both: `bossy.py deploy health -Env <env>` exit 0, `probe` URLs
