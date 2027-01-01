@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L18-79 steps · L82-175 merge order · L178-422 gate · L425-587 process docs · L590-604 waits · L607-661 api budget ·
-  L664-1157 deploy words
+Sections: L18-79 steps · L82-175 merge order · L178-422 gate · L425-587 process docs · L590-604 waits · L607-662 api budget ·
+  L665-1158 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -642,15 +642,16 @@ def api_beat_flag():
     """End the beat: ledger and memo dropped; over supervise.apiCallsPerBeat -> one WATCH naming the top 3 callers, else None."""
     import shutil
     calls = api_calls()
-    with contextlib.suppress(OSError):
-        os.remove(os.environ.pop('KIT_API_LEDGER', ''))
+    ld = os.environ.pop('KIT_API_LEDGER', '')
     if os.environ.get('KIT_API_BEAT'):
         shutil.rmtree(osp.join(paths.kit_path('cache'), 'api-memo', os.environ.pop('KIT_API_BEAT')), ignore_errors=True)
     params.add_obs('supervise.apiCallsPerBeat', len(calls))
     cap = params.num('supervise.apiCallsPerBeat')
+    with contextlib.suppress(OSError):   # over the cap: its ledger stays, to name who read which MR
+        os.replace(ld, osp.join(osp.dirname(ld), 'api-over-budget.txt')) if len(calls) > cap else os.remove(ld)
     by = {}
     for c in calls:
-        p = (c.split(' ', 2) + ['', ''])
+        p = (c.split('\t')[0].split(' ', 2) + ['', ''])
         k = f'{p[2]} ({p[1]})'   # the verb too: the WATCH names what to cache
         by[k] = by.get(k, 0) + 1
     API_TOP[:] = [f'{k} {n}' for k, n in sorted(by.items(), key=lambda x: -x[1])[:6]]   # the calls log's sweep line: every beat measurable

@@ -3,7 +3,7 @@ A vendor module (kitlib/_kit/vendors/<kind>_<name>.py) calls register() at impor
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
 Sections: L14-15 Unsupported · L18-19 register · L27-43 load · L52-54 is_read · L57-61 _unit · L64-92 invoke ·
-  L95-101 add_api_call · L104-112 ttl_get · L115-135 ttl_put · L141-144 _ttl_file · L147-149 _ttl_min · L152-162 has_cap"""
+  L95-105 add_api_call · L108-116 ttl_get · L119-139 ttl_put · L145-148 _ttl_file · L151-153 _ttl_min · L156-166 has_cap"""
 import contextlib, importlib, json, os, re, time
 
 from .config import setting
@@ -74,7 +74,7 @@ def invoke(kind, name, verb, a=None):
         import logging
         logging.warning('%s (%s): no adapter or verb %s (kitlib/crafty/parity.json)', kind, name, verb)
         return None
-    add_api_call(kind, verb)
+    add_api_call(kind, verb, a)
     if is_read(kind, verb, a):
         v = f(a or {}, verb)
     else:   # a write: refused while the owner's stop covers its task, MR or branch
@@ -92,13 +92,17 @@ def invoke(kind, name, verb, a=None):
     return v
 
 
-def add_api_call(kind, verb):
+def add_api_call(kind, verb, a=None):
     """One line in a supervise beat's ledger (KIT_API_LEDGER: process_gates.api_beat_flag counts it); never fails the call."""
     ld = os.environ.get('KIT_API_LEDGER')
     if not ld or kind not in ('git-host', 'ci', 'tracker') or verb in ('url', 'mr.url', 'parseUrl', 'mr.parseRef') or not os.path.exists(ld):
         return   # local verbs; a beat already over (a detached child outlives it): no orphan ledger
+    more = ''
+    if kind != 'tracker' and isinstance(a, dict):   # a host read: its MR (or ref) and the asking verb
+        from .log import CALL
+        more = f"\t{a.get('repo') or ''}!{a.get('n') or a.get('ref') or ''}\t{CALL.get('script')} {CALL.get('verb')}"
     with contextlib.suppress(OSError), open(ld, 'a', encoding='utf-8') as h:
-        h.write(f"{kind} {verb} {os.environ.get('KIT_API_WHO') or 'script'}\n")
+        h.write(f"{kind} {verb} {os.environ.get('KIT_API_WHO') or 'script'}{more}\n")
 
 
 def ttl_get(name, after=0.0):
