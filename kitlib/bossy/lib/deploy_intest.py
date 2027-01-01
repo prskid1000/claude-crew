@@ -3,7 +3,7 @@ Usage: deploy intest [-Apply] [-Quiet] [-Tasks | -Mrs | -Env [-Since]] [-Days 14
  the deploy verb in deploys.py calls mark_in_test; deploys.py re-exports these names).
 Exit codes: 0 ok · 1 failed.
 
-Sections: L16-517 intest"""
+Sections: L16-522 intest"""
 import datetime, json, re, sys, time
 import os.path as osp
 
@@ -121,9 +121,14 @@ def mark_in_test(apply=False, quiet=False, task=(), timeout_sec=100, days=14, fr
         rx = util.task_tag_rx()
         if not own and rx and c not in reached:   # deploy compare already read a reached MR's title and branch
             try:
-                title = str((host.invoke('mr.get', {'repo': host.host_project(rn.split('/')[-1], raw=True), 'n': iid}) or {}).get('title') or '')
-            except Exception:
-                title = ''
+                got = host.invoke('mr.get', {'repo': host.host_project(rn.split('/')[-1], raw=True), 'n': iid})
+                why = '' if got else host.LAST_ERROR or 'no answer'
+            except Exception as e:
+                got, why = None, str(e)
+            if why:
+                out(f'MAP   {c} -> not read: {why}; run it again')
+                continue
+            title = str(got.get('title') or '')
             mm = re.search(rx, title)
             if mm:
                 own = [mm.group('id')]

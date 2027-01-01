@@ -739,3 +739,75 @@ def test_a_busy_check_that_failed_is_not_idle():
         r = subprocess.run([bash], input=(deploys.busy_check(busy) + '\necho RESTART\n').encode(), capture_output=True, timeout=60)   # on stdin, as deploy_restart_ssh sends it
         r.stdout = r.stdout.decode()
         assert r.stdout.strip().startswith(want) and ('RESTART' in r.stdout) == (want == 'RESTART'), (busy, r.stdout, r.stderr)
+
+
+@pytest.mark.parametrize('down,said,code', [(False, 'merge REFUSED by the host: 405', 1), (True, 'merge UNKNOWN', 1)])
+def test_a_merge_call_that_failed_is_named(kit_env, monkeypatch, capsys, down, said, code):
+    """N55: a refusal stops at once; a lost network says nothing about the merge."""
+    from bossy.lib import deploy_merge as dm
+    from crafty.lib import process_gates as pg
+    calls = []
+
+    def invoke(verb, a=None, no_memo=False):
+        calls.append(verb)
+        if verb == 'mr.merge' or down and 'mr.merge' in calls:
+            dm.khost._fail('405', down)
+            return None
+        return {'state': 'opened', 'sha': 's', 'detailed_merge_status': 'mergeable'}
+    monkeypatch.setattr(dm.khost, 'invoke', invoke)
+    monkeypatch.setattr(pg, 'wait_backoff', lambda *a: None)
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config', ''))
+    monkeypatch.setattr(dm.time, 'sleep', lambda s: None)
+    assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == code
+    assert said in capsys.readouterr().out and len(calls) == (32 if down else 2)
+
+
+def test_a_merge_found_done_names_its_commit_and_the_watch(kit_env, monkeypatch, capsys):
+    """N573."""
+    from bossy.lib import deploy_merge as dm
+    monkeypatch.setattr(dm.khost, 'invoke', lambda *a, **k: {'state': 'merged', 'merge_commit_sha': 'abcdef1234'})
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config', ''))
+    assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == 0
+    out = capsys.readouterr().out
+    assert 'merge commit abcdef12' in out and 'pipes -Repo web -Branch staging -Sha abcdef12' in out
+
+
+@pytest.mark.parametrize('answer,day', [('wait until tomorrow 09:00', '2026-12-31'), ('wait until Monday', '2027-01-04'), ('hold till 2027-02-03', '2027-02-03'),
+                                        ('wait 20 min', None)])
+def test_the_day_a_wait_names(answer, day):
+    """N56 (said on Wednesday 2026-12-30)."""
+    import datetime
+    from bossy.lib import deploy_supervise as ds
+    assert str(ds.wait_day(answer, datetime.date(2026, 12, 30))) == str(day)
+
+
+@pytest.mark.parametrize('text', ['A-1 and B-2', 'A-1, B-2', 'A-1 & B-2', 'A-1, and B-2'])
+def test_a_hold_until_tasks_reads_and(text):
+    """N537."""
+    from bossy.lib import deploy_supervise as ds
+    assert ds.deploy_condition(f'hold until tasks {text} merged')['keys'] == ['A-1', 'B-2']
+
+
+def test_an_unread_migration_or_fetch_is_never_harmless(kit_env, tmp_path, monkeypatch):
+    """N326, N53."""
+    from types import SimpleNamespace as NS
+    from bossy.lib import deploy_schedule as s
+    bad = NS(code=1, out='', err='')
+    monkeypatch.setattr(s.util, 'git', lambda *a, **k: bad)
+    assert s.up_to_date({'checkout': str(tmp_path), 'name': 'web'}, {'branch': 'stage', 'from': ['main']}) == ''
+
+
+def test_a_later_run_of_an_older_deploy_job_is_what_is_live(kit_env, tmp_path, monkeypatch):
+    """N290: a rollback by running an older pipeline's deploy job again."""
+    from _kit import host, proc
+    from bossy.lib import deploys
+    from _kit.proc import ExeResult
+    jobs = {1: '2026-12-30T10:00:00Z', 2: '2026-12-30T12:00:00Z'}
+    monkeypatch.setattr(host, 'merged_since', lambda *a: {'7': {'iid': 7, 'sha': 'c7'}})
+    monkeypatch.setattr(host, 'git_fetch', lambda *a: None)
+    monkeypatch.setattr(host, 'invoke', lambda verb, a: [{'id': 1, 'sha': 'new'}, {'id': 2, 'sha': 'old'}] if verb == 'ci.runs'
+                        else [{'name': 'ship', 'status': 'success', 'finished_at': jobs[a['id']]}])
+    asked = []
+    monkeypatch.setattr(proc, 'git', lambda d, *a, **k: asked.append(a) or ExeResult(0, 'c7 commit 9\n' if a[0] == 'cat-file' else 'c7', ''))
+    repo = {'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'env-s', 'branch': 'stage', 'job': 'ship'}]}
+    assert deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s']) == {} and ('rev-list', '--stdin', '^old') in asked

@@ -6,7 +6,7 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1143 mr · L1146-1268 pick · L1271-1334 resume"""
+Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1157 mr · L1160-1285 pick · L1288-1351 resume"""
 import collections, contextlib, glob, itertools, json, os, os.path as osp, re, time
 
 from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
@@ -1040,7 +1040,7 @@ def _open_mr(c, wt, br, old_head, ahead):
 
 
 def _merge_on_green(c, iid, url, made, ahead):
-    to, from_, ha, dmm, rc = c['to'], c['from_'], c['ha'], c['dmm'], c['rc']
+    to, ha, dmm, rc = c['to'], c['ha'], c['dmm'], c['rc']
     if made and made.get('squash') is True and dmm != 'squash':   # squash: a GitLab MR field
         print(f'deploy MR {url} has squash ON (the project forces it?): turn it off, then merge it by hand on green; not merged')
         return 1
@@ -1066,7 +1066,7 @@ def _merge_on_green(c, iid, url, made, ahead):
     state = (cur or {}).get('state')
     if state == 'merged':
         print(f'deploy MR {url} already merged')
-        return 0
+        return _after_merge(c, url, cur, ahead, [])
     if state != 'opened':
         print(f"deploy MR {url} is {state if cur else 'unreadable'}: not merged")
         return 1
@@ -1100,7 +1100,11 @@ def _merge_on_green(c, iid, url, made, ahead):
         print(f'REFUSED deploy merge: {to} is no longer at the {was[0][:8]} of the list, or cannot be read: run it again; {url} not merged')
         return 1
     t0 = time.time()
+    failed, down = khost.fails(), khost._downs()
     done = khost.invoke('mr.merge', {**ha, 'n': iid, 'method': dmm, 'sha': cur.get('sha'), 'deployMr': True}) or {}
+    if not done and khost.fails() > failed and khost._downs() == down:   # the host answered no: asking 30 more times changes nothing
+        print(f"deploy MR {url} merge REFUSED by the host: {khost.LAST_ERROR}; merge it by hand ({c['dmm_text']})")
+        return 1
     for i in range(30):   # the host merges asynchronously: 'opened' for some seconds after an accepted merge call
         if str(done.get('state')) == 'merged':
             break
@@ -1115,14 +1119,24 @@ def _merge_on_green(c, iid, url, made, ahead):
             params.add_obs('deploy.mergeSettleSec', time.time() - t0)
         except Exception:   # noqa: BLE001 (a learned value never fails the merge)
             pass
+    if done.get('state') != 'merged' and khost._downs() > down:
+        print(f"deploy MR {url} merge UNKNOWN: the host did not answer ({khost.LAST_ERROR}); it may have merged: run the same command again")
+        return 1
     if done.get('state') != 'merged':
         print(f"deploy MR {url} merge FAILED (state {done.get('state')}): merge it by hand ({c['dmm_text']})")
         return 1
+    return _after_merge(c, url, done, ahead, was)
+
+
+def _after_merge(c, url, done, ahead, was):
+    """Everything after a merge, also of one found merged already (was: the branch head the list was checked against, [] unknown)."""
+    to, from_, dmm, rc = c['to'], c['from_'], c['dmm'], c['rc']
+    no_ci = ((rc.get('ci') or {}).get('mrPipelines')) is False
     msha = str(done.get('merge_commit_sha') or done.get('squash_commit_sha') or '')
     print(f"merged deploy MR {url} into {to} (merge commit{' ' + msha[:8] if msha else ''}{f', {ahead} commits from {from_}' if ahead else ''})")
     alone = was and _ok(util.git('fetch', '-q', 'origin', to, cwd=c['repo']))
     if alone and dmm == 'rebase':   # which commits it leaves differs per host: the files must be those of the listed head plus the MR
-        got, want = (util.git(*x, cwd=c['repo']).out.split() for x in (('rev-parse', f'origin/{to}^{{tree}}'), ('merge-tree', '--write-tree', '--no-messages', was[0], str(cur.get('sha')))))
+        got, want = (util.git(*x, cwd=c['repo']).out.split() for x in (('rev-parse', f'origin/{to}^{{tree}}'), ('merge-tree', '--write-tree', '--no-messages', was[0], str(done.get('sha')))))
         alone = got and got == want
     elif alone:
         alone = msha and _rev(c['repo'], f'{msha}^1') == was[0]
@@ -1228,7 +1242,10 @@ def deploy_pick(*, repo, to, mrs, branch='', from_='', decision='', agent='', wa
     bp = str(dep.get('branchPrefix') or config.setting('deploy.branchPrefix', 'deploy/'))
     br, dmm = f"{bp}{_env_slug(rc, env_name, tb)}-pick-{'-'.join(iids)}", _dmm(dep)[0]
     try:
-        open_ = [x for x in khost.invoke('mr.list', {**ha, 'state': 'opened', 'target_branch': tb, 'per_page': 50}, no_memo=True) or [] if x and str(x.get('source_branch')) == br]
+        listed = khost.invoke('mr.list', {**ha, 'state': 'opened', 'target_branch': tb, 'per_page': 50}, no_memo=True)
+        if listed is None:
+            raise RuntimeError(khost.LAST_ERROR or 'no answer')
+        open_ = [x for x in listed if x and str(x.get('source_branch')) == br]
     except Exception as e:   # noqa: BLE001 (any host failure: nothing done)
         print(f'deploy pick: open MRs unreadable ({e}): nothing pushed, run it again')
         return 1

@@ -3,8 +3,8 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-640 supervise"""
-import datetime, json, re, subprocess
+Sections: L16-659 supervise"""
+import contextlib, datetime, json, re, subprocess
 import os.path as osp
 
 from _kit import clock, config, host, jsonio, log, paths, proc, tracker
@@ -239,9 +239,9 @@ def deploy_condition(answer):
     m = re.search(r'(?i)\buntil\s+run\s+(?P<r>[\w.-]+)\s+(is\s+)?(done|finished|ended|merged)\b', a)
     if m:
         return {'kind': 'run', 'id': m['r'], 'text': f"run {m['r']} done"}
-    m = re.search(r'(?i)\buntil\s+tasks?\s+(?P<k>[\w-]+(\s*,\s*[\w-]+)*)\s+(is\s+|are\s+)?merged\b', a)
+    m = re.search(r'(?i)\buntil\s+tasks?\s+(?P<k>[\w-]+(\s*(,\s*and\b|,|&|\band\b)\s*[\w-]+)*)\s+(is\s+|are\s+)?merged\b', a)
     if m:
-        ks = config.split_list([m['k']])
+        ks = [k for k in re.split(r'(?i)\s*(?:,\s*and\b|,|&|\band\b)\s*', m['k']) if k]
         return {'kind': 'tasks', 'keys': ks, 'text': f"tasks {', '.join(ks)} merged"}
     m = re.search(r'(?i)\buntil\s+(all\s+of\s+)?(the\s+)?(?P<p>[\w .-]+?)\s+(is\s+|are\s+)?(merged|done|finished)\b', a)
     if not m:
@@ -276,6 +276,20 @@ def _sid(d):
     return m.group(1) if m else str(d.get('id') or '').split('-')[-1]
 
 
+def wait_day(answer, said):
+    """The day a wait names ('tomorrow', a weekday: the next one, YYYY-MM-DD), seen from the day it was said; None = no day."""
+    a = str(answer or '').lower()
+    if m := re.search(r'\b(\d{4})-(\d\d)-(\d\d)\b', a):
+        with contextlib.suppress(ValueError):
+            return datetime.date(*map(int, m.groups()))
+    if re.search(r'\btomorrow\b', a):
+        return said + datetime.timedelta(days=1)
+    days = ('monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday')
+    if m := re.search(rf"\b({'|'.join(days)})\b", a):
+        return said + datetime.timedelta(days=(days.index(m[1]) - said.weekday() - 1) % 7 + 1)
+    return None
+
+
 def deploy_holds(cache, cache_file='', now=None, fold=False):
     """Resolve active deploy hold states per environment -> env -> {target, state, sid, text, ...}."""
     now = now or util.now()
@@ -304,13 +318,18 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
 
     def wait_of(t, d):
         ans, at = str(d.get('answer') or '').strip(), at_of(d)
-        m = re.search(r'\b([01]?\d|2[0-3]):([0-5]\d)\b', ans)
-        if m:
-            la = at.astimezone()
-            rt = la.replace(hour=int(m.group(1)), minute=int(m.group(2)), second=0, microsecond=0)
-            retry = rt + datetime.timedelta(days=1) if rt <= la else rt
+        m, la = re.search(r'\b([01]?\d|2[0-3]):([0-5]\d)\b', ans), at.astimezone()
+        day = wait_day(ans, la.date())
+        if m or day:
+            rt = la.replace(hour=int(m.group(1)) if m else 0, minute=int(m.group(2)) if m else 0, second=0, microsecond=0)
+            if day:
+                retry = rt + datetime.timedelta(days=(day - la.date()).days)
+            else:
+                retry = rt + datetime.timedelta(days=1) if rt <= la else rt
         else:
             retry = at + datetime.timedelta(minutes=util.fparam('deploy.waitRetryMinutes'))
+        if re.search(r'(?i)\buntil\b', ans) and not deploy_condition(ans):
+            return {'target': t, 'state': 'waiting', 'sid': _sid(d), 'why': 'condition not understood', 'retry': retry, 'text': f"{t} held: condition not understood in {_sid(d)} \"{ans[:60]}\" (until run <r> done | until tasks <ids> merged)"}
         why = 'host busy' if re.search(r'(?i)\bbusy\b', f"{d.get('question')} {ans}") else f"wait ({d.get('by')})"
         return {'target': t, 'state': 'waiting' if now < retry else 'due', 'sid': _sid(d), 'why': why, 'retry': retry, 'text': f'{t} waiting: {why}, retry {util.hhmm(retry)} ({_sid(d)})'}
     dirty, used = False, None
@@ -465,7 +484,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         got = []
         if wait:   # one job a round: it starts for the task asked longest ago; its answer comes next round, for the tasks whose MRs it names
             o, hk = min(wait, key=lambda x: str(x[0].get('liveAskedAt') or ''))
-            raw = bounded('pokey', ['deployed', '-Mrs', ','.join(_ls(o.get('mrs'))), '-Json'])
+            raw = bounded('pokey', ['deployed', '-Mrs', ','.join(sorted(_ls(o.get('mrs')))), '-Json'])   # sorted: tasks holding one set share its kept answer
             for w in [l for l in raw if l.startswith('WATCH ')]:
                 flag('WATCH', f'deployed check: {w[6:]}', 'Supervise checks it again next round.')
             try:
