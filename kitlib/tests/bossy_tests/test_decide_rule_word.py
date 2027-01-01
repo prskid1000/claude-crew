@@ -694,16 +694,18 @@ def test_a_timed_wait_ends(words, word):
 
 
 @pytest.mark.parametrize('word,state', [('wait until tomorrow. Owner chat {d} 09:58 IST', 'waiting'), ('wait until Monday (owner chat {d} 09:58)', 'waiting'),
-                                        ('wait until the boss is back (owner chat {d} 09:58)', 'unclear'), ('wait until {d}', 'unclear'), ('wait until 3:30pm', 'waiting')])
+                                        ('wait until the boss is back (owner chat {d} 09:58)', 'unclear'), ('wait until {d}', 'unclear'), ('wait until 3:30pm', 'waiting'),
+                                        ('wait (owner chat {d} 09:58) until Monday', 'waiting'), ('wait (owner chat {d} 09:58), until {t}', 'waiting'),
+                                        ('Owner chat {d} 09:58 - wait until tomorrow', 'waiting'), ('wait, owner said {f} 09:00', 'waiting')])
 def test_a_wait_the_kit_cannot_time_asks(words, word, state):
     """The date of a source note is no day of the wait; an 'until' nobody can time is one confirmation, never a silent hold or an early end."""
     import datetime
     from bossy.lib import util
     from bossy.lib.deploy_supervise import deploy_holds, wait_clock
     la = util.now().astimezone()
-    words.decide('record', gate='deploy', item='svc-test', question='Deploy svc-test?', answer=word.format(d=la.date()), source='chat', by='owner', no_publish=True)
+    words.decide('record', gate='deploy', item='svc-test', question='Deploy svc-test?', answer=word.format(d=la.date(), f=la.date() + datetime.timedelta(days=4), t=f'{la + datetime.timedelta(hours=3):%H:%M}'), source='chat', by='owner', no_publish=True)
     at = lambda now: (deploy_holds({'ready': ['svc-test (1 MR(s))']}, now=now).get('svc-test') or {}).get('state')
-    assert at(util.now() + datetime.timedelta(seconds=5)) == state
+    assert at(util.now() + datetime.timedelta(minutes=0 if '3:30pm' in word else 25)) == state   # past deploy.waitRetryMinutes: not the fallback
     if '3:30pm' in word:
         rt = la.replace(hour=15, minute=30, second=0, microsecond=0)
         rt += datetime.timedelta(days=int(rt <= la))
