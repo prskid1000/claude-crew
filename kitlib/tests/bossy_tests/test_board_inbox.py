@@ -700,6 +700,15 @@ def test_leave_names_the_other_open_row_of_its_transcript(kit_env, tmp_path, cap
     assert 'its shells stay' not in capsys.readouterr().out
 
 
+def test_a_leave_refused_for_a_running_check_logs_its_reason(kit_env, monkeypatch):
+    from _kit import jsonio
+    from bossy.lib import board, outcomes
+    jsonio.write_state(f'{board.board_dir()}/c-1.json', {'agent': 'c1', 'session': 'c-1', 'run': 'r', 'type': 'revy', 'status': 'working'})
+    monkeypatch.setattr(outcomes, 'leave_check', lambda f: 'REFUSED board leave: your check still runs')
+    assert board.board('leave', session='c-1') == 1
+    assert 'your check still runs' in board.log.CALL.pop('why', '')
+
+
 @pytest.mark.parametrize('how', ['beat', 'beat after a handoff', 'leave', 'leave by name', 'forced by name', 'two of the name'])
 def test_the_agents_own_beat_or_leave_ends_the_recover_mark(kit_env, how):
     """audit recover's leftBy holds a quiet agent's worktree: its own beat or leave ends that; a beat that leaves the row left, a forced leave, or a name two rows share does not."""

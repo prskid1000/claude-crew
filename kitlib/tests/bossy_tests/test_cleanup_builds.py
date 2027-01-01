@@ -34,6 +34,21 @@ def test_an_idle_cache_of_a_live_checkout_is_trimmed(tmp_path):
     assert got == {'yarn--1-a', 'rm-unit-specs/aaa'}
 
 
+def test_a_build_cache_over_its_cap_drops_the_least_recently_used(tmp_path):
+    now = 2_000_000_000
+    for rel, days in (('co/old/a', 9), ('co/mid/b', 5), ('co/used-today/c', 0), ('co/single', 7), ('busy/old/d', 30)):
+        p = tmp_path / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_bytes(b'x' * 30)
+        for q in (p, p.parent):
+            os.utime(q, (now - days * 86400 - 60,) * 2) if q != tmp_path / 'co' else None
+    got = lambda cap: [p[len(str(tmp_path)) + 1:].replace('\\', '/') for p in cleanup.over_cap(str(tmp_path), {'busy'}, cap, now)]
+    assert got(1000) == [] and got(0) == []
+    assert got(70) == ['co/old', 'co/single']
+    os.utime(tmp_path / 'co' / 'old' / 'a', (now,) * 2)   # an old folder written today is in use
+    assert got(1) == ['co/single', 'co/mid']
+
+
 def test_qa_cap_takes_oldest_idle_published_media_first(tmp_path):
     for rel, n in (('T1/shots/a.png', 30), ('T1/evidence/shots/b.png', 10), ('T1/report.md', 5), ('T2/notes.txt', 5)):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
