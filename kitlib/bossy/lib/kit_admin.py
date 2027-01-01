@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-63 helpers · L66-83 health · L86-154 mirrors · L157-323 org layer · L326-415 browser policy · L418-700 impact gate ·
-  L703-838 prepush · L841-878 land · L881-1012 weekly tests · L1015-1043 state lint · L1046-1109 precommit ·
-  L1112-1382 health verb · L1385-1404 moved"""
+  L703-838 prepush · L841-878 land · L881-994 weekly tests · L997-1025 state lint · L1028-1091 precommit ·
+  L1094-1364 health verb · L1367-1386 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -430,7 +430,7 @@ def impact_gate(stage, blobs, tree='', sha=''):
         return []
     if sha and not br.startswith('kit/'):   # a push of a kit branch from elsewhere
         br = ''.join(_git_read('for-each-ref', '--points-at', sha, '--format=%(refname:short)', 'refs/heads/kit/*')[:1]).strip()
-    if not br.startswith('kit/') or not blobs:
+    if not blobs or stage != 'push' and not br.startswith('kit/'):   # a push to main is gated whatever the branch is called
         return []
     mb = _git1('merge-base', sha or 'HEAD', 'refs/remotes/origin/main')
     if mb:   # a file back at its base blob has no net diff: impact-diff never lists it (tidy-24: IMPACT then COVER-GAP)
@@ -879,25 +879,9 @@ def _map_blind(text):
 
 
 # ---- weekly tests: the full kit suite while nothing runs (supervise -AutoFix), else the essential set once per changed tree
-def _green_lines():
-    f = osp.join(paths.kit_path('cache'), 'kit-tests-green.txt')
-    return (jsonio.read_text(f) or '').splitlines() if osp.exists(f) else []
-
-
-def green_tree_date(tree):
-    """Read recorded green-tree test date ('-' if undated, '' if unrecorded)."""
-    gl = [x for x in _green_lines() if x.split(' ')[0] == tree]
-    if not gl:
-        return ''
-    parts = gl[-1].split(' ', 1)
-    return parts[1] if len(parts) > 1 and parts[1] else '-'
-
-
 def last_green(s):
-    """The weekly run's greenAt or the newest dated kit-tests-green.txt stamp of any tree; None = none."""
-    ds = [x.split(' ', 1)[1] for x in _green_lines() if ' ' in x] + [str((s or {}).get('greenAt') or '')]
-    ts = [t for t in (util.parse_at(d) for d in ds if d) if t]
-    return max(ts) if ts else None
+    """The weekly run's greenAt; None = none."""
+    return util.parse_at(str((s or {}).get('greenAt') or ''))
 
 
 def full_tests_state():
@@ -966,8 +950,6 @@ def weekly_tests(idle):
     if not idle or (s and proc.pid_alive(s.get('pid'), s.get('start'))):
         return out
     asked = fs['asked']   # kit_tests.py --ask-full: an owner-asked full run at this idle beat
-    if tree and green_tree_date(tree) and not asked:   # an unchanged kit (its tree green-stamped) never reruns
-        return out
     retry, days = util.fparam('kitTests.retryHours', 24), util.fparam('kitTests.fullEveryDays', 7)
 
     def within(k, hours):

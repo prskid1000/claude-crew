@@ -116,7 +116,7 @@ class World:
         f = osp.join(d, f'review-{sha}.json')
         with open(f, 'w', encoding='utf-8') as fh:
             json.dump({'role': 'revy', 'agent': agent, 'run': 'r1', 'kind': 'kit', 'sha': sha, 'verdict': 'pass', 'findings': [], 'at': paths.kit_stamp(), **k}, fh)
-        run = k.get('run', 'r1') or f'adhoc-{agent}'   # crafty checkpoint's name when no -Run
+        run = k.get('run', 'r1').strip('-') or f'adhoc-{agent}'   # crafty checkpoint's name when no -Run
         with open(osp.join(d, f'resume-{run}.json'), 'w', encoding='utf-8') as fh:
             json.dump({'agent': agent, 'run': run, 'steps': [{'step': 'review', 'evidence': ck or sha}]}, fh)
         self.board_row(agent, type='revy', status='left')
@@ -521,7 +521,7 @@ def test_bare_finish_prints_its_flags(capsys):
 
 
 @pytest.mark.parametrize('ok, k', [
-    (True, {}), (True, dict(run='')), (False, dict(verdict='fail')), (False, dict(kind='plan')), (False, dict(sha='2' * 40)), (False, dict(role='kitty')),
+    (True, {}), (True, dict(run='')), (True, dict(run='-')), (False, dict(verdict='fail')), (False, dict(kind='plan')), (False, dict(sha='2' * 40)), (False, dict(role='kitty')),
     (False, dict(findings=[{'severity': 'blocking'}])), (True, dict(findings=[{'severity': 'nit'}])), (False, dict(agent='kitty-1')), (False, dict(ck='3' * 40))])
 def test_the_review_gate(w, ok, k):
     f = w.review(**{x: v for x, v in k.items() if x != 'sha'})
@@ -773,3 +773,172 @@ def test_a_branch_git_did_not_list_does_not_board(kit_env, monkeypatch, capsys, 
     assert lt.land_board('k', 's', 'd', 'kit/a', [], False) == 1
     out = capsys.readouterr().out
     assert 'git did not answer' in out and 'reword' not in out
+
+
+def test_finish_refuses_a_merge_commit_before_any_test(w, capsys):
+    w.g('checkout', '-q', '-b', 'side', 'main', d=w.wt)
+    w.write(w.wt, 'b.txt', 'b')
+    w.g('checkout', '-q', BR, d=w.wt)
+    w.g('merge', '-q', '--no-ff', '--no-edit', 'side', d=w.wt)
+    w.sha = w.g('rev-parse', 'HEAD', d=w.wt)
+    assert w.finish() == 1 and w.lt.MERGED in capsys.readouterr().out and not w.lj.job_of(BR) and 'tests' not in w.did
+
+
+def test_drop_ends_a_job_whose_tests_run(w, monkeypatch, capsys):
+    """N622: the job's own agent or the coordinator, while the test step runs; anybody else is refused."""
+    said = []
+
+    def kit_tests(j):
+        said.extend([w.lj.drop(BR, 'devy-9'), w.lj.drop(BR, j['agent'])])
+        return 1, 'killed'
+    monkeypatch.setattr(w.lj, '_kit_tests', kit_tests)
+    assert w.finish() == 0
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    assert said == [1, 0] and not w.lj.job_of(BR) and osp.isdir(w.wt) and not w.rings()
+
+
+def test_a_drop_during_the_red_check_does_not_board(w, monkeypatch):
+    said = []
+
+    def red(d, b, a=()):
+        said.append(w.lj.drop(BR, w.lj.job_of(BR)['agent']))
+        return [], []
+    assert w.finish() == 0
+    monkeypatch.setattr(w.lt, 'lander_red', red)
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    assert said == [0] and not w.lj.job_of(BR) and 'board' not in w.did
+
+
+@pytest.mark.parametrize('at', ['hold', 'crash'])
+def test_a_drop_ends_the_job_also_when_the_step_is_held_or_raises(w, monkeypatch, at):
+    def act(*a):
+        w.lj.drop(BR, w.lj.job_of(BR)['agent'])
+        if at == 'crash':
+            raise OSError('x')
+        return 'stopped by the owner'
+    assert w.finish() == 0
+    monkeypatch.setattr(w.lj, '_held' if at == 'hold' else '_kit_tests', act)
+    w.lj.jobstep(w.lj.job_of(BR)['id'])
+    assert not w.lj.job_of(BR) and 'board' not in w.did
+
+
+def test_a_conductor_whose_place_is_gone_takes_it_again(kit_env, monkeypatch):
+    """N57."""
+    from bossy.lib import land_train as lt
+    calls, lines, rides = [], [[], [{'session': f'{lt.TRAIN_AGENT}-{os.getpid()}'}]], [[{'branch': 'kit/a'}], []]
+    monkeypatch.setattr(lt, 'update_land', lambda verb, *a, **k: calls.append(verb) or (lines.pop(0) if verb == 'status' else []))
+    monkeypatch.setattr(lt, 'drop_landed', lambda: [])
+    monkeypatch.setattr(lt, 'riding', lambda b: rides.pop(0))
+    monkeypatch.setattr(lt, 'next_train', lambda b: b)
+    monkeypatch.setattr(lt, 'train_dir', lambda: 'x')
+    monkeypatch.setattr(lt, 'run_train', lambda train: True)
+    assert lt.conduct() == 0 and calls == ['take', 'status', 'take', 'status', 'release']
+
+
+@pytest.mark.real
+def test_land_board_refuses_a_merge_and_says_not_reviewed(kit_env, origin_clone, monkeypatch, capsys):
+    """N491, N657: the notice comes on a stopped train too."""
+    from bossy.lib import land_train as lt
+    _, d = origin_clone(seed=True)
+    g = lambda *a: git(d, *a).stdout.strip()
+    g('checkout', '-q', '-b', 'kit/a'), g('commit', '-q', '--allow-empty', '-m', 'one')
+    monkeypatch.setattr(lt, 'main_root', lambda: str(d))
+    monkeypatch.setattr(lt, 'lander_red', lambda *a: ([], []))
+    monkeypatch.setattr(lt, 'ensure_conductor', lambda: '')
+    lt.train_state(lambda s: s.update(stopped={'why': 'x'}))
+    assert lt.land_board('kitty-1', '', str(d), 'kit/a', [], False) == 3
+    out = capsys.readouterr().out
+    assert 'NOT REVIEWED' in out and 'STOPPED train' in out
+    head, rd = g('rev-parse', 'HEAD'), osp.join(lt.main_path('agents'), 'revy-1')
+    os.makedirs(rd, exist_ok=True)
+    with open(osp.join(rd, f'review-{head}.json'), 'w', encoding='utf-8') as fh:
+        json.dump(dict(role='revy', agent='revy-1', kind='kit', sha=head, verdict='pass', findings=[], at='2026-01-01T10:00:00Z'), fh)
+    assert lt.land_board('kitty-1', '', str(d), 'kit/a', [], False) == 3
+    assert 'NOT REVIEWED' not in capsys.readouterr().out
+    g('checkout', '-q', '-b', 'side', 'HEAD~1'), g('commit', '-q', '--allow-empty', '-m', 'two')
+    g('checkout', '-q', 'kit/a'), g('merge', '-q', '--no-ff', '--no-edit', 'side')
+    assert lt.land_board('kitty-1', '', str(d), 'kit/a', [], False) == 1 and lt.MERGED in capsys.readouterr().out
+
+
+@pytest.mark.real
+def test_the_stop_mark_ends_the_test_run(w, monkeypatch):
+    os.makedirs(w.lj.folder(), exist_ok=True)
+    child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])
+    w.lj._write(w.lj._stop_mark('j1'), {})
+    done = threading.Event()
+    monkeypatch.setattr(done, 'wait', lambda t: child.poll() is not None)
+    w.lj._stoppable({'id': 'j1'}, done)
+    assert child.wait(20) is not None
+
+
+def test_a_lost_pick_and_a_conductor_that_never_starts(kit_env, tmp_path, monkeypatch):
+    """N231: a pick that crashed or said nothing is unknown, never 'no areas'. N447: a failed spawn is no 'train resumed'."""
+    from types import SimpleNamespace as NS
+    from bossy.lib import land_train as lt
+    r = lambda out, cut=False: NS(timed_out=cut, out=out, err='')
+    assert lt.transient(r('Empty reply from server')) and lt.transient(r('', True)) and not lt.transient(r('gitleaks timed out after 60 s'))
+    for code, out in ((1, '{"areas": []}'), (0, ''), (0, '{}')):
+        monkeypatch.setattr(lt.proc, 'run_exe', lambda *a, **k: NS(code=code, out=out, err=''))
+        assert lt.train_areas(str(tmp_path), local=True)[0] is None
+    monkeypatch.delenv('KIT_TESTS_SNAPSHOT', raising=False)
+    monkeypatch.setattr(lt, 'riding', lambda b: b)
+    monkeypatch.setattr(lt.proc, 'spawn_hidden', lambda *a, **k: (_ for _ in ()).throw(OSError('no')))
+    lt.train_state(lambda s: s.update(boarded=[{'branch': 'kit/a'}]))
+    assert lt.ensure_conductor() == ''
+    assert 'NOT started' in lt.train_state()['stopped']['why'] and lt.train_state()['stopped']['transient']
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('case,moved', [('unchanged', True), ('new commit', False), ('edited', False)])
+def test_the_authors_branch_follows_only_while_he_added_nothing(kit_env, origin_clone, case, moved):
+    from bossy.lib import land_train as lt
+    _, d = origin_clone(seed=True)
+    g = lambda *a: git(d, *a).stdout.strip()
+    (d / 'a').write_text('a\n'), g('add', 'a'), g('commit', '-qm', 'a')
+    head = g('rev-parse', 'HEAD')
+    g('commit', '-q', '--allow-empty', '-m', 'landed')
+    tip = g('rev-parse', 'HEAD')
+    g('reset', '-q', '--hard', head)
+    if case == 'new commit':
+        g('commit', '-q', '--allow-empty', '-m', 'newer')
+    if case == 'edited':
+        (d / 'a').write_text('mine\n')
+    lt.follow_landed({'dir': str(d), 'head': head, 'tip': tip})
+    assert (g('rev-parse', 'HEAD') == tip) is moved
+    lt.follow_landed({'dir': str(d / 'gone'), 'head': head, 'tip': tip})
+
+
+@pytest.mark.real
+def test_work_reverted_on_main_is_not_landed(kit_env, origin_clone):
+    """N628."""
+    from bossy.lib import land_train as lt
+    _, d = origin_clone(seed=True)
+    g = lambda *a: git(d, *a).stdout.strip()
+    g('checkout', '-q', '-b', 'kit/a'), (d / 'a').write_text('a\n'), g('add', 'a'), g('commit', '-qm', 'add a')
+    e = {'head': g('rev-parse', 'HEAD')}
+    g('checkout', '-q', 'main'), g('commit', '-q', '--allow-empty', '-m', 'moved'), g('cherry-pick', e['head']), g('push', '-q', 'origin', 'main')
+    assert lt.on_main(e, str(d))
+    g('revert', '--no-edit', 'HEAD'), g('push', '-q', 'origin', 'main')
+    assert not lt.on_main(e, str(d)) and not lt.on_main(e, str(d), exact=True)
+    for there in (True, False):   # Reapply "add a", then a revert of that
+        g('revert', '--no-edit', 'HEAD'), g('push', '-q', 'origin', 'main')
+        assert bool(lt.on_main(e, str(d))) is there
+    g('checkout', '-q', '-b', 'kit/c', 'main'), (d / 'c').write_text('c\n'), g('add', 'c'), g('commit', '-qm', 'add c'), g('revert', '--no-edit', 'HEAD')
+    c, one = {'head': g('rev-parse', 'HEAD')}, g('rev-parse', 'HEAD~1')   # a branch that holds its own revert
+    g('checkout', '-q', 'main'), g('cherry-pick', one, c['head']), g('push', '-q', 'origin', 'main')
+    assert lt.on_main(c, str(d))
+    g('checkout', '-q', '-b', 'kit/b', 'main'), g('revert', '--no-edit', 'HEAD')   # a branch whose own commit is a revert
+    e = {'head': g('rev-parse', 'HEAD')}
+    g('checkout', '-q', 'main'), g('commit', '-q', '--allow-empty', '-m', 'moved again'), g('cherry-pick', e['head']), g('push', '-q', 'origin', 'main')
+    assert lt.on_main(e, str(d))
+
+
+@pytest.mark.parametrize('branch', ['main', 'HEAD', 'fix/x'])
+def test_a_push_from_any_branch_is_gated(kit_env, monkeypatch, branch):
+    """N181."""
+    from bossy.lib import kit_admin as ka
+    monkeypatch.setattr(ka, '_git1', lambda *a, **k: branch if a[:2] == ('rev-parse', '--abbrev-ref') else '')
+    monkeypatch.setattr(ka, '_git', lambda *a, **k: (1, []))
+    monkeypatch.setattr(ka, 'land_gate', lambda br: None)
+    assert any(x.startswith('IMPACT') for x in ka.impact_gate('push', {'x.py': 'b'}, 't', 'a' * 40))
+    assert ka.impact_gate('commit', {'x.py': 'b'}) == []
