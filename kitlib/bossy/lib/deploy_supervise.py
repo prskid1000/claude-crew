@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-669 supervise"""
+Sections: L16-670 supervise"""
 import contextlib, datetime, json, re, subprocess
 import os.path as osp
 
@@ -293,7 +293,7 @@ def wait_day(answer, said):
 def wait_clock(answer):
     """(hour, minute) a wait names ('15:30', '3pm', '3:30 p.m.'); None = no time."""
     a = str(answer or '')
-    if m := re.search(r'(?i)\b(1[0-2]|0?[1-9])(?::([0-5]\d))?\s?([ap])\.?m\b', a):
+    if m := re.search(r'(?i)(?<![\d:.])(1[0-2]|0?[1-9])(?:[:.]([0-5]\d))?\s*([ap])\.?m\b', a):
         return int(m[1]) % 12 + (12 if m[3].lower() == 'p' else 0), int(m[2] or 0)
     m = re.search(r'\b([01]?\d|2[0-3]):([0-5]\d)\b', a)
     return (int(m[1]), int(m[2])) if m else None
@@ -326,7 +326,8 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
     cfg_hold = config.split_list(_ls(config.setting('deploy.hold', [])))
 
     def wait_of(t, d):
-        ans, at = str(d.get('answer') or '').strip(), at_of(d)
+        at = at_of(d)   # the words without the note of where they were said: its date is no day of the wait
+        ans = re.sub(r'(?i)[\s.,;(]*\bowner(?:\s+(?:said|says|chat|via|askuser\w*|in|at))*\s+\d{4}-\d\d-\d\d\b.*$', '', answer_text(d.get('answer')))
         m, la = wait_clock(ans), at.astimezone()
         day = wait_day(ans, la.date())
         if m or day:
@@ -337,7 +338,7 @@ def deploy_holds(cache, cache_file='', now=None, fold=False):
                 retry = rt + datetime.timedelta(days=1) if rt <= la else rt
         else:
             retry = at + datetime.timedelta(minutes=util.fparam('deploy.waitRetryMinutes'))
-        if not m and not day and re.search(r'(?i)\buntil\b', ans) and not deploy_condition(ans):
+        if day and retry <= la or not m and not day and re.search(r'(?i)\buntil\b', ans) and not deploy_condition(ans):   # a day already over is no time either
             return {'target': t, 'state': 'unclear', 'sid': _sid(d), 'item': d.get('item'), 'text': f"{t} held: condition not understood in {_sid(d)} \"{ans[:60]}\" "
                     '(until HH:MM | tomorrow | <weekday> | YYYY-MM-DD | run <r> done | tasks <ids> merged)'}
         why = 'host busy' if re.search(r'(?i)\bbusy\b', f"{d.get('question')} {ans}") else f"wait ({d.get('by')})"
