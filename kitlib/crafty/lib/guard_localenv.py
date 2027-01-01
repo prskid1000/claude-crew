@@ -252,8 +252,8 @@ def _env_print(cmd, raw):
     bare = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), lambda h: ' ' + h.group(3) + '\n', raw))   # a here-doc note runs nothing; its opening line does
     cmd, raw, bare = (_KW_LINES.sub('!\n', t) for t in (cmd, raw, bare))   # after the here-docs: an end line may be a keyword
     mask = _QUOTE_OR_COMMENT.sub(lambda q: q.group(0)[0] + '_' * (len(q.group(0)) - 1), bare)
-    for m in _SHELL_C.finditer(bare):   # sh -c '..': judged as its own command, not where it is quoted text
-        if mask[m.start()] != '_' and (why := _env_print(x := re.sub(r'\\(["\\$`])', r'\1', m.group(1)) if m.group(1) else next(filter(None, m.groups()), ''), x)):
+    for m in filter(None, (_SHELL_C.match(bare, s.start()) for s in re.finditer(r'\b(?:ba|z|da)?sh(?=[.\s])', bare) if mask[s.start()] != '_')):   # sh -c '..': judged as its own command, not where it is quoted text
+        if (why := _env_print(x := re.sub(r'\\(["\\$`])', r'\1', m.group(1)) if m.group(1) else next(filter(None, m.groups()), ''), x)):
             return why
     for m in _SUBST.finditer(_QUOTE_OR_COMMENT.sub(lambda q: q.group(0) if q.group(0)[0] in '"\\' else ' ', bare)):
         if why := _env_print(x := m.group(1) or m.group(2) or '', x):
@@ -261,7 +261,7 @@ def _env_print(cmd, raw):
     label = lambda t: re.sub(r'(;;|\bin\b)\s*\(?[\w|*.-]+\)', r'\1; ', t) if re.search(r'\besac\b', t) else t   # a case label runs nothing
     typed = lambda t: re.sub(r'''(["'])(?:(?!\1).)*\1''', '""', re.sub(r"""(["'])(\^?\w+=?)\1""", r'\2', label(t)))   # env | grep '^KIT_': a quoted name judged as typed
     hit = bool(_ENV_DUMP.search(label(cmd))) and (not raw or bool(_ENV_DUMP.search(typed(raw))))
-    hit = hit or 'printenv' in bare and any(re.search(r'printenv\s+(?:-\S+\s+)*\w', m.group(0)) for m in _ENV_DUMP.finditer(typed(bare)))   # printenv 'NAME': cmd holds no quoted name
+    hit = hit or 'printenv' in bare and any(re.search(r'printenv\s+(?:-\S+\s+)*\w', m.group(0)) for m in _ENV_DUMP.finditer(typed(_QUOTE_OR_COMMENT.sub(lambda q: '""' if '\n' in q.group(0) else q.group(0), bare))))   # printenv 'NAME': cmd holds no quoted name
     for m in _DOCKER_ENV.finditer(cmd):
         if m.group(2) is not None and not m.group(1):   # inspect: a format naming other fields passes
             f = re.findall(r"""(?:--format|-f)(?:=|\s*)(?:'([^']*)'|"([^"]*)"|(\{\{\S*))""", raw)
