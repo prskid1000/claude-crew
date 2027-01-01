@@ -3,7 +3,7 @@ Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeR
        bossy.py cleanup -Stray <file> -Run <run that made it> [-DryRun]   # an untracked file in the kit root, moved to the runtime
        bossy.py cleanup -Server <pid> [-DryRun]                          # a finished agent's own server on a local port, stopped
 Exit codes: 0 (a failed removal is listed as 'FAILED <why>') · 1 -Stray / -Server REFUSED.
-Sections: L16-168 context · L171-443 leftovers"""
+Sections: L16-179 context · L182-450 leftovers"""
 import contextlib, datetime, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -72,13 +72,13 @@ def _size_used(p):
     return size, used
 
 
-def over_cap(bd, skip, cap, now):
+def over_cap(bd, skip, cap, now, done=()):
     """[path] to drop so that each checkout's cache under bd (not in skip) holds at most cap bytes (0: no cap): its entries, least recently written
-    first; one written in the last 24 h stays."""
+    first; one written in the last 24 h stays. A compiled-specs folder counts per set; done paths (going already) are neither counted nor listed."""
     out = []
     for d in (d for d in _ls(bd) if cap and osp.basename(d) not in skip):
         rows = []
-        for x in _ls(d):
+        for x in (y for e in _ls(d) for y in (_ls(e) if e.endswith('-specs') else [e]) if y not in done):
             with contextlib.suppress(OSError):
                 size, used = _size_used(x)
                 rows.append((used, size, x))
@@ -88,6 +88,17 @@ def over_cap(bd, skip, cap, now):
                 break
             out.append(x)
             total -= size
+    return out
+
+
+def running_builds():
+    """tmp/build names of the checkouts a build of the gate ledger runs in right now."""
+    out = set()
+    for f in (p for p in _ls(gate.gate_ledger()) if p.endswith('.json')):
+        e = jsonio.read_json(f)
+        if isinstance(e, dict) and e.get('dir') and proc.pid_alive(e.get('pid'), e.get('start')):
+            a = osp.abspath(e['dir'])
+            out.add(paths.slug(f'{osp.basename(osp.dirname(a))}-{osp.basename(a)}'))
     return out
 
 
@@ -311,12 +322,8 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
                     gone(p, f'{name} > {v[0]} h')
         bd = osp.join(paths.kit_path('tmp'), 'build')   # keep.tmp checks tmp/build itself (always fresh): prune per checkout
         if osp.isdir(bd):
-            live, running = _live_builds([config.conf().workspace, *config.conf().worktree_roots, *roots]), set()
-            for f in (p for p in _ls(gate.gate_ledger()) if p.endswith('.json')):   # a running build's dir may sit outside the roots
-                e = jsonio.read_json(f)
-                if isinstance(e, dict) and e.get('dir') and proc.pid_alive(e.get('pid'), e.get('start')):
-                    a = osp.abspath(e['dir'])
-                    running.add(paths.slug(f'{osp.basename(osp.dirname(a))}-{osp.basename(a)}'))
+            live = _live_builds([config.conf().workspace, *config.conf().worktree_roots, *roots])
+            running = running_builds()   # a running build's dir may sit outside the roots
             orph = set(orphan_builds(os.listdir(bd), live | running, lambda n: old(osp.join(bd, n), 2)))
             for n in orph:
                 gone(osp.join(bd, n), 'build cache of a removed checkout > 2 h')
@@ -326,9 +333,9 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
             for p, why in (x for d in _ls(bd) if osp.basename(d) not in orph for x in stale_caches(d, old)):
                 gone(p, why)
             cap = float(params.num('cleanup.buildCacheMaxMB') or 0) * 2 ** 20
-            done = {a['path'] for a in actions if isinstance(a, dict)}   # a dry run lists each folder once
-            for p in over_cap(bd, orph | running, cap, ctx.now.timestamp()):
-                if p not in done:
+            done = {a.get('path') for a in actions if isinstance(a, dict)}   # a dry run lists and counts each folder once
+            for p in over_cap(bd, orph | running, cap, ctx.now.timestamp(), done):
+                if osp.relpath(p, bd).split(os.sep)[0] not in running_builds():   # one may have started since
                     gone(p, f'build cache over cleanup.buildCacheMaxMB ({int(cap / 2 ** 20)} MB)')
         for r in (p for p in _ls(paths.kit_path('qa-runs')) if osp.isdir(p) and old(p, 168)):   # QA run media: 7 d after report, 30 d without
             all_ = old(r, 720)
