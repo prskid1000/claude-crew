@@ -1,12 +1,12 @@
 """phoney down: stop running lanes, remove adb port reverses, and kill headless test browsers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-59 down"""
+Sections: L18-69 down"""
 import re
 
 from _kit import cli
 from _kit.config import split_list
 from _kit.gate import free_gb
-from _kit.leases import write_lease_log
+from _kit.leases import live, write_lease_log
 from _kit.os_ import stop_process, sys_procs
 
 from .common import as_list, exe, num, say, throws, wait_poll
@@ -19,12 +19,15 @@ _BROWSERS = r'(?i)^(chrome|msedge|chromium(-browser)?|chrome-headless-shell|head
 @cli.aliases(lanes=['Lane'])
 @throws('Down')
 def down(*, lanes: list = None, keep_browsers: bool = False):
-    """Shut down running lanes (-Lanes, default all) and kill headless browsers unless -KeepBrowsers."""
+    """Shut down running lanes (-Lanes, default all not leased). Headless test browsers are killed only by a down of all, unless -KeepBrowsers."""
     lanes = [resolve_lane(x) for x in split_list(as_list(lanes)) if x]
     c = swarm_config()
     adb = c['adb']
     for l in [x for x in c['lanes'] if not lanes or x.get('name') in lanes]:
         serial, name = lane_serial(l), l.get('name')
+        if not lanes and (by := leased_by(name)):
+            say(f'{name} left running: leased by {by} (down -Lanes {name} stops it)')
+            continue
         online = any(re.match(rf'^{serial}\s+device', x) for x in exe(adb, ['devices']))
         if online or emu_procs(l.get('port')):   # hung (offline or not listed): it still holds its memory
             # `emu kill` may be ignored: verify, then force-stop
@@ -46,9 +49,16 @@ def down(*, lanes: list = None, keep_browsers: bool = False):
             write_lease_log('down', 'lane', name)
         else:
             say(f'{name} not running')
-    if not keep_browsers:
+    if not keep_browsers and not lanes:   # one phone down: the browsers are other testers'
         kill_test_browsers()
     say(f'free RAM now {num(free_gb())} GB')
+
+
+def leased_by(name):
+    """The agent whose live lease holds lane name, else ''."""
+    from .phone import _dirs, _lease
+    o = _lease(_dirs()[0], name) or {}
+    return str(o.get('agent') or '') if o and live(o) else ''
 
 
 def kill_test_browsers():

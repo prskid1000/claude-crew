@@ -5,7 +5,7 @@ browser server per login reused across calls: `playwright launch-server`, exits 
 touching <used>, within 5 s once <used> is gone). quiet_profile: the Local State every kit Chrome profile starts with; no caching
 service worker unless browser.diskCache; spawn_hidden: a background process with no console window. Headless always.
 Exit codes: none (a module) · serve: 0 idle end · 1 the port is taken or the browser did not start (<used>.err names the fix).
-Sections: L19-37 profile · L40-129 engine · L132-267 server"""
+Sections: L19-37 profile · L40-139 engine · L142-277 server"""
 import json, os, os.path as osp, secrets, socket, subprocess, sys, time
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -52,6 +52,16 @@ def playwright():
             raise RuntimeError('browser engine: Playwright for Python is missing: pip install playwright, then python -m playwright install chromium') from e
         _PW[tid] = sync_playwright().start()
     return _PW[tid]
+
+
+def restart():
+    """Drop this thread's driver (it ended): the next playwright() starts a new one."""
+    import threading
+    pw = _PW.pop(threading.get_ident(), None)
+    try:
+        pw and pw.stop()
+    except Exception:   # its connection is gone already
+        pass
 
 
 def pw_type(eng):

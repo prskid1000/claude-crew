@@ -1,7 +1,7 @@
 """phoney phone leases: acquire, ensure, release, and status for device lanes (booting via `up` when needed).
 Lease files <phones>/<lane>.json, waiters <phones>/wait/<agent slug>.json; offline lanes keep their lease.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L23-179 helpers · L182-208 status · L211-399 acquire · L402-483 ensure / release · L486-500 verbs"""
+Sections: L23-183 helpers · L186-212 status · L215-403 acquire · L406-487 ensure / release · L490-504 verbs"""
 import datetime, os, re, sys, time
 import os.path as osp
 
@@ -117,8 +117,12 @@ def _apk_stamp(c):
     return f"{st.st_size if osp.isfile(f) else ''}-{st.st_mtime_ns // 100 + 621355968000000000}"
 
 
-def _apk_info(c):
-    """Read built APK metadata from app.json and warn if behind origin/<branch> (local ref check, no fetch)."""
+def _apk_info(c, d, serial):
+    """The app on the phone: app.json's build when the phone's install stamp says so (warns if behind origin/<branch>, local ref check, no fetch)."""
+    st = _apk_stamp(c)
+    if st and c['app'].get('kind') and _stamp(c, d, serial) != st:
+        return {'branch': None, 'commit': None, 'built': None,
+                'warning': 'this phone has no install stamp for app.json\'s build (a side APK or an older app): acquire without -Apk restores it'}
     i = read_json(osp.join(c['apkDir'], 'app.json'))
     if not isinstance(i, dict):
         return None
@@ -396,7 +400,7 @@ def _ready(c, d, got, apk, no_install, reverse):
                 warn(f'{serial} : {e}')
                 installed = f'install FAILED (the phone runs an older app): {e}'
     say(_lane_json(got, serial, {'caps': [x for x in as_list(got.get('caps')) if x], 'limits': lane_limits(got), 'installed': installed,
-                                 'reverse': list(rev), 'apk': _apk_info(c)}))
+                                 'reverse': list(rev), 'apk': _apk_info(c, d, serial)}))
 
 
 # ---- ensure / release: ensure / release
@@ -414,7 +418,7 @@ def _ensure(c, d, agent, wait_minutes, lane=''):
             raise Throw(f"{got.get('name')} did not come back{' (no memory turn within -WaitMinutes)' if mq else ''}; lease kept: run ensure again later, or release it")
         state = 'cold-booted (relaunch the app; it may need a fresh login)'
         _reverse(c, serial, as_list((_lease(d, got.get('name')) or {}).get('reverse')))   # reverses are lost on reboot
-    say(_lane_json(got, serial, {'state': state, 'installed': 'kept', 'apk': _apk_info(c)}))
+    say(_lane_json(got, serial, {'state': state, 'installed': 'kept', 'apk': _apk_info(c, d, serial)}))
 
 
 def _release(c, d, wait_dir, agent, keep, lane=''):

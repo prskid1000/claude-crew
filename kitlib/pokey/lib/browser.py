@@ -7,8 +7,8 @@ webkit (lib/engine_playwright.py; the last two only where no production host is 
   b.save_net(s, f) (s.net['failed']; console errors: s.net['console'], kitCaused = the kit's own); stop = b.record(s, 'x.mp4'); stop(); b.matrix(s, fn); s.done(); waits <= 20 s, no sleeps
 CLI (supervise, bossy release): python -X utf8 <kit>/kitlib/pokey/lib/browser.py sweep [<agent>] -> the count of tabs closed ·
 kill <port> -> a login's browser closed. Exit codes: 0 ok · 1 crash · 2 usage.
-Sections: L24-59 config · L62-262 login · L265-360 browsers · L363-577 tabs · L580-715 session · L718-849 actions ·
-  L852-866 ui checks · L869-990 evidence · L993-1010 cli"""
+Sections: L24-59 config · L62-262 login · L265-360 browsers · L363-577 tabs · L580-726 session · L729-860 actions ·
+  L863-877 ui checks · L880-1001 evidence · L1004-1021 cli"""
 import atexit, base64, contextlib, datetime as dt, json, os, os.path as osp, re, shutil, subprocess, sys, threading, time, weakref
 
 SKILLS = osp.dirname(osp.dirname(osp.dirname(osp.abspath(__file__))))
@@ -623,6 +623,20 @@ def _chrome_browser(key, port, view, bo, net=None):
     return with_lock(f'chrome-{_key_file(key)}', start)
 
 
+def _own_tab(key, port, view, bo, rules, agent, origin):
+    """(browser, context, page): the run's own tab. A tab that dies at its start (0xC0000022) takes Playwright's driver with it: a new driver, once."""
+    for last in (False, True):
+        try:
+            browser = _chrome_browser(key, port, view, bo, rules)
+            ctx = browser.contexts[0] if browser.contexts else browser.new_context()
+            _quiet_call(ctx.grant_permissions, ['notifications', 'geolocation', 'clipboard-read', 'clipboard-write'], origin=origin)   # a prompt eats header clicks
+            return browser, ctx, open_tab(browser, key, agent=agent, ctx=ctx, own_window=True)
+        except Exception as e:
+            if last or 'Connection closed' not in str(e):
+                raise
+            ep.restart()
+
+
 def session(target=None, tenant=None, as_=None, path=None):
     """Open or reuse a logged-in Playwright browser Session for target/tenant/user and navigate to path."""
     pin = [x for x in re.split(r'[,\s]+', os.environ.get('KIT_QA_TARGETS') or '') if x]
@@ -653,10 +667,7 @@ def session(target=None, tenant=None, as_=None, path=None):
     else:
         if not CHROME:
             raise RuntimeError('no Chrome/Edge found; set CHROME_PATH')
-        browser = _chrome_browser(key, port, view, bo, rules)
-        ctx0 = browser.contexts[0] if browser.contexts else browser.new_context()
-        _quiet_call(ctx0.grant_permissions, ['notifications', 'geolocation', 'clipboard-read', 'clipboard-write'], origin=t['web'])   # a prompt eats header clicks
-        page = open_tab(browser, key, agent=agent_id, ctx=ctx0, own_window=True)
+        browser, ctx0, page = _own_tab(key, port, view, bo, rules, agent_id, t['web'])
         page.set_viewport_size(view)
         ep.block_service_workers(ctx0, bo)   # the context: a popup or a second tab of the run registers none either (61 MB a profile, 2026-12-07)
         if bo.get('timezone') and _cdp(page):

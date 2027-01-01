@@ -1,7 +1,7 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-51 value helpers · L54-84 presets · L87-167 engine dispatch · L170-281 marks · L284-374 snapshot marks ·
-  L377-477 temp · L480-601 pool"""
+Sections: L20-51 value helpers · L54-84 presets · L87-172 engine dispatch · L175-286 marks · L289-379 snapshot marks ·
+  L382-482 temp · L485-606 pool"""
 import datetime, json, math, os, re, time, uuid
 import os.path as osp
 
@@ -108,6 +108,11 @@ def db_sql(e, sql, sec=120):
     return db_engine(e, 'sql', {'sql': sql, 'sec': sec})
 
 
+def writer_refusal(who):
+    """Why agent who may not rewrite a lane's data by hand (sql -Fix, restore), else ''."""
+    return '' if who == 'main' or re.match(r'^(kitty|datay)\b', who, re.I) else f'agent {who} (coordinator, kitty or datay only)'
+
+
 def db_sql_fix(e, q, who):
     """envy.py sql -Fix (ENV-FIX): one DML statement with WHERE by the coordinator, kitty or datay, on a lane DB this machine runs."""
     c = config.get_env_cfg(e)
@@ -116,8 +121,8 @@ def db_sql_fix(e, q, who):
     shared = [n for n in config.env_names() if n != e and _s((config.get_env_cfg(n).get('db') or {}).get('port')) == port]
     body = q.strip().rstrip(';')
     why = None
-    if who != 'main' and not re.match(r'^(kitty|datay)\b', who, re.I):
-        why = f'agent {who} (coordinator, kitty or datay only)'
+    if writer_refusal(who):
+        why = writer_refusal(who)
     elif not re.match(r'^\s*(delete|update|insert|replace)\b', q, re.I | re.S) or ';' in body \
             or re.search(r'\b(drop|alter|create|truncate|grant|revoke|rename|outfile|dumpfile)\b', q, re.I):
         why = 'one INSERT / UPDATE / DELETE / REPLACE statement, no DDL'

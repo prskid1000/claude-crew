@@ -1,6 +1,6 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L21-103 base · L106-333 processes · L336-481 history and RAM · L484-842 starts"""
+Sections: L21-103 base · L106-333 processes · L336-481 history and RAM · L484-847 starts"""
 import contextlib, datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
@@ -455,7 +455,7 @@ def pressure():
         try:
             if time.time() - osp.getmtime(f) > 60:
                 tk = json.loads(jsonio.read_text(f))
-                w += bool(proc.pid_alive(tk.get('pid'), tk.get('start')))
+                w += tk.get('wait') == 'mem' and proc.pid_alive(tk.get('pid'), tk.get('start'))
         except Exception:
             pass
     if w:
@@ -799,6 +799,11 @@ def db_chores(e, st, at):
     out = []
     if db.db_svc_down(e):
         return out
+    if st.get('pausedEvents'):   # a restore that was killed: its scheduled jobs are still off (this loop runs every restore, so none runs now)
+        try:
+            out += db.resume_events(e)
+        except Exception as ex:
+            out.append(f'scheduled jobs: {first_line(ex)}')
     nw = datetime.datetime.now()
     since = lambda k: (nw - at[k]).total_seconds() if at.get(k) else float('inf')
     watch, use, pool = (getattr(db_presets, n, None) for n in ('db_temp_watch', 'test_db_temp_use', 'run_db_pool'))

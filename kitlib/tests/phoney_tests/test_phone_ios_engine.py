@@ -1,6 +1,7 @@
 """phoney: devices.type ios runs phone.py's one lease engine: the wait file is named by the agent's slug,
 and acquire / release lines go to leases.jsonl. Usage: python -X utf8 kitlib/tests/kit_tests.py --area phone-ios-engine. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import json, os
+import json, os, types
+import pytest
 import os.path as osp
 
 from _kit import log, paths
@@ -61,7 +62,7 @@ def _sim(monkeypatch, tmp_path, fail=''):
     monkeypatch.setattr(ios, 'simctl', lambda *a, **k: calls.append(a) or SimpleNamespace(out='', err='boom', code=int(a[0] == fail)))
     monkeypatch.setattr(ios, 'swarm', lambda *a, **k: kids.append(a) or SimpleNamespace(out='', err='', code=0))
     monkeypatch.setattr(ios, 'turn', lambda *a: True)
-    monkeypatch.setattr(ios, 'lane_up', lambda l: False)
+    monkeypatch.setattr(ios, 'lane_up', lambda l: any(c[0] == 'boot' for c in calls))   # booted once asked
     return ios, calls, kids
 
 
@@ -134,3 +135,49 @@ def test_status_drops_a_dead_waiter_file_and_keeps_a_recent_one(kit_env, monkeyp
     out = capsys.readouterr().out
     assert not osp.exists(dead) and 'test:T2' not in out
     assert osp.exists(live) and 'waiting: test:T3' in out
+
+
+def test_down_of_one_phone_keeps_the_browsers_and_down_of_all_keeps_leased_phones(kit_env, monkeypatch, tmp_path, capsys):
+    phone, (d, _) = _ios(monkeypatch, tmp_path, True)
+    from phoney.lib import down, ios
+    calls = []
+    monkeypatch.setattr(ios, 'lane_up', lambda l: True)
+    monkeypatch.setattr(ios, 'kill_test_browsers', lambda: calls.append('browsers'))
+    monkeypatch.setattr(ios, 'simctl', lambda *a, **k: calls.append(a[0]) or types.SimpleNamespace(code=0, out='', err=''))
+    ios.down(lanes=['L1'])
+    assert calls == ['shutdown']
+    phone._save({'lane': 'L1', 'agent': 'test:CL1', 'pid': os.getpid()}, osp.join(d, 'L1.json'))
+    monkeypatch.setattr(down, 'live', lambda l: True)
+    calls.clear()
+    ios.down()
+    assert calls == ['browsers'] and 'leased by test:CL1' in capsys.readouterr().out
+
+
+def test_ios_failed_shutdown_install_or_boot_is_reported(kit_env, monkeypatch, tmp_path, capsys):
+    phone, _ = _ios(monkeypatch, tmp_path, False)
+    from phoney.lib import ios
+    monkeypatch.setattr(ios, 'simctl', lambda *a, **k: types.SimpleNamespace(code=1, out='', err=f'{a[0]} said no'))
+    monkeypatch.setattr(ios, 'lane_up', lambda l: True)
+    from _kit import cli
+    for run, why in ((lambda: ios.down(lanes=['L1']), 'shutdown failed on L1'), (lambda: ios.launch(serial='U-1', clear=True), 'install failed')):
+        with pytest.raises(cli.Stop, match=why):
+            run()
+    capsys.readouterr()
+    monkeypatch.setattr(ios, 'lane_up', lambda l: False)
+    monkeypatch.setattr(ios, 'turn', lambda *a: True)
+    saved = []
+    monkeypatch.setattr(ios, 'save_state', lambda c, lanes, out: saved.append(out))
+    ios.up(lanes=['L1'])
+    assert saved == [[]] and 'ready' not in capsys.readouterr().out
+
+
+def test_a_side_app_phone_does_not_report_the_shared_build(kit_env, monkeypatch, tmp_path):
+    phone, (d, _) = _ios(monkeypatch, tmp_path, True)
+    (tmp_path / 'app.app').mkdir()
+    (tmp_path / 'app.json').write_text('{"branch": "main", "commit": "abc", "appDir": ""}', encoding='utf-8')
+    from phoney.lib import config
+    c = config.swarm_config()
+    c['app']['kind'] = 'rn'
+    assert phone._apk_info(c, d, 'U-1')['commit'] is None
+    phone._stamp(c, d, 'U-1', phone._apk_stamp(c))
+    assert phone._apk_info(c, d, 'U-1')['commit'] == 'abc'

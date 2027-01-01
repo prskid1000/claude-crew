@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-25 base · L28-61 value formatting · L64-80 lane names in shown text · L83-97 process / lease / pool helpers ·
-  L100-401 verb helpers · L404-520 the verb · L523-772 verb bodies · L775-1253 service verb bodies · L1256-1276 entry verbs"""
+  L100-406 verb helpers · L409-527 the verb · L530-781 verb bodies · L784-1262 service verb bodies · L1265-1285 entry verbs"""
 import datetime, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -220,6 +220,11 @@ def wait_up(e, names, wait=None):
         st = state.read_state(e)
         down = [n for n in names if config.managed(config.svc(e, n)) and not procs.healthy(e, config.svc(e, n))]
         if not down:
+            for n in names:   # any program that answers on the port is healthy: say whose it is
+                c = config.svc(e, n)
+                if config.managed(c) and c.get('port') and not state.owned(st['services'].get(n)):
+                    pids = ', '.join(map(str, procs.get_port_pids(c['port']))) or '?'
+                    print(f'[{e}] {n} adopted: process {pids}, not started by the environment (other code may run there: envy.py restart -Env {e} -Services {n})')
             return 'up'
         sv = lambda n: st['services'].get(n) or {}
         msg = 'waiting for ' + ', '.join(f"{n} ({_s(sv(n).get('status'))})" for n in down) + (f"; train: {_s(st['train'].get('phase'))}" if st.get('train') else '')
@@ -472,6 +477,8 @@ def _localenv(action, op, from_, tenant, as_, mask, env_name, agent, branch, rep
             env_name = held[0]
         elif held:
             raise RuntimeError(f"-Env needed: {agent} leases {', '.join(held)} (envy.py release -Env <env>)")
+    if not env_name and action == 'wait' and id_:   # a request id names one env
+        env_name = next((n for n in names_all if any(r.get('id') == id_ for r in state.read_state(n)['requests'])), env_name)
     if not env_name and action == 'down' and len(names_all) > 1:   # -All stops every env and lane (owner "down all")
         if all_services:
             for de in names_all:
@@ -596,6 +603,8 @@ def _v_mark(p):   # -Name: a mark of the DB now (zero bytes); without: the env's
 
 def _v_restore(p):   # owner / coordinator: DB (flashback + rollbacks) and code back to a mark; -DryRun: the plan
     e = p['e']
+    if not p['dry_run'] and (why := db_presets.writer_refusal(state.AGENT)):
+        raise RuntimeError(f'restore refused: {why}; -DryRun shows the plan')
     if not db.marks_on(e):
         raise RuntimeError(f'[{e}] restore needs marks: a marks engine (envy.py mark says which)')
     if not p['mark'] and p['release'] < 0:
@@ -1084,8 +1093,8 @@ def _v_task(p):
             elif os.name == 'nt':
                 bat = osp.join(paths.kit_path('localenv', create=True), f'run/{e}-task-{tk}.cmd')
                 os.makedirs(osp.dirname(bat), exist_ok=True)
-                with open(bat, 'w', encoding='ascii', errors='replace', newline='') as fh:
-                    fh.write(f'@echo off\r\n{cmd}\r\n')
+                with open(bat, 'w', encoding='utf-8', newline='') as fh:
+                    fh.write(f'@echo off\r\n@chcp 65001 >nul\r\n{cmd}\r\n')
                 rc = subprocess.run(f'cmd.exe /d /c "{bat}"', cwd=sdir).returncode
             else:
                 rc = subprocess.run(['/bin/sh', '-c', cmd], cwd=sdir).returncode
@@ -1222,8 +1231,8 @@ def _v_exec(p):
     if os.name == 'nt':
         bat = osp.join(paths.kit_path('localenv', create=True), f"run/{e}-{s['name']}.cmd")
         os.makedirs(osp.dirname(bat), exist_ok=True)
-        with open(bat, 'w', encoding='ascii', errors='replace', newline='') as fh:
-            fh.write(f'@echo off\r\n({cmd}\r\n) 2>&1\r\n')
+        with open(bat, 'w', encoding='utf-8', newline='') as fh:
+            fh.write(f'@echo off\r\n@chcp 65001 >nul\r\n({cmd}\r\n) 2>&1\r\n')
         pr = subprocess.Popen(f'cmd.exe /d /c "{bat}"', cwd=sdir, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)
     else:
         pr = subprocess.Popen(['/bin/sh', '-c', f'{{ {cmd}\n}} 2>&1'], cwd=sdir, stdout=subprocess.PIPE, stdin=subprocess.DEVNULL)

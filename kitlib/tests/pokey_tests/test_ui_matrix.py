@@ -431,3 +431,20 @@ def test_a_variant_that_did_not_load_fails_and_a_font_scale_is_set(monkeypatch):
     s.page = _Page()
     uc.matrix(s, lambda v: {'result': 'PASS'}, {'fontScales': [1.5, None]})
     assert sent == [24, 16, 16]
+
+
+def test_a_tab_that_ends_the_driver_is_opened_on_a_new_one(monkeypatch):
+    from pokey.lib import browser as b
+    seen = []
+    br = type('B', (), {'contexts': [type('C', (), {'grant_permissions': lambda self, *a, **k: None})()]})()
+
+    def tab(*a, **k):
+        seen.append('tab')
+        if seen.count('tab') == 1:
+            raise RuntimeError('BrowserContext.new_page: Connection closed while reading from the driver')
+        return 'page'
+    monkeypatch.setattr(b, '_chrome_browser', lambda *a: seen.append('connect') or br)
+    monkeypatch.setattr(b, 'open_tab', tab)
+    monkeypatch.setattr(b.ep, 'restart', lambda: seen.append('restart'))
+    assert b._own_tab('k', 1, {}, {}, None, 'a', 'http://x')[2] == 'page'
+    assert seen == ['connect', 'tab', 'restart', 'connect', 'tab']

@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-217 hooks · L220-555 marks · L558-697 seed"""
+Sections: L26-91 base · L94-217 hooks · L220-569 marks · L572-711 seed"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -430,6 +430,21 @@ def _qt(t):
     return '`' + '`.`'.join(str(t).split('.', 1)) + '`'
 
 
+def resume_events(e, ev=None):
+    """Switch scheduled jobs on again, by default those a killed restore left off (state pausedEvents); one that fails stays listed -> the lines to say."""
+    ev = _x(state.read_state(e).get('pausedEvents')) if ev is None else ev
+    if not ev:
+        return []
+    left = []
+    for x in ev:
+        try:
+            db_presets.db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` ENABLE')
+        except Exception:
+            left.append([x[0], x[1]])
+    state.update_state(e, lambda s: s.update(pausedEvents=left))
+    return [f'{len(ev) - len(left)} scheduled job(s) on again'] if len(left) < len(ev) else []
+
+
 def restore_db(e, m, schemas, plan, use_tool=False):
     """Restore env e's DB to mark m across schemas using plan (snapshots, tool rollback, DDL/structure, or binlog flashback)."""
     global RESTORE_FALLBACK, GONE_MARKS
@@ -448,6 +463,9 @@ def restore_db(e, m, schemas, plan, use_tool=False):
         ev = list(db_presets.db_sql(e, f"SELECT EVENT_SCHEMA, EVENT_NAME FROM information_schema.EVENTS WHERE STATUS = 'ENABLED' AND EVENT_SCHEMA IN ({inl})") or [])
     except Exception as ex:
         return f'its events cannot be read, the DB is unchanged by the kit: {first_line(ex)}'
+    ev = list(dict.fromkeys((x[0], x[1]) for x in [*ev, *_x(st.get('pausedEvents'))]))   # with those a killed restore left off
+    if ev:
+        state.update_state(e, lambda s: s.update(pausedEvents=[list(x) for x in ev]))   # on disk before the first is off
     try:
         try:
             for x in ev:   # no writer while it runs; a failed one: the finally enables them all again
@@ -511,11 +529,7 @@ def restore_db(e, m, schemas, plan, use_tool=False):
         no_rows = False   # recorded undone only now: a failed flashback recorded it and the next restore skipped the range
         set_mark_ran(e, m.get('name'), schemas)
     finally:
-        for x in ev:
-            try:
-                db_presets.db_sql(e, f'ALTER EVENT `{x[0]}`.`{x[1]}` ENABLE')
-            except Exception:
-                pass
+        resume_events(e, ev)
         end = db_presets.get_db_pos(e)
         # a flashback that wrote no row: not recorded undone (the next restore would skip them)
         if not no_rows:
