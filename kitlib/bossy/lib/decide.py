@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-193 helpers · L196-318 ask · L321-399 list · L402-538 answer · L541-571 wait · L574-811 record · L814-1031 check ·
-  L1034-1089 verb"""
+Sections: L22-193 helpers · L196-318 ask · L321-399 list · L402-538 answer · L541-571 wait · L574-811 record · L814-1035 check ·
+  L1038-1093 verb"""
 import contextlib, datetime, functools, io, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -577,7 +577,7 @@ def _rule_fill(a):
     rid, g = a['rule'], a['gate'] or 'proof'
     from bossy.lib import outcomes
     me = outcomes.person_id()
-    r = next((x for x in outcomes.read_standing_rules() if x.get('id') == rid and x.get('status') == 'approved' and (not x.get('person') or str(x['person']) == me)), None)
+    r = next((x for x in outcomes.read_standing_rules() if x.get('id') == rid and outcomes.rule_in_force(x) and (not x.get('person') or str(x['person']) == me)), None)
     q = a['question'] or f'Waive the local test proof of this area (standing rule {rid})?'
     if not r or g != 'proof' or not a['item'] or rid not in outcomes.local_waiver_rules() or outcomes.rule_sensitive(g, q):
         return (f'REFUSED decide record: -Rule {rid} needs -Item, gate proof, an approved rule of yours (decide rules) that steps.dev.localWaiverRule names '
@@ -989,6 +989,10 @@ def _check(d, a, crew):
             why.append(f"{dd['id']} older than {a['max_hours']} h")
             continue
         if decisions.unlogged(stored):
+            if _negative({**dd, 'answer': decisions.logged_answer(stored)}):   # the log says No: as a No, older words do not count
+                why.append(f"{dd['id']}: the decisions log holds a No, its file was changed by hand: no word")
+                held = True
+                break
             why.append(f"{dd['id']}: its file does not match the decisions log, so no decide verb wrote this answer: the main session records the person's word again")
             continue
         if a['use']:   # under the record's lock: two agents never both use one word

@@ -24,6 +24,16 @@ def test_orphan_needs_no_checkout_and_idle():
     assert cleanup.orphan_builds(list(idle), {'live-idle'}, idle.get) == ['gone-idle']
 
 
+def test_an_idle_cache_of_a_live_checkout_is_trimmed(tmp_path):
+    for rel in ('yarn--1-a/x', 'yarn--2-b/x', 'rm-unit-specs/aaa/x', 'rm-unit-specs/bbb/x', 'node-compile-cache/x'):
+        (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)
+        (tmp_path / rel).write_text('x')
+    age = {'yarn--1-a': 3, 'yarn--2-b': 1, 'aaa': 73, 'bbb': 71, 'node-compile-cache': 500}
+    old = lambda p, h: age[os.path.basename(p)] > h
+    got = {p[len(str(tmp_path)) + 1:].replace('\\', '/') for p, _ in cleanup.stale_caches(str(tmp_path), old)}
+    assert got == {'yarn--1-a', 'rm-unit-specs/aaa'}
+
+
 def test_qa_cap_takes_oldest_idle_published_media_first(tmp_path):
     for rel, n in (('T1/shots/a.png', 30), ('T1/evidence/shots/b.png', 10), ('T1/report.md', 5), ('T2/notes.txt', 5)):
         (tmp_path / rel).parent.mkdir(parents=True, exist_ok=True)

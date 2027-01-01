@@ -12,7 +12,7 @@ N = r'(?P<n>[\d.]+)'
 
 RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     # your word
-    (r'^DECISION .*?FYI', '{c} {n:note|notes} for you to read', 'Read them when you like'),
+    (r'^DECISION \d+ FYI:', '{c} {n:note|notes} for you to read', 'Read them when you like'),
     (r'^DECISION ', '{c} {n:question waits|questions wait} for your answer', 'Answer in the coordinator session'),
     (r'^DEPLOY (?:ASK|CONFIRM|GO) ' + T, 'A finished change for {t} is not deployed', 'The coordinator asks you, or deploys what you approved'),
     (r'^QA QUESTION · ' + T, 'Test run {t} has a question', CO),
@@ -187,7 +187,7 @@ def _n(v):
 def _fill(tpl, m, what):
     g = m.groupdict()
     if what.startswith('DECISION '):   # DECISION a, b, c (..): how many
-        g['c'] = g['n'] = str(len(re.findall(r'\bdec-[\w-]+', re.split(r'[(:]', what[9:])[0])) or 1)
+        g['c'] = g['n'] = str(len(re.findall(r'\bdec-[\w-]+', re.split(r'[(:]', re.sub(r'^\d+ FYI:', '', what[9:]))[0])) or 1)
 
     def sub(x):
         k, alt = x.group(1), x.group(2)

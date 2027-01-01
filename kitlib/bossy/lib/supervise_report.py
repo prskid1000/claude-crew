@@ -1,8 +1,8 @@
 """supervise_report: supervise report helpers (lib/supervise_report.py; crafty/lib/supervise_report.py re-exports it): -Brief tables, flags, acks, anomalies and the report
 file; board messages; transcript tails and the board's Doing · next; the supervise sweep; status rows. Each def names its PS function.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library). Times: naive local datetimes (_kit.status).
-Sections: L21-47 helpers · L50-126 report · L129-287 flags · L290-391 board messages · L394-403 inbox · L406-481 supervise out ·
-  L484-595 transcripts · L598-640 doing · L643-706 sweep · L709-1021 status rows
+Sections: L21-47 helpers · L50-126 report · L129-287 flags · L290-392 board messages · L395-404 inbox · L407-482 supervise out ·
+  L485-596 transcripts · L599-641 doing · L644-707 sweep · L710-1022 status rows
 """
 import contextlib, datetime as dt, fnmatch, importlib, json, os, os.path as osp, re, subprocess, sys
 
@@ -358,7 +358,8 @@ def read_inbox_new(agent, all_=False):
             out.append(f"{at.strftime('%H:%M') if at else '--:--'} from {s_(x.get('from'))}{kd}: {s_(x.get('text'))}{rf}")
         cut = dt.datetime.now() - dt.timedelta(days=1)
         if any(not x.get('read') for x in new):
-            keep = [dict(x, read=True) for x in m if not x.get('read') or ((_dt(x.get('at')) or cut) > cut)]
+            now = paths.kit_stamp()   # when it was read: a compaction puts back what was read since the join
+            keep = [x if x.get('read') else dict(x, read=True, readAt=now) for x in m if not x.get('read') or ((_dt(x.get('at')) or cut) > cut)]
             write_atomic(f, '\n'.join(json.dumps(x, ensure_ascii=False, separators=(',', ':')) for x in keep) + '\n')
     return out
 

@@ -2167,7 +2167,7 @@ _MOVED = {
     'bossy.lib.dash_page': ('format_delivery_html',),
     'bossy.lib.decide_rules': (
         '_decide_ask', '_new_name', 'ask_gap', 'decision_patterns', 'format_rules_ask', 'local_waiver_rules',
-        'person_id', 'read_standing_rules', 'rule_sensitive', 'save_standing_rules', 'set_standing_rule_answer',
+        'person_id', 'read_standing_rules', 'rule_in_force', 'rule_sensitive', 'save_standing_rules', 'set_standing_rule_answer',
         'standing_rule_answer', 'standing_rules', 'guidance_lines', 'topic_words', 'waiver_mark', 'waives_local'
     ),
     'bossy.lib.learny': (

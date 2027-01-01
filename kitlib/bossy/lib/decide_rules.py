@@ -3,12 +3,12 @@ the rules store and its auto-answers (never deploy, data, prod or customer-visib
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-662 rules
+Sections: L21-123 patterns · L126-682 rules
 """
 import getpass, json, os, re
 import os.path as osp
 
-from _kit import config, decisions, jsonio, locks, paths, proc
+from _kit import config, decisions, jsonio, locks, log, paths, proc
 from _kit.clock import stored as _stamp
 from _kit.config import uniq as _uniq
 from _kit.fmt import value_text as _s
@@ -287,7 +287,7 @@ def local_waiver_rules():
         return named
     from bossy.lib import deploy_supervise
     me = person_id()
-    return [_s(r.get('id')) for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r['person']) == me)
+    return [_s(r.get('id')) for r in read_standing_rules() if rule_in_force(r) and r.get('auto') and (not r.get('person') or _s(r['person']) == me)
             and _s(r.get('gate')) in ('', 'proof', 'other') and waives_local(_s(r.get('question')), _s(r.get('answer')))
             and not (re.match(r"(?i)^\W*(B:|(no|nope|nah|never|stop|hold|cancel(l?ed)?|not now)\b)", _s(r.get('answer'))) and not deploy_supervise.proceed_word(_s(r.get('answer')), _s(r.get('question'))))   # an owner 'no' (decide.NEG_RX; "don't test", "no need" waive)
             and not rule_sensitive(_s(r.get('gate')), _s(r.get('question'))) and not rule_never_word(_s(r.get('answer')))]
@@ -300,6 +300,23 @@ def drop_rules_md():
         os.remove(md)
         return True
     return False
+
+
+RULE_LOG_FROM = '2027-01-03'   # rules approved before carry no approval line
+
+
+def _log_rule(r):
+    log.write_log('decisions-log', f"rule-{r['status']}", {'id': r['id'], 'by': r.get('approvedBy'), 'rule': rule_words(r)})
+
+
+def rule_in_force(r):
+    """Approved; a newer one only when the decisions log's last line of it says so (a file written by hand has none)."""
+    if r.get('status') != 'approved':
+        return False
+    if str(r.get('approvedAt') or '') and str(r['approvedAt']) < RULE_LOG_FROM:
+        return True
+    rows = jsonio.read_jsonl(paths.kit_path('decisions-log'), contains=_s(r.get('id')))
+    return next((x.get('event') for x in reversed(list(rows)) if x.get('id') == r.get('id') and str(x.get('event')).startswith('rule-')), '') == 'rule-approved'
 
 
 def save_standing_rules(rules):
@@ -315,7 +332,7 @@ def guidance_lines(ask, context='', most=3):
     me, aw = person_id(), topic_words(f"{_s(ask.get('question'))} {context}")
     mn, hits = util.fparam('similarity.wordOverlap', None, 'ruleMatch'), []
     for r in read_standing_rules():
-        if r.get('status') != 'approved' or r.get('gate') == 'practice' or (r.get('person') and _s(r['person']) != me):
+        if not rule_in_force(r) or r.get('gate') == 'practice' or (r.get('person') and _s(r['person']) != me):
             continue
         rw = to_word_set(r.get('words')) or topic_words(_s(r.get('text')) or f"{_s(r.get('question'))} {_s(r.get('answer'))}")
         sc = max(overlap(rw, aw), len([w for w in rw if w in aw]) / len(rw) if len(rw) >= 5 else 0)
@@ -403,6 +420,7 @@ def set_standing_rule_answer(ask_id, answer, by):
                 if ed:   # the owner's words: a practice rule's note text; a decision rule's answer (guidance until re-proposed)
                     edit = {'text': ed.group(1).strip()} if r.get('gate') == 'practice' else {'answer': ed.group(1).strip(), 'auto': False, 'pick': ''}
                 r.update(status='approved', approvedAt=_stamp(), approvedBy=by, person=person_id(), **edit)
+                _log_rule(r)
             else:
                 r['status'] = 'rejected'
         save_standing_rules(rules)
@@ -460,7 +478,7 @@ def standing_rule_answer(ask, rule_id='', context=''):
             _warn(f'-Rule {rule_id}: {sw} makes this a deploy / prod / data / customer-visible ask, never answered by a rule: asking the owner')
         return None
     me = person_id()
-    auto = [r for r in read_standing_rules() if r.get('status') == 'approved' and r.get('auto') and (not r.get('person') or _s(r.get('person')) == me)
+    auto = [r for r in read_standing_rules() if rule_in_force(r) and r.get('auto') and (not r.get('person') or _s(r.get('person')) == me)
             and not rule_sensitive(_s(r.get('gate')), _s(r.get('question')))]   # another person's rule never answers here
     if rule_id and not any(r.get('id') == rule_id for r in auto):
         _warn(f'-Rule {rule_id} is no approved auto rule (decide rules lists them; guidance rules are never auto-answered)')
@@ -568,6 +586,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
                   'approvedAt': _stamp(), 'approvedBy': by, 'recordedBy': decisions.caller()}
             rules.append(tr)
             save_standing_rules(rules)
+            _log_rule(tr)
         print(f"APPROVED {tr['id']}: {show(tr)} (revoke: decide rules -Revoke {tr['id']})")
         return 0
     if rule and pick:   # the regex an option label must match for this rule's choice
@@ -602,6 +621,7 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
                 else:
                     r.update(status='approved', approvedAt=_stamp(), approvedBy=by)
                 r['recordedBy'] = decisions.caller()
+                _log_rule(r)
             if hit:
                 save_standing_rules(rules)
         if not hit:

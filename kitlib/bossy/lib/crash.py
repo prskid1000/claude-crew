@@ -4,7 +4,7 @@ Exit codes: 0 ok · 1 no such ask, not answered so, or OFFLINE · 2 usage.
 
 An ask file holds units (an area of a run, a run without areas, an agent); a unit holds members {name, type, run, tasks, state, at, why, cut, noticed, ..}: one per agent.
 A member's state moves by an event only (_event, _again, answer, take): a cleaned record changes none. What is asked, printed and kept is derived from it; whether a piece of work may start: crash_gate.py.
-Sections: L25-100 records · L103-186 found · L189-376 ask · L379-542 derived · L545-698 answer"""
+Sections: L25-100 records · L103-186 found · L189-380 ask · L383-546 derived · L549-702 answer"""
 import functools, json, re
 import os.path as osp
 
@@ -256,6 +256,10 @@ def _event(u, m, recs):
             return _to(m, 'ended', f"{back['agent']} of it started")
         if u.get('built'):
             return False
+    if m['state'] == 'picked' and m['name']:   # it works on it under another run name
+        on = next((x for x in recs.rows if _low(x.get('agent')) == _low(m['name']) and _ts(x.get('joined')) > _ts(m['pickedAt']) and _ids(str(x.get('items') or '')) & set(m['tasks'])), None)
+        if on:
+            return _to(m, 'started', f"it works on it in run {on.get('run')}", str(on.get('joined') or ''))
     b, by = recs.row(m['name'], _runs(u)) if m['name'] else {}, ''
     other = next((x for x in recs.rows if x.get('session') in (b.get('takenOverBy'), b.get('continuedBy')) and x.get('session')), None)
     if other and (_low(other.get('agent')) != _low(m['name']) or _low(other.get('run')) not in _runs(u)):

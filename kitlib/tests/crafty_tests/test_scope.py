@@ -86,7 +86,12 @@ def _scope_globs(e):
 def _scope_unlogged(e):   # a newer yes that no verb wrote hides no real one
     for i, at, logged in (('d-2', '2026-01-01T10:00:00Z', True), ('d-3', '2026-01-02T10:00:00Z', False)):
         _put(i, logged=logged, gate='scope', item='b5', question='May b5 edit rm/api/src/Inv.java?', answer='yes', answeredAt=at)
-    return not _outside(e)
+    real = not _outside(e)
+    _put('d-3', False, gate='other', item='b5', question='May b5 edit rm/api/src/Inv.java?', answer='Yes', by='owner', source='askuser', answeredAt='2026-01-03T10:00:00Z')
+    box = not _outside(e)   # nor one in a question box
+    for logged, said in ((True, 'no'), (False, 'yes')):   # the log says No, the file was changed by hand
+        _put('d-4', logged, gate='scope', item='b5', question='May b5 edit rm/api/src/Inv.java?', answer=said, answeredAt='2026-01-04T10:00:00Z')
+    return real and box and bool(_outside(e))
 
 
 def _scope_box(e):   # the owner's question-box yes counts after the merge too

@@ -12,6 +12,9 @@ def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch, c
     from bossy.lib import board, learn, outcomes
     assert learn.learn(skill='watchy', kind='surprise', text='x') == 0 and '(watchy/friction)' in capsys.readouterr().out   # a guessed kind is recorded as the real one
     assert learn.learn(skill='watchy', kind='sink', text='x') == 0 and '(watchy/cost)' in capsys.readouterr().out
+    for word in ('gotcha', 'trap', 'fix', 'finding', 'gap'):
+        assert learn.learn(skill='watchy', kind=word, text='x') == 0 and '(watchy/friction)' in capsys.readouterr().out, word
+    assert learn.cli.run_verb('x.py', 'v', learn.learn, ['-Skill', 'x', '-Kind', 'decision', '-Text', 'y']) == 2 and 'note save' in capsys.readouterr().err
     rows, log = [], learn.log.write_log
     monkeypatch.setattr(learn.log, 'write_log', lambda s, ev, row=None, *a, **k: rows.append((s, ev, row)) if s == 'calls' else log(s, ev, row, *a, **k))
     for fn, words, why in ((learn.learn, ['-Skill', 'x', '-Kind', 'bogus', '-Text', 'y'], "-Kind 'bogus' is not a kind"),
@@ -40,6 +43,8 @@ def test_fixed_ref_marks_signals_and_tidy_lists_the_rest(kit_env, monkeypatch, c
     assert len(learn._signals(f)) == len(sig) + 1
     assert learn.learn(skill='kitty', fixed='wt lease crashed', ref='def456') == 0   # the exact text wins over the longer one
     assert [s['text'] for s in learn._signals(f)[-1:]] == ['wt lease crashed']
+    learn.learn(skill='kitty', kind='friction', text='wt lease crashed')   # it came back after the fix
+    assert learn.learn(skill='kitty', fixed='wt lease crashed', ref='aaa999') == 0
     # retro due: a few signals are not enough alone; learny.dueSteps failed steps or a finished run with one are
     st = lambda n: [{'steps': [{'result': 'fail', 'at': '2026-12-05T10:00'}] * n}]
     assert outcomes.retro_due(runs=st(9)) is None and outcomes.retro_due(run_finished=True, runs=[])

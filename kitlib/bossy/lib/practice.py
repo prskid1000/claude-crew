@@ -231,7 +231,7 @@ def drift(rules, now=None, topic=None):
     cor = [r for r in pc.read('events') if 'correction' in (r.get('t') or [])]
     out = []
     for r in rules:
-        if r.get('gate') != 'practice' or r.get('status') != 'approved' or r.get('kind') != 'chat':
+        if r.get('gate') != 'practice' or not outcomes.rule_in_force(r) or r.get('kind') != 'chat':
             continue
         hits = [e for e in cor if str(e.get('at')) > str(r.get('approvedAt')) and outcomes.overlap(set(r.get('words') or []), _words(e.get('x'))) >= topic]
         if len(hits) >= MIN_DAYS:
@@ -330,7 +330,7 @@ def apply():
     gone = lambda r: r.get('status') in ('rejected', 'revoked') and re.match(r'\w+/[\w-]+ ', str(r.get('applied') or ''))
     with locks.locked(f):
         rules = outcomes.read_standing_rules()
-        todo = [r for r in rules if r.get('gate') == 'practice' and ((r.get('status') == 'approved' and not r.get('applied')) or gone(r))
+        todo = [r for r in rules if r.get('gate') == 'practice' and ((outcomes.rule_in_force(r) and not r.get('applied')) or gone(r))
                 and now - _t(r.get('applying')) > CLAIM_SEC]
         for r in todo:
             r['applying'] = _stamp()

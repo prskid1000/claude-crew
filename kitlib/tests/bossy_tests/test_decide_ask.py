@@ -539,6 +539,14 @@ def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys, monkeypatch):
     for k, v in (('ask', 'Deploy svc-y now?'), ('question', 'Deploy svc-y now?'), ('files', ['z.java']), ('options', [{'key': 'A', 'label': 'z'}]), ('source', 'rule'), ('branches', ['b']), ('task', 'T-9'), ('list', ['svc-z']), ('commit', 'f' * 40), ('supersedes', 'dec-z'), ('noGate', True), ('kind', 'scope')):
         assert decisions.no_word({**real, k: v}), k   # the words he answered were changed
     jsonio.write_state(osp.join(dd, f'{i}.json'), real, 2)
+    decide.decide('record', gate='deploy', item='svc-x', question='Deploy svc-x now?', answer='no', source='chat', no_publish=True)
+    n = capsys.readouterr().out.split('RECORDED ')[1].split()[0]
+    said_no = jsonio.read_json(osp.join(dd, f'{n}.json'))
+    jsonio.write_state(osp.join(dd, f'{n}.json'), {**said_no, 'answer': 'yes'}, 2)   # the log still holds his No
+    assert decide.decide('check', gate='deploy', item='svc-x') == 1
+    capsys.readouterr()
+    jsonio.write_state(osp.join(dd, f'{n}.json'), said_no, 2)
+    decide.decide('withdraw', id_=n), capsys.readouterr()   # his No taken back: a removed file alone leaves it standing (the log holds it)
     assert chk(i)[0] == 0 and not decisions.no_word(real) and decisions.no_word({**real, 'kind': 'envfix'})
     decide.decide('withdraw', id_=i), capsys.readouterr()
     jsonio.write_state(osp.join(dd, f'{i}.json'), real, 2)   # a yes taken back, its old file put back

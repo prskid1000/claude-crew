@@ -72,7 +72,9 @@ def test_plain_words():
     say = lambda w: fw.plain({'what': w})[0]
     assert say('DECISION dec-a: Deploy it?') == '1 question waits for your answer' and say('DECISION dec-a, dec-b (2)') == '2 questions wait for your answer'
     assert say('ORPHAN: half-web: pool slot shop-web-Kestrel-f-x (f/x), idle 9 min: wip: pushed') == 'Work without an agent: half-web'
-    assert say('DECISION dec-a FYI: done') == '1 note for you to read' and say('auto-fixed: stopped x') == 'Stopped x'
+    assert say('DECISION dec-a: Add an FYI line to the customer mail?') == '1 question waits for your answer'
+    assert say('DECISION 2 FYI: dec-a, dec-b') == '2 notes for you to read'
+    assert say('DECISION 1 FYI: done') == '1 note for you to read' and say('auto-fixed: stopped x') == 'Stopped x'
     assert say('SETTINGS: a.b default -> 2.25') == 'The kit changed a setting to what it measured' and 'x.json' in say('state file x.json: unlisted shape')
     s, nxt, known = fw.plain({'what': 'kit tests (full): 1 failure(s)'})
     assert (s, nxt, known) == ('The full kit test run has 1 failed check', fw.KIT, True)

@@ -3,7 +3,7 @@ Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeR
        bossy.py cleanup -Stray <file> -Run <run that made it> [-DryRun]   # an untracked file in the kit root, moved to the runtime
        bossy.py cleanup -Server <pid> [-DryRun]                          # a finished agent's own server on a local port, stopped
 Exit codes: 0 (a failed removal is listed as 'FAILED <why>') · 1 -Stray / -Server REFUSED.
-Sections: L16-132 context · L135-400 leftovers"""
+Sections: L16-138 context · L141-408 leftovers"""
 import contextlib, datetime, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -53,6 +53,12 @@ def _live_builds(dirs):
 def orphan_builds(names, live, is_idle):
     """tmp/build/<name> caches whose checkout is gone (not in live) and idle (is_idle(name))."""
     return [n for n in names if n not in live and is_idle(n)]
+
+
+def stale_caches(d, old):
+    """[(path, why)] of a live checkout's build cache d that no later run reads: yarn's temp dirs and compiled specs left unused."""
+    out = [(x, 'yarn temp of a build cache > 2 h') for x in _ls(d) if osp.basename(x).startswith('yarn--') and old(x, 2)]
+    return out + [(y, 'compiled specs unused > 3 d') for x in _ls(d) if x.endswith('-specs') for y in _ls(x) if old(y, 72)]
 
 
 def _ctx(dry_run):
@@ -287,6 +293,8 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
             for p in (x for d in _ls(bd) if osp.basename(d) not in orph for x in _ls(d)   # a gated pytest's default basetemp (TEMP = this cache)
                       if osp.basename(x).startswith('pytest-of-') and old(x, 2)):
                 gone(p, 'pytest temp in a build cache > 2 h')
+            for p, why in (x for d in _ls(bd) if osp.basename(d) not in orph for x in stale_caches(d, old)):
+                gone(p, why)
         for r in (p for p in _ls(paths.kit_path('qa-runs')) if osp.isdir(p) and old(p, 168)):   # QA run media: 7 d after report, 30 d without
             all_ = old(r, 720)
             for root, dirs, _ in os_.walk(r):

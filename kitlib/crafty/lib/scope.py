@@ -2,7 +2,7 @@
 -Mrs: each MR's files and OUT-OF-AREA; none: one WATCH line for MRs merged outside their logged area.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); the verb returns 0.
 
-Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-133 scope"""
+Sections: L18-23 scope_outside · L26-30 _mr_call · L33-39 _files_of · L42-136 scope"""
 import datetime as dt, json, re, time
 import os.path as osp
 
@@ -60,8 +60,11 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
         keys = item_keys([br, c.get('mr')], tasks)   # its branch, MR and task, as decide check counts them
         hit = [d for d in words if keys & _rec_keys(d)
                and ((not (n := asked_files(d)[1]) or n & set(c.get('outside') or [])) if _negative(d) else ('files' not in d or bool(d['files']) and set(c.get('outside') or []) <= set(d['files'])))]   # a No about other files is none
-        yes = max((d for d in (*(d for d in hit if not _negative(d) and not decisions.unlogged(d)), askuser_word(answered, br, out)) if d), key=at, default=None)   # the newest yes of either kind: a later no is judged below
+        asked = [d for d in answered if scope_asked(d, br, out, tasks) and (_negative({**d, 'gate': 'scope'}) or not decisions.unlogged(d))]
+        yes = max((d for d in (*(d for d in hit if not _negative(d) and not decisions.unlogged(d)), askuser_word(asked, br, out)) if d), key=at, default=None)   # the newest yes of either kind: a later no is judged below
         if yes is None or decisions.unlogged(yes):   # a file no verb wrote, as decide check says
+            return False
+        if any(at(d) > at(yes) and decisions.unlogged(d) and _negative({**d, 'answer': decisions.logged_answer(d)}) for d in hit):   # its log says No: the file was changed by hand
             return False
         late = [d for d in answered if at(d) > at(yes) and _negative({**d, 'gate': 'scope'})]
         word = {'item': br, 'mrs': [c.get('mr')], 'answeredAt': at(yes)}

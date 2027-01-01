@@ -57,7 +57,7 @@ def needs(h, flags, fixed, notes, history):
         if noun and len(g) > 1:   # one watch over many tasks: its own noun with the count
             s, n = f'{len(g)} {noun}', ''
         raw = ''.join(f'<li>{e(x)}</li>' for x in dict.fromkeys(x for f in g for x in re.split(r' / (?=[A-Z])', text(f))))
-        ask = bool(re.match(r'^DECISION (?!.*FYI)', str(f0.get('what') or '')))
+        ask = bool(re.match(r'^DECISION (?!\d+ FYI:)', str(f0.get('what') or '')))
         do = '' if ask else f"<p class=m>{e(c.get('action'))}</p>"   # a question's own action text is the coordinator's
         age = h.min_ago(c.get('age')) if str(c.get('age') or '').strip() else ''
         key = f"{c.get('kind')}|{noun}" if noun else supervise_tick.ring_key(f0)   # its fold is kept by what it is about, not by a count or an age
