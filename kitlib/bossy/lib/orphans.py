@@ -21,8 +21,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L34-180 helpers · L183-320 work · L323-342 slot · L345-457 records · L460-667 flags · L670-702 status agents ·
-  L705-742 verb"""
+Sections: L34-180 helpers · L183-320 work · L323-342 slot · L345-457 records · L460-681 flags · L684-716 status agents ·
+  L719-756 verb"""
 import datetime, hashlib, json, os, re, sys, threading, time, types
 import os.path as osp
 from typing import Literal
@@ -506,10 +506,15 @@ def _workers(now, board):
 
 
 def _loose(o):
-    """A record's work that is in no commit: a patch file, a dirty (or unread) worktree."""
+    """A record's work that is in no commit of its branch: a patch file, a dirty (or unread) worktree, a newer checkpoint copy with more in it."""
     p = str(o.get('path') or '')
     c, rows = _g(p, 'status', '--porcelain') if p and osp.exists(p) else (0, [])
-    return bool(c or rows or _patch_key(o))
+    if c or rows or _patch_key(o):
+        return True
+    b, repo = str(o.get('branch') or ''), str(o.get('repo') or '') or paths.KIT_DIR
+    tip, wip = _tip(repo, b), _g1(repo, 'rev-parse', '-q', '--verify', f'refs/remotes/origin/wip/{b}')
+    made = lambda x: int(_g1(repo, 'log', '-1', '--format=%ct', x) or 0)   # noqa: E731
+    return bool(tip and wip and wip != tip and made(wip) >= made(tip) and not _holds(repo, tip, wip))
 
 
 def _handed_over(recs, rows):
@@ -531,8 +536,17 @@ def _handed_over(recs, rows):
 
 
 def _commits(repo, *range_):
-    """The commits of a range by author, author time and subject (as land_train.carried): a rebase or a solved conflict keeps these three."""
-    return set(_g(repo, 'log', '--format=%ae %at %f', *range_, '--')[1])
+    """{author, author time and subject (as land_train.carried): newest commit time}: a rebase or a solved conflict keeps the three."""
+    got = {}
+    for x in _g(repo, 'log', '--format=%ct %ae %at %f', *range_, '--')[1]:
+        ct, key = x.split(' ', 1)
+        got[key] = max(int(ct), got.get(key, 0))
+    return got
+
+
+def _in(mine, there):
+    """Every commit is there, none remade (amended) after it was taken."""
+    return all(there.get(k, 0) >= ct for k, ct in mine.items())
 
 
 def _joined(o, heads):
@@ -541,13 +555,13 @@ def _joined(o, heads):
     b, repo = str(o.get('branch') or ''), str(o.get('repo') or '') or paths.KIT_DIR
     base, tip = f'origin/{orphan_base(repo)}', _tip(repo, b)
     fork = _g1(repo, 'merge-base', base, tip) if tip else ''
-    mine = _commits(repo, tip, f'^{base}') if fork else set()
+    mine = _commits(repo, tip, f'^{base}') if fork else {}
     if not mine or str(o.get('relaunch')).startswith(LANDED) or _loose(o):
         return '', False
     main = _commits(repo, base, f'^{fork}')
-    if mine <= main:
+    if _in(mine, main):
         return _g1(repo, 'rev-parse', base), False
-    got = next((h for p, h in heads if p != _full(o.get('path') or '') and h != tip and mine <= main | _commits(repo, h, f'^{fork}')), '')
+    got = next((h for p, h in heads if p != _full(o.get('path') or '') and _in(mine, {**main, **_commits(repo, h, f'^{fork}')})), '')
     return got, bool(got)
 
 
