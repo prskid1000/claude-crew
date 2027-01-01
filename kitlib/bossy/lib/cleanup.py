@@ -3,7 +3,7 @@ Usage: bossy.py cleanup [-DryRun] [-IfDue] [-Quiet] [-WorktreesOnly] [-WorktreeR
        bossy.py cleanup -Stray <file> -Run <run that made it> [-DryRun]   # an untracked file in the kit root, moved to the runtime
        bossy.py cleanup -Server <pid> [-DryRun]                          # a finished agent's own server on a local port, stopped
 Exit codes: 0 (a failed removal is listed as 'FAILED <why>') · 1 -Stray / -Server REFUSED.
-Sections: L16-132 context · L135-397 leftovers"""
+Sections: L16-132 context · L135-400 leftovers"""
 import contextlib, datetime, json, os, re, shutil, tempfile, types
 import os.path as osp
 from concurrent.futures import ThreadPoolExecutor
@@ -316,7 +316,10 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
                 gone(p, 'not in the layout (runtime root)')
         for top, h in (('work', 168), ('cache', 720), ('logs', 720)):
             for p in _ls(osp.join(rt, top)):
-                if not osp.basename(p).endswith('.lock') and f'{top}/{osp.basename(p)}' not in known and old(p, h):
+                if top == 'cache' and p.endswith(('.bak', '.bak.prev')):
+                    if old(p, 168):
+                        gone(p, 'a backup copy (it may hold logins) > 7 d')
+                elif not osp.basename(p).endswith('.lock') and f'{top}/{osp.basename(p)}' not in known and old(p, h):
                     gone(p, f'not in the layout ({top}/)')
         for p in root_strays(osp.dirname(paths.KITLIB), config.value('localOnly', []) or []):   # an agent's stray file at the clone root (a download's default name)
             if old(p, 24):
