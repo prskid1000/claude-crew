@@ -500,7 +500,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             if pa and (now - pa).total_seconds() / 3600 >= _p('pool.parkedWatchHours'):
                 out.append(flag('WATCH', f"slot {ls['slot']} parked {int((now - pa).total_seconds() / 3600)} h: {ls.get('parkedWhy')}",
                                 f"Its branch's next agent resumes it (crafty.py wt lease -Branch {ls['branch']}); else commit or drop the files in {pp}, then wt release -Dir {pp}" if ls.get('branch')
-                                else f"Move the files named above out of {pp}, then crafty.py wt release -Dir {pp}"))
+                                else f"git -C {pp} status names what is left: finish or abort an open merge, cherry-pick or revert, move the files you need out of {pp}, then crafty.py wt release -Dir {pp}"))
             continue
         s0 = str(ls.get('seen') or '')
         keep = _update_lease(ls)
