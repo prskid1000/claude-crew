@@ -577,22 +577,24 @@ def test_every_key_the_code_reads_by_name_has_a_reference_row():
     assert not missing, sorted(missing)
 
 
-def test_a_setting_with_an_empty_default_has_a_type(kitbag, tmp_path, monkeypatch):   # N214: the text "six" for keepFreeGB stopped the build gate
+def test_a_setting_with_an_empty_default_has_a_type(kitbag, monkeypatch):   # N214: the text "six" for keepFreeGB stopped the build gate
     sc, st = kitbag.plugin('settings_check'), kitbag.plugin('settings')
     assert [k for k, c in st.catalog().items() if c['base'] == 'any'] == [] and set(st.facet_rules()['emptyTypes']) <= {k for k, c in st.catalog().items() if 'also' in c}
-    bad = {'gate': {'keepFreeGB': 'six'}, 'pool': {'names': 'a'}, 'org': {'repo': ['x']}, 'stack': {'presets': 'x'}}
+    bad = {'gate': {'keepFreeGB': 'six'}, 'pool': {'names': 'a'}, 'org': {'repo': ['x']}, 'stack': {'presets': 'x'}, 'localEnv': {'idle': {'enabled': 'false'}}, 'tests': {'e2e': [1]}, 'cleanup': {'maxBrowserProfiles': 'two'}, 'idle': {'graceMinutes': [2]}}
     good = {'gate': {'keepFreeGB': 6}, 'localEnv': {'keepFreeGB': None}, 'stack': {'presets': False}, 'deploy': {'hold': 'x'}, 'qa': {'holdCauses': ['x']}, 'supervise': {'osTimer': True}}
-    for vals, n in ((bad, 4), (good, 0)):   # a hand-edited file and `settings set` say the same
+    for vals, n in ((bad, 8), (good, 0)):   # a hand-edited file and `settings set` say the same
         monkeypatch.setattr(sc, 'config_layers', lambda _, v=vals: [('machine', v)])
-        assert len([p for p in sc.settings_check(str(tmp_path), files=[])[0] if p[0] == 'SET-VALUE']) == n
-        said = [st.check_value(f'{a}.{b}', v) for a, kv in vals.items() for b, v in kv.items()]
-        assert [' the key takes a ' in x for x in said] == [n > 0] * len(said), said
+        assert len([p for p in sc.settings_check(SRC, files=[])[0] if p[0] == 'SET-VALUE']) == n
+        said = [st.check_value(k, st.cfg_at(vals, k), via='ui') for k in (f'{a}.{b}' + '.enabled' * (b == 'idle') for a, kv in vals.items() for b in kv)]
+        assert [' the key takes a ' in x or ' is not a number' in x for x in said] == [n > 0] * len(said), said
+    monkeypatch.setattr(st, 'config_layers', lambda _: [('machine', {'localEnv': {'defaults': {'services': ['a']}}})])   # a map of fields: a sibling sets no type
+    assert (st.check_value('localEnv.defaults.db', {'engine': 'x'}), 'its entries take a list' in st.check_value('localEnv.defaults.services', 'x')) == ('', True)
 
 
 def test_a_text_as_browser_profile_count_keeps_the_default(monkeypatch):   # every script loads this config: it must not stop them
     from _kit import config
     real = config.setting
-    for v, n in (('two', 4), ('7', 7), (0, 0), (None, 4)):
+    for v, n in (('two', 4), ('7', 7), (7.0, 7), (-1, -1), ('\u00b2', 4), (0, 0), (None, 4)):
         monkeypatch.setattr(config, 'setting', lambda k, d=None, *a, v=v: v if k == 'cleanup.maxBrowserProfiles' else real(k, d, *a))
         config.reload()
         assert config.conf().max_browser_profiles == n, v

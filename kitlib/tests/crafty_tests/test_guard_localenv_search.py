@@ -212,11 +212,11 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
               "docker inspect --format='{{.Config.Image}}' web", 'docker compose config --services', 'docker compose ps', 'docker compose up config', 'git commit -m x', 'echo env',
               'echo ${env}', 'for env in dev qa; do echo ${env}; done', 'MODE=env; ls', 'foo --type=set', 'x.py --scope=env', 'case $1 in env) echo x;; set) echo y;; esac',
               "env | grep '^KIT_'", 'env | wc -l', 'env | sort | cut -d= -f1', 'sh -c "echo ${env}"',
-              "echo '$(env)'", 'echo "\\$(env)"', 'echo "$(env | wc -l)"', "printenv 'PWD'", 'git commit -m "$(cat <<\'EOF\'\nfix: env and set\nenv\nEOF\n)"', 'grep -rn "bash -c env" src', 'echo "$(date) env"',
+              "echo '$(env)'", 'echo "\\$(env)"', 'echo "$(env | wc -l)"', "printenv 'PWD'", 'echo "$(date) env"',
               'git log --grep "bash -c env"', 'echo "sh -c env"', "cat > n.md <<'E'\nbash -c 'env'\nE"):
         assert 'environment values' not in sec(c), c
     from crafty.lib.guard import strip_data
-    for c in ("env | grep '^KIT_'", 'env | grep "^KIT_"'):   # the real guard hands cmd with its quotes emptied
+    for c in ("env | grep '^KIT_'", 'env | grep "^KIT_"', 'grep -rn "bash -c env" src', 'git commit -m "$(cat <<\'EOF\'\nfix: env and set\nenv\nEOF\n)"'):   # the real guard hands cmd with its quotes emptied
         assert not gl._env_print(strip_data(c), c), c
     assert all(pf.by_name(f) == 'holder' for f in ('/h/.config/gh/hosts.yml', 'C:/u/AppData/Roaming/GitHub CLI/hosts.yml', '/h/.config/glab-cli/config.yml', '/h/.m2/settings.xml', '/h/.m2/settings-security.xml'))
     assert not any(pf.by_name(f) for f in ('repo/config.yml', 'repo/settings.xml', 'repo/gh/notes.md', '/h/.m2/repository/a/b.pom'))
