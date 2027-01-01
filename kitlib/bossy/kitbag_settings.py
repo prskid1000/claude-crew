@@ -33,7 +33,7 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-885 check · L888-1248 write · L1251-1270 moved
+Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-885 check · L888-1250 write · L1253-1272 moved
 """
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -1004,13 +1004,15 @@ def who_of(via):
     return 'owner-ui' if via == 'ui' else via if via in KIT_WRITERS else (os.environ.get('KIT_AGENT') or 'cli')
 
 
-def _unread(key, value, kind, repo):
-    """'' or why a byKind / byRepo value of a gate would change nothing: its readers ask for the team's, a repo's own only where stricter."""
-    if not (kind or repo) or not re.fullmatch(r'steps\.dev\.(merge|proof|local|precheck\..+)', key):
+def _unread(key, value, kind, repo, layer):
+    """'' or why a byKind / byRepo value of a gate would change nothing. steps.dev.local: the workflow reads it per kind and repo, both ways.
+    The other gates: no check reads a kind, a repo's own counts only where stricter than the team's (an org write: the org's, not the saver's)."""
+    if not (kind or repo) or not re.fullmatch(r'steps\.dev\.(merge|proof|precheck\..+)', key):
         return ''
-    if kind or key in ('steps.dev.proof', 'steps.dev.local'):
-        return f"{key}: read for the whole team only, a {'kind' if kind else 'repo'} value changes nothing: set it without --kind / --repo"
-    modes, team = (catalog().get(key) or {}).get('modes') or [], str(kit_steps.step(key, kit=KIT_DIR))
+    if kind:
+        return f'{key}: no check reads it per kind, the value changes nothing: set it without --kind'
+    shared = {'cfg': raw_layer('org') or {}} if layer in ('org', 'project') else {}
+    modes, team = (catalog().get(key) or {}).get('modes') or [], str(kit_steps.step(key, kit=KIT_DIR, **shared))
     if value in modes and team in modes and modes.index(value) > modes.index(team):   # modes: strictest first
         return f"{key}: a repository's own {value} never lifts the team's {team}: nothing would change"
     return ''
@@ -1027,7 +1029,7 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
         return 2, f'--level kit: {key} takes no byKind / byRepo and a step or param default lives in {STEPS_JSON} / {PARAMS_JSON}: edit the registry', None
     if layer == 'kit' and osp.normcase(osp.abspath(main_clone(KIT_DIR))) == osp.normcase(osp.abspath(KIT_DIR)):
         return 1, '--level kit: the live clone is read-only: set it in a kit worktree (kitlib/crafty/kit.example.json), then land it', None
-    bad = check_value(key, None if reset else value, decision, via, layer) or ('' if reset else _unread(key, value, kind, repo))
+    bad = check_value(key, None if reset else value, decision, via, layer) or ('' if reset else _unread(key, value, kind, repo, layer))
     bad = bad or (org_ready() if layer in ('org', 'project') else '')
     bad = bad or (org_pull() if layer in ('org', 'project') else '')
     if bad:

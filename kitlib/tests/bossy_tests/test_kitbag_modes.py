@@ -82,8 +82,8 @@ def test_settings_level_project_needs_repo(levels):
     st = levels.st
     assert st.set_setting('steps.dev.merge', 'auto', layer='project')[0] == 2
     assert st.set_setting('steps.dev.merge', 'auto', kind='bug', repo='r', layer='project')[0] == 2
-    rc, msg, _ = st.set_setting('steps.dev.merge', 'auto', repo='r', layer='project')
-    assert rc == 0 and _read(levels, 'org')['steps']['byRepo']['r'] == {'steps.dev.merge': 'auto'}, msg
+    rc, msg, _ = st.set_setting('steps.dev.merge', 'mr-only', repo='r', layer='project')   # 'auto' under the org's mr-only: nothing would read it
+    assert rc == 0 and _read(levels, 'org')['steps']['byRepo']['r'] == {'steps.dev.merge': 'mr-only'}, msg
 
 
 def test_settings_level_kit_refused(levels, monkeypatch):
@@ -459,11 +459,17 @@ def test_a_fault_counts_on_this_machines_day(kitbag, tmp_path, monkeypatch):
 def test_a_save_that_changes_nothing_is_never_plain_success(levels):
     """N612: a repo or kind value nothing reads was saved as done. N72: a reset said 'default' while a lower level still won."""
     st = levels.st
-    for key, value, kw in (('steps.dev.proof', 'off', {'repo': 'r'}), ('steps.dev.local', 'off', {'kind': 'bug'}),
+    for key, value, kw in (('steps.dev.proof', 'off', {'repo': 'r'}), ('steps.dev.proof', 'block', {'kind': 'bug'}),
                            ('steps.dev.precheck.LINT', 'block', {'kind': 'bug'}), ('steps.dev.precheck.LINT', 'warn', {'repo': 'r'})):
         rc, msg, _ = st.set_setting(key, value, decision='d1', layer='user', **kw)
         assert rc == 1 and key in msg, (key, kw, msg)
     rc, msg, _ = st.set_setting('steps.dev.precheck.LINT', 'block', repo='r', layer='user')   # not looser than the team's: read
+    assert rc == 0, msg
+    for kw in ({'repo': 'r'}, {'kind': 'bug'}):   # the workflow reads these per area
+        assert st.set_setting('steps.dev.local', 'off', decision='d1', layer='user', **kw)[0] == 0
+    assert st.set_setting('steps.dev.precheck.LINT', 'off', decision='d1', layer='org')[0] == 0
+    assert st.set_setting('steps.dev.precheck.LINT', 'block', layer='user')[0] == 0
+    rc, msg, _ = st.set_setting('steps.dev.precheck.LINT', 'warn', repo='r', layer='project')   # stricter than the org's, whatever the saver's own
     assert rc == 0, msg
     for layer in ('user', 'machine'):
         assert st.set_setting('gitHost', f'{layer}.example', layer=layer)[0] == 0
