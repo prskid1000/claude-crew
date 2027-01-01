@@ -51,7 +51,7 @@ def _shell_body(cl):
 _PRE = re.compile(r"^\s*(?:(?:cd|Set-Location|pushd|export)\s+(?:\"[^\"]*\"|'[^']*'|[^\s;&]+)[^;&]*|\$env:\w+\s*=\s*[^;&]+)\s*(?:&&|;|$)\s*", re.I)
 
 
-_TYPED = re.compile(r"""(\binput\b[^\r\n]{0,40}?\s-d\s[^\r\n]{0,80}?\s["']?text["']?\s)[^\r\n]*""")   # a display id in any computed form
+_TYPED = re.compile(r"""(\binput\b[^\r\n]{0,40}?\s-d\s[^\r\n]{0,80}?\s["']?text["']?(?:\s|[\\`]\r?\n)+)(?:.*[\\`]\r?\n)*.*""")   # a display id in any computed form
 
 
 def safe_cmd(cmd):

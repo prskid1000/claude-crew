@@ -287,7 +287,7 @@ def test_the_rules_judge_the_inner_commands(tmp_path, monkeypatch):
     run('ls\n' * 6666)   # plain lines, as many as the longest below
     plain = time.process_time() - t
     assert plain < 60 * yard, (plain, yard)   # a guard slow on every command slows the measure below too
-    for c in ('if\n' * 6666, 'if\nthen\n' * 2000, '!\n' * 2000, 'if\n' * 6000 + 'then', 'if\n' * 6000 + 'env_y', '! ' * 9000 + '; do'):   # 70 s: a run of keywords was read from each of them
+    for c in ('if\n' * 6666, 'if\nthen\n' * 2000, '!\n' * 2000, 'if\n' * 6000 + 'then', 'if\n' * 6000 + 'env_y', 'if\r\n' * 6000 + 'env_y', '! ' * 9000 + '; do'):   # 70 s: a run of keywords was read from each of them
         t = time.process_time()
         run(c)
         assert time.process_time() - t < 4 * plain, (c[:9], plain)
