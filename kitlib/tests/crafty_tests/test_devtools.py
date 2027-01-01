@@ -24,6 +24,28 @@ def _snippet(tmp_path, code):
 
 
 @pytest.mark.real
+def test_an_unshared_google_doc_is_recorded_and_reused(kit, tmp_path):   # no link is published, and the next run makes no second doc
+    (tmp_path / 'r.md').write_text('# Runbook\n\nStep one.\n', encoding='utf-8')
+    code = (f"import sys; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\n"
+            "import devtools as dt\n"
+            "seen = []\n"
+            "def fake(title, path, parent=None, url=None, tags=(), old_tags=(), **more):\n"
+            "    seen.append((url, more))\n"
+            "    if len(seen) == 1:\n"
+            "        e = SystemExit('not shared'); e.doc = 'https://docs.google.com/document/d/1/edit'; raise e\n"
+            "    return url\n"
+            "dt.make_doc = fake\n"
+            "def run():\n"
+            "    try:\n"
+            f"        return dt.publish('zz:note', 'T', r'{tmp_path / 'r.md'}')\n"
+            "    except SystemExit as e:\n"
+            "        return str(e)\n"
+            "a = run(); held = dt._pub_read('zz:note'); b = run(); now = dt._pub_read('zz:note')\n"
+            "print(a == 'not shared' and held.get('unshared') and not held.get('url') and seen[1] == (held['unshared'], {'reshare': True}) and b == held['unshared'] and 'unshared' not in now)")
+    assert _snippet(tmp_path, code) == 'True'
+
+
+@pytest.mark.real
 def test_devtools_scope_word(kit, tmp_path):
     code = (f"import sys, os, datetime; sys.path[:0] = [r'{kit}/kitlib', r'{kit}/kitlib/crafty']\n"
             "from _kit import jsonio, log, paths\n"

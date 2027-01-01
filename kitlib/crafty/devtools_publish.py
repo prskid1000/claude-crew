@@ -1,7 +1,7 @@
 # devtools_publish.py: devtools.py docs, publish and testing-doc quality sections (report adapters, publish rounds, QUALITY checks).
 # Usage: devtools.py runs it in its own namespace (_part('publish')): devtools' names are its names; never imported or run alone.
 # The verbs: devtools.py doc / evidence / publish / quality. Exit codes: none (devtools.py's).
-# Sections: L9-335 docs · L338-682 publish · L685-1037 testing-doc quality (owner 2026-12-10)
+# Sections: L9-335 docs · L338-682 publish · L685-1043 testing-doc quality (owner 2026-12-10)
 
 import csv, functools, hashlib, itertools   # beside devtools' own
 
@@ -167,12 +167,12 @@ def _going(what, scope=''):
     return stops.acting(what, task=scope, run=[scope, os.environ.get('KIT_RUN')] if scope else None)
 
 
-def make_doc(title, path, parent=None, url=None, tags=(), old_tags=()):
+def make_doc(title, path, parent=None, url=None, tags=(), old_tags=(), **more):
     """Publish via reports.type -> URL or kept path; parent: a remote id or folder; url: an earlier publish, updated in place
     where the adapter can; tags: its task's (a 'tags' adapter sets them natively)."""
     ad = ADAPTERS['report'].get(REPORT_TYPE) or no_report_adapter()
     keep = parent if parent and os.path.isdir(parent) else None
-    return ad['publish']({'title': title, 'path': path, 'parent': None if keep else parent, 'keep': keep, 'url': url, 'tags': list(tags), 'oldTags': list(old_tags)})
+    return ad['publish']({'title': title, 'path': path, 'parent': None if keep else parent, 'keep': keep, 'url': url, 'tags': list(tags), 'oldTags': list(old_tags), **more})
 
 
 def doc_tags(tid):
@@ -997,8 +997,14 @@ def publish(key, title, path, parent=None, mode=None, label='', run=None, run_id
         old = rec.get('rounds') or []   # v<n>: +1 per new text, never for the same text again
         ver = int(rec.get('ver') or len(old)) + (1 if rounds and rounds[-1] is new and (not old or old[-1].get('body') != body) else 0)
         title = doc_title(scope, kind, rec.get('title') or title, max(ver, 1))
-        with _going(f'publish {key}', scope):
-            url = _render(key, rec, title, rounds, runs, parent)
+        try:
+            with _going(f'publish {key}', scope):
+                url = _render(key, rec, title, rounds, runs, parent)
+        except SystemExit as e:
+            if getattr(e, 'doc', None):   # made, not shared: no link is published, the next publish reuses and shares it
+                state_write(f, {**rec, 'key': key, 'unshared': e.doc})
+            raise
+        rec.pop('unshared', None)
         _pub_write(key, {**rec, 'key': key, 'title': title, 'ver': max(ver, 1), 'url': url, 'type': REPORT_TYPE,
                          'updated': new['at'], 'rounds': rounds, 'runs': runs})
     return url
@@ -1030,7 +1036,7 @@ def _render(key, rec, title, rounds, runs, parent=None):
     with open(out, 'w', encoding='utf-8', newline='') as fh:
         fh.write(text)
     own = {'markdown': out, 'html': os.path.splitext(out)[0] + '.doc.html'}.get(REPORT_TYPE)   # kept types: one file per key, never per title
-    url = make_doc(title, out, parent, rec.get('url') or own, tg, rec.get('tags') or ())
+    url = make_doc(title, out, parent, rec.get('url') or rec.get('unshared') or own, tg, rec.get('tags') or (), **({'reshare': True} if rec.get('unshared') else {}))
     rec['tags'] = tg   # the caller writes rec: the next publish nulls tags gone since
     if rec.get('url') and url != rec['url']:
         print(f'[publish] {key}: reports.type {REPORT_TYPE} could not update {rec["url"]} in place: new link {url}', file=sys.stderr)

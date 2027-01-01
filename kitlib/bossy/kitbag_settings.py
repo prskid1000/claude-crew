@@ -33,7 +33,7 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-885 check · L888-1250 write · L1253-1272 moved
+Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-887 check · L890-1252 write · L1255-1274 moved
 """
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -809,6 +809,8 @@ def value_problem(key, value, top=None):
     num = isinstance(value, (int, float)) and not isinstance(value, bool)
     if num and key.endswith('Pct') and top is None and value > 100:
         return f'{key}: {value} is a percentage, at most 100'
+    if key.endswith('keepFreeGB') and value is not None and not num:   # their default is empty, so they have no type
+        return f'{key}: {json.dumps(value)[:60]} is not a number'
     if re.search(r'(Rx|Patterns?)$', key):
         for p in value.values() if isinstance(value, dict) else value if isinstance(value, list) else [value]:
             if isinstance(p, str):

@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1222 guard state · L1225-1248 entry"""
+Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1225 guard state · L1228-1251 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -1082,6 +1082,9 @@ class _Guard(_FileRules, _CommandRules):
         # gws writes download.<ext> into the cwd without -o (a testing doc landed in the kit root twice)
         if why := self.gws_download(self.raw):
             self.deny(why)
+        if self.in_.get('agent_id') and any(not re.search(r'\s-Agent\b', m.group(1)) for m in re.finditer(
+                r'''(?m)(?:^|[;&|(]\s*)python\S*\s+(?:-X\s+utf8\s+)?["']?[^\s"';&|]*envy\.py["']?\s+(?:-Env\s+\S+\s+)?use\b((?:'[^']*'|"[^"]*"|[^|;&\r\n'"])*)''', self.raw)):
+            self.deny('kit guard: envy.py use from a subagent needs -Agent <your id>: without it the lease is "main"\'s, never reclaimed, and the release train waits on it')
         ds = self.find_drive_search(self.raw, self.tn)
         if ds:
             self.deny(f'kit guard: that {ds[0]} searches a whole drive ({ds[1]}): it runs for hours at full CPU and outlives you (an orphaned find / starved every '

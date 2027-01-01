@@ -1,6 +1,6 @@
 """Memory gate, GPU and named locks: crafty check / gate, local-model, supervise.
 sys_mem keys: TotalGB, AvailGB, FreeGB, CacheGB, CommitGB, CommitFreeGB (Windows only). Each def names its old function.
-Sections: L22-239 memory · L242-404 gpu · L407-503 locks
+Sections: L22-237 memory · L240-402 gpu · L405-501 locks
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, datetime, json, math, os, re, sys, time
 import os.path as osp
@@ -85,11 +85,9 @@ def free_gb():
 
 def keep_free_gb(mem=None):
     """The build gate's keep-free RAM floor (GB): CLAUDE_GATE_KEEP_FREE_GB, gate.keepFreeGB, else max(6, 15 % of RAM)."""
-    if os.environ.get('CLAUDE_GATE_KEEP_FREE_GB'):
-        return float(os.environ['CLAUDE_GATE_KEEP_FREE_GB'])
-    fixed = setting('gate.keepFreeGB')
-    if fixed is not None:
-        return float(fixed)
+    for fixed in (os.environ.get('CLAUDE_GATE_KEEP_FREE_GB') or None, setting('gate.keepFreeGB')):
+        with contextlib.suppress(TypeError, ValueError):   # None, or a text: the next one
+            return float(fixed)
     return float(max(6, round(float((mem or sys_mem()).get('TotalGB') or 0) * 0.15)))
 
 

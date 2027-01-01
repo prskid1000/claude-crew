@@ -3,7 +3,7 @@
 reports.share (anyone (default) | domain:<domain> | none); evidence = a Drive folder (reports.driveParent / driveParent), one
 image src per file. Loaded by devtools.py from kitlib/crafty/adapters/."""
 import hashlib, json, os, re, sys, time
-# Sections: L11-58 drive · L61-117 publish · L120-199 selftest
+# Sections: L11-58 drive · L61-128 publish · L131-210 selftest
 
 dt = None   # devtools.py, set by register
 
@@ -72,6 +72,8 @@ def publish(a):
             print(f'warning: gws timed out updating {a["url"]}: retrying once with {2 * dt.net_sec()} s', file=sys.stderr)
             r = _update(m.group(1), html, a['title'], sec=2 * dt.net_sec())
         if isinstance(r, dict) and r.get('id') == m.group(1):
+            if a.get('reshare'):   # made by an earlier publish whose share failed
+                _share_doc(m.group(1), f'https://docs.google.com/document/d/{m.group(1)}/edit')
             _tag_props(m.group(1), a)
             return f'https://docs.google.com/document/d/{m.group(1)}/edit'
         if not re.search(r'(?i)\b404\b|notFound|insufficientFilePermissions|appNotAuthorizedToFile', str(r)):   # a 503 or 429 passes; a new doc would break every link to this one
@@ -81,9 +83,18 @@ def publish(a):
     if 'id' not in r:
         raise SystemExit(f'gws upload failed: {r}')
     url = f"https://docs.google.com/document/d/{r['id']}/edit"
-    _share(r['id'], url)
+    _share_doc(r['id'], url)
     _tag_props(r['id'], a)
     return url
+
+
+def _share_doc(fid, url):
+    """_share for a report doc: the refusal carries the doc (.doc), so publish records it and the next run shares that one."""
+    try:
+        _share(fid, url)
+    except SystemExit as e:
+        e.doc = url
+        raise
 
 
 def _again(path, folder):
@@ -144,7 +155,7 @@ def selftest(expect, tmp, md):
             dt.make_doc('t', md); expect('gdocs: an unshared doc is refused', False)
         except SystemExit as e:
             expect('gdocs: an unshared doc is refused, one try (no retry on a permission error), the re-share command printed',
-                   'not shared' in str(e) and 'share again: gws drive permissions create --params' in str(e) and len([a for a, k in calls if 'permissions' in a]) == 1)
+                   'not shared' in str(e) and 'share again: gws drive permissions create --params' in str(e) and len([a for a, k in calls if 'permissions' in a]) == 1 and getattr(e, 'doc', '').endswith('/1AbC/edit'))
         global SHARE_WAITS
         keep, SHARE_WAITS, tries = SHARE_WAITS, (0, 0, 0), []   # a Google 500 twice, then ok: shared on the third try
         use({}, lambda a: FILE if 'files' in a else (tries.append(1) or ({'error': {'code': 500, 'message': 'Internal Error'}} if len(tries) < 3 else {'id': 'anyoneWithLink'})))

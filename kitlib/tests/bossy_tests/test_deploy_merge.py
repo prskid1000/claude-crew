@@ -24,16 +24,12 @@ def shown(request, monkeypatch):
         monkeypatch.setattr('bossy.lib.deploy_merge.unlisted', lambda *a, **k: '')
 
 
-def test_title_without_template(kit_env):
+def test_title_and_prose_ok(kit_env):
     from bossy.lib import deploy_merge as dm
     assert dm.mr_title({}, 'main', 'staging', 'staging') == 'chore(deploy): main into staging (staging)'
     assert dm.mr_title({'commitTemplate': 'merge {from} into {to}'}, 'main', 'prod', 'live') == 'main into prod (live)'
-
-
-def test_prose_ok_is_its_own_flag(kit_env):
-    from bossy.lib import deploy_merge as dm
-    a = dm.commit_args('/wt', 'chore(deploy): merge main into staging', 'long deploy body')
-    assert a[a.index('-Message') + 1] == 'chore(deploy): merge main into staging'
+    a = dm.commit_args('/wt', 'title', 'long deploy body')
+    assert a[a.index('-Message') + 1] == 'title'
     assert a[a.index('-ProseOk') + 1] == 'long deploy body'
     assert '-ProseOk' not in dm.commit_args('/wt', 'x')
 
@@ -747,7 +743,7 @@ def test_a_busy_check_that_failed_is_not_idle():
 
 
 @pytest.mark.parametrize('down,said,code,then', [(False, 'merge REFUSED by the host: 405', 1, 'opened'), (True, 'merge UNKNOWN', 1, 'opened'),
-                                                 ('merge', 'merge UNKNOWN: the host did not answer (405)', 1, 'opened'),   # the reads after it work
+                                                 ('merge', 'merge UNKNOWN: the host did not answer (405)', 1, 'opened'),
                                                  (False, 'merge commit abc', 0, 'merged')])
 def test_a_merge_call_that_failed_is_named(kit_env, monkeypatch, capsys, down, said, code, then):
     """N55: a refusal stops at once; a lost network says nothing about the merge."""
@@ -896,7 +892,7 @@ def test_a_cut_merge_and_the_kits_own_conflict_choice_are_started_over(kit_env, 
     assert g('status', '--porcelain') and reusable()
     assert g('show', g('for-each-ref', '--format=%(refname)', 'refs/kit') + ':b.txt') == 'solved by hand'
     cut.clear()
-    assert dm._branch(c) == 1   # the kit took main's b.txt itself, then the check failed
+    assert dm._branch(c) == 1   # the kit took main's b.txt
     g('checkout', '-q', '-b', 's', 'origin/staging'), put('c.txt', 'moved'), g('push', '-q', 'origin', 'HEAD:staging'), g('checkout', '-q', 'deploy/staging')
     assert dm.deploy_resolved(str(co), 'deploy/staging', 'origin/main', 'staging') == '' and dm.deploy_reusable(str(co), 'deploy/staging', 'staging')
     made = mark.read_text(encoding='utf-8')
@@ -906,4 +902,4 @@ def test_a_cut_merge_and_the_kits_own_conflict_choice_are_started_over(kit_env, 
     g('reset', '-q', '--hard', 'origin/staging'), g('checkout', '-q', 'm'), put('a.txt', 'main side'), g('push', '-q', 'origin', 'HEAD:main')
     g('checkout', '-q', '-b', 't', 'origin/staging'), put('a.txt', 'staging side'), g('push', '-q', 'origin', 'HEAD:staging'), g('checkout', '-q', 'deploy/staging')
     g('fetch', '-q', 'origin')
-    assert dm._branch(c) == 1 and not mark.exists() and not reusable()   # UNRESOLVED: a person's to finish
+    assert dm._branch(c) == 1 and not mark.exists() and not reusable()   # a person's to finish

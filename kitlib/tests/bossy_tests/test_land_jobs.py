@@ -291,6 +291,11 @@ def test_which_landing_is_this_jobs(w):
     assert (j['step'], j['landed'], w.rows['T1']) == ('landing', '', '- [ ]')
     w.train()
     w.lt.train_state(lambda s: s.update(trains=[]))
+    good = open(w.lt.train_file(), encoding='utf-8').read()
+    open(w.lt.train_file(), 'w', encoding='utf-8').write('{"boarded": [')   # cut by a power loss: kept, never just replaced
+    w.lt.train_state(lambda s: s.update(trains=[]))
+    assert open(w.lt.train_file() + '.bad', encoding='utf-8').read() == '{"boarded": ['
+    open(w.lt.train_file(), 'w', encoding='utf-8').write(good)
     assert w.go()['status'] == 'done' and w.end() == DONE
 
 

@@ -767,3 +767,17 @@ def test_an_unreadable_message_call_is_refused(monkeypatch, capsys):
         monkeypatch.setattr('sys.stdin', io.StringIO(bad))
         gm.guard_sendmessage()
         assert 'could not read this call' in capsys.readouterr().out, bad
+
+
+def test_a_subagents_lease_names_its_agent():
+    from crafty.lib import guard as gd
+
+    def denied(cmd, **who):
+        try:
+            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': 'D:/w', **who}).run()
+        except gd._Done as e:
+            return 'needs -Agent' in str(e.out)
+        return False
+    c = 'python -X utf8 "D:/k/kitlib/envy/envy.py" use -Env local-hm -Services api'
+    assert denied(c, agent_id='a1') and denied(f'cd d && {c}; echo -Agent', agent_id='a1')
+    assert not denied(f'{c} -Agent devy-1', agent_id='a1') and not denied(c) and not denied(f'git commit -m "{c[:6]} envy.py use"', agent_id='a1')

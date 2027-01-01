@@ -1,6 +1,6 @@
 """mysql-base-move: envy/lib/mysql_base_move.py (lane ini, the kit.local.json edit, dry run and refusals, -Rename / -Rollback, -Ids nn),
 envy lane ids (laneIds bird / nn), the lane pick, the lane standard rows and lane resync, db_flashback offline parsing (touched slices, CREATE text, inverse ALTER). Usage: python -X utf8 kitlib/tests/kit_tests.py --area mysql-base-move. Exit codes: pytest's (0 pass, 1 a test failed)."""
-import glob, json, os, re, shutil, socket, types
+import glob, gzip, json, os, re, shutil, socket, types
 import os.path as osp
 
 import pytest
@@ -444,6 +444,21 @@ def test_flashback_slices_and_inverse(tmp_path):
     (tmp_path / 'index.json').write_text(json.dumps({'items': idx['items']}))   # made before the slices were read as UTC: back in the server's zone
     structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), types.SimpleNamespace(create=lambda s, t, tz: zones.append(tz) or old, rows=lambda q: [['SYSTEM']]))
     assert zones == ['SYSTEM']
+    # a NOT NULL column dropped and added again nullable: tightened only after its values are back
+    was = "CREATE TABLE `a` (\n  `id` int NOT NULL,\n  `v` varchar(9) NOT NULL,\n  PRIMARY KEY (`id`)\n) ENGINE=InnoDB"
+    now = was.replace('`v` varchar(9) NOT NULL', '`v` varchar(9) DEFAULT NULL')
+    with gzip.open(tmp_path / 'v.gz', 'wt', encoding='utf-8') as h:
+        h.write('31\t61\t0\n')
+    item = {'schema': 's', 'table': 'a', 'kind': 'column', 'create': was, 'columns': {'v': 'v.gz'}, 'rows': '', 'pk': ['id'], 'noPk': False}
+    (tmp_path / 'index.json').write_text(json.dumps({'items': [item], 'tz': '+00:00'}))
+    fake = types.SimpleNamespace(create=lambda s, t, tz='': now, rows=lambda q: [], run_file=lambda p: types.SimpleNamespace(returncode=1, stderr=b'stop'))
+    structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=True, out=str(tmp_path / 'o.sql')), fake)
+    run = (tmp_path / 'o.sql').read_text()
+    assert run.index('MODIFY COLUMN `v` varchar(9) NULL;') < run.index('UPDATE `s`.`a`') < run.index('MODIFY COLUMN `v` varchar(9) NOT NULL;')
+    key = was.replace('PRIMARY KEY (`id`)', 'PRIMARY KEY (`id`,`v`)')   # a key column: no NULL first, so the table stays
+    (tmp_path / 'index.json').write_text(json.dumps({'items': [{**item, 'create': key}], 'tz': '+00:00'}))
+    res = structure_cmd(types.SimpleNamespace(dir=str(tmp_path), tables='s.a', emptied='', apply=False), fake)
+    assert 'key column v' in res['fallback'][0]['why']
     part = lambda sql: [(d['schema'], d['table'], d['kind']) for d in ddl_of(sql, 's')]   # rows that go with no row event
     assert part('ALTER TABLE a TRUNCATE PARTITION p0') == part('ALTER TABLE a DROP PARTITION p0') == part('ALTER TABLE a DISCARD TABLESPACE') == [('s', 'a', 'truncate')]
     assert part('ALTER TABLE a EXCHANGE PARTITION p0 WITH TABLE x.b') == [('s', 'a', 'truncate'), ('x', 'b', 'truncate')] and part('ALTER TABLE a DROP COLUMN c')[0][2] == 'alter'

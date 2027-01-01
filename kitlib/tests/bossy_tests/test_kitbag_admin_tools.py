@@ -400,6 +400,10 @@ def test_precommit_stages_regenerated_tools(git_kit, fake_exe, monkeypatch):
     Path(mfx).write_text(json.dumps(mj, indent=2), encoding='utf-8')   # not staged: its lines are not this commit's
     kit_admin.precommit()
     assert git(kc, 'diff', '--cached', '--name-only').stdout.split() == ['SETUP.md']
+    assert kit_admin.new_undefined('import os\nos.sep\nglob.glob\nown\n', 'own\n') == ['glob']   # own: undefined on main already
+    Path(kc, 'x.py').write_text('print(nope)\n', encoding='utf-8')
+    git(kc, 'add', '--', 'x.py')
+    assert kit_admin.precommit() == 1
 
 
 @pytest.mark.real
