@@ -2,11 +2,11 @@
 call -> done (owner 2026-11-25: every task under budget.taskMinutes). The verbs in crafty/vocab.json clockPhases write a start and an
 end row of their phase (_kit.cli.clock_phase). Per task: elapsed (time with a live agent), the phase it is in, minutes
 per phase, MR opened, done. supervise: a task past budget.taskMrMinutes with no MR or past budget.taskMinutes not done is an ACT naming
-the blocker phase only when its current step runs far over that step's usual time (step_limits; owner 2027-01-01), the others share one
-WATCH line; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
+the blocker phase only when its current step runs far over that step's usual time (step_limits; owner 2027-01-01) or no MR came in 4 x the
+target, the others share one WATCH line; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L20-163 clock · L166-242 flags · L245-274 page"""
+Sections: L20-163 clock · L166-243 flags · L246-275 page"""
 import datetime, html, re
 import os.path as osp
 
@@ -17,7 +17,7 @@ NEXT = {'investigate': 'investigate', 'code': 'code', 'build': 'code', 'lane': '
         'ci': 'review', 'merge': 'merge', 'decision': 'code'}   # a phase between calls: the one its last call leads to
 
 
-# ---- clock: clock rows -> one dict per task {task, agent, run, start, min, done, doneAt, mrAt, mrMin, now, nowMin, open, spent, stopped, idle}
+# ---- clock: clock rows -> one dict per task {task, agent, run, start, min, done, doneAt, mrAt, mrs, mrMin, now, nowMin, open, spent, stopped, idle}
 def span_minutes(spans, frm, to):
     """Measure-KitClockSpan: minutes covered by (start, end) intervals inside [frm, to] (overlaps count once)."""
     total, reach = 0.0, frm
@@ -156,7 +156,7 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
         stopped = (not done_at) and ((not alive) if mine else (at - last_at).total_seconds() >= quiet or (bool(other) and not any(map(live, other))))
         rn1 = next((str(r['run']) for r in reversed(rs) if r.get('run')), '')
         out.append({'task': t, 'agent': ag1 or str(own_b.get('agent') or ''), 'run': rn1 or str(own_b.get('run') or ''), 'start': start,
-                    'min': round(span_minutes(spans, start, end), 1), 'done': bool(done_at), 'doneAt': done_at, 'mrAt': mr_at,
+                    'min': round(span_minutes(spans, start, end), 1), 'done': bool(done_at), 'doneAt': done_at, 'mrAt': mr_at, 'mrs': bool(tr.get('mrs')),
                     'mrMin': round(span_minutes(spans, start, mr_at), 1) if mr_at else None, 'now': now_p, 'hold': str(tr.get('holdPromotion') or ''),
                     'nowMin': round(max(0.0, (end - now_at).total_seconds() / 60), 1), 'open': list(opn), 'spent': spent,
                     'stopped': stopped, 'idle': stopped})
@@ -224,19 +224,20 @@ def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None
         mv = clock_move(c, pending)
         ph = f"{c['now']} {int(c['nowMin'])} min, waits on {mv['wait']}"
         gate = {'agent': c['agent'], 'run': c['run']} if c['agent'] else {'task': c['task']}
-        if over:
-            limits = step_limits(cap_t or cap_m, at=at) if limits is None else limits
-            if c['nowMin'] < limits.get(c['now'], cap_t or cap_m):
-                slow.append(f"{tid} {int(c['min'])} min ({c['now']} {int(c['nowMin'])})")
-                continue
+        if over and limits is None:
+            limits = step_limits(cap_t or cap_m, at=at)
+        loop = not (c['mrAt'] or c.get('mrs')) and c['min'] >= 4 * (cap_t or cap_m)   # no MR after 4 x the target: going round in short steps is stuck too
+        if over and (loop or c['nowMin'] >= limits.get(c['now'], cap_t or cap_m)):
             yield {'level': 'ACT', 'what': f"TASK CLOCK {tid}: {over}; now {ph} ({c['agent']})", 'kind': 'TASK CLOCK', 'who': f"{c['agent']} ({c['run']}), task {c['task']}",
                    'age': f"{int(c['min'])} min", 'problem': f'{over}; {ph}', 'action': mv['move'], 'gate': gate}
         elif cap_i > 0 and c['now'] == 'investigate' and c['nowMin'] >= cap_i:
             yield {'level': 'WATCH', 'what': f"TASK CLOCK {tid}: investigating {int(c['nowMin'])} min (time-box {_n(cap_i)}) ({c['agent']})", 'kind': 'TASK CLOCK',
                    'who': f"{c['agent']}, task {c['task']}", 'age': f"{int(c['min'])} min", 'problem': 'investigate past its time-box', 'action': mv['move'], 'gate': gate}
+        elif over:
+            slow.append(f"{tid} {int(c['min'])} min ({c['now']} {int(c['nowMin'])})")
     if slow:   # longest first: what it is on now is not stuck
         yield {'level': 'WATCH', 'what': f"TASK CLOCK over target, no step stuck: {len(slow)} task(s): {', '.join(slow[:5])}{f', +{len(slow) - 5} more' if len(slow) > 5 else ''}",
-               'kind': 'TASK CLOCK', 'problem': f'{len(slow)} task(s) over target, their steps in their usual time', 'action': 'nothing: a stuck step rings by itself'}
+               'kind': 'TASK CLOCK', 'who': 'tasks over target', 'problem': f'{len(slow)} task(s) over target, their steps in their usual time', 'action': 'nothing: a stuck step rings by itself'}
 
 
 _n = fmt.ps_num   # a number, 90 not 90.0

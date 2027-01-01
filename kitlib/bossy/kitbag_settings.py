@@ -33,7 +33,7 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-573 catalog · L576-582 live · L585-642 drift · L645-799 rows · L802-895 check · L898-1260 write · L1263-1282 moved
+Sections: L54-573 catalog · L576-582 live · L585-642 drift · L645-799 rows · L802-897 check · L900-1262 write · L1265-1284 moved
 """
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -817,6 +817,8 @@ def value_problem(key, value, top=None, entry=None):
         return f'{key}: {value!r} is not one of {"|".join(_WORDS[key])}'
     if num and key.endswith('Pct') and top is None and value > 100:
         return f'{key}: {value} is a percentage, at most 100'
+    if value is not None and not num and (entry or {}).get('base') == 'number' and 'also' not in entry and value != entry['default'] and not entry['modes']:
+        return f'{key}: {json.dumps(value)[:60]} is not a number'
     if value is not None and 'also' in (entry or {}) and _base(value) not in (entry['base'], *entry['also']):
         return f'{key}: {json.dumps(value)[:60]} is a {_base(value)}, the key takes a {" or ".join([entry["base"], *entry["also"]])}'
     if re.search(r'(Rx|Patterns?)$', key):
@@ -844,7 +846,7 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
         up = _at(m, path[:-1])   # a nested entry: its own map
         like = _at(m, path) if _at(m, path) is not None else next(iter(up.values()), None) if isinstance(up, dict) and up else None
         like = 0 if like is None and cat[me[0]].get('spec') else like   # a map over a param (deploy.minIntervalHours.<env>): a number
-        if like is not None and _base(value) != _base(like):
+        if like is not None and _base(value) != _base(like) and not ('also' in cat[me[0]] and _at(m, path) is None):   # a map of fields (masking, localEnv.defaults): a sibling sets no type
             return f'{key}: {json.dumps(value)[:60]} is a {_base(value)}, its entries take a {_base(like)}'
         num = _base(value) == 'number'
         return f'{key}: {value} is not a number >= 0' if num and (value != value or (isinstance(like, (int, float)) and like >= 0 and value < 0)) else ''
