@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-242 helpers · L245-321 shell parse · L324-550 ps parse · L553-1195 guard state · L1198-1221 entry"""
+Sections: L31-242 helpers · L245-322 shell parse · L325-551 ps parse · L554-1196 guard state · L1199-1222 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -244,7 +244,7 @@ def _git_out(*args):
 
 # ---- shell parse: docs and data stripped, segments
 # a script file is run: a shell, source or eval word, ./x, a path or a variable as the command
-_RUNS_FILE = re.compile(r'''(?im)(?:^|[\s;&|({`"'/\\])(?:(?:ba|z|da|k)?sh|pwsh|powershell|cmd|source|eval|exec|xargs|start)(?:-[\d.]+)?(?:\.exe)?["']?(?=\s|$)|(?:^|[;&|({`]|\b(?:do|then|else|sudo|env|nohup|time|timeout\s+\S+)\s)\s*(?:\.\s|["']?(?:[$~]|[^\s"';&|<>()=]*[\\/][^\s;&|]*|[^\s"';&|<>()=]+\.(?:sh|bash|zsh|ps1|bat|cmd)\b))''')   # ref-ok: shells that run a script file
+_RUNS_FILE = re.compile(r'''(?im)(?:^|[\s;&|({`"'/\\])(?:(?:ba|z|da|k)?sh|pwsh|powershell|cmd|source|eval|exec|xargs|start)(?:-[\d.]+)?(?:\.exe)?["']?(?=\s|$)|(?:^|[;&|({`]|\b(?:do|then|else|sudo|env|nohup|time|timeout\s+\S+)\s)\s*(?:\.\s|["']?(?:~|\$(?!\()|[^\s"';&|<>()=]*[\\/][^\s;&|]*|[^\s"';&|<>()=]+\.(?:sh|bash|zsh|ps1|bat|cmd)\b))''')   # ref-ok: shells that run a script file
 
 
 _LOOKS = re.compile(r'''(?m)(^|[;&|][ \t]*)(?:chmod|ls|cat|wc|head|tail|git[ \t]+add|echo|sed[ \t]+-n|bash[ \t]+-n)\b(?![^\n]*\|)[^;&|\n<>$`(]*(?=[;&\n]|$)''')   # a command that only looks at a file
@@ -259,8 +259,9 @@ def strip_docs(t):
         if not re.search(r'\b(?:ba|z|da)?sh\b|pwsh|powershell|\.(?:bat|cmd|ps1)\b', line, re.I):   # ref-ok: no script is written
             return m.group(1) + '<<heredoc'
         rest = '\n'.join((m.string[:m.start()], line, m.string[m.end():]))   # the heredoc's own line can run it: cat > a.sh <<'E'; bash a.sh
-        to = re.search(r'''(?:>\|?|\btee(?:\s+-a)?\s)\s*["']?(?:[^\s"';|&<>]*[\\/])?([^\s"';|&<>\\/]+\.(?:sh|bash|zsh|ksh|ps1|bat|cmd))\b''', line, re.I)
-        named = to and to.group(1) in _LOOKS.sub(r'\1', rest.replace(to.group(0), '', 1))   # FOO=1 ./a.sh, if ./a.sh, bash<a.sh: any use but a look
+        to = re.search(r'''(?:>\|?|\btee(?:\s+-a)?\s)\s*["']?(?:[^\s"';|&<>]*[\\/])?([^\s"';|&<>\\/]+\.(?:sh|bash|zsh|ksh|ps1|bat|cmd))\b''', m.group(1), re.I)
+        left = to and _LOOKS.sub(r'\1', rest.replace(to.group(0), '', 1))
+        named = to and (to.group(1).lower() in left.lower().replace('""', '') or re.search(r'(?:^|\s)[^\s;&|]*/[^\s;&|/]*[*?]', left))   # FOO=1 ./a.sh, if ./a.sh, bash<a.sh: any use but a look
         return m.group(0) if named or _RUNS_FILE.search(rest) else m.group(1) + '<<heredoc'
     t = re.sub(r'''(?ms)^([^\n]*?)<<-?\s*\\?(['"]?)(\w[\w.-]*)\2[^\n]*\n.*?^\s*\3\s*$''', hd, t or '')
     return re.sub(_HS_RX, '""', t)

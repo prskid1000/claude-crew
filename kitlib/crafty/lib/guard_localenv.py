@@ -235,7 +235,7 @@ _SQL_PWSET = re.compile(r'(?:\bexport\s+|\$env:|\bset\s+)(MYSQL_PWD|PGPASSWORD|S
 # mysql takes any unique option prefix: --ho=x is --host, --pass=x --password
 _SQL_PW = {'no': re.compile(r'(?!)'), 'my': re.compile(r'\s(-p\S|--pas(?:s|sw|swo|swor|sword)?=)|\w:[^@\s/]+@'), 'pg': re.compile(r'\w:[^@\s/]+@|\bpassword=\S'), 'ms': re.compile(r'\s-P\s*\S')}
 # mysqlsh user@host (never @@var); sqlcmd -S tcp:host,port or host\instance; psql host= / a URI
-_SQL_HOST = {'no': re.compile(r'\s(?:-h\s*(?!elp\b)|--host[=\s]\s*)([^\s:=-][^\s:]*)|^\s+(?:-\S+\s+)*["\x27]?([\w-]+(?:\.[\w-]+)+(?=:\d|/[\w-]*(?:[\s?"\x27]|$)))|\b(?:mongodb(?:\+srv)?|rediss?)://(?:[^@/\s]*@)?([^/:\s?,]+)'), 'my': re.compile(r'\s(?:-h\s*|--ho(?:st?)?[= ]\s*)([^\s:]+)|\s[\w.%-]+(?::[^@\s]*)?@([\w.-]+)'), 'ms': re.compile(r'\s-S\s*(\S+)'),
+_SQL_HOST = {'no': re.compile(r'\s(?:-h\s*(?!elp\b)|--host[=\s]\s*)([^\s:=-][^\s:]*)|^\s+(?:(?!--(?:pattern|eval|file)\s|-f\s)-\S+\s+)*["\x27]?([\w-]+(?:\.[\w-]+)+(?=:\d|/[\w-]*(?:[\s?"\x27]|$)))|\b(?:mongodb(?:\+srv)?|rediss?)://(?:[^@/\s]*@)?([^/:\s?,]+)'), 'my': re.compile(r'\s(?:-h\s*|--ho(?:st?)?[= ]\s*)([^\s:]+)|\s[\w.%-]+(?::[^@\s]*)?@([\w.-]+)'), 'ms': re.compile(r'\s-S\s*(\S+)'),
              'pg': re.compile(r'\s(?:-h\s*|--host[= ]\s*)([^\s:]+)|\bhost=([^\s]+)|://(?:[^@/\s]*@)?([^/:\s?]+)')}
 _SQL_HOSTVAR = re.compile(r'\b(?:PGHOST|MYSQL_HOST)\s*=\s*([^\s;]+)', re.I)
 _SQL_LOGIN = re.compile(r'\s--login-p(?:a(?:th?)?)?[= ]\s*([^\s;&|]+)')   # a saved mysql login: its host and password are out of sight
@@ -2066,7 +2066,7 @@ _INLINE_LIST = re.compile(r"""\bPath\(\s*(['"])([\w./~-]+)\1\s*\)\s*\.\s*(?:r?gl
 
 def _inline_reads(raw):
     """`cat` of what the inline Python or Node of a call lists and reads: 'cat d/* ...', else ''."""
-    if not re.search(r'(?<![\w.-])(?:python3?|node)(?:\.exe)?(?![\w-])', raw) or not re.search(r"""\b(?:open|readFileSync)\(\s*(?!r?(['"])[^'"]*\1\s*[,)])(?![^()'"]*(?:\([^()]*\)|\[[^\]]*\])?[^()'"]*,\s*['"][wax]b?['"])|(?<!['"]\))\.read_(?:text|bytes)\(""", raw):
+    if not re.search(r'(?<![\w.-])(?:python3?|node)(?:\.exe)?(?![\w-])', raw) or not re.search(r"""\b(?:open|readFileSync)\(\s*(?!r?(['"])[^'"]*\1\s*[,)])(?![^()'"]*(?:\([^()]*\)|\[[^\]]*\])?[^()'"]*,\s*(?:mode\s*=\s*)?\\?['"][wax]b?\\?['"])|(?<!['"]\))\.read_(?:text|bytes)\(""", raw):
         return ''
     found = []
     for m in _INLINE_LIST.finditer(raw):
