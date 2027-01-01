@@ -66,7 +66,7 @@ def clock(kit_env):
     set_json(paths.task_file('T4'), {'task': 'T4', 'schemaVersion': 1, 'track': {'done': True, 'doneAt': at(30)}})
     set_json(paths.task_file('T11'), {'task': 'T11', 'schemaVersion': 1, 'track': {'done': False, 'mergedSeenAt': at(10)}})
     cl = tc.task_clock(n, rows=rows, board=brd)
-    fl = [f"{f['level']} {f['what']} => {f['action']}" for f in tc.supervise_flags_task_clock(pending=[{'id': 'd-9', 'agent': 'a1'}], at=n, clock=cl)]
+    fl = [f"{f['level']} {f['what']} => {f['action']}" for f in tc.supervise_flags_task_clock(pending=[{'id': 'd-9', 'agent': 'a7'}], at=n, clock=cl, limits={'investigate': 39, 'local': 44, 'merge': 120})]
     return {c['task']: c for c in cl}, ' || '.join(fl), n, at
 
 
@@ -144,9 +144,27 @@ def test_flags_merged_numeric(clock):
 
 def test_flags_budget(clock):
     fl = clock[1]
-    assert ('ACT TASK CLOCK T1: not merged at 40 min (budget 30); now build 5 min, waits on decision d-9 (a1) => Answer decision d-9 now' in fl
-            and '|| ACT TASK CLOCK T2: no MR at 22 min (budget 20)' in fl and '|| WATCH TASK CLOCK T3: investigating 9 min (time-box 8)' in fl
+    assert ('ACT TASK CLOCK task_123: not merged at 45 min (budget 30); now investigate 45 min, waits on decision d-9 (a7) => Answer decision d-9 now' in fl
+            and '|| WATCH TASK CLOCK T3: investigating 9 min (time-box 8)' in fl
+            and fl.endswith('|| WATCH TASK CLOCK over target, no step stuck: 2 task(s): T1 40 min (build 5), T2 22 min (code 21) => nothing: a stuck step rings by itself')
             and 'T4' not in fl and 'T5' not in fl), fl
+
+
+def test_only_a_stuck_step_rings(kit_env):   # owner 2027-01-01: over the target is no alarm by itself, a step far over its usual time is
+    from bossy.lib import supervise_tick as tk, task_clock as tc, util
+    n = util.now()
+    row = lambda m, t, p, e='start': {'at': (n - datetime.timedelta(minutes=m)).isoformat(), 'task': t, 'phase': p, 'event': e}
+    stays = lambda p, mins, nxt: [r for i, m in enumerate(mins) for r in (row(900 + m, f'{p}{i}', p), row(900, f'{p}{i}', nxt))]
+    lim = tc.step_limits(30, stays('local', [22] * 30, 'mr') + stays('code', [2] * 30, 'build') + stays('merge', [999] * 30, 'code') + stays('review', [50] * 19, 'merge'), n)
+    assert lim == {'local': 44, 'code': 30, 'merge': 120}   # twice the usual time, never under the target or over 4 x it; too few stays: no row
+    c = lambda t, now, m, total=60: {'task': t, 'agent': f'a-{t}', 'run': 'r', 'done': False, 'idle': False, 'min': total, 'mrAt': None, 'now': now, 'nowMin': m, 'spent': {}}
+    flags = lambda *cs, limits=lim: list(tc.supervise_flags_task_clock(clock=list(cs), limits=limits))
+    on = lambda fs: [(f['level'], f['what'].split(':')[0]) for f in fs]
+    assert on(flags(c('T1', 'local', 44), c('T2', 'review', 30), c('T3', 'merge', 2260, 2300))) == [('ACT', 'TASK CLOCK T3'), ('ACT', 'TASK CLOCK T1'), ('ACT', 'TASK CLOCK T2')]   # stuck, however slow the step is
+    calm = flags(c('T1', 'local', 43), c('T2', 'code', 29, 300))
+    assert on(calm) == [('WATCH', 'TASK CLOCK over target, no step stuck')] and 'T2 300 min (code 29), T1 60 min (local 43)' in calm[0]['what']
+    assert on(flags(c('T1', 'local', 30), limits={})) == [('ACT', 'TASK CLOCK T1')]   # no history yet: the target
+    assert tk.ring_key(calm[0]) == tk.ring_key(flags(c('T4', 'code', 3))[0])   # one line, whoever is in it
 
 
 # ---- owner 2026-12-08: an agent waiting on a gated check is told to do its independent steps meanwhile
