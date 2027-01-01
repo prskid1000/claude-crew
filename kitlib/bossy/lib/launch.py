@@ -4,8 +4,8 @@ Usage: bossy.py launch -List [-Brief] | -Self ... | -Done ... | -RunId <id> -Scr
 Names other areas call: launch_run_name, self_launch_file, stopped_runs, list_lines, resolve_run_id, lineage, add_resume_config,
 workflow_steps, workflow_config.
 Exit codes: 0 ok · 1 MISMATCH / MISSING / LIVE (live clone lags) / not recorded / REFUSED · 2 usage.
-Sections: L17-30 helpers · L33-104 budget · L107-234 names · L237-426 stopped · L429-469 run id · L472-721 launch ·
-  L724-851 workflow config"""
+Sections: L17-30 helpers · L33-104 budget · L107-234 names · L237-429 stopped · L432-472 run id · L475-724 launch ·
+  L727-854 workflow config"""
 import contextlib, datetime, glob, json, re, struct
 import os.path as osp
 
@@ -360,7 +360,10 @@ def stopped_runs_of(records, selfs, since, all_):
         if not own and free:   # a self record written after this run's end is of the same name launched again
             wd = _wf_dir({'runId': r.get('runId')})
             end = osp.getmtime(_end_file(wd)) if run_end(wd) else None
-            free = [x for x in free if not (end and _at(x) and _at(x).timestamp() > end)]
+            later = [x for x in free if end and _at(x) and _at(x).timestamp() > end]
+            if not (all_ or r.get('paused')) and any(run and x.get('run') == run for x in later):   # launched again: the new record speaks for the run
+                continue
+            free = [x for x in free if x not in later]
         free = own or free
         gap = lambda x: abs(((_at(x) or at) - at).total_seconds()) / 60
         sf = min(own, key=gap)['_file'] if own else next((x['_file'] for x in sorted([x for x in free if run and x.get('run') == run], key=gap)), None)

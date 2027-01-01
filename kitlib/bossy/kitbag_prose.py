@@ -2,7 +2,7 @@
 
   python -X utf8 kitlib/bossy/kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] · prose --kinds
 Exit codes: 0 ok · 1 findings · 2 usage error.
-Sections: L8-131 prose · L133-331 code
+Sections: L8-131 prose · L133-333 code
 """
 
 # ---- prose: check a text against templates.md "Writing standards"
@@ -291,7 +291,7 @@ def notes_fit(path, evdir, code):
 
 def cmd_prose(a):
     """kitbag.py prose --kind <kind> <file | -> [--json] [--target <t>] [--code-only] | --kinds [--json]; result-note <results.json> --fit <evidence dir> --code <CODE>: notes_fit first.
-    --target (tracker, mr, ...): the code rule of an unlisted kind; --code-only: docs.<kind>.code findings alone (the code-rule assert)."""
+    --drop <regex>: findings the caller ignores, left out before the exit code. --target (tracker, mr, ...): the code rule of an unlisted kind; --code-only: docs.<kind>.code findings alone (the code-rule assert)."""
     kinds, banned = writing_standards(KIT_DIR)
     flags, files = parse_opts(a, PROSE_VALUED)
     if '--kinds' in flags:
@@ -323,6 +323,8 @@ def cmd_prose(a):
             found += [f'{osp.basename(src)} {at} "{n[:50]}": {f}' for f in prose_check(kind, n, kinds[kind], banned)]
     else:
         found = prose_check(kind, text, kinds[kind], banned)
+    if flags.get('--drop'):
+        found = [f for f in found if not re.search(flags['--drop'], str(f), re.I)]
     if '--json' in flags:
         print(json.dumps({'kind': kind, 'file': src, 'findings': found}))
     else:

@@ -14,7 +14,7 @@ from crafty.lib import wt_pool as P
 from crafty.lib.wt_pool import WtError, g, git_dir, meta, set_meta
 
 WT_HELP = [   # crafty.py header lines 3-5: wt help prints them
-    " wt lease|release|pool|new|sync|commit|push|remove|status|list ...  worktrees (push: BEHIND n refused until wt sync; lease -Repo -Branch -Agent: a pool slot, release: back, pool [-Sync] [-Migrate]; deps linked, hooks run; commit -Spec <json> (devtools.py render commit) | -Message [-ProseOk '<why>'] [-AllowEmpty] [-Paths <p,..> (stages only them)]: over prose limits = refused; sync [-Mrs <iid>]: repos[].regenerate;",
+    " wt lease|release|pool|new|sync|commit|push|remove|status|list ...  worktrees (push: BEHIND n refused until wt sync; lease -Repo -Branch -Agent: a pool slot, release: back, pool [-Sync] [-Migrate]; deps linked, hooks run; commit -Spec <json> (devtools.py render commit) | -Message [-ProseOk '<why>'] [-AllowEmpty] [-Paths <p,..> (stages only them)]: over prose limits (subject 72, body line 100 characters, 12 lines) = refused; sync [-Mrs <iid>]: repos[].regenerate;",
     "   new -Scope '<glob>,..' (brief agents[].paths): commit refuses files outside, -ScopeOk <decision id> = the owner's scope word;",
     "   commit -ExactPick <source sha> -Decision <id> [-Conflicts <file,..>]: the owner's word, hooks off, the staged -U0 patch equals the source's (a -Conflicts file: the same lines appended), else refused; amends a HEAD whose trailer names the source;",
     "   new / lease -Task <id> without -Branch: a keyed task's branch, kitbag.py naming make branch)",
@@ -573,7 +573,7 @@ def _commit_checked(o):
     pf = [x for x in pf or [] if 'missing: conv' not in str(x)]
     if pf and not o.prose_ok and not wip and not src:   # a pick keeps the source's message
         from _kit.os_ import prose_unrun
-        why.append(prose_unrun(pf) or f"{len(pf)} prose finding(s) above: rewrite the message (same facts), or -ProseOk '<why>' for a format the brief fixes")
+        why.append(prose_unrun(pf) or f"{len(pf)} prose finding(s) above: rewrite the message (same facts; subject 72, body line 100 characters, 12 lines), or -ProseOk '<why>' for a format the brief fixes")
     if not is_merge:
         own = src and not (o.message or o.message_file or o.spec)   # -ExactPick with the source's own message: its target took it already
         csw = '' if own else commit_style(co, msg) or commitlint_why(d, msg)   # a hook that ignores commitlint (|| true) let a wrong prefix in

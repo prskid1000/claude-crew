@@ -3,12 +3,12 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-653 helpers · L656-913 check · L916-993 verbs · L996-1119 handoffs"""
+Sections: L18-654 helpers · L657-909 check · L912-989 verbs · L992-1116 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
 
-from _kit import cli, clock, config, jsonio, leases, locks, paths, proc, status, wip, work
+from _kit import cli, clock, config, jsonio, leases, locks, log, paths, proc, status, wip, work
 from bossy.lib import hooks, sessions, util
 from bossy.lib.util import fparam, parse_at, read_json_files
 
@@ -320,6 +320,13 @@ def _heirs(me):
     return [h for h in handoffs(1e6, me['session']) or [] if same(h) or (str(h.get('run') or '') != me['run'] and run_lineage(h, me)) or area_heir(h, me) or worktree_heir(h, me)]
 
 
+def _refused(code, text):
+    """A refused verb: printed, and its reason in the call log (cli.run)."""
+    log.CALL['why'] = text
+    print(text)
+    return code
+
+
 def _join(a, d, stale):
     with locks.locked(osp.join(d, 'join')):   # one join at a time picks its id: parallel spawns of one run saw no peer, all took kitty-78 (learny-5)
         status.sweep_memo()   # its checks read the whole board about nine times: a file is parsed again only when it changed
@@ -335,14 +342,12 @@ def _join_locked(a, d, stale):
         try:
             r0 = units.open_for(a['unit'])
         except (KeyError, ValueError, work.Lost) as e:
-            print(f'REFUSED board join: {e.args[0]}')
-            return 1
+            return _refused(1, f'REFUSED board join: {e.args[0]}')
         a.update(agent=a['agent'] or (r0.get('last') or {}).get('name') or '', type=r0.get('type') or a['type'], run=r0.get('run') or a['run'], area=r0.get('area') or '',
                  subject=r0.get('subject') or a['subject'], items=config.split_list(r0.get('items') or []), resume=True)
     agent, typ, run, area = a['agent'], a['type'], a['run'], a['area']
     if not (agent or typ):
-        print('usage: bossy.py board join -Unit <key of your prompt> | -Type <role> [-Run] [-Subject <words>] [-Area] [-Items] [-Claims] (-Agent <id>: legacy)')
-        return 2
+        return _refused(2, 'usage: bossy.py board join -Unit <key of your prompt> | -Type <role> [-Run] [-Subject <words>] [-Area] [-Items] [-Claims] (-Agent <id>: legacy)')
     notes, every = [], rows()
     if typ == 'kitty' and area and not a['unit']:
         notes += area_overlap(typ, run, area, [e for e in every if e.get('type') == 'kitty' and e.get('status') != 'left' and _age(e, util.now()) < stale and util.holder_alive(e) is not False])
@@ -397,8 +402,7 @@ def _join_locked(a, d, stale):
              and typ != 'coordinator' and e.get('agent') == agent and str(e.get('run')) != run and e.get('status') != 'left'
              and held(e) and _age(e, now) < stale]   # one id in two live runs shares leases (retro)
     if other:
-        print(f"REFUSED board join: agent id {agent} is live in run {other[0]['run']}; give this agent another id")
-        return 1
+        return _refused(1, f"REFUSED board join: agent id {agent} is live in run {other[0]['run']}; give this agent another id")
     tx = units.caller_tx()
     try:
         twins = _twins(tx, typ, run, a['items'], every)
@@ -431,8 +435,7 @@ def _join_locked(a, d, stale):
     early = _heirs(tobe)
     who, reserved = (str((r0.get('last') or {}).get('name') or ''), work.parse_key(a['unit'])[2]) if a['unit'] else (agent, 0)
     if not reserved and (why := _join_waits({**tobe, 'agent': who}, early, every)):   # a key with its number: the start asked before it printed it
-        print(f'HELD {agent}: {why}. Stop without writing and tell the coordinator')
-        return 1
+        return _refused(1, f'HELD {agent}: {why}. Stop without writing and tell the coordinator')
     pushed = osp.splitext(supervise_report.inbox_file(agent))[0] + '.pushed'
     if osp.exists(pushed):
         os.remove(pushed)
@@ -442,8 +445,7 @@ def _join_locked(a, d, stale):
             rec, ukey = units.take(a['unit'], agent, tok, a)
         except (work.Held, KeyError) as e:
             if a['unit']:
-                print(f"HELD {e.args[0]}. Stop without writing and tell the coordinator (your own second join: add -Session <your SESSION>)")
-                return 1
+                return _refused(1, f"HELD {e.args[0]}. Stop without writing and tell the coordinator (your own second join: add -Session <your SESSION>)")
             notes.append(f'no work record: {e.args[0]}; board row and checkpoint hold your place')
         except (work.Lost, OSError, ValueError, RuntimeError) as e:
             if a['unit']:
@@ -598,8 +600,7 @@ def _beat(a, d, stale):
     util.update_entry(f, ch)
     if got.get('taken'):
         t = got['taken']
-        print(f"TAKEN OVER: session {t.get('takenOverBy')} replaced {s} at {_hm(t.get('takenOverAt'))}. Stop without writing and tell the coordinator.")
-        return 1
+        return _refused(1, f"TAKEN OVER: session {t.get('takenOverBy')} replaced {s} at {_hm(t.get('takenOverAt'))}. Stop without writing and tell the coordinator.")
     me, ho = got.get('me') or {}, None
     work.note(me)   # it lives: its claim follows a new session process
     from _kit import adapters, os_, status
@@ -663,8 +664,7 @@ def claim_worktree(session, wt):
     me = jsonio.read_json(osp.join(board_dir(), f'{session}.json')) or {}
     hos = [h for h in handoffs(1e6, session) or [] if worktree_heir(h, {**me, 'worktrees': [wt]})]
     if why := _join_waits({'type': me.get('type')}, hos, []):
-        print(f'HELD {wt}: {why}. Write nothing there and tell the coordinator')
-        return 1
+        return _refused(1, f'HELD {wt}: {why}. Write nothing there and tell the coordinator')
     util.update_entry(osp.join(board_dir(), f'{session}.json'), ch)
     from bossy.lib import units
     _continue(hos, session)   # claimed after the join
@@ -753,15 +753,13 @@ def _leave_row(a, every):
     why, at = a['reason'] or f"{'parked' if park else 'stopped'} by the coordinator", paths.kit_stamp()
     mine = [e for e in every if e.get('status') != 'left' and e.get('run') == run and e.get('agent') == name]
     if not a['force'] and any(_age(e) < util.fparam('idle.beatMinutes') for e in mine):
-        print(f'REFUSED board leave: {name} ({run}) still beats; -Force for a row you stopped')
-        return 1
+        return _refused(1, f'REFUSED board leave: {name} ({run}) still beats; -Force for a row you stopped')
     for e in mine:
         _set(e['_file'], status='left', closedBy=why, **({'paused': at, 'beat': at} if park else {'stopped': at}))
         work.end(e)
     steps = mark_steps(run, name, {'state': 'paused' if park else 'stopped', 'at': at, 'why': why}, util.read_json_files(paths.kit_path('launches')))
     if not mine and not steps:
-        print(f'no open board row or workflow step {name} in run {run}')
-        return 1
+        return _refused(1, f'no open board row or workflow step {name} in run {run}')
     print(f"{'parked (shown STOPPED)' if park else 'left (stopped)'}: {', '.join([e.get('agent', '') for e in mine] + steps)} of run {run}: {why}")
     return 0
 
@@ -889,8 +887,7 @@ def _msg(a, d, stale):
     act = active(stale)
     ids = [e.get('agent') for e in act if e.get('type') == to]
     if ids and to not in ids:
-        print(f"board msg: {to} is a type: to {', '.join(ids)}")
-        return 2
+        return _refused(2, f"board msg: {to} is a type: to {', '.join(ids)}")
     r = supervise_report.send_board_msg(agent, to, text, kind, a['ref'])
     to = r if isinstance(r, str) and r else to   # $script:KitMsgTo: the resolved target
     held = any(e.get('agent') == to for e in act)
@@ -902,8 +899,7 @@ def _msg(a, d, stale):
 
 def _inbox(a):
     if not a['agent']:
-        print('usage: board inbox -Agent <me> [-All]')
-        return 2
+        return _refused(2, 'usage: board inbox -Agent <me> [-All]')
     from bossy.lib import supervise_report
     if not osp.exists(supervise_report.inbox_file(a['agent'])):
         print('inbox: empty')
@@ -1094,7 +1090,8 @@ def handoff_done(ho, rows, tr, except_=''):
                        or (ho.get('type') == 'kitty' and bool(set(_claims(wts)) & set(_claims(r.get('worktrees'))))) or (ho_its and ','.join(_items(r.get('items'))) == ho_its))), key=lambda r: str(r.get('joined')))
     if lin and not (ho.get('type') == 'kitty' and ho.get('run') and _unmerged(ho['run'])):
         return f"{lin[0].get('agent')} ({lin[0].get('run')}) reported"
-    if ho.get('type') == 'kitty' and ho.get('run') and wts and not [w for w in wts if osp.exists(w)] and not _unmerged(ho['run']):
+    from bossy.lib import units
+    if ho.get('type') == 'kitty' and units.landed(ho):   # its record says so: no guess from a branch or folder that is gone
         return f"kit/{ho['run']} landed"
     return ''
 

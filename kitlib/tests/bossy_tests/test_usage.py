@@ -469,6 +469,22 @@ def test_the_agent_that_claims_a_handed_over_worktree_gets_its_brief(kit_env, tm
         assert (f'D:/h{n}.md' in capsys.readouterr().out) is not claim_at_join and usage.jsonio.read_json(f)['continuedBy'] == tok
 
 
+def test_a_kit_handoff_closes_on_its_record_not_on_a_missing_branch(kit_env, monkeypatch):
+    from bossy.lib import board, units
+    ho = {'agent': 'kitty-1', 'type': 'kitty', 'run': 'no-such-run', 'session': 's1', 'beat': '2026-12-11T05:00:00Z', 'worktrees': ['D:/nowhere/x']}
+    assert board.handoff_done(ho, [ho], {}) == ''
+    monkeypatch.setattr(units, 'landed', lambda b: True)
+    assert board.handoff_done(ho, [ho], {}) == 'kit/no-such-run landed'
+
+
+def test_a_refused_join_says_why_in_the_call_log(kit_env, capsys):
+    from _kit import log
+    from bossy.lib import board
+    log.CALL.pop('why', None)
+    assert board.board('join') == 2
+    assert log.CALL.pop('why', '').startswith('usage: bossy.py board join')
+
+
 def test_a_handoff_closes_when_its_items_mrs_all_merged(kit_env):
     import importlib
     from bossy.lib import board, usage

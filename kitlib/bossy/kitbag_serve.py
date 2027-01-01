@@ -23,7 +23,7 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L31-120 core · L123-293 routes · L296-527 events · L530-813 lifecycle
+Sections: L31-120 core · L123-302 routes · L305-536 events · L539-822 lifecycle
 """
 import contextlib, json, os, re, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -235,13 +235,22 @@ def section_versions():
     return out
 
 
+def _need_action():
+    """The rows of the Now list that need action, counted in its section file; None: no file."""
+    try:
+        with open(osp.join(report_dir(), 'supervise-data', 'flags.js'), encoding='utf-8') as fh:
+            return fh.read().count("class='nf f ACT'")
+    except OSError:
+        return None
+
+
 def live_data(now=None):
     """Each section file's version and when its data was last gathered (kit-admin.md "Dashboard": a newer file, the page
     swaps in place). No section value is computed here: the sweep's collectors build each one (owner 2026-12-03, one code path).
     Reads only, no file written."""
     now = now or time.time()
     sw = _last_sweep_at()
-    return {'at': kit_stamp(), 'keepAlive': keep_alive(), 'sweep': sweep_info(sw, now),
+    return {'at': kit_stamp(), 'act': _need_action(), 'keepAlive': keep_alive(), 'sweep': sweep_info(sw, now),
             'sections': section_versions(), 'checked': {n: _later(_COLL['checked'].get(n), sw) for n in SECTIONS}}
 
 

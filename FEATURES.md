@@ -196,7 +196,7 @@ Sorted by area; in Values the default comes first.
 | `KIT_GUARD_WARM=0` | env | shell | the guard runs its plain path, no warm server |
 | `KIT_LIVE_EDIT=1` | env | one command | allows an edit in the live kit clone |
 | `KIT_NO_TASK=<reason>` | env | one command | an MR command with no tracker task (logged) |
-| `KIT_IMPACT_OK=<decision id>` | env | one push | skips the kit impact tests on an owner's answered decision |
+| `KIT_IMPACT_OK=<decision id>` | env | one push | skips the kit impact tests on an owner decision answered yes |
 | `KIT_TRACKER_TYPE`, `KIT_REPORT_TYPE`, `KIT_MODEL_MODE`, `KIT_LOCAL_BASE_URL` | env | shell | override `tracker.type`, `reports.type`, `models.mode`, `models.local.baseUrl` |
 | `KIT_TRACKER_DRYRUN=1`, `KIT_NO_OUTBOX=1` | env | shell | tracker writes printed only; no retry queue for lost writes |
 | `KIT_BROWSER_ENGINE` | env | shell | browser engine for `lib/browser.py` |

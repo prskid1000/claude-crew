@@ -157,6 +157,11 @@ def test_a_rule_with_an_end_stops_there(kit_env, monkeypatch, capsys):
     outcomes.standing_rules()
     assert '-Approve ' + rule['id'] in capsys.readouterr().out
     assert outcomes.standing_rules(text='Never merge until the pipeline is green') == 0
+    assert outcomes.standing_rules(text='Hold the rename until decided') == 0
+    assert outcomes.standing_rules(approve=rule['id'], until='2020-01-01') == 2
+    outcomes.save_standing_rules([{**rule, 'until': '2027-03-05'}])
+    assert outcomes.standing_rules(approve=rule['id']) == 1 and '-Until' in capsys.readouterr().out   # ended: a new last day first
+    assert outcomes.standing_rules(approve=rule['id'], until='2027-04-01') == 0 and outcomes.guidance_lines(ask)
 
 
 WEB, T, RUN = 'Waive the local tests for the web and the app?', 'Waive the local test of T1 and T2?', [{'key': 'A', 'label': 'Run it'}, {'key': 'B', 'label': 'Waive it'}]

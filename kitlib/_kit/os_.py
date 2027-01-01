@@ -632,7 +632,7 @@ def prose_check(kind, text='', path='', warn_skip=False, target='', code_only=Fa
         with open(tmp, 'w', encoding='utf-8', newline='') as fh:
             fh.write(text or '')
         path = tmp
-    cx = (['--target', target] if target else []) + (['--code-only'] if code_only else [])
+    cx = (['--target', target] if target else []) + (['--code-only'] if code_only else []) + (['--drop', drop] if drop else [])
     try:
         r = run_exe(python_exe(), ['-X', 'utf8', kt, 'prose', '--kind', kind, path, '--json', *cx], 120)
         try:
@@ -651,7 +651,7 @@ def prose_check(kind, text='', path='', warn_skip=False, target='', code_only=Fa
             return skip(why)
         print(f'WARNING: [prose] {kind}: {PROSE_UNRUN}: {why}', file=sys.stderr)
         return [f'{PROSE_UNRUN}: {why}']
-    found = [f for f in (res.get('findings') or []) if f and not (drop and re.search(drop, str(f), re.I))]
+    found = [f for f in (res.get('findings') or []) if f]
     for f in found:
         print(f'WARNING: [prose] {kind}: {f} (templates.md "Writing standards": rewrite, nothing was cut)', file=sys.stderr)
     return found

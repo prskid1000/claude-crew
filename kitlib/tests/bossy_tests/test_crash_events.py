@@ -581,3 +581,16 @@ def test_a_closed_run_closes_its_ask(desk, pair, tmp_path, named):
     assert _asked() == ['qa-1']
     pair.put('wf_a', 30, a, runId='wf_a', holderPid=1, completed=util.now().isoformat())
     assert _asked() == []
+
+
+def test_a_run_launched_again_just_after_its_kill_is_not_asked_about(desk, pair, tmp_path):
+    """The new session's record speaks for the run: the killed launch of its name is no cut run."""
+    from _kit import proc
+    pair.ended('wf_a', 'killed')
+    t = util.now().timestamp() - 60 * 20 - 45
+    os.utime(tmp_path / 's' / 'workflows' / 'wf_a.json', (t, t))
+    pair.put('wf_a', 23, {'run': 'qa-1'}, runId='wf_a', **proc.holder())
+    desk.crash()
+    pair.put('wf_b', 20.2, {'run': 'qa-1'}, runId='wf_b', **proc.holder())
+    pair.put('self-testy-qa-1', 20, {'run': 'qa-1'}, run='qa-1', **proc.holder())
+    assert _asked() == []

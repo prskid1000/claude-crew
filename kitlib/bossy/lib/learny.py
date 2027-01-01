@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-592 learny · L595-774 the issue ledger · L777-1074 the run record
+Sections: L21-607 learny · L610-789 the issue ledger · L792-1089 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -545,6 +545,21 @@ def upkeep_due():
 def _behind(live):
     """The live clone's pull is still open: held, or it failed."""
     return any(x in _s(live) for x in ('not pulled', 'pull failed', 'fetch failed'))
+
+
+def upkeep_alarms():
+    """WATCH lines from the upkeep file, read each sweep until clean: a failed live-clone pull, a kit lint that found problems or did not finish."""
+    uk = jsonio.read_json(_upkeep_file()) or {}
+    live = _s(uk.get('live'))
+    out = [f'live clone: {live}'] if 'pull failed' in live or 'fetch failed' in live else []
+    if uk.get('rc') is not None:
+        said = next((_s(x) for x in uk.get('lint') or [] if str(x).startswith('kitbag lint:')), '')
+        n = re.search(r'(\d+) problem', said)
+        if not n:
+            out.append(f"kitbag lint did not finish: exit {uk['rc']}")
+        elif int(n[1]):
+            out.append(said)
+    return [f'WATCH background upkeep: {x}' for x in out]
 
 
 def upkeep(dry_run=False, no_pull=False, pull_only=False):
