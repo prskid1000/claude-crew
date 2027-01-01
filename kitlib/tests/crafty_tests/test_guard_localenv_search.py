@@ -1,5 +1,6 @@
 """crafty lib/guard_localenv.py: a search (grep -r, rg, git grep) runs with the files that hold secrets left out; a cd, a commit range or a python here-doc
 in the call refuses none. Usage: python -X utf8 kitlib/tests/kit_tests.py --area guard-localenv-search. Exit codes: pytest's."""
+import json
 import os
 
 import pytest
@@ -38,6 +39,13 @@ def test_a_search_that_left_the_session_folder_is_not_judged_by_it(tmp_path):   
               *(f'cd {r}; {x} cat conf/.env' for x in (f'env -i -C {s}', f'env -u FOO -C {s}', f'env -iC {s}', f'/usr/bin/env -C {s}', f'command env -C {s}')),
               f'cd {r} && cd src &2>/dev/null cat conf/.env', f'cd {r} && cd src &1>&2 cat conf/.env', f'cd {r} && cd src && echo \\|& cat conf/.env'):   # these still run in the session's folder
         assert gl.private_command(c, s), c
+    wrapped = 'timeout 9 grep -rn PIN .'
+    for x in ('uv venv env --python 3.12', 'conda run -n env --no-capture-output python -V'):   # N623: env is their word
+        assert not gl.private_command(f'cd {r} && {x}; {wrapped}', s), x
+    for x in (f'env -C {s} cat conf/.env', f'x run env -C {s} cat conf/.env', f'sudo -n env --chdir={s} cat conf/.env'):
+        assert gl.private_command(f'cd {r}; {x}', s), x
+    for c in ("x='$(ls)'; echo $x", 'echo ${x@P}', 'cat $(printf a)', 'find . {-exec,ls}', "sed -n 1p -e '1e ls' a.py", "test -v 'a[0]'", "printf -v 'a[0]' x", "[[ 'a[0]' -eq 0 ]]"):   # N624: one row per check
+        assert not gl._only_looks(c, lambda p: False), c
     c = "python - <<'E'\nprint(1)\nE\ngrep -rn PIN ."   # lines python reads: the search still runs with the private files left out
     assert isinstance(run(c), dict), c
     for c in ("bash <<'E'\ngrep -rn PIN .\nE", "cat > x.sh <<'E'\ngrep -rn PIN .\nE\nbash x.sh; grep -rn PIN .", "python - <<'E'\nimport os\nos.system('sh x.sh')\nE\ngrep -rn PIN .", "python - <<'E' | sh\nprint(1)\nE\ngrep -rn PIN ."):
@@ -177,3 +185,106 @@ def test_a_search_leaves_the_private_files_out_and_a_direct_read_stays_refused(t
         out = run(c)
         assert isinstance(out, str) and 'rule private-file' in out, (c, out)
         assert not run(c, 'kitty'), c
+
+
+def test_token_printers_other_db_clients_and_small_false_refusals():   # N85 N219 N453 N460 N634: each refused form beside the nearest allowed one
+    from crafty.guard_client import private_why
+    from crafty.lib import guard_localenv as gl
+    sec = lambda c: str(gl.check_secrets({'raw': c, 'cmd': c, 'hook': {'tool_name': 'Bash', 'agent_id': 'a', 'agent_type': 'devy', 'tool_input': {}}}) or '')
+    for c in ('gh auth token', 'glab auth status --show-token', 'gh auth status -t', 'x=$(gh auth token)', 'echo u | git credential fill', 'gws auth export'):
+        assert 'login token' in sec(c), c
+    for c in ('gh auth status', 'glab auth status', 'gws auth status', 'gh pr list -t x', 'git credential approve'):
+        assert 'login token' not in sec(c), c
+    cli = lambda c: gl._sql_cli({'raw': c})
+    for c in ('mongosh mongodb://u:p@db.example.com/x --eval "1"', 'mongo --host db.example.com', 'redis-cli -h db.example.com FLUSHALL', 'redis-cli -u rediss://db.example.com:6379 ping'):
+        assert cli(c), c
+    for c in ('redis-cli get a', 'redis-cli -h 127.0.0.1 ping', 'mongosh mongodb://localhost:27017/x', 'redis-cli set u http://example.com/', 'mongosh -h'):
+        assert not cli(c), c
+    assert 'too slow' in private_why(gl._PRIV_SLOW) and 'secrets' not in private_why(gl._PRIV_SLOW)
+    assert 'secrets' in private_why('a/.env')
+    copy = lambda c: bool(gl._PRIV_TREE.search(c))
+    assert copy('Copy-Item a b -Recurse') and copy('Copy-Item a b -r') and copy('cp -r a b')
+    assert not copy('Copy-Item a b -Force') and not copy('Copy-Item -Path a -Destination b -Force')
+
+
+def test_the_large_data_rule_reads_no_text_a_call_only_holds():   # N82: data beside the same words as a command
+    from crafty.lib import guard_localenv as gl
+    big = lambda c: bool(gl.check_large_writes({'raw': c}))
+    copy = 'cp -r node_modules ../wt'
+    for c in (copy, f'bash -c "{copy}"', f'echo "{copy}" | bash', f'echo "{copy}" > s.sh; sh s.sh', f'echo x; {copy}', f"cat > n.md <<'E'\n{copy}\nE\nbash n.md", f"bash <<'E'\n{copy}\nE"):
+        assert big(c), c
+    for c in (f'echo "we {copy} into the worktree"', f'git commit -m "explain {copy}"', f"grep -rn '{copy}' docs", f"cat > note.md <<'E'\n{copy}\nE"):
+        assert not big(c), c
+
+
+def test_a_run_script_and_inline_code_reading_a_folder_are_judged(tmp_path):   # N456 N618
+    from crafty.lib import guard_localenv as gl
+    (tmp_path / 'conf').mkdir()
+    (tmp_path / 'conf/.env').write_text('A=1', encoding='utf-8')
+    (tmp_path / 'src').mkdir()
+    (tmp_path / 'src/a.py').write_text('x', encoding='utf-8')
+    run = lambda c: gl.private_command(c, tmp_path.as_posix())
+    for c in ('python -c "import glob;[print(open(f).read()) for f in glob.glob(\'conf/.*\')]"', 'python -c "from pathlib import Path;[print(p.read_text()) for p in Path(\'conf\').iterdir()]"',
+              'node -e "const fs=require(\'fs\');fs.readdirSync(\'conf\').map(f=>console.log(fs.readFileSync(\'conf/\'+f)))"', "cat > x.sh <<'E'\ngrep -rn A .\nE\nbash x.sh"):
+        assert run(c), c
+    for c in ('python -c "import glob;[print(open(f).read()) for f in glob.glob(\'src/*\')]"', 'python -c "import os;print(os.listdir(\'conf\'))"', "cat > x.sh <<'E'\ngrep -rn A .\nE\nls x.sh"):
+        assert not run(c), c
+
+
+@pytest.mark.real
+def test_write_forms_hook_paths_and_safety_files(tmp_path, monkeypatch):   # N80 N83 N215 N216 N223 N421 N422 N457: each refused form beside the nearest allowed one
+    import subprocess
+    from crafty.lib import guard as g
+    monkeypatch.setattr(g, 'write_log', lambda *a, **k: None)
+    main, live = tmp_path / 'main', tmp_path / 'live'
+    for d in (main, live):
+        d.mkdir()
+    subprocess.run(['git', 'init', '-q', str(main)], check=True)
+    (main / 'a.py').write_text('x')
+    (main / '.gitignore').write_text('*.log\n')
+    (main / 'o.log').write_text('x')
+    m, k, home, rt = main.as_posix(), live.as_posix(), tmp_path.as_posix(), '.runtime'
+
+    def run(c, tool='Bash'):
+        x = g._Guard({'tool_name': tool, 'cwd': home, 'agent_type': 'devy', 'agent_id': 'a', 'tool_input': {'command': c} if tool in ('Bash', 'PowerShell') else {'file_path': c, 'content': 'x'}})
+        x.live, x.live_ok, x.main_roots, x.uh, x.rt_leaf = k, False, [str(main)], home, rt
+        x.live_file = lambda p, base: '/live/kitlib/' in str(g.resolve(p, base) or '').replace('\\', '/')
+        try:
+            x.run()
+        except g._Done as d:
+            o = json.loads(d.out)['hookSpecificOutput']
+            return o.get('permissionDecisionReason', '') if o.get('permissionDecision') == 'deny' else ''
+        return ''
+    refused = ['git config core.hooksPath /x', 'git config --global core.hooksPath /x', 'git config --unset core.hooksPath',
+               '"C:/Program Files/Git/cmd/git.exe" push --force origin main', 'mvn.cmd test', 'npm.cmd run build',
+               f'cp a {m}/new 2>/dev/null', f'cp -t {m} new.txt', f'cp a "{m}/new file"', f'echo x > {m}/a.py', f'truncate -s 0 {m}/a.py', f'cd {m} && git apply x.diff', f'git -C {m} apply x.diff',
+               *(f'{c} {k}/kitlib/a.py' for c in ('truncate -s 0', 'install a', 'ln -sf a')), f'echo x > //?/{k}/kitlib/a.py' if ':' in k else f'echo x > {k}/kitlib/a.py', f'dd if=a of={k}/kitlib/a.py', f'cp -t {k}/kitlib a.py',
+               f'python -c "open(\'{k}/kitlib/a.py\',\'w\').write(\'x\')"',
+               f'echo x > {k}/.git/hooks/pre-push', 'echo x >> ~/.claude/settings.json', 'echo x >> ~/.gitconfig', f'echo x > {k}/kit.personal.local.json', f'cp a {k}/org/kit.org.json',
+               'find / -name x']
+    allowed = ['git config core.hooksPath', 'git config --get core.hooksPath', 'git log kit/fix-commit -n 3', 'echo "mvn test is slow"', '"C:/Program Files/Git/cmd/git.exe" log',
+               f'echo x > {m}/o.log', f'cp {m}/a.py b.py 2>/dev/null', f'cd {m} && awk \'$3 > 100 {{print $1}}\' a.py', f'cd {m} && git apply --check x.diff', f'truncate -s 0 {home}/n.txt',
+               f'cat {k}/kitlib/a.py', f'python -c "print(open(\'{k}/kitlib/a.py\').read())"', 'cat ~/.claude/settings.json', 'echo x > n.json', 'find src \\( -name a -o -name b \\)',
+               "cat > run.sh <<'EOF'\ngit stash\nmvn test\nEOF", "cat > n.txt <<'END-X'\ngit push --force origin main\nEND-X", 'cat > n.txt <<\\EOF\ngit push --force origin main\nEOF',
+               'diff <(git show HEAD:a.py) ./b.py', 'glab mr merge --help']
+    for c in ("cat > run.sh <<'EOF'\ngit stash\nEOF\nbash run.sh", "bash <<'END-X'\ngit stash\nEND-X"):
+        assert run(c), c
+    assert [c for c in refused if not run(c)] == []
+    assert [(c, run(c)[:80]) for c in allowed if run(c)] == []
+    for c in ('ri -r .claude/.state', f'try {{ Set-Content {k}/kitlib/a.py x }} catch {{}}', f'[IO.File]::WriteAllText("{k}/kitlib/a.py", "x")', 'Start-Process git -ArgumentList "push --force origin main"'):
+        assert run(c, 'PowerShell'), c   # ref-ok: the tool name
+    for c in (f'[IO.File]::ReadAllText("{k}/kitlib/a.py")', 'Start-Process git -ArgumentList "log -3"'):
+        assert not run(c, 'PowerShell'), c   # ref-ok: the tool name
+    for p, no in ((f'{k}/org/kit.org.json', 1), (f'{home}/.gitconfig', 1), (f'{home}/w/{rt}/work/board/x.json', 1), (f'{home}/w/org/kit.org.json', 0), (f'{home}/w/board/x.json', 0)):
+        assert bool(run(p, 'Write')) == bool(no), p
+
+
+def test_kill_forms_of_shared_tools(monkeypatch, tmp_path):   # N281 N523 N614 N615 N616
+    from crafty.lib import guard_basetools as gb
+    monkeypatch.setattr(gb, 'base_mode', lambda cls: 'on' if cls == 'kill' else 'off')
+    bt = lambda c, tool: 'base-tool kill' in str(gb.check_base_tools({'raw': c, 'hook': {'tool_name': tool, 'tool_input': {}, 'cwd': str(tmp_path)}}) or '')
+    for tool, refused, allowed in (('Bash', ['timeout --signal KILL 5 pkill node', 'xargs --max-args 1 pkill', 'pnpm dlx kill-port 4200', 'bun x kill-port 3000', 'gradle --stop', 'redis-cli -p 6380 shutdown nosave', 'pm2 kill', 'mysqladmin -u root shutdown', 'net stop MySQL80', 'tmux kill-server'],
+                                    ['./gradlew build --no-daemon', 'redis-cli get shutdown', 'P=0; sleep 5 & P=$!; kill $P', 'x & echo -n $! > p.pid; read P < p.pid; kill $P', 'x & kill $(jobs -p | tail -1)']),
+                                   ('PowerShell', ['function f { return Stop-Process -Name node }'], ['$p = Start-Process x -PassThru; Stop-Process -Id $p.Id *> $null'])):   # ref-ok: the tool name
+        assert [x for x in refused if not bt(x, tool)] == [], tool
+        assert [x for x in allowed if bt(x, tool)] == [], tool

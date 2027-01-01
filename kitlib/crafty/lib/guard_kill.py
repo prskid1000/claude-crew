@@ -1,7 +1,7 @@
 """Guard rule base-tools, class kill: a command, its inline code or the agent's own script it runs may end only a process it started itself
 (12-23: a clean-up by the pattern *r.sh* ended another session's test run). Text only: nothing here lists or ends a process.
 Usage: from crafty.lib.guard_kill import kill_why, KILL_HOW. Exit codes: none (library).
-Sections: L15-70 helpers · L73-733 shell"""
+Sections: L15-70 helpers · L73-762 shell"""
 import ast, os, re, tempfile, textwrap, warnings
 
 from _kit import paths
@@ -14,8 +14,8 @@ KILL_HOW = ('TaskStop task_id <your background shell id>; in the call that start
 
 # ---- helpers: what counts as own, the refusal
 OWN = '@own@'   # stands for a pid the code itself started
-_HINT = re.compile(r'(?i)kill|\bfuser\b|terminate|stop-process|\bspps\b|\bwmic\b|(cim|wmi)(instance|object|method)\b|\br(cim|wmi)\b|\b(docker|podman|nerdctl|wsl)\b|\.(py|sh|ps1|[cm]?js|bat|cmd)\b|\b(ba|z|da)?sh\s')
-_HEREDOC = re.compile(r'(?ms)^([^\n]*?)<<-?\s*([\'"]?)(\w+)\2([^\n]*)\n(.*?)^\s*\3\s*$')
+_HINT = re.compile(r'(?i)kill|\bfuser\b|terminate|stop-process|\bspps\b|\bwmic\b|(cim|wmi)(instance|object|method)\b|\br(cim|wmi)\b|\b(docker|podman|nerdctl|wsl)\b|--stop\b|\bshutdown\b|\bnet(\.exe)?\s+stop\b|\.(py|sh|ps1|[cm]?js|bat|cmd)\b|\b(ba|z|da)?sh\s')
+_HEREDOC = re.compile(r'(?ms)^([^\n]*?)<<-?\s*\\?([\'"]?)(\w[\w.-]*)\2([^\n]*)\n(.*?)^\s*\3\s*$')
 _RED = re.compile(r'(\d*|&)(?:>>?|<)\s*(?:&\d+|[^\s;|&]+)')
 _BOX = r'(docker|podman|nerdctl)(?:\.exe)?\s+(?:container\s+)?'
 _BOX_LIST = re.compile(_BOX + r'(ps|ls|list)\b', re.I)
@@ -120,7 +120,7 @@ class _Call:
         if (m[1], win) not in at.known:
             at.known[m[1], win] = False   # while it is resolved: names that only name each other hold no pid
             words = [y for v in at.binds[m[1]] for x in bash_words(v.strip('()')) for y in x.split()]
-            words = [x for x in words if not re.fullmatch(r'\$\{?' + m[1] + r'(\[[@*]\])?\}?', x)]   # P="$P $!"
+            words = [x for x in words if x not in ('', '0') and not re.fullmatch(r'\$\{?' + m[1] + r'(\[[@*]\])?\}?', x)]   # P="$P $!"; P=0 first
             at.known[m[1], win] = bool(words) and all(at.own(x, win) for x in words)
         return at.known[m[1], win]
 
@@ -133,12 +133,12 @@ class _Call:
             return (m[3] == '4' if win else m[2] or m[3] == '1') and self.own(m[1])
         if win:
             return False
-        if re.fullmatch(r'jobs\s+-\w*p\w*(\s+%?\w+)*', t) or re.search(r'&\s*echo\s+"?\$!"?$', t):
+        if re.fullmatch(r'jobs\s+-\w*p\w*(\s+%?\w+)*(\s*\|\s*(tail|head)(\s+-n)?(\s*-?\d+)?)?', t) or re.search(r'&\s*echo\s+"?\$!"?$', t):
             return True
         if m := re.fullmatch(r'(?:pgrep\s+-P|ps\s+-o\s+pid=\s+--ppid)\s+(\S+)', t):
             return self.own(m[1])
         if m := re.fullmatch(r'(?:cat\s+|<\s*)(\S+)(\s+2>\S+)?', t):   # a pid file this same call wrote
-            wrote = re.findall(r'\b(?:echo|printf\s+\S+)\s+(\S+)\s*(?:>>?|\|\s*tee(?:\s+-a)?\s)\s*' + re.escape(m[1]) + r'(?=[\s;&|)]|$)', self.top.text)
+            wrote = re.findall(r'\b(?:echo(?:\s+-[neE]+)*|printf\s+\S+)\s+(\S+)\s*(?:>>?|\|\s*tee(?:\s+-a)?\s)\s*' + re.escape(m[1]) + r'(?=[\s;&|)]|$)', self.top.text)
             return bool(wrote) and all(self.own(x) for x in wrote)
         return False
 
@@ -165,6 +165,10 @@ class _Call:
         for m in re.finditer(r'\b(?:read|mapfile|readarray)\s+((?:-\w+\s+)*)([\w \t]+)', flat):
             for name in m[2].split():
                 self.binds.setdefault(name, []).append('?')
+        for m in re.finditer(r'\bread\s+(?:-r\s+)?(\w+)\s*<\s*([^\s;&|<()]+)', text):   # read P < pidfile: as P=$(cat pidfile)
+            n = len(self.subs)
+            self.subs[n] = f'cat {m[2]}'
+            self.binds[m[1]] = [v for v in self.binds[m[1]] if v != '?'] + [f'\x01{n}\x01']
         funcs = set(re.findall(r'(?:^|[\s;&])([\w-]+)\s*\(\)\s*\{', flat) + re.findall(r'\bfunction\s+([\w-]+)', flat))
         for m in re.finditer(r'(?:^|[;&|({\n!]|\b(?:then|do|else|if|elif|while|until|time)\b)(?=[ \t]*([\w-]+)[ \t]+([^;&|)\n{(]+))', text) if funcs else ():
             if m[1] in funcs:
@@ -256,7 +260,7 @@ class _Call:
                     if x == 'xargs' and o[:2] == '-I' and (mark := o[2:] or (w[0] if w else '')):   # the marked word is the list's
                         k = 0 if o[2:] else 1
                         w, raw = w[:k] + [a.replace(mark, '$_listed') for a in w[k:] if a != mark], ''
-                    if w and re.fullmatch({'xargs': '-[nIPLdsEa]', 'timeout': '-[ks]', 'sudo': '-[ugh]', 'nice': '-n', 'env': '-[uC]', 'watch': '-n'}.get(x, '(?!)'), o):
+                    if w and re.fullmatch(_VALUE_OPT.get(x, '(?!)'), o):
                         w.pop(0)
                 if x == 'timeout' and w:
                     w.pop(0)
@@ -266,6 +270,8 @@ class _Call:
             return
         lf = re.sub(r'\.exe$', '', re.split(r'[\\/]', w[0])[-1].lower())
         av = [a[:-1] if a.endswith(')') and a.count(')') > a.count('(') else a for a in w[1:]]
+        if lf in ('npm', 'pnpm', 'yarn', 'bun') and av[:1] and av[0] in ('exec', 'dlx', 'x'):
+            lf, av = 'npx', [a for a in av[1:] if a != '--']
         if lf in ('kill', 'pkill', 'killall', 'skill', 'taskkill', 'tskill'):   # arch-ok: matches agents' commands, runs none
             if self.ps and not re.search(r'[\\/]', w[0]):
                 return   # ps_text() read it
@@ -278,6 +284,8 @@ class _Call:
         elif lf == 'pskill' or lf == 'fuser' and any(re.match(r'-\w*k|--kill', a) for a in av) or lf == 'kill-port' or lf in ('npx', 'pnpx', 'bunx') and any(
                 re.match(r'(fkill|kill-port)(-cli)?(@|$)', a) for a in av[:3]):
             raise _Foreign(f'{" ".join([lf, *av])[:60]} ends whoever has that name or port')
+        elif why := _stops(lf, av):
+            raise _Foreign(why)
         elif lf == 'find' and (at := next((k for k, a in enumerate(av) if re.fullmatch(r'-(exec|ok)(dir)?', a)), None)) is not None:
             self.command(av[at + 1:])
         elif lf == 'wmic':   # arch-ok: matches agents' commands, runs none
@@ -477,7 +485,7 @@ class _Call:
             src = re.split(r'[;\n{]', flat[:m.start()])[-1].split('|')
             if len(src) > 1 or not own(src[0]):
                 raise _Foreign(f'{m[1]} of a pipeline ends processes this call did not start')
-        for m in re.finditer(r'(?i)(^|[;|{(&=\n]|\belse\b)\s*(stop-process|spps|kill|taskkill|tskill)(?:\.exe)?(?!\s*=|[\w.:-])([^;|}\n)]*)', flat):   # arch-ok: matches agents' commands, runs none
+        for m in re.finditer(r'(?i)(^|[;|{(&=\n]|\b(?:else|return)\b)\s*(stop-process|spps|kill|taskkill|tskill)(?:\.exe)?(?!\s*=|[\w.:-])([^;|}\n)]*)', flat):   # arch-ok: matches agents' commands, runs none
             av = m[3].replace(',', ' ').split()
             if re.search(r'(?i)\s-WhatIf\b|/\?', m[3]):
                 continue
@@ -487,7 +495,7 @@ class _Call:
             while k < len(av):
                 if re.fullmatch(r'(?i)-(ErrorAction|ea|ErrorVariable|ev)', av[k]):
                     k += 1
-                elif not re.match(r'(?i)-|/', av[k]) and not re.fullmatch(r'\d?>.*|&\d|\$null', av[k]):
+                elif not re.match(r'(?i)-|/', av[k]) and not re.fullmatch(r'[\d*]?>.*|&\d|\$null', av[k]):
                     ids.append(av[k])
                 k += 1
             if m[1] == '|' and not ids:
@@ -554,6 +562,27 @@ def _lang_of(exe):
 
 _PS_LIST = re.compile(r'(?i)\b(tasklist|pgrep|pidof|lsof|fuser|netstat|wmic|Get-Process|Win32_Process|ps\s+-?[aefuxw]+)\b')   # arch-ok: matches a program's text, runs none
 _SHELL_CALLS = {'run', 'Popen', 'call', 'check_call', 'check_output', 'system', 'popen', 'getoutput', 'getstatusoutput', 'create_subprocess_exec', 'create_subprocess_shell'}
+
+
+_VALUE_OPT = {'xargs': r'-[nIPLdsEa]|--(max-args|max-procs|max-chars|delimiter|arg-file)', 'timeout': r'-[ks]|--(signal|kill-after)',
+              'sudo': r'-[ugh]|--(user|group|host)', 'nice': r'-n|--adjustment', 'env': r'-[uC]|--(unset|chdir)', 'watch': r'-n|--interval', 'stdbuf': r'-[ioe]'}
+
+
+def _stops(lf, av):
+    """Why a shared tool's own stop command ends what other agents use; '' when it does not."""
+    words, k = [], 0
+    while lf == 'redis-cli' and k < len(av):   # its first word that is no option is the server command
+        if not av[k].startswith('-'):
+            words = [av[k].lower()]
+            break
+        k += 2 if re.fullmatch(r'-[hpanurs]|--(user|pass)', av[k]) else 1
+    if re.fullmatch(r'gradlew?(\.bat)?|mvnd(\.cmd)?', lf) and '--stop' in av:
+        return f'{lf} --stop ends the build daemons of every agent (your own build: --no-daemon)'
+    if words == ['shutdown'] or lf == 'mysqladmin' and 'shutdown' in av:
+        return f'{lf} shutdown ends a server other agents use'
+    if lf in ('pm2', 'tmux') and av[:1] == [{'pm2': 'kill', 'tmux': 'kill-server'}[lf]] or lf == 'net' and av[:1] == ['stop']:
+        return f'{lf} {av[0]} ends what other agents use'
+    return ''
 
 
 class _Py:

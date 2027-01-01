@@ -2,7 +2,7 @@
 The rule modules (guard_scripts, guard_basetools, guard_localenv, runtimes; org rules in adapters/*.py) import the pure helpers below.
 Usage: crafty.py guard [-Json <hook input>]   (stdin otherwise)
 Exit codes: 0 always (a deny is JSON on stdout)
-Sections: L31-234 helpers · L237-294 shell parse · L297-523 ps parse · L526-1162 guard state · L1165-1188 entry"""
+Sections: L31-242 helpers · L245-310 shell parse · L313-539 ps parse · L542-1182 guard state · L1185-1208 entry"""
 import copy, inspect, json, os, re, sys, time
 import os.path as osp
 
@@ -17,7 +17,7 @@ _KIT_CMD = {'dev': 'kitlib/crafty/crafty.py', 'devtools': 'kitlib/crafty/devtool
 # shell text -> command segments; SEG_RX groups: 1 = prefix words, 2 = command word, 3 = rest (use with re.I)
 SEG_RX = (r'''(?s)^\s*((?:(?:\w+=(?:"[^"]*"|'[^']*'|[^\s"'])*|do|then|else|elif|if|while|until|time|exec|nohup|env|xargs|timeout|command|sudo|\{|!|\d+[smh]?|-\S+)\s+)*)'''
           r'''("[^"]+"|'[^']+'|[^\s"']+)(.*)$''')
-_HD_RX = r'''(?ms)<<-?\s*(['"]?)(\w+)\1([^\n]*)\n(.*?)^\s*\2\s*$'''
+_HD_RX = r'''(?ms)<<-?\s*\\?(['"]?)(\w[\w.-]*)\1([^\n]*)\n(.*?)^\s*\2\s*$'''
 _SHELL_C = r'''\b(?:(?:ba|z|da)?sh|pwsh|powershell)(?:\.exe)?\s+(?:-\S+\s+)*?-(?:c|Command)\s+(?:"((?:[^"\\]|\\.)*)"|'([^']*)')'''   # ref-ok: a typed shell -c / -Command payload
 DOC_EXT = r'md|txt|jsonl?|html?|log|csv|xml|ya?ml|ini|toml|cfg|conf|sql|pdf|docx?|xlsx?|pptx?|png|jpe?g|gif|svg'   # data and doc files, never run
 _DOC_RX = rf'\.({DOC_EXT})$'
@@ -112,8 +112,16 @@ def _full(p):
         return None
 
 
+def plain_path(p):
+    """A Windows path's long spellings as the plain one: //?/D:/x, //localhost/D$/x, x::$DATA."""
+    p = re.sub(r'^[\\/]{2}[?.][\\/](?=[A-Za-z]:)', '', p or '')
+    p = re.sub(r'(?i)^[\\/]{2}(?:localhost|127\.0\.0\.1)[\\/]([a-z])\$(?=[\\/]|$)', r'\1:', p)
+    return re.sub(r'(?i)::\$DATA$', '', p)
+
+
 def resolve(p, base, meta=r'[$*?<>|`]'):
     """The full path of a typed word: Git Bash /d/x on Windows (drive_path), relative -> base; None: empty, a meta character, no base."""
+    p = plain_path(p)   # before the meta check: //?/ holds a ?
     if not p or (meta and re.search(meta, p)):
         return None
     p = drive_path(p)
@@ -238,8 +246,12 @@ def _git_out(*args):
 def strip_docs(t):
     """Heredoc bodies (not fed to a shell) and here-strings are data."""
     def hd(m):
-        return m.group(0) if re.search(r'\b(ba|z|da)?sh\b|pwsh|powershell', m.group(1), re.I) else m.group(1) + '<<heredoc'   # ref-ok: a heredoc fed to a typed shell
-    t = re.sub(r'''(?ms)^([^\n]*?)<<-?\s*(['"]?)(\w+)\2[^\n]*\n.*?^\s*\3\s*$''', hd, t or '')
+        if re.search(r'(?<![\w.-])(?:(?:ba|z|da)?sh|pwsh|powershell)(?:\.exe)?(?![\w.-])', m.group(1), re.I):   # ref-ok: a heredoc fed to a typed shell
+            return m.group(0)
+        to = re.search(r'''(?:>|\btee(?:\s+-a)?\s)\s*["']?(?:[^\s"';|&<>]*[\\/])?([^\s"';|&<>\\/]+\.(?:sh|bash|ps1|bat|cmd))\b''', m.group(1) + ' ' + m.group(0)[len(m.group(1)):].split('\n', 1)[0], re.I)
+        rest = m.string[:m.start()] + m.string[m.end():]
+        return m.group(0) if to and to.group(1) in rest else m.group(1) + '<<heredoc'
+    t = re.sub(r'''(?ms)^([^\n]*?)<<-?\s*\\?(['"]?)(\w[\w.-]*)\2[^\n]*\n.*?^\s*\3\s*$''', hd, t or '')
     return re.sub(_HS_RX, '""', t)
 
 
@@ -271,6 +283,10 @@ def split_command_segments(text, tool):
                 quote = ''
             sb.append(ch)
             i += 1
+            continue
+        if ch == '\\' and tool == 'Bash' and text[i + 1:i + 2] and text[i + 1] in '()"\';|&`':   # \( of a find, \' outside quotes: a letter
+            sb.append(text[i:i + 2])
+            i += 2
             continue
         if ch in ('"', "'"):
             quote = ch
@@ -1058,7 +1074,11 @@ class _Guard(_FileRules, _CommandRules):
         return None
 
     def bare_git(self, text):
-        """text with a quoted full path of git or a git-host CLI at a command's start cut to its name: a rule reads quoted text as data."""
+        """text with a quoted full path of git or a git-host CLI at a command's start cut to its name: a rule reads quoted text as data.
+        PowerShell: Start-Process git as the git call it starts."""   # ref-ok: the shell whose launcher it is
+        if _ieq(self.tool, 'PowerShell'):   # ref-ok: the tool name
+            text = re.sub(r'''(?i)\b(?:Start-Process|saps)\s+(?:-FilePath\s+)?["']?git(?:\.exe)?["']?(?=\s)(?:\s+-(?:ArgumentList|Args)\b)?([^;|\n]*)''',
+                          lambda m: 'git ' + re.sub(r'''["',@()]+''', ' ', m[1]), text)
         if not re.search(r'''(?i)[\\/](?:git|''' + (self.hc_exe or 'git') + r''')(?:\.exe)?["']''', text):
             return text
         return re.sub(r'''(?im)((?:^|[;&|({!]|\b(?:do|then|else|if|elif|while|until|time|env|command|exec|nohup|sudo)\b|\s\w+=\S*|^\w+=\S*)\s*)(["'])[^"'\n]*[\\/]((?:git|'''
@@ -1072,7 +1092,7 @@ class _Guard(_FileRules, _CommandRules):
     def check_hooks(self):
         """No commit or push past the hooks."""
         if re.search(r'--no-verify|core\.hooksPath=|GIT_CONFIG_KEY_\d+=.?core\.hooksPath|kit-no-hooks|HUSKY=0|SKIP_HOOKS', self.cmd, re.I) or self.sets_hooks_path() or \
-                re.search(r'\bgit\b[^|;&\r\n]*\bcommit\b[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
+                re.search(r'\bgit\b[^|;&\r\n]*(?<!\S)commit(?!\S)[^|;&\r\n]*\s-[a-zA-Z]*n[a-zA-Z]*(?=\s|$)', self.cmd, re.I):
             self.deny(f"Hooks must run: commit with {kit_cmd('dev')} wt commit; fix what the hook reports. A pick a formatter hook rewraps, with the owner's word: wt commit -ExactPick <source sha> -Decision <id>.")
 
     def sets_hooks_path(self):
