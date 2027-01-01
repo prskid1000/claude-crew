@@ -204,6 +204,7 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
     for c in ('gh auth status', 'glab auth status', 'gws auth status', 'gh pr list -t x', 'git credential approve'):
         assert 'login token' not in sec(c), c
     for c in ('printenv', 'env', 'env | sort', 'printenv GITHUB_TOKEN', 'set', 'export -p', 'x=$(env)', 'env > out.txt', 'env | grep -i token', 'env | grep -v KIT', 'env | grep =', 'gci env:', 'sh -c env', 'bash -c "env | sort"', 'case x in a) env;; esac',
+              "echo it\\'s; bash -c 'env'", "# don't\nbash -c 'env'", "cat <<E && bash -c 'env'\nx\nE",
               'docker inspect web', 'docker container inspect web', "docker inspect -f '{{json .Config}}' web", "docker inspect --format '{{.}}' web", 'docker compose config', 'docker compose -f a.yml config', 'docker-compose config'):
         assert 'environment values' in sec(c), c
     for c in ('printenv PATH', 'printenv PWD', 'env A=1 python x.py', 'env | grep KIT_', 'env | cut -d= -f1', 'set -e', 'set -o pipefail', "docker inspect -f '{{.State.Status}}' web",
