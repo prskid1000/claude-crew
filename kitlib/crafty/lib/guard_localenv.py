@@ -242,15 +242,15 @@ _SUBST = re.compile(r'(?<!\\)(?:\$\(((?:[^()]|\((?:[^()]|\([^()]*\))*\))*)\)|`((
 _QUOTE_OR_COMMENT = re.compile(r'''\\[\\"']|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)*"|'[^']*\'''', re.S | re.M)
 
 
-_KW_LINES = re.compile(r'(?m)^(?:[ \t]*(?:do|then|else|if|while|until|!)[ \t]*\n)+')
+_KW_LINES = re.compile(r'(?m)^(?:[ \t]*(?:do|then|else|if|while|until|!)[ \t]*\r?\n)+')
 
 
 def _env_print(cmd, raw):
     """The deny text of a command that prints environment values, else ''."""
     if not re.search(r'(?i)env|set|export|declare|docker|podman', f'{cmd} {raw}'):   # every pattern below needs one; they are slow on a long run of keywords
         return ''
-    cmd, raw = _KW_LINES.sub('!\n', cmd), _KW_LINES.sub('!\n', raw)
     bare = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), lambda h: ' ' + h.group(3) + '\n', raw))   # a here-doc note runs nothing; its opening line does
+    cmd, raw, bare = (_KW_LINES.sub('!\n', t) for t in (cmd, raw, bare))   # after the here-docs: an end line may be a keyword
     mask = _QUOTE_OR_COMMENT.sub(lambda q: q.group(0)[0] + '_' * (len(q.group(0)) - 1), bare)
     for m in _SHELL_C.finditer(bare):   # sh -c '..': judged as its own command, not where it is quoted text
         if mask[m.start()] != '_' and (why := _env_print(x := re.sub(r'\\(["\\$`])', r'\1', m.group(1)) if m.group(1) else next(filter(None, m.groups()), ''), x)):
