@@ -377,3 +377,22 @@ def test_the_idle_stop_spares_a_service_taken_meanwhile_and_the_tick_names_what_
     st['leases'] = {'a': {}}
     daemon._loop_tick('shop', types.SimpleNamespace(cfg_at='x', chore_at={}, starters={}, idle_at=None, pid=1))
     assert queued == [['web']]
+
+
+def test_a_killed_task_runs_lease_and_an_expired_snapshot_marks_folder_go(monkeypatch, tmp_path):   # N371 N374
+    from envy.lib import code, db_presets, verbs
+    st = {'leases': {'a/task/0': {}, 'b/task/0': {}}, 'train': None, 'release': {}, 'marks': [{'name': 'old', 'pos': 'kitsnap1:0'}, {'name': 'snaps', 'pos': 'kitsnap1:0'}]}
+    seen = []
+    for o, n, v in ((verbs.state, 'AGENT', 'a'), (verbs.state, 'prune', lambda x, e: None), (verbs.state, 'wake_deferred', lambda *a, **k: None),
+                    (verbs.state, 'read_state', lambda e: st), (verbs.state, 'update_state', lambda e, f: (f(st), seen.append(sorted(st['leases'])))),
+                    (verbs.config, 'get_env_cfg', lambda e: {'tasks': {'t': {'cmd': 'x'}}}), (verbs.config, 'repo_of', lambda e, t: 'r'),
+                    (verbs.config, 'env_repos', lambda e: {'r': {'wt': str(tmp_path)}}), (code, 'mig_root', lambda e: str(tmp_path)),
+                    (db_presets, 'get_db_engine', lambda e: {'binlogs': len}), (db_presets, 'db_engine', lambda *a: [])):
+        monkeypatch.setattr(o, n, v)
+    with pytest.raises(RuntimeError, match='no env worktree'):
+        verbs._v_task({'e': 'shop', 'task': 't', 'session': ''})
+    assert seen[0] == sorted([verbs._task_key('a'), 'b/task/0']), seen   # the killed run's own lease went, another agent's stays
+    for n in ('old', 'snaps'):
+        (tmp_path / n).mkdir()
+    db_presets.update_snap_marks('shop')
+    assert [p.name for p in tmp_path.iterdir()] == ['snaps']   # it holds every mark's snapshot files
