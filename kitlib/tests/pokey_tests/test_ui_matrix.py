@@ -291,6 +291,9 @@ def test_a_partly_known_production_stays_out_of_reach(kit_conf):
         assert tg.net_refused(net, f'https://{seen}') and tg.net_refused(net, 'https://maps.other.test') == (seen == 'any.where.test'), host
     kit_conf(row('https://f1.eu.amazonaws.com/', 'none: a mobile app'))   # a shared domain: that host alone
     assert [tg.net_refused(tg.browser_net(local, {}), f'https://{h}.eu.amazonaws.com') for h in ('f1', 'f2')] == [True, False]
+    kit_conf({'deploy': {'productionPattern': 'prod'}})
+    for web, host in (('{tenant}.web.app', 'pod.web.app'), ('{tenant}-shop.test', 'pod-shop.test'), ('{tenant}.shop.test', 'pod.shop.test')):   # a production address per tenant
+        assert [tg.net_refused(tg.browser_net(local, {'a-production': {'web': f'https://{web}'}}), f'https://{h}') for h in (host, 'maps.other.test')] == [True, False], web
     kit_conf(row('https://www.shop.test', ''))
     assert tg.net_refused(tg.browser_net(local, {}), 'https://maps.other.test') and not tg.net_refused(tg.browser_net(local, {}), 'http://localhost:9')
 
@@ -332,11 +335,11 @@ def test_every_browser_start_gets_the_rules(kit_conf, tmp_path, monkeypatch):
     assert argv[2][-1] == tg.browser_net(t, {'local-a': t}) and argv[2][-1]['block']
     assert argv[2][0] == b.session_key('local-a', '', 'u', argv[2][-1])
     kit_conf({'deploy': SHOPS['deploy'], 'repos': [{'name': 'b', 'deploys': [{'target': 'b-production', 'health': 'https://live.b-shop.test/'}]}]})
-    monkeypatch.setattr(b, 'cfg', lambda: {'targets': {'b-critical': {'web': 'https://critical-{tenant}.b-shop.test'}}})   # its tenant filled in, it still knows itself
+    monkeypatch.setattr(b, 'cfg', lambda: {'targets': {'b-critical': {'web': 'https://critical-{tenant}.b-shop.test', 'api': 'https://{tenant}-api.b-shop.test'}}})   # its tenant filled in, it still knows itself
     monkeypatch.setattr(b, 'tenant_of', lambda *a: 'pod')
     with pytest.raises(RuntimeError, match='stop'):
         b.session('b-critical')
-    assert [tg.net_refused(argv[-1][-1], f'https://{h}.b-shop.test') for h in ('critical-pod', 'critical-media', 'live')] == [False, False, True]
+    assert [tg.net_refused(argv[-1][-1], f'https://{h}.b-shop.test') for h in ('critical-pod', 'critical-media', 'pod-api', 'live')] == [False, False, False, True]
     argv.pop()
     monkeypatch.setattr(b, 'cfg', lambda: {'default': 'local-a', 'targets': {'local-a': t}})
     monkeypatch.setattr(b, 'tenant_of', lambda *a: '')
@@ -392,3 +395,29 @@ def test_a_production_build_in_a_real_browser_sends_nothing(tmp_path):
     finally:
         srv.shutdown()
         srv.server_close()
+
+
+def test_a_variant_that_did_not_load_fails_and_a_font_scale_is_set(monkeypatch):
+    """A load error, an error status or the login page is the variant's failure; a page never quiet did load; fontScale is set and put back."""
+    import types
+    from pokey.lib import browser as b
+    t = {'web': 'http://app', 'webLogin': {'path': '/login'}}
+    monkeypatch.setattr(b, 'qa_of', lambda p: {'t': t})
+
+    def page(status=200, err='', at='http://app/x'):
+        def goto(u, **k):
+            if err:
+                raise RuntimeError(err)
+            return types.SimpleNamespace(status=status)
+        return types.SimpleNamespace(goto=goto, url=at)
+    for p, why in ((page(500), 'status 500'), (page(err='net::ERR_REFUSED'), 'ERR_REFUSED'), (page(at='http://app/login'), 'login page')):
+        with pytest.raises(RuntimeError, match=why):
+            uc._load(b, p, 'http://app/x')
+    uc._load(b, page(), 'http://app/x')
+    uc._load(b, page(err='Timeout 90000ms exceeded'), 'http://app/x')
+    sent = []
+    monkeypatch.setattr(b, '_cdp', lambda p: types.SimpleNamespace(send=lambda m, a: sent.append(a['fontSizes']['standard'])))
+    s = _S()
+    s.page = _Page()
+    uc.matrix(s, lambda v: {'result': 'PASS'}, {'fontScales': [1.5, None]})
+    assert sent == [24, 16, 16]
