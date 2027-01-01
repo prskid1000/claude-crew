@@ -7,9 +7,9 @@ hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo pat
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L21-123 context · L126-150 changed · L153-281 tools · L284-360 main
+Sections: L21-124 context · L127-151 changed · L154-313 tools · L316-396 main
 """
-import json, os, re, subprocess, sys, time
+import json, os, re, shlex, subprocess, sys, time
 import os.path as osp
 
 import kit_config
@@ -28,6 +28,7 @@ CODE = re.compile(r'(?i)\.(js|jsx|ts|tsx|mjs|cjs|mts|cts|vue|java|kt|kts|groovy|
 CHUNK = 40   # files per tool call: a longer command line fails on Windows (WinError 206)
 HOOK_SEC = 55   # the hook's one deadline for git and every tool (settings.json hook timeout 60 s)
 DEADLINE = None   # time.time() the hook must be done by; None: no deadline (--dir)
+REST_SEC = 600   # param-ok: a tool that ran out of time, or a crash line already said, rests this long
 
 
 def cap_sec(sec):
@@ -249,12 +250,24 @@ def custom(root, rels, row, ms):
         try:
             if not cap_sec(ms / 1000):
                 raise TimeoutError(f'the hook deadline ({HOOK_SEC} s) ran out')
-            r = subprocess.run(str(lt['run']).replace('{files}', ' '.join(f'"{f}"' for f in files)), cwd=root, shell=True, capture_output=True,
-                               timeout=cap_sec(ms / 1000))
+            quoted = [f'"{f}"' for f in files if '%' not in f] if WIN else [shlex.quote(f) for f in files]   # sh runs $(...) inside "..."; cmd expands %X% there
+            if len(quoted) < len(files):
+                out.append({'file': files[0], 'line': 0, 'msg': 'repos[].lint not run on a file with % in its name: rename it', 'always': True, 'crash': True})
+            if not quoted:
+                continue
+            from _kit.proc import kill_tree, spawn_hidden   # no console window; a group of its own, ended whole
+            p = spawn_hidden(str(lt['run']).replace('{files}', ' '.join(quoted)), cwd=root, shell=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+            try:
+                so, se = p.communicate(timeout=cap_sec(ms / 1000))
+            except subprocess.TimeoutExpired:
+                # the shell's child holds the pipes: ending the shell alone waits for it
+                kill_tree(p.pid)
+                p.communicate()
+                raise
         except (OSError, subprocess.TimeoutExpired) as e:
             out.append({'file': files[0], 'line': 0, 'msg': f"repos[].lint {lt['run'].split(' ')[0]} did not run: {e}", 'always': True, 'crash': True})
             continue
-        for ln in (r.stdout.decode('utf-8', 'replace') + '\n' + r.stderr.decode('utf-8', 'replace')).split('\n'):
+        for ln in (so.decode('utf-8', 'replace') + '\n' + se.decode('utf-8', 'replace')).split('\n'):
             m = LINE.match(ln.rstrip('\r'))
             if m and not re.fullmatch(r'(?i)https?', m.group(1)):
                 out.append({'file': osp.relpath(osp.normpath(osp.join(root, m.group(1).strip())), root), 'line': int(m.group(2)), 'msg': m.group(3).strip()})
@@ -277,8 +290,27 @@ def lint(root, rels, base, hook):
         from _kit import params   # lazy: the hook path never loads it
         ms = params.num('check.lintToolSec') * 1000
     row, changed = repo_row(root), changed_lines(root, base, rels)
-    found = eslint(root, rels, ms) + (prettier(root, rels, ms) if hook else []) + custom(root, rels, row, ms)
+    found = []
+    for tool, call in (('eslint', lambda: eslint(root, rels, ms)), ('prettier', lambda: prettier(root, rels, ms) if hook else []),
+                       ('repos[].lint', lambda: custom(root, rels, row, ms))):
+        if hook and time.time() - resting(root, f'late {tool}') < REST_SEC:
+            continue
+        t0, got = time.time(), call()
+        if hook and time.time() - t0 >= min(ms / 1000, HOOK_SEC) - 1:
+            resting(root, f'late {tool}', time.time())
+        found += got
     return [{**f, 'file': f['file'].replace('\\', '/')} for f in found if f.get('always') or on_changed(changed, f['file'], f['line'])]
+
+
+def resting(root, what, now=0.0):
+    """When (time.time()) `what` was last noted for this worktree, 0: never; now: note it."""
+    from _kit.jsonio import write_atomic
+    from _kit.paths import kit_path
+    f = osp.join(kit_path('cache', create=True), 'lint-rest.json')
+    rows, k = read_json(f) or {}, f'{key(root)}|{what}'
+    if now:
+        write_atomic(f, json.dumps({**{a: b for a, b in rows.items() if now - b < REST_SEC}, k: now}))
+    return float(rows.get(k) or 0)
 
 
 # ---- main: hook input on stdin, or --dir/--base
@@ -340,9 +372,13 @@ def main(argv):
         return 0
     found_all = lint(top['root'], [osp.relpath(file, top['root']).replace('\\', '/')], 'HEAD', True)
     found = [f for f in found_all if not f.get('crash')]
-    for f in found_all:
-        if f.get('crash'):
-            print(f"lint_changed: {f['msg']}", file=sys.stderr)   # a tool fault is no finding of the edit
+    crashed = [f['msg'] for f in found_all if f.get('crash')]
+    for m in crashed:
+        print(f"lint_changed: {m}", file=sys.stderr)   # a tool fault is no finding of the edit
+    if not found and crashed and time.time() - resting(top['root'], 'said') >= REST_SEC:   # a hook that ends 0 shows no stderr: the file would read as clean
+        resting(top['root'], 'said', time.time())
+        print(json.dumps({'hookSpecificOutput': {'hookEventName': 'PostToolUse', 'additionalContext': f'lint_changed: this edit was NOT linted: {crashed[0]}'[:600]}},
+                         ensure_ascii=False, separators=(',', ':')))
     if found:
         lines = '\n'.join(f"{f['file']}:{f['line']} {f['msg']}" for f in found[:15])
         more = f'\n+ {len(found) - 15} more' if len(found) > 15 else ''

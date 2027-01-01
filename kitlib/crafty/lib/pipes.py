@@ -4,7 +4,7 @@ Usage: crafty.py pipes [-Mrs <repo!iid|url>,...] [-MaxMinutes 8] [-UntilMerged] 
 Exit codes: 0 green (-Findings: printed) · 1 a pipeline failed, canceled, a required job that did not run or a bad url
 (-UntilMerged: closed too), even with others running ·
 2 usage (no MR found) · 4 still running after -MaxMinutes (rerun it). How to wait: crew SKILL "Waits".
-Sections: L18-263 local proof · L266-372 state · L375-457 pipes
+Sections: L18-266 local proof · L269-375 state · L378-460 pipes
 """
 import contextlib, json, os, os.path as osp, re, shutil, sys, tempfile, time
 
@@ -67,8 +67,11 @@ def test_count(text):
     if any(f or e for _, f, e, _ in mvn):
         return 0   # failures the build ignored
     found += [n - s for n, _, _, s in mvn]
+    oks = re.findall(r'^ok\s+\S.*$', text, re.M)   # go: one line a package
+    if oks and all('[no tests to run]' in x for x in oks):
+        return 0
     if not found:
-        return 0 if re.search(r'^\s*No test(?:s| files) found', text, re.M | re.I) else None
+        return 0 if re.search(r'^\s*No test(?:s| files) found|^No tests were found', text, re.M | re.I) else None
     skipped = max([int(x) for x in re.findall(r'^OK \((?:[^)\n]*, )?skipped=(\d+)', text, re.M)] or [0])   # unittest counts them as run
     return max(found) - skipped
 
@@ -184,7 +187,7 @@ def failed_tests(text):
         return None
     names, total, last = set(), 0, 0
     parts = text.split('short test summary info')
-    red = r'^(?:=+ |FAILED )?(?:\d+ (?:passed|skipped|deselected|xfailed|xpassed|warnings?), )*([1-9]\d*) (?:failed|errors?)\b'   # a run's own count line
+    red = r'^(?:=+ |FAILED )?(?:\d+ [a-z ]+, )*([1-9]\d*) (?:failed|errors?)\b'   # a run's own count line
     plain = parts[1:] and re.search(red, parts[0], re.M)
     for part in parts if plain else parts[1:] or parts:   # one part per pytest session; before the first header: a run without one
         rows = set()   # a test that fails and errors in its teardown has two rows and counts twice

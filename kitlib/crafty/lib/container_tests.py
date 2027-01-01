@@ -3,7 +3,7 @@ Shared with envy lane builds (envy.lib.shared_builds: pom_info, reactor_*, java_
 Check-step functions take `ck`: the check context dict {dir, tests, all_tests, show, force, repo() -> {top, conf}, changed() -> [paths],
 state: {main_skip, java_inc}}.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); exit_container_local raises SystemExit(0) (NOT RUN; 5 where no pipeline runs them).
-Sections: L18-209 poms · L212-270 reactor · L273-373 engine · L376-752 java incremental
+Sections: L18-222 poms · L225-283 reactor · L286-386 engine · L389-765 java incremental
 """
 import contextlib, datetime as dt, fnmatch, hashlib, importlib, json, os, re, time
 import os.path as osp
@@ -61,6 +61,19 @@ def tests_ran(d, since):
                 return True
         todo += [osp.join(x, m) for m in (pom_info(osp.join(x, 'pom.xml')) or {}).get('mods', [])]
     return False
+
+
+def classes_not_run(d, since, names):
+    """The plain class names of names that no fresh surefire / failsafe report of d or a module below it is for."""
+    todo, ran = [d], set()
+    while todo:   # flow: a reactor's module tree
+        x = todo.pop()
+        for p in (osp.join(x, 'target', r) for r in ('surefire-reports', 'failsafe-reports')):
+            if osp.isdir(p):
+                ran |= {e.name[5:-4].split('$')[0] for e in os.scandir(p) if e.name.startswith('TEST-') and e.name.endswith('.xml') and e.stat().st_mtime >= since}
+        todo += [osp.join(x, m) for m in (pom_info(osp.join(x, 'pom.xml')) or {}).get('mods', [])]
+    plain = [n.split('#')[0] for n in names if re.fullmatch(r'[A-Za-z_][\w.]*(#.*)?', n) and not n.endswith('.java')]
+    return [n for n in plain if not any(r == n or r.endswith('.' + n) for r in ran)]
 
 
 def _read(f):

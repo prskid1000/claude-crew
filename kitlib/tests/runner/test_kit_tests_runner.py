@@ -831,3 +831,10 @@ def test_end_to_end_wide_refused_exit_2(mini_kit, tmp_path):
     assert r.returncode == 2 and 'refused (rule-full-near)' in r.stdout
 
 
+
+
+def test_a_run_that_finishes_no_test_for_long_is_killed(monkeypatch, tmp_path, kt):
+    """One hung test held a slot for up to 6 h: no finished test for KIT_TESTS_STALL_MIN ends the run."""
+    monkeypatch.setenv('KIT_TESTS_STALL_MIN', '0.01')
+    with pytest.raises(TimeoutError, match='no test finished'):
+        kt.run_pytest([sys.executable, '-c', 'import time; time.sleep(30)'], lambda s: None, beat=1, env={**os.environ, 'KIT_TESTS_DONE': str(tmp_path / 'done.txt')})

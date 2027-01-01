@@ -2,8 +2,8 @@
 hook() functions of area crafty live here (names = tracker.HOOK_DEFAULTS keys).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); a refusal raises RuntimeError.
 Sections: L21-61 helpers · L64-175 kinds · L178-264 the kit table (dec-60) · L267-467 naming (owner 2026-11-24) ·
-  L470-523 branches · L526-788 tags (kitbag.py naming tags) · L791-980 items · L983-1080 move · L1083-1087 scopes ·
-  L1090-1111 moved
+  L470-523 branches · L526-788 tags (kitbag.py naming tags) · L791-980 items · L983-1082 move · L1085-1089 scopes ·
+  L1092-1113 moved
 """
 import contextlib, glob, importlib, io, os, os.path as osp, re, sys
 
@@ -1060,16 +1060,18 @@ def task_group(parent, tasks, spec, dry_run=False):
     subs = [p for p in plan if p['how'] in ('subtask', 'already')]
     sub_codes, sub_ids = [p['code'] for p in subs], [p['id'] for p in subs]
     lk = {p['code']: p for p in plan if p['how'] == 'link'}
-    new_items = []
-    for i in its:
-        if _s(i.get('code')) in sub_codes:
-            continue
-        if _s(i.get('code')) in lk:
-            i['mrs'] = list(dict.fromkeys(x for x in list(i.get('mrs') or []) + [lk.pop(_s(i['code']))['url']] if x))
-        new_items.append(i)
-    sp['items'] = new_items + [{'code': p['code'], 'desc': p['name'], 'mrs': [p['url']]} for p in lk.values()]
-    sp['subtasks'] = [s for s in sp.get('subtasks') or [] if s and _s(s.get('id')) not in sub_ids] + [{'code': p['code'], 'desc': p['name'], 'id': p['id']} for p in subs]
-    update_task_index(parent, lambda x: x.update(spec=sp, parentItemsSig='', specText=was))
+    def join(s):   # onto the spec as it is at the write: an update that ran meanwhile stays
+        left, new_items = dict(lk), []
+        for i in [i for i in s.get('items') or [] if i]:
+            if _s(i.get('code')) in sub_codes:
+                continue
+            if _s(i.get('code')) in left:
+                i['mrs'] = list(dict.fromkeys(x for x in list(i.get('mrs') or []) + [left.pop(_s(i['code']))['url']] if x))
+            new_items.append(i)
+        s['items'] = new_items + [{'code': p['code'], 'desc': p['name'], 'mrs': [p['url']]} for p in left.values()]
+        s['subtasks'] = [t for t in s.get('subtasks') or [] if t and _s(t.get('id')) not in sub_ids] + [{'code': p['code'], 'desc': p['name'], 'id': p['id']} for p in subs]
+        return s
+    update_task_index(parent, lambda x: x.update(spec=join(x['spec'] if isinstance(x.get('spec'), dict) else sp), parentItemsSig='', specText=was))
     try:
         pub = {} if group_parent(pt.get('name')) else _d(publish_task_spec({}, task=parent))
     except Exception as e:

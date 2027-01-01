@@ -85,7 +85,7 @@ def test_create_names_the_made_task_when_a_checklist_call_fails(kit_env, monkeyp
     monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'description': ''})
     monkeypatch.setattr(tracker, 'set_name', lambda *a: None)
     monkeypatch.setattr(tracker, 'set_description', lambda *a, **k: None)
-    with pytest.raises(RuntimeError, match='^HTTP 400'):   # an update's failure never says it was created
+    with pytest.raises(RuntimeError, match=r'^tracker: OLD1.s text was written.*HTTP 400'):   # an update's failure never says it was created
         tv.publish_task_spec({'title': 't'}, task='OLD1')
 
 

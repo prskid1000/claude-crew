@@ -2,7 +2,7 @@
 Queue tickets, learned need per kind|project, heap caps (crafty.lib.build_heap), backfill, peak sampling, history.
 Usage: crafty.py gate [-Cmd] "<command>" [-Dir <dir>] [-WaitMinutes n] [-KeepFreeGB n] [-NeedGB n [-NeedKey <param>]] [-MaxParallel n] [-Log <file>]
 Exit codes: the command's code · 2 refused (whole e2e suite, a quoted part cmd.exe would run) · 3 no start in time or a STOP.
-Sections: L20-83 kinds · L86-222 helpers · L225-516 run
+Sections: L20-83 kinds · L86-222 helpers · L225-528 run
 """
 import contextlib, datetime as dt, json, math, os, os.path as osp, re, subprocess, time
 
@@ -223,6 +223,18 @@ def _mutex(G, timeout=60):
 
 
 # ---- run: queue, start, sample, learn
+def recent_starts(events):
+    """owner -> builds of the last half hour that count for its place in the queue: a run over within a minute does not."""
+    out = {}
+    for x in events:
+        o = x.get('owner')
+        if x.get('event') == 'start':
+            out[o] = out.get(o, 0) + 1
+        elif x.get('event') == 'end' and (x.get('sec') or 0) < 60 and out.get(o):
+            out[o] -= 1
+    return out
+
+
 def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, need_gb: float = 0.0, need_key='', max_parallel: int = 0, log=''):
     """Invoke-Gate."""
     from _kit import gate as G, log as klog, leases, os_, params
@@ -330,10 +342,7 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                     os.remove(osp.join(queue_dir, f))
                 continue
             q.append(t)
-        recent = {}
-        for x in klog.read_log(['builds'], clock.now(naive=True) - dt.timedelta(minutes=30)):   # param-ok: recent-build lookback
-            if x.get('event') == 'start':
-                recent[x.get('owner')] = recent.get(x.get('owner'), 0) + 1
+        recent = recent_starts(klog.read_log(['builds'], clock.now(naive=True) - dt.timedelta(minutes=30)))   # param-ok: recent-build lookback
         return list(G.gate_order(q, recent, clock.now(naive=True)))
 
     def get_state():
@@ -441,7 +450,10 @@ def gate(cmd, *, dir='', wait_minutes: int = -1, keep_free_gb: float = -1.0, nee
                         break
                     waits += 1
                     add_mem_sample(s['ram'])
-                    msg = f"[gate] waiting: {s['avail']} GB available{G.commit_low(s['mem'], need + s['promised'])}, {s['promised']} GB promised to {s['running']} running -> would leave {round(left, 1)} GB (< {keep_free_gb})"
+                    # the limit that holds it is the one named: RAM left, Windows' free commit, or the number of builds at once
+                    held = f'would leave {round(left, 1)} GB (< {keep_free_gb})' if left < keep_free_gb else \
+                        'the free commit is too small' if not G.commit_ok(s['mem'], need + s['promised'], keep_free_gb) else f'{s["running"]} build(s) at once is the limit'
+                    msg = f"[gate] waiting: {s['avail']} GB available{G.commit_low(s['mem'], need + s['promised'])}, {s['promised']} GB promised to {s['running']} running -> {held}"
                     if dh:
                         msg = f'[gate] waiting: {G.hold_text(dh)}'
                     if waits % 15 == 1:

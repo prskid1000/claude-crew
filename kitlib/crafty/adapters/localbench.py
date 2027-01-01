@@ -29,8 +29,8 @@
 A role: <agentType>:<step label> (workflow steps) or <agentType> (ad hoc). A task: the step's prompt, its tool calls with output (cut),
 the answer's schema (cloud.json shape). Store: <state>/local-bench/<set>/tasks/<id>/, <set>/<model>/ (runs/, results.json, score.json).
 Exit codes: 0 ok · 1 nothing to do / missing set · 2 usage · deny-tool: 2 refused.
-Sections: L59-125 store · L128-262 runon · L265-299 reply parsing · L302-469 outcome · L472-634 build · L637-708 contract ·
-  L711-930 curate · L933-1406 run
+Sections: L59-125 store · L128-262 runon · L265-299 reply parsing · L302-469 outcome · L472-636 build · L639-710 contract ·
+  L713-932 curate · L935-1408 run
 """
 import argparse, datetime, hashlib, json, os, re, shutil, statistics, subprocess, sys, time
 import os.path as osp
@@ -585,9 +585,7 @@ def cmd_build(a):
                 if s == a.set:
                     ou = bench_unit(om, units) or om.get('role')
                     have[ou] = have.get(ou, 0) + 1
-    if not a.add and osp.isdir(old) and os.listdir(old):
-        for e in os.listdir(sd):   # tasks and every model's runs and scores: ids are reused
-            shutil.rmtree(osp.join(sd, e)) if osp.isdir(osp.join(sd, e)) else os.remove(osp.join(sd, e))
+    stale = not a.add and osp.isdir(old) and os.listdir(old)
     metas = []
     for dp, _, fs in os.walk(root):
         for f in fs:
@@ -608,6 +606,10 @@ def cmd_build(a):
         key = (bench_unit({'role': hit, 'label': m.get('description')}, units) or hit) if a.add and hit else hit   # -Add caps per unit
         if not hit or have.get(key, 0) + made.get(key, 0) >= a.n or js in used or not isinstance(final, dict) or not final or not seq or prompt[:3000] in seen:
             continue
+        if stale:   # only now: a typo in -Roles finds nothing and loses nothing
+            stale = False
+            for e in os.listdir(sd):   # tasks and every model's runs and scores: ids are reused
+                shutil.rmtree(osp.join(sd, e)) if osp.isdir(osp.join(sd, e)) else os.remove(osp.join(sd, e))
         seen.add(prompt[:3000])
         made[key] = made.get(key, 0) + 1
         slug, nr = re.sub(r'[^a-z0-9]+', '-', hit.lower()).strip('-'), made[key]

@@ -69,7 +69,7 @@ def evidence(a):
             data = (f'--{bd}\r\nContent-Disposition: form-data; name="file"; filename="{qn}"\r\nContent-Type: application/octet-stream\r\n\r\n').encode() + fh.read() + f'\r\n--{bd}--\r\n'.encode()
         try:   # PUT = create or update: a reused page's same-name file gets a new version
             r = _http('PUT', f'{base}/rest/api/content/{pid}/child/attachment', data, {'Authorization': auth, 'X-Atlassian-Token': 'no-check', 'Content-Type': f'multipart/form-data; boundary={bd}'})
-        except SystemExit as e:
+        except (SystemExit, OSError) as e:   # a dropped connection too: the page and the sent files are still recorded
             print(f'confluence: {name} not attached: {e}', file=sys.stderr)
             continue
         at = (r.get('results') or [r])[0]; al = at.get('_links') or {}

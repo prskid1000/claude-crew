@@ -1,7 +1,7 @@
 """crafty wt verb: a worktree per agent (new, sync, commit, push, status, remove, list, sweep) and pool slots (lease, release, pool: wt_pool.py).
 Deps linked, never installed; hooks run. Usage: crafty.py wt <action> [flags] (WT_HELP).
 Exit codes: 0 ok · 1 problem (a refusal on stderr: BEHIND n, or 'Wt FAILED: <why>') · 2 wt push in a kit worktree.
-Sections: L25-82 helpers · L85-149 deps · L152-675 verb · L678-822 remove
+Sections: L25-82 helpers · L85-149 deps · L152-675 verb · L678-824 remove
 """
 import json as _json, os, re, sys
 import os.path as osp
@@ -780,7 +780,9 @@ def _remove(o):
     links = [x for x in links if not any(x.startswith(f + os.sep) for f in farms)]
     if not o.force:   # dirty test before links go; ours don't count
         mine = [osp.relpath(x, d).replace('\\', '/') for x in links]
-        dirty = [x for x in P._lines(git(d, 'status', '--porcelain')) if x[3:].strip('"').rstrip('/') not in mine]
+        if (now := git(d, 'status', '--porcelain')).code:
+            raise WtError(f'wt remove: git gave no status of {d}: run it again')
+        dirty = [x for x in P._lines(now) if x[3:].strip('"').rstrip('/') not in mine]
         if dirty:
             raise WtError(f'uncommitted or untracked files in {d} - commit/push or delete them, or pass -Force:\n' + '\n'.join(dirty[:10]))
     if not br and (tip := P.keep_tip(d, osp.basename(full))):   # -Force too: a commit is not a dirty file
@@ -798,7 +800,7 @@ def _remove(o):
     main = re.sub(r'^worktree ', '', (P._lines(git(d, 'worktree', 'list', '--porcelain')) or [''])[0])
     cdir = osp.dirname(_out(git(d, 'rev-parse', '--path-format=absolute', '--git-common-dir')).rstrip('\\/'))
     r = git(main, 'worktree', 'remove', *(['--force'] if o.force else []), d)
-    if r.code and f'worktree {want}' in P._lines(git(main, 'worktree', 'list', '--porcelain')):
+    if r.code and any(x.startswith('worktree ') and P._same(x[9:], want) for x in P._lines(git(main, 'worktree', 'list', '--porcelain'))):
         for p, t in undo:
             if t and not osp.lexists(p):
                 dir_link(p, t)

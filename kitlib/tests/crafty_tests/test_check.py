@@ -216,7 +216,7 @@ def test_full_suite_of_an_app_is_recorded_for_its_commit(kit_env, tmp_path, monk
     assert 'another command' in pipes.full_missing(str(repo), head, 'main', [{**rows[0], 'cmd': 'other'}])[0][1]   # another suite since
     two = '== short test summary info ==\nFAILED a/test_a.py::test_a\n1 failed in 1s\n== short test summary info ==\nFAILED b/test_b.py::test_b\n1 failed in 1s'
     assert pipes.failed_tests(two) == ['a/test_a.py::test_a', 'b/test_b.py::test_b']
-    assert [pipes.failed_tests(two.replace('1s\n==', f'1s\n{x}\n==', 1)) for x in ('4 passed, 2 failed', 'FAILED 3 failed, 2 passed', '1 failed, 4 passed, 5 errors in 1s', '4 passed, 1 xfailed, 5 errors in 1s')] == [None] * 4   # a run between them names nothing
+    assert [pipes.failed_tests(two.replace('1s\n==', f'1s\n{x}\n==', 1)) for x in ('4 passed, 2 failed', 'FAILED 3 failed, 2 passed', '1 failed, 4 passed, 5 errors in 1s', '4 passed, 1 xfailed, 5 errors in 1s', '4 passed, 2 rerun, 5 errors in 1s', '4 passed, 3 subtests passed, 5 errors in 1s', '0 failed, 5 errors')] == [None] * 7   # a run between them names nothing
     one = "== short test summary info ==\nFAILED a/test_a.py::t - assert '2 errors found' == 'ok'\n1 failed in 1s"   # a message with a count
     assert pipes.failed_tests(one) == ['a/test_a.py::t']
     assert pipes.failed_tests('  FAILED c/x.py\n3 passed, 1 failed\n' + one) == ['a/test_a.py::t', 'c/x.py'] and pipes.failed_tests('3 passed, 1 failed\n' + one) is None   # a runner without the header first
@@ -333,8 +333,12 @@ def test_jest_and_pytest_runs_the_step_repairs(tmp_path, monkeypatch):
     want = ' --testMatch "**/src/**/*.spec.ts"' if os.name == 'nt' else ''
     assert C.dot_folder_match(str(slot), 'npx jest --config jest.config.js a') == want
     assert C.dot_folder_match(str(tmp_path), 'npx jest a') == ''
-    (slot / 'jest.config.cjs').write_text("module.exports = { testMatch: ['<rootDir>/src/**/*.spec.ts', '**/*.[jt]s'] }")
+    (slot / 'jest.config.cjs').write_text("module.exports = { testMatch: [\n // 'old/*.js', the first\n '<rootDir>/src/**/*.spec.ts', /* two */\n '**/*.[jt]s',\n ] }")
     assert C.dot_folder_match(str(slot), 'npx jest -c jest.config.cjs a') == (want + ' "**/*.[jt]s"' if want else '')
+    subprocess.run(['git', 'init', '-q', str(slot)], check=True)
+    (tmp_path / 'test_else.py').write_text('')
+    assert C.outside_path(str(slot), 'python -m pytest jest.config.js') == ''
+    assert C.outside_path(str(slot), f'"{sys.executable}" -m pytest -c "{slot / "jest.config.js"}" ../../test_else.py::test_a') == '../../test_else.py::test_a'
     kit, venv = tmp_path / 'kitsite', tmp_path / 'proj'
     kit.mkdir(), venv.mkdir()
     (kit / 'onlykit.py').write_text('')

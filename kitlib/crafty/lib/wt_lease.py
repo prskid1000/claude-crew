@@ -1,6 +1,6 @@
 """Worktree lease and release verbs: `wt lease`, `wt release` (moved from wt_pool.py; wt_pool re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L19-437 lease · L440-629 release"""
+Sections: L19-437 lease · L440-634 release"""
 import contextlib, importlib, json, os, re, time
 import os.path as osp
 
@@ -567,9 +567,7 @@ def wt_release(o):
         dirty = [y for d in dirty if not d.startswith('!!') for y in ([f'?? {u}' for u in _lines(git(p, '-c', 'core.quotepath=off', 'ls-files', '-o', '--exclude-standard', '--', _st_path(d)))]
                                             if d.startswith('??') and d.rstrip('"').endswith('/') else [d])]   # an untracked folder: its files
         secret = [d for d in dirty if d.startswith('??') and _secret_named(osp.basename(_st_path(d)), sk)]
-        if secret:
-            print(f"{slot}: kept untracked {', '.join(_st_path(d) for d in secret)} (secret-named, never committed): move it out of {p}")
-            dirty = [d for d in dirty if d not in secret]
+        dirty = [d for d in dirty if d not in secret]   # never committed; the slot is parked below
         op = open_op(p)[1] if state else ''
         if state and not (dirty and br):   # the next lease could not switch it: parked, the branch resumes it
             x.update(parked=True, parkedAt=paths.kit_stamp(), parkedWhy=state, **({'branch': op} if op else {}))
@@ -624,6 +622,13 @@ def wt_release(o):
             except Exception:
                 bn = f'; branch {br} kept'
         set_meta(p, 'released', paths.kit_stamp())   # pool.evictIdleMinutes counts from it
+        if secret:   # a slot that holds one is never picked again: parked, so that it is seen
+            names = ', '.join(_st_path(d) for d in secret)
+            x.update(parked=True, parkedAt=paths.kit_stamp(), parkedWhy=f'secret-named file(s) left: {names}'[:300], branch='')
+            write_atomic(lf, _dump(x))
+            write_lease_log('release', 'slot', slot, x, f'{why} (parked)')
+            print(f"PARKED {slot} ({p}){bn}: kept untracked {names} (secret-named, never committed): move it out of {p}, then wt release -Dir {p}")
+            continue
         os.remove(lf)
         write_lease_log('release', 'slot', slot, x, o.reason or '')
         print(f'released {slot} ({p}){bn}')
