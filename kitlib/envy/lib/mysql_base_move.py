@@ -16,8 +16,8 @@ templates); dir `<Lanes>/mysql-shop-falcon`, ini `<Lanes>/mysql-shop-falcon.ini`
 Never stops, starts or reconfigures the service: the last steps print for the coordinator. -Apply refuses while a client runs a
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
-Sections: L34-166 small helpers standing in for former-shell built-ins · L169-171 names · L174-283 ini and config edit ·
-  L286-508 rename helpers · L511-830 sql"""
+Sections: L34-182 small helpers standing in for former-shell built-ins · L185-187 names · L190-299 ini and config edit ·
+  L302-526 rename helpers · L529-849 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
@@ -71,9 +71,25 @@ def _set_content(path, text, encoding='utf-8', newline=True):
         f.write(data)
 
 
+INI_ENC = 'mbcs' if os.name == 'nt' else 'utf-8'   # mysqld reads its ini in the ANSI code page: a utf-8 umlaut path fails
+
+
 def _get_raw(path):
-    with open(path, encoding='utf-8-sig', newline='') as f:
-        return f.read()
+    try:
+        with open(path, encoding='utf-8-sig', newline='') as f:
+            return f.read()
+    except UnicodeDecodeError:   # a lane ini in the code page
+        with open(path, encoding=INI_ENC, newline='') as f:
+            return f.read()
+
+
+def _ini_unwritable(text):
+    """Text the ini's code page cannot hold."""
+    try:
+        text.encode(INI_ENC)
+    except UnicodeEncodeError:
+        return True
+    return False
 
 
 def _num(x):
@@ -434,6 +450,8 @@ def _rename(*, lanes, runtime, config_file, pokey_file, birds, ids, apply, rollb
                     bad.append(f"{i} mysql :{ms['port']} is up: envy down -Env {i}")
                 if _mysqld_running_on(old):
                     bad.append(f'{i} has a mysqld running on {old}')
+                if _exists(f'{old}.ini') and _ini_unwritable(_get_raw(f'{old}.ini')):
+                    bad.append(f'{old}.ini has text outside the Windows code page')
                 mysql_moves.append({'env': i, 'oldDir': old, 'newDir': new, 'oldIni': f'{old}.ini', 'newIni': f'{new}.ini', 'iniBackup': f'{bak}/mysql-{i}.ini'})
     # pokey targets: an explicit lane key (local-docs2) -> <base>-<bird> (the derived <target><k> names need no key; pokey accepts the old ones)
     tg_keys, pk = [], None
@@ -482,7 +500,7 @@ def _rename(*, lanes, runtime, config_file, pokey_file, birds, ids, apply, rollb
             if _exists(m['oldIni']):
                 shutil.copyfile(m['oldIni'], m['iniBackup'])
                 t = _get_raw(m['oldIni']).replace(m['oldDir'], m['newDir']).replace(m['oldDir'].replace('/', '\\'), m['newDir'].replace('/', '\\'))
-                _set_content(m['newIni'], t, newline=False)
+                _set_content(m['newIni'], t, INI_ENC, newline=False)
                 os.remove(m['oldIni'])
             rd = f"{m['newDir']}/lane-ready.txt"
             if _exists(rd):
@@ -524,8 +542,9 @@ def _no_pwd_env():
 
 def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, verify_port, admin_schema, pool_table):
     """An empty datadir with the lane ini, the donor's accounts, only the kept schemas (mysqldump | mysql), verify, point the pool."""
-    with open(ini_from, encoding='utf-8-sig') as f:
-        tmpl = f.read().splitlines()
+    tmpl = _get_raw(ini_from).splitlines()
+    if _ini_unwritable('\n'.join([*tmpl, *(p['dir'] for p in plan)])):   # refuse before any datadir is removed
+        _fail(f'REFUSED mysql-base-move: {ini_from} or a lane dir has text outside the Windows code page')
     exe = '.exe' if IS_WIN else ''
     want = _sql(mysql, donor_port, COUNT_SQL)
     want_names = [w.split('\t')[0].lower() for w in want]
@@ -541,7 +560,7 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
             shutil.rmtree(p['dir'])
         # until lane-ready.txt: a half copy that -Replace may remove (envy never starts it: it waits for lane-ready.txt)
         _set_content(f"{p['dir']}.base-move.txt", f'started {_now_o()}')
-        _set_content(p['ini'], os.linesep.join(new_base_ini(tmpl, p['port'], p['dir'])))
+        _set_content(p['ini'], os.linesep.join(new_base_ini(tmpl, p['port'], p['dir'])), INI_ENC)
         t0 = time.time()
         print(f"{p['env']}: empty datadir {p['dir']}")
         # spawn detached with hidden window so polled I/O progress can be tracked while initializing
