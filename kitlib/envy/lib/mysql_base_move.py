@@ -17,7 +17,7 @@ Never stops, starts or reconfigures the service: the last steps print for the co
 statement on the donor (-Force: ignore).
 Exit codes: 0 ok · 1 refused or failed.
 Sections: L34-182 small helpers standing in for former-shell built-ins · L185-187 names · L190-299 ini and config edit ·
-  L302-526 rename helpers · L529-849 sql"""
+  L302-526 rename helpers · L529-850 sql"""
 import datetime, glob, json, os, re, shutil, socket, subprocess, sys, time
 from typing import Literal
 
@@ -587,7 +587,8 @@ def _apply_copy(*, plan, ini_from, mysql, mysqld, mysqldump, bin, donor_port, ve
                     _fail(f"mysqld did not start for {p['env']} (see {p['dir']}/lane.err)")
                 time.sleep(2)   # param-ok: local poll step
             nopw = _no_pwd_env()   # the new root has no password until the donor's accounts land
-            dd = re.sub(r'/+', '/', ' '.join(_sql(mysql, verify_port, 'SELECT @@datadir', env=nopw)).replace('\\', '/')).rstrip('/')   # the client prints backslashes doubled
+            raw = ''.join(_sql(mysql, verify_port, 'SELECT HEX(@@datadir)', env=nopw))   # as text the client turns an ANSI umlaut into '?'
+            dd = re.sub(r'/+', '/', bytes.fromhex(raw).decode(INI_ENC, 'replace').replace('\\', '/')).rstrip('/')
             if dd != re.sub(r'/+', '/', p['dir'].replace('\\', '/')).rstrip('/'):
                 _fail(f"port {verify_port} serves {dd}, not the new {p['dir']}: nothing loaded")
             r = proc.run_exe(mysql, ['-h', '127.0.0.1', '-P', verify_port, '-u', 'root'], timeout=600, stdin='\n'.join(acct), env=nopw)   # param-ok: hang bound

@@ -4,8 +4,8 @@ test-run results, flags per hour, agent shell progress, the statistics reset (bo
 The HTML cards and page assets live in supervise_cards (re-exported here); the page in supervise_resources (`write_supervise_html`).
 Usage: imported by bossy.lib.supervise (hooks supervise_flags_faults / _parity / _writes) and bossy.py (verb stats); no CLI of its own.
 Exit codes: none (library); verb stats: 0 ok · 2 usage.
-Sections: L24-111 helpers · L114-222 gate · L225-299 waits · L302-418 cpu · L421-1397 writes (owner 2026-11-18 ·
-  L1400-1453 flags · L1456-1581 shells · L1584-1671 parity + faults · L1674-1693 moved
+Sections: L24-111 helpers · L114-222 gate · L225-299 waits · L302-418 cpu · L421-1402 writes (owner 2026-11-18 ·
+  L1405-1458 flags · L1461-1586 shells · L1589-1676 parity + faults · L1679-1698 moved
 """
 import datetime, functools, importlib, itertools, json, os, re, time
 import os.path as osp
@@ -573,11 +573,16 @@ def write_dirs(cmd):
             dd = None
             if o != 'datadir' and osp.isfile(p):
                 try:
-                    with open(p, encoding='utf-8', errors='replace') as fh:
-                        for il in fh:
-                            im = re.match(r'^\s*datadir\s*=\s*"?([^"]+?)"?\s*$', il, re.I)
-                            if im:
-                                dd = im.group(1).replace('/', '\\')
+                    with open(p, 'rb') as fh:
+                        raw = fh.read()
+                    try:
+                        txt = raw.decode('utf-8-sig')
+                    except UnicodeDecodeError:   # mysqld reads its ini in the ANSI code page
+                        txt = raw.decode('mbcs' if os.name == 'nt' else 'utf-8', 'replace')
+                    for il in txt.splitlines():
+                        im = re.match(r'^\s*datadir\s*=\s*"?([^"]+?)"?\s*$', il, re.I)
+                        if im:
+                            dd = im.group(1).replace('/', '\\')
                 except OSError:
                     pass
             d = p.rstrip('\\') if o == 'datadir' else dd.rstrip('\\') if dd else osp.dirname(p)
