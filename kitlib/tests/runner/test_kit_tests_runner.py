@@ -567,6 +567,22 @@ def test_a_stopped_pick_keeps_saved_areas_until_their_smokes_ran(kt, tmp_path, m
         saves().change(add={'sa': {**row, 'smoke': False, 'cov': cov}})
         built.clear()
         assert kt.run(['--full'], out=seen.append) == 0 and ran[-1] == names and built == build, (cov, ran[-1], built)
+    # a cut run on another tree (t0): its pass is in the receipt before reuse is asked, and this run's save says what it ran on
+    log = tmp_path / 'kit-tests-areas.jsonl'
+    old = kt.Saves('t0', False)
+    old.of = {'tree': 't0', 'clean': True, 'branch': 'kit/x', 'sha': 's0', 'new': []}
+    handed = lambda: any(r['tree'] == 't0' for r in map(json.loads, log.read_text(encoding='utf-8').splitlines()))
+    monkeypatch.setattr(kt, 'reusable', lambda t, a: {'sa': 'tree t0'} if 'sa' in a and handed() else {})
+    monkeypatch.setattr(kt, 'real_smokes', lambda files, skip=(): {})
+    seen_of = []
+    monkeypatch.setattr(kt.Saves, 'start', lambda self, *a, **k: (seen_of.append(self.of), start(self, *a, **k))[1])
+    bad[:] = []
+    for argv, want in ((['--no-reuse'], ['sa', 'sb']), ([], ['sb'])):
+        log.unlink()
+        log.write_text('', encoding='utf-8')
+        old.change(add={'sa': {**row, 'smoke': False}})
+        assert kt.run(argv, out=seen.append) == 0 and ran[-1] == want and handed() == (not argv), (argv, seen)
+    assert seen_of[-1] == {'tree': 't1', 'clean': True, 'branch': 'kit/x', 'sha': 's', 'new': []}
 
 
 def test_tested_hint_names_a_head_already_green(kt, monkeypatch):
@@ -825,3 +841,9 @@ def test_a_cut_runs_passes_become_the_receipt_of_their_own_tree(kt, tmp_path):
     saves.hand_over('t2', str(tmp_path))
     row = json.loads(receipts.read_text(encoding='utf-8'))
     assert (row['tree'], row['areas'], row['sha']) == ('t1', {'sa': 'pass'}, 's1') and not os.path.exists(saves.file)
+    saves.of = {'tree': 't1', 'clean': False, 'branch': 'b', 'sha': 's1', 'new': ['x.py']}   # untracked in that run, added since
+    saves.change(add={'sa': {'smoke': False}})
+    receipts.unlink()
+    kt.new_files = lambda *a: []
+    saves.hand_over('t2', str(tmp_path))
+    assert json.loads(receipts.read_text(encoding='utf-8'))['untracked'] == ['x.py']
