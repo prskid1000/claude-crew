@@ -102,6 +102,11 @@ def test_env_reach_and_intest(repo, monkeypatch, capsys):
         deploy_intest.mark_in_test(from_mrs=['w!5'], task=['zz9'], budget_sec=1)   # -Task filters -Mrs too
     o = capsys.readouterr().out
     assert 'MAP   w!5 -> abc' in o and 'abc' not in o.split('MAP', 1)[-1].split('\n', 1)[-1]
+    with monkeypatch.context() as mp:
+        mp.setattr(deploy_intest.host, 'invoke', lambda *a, **k: None)
+        mp.setattr(deploy_intest.util, 'task_tag_rx', lambda: r'\[(?P<id>\w+)\]')
+        deploy_intest.mark_in_test(from_mrs=['w!9'], budget_sec=1)   # a lost read is not "no task"
+    assert 'MAP   w!9 -> not read' in capsys.readouterr().out
     monkeypatch.setattr(deploy_intest.tracker, 'me', lambda: 'u1')   # tracker.mineOnly does not apply: a reached task of someone else's is checked and moved
     monkeypatch.setattr(deploy_intest.tracker, 'mine_only', lambda: True)
     monkeypatch.setattr(deploy_intest.tracker, 'get_task', lambda i, fresh=False: {'id': i, 'name': 'x', 'status': 'promoted', 'assignees': []})

@@ -681,3 +681,13 @@ def test_unconfigured_rule_is_refused(run, kit):
     rid = re.search(r'APPROVED (\S+):', _text(call('rules', '-Text', 'another rule: waive the local screen proof'))).group(1)
     r = call('record', '-Rule', rid, '-Item', 'area-a', '-NoPublish')
     assert r.returncode == 1 and 'RECORDED' not in _text(r)
+
+
+@pytest.mark.parametrize('word', ['wait until 15:00', 'wait until tomorrow 09:00', 'wait until Monday'])
+def test_a_timed_wait_ends(words, word):
+    import datetime
+    from bossy.lib import util
+    from bossy.lib.deploy_supervise import deploy_holds
+    words.decide('record', gate='deploy', item='svc-test', question='Deploy svc-test?', answer=word, source='chat', by='owner', no_publish=True)
+    at = lambda days: (deploy_holds({'ready': ['svc-test (1 MR(s))']}, now=util.now() + datetime.timedelta(days=days)).get('svc-test') or {}).get('state')
+    assert (at(0), at(8)) == ('waiting', 'due')

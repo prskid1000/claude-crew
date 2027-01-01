@@ -341,6 +341,9 @@ def test_pick_makes_the_cherry_pick_mr(kit_env, kit_conf, monkeypatch, capsys, o
     reply = {'mr.get': {'state': 'merged', 'target_branch': 'main', 'squash_commit_sha': fix}, 'mr.list': []}
     monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: reply[verb] if verb in reply else made.append(a) or {'iid': 50, 'web_url': 'u50'})
     monkeypatch.setattr(dm, 'deploy_merge', lambda **k: handed.append(k) or 0)
+    reply['mr.list'] = None
+    assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 1 and 'open MRs unreadable' in capsys.readouterr().out and not made
+    reply['mr.list'] = []
     assert dm.deploy_pick(repo=str(co), to='crit', mrs=['svc!9']) == 0
     head = g('rev-parse', 'origin/deploy/crit-pick-9')
     assert g('log', '-1', '--format=%at %ct', head) == g('log', '-1', '--format=%ct %ct', fix)   # never the clock: the same pick again is the commit the list showed
@@ -741,8 +744,9 @@ def test_a_busy_check_that_failed_is_not_idle():
         assert r.stdout.strip().startswith(want) and ('RESTART' in r.stdout) == (want == 'RESTART'), (busy, r.stdout, r.stderr)
 
 
-@pytest.mark.parametrize('down,said,code', [(False, 'merge REFUSED by the host: 405', 1), (True, 'merge UNKNOWN', 1)])
-def test_a_merge_call_that_failed_is_named(kit_env, monkeypatch, capsys, down, said, code):
+@pytest.mark.parametrize('down,said,code,then', [(False, 'merge REFUSED by the host: 405', 1, 'opened'), (True, 'merge UNKNOWN', 1, 'opened'),
+                                                 (False, 'merge commit abc', 0, 'merged')])
+def test_a_merge_call_that_failed_is_named(kit_env, monkeypatch, capsys, down, said, code, then):
     """N55: a refusal stops at once; a lost network says nothing about the merge."""
     from bossy.lib import deploy_merge as dm
     from crafty.lib import process_gates as pg
@@ -753,13 +757,13 @@ def test_a_merge_call_that_failed_is_named(kit_env, monkeypatch, capsys, down, s
         if verb == 'mr.merge' or down and 'mr.merge' in calls:
             dm.khost._fail('405', down)
             return None
-        return {'state': 'opened', 'sha': 's', 'detailed_merge_status': 'mergeable'}
+        return {'state': then if 'mr.merge' in calls else 'opened', 'sha': 's', 'merge_commit_sha': 'abc', 'detailed_merge_status': 'mergeable'}
     monkeypatch.setattr(dm.khost, 'invoke', invoke)
     monkeypatch.setattr(pg, 'wait_backoff', lambda *a: None)
     monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config', ''))
     monkeypatch.setattr(dm.time, 'sleep', lambda s: None)
     assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == code
-    assert said in capsys.readouterr().out and len(calls) == (32 if down else 2)
+    assert said in capsys.readouterr().out and len(calls) == (32 if down else 3)
 
 
 def test_a_merge_found_done_names_its_commit_and_the_watch(kit_env, monkeypatch, capsys):
@@ -788,13 +792,13 @@ def test_a_hold_until_tasks_reads_and(text):
     assert ds.deploy_condition(f'hold until tasks {text} merged')['keys'] == ['A-1', 'B-2']
 
 
-def test_an_unread_migration_or_fetch_is_never_harmless(kit_env, tmp_path, monkeypatch):
-    """N326, N53."""
+def test_an_unread_fetch_is_never_up_to_date(kit_env, tmp_path, monkeypatch):
+    """N53."""
     from types import SimpleNamespace as NS
     from bossy.lib import deploy_schedule as s
-    bad = NS(code=1, out='', err='')
-    monkeypatch.setattr(s.util, 'git', lambda *a, **k: bad)
-    assert s.up_to_date({'checkout': str(tmp_path), 'name': 'web'}, {'branch': 'stage', 'from': ['main']}) == ''
+    up = lambda lost: monkeypatch.setattr(s.util, 'git', lambda *a, **k: NS(code=int(a[0] == lost), out='0', err='')) or s.up_to_date(
+        {'checkout': str(tmp_path), 'name': 'web'}, {'kind': 'branch-mr', 'branch': 'stage', 'from': 'main'})
+    assert 'already holds' in up('') and up('fetch') == ''
 
 
 def test_a_later_run_of_an_older_deploy_job_is_what_is_live(kit_env, tmp_path, monkeypatch):
@@ -811,3 +815,17 @@ def test_a_later_run_of_an_older_deploy_job_is_what_is_live(kit_env, tmp_path, m
     monkeypatch.setattr(proc, 'git', lambda d, *a, **k: asked.append(a) or ExeResult(0, 'c7 commit 9\n' if a[0] == 'cat-file' else 'c7', ''))
     repo = {'name': 'svc', 'checkout': str(tmp_path), 'deploys': [{'target': 'env-s', 'branch': 'stage', 'job': 'ship'}]}
     assert deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s']) == {} and ('rev-list', '--stdin', '^old') in asked
+    monkeypatch.setattr(host, 'invoke', lambda verb, a: [{'id': 1, 'sha': 'new'}, {'id': 2, 'sha': 'old'}] if verb == 'ci.runs'
+                        else None if a['id'] == 2 else [{'name': 'ship', 'status': 'success', 'finished_at': jobs[1]}])
+    asked.clear()   # a run whose jobs are not read: what is live is unknown
+    assert deploys.deployed_by_ancestry(['svc!7'], [repo], ['env-s']) == {} and not [a for a in asked if a[0] == 'rev-list']
+
+
+def test_the_head_checked_before_the_merge_is_the_one_compared(kit_env, monkeypatch):
+    from bossy.lib import deploy_merge as dm
+    calls, got = [], []
+    monkeypatch.setattr(dm.khost, 'invoke', lambda verb, a=None, **k: calls.append(verb) or (
+        {'state': 'merged', 'sha': 'rewritten'} if verb == 'mr.merge' else {'state': 'opened', 'sha': 's', 'detailed_merge_status': 'mergeable'}))
+    monkeypatch.setattr(dm, 'deploy_word', lambda *a, **k: ('WORD config', ''))
+    monkeypatch.setattr(dm, '_after_merge', lambda c, url, done, *a: got.append(done['sha']) or 0)
+    assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == 0 and got == ['s']

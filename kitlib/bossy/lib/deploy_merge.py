@@ -6,10 +6,10 @@ shop-web!7045 opened by hand), line 2 of the commit <= 100 chars (80a3a54e), -Pr
 Usage: from bossy.lib.deploy_merge import deploy_merge (deploys.py calls it). Exit codes: 0 done / nothing to do · 1 failed / UNRESOLVED / REFUSED · 2 usage.
 -Mrs that target the deploy branch itself (a cherry-pick MR) are merged as they are: each commit must be on the source line or cherry-pick a commit of it.
 deploy pick (deploy_pick) makes that MR from main-line MRs (a critical env deploys one fix, never all of main), then merges it the same way.
-Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1157 mr · L1160-1285 pick · L1288-1351 resume"""
+Sections: L19-552 helpers · L555-689 list · L692-1001 merge · L1004-1160 mr · L1163-1288 pick · L1291-1354 resume"""
 import collections, contextlib, glob, itertools, json, os, os.path as osp, re, time
 
-from _kit import cli, config, host as khost, jsonio, log, markdown, paths, proc, stops
+from _kit import cli, config, host as khost, jsonio, log, markdown, net, paths, proc, stops
 from bossy.lib import util
 
 # detailed_merge_status while the host still computes mergeability (GitLab, GitHub 'unknown', Azure 'queued' / 'notSet')
@@ -1102,9 +1102,12 @@ def _merge_on_green(c, iid, url, made, ahead):
     t0 = time.time()
     failed, down = khost.fails(), khost._downs()
     done = khost.invoke('mr.merge', {**ha, 'n': iid, 'method': dmm, 'sha': cur.get('sha'), 'deployMr': True}) or {}
-    if not done and khost.fails() > failed and khost._downs() == down:   # the host answered no: asking 30 more times changes nothing
-        print(f"deploy MR {url} merge REFUSED by the host: {khost.LAST_ERROR}; merge it by hand ({c['dmm_text']})")
-        return 1
+    err = str(khost.LAST_ERROR)
+    if not done and khost.fails() > failed and khost._downs() == down and not net.transient(err):   # the host answered no: asking 30 more times changes nothing
+        done = khost.invoke('mr.get', {**ha, 'n': iid}, no_memo=True) or {}   # once: a call can fail after the merge landed
+        if done.get('state') != 'merged':
+            print(f"deploy MR {url} merge REFUSED by the host: {err}; merge it by hand ({c['dmm_text']})")
+            return 1
     for i in range(30):   # the host merges asynchronously: 'opened' for some seconds after an accepted merge call
         if str(done.get('state')) == 'merged':
             break
@@ -1125,7 +1128,7 @@ def _merge_on_green(c, iid, url, made, ahead):
     if done.get('state') != 'merged':
         print(f"deploy MR {url} merge FAILED (state {done.get('state')}): merge it by hand ({c['dmm_text']})")
         return 1
-    return _after_merge(c, url, {**cur, **done}, ahead, was)
+    return _after_merge(c, url, {**cur, **done, 'sha': cur.get('sha')}, ahead, was)
 
 
 def _after_merge(c, url, done, ahead, was):

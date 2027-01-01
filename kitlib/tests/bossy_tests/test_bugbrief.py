@@ -78,7 +78,10 @@ def test_bugbrief_never_takes_a_deploy_branch_of_an_old_mr_as_the_target(kit_con
     kit_conf({'deploy': {'productionPattern': '(?i)critical'}, 'repos': [{'name': 'api', 'target': 'main', 'deploys': [{'target': 'critical', 'branch': 'critical/b'}]}, {'name': 'web', 'target': 'main'}]})
     monkeypatch.setattr(bugbrief.tracker, 'get_task', lambda t: {'name': 'x broken', 'description': 'x'})
     monkeypatch.setattr(bugbrief.tracker, 'get_comments', lambda t: [])
-    monkeypatch.setattr(track, 'task_mr_branches', lambda ids: [{'ref': 'api!1', 'repo': 'api', 'branch': 'critical/b'}, {'ref': 'web!2', 'repo': 'web', 'branch': 'main'}])
+    asked = []
+    from crafty.lib import task_items
+    monkeypatch.setattr(task_items, 'feature_of', lambda task, *h: 'F1')   # the parent is a category group
+    monkeypatch.setattr(track, 'task_mr_branches', lambda ids: asked.append(ids) or [{'ref': 'api!1', 'repo': 'api', 'branch': 'critical/b'}, {'ref': 'web!2', 'repo': 'web', 'branch': 'main'}])
     monkeypatch.setattr(bugbrief, '_area_paths', lambda orig: [])
     bugbrief.bugbrief(task='T9')
     with open(capsys.readouterr().out.split('brief: ')[1].split(' (')[0], encoding='utf-8') as fh:
@@ -87,6 +90,7 @@ def test_bugbrief_never_takes_a_deploy_branch_of_an_old_mr_as_the_target(kit_con
     kit_conf({'tracker': {'bugListByProduct': {'AC': '2'}}, 'productTargets': [{'targetRegex': '^ac-', 'pathRegex': '^acme/'}],
               'repos': [{'name': 'web', 'target': 'main', 'linkFromByTarget': {'ac/next': ['D:/deps-ac', 'D:/deps-ng']}, 'targets': [{'branch': 'ac/next', 'paths': ['acme/**']}]}]})
     monkeypatch.setattr(bugbrief.tracker, 'get_task', lambda t: {'name': 'x broken', 'description': 'x', 'list': '2'})
+    assert asked[0] == ['T9', 'F1'] and bugbrief.quoted('') == '' and bugbrief.quoted('a ~~~ b').count('~~~') == 2
     bugbrief.bugbrief(task='T9', repos=['web'])
     with open(capsys.readouterr().out.split('brief: ')[1].split(' (')[0], encoding='utf-8') as fh:
         md = fh.read()

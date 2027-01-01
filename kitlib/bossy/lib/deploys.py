@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-314 helpers · L317-374 deploy · L377-535 run · L538-552 health · L555-694 restart · L697-719 moved"""
+Sections: L20-322 helpers · L325-382 deploy · L385-543 run · L546-560 health · L563-702 restart · L705-727 moved"""
 import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -236,7 +236,15 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
                 except Exception:
                     job = None
                 if host.ci_state(str((job or {}).get('status') or '')) == 'success':
-                    back = deployed._ci_later(runs, pl, job.get('finished_at'), lambda q, j=d['job']: host.deploy_job(host.invoke('ci.jobs', {'repo': p, 'id': q.get('id')}) or [], j))
+                    def job_of(q, j=d['job']):
+                        got = host.invoke('ci.jobs', {'repo': p, 'id': q.get('id')})
+                        if got is None:
+                            raise RuntimeError('jobs not read')
+                        return host.deploy_job(got, j)
+                    try:
+                        back = deployed._ci_later(runs, pl, job.get('finished_at'), job_of)
+                    except Exception:   # noqa: BLE001 (a run nobody can read may be the rollback: unknown, not live)
+                        break
                     base = str((back[0] if back else pl)['sha'])   # an older run's deploy job run again is a rollback: the last finished one is live
                     break
             if not base:
