@@ -509,7 +509,7 @@ def test_buildy_a_finding_of_re_review_1_outlives_a_silent_re_review_2():
 
 def test_buildy_a_pipeline_that_went_green_is_not_open_when_a_person_holds():
     red = ci(findings=[{**LEAK_V['findings'][0], 'file': 'CI job x', 'problem': 'job red'}])
-    for end, told in ((ci(), False), (None, True), ({'done': False, 'findings': []}, True)):   # green; no answer and not done are not green
+    for end, told in ((ci(), False), (None, True), ({'done': False, 'findings': []}, True), ({'done': False, 'findings': [{**red['findings'][0], 'mr': U1[:-1] + '2', 'problem': 'two'}]}, True)):   # green; no answer, not done, only MR 2 told
         out = buildy({**CI3, 'ci:a': [red, end], 'ci:a@redo': None, 'ci:a@redo2': None, 'fix:a': built(1), 'review:a': [{'findings': []}] * 2, 'decide:a': DEC7, 'person-review:a': {'ok': False, 'output': 'PENDING'}}, config={'steps': {'_': {'steps.dev.debate': 'off', 'steps.dev.reviewPerson': 'on', 'ask.waitMinutes': 1}, 'by': {}}})
         assert 'fix:a' in out[1] and 'ship:a' not in out[1] and ('job red' in json.dumps(out[0]['result'].get('openFindings'))) == told, (end, out)
 
