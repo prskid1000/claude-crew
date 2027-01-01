@@ -18,7 +18,9 @@ def guard_sendmessage():
     """PreToolUse guard blocking coordinator/agent SendMessage calls when prohibited."""
     try:
         inp = json.loads(sys.stdin.read() or '{}') if not sys.stdin.isatty() else {}   # by hand: no stdin wait
-    except ValueError:   # what cannot be read cannot be judged
+    except ValueError:
+        inp = None
+    if not isinstance(inp, dict):   # what cannot be read cannot be judged
         return _deny({}, 'Blocked: the message guard could not read this call: send it again.')
     to = str((inp.get('tool_input') or {}).get('to') or '').strip()
     # crew -> crew goes through the board so supervise and the dashboard see it; agent_id is set only inside a subagent
