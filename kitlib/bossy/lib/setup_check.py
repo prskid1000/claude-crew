@@ -4,8 +4,8 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-291 machine+presets · L294-576 check · L579-851 services · L854-1049 template · L1052-1164 backup"""
-import importlib.util, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
+Sections: L17-291 machine+presets · L294-576 check · L579-851 services · L854-1049 template · L1052-1165 backup"""
+import collections, importlib.util, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
 from _kit import PY_MIN, clock, config, host, jsonio, log, os_, params, paths, proc
@@ -573,7 +573,7 @@ def health_lines_setup():
         m = [i for i in setup_items([0, 1, 3, 4], quick=True) if i['status'] == 'MISSING']
     except Exception:
         return you
-    return you + ([f"setup: {len(m)} missing ({', '.join(i['what'].split(' ')[0] for i in m[:5])}): bossy.py setup -Check"] if m else [])
+    return you + ([f"setup: {len(m)} missing ({', '.join(i['what'].split(' at ')[0].split(' (')[0] for i in m[:5])}): bossy.py setup -Check"] if m else [])
 
 
 # ---- services: what the lanes expect (localEnv services) vs what this machine already runs; reuse / docker / conflict, never touching a user's service
@@ -1114,7 +1114,7 @@ def backup_local(out, *, full=False, force=False):
     pw = _pass(confirm=True)
     if len(pw) < 8:
         raise ValueError('passphrase under 8 characters')
-    kit, files, size = _root(), backup_files(full), 0
+    kit, files, size, big = _root(), backup_files(full), 0, collections.Counter()
     tmp = osp.join(paths.kit_path('tmp', create=True), f'seal-{os.getpid()}.zip')
     try:
         with zipfile.ZipFile(tmp, 'w', zipfile.ZIP_DEFLATED) as z:
@@ -1126,8 +1126,9 @@ def backup_local(out, *, full=False, force=False):
                     data = fh.read()
                 z.writestr(zi, data)
                 size += len(data)
+                big['/'.join(f.split('/')[:-1][:2]) or f] += len(data)
         if osp.getsize(tmp) > 2 ** 30:
-            raise ValueError('backup over 1 GB: leave caches out (no -Full)')
+            raise ValueError(f"backup over 1 GB{': run it without -Full' if full else ''}; largest folders: {', '.join(f'{k} {v >> 20} MB' for k, v in big.most_common(3))}")
         _with_pass(pw, os_.seal, tmp, out)
     finally:
         if osp.exists(tmp):

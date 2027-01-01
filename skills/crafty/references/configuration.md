@@ -36,7 +36,7 @@ per group; its keys (default, type, description) and full text: `settings-keys.m
 | `steps.policy.gates` |  | the check each promote / merge / finish gate runs |
 | `process` |  | human docs, bug-fix rule and the QA result rule |
 | `mr` |  | MR body footer, required lines and comment ids |
-| `protectedBranchesBase`, `linkDefaults`, `stack.presets` |  | protected branches (main/master/develop/release/*): never swept, force-pushed or pushed to (MR only), a deploy-MR source; dep folders wt lease / new link; stack.presets: null = all presets, a list = only those stack or adapter names (presets = all built-ins), [] or false = none; core always runs |
+| `protectedBranchesBase`, `protectedBranchesMode`, `linkDefaults`, `stack.presets` |  | protected branches (main/master/develop/release/*): never swept, force-pushed or pushed to (MR only), a deploy-MR source; dep folders wt lease / new link; stack.presets: null = all presets, a list = only those stack or adapter names (presets = all built-ins), [] or false = none; core always runs |
 | `api`, `auth` |  | API logins and token fields |
 | `secrets` |  | where secrets come from |
 | `testing` |  | test plan depth and strategy |

@@ -945,3 +945,19 @@ def test_a_push_from_any_branch_is_gated(kit_env, monkeypatch, branch):
     monkeypatch.setattr(ka, 'land_gate', lambda br: None)
     assert any(x.startswith('IMPACT') for x in ka.impact_gate('push', {'x.py': 'b'}, 't', 'a' * 40))
     assert ka.impact_gate('commit', {'x.py': 'b'}) == []
+
+
+def test_a_slow_start_is_not_started_again(monkeypatch):
+    import contextlib, os
+    from bossy.lib import land_jobs as lj
+    started = []
+    monkeypatch.setattr(lj, 'jobs', lambda *a: [{'id': 'j1', 'step': 'tests', 'held': ''}] if a == ('open',) else [])
+    monkeypatch.setattr(lj, '_mine', lambda i: contextlib.nullcontext(True))
+    monkeypatch.setattr(lj, '_spawn', lambda j: started.append(j['id']) or os.getpid())
+    monkeypatch.setattr(lj, '_STARTED', {})
+    lj.kick()
+    lj.kick()
+    assert started == ['j1']
+    lj._STARTED['j1'] = (os.getpid(), 0)   # 90 s gone
+    lj.kick()
+    assert started == ['j1', 'j1']

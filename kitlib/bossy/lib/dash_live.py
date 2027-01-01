@@ -491,7 +491,7 @@ def save_dash_row_cache(c, full=False):
 # ---- live: the served page's event stream (GET /events) and in-place swap (kit-admin.md "Dashboard")
 LIVE_JS = r"""(function(){var d=document,c=d.getElementById('lvs'),a=d.getElementById('age');if(!c||!a)return;var t0=window.KC_T0||Date.now(),rs=Math.max(5,+c.dataset.rs||30)*1e3,tm,es=null,gone=0,fails=0,ok=Date.now(),sw=0,pend=0,sg=0,fo=0,at0=a.dataset.at,nx=d.getElementById('nx');
 function kcT(s){var t=new Date(s);return ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2)}
-function kcHm(s){return isNaN(new Date(s))?'':'as of '+kcT(s)}
+function kcHm(s){var t=new Date(s);return isNaN(t)?'':'as of '+(t.toDateString()!=new Date().toDateString()?t.toDateString().slice(4,10)+' ':'')+kcT(s)}
 function kcState(n,ok,at,hb,rs,st){return n-ok>3*rs+1e4?'the dashboard server did not answer since '+kcT(ok):(st!=null?st:n-new Date(at)>2*hb*6e4)?'server up, last data '+kcT(at)+' (older than 2 x '+hb+' min heartbeat)':''}
 function kcMine(s){var o={},n;for(n in s)if(!window.KC_T||n=='head'||KC_T[KC_TAB].indexOf(n)>=0)o[n]=s[n];return o}   // the open tab's sections: another tab loads its own when it opens
 function kcChip(){if(fails)return;var w=kcState(Date.now(),ok,sw&&sw.at?sw.at:at0,sw?sw.hb:+a.dataset.next||15,rs,sw?sw.stale:null);c.hidden=!(w||pend);a.hidden=!!w;c.textContent=w?'stale':pend?'new data':'';c.className='chip warn';
