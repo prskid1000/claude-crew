@@ -512,6 +512,12 @@ def test_work_in_other_hands_is_no_orphan(kit_env, tmp_path, monkeypatch, origin
     assert flag(taker) == ['ACT']
     commit(done, 'more', 'fix: two', '2026-01-01T10:00:00Z')
     assert flag(taker) == ['ACT']
+    git(join, 'reset', '-q', '--hard', 'origin/main~1')   # an older copy of one, two by hand; main has the newer one
+    with monkeypatch.context() as m:
+        m.setenv('GIT_COMMITTER_DATE', '2020-01-01T00:00:00Z')
+        commit(join, 'mine', 'fix: one', '2026-01-01T09:00:00Z')
+    commit(join, 'more', 'fix: two', '2026-01-01T10:00:00Z')
+    assert flag(taker) == [] and flag() == ['ACT']
 
 
 def test_one_process_list_serves_every_record(kit_env, tmp_path, monkeypatch):
