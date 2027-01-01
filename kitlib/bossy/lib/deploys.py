@@ -6,7 +6,7 @@
 intest: deploy_intest.py · request, record, plan: deploy_plan.py · supervise_flags_deploys and deploy words: deploy_supervise.py (re-exported here).
 deploy_restart_ssh: the ssh kind's restart (pokey deployed.py imports it). Deploy kinds and paths: pokey.lib.deployed (one registry).
 Exit codes: 0 ok · 1 failed / unknown (restart) / REFUSED · 2 usage · 3 restart not run: the host stayed busy.
-Sections: L20-313 helpers · L316-373 deploy · L376-534 run · L537-551 health · L554-693 restart · L696-718 moved"""
+Sections: L20-314 helpers · L317-374 deploy · L377-535 run · L538-552 health · L555-694 restart · L697-719 moved"""
 import base64, concurrent.futures, contextlib, datetime, functools, glob, importlib, json, os, re, subprocess, sys, threading, time
 import os.path as osp
 
@@ -236,7 +236,8 @@ def deployed_by_ancestry(mrs, repos, targets, days=14, until=None):
                 except Exception:
                     job = None
                 if host.ci_state(str((job or {}).get('status') or '')) == 'success':
-                    base = str(pl['sha'])
+                    back = deployed._ci_later(runs, pl, job.get('finished_at'), lambda q, j=d['job']: host.deploy_job(host.invoke('ci.jobs', {'repo': p, 'id': q.get('id')}) or [], j))
+                    base = str((back[0] if back else pl)['sha'])   # an older run's deploy job run again is a rollback: the last finished one is live
                     break
             if not base:
                 continue

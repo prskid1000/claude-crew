@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L15-106 timing · L109-205 shape · L208-268 migrations · L271-326 pattern · L329-476 schedule · L479-739 watch"""
+Sections: L15-106 timing · L109-205 shape · L208-268 migrations · L271-326 pattern · L329-479 schedule · L482-742 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
 from _kit import cli, clock, config, host, jsonio, locks, log, params, paths
@@ -351,7 +351,10 @@ def up_to_date(rp, d):
     if not co or not src or not osp.isdir(co):
         return ''
     from pokey.lib import deployed
-    if br and deployed.deploy_kind(d) in ('ci-job', 'branch-mr'):
+    branchy = br and deployed.deploy_kind(d) in ('ci-job', 'branch-mr')
+    if util.git('fetch', '-q', 'origin', src, *([br] if branchy else []), cwd=co).code:
+        return ''   # a failed fetch never says up to date
+    if branchy:
         r = util.git('rev-list', '--count', f'origin/{br}..origin/{src}', cwd=co)
         return f'origin/{br} already holds origin/{src}' if not r.code and r.out.strip() == '0' else ''
     r = util.git('log', '-1', '--format=%cI', f'origin/{src}', cwd=co)
