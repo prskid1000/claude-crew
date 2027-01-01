@@ -418,7 +418,9 @@ def test_a_reused_id_does_not_hide_an_aged_no(words):
     for k in ({'status': 'pending'}, {'by': 'opsy-1'}):   # asked again and still open, or an agent's yes
         w.put('dec-now', 'svc-test', 'yes', question='Deploy now?', **k)
         assert w.check(item='svc-test') == 1, k
-    w.put('dec-now', 'svc-test', 'yes', question='Deploy now?')   # its answer corrected
+    yes = w.put('dec-now', 'svc-test', 'yes', question='Deploy now?')   # the file alone, by hand: the log still says No
+    assert w.check(item='svc-test') == 1
+    log.write_log('decisions-log', 'answered', yes)   # its answer corrected by the verb
     assert w.check(item='svc-test') == 0
 
 
