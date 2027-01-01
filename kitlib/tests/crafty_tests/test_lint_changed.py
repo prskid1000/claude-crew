@@ -116,6 +116,12 @@ def test_a_late_tool_rests_and_the_hook_says_it_once(tmp_path, monkeypatch, caps
     for f in ('eslint', 'prettier', 'custom'):
         monkeypatch.setattr(L, f, lambda *a, f=f: ran.append(f) or [])
     monkeypatch.setattr(L, 'changed_lines', lambda *a: {})
+    monkeypatch.setattr(L, 'HOOK_SEC', 1)   # the limit is then 0: every tool is late
+    L.lint(str(tmp_path), ['a.ts'], 'HEAD', True)
+    assert rows.get('late eslint'), rows
+    rows.clear(), ran.clear()
+    monkeypatch.setattr(L, 'HOOK_SEC', 60)
+    monkeypatch.setattr(L, 'DEADLINE', None)
     rows['late eslint'] = L.time.time()
     hook = {'tool_name': 'Edit', 'cwd': str(tmp_path), 'tool_input': {'file_path': 'a.ts'}}
     said = []
@@ -124,3 +130,6 @@ def test_a_late_tool_rests_and_the_hook_says_it_once(tmp_path, monkeypatch, caps
         assert L.main([]) == 0
         said.append(capsys.readouterr().out)
     assert 'eslint ran out of time' in said[0] and 'NOT linted' in said[0] and said[1] == '' and 'eslint' not in ran
+    rows.clear()
+    rows['late eslint'] = L.time.time()
+    assert L.lint(str(tmp_path), ['a.json'], 'HEAD', True) == []   # eslint never lints it: no word of its rest

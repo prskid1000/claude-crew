@@ -165,7 +165,7 @@ def test_devtools_stores_keep_secrets_out_and_history_in(kit, tmp_path):
 
 def test_prior_is_unknown_when_the_host_does_not_answer(kit_env, monkeypatch):
     """crafty prior: a failed MR read stores no pass; a repo the host does not have, or no host that lists MRs, holds none."""
-    from crafty.lib import prior as P
+    from crafty.lib import prior as P, task_items  # noqa: F401  (bound before the fake)
     kept = []
     monkeypatch.setattr(P.jsonio, 'update_task_index', lambda t, fn: kept.append(t))
     monkeypatch.setattr(P.tracker, 'get_task', lambda t: {})
@@ -517,14 +517,14 @@ def test_mr_note_uses_the_body_only_where_the_host_has_no_comments(monkeypatch):
 
 
 def test_checks_that_ran_nothing_get_no_tick():
-    import devtools as r
+    from crafty import devtools as r
     assert r.check_ok('0 failed, 12 passed')
     assert not any(r.check_ok(x) for x in ('', '0 passed', '12 passed, 2 failures', None, '2 of 5 passed', 'exit 1, 40 passed'))
 
 
 def test_a_spec_path_read_as_control_characters_is_refused(capsys):
     import pytest
-    import devtools as r
+    from crafty import devtools as r
     with pytest.raises(SystemExit):
         r.load_spec('{"change": "see D:\\new\\table"}')
     assert 'change' in capsys.readouterr().err
@@ -534,12 +534,15 @@ def test_a_spec_path_read_as_control_characters_is_refused(capsys):
 
 def test_a_refused_body_update_is_not_reported_as_written(monkeypatch, capsys):
     import re
-    import devtools as d
+    from crafty import devtools as d
     monkeypatch.setattr(d, 'NO_DOCS', '')
     monkeypatch.setattr(d, 'docs', lambda: [{'required': True, 'key': 'testing-doc', 'mrLabel': 'Testing doc'}])
     monkeypatch.setattr(d, 'task_link', lambda: 'tracker/t/')
     monkeypatch.setattr(d, 'doc_link_rx', lambda x: re.compile('Testing doc: http'))
     monkeypatch.setattr(d, '_mr_task', lambda *a: 'T1')
     monkeypatch.setattr(d, 'with_doc_lines', lambda body, tid: (body + ' Testing doc: https://d', []))
-    got = d._merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {'raw': 'error: 403'}, 'tracker/t/T1')
-    assert got.endswith('NOT_MERGED') and 'lines written' not in capsys.readouterr().err
+    refused = lambda: d._merge_docs({'title': 't'}, 'g/r', '5', lambda v, **a: {'raw': 'error: 403'}, 'tracker/t/T1')
+    assert refused().endswith('NOT_MERGED') and 'lines written' not in capsys.readouterr().err
+    monkeypatch.setattr(d, 'NO_DOCS', 'x')
+    monkeypatch.setattr(d, 'kitlog', lambda *a: None)
+    assert refused() == '' and 'lines written' not in capsys.readouterr().err
