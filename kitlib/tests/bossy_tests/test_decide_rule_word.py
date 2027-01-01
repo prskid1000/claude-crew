@@ -697,7 +697,8 @@ def test_a_timed_wait_ends(words, word):
                                         ('wait until the boss is back (owner chat {d} {n})', 'unclear'), ('wait until {d}', 'unclear'), ('wait until 3:30pm', 'waiting'),
                                         ('wait (owner chat {d} {n}) until Monday', 'waiting'), ('wait (owner chat {d} {n}), until {t}', 'waiting'),
                                         ('Owner chat {d} {n} - wait until tomorrow', 'waiting'), ('wait, owner said {f} 09:00', 'waiting'), ('wait, owner said {l}', 'waiting'), ('wait, owner said {p}', 'waiting'),
-                                        ('wait until Monday. Owner chat {d} at {n}', 'waiting'), ('wait until Monday. Owner chat {d}, {n}', 'waiting')])
+                                        ('wait until Monday. Owner chat {d} at {n}', 'waiting'), ('wait until Monday. Owner chat {d}, {n}', 'waiting'),
+                                        ('wait until Monday (owner chat {l})', 'waiting'), ('wait, owner said {i}', 'waiting')])
 def test_a_wait_the_kit_cannot_time_asks(words, word, state):
     """The date of a source note is no day of the wait; an 'until' nobody can time is one confirmation, never a silent hold or an early end."""
     import datetime
@@ -707,7 +708,7 @@ def test_a_wait_the_kit_cannot_time_asks(words, word, state):
     la = now.astimezone()
     end = la.replace(hour=23, minute=58, second=59)   # a minute is left for a later time today
     later = min(la + datetime.timedelta(hours=3), end + datetime.timedelta(seconds=1))
-    words.decide('record', gate='deploy', item='svc-test', question='Deploy svc-test?', answer=word.format(d=la.date(), n=f'{la:%H:%M}', l=f'{later:%Y-%m-%d %H:%M}', p=f'{later:%Y-%m-%d %I:%M %p}', f=la.date() + datetime.timedelta(days=4), t=f'{la + datetime.timedelta(hours=3):%H:%M}'), source='chat', by='owner', no_publish=True)
+    words.decide('record', gate='deploy', item='svc-test', question='Deploy svc-test?', answer=word.format(d=la.date(), n=f'{la:%H:%M}', l=f'{later:%Y-%m-%d %H:%M}', i=f'{later:%Y-%m-%dT%H:%M}', p=f'{later:%Y-%m-%d %I:%M %p}', f=la.date() + datetime.timedelta(days=4), t=f'{la + datetime.timedelta(hours=3):%H:%M}'), source='chat', by='owner', no_publish=True)
     hold = lambda now: deploy_holds({'ready': ['svc-test (1 MR(s))']}, now=now).get('svc-test') or {}
     at = lambda now: hold(now).get('state')
     assert at(now if '3:30pm' in word else max(now, min(now + datetime.timedelta(minutes=25), end))) == state   # past deploy.waitRetryMinutes: not the fallback; never past midnight
