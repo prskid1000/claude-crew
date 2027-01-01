@@ -103,3 +103,24 @@ def test_names_come_on_stdin_and_a_silent_git_is_no_pass(tmp_path, monkeypatch, 
     L.UNREAD.clear()
     monkeypatch.setattr(L, 'lint', lambda root, rels, base, hook: real(str(tmp_path / 'no'), ['rev-parse', '--git-common-dir']) and [])   # the repo's own lint row unread
     assert L.main(['--dir', str(tmp_path), '--base', 'main', 'a.py']) == 3 and 'git did not answer (rev-parse)' in capsys.readouterr().out
+
+
+def test_a_late_tool_rests_and_the_hook_says_it_once(tmp_path, monkeypatch, capsys):
+    import io, json, sys
+    (tmp_path / 'a.ts').write_text('x', encoding='utf-8')
+    monkeypatch.setattr(L, 'top_of', lambda d: {'root': str(tmp_path), 'linked': True})
+    monkeypatch.setattr(L, 'roomy', lambda: True)
+    monkeypatch.setattr(L, 'DEADLINE', None)
+    rows, ran = {}, []
+    monkeypatch.setattr(L, 'resting', lambda root, what, now=0.0: rows.setdefault(what, now) if not now else rows.__setitem__(what, now) or now)
+    for f in ('eslint', 'prettier', 'custom'):
+        monkeypatch.setattr(L, f, lambda *a, f=f: ran.append(f) or [])
+    monkeypatch.setattr(L, 'changed_lines', lambda *a: {})
+    rows['late eslint'] = L.time.time()
+    hook = {'tool_name': 'Edit', 'cwd': str(tmp_path), 'tool_input': {'file_path': 'a.ts'}}
+    said = []
+    for _ in range(2):
+        monkeypatch.setattr(sys, 'stdin', type('S', (), {'buffer': io.BytesIO(json.dumps(hook).encode())})())
+        assert L.main([]) == 0
+        said.append(capsys.readouterr().out)
+    assert 'eslint ran out of time' in said[0] and 'NOT linted' in said[0] and said[1] == '' and 'eslint' not in ran

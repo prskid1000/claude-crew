@@ -102,6 +102,7 @@ def live_text(kit_env, monkeypatch):
     monkeypatch.setattr(ti, 'kept_name', lambda task, spec, name, key: name)
     monkeypatch.setattr(ti, 'set_task_checklist', lambda *a, **k: None)
     monkeypatch.setattr(ti, 'update_parent_items', lambda *a, **k: '')
+    monkeypatch.setattr(ti, 'move_task', lambda *a: None)   # no tracker behind this fake
     for f in ('clear_memo', 'set_name', 'set_assignee'):
         monkeypatch.setattr(tracker, f, lambda *a, f=f: calls.append(f))
     monkeypatch.setattr(tracker, 'status_is', lambda *a: False)
@@ -129,9 +130,9 @@ def test_a_spec_update_keeps_what_a_person_wrote(live_text):
     got = live_text[task]
     assert all(x in got for x in ('3 decimals', 'checked with Ann', '![screen](https://h/p.png)\nAsk Bob first.', 'read the csv file', 'A-3', 'total per day')) and '2 decimals' not in got, got
     assert got.count('a file without rows says so') == got.count('https://h/a](') == 1, got
-    ti.task_group(task, ['T-9'], None)
+    said = ti.task_group(task, ['T-9'], None)
     grouped = live_text[task]
-    assert all(x in grouped for x in ('3 decimals', 'checked with Ann', 'Ask Bob first.', 'T-9')), grouped
+    assert all(x in grouped for x in ('3 decimals', 'checked with Ann', 'Ask Bob first.', 'T-9')), (said, grouped)
     with pytest.raises(RuntimeError, match=r'nothing written.*3 decimals.*into the spec'):
         tv.publish_task_spec({'acceptance': ['the total has 4 decimals', 'a file without rows says so']}, task=task)
     assert live_text[task] == grouped
@@ -265,3 +266,26 @@ def test_a_keyed_text_is_recorded_only_when_written(live_text, monkeypatch, caps
     was = live_text['NEW']
     kept = bug('saw three')['textKept']
     assert 'no record' in kept and 'Bob looks' in kept and live_text['NEW'] == was and 'saw three' in said[0][2]
+
+
+def test_a_spec_written_meanwhile_stays(live_text, monkeypatch):
+    """Another writer's item, stored while this run talks to the tracker, outlives the update and the group."""
+    from _kit import jsonio, paths, tracker
+    from crafty.lib import task_items as ti, tracker_verb as tv
+    spec = {'title': 'Export', 'problem': 'The total is wrong.', 'goal': 'A right total.', 'items': [{'code': 'A-1', 'desc': 'read the file'}],
+            'acceptance': ['a total shows'], 'proseOk': 'x'}
+    task = tv.publish_task_spec(spec)['id']
+
+    def add(code):
+        ti.update_task_index(task, lambda x: x['spec']['items'].append({'code': code, 'desc': code}))
+    stored = lambda: [i.get('code') for i in jsonio.read_state(paths.task_file(task))['spec']['items']]
+    write = tracker.set_description
+    monkeypatch.setattr(tracker, 'set_description', lambda *a, **k: (write(*a, **k), add('B-1')))
+    tv.publish_task_spec({'items': [{'code': 'A-2', 'desc': 'add the total'}]}, task=task)
+    assert {'A-1', 'A-2', 'B-1'} <= set(stored())
+    monkeypatch.setattr(tracker, 'set_description', write)
+    get = tracker.get_task
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: (add('B-2') if i == 'T-9' else None) or get(i, fresh))
+    monkeypatch.setattr(ti, 'move_task', lambda *a: None)
+    ti.task_group(task, ['T-9'], None)
+    assert 'B-2' in stored()
