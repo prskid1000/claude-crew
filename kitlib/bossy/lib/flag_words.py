@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L181-185 _n · L188-207 _fill · L210-215 tidy · L218-232 plain"""
+Sections: L182-186 _n · L189-208 _fill · L211-216 tidy · L219-233 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'
@@ -29,6 +29,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^failedTesting views', 'The list of failed tasks could not be read', 'The sign-in to the task tracker is checked'),
     (r'^IN TEST UNTESTED ' + T + r':? *(?P<n>\S+)? h', 'Task {t} is ready to test for {n} h, no test run yet', 'A test run takes it'),
     (r'^LEFT-OUT ' + T, 'Task {t} was left out of its run', 'The next test run takes it'),
+    (r'^TASK CLOCK over target, no step stuck: (?P<n>\d+) task', '{n} {n:task takes|tasks take} longer than planned, none is stuck', 'Nothing to do: a stuck one is shown by itself'),
     (r'^TASK CLOCK ' + T + r': investigating ' + N, 'Task {t}: {n} min of looking for the cause, more than planned', 'The coordinator tells the builder to act on what it knows'),
     (r'^TASK CLOCK ' + T + r': no MR at ' + N + r' min(?: \(budget (?P<b>\d+)\))?', 'Task {t} has no finished change after {n} min{b: (planned: |)}', 'The coordinator tells the builder to move on'),
     (r'^TASK CLOCK ' + T + r': not merged at ' + N + r' min(?: \(budget (?P<b>\d+)\))?.*?(?:waits on (?P<r>[^(;]+))?(?: \(|$)', 'Task {t} is not merged after {n} min{b: (planned: |)}{r:, it waits on |}', 'The coordinator tells the builder to move on'),
