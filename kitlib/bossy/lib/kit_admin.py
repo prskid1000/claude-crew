@@ -418,9 +418,9 @@ def setup_lines_browser(undo=False, clean=False):
 # ---- impact gate: a kit/* branch commits only files its impact receipts cover (same blob); a push to main also needs their areas green
 def impact_ok_answered(ok):
     """KIT_IMPACT_OK=<decision id> counts only when that decision is answered with a plain yes by a person (not a crew agent)."""
-    from bossy.lib.decide import plain_yes
+    from bossy.lib.decide import run_yes
     dk = jsonio.read_json(osp.join(main_path('decisions'), f'{ok}.json')) if re.fullmatch(r'[\w.-]+', ok or '') else None
-    return isinstance(dk, dict) and dk.get('status') == 'answered' and plain_yes(dk.get('answer'), dk.get('options')) and not re.match(crew_rx(), str(dk.get('by') or '')) and not decisions.no_word(dk, paths.main_clone())
+    return isinstance(dk, dict) and dk.get('status') == 'answered' and run_yes(dk) and not re.match(crew_rx(), str(dk.get('by') or '')) and not decisions.no_word(dk, paths.main_clone())
 
 
 def impact_gate(stage, blobs, tree='', sha=''):
