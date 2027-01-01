@@ -1212,3 +1212,36 @@ def test_an_open_launch_without_a_name_hides_no_crash(desk, capsys):
     with open(osp.join(paths.kit_path('launches'), 'self-x.json'), 'w', encoding='utf-8') as fh:
         json.dump({'script': 'x'}, fh)
     assert 'kitty-n' in asked()
+
+
+def test_the_join_of_the_quiet_agent_itself_takes_its_row_over(desk, capsys, tmp_path, monkeypatch):
+    """Its own transcript grows by the join: no second agent."""
+    from bossy.lib import units
+    tx = tmp_path / 't.jsonl'
+    tx.write_text('{}', encoding='utf-8')
+    tok = _quiet_row(capsys, 20)
+    _row(tok, transcript=str(tx))
+    cf = paths.checkpoint_file('kitty-q', 'r1')
+    os.makedirs(osp.dirname(cf), exist_ok=True)
+    with open(cf, 'w', encoding='utf-8') as fh:
+        json.dump({'next': 'x', 'run': 'r1'}, fh)
+    monkeypatch.setattr(units, 'caller_tx', lambda: str(tx))
+    assert 'RESUME' in join(capsys, type_='kitty', agent='kitty-q', run='r1')[1] and _status(tok)['status'] == 'left'
+
+
+def test_a_replaced_agent_that_leaves_by_id_spares_its_successor(desk, capsys, monkeypatch):
+    """N31: two rows of one id; the old one's `leave -Agent` is about its own row, and one live twin keeps the checkpoint open."""
+    from bossy.lib import units
+    old = _quiet_row(capsys, 1)
+    new = 'kitty-q-succ'
+    util.write_state(osp.join(board.board_dir(), f'{new}.json'), {**_status(old), 'session': new, 'transcript': 'b/new.jsonl'})
+    cf = paths.checkpoint_file('kitty-q', 'r1')
+    os.makedirs(osp.dirname(cf), exist_ok=True)
+    with open(cf, 'w', encoding='utf-8') as fh:
+        json.dump({'next': 'x', 'run': 'r1'}, fh)
+    done = lambda: json.load(open(cf, encoding='utf-8')).get('done')
+    _row(old, takenOverBy=new, status='left', transcript='a/old.jsonl')
+    monkeypatch.setattr(units, 'caller_tx', lambda: 'a/old.jsonl')
+    assert board.board('leave', agent='kitty-q', run='r1') == 0 and _status(new)['status'] == 'working' and not done()
+    _row(old, takenOverBy='', status='working')
+    assert board.board('leave', session=old, force=True) == 0 and not done()   # a live twin

@@ -3,7 +3,7 @@ Rows: <runtime>/board/<session>.json. Actions: join, beat, show|list, check, lea
 Usage: bossy.py board <action> [flags] · bossy.py release -Agent <id>[,<id>] [-Reason] [-Force] (bossy SKILL.md).
 Exit codes: 0 ok · 1 problem (warnings on beat, other writer, REFUSED join / leave, failed release) · 2 usage · 3 beat not run:
 unknown session.
-Sections: L18-644 helpers · L647-894 check · L897-974 verbs · L977-1101 handoffs"""
+Sections: L18-653 helpers · L656-909 check · L912-989 verbs · L992-1115 handoffs"""
 import contextlib, datetime, glob, json, os, re, time, uuid
 import os.path as osp
 from typing import Literal
@@ -115,6 +115,13 @@ def warnings(me, act):
 def _print(act):
     from bossy.lib import budget
     util.emit(budget.show_board_rows(act))
+
+
+def _same_tx(e, tx):
+    """The row's transcript is `tx` ('' / none = no)."""
+    from bossy import ctx_hook
+    t = e.get('transcript')
+    return bool(t and tx) and ctx_hook.stem(t) == ctx_hook.stem(tx)
 
 
 def _set(path, **kv):
@@ -362,8 +369,10 @@ def _join_locked(a, d, stale):
     mine = sorted(set(_claims(a['worktrees'])))
     same = [e for e in every if e.get('agent') == agent and str(e.get('run') or '') == run and e.get('status') != 'left']
     quiet = util.fparam('guard.warmSec') / 60 + 2   # past the longest wait a live agent sits in (Monitor, kit waits)
-    def silent(e):   # no beat and nothing written to its transcript
-        t = e.get('transcript')
+    own = units.caller_tx()
+
+    def silent(e):   # no beat and nothing written to its transcript (the caller's own grows by this join)
+        t = '' if _same_tx(e, own) else e.get('transcript')
         return _age(e, now) >= quiet and not (t and osp.exists(t) and (now.timestamp() - osp.getmtime(t)) / 60 < quiet)
     ck0 = util.checkpoint(agent, run) if run and same and not a['resume'] and all(silent(e) for e in same) else None
     if isinstance(ck0, dict) and not ck0.get('done') and ck0.get('next') != 'none':   # a resume prompt's join: the quiet row is its own (learny-12-p4)
@@ -765,7 +774,10 @@ def _leave(a, d, stale):
     mine = [e for e in every if e.get('agent') == agent and e.get('status') != 'left' and (not run or e.get('run') == run)] if not s and agent else []
     from bossy.lib import supervise_report, units
     from crafty.lib import wt_pool
-    if mine and not a['force']:   # token lost: the agent's newest live row
+    tx = '' if s or a['force'] or not agent else units.caller_tx()
+    if own := [e for e in every if e.get('agent') == agent and (not run or e.get('run') == run) and _same_tx(e, tx)]:
+        s = max(own, key=lambda e: (e.get('status') != 'left', str(e.get('joined') or '')))['session']
+    elif mine and not a['force']:   # token lost: the agent's newest live row
         s = sorted(mine, key=lambda e: (util.holder_alive(e) is not False, str(e.get('beat') or '')), reverse=True)[0]['session']
     elif a['force'] and not s:   # else a gone / quiet one
         act = {e.get('session') for e in active(stale)}
@@ -784,6 +796,9 @@ def _leave(a, d, stale):
     gone = (f"session {mine['takenOverBy']} replaced you" if mine.get('takenOverBy')
             else 'handed off' if mine.get('status') == 'left' and mine.get('handoffBrief') and not handoff else '')
     if gone and not a['force']:
+        later = next((e['session'] for e in every if e.get('session') != s and e.get('status') != 'left' and e.get('agent') == mine.get('agent')
+                      and _same_tx(e, mine.get('transcript'))), '')
+        gone = f'your later session {later} is still open (board leave -Session {later})' if later else gone
         print(f'already left, {gone}: nothing changed')
         return 0
     halted = bool(util.active_pause(str(mine.get('run') or ''), str(mine.get('agent') or '')))
@@ -1045,7 +1060,6 @@ def _unmerged(run):
 
 def handoff_done(ho, rows, tr, except_=''):
     """Determine why a handoff has no remaining work to continue, or '' if still open."""
-    from bossy.lib import units
     from bossy.lib.usage import _l
     tasks = (tr or {}).get('tasks') or {}
     its = _items(ho.get('items'))
@@ -1076,7 +1090,7 @@ def handoff_done(ho, rows, tr, except_=''):
                        or (ho.get('type') == 'kitty' and bool(set(_claims(wts)) & set(_claims(r.get('worktrees'))))) or (ho_its and ','.join(_items(r.get('items'))) == ho_its))), key=lambda r: str(r.get('joined')))
     if lin and not (ho.get('type') == 'kitty' and ho.get('run') and _unmerged(ho['run'])):
         return f"{lin[0].get('agent')} ({lin[0].get('run')}) reported"
-    if ho.get('type') == 'kitty' and ho.get('run') and units.landed(ho):
+    if ho.get('type') == 'kitty' and ho.get('run') and wts and not [w for w in wts if osp.exists(w)] and not _unmerged(ho['run']):
         return f"kit/{ho['run']} landed"
     return ''
 
