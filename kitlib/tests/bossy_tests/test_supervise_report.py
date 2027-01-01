@@ -317,7 +317,7 @@ def test_the_shells_table_holds_no_login(kit_env, monkeypatch):
         monkeypatch.setattr(shells, 'find_shell_transcripts', lambda want: {k: {'file': 'D:/p/a.jsonl', 'bg': True} for k in want})
         r = shells.shell_sweep({}, now, procs=procs, sampler=lambda pids: {}, gap_seconds=0)
         assert len(r['rows']) == 1 and '[redacted]' in r['rows'][0]['cmd'] and 'hunter2x' not in str(r['rows']) + str(r['flags'])
-    for v in ('\\$D', '\\"0\\"', '`getid`'):   # an escaped or computed display id
+    for v in ('\\$D', '\\"0\\"', '`getid`', '$(get id)', '`get id`'):   # an escaped or computed display id
         assert 'hunter2x' not in shells.safe_cmd(f'adb shell "input -d {v} text hunter2x"')
     t0 = time.perf_counter()
     shells.safe_cmd('input -d ' + '\\\n' * 4000 + 'x')   # a value that also took the line break made this minutes long

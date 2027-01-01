@@ -102,7 +102,7 @@ def settings_check(kit=None, files=None):
     """[(code, where, what)]: SET-LAYER a file besides the three resolvers opens kit.local.json to read settings (org / user values
     are lost there; a writer or a path print says `layer-ok: <why>` on the line); SET-MISSPELT a layer file's key within 2 edits of a
     known one, or one no catalog, doc or kit / org code names; SET-UNDECLARED code reads a key no catalog, sample or configuration.md row names (counted against _facets.undeclared); SET-RENAMED
-    a layer sets a merged key's old name; SET-NEEDS a value without its partner (NEEDS); SET-FEATURE FEATURES.md vs the switches; SET-NOREAD a catalog key no code reads (key_readers; a desc line with `judgement: <why>` is exempt)."""
+    a layer sets a merged key's old name; SET-VALUE a layer value that is no regex or a percentage over 100; SET-NEEDS a value without its partner (NEEDS); SET-FEATURE FEATURES.md vs the switches; SET-NOREAD a catalog key no code reads (key_readers; a desc line with `judgement: <why>` is exempt)."""
     kit = kit or KIT_DIR
     cat, names = known_keys(kit)
     out = []
