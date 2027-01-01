@@ -251,6 +251,25 @@ def test_skill_blocks_skipped_only_for_a_preloaded_skill(mods):
     assert {w for c, w in got if c == 'SKILL-BLOCK'} == {'skills/q/SKILL.md'}
 
 
+def test_a_listed_reference_names_its_step(mods):
+    import types
+    kt, _ = mods
+    got = []
+    k = types.SimpleNamespace(skills=['p'], index={'p': [('references/a.md', 'facts', [])]}, dir='none', files=[], texts={'skills/p/SKILL.md': '# p\n'})
+    kt.skills_lint(k, lambda c, w, m: got.append((c, m.split(':')[0])))
+    assert ('FILES-UNBOUND', 'references/a.md') in got, got
+
+
+@pytest.mark.real
+def test_a_rule_the_caller_ignores_does_not_fail_the_check(tmp_path):
+    md = tmp_path / 'm.md'
+    md.write_text('Update the page\n\n- one change\n', encoding='utf-8')
+    kb = osp.join(SRC, 'kitlib', 'bossy', 'kitbag.py')
+    run = lambda *x: subprocess.run([sys.executable, '-X', 'utf8', kb, 'prose', '--kind', 'commit', str(md), *x], capture_output=True, text=True, encoding='utf-8')
+    plain, dropped = run(), run('--drop', 'missing: conv')
+    assert plain.returncode == 1 and 'missing: conv' in plain.stdout and dropped.returncode == 0, dropped.stdout + dropped.stderr
+
+
 def test_script_map_generated_per_type(mods):
     """py: ast top-level defs (decorators, nested, async, class) into the docstring; js: column-0 functions after the top comments;
     a start-only map stays valid; --fix twice: no change; a type with no generator: no map."""

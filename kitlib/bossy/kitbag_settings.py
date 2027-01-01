@@ -33,7 +33,7 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-887 check · L890-1252 write · L1255-1274 moved
+Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-892 check · L895-1257 write · L1260-1279 moved
 """
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -804,9 +804,14 @@ def _fixed_problem(key, c, layer, decision, via):
         f'{key}: a fixed kit default (owner fixed): overriding it needs --decision <id> (bossy.py decide ask)'
 
 
+_WORDS = {'guard.layout': ('warn', 'block'), 'models.mode': ('cloud', 'local', 'mixed')}   # a string key that takes only these
+
+
 def value_problem(key, value, top=None):
     """What the key's name says of a value, '' = nothing: a Pct is at most 100 (no own max), a Rx / Pattern compiles."""
     num = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if key in _WORDS and str(value).lower() not in _WORDS[key]:
+        return f'{key}: {value!r} is not one of {"|".join(_WORDS[key])}'
     if num and key.endswith('Pct') and top is None and value > 100:
         return f'{key}: {value} is a percentage, at most 100'
     if key.endswith('keepFreeGB') and value is not None and not num:   # their default is empty, so they have no type

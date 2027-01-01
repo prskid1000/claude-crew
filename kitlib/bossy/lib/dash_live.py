@@ -3,7 +3,7 @@
 supervise -Collect -Sections runs), each section's data file written only when its bytes changed (write_dash_files, sec_pack; Runs' folded
 group bodies in runs-lz-<version>.js, one per group, loaded on first open: lazy_split, lz_shards, LZ_JS), the shell's boot (boot_js), the page's poll and in-place swap (live_js) and the inlined page from the files (read_dash_page: tests, checks).
 Usage: imported by bossy.lib.supervise (-Collect) and supervise_resources (the report). Exit codes: collect() returns 3 = skipped.
-Sections: L15-86 collect · L89-159 json · L162-431 files · L434-488 rows · L491-542 live
+Sections: L15-86 collect · L89-159 json · L162-431 files · L434-488 rows · L491-543 live
 """
 import collections, json, os, re
 import os.path as osp
@@ -501,8 +501,9 @@ function kcAsOf(ck,at){[].forEach.call(d.querySelectorAll('details.sec>summary>.
 function kcNewer(sec,t0){for(var n in sec)if(sec[n]&&sec[n][0]/1e6>t0)return n;return ''}
 kcAsOf(null,at0);setInterval(function(){kcChip();if(pend&&!kcBusy())kcSwap()},1e4);   // a held swap runs once the page is free again
 function kcBusy(){return !window.kcAr||!kcAr()||!!d.querySelector('dialog[open],tr.ed,#tip.pin:not([hidden])')||!!(d.activeElement&&d.activeElement.matches('input,textarea,select'))}
-function kcDraw(j){sw=j.sweep||0;ok=Date.now();kcHead(sw);var nw=kcNewer(kcMine(j.sections||{}),t0);pend=!!nw;if(!nw)kcAsOf(j.checked,at0);kcChip();
+function kcDraw(j){sw=j.sweep||0;ok=Date.now();kcHead(sw);kcAct(j.act);var nw=kcNewer(kcMine(j.sections||{}),t0);pend=!!nw;if(!nw)kcAsOf(j.checked,at0);kcChip();
  if(nw&&!kcBusy())return kcSwap()}
+function kcAct(n){var h=d.querySelector('header.top a[href="#sec-flags"]');if(n==null||!h)return;h.textContent=n?n+(n==1?' needs':' need')+' action':'nothing needs action';h.className='chip '+(n?'lv ACT':'ok');d.title=d.title.replace(/ \u00b7 \d+ ACT$/,'')+(n?' \u00b7 '+n+' ACT':'')}   // the header follows the Now list on every tab
 function kcSig(){return window.AbortSignal&&AbortSignal.timeout?AbortSignal.timeout(rs):null}
 window.kcSwap=kcSwap;function kcSwap(f){if(f)fo=1;if(gone)return Promise.resolve();if(sg)return sg;return sg=fetch('/',{cache:'no-store',signal:kcSig()}).then(function(r){if(!r.ok)throw 0;return r.text()}).then(function(h){sg=0;if(gone||!fo&&kcBusy())return;
   if(window.kcTipOff)kcTipOff();kcKeep();kcShut();gone=1;for(var i=setTimeout(function(){},0);i>0;i--){clearTimeout(i);clearInterval(i)}d.open();d.write(h);d.close()},function(x){sg=fo=0;throw x})}

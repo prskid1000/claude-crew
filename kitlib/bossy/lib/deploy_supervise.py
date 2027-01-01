@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-680 supervise"""
+Sections: L16-683 supervise"""
 import contextlib, datetime, functools, json, re, subprocess
 import os.path as osp
 
@@ -599,7 +599,10 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
         plan_, asked, out_, from_ = None, None, [], None
         if not cache or util.minutes_since(cache.get('at'), now) is None or util.minutes_since(cache.get('at'), now) >= util.fparam('deploy.planCacheMinutes'):
             from_, asked = (cache or {}).get('asked'), stamp()
-            out_ = bounded('bossy', ['deploy', 'plan', '-Json', '-TimeoutSec', int(util.fparam('deploy.planTimeoutSec'))])
+            age = util.minutes_since(from_, now) if from_ else None
+            again = not sw or age is None or age >= util.fparam('deploy.planCacheMinutes')   # the job just read is fresh: no second plan (N597)
+            out_ = bounded('bossy', ['deploy', 'plan', '-Json', '-TimeoutSec', int(util.fparam('deploy.planTimeoutSec'))], **({} if again else {'start': False}))
+            asked = asked if again else from_
             txt = '\n'.join(out_).strip()
             if re.match(r'^[\[{]', txt):
                 try:

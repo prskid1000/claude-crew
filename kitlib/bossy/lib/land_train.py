@@ -366,7 +366,7 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
         return 1
     ok = os.environ.get('KIT_IMPACT_OK', '')   # the owner's skip rides with the entry: the train's push carries it (impact_gate)
     if ok and not impact_ok_answered(ok):
-        print(f'LAND NOT READY {br}: KIT_IMPACT_OK={ok} names no owner decision answered yes (bossy.py decide ask, the owner answers)')
+        print(f'LAND NOT READY {br}: KIT_IMPACT_OK={ok} names no owner decision answered with a plain yes (bossy.py decide ask, option label the bare word Yes)')
         return 1
     red, miss = ([], [] if mb and _git1('rev-list', '--count', f'{mb}..HEAD', root=dir_) not in ('', '0') else ['(nothing ahead of origin/main)']) if ok \
         else lander_red(dir_, br, after)

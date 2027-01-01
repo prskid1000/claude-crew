@@ -2,6 +2,7 @@
 section's checked never older than the sweep; /events sends a live event on a section write; the collector gathers only for a
 viewer and a changed Runs source; dash_live's rows; a section file is never kept by the browser; /api/running is this page's alone. Data only: UI changes are proved by kitbag.py ui-check (owner 2026-12-04).
 Usage: python -X utf8 kitlib/tests/kit_tests.py --area kitbag-serve-live. Exit codes: pytest's (0 pass, 1 a test failed)."""
+import inspect
 import json, os, sys
 import os.path as osp
 
@@ -321,3 +322,13 @@ def test_a_saved_setting_that_does_not_hold_everywhere_says_so(kitbag, monkeypat
         keys = {}
         (level, _), = se.apply_doc_edits({'id': 'e1', 'exp': 1}, [{'key': 'k', 'value': 2}], keys, {})
         assert (keys['k']['status'], keys['k'].get('warn'), level) == ('applied', want, 'WATCH' if want else 'INFO')
+
+
+def test_the_need_action_count_travels_with_the_live_event(sv):
+    """The header chip and the tab title follow the Now list on every tab: the event carries its count."""
+    from bossy.lib import dash_tabs
+    assert "class='nf f {lv}'" in inspect.getsource(dash_tabs.needs)
+    dd = sv.rd / 'supervise-data'
+    dd.mkdir(exist_ok=True)
+    (dd / 'flags.js').write_text('kcSec("flags","<details class=\'nf f ACT\'></details><details class=\'nf f WATCH\'></details>",[])', encoding='utf-8')
+    assert sv.live_data()['act'] == 1

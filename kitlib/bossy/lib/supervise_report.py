@@ -662,8 +662,8 @@ def _cut_why(er):
     return er[-1] if er and re.match(r'[\w-]+(?: [\w-]+)? FAILED: ', er[-1]) else ''   # cli.Stop
 
 
-def background_call(name, script, a, on_seconds=None, cost=0.0):
-    """Return last finished background sweep lines (with stale-hang WATCH flags) and trigger a fresh background run."""
+def background_call(name, script, a, on_seconds=None, cost=0.0, start=True):
+    """Return last finished background sweep lines (with stale-hang WATCH flags) and trigger a fresh background run (start=False: read only, the lines stay)."""
     from _kit.proc import kill_tree, pid_alive, pid_start
     sl = paths.slug(name)
     if len(sl) > 100:   # stay within MAX_PATH
@@ -695,7 +695,7 @@ def background_call(name, script, a, on_seconds=None, cost=0.0):
                 on_seconds((dt.datetime.fromtimestamp(osp.getmtime(base + '.out')) - _dt(run.get('at'))).total_seconds())
             run['read'] = True
             write_atomic(base + '.json', json.dumps(run, separators=(',', ':')))
-        if not busy:
+        if not busy and start:
             for x in ('.out', '.err'):
                 with contextlib.suppress(OSError):
                     os.remove(base + x)

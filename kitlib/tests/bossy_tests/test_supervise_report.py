@@ -205,6 +205,17 @@ def test_a_background_check_that_crashed_half_way_is_told(kit_env, monkeypatch, 
     assert out[0] == 'DONE T1' and [x.startswith('WATCH background job failed part way') for x in out[1:]] == [True] * cut and len(''.join(out)) < 1500, out
 
 
+def test_a_finished_background_check_is_read_without_starting_another(kit_env, monkeypatch):
+    from _kit import paths, proc
+    from bossy.lib import supervise_report as srep
+    base, ran = os.path.join(paths.kit_path('background', create=True), paths.slug('job')), []
+    for ext, text in (('.json', json.dumps({'pid': 999999999, 'at': paths.kit_stamp()})), ('.out', 'DONE T1\n')):
+        with open(base + ext, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    monkeypatch.setattr(proc, 'spawn_hidden', lambda *a, **k: ran.append(a) or types.SimpleNamespace(pid=999999999))
+    assert srep.background_call('job', 'x.py', [], start=False) == ['DONE T1'] == srep.background_call('job', 'x.py', [], start=False) and not ran
+
+
 def test_a_late_background_check_is_ended_at_the_second_look(kit_env, monkeypatch):
     """The machine slept: the clock says hung, the job goes on. Two looks 5 minutes apart must both find it late."""
     from _kit import paths, proc

@@ -2174,7 +2174,7 @@ _MOVED = {
         '_fault_admin', '_mr_repo', '_step_sig', '_upkeep_file', 'digest_file', 'digest_part',
         'last_digest_sections', 'ledger_fix', 'ledger_id', 'ledger_merge', 'ledger_read', 'live_clone_lag', 'orphan_qa_items', 'rank_weight',
         'regressions', 'route_queue', 'run_learny', 'stale_line', 'step_deviations', 'step_failure_groups',
-        'settled_signals', 'upkeep', 'upkeep_due'
+        'settled_signals', 'upkeep', 'upkeep_alarms', 'upkeep_due'
     ),
 }
 

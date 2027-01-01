@@ -1193,7 +1193,7 @@ def skills_lint(k, bad):
                 continue
             if not hits and '*' not in n and '<' not in n:
                 bad('FILES-MISSING', p, f'Files index lists {n}, which does not exist' + (' (absolute path, not found on this machine)' if absolute else ''))
-            if (re.match(r'(reference|templates)/', n) or n.endswith('templates.md')) and not re.search(r'\bsteps?\b|\b[A-Z]\d+[a-z]?\b', when, re.I):
+            if (re.match(r'(references?|templates)/', n) or n.endswith('templates.md')) and not re.search(r'\bsteps?\b|\b[A-Z]\d+[a-z]?\b', when, re.I):
                 bad('FILES-UNBOUND', p, f'{n}: say at which step (or event row) it is read or filled')
         for f in k.files:
             for b in (base, 'kitlib' + base[6:]):   # the skill's docs and its code
@@ -3446,7 +3446,7 @@ def cmd_state(a):
 
 # ---- main: argument checks, command dispatch
 # per command: switches, value flags, kit dir positional? (`lint --help` once became a kit dir)
-PROSE_VALUED = {'--kind', '--fit', '--code', '--target'}   # prose's value flags: also its forget hint (kitbag_forget.py)
+PROSE_VALUED = {'--kind', '--fit', '--code', '--target', '--drop'}   # prose's value flags: also its forget hint (kitbag_forget.py)
 ARGS = {'lint': ({'--summary', '--warn', '--no-flow', '--ratchet', '--reuse', '--all'}, {'--org-terms', '--json', '--part'}, True),
   'flow': (set(), set(), True), 'audit': (set(), {'--kit', '--json'}, False), 'prose': ({'--json', '--kinds', '--code-only'}, PROSE_VALUED, False),
   'budget': ({'--modes', '--all'}, {'--json', '--compare', '--accept'}, False), 'migrate': (set(), set(), False), 'sections': ({'--fix', '--show'}, set(), False),

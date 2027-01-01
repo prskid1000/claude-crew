@@ -3,7 +3,7 @@ the rules store and its auto-answers (never deploy, data, prod or customer-visib
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-715 rules
+Sections: L21-123 patterns · L126-719 rules
 """
 import datetime, getpass, json, os, re
 import os.path as osp
@@ -303,7 +303,7 @@ def drop_rules_md():
 
 
 RULE_LOG_FROM = '2027-01-03'   # rules approved before carry no approval line
-_END_WORDS = (r'(?i)\b(?:until|till)\s+(?:the\s+)?(?:end\s+of\s+)?(?:(?:next|this|the)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|tonight|week|month|year|\d|(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b)'
+_END_WORDS = (r'(?i)\b(?:until|till)\s+(?:the\s+)?(?:end\s+of\s+)?(?:(?:next|this|the)\s+)?(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|tonight|week|month|year|\d|(?:jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|may|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?)\b)'
               r'|\b(?:this (?:week|month)|tonight|(?:for|only|just) today)\b|^\W*today\b')   # words that name when a rule ends (a condition like 'until green' does not)
 
 
@@ -593,6 +593,9 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
     if (text or rule and pick or approve or revoke) and (why := decisions.crew_why('decide rules')):
         print(why)
         return 1
+    if until and not _day_ahead(until):
+        print(f'decide rules: -Until {until} is no date from today on (yyyy-mm-dd)')
+        return 2
     if text:   # owner 2026-11-30: a free-text rule (owner words): approved, guidance only (never auto-answers)
         if _crew(by):
             print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")
@@ -600,9 +603,6 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         if not until and re.search(_END_WORDS, text):
             print('REFUSED decide rules: the words name an end: give it as -Until yyyy-mm-dd (the last day the rule holds)')
             return 1
-        if until and not _day_ahead(until):
-            print(f'decide rules: -Until {until} is no date from today on (yyyy-mm-dd)')
-            return 2
         with locks.locked(f):
             rules = read_standing_rules()
             tr = {'id': _new_name('rule', text, 20), 'status': 'approved', 'gate': '', 'question': '', 'answer': '', 'text': text, 'evidence': [], 'words': [], 'auto': False,
@@ -643,11 +643,15 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         with locks.locked(f):
             rules = read_standing_rules()
             hit = [r for r in rules if r.get('id') in ids or (approve == 'all' and r.get('status') == 'proposed')]
+            late = [r['id'] for r in hit if approve and not until and r.get('until') and not _day_ahead(str(r['until']))]
+            if late:
+                print(f"REFUSED decide rules: {', '.join(late)} ended: give a new last day, -Approve <id> -Until yyyy-mm-dd")
+                return 1
             for r in hit:
                 if revoke:
                     r.update(status='revoked', revokedAt=_stamp())
                 else:
-                    r.update(status='approved', approvedAt=_stamp(), approvedBy=by)
+                    r.update(status='approved', approvedAt=_stamp(), approvedBy=by, **({'until': until} if until else {}))
                 r['recordedBy'] = decisions.caller()
                 _log_rule(r)
             if hit:

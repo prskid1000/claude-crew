@@ -236,3 +236,20 @@ def test_a_finished_intest_jobs_alarms_are_held_until_a_brief_prints_them(kit_en
     os.remove(osp.join(paths.kit_path('deploys'), 'intest-sweep.json'))   # the sweep is due again
     deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)
     assert list(sw.state['once']) == ['ON HOLD T9: y']   # moved since: its held alarm goes
+
+
+def test_a_fresh_plan_job_is_read_without_starting_another(kit_env):
+    """N597: a plan read while its job is still fresh starts no second one; an old one plans again."""
+    from types import SimpleNamespace
+    from _kit import jsonio, paths
+    from bossy.lib import deploy_supervise
+    pc, starts = paths.kit_path('deploys', create=True) + '/plan-cache.json', []
+    sw = SimpleNamespace(within=lambda n: n == 'deploy plan', bounded=lambda s, a, start=True: starts.append(start) or ['[]'])
+    ago = lambda m: (datetime.datetime.now(datetime.timezone.utc) - datetime.timedelta(minutes=m)).isoformat()
+    for asked in (5, 500):
+        was = ago(asked)
+        jsonio.write_atomic(pc, json.dumps({'at': ago(600), 'asked': was}))
+        deploy_supervise.supervise_flags_deploys(sw=sw)
+        got = jsonio.read_json(pc)
+        assert got['at'] == was and (got['asked'] == was) is (asked == 5), got
+    assert starts == [False, True], starts

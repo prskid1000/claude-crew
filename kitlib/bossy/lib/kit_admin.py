@@ -447,7 +447,7 @@ def impact_gate(stage, blobs, tree='', sha=''):
     ok = os.environ.get('KIT_IMPACT_OK', '')
     if ok:
         if not impact_ok_answered(ok):
-            return hits + [f'IMPACT      KIT_IMPACT_OK={ok} names no owner decision answered yes (bossy.py decide ask, the owner answers)']
+            return hits + [f'IMPACT      KIT_IMPACT_OK={ok} names no owner decision answered with a plain yes (bossy.py decide ask, option label the bare word Yes)']
         lf = osp.join(main_path('audit'), clock.now().date().isoformat(), 'guard.jsonl')
         util.append_jsonl(lf, dict(at=paths.kit_stamp(), event='kit-impact-ok', decision=ok, stage=stage, branch=br, files=list(blobs)))
         print(f'pre-{stage}: impact gate skipped: KIT_IMPACT_OK={ok} (logged)')
