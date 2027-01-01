@@ -82,7 +82,7 @@ def wide_ok(env=None):
 
 
 def refuse_wide(full, set_, n_areas, marker_run, env=None):
-    """rule-full-near: the refusal text of a wide run (--full, --set, a --marker run, more than kitTests.maxAreas areas left to run, a pick too) unless wide_ok, else ''."""
+    """rule-full-near: the refusal text of a wide run (--full, --set, a --marker run, more than kitTests.maxAreas areas left to run; not a pick nor the land train) unless wide_ok, else ''."""
     max_areas = int(param('kitTests.maxAreas', 10))
     if (full or set_ or marker_run or n_areas > max_areas) and not wide_ok(env):
         return (f'kit_tests.py: refused (rule-full-near): {n_areas} area(s) to run; --full, --set, --marker and runs over {max_areas} areas (kitTests.maxAreas) are the '
@@ -464,6 +464,7 @@ class Saves:
         import shutil
         self.kit, self.slow, self.file = kit, bool(slow), last_log(kit).removesuffix('last.txt') + 'saved.json'
         self.err, self.moved, self.got, self.need, self.open, self.done, self.cov, self.thread = '', False, set(), {}, (), '', None, None
+        self.of = None   # {tree, clean, branch, sha} the saved rows ran on: hand_over
         try:
             tools = [(t, p, *((s.st_size, s.st_mtime_ns) if p and (s := os.stat(p)) else ())) for t in ('git', 'node', 'bash', 'mysqld', 'mysql', 'gh') for p in [shutil.which(t)]]
             packs = [sorted(x for x in os.listdir(p) if x.endswith('.dist-info')) for p in sys.path if osp.basename(p) == 'site-packages' and osp.isdir(p)]
@@ -501,12 +502,27 @@ class Saves:
             with locks.locked(self.file, stale=10):
                 rows = {**{a: r for a, r in self.read().items() if a not in drop}, **(add or {})}
                 if rows:
-                    jsonio.write_safe(self.file, {'key': self.key, 'areas': rows})
+                    jsonio.write_safe(self.file, {'key': self.key, 'areas': rows, **({'of': self.of} if self.of else {})})
                 for f in () if rows else (self.file, self.file + '.bak'):
                     with contextlib.suppress(FileNotFoundError):
                         os.remove(f)
         except OSError as e:   # TimeoutError too
             self.err = f'{type(e).__name__}: {e}'
+
+    def hand_over(self, tree, logs):
+        """A cut run's passes on another tree become that tree's receipt (not those with a smoke still open), so reusable() decides what still holds."""
+        from _kit import jsonio
+        try:
+            data, state = jsonio.read_safe(self.file)
+        except OSError:
+            return
+        of = data.get('of') if state == 'ok' and isinstance(data, dict) else None
+        if of and tree and of['tree'] != tree:
+            if rows := {a: 'pass' for a, r in data['areas'].items() if r.get('smoke') is False}:
+                write_receipt(logs, of['tree'], of['clean'], of['branch'], rows, sha=of['sha'])
+            for f in (self.file, self.file + '.bak'):
+                with contextlib.suppress(OSError):
+                    os.remove(f)
 
     def start(self, done, need, open_, cov=None):
         """Watches done (DonePlugin's file) and saves each area of need {area: files} as its last file ends; open_: the areas whose folder's smokes run too."""
@@ -657,6 +673,7 @@ def _run(argv, out):
     ap.add_argument('--failed', action='store_true')
     ap.add_argument('--smoke', default=None, help=argparse.SUPPRESS)   # the land train: the areas whose real smokes its --area run takes ('': none)
     ap.add_argument('--smoke-own', default=None, help=argparse.SUPPRESS)   # the land train: those of --smoke that run as areas, not reused
+    ap.add_argument('--smoke-red', default='', help=argparse.SUPPRESS)   # a conductor older than N663 sends it to its later chunks; drop after one landing
     try:
         o = ap.parse_args(argv)
     except SystemExit as e:
@@ -746,13 +763,16 @@ def _run(argv, out):
     hint = tested_hint(sha, branch, areas, clean)
     if hint:
         out(hint)
+    saves = Saves(tree, o.slow)
+    if not (o.no_reuse or markers or param_overrides()):
+        saves.hand_over(tree, logs_dir())
+        saves.of = {'tree': tree, 'clean': clean, 'branch': branch, 'sha': sha}
     narrow = kind in ('pick', 'area')   # the idle run's wide runs run every area to its end; its essential set skips exact repeats only
     reused = {} if o.no_reuse or o.slow or param_overrides() else reusable(tree, areas) if narrow else {a: f'tree {tree[:9]}' for a in same_tree_passes(tree, areas)} if kind == 'set' else {}
     for x in reused_lines(reused):
         kept.append(x)
         out(x)
     picked = areas = [a for a in areas if a not in reused]
-    saves = Saves(tree, o.slow)
     wide_cov = cov_wanted(kind)
     saved = {} if o.no_reuse or markers else {a: r for a, r in saves.read().items() if a in areas   # -m runs whole folders
                                               and (not wide_cov or r.get('cov') == '' or osp.isdir(r.get('cov') or ''))}   # a full / set run: with its coverage only
@@ -783,7 +803,7 @@ def _run(argv, out):
         smokes = real_smokes({f for a in owed for f in have[a]}, skip={f for a in [*reused, *areas] for f in have[a]}) if owed else {}
     if not areas and not smokes:
         with contextlib.suppress(Exception):
-            write_receipt(logs_dir(), tree, clean, branch, {a: 'pass' for a in [*saved, *reused]}, reused=reused, sha=sha, new=new)
+            write_receipt(logs_dir(), tree, clean, branch, {a: 'fail' if a in o.smoke_red.split(',') else 'pass' for a in [*saved, *reused]}, reused=reused, sha=sha, new=new)
             saves.change(drop=saved)
         for d in covs:
             cov_build(d, tree, out)
@@ -902,6 +922,7 @@ def _run(argv, out):
     if own:
         fails += own
         state.update(dict.fromkeys(state or reused, 'fail'))
+    state.update({a: 'fail' for a in o.smoke_red.split(',') if a in state})
     failed = [(a, n) for a in areas for (s, r_, n) in (res.get(a) or {'checks': []})['checks'] if r_ == 'F']
     if failed:
         out('Failed checks:')
