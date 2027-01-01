@@ -119,7 +119,7 @@ const REPORT = {
  required: ['mrs', 'worktrees', 'done', 'deferred', 'needsDecision', 'localTest', 'needsLiveCheck', 'seed', 'summary', 'testerGuide', 'assumptions'],
 }
 const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: dsc('the full address'), file: S, line: N, severity: { ...S, enum: ['blocking', 'should-fix', 'nit'] }, problem: S, fix: S }, ['mr', 'file', 'severity', 'problem', 'fix'])),
- rules: arr(obj({ id: S, state: { ...S, enum: ['as-written', 'different', 'missing'] }, where: dsc('file:line you read'), decision: dsc('the decision id or owner word that allows a rule not as written; leave it out when there is none') }), 'kind mr: each rule of the area judged from the code; other kinds: []'), assumptions: ASSUMPTIONS })
+ rules: arr(obj({ id: S, state: { ...S, enum: ['as-written', 'different', 'missing'] }, where: dsc('file:line you read'), decision: dsc('the decision id first, then what it allows (dec-7: pending orders stay editable), or the owner word; leave it out when there is none') }), 'kind mr: each rule of the area judged from the code; other kinds: []'), assumptions: ASSUMPTIONS })
 const mustFix = (f) => f.severity === 'blocking'   // should-fix -> MR Follow-ups (owner 2026-11-26)
 const CI_SCHEMA = obj({ done: B, findings: REVIEW_SCHEMA.properties.findings }), CI_PRE = obj({ ...CI_SCHEMA.properties, output: S })   // CI_PRE: output = the part run before the wait
 const VERDICT = obj({ recommend: { ...S, enum: ['A', 'B'] }, why: S, settleBy: S }, ['recommend', 'why'])   // the debate summariser's answer
