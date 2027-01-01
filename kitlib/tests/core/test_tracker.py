@@ -27,7 +27,7 @@ def tr(kit_env, monkeypatch):
         for m in ('tracker_jira', 'tracker_azure', 'tracker_linear', 'tracker_youtrack', 'tracker_clickup'):
             importlib.import_module(f'_kit.vendors.{m}')
 
-        def http(method, uri, body=None, headers=None):
+        def http(method, uri, body=None, headers=None, again=None):
             calls.append((method, uri, body, dict(headers or {})))
             return answer(method, uri, body) if answer else None
         monkeypatch.setattr(net, 'http', http)
@@ -559,6 +559,11 @@ def test_tracker_files(tr, monkeypatch, tmp_path):
     monkeypatch.setattr(T, 'add_comment', lambda i, t, k='comment': posts.append(t) or 'c1')
     monkeypatch.setattr(T, 'add_attachment', lambda i, p, t='': 'a1')
     assert T.attach_or_link('T1', str(f), 'QA')['how'] == 'attached' and not posts
+    edits = []   # a qa-result: one comment, edited; a refused one never re-uploads
+    monkeypatch.setattr(T, 'set_comment', lambda i, k, t: edits.append(t) or 'c2')
+    assert T.attach_or_link('T1', str(f), '2 pass', kind='qa-result')['how'] == 'attached' and edits == ['2 pass (attached: r.log)'] and not posts
+    monkeypatch.setattr(T, 'set_comment', lambda i, k, t: 1 / 0)
+    assert T.attach_or_link('T1', str(f), '', kind='qa-result')['how'] == 'attached'
     monkeypatch.setattr(T, 'add_attachment', lambda i, p, t='': (_ for _ in ()).throw(RuntimeError('HTTP 413: storage limit reached')))
     monkeypatch.setattr(proc, 'run_exe', lambda *a, **k: SimpleNamespace(out='{"files": {"r.log": {"link": "https://d/1"}}}', err=''))
     r = T.attach_or_link('T1', str(f), 'QA')

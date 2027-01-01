@@ -369,6 +369,9 @@ def test_finalize_findings_join_the_task_items(monkeypatch):
     add = qa_items(writes[0][1], rows, done, key, 'T1', lambda c: '[a.png](u)')
     assert [a.split(' (')[0] for a in add] == ['QA3', 'QA4'] and done == {'t|T1|X1': 'QA3', 't|T1|X2': 'QA4'} and '…' in add[0] and 'evidence: [a.png](u)' in add[1]
     assert qa_items(writes[0][1], rows, done, key, 'T1') == []   # a re-run adds nothing twice
+    old = '- QA1 (QA findings): Export · check T1 X1 · steps: a · saw: b · evidence: none'   # a later run, no signature: screen + check
+    assert qa_items(old, [{'id': 'X1', 'screen': 'Export', 'observed': 'other words'}], {}, key, 'T1') == []
+    assert qa_items(old, [{'id': 'X1', 'screen': 'Import'}], {}, key, 'T1')[0].startswith('QA2 ')
     # file_findings: same feature -> Items + one comment, other -> one top-level [Bug]; saved after each write; a failed comment
     # or a re-run never adds twice; a retest's same signature reuses its Item; no bug list for an other -> refused
     from _kit import jsonio
@@ -677,11 +680,11 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, 'add_attachment', lambda *a: (_ for _ in ()).throw(RuntimeError('HTTP 413: storage limit reached')))
     monkeypatch.setattr(tracker, 'add_comment', lambda i, t, k='comment': said.append((i, t)))
     s1 = pub(force=True)['subtasks'][0]
-    assert not s1.get('commentFailed') and said[0][0] == 'S1' and said[0][1].endswith('The report file could not be attached (tracker storage full or file too large): kept with the run')   # FL: no web link
+    assert not s1.get('commentFailed') and not said and texts['S1'].endswith('The report file could not be attached (tracker storage full or file too large): kept with the run')   # FL: no web link
     ev2 = json.dumps({**json.loads(ev), 'folderLink': 'https://drive.example/F1'})   # a web folderLink is named in the text comment
     monkeypatch.setattr(fp, 'py_run', lambda *a: (0, [ev2] if a[1] == 'evidence' else [str(rf)], []))
     said.clear()
-    assert not pub(force=True)['subtasks'][0].get('commentFailed') and said[0][1].endswith('(tracker storage full or file too large): https://drive.example/F1')
+    assert not pub(force=True)['subtasks'][0].get('commentFailed') and texts['S1'].endswith('(tracker storage full or file too large): https://drive.example/F1')
     from _kit import proc   # Drive on: every refused subtask links one upload of the report, keyed by the run
     keys = []
     monkeypatch.setattr(tracker, 'setting', lambda k, dv=None: 'domain:x.org')
@@ -692,7 +695,7 @@ def test_finalize_publish_routes_each_subtask(tmp_path, monkeypatch):
     monkeypatch.setattr(tracker, '_DRIVE_DONE', {})
     said.clear()
     pub(force=True)
-    assert keys == ['r:T1:qa-report-file'] and [i for i, t in said] == ['S1', 'S2', 'S3', 'S4', 'S5'] and all(t.endswith('[Report](https://d/r)') and 'report.md' not in t for i, t in said)
+    assert keys == ['r:T1:qa-report-file'] and not said and all(texts[i].endswith('[Report](https://d/r)') and 'report.md' not in texts[i] for i in ('S1', 'S2', 'S3', 'S4', 'S5'))
 
 
 def test_finalize_bug_needs_an_ask_unless_top_level():

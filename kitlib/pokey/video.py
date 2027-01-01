@@ -21,7 +21,7 @@ In: kit.local.json `media` (pokey media.md), yt-dlp, ffmpeg + ffprobe, OpenCV, p
 env JIRA_*, CLAUDE_AGENT. Out: text, JSON, files under <runtime>/cache/media/<key>/. Exit codes: 0 ok · 1 problem (unreadable
 link, busy, stage failed) · 2 usage.
 Sections: L42-127 config · L129-428 fetchers · L430-453 probe · L455-461 parts · L463-591 transcribe · L593-705 vision ·
-  L707-833 index · L835-918 read · L920-1052 verbs · L1054-1207 cli
+  L707-833 index · L835-918 read · L920-1052 verbs · L1054-1208 cli
 """
 import base64, contextlib, hashlib, http.client, importlib.machinery, json, math, os, re, shutil, subprocess, sys, time, urllib.error, urllib.parse, urllib.request
 import os.path as osp
@@ -1100,7 +1100,8 @@ def needs(key, name):
     if fj.get('kind') != 'video' or given and osp.isfile(given) and parse_jam_transcript(given) or not CFG['stt'].get('baseUrl'):
         return False
     src = osp.join(key_dir(key), 'src')
-    if osp.isdir(src) and any(f.endswith('.vtt') for f in os.listdir(src)):
+    vtts = [osp.join(src, f) for f in os.listdir(src) if f.endswith('.vtt')] if osp.isdir(src) else []
+    if vtts and parse_vtt(vtts[0]):   # transcribe's own test of a sidecar
         return False
     info = load_json(osp.join(ix, 'probe.json'))
     if info is None:

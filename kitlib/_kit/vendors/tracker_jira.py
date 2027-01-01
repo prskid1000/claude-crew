@@ -1,6 +1,6 @@
 """tracker-jira (_kit/vendors/tracker_jira.py): Jira Cloud (tracker.type jira: REST v3, ADF texts, JIRA_BASE_URL + JIRA_EMAIL +
 JIRA_API_TOKEN) and Jira Server / Data Center (jira-server: REST v2, wiki texts, JIRA_TOKEN bearer or email + token).
-Sections: L14-115 texts · L118-138 rest · L141-337 tracker
+Sections: L14-115 texts · L118-138 rest · L141-339 tracker
 Usage: imported by _kit.tracker.init when tracker.type is jira | jira-server (registers both). Exit codes: none (library)."""
 import base64, os, re
 from urllib.parse import quote, urlparse
@@ -233,6 +233,8 @@ def assign(a, v=''):
     if T.TYPE == 'jira' and not re.match(r'^[0-9a-f:-]{20,}$', who):   # Cloud wants an accountId: look the name or email up
         found = jira('GET', f"user/search?query={quote(who, safe='')}") or []   # a search: 'Mar' finds Maria
         u = next((x for x in found if who.lower() in (str(x.get('displayName') or '').lower(), str(x.get('emailAddress') or '').lower())), None)
+        if not u and '@' in who and len(found) == 1:   # Cloud leaves a hidden e-mail out of the answer
+            u = found[0]
         who = str((u or {}).get('accountId') or '')
         if not who:
             raise RuntimeError(f"tracker (jira) assign: no user '{a['assignee']}'")

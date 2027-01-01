@@ -6,6 +6,7 @@ import itertools
 import json
 import os
 import os.path as osp
+import re
 import sys
 import time
 import types
@@ -969,6 +970,6 @@ def test_test_slot_prune_drops_broken_extra_and_old_slots_never_a_leased_one(tmp
     os.utime(rt / '0-kit', (1, 1))
     (rt / '2.json').write_text(json.dumps({'slot': 2, 'kind': 'agent', 'pid': os.getpid(), 'pidStart': proc.pid_start(os.getpid()), 'at': paths.kit_stamp()}), encoding='utf-8')
     gone = []
-    test_slots.prune(lambda p, why: gone.append((osp.basename(p), why)), rt=str(rt))
+    test_slots.prune(lambda p, why: gone.append((re.sub(r'[.]\d{10,}(?=[.]dead$)', '', osp.basename(p)), why)), rt=str(rt))   # the time in the name
     assert sorted(n for n, _ in gone) == ['0-kit', '1.dead', f'{past}.dead'] and 'alternate object store' in dict(gone)['1.dead'] and 'past kitTests.slots' in dict(gone)[f'{past}.dead']
     assert test_slots.lines(str(rt))[1].startswith('  test slot 2: agent')
