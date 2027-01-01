@@ -426,3 +426,19 @@ def test_write_keys_missing_parent_removal_writes_nothing(modes, kitbag):
     before = open(f, encoding='utf-8').read()
     olds = st.write_keys(f, {'a.b.c': st.REMOVE})
     assert olds == {'a.b.c': None} and open(f, encoding='utf-8').read() == before
+
+
+def test_release_tag_that_fails_exits_1(kitbag, tmp_path, monkeypatch, capsys):
+    ad = kitbag.plugin('admin')
+    log = 'abc1234\x1ffix(a): b\x1f\x1e'
+    monkeypatch.setattr(ad, 'git', lambda kit, verb, *a: (1, '', 'tag exists') if verb == 'tag' else (0, log if verb == 'log' else '', ''))
+    monkeypatch.setattr(ad, 'kit_path', lambda *a, **k: str(tmp_path))
+    assert ad.cmd_release(['--tag']) == 1
+    assert 'tag v0.0.1: tag exists' in capsys.readouterr().out
+
+
+def test_a_fault_counts_on_this_machines_day(kitbag):
+    import datetime
+    fx = kitbag.plugin('faults')
+    at = datetime.datetime(2027, 1, 2, 0, 10).astimezone()   # just past local midnight
+    assert fx.local_day(at.astimezone(datetime.timezone.utc).isoformat()) == at.date() and fx.local_day('') is None

@@ -9,8 +9,8 @@ bundle a workflow from its source modules; rewrite script references per the Pyt
 
 kitbag.py loads it and shares its own names (read, manifest, section, port).
 Exit codes: 0 ok · 1 references left after rename / remove, refs unmapped or a target missing · 2 usage error.
-Sections: L25-147 helpers · L149-304 new · L306-325 shared · L327-439 rename · L441-491 remove · L494-587 bundle · L589-778 refs ·
-  L780-910 port lint (audit S6)
+Sections: L25-147 helpers · L149-302 new · L304-323 shared · L325-437 rename · L439-489 remove · L492-585 bundle · L587-776 refs ·
+  L778-908 port lint (audit S6)
 """
 import contextlib, datetime, difflib, fnmatch, io, json, os, re, shutil, sys
 import os.path as osp
@@ -157,10 +157,8 @@ def cmd_new(a):
     if kind == 'adr':   # a decision record: one kit note (kind decision, read through `note find`), the title is free text
         title, day = ' '.join(a[1:]).strip(), f'{datetime.date.today():%Y-%m-%d}'
         nid = re.sub(r'[^a-z0-9]+', '-', f'{day} {title}'.lower()).strip('-')[:49].strip('-')
-        os.makedirs(osp.join(kit, 'notes'), exist_ok=True)
-        with open(osp.join(kit, 'notes', f'{nid}.md'), 'w', encoding='utf-8', newline='\n') as fh:
-            fh.write(f'---\nid: {nid}\nkind: decision\nload: find\nsource: owner\nprotect: true\ncreated: {day}\nupdated: {day}\nhits: 1\n---\n'
-                     f'{day} {title}: context {TODO} · decision {TODO} · consequences {TODO}\n')
+        _write_new(kit, f'notes/{nid}.md', f'---\nid: {nid}\nkind: decision\nload: find\nsource: owner\nprotect: true\ncreated: {day}\nupdated: {day}\n'
+                   f'hits: 1\n---\n{day} {title}: context {TODO} · decision {TODO} · consequences {TODO}\n')
         print(f'notes/{nid}.md: {title}: fill every {TODO}')
         return 0
     opt = lambda n, d='': a[a.index(n) + 1] if n in a and a.index(n) + 1 < len(a) else d

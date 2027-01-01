@@ -9,8 +9,8 @@ scan and releases (token cost: kitbag_cost.py; faults, shape, popups: kitbag_fau
 
 A kitbag.py plugin: kitbag.py loads it and shares its own names (out, run, git, load_json, key_paths, manifest,
 _sub_file).
-Sections: L21-57 helpers · L59-166 setup · L168-448 config · L450-665 recover · L668-722 release · L724-816 scan ·
-  L818-851 characters · L853-985 tools · L987-1104 org layer
+Sections: L21-57 helpers · L59-166 setup · L168-448 config · L450-665 recover · L668-723 release · L725-817 scan ·
+  L819-852 characters · L854-986 tools · L988-1105 org layer
 Exit codes: 0 ok · 1 an ACT or ASK finding remains, an unpublished release · 2 usage error.
 """
 import datetime, filecmp, glob, json, os, re, shutil, subprocess, sys, time
@@ -719,6 +719,7 @@ def cmd_release(a):
                 rc, o, err = 1, '', str(e)
             print(o or err)
             return rc
+        return 1 if rc else 0
     return 0
 
 # ---- scan: consistency and script pitfall candidates for agents/kitty.md step 4 (the agent proves each; moved from kitbag.py)
