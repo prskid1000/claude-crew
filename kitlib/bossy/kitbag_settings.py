@@ -8,7 +8,7 @@ settings one", facets and a control per type).
   python -X utf8 kitlib/bossy/kitbag.py settings lifecycle [--json]   # delete / merge / inline candidates over the window (plan 5c)
   python -X utf8 kitlib/bossy/kitbag.py settings explain <key> [--kind k] [--repo r] [--json | --full]   # each layer's value (cut at 300 chars) and the winner
   python -X utf8 kitlib/bossy/kitbag.py settings keys [--write]   # skills/crafty/references/settings-keys.md: a row per key (exit 1 stale; lint SET-KEYS)
-  python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-FEATURE, SET-DEFAULT, SET-UNIT, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
+  python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # SET-LAYER, SET-MISSPELT, SET-UNDECLARED, SET-NOREAD, SET-RENAMED, SET-NEEDS, SET-FEATURE, SET-DEFAULT, SET-UNIT, SET-VALUE, NAME-LEGACY, NAME-DUP-HELPER (also in kitbag.py lint); an unknown explain key: exit 2 + the nearest
   python -X utf8 kitlib/bossy/kitbag.py settings set <key> <value> [--kind k | --repo r] [--level user|machine|org|project|kit] [--decision <id>] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings reset <key> [--kind k | --repo r] [--level user|machine|org|project|kit] [--why "<text>"]
   python -X utf8 kitlib/bossy/kitbag.py settings unset <key> [--level user|machine|org] [--why "<text>"]   # drop a key no catalog holds (renamed, dead, unknown); a live one: reset

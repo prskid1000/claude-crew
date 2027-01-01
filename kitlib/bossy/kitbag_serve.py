@@ -2,7 +2,7 @@
 to 127.0.0.1 only; a Save on the served dashboard applies at once (kitbag_settings_edits.py apply_post).
 
   python -X utf8 kitlib/bossy/kitbag.py serve [start]   # up: its URL; down: starts it detached, waits for it, prints the URL
-  python -X utf8 kitlib/bossy/kitbag.py serve ensure    # tick.py's and the heartbeat's call: UP <url> | STARTED | RESTARTED: <why> (sweep late) | RESTART FAILED
+  python -X utf8 kitlib/bossy/kitbag.py serve ensure    # tick.py's and the heartbeat's call: UP <url> | STARTED | RESTARTED: <why> (sweep late) | RESTART FAILED | UP (busy) <url> | BUSY <url>: <why> (slow; its sweep late or dead)
   python -X utf8 kitlib/bossy/kitbag.py serve status    # UP <url> pid <n> | DOWN (exit 1)
   python -X utf8 kitlib/bossy/kitbag.py serve stop      # POST /stop with the state key (tick.py's idle stop); exit 1 when down
   python -X utf8 kitlib/bossy/kitbag.py serve run       # the server in the foreground (start and ensure run this detached)
@@ -23,7 +23,7 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L31-120 core · L123-293 routes · L296-527 events · L530-812 lifecycle
+Sections: L31-120 core · L123-293 routes · L296-527 events · L530-813 lifecycle
 """
 import contextlib, json, os, re, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -727,7 +727,8 @@ def sweep_dead(now=None):
 
 def ensure(wait_stop=10.0):
     """tick.py and the session heartbeat: 'UP <url>'; down -> 'STARTED'; up with a late sweep -> stopped, started again, 'RESTARTED: <why>'
-    ('RESTART FAILED: ...' when it refuses the stop or still answers wait_stop s after it)."""
+    ('RESTART FAILED: ...' when it refuses the stop or still answers wait_stop s after it);
+    slow to answer -> 'UP (busy) <url>', its sweep late or dead too -> 'BUSY <url>: <why>'."""
     if not server_url():
         st = _state()
         if st.get('port') and _alive(st, 5):   # busy: an answer later than server_url waits is not "down"
