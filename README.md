@@ -13,7 +13,7 @@ charge of deploys.
 What can be turned on or off: [FEATURES.md](FEATURES.md).
 
 <p align="center"><img src="assets/dashboard-dark.png"
-  alt="The live dashboard: runs per day, machine and resources (writes per hour)" width="900"></p>
+  alt="The live dashboard: the Machine tab, CPU and RAM per hour" width="900"></p>
 
 ## Quick start
 1. Install git, Python 3.12+, Node.js, Claude Code and `glab` or `gh`. Optional: your tracker's CLI, `gws`, the Android SDK.

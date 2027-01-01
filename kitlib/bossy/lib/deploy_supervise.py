@@ -3,7 +3,7 @@ supervise_flags_deploys (hooks.py): a done task live on a test env -> inTest (du
 Deploy words: auto_word, proceed_word, deploy_word_kind, deploy_condition (decide, deploy run and deploy merge read them; deploys.py re-exports these names).
 Usage: import from a lib module (no CLI). Exit codes: none (library).
 
-Sections: L16-683 supervise"""
+Sections: L16-685 supervise"""
 import contextlib, datetime, functools, json, re, subprocess
 import os.path as osp
 
@@ -450,7 +450,7 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
     """Collect deploy-related supervise flags ({level, what, action}) and info lines."""
     now = util.now()
     within = sw.within if sw else (lambda n: True)
-    bounded = sw.bounded if sw else (lambda skill, a: util.kit_cmd(skill, a).out.splitlines())
+    bounded = sw.bounded if sw else (lambda skill, a, start=True: util.kit_cmd(skill, a).out.splitlines() if start else [])
     stamp = lambda: paths.kit_stamp('stored', now)
     res, holds, qa_by_task, ask = [], None, None, []
 
@@ -554,6 +554,8 @@ def supervise_flags_deploys(auto_fix=False, sw=None):
             swj[k] = stamp()
             jsonio.write_atomic(swf, json.dumps(swj))
             lines = bounded('bossy', ['deploy', 'intest', '-Apply', *a])
+        else:   # no job due: a finished one is still read now, not at the next start
+            lines = bounded('bossy', ['deploy', 'intest'], start=None)
         named = {ln.split()[1] for ln in lines if re.match(r'^(MARKED|MARK|KEPT|HELD|SKIP|LIVE|GONE|STALE)\s+\S+', ln)}
         waiting = {ln.split()[1] for ln in lines if re.match(r'^(WAIT\s+\S+|SKIP\s+\S+\s+not checked)', ln)}
         for t1 in due:

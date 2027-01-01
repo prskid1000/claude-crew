@@ -146,7 +146,8 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     task_items.complete_status_write('T2', 'promoted', 'ok', {}, '')   # its promote makes it due (a test run starts no child)
     calls, lines = [], ['WAIT  T1  w!1 not live on: stage | x', "LIVE  O1  status 'Open', every MR live on stage, not promoted", 'ERROR T2  could not set status: 500',
                         'ERROR T3  tracker view failed: 503', "HELD  H1  status 'blocked': open subtask(s) not in test: S4 'promoted' | x"]   # on hold: WATCH each round
-    sw = SimpleNamespace(within=lambda n: n != 'deploy plan', bounded=lambda s, a: calls.append(a) or (lines if '-Task' in a else []))
+    done = []   # what a job finished between two runs says
+    sw = SimpleNamespace(within=lambda n: n != 'deploy plan', bounded=lambda s, a, start=True: (calls.append(a) or (lines if '-Task' in a else [])) if start else done if start is None else [])
     deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)   # one job a round: the overdue sweep first; its lines name no due task
     assert calls == [['deploy', 'intest', '-Apply']] and jsonio.read_tracking()['tasks']['T2'].get('inTestDue')
     res = deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)
@@ -158,8 +159,9 @@ def test_supervise_intest_retries_due_tasks_by_name(kit_env):
     assert any(w.startswith("ON HOLD H1: status 'blocked'") for w in watch)
     tk = jsonio.read_tracking()['tasks']
     assert tk['T1'].get('inTestDue') and tk['T2'].get('inTestDue')   # T1 waits on its deploy; T2's error makes it due again
-    deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside both intervals: nothing runs
-    assert len(calls) == 2
+    done.append('HELD  H2  late line')
+    res = deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)   # inside both intervals: nothing runs, the finished job is read
+    assert len(calls) == 2 and 'ON HOLD H2: late line' in [r.get('what') for r in res], res
 
 
 def test_the_deployed_check_and_plan_follow_the_branch_that_carried_an_mr(kit_env, kit_conf, monkeypatch):
@@ -228,7 +230,7 @@ def test_a_finished_intest_jobs_alarms_are_held_until_a_brief_prints_them(kit_en
     from bossy.lib import deploy_supervise
     kit_conf({})
     said = ['HELD T9 waits for a person', 'STALE T8 every MR live', 'WATCH x timed out', 'ERROR T7 could not set status: x', 'LIVE T6 every MR live', 'WAIT T5 not checked']
-    sw = SimpleNamespace(within=lambda n: n == 'deploy checks', bounded=lambda skill, a: said, state={'once': {}})
+    sw = SimpleNamespace(within=lambda n: n == 'deploy checks', bounded=lambda *a, **k: said, state={'once': {}})
     res = deploy_supervise.supervise_flags_deploys(auto_fix=True, sw=sw)
     assert [r.get('once') for r in res if r.get('what')] == [True] * 6, res
     sw.state['once'] = {'LIVE NOT IN TEST T7: x': {}, 'ON HOLD T9: y': {}}

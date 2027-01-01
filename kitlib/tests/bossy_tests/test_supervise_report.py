@@ -347,3 +347,17 @@ def test_a_shell_is_shown_without_the_guards_line_cut():
         assert eval_of(f'git log | {gb._told_cut(60)}') == 'git log'   # the guard's own line cut is no part of it
         own_f = 'cd app && egrep() { grep -E "$@"; }; fgrep() { grep -F "$@"; }; egrep -n a b'
         assert eval_of(own_f) == own_f   # the same words typed by the agent stay
+
+
+def test_a_read_only_look_never_starts_a_background_check(kit_env, monkeypatch):
+    from _kit import paths, proc
+    from bossy.lib import supervise_report as srep
+    spawned = []
+    monkeypatch.setattr(proc, 'spawn_hidden', lambda *a, **k: spawned.append(a) or types.SimpleNamespace(pid=999999999))
+    read = lambda: srep.background_call('job', 'x.py', [], start=None)
+    assert read() == [] and not spawned   # never ran
+    base = os.path.join(paths.kit_path('background', create=True), paths.slug('job'))
+    for ext, text in (('.json', json.dumps({'pid': 999999999, 'at': paths.kit_stamp()})), ('.out', '')):
+        with open(base + ext, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    assert read() == [] and not spawned   # ran and said nothing
