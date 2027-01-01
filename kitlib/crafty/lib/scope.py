@@ -64,7 +64,7 @@ def scope(*, mrs='', days: int = 7, json_: bool = False):
         yes = max((d for d in (*(d for d in hit if not _negative(d) and not decisions.unlogged(d)), askuser_word(asked, br, out)) if d), key=at, default=None)   # the newest yes of either kind: a later no is judged below
         if yes is None or decisions.unlogged(yes):   # a file no verb wrote, as decide check says
             return False
-        if any(at(d) > at(yes) and decisions.unlogged(d) and _negative({**d, 'answer': decisions.logged_answer(d)}) for d in hit):   # its log says No: the file was changed by hand
+        if any(at(d) > at(yes) and decisions.unlogged(d) and _negative({**d, 'gate': 'scope', 'answer': decisions.logged_answer(d)}) for d in [*hit, *(d for d in answered if scope_asked(d, br, out, tasks))]):   # its log says No: the file was changed by hand
             return False
         late = [d for d in answered if at(d) > at(yes) and _negative({**d, 'gate': 'scope'})]
         word = {'item': br, 'mrs': [c.get('mr')], 'answeredAt': at(yes)}

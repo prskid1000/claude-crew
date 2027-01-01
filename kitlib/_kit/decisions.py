@@ -91,18 +91,18 @@ def crew_why(verb):
             'board msg -To coordinator with the words and where they were said; it passes you the id')
 
 
-def _last_line(d, kit=None):
+def _last_line(d, kit=None, whole=False):
     """The newest answered / withdrawn line of d's id in the decisions log ({}: none)."""
     from .jsonio import read_jsonl
     from .paths import kit_path
     at = parse(d.get('answeredAt'), naive=True)
-    since = {'since': (at - datetime.timedelta(days=1)).astimezone()} if at else {}
+    since = {'since': (at - datetime.timedelta(days=1)).astimezone()} if at and not whole else {}
     return next((l for l in reversed(list(read_jsonl(kit_path('decisions-log', kit=kit), contains=s_(d.get('id')) or None, **since))) if l.get('id') == d.get('id') and l.get('event') in ('answered', 'withdrawn')), {})
 
 
 def logged_answer(d, kit=None):
     """The answer the log holds for d's id ('' : none): what the person said when the file was changed by hand."""
-    return str(_last_line(d, kit).get('answer') or '')
+    return str(_last_line(d, kit, whole=True).get('answer') or '')
 
 
 def unlogged(d, kit=None):

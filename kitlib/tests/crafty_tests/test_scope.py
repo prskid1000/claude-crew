@@ -94,6 +94,14 @@ def _scope_unlogged(e):   # a newer yes that no verb wrote hides no real one
     return real and box and bool(_outside(e))
 
 
+def _scope_box_hand(e):   # a later question-box No changed by hand to Yes still holds
+    q = 'May b5 edit rm/api/src/Inv.java?'
+    _put('d-2', gate='scope', item='b5', question=q, answer='yes', answeredAt='2026-01-01T10:00:00Z')
+    for logged, said in ((True, 'No'), (False, 'Yes')):
+        _put('d-3', logged, gate='other', item='b5', question=q, answer=said, by='owner', source='askuser', answeredAt='2026-01-03T10:00:00Z')
+    return bool(_outside(e))
+
+
 def _scope_box(e):   # the owner's question-box yes counts after the merge too
     _put('d-2', gate='other', question='May b5 edit rm/api/src/Inv.java?', answer='Yes', by='owner', source='askuser')
     return 'WATCH' not in e['run']() and not _outside(e)
@@ -126,7 +134,7 @@ def _scope_each(e):   # two files, each with its own yes: covered, as decide che
         both, [], both, [], both, [], [], both, both, [], both, []]   # the newest word wins, whichever form it has
 
 
-SCOPE = {'each': _scope_each, 'unlogged': _scope_unlogged, 'later-no': _scope_later_no, 'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box}
+SCOPE = {'each': _scope_each, 'unlogged': _scope_unlogged, 'later-no': _scope_later_no, 'globs': _scope_globs, 'flag': _scope_flag, 'reask': _scope_reask, 'plan': _scope_plan, 'word': _scope_word, 'box': _scope_box, 'box-hand': _scope_box_hand}
 
 
 @pytest.mark.parametrize('check', list(SCOPE))

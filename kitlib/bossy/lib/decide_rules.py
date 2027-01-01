@@ -3,7 +3,7 @@ the rules store and its auto-answers (never deploy, data, prod or customer-visib
 (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verbs decide rules (standing_rules) and decide ask (ask_gap, standing_rule_answer,
 set_standing_rule_answer); no CLI of its own. Exit codes: none (library); standing_rules returns the verb's code.
-Sections: L21-123 patterns · L126-682 rules
+Sections: L21-123 patterns · L126-701 rules
 """
 import getpass, json, os, re
 import os.path as osp
@@ -305,18 +305,23 @@ def drop_rules_md():
 RULE_LOG_FROM = '2027-01-03'   # rules approved before carry no approval line
 
 
+def _rule_said(r):
+    return {'rule': rule_words(r), 'gate': _s(r.get('gate')), 'auto': bool(r.get('auto')), 'pick': _s(r.get('pick'))}
+
+
 def _log_rule(r):
-    log.write_log('decisions-log', f"rule-{r['status']}", {'id': r['id'], 'by': r.get('approvedBy'), 'rule': rule_words(r)})
+    log.write_log('decisions-log', f"rule-{r['status']}", {'id': r['id'], 'by': r.get('approvedBy'), **_rule_said(r)})
 
 
 def rule_in_force(r):
     """Approved; a newer one only when the decisions log's last line of it says so (a file written by hand has none)."""
-    if r.get('status') != 'approved':
+    if r.get('status') != 'approved' or r.get('until') and str(r['until']) < util.now().astimezone().date().isoformat():
         return False
     if str(r.get('approvedAt') or '') and str(r['approvedAt']) < RULE_LOG_FROM:
         return True
     rows = jsonio.read_jsonl(paths.kit_path('decisions-log'), contains=_s(r.get('id')))
-    return next((x.get('event') for x in reversed(list(rows)) if x.get('id') == r.get('id') and str(x.get('event')).startswith('rule-')), '') == 'rule-approved'
+    x = next((x for x in reversed(list(rows)) if x.get('id') == r.get('id') and str(x.get('event')).startswith('rule-')), {})
+    return x.get('event') == 'rule-approved' and all(x.get(k) == v for k, v in log.mask(_rule_said(r)).items())
 
 
 def save_standing_rules(rules):
@@ -339,7 +344,8 @@ def guidance_lines(ask, context='', most=3):
         if sc >= mn:
             hits.append((sc, r))
     hits.sort(key=lambda x: -x[0])
-    return [f"GUIDANCE {r['id']} (the owner's earlier word, no answer to this ask): {rule_words(r)}" for _sc, r in hits[:most]]
+    day = lambda r: f" of {str(r['approvedAt'])[:10]}" if r.get('approvedAt') else ''
+    return [f"GUIDANCE {r['id']} (the owner's earlier word{day(r)}, no answer to this ask): {rule_words(r)}" for _sc, r in hits[:most]]
 
 
 def find_standing_rule(rules, gate, words, min_=None):
@@ -423,6 +429,7 @@ def set_standing_rule_answer(ask_id, answer, by):
                 _log_rule(r)
             else:
                 r['status'] = 'rejected'
+                _log_rule(r)
         save_standing_rules(rules)
     if any(r.get('gate') == 'practice' for r in mine):
         from bossy.lib import practice
@@ -569,7 +576,7 @@ def _decide_ask(args):
     return (r.out or '').splitlines()
 
 
-def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False, rule='', pick='', text=''):
+def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False, rule='', pick='', text='', until=''):
     """Run `bossy.py decide rules`, print its lines, and return the exit code."""
     f = paths.kit_path('standing-rules', create=True)
     show = rule_words
@@ -580,10 +587,18 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
         if _crew(by):
             print("REFUSED decide rules: a standing rule is the owner's words; use -By owner (the coordinator relays them)")
             return 1
+        if not until and re.search(r'(?i)\b(until|today|tonight|this week)\b', text):
+            print('REFUSED decide rules: the words name an end: give it as -Until yyyy-mm-dd (the last day the rule holds)')
+            return 1
+        if until and not re.fullmatch(r'\d{4}-\d\d-\d\d', until):
+            print(f'decide rules: -Until {until} is no date (yyyy-mm-dd)')
+            return 2
         with locks.locked(f):
             rules = read_standing_rules()
             tr = {'id': _new_name('rule', text, 20), 'status': 'approved', 'gate': '', 'question': '', 'answer': '', 'text': text, 'evidence': [], 'words': [], 'auto': False,
                   'approvedAt': _stamp(), 'approvedBy': by, 'recordedBy': decisions.caller()}
+            if until:
+                tr['until'] = until
             rules.append(tr)
             save_standing_rules(rules)
             _log_rule(tr)
@@ -602,7 +617,10 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
             rules = read_standing_rules()
             hit = [r for r in rules if r.get('id') == rule]
             for r in hit:
+                ok = rule_in_force(r)
                 r['pick'] = pick
+                if ok:
+                    _log_rule(r)
             if hit:
                 save_standing_rules(rules)
         if not hit:
@@ -678,5 +696,6 @@ def standing_rules(propose=False, approve='', revoke='', by='owner', json_=False
     for r in all_:
         gate = f" [{r['gate']}]" if r.get('gate') else ''
         used = f" | used {r['used']}x" if r.get('used') else ''
-        print(f"{_s(r.get('status')).upper()} {r.get('id')}{gate}: {show(r)}{'' if r.get('auto') else ' (guidance)'} | evidence {', '.join(_s(x) for x in _list(r.get('evidence')))}{used}")
+        off = r.get('status') == 'approved' and not rule_in_force(r)   # ended, or no approval line for what it says now
+        print(f"{'NOT IN FORCE' if off else _s(r.get('status')).upper()} {r.get('id')}{gate}: {show(r)}{'' if r.get('auto') else ' (guidance)'} | evidence {', '.join(_s(x) for x in _list(r.get('evidence')))}{used}")
     return 0
