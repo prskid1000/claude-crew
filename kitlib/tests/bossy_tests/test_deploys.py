@@ -409,7 +409,7 @@ def test_a_deployed_answer_counts_for_the_task_it_names(kit_env, monkeypatch):
     monkeypatch.setattr(ds, 'deploy_heads', lambda names: heads.append(sorted(set(names))) or {'w': 'h1', 'v': 'h2'})
     monkeypatch.setattr(ds.tracker, 'get_task', lambda i, fresh=False: {'status': 'promoted'})
 
-    def bounded(skill, a):   # detached: the last round's answer comes back, this round's job starts
+    def bounded(skill, a, start=True):   # detached: the last round's answer comes back, this round's job starts
         if skill != 'pokey':
             return []
         was, last[0] = last[0], json.dumps([{'mr': a[2], 'target': 'stage', 'state': 'DEPLOYED' if a[2] == 'w!1' else 'NOT-DEPLOYED', 'detail': 'lacks it'}])
@@ -429,7 +429,7 @@ def test_a_deployed_answer_counts_for_the_task_it_names(kit_env, monkeypatch):
     was = {i: (x.get('liveAskedAt'), x.get('livePending')) for i, x in jsonio.read_tracking()['tasks'].items()}
     monkeypatch.setattr(ds, 'deploy_heads', lambda names: {'w': 'h8', 'v': 'h9'})
     monkeypatch.setenv('KIT_NOW', (datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=2)).isoformat())
-    ds.supervise_flags_deploys(auto_fix=True, sw=SimpleNamespace(within=sw.within, bounded=lambda skill, a: []))   # the job still runs: nothing was asked
+    ds.supervise_flags_deploys(auto_fix=True, sw=SimpleNamespace(within=sw.within, bounded=lambda *a, **k: []))   # the job still runs: nothing was asked
     assert {i: (x.get('liveAskedAt'), x.get('livePending')) for i, x in jsonio.read_tracking()['tasks'].items()} == was
 
 
