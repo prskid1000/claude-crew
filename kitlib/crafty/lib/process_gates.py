@@ -2,8 +2,8 @@
 devtools.py runs process_gate and process_docs over its own config. steps.policy.gates.<gate>: unset = pass · builtin:<name> · a command line
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
-Sections: L18-67 steps · L70-163 merge order · L166-410 gate · L413-575 process docs · L578-592 waits · L595-649 api budget ·
-  L652-1139 deploy words
+Sections: L18-79 steps · L82-175 merge order · L178-422 gate · L425-587 process docs · L590-604 waits · L607-661 api budget ·
+  L664-1151 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -26,8 +26,8 @@ def mr_only(cfg=None):
     return str(steps.step('steps.dev.merge', cfg=cfg)) == 'mr-only'
 
 
-def repo_mr_only(repo, cfg=None):
-    """'mr-only' set for this repo alone (steps.byRepo.<name or alias>); it adds the hold, an 'auto' there never lifts the general one."""
+def _repo_keys(repo, cfg=None):
+    """The steps.byRepo keys that name this repo (its name, path or an alias)."""
     n = _checkout_name(repo)
     rows = config.repos() if cfg is None else cfg.get('repos') or []
     row = next((r for r in rows if isinstance(r, dict) and n.lower() in [str(x).lower() for x in [r.get('name'), *(r.get('aliases') or [])]]), {})
@@ -35,7 +35,19 @@ def repo_mr_only(repo, cfg=None):
     al = (config.value('repoAliases', None) if cfg is None else cfg.get('repoAliases')) or {}
     names |= {str(a).lower() for a, v in al.items() if str(v).lower() in names}
     keys = dict.fromkeys(k for c in ([c for _, c in config.layers()] if cfg is None else [cfg]) for k in (c.get('steps') or {}).get('byRepo') or {})
-    return any(steps.step('steps.dev.merge', repos=[k], cfg=cfg) == 'mr-only' for k in keys if str(k).lower() in names)
+    return [k for k in keys if str(k).lower() in names]
+
+
+def repo_mr_only(repo, cfg=None):
+    """'mr-only' set for this repo alone (steps.byRepo.<name or alias>); it adds the hold, an 'auto' there never lifts the general one."""
+    return any(steps.step('steps.dev.merge', repos=[k], cfg=cfg) == 'mr-only' for k in _repo_keys(repo, cfg))
+
+
+def repo_step(key, repo, cfg=None, team=None):
+    """A gate's mode for this repo: the team's, or the repo's own (steps.byRepo) where that is stricter; modes are listed strictest first."""
+    modes = (steps.registry().get(key) or {}).get('modes') or []
+    got = [steps.step(key, cfg=cfg) if team is None else team, *(steps.step(key, repos=[k], cfg=cfg) for k in (_repo_keys(repo, cfg) if repo else ()))]
+    return min(got, key=lambda v: modes.index(v) if v in modes else len(modes))
 
 
 def some_repo_mr_only():

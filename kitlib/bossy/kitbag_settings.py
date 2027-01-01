@@ -33,7 +33,7 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-885 check · L888-1234 write · L1237-1256 moved
+Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-885 check · L888-1248 write · L1251-1270 moved
 """
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -1004,6 +1004,18 @@ def who_of(via):
     return 'owner-ui' if via == 'ui' else via if via in KIT_WRITERS else (os.environ.get('KIT_AGENT') or 'cli')
 
 
+def _unread(key, value, kind, repo):
+    """'' or why a byKind / byRepo value of a gate would change nothing: its readers ask for the team's, a repo's own only where stricter."""
+    if not (kind or repo) or not re.fullmatch(r'steps\.dev\.(merge|proof|local|precheck\..+)', key):
+        return ''
+    if kind or key in ('steps.dev.proof', 'steps.dev.local'):
+        return f"{key}: read for the whole team only, a {'kind' if kind else 'repo'} value changes nothing: set it without --kind / --repo"
+    modes, team = (catalog().get(key) or {}).get('modes') or [], str(kit_steps.step(key, kit=KIT_DIR))
+    if value in modes and team in modes and modes.index(value) > modes.index(team):   # modes: strictest first
+        return f"{key}: a repository's own {value} never lifts the team's {team}: nothing would change"
+    return ''
+
+
 def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='', via='cli', reset=False):
     """The one writer: validate, write the level's file at the key (or steps.byKind / byRepo), log. -> (0, msg, old) | (1|2, why, None)."""
     layer = layer or default_layer(key)
@@ -1015,7 +1027,8 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
         return 2, f'--level kit: {key} takes no byKind / byRepo and a step or param default lives in {STEPS_JSON} / {PARAMS_JSON}: edit the registry', None
     if layer == 'kit' and osp.normcase(osp.abspath(main_clone(KIT_DIR))) == osp.normcase(osp.abspath(KIT_DIR)):
         return 1, '--level kit: the live clone is read-only: set it in a kit worktree (kitlib/crafty/kit.example.json), then land it', None
-    bad = check_value(key, None if reset else value, decision, via, layer) or (org_ready() if layer in ('org', 'project') else '')
+    bad = check_value(key, None if reset else value, decision, via, layer) or ('' if reset else _unread(key, value, kind, repo))
+    bad = bad or (org_ready() if layer in ('org', 'project') else '')
     bad = bad or (org_pull() if layer in ('org', 'project') else '')
     if bad:
         return 1, bad, None
@@ -1050,7 +1063,8 @@ def set_setting(key, value, kind=None, repo=None, layer=None, decision='', why='
     kitlog('params-changes', 'change', {'key': key, 'ctx': (f'kind {kind}' if kind else f'repo {repo}' if repo else layer), 'from': old, 'to': None if reset else value,
                                         'why': '; '.join(x for x in (why, f'decision {decision}' if decision else '') if x), 'who': who_of(via), 'via': via})
     order = ('kit', 'org', 'user', 'machine')   # last wins; project always has a repo: no shadow
-    shadow = '' if kind or repo else next((n for n in reversed(order[order.index(layer) + 1:]) if cfg_at(raw_layer(n), key) is not None), '')
+    over = [n for n in order if n not in (layer, 'kit')] if reset else order[order.index(layer) + 1:] if layer in order else []   # a reset: a lower level counts too
+    shadow = '' if kind or repo else next((n for n in reversed(over) if cfg_at(raw_layer(n), key) is not None), '')
     msg = f'{key}{f" ({at})" if at != key else ""}: {json.dumps(old)} -> {"default" if reset else json.dumps(value)} in {osp.basename(path)}'
     return 0, msg + (f'; {shadow} ({osp.basename(layer_file(shadow))}) still sets it and wins' if shadow and not (kind or repo) else '') + (f'; {note}' if note else ''), old
 

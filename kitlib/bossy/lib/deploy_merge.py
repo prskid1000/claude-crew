@@ -953,6 +953,7 @@ def _branch(c):
         if int(ahead) == 0:
             print(f'nothing to merge: origin/{to} has all of {src} (worktree kept for the next merge)')
             return 0
+        _mark(wt, f"merging {os.getpid()} {util.git('rev-parse', 'HEAD', cwd=wt).out.strip()}")
         mo = util.git('merge', '--no-ff', '--no-commit', src, cwd=wt)
         util.emit(('\n'.join(x for x in (mo.out, mo.err) if x)).splitlines()[-3:])
         conf = [x for x in util.git('diff', '--name-only', '--diff-filter=U', cwd=wt).out.splitlines() if x]
@@ -982,6 +983,7 @@ def _branch(c):
             else:
                 left.append(f)
         if left:
+            _mark(wt, '')
             print('UNRESOLVED (deploy branch has its own changes): ')
             util.emit([f'  {f}' for f in left])
             print(f'Resolve in {wt} (a devy or a person: git add, crafty.py wt commit -Dir {wt} -NoStage; no push), then hand it back: the same deploy merge command again resumes this worktree, pushes {br} and opens the deploy MR; never push to {to}.')
@@ -990,8 +992,10 @@ def _branch(c):
         r = util.kit_cmd('dev', commit_args(wt, msg, c['prose_ok']))
         util.emit(r.out.splitlines())
         if not _ok(r):
+            _mark(wt, '')   # a person finishes it
             print(f'commit FAILED (hooks?) in {wt}')
             return 1
+        _mark(wt, f"made {util.git('rev-parse', 'HEAD', cwd=wt).out.strip()}")
     if c['check']:
         r = util.kit_cmd('dev', ['check', '-Dir', osp.join(wt, c['check'])])
         util.emit(r.out.splitlines())
@@ -1304,7 +1308,7 @@ def _branch_wt(repo, br):
 def deploy_reusable(repo, br, to):
     """An earlier merge's worktree on br, clean and with no commit outside origin/<to> (deploy_resolved fetched it), or ''."""
     p = _branch_wt(repo, br)
-    if not p or util.git('status', '--porcelain', cwd=p).out.strip():
+    if not p or util.git('status', '--porcelain', cwd=p).out.strip() and not _cut(p):
         return ''
     return p if util.git('rev-list', '--count', f'origin/{to}..HEAD', cwd=p).out.strip() == '0' or _pushed(p, br) or _no_typing(p) else ''
 
@@ -1316,13 +1320,44 @@ def _pushed(p, br):
     return util.git('rev-list', '--count', f'origin/{br}..HEAD', cwd=p).out.strip() == '0'
 
 
+def _mark(p, text=None):
+    """The kit's note in a merge worktree's own git folder: 'merging <pid> <head>' while it merges, 'made <sha>' once it committed.
+    text None reads it, '' drops it (the merge is a person's to finish)."""
+    f = util.git('rev-parse', '--git-path', 'kit-automerge', cwd=p).out.strip()
+    if not f:
+        return ''
+    f = osp.join(p, f)
+    if text:
+        with open(f, 'w', encoding='utf-8') as fh:
+            fh.write(text)
+    elif text == '':
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(f)
+    elif osp.isfile(f):
+        with open(f, encoding='utf-8') as fh:
+            return fh.read()
+    return ''
+
+
+def _cut(p):
+    """A run of the kit ended in the middle of its merge: nothing committed, its process gone (this one: its earlier call ended)."""
+    w = _mark(p).split()
+    if len(w) != 3 or w[0] != 'merging' or not w[1].isdigit() or int(w[1]) != os.getpid() and proc.pid_alive(int(w[1])):
+        return False
+    return util.git('rev-parse', 'HEAD', cwd=p).out.strip() == w[2]
+
+
 def _no_typing(p):
-    """Every commit of HEAD that no remote branch has is a merge git makes again from its two parents without a conflict: the kit's own, nothing a person typed."""
+    """Every commit of HEAD that no remote branch has is the kit's own, nothing a person typed: the one it noted (its own conflict
+    choices), else a merge git makes again from its two parents without a conflict."""
     own = util.git('rev-list', '--parents', 'HEAD', '--not', '--remotes', cwd=p)
     rows = [x.split() for x in own.out.splitlines() if x.strip()]
     if not _ok(own) or not rows or any(len(r) != 3 for r in rows):
         return False
+    noted = _mark(p).split()
     for c, a, b in rows:
+        if noted == ['made', c]:
+            continue
         made, has = util.git('merge-tree', '--write-tree', '--no-messages', a, b, cwd=p), util.git('rev-parse', f'{c}^{{tree}}', cwd=p)
         if not _ok(made) or not _ok(has) or made.out.strip() != has.out.strip():
             return False

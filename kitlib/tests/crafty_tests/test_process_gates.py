@@ -228,3 +228,11 @@ def test_raw_merge_on_a_held_repo_denied(monkeypatch):
         assert 'deploys to customers' in why(c), c
     assert 'deploys to customers' in why(f'cd C:\\x\\web\\\n{live}', 'PowerShell')   # a trailing backslash continues nothing there  # ref-ok: a typed command
     assert why(f'{ok} && glab api user -X GET') == why('glab mr -R grp/lib merge 7') == ''
+
+
+def test_a_repos_own_gate_mode_counts_only_when_stricter():
+    """N612: a precheck value saved for one repository was never read."""
+    from crafty.lib import process_gates as pg
+    cfg = lambda team, own: {'repos': [{'name': 'web', 'aliases': ['w']}], 'steps': {'dev': {'precheck': {'LINT': team}}, 'byRepo': {'w': {'steps.dev.precheck.LINT': own}}}}
+    ask = lambda team, own, repo='grp/web': pg.repo_step('steps.dev.precheck.LINT', repo, cfg(team, own))
+    assert [ask('warn', 'block'), ask('block', 'off'), ask('off', 'warn'), ask('warn', 'block', 'grp/api'), ask('warn', 'block', '')] == ['block', 'block', 'warn', 'warn', 'warn']

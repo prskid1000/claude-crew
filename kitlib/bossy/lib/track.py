@@ -908,6 +908,7 @@ class _Track:
                           key=lambda t: str(t.get('checkedAt') or ''))
         for i in [t['task'] for t in todo_ids]:
             self.run_one(i, ig)
+        self.released_taken_out(ig, (f['task'], ft) if f['task'] else ())
         if self.holds:
             self.say(f'HOLD: {self.holds} task(s) waiting for their review/fix round (-Detail lists them)')
         if self.merged:
@@ -1056,6 +1057,21 @@ class _Track:
         pin = next((h for r, h in (o.get('mergeHeads') or {}).items() if last(r) == last(dep)), '')
         r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'crafty', 'devtools.py'), 'merge', wt, dep.rsplit('!', 1)[-1], *(['--head', pin] if pin else [])], timeout=900)   # param-ok: hang bound
         return '\n'.join(x for x in ('' if pin else 'no reviewed head recorded, merged as it is now', r.out, r.err) if x)
+
+    def released_taken_out(self, ig, only=()):
+        """A released task's change taken out by a merged Revert MR: said each run, its record stays done."""
+        for o in jsonio.read_tracking()['tasks'].values():
+            tk = o.get('task')
+            if not o.get('done') or only and tk not in only:
+                continue
+            und = []
+            find_task_mrs(tk, recent=True, partial=True, undone=und)   # the repos' shared newest lists: no search per task
+            if new := [r for r in und if r not in (o.get('reverts') or [])]:
+                o['reverts'] = [*(o.get('reverts') or []), *new]
+                self.save(o, run=True)
+            if o.get('reverts') and (rv := taken_out(o, ig))[0] and rv[1] and not tracker.status_is(self.task_status(tk), 'closed'):
+                self.say(f"HOLD {tk}: released, and its change was taken out by {rv[0]}: bring it back with a new MR (bossy.py track add "
+                         f"-Task {tk} -Mrs <it>); no revert of this task: bossy.py track remove -Task {tk} -Mrs {rv[0]}")
 
     def run_one(self, i, ig):
         """Evaluate MR states, holds, and routes for a single tracked task."""

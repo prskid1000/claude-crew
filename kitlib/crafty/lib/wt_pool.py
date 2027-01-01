@@ -1024,11 +1024,11 @@ def resolve_wt_repo(rr):
 
 def wt_sync_skip(d, t):
     """Get-WtSyncSkip: the target touched none of this branch's files -> the skip line, else ''."""
-    from crafty.lib.process_gates import get_step
+    from crafty.lib.process_gates import repo_step
     th = git(d, 'diff', '--name-only', f'HEAD...origin/{t}')
     mine = _lines(git(d, 'diff', '--name-only', f'origin/{t}...HEAD'))
     theirs = _lines(th)
-    if th.code or not theirs or str(get_step('steps.dev.precheck.BEHIND')) != 'off' or str(host.repo_conf(_origin_name(d), 'mergeMethod', '') or '') == 'ff' \
+    if th.code or not theirs or str(repo_step('steps.dev.precheck.BEHIND', _origin_name(d))) != 'off' or str(host.repo_conf(_origin_name(d), 'mergeMethod', '') or '') == 'ff' \
             or any(x in mine for x in theirs):
         return ''
     return f"rebase skipped: origin/{t} changed {len(theirs)} file(s), none of this branch's: merge as is"

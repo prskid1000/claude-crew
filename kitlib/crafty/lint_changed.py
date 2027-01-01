@@ -7,7 +7,7 @@ hook's job); repos[].lint [{glob, run}] adds any other ({files}: quoted repo pat
 Skipped: the kit, a main checkout (linked worktrees only), steps.dev.precheck.LINT off, RAM under gate.keepFreeGB + 1 GB (the build gate's floor).
 Exit codes: 0 clean or skipped (hook: always 0, findings go back as a block reason, LINT warn: as context; git + tools share one 55 s deadline) · 1 findings · 2 usage · 3 not run (RAM, a tool crashed)
 · 4 no findings, but changed code files had no linter (LINT SKIPPED line).
-Sections: L21-124 context · L127-151 changed · L154-316 tools · L319-399 main
+Sections: L21-124 context · L127-151 changed · L154-316 tools · L319-408 main
 """
 import json, os, re, shlex, subprocess, sys, time
 import os.path as osp
@@ -322,9 +322,16 @@ def main(argv):
     def opt(k):
         return argv[argv.index(k) + 1] if k in argv and argv.index(k) + 1 < len(argv) else ''
     from _kit import steps
-    mode = steps.step('steps.dev.precheck.LINT')
-    if mode == 'off':
+    key = 'steps.dev.precheck.LINT'
+    mode, per_repo = steps.step(key), key in str((CFG.get('steps') or {}).get('byRepo') or '')
+    if mode == 'off' and not per_repo:
         return 0
+
+    def for_repo(root):
+        if not per_repo:
+            return mode
+        from crafty.lib.process_gates import repo_step
+        return repo_step(key, git(root, ['remote', 'get-url', 'origin']).strip())
     if opt('--dir'):
         d = osp.abspath(opt('--dir'))
         top = top_of(d)
@@ -334,6 +341,8 @@ def main(argv):
         if not git(top['root'], ['rev-parse', '-q', '--verify', opt('--base') + '^{commit}']).strip():   # every finding would be off its changed lines
             print(f"LINT not run: --base {opt('--base')} is no commit here (git fetch)")
             return 3
+        if for_repo(top['root']) == 'off':
+            return 0
         i = 0
         while not roomy():
             if i >= 12:
@@ -369,7 +378,7 @@ def main(argv):
         return 0
     file = osp.normpath(osp.join(j.get('cwd') or os.getcwd(), fp))
     top = top_of(osp.dirname(file)) if osp.exists(file) else None
-    if not top or not top['linked'] or is_kit_tree(top['root']):
+    if not top or not top['linked'] or is_kit_tree(top['root']) or (mode := for_repo(top['root'])) == 'off':
         return 0
     if not JS.search(file) and not PRETTY.search(file) and not any(isinstance(r, dict) and r.get('lint') for r in CFG.get('repos') or []) or not roomy():   # the RAM check last: 80 ms
         return 0

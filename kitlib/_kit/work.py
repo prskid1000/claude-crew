@@ -1,7 +1,7 @@
 """The work record (.state/work/<unit>.json): one file per unit of work, written part by part, so a cut loses at most the part in progress.
 A claim's key is <unit>[/<role>]#<n>-<token>; role `work` (one at a time, owns the place) or `review:<kind>`, which its parts carry as `role`. Fields: state.md `work-units`.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); Held = another agent has the claim, Lost = record unreadable.
-Sections: L20-96 record · L99-218 claims · L221-335 verbs"""
+Sections: L20-96 record · L99-218 claims · L221-337 verbs"""
 import contextlib, glob, json, os, os.path as osp, re, secrets, threading
 
 from . import proc
@@ -275,6 +275,8 @@ def note(row, part='', proof='', result='', place=None, next_='', gone='', reviv
             rec['last'] = dict(c)
         return ''
     except (Held, Lost, OSError, KeyError, ValueError, RuntimeError) as e:
+        if isinstance(e, Held) and place and (part or next_ or now):   # a refused place never costs the finished part
+            return note(row, part, proof, result, None, next_, gone, revive, **now) or f'work record: part saved, place not: {e}'
         return f'work record not written: {e}'
 
 
