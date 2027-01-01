@@ -1,11 +1,12 @@
 """Task clock: each task's elapsed time from first kit
 call -> done (owner 2026-11-25: every task under budget.taskMinutes). The verbs in crafty/vocab.json clockPhases write a start and an
 end row of their phase (_kit.cli.clock_phase). Per task: elapsed (time with a live agent), the phase it is in, minutes
-per phase, MR opened, done. supervise: ACT past budget.taskMrMinutes with no MR or past budget.taskMinutes not done, naming the
-blocker phase; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
+per phase, MR opened, done. supervise: a task past budget.taskMrMinutes with no MR or past budget.taskMinutes not done is an ACT naming
+the blocker phase only when its current step runs far over that step's usual time (step_limits; owner 2027-01-01), the others share one
+WATCH line; WATCH investigating past budget.investigateMinutes. The page: each Delivery task row (bossy.lib.outcomes).
 Usage: task_clock(now) · hooks 'supervise_flags' · format_cell / clock_line (page).
 Exit codes: none (library).
-Sections: L19-162 clock · L165-217 flags · L220-249 page"""
+Sections: L20-163 clock · L166-242 flags · L245-274 page"""
 import datetime, html, re
 import os.path as osp
 
@@ -162,7 +163,24 @@ def task_clock(at=None, hours=24.0, rows=None, board=None):
     return out
 
 
-# ---- flags: one ACT per task over budget, its blocker phase and the coordinator's move
+# ---- flags: one ACT per stuck task over budget, its blocker phase and the coordinator's move; one WATCH line for the rest
+def step_limits(floor, rows=None, at=None):
+    """{step: minutes from which it counts as stuck}: twice the time 9 of 10 of its stays took in the last 7 days, at least floor, at most 4 x floor
+    (merge: some stay open for days); a step with under 20 stays has no row = floor."""
+    at = at or util.now()
+    rows = list(log.read_log(['clock'], at - datetime.timedelta(days=7))) if rows is None else rows
+    last, stays = {}, {}
+    for r in sorted((r for r in rows if r.get('task') and r.get('phase') and util.parse_at(r.get('at'))), key=lambda r: util.parse_at(r['at'])):
+        p, t, ra = str(r['phase']), str(r['task']), util.parse_at(r['at'])
+        p = p if r.get('event') == 'start' else NEXT.get(p, p)
+        was, since = last.get(t, (None, None))
+        if was != p:
+            if was:
+                stays.setdefault(was, []).append((ra - since).total_seconds() / 60)
+            last[t] = (p, ra)
+    return {p: min(max(floor, 2 * sorted(v)[int(len(v) * .9)]), 4 * floor) for p, v in stays.items() if len(v) >= 20}
+
+
 def clock_move(c, pending):
     """Return task clock wait/move timing delta `{wait, move}`."""
     dec = next((d for d in pending or [] if d and (str(d.get('task') or '') == c['task'] or (c['agent'] and str(d.get('agent') or '') == c['agent']))), None)
@@ -190,13 +208,13 @@ def clock_move(c, pending):
     return {'wait': str(n), 'move': f"Read {who}'s transcript tail; unblock that phase"}
 
 
-def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None, sw=None):
-    """Supervise hook: raise budget/stall flags from the task clock; none for the agents the usage limit stopped at once (one flag names them)."""
+def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None, sw=None, limits=None):
+    """Supervise hook: raise budget/stall flags from the task clock: over budget and its step stuck = ACT, over budget only = one line for all; none for the agents the usage limit stopped at once (one flag names them)."""
     from bossy.lib.supervise_flags import cut_together
     lim = {re.sub(r' \([^)]*\)$', '', str(r.get('name'))) for r in cut_together(getattr(sw, 'rows', None))}
     cap_t, cap_m, cap_i = util.fparam('budget.taskMinutes'), util.fparam('budget.taskMrMinutes'), util.fparam('budget.investigateMinutes')
     cs = sorted((c for c in (clock if clock is not None else task_clock(at)) if not c['done'] and not c['idle']), key=lambda c: -c['min'])
-    grace = util.fparam('budget.mergeGraceMinutes')
+    grace, slow = util.fparam('budget.mergeGraceMinutes'), []
     for c in cs:
         if c['agent'] and c['agent'] in lim or c['now'] == 'merge' and c['nowMin'] < grace:
             continue   # merge: merged, its tracker task not registered yet
@@ -207,11 +225,18 @@ def supervise_flags_task_clock(auto_fix=False, pending=None, at=None, clock=None
         ph = f"{c['now']} {int(c['nowMin'])} min, waits on {mv['wait']}"
         gate = {'agent': c['agent'], 'run': c['run']} if c['agent'] else {'task': c['task']}
         if over:
+            limits = step_limits(cap_t or cap_m, at=at) if limits is None else limits
+            if c['nowMin'] < limits.get(c['now'], cap_t or cap_m):
+                slow.append(f"{tid} {int(c['min'])} min ({c['now']} {int(c['nowMin'])})")
+                continue
             yield {'level': 'ACT', 'what': f"TASK CLOCK {tid}: {over}; now {ph} ({c['agent']})", 'kind': 'TASK CLOCK', 'who': f"{c['agent']} ({c['run']}), task {c['task']}",
                    'age': f"{int(c['min'])} min", 'problem': f'{over}; {ph}', 'action': mv['move'], 'gate': gate}
         elif cap_i > 0 and c['now'] == 'investigate' and c['nowMin'] >= cap_i:
             yield {'level': 'WATCH', 'what': f"TASK CLOCK {tid}: investigating {int(c['nowMin'])} min (time-box {_n(cap_i)}) ({c['agent']})", 'kind': 'TASK CLOCK',
                    'who': f"{c['agent']}, task {c['task']}", 'age': f"{int(c['min'])} min", 'problem': 'investigate past its time-box', 'action': mv['move'], 'gate': gate}
+    if slow:   # longest first: what it is on now is not stuck
+        yield {'level': 'WATCH', 'what': f"TASK CLOCK over target, no step stuck: {len(slow)} task(s): {', '.join(slow[:5])}{f', +{len(slow) - 5} more' if len(slow) > 5 else ''}",
+               'kind': 'TASK CLOCK', 'problem': f'{len(slow)} task(s) over target, their steps in their usual time', 'action': 'nothing: a stuck step rings by itself'}
 
 
 _n = fmt.ps_num   # a number, 90 not 90.0
