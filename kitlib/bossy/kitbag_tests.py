@@ -487,7 +487,7 @@ def dead_refs(kit, texts):
     out = {}
     for a, t in texts.items():
         refs = {'/'.join(re.findall(r'''['"]([\w.-]+)['"]''', g)) for g in PATH_REF.findall(t)}
-        miss_p = sorted({p for p in refs if re.match(r'(skills|workflows|agents|hooks|docs|rules|\.githooks)/.+\.\w+$', p) and p not in files
+        miss_p = sorted({p for p in refs if re.match(r'(skills|workflows|agents|hooks|docs|rules|kitlib|\.githooks)/.+\.\w+$', p) and p not in files
                          and not re.search(r'[*<>{]|\.local\.|/x\.|example', p)})
         miss_f = sorted({f'{m}.{f}' for m, f in FN_CALL.findall(t) if f not in defs})
         if miss_p or miss_f:

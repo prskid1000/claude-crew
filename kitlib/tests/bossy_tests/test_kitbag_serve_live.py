@@ -226,6 +226,10 @@ def test_ensure_starts_a_down_server_restarts_a_late_sweep(sv, monkeypatch, kitb
     monkeypatch.setattr(sv, 'start', lambda wait=True: did.append('start') or 'STARTING')
     monkeypatch.setattr(sv, 'stop', lambda: did.append('stop') or True)
     monkeypatch.setattr(sv, 'server_url', lambda: '')
+    monkeypatch.setattr(sv, '_state', lambda: {'port': 1, 'pid': 0})
+    monkeypatch.setattr(sv, '_alive', lambda st, t=1.0: True)
+    assert sv.ensure() == 'UP (busy) http://127.0.0.1:1/' and not did   # a slow answer is not "down"
+    monkeypatch.setattr(sv, '_alive', lambda st, t=1.0: False)
     assert sv.ensure() == 'STARTED: it was down' and did == ['start']
     up = iter(['http://x/', 'http://x/'] + [''] * 5)
     monkeypatch.setattr(sv, 'server_url', lambda: next(up, ''))

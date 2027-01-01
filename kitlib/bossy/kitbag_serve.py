@@ -23,7 +23,7 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L31-120 core · L123-293 routes · L296-522 events · L525-775 lifecycle
+Sections: L31-120 core · L123-293 routes · L296-522 events · L525-781 lifecycle
 """
 import contextlib, json, os, re, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -702,17 +702,23 @@ def ensure(wait_stop=10.0):
     """tick.py and the session heartbeat: 'UP <url>'; down -> 'STARTED'; up with a late sweep -> stopped, started again, 'RESTARTED: <why>'
     ('RESTART FAILED: ...' when it refuses the stop or still answers wait_stop s after it)."""
     if not server_url():
+        st = _state()
+        if st.get('port') and _alive(st, 5):   # busy: an answer later than server_url waits is not "down"
+            return f'UP (busy) http://127.0.0.1:{st["port"]}/'
         start(wait=False)
         return 'STARTED: it was down'
     why = sweep_late()
     if not why:
         return f'UP {server_url()}'
+    pid = _state().get('pid')
     if not stop():
         return f'RESTART FAILED: {why}; the server refused the stop (kitbag.py serve status)'
+    from _kit.proc import pid_alive
+    still = lambda: server_url() or (pid and pid_alive(pid))   # the process, not silence: a busy old server still holds its lock
     end = time.time() + wait_stop
-    while server_url() and time.time() < end:   # flow: bounded by wait_stop
+    while still() and time.time() < end:   # flow: bounded by wait_stop
         time.sleep(0.25)
-    if server_url():
+    if still():
         return f'RESTART FAILED: {why}; the old server still answers {wait_stop:g} s after its stop (kitbag.py serve status)'
     start(wait=False)
     return f'RESTARTED: {why}'
