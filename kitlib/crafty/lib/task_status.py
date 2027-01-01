@@ -1,7 +1,7 @@
 """Tracker status roles: the fixed roles, the transition table, live names per scope, status writes and parent sync (moved from
 task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-568 status roles"""
+Sections: L17-576 status roles"""
 import os, re, sys
 import os.path as osp
 
@@ -408,6 +408,12 @@ def send_queued_status(id, status, back=''):
     return r
 
 
+def kit_wrote(id, status):
+    """finalize reads it: the kit's own status write is no person's move."""
+    from _kit.paths import kit_stamp
+    update_task_index(id, lambda x: x.update(kitStatus=status, kitStatusAt=kit_stamp()))
+
+
 def complete_status_write(id, status, r, was, back):
     """this process's memo, the round's owner, inTestAt, then the parent follows its children."""
     from _kit.paths import kit_stamp
@@ -419,7 +425,7 @@ def complete_status_write(id, status, r, was, back):
     try:
         tf = task_file(id)
         x0 = _d(read_state(tf))
-        update_task_index(id, lambda x: x.__setitem__('kitStatus', status))   # finalize: the kit's own write is no person's move
+        kit_wrote(id, status)
         cur = tracker_status_key(_s(was.get('status')), _s(was.get('list'))) if was.get('status') else ''
         if (status == 'failedTesting' or back_reopen(status, cur, back)) and open_subtasks(was):   # the rollup never lifts a QA reopen; a subtask's move does; out of failed testing its fix
             update_task_index(id, lambda x: x.__setitem__('backAt', kit_stamp()))
@@ -556,6 +562,8 @@ def sync_tracker_parent(child_id='', child_status='', parent_id='', new_child=Fa
         if dry_run:
             return plan
         r = tracker.write('status', parent_id, asked if back else t, lambda: tracker._set_status_raw(parent_id, t, _s(p.get('list'))), back, was=_s(p.get('status')))   # queued: the role he asked, dropped when somebody moved it since
+        if not re.match(r'^QUEUED', _s(r)):
+            kit_wrote(parent_id, t)
         if at and (failed or back) and not _s(r).startswith('QUEUED'):   # queued: its replay asks again
             update_task_index(parent_id, lambda x: x.pop('backAt', None))
         write_log('calls', 'parent-status', {'task': parent_id, 'from': _s(p.get('status')), 'to': t})
