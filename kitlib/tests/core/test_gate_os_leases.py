@@ -19,7 +19,11 @@ from conftest import SRC
 DEAD = 2 ** 22 + 7   # a pid no process holds here
 
 
-def test_read_for_write_raises_when_the_read_is_refused(tmp_path, monkeypatch):
+def test_read_for_write_never_loses_what_a_file_held(tmp_path, monkeypatch):
+    f = tmp_path / 's.json'
+    assert jsonio.read_for_write(str(f)) == {}
+    f.write_text('{"a":1')
+    assert jsonio.read_for_write(str(f)) == {} and jsonio.read_text(f'{f}.bad') == '{"a":1'
     def refused(read, path):
         raise PermissionError(13, 'held', path)
     monkeypatch.setattr(jsonio, 'unheld', refused)
