@@ -34,6 +34,7 @@ def test_events_capture_off_stop_needs_out_and_writes_the_sidecar(tmp_path, monk
     calls, stopped = [], []
     monkeypatch.setattr(ev, 'exe', lambda path, args=(), timeout=120, cwd=None: calls.append(args) or [])
     monkeypatch.setattr(ev, 'stop_process', stopped.append)
+    monkeypatch.setattr(ev, '_is_adb', lambda pid: True)
     ev.events('start', serial='emulator-5554')
     assert 'lane event capture is off' in capsys.readouterr().out and not calls
     c['events'] = True
@@ -64,8 +65,15 @@ def test_a_second_start_ends_the_first_capture_and_keeps_the_tap_setting(tmp_pat
         return []
     monkeypatch.setattr(ev, 'exe', exe)
     monkeypatch.setattr(ev, 'stop_process', stopped.append)
+    monkeypatch.setattr(ev, '_is_adb', lambda pid: True)
     monkeypatch.setattr(ev, 'start_detached', lambda *a, **k: next(pids))
     ev.events('start', serial='emulator-5554')
     ev.events('start', serial='emulator-5554')
     ev.events('stop', serial='emulator-5554', out=str(tmp_path / 'r.mp4'))
     assert stopped == [11, 12, 21, 22] and on['touch'] == '0'
+    pids, stopped[:] = iter([31, 32]), []
+    monkeypatch.setattr(ev, 'start_detached', lambda *a, **k: next(pids))
+    on['touch'] = '1'
+    ev.events('start', serial='emulator-5554')   # the finished capture left nothing to end or restore
+    ev.events('stop', serial='emulator-5554', out=str(tmp_path / 'r.mp4'))
+    assert stopped == [31, 32] and on['touch'] == '1'
