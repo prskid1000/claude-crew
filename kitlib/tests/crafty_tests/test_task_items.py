@@ -239,6 +239,7 @@ def test_text_nobody_can_place_is_never_overwritten(live_text, monkeypatch, caps
 def test_one_bug_per_key_whichever_command_opened_it(live_text, monkeypatch, capsys):
     """N356: tracker create -Key and tracker bug -Key find each other's task, in any list state and under any title; create never writes over the other's text."""
     from _kit import tracker
+    from _kit.ask_bugs import key_file
     from crafty.lib import tracker_verb as tv
     said, made, new = [], [], tracker.new_task
     monkeypatch.setattr(tracker, 'url', lambda i: f'https://h/{i}')
@@ -255,12 +256,21 @@ def test_one_bug_per_key_whichever_command_opened_it(live_text, monkeypatch, cap
     assert got['reused'] and 'comment' in got['textKept'] and len(made) == 2 and live_text['NEW'] == was and said[-1][0] == 'NEW' and said[-1][2] == 'Seen 2 times.', (got, made, said)
     create('watch-dev-b', 'Seen 3 times.', '-Force')
     assert live_text['NEW'] == was and len(made) == 2   # -Force drops lines of a text create wrote, never the other command's section
+    for n, key in enumerate(('watch-prod-GET /api/x/', 'watch-' + 'k' * 90, 'watch-' + 'k' * 300), 3):   # a key `tracker bug` cleans or shortens in its section
+        create(key, 'Seen 1 time.')
+        assert bug(key, 'saw it')['action'] == 'appended' and len(made) == n, key
+    del made[2:]
+    os.remove(key_file('watch-dev-b'))   # opened on another machine: found by its mark, then known here too
+    live_text['NEW'] = was
+    with monkeypatch.context() as mp:
+        mp.setattr(tracker, 'get_tasks', lambda *a: [{'id': 'NEW', 'name': '[Bug] saw that again'}])
+        assert bug('watch-dev-b', 'saw that')['id'] == 'NEW'
+    assert create('watch-dev-b', 'Seen 4 times.')['reused'] and len(made) == 2
     monkeypatch.setattr(tracker, 'status_is', lambda *a: True)   # closed: a new one
     assert bug('watch-dev-b', 'saw it anew')['action'] == 'created' and len(made) == 3
     monkeypatch.setattr(tracker, 'DRY', True)
     bug('watch-dev-c', 'dry')
     monkeypatch.setattr(tracker, 'DRY', False)
-    from _kit.ask_bugs import key_file
     assert not os.path.exists(key_file('watch-dev-c')) and os.path.exists(key_file('watch-dev-b'))
 
 

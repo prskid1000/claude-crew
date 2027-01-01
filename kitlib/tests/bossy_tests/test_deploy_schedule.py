@@ -215,6 +215,10 @@ def test_ssh_deploy_run_times_itself(kit_env, kit_conf, monkeypatch, capsys):
     jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}]}))
     assert ds.watch(['env-s'], [], [], 5) == 1
     assert 'NO JOB web -> env-s: pipeline 5, job deploy* not started (8 manual)' in capsys.readouterr().out and jsonio.read_json(f)['items'][0]['status'] == 'running'
+    for other, want in (({'status': 'pending'}, 'START api'), ({'status': 'failed', 'recorded': False}, 'FAILED api')):   # the same look also judges the other items
+        jsonio.write_atomic(f, json.dumps({'envs': ['env-s'], 'items': [{**it, 'name': 'web', 'repo': 'web', 'kind': 'ci-job', 'job': 'deploy*', 'sha': full}, {**it, 'name': 'api', 'repo': 'api', 'kind': 'ci-job', 'mrs': [], 'gates': [], **other}]}))
+        ds.watch(['env-s'], [], [], 0)
+        assert 'NO JOB web' in (o := capsys.readouterr().out) and want in o and jsonio.read_json(f)['items'][0]['noJob'], o
     monkeypatch.setattr(ds.host, 'invoke', lambda verb, a, **k: [{'name': 'build', 'status': 'failed'}, {'id': 3, 'name': 'deploy-stg', 'status': 'skipped'}] if verb == 'ci.jobs' else [{**run, 'status': 'failed'}])
     ds.watch(['env-s'], [], [], 0)   # a build failed before the deploy job: FAILED, never NO JOB
     assert 'FAILED web -> env-s' in (o := capsys.readouterr().out) and 'NO JOB' not in o
