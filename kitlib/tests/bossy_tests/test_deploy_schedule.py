@@ -423,8 +423,13 @@ def test_a_busy_host_waits_instead_of_a_failed_deploy(kit_env, kit_conf, monkeyp
         says[:], asked[:] = answers, []
         ds.watch(['env-h'], [], [], minutes)
         return capsys.readouterr().out
-    plan()
     busy = ['BUSY=1', 'LIVE=turn 7']
+    for answer, want in ((busy, 'start when its host is free'), (['IDLE=1'], 'start now')):   # the first start too
+        says[:], asked[:] = [answer], []
+        ds.schedule(['env-h'], [], [], [], [], '', '')
+        out = capsys.readouterr().out
+        assert f'api -> env-h: {want}' in out and ('HOST BUSY env-h' in out) == (answer is busy), out
+    plan()
     out = watch([busy])
     assert re.search(r'HOST BUSY env-h, retry \d\d:\d\d: live work on h1 \(turn 7\)', out) and 'START' not in out and len(asked) == 1 and asked[0][1] <= 60 and 'h1' in asked[0][0], out
     assert jsonio.read_json(f)['items'][0]['status'] == 'pending'

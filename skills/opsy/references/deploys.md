@@ -63,7 +63,7 @@ A person says `deploy <env>`. `deploy.trigger: ask` only: supervise DEPLOY ASK -
      delete; `deploy.schedule.breakingMigrationRx`) = strict (starts only once the producer's deploy succeeded, never on
      the predicted clock), additive (add column / table / index) = the p50 edge (runs in parallel).
    - `deploy watch -Env <env> -Started <name | target>=<sha>`: one bounded loop; DONE when the deploy job succeeds and the
-     target holds the sha (`NOT LIVE`, `HOST BUSY`: watch again; `NO JOB`: the job is manual or missing, it returns).
+     target holds the sha (`NOT LIVE`: watch again; `HOST BUSY`: as it says; `NO JOB`: the job is manual or missing).
      Post-deploy tests (e2e) are reported apart, never waited for, never gate verify or record.
 3. `bossy.py deploy record -Env <target>[,<target>..] -Mrs <refs> -By <who>`: each a `repos[].deploys` target name (one
    per host deployed), never a host group.

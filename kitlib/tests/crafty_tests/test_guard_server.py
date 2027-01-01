@@ -271,6 +271,28 @@ def test_a_late_warm_answer_counts_while_the_cold_guard_runs(tmp_path):
     assert not [p for p in psutil.process_iter(['cmdline']) if name in (p.info['cmdline'] or [])]   # the cold guard ended with it
 
 
+def test_a_late_answer_that_cannot_go_out_blocks_the_call(monkeypatch):
+    """The late answer's thread holds the lock: what fails there must end the call, or the main thread waits for ever."""
+    import types
+    import guard_client as c
+
+    def fails(*a):
+        raise PermissionError(5, 'denied')
+    ends = []
+    monkeypatch.setattr(c, 'COLD', [types.SimpleNamespace(kill=fails)])
+    monkeypatch.setattr(c, 'warm_answer', lambda res: (0, 'yes', ''))
+    monkeypatch.setattr(c.os, '_exit', ends.append)
+    monkeypatch.setattr(c, '_exit', lambda *a: ends.append(a))
+    done = types.SimpleNamespace(join=lambda: None)
+    c._late(done, {}, threading.Lock())
+    assert ends[0] == (0, 'yes', '')   # the cold guard would not die: the answer still goes out
+    ends[:] = []
+    monkeypatch.setattr(c, '_exit', fails)
+    with contextlib.suppress(PermissionError):
+        c._late(done, {}, threading.Lock())
+    assert ends == [2]
+
+
 def test_a_frozen_client_does_not_hold_the_warm_guard(kit_env, monkeypatch):
     """One caller that connects and sends nothing blocked the one-at-a-time server for every other call."""
     from multiprocessing.connection import Client
@@ -316,7 +338,7 @@ def test_the_next_server_logs_what_the_last_one_hung_on(tmp_path, monkeypatch):
     f.write_text('', encoding='utf-8')
     guard_server._slow_rule(str(f))   # a server that hung on nothing
     lib = osp.join(osp.dirname(guard_server.__file__), 'lib', 'guard_rules.py')
-    f.write_text(f'Timeout (0:00:30)!\nThread 0x1 (most recent call first):\n  File "C:\\py\\re.py", line 5 in search\n  File "{lib}", line 41 in merge_rule\n  File "{lib}", line 9 in run\n', encoding='utf-8')
+    f.write_text(f'Timeout (0:00:30)!\nThread 0x1 (most recent call first):\n  File "{guard_server.__file__}", line 164 in watchdog\nThread 0x2 (most recent call first):\n  File "C:\\py\\re.py", line 5 in search\n  File "{lib}", line 41 in merge_rule\n  File "{lib}", line 9 in run\n', encoding='utf-8')
     guard_server._slow_rule(str(f))
     assert said == [{'event': 'slow-rule', 'why': 'guard_rules.py:41 merge_rule < guard_rules.py:9 run'}]
 
