@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-25 base · L28-61 value formatting · L64-80 lane names in shown text · L83-97 process / lease / pool helpers ·
-  L100-391 verb helpers · L394-510 the verb · L513-762 verb bodies · L765-1236 service verb bodies · L1239-1259 entry verbs"""
+  L100-400 verb helpers · L403-519 the verb · L522-771 verb bodies · L774-1250 service verb bodies · L1253-1273 entry verbs"""
 import datetime, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -140,6 +140,12 @@ def exit_request(r):
         raise SystemExit(1)
 
 
+def _gave_up(sv):
+    """the kit tries a failed service no more: 3 failures in 30 min, or a config error"""
+    recent = [t for t in sv.get('restarts') or [] if t and (clock.minutes_since(t) or 0) < 30]
+    return len(recent) >= 3 or ': config: ' in str(sv.get('why') or '')
+
+
 def wait_until(e, st_want, names, sec):
     """Poll status until all named services reach st_want, raising SystemExit(1) on failure or timeout."""
     from _kit.os_ import wait_change
@@ -153,7 +159,10 @@ def wait_until(e, st_want, names, sec):
         STATUS_SNAP = os_.proc_snap()
         bad = [x for x in show_status(e, True)['services'] if x['service'] in want and not _s(x['state']).lower().startswith(st_want.lower())]
         why[0] = ', '.join(f"{x['service']} {_s(x['state'])}" for x in bad)
-        return 'ok' if not bad else 'failed' if [x for x in bad if x['state'] == 'failed'] and st_want != 'failed' else None
+        if not bad:
+            return 'ok'
+        sv = state.read_state(e)['services']
+        return 'failed' if st_want != 'failed' and [x for x in bad if x['state'] == 'failed' and _gave_up(sv.get(x['service']) or {})] else None
     got = wait_change(step, [osp.dirname(state.state_file(e))], sec, 5, backstop=15, min_gap=2)   # localenv holds every env's state
     if got == 'ok':
         _say(f"[{e}] {', '.join(want)}: {st_want}")
@@ -216,7 +225,7 @@ def wait_up(e, names, wait=None):
         if msg != said[0]:
             print(f'[{e}] {msg}')
             said[0] = msg
-        failed = [n for n in down if sv(n).get('status') == 'failed' and len([t for t in (sv(n).get('restarts') or []) if t and (clock.minutes_since(t) or 0) < 30]) >= 3]
+        failed = [n for n in down if sv(n).get('status') == 'failed' and _gave_up(sv(n))]
         if failed:
             print(f"[{e}] {', '.join(failed)} failed 3 times: see envy.py logs -Env {e} -Service {failed[0]}")
             return 'failed'
@@ -1029,13 +1038,18 @@ def _v_promote(p):
     _say(f"[{e}] {br} promoted locally in {', '.join(o['hit'])} (release {_s(state.read_state(e)['release'].get('n'))})")
 
 
+def _task_key(agent, pid=0):
+    """one lease per task run: the first run to end leaves the second's in place"""
+    return f'{agent}/task/{pid or os.getpid()}'
+
+
 def _v_task(p):
     e, ag, tk = p['e'], state.AGENT, p['task']
     tasks = config.get_env_cfg(e).get('tasks') or {}
     t = tasks.get(tk) if isinstance(tasks, dict) else None
     if not t:
         raise RuntimeError(f"env {e} has no task '{tk}' ({', '.join(tasks) if isinstance(tasks, dict) else ''})")
-    rn, key = config.repo_of(e, t), f'{ag}/task'
+    rn, key = config.repo_of(e, t), _task_key(ag)
     state.wake_deferred(e, until_done=True)
     until, o = _now_add(WAIT), {}
     while True:   # write-ok: update_state skips an unchanged state; lease seen moves once a minute

@@ -1,6 +1,6 @@
 """envy daemon: background env loop, train worker, start worker, and AOT worker.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-772 train worker · L775-970 restore and record · L973-1403 entry"""
+Sections: L18-53 small helpers · L56-113 _kit stand-ins · L116-772 train worker · L775-970 restore and record · L973-1412 entry"""
 import contextlib, datetime, json, math, os, sys, time, traceback, types, uuid
 import os.path as osp
 
@@ -823,7 +823,7 @@ def run_restore(st, req, reqs=None):
         refuse('; '.join(list(plan['refused'])[:3]))
         return
     all_ = [s['name'] for s in config.env_services(e) if config.managed(s)]
-    holders = [k for k in st['leases'] if k != req.get('agent') and k != f"{req.get('agent')}/task"]
+    holders = [k for k in st['leases'] if k != req.get('agent') and not k.startswith(f"{req.get('agent')}/task")]
     if holders:
         state.send_lease_notice(e, holders, f"restore of {e} to mark {m.get('name')} starting: pause your checks; resume after 'restore done'")
         state.PREEMPTED = holders
@@ -1300,6 +1300,11 @@ def _loop_stop_idle(e, st, need, pressure):
         if not idle:
             break
         for s in (idle[:1] if pressure else idle):
+            now = state.read_state(e)   # a stop takes long: somebody may have been given it since
+            taken = [l for k in ('leases', 'holds') for l in now.get(k, {}).values() if s['name'] in config.closure(e, list((l or {}).get('services') or []))]
+            if taken:
+                idle_block = [*(idle_block or []), s['name']]
+                continue
             why = state.idle_why(procs.grace_min(e, s), pressure)
             say(f"stopping {s['name']}: {why}")
             procs.stop_svc(e, s, why)
@@ -1311,7 +1316,7 @@ def _loop_stop_idle(e, st, need, pressure):
 
 def _loop_start_needed(e, lp, st, need, block):
     """A start worker for each needed service that is down (crashes restart with backoff); (the state after, a service needs a build)."""
-    needs_build = False
+    needs_build = []
     for s in [s for s in config.env_services(e) if config.managed(s)]:
         n = s['name']
         x = _svcs(st).get(n)
@@ -1319,7 +1324,7 @@ def _loop_start_needed(e, lp, st, need, block):
             continue
         x = _loop_need_mark(e, x, n, list(need[n]))
         go = _loop_start_gate(e, lp, st, s, x, need[n], block)
-        needs_build = needs_build or go == 'build'
+        needs_build += [n] if go == 'build' else []
         if go != 'start':
             continue
         wpid = procs.start_pwsh(['_daemon', '-Env', e, '-Start', n, '-Release', str(int(_rel(st).get('n') or 0)), '-Artifact', str(x.get('artifact') or '')],
@@ -1376,14 +1381,18 @@ def _loop_start_gate(e, lp, st, s, x, nw, block):
     return 'start'
 
 
-def _loop_queue_refresh(e, st):
+def _loop_queue_refresh(e, st, names=()):
     """A needed service has no build yet and nothing is queued or running: queue a controller refresh."""
     if st.get('train') or [r for r in st['requests'] if r.get('status') not in ('done', 'deferred')]:
         return
+    last, names = st.get('refreshFor') or {}, sorted(names)
+    if names and last.get('names') == names and _ago(last.get('at')) < 30:
+        return   # its build failed: again in 30 min, a deploy or `refresh` builds at once
     rid = uuid.uuid4().hex[:8]
 
     def ch(z):
         z['requests'] = list(z['requests']) + [{'id': rid, 'kind': 'refresh', 'agent': 'controller', 'at': config.now(), 'status': 'queued'}]
+        z['refreshFor'] = {'names': names, 'at': config.now()}
     state.update_state(e, ch)
     say('queued a refresh: a needed service has no build yet')
 

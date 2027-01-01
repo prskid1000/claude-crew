@@ -295,3 +295,38 @@ def test_a_roll_back_forgets_the_kept_build(monkeypatch):
     c = types.SimpleNamespace(e='shop', notes=[], prev_svc={'api': {'release': 1}}, env_repos={'api': {}}, cur={'api': []}, st={})
     daemon._train_restart_previous(c, 'api', [{'name': 'api'}])
     assert st['prevSvc'] == {'web': {'release': 1}} and not c.notes
+
+
+def test_a_merged_column_keeps_its_values_and_a_masked_address_fits(tmp_path):   # N328 N329
+    from envy.adapters import db_flashback as fb
+    want = [{'table': 'person', 'kind': 'column', 'columns': ['first', 'last']}]
+    for name, text in (('m.xml', '<mergeColumns tableName="person" column1Name="first" column2Name="last" finalColumnName="full"/>'),
+                       ('m.json', '{"changeSet": {"changes": [{"mergeColumns": {"tableName": "person", "column1Name": "first", "column2Name": "last", "finalColumnName": "full"}}]}}')):
+        (tmp_path / name).write_text(text, encoding='utf-8')
+        got = fb.touched_cmd(types.SimpleNamespace(files=str(tmp_path / name)))['items']
+        assert [{k: x[k] for k in want[0]} for x in got] == want, name
+    from envy.adapters.db_mask import Masker
+    m = Masker({'salt': 's'})
+    assert len(m.cell("'a@b.co'", None, 8)) == 10   # the scan cuts to the column too: 8 characters and 2 quotes
+
+
+def test_two_task_runs_hold_two_leases_and_wait_gives_up_as_use_does(monkeypatch):   # N371 N583
+    from envy.lib import verbs
+    again = [paths.kit_stamp()] * 3
+    assert not verbs._gave_up({'status': 'failed', 'restarts': again[:1], 'why': 'exit 1'})
+    assert verbs._gave_up({'status': 'failed', 'restarts': again})
+    assert verbs._gave_up({'status': 'failed', 'why': 'api: config: no port'})
+    assert verbs._task_key('a') != verbs._task_key('a', 1) and verbs._task_key('a', 1).startswith('a/task')
+
+
+def test_a_refresh_for_the_same_services_is_not_queued_again_at_once(monkeypatch):   # N370
+    from envy.lib import daemon
+    st = {'requests': [], 'train': None}
+    monkeypatch.setattr(daemon.state, 'update_state', lambda e, ch: ch(st))
+    monkeypatch.setattr(daemon, 'say', lambda *a: None)
+    for names in (['api'], ['api']):
+        daemon._loop_queue_refresh('shop', st, names)
+        st['requests'] = [dict(r, status='done') for r in st['requests']]
+    assert len(st['requests']) == 1
+    daemon._loop_queue_refresh('shop', st, ['api', 'web'])
+    assert len(st['requests']) == 2
