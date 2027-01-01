@@ -1139,3 +1139,76 @@ def test_every_unit_is_asked_or_named_whatever_happens(desk, capsys, monkeypatch
     nothing_lost('nine days later')
     _clean('kept')
     nothing_lost('after a cleanup')
+
+
+def _quiet_row(capsys, minutes, **kw):
+    tok = join(capsys, type_='kitty', agent='kitty-q', run='r1', **kw)[2]
+    old = (util.now() - datetime.timedelta(minutes=minutes)).isoformat()
+    _row(tok, joined=old, beat=old)
+    return tok
+
+
+def _status(tok):
+    return next(r for r in board.rows() if r['session'] == tok)
+
+
+def test_a_quiet_row_with_a_growing_transcript_is_not_taken_over(desk, capsys, tmp_path):
+    """N559: an open checkpoint and no beat are not death while the transcript is written."""
+    tx = tmp_path / 't.jsonl'
+    tx.write_text('{}', encoding='utf-8')
+    tok = _quiet_row(capsys, 8)
+    _row(tok, transcript=str(tx))
+    cf = paths.checkpoint_file('kitty-q', 'r1')
+    os.makedirs(osp.dirname(cf), exist_ok=True)
+    with open(cf, 'w', encoding='utf-8') as fh:
+        json.dump({'next': 'x', 'run': 'r1'}, fh)
+    assert 'RESUME' not in join(capsys, type_='kitty', agent='kitty-q', run='r1')[1] and _status(tok)['status'] == 'working'
+
+
+@pytest.mark.parametrize('mark', [{'takenOverBy': 'kitty-q-new'}, {'status': 'left', 'handoffBrief': 'b.md'}])
+def test_a_replaced_or_handed_off_row_leaves_nothing(desk, capsys, mark):
+    """N31, N309: its late `board leave` writes nothing."""
+    tok = _quiet_row(capsys, 1)
+    _row(tok, **mark)
+    cf = paths.checkpoint_file('kitty-q', 'r1')
+    os.makedirs(osp.dirname(cf), exist_ok=True)
+    with open(cf, 'w', encoding='utf-8') as fh:
+        json.dump({'next': 'x', 'run': 'r1'}, fh)
+    before = _status(tok)
+    assert board.board('leave', session=tok) == 0 and 'nothing changed' in capsys.readouterr().out
+    assert _status(tok) == before and not json.load(open(cf, encoding='utf-8')).get('done')
+
+
+def test_two_empty_areas_are_not_one_line_of_work():
+    """N560."""
+    a, b = ({'type': 'kitty', 'run': r} for r in ('small-7a', 'small-7b'))
+    assert not board.run_lineage(a, b) and board.run_lineage({**a, 'subject': 's'}, {**b, 'subject': 's'})
+
+
+def test_a_sign_given_while_the_rows_are_read_wins(desk, capsys, monkeypatch):
+    """N561."""
+    tok = _quiet_row(capsys, 1)
+    monkeypatch.setattr(board, 'holder_gone', lambda e, every=None: _row(e['session'], beat=util.now().isoformat()) or True)
+    assert board.set_crashed() == [] and _status(tok)['status'] == 'working'
+
+
+def test_a_join_that_dies_closes_no_row(desk, capsys, monkeypatch):
+    """N563: the new row is written first."""
+    tok = _quiet_row(capsys, 30, worktrees=['x'])
+    _row(tok, holderPid=None)
+
+    def boom(*a, **k):
+        raise OSError('cut')
+    monkeypatch.setattr(board.jsonio, 'write_state', boom)
+    with pytest.raises(OSError):
+        board.board('join', type_='kitty', agent='kitty-q', run='r1', resume=True, worktrees=['x'])
+    assert _status(tok)['status'] == 'working'
+
+
+def test_an_open_launch_without_a_name_hides_no_crash(desk, capsys):
+    """N562."""
+    join(capsys, type_='kitty', agent='kitty-n')
+    desk.crash()
+    with open(osp.join(paths.kit_path('launches'), 'self-x.json'), 'w', encoding='utf-8') as fh:
+        json.dump({'script': 'x'}, fh)
+    assert 'kitty-n' in asked()
