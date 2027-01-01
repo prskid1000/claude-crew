@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-63 helpers · L66-83 health · L86-154 mirrors · L157-323 org layer · L326-415 browser policy · L418-700 impact gate ·
-  L703-838 prepush · L841-878 land · L881-994 weekly tests · L997-1025 state lint · L1028-1091 precommit ·
-  L1094-1364 health verb · L1367-1386 moved"""
+  L703-838 prepush · L841-878 land · L881-994 weekly tests · L997-1025 state lint · L1028-1110 precommit ·
+  L1113-1383 health verb · L1386-1405 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1032,6 +1032,22 @@ def _unstaged(root, path):
     return any(len(x) > 1 and x[1] != ' ' for x in str(r.out or '').splitlines())
 
 
+def new_undefined(code, main):
+    """pyflakes' undefined names of code that main's text of the file does not have already; [] without pyflakes."""
+    try:
+        from pyflakes import checker, messages
+    except ImportError:
+        return []
+
+    def names(src):
+        try:
+            found = checker.Checker(ast.parse(src)).messages
+        except SyntaxError:
+            return set()
+        return {m.message_args[0] for m in found if isinstance(m, messages.UndefinedName)}
+    return sorted(names(code) - names(main))
+
+
 def precommit():
     """Git pre-commit hook verifying lint, tools/sections sync, and impact coverage gates."""
     root = _root()
@@ -1049,6 +1065,9 @@ def precommit():
         r = proc.run_exe(proc.python_exe(), ['-m', 'py_compile', osp.join(root, f)])
         if r.code:
             print(f"pre-commit: BLOCKED - py_compile {f}: {' '.join(f'{r.out}{r.err}'.splitlines()[:4])}")
+            return 1
+        if names := new_undefined(*('\n'.join(_git('show', f'{rev}:{f}')[1]) for rev in ('', 'origin/main'))):
+            print(f"pre-commit: BLOCKED - undefined name in {f}: {', '.join(names)} (a lost import?)")
             return 1
     mf = 'kitlib/crafty/kit.example.json'
     if _git('diff', '--cached', '--name-only', '--', 'agents/*', mf)[1] or not _unstaged(root, mf):   # a rebase over a manifest change leaves stale tools lines git does not show (the kittools filter); an unstaged manifest edit is not this commit's

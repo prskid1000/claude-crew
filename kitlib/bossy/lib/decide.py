@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-193 helpers · L196-315 ask · L318-396 list · L399-535 answer · L538-568 wait · L571-808 record · L811-1028 check ·
-  L1031-1086 verb"""
+Sections: L22-193 helpers · L196-318 ask · L321-399 list · L402-538 answer · L541-571 wait · L574-811 record · L814-1031 check ·
+  L1034-1089 verb"""
 import contextlib, datetime, functools, io, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -247,6 +247,9 @@ def _ask(d, a):
         return 2
     parts = option_parts(a['options'])
     opts = decisions.choices(parts, a['recommend'])
+    if len(opts) > 4:
+        print(f"REFUSED decide ask: {len(opts)} options, the owner's question box shows four: drop or merge some")
+        return 1
     if a['kind'] == 'envfix' and a['gate']:
         print('REFUSED decide ask: an ENV-FIX is work for the fixer, no yes: it takes no -Gate. A yes: decide ask -Gate <gate> without -Kind envfix')
         return 1
@@ -652,7 +655,7 @@ def _withdraw(d, a, crew):
             return 1
         jsonio.write_state(f, {**{k: v for k, v in aged[-1].items() if k not in ('event', 'stream')}, 'status': 'answered'}, 2)   # its file aged out, its no still holds (deploy_no): written back to be withdrawn
     with locks.locked(f):
-        o = jsonio.read_json(f) or {}
+        o = jsonio.read_for_write(f)
         was = o.get('status')
         o.pop('scopeId', None)
         o.update(status='withdrawn', withdrawnAt=paths.kit_stamp(), withdrawnBy=a['by'], withdrawnWhy=a['rationale'], statusBefore=was, recordedBy=decisions.caller())
@@ -675,7 +678,7 @@ def _nospec(d, a):
         print('usage: decide nospec -Id <decision id> -Rationale <why the spec stays as it is>')
         return 2
     with locks.locked(f):
-        o = jsonio.read_json(f) or {}
+        o = jsonio.read_for_write(f)
         o['noSpecChange'] = a['rationale']
         jsonio.write_state(f, o, 2)
     log.write_log('decisions-log', 'nospec', {'id': a['id'], 'why': a['rationale']})
@@ -991,7 +994,7 @@ def _check(d, a, crew):
         if a['use']:   # under the record's lock: two agents never both use one word
             df, used_by = osp.join(d, f"{dd['id']}.json"), agent or 'unknown'
             with locks.locked(df):
-                cur = jsonio.read_json(df) or {}
+                cur = jsonio.read_for_write(df)
                 won = cur if cur.get('usedAt') else None
                 if not won:
                     cur.update(usedAt=paths.kit_stamp(), usedBy=used_by, usedFor=items)   # usedFor: the deploy session's envs

@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-180 land · L183-1106 land train"""
+Sections: L21-180 land · L183-1105 land train"""
 import glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -196,8 +196,7 @@ def train_state(fn=None):
         s = jsonio.read_json(f) if osp.exists(f) else None
         return s if isinstance(s, dict) else {}
     with locks.locked(f):
-        s = jsonio.read_json(f) if osp.exists(f) else None
-        s = s if isinstance(s, dict) else {}
+        s = jsonio.read_for_write(f)   # held by another program: raises; broken: kept as .bad first
         r = fn(s)
         jsonio.write_atomic(f, json.dumps(s, indent=1))
     return r

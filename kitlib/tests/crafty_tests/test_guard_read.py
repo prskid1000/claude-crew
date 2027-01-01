@@ -719,3 +719,17 @@ def test_a_folder_word_is_read_as_bash_reads_it(tmp_path):
     for long in ('cd sub; ' * 40 + 'echo ' + 'a ' * 5000 + '; ' + G, 'c"d" x ' + 'a' * 20000 + '/ ; ' + G, 'HOME=x; ' * 500 + 'cat ' + 'y/z ' * 2000):
         at(C, long)
     assert time.monotonic() - start < 15
+
+
+def test_a_subagents_lease_names_its_agent():
+    from crafty.lib import guard as gd
+
+    def denied(cmd, **who):
+        try:
+            gd._Guard({'tool_name': 'Bash', 'tool_input': {'command': cmd}, 'cwd': 'D:/w', **who}).run()
+        except gd._Done as e:
+            return 'needs -Agent' in str(e.out)
+        return False
+    c = 'python -X utf8 "D:/k/kitlib/envy/envy.py" use -Env local-hm -Services api'
+    assert denied(c, agent_id='a1') and denied(f'cd d && {c}; echo -Agent', agent_id='a1')
+    assert not denied(f'{c} -Agent devy-1', agent_id='a1') and not denied(c) and not denied(f'git commit -m "{c[:6]} envy.py use"', agent_id='a1')

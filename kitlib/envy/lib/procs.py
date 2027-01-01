@@ -1,7 +1,7 @@
 """envy processes: CPU, port owners, service PIDs, log tails, health checks, start/stop, RAM keep-free, start workers.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L21-103 base · L106-333 processes · L336-482 history and RAM · L485-843 starts"""
-import datetime, glob, json, math, os, re, socket, subprocess, time
+import contextlib, datetime, glob, json, math, os, re, socket, subprocess, time
 import os.path as osp
 
 from _kit import config as kc, gate, jsonio, locks, params, paths, proc, clock, os_
@@ -433,7 +433,7 @@ def get_keep_free():
     if os.environ.get('CLAUDE_GATE_KEEP_FREE_GB'):
         return {'gb': float(os.environ['CLAUDE_GATE_KEEP_FREE_GB']), 'why': 'fixed (CLAUDE_GATE_KEEP_FREE_GB)'}
     fixed = kc.setting('localEnv.keepFreeGB', kc.setting('gate.keepFreeGB', None))
-    if fixed is not None:
+    with contextlib.suppress(TypeError, ValueError):   # unset, or a text: learned below
         return {'gb': float(fixed), 'why': 'fixed (keepFreeGB)'}
     if KEEP_FREE and time.time() - KEEP_FREE['at'] < 60:
         return KEEP_FREE
