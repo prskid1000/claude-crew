@@ -1,7 +1,7 @@
 """pokey seat: QA item claims, gate memory leases, and per-seat login allocation.
 Usage: verb `seat` (pokey.py VERBS). Exit codes: 0 ok · 1 crash or FAILED memory gate (no rerun) · 2 usage · 3 ALREADY (item taken) · 4 still waiting (run it again) · 5 STOP (end your turn).
-Sections: L18-84 records · L87-156 logins · L159-343 verb"""
-import contextlib, datetime as dt, glob, json, os, os.path as osp, re
+Sections: L18-84 records · L87-156 logins · L159-351 verb"""
+import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from typing import Literal
 
 from _kit import cli, clock, params, paths, status
@@ -292,15 +292,20 @@ def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free,
     sf = osp.join(sx.seats, f'{_safe(agent)}.json')
     if osp.exists(sf):
         old = _read(sf) or {}
+    else:
+        old = None
+    if old is not None and not old.get('making'):   # making: its login was never finished, take the seat anew
         print(f'seat already held: {agent}')
         if old.get('target'):
             print(format_login({'user': old.get('user'), 'role': old.get('role'), 'state': 'held', 'why': old.get('why')}, old['target']))
         return 0
-    with sx.locked():   # seats < 3 min old (browser starting) count too
-        fresh = sum(float(x.get('need') or 0) for x in sx.list() if (clock.now(naive=True) - (clock.parse(x.get('since'), naive=True) or clock.now(naive=True))).total_seconds() < 180)
-    ga = ['gate', '-Dir', sx.dir, '-Cmd', 'exit 0 #qa-seat', '-NeedGB', num(need + fresh), '-WaitMinutes', str(wait_minutes)]
-    if keep_free:
-        ga += ['-KeepFreeGB', num(keep_free)]
+    def ask():   # one short turn: the young seats are added up anew each time
+        with sx.locked():   # seats < 3 min old (browser starting) count too
+            fresh = sum(float(x.get('need') or 0) for x in sx.list() if (clock.now(naive=True) - (clock.parse(x.get('since'), naive=True) or clock.now(naive=True))).total_seconds() < 180)
+        ga = ['gate', '-Dir', sx.dir, '-Cmd', 'exit 0 #qa-seat', '-NeedGB', num(need + fresh), '-WaitMinutes', str(min(2, wait_minutes))]
+        if keep_free:
+            ga += ['-KeepFreeGB', num(keep_free)]
+        return kit_cmd('crafty', *ga, timeout=wait_minutes * 60 + 120)
     wq = sf + '.since'   # first queue time across exit-4 retries
     if not osp.isfile(wq) or (dt.datetime.now().timestamp() - osp.getmtime(wq)) / 60 > wait_minutes + 10:
         with open(wq, 'w', encoding='utf-8') as fh:
@@ -308,7 +313,10 @@ def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free,
     with open(wq, encoding='utf-8') as fh:
         os.environ['KIT_GATE_SINCE'] = fh.readline().strip()
     try:
-        rc_, said = kit_cmd('crafty', *ga, timeout=wait_minutes * 60 + 120)
+        end = time.monotonic() + wait_minutes * 60
+        rc_, said = ask()
+        while rc_ == 3 and time.monotonic() < end and not any(x.startswith('[gate] STOP') for x in said):
+            rc_, said = ask()
     finally:
         os.environ.pop('KIT_GATE_SINCE', None)
     if not rc_:
@@ -330,13 +338,13 @@ def _acquire(sx, agent, kind, ln, run_dir, code, owner, wait_minutes, keep_free,
         su = seat_login(sx, target, role, ln, run_name) if target else None
         if su:
             rec.update(target=target, user=su.get('user'), role=su.get('role'), why=su.get('why'))
-        write_atomic(sf, _dump(rec))
+        write_atomic(sf, _dump({**rec, **({'making': True} if su and su.get('create') else {})}))
     if su and su.get('create'):
         su = new_seat_login(su, target, ln, run_name)
         if not su.get('user'):
             rec.update(user=None, why=su['why'])
-            with sx.locked():
-                write_atomic(sf, _dump(rec))
+        with sx.locked():
+            write_atomic(sf, _dump(rec))
     print(f'seat taken: {agent} ({kind}, ~{num(need)} GB); free RAM {num(free_gb())} GB')
     if su:
         print(format_login(su, target))

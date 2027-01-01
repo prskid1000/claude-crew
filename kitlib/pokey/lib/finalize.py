@@ -1,7 +1,7 @@
 """pokey finalize: publish one test package (evidence upload, report, tracker per subtask by the result rule, QA findings Items, [Bug] tasks, indexes);
 re-run safe. Usage: verb `finalize` (pokey.py VERBS). Ends EXIT=<n> (a crash prints EXIT=1 first).
 Exit codes: 0 ok · 1 check failed, publish refused, crash · 2 usage (cli.stop; EXIT=2 last).
-Sections: L21-245 helpers · L248-295 evidence · L298-494 guards · L497-727 check · L730-862 entry · L865-874 moved"""
+Sections: L21-251 helpers · L254-301 evidence · L304-500 guards · L503-733 check · L736-868 entry · L871-880 moved"""
 import contextlib, datetime as dt, importlib, io, json, os, os.path as osp, re, shlex, shutil, sys, time
 
 from _kit import cli, os_, paths
@@ -120,6 +120,12 @@ def qa_items(desc, checks, done, key, code, evidence=lambda c: ''):
     cut = lambda v, n=140: (lambda t: t if len(t) <= n else t[:n - 1] + '…')(re.sub(r'\s+', ' ', s(v)).strip())
     n, add = max([int(v) for v in re.findall(r'\bQA(\d+)\b', s(desc))] + [0]), []
     for c in [c for c in checks if not done.get(key(c))]:
+        # written by a run that died before saving, or by an earlier run's retest: a finding without a signature has nothing else to match
+        old = next((m[1] for ln in s(desc).split('\n') if '[x]' not in ln.lower()
+                    and (m := re.search(rf"\bQA(\d+)\b.*? check {re.escape(code)} {re.escape(s(c.get('id')))} ·", ln))), None)
+        if old:
+            done[key(c)] = f'QA{old}'
+            continue
         n += 1
         done[key(c)] = f'QA{n}'
         add.append(f"QA{n} (QA findings): {cut(c.get('screen'), 60)} · check {code} {s(c.get('id'))} · steps: {cut(c.get('what_was_done'))} · saw: "
@@ -278,7 +284,7 @@ def _gather(d, run_dir, code, res, check, results):
                 remap[leaf], leaf = nw, nw
             if not have(leaf):
                 src = e if osp.isabs(e) and osp.exists(e) else osp.join(d, e) if osp.exists(osp.join(d, e)) else next(
-                    (osp.join(r, f) for r, _, fs in os_.walk(run_dir) if not re.search(r'[\\/]round(-\d+)?([\\/]|$)', r[len(run_dir):]) for f in fs if f.lower() == leaf.lower()), None)   # an earlier round proves nothing now
+                    (osp.join(r, f) for r, _, fs in os_.walk(d) if not re.search(r'[\\/]round(-\d+)?([\\/]|$)', r[len(d):]) for f in fs if f.lower() == leaf.lower()), None)   # an earlier round proves nothing now
                 if not src:
                     lost.append((c, leaf))
                 elif not check:

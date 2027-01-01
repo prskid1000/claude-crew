@@ -1,6 +1,6 @@
 """gitea: Gitea / Forgejo git host + Gitea Actions CI (port of kitlib/_kit/vendors/host_gitea.py; gitHostType / ci gitea): REST v1
 (gitHostApi.url, default https://<gitHost>/api/v1; env GITEA_TOKEN). Registers git-host/gitea, ci/gitea at import.
-Sections: L12-121 git-host · L124-176 ci
+Sections: L12-123 git-host · L126-178 ci
 Usage: import _kit.vendors.host_gitea (no CLI). Exit codes: none (library)."""
 import re
 
@@ -20,7 +20,8 @@ def _mr_list(a, v):
     st = {'opened': 'open', 'merged': 'closed', 'closed': 'closed'}.get(_s(a.get('state')), 'all')
     sb, tb = _s(a.get('source_branch')), _s(a.get('target_branch'))
     prs = []   # a branch or text filter pages on (MAX_RESPONSE_ITEMS 50): a client filter on one page missed older PRs
-    for pg in range(1, 21 if sb or a.get('search') else 2):   # param-ok: page bound (20 x 50 PRs)
+    one = int(a.get('page') or 1)
+    for pg in range(1, 21) if sb or a.get('search') else (one,):   # param-ok: page bound (20 x 50 PRs)
         pl = [p for p in host.mr_rows(gt(f"repos/{a.get('repo')}/pulls?state={st}&limit=50{f'&page={pg}' if pg > 1 else ''}")) if p]
         prs += pl
         if len(pl) < 50:   # Gitea's default MAX_RESPONSE_ITEMS; a lower server cap stops at page 1 (settings/api would tell)
@@ -63,8 +64,9 @@ def _labels(a, v):
             break
     for l in [x for x in _list(a.get('labels')) if x and _s(x) not in have]:
         gt(f"repos/{a.get('repo')}/labels", 'POST', {'name': _s(l), 'color': '#ededed'})
+    n = host.fails()
     gt(f"repos/{a.get('repo')}/issues/{a.get('n')}/labels", 'POST', {'labels': _list(a.get('labels'))})
-    return {'labels': _list(a.get('labels'))}
+    return {'labels': _list(a.get('labels'))} if host.fails() == n else None
 
 
 def _base(a, v):

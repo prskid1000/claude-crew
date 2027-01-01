@@ -1,8 +1,8 @@
 """tracker-youtrack (_kit/vendors/tracker_youtrack.py): YouTrack REST /api (tracker.type youtrack; YOUTRACK_URL +
 YOUTRACK_TOKEN); fields State / Assignee; changes by commands; list = project short name.
-Sections: L17-51 rest · L54-262 tracker
+Sections: L17-51 rest · L54-266 tracker
 Usage: imported by _kit.tracker.init when tracker.type is youtrack (registers itself). Exit codes: none (library)."""
-import os, re, time
+import os, re, sys, time
 from urllib.parse import quote
 
 from .. import adapters
@@ -142,7 +142,10 @@ def create(a, v=''):
     c = ([f"subtask of {a['parent']}"] if a.get('parent') else []) + ([f"for {a['assignee']}"] if a.get('assignee') else []) + \
         ([f"Priority {R.prio_name(a['priority'], str(setting('tracker.priorities', 'Critical Major Normal Minor')))}"] if a.get('priority') else [])
     if c:
-        cmd(i, ' '.join(c))
+        try:
+            cmd(i, ' '.join(c))
+        except Exception as ex:   # the task is made: its id must reach the caller, a second try would make a second one
+            print(f"WARNING: tracker (youtrack): {i} was created, but '{' '.join(c)}' was refused ({ex}): set it on {i}", file=sys.stderr)
     return {'id': i, 'url': T.url(i)}
 
 
@@ -201,6 +204,7 @@ def list_(a, v=''):
     """Query YouTrack issues matching optional project and State name."""
     q = quote(f"{'project: {' + a['list'] + '} ' if a.get('list') else ''}State: {{{a.get('status')}}}", safe='')
     rows = yt('GET', f'issues?query={q}&fields=idReadable,summary,customFields(name,value(login,name))&$top=200') or []
+    T.cut(200, len(rows) >= 200)
     out = []
     for x in rows:
         if isinstance(x, dict) and x.get('idReadable'):

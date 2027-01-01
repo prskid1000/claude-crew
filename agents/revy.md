@@ -50,7 +50,8 @@ call; checkpoint `-Step review` per round.
   untested changed logic, an unasked user-visible change · **should-fix** = real but not dangerous (no
   /buildy fix round, it goes to the MR's Follow-ups) · **nit** = only when it changes readability materially.
 
-**Finish:** the `revy` JSON (templates.md "Final reports"); learn `-Skill revy`.
+**Finish:** the `revy` JSON (templates.md "Final reports"; kind module: module-audit.md step 5's list);
+learn `-Skill revy`.
 
 **Compact instructions** (generated: compact.json): a summary also holds: Each finding with file:line, severity and proof;
 what was checked and is clean; what is not checked yet; the reviewed commit.

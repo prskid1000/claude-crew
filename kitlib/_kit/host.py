@@ -2,7 +2,7 @@
 Vendors: kitlib/_kit/vendors/host_<name>.py (git-host + ci + their tracker), ci_<type>.py, secret_store.py; vendor(kind, name)
 imports the one config selects. MR = dict {iid, title, state, source_branch, target_branch, sha, web_url, head_pipeline, ...};
 ref forms: repo!iid, URL, 'repo iid'. Each def names its old function.
-Sections: L33-72 basics · L75-248 kinds · L251-572 helpers · L575-830 verbs · L833-931 refs · L934-1245 repos
+Sections: L33-72 basics · L75-248 kinds · L251-573 helpers · L576-831 verbs · L834-932 refs · L935-1246 repos
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import fnmatch, importlib, json, os, re, sys, threading, time
 import os.path as osp
@@ -354,12 +354,13 @@ def rest(base, env, auth, method, path, body=None, probe=False, log=False):
         o = net.http(method, u, body, h)
         return checked(o, path, log) if method == 'GET' else o
     import urllib.error, urllib.request
+    from http.client import HTTPException
     try:
         with net.open_url(urllib.request.Request(u, headers=h, method=method), net.net_timeout()) as r:
             return None if refused(host_json(r.read().decode('utf-8', errors='replace'))) else True
     except urllib.error.HTTPError as e:
         return False if e.code == 404 else None
-    except (urllib.error.URLError, OSError, ValueError):
+    except (urllib.error.URLError, HTTPException, OSError, ValueError):
         return None
 
 
@@ -426,7 +427,7 @@ def ci_word(w):
     w = _s(w)
     for rx, k in ((r'^(success|successful|succeeded|neutral|passed)$', 'success'), (r'^(skipped|not_built|not_executed)$', 'skipped'),
                   (r'^(cancel+(ed|ing)|aborted|stopped)$', 'canceled'),
-                  (r'^(fail|failure|failed|error|errored|broken|infrastructure_fail|timed_out|action_required|startup_failure|unstable|partiallysucceeded)$', 'failed'),
+                  (r'^(fail|failure|failed|error|errored|broken|infrastructure_fail|timed_out|action_required|startup_failure|unstable|partiallysucceeded|stale)$', 'failed'),
                   (r'^(manual|paused|blocked|waiting)$', 'manual'), (r'^scheduled$', 'scheduled'), (r'^(pending|queued|created|notstarted|postponed|preparing|waiting_for_resource)$', 'pending')):
         if re.search(rx, w, re.I):
             return k
@@ -1005,7 +1006,7 @@ def merged_branch_push(d, branch, timeout=None):
 
 
 def merged_since(project, after, deadline=None, enough=None, pages=5):
-    """{iid: MR} of project's MRs merged and updated after <after> (ISO), newest pages of 100 first; stops on a short page, a page with
+    """{iid: MR} of project's MRs merged and updated after <after> (ISO), newest pages of 100 first; stops on a page with
     no new MR (a host without paging repeats page 1), time.time() past deadline or enough({iid: MR}) true."""
     got = {}
     for pg in range(1, pages + 1):
@@ -1018,7 +1019,7 @@ def merged_since(project, after, deadline=None, enough=None, pages=5):
             page = []
         new = [x for x in page if str(x.get('iid')) not in got]
         got.update((str(x.get('iid')), x) for x in page)
-        if len(page) < 100 or not new or (enough and enough(got)):
+        if not new or (enough and enough(got)):   # a short page is not the last: hosts cap or filter a page
             break
     return got
 
@@ -1026,14 +1027,14 @@ def merged_since(project, after, deadline=None, enough=None, pages=5):
 def mr_ignore(mrs, reason):
     """Manage untracked-MR ignore entries (`bossy track ignore`) and return formatted status lines."""
     from .cli import stop
-    from .jsonio import read_state, write_state
+    from .jsonio import read_for_write, write_state
     from .locks import locked
     mrs = list(mrs or []) if isinstance(mrs, (list, tuple)) else [mrs]
     if not (mrs and reason):
         stop("usage: bossy.py track ignore -Mrs '<repo>!<iid>' -Reason '<why>'")
     f = paths.kit_path('mr-ignore', create=True)
     with locked(f):
-        m = dict((read_state(f) or {}).get('mrs') or {})
+        m = dict(read_for_write(f).get('mrs') or {})
         for r in mrs:
             m[r] = {'reason': reason, 'at': paths.kit_stamp()}
         write_state(f, {'mrs': m})

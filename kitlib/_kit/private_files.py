@@ -6,7 +6,7 @@ CLI: crafty.py env show -File <f | -> [-Key <k>]: every key, plain values, <mask
      crafty.py env drop -File <f> -Lines <a-b> -Agent <id> [-Seen <stamp>]: comment lines of an env file in your own worktree: shown masked, then deleted
 Who may read a file whole: guard_context.private_reader. Stdlib only at the top: the guard loads this on a private-named file.
 Exit codes: 0 ok · 1 REFUSED · 2 usage.
-Sections: L16-79 names · L82-180 values · L183-388 view · L391-683 verbs"""
+Sections: L16-79 names · L82-180 values · L183-388 view · L391-685 verbs"""
 import json
 import os
 import re
@@ -128,7 +128,7 @@ def is_secret(key, v, under=''):
     if WEAK.search(str(key)) and plain(v) and not under:
         return False
     if KEY.search(str(key)):
-        return not (re.fullmatch(r'\d+', v) and (COUNT.search(str(key)) or not STRONG.search(str(key))))
+        return not (re.fullmatch(r'\d+', v) and COUNT.search(str(key)))
     if under and (STRONG.search(under) or not plain(v)):
         return True
     return leaks(v)
@@ -448,6 +448,8 @@ def with_key(text, leaf, key, value, literal=False):
     under = next((x for x in (re.match(r'( *)[^\s#]', y) for y in lines[i:]) if x), None) if up else None
     if up and (up[2].group(5)[:1] not in ('', '#') or under and lines[i:] and under.string.lstrip()[:2] in ('- ', '-\n') and len(under.group(1)) >= pad):
         raise ValueError(f"{'.'.join(parts[:n])} is no plain map: set {key} by hand")
+    if re.search(r'(?ms)^[^\s#-].*?^---', text):   # a new line would land in one document (a profile) only
+        raise ValueError(f'a YAML file of several documents: add {key} by hand')
     pad = len(under.group(1)) if under and len(under.group(1)) > pad else pad + 2
     new = [f"{' ' * (pad + 2 * d)}{p}:{'' if d < len(parts) - n - 1 else ' ' + _line_value(leaf, value)}{nl}" for d, p in enumerate(parts[n:])]
     return ''.join(lines[:i] + new + lines[i:]), 'added'

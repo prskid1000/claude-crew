@@ -15,7 +15,7 @@
   naming it (a test-only area editing product source: pin today's behaviour, decide ask), unless a `decide record -Gate
   scope` id covers that branch.
 - **Mechanical rules:** `python -X utf8 <kit>/kitlib/crafty/devtools.py precheck <task> --mr <ref>`; each PRECHECK line is
-  a **should-fix** as printed (blocking: SCOPE, LOOP, PROOF, DEFAULTS, BEHIND, ID-COMMENT, BODY-LINES, a commitMarker
+  a **should-fix** as printed (blocking: SECRET, SCOPE, LOOP, PROOF, DEFAULTS, BEHIND, ID-COMMENT, BODY-LINES, a commitMarker
   miss); never re-derive these. A branch behind its target that merges cleanly is no finding (the merge syncs it). Exit 2 (no MR found) is no pass: run `devtools.py proof <task>` and `kitbag.py prose
   --kind mr-body|mr-title` yourself.
 

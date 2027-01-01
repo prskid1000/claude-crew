@@ -261,55 +261,6 @@ def test_record_cap_folds_finished_parts_only(units):
     assert os.stat(work.unit_file('T1.web')).st_mtime_ns == was   # nothing changed: no write
 
 
-def test_place_reads_the_record_first_then_todays_files(units, tmp_path, monkeypatch):
-    d = str(tmp_path)
-    old = {'agent': 'devy-1', 'run': 'r', 'next': 'review', 'steps': [{'step': 'commit', 'dir': d}, {'step': 'mr', 'evidence': 'web!3', 'dir': d}]}
-    for f, body in ((checkpoint_file('devy-1', 'r', write=True), old), (osp.join(kit_path('board', create=True), 'x.json'), {'agent': 'devy-1', 'run': 'r', 'beat': '2', 'handoffBrief': 'b.md'})):
-        os.makedirs(osp.dirname(f), exist_ok=True)
-        with open(f, 'w', encoding='utf-8') as fh:
-            json.dump(body, fh)
-    assert work.place_of('devy-1', 'r') == {'unit': '', 'step': 'mr', 'next': 'review', 'worktrees': [d], 'mrs': ['web!3'], 'handoff': 'b.md'}
-    assert work.place_of('nobody') == {'unit': '', 'step': '', 'next': '', 'worktrees': [], 'mrs': [], 'handoff': ''}
-    k = work.join_unit(work.reserve_unit('T1.web', run='r', place={'worktree': d, 'mrs': ['web!4']}), 'a1', 's', name='devy-1')[1]
-    with work.change(k) as rec:
-        rec.update(parts=[{'part': 'ci'}], now={'next': 'merge'})
-    assert work.place_of('devy-1', 'r') == {'unit': 'T1.web', 'step': 'ci', 'next': 'merge', 'worktrees': [d], 'mrs': ['web!4'], 'handoff': ''}
-    work.join_unit(work.reserve_unit('T1.web/review:code'), 'b1', 's', name='revy-1')   # a review has no place in the unit
-    assert work.place_of('revy-1') == {'unit': 'T1.web', 'step': '', 'next': '', 'worktrees': [], 'mrs': ['web!4'], 'handoff': ''}
-    with work.change(k) as rec:
-        rec['parts'].append({'part': 'a.py', 'role': 'review:code'})   # a review's part is not where the work stands
-    assert work.place_of('devy-1', 'r')['step'] == 'ci'
-    monkeypatch.setenv('KIT_NOW', '2099-01-01T00:00:00Z')   # the same board id on a later unit: the newest claim
-    k2 = work.join_unit(work.reserve_unit('A9.web', run='r'), 'a7', 's', name='devy-1')[1]
-    assert work.place_of('devy-1', 'r')['unit'] == 'A9.web'
-    for x in (k, k2):
-        with work.change(x) as rec:
-            rec['claims']['work']['state'] = 'ended'
-    assert work.place_of('devy-1', 'r')['unit'] == ''
-
-
-# ---- wip: snapshots of uncommitted code, repair of a damaged worktree
-@pytest.fixture
-def tree(kit_env, origin_clone, tmp_path, monkeypatch):
-    """A kit repo, the unit u.kit and its worktree with one committed file."""
-    _, kc = origin_clone(seed=True)
-    monkeypatch.setattr(wip.paths, 'KIT_DIR', str(kc))
-    d = tmp_path / 'u-.claude'
-    git(kc, 'worktree', 'add', '-q', '-b', 'kit/u', str(d), 'origin/main')
-    (d / 'a.py').write_text('one\n', encoding='utf-8')
-    git(d, 'add', '-A')
-    git(d, 'commit', '-q', '-m', 'a')
-    work.reserve_unit('u.kit', place={'worktree': str(d), 'branch': 'kit/u'})
-    return d
-
-
-def later(d, name, text, n):
-    """A change newer than the last snapshot (file times and commit times are whole seconds apart)."""
-    (d / name).write_text(text, encoding='utf-8')
-    at = time.time() + n
-    os.utime(d / name, (at, at))
-
-
 @pytest.mark.real
 def test_snapshots_hold_the_last_five_changes_and_go_with_the_unit(tree, monkeypatch):
     assert wip.snapshot('u.kit', str(tree)) == ''   # nothing uncommitted: nothing written

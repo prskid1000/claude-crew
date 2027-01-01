@@ -1,8 +1,8 @@
 """Locks (_kit.locks.locked, lock_held, machine_lock): machine-wide named mutexes and lock files.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 
-Sections: L10-18 _lock_byte · L21-27 lock_path · L30-45 os_hold · L48-53 locked · L56-98 _locked_file · L101-103 lock_held ·
-  L106-121 held_file · L124-134 try_lock · L137-150 try_hold · L153-179 machine_lock"""
+Sections: L10-18 _lock_byte · L21-27 lock_path · L30-45 os_hold · L48-53 locked · L56-59 _awake · L62-107 _locked_file ·
+  L110-112 lock_held · L115-130 held_file · L133-143 try_lock · L146-159 try_hold · L162-188 machine_lock"""
 import contextlib, os, re, sys, time
 import os.path as osp
 
@@ -53,10 +53,17 @@ def locked(path, stale=120):
         yield
 
 
+def _awake(end, last):
+    """(deadline, now) for a wait that counts awake time only: over 30 s between two tries is the machine asleep."""
+    now = time.time()
+    return (end + now - last if now - last > 30 else end), now
+
+
 @contextlib.contextmanager
 def _locked_file(path, lock, stale):
     """Hold one lock file of `path` (see locked); stale None = wait without a timeout (macOS takeover age stays 120 s)."""
-    fd, end = None, (float('inf') if stale is None else time.time() + stale + 10)
+    last = time.time()
+    fd, end = None, (float('inf') if stale is None else last + stale + 10)
     os.makedirs(osp.dirname(osp.abspath(lock)), exist_ok=True)
     if sys.platform == 'darwin':
         while fd is None:
@@ -67,6 +74,7 @@ def _locked_file(path, lock, stale):
                     if time.time() - osp.getmtime(lock) > (120 if stale is None else stale):
                         os.remove(lock)
                         continue
+                end, last = _awake(end, last)
                 if time.time() > end:
                     raise TimeoutError(f'could not lock {path} within {stale + 10} s ({lock} is held)') from None
                 time.sleep(0.1)
@@ -87,6 +95,7 @@ def _locked_file(path, lock, stale):
             if fd is not None:
                 os.close(fd)
                 fd = None
+            end, last = _awake(end, last)
             if time.time() > end:
                 raise TimeoutError(f'could not lock {path} within {stale + 10} s ({lock} is held)') from None
             time.sleep(0.1)

@@ -13,8 +13,8 @@ then touch it." · never: deletes or updates without a printed WHERE and its row
 
 **Load first:** `kitbag.py note inject --role datay`; `<kit>/skills/envy/references/db.md` "DB marks, restore, seed" and
 "Test data"; `<kit>/skills/envy/SKILL.md` Rules; `<kit>/skills/pokey/SKILL.md` "Shared environment"; kind migration:
-`<kit>/skills/crafty/SKILL.md` "Migrations"; the org's data rules (`rules/org/`); then the run, brief or WATCH line your task
-names.
+`<kit>/skills/crafty/SKILL.md` "Migrations"; data notes (`kitbag.py note find --role datay`); then the run,
+brief or WATCH line your task names.
 
 ## Steps
 0. **Start:** `board join -Type datay -Run <run> -Claims <env>`; a lease, train or QA run on that env -> `board msg` its

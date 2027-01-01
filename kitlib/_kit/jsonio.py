@@ -1,5 +1,5 @@
 """JSON + state io (locked state read/write, atomic writes, JSON lines, and task index updates).
-Sections: L10-31 once · L34-302 io · L305-350 state · L353-462 tracking
+Sections: L10-31 once · L34-302 io · L305-373 state · L376-485 tracking
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import contextlib, json, os, re, sys, time
 import os.path as osp
@@ -317,6 +317,29 @@ def read_state(path):
     return o if isinstance(o, dict) else None
 
 
+def read_for_write(path):
+    """The dict of a state file about to be written again ({} = no file). One that another program keeps from being read raises
+    (never replaced by an empty one); one that holds no JSON object is kept as <path>.bad first."""
+    def read():
+        with open(path, encoding='utf-8-sig', errors='replace') as fh:
+            return fh.read()
+    try:
+        t = unheld(read, path)
+    except FileNotFoundError:
+        return {}
+    try:
+        o = json.loads(t)
+    except ValueError:
+        o = None
+    if isinstance(o, dict):
+        return o
+    if t.strip('\0 \t\r\n'):
+        from .log import write_log
+        write_atomic(path + '.bad', t)
+        write_log('calls', 'state-bad', {'file': path, 'kept': path + '.bad'})
+    return {}
+
+
 def write_state(path, data, version=1):
     """schemaVersion, updated, holder {agent (the running verb's who), session, pid, pidStart, holderPid,
     holderStart}; atomic. Only the stamp and holder would change: no write (a beat, check or join that changed nothing; owner 2026-12-09)."""
@@ -341,7 +364,7 @@ def update_task_index(task, change, folder=None):
     f = osp.join(folder, re.sub(r'[^\w.-]', '_', task) + '.json') if folder else task_file(task)
     os.makedirs(osp.dirname(f), exist_ok=True)
     with locked(f):
-        x = read_state(f) or {'task': task}
+        x = read_for_write(f) or {'task': task}
         for k in ('docs', 'comments'):
             if not isinstance(x.get(k), dict):
                 x[k] = {}

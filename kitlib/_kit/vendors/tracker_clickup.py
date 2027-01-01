@@ -2,7 +2,7 @@
 clickup; tracker.list = the list id of new tasks; tracker.statuses = the list's status names; tracker.workspace = the workspace
 id for a list move, else the CLI's config). REST v2/v3 for what the CLI lacks, with the CLI's stored token (never printed).
 HTTP 429: net.retry (CLI) and net.http (REST) wait it out.
-Sections: L18-152 helpers · L155-491 tracker
+Sections: L18-154 helpers · L157-497 tracker
 Usage: imported by _kit.tracker.init when tracker.type is clickup (registers itself). Exit codes: none (library)."""
 import os, re, sys
 import os.path as osp
@@ -107,8 +107,9 @@ def rest(method, url, body, what):
     """net.http with the token; a failure raises 'tracker (clickup) <what>: <error>' (the ps1 turned its warning into a throw)."""
     from .. import host, net
     host.LAST_FAILED, host.LAST_ERROR = False, ''
+    n = host.fails()
     o = net.http(method, url, body, {'Authorization': token()})
-    if host.LAST_FAILED:
+    if host.fails() != n:
         raise RuntimeError(f'tracker (clickup) {what}: {host.LAST_ERROR}')
     return o
 
@@ -139,7 +140,8 @@ def comment(i, cid, text):
     from ..markdown import md_to_plain
     pt = md_to_plain(text)
     if len(pt) <= 8000:
-        return _cli(*(['comment', 'edit', cid, pt] if cid else ['comment', 'add', i, pt]))
+        dash = ['--'] if pt.startswith('-') else []   # a bullet list is text, not an option
+        return _cli(*(['comment', 'edit', cid, *dash, pt] if cid else ['comment', 'add', i, *dash, pt]))
     m, u, b = ('PUT', f'comment/{cid}', {'comment_text': pt}) if cid else ('POST', f'task/{i}/comment', {'comment_text': pt, 'notify_all': False})
     if T.DRY:
         print(f'DRYRUN: {m} {API}/{u} comment_text ({len(pt)} chars)')
@@ -309,7 +311,9 @@ def create(a, v=''):
         try:
             t = T.tr_json(_cli(*(c + ['--parent', a['parent']])))
         except Exception as e:
-            raise RuntimeError(f"tracker (clickup) create: subtask of {a['parent']} failed, nothing created: {e}") from None
+            from ..net import transient
+            got = 'UNKNOWN whether it was made: look under the parent before a second try' if transient(str(e)) else 'nothing created'
+            raise RuntimeError(f"tracker (clickup) create: subtask of {a['parent']} failed, {got}: {e}") from None
     else:
         t = T.tr_json(_cli(*c))
     if not isinstance(t, dict) or not t.get('id'):
@@ -378,6 +382,8 @@ def list_(a, v=''):
         out += [T.tr_row(str(t['id']), str(t.get('name') or ''), a.get('status'), [T.tr_who(u.get('id'), u.get('username')) for u in t.get('assignees') or []]) for t in arr]
         if len(arr) < 100:
             break
+    else:
+        T.cut(700, True)
     return out
 
 

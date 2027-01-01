@@ -1,9 +1,9 @@
 """gitlab: GitLab / self-hosted GitLab through the glab CLI (port of kitlib/_kit/vendors/host_gitlab.py): git host (MRs, merge,
 auto-merge, branch.protect), CI (pipelines, jobs, logs) and tracker (issues; status = a <tracker.statusLabelPrefix><name> label,
 closed = a closed issue). Registers git-host/gitlab, ci/gitlab, tracker/gitlab at import (host.vendor, tracker.init load it).
-Sections: L13-37 glab · L40-110 git-host · L113-181 ci · L184-426 tracker
+Sections: L13-37 glab · L40-113 git-host · L116-188 ci · L191-441 tracker
 Usage: import _kit.vendors.host_gitlab (no CLI). Exit codes: none (library)."""
-import json, os, re
+import json, os, re, sys
 import urllib.parse
 
 from .. import adapters, host, tracker
@@ -78,7 +78,10 @@ def _protect(a, v):
 
 
 def _labels(a, v):
+    n = host.fails()
     gp(a, f"/merge_requests/{a.get('n')}", 'PUT', {'add_labels': ','.join(_s(x) for x in _list(a.get('labels')))}, json_=True)
+    if host.fails() != n:
+        return None   # refused: the caller writes the Tags line instead
     return {'labels': _list(a.get('labels'))}   # devtools.py mr_labels: the task's tags
 
 
@@ -113,10 +116,14 @@ adapters.register('git-host', 'gitlab', {
 # ---- ci: pipelines
 def _jobs(a, v):
     out = []
-    for j in host.mr_rows(gp(a, f"/pipelines/{a.get('id')}/jobs?per_page=100")):
-        if j:
-            j['reason'] = gl_reason(_s(j.get('failure_reason')))
-            out.append(j)
+    for pg in range(1, 11):   # param-ok: page bound (1000 jobs)
+        rows = host.mr_rows(gp(a, f"/pipelines/{a.get('id')}/jobs?per_page=100{f'&page={pg}' if pg > 1 else ''}"))
+        for j in rows:
+            if j:
+                j['reason'] = gl_reason(_s(j.get('failure_reason')))
+                out.append(j)
+        if len(rows) < 100:
+            break
     return out
 
 
@@ -279,8 +286,15 @@ def _create(a, v):
     else:
         return None
     if a.get('parent'):
-        p = tr_gl_path(f"{r}#{re.sub(r'^.*#', '', _s(a['parent']))}")
-        tr_gl('PUT', p, {'description': _s((tr_gl('GET', p) or {}).get('description')).rstrip() + f'\n- [ ] #{iid}'})
+        m = re.match(r'^(?P<r>[^#]+)#\d+$', _s(a['parent']))
+        pr = m['r'] if m else r   # a parent in another project: its project
+        p = tr_gl_path(f"{pr}#{re.sub(r'^.*#', '', _s(a['parent']))}")
+        ref = f'#{iid}' if pr == r else f'{r}#{iid}'
+        got = tr_gl('GET', p)
+        if got is None and not tracker.DRY:   # an edit now would replace the parent's text by one line
+            print(f'WARNING: tracker (gitlab): {ref} created; parent {pr} was not read: add its task-list line by hand', file=sys.stderr)
+        else:
+            tr_gl('PUT', p, {'description': _s((got or {}).get('description')).rstrip() + f'\n- [ ] {ref}'})
     return {'id': str(iid), 'url': t.get('web_url') or tracker.url(f'{r}#{iid}')}
 
 
@@ -351,6 +365,7 @@ def _files(a, v):
 def _list_issues(a, v):
     q = 'state=closed' if tracker.tr_is_closed(a.get('status')) else f"state=opened&labels={urllib.parse.quote(_lp() + _s(a.get('status')), safe='')}"
     rows = _list(tr_gl('GET', f'projects/{urllib.parse.quote(tracker.tr_repo_of(a.get("list")), safe="")}/issues?{q}&per_page=100'))
+    tracker.cut(100, len(rows) >= 100)
     return [tracker.tr_row(str(x['iid']), _s(x.get('title')), a.get('status'), [tracker.tr_who(u.get('id'), u.get('username')) for u in x.get('assignees') or []])
             for x in rows if x and x.get('iid')]
 

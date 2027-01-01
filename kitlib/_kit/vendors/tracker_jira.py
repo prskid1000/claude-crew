@@ -1,6 +1,6 @@
 """tracker-jira (_kit/vendors/tracker_jira.py): Jira Cloud (tracker.type jira: REST v3, ADF texts, JIRA_BASE_URL + JIRA_EMAIL +
 JIRA_API_TOKEN) and Jira Server / Data Center (jira-server: REST v2, wiki texts, JIRA_TOKEN bearer or email + token).
-Sections: L14-115 texts · L118-138 rest · L141-335 tracker
+Sections: L14-115 texts · L118-138 rest · L141-337 tracker
 Usage: imported by _kit.tracker.init when tracker.type is jira | jira-server (registers both). Exit codes: none (library)."""
 import base64, os, re
 from urllib.parse import quote, urlparse
@@ -231,7 +231,8 @@ def rename(a, v=''):
 def assign(a, v=''):
     who = str(a['assignee'])
     if T.TYPE == 'jira' and not re.match(r'^[0-9a-f:-]{20,}$', who):   # Cloud wants an accountId: look the name or email up
-        u = (jira('GET', f"user/search?query={quote(who, safe='')}") or [None])[0]
+        found = jira('GET', f"user/search?query={quote(who, safe='')}") or []   # a search: 'Mar' finds Maria
+        u = next((x for x in found if who.lower() in (str(x.get('displayName') or '').lower(), str(x.get('emailAddress') or '').lower())), None)
         who = str((u or {}).get('accountId') or '')
         if not who:
             raise RuntimeError(f"tracker (jira) assign: no user '{a['assignee']}'")
@@ -280,6 +281,7 @@ def list_(a, v=''):
     q = quote(f"project = \"{a.get('list')}\" AND status = \"{a.get('status')}\"", safe='')
     j = jira('GET', f"{'search/jql' if T.TYPE == 'jira' else 'search'}?jql={q}&fields=summary,assignee&maxResults=200") or {}
     out = []
+    T.cut(len(j.get('issues') or []), bool(j.get('nextPageToken')) or int(j.get('total') or 0) > len(j.get('issues') or [])) if isinstance(j, dict) else None
     for x in (j.get('issues') or [] if isinstance(j, dict) else []):
         if x and x.get('key'):
             u = (x.get('fields') or {}).get('assignee')

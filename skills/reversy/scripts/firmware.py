@@ -2,7 +2,7 @@
 Usage: python -X utf8 <kit>/skills/reversy/scripts/reversy.py firmware <image> [--wsl]  (then find <regex>)
 Limits: 128 MiB read. --wsl: also runs binwalk (inspect) through WSL when it is installed there.
 Exit codes: as reversy.py.
-Sections: L13-16 args · L18-43 scan · L45-126 run
+Sections: L13-16 args · L18-43 scan · L45-128 run
 """
 import os
 import os.path as osp
@@ -51,6 +51,8 @@ def run(a, out):
         b = fh.read(READ_CAP)
     lims = [f'read the first {lib.fmt_size(READ_CAP)} only'] if subj['size'] > READ_CAP else []
     hits = scan(b)
+    if len(hits) >= 2000:   # scan's caps
+        lims.append(f'signature search stopped at {len(hits)} marks: later signature kinds may be missing')
     blk = 1 << 16
     ent = [(i, lib.entropy(b[i:i + blk])) for i in range(0, len(b), blk)]
     high = [i for i, e in ent if e > 7.5]

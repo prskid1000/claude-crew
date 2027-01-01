@@ -1,14 +1,14 @@
 """Network calls and child programs: async exe, transient retry, net timeouts and counts, HTTP,
 config commands. The blocking run is proc.run_exe. Failures set host.LAST_FAILED / LAST_ERROR and HTTP_CODE here.
-Sections: L16-48 exe · L51-199 net · L202-331 http
+Sections: L16-48 exe · L51-199 net · L202-332 http
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)."""
 import datetime, json, logging, os, re, subprocess, sys, threading, time
 import os.path as osp
 
 from .proc import ExeResult, kill_tree, run_exe, spawn_hidden, which
 
-NO_CONNECT = r'(?i)could not resolve|no such host|connection refused|unreachable|dial tcp|getaddrinfo failed|actively refused|WinError 10061'
-TRANSIENT = NO_CONNECT + r'|timed? ?out|connection (reset|closed|aborted)|closed connection without|forcibly closed|WinError 100(5[34]|60)|\bEOF\b|TLS handshake|temporar|\b(429|50[0234])\b|bad gateway|service unavailable|too many requests'
+NO_CONNECT = r'(?i)could not resolve (?:host|proxy)|no such host|connection refused|unreachable|dial tcp|getaddrinfo failed|actively refused|WinError 10061'
+TRANSIENT = NO_CONNECT + r'|timed? ?out|connection (reset|closed|aborted)|closed connection without|forcibly closed|WinError 100(5[34]|60)|\bEOF\b|TLS handshake|temporar|(?<![\w#!-])(429|50[0234])\b|bad gateway|service unavailable|too many requests|secondary rate limit|rate limit exceeded'
 HTTP_CODE = 0          # $global:KitHttpCode: the last http() failure's status
 _BACKOFF = False       # $script:KitNetBackoff: a timeout -> the next call waits x1.5 (RFC 6298)
 
@@ -155,7 +155,7 @@ def net_count(retry=False, check=False):
 def rate_wait(text, default):
     """Extract rate-limit wait seconds (1-90) from 429 headers/text, else default."""
     t = '' if text is None else str(text)
-    if not re.search(r'(?i)(?:\bhttp|\bstatus(?: code)?|\bcode|\berror)\W{0,3}429\b|(?<![\w-])429\W{0,3}too many|too many requests|rate limit (?:reached|exceeded)', t):
+    if not re.search(r'(?i)(?:\bhttp|\bstatus(?: code)?|\bcode|\berror)\W{0,3}429\b|(?<![\w-])429\W{0,3}too many|too many requests|secondary rate limit|rate limit (?:reached|exceeded)', t):
         return 0   # never a task id that ends in -429
     m = re.search(r'(?i)retry-after\W+(\d+)', t)
     if m:
@@ -232,9 +232,10 @@ def open_url(req, timeout, context=None, handlers=()):
     return urllib.request.build_opener(SamePlace, *tls, *handlers).open(req, timeout=timeout)
 
 
-def http(method, uri, body=None, headers=None):
+def http(method, uri, body=None, headers=None, again=False):
     """Send HTTP request with JSON body/response handling, GET retries, and 429 backoff; sets LAST_FAILED/HTTP_CODE on error."""
     import urllib.error, urllib.request
+    from http.client import HTTPException
     from .params import num
     global HTTP_CODE
     hd = dict(headers or {})
@@ -264,7 +265,7 @@ def http(method, uri, body=None, headers=None):
                 rl += 1
                 continue
             # 4xx other than 408 / 429 is final: a retry only delays the same answer.
-            if method.upper() == 'GET' and (e.code in (408, 429) or e.code >= 500) and tries < 2:
+            if (again or method.upper() == 'GET') and (e.code in (408, 429) or e.code >= 500) and tries < 2:
                 tries += 1
                 time.sleep(num('net.getRetrySec') or 3)
                 continue
@@ -274,8 +275,8 @@ def http(method, uri, body=None, headers=None):
                 det = ''
             HTTP_CODE, msg, down = e.code, f'{e}', e.code in (408, 429) or e.code >= 500
             err = f'http {method} {short}:{msg} {det}'.strip()
-        except (urllib.error.URLError, OSError, ValueError) as e:
-            if method.upper() == 'GET' and tries < 2 and not isinstance(e, ValueError):
+        except (urllib.error.URLError, HTTPException, OSError, ValueError) as e:
+            if (again or method.upper() == 'GET') and tries < 2 and not isinstance(e, ValueError):
                 tries += 1
                 time.sleep(num('net.getRetrySec') or 3)
                 continue

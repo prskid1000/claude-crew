@@ -1,12 +1,12 @@
 """pokey user + ui login: test logins created via admin API (kit.local.json qa.userRecipes); passwords stay in
 targets.local.json and are never printed. Usage: verbs `user`, `ui login` (pokey.py VERBS). Exit codes: 0 ok · 1 crash,
 LOGIN-FAIL, REFUSED · 2 usage, NO-USER.
-Sections: L17-76 steps · L79-359 user · L362-421 ui login"""
+Sections: L17-76 steps · L79-364 user · L367-426 ui login"""
 import contextlib, datetime as dt, json, os, re
 from typing import Literal
 
 from _kit.host import _list
-from _kit.jsonio import read_json
+from _kit.jsonio import read_for_write
 from _kit.locks import locked
 from pokey.lib import api as api_mod
 from pokey.lib.common import secret_op, secret_store
@@ -123,7 +123,7 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
 
     def save(change):   # one writer, under the file lock; never prints a value
         with locked(tf['file']):
-            d = read_json(tf['file'], {}) or {}
+            d = read_for_write(tf['file'])
             tt = d.setdefault('targets', {}).setdefault(target, {})
             if not isinstance(tt.get('created'), dict):
                 tt['created'] = {}
@@ -242,9 +242,9 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
                     tt['created'].pop(name, None)
                     if old:
                         tt['created'][name] = old
+                if pw_ref.startswith('secret:') and not keep:   # only the secret this create wrote; before the row that names it
+                    _drop_secret(pw_ref[7:])
                 save(drop)
-                if pw_ref.startswith('secret:') and not keep:   # only the secret this create wrote
-                    secret_op('delete', pw_ref[7:])
             else:
                 rec['ids'] = ids()
                 save(lambda tt: tt['created'].__setitem__(name, rec))
@@ -269,11 +269,19 @@ def _user(action, target, name, role, as_, tenant, run, kind, seat, path, web_lo
     return 1 if state.endswith('LOGIN-FAIL') else 0
 
 
+def _drop_secret(ref):
+    """Delete a test login's secret; a store that fails names it (never its value), the command goes on."""
+    try:
+        secret_op('delete', ref)
+    except Exception as e:   # noqa: BLE001 (every store fails its own way)
+        print(f'WARN the secret {ref} was not deleted ({type(e).__name__}): delete it by hand')
+
+
 def _forget(tf, t, target, name):
     """user forget: a login's row (users, created, userAuth, its own secret) out of the store; an entry left with nothing else goes too.
     Only a deactivated login, or any on an entry with no app behind it (no api / web URL)."""
     with locked(tf['file']):
-        d = read_json(tf['file'], {}) or {}
+        d = read_for_write(tf['file'])
         tt = (d.get('targets') or {}).get(target)
         rows = [k for k in ('users', 'created', 'userAuth') if isinstance(tt, dict) and isinstance(tt.get(k), dict) and name in tt[k]]
         if not rows:
@@ -286,17 +294,14 @@ def _forget(tf, t, target, name):
         ref = str(pair[1]) if isinstance(pair, list) and len(pair) > 1 else ''
         if not pair and 'created' in rows and secret_store() != 'file':   # deactivate dropped the row that named it
             ref = f'secret:targets/{target}/{name}/password'
+        if ref == f'secret:targets/{target}/{name}/password':   # only the secret user create wrote; before the row that names it
+            _drop_secret(ref[7:])
         for k in rows:
             tt[k].pop(name)
         empty = not any(tt.values())
         if empty:
             d['targets'].pop(target)
         save_targets(tf['file'], d)
-    if ref == f'secret:targets/{target}/{name}/password':   # only the secret user create wrote
-        try:
-            secret_op('delete', ref[7:])
-        except (LookupError, NotImplementedError, RuntimeError) as e:
-            print(f'WARN its secret was not deleted: {type(e).__name__}')
     print(f"FORGOT {name} on {target}: {', '.join(rows)}" + (f'; entry {target} removed (nothing left in it)' if empty else ''))
     return 0
 
@@ -313,7 +318,7 @@ def _auth(tf, t, target, name, path, web_login, tenant):
         print('usage: pokey.py user auth -Target <t> -Name <login> [-Path <api login path>] [-WebLogin <JSON: path, fields, submit>] [-Tenant <t>]')
         return 2
     with locked(tf['file']):
-        d = read_json(tf['file'], {}) or {}
+        d = read_for_write(tf['file'])
         tt = d.setdefault('targets', {}).setdefault(target, {})
         if not isinstance(tt.get('userAuth'), dict):
             tt['userAuth'] = {}

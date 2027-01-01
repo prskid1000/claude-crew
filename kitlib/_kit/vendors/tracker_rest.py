@@ -2,7 +2,7 @@
 tracker, clickup and the github / gitlab issues too). Not an adapter: registers nothing.
 Usage: imported by the tracker vendors. Exit codes: none (library).
 
-Sections: L12-15 base · L18-21 prio_name · L24-37 http · L40-64 _raw · L67-96 tag_prune_rows · L99-104 image_file"""
+Sections: L12-15 base · L18-21 prio_name · L24-38 http · L41-65 _raw · L68-97 tag_prune_rows · L100-105 image_file"""
 import json, mimetypes, os, uuid
 import os.path as osp
 
@@ -21,7 +21,7 @@ def prio_name(p, names):
     return names.split(' ')[int(p) - 1] if p in ('1', '2', '3', '4') else p
 
 
-def http(method, uri, body=None, headers=None, file='', ctype=''):
+def http(method, uri, body=None, headers=None, file='', ctype='', again=False):
     """Execute REST tracker HTTP request (printing DRYRUN line under dry-run, supporting JSON, multipart file, or raw body)."""
     if T.DRY:
         b = '  body=' + T.tr_short(json.dumps(body, ensure_ascii=False, separators=(',', ':'))) if body is not None else ''
@@ -30,8 +30,9 @@ def http(method, uri, body=None, headers=None, file='', ctype=''):
     from .. import host, net
     if not (file or ctype):
         host.LAST_FAILED, host.LAST_ERROR = False, ''
-        o = net.http(method, uri, body, headers)
-        if host.LAST_FAILED:
+        n = host.fails()   # per thread: another thread's call moves LAST_FAILED
+        o = net.http(method, uri, body, headers, **({'again': True} if again else {}))   # again: a POST that changes nothing
+        if host.fails() != n:
             raise RuntimeError(f'tracker ({T.TYPE}): {host.LAST_ERROR}')
         return o
     return _raw(method, uri, body, dict(headers or {}), file, ctype, net.net_timeout())

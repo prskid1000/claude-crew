@@ -45,7 +45,7 @@
       "command": "python",
       "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "health"],
       "statusMessage": "kit: session health",
-      "timeout": 15
+      "timeout": 30
      },
      {
       "type": "command",
@@ -80,7 +80,7 @@
       "command": "python",
       "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/compact.py", "after"],
       "statusMessage": "kit: put back after a compaction",
-      "timeout": 10
+      "timeout": 30
      }
     ]
    }
@@ -106,7 +106,7 @@
       "command": "python",
       "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/lib/practice_capture.py", "hook"],
       "statusMessage": "kit: owner-turn capture",
-      "timeout": 5
+      "timeout": 30
      }
     ]
    }
@@ -170,7 +170,7 @@
       "type": "command",
       "command": "python",
       "args": ["-X", "utf8", "-X", "pycache_prefix=${CLAUDE_PROJECT_DIR}/.claude/.runtime/cache/pyc", "${CLAUDE_PROJECT_DIR}/.claude/kitlib/bossy/bossy.py", "stop-wait", "-Event", "stop"],
-      "timeout": 10
+      "timeout": 30
      }
     ]
    }

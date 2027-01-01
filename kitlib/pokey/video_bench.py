@@ -1,7 +1,7 @@
 # video_bench.py: video.py's detector gate (synthetic clips with exact ground truth, the regression corpus) and vidy's verify phase.
 # Usage: video.py runs it in its own namespace (_part('bench')): video's names are its names; never imported or run alone.
 # Its verbs stay in video.py: bench, label, verify, tune, feedback. Exit codes: none (video.py's).
-# Sections: L6-415 bench · L417-711 bench run
+# Sections: L6-417 bench · L419-715 bench run
 import kitbag   # already loaded by video.py's CFG: its _kit hidden-window default covers this part's ffmpeg spawns
 # ---- bench: synthetic clips with exact ground truth, the regression corpus, feedback (vidy's verify phase)
 SYNTH = 3   # bump when a synthetic clip changes: cached clips are rebuilt
@@ -329,11 +329,13 @@ def synth(out, name, crf=None):
     tag = name if crf is None else f'q-{name}'
     n = int(round(dur * FPS))
     pr = subprocess.Popen([tool('ffmpeg') or 'ffmpeg', '-v', 'error', '-y', '-f', 'rawvideo', '-pix_fmt', 'bgr24', '-s', f'{W}x{H}', '-r', str(FPS), '-i', '-',
-                           '-c:v', 'libx264', '-preset', 'veryfast', '-crf', str(crf or crf0), '-pix_fmt', 'yuv420p', osp.join(out, tag + '.mp4')], stdin=subprocess.PIPE)
+                           '-c:v', 'libx264', '-preset', 'veryfast', '-crf', str(crf or crf0), '-pix_fmt', 'yuv420p', osp.join(out, tag + '.tmp.mp4')], stdin=subprocess.PIPE)
     for f in range(n):
         pr.stdin.write(r(f / FPS, f).tobytes())
     pr.stdin.close()
-    pr.wait()
+    if pr.wait():
+        raise RuntimeError(f'bench: ffmpeg made no clip {tag} (exit {pr.returncode})')
+    os.replace(osp.join(out, tag + '.tmp.mp4'), osp.join(out, tag + '.mp4'))
     items = {}
     for iid, fr in vis.items():
         segs = []
@@ -425,7 +427,9 @@ def bench(names=None, crf36=True, corpus=True, only=None, record=False):
     clips = [(n, None) for n in (names or ['scroll', 'toast', 'modal', 'typing', 'spinner', 'page', 'cursor', 'dark', 'text4k', 'fade', 'ticker'])]
     clips += [(n, 36) for n, _ in list(clips) if crf36 and n in SYNTH_Q]
     import concurrent.futures as cf
-    with cf.ProcessPoolExecutor(max_workers=max(1, min(len(clips), (os.cpu_count() or 2) // 2, 8))) as ex:   # one clip per process
+    import psutil
+    fits = int(psutil.virtual_memory().available / 2 ** 30 / 1.5)   # param-ok: ~1.5 GB a clip, so a full machine runs one
+    with cf.ProcessPoolExecutor(max_workers=max(1, min(len(clips), (os.cpu_count() or 2) // 2, 8, fits))) as ex:   # one clip per process
         done = list(ex.map(bench_clip, [out] * len(clips), [n for n, _ in clips], [c for _, c in clips])) if not only else []
     for (n, crf), (tag, sc) in zip(clips, done):
         res['synthetic'][tag] = sc

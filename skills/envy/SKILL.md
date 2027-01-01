@@ -85,5 +85,6 @@ python -X utf8 $L release -Env <env> -Agent <id>   # 6. always, also on early st
 - Local DB drift that breaks a deploy is an ENV-FIX: `seed`, `restore -Mark <n>`, or `sql -Fix -Query <one DML>`
   (coordinator, kitty, datay; a mark first). Never repair the shared DB by hand.
 - Owner or coordinator only: `up -Services`, `unhold`, `restart -Services` (keeps leases), `down`, `drop`, `refresh`,
-  `restore`, `teardown`, `tenant`, `cleanup`. `priority high -Run <run>` (on the owner's word, 72 h): the run goes first.
+  `restore` (datay too), `teardown`, `tenant`, `cleanup`.
+  `priority high -Run <run>` (on the owner's word, 72 h): the run goes first.
 - Out of RAM: starts wait, then fail naming the biggest users. Report it; never kill other processes.
