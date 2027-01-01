@@ -1242,6 +1242,6 @@ def test_a_replaced_agent_that_leaves_by_id_spares_its_successor(desk, capsys, m
     done = lambda: json.load(open(cf, encoding='utf-8')).get('done')
     _row(old, takenOverBy=new, status='left', transcript='a/old.jsonl')
     monkeypatch.setattr(units, 'caller_tx', lambda: 'a/old.jsonl')
-    assert board.board('leave', agent='kitty-q', run='r1') == 0 and _status(new)['status'] == 'working' and not done()
+    assert board.board('leave', agent='kitty-q', run='r1') == 0 and _status(new)['status'] == 'working' and not done() and 'replaced you' in capsys.readouterr().out
     _row(old, takenOverBy='', status='working')
     assert board.board('leave', session=old, force=True) == 0 and not done()   # a live twin

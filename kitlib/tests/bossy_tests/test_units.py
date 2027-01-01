@@ -693,12 +693,14 @@ def test_a_second_leave_by_id_keeps_the_paused_work(kit_env, monkeypatch, capsys
     import os.path as osp
     from _kit import paths
     from bossy.lib import board, units
-    _board_row('kitty-q-a', status='left', paused='x', transcript='a/t.jsonl')
+    _board_row('kitty-q-a', transcript='a/t.jsonl')
     cf = paths.checkpoint_file('kitty-q', 'r1')
     os.makedirs(osp.dirname(cf), exist_ok=True)
     with open(cf, 'w', encoding='utf-8') as fh:
         json.dump({'next': 'x', 'run': 'r1'}, fh)
     monkeypatch.setattr(units, 'caller_tx', lambda: 'a/t.jsonl')
+    assert board.board('leave', agent='kitty-q', run='r1', status='paused') == 0 and _the_row('kitty-q-a')['status'] == 'left'
+    capsys.readouterr()
     assert board.board('leave', agent='kitty-q', run='r1') == 0 and 'already left' in capsys.readouterr().out
     with open(cf, encoding='utf-8') as fh:
         assert not json.load(fh).get('done')
