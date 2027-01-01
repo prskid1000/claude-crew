@@ -4,8 +4,8 @@ state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
 Sections: L18-63 helpers · L66-83 health · L86-154 mirrors · L157-323 org layer · L326-415 browser policy · L418-700 impact gate ·
-  L703-838 prepush · L841-878 land · L881-994 weekly tests · L997-1025 state lint · L1028-1110 precommit ·
-  L1113-1383 health verb · L1386-1405 moved"""
+  L703-838 prepush · L841-878 land · L881-994 weekly tests · L997-1025 state lint · L1028-1112 precommit ·
+  L1115-1385 health verb · L1388-1407 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -1067,8 +1067,10 @@ def precommit():
             print(f"pre-commit: BLOCKED - py_compile {f}: {' '.join(f'{r.out}{r.err}'.splitlines()[:4])}")
             return 1
         if names := new_undefined(*('\n'.join(_git('show', f'{rev}:{f}')[1]) for rev in ('', 'origin/main'))):
-            print(f"pre-commit: BLOCKED - undefined name in {f}: {', '.join(names)} (a lost import?)")
-            return 1
+            part = re.search(r'(^|/)(devtools|kitbag|video)(_\w+)?\.py$', f)   # runs in its host's namespace: names the check cannot see
+            print(f"pre-commit: {'warning:' if part else 'BLOCKED -'} undefined name in {f}: {', '.join(names)} (a lost import, or an except name read in a lambda: bind it first)")
+            if not part:
+                return 1
     mf = 'kitlib/crafty/kit.example.json'
     if _git('diff', '--cached', '--name-only', '--', 'agents/*', mf)[1] or not _unstaged(root, mf):   # a rebase over a manifest change leaves stale tools lines git does not show (the kittools filter); an unstaged manifest edit is not this commit's
         dirty = _git('diff', '--name-only', '--', 'agents/*')[1]   # a person's unstaged agent edit is never staged for them

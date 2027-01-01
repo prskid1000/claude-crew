@@ -41,7 +41,8 @@ def test_an_unshared_google_doc_is_recorded_and_reused(kit, tmp_path):   # no li
             "    except SystemExit as e:\n"
             "        return str(e)\n"
             "a = run(); held = dt._pub_read('zz:note'); b = run(); now = dt._pub_read('zz:note')\n"
-            "print(a == 'not shared' and held.get('unshared') and not held.get('url') and seen[1] == (held['unshared'], {'reshare': True}) and b == held['unshared'] and 'unshared' not in now)")
+            "dt.state_write(dt._pub_file('zz:note'), {**now, 'unshared': 'https://docs.google.com/document/d/2/edit'}); run()\n"   # its old url's doc is gone
+            "print(a == 'not shared' and held.get('unshared') and not held.get('url') and seen[1] == (held['unshared'], {'reshare': True}) and b == held['unshared'] and 'unshared' not in now and seen[2][0].endswith('/2/edit'))")
     assert _snippet(tmp_path, code) == 'True'
 
 
