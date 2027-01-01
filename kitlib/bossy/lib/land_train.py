@@ -5,8 +5,8 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-177 land · L180-1069 land train"""
-import json, os, re, subprocess, sys, time
+Sections: L21-180 land · L183-1106 land train"""
+import glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
 
@@ -80,6 +80,9 @@ def update_land(action, agent='', session='', branch='', dir_='', pid=0, at=''):
     return r['line']
 
 
+MERGED = 'a merge commit in the branch: rebase it linear'
+
+
 def board_session_refusal(agent, session):
     """'' when -Session is the agent's board SESSION (or the board names none for it); else the refusal naming the valid one
     (tidy-23: a CLI session id s21720 was taken, board beat failed, the hold was reclaimed)."""
@@ -127,10 +130,10 @@ def land(action: Literal['board', 'take', 'release', 'status', 'conduct', 'unboa
         if action == 'jobstep':
             return land_jobs.jobstep(job)
         if drop:
-            return land_jobs.drop(drop)
+            return land_jobs.drop(drop, agent)
         if not (agent and session and dir_ and sha and review):
             use = ('usage: bossy.py land finish -Agent <RUN-ID> -Session <board session> -Dir <kit worktree> -Sha <full sha> -Review <file> [-Rows <list>:<code>,..] [-After <branch>] [-Wait]'
-                   ' | land finish -Drop <branch>')
+                   ' | land finish -Drop <branch> [-Agent <the job agent | coordinator>: needed while its tests run]')
             return cli.stop(use) if agent or session or dir_ or sha or review or rows or after or wait else print(use)   # bare: its flags, as kit-admin "Before every push" asks
         return land_jobs.finish(agent, session, dir_, sha, review, rows, after, wait)
     if action == 'wait':
@@ -346,6 +349,9 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
     if _git('status', '--porcelain', '-uno', root=dir_)[1]:
         print(f'LAND NOT READY {br}: uncommitted changes: crafty.py wt commit first')
         return 1
+    if _git('rev-list', '--merges', 'HEAD', '^origin/main', root=dir_)[1]:
+        print(f'LAND NOT READY {br}: {MERGED}, then land board again')
+        return 1
     print(land_wait_line(br), flush=True)
     mb = _git1('merge-base', 'HEAD', 'origin/main', root=dir_)
     terms = notes.push_terms()
@@ -392,6 +398,8 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
         update_land('release', agent, session)
     started = ensure_conductor()
     stp = train_state().get('stopped')
+    if not reviewed(head, agent):
+        print(f'NOT REVIEWED: no kit review file passes {head[:12]} (land finish refuses this; get a revy review, or the owner said it lands without)')
     if stp:
         print(f"LAND BOARDED #{pos} {br} {head[:8]} on a STOPPED train ({stp.get('why')}): tell the coordinator; your wait counts as step time until it runs")
         return 3
@@ -400,6 +408,12 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
     print(f'  wait: bossy.py land wait -Branch {br} -Agent {agent} (0 LANDED,'
           ' 1 BOUNCED, 4 cap); no Monitor or poll')
     return 0
+
+
+def reviewed(sha, agent):
+    """A kit review file that passes exactly this sha (land_jobs.review_problem)."""
+    from bossy.lib import land_jobs
+    return any(not land_jobs.review_problem(f, sha, agent, handover=False) for f in glob.glob(osp.join(glob.escape(main_path('agents')), '*', f'review-{sha}.json')))
 
 
 def _holds(on, sha, files, root):
@@ -458,6 +472,14 @@ def on_main(e, root, exact=False):
         return [(*s.partition(' ')[::2], f) for s, f in rows]
 
     mine, main = commits(h), commits('origin/main')
+    def state(s):   # (the change, whether this subject leaves it taken back)
+        n = 0
+        while m := re.fullmatch(r'(Revert|Reapply) "(.*)"', s):   # flow: one nested subject per turn
+            n, s = n + (m[1] == 'Revert'), m[2]
+        return s, n % 2
+    for c, p in dict(state(s) for _, s, _f in reversed(mine)).items():   # the branch's newest word per change against main's newest
+        if next((q for _m, x, _g in main for k, q in [state(x)] if k == c), p) != p:
+            return False
     same = [next((m for m, *key in main if (key == [s, f] or patch and key[1] == f) and _holds(m, sha, f, root)), '') for sha, s, f in mine]
     return bool(same) and all(same) and (patch or same[0])
 
@@ -521,7 +543,8 @@ def ensure_conductor():
             except OSError:   # a job that forbids breakaway
                 continue
         else:
-            return f' (conductor NOT started: spawn failed, see {lf})'
+            train_state(lambda s: s.update(stopped=dict(at=paths.kit_stamp(), why=f'conductor NOT started: spawn failed, see {lf}', transient=True)))
+            return ''
     return ' (conductor started)'
 
 
@@ -538,7 +561,8 @@ def conduct_detached():
     stp = train_state(lambda s: s.pop('stopped', None)) or {}
     started = ensure_conductor()
     cleared = f" (cleared stop: {stp.get('why')})" if stp else ''
-    print(f"LAND CONDUCTOR{started or ': nothing boarded'}{cleared}; log {osp.join(main_path('logs'), 'land-train.log')}")
+    why = (train_state().get('stopped') or {}).get('why')
+    print(f"LAND CONDUCTOR{started or ': ' + (why or 'nothing boarded')}{cleared}; log {osp.join(main_path('logs'), 'land-train.log')}")
     return 0
 
 
@@ -601,6 +625,9 @@ def conduct():
                 pos = next((i for i, x in enumerate(line) if x.get('session') == sess), -1)
                 if pos == 0:
                     break
+                if pos < 0:   # the place is gone (swept, or the file was reset): take a new one, never wait on #0
+                    update_land('take', TRAIN_AGENT, sess, TRAIN_BRANCH, train_dir(), pid=me['pid'], at=first)
+                    continue
                 _phase(f'waiting for kit-land (#{pos + 1})', [e['branch'] for e in train])
                 time.sleep(20)   # param-ok: local poll step
             try:
@@ -736,7 +763,7 @@ def train_build(wt, entries):
                 raise TrainStop(f"git merge-base gave no answer (code {c})", transient=True)
             own = [f'^{base[0]}'] + [f'^{h}' for h in on] + [e['head']]   # a branch stacked on an earlier train branch (-After): only its own commits
             if _read('rev-list', '--merges', *own, root=wt):
-                out.append((e, 'a merge commit in the branch: rebase it linear'))
+                out.append((e, MERGED))
                 continue
             pre = _read('rev-parse', 'HEAD', root=wt)[0]
             revs = _read('rev-list', '--reverse', *own, root=wt)
@@ -779,8 +806,8 @@ def train_areas(wt, local=False):
             return None, {}
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(wt, 'kitlib', 'bossy', 'kitbag.py'), 'flow', wt, '--impact-diff', '--json'], timeout=900)   # param-ok: hang bound
     try:
-        need = json.loads(r.out or '{}').get('areas') or []
-    except ValueError:
+        need = None if r.code else json.loads(r.out or '')['areas'] or []
+    except (ValueError, KeyError, TypeError):
         need = None
     rc = (branch_receipts(TRAIN_BRANCH) or [{}])[-1]
     f_area = rc.get('fileAreas') or {}
@@ -849,8 +876,13 @@ def _train_chunks(wt, areas, smoke=None):
 
 
 TRANSIENT_PUSH = re.compile(r'Could not resolve host|Failed to connect|Connection (timed out|reset|refused)|Operation timed out|'
-                            r'remote end hung up|early EOF|RPC failed; (HTTP 5\d\d|curl (18|55|56))|\b(SSL|TLS)\b.*(handshake|connect)|returned error: 5\d\d', re.I)
+                            r'remote end hung up|early EOF|Empty reply from server|RPC failed; (HTTP 5\d\d|curl (18|55|56))|\b(SSL|TLS)\b.*(handshake|connect)|returned error: 5\d\d', re.I)
 PUSH_BACKOFF_SEC = (30, 90, 240)
+
+
+def transient(r):
+    """A push the network failed: our own time limit cut it, or git says so (a hook's own timeout is a refusal)."""
+    return bool(r.timed_out or TRANSIENT_PUSH.search((r.out or '') + (r.err or '')))
 
 
 def gate_areas(text):
@@ -927,7 +959,7 @@ def train_push(wt, impact_ok='', branches=()):
     env = dict(os.environ, KIT_IMPACT_OK=impact_ok) if impact_ok else None
     for wait in (*PUSH_BACKOFF_SEC, None):
         r = stops.push(wt, 'origin', 'HEAD:main', timeout=600, env=env, what='origin/main', branches=list(branches))   # param-ok: hang bound; each try reads the stops
-        if not r.code or wait is None or r.err.startswith('STOPPED') or not TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):
+        if not r.code or wait is None or r.err.startswith('STOPPED') or not transient(r):
             return r
         _say(f'push: network error, retry in {wait} s:', ((r.out or '') + (r.err or '')).strip()[-200:])
         time.sleep(wait)
@@ -952,6 +984,12 @@ def train_record(tid, t0, e, **row):
     if key := work.row(e.get('session')).get('unit'):
         ok = row.get('result') == 'LANDED'
         work.note_kit(key, row.get('result') or 'land', str(row.get('sha') or ''), str(row.get('why') or e['branch']), 'what your ORDER still has open; nothing: crafty.py wt remove, checkpoint -Step done, board leave' if ok else 'fix what bounced it, test, land board again')
+
+
+def follow_landed(e):
+    """Move the author's branch to its landed commit (merged for cleanup), only while he added nothing since: a newer commit or an edited file stays."""
+    if _git1('rev-parse', 'HEAD', root=e['dir']) == e['head'] and _git('status', '--porcelain', '-uno', root=e['dir']) == (0, []):
+        _git('reset', '-q', '--keep', e['tip'], root=e['dir'])
 
 
 def run_train(train):
@@ -1024,7 +1062,7 @@ def run_train(train):
                 also = ', '.join(b for b in brings[e['branch']] if b != e['branch'])
                 bounce(e, f"stopped by the owner: {stops.names(s)}{also and f' (it shares commits with {also})'}; after bossy.py start: land board again", stop=s.get('id') or 'stop')
             continue
-        if r.code and TRANSIENT_PUSH.search((r.out or '') + (r.err or '')):   # the network stayed down: the train waits, nobody bounced
+        if r.code and transient(r):   # the network stayed down: the train waits, nobody bounced
             return stop(f"push failed on the network after {len(PUSH_BACKOFF_SEC) + 1} tries: {((r.out or '') + (r.err or '')).strip()[-200:]}", transient=True)
         if r.code:
             pushes += 1
@@ -1052,8 +1090,7 @@ def run_train(train):
                 return stop(f"push refused: {((r.out or '') + (r.err or '')).strip()[-300:]}")
             continue
         for e in kept:
-            if _git1('rev-parse', 'HEAD', root=e['dir']) == e['head'] and _git('status', '--porcelain', '-uno', root=e['dir']) == (0, []):
-                _git('reset', '-q', '--keep', e['tip'], root=e['dir'])   # its branch now points at its landed commit: merged for cleanup
+            follow_landed(e)
             record(e, result='LANDED', sha=e['tip'][:12], tip=e['tip'], **({'reused': reused[e['branch']]} if e['branch'] in reused else {}))
             practice_capture.record_action('land', [e['branch']], e['tip'], a=e.get('agent'))
             _notify(e, f"LANDED {e['branch']} {e['tip'][:12]}: on origin/main; crafty.py wt remove -Dir {e['dir']} -Session {e.get('session') or '<yours>'}; ORDER finished: checkpoint -Step done, report, board leave", 'landed')

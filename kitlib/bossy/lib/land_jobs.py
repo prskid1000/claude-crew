@@ -1,10 +1,10 @@
 """land-jobs: the finish job. An agent hands over a reviewed kit branch and ends; the dashboard server's thread (kick) starts one short process per step (jobstep).
-Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <file> [-Rows <list>:<code>,..] [-After <branch>] [-Wait] | land finish -Drop <branch>
+Usage: bossy.py land finish -Agent -Session -Dir <wt> -Sha <full sha> -Review <file> [-Rows <list>:<code>,..] [-After <branch>] [-Wait] | land finish -Drop <branch> [-Agent <the job agent | coordinator>: needed while its tests run]
 Steps: tests, board, landing (the train), rows, worktree, ring. The job file is the truth: each step looks first whether its work is done, so any may be killed
 and run again; a save by a process whose job moved on writes nothing (Moved). Never a push, a rebase or a code change: only the train pushes.
 Exit codes: 0 ok · 1 refused, or -Wait ended stopped · 2 usage · 3 jobstep / -Wait: held, or another process has the job.
-Sections: L15-91 record · L94-213 finish · L216-260 holds · L263-483 steps · L486-498 messages · L501-584 server"""
-import contextlib, glob, json, os, re, secrets, subprocess, sys, time, types
+Sections: L15-91 record · L94-220 finish · L223-267 holds · L270-524 steps · L527-539 messages · L542-625 server"""
+import contextlib, glob, json, os, re, secrets, subprocess, sys, threading, time, types
 import os.path as osp
 
 from _kit import jsonio, locks, os_, paths, proc, stops, wake, work
@@ -111,7 +111,8 @@ def review_problem(file, sha, agent, handover=True):
     bad = [x for x in r.get('findings') or [] if not isinstance(x, dict) or x.get('severity') == 'blocking']
     if r.get('verdict') != 'pass' or bad:
         return f"verdict {r.get('verdict')}, {len(bad)} blocking finding(s)"
-    ck = jsonio.read_json(osp.join(osp.dirname(file), f"resume-{paths.slug(str(r.get('run') or f'adhoc-{paths.slug(who)}'))}.json")) or jsonio.read_json(osp.join(osp.dirname(file), 'resume.json')) or {}
+    run = r.get('run') if r.get('run') not in (None, '', '-') else f'adhoc-{paths.slug(who)}'   # '-': a reviewer with no run
+    ck = jsonio.read_json(osp.join(osp.dirname(file), f"resume-{paths.slug(str(run))}.json")) or jsonio.read_json(osp.join(osp.dirname(file), 'resume.json')) or {}
     seen = [str(s.get('evidence') or '') for s in ck.get('steps') or [] if s.get('step') == 'review'][-1:]
     if handover and (not seen or len(seen[0]) < 9 or not sha.startswith(seen[0])):
         return f"{who}'s last review checkpoint names {seen[0] if seen else 'nothing'}, not {sha[:12]}"
@@ -141,6 +142,8 @@ def _refusal(agent, session, dir_, br, sha, review, rows):
         return f"HEAD is {lt._git1('rev-parse', 'HEAD', root=dir_)}, -Sha says {sha or 'nothing'} (all 40 characters)"
     if lt._git('status', '--porcelain', root=dir_)[1]:
         return 'uncommitted or untracked files: crafty.py wt commit, or delete them'
+    if lt._git('rev-list', '--merges', 'HEAD', '^origin/main', root=dir_)[1]:
+        return lt.MERGED
     return review_problem(review, sha, agent) or next((w for r in rows if (w := _row_problem(r))), '')
 
 
@@ -198,15 +201,19 @@ def _leave(agent, session):
     return code
 
 
-def drop(branch):
+def drop(branch, agent=''):
     """land finish -Drop: forget the job; branch, worktree and rows stay."""
     j = job_of(branch)
     if not j:
         print(f'no job for {branch}')
         return 1
     with _mine(j['id']) as free:
+        if not free and j['step'] == 'tests' and agent in (j['agent'], 'coordinator'):
+            _write(_stop_mark(j['id']), {'by': agent, 'at': paths.kit_stamp()})
+            print(f"job {j['id']}: its test run ends within seconds and the job is dropped; green areas stay")
+            return 0
         if not free or any(e.get('branch') == branch for e in lt.train_state().get('boarded') or []):
-            print(f"LAND FINISH REFUSED: job {j['id']} is at work; boarded: bossy.py land unboard -Agent {j['agent']} first")
+            print(f"LAND FINISH REFUSED: job {j['id']} is at work; boarded: bossy.py land unboard -Agent {j['agent']} first; running tests: -Drop with -Agent {j['agent']} or coordinator")
             return 1
         os.remove(_file(branch))
     print(f"dropped job {j['id']}; {j['dir']} stays")
@@ -276,9 +283,26 @@ def tests_log(branch):
     return osp.join(lt.main_path('logs'), f'land-job-{_name(branch)}.log')
 
 
+def _stop_mark(jid):
+    return osp.join(folder(), f'{jid}.stop')
+
+
+def _stoppable(j, done):
+    """While the test step runs: a stop mark ends this process's children (the test run); green areas are recorded already."""
+    import psutil
+    while not done.wait(5):   # flow: ends with the test run
+        if osp.exists(_stop_mark(j['id'])):
+            for c in psutil.Process().children():
+                proc.kill_tree(c.pid)
+
+
 def _kit_tests(j):
+    done = threading.Event()
+    if j.get('id'):   # learny ship's run is no job: nothing drops it
+        threading.Thread(target=_stoppable, args=(j, done), daemon=True).start()
     r = proc.run_exe(proc.python_exe(), ['-X', 'utf8', osp.join(j['dir'], 'kitlib', 'tests', 'kit_tests.py')], timeout=3 * 3600, cwd=j['dir'],   # param-ok: hang bound
                       env={**os.environ, 'KIT_TESTS_LANDING': '1'})   # its runs go first in the test slot queue
+    done.set()
     out = (r.out or '') + (r.err or '')
     with contextlib.suppress(OSError), open(tests_log(j['branch']), 'w', encoding='utf-8') as fh:
         fh.write(out)
@@ -315,12 +339,22 @@ def board_why(out):
     return _lines(out) if at is None else ' | '.join(xs[at:at + 9])
 
 
+def _dropped(j):
+    """land finish -Drop while the test step was at work: the job goes here, whatever the step was about to answer."""
+    if osp.exists(_stop_mark(j['id'])):
+        with contextlib.suppress(FileNotFoundError):
+            os.remove(_file(j['branch']))
+            os.remove(_stop_mark(j['id']))
+        raise Moved(j['id'])
+
+
 def _tests(j):
     if why := _moved(j):   # boarded by hand and landed meanwhile: the train moved HEAD
         return ('next', 'board', {}) if _entry(j) or _result(j) else ('stop', why)
     red = lambda: any(lt.lander_red(j['dir'], j['branch'], j['after']))
     while dir_tests_running(j['dir']):   # flow: a run a killed step left behind; it ends or its own limit does
         time.sleep(5)
+        _dropped(j)
     if not red():
         return 'next', 'board', {}
     code, out = _kit_tests(j)
@@ -449,7 +483,10 @@ def jobstep(jid):
 
 
 def _step(j):
-    if why := _held(j):
+    why = _held(j)
+    if j['step'] == 'tests':
+        _dropped(j)
+    if why:
         if j['landed'] and not j['rung']:
             rest = ', '.join(STEPS[STEPS.index(j['step']):-1])   # none at the ring: it says everything now
             _say_once(j, 'left' if j['left'] and not rest else 'landed', _ring_text(j, f'{rest} ({why})' if rest else ''))
@@ -464,9 +501,13 @@ def _step(j):
         _put(j, starts=j['starts'] + 1)
         try:
             got = DO[j['step']](j)
+            if j['step'] == 'tests':
+                _dropped(j)
         except Moved:
             raise
         except Exception as e:   # noqa: BLE001 (its output goes nowhere: the job says it)
+            if j['step'] == 'tests':
+                _dropped(j)
             got = 'again', f'{type(e).__name__}: {e}'
     if got[0] == 'next':
         _next(j, got[1], **got[2])

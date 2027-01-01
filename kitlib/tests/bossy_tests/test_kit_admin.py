@@ -172,7 +172,7 @@ def test_train_push_retries_a_network_error_only(kit_env, monkeypatch, err, call
     from types import SimpleNamespace as NS
     from bossy.lib import land_train as ka
     seen, waits = [], []
-    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **kw: seen.append(a) or (NS(code=0, out='', err='') if len(seen) == 3 else NS(code=1, out='', err=err)))
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **kw: seen.append(a) or NS(code=int(len(seen) < 3), out='', err=err, timed_out=False))
     monkeypatch.setattr(ka.time, 'sleep', waits.append)
     r = ka.train_push('wt')
     assert len(seen) == calls and r.code == code and waits == list(ka.PUSH_BACKOFF_SEC[:calls - 1])
@@ -468,7 +468,7 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     monkeypatch.setattr(ka, 'train_test', lambda wt, areas, smoke=(): {'X'} & set(areas) if 'kit/a' in cur else set())
     kinds = {}   # what rings the coordinator
     monkeypatch.setattr(ka, '_notify', lambda e, t, kind='note': (sent.append(t.split(':')[0]), kinds.update({t.split()[0]: kind})))
-    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=push['code'], out='', err='rejected'))
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=push['code'], out='', err='rejected', timed_out=False))
     synced = []
     monkeypatch.setattr(ka, 'sync_mirrors', lambda kit=None: synced.append(kit) or [])
     ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents]))
@@ -488,7 +488,7 @@ def test_run_train_retries_bisects_bounces_then_pushes(kit_env, tmp_path, monkey
     assert ka.gate_culprits(org, [dict(ents[0], files=['x.py']), dict(ents[1], files=['y.py'], commits=['abcdef12ff'])]) == \
         {'kit/b': [ln[2]], 'kit/a': [ln[3]]}   # the tree-wide ORG TERM <path> line blames nobody
     calls = iter([1, 0])   # a's local file refuses the push: a bounces with the gate line, b lands on the rebuilt train
-    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=next(calls), out=org, err=''))
+    monkeypatch.setattr(ka.proc, 'run_exe', lambda *a, **k: NS(code=next(calls), out=org, err='', timed_out=False))
     monkeypatch.setattr(ka, 'train_test', lambda wt, areas, smoke=(): set())
     sent[:] = []
     ka.train_state(lambda s: s.update(boarded=[dict(e) for e in ents], stopped=None))
@@ -740,14 +740,14 @@ def test_weekly_tests_ask_full_runs_on_a_green_tree(kit_env, monkeypatch):
     open(kt, 'w').close()
     monkeypatch.delenv('KIT_TESTS_SNAPSHOT', raising=False)
     monkeypatch.setattr(ka, '_git1', lambda *a, **k: 'tree1')
-    monkeypatch.setattr(ka, 'green_tree_date', lambda t: '2026-12-09')
     cmds = []
     monkeypatch.setattr(ka.proc, 'spawn_hidden', lambda cmd, **k: cmds.append(cmd) or type('P', (), {'pid': 1})())
     monkeypatch.setattr(ka.proc, 'pid_start', lambda pid: 's')
     monkeypatch.setattr(ka.proc, 'pid_alive', lambda *a: False)
     monkeypatch.setattr(ka.os, 'setpriority', lambda *a: None, raising=False)
-    assert ka.weekly_tests(True) == [] and cmds == []   # green tree, no ask: no run
     fs = ka.full_tests_state()
+    ka.jsonio.write_atomic(fs['file'], json.dumps({'read': True, 'greenAt': ka.paths.kit_stamp(), 'essTree': 'tree1'}))
+    assert ka.weekly_tests(True) == [] and cmds == []   # green tree, no ask: no run
     ka.jsonio.write_atomic(fs['ask'], 'x')
     ka.jsonio.write_atomic(fs['file'], json.dumps({'set': 'essential', 'read': False, 'pid': 1, 'start': 's', 'answers': ''}))
     with open(fs['log'], 'w', encoding='utf-8') as fh:
@@ -775,7 +775,6 @@ def test_a_red_idle_run_is_flagged_until_green_a_moved_one_is_void(kit_env, monk
     monkeypatch.delenv('KIT_TESTS_SNAPSHOT', raising=False)
     head = ['t1']
     monkeypatch.setattr(ka, '_git1', lambda *a, **k: head[0])
-    monkeypatch.setattr(ka, 'green_tree_date', lambda t: '')
     monkeypatch.setattr(ka.util, 'fparam', lambda k, d=None: 0 if k == 'kitTests.fullEveryDays' else d)
     cmds, now = [], ka.paths.kit_stamp()
     monkeypatch.setattr(ka.proc, 'spawn_hidden', lambda cmd, **k: cmds.append(cmd) or type('P', (), {'pid': 1})())
