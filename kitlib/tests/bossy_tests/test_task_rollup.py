@@ -496,3 +496,25 @@ def test_unread_comments_are_not_taken_for_none(failed_task, monkeypatch, read):
     monkeypatch.setattr(track._Track, 'live_steps', staticmethod(lambda o: ['open the card']))
     out = track.run_track('run', task='F1', detail=True)
     assert bool(posted) is read and sum('comments could not be read' in x for x in out) == (not read), out
+
+
+def test_a_released_task_whose_change_is_reverted_is_said(kit_env, monkeypatch):
+    """N662: a done task stayed done when a merged Revert MR took its change out, and no line said so."""
+    from _kit import jsonio, tracker
+    from bossy.lib import track
+    c = track.config.conf()
+    monkeypatch.setattr(c, 'tracker_tag', '#', raising=False)
+    monkeypatch.setattr(c, 'tracker_repos', ['w'], raising=False)
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    monkeypatch.setattr(tracker, 'status_is', lambda *a, **k: False)
+    jsonio.update_tracking(lambda t: t['tasks'].update({'F1': {'task': 'F1', 'mrs': ['w!1'], 'done': True, 'doneAt': 'x', 'created': 'c'}}))
+    rows = [{'iid': 5, 'title': 'Revert "#F1 a"', 'source_branch': 'x', 'state': 'merged'}]
+    mr = lambda at: {'state': 'merged', 'merged_at': at}
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: rows if v == 'mr.list' else mr('2026-02-01T00:00:00Z' if str(a['n']) == '5' else '2026-01-01T00:00:00Z'))
+    t = track._Track({**track._FLAGS}, {}, [])
+    monkeypatch.setattr(t, 'task_status', lambda tk: 'promoted')
+    t.released_taken_out([])
+    assert any('F1' in x and 'w!5' in x for x in t.out) and jsonio.read_tracking()['tasks']['F1']['done']
+    t.out.clear()
+    t.released_taken_out(['w!5'])
+    assert not t.out

@@ -850,3 +850,36 @@ def test_a_merge_that_failed_on_the_network_is_asked_about_again(kit_env, monkey
     assert dm._merge_on_green(_ctx(wait_minutes=1), 7, 'u', {}, 0) == 0
     out = capsys.readouterr().out
     assert 'merge commit abc' in out and 'REFUSED' not in out
+
+
+@pytest.mark.real   # real git: what a cut or a self-solved merge leaves behind
+def test_a_cut_merge_and_the_kits_own_conflict_choice_are_started_over(kit_env, monkeypatch, origin_clone):
+    """N570: a run cut mid-merge left a dirty folder, and a merge with the kit's own conflict choice read as a person's resolution."""
+    from bossy.lib import deploy_merge as dm, util
+    from helpers import git
+    _, co = origin_clone()
+    g = lambda *a: git(co, *a).stdout.strip()   # noqa: E731
+
+    def put(name, text):
+        (co / name).write_text(text, encoding='utf-8')
+        g('add', name), g('commit', '-q', '-m', f'{name} {text}')
+    put('a.txt', 'base'), g('push', '-q', 'origin', 'HEAD:main', 'HEAD:staging'), g('fetch', '-q', 'origin')
+    g('checkout', '-q', '-b', 'm', 'origin/main'), put('b.txt', 'old'), put('b.txt', 'new'), g('push', '-q', 'origin', 'HEAD:main')
+    g('checkout', '-q', '-b', 'deploy/staging', 'origin/staging'), put('b.txt', 'old'), g('push', '-q', 'origin', 'HEAD:staging'), g('fetch', '-q', 'origin')
+    cut = [True]
+
+    def kit_cmd(tool, args):
+        if args[:2] == ['wt', 'commit']:
+            if cut:
+                raise KeyboardInterrupt
+            g('commit', '-q', '-m', 'merge')
+        return ExeResult(1 if args[0] == 'check' else 0, '', '')
+    monkeypatch.setattr(util, 'kit_cmd', kit_cmd)
+    c = _ctx(repo=str(co), mr=False, history='50', check='x', src='origin/main')
+    with pytest.raises(KeyboardInterrupt):
+        dm._branch(c)
+    assert g('status', '--porcelain') and dm.deploy_reusable(str(co), 'deploy/staging', 'staging')
+    cut.clear()
+    assert dm._branch(c) == 1   # the kit took main's b.txt itself, then the check failed
+    g('checkout', '-q', '-b', 's', 'origin/staging'), put('c.txt', 'moved'), g('push', '-q', 'origin', 'HEAD:staging'), g('checkout', '-q', 'deploy/staging')
+    assert dm.deploy_resolved(str(co), 'deploy/staging', 'origin/main', 'staging') == '' and dm.deploy_reusable(str(co), 'deploy/staging', 'staging')
