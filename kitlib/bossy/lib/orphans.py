@@ -561,7 +561,7 @@ def _joined(o, heads):
     main = _commits(repo, base, f'^{fork}')
     if _in(mine, main):
         return _g1(repo, 'rev-parse', base), False
-    got = next((h for p, h in heads if p != _full(o.get('path') or '') and _in(mine, {**main, **_commits(repo, h, f'^{fork}')})), '')
+    got = next((h for p, h in heads if p != _full(o.get('path') or '') and _in(mine, _commits(repo, h, base, f'^{fork}'))), '')
     return got, bool(got)
 
 
