@@ -279,6 +279,7 @@ def test_the_server_starts_the_recorder_it_is_given(sc, kitbag, monkeypatch):
     sc.kick(s.spawn)
     assert not got
     monkeypatch.delenv('KIT_SERVE')
+    sc.START[0] = 0.0
     sc.kick(s.spawn)
     assert osp.basename(got[0][-2]) == 'screens.py' and got[0][-1] == 'run'
 
