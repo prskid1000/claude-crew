@@ -1,7 +1,7 @@
 """envy db presets: db.engine presets, engine dispatch, marks, flashback, snapshot marks, temp watchdog, buffer pool, doctor rows.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L20-51 value helpers · L54-84 presets · L87-167 engine dispatch · L170-281 marks · L284-373 snapshot marks ·
-  L376-476 temp · L479-600 pool"""
+Sections: L20-51 value helpers · L54-84 presets · L87-167 engine dispatch · L170-281 marks · L284-374 snapshot marks ·
+  L377-477 temp · L480-601 pool"""
 import datetime, json, math, os, re, time, uuid
 import os.path as osp
 
@@ -330,6 +330,7 @@ def update_snap_marks(e):
             x['expiredMarks'] = [n for n in list(x.get('expiredMarks') or []) + names if n][-10:]
             x['marks'] = [m for m in (x.get('marks') or []) if m and m.get('name') not in names]
     state.update_state(e, change)
+    code.remove_mark_slices(e, [m.get('name') for m in o['gone']])
     young = int((time.time() - 600) * 1000)   # a snapshot New-Mark has not recorded yet is no orphan
     for t in live:
         m = re.match(r'^kitsnap(\d+)$', _s(t), re.I)

@@ -3,7 +3,7 @@ Usage: import from an entry or a lib module (no CLI). Exit codes: none (library)
 
 Module-level state: SHELL_OUT, HOOK_OUT (last shell/hook output lines), SCOPE_WARN, RESTORE_FALLBACK, SEED_BAD,
 GONE_MARKS, MISCONFIGURED, MARK_MAX (computed on first use). Helpers return status strings/lines so callers print them.
-Sections: L26-91 base · L94-217 hooks · L220-554 marks · L557-696 seed"""
+Sections: L26-91 base · L94-217 hooks · L220-555 marks · L558-697 seed"""
 import datetime, json, os, re, subprocess, time, uuid
 import os.path as osp
 
@@ -408,6 +408,7 @@ def update_marks(e):
         x['undone'] = [u for u in _x(x.get('undone')) if _pos_file((str(u).split('~') + [''])[1]) in logs]
         x['binlog'] = {'days': round(sec / 86400, 1),'oldest': logs[0] if logs else None, 'checkedAt': config.now()}
     state.update_state(e, upd)
+    code.remove_mark_slices(e, [m.get('name') for m in o['gone']])
     gone = ', '.join(str(m.get('name')) for m in o['gone'])
     return (f"[{e}] marks: {len(_x(state.read_state(e).get('marks')))} kept" + (f', expired (binlog gone): {gone}' if o['gone'] else '')
             + f'; the binlog keeps {_num(round(sec / 86400, 1))} d')

@@ -793,8 +793,16 @@ def test_a_second_data_fix_keeps_the_undo_of_the_first(monkeypatch):
     for o, n, v in ((db, 'marks_on', lambda e: True), (db, 'snap_on', lambda e: False), (db, 'db_svc_down', lambda e: False), (db, 'get_data_scopes', lambda e: ['adm']), (config, 'event', lambda *a, **k: None),
                     (db_presets, 'get_db_pos', lambda e: 'b.1:1'), (db_presets, 'test_cascade_guard', lambda e: False), (db, 'MARK_MAX', 6)):
         monkeypatch.setattr(o, n, v, raising=False)
+    from envy.lib import code
+    removed = []
+    monkeypatch.setattr(code, 'remove_mark_slices', lambda e, gone: removed.extend(gone))
     names = [db.new_mark('shop', db.once_mark('before-sql-fix'), 'owner') for _ in range(3)]
-    assert [m['name'] for m in st['marks']] == ['release-1', *names[1:]]
+    assert [m['name'] for m in st['marks']] == ['release-1', *names[1:]] and removed == names[:1]   # N374
+    monkeypatch.setattr(db_presets, 'get_db_binlogs', lambda e: ['b.2'])
+    monkeypatch.setattr(db_presets, 'db_sql', lambda e, q, *a: [['x', '86400']])
+    removed.clear()
+    db.update_marks('shop')   # expired marks take their folders along
+    assert sorted(removed) == sorted(['release-1', *names[1:]]) and not st['marks']
 
 
 @pytest.mark.parametrize('case', ['events', 'pause', 'refused', 'no-schemas', 'no-hook'])

@@ -3,7 +3,7 @@ migrations, sql, dbtemp, mark, marks, seed, drop, up, unhold, restart, down, ref
 plus adapter verb dispatch.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
 Sections: L15-25 base · L28-61 value formatting · L64-80 lane names in shown text · L83-97 process / lease / pool helpers ·
-  L100-400 verb helpers · L403-519 the verb · L522-771 verb bodies · L774-1250 service verb bodies · L1253-1273 entry verbs"""
+  L100-401 verb helpers · L404-520 the verb · L523-772 verb bodies · L775-1253 service verb bodies · L1256-1276 entry verbs"""
 import datetime, importlib, inspect, json, os, re, shutil, subprocess, sys, time, uuid
 import os.path as osp
 
@@ -140,10 +140,11 @@ def exit_request(r):
         raise SystemExit(1)
 
 
-def _gave_up(sv):
-    """the kit tries a failed service no more: 3 failures in 30 min, or a config error"""
+def _gave_up(e, n, sv):
+    """the kit tries a failed service no more: 3 failures in 30 min, or a config error that still holds"""
     recent = [t for t in sv.get('restarts') or [] if t and (clock.minutes_since(t) or 0) < 30]
-    return len(recent) >= 3 or ': config: ' in str(sv.get('why') or '')
+    why = str(sv.get('why') or '')
+    return len(recent) >= 3 or ': config: ' in why and why == str(lane_standard.get_svc_config_error(e, config.svc(e, n)) or '')
 
 
 def wait_until(e, st_want, names, sec):
@@ -162,7 +163,7 @@ def wait_until(e, st_want, names, sec):
         if not bad:
             return 'ok'
         sv = state.read_state(e)['services']
-        return 'failed' if st_want != 'failed' and [x for x in bad if x['state'] == 'failed' and _gave_up(sv.get(x['service']) or {})] else None
+        return 'failed' if st_want != 'failed' and [x for x in bad if x['state'] == 'failed' and _gave_up(e, x['service'], sv.get(x['service']) or {})] else None
     got = wait_change(step, [osp.dirname(state.state_file(e))], sec, 5, backstop=15, min_gap=2)   # localenv holds every env's state
     if got == 'ok':
         _say(f"[{e}] {', '.join(want)}: {st_want}")
@@ -225,9 +226,9 @@ def wait_up(e, names, wait=None):
         if msg != said[0]:
             print(f'[{e}] {msg}')
             said[0] = msg
-        failed = [n for n in down if sv(n).get('status') == 'failed' and _gave_up(sv(n))]
+        failed = [n for n in down if sv(n).get('status') == 'failed' and _gave_up(e, n, sv(n))]
         if failed:
-            print(f"[{e}] {', '.join(failed)} failed 3 times: see envy.py logs -Env {e} -Service {failed[0]}")
+            print(f"[{e}] {', '.join(failed)} failed for good ({_s(sv(failed[0]).get('why'))}): see envy.py logs -Env {e} -Service {failed[0]}")
             return 'failed'
         ensure_loop(e)
         return None
@@ -1055,6 +1056,8 @@ def _v_task(p):
     while True:   # write-ok: update_state skips an unchanged state; lease seen moves once a minute
         def ch(x):
             state.prune(x, e)
+            for k in [k for k, l in x['leases'].items() if k.startswith(f'{ag}/task/') and not proc.pid_alive(l.get('pid'), l.get('pidStart'))]:
+                x['leases'].pop(k)   # a killed task run's own lease: no later run takes its key
             if rn not in ((x.get('train') or {}).get('blockRepos') or []):
                 x['leases'][key] = {'services': [], 'repos': [rn], 'release': config._int(x['release'].get('n')), 'note': f'task {tk}',
                                     **leases.new_lease(ag, p['session'], pid=os.getpid())}

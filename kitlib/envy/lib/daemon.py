@@ -1131,7 +1131,7 @@ def _loop_tick(e, lp):
     st = _loop_stop_idle(e, st, need, pressure)
     st, needs_build = _loop_start_needed(e, lp, st, need, block)
     if needs_build:
-        _loop_queue_refresh(e, st)
+        _loop_queue_refresh(e, st, needs_build)
     for k in list(procs.db_chores(e, st, lp.chore_at) or []):
         say(k)
     # ---- exit when idle
