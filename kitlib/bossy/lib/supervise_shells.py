@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it (none for one proven outside the w
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-509 shells · L512-739 memory"""
+Sections: L20-512 shells · L515-742 memory"""
 import datetime, glob, json, os, re, time
 import os.path as osp
 
@@ -51,9 +51,12 @@ def _shell_body(cl):
 _PRE = re.compile(r"^\s*(?:(?:cd|Set-Location|pushd|export)\s+(?:\"[^\"]*\"|'[^']*'|[^\s;&]+)[^;&]*|\$env:\w+\s*=\s*[^;&]+)\s*(?:&&|;|$)\s*", re.I)
 
 
+_TYPED = re.compile(r"""(\binput\b[^\r\n]{0,40}?\s-d\s[^\r\n]{0,80}?\s["']?text["']?\s)[^\r\n]*""")   # a display id in any computed form
+
+
 def safe_cmd(cmd):
     """A command line as the page, a flag or a log may hold it: no login in it, also not the text typed on a phone (`input text <password>`)."""
-    return re.sub(r"""(\binput["']?(?:(?:\s|[\\`]\r?\n)+["']?(?:-d(?:\s|[\\`]\r?\n)+(?:[^\s$`]{0,9}(?:\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|`[^`\r\n]+`)["'\\]{0,2}|(?![\\`]\r?\n)\S+)|[a-z]+)["']?){0,2}(?:\s|[\\`]\r?\n)+["']?text["']?(?:\s|[\\`]\r?\n)+)(?:.*[\\`]\r?\n)*.*""", r'\1[redacted]', log.redact(str(cmd or '')))   # to the line's end, its continuation lines too: a quoted password may hold ; & |
+    return _TYPED.sub(r'\1[redacted]', re.sub(r"""(\binput["']?(?:(?:\s|[\\`]\r?\n)+["']?(?:-d(?:\s|[\\`]\r?\n)+(?:[^\s$`]{0,9}(?:\$\((?:[^()\r\n]|\([^()\r\n]*\))*\)|`[^`\r\n]+`)["'\\]{0,2}|(?![\\`]\r?\n)\S+)|[a-z]+)["']?){0,2}(?:\s|[\\`]\r?\n)+["']?text["']?(?:\s|[\\`]\r?\n)+)(?:.*[\\`]\r?\n)*.*""", r'\1[redacted]', log.redact(str(cmd or ''))))   # to the line's end, its continuation lines too: a quoted password may hold ; & |
 
 
 def shell_short(cmd):

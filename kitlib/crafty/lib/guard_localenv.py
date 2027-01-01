@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-321 secrets · L324-361 private files ·
-  L364-497 path words · L500-2197 private reads · L2200-2235 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-325 secrets · L328-365 private files ·
+  L368-501 path words · L504-2201 private reads · L2204-2239 full-tests"""
 import functools
 import os
 import re
@@ -240,10 +240,14 @@ _NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|netw
 _QUOTE_OR_COMMENT = re.compile(r'''\\.|(?:(?<=\s)|^)#[^\n]*|"(?:[^"\\]|\\.)*"|'[^']*\'''', re.S | re.M)
 
 
+_KW_LINES = re.compile(r'(?m)^(?:[ \t]*(?:do|then|else|if|while|until|!)[ \t]*\n)+')
+
+
 def _env_print(cmd, raw):
     """The deny text of a command that prints environment values, else ''."""
     if not re.search(r'(?i)env|set|export|declare|docker|podman', f'{cmd} {raw}'):   # every pattern below needs one; they are slow on a long run of keywords
         return ''
+    cmd, raw = _KW_LINES.sub('!\n', cmd), _KW_LINES.sub('!\n', raw)
     bare = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), lambda h: ' ' + h.group(3) + '\n', raw))   # a here-doc note runs nothing; its opening line does
     mask = _QUOTE_OR_COMMENT.sub(lambda q: q.group(0)[0] + '_' * (len(q.group(0)) - 1), bare)
     for m in _SHELL_C.finditer(bare):   # sh -c '..': judged as its own command, not where it is quoted text
