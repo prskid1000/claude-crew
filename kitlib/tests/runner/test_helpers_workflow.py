@@ -415,7 +415,7 @@ def test_buildy_folded_release_failures_and_steps_that_unfold_it():
     assert 'PART release' in step(out, 'ci:a')['prompt'] and not {'build:a', 'local:a', 'release:a'} & set(labels) and 'ship:a' in labels, labels
     assert 'local test: PASS on recorded PASS (resume: open): round 2 PASS' in step(out, 'review:a')['prompt']
     rev = step(buildy({}, config={'flow': 3}, **resume(loop={'status': 'PASS', 'evidence': 'round 2 PASS'}))[0], 'review:a')['prompt']   # flow 3: no goals path after a resume, its record is named to be checked
-    assert '(none written: no goals check); judge' in rev and 'record at recovery, check it: recorded PASS (resume: open): round 2 PASS.' in rev, rev
+    assert '(path not known after a resume: devtools.py cases render <task> goals; it says no cases spec: no goals check); judge' in rev and 'record at recovery, check it: recorded PASS (resume: open): round 2 PASS.' in rev, rev
     for loop in ({}, {'loop': {'status': 'NONE', 'evidence': 'T-1: no local loop recorded'}}):   # never a made-up PASS: the loop runs, its own result counts
         out, labels = buildy({'local:a': built(1), 'none-word:a': {'ok': False, 'output': 'NO-WORD'}}, **resume(**loop))
         assert labels.index('local:a') < labels.index('review:a') < labels.index('ship:a') and 'build:a' not in labels, labels

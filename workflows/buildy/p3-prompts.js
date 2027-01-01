@@ -71,12 +71,13 @@ Before any edit: ${V3 && goalsOf(r) ? 'read "## Impact map (before code)" of the
 ${areaNote(a)}${FLOW(a)}${modeNote(a)}${HOLD_NOTE}
 Return the full report.`
 }
+const noGoals = (r) => r.resumed ? '(path not known after a resume: devtools.py cases render <task> goals; it says no cases spec: no goals check)' : '(none written: no goals check)'
 function reviewPrompt(a, r) {
  const wait = [...ls(r.deferred).map((d) => `${d.id} (${d.reason})`), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => `${d.item} (${d.decisionId || d.envFixId || 'open question'})`)]
  const ap = globs(a)   // the brief's file may be named for another task: the area travels here (precheck SCOPE had no area)
  return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}${ap ? `, paths ${ap}: precheck --scope '${ap}'` : ''}; its brief part: python -X utf8 ${DT} brief ${A.brief} ${a.id}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
-Testing-goals doc: ${goalsOf(r) || '(none written: no goals check)'}; ${V3 ? `judge the local test by its evidence links${r.resumed ? `; record at recovery, check it: ${ltOf(r).env}` : ''}` :`local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}`}.
+Testing-goals doc: ${goalsOf(r) || noGoals(r)}; ${V3 ? `judge the local test by its evidence links${r.resumed ? `; record at recovery, check it: ${ltOf(r).env}` : ''}` :`local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}`}.
 Task ${a.task || A.task || '(none)'}, contracts ${A.brief}.contracts.md: report rules[] (your step 3).
 ${cnt(r.assumptions) ? `The builder took as given (judge each against the spec and the brief): ${r.assumptions.join(' | ')}\n` : ''}${wait.length ? `Not in these MRs, open: ${wait.join('; ')}: a rule only such an item builds gets decision = that item and its reason.\n` : ''}Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
 }
@@ -108,7 +109,7 @@ const named = (a, l, decided = new Map()) => {
  })
 }
 // a spec rule judged not as written that no finding names and no decision allows is a finding itself; one missing in some MRs holds when another review of the area saw it as written
-const allows = (d, open) => String(d || '').split(/[\s,;:()]+/).some((w) => open.includes(w.replace(/\.$/, ''))) || (/\w/.test(d || '') && !/^\W*decision\W+(none|n\/?a|null|nil|unknown|unclear|pending|undecided|tbd)(\s*([(,.;:]|$)|\s+(-|in|as|see|until|under)\s)|^\W*(decision\W+(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)))?(no|none|not|nothing|n\/?a|null|nil|unknown|unclear|pending|missing|without|undecided|tbd)\b|^(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)).*\b(cannot|could not|can't) find ([\w']+ ){0,4}(decisions?|one|anything|owner word)\b|\b(cannot|could not|can't) find (an? |any |the |owner )*decision\b|\bno (owner )?decision\b|\bis none\b/i.test(d))
+const allows = (d, open) => String(d || '').split(/[\s,;:()]+/).some((w) => open.includes(w.replace(/\.$/, ''))) || (/\w/.test(d || '') && !/^\W*(decision\W+)?(none|n\/?a|null|nil|unknown|unclear|pending|undecided|tbd)\b|^\W*(decision\W+(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)))?(no|not|nothing|missing|without)\b|^(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)).*\b(cannot|could not|can't) find ([\w']+ ){0,4}(decisions?|one|anything|owner word)\b|\b(cannot|could not|can't) find (an? |any |the |owner )*decision\b|\bno (owner )?decision\b|\bis none\b/i.test(d))
 const ruled = (r, v) => {
  const open = [...ls(r.deferred).map((d) => d.id), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item)]
  const rs = ls(v.rules), t = ls(v.findings).map((f) => ` ${f.problem} ${f.fix} `).join(' ')

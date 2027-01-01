@@ -63,7 +63,7 @@ const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|wa
 // an unfilled <...> id never reaches Bash (< > redirect; tidy-19)
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
 // an ENV-FIX answer counts as done by its first word ('done: <what>'): 'cannot', 'not now', 'deferred', 'queued' and any other text go back to the coordinator, never into a retest
-const ENV_DONE = (w) => /^(done|fixed|resolved|ok(ay)?|yes|ready|live|use|dropped|closed|restarted|restored|seeded)\b/i.test(String(w || '').replace(/^[\s\S]*?ANSWERED \S+:/, '').trim())
+const ENV_DONE = (w) => /^(done|fixed|resolved|ok(ay)?|yes|ready|live|use|dropped|closed|withdrawn|obsolete|restarted|restored|seeded)\b/i.test(String(w || '').replace(/^[\s\S]*?ANSWERED \S+:/, '').trim())
 // rows [[name, value]] as JSON lines for a learn step; what the cap leaves out is named, never cut in the middle
 const fitRows = (rows, cap = 60000) => { const left = []; let n = 0; const l = rows.map(([k, v]) => { const t = JSON.stringify({ [k]: v }); if (n + t.length > cap) { left.push(k); return '' } n += t.length + 1; return t }).filter(Boolean); return l.join('\n') + (left.length ? `\nLEFT OUT, too long: ${left.join(', ')}` : '') }
 // run setup (kitPaths() first): args, kit paths, launch record, CONFIG, budget, decide waits
@@ -263,9 +263,9 @@ for (let n = 1; ; n++) {
  if (!rv) return held('not reviewed, not landed')
  phase('Ship')
  sh = await ship(n)
- if (!sh) {   // it may have died after the job started: learny ship prints the recorded end
+ if (!sh) {   // it may have died after the job started: learny ship prints the recorded end, or starts the first job
   const e = await runStep(`${KS}${C}/kitlib/bossy/bossy.py learny ship -Run ${RUN}`, 'ship-end', 'Ship', { ok: 'when it exits 0', slow: true }).catch(() => null), ln = unwrap(e && e.output).trim().split('\n').pop()
-  if (!/^(LAND BOARDED|WAIT)\b/.test(ln)) return held(`its ship step returned nothing${ln ? `; ${ln}` : ''}`)
+  if (!/^(LAND BOARDED\b|WAIT\b(?!.*HEAD moved))/.test(ln)) return held(`its ship step returned nothing${ln ? `; ${ln}` : ''}`)
   sh = { state: /^WAIT/.test(ln) ? 'waiting' : 'boarded', line: ln, shipped: [`${BR} ${sha.slice(0, 9)}: ${ln}`], rejected: [] } }
  log(`ship ${n}: ${sh.state}: ${sh.line || sh.sha}`)
  said = sh.rejected || []

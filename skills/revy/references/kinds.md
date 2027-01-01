@@ -3,7 +3,7 @@
 ## mr
 - Step 2 also: `devtools.py spec show <task> --rules --all` (area rules with acceptance + OPEN decision ids), your area's
   `<brief>.contracts.md` rows; a linked document: the range a rule names.
-- **Goals vs testing doc** (blocking): precheck PROOF 0; the prompt names a goals doc: every human doc check has a goal and a
+- **Goals vs testing doc** (blocking): precheck PROOF 0; the prompt names a goals doc or how to render it: every human doc check has a goal and a
   case, failure paths included; each impact map item touched by the diff or excluded with a reason (testing.md "Impact
   map"). Missed before: a proxy / relay endpoint allow-lists its methods and paths; no lock or transaction held across an
   external call; ids from model or user output validated (format, ownership) before use.

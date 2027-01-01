@@ -51,7 +51,7 @@ const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|wa
 // an unfilled <...> id never reaches Bash (< > redirect; tidy-19)
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
 // an ENV-FIX answer counts as done by its first word ('done: <what>'): 'cannot', 'not now', 'deferred', 'queued' and any other text go back to the coordinator, never into a retest
-const ENV_DONE = (w) => /^(done|fixed|resolved|ok(ay)?|yes|ready|live|use|dropped|closed|restarted|restored|seeded)\b/i.test(String(w || '').replace(/^[\s\S]*?ANSWERED \S+:/, '').trim())
+const ENV_DONE = (w) => /^(done|fixed|resolved|ok(ay)?|yes|ready|live|use|dropped|closed|withdrawn|obsolete|restarted|restored|seeded)\b/i.test(String(w || '').replace(/^[\s\S]*?ANSWERED \S+:/, '').trim())
 // rows [[name, value]] as JSON lines for a learn step; what the cap leaves out is named, never cut in the middle
 const fitRows = (rows, cap = 60000) => { const left = []; let n = 0; const l = rows.map(([k, v]) => { const t = JSON.stringify({ [k]: v }); if (n + t.length > cap) { left.push(k); return '' } n += t.length + 1; return t }).filter(Boolean); return l.join('\n') + (left.length ? `\nLEFT OUT, too long: ${left.join(', ')}` : '') }
 // run setup (kitPaths() first): args, kit paths, launch record, CONFIG, budget, decide waits
