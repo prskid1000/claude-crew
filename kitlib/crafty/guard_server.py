@@ -114,11 +114,11 @@ def used_mb(pid=None):
 
 def _slow_rule(path):
     """Log what the last server hung on (its stack at LIMIT_S): the kit's own frames, innermost first."""
-    with contextlib.suppress(OSError):
+    with contextlib.suppress(Exception):   # a log line never keeps the server from starting
         with open(path, encoding='utf-8', errors='replace') as f:
             at = [(osp.basename(p), n, fn) for p, n, fn in re.findall(r'File "([^"]+)", line (\d+) in (\S+)', f.read()) if osp.normcase(p).startswith(osp.normcase(SKILLS))]
         if at:
-            import guard_client
+            from crafty import guard_client   # kitlib is on the path of a started server, kitlib/crafty is not
             guard_client.log_line({'event': 'slow-rule', 'why': ' < '.join(f'{p}:{n} {fn}' for p, n, fn in at[:4])})
 
 

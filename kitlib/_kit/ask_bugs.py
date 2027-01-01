@@ -1,7 +1,7 @@
 """Ask bugs: ONE open QA collector [Bug] per ask, failed-check rows of QA docs (moved from tracker.py; tracker re-exports the names).
 Reads and writes the tracker through `tracker.<name>`, so its vendor state (tracker.TYPE) and test patches hold.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L15-198 ask bugs"""
+Sections: L15-202 ask bugs"""
 import os.path as osp
 import re
 
@@ -56,7 +56,8 @@ def qa_bug(task):
 
 def key_file(key):
     """The record key -> task of `tracker create -Key` and `tracker bug -Key`: one file, so neither opens a second [Bug] for the other's."""
-    return osp.join(kit_path('published', create=True), re.sub(r'[^\w.-]+', '_', str(key)) + '_task.json')
+    name = re.sub(r'[^\w.-]+', '_', str(key))
+    return osp.join(kit_path('published', create=True), (name if len(name) <= 150 else name[:140] + '-' + hash_text(name, 'SHA256')[:8]) + '_task.json')
 
 
 def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority='2', task_id='', mine=False, single=False, area='', top=False):
@@ -71,7 +72,7 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
         if not list_id and tracker.TYPE not in ('none', 'command'):   # a remote tracker: every trackerLists list read task by task, then no create (watchy-prod-14: 20 min)
             raise ValueError('tracker bug: no list for a top-level [Bug]: pass -List <id>, or set tracker.bugListByProduct / tracker.bugList (else tracker.list) in kit.local.json; nothing read')
     name = tracker.hook('bug_name')(name)
-    key = re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')
+    given, key = str(key or ''), re.sub(r'[^\w.-]+', '_', str(key or '')).strip('_')   # given: the record's name, as `tracker create` has it
     if not key:
         raise ValueError('add_ask_bug: key (the section key) is required')
     if len(key) > 80:
@@ -131,7 +132,7 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                         bug = v
                         break
         if not bug and top and not ask:
-            bug = open_((read_state(key_file(key)) or {}).get('id'))
+            bug = open_((read_state(key_file(given)) or {}).get('id'))
         if not bug and top and not ask:   # no ask, no record here: the open collector of this key in the list; only rows with the title's stem are read (a '(+n more)' title is no new [Bug])
             stem = bug_norm(re.sub(r'^\s*(\[[^\]]*\]\s*)+|\s*\(\+\d+ more\)\s*$', '', name))
             for sb in tracker.get_tasks(list_id, '') or []:
@@ -140,7 +141,11 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                     if v and f'[kit:bug:{key}]' in str(v.get('description') or '').replace('\\', ''):
                         bug = v
                         break
+        def record(i):
+            if top and not ask and not tracker.DRY and (read_state(key_file(given)) or {}).get('id') != i:
+                write_state(key_file(given), {'key': given, 'id': i})
         if bug:
+            record(bug['id'])   # found by its mark (older, or opened on another machine): `tracker create` finds it too
             return put(bug)
         s0 = put({'id': None, 'description': ''})
         mk = lambda why='': tracker.new_task(list_id, name, s0['section'], ask, assignee, priority, why, area=area)
@@ -163,8 +168,7 @@ def add_ask_bug(ask, key, name, head, defects, list_id='', assignee='', priority
                 raise
         if t and t.get('id'):
             wrote(t['id'], s0['section'])
-            if top and not ask and not tracker.DRY:
-                write_state(key_file(key), {'key': key, 'id': t['id']})
+            record(t['id'])
             return {'id': t['id'], 'url': t.get('url') or tracker.url(t['id']), 'action': 'created', 'duplicates': []}
         return None
 

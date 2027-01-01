@@ -308,7 +308,7 @@ def test_a_frozen_client_does_not_hold_the_warm_guard(kit_env, monkeypatch):
 
 
 def test_the_next_server_logs_what_the_last_one_hung_on(tmp_path, monkeypatch):
-    import guard_client
+    from crafty import guard_client
     said = []
     monkeypatch.setattr(guard_client, 'log_line', lambda f, *a: said.append(f))
     f = tmp_path / 'x.slow'
@@ -319,6 +319,32 @@ def test_the_next_server_logs_what_the_last_one_hung_on(tmp_path, monkeypatch):
     f.write_text(f'Timeout (0:00:30)!\nThread 0x1 (most recent call first):\n  File "C:\\py\\re.py", line 5 in search\n  File "{lib}", line 41 in merge_rule\n  File "{lib}", line 9 in run\n', encoding='utf-8')
     guard_server._slow_rule(str(f))
     assert said == [{'event': 'slow-rule', 'why': 'guard_rules.py:41 merge_rule < guard_rules.py:9 run'}]
+
+
+@pytest.mark.real
+def test_a_server_process_starts_after_a_hang(tmp_path):
+    """A started server has its own path (kitlib/crafty is not on it): what the last one left must not end it."""
+    from multiprocessing.connection import Client
+    name = f'kit-test-slow-{os.getpid()}'
+    (tmp_path / 'cache').mkdir()
+    slow = tmp_path / 'cache' / f'{name}.slow'
+    with open(slow, 'w', encoding='utf-8') as f:
+        f.write(f'  File "{osp.join(osp.dirname(guard_server.__file__), "lib", "guard_rules.py")}", line 41 in merge_rule\n')
+    log = tmp_path / 'guard.jsonl'   # else its line goes into this checkout's audit log
+    run = f'import runpy, sys; sys.path.insert(0, {guard_server.SKILLS!r}); from crafty import guard_client as c; c.guard_log = lambda s=0: {str(log)!r}; runpy.run_path({guard_server.__file__!r}, run_name="__main__")'
+    p = subprocess.Popen([sys.executable, '-X', 'utf8', '-c', run, '-Pipe', name], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env={**os.environ, 'CLAUDE_RUNTIME': str(tmp_path)})
+    got, end = None, time.time() + 30
+    while got is None and p.poll() is None and time.time() < end:
+        try:
+            with Client(guard_server.address(name)) as c:
+                c.send_bytes(b'{"stop":true}')
+                got = c.recv_bytes()
+        except OSError:
+            time.sleep(0.1)
+    if got is None:
+        p.kill()
+    err = p.communicate(timeout=20)[1]
+    assert got == b'{"reload":true}' and slow.stat().st_size == 0 and 'guard_rules.py:41 merge_rule' in log.read_text(encoding='utf-8'), err
 
 
 def test_client_denies_count_repeats(tmp_path, monkeypatch):

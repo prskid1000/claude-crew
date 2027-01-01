@@ -2,7 +2,7 @@
 staggered | mixed) from p50 / p90 live-moment history (start to the deploy job done, never the whole pipeline; host + deploy-log timing), edges (role, deploys[].after, -After / -Strict, breaking
 migrations), deploy.schedule limits; saved deploys/schedule-<env>.json; PATTERN: past producer / consumer start offsets vs the mode. watch: one bounded poll loop, returns on the deploy job's end: START · DONE · FAILED (dependents held) · WAIT · RUNNING / NO JOB (manual or absent job: returns, never the whole pipeline); pipeline + job ids.
 Usage: from bossy.lib import deploy_schedule (deploys.deploy calls schedule / watch). Exit codes: 0 ok · 1 still running / REFUSED · 2 usage.
-Sections: L15-106 timing · L109-205 shape · L208-268 migrations · L271-326 pattern · L329-474 schedule · L477-737 watch"""
+Sections: L15-106 timing · L109-205 shape · L208-268 migrations · L271-326 pattern · L329-476 schedule · L479-739 watch"""
 import datetime, functools, glob, json, os.path as osp, re, sys, time
 
 from _kit import cli, clock, config, host, jsonio, locks, log, params, paths
@@ -459,10 +459,12 @@ def schedule(envs, mrs, repo_names, after, strict, mode, decision, json_=False):
     for i in sh['items']:
         g = [f"{x['on']} has <= {_f(x['lead'])} min left" if x['kind'] == 'left' else f"{x['on']} live{'' if x['kind'] == 'live' else ' (strict)'}" for x in i['gates']]
         st = 'now' if i['start'] == 0 and not g else f"+{_f(i['start'])}" if i['start'] is not None else 'on its gate'
+        b = ''.join(busy_line(i, {})).lstrip('; ') if st == 'now' else ''
+        st = 'when its host is free' if b.startswith('HOST BUSY') else st
         bd = f" (build {_f(i['build'])}, deploy {_f(i['deploy'])})" if i['build'] is not None else ''
         print(f"  {i['name']} -> {i['target']}: start {st} · finish {'+' + _f(i['finish']) if i['finish'] is not None else '?'} · p50 {_f(i['p50'])} / p90 {_f(i['p90'])} min{bd} · basis {i['basis']}"
               f"{' · gate: ' + ', '.join(g) if g else ''}{' · lock ' + i['lock'] if i['lock'] else ''}")
-        if st == 'now' and (b := ''.join(busy_line(i, {})).lstrip('; ')):
+        if b:
             print(f'    {b}')
     for w in lo_lines:
         print(f'  {w}')
@@ -591,7 +593,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
                 x['status'] = 'held'
                 out.append(f"HELD {x['name']}: its producer {bad} failed (never started past it)")
                 held(x['name'])
-    go, polls, seen = [], 0, {}
+    go, polls, looked = [], 0, {}
     from crafty.lib import process_gates
     from pokey.lib import deployed
     while polls == 0 or time.time() <= end:   # do-while: one poll even at -WaitMinutes 0
@@ -663,7 +665,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             if i['status'] == 'success':
                 out.append(f"DONE {i['name']} -> {i['target']} in {_f(tot)} min ({vs}{ids}): verify it now (opsy step 5){'; pipeline ' + str(i['post']) + ' after the deploy job: post-deploy tests reported apart, never waited' if i.get('post') else ''}; the others go on")
             else:
-                what, busy = f"{f' after {_f(tot)} min' if tot else ''}{f' ({ids[2:]})' if ids else ''}", busy_line(i, seen)[0]
+                what, busy = f"{f' after {_f(tot)} min' if tot else ''}{f' ({ids[2:]})' if ids else ''}", busy_line(i, looked)[0]
                 out.append(f"{busy}; {i['name']} failed{what}: its job's log says it gave up on the busy host: run it again at that time, then deploy watch -Started {i['name']}=<sha>; "
                            "any other cause: opsy step 6 for this target only; the others go on" if busy else
                            f"FAILED {i['name']} -> {i['target']}{what}: opsy step 6 for this target only; the others go on")
@@ -675,7 +677,7 @@ def watch(envs, started, finished, wait_minutes, json_=False, note=''):
             full = (doc.get('maxParallel') or 0) > 0 and len(run_l) + len(go) >= doc['maxParallel']
             i['wait'] = '; '.join([r['text'] for r in res] + ([f"lock {i['lock']} held by {lk[0]['name']}"] if lk else []) + ([f"maxParallel {doc['maxParallel']}"] if full else []))
             if not [r for r in res if not r['ok']] and not lk and not full:
-                busy, note = busy_line(i, seen)
+                busy, note = busy_line(i, looked)
                 if busy:
                     held_up[i['name']] = busy
                 else:
