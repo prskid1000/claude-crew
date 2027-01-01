@@ -418,7 +418,7 @@ def _item_for(tid, tk, nm, in_list, job_t, g_spec):
         return None, '', f'no "{g_spec["label"]}:" link'
     doc = doc or f'task:{tid}'   # no guide doc configured: the task text is the guide
     # 3. target: the job's target names a targets.local.json entry, else the first qa.targets rule that matches
-    it = {'code': '', 'title': nm, 'guideFile': '', 'lane': next(iter(qa_lanes())), 'subtasks': [{'id': tid, 'name': nm, 'mrs': ', '.join(mrs)}]}
+    it = {'code': '', 'title': nm, 'guideFile': '', 'lane': next(iter(qa_lanes())), 'subtasks': [{'id': tid, 'name': nm, 'mrs': ', '.join(mrs), 'status': str(tk.get('status') or '')}]}
     if tgt_rules:
         repo_names = [x.split('!')[0] for x in mrs]
         got, cut = {}, []

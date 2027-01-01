@@ -750,3 +750,14 @@ def test_a_task_put_on_hold_since_the_test_keeps_its_status(pub, result):
     pub.status['S1'] = 'onHold'
     r = pub.publish(_run('r1', A=['S1']), 'A', [_row('C1', 'S1', result)])['subtasks'][0]
     assert pub.status == {'S1': 'onHold'} and 'moved to onHold' in r['keptOpen'] and pub.texts['S1'], r
+
+
+@pytest.mark.parametrize('tested, now, result, ends', [('inTest', 'inProgress', 'PASS', 'inProgress'), ('inTest', 'review', 'FAIL', 'review'), ('', 'review', 'PASS', 'review'),
+                                                      ('review', 'review', 'PASS', 'closed'), ('review', 'promoted', 'PASS', 'closed')])
+def test_a_status_a_person_moved_since_the_test_is_kept(pub, tested, now, result, ends):
+    """N512: publishing adds its comment only. The status the item was tested in, or a later step of the flow, is no move."""
+    run = _run('r1', A=['S1'])
+    run['items'][0]['subtasks'][0]['status'] = tested
+    pub.status['S1'] = now
+    r = pub.publish(run, 'A', [_row('C1', 'S1', result)])['subtasks'][0]
+    assert pub.status == {'S1': ends} and pub.texts['S1'] and (ends == 'closed' or f'moved to {now} since the test' in r['keptOpen']), r

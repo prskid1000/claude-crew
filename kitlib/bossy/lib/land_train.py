@@ -5,7 +5,7 @@ one ff push; LANDED / BOUNCED board msgs); `take` = one branch alone (rebase, te
 `wait` = one background wait for a branch's train result.
 Exit codes: 0 ok / land wait LANDED · 1 refused (land board) / land wait BOUNCED · 2 usage · 3 not run: land take queued, land board on
   a stopped train, land wait on a branch never boarded · 4 land wait: still boarded at -MaxMinutes.
-Sections: L21-180 land · L183-1106 land train"""
+Sections: L21-180 land · L183-1107 land train"""
 import glob, json, os, re, subprocess, sys, time
 import os.path as osp
 from typing import Literal
@@ -345,7 +345,7 @@ def land_wait_line(br):
 
 
 def land_board(agent, session, dir_, br, after, alone, sha=''):
-    """Board a clean, green-tested kit/* branch onto the land train and start conductor if idle. sha: board this commit or nothing."""
+    """Board a clean, green-tested, reviewed kit/* branch onto the land train and start conductor if idle. sha: board this commit or nothing."""
     if _git('status', '--porcelain', '-uno', root=dir_)[1]:
         print(f'LAND NOT READY {br}: uncommitted changes: crafty.py wt commit first')
         return 1
@@ -380,6 +380,9 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
     if sha and head != sha:
         print(f'LAND NOT READY {br}: HEAD is {head[:12]}, not {sha[:12]}')
         return 1
+    if not reviewed(head, agent):
+        print(f'LAND NOT READY {br}: no kit review file passes {head[:12]} (land finish refuses it too): get a revy review of this sha, then land board again')
+        return 1
     e = dict(agent=agent, session=session, branch=br, dir=osp.abspath(dir_), head=head, after=[x for x in after if x], alone=bool(alone),
              at=paths.kit_stamp(), boardedAt=paths.kit_stamp(), run=os.environ.get('KIT_RUN', ''), **({'impactOk': ok} if ok else {}))
 
@@ -398,8 +401,6 @@ def land_board(agent, session, dir_, br, after, alone, sha=''):
         update_land('release', agent, session)
     started = ensure_conductor()
     stp = train_state().get('stopped')
-    if not reviewed(head, agent):
-        print(f'NOT REVIEWED: no kit review file passes {head[:12]} (land finish refuses this; get a revy review, or the owner said it lands without)')
     if stp:
         print(f"LAND BOARDED #{pos} {br} {head[:8]} on a STOPPED train ({stp.get('why')}): tell the coordinator; your wait counts as step time until it runs")
         return 3

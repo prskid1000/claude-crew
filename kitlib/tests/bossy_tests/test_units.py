@@ -333,7 +333,7 @@ def test_a_verb_finds_its_unit_by_session_then_name_then_worktree(desk, capsys, 
 
 def test_a_land_board_of_the_ended_agent_leaves_the_next_key_good(desk, capsys, monkeypatch):
     tok = join(capsys, type_='kitty', agent='kitty-e', run='kitty-e', items=['abc12345'])[2]
-    for k, v in {'_git': lambda *a, **k: ('', []), '_git1': lambda *a, **k: 'abc1234', 'lander_red': lambda *a: ([], []), 'land_wait_line': lambda b: '',
+    for k, v in {'_git': lambda *a, **k: ('', []), '_git1': lambda *a, **k: 'abc1234', 'lander_red': lambda *a: ([], []), 'reviewed': lambda *a: True, 'land_wait_line': lambda b: '',
                  'update_land': lambda *a: [], 'ensure_conductor': lambda: '', 'train_state': lambda put=None: put({}) if put else {}}.items():
         monkeypatch.setattr(land_train, k, v)
     start.start(task='abc12345', takeover='kitty-e')   # the old call is still in its checks
@@ -733,3 +733,15 @@ def test_a_crash_mark_is_not_lifted_over_a_newer_write(kit_env, monkeypatch):
     monkeypatch.setattr(board, 'holder_gone', lambda e, every: False)
     board.set_crashed()
     assert _the_row('kitty-q-a')['status'] == 'left' and _the_row('kitty-q-a')['stopped'] == 'now'
+
+
+def test_a_passed_ci_job_never_closes_a_task_on_hold(monkeypatch):
+    from _kit import tracker
+    from bossy.lib import outcomes as oc
+    done = []
+    monkeypatch.setattr(oc, 'ci_task_job', lambda ci, mrs: {'state': 'pass', 'name': 'j', 'url': 'u'})
+    monkeypatch.setattr(tracker, 'clear_memo', lambda i: None)
+    monkeypatch.setattr(tracker, 'get_task', lambda i: {'status': 'onHold'})
+    monkeypatch.setattr(tracker, 'status_is', lambda st, ks: st in ks)
+    monkeypatch.setattr(tracker, 'set_status', lambda *a: done.append(a))
+    assert oc.close_ci_task('T1', {'branch': 'main'}, [])['state'] == 'wait' and not done

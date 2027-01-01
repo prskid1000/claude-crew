@@ -642,7 +642,7 @@ def _tracker(argv):
             return 2
         if g('Apply'):
             for t in _l(_d(json.loads(read_text(g('Apply')))).get('tasks')):
-                print(ti.set_task_order(_s(t.get('task')), _l(t.get('waitsOn')), _s(t.get('wave'))))
+                print(ti.set_task_order(_s(t.get('task')), _l(t.get('waitsOn')), _s(t.get('wave')), _l(t.get('off'))))
         o = ti.task_order(tid)
         if g('Json'):
             _out(o)

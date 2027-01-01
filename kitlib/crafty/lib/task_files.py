@@ -1,6 +1,6 @@
 """Task text gaps, track lines, kit key ids, task order and linked files (moved from task_items.py; task_items re-exports the names).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-240 order · L243-391 files"""
+Sections: L18-83 task text · L86-102 track lines · L105-139 task ids · L142-253 order · L256-404 files"""
 import contextlib, io, os, re
 import os.path as osp
 
@@ -140,10 +140,22 @@ def save_tracker_key(task):
 
 
 # ---- order: waits-on links and wave tags (owner 2026-11-23)
-def set_task_order(task, waits_on, wave=''):
-    """Persist task dependencies/wave via native tracker order or `<!-- kit:order -->` section."""
-    waits_on = list(dict.fromkeys(x for x in (_s(w).strip() for w in waits_on or []) if x and x != task))
-    nat, wave = [], _s(wave).strip()
+def set_task_order(task, waits_on, wave='', off=()):
+    """Persist task dependencies/wave via native tracker order or `<!-- kit:order -->` section. off: ids it no longer waits on
+    (the other links and the wave stay)."""
+    off = [x for x in (_s(w).strip() for w in off or []) if x]
+    nat, wave, left = [], _s(wave).strip(), []
+    if off:
+        tracker.clear_memo(task)
+        now = task_waits_on(task)
+        waits_on, wave = [*now['waitsOn'], *(waits_on or [])], wave or now['wave']
+    waits_on = list(dict.fromkeys(x for x in (_s(w).strip() for w in waits_on or []) if x and x != task and x not in off))
+    if off and tracker.tr_can('dependencies'):
+        try:
+            left = [x for x in tracker.tr_a('dependencies', {'id': task, 'on': [], 'off': off}) or [] if x in off]
+        except Exception as e:
+            _warn(f'tracker dependencies off {task} failed ({e})')
+            left = off
     m = re.search(r'(\d+)\s*$', wave)
     if naming_on() and m:
         wave = f'wave-{m.group(1)}'   # "<brief> wave 2" -> wave-2
@@ -166,18 +178,19 @@ def set_task_order(task, waits_on, wave=''):
         except Exception as e:
             _warn(f'tracker labels on {task} failed ({e}): a Wave line instead')
     ln = ([f"**Waits on:** {', '.join(waits_on)}"] if waits_on and 'links' not in nat else []) + ([f'**Wave:** {wave}'] if wave and 'tag' not in nat else [])
-    if ln:
+    if ln or off:
         tracker.clear_memo(task)
         tk = _d(tracker.get_task(task))
         if not tk.get('name'):
             raise RuntimeError(f'tracker read of {task} failed')
-        nd = tracker.set_desc_section(tk.get('description'), 'order', '\n'.join(ln), '')
+        nd = tracker.set_desc_section(tk.get('description'), 'order', '\n'.join(ln), '') if ln or '<!-- kit:order -->' in _s(tk.get('description')) else _s(tk.get('description'))
         if nd.lower() != _s(tk.get('description')).replace('\r\n', '\n').lower():
             tracker.set_description(task, nd)
     if not tracker.DRY:
         update_task_index(task, lambda x: x.__setitem__('order', {'waitsOn': waits_on, 'wave': wave}))
     how = ' + '.join(([f"native {', '.join(nat)}"] if nat else []) + (['description'] if ln else []))
-    return f"order of {task}: waits on {', '.join(waits_on) if waits_on else 'nothing'}{f' · {wave}' if wave else ''} ({how})"
+    still = f"; still linked, remove by hand in the tracker: {', '.join(left)}" if left else ''
+    return f"order of {task}: waits on {', '.join(waits_on) if waits_on else 'nothing'}{f' · {wave}' if wave else ''} ({how}){still}"
 
 
 def task_waits_on(id, tk=None):
@@ -217,7 +230,7 @@ def task_order(parent):
         for r in ready:
             info[r]['wave'] = n
             left.remove(r)
-    flags = [f"CYCLE: {', '.join(left)} wait on each other: remove one link"] if left else []
+    flags = [f"CYCLE: {', '.join(left)} wait on each other: remove one link (tracker order {parent} -Apply a file whose task entry has \"off\": [<id>])"] if left else []
     if len(info) > 1 and not any(t['waitsOn'] for t in info.values()):
         flags.append(f'MISSING: no task under {parent} waits on another: all {len(info)} look parallel (tracker order {parent} -Apply <brief>.order.json)')
     for t in info.values():

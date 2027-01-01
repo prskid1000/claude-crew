@@ -1,6 +1,6 @@
 """pokey finalize publish: evidence upload, report, tracker per subtask, indexes (moved from finalize.py; finalize re-exports _publish).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L16-746 publish"""
+Sections: L16-749 publish"""
 import contextlib, datetime as dt, getpass, glob, json, os, os.path as osp, re, sys
 
 from _kit import os_, paths
@@ -358,7 +358,7 @@ class _Publish:
         if qf == 'none':
             rec['keptOpen'] = 'process.qaResult.fail none: status kept'
             return
-        if held := self.on_hold(st):
+        if held := self.moved(st):
             rec['keptOpen'] = held
             return
         if qf == 'reopen':
@@ -402,14 +402,17 @@ class _Publish:
                 warn(stuck)
             rec['keptOpen'] = 'the tracker refused the failedTesting status (see warning)'
 
-    def on_hold(self, st):
-        """Why the status stays: a person put the task on hold since the test; '' = not on hold."""
+    def moved(self, st):
+        """Why the status stays: a person moved the task since the test (on hold; else neither the status it was tested in, st['status'],
+        nor a later step of the flow); '' = not moved."""
         from _kit import tracker
 
         def read():
             tracker.clear_memo(st['id'])
             now = s((tracker.get_task(st['id']) or {}).get('status'))
-            return f"moved to {now} since the test: status kept" if now and tracker.status_is(now, ['onHold']) else ''
+            if not now or not tracker.status_is(now, ['onHold']) and (now.lower() == s(st.get('status')).lower() or tracker.status_is(now, ['promoted', 'inTest', 'failedTesting', 'closed'])):
+                return ''
+            return f"moved to {now} since the test: status kept"
         return self.try_say(read, f"read the status of {st['id']}") or ''
 
     def fail_kids(self, rec, st, again=False):
@@ -537,7 +540,7 @@ class _Publish:
             why = '; '.join(rec['known'] + ([f"{new}: {rec['bug'] or 'another bug'}"] if new else []) + ([f'{out}: out of scope'] if out else []))
             rec['keptOpen'] = f'no check passed ({why}): never closed as tested, retest after the fix'
             return
-        if held := self.on_hold(st):
+        if held := self.moved(st):
             rec['keptOpen'] = held
             return
         cs = try_say(lambda: s(tracker.set_status(st['id'], self.close_status)), f"close {st['id']}")

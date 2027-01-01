@@ -50,8 +50,8 @@ READS = {'tracker': ('view', 'url', 'statuses', 'comments', 'images', 'files', '
 
 
 def is_read(kind, verb, a=None):
-    """True when this call only reads: `dependencies` with links in `on` sets them."""
-    return verb in READS.get(kind, (verb,)) and not (verb == 'dependencies' and (a or {}).get('on'))
+    """True when this call only reads: `dependencies` with links in `on` or `off` sets them."""
+    return verb in READS.get(kind, (verb,)) and not (verb == 'dependencies' and ((a or {}).get('on') or (a or {}).get('off')))
 
 
 def _unit(kind, a):

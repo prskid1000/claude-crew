@@ -243,7 +243,7 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
     assert ka.receipt_cover('kit/a', {'x.py': 'b1', 'y.py': 'b2'})[1:] == (['sessions'], {'x.py': ['sessions']}, ['y.py'])
     g(w, 'checkout', '-q', '-f', 'kit/c')
     assert ka.lander_red(str(w), 'kit/c') == ([], ['c.txt'])   # no receipt: not ready
-    with monkeypatch.context() as mp:   # impact_gate: a file back at its base blob, or added then deleted, has no net diff (impact-diff skips it)
+    with monkeypatch.context() as mp:   # a file back at its base blob, or added then deleted: no net diff
         mp.setattr(kit_admin, '_root', lambda: str(w))
         assert kit_admin.impact_gate('commit', {'f.txt': g(w, 'rev-parse', 'origin/main:f.txt'), 'gone.py': ''}) == []
         assert any(x.startswith('IMPACT') for x in kit_admin.impact_gate('commit', {'f.txt': g(w, 'rev-parse', 'kit/a:f.txt')}))
@@ -262,9 +262,9 @@ def test_train_build_bounces_a_conflict_and_status(kit_env, monkeypatch, capsys,
     capsys.readouterr()
     assert ka.land_board('k', 's', str(w), 'kit/o', [], False) == 1 and 'org term' in capsys.readouterr().out   # refused before it boards
     assert 'kit/o' not in {e['branch'] for e in ka.train_state()['boarded']}
-    with monkeypatch.context() as mp:   # boarded: the wake-up line names the inbox push, never a Monitor
+    with monkeypatch.context() as mp:   # boarded: the wake-up names the push, no Monitor
         mp.setenv('KIT_ORG_TERMS', 'zzqq')
-        mp.setattr(ka, 'lander_red', lambda *a: ([], [])), mp.setattr(ka, 'ensure_conductor', lambda: '')
+        mp.setattr(ka, 'lander_red', lambda *a: ([], [])), mp.setattr(ka, 'ensure_conductor', lambda: ''), mp.setattr(ka, 'reviewed', lambda *a: True)
         capsys.readouterr()
         assert ka.land_board('k', 's', str(w), 'kit/o', [], False) == 0
         out = capsys.readouterr().out
