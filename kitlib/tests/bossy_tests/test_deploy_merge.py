@@ -1,6 +1,8 @@
 """deploy merge (bossy/lib/deploy_merge.py): the MR title on every path; a resumed, resolved worktree opens its deploy MR. Usage: python -X utf8 kitlib/tests/kit_tests.py --area deploy-merge. Exit codes: pytest's (0 pass, 1 a test failed).
 Folder bossy_tests: a kitlib/tests/bossy folder shadows the skills/bossy package under --import-mode=importlib."""
 
+import os
+
 import pytest
 
 from _kit.proc import ExeResult
@@ -878,8 +880,24 @@ def test_a_cut_merge_and_the_kits_own_conflict_choice_are_started_over(kit_env, 
     c = _ctx(repo=str(co), mr=False, history='50', check='x', src='origin/main')
     with pytest.raises(KeyboardInterrupt):
         dm._branch(c)
-    assert g('status', '--porcelain') and dm.deploy_reusable(str(co), 'deploy/staging', 'staging')
+    mark, reusable = co / '.git' / 'kit-automerge', lambda: dm.deploy_reusable(str(co), 'deploy/staging', 'staging')
+    mine = mark.read_text(encoding='utf-8').split()
+    for other in (f'merging {os.getppid()} {mine[2]}', f'merging {mine[1]} {"0" * 40}'):   # a live run's merge, a moved head
+        mark.write_text(other, encoding='utf-8')
+        assert not reusable(), other
+    mark.write_text(' '.join(mine), encoding='utf-8')
+    (co / 'b.txt').write_text('solved by hand', encoding='utf-8')
+    assert g('status', '--porcelain') and reusable()
+    assert g('show', g('for-each-ref', '--format=%(refname)', 'refs/kit') + ':b.txt') == 'solved by hand'
     cut.clear()
     assert dm._branch(c) == 1   # the kit took main's b.txt itself, then the check failed
     g('checkout', '-q', '-b', 's', 'origin/staging'), put('c.txt', 'moved'), g('push', '-q', 'origin', 'HEAD:staging'), g('checkout', '-q', 'deploy/staging')
     assert dm.deploy_resolved(str(co), 'deploy/staging', 'origin/main', 'staging') == '' and dm.deploy_reusable(str(co), 'deploy/staging', 'staging')
+    made = mark.read_text(encoding='utf-8')
+    (co / 'b.txt').write_text('typed', encoding='utf-8')
+    g('add', 'b.txt'), g('commit', '-q', '--amend', '--no-edit')
+    assert mark.read_text(encoding='utf-8') == made and not reusable()   # the note names another commit
+    g('reset', '-q', '--hard', 'origin/staging'), g('checkout', '-q', 'm'), put('a.txt', 'main side'), g('push', '-q', 'origin', 'HEAD:main')
+    g('checkout', '-q', '-b', 't', 'origin/staging'), put('a.txt', 'staging side'), g('push', '-q', 'origin', 'HEAD:staging'), g('checkout', '-q', 'deploy/staging')
+    g('fetch', '-q', 'origin')
+    assert dm._branch(c) == 1 and not mark.exists() and not reusable()   # UNRESOLVED: a person's to finish

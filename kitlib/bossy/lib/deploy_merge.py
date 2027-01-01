@@ -1308,7 +1308,9 @@ def _branch_wt(repo, br):
 def deploy_reusable(repo, br, to):
     """An earlier merge's worktree on br, clean and with no commit outside origin/<to> (deploy_resolved fetched it), or ''."""
     p = _branch_wt(repo, br)
-    if not p or util.git('status', '--porcelain', cwd=p).out.strip() and not _cut(p):
+    if not p:
+        return ''
+    if util.git('status', '--porcelain', cwd=p).out.strip() and not (_cut(p) and _keep_cut(p)):
         return ''
     return p if util.git('rev-list', '--count', f'origin/{to}..HEAD', cwd=p).out.strip() == '0' or _pushed(p, br) or _no_typing(p) else ''
 
@@ -1345,6 +1347,19 @@ def _cut(p):
     if len(w) != 3 or w[0] != 'merging' or not w[1].isdigit() or int(w[1]) != os.getpid() and proc.pid_alive(int(w[1])):
         return False
     return util.git('rev-parse', 'HEAD', cwd=p).out.strip() == w[2]
+
+
+def _keep_cut(p):
+    """The files a cut merge left (somebody may have solved a conflict there since) kept under refs/kit/cut-<tree> before the reset -> the ref, '' = not kept."""
+    ok = _ok(util.git('add', '-A', cwd=p))
+    tree = util.git('write-tree', cwd=p).out.strip() if ok else ''
+    c = util.git('commit-tree', tree, '-p', 'HEAD', '-m', 'wip: files of a cut deploy merge', cwd=p) if tree else None
+    ref = f'refs/kit/cut-{tree[:12]}'
+    if not c or not _ok(c) or not _ok(util.git('update-ref', ref, c.out.strip(), cwd=p)):
+        print(f'cut merge in {p}: its files could not be kept, nothing reset: commit or remove them')
+        return ''
+    print(f'cut merge in {p}: its files are kept in {ref} (git checkout {ref} -- <file>)')
+    return ref
 
 
 def _no_typing(p):

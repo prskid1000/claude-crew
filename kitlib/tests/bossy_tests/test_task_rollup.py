@@ -518,3 +518,8 @@ def test_a_released_task_whose_change_is_reverted_is_said(kit_env, monkeypatch):
     t.out.clear()
     t.released_taken_out(['w!5'])
     assert not t.out
+    rows.append({'iid': 6, 'title': '#F1 again', 'source_branch': 'x', 'state': 'merged'})   # merged after the revert: back in
+    mrs_at = {'5': '2026-02-01T00:00:00Z', '6': '2026-03-01T00:00:00Z'}
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: rows if v == 'mr.list' else mr(mrs_at.get(str(a['n']), '2026-01-01T00:00:00Z')))
+    t.released_taken_out([])
+    assert not t.out

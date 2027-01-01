@@ -783,7 +783,7 @@ def merge_loop_gap(m, proj, iid, worktree):
         tgt, ok = f'origin/{m.get("target_branch") or "main"}', bool(worktree and os.path.isdir(worktree))
         if bad := r_defaults({'kind': 'dev-env', 'diff': diff_u0(worktree, f'{tgt}...{m.get("sha") or "HEAD"}') if ok else ''}):
             return f'!{iid}: precheck DEFAULTS: {bad[0][1]} -> {bad[0][2]}\nNOT_MERGED'
-    tid, pol = DT._mr_task(m, proj, iid), DT.step('steps.dev.local', DT.CFG)   # off: no loop gate here either (precheck's own run skips it)
+    tid, pol = DT._mr_task(m, proj, iid), _mode('steps.dev.local', proj)   # off: no loop gate here either (precheck's own run skips it)
     gaps = loop_gap(tid, worktree if worktree and os.path.isdir(worktree) else '', f'origin/{m.get("target_branch") or "main"}', m.get('sha') or '') if tid and pol != 'off' else []
     if gaps and pol == 'warn':
         print(f'WARNING !{iid}: precheck LOOP (warn): {gaps[0][1]}')
