@@ -496,6 +496,16 @@ def test_a_job_the_server_dropped_leaves_the_paused_list(monkeypatch, tmp_path):
     monkeypatch.setattr(db_presets, 'db_sql', sql)
     assert db.resume_events('shop', [['s', 'job'], ['s', 'gone']]) == ['1 scheduled job(s) on again']
     assert state.read_state('shop')['pausedEvents'] == []
+    for o, n, v in ((config, 'get_env_cfg', lambda e: {}), (db, 'snap_on', lambda e: False), (db_presets, 'get_db_pos', lambda e: 'b.1:1')):
+        monkeypatch.setattr(o, n, v)
+    state.update_state('shop', lambda s: s.update(pausedEvents=[['s', 'gone']]))   # a restore killed after it dropped the job
+    assert 'needs db.rollback' in db.restore_db('shop', {'name': 'm'}, ['s'], {}, use_tool=True)   # past the pause step
+    assert state.read_state('shop')['pausedEvents'] == []
+
+    def down(*a):
+        raise RuntimeError('gone away')
+    monkeypatch.setattr(db_presets, 'db_sql', down)
+    assert db.resume_events('shop', [['s', 'job']]) == [] and state.read_state('shop')['pausedEvents'] == [['s', 'job']]
 
 
 @pytest.mark.parametrize('wait, why', [('mem', '1 gated build(s) waiting for RAM'), ('disk', None), ('parallel', None), ('', None)])
@@ -538,7 +548,7 @@ def test_the_task_script_keeps_an_umlaut(kit_env, monkeypatch, tmp_path):
 
 def test_a_new_virtual_device_keeps_an_umlaut_in_its_paths(kit_env, tmp_path):
     from phoney.lib import avd
-    sdk, home = tmp_path / 'sdk', tmp_path / 'Bj\u00f6rn'
+    sdk, home = tmp_path / 'Bj\u00f6rn' / 'sdk', tmp_path / 'Bj\u00f6rn'
     (sdk / 'system-images' / 'android-34' / 'google_apis' / 'x86_64').mkdir(parents=True)
     avd._new_avd({'avd': {'tag': 'google_apis', 'abi': 'x86_64', 'api': 'android-34', 'device': 'pixel_7'}, 'lanes': []}, str(sdk), str(home), 'lane1')
-    assert str(home) in (home / 'lane1.ini').read_text(encoding='utf-8') and 'lane1' in (home / 'lane1.avd' / 'config.ini').read_text(encoding='utf-8')
+    assert str(home) in (home / 'lane1.ini').read_text(encoding='utf-8') and 'Bj\u00f6rn' in (home / 'lane1.avd' / 'config.ini').read_text(encoding='utf-8')   # skin.path

@@ -116,7 +116,11 @@ def test_apply_writes_only_what_is_kept(tmp_path, monkeypatch):
     monkeypatch.setattr(m.proc, 'spawn_hidden', lambda argv, **kw: stuck(argv) if '--skip-log-bin' in argv else spawn(argv))
     lane_dir = str(tmp_path / 'lane-\u00fc')
     copy()
-    assert killed == [7] and '\u00fc' in (tmp_path / 'lane1.ini').read_text(encoding='utf-8')
+    assert killed == [7] and '\u00fc' in (tmp_path / 'lane1.ini').read_text(encoding='mbcs' if os.name == 'nt' else 'utf-8')
+    lane_dir = str(tmp_path / 'lane-\u4e00')   # no ANSI code page of a Western Windows holds it
+    if os.name == 'nt':
+        with pytest.raises(cli.Stop, match='code page'):
+            copy()
     cf = tmp_path / 'k.json'   # the kept schemas come from the registry name column envy tenant_cfg reads
     cf.write_text('{"localEnv": {"envs": {"shop": {"tenants": {"registry": {"name": "tenant_name"}}}, "docs": {"tenants": {"name": "x;y"}}},'
                   ' "defaults": {"tenants": {"name": "schema_name"}}}}', encoding='utf-8')
