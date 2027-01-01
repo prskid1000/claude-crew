@@ -118,7 +118,7 @@ def settings_check(kit=None, files=None):
     from _kit import steps
     step_alias = steps.renames(kit)
     for layer, vals in config_layers(kit):
-        for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
+        for p in dict.fromkeys([*key_paths({k: v for k, v in vals.items() if not k.startswith('_')}), *(k for k, c in cat.items() if 'also' in c)]):   # a typed key under a map too
             if bad := value_problem(p, cfg_at(vals, p), (cat.get(p) or {}).get('max'), cat.get(p)):   # a hand-edited file passes no `settings set`
                 out.append(('SET-VALUE', f'{layer} layer {p}', bad))
             if p in ren and layer != 'org' and cfg_at(vals, ren[p]) is not None:   # both names in a person's layer: migrate keeps both when they differ

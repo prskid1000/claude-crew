@@ -146,7 +146,7 @@ def test_flags_budget(clock):
     fl = clock[1]
     assert ('ACT TASK CLOCK task_123: not merged at 45 min (budget 30); now investigate 45 min, waits on decision d-9 (a7) => Answer decision d-9 now' in fl
             and '|| WATCH TASK CLOCK T3: investigating 9 min (time-box 8)' in fl
-            and fl.endswith('|| WATCH TASK CLOCK over target, no step stuck: 2 task(s): T1 40 min (build 5), T2 22 min (code 21) => nothing: a stuck step rings by itself')
+            and '|| WATCH TASK CLOCK T2: investigating 22 min (time-box 8)' in fl and fl.endswith('|| WATCH TASK CLOCK over target, no step stuck: 1 task(s): T1 40 min (build 5) => nothing: a stuck step rings by itself')
             and 'T4' not in fl and 'T5' not in fl), fl
 
 
@@ -161,8 +161,10 @@ def test_only_a_stuck_step_rings(kit_env):   # owner 2027-01-01: over the target
     flags = lambda *cs, limits=lim: list(tc.supervise_flags_task_clock(clock=list(cs), limits=limits))
     on = lambda fs: [(f['level'], f['what'].split(':')[0]) for f in fs]
     assert on(flags(c('T1', 'local', 44), c('T2', 'review', 30), c('T3', 'merge', 2260, 2300))) == [('ACT', 'TASK CLOCK T3'), ('ACT', 'TASK CLOCK T1'), ('ACT', 'TASK CLOCK T2')]   # stuck, however slow the step is
-    calm = flags(c('T1', 'local', 43), c('T2', 'code', 29, 300))
-    assert on(calm) == [('WATCH', 'TASK CLOCK over target, no step stuck')] and 'T2 300 min (code 29), T1 60 min (local 43)' in calm[0]['what']
+    calm = flags(c('T1', 'local', 43), c('T2', 'code', 29, 119))
+    assert on(calm) == [('WATCH', 'TASK CLOCK over target, no step stuck')] and 'T2 119 min (code 29), T1 60 min (local 43)' in calm[0]['what']
+    going_round = c('T5', 'build', 5, 120)   # short steps without end
+    assert (on(flags(going_round)), on(flags({**going_round, 'mrAt': 'x'})), on(flags({**going_round, 'mrs': True}))) == ([('ACT', 'TASK CLOCK T5')], on(calm), on(calm))
     assert on(flags(c('T1', 'local', 30), limits={})) == [('ACT', 'TASK CLOCK T1')]   # no history yet: the target
     assert tk.ring_key(calm[0]) == tk.ring_key(flags(c('T4', 'code', 3))[0])   # one line, whoever is in it
 
