@@ -3,7 +3,7 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-174 refs · L177-1422 track · L1425-1479 rebuild · L1482-1496 verb"""
+Sections: L16-103 helpers · L106-174 refs · L177-1420 track · L1423-1477 rebuild · L1480-1494 verb"""
 import contextlib, datetime, glob, io, os, re, time
 import os.path as osp
 from typing import Literal, Optional
@@ -317,7 +317,6 @@ class _Track:
         self.f, self.bound, self.out = f, bound, out
         self.holds, self.gone, self.readd, self.memo, self.merged, self.judged = 0, {}, [], {}, False, None
         self.waves = paths.kit_path('waves')
-        self.read_now = set()   # merged MRs the host answered for in this run
 
     def say(self, *lines):
         self.out.extend(x for x in lines if x)
@@ -367,7 +366,6 @@ class _Track:
             return 'merged'
         s = self.mr_state(ref)
         if s == 'merged':
-            self.read_now.add(ref)
             o['mergedMrs'] = _uniq(list(o.get('mergedMrs') or []) + [ref])
             self.save(o, run=True)
         return s
@@ -1233,12 +1231,12 @@ class _Track:
         if off:   # merged into another feature branch: on no main line, on no server
             self.hold(f"HOLD {tk}: {'; '.join(off.values())}")
             return
+        if blind := [m for m in states if m not in (o.get('reverts') or []) and not mr_named(m)]:   # merged, its title is not read: it may be a revert
+            self.hold(f"HOLD {tk}: {', '.join(blind)} could not be read, so it may be a revert: asked again next run")
+            return
         if und := self.no_reverts(tk, [m for m in o['mrs'] if m not in (o.get('reverts') or [])])[1]:   # noted as a normal MR: its title could not be read then
             o['reverts'] = _uniq([*(o.get('reverts') or []), *und])
             self.save(o, run=True)
-        if blind := [m for m in states if m not in self.read_now and m not in (o.get('reverts') or []) and not mr_named(m)]:   # merged is noted, its title is not read: it may be a revert
-            self.hold(f"HOLD {tk}: {', '.join(blind)} could not be read, so it may be a revert: asked again next run")
-            return
         if o.get('reverts') and not tracker.status_is(self.task_status(tk), 'closed') and (rv := taken_out(o, ig))[0]:
             out_by, read = rv
             self.hold(f"HOLD {tk}: its change was taken out by {out_by}: it goes on once a newer MR of it merged in that repo; "

@@ -320,7 +320,7 @@ def test_a_revert_holds_its_task_on_every_route_and_can_be_lifted(failed_task, m
     assert any('taken out by' in x for x in out) is (held and not case.startswith('route')), out   # a routed task waits for its fix first
 
 
-@pytest.mark.parametrize('case', ['another repo', 'its repo', 'noted as a normal MR', 'noted while a run went on', 'its title is not read'])
+@pytest.mark.parametrize('case', ['another repo', 'its repo', 'noted as a normal MR', 'noted while a run went on', 'its title is not read', 'its title is lost after its state'])
 def test_a_reverted_change_is_not_released_by_the_way(failed_task, monkeypatch, case):
     from _kit import jsonio
     from bossy.lib import track
@@ -332,7 +332,7 @@ def test_a_reverted_change_is_not_released_by_the_way(failed_task, monkeypatch, 
     rows = {('g/w', 1): '#F1 a', ('g/w', 2): 'Revert "#F1 a"', ('g/w', 3): '#F1 a again', ('g/api', 5): '#F1 api part'}
     monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: {'title': rows[k2], 'merged_at': f'2026-12-0{k2[1]}T10:00:00Z', 'state': 'merged'} if v == 'mr.get' and (k2 := (a['repo'], int(a['n']))) in rows else None)
     mrs.update({r: 'merged' for r in ('w!1', 'w!2', 'w!3', 'api!5')})
-    rec = {'another repo': {'mrs': ['w!1', 'api!5'], 'reverts': ['w!2']}, 'its repo': {'mrs': ['w!1', 'w!3'], 'reverts': ['w!2']}, 'noted as a normal MR': {'mrs': ['w!1', 'w!2']}, 'its title is not read': {'mrs': ['w!1', 'w!4'], 'mergedMrs': ['w!1', 'w!4']}}.get(case, {'mrs': ['w!1']})
+    rec = {'another repo': {'mrs': ['w!1', 'api!5'], 'reverts': ['w!2']}, 'its repo': {'mrs': ['w!1', 'w!3'], 'reverts': ['w!2']}, 'noted as a normal MR': {'mrs': ['w!1', 'w!2']}, 'its title is not read': {'mrs': ['w!1', 'w!4'], 'mergedMrs': ['w!1', 'w!4']}, 'its title is lost after its state': {'mrs': ['w!1', 'w!4']}}.get(case, {'mrs': ['w!1']})
     mrs['w!4'] = 'merged'
     jsonio.update_tracking(lambda t: t['tasks']['F1'].update(rec))
     if case == 'noted while a run went on':
