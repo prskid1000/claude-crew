@@ -25,10 +25,13 @@ def pub(tmp_path, monkeypatch):
         w.docs.append(a[a.index('--key') + 1])
         return 0, [f'https://doc/{len(w.docs)}'], []
 
+    kit = {}
+
     def set_status(i, st, back=''):
         if w.status.get(i) == 'closed' and st == 'failedTesting' and not back:
             return f"SKIPPED: {i} kept 'closed': closed -> failedTesting is no role transition"
         w.status[i] = st
+        kit[i] = {'kitStatus': st}   # complete_status_write's record
         return 'ok'
 
     def set_comment(i, kind, text):
@@ -45,7 +48,7 @@ def pub(tmp_path, monkeypatch):
     monkeypatch.setattr(common, 'task_doc_link', lambda t: False)
     monkeypatch.setattr(common, 'kit_cmd', lambda *a: (0, ['asked']))   # the real `decide ask` left its file in the worker's shared runtime
     read = jsonio.read_state
-    monkeypatch.setattr(jsonio, 'read_tracking', lambda: {})
+    monkeypatch.setattr(jsonio, 'read_tracking', lambda: {'tasks': kit})
     monkeypatch.setattr(jsonio, 'read_state', lambda f: w.index.get(os.path.basename(str(f))[:-5]) or read(f))
     monkeypatch.setattr(jsonio, 'update_task_index', lambda t, fn: fn(w.index.setdefault(t, {'envRuns': []})))
     monkeypatch.setattr(prepare, 'deploy_records', lambda: [])
@@ -752,12 +755,37 @@ def test_a_task_put_on_hold_since_the_test_keeps_its_status(pub, result):
     assert pub.status == {'S1': 'onHold'} and 'moved to onHold' in r['keptOpen'] and pub.texts['S1'], r
 
 
-@pytest.mark.parametrize('tested, now, result, ends', [('inTest', 'inProgress', 'PASS', 'inProgress'), ('inTest', 'review', 'FAIL', 'review'), ('', 'review', 'PASS', 'review'),
-                                                      ('review', 'review', 'PASS', 'closed'), ('review', 'promoted', 'PASS', 'closed')])
-def test_a_status_a_person_moved_since_the_test_is_kept(pub, tested, now, result, ends):
-    """N512: publishing adds its comment only. The status the item was tested in, or a later step of the flow, is no move."""
+@pytest.mark.parametrize('tested, now, wrote, result, ends, says', [
+    ('inTest', 'inProgress', '', 'PASS', 'inProgress', 'moved to inProgress since the test'), ('inTest', 'review', '', 'FAIL', 'review', 'moved to review since the test'),
+    ('inTest', 'failedTesting', '', 'PASS', 'failedTesting', 'moved to failedTesting since the test'), ('inTest', 'promoted', '', 'FAIL', 'promoted', 'moved to promoted since the test'),
+    ('', 'review', '', 'PASS', 'review', 'status at the test is not recorded'), ('review', 'review', '', 'PASS', 'closed', ''), ('review', 'promoted', '', 'PASS', 'closed', ''),
+    ('failedTesting', 'failedTesting', '', 'PASS', 'closed', ''), ('inTest', 'inProgress', 'inProgress', 'PASS', 'closed', ''), ('inTest', 'onHold', 'onHold', 'PASS', 'onHold', 'moved to onHold')])
+def test_a_status_a_person_moved_since_the_test_is_kept(pub, monkeypatch, tested, now, wrote, result, ends, says):
+    """N512: publishing adds its comment only. The tested status, the kit's own last write or a later step of the flow is no move."""
+    from _kit import jsonio
     run = _run('r1', A=['S1'])
     run['items'][0]['subtasks'][0]['status'] = tested
     pub.status['S1'] = now
+    monkeypatch.setattr(jsonio, 'read_tracking', lambda: {'tasks': {'S1': {'kitStatus': wrote}}})
     r = pub.publish(run, 'A', [_row('C1', 'S1', result)])['subtasks'][0]
-    assert pub.status == {'S1': ends} and pub.texts['S1'] and (ends == 'closed' or f'moved to {now} since the test' in r['keptOpen']), r
+    assert pub.status == {'S1': ends} and pub.texts['S1'] and says in str(r.get('keptOpen') or ''), r
+
+
+def test_a_status_not_read_is_kept(pub, monkeypatch):
+    from _kit import tracker
+
+    def lost(i):
+        raise RuntimeError('503')
+    monkeypatch.setattr(tracker, 'get_task', lost)
+    r = pub.publish(_run('r1', A=['S1']), 'A', [_row('C1', 'S1')])['subtasks'][0]
+    assert not pub.status and 'could not be read' in r['keptOpen'], r
+
+
+def test_a_retest_records_the_status_it_tests(monkeypatch, tmp_path):
+    from _kit import tracker
+    from pokey.lib.retest import retest
+    (tmp_path / 'run.json').write_text('{"items": []}', encoding='utf-8')
+    monkeypatch.setattr(tracker, 'get_task', lambda i, fresh=False: {'name': 'n', 'status': 'failed testing'})
+    monkeypatch.setattr(tracker, 'get_comments', lambda i: [])
+    retest(run_dir=str(tmp_path).replace('\\', '/'), task='S1', code='B', only=['C1'], lane='api')
+    assert json.loads((tmp_path / 'run.json').read_text(encoding='utf-8'))['items'][0]['subtasks'][0]['status'] == 'failed testing'
