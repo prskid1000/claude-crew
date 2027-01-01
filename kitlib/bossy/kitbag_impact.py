@@ -5,7 +5,7 @@ test-area pick per changed file and its coverage gap (moved from kitbag_flow.py 
 
 kitbag.py loads it and shares its own names; kitbag_flow.py lends STR, TESTF, page_data, short; kitbag_tests.py lends CODE_EXT,
 keep_reasons, load_map.
-Sections: L21-140 impact · L142-580 receipt · L583-793 coverage
+Sections: L21-140 impact · L142-660 receipt · L663-873 coverage
 Exit codes: 0 ok · 1 --impact: no match · 2 usage error.
 """
 import ast, contextlib, io, json, os, re, sys, tokenize
@@ -289,10 +289,86 @@ def own_areas(texts, path):
     from bossy.lib.kit_admin import loads_module
     return topic_areas(texts, path) or sorted({a for a, t in area_texts(texts).items() if loads_module(path, t)} | set(named_areas(texts, path)))
 
+_LOADS = {}
+
+def _loads(texts):
+    """{file: (the kit .py files it imports anywhere, those it imports at its top, those it names as a whole string: a script it starts,
+    kitfn / importorskip / plugin by name)} of every python text, read from its syntax tree."""
+    if _LOADS.get('of') is texts:
+        return _LOADS['by']
+    import ast
+    code = [f for f in texts if f.endswith('.py') and not AREA_RX.match(f)]
+    mods, names = defaultdict(set), defaultdict(set)
+    for f in code:
+        parts = f[:-3].removesuffix('/__init__').split('/')
+        for i in range(len(parts)):   # every dotted tail: a test and a skill script put different folders on sys.path
+            mods['.'.join(parts[i:])].add(f)
+        names[osp.basename(f)].add(f)
+    by = {}
+    for f, t in texts.items():
+        if not f.endswith('.py'):
+            continue
+        try:
+            tree = ast.parse(t)
+        except (SyntaxError, ValueError):
+            continue
+
+        def imported(nodes, f=f):
+            out = set()
+            for n in nodes:
+                if isinstance(n, ast.Import):
+                    for a in n.names:
+                        out |= mods.get(a.name, set())
+                elif isinstance(n, ast.ImportFrom):
+                    base = f.split('/')[:-n.level] if n.level else []
+                    base = '.'.join([*base, *([n.module] if n.module else [])])
+                    for name in (base, *(f'{base}.{a.name}' for a in n.names)):
+                        out |= mods.get(name, set())
+            return out
+        said = set()
+        for n in ast.walk(tree):
+            if isinstance(n, ast.Constant) and isinstance(n.value, str) and 0 < len(n.value) < 120 and ' ' not in n.value:
+                v = n.value.replace('\\', '/')
+                got = names.get(v.rsplit('/', 1)[-1], set())
+                said |= {g for g in got if g.endswith(v)} if '/' in v else got
+                if '.' in v and not v.endswith('.py'):
+                    said |= mods.get(v, set())
+                said |= {g for g in names.get(f'kitbag_{v}.py', ())}
+        by[f] = imported(ast.walk(tree)), imported(tree.body), said
+    _LOADS.update({'of': texts, 'by': by})
+    return by
+
+def load_readers(texts, path):
+    """The areas whose test can load path: what it imports or names, every import below that, and the scripts those name (their imports too).
+    None: unknown, so the wide rule holds (not python, an adapter or vendor picked by name, shared test setup loads it, nothing names it)."""
+    if not path.endswith('.py') or path.startswith('kitlib/tests/') or re.search(r'(^|/)(adapters|vendors)/', path):
+        return None
+    by = _loads(texts)
+
+    def below(start):
+        seen, todo = set(), list(start)
+        while todo:
+            f = todo.pop()
+            if f not in seen:
+                seen.add(f)
+                todo += by.get(f, ((), (), ()))[0]
+        return seen
+    shared = below({g for f, v in by.items() if f.startswith('kitlib/tests/') and not AREA_RX.match(f) for g in v[1]})
+    if path in shared or not any(path in v[0] or path in v[2] for f, v in by.items() if f != path):
+        return None
+    got = set()
+    for f, v in by.items():
+        if not AREA_RX.match(f):
+            continue
+        direct = below(v[0] | v[2])
+        if path in direct or path in below({g for d in direct for g in by.get(d, ((), (), ()))[2]}):
+            got.add(area_of(f))
+    return got
+
 def reach_areas(kit, data, texts, path, mb):
     """Every area a change of path since mb can reach, never cut to kitTests.maxAreas (the reuse key: kit_admin._change_pick); None: any area.
     Shared by all: kitlib/_kit but its vendors, a .json _kit loads (config defaults, registries), a code file over the cap's own areas. Else who names,
-    loads or calls it, every area with real tests, who the coverage map saw run a changed part (a part it lacks: any part of the file) and, for an area or a file the
+    loads or calls it, the areas whose test can load it (load_readers; unknown: its callers and every area with real tests), who the coverage map saw run a changed part (a part it lacks: any part of the file) and, for an area or a file the
     map never captured or captured with another test file, who reaches it over two calls."""
     lib = [f for f in texts if f.startswith('kitlib/_kit/') and '/vendors/' not in f]
     if path in lib or path.startswith('kitlib/_kit/') and path not in texts or path.endswith('.json') and any(osp.basename(path) in texts[f] for f in lib):
@@ -303,9 +379,13 @@ def reach_areas(kit, data, texts, path, mb):
     if is_code(path) and len(own) > int(kit_param('kitTests.maxAreas')):
         return None
     far, m = set(impact(data, path, 2, texts)['areas']), load_map('kit', kit)
-    near = own | set(impact(data, path, 1, texts)['areas'])
-    if is_code(path):   # a real test may start a child process, which the coverage map does not trace
-        near |= {a for a, t in area_texts(texts).items() if 'mark.real' in t}
+    readers = load_readers(texts, path) if is_code(path) else None
+    if readers is None:
+        near = own | set(impact(data, path, 1, texts)['areas'])
+        if is_code(path):   # a real test may start a child process, which the coverage map does not trace
+            near |= {a for a, t in area_texts(texts).items() if 'mark.real' in t}
+    else:   # N656: only what an area's test can load, so a leaf file of another skill keeps the other areas' green runs
+        near = own | readers
     if not m or not is_code(path):
         return sorted(near | far)
     cu = changed_units(kit, data, path, mb)

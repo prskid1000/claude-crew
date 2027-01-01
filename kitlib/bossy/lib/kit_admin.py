@@ -1389,7 +1389,7 @@ def health(*, flow=False, fetch=False, checks=False):
 _MOVED = {
     'bossy.lib.land_train': (
         'CONDUCTOR_ENV', 'PUSH_BACKOFF_SEC', 'TRAIN_AGENT', 'TRAIN_BRANCH', 'TRANSIENT_PUSH', 'TrainStop', '_fix_maps',
-        '_merge_maps', '_notify', '_phase', '_say', '_train_chunks', '_train_wt', 'board_session_refusal', 'conduct',
+        '_merge_maps', '_notify', '_phase', '_say', '_train_run', '_train_wt', 'board_session_refusal', 'conduct',
         'conduct_detached', 'drop_landed', 'ensure_conductor', 'gate_areas', 'gate_culprits', 'land', 'land_board',
         'land_busy', 'land_unboard', 'land_wait', 'land_wait_line', 'land_waiting', 'lander_red', 'next_train', 'on_main',
         'run_train', 'touches', 'train_areas', 'train_bisect', 'train_build', 'train_dir', 'train_file', 'train_impact_ok',
