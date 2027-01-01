@@ -207,6 +207,7 @@ def rm_tree(path):
 
 # ---- workflow harness: workflows/*.js under node on canned step outputs
 WORKFLOW_JS = r'''
+globalThis.setTimeout = (ok) => setImmediate(ok)   // no 20 s back-off between relaunches
 const fs = require('fs'), file = process.argv[1], { args, replies } = JSON.parse(fs.readFileSync(0, 'utf8'))
 const src = fs.readFileSync(file, 'utf8').replace(/^export const meta/m, 'const meta')
 const calls = [], logs = [], phases = [], used = {}, missing = []
@@ -219,6 +220,7 @@ const agent = async (prompt, o = {}) => {
   if (got && got.__after) {   // answers only once that step was called: proves the two run side by side
     for (let i = 0; !calls.some((c) => c.label === got.__after); i++) { if (i > 5000) throw new Error(`${o.label} waits for ${got.__after}`); await new Promise((r) => setImmediate(r)) }
     return got.reply }
+  if (got && got.__throw) throw new Error(got.__throw)
   return got
 }
 const parallel = (fns) => Promise.all(fns.map((f) => (typeof f === 'function' ? f() : f)))
@@ -280,7 +282,7 @@ def reused_lines(reused):
 
 def run_workflow(script, args, replies, timeout=60):
     """workflows/<script> (or an absolute path) under node with stubbed agent / parallel / phase / pipeline / log (WORKFLOW_JS). args: the
-    workflow's args (a str stays a string); replies: {label: reply | [reply, ...]} (a list answers that label's calls in turn; {__after: label, reply} answers once that label was called). A call with no
+    workflow's args (a str stays a string); replies: {label: reply | [reply, ...]} (a list answers that label's calls in turn; {__after: label, reply} answers once that label was called, {__throw: text} fails). A call with no
     reply left throws NO-REPLY: stopped = the first such label (even when the workflow caught it), missing = all of them.
     -> {'result' | 'error', 'stopped', 'missing', 'calls': [{<agent options>, prompt}], 'logs': [...], 'phases': [...]}; the envelope goes on stdin."""
     from conftest import SRC

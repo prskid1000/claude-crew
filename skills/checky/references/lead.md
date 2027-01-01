@@ -61,8 +61,8 @@ an answer; decision and ENV-FIX notes append below.
   not reached). Return defect=false, notExercised=true, the part, and unreachable=true when the needed screen or endpoint is
   missing. It becomes its own check `<id>n` (a finding's id too, F1): NOT_TESTED, or FAIL when unreachable. Never leave it
   inside a note.
-- Return per note check `{id, defect, reason, own}` (own = true: this task's expected behaviour) plus notExercised / part
-  / unreachable, and sameAs (a FAIL check holds this defect). Defects go only in findings as newDefects: from (the id it
+- Return per note check `{id, task, defect, reason, own}` (own = true: this task's expected behaviour) plus notExercised / part
+  / unreachable, and sameAs (a FAIL check holds this defect). Defects go only in findings as newDefects: task, from (the id it
   answers), source (the check or finding it was seen in), screen, what_was_done, observed with the failing call, and evidence names in the package's shots|evidence
   folders.
 - Read evidence and code; API calls are GET only; change nothing.

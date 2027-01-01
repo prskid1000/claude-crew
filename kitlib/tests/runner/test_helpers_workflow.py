@@ -62,10 +62,10 @@ def test_prepstep_full_run_line_starts_the_run():   # the step returns run.json'
         assert 'args.kitDir is relative (x/.claude)' in bad.get('error', '') and not bad['calls'], (wf, bad)
     bare = run_workflow('testy.js', {k: v for k, v in ARGS.items() if k != 'kitDir'}, {'record-args': [recorded()], 'prepare': LIVE})
     assert job(bare)['kitDir'] == '' and job(ids)['kitDir'] == '/ws/.claude', bare   # run.json never holds a relative one
-    kept = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], 'items': [ITEM]},
+    kept = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], 'items': [ITEM, {**ITEM, 'code': 'F2'}]},
                         {'saved': {'ok': True, 'output': 'SAVED {}'}, 'record-args': recorded(budget='{"cap": 100, "estimate": 500, "stopAt": 0.8}')})
     assert kept['result']['next']['args']['kitDir'] == '/ws/.claude', kept
-    over = run_workflow('testy.js', {'runDir': RUN_DIR, 'mandate': ['m'], 'items': [ITEM]},   # no kitDir: its follow-up args name none
+    over = run_workflow('testy.js', {'runDir': RUN_DIR, 'mandate': ['m'], 'items': [ITEM, {**ITEM, 'code': 'F2'}]},   # no kitDir: its follow-up args name none
                         {'saved': {'ok': True, 'output': 'SAVED {}'}, 'record-args': recorded(budget='{"cap": 100, "estimate": 500, "stopAt": 0.8}')})
     assert over['result']['refused'] and 'kitDir' not in over['result']['next']['args'], over
     worded = {'ok': True, 'output': 'RECORDED testy-env-a'}   # no CONFIG / SUM: retried once; testy records twice, so no -Verify pass (it checks only that a record exists)
@@ -162,7 +162,7 @@ RUNS = [   # (args, replies, step labels, DONE line)
      {**TAIL, 'record-args': recorded({'qaLanes': LANES}, '{}'),
       'test:L1@p1': checks('L1', check('C1', 'NOT_TESTED', cause='env-data', env_fix='seed'), check('C2', 'PENDING')),
       'retest:L1@p1': STILL, 'retest-strong:L1@p1': STILL, 'envfix-retest:L1@p1': [STILL] * 2,
-      'envfix-ask:L1': [{'ok': True, 'output': 'ASKED envfix-abc'}] * 2, 'envfix-wait:L1': [{'ok': True, 'output': 'ANSWERED seeded'}] * 2,
+      'envfix-ask:L1': [{'ok': True, 'output': 'ASKED envfix-abc'}] * 2, 'envfix-wait:L1': [{'ok': True, 'output': 'ANSWERED envfix-abc: done: seeded'}] * 2,
       'hold:L1': STEP, 'release:p1': STEP, 'add-followups': STEP, 'test:L1W': checks('L1W', check('C2', 'PASS')), 'close:L1W': STEP},
      ['saved', 'record-args', 'test:L1@p1', 'retest:L1@p1', 'retest-strong:L1@p1'] + ['envfix-ask:L1', 'envfix-wait:L1', 'envfix-retest:L1@p1'] * 2 +
      ['hold:L1', 'release:p1', 'add-followups', 'test:L1W', 'close:L1W', 'budget', 'learn'],
@@ -307,21 +307,17 @@ def test_envfix_wait_is_one_minute_calls_for_the_whole_window():   # takeSteps /
 
 
 @pytest.mark.real
-def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt goes to Bash as written: its relaunch note holds no <...>
-    from conftest import SRC
-    with open(f'{SRC}/workflows/buildy.js', encoding='utf-8') as f:
-        src = f.read()
-    (tmp_path / 'buildy.js').write_text(f'const setTimeout = (ok) => ok()\n{src}\n', encoding='utf-8')   # no 20 s back-off
+def test_buildy_step_relaunch_reruns_the_command():   # a STEP prompt goes to Bash as written: its relaunch note holds no <...>
     lines = ['CONFIG {}', 'BUDGET {"cap": 100, "estimate": 70}']
     rec = {'ok': True, 'output': '\n'.join(['RECORDED buildy-x', *lines, f'SUM {fnv(chr(10).join(lines))}'])}
-    out = run_workflow(str(tmp_path / 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}]},
+    out = run_workflow('buildy.js', {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}]},
                        {'record-args': rec, 'build:a': {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'NONE'}}, 'budget@redo': {'ok': True, 'output': '{"spent": 1}'}})
     redo = next((c for c in out['calls'] if c['label'] == 'budget@redo'), {})
     assert redo.get('agentType') == 'steppy' and redo['prompt'].startswith('STEP: RELAUNCH 1 of 2: no report came back; rerun the same command.'), (labels_of(out), out.get('error'), out['logs'])
     assert '<' not in redo['prompt'].split('\n')[0] and 'budget -Run' in redo['prompt']
     done = {'mrs': [], 'worktrees': ['/w'], 'done': [], 'localTest': {'status': 'PASS', 'env': 'e', 'rounds': 1, 'failing': [], 'goalsDoc': 'g'}, 'testerGuide': 'n/a: x', 'summary': 's',
-            **{k: [] for k in ('deferred', 'needsDecision', 'needsLiveCheck', 'seed', 'foreignHooks', 'specRules', 'assumptions')}}
-    bad = run_workflow(str(tmp_path / 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}], 'phases': False},
+            **{k: [] for k in ('deferred', 'needsDecision', 'needsLiveCheck', 'seed', 'assumptions')}}
+    bad = run_workflow('buildy.js', {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'agents': [{'id': 'a', 'items': 'T-1'}], 'phases': False},
                        {'record-args': rec, 'build:a': done, 'release:a': STEP, 'learn': {'signals': 0}, 'budget': {'ok': True, 'output': 'release: FAILED (boom)\n{"spent": 1}'}})
     end = [c['prompt'] for c in bad['calls'] if c['label'] == 'budget'][-1]   # the end release rides in the budget step; its failure still warns
     assert end.index("release -Agent 'devy-a'") < end.index('budget -Run') and any('WARNING release of a failed (release: FAILED (boom))' in l for l in bad['logs']), (end, bad['logs'])
@@ -331,7 +327,7 @@ def test_buildy_step_relaunch_reruns_the_command(tmp_path):   # a STEP prompt go
 # (ciGate, ciPrompt's PART line); the whole run executes them on canned steps
 def built(n, **k):
     return {'mrs': [{'url': f'https://h/g/api/-/merge_requests/{n}', 'repo': 'api', 'merged': False}], 'worktrees': [f'/w{n}'], 'done': ['T-1'], 'testerGuide': 'n/a: x', 'summary': 's',
-            'localTest': {'status': 'PASS', 'env': 'e', 'rounds': 1, 'failing': [], 'goalsDoc': 'g'}, **{x: [] for x in ('deferred', 'needsDecision', 'needsLiveCheck', 'seed', 'foreignHooks', 'specRules', 'assumptions')}, **k}
+            'localTest': {'status': 'PASS', 'env': 'e', 'rounds': 1, 'failing': [], 'goalsDoc': 'g'}, **{x: [] for x in ('deferred', 'needsDecision', 'needsLiveCheck', 'seed', 'assumptions')}, **k}
 
 
 def merged(n):
@@ -343,7 +339,7 @@ def ci(part='release', code=0, out='devy-a: no lease held', findings=()):
     return {'done': True, 'findings': list(findings), 'output': f'{out}\nPART {part} exit {code}'}
 
 
-def buildy(replies, areas='a', config=None, tmp=None, cap=0, without=(), **args):
+def buildy(replies, areas='a', config=None, cap=0, without=(), **args):
     """One buildy run over areas (their MR numbers: a 1, b 2); replies override the clean ones -> (run_workflow's result, its step labels)."""
     lines = ['CONFIG ' + json.dumps(config or {}), f'BUDGET {{"cap": {cap}, "estimate": {cap // 2}, "stopAt": 0.8}}']
     base = {'record-args': {'ok': True, 'output': '\n'.join(['RECORDED buildy-b', *lines, f'SUM {fnv(chr(10).join(lines))}'])}, 'steps-reload': STEP, 'learn': {'signals': 0},
@@ -351,7 +347,7 @@ def buildy(replies, areas='a', config=None, tmp=None, cap=0, without=(), **args)
     for x in areas:
         n = 'ab'.index(x) + 1
         base.update({f'build:{x}': built(n), f'review:{x}': {'findings': []}, f'ci:{x}': ci(out=f'devy-{x}: no lease held'), f'ship:{x}': merged(n), f'track:{x}': STEP, f'release:{x}': [STEP] * 3})
-    out = run_workflow(str(tmp or 'buildy.js'), {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'phases': False, 'agents': [{'id': x, 'items': 'T-1'} for x in areas], **args}, {k: v for k, v in {**base, **replies}.items() if k not in without})
+    out = run_workflow('buildy.js', {'brief': 'b.md', 'mandate': ['m'], 'kitDir': '/ws/.claude', 'phases': False, 'agents': [{'id': x, 'items': 'T-1'} for x in areas], **args}, {k: v for k, v in {**base, **replies}.items() if k not in without})
     return out, labels_of(out)
 
 
@@ -385,7 +381,7 @@ RED = {'mr': 'https://h/g/api/-/merge_requests/1', 'file': 'CI job unit', 'sever
 
 
 @pytest.mark.real
-def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
+def test_buildy_folded_release_failures_and_steps_that_unfold_it():
     out, labels = buildy({'ci:a': ci(code=1, out='devy-a slot: FAILED x\ndevy-a2: no lease held')})   # the release part fails: named, run alone, the green pipelines still ship
     assert any('CI step part release FAILED (devy-a slot: FAILED x' in x for x in out['logs']) and labels.index('ci:a') < labels.index('release:a') < labels.index('ship:a'), out['logs']
     out, labels = buildy({'ci:a': ci(code=1), 'release:a': {'ok': False, 'output': 'devy-a slot: FAILED x\ndevy-a2: no lease held'}})   # and fails again: the warning
@@ -400,11 +396,9 @@ def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
     out, labels = buildy({'ci:a': [ci(findings=[RED]), {'done': True, 'findings': []}], 'fix:a': built(1), 'review:a': [{'findings': []}] * 2})   # the CI part fails: a fix round, no release warning; the next CI step has no part
     assert not any('WARNING release' in x for x in out['logs']) and labels.index('ci:a') < labels.index('fix:a') < labels.index('release:a') < labels.index('ship:a'), labels
     assert 'PART ' not in step(out, 'ci:a', 1)['prompt'] and 'output' not in step(out, 'ci:a', 1)['schema']['properties'], out
-    src = open(osp.join(osp.dirname(__file__), '..', '..', '..', 'workflows', 'buildy.js'), encoding='utf-8').read()
-    (tmp_path / 'buildy.js').write_text(f'const setTimeout = (ok) => ok()\n{src}\n', encoding='utf-8')   # no 20 s back-off
-    out, labels = buildy({'ci:a': [None], 'ci:a@redo': ci()}, tmp=tmp_path / 'buildy.js')   # no answer: the step reruns whole (a second release frees nothing)
+    out, labels = buildy({'ci:a': [None], 'ci:a@redo': ci()})   # no answer: the step reruns whole (a second release frees nothing)
     assert 'ci:a@redo' in labels and 'release:a' not in labels and not any('WARNING release' in x for x in out['logs']), labels
-    out, labels = buildy({'ci:a': [None], 'ci:a@redo': [None], 'ci:a@redo2': [None]}, tmp=tmp_path / 'buildy.js')   # never an answer: the release runs alone
+    out, labels = buildy({'ci:a': [None], 'ci:a@redo': [None], 'ci:a@redo2': [None]})   # never an answer: the release runs alone
     assert labels.index('ci:a@redo2') < labels.index('release:a') < labels.index('ship:a') and any('WARNING CI gate' in x for x in out['logs']), labels
     off, person = [{'steps': {'_': s, 'by': {}}} for s in ({'steps.dev.ci': 'off'}, {'steps.dev.localPerson': 'on'})]
     for cfg in (off, person):   # no CI step, or a person's wait before it: released at the build's end
@@ -421,7 +415,7 @@ def test_buildy_folded_release_failures_and_steps_that_unfold_it(tmp_path):
     assert 'PART release' in step(out, 'ci:a')['prompt'] and not {'build:a', 'local:a', 'release:a'} & set(labels) and 'ship:a' in labels, labels
     assert 'local test: PASS on recorded PASS (resume: open): round 2 PASS' in step(out, 'review:a')['prompt']
     rev = step(buildy({}, config={'flow': 3}, **resume(loop={'status': 'PASS', 'evidence': 'round 2 PASS'}))[0], 'review:a')['prompt']   # flow 3: no goals path after a resume, its record is named to be checked
-    assert '(no path: devtools.py cases render <task> goals); judge' in rev and 'record at recovery, check it: recorded PASS (resume: open): round 2 PASS.' in rev, rev
+    assert '(none written: no goals check); judge' in rev and 'record at recovery, check it: recorded PASS (resume: open): round 2 PASS.' in rev, rev
     for loop in ({}, {'loop': {'status': 'NONE', 'evidence': 'T-1: no local loop recorded'}}):   # never a made-up PASS: the loop runs, its own result counts
         out, labels = buildy({'local:a': built(1), 'none-word:a': {'ok': False, 'output': 'NO-WORD'}}, **resume(**loop))
         assert labels.index('local:a') < labels.index('review:a') < labels.index('ship:a') and 'build:a' not in labels, labels
@@ -595,7 +589,7 @@ def test_buildy_flow_3_hands_the_impact_map_on_and_no_builder_verdict():   # a r
 @pytest.mark.real
 def test_buildy_flow_2_one_wait_and_one_devy_for_the_answers_there_are():
     soft = {'mr': RED['mr'], 'file': 'a.js', 'severity': 'should-fix', 'problem': 'p', 'fix': 'f'}
-    ans = lambda *i: {'ok': True, 'output': '\n'.join(['T1700000000', *[f'ANSWERED {x}: A' for x in i], 'PENDING dec-9 (no answer)'])}
+    ans = lambda *i: {'ok': True, 'output': '\n'.join(['T1700000000', *[f'ANSWERED {x}: {"done: up" if x.startswith("env-") else "A"}' for x in i], 'PENDING dec-9 (no answer)'])}
     rep = {'build:a': need('dec-1', 'dec-2', 'dec-3'), 'decide:a': [ans('dec-1', 'dec-3'), ans('dec-2')], 'resume:a': [built(1)] * 2,
            'review:a': [{'findings': [RED, soft]}, {'findings': []}], 'fix:a': built(1), 'ci:a': [ci(), ci('followups')]}
     out, labels = flow2(rep)
