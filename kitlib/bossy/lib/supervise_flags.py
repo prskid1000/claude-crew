@@ -4,13 +4,14 @@ browsers, RAM, worktree pool, reclaims), kit to-do, prior-run and untracked-MR f
 Moved from supervise_resources.py (re-exported there); hooks take auto_fix, sw (bossy.lib.supervise.Sweep), board.
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L22-879 supervise"""
+Sections: L23-890 supervise"""
 import contextlib, datetime, glob, json, os, re, sys, time
 import os.path as osp
 
 from _kit import config, gate, jsonio, leases, log, params, paths, proc
 from _kit.clock import stored
 from _kit.clock import parse as _dt
+from _kit.locks import locked
 from bossy.lib import util
 from bossy.lib.supervise_resources import (
     UTC, _browser_sweep, _has_playwright, _hm, _json_files, _ledger_entries, _left, _mem, _min, _now, _p, _update_lease, _within,
@@ -465,8 +466,9 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             continue
         s0 = str(ls.get('seen') or '')
         keep = _update_lease(ls)
-        if keep and (not s0 or _min(_dt(ls.get('seen')), _dt(s0)) >= 1) and osp.exists(lf):
-            jsonio.write_atomic(lf, json.dumps(ls, indent=2))   # atomic, never resurrects
+        if keep and (not s0 or _min(_dt(ls.get('seen')), _dt(s0)) >= 1):
+            from phoney.lib.common import phone_mutex
+            save_times(lf, ls, phone_mutex)
         if keep:
             if ls.get('graceLeft') is not None:
                 grace[f"phone {ls.get('lane')}"] = ls['graceLeft']
@@ -501,8 +503,8 @@ def supervise_guard_resources(auto_fix=False, sw=None):
             continue
         s0 = str(ls.get('seen') or '')
         keep = _update_lease(ls)
-        if keep and str(ls.get('seen') or '') != s0 and osp.exists(lf):
-            jsonio.write_atomic(lf, json.dumps(ls, indent=2))
+        if keep and str(ls.get('seen') or '') != s0:
+            save_times(lf, ls, lambda: locked(osp.join(osp.dirname(lf), f"{osp.basename(str(ls.get('repo') or '').rstrip('/' + chr(92)))}.pool")))
         if keep:
             if ls.get('graceLeft') is not None:
                 grace[f"slot {ls['slot']}"] = ls['graceLeft']
@@ -544,7 +546,7 @@ def supervise_guard_resources(auto_fix=False, sw=None):
         if r.code == 0 and re.fullmatch(r'[1-9]\d*', r.out.strip()):
             out.append(flag('INFO', f'auto-fixed: closed {r.out.strip()} orphan browser tab(s) (holder gone or left the board)', 'Nothing to do.'))
     taken = len(glob.glob(osp.join(glob.escape(osp.join(seat_dir, 'seats')), '*.json')))
-    sg = util.param('qa.seatGB', 'web')
+    sg = util.param('qa.seatGB', None, 'web')
     try:
         seat_gb = max(0.1, float(sg if isinstance(sg, (int, float, str)) and sg != '' else 1))
     except ValueError:
@@ -717,6 +719,15 @@ def prior_foreign(entry, briefs):
 _TRACK_NO_MRS = {}
 
 
+def save_times(lf, ls, lock):
+    """The sweep's seen and grace times into a lease file, under its owner's lock: gone since the read, or another holder's now: nothing."""
+    times = ('seen', 'graceLeft', 'graceMin', 'released')
+    with lock():
+        now = jsonio.read_json(lf) if osp.exists(lf) else None
+        if isinstance(now, dict) and all(now.get(k) == ls.get(k) for k in ('agent', 'session', 'holderPid', 'since')):
+            jsonio.write_atomic(lf, json.dumps({**now, **{k: ls[k] for k in times if k in ls}}, indent=2))
+
+
 def no_mrs(started, results, label, result, summary, tracking=None):
     """Return True if an ended step has empty MRs stating not done, unless another sibling or open tracked task already has MRs."""
     if result.get('mrs') is None or list(result.get('mrs') or []) or not re.search(r'(?i)not done|no MRs', str(summary or '')):
@@ -725,7 +736,7 @@ def no_mrs(started, results, label, result, summary, tracking=None):
     item = item_of(label)
     for r in results or []:
         st = next((s for s in started or [] if s.get('agentId') == r.get('agentId')), {})
-        if list((r.get('result') or {}).get('mrs') or []) and item_of(st.get('label')) == item:
+        if isinstance(r.get('result'), dict) and list(r['result'].get('mrs') or []) and item_of(st.get('label')) == item:
             return False
     if not tracking:
         if 'v' not in _TRACK_NO_MRS:

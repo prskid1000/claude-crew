@@ -246,7 +246,7 @@ def lease_waits(now=None, stats_from=None):
         r = rows.setdefault(res, {'name': res, 'n': 0, 'min': 0.0, 'max': 0.0, 'hours': [[0, 0.0, 0.0, ''] for _ in range(24)]})
         wm = (e - s).total_seconds() / 60
         r['n'] += 1
-        r['min'] += wm
+        r['min'] += (e - max(s, h0)).total_seconds() / 60   # as its hour cells; the longest one counts whole
         r['max'] = max(r['max'], wm)
 
         def addh(hi, ov):
@@ -1056,9 +1056,9 @@ def add_write_hours(samples, into):
 
 
 def write_row(at, bucket, top=6, day=False):
-    """{at, d?, m, k, o: top owners (10 MB+)}."""
+    """{at, d?, m, k, o: the top owners (10 MB+) and every other one over 0.1 GB}."""
     o = {}
-    for nm in sorted((k for k in bucket['o'] if num(bucket['o'][k]) >= 0.01), key=lambda k: -num(bucket['o'][k]))[:top]:
+    for nm in [k for i, k in enumerate(sorted(bucket['o'], key=lambda k: -num(bucket['o'][k]))) if num(bucket['o'][k]) >= (0.01 if i < top else 0.1)]:   # the cut ones all counted as 'others'
         o[nm] = round(num(bucket['o'][nm]), 2)
     r = {'at': at.astimezone().isoformat()}
     if day:

@@ -24,6 +24,29 @@ def _user(at, text, ver='2.0.1', **kw):
     return _ln('user', at, ver, message={'role': 'user', 'content': text}, **kw)
 
 
+def test_a_transcript_is_read_in_blocks(kit_env, tmp_path, monkeypatch):
+    from bossy.lib import session_history as sh
+    f = tmp_path / 'big.jsonl'
+    f.write_text('\n'.join([_user('08:00', 'x' * 900), *(_asst(f'08:{n:02d}', f'msg_{n}') for n in range(1, 9))]) + '\n{"cut', encoding='utf-8')
+    whole = sh.scan_file(str(f), None, [10 ** 9], 300)
+    seen = []
+    monkeypatch.setattr(sh, 'BLOCK', 300)   # shorter than one line: it grows
+    real = open
+    monkeypatch.setattr(sh, 'open', lambda *a, **k: seen.append(1) or real(*a, **k), raising=False)
+    assert sh.scan_file(str(f), None, [10 ** 9], 300) == whole and len(seen) > 3 and whole['off'] == f.stat().st_size - 5
+
+
+def test_one_bad_transcript_costs_only_itself(kit_env, tmp_path, monkeypatch):
+    from bossy.lib import session_history as sh
+    shell = _ln('assistant', '08:01', message={'id': 'm1', 'model': 'x', 'content': [{'type': 'tool_use', 'id': 'tu', 'name': 'Bash', 'input': {'command': 'echo @'}}]}).replace('@', '\\ud83d')   # a cut emoji
+    for n in ('a', 'b', 'c'):
+        (tmp_path / f'{n}.jsonl').write_text('\n'.join([_user('08:00', 'hello ' + n), *([shell] if n == 'a' else []), _asst('08:02', 'm2')]) + '\n', encoding='utf-8')
+    real = sh.scan_file
+    monkeypatch.setattr(sh, 'scan_file', lambda p, *a: 1 / 0 if p.endswith('b.jsonl') else real(p, *a))
+    hx = sh.history(NOW, dirs=[str(tmp_path)], cache_file=str(tmp_path / 'cache.json'))
+    assert sorted(x['id'] for x in hx['sessions']) == ['a', 'c']
+
+
 def test_session_history(kit_env, tmp_path):
     from bossy.lib import session_history as sh, supervise_resources as sr
     d = tmp_path / 'proj'

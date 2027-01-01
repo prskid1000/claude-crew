@@ -330,7 +330,12 @@ def test_status_agents_reads_old_pid_rows(kit_env, tmp_path):
     assert [r.get('paused') for r in orphans._live_rows([dict(sub, paused=True), old], now, 10)] == [True, True]   # paused with it: its record still shows
 
 
-def test_a_record_with_a_live_owner_is_no_orphan(kit_env, monkeypatch):
+def test_no_worktree_list_saves_no_branch_as_an_orphan(kit_env, monkeypatch):
+    monkeypatch.setattr(orphans, '_g', lambda kit, *a: (1, []) if a[0] == 'worktree' else pytest.fail(f'went on: {a}'))
+    assert not orphans.orphan_work(kit='D:/k', board=[], grace_min=10)
+
+
+def test_a_record_with_a_live_owner_is_no_orphan(kit_env, monkeypatch, capsys):
     """A saved record leaves the flags while a live agent holds its worktree or run, or the train its branch, and is back when the agent dies."""
     from bossy.lib import land_train
     now = orphans.util.now()
@@ -341,6 +346,11 @@ def test_a_record_with_a_live_owner_is_no_orphan(kit_env, monkeypatch):
     left = lambda *rows, r=rec: [o['name'] for o in orphans.unowned([r], now, list(rows))]
     assert left(row) == [] and left({**row, 'worktrees': [], 'run': 'kitty-w-2'}) == []
     assert left() == left({**row, 'beat': at(600)}) == left({**row, 'status': 'left'}) == left({**row, 'worktrees': []}) == left({**row, 'paused': at(5)}) == [rec['name']]
+    monkeypatch.setattr(orphans, 'orphan_records', lambda kit=None: [{**rec, 'file': 'a', 'done': 'x'}, {**rec, 'file': 'b', 'branch': 'kit/boarded', 'done': 'y'}, {**rec, 'file': 'c', 'handedIn': 'f00', 'done': 'z'}])
+    monkeypatch.setattr(orphans.util, 'read_json_files', lambda *a: [])
+    monkeypatch.setattr(orphans, '_taken_up', lambda o: False)
+    orphans.orphan('list')   # the verb says it too
+    assert ['start nobody' in ln for ln in capsys.readouterr().out.splitlines()] == [False, True, True]
     small = {**rec, 'path': 'D:/w/kitty-small-.claude', 'branch': 'kit/kitty-small'}   # same run, other work: a claim elsewhere, a reviewer
     assert left({**row, 'run': 'kitty-small'}, r=small) == left({**row, 'run': 'kitty-small', 'type': 'revy', 'worktrees': []}, r=small) == [rec['name']]
     assert left(r={**rec, 'branch': 'kit/boarded'}) == []
@@ -427,6 +437,19 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
     for landed in (half, '0' * 40, ''):   # its own tip, the checkpoint copy is not in it; not fetched; not landed
         job(landed)
         assert kept(), landed
+
+
+def test_one_process_list_serves_every_record(kit_env, tmp_path, monkeypatch):
+    """A list per record read each process of the machine 11 times a sweep: 4 s quiet, more on a busy laptop."""
+    for t in 'abc':
+        (tmp_path / t).mkdir()
+    recs = [{'name': t, 'kind': 'kit worktree', 'path': str(tmp_path / t), 'branch': f'kit/{t}', 'file': '', 'done': 'd', 'relaunch': 'r'} for t in 'abc']
+    lists = []
+    monkeypatch.setattr(orphans, 'orphan_work', lambda **k: None)
+    monkeypatch.setattr(orphans, 'orphan_records', lambda *a: recs)
+    monkeypatch.setattr(orphans, 'in_mr', lambda o: ('', False))
+    monkeypatch.setattr(os_, 'sys_procs', lambda *a, **k: lists.append(1) or [{'Id': 2 ** 22 + 7, 'CommandLine': f'bash {tmp_path / "b"}/x.sh', 'Created': datetime.datetime.now()}])
+    assert [f['who'] for f in orphans.supervise_flags_orphans(kit=str(tmp_path), board=[])] == ['a', 'c'] and lists == [1]
 
 
 def test_records_are_checked_side_by_side(kit_env, tmp_path, monkeypatch):

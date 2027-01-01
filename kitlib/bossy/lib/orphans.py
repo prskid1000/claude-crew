@@ -20,8 +20,8 @@ only on disk is rescued by the script, no model needed.
 Usage: from bossy.lib import orphans; hooks supervise_prefetch_orphans, supervise_flags_orphans, health_lines_orphans; status_agents for bossy status -Agents;
   bossy.py orphan [list] | rescue | done -Name <record|branch> -Why <reason>.
 Exit codes: library; orphan: 0 ok · 1 no open record of that name · 2 usage.
-Sections: L33-169 helpers · L172-305 work · L308-327 slot · L330-442 records · L445-577 flags · L580-612 status agents ·
-  L615-650 verb"""
+Sections: L33-174 helpers · L177-313 work · L316-335 slot · L338-450 records · L453-588 flags · L591-623 status agents ·
+  L626-663 verb"""
 import datetime, hashlib, json, os, re, sys, threading, time, types
 import os.path as osp
 from typing import Literal
@@ -158,15 +158,20 @@ def save(rec):
     return f
 
 
-def _worked_in(path):
-    """True while a live shell or script stands in the tree or names it on its command line: an agent whose row does not claim it, or a test run."""
+def _shells_at():
+    """(command line, folder) of each live shell and script, flat text: one list of this machine serves every record of a pass."""
     from _kit import os_
     from bossy.lib import sessions
     flat = lambda x: str(x or '').replace('\\', '/').lower()   # noqa: E731
-    tree = re.compile(re.escape(flat(_full(path))) + r'(?![\w.-])')
     since = datetime.datetime.now() - datetime.timedelta(hours=util.fparam('cleanup.worktreeIdleHours', 2))   # a forgotten shell hides no dead tree
-    return any(tree.search(flat(r.get('CommandLine'))) or tree.match(flat(sessions._proc_cwd(r['Id'])))
-               for r in os_.sys_procs(r'^(\w*sh(ell)?|cmd|python[\d.]*|py|node)(\.exe)?$') if r['Id'] != os.getpid() and not (r.get('Created') and r['Created'] < since))
+    return [(flat(r.get('CommandLine')), flat(sessions._proc_cwd(r['Id'])))
+            for r in os_.sys_procs(r'^(\w*sh(ell)?|cmd|python[\d.]*|py|node)(\.exe)?$') if r['Id'] != os.getpid() and not (r.get('Created') and r['Created'] < since)]
+
+
+def _worked_in(path, shells=None):
+    """True while a live shell or script stands in the tree or names it on its command line: an agent whose row does not claim it, or a test run."""
+    tree = re.compile(re.escape(str(_full(path) or '').replace('\\', '/').lower()) + r'(?![\w.-])')
+    return any(tree.search(cmd) or tree.match(cwd) for cmd, cwd in (_shells_at() if shells is None else shells))
 
 
 # ---- work: kit worktrees and origin kit/* branches
@@ -188,7 +193,10 @@ def orphan_work(now=None, auto_fix=False, kit=None, board=None, grace_min=None, 
     except Exception:
         t_dirs, t_brs = set(), set()
     wts, seen, lines = [], set(), []
-    for ln in _g(kit, 'worktree', 'list', '--porcelain')[1]:
+    code, listed = _g(kit, 'worktree', 'list', '--porcelain')
+    if code:   # not read is not "no worktree": a checked out branch would be saved as an orphan
+        return []
+    for ln in listed:
         if ln.startswith('worktree '):
             wts.append({'path': ln[9:], 'branch': ''})
         elif ln.startswith('branch refs/heads/') and wts:
@@ -550,7 +558,10 @@ def supervise_flags_orphans(auto_fix=False, at=None, kit=None, board=None, sw=No
     if not (sw is not None and auto_fix):
         orphan_work(now=at, auto_fix=auto_fix, kit=kit, board=board)
     dropped = []
-    recs = [o for o in unowned(orphan_records(kit, dropped), at, board) if not (o.get('path') and osp.isdir(str(o['path'])) and _worked_in(o['path']))]
+    recs = unowned(orphan_records(kit, dropped), at, board)
+    here = [o for o in recs if o.get('path') and osp.isdir(str(o['path']))]
+    shells = _shells_at() if here else []
+    recs = [o for o in recs if o not in here or not _worked_in(o['path'], shells)]
     out = [{'level': 'INFO', 'what': r, 'kind': 'ORPHAN', 'action': 'Nothing to do.'} for r in dropped]
     from bossy.lib import crash_gate
     for o, (sha, whole) in zip(recs, _side_by_side(_handed_in, recs)):
@@ -630,7 +641,9 @@ def orphan(action: Literal['list', 'rescue', 'done'] = 'list', *, name='', why='
         return 0
     recs = orphan_records(kit)
     if action == 'list':
-        util.emit([f"{o.get('name')}  {o.get('kind')}  {o.get('branch')}: {o.get('done')}" for o in recs] or ['orphans: none open'])
+        free = {o.get('file') for o in unowned(recs)}
+        note = lambda o: 'its work is in a merge request: start nobody; ' if o.get('handedIn') else '' if o.get('file') in free else 'an agent works on it: start nobody; '
+        util.emit([f"{o.get('name')}  {o.get('kind')}  {o.get('branch')}: {note(o)}{o.get('done')}" for o in recs] or ['orphans: none open'])
         return 0
     if not (name and why.strip()):
         print('usage: bossy.py orphan done -Name <record|branch> -Why <reason>')

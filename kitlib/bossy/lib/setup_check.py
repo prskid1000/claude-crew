@@ -4,7 +4,7 @@ Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup -Check [-Layer n,..] [-Q
   restore-local -In <file> [-Force]; health_lines_setup (hooks). Plain setup (-WriteLocal, -Allow, ..): bossy/lib/setup.py.
 Never installs, never logs in, never prints a value from a local file; passphrase: env KIT_BACKUP_PASSPHRASE or a hidden prompt.
 Exit codes: 0 ok · 1 problem; setup -Check: the count of MISSING items.
-Sections: L17-291 machine+presets · L294-555 check · L558-818 services · L821-1016 template · L1019-1131 backup"""
+Sections: L17-291 machine+presets · L294-576 check · L579-851 services · L854-1049 template · L1052-1164 backup"""
 import importlib.util, json, math, os, re, shutil, socket, subprocess, sys, time, zipfile
 import os.path as osp
 
@@ -331,6 +331,28 @@ def ide_ignore_missing(text, kit_name):
     return [g for g in want if not m or f'"{g}"' not in m.group(1)]
 
 
+PACKS = {'git': ('Git.Git', 'git', 'git'), 'python': ('Python.Python.3.12', 'python@3.12', 'python3'), 'node': ('OpenJS.NodeJS.LTS', 'node', 'nodejs npm'), 'ffmpeg': ('Gyan.FFmpeg', 'ffmpeg', 'ffmpeg'),
+         'jq': ('jqlang.jq', 'jq', 'jq'), 'glab': ('GLab.GLab', 'glab', 'glab'), 'gh': ('GitHub.cli', 'gh', 'gh')}   # tool: its name for winget, brew, apt
+
+
+def install_line(tool, plat=''):
+    """The command that installs a base tool with this machine's package manager."""
+    n = {'win32': 0, 'darwin': 1}.get(plat or sys.platform, 2)
+    return ('winget install ', 'brew install ', 'sudo apt install ')[n] + PACKS.get(tool, (tool,) * 3)[n]
+
+
+def set_by(key):
+    """The settings file whose value of a key counts here (machine over user over org); '' when none sets it."""
+    return next((f for (_, v), f in reversed(list(zip(config.layers(), config.layer_files()))) if config.cfg_at(v, key) is not None), '')
+
+
+def size_fix(over):
+    """The fix of counts that are too high: -Size writes this machine's file only, a value of another layer is named with its file."""
+    far = [(r, f) for r in over if (f := set_by(r['key'])) and osp.normcase(f) != osp.normcase(config.config_file())]
+    return '; '.join((['bossy.py setup -Size -Apply'] if len(far) < len(over) or not over else [])
+                     + [f"{r['key']} is set in {f}: lower it there, or set {_s(r['rec'])} in kit.local.json" for r, f in far])
+
+
 def repo_rows(cfg, kit):
     """[{ok, what, fix}] per repos[] row; no checkout path set: <reposRoot>/<name>, and the line that tells the kit (an org file knows no person's folders)."""
     root, out = _s(_get(cfg, 'reposRoot') or osp.dirname(kit)).replace(os.sep, '/').rstrip('/'), []
@@ -355,7 +377,6 @@ def setup_items(layer=(), quick=False):
             items.append(dict(layer=n, id=id_, status=st, what=what, fix=_s(fix)))
     has = lambda n: bool(proc.which(n))
     pf = lambda ok: 'PASS' if ok else 'MISSING'
-    inst = 'winget install' if os.name == 'nt' else 'brew install' if sys.platform == 'darwin' else 'apt install'
     # L0 local files: not in git; restore-local brings them back
     rest = 'restore-local -In <backup>, or setup -WriteLocal for a stub'
     add(0, 'L0.config', pf(cfg), 'skills/crafty/kit.local.json', f'bossy.py {rest}')
@@ -379,23 +400,23 @@ def setup_items(layer=(), quick=False):
         f'bossy.py {rest}; a new machine starts empty')
     # L1 base tools
     if on(1):
-        add(1, 'L1.git', pf(has('git')), 'git', f'{inst} Git.Git')
+        add(1, 'L1.git', pf(has('git')), 'git', install_line('git'))
         add(1, 'L1.python', pf(real_python(shutil.which('python'))), f'Python {PY_MIN[0]}.{PY_MIN[1]}+ (a real python.exe first on PATH, not the Store stub or a .bat shim)',
-            f'{inst} Python.Python.3.12 (pyenv-win: pyenv install 3.12, then put pyenv-win\\versions\\<v> before pyenv-win\\shims on PATH)')
+            install_line('python') + (' (pyenv-win: pyenv install 3.12, then put pyenv-win\\versions\\<v> before pyenv-win\\shims on PATH)' if os.name == 'nt' else ''))
         lack = missing_packages()
         names = [n for v in lack.values() for n in v]
         add(1, 'L1.packages', 'MISSING' if lack['needed'] else 'WARN' if names else 'PASS',
             'Python packages' + ''.join(f"; {k}: " + ', '.join(f'{n} ({PACKAGES[k][n]})' for n in v) for k, v in lack.items() if v), f"python -m pip install {' '.join(names)}")
         nv = '' if quick or not has('node') else re.sub(r'^v(\d+).*', r'\1', proc.run_exe('node', ['-v'], 20).out.strip())
-        add(1, 'L1.node', pf(has('node') if quick else nv.isdigit() and int(nv) >= 18), 'Node 18+', f'{inst} OpenJS.NodeJS.LTS (or nvm install lts)')
+        add(1, 'L1.node', pf(has('node') if quick else nv.isdigit() and int(nv) >= 18), 'Node 18+', install_line('node') + ' (or nvm install --lts)')
         add(1, 'L1.claude', 'PASS' if has('claude') else 'WARN', 'Claude Code CLI (claude)', 'npm i -g @anthropic-ai/claude-code, or the desktop app')
-        add(1, 'L1.ffmpeg', 'PASS' if has('ffmpeg') else 'WARN', 'ffmpeg (optional: evidence videos, pokey media)', f'{inst} Gyan.FFmpeg')
-        add(1, 'L1.jq', 'PASS' if has('jq') else 'WARN', 'jq (optional)', f'{inst} jqlang.jq')
+        add(1, 'L1.ffmpeg', 'PASS' if has('ffmpeg') else 'WARN', 'ffmpeg (optional: evidence videos, pokey media)', install_line('ffmpeg'))
+        add(1, 'L1.jq', 'PASS' if has('jq') else 'WARN', 'jq (optional)', install_line('jq'))
     # L2 CLIs: the git host's CLI + its login; setup.checks adds the org's (tracker, gws, aws, ...)
     hx = host.builtin_cli().get(host.host_type() if on(2) else '') or {}
     if hx.get('exe'):
         ok = has(hx['exe'])
-        add(2, 'L2.host', pf(ok), f"{hx['exe']} (git host CLI)", f"{inst} {hx['exe']}")
+        add(2, 'L2.host', pf(ok), f"{hx['exe']} (git host CLI)", install_line(hx['exe']))
         if ok and not quick:
             add(2, 'L2.hostauth', pf(proc.run_probe([hx['exe'], 'auth', 'status'], 20).code == 0), f"{hx['exe']} logged in", f"MANUAL log in: {hx['exe']} auth login")
     for c in cfg_list(cfg, 'setup.checks'):
@@ -461,7 +482,7 @@ def setup_items(layer=(), quick=False):
         over = [r for r in plan['rows'] if _num(r['current']) and _num(r['rec']) and r['current'] > r['rec'] and re.search(r'lanes|pool.size|parallel', r['key'])]
         ov = ': over: ' + ', '.join(f"{r['key']} {_s(r['current'])} > {_s(r['rec'])}" for r in over) if over else ''
         if mc['ramGB']:
-            add(5, 'L5.size', 'WARN' if over else 'PASS', f"counts fit {_s(mc['ramGB'])} GB RAM (preset {plan['preset']}){ov}", 'bossy.py setup -Size -Apply')
+            add(5, 'L5.size', 'WARN' if over else 'PASS', f"counts fit {_s(mc['ramGB'])} GB RAM (preset {plan['preset']}){ov}", size_fix(over))
         else:
             add(5, 'L5.size', 'WARN', 'counts not checked', NO_RAM)
         pol = _get(cfg, 'browsers', 'chromePolicies')
@@ -487,7 +508,7 @@ def setup_items(layer=(), quick=False):
                 add(5, 'L5.service', 'PASS' if quick or int(r.get('port') or 0) in lp else 'WARN', f"{r['service']} ({r['kind']}) {r['decision']} on :{r['port']} still listening",
                     'bossy.py setup -Services -Apply (re-detect)')
         else:
-            add(5, 'L5.services', 'WARN', 'services not inventoried (MySQL, search, cache, queue: reuse or container)', 'bossy.py setup -Services -Apply')
+            add(5, 'L5.services', 'WARN', 'services not inventoried (MySQL, search, cache, queue: reuse or container)', envs_from() or 'bossy.py setup -Services -Apply')
         add(5, 'L5.env', 'MANUAL', 'lane services, tenant restore (~1 GB per lane, once), masking',
             'envy.py up -Services <svc> then envy.py doctor; restore: envy.py restore -Mark <n> (db.md)')
     # L6 phones
@@ -577,6 +598,12 @@ def svc_kind(s):
             if k:
                 return k
     return None
+
+
+def envs_from():
+    """Why -Services finds nothing to do: the lanes stand in another settings file than this machine's; '' when they do not."""
+    f = '' if _get(_read(config.config_file()), 'localEnv', 'envs') else set_by('localEnv.envs')
+    return f and f'localEnv.envs is set in {f}: copy the envs this machine runs into kit.local.json, then bossy.py setup -Services -Apply'
 
 
 def service_want(cfg):
@@ -767,6 +794,13 @@ def set_service_cfg(cfg, rows):
     return out
 
 
+def record_services(rows):
+    """Keep the chosen services: setup -Check judges by them."""
+    f = osp.join(paths.state_dir(_root()), 'setup-services.json')
+    jsonio.write_atomic(f, json.dumps({'at': clock.now().strftime('%Y-%m-%dT%H:%M:%S'), 'rows': rows}, indent=2).replace('\n', os.linesep))   # os.linesep: the bytes text mode wrote
+    print(f'recorded: {f} (setup -Check flags a reused service that moved or went)')
+
+
 def setup_services(apply=False, detect='', json_=False):
     """Compute and optionally apply local service reuse/port mapping plan (`bossy.py setup -Services`)."""
     cf = config.conf().config_file
@@ -777,7 +811,7 @@ def setup_services(apply=False, detect='', json_=False):
         print(json.dumps(rows, indent=2, ensure_ascii=False))
         return 0
     if not rows:
-        print('no localEnv services in kit.local.json')
+        print(envs_from() or 'no localEnv services in kit.local.json')
         return 0
     fmt = '{:<10} {:<18} {:<8} {:<5} {:<9} {}'
     print(fmt.format('env', 'service', 'kind', 'want', 'decision', 'why'))
@@ -787,14 +821,12 @@ def setup_services(apply=False, detect='', json_=False):
     if not apply:
         print('dry run: add -Apply to write the chosen ports into the lane config (backup next to it) and check them with envy.py doctor')
         return 0
-    f = osp.join(paths.state_dir(_root()), 'setup-services.json')
-    jsonio.write_atomic(f, json.dumps({'at': clock.now().strftime('%Y-%m-%dT%H:%M:%S'), 'rows': rows}, indent=2).replace('\n', os.linesep))   # os.linesep: the bytes text mode wrote
-    print(f'recorded: {f} (setup -Check flags a reused service that moved or went)')
     out = set_service_cfg(cfg, rows)
     for x in out:
         print(x)
     if not out:
         print('lane config already holds these hosts and ports')
+        record_services(rows)
         return 0
     write_cfg_file(cf, cfg)
     print(f'written: {cf}')
@@ -814,6 +846,7 @@ def setup_services(apply=False, detect='', json_=False):
             print(f'REJECTED {b}')
         print('envy.py doctor refuses these ports: the previous kit.local.json is back; fix the clash, rerun')
         return 1
+    record_services(rows)   # after the check: refused ports are used nowhere
     print('verified: envy.py doctor reports no port FAIL for the written lanes')
     return 0
 

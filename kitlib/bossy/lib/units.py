@@ -1,7 +1,7 @@
 """units: an agent that works from its work record (_kit.work.TYPES): it takes the unit when it joins the board and gets its place printed; what a
 cut left (last words, files read or edited, messages) comes from the ended agent's transcript once, at the takeover.
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); take raises work.Held: another agent has the unit.
-Sections: L21-73 transcript · L76-420 facts · L423-509 take · L512-601 place · L604-655 go on"""
+Sections: L21-73 transcript · L76-420 facts · L423-522 take · L525-614 place · L617-668 go on"""
 import contextlib, glob, html, json, os, re
 import os.path as osp
 
@@ -432,6 +432,18 @@ def open_for(key):
     return rec
 
 
+def _left_row(agent, run, tok):
+    """The newest earlier board row of this agent in this run: its finished unit names no worktree, its row does."""
+    return max((r for r in util.read_json_files(paths.kit_path('board')) if r.get('agent') == agent and str(r.get('run') or '') == run and r.get('session') != tok),
+               key=lambda r: str(r.get('joined') or ''), default={})
+
+
+def _landing():
+    """The worktrees of open landing jobs: theirs until the ring."""
+    from bossy.lib import land_jobs
+    return {osp.normcase(osp.abspath(j['dir'])) for j in land_jobs.jobs('open') if j.get('dir')}
+
+
 def take(key, agent, tok, a):
     """Take the unit `key` (a start line's, or the bare unit) for board session tok; no key: the agent's own, new when it has none open -> (record, key).
     The board has just decided that this agent may have its id, so an own unit is taken from a claim that never ended."""
@@ -442,7 +454,7 @@ def take(key, agent, tok, a):
         k = 1
         if hit := next((r for r in work.open_units(skip_lost=True) if (r.get('last') or {}).get('name') == agent and str(r.get('run') or '') == a['run'] and r.get('type') == a['type']), None):
             unit, was = hit['unit'], hit   # its open unit, whatever its number
-        while was and not was.get('done') and (str(was.get('run') or '') != a['run'] or work.alive(was['claims'].get('work')) and (was.get('last') or {}).get('name') not in (None, '', agent)):   # another run's work, or another agent went on with it
+        while was and not was.get('done') and (str(was.get('run') or '') != a['run'] or (k > 1 or work.alive(was['claims'].get('work'))) and (was.get('last') or {}).get('name') not in (None, '', agent)):   # another run's work, or another agent went on with it
             k += 1
             unit = re.sub(r'(?:~\d+)?\.kit$', f'-{k}.kit', unit) if k == 2 else re.sub(r'-\d+\.kit$', f'-{k}.kit', unit)
             was = work.read(unit) or {}
@@ -481,7 +493,8 @@ def take(key, agent, tok, a):
         rec['names'] = list(dict.fromkeys([*(rec.get('names') or []), *(m.get('name') for m in cut), agent]))
         rec['names'] = [x for x in rec['names'] if x][-6:]
         at = osp.normcase(osp.abspath((rec.get('place') or {}).get('worktree') or '.'))
-        rec['trees'] = [w for w in work.row(before.get('agent')).get('worktrees') or [] if osp.isdir(w) and osp.normcase(osp.abspath(w)) != at]
+        had = work.row(before.get('agent')) or (_left_row(agent, a['run'], tok) if own else {})
+        rec['trees'] = [w for w in had.get('worktrees') or [] if osp.isdir(w) and osp.normcase(osp.abspath(w)) not in {at, *_landing()}]
         if (wt := (rec.get('place') or {}).get('worktree')) and osp.isdir(wt) and (h := proc.git_out(wt, 'log', '-1', '--format=%h %aI %s')):
             rec['place']['head'] = log.redact(h)[:200]
         rec['last'] = dict(rec['claims']['work'])
@@ -559,7 +572,7 @@ def place_lines(rec, key):
     git = lambda *a: str(proc.git(d, *a).out or '').strip()
     out = [f"UNIT {key} ({rec.get('type')}, work): {rec.get('subject') or rec.get('run')}; " + (f"place: {d}, branch {git('branch', '--show-current') or p.get('branch')} @ {git('rev-parse', '--short', 'HEAD')} (yours, claimed)" if there
            else f"place: {d} is GONE: crafty.py wt new on its branch {p.get('branch')}" if d else 'no worktree yet')]
-    parts = [x for x in rec.get('parts') or [] if (x.get('role') or 'work') == 'work']
+    parts = list(rec.get('parts') or [])
     if parts:
         out.append('DONE (never again) ' + ' · '.join(' '.join(str(x[k]) for k in ('part', 'proof', 'result') if x.get(k))[:140] for x in parts[-12:]) + (f" · {rec['folded']} older" if rec.get('folded') else ''))
     sha, when, title = [*str(p.get('head') or '').split(' ', 2), '', '', ''][:3]   # its author time: a rebase keeps it

@@ -126,7 +126,7 @@ def format_usage_html(u, h, runs_only=False):
                 'Model mix: the five most used models, each one\'s share of the role\'s tokens · Context: start = the first model call\'s context (the instruction load), peak = the largest call, the source columns: each source\'s share of the tokens re-sent with every call '
                 f'(bossy.py usage -Context -Type <role>) · Waste: {waste_legend()} · hover a role for its step types and context{np_}')
         inner = heat(sp_rows, cols, 'role · metric', 'spend-role', groups) + legend(f"shade = column peak · amber fixable · red open · {context_legend()}{' · some models have no price: ≥ = the priced part' if unp else ''}", info)
-        extra = f"<span class=fsm title='sessions and agents of this workspace, last 7 days; other projects on this machine are not counted'>this workspace, 7 days · top: {e(top['k'])}, {_num(pc(top['sum'], r_all))}% of the tokens</span>" if top else ''
+        extra = f"<span class=fsm title='sessions and agents of this workspace, last 7 days; other projects on this machine are not counted'>this workspace, 7 days{', also from before the reset' if u.get('cutInside') else ''} · top: {e(top['k'])}, {_num(pc(top['sum'], r_all))}% of the tokens</span>" if top else ''
         spend = fold('u-spend', 'Per role', len(roles), tag='h4', cls='sub st uc ur', extra=extra, inner=inner)
 
     def step_rows(ss):

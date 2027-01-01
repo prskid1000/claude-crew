@@ -53,6 +53,10 @@ def test_lease_waits_per_resource_and_hour_from_the_reset(kit_env, tmp_path, mon
     assert (rows['phone pixel']['n'], rows['phone pixel']['min'], rows['phone pixel']['hours'][22]) == (1, 20.0, [1, 20.0, 20.0, 'checky-1'])
     assert rows['build gate']['min'] == 10.0 and rows['lock tests']['hours'][23][3] == 'devy-3' and rows['shop · api']['hours'][20][3] == 'train (devy-2)'
     assert 'shop · api' not in {r['name'] for r in ss.lease_waits(NOW, datetime.datetime(2026, 12, 23, 10))['rows']}   # before the reset
+    lane = src[('leases', '"event":"acquire"')][0]
+    lane.update(since=at(11, d=22), at=at(14, d=22))   # begun before the 24 hours the card shows
+    row = next(r for r in ss.lease_waits(NOW)['rows'] if r['name'] == 'phone pixel')
+    assert row['min'] == sum(h[1] for h in row['hours']) < row['max'] == 180.0
     wd = tmp_path / 'wait'
     wd.mkdir()
     monkeypatch.setattr(ss.paths, 'kit_path', lambda n, *a, **k: str(tmp_path))
@@ -74,6 +78,12 @@ def test_write_tracer_reads_disk_rows_in_the_window(kit_env, tmp_path, monkeypat
     assert ss.read_write_tracer(str(f), NOW + datetime.timedelta(hours=2)) is None   # newest older than writes.tracerFreshMinutes
     f.write_text('Time,Process\n' + at(11) + ',git\n', encoding='utf-8')
     assert ss.read_write_tracer(str(f), NOW) is None and ss.read_write_tracer(str(tmp_path / 'none.csv'), NOW) is None
+
+
+def test_a_write_row_keeps_every_owner_that_counts():
+    o = {f'o{i}': 1.0 - i / 10 for i in range(8)} | {'small': 0.05}
+    assert list(ss.write_row(NOW, {'m': 5, 'k': 3, 'o': o})['o']) == [f'o{i}' for i in range(8)]
+    assert list(ss.write_row(NOW, {'m': 5, 'k': 3, 'o': {'a': 0.05, 'b': 0.001}})['o']) == ['a']
 
 
 def test_write_history_appends_closed_hours_once(kit_env, tmp_path):

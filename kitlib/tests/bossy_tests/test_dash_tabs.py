@@ -291,6 +291,8 @@ def test_how_an_agent_ended():
                        ('**Verdict: FAIL** at 2cd44, with 3 findings', 'failed'), ('Verdict: blocking findings none', 'done'), ('Result: failed', 'failed'), ('Result: FAILED 3 of 9', 'failed'),
                        ('Result: failed tests are fixed', 'done'), ('Status: Blocked - no login', 'blocked'), ('{"result": "Failed - two checks"}', 'failed')):
         assert th.outcome('done', text) == want, text
+    for text in ('WAITING: the pipeline', '**WAITING: checks failed?**'):   # its turn ended, its work did not
+        assert th.outcome('done', text) == 'waited' and th.outcome('stopped', text) == 'stopped'
     assert th.outcome('stopped', '{"verdict": "pass"}') == 'stopped'
 
 
@@ -614,9 +616,9 @@ def test_an_opened_line_and_a_typed_setting_stay(tmp_path):
     if not b.CHROME:
         pytest.skip('never here: no Chrome')
     line = lambda n, key='': f"<details class=nf{key}><summary>Agent waits {n} min</summary><p>x</p></details>"   # noqa: E731
-    said = {'n': 5, 'status': 'refused'}
-    rows = ''.join(f"<tr data-k={k}><td>{k}</td><td class='tv tve' tabindex=0>{v}</td></tr>" for k, v in (('a.text', 'old'), ('b.list', 'x')))
-    setx = json.dumps({'org': '', 'edits': {}, 'rows': [{'k': 'a.text', 'v': 'old', 'd': 'old', 'ct': 'text', 'b': 'text', 't': 'user', 'ly': 'user'}, {'k': 'b.list', 'v': ['x'], 'd': [], 'ct': 'chips', 'b': 'list', 't': 'user'}]})
+    said, sent = {'n': 5, 'status': 'refused', 'at': time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime())}, []
+    rows = ''.join(f"<tr data-k={k}><td>{k}</td><td class='tv tve' tabindex=0>{v}</td></tr>" for k, v in (('a.text', 'old'), ('c.sec', '30'), ('b.list', 'x')))
+    setx = json.dumps({'org': '', 'edits': {}, 'rows': [{'k': 'a.text', 'v': 'old', 'd': 'old', 'ct': 'text', 'b': 'text', 't': 'user', 'ly': 'user'}, {'k': 'b.list', 'v': ['x'], 'd': [], 'ct': 'chips', 'b': 'list', 't': 'user'}, {'k': 'c.sec', 'v': 30, 'd': 30, 'u': 's', 'ct': 'duration', 'b': 'number', 't': 'user', 'ly': 'user'}]})
     sort = "document.addEventListener('click',function(e){if(e.target.closest('.tks')){var t=document.querySelector('tbody');[].slice.call(t.rows).map(function(r){return r.cells[1].textContent&&r}).reverse().forEach(function(r){t.appendChild(r)})}})"
     page = lambda: (f"<!doctype html><meta charset=utf-8><div id=s1>{line(said['n'])}{line(said['n'], ' data-k=STUCK')}</div><table class=tkt><thead><tr><th><button class=tks>k</button><th>v</thead><tbody>{rows}</tbody></table>"   # noqa: E731
                     f"<script type=application/json id=setx>{setx}</script><script type=application/json id=setxk>{{\"tok\":\"t\",\"build\":\"b\",\"exp\":1}}</script><script>{ss.STATS_JS}</script><script>{sort}</script><script>{se.edit_js()}</script>")
@@ -625,7 +627,7 @@ def test_an_opened_line_and_a_typed_setting_stay(tmp_path):
         p = br.new_page()
         errs = []
         p.on('pageerror', lambda e: errs.append(str(e)))
-        p.route('**/*', lambda r: r.fulfill(json={'results': [{'key': 'a.text', 'status': said['status'], 'why': 'a guard says no', 'at': '2026-01-01T00:00:00Z'}]}) if '/api/settings' in r.request.url
+        p.route('**/*', lambda r: r.fulfill(json={'results': [(sent.append(e['value']), {'key': e['key'], 'status': said['status'], 'why': 'a guard says no', 'at': said['at']})[1] for e in json.loads(json.loads(r.request.post_data)['body'])]}) if '/api/settings' in r.request.url
                 else r.fulfill(body=page(), content_type='text/html'))
         p.goto('http://localhost/')
         for s in p.locator('.nf summary').all():
@@ -642,7 +644,7 @@ def test_an_opened_line_and_a_typed_setting_stay(tmp_path):
         p.press('.sadd', 'Enter')
         p.click('.tks')
         p.wait_for_selector('tr.sedr')
-        assert typed() == 'a long new text' and p.eval_on_selector_all('tbody tr', 'xs => xs.map(x => x.dataset.k || "ed")') == ['b.list', 'ed', 'a.text', 'ed']
+        assert typed() == 'a long new text' and p.eval_on_selector_all('tbody tr', 'xs => xs.map(x => x.dataset.k || "ed")') == ['b.list', 'ed', 'c.sec', 'a.text', 'ed']
         p.reload()   # what another tab and its way back does: the page is written anew
         assert typed() == 'a long new text' and p.eval_on_selector_all('.sch', 'xs => xs.map(x => x.dataset.v)') == ['"x"', '"y"']
         p.click('tr[data-k="a.text"] + tr.sedr [data-sa=save]')
@@ -654,5 +656,24 @@ def test_an_opened_line_and_a_typed_setting_stay(tmp_path):
         p.click('tr.sedr [data-sa=cancel]')
         p.reload()
         assert p.locator('tr.sedr').count() == 0 and errs == []   # saved or cancelled: nothing comes back
+        p.locator('td.tve').last.click()
+        p.fill('.sadd', 'typed')   # no Enter
+        p.click('tr.sedr [data-sa=save]')
+        p.wait_for_function("document.querySelectorAll('tr.sedr').length == 0")
+        assert sent[-1] == ['x', 'typed']
+        p.locator('td.tve').nth(1).click()
+        unit = lambda u: p.select_option('tr.sedr select', u)   # noqa: E731
+        unit('h'), unit('d')
+        p.click('tr.sedr [data-sa=save]')
+        p.wait_for_function("document.querySelectorAll('tr.sedr').length == 0")
+        assert sent[-1] == 30   # 30 s shown in hours and days is still 30 s
+        p.locator('td.tve').nth(1).click()
+        unit('min')
+        p.fill('tr.sedr input', '2')
+        p.click('tr.sedr [data-sa=save]')
+        p.wait_for_function("document.querySelectorAll('tr.sedr').length == 0")
+        assert sent[-1] == 120
+        here = p.evaluate("(t => ('0'+t.getHours()).slice(-2)+':'+('0'+t.getMinutes()).slice(-2))(new Date('" + said['at'] + "'))")
+        assert p.inner_text('tr[data-k="c.sec"] .sst').startswith('applied ' + here) and errs == []
     finally:
         br.close()

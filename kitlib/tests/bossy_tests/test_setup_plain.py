@@ -14,10 +14,11 @@ import pytest
 @pytest.mark.real   # the area's smoke: bossy.py setup as a child process on a kit copy
 def test_plain_setup_not_a_clone(run, kit):
     r = run('bossy', 'setup')
-    assert r.returncode == 0, r.stderr
+    assert r.returncode == 1, r.stderr   # a script that goes on after it must see that the kit is not ready
     assert 'is not a git clone' in r.stderr
     assert 'to do: skills/crafty/kit.local.json is missing' in r.stdout
-    assert r.stdout.rstrip().endswith('kit ready.')
+    last = r.stdout.rstrip().splitlines()[-1]
+    assert last.startswith('kit not ready: ') and 'skills/crafty/kit.local.json is missing' in last and 'kit ready.' not in r.stdout
     assert not osp.exists(osp.join(kit, 'skills', 'crafty', 'kit.local.json'))
 
 
@@ -280,6 +281,16 @@ def test_os_beat_plain_name_and_change_over(fake_tasks, monkeypatch):
     assert ot.read_beat()['name'] == new and ot.os_beat_health() is None and ot.change_over() == '' and ot.check_row()[0] == 'PASS' and new in ot.check_row()[1]
 
 
+@pytest.mark.parametrize('said, bad', [('exit 1: serve ensure failed: OSError: no port', True), ('RESTART FAILED: new code', True), ('UP http://x', False), ('idle: nothing runs', False)])
+def test_os_beat_a_tick_that_fails_is_told(fake_tasks, said, bad):
+    from _kit import jsonio
+    ot = fake_tasks.ot
+    ot.set_beat(True, 5)
+    jsonio.write_state(ot.beat_file(), {**ot.read_beat(), 'lastTick': ot.paths.kit_stamp(), 'result': said})
+    assert (ot.check_row()[0] == 'WARN' and said in ot.check_row()[1] and said in str(ot.os_beat_health())) is bad
+    assert bad or ot.check_row()[0] == 'PASS' and ot.os_beat_health() is None
+
+
 def test_os_beat_setup_twice_and_removed_on_purpose(fake_tasks, monkeypatch):
     ot = fake_tasks.ot
     assert 'installed' in ot.setup_line() and fake_tasks.calls == [('install', 'claude-crew-heartbeat')]
@@ -404,6 +415,81 @@ def test_a_typing_error_in_the_config_is_never_written_over(tmp_path, monkeypatc
         sc.own_cfg(str(f))
     os.remove(f)
     assert sc.own_cfg(str(f)) == {}
+
+
+def test_setup_says_not_ready_when_a_link_or_a_hook_did_not_hold(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from bossy.lib import hooks, setup as st
+    (tmp_path / '.git').mkdir()
+    monkeypatch.setattr(st.config, 'conf', lambda: SimpleNamespace(kit=str(tmp_path), config_file=str(tmp_path / 'kit.local.json')))
+    for step in ('set_memory', 'set_allow_list'):
+        monkeypatch.setattr(st, step, lambda kit: None)
+    monkeypatch.setattr(st, '_origin_protection', lambda: [])
+    monkeypatch.setattr(st.proc, 'git', lambda *a, **k: SimpleNamespace(code=0, out='', err=''))
+    lines, on = [], [True]
+    monkeypatch.setattr(hooks, 'run', lambda *a, **k: lines)
+    monkeypatch.setattr(st, 'hooks_on', lambda kit: on[0])
+    for lines[:], on[0], want in (([], False, 'the git hooks are off'), (['skills/x: NOT linked (a folder is there)'], True, 'NOT linked')):
+        assert st.run_setup(write_local=True) == 1
+        assert want in capsys.readouterr().out.splitlines()[-1]
+
+
+def test_a_phone_machine_gets_a_stub_of_the_lanes(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from bossy.lib import hooks, setup as st
+    (tmp_path / '.git').mkdir()
+    monkeypatch.setattr(st.config, 'conf', lambda: SimpleNamespace(kit=str(tmp_path), config_file=str(tmp_path / 'kit.local.json')))
+    for step in ('set_memory', 'set_allow_list'):
+        monkeypatch.setattr(st, step, lambda kit: None)
+    monkeypatch.setattr(st, '_origin_protection', lambda: [])
+    monkeypatch.setattr(st, 'hooks_on', lambda kit: True)
+    monkeypatch.setattr(hooks, 'run', lambda *a, **k: [])
+    f, real = tmp_path / 'skills' / 'phoney' / 'swarm.config.json', st.config.setting
+    for kind, there in (('none', False), ('android', True)):
+        monkeypatch.setattr(st.config, 'setting', lambda k, d=None, *a, kind=kind, **kw: kind if k == 'devices.type' else real(k, d, *a, **kw))
+        assert st.run_setup(write_local=True) == 0 and f.exists() == there
+    assert json.loads(f.read_text(encoding='utf-8'))['lanes']
+
+
+def test_an_install_line_names_the_package_of_its_own_manager():
+    from bossy.lib.setup_check import install_line
+    assert [install_line('git', p) for p in ('win32', 'darwin', 'linux')] == ['winget install Git.Git', 'brew install git', 'sudo apt install git']
+    assert install_line('node', 'darwin') == 'brew install node' and install_line('bb', 'linux') == 'sudo apt install bb'
+
+
+def test_a_value_of_another_settings_file_is_named_with_it(tmp_path, monkeypatch):
+    """-Size and -Services write kit.local.json only: a count or a lane of the org file stayed as it was after the named fix."""
+    from bossy.lib import setup_check as sc
+    org, user, own = (str(tmp_path / f'{n}.json') for n in ('org', 'user', 'own'))
+    layers = [('org', {'pool': {'size': 9}, 'localEnv': {'envs': {'a': {}}}}), ('user', {}), ('machine', {'phones': {'lanes': 4}})]
+    monkeypatch.setattr(sc.config, 'layers', lambda *a: layers)
+    monkeypatch.setattr(sc.config, 'layer_files', lambda *a: [org, user, own])
+    monkeypatch.setattr(sc.config, 'config_file', lambda *a: own)
+    assert (sc.set_by('pool.size'), sc.set_by('phones.lanes'), sc.set_by('x.y')) == (org, own, '')
+    here, far = {'key': 'phones.lanes', 'rec': 2}, {'key': 'pool.size', 'rec': 3}
+    assert sc.size_fix([here]) == sc.size_fix([]) == 'bossy.py setup -Size -Apply'
+    assert sc.size_fix([far]).startswith(f'pool.size is set in {org}: ') and sc.size_fix([here, far]).startswith('bossy.py setup -Size -Apply; pool.size')
+    assert org in sc.envs_from()
+    layers[2][1]['localEnv'] = {'envs': {'a': {}}}
+    (tmp_path / 'own.json').write_text(json.dumps(layers[2][1]), encoding='utf-8')
+    assert sc.envs_from() == ''
+
+
+def test_refused_service_ports_leave_no_record(tmp_path, monkeypatch, capsys):
+    from types import SimpleNamespace
+    from bossy.lib import setup_check as sc
+    f = tmp_path / 'kit.local.json'
+    before = json.dumps({'localEnv': {'envs': {'a': {'services': [{'name': 'mysql', 'port': 3306, 'start': 'x'}]}}}})
+    monkeypatch.setattr(sc.config, 'conf', lambda: SimpleNamespace(kit=str(tmp_path), config_file=str(f)))
+    monkeypatch.setattr(sc, 'setup_machine_info', lambda m='': {'ramGB': 16, 'cores': 8, 'gpu': '', 'vramGB': 0.0, 'freeGB': 500.0})
+    monkeypatch.setattr(sc, 'set_service_cfg', lambda cfg, rows: ['localEnv.envs.a.services: mysql :3307'])
+    monkeypatch.setattr(sc.paths, 'state_dir', lambda *a: str(tmp_path))
+    for level, code in (('FAIL', 1), ('PASS', 0)):
+        f.write_text(before, encoding='utf-8')
+        said = json.dumps([{'level': level, 'what': 'port 3307 is taken'}])
+        monkeypatch.setattr(sc.proc, 'kit_cmd', lambda *a, said=said, **k: SimpleNamespace(code=code, out=said, err=''))
+        assert sc.setup_services(apply=True, detect='{"ports": [3306]}') == code
+        assert (tmp_path / 'setup-services.json').exists() == (code == 0) and ('recorded: ' in capsys.readouterr().out) == (code == 0)
 
 
 def test_the_printed_steps_need_no_lock_file():

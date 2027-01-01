@@ -104,6 +104,22 @@ def test_tick_pid_alive_checks_start(monkeypatch):
         sys.modules['psutil'] = psutil
 
 
+def test_an_open_landing_job_keeps_the_server_up(kit_env, monkeypatch):
+    kit_import_path('bossy')
+    import tick
+    from bossy.lib import land_jobs
+    monkeypatch.setattr(tick, 'claude_running', lambda: False)
+    jobs = []
+    monkeypatch.setattr(land_jobs, 'jobs', lambda *a: jobs)
+    for jobs[:], want in (([], ''), ([{'id': 'j', 'held': 'by a person'}], ''), ([{'id': 'j'}], 'an open landing job')):
+        assert tick.live_reason(time.time()) == want
+
+
+def test_a_stopped_agent_is_not_at_work():
+    from bossy.lib import supervise_report as srep
+    assert srep.active([{'state': s} for s in ('RUNNING', 'QUIET', 'STOPPED', 'FINISHED')]) == 2 and srep.active(None) == 0
+
+
 def test_only_a_quiet_agent_has_its_files_asked(kit_env, monkeypatch):
     """Each sweep ran git in every agent's worktree, also for agents that had just written; a quiet one's newer file still counts."""
     from _kit import paths
@@ -189,6 +205,24 @@ def test_a_background_check_that_crashed_half_way_is_told(kit_env, monkeypatch, 
     assert out[0] == 'DONE T1' and [x.startswith('WATCH background job failed part way') for x in out[1:]] == [True] * cut and len(''.join(out)) < 1500, out
 
 
+def test_a_late_background_check_is_ended_at_the_second_look(kit_env, monkeypatch):
+    """The machine slept: the clock says hung, the job goes on. Two looks 5 minutes apart must both find it late."""
+    from _kit import paths, proc
+    from bossy.lib import supervise_report as srep
+    f = os.path.join(paths.kit_path('background', create=True), paths.slug('job') + '.json')
+    killed, ago = [], lambda m: (datetime.datetime.now() - datetime.timedelta(minutes=m)).isoformat()
+    monkeypatch.setattr(proc, 'kill_tree', killed.append)
+    monkeypatch.setattr(proc, 'pid_alive', lambda *a: True)
+    monkeypatch.setattr(proc, 'pid_start', lambda p: '')
+    monkeypatch.setattr(proc, 'spawn_hidden', lambda *a, **k: types.SimpleNamespace(pid=2))
+    for more, n in (({}, 0), ({'late': ago(2)}, 0), ({'late': ago(6)}, 1)):
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump({'pid': 1, 'at': ago(400), **more}, fh)
+        out = srep.background_call('job', 'x.py', [])
+        assert len(killed) == n and ('hung' in ''.join(out)) is bool(n), more
+        assert n or json.load(open(f, encoding='utf-8'))['late']
+
+
 def test_every_caller_of_a_background_check_tells_its_crash(monkeypatch):
     import inspect
     from bossy.lib import localenv_supervise as le, supervise as sv, supervise_report as srep
@@ -257,3 +291,39 @@ def test_a_crashed_agent_counts_as_failed(kit_env):
         with open(os.path.join(paths.kit_path('board'), f'{ag}.json'), 'w', encoding='utf-8') as fh:
             json.dump({'agent': ag, 'run': 'r', 'type': 'devy', 'session': ag, 'status': 'left', 'crashed': paths.kit_stamp()}, fh)
     assert [(d['failed'], d['left']) for d in sr.supervise_days([], now, days=1)] == [(2, 2)]
+
+
+def test_an_alarm_of_one_sweep_stays_until_a_beat_printed_it(kit_env):
+    from bossy.lib import supervise as sv
+    st, now = {'briefSeen': {'session': 'old'}}, time.time()
+
+    def sweep(seen, at, **first):
+        sw = types.SimpleNamespace(state=st, flags=[{'level': 'WATCH', 'what': 'x', 'action': 'a', **first}] if first else [], now=at)
+        sv._keep_others(st, {'onceSeen': seen}, at)
+        sv._hold_once(sw)
+        return [f['what'] for f in sw.flags]
+    assert sweep({}, now, once=True) == ['x'] and 'briefSeen' not in st   # cleared by a compaction during the sweep: stays cleared
+    assert sweep({}, now + 60) == ['x'] == sweep({}, now + 120)
+    assert sweep({'x': now + 130}, now + 180) == [] == sweep({}, now + 240)
+    assert sweep({}, now + 300, once=True) == ['x'] and sweep({}, now + 300 + 86400) == []
+
+
+def test_the_shells_table_holds_no_login(kit_env, monkeypatch):
+    from bossy.lib import supervise_shells as shells
+    now = datetime.datetime.now().astimezone()
+    old = now - datetime.timedelta(hours=3)
+    for cmd in ('adb -s emu shell input text hunter2x', 'python x.py -Password hunter2x'):
+        procs = [{'pid': 1, 'ppid': 0, 'name': 'claude.exe', 'cmd': 'claude', 'created': old}, {'pid': 11, 'ppid': 1, 'name': 'bash.exe', 'cmd': f"bash -c eval '{cmd}'", 'created': old, 'cpu': 0.0}]
+        monkeypatch.setattr(shells, 'find_shell_transcripts', lambda want: {k: {'file': 'D:/p/a.jsonl', 'bg': True} for k in want})
+        r = shells.shell_sweep({}, now, procs=procs, sampler=lambda pids: {}, gap_seconds=0)
+        assert len(r['rows']) == 1 and '[redacted]' in r['rows'][0]['cmd'] and 'hunter2x' not in str(r['rows']) + str(r['flags'])
+
+
+def test_a_shell_is_shown_without_the_guards_line_cut():
+    from bossy.lib import supervise_shells
+    from crafty.lib import guard_basetools as gb
+    for q in ("'\"'\"'", "'\\''"):
+        eval_of = lambda x: supervise_shells.shell_command('bash -c "shopt -u extglob || true && eval \'' + x.replace("'", q) + '\' < /dev/null && pwd -P >| x"')   # noqa: B023, E731
+        assert eval_of(f'git log | {gb._told_cut(60)}') == 'git log'   # the guard's own line cut is no part of it
+        own_f = 'cd app && egrep() { grep -E "$@"; }; fgrep() { grep -F "$@"; }; egrep -n a b'
+        assert eval_of(own_f) == own_f   # the same words typed by the agent stay

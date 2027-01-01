@@ -259,6 +259,9 @@ def test_kick_starts_one_and_replaces_another_version(sc, monkeypatch):
     assert not sc.kick(got.append)   # no screen: no process
     monkeypatch.setattr(sc, 'tabs', lambda: {'a': 1})
     assert sc.kick(got.append) and got[0][-1] == 'run'
+    assert not sc.kick(got.append)   # it starts slowly: no second one before 90 s
+    sc.START[0] -= 91
+    assert sc.kick(got.append) and got.pop()
     state['up'] = True
     assert not sc.kick(got.append)
     state['version'] = -1
@@ -335,6 +338,17 @@ def test_phone_says_why_there_is_no_picture(sc, monkeypatch):
     monkeypatch.setattr(sc, 'small', lambda b: b)
     s = sc.Screen('p', 'phone', 'p')
 
+    def asks(seconds=0.5):
+        n, q = [], threading.Event()
+        monkeypatch.setattr(sc, 'adb', lambda *a, **k: n.append(1) or (ans['state'] if a[1] == 'shell' else b''))
+        sc.LOOKED[0] = time.time()
+        threading.Timer(seconds, q.set).start()
+        sc.watch_phone(s, 'emu', q)
+        sc.LOOKED[0] = 0.0
+        monkeypatch.setattr(sc, 'adb', adb)
+        return len(n)
+    assert asks() < 20   # an empty picture waits its turn: asked again at once, it kept a core busy
+
     def look(seconds=0.1):
         q = threading.Event()
         threading.Timer(seconds, q.set).start()
@@ -383,6 +397,20 @@ def test_who_names_the_task_the_check_and_the_usual_time(sc, monkeypatch):
         assert w['until'] == until
     assert (w['name'], w['check'], w['task'], w['since']) == ('Tester T1', 'C3 Late', '2 of 3 checks finished', (now - 600) * 1000)
     assert [(s['name'], s['res'], s['to'] - s['from'], s['usual']) for s in w['steps']] == [('C1 Orders', 'PASS', 180000, 90000), ('C2 Runs', 'FAIL', 360000, None)]
+    at = lambda ago: time.strftime('%Y-%m-%dT%H:%M:%SZ', time.gmtime(now - ago))   # noqa: E731
+    old = osp.join(d, 'T1-C3_01_a.png')
+    open(old, 'w').close()
+    os.utime(old, (now - 86400,) * 2)   # the same run name yesterday
+    for row, n in (({'agent': 'test:T1@r1', 'joined': at(700)}, 2), ({'agent': 'test:T1@r1', 'joined': at(30)}, 2)):   # a tester that joined again keeps its own checks
+        w = sc.who('test:T1@r1', {'test:T1@r1': row})
+        assert (len(w['steps']), w['since']) == (n, (now - 600) * 1000)
+
+
+def test_a_browser_no_agent_named_says_its_site(sc):
+    s = screen(sc, 'pid-4711', 1)
+    s.where = 'shop.example, login anna'
+    got = sc.row(s)
+    assert (got['name'], got['task']) == ('Test browser', 'shop.example, login anna')
 
 
 @pytest.mark.real

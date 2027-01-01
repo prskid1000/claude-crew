@@ -250,7 +250,7 @@ def update_org_skills():
         lnk, tg = osp.join(sk, n), osp.join(org, n)
         if not osp.lexists(lnk):
             _mklink(lnk, tg)
-            out.append(f'skill {n}: linked from the org layer')
+            out.append(f'skill {n}: linked from the org layer' if osp.exists(lnk) else f'skill {n}: NOT linked from the org layer (the link {lnk} could not be made)')
         elif not _is_link(lnk):
             out.append(f"skill {n}: skills/{n} is a folder, used instead of the org layer's (delete it to use the shared one)")
         else:

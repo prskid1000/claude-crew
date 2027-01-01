@@ -214,6 +214,20 @@ def test_data_driven(pk, monkeypatch):
     assert (ch['data']['win'], ch['data']['src'], ch['data']['clamp']) == (14, 'elapsed', [1, 2])
 
 
+def test_a_log_over_its_size_with_an_unreadable_time_is_trimmed(pk, monkeypatch):
+    from _kit import paths
+    from bossy.lib import storage
+    n0 = dt.datetime(2026, 10, 30, 10, 0).astimezone()
+    sg = paths.kit_path('signals', create=True)
+    with open(sg, 'w', encoding='utf-8') as fh:
+        fh.writelines(json.dumps({'at': a, 'skill': 'x', 'kind': 'idea', 'text': 'y' * 200000}) + '\n' for a in ['soon'] + ['2026-10-29T10:00'] * 30)
+    real = storage.util.fparam
+    monkeypatch.setattr(storage.util, 'fparam', lambda k, *a, **kw: 4.0 if k == 'logs.maxMB' else real(k, *a, **kw))
+    storage.log_trim(now=n0)
+    left = [json.loads(x)['at'] for x in open(sg, encoding='utf-8')]
+    assert left[0] == 'soon' and len(left) < 31
+
+
 def test_log_trim_and_wake(pk, monkeypatch):
     from _kit import paths
     from _kit.log import read_log

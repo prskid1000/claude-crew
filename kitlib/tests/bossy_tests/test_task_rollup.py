@@ -132,6 +132,13 @@ def test_a_category_group_parent_is_never_the_feature(kit_env, monkeypatch):
     assert [x.split(':')[0] for x in refused('B', 'G')] == ['TASKS REFUSED B', 'TASKS REFUSED G']
     assert task_status.sync_tracker_parent(parent_id='G') is None and task_status.sync_tracker_parent('A', 'open', 'F', True) is None
     assert task_status.status_write('G', 'closed', '', tracker.get_task('G')).startswith('SKIPPED')
+    from bossy.lib import sessions
+    many = [f'X{i:02d}' for i in range(22)]
+    T.update({i: {'name': i, 'status': 'open'} for i in many if i != 'X03'})
+    monkeypatch.setattr(sessions, 'task_claims', lambda run: {'X21': 'run r2 (agent a)'})
+    got = outcomes.test_launch_tasks(args(*many))[0]
+    assert [x for x in got if 'X21:' in x and 'run r2' in x] and [x for x in got if x.startswith('TASKS NOT READ X20, X21:')], got   # past the first 20 too
+    assert [x for x in got if x.startswith('TASKS UNKNOWN X03:')], got
     assert task_items.update_parent_items('G') is None and not task_rollup.rollup_checks('G', 's', 'a', [('K1', 't')])
     assert all('nothing written' in task_rollup.update_parent_rollup(i, force=True) for i in ('G', 'F'))
     from crafty.lib import tracker_verb
@@ -155,6 +162,7 @@ def test_a_category_group_parent_is_never_the_feature(kit_env, monkeypatch):
     T['C'] = {'name': 'Loose', 'parent': 'G'}
     assert task_items.feature_of('C') == '' and task_items.feature_of('C', 'F') == 'F'
     assert [x.split(':')[0] for x in outcomes.test_launch_tasks(args('C'))[0] if x.startswith('NO FEATURE')] == ['NO FEATURE C']
+    assert [x.split(':')[0] for x in outcomes.test_launch_tasks(args('C', 'GONE'))[0] if x.startswith('TASKS UNKNOWN')] == ['TASKS UNKNOWN GONE']   # one unread task is named, the others checked
     jsonio.update_task_index('C', lambda x: x.update(moves=[{'from': 'F', 'parent': 'G'}]))
     assert task_items.feature_of('C') == 'F'
     jsonio.update_task_index('C', lambda x: x.update(moves=[], spec={'parent': 'P'}))
@@ -209,6 +217,36 @@ def test_an_edit_made_during_the_rollup_stays(kit_env, monkeypatch):
     text['P'], real = 'x', tr.tracker.get_task
     monkeypatch.setattr(tr.markdown, 'format_doc', lambda many: (monkeypatch.setattr(tr.tracker, 'get_task', lambda i, **k: {}), ['D2'])[1])
     assert 'description FAILED' in tr.update_parent_rollup('P', force=True) and text['P'] == 'x' and real
+
+
+def test_a_parent_is_read_once_and_a_finished_one_daily(kit_env, monkeypatch):
+    import datetime
+    from bossy.lib import task_rollup as tr
+    from crafty.lib import task_items
+    memo, calls, st = {}, [], {'A': 'closed'}
+    def get(i, **k):
+        if i not in memo:
+            calls.append(i)
+            memo[i] = {'id': i, 'name': i, 'status': 'closed', 'description': '', 'subtasks': [{'id': 'A', 'name': 'A', 'url': 'u', 'status': st['A']}] if i == 'P' else []}
+        return memo[i]
+    monkeypatch.setattr(tr.tracker, 'get_task', get)
+    monkeypatch.setattr(tr.tracker, 'clear_memo', lambda i='': memo.pop(i, None))
+    monkeypatch.setattr(tr.tracker, 'status_is', lambda s, w, scope='': s == w)
+    monkeypatch.setattr(task_items, 'sync_tracker_parent', lambda parent_id='', **k: (tr.tracker.clear_memo(parent_id), tr.tracker.get_task(parent_id), None)[2])
+    monkeypatch.setattr(task_items, 'update_parent_items', lambda *a: '')
+    tr.jsonio.update_task_index('P', lambda x: x.update(rollup={'parentClosed': True, 'subtasks': ['A']}))
+
+    def look(hours):
+        at = (tr.util.now() - datetime.timedelta(hours=hours)).isoformat()
+        tr.jsonio.update_task_index('P', lambda x: x['rollup'].update(readAt=at))
+        calls.clear()
+        tr.update_parent_rollup('P')
+        return calls.count('P')
+    assert look(1) == 1   # not two in a row
+    assert look(1) == 0 and look(25) == 1   # closed, every subtask closed: once a day
+    tr.jsonio.update_task_index('A', lambda x: x.update(track={'task': 'A', 'mrs': ['web!9']}))   # a subtask changes: at once
+    st['A'] = 'open'
+    assert look(1) == 1 and look(1) == 1   # one is open again: each time
 
 
 def test_live_work_is_not_called_undeployed(kit_env, monkeypatch):
@@ -320,6 +358,32 @@ def test_a_revert_holds_its_task_on_every_route_and_can_be_lifted(failed_task, m
     assert any('taken out by' in x for x in out) is (held and not case.startswith('route')), out   # a routed task waits for its fix first
 
 
+@pytest.mark.parametrize('second, held', [('lost', True), ('no title', False)])
+def test_the_title_of_a_merged_mr_is_read_once(failed_task, monkeypatch, second, held):
+    """N660: its second answer can be lost; a host that answers without a title was still read."""
+    from _kit import jsonio
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    st['F1'], asked = 'in review', []
+    monkeypatch.setattr(track.config.conf(), 'tracker_tag', '#', raising=False)
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    monkeypatch.setattr(track.tracker, 'status_is', lambda s, want, scope='': {'in review': 'review'}.get(s) in ([want] if isinstance(want, str) else want))
+
+    def invoke(v, a, **k):
+        if v != 'mr.get':
+            return None
+        row = {'iid': int(a['n']), 'state': 'merged', 'merged_at': f"2026-12-0{a['n']}T10:00:00Z"}
+        if second == 'no title':
+            return row
+        asked.append(a['n'])
+        return {**row, 'title': 'Revert "#F1 a"' if a['n'] == '2' else '#F1 a'} if asked.count(a['n']) == 1 else None
+    monkeypatch.setattr(track.host, 'invoke', invoke)
+    mrs.update({'w!1': 'merged', 'w!2': 'merged'})
+    jsonio.update_tracking(lambda t: t['tasks']['F1'].update(mrs=['w!1', 'w!2']))
+    out = track.run_track('run', task='F1', detail=True)
+    assert bool(sets) is not held and any(x.startswith('HOLD F1') for x in out) is held, (out, sets)
+
+
 @pytest.mark.parametrize('case', ['another repo', 'its repo', 'noted as a normal MR', 'noted while a run went on', 'its title is not read', 'its title is lost after its state'])
 def test_a_reverted_change_is_not_released_by_the_way(failed_task, monkeypatch, case):
     from _kit import jsonio
@@ -387,3 +451,47 @@ def test_a_conflict_is_proven_in_the_clone(kit_env, monkeypatch, tmp_path):
     from _kit.vendors import host_azure, host_bitbucket
     assert host_azure.az_mr({'pullRequestId': 9, 'creationDate': 'c'})['created_at'] == host_bitbucket.bb_mr({'id': 1, 'created_on': 'c'})['created_at'] == 'c'   # N474: no opening time, no hours
     assert track.opened_at(['web!1', 'web!2']) == '2026-12-01T10:00:00Z' and track.opened_at(['web!1']) == '2026-12-02T08:00:00Z' and track.opened_at(['web!1', 'web!3']) is track.opened_at([]) is None
+
+
+def test_a_linked_fix_counts_like_a_routed_one(failed_task, monkeypatch):
+    from _kit import jsonio
+    from bossy.lib import deploy_intest, track
+    st, mrs, sets = failed_task
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    jsonio.update_task_index('F1', lambda x: x.update({'envRuns': [{'fail': 1, 'tested': '2026-12-02T10:00:00Z'}]}))
+    for day, fixed in ((1, False), (3, True)):   # merged before, then after the failure
+        monkeypatch.setattr(track.host, 'invoke', lambda v, a=None, day=day, **k: {'iid': 1, 'state': 'merged', 'title': '#F1 a', 'merged_at': f'2026-12-0{day}T10:00:00Z'} if v == 'mr.get' else None)
+        jsonio.update_tracking(lambda t: t['tasks']['F1'].update(lagLine='LAG F1: x', routes=[{'to': 'run-x'}]))
+        o = jsonio.read_tracking()['tasks']['F1']
+        assert ('no fix MR yet' in deploy_intest.track_blocker('F1', {'tasks': {'F1': o}}, 'failed testing')) is not fixed
+        t = track._Track({**track._FLAGS, 'task': 'F1'}, {}, [])
+        assert t.lag_live(o) is fixed
+
+
+def test_a_search_by_a_short_id_takes_no_other_task(monkeypatch):
+    from bossy.lib import track
+    monkeypatch.setattr(track, 'proj_path', lambda r: f'g/{r}')
+    monkeypatch.setattr(track.config.conf(), 'tracker_tag', '', raising=False)
+    found = [{'iid': 1, 'title': 'PROJ-1 a', 'state': 'merged'}, {'iid': 2, 'title': 'PROJ-12 b', 'state': 'merged'}]
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, **k: found if 'search' in a else [])
+    assert track.find_task_mrs('PROJ-1', ['w']) == ['w!1']
+
+
+@pytest.mark.parametrize('read', [True, False])
+def test_unread_comments_are_not_taken_for_none(failed_task, monkeypatch, read):
+    from crafty.lib import process_gates
+    from _kit import tracker
+    from bossy.lib import track
+    st, mrs, sets = failed_task
+    st['F1'], posted = 'for review', []
+
+    def comments(i):
+        if not read:
+            raise RuntimeError('timed out')
+        return []
+    monkeypatch.setattr(process_gates, 'task_doc_link', lambda t: False)
+    monkeypatch.setattr(tracker, 'get_comments', comments)
+    monkeypatch.setattr(tracker, 'add_comment', lambda *a: posted.append(a))
+    monkeypatch.setattr(track._Track, 'live_steps', staticmethod(lambda o: ['open the card']))
+    out = track.run_track('run', task='F1', detail=True)
+    assert bool(posted) is read and sum('comments could not be read' in x for x in out) == (not read), out

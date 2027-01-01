@@ -28,7 +28,7 @@ Exit codes: 0 ok, 1 down, 2 usage error. The design (owner 2026-12-28):
   when it rests on history, a check's median of earlier runs on its screen; else "no usual time yet".
 - Not shown: a browser the kit's session script did not start (an agent's own Chrome, Firefox and WebKit engines), an iPhone.
 
-Sections: L51-170 store · L173-366 browser · L369-436 phone · L439-576 who · L579-631 finder · L634-675 answers · L678-856 process"""
+Sections: L51-170 store · L173-366 browser · L369-435 phone · L438-578 who · L581-633 finder · L636-679 answers · L682-862 process"""
 import base64, collections, contextlib, glob, hashlib, io, json, os, re, secrets, socket, struct, subprocess, sys, threading, time
 import os.path as osp
 
@@ -424,13 +424,12 @@ def watch_phone(s, serial, quit_):
                     s.gap('away', why)
                 else:
                     png, t = adb(serial, 'exec-out', 'screencap', '-p'), now_ms()
-                    if not png or signing_in(serial):
-                        continue
-                    h = hashlib.sha1(png).digest()
-                    if h != seen:
-                        s.add(small(png), t)
-                        seen = h
-                    s.live()
+                    if png and not signing_in(serial):   # an empty answer waits for its turn like a picture: asked again at once, it kept a core busy
+                        h = hashlib.sha1(png).digest()
+                        if h != seen:
+                            s.add(small(png), t)
+                            seen = h
+                        s.live()
         except (OSError, subprocess.TimeoutExpired):
             s.gap('away', 'The phone does not answer')
         quit_.wait(max(0.2, PACE_PHONE - (time.time() - t0)))
@@ -466,8 +465,8 @@ def like(check):
     return (m.group(1) if m else t).strip().lower()
 
 
-def evidence(folder):
-    """{check id: [first, last]} (ms) by the evidence files `<code>-<check>_<nn>_...`; and the folder's first file time."""
+def evidence(folder, after=0):
+    """{check id: [first, last]} (ms) by the evidence files `<code>-<check>_<nn>_...`; and the folder's first file time; files before `after` (ms) left out."""
     out, first = {}, None
     for d in ('evidence', 'shots'):
         try:
@@ -476,6 +475,8 @@ def evidence(folder):
             continue
         for e in es:
             t = int(e.stat().st_mtime * 1000)
+            if t < after:
+                continue
             first = min(first or t, t)
             m = re.match(r'[^-_]+-([A-Za-z]+\d+[a-z]?)_\d+_', e.name)
             if m:
@@ -484,9 +485,9 @@ def evidence(folder):
     return out, first
 
 
-def took(folder):
+def took(folder, after=0):
     """[(check id, from, to)] in the order the checks ended: each one from the end of the one before to its own last evidence."""
-    ev, first = evidence(folder)
+    ev, first = evidence(folder, after)
     out, at = [], first
     for cid, (_, b) in sorted(ev.items(), key=lambda x: x[1][1]):
         out.append((cid, at, b))
@@ -531,25 +532,26 @@ def who(agent, rows):
     code = code.rpartition(':')[2]
     out = {'name': code if run else agent, 'run': run, 'task': '', 'check': '', 'since': None, 'until': None, 'steps': [], 'total': 0}
     folder = osp.join(paths.kit_path('work'), 'qa-runs', run, code) if run else ''
+    row = rows.get(agent)
     if run and osp.isdir(folder):
         out['name'] = 'Tester ' + code
+        after = (ms((row or {}).get('joined')) or 0) - 3 * 3600000   # a run name used again: older files are an earlier round's; 3 h: a tester that joins again after a stop keeps its checks
         checks = {str(c.get('id')): c for c in (cached(osp.join(folder, 'results.json')) or {}).get('checks') or [] if isinstance(c, dict)}
         plan = next((t for t in (cached(osp.join(paths.kit_path('work'), 'qa-runs', run, 'plan.json')) or {}).get('tasks') or [] if t.get('code') == code), {})
         med = _USUAL['by']   # read by the loop: a request never waits for it
-        for cid, a, b in took(folder):
+        for cid, a, b in took(folder, after):
             c = checks.get(cid) or {}
             r = str(c.get('result') or '')
             out['steps'].append({'id': cid, 'name': cid + (' ' + re.sub(r'\s*\(/.*\)', '', str(c['screen'])) if c.get('screen') else ''), 'from': a, 'to': b,
                                  'res': r if r and r != 'PENDING' else 'DONE', 'usual': med.get(like(c)) if c else None})
         out['total'] = len(checks) or int(plan.get('checks') or 0)
-        out['since'] = evidence(folder)[1]
+        out['since'] = evidence(folder, after)[1]
         if out['since'] and 'history' in str(plan.get('basis') or '') and plan.get('p50'):
             out['until'] = out['since'] + int(float(plan['p50']) * 60000)
         done = {s['id'] for s in out['steps']}
         nxt = next((c for i, c in checks.items() if i not in done and c.get('result') in (None, '', 'PENDING')), None)
         out['check'] = f"{nxt.get('id')} {re.sub(r'[ ]*[(]/.*[)]', '', str(nxt.get('screen') or ''))}".strip() if nxt else ''
         out['task'] = f"{len(done)} of {out['total']} checks finished" if out['total'] else ''
-    row = rows.get(agent)
     if row:
         out['run'] = out['run'] or str(row.get('run') or '')
         out['task'] = out['task'] or str(row.get('subject') or '')
@@ -637,7 +639,9 @@ def row(s):
     s.who = s.who or words(s, boards())
     w = s.who
     since = min(x for x in (w['since'], s.start) if x)
-    return {'id': s.id, 'kind': s.kind, 'name': w['name'], 'run': w['run'], 'task': w['task'], 'check': w['check'], 'where': getattr(s, 'where', ''),
+    where = getattr(s, 'where', '')
+    nameless = re.fullmatch(r'pid-\d+', w['name'])   # a browser no agent named: its site and login say what it is
+    return {'id': s.id, 'kind': s.kind, 'name': f'Test {s.kind}' if nameless else w['name'], 'run': w['run'], 'task': w['task'] or (where if nameless else ''), 'check': w['check'], 'where': where,
             'since': since, 'until': w['until'], 'start': oldest(s), 'end': s.end, 'state': s.state, 'why': s.why, 'last': s.pics[-1][0] if s.pics else 0,
             'done': [x['res'] for x in w['steps']], 'total': w['total']}
 
@@ -714,10 +718,11 @@ def kick(spawn):
     living = alive()
     old = living and (read_json(state_file()) or {}).get('version') != VERSION
     if living and not old:
-        DOWN[0] = 0.0
+        DOWN[0] = START[0] = 0.0
         return False
-    if not (tabs() or phones()):
+    if not (tabs() or phones()) or not living and time.time() - START[0] < 90:   # param-ok: a slow start writes its state late
         return False
+    START[0] = time.time()
     if old:
         ask('/stop')
         for _ in range(100):
@@ -730,6 +735,7 @@ def kick(spawn):
 
 
 DOWN = [0.0]         # in the dashboard server: since when a needed recorder is down
+START = [0.0]        # in the dashboard server: when it last started one that has not shown itself yet
 LAST = {'at': 0.0, 'body': b''}   # in the dashboard server: the recorder's last tiles
 
 

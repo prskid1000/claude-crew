@@ -46,8 +46,23 @@ def test_storage_round_hold(kit_env, monkeypatch):
         return [x for x in storage.storage_round() if isinstance(x, dict)][-1]['action']
     assert 'held until' in act(15.6) and 'or 16.4 GB free' in act(15.6)                # still under the release mark
     assert act(22.3).startswith('Find the writer')                                       # swing gone: released before holdMinutes
+    monkeypatch.setattr(storage, 'start_storage_scan', lambda d: began.append(d))
+    began, st['trigger'] = [], {'/': 1.0}   # scanned a moment ago, a faster fill than then: no second walk before the pause is over
+    v = {'drive': '/', 'root': '/', 'free': 60.0, 'rate': 6.0, 'normal': 0.1, 'ttf': 3.0, 'scan': True, 'rescue': False, 'anomaly': False, 'level': 'WATCH'}
+    monkeypatch.setattr(storage, 'storage_tick', lambda force=False: [v])
+    storage.storage_round()
+    assert began == []
     st['rescues']['/']['released'] = storage.stamp()
     assert act(15.6).startswith('Find the writer')                                       # a dip after it holds nothing
+
+
+def test_the_pause_between_two_scans_counts_from_the_end(kit_env, monkeypatch):
+    from bossy.lib import storage
+    st = {'scanAt': {'/': '2026-01-01T00:00:00Z'}}
+    monkeypatch.setattr(storage, 'set_storage_state', lambda fn: fn(st) or True)
+    monkeypatch.setattr(storage, 'drives', lambda: [])
+    storage.storage_scan('/')
+    assert storage.mins_since(st['scanAt']['/']) < 1
 
 
 def test_unheld_test_mysqld_stops_after_the_grace(kit_env, monkeypatch):
