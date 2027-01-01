@@ -104,8 +104,14 @@ def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkey
     monkeypatch.setattr(cleanup.proc, 'run_exe', lambda exe, args=(), timeout=60, **kw: types.SimpleNamespace(code=0, out='would delete notes:n1\n'))
     from bossy.lib import storage
     monkeypatch.setattr(storage, 'log_caps', lambda actions, dry_run=False, gone=None, size=None: ([], 0))
+    bak = os.path.join(cleanup.paths.runtime_dir(), 'cache', 'x.local.json.bak.prev')
+    os.makedirs(os.path.dirname(bak), exist_ok=True)
+    with open(bak, 'w') as fh:
+        fh.write('x')
+    os.utime(bak, (old, old))
     assert cleanup.cleanup(dry_run=True, detail=True) == 0
     out = capsys.readouterr().out
+    assert bak in out and 'a backup copy' in out
     assert [ln.strip() for ln in out.splitlines() if ln.startswith('  ') and os.sep + 'pyc' in ln and 'MB' not in ln] == [dead]
     for why in ('build cache of a removed checkout > 2 h', 'pytest temp in a build cache > 2 h', 'idle worktree', 'forgotten items past retention'):
         assert why in out
