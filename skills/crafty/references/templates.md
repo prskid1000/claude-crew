@@ -1,6 +1,6 @@
 # Templates (crafty)
 Sections: L7-57 Writing standards · L58-82 Wave brief · L84-90 Spec · L92-102 Bug-fix brief · L104-108 Resume brief ·
-  L110-117 Test cases · L119-124 MR spec · L126-128 Decision request · L130-147 Final reports
+  L110-117 Test cases · L119-124 MR spec · L126-128 Decision request · L130-146 Final reports
 
 Copy a section, fill `<...>`; which step fills which: the skill's Files index.
 
@@ -132,8 +132,7 @@ After skills/crew/SKILL.md "End": the last reply is only this JSON, unfenced, `r
 coordinator reads it with `devtools.py render final-report <file>`.
 - **every role** adds `"assumptions": []`: `"<gap the source leaves> -> <what you chose> -> <who notices>"`; none: empty.
 - **devy**: `{ "role": "devy", "agent", "mrs": [{ "url", "state" }], "localTest": { "status", "rounds", "envFix": [], "blocked" },
-  "doc": "<testing doc link>", "done": [], "deferred": [], "needsDecision": [], "seed": "<settings / data>", "hooks": [], "disputes": [],
-  "specRules": [{ "id", "state", "where", "test", "decision" }] }` (state as-written | different | missing; no spec: acceptance lines)
+  "doc": "<testing doc link>", "done": [], "deferred": [], "needsDecision": [], "seed": "<settings / data>", "hooks": [], "disputes": [] }`
 - **revy**: `{ "role": "revy", "findings": [{ "where": "<file:line | section>", "severity", "change": "<patch hunk | rewritten text>" }],
   "rules": [{ "id", "state", "where" }] }` (kind mr)
 - **checky**: `{ "role": "checky", "summary": ["<a line per package>"], "report": "<lead: run report link>", "rule": "<result rule applied>",

@@ -215,8 +215,14 @@ def test_run_record_commit_review_ship(kit_env, tmp_path, monkeypatch, capsys):
     says, asked = ['LAND NOT READY b: 1 org term(s) in its commits:\n  abc1234 zork\nRemove them' + ' x' * 100], []
     monkeypatch.setattr(land_train, 'land_board', lambda *a, sha='': (asked.append((*a, sha)), print('TRAIN line'), print(says[0]))[0])
     assert go('ship') == (1, 'NOT READY LAND NOT READY b: 1 org term(s) in its commits: | abc1234 zork | Remove them' + ' x' * 100 + '\n') and learny.open_todos()   # refused: the whole reason, no marks
+    from _kit import work
+    from bossy.lib import board
+    at, ended = {'run': 'learny-5', 'status': 'left', 'paused': 1}, []   # N587: units its agents left open, another run's, one still at work
+    monkeypatch.setattr(board, 'rows', lambda: [{**at, 'agent': 'a'}, {**at, 'agent': 'b', 'run': 'learny-4'}, {**at, 'agent': 'c', 'paused': ''}, {**at, 'agent': 'd', 'status': 'active'}])
+    monkeypatch.setattr(work, 'end', lambda e, done=False: ended.append((e['agent'], done)))
     says[0] = 'LAND BOARDED #1 b on a STOPPED train'
     rc, tx = go('ship')
+    assert ended == [('a', True)]
     assert asked[-1] == ('kitty-5', 'S', str(wt), 'kit/learny-5', [], False, sha2)   # boards the tested commit or nothing
     assert rc == 0 and tx.startswith('LAND BOARDED') and learny.ledger_read()[row['id']]['status'] == 'fixed'
     left = learny.open_todos()   # boarded with a should-fix finding open: it is owed, not lost

@@ -12,7 +12,9 @@ const globs = (a) => ls(a.paths).join(',')
 const isFnd = (a) => /^(foundation|dev-env)$/.test((a || {}).kind), DV = (x) => (A.agents.find((g) => g.id === x.id) || x).kind === 'dev-env'
 const areaNote = (a) => (globs(a) ? `AREA PATHS: wt lease -Scope '${globs(a)}'.\n` : '') + (AREA_TASK[a.id] ? `TRACKER TASK: ${AREA_TASK[a.id]} (subtask of ${a.task || A.task}) = <task> in every tracker step; never the parent's status.\n` : '')
 const SW = `${K}/references/ship.md "In a /buildy wave"`
-const FLOW = `THE DEV FLOW = crafty SKILL.md steps 0-9 and your agent rules with your agent definition's "In a /buildy wave" commands: run ${RUN}, mode ${MODE}, <O> = ${ORCH}. Do NOT merge (the workflow does): merged=false, mergeState OPEN.`
+// a next run is mode resume for all: an area without a RES entry never started and runs as the first run would have run it; a fix keeps its reproduce-first step
+const modeOf = (a) => (MODE !== 'resume' ? MODE : [RES[a.id] && 'resume', a.kind === 'fix' ? 'bugfix' : !RES[a.id] && 'feature'].filter(Boolean).join(', '))
+const FLOW = (a) => `THE DEV FLOW = crafty SKILL.md steps 0-9 and your agent rules with your agent definition's "In a /buildy wave" commands: run ${RUN}, mode ${modeOf(a)}, <O> = ${ORCH}. Do NOT merge (the workflow does): merged=false, mergeState OPEN.`
 // work mode (kitbag.py settings mode): steps.dev.tests, steps.custom, steps.dev.localPerson / reviewPerson; today's defaults add nothing
 const CUSTOM = (p, w) => ls(((stepOf('steps.custom', null, {}) || {})[p] || {})[w])
 const TST = (a) => stepOf('steps.dev.tests', a, 'after')
@@ -36,19 +38,19 @@ const debateOn = (a) => a.debate && (MODE !== 'resume' || !RES[a.id] || RES[a.id
 function buildPrompt(a) {
  const dn = debateOn(a) ? `ITEM ${a.debate.item} WAITS for the owner (${a.debate.question}; the workflow debates and asks): build the rest, never report it.\n` : '', rs = RES[a.id] || {}
  return `${WHY}${dn}
-You are devy ${a.id} in a parallel wave (${MODE}; kind: ${a.kind || (MODE === 'bugfix' ? 'fix' : 'feature')}).${ENV(RID(a))}${RID_NOTE}
+You are devy ${a.id} in a parallel wave (${modeOf(a)}; kind: ${a.kind || (MODE === 'bugfix' ? 'fix' : 'feature')}).${ENV(RID(a))}${RID_NOTE}
 Follow ${K}/SKILL.md and the brief (it wins): your part only, python -X utf8 ${DT} brief ${A.brief} ${a.id}, never Read it whole.
-${MODE === 'resume' ? `RESUMING: done steps at recovery: ${ls(rs.skip).join(', ') || 'none'}${cnt(rs.mrs) ? `; open MRs ${urls(rs.mrs, ' ')}` : ''}${cnt(rs.worktrees) ? `; worktrees ${rs.worktrees.join(' ')} (continue there)` : ''}${cnt(rs.answers) ? `; answered while the run waited (finish those items accordingly): ${rs.answers.join(' | ')}` : ''}${cnt(rs.done) ? `; items already done, never redo: ${rs.done.join(', ')}${cnt(rs.merged) ? ` (merged: ${rs.merged.join(' ')})` : ''}` : ''}${cnt(rs.deferred) ? `; put off by the owner, leave them: ${rs.deferred.map((d) => d.id).join(', ')}` : ''}${rs.handoff ? `; the builder before you left a resume brief, read it first: ${rs.handoff}` : ''}; the rest: templates.md "Resume brief".\n` : ''}YOU ARE ${a.id}. Items: ${a.items}. Area: ${a.area}.
+${RES[a.id] ? `RESUMING: done steps at recovery: ${ls(rs.skip).join(', ') || 'none'}${cnt(rs.mrs) ? `; open MRs ${urls(rs.mrs, ' ')}` : ''}${cnt(rs.worktrees) ? `; worktrees ${rs.worktrees.join(' ')} (continue there)` : ''}${cnt(rs.answers) ? `; answered while the run waited (finish those items accordingly): ${rs.answers.join(' | ')}` : ''}${cnt(rs.done) ? `; items already done, never redo: ${rs.done.join(', ')}${cnt(rs.merged) ? ` (merged: ${rs.merged.join(' ')})` : ''}` : ''}${cnt(rs.deferred) ? `; put off by the owner, leave them: ${rs.deferred.map((d) => d.id).join(', ')}` : ''}${rs.handoff ? `; the builder before you left a resume brief, read it first: ${rs.handoff}` : ''}; the rest: templates.md "Resume brief".\n` : ''}YOU ARE ${a.id}. Items: ${a.items}. Area: ${a.area}.
 ${BOARD(a)} -Contracts <brief>.contracts.md if any; DUPLICATE -> stop.
 Worktrees: pool slots leased as ${RID(a)} (crafty Rules "Worktrees").
 ${V3 && a.note ? 'NOTE (a guess in it, or a line under "Verify yourself": check it before you build on it): ' : ''}${a.note || ''}
-${depNote(a)}${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}`
+${depNote(a)}${areaNote(a)}${FLOW(a)}${modeNote(a)}${HOLD_NOTE}`
 }
 const itemsOf = (a) => String(a.items || '').split(',').map((x) => x.trim()).filter(Boolean)
 function synth(a) {
  const s = RES[a.id], stage = allDone(a) ? 'done' : skips(a, 'merge') ? 'merged' : 'open', lp = s.loop || {}, st = LOOP_OFF(a) && lp.status === 'FAIL' ? 'NONE' : lp.status || 'NONE'   // lp: bossy.py start's loop record; none = not proven, never a PASS; a FAIL holds only where the loop gates
  return { mrs: (s.mrs || []).map((m) => ({ ...m, merged: !!m.merged, mergeState: m.merged ? 'MERGED' : 'OPEN' })), worktrees: uniqPath(s.worktrees || []), done: itemsOf(a).filter((i) => !ls(s.deferred).some((d) => d.id === i)),
-  deferred: ls(s.deferred), needsDecision: [], needsEnvFix: [], localTest: { status: st, env: `${['PASS', 'FAIL'].includes(lp.status) ? `recorded ${lp.status}` : 'not proven'} (resume: ${stage}): ${lp.evidence || 'no local loop recorded'}`, rounds: 0, failing: st === 'FAIL' ? [lp.evidence] : [], goalsDoc: '' }, needsLiveCheck: [], seed: [], foreignHooks: [],
+  deferred: ls(s.deferred), needsDecision: [], needsEnvFix: [], localTest: { status: st, env: `${['PASS', 'FAIL'].includes(lp.status) ? `recorded ${lp.status}` : 'not proven'} (resume: ${stage}): ${lp.evidence || 'no local loop recorded'}`, rounds: 0, failing: st === 'FAIL' ? [lp.evidence] : [], goalsDoc: '' }, needsLiveCheck: [], seed: [],
   summary: `resumed: skipped ${ls(s.skip).join(', ')}`, testerGuide: s.doc || '', resumed: stage }
 }
 function postMergePrompt(a, r) {
@@ -57,14 +59,16 @@ ${r.mrs.map((m) => `- ${m.url}`).join('\n')}
 Complete the cases spec (devtools.py cases add / result), run devtools.py finish <task> cases review --ai cases (updates the task's docs, never new ones). Report these MRs merged=true, testerGuide = the human doc link.`)
 }
 const openBranches = (r) => (r.mrs || []).filter((m) => !m.merged).map((m) => ` ${m.url}${m.branch ? ` = ${m.branch}` : ''}`).join(';')
+// the goals doc a report names: a path or link, never 'n/a', 'none' or nothing (262 of 269 'cases render goals' calls failed: no doc was written)
+const goalsOf = (r) => { const g = String(ltOf(r).goalsDoc || '').trim(); return /^\W*(n\/?a|none|null|no|not|nothing|unknown)?\b\W*$|^\W*(n\/a|none|no|not|nothing)\b/i.test(g) ? '' : g }
 function continuePrompt(a, r, why) {
  return `${WHY}
 You are devy ${a.id} again (items ${a.items}, area ${a.area}).${ENV(RID(a))}${RID_NOTE}
 ${BOARD(a)}
-Follow ${K}/SKILL.md and ${A.brief}. Lease again (python -X utf8 ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}).${openBranches(r) && ` <branch> = the open MR's source branch, never a name from the brief:${openBranches(r)} (none shown: read it from the MR).`} Testing-goals doc: ${ltOf(r).goalsDoc || '(yours)'}.
+Follow ${K}/SKILL.md and ${A.brief}. Lease again (python -X utf8 ${DEV} wt lease -Repo <repo> -Branch <branch> -Agent ${RID(a)}; last in ${(r.worktrees || []).join(', ') || 'see the board'}).${openBranches(r) && ` <branch> = the open MR's source branch, never a name from the brief:${openBranches(r)} (none shown: read it from the MR).`} Testing-goals doc: ${goalsOf(r) || '(none reported)'}.
 ${why}
-Before any edit: ${V3 ? 'read "## Impact map (before code)" of the goals doc (no path: devtools.py cases render <task> goals); crafty step 2 only for what this work touches and the map lacks; no map: step 2 whole' : 'crafty step 2 (investigate, impact map)'}.
-${areaNote(a)}${FLOW}${modeNote(a)}${HOLD_NOTE}
+Before any edit: ${V3 && goalsOf(r) ? 'read "## Impact map (before code)" of the goals doc; crafty step 2 only for what this work touches and the map lacks; no map: step 2 whole' : 'crafty step 2 (investigate, impact map)'}.
+${areaNote(a)}${FLOW(a)}${modeNote(a)}${HOLD_NOTE}
 Return the full report.`
 }
 function reviewPrompt(a, r) {
@@ -72,9 +76,9 @@ function reviewPrompt(a, r) {
  const ap = globs(a)   // the brief's file may be named for another task: the area travels here (precheck SCOPE had no area)
  return `Kind mr: review devy ${a.id}'s MRs (items ${a.items}, area ${a.area}${ap ? `, paths ${ap}: precheck --scope '${ap}'` : ''}; its brief part: python -X utf8 ${DT} brief ${A.brief} ${a.id}; run ${RUN}) per your agent definition.${ENV(`review-${a.id}`)}
 ${r.mrs.map((m) => `- ${m.url} (${m.repo}${m.merged ? ', merged' : ''})`).join('\n')}
-Testing-goals doc: ${ltOf(r).goalsDoc || (V3 ? '(no path: devtools.py cases render <task> goals)' : '(none reported)')}; ${V3 ? `judge the local test by its evidence links${r.resumed ? `; record at recovery, check it: ${ltOf(r).env}` : ''}` :`local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}`}.
+Testing-goals doc: ${goalsOf(r) || '(none written: no goals check)'}; ${V3 ? `judge the local test by its evidence links${r.resumed ? `; record at recovery, check it: ${ltOf(r).env}` : ''}` :`local test: ${ltOf(r).status || '?'} on ${ltOf(r).env || '?'}`}.
 Task ${a.task || A.task || '(none)'}, contracts ${A.brief}.contracts.md: report rules[] (your step 3).
-${wait.length ? `Not in these MRs, open: ${wait.join('; ')}: a rule only such an item builds gets decision = that item and its reason.\n` : ''}Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
+${cnt(r.assumptions) ? `The builder took as given (judge each against the spec and the brief): ${r.assumptions.join(' | ')}\n` : ''}${wait.length ? `Not in these MRs, open: ${wait.join('; ')}: a rule only such an item builds gets decision = that item and its reason.\n` : ''}Rules: ${K}/SKILL.md Rules, your steps 3 and 5 (precheck runs the mechanical rules: review logic). Only real problems; "blocking" = fix before it ships; scope: brief + these MRs.`
 }
 function migrationPrompt(a, r) {
  return `Kind migration: review the migrations in devy ${a.id}'s MRs (brief ${A.brief}; run ${RUN}) per your agent definition; findings only.${ENV(`migration-review-${a.id}`)}
@@ -104,7 +108,7 @@ const named = (a, l, decided = new Map()) => {
  })
 }
 // a spec rule judged not as written that no finding names and no decision allows is a finding itself; one missing in some MRs holds when another review of the area saw it as written
-const allows = (d, open) => String(d || '').split(/[\s,;:()]+/).some((w) => open.includes(w.replace(/\.$/, ''))) || (/\w/.test(d || '') && !/^\W*(decision\W+)?(none|n\/?a|null|nil|unknown|unclear|pending|undecided|tbd)\b|^\W*(decision\W+(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)))?(no|not|nothing|missing|without)\b|^(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)).*\b(cannot|could not|can't) find ([\w']+ ){0,4}(decisions?|one|anything|owner word)\b|\b(cannot|could not|can't) find (an? |any |the |owner )*decision\b|\bno (owner )?decision\b|\bis none\b/i.test(d))
+const allows = (d, open) => String(d || '').split(/[\s,;:()]+/).some((w) => open.includes(w.replace(/\.$/, ''))) || (/\w/.test(d || '') && !/^\W*decision\W+(none|n\/?a|null|nil|unknown|unclear|pending|undecided|tbd)(\s*([(,.;:]|$)|\s+(-|in|as|see|until|under)\s)|^\W*(decision\W+(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)))?(no|none|not|nothing|n\/?a|null|nil|unknown|unclear|pending|missing|without|undecided|tbd)\b|^(?!.*\b(?:(?:dec|rule)-\w|d-\d{14}-)).*\b(cannot|could not|can't) find ([\w']+ ){0,4}(decisions?|one|anything|owner word)\b|\b(cannot|could not|can't) find (an? |any |the |owner )*decision\b|\bno (owner )?decision\b|\bis none\b/i.test(d))
 const ruled = (r, v) => {
  const open = [...ls(r.deferred).map((d) => d.id), ...[...ls(r.needsDecision), ...ls(r.needsEnvFix), ...ls(r.debate)].map((d) => d.item)]
  const rs = ls(v.rules), t = ls(v.findings).map((f) => ` ${f.problem} ${f.fix} `).join(' ')

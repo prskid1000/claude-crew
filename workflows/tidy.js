@@ -10,7 +10,7 @@ export const meta = {
  ],
 }
 
-// Sections: L14-143 shared · L144-154 args · L155-186 ingest · L188-234 judge · L236-244 review · L246-274 ship
+// Sections: L14-147 shared · L148-158 args · L159-190 ingest · L192-238 judge · L240-248 review · L250-281 ship
 // ---- shared: helpers of every workflow, from workflows/_shared/prelude.js (kitbag.py bundle copies it in; edit it there)
 // the workflow calls kitPaths() and defines RUN (its run name) before a step runs, MT (stage -> tier or model) before tierModels() / takeCommon(); CONFIG sets RUNON, RELAUNCH
 const agent1 = agent   // the plain agent(): a workflow's relaunch wrapper replaces agent
@@ -62,6 +62,10 @@ let V2 = false, V3 = false
 const PENDING = /\b(not (yet )?(finished|done|complete)|still (queued|running|waiting|held)|end(ed|ing)? (this|my|the) turn|wait(ing)? (on|for) (a |the )?(monitor|gate|land|queue|lease|pipeline))/i
 // an unfilled <...> id never reaches Bash (< > redirect; tidy-19)
 const UNFILLED = /\s-(Task|Run|Agent|Item|Id|Mrs)\s+'?<[^>\s]/, unfilled = (cmd, label) => (UNFILLED.test(cmd) ? Promise.resolve({ ok: false, output: `REFUSED ${label}: an unfilled <...> placeholder: ${(UNFILLED.exec(cmd) || [''])[0].trim()}` }) : null)
+// an ENV-FIX answer counts as done by its first word ('done: <what>'): 'cannot', 'not now', 'deferred', 'queued' and any other text go back to the coordinator, never into a retest
+const ENV_DONE = (w) => /^(done|fixed|resolved|ok(ay)?|yes|ready|live|use|dropped|closed|restarted|restored|seeded)\b/i.test(String(w || '').replace(/^[\s\S]*?ANSWERED \S+:/, '').trim())
+// rows [[name, value]] as JSON lines for a learn step; what the cap leaves out is named, never cut in the middle
+const fitRows = (rows, cap = 60000) => { const left = []; let n = 0; const l = rows.map(([k, v]) => { const t = JSON.stringify({ [k]: v }); if (n + t.length > cap) { left.push(k); return '' } n += t.length + 1; return t }).filter(Boolean); return l.join('\n') + (left.length ? `\nLEFT OUT, too long: ${left.join(', ')}` : '') }
 // run setup (kitPaths() first): args, kit paths, launch record, CONFIG, budget, decide waits
 // a plain-text args (a skill's "Invoke:" line passes one) = the owner's words: { mandate: [text] }
 const argsOf = (hint) => { if (typeof args !== 'string') return args || {}; const s = args.trim(); if (!/^[{[]/.test(s)) return s ? { mandate: [s] } : {}; try { return JSON.parse(s) || {} } catch (e) { throw new Error(`args not JSON (${e.message}): ${hint}`) } }
@@ -158,7 +162,7 @@ const STEP = { type: 'object', properties: { ok: { type: 'boolean' }, record: { 
 // stage -> tier (TIERS, MODELS: the shared section); args.model: every step on it
 const MT = { step: TF, stepRetry: TB, judge: TB }, PIN = A.model ? { models: { step: A.model, stepRetry: A.model, judge: A.model } } : {}
 takeCommon({}, PIN)
-const agentOn = async (p, o) => { const lr = await onLocal(p, o); return lr && typeof lr === 'object' ? lr : agent(lr ? `${lr}\n${p}` : p, o) }
+const agentOn = async (p, o) => { if (!A.model) return agentUp(p, o); const lr = await onLocal(p, o); return lr && typeof lr === 'object' ? lr : agent(lr ? `${lr}\n${p}` : p, o) }
 const none = (report, x = {}) => ({ applied: [], proposedForApproval: [], rejected: [], report, ...x })
 phase('Ingest')
 let P = null, RUN = 'learny'   // N3 run id from the prep step (an old tidy-<n> run resumes as is)
@@ -239,7 +243,7 @@ const REVIEW = { type: 'object', properties: { findings: { type: 'array', items:
 const FJ = `${rp('retros')}/${RUN}-findings.json`
 const ROUNDS = 3   // reviews in all: the branch, then each fix commit
 let sha = res.sha, last = '', rv = null, sh = null, said = []
-const review = (n) => agent(`Kind kit (run ${RUN}, learny): review ${BR} at ${sha} (its worktree: place.worktree of ${ST}) against ${last ? `${last}, its last reviewed commit: only that change, and whether it fixes these findings: ${JSON.stringify(rv.findings || [])}; the fixer rejected: ${JSON.stringify(said)}. List again each blocking one still open` : 'origin/main'}, in parts (crafty.py diff -Repo <its worktree> -Base ${last || 'origin/main'} -Head ${sha}, then every -Part <n>), as your agent definition says; findings only. The kit tests run after you, on the final commit: run only a probe of your own.${PATHS}
+const review = (n) => agentOn(`Kind kit (run ${RUN}, learny): review ${BR} at ${sha} (its worktree: place.worktree of ${ST}) against ${last ? `${last}, its last reviewed commit: only that change, and whether it fixes these findings: ${JSON.stringify(rv.findings || [])}; the fixer rejected: ${JSON.stringify(said)}. List again each blocking one still open` : 'origin/main'}, in parts (crafty.py diff -Repo <its worktree> -Base ${last || 'origin/main'} -Head ${sha}, then every -Part <n>), as your agent definition says; findings only. The kit tests run after you, on the final commit: run only a probe of your own.${PATHS}
 Before you return: Write { "sha": "${sha}", "findings": [...] }, the list you return, to ${FJ}, then run ${KS}${C}/kitlib/bossy/bossy.py learny part -Run ${RUN} -Part review -File ${FJ}.`, { label: n > 1 ? `review@${n}` : 'review', phase: 'Review', schema: REVIEW, agentType: 'revy', ...(A.model ? { model: A.model } : {}) }).catch((e) => (log(`review: ${String(e.message || e).slice(0, 160)}`), null))
 const held = (why) => { out.rejected = (out.rejected || []).concat(`${BR} ${sha}: ${why}; the next /learny goes on with it`); return out }
 
@@ -259,7 +263,10 @@ for (let n = 1; ; n++) {
  if (!rv) return held('not reviewed, not landed')
  phase('Ship')
  sh = await ship(n)
- if (!sh) return held('its ship step returned nothing')
+ if (!sh) {   // it may have died after the job started: learny ship prints the recorded end
+  const e = await runStep(`${KS}${C}/kitlib/bossy/bossy.py learny ship -Run ${RUN}`, 'ship-end', 'Ship', { ok: 'when it exits 0', slow: true }).catch(() => null), ln = unwrap(e && e.output).trim().split('\n').pop()
+  if (!/^(LAND BOARDED|WAIT)\b/.test(ln)) return held(`its ship step returned nothing${ln ? `; ${ln}` : ''}`)
+  sh = { state: /^WAIT/.test(ln) ? 'waiting' : 'boarded', line: ln, shipped: [`${BR} ${sha.slice(0, 9)}: ${ln}`], rejected: [] } }
  log(`ship ${n}: ${sh.state}: ${sh.line || sh.sha}`)
  said = sh.rejected || []
  if (sh.state === 'red') return held(sh.line)

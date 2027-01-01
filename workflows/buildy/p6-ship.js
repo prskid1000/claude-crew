@@ -122,12 +122,14 @@ async function debateOrAsk(a, d, ph, plain) {
  }
  return did(await runStep(`python -X utf8 ${ORCH} decide ask -Run ${RUN} -Agent ${a.id} -Context "${cl(d.why || `${d.trigger || 'a review'} left 2 valid paths`, 200)}" ${arg} -Recommend ${/^[AB]$/i.test(d.recommend) ? d.recommend.toUpperCase() : 'B'}`, `decide:${a.id}`, ph, DOK))
 }
+// a step's JSON: fences and lines round it do not count (a function: the stages above call it before this line runs)
+function jsonOf(s) { const t = unwrap(s), i = t.search(/^[[{]/m); return JSON.parse(i < 0 ? '' : t.slice(i, Math.max(t.lastIndexOf(']'), t.lastIndexOf('}')) + 1)) }
 // producers open: consumers wait
 async function waitMerged(wait, label, tries = WAIT_SLICES) {
- for (let t = 0; t < tries && wait.length; t++) {
+ for (let t = 0, bad = 0; t < tries && wait.length; t++) {
   const w = await runStep(`python -X utf8 ${DEV} pipes -Mrs ${urls(wait, ',')} -MaxMinutes ${PIPE_MIN} -UntilMerged`, label, 'Fix', { ok: 'when it prints JSON', slow: true, whole: true }).catch(() => null)
   let st
-  try { st = JSON.parse((w && w.output) || '').mrs || [] } catch (e) { break }
+  try { st = jsonOf(w && w.output).mrs || [] } catch (e) { if (++bad > 2) break; continue }   // two unreadable answers are allowed
   for (const s of st) if (s.status === 'merged') MERGED_SEEN.add(nu(s.mr))
   wait = wait.filter((m) => !MERGED_SEEN.has(nu(m.url)))
   if (st.some((s) => ['failed', 'canceled', 'closed', 'bad-url'].includes(s.status))) break
@@ -206,7 +208,7 @@ const BACK = Object.values(KNOWN).flat()
 for (const x of out.filter((y) => y.error && !y.waitFor && y.report)) for (const d of ls(x.report.needsDecision)) if (d.decisionId && !PARKED.some((p) => p.agent === x.id && p.id === d.decisionId && p.item === d.item)) PARKED.push({ agent: x.id, kind: 'decision', item: d.item, id: d.decisionId })
 await Promise.all(PARKED.filter((p) => !BACK.some((b) => b.agent === p.agent && b.id === p.id && b.item === p.item)).map(async (p) => {
  const w = await runStep(`python -X utf8 ${ORCH} decide wait -Id ${p.id} -MaxMinutes ${V2 ? 0 : 1}`, `pickup:${p.id}`, 'Fix', { ok: 'when it prints ANSWERED' }).catch(() => null)
- if (w && w.ok && !(p.kind === 'ENV-FIX' && /:\s*cannot\b/i.test(w.output))) BACK.push({ ...p, ans: String(w.output).trim() })
+ if (w && w.ok && !(p.kind === 'ENV-FIX' && !ENV_DONE(w.output))) BACK.push({ ...p, ans: String(w.output).trim() })
 }))
 // answers of the run before that no report finished, then this run's
 const ansOf = (id, r) => uniq([...ls((RES[id] || {}).answers).filter((s) => !ls(r && r.done).some((i) => String(s).includes(`(item ${i})`))), ...BACK.filter((p) => p.agent === id).map((p) => `${p.kind} ${p.id} (item ${p.item}): ${p.ans}`)])
@@ -231,7 +233,7 @@ const resMap = Object.fromEntries([...(BATCH ? A0.agents.slice(BATCH) : []).filt
  return [x.id, { ...p, debateDue: debateDue(x.id, r), state, skip, loop: dead(x) ? { status: 'NONE', evidence: String(x.error || x.stopped) } : { status: ltOf(r).status, evidence: ltOf(r).env }, mrs: dead(x) ? ls(r.mrs).map(({ head, ...m }) => m) : r.mrs || [], doc: r.testerGuide || '', worktrees: r.worktrees || [], answers, handoff: r.handoff || undefined, ...(again && { done: doneOf(x.id, r, open) }), ...(cnt(putOff(x.id, r)) && { deferred: putOff(x.id, r) }) }] }),
  // the answered items are built; the others stay done (never redone), merged MRs named
  ...backIds.map((id) => { const r = out.find((x) => x.id === id).report; return [id, { ...(RES[id] || {}), handoff: undefined, debateDue: undefined, ...(cnt(putOff(id, r)) && { deferred: putOff(id, r) }), state: 'answered while parked', skip: [], mrs: r.mrs.filter((m) => !m.merged), merged: r.mrs.filter((m) => m.merged).map((m) => m.url), done: doneOf(id, r, BACK.filter((p) => p.agent === id).map((p) => p.item)), doc: r.testerGuide || '', worktrees: r.worktrees || [], answers: ansOf(id, r) }] })])
-if (leftover.length) { outcome.next = nextCall(leftover, Object.keys(resMap).length ? { mode: 'resume', resume: resMap } : {}); log(`NEXT: ${leftover.length} area(s) continue in a new run: ${leftover.map((g) => g.id).join(', ')} (outcome.next)`) }
+if (leftover.length) { outcome.next = nextCall(leftover.map((g) => (MODE === 'bugfix' ? { ...g, kind: g.kind || 'fix' } : g)), Object.keys(resMap).length ? { mode: 'resume', resume: resMap } : {}); log(`NEXT: ${leftover.length} area(s) continue in a new run: ${leftover.map((g) => g.id).join(', ')} (outcome.next)`) }
 const held = out.filter((x) => x.waitFor)
 if (held.length) outcome.afterMerge = { waitFor: uniq(held.flatMap((x) => x.waitFor)), next: nextCall(held.map((x) => orig(x.id))) }
 for (const g of outcome.testerGuides) if (g.docsExempt) log(`${g.agent}: ${g.guide}`); else if (CFG.humanDoc !== false && (!g.guide || g.guide === 'MISSING' || /^(none|n\/a)/i.test(g.guide))) log(`${g.agent}: no human testing doc (${g.guide}): the coordinator gets one before testers start`)
@@ -243,10 +245,10 @@ const dp = shipped.length ? await runStep(`# record the merged MRs as pending on
 python -X utf8 ${ORCH} deploy request -Mrs ${shipped.join(',')} -Run ${RUN} -Note "buildy ${RUN}" -Json -Quiet`,
  'deploy-batch', 'Deploy', { whole: true }).catch(() => null) : null
 if (shipped.length) {
- try { outcome.deployBatch = JSON.parse(dp.output || '[]') } catch (e) { outcome.deployBatch = { raw: dp ? dp.output : 'deploy-batch agent returned nothing' } }
+ try { outcome.deployBatch = dp.output ? jsonOf(dp.output) : [] } catch (e) { outcome.deployBatch = { raw: dp ? dp.output : 'deploy-batch agent returned nothing' } }
  if (!Array.isArray(outcome.deployBatch)) log(`WARNING deploy request failed (${String(outcome.deployBatch.raw || '').slice(0, 200)}): bossy.py deploy request by hand for ${shipped.length} MR(s)`)
  const ask = Array.isArray(outcome.deployBatch) && outcome.deployBatch.some((p) => p && p.trigger === 'ask')
- log(ask ? `DEPLOY ASK: ${shipped.length} MR(s) merged; the coordinator asks the owner once per env (bossy.py deploy plan)`
+ if (Array.isArray(outcome.deployBatch)) log(ask ? `DEPLOY ASK: ${shipped.length} MR(s) merged; the coordinator asks the owner once per env (bossy.py deploy plan)`
   : `DEPLOY BATCH: ${shipped.length} MR(s) merged; they wait for a person's "deploy <env>" (nobody asks)`)
 }
 
@@ -260,7 +262,7 @@ if (LEARN === false || (LEARN === 'auto' && !eventful)) {
  return retroDue(outcome)
 }
 const learned = await agent(`Kind retro (learn step): this /buildy run's signals (skills crafty | envy | other): ${RETRO}${CLEAN ? `; cleanup: python -X utf8 ${ORCH} cleanup -WorktreeIdleHours 0 (say what it freed)` : ''}.${PATHS}
-Outcome (JSON):
-${JSON.stringify(outcome).slice(0, 60000)}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' }).catch(() => null)
+Outcome (JSON, a row per line):
+${fitRows([...Object.entries(outcome).filter(([k]) => k !== 'agents'), ...out.map((x) => [`agent ${x.id}`, x])])}`, { label: 'learn', phase: 'Learn', schema: LEARN_SCHEMA, agentType: 'kitty', ...pick('learn'), effort: 'low' }).catch(() => null)
 if (learned) log(`learn: ${learned.signals} signal(s)`)
 return retroDue(outcome)

@@ -24,7 +24,7 @@ const IN = BATCH ? A0.agents.slice(0, BATCH) : A0.agents || []
 // a producer outside these areas becomes a note (as bossy.py start): the area looks itself whether it is merged
 const own = (gs) => gs.map((a) => {
  const [here, gone] = [true, false].map((w) => ls(a.dependsOn).filter((p) => gs.some((b) => b.id === p) === w))
- return { ...a, dependsOn: here, ...(gone.length && { note: `${a.note || ''} Depends on ${gone.join(', ')}, not in this run: this area merges after ${gone.join(', ')}; check that its MR is merged first; not merged: stop and report.`.trim() }) } })
+ return { ...a, dependsOn: here, ...(gone.length && { note: `${a.note || ''} Depends on ${gone.join(', ')}, not in this run: this area ${gone.map((p) => `merges after ${p}`).join(', ')}; check that its MR is merged first; not merged: stop and report.`.trim() }) } })
 const A = BATCH ? { ...A0, agents: own(IN) } : A0
 const { kit: KIT, paths: PATHS } = kitPaths(A.kitDir, A.runtimeDir)
 const K = `${KIT}/skills/crafty`
@@ -109,17 +109,14 @@ const REPORT = {
    goalsDoc: dsc('cases render <task> goals path') }, required: ['status', 'env', 'rounds', 'failing', 'goalsDoc'] },
   needsLiveCheck: SA,
   deviations: DEVIATIONS,
-  specRules: arr(obj({ id: dsc('S-id (no spec: an acceptance line, "A1")'), state: { ...S, enum: ['as-written', 'different', 'missing'] }, where: dsc('file:line of the code'), test: dsc('the case id or test that proves it'), decision: dsc('different / missing: the owner decision id; else empty') }, ['id', 'state', 'where', 'test', 'decision']),
-   'every rule of your area: judged by the reviewer from the code; no spec and no acceptance lines: []. With a spec the goals doc carries the same list (cases add "specRules"): precheck PROOF refuses a gap or an open decision'),
   assumptions: ASSUMPTIONS,
   testerGuide: { ...S, pattern: GUIDE_RX, description: 'human testing doc link or kept file path (devtools.py finish publishes it), or "n/a: <why>" (handoff, no UI change); never empty or MISSING' },
   seed: dsc('seed after deploy', SA),
-  foreignHooks: SA,
   summary: dsc('<=200 words; merge state: mrs'),
   handoff: dsc('handoff only: resume brief path'),
   runId: dsc('the RUN-ID board join gave you when it differs from devy-<area> (PARALLEL / REFUSED); it holds your leases'),
  },
- required: ['mrs', 'worktrees', 'done', 'deferred', 'needsDecision', 'localTest', 'needsLiveCheck', 'seed', 'foreignHooks', 'summary', 'testerGuide', 'specRules', 'assumptions'],
+ required: ['mrs', 'worktrees', 'done', 'deferred', 'needsDecision', 'localTest', 'needsLiveCheck', 'seed', 'summary', 'testerGuide', 'assumptions'],
 }
 const REVIEW_SCHEMA = obj({ findings: arr(obj({ mr: dsc('the full address'), file: S, line: N, severity: { ...S, enum: ['blocking', 'should-fix', 'nit'] }, problem: S, fix: S }, ['mr', 'file', 'severity', 'problem', 'fix'])),
  rules: arr(obj({ id: S, state: { ...S, enum: ['as-written', 'different', 'missing'] }, where: dsc('file:line you read'), decision: dsc('the decision id or owner word that allows a rule not as written; leave it out when there is none') }), 'kind mr: each rule of the area judged from the code; other kinds: []'), assumptions: ASSUMPTIONS })

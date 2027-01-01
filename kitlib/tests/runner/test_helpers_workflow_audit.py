@@ -6,7 +6,7 @@ import pytest
 from bossy.lib.launch import args_canon
 from crafty.lib import process_gates
 from helpers import run_workflow
-from runner.test_helpers_workflow import RED, RUNS, RUN_DIR, STEP, TAIL, buildy, built, check, checks, ci, fnv, labels_of, learny_prep, merged, need, recorded, step, verdicts
+from runner.test_helpers_workflow import LANES, RED, RUNS, RUN_DIR, STEP, TAIL, buildy, built, check, checks, ci, fnv, labels_of, learny_prep, merged, need, recorded, step, verdicts
 
 
 @pytest.mark.real
@@ -65,7 +65,12 @@ def test_audit_answer_on_a_finding_becomes_its_own_check():
         assert len(run(['the total of T-1 is wrong'], [{**bug('F1'), 'sameAs': '9'}], base=(check('C1', 'PASS'), row))[0]) == 1, row
     seen = (check('C1', 'PASS'), check('K1', 'FAIL', defect='own', subtask_id='T-10'))   # no task named: that of the check it names, not the first one
     assert not run(['the total is wrong'], [{**bug('F1'), 'sameAs': 'K1'}], base=seen)[0]
+    for i, said in (('3', 'the list shows 3 rows'), ('total', 'the total is wrong')):   # a plain word that is also a check id names no check
+        assert run([said], [bug('F1', 'wrong')], base=(check('C1', 'PASS'), check(i, 'PASS', subtask_id='T-10')))[0]['X1']['subtask_id'] == 'T-1', i
     assert run(['the total is wrong'], [bug('F1', 'part of K1')], base=seen)[0]['X1']['subtask_id'] == 'T-10'
+    assert run(['x'], [bug('F1', 'part of K1')], base=(check('C1', 'PASS'), check('K1', 'FAIL', defect='own', subtask_id='T-99')))[0]['X1']['subtask_id'] == 'T-1'   # a check of no task of this package
+    add, _, _ = run(['T-1 is slow'], [{**bug('F1'), 'task': 'T-10'}], [{**new, 'source': 'C1', 'task': 'T-10', 'observed': 'no menu'}, {**new, 'source': 'C2', 'task': 'T-77'}])   # N644: the task the audit gives wins, an unknown one does not
+    assert [c['subtask_id'] for c in add.values()] == ['T-10', 'T-10', 'T-1'], add
     add, set_, logs = run(['x'], [bug('C2'), bug('C2', 'again')])
     assert not add and set_['C2']['result'] == 'FAIL' and 'not applied: C2 (FAIL already)' in logs, (add, set_, logs)
     _, set_, _ = run([], [bug('C1')], base=(check('C1', 'NOT_TESTED', cause='tool-down'), check('C2', 'PASS_WITH_NOTE'), check('C3', 'PASS'), check('C4', 'PASS')), strong=[check('C1', 'PASS')])
@@ -138,7 +143,7 @@ def test_no_form_of_an_open_check_is_lost(second, two):
     first = checks('F1', *(check(f'P{i}', 'PASS') for i in range(9)), OPEN)
     replies = {'test:F1': first, 'audit:F1': NONE_TOLD, 'audit-retry:F1': NONE_TOLD, 'verify:F1': {'verdicts': []}, 'retest-strong:F1': checks('F1', OPEN)}
     if second == 'envfix-retest':
-        replies |= {'envfix-ask:F1': [{'ok': True, 'output': 'ASKED envfix-abc'}, {'ok': False, 'output': 'off'}], 'envfix-wait:F1': {'ok': True, 'output': 'ANSWERED seeded'}}
+        replies |= {'envfix-ask:F1': [{'ok': True, 'output': 'ASKED envfix-abc'}, {'ok': False, 'output': 'off'}], 'envfix-wait:F1': {'ok': True, 'output': 'ANSWERED envfix-abc: done: seeded'}}
     _, rows, calls, _ = one_testy({**replies, f'{second}:F1': checks('F1', *rs)}, args={**RUNS[0][0], **({'localEnv': 'dev'} if second == 'envfix-retest' else {})})
     got = [c['result'] for k, c in {'C2': OPEN, **rows}.items() if k.startswith('C2') and isinstance(c, dict)]
     assert f'{second}:F1' in [c['label'] for c in calls] and sorted(got) == sorted((two[1], two[3])), (rows, [c['label'] for c in calls])
@@ -178,7 +183,7 @@ def test_a_stop_ends_the_item_at_every_later_tester(at):
     row = check('C3', 'FAIL', defect='own') if at == 'verify' else OPEN
     args = {**RUNS[0][0], **({'localEnv': 'dev'} if at == 'envfix-retest' else {})}
     replies = {'test:F1': checks('F1', *(check(f'P{i}', 'PASS') for i in range(5)), row), 'retest-strong:F1': checks('F1', OPEN), 'envfix-ask:F1': {'ok': True, 'output': 'ASKED envfix-abc'},
-               'envfix-wait:F1': {'ok': True, 'output': 'ANSWERED seeded'}}
+               'envfix-wait:F1': {'ok': True, 'output': 'ANSWERED envfix-abc: done: seeded'}}
     res, _, calls, _ = one_testy({**replies, f'{at}:F1': halt}, args)
     got = [c['label'] for c in calls]
     assert f'{at}:F1' in got and not {'close:F1', 'hold:F1'} & set(got) and res['results'][0]['skipped'] and res['held'] == [], got
@@ -330,3 +335,76 @@ def test_buildy_a_follow_up_with_the_short_name_goes_to_its_own_mr(name):
     assert [f['mr'] for f in json.loads(text.split('<<<JSON\n')[1].split('\nJSON>>>')[0])] == [U % 12], text
     assert any(f'{U % 1}: no finding(s)' in x for x in out['logs']) and any(f'{U % 12}: should-fix' in x for x in out['logs']), out['logs']
 
+
+LONG = {'cap': 100, 'estimate': 200, 'stopAt': 0.8}
+ONE = RUNS[0][0]['items'][0]
+
+
+def canned_testy(replies, config=None, budget='{}', **args):
+    a = {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], 'items': [ONE], **args}
+    return run_workflow('testy.js', a, {**TAIL, 'record-args': recorded(config, budget), **replies})
+
+
+@pytest.mark.real
+def test_testy_the_next_call_repeats_the_settings_and_is_never_refused_again():
+    """N385, N386: the run's own switches travel; one item over the line gets no next call."""
+    two = [{**ONE, 'code': c} for c in ('F1', 'F2')]
+    opts = {'steps': {'test': {'retest': 'off'}}, 'stepsDecision': 'dec-4', 'runtimeDir': '/rt', 'batch': 2}
+    got = canned_testy({}, budget=json.dumps(LONG), items=two, **opts)['result']
+    assert got['refused'] and got['next']['args']['batch'] == 1 and {k: got['next']['args'].get(k) for k in opts} == {**opts, 'batch': 1}, got
+    got = canned_testy({}, budget=json.dumps(LONG))
+    assert got['result'] == {'refused': True, 'estimate': 200, 'cap': 100, 'unsplittable': True} and 'split the guide or raise the cap' in '\n'.join(got['logs']), got
+
+
+@pytest.mark.real
+def test_testy_names_every_item_that_was_not_tested():
+    """N387 a full memory comes back, ALREADY and STOP do not; N489 no device; N488 a follow-up nobody wrote down, an unknown code."""
+    skip = lambda why: {**checks('F1'), 'skipped': True, 'reason': why}
+    for why, again in (('FAILED memory gate: 91 % used', ['F1']), ('seat: ALREADY tested by pokey-2', None), ('seat: STOP by the owner', None)):
+        got = canned_testy({'test:F1': skip(why)})['result']
+        assert (got.get('next') or {'args': {}})['args'].get('only') == again, (why, got)
+    phone = {**ONE, 'code': 'L1', 'lane': 'app'}
+    got = canned_testy({'test:F1': checks('F1', check('C1', 'PASS')), 'audit:F1': NONE_TOLD, 'close:F1': STEP}, {'qaLanes': LANES}, items=[{**ONE, 'lane': 'web'}, phone], devices='none', localEnv='dev')['result']
+    assert [(r['code'], 'needs a phone' in r['reason']) for r in got['results'] if r.get('skipped')] == [('L1', True)] and 'next' not in got, got
+    for said, tries, left in (([{'ok': False, 'output': 'x'}, STEP], 2, []), ([{'ok': False, 'output': 'x'}, None], 2, ['L1W']), ([STEP], 1, [])):
+        args, seen = RUNS[1][:2]
+        out = canned_testy({**seen, 'add-followups': said[0], 'add-followups~retry1': (said[1:] or [None])[0]}, **args)
+        assert sum(c['label'].startswith('add-followups') for c in out['calls']) == tries, out['calls']
+        assert [r['code'] for r in out['result']['results'] if 'no follow-up item' in str(r.get('reason'))] == left, out['result']
+    assert 'args.only names F9' in canned_testy({}, only=['F1', 'F9'])['error']
+
+
+@pytest.mark.real
+def test_testy_retests_only_after_a_fix_that_is_done():
+    """N487: 'not now' is no fix: no retest, the coordinator's word is in the result."""
+    args, seen = RUNS[1][:2]
+    for said, again in (('not now', False), ('done: seeded', True)):
+        out = run_workflow('testy.js', {'runDir': RUN_DIR, 'kitDir': '/ws/.claude', 'mandate': ['m'], **args}, {**seen, 'envfix-wait:L1': [{'ok': True, 'output': f'ANSWERED envfix-abc: {said}'}] * 2})
+        assert any(c['label'] == 'envfix-retest:L1@p1' for c in out['calls']) == again and ('coordinator: not now' in json.dumps(out['result'])) != again, out['result']
+
+
+@pytest.mark.real
+def test_testy_the_learn_step_gets_one_short_row_per_item():
+    """N568: 22 items of a big run fit; what does not is named."""
+    two = [{**ONE, 'code': c} for c in ('F1', 'F2')]
+    big = [check(f'C{i}', 'PASS', observed='fine ' * 400) for i in range(40)]
+    rep = {k: v for c in ('F1', 'F2') for k, v in {f'test:{c}': {**checks(c, *big, check('X', 'FAIL', defect='own', observed=f'wrong {c}')), 'handoff': 'h.md'}, f'hold:{c}': STEP}.items()}   # no next tester came: held, its checks are in the result
+    text = next(c['prompt'] for c in canned_testy(rep, items=two)['calls'] if c['label'] == 'learn')
+    assert 'wrong F1' in text and 'wrong F2' in text and 'fine fine' not in text and len(text) < 9000 and 'LEFT OUT' not in text, (len(text), text[-500:])
+
+
+@pytest.mark.real
+@pytest.mark.parametrize('wf', ['learny.js', 'tidy.js'])
+def test_learny_outlives_a_usage_limit_and_a_silent_last_step(wf):
+    """N388: a usage limit takes the next model up, unless one is named. N490: the landing job's own record says how a silent ship step ended."""
+    go = lambda steps, **k: run_workflow(wf, {'kitDir': '/ws/.claude', **k}, {'prep': learny_prep(), 'judge': verdicts(rejected=['no'], sha='abc1234'), 'review': {'findings': []}, **steps})
+    full = {'__throw': 'You have hit your usage limit'}
+    for named, want in (({}, True), ({'model': 'opus'}, False)):
+        labels = labels_of(go({'judge': full, 'judge@up': verdicts(rejected=['no'])}, **named))
+        assert ('judge@up' in labels) == want, labels
+    dead = {f'ship{x}': None for x in ('', '@redo', '@redo2', '~retry1', '~retry2')}
+    for line, held in (('LAND BOARDED #1', False), ('WAIT tests run', False), ('RED kit_tests', True)):
+        got = go({**dead, 'ship-end': {'ok': not held, 'output': f'x\n{line}'}})
+        last = ' '.join(got['result']['rejected'])
+        assert 'ship-end' in labels_of(got) and ('the next /learny goes on with it' in last) == held and (line in ' '.join(got['result']['applied'])) != held, got['result']
+        assert not held or line in last, last
