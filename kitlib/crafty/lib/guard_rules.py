@@ -1,7 +1,7 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L17-158 helpers · L161-820 file rules · L823-1612 command rules"""
+Sections: L17-158 helpers · L161-825 file rules · L828-1620 command rules"""
 import glob, itertools, os, re, time
 import os.path as osp
 
@@ -189,6 +189,11 @@ class _FileRules:
                                              re.search(r'''(?i)\bsed\s+(-\w+\s+)*-i|\bperl\s+-p?i|json\.dump\(|write_text|WriteAllText|open\([^)]*,\s*['"][wa]''', self.cmd)):
             self.raw = self.cmd
             self.deny(task_why)
+        # rule state-edit: a board row is written by the board verbs (N519)
+        if self.in_.get('agent_id') and self.tool.lower() in ('edit', 'write', 'multiedit', 'notebookedit') \
+                and (e := next((x for x in edits_s if x and re.search(rf'(?i){re.escape(self.rt_leaf)}[\\/]work[\\/]board[\\/][^\\/]+\.json$', x)), '')):
+            self.raw = f'{self.tool} {e}'
+            self.deny('kit guard: a board row is written by its verbs: bossy.py board join | beat | leave (rule state-edit)')
         # rule state-edit too: a decision record and the decisions log are a person's word; decide check reads them (kit review 2026-12-30: a yes could be written by hand)
         dec_rx = r'(?:work[\\/]decisions[\\/][^\\/\s\'"|;&]*\.json|' + sd + r'[\\/](?:decisions\.jsonl|standing-rules\.json))\b'
         dec_why = ("kit guard: a decision record is written by its verbs, never by hand: the main session runs bossy.py decide record | answer | withdraw | rules; "
@@ -522,7 +527,7 @@ class _FileRules:
         cd_rx = rf'^\s*({CD_WORDS})\s+(?P<to>.*?)\s*$'
         seg_base = self.here
         if os.environ.get('KIT_ALLOW_RUNTIME_DELETE') != '1':
-            del_word = r'(Remove-Item|(^|[\s;|&(`])(rm|rmdir|rd|del)(\s|$)|rimraf|shutil\.rmtree|Directory\]::Delete)'   # a command word only
+            del_word = r'(Remove-Item|(^|[\s;|&(`])(rm|rmdir|rd|del|ri|erase)(\s|$)|rimraf|shutil\.rmtree|Directory\]::Delete)'   # a command word only
             in_rt, rt, sd = False, '(' + re.escape(self.rt_leaf) + ')', re.escape(self.state_dir)
             for seg in self.delete_segments(raw):
                 m = re.match(cd_rx, seg, re.I)
@@ -952,6 +957,8 @@ class _CommandRules:
                 target = ws[j]
                 break
             cw = _cli_words(mr_j, mm.start('pre'))
+            if {'--help', '-h'} & set(cw):
+                continue
             repo, n = _opt_val(cw, ['-R', '--repo']) or next((w[2:].lstrip('=') for w in cw if re.match(r'-R.', w)), None), None
             u = host.mr_url_parts(_s(target))
             if u:
@@ -1115,6 +1122,7 @@ class _CommandRules:
         parsed = _ps_parse(text) if tool != 'Bash' else None
         if parsed is None:
             calls = re.sub(r'''\b(\w+)\(\s*(['"])[^'"\r\n;&|]*\2''', r'\1(_', re.sub(r'\\\r?\n', ' ', strip_docs(text)))   # open('x.json') in nested code: an argument (2026-12-08)
+            calls = re.sub(r'(?<![<>=\d&])[<>]\((?=[^()#]*\))', '$(', calls)   # <( ) and >( ): a file name, what they run judged like $( )
             inner = re.findall(r'\$\(((?![^()]*\bcase\b)[^()#]*)\)', calls)   # $(git rev-parse HEAD) parts no command (it may be empty: the next word can be one); what it runs is judged after it
             calls = '\n'.join([re.sub(r'\$\((?![^()]*\bcase\b)[^()#]*\)', '', calls), *inner])
             then = _THEN.search(calls)
@@ -1307,7 +1315,7 @@ class _CommandRules:
         raw_joined = re.sub(r"(?<!\\)'\\''", '', self.raw)   # Bash 'it'\''s': one quoted word (2026-12-08: a results patch note read as shell words); $'a\'\'' stays
         text = strip_data(re.sub(r'''"([^"\s;|&>]*)"|'([^'\s;|&>]*)\'''', lambda m: (m.group(1) or '') + (m.group(2) or ''), re.sub(r'''(?i)(\s-(?:Value|InputObject))[ \t]+(?:\'\'|"")(?=\s|$)''', r'\1:_', strip_docs(raw_joined))))
         rm_rx = r'^(Remove-Item|ri|rm|del|erase|rmdir|rd)$'
-        for seg in re.split(r'\r?\n|;|&&|\|\||\|', text):
+        for seg in re.split(r'\r?\n|;|&&|\|\||\|' + (r'|[{}]' if self.tn != 'Bash' else ''), text):
             tk = seg.split()
             if not tk:
                 continue
@@ -1562,10 +1570,10 @@ class _CommandRules:
         # pytest / docker at a command's start (a grep or a message is no run): quoted tool paths unwrapped, quotes emptied, wrappers skipped
         hv = re.sub(QUOTED_RX, '""', re.sub(r'"[^"]*[\\/]((?:python[\d.]*|py|pytest|docker(?:-compose)?)(?:\.exe)?)"', r'\1', strip_docs(raw)))
         at = r'(^|[;&|(\n]|\bthen\b|\bdo\b)\s*(&\s*)?((\w+=\S*|sudo|env|time|nohup|exec|setsid|timeout\s+\S+)\s+)*(\S*[\\/])?'
-        heavy = re.search(r'''(^|[\s;&|('"])(\.[\\/])?(mvn|mvnd|mvnw(\.cmd)?)([ \t][^|;&\n]*)?[ \t](compile|test|package|install|verify)\b''', cmd, re.I) or \
+        heavy = re.search(r'''(^|[\s;&|('"])(\.[\\/])?(mvnw|mvnd|mvn)(\.cmd)?([ \t][^|;&\n]*)?[ \t](compile|test|package|install|verify)\b''', cmd, re.I) or \
             re.search(r'gradlew(\.bat)?([ \t][^|;&\n]*)?[ \t](assemble\w*|build|test\w*|bundle\w*|lint\w*)\b', cmd, re.I) or \
             re.search(r'''(^|[\s;&|('"])msbuild(\.exe)?(\s|$)''', cmd, re.I) or \
-            re.search(r'\b(ng\s+(build|test)|dotnet\s+(build|test|publish)|cargo\s+(build|test)|npx\s+(jest|vitest|tsc)\b|npm\s+(run\s+)?(build|test)\b|yarn\s+(build|test)\b|'
+            re.search(r'\b(ng\s+(build|test)|dotnet\s+(build|test|publish)|cargo\s+(build|test)|npx(\.cmd)?\s+(jest|vitest|tsc)\b|npm(\.cmd)?\s+(run\s+)?(build|test)\b|yarn\s+(build|test)\b|'
                       r'(pnpm|bun)\s+(run\s+)?(build|test)\b)', cmd, re.I) or \
             (re.search(at + r'((uv|poetry|pipenv|hatch|pdm)\s+run\s+)?(pytest|py\.test|(py|python[\d.]*)(\.exe)?(\s+-\S+(\s+(?!-)[^\s;&|]+)?)*?\s+-m\s+pytest)(\.exe)?(?=\s|$|[;&|)])', hv, re.I)
              and not re.search(r'pytest[^|;&\n]*\s(--version|--help|-h|--collect-only|--co)\b', hv, re.I)) or \
