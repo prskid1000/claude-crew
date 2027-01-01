@@ -270,7 +270,7 @@ def test_write_forms_hook_paths_and_safety_files(tmp_path, monkeypatch):   # N80
                'diff <(git show HEAD:a.py) ./b.py', 'glab mr merge --help', "cat <<'E' > deploy.sh\ngit stash\nE\nchmod +x deploy.sh",
                "cat <<'EOF' > ci/run.sh\nnpm run build\nEOF\nls -l ci/run.sh | head", "cat <<'EOF' > ci/run.sh\nmvn test\nEOF\ngit diff ci/run.sh",
                "cat <<'E' > a.sh\nmvn test\nE\necho \"wrote a.sh ($(wc -l < a.sh) lines)\""]
-    for c in (*(f"cat > a.sh <<'E'\ngit stash\nE\n{c}" for c in ('FOO=1 ./a.sh', 'FOO=1 ./A.sh', 'if ./a.sh; then ls; fi', 'nice ./a.sh', 'bash<a.sh')), 'glab mr merge 12 > --help',
+    for c in (*(f"cat > a.sh <<'E'\ngit stash\nE\n{c}" for c in ('FOO=1 ./a.sh', 'FOO=1 ./A.sh', 'nice ./a*', 'FOO=1 ./a"".sh', 'if ./a.sh; then ls; fi', 'nice ./a.sh', 'bash<a.sh')), 'glab mr merge 12 > --help', 'glab mr merge 12\n--help',
               'glab mr merge 12 -m a\\ --help', "cat > run.sh <<'EOF'\ngit stash\nEOF\nbash run.sh", "bash <<'END-X'\ngit stash\nEND-X"):
         assert run(c), c
     assert [c for c in refused if not run(c)] == []

@@ -957,7 +957,7 @@ class _CommandRules:
                 target = ws[j]
                 break
             cw = _cli_words(mr_j, mm.start('pre'))
-            if re.match(r'\s*(?:\d+\s+)?(?:--help|-h)(?=\s*(?:2>&1\s*)?(?:[|;&\r\n]|$))', mr_j[mm.end():]):   # the help call alone
+            if re.match(r'(?:[ \t]|\\\r?\n)*(?:\d+(?:[ \t]|\\\r?\n)+)?(?:--help|-h)(?=\s*(?:2>&1\s*)?(?:[|;&\r\n]|$))', mr_j[mm.end():]):   # the help call alone
                 continue
             repo, n = _opt_val(cw, ['-R', '--repo']) or next((w[2:].lstrip('=') for w in cw if re.match(r'-R.', w)), None), None
             u = host.mr_url_parts(_s(target))
