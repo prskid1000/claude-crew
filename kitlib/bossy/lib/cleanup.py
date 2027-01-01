@@ -334,8 +334,8 @@ def _cleanup(dry_run, if_due, quiet, worktrees_only, worktree_root, worktree_idl
                 gone(p, why)
             cap = float(params.num('cleanup.buildCacheMaxMB') or 0) * 2 ** 20
             done = {a.get('path') for a in actions if isinstance(a, dict)}   # a dry run lists and counts each folder once
-            for p in over_cap(bd, orph | running, cap, ctx.now.timestamp(), done):
-                if osp.relpath(p, bd).split(os.sep)[0] not in running_builds():   # one may have started since
+            for p in over_cap(bd, orph, cap, ctx.now.timestamp(), done):
+                if osp.relpath(p, bd).split(os.sep)[0] not in running_builds():   # asked per removal: one may have started since
                     gone(p, f'build cache over cleanup.buildCacheMaxMB ({int(cap / 2 ** 20)} MB)')
         for r in (p for p in _ls(paths.kit_path('qa-runs')) if osp.isdir(p) and old(p, 168)):   # QA run media: 7 d after report, 30 d without
             all_ = old(r, 720)

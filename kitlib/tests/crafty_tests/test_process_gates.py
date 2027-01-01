@@ -236,3 +236,25 @@ def test_a_repos_own_gate_mode_counts_only_when_stricter():
     cfg = lambda team, own: {'repos': [{'name': 'web', 'aliases': ['w']}], 'steps': {'dev': {'precheck': {'LINT': team}}, 'byRepo': {'w': {'steps.dev.precheck.LINT': own}}}}
     ask = lambda team, own, repo='grp/web': pg.repo_step('steps.dev.precheck.LINT', repo, cfg(team, own))
     assert [ask('warn', 'block'), ask('block', 'off'), ask('off', 'warn'), ask('warn', 'block', 'grp/api'), ask('warn', 'block', '')] == ['block', 'block', 'warn', 'warn', 'warn']
+
+
+def test_a_beat_ledger_names_the_merge_request_and_verb_of_a_host_read(kit_env, monkeypatch):
+    """A host read logs repo!MR (or its key) and the asking verb; a beat over the cap keeps its ledger."""
+    from _kit import adapters, log, params, paths
+    from crafty.lib import process_gates as pg
+    adapters.register('git-host', 'apifake2', {'mr.get': lambda a, v: {'iid': a.get('n')}})
+    monkeypatch.setattr(params, 'num', lambda k, d=None, c='': {'supervise.apiCallsPerBeat': 2}.get(k, d))
+    monkeypatch.setattr(params, 'add_obs', lambda *a, **k: None)
+    for k in ('KIT_API_LEDGER', 'KIT_API_BEAT', 'KIT_API_WHO'):
+        monkeypatch.delenv(k, raising=False)
+    monkeypatch.setitem(log.CALL, 'script', 'pokey.py')
+    monkeypatch.setitem(log.CALL, 'verb', 'deployed')
+    for n, over in ((3, True), (1, False)):
+        pg.start_api_beat()
+        for i in range(n):
+            adapters.invoke('git-host', 'apifake2', 'mr.get', {'repo': 'web', 'n': 7 + i})
+        adapters.invoke('git-host', 'apifake2', 'mr.get', {'repo': 'web', 'id': 5})
+        assert [c.split('\t')[1:] for c in pg.api_calls()[::n]] == [['web!7', 'pokey.py deployed'], ['web id=5', 'pokey.py deployed']]
+        assert (pg.api_beat_flag() is not None) is over and len(pg.API_TOP) == 1   # one caller, whatever it read
+    with open(paths.kit_path('cache') + '/api-over-budget.txt', encoding='utf-8') as fh:
+        assert fh.read().count('web!') == 3
