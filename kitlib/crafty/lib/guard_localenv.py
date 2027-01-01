@@ -3,8 +3,8 @@ deployed-env (K56): no hand change of a deployed env's config or runtime without
 synthetic data, scratch schema on a shared DB, big import, full dump or copied dependency / data tree; secrets: no command of an agent but kitty
 prints a file with secrets (_kit/private_files.py) or runs a SQL client with a password or a remote host; full-tests: no wide kit-tests run or whole product suite by an agent.
 Usage: imported by crafty.lib.guard (registers its rules at import). Exit codes: none (library).
-Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-313 secrets · L316-353 private files ·
-  L356-489 path words · L492-2189 private reads · L2192-2227 full-tests"""
+Sections: L21-30 helpers · L33-75 deployed-env · L77-175 large-writes · L177-315 secrets · L318-355 private files ·
+  L358-491 path words · L494-2191 private reads · L2194-2229 full-tests"""
 import functools
 import os
 import re
@@ -238,8 +238,10 @@ _NAMES_ONLY = re.compile(r'(?:^|\s)(?:--(?:services|volumes|images|profiles|netw
 
 def _env_print(cmd, raw):
     """The deny text of a command that prints environment values, else ''."""
-    for m in _SHELL_C.finditer(raw):   # sh -c '..': judged as its own command
-        if why := _env_print(x := next(filter(None, m.groups()), ''), x):
+    bare = re.sub(_g('_HS_RX'), ' ', re.sub(_g('_HD_RX'), ' ', raw))   # a here-doc note runs nothing
+    mask = re.sub(r'''(["'])(?:(?!\1).)*\1''', lambda q: q.group(0)[0] + '_' * (len(q.group(0)) - 2) + q.group(0)[0], bare, flags=re.S)
+    for m in _SHELL_C.finditer(bare):   # sh -c '..': judged as its own command, not where it is quoted text
+        if mask[m.start()] != '_' and (why := _env_print(x := next(filter(None, m.groups()), ''), x)):
             return why
     label = lambda t: re.sub(r'(;;|\bin\b)\s*\(?[\w|*.-]+\)', r'\1; ', t) if re.search(r'\besac\b', t) else t   # a case label runs nothing
     plain = re.sub(r"""(["'])(\^?\w+=?)\1""", r'\2', label(raw))   # env | grep '^KIT_': a quoted name judged as typed

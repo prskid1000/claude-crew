@@ -209,8 +209,12 @@ def test_token_printers_other_db_clients_and_small_false_refusals(tmp_path):   #
     for c in ('printenv PATH', 'printenv PWD', 'env A=1 python x.py', 'env | grep KIT_', 'env | cut -d= -f1', 'set -e', 'set -o pipefail', "docker inspect -f '{{.State.Status}}' web",
               "docker inspect --format='{{.Config.Image}}' web", 'docker compose config --services', 'docker compose ps', 'docker compose up config', 'git commit -m x', 'echo env',
               'echo ${env}', 'for env in dev qa; do echo ${env}; done', 'MODE=env; ls', 'foo --type=set', 'x.py --scope=env', 'case $1 in env) echo x;; set) echo y;; esac',
-              "env | grep '^KIT_'", 'env | wc -l', 'env | sort | cut -d= -f1', 'sh -c "echo ${env}"'):
+              "env | grep '^KIT_'", 'env | wc -l', 'env | sort | cut -d= -f1', 'sh -c "echo ${env}"',
+              'git log --grep "bash -c env"', 'echo "sh -c env"', "cat > n.md <<'E'\nbash -c 'env'\nE"):
         assert 'environment values' not in sec(c), c
+    from crafty.lib.guard import strip_data
+    for c in ("env | grep '^KIT_'", 'env | grep "^KIT_"'):   # the real guard hands cmd with its quotes emptied
+        assert not gl._env_print(strip_data(c), c), c
     assert all(pf.by_name(f) == 'holder' for f in ('/h/.config/gh/hosts.yml', 'C:/u/AppData/Roaming/GitHub CLI/hosts.yml', '/h/.config/glab-cli/config.yml', '/h/.m2/settings.xml', '/h/.m2/settings-security.xml'))
     assert not any(pf.by_name(f) for f in ('repo/config.yml', 'repo/settings.xml', 'repo/gh/notes.md', '/h/.m2/repository/a/b.pom'))
     watched = lambda **h: gl.check_secrets({'raw': 'grep -rn x .', 'cmd': 'grep -rn x .', 'hook': {'tool_name': 'Bash', 'agent_id': 'a', 'agent_type': 'devy', 'cwd': str(tmp_path), **h}})
