@@ -693,13 +693,20 @@ def test_a_timed_wait_ends(words, word):
     assert (at(0), at(8)) == ('waiting', 'due')
 
 
-@pytest.mark.parametrize('word,states', [('wait until 3pm', ('waiting', 'due')), ('wait until the boss is back', ('unclear', 'unclear'))])
-def test_a_wait_the_kit_cannot_time_asks(words, word, states):
-    """'3pm' is a time; an 'until' nobody can read is one confirmation, never a silent hold for good."""
+@pytest.mark.parametrize('word,state', [('wait until tomorrow. Owner chat {d} 09:58 IST', 'waiting'), ('wait until Monday (owner chat {d} 09:58)', 'waiting'),
+                                        ('wait until the boss is back (owner chat {d} 09:58)', 'unclear'), ('wait until {d}', 'unclear'), ('wait until 3:30pm', 'waiting')])
+def test_a_wait_the_kit_cannot_time_asks(words, word, state):
+    """The date of a source note is no day of the wait; an 'until' nobody can time is one confirmation, never a silent hold or an early end."""
     import datetime
     from bossy.lib import util
     from bossy.lib.deploy_supervise import deploy_holds, wait_clock
-    words.decide('record', gate='deploy', item='svc-test', question='Deploy svc-test?', answer=word, source='chat', by='owner', no_publish=True)
-    at = lambda days: (deploy_holds({'ready': ['svc-test (1 MR(s))']}, now=util.now() + datetime.timedelta(days=days)).get('svc-test') or {}).get('state')
-    assert (at(0) if states[0] == 'unclear' else 'waiting', at(8)) == states
-    assert (wait_clock('3 pm'), wait_clock('12:05 a.m.'), wait_clock('09:00'), wait_clock('20 min')) == ((15, 0), (0, 5), (9, 0), None)
+    la = util.now().astimezone()
+    words.decide('record', gate='deploy', item='svc-test', question='Deploy svc-test?', answer=word.format(d=la.date()), source='chat', by='owner', no_publish=True)
+    at = lambda now: (deploy_holds({'ready': ['svc-test (1 MR(s))']}, now=now).get('svc-test') or {}).get('state')
+    assert at(util.now() + datetime.timedelta(seconds=5)) == state
+    if '3:30pm' in word:
+        rt = la.replace(hour=15, minute=30, second=0, microsecond=0)
+        rt += datetime.timedelta(days=int(rt <= la))
+        assert (at(rt - datetime.timedelta(seconds=1)), at(rt)) == ('waiting', 'due')
+    assert [wait_clock(x) for x in ('3 pm', '12:05 a.m.', '09:00', '20 min', '9.05 pm', '9.10pm', '21:05 pm', '15:10 pm', '00:10 am', '3-4pm')] == [
+        (15, 0), (0, 5), (9, 0), None, (21, 5), (21, 10), (21, 5), (15, 10), (0, 10), (16, 0)]
