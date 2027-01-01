@@ -756,12 +756,14 @@ def test_gws_download_without_output_denied():
     assert [c for c in deny if not denied(c)] == [] and [c for c in allow if denied(c)] == []
     assert denied('"$G" drive files export --params x') and denied('G=gws; $G drive files export --params x') and denied('gws drive files export -o a.txt', kit)
     assert denied(f'cd {kit} && gws drive files export --output=a.txt')
+    assert denied('gws drive files EXPORT --params x')
     assert denied('x=$(echo $(gws drive files export --params x))') and denied(r'C:\tools\gws.exe drive files export --params x') and not denied('"$CLI" project files delete --id 3')
     assert not denied('"$G" drive files export -o D:/w/a.txt', kit) and not denied('gws drive files export -o a.txt') and not denied(f'cd D:/w && gws drive files export -o a.txt', kit) and not denied('$G drive files list')
 
 
 def test_an_unreadable_message_call_is_refused(monkeypatch, capsys):
     from bossy.lib import guard_sendmessage as gm
-    monkeypatch.setattr('sys.stdin', io.StringIO('{not json'))
-    gm.guard_sendmessage()
-    assert 'could not read this call' in capsys.readouterr().out
+    for bad in ('{not json', '[]', '"x"'):
+        monkeypatch.setattr('sys.stdin', io.StringIO(bad))
+        gm.guard_sendmessage()
+        assert 'could not read this call' in capsys.readouterr().out, bad
