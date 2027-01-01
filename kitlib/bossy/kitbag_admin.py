@@ -92,7 +92,7 @@ def cmd_setup(kit, fix):
     if need_setup:
         if fix:
             rc, o, e = kit_run(setup_ps, 'setup', timeout=kit_param('audit.stepTimeoutSec'), param='audit.stepTimeoutSec')
-            out('FIX' if rc == 0 else 'ACT', 'SETUP-INSTALL', 'bossy.py setup', '; '.join(need_setup) + ('' if rc == 0 else f' (bossy.py setup failed: {e[:200]})'))
+            out('FIX' if rc == 0 else 'ACT', 'SETUP-INSTALL', 'bossy.py setup', '; '.join(need_setup) + ('' if rc == 0 else f' (bossy.py setup failed: {(e.strip() or (o.strip().splitlines() or [""])[-1])[:200]})'))
         else:
             out('ACT', 'SETUP-INSTALL', kit, '; '.join(need_setup), f'python -X utf8 {setup_ps} setup')
     for ex_rel, loc_rel, what in PAIRS:
