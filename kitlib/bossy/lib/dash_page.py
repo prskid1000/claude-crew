@@ -1304,10 +1304,10 @@ PAGE_JS = (
     "var c0=d.querySelector('[data-sfx]');if(c0)c0.hidden=!fon();bx.value=S.getItem('kc-tgq')||'';bx.oninput=sq;sq()})();"
     # a header-only data-tsv: the rows come from the section's tables (the page carries each value once)
     "function tsv(b){var H=b.dataset.tsv.split('\\t'),o=[H.join('\\t')];b.closest('details').querySelectorAll('table.tkt').forEach(function(t){"
-    "var h=[].map.call(t.tHead.rows[0].cells,function(c){return c.textContent.toLowerCase()});[].forEach.call(t.tBodies[0].rows,function(r){if(!r.dataset.k)return;var k=r.cells[0],w=k.title.split(' · ');"
+    "var h=[].map.call(t.tHead.rows[0].cells,function(c){return c.textContent.toLowerCase()});[].forEach.call(t.tBodies[0].rows,function(r){if(!r.dataset.k)return;var k=r.cells[0],w=(k.title||k.dataset.tip||'').split(' · ');"
     "o.push(H.map(function(l,i){var j=h.indexOf(l),c;if(i==0)return k.dataset.s||r.dataset.k;if(l=='why')return w.slice(1).join(' · ');if(j<0)return '';"
     "c=r.cells[j].cloneNode(true);c.querySelectorAll('.sst').forEach(function(z){z.remove()});return c.textContent.trim().replace(/\\s+/g,' ')}).join('\\t'))})});"
     "return o.join('\\n')}d.querySelectorAll('[data-tsv]').forEach(function(b){b.onclick=function(x){x.preventDefault();x.stopPropagation();"
-    "navigator.clipboard.writeText(b.dataset.tsv.indexOf('\\n')<0?tsv(b):b.dataset.tsv).then(function(){b.textContent='copied'})}});var sp=JSON.parse(S.getItem('kc-sp')||'{}'),y=window.KC_Y=S.getItem('kc-y');S.removeItem('kc-sp');S.removeItem('kc-y');"
+    "navigator.clipboard.writeText(b.dataset.tsv.indexOf('\\n')<0?tsv(b):b.dataset.tsv).then(function(){say('copied')},function(){say('copy failed')});function say(t){var was=b.dataset.was=b.dataset.was||b.textContent;b.textContent=t;setTimeout(function(){b.textContent=was},2000)}}});var sp=JSON.parse(S.getItem('kc-sp')||'{}'),y=window.KC_Y=S.getItem('kc-y');S.removeItem('kc-sp');S.removeItem('kc-y');"
     "d.querySelectorAll('details.sec').forEach(function(s){s.querySelectorAll(SC).forEach(function(e,i){var v=sp[s.id+i];if(v){e.scrollTop=v[0];e.scrollLeft=v[1]}})});ca();if(y)scrollTo(0,+y)})()"
 )

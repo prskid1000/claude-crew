@@ -1,8 +1,8 @@
 """decide: owner decision pauses and standing rules management (actions: ask, list, answer, wait,
 watch, record, check, publish, rules. Records: <runtime>/decisions/<id>.json (schemaVersion 2), each write logged to decisions-log.
 Usage: bossy.py decide <action> [flags] (bossy SKILL.md). Exit codes: 0 ok · 1 not answered / no word / no such decision / REFUSED · 2 usage.
-Sections: L22-193 helpers · L196-318 ask · L321-399 list · L402-538 answer · L541-571 wait · L574-811 record · L814-1035 check ·
-  L1038-1093 verb"""
+Sections: L22-193 helpers · L196-328 ask · L331-409 list · L412-551 answer · L554-584 wait · L587-823 record · L826-1047 check ·
+  L1050-1105 verb"""
 import contextlib, datetime, functools, io, os, re, sys
 import os.path as osp
 from typing import Literal
@@ -207,6 +207,13 @@ def _rule_ended(rec):
     return next((rid for r in outcomes.read_standing_rules() if r.get('id') == rid and r.get('status') in ('revoked', 'rejected')), '')
 
 
+def _wake_askers(o, text):
+    """The asker of a decision and every agent whose same ask joined it."""
+    from _kit import wake
+    for name in dict.fromkeys([str(o.get('agent') or 'coordinator'), *(o.get('also') or [])]):
+        wake.post(name, 'decide-answer', None, text)
+
+
 def _repeat(d, q, task, item, gate, run=''):
     """An earlier ask of the same run on the same item: the same question answered (its answer stands; a rule's only while the rule is in force) or pending, or a
     pending scope ask in free words (one per area, the files joined); None = ask anew. A question of the form scope_form stays its own: joined, his plain yes
@@ -214,7 +221,7 @@ def _repeat(d, q, task, item, gate, run=''):
     Item ids (agent ids such as A) recur across runs and tasks: the run and, when both have one, the task must match too."""
     if gate in REPEAT_NEVER:
         return None
-    same = lambda o: (not run or o.get('run') == run) and ((o.get('task') == task) if task and o.get('task') else bool(item and o.get('item') == item))
+    same = lambda o: (not run or o.get('run') == run) and ((o.get('task') == task and not (item and o.get('item') not in ('', None, item))) if task and o.get('task') else bool(item and o.get('item') == item))
     for o in reversed(decisions.records(d)):
         if o.get('kind') == 'envfix' or o.get('gate') in REPEAT_NEVER or not same(o):
             continue
@@ -225,12 +232,15 @@ def _repeat(d, q, task, item, gate, run=''):
     return None
 
 
-def _repeat_say(d, o, q, mrs=(), no_publish=False):
+def _repeat_say(d, o, q, mrs=(), no_publish=False, agent=''):
     """Print the earlier ask's state; a new scope question joins the pending one (record, contracts note, tracker list), so the
     owner's one answer covers only files the owner was shown."""
     if o.get('status') == 'answered':
         print(f"DECISION {o['id']} ANSWERED by {o.get('by') or '?'} (the same ask, asked before): {o.get('answer')}. Wait: bossy.py decide wait -Id {o['id']}")
         return 0
+    if agent and agent not in (o.get('agent'), *(o.get('also') or [])):   # the answer wakes it too
+        o['also'] = [*(o.get('also') or []), agent]
+        _save(d, o)
     if _bare(q) not in _bare(o.get('ask') or o.get('question')):
         o.update(question=f"{o.get('question')} Also: {q}", ask=f"{o.get('ask') or ''} Also: {q}".strip(),
                  mrs=list(dict.fromkeys(list(o.get('mrs') or []) + [util.mr_ref(m) for m in mrs])))
@@ -263,7 +273,7 @@ def _ask(d, a):
     shown = (f'Today: {ctx}. ' if a['context'] else '') + q.strip() + (f" Not sure? The default is {a['recommend']}." if a['kind'] == 'decision' and a['recommend'] and not a['fyi'] else '')
     task = util.norm_task(a['task']) if a['task'] else (util.norm_task(a['item']) if a['item'] and util.norm_task(a['item']) else '')
     if a['kind'] != 'envfix' and (prev := _repeat(d, q, task, a['item'], a['gate'], a['run'])):
-        return _repeat_say(d, prev, q, config.split_list(a['mrs']), a['no_publish'])
+        return _repeat_say(d, prev, q, config.split_list(a['mrs']), a['no_publish'], a['agent'])
     from crafty.lib import task_items
     o = {'id': task_items.new_name('envfix' if a['kind'] == 'envfix' else 'dec', q, d, cap=16), 'kind': a['kind'], 'run': a['run'],
          'agent': a['agent'], 'item': a['item'], 'question': q, 'options': opts, 'recommend': a['recommend'], 'blocking': not a['fyi'],
@@ -447,6 +457,10 @@ def _answer(d, a, crew):
     if not ans:
         print('usage: decide answer -Id <id> -Answer "<words>" [-Supersedes <ids>] [-Link <plan url>] [-NoPublish]')
         return 2
+    if o.get('usedAt') and o.get('status') == 'answered':   # the used mark would stay: the new word would not count
+        print(f"REFUSED decide answer: {i} was already used by {o.get('usedBy')} at {o.get('usedAt')}; a new word is its own record: "
+              f"bossy.py decide record -Gate {o.get('gate') or '<gate>'} -Item {o.get('item') or '<item>'} -Question '<asked>' -Source chat|askuser -Answer '<words>'")
+        return 1
     if o.get('kind') == 'envfix' and not re.match(r'(?i)\s*(done|cannot)\b', ans):   # the run reads the first word: only done lets it go on
         print(f"REFUSED decide answer: {i} is an ENV-FIX; -By <fixer> -Answer 'done: <what>' or 'cannot: <why>'")
         return 1
@@ -479,8 +493,7 @@ def _answer(d, a, crew):
     _say_merges(o, was)
     if o.get('gate') in WORD_GATES and o.get('kind') != 'envfix' and word_kind(o) == 'unclear':
         print(f'CONFIRM {confirm_text(o)}')
-    from _kit import wake
-    wake.post(str(o.get('agent') or 'coordinator'), 'decide-answer', None, f'{i}: {ans}')
+    _wake_askers(o, f'{i}: {ans}')
     opts = o.get('options') or []
     labels = ' '.join(str(x.get('label') or '') for x in opts if isinstance(x, dict))
     is_scope = o.get('gate') == 'scope' or bool(re.search(r'\boutside\b[^.?]{0,60}\b(area|paths?|scope)\b|\bscope[- ]?(ok|word|record)\b', f"{o.get('question') or ''} {labels}", re.I))
@@ -631,7 +644,7 @@ def full_suite_word(did):
     at = util.parse_at((o or {}).get('answeredAt'))
     age = util.now().timestamp() - at.timestamp() if at else -1
     return bool(o and o.get('item') == 'full-suite' and o.get('gate') == 'other' and o.get('status') == 'answered' and o.get('source') != 'rule'
-                and not re.search(_crew_rx(), str(o.get('by') or '')) and not re.match(NEG_RX, str(o.get('answer') or '')) and 0 <= age < 12 * 3600 and not decisions.no_word(o, paths.main_clone()))
+                and not re.search(_crew_rx(), str(o.get('by') or '')) and plain_yes(o.get('answer'), o.get('options')) and 0 <= age < 12 * 3600 and not decisions.no_word(o, paths.main_clone()))
 
 
 def _withdraw(d, a, crew):
@@ -666,8 +679,7 @@ def _withdraw(d, a, crew):
         _end_copies(d, o)
         _say_merges(o)
     elif was == 'pending' and not decisions.caller()['agent']:   # its asker may be waiting; who takes back its own question knows
-        from _kit import wake
-        wake.post(str(o.get('agent') or 'coordinator'), 'decide-answer', None, f"{a['id']}: withdrawn{f' ({why})' if (why := a['rationale']) else ''}")
+        _wake_askers(o, f"{a['id']}: withdrawn{f' ({why})' if (why := a['rationale']) else ''}")
     return 0
 
 
@@ -1042,7 +1054,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
            question='', options: list = None, recommend='', contracts='', id_='', answer='', by='owner', max_minutes: float = 4, pending=False,
            json_=False, fyi=False, ask=False, max_: int = 4, kind: Literal['decision', 'envfix'] = 'decision', task='', mrs: list = None, commit='',
            parent_id='', rationale='', gate='', source: Literal['', 'askuser', 'chat', 'coordinator'] = '', max_hours: int = 12, use=False, supersedes: list = None,
-           link='', no_publish=False, propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level='', repo='', list_='', branch='', files=''):
+           link='', no_publish=False, until='', propose=False, approve='', revoke='', context='', diagnostic='', rule='', pick_rx='', text='', level='', repo='', list_='', branch='', files=''):
     """Execute a `bossy decide` action (ask, list, answer, wait, watch, record, check, publish, rules)."""
     cli.machine_level(level, 'log')
     d = paths.kit_path('decisions', create=True)
@@ -1064,7 +1076,7 @@ def decide(action: Literal['ask', 'list', 'answer', 'wait', 'watch', 'record', '
         return _answer(d, a, crew)
     from bossy.lib import outcomes
     if action == 'rules':
-        rc = outcomes.standing_rules(propose=propose, approve=approve, revoke=revoke, by=by, json_=json_, rule=rule, pick=pick_rx, text=text)
+        rc = outcomes.standing_rules(propose=propose, approve=approve, revoke=revoke, by=by, json_=json_, rule=rule, pick=pick_rx, text=text, until=until)
         if isinstance(rc, int):   # it printed its lines and returned the exit code
             return rc
         util.emit(rc)

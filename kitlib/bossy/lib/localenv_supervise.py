@@ -572,7 +572,7 @@ def supervise_flags_local_env(auto_fix=False, sw=None):
     for ev in envs:
         for s in (s for s in ev.get('services') or [] if s.get('state') == 'up (adopted)'):
             out.append(_watch(f"UNKNOWN: {ev['env']} {s['service']} port {s.get('port')} is served by a process the kit did not start", f"stop it or change the port (envy.py status -Env {ev['env']})"))
-    return out + log_spikes(envs, auto_fix, sw)
+    return out + ([] if se else log_spikes(envs, auto_fix, sw))   # unread state: a test's lease is unseen, the lines wait
 
 
 def _kept(f):

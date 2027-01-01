@@ -74,6 +74,8 @@ def test_plain_words():
     assert say('ORPHAN: half-web: pool slot shop-web-Kestrel-f-x (f/x), idle 9 min: wip: pushed') == 'Work without an agent: half-web'
     assert say('DECISION dec-a: Add an FYI line to the customer mail?') == '1 question waits for your answer'
     assert say('DECISION 2 FYI: dec-a, dec-b') == '2 notes for you to read'
+    assert say('HUNG CALL web-db: no answer for 42 min') == 'Web-db has not answered for 42 min, work waits on it' and fw.plain({'what': 'HUNG CALL x: no answer for 5 min'})[1] == 'The coordinator gets it going again'
+    assert say('NEEDS CANCEL web!4: the owner said no') == 'The scheduled merge of web!4 must be cancelled'
     assert say('DECISION 1 FYI: done') == '1 note for you to read' and say('auto-fixed: stopped x') == 'Stopped x'
     assert say('SETTINGS: a.b default -> 2.25') == 'The kit changed a setting to what it measured' and 'x.json' in say('state file x.json: unlisted shape')
     s, nxt, known = fw.plain({'what': 'kit tests (full): 1 failure(s)'})

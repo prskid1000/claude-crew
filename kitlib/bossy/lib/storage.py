@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-36 helpers · L39-659 storage · L662-708 verb · L711-865 orphans · L868-921 starts · L924-1098 logs
+Sections: L22-36 helpers · L39-659 storage · L662-708 verb · L711-865 orphans · L868-921 starts · L924-1103 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -930,6 +930,11 @@ def _by(o, keys, i):
     return o.get(keys[i]) if i < len(keys) else None
 
 
+def _log_keeps(sn, o):
+    """A line that never rolls out: a retired lesson; a standing rule's approval line (decide_rules.rule_in_force reads it)."""
+    return sn == 'signals' and o.get('kind') == 'retired' or sn == 'decisions-log' and str(o.get('event')).startswith('rule-')
+
+
 def log_trim(dry_run=False, now=None):
     """Trim aged log streams -> [{stream, rolled, kept, days}]."""
     now = now or util.now()
@@ -962,7 +967,7 @@ def log_trim(dry_run=False, now=None):
                 except ValueError:
                     o = None
                 at = util.parse_at((o or {}).get('at')) if isinstance(o, dict) else None
-                if not at or at >= cut or (sn == 'signals' and o.get('kind') == 'retired'):
+                if not at or at >= cut or _log_keeps(sn, o):
                     keep.append(ln)
                 else:
                     old.append(o)
@@ -975,7 +980,7 @@ def log_trim(dry_run=False, now=None):
                         o = json.loads(ln)
                     except ValueError:
                         o = None
-                    if kb > cap / 2 and isinstance(o, dict) and util.parse_at(o.get('at')) and not (sn == 'signals' and o.get('kind') == 'retired'):
+                    if kb > cap / 2 and isinstance(o, dict) and util.parse_at(o.get('at')) and not _log_keeps(sn, o):
                         old.append(o)
                         kb -= len(ln.encode('utf-8')) + 1
                     else:

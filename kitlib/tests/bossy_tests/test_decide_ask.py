@@ -522,6 +522,34 @@ def test_only_the_main_session_writes_down_a_persons_word(kit_env, monkeypatch, 
     assert [r.get('recordedBy', {}).get('session') for r in decide_rules.read_standing_rules()] == ['5e55-1', 'unknown']
 
 
+def test_repeat_used_and_full_suite_words(kit_env, capsys):
+    import os
+    from _kit import paths
+    dd = paths.kit_path('decisions', create=True)
+    said = lambda *a, **k: (decide.decide(*a, **k), capsys.readouterr().out)
+    ask = lambda agent, item: said('ask', agent=agent, item=item, run='r', task='86abc', question='Keep it?', context='today: it stays; a run asks', options=['A: Yes, keep — the page stays for every user', 'B: No, drop — users lose the page today'], recommend='A', no_publish=True)[1]
+    first = ask('devy-1', 'BILL-1').split('DECISION ')[1].split()[0]
+    assert 'asked before' not in ask('devy-2', 'BILL-2')   # another item: its own question
+    assert 'asked before' in ask('devy-3', 'BILL-1') and jsonio.read_json(osp.join(dd, f'{first}.json'))['also'] == ['devy-3']
+    assert said('answer', id_=first, answer='yes', no_publish=True)[0] == 0
+    for agent in ('devy-1', 'devy-3'):
+        from _kit import wake
+        assert any(f.startswith(f'{agent}.') and first in open(osp.join(wake.wake_dir(), f), encoding='utf-8').read() for f in os.listdir(wake.wake_dir())), agent
+    f = osp.join(dd, f'{first}.json')
+    jsonio.write_state(f, {**jsonio.read_json(f), 'usedAt': '2027-01-01T00:00:00Z', 'usedBy': 'opsy-1'}, 2)
+    code, out = said('answer', id_=first, answer='yes', no_publish=True)
+    assert code == 1 and 'already used' in out and 'decide record' in out
+    rec = said('record', gate='other', item='full-suite', question='May the full suite run now?', answer='yes', source='chat', no_publish=True)[1].split('RECORDED ')[1].split()[0]
+    f = osp.join(dd, f'{rec}.json')
+    base = jsonio.read_json(f)
+    from _kit import log
+    for word, ok in (('yes', True), ('later', False), ('never', False), ('wait until tonight', False), ('only the bossy tests', False), ('do not run it', False)):
+        r = {**base, 'answer': word}
+        jsonio.write_state(f, r, 2)
+        log.write_log('decisions-log', 'answered', r)
+        assert decide.full_suite_word(rec) == ok, word
+
+
 def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys, monkeypatch):
     """A decision file made or changed by hand has no line in the decisions log: decide check takes no yes from it, a no still holds."""
     from _kit import decisions, paths
@@ -544,6 +572,9 @@ def test_a_record_no_verb_wrote_is_no_word(kit_env, capsys, monkeypatch):
     said_no = jsonio.read_json(osp.join(dd, f'{n}.json'))
     jsonio.write_state(osp.join(dd, f'{n}.json'), {**said_no, 'answer': 'yes'}, 2)   # the log still holds his No
     assert decide.decide('check', gate='deploy', item='svc-x') == 1
+    assert decide.decide('check', id_=i, gate='deploy', item='svc-x') == 1   # the older yes by its id
+    jsonio.write_state(osp.join(dd, f'{n}.json'), {**said_no, 'answer': 'yes', 'answeredAt': '2030-01-01T00:00:00Z'}, 2)
+    assert decide.decide('check', gate='deploy', item='svc-x') == 1   # its time changed too
     capsys.readouterr()
     jsonio.write_state(osp.join(dd, f'{n}.json'), said_no, 2)
     decide.decide('withdraw', id_=n), capsys.readouterr()   # his No taken back: a removed file alone leaves it standing (the log holds it)

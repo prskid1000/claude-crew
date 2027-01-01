@@ -2,7 +2,7 @@
 the unfolded row). One rule per flag form; test_dash_tabs reads every flag the kit's code can raise and fails on one without a rule.
 Usage: imported by dash_tabs; no CLI of its own. Exit codes: none (library).
 
-Sections: L180-184 _n · L187-206 _fill · L209-214 tidy · L217-231 plain"""
+Sections: L181-185 _n · L188-207 _fill · L210-215 tidy · L218-232 plain"""
 import re
 
 KIT, CO, NONE = 'A kit agent repairs it', 'The coordinator handles it', 'Nothing to do'
@@ -52,6 +52,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^LAG ' + T, 'Task {t} is behind its merged work in the tracker', 'The coordinator moves it on'),
     (r'^LAG', 'A task is behind its merged work in the tracker', 'The coordinator moves it on'),
     (r'^NEEDS REVIEW ' + T, '{t} changed after its review', 'It is reviewed again'),
+    (r'^NEEDS CANCEL ' + T, 'The scheduled merge of {t} must be cancelled', 'The coordinator cancels it'),
     (r'^CONFIG', 'The kit does not know where a task belongs', KIT),
     (r'^ATTENTION .*no testing-doc link', 'A task has no link to its test guide: {id}', 'The link is added'),
     (r'^DANGLING ' + T, 'The fix for task {t} was sent to work that no longer exists', 'The coordinator sends it again'),
@@ -81,7 +82,7 @@ RULES = [(re.compile(p, re.S), w, a) for p, w, a in (
     (r'^USAGE LIMIT ', 'Several agents stopped at once, most likely at the usage limit', 'The coordinator starts them again'),
     (r'^STUCK ' + T, 'Agent {t} made no progress for a while', 'The coordinator wakes or replaces it'),
     (r'^STALLED: ' + T, 'Agent {t} waits and nothing will wake it', 'The coordinator wakes it'),
-    (r'^HUNG CALL ' + T, 'Agents wait for {t}, it does not answer', 'The coordinator connects it again'),
+    (r'^HUNG CALL ' + T + r': no answer for ' + N, '{t} has not answered for {n} min, work waits on it', 'The coordinator gets it going again'),
     (r'^WAKE UNREAD: ' + N, '{n} {n:message|messages} to the coordinator not read yet', CO),
     (r'^WAIT OVER CAP: ' + T, 'Agent {t} waits longer than allowed', 'The coordinator looks at it'),
     (r'^DUPLICATE agent ' + T, 'Agent {t} runs twice', 'The newer copy is stopped'),

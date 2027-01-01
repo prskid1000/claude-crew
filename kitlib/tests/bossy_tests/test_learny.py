@@ -10,6 +10,17 @@ import pytest
 from bossy.lib import outcomes
 
 
+def test_the_first_verdict_of_one_judged_file_wins(kit_env, tmp_path):
+    from bossy.lib import learny, outcomes
+    it = [{'src': 'signal', 'key': k, 'sig': k, 'n': 2} for k in ('one', 'two')]
+    outcomes.ledger_merge(it, outcomes._at('2026-12-05T10:00Z'))
+    a, b = it[0]['id'], it[1]['id']
+    rj = tmp_path / 'r.json'
+    rj.write_text(json.dumps({'applied': [{'edit': f'x [{a}]'}], 'rejected': [{'why': f'not like [{a}]', 'signal': f'[{b}]'}]}), encoding='utf-8')
+    assert learny.ledger_judge(str(rj), 'r', outcomes._at('2026-12-06T10:00Z')) == 2
+    assert [outcomes.ledger_read()[i]['verdict'] for i in (a, b)] == [learny.LEDGER_VERDICT['applied'], learny.LEDGER_VERDICT['rejected']]
+
+
 def test_a_should_fix_of_an_earlier_head_survives_the_next_review(kit_env, tmp_path):
     from bossy.lib import learny
     fj = tmp_path / 'f.json'
@@ -19,6 +30,17 @@ def test_a_should_fix_of_an_earlier_head_survives_the_next_review(kit_env, tmp_p
         assert learny.learny_part('learny-9', 'review', '', '', '', '', str(fj)) == 0
     learny._owe_findings(learny.jsonio.read_json(learny.state_file('learny-9')), 'b' * 40)
     assert [x.split(' · ')[0].split()[-1] for x in learny.open_todos()] == ['learny-9-aaaaaaa-f1']
+
+
+def test_a_run_that_adopts_a_branch_takes_its_open_findings(kit_env, monkeypatch):
+    from bossy.lib import learny
+    learny.part_write('learny-9', 'commit', 'a' * 40, 1)
+    learny.part_write('learny-9', 'review', 'a' * 40, 1, findings=[{'id': 'f1', 'sha': 'a' * 40, 'state': 'open', 'severity': 'should-fix'}])
+    learny.part_write('learny-8', 'prep', 'q', adopts='learny-9')
+    said = {'rev-parse HEAD': 'c' * 40, 'rev-parse --abbrev-ref HEAD': 'kit/x', 'rev-list --count origin/main..HEAD': '1'}
+    monkeypatch.setattr(learny.proc, 'run_exe', lambda exe, a=(), **k: type('R', (), {'out': said.get(' '.join(a[2:]), '')})())
+    assert learny.learny_part('learny-8', 'commit', 'w', 'kitty-1', 's', '', '') == 0
+    assert [x['id'] for x in learny.jsonio.read_json(learny.state_file('learny-8'))['findings']] == ['f1']
 
 
 def _st(res, typ, role, err='', at='2026-12-05T10:00', mrs=()):

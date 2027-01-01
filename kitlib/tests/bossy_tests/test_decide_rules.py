@@ -132,6 +132,19 @@ def test_rules_reach_a_step_through_ask_not_a_rules_file(kit_env, monkeypatch):
         assert named() == want, verb
 
 
+def test_a_rule_with_an_end_stops_there(kit_env, monkeypatch, capsys):
+    text = 'Until Friday deploy the label change to the staging host'
+    assert outcomes.standing_rules(text=text) == 1 and '-Until' in capsys.readouterr().out and not outcomes.read_standing_rules()
+    assert outcomes.standing_rules(text=text, until='Friday') == 2
+    assert outcomes.standing_rules(text=text, until='2027-03-05') == 0
+    ask = {'kind': 'decision', 'question': 'Deploy the label change to the staging host?'}
+    monkeypatch.setenv('KIT_NOW', '2027-03-05T20:00:00')
+    got = outcomes.guidance_lines(ask)
+    assert len(got) == 1 and 'word of 20' in got[0], got
+    monkeypatch.setenv('KIT_NOW', '2027-03-06T08:00:00')
+    assert outcomes.guidance_lines(ask) == []
+
+
 WEB, T, RUN = 'Waive the local tests for the web and the app?', 'Waive the local test of T1 and T2?', [{'key': 'A', 'label': 'Run it'}, {'key': 'B', 'label': 'Waive it'}]
 Q, C, OPTS = 'Waive the local test for X?', 'Colour?', [{'key': 'A', 'label': 'No, run the local test'}, {'key': 'B', 'label': 'Yes, waive it'}]
 
@@ -239,3 +252,27 @@ def test_workflow_config_names_the_rule(kit_env, kit_conf, monkeypatch):
     assert rec('rule-env') == '' and all(rec(x).startswith('REFUSED') for x in ('rule-css', 'rule-deploy', 'rule-no', 'rule-prod', 'rule-scope', 'rule-other'))
     kit_conf({'steps': {'buildy': {'localWaiverRule': 'rule-css, rule-guide'}}})   # a named list wins
     assert outcomes.local_waiver_rules() == ['rule-css', 'rule-guide'] and rec('rule-env').startswith('REFUSED') and rec('rule-guide') == ''
+
+
+def test_an_approved_rule_counts_only_as_approved(kit_env, capsys, monkeypatch):
+    """The approval line outlives the log trim and says what was approved: a rule changed by hand afterwards counts nowhere and is listed so."""
+    import datetime as dt
+    from bossy.lib import storage
+    monkeypatch.setattr(decide_rules, 'RULE_LOG_FROM', '2026-01-01')
+    outcomes.save_standing_rules([{'id': 'rule-w', 'status': 'proposed', 'gate': 'proof', 'question': 'Waive the local test proof?', 'answer': 'yes', 'auto': True, 'askId': 'd-9'}])
+    outcomes.standing_rules(approve='rule-w')
+    storage.log_trim(now=dt.datetime.now(dt.timezone.utc) + dt.timedelta(days=400))
+    live = lambda: decide_rules.rule_in_force(outcomes.read_standing_rules()[0])
+    edit = lambda **k: outcomes.save_standing_rules([{**outcomes.read_standing_rules()[0], **k}])
+    assert live()
+    edit(answer='yes, always')
+    assert not live()
+    capsys.readouterr()
+    outcomes.standing_rules()
+    assert 'NOT IN FORCE rule-w' in capsys.readouterr().out
+    edit(answer='yes')
+    assert live()
+    edit(status='proposed')
+    outcomes.set_standing_rule_answer('d-9', 'B', 'owner')   # asked again, rejected
+    edit(status='approved')
+    assert not live()

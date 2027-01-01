@@ -515,10 +515,11 @@ def test_local_env_queued_agent_waits_and_idle_log_spikes(kit_env):
 
 def test_local_env_flag_once_past_an_unread_status(kit_env, monkeypatch):
     """A dead train and expired marks flag once: a status that could not be read between two sweeps does not bring them back."""
+    looked = []
     from _kit import jsonio, paths, proc
     from bossy.lib import localenv_supervise as le
     jsonio.write_atomic(osp.join(paths.kit_path('localenv', create=True), 'rm.json'), '{}')
-    for n, v in (('_has_local', lambda: True), ('_background', lambda *a: []), ('log_spikes', lambda *a: []), ('dep_source_flags', lambda: [])):
+    for n, v in (('_has_local', lambda: True), ('_background', lambda *a: []), ('log_spikes', lambda *a: looked.append(1) or []), ('dep_source_flags', lambda: [])):
         monkeypatch.setattr(le, n, v)
     good = json.dumps([{'env': 'rm', 'services': [], 'trainDead': {'id': 't1', 'phase': 'build', 'why': 'x'}, 'marks': {'expired': ['m1'], 'baseline': 'b', 'binlogDays': 30}}])
     seen = []
@@ -526,6 +527,7 @@ def test_local_env_flag_once_past_an_unread_status(kit_env, monkeypatch):
         monkeypatch.setattr(le, 'read_env_status', lambda sw, out=out, code=code: proc.ExeResult(code, out, '', code < 0))
         seen.append([f['what'].split(':')[0] for f in le.supervise_flags_local_env() if 'what' in f])
     assert seen == [['TRAIN STALLED', 'MARKS EXPIRED'], ['LOCAL ENV STATUS unread this sweep'], []]
+    assert len(looked) == 2   # unread: a running test's lease is unseen, so the log lines wait, unjudged
 
 
 def test_a_service_restarts_when_its_database_is_back_and_never_while_it_runs(kit_env, monkeypatch):

@@ -2,7 +2,7 @@
 issue group across retros), the run record and the ship job (moved from outcomes.py; outcomes re-exports the names).
 Usage: library of bossy.py verb learny (run_learny) and kit_admin upkeep; no CLI of its own. Exit codes: none (library); run_learny
 returns the verb's code.
-Sections: L21-592 learny · L595-773 the issue ledger · L776-1073 the run record
+Sections: L21-592 learny · L595-774 the issue ledger · L777-1074 the run record
 """
 import contextlib, datetime, glob, json, os, re, subprocess, sys, time
 import os.path as osp
@@ -680,11 +680,12 @@ def ledger_judge(file, retro, at):
     j = jsonio.read_json(file)
     if not isinstance(j, dict):
         return 0
-    rows, n = ledger_read(), 0
+    rows, n, seen = ledger_read(), 0, set()
     for k, v in LEDGER_VERDICT.items():
         for e in _list(j.get(k)):
             for i in re.findall(LEDGER_ID, json.dumps(e)):
-                if i in rows:
+                if i in rows and i not in seen:   # the first verdict of one file wins: a later entry only refers to the group
+                    seen.add(i)
                     if rows[i].get('status') == 'fixed' and _s(rows[i].get('judgedAt')) >= _stamp(at):
                         continue   # shipped after this prep
                     rows[i].pop('again', None)
@@ -880,7 +881,7 @@ def learny_part(run, part, wt, agent, session, items, file):
         return 0
     old = jsonio.read_json(state_file(s['adopts'])) if s.get('adopts') else None
     owed = list(dict.fromkeys([x.strip() for x in items.split(',') if x.strip()] + s['owed'] + ((old or {}).get('owed') or [])))
-    part_write(run, 'commit', sha, br, owed=owed, claim={'n': 1, 'agent': agent, 'session': session}, place=place,
+    part_write(run, 'commit', sha, br, owed=owed, findings=s['findings'] or [x for x in (old or {}).get('findings') or [] if x.get('state') == 'open'], claim={'n': 1, 'agent': agent, 'session': session}, place=place,
                now={'next': 'review', 'why': ''}, effects=[])   # the old commit's job has its result
     if old:
         part_write(s['adopts'], now={'next': 'none', 'why': f'went on in {run}'}, owed=[], place={})

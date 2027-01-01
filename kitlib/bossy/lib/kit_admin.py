@@ -3,9 +3,9 @@ the land line's pre-push gate, health and setup lines (weekly audit, mirrors, or
 state-lint supervise flag.
 Usage: bossy.py prepush (stdin: git's pre-push lines) | precommit | health.
 Exit codes: 0 ok · 1 blocked (prepush, precommit) · 2 usage.
-Sections: L18-63 helpers · L66-83 health · L86-154 mirrors · L157-323 org layer · L326-415 browser policy · L418-700 impact gate ·
-  L703-838 prepush · L841-878 land · L881-994 weekly tests · L997-1025 state lint · L1028-1112 precommit ·
-  L1115-1385 health verb · L1388-1407 moved"""
+Sections: L18-63 helpers · L66-83 health · L86-154 mirrors · L157-323 org layer · L326-415 browser policy · L418-701 impact gate ·
+  L704-839 prepush · L842-879 land · L882-995 weekly tests · L998-1026 state lint · L1029-1113 precommit ·
+  L1116-1386 health verb · L1389-1408 moved"""
 import ast, contextlib, datetime, functools, glob, importlib, json, os, re, shutil, subprocess, sys, threading, time
 import os.path as osp
 
@@ -417,9 +417,10 @@ def setup_lines_browser(undo=False, clean=False):
 
 # ---- impact gate: a kit/* branch commits only files its impact receipts cover (same blob); a push to main also needs their areas green
 def impact_ok_answered(ok):
-    """KIT_IMPACT_OK=<decision id> counts only when that decision is answered by a person (not a crew agent)."""
+    """KIT_IMPACT_OK=<decision id> counts only when that decision is answered with a plain yes by a person (not a crew agent)."""
+    from bossy.lib.decide import plain_yes
     dk = jsonio.read_json(osp.join(main_path('decisions'), f'{ok}.json')) if re.fullmatch(r'[\w.-]+', ok or '') else None
-    return isinstance(dk, dict) and dk.get('status') == 'answered' and not re.match(crew_rx(), str(dk.get('by') or '')) and not decisions.no_word(dk, paths.main_clone())
+    return isinstance(dk, dict) and dk.get('status') == 'answered' and plain_yes(dk.get('answer'), dk.get('options')) and not re.match(crew_rx(), str(dk.get('by') or '')) and not decisions.no_word(dk, paths.main_clone())
 
 
 def impact_gate(stage, blobs, tree='', sha=''):
@@ -446,7 +447,7 @@ def impact_gate(stage, blobs, tree='', sha=''):
     ok = os.environ.get('KIT_IMPACT_OK', '')
     if ok:
         if not impact_ok_answered(ok):
-            return hits + [f'IMPACT      KIT_IMPACT_OK={ok} names no answered owner decision (bossy.py decide ask, the owner answers)']
+            return hits + [f'IMPACT      KIT_IMPACT_OK={ok} names no owner decision answered yes (bossy.py decide ask, the owner answers)']
         lf = osp.join(main_path('audit'), clock.now().date().isoformat(), 'guard.jsonl')
         util.append_jsonl(lf, dict(at=paths.kit_stamp(), event='kit-impact-ok', decision=ok, stage=stage, branch=br, files=list(blobs)))
         print(f'pre-{stage}: impact gate skipped: KIT_IMPACT_OK={ok} (logged)')

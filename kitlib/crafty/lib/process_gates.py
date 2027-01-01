@@ -3,7 +3,7 @@ devtools.py runs process_gate and process_docs over its own config. steps.policy
 (payload JSON on stdin, exit 0 = pass, stdout = why). Callers: bossy decide (rec_list, word_block, format_word_pin, env_word_hint, watch_decisions: they return lines, never print).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library); set-status refusals raise.
 Sections: L18-79 steps · L82-175 merge order · L178-422 gate · L425-587 process docs · L590-604 waits · L607-661 api budget ·
-  L664-1151 deploy words
+  L664-1157 deploy words
 """
 import contextlib, datetime as dt, glob, json, os, os.path as osp, re, time
 from urllib.parse import unquote
@@ -778,8 +778,11 @@ def word_answers(recs, gate, keep=''):
     from _kit import log
     from bossy.lib.decide import _negative
     gates = ('merge', 'premerge') if gate in ('merge', 'premerge') else (gate,)
-    filed, aged = {(r.get('id'), k) for r in recs if r.get('status') != 'pending' and (_negative(r) or not re.search(config.crew_rx(), str(r.get('by') or ''))) for k in (r.get('answeredAt'), (r.get('question'), r.get('item')))}, {}   # an aged-out id is given again; the same question on the same item = its answer corrected
+    filed, aged = {(r.get('id'), k) for r in recs if r.get('status') != 'pending' and (_negative(r) or not re.search(config.crew_rx(), str(r.get('by') or ''))) for k in (r.get('answeredAt'), (r.get('question'), r.get('item')))}, {}
+    last = {}   # an aged-out id is given again; the same question on the same item = its answer corrected
     for l in log.read_log(['decisions-log'], dt.datetime.now() - dt.timedelta(days=params.num('deploy.wordsDays'))):
+        if l.get('event') in ('answered', 'withdrawn'):
+            last[l.get('id')] = l
         if l.get('event') == 'withdrawn':
             aged = {k: r for k, r in aged.items() if k[0] != l.get('id') or l.get('answeredAt', k[1]) != k[1]}
         elif l.get('event') == 'answered' and not {(l.get('id'), l.get('answeredAt')), (l.get('id'), (l.get('question'), l.get('item')))} & filed:
@@ -791,6 +794,9 @@ def word_answers(recs, gate, keep=''):
         crew = re.search(config.crew_rx(), str(r.get('by') or ''))
         if not r.get('gate') and (keep and str(r.get('id')).lower() == str(keep).lower() or not crew and re.search(WORD_ASKS[gates[0]], str(r.get('question') or ''))):
             r = {**r, 'gate': gate, 'noGate': True, 'item': re.sub('^scope-', '', str(r.get('item') or ''))}   # 'scope-web!7': the MR
+        l = last.get(r.get('id')) or {}
+        if l.get('event') == 'answered' and not _negative(r) and _negative(n := {**r, 'answer': l.get('answer')}):   # changed by hand: the log's No holds
+            r = n
         if r.get('gate') in gates and (not crew or _negative(r)):
             out.append(r)
     return out
