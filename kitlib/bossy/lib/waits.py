@@ -101,7 +101,7 @@ def deploy_idle(now, min_):
                 if got is None and i.get('branch') and i.get('kind') in ('ci-job', 'branch-mr') and calls < 4:
                     calls += 1
                     got = ran(i)
-                new = sorted(((at, khost.ci_state(str(r.get('status')))) for r in got or [] if r and khost.ci_word(str(r.get('status'))) != 'manual'
+                new = sorted(((at, khost.ci_state(str(r.get('status')))) for r in got or [] if r and khost.ci_word(str(r.get('status'))) not in ('manual', 'skipped')
                               and (at := util.parse_at(r.get('updated_at'))) and at > fin), reverse=True)
                 if any(s in ('running', 'pending') for _, s in new):
                     continue

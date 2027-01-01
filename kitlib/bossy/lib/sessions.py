@@ -427,7 +427,7 @@ def task_claims(run):
         txt = [str(b.get('items') or '')] + [str(g.get('items') or '') for x in selfs if x.get('run') == b['run'] for g in ((x.get('args') or {}).get('agents') or [])
                                               if isinstance(g, dict) and str(g.get('id')) == b.get('agent')]
         for t in util.item_tasks(' '.join(txt)):
-            c.setdefault(t, f"run {b['run']} (agent {b.get('agent')}, beat {util.hhmm(b['beat'])})")
+            c.setdefault(t, f"run {b['run']} (agent {b.get('agent')}, beat {util.hhmm(b.get('beat'))})")
     return c
 
 
@@ -436,8 +436,8 @@ def handoff_line(m, session, why):
     """Format context-budget or step-age handoff alert line."""
     hb = osp.join(paths.kit_path('briefs', create=True), paths.slug(f"handoff-{m.get('agent')}-{session}") + '.md')
     run = f" -Run {m['run']}" if str(m.get('run') or '') else ''
-    return (f"HANDOFF: {why}: code changed since your last check -> crafty.py check -Dir <worktree> first, its result in -Notes; write a resume brief: "
-            f"crafty.py checkpoint -Agent {m.get('agent')}{run} -Step <last done> -Notes '<one line>' -Brief {hb}, commit WIP, board leave -Session {session} "
+    return (f"HANDOFF: {why}: code changed since your last check -> crafty.py check -Dir <worktree> first, its result in -Notes; commit WIP (crafty.py wt commit); then the resume brief: "
+            f"crafty.py checkpoint -Agent {m.get('agent')}{run} -Dir <worktree> -Step <last done> -Notes '<one line>' -Brief {hb}, board leave -Session {session} "
             f"-Handoff {hb}, return handoff = {hb} and stop: a fresh agent continues")
 
 

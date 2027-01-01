@@ -5,14 +5,15 @@ Heavy tier only (write_supervise_html); incremental: a per-transcript cache keye
 No message bodies kept: titles (the transcript's ai-title, else the first owner prompt) cut to 80 chars.
 Usage: from bossy.lib import session_history as sh; sh.history(now[, dirs, starts]) -> {at, days, sessions, totals}
 Exit codes: none (library).
-Sections: L15-349 parse · L352-473 rows"""
+Sections: L15-354 parse · L357-482 rows"""
 import datetime, glob, json, os, re, shlex
 import os.path as osp
 
-from _kit import jsonio, os_, paths
+from _kit import jsonio, log, os_, paths
 from bossy.lib.util import fparam, parse_at
 
 # ---- parse: transcript lines -> one session record
+BLOCK = 64 * 2 ** 20   # param-ok: bytes of a transcript read at once
 V = 5   # cache record version (5: 8 days of hours): a change re-reads every transcript
 _CWD = re.compile(r'"cwd":"((?:[^"\\]|\\.)*)"')
 _EP = re.compile(r'"entrypoint":"([^"]+)"')
@@ -209,7 +210,7 @@ def _line(rec, ln, gap):
             hs[0] += max(0.0, t - t0)
             hs[1] += tin
             out = body.get(x) if isinstance(body.get(x), str) else json.dumps(body.get(x) or '', ensure_ascii=False)
-            hs[2] += (len(out.encode('utf-8')) + 3) // 4
+            hs[2] += (len(out.encode('utf-8', 'replace')) + 3) // 4
             hs[3] += 1
             rec.setdefault('tu', {})[x] = [hk, lab, round(max(0.0, t - t0), 1)]   # waits for the shell sweep's CPU record (merge_cpu)
         if '"isCompactSummary":true' in ln:
@@ -232,7 +233,7 @@ def _line(rec, ln, gap):
                 cmd = json.loads(f'"{raw}"')   # the JSON-escaped command, decoded
             except ValueError:
                 cmd = raw
-            rec['pend'][sid] = [t, (len(cmd.encode('utf-8')) + 3) // 4, f"{cmd_group(cmd, rec.get('cwd') or '')}|{cmd_label(cmd)}"]
+            rec['pend'][sid] = [t, (len(cmd.encode('utf-8', 'replace')) + 3) // 4, f"{cmd_group(cmd, rec.get('cwd') or '')}|{cmd_label(cmd)}"]
     if '"usage"' not in ln:
         return
     mm, md = _MID.search(ln), _MODEL.search(ln)
@@ -265,17 +266,21 @@ def scan_file(path, rec, left, gap, now_s=None):
         rec = _new()
     if rec['size'] == size and rec['mt'] == mt and rec['off'] == size:
         return rec
-    n = int(min(size - rec['off'], max(0, left[0])))
-    if n > 0:
+    block = BLOCK
+    while (n := int(min(size - rec['off'], max(0, left[0]), block))) > 0:
         with open(path, 'rb') as fh:
             fh.seek(rec['off'])
             b = fh.read(n)
         end = b.rfind(b'\n')
-        if end >= 0:
-            left[0] -= end + 1
-            rec['off'] += end + 1
-            for ln in b[:end].decode('utf-8', 'replace').split('\n'):
-                _line(rec, ln, gap)
+        if end < 0:
+            if n < block:
+                break   # no whole line left
+            block *= 2   # one line longer than a block
+            continue
+        left[0] -= end + 1
+        rec['off'] += end + 1
+        for ln in b[:end].decode('utf-8', 'replace').split('\n'):
+            _line(rec, ln, gap)
     rec['size'], rec['mt'], now_s = size, mt, now_s or datetime.datetime.now().timestamp()   # history's now, so a pinned clock prunes alike
     cut = _day(now_s - 15 * 86400)
     rec['d'] = {k: v for k, v in rec['d'].items() if k >= cut}
@@ -445,7 +450,11 @@ def history(now=None, dirs=None, starts=None, cache_file=None, days=14, budget=S
     left, out, keep, agents, moved = [budget], [], {}, [], False
     for f in every:
         was = tuple((cache.get(f) or {}).get(k) for k in ('off', 'size', 'mt'))   # scan_file advances the cached rec in place
-        rec = scan_file(f, cache.get(f), left, gap, now.timestamp())
+        try:
+            rec = scan_file(f, cache.get(f), left, gap, now.timestamp())
+        except Exception as e:   # noqa: BLE001 (one unreadable transcript never costs the others: its last record stays)
+            log.write_log('calls', 'transcript-failed', {'file': osp.basename(f), 'error': f'{type(e).__name__}: {e}'[:200]})
+            rec = cache.get(f)
         if rec:   # None: the file went between glob and read
             keep[f] = rec
             moved = moved or tuple(rec.get(k) for k in ('off', 'size', 'mt')) != was

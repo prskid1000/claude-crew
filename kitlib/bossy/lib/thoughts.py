@@ -11,7 +11,7 @@ Usage: imported by kitbag_serve.py (/api/running); no CLI. Exit codes: none (lib
 - Cells (heat): the feed counts each agent's steps per SLOT as it reads, no extra read; what it did not read is marked, not shown as idle. An ended agent is a
   cell by its outcome.
 - Privacy (clean): the kit's mask, then values, numbers like a phone's or a card's hidden; words that may hold a secret: dropped whole.
-Sections: L32-95 words · L98-169 agents · L172-277 groups · L280-329 cells · L332-473 answers
+Sections: L32-95 words · L98-174 agents · L177-282 groups · L285-336 cells · L339-480 answers
 """
 import datetime, functools, os, re, threading, time
 import os.path as osp
@@ -154,6 +154,11 @@ def look(now):
         del _A[f]
 
 
+def still_waits(text):
+    """An agent's last words say what it waits for."""
+    return str(text or '').lstrip('`* \n').startswith('WAITING:')
+
+
 def life(st, row, now, moved, dead=False):
     """(state, since epoch s): run | quiet | wait | done | stopped. moved: when its transcript was last written."""
     left, end = row.get('status') == 'left', st.get('end')
@@ -161,7 +166,7 @@ def life(st, row, now, moved, dead=False):
         at = _epoch(end['at']) or moved
         if end['killed']:
             return 'stopped', at
-        waits = end['text'].lstrip('`* \n').startswith('WAITING:') and row and not left and not dead and now - at < WAIT_HOURS * 3600
+        waits = still_waits(end['text']) and row and not left and not dead and now - at < WAIT_HOURS * 3600
         return ('wait' if waits else 'done'), at
     still = (now - moved) / 60
     if dead or still >= GONE_MIN or left and still >= 1:
@@ -314,9 +319,11 @@ END = r'(?=\s*(?:[·:,.*(–—]|-\s|$))'   # the word stands alone: "Failed tes
 
 
 def outcome(state, text, kind=''):
-    """How an ended agent ended: done | failed | blocked | stopped, a review whose verdict is fail: found (it did its work); judged on its raw answer, only this word leaves."""
+    """How an ended agent ended: done | failed | blocked | stopped, its last words still wait for something: waited, a review whose verdict is fail: found (it did its work); judged on its raw answer, only this word leaves."""
     if state == 'stopped':
         return 'stopped'
+    if still_waits(text):
+        return 'waited'
     b = re.sub(r'^```\w*|```$', '', str(text or '').strip()).strip()
     j = jsonio.loads_or_text(b) if b.startswith('{') else None
     if isinstance(j, dict):

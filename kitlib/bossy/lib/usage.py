@@ -4,10 +4,10 @@ The page and split cells live in usage_page.py, context and waste in usage_conte
 workflow config in launch.py, step results in outcomes.py (all re-exported here). Cross-area calls are direct imports.
 Usage: from bossy.lib import usage; usage.get_usage() (usage.passSec budget) · bossy.py stats [show|reset] [-Reset] [-DryRun]
 Exit codes: stats: 0.
-Sections: L20-120 helpers · L123-450 usage · L453-593 runs · L597-1055 pass · L1058-1101 limits · L1104-1114 dead runs ·
-  L1117-1236 reset · L1239-1274 moved
+Sections: L20-120 helpers · L123-448 usage · L451-591 runs · L595-1053 pass · L1056-1111 limits · L1114-1124 dead runs ·
+  L1127-1247 reset · L1250-1285 moved
 """
-import collections, contextlib, datetime, glob, importlib, math, os, re, time
+import collections, contextlib, datetime, glob, importlib, json, math, os, re, time
 import os.path as osp
 from typing import Literal
 
@@ -140,8 +140,8 @@ def update_usage_file(path, rec, left, cache=None):
     if not osp.isfile(path):
         return rec
     size, was = osp.getsize(path), rec
-    if not rec or rec.get('days') is None or _i(rec.get('v')) < 4 or _i(rec.get('off')) > size:
-        rec = {'v': 4, 'off': 0, 'in': 0, 'out': 0, 'cr': 0, 'cw': 0, 'cw1': 0, 'n': 0, 'tools': 0, 'model': '', 't0': '', 't1': '', 'lastId': '', 'lastU': [0] * 5, 'days': {}}
+    if not rec or rec.get('days') is None or _i(rec.get('v')) < 5 or _i(rec.get('off')) > size:
+        rec = {'v': 5, 'off': 0, 'in': 0, 'out': 0, 'cr': 0, 'cw': 0, 'cw1': 0, 'n': 0, 'tools': 0, 'model': '', 't0': '', 't1': '', 'lastId': '', 'lastU': [0] * 5, 'days': {}}
     if _i(rec.get('off')) == 0 and rec.get('skip') is None:
         cp = usage_copy_ids(path, cache)
         if cp:
@@ -170,7 +170,7 @@ def update_usage_file(path, rec, left, cache=None):
     for ln in b[:end].decode('utf-8', 'replace').split('\n'):
         ts = re.search(r'"timestamp":"([^"]+)"', ln)
         if ts:
-            if not rec['t0']:
+            if not rec['t0'] or not rec['n'] and '"type":"user"' in ln:   # a step's first line carries the start of its workflow: the last prompt before the first answer is its own
                 rec['t0'] = ts.group(1)
             rec['t1'] = ts.group(1)
             step_usage_time(rec, ln, ts.group(1))
@@ -392,8 +392,6 @@ def show_usage(seconds, json_=False):
          f"7 days {_num(sum(_i(d.get('tok')) for d in u.get('days') or []))} tokens, {len(u.get('runs') or [])} run(s), {sum(_i(b.get('n')) for b in u.get('bg') or [])} agent(s) outside workflows, {len(u.get('coord') or [])} coordinator session(s)")
     if unp:
         s += f"; not priced (add to budget.prices): {', '.join(f"{x['model']} {_num(x['tok'])} tokens" for x in unp)}"
-    if [x for x in unp if x.get('only')]:
-        s += f"; tokens only (no list price kept): {', '.join(f"{x['model']} {_num(x['tok'])} tokens" for x in unp if x.get('only'))}"
     if u.get('partial'):
         s += '; transcripts still being read (run again)'
     print(s)
@@ -657,7 +655,7 @@ def add_unread(f, rec, behind, fresh=False):
     to its end, up to 64 KB are what it grew by since."""
     from bossy.lib.usage_context import CTX_V
     st, cx = os.stat(f), rec.get('cx') or {}
-    off, c_off = _i(rec.get('off')) if _i(rec.get('v')) >= 4 else 0, _i(cx.get('off')) if _i(cx.get('v')) == CTX_V else 0
+    off, c_off = _i(rec.get('off')) if _i(rec.get('v')) >= 5 else 0, _i(cx.get('off')) if _i(cx.get('v')) == CTX_V else 0
     behind['size'] += st.st_size
     done = min(off, c_off)
     rest = st.st_size - done
@@ -1056,13 +1054,24 @@ def read_usage_result():
 
 
 # ---- limits: a model's usage limit -> one ACT per limit with its reset time
+def _rec(ln):
+    """One transcript line as a record; {} for a cut or foreign line."""
+    try:
+        o = json.loads(ln) if 'usage_limit_reached' in ln else {}
+    except ValueError:
+        o = {}
+    return o if isinstance(o, dict) else {}
+
+
 def usage_limits(hours=3, tail_bytes=65536):
     """Scan recent agent transcript tails within `hours` for usage-limit notices."""
     cut = clock.now() - datetime.timedelta(hours=hours)
     got = {}
-    for wd in _l(status.recent_workflow_dirs(hours=hours)):
-        wdp = wd if isinstance(wd, str) else getattr(wd, 'path', None) or str(wd)
-        for f in sorted(glob.glob(osp.join(glob.escape(wdp), 'agent-*.jsonl'))):
+    dirs = [wd if isinstance(wd, str) else getattr(wd, 'path', None) or str(wd) for wd in _l(status.recent_workflow_dirs(hours=hours))]
+    files = [(osp.basename(w), sorted(glob.glob(osp.join(glob.escape(w), 'agent-*.jsonl')))) for w in dirs]
+    files += [(osp.basename(f)[:-6], [f]) for f in sorted(status.live_transcripts(minutes=60 * hours))]   # started directly: no workflow folder
+    for who, fs_ in files:
+        for f in fs_:
             mt = _mtime(f)
             if not mt or mt <= cut:
                 continue
@@ -1074,17 +1083,18 @@ def usage_limits(hours=3, tail_bytes=65536):
                     tx = fs.read(n).decode('utf-8', 'replace')
             except OSError:
                 tx = ''
-            if 'usage_limit_reached' not in tx:
+            hit = next((o for o in map(_rec, reversed(tx.splitlines())) if o.get('apiError') == 'usage_limit_reached'), None)   # a record's own field, never a text an agent read
+            if not hit:
                 continue
-            mm = re.search(r'"text":"(You[^"]{0,40}hit your [^"]{0,160})"', tx)
-            msg = mm.group(1).replace('\\u00b7', '·') if mm else 'usage limit reached'
+            mm = re.search(r'"text": ?"(You[^"]{0,40}hit your [^"]{0,160})"', json.dumps(hit, ensure_ascii=False))
+            msg = mm.group(1) if mm else 'usage limit reached'
             mds = re.findall(r'"model":"(claude-[^"]+)"', tx)
             mdl = mds[-1] if mds else 'a model'
             lm = got.setdefault(msg, {'text': msg, 'models': [], 'runs': [], 'at': mt})
             if mdl not in lm['models']:
                 lm['models'].append(mdl)
-            if osp.basename(wdp) not in lm['runs']:
-                lm['runs'].append(osp.basename(wdp))
+            if who not in lm['runs']:
+                lm['runs'].append(who)
             if mt > lm['at']:
                 lm['at'] = mt
     return list(got.values())
@@ -1214,6 +1224,7 @@ def usage_since(u, stats_from):
         return u
     cut_day = stats_from.astimezone().strftime('%Y-%m-%d')
     uo = dict(u)
+    uo['cutInside'] = any(d and str(d.get('day')) < cut_day for d in u.get('days') or [])   # the sums per role, type and model are kept whole: the page says so
 
     def kept(r):
         if str(r.get('status')) == 'running':

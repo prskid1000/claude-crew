@@ -11,8 +11,8 @@ the parent description between <!-- kit:delivery --> / <!-- kit:triage --> marke
 checklist (crafty task_items), one comment per milestone. No read while nothing local changed and track.rollupMinutes has not passed.
 Usage: imported by bossy.py track (area bossy calls task_rollup / status_sweep / forget_items / track_drop / task_mr_links /
 task_markers) and the track_rollup hook. Exit codes: 0 ok · 1 -From not found or no item table in it · 2 usage (cli.stop).
-Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-508 rollup · L511-634 items · L637-728 mrlinks ·
-  L731-770 markers · L773-966 close
+Sections: L28-57 helpers · L60-116 triage · L119-239 render · L242-511 rollup · L514-637 items · L640-731 mrlinks ·
+  L734-773 markers · L776-969 close
 """
 import datetime, json, os, re
 import os.path as osp
@@ -297,18 +297,22 @@ def update_parent_rollup(parent, force=False, trk=None):
     known = [s for s in ro.get('subtasks') or [] if s]
     sig0 = rollup_local_sig(ro, known or [parent], trk)
     mins = util.fparam('track.rollupMinutes', 30)
+    if ro.get('parentClosed') and ro.get('allClosed'):   # closed with every subtask closed: once a day; a change here (localSig) reads at once
+        mins = max(mins, 1440)
     fresh = ro.get('readAt') and (util.minutes_since(ro['readAt']) or 1e9) < mins
     if not force and fresh and ro.get('localSig') == sig0:
         return None   # open or closed: the tracker read once per rollupMinutes
 
     def stamp_read():   # a failed or empty read waits too
         jsonio.update_task_index(parent, lambda x: _rollup(x).update(readAt=paths.kit_stamp(), localSig=sig0))
+    from crafty.lib import task_items
     tracker.clear_memo(parent)
-    pt = tracker.get_task(parent)
+    if task_items.sync_tracker_parent(parent_id=parent, reopen=bool(ro.get('closedByRollup'))):   # status follows the open subtasks (never a group's); it reads the parent fresh
+        tracker.clear_memo(parent)
+    pt = tracker.get_task(parent)   # the sync's own read, unless it wrote
     if not (pt or {}).get('name'):
         stamp_read()
         return f'ROLLUP {parent}: tracker read failed, nothing written'
-    from crafty.lib import task_items
     kept = ''
     if task_items.group_parent(pt.get('name')):
         kept = 'a category group, not a feature'
@@ -318,12 +322,11 @@ def update_parent_rollup(parent, force=False, trk=None):
     if kept:
         stamp_read()
         return f'ROLLUP {parent}: {kept}: nothing written' if force else None
-    if task_items.sync_tracker_parent(parent_id=parent, reopen=bool(ro.get('closedByRollup'))):   # status follows the open subtasks
-        tracker.clear_memo(parent)
-        pt = tracker.get_task(parent)
     if ro.get('parentClosed') and tracker.status_is(pt.get('status'), 'closed'):
         if not force:   # still closed: final, but a subtask closed after it still ticks its Items line
             stamp_read()
+            done = all(tracker.status_is(s.get('status'), 'closed') for s in pt.get('subtasks') or [])
+            jsonio.update_task_index(parent, lambda x: _rollup(x).update(allClosed=done))
             co = {a['task']: a['area'] for a in (to_triage(ro.get('triage')) or {'agents': []})['agents'] if a.get('task')}
             try:
                 pio = task_items.update_parent_items(parent, pt, co)
@@ -364,7 +367,7 @@ def update_parent_rollup(parent, force=False, trk=None):
             if not m:
                 continue
             repo, iid, c, mv, pp = m['r'], m['i'], mc.get(str(ref)), None, proj_path(m['r'])
-            if not c or c.get('state') not in ('merged', 'closed'):   # merged / closed are final: never fetched again
+            if not c or c.get('state') != 'merged':   # merged is final: never fetched again; a closed one can be reopened
                 mv, pp, _ = _mr_get(ref)
                 if not (mv or {}).get('state') and c:
                     mv = None   # a failed read keeps what is known

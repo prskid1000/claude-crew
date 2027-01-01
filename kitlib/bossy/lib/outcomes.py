@@ -8,8 +8,8 @@ launch_tasks_verb, test_launch_tasks), board leave (leave_miss, leave_check), tr
 planned_areas, ci_task, close_ci_task); hooks (hooks.py): supervise_flags_outcomes, supervise_flags_area_tasks, close_finished_runs_rows.
 Exit codes: verb bodies return 0 ok · 1 problem · 2 usage (printed lines first, as the ps1).
 Sections: L24-153 helpers · L156-454 outcomes · L457-765 summary · L768-803 retro due · L806-836 collisions · L839-931 decisions ·
-  L934-1106 run end · L1109-1704 decision loops · L1707-1814 params · L1817-1922 ci tasks · L1925-1989 planned · L1992-2037 qa ·
-  L2040-2153 step results · L2156-2178 moved
+  L934-1106 run end · L1109-1710 decision loops · L1713-1820 params · L1823-1928 ci tasks · L1931-1995 planned · L1998-2043 qa ·
+  L2046-2159 step results · L2162-2184 moved
 """
 import contextlib, datetime, functools, glob, importlib, json, math, os, re, sys, time
 import os.path as osp
@@ -1308,17 +1308,19 @@ def test_launch_tasks(a, file='', run_name=''):
         if not isinstance(a, dict):
             return ['usage: launch -Check -ArgsFile <buildy args .json>'], 2
     mode_bad = [f"TASKS REFUSED args: mode '{a['mode']}': buildy.js takes feature, bugfix or resume (re-render: devtools.py render wave-brief)"] if a.get('mode') and _s(a['mode']) not in ('feature', 'bugfix', 'resume') else []
-    ids = _uniq([x for x in [util.norm_task(t) for g in _list(a.get('agents')) if isinstance(g, dict) for t in [_s(g.get('task'))] + util.item_tasks(_s(g.get('items')))] if x])[:20]
+    ids = _uniq([x for x in [util.norm_task(t) for g in _list(a.get('agents')) if isinstance(g, dict) for t in [_s(g.get('task'))] + util.item_tasks(_s(g.get('items')))] if x])
+    far = ids[20:]   # a tracker read each: the first 20; the claims below are local files, so all of them
     bd = osp.dirname(_s(a.get('brief'))) if a.get('brief') else ''
-    par, read, out = {}, 0, []
+    par, read, out, lost = {}, 0, [], []
     from bossy.lib import task_rollup
     from crafty.lib import task_items
-    for i in ids:
+    for i in ids[:20]:
         try:
             t = tracker.get_task(i)
         except Exception:
             t = None
         if not (t or {}).get('name'):
+            lost.append(i)
             continue
         read += 1
         if task_items.group_parent(t['name']):
@@ -1370,7 +1372,11 @@ def test_launch_tasks(a, file='', run_name=''):
                 continue
         out.append(f'TASKS REFUSED {i}: parent {p} has no delivery section: bossy.py track rollup -Task {p} -From <brief dir with an item table (ID, Area columns)>')
     if ids and not read:
-        out.append(f'TASKS UNKNOWN: none of {len(ids)} item task(s) read from the tracker: not checked')
+        out.append(f'TASKS UNKNOWN: none of {len(ids[:20])} item task(s) read from the tracker: not checked')
+    elif lost:
+        out.append(f"TASKS UNKNOWN {', '.join(lost)}: not read from the tracker: not checked")
+    if far:
+        out.append(f"TASKS NOT READ {', '.join(far)}: the tracker check covers the first 20 tasks; only whether another run works on them was checked")
     from bossy.lib import sessions
     claims = sessions.task_claims(run_name or _launch_run_name(a)) or {}   # any session's live run: one run per task
     out = [f'TASKS REFUSED {i}: {claims[i]} works on it now: add the work to that run (bossy E8), never launch it twice' for i in ids if claims.get(i)] + out + mode_bad

@@ -6,10 +6,10 @@ import pytest
 
 @pytest.fixture(autouse=True)
 def _titles_read(request, monkeypatch):
-    """The host stand-ins of failed_task answer no MR title; the hold for a title that is not read: test_task_rollup.py."""
+    """The host stand-ins of failed_task answer no MR; the hold for one that is not read: test_task_rollup.py."""
     from bossy.lib import track
     if 'failed_task' in request.fixturenames:
-        monkeypatch.setattr(track, 'mr_named', lambda ref: True)
+        monkeypatch.setattr(track, 'mr_head', lambda ref, real=track.mr_head: real(ref) or {'title': 'x'})
 
 
 def _put(d, name, body):
@@ -114,6 +114,16 @@ def test_failed_task_follows_its_fix_mrs(failed_task, monkeypatch):
     jsonio.update_tracking(lambda x: x['tasks'].update({'F3': {'task': 'F3', 'mrs': ['w!1'], 'onMerged': ['promoted'], 'done': False,
                                                                'lagLine': 'LAG F3: all MRs merged at 10:00', 'lagAt': track._stamp()}}))
     assert 'LAG F3: all MRs merged at 10:00' in track.run_track('run', task='F3', detail=True) and seen and True not in seen
+
+
+def test_a_promotion_is_printed_before_the_rollup(failed_task, monkeypatch, capsys):
+    """The caller's time limit can end the run inside the rollup: what was promoted is out by then, once."""
+    from bossy.lib import hooks, track
+    st, mrs, sets = failed_task
+    st['F1'], before = 'for review', []
+    monkeypatch.setattr(hooks, 'run', lambda name, *a, **k: before.append(capsys.readouterr().out) if name == 'track_rollup' else None)
+    track.track('run', task='F1', detail=True)
+    assert 'DONE F1' in before[-1] and 'DONE F1' not in capsys.readouterr().out
 
 
 def test_a_task_merged_into_a_feature_branch_waits_for_the_line(failed_task, kit_conf, monkeypatch):
@@ -587,6 +597,13 @@ def test_rearm_merges_only_the_reviewed_head(monkeypatch):
         monkeypatch.setattr(t, 'say', said.append, raising=False)
         t.rearm()
         assert [x.split(':')[0] for x in said] == (['HOLD g/web!7'] if why else [])
+    monkeypatch.setattr(track.host, 'invoke', lambda v, a, no_memo=False: {'state': 'opened', 'sha': 'old', 'target_branch': 'main'})
+    with monkeypatch.context() as mp:   # a repo without MR pipelines: no result ever comes, the line names the command that merges it
+        said = []
+        mp.setattr(pipes, 'mr_ci_off', lambda repo: True)
+        mp.setattr(t, 'say', said.append, raising=False)
+        t.rearm()
+        assert len(said) == 1 and 'no MR CI in this repo' in said[0] and 'devtools.py merge' in said[0], said
     for pipe, r, line in ((None, None, 'HOLD g/web!7: no check result on its head yet: not merged'),   # no merge call: nothing to judge by
                           ({'status': 'success'}, None, 'HOLD g/web!7: its checks are green, the host did not merge it (review required)'),
                           ({'status': 'running'}, None, 'HOLD g/web!7: no auto merge on Gitea: why'),

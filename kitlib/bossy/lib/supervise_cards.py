@@ -1102,8 +1102,8 @@ def res_heat(h, cpu, resources, live, total_gb, mem_now_gb=None, writes=None, wa
             b_dn = sum(rnd(kr.get('done')) for kr in kb_rows)
             b_mn = sum(rnd(kr.get('min')) for kr in kb_rows)
             b_fl = sum(rnd(kr.get('failed')) for kr in kb_rows)
-            b_wa = [num(kr.get('waitAvg')) for kr in kb_rows if rnd(kr.get('done')) > 0]
-            b_kv = [str(b_dn), str(b_mn), str(b_fl), n1(sum(b_wa) / len(b_wa)) if b_wa else '0', n1(_max0(num(kr.get('waitMax')) for kr in kb_rows))]
+            b_wt = sum(num(kr.get('waitAvg')) * rnd(kr.get('done')) for kr in kb_rows)   # each kind by its builds
+            b_kv = [str(b_dn), str(b_mn), str(b_fl), n1(b_wt / b_dn) if b_dn else '0', n1(_max0(num(kr.get('waitMax')) for kr in kb_rows))]
             bkc = heat_cells(b_hrs, gh0, f'{gn}, builds per hour, last 24 h', lambda hv, gn=gn: f'{gn} · {rnd(hv[0])} builds · {n1(_ix(hv, 1))} build-min · max wait {n1(_ix(hv, 2))} min')
             bksp = ''.join("<span class=gc data-mv=b><span class='chip s-stuck'>" + b_kv[2] + '</span></span>' if ci == 2 and b_kv[2] != '0' else f"<span class='gc{' z' if b_kv[ci] == '0' else ''}' data-mv=b>{b_kv[ci]}</span>" for ci in range(5))
             b_cells_h = re.sub('^<span ', '<span data-mv=b ', bkc) + bksp

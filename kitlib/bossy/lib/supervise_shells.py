@@ -4,7 +4,7 @@ process over supervise.procMaxGB: named to it (none for one proven outside the w
 Moved from supervise_resources.py (re-exported there).
 Usage: imported by supervise_resources (_MOVED) through bossy.lib.hooks; no CLI of its own. Exit codes: none (library).
 
-Sections: L20-503 shells · L506-733 memory"""
+Sections: L20-509 shells · L512-739 memory"""
 import datetime, glob, json, os, re, time
 import os.path as osp
 
@@ -13,19 +13,20 @@ from _kit.clock import stored
 from _kit.clock import parse as _dt
 from bossy.lib import util
 from bossy.lib.supervise_resources import (
-    IS_WIN, UTC, _json_files, _live, _min, _norm_dir, _norm_path, _now, _p, _within, flag, gate_ledger, held_dirs, land_agents, reap_ok,
+    IS_WIN, UTC, _json_files, _live, _min, _norm_dir, _norm_path, _p, _within, flag, gate_ledger, held_dirs, land_agents, reap_ok,
     sweep_procs)
 
 
 # ---- shells: agents' background shells (Shells table, ORPHAN / STALLED, -AutoFix kills)
-_GUARDED = re.compile(r'(?s)declare -F rg >/dev/null && eval "kit_wide_.*?export -f kit_wide_rg; |(?:grep|rg)\(\) \{ .*?command timeout -k 5 60 .*?return \$r; \}; |egrep\(\) \{ grep -E "\$@"; \}; fgrep\(\) \{ grep -F "\$@"; \}; |'
-                      r'declare -F (git|grep|rg) >/dev/null && eval "kit_.*?\(unset [A-Z_ ]+; kit_\1 [^;]*\); \}; |function egrep \{ grep -E "\$@"; \}; function fgrep \{ grep -F "\$@"; \}; ')
+_GUARDED = re.compile(r'(?s)\A(?:declare -F rg >/dev/null && eval "kit_wide_.*?export -f kit_wide_rg; |(?:grep|rg)\(\) \{ .*?command timeout -k 5 60 .*?return \$r; \}; |egrep\(\) \{ grep -E "\$@"; \}; fgrep\(\) \{ grep -F "\$@"; \}; |'
+                      r'declare -F (git|grep|rg) >/dev/null && eval "kit_.*?\(unset [A-Z_ ]+; kit_\1 [^;]*\); \}; |function egrep \{ grep -E "\$@"; \}; function fgrep \{ grep -F "\$@"; \}; )+')   # at the start only: the same text further on is the agent's own
+_CUT = re.compile(r'''(?s) \| awk (?:'"'"'|')\{c\+=length\(\$0\)\+1\} NR<=.{1,200}?"kit guard: ".{1,200}?"p"\}(?:'"'"'|')(?:; \(exit \$\{PIPESTATUS\[@\]: -2:1\}\)\Z)?''')   # guard_basetools._told_cut
 
 
 def shell_command(cl):
     """Extract the inner command body from an eval or -Command / -c shell invocation, without what the guard put before it (its empty input, the
-    caller export, its search wrapper guard_localenv.skip_private): no transcript holds that."""
-    return _GUARDED.sub('', re.sub(r"""^(?:exec </dev/null; )?(?:(?:export |\$env:)KIT_TRANSCRIPT=('"'"'|')[^'"]*\1; )?""", '', _shell_body(cl)))
+    caller export, its search wrapper guard_localenv.skip_private) and the line cut behind its git steps: no transcript holds that."""
+    return _CUT.sub('', _GUARDED.sub('', re.sub(r"""^(?:exec </dev/null; )?(?:(?:export |\$env:)KIT_TRANSCRIPT=('"'"'|')[^'"]*\1; )?""", '', _shell_body(cl))))
 
 
 def _shell_body(cl):
@@ -48,6 +49,11 @@ def _shell_body(cl):
 
 
 _PRE = re.compile(r"^\s*(?:(?:cd|Set-Location|pushd|export)\s+(?:\"[^\"]*\"|'[^']*'|[^\s;&]+)[^;&]*|\$env:\w+\s*=\s*[^;&]+)\s*(?:&&|;|$)\s*", re.I)
+
+
+def safe_cmd(cmd):
+    """A command line as the page, a flag or a log may hold it: no login in it, also not the text typed on a phone (`input text <password>`)."""
+    return re.sub(r'(\binput\s+text\s+)[^;&|]+', r'\1[redacted]', log.redact(str(cmd or '')))
 
 
 def shell_short(cmd):
@@ -381,8 +387,8 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
             s['gone'], s['goneAt'] = int(s.get('gone') or 0) + 1, stored(now)
         why = '; '.join(x for x in (f"owner {o['name']} finished, idle {int(idle)} min" if owner_gone else '', f'dir gone: {d}' if gone else '',
                                     f"no CPU, IO or output for {int(quiet)} min, {s.get('stuck')} sweep(s)" if stuck else '') if x)
-        short = f"{'monitor: ' if s.get('mon') else ''}{shell_short(cmd)}"
-        one = re.sub(r'\s+', ' ', cmd).strip()
+        short = f"{'monitor: ' if s.get('mon') else ''}{shell_short(safe_cmd(cmd))}"
+        one = re.sub(r'\s+', ' ', safe_cmd(cmd)).strip()
         s['owner'], s['short'] = o['name'], short
         left = []
         may = owner_gone and reap_ok(o, land, p['pid'], made.isoformat(), cmd, keep)
@@ -414,7 +420,7 @@ def shell_sweep(state, now, auto_fix=False, procs=None, sampler=None, gap_second
             nxt = f"board msg -To {o['name']} -Text '<message>' to end it (live agent or busy tree: no kill)"
         else:
             nxt = f"{o['name']} ends it (TaskStop)"
-        rows.append({'pid': p['pid'], 'host': p['ppid'], 'short': short, 'cmd': cmd, 'owner': o['name'], 'age': round(age), 'state': sstate, 'next': nxt, 'dir': d,
+        rows.append({'pid': p['pid'], 'host': p['ppid'], 'short': short, 'cmd': safe_cmd(cmd), 'owner': o['name'], 'age': round(age), 'state': sstate, 'next': nxt, 'dir': d,
                      'cpu': round(r['cpu'], 1), 'cpuNow': dl.get('pct') if dl else None, 'ioMB': round(dl['ioTotal'] / 2 ** 20, 1) if dl and dl.get('ioTotal') is not None else None,
                      'kids': len(tree) - 1, 'quiet': round(quiet), 'outKB': round(ot['bytes'] / 1024) if ot else None,
                      'outAge': round(max(0.0, _min(now, _dt(ot.get('at'))))) if ot else None, 'last': str(s.get('last') or '')})
@@ -482,7 +488,7 @@ def stop_left_shells(entry, procs=None, hits=None, kill=None, board=None, land_s
             continue
         left = kill(p['pid'], _kill_set(p, kids, procs, tx))
         log.write_log('calls', 'shell-kill', {'pid': p['pid'], 'owner': str(entry.get('agent')), 'why': 'its agent left the board', **({'left': left} if left else {})})
-        out.append(f"{'could not end' if left else 'killed'} {'monitor' if h.get('mon') else 'shell'} {p['pid']} of {entry.get('agent')}: {shell_short(want[str(p['pid'])]['cmd'])}")
+        out.append(f"{'could not end' if left else 'killed'} {'monitor' if h.get('mon') else 'shell'} {p['pid']} of {entry.get('agent')}: {shell_short(safe_cmd(want[str(p['pid'])]['cmd']))}")
         if left:   # its callers go on without a word: said here
             print(f"{out[-1]}; still running: pid {', '.join(map(str, left))}, end it by hand")
     return out
@@ -495,7 +501,7 @@ def supervise_guard_shells(auto_fix=False, sw=None):
     if not _within(sw, 'shells'):
         return None
     try:
-        r = shell_sweep(sw.state if sw is not None else {}, _now(sw), auto_fix=auto_fix)
+        r = shell_sweep(sw.state if sw is not None else {}, util.now(), auto_fix=auto_fix)   # the time of the process list, minutes after the sweep's start
         if sw is not None:
             sw.shell_rows = r['rows']
         return r['flags']

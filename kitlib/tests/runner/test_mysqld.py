@@ -122,6 +122,16 @@ def test_mysqld_exit_holder(tmp_path):
     assert len(row) >= 3 and not [k for k in row if k not in keys], (row, keys)
 
 
+def test_each_chunk_of_a_run_counts_its_own_starts(tmp_path):
+    import mysqld
+    d, me = str(tmp_path), mysqld.proc_stamp(os.getpid())
+    for n in (1, 1, 2):   # the idle stop between two chunks; two starts inside one chunk still count
+        st = mysqld.read_state(d)
+        mysqld.save_state(d, {**st, 'server': '1:1', 'holders': [me], 'starts': [*st.get('starts', ['9:9']), *[me] * n], 'strays': [f'{me} 7:7 x']})
+        got = mysqld.exit_holder(d, os.getpid())
+        assert got == {'starts': n, 'strays': [f'{me} 7:7 x']} and mysqld.read_state(d)['starts'] == ['9:9']
+
+
 @pytest.mark.real
 def test_mysqld_nested_home(tmp_path, monkeypatch):
     import mysqld

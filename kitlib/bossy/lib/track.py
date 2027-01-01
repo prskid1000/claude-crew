@@ -3,8 +3,8 @@ Usage: bossy.py track add -Task -Mrs [-MergeAfter] [-Discover] [-HoldPromotion] 
   | rollup | forget-item | links | markers | remove -Task -Mrs [-Reason] | route -From -To [-Items] [-Mrs] | -Rebuild [-Force]
   Library: run_track(action, **flags) -> lines (outcomes, supervise); task_of_mr, norm_ref, find_task_mrs, task_mr_branches.
 Exit codes: 0 ok · 1 track: <problem> · 2 usage.
-Sections: L16-103 helpers · L106-174 refs · L177-1420 track · L1423-1477 rebuild · L1480-1494 verb"""
-import contextlib, datetime, glob, io, os, re, time
+Sections: L16-103 helpers · L106-179 refs · L182-1433 track · L1436-1490 rebuild · L1493-1507 verb"""
+import contextlib, datetime, glob, io, os, re, sys, time
 import os.path as osp
 from typing import Literal, Optional
 
@@ -81,7 +81,7 @@ def find_task_mrs(task, repos=None, recent=False, partial=False, undone=None):
         rows = [] if recent else host.invoke('mr.list', {'repo': pp, 'search': tagged, 'searchIn': 'title', 'state': 'all', 'per_page': 50})
         if rows is None and not partial:
             return None
-        rows = list(rows or []) + [m for m in newest if m and rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]
+        rows = [m for m in [*(rows or []), *newest] if m and rx.search(f"{m.get('source_branch') or ''} {m.get('title') or ''}")]   # a search for one id finds the longer ids that start with it too
         for m in rows:
             if m and m.get('iid') and m.get('state') != 'closed':
                 (([] if undone is None else undone) if is_revert(m.get('title'), task) else out).append(f"{r}!{m['iid']}")
@@ -141,12 +141,17 @@ def route_target_live(waves, rt):
     return _ROUTE_LIVE[to]
 
 
-def mr_named(ref):
-    """The MR behind a stored ref was read and has a title (an unread MR never counts as naming no task)."""
+def mr_head(ref):
+    """The MR behind a stored ref as the host gives it; {}: not read."""
     m = re.fullmatch(r'(?P<repo>[\w./-]+)!(?P<iid>\d+)', str(ref or ''))
     proj = proj_path(m['repo']) if m else None
     mr = host.invoke('mr.get', {'repo': proj, 'n': m['iid']}) if proj else None
-    return bool(isinstance(mr, dict) and mr.get('title'))
+    return mr if isinstance(mr, dict) else {}
+
+
+def mr_named(ref):
+    """The MR behind a stored ref was read and has a title (an unread MR never counts as naming no task)."""
+    return bool(mr_head(ref).get('title'))
 
 
 def task_of_mr(ref):
@@ -179,7 +184,7 @@ DONE_FIELDS = ('doneAt', 'liveOn', 'liveCheckedAt', 'qaCovered', 'kept')
 ROUND_FIELDS = (*DONE_FIELDS, 'mergedSeenAt', 'allMergedAt', 'lagAt', 'lagLine')   # a reopened task starts its clocks again
 _FLAGS = {'since': '', 'reason': '', 'from': '', 'to': '', 'item': [], 'rebuild': False, 'force': False, 'task': '', 'mrs': [], 'onmerged': 'promoted',
           'quiet': False, 'discover': False, 'mergeafter': [], 'wave': '', 'detail': False, 'holdpromotion': None, 'status': False, 'all': False,
-          'apply': False, 'area': ''}
+          'apply': False, 'area': '', 'stream': False}
 
 
 def retire_fix(task):
@@ -555,7 +560,7 @@ class _Track:
             lv = str((tracker.get_task(o['task'], fresh=fresh) or {}).get('status') or '')
         except Exception:
             lv = ''
-        if not lv or tracker.status_is(lv, ['inProgress', 'open', 'review']) or (any(o.get('routedMrs') or []) and tracker.status_is(lv, 'failedTesting')):
+        if not lv or tracker.status_is(lv, ['inProgress', 'open', 'review']) or (tracker.status_is(lv, 'failedTesting') and (any(o.get('routedMrs') or []) or fix_mrs(o['task'], o))):
             return True
         o.pop('lagLine', None)
         self.save(o, run=True)
@@ -909,6 +914,10 @@ class _Track:
             os_.start_detached(proc.python_exe(), ['-X', 'utf8', osp.join(paths.KITLIB, 'bossy', 'bossy.py'), 'cleanup', '-WorktreesOnly',
                                                    '-WorktreeIdleHours', str(util.param('cleanup.worktreeIdleHours', 2)), '-Quiet'])
         from bossy.lib import hooks
+        if f['stream']:   # the rollup can outlast the caller's time limit: what was promoted is said before it
+            util.emit(self.out)
+            sys.stdout.flush()
+            self.out.clear()
         try:
             self.say(*_lines(hooks.run('track_rollup', quiet=quiet, only={*(t['task'] for t in todo_ids), ft} if f['task'] else None)))
         except Exception as e:
@@ -977,9 +986,10 @@ class _Track:
             if process_gates.merge_held(m['proj']):
                 continue
             hp = host.ci_state(str((h.get('head_pipeline') or {}).get('status') or '')) if h.get('head_pipeline') else ''
-            if not h.get('merge_when_pipeline_succeeds') and (hp == 'unknown' or not h.get('head_pipeline')):   # a wait nobody can judge is said
+            none = not h.get('head_pipeline') and not mr_ci_off(m['proj'])   # a repo without MR pipelines never gets one: its own line below names the command
+            if not h.get('merge_when_pipeline_succeeds') and (hp == 'unknown' or none):   # a wait nobody can judge is said
                 self.say(f'HOLD {ref}: ' + (f"its checks could not be read ({str(h['head_pipeline'].get('why') or '')[:200]})" if hp == 'unknown' else 'no check result on its head yet') + ': not merged')
-            if h.get('merge_when_pipeline_succeeds') or h.get('draft') or hp in ('failed', 'canceled', 'unknown') or not h.get('head_pipeline'):
+            if h.get('merge_when_pipeline_succeeds') or h.get('draft') or hp in ('failed', 'canceled', 'unknown') or none:
                 continue
             if conflicts(h, m['proj']):
                 self.say(f"HOLD {ref}: it is in conflict with {h.get('target_branch')}: rebase it; not merged")
@@ -1231,10 +1241,12 @@ class _Track:
         if off:   # merged into another feature branch: on no main line, on no server
             self.hold(f"HOLD {tk}: {'; '.join(off.values())}")
             return
-        if blind := [m for m in states if m not in (o.get('reverts') or []) and not mr_named(m)]:   # merged, its title is not read: it may be a revert
+        heads = {m: mr_head(m) for m in states if m not in (o.get('reverts') or [])}   # read once: a second answer can be lost
+        if blind := [m for m, h in heads.items() if not h]:   # merged, not read: it may be a revert
             self.hold(f"HOLD {tk}: {', '.join(blind)} could not be read, so it may be a revert: asked again next run")
             return
-        if und := self.no_reverts(tk, [m for m in o['mrs'] if m not in (o.get('reverts') or [])])[1]:   # noted as a normal MR: its title could not be read then
+        if und := [m for m, h in heads.items() if is_revert(h.get('title'), tk)]:   # noted as a normal MR: its title could not be read then
+            self.say(*(f'NOTE: {r} takes a change of {tk} out: kept as its revert, not as a fix' for r in und))
             o['reverts'] = _uniq([*(o.get('reverts') or []), *und])
             self.save(o, run=True)
         if o.get('reverts') and not tracker.status_is(self.task_status(tk), 'closed') and (rv := taken_out(o, ig))[0]:
@@ -1370,10 +1382,11 @@ class _Track:
         if 'promoted' in (o.get('onMerged') or []) and process_gates.task_doc_link(tk) is not True:
             try:
                 cmts = [str(c.get('text') or '') for c in tracker.get_comments(tk) or []]
-            except Exception:
-                cmts = []
+            except Exception:   # not read is not "none": a second comment would follow
+                cmts = None
+                self.say(f'ATTENTION {tk}: merged, and its comments could not be read: look whether its how-to-test steps are there')
             pat = str(config.setting('locale.testCommentPattern', r'(?i)how to test|test(ing)? (steps|guide|instructions|doc)|tester guide|live check'))
-            if not any(re.search(pat, c) for c in cmts):
+            if cmts is not None and not any(re.search(pat, c) for c in cmts):
                 steps = self.live_steps(o)
                 if steps:
                     with contextlib.suppress(Exception):
@@ -1490,5 +1503,5 @@ def track(action: Literal['add', 'run', 'show', 'status', 'rebuild', 'ignore', '
         kw['on_merged'] = on_merged
     if hold_promotion is not None:
         kw['hold_promotion'] = hold_promotion
-    util.emit(run_track(action, **kw))
+    util.emit(run_track(action, stream=True, **kw))
     return 0

@@ -2,7 +2,7 @@
 runtime folders, the OS task claude-crew-heartbeat (os_timer.py), missing local files from kit.example.json; setup_check.setup routes the flagless and -Exclude/-Allow/... forms here.
 Usage: python -X utf8 <kit>/kitlib/bossy/bossy.py setup [-WriteLocal] [-Quiet] | -Allow | -Exclude | -BrowserPolicy [-Undo] [-Clean]
 Writes settings.local.json, .git/info/exclude, missing *.local.* files (-WriteLocal); never logs in. Exit codes: 0 (ps1: problems are lines).
-Sections: L12-77 local settings · L80-134 allow-list · L137-188 exclude · L191-265 setup"""
+Sections: L12-77 local settings · L80-134 allow-list · L137-188 exclude · L191-278 setup"""
 import json, os, re, sys
 import os.path as osp
 
@@ -210,10 +210,13 @@ def _origin_protection():
     return list(set_origin_protection() or [])
 
 
+PHONES = {'lanes': [{'port': 5556, 'name': 'Falcon'}], 'app': {'kind': 'react-native', 'package': '<app package id>', 'appDir': '<folder of the app repo>', 'branch': 'main'}}   # a stub: one emulator lane
+
+
 def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browser_policy=False, undo=False, clean=False):
     """Configure git hooks, excludes, allow-list, and local files (`bossy.py setup`), printing status unless -Quiet."""
     from bossy.lib import hooks
-    kit = config.conf().kit
+    kit, bad = config.conf().kit, []
     def say(s):
         if s and not quiet:
             print(s)
@@ -223,6 +226,7 @@ def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browse
     if not exclude:
         for x in hooks.run('setup_lines', undo=undo, clean=clean):
             say(x)
+            bad += [x] if re.search(r': NOT linked|: clone of ', str(x)) else []
         if browser_policy:
             return 0
     if exclude:
@@ -235,7 +239,10 @@ def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browse
     else:
         if not hooks_on(kit):
             proc.git(kit, 'config', 'core.hooksPath', '.githooks')
-            say('git: core.hooksPath = .githooks (pre-commit, pre-push, post-merge, post-rewrite on)')
+            if hooks_on(kit):
+                say('git: core.hooksPath = .githooks (pre-commit, pre-push, post-merge, post-rewrite on)')
+            else:
+                bad.append('the git hooks are off (git config core.hooksPath .githooks did not hold)')
         for x in _origin_protection():
             if not str(x).endswith(' ok'):
                 say(x)
@@ -252,14 +259,20 @@ def run_setup(exclude=False, quiet=False, write_local=False, allow=False, browse
     want = {'skills/crafty/kit.local.json': prune({k: v for k, v in ex.items() if k != 'localFiles'}, config.read_org_config() or {})}
     params.remove_learned_keys(want['skills/crafty/kit.local.json'])
     want.update(ex.get('localFiles') or {})
+    if str(config.setting('devices.type', 'none') or 'none') == 'android':
+        want['skills/phoney/swarm.config.json'] = PHONES
     for k, v in want.items():
         f = osp.join(kit, k)
         if osp.exists(f):
             continue
         if write_local:
             _write_json(f, v, final_newline=True)
-            say(f'wrote {k} from kit.example.json: fill in the <...> values (git-ignored)')
+            say(f'wrote {k}: fill in the <...> values (git-ignored)')
         else:
-            say(f'to do: {k} is missing (setup -WriteLocal writes it from kit.example.json, then fill it in)')
+            say(f'to do: {k} is missing (setup -WriteLocal writes it, then fill it in)')
+            bad.append(f'{k} is missing')
+    if bad:
+        print('kit not ready: ' + '; '.join(bad))
+        return 1
     say('kit ready.')
     return 0

@@ -2,7 +2,7 @@
 state from host, tracker and worktrees; resume briefs from checkpoints (done steps verified: sha, MR, never redone).
 Usage: bossy.py start -Task <id> | -Run <run or run id> [-Agent <its one agent>] | -All [-Word "<words>"] [-Takeover <agent you ended>] | -List [-Run <run>] | -Ask <id> [-Pick all|none|1,3 | -Drop 2] [-Wait <min>] [-Hours 168] [-MaxSeconds 150].
 Exit codes: 0 ok · 1 OFFLINE, a stop or an open ask still holds it · 2 usage.
-Sections: L17-212 area · L215-274 run · L277-510 finished · L513-525 state · L528-664 resume · L667-790 start"""
+Sections: L17-212 area · L215-274 run · L277-512 finished · L515-527 state · L530-666 resume · L669-794 start"""
 import concurrent.futures, datetime, glob, json, os, re, select, socket, sys, threading, time, types
 import os.path as osp
 
@@ -469,10 +469,12 @@ def _run_lines(s, wf_dirs, go, only=()):
 
 
 def _free_name(run):
-    """<run>-2, -3 ..: the first no launch record has."""
-    base = re.sub(r'-\d$', '', str(run))
+    """<run>-2, -3 ..: the first after the run's own number that no launch record and no board row has."""
+    m = re.fullmatch(r'(.+)-([1-9]\d?)', str(run))
+    base, n0 = (m[1], int(m[2])) if m else (str(run), 1)
     names = {str(r.get('run') or lch.launch_run_name(r.get('args'))).lower() for r in util.read_json_files(paths.kit_path('launches'))}
-    return next(x for x in (f'{base}-{n}' for n in range(2, 1000)) if x.lower() not in names)
+    names |= {str(r.get('run') or '').lower() for r in util.read_json_files(paths.kit_path('board'))}
+    return next(x for x in (f'{base}-{n}' for n in range(n0 + 1, n0 + 1000)) if x.lower() not in names)
 
 
 def _read1(f):
@@ -670,13 +672,15 @@ def no_deploy(b):
 
 
 def _agent_lines(rows, mine, goal='', takeover='', waiting=()):
-    """One Agent call per agent of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself (takeover: the caller ended it).
+    """One Agent call per agent and run of these board rows (its newest row) with an open checkpoint; one no cleared stop covered and that still beats goes on by itself (takeover: the caller ended it).
     waiting: sessions whose handover nobody took: its successor's line."""
     from bossy.lib import board, orphans, units
     out, last = [], {}
     for b in sorted(rows, key=lambda b: str(b.get('beat') or '')):
-        last[b.get('agent')] = b
-    for a, b in last.items():
+        last[(b.get('agent'), b.get('run'))] = b
+    for (a, _), b in last.items():
+        if board._rejoined(b):   # the same agent goes on under a newer row
+            continue
         ck, g = units.state(b), goal or f'run {b.get("run")}'
         if b.get('session') in waiting and not (ck.get('unit') and not ck.get('done')):
             out.append(orphans.format_agent(b.get('type') or 'devy', f'go on with {g}', f"Continue from {b['handoffBrief']}: board join -Agent {a} -Run '{b.get('run') or ''}' -Resume; never redo a finished step." + no_deploy(b)))
@@ -688,7 +692,7 @@ def _agent_lines(rows, mine, goal='', takeover='', waiting=()):
         if not covered and a != takeover and b.get('status') != 'left' and util.holder_alive(b) is not False and (beat < util.fparam('idle.beatMinutes') or board._tx_moved(b)):
             out.append(f'{a} still runs: nothing to start. You ended it (TaskStop): the same call with -Takeover {a}')
             continue
-        if covered and b.get('status') != 'left' and util.holder_alive(b) is True and beat < max(util.fparam('idle.beatMinutes'), *(util.minutes_since(s.get('at'), None, 1e9) for s in by)):   # it may not have seen the stop
+        if covered and b.get('status') != 'left' and util.holder_alive(b) is True and (beat < max(util.fparam('idle.beatMinutes'), *(util.minutes_since(s.get('at'), None, 1e9) for s in by)) or board._tx_moved(b)):   # it may not have seen the stop
             out.append(f'{a} may still run (its last beat is {int(beat)} min old): TaskStop it first, then this call:')
         if ck.get('unit'):   # its place is in the work record
             try:

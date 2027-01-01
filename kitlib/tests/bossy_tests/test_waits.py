@@ -76,7 +76,7 @@ def test_a_failed_deploy_is_no_finished_one(kit_env, monkeypatch, item, polled, 
 
 
 @pytest.mark.parametrize('host, other, kinds', [
-    ('failed', {}, ['DEPLOY FAILED']), ('running', {}, []), ('pending', {}, []), ('manual', {}, ['DEPLOY FAILED']), ('success', {}, ['DEPLOY IDLE']), ('failed success', {}, ['DEPLOY FAILED']),
+    ('failed', {}, ['DEPLOY FAILED']), ('running', {}, []), ('pending', {}, []), ('manual', {}, ['DEPLOY FAILED']), ('success', {}, ['DEPLOY IDLE']), ('skipped success', {}, ['DEPLOY IDLE']), ('skipped', {}, ['DEPLOY FAILED']), ('failed success', {}, ['DEPLOY FAILED']),
     ('failed', {'status': 'running', 'startedAt': ago(5)}, []), ('failed', {'status': 'success', 'startedAt': ago(50)}, ['DEPLOY FAILED']), ('failed stored', {'status': 'running', 'startedAt': ago(5)}, [])])
 def test_a_failed_deploy_that_was_started_again_is_not_failed(kit_env, monkeypatch, host, other, kinds):
     """N235: 'retry or roll back' while the retry runs starts it twice: the host and the other plans are asked first."""

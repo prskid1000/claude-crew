@@ -40,6 +40,15 @@ def test_mine_needs_repeats_on_two_days_and_keeps_the_when(kit_env):
     assert not any(x.get('obs') for x in got if x['kind'] == 'person') and not [s for s in learn._signals(learn.paths.kit_path('signals')) if s.get('kind') == 'observed']
 
 
+def test_a_day_is_the_owners_day():
+    import datetime
+    from bossy.lib import practice
+    for h in (1, 23):   # near midnight one of the two falls on another UTC day, east and west of it
+        at = datetime.datetime(2026, 12, 13, h, 30).astimezone()
+        assert practice._day(at.astimezone(datetime.timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')) == '2026-12-13'
+    assert practice._day('unreadable text') == 'unreadable'
+
+
 def test_backfill_takes_owner_turns_once(kit_env, tmp_path):
     """Transcripts -> owner turns before the first stored event; a workflow session, a tool result, a sidechain and injected text are no
     owner turn; a marker row makes the next call a no-op."""

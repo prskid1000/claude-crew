@@ -308,7 +308,7 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     small, key = tmp_path / 'agent-new.jsonl', lambda h: at(h).strftime('%Y-%m-%d %H')
     small.write_text(json.dumps({'type': 'user', 'timestamp': at(60).isoformat()}, separators=(',', ':')) + '\n', encoding='utf-8')
     size = small.stat().st_size
-    read = {'v': 4, 'off': size, 't0': at(60).isoformat(), 't1': at(3).isoformat(), 'cx': {'v': usage_context.CTX_V, 'off': size, 'hours': {key(4): []}}}
+    read = {'v': 5, 'off': size, 't0': at(60).isoformat(), 't1': at(3).isoformat(), 'cx': {'v': usage_context.CTX_V, 'off': size, 'hours': {key(4): []}}}
     assert min(hours(small, {})) == key(60)   # small and never read: from its first line, not its file's birth
     assert not hours(small, read) and min(hours(small, {**read, 'cx': {**read['cx'], 'off': 5}})) == key(4)   # only the context behind: from its last hour
     with open(small, 'a', encoding='utf-8') as fh:
@@ -328,6 +328,8 @@ def test_dashboard_rows_match_a_recount_of_the_transcripts(kit_env, tmp_path, mo
     assert all('GB of transcripts read' in p and at(49).strftime('%a %d %b') in p for p in (draw(), draw(sec='trends'))) and all(a > b for a, b in zip(signs(), full))
     assert re.search(r'Usage(?:\n|&#10;)output tokens ≥', draw(sec='trends')) and re.search(r"'output tokens ≥\S+ in 7 d, all kinds ≥", draw(sec='trends'))   # the cells, the row's hover
     assert usage.usage_since(u, at(24))['unread']['hours'] == []   # a stats reset clears that day: nothing of it is waited for
+    inside = [usage.usage_since({'days': [{'day': at(24 * n).strftime('%Y-%m-%d')}]}, at(24)).get('cutInside') for n in (3, 0)]
+    assert inside == [True, False]   # the sums per role also hold days from before the reset: the page says so
     step = usage_context.update_context_file
 
     def grown(path, rec, left):   # a live session writes on while the pass reads
@@ -498,6 +500,17 @@ def test_usage_runs_split_hot_and_cold_files(kit_env):
 
 
 # ---- usage limit (owner 2026-11-26): two agents of two runs hit one weekly limit -> ONE ACT; a 4 h old one none
+def test_a_step_starts_at_its_own_prompt(tmp_path):
+    """Its first line carries the start of the whole workflow: a step that waited for a slot looked as long as the run."""
+    from bossy.lib import usage
+    f = tmp_path / 'agent-1.jsonl'
+    ln = lambda kind, m, **x: json.dumps({'type': kind, 'timestamp': f'2026-12-20T10:{m:02d}:00Z', **x}, separators=(',', ':')) + '\n'   # noqa: E731
+    said = {'message': {'id': 'm1', 'model': 'claude-m', 'usage': {'input_tokens': 5, 'output_tokens': 1}}}
+    f.write_text(ln('attachment', 0) + ln('user', 40) + ln('assistant', 41, **said) + ln('user', 45), encoding='utf-8')
+    rec = usage.update_usage_file(str(f), None, [10 ** 6])
+    assert (rec['t0'], rec['t1']) == ('2026-12-20T10:40:00Z', '2026-12-20T10:45:00Z')
+
+
 def test_usage_limit(kit_env, tmp_path, monkeypatch):
     flags = kitfn('bossy.lib.usage', 'supervise_flags_usage_limit')
     txt = tmp_path / 'txul'
@@ -514,6 +527,12 @@ def test_usage_limit(kit_env, tmp_path, monkeypatch):
     monkeypatch.setenv('KIT_TRANSCRIPTS', str(txt))
     out = [f"{x['level']}|{x['what']}|{x['who']}" for x in flags()]
     assert out == ["ACT|USAGE LIMIT: You've hit your weekly limit · resets Dec 2, 8:30am (UTC)|claude-m-a, claude-m-b in run(s) wf_ul1, wf_ul2"], out
+    d = txt / 's1' / 'subagents'   # started directly, and one that only read the words
+    (d / 'agent-d1.jsonl').write_bytes(f.read_bytes())
+    (d / 'agent-d2.jsonl').write_text(jl({'type': 'user', 'message': {'content': [{'type': 'tool_result', 'content': "'apiError': 'usage_limit_reached' You've hit your daily limit"}]}}), encoding='utf-8')
+    from bossy.lib import usage
+    got = usage.usage_limits()
+    assert len(got) == 1 and got[0]['runs'] == ['wf_ul1', 'wf_ul2', 'agent-d1'], got
 
 
 # ---- S2 + handoff points: launch -Check writes a live override into the args; a local model's own budget row

@@ -127,7 +127,7 @@ def crew(fake, monkeypatch):
 
 def test_stop_and_start_verbs_of_one_task(crew, capsys, monkeypatch):
     from _kit import log
-    from bossy.lib import start, stop, util
+    from bossy.lib import board, start, stop, util
     monkeypatch.setitem(log.CALL, 'who', {'run': 'other-run', 'agent': '', 'task': ''})   # the command line's own names are not the MRs'
     jsonio.write_state(paths.osp.join(paths.kit_path('launches', create=True), 'o.json'), {'runId': 'o', 'script': 'buildy.js', 'args': {'run': 'other-run'}, 'at': paths.kit_stamp()})
     assert stop.stop(run='other-run', wait=0) == 0 and crew == [] and len(jsonio.read_tracking()['automerge']) == 2
@@ -186,6 +186,13 @@ def test_stop_and_start_verbs_of_one_task(crew, capsys, monkeypatch):
     for beat, mine, warned in ((ago(0.02), [dict(own, at=ago(0.01))], True), (ago(5), [own, other], True), (ago(20), [own, other], False)):   # silent since just before the stop; beat after its own stop; long silent
         out = '\n'.join(start._agent_lines([{**live, 'beat': beat}], mine))
         assert ('may still run' in out) is warned and '-Agent devy-2' in out, beat
+    jsonio.write_state(paths.checkpoint_file('devy-2', 'r2', write=True), {'agent': 'devy-2', 'run': 'r2', 'next': 'tests'})   # one agent name, two runs: each its line
+    out = '\n'.join(start._agent_lines([{**old, 'run': 'r2', 'session': 's9'}, old], [own]))
+    assert "-Run 'r1'" in out and "-Run 'r2'" in out
+    monkeypatch.setattr(board, '_tx_moved', lambda b: True)   # silent for long, its transcript still moves
+    assert 'may still run' in '\n'.join(start._agent_lines([{**live, 'beat': ago(20)}], [own]))
+    monkeypatch.setattr(board, '_rejoined', lambda b: True)   # its work goes on under a newer row
+    assert start._agent_lines([{**live, 'beat': ago(20)}], [own]) == []
 
 
 def test_a_stopped_agent_leaves_with_its_place_and_no_launch_starts(crew, capsys, tmp_path):

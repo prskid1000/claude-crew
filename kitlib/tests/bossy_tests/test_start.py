@@ -197,6 +197,13 @@ def test_a_cut_buildy_and_testy_run_go_on_by_start_alone(cut, capsys):
         assert _calls(capsys.readouterr().out)[0]['kitDir'] == want, run
 
 
+def test_a_part_run_is_named_after_every_older_one(kit_env):
+    from _kit import jsonio
+    for n, run in enumerate(('sprint-8', 'wave')):
+        jsonio.write_state(paths.osp.join(paths.kit_path('board', create=True), f's{n}.json'), {'agent': 'a', 'run': run})
+    assert [start._free_name(r) for r in ('sprint-7', 'wave', 'sprint-12', 'mr-4711')] == ['sprint-9', 'wave-2', 'sprint-13', 'mr-4711-2']
+
+
 def test_a_stop_and_a_handoff_across_a_crash(cut, capsys):
     from _kit import jsonio, stops
     from bossy.lib import crash_gate

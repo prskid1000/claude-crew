@@ -464,6 +464,7 @@ def test_no_mrs():
            no_mrs(s, rs[:1], 'build:W2', r1, 'not done', {'tasks': {'T9': {'mrs': ['web!5']}}}), no_mrs(s, rs[:1], 'build:W2', r1, 'shipped', tk),
            no_mrs(s, rs[:1], 'build:W2', r1, 'not done', {'tasks': {'T9': {'done': True, 'mrs': ['web!5']}}})]
     assert [bool(x) for x in got] == [False, True, False, False, True]
+    assert no_mrs(s, [*rs[:1], {'agentId': 'b2', 'result': 'plain text'}], 'build:W2', r1, 'not done', tk)   # a step that answered in words
     r9 = {'mrs': [], 'done': ['T9'], 'worktrees': ['D:/w/x-web']}
     assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': {'done': False, 'mrs': ['web!12']}}}) is False
     assert no_mrs([], [], 'build:T9', r9, 'not done', tracking={'tasks': {'T9': [{'done': True, 'mrs': ['web!12']}]}}) is True
@@ -576,3 +577,20 @@ def test_a_real_error_behind_200_known_ones_is_seen(kit_env, monkeypatch):
         mp.setattr(le.jsonio, 'read_text', lambda p: held.pop() if held and str(p) == sizes else text(p))
         assert le._kept(sizes) == ({}, False)
     assert ['failed to start' in f['what'] and '1 new error' in f['problem'] for f in le.log_spikes([])] == [True]
+
+
+def test_a_sweep_writes_its_times_only_to_the_same_holder(kit_env):
+    from _kit import paths
+    import contextlib
+    from bossy.lib.supervise_flags import save_times
+    f = osp.join(paths.kit_path('phones', create=True), 'p1.json')
+    read = lambda: json.load(open(f, encoding='utf-8'))
+    old = {'lane': 'p1', 'agent': 'a', 'session': 's1', 'since': 't1'}
+    for now, want in ((old | {'note': 'n'}, old | {'note': 'n', 'seen': 't9'}), ({'lane': 'p1', 'agent': 'b', 'session': 's2', 'since': 't5'},) * 2):
+        with open(f, 'w', encoding='utf-8') as fh:
+            json.dump(now, fh)
+        save_times(f, old | {'seen': 't9'}, contextlib.nullcontext)
+        assert read() == want
+    os.remove(f)
+    save_times(f, old, contextlib.nullcontext)   # released since the read
+    assert not osp.exists(f)

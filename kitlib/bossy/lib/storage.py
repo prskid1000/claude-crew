@@ -4,7 +4,7 @@ storage), orphan processes (scratch DB servers, suspended git children) for boss
 Hooks: supervise_prefetch_proc_starts / supervise_flags_proc_starts (supervise), cleanup_scratch / cleanup_seat_logins (cleanup);
 storage_tick (board beat), storage_round (supervise section 'storage'), log_caps (cleanup's caps pass).
 Usage: imported by bossy.py (VERBS storage) and its hooks (bossy.lib.hooks). Exit codes: 0 ok · 2 usage.
-Sections: L22-36 helpers · L39-661 storage · L664-710 verb · L713-867 orphans · L870-923 starts · L926-1100 logs
+Sections: L22-36 helpers · L39-659 storage · L662-708 verb · L711-865 orphans · L868-921 starts · L924-1098 logs
 """
 import ctypes, datetime, json, os, re, subprocess, threading, time
 import os.path as osp
@@ -558,6 +558,7 @@ def storage_scan(drive):
         gw = '; '.join(f"{g['path']} +{n(g['gb'])} GB" for g in grew[:5]) if grew else f"nothing above {n(c['drillGB'])} GB"
         return f"scan {drive}: used {n(used)} GB, unexplained {n(scan['unexplained'])} GB{dl}; grew: {gw}"
     finally:
+        set_storage_state(lambda s: s.setdefault('scanAt', {}).__setitem__(drive, stamp()))   # the pause counts from its end: a long scan was due again at once
         try:
             os.remove(storage_file(drive, 'scan.lock'))
         except OSError:
@@ -608,11 +609,8 @@ def storage_round():
         out.append(f"disk {v['drive']}: {n(v['free'])} GB free, {'+' if v['rate'] >= 0 else ''}{n(v['rate'])} GB/h (normal {n(v['normal'])}), {ttf}")
         last = (st.get('scanAt') or {}).get(v['drive'])
         since = mins_since(last) if last else 1e9
-        trig = (st.get('trigger') or {}).get(v['drive'])
-        rising = bool(trig) and v['rate'] > 1.5 * float(trig)
-        if (v['scan'] and (since >= c['scanCooldownMinutes'] or rising)) or since >= c['scanHours'] * 60 or ((v['rescue'] or v['anomaly']) and since >= 10):
+        if (v['scan'] and since >= c['scanCooldownMinutes']) or since >= c['scanHours'] * 60 or ((v['rescue'] or v['anomaly']) and since >= 10):
             start_storage_scan(v['drive'])
-            set_storage_state(lambda s, v=v: s.setdefault('trigger', {}).__setitem__(v['drive'], v['rate']))
         h = (st.get('rescues') or {}).get(v['drive'])
         ha = mins_since(h.get('at')) if h else None   # an unparsable `at` holds nothing
         rel = gate.hold_release_gb(h)
@@ -977,7 +975,7 @@ def log_trim(dry_run=False, now=None):
                         o = json.loads(ln)
                     except ValueError:
                         o = None
-                    if kb > cap / 2 and isinstance(o, dict) and o.get('at') and not (sn == 'signals' and o.get('kind') == 'retired'):
+                    if kb > cap / 2 and isinstance(o, dict) and util.parse_at(o.get('at')) and not (sn == 'signals' and o.get('kind') == 'retired'):
                         old.append(o)
                         kb -= len(ln.encode('utf-8')) + 1
                     else:

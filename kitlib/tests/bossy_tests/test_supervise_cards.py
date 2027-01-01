@@ -65,3 +65,6 @@ def test_other_processes_rows_by_kind(kit_env):
     assert [ss.proc_kind(x) for x in ('MsMpEng.exe', 'chrome', 'Code.exe', 'tool1.exe')] == ['op-av', 'op-br', 'op-ide', 'op-oth']
     assert "data-g='rg-op'" in out and '<small>Antivirus / OS</small>' in out and '<small>Browsers</small>' in out and 'tool4.exe' in out and 'tool5.exe' not in out
     assert 'Other &#183; 2 more &#183; by CPU' in out and 'Top other processes' not in out   # tool5 + tool6 summed into one row
+    kind = lambda n, done, wait: {'name': n, 'done': done, 'min': 1, 'failed': 0, 'waitAvg': wait, 'waitMax': 9.0, 'hours': [[0, 0.0, 0.0]] * 24}   # noqa: E731
+    out = ss.res_heat(h, {}, [{'name': 'web build', 'gb': 1.0}], [], 16, 8, gate={'h0': now.isoformat(), 'rows': [kind('web build', 9, 1.0), kind('web test', 1, 6.0)]})
+    assert '>1.5<' in out and '>3.5<' not in out   # the group's average wait counts each build, not each kind
