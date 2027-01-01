@@ -937,8 +937,7 @@ def test_work_reverted_on_main_is_not_landed(kit_env, origin_clone):
 def test_a_push_from_any_branch_is_gated(kit_env, monkeypatch, branch):
     """N181."""
     from bossy.lib import kit_admin as ka
-    monkeypatch.setattr(ka, '_git1', lambda *a, **k: branch if a[:2] == ('rev-parse', '--abbrev-ref') else '')
-    monkeypatch.setattr(ka, '_git', lambda *a, **k: (1, []))
+    monkeypatch.setattr(ka, '_git', lambda *a, **k: (0, [branch]) if '--abbrev-ref' in a else (0, []) if a[0] == 'for-each-ref' else (1, []))
     monkeypatch.setattr(ka, 'land_gate', lambda br: None)
     assert any(x.startswith('IMPACT') for x in ka.impact_gate('push', {'x.py': 'b'}, 't', 'a' * 40))
     assert ka.impact_gate('commit', {'x.py': 'b'}) == []
