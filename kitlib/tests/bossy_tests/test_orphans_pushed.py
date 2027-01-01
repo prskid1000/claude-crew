@@ -439,6 +439,57 @@ def test_rescued_work_someone_took_up_again_is_no_orphan(kit_env, tmp_path, monk
         assert kept(), landed
 
 
+@pytest.mark.real
+def test_work_in_other_hands_is_no_orphan(kit_env, tmp_path, monkeypatch, origin_clone):
+    """A finished agent's branch leaves the flags once a live agent's branch has its commits (one solved by hand too), its tip was handed over to a live
+    agent, or a process of its agent lives; back on a new commit, a dirty file or the taker's end. All on main, changed there: WATCH."""
+    from bossy.lib import supervise_report
+    _, kc = origin_clone(seed=True)
+    monkeypatch.setattr(orphans.paths, 'KIT_DIR', str(kc))
+    monkeypatch.setattr(orphans, 'orphan_work', lambda **k: None)
+    procs = []
+    monkeypatch.setattr(orphans, '_shells_at', lambda: procs)
+
+    def commit(d, text, msg, when):
+        (d / 'a.txt').write_text(text, encoding='utf-8')
+        git(d, 'add', '-A')
+        git(d, 'commit', '-q', '-m', msg, '--date', when)
+        return git(d, 'rev-parse', 'HEAD').stdout.strip()
+    done, join = tmp_path / 'done-.claude', tmp_path / 'join-.claude'
+    for d, b in ((done, 'kit/done'), (join, 'kit/join')):
+        git(kc, 'worktree', 'add', '-q', '-b', b, str(d), 'origin/main')
+    tip = commit(done, 'mine', 'fix: one', '2026-01-01T09:00:00Z')
+    orphans.save({'name': 'done-.claude', 'kind': 'kit worktree', 'path': str(done), 'branch': 'kit/done', 'agent': 'kitty-done', 'files': [], 'idleMin': 60, 'done': '1 unpushed', 'relaunch': 'Agent(RELAUNCH)'})
+    taker = {'agent': 'kitty-join', 'run': 'join', 'status': 'working', 'beat': orphans.paths.kit_stamp(), 'worktrees': [str(join)]}
+    flag = lambda *rows: [f['level'] for f in orphans.supervise_flags_orphans(kit=str(kc), board=list(rows))]   # noqa: E731
+    assert flag(taker) == ['ACT']
+    procs[:] = [('python kit_tests.py --agent kitty-done --area x', 'c:/x')]
+    assert flag(taker) == []
+    procs[:] = [('python kit_tests.py --agent kitty-done-2', 'c:/x'), ('grep kitty-done log', 'c:/x')]   # another agent, only its name
+    assert flag(taker) == ['ACT']
+    box = supervise_report.inbox_file('kitty-join')
+    os.makedirs(osp.dirname(box), exist_ok=True)
+
+    def say(kind, text):
+        orphans.jsonio.write_atomic(box, orphans.json.dumps({'from': 'kitty-done', 'kind': kind, 'text': text}) + '\n')
+    for kind, text, n in (('handoff', f'ready: kit/done head {tip[:9]}', 0), ('note', f'ready: kit/done head {tip}', 1), ('handoff', f'kit/done-2 head {tip}', 1), ('handoff', 'kit/done head 0123456', 1)):
+        say(kind, text)
+        assert len(flag(taker)) == n, (kind, text)
+    say('handoff', f'ready: kit/done head {tip}')
+    assert flag({**taker, 'status': 'left'}) == ['ACT'] and flag({**taker, 'agent': 'coordinator', 'type': 'coordinator'}) == ['ACT']
+    os.remove(box)
+    commit(join, 'mine, joined by hand', 'fix: one', '2026-01-01T09:00:00Z')   # another content and sha: no git proof
+    assert flag(taker) == [] and orphans.health_lines_orphans(str(kc)) is None   # session start reads what the sweep proved
+    assert flag({**taker, 'status': 'left'}) == ['ACT'] and 'done-.claude' in orphans.health_lines_orphans(str(kc))
+    git(join, 'push', '-q', 'origin', 'HEAD:main')
+    git(kc, 'fetch', '-q', 'origin')
+    assert flag() == ['WATCH'] and 'orphan done -Name done-.claude' in orphans.supervise_flags_orphans(kit=str(kc), board=[])[0]['action']
+    (done / 'b.txt').write_text('x', encoding='utf-8')
+    assert flag(taker) == ['ACT']
+    commit(done, 'more', 'fix: two', '2026-01-01T10:00:00Z')
+    assert flag(taker) == ['ACT']
+
+
 def test_one_process_list_serves_every_record(kit_env, tmp_path, monkeypatch):
     """A list per record read each process of the machine 11 times a sweep: 4 s quiet, more on a busy laptop."""
     for t in 'abc':
