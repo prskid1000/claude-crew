@@ -2,12 +2,12 @@
 
   python -X utf8 kitlib/bossy/kitbag.py settings check [--json]   # the verb and lint_hook live in kitbag_settings.py; this part finds the problems
 Exit codes: none of its own (kitbag_settings.py cmd_settings).
-Sections: L9-14 names · L17-144 audit · L147-271 features · L274-344 naming · L347-502 noread
+Sections: L9-14 names · L17-146 audit · L149-273 features · L276-346 naming · L349-504 noread
 """
 from fnmatch import fnmatchcase
 
 # ---- names: the settings names this part reads (kitbag_settings.py); catalog late, so a patch reaches it
-globals().update({n: getattr(plugin('settings'), n) for n in ('EXAMPLE_JSON', 'facet_rules', 'judged', 'map_entry', 'src_of')})
+globals().update({n: getattr(plugin('settings'), n) for n in ('EXAMPLE_JSON', 'facet_rules', 'judged', 'map_entry', 'src_of', 'value_problem')})
 
 
 def catalog(kit=None):   # late: a patch of plugin('settings').catalog reaches this part
@@ -119,6 +119,8 @@ def settings_check(kit=None, files=None):
     step_alias = steps.renames(kit)
     for layer, vals in config_layers(kit):
         for p in key_paths({k: v for k, v in vals.items() if not k.startswith('_')}):
+            if bad := value_problem(p, cfg_at(vals, p), (cat.get(p) or {}).get('max')):   # a hand-edited file passes no `settings set`
+                out.append(('SET-VALUE', f'{layer} layer {p}', bad))
             if p in ren and layer != 'org' and cfg_at(vals, ren[p]) is not None:   # both names in a person's layer: migrate keeps both when they differ
                 out.append(('SET-RENAMED', f'{layer} layer {p}', f'renamed to {ren[p]}, which this layer also sets: keep the right value under {ren[p]}, then kitbag.py settings unset {p} --level {layer}'))
             elif p in ren and layer != 'org' and p not in step_alias:   # the org layer keeps an old name while teammates' kits read it; a step leaf reads its old name (alias): migrate moves it, no lint stop

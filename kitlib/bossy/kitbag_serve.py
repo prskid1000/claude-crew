@@ -23,7 +23,7 @@ port, started, key} (key: stop only), its lock file (once), dash-server.err (a f
 reads it), dash-sweep.err (a failed sweep's stderr tail), dash-mem.err (the memory thread's last fault)
 and dash-screens.err (the last failed look for a screen to record).
 Exit codes: 0 ok · 1 down, port taken or refused · 2 usage error.
-Sections: L31-120 core · L123-293 routes · L296-527 events · L530-810 lifecycle
+Sections: L31-120 core · L123-293 routes · L296-527 events · L530-812 lifecycle
 """
 import contextlib, json, os, re, secrets, subprocess, sys, threading, time
 import os.path as osp
@@ -731,7 +731,9 @@ def ensure(wait_stop=10.0):
     if not server_url():
         st = _state()
         if st.get('port') and _alive(st, 5):   # busy: an answer later than server_url waits is not "down"
-            return f'UP (busy) http://127.0.0.1:{st["port"]}/'
+            url = f'http://127.0.0.1:{st["port"]}/'
+            why = '; '.join(x for x in (sweep_late(), sweep_dead()) if x)
+            return f'BUSY {url}: {why}' if why else f'UP (busy) {url}'
         start(wait=False)
         return 'STARTED: it was down'
     why = sweep_late()

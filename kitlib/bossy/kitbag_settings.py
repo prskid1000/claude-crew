@@ -33,7 +33,7 @@ build|exp), 24 h; a Save signs {id, build, exp, tok, body, sig = HMAC(tok, id|bo
 checks token, signature, expiry and replay, applies each edit as the owner's click (via ui) and keeps a status per key (.state
 edits.json, with the key).
 Exit codes: 0 ok · 1 refused · 2 usage error.
-Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-877 check · L880-1226 write · L1229-1248 moved
+Sections: L54-571 catalog · L574-580 live · L583-640 drift · L643-797 rows · L800-885 check · L888-1234 write · L1237-1256 moved
 """
 import contextlib, datetime, json, os, re, sys, time
 import os.path as osp
@@ -804,6 +804,21 @@ def _fixed_problem(key, c, layer, decision, via):
         f'{key}: a fixed kit default (owner fixed): overriding it needs --decision <id> (bossy.py decide ask)'
 
 
+def value_problem(key, value, top=None):
+    """What the key's name says of a value, '' = nothing: a Pct is at most 100 (no own max), a Rx / Pattern compiles."""
+    num = isinstance(value, (int, float)) and not isinstance(value, bool)
+    if num and key.endswith('Pct') and top is None and value > 100:
+        return f'{key}: {value} is a percentage, at most 100'
+    if re.search(r'(Rx|Patterns?)$', key):
+        for p in value.values() if isinstance(value, dict) else value if isinstance(value, list) else [value]:
+            if isinstance(p, str):
+                try:
+                    re.compile(p)
+                except re.error as x:
+                    return f'{key}: {p!r} is not a regex: {x}'
+    return ''
+
+
 def check_value(key, value, decision='', via='cli', layer='machine'):
     """'' when the write is allowed, else why not (unknown, class c, org lock, secret, invalid, class b off without a word)."""
     cat = catalog()
@@ -839,15 +854,8 @@ def check_value(key, value, decision='', via='cli', layer='machine'):
     if (bad := _fixed_problem(key, c, layer, decision, via) or team_problem(key, value, layer, decision)):
         return bad
     num = isinstance(value, (int, float)) and not isinstance(value, bool)
-    if num and key.endswith('Pct') and c['max'] is None and value > 100:
-        return f'{key}: {value} is a percentage, at most 100'
-    if re.search(r'(Rx|Patterns?)$', key):
-        for p in value.values() if isinstance(value, dict) else value if isinstance(value, list) else [value]:
-            if isinstance(p, str):
-                try:
-                    re.compile(p)
-                except re.error as x:
-                    return f'{key}: {p!r} is not a regex: {x}'
+    if bad := value_problem(key, value, c['max']):
+        return bad
     if c['origin'] == 'step':
         if step_resolve(key, {key: e}, {}, {'run': {'steps': {key: value}, 'stepsDecision': 'x'}})['refused']:
             return f'{key}: {json.dumps(value)} is not ' + (f'one of {"|".join(map(str, e["modes"]))}' if e.get('modes') else f'a {e.get("type")} in {e.get("min", "-")}..{e.get("max", "-")}')

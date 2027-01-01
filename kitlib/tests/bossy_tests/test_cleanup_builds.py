@@ -109,9 +109,15 @@ def test_cleanup_dry_run_lists_without_removing_and_if_due_skips(kit_env, monkey
     with open(bak, 'w') as fh:
         fh.write('x')
     os.utime(bak, (old, old))
+    young, due = (os.path.join(os.path.dirname(bak), f'{d}d.bak') for d in (6, 8))
+    for d, f in ((6, young), (8, due)):
+        with open(f, 'w') as fh:
+            fh.write('x')
+        at = cleanup.util.now().timestamp() - d * 86400
+        os.utime(f, (at, at))
     assert cleanup.cleanup(dry_run=True, detail=True) == 0
     out = capsys.readouterr().out
-    assert bak in out and 'a backup copy' in out
+    assert bak in out and 'a backup copy' in out and due in out and young not in out
     assert [ln.strip() for ln in out.splitlines() if ln.startswith('  ') and os.sep + 'pyc' in ln and 'MB' not in ln] == [dead]
     for why in ('build cache of a removed checkout > 2 h', 'pytest temp in a build cache > 2 h', 'idle worktree', 'forgotten items past retention'):
         assert why in out
