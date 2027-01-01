@@ -1,11 +1,11 @@
 """guard_rules.py: the guard's rule groups as _Guard mixins, moved from guard.py (it imports them back): file rules (edits,
 deletes, git, msys, drive search), command rules (merges, open-file, push, live writes, heavy) and their command-word helpers.
 Usage: imported by crafty.lib.guard only, once its helpers exist (never first: the import is circular). Exit codes: none (library).
-Sections: L17-158 helpers · L161-825 file rules · L828-1623 command rules"""
+Sections: L17-158 helpers · L161-843 file rules · L846-1641 command rules"""
 import glob, itertools, os, re, time
 import os.path as osp
 
-from _kit import host, params, paths, stops
+from _kit import host, jsonio, params, paths, stops
 from _kit.log import who, write_log
 from crafty.lib.guard_shell import bash_words, py_code
 from crafty.lib.guard import (   # the helpers guard.py defines above its import of this module
@@ -161,6 +161,20 @@ def _rule_fn(mod, name):
 # ---- file rules: edits, deletes, git, msys, drive search
 class _FileRules:
     # ---- edits: file tools (live clone, task state, crash switch, write place, logins)
+    def held_by_another(self, p):
+        """The hint for a subagent's Write / Edit into the work folder or worktree of another board row, else ''. Its own rows: by its transcript."""
+        aid, f = _s(self.in_.get('agent_id')), (resolve(p, self.here) or '').replace('\\', '/').lower()
+        if not aid or not f:
+            return ''
+        rows = [r for x in glob.glob(osp.join(self.rt_full, 'work', 'board', '*.json')) if isinstance(r := jsonio.read_json(x), dict) and r.get('agent')]
+        mine = {r['agent'] for r in rows if f'agent-{aid}' in _s(r.get('transcript'))}
+        under = lambda d: f.startswith(_s(d).replace('\\', '/').rstrip('/').lower() + '/')
+        held = lambda r: [osp.join(self.rt_full, 'work', 'agents', r['agent']), *(r.get('worktrees') if isinstance(r.get('worktrees'), list) else [])]
+        if not mine or any(under(d) for r in rows if r['agent'] in mine for d in held(r)):
+            return ''
+        other = next((r['agent'] for r in rows if r['agent'] not in mine and any(under(d) for d in held(r) if d)), '')
+        return f'kit guard: {p} is in the work folder or worktree of {other} (board row): write yours (crafty.py dir -Agent <id>), or ask it: bossy.py board msg (rule write-place)' if other else ''
+
     def check_edits(self):
         """Enforce write/edit guard rules for live kit files, tracked config files, and script checks."""
         ti, edits = self.ti, [self.ti.get('file_path'), self.ti.get('notebook_path')]
@@ -194,6 +208,10 @@ class _FileRules:
                 and (e := next((x for x in edits_s if x and re.search(rf'(?i){re.escape(self.rt_leaf)}[\\/]work[\\/]board[\\/][^\\/]+\.json$', x)), '')):
             self.raw = f'{self.tool} {e}'
             self.deny('kit guard: a board row is written by its verbs: bossy.py board join | beat | leave (rule state-edit)')
+        if self.tool.lower() in ('edit', 'write', 'multiedit', 'notebookedit'):
+            for e in filter(None, edits_s):
+                if why := self.held_by_another(e):
+                    self.hint(why)
         # rule state-edit too: a decision record and the decisions log are a person's word; decide check reads them (kit review 2026-12-30: a yes could be written by hand)
         dec_rx = r'(?:work[\\/]decisions[\\/][^\\/\s\'"|;&]*\.json|' + sd + r'[\\/](?:decisions\.jsonl|standing-rules\.json))\b'
         dec_why = ("kit guard: a decision record is written by its verbs, never by hand: the main session runs bossy.py decide record | answer | withdraw | rules; "
