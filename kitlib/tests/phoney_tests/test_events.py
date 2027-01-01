@@ -77,3 +77,39 @@ def test_a_second_start_ends_the_first_capture_and_keeps_the_tap_setting(tmp_pat
     ev.events('start', serial='emulator-5554')   # the finished capture left nothing to end or restore
     ev.events('stop', serial='emulator-5554', out=str(tmp_path / 'r.mp4'))
     assert stopped == [31, 32] and on['touch'] == '1'
+
+
+def test_stop_ends_only_adb_processes_and_keeps_the_state_until_the_sidecar_is_written(tmp_path, monkeypatch):
+    import psutil
+    names = {11: 'adb.exe', 12: 'chrome.exe'}
+
+    class P:
+        def __init__(self, pid):
+            if pid not in names:
+                raise psutil.NoSuchProcess(pid)
+            self.pid = pid
+
+        def name(self):
+            return names[self.pid]
+    monkeypatch.setattr(psutil, 'Process', P)
+    assert [p for p in (11, 12, 13) if ev._is_adb(p)] == [11]
+    stopped, real = [], ev.write_atomic
+    monkeypatch.setattr(ev, 'swarm_config', lambda: {'adb': 'adb', 'events': True, 'out': str(tmp_path)})
+    monkeypatch.setattr(ev, 'exe', lambda path, args=(), timeout=120, cwd=None: [])
+    monkeypatch.setattr(ev, 'stop_process', stopped.append)
+    monkeypatch.setattr(ev, 'start_detached', lambda *a, **k: 11)
+    ev.events('start', serial='emulator-5554')
+    out = str(tmp_path / 'r.mp4')
+
+    def full(*a):
+        raise OSError('disk full')
+    monkeypatch.setattr(ev, 'write_atomic', full)
+    with pytest.raises(Exception):
+        ev.events('stop', serial='emulator-5554', out=out)
+    monkeypatch.setattr(ev, 'write_atomic', real)
+    ev.events('stop', serial='emulator-5554', out=out)   # the retry still has the capture's times
+    wrote = (tmp_path / 'r.mp4.events.json').read_bytes()
+    assert stopped == [11] * 4   # both pids, by the failed stop and by the retry
+    with pytest.raises(Exception, match='no capture is running'):
+        ev.events('stop', serial='emulator-5554', out=out)
+    assert (tmp_path / 'r.mp4.events.json').read_bytes() == wrote

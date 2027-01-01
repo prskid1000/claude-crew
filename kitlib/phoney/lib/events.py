@@ -1,6 +1,6 @@
 """phoney events: capture lane input taps and UI accessibility events for recording sidecars (swarm.config.json events: true).
 Usage: import from an entry or a lib module (no CLI). Exit codes: none (library).
-Sections: L17-59 convert · L62-115 events"""
+Sections: L17-59 convert · L62-116 events"""
 import contextlib, math, os, re, time
 import os.path as osp
 from typing import Literal
@@ -102,14 +102,15 @@ def events(action: Literal['start', 'stop'], *, serial, out=''):
     if not out:
         raise Throw('events stop: -Out <the recording file> is required (the sidecar is <Out>.events.json)')
     s0 = read_json(osp.join(st, 'state.json'))
-    s0 = s0 if isinstance(s0, dict) else {}
+    if not isinstance(s0, dict) or not s0:   # a second stop must not overwrite the sidecar it wrote
+        raise Throw(f'events stop: no capture is running on {serial}: events start first')
     for pid in as_list(s0.get('pids')):
         if _is_adb(pid):
             stop_process(pid)
     exe(adb, ['-s', serial, 'shell', 'settings', 'put', 'system', 'show_touches', '1' if str(s0.get('touch')) == '1' else '0'])
     lines = lambda n: (read_text(osp.join(st, n)) or '').splitlines()
     ev = convert_to_lane_events(lines('touch.txt'), lines('ui.txt'), float(s0.get('uptime') or 0), int(s0.get('at') or 0), s0.get('size'), s0.get('max'))
+    write_atomic(f'{out}.events.json', dumps({'source': 'lane', 'start': None, 'size': as_list(s0.get('size')), 'events': ev}))
     with contextlib.suppress(OSError):   # a finished capture leaves no pids or tap setting behind
         os.remove(osp.join(st, 'state.json'))
-    write_atomic(f'{out}.events.json', dumps({'source': 'lane', 'start': None, 'size': as_list(s0.get('size')), 'events': ev}))
     say(f'events: {len(ev)} actions -> {out}.events.json')
